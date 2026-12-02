@@ -28,9 +28,9 @@ import { renderedPage, pixelRefusal } from "../../pdf-worker/test/pdf-pixels-fix
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
-import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
+import { createOCREngine as vendorEngine } from "tesseract-wasm";
 import { deflateSync } from "node:zlib";
+import TRUTH from "./fixtures/page-words.json" with { type: "json" };
 import { ocrWorkerDef, WASM, MODEL } from "./memberworker.mjs";
 import { makeMember, NAMESPACES } from "../src/member.mjs";
 import { MEASURED_BY, MAX_FRAME_BYTES, NAMESPACES as CONTRACT_NAMESPACES, PICTURE_MAX_EDGE, PLANE_OPS, REFUSALS, LEGIBLE_CONFIDENCE, LEGIBLE_NOTE_BELOW, LEGIBLE_REFUSE_BELOW, PAGE_SEG_MODES, declaredPictureFrame, psmFrom, sourceOfBytes } from "../src/contract.mjs";
@@ -44,7 +44,8 @@ import { renderPictureToPixels } from "../../pdf-worker/src/picturepixels.mjs";
 import { checkAnchor, checkConfidence } from "../../bio-plane/src/textchain.mjs";
 import { BASIS_GRADES } from "../../bio-plane/src/record-grammar/index.mjs";
 import { discoverMembers, verifyStatic } from "../../bio-plane/scripts/fleet-bundle.mjs";
-/** @import { MemberEngine, MemberEnv, MemberRequest, EngineFailure, CaptureRange, WireAnswer } from '../src/member.mjs' */
+/** @import { MemberEngine, MemberEnv, MemberRequest, EngineFailure, CaptureRange, WireAnswer, WireReading, WirePage, FrameMeta, Legibility } from '../src/member.mjs' */
+/** @import { PngRefusal } from '../src/pngsamples.mjs' */
 /** @import { CaptureSource } from '../src/contract.mjs' */
 /** @import { FrameRead, FrameOptions, FrameRegion, FrameWord, FrameOrientation } from '../src/frame.mjs' */
 /** @import { OcrWorkerDef, OcrModule } from './memberworker.mjs' */
@@ -69,6 +70,9 @@ const t = (label, got, want) => {
 };
 /** @param {unknown} o */
 const keys = (o) => Object.keys(o || {}).sort();
+/** The value, present: an absent one raises the TypeError that reading through it would.
+ *  @template T @param {T | null | undefined} v @returns {T} */
+const must = (v) => { if (v === null || v === undefined) throw new TypeError(`a value this check reads through is ${v}`); return v; };
 /* Part B boots the bundle built from source (R32); it was once a committed bundle, rebuilt after batch B (fix round 9), so of
    the round's start until then. What the rebuild adds to an answer (a PDF page's `legibility`, the
    image's `turned_deg`) is set aside where the bundle's answer is compared, so the arm reads the same either side of it;
@@ -163,7 +167,7 @@ const PHOTO_WORDS = ["council", "approved", "budget", "Tuesday", "evening"];
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n;
   for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 /** @param {Uint8Array} b */
-const crc32 = (b) => { let c = 0xffffffff; for (const x of b) c = CRC[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+const crc32 = (b) => { let c = 0xffffffff; for (const x of b) c = (CRC[(c ^ x) & 0xff] ?? 0) ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
 /** @param {string} type @param {Uint8Array} data */
 function chunk(type, data) {
   const out = Buffer.alloc(12 + data.length);
@@ -214,7 +218,7 @@ const turnRgba = ({ rgba, width: w, height: h }, deg) => {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const [nx, ny] = deg === 90 ? [h - 1 - y, x] : deg === 180 ? [w - 1 - x, h - 1 - y] : deg === 270 ? [y, w - 1 - x] : [x, y];
     const a = (y * w + x) * 4, b = (ny * W + nx) * 4;
-    out[b] = rgba[a]; out[b + 1] = rgba[a + 1]; out[b + 2] = rgba[a + 2]; out[b + 3] = 255;
+    out[b] = rgba[a] ?? 0; out[b + 1] = rgba[a + 1] ?? 0; out[b + 2] = rgba[a + 2] ?? 0; out[b + 3] = 255;
   }
   return { rgba: out, width: W, height: H };
 };
@@ -222,12 +226,12 @@ const turnRgba = ({ rgba, width: w, height: h }, deg) => {
 /**
  * The options the member asks a renderer with (the page renderer's, the picture renderer's, and R48's turn).
  * @typedef {Object} RenderOpts
- * @property {boolean} [decodeDct]
- * @property {boolean} [allowTextPage]
- * @property {number} [maxEdge]
- * @property {boolean} [grey]
- * @property {boolean} [prepare]
- * @property {number} [turn]
+ * @property {boolean | undefined} [decodeDct]
+ * @property {boolean | undefined} [allowTextPage]
+ * @property {number | undefined} [maxEdge]
+ * @property {boolean | undefined} [grey]
+ * @property {boolean | undefined} [prepare]
+ * @property {number | undefined} [turn]
  */
 /** pdf-pixels R47 (job 14, unmerged when this was written) as a minimal local implementation: a renderer that takes a source
  *  `{size, readRange}` in place of bytes, over a renderer that takes the bytes. It reads the whole object, so it proves the
@@ -243,7 +247,7 @@ const srcEngine = { name: "tesseract-wasm", version: "0.11.0", model: "tessdata_
   /** @param {Uint8Array} rgba @param {number} width @param {number} height @param {FrameOptions} [opts] */
   transcribeFrame(rgba, width, height, opts) {
     srcEngine.reads++;
-    return readFrame(() => srcCreate({ instantiateWasm: (info, receive) => { const i = new WebAssembly.Instance(wasmCore, info); receive(i, wasmCore); return i.exports; }, locateFile: (/** @type {string} */ p) => p }),
+    return readFrame(() => srcCreate({ instantiateWasm: (/** @type {unknown} */ info, /** @type {(instance: unknown, module: unknown) => void} */ receive) => { const i = new WebAssembly.Instance(wasmCore, info); receive(i, wasmCore); return i.exports; }, locateFile: (/** @type {string} */ p) => p }),
                      modelBytes, rgba, width, height, opts);
   } };
 
@@ -350,6 +354,61 @@ function recordingBucket(objects = new Map(/** @type {[string, Uint8Array][]} */
 const DOC = new Uint8Array([37, 80, 68, 70, 45]);   /* the bytes are opaque to the member: the renderer reads them */
 const DOC_SHA = hex(DOC);
 
+/**
+ * The refusal on the wire as this suite reads it: each figure the member writes on one refusal or another.
+ * @typedef {Object} RefusalView
+ * @property {string} why
+ * @property {string} stage
+ * @property {string} error_name
+ * @property {string} engine_error
+ * @property {string} engine_error_name
+ * @property {number} width
+ * @property {number} height
+ * @property {number} frame_bytes
+ * @property {number} bound_bytes
+ * @property {number} boxes
+ * @property {number} blank
+ * @property {number} unanchored
+ * @property {number} page_count
+ * @property {Legibility} legibility
+ * @property {PngRefusal} png
+ * @property {unknown} mediaType
+ * @property {{ reason: unknown, detail: { imageCount?: unknown, bound_name?: unknown } }} render
+ */
+/**
+ * The member's wire answer (this module's own channel) as this suite reads it: every field the member writes on one
+ * answer or another, read where the check expects it. A field an answer lacks reads as it did before the type was
+ * stated: `undefined`, or the TypeError of reading through it. One page per call (R6): `pages` holds one.
+ * @typedef {Object} WireView
+ * @property {boolean} ok
+ * @property {string} reason
+ * @property {string} detail
+ * @property {string} asked
+ * @property {string[]} namespaces
+ * @property {string} capture_sha
+ * @property {string} store
+ * @property {number} page
+ * @property {number[]} deferred
+ * @property {string[]} notes
+ * @property {[WirePage]} pages
+ * @property {FrameMeta} image
+ * @property {Legibility} legibility
+ * @property {RefusalView} refusal
+ * @property {string} cap
+ * @property {string} engine
+ * @property {string} version
+ * @property {string} model
+ * @property {string} measured_by
+ * @property {string} grain
+ * @property {number | null} confidence_floor
+ * @property {string} stage
+ * @property {string} error_name
+ * @property {string} value
+ * @property {string} name
+ * @property {string} engine_version
+ * @property {boolean} engine_loaded
+ * @property {string} engine_unavailable
+ */
 /** POST a body to a member made over `engine` and `render`, in `env`; returns {status, body}. */
 /** The member as a request reaches it.
  *  @typedef {{ fetch: (req: MemberRequest, env?: MemberEnv) => Promise<Response> }} Fetching */
@@ -358,7 +417,11 @@ async function post(member, env, body, path = "/transcribe") {
   const r = await member.fetch(new Request(`http://ocr-worker${path}`, {
     method: "POST", headers: { "content-type": "application/json" },
     body: typeof body === "string" ? body : JSON.stringify(body) }), env);
-  const out = { status: r.status, body: await r.json() };
+  /** @type {number} */
+  const status = r.status;
+  /** @type {WireView} */
+  const answer = await r.json();
+  const out = { status, body: answer };
   WIRE.push(out.body);
   return out;
 }
@@ -497,6 +560,7 @@ console.log("\n--- A4 · R5: the binding, the key, and a capture genuinely absen
   for (const [label, env] of [["no CAPTURES", {}], ["CAPTURES without get", { CAPTURES: {} }],
                               ["CAPTURES.get not a function", { CAPTURES: { get: "yes" } }], ["no env at all", undefined]]) {
     const r = await w.member.fetch(req, env);
+    /** @type {WireView} */
     const body = await r.json(); WIRE.push(body);
     t(`R5 ${label} -> 503 R2_NOT_CONFIGURED`, [r.status, body.ok, body.reason], [503, false, "R2_NOT_CONFIGURED"]);
   }
@@ -512,7 +576,7 @@ console.log("\n--- A4 · R5: the binding, the key, and a capture genuinely absen
   t("R5 the bytes are read at `${store}/captures/${sha}`",
     w.bucket.log.filter(([k]) => k === "get").map(([, key]) => key), [`scratch/captures/${missing}`]);
   const bio = await w.ask(good({ store: "bio" }));
-  t("R5 in either namespace", [bio.status, w.bucket.log.filter(([k]) => k === "get").pop()[1]],
+  t("R5 in either namespace", [bio.status, must(w.bucket.log.filter(([k]) => k === "get").pop())[1]],
     [200, `bio/captures/${DOC_SHA}`]);
 }
 
@@ -533,7 +597,7 @@ console.log("\n--- A5 · R7: the page's refusals, in their order, every one 200 
     t(`R7.2 the renderer's ${reason} -> 200 PAGE_NOT_RENDERABLE carrying that reason verbatim`,
       [r.status, r.body.ok, r.body.reason, r.body.refusal.render.reason, r.body.refusal.render.detail.imageCount],
       [200, false, "PAGE_NOT_RENDERABLE", reason, 3]);
-    t(`R7.2 R30 the member asked the renderer to decode DCT and to render a page that shows text (${reason})`, w.render.calls[0].opts, { decodeDct: true, allowTextPage: true });
+    t(`R7.2 R30 the member asked the renderer to decode DCT and to render a page that shows text (${reason})`, must(w.render.calls[0]).opts, { decodeDct: true, allowTextPage: true });
   }
   const wNull = world({ render: stubRender(null) });
   const rNull = await wNull.ask(good());
@@ -659,9 +723,9 @@ console.log("\n--- A6 · R8, R9, R10, R17, R18: the successful answer, its regio
   t("R8 pages is exactly one {page, regions}", [body.pages.length, keys(body.pages[0]), body.pages[0].page],
     [1, ["page", "regions"], 6]);
   t("R8 the engine was given the RGBA frame of the page, width*height*4",
-    [w.engine.calls[0].width, w.engine.calls[0].height, w.engine.calls[0].length], [4, 3, 48]);
+    [must(w.engine.calls[0]).width, must(w.engine.calls[0]).height, must(w.engine.calls[0]).length], [4, 3, 48]);
   t("R8 and that frame is the PNG's samples, grey spread to RGB, opaque",
-    w.engine.calls[0].rgba.slice(0, 16), [0, 0, 0, 255, 64, 64, 64, 255, 128, 128, 128, 255, 255, 255, 255, 255]);
+    must(w.engine.calls[0]).rgba.slice(0, 16), [0, 0, 0, 255, 64, 64, 64, 255, 128, 128, 128, 255, 255, 255, 255, 255]);
 
   const got = body.pages[0].regions;
   t("R10 regions with blank text or no four finite numbers are dropped: only the anchorable nine remain",
@@ -673,7 +737,7 @@ console.log("\n--- A6 · R8, R9, R10, R17, R18: the successful answer, its regio
   t("R9 every region carries exactly text, source, confidence", [...new Set(got.map((r) => keys(r).join()))],
     ["confidence,source,text"]);
   t("R9 the source is a pdf-page anchor in image pixels, with the image it indexes",
-    got[1].source, { kind: "pdf-page", ref: "p6", page: 6, rect: [10.5, 41, 280.25, 60], space: "image-px",
+    must(got[1]).source, { kind: "pdf-page", ref: "p6", page: 6, rect: [10.5, 41, 280.25, 60], space: "image-px",
                      image: { width: 4, height: 3, route: RENDERED.route, upright: true, rotate_deg: 90,
                               pixels_sha256: "f".repeat(64) } });
   t("R9 the PLANE's own anchor check accepts every region", got.filter((r) => checkAnchor(r.source) != null).length, 0);
@@ -693,12 +757,12 @@ console.log("\n--- A6 · R8, R9, R10, R17, R18: the successful answer, its regio
   t("R8 notes is empty when there is nothing to say", c.body.notes, []);
   const rgb = world({ render: stubRender(pngPage(RGB2x2, 2, 2)) });
   await rgb.ask(good());
-  t("R8 an RGB page reaches the engine as its own RGBA", rgb.engine.calls[0].rgba.slice(0, 16),
+  t("R8 an RGB page reaches the engine as its own RGBA", must(rgb.engine.calls[0]).rgba.slice(0, 16),
     [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255]);
   const bil = world({ render: stubRender(pngPage(BILEVEL9x2, 9, 2)) });
   await bil.ask(good());
   t("R8 a bilevel page reaches the engine as white (1) and black (0), padding bits unread",
-    bil.engine.calls[0].rgba.filter((_, i) => i % 4 === 0).slice(0, 18), [255, 0, 255, 255, 0, 0, 0, 0, 255,
+    must(bil.engine.calls[0]).rgba.filter((_, i) => i % 4 === 0).slice(0, 18), [255, 0, 255, 255, 0, 0, 0, 0, 255,
                                                                           255, 255, 255, 255, 255, 255, 255, 255, 0]);
 }
 
@@ -713,10 +777,10 @@ console.log("\n--- A7 · R8: the confidence floor is the instance's, or a stated
   const w = world({ env: { OCR_CONFIDENCE_FLOOR: "0.99" } });
   const r = await w.ask(good());
   t("R8 the member states the floor and never applies it: a region under it is still on the wire",
-    [r.body.confidence_floor, r.body.pages[0].regions.map((x) => x.confidence.value)], [0.99, [0.9]]);
+    [r.body.confidence_floor, r.body.pages[0].regions.map((x) => (x.confidence === "none" ? undefined : x.confidence.value))], [0.99, [0.9]]);
   const p = world({ env: { OCR_PSM: "6" } });
   await p.ask(good());
-  t("R21 the instance's OCR_PSM is threaded to the engine as its segmentation mode", p.engine.calls[0].opts, { psm: "6" });
+  t("R21 the instance's OCR_PSM is threaded to the engine as its segmentation mode", must(p.engine.calls[0]).opts, { psm: "6" });
 }
 
 console.log("\n--- A8 · R11, R12, R13, R14: /version and every other route ---");
@@ -724,7 +788,10 @@ console.log("\n--- A8 · R11, R12, R13, R14: /version and every other route ---"
   /** @param {Fetching} member @param {MemberEnv} env @param {string} path @param {string} [method] */
   const get = async (member, env, path, method = "GET") => {
     const r = await member.fetch(new Request(`http://ocr-worker${path}`, { method }), env);
-    const body = await r.json(); WIRE.push(body); return { status: r.status, body };
+    /** @type {number} */
+    const status = r.status;
+    /** @type {WireView} */
+    const body = await r.json(); WIRE.push(body); return { status, body };
   };
   const loaded = makeMember(stubEngine());
   const v = await get(loaded, { VERSION: "build-7" }, "/version");
@@ -785,8 +852,8 @@ console.log("\n--- A10 · R23: a JPEG or PNG capture is a one-page document, tak
     t(`R23 R24 the picture renderer is asked for page 0, a bounded long edge (${PICTURE_MAX_EDGE}), grey pixels, prepared`,
       w.renderPicture.calls[0], { page: 0, opts: { maxEdge: PICTURE_MAX_EDGE, grey: true, prepare: true }, bytes: doc.length });
     t(`R23 ${label}: the same fields R8 names, the frame's route stated, the text anchored to p0`,
-      [keys(r.body), r.body.image.route, r.body.image.dpi, r.body.pages[0].page, r.body.pages[0].regions[0].text,
-       r.body.pages[0].regions[0].source.ref, r.body.pages[0].regions[0].source.kind, r.body.cap],
+      [keys(r.body), r.body.image.route, r.body.image.dpi, r.body.pages[0].page, must(r.body.pages[0].regions[0]).text,
+       must(r.body.pages[0].regions[0]).source.ref, must(r.body.pages[0].regions[0]).source.kind, r.body.cap],
       [["cap", "confidence_floor", "deferred", "engine", "grain", "image", "legibility", "measured_by", "model", "notes", "ok", "pages", "version"],
        "decoded-picture", null, 0, "a printed line", "p0", "pdf-page", "C"]);
 
@@ -805,11 +872,11 @@ console.log("\n--- A10 · R23: a JPEG or PNG capture is a one-page document, tak
   }
 
   /* the renderer's refusal is forwarded as R7 step 2 does */
-  const refusing = world({ doc: JPG, renderPicture: stubRender({ ok: false, reason: "IMAGE_TOO_LARGE", bound_name: "PICTURE_FRAME_MAX" }) });
+  const refusing = world({ doc: JPG, renderPicture: stubRender({ ok: false, reason: /** @copyof pdf-pixels:REFUSALS */ ("IMAGE_TOO_LARGE"), bound_name: "PICTURE_FRAME_MAX" }) });
   const rr = await refusing.ask({ capture_sha: refusing.sha, store: "scratch", pages: [0] });
   t("R23 R7.2 a picture the renderer refuses -> 200 PAGE_NOT_RENDERABLE carrying its reason verbatim",
     [rr.status, rr.body.ok, rr.body.reason, rr.body.refusal.render.reason, rr.body.refusal.render.detail.bound_name],
-    [200, false, "PAGE_NOT_RENDERABLE", "IMAGE_TOO_LARGE", "PICTURE_FRAME_MAX"]);
+    [200, false, "PAGE_NOT_RENDERABLE", /** @copyof pdf-pixels:REFUSALS */ ("IMAGE_TOO_LARGE"), "PICTURE_FRAME_MAX"]);
 
   /* R7 is unchanged for a picture: engine first, then the bound, then the PNG reader */
   const noEngine = world({ engine: stubEngine({ check: "no engine" }), doc: JPG });
@@ -825,7 +892,7 @@ console.log("\n--- A10 · R23: a JPEG or PNG capture is a one-page document, tak
   const pdfW = world();
   const pr = await pdfW.ask(good());
   t("R23 control: a PDF page is rendered by the page renderer, asked to decode DCT, and the picture renderer is never asked",
-    [pr.body.ok, pdfW.render.calls.length, pdfW.render.calls[0].opts, pdfW.renderPicture.calls.length], [true, 1, { decodeDct: true, allowTextPage: true }, 0]);
+    [pr.body.ok, pdfW.render.calls.length, must(pdfW.render.calls[0]).opts, pdfW.renderPicture.calls.length], [true, 1, { decodeDct: true, allowTextPage: true }, 0]);
   const neither = world({ doc: NOT_PDF, render: stubRender({ ok: false, reason: "NOT_A_PDF" }) });
   const nr = await neither.ask({ capture_sha: neither.sha, store: "scratch", pages: [0] });
   t("R23 control: bytes that are neither a picture nor a PDF are refused as today, by the page renderer",
@@ -860,7 +927,7 @@ console.log("\n--- A11 · R24: a photographed page is prepared before the engine
   t("R24 the no-text answer counts nothing boxed, nothing blank and nothing unanchored",
     [none.r.body.refusal.boxes, none.r.body.refusal.blank, none.r.body.refusal.unanchored], [0, 0, 0]);
   t("R24 ocr-worker.member.the_picture_has_no_lines_of_text: the no-text answer says why, in a sentence",
-    [none.r.body.notes.length, typeof none.r.body.notes[0], none.r.body.notes[0].trim().length > 0], [1, "string", true]);
+    [none.r.body.notes.length, typeof none.r.body.notes[0], must(none.r.body.notes[0]).trim().length > 0], [1, "string", true]);
   const some = await asked(found(true));
   t("R24 control: the same picture with text_found true is read by the engine",
     [some.r.body.ok, some.w.engine.calls.length], [true, 1]);
@@ -880,12 +947,11 @@ console.log("\n--- A11 · R24: a photographed page is prepared before the engine
   /* a PDF page is as before */
   const pdfW = world();
   const pr = await pdfW.ask(good());
-  t("R24 control: a PDF page is rendered without prepare", [pr.body.ok, pdfW.render.calls[0].opts], [true, { decodeDct: true, allowTextPage: true }]);
+  t("R24 control: a PDF page is rendered without prepare", [pr.body.ok, must(pdfW.render.calls[0]).opts], [true, { decodeDct: true, allowTextPage: true }]);
 
   /* THE REAL PATH: the real picture renderer, the real engine (the member's own engine code, in node) */
   const realEngine = srcEngine;   /* the member's own engine code over the committed core and model (frame.mjs, tesslib.mjs) */
   /* the words each photograph holds: the page's own text, as drawn (`fixtures/page-words.json`) */
-  const TRUTH = JSON.parse(Buffer.from(F("./fixtures/page-words.json")).toString("utf8"));
   /** @param {string} x */
   const words = (x) => x.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean);
   /** @param {string} truth @param {string} got */
@@ -894,7 +960,7 @@ console.log("\n--- A11 · R24: a photographed page is prepared before the engine
     for (const w of words(got)) left.set(w, (left.get(w) || 0) + 1);
     const want = words(truth);
     let hit = 0;
-    for (const w of want) if (left.get(w) > 0) { hit++; left.set(w, left.get(w) - 1); }
+    for (const w of want) { const n = left.get(w) ?? 0; if (n > 0) { hit++; left.set(w, n - 1); } }
     return want.length ? hit / want.length : 0;
   };
   /** @param {Uint8Array} bytes @param {number} page @param {RenderOpts} opts */
@@ -906,8 +972,11 @@ console.log("\n--- A11 · R24: a photographed page is prepared before the engine
     const member = makeMember(realEngine, { renderPicture: viaBytes(renderPicture) });
     return post(member, { CAPTURES: bucket.proxy, VERSION: "stub-build" }, { capture_sha: sha, store: "scratch", pages: [0] });
   };
+  /** @param {{ body: WireView }} a */
   const got = (a) => (a.body.ok ? a.body.pages[0].regions.map((r) => r.text).join(" ") : "");
-  for (const name of ["page-noise-shade", "page-combined-a", "page-110dpi"]) {
+  /** @type {("page-noise-shade" | "page-combined-a" | "page-110dpi")[]} */
+  const PREPARED = ["page-noise-shade", "page-combined-a", "page-110dpi"];
+  for (const name of PREPARED) {
     const doc = F(`./fixtures/${name}.jpg`);
     const prep = await realWorld(doc, realRenderPicture);
     const old = await realWorld(doc, unprepared);
@@ -933,7 +1002,9 @@ console.log("\n--- A11 · R24: a photographed page is prepared before the engine
   console.log(`        page-hard: prepared ${(hardGain * 100).toFixed(0)} %, unprepared ${(hardWas * 100).toFixed(0)} %`);
   t(`R24 C18 page-hard: the member reads at least ${HARD_FLOOR * 100} percent of the page's words from the prepared picture`, hardGain >= HARD_FLOOR, true);
   t("R24 C18 control: page-hard asked without prepare (the old answer) reads under that floor", hardWas < HARD_FLOOR, true);
-  for (const name of ["page-110dpi", "page-noise-shade", "page-combined-a", "page-hard"]) {
+  /** @type {("page-110dpi" | "page-noise-shade" | "page-combined-a" | "page-hard")[]} */
+  const STATED = ["page-110dpi", "page-noise-shade", "page-combined-a", "page-hard"];
+  for (const name of STATED) {
     const a = await realWorld(F(`./fixtures/${name}.jpg`), realRenderPicture);
     const truly = shareRead(TRUTH[name], got(a));
     t(`R25 ${name}: the legibility the member states (${a.body.legibility && a.body.legibility.share}) is the share truly read (${truly.toFixed(2)}), within a tenth`,
@@ -970,7 +1041,7 @@ console.log("\n--- A12 · R25: a picture says how much of it the engine could re
   t("R25 a picture read in part states its words, its confident words and their share (the engine's own ratings)",
     [part.r.body.ok, part.r.body.legibility], [true, { words: 6, confident_words: 4, share: 0.67 }]);
   t("R25 a share under LEGIBLE_NOTE_BELOW is said in a note, and the text read is still answered whole",
-    [part.r.body.notes.length, typeof part.r.body.notes[0], part.r.body.notes[0].trim().length > 0, part.r.body.pages[0].regions.map((x) => x.text)],
+    [part.r.body.notes.length, typeof part.r.body.notes[0], must(part.r.body.notes[0]).trim().length > 0, part.r.body.pages[0].regions.map((x) => x.text)],
     [1, "string", true, ["one two three four", "five six"]]);
   const whole = await ask([line("one two three four", 0.9), line("five six", 0.6)]);
   t("R25 a word rated exactly 0.6 is confident; a picture read whole states share 1 and says nothing more",
@@ -997,7 +1068,7 @@ console.log("\n--- A12 · R25: a picture says how much of it the engine could re
     [junk.r.status, junk.r.body.ok, junk.r.body.reason, junk.r.body.refusal.legibility, junk.r.body.pages, junk.w.engine.calls.length],
     [200, false, "PICTURE_NOT_LEGIBLE", { words: 6, confident_words: 0, share: 0 }, undefined, 4]);
   t("R25 the refusal says why in a sentence, and its detail is the declared one",
-    [junk.r.body.detail === REFUSALS.PICTURE_NOT_LEGIBLE, junk.r.body.notes.length, junk.r.body.notes[0].trim().length > 0], [true, 1, true]);
+    [junk.r.body.detail === REFUSALS.PICTURE_NOT_LEGIBLE, junk.r.body.notes.length, must(junk.r.body.notes[0]).trim().length > 0], [true, 1, true]);
   const edge2 = await ask([line("a b", 0.9), line("c d e f g h i j", 0.1)]);
   t("R25 a share of exactly 0.2 (2 of 10) is not refused: it is answered, with its note", [edge2.r.body.ok, edge2.r.body.legibility.share, edge2.r.body.notes.length], [true, 0.2, 1]);
 
@@ -1016,7 +1087,7 @@ console.log("\n--- A12 · R25: a picture says how much of it the engine could re
     [pj.status, pj.body.ok, pj.body.reason, pj.body.refusal.legibility, pj.body.pages, pj.body.detail === REFUSALS.PAGE_NOT_LEGIBLE],
     [200, false, "PAGE_NOT_LEGIBLE", { words: 4, confident_words: 0, share: 0 }, undefined, true]);
   t("R25 PAGE_NOT_LEGIBLE is a declared refusal, and says why in a sentence in the answer's notes",
-    [typeof REFUSALS.PAGE_NOT_LEGIBLE, pj.body.notes.length, pj.body.notes[0].trim().length > 0], ["string", 1, true]);
+    [typeof REFUSALS.PAGE_NOT_LEGIBLE, pj.body.notes.length, must(pj.body.notes[0]).trim().length > 0], ["string", 1, true]);
   const pdfNoWords = world({ engine: stubEngine({ regions: [line("fumnery", 0.1)], words: [] }) });
   const pn = await pdfNoWords.ask(good());
   t("R25 an engine that gave no words states no legibility for a PDF page either (nothing invented)",
@@ -1095,7 +1166,7 @@ console.log("\n--- A13 · R26: the engine's orientation is asked of every frame;
     t(`R26 a ${kind} the engine finds turned ${rotation} degrees is asked again with turn ${turn} and read upright`,
       [body.ok, x.turns, x.w.engine.calls, body.image.turned_deg], [true, [0, turn], [4, 3], turn]);
     t(`R26 ${kind} turned ${rotation}: the image, the rectangles, source.image and pixels_sha256 are those of the turned frame`,
-      [body.image.width, body.image.height, body.image.pixels_sha256, reg.text, reg.source.rect, reg.source.image.pixels_sha256, reg.source.image.width, reg.source.image.height],
+      [body.image.width, body.image.height, body.image.pixels_sha256, must(reg).text, must(reg).source.rect, must(reg).source.image.pixels_sha256, must(reg).source.image.width, must(reg).source.image.height],
       [3, 4, UP_SHA, "the upright line", [0, 0, 8, 1], UP_SHA, 3, 4]);
     t(`R26 R25 ${kind} turned ${rotation}: read upright at the legibility floor, with no note`,
       [body.legibility, body.notes], [{ words: 3, confident_words: 3, share: 1 }, []]);
@@ -1137,7 +1208,7 @@ console.log("\n--- A13 · R26: the engine's orientation is asked of every frame;
     for (const kind of ["pdf", "picture"]) {
       const x = await run({ kind, claim, side: clear, up: clear });
       t(`R26 an engine that ${label}: the ${kind} is read as it lies and notes states that its orientation could not be determined`,
-        [x.r.body.ok, x.turns, x.r.body.image.turned_deg, x.r.body.notes.length, typeof x.r.body.notes[0], x.r.body.notes[0].trim().length > 0],
+        [x.r.body.ok, x.turns, x.r.body.image.turned_deg, x.r.body.notes.length, typeof x.r.body.notes[0], must(x.r.body.notes[0]).trim().length > 0],
         [true, [0], 0, 1, "string", true]);
     }
   }
@@ -1156,30 +1227,31 @@ console.log("\n--- A14 · R26: the real engine's orientation, asked before its t
 /* the scanned page of the fixtures, its top 1100 rows: a 300-dpi page, which is where the engine's orientation is exact */
 const scanFirst = await renderPageToPixels(SCAN, 0, { decodeDct: true });
 const scanSamples = await pngToSamples(scanFirst.bytes);
+if (!scanSamples.ok) throw new TypeError(`the fixture page's PNG was refused: ${scanSamples.reason}`);
 const scanFull = samplesToRgba(scanSamples);
 /** @type {RgbaFrame & { turned: (deg: number) => RgbaFrame }} */
 const SCAN_CROP = { rgba: scanFull.slice(0, scanSamples.width * 1100 * 4), width: scanSamples.width, height: 1100,
   turned: (deg) => turnRgba(SCAN_CROP, deg) };
 {
   const upright = await srcEngine.transcribeFrame(SCAN_CROP.rgba, SCAN_CROP.width, SCAN_CROP.height);
-  t("R26 the real engine, on an upright 300-dpi page, answers an orientation of 0 with its text", [upright.ok, upright.orientation, upright.regions.length > 5], [true, { rotation: 0 }, true]);
+  const uprightRegions = upright.ok ? upright.regions : undefined;
+  t("R26 the real engine, on an upright 300-dpi page, answers an orientation of 0 with its text", [upright.ok, upright.ok ? upright.orientation : undefined, must(uprightRegions).length > 5], [true, { rotation: 0 }, true]);
   for (const deg of [90, 180, 270]) {
     const f = SCAN_CROP.turned(deg);
     const out = await srcEngine.transcribeFrame(f.rgba, f.width, f.height);
-    t(`R26 the real engine finds the same page turned ${deg} degrees clockwise turned ${deg}`, [out.ok, out.orientation], [true, { rotation: deg }]);
+    t(`R26 the real engine finds the same page turned ${deg} degrees clockwise turned ${deg}`, [out.ok, out.ok ? out.orientation : undefined], [true, { rotation: deg }]);
   }
   /* asking the orientation first changes nothing it reads: the same lines as the vendor engine gives without the question */
-  const vpkg = createRequire(fileURLToPath(new URL("../package.json", import.meta.url)));
-  const { createOCREngine: vendorEngine } = await import(pathToFileURL(vpkg.resolve("tesseract-wasm")).href);
-  const e = await vendorEngine({ wasmBinary: readFileSync(vpkg.resolve("tesseract-wasm").replace(/lib\.js$/, "tesseract-core.wasm")) });
+  const e = await vendorEngine({ wasmBinary: readFileSync(new URL("tesseract-core.wasm", import.meta.resolve("tesseract-wasm"))) });
+  /** @type {string[] | undefined} */
   let plain;
   try {
     e.loadModel(new Uint8Array(readFileSync(MODEL)));
     e.loadImage({ data: SCAN_CROP.rgba, width: SCAN_CROP.width, height: SCAN_CROP.height });
-    plain = e.getTextBoxes("line").map((b) => b.text);
+    plain = e.getTextBoxes("line").map((/** @type {{ text: string }} */ b) => b.text);
   } finally { e.destroy(); }
   t("R26 the orientation is asked before the text is read and the text read is unchanged by the question",
-    upright.regions.map((r) => r.text), plain);
+    must(uprightRegions).map((r) => r.text), plain);
 }
 
 console.log("\n--- A15 · R26 R25 R30: the member over the real engine, with the page renderer turning pages as pdf-pixels R48 says ---");
@@ -1188,48 +1260,52 @@ console.log("\n--- A15 · R26 R25 R30: the member over the real engine, with the
      R48's contract over the real renderer's own answer (the page turned clockwise by `turn`), so this arm tests the
      member's logic against the real engine; the arm after it is the real renderers' seam. */
   /** @param {Uint8Array} rgba @param {number} w @param {number} h */
-  const encodeGrey = (rgba, w, h) => png({ width: w, height: h, rows: Array.from({ length: h }, (_, y) => Uint8Array.from({ length: w }, (_, x) => rgba[(y * w + x) * 4])) });
+  const encodeGrey = (rgba, w, h) => png({ width: w, height: h, rows: Array.from({ length: h }, (_, y) => Uint8Array.from({ length: w }, (_, x) => rgba[(y * w + x) * 4] ?? 0)) });
   /** @param {typeof renderPageToPixels | typeof realRenderPicture} real */
   const withTurn = (real) => async (/** @type {Uint8Array | CaptureSource} */ bytes, /** @type {number} */ page, /** @type {RenderOpts} */ opts) => {
     const a = await real(bytes, page, opts);
     const turn = opts.turn;
     if (!a.ok || !turn || a.turned_deg === turn) return a;   /* a renderer that turns (pdf-pixels R48 merged) is not turned twice */
     const s = await pngToSamples(a.bytes);
+    if (!s.ok) throw new TypeError(`the renderer's PNG was refused: ${s.reason}`);
     const f = turnRgba({ rgba: samplesToRgba(s), width: s.width, height: s.height }, turn);
     const out = encodeGrey(f.rgba, f.width, f.height);
     return { ...a, bytes: out, width: f.width, height: f.height, turned_deg: turn, pixels_sha256: hex(f.rgba) };
   };
   const memberOf = () => makeMember(srcEngine, { render: withTurn(renderPageToPixels), renderPicture: withTurn(realRenderPicture) });
-  const body = async (/** @type {Uint8Array} */ bytes) => (await memberOf().transcribeRequest(bytes, [0], {}));
+  /** The answer as a reading: a refusal raises the TypeError that reading its absent image would.
+   *  @param {WireAnswer} a @returns {WireReading} */
+  const readingOf = (a) => { if (a.ok) return a; throw new TypeError(`a refusal where a reading was read: ${a.reason}`); };
+  const body = async (/** @type {Uint8Array} */ bytes) => readingOf(await memberOf().transcribeRequest(bytes, [0], {}));
   const pictureOf = (/** @type {number} */ deg) => { const f = SCAN_CROP.turned(deg); return encodeGrey(f.rgba, f.width, f.height); };
   /** @param {number} deg @param {number} rotate */
   const pagePdf = (deg, rotate) => {
     const f = SCAN_CROP.turned(deg);
     const rowBytes = Math.ceil(f.width / 8);
     const raw = Buffer.alloc(rowBytes * f.height);
-    for (let y = 0; y < f.height; y++) for (let x = 0; x < f.width; x++) if (f.rgba[(y * f.width + x) * 4] > 127) raw[y * rowBytes + (x >> 3)] |= 0x80 >> (x & 7);
-    return bilevelPagePdf(f.width, f.height, (i) => raw[i], rotate);
+    for (let y = 0; y < f.height; y++) for (let x = 0; x < f.width; x++) if ((f.rgba[(y * f.width + x) * 4] ?? 0) > 127) { const at = y * rowBytes + (x >> 3); raw[at] = (raw[at] ?? 0) | (0x80 >> (x & 7)); }
+    return bilevelPagePdf(f.width, f.height, (i) => raw[i] ?? 0, rotate);
   };
   const upright = await body(pictureOf(0));
-  t("R26 control: an upright picture of the page is read clearly and is not turned", [upright.ok, upright.image.turned_deg, upright.legibility.share >= 0.8, upright.notes], [true, 0, true, []]);
-  const wanted = upright.pages[0].regions.map((r) => r.text.replace(/\s+/g, " ").trim()).join(" ");
+  t("R26 control: an upright picture of the page is read clearly and is not turned", [upright.ok, upright.image.turned_deg, must(upright.legibility).share >= 0.8, upright.notes], [true, 0, true, []]);
+  const wanted = must(upright.pages[0]).regions.map((r) => r.text.replace(/\s+/g, " ").trim()).join(" ");
   /** @param {string} a @param {string} b */
   const sharedWords = (a, b) => { const bag = new Map(/** @type {[string, number][]} */ ([])); for (const w of a.toLowerCase().split(/\W+/).filter(Boolean)) bag.set(w, (bag.get(w) || 0) + 1);
-    let hit = 0, total = 0; for (const w of b.toLowerCase().split(/\W+/).filter(Boolean)) { total++; if (bag.get(w) > 0) { hit++; bag.set(w, bag.get(w) - 1); } } return total ? hit / total : 0; };
+    let hit = 0, total = 0; for (const w of b.toLowerCase().split(/\W+/).filter(Boolean)) { total++; const n = bag.get(w) ?? 0; if (n > 0) { hit++; bag.set(w, n - 1); } } return total ? hit / total : 0; };
   for (const deg of [90, 180, 270]) {
     const r = await body(pictureOf(deg));
-    const got = r.ok ? r.pages[0].regions.map((x) => x.text.replace(/\s+/g, " ").trim()).join(" ") : "";
+    const got = r.ok ? must(r.pages[0]).regions.map((x) => x.text.replace(/\s+/g, " ").trim()).join(" ") : "";
     t(`R26 B1 a picture of the page turned ${deg} degrees is turned upright and read at the legibility floor`,
-      [r.ok, r.image.turned_deg, r.legibility.share >= 0.8, sharedWords(wanted, got) >= 0.9], [true, (360 - deg) % 360, true, true]);
+      [r.ok, r.image.turned_deg, must(r.legibility).share >= 0.8, sharedWords(wanted, got) >= 0.9], [true, (360 - deg) % 360, true, true]);
   }
   /** @type {[string, number, number][]} */
   const PAGE_TURNS = [["turned 90 degrees as its image", 90, 0], ["turned 180 degrees as its image", 180, 0], ["upright and carrying /Rotate 90", 0, 90], ["upright and carrying /Rotate 270", 0, 270]];
   for (const [label, deg, rotate] of PAGE_TURNS) {
     const r = await body(pagePdf(deg, rotate));
-    const got = r.ok ? r.pages[0].regions.map((x) => x.text.replace(/\s+/g, " ").trim()).join(" ") : "";
+    const got = r.ok ? must(r.pages[0]).regions.map((x) => x.text.replace(/\s+/g, " ").trim()).join(" ") : "";
     const asked = (360 - ((deg + rotate) % 360)) % 360;
     t(`R26 B2 a PDF page ${label} is turned upright (${asked}) and read at the legibility floor`,
-      [r.ok, r.image.turned_deg, r.legibility.share >= 0.8, sharedWords(wanted, got) >= 0.9], [true, asked, true, true]);
+      [r.ok, r.image.turned_deg, must(r.legibility).share >= 0.8, sharedWords(wanted, got) >= 0.9], [true, asked, true, true]);
   }
 }
 
@@ -1238,10 +1314,10 @@ console.log("\n--- A16 · R26 R25 R30 SEAM: the member over the REAL renderers (
   /* red by name until pdf-pixels' `turn` merges: the member asked of the real page and picture renderers, unwrapped */
   const real = makeMember(srcEngine);
   const f = SCAN_CROP.turned(90);
-  const bytes = png({ width: f.width, height: f.height, rows: Array.from({ length: f.height }, (_, y) => Uint8Array.from({ length: f.width }, (_, x) => f.rgba[(y * f.width + x) * 4])) });
+  const bytes = png({ width: f.width, height: f.height, rows: Array.from({ length: f.height }, (_, y) => Uint8Array.from({ length: f.width }, (_, x) => f.rgba[(y * f.width + x) * 4] ?? 0)) });
   const r = await real.transcribeRequest(bytes, [0], {});
   t("R26 SEAM pdf-pixels R48: the real picture renderer turns the page the member asks it to, and the page is read upright",
-    [r.ok, r.ok && r.image.turned_deg, r.ok && r.legibility.share >= 0.8], [true, 270, true]);
+    [r.ok, r.ok && r.image.turned_deg, r.ok && must(r.legibility).share >= 0.8], [true, 270, true]);
 }
 
 console.log("\n--- A17 · R25 G137d: one rule for photographs and PDF pages (inverted, blank, faint, noisy, clear) ---");
@@ -1271,7 +1347,8 @@ console.log("\n--- A17 · R25 G137d: one rule for photographs and PDF pages (inv
   const consistent = (r, kind) => {
     if (!r.ok) {
       if (!/NOT_LEGIBLE$/.test(r.reason)) return true;        /* another finding (nothing transcribed ...), not a legibility answer */
-      return r.reason === (kind === "picture" ? "PICTURE_NOT_LEGIBLE" : "PAGE_NOT_LEGIBLE") && r.refusal.legibility.share < LEGIBLE_REFUSE_BELOW && r.pages === undefined;
+      return r.reason === (kind === "picture" ? "PICTURE_NOT_LEGIBLE" : "PAGE_NOT_LEGIBLE")
+        && must(must("refusal" in r ? r.refusal : undefined).legibility).share < LEGIBLE_REFUSE_BELOW && (!("pages" in r) || r.pages === undefined);
     }
     const legibility = r.legibility;
     if (!legibility) return true;
@@ -1293,15 +1370,15 @@ console.log("\n--- A17 · R25 G137d: one rule for photographs and PDF pages (inv
       [consistent(page, "page")], [true]);
     const pageLegibility = page.ok ? page.legibility : undefined;
     if (page.ok && pageLegibility && pageLegibility.share < LEGIBLE_NOTE_BELOW)
-      t(`R25 G137d ${label}: a PDF page partly legible keeps its text and says so in a note`, [page.pages[0].regions.length > 0, page.notes.length > 0], [true, true]);
+      t(`R25 G137d ${label}: a PDF page partly legible keeps its text and says so in a note`, [must(page.pages[0]).regions.length > 0, page.notes.length > 0], [true, true]);
   }
   console.log("        classes (picture / page): " + seen.map(([l, a, b]) => `${l} ${a}/${b}`).join(", "));
   const blank = greyPdf(600, 800, new Uint8Array(600 * 800).fill(255));
   const rb = await real.transcribeRequest(blank, [0], {});
-  t("R25 G137d a blank page is answered NOTHING_TRANSCRIBED, as a blank picture is", [rb.ok, rb.reason], [false, "NOTHING_TRANSCRIBED"]);
+  t("R25 G137d a blank page is answered NOTHING_TRANSCRIBED, as a blank picture is", [rb.ok, rb.ok ? undefined : rb.reason], [false, "NOTHING_TRANSCRIBED"]);
   const g0 = generate({ kind: "png", seed: "g137", size: { lines: 12 }, dpi: 150, mode: "L", degrade: {} });
   const clearPic = await real.transcribeRequest(await g0.bytes(), [0], {});
-  t("R25 G137d control: the clear page is not refused as a picture, and its legibility is stated", [clearPic.ok, typeof clearPic.legibility.share], [true, "number"]);
+  t("R25 G137d control: the clear page is not refused as a picture, and its legibility is stated", [clearPic.ok, typeof must(clearPic.ok ? clearPic.legibility : undefined).share], [true, "number"]);
 }
 
 console.log("\n--- A18 · R27: a call reads its page's bytes, not the file's ---");
@@ -1309,6 +1386,7 @@ console.log("\n--- A18 · R27: a call reads its page's bytes, not the file's ---
   const SIZE = 8 * 1024 * 1024;
   const big = new Uint8Array(SIZE); big.set([0x25, 0x50, 0x44, 0x46, 0x2d], 0);
   const reading = () => stubRender(async (pg, opts, src) => {
+    if (src instanceof Uint8Array) throw new TypeError("src.readRange is not a function");
     await src.readRange(src.size - 1024, 1024);          /* the cross-reference data */
     await src.readRange(2048 + pg * 4096, 4096);         /* the page's own objects */
     await src.readRange(1 << 20, 64 * 1024);             /* its image stream */
@@ -1330,7 +1408,7 @@ console.log("\n--- A18 · R27: a call reads its page's bytes, not the file's ---
         [r.body.ok, mine.every(([, , range]) => range && range.length > 0), bytesAsked < 100 * 1024], [true, true, true]);
   }
   t("R27 across the up to 24 calls of a document no call asked for more than the page's bytes (the largest was a fiftieth of the file)", worst < SIZE / 50, true);
-  t("R27 and the source the renderer is given states the capture's size", w.render.calls[0].bytes, SIZE);
+  t("R27 and the source the renderer is given states the capture's size", must(w.render.calls[0]).bytes, SIZE);
   t("R27 R15 only `get` was ever touched on CAPTURES", [...new Set(w.bucket.log.filter(([k]) => k === "touch").map(([, p]) => p))], ["get"]);
 
   /* the small capture is read from the first read: the sniff of what it is costs no second read */
@@ -1340,7 +1418,7 @@ console.log("\n--- A18 · R27: a call reads its page's bytes, not the file's ---
 
   /* a picture: its header is judged from a bounded start of the file and the renderer reads the rest through the source */
   const JPG = new Uint8Array(2 * 1024 * 1024); JPG.set([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xc0, 0, 17, 8, 0x07, 0xd0, 0x0b, 0xb8, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
-  const pw = world({ doc: JPG, renderPicture: stubRender(async (pg, opts, src) => { await src.readRange(0, 4096); return pngPage(GREY4x3, 4, 3, { route: "decoded-picture" }); }) });
+  const pw = world({ doc: JPG, renderPicture: stubRender(async (pg, opts, src) => { if (src instanceof Uint8Array) throw new TypeError("src.readRange is not a function"); await src.readRange(0, 4096); return pngPage(GREY4x3, 4, 3, { route: "decoded-picture" }); }) });
   const pr = await pw.ask({ capture_sha: pw.sha, store: "scratch", pages: [0] });
   t("R27 a picture capture is read as a range too: its header start and what the renderer asks, never the whole object",
     [pr.body.ok, pw.bucket.log.filter(([k]) => k === "get").every(([, , range]) => range && range.length <= 65536)], [true, true]);
@@ -1397,26 +1475,30 @@ console.log("\n--- A20 · R29: an OCR_PSM that is no page-segmentation mode is r
     const w = world({ env: { OCR_PSM: value } });
     bodyRead = /** @type {boolean} */ (false);
     const r = await w.member.fetch(req(), w.env);
+    /** @type {WireView} */
     const b = await r.json(); WIRE.push(b);
     t(`R29 OCR_PSM ${JSON.stringify(value).slice(0, 24)} -> 503 BAD_PSM naming the value, the body never read`,
       [r.status, b.ok, b.reason, typeof b.value, b.value.length <= 80, bodyRead, w.engine.calls.length], [503, false, "BAD_PSM", "string", true, false, 0]);
   }
   const long = world({ env: { OCR_PSM: "y".repeat(200) } });
+  /** @type {WireView} */
   const lr = await (await long.member.fetch(req(), long.env)).json();
   t("R29 the value is named and truncated to 80 characters", lr.value, "y".repeat(80));
   t("R29 BAD_PSM is a declared refusal", typeof REFUSALS.BAD_PSM, "string");
   const noBucket = await world({ env: { OCR_PSM: "abc" } }).member.fetch(req(), { OCR_PSM: "abc" });
-  t("R29 R5 with no CAPTURES binding R5 is answered first (503 R2_NOT_CONFIGURED)", (await noBucket.json()).reason, "R2_NOT_CONFIGURED");
+  /** @type {WireView} */
+  const noBucketBody = await noBucket.json();
+  t("R29 R5 with no CAPTURES binding R5 is answered first (503 R2_NOT_CONFIGURED)", noBucketBody.reason, "R2_NOT_CONFIGURED");
   for (const value of ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", 6, 13, 0]) {
     const w = world({ env: { OCR_PSM: value } });
     const r = await w.ask(good());
     t(`R29 OCR_PSM ${JSON.stringify(value)} is a page-segmentation mode: accepted, and given to the engine as the text ${JSON.stringify(String(value))}`,
-      [r.status, r.body.ok, w.engine.calls[0].opts], [200, true, { psm: String(value) }]);
+      [r.status, r.body.ok, must(w.engine.calls[0]).opts], [200, true, { psm: String(value) }]);
   }
   for (const value of [undefined, null, ""]) {
     const w = world({ env: { OCR_PSM: value } });
     const r = await w.ask(good());
-    t(`R29 control: OCR_PSM ${JSON.stringify(value)} is no setting: accepted, the engine given none`, [r.status, r.body.ok, w.engine.calls[0].opts], [200, true, { psm: null }]);
+    t(`R29 control: OCR_PSM ${JSON.stringify(value)} is no setting: accepted, the engine given none`, [r.status, r.body.ok, must(w.engine.calls[0]).opts], [200, true, { psm: null }]);
   }
   t("R29 the set the member accepts is exactly tesseract's 14 modes, frozen", [PAGE_SEG_MODES, Object.isFrozen(PAGE_SEG_MODES)], [["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"], true]);
   t("R29 psmFrom reads the setting the way the member does", [psmFrom({ OCR_PSM: "6" }), psmFrom({}), psmFrom({ OCR_PSM: "zz" })],
@@ -1450,7 +1532,7 @@ console.log("\n--- A21 · R30: a page routed here is read though it shows text -
     [r.status, r.body.ok, r.body.reason, r.body.pages?.[0].regions.map((x) => x.text), engine.calls.length], [200, true, undefined, ["RESOLUTION No. 1"], 1]);
   const asked = world({ doc: FOLIO });
   await asked.ask({ capture_sha: sha, store: "scratch", pages: [0] });
-  t("R30 the page renderer is asked with allowTextPage and decodeDct", asked.render.calls[0].opts, { decodeDct: true, allowTextPage: true });
+  t("R30 the page renderer is asked with allowTextPage and decodeDct", must(asked.render.calls[0]).opts, { decodeDct: true, allowTextPage: true });
 }
 
 console.log("\n--- A22 · R7 R24 G125g: a picture's frame is judged from its header, before anything is rendered ---");
@@ -1471,12 +1553,17 @@ console.log("\n--- A22 · R7 R24 G125g: a picture's frame is judged from its hea
       [`${edge} x ${widest}: the last row that fits`, edge, widest, false],
       ["a small picture", 800, 600, false],
     ];
+  /** @param {WireAnswer | WireView} a */
+  const refusalOf = (a) => ("refusal" in a ? a.refusal : undefined);
+  /** @param {WireAnswer} a */
+  const answerReason = (a) => ("reason" in a ? a.reason : undefined);
   for (const [format, make] of FORMATS) {
     for (const [label, wd, ht, refused] of FRAMES) {
       const doc = make(wd, ht);
       for (const via of ["R2", "bytes"]) {
         const rp = stubRender(pngPage(GREY4x3, 4, 3, { route: "decoded-picture" }));
         const m = makeMember(stubEngine({ regions: [{ text: "a line", rect: [0, 0, 2, 1], confidence: 0.9 }] }), { renderPicture: rp });
+        /** @type {WireAnswer | WireView} */
         let out;
         if (via === "bytes") out = await m.transcribeRequest(doc, [0], {});
         else {
@@ -1484,7 +1571,8 @@ console.log("\n--- A22 · R7 R24 G125g: a picture's frame is judged from its hea
           out = (await post(m, { CAPTURES: bucket.proxy, VERSION: "v" }, { capture_sha: hex(doc), store: "scratch", pages: [0] })).body;
         }
         t(`R7.4 G125g a ${format} of ${label} (${via}): ${refused ? "refused before any render, naming its frame" : "reaches the renderer"}`,
-          [out.ok, out.reason, rp.calls.length, refused ? [out.refusal.width, out.refusal.height, out.refusal.frame_bytes, out.refusal.bound_bytes] : null],
+          [out.ok, "reason" in out ? out.reason : undefined, rp.calls.length,
+           refused ? [must(refusalOf(out)).width, must(refusalOf(out)).height, must(refusalOf(out)).frame_bytes, must(refusalOf(out)).bound_bytes] : null],
           refused ? [false, "FRAME_OVER_MEASURED_BOUND", 0, [wd, ht, wd * ht * 4, bound]] : [true, undefined, 1, null]);
       }
     }
@@ -1499,11 +1587,11 @@ console.log("\n--- A22 · R7 R24 G125g: a picture's frame is judged from its hea
   t("R7.4 a picture whose header cannot be read here is not refused by it: the rendered frame is judged as before", [none.ok, rp.calls.length], [true, 2]);
   const order = makeMember(stubEngine({ check: "no engine" }), { renderPicture: rp });
   const o = await order.transcribeRequest(pngOf(edge, edge), [0], {});
-  t("R7.1 R7.4 the engine is checked first: ENGINE_ABSENT, even for a frame over the bound", o.reason, "ENGINE_ABSENT");
+  t("R7.1 R7.4 the engine is checked first: ENGINE_ABSENT, even for a frame over the bound", answerReason(o), "ENGINE_ABSENT");
   const p1 = await big.transcribeRequest(pngOf(edge, edge), [1], {});
-  t("R23 R7.4 a page a picture does not have is named NO_SUCH_PAGE before its frame is judged", p1.reason, "NO_SUCH_PAGE");
+  t("R23 R7.4 a page a picture does not have is named NO_SUCH_PAGE before its frame is judged", answerReason(p1), "NO_SUCH_PAGE");
   t("R7.4 the frame over the bound is the PDF page's, too, once rendered, as before (a 5000 x 3066 page)",
-    (await makeMember(stubEngine(), { render: stubRender(pngPage(new Uint8Array([1, 2, 3]), 5000, 3066)) }).transcribeRequest(DOC, [0], {})).reason, "FRAME_OVER_MEASURED_BOUND");
+    answerReason(await makeMember(stubEngine(), { render: stubRender(pngPage(new Uint8Array([1, 2, 3]), 5000, 3066)) }).transcribeRequest(DOC, [0], {})), "FRAME_OVER_MEASURED_BOUND");
   t("R7.4 declaredPictureFrame answers null for bytes that are no picture", await declaredPictureFrame(sourceOfBytes(new Uint8Array([1, 2, 3, 4]))), null);
 }
 
@@ -1527,7 +1615,10 @@ console.log("\n--- A23 · R31: no ceiling this module keeps is a numeric literal
   t("R31 the module's source holds no numeric literal of four digits or more for a ceiling: only one read size and the two measured byte lengths of the engine's own parts (R19) remain",
     literals.map(([f, l]) => `${f}: ${l.replace(/\s+/g, " ")}`).sort(),
     ["contract.mjs: const HEADER_WINDOW = 65536;", "tessengine.mjs: export const MODEL_BYTES = 4113088;", "tessengine.mjs: export const WASM_BYTES = 1839004;"]);
-  const ceilings = [...own].flatMap((f) => [...readFileSync(SRC + f, "utf8").matchAll(/export const ([A-Z_]*(?:MAX|BOUND)[A-Z_]*) =\s*([^;]*);/g)].map((m) => [f, m[1], m[2]]));
+  /** @type {[string, string, string][]} */
+  const ceilings = [];
+  for (const f of own)
+    for (const m of readFileSync(SRC + f, "utf8").matchAll(/export const ([A-Z_]*(?:MAX|BOUND)[A-Z_]*) =\s*([^;]*);/g)) ceilings.push([f, m[1] ?? "", m[2] ?? ""]);
   t("R31 every exported ceiling constant is read through boundOf", ceilings.filter(([, , init]) => !/boundOf\(/.test(init)).map(([f, n]) => `${f}:${n}`), []);
   t("R31 and the ceilings found are the two this module keeps", ceilings.map(([, n]) => n).sort(), ["MAX_FRAME_BYTES", "PICTURE_MAX_EDGE"]);
 }
@@ -1595,7 +1686,10 @@ const BEFORE = await snapshot();
 const workerCall = async (worker, path, init) => {
   const w = await mf.getWorker(worker);
   const r = await w.fetch(`http://ocr-worker${path}`, init);
-  const body = await r.json(); WIRE.push(body); return { status: r.status, body };
+  /** @type {number} */
+  const status = r.status;
+  /** @type {WireView} */
+  const body = await r.json(); WIRE.push(body); return { status, body };
 };
 /** @param {unknown} body @param {string} [worker] */
 const call = (body, worker = "ocr-worker") => workerCall(worker, "/transcribe", {
@@ -1636,6 +1730,7 @@ console.log("\n--- B1 · R11, R12, R13, R19: the built bundle boots, and the eng
 }
 
 console.log("\n--- B2 · R8, R9, R17, R18, R20, R21: THE REAL PAGE, transcribed inside workerd ---");
+/** @type {WireView | null} */
 let real = null;
 {
   const { status, body } = await ask("scan");
@@ -1857,6 +1952,7 @@ console.log("\n--- B8 · the words rule: each refusal read through localize unde
      never held by the suite (K3810): the check is that the refusal is a sentence the id reads, present and
      non-blank, and that the wire answer carries it (the refusal tests above). Whether the word table holds a row
      for the id is the words check's, not this suite's. */
+  /** @type {[string, unknown][]} */
   const READ_BY_ID = [
     ["ocr-worker.contract.store_must_be_named_this", REFUSALS.BAD_STORE],
     ["ocr-worker.contract.no_namespace_by_that_name", REFUSALS.NAMESPACE_UNKNOWN],
