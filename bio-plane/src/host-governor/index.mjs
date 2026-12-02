@@ -435,7 +435,7 @@ const sameEnv = (a, b) => {
  *  refused call changes nothing. */
 /** @param {GovernorState | GovernorStorage} ctx @param {GovernorOfOptions} [options] @returns {HostGovernor} */
 export function governorOf(ctx, { env = null, now = null, random = null, record = null } = {}) {
-  const storage = ctx && "storage" in ctx && ctx.storage ? ctx.storage : ctx;
+  const storage = !ctx || !("storage" in ctx) ? ctx : ctx.storage;
   const held = OF.get(storage);
   if (!held) {
     /** @type {HostGovernorOptions} */
