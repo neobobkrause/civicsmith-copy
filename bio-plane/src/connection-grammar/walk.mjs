@@ -6,7 +6,7 @@ import { compare } from '../civil-time/index.mjs';
 import { BASIS_GRADES } from '../record-grammar/index.mjs';
 import { DECLARED_LABEL, HUNCH_LABEL, LOWEST_GRADE } from './shape.mjs';
 import { word } from '../setup-words/index.mjs';
-import { membersOf, entriesOf } from './decode.mjs';
+import { membersOf, entriesOf, membersListOf } from './decode.mjs';
 
 /** @import { Refusal } from './shape.mjs' */
 /**
@@ -23,6 +23,7 @@ import { membersOf, entriesOf } from './decode.mjs';
  * @property {string} why
  */
 /** @typedef {import('./decode.mjs').Members} Hop one connection of a path, read member by member */
+/** @typedef {readonly Hop[] | Hop} Path a path as `orderPaths` takes it: a list of connections, or `{hops, quantities}` */
 
 /** @param {unknown} g */
 const rank = (g) => (typeof g === 'string' ? BASIS_GRADES.indexOf(g) : -1);
@@ -32,21 +33,13 @@ const weaker = (a, b) => (rank(a) >= rank(b) ? a : b);
 const letter = (g) => (typeof g === 'string' ? g : undefined);
 
 /**
- * The hops of a path that is a non-empty list of connections, each read member by member; else null.
+ * The hops of a path that is a non-empty list of connections, the same list read member by member; else null.
  * @param {unknown} path
- * @returns {Hop[] | null}
+ * @returns {readonly Hop[] | null}
  */
 function hopsIn(path) {
-  const list = entriesOf(path);
-  if (!list || list.length === 0) return null;
-  /** @type {Hop[]} */
-  const hops = [];
-  for (const h of list) {
-    const m = membersOf(h);
-    if (!m) return null;
-    hops.push(m);
-  }
-  return hops;
+  const hops = membersListOf(path);
+  return hops && hops.length > 0 ? hops : null;
 }
 
 /**
@@ -82,15 +75,15 @@ export function chainGrade(path) {
 }
 
 /**
- * `lead` when any hop is declared or a hunch, naming those hops; otherwise `evidenced` (R13). A lead is never a basis
- * for a finding (K1467, K1487).
- * @template I
- * @param {readonly {id: I, label?: unknown}[]} path
- * @returns {{label: 'lead', hops: I[], basis_for_finding: false} | {label: 'evidenced'} | Refusal}
+ * `lead` when any hop is declared or a hunch, naming those hops by their ids; otherwise `evidenced` (R13). A lead is
+ * never a basis for a finding (K1467, K1487).
+ * @param {unknown} path
+ * @returns {{label: 'lead', hops: unknown[], basis_for_finding: false} | {label: 'evidenced'} | Refusal}
  */
 export function chainLabel(path) {
-  if (!hopsIn(path)) return { refused: 'PATH_EMPTY', why: word('connection-grammar.why.path_non_empty') };
-  const hops = path.filter((h) => h.label === DECLARED_LABEL || h.label === HUNCH_LABEL).map((h) => h.id);
+  const all = hopsIn(path);
+  if (!all) return { refused: 'PATH_EMPTY', why: word('connection-grammar.why.path_non_empty') };
+  const hops = all.filter((h) => h.label === DECLARED_LABEL || h.label === HUNCH_LABEL).map((h) => h.id);
   return hops.length ? { label: 'lead', hops, basis_for_finding: false } : { label: 'evidenced' };
 }
 
@@ -116,14 +109,14 @@ const same = (a, b) => {
   return x?.value === y?.value && x?.precision === y?.precision && x?.zone === y?.zone;
 };
 
-/** The earliest `valid.from` over a path, or null when its hops do not settle one (R14). @param {Hop[]} hops */
+/** The earliest `valid.from` over a path, or null when its hops do not settle one (R14). @param {readonly Hop[]} hops */
 function earliestFrom(hops) {
   const froms = hops.map(fromOf);
   if (froms.some((f) => f === null)) return null;
   return froms.find((f) => froms.every((o) => o === f || same(f, o) || compare(f, o) === 'before')) ?? null;
 }
 
-/** @param {Hop[]} hops */
+/** @param {readonly Hop[]} hops */
 const idKey = (hops) => hops.map((h) => String(h.id)).join('\u0000');
 /** @param {string} a @param {string} b */
 const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -131,19 +124,24 @@ const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 /**
  * Orders paths by hop count, then the earliest `valid.from` (undetermined last), then the hops' ids; with `by`, by
  * that stated quantity first, descending. No other order or score is offered (R14, K1471).
- * @template P
- * @param {readonly P[]} paths each a non-empty list of connections, or `{hops, quantities}`
- * @param {{by?: string}} [opts]
- * @returns {P[] | Refusal}
+ * @param {unknown} paths each a non-empty list of connections, or `{hops, quantities}`
+ * @param {{by?: unknown}} [opts]
+ * @returns {Path[] | Refusal} the same paths, in order
  */
 export function orderPaths(paths, opts = {}) {
   const list = entriesOf(paths);
-  if (!list || list.some((p) => !hopsOf(p))) {
+  /** @type {Path[]} */
+  const given = [];
+  for (const p of list ?? []) {
+    const path = membersListOf(p) ?? membersOf(p);
+    if (path) given.push(path);
+  }
+  if (!list || list.some((p) => !hopsOf(p)) || given.length !== list.length) {
     return { refused: 'PATHS_INVALID', why: 'paths is a list, each a non-empty list of connections or {hops, quantities}' };
   }
   const by = opts?.by;
   if (by !== undefined && (typeof by !== 'string' || by === '')) return { refused: 'BY_INVALID', why: word('connection-grammar.why.names_quantity_carried') };
-  const rows = paths.map((p) => {
+  const rows = given.map((p) => {
     const hops = hopsOf(p) ?? [];
     const q = by !== undefined && !Array.isArray(p) ? membersOf(membersOf(p)?.quantities)?.[by] : undefined;
     return { p, hops, ids: idKey(hops), q: typeof q === 'number' && Number.isFinite(q) ? q : null, start: earliestFrom(hops) };

@@ -32,3 +32,23 @@ export function entriesOf(v) {
 export function textOf(v) {
   return typeof v === 'string' && v.trim() !== '' ? v : null;
 }
+
+/**
+ * A list whose every entry is a plain object, the same list read entry by entry; null for anything else.
+ * @param {unknown} v
+ * @returns {readonly Members[] | null}
+ */
+export function membersListOf(v) {
+  const list = entriesOf(v);
+  if (!list || !list.every((e) => membersOf(e) !== null)) return null;
+  return /** @type {readonly Members[]} every entry checked a plain object above */ (list);
+}
+
+/**
+ * An owner's read, or null when what was handed is not a function. Its answers are judged, never trusted (R19).
+ * @param {unknown} v
+ * @returns {import('./registry.mjs').NeighboursRead | null}
+ */
+export function readOf(v) {
+  return typeof v === 'function' ? /** @type {import('./registry.mjs').NeighboursRead} a function an owner registers as its read */ (v) : null;
+}

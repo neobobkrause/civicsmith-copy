@@ -15,7 +15,7 @@ import { membersOf, entriesOf, textOf } from './decode.mjs';
  * What a derived connection carries: how it was derived, from what, and as of when (R1, R11).
  * @typedef {Object} Derived
  * @property {string} method
- * @property {unknown[]} inputs
+ * @property {readonly unknown[]} inputs
  * @property {string} as_of
  */
 /**

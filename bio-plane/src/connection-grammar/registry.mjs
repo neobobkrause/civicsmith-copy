@@ -6,7 +6,7 @@
 import { CLASSES, connectionErrors } from './shape.mjs';
 import { answerFailures, isRefusal } from './reads.mjs';
 import { localize } from '../setup-words/index.mjs';
-import { textOf } from './decode.mjs';
+import { membersOf, entriesOf, textOf, readOf } from './decode.mjs';
 
 /** @import { Connection, KindEntry, Refusal } from './shape.mjs' */
 /** @import { Failure } from './reads.mjs' */
@@ -22,10 +22,10 @@ import { textOf } from './decode.mjs';
  * working inquiry the walk runs in, or null. `at` is `civil-time`'s date-time; `page` is the owner's own `next`.
  * @typedef {Object} NeighboursArgs
  * @property {string} node
- * @property {string[]} [kinds]
+ * @property {string[] | undefined} [kinds]
  * @property {unknown} at
  * @property {unknown} [page]
- * @property {unknown} viewer
+ * @property {unknown} [viewer] the member reading; the battery also asks with none (R7)
  * @property {unknown} scope
  */
 /**
@@ -45,10 +45,10 @@ import { textOf } from './decode.mjs';
  * @typedef {Object} NeighboursCall
  * @property {string} owner
  * @property {string} node
- * @property {string[]} [kinds]
+ * @property {string[] | undefined} [kinds]
  * @property {unknown} at
  * @property {unknown} [page]
- * @property {unknown} viewer
+ * @property {unknown} [viewer] the member reading; a read with none is refused (R7)
  * @property {unknown} scope
  */
 /**
@@ -74,9 +74,9 @@ import { textOf } from './decode.mjs';
 /**
  * A registry of owners (R2–R5, R19).
  * @typedef {Object} Registry
- * @property {(arg: OwnerRegistration) => ({ok: true, owner: string} | Refusal)} registerOwner
+ * @property {(arg: unknown) => ({ok: true, owner: string} | Refusal)} registerOwner
  * @property {() => {owner: string, kinds: KindDecl[]}[]} owners
- * @property {(kind: string) => (KindEntry | null)} kindOf
+ * @property {(kind: unknown) => (KindEntry | null)} kindOf
  * @property {(c: unknown) => Checked} checkConnection
  * @property {(arg: NeighboursCall) => (NeighboursAnswer | Refusal | Nonconforming)} neighbours
  */
@@ -95,39 +95,47 @@ export function createRegistry() {
   const byOwner = new Map(/** @type {[string, {owner: string, kinds: Readonly<KindDecl>[], neighbours: NeighboursRead}][]} */ ([]));
   const byKind = new Map(/** @type {[string, KindEntry][]} */ ([]));
 
-  /** @param {string} kind @returns {KindEntry | null} */
+  /** @param {unknown} kind @returns {KindEntry | null} */
   const kindOf = (kind) => {
     const e = typeof kind === 'string' ? byKind.get(kind) : undefined;
     return e ? { owner: e.owner, word: e.word, class: e.class } : null;
   };
 
   /**
-   * Registers an owner once, or refuses with nothing registered (R2, R3).
-   * @param {OwnerRegistration} arg
+   * Registers an owner once, or refuses with nothing registered (R2, R3). It judges whatever it is handed: an
+   * `OwnerRegistration` is what it registers.
+   * @param {unknown} arg
    * @returns {{ok: true, owner: string} | Refusal}
    */
   function registerOwner(arg) {
-    const a = arg !== null && typeof arg === 'object' ? arg : undefined;
-    const owner = textOf(a?.owner), kinds = a?.kinds, neighbours = a?.neighbours;
+    const a = arg !== null && typeof arg === 'object' ? membersOf(arg) ?? {} : undefined;
+    const owner = textOf(a?.owner), kinds = entriesOf(a?.kinds), neighbours = readOf(a?.neighbours);
     if (!owner) return refuse('OWNER_MISSING', 'an owner is named by a non-empty string');
     if (byOwner.has(owner)) return refuse('OWNER_DUPLICATE', `${owner} is already registered`);
-    if (typeof neighbours !== 'function') return refuse('NEIGHBOURS_MISSING', `${owner} registers no neighbours read`);
-    if (!Array.isArray(kinds) || kinds.length === 0) return refuse('KINDS_MISSING', `${owner} registers no kind`);
+    if (!neighbours) return refuse('NEIGHBOURS_MISSING', `${owner} registers no neighbours read`);
+    if (!kinds || kinds.length === 0) return refuse('KINDS_MISSING', `${owner} registers no kind`);
     /** @type {Set<string>} */
     const mine = new Set();
-    for (const k of kinds) {
-      if (k === null || typeof k !== 'object' || !textOf(k.kind)) return refuse('KIND_MISSING', `a kind of ${owner} is not named`);
-      const held = byKind.get(k.kind);
-      if (held) return refuse('KIND_TAKEN', `kind ${k.kind} is held by ${held.owner}`);
-      if (mine.has(k.kind)) return refuse('KIND_TAKEN', `kind ${k.kind} is listed twice by ${owner}`);
-      mine.add(k.kind);
-      if (!CLASSES.includes(k.class)) return refuse('CLASS_UNKNOWN', `kind ${k.kind}'s class ${String(k.class).slice(0, 40)} is not one of ${CLASSES.join(', ')}`);
-      if (!textOf(k.word)) return refuse('WORD_MISSING', `kind ${k.kind} has no members' word`);
-      const lower = k.word.toLowerCase();
+    /** @type {KindDecl[]} */
+    const declared = [];
+    for (const raw of kinds) {
+      const k = raw !== null && typeof raw === 'object' ? membersOf(raw) ?? {} : null;
+      const kind = k && textOf(k.kind);
+      if (!k || !kind) return refuse('KIND_MISSING', `a kind of ${owner} is not named`);
+      const held = byKind.get(kind);
+      if (held) return refuse('KIND_TAKEN', `kind ${kind} is held by ${held.owner}`);
+      if (mine.has(kind)) return refuse('KIND_TAKEN', `kind ${kind} is listed twice by ${owner}`);
+      mine.add(kind);
+      const cls = typeof k.class === 'string' && CLASSES.includes(k.class) ? k.class : null;
+      if (!cls) return refuse('CLASS_UNKNOWN', `kind ${kind}'s class ${String(k.class).slice(0, 40)} is not one of ${CLASSES.join(', ')}`);
+      const word = textOf(k.word);
+      if (!word) return refuse('WORD_MISSING', `kind ${kind} has no members' word`);
+      const lower = word.toLowerCase();
       const bad = FORBIDDEN_WORDS.find((w) => lower.includes(w));
-      if (bad) return refuse('WORD_FORBIDDEN', `kind ${k.kind}'s word "${k.word}" says "${bad}", which no kind's word may say`);
+      if (bad) return refuse('WORD_FORBIDDEN', `kind ${kind}'s word "${word}" says "${bad}", which no kind's word may say`);
+      declared.push({ kind, word, class: cls });
     }
-    const entry = { owner, kinds: kinds.map((k) => Object.freeze({ kind: k.kind, word: k.word, class: k.class })), neighbours };
+    const entry = { owner, kinds: declared.map((k) => Object.freeze({ kind: k.kind, word: k.word, class: k.class })), neighbours };
     byOwner.set(owner, entry);
     for (const k of entry.kinds) byKind.set(k.kind, { owner, word: k.word, class: k.class });
     return { ok: true, owner };
@@ -145,6 +153,7 @@ export function createRegistry() {
    * @returns {Checked}
    */
   function checkConnection(c) {
+    /** @type {{field: string, why: string}[]} */
     let errors;
     try { errors = connectionErrors(c, kindOf); } catch (e) { errors = [{ field: 'connection', why: `unreadable: ${String(e instanceof Error ? e.message : e)}` }]; }
     return errors.length ? { ok: false, errors } : { ok: true };
@@ -164,6 +173,7 @@ export function createRegistry() {
     const e = byOwner.get(a.owner);
     if (!e) return refuse('OWNER_UNKNOWN', `${String(a.owner).slice(0, 60)} is not a registered owner`);
     const { owner: _o, ...args } = a;
+    /** @type {unknown} */
     let answer;
     try { answer = e.neighbours(args); } catch (err) {
       return refuse('OWNER_FAILED', `${e.owner}'s read threw: ${String(err instanceof Error ? err.message : err).slice(0, 200)}`);

@@ -15,7 +15,7 @@ import { hubBoundOf } from './bounds.mjs';
 import { word, localize } from '../setup-words/index.mjs';
 import { membersOf, entriesOf, textOf } from './decode.mjs';
 
-/** @import { KindDecl, NeighboursArgs, NeighboursRead, OwnerRegistration } from './registry.mjs' */
+/** @import { KindDecl, NeighboursArgs, NeighboursRead } from './registry.mjs' */
 /** @import { Failure } from './reads.mjs' */
 /**
  * An owner's fixture (R9): metadata over its own data, each id one of its connections at `node`.
@@ -40,13 +40,14 @@ import { membersOf, entriesOf, textOf } from './decode.mjs';
  * @property {boolean} [group_wide]
  */
 /**
- * What the battery is handed: the owner, its read and kinds, its fixture, and what it declares.
+ * What the battery is handed: the owner, its read and kinds, its fixture, and what it declares. Each is judged: a
+ * missing or malformed one is a failure, never a throw (R9).
  * @typedef {Object} ConformanceArg
  * @property {string} owner
- * @property {NeighboursRead} neighbours
+ * @property {NeighboursRead | undefined} [neighbours]
  * @property {KindDecl[]} kinds
- * @property {Fixture} fixture
- * @property {Declares} [declares]
+ * @property {Fixture | null | undefined} [fixture]
+ * @property {unknown} [declares] a `Declares`
  */
 /**
  * The battery's answer (R9): `inapplicable` is stated only when a declaration made a check so (K1733).
@@ -77,7 +78,11 @@ const itemsOf = (answer) => {
   return items;
 };
 
-/** R6, R10: the kinds whose items, over pages joined, exceed that kind's hub bound: a hub shown as items. @param {Item[]} items */
+/**
+ * R6, R10: the kinds whose items, over pages joined, exceed that kind's hub bound: a hub shown as items.
+ * @param {Item[]} items
+ * @returns {string[]}
+ */
 function hubsShown(items) {
   const n = new Map(/** @type {[unknown, number][]} */ ([]));
   for (const i of items) n.set(i.kind, (n.get(i.kind) ?? 0) + 1);
@@ -110,13 +115,13 @@ export function ownerConformance(arg) {
       : null;
     if (bad) { fail('declares', `the declaration {undated?, group_wide?} ${bad}`); return done(); }
   }
-  const undated = declares?.undated === true;
-  const groupWide = declares?.group_wide === true;
+  const undated = membersOf(declares)?.undated === true;
+  const groupWide = membersOf(declares)?.group_wide === true;
   if (undated) inapplicable.push({ check: 'at', why: word('connection-grammar.why.declares_kinds_undated', { owner: String(owner) }) });
   if (groupWide) inapplicable.push({ check: 'sight', why: word('connection-grammar.why.declares_holds_fenced', { owner: String(owner) }) });
 
   const reg = createRegistry();
-  const r = reg.registerOwner(/** @type {OwnerRegistration} the owner's registration as handed, judged by the registry (R2) */ ({ owner, kinds, neighbours }));
+  const r = reg.registerOwner({ owner, kinds, neighbours });
   if ('refused' in r) { fail('registration', `${r.refused}: ${r.why}`); return done(); }
   // A registration the registry accepts names a read and a list of kinds.
   if (typeof neighbours !== 'function' || !Array.isArray(kinds)) return done();
