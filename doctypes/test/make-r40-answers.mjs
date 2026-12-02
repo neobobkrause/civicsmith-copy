@@ -9,17 +9,33 @@ import { HELD } from "./fixtures.mjs";
 import { sha } from "./r37-readings.mjs";
 import { randomTexts } from "./r40-texts.mjs";
 
+/** @import { DoctypeCtx } from "../index.mjs" */
+/** @import { R40Answers } from "./g140.test.mjs" */
+
 const COUNT = 700;
+/** @param {string} text @returns {DoctypeCtx} */
 const ctxOf = (text) => ({ view: HELD, text, locate: (o) => ({ at: o }), alsoSatisfies: () => [] });
+/** What `String(e && e.message)` read of a thrown value: the value itself when falsy, else its message.
+ *  @param {unknown} e @returns {unknown} */
+const messageOf = (e) => {
+  if (!e) return e;
+  if ((typeof e === "object" || typeof e === "function") && "message" in e) return e.message;
+  return undefined;
+};
+/** @type {R40Answers} */
 const out = { note: "what the types answer on the seeded texts of r40-texts.mjs, as digests, before R40 (doctypes R40, R41)", taken_at: "2026-10-24", count: COUNT, answers: {} };
 const texts = randomTexts(COUNT);
 for (const t of DOCTYPES) {
   if (t.key === "generic") continue;
+  /** @type {Array<[string, string]>} */
   const rows = [];
   for (const text of texts) {
-    let d, p;
-    try { d = sha(t.detect({ view: HELD, text })); } catch (e) { d = `threw:${String(e && e.message).slice(0, 40)}`; }
-    try { p = sha(t.parse(ctxOf(text))); } catch (e) { p = `threw:${String(e && e.message).slice(0, 40)}`; }
+    /** @type {string} */
+    let d;
+    /** @type {string} */
+    let p;
+    try { d = sha(t.detect({ view: HELD, text })); } catch (e) { d = `threw:${String(messageOf(e)).slice(0, 40)}`; }
+    try { p = sha(t.parse(ctxOf(text))); } catch (e) { p = `threw:${String(messageOf(e)).slice(0, 40)}`; }
     rows.push([d.slice(0, 16), p.slice(0, 16)]);
   }
   out.answers[t.key] = rows;
