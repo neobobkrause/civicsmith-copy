@@ -30,9 +30,11 @@ import { HOST_GOVERNOR_SCHEMA } from "./schema.mjs";
  * @typedef {Object} GovernorStorage
  * @property {GovernorSql} sql
  */
-/** A Durable Object's state, whose `storage` is the one the governor lives on.
- * @typedef {Object} GovernorState
- * @property {GovernorStorage} storage
+/** What `governorOf` is handed: a Durable Object's state, whose `storage` is the one the governor lives on, or, where
+ *  it carries no `storage` (absent or null), the storage itself with its `sql`.
+ * @typedef {Object} GovernorContext
+ * @property {GovernorStorage | null} [storage]
+ * @property {GovernorSql | undefined} [sql]
  */
 /** The instance's bindings, each by its name; R3 reads `GOVERNOR_APPETITE_PER_MIN`.
  * @typedef {{ readonly [binding: string]: unknown }} GovernorEnv */
@@ -195,7 +197,7 @@ export function retryAfterMs(value, nowMs = Date.now()) {
 const hostOf = (q) => (q && typeof q.host === "string" && q.host !== "" ? q.host : null);
 
 /** @typedef {Object} HostGovernorOptions
- * @property {GovernorSql} [sql] the storage's; a governor made without one fails at its first statement
+ * @property {GovernorSql | undefined} [sql] the storage's; a governor made without one fails at its first statement
  * @property {RecordCore | null} [core]
  * @property {GovernorEnv | null} [env]
  * @property {() => number} [now] the clock, ms since the epoch
@@ -208,7 +210,7 @@ export class HostGovernor {
    *  `random` are the clock and the jitter source (the Suggestion), so R5, R6 and R9 are exact under test. */
   /** @param {HostGovernorOptions} [options] */
   constructor({ sql, core = null, env = null, now = () => Date.now(), random = () => Math.random() } = {}) {
-    /** @type {GovernorSql} */
+    /** @type {GovernorSql | undefined} */
     this.sql = sql;
     /** @type {RecordCore | null} */
     this.core = core;
@@ -220,9 +222,17 @@ export class HostGovernor {
     this.random = random;
   }
 
+  /* Every statement, on the storage's `sql`; a governor made without one fails as reading `exec` of nothing fails. */
+  /** @param {string} q @param {...SqlValue} a @returns {Iterable<{ [column: string]: unknown }, unknown, undefined>} */
+  #exec(q, ...a) {
+    const sql = this.sql;
+    if (sql === undefined || sql === null) throw new TypeError(`Cannot read properties of ${sql} (reading 'exec')`);
+    return sql.exec(q, ...a);
+  }
+
   /* Every statement this reads is `SELECT *` of its own table, so each row it decodes is one `host_governor` row (R2). */
   /** @param {string} q @param {...SqlValue} a @returns {GovernorRow[]} */
-  #rows(q, ...a) { return [...this.sql.exec(q, ...a)].map((r) => /** @type {GovernorRow} decodes a row of its own table */ ({ ...r })); }
+  #rows(q, ...a) { return [...this.#exec(q, ...a)].map((r) => /** @type {GovernorRow} decodes a row of its own table */ ({ ...r })); }
   /** @param {string} host @returns {GovernorRow | null} */
   #row(host) { return this.#rows(`SELECT * FROM host_governor WHERE host = ?`, host)[0] || null; }
 
@@ -231,7 +241,7 @@ export class HostGovernor {
   #rowOrNew(host, now) {
     let r = this.#row(host);
     if (!r) {
-      this.sql.exec(`INSERT INTO host_governor (host, tokens, refilled_at, updated_at) VALUES (?, ?, ?, ?)`,
+      this.#exec(`INSERT INTO host_governor (host, tokens, refilled_at, updated_at) VALUES (?, ?, ?, ?)`,
         host, GOVERNOR.burstTokens, now, new Date(now).toISOString());
       r = this.#row(host);
     }
@@ -252,7 +262,7 @@ export class HostGovernor {
   /** @returns {void} */
   migrate() {
     const bare = HOST_GOVERNOR_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
-    for (const st of bare.split(";")) { const t = st.trim(); if (t) this.sql.exec(t); }
+    for (const st of bare.split(";")) { const t = st.trim(); if (t) this.#exec(t); }
     if (this.#declared || !this.core || typeof this.core.declarePurge !== "function") return;
     const answer = this.core.declarePurge("host-governor", [], { exempt: ["host_governor"] });
     if (answer && answer.ok === false)
@@ -287,7 +297,7 @@ export class HostGovernor {
 
     /* R4, R22: a cool-off overrides the bucket entirely, whatever appetite is configured. */
     if (r.cooloff_until > now) {
-      if (!peek) this.sql.exec(`UPDATE host_governor SET refused_total = refused_total + 1, updated_at = ? WHERE host = ?`, at, host);
+      if (!peek) this.#exec(`UPDATE host_governor SET refused_total = refused_total + 1, updated_at = ? WHERE host = ?`, at, host);
       return { admitted: false, reason: "cooling_off", retry_in_ms: r.cooloff_until - now,
                refusals: r.refusals, last_refusal_status: r.last_refusal_status };
     }
@@ -298,7 +308,7 @@ export class HostGovernor {
     if (tokens < 1) {
       const retryIn = Math.ceil(((1 - tokens) / appetite) * 60_000);
       if (!peek)
-        this.sql.exec(`UPDATE host_governor SET tokens = ?, refilled_at = ?, refused_total = refused_total + 1, updated_at = ? WHERE host = ?`,
+        this.#exec(`UPDATE host_governor SET tokens = ?, refilled_at = ?, refused_total = refused_total + 1, updated_at = ? WHERE host = ?`,
           tokens, now, at, host);
       return { admitted: false, reason: "appetite", retry_in_ms: retryIn };
     }
@@ -313,12 +323,12 @@ export class HostGovernor {
     const cap = q.maxWaitMs == null || q.maxWaitMs === "" ? NaN : Number(q.maxWaitMs);
     if (Number.isFinite(cap) && wait > Math.max(0, cap)) {
       if (!peek)
-        this.sql.exec(`UPDATE host_governor SET tokens = ?, refilled_at = ?, refused_total = refused_total + 1, updated_at = ? WHERE host = ?`,
+        this.#exec(`UPDATE host_governor SET tokens = ?, refilled_at = ?, refused_total = refused_total + 1, updated_at = ? WHERE host = ?`,
           tokens, now, at, host);
       return { admitted: false, reason: "appetite", retry_in_ms: wait };
     }
     if (!peek)
-      this.sql.exec(
+      this.#exec(
         `UPDATE host_governor SET tokens = ?, refilled_at = ?, last_grant_at = ?, granted = granted + 1, updated_at = ? WHERE host = ?`,
         tokens - 1, now, now + wait, at, host);
     return { admitted: true, wait_ms: wait, appetite_per_min: appetite };
@@ -336,7 +346,7 @@ export class HostGovernor {
       /* R8: they relented, or never objected; the escalation resets. The cool-off already recorded stands: they
          relented, but the window they named still stands until it lapses. */
       this.#rowOrNew(host, now);
-      this.sql.exec(`UPDATE host_governor SET refusals = 0, updated_at = ? WHERE host = ?`, at, host);
+      this.#exec(`UPDATE host_governor SET refusals = 0, updated_at = ? WHERE host = ?`, at, host);
       return { recorded: true, refusals: 0 };
     }
     if (s === 429 || s === 403 || s === 503) {
@@ -348,7 +358,7 @@ export class HostGovernor {
       /* Retry-After is the counterparty naming their own capacity; honour it when it is longer than our escalation,
          never shorter. R21: no outcome shortens a cool-off, so a later, shorter refusal leaves a longer one standing. */
       const cooloff = Math.max(Number(r.cooloff_until) || 0, now + Math.max(escalated, Number(q.retry_after_ms) || 0));
-      this.sql.exec(
+      this.#exec(
         `UPDATE host_governor SET refusals = ?, last_refusal_at = ?, last_refusal_status = ?, cooloff_until = ?, updated_at = ? WHERE host = ?`,
         refusals, now, s, cooloff, at, host);
       return { recorded: true, refusals, cooloff_until: cooloff, cooloff_ms: cooloff - now };
@@ -369,7 +379,7 @@ export class HostGovernor {
     if (given != null && appetite === null) return badAppetite(host);
     const now = this.now();
     this.#rowOrNew(host, now);
-    this.sql.exec(`UPDATE host_governor SET appetite_per_min = ?, updated_at = ? WHERE host = ?`,
+    this.#exec(`UPDATE host_governor SET appetite_per_min = ?, updated_at = ? WHERE host = ?`,
       appetite, new Date(now).toISOString(), host);
     return { configured: true, host, appetite_per_min: appetite };
   }
@@ -406,7 +416,7 @@ export class HostGovernor {
 /* R26 (N132, capture R58's pattern): beside each instance, which of its options a caller supplied, so a later caller's
    option is judged against the right thing: one taken by default is adopted, one a caller gave must be the same. */
 /** @typedef {"env" | "now" | "random"} SuppliedOption */
-/** @type {WeakMap<GovernorStorage, { g: HostGovernor, given: Set<SuppliedOption> }>} */
+/** @type {WeakMap<GovernorContext, { g: HostGovernor, given: Set<SuppliedOption> }>} */
 const OF = new WeakMap();
 
 /* Two `env`s are the same when they carry the same bindings, each the same value: the object one module was handed
@@ -433,7 +443,7 @@ const sameEnv = (a, b) => {
  *  `random` the instance took by default is adopted from the first later caller that supplies it; one that differs
  *  from what an earlier caller supplied, or a `record` other than the one held, throws, naming the option, and a
  *  refused call changes nothing. */
-/** @param {GovernorState | GovernorStorage} ctx @param {GovernorOfOptions} [options] @returns {HostGovernor} */
+/** @param {GovernorContext} ctx @param {GovernorOfOptions} [options] @returns {HostGovernor} */
 export function governorOf(ctx, { env = null, now = null, random = null, record = null } = {}) {
   const storage = ctx && ctx.storage ? ctx.storage : ctx;
   const held = OF.get(storage);
