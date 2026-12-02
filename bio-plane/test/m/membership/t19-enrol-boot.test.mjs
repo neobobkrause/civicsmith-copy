@@ -81,11 +81,13 @@ test("R95 with no setter registered, enroll is ENROL_NOT_RECORDED before any wri
 test("R95 R16 every refusal enroll answers before the write calls no setter", async () => {
   const { w, invite, calls } = await invited();
   await w.enrol("bob");
-  for (const [args, reason] of [[{ invite: "f".repeat(32), handle: "ann", password: "long-enough-pw" }, "NO_SUCH_INVITATION"],
+  /** @type {[{invite: string, handle: string, password: string}, string][]} */
+  const cases = [[{ invite: "f".repeat(32), handle: "ann", password: "long-enough-pw" }, "NO_SUCH_INVITATION"],
                                 [{ invite, handle: "", password: "long-enough-pw" }, "NO_HANDLE"],
                                 [{ invite, handle: "Ann!", password: "long-enough-pw" }, "BAD_HANDLE"],
                                 [{ invite, handle: "bob", password: "long-enough-pw" }, "HANDLE_TAKEN"],
-                                [{ invite, handle: "ann", password: "short" }, "PASSWORD_TOO_SHORT"]]) {
+                                [{ invite, handle: "ann", password: "short" }, "PASSWORD_TOO_SHORT"]];
+  for (const [args, reason] of cases) {
     const before = calls.length;
     assert.equal((await w.m.enroll(args)).reason, reason);
     assert.equal(calls.length, before, `${reason}: no setter call`);
