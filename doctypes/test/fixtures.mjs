@@ -11,14 +11,122 @@
  * write them, anchors and groups included.
  */
 import { combine, validate, list } from "../../jurisdictions/index.mjs";
+/** @import { ViewSource } from "../policy-header.mjs" */
 
-const p = (re, flags) => (flags ? { re, flags } : { re });
+/**
+ * A pattern as a profile writes it (jurisdictions R1): its source and, where any, its flags.
+ * @typedef {Object} Pattern
+ * @property {string} re
+ * @property {string} [flags]
+ */
+/**
+ * A vocabulary fact of a test profile: its pattern and its basis.
+ * @typedef {Object} Fact
+ * @property {Pattern} pattern
+ * @property {string} basis
+ */
+/**
+ * A code's section forms (jurisdictions R6): its section numbers' pattern, the separators between their parts, and the
+ * subsection markers in their order.
+ * @typedef {Object} CodeSections
+ * @property {Pattern} number
+ * @property {string} separators
+ * @property {string[]} markers
+ */
+/**
+ * A code a test profile names, with its section forms where it gives them.
+ * @typedef {Object} ProfileCode
+ * @property {string} key
+ * @property {string} label
+ * @property {Pattern} pattern
+ * @property {CodeSections} [sections]
+ * @property {string} basis
+ */
+/**
+ * The section forms `withCodeSections` puts in place, by code key: a code's forms, or null to remove them.
+ * @typedef {Object} SectionsByCode
+ * @property {CodeSections | null} [pac]
+ * @property {CodeSections | null} [lmc]
+ */
+/**
+ * A test profile's enactment space: its label, its number forms and its kinds.
+ * @typedef {Object} EnactmentSpace
+ * @property {string} label
+ * @property {Array<{form: string, pattern: Pattern, normal: Array<{group: number, upper?: boolean}>, basis: string}>} forms
+ * @property {Array<{kind: string, prefix: Pattern, basis: string}>} kinds
+ */
+/**
+ * A test profile's vocabulary, as these fixtures write it.
+ * @typedef {Object} TestVocabulary
+ * @property {Fact[]} furniture
+ * @property {Fact[]} bodies
+ * @property {Fact[]} member_titles
+ * @property {Fact[]} [enactment_markers]
+ * @property {ProfileCode[]} codes
+ * @property {Array<{pattern: Pattern, system: string, basis: string}>} file_numbers
+ * @property {Fact[]} report_titles
+ * @property {Fact[]} report_sections
+ * @property {Fact[]} recommendation_openers
+ * @property {Fact[]} [template_blanks]
+ */
+/**
+ * A practice period of a test profile (jurisdictions' `practice.minutes_due_days`): its value and how it is counted.
+ * @typedef {Object} TestPractice
+ * @property {{value: number, count?: string, basis: string}} minutes_due_days
+ */
+/**
+ * A made-up jurisdiction profile in `jurisdictions`' shape (its R1–R7), every fact carrying `basis: "TEST"`; the weekend
+ * and holidays where a test gives them.
+ * @typedef {Object} TestProfile
+ * @property {string} id
+ * @property {string} name
+ * @property {string[]} covers
+ * @property {boolean} test
+ * @property {{enactment: EnactmentSpace}} spaces
+ * @property {Array<{origin: string, name: string, hosts: string[], basis: string}>} systems
+ * @property {TestVocabulary} vocabulary
+ * @property {TestPractice} practice
+ * @property {{days: string[], citation: string, status: string, basis: string}} [weekend]
+ * @property {Array<{year: number, days: Array<{date: string, name: string}>, status: string, basis: string}>} [holidays]
+ */
+/**
+ * A combined view (`jurisdictions.combine`'s), as these tests read it: what a caller passes as `ctx.view`.
+ * @typedef {Object} TestView
+ * @property {string} id
+ * @property {string[]} profiles
+ * @property {object} [vocabulary]
+ * @property {ViewSource[]} [standard_sources]
+ */
+/**
+ * The practice of a held view, as these tests read it: the minutes-due period and the closure list it counts on.
+ * @typedef {Object} HeldPractice
+ * @property {{value: number, count?: string, closures?: string}} minutes_due_days
+ */
+/**
+ * The combined view of held profiles (the non-test ones, or `jurisdictions`' own test profile): a view carrying a
+ * vocabulary, a practice and standard sources.
+ * @typedef {Object} HeldView
+ * @property {string} id
+ * @property {string[]} profiles
+ * @property {object} vocabulary
+ * @property {HeldPractice} practice
+ * @property {ViewSource[]} standard_sources
+ */
+
+/** @param {string} re @param {string} [flags] @returns {Pattern} */
+const p = (re, flags) => {
+  if (flags) return { re, flags };
+  return { re };
+};
+/** @param {Pattern} pattern @param {object} [extra] @returns {Fact} */
 const fact = (pattern, extra) => ({ pattern, basis: "TEST", ...(extra || {}) });
 
 /** Port Alder's code's section form, unlike the first profile's: `<chapter>-<section>`
- *  numbers, `(a)` then `(i)` subsections. */
+ *  numbers, `(a)` then `(i)` subsections.
+ *  @type {{pac: CodeSections}} */
 export const PA_SECTIONS = { pac: { number: p("\\d{1,2}-\\d{2}"), separators: "-", markers: ["paren_letter", "roman"] } };
 
+/** @type {TestProfile} */
 export const PORT_ALDER = {
   id: "port-alder-test", name: "Port Alder (test)", covers: ["Town of Port Alder"], test: true,
   spaces: {
@@ -48,6 +156,7 @@ export const PORT_ALDER = {
   practice: { minutes_due_days: { value: 10, basis: "TEST" } },
 };
 
+/** @type {TestProfile} */
 export const LAKEMONT = {
   id: "lakemont-test", name: "Lakemont (test)", covers: ["City of Lakemont"], test: true,
   spaces: {
@@ -72,7 +181,9 @@ export const LAKEMONT = {
 };
 
 /** `jurisdictions.combine` of these profiles, as a caller would pass it. Every
- *  fixture profile must validate, or the tests are not testing what they claim. */
+ *  fixture profile must validate, or the tests are not testing what they claim.
+ *  @param {...TestProfile} profiles
+ *  @returns {TestView} */
 export function view(...profiles) {
   for (const pr of profiles) {
     const v = validate(pr);
@@ -85,25 +196,41 @@ export function view(...profiles) {
 
 /** A made-up profile with its codes' section forms (jurisdictions R6) replaced: `null`
  *  removes a code's forms. The result goes through `view`, so it is validated and combined
- *  as any profile is. */
+ *  as any profile is.
+ *  @param {TestProfile} profile
+ *  @param {SectionsByCode} sections
+ *  @returns {TestProfile} */
 export function withCodeSections(profile, sections) {
   const out = structuredClone(profile);
   out.vocabulary.codes = out.vocabulary.codes.map((c) => {
     if (!Object.hasOwn(sections, c.key)) return c;
-    const { sections: _drop, ...rest } = c;
-    return sections[c.key] ? { ...rest, sections: sections[c.key] } : rest;
+    const s = sectionsGiven(sections, c.key);
+    if (s) return { key: c.key, label: c.label, pattern: c.pattern, basis: c.basis, sections: s };
+    return { key: c.key, label: c.label, pattern: c.pattern, basis: c.basis };
   });
   return out;
 }
 
-/** A view with no profile in it: nothing local is known. */
+/** The forms `sections` gives the code `key`, or null, or undefined when it names that code not at all.
+ *  @param {SectionsByCode} sections
+ *  @param {string} key
+ *  @returns {CodeSections | null | undefined} */
+function sectionsGiven(sections, key) {
+  if (key === "pac") return sections.pac;
+  if (key === "lmc") return sections.lmc;
+  return undefined;
+}
+
+/** A view with no profile in it: nothing local is known.
+ *  @type {TestView} */
 export const EMPTY = combine([]).view;
 
 /** The view of every NON-TEST profile `jurisdictions` holds, PASSED EXPLICITLY: the real
  *  documents the converted suites read were published where the held profile describes, and
  *  this is the view an instance using that profile hands its readers. Where a document came
  *  from is provenance, not a place in the product (layers.md, "No jurisdiction in the
- *  product", rule 6); the test names no place, it asks `jurisdictions` for what it holds. */
+ *  product", rule 6); the test names no place, it asks `jurisdictions` for what it holds.
+ *  @type {HeldView} */
 export const HELD = (() => {
   const r = combine(list().filter((x) => !x.test).map((x) => x.id));
   if (!r.ok) throw new Error(`the held profiles do not combine: ${JSON.stringify(r.errors)}`);
@@ -244,10 +371,19 @@ export const PA_CODE = [
 
 /* ---- HTML captures, for the layered pipeline ---- */
 
+/** @param {string} v @returns {string} */
 const vs = (v) => `<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="${v}" />`;
 
+/**
+ * One meeting row of a calendar page: id, body, `M/D/YYYY` date, and the status, agenda id and minutes id where given.
+ * @typedef {[string, string, string, (string | null)?, string?, string?]} CalendarRow
+ */
+
 /** A meeting calendar served by ASP.NET WebForms (CERTAIN), in the record vendor's
- *  page shape; `rows` are [id, body, "M/D/YYYY", status?, agendaId?, minutesId?]. */
+ *  page shape; `rows` are [id, body, "M/D/YYYY", status?, agendaId?, minutesId?].
+ *  @param {CalendarRow[]} rows
+ *  @param {{state?: string, range?: string}} [opts]
+ *  @returns {string} */
 export function calendarHtml(rows, { state = "abc", range = "This Month" } = {}) {
   const tr = rows.map(([id, body, date, status, ag, mi]) =>
     `<tr><td><a href="MeetingDetail.aspx?ID=${id}&amp;GUID=x">${body}${status ? " - " + status : ""}</a></td>`
@@ -262,7 +398,9 @@ export function calendarHtml(rows, { state = "abc", range = "This Month" } = {})
 </main></form></body></html>`;
 }
 
-/** A client-rendered shell: an empty mount point, a framework marker, no prose. */
+/** A client-rendered shell: an empty mount point, a framework marker, no prose.
+ *  @param {string} [stamp]
+ *  @returns {string} */
 export function shellHtml(stamp = "1") {
   return `<html><head><script src="/app.${stamp}.js"></script></head><body>`
     + `<div id="root"></div><script>window.__INITIAL_STATE__={}</script>`
@@ -272,7 +410,8 @@ export function shellHtml(stamp = "1") {
 /* ---- a policy in the test profile's series (jurisdictions R68: Port Ellery, not the first profile) ---- */
 
 /** `jurisdictions`' own test profile, whose policy series and header labels differ from the first profile's in every
- *  field: a Harbour Standing Order numbered `7/24`, its header printed under Port Ellery's labels. */
+ *  field: a Harbour Standing Order numbered `7/24`, its header printed under Port Ellery's labels.
+ *  @type {HeldView} */
 export const PE = (() => {
   const r = combine(list().filter((x) => x.test).map((x) => x.id));
   if (!r.ok) throw new Error(`the test profile does not combine: ${JSON.stringify(r.errors)}`);

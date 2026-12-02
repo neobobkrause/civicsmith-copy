@@ -1,4 +1,4 @@
-Length: 165 lines. Last section: "Language facilities the tool leaves unclassified".
+Length: 170 lines. Last section: "The fleet workers are boundary modules; build scripts reach out as tests do".
 
 # civicsmith: ARCH's technical decisions
 
@@ -162,4 +162,9 @@ Why: the helper walks every module's files by path and imports `op-declarations`
 ## Language facilities the tool leaves unclassified
 Decision: ARCH's facility list names only packages' facilities and the boundary modules; it never classifies a facility of the language or the host, which the tool classifies. A use of one the tool leaves out (`Proxy`, and a member the language's own library types `any`, such as `Reflect.get`'s answer) stays a listed place under R14 or R1, in product code as in tests, and is not converted or worked round with a cast. Such a place refers to no product module, so it tells no one. First case: op-grades' registration guard (`src/op-grades/declared.mjs`, lines 83 and 84).
 Why: the tool leaves `Proxy` out of its reviewed groups on purpose, and a classification written here would overrule the tool's own; the place costs nothing, since it sends no notice. Raised by op-grades #6 (PR 1802).
+Decided: 2 Dec 2026.
+
+## The fleet workers are boundary modules; build scripts reach out as tests do
+Decision: the four fleet workers, `pdf-worker`, `ocr-worker`, `sheet-worker` and `file-scanner`, are boundary modules in the facility list beside `civil-time`. Each runs as its own Worker and container, and reaching outside the process (the Worker's fetch and connect, the container's processes and files, hashing, the clock and randomness it uses for its own work) is its purpose. Their reach-outs stop being places at their next push; R15 then holds for their exports. A module's build scripts (a member's own build of its bundle or engine, run by hand or at a release, never by the running product) keep their uses of `node:fs`, `node:child_process`, `node:crypto` and the like as listed places, as the decision "Host facilities that modules' tests use" keeps tests' uses; no module becomes a boundary module for its build. Container settings a fleet worker reads from its environment are its own values (R12). Package facilities (`@cloudflare/containers`, `cloudflare:sockets`, `miniflare`) wait on the tool fault the decision "The facility list" names.
+Why: a fleet worker's code is mostly reaching out, so leaving each reach-out a place would keep hundreds listed for no notice saved; a boundary module is what the standard names for such code, as `civil-time` is for the clock. Build scripts are not the product at run time. Raised by sheet-worker #5 (PR 1800) and file-scanner #5 (PR 1801).
 Decided: 2 Dec 2026.
