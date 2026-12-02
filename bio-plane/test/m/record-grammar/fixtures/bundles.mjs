@@ -5,16 +5,40 @@
    C-6.3's `workproduct_state` arm and its findings went, the project stub re-keyed to C-2.9, C-13.2's and C-16.1's
    messages say "record", and the project machine's fixtures (R35) were added. */
 import { createSha256 } from "../../../../src/record-grammar/index.mjs";
+/** @import { BundleInput, BundleGrammar, BundleArm, JsonList } from '../../../../src/record-grammar/bundle.mjs' */
+/** @import { FrontMap, FrontList, FrontValue } from '../../../../src/record-grammar/frontmatter.mjs' */
 
+/**
+ * One fixture: `checkBundle`'s input, and, for the one fixture that narrows them, the knownSchemas the tests pass as the
+ * option of that name.
+ * @typedef {BundleInput & {knownSchemas?: string[]|undefined}} BundleFixture
+ */
+/**
+ * What a fixture sets beside its folder, files, hash and clock.
+ * @typedef {Object} BundleMore
+ * @property {string} [folderName]
+ * @property {string[]} [knownSchemas]
+ * @property {(id: string) => boolean} [resolveTarget]
+ * @property {string[]} [elidedPaths]
+ */
+/** A fixture's files by name, as text. @typedef {{[name: string]: string}} FileTexts */
+/** Text added under each heading, by heading. @typedef {{[heading: string]: string}} HeadingTexts */
+
+/** @type {number} the fixtures' clock */
 export const NOW = Date.parse("2026-06-01T00:00:00Z");
+/** @param {string} s @returns {Uint8Array} */
 const utf8 = (s) => new TextEncoder().encode(s);
+/** @type {(bytes: Uint8Array|string) => Promise<string>} the hash every fixture is handed */
 export const sha256 = async (v) => createSha256().update(typeof v === "string" ? utf8(v) : v).hex();
+/** @param {string} s @returns {string} */
 const hex = (s) => createSha256().update(utf8(s)).hex();
 
 /* The type arms, claimed by grammars that each leave one marker finding, so their places in the order are seen. C-2.7's
    grammar leaves none: its place is capture's grammar's to keep or lose (job record, J2), not the structural arms'.
    Re-keyed at T21 (N456, K904): the project slot is C-2.9 alone, so its stub claims and marks C-2.9. */
+/** @param {string} check @returns {BundleArm} */
 const marker = (check) => (ctx, findings) => { findings.push({ check, severity: "info", message: `${check} arm ran` }); };
+/** @type {BundleGrammar[]} the stub grammars claiming every type arm */
 export const STUBS = [
   { module: "stub-information", ids: ["C-2.7"], arm: () => {} },
   { module: "stub-info2", ids: ["C-18.6", "C-18.7"], arm: marker("C-18.6") },
@@ -22,11 +46,28 @@ export const STUBS = [
   { module: "stub-project", ids: ["C-2.9"], arm: marker("C-2.9") },
 ];
 
-const CORE = (o) => ({
+/* `{ ...base, ...more }`, written as the copy it is: each of `more`'s own members in its order, a member `base` already
+   has keeping its place. */
+/** @param {FrontMap} base @param {FrontMap} more @returns {FrontMap} */
+const withMembers = (base, more) => {
+  for (const [k, v] of Object.entries(more)) base[k] = v;
+  return base;
+};
+/** @param {FileTexts} base @param {FileTexts} more @returns {FileTexts} */
+const withFiles = (base, more) => {
+  for (const [k, v] of Object.entries(more)) base[k] = v;
+  return base;
+};
+/** @param {FrontMap} o @returns {FrontMap} */
+const CORE = (o) => {
+  /** @type {FrontMap} */
+  const core = {
   id: "INFO-2026-0001-a", object_type: "information", schema: "information@1", title: "T", current_state: "collected",
   prior_state: "null", created: "2026-01-01T00:00:00Z", last_updated: "2026-01-01T00:00:00Z", produced_by: { mode: "manual",
   capability_tier: "t1" }, group: "g", references: [], state_history: [], annotations_open: 0, reeval_pending: "false",
-  visuals: [], ...o });
+  visuals: [] };
+  return withMembers(core, o);
+};
 const HEAD = {
   information: ["## Summary", "## Provenance Notes", "## Session Log", "## Review Notes"],
   inquiry: ["## Question", "## What It Rests On", "## Conclusion", "## What Would Falsify This", "## Session Log", "## Review Notes"],
@@ -36,8 +77,14 @@ const HEAD = {
   bias: ["## Statements", "## Adoption", "## What This Does Not Enforce", "## Session Log", "## Review Notes"],
 };
 
+/** @type {Map<string, string[]>} each type's headings, by the type's name */
+const HEAD_OF = new Map([["information", HEAD.information], ["inquiry", HEAD.inquiry], ["focus", HEAD.focus],
+  ["project", HEAD.project], ["action", HEAD.action], ["bias", HEAD.bias]]);
+
 /* The restricted grammar, written: scalars, one-level maps, arrays of scalars or of flat objects. */
+/** @param {FrontMap} fm @returns {string} */
 function yamlOf(fm) {
+  /** @param {FrontValue} v @returns {string} */
   const sc = (v) => (v === null ? "null" : typeof v === "string" && (v === "" || /[:#]/.test(v)) ? JSON.stringify(v) : String(v));
   const out = ["---"];
   for (const [k, v] of Object.entries(fm)) {
@@ -55,33 +102,91 @@ function yamlOf(fm) {
   out.push("---");
   return out.join("\n");
 }
+/** @param {readonly string[]} heads @param {HeadingTexts} [extra] @returns {string} */
 const bodyOf = (heads, extra = {}) => heads.map((h) => `${h}\n${extra[h] || ""}`).join("\n");
-const md = (fm, heads, extra) => `${yamlOf(fm)}\n${bodyOf(heads || HEAD[fm.object_type] || HEAD.information, extra)}`;
-const bundle = (folderName, files, more = {}) => ({ folderName, files: new Map(Object.entries(files)), sha256, nowMs: NOW, ...more });
-const info = (o = {}, files = {}, more = {}) => bundle(o.id || "INFO-2026-0001-a", { "bundle.md": md(CORE(o)), ...files }, more);
-const typed = (prefix, type, o = {}, files = {}, more = {}) => {
-  const id = o.id || `${prefix}-2026-0001-a`;
-  return bundle(id, { "bundle.md": md(CORE({ id, object_type: type, schema: `${type}@1`, ...o })), ...files }, more);
+/** @param {FrontMap} fm @param {readonly string[]|null} [heads] @param {HeadingTexts} [extra] @returns {string} */
+const md = (fm, heads, extra) => {
+  const type = fm.object_type;
+  return `${yamlOf(fm)}\n${bodyOf(heads || (typeof type === "string" ? HEAD_OF.get(type) : undefined) || HEAD.information, extra)}`;
 };
+/** @param {string} folderName @param {FileTexts} files @param {BundleMore} [more] @returns {BundleFixture} */
+const bundle = (folderName, files, more = {}) => {
+  /** @type {Map<string, Uint8Array|string>} */
+  const m = new Map([]);
+  for (const [name, text] of Object.entries(files)) m.set(name, text);
+  /** @type {BundleFixture} */
+  const b = { folderName, files: m, sha256, nowMs: NOW, ...more };
+  return b;
+};
+/** The fixture's own id where it sets one, else `dflt`. @param {FrontMap} o @param {string} dflt @returns {string} */
+const idOr = (o, dflt) => {
+  const id = o.id;
+  return typeof id === "string" && id ? id : dflt;
+};
+/** @param {FrontMap} [o] @param {FileTexts} [files] @param {BundleMore} [more] @returns {BundleFixture} */
+const info = (o = {}, files = {}, more = {}) => {
+  /** @type {FileTexts} */
+  const all = { "bundle.md": md(CORE(o)) };
+  return bundle(idOr(o, "INFO-2026-0001-a"), withFiles(all, files), more);
+};
+/** @param {string} prefix @param {string} type @param {FrontMap} [o] @param {FileTexts} [files] @param {BundleMore} [more]
+ *  @returns {BundleFixture} */
+const typed = (prefix, type, o = {}, files = {}, more = {}) => {
+  const id = idOr(o, `${prefix}-2026-0001-a`);
+  /** @type {FrontMap} */
+  const fm = { id, object_type: type, schema: `${type}@1` };
+  /** @type {FileTexts} */
+  const all = { "bundle.md": md(CORE(withMembers(fm, o))) };
+  return bundle(id, withFiles(all, files), more);
+};
+/** @param {string} ts @param {string} author @param {string} state @returns {string} */
 const ann = (ts, author, state) => JSON.stringify({ id: `INFO-2026-0001-a.ann-${ts}-${author}`, state });
+/** @type {FrontList} */
 const TRIGGERS = [{ text: "t", description: "d" }];
-const inquiry = (o = {}, files = {}, more = {}) =>
-  typed("INQ", "inquiry", { current_state: "open", surfaced_by: "human", recheck_triggers: TRIGGERS, ...o }, files, more);
+/** @param {FrontMap} [o] @param {FileTexts} [files] @param {BundleMore} [more] @returns {BundleFixture} */
+const inquiry = (o = {}, files = {}, more = {}) => {
+  /** @type {FrontMap} */
+  const fm = { current_state: "open", surfaced_by: "human", recheck_triggers: TRIGGERS };
+  return typed("INQ", "inquiry", withMembers(fm, o), files, more);
+};
+/** @type {HeadingTexts} */
 const SESSION = { "## Session Log": "### Session 2026-01-02 x\n" };
-const ref = (o) => ({ rel: "cites", target: "INFO-2026-0002-b", status: "confirmed", ...o });
+/** @param {FrontMap} o @returns {FrontMap} */
+const ref = (o) => {
+  /** @type {FrontMap} */
+  const r = { rel: "cites", target: "INFO-2026-0002-b", status: "confirmed" };
+  return withMembers(r, o);
+};
 
 /* A pending package whose manifest lists `files` (name -> bytes) against `base`. */
+/**
+ * @param {FileTexts} files
+ * @param {{base?: string, created?: string, sha?: string, man?: {[member: string]: string|undefined}}} [o]
+ * @returns {FileTexts}
+ */
 function pkg(files, o = {}) {
   const man = { target: "INFO-2026-0001-a", base: o.base ?? "0".repeat(64), created: o.created ?? "2026-05-30T00:00:00Z",
     author: "a", skill_version: "1", files: Object.entries(files).map(([name, b]) => ({ name, sha256: o.sha ?? hex(b) })) };
+  /** @type {FileTexts} */
   const out = { "PENDING_PROMOTION.json": JSON.stringify({ ...man, ...(o.man || {}) }) };
   for (const [name, b] of Object.entries(files)) out[`${name}.pending`] = b;
   return out;
 }
+/* The package checks' files: a package of two files under another target, one also pending a second time, and one
+   pending file it does not list. */
+/** @returns {FileTexts} */
+const packageChecks = () => {
+  /** @type {FileTexts} */
+  const more = { "data/b.json.pending": "[1]", "data/c.json.pending": "{}" };
+  return withFiles(pkg({ "data/a.json": "{}", "data/b.json": "[]" }, { man: { target: "INFO-2026-0003-c", skill_version: undefined } }), more);
+};
+/** @param {JsonList} entries @returns {string} */
 const histMan = (entries) => JSON.stringify({ entries });
 
+/** @returns {{[name: string]: BundleFixture}} every fixture, by its name */
 export function fixtures() {
   const live = md(CORE({}));
+  /** @type {{[name: string]: BundleFixture}} */
   const F = {
     "clean information": info(),
     "clean project": typed("PROJ", "project", { current_state: "forming" }),
@@ -136,8 +241,7 @@ export function fixtures() {
       "LEASE-carol.json": "{" }),
     "C-16.4 orphaned pending": info({}, { "data/x.json.pending": "{}" }),
     "C-16.1 manifest does not parse": info({}, { "PENDING_PROMOTION.json": "{" }),
-    "C-16 package checks": info({}, { ...pkg({ "data/a.json": "{}", "data/b.json": "[]" }, { man: { target: "INFO-2026-0003-c", skill_version: undefined } }),
-      "data/b.json.pending": "[1]", "data/c.json.pending": "{}" }),
+    "C-16 package checks": info({}, packageChecks()),
     "C-16 manifest entry malformed, file missing": info({}, { "PENDING_PROMOTION.json": JSON.stringify({ target: "INFO-2026-0001-a", base: "x",
       created: "2026-05-30T00:00:00Z", author: "a", skill_version: "1", files: [{ name: "data/a.json" }, { name: "data/z.json", sha256: "0" }] }) }),
     "C-16.3 old package": info({}, pkg({ "data/a.json": "{}" }, { created: "2026-01-01T00:00:00Z" })),
