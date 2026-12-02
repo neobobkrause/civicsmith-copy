@@ -48,8 +48,10 @@ test("R52 acceptanceRecord: the one shape {proposal, form, by, at, kind}, frozen
 });
 
 test("R52 acceptanceRecord refuses, naming the field, anything that is not an acceptance (negative controls)", () => {
+  /** @param {{[field: string]: unknown}} over @param {string} field */
   const refused = (over, field) =>
-    assert.throws(() => acceptanceRecord({ ...OK, ...over }), (e) => e instanceof TypeError && e.message.includes(field),
+    assert.throws(() => acceptanceRecord({ ...OK, ...over }),
+      (/** @type {unknown} */ e) => e instanceof TypeError && e.message.includes(field),
       `${field} ${JSON.stringify(over)}`);
   for (const proposal of [undefined, null, "", "  ", 1, {}, ["p"]]) refused({ proposal }, "proposal");
   for (const form of [undefined, null, "", "As_Proposed", "accepted", "rejected", "own", "constructor", "toString", 0, ["edited"]])
@@ -69,6 +71,7 @@ test("R52 acceptanceRecord refuses, naming the field, anything that is not an ac
 /* T42 (R55; N839, K2608): the account drafts move from case-authoring to case-account at L8, so the shared row names
    case-account R4 in place of case-authoring R64. */
 test("R55 ACCEPT_MUST_REAUTHOR's where names case-account R4 in place of case-authoring R64, the other owners unchanged", () => {
+  assert.equal(ACCEPT_MUST_REAUTHOR, "ACCEPT_MUST_REAUTHOR");
   const w = SHARED_ACT_CHECKS[ACCEPT_MUST_REAUTHOR].where;
   assert.match(w, /\bcase-account R4\b/);
   assert.doesNotMatch(w, /case-authoring/, "negative control: the old owner is gone");
