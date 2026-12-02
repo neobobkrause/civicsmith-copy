@@ -50,7 +50,7 @@ import { MEMBER_ROSTER_ROWS } from "../member-roster/checks.mjs";
 /**
  * The store's SQL handle as this module uses it (a Durable Object's `ctx.storage.sql`, or a test's stand-in): `exec`
  * runs one statement with its bound values and answers the rows it reads (none for a write).
- * @typedef {{exec(query: string, ...bindings: SqlBinding[]): Iterable<SqlRow, void, undefined>}} SqlHandle
+ * @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<SqlRow, undefined, undefined>}} SqlHandle
  */
 
 /** @import { CheckRow } from "./checks.mjs" */
