@@ -359,30 +359,30 @@ export function listenerRefusal(held, module, fn, extra) {
  * @typedef {Object} ReservedIdFindingFields the audit's finding for the reserved id (split map seam 1)
  * @property {"admin"} reservedId
  * @property {boolean} held whether a members row holds the id `admin`
- * @property {unknown} role that row's role, null when none is held
- * @property {unknown} status that row's status, null when none is held
+ * @property {string | null} role that row's role, null when none is held
+ * @property {string | null} status that row's status, null when none is held
  * @property {string} check C-55.1
  * @property {string} says the finding's words
  */
-/** @typedef {ReservedIdFindingFields & Object<string, unknown>} ReservedIdFinding a record; a field it does not name reads as absent */
+/** @typedef {ReservedIdFindingFields} ReservedIdFinding exactly these fields */
 /**
  * @typedef {Object} MemberFactsFields a member's standing as later modules read it (R24, R76)
- * @property {unknown} cover null for the founder
- * @property {unknown} handle null when none is held
- * @property {unknown} role `admin` or `member`
- * @property {unknown} status `proposed`, `invited`, `active` or `revoked`
+ * @property {string | null} cover null for the founder
+ * @property {string | null} handle null when none is held
+ * @property {string} role `admin` or `member`
+ * @property {string} status `proposed`, `invited`, `active` or `revoked`
  */
-/** @typedef {MemberFactsFields & Object<string, unknown>} MemberFacts a record; a field it does not name reads as absent */
+/** @typedef {MemberFactsFields} MemberFacts exactly these fields */
 /**
  * @typedef {Object} SessionRightsFields what a session may do, resolved at the call (R30)
  * @property {string[]} capabilities words of R1's vocabulary
  * @property {boolean} administer
  * @property {string | null} member the member id, `admin` for the founder, null when the role names none
- * @property {unknown} handle the held handle, null when none
+ * @property {string | null} handle the held handle, null when none
  * @property {boolean} rootOfTrust true for the founder alone
  * @bound a missing or inactive member, or an unrecognised role, holds no capability and neither `administer` nor `rootOfTrust`
  */
-/** @typedef {SessionRightsFields & Object<string, unknown>} SessionRights a record; a field it does not name reads as absent */
+/** @typedef {SessionRightsFields} SessionRights exactly these fields */
 /**
  * @typedef {Object} AdminMath R2's arithmetic for a number of administrators
  * @property {number} administrators n
@@ -394,7 +394,7 @@ export function listenerRefusal(held, module, fn, extra) {
  * @typedef {Object} HostingRecord one answer to who holds hosting access (R8)
  * @property {string} holders
  * @property {string | null} note
- * @property {unknown} recorded_by
+ * @property {unknown} recorded_by the stamped caller as given (`hostingAccessSet`); as stored, a string (`hostingAccess`)
  * @property {string} at
  * @bound holders: trimmed, 1 to 500 characters; note: at most 280 characters, an empty one null
  */
@@ -402,36 +402,36 @@ export function listenerRefusal(held, module, fn, extra) {
  * @typedef {Object} HostingAccessFields the hosting-access record, bounded (R8, R47)
  * @property {true} ok
  * @property {boolean} recorded whether any record exists
- * @property {Object<string, unknown> | null} current the latest record, read on its own
- * @property {Object<string, unknown>[]} history the first `limit` records in the order recorded
+ * @property {HostingRecord | null} current the latest record, read on its own
+ * @property {HostingRecord[]} history the first `limit` records in the order recorded
  * @property {number} limit
  * @property {boolean} truncated true exactly when a record past the first `limit` was read
  * @bound limit: 1 to 200, the caller's to lower and never to raise; absent or not a number is 200
  */
-/** @typedef {HostingAccessFields & Object<string, unknown>} HostingAccess a record; a field it does not name reads as absent */
+/** @typedef {HostingAccessFields} HostingAccess exactly these fields */
 /**
  * @typedef {Object} PairingsFields the pairings a viewer may see (R15, R47)
  * @property {true} ok
- * @property {{handle: unknown, cover: unknown, published: boolean}[]} pairings by handle
+ * @property {{handle: string | null, cover: string, published: boolean}[]} pairings by handle
  * @property {number} limit
  * @property {boolean} truncated
  * @bound limit: 1 to 200, as `HostingAccess`'s; only members holding a handle are listed
  */
-/** @typedef {PairingsFields & Object<string, unknown>} Pairings a record; a field it does not name reads as absent */
+/** @typedef {PairingsFields} Pairings exactly these fields */
 /**
  * @typedef {Object} ExpertiseEvent one entry of a label's history (R19)
- * @property {unknown} event `declared`, `confirmed` or `withdrawn`
- * @property {unknown} actor who made it
- * @property {unknown} at when
- * @property {unknown} [reason] the withdrawal's reason, on a withdrawal made with one (R79)
+ * @property {string} event `declared`, `confirmed` or `withdrawn`
+ * @property {string} actor who made it
+ * @property {string} at when
+ * @property {string} [reason] the withdrawal's reason, on a withdrawal made with one (R79)
  */
 /**
  * @typedef {Object} ExpertiseEntry one label's current state and its history (R20)
- * @property {unknown} label
- * @property {unknown} state the latest event
+ * @property {string} label
+ * @property {string} state the latest event
  * @property {boolean} confirmed
- * @property {unknown} by who made the latest entry
- * @property {unknown} at when
+ * @property {string} by who made the latest entry
+ * @property {string} at when
  * @property {ExpertiseEvent[]} history every entry for the label, in the order made
  */
 /**
@@ -441,7 +441,7 @@ export function listenerRefusal(held, module, fn, extra) {
  * @property {ExpertiseEntry[]} expertise one per label, by label
  * @property {"nothing"} gates
  */
-/** @typedef {ExpertiseListFields & Object<string, unknown>} ExpertiseList a record; a field it does not name reads as absent */
+/** @typedef {ExpertiseListFields} ExpertiseList exactly these fields */
 /**
  * @typedef {Object} ExpertiseHolderFields (R72)
  * @property {string} memberId
@@ -562,10 +562,17 @@ export class Members {
     /** @type {Sql} */
     this.sql = /** @type {Sql} */ (sql);
     /** @type {(() => unknown) | null} R82: the clock handed in, else the store's environment, else the wall clock */
-    this.now = typeof now === "function" ? now : null;
+    this.now = Members.#isClock(now) ? now : null;
     /** @type {Object<string, unknown> | null} R82: the store's environment, set by `membersOps` (`#nowMs`); its `BIO_NOW_MS` is the clock's second source */
     this.env = null;
   }
+
+  /**
+   * R82: whether a value handed in as the clock is one: a function, the constructor's one check.
+   * @param {unknown} v
+   * @returns {v is () => unknown}
+   */
+  static #isClock(v) { return typeof v === "function"; }
 
   /* The store is this module's own channel (R2): a row read back is decoded here, once, as the kind `Row` states; each
      statement reads only the columns it names, and the code reads only those. */
@@ -610,7 +617,8 @@ export class Members {
    * @returns {void}
    */
   migrate() {
-    const cols = (t) => [...this.sql.exec(`PRAGMA table_info(${t})`)].map((r) => r.name);
+    /** @param {string} t a table of this module's @returns {string[]} its columns' names */
+    const cols = (t) => this.#rows(`PRAGMA table_info(${t})`).map((r) => r.name);
     const memberCols = cols("members");
     if (memberCols.includes("name") && !memberCols.includes("cover"))
       this.sql.exec(`ALTER TABLE members RENAME COLUMN name TO cover`);
@@ -656,6 +664,7 @@ export class Members {
    * neither the revocation, its answer, nor another listener's notice: the listener's module still meets the revoked
    * status at its own next read (capture-sources R63), so a failure here is never a credential kept. A write that
    * leaves a revoked member revoked notifies nobody. Registration's refusals are R81's. */
+  /** @type {{module: unknown, fn: (notice: {memberId: unknown, by: unknown, at: string}) => unknown, seq: number}[]} */
   #revokedListeners = [];   // {module, fn, seq}
 
   /**
@@ -667,12 +676,24 @@ export class Members {
   onRevoked(module, fn) {
     const refused = listenerRefusal(this.#revokedListeners, module, fn);
     if (refused) return refused;
-    this.#revokedListeners.push({ module, fn, seq: this.#revokedListeners.length });
-    const rank = (m) => { const i = MODULE_ORDER.indexOf(m); return i === -1 ? Infinity : i; };
+    /* `listenerRefusal` refused anything but a function, so `fn` is one here. */
+    this.#revokedListeners.push({ module, fn: /** @type {(notice: {memberId: unknown, by: unknown, at: string}) => unknown} */ (fn),
+                                  seq: this.#revokedListeners.length });
+    /** @type {readonly unknown[]} */
+    const order = MODULE_ORDER;
+    /** @param {unknown} m a registered module's name @returns {number} its place in the order, an unknown one last */
+    const rank = (m) => { const i = order.indexOf(m); return i === -1 ? Infinity : i; };
     this.#revokedListeners.sort((a, b) => (rank(a.module) - rank(b.module)) || (a.seq - b.seq));
     return { ok: true, module };
   }
 
+  /**
+   * R25: tells each registered listener of one revocation, in the modules' order; a listener's answer or throw changes nothing.
+   * @param {unknown} memberId the revoked member
+   * @param {unknown} by the act's actor
+   * @param {string} at the act's instant
+   * @returns {void}
+   */
   #announceRevoked(memberId, by, at) {
     for (const l of this.#revokedListeners) {
       try {
@@ -704,6 +725,7 @@ export class Members {
    * once at start, the function that answers it, and R64 and R86 ask that function. Anything but `true`, a throw, or
    * no registration at all reads as not claimed (fail closed: the founder is then no administrator here). The slot
    * takes one registration whoever makes it, so its refusals are R81's, naming the holder. */
+  /** @type {{module: unknown, fn: () => unknown} | null} */
   #claimedSource = null;   // {module, fn}
 
   /**
@@ -715,7 +737,8 @@ export class Members {
   registerClaimed(module, fn) {
     const refused = listenerRefusal(this.#claimedSource, module, fn);
     if (refused) return refused;
-    this.#claimedSource = { module, fn };
+    /* `listenerRefusal` refused anything but a function, so `fn` is one here. */
+    this.#claimedSource = { module, fn: /** @type {() => unknown} */ (fn) };
     return { ok: true, module };
   }
 
@@ -726,6 +749,7 @@ export class Members {
    * calls inside its act, `fn({role, password})`. Its refusals are R81's: a setter that is not a function is
    * LISTENER_MALFORMED, a second registration LISTENER_DECLARED naming the holder (`module`, when the registrant names
    * itself). */
+  /** @type {{module: unknown, fn: (args: {role: string, password: unknown}) => unknown} | null} */
   #passwordSetter = null;   // {module, fn}
 
   /**
@@ -737,12 +761,19 @@ export class Members {
   registerPasswordSetter(fn, module = "credentials") {
     const refused = listenerRefusal(this.#passwordSetter, typeof module === "string" && module ? module : "credentials", fn);
     if (refused) return refused;
-    this.#passwordSetter = { module, fn };
+    /* `listenerRefusal` refused anything but a function, so `fn` is one here. */
+    this.#passwordSetter = { module, fn: /** @type {(args: {role: string, password: unknown}) => unknown} */ (fn) };
     return { ok: true, module };
   }
 
   /* The enrolment's password write: the registered setter, answering true when it wrote; with none registered,
      nothing can be written, and the enrolment is refused before membership writes anything. */
+  /**
+   * R32: the enrolment's password write, through the registered setter.
+   * @param {string} role the enrolling member's role, `member:<id>`
+   * @param {unknown} password as the member gave it
+   * @returns {Promise<boolean>} true when the setter wrote it
+   */
   async #setEnrolmentPassword(role, password) {
     const setter = this.#passwordSetter;
     if (!setter) return false;
@@ -752,6 +783,10 @@ export class Members {
     } catch { return false; }
   }
 
+  /**
+   * R31: whether the instance is claimed, by the registered source; none, a throw or anything but `true` is not.
+   * @returns {boolean}
+   */
   #claimed() {
     const source = this.#claimedSource;
     if (!source) return false;
@@ -773,6 +808,11 @@ export class Members {
   /* R76 (T51; C80): the founder has no members row, so once the instance is claimed (R94) she is answered as the member her
      roster row (R147) says she is: no cover, the handle she holds or null, an administrator, active. Null for any other id
      and while the instance is not claimed; a members row holding the id `admin` is read as it is and never replaced. */
+  /**
+   * R76: the founder's facts once the instance is claimed; null for any other id.
+   * @param {unknown} memberId
+   * @returns {MemberFacts | null}
+   */
   #founderMember(memberId) {
     if (memberId !== Members.ROOT_ADMIN || !this.#claimed()) return null;
     return { cover: null, handle: this.founderHandle(), role: "admin", status: "active" };
@@ -782,7 +822,7 @@ export class Members {
    *  (a status set before this was recorded is never back-filled) and for an id naming no member. Every status-changing
    *  write sets it and no other write moves it. Writes nothing; never throws.
    *  @param {unknown} memberId
-   *  @returns {unknown} the ISO instant, or null */
+   *  @returns {string | null} the ISO instant, or null */
   memberStatusSince(memberId) {
     try {
       if (typeof memberId !== "string" || !memberId) return null;
@@ -831,6 +871,7 @@ export class Members {
    */
   hostingAccessSet({ holders = null, note = null, by = null } = {}) {
     if (!this.isAdministrator(by)) return notAnAdmin(by, localize("member-roster.index.recording_who_holds_hosting_access", "recording who holds hosting access (4.8)"));   /* R84 */
+    /** @param {string} code @param {string} detail @param {Object<string, unknown>} [extra] @returns {Refusal} */
     const refusal = (code, detail, extra) => Members.#custodialRefusal(code, detail, extra);   /* C-96.11 */
     /* DEC-49 REGION is-hosting-access-holders — N195: the whole refusal, the holders' reading with it. */
     const h = String(holders ?? "").trim().slice(0, 500);
@@ -882,6 +923,7 @@ export class Members {
   memberPairingSet({ memberId, published, by = null } = {}) {
     const m = this.#one(`SELECT member_id FROM members WHERE member_id=?`, memberId);
     if (!m) return noSuchMember(memberId);   /* R121 (N793): C-96.47 minted at its one site */
+    /** @param {string} code @param {string} detail @param {Object<string, unknown>} [extra] @returns {Refusal} */
     const refusal = (code, detail, extra) => Members.#custodialRefusal(code, detail, extra);   /* C-96.12 */
     /* DEC-49 REGION is-pairing-yours */
     if (by !== memberId && !this.isAdministrator(by))
@@ -926,6 +968,7 @@ export class Members {
   /** @type {number} R47's cap on the pairings, 200 */
   static MEMBER_PAIRINGS_LIMIT = 200;
 
+  /** An invitation code's SHA-256, as lower-case hex. @param {string} v @returns {Promise<string>} */
   static async #sha256(v) {
     const b = await crypto.subtle.digest("SHA-256", Members.#enc.encode(v));
     return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -933,6 +976,7 @@ export class Members {
 
   static #enc = new TextEncoder();
 
+  /** `n` random bytes, as lower-case hex. @param {number} [n] @returns {string} */
   static #rand(n = 32) {
     return [...crypto.getRandomValues(new Uint8Array(n))]
       .map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -973,10 +1017,17 @@ export class Members {
    * @returns {SessionRights}
    */
   sessionRights(role) {
+    /** @type {SessionRights} */
     const none = { capabilities: [], administer: false, member: null, handle: null, rootOfTrust: false };
     try { return this.#rightsOf(role, none); } catch { return none; }
   }
 
+  /**
+   * R30: the rights a role resolves to; `none` for anything that holds none.
+   * @param {unknown} role
+   * @param {SessionRights} none the answer holding nothing
+   * @returns {SessionRights}
+   */
   #rightsOf(role, none) {
     if (role === Members.ROOT_ADMIN)
       return { capabilities: [...Members.CAPABILITIES], administer: true,
@@ -997,7 +1048,7 @@ export class Members {
      `project-roster` R3–R5 and R12 resolve a handle through it. Writes nothing and never throws. */
   /**
    * @param {unknown} handle compared exactly
-   * @returns {{member_id: unknown, handle: unknown, status: unknown} | null}
+   * @returns {{member_id: string, handle: string | null, status: string} | null}
    */
   memberByHandle(handle) {
     if (typeof handle !== "string" || handle === "") return null;
@@ -1023,10 +1074,13 @@ export class Members {
    * no visibility and no access. It appears in no session, is consulted by no
    * op, and must never enter the enforcement path. Section 5 in v2: it informs
    * humans; it gates nothing, confirmed or not. */
+  /** R17: a label as recorded: trimmed, whitespace collapsed, at most 120 characters. @param {unknown} label @returns {string} */
   static #normLabel(label) {
     return String(label ?? "").trim().replace(/\s+/g, " ").slice(0, 120);
   }
 
+  /** R20: a label's latest event for a member, or null when none is recorded.
+   *  @param {unknown} memberId @param {string} label @returns {string | null} */
   #expertiseState(memberId, label) {
     const r = this.#one(
       `SELECT event, actor, created FROM member_expertise WHERE member_id=? AND label=?
@@ -1046,6 +1100,7 @@ export class Members {
   }
 
   /* R76: the member an expertise act is about: a members row, else the founder once the instance is claimed. */
+  /** @param {unknown} memberId @returns {{member_id: string, status: string} | null} */
   #expertiseSubject(memberId) {
     const m = this.#one(`SELECT member_id, status FROM members WHERE member_id=?`, memberId);
     return m || (this.#founderMember(memberId) ? { member_id: Members.ROOT_ADMIN, status: "active" } : null);
@@ -1157,7 +1212,8 @@ export class Members {
     const rows = this.#rows(
       `SELECT seq, label, event, actor, created, reason FROM member_expertise WHERE member_id=? ORDER BY seq`,
       memberId);
-    const cur = new Map();
+    /** @type {Map<string, Row>} each label's latest entry; `null` is no entries, as no argument is */
+    const cur = new Map(null);
     for (const r of rows) cur.set(r.label, r);
     return { ok: true, memberId,
       expertise: [...cur.values()].map((r) => ({
@@ -1166,7 +1222,10 @@ export class Members {
         /* Both are surfaced so an interface can show WHICH of the two claims it
            is looking at, which is the entire function of the distinction. */
         history: rows.filter((h) => h.label === r.label)
-          .map((h) => ({ event: h.event, actor: h.actor, at: h.created, ...(h.reason ? { reason: h.reason } : {}) })),   /* R79 */
+          .map(/** @param {Row} h @returns {ExpertiseEvent} */ (h) => {
+            if (h.reason) return { event: h.event, actor: h.actor, at: h.created, reason: h.reason };   /* R79 */
+            return { event: h.event, actor: h.actor, at: h.created };
+          }),
       })).sort((a, b) => a.label.localeCompare(b.label)),
       gates: "nothing" };
   }
@@ -1203,6 +1262,7 @@ export class Members {
    *  what it would take BEFORE they start a removal. R2.
    *  @returns {({ok: true, table: AdminMath[], live: AdminMath} & Object<string, unknown>)} the table for n = 1 to 9, and the live count's row */
   adminArithmetic() {
+    /** @type {AdminMath[]} */
     const table = [];
     for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9]) table.push(Members.adminMath(n));
     return { ok: true, table, live: Members.adminMath(this.activeAdmins().length) };
@@ -1249,10 +1309,17 @@ export class Members {
    *   - absent — a route with no plane in front of it. Nothing is attributed, and the row records
    *     `not recorded`, which is what it is.
    * ANSWERS NULL when the act may proceed. */
+  /**
+   * @param {unknown} by the control plane's stamp, absent when no plane stands in front
+   * @param {string} act the caller's fixed phrase for its act
+   * @returns {NotAnAdmin | null} null when the act may proceed
+   */
   #custodialBar(by, act) {
     if (by === null || by === undefined || by === "") return null;
     if (String(by).startsWith(MACHINE_CLASS_PREFIX)) return null;
-    if (this.activeAdmins().includes(by)) return null;
+    /** @type {readonly unknown[]} */
+    const admins = this.activeAdmins();
+    if (admins.includes(by)) return null;
     return notAnAdmin(by, act);   /* R84 (N324): C-96.1 minted at its one site */
   }
 
@@ -1787,6 +1854,8 @@ export class Members {
 
   /* Whether another member than `self` holds `handle` now, whatever their status, or held it before (R16); and R141
      (T47; K3076; credentials R67): `admin` is the founder's, so it is always taken, for enrolment and every check. */
+  /** @param {string} handle trimmed @param {unknown} self the member who may keep it, null for none
+   *  @returns {boolean} */
   #heldByAnother(handle, self) {
     if (handle === Members.ROOT_ADMIN || handle === this.founderHandle()) return true;   /* R141, R144 */
     return !!this.#one(`SELECT 1 AS x FROM members WHERE handle=? AND member_id<>?
@@ -1809,6 +1878,8 @@ export class Members {
 
   /* R123: the smallest `<handle>-2`, `-3`, … that R12's pattern admits and no member but `self` holds or held; null when
      none fits 41 characters. The handles so far taken under that stem are read once. */
+  /** @param {string} h a handle R12's pattern admits @param {unknown} self the member who may keep it, null for none
+   *  @returns {string | null} */
   #suggestion(h, self) {
     const stem = `${h}-`;
     const founder = this.founderHandle();   /* R144: the founder's handle is taken to everyone */
@@ -1825,16 +1896,27 @@ export class Members {
   }
 
   /* R123's window for one key at `now`: `prev × (1 − elapsed/W) + cur`. */
+  /**
+   * @typedef {Object} HandleWindow R123's two-bucket window for one key
+   * @property {number} prev the previous bucket's count
+   * @property {number} cur the current bucket's count
+   * @property {number} win the current bucket's number
+   * @property {number} f how far into the current bucket `now` is, 0 to 1
+   */
+  /** @param {string} key `invite:<hash>` or `member:<id>` @param {number} now milliseconds @returns {HandleWindow} */
   #handleCheckEstimate(key, now) {
     const W = Members.HANDLE_CHECK_WINDOW.windowMs;
     const win = Math.floor(now / W);
+    /** @param {number} w a bucket's number @returns {number} its count, 0 when none */
     const at = (w) => Number(this.#one(`SELECT count FROM handle_check_window WHERE key=? AND win=?`, key, w)?.count ?? 0);
     return { prev: at(win - 1), cur: at(win), win, f: (now - win * W) / W };
   }
 
   /* Whole seconds until the estimate falls below the bound, no further check counted. */
+  /** @param {HandleWindow} est the window as `#handleCheckEstimate` read it @returns {number} whole seconds, at least 1 */
   static #handleCheckRetry({ prev, cur, f }) {
     const W = Members.HANDLE_CHECK_WINDOW.windowMs, N = Members.HANDLE_CHECK_WINDOW.perKey;
+    /** @type {number} */
     let ms;
     if (cur < N && prev > 0 && 1 - (N - cur) / prev < 1) ms = Math.max(0, (1 - (N - cur) / prev - f) * W);
     else ms = (1 - f) * W + Math.max(0, 1 - N / Math.max(cur, 1)) * W;
@@ -1843,6 +1925,7 @@ export class Members {
 
   /* R123 (DEC-188 (7)): the paused answer's fields: `stated`, `retryAfter` in whole seconds, and `minutes`, the whole
      minutes until then, rounded up, which the translation's `{minutes}` names. */
+  /** @param {number} retryAfter whole seconds @returns {{stated: string, retryAfter: number, minutes: number}} */
   static #pausedFor(retryAfter) {
     return { stated: Members.HANDLE_CHECK_STATED, retryAfter, minutes: Math.ceil(retryAfter / 60) };
   }
@@ -1861,7 +1944,10 @@ export class Members {
   async handleCheck({ invite = null, handle = null, viewer = null } = {}) {
     try {
       /* Who asks: a live invitation (R15's reading), else an active member's own viewer; else R15's answer. */
-      let key = null, self = null;
+      /** @type {string | null} */
+      let key = null;
+      /** @type {string | null} */
+      let self = null;
       const m = invite !== null && invite !== undefined ? await this.#invited(invite) : null;
       if (m) { key = `invite:${await Members.#sha256(invite)}`; self = m.member_id; }
       else {
@@ -1886,6 +1972,7 @@ export class Members {
       this.sql.exec(`DELETE FROM handle_check_window WHERE win < ?`, est.win - 1);
       const h = String(handle ?? "").trim();
       const shown = h.slice(0, 80);
+      /** @param {string} k a key @param {string[]} [names] its placeholders @returns {{key: string, en: string}} */
       const words = (k, names = []) => ({ key: k, en: keyed(k, names) });   /* R123, R151: placeholders left for the screen */
       if (!Members.HANDLE_PATTERN.test(h))
         return { ok: true, handle: shown, state: "not_allowed", problems: Members.#handleProblems(h), suggestion: null,
@@ -1901,6 +1988,7 @@ export class Members {
      a published case. One later module (`publication`, its R76) registers once at start; the slot takes one
      registration whoever makes it, so its refusals are R81's, naming the holder. T46 (DEC-197): while no handle is
      changed (R129), no act of this module calls it; the slot stands so that reopening a change is one requirement. */
+  /** @type {{module: unknown, fn: unknown} | null} the one registration, as R81 admitted it */
   #handleGuard = null;   // {module, fn}
 
   /**
@@ -1926,6 +2014,7 @@ export class Members {
   }
 
   /* R129, R144: HANDLE_FIXED is minted here alone; `handleChange` and a second `founderHandleSet` answer through it. */
+  /** @param {string} detail one fixed sentence @returns {Refusal} HANDLE_FIXED */
   static #handleFixed(detail) {
     /* DEC-49 REGION is-handle-fixed */
     return Members.#rowRefusal("HANDLE_FIXED", detail);
@@ -1941,7 +2030,7 @@ export class Members {
 
 
   /** R144: the founder's held handle, or null while none is held. Writes nothing; never throws.
-   *  @returns {unknown} */
+   *  @returns {string | null} */
   founderHandle() {
     try { return this.#one(`SELECT handle FROM founder_handle WHERE id=1`)?.handle ?? null; } catch { return null; }
   }
@@ -1983,13 +2072,16 @@ export class Members {
     /* REC-159: the roster first, before any lookup; `by` is the plane's stamp. */
     const barSet = this.#custodialBar(by, localize("member-roster.index.setting_a_members_status", "setting a member's status"));
     if (barSet) return barSet;
-    if (!["active", "revoked"].includes(status)) return { ok: false, reason: "BAD_STATUS" };
+    /** @type {readonly unknown[]} R16's two statuses, held so that any value may be asked of them */
+    const statuses = ["active", "revoked"];
+    if (!statuses.includes(status)) return { ok: false, reason: "BAD_STATUS" };
     const m = this.#one(`SELECT status, role FROM members WHERE member_id=?`, memberId);
     if (!m) return noSuchMember(memberId);   /* R121 (N793): C-96.47 minted at its one site */
     /* 4.4: administrator status cannot be taken away by another administrator.
        Revoking an administrator IS taking it away, so it goes through the
        section 4.7 vote or it does not happen. This is what stops an instance
        being captured by whoever acts first in a dispute. */
+    /** @param {string} code @param {string} detail @param {Object<string, unknown>} [extra] @returns {Refusal} */
     const refusal = (code, detail, extra) => Members.#custodialRefusal(code, detail, extra);   /* D-134 / C-96 */
     /* DEC-49 REGION is-admin-requires-vote */
     if (m.role === "admin" && status === "revoked")
@@ -2044,6 +2136,8 @@ export class Members {
 
   /* A refusal carrying its row from MEMBERSHIP_CHECKS: `reason` and `code` the same literal, `#custodialRefusal`'s
      shape. The caller's fields sit beside the row's and never replace them. */
+  /** @param {string} code a code of MEMBERSHIP_CHECKS @param {string} detail one fixed sentence
+   *  @param {object} [extra] the caller's own fields @returns {Refusal} */
   static #rowRefusal(code, detail, extra) {
     const row = MEMBERSHIP_CHECKS[code];
     return { ...(extra || {}), ok: false, reason: code, code, check: row.check, translation: row.translation, detail };
@@ -2051,9 +2145,11 @@ export class Members {
 
   /* R97: the days an invitation lasts: 7 when not given, else a whole number from 1 to 30; anything else BAD_EXPIRY.
      Answers the number, or the refusal. One judgment for R12, R99, R100, R102 and R103. */
+  /** @param {unknown} v the days asked @returns {number | Refusal} the days, or BAD_EXPIRY */
   static #expiryRefusal(v) {
     if (v === undefined || v === null) return Members.INVITE_DAYS_DEFAULT;
-    if (Number.isInteger(v) && v >= 1 && v <= Members.INVITE_DAYS_MAX) return v;
+    /* `typeof` first only states what `Number.isInteger` already requires */
+    if (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= Members.INVITE_DAYS_MAX) return v;
     /* DEC-49 REGION is-invitation-expiry */
     return Members.#rowRefusal("BAD_EXPIRY",
       localize("membership.index.an_invitation_lasts_a_whole", "an invitation lasts a whole number of days from 1 to {INVITE_DAYS_MAX} (seven when none is chosen), and the number given is not one. Nothing was written.", { INVITE_DAYS_MAX: String(Members.INVITE_DAYS_MAX) }), { expiresInDays: Members.#echo(v) });
@@ -2062,9 +2158,12 @@ export class Members {
 
   /* R99: the daily number of invitations a door may make, a whole number of at least 1, which the administrator sets;
      `required` when nothing stands for it yet (a creation or an enabling). Answers the number, or the refusal. */
+  /** @param {unknown} v the cap asked @param {boolean} required nothing stands for it yet
+   *  @returns {number | null | Refusal} the cap, null when not given and not required, or BAD_DAILY_CAP */
   static #dailyCapRefusal(v, required) {
     if (!required && (v === undefined || v === null)) return null;
-    if (Number.isInteger(v) && v >= 1) return v;
+    /* `typeof` first only states what `Number.isInteger` already requires */
+    if (typeof v === "number" && Number.isInteger(v) && v >= 1) return v;
     /* DEC-49 REGION is-door-daily-cap */
     return Members.#rowRefusal("BAD_DAILY_CAP",
       localize("membership.index.a_door_makes_at_most", "a door makes at most a daily number of invitations the administrator sets: a whole number, at least 1, with no default. Nothing was written."), { dailyCap: Members.#echo(v) });
@@ -2074,25 +2173,39 @@ export class Members {
   /* R99 "BAD_CAPABILITY as R9": the door's capabilities, `["contribute"]` when not given; a non-array or a word outside
      the vocabulary (`administer` among them) is R9's refusal, naming the words and the vocabulary. Answers the list
      (each word once, in the order given), or the refusal. */
+  /** @param {unknown} v the capabilities asked @param {boolean} required nothing stands for them yet
+   *  @returns {unknown[] | null | Refusal} the list, null when not given and not required, or BAD_CAPABILITY */
   static #doorCapabilities(v, required) {
-    if (v === undefined || v === null) return required ? ["contribute"] : null;
+    /** @type {unknown[]} R99's default */
+    const fallback = ["contribute"];
+    if (v === undefined || v === null) return required ? fallback : null;
     if (!Array.isArray(v)) return { ok: false, reason: "BAD_CAPABILITY", detail: localize("member-roster.index.capabilities_is_an_array", "capabilities is an array") };
-    const bad = v.filter((c) => !Members.CAPABILITIES.includes(c));
+    /** @type {readonly unknown[]} the list asked, each word as given */
+    const asked = v;
+    /** @type {readonly unknown[]} R1's vocabulary, held so that any word may be asked of it */
+    const known = Members.CAPABILITIES;
+    const bad = asked.filter((c) => !known.includes(c));
     if (bad.length) return { ok: false, reason: "BAD_CAPABILITY", got: bad.map(Members.#echo), known: Members.CAPABILITIES };
-    return [...new Set(v)];
+    return [...new Set(asked)];
   }
 
   /* A caller's value echoed back in a refusal: never more than it can carry safely. */
+  /** @param {unknown} v @returns {string | number | boolean | null} a string or other value of at most 40 characters */
   static #echo(v) {
     try { return typeof v === "string" ? v.slice(0, 40) : typeof v === "number" || typeof v === "boolean" || v === null ? v : String(v).slice(0, 40); }
     catch { return null; }
   }
 
+  /** @param {string} nowIso an instant @param {number} days @returns {string} the instant `days` later */
   static #expiresAt(nowIso, days) { return new Date(Date.parse(nowIso) + days * 86_400_000).toISOString(); }
 
+  /** @param {unknown} expires an instant, or none @param {number} nowMs @returns {boolean} */
   static #expired(expires, nowMs) { return typeof expires === "string" && Date.parse(expires) <= nowMs; }   /* R82 */
 
   /* R105: an invitation's state on an administrator's roster. A proposed administrator has none yet. */
+  /** @param {{status: string, invite_pending: number, handle: string | null}} r the member's row
+   *  @param {string | null} expires @param {string | null} withdrawn @param {number} nowMs
+   *  @returns {"live" | "expired" | "withdrawn" | "spent" | null} */
   static #invitationState(r, expires, withdrawn, nowMs) {   /* R82: judged at `nowMs` */
     if (r.status === "proposed") return null;
     if (withdrawn) return "withdrawn";
@@ -2132,12 +2245,32 @@ export class Members {
   /** @type {string} R35's warning, `membership.door_warning`'s words */
   static DOOR_WARNING = word("membership.door_warning");
 
+  /**
+   * @typedef {"website" | "link"} DoorKind one of the group's two doors, as this module names it
+   * @typedef {Object} DoorSpec how one door is written in `join_doors` and named in its invitations
+   * @property {string} door the `door` column's value, `website` or `join link`
+   * @property {string} start the event that opens it
+   * @property {string} stop the event after which it is not live
+   * @property {string} actor the prefix of the actor its invitations name, before `:<door id>`
+   * @typedef {Object} DoorTerms a door's settings as `join_doors` records them
+   * @property {unknown[]} capabilities
+   * @property {number} dailyCap
+   * @property {number} expiresInDays
+   * @typedef {Object} LiveDoorFields the live door, as its latest record holds it
+   * @property {string} id its door id
+   * @property {string | null} hash its secret's hash
+   * @property {undefined} [ok] never present: a live door is told from a refusal by this
+   * @typedef {LiveDoorFields & DoorTerms} LiveDoor
+   * @typedef {{ok: true} & DoorTerms} DoorSettings a door's settings as R99 judged them
+   */
+  /** @type {{website: DoorSpec, link: DoorSpec}} each door by its name */
   static #DOOR = {
     website: { door: "website", start: "create", stop: "revoke", actor: "website" },
     link: { door: "join link", start: "enable", stop: "off", actor: "join-link" },
   };
 
   /* A door's latest row, and whether it is live (its latest row neither a revocation nor a switching off). */
+  /** @param {DoorKind} kind @returns {LiveDoor | null} */
   #doorNow(kind) {
     const d = Members.#DOOR[kind];
     const r = this.#one(`SELECT door_id, event, secret_hash, capabilities, daily_cap, expires_days FROM join_doors
@@ -2147,6 +2280,9 @@ export class Members {
              expiresInDays: r.expires_days };
   }
 
+  /** Appends one record to a door's history.
+   *  @param {DoorKind} kind @param {string} id the door id @param {string} event @param {string | null} hash
+   *  @param {DoorTerms} s its settings @param {unknown} by the stamped caller @param {string} at an instant */
   #doorAppend(kind, id, event, hash, s, by, at) {
     this.sql.exec(`INSERT INTO join_doors (door, door_id, event, secret_hash, capabilities, daily_cap, expires_days, set_by, at)
                    VALUES (?,?,?,?,?,?,?,?,?)`, Members.#DOOR[kind].door, id, event, hash,
@@ -2156,12 +2292,16 @@ export class Members {
   /* A door's settings, each judged as R99 judges it: `required` at a creation or an enabling (capabilities default,
      the cap required, the days default), else each left as `held` has it when not given. Answers the settings, or the
      first refusal in R99's order. */
+  /** @param {{capabilities: unknown, dailyCap: unknown, expiresInDays: unknown}} asked as the caller gave them
+   *  @param {LiveDoor | null} held the live door's, null at a creation or an enabling
+   *  @returns {DoorSettings | Refusal} */
   static #doorSettings({ capabilities, dailyCap, expiresInDays }, held) {
     const required = !held;
     const caps = Members.#doorCapabilities(capabilities, required);
     if (caps && !Array.isArray(caps)) return caps;
     const cap = Members.#dailyCapRefusal(dailyCap, required);
     if (cap && typeof cap !== "number") return cap;
+    /** @type {number | Refusal} */
     let days = held ? held.expiresInDays : Members.INVITE_DAYS_DEFAULT;
     if (expiresInDays !== undefined && expiresInDays !== null || required) {
       days = Members.#expiryRefusal(expiresInDays);
@@ -2170,11 +2310,14 @@ export class Members {
     return { ok: true, capabilities: caps ?? held.capabilities, dailyCap: cap ?? held.dailyCap, expiresInDays: days };
   }
 
+  /** @returns {string} a fresh secret, 64 lower-case hex characters */
   static #secret() { return Members.#rand(32); }
 
+  /** @returns {string} a fresh door id, 16 lower-case hex characters */
   static #doorIdOf() { return Members.#rand(8); }
 
   /* R100's refusal when no key is live, and R103's when no link is: each minted in its one region. */
+  /** @param {string} act the caller's fixed phrase @returns {LiveDoor | Refusal} the live key, or NO_WEBSITE_KEY */
   #liveWebsiteKey(act) {
     const now = this.#doorNow("website");
     if (now) return now;
@@ -2184,6 +2327,7 @@ export class Members {
     /* END DEC-49 REGION is-website-key-live */
   }
 
+  /** @param {string} act the caller's fixed phrase @returns {LiveDoor | Refusal} the live link, or JOIN_LINK_OFF */
   #liveJoinLink(act) {
     const now = this.#doorNow("link");
     if (now) return now;
@@ -2252,6 +2396,7 @@ export class Members {
 
   /* The live door whose secret this is, or null: a secret that is not 64 lowercase hex characters names none, and is
      never hashed against the log. */
+  /** @param {DoorKind} kind @param {unknown} secret as the caller gave it @returns {LiveDoor | null} */
   #doorFor(kind, secret) {
     if (typeof secret !== "string" || !/^[0-9a-f]{64}$/.test(secret)) return null;
     const live = this.#doorNow(kind);
@@ -2259,9 +2404,11 @@ export class Members {
   }
 
   /* The cover a door's caller gives: a non-empty string, or null. */
+  /** @param {unknown} cover @returns {string | null} */
   static #doorCover(cover) { return typeof cover === "string" && cover.trim() ? cover : null; }
 
   /* How many invitations this door's actor made in the 24 hours before now. */
+  /** @param {string} actor `website:<id>` or `join-link:<id>` @returns {number} */
   #doorToday(actor) {
     const since = this.#instant(this.#nowMs() - 86_400_000);
     return this.#one(`SELECT COUNT(*) AS n FROM members WHERE invited_by=? AND created>?`, actor, since).n;
@@ -2270,11 +2417,12 @@ export class Members {
   /* R101, R104, R105: an ordinary member made through a door: role `member`, `invited` (never proposed), under a fresh
      member id R12's pattern admits and nothing in the request derives, `invited_by` and `status_by` the door's actor,
      the door's capabilities, an invitation that expires after the door's days. Answers `{invite, expires}` once. */
-  /** @param {"website" | "link"} kind @param {unknown} live @param {string} cover @param {string | null} approvedBy
+  /** @param {DoorKind} kind @param {LiveDoor} live @param {string} cover @param {string | null} approvedBy
    *  @returns {Promise<({ok: true, invite: string, expires: string} & Object<string, unknown>)>} */
   async #doorMember(kind, live, cover, approvedBy) {
     const d = Members.#DOOR[kind];
     const actor = `${d.actor}:${live.id}`;
+    /** @type {string} */
     let memberId;
     do memberId = `m-${Members.#rand(10)}`;
     while (this.#one(`SELECT member_id FROM members WHERE member_id=?`, memberId));
