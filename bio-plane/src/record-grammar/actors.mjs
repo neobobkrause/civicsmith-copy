@@ -4,14 +4,16 @@
 
 /** Surface and AI identities, never release authors. Staged named-member-now:
  *  a member identity is any named identity outside this closed set, until the
- *  engagement layer adds per-member credentials (intake doctrine 4a). */
+ *  engagement layer adds per-member credentials (intake doctrine 4a).
+ *  @type {string[]} */
 export const NON_MEMBER_AUTHORS = ['claude', 'pwa-client', 'daemon', 'sweep', 'session', 'accelerator', 'apps-script', 'system', 'agent', 'ai'];
 /** The three actor classes a capture may DECLARE (C-18.1). Exported since
  *  REC-46 because a bare class word standing where a person's name belongs is
  *  one of the three ways this plane used to ask "is this a machine" — see
  *  `isMachineIdentity` below. The CHECK that reads it is still asking a
  *  different question (is this a legal value of a declared field), and that
- *  difference is stated at the site. */
+ *  difference is stated at the site.
+ *  @type {string[]} */
 export const ACTOR_CLASSES = ['daemon', 'session', 'member'];
 
 /* ===================================================================== *
@@ -57,17 +59,21 @@ export const ACTOR_CLASSES = ['daemon', 'session', 'member'];
 
 /** The prefix the control plane stamps on an AUTHORSHIP field (author, actor,
  *  `by`) for a machine credential — a NAMED machine identity rather than an
- *  anonymous one, which is what lets an unattended writer act at all (D-61). */
+ *  anonymous one, which is what lets an unattended writer act at all (D-61).
+ *  @type {string} */
 export const MACHINE_AUTHOR_PREFIX = 'token:';
 /** The prefix it stamps on an OWNERSHIP or VIEWER field (viewer, owner, by,
- *  declaredBy, resolvedBy, threadedBy, memberId, decidedBy). */
+ *  declaredBy, resolvedBy, threadedBy, memberId, decidedBy).
+ *  @type {string} */
 export const MACHINE_CLASS_PREFIX = 'class:';
 /** Every spelling this plane mints for a machine. A new one is added HERE and
- *  every refusal, every stamp and every sweep follows it. */
+ *  every refusal, every stamp and every sweep follows it.
+ *  @type {string[]} */
 export const MACHINE_STAMP_PREFIXES = [MACHINE_AUTHOR_PREFIX, MACHINE_CLASS_PREFIX];
 
 /* The one fold both predicates read: stringified, trimmed, lower-cased. A value that cannot be stringified (an object
    with no prototype, or a throwing `toString`) folds to '' and so is absent, never a throw (R15). */
+/** @param {unknown} who @returns {string} */
 function fold(who) {
   try { return String(who ?? '').trim().toLowerCase(); } catch { return ''; }
 }
@@ -75,14 +81,18 @@ function fold(who) {
 /** Did the CONTROL PLANE mint this identity? Case-folded deliberately: at the
  *  store the value is server-stamped and the fold changes nothing, while at the
  *  gate the value is hand-written by a caller and `Token:member` is the same
- *  claim as `token:member`. */
+ *  claim as `token:member`.
+ *  @param {unknown} who
+ *  @returns {boolean} */
 export function isMachineStamp(who) {
   const s = fold(who);
   return s !== '' && MACHINE_STAMP_PREFIXES.some((p) => s.startsWith(p));
 }
 
 /** Is this identity a machine rather than a named person? The whole question,
- *  in one place. Returns FALSE for an absent identity — see the block above. */
+ *  in one place. Returns FALSE for an absent identity — see the block above.
+ *  @param {unknown} who
+ *  @returns {boolean} */
 export function isMachineIdentity(who) {
   const s = fold(who);
   if (s === '') return false;
