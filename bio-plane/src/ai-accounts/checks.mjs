@@ -9,6 +9,42 @@
 
 import { word } from "../setup-words/index.mjs";
 
+/**
+ * One refusal row of this module's: its check number, its one site, and the member's sentence.
+ * @typedef {Readonly<{check: string, where: string, translation: string}>} AccountCheck
+ */
+/**
+ * The codes this module mints, each with its row in `AI_ACCOUNT_CHECKS`.
+ * @typedef {"MACHINE_CANNOT_HOLD_ACCOUNT" | "NOT_YOUR_ACCOUNT" | "ACCOUNT_MEMBER_NOT_ACTIVE" | "UNKNOWN_ACCOUNT_KIND"
+ *   | "NO_SECRET" | "NO_ACCOUNT" | "UNKNOWN_SWITCH" | "ACCOUNT_SEAL_UNAVAILABLE" | "SUBSCRIPTION_LOGIN_REFUSED"
+ *   | "GROUP_KEY_NOTICE_DUE" | "AI_KEPT_AWAY" | "PROJECT_NOT_SOLE_MEMBER" | "SIGNIN_NOT_CONNECTED"
+ *   | "SWITCH_VALUE_INVALID" | "AI_USE_SWITCHED_OFF" | "PROJECT_AI_KEPT_AWAY" | "PROJECT_KEY_NOTICE_DUE"
+ *   | "DISCLOSURE_DUE" | "SIGNIN_NOT_HELD" | "SUBSCRIPTION_TOKEN_MALFORMED" | "AI_KEEP_AWAY_NO_REASON"} AccountCode
+ */
+/**
+ * The C-29 rows of the AI accounts (R33), one for each code.
+ * @typedef {Readonly<{MACHINE_CANNOT_HOLD_ACCOUNT: AccountCheck, NOT_YOUR_ACCOUNT: AccountCheck,
+ *   ACCOUNT_MEMBER_NOT_ACTIVE: AccountCheck, UNKNOWN_ACCOUNT_KIND: AccountCheck, NO_SECRET: AccountCheck,
+ *   NO_ACCOUNT: AccountCheck, UNKNOWN_SWITCH: AccountCheck, ACCOUNT_SEAL_UNAVAILABLE: AccountCheck,
+ *   SUBSCRIPTION_LOGIN_REFUSED: AccountCheck, GROUP_KEY_NOTICE_DUE: AccountCheck, AI_KEPT_AWAY: AccountCheck,
+ *   PROJECT_NOT_SOLE_MEMBER: AccountCheck, SIGNIN_NOT_CONNECTED: AccountCheck, SWITCH_VALUE_INVALID: AccountCheck,
+ *   AI_USE_SWITCHED_OFF: AccountCheck, PROJECT_AI_KEPT_AWAY: AccountCheck, PROJECT_KEY_NOTICE_DUE: AccountCheck,
+ *   DISCLOSURE_DUE: AccountCheck, SIGNIN_NOT_HELD: AccountCheck, SUBSCRIPTION_TOKEN_MALFORMED: AccountCheck,
+ *   AI_KEEP_AWAY_NO_REASON: AccountCheck}>} AccountChecks
+ */
+/**
+ * The words of `words.json` this module's refusals and notices read, by key (R10–R12, R14, R22, R23).
+ * @typedef {Readonly<{'ai.refused.off': string, 'ai.refused.projectkeptaway': string, 'ai.refused.notsole': string,
+ *   'ai.disclosure.projectkey': string, 'ai.refused.noticedue': string, 'ai.refused.switchvalue': string,
+ *   'ai.refused.signinnotconnected': string, 'refusal.DISCLOSURE_DUE': string}>} AiWords
+ */
+
+/**
+ * A row's site: the function and the region in this module that mints it.
+ * @param {string} fn
+ * @param {string} region
+ * @returns {string}
+ */
 const at = (fn, region) => `src/ai-accounts/index.mjs ${fn} > ${region}`;
 
 /* R10–R12, R14, R22, R23 (T41; DEC-188 (7); T50, N1116, K3366, DEC-259, DEC-260): the words of `words.json`
@@ -16,8 +52,14 @@ const at = (fn, region) => `src/ai-accounts/index.mjs ${fn} > ${region}`;
    setup-words' `word`, never held here; placeholders (`{Use}`, `{whose}`, `{who}`, `{project}`, `{for_uses}`, `{member}`,
    `{date}`, `{reason}`) are left for the screen by being written back as themselves, except that a project key's
    disclosure is answered with `{project}` filled (R12). A row's `translation` is the word itself, never a copy. */
+/**
+ * @param {string} key
+ * @param {...string} names
+ * @returns {string}
+ */
 const keep = (key, ...names) => word(key, Object.fromEntries(names.map((n) => [n, `{${n}}`])));
 
+/** @type {AiWords} */
 export const AI_WORDS = Object.freeze({
   'ai.refused.off': keep('ai.refused.off', 'Use', 'whose', 'who'),
   'ai.refused.projectkeptaway': keep('ai.refused.projectkeptaway', 'for_uses', 'member', 'date', 'reason'),
@@ -33,6 +75,7 @@ export const AI_WORDS = Object.freeze({
 /* T33-20 (K1502, K1449): each member's own Claude account reference (R1–R4); T34 (K1755): the group's API key (R5–R9).
    The account refusals R1 names are minted in one region, `#accountBar`, which every act on a reference consumes, and
    credentials' grant mint through R25's `accountActBar`. */
+/** @type {AccountChecks} */
 export const AI_ACCOUNT_CHECKS = Object.freeze({
   MACHINE_CANNOT_HOLD_ACCOUNT: Object.freeze({
     check: 'C-29.13', where: at("#accountBar", "is-account-own-act"),
