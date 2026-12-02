@@ -195,7 +195,7 @@ export function retryAfterMs(value, nowMs = Date.now()) {
 const hostOf = (q) => (q && typeof q.host === "string" && q.host !== "" ? q.host : null);
 
 /** @typedef {Object} HostGovernorOptions
- * @property {GovernorSql} sql
+ * @property {GovernorSql} [sql] the storage's; a governor made without one fails at its first statement
  * @property {RecordCore | null} [core]
  * @property {GovernorEnv | null} [env]
  * @property {() => number} [now] the clock, ms since the epoch
@@ -206,8 +206,8 @@ export class HostGovernor {
   /** `sql` is the Durable Object's (`ctx.storage.sql`); `core` is record-core, for the purge declaration (R24);
    *  `env` carries the instance binding `GOVERNOR_APPETITE_PER_MIN` (R3), read at each admission; `now` and
    *  `random` are the clock and the jitter source (the Suggestion), so R5, R6 and R9 are exact under test. */
-  /** @param {HostGovernorOptions} options */
-  constructor({ sql, core = null, env = null, now = () => Date.now(), random = () => Math.random() }) {
+  /** @param {HostGovernorOptions} [options] */
+  constructor({ sql, core = null, env = null, now = () => Date.now(), random = () => Math.random() } = {}) {
     /** @type {GovernorSql} */
     this.sql = sql;
     /** @type {RecordCore | null} */
@@ -435,7 +435,7 @@ const sameEnv = (a, b) => {
  *  refused call changes nothing. */
 /** @param {GovernorState | GovernorStorage} ctx @param {GovernorOfOptions} [options] @returns {HostGovernor} */
 export function governorOf(ctx, { env = null, now = null, random = null, record = null } = {}) {
-  const storage = !ctx || !("storage" in ctx) ? ctx : ctx.storage;
+  const storage = ctx && ctx.storage ? ctx.storage : ctx;
   const held = OF.get(storage);
   if (!held) {
     /** @type {HostGovernorOptions} */
