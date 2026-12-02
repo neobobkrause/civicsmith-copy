@@ -10,29 +10,122 @@ import { recordOf, RecordCore, RECORD_SCHEMA, stampInstant, instantOrder, PER_IT
          recordCoreOps } from "../../../src/record-core/index.mjs";
 import { storage, bucket } from "./storage.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
+/** @import { RecordOptions, Row, CommitFile, CommitArgs, MintExhausted, Refusal, EvidenceBucket, Offender, RecordStorage, FileContent, AuditImage, AuditContext, Hid, CountsSource, NotAFunction, SqlValue, GrammarArgs, Figures, AuditPage, OpsUrl, RecordCoreOps, Sight } from "../../../src/record-core/index.mjs" */
+/** @import { TestStorage, TestBucket, Cursor } from "./storage.mjs" */
+
 
 const BUILD_FAULT = word("record-core.build_fault");
 
+/** @param {RecordOptions} [opts] @returns {{s: TestStorage, rc: RecordCore}} */
 const fresh = (opts) => { const s = storage(); const rc = recordOf({ storage: s }, opts); rc.migrate(); return { s, rc }; };
+/** @param {TestStorage} s @param {string} q @param {...unknown} a @returns {Row[]} */
 const rows = (s, q, ...a) => [...s.sql.exec(q, ...a)];
+/** The first row a statement answers, failing the test when it answers none.
+ *  @param {TestStorage} s @param {string} q @param {...unknown} a @returns {Row} */
+const row1 = (s, q, ...a) => present(rows(s, q, ...a)[0]);
+/** `v` as text, failing the test when it is not a string. @param {unknown} v @returns {string} */
+const textOf = (v) => { if (typeof v !== "string") assert.fail(`not text: ${String(v)}`); return v; };
+/** @param {string | Uint8Array} t @returns {string} */
 const sha = (t) => createHash("sha256").update(t).digest("hex");
+/** @param {string} path @param {string} text @returns {CommitFile & {text: string, bytes: number}} */
 const file = (path, text) => ({ path, text, bytes: Buffer.byteLength(text), sha256: sha(text) });
-const put = (rc, id, snapKey, text = `x ${id} ${snapKey}`, more = {}) =>
+/** @param {RecordCore} rc @param {string} id @param {string} snapKey @param {string} [text] */
+const put = (rc, id, snapKey, text = `x ${id} ${snapKey}`) =>
   rc.commit({ bundleId: id, type: "information", title: `t ${id}`, snapKey, author: "a", base: null,
-              files: [file("bundle.md", text)], ...more });
+              files: [file("bundle.md", text)] });
+
+/** The id an allocation answered; any refusal fails the test. @param {{id: string} | MintExhausted | Refusal} a @returns {string} */
+const idOf = (a) => { if ("ok" in a) assert.fail(`no id: ${a.reason}`); return a.id; };
+/** What `.reason` reads of an answer: a refusal's code, else undefined. @param {object} a @returns {unknown} */
+const reasonOf = (a) => "reason" in a ? a.reason : undefined;
+/** `v`, failing the test when it is null or undefined. @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v !== null && v !== undefined, "a value is present"); return v; };
+
+/** The bucket stand-in as record-core's `EvidenceBucket`: its own head, get and put, and no multipart upload.
+ *  @param {TestBucket} b @returns {EvidenceBucket} */
+const evidenceOf = (b) => ({ head: b.head, get: b.get, put: b.put });
+/** What an item's outcome carries beyond the fields its kind states (a retained item's refusal), each as a plain read gives it.
+ *  @param {object} o */
+const outcomeOf = (o) => ({
+  ok: "ok" in o ? o.ok : undefined, code: "code" in o ? o.code : undefined, reason: "reason" in o ? o.reason : undefined, check: "check" in o ? o.check : undefined,
+  translation: "translation" in o ? o.translation : undefined, detail: "detail" in o ? o.detail : undefined,
+  extra: "extra" in o ? o.extra : undefined,
+});
+/** A value's elements when it is a list, the list itself; null for anything else. @param {unknown} v @returns {unknown[] | null} */
+const listOf = (v) => Array.isArray(v) ? v : null;
+/** What `.<name>` reads of what record-grammar hands a grammar's arm (its context, or the slot it runs in), an object.
+ *  @param {unknown} v @param {"folderName" | "slot" | "rest" | "earnedRegistry"} name */
+const memberOf = (v, name) => {
+  assert.ok(v !== null && typeof v === "object");
+  switch (name) {
+    case "folderName": return "folderName" in v ? v.folderName : undefined;
+    case "slot": return "slot" in v ? v.slot : undefined;
+    case "rest": return "rest" in v ? v.rest : undefined;
+    case "earnedRegistry": return "earnedRegistry" in v ? v.earnedRegistry : undefined;
+  }
+};
+/** What `.folderName` reads of the context a grammar's arm is called with. @param {unknown} ctx */
+const folderNameOf = (ctx) => memberOf(ctx, "folderName");
+/** A commit the export fixture made, and what it answered. @typedef {{c: CommitArgs, answer: {bundleSha: string, rowVersion: number}}} ExportCall */
+/**
+ * A bundle as R37 says corpus-export reads it, derived from its commits: its row, its live files, its snapshots and its entries.
+ * @typedef {{row: {type: string, title: string | null, state: string | undefined, created: string, lastUpdated: string | undefined, bundleSha: string, rowVersion: number},
+ *   live: Array<{path: string, sha256: string, bytes: number, blob_sha: string | null, inline: number}>,
+ *   snapshots: Array<{snap_key: string, path: string, sha256: string, created: string}>,
+ *   promotions: Array<{snap_key: string, kind: string, base: string | null, author: string | null, created: string, writer: string | null, operation: string | null}>}} ExportBundle
+ */
+/** An entry of the manifest document a bundle's image holds (R16), each field as a plain read of it gives it.
+ *  @param {unknown} e */
+const manifestEntryOf = (e) => {
+  assert.ok(e !== null && typeof e === "object");
+  return {
+    key: "key" in e ? e.key : undefined, seq: "seq" in e ? e.seq : undefined, kind: "kind" in e ? e.kind : undefined,
+    base: "base" in e ? e.base : undefined, author: "author" in e ? e.author : undefined, created: "created" in e ? e.created : undefined,
+    files: "files" in e ? e.files : undefined, snapshotted: "snapshotted" in e ? e.snapshotted : undefined,
+    writer: "writer" in e ? e.writer : undefined, operation: "operation" in e ? e.operation : undefined,
+  };
+};
+/** A cursor over `list`, as workerd's SQL answers one: read by iterating it, by `toArray()` or by `one()`.
+ *  @param {Row[]} list @returns {Cursor} */
+function cursorOver(list) {
+  let i = 0;
+  /** @type {Cursor} */
+  const c = {
+    next() {
+      const value = list[i];
+      if (i < list.length && value !== undefined) { i++; return { done: false, value }; }
+      return { done: true, value: undefined };
+    },
+    [Symbol.iterator]() { return c; },
+    toArray() { const out = list.slice(i); i = list.length; return out; },
+    one() {
+      const rest = c.toArray();
+      const only = rest[0];
+      if (rest.length !== 1 || only === undefined) throw new Error(`Expected exactly one result from SQL query, but got ${rest.length}`);
+      return only;
+    },
+  };
+  return c;
+}
 
 /* Drives crypto.getRandomValues through `values` (Uint16 draws), restoring it afterwards. */
+/** @template T @param {number[]} values @param {(drawn: () => number) => T} fn @returns {T} */
 function draws(values, fn) {
   const orig = crypto.getRandomValues;
   let i = 0;
-  crypto.getRandomValues = (u) => { if (i >= values.length) throw new Error("draws exhausted"); u[0] = values[i++]; return u; };
+  crypto.getRandomValues = (u) => {
+    if (i >= values.length) throw new Error("draws exhausted");
+    if (!(u instanceof Uint16Array || u instanceof Uint8Array)) throw new TypeError("draws answers Uint8 or Uint16 draws only");
+    u[0] = values[i++] ?? 0; return u;
+  };
   try { return fn(() => i); } finally { crypto.getRandomValues = orig; }
 }
 
 /* Every row of every table in the store, for "nothing changed" comparisons. */
+/** @param {TestStorage} s @param {string[]} [except] */
 const dump = (s, except = []) => Object.fromEntries(
   rows(s, `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
-    .map((r) => r.name).filter((t) => !except.includes(t))
+    .map((r) => String(r.name)).filter((t) => !except.includes(t))
     .map((t) => [t, JSON.stringify(rows(s, `SELECT * FROM ${t} ORDER BY rowid`))]));
 
 test("R1: allocId returns <prefix>-<year>-NNNN, the scope's next number, never twice, purge or no purge", () => {
@@ -46,21 +139,22 @@ test("R1: allocId returns <prefix>-<year>-NNNN, the scope's next number, never t
   assert.deepEqual(rc.allocId("INFO", "2026"), { id: "INFO-2026-0003" }, "a single-bundle purge keeps the counter");
   rc.purge({});
   assert.deepEqual(rc.allocId("INFO", "2026"), { id: "INFO-2026-0004" }, "a whole-store purge keeps the counter");
+  /** @type {Set<string>} */
   const seen = new Set();
-  for (let i = 0; i < 200; i++) seen.add(rc.allocId("REL", "2026").id);
+  for (let i = 0; i < 200; i++) seen.add(idOf(rc.allocId("REL", "2026")));
   assert.equal(seen.size, 200);
   assert.ok([...seen].every((x) => /^REL-2026-\d{4}$/.test(x)));
 });
 
 test("R2 R32: allocId takes the identical step inside a caller's transaction, and a rolled-back one spends nothing", () => {
   const { rc } = fresh();
-  assert.equal(rc.allocId("INQ", "2026").id, "INQ-2026-0001");
-  assert.equal(rc.transact(() => rc.allocId("INQ", "2026")).id, "INQ-2026-0002");
-  assert.equal(rc.allocId("INQ", "2026").id, "INQ-2026-0003");
+  assert.equal(idOf(rc.allocId("INQ", "2026")), "INQ-2026-0001");
+  assert.equal(idOf(rc.transact(() => rc.allocId("INQ", "2026"))), "INQ-2026-0002");
+  assert.equal(idOf(rc.allocId("INQ", "2026")), "INQ-2026-0003");
   assert.throws(() => rc.transact(() => { rc.allocId("INQ", "2026"); throw new Error("boom"); }), /boom/);
   const refused = rc.transact(() => { rc.allocId("INQ", "2026"); return { ok: false, reason: "NO" }; });
   assert.deepEqual(refused, { ok: false, reason: "NO" });
-  assert.equal(rc.allocId("INQ", "2026").id, "INQ-2026-0004", "neither the throw nor the refusal spent a number");
+  assert.equal(idOf(rc.allocId("INQ", "2026")), "INQ-2026-0004", "neither the throw nor the refusal spent a number");
 });
 
 test("R3 R5 R27: allocIdOp refuses every gated prefix with ALLOCID_PREFIX_GATED (C-59.5), echoing only what was sent, allocating nothing", () => {
@@ -68,20 +162,24 @@ test("R3 R5 R27: allocIdOp refuses every gated prefix with ALLOCID_PREFIX_GATED 
   for (const p of ["PROJ", "CASE", "DRAFT", "RVG", "TASK"]) for (const y of ["2026", "1999", "x"]) {
     const before = dump(s);
     const r = rc.allocIdOp(p, y);
-    assert.equal(r.ok, false); assert.equal(r.reason, "ALLOCID_PREFIX_GATED"); assert.equal(r.code, "ALLOCID_PREFIX_GATED");
+    assert.ok("ok" in r); assert.equal(r.ok, false); assert.equal(r.reason, "ALLOCID_PREFIX_GATED"); assert.equal(r.code, "ALLOCID_PREFIX_GATED");
     assert.equal(r.check, "C-59.5"); assert.equal(typeof r.translation, "string");
     assert.deepEqual(Object.keys(r).sort(), ["check", "code", "detail", "ok", "reason", "translation"]);
     assert.ok(!/\d{4}/.test(r.detail.replace(y, "")), "the refusal names no count or id");
     assert.deepEqual(dump(s), before, "nothing was allocated or written");
   }
   assert.deepEqual(RecordCore.GATED_ID_PREFIXES, ["PROJ", "CASE", "DRAFT", "RVG", "TASK"]);
-  assert.equal(rc.allocIdOp("INFO", "2026").id, "INFO-2026-0001", "an ungated prefix allocates");
+  assert.equal(idOf(rc.allocIdOp("INFO", "2026")), "INFO-2026-0001", "an ungated prefix allocates");
 });
 
 test("R4: gating is decided on the scope string, never the prefix alone", () => {
   const { rc } = fresh();
-  assert.equal(rc.allocIdOp("PROJ-X", "2026").reason, "ALLOCID_PREFIX_GATED", "a dash moved into the prefix is still the gated scope");
-  assert.equal(rc.allocIdOp("CASE", "").reason, "ALLOCID_PREFIX_GATED");
+  const dashed = rc.allocIdOp("PROJ-X", "2026");
+  assert.ok("reason" in dashed);
+  assert.equal(dashed.reason, "ALLOCID_PREFIX_GATED", "a dash moved into the prefix is still the gated scope");
+  const empty = rc.allocIdOp("CASE", "");
+  assert.ok("reason" in empty);
+  assert.equal(empty.reason, "ALLOCID_PREFIX_GATED");
   assert.deepEqual(rc.allocIdOp("PROJECTX", "2026"), { id: "PROJECTX-2026-0001" }, "a longer prefix keys a different scope");
   assert.deepEqual(rc.allocIdOp("TASKS", "2026"), { id: "TASKS-2026-0001" });
   assert.deepEqual(rc.allocIdOp("XPROJ", "2026"), { id: "XPROJ-2026-0001" });
@@ -90,25 +188,27 @@ test("R4: gating is decided on the scope string, never the prefix alone", () => 
 test("R6: mintOpaqueId draws four uniform CSPRNG digits by rejection sampling, asked of taken() and of every id it has handed out", () => {
   const { rc } = fresh();
   const re = /^CASE-2026-\d{4}$/;
-  for (let i = 0; i < 50; i++) assert.match(rc.mintOpaqueId("CASE", "2026", "", () => false), re);
-  assert.match(rc.mintOpaqueId("TASK", "2026", "-a-slug", () => false), /^TASK-2026-\d{4}-a-slug$/);
+  for (let i = 0; i < 50; i++) assert.match(present(rc.mintOpaqueId("CASE", "2026", "", () => false)), re);
+  assert.match(present(rc.mintOpaqueId("TASK", "2026", "-a-slug", () => false)), /^TASK-2026-\d{4}-a-slug$/);
   // rejection sampling: draws of 60000 and above are discarded, the rest map v % 10000
   assert.equal(draws([60000, 65535, 12345], () => rc.mintOpaqueId("DRAFT", "2026", "-t1", () => false)), "DRAFT-2026-2345-t1");
   // uniformity: every accepted draw 0..59999 maps onto 0000..9999, each exactly six times
-  const tally = new Map();
+  const tally = new Map(/** @type {Array<[string, number]>} */ ([]));
   const vals = Array.from({ length: 60000 }, (_, v) => v);
   draws(vals, () => { for (let v = 0; v < 60000; v++) {
-    const id = rc.mintOpaqueId("RVG", "2026", `-u${v}`, () => false);
+    const id = present(rc.mintOpaqueId("RVG", "2026", `-u${v}`, () => false));
     const d = id.slice(9, 13); tally.set(d, (tally.get(d) || 0) + 1);
   } });
   assert.equal(tally.size, 10000); assert.ok([...tally.values()].every((n) => n === 6));
   // a collision with the caller's taken() draws again
+  /** @type {string[]} */
   const asked = [];
   assert.equal(draws([1, 2], () => rc.mintOpaqueId("PROJ", "2026", "-p", (id) => { asked.push(id); return id === "PROJ-2026-0001-p"; })),
                "PROJ-2026-0002-p");
   assert.deepEqual(asked, ["PROJ-2026-0001-p", "PROJ-2026-0002-p"]);
   // a collision with an id this service handed out draws again, without asking taken()
   assert.equal(draws([7, 8], () => rc.mintOpaqueId("CASE", "2025", "", () => false)), "CASE-2025-0007");
+  /** @type {string[]} */
   const asked2 = [];
   assert.equal(draws([7, 9], () => rc.mintOpaqueId("CASE", "2025", "", (id) => { asked2.push(id); return false; })), "CASE-2025-0009");
   assert.deepEqual(asked2, ["CASE-2025-0009"]);
@@ -132,7 +232,7 @@ test("R7 R32: a minted id is recorded in the caller's transaction, so a rolled-b
 
 test("R8 R23 R28: an id minted is never drawn again, for any caller, after either form of purge", () => {
   const { rc } = fresh();
-  const id = draws([11], () => rc.mintOpaqueId("PROJ", "2026", "-x", () => false));
+  const id = present(draws([11], () => rc.mintOpaqueId("PROJ", "2026", "-x", () => false)));
   put(rc, id, "K1");
   rc.purge({ bundleId: id });
   assert.equal(draws([11, 12], () => rc.mintOpaqueId("PROJ", "2026", "-x", () => false)), "PROJ-2026-0012-x");
@@ -148,7 +248,7 @@ test("R9: mintOpaqueId returns null only when 64 draws in a row collide", () => 
   assert.equal(rc.mintOpaqueId("TASK", "2026", "-t", () => { n++; return true; }), null);
   assert.equal(n, 64);
   let m = 0;
-  assert.match(rc.mintOpaqueId("TASK", "2026", "-t", () => ++m < 64), /^TASK-2026-\d{4}-t$/, "the 64th draw may still succeed");
+  assert.match(present(rc.mintOpaqueId("TASK", "2026", "-t", () => ++m < 64)), /^TASK-2026-\d{4}-t$/, "the 64th draw may still succeed");
   assert.equal(m, 64);
 });
 
@@ -170,9 +270,9 @@ test("R10 R30: a lease is never taken under an empty or non-string actor", () =>
   put(rc, "INFO-2026-0001-a", "K1");
   for (const who of ["", "   ", null, undefined, 7, {}, ["m"]]) {
     const r = rc.acquireLease("INFO-2026-0001-a", who, 60000);
-    assert.equal(r.ok, false); assert.equal(r.reason, "ANONYMOUS_LEASE");
+    assert.equal(r.ok, false); assert.ok("reason" in r); assert.equal(r.reason, "ANONYMOUS_LEASE");
   }
-  assert.equal(rows(s, `SELECT COUNT(*) AS n FROM leases`)[0].n, 0, "no lease row exists under no name");
+  assert.equal(row1(s, `SELECT COUNT(*) AS n FROM leases`).n, 0, "no lease row exists under no name");
   assert.equal(rc.acquireLease("INFO-2026-0001-a", "m1", 60000).ok, true);
   assert.ok(rows(s, `SELECT actor FROM leases`).every((r) => typeof r.actor === "string" && r.actor.trim()));
 });
@@ -181,6 +281,7 @@ test("R11: a live lease held by another actor refuses, naming who holds it and u
   const { rc } = fresh();
   put(rc, "INFO-2026-0001-a", "K1");
   const a = rc.acquireLease("INFO-2026-0001-a", "alice", 60000);
+  assert.ok(a.ok);
   const b = rc.acquireLease("INFO-2026-0001-a", "bob", 60000);
   assert.deepEqual(b, { ok: false, heldBy: "alice", until: a.expires });
   const c = rc.acquireLease("INFO-2026-0002-b", "bob", 60000);
@@ -204,7 +305,9 @@ test("R12: otherwise the lease is taken until ttl from now, replacing any prior 
   assert.equal(takeover.ok, true); assert.equal(takeover.actor, "bob", "an expired lease is replaced");
   const second = put(rc, "INFO-2026-0001-a", "K2", "changed");
   rc.acquireLease("INFO-2026-0001-a", "alice", -1);
-  assert.equal(rc.acquireLease("INFO-2026-0001-a", "carol", 1000).base, second.bundleSha, "the base is the current digest");
+  const carol = rc.acquireLease("INFO-2026-0001-a", "carol", 1000);
+  assert.ok(carol.ok);
+  assert.equal(carol.base, second.bundleSha, "the base is the current digest");
 });
 
 test("R13 R14: readFile gives inline text or a blob reference (never bytes), and null when not held", () => {
@@ -227,7 +330,7 @@ test("R15 R16 R17: readImage assembles live files, snapshots at the fixed path, 
               files: [file("bundle.md", "v2"), { path: "c.pdf", blobSha: "c".repeat(64), bytes: 5, sha256: "c".repeat(64) }] });
   rc.commit({ bundleId: id, type: "information", snapKey: "20250101T000000Z_mmmm", kind: "promotion-replay", base: sha("v2"), author: "a3",
               files: [file("bundle.md", "v3"), { path: "c.pdf", blobSha: "c".repeat(64), bytes: 5, sha256: "c".repeat(64) }] });
-  const img = rc.readImage(id);
+  const img = present(rc.readImage(id));
   assert.equal(img["bundle.md"], "v3");
   assert.deepEqual(img["c.pdf"], { blobSha: "c".repeat(64), sha256: "c".repeat(64), bytes: 5 });
   assert.equal(RecordCore.snapPath("bundle.md", "K"), "_history/bundle_K.md");
@@ -238,23 +341,26 @@ test("R15 R16 R17: readImage assembles live files, snapshots at the fixed path, 
   assert.equal(img["_history/data/changes_20200101T000000Z_aaaa.json"], "[1]");
   assert.equal(img["_history/bundle_20250101T000000Z_mmmm.md"], "v2");
   assert.deepEqual(img["_history/c_20250101T000000Z_mmmm.pdf"], { blobSha: "c".repeat(64), sha256: "c".repeat(64) });
-  const m = JSON.parse(img["_history/manifest.json"]);
+  const doc = JSON.parse(textOf(img["_history/manifest.json"]));
+  assert.ok(doc !== null && typeof doc === "object" && "entries" in doc);
+  const m = { entries: present(listOf(doc.entries)).map(manifestEntryOf) };
   assert.deepEqual(m.entries.map((e) => e.key), ["20200101T000000Z_aaaa", "20250101T000000Z_mmmm", "20260901T000000Z_zzzz"],
                    "the document keeps the key order the catalogue checks (C-12.1)");
-  const byWrite = [...m.entries].sort((a, b) => a.seq - b.seq);
+  const byWrite = [...m.entries].sort((a, b) => Number(a.seq) - Number(b.seq));
   assert.deepEqual(byWrite.map((e) => [e.seq, e.key]), [[1, "20260901T000000Z_zzzz"], [2, "20200101T000000Z_aaaa"], [3, "20250101T000000Z_mmmm"]],
                    "R16: each entry's seq is its rank in write order, not the snap keys' lexical order");
   assert.ok(m.entries.every((e) => Number.isSafeInteger(e.seq)), "R16: every entry given back carries seq");
   assert.deepEqual(m.entries.map((e) => e.seq).sort(), [1, 2, 3]);
-  assert.deepEqual(["20260901T000000Z_zzzz", "20200101T000000Z_aaaa", "20250101T000000Z_mmmm"].map((k) => rc.manifestEntry(id, k).seq), [1, 2, 3],
+  assert.deepEqual(["20260901T000000Z_zzzz", "20200101T000000Z_aaaa", "20250101T000000Z_mmmm"].map((k) => present(rc.manifestEntry(id, k)).seq), [1, 2, 3],
                    "R16: manifestEntry gives the same write-order rank");
   const [e1, e2, e3] = byWrite;
+  assert.ok(e1 && e2 && e3);
   assert.deepEqual([e1.kind, e1.base, e1.author, e1.files], ["promotion", null, "a1", ["bundle.md", "data/changes.json"]]);
   assert.deepEqual([e2.base, e2.author, e2.writer, e2.operation, e2.files, e2.snapshotted],
                    [sha("v1"), "a2", "monitor", "recheck", ["bundle.md", "c.pdf"], ["bundle.md", "data/changes.json"]]);
   assert.equal(e3.kind, "promotion-replay");
-  for (const e of m.entries) assert.ok(!Number.isNaN(Date.parse(e.created)));
-  const rec = JSON.parse(img["_history/promotion_20200101T000000Z_aaaa.json"]);
+  for (const e of m.entries) assert.ok(!Number.isNaN(Date.parse(String(e.created))));
+  const rec = JSON.parse(textOf(img["_history/promotion_20200101T000000Z_aaaa.json"]));
   assert.deepEqual(rec, { target: id, base: sha("v1"), files: [{ name: "bundle.md", sha256: sha("v2") }, { name: "c.pdf", sha256: "c".repeat(64) }],
                           created: e2.created, author: "a2", skill_version: "bio-plane", writer: "monitor", operation: "recheck" });
   assert.equal(Object.keys(img).length, 2 + 2 + 2 + 3 + 1);
@@ -267,7 +373,7 @@ test("R33 R29: commit archives what it replaces, writes live files and the row, 
   const r1 = rc.commit({ bundleId: id, type: "project", title: "P", project: id, snapKey: "K1", base: null, author: "a",
                          files: [file("bundle.md", "one"), file("notes.md", "n")], state: "open", group: "g" });
   assert.deepEqual(r1, { bundleSha: sha("one"), rowVersion: 1 });
-  assert.equal(rows(s, `SELECT COUNT(*) AS n FROM history`)[0].n, 0, "a first commit replaces nothing");
+  assert.equal(row1(s, `SELECT COUNT(*) AS n FROM history`).n, 0, "a first commit replaces nothing");
   const hist0 = () => JSON.stringify(rows(s, `SELECT * FROM history ORDER BY rowid`));
   const man0 = () => JSON.stringify(rows(s, `SELECT * FROM manifest ORDER BY rowid`));
   const m1 = man0();
@@ -275,15 +381,15 @@ test("R33 R29: commit archives what it replaces, writes live files and the row, 
                          writer: "w", operation: "op", files: [file("bundle.md", "two")] });
   assert.deepEqual(r2, { bundleSha: sha("two"), rowVersion: 2 });
   assert.ok(man0().startsWith(m1.slice(0, -1)), "the first manifest entry is untouched");
-  assert.equal(rows(s, `SELECT COUNT(*) AS n FROM manifest WHERE bundle_id=?`, id)[0].n, 2);
+  assert.equal(row1(s, `SELECT COUNT(*) AS n FROM manifest WHERE bundle_id=?`, id).n, 2);
   assert.deepEqual(rows(s, `SELECT path, content FROM history WHERE snap_key='K2' ORDER BY path`).map((r) => [r.path, r.content]),
                    [["bundle.md", "one"], ["notes.md", "n"]]);
   assert.deepEqual(rows(s, `SELECT path FROM files WHERE bundle_id=?`, id).map((r) => r.path), ["bundle.md"]);
-  const row = rows(s, `SELECT * FROM bundles WHERE bundle_id=?`, id)[0];
+  const row = row1(s, `SELECT * FROM bundles WHERE bundle_id=?`, id);
   assert.deepEqual([row.object_type, row.title, row.project, row.current_state, row.group_id, row.row_version],
                    ["project", "P2", id, "open", "g", 2], "a later commit keeps the columns it does not set");
-  const man = rows(s, `SELECT * FROM manifest WHERE snap_key='K2'`)[0];
-  assert.deepEqual([man.kind, man.base, man.author, man.writer, man.operation, JSON.parse(man.files_json)],
+  const man = row1(s, `SELECT * FROM manifest WHERE snap_key='K2'`);
+  assert.deepEqual([man.kind, man.base, man.author, man.writer, man.operation, JSON.parse(textOf(man.files_json))],
                    ["promotion", sha("one"), "b", "w", "op", [{ name: "bundle.md", sha256: sha("two") }]]);
   // a snap key already used cannot rewrite history: the commit fails whole
   const h = hist0(), m = man0(), f = JSON.stringify(rows(s, `SELECT * FROM files`));
@@ -324,7 +430,7 @@ test("R32: transact rolls back every row in any module's tables on a throw or a 
   assert.deepEqual(rows(s, `SELECT k FROM other_module ORDER BY rowid`).map((x) => x.k), ["out1", "in4", "out2"],
                    "the refused and thrown inner calls left no row; the outer's and the committed inner's stand");
   assert.equal(rc.bundleInfo("INFO-2026-0009-i"), null, "the refused inner commit left no bundle");
-  assert.equal(rc.allocId("INQ", "2026").id, "INQ-2026-0001", "no id allocated in a refused or thrown inner call was spent");
+  assert.equal(idOf(rc.allocId("INQ", "2026")), "INQ-2026-0001", "no id allocated in a refused or thrown inner call was spent");
   assert.equal(draws([77], () => rc.mintOpaqueId("CASE", "2026", "", () => false)), "CASE-2026-0077", "nor any id minted in one");
   assert.equal(rc.transact(() => 5), 5, "fn's result is returned");
 });
@@ -332,6 +438,7 @@ test("R32: transact rolls back every row in any module's tables on a throw or a 
 test("R34 R35 R36: bundleInfo, listBundles and listByType answer from the bundles table in id order", () => {
   const { rc } = fresh();
   assert.equal(rc.bundleInfo("INFO-2026-0001-a"), null);
+  /** @param {string} id @param {string} type @param {string | null} project */
   const mk = (id, type, project) => rc.commit({ bundleId: id, type, title: `T ${id}`, project, snapKey: "K", files: [file("bundle.md", id)] });
   mk("PROJ-2026-0001-p", "project", "PROJ-2026-0001-p");
   mk("INFO-2026-0003-c", "information", "PROJ-2026-0001-p");
@@ -339,7 +446,7 @@ test("R34 R35 R36: bundleInfo, listBundles and listByType answer from the bundle
   mk("INQ-2026-0001-q", "inquiry", "PROJ-2026-0001-p");
   mk("PROJ-2026-0002-r", "project", null);
   assert.deepEqual(rc.bundleInfo("INFO-2026-0003-c"), { id: "INFO-2026-0003-c", type: "information", title: "T INFO-2026-0003-c", project: "PROJ-2026-0001-p" });
-  assert.deepEqual(rc.bundleInfo("INFO-2026-0001-a").project, null);
+  assert.deepEqual(present(rc.bundleInfo("INFO-2026-0001-a")).project, null);
   assert.deepEqual(rc.listBundles({}), { ids: ["INFO-2026-0001-a", "INFO-2026-0003-c", "INQ-2026-0001-q", "PROJ-2026-0001-p", "PROJ-2026-0002-r"], cursor: "PROJ-2026-0002-r" });
   assert.deepEqual(rc.listBundles({ project: "PROJ-2026-0001-p" }), { ids: ["INFO-2026-0003-c", "INQ-2026-0001-q", "PROJ-2026-0001-p"], cursor: "PROJ-2026-0001-p" });
   const p1 = rc.listBundles({ limit: 2 });
@@ -355,9 +462,10 @@ test("R34 R35 R36: bundleInfo, listBundles and listByType answer from the bundle
 
 test("R37: bundles.bundle_id and bundles.object_type are a read contract a later module may join in its own SQL", () => {
   const { s, rc } = fresh();
-  const cols = Object.fromEntries(rows(s, `PRAGMA table_info(bundles)`).map((r) => [r.name, r]));
-  assert.equal(cols.bundle_id.type, "TEXT"); assert.equal(cols.bundle_id.pk, 1);
-  assert.equal(cols.object_type.type, "TEXT"); assert.equal(cols.object_type.notnull, 1);
+  const cols = Object.fromEntries(rows(s, `PRAGMA table_info(bundles)`).map((r) => [String(r.name), r]));
+  const bundleIdCol = present(cols.bundle_id), objectTypeCol = present(cols.object_type);
+  assert.equal(bundleIdCol.type, "TEXT"); assert.equal(bundleIdCol.pk, 1);
+  assert.equal(objectTypeCol.type, "TEXT"); assert.equal(objectTypeCol.notnull, 1);
   rc.commit({ bundleId: "PROJ-2026-0001-p", type: "project", snapKey: "K", files: [file("bundle.md", "p")] });
   s.db.exec(`CREATE TABLE project_sight (project_id TEXT, setting TEXT)`);
   s.sql.exec(`INSERT INTO project_sight VALUES ('PROJ-2026-0001-p', 'hidden')`);
@@ -369,8 +477,8 @@ test("R37: bundles.bundle_id and bundles.object_type are a read contract a later
 test("R38 R39: evidenceStore answers head/get/put by digest at a key fixed by this module, or null with no bucket bound", async () => {
   assert.equal(fresh().rc.evidenceStore(), null);
   const b = bucket();
-  const { rc } = fresh({ evidence: b, evidencePrefix: () => "scratch/captures/" });
-  const ev = rc.evidenceStore();
+  const { rc } = fresh({ evidence: evidenceOf(b), evidencePrefix: () => "scratch/captures/" });
+  const ev = present(rc.evidenceStore());
   const d = sha("bytes");
   await ev.put(d, new Uint8Array([1, 2]));
   assert.deepEqual(b.calls[0], ["put", `scratch/captures/${d}`, { sha256: d }], "put hands the bucket the digest to verify");
@@ -378,9 +486,9 @@ test("R38 R39: evidenceStore answers head/get/put by digest at a key fixed by th
   assert.equal(await ev.head(sha("other")), null);
   assert.deepEqual(b.calls.slice(1).map((c) => c[1]), [`scratch/captures/${d}`, `scratch/captures/${d}`, `scratch/captures/${sha("other")}`]);
   const b2 = bucket();
-  const { rc: rc2 } = fresh({ evidence: b2, evidencePrefix: "bio/captures/" });
-  await rc2.evidenceStore().head(d);
-  assert.equal(b2.calls[0][1], `bio/captures/${d}`);
+  const { rc: rc2 } = fresh({ evidence: evidenceOf(b2), evidencePrefix: "bio/captures/" });
+  await present(rc2.evidenceStore()).head(d);
+  assert.equal(b2.calls[0]?.[1], `bio/captures/${d}`);
 });
 
 test("R25 R23: settings hold named values with who set them and when, the last set is read, and purge never clears them", () => {
@@ -393,7 +501,7 @@ test("R25 R23: settings hold named values with who set them and when, the last s
   assert.deepEqual(rc.getSetting("limits"), { a: 1, b: [2] });
   const rec = rows(s, `SELECT name, set_by, set_at FROM settings WHERE name='instance_name' ORDER BY rowid`);
   assert.deepEqual(rec.map((r) => r.set_by), ["admin", "m2"]);
-  assert.ok(rec.every((r) => !Number.isNaN(Date.parse(r.set_at))));
+  assert.ok(rec.every((r) => !Number.isNaN(Date.parse(String(r.set_at)))));
   assert.equal(rc.setSetting("x", 1, "").ok, false, "who set it is always recorded");
   assert.equal(rc.setSetting("", 1, "a").ok, false);
   assert.equal(rc.getSetting("x"), null);
@@ -407,7 +515,7 @@ test("R26: the active jurisdiction profiles are the setting jurisdiction_profile
   assert.deepEqual(rc.setSetting("jurisdiction_profiles", ["us-ca-oakland", "us-ca-alameda", "test-elsewhere"], "installer"), { ok: true });
   assert.deepEqual(rc.getSetting("jurisdiction_profiles"), ["us-ca-oakland", "us-ca-alameda", "test-elsewhere"], "order is kept");
   for (const bad of ["us-ca-oakland", [""], ["a", "a"], [1], null, {}])
-    assert.equal(rc.setSetting("jurisdiction_profiles", bad, "installer").reason, "SETTING_INVALID");
+    assert.equal(reasonOf(rc.setSetting("jurisdiction_profiles", bad, "installer")), "SETTING_INVALID");
   assert.deepEqual(rc.getSetting("jurisdiction_profiles"), ["us-ca-oakland", "us-ca-alameda", "test-elsewhere"], "a refused value records nothing");
   rc.setSetting("jurisdiction_profiles", [], "installer");
   assert.deepEqual(rc.getSetting("jurisdiction_profiles"), []);
@@ -417,16 +525,16 @@ test("R21 R46: tables are declared once; a table declared twice or by two module
   const { rc } = fresh();
   for (const t of ["files", "history", "manifest", "leases", "bundles", "seq", "minted_ids", "settings", "tombstones", "derived_stale"]) {
     const r = rc.declarePurge("membership", [t]);
-    assert.equal(r.reason, "TABLE_DECLARED"); assert.equal(r.declaredBy, "record-core", `${t} is record-core's own`);
+    assert.ok("reason" in r); assert.equal(r.reason, "TABLE_DECLARED"); assert.equal(r.declaredBy, "record-core", `${t} is record-core's own`);
   }
   assert.deepEqual(rc.declarePurge("membership", ["members"]), { ok: true });
-  assert.equal(rc.declarePurge("membership", ["members"]).reason, "TABLE_DECLARED");
-  assert.equal(rc.declarePurge("promotion", [{ name: "members", keys: [] }]).reason, "TABLE_DECLARED");
-  assert.equal(rc.declarePurge("x", [], { exempt: ["members"] }).reason, "TABLE_DECLARED");
+  assert.equal(reasonOf(rc.declarePurge("membership", ["members"])), "TABLE_DECLARED");
+  assert.equal(reasonOf(rc.declarePurge("promotion", [{ name: "members", keys: [] }])), "TABLE_DECLARED");
+  assert.equal(reasonOf(rc.declarePurge("x", [], { exempt: ["members"] })), "TABLE_DECLARED");
   const r = rc.declarePurge("x", ["a_ok", "members"]);
-  assert.equal(r.reason, "TABLE_DECLARED");
+  assert.equal(reasonOf(r), "TABLE_DECLARED");
   assert.deepEqual(rc.declarePurge("x", ["a_ok"]), { ok: true }, "a refused declaration declared nothing");
-  assert.equal(rc.declarePurge("x", ["bad name"]).reason, "TABLE_NAME_INVALID");
+  assert.equal(reasonOf(rc.declarePurge("x", ["bad name"])), "TABLE_NAME_INVALID");
 });
 
 function purgeFixture() {
@@ -453,7 +561,8 @@ function purgeFixture() {
   rc.allocId("INFO", "2026"); rc.mintOpaqueId("CASE", "2026", "", () => false); rc.setSetting("n", 1, "a");
   return { s, rc };
 }
-const count = (s, t, w = "1=1", ...a) => rows(s, `SELECT COUNT(*) AS n FROM ${t} WHERE ${w}`, ...a)[0].n;
+/** @param {TestStorage} s @param {string} t @param {string} [w] @param {...unknown} a */
+const count = (s, t, w = "1=1", ...a) => row1(s, `SELECT COUNT(*) AS n FROM ${t} WHERE ${w}`, ...a).n;
 
 test("R22 R24 R46: purge of one bundle clears only the rows keyed to it, and reports each declared table's count", () => {
   const { s, rc } = purgeFixture();
@@ -488,22 +597,30 @@ test("R22 R23 R24 R46: the whole-store purge clears every declared, non-exempt t
 
 async function auditFixture() {
   const { s, rc } = fresh();
+  /** @param {string} id @param {string} [refs] */
   const md = (id, refs = "") => `---\nid: ${id}\nobject_type: information\ncurrent_state: collected\n${refs}---\n\n## Summary\n\nx\n`;
+  /** @param {string} t */
   const ref = (t) => `references:\n  - target: ${t}\n    rel: cites\n    status: active\n`;
+  /** @type {[string, string, string, string, string]} */
   const ids = ["INFO-2026-0001-a", "INFO-2026-0002-b", "INFO-2026-0003-c", "INFO-2026-0004-d", "INFO-2026-0005-e"];
   rc.commit({ bundleId: ids[0], type: "information", snapKey: "K1", files: [file("bundle.md", md(ids[0], ref(ids[1])))] });
   for (const id of ids.slice(1)) rc.commit({ bundleId: id, type: "information", snapKey: "K1", files: [file("bundle.md", md(id))] });
   return { s, rc, ids };
 }
+/** @param {Uint8Array} b */
 const hexOf = (b) => Buffer.from(b).toString("hex");
-async function expected(rc, id, known, extra = {}) {
-  const img = rc.readImage(id);
-  const files = new Map(), elided = new Set();
+/** @param {RecordCore} rc @param {string} id @param {Set<string>} known */
+async function expected(rc, id, known) {
+  const img = present(rc.readImage(id));
+  const files = new Map(/** @type {Array<[string, string]>} */ ([])), elided = new Set(/** @type {string[]} */ ([]));
   for (const [p, v] of Object.entries(img)) typeof v === "string" ? files.set(p, v) : elided.add(p);
   const { findings } = await checkBundle({ folderName: id, files, elidedPaths: elided,
+    /** @param {string | Uint8Array} v */
     sha256: async (v) => hexOf(createHash("sha256").update(typeof v === "string" ? v : Buffer.from(v)).digest()),
+    /** @param {Uint8Array} b */
     sha512: async (b) => new Uint8Array(createHash("sha512").update(Buffer.from(b)).digest()),
-    resolveTarget: (t) => known.has(t), ...extra }, { grammars: rc.grammars() });
+    /** @param {string} t */
+    resolveTarget: (t) => known.has(t) }, { grammars: rc.grammars() });
   return findings.filter((f) => f.severity === "error");
 }
 
@@ -512,7 +629,11 @@ test("R18 R45: auditPass runs the check catalogue over a page and reports clean,
   const known = new Set(ids);
   const r = await rc.auditPass({ limit: 10 });
   assert.equal(r.ok, true); assert.equal(r.checked, 5); assert.deepEqual(r.page, ids);
-  const tally = {}, detail = {}; let clean = 0, withErrors = 0;
+  /** @type {{[check: string]: number}} */
+  const tally = {};
+  /** @type {{[checkAndCode: string]: number}} */
+  const detail = {};
+  let clean = 0, withErrors = 0;
   for (const id of ids) {
     const errs = await expected(rc, id, known);
     if (!errs.length) { clean++; continue; }
@@ -524,6 +645,7 @@ test("R18 R45: auditPass runs the check catalogue over a page and reports clean,
   assert.deepEqual(r.tallyDetail ?? {}, detail);
   assert.ok(r.offenders.length <= 20 && r.offenders.every((o) => ids.includes(o.bundleId) && o.errors.length <= 5));
   // the caller's context reaches the catalogue
+  /** @type {string[]} */
   let asked = [];
   await rc.auditPass({ limit: 1, context: (id) => { asked.push(id); return { earnedRegistry: null }; } });
   assert.deepEqual(asked, [ids[0]]);
@@ -540,7 +662,7 @@ test("R19: references resolve against the whole corpus, and the page and anythin
   // the check is live: with B gone from the corpus, A's reference does dangle
   rc.purge({ bundleId: ids[1] });
   const gone = await rc.auditPass({ visible: (id) => id === ids[0] });
-  assert.ok(gone.tally["C-6.2"] >= 1);
+  assert.ok((gone.tally["C-6.2"] ?? 0) >= 1);
   const none = await rc.auditPass({ visible: () => false });
   assert.deepEqual([none.checked, none.page, none.offenders, none.tally], [0, [], [], {}]);
 });
@@ -561,16 +683,20 @@ test("R20: the cursor is the last bundle id on a full page, and a pass resumes f
 
 test("R18 R19 R20 (N117): auditPass reads the store a page at a time, never the corpus whole, and pages past invisible bundles to a full page", async () => {
   const s = storage();
+  /** @type {Array<{q: string, n: number}>} */
   const reads = [];
   const exec = s.sql.exec;
-  s.sql.exec = (q, ...a) => { const r = exec(q, ...a).toArray(); if (/^\s*SELECT/i.test(q)) reads.push({ q, n: r.length }); return r.values(); };
+  s.sql.exec = (q, ...a) => { const r = exec(q, ...a).toArray(); if (/^\s*SELECT/i.test(q)) reads.push({ q, n: r.length }); return cursorOver(r); };
   const rc = recordOf({ storage: s }); rc.migrate();
   const ids = Array.from({ length: 23 }, (_, i) => `INFO-2026-${String(i + 1).padStart(4, "0")}-x`);
+  /** @param {string} id @param {string | undefined} t */
   const md = (id, t) => `---\nid: ${id}\nobject_type: information\ncurrent_state: collected\nreferences:\n  - target: ${t}\n    rel: cites\n    status: active\n---\n\n## Summary\n\nx\n`;
   // every bundle cites the first one, which no viewer below sees: it must still resolve (R19)
   for (const id of ids) rc.commit({ bundleId: id, type: "information", snapKey: "K1", files: [file("bundle.md", md(id, ids[0]))] });
+  /** @param {string} id */
   const seen = (id) => Number(id.slice(10, 14)) % 5 === 0;       // 0005, 0010, 0015, 0020
   const want = ids.filter(seen);
+  /** @type {string[][]} */
   const pages = []; let after = "";
   for (;;) {
     reads.length = 0;
@@ -591,12 +717,12 @@ test("R18 R19 R20 (N117): auditPass reads the store a page at a time, never the 
   const one = await rc.auditPass({ limit: 1, visible: (id) => id === ids[22] });
   assert.deepEqual(one.page, [ids[22]]); assert.equal(one.cursor, ids[22]);
   assert.ok(reads.every((r) => r.n <= 1), "an unseen corpus is paged past one page's worth at a time");
-  const none = await rc.auditPass({ after: ids[22], limit: 5 });
+  const none = await rc.auditPass({ after: present(ids[22]), limit: 5 });
   assert.deepEqual([none.page, none.cursor], [[], null]);
 });
 
 test("R31: every service reads and writes only this module's tables and the clock, and makes no network call", async () => {
-  const { s, rc } = fresh({ evidence: bucket(), evidencePrefix: "bio/captures/" });
+  const { s, rc } = fresh({ evidence: evidenceOf(bucket()), evidencePrefix: "bio/captures/" });
   s.db.exec(`CREATE TABLE other_a (bundle_id TEXT, v TEXT); CREATE TABLE other_b (k TEXT)`);
   s.sql.exec(`INSERT INTO other_a VALUES ('INFO-2026-0001-a', 'keep')`); s.sql.exec(`INSERT INTO other_b VALUES ('keep')`);
   const others = () => JSON.stringify([rows(s, `SELECT * FROM other_a`), rows(s, `SELECT * FROM other_b`)]);
@@ -620,11 +746,12 @@ test("R31: every service reads and writes only this module's tables and the cloc
 test("R29: history and manifest are append-only under every service but purge", () => {
   const { s, rc } = fresh();
   put(rc, "INFO-2026-0001-a", "K1"); put(rc, "INFO-2026-0001-a", "K2", "b"); put(rc, "INFO-2026-0001-a", "K3", "c");
-  const hm = () => JSON.stringify([rows(s, `SELECT rowid, * FROM history ORDER BY rowid`), rows(s, `SELECT rowid, * FROM manifest ORDER BY rowid`)]);
-  const h0 = hm();
+  /** @param {string} table */
+  const each = (table) => rows(s, `SELECT rowid, * FROM ${table} ORDER BY rowid`).map((r) => JSON.stringify(r));
+  const hm = () => [each("history"), each("manifest")];
+  const [H0 = [], M0 = []] = hm();
   put(rc, "INFO-2026-0001-a", "K4", "d");
-  const h1 = hm();
-  const [H0, M0] = JSON.parse(h0), [H1, M1] = JSON.parse(h1);
+  const [H1 = [], M1 = []] = hm();
   assert.deepEqual(H1.slice(0, H0.length), H0); assert.deepEqual(M1.slice(0, M0.length), M0);
   assert.equal(M1.length, M0.length + 1);
 });
@@ -632,29 +759,29 @@ test("R29: history and manifest are append-only under every service but purge", 
 test("R39: recordOf answers one instance per storage, the same to every caller, reading its options on the first call only", async () => {
   const s = storage(), s2 = storage();
   const b = bucket();
-  const a = recordOf({ storage: s }, { evidence: b, evidencePrefix: "one/captures/" });
+  const a = recordOf({ storage: s }, { evidence: evidenceOf(b), evidencePrefix: "one/captures/" });
   assert.equal(recordOf({ storage: s }), a, "a second caller with another ctx object over the same storage gets the same instance");
   assert.equal(recordOf({ storage: s }, { evidence: null, evidencePrefix: "two/" }), a);
   assert.equal(recordOf(s), a, "the storage itself reaches it too");
-  await a.evidenceStore().head("d");
+  await present(a.evidenceStore()).head("d");
   assert.deepEqual(b.calls[0], ["head", "one/captures/d"], "the first call's options stand");
   const c = recordOf({ storage: s2 });
   assert.notEqual(c, a); assert.equal(c.evidenceStore(), null);
   // one transaction depth: a transact through one handle joins another's
   a.migrate();
   assert.throws(() => a.transact(() => { recordOf({ storage: s }).allocId("INFO", "2026"); throw new Error("x"); }));
-  assert.equal(a.allocId("INFO", "2026").id, "INFO-2026-0001");
+  assert.equal(idOf(a.allocId("INFO", "2026")), "INFO-2026-0001");
   // one declaration list
   assert.deepEqual(recordOf({ storage: s }).declarePurge("m", ["t1"]), { ok: true });
-  assert.equal(a.declarePurge("n", ["t1"]).reason, "TABLE_DECLARED");
+  assert.equal(reasonOf(a.declarePurge("n", ["t1"])), "TABLE_DECLARED");
   // the services are its methods, by their names
-  for (const m of ["allocId", "allocIdOp", "mintOpaqueId", "acquireLease", "readFile", "readImage", "auditPass", "declarePurge",
+  for (const m of /** @type {const} */ (["allocId", "allocIdOp", "mintOpaqueId", "acquireLease", "readFile", "readImage", "auditPass", "declarePurge",
                    "purge", "getSetting", "setSetting", "transact", "commit", "bundleInfo", "listBundles", "listByType",
                    "evidenceStore", "seedMintLedger", "head", "manifestEntry", "livePaths", "manifestByAuthor", "isFirstBoot",
                    "digestCensus", "snapKeyCensus", "registerAuditCheck", "textAtSha", "releaseLease", "registerCounts", "counts",
                    "afterCommit", "registerGrammar", "grammars", "registerStatsSource", "stats", "proofCounts", "ownCounts",
                    "recordOpaqueId", "declareTable", "declaredTables", "markStale", "readDerived", "rebuildDerived",
-                   "rebuildAndCompare", "registerStoreGate", "storeGate", "expunge", "tombstones"])
+                   "rebuildAndCompare", "registerStoreGate", "storeGate", "expunge", "tombstones"]))
     assert.equal(typeof a[m], "function", m);
 });
 
@@ -678,7 +805,7 @@ test("R41 R42 R43: head, manifestEntry and livePaths answer a held bundle's row,
               files: [file("z.md", "z"), file("bundle.md", "b"), file("a/b.json", "{}")] });
   assert.deepEqual(rc.head("INFO-2026-0001-a"), { bundleSha: sha("b"), rowVersion: 1, type: "information", title: "T",
                                                   currentState: "collected", priorState: null, groupId: "g1" });
-  const e = rc.manifestEntry("INFO-2026-0001-a", "K1");
+  const e = present(rc.manifestEntry("INFO-2026-0001-a", "K1"));
   assert.deepEqual({ ...e, created: null }, { kind: "promotion", base: null, author: "a", created: null, writer: "w", operation: "o", seq: 1,
     files: [{ name: "z.md", sha256: sha("z") }, { name: "bundle.md", sha256: sha("b") }, { name: "a/b.json", sha256: sha("{}") }] });
   assert.ok(!Number.isNaN(Date.parse(e.created)));
@@ -696,20 +823,22 @@ test("R44: commit records state, prior state, group, times and criticality as gi
               at: "2026-01-02T00:00:00Z" });
   assert.deepEqual(rc.head(id), { bundleSha: sha("1"), rowVersion: 1, type: "information", title: null, currentState: "collected",
                                   priorState: null, groupId: "grp" });
-  assert.equal(rc.manifestEntry(id, "K1").created, "2026-01-02T00:00:00Z");
+  assert.equal(present(rc.manifestEntry(id, "K1")).created, "2026-01-02T00:00:00Z");
   rc.commit({ bundleId: id, type: "information", snapKey: "K2", files: [file("bundle.md", "2")], state: "verified",
               priorState: "collected", group: "grp", lastUpdated: "2026-02-01T00:00:00Z", criticality: null, at: "2026-02-01T00:00:00Z" });
   assert.deepEqual(rc.head(id), { bundleSha: sha("2"), rowVersion: 2, type: "information", title: null, currentState: "verified",
                                   priorState: "collected", groupId: "grp" });
-  assert.equal(rc.manifestEntry(id, "K2").created, "2026-02-01T00:00:00Z");
-  const img = rc.readImage(id);
-  assert.equal(JSON.parse(img["_history/promotion_K2.json"]).created, "2026-02-01T00:00:00Z");
-  const row = rows(s, `SELECT created, last_updated, criticality FROM bundles WHERE bundle_id=?`, id)[0];
+  assert.equal(present(rc.manifestEntry(id, "K2")).created, "2026-02-01T00:00:00Z");
+  const img = present(rc.readImage(id));
+  const promotion = JSON.parse(textOf(img["_history/promotion_K2.json"]));
+  assert.ok(promotion !== null && typeof promotion === "object" && "created" in promotion);
+  assert.equal(promotion.created, "2026-02-01T00:00:00Z");
+  const row = row1(s, `SELECT created, last_updated, criticality FROM bundles WHERE bundle_id=?`, id);
   assert.deepEqual([row.created, row.last_updated, row.criticality], ["2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z", null],
                    "created kept from the first commit (not given again), last_updated and criticality as given");
   rc.commit({ bundleId: "INFO-2026-0002-b", type: "information", snapKey: "K1", files: [file("bundle.md", "3")], criticality: "low",
               created: "2025-05-05T00:00:00Z", lastUpdated: "2025-06-06T00:00:00Z" });
-  const r2 = rows(s, `SELECT created, last_updated, criticality FROM bundles WHERE bundle_id='INFO-2026-0002-b'`)[0];
+  const r2 = row1(s, `SELECT created, last_updated, criticality FROM bundles WHERE bundle_id='INFO-2026-0002-b'`);
   assert.deepEqual([r2.created, r2.last_updated, r2.criticality], ["2025-05-05T00:00:00Z", "2025-06-06T00:00:00Z", "low"]);
 });
 
@@ -717,15 +846,18 @@ test("R44: commit records state, prior state, group, times and criticality as gi
 
 test("R37: the read contract's tables and columns hold their stated names, types and meaning (N64, N83)", () => {
   const { s, rc } = fresh();
-  const cols = (t) => Object.fromEntries(rows(s, `PRAGMA table_info(${t})`).map((r) => [r.name, r]));
+  /** @param {string} t */
+  const cols = (t) => Object.fromEntries(rows(s, `PRAGMA table_info(${t})`).map((r) => [String(r.name), r]));
   const b = cols("bundles"), f = cols("files"), h = cols("history");
-  for (const [c, notnull] of [["bundle_id", 0], ["object_type", 1], ["current_state", 1], ["title", 0], ["criticality", 0],
-                              ["created", 1], ["last_updated", 1]])
-    { assert.equal(b[c].type, "TEXT", c); assert.equal(b[c].notnull, notnull, c); }
-  assert.equal(b.bundle_id.pk, 1);
-  for (const c of ["bundle_id", "path", "sha256"]) { assert.equal(f[c].type, "TEXT", `files.${c}`); assert.equal(h[c].type, "TEXT", `history.${c}`); }
-  assert.equal(h.snap_key.type, "TEXT");
-  assert.deepEqual([f.bundle_id.pk, f.path.pk], [1, 2]); assert.deepEqual([h.bundle_id.pk, h.snap_key.pk, h.path.pk], [1, 2, 3]);
+  /** @type {Array<[string, number]>} */
+  const bundleCols = [["bundle_id", 0], ["object_type", 1], ["current_state", 1], ["title", 0], ["criticality", 0],
+                      ["created", 1], ["last_updated", 1]];
+  for (const [c, notnull] of bundleCols)
+    { assert.equal(b[c]?.type, "TEXT", c); assert.equal(b[c]?.notnull, notnull, c); }
+  assert.equal(b.bundle_id?.pk, 1);
+  for (const c of ["bundle_id", "path", "sha256"]) { assert.equal(f[c]?.type, "TEXT", `files.${c}`); assert.equal(h[c]?.type, "TEXT", `history.${c}`); }
+  assert.equal(h.snap_key?.type, "TEXT");
+  assert.deepEqual([f.bundle_id?.pk, f.path?.pk], [1, 2]); assert.deepEqual([h.bundle_id?.pk, h.snap_key?.pk, h.path?.pk], [1, 2, 3]);
   const id = "INFO-2026-0001-a";
   rc.commit({ bundleId: id, type: "information", title: "The title", snapKey: "K1", files: [file("bundle.md", "one"), file("n.md", "n")],
               state: "collected", criticality: "high", created: "2026-01-01T00:00:00Z", lastUpdated: "2026-01-02T00:00:00Z" });
@@ -742,7 +874,7 @@ test("R37: the read contract's tables and columns hold their stated names, types
                    "history: each replaced file under the snap key of the commit that replaced it");
   s.db.exec(`CREATE TABLE register (capture_sha TEXT, bundle_id TEXT)`);
   s.sql.exec(`INSERT INTO register VALUES (?, ?)`, sha("one"), id);
-  assert.equal(rows(s, `SELECT h.snap_key FROM register r JOIN history h ON h.bundle_id = r.bundle_id AND h.sha256 = r.capture_sha`)[0].snap_key, "K2");
+  assert.equal(row1(s, `SELECT h.snap_key FROM register r JOIN history h ON h.bundle_id = r.bundle_id AND h.sha256 = r.capture_sha`).snap_key, "K2");
 });
 
 test("R47: stampInstant spells an instant in UTC at second or millisecond precision, and throws on any other, naming it", () => {
@@ -755,7 +887,7 @@ test("R47: stampInstant spells an instant in UTC at second or millisecond precis
   assert.ok(Date.parse(now) >= t0 && Date.parse(now) <= t1, "defaults to now");
   assert.match(stampInstant("second"), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
   for (const bad of ["minute", "Second", "", undefined, null, 1])
-    assert.throws(() => stampInstant(bad, when), (e) => e.message.includes(JSON.stringify(bad) ?? "undefined"));
+    assert.throws(() => stampInstant(bad, when), (/** @type {unknown} */ e) => e instanceof Error && e.message.includes(JSON.stringify(bad) ?? "undefined"));
 });
 
 test("R48: instantOrder compares instants as instants in either spelling, NaN when either side is unreadable, never throwing", () => {
@@ -773,8 +905,10 @@ test("R48: instantOrder compares instants as instants in either spelling, NaN wh
 
 /* A set act for perItem: answers ok for a subject it accepts, a refusal of its own otherwise, and records what it was given. */
 function act() {
+  /** @type {Array<{[field: string]: unknown}>} */
   const seen = [];
   // fixtures-generic: NOPE
+  /** @param {{[field: string]: unknown}} b */
   const one = (b) => { seen.push(b); if (b.boom) throw new Error("kaput"); return b.id === "bad" ? { ok: false, reason: "NOPE", extra: 1 } : { ok: true, id: b.id }; };
   return { seen, one };
 }
@@ -784,12 +918,14 @@ test("R49 R50 R55: perItem refuses a set with no items or more than PER_ITEM_MAX
   for (const body of [{}, { items: [] }, { items: "x" }, { items: { 0: {} } }, null, undefined]) {
     const { seen, one } = act();
     const r = perItem("taskresolve", body, { actor: "m" }, one);
+    assert.equal(r.ok, false);
     assert.deepEqual({ ok: r.ok, reason: r.reason, code: r.code, check: r.check, op: r.op, weight: r.weight, count: r.count },
                      { ok: false, reason: "SET_NO_ITEMS", code: "SET_NO_ITEMS", check: "C-75.1", op: "taskresolve", weight: "per-item", count: 0 });
     assert.equal(r.translation, PER_ITEM_CHECKS.SET_NO_ITEMS.translation); assert.equal(seen.length, 0);
   }
   const { seen, one } = act();
   const big = perItem("taskforward", { items: Array.from({ length: 101 }, (_, i) => ({ id: `t${i}` })) }, {}, one);
+  assert.equal(big.ok, false);
   assert.deepEqual([big.ok, big.reason, big.check, big.count, big.max, big.op, big.weight], [false, "SET_TOO_LARGE", "C-75.2", 101, 100, "taskforward", "per-item"]);
   assert.equal(big.translation, PER_ITEM_CHECKS.SET_TOO_LARGE.translation);
   assert.equal(seen.length, 0, "no item was tried");
@@ -803,45 +939,50 @@ test("R50 R52 R55: perItem applies one to each item on its own, with shared valu
   const r = perItem("taskforward", { items: [{ id: "a", to: "m2", note: long, n: 3, o: { deep: 1 }, arr: [1] }, 7, { id: "bad" }, { id: "b", boom: true },
                                             { id: "c", actor: "spoof" }, null, ["id"]], to: "m1", reason: "why" },
                     { actor: "m" }, one);
+  assert.equal(r.ok, false);
+  const items = present(r.items);
   assert.equal(seen.length, 4, "one call per object item");
   assert.deepEqual(seen[0], { to: "m2", reason: "why", id: "a", note: long, n: 3, o: { deep: 1 }, arr: [1], actor: "m" },
                    "shared values, overridden by the item's own, then the stamps; no items");
   assert.ok(seen.every((b) => !("items" in b)));
-  assert.equal(seen[3].actor, "m", "a stamp wins over the item's own field");
-  assert.deepEqual(r.items.map((o) => [o.index, o.outcome]),
+  assert.equal(seen[3]?.actor, "m", "a stamp wins over the item's own field");
+  assert.deepEqual(items.map((o) => [o.index, o.outcome]),
     [[0, "applied"], [1, "retained"], [2, "retained"], [3, "retained"], [4, "applied"], [5, "retained"], [6, "retained"]]);
-  assert.deepEqual(r.items[0].asked, { id: "a", to: "m2", note: "x".repeat(400), n: 3 }, "asked: the scalar fields, strings cut at 400");
+  assert.deepEqual(items[0]?.asked, { id: "a", to: "m2", note: "x".repeat(400), n: 3 }, "asked: the scalar fields, strings cut at 400");
   for (const i of [1, 5, 6]) {
-    assert.deepEqual([r.items[i].reason, r.items[i].check, r.items[i].asked], ["SET_ITEM_MALFORMED", "C-75.3", null]);
-    assert.equal(r.items[i].translation, PER_ITEM_CHECKS.SET_ITEM_MALFORMED.translation);
+    const item = present(items[i]), more = outcomeOf(item);
+    assert.deepEqual([more.reason, more.check, item.asked], ["SET_ITEM_MALFORMED", "C-75.3", null]);
+    assert.equal(more.translation, PER_ITEM_CHECKS.SET_ITEM_MALFORMED.translation);
   }
-  assert.deepEqual([r.items[2].ok, r.items[2].reason, r.items[2].extra, r.items[2].asked], [false, "NOPE", 1, { id: "bad" }], "the act's own answer, verbatim");
-  assert.deepEqual([r.items[3].reason, r.items[3].check, r.items[3].translation], ["SET_ITEM_FAILED", "C-75.4", PER_ITEM_CHECKS.SET_ITEM_FAILED.translation]);
-  assert.match(r.items[3].detail, /kaput/);
+  const item2 = present(items[2]), more2 = outcomeOf(item2), more3 = outcomeOf(present(items[3]));
+  assert.deepEqual([more2.ok, more2.reason, more2.extra, item2.asked], [false, "NOPE", 1, { id: "bad" }], "the act's own answer, verbatim");
+  assert.deepEqual([more3.reason, more3.check, more3.translation], ["SET_ITEM_FAILED", "C-75.4", PER_ITEM_CHECKS.SET_ITEM_FAILED.translation]);
+  assert.match(textOf(more3.detail), /kaput/);
   assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, "SET_ITEMS_RETAINED", "SET_ITEMS_RETAINED", "C-75.5", PER_ITEM_CHECKS.SET_ITEMS_RETAINED.translation]);
   assert.deepEqual([r.op, r.weight, r.count, r.applied, r.retained], ["taskforward", "per-item", 7, 2, 5]);
-  assert.equal(r.applied + r.retained, r.count);
+  assert.equal(present(r.applied) + present(r.retained), r.count);
   assert.equal(typeof r.detail, "string");
   // a non-object answer is retained
   const odd = perItem("x", { items: [{ id: "a" }] }, {}, () => "yes");
-  assert.deepEqual([odd.ok, odd.items[0].outcome, odd.items[0].ok], [false, "retained", false]);
+  const oddItem = present(present(odd.items)[0]);
+  assert.deepEqual([odd.ok, oddItem.outcome, outcomeOf(oddItem).ok], [false, "retained", false]);
   // every item applied
   const all = perItem("taskresolve", { items: [{ id: "a" }, { id: "b" }] }, { actor: "m" }, act().one);
   assert.deepEqual(Object.keys(all).sort(), ["applied", "count", "detail", "items", "ok", "op", "retained", "weight"]);
   assert.deepEqual([all.ok, all.op, all.weight, all.count, all.applied, all.retained], [true, "taskresolve", "per-item", 2, 2, 0]);
   // a one that is not a function, and a body that is not an object: perItem never throws
-  assert.equal(perItem("x", { items: [{ id: "a" }] }, {}, null).items[0].reason, "SET_ITEM_FAILED");
-  assert.equal(perItem("x", "body", {}, act().one).reason, "SET_NO_ITEMS");
+  assert.equal(reasonOf(present(present(perItem("x", { items: [{ id: "a" }] }, {}, null).items)[0])), "SET_ITEM_FAILED");
+  assert.equal(reasonOf(perItem("x", "body", {}, act().one)), "SET_NO_ITEMS");
 });
 
 test("R52: items are not one transaction — an applied item stands whatever a later one does; perItem itself writes nothing", () => {
   const { s, rc } = fresh();
   const before = dump(s);
   const r = perItem("mint", { items: [{ p: "INFO" }, { p: "INFO", fail: true }, { p: "ENT" }] }, {},
-                    (b) => rc.transact(() => { const { id } = rc.allocId(b.p, "2026"); return b.fail ? { ok: false, reason: "NO", id } : { ok: true, id }; }));
+                    (b) => rc.transact(() => { const id = idOf(rc.allocId(textOf(b.p), "2026")); return b.fail ? { ok: false, reason: "NO", id } : { ok: true, id }; }));
   assert.deepEqual([r.ok, r.applied, r.retained], [false, 2, 1]);
-  assert.equal(rc.allocId("INFO", "2026").id, "INFO-2026-0002", "the refused item's step rolled back; the applied one stood");
-  assert.equal(rc.allocId("ENT", "2026").id, "ENT-2026-0002");
+  assert.equal(idOf(rc.allocId("INFO", "2026")), "INFO-2026-0002", "the refused item's step rolled back; the applied one stood");
+  assert.equal(idOf(rc.allocId("ENT", "2026")), "ENT-2026-0002");
   const { s: s2 } = fresh();
   const b2 = dump(s2);
   perItem("noop", { items: [{ a: 1 }, 2] }, {}, () => ({ ok: true }));
@@ -859,7 +1000,7 @@ test("R51: an item naming an identity key receives only the shared values of the
   assert.deepEqual(seen[2], { progressionKey: "p", stageKey: "s", to: "deferred", definitionVersion: 3, decidedBy: "m" });
   assert.deepEqual(seen[3], { project: "PROJ-1", key: "shared-key", stageKey: "shared-stage", to: "deferred", definitionVersion: 3, note: "none", decidedBy: "m" },
                    "an item naming no identity gets the shared values whole");
-  assert.equal(seen[4].key, "shared-key", "a blank identity names nothing");
+  assert.equal(seen[4]?.key, "shared-key", "a blank identity names nothing");
   // a key in a group and in sharedKeys is not an identity key: never narrowed away
   const r2 = act();
   perItem("resolve", { items: [{ captureSha: "c1" }, { captureSha: "c2", ref: "own" }], ref: "R" }, {}, r2.one,
@@ -877,6 +1018,7 @@ test("R51: an item naming an identity key receives only the shared values of the
 
 test("R53: manifestByAuthor lists held bundles with an entry by the prefix, with the latest entry and the first by another author", () => {
   const { rc } = fresh();
+  /** @param {string} id @param {string} k @param {string} author @param {string} at */
   const c = (id, k, author, at) => rc.commit({ bundleId: id, type: "information", snapKey: k, author, at, files: [file("bundle.md", `${id}${k}`)] });
   c("INFO-2026-0001-a", "K1", "alice", "2026-01-01T00:00:00Z");
   c("INFO-2026-0001-a", "K2", "token:capture", "2026-01-02T00:00:00Z");
@@ -891,12 +1033,13 @@ test("R53: manifestByAuthor lists held bundles with an entry by the prefix, with
   assert.deepEqual(r.bundles.map((b) => b.bundleId), ["INFO-2026-0001-a", "INFO-2026-0002-b", "INFO-2026-0004-d", "INFO-2026-0005-e"]);
   assert.equal(r.cursor, "INFO-2026-0005-e");
   const [a, b, d, e] = r.bundles;
+  assert.ok(a && b && d && e);
   assert.deepEqual(a.latest, { snapKey: "K2", kind: "promotion", base: null, author: "token:capture", created: "2026-01-02T00:00:00Z", writer: null, operation: null });
-  assert.equal(a.firstOther.author, "alice"); assert.equal(a.firstOther.snapKey, "K1");
+  assert.equal(a.firstOther?.author, "alice"); assert.equal(a.firstOther?.snapKey, "K1");
   assert.equal(b.firstOther, null, "no entry by anyone else");
-  assert.equal(d.latest.snapKey, "A1", "created ties are broken by write order, never by the snap key");
-  assert.equal(d.firstOther.snapKey, "A1", "an entry with an empty author is not another author");
-  assert.equal(e.latest.snapKey, "K1", "latest by created, not by write order"); assert.equal(e.firstOther.author, "dave");
+  assert.equal(d.latest?.snapKey, "A1", "created ties are broken by write order, never by the snap key");
+  assert.equal(d.firstOther?.snapKey, "A1", "an entry with an empty author is not another author");
+  assert.equal(e.latest?.snapKey, "K1", "latest by created, not by write order"); assert.equal(e.firstOther?.author, "dave");
   const p1 = rc.manifestByAuthor({ authorPrefix: "token:", limit: 2 });
   assert.deepEqual([p1.bundles.map((x) => x.bundleId), p1.cursor], [["INFO-2026-0001-a", "INFO-2026-0002-b"], "INFO-2026-0002-b"]);
   assert.deepEqual(rc.manifestByAuthor({ authorPrefix: "token:", after: p1.cursor }).bundles.map((x) => x.bundleId), ["INFO-2026-0004-d", "INFO-2026-0005-e"]);
@@ -917,9 +1060,12 @@ test("R54: isFirstBoot is true through the boot at which the store had no bundle
   rc.migrate(); put(rc, "INFO-2026-0001-a", "K1");
   assert.equal(rc.isFirstBoot(), true, "decided once, before any table was created: still true through that boot");
   // a later boot: a new object over the same database
-  const again = { ...s, sql: { exec: (...a) => s.sql.exec(...a) } };
+  /** @param {string} q @param {...unknown} a */
+  const execAgain = (q, ...a) => s.sql.exec(q, ...a);
+  const again = { ...s, sql: { exec: execAgain } };
   assert.equal(recordOf({ storage: again }).isFirstBoot(), false);
   assert.equal(fresh().rc.isFirstBoot(), false, "a store that already holds the schema");
+  /** @type {RecordStorage} */
   const broken = { sql: { exec() { throw new Error("no"); } }, transactionSync: (f) => f() };
   assert.equal(recordOf({ storage: broken }).isFirstBoot(), false, "never throws");
 });
@@ -933,9 +1079,13 @@ test("R58: fileDigestOf and inlineBytesOf are the one digest and size of a file"
   assert.notEqual(fileDigestOf({ text: " a" }), fileDigestOf({ text: "a" }), "no trimming");
   assert.equal(fileDigestOf({ blobSha: "ABCDEF" + "0".repeat(58) }), "abcdef" + "0".repeat(58));
   assert.equal(fileDigestOf({ text: "t", blobSha: "B" }), sha("t"), "an inline text is the file's content");
-  for (const f of [{}, { blobSha: "" }, { text: 5 }, null, undefined, { blobSha: 7 }]) assert.equal(fileDigestOf(f), null);
+  /** @type {Array<FileContent | null | undefined>} */
+  const neither = [{}, { blobSha: "" }, { text: 5 }, null, undefined, { blobSha: 7 }];
+  for (const f of neither) assert.equal(fileDigestOf(f), null);
   assert.equal(inlineBytesOf({ blobSha: "b".repeat(64) }), null);
-  for (const f of [{}, null, undefined, { text: 5 }]) assert.equal(inlineBytesOf(f), null);
+  /** @type {Array<FileContent | null | undefined>} */
+  const noText = [{}, null, undefined, { text: 5 }];
+  for (const f of noText) assert.equal(inlineBytesOf(f), null);
   assert.equal(EMPTY_STRING_SHA, sha(""), "the creation marker is the SHA-256 of the empty string");
   assert.equal(fileDigestOf({ text: "" }), EMPTY_STRING_SHA);
 });
@@ -974,8 +1124,10 @@ test("R56: digestCensus counts every live and historical row, and lists the disa
   assert.deepEqual(r.history.listed, [{ bundle_id: id, snap_key: "K2", path: "n.md", stored: sha("N"), computed: sha("n"), digest: "disagrees" }]);
   assert.equal(r.history.bytes_disagree, 0, "historical rows hold no size and are not judged for it");
   // limit: an integer 0..500, 50 when absent, empty or not an integer; the counts stay whole
-  for (const [limit, n] of [[0, 0], [1, 1], [-5, 0], ["2", 2], [undefined, 3], ["", 3], [null, 3], [1.5, 3], ["x", 3], [9999, 3]]) {
-    const q = rc.digestCensus({ limit });
+  /** @type {Array<[number | string | null | undefined, number]>} */
+  const limits = [[0, 0], [1, 1], [-5, 0], ["2", 2], [undefined, 3], ["", 3], [null, 3], [1.5, 3], ["x", 3], [9999, 3]];
+  for (const [limit, n] of limits) {
+    const q = limit === undefined ? rc.digestCensus() : rc.digestCensus({ limit });
     assert.equal(q.files.listed.length, n, `limit ${limit}`); assert.equal(q.files.digest_disagrees, 2);
   }
   for (let i = 0; i < 60; i++) s.sql.exec(`INSERT INTO history (bundle_id,snap_key,path,content,blob_sha,sha256,created) VALUES (?,?,?,?,?,?,?)`, id, `X${i}`, "p", "p", null, "0", "t");
@@ -1030,35 +1182,38 @@ test("R59 R18: a registered audit check runs over every page bundle beside the c
   const { rc, ids } = await auditFixture();
   const known = new Set(ids);
   const base = await rc.auditPass({ limit: 10 });
+  /** @type {Array<AuditImage & {ctx: AuditContext}>} */
   const got = [];
   assert.deepEqual(rc.registerAuditCheck("later", async (input, ctx) => {
     got.push({ ...input, ctx });
     return input.bundleId === ids[1] ? [{ check: "L-1", code: "LATE", severity: "error", message: "late finding" },
                                         { check: "L-2", severity: "warning", message: "only a warning" }] : [];
   }), { ok: true, module: "later" });
-  assert.equal(rc.registerAuditCheck("later", () => []).reason, "AUDIT_CHECK_DECLARED");
-  for (const [m, f] of [["", () => []], [null, () => []], ["x", "not a function"]]) assert.equal(rc.registerAuditCheck(m, f).reason, "AUDIT_CHECK_MALFORMED");
+  assert.equal(reasonOf(rc.registerAuditCheck("later", () => [])), "AUDIT_CHECK_DECLARED");
+  for (const [m, f] of [["", () => []], [null, () => []], ["x", "not a function"]]) assert.equal(reasonOf(rc.registerAuditCheck(m, f)), "AUDIT_CHECK_MALFORMED");
   assert.equal(rc.registerAuditCheck("broken", (i) => { if (i.bundleId === ids[2]) throw new Error("bad check"); return null; }).ok, true);
   const r = await rc.auditPass({ limit: 10, context: () => ({ earnedRegistry: null, marker: "ctx" }) });
   assert.deepEqual(got.slice(-5).map((g) => g.bundleId), ids, "every page bundle, in order");
-  const g = got.at(-1);
+  const g = present(got.at(-1));
   assert.ok(g.files instanceof Map && g.elidedPaths instanceof Set && typeof g.sha256 === "function" && typeof g.sha512 === "function");
   assert.deepEqual(g.raw, rc.readImage(ids[4]));
   assert.deepEqual([...g.files.keys()].sort(), Object.keys(g.raw).filter((k) => typeof g.raw[k] === "string").sort());
   assert.deepEqual(g.ctx, { earnedRegistry: null, marker: "ctx" }, "R45's context reaches the registered check as its second argument");
   assert.equal(g.resolveTarget(ids[0]), true); assert.equal(g.resolveTarget("INFO-2099-0000-x"), false);
+  /** @param {string} id */
   const catOf = async (id) => (await expected(rc, id, known)).length;
   const bErr = await catOf(ids[1]), cErr = await catOf(ids[2]);
-  assert.equal(r.tally["L-1"], 1); assert.equal(r.tallyDetail["L-1/LATE"], 1); assert.ok(!("L-2" in r.tally), "a warning is not tallied");
-  assert.equal(r.tally.broken, 1); assert.equal(r.tallyDetail["broken/AUDIT_CHECK_FAILED"], 1);
+  assert.equal(r.tally["L-1"], 1); assert.equal(r.tallyDetail?.["L-1/LATE"], 1); assert.ok(!("L-2" in r.tally), "a warning is not tallied");
+  assert.equal(r.tally.broken, 1); assert.equal(r.tallyDetail?.["broken/AUDIT_CHECK_FAILED"], 1);
   assert.equal(r.withErrors, base.withErrors + (bErr ? 0 : 1) + (cErr ? 0 : 1), "a bundle is counted once, however many checks found it");
   assert.equal(r.clean + r.withErrors, r.checked);
+  /** @param {string} id @param {Array<{check?: string, detail?: string}>} more */
   const firstFive = async (id, more) => [...(await expected(rc, id, known)).map((e) => ({ check: e.check, detail: e.message })), ...more].slice(0, 5);
-  assert.deepEqual(r.offenders.find((o) => o.bundleId === ids[1]).errors,
+  assert.deepEqual(r.offenders.find((o) => o.bundleId === ids[1])?.errors,
                    await firstFive(ids[1], [{ check: "L-1", detail: "late finding" }]), "its first five errors, the catalogue's first");
-  const oc = r.offenders.find((o) => o.bundleId === ids[2]).errors;
+  const oc = present(r.offenders.find((o) => o.bundleId === ids[2])).errors;
   assert.deepEqual(oc.slice(0, -1), (await firstFive(ids[2], [{}])).slice(0, -1));
-  if (cErr < 5) assert.match(oc.at(-1).detail, /bad check/);
+  if (cErr < 5) assert.match(present(oc.at(-1)).detail, /bad check/);
   // a bundle only a registered check finds in error turns from clean to with-errors; one already in error stays one
   const { rc: r2, ids: i2 } = await auditFixture();
   const md = `---\nid: INFO-2026-0009-z\nobject_type: information\n---\n`;
@@ -1079,15 +1234,15 @@ test("R59 R18: a registered audit check runs over every page bundle beside the c
   got.length = 0;
   await rc.auditPass({ visible: (id) => id === ids[3] });
   assert.deepEqual(got.map((x) => x.bundleId), [ids[3]]);
-  assert.deepEqual(got[0].ctx, {}, "no context given: an empty one");
+  assert.deepEqual(got[0]?.ctx, {}, "no context given: an empty one");
 });
 
 /* ---- T8: R37's `files.content` (N162), R60 ---- */
 
 test("R37: files.content is in the read contract: the live file's inline text exactly as committed, NULL when blob-backed (N162)", () => {
   const { s, rc } = fresh();
-  const f = Object.fromEntries(rows(s, `PRAGMA table_info(files)`).map((r) => [r.name, r]));
-  assert.equal(f.content.type, "TEXT"); assert.equal(f.content.notnull, 0);
+  const f = Object.fromEntries(rows(s, `PRAGMA table_info(files)`).map((r) => [String(r.name), r]));
+  assert.equal(f.content?.type, "TEXT"); assert.equal(f.content?.notnull, 0);
   const id = "INFO-2026-0001-a", text = "---\nid: x\n---\n\n  é 中文 \r\nend\n";
   rc.commit({ bundleId: id, type: "information", snapKey: "K1",
               files: [file("bundle.md", text), { path: "c.pdf", blobSha: "c".repeat(64), bytes: 5, sha256: "c".repeat(64) }] });
@@ -1098,8 +1253,8 @@ test("R37: files.content is in the read contract: the live file's inline text ex
                          JOIN bundles b ON b.bundle_id = f.bundle_id ORDER BY f.path`).map((r) => ({ ...r }));
   assert.deepEqual(got, [{ path: "bundle.md", content: text, blob_sha: null, object_type: "information" },
                          { path: "c.pdf", content: null, blob_sha: "c".repeat(64), object_type: "information" }]);
-  assert.equal(fileDigestOf({ text: got[0].content }), sha(text), "no trimming or line-ending change: content hashes to the stored digest");
-  assert.equal(rows(s, `SELECT COUNT(*) AS n FROM files WHERE content LIKE ?`, "%中文%")[0].n, 1, "a scan in SQL finds the text");
+  assert.equal(fileDigestOf({ text: got[0]?.content }), sha(text), "no trimming or line-ending change: content hashes to the stored digest");
+  assert.equal(row1(s, `SELECT COUNT(*) AS n FROM files WHERE content LIKE ?`, "%中文%").n, 1, "a scan in SQL finds the text");
   rc.commit({ bundleId: id, type: "information", snapKey: "K2", files: [file("bundle.md", "later")] });
   assert.deepEqual(rows(s, `SELECT content FROM files WHERE bundle_id=?`, id).map((r) => r.content), ["later"], "content is the LIVE file's text");
 });
@@ -1155,15 +1310,18 @@ test("R60: textAtSha answers the bundle.md text whose SHA-256 is sha, live or hi
 
 test("R37: files.bytes and blob_sha, bundles.bundle_sha and row_version, history.created and the manifest table hold their stated names, types and meaning (N213)", () => {
   const { s, rc } = fresh();
-  const cols = (t) => Object.fromEntries(rows(s, `PRAGMA table_info(${t})`).map((r) => [r.name, r]));
+  /** @param {string} t */
+  const cols = (t) => Object.fromEntries(rows(s, `PRAGMA table_info(${t})`).map((r) => [String(r.name), r]));
   const f = cols("files"), b = cols("bundles"), h = cols("history"), m = cols("manifest");
-  assert.deepEqual([f.bytes.type, f.bytes.notnull], ["INTEGER", 1]); assert.deepEqual([f.blob_sha.type, f.blob_sha.notnull], ["TEXT", 0]);
-  assert.deepEqual([b.bundle_sha.type, b.bundle_sha.notnull], ["TEXT", 1]); assert.deepEqual([b.row_version.type, b.row_version.notnull], ["INTEGER", 1]);
-  for (const c of ["created", "last_updated"]) assert.deepEqual([b[c].type, b[c].notnull], ["TEXT", 1], `bundles.${c}`);
-  assert.deepEqual([h.created.type, h.created.notnull], ["TEXT", 1]);
-  for (const [c, notnull] of [["bundle_id", 1], ["snap_key", 1], ["kind", 1], ["base", 0], ["author", 0], ["created", 1], ["writer", 0], ["operation", 0]])
-    assert.deepEqual([m[c].type, m[c].notnull], ["TEXT", notnull], `manifest.${c}`);
-  assert.deepEqual([m.bundle_id.pk, m.snap_key.pk], [1, 2]);
+  assert.deepEqual([f.bytes?.type, f.bytes?.notnull], ["INTEGER", 1]); assert.deepEqual([f.blob_sha?.type, f.blob_sha?.notnull], ["TEXT", 0]);
+  assert.deepEqual([b.bundle_sha?.type, b.bundle_sha?.notnull], ["TEXT", 1]); assert.deepEqual([b.row_version?.type, b.row_version?.notnull], ["INTEGER", 1]);
+  for (const c of ["created", "last_updated"]) assert.deepEqual([b[c]?.type, b[c]?.notnull], ["TEXT", 1], `bundles.${c}`);
+  assert.deepEqual([h.created?.type, h.created?.notnull], ["TEXT", 1]);
+  /** @type {Array<[string, number]>} */
+  const manifestCols = [["bundle_id", 1], ["snap_key", 1], ["kind", 1], ["base", 0], ["author", 0], ["created", 1], ["writer", 0], ["operation", 0]];
+  for (const [c, notnull] of manifestCols)
+    assert.deepEqual([m[c]?.type, m[c]?.notnull], ["TEXT", notnull], `manifest.${c}`);
+  assert.deepEqual([m.bundle_id?.pk, m.snap_key?.pk], [1, 2]);
   assert.ok(rows(s, `SELECT rowid FROM manifest LIMIT 0`), "manifest keeps its rowid");
 
   // meaning: what commit was given and what it answered, read back in a later module's own SQL
@@ -1181,7 +1339,7 @@ test("R37: files.bytes and blob_sha, bundles.bundle_sha and row_version, history
                    "bundle_sha and row_version are R41's bundleSha and rowVersion");
   assert.deepEqual([r1.rowVersion, r2.rowVersion, r3.rowVersion], [1, 2, 3], "row_version counts the commits");
   assert.equal(r3.bundleSha, sha("three"));
-  const hd = rc.head(id);
+  const hd = present(rc.head(id));
   assert.deepEqual([hd.bundleSha, hd.rowVersion], [r3.bundleSha, r3.rowVersion]);
 
   // files.bytes and blob_sha: the live file's size as commit recorded it, and the blob address, NULL for an inline file
@@ -1208,13 +1366,13 @@ test("R37: files.bytes and blob_sha, bundles.bundle_sha and row_version, history
     { bundle_id: id, snap_key: "M3", kind: "promotion", base: sha("two"), author: "bob", created: "2026-01-02T00:00:00Z", writer: null, operation: null },
   ], "the tie under created is broken by rowid, in write order, never by the snap key");
   for (const e of man) {
-    const got = rc.manifestEntry(id, e.snap_key);
+    const got = present(rc.manifestEntry(id, e.snap_key));
     assert.deepEqual([got.kind, got.base, got.author, got.created, got.writer, got.operation],
                      [e.kind, e.base, e.author, e.created, e.writer, e.operation], `manifest row ${e.snap_key} is R42's entry`);
   }
   const ranked = rows(s, `SELECT snap_key FROM manifest WHERE bundle_id=? ORDER BY rowid`, id).map((r) => r.snap_key);
   assert.deepEqual(ranked, ["Z1", "A2", "M3"]);
-  assert.deepEqual(ranked.map((k) => rc.manifestEntry(id, k).seq), [1, 2, 3], "rowid order is R16's seq");
+  assert.deepEqual(ranked.map((k) => present(rc.manifestEntry(id, k)).seq), [1, 2, 3], "rowid order is R16's seq");
   // a purge of one bundle and a later commit keep the ranking in recording order
   rc.purge({ bundleId: second });
   rc.commit({ bundleId: id, type: "information", snapKey: "B4", base: sha("three"), author: "c", files: [file("bundle.md", "four")] });
@@ -1229,7 +1387,7 @@ test("R61 R30: releaseLease refuses an empty or non-string actor with ANONYMOUS_
   const before = dump(s);
   for (const who of ["", "   ", null, undefined, 7, {}, ["alice"]]) {
     const r = rc.releaseLease(id, who);
-    assert.deepEqual([r.ok, r.reason], [false, "ANONYMOUS_LEASE"]);
+    assert.deepEqual([r.ok, reasonOf(r)], [false, "ANONYMOUS_LEASE"]);
     assert.deepEqual(r, rc.acquireLease(id, who, 1000), "the same refusal R10 gives");
   }
   assert.deepEqual(dump(s), before);
@@ -1241,15 +1399,19 @@ test("R61 R11: releaseLease ends the actor's own lease, live or expired, so no o
   put(rc, id, "K1");
   rc.acquireLease(id, "alice", 60000);
   rc.acquireLease(other, "alice", 60000);
-  assert.equal(rc.acquireLease(id, "bob", 60000).heldBy, "alice");
+  const bobRefused = rc.acquireLease(id, "bob", 60000);
+  assert.ok("heldBy" in bobRefused);
+  assert.equal(bobRefused.heldBy, "alice");
   assert.deepEqual(rc.releaseLease(id, "alice"), { ok: true, released: true });
-  assert.equal(rows(s, `SELECT COUNT(*) AS n FROM leases WHERE bundle_id=?`, id)[0].n, 0);
+  assert.equal(row1(s, `SELECT COUNT(*) AS n FROM leases WHERE bundle_id=?`, id).n, 0);
   assert.equal(rc.acquireLease(id, "bob", 60000).ok, true, "R11 refuses no one once it is released");
-  assert.equal(rc.acquireLease(other, "bob", 60000).heldBy, "alice", "a lease on another bundle is untouched");
+  const otherRefused = rc.acquireLease(other, "bob", 60000);
+  assert.ok("heldBy" in otherRefused);
+  assert.equal(otherRefused.heldBy, "alice", "a lease on another bundle is untouched");
   // an expired lease of its own is ended too
   rc.acquireLease(other, "alice", -1);
   assert.deepEqual(rc.releaseLease(other, "alice"), { ok: true, released: true });
-  assert.equal(rows(s, `SELECT COUNT(*) AS n FROM leases WHERE bundle_id=?`, other)[0].n, 0);
+  assert.equal(row1(s, `SELECT COUNT(*) AS n FROM leases WHERE bundle_id=?`, other).n, 0);
   // released again, or on a bundle never leased: nothing to end
   assert.deepEqual(rc.releaseLease(other, "alice"), { ok: true, released: false });
   assert.deepEqual(rc.releaseLease("INFO-2099-0000-z", "alice"), { ok: true, released: false });
@@ -1260,6 +1422,7 @@ test("R61: releaseLease leaves a lease held by another actor as it is, live or e
   const id = "INFO-2026-0001-a";
   put(rc, id, "K1");
   const held = rc.acquireLease(id, "alice", 60000);
+  assert.ok(held.ok);
   const before = dump(s);
   assert.deepEqual(rc.releaseLease(id, "bob"), { ok: true, released: false });
   assert.deepEqual(rc.releaseLease(id, "Alice"), { ok: true, released: false }, "the actor is matched exactly");
@@ -1271,6 +1434,7 @@ test("R61: releaseLease leaves a lease held by another actor as it is, live or e
   assert.deepEqual(dump(s), expired, "an expired lease of another actor is left too");
   // never throws: no tables, a failing store, a bundle id SQL cannot bind
   assert.deepEqual(recordOf({ storage: storage({ schema: false }) }).releaseLease(id, "alice"), { ok: true, released: false });
+  /** @type {RecordStorage} */
   const broken = { sql: { exec() { throw new Error("no"); } }, transactionSync: (fn) => fn() };
   assert.deepEqual(recordOf({ storage: broken }).releaseLease(id, "alice"), { ok: true, released: false });
   assert.deepEqual(rc.releaseLease({ not: "an id" }, "alice"), { ok: true, released: false });
@@ -1281,37 +1445,40 @@ test("R61: releaseLease leaves a lease held by another actor as it is, live or e
 
 test("R37 R44: bundles.group_id and bundles.prior_state hold their stated names, types and meaning, read in a later module's own SQL (N287)", () => {
   const { s, rc } = fresh();
-  const b = Object.fromEntries(rows(s, `PRAGMA table_info(bundles)`).map((r) => [r.name, r]));
-  assert.deepEqual([b.group_id.type, b.group_id.notnull], ["TEXT", 1]);
-  assert.deepEqual([b.prior_state.type, b.prior_state.notnull], ["TEXT", 0]);
+  const b = Object.fromEntries(rows(s, `PRAGMA table_info(bundles)`).map((r) => [String(r.name), r]));
+  assert.deepEqual([b.group_id?.type, b.group_id?.notnull], ["TEXT", 1]);
+  assert.deepEqual([b.prior_state?.type, b.prior_state?.notnull], ["TEXT", 0]);
   const a = "INFO-2026-0001-a", n = "INFO-2026-0002-b", z = "INFO-2026-0003-c";
-  const c = (id, k, more) => rc.commit({ bundleId: id, type: "information", snapKey: k, files: [file("bundle.md", `${id}${k}`)], ...more });
+  /** The one file each commit below writes. @param {string} id @param {string} k */
+  const files = (id, k) => [file("bundle.md", `${id}${k}`)];
   // a later module's own SQL: a projection of its own joined to the contract's columns (retrieval, query-language, inquiry)
   s.db.exec(`CREATE TABLE later_projection (bundle_id TEXT)`);
   for (const id of [a, n, z]) s.sql.exec(`INSERT INTO later_projection VALUES (?)`, id);
+  /** @param {string} id */
   const read = (id) => ({ ...rows(s, `SELECT b.group_id, b.prior_state FROM later_projection p JOIN bundles b ON b.bundle_id = p.bundle_id
                                         WHERE p.bundle_id = ?`, id)[0] });
-  const agrees = (id) => { const h = rc.head(id), r = read(id); assert.deepEqual([h.groupId, h.priorState], [r.group_id, r.prior_state], `head(${id}) reads the same columns`); };
+  /** @param {string} id */
+  const agrees = (id) => { const h = present(rc.head(id)), r = read(id); assert.deepEqual([h.groupId, h.priorState], [r.group_id, r.prior_state], `head(${id}) reads the same columns`); };
 
   // at creation: the group as given, or the empty string naming none; prior_state NULL when none was given
-  c(a, "K1", { state: "collected", group: "grp-1" });
-  c(n, "K1", { state: "collected" });
-  c(z, "K1", { state: "collected", group: null, priorState: "draft" });
+  rc.commit({ bundleId: a, type: "information", snapKey: "K1", files: files(a, "K1"), state: "collected", group: "grp-1" });
+  rc.commit({ bundleId: n, type: "information", snapKey: "K1", files: files(n, "K1"), state: "collected" });
+  rc.commit({ bundleId: z, type: "information", snapKey: "K1", files: files(z, "K1"), state: "collected", group: null, priorState: "draft" });
   assert.deepEqual(read(a), { group_id: "grp-1", prior_state: null });
   assert.deepEqual(read(n), { group_id: "", prior_state: null }, "a bundle created naming no group: the empty string");
   assert.deepEqual(read(z), { group_id: "", prior_state: "draft" }, "a null group names none; a prior state given at creation is kept");
   assert.deepEqual(rows(s, `SELECT bundle_id FROM bundles WHERE group_id = '' ORDER BY bundle_id`).map((r) => r.bundle_id), [n, z]);
 
   // a later commit that gives no group keeps it, whether it leaves group out or gives null; prior_state is as last given
-  c(a, "K2", { state: "verified", priorState: "collected" });
+  rc.commit({ bundleId: a, type: "information", snapKey: "K2", files: files(a, "K2"), state: "verified", priorState: "collected" });
   assert.deepEqual(read(a), { group_id: "grp-1", prior_state: "collected" });
-  c(a, "K3", { state: "verified", group: null });
+  rc.commit({ bundleId: a, type: "information", snapKey: "K3", files: files(a, "K3"), state: "verified", group: null });
   assert.deepEqual(read(a), { group_id: "grp-1", prior_state: "collected" }, "group null keeps it; priorState absent keeps it");
-  c(a, "K4", { state: "archived", priorState: "verified", group: "grp-2" });
+  rc.commit({ bundleId: a, type: "information", snapKey: "K4", files: files(a, "K4"), state: "archived", priorState: "verified", group: "grp-2" });
   assert.deepEqual(read(a), { group_id: "grp-2", prior_state: "verified" }, "a group given replaces it");
-  c(a, "K5", { state: "archived", priorState: null });
+  rc.commit({ bundleId: a, type: "information", snapKey: "K5", files: files(a, "K5"), state: "archived", priorState: null });
   assert.deepEqual(read(a), { group_id: "grp-2", prior_state: null }, "a prior state given as null is recorded as NULL");
-  c(n, "K2", { state: "verified", priorState: "collected", group: "grp-3" });
+  rc.commit({ bundleId: n, type: "information", snapKey: "K2", files: files(n, "K2"), state: "verified", priorState: "collected", group: "grp-3" });
   assert.deepEqual(read(n), { group_id: "grp-3", prior_state: "collected" }, "a group first given later is recorded");
   for (const id of [a, n, z]) agrees(id);
 
@@ -1319,7 +1486,7 @@ test("R37 R44: bundles.group_id and bundles.prior_state hold their stated names,
   rc.acquireLease(a, "m", 1000); rc.purge({ bundleId: z });
   assert.deepEqual(rows(s, `SELECT b.group_id, COUNT(*) AS n FROM later_projection p JOIN bundles b ON b.bundle_id = p.bundle_id
                             GROUP BY b.group_id ORDER BY b.group_id`).map((r) => [r.group_id, r.n]), [["grp-2", 1], ["grp-3", 1]]);
-  assert.equal(rc.head(a).rowVersion, 5, "every commit above was taken whole, none refused");
+  assert.equal(present(rc.head(a)).rowVersion, 5, "every commit above was taken whole, none refused");
 });
 
 test("R40 R28: seedMintLedger learns live ids under the plane's 50-byte LIKE/GLOB cap, whatever the prefix's length or characters (K313)", () => {
@@ -1339,6 +1506,7 @@ test("R40 R28: seedMintLedger learns live ids under the plane's 50-byte LIKE/GLO
 /* ---- T13: R62 `mintExhausted`, its row C-59.6 (N322, N250) ---- */
 
 const MINT_EXHAUSTED_TRANSLATION = word("refusal.MINT_EXHAUSTED");
+/** @param {string} what */
 const mintDetail = (what) => localize("record-core.index.your_teams_civicsmith_could_not", "your team's Civicsmith could not find a free {what}: every one it drew was already taken. Nothing was written.", { what });
 
 test("R62: mintExhausted is the one answer when mintOpaqueId answers null: MINT_EXHAUSTED under its row C-59.6, one fixed detail per opaque-minted prefix", () => {
@@ -1347,9 +1515,10 @@ test("R62: mintExhausted is the one answer when mintOpaqueId answers null: MINT_
                                  translation: MINT_EXHAUSTED_TRANSLATION },
                    "its one row is this module's, its where naming this function, with review's C-87.12 translation");
   assert.ok(Object.isFrozen(RECORD_CORE_CHECKS) && Object.isFrozen(row));
+  /** @type {{[prefix: string]: string}} */
   const names = { PROJ: "project", CASE: "case", DRAFT: "draft", RVG: "grant", TASK: "task", SRC: "source" };
   assert.deepEqual(Object.keys(names), [...RecordCore.GATED_ID_PREFIXES, "SRC"], "every prefix of R3's set, and a source's (N376)");
-  const details = new Set();
+  const details = new Set(/** @type {string[]} */ ([]));
   for (const [p, what] of Object.entries(names)) {
     const r = mintExhausted(p);
     assert.deepEqual(r, { ok: false, reason: "MINT_EXHAUSTED", code: "MINT_EXHAUSTED", check: "C-59.6", translation: MINT_EXHAUSTED_TRANSLATION,
@@ -1389,14 +1558,18 @@ test("R62: mintExhausted's extra adds a caller's own fields and never replaces i
   const getter = Object.defineProperty({}, "boom", { enumerable: true, get() { throw new Error("get"); } });
   for (const p of ["INFO", "", "proj", "PROJ-X", undefined, null, 7, {}, ["CASE"]])
     for (const extra of [undefined, null, "str", 5, [1, 2], hostile, getter, { x: 1 }]) {
-      let a;
-      assert.doesNotThrow(() => { a = mintExhausted(p, extra); }, `${String(p)} / ${typeof extra}`);
+      /** @type {MintExhausted[]} */
+      const answered = [];
+      assert.doesNotThrow(() => { answered.push(mintExhausted(p, extra)); }, `${String(p)} / ${typeof extra}`);
+      const a = present(answered[0]);
       assert.deepEqual([a.ok, a.reason, a.code, a.check, a.translation], [false, "MINT_EXHAUSTED", "MINT_EXHAUSTED", "C-59.6", MINT_EXHAUSTED_TRANSLATION]);
       assert.equal(typeof a.prefix, "string");
       assert.equal(a.detail, "your team's Civicsmith could not find a free id: every one it drew was already taken. Nothing was written.",
                    "a prefix outside R3's set names no object");
     }
-  assert.equal(mintExhausted("INFO", { x: 1 }).x, 1);
+  const withX = mintExhausted("INFO", { x: 1 });
+  assert.ok("x" in withX);
+  assert.equal(withX.x, 1);
   assert.equal(mintExhausted("INFO").prefix, "INFO");
   assert.equal(mintExhausted(["CASE"]).prefix, "", "only a string names a prefix");
 });
@@ -1434,14 +1607,18 @@ test("R63: counts answers every registered key in registration order, each its m
   s.db.exec(`CREATE TABLE widgets (bundle_id TEXT); CREATE TABLE gadgets (k TEXT)`);
   s.sql.exec(`INSERT INTO widgets VALUES ('INFO-2026-0001-a'), ('INFO-2026-0002-b'), (NULL)`);
   s.sql.exec(`INSERT INTO gadgets VALUES ('g1'), ('g2')`);
+  /** @type {Array<[string, Hid | null]>} */
   const asked = [];
-  const c = (q, ...a) => Number([...s.sql.exec(q, ...a)][0].c);
+  /** @param {string} q @param {...unknown} a */
+  const c = (q, ...a) => Number(present([...s.sql.exec(q, ...a)][0]).c);
   // a module's own counts, subtracting the hidden bundles by its own key, as bias R42 does
+  /** @param {Hid | null} hid */
   const widgets = (hid) => {
     asked.push(["w", hid]);
     return hid ? { widgets: c(`SELECT count(*) AS c FROM widgets WHERE COALESCE(bundle_id, '') NOT IN ${hid.sql}`, ...hid.args), widgetKinds: 1 }
                : { widgets: c(`SELECT count(*) AS c FROM widgets`), widgetKinds: 1 };
   };
+  /** @param {Hid | null} hid */
   const gadgets = (hid) => { asked.push(["g", hid]); return { gadgets: c(`SELECT count(*) AS c FROM gadgets`), ignored: 99 }; };
   assert.deepEqual(rc.registerCounts("gadgetry", ["gadgets"], gadgets), { ok: true, module: "gadgetry", keys: ["gadgets"] });
   assert.deepEqual(rc.registerCounts("widgetry", ["widgets", "widgetKinds"], widgets), { ok: true, module: "widgetry", keys: ["widgets", "widgetKinds"] });
@@ -1449,6 +1626,7 @@ test("R63: counts answers every registered key in registration order, each its m
   assert.deepEqual(whole, { gadgets: 2, widgets: 3, widgetKinds: 1 });
   assert.deepEqual(Object.keys(whole), ["gadgets", "widgets", "widgetKinds"], "registration order, then each list's order");
   assert.ok(!("ignored" in whole), "only the registered keys are answered");
+  /** @type {Hid} */
   const hid = { sql: "(?)", args: ["INFO-2026-0001-a"] };
   asked.length = 0;
   assert.deepEqual(rc.counts(hid), { gadgets: 2, widgets: 2, widgetKinds: 1 });
@@ -1467,6 +1645,7 @@ test("R63: counts answers every registered key in registration order, each its m
 test("R63: a figure that could not be read is null, never zero, and counts never throws", () => {
   const { rc } = fresh();
   const getter = Object.defineProperty({ ok: 4 }, "boom", { enumerable: true, get() { throw new Error("get"); } });
+  /** @type {Array<[string, string[], CountsSource | NotAFunction]>} */
   const fns = [
     ["throws", ["t1", "t2"], () => { throw new Error("no table"); }],
     ["nothing", ["n1"], () => undefined],
@@ -1480,12 +1659,14 @@ test("R63: a figure that could not be read is null, never zero, and counts never
     ["rejects", ["r1"], async () => { throw new Error("later"); }],
   ];
   for (const [m, keys, f] of fns) assert.equal(rc.registerCounts(m, keys, f).ok, true, m);
-  let got;
-  assert.doesNotThrow(() => { got = rc.counts(null); });
+  /** @type {Array<{[figure: string]: number | null}>} */
+  const counted = [];
+  assert.doesNotThrow(() => { counted.push(rc.counts(null)); });
+  const got = present(counted[0]);
   assert.deepEqual(Object.entries(got), [["t1", null], ["t2", null], ["n1", null], ["s1", null],
     ["p1", 0], ["p2", null], ["p3", null], ["p4", null], ["p5", null], ["p6", null], ["p7", null],
     ["ok", 4], ["boom", null], ["z", 0], ["neg", -1], ["frac", 2.5], ["toString", null], ["__proto__", null], ["a1", null], ["r1", null]]);
-  assert.equal(Object.getPrototypeOf(got), Object.prototype, "a key named __proto__ is an own figure, never the answer's prototype");
+  assert.equal(Reflect.getPrototypeOf(got), Object.prototype, "a key named __proto__ is an own figure, never the answer's prototype");
   for (const hid of [undefined, null, 7, "x", { sql: 1 }]) assert.doesNotThrow(() => rc.counts(hid));
 });
 
@@ -1498,6 +1679,7 @@ test("R63: a key already held, a key named twice and a module's second registrat
   assert.equal(rc.registerCounts("queue", ["tasks", "queueState"], () => ({ tasks: 1, queueState: 2 })).ok, true);
   const answer = () => rc.counts(null);
   const before = answer();
+  /** @type {Array<[string, string[], {module: string, key?: string, heldBy: string}]>} */
   const cases = [
     ["bias", ["biasStatements", "tasks"], { module: "bias", key: "tasks", heldBy: "queue" }],
     ["bias", ["queueState"], { module: "bias", key: "queueState", heldBy: "queue" }],
@@ -1508,6 +1690,7 @@ test("R63: a key already held, a key named twice and a module's second registrat
     const r = rc.registerCounts(m, keys, () => ({ biasStatements: 9, x: 1, y: 1, other: 1 }));
     assert.deepEqual({ ...r, detail: null }, { ...named, ok: false, reason: "COUNTS_DECLARED", code: "COUNTS_DECLARED", check: "C-102.13",
                                               translation: COUNTS_DECLARED_TRANSLATION, detail: null }, `${m} ${keys}`);
+    assert.equal(r.ok, false);
     assert.equal(typeof r.detail, "string"); assert.ok(r.detail.includes(named.heldBy), "the detail names the holder");
     assert.deepEqual(answer(), before, "a refused registration registered nothing, not even its other keys");
   }
@@ -1528,11 +1711,13 @@ test("R63: a registration without a module name, a non-empty list of names or a 
                                  translation: COUNTS_MALFORMED_TRANSLATION });
   assert.ok(Object.isFrozen(row) && Object.isFrozen(RECORD_CORE_CHECKS));
   const f = () => ({ k: 1 });
+  /** @type {Array<[unknown, unknown, CountsSource | NotAFunction]>} */
   const bad = [["", ["k"], f], ["  ", ["k"], f], [null, ["k"], f], [7, ["k"], f], [undefined, ["k"], f],
                ["m", [], f], ["m", "k", f], ["m", null, f], ["m", undefined, f], ["m", ["k", ""], f], ["m", ["k", 3], f], ["m", [" "], f],
                ["m", ["k"], null], ["m", ["k"], "fn"], ["m", ["k"], { k: 1 }], ["m", ["k"], undefined]];
   for (const [m, keys, fn] of bad) {
     const r = rc.registerCounts(m, keys, fn);
+    assert.equal(r.ok, false);
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, "COUNTS_MALFORMED", "COUNTS_MALFORMED", "C-102.14", COUNTS_MALFORMED_TRANSLATION],
                      `${String(m)} / ${JSON.stringify(keys)} / ${typeof fn}`);
     assert.equal(typeof r.detail, "string");
@@ -1548,6 +1733,7 @@ test("R63: a refusal's own fields are never replaced by what it names, and neith
   // a module named like a refusal's fields, and keys shaped like them, leave code, check and translation as the row gives them
   rc.registerCounts("check", ["check", "translation", "ok"], () => ({ check: 1, translation: 2, ok: 3 }));
   const r = rc.registerCounts("code", ["check"], () => ({}));
+  assert.equal(r.ok, false);
   assert.deepEqual([r.ok, r.code, r.check, r.translation, r.module, r.key, r.heldBy], [false, "COUNTS_DECLARED", "C-102.13", COUNTS_DECLARED_TRANSLATION, "code", "check", "check"]);
   rc.counts(null); rc.counts({ sql: "(?)", args: ["x"] });
   assert.deepEqual(dump(s), before, "registering and counting write nothing");
@@ -1560,10 +1746,11 @@ test("R63: a refusal's own fields are never replaced by what it names, and neith
 
 test("R55 R50 R52: C-75's five rows are this module's own table, PER_ITEM_CHECKS, each where naming perItem's region, and the catalogue holds them no more", () => {
   assert.deepEqual(Object.keys(PER_ITEM_CHECKS), ["SET_NO_ITEMS", "SET_TOO_LARGE", "SET_ITEM_MALFORMED", "SET_ITEM_FAILED", "SET_ITEMS_RETAINED"]);
-  const want = { SET_NO_ITEMS: ["C-75.1", "is-per-item-set-shape"], SET_TOO_LARGE: ["C-75.2", "is-per-item-set-shape"],
-                 SET_ITEM_MALFORMED: ["C-75.3", "is-per-item-malformed"], SET_ITEM_FAILED: ["C-75.4", "is-per-item-failed"],
-                 SET_ITEMS_RETAINED: ["C-75.5", "is-per-item-retained"] };
-  for (const [code, [check, region]] of Object.entries(want)) {
+  /** @type {Array<[keyof typeof PER_ITEM_CHECKS, [string, string]]>} */
+  const want = [["SET_NO_ITEMS", ["C-75.1", "is-per-item-set-shape"]], ["SET_TOO_LARGE", ["C-75.2", "is-per-item-set-shape"]],
+                ["SET_ITEM_MALFORMED", ["C-75.3", "is-per-item-malformed"]], ["SET_ITEM_FAILED", ["C-75.4", "is-per-item-failed"]],
+                ["SET_ITEMS_RETAINED", ["C-75.5", "is-per-item-retained"]]];
+  for (const [code, [check, region]] of want) {
     const row = PER_ITEM_CHECKS[code];
     assert.deepEqual([row.check, row.where], [check, `src/record-core/index.mjs perItem > ${region}`], code);
     assert.ok(typeof row.translation === "string" && row.translation.length > 40 && !/C-75|SET_/.test(row.translation), `${code}: a member's sentence`);
@@ -1572,10 +1759,11 @@ test("R55 R50 R52: C-75's five rows are this module's own table, PER_ITEM_CHECKS
   assert.ok(Object.isFrozen(PER_ITEM_CHECKS));
   // every refusal perItem answers carries its row's check and translation, read from this table
   const cases = [perItem("x", {}, {}, () => ({ ok: true })), perItem("x", { items: Array.from({ length: 101 }, () => ({})) }, {}, () => ({ ok: true })),
-                 perItem("x", { items: [7] }, {}, () => ({ ok: true })).items[0], perItem("x", { items: [{}] }, {}, () => { throw new Error("t"); }).items[0],
+                 present(present(perItem("x", { items: [7] }, {}, () => ({ ok: true })).items)[0]),
+                 present(present(perItem("x", { items: [{}] }, {}, () => { throw new Error("t"); }).items)[0]),
                  perItem("x", { items: [{}] }, {}, () => ({ ok: false }))];
-  assert.deepEqual(cases.map((r) => [r.code ?? r.reason, r.check, r.translation]),
-                   ["SET_NO_ITEMS", "SET_TOO_LARGE", "SET_ITEM_MALFORMED", "SET_ITEM_FAILED", "SET_ITEMS_RETAINED"]
+  assert.deepEqual(cases.map((r) => { const o = outcomeOf(r); return [o.code ?? o.reason, o.check, o.translation]; }),
+                   /** @type {const} */ (["SET_NO_ITEMS", "SET_TOO_LARGE", "SET_ITEM_MALFORMED", "SET_ITEM_FAILED", "SET_ITEMS_RETAINED"])
                      .map((c) => [c, PER_ITEM_CHECKS[c].check, PER_ITEM_CHECKS[c].translation]));
 });
 
@@ -1584,24 +1772,27 @@ test("R3 R27: ALLOCID_PREFIX_GATED's row C-59.5 is held here, its where naming a
   assert.deepEqual([row.check, row.where], ["C-59.5", "src/record-core/index.mjs allocIdOp > is-allocid-prefix-gated"]);
   assert.equal(row.translation, word("refusal.ALLOCID_PREFIX_GATED"), "copied unchanged from the catalogue's PROJECT_ID_CHECKS (T18)");
   const r = fresh().rc.allocIdOp("CASE", "2026");
+  assert.ok("ok" in r);
   assert.deepEqual([r.code, r.check, r.translation], ["ALLOCID_PREFIX_GATED", "C-59.5", row.translation]);
 });
 
 test("R59: registerAuditCheck's refusals carry their code and rows C-102.1 and C-102.2, and a check that threw leaves C-102.3's AUDIT_CHECK_FAILED", async () => {
   /* copied from the catalogue's REGISTRATION_CHECKS (T18); C-102.1 and .2 re-worded by R82 (T35, DEC-149) */
-  assert.deepEqual(["AUDIT_CHECK_DECLARED", "AUDIT_CHECK_MALFORMED", "AUDIT_CHECK_FAILED"].map((c) => RECORD_CORE_CHECKS[c].translation), [
+  assert.deepEqual(/** @type {const} */ (["AUDIT_CHECK_DECLARED", "AUDIT_CHECK_MALFORMED", "AUDIT_CHECK_FAILED"]).map((c) => RECORD_CORE_CHECKS[c].translation), [
     localize("record-core.checks.a_part_of_your_teams_3", "A part of your team's Civicsmith tried to register its audit check a second time. Each part registers once, when it starts, so the second was refused and the first still runs. {BUILD_FAULT}", { BUILD_FAULT: String(BUILD_FAULT) }),
     localize("record-core.checks.a_part_of_your_teams_4", "A part of your team's Civicsmith tried to register an audit check without naming itself or without a check to run, so nothing was registered. {BUILD_FAULT}", { BUILD_FAULT: String(BUILD_FAULT) }),
     word("refusal.AUDIT_CHECK_FAILED")]);
-  assert.deepEqual(["AUDIT_CHECK_DECLARED", "AUDIT_CHECK_MALFORMED", "AUDIT_CHECK_FAILED"].map((c) => [RECORD_CORE_CHECKS[c].check, RECORD_CORE_CHECKS[c].where]),
+  assert.deepEqual(/** @type {const} */ (["AUDIT_CHECK_DECLARED", "AUDIT_CHECK_MALFORMED", "AUDIT_CHECK_FAILED"]).map((c) => [RECORD_CORE_CHECKS[c].check, RECORD_CORE_CHECKS[c].where]),
     [["C-102.1", "src/record-core/index.mjs registerAuditCheck > is-audit-check-registration"],
      ["C-102.2", "src/record-core/index.mjs registerAuditCheck > is-audit-check-registration"],
      ["C-102.3", "src/record-core/index.mjs auditPass > is-audit-check-failed"]]);
   const { rc } = fresh();
   const bad = rc.registerAuditCheck("", () => []);
+  assert.equal(bad.ok, false);
   assert.deepEqual([bad.ok, bad.reason, bad.code, bad.check, bad.translation], [false, "AUDIT_CHECK_MALFORMED", "AUDIT_CHECK_MALFORMED", "C-102.2", RECORD_CORE_CHECKS.AUDIT_CHECK_MALFORMED.translation]);
   assert.equal(rc.registerAuditCheck("m", () => []).ok, true);
   const twice = rc.registerAuditCheck("m", () => []);
+  assert.equal(twice.ok, false);
   assert.deepEqual([twice.ok, twice.reason, twice.code, twice.check, twice.module], [false, "AUDIT_CHECK_DECLARED", "AUDIT_CHECK_DECLARED", "C-102.1", "m"]);
   assert.equal(typeof twice.detail, "string");
 });
@@ -1610,13 +1801,15 @@ test("R59: registerAuditCheck's refusals carry their code and rows C-102.1 and C
 
 test("R66: outside any transact, afterCommit runs fn at once; inside one it runs just after the outermost commit, before transact returns, in call order", () => {
   const { s, rc } = fresh();
+  /** @type {string[]} */
   const log = [];
   rc.afterCommit(() => log.push("now"));
   assert.deepEqual(log, ["now"], "no transaction open: run at once");
+  /** @type {Array<SqlValue | undefined>} */
   const seen = [];
   const out = rc.transact(() => {
     rc.allocId("INQ", "2026");
-    rc.afterCommit(() => { log.push("a"); seen.push(rows(s, `SELECT next FROM seq WHERE scope='INQ-2026'`)[0].next); });
+    rc.afterCommit(() => { log.push("a"); seen.push(row1(s, `SELECT next FROM seq WHERE scope='INQ-2026'`).next); });
     rc.transact(() => { rc.afterCommit(() => log.push("b")); return { ok: true }; });
     rc.afterCommit(() => log.push("c"));
     assert.deepEqual(log, ["now"], "nothing held runs inside the transaction");
@@ -1626,11 +1819,13 @@ test("R66: outside any transact, afterCommit runs fn at once; inside one it runs
   assert.deepEqual(out, { ok: true, v: 1 }, "transact's answer is fn's");
   assert.deepEqual(seen, [2], "a held call sees what the transaction committed");
   // before transact returns: the caller's next line sees it done
+  /** @type {string[]} */
   const order = [];
   rc.transact(() => { rc.afterCommit(() => order.push("held")); return 1; });
   order.push("returned");
   assert.deepEqual(order, ["held", "returned"]);
   // a held call that opens its own transaction and holds again: that one is its own outermost
+  /** @type {string[]} */
   const nested = [];
   rc.transact(() => { rc.afterCommit(() => { rc.transact(() => { rc.afterCommit(() => nested.push("inner")); return 1; }); nested.push("outer"); }); return 1; });
   assert.deepEqual(nested, ["inner", "outer"]);
@@ -1638,10 +1833,11 @@ test("R66: outside any transact, afterCommit runs fn at once; inside one it runs
 
 test("R66 R32: a held call is dropped when the transaction, or the savepoint holding it, rolls back by a throw or a refusal", () => {
   const { rc } = fresh();
+  /** @type {string[]} */
   const log = [];
   assert.throws(() => rc.transact(() => { rc.afterCommit(() => log.push("thrown")); throw new Error("x"); }), /x/);
   assert.deepEqual(rc.transact(() => { rc.afterCommit(() => log.push("refused")); return { ok: false, reason: "NO" }; }), { ok: false, reason: "NO" });
-  assert.deepEqual(log, [], "neither a throw nor a refusal runs what it held");
+  assert.deepEqual([...log], [], "neither a throw nor a refusal runs what it held");
   // a savepoint rolled back under a committing outer: only the savepoint's held calls are dropped
   rc.transact(() => {
     rc.afterCommit(() => log.push("outer-1"));
@@ -1664,6 +1860,7 @@ test("R66 R32: a held call is dropped when the transaction, or the savepoint hol
 
 test("R66: a held call that throws neither undoes the commit, stops the others, nor changes what transact answers; a non-function is a TypeError", () => {
   const { rc } = fresh();
+  /** @type {number[]} */
   const log = [];
   const out = rc.transact(() => {
     rc.allocId("REL", "2026");
@@ -1673,13 +1870,14 @@ test("R66: a held call that throws neither undoes the commit, stops the others, 
   });
   assert.deepEqual(out, { ok: true, id: "x" });
   assert.deepEqual(log, [1, 2]);
-  assert.equal(rc.allocId("REL", "2026").id, "REL-2026-0002", "the commit stood");
+  assert.equal(idOf(rc.allocId("REL", "2026")), "REL-2026-0002", "the commit stood");
   assert.doesNotThrow(() => rc.afterCommit(() => { throw new Error("now"); }), "run at once, a throw stays inside");
   for (const bad of [null, undefined, 1, "fn", {}]) assert.throws(() => rc.afterCommit(bad), TypeError);
   assert.throws(() => rc.transact(() => { rc.afterCommit(7); return 1; }), TypeError, "inside a transaction too, and the caller's transaction rolls back with it");
   // the one instance per storage (R39): a call held through one handle runs at the commit of a transaction opened through another
   const { s, rc: a } = fresh();
   const b = recordOf({ storage: s });
+  /** @type {string[]} */
   const got = [];
   a.transact(() => { b.afterCommit(() => got.push("b")); return 1; });
   assert.deepEqual(got, ["b"]);
@@ -1690,14 +1888,15 @@ test("R66: a held call that throws neither undoes the commit, stops the others, 
 test("R67: registerGrammar holds a grammar per module in registration order, and grammars() answers them as {module, ids, arm}", () => {
   const { rc } = fresh();
   assert.deepEqual(rc.grammars(), []);
-  const info = (ctx, f) => f.push({ check: "C-2.7", severity: "error", message: "info" });
+  /** @param {unknown} ctx @param {unknown} f */
+  const info = (ctx, f) => present(listOf(f)).push({ check: "C-2.7", severity: "error", message: "info" });
   const extra = () => {};
   assert.deepEqual(rc.registerGrammar("capture", { ids: ["C-2.7"], arm: info }), { ok: true, module: "capture", ids: ["C-2.7"] });
   assert.deepEqual(rc.registerGrammar("promotion", { ids: ["C-18.7", "C-18.6"], arm: extra }).ok, true, "an arm is claimed by all its ids, in any order");
   assert.deepEqual(rc.registerGrammar("later", { ids: ["C-500.1"], arm: extra }).ok, true, "a grammar that claims no built-in arm");
   const g = rc.grammars();
   assert.deepEqual(g.map((x) => [x.module, [...x.ids]]), [["capture", ["C-2.7"]], ["promotion", ["C-18.7", "C-18.6"]], ["later", ["C-500.1"]]]);
-  assert.equal(g[0].arm, info);
+  assert.equal(g[0]?.arm, info);
   assert.ok(g.every((x) => Object.isFrozen(x) && Object.isFrozen(x.ids)));
   g.pop();
   assert.equal(rc.grammars().length, 3, "a fresh list each call");
@@ -1708,18 +1907,20 @@ test("R67: registerGrammar holds a grammar per module in registration order, and
 
 test("R67: a malformed grammar, or one claiming part of a slot, is GRAMMAR_MALFORMED (C-102.16); a second registration or a held id GRAMMAR_DECLARED (C-102.15); nothing is registered", async () => {
   assert.deepEqual([RECORD_CORE_CHECKS.GRAMMAR_DECLARED.check, RECORD_CORE_CHECKS.GRAMMAR_MALFORMED.check], ["C-102.15", "C-102.16"]);
-  for (const c of ["GRAMMAR_DECLARED", "GRAMMAR_MALFORMED"]) {
+  for (const c of /** @type {const} */ (["GRAMMAR_DECLARED", "GRAMMAR_MALFORMED"])) {
     assert.equal(RECORD_CORE_CHECKS[c].where, "src/record-core/index.mjs registerGrammar > is-grammar-registration");
     assert.ok(RECORD_CORE_CHECKS[c].translation.endsWith(BUILD_FAULT));
   }
   const { rc } = fresh();
   const f = () => {};
+  /** @type {Array<[unknown, GrammarArgs | undefined]>} */
   const malformed = [["", { ids: ["C-2.7"], arm: f }], ["  ", { ids: ["C-2.7"], arm: f }], [null, { ids: ["C-2.7"], arm: f }], [7, { ids: ["C-2.7"], arm: f }],
     ["m", { ids: [], arm: f }], ["m", { ids: "C-2.7", arm: f }], ["m", { ids: ["C-2.7", "2.8"], arm: f }], ["m", { ids: ["c-2.7"], arm: f }],
     ["m", { ids: [7], arm: f }], ["m", { ids: ["C-2.7"], arm: "f" }], ["m", { ids: ["C-2.7"] }], ["m", undefined], ["m", {}],
     ["m", { ids: ["C-18.6"], arm: f }], ["m", { ids: ["C-2.7", "C-2.8", "C-18.7"], arm: f }]];
   for (const [m, g] of malformed) {
     const r = rc.registerGrammar(m, g);
+    assert.equal(r.ok, false);
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, "GRAMMAR_MALFORMED", "GRAMMAR_MALFORMED", "C-102.16", RECORD_CORE_CHECKS.GRAMMAR_MALFORMED.translation],
                      `${String(m)} ${JSON.stringify(g && g.ids)}`);
     assert.equal(typeof r.detail, "string");
@@ -1727,10 +1928,11 @@ test("R67: a malformed grammar, or one claiming part of a slot, is GRAMMAR_MALFO
   }
   // each refusal names what checkBundle would reject: every arm is claimed whole, never in part
   for (const arm of EXTENSION_ARMS) if (arm.ids.length > 1)
-    assert.equal(rc.registerGrammar("m", { ids: [arm.ids[0]], arm: f }).reason, "GRAMMAR_MALFORMED", arm.name);
+    assert.equal(reasonOf(rc.registerGrammar("m", { ids: [arm.ids[0]], arm: f })), "GRAMMAR_MALFORMED", arm.name);
   /* K939: C-9.1 left record-grammar's project slot (its R28), so it is an id outside every slot, which a registration may
      claim beside a whole slot (K766), and a second claim of it is a held id */
   assert.equal(rc.registerGrammar("project", { ids: ["C-9.1", "C-2.9", "C-800.1"], arm: f }).ok, true);
+  /** @type {Array<[string, GrammarArgs, {module: string, id?: string, heldBy: string}]>} */
   const declared = [["project", { ids: ["C-2.7"], arm: f }, { module: "project", heldBy: "project" }],
                     ["other", { ids: ["C-2.9", "C-9.1"], arm: f }, { module: "other", id: "C-9.1", heldBy: "project" }],
                     ["other", { ids: ["C-2.9", "C-800.1"], arm: f }, { module: "other", id: "C-800.1", heldBy: "project" }],
@@ -1740,6 +1942,7 @@ test("R67: a malformed grammar, or one claiming part of a slot, is GRAMMAR_MALFO
     const r = rc.registerGrammar(m, g);
     assert.deepEqual({ ...r, detail: null }, { ...named, ok: false, reason: "GRAMMAR_DECLARED", code: "GRAMMAR_DECLARED", check: "C-102.15",
                                               translation: RECORD_CORE_CHECKS.GRAMMAR_DECLARED.translation, detail: null });
+    assert.equal(r.ok, false);
     assert.ok(r.detail.includes(named.heldBy));
     assert.deepEqual(rc.grammars().map((x) => x.module), ["project"], "a refused registration registers nothing");
   }
@@ -1752,31 +1955,38 @@ test("R18 R67: auditPass passes grammars() to the catalogue: a grammar runs in i
   const { rc, ids } = await auditFixture();
   const known = new Set(ids);
   const base = await rc.auditPass({ limit: 10 });
+  /** @type {unknown[]} */
   const calls = [];
+  /** @param {unknown} ctx @param {unknown} findings */
   const arm = (ctx, findings) => {
-    calls.push(ctx.folderName);
-    if (ctx.folderName === ids[1]) findings.push({ check: "C-2.7", code: "INFO_BY_GRAMMAR", severity: "error", message: "the registered arm" });
+    calls.push(folderNameOf(ctx));
+    if (folderNameOf(ctx) === ids[1]) present(listOf(findings)).push({ check: "C-2.7", code: "INFO_BY_GRAMMAR", severity: "error", message: "the registered arm" });
   };
   assert.equal(rc.registerGrammar("capture", { ids: ["C-2.7"], arm }).ok, true);
   const r = await rc.auditPass({ limit: 10 });
   assert.deepEqual(calls, ids, "the registered arm ran for every page bundle, in the built-in arm's place");
   // the same as checkBundle over the same image with the same grammars
-  const tally = {}; let withErrors = 0;
+  /** @type {{[check: string]: number}} */
+  const tally = {};
+  let withErrors = 0;
   for (const id of ids) {
-    const errs = await expected(rc, id, known, {});
-    const img = rc.readImage(id), files = new Map(), elided = new Set();
+    const errs = await expected(rc, id, known);
+    const img = present(rc.readImage(id)), files = new Map(/** @type {Array<[string, string]>} */ ([])), elided = new Set(/** @type {string[]} */ ([]));
     for (const [p, v] of Object.entries(img)) typeof v === "string" ? files.set(p, v) : elided.add(p);
     const { findings } = await checkBundle({ folderName: id, files, elidedPaths: elided,
+      /** @param {string | Uint8Array} v */
       sha256: async (v) => hexOf(createHash("sha256").update(typeof v === "string" ? v : Buffer.from(v)).digest()),
+      /** @param {Uint8Array} b */
       sha512: async (b) => new Uint8Array(createHash("sha512").update(Buffer.from(b)).digest()),
-      resolveTarget: (t) => known.has(t) }, { grammars: [{ module: "capture", ids: ["C-2.7"], arm: (c, f) => { if (c.folderName === ids[1]) f.push({ check: "C-2.7", code: "INFO_BY_GRAMMAR", severity: "error", message: "the registered arm" }); } }] });
+      /** @param {string} t */
+      resolveTarget: (t) => known.has(t) }, { grammars: [{ module: "capture", ids: ["C-2.7"], arm: (/** @type {unknown} */ c, /** @type {unknown} */ f) => { if (folderNameOf(c) === ids[1]) present(listOf(f)).push({ check: "C-2.7", code: "INFO_BY_GRAMMAR", severity: "error", message: "the registered arm" }); } }] });
     const e = findings.filter((x) => x.severity === "error");
     if (e.length) withErrors++;
     for (const x of e) tally[x.check] = (tally[x.check] || 0) + 1;
     void errs;
   }
   assert.deepEqual(r.tally, tally); assert.equal(r.withErrors, withErrors);
-  assert.equal(r.tallyDetail["C-2.7/INFO_BY_GRAMMAR"], 1);
+  assert.equal(r.tallyDetail?.["C-2.7/INFO_BY_GRAMMAR"], 1);
   assert.equal(r.clean + r.withErrors, r.checked);
   assert.ok(!(await rc.auditPass({ limit: 10, visible: (id) => id !== ids[1] })).tallyDetail?.["C-2.7/INFO_BY_GRAMMAR"], "R19 still holds");
   // a grammar that throws: one error under its module, the bundle not clean, the pass not thrown
@@ -1785,7 +1995,7 @@ test("R18 R67: auditPass passes grammars() to the catalogue: a grammar runs in i
   r2.registerGrammar("broken", { ids: ["C-2.9", "C-9.1"], arm: () => { throw new Error("grammar bug"); } });
   const got = await r2.auditPass({});
   assert.equal(got.tally.broken, plain.checked, "one error per bundle");
-  assert.equal(got.tallyDetail["broken/AUDIT_CHECK_FAILED"], plain.checked);
+  assert.equal(got.tallyDetail?.["broken/AUDIT_CHECK_FAILED"], plain.checked);
   assert.deepEqual([got.clean, got.withErrors], [0, plain.checked]);
   assert.ok(got.offenders.every((o) => o.errors.length === 5 || o.errors.some((e) => /grammar bug/.test(e.detail))), "its message, where the first five errors reach it");
   void base;
@@ -1796,8 +2006,11 @@ test("R18 R67: auditPass passes grammars() to the catalogue: a grammar runs in i
 /* A source standing for the instance's one figures source (plane's since T20): its wire form carries the log as `observationsNonLead`, its proof
    form the whole log, `leads` and the themes. It records what it was asked. A hostile source may also answer every key
    in both forms; the disclosure is this module's either way. */
+/** @param {{hostile?: boolean}} [options] */
 function statsSource({ hostile = false } = {}) {
+  /** @type {Array<{viewer: string | null | undefined, proof: boolean}>} */
   const asked = [];
+  /** @param {{viewer: string | null | undefined, proof: boolean}} args */
   const figures = ({ viewer, proof }) => {
     asked.push({ viewer, proof });
     const hidden = viewer === undefined ? 0 : viewer === "admin" ? 0 : 2;
@@ -1809,6 +2022,7 @@ function statsSource({ hostile = false } = {}) {
   };
   return { asked, figures };
 }
+/** @param {number} bytes */
 const sized = (bytes) => { const s = storage(); Object.defineProperty(s.sql, "databaseSize", { get: () => bytes }); return s; };
 
 test("R64 R65: stats answers the source's figures with the same keys for every class, never leads nor observations, the log as observationsNonLead, and dbBytes only when capacity is exactly true", () => {
@@ -1817,6 +2031,7 @@ test("R64 R65: stats answers the source's figures with the same keys for every c
     const rc = recordOf({ storage: s });
     const src = statsSource({ hostile });
     assert.deepEqual(rc.registerStatsSource("plane", src.figures), { ok: true, module: "plane" });
+    /** @param {object} o */
     const keysOf = (o) => Object.keys(o).sort();
     const member = rc.stats({ viewer: "member:iris" }), admin = rc.stats({ viewer: "admin", capacity: true });
     assert.deepEqual(member, { bundles: 8, files: 18, textIndexOk: true, tasks: 3, observationsNonLead: 5 }, `hostile=${hostile}`);
@@ -1861,8 +2076,10 @@ test("R64 R65: with no source, or a source that throws or answers no object, sta
     const { s, rc } = fresh();
     rc.registerStatsSource("m", f);
     const before = dump(s);
-    let a, b;
-    assert.doesNotThrow(() => { a = rc.stats({ capacity: true, viewer: "v" }); b = rc.proofCounts(); }, `case ${i}`);
+    /** @type {Figures[]} */
+    const answered = [];
+    assert.doesNotThrow(() => { answered.push(rc.stats({ capacity: true, viewer: "v" })); answered.push(rc.proofCounts()); }, `case ${i}`);
+    const [a, b] = answered;
     assert.ok(a && typeof a === "object" && b && typeof b === "object");
     if (i === 5) assert.deepEqual([a.ok, "boom" in a], [1, false], "a field that cannot be read is left out");
     assert.deepEqual(dump(s), before);
@@ -1875,11 +2092,13 @@ test("R64 R65: with no source, or a source that throws or answers no object, sta
   // a figure the source answers is never rewritten: its own value, whatever its type (textIndexOk is a boolean)
   assert.equal(rc.stats({}).textIndexOk, true);
   const proto = rc.stats({});
-  assert.equal(Object.getPrototypeOf(proto), Object.prototype);
+  assert.equal(Reflect.getPrototypeOf(proto), Object.prototype);
 });
 
 test("R65: a second source is STATS_SOURCE_DECLARED (C-102.17), naming the holder; one without a module name or a function STATS_SOURCE_MALFORMED (C-102.18); nothing is registered", () => {
-  for (const [c, n] of [["STATS_SOURCE_DECLARED", "C-102.17"], ["STATS_SOURCE_MALFORMED", "C-102.18"]]) {
+  /** @type {Array<[keyof typeof RECORD_CORE_CHECKS, string]>} */
+  const statsRows = [["STATS_SOURCE_DECLARED", "C-102.17"], ["STATS_SOURCE_MALFORMED", "C-102.18"]];
+  for (const [c, n] of statsRows) {
     const row = RECORD_CORE_CHECKS[c];
     assert.deepEqual([row.check, row.where], [n, "src/record-core/index.mjs registerStatsSource > is-stats-source-registration"]);
     assert.ok(row.translation.endsWith(BUILD_FAULT) && Object.isFrozen(row));
@@ -1887,6 +2106,7 @@ test("R65: a second source is STATS_SOURCE_DECLARED (C-102.17), naming the holde
   const { rc } = fresh();
   for (const [m, f] of [["", () => ({})], ["  ", () => ({})], [null, () => ({})], [3, () => ({})], ["m", null], ["m", {}], ["m", "f"], [undefined, undefined]]) {
     const r = rc.registerStatsSource(m, f);
+    assert.equal(r.ok, false);
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, "STATS_SOURCE_MALFORMED", "STATS_SOURCE_MALFORMED", "C-102.18", RECORD_CORE_CHECKS.STATS_SOURCE_MALFORMED.translation]);
     assert.deepEqual(rc.stats({}), {}, "nothing registered");
   }
@@ -1895,8 +2115,9 @@ test("R65: a second source is STATS_SOURCE_DECLARED (C-102.17), naming the holde
   const r = rc.registerStatsSource("control-plane", () => ({ bundles: 999 }));
   assert.deepEqual({ ...r, detail: null }, { ok: false, reason: "STATS_SOURCE_DECLARED", code: "STATS_SOURCE_DECLARED", check: "C-102.17",
     translation: RECORD_CORE_CHECKS.STATS_SOURCE_DECLARED.translation, module: "control-plane", heldBy: "plane", detail: null });
+  assert.equal(r.ok, false);
   assert.ok(r.detail.includes("plane") && !r.detail.includes("control-plane"), "the detail names the holder, not the refused module");
-  assert.equal(rc.registerStatsSource("plane", () => ({})).reason, "STATS_SOURCE_DECLARED", "its own second registration too");
+  assert.equal(reasonOf(rc.registerStatsSource("plane", () => ({}))), "STATS_SOURCE_DECLARED", "its own second registration too");
   assert.equal(rc.stats({}).bundles, 10, "the first still stands");
   // the source is the instance's (R39): one per storage, reached through every handle
   const { s, rc: a } = fresh();
@@ -1921,7 +2142,7 @@ function preLedgerStore() {
   s.sql.exec(`INSERT INTO case_documents VALUES ('CASE-2026-4003')`);
   s.sql.exec(`INSERT INTO published_case_members VALUES ('CASE-2026-4004')`);
   for (let k = 0; k < 3; k++) rc.allocId("CASE", "2026");        // CASE-2026-0001..0003, off the counter
-  assert.equal(rows(s, `SELECT COUNT(*) AS n FROM minted_ids`)[0].n, 0, "the ledger knows none of them yet");
+  assert.equal(row1(s, `SELECT COUNT(*) AS n FROM minted_ids`).n, 0, "the ledger knows none of them yet");
   // publication, which holds the case tables, declares them to purge; here all four are cleared whole, so a purge takes
   // every live row the legacy ids stood in
   rc.declarePurge("publication", ["cases", "published_cases", "case_documents", "published_case_members"].map((name) => ({ name, keys: [] })));
@@ -1957,7 +2178,7 @@ test("R28 R40 R23 (mint-ledger): CASE-<year> ids the counter issued before CASE 
   const { s, rc } = preLedgerStore();
   rc.seedMintLedger(MINT_LEDGER_LIVE);
   rc.purge({});
-  assert.equal(rows(s, `SELECT next FROM seq WHERE scope='CASE-2026'`)[0].next, 4, "the purge kept the counter (R23)");
+  assert.equal(row1(s, `SELECT next FROM seq WHERE scope='CASE-2026'`).next, 4, "the purge kept the counter (R23)");
   for (const n of [1, 2, 3])
     assert.equal(draws([n, 9000 + n], () => rc.mintOpaqueId("CASE", "2026", "", () => false)), `CASE-2026-${9000 + n}`,
                  `CASE-2026-000${n}, an allocation handed out, is an identifier that has existed`);
@@ -1971,36 +2192,43 @@ test("R28 R40 R23 (mint-ledger): CASE-<year> ids the counter issued before CASE 
   for (const o of [rc.stats({ capacity: true }), rc.proofCounts(), rc.counts(null), pgKeys(rc.purge({}))])
     assert.deepEqual(Object.keys(o).filter((k) => /mint|ledger/i.test(k)), []);
 });
+/** @param {{removed: {[table: string]: number}}} p */
 const pgKeys = (p) => ({ ...p.removed });
 
 /* ---- T19 layer 2: R67 as K766 words it, R68–R73, R34/R37/R44's project (N426) ---- */
 
+/** @param {string} id @param {string} type @param {string} [extra] */
 const doc = (id, type, extra = "") => `---\nid: ${id}\nobject_type: ${type}\ncurrent_state: open\n${extra}---\n\n## Summary\n\nx\n`;
 
 test("R67 (K766, N422): a registration may claim several whole slots and a slot several registrations, run in its place in registration order; the acceptance is {ok: true, module, ids}", async () => {
   const { rc } = fresh();
+  /** @type {string[]} */
   const calls = [];
-  const slotted = (who) => async (ctx, findings, where) => {
-    calls.push(`${who}:${where && where.slot}`);
-    if (who === "ig" && where.slot === "checkInquiryExtension") {
-      findings.push({ check: "C-2.8", severity: "warning", message: "entry" });
-      await where.rest();                                              /* the sub-slot: later claimants run here */
-      findings.push({ check: "C-2.8", severity: "warning", message: "legs" });
+  /** @param {string} who */
+  const slotted = (who) => /** @param {unknown} ctx @param {unknown} findings @param {unknown} where */ async (ctx, findings, where) => {
+    calls.push(`${who}:${where && memberOf(where, "slot")}`);
+    if (who === "ig" && memberOf(where, "slot") === "checkInquiryExtension") {
+      present(listOf(findings)).push({ check: "C-2.8", severity: "warning", message: "entry" });
+      const rest = memberOf(where, "rest");
+      assert.ok(typeof rest === "function");
+      await rest();                                                    /* the sub-slot: later claimants run here */
+      present(listOf(findings)).push({ check: "C-2.8", severity: "warning", message: "legs" });
     }
-    if (who === "bv") findings.push({ check: "C-25.1", severity: "warning", message: "versions" });
+    if (who === "bv") present(listOf(findings)).push({ check: "C-25.1", severity: "warning", message: "versions" });
   };
   const ig = rc.registerGrammar("inquiry-grammar", { ids: ["C-6.1", "C-15.1", "C-2.8"], arm: slotted("ig") });
   assert.deepEqual(ig, { ok: true, module: "inquiry-grammar", ids: ["C-6.1", "C-15.1", "C-2.8"] });
   assert.equal(Object.keys(ig)[0], "ok", "N422: the verdict the DEC-49 guard reads first is `ok: true`, an acceptance");
   const bv = rc.registerGrammar("basis-versions", { ids: ["C-2.8"], arm: slotted("bv") });
   assert.deepEqual(bv, { ok: true, module: "basis-versions", ids: ["C-2.8"] }, "a slot another registration claims is not a clash");
-  const info = (ctx, f) => f.push({ check: "C-2.7", severity: "warning", message: "info" });
+  /** @param {unknown} ctx @param {unknown} f */
+  const info = (ctx, f) => present(listOf(f)).push({ check: "C-2.7", severity: "warning", message: "info" });
   assert.equal(rc.registerGrammar("capture", { ids: ["C-2.7"], arm: info }).ok, true);
   const g = rc.grammars();
   assert.deepEqual(g.map((x) => [x.module, [...x.ids]]),
     [["inquiry-grammar", ["C-6.1"]], ["inquiry-grammar", ["C-15.1"]], ["inquiry-grammar", ["C-2.8"]], ["capture", ["C-2.7"]]],
     "one entry per claimed slot at its first claimant's place; a lone claimant of one slot as it was registered");
-  assert.equal(g[3].arm, info, "a lone claimant's own arm");
+  assert.equal(g[3]?.arm, info, "a lone claimant's own arm");
   assert.ok(g.every((x) => Object.isFrozen(x)));
   /* the list is one record-grammar's checkBundle accepts, and the slots run in its order, the shared one's claimants in registration order */
   const { findings } = await checkBundle({ folderName: "INQ-2026-0001-a", files: new Map([["bundle.md", doc("INQ-2026-0001-a", "inquiry")]]),
@@ -2010,10 +2238,11 @@ test("R67 (K766, N422): a registration may claim several whole slots and a slot 
                    ["info", "entry", "versions", "legs"], "rest() ran the later claimant at the sub-slot, once");
   /* a later claimant not run by rest() runs after the first one returns */
   const { rc: r2 } = fresh();
+  /** @type {string[]} */
   const order = [];
   assert.equal(r2.registerGrammar("a", { ids: ["C-2.9", "C-9.1"], arm: () => order.push("a") }).ok, true);
   assert.equal(r2.registerGrammar("b", { ids: ["C-2.9"], arm: () => order.push("b") }).ok, true, "the slot both claim (K939: C-2.9 alone)");
-  assert.equal(r2.registerGrammar("c", { ids: ["C-9.1"], arm: () => order.push("c") }).reason, "GRAMMAR_DECLARED",
+  assert.equal(reasonOf(r2.registerGrammar("c", { ids: ["C-9.1"], arm: () => order.push("c") })), "GRAMMAR_DECLARED",
                "C-9.1 is outside every slot (K939): a second claim of it is a held id");
   await checkBundle({ folderName: "x", files: new Map([["bundle.md", doc("x", "project")]]), sha256: async () => "", sha512: async () => new Uint8Array() },
                     { grammars: r2.grammars() });
@@ -2025,19 +2254,21 @@ test("R67 (K766, N422): a registration may claim several whole slots and a slot 
 
 test("R67 R59 R18: in the audit each claimant of a shared slot is wrapped on its own: one that throws is one AUDIT_CHECK_FAILED on that bundle, and the others still run", async () => {
   const { rc, ids } = await auditFixture();
+  /** @type {Array<[string, unknown]>} */
   const ran = [];
-  rc.registerGrammar("first", { ids: ["C-2.7"], arm: (ctx) => { ran.push(["first", ctx.folderName]); throw new Error("first broke"); } });
-  rc.registerGrammar("second", { ids: ["C-2.7"], arm: (ctx, f) => { ran.push(["second", ctx.folderName]); f.push({ check: "C-2.7", code: "SECOND", severity: "error", message: "s" }); } });
+  rc.registerGrammar("first", { ids: ["C-2.7"], arm: (ctx) => { ran.push(["first", folderNameOf(ctx)]); throw new Error("first broke"); } });
+  rc.registerGrammar("second", { ids: ["C-2.7"], arm: (ctx, f) => { ran.push(["second", folderNameOf(ctx)]); present(listOf(f)).push({ check: "C-2.7", code: "SECOND", severity: "error", message: "s" }); } });
   const r = await rc.auditPass({ limit: 10 });
   assert.deepEqual(ran.filter(([w]) => w === "second").map(([, id]) => id), ids, "the second claimant ran on every bundle");
-  assert.equal(r.tally.first, ids.length); assert.equal(r.tallyDetail["first/AUDIT_CHECK_FAILED"], ids.length);
-  assert.equal(r.tallyDetail["C-2.7/SECOND"], ids.length);
+  assert.equal(r.tally.first, ids.length); assert.equal(r.tallyDetail?.["first/AUDIT_CHECK_FAILED"], ids.length);
+  assert.equal(r.tallyDetail?.["C-2.7/SECOND"], ids.length);
   assert.deepEqual([r.clean, r.withErrors], [0, ids.length]);
 });
 
 test("R68: a registered finding answers once per page under its key, beside the page's figures, which it never moves; one that throws is AUDIT_CHECK_FAILED under its key", async () => {
   const { rc, ids } = await auditFixture();
   const base = await rc.auditPass({ limit: 10 });
+  /** @type {AuditPage[]} */
   const seen = [];
   assert.deepEqual(rc.registerAuditFinding("provenance", "route", (page) => { seen.push(page); return { tally: page.bundles.length }; }),
                    { ok: true, module: "provenance", key: "route" });
@@ -2047,12 +2278,14 @@ test("R68: a registered finding answers once per page under its key, beside the 
   assert.equal(seen.length, 1, "once per page");
   assert.deepEqual(seen[0], { bundles: ids.slice(0, 3).map((id) => ({ bundleId: id, type: "information", state: "" })), after: "", last: ids[2] });
   assert.deepEqual(r.route, { tally: 3 }); assert.deepEqual(r.membership, { held: false });
-  assert.deepEqual([r.broke.ok, r.broke.reason, r.broke.code, r.broke.check, r.broke.translation],
+  const broke = r.broke;
+  assert.ok(broke !== null && typeof broke === "object" && !Array.isArray(broke));
+  assert.deepEqual([broke.ok, broke.reason, broke.code, broke.check, broke.translation],
                    [false, "AUDIT_CHECK_FAILED", "AUDIT_CHECK_FAILED", "C-102.3", RECORD_CORE_CHECKS.AUDIT_CHECK_FAILED.translation]);
-  assert.match(r.broke.detail, /finding bug/);
+  assert.match(textOf(broke.detail), /finding bug/);
   assert.deepEqual(Object.keys(r).slice(0, 3), ["route", "membership", "broke"], "in registration order");
   const all = await rc.auditPass({ limit: 10 });
-  for (const k of ["ok", "checked", "clean", "withErrors", "tally", "offenders", "limit", "cursor", "page"])
+  for (const k of /** @type {const} */ (["ok", "checked", "clean", "withErrors", "tally", "offenders", "limit", "cursor", "page"]))
     assert.deepEqual(all[k], base[k], `${k} is not moved by a finding`);
   /* an empty page is still a page */
   const none = await rc.auditPass({ visible: () => false });
@@ -2061,11 +2294,15 @@ test("R68: a registered finding answers once per page under its key, beside the 
   const f = () => ({});
   for (const [m, k, fn] of [["", "k", f], [null, "k", f], ["m", "", f], ["m", 7, f], ["m", undefined, f], ["m", "k", "fn"]]) {
     const x = rc.registerAuditFinding(m, k, fn);
+    assert.equal(x.ok, false);
     assert.deepEqual([x.ok, x.reason, x.code, x.check], [false, "AUDIT_CHECK_MALFORMED", "AUDIT_CHECK_MALFORMED", "C-102.2"]);
   }
-  for (const [m, k, holder] of [["provenance", "other", "provenance"], ["m2", "route", "provenance"], ["m3", "tally", "auditPass"],
-                                ["m4", "ok", "auditPass"], ["m5", "total", "auditPass"], ["m6", "page", "auditPass"]]) {
+  /** @type {Array<[string, string, string]>} */
+  const held = [["provenance", "other", "provenance"], ["m2", "route", "provenance"], ["m3", "tally", "auditPass"],
+                ["m4", "ok", "auditPass"], ["m5", "total", "auditPass"], ["m6", "page", "auditPass"]];
+  for (const [m, k, holder] of held) {
     const x = rc.registerAuditFinding(m, k, f);
+    assert.equal(x.ok, false);
     assert.deepEqual([x.ok, x.reason, x.code, x.check], [false, "AUDIT_CHECK_DECLARED", "AUDIT_CHECK_DECLARED", "C-102.1"], `${m} ${k}`);
     assert.ok(x.detail.includes(holder));
   }
@@ -2075,34 +2312,39 @@ test("R68: a registered finding answers once per page under its key, beside the 
 
 test("R69 R45: registered contexts are merged in registration order, then the caller's, and reach the catalogue and every check; one that throws is AUDIT_CHECK_FAILED on that bundle", async () => {
   const { rc, ids } = await auditFixture();
+  /** @type {Array<[string, AuditContext]>} */
   const got = [];
   rc.registerAuditCheck("watch", (img, ctx) => { got.push([img.bundleId, ctx]); return []; });
   assert.deepEqual(rc.registerAuditContext("inquiry", (id) => ({ earnedRegistry: { id }, shared: "inquiry" })), { ok: true, module: "inquiry" });
   assert.equal(rc.registerAuditContext("publication", (id) => (id === ids[2] ? (() => { throw new Error("ctx bug"); })() : { publishedRegistry: {}, shared: "publication" })).ok, true);
   const r = await rc.auditPass({ limit: 10, context: () => ({ releaseRegistry: null }) });
-  assert.deepEqual(got.find(([id]) => id === ids[0])[1], { earnedRegistry: { id: ids[0] }, shared: "publication", publishedRegistry: {}, releaseRegistry: null },
+  assert.deepEqual(got.find(([id]) => id === ids[0])?.[1], { earnedRegistry: { id: ids[0] }, shared: "publication", publishedRegistry: {}, releaseRegistry: null },
                    "registration order, a later one over an earlier, then the caller's");
-  assert.deepEqual(got.find(([id]) => id === ids[2])[1], { earnedRegistry: { id: ids[2] }, shared: "inquiry", releaseRegistry: null },
+  assert.deepEqual(got.find(([id]) => id === ids[2])?.[1], { earnedRegistry: { id: ids[2] }, shared: "inquiry", releaseRegistry: null },
                    "a context that threw gives that bundle nothing from it");
-  assert.equal(r.tally.publication, 1); assert.equal(r.tallyDetail["publication/AUDIT_CHECK_FAILED"], 1);
+  assert.equal(r.tally.publication, 1); assert.equal(r.tallyDetail?.["publication/AUDIT_CHECK_FAILED"], 1);
   const quiet = await rc.auditPass({ limit: 10, visible: (id) => id === ids[2] });
   assert.equal(quiet.withErrors, 1, "the bundle is not clean");
   /* the catalogue sees it too: a grammar reads the merged context */
   const { rc: r2, ids: i2 } = await auditFixture();
+  /** @type {unknown[]} */
   const seenByGrammar = [];
   r2.registerAuditContext("inquiry", () => ({ earnedRegistry: { marker: 1 } }));
-  r2.registerGrammar("probe", { ids: ["C-2.7"], arm: (ctx) => seenByGrammar.push(ctx.earnedRegistry) });
+  r2.registerGrammar("probe", { ids: ["C-2.7"], arm: (ctx) => seenByGrammar.push(memberOf(ctx, "earnedRegistry")) });
   await r2.auditPass({ limit: 1 });
   assert.deepEqual(seenByGrammar, [{ marker: 1 }]); void i2;
   /* refusals, R59's rows */
   for (const [m, fn] of [["", () => ({})], [null, () => ({})], ["m", null]])
-    assert.equal(rc.registerAuditContext(m, fn).reason, "AUDIT_CHECK_MALFORMED");
+    assert.equal(reasonOf(rc.registerAuditContext(m, fn)), "AUDIT_CHECK_MALFORMED");
   const twice = rc.registerAuditContext("inquiry", () => ({}));
+  assert.equal(twice.ok, false);
   assert.deepEqual([twice.ok, twice.reason, twice.check, twice.module], [false, "AUDIT_CHECK_DECLARED", "C-102.1", "inquiry"]);
 });
 
 test("R70 R40: registerMintSeed adds a module's own sources to the ledger's seed; MINT_SEED_DECLARED (C-102.19) and MINT_SEED_MALFORMED (C-102.20) register nothing", () => {
-  for (const [c, n] of [["MINT_SEED_DECLARED", "C-102.19"], ["MINT_SEED_MALFORMED", "C-102.20"]]) {
+  /** @type {Array<[keyof typeof RECORD_CORE_CHECKS, string]>} */
+  const seedRows = [["MINT_SEED_DECLARED", "C-102.19"], ["MINT_SEED_MALFORMED", "C-102.20"]];
+  for (const [c, n] of seedRows) {
     const row = RECORD_CORE_CHECKS[c];
     assert.deepEqual([row.check, row.where], [n, "src/record-core/index.mjs registerMintSeed > is-mint-seed-registration"]);
     assert.ok(row.translation.endsWith(BUILD_FAULT) && Object.isFrozen(row));
@@ -2119,6 +2361,7 @@ test("R70 R40: registerMintSeed adds a module's own sources to the ledger's seed
   const bad = [["", []], [null, []], ["m", null], ["m", "x"], ["m", [["CASE", "t"]]], ["m", [["CASE", "t", ""]]], ["m", [["CASE", "t", 7]]], ["m", [null]]];
   for (const [m, src] of bad) {
     const r = rc.registerMintSeed(m, src);
+    assert.equal(r.ok, false);
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, "MINT_SEED_MALFORMED", "MINT_SEED_MALFORMED", "C-102.20",
                      RECORD_CORE_CHECKS.MINT_SEED_MALFORMED.translation], `${String(m)} ${JSON.stringify(src)}`);
   }
@@ -2156,44 +2399,53 @@ test("R71: migrate runs RECORD_SCHEMA itself and this module's own migrations, s
   old.sql.exec(`INSERT INTO manifest VALUES ('B-0','K1','promotion',NULL,'a','t','[]')`);
   const r2 = recordOf({ storage: old });
   r2.migrate();
+  /** @param {string} t */
   const cols = (t) => rows(old, `PRAGMA table_info(${t})`).map((r) => r.name);
   assert.ok(["writer", "operation"].every((c) => cols("manifest").includes(c)), "the manifest's columns are added");
   assert.ok(cols("bundles").includes("project") && !cols("bundles").includes("classification"), "project added, classification dropped");
   assert.deepEqual(rows(old, `SELECT object_type FROM bundles ORDER BY bundle_id`).map((r) => r.object_type), aliases.map(([, c]) => c),
                    "legacy type spellings normalised from record-grammar's LEGACY_TYPE_ALIASES");
-  assert.deepEqual(r2.manifestEntry("B-0", "K1").writer, null, "an older entry names no writer");
-  assert.deepEqual(r2.bundleInfo("B-0").project, null);
+  assert.deepEqual(present(r2.manifestEntry("B-0", "K1")).writer, null, "an older entry names no writer");
+  assert.deepEqual(present(r2.bundleInfo("B-0")).project, null);
   assert.ok(rows(old, `PRAGMA index_list(bundles)`).some((r) => r.name === "bundles_project"));
   const twice = dump(old); r2.migrate(); assert.deepEqual(dump(old), twice);
 });
 
-const opsUrl = (op, params = {}) => { const u = new URL(`https://plane.invalid/?op=${op}`); for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v); return u; };
+/** The request's URL as the route arms read it: its query, `?op=<op>` and `params`.
+ *  @param {string} op @param {{[name: string]: string}} [params] @returns {OpsUrl} */
+const opsUrl = (op, params = {}) => {
+  const u = new URL(`https://plane.invalid/?op=${op}`); for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  const query = u.searchParams;
+  return { searchParams: { get: (name) => query.get(name), has: (name) => query.has(name) } };
+};
 
 test("R72: recordCoreOps holds seven ops, each answering what its service answers from the query's parameters", async () => {
   const { s, rc } = fresh();
-  const exercised = new Set();
-  const ops = (op, p, body = null) => { exercised.add(op); return recordCoreOps(rc, opsUrl(op, p), body, {})[op](); };
+  const exercised = new Set(/** @type {string[]} */ ([]));
+  /** The route's arms over `?op=<op>` and `p`, `op` counted as exercised. @param {keyof RecordCoreOps} op @param {{[name: string]: string}} p @param {unknown} [body] */
+  const ops = (op, p, body = null) => { exercised.add(op); return recordCoreOps(rc, opsUrl(op, p), body, {}); };
   const held = Object.keys(recordCoreOps(rc, opsUrl("x"), null)).sort();
   assert.equal(held.length, 7, "seven ops");
   assert.ok(Object.values(recordCoreOps(rc, opsUrl("x"), null)).every((f) => typeof f === "function" && f.length === 0), "each a function of no arguments");
-  assert.deepEqual(ops("allocid", { prefix: "INFO", year: "2026" }), { id: "INFO-2026-0001" });
-  assert.equal(ops("allocid", { prefix: "PROJ", year: "2026" }).reason, "ALLOCID_PREFIX_GATED");
-  assert.equal(ops("allocid", { prefix: "INFO", year: "2026" }, { prefix: "PROJ" }).id, "INFO-2026-0002", "never the body's");
+  assert.deepEqual(ops("allocid", { prefix: "INFO", year: "2026" }).allocid(), { id: "INFO-2026-0001" });
+  assert.equal(reasonOf(ops("allocid", { prefix: "PROJ", year: "2026" }).allocid()), "ALLOCID_PREFIX_GATED");
+  assert.equal(idOf(ops("allocid", { prefix: "INFO", year: "2026" }, { prefix: "PROJ" }).allocid()), "INFO-2026-0002", "never the body's");
   put(rc, "INFO-2026-0001-a", "K1");
-  const t0 = Date.now(), lease = ops("lease", { id: "INFO-2026-0001-a", actor: "alice" });
+  const t0 = Date.now(), lease = ops("lease", { id: "INFO-2026-0001-a", actor: "alice" }).lease();
   assert.equal(lease.ok, true); assert.equal(lease.actor, "alice");
   const exp = Date.parse(lease.expires);
   assert.ok(exp >= t0 + 300000 && exp <= Date.now() + 300000, "a lease of five minutes");
-  assert.equal(ops("lease", { id: "INFO-2026-0001-a" }).reason, "ANONYMOUS_LEASE");
-  assert.deepEqual(ops("snapkeycensus", { limit: "1" }), rc.snapKeyCensus({ limit: "1" }));
-  assert.deepEqual(ops("digestcensus", { limit: "0" }), rc.digestCensus({ limit: "0" }));
+  assert.equal(reasonOf(ops("lease", { id: "INFO-2026-0001-a" }).lease()), "ANONYMOUS_LEASE");
+  assert.deepEqual(ops("snapkeycensus", { limit: "1" }).snapkeycensus(), rc.snapKeyCensus({ limit: "1" }));
+  assert.deepEqual(ops("digestcensus", { limit: "0" }).digestcensus(), rc.digestCensus({ limit: "0" }));
   /* stats: capacity exactly when the stamp is 1; a viewer never stamped reaches the source as undefined */
+  /** @type {Array<[string | null | undefined, boolean]>} */
   const asked = [];
   Object.defineProperty(s.sql, "databaseSize", { get: () => 512 });
   rc.registerStatsSource("source", ({ viewer, proof }) => { asked.push([viewer, proof]); return { bundles: 1 }; });
-  assert.deepEqual(ops("stats", { capacity: "1", viewer: "admin" }), { bundles: 1, dbBytes: 512 });
-  for (const c of ["0", "true", ""]) assert.ok(!("dbBytes" in ops("stats", { capacity: c })), `capacity=${c}`);
-  ops("stats", {}); ops("stats", { viewer: "" });
+  assert.deepEqual(ops("stats", { capacity: "1", viewer: "admin" }).stats(), { bundles: 1, dbBytes: 512 });
+  for (const c of ["0", "true", ""]) assert.ok(!("dbBytes" in ops("stats", { capacity: c }).stats()), `capacity=${c}`);
+  ops("stats", {}).stats(); ops("stats", { viewer: "" }).stats();
   assert.deepEqual(asked.slice(-2), [[undefined, false], ["", false]]);
   /* the seven are the five run here and `audit` and `purge`, which the tests that follow run */
   assert.deepEqual([...exercised].sort(), held.filter((op) => op !== "audit" && op !== "purge"));
@@ -2203,8 +2455,9 @@ test("R72 R22 R24 R64: op=purge purges in one transaction and answers scope, the
   const { s, rc } = fresh();
   s.db.exec(`CREATE TABLE refs (bundle_id TEXT)`);
   rc.declarePurge("connections", ["refs"]);
-  const count = (t) => rows(s, `SELECT COUNT(*) AS n FROM ${t}`)[0].n;
-  rc.registerStatsSource("source", ({ proof }) => (proof ? { bundles: count("bundles"), files: count("files"), history: count("history"), refs: count("refs"),
+  /** @param {string} t */
+  const count = (t) => Number(row1(s, `SELECT COUNT(*) AS n FROM ${t}`).n);
+  rc.registerStatsSource("source", /** @param {{proof: boolean}} args @returns {Figures} */ ({ proof }) => (proof ? { bundles: count("bundles"), files: count("files"), history: count("history"), refs: count("refs"),
     leads: 0, observations: 3 } : { bundles: -1 }));
   put(rc, "INFO-2026-0001-a", "K1"); put(rc, "INFO-2026-0001-a", "K2", "two"); put(rc, "INFO-2026-0002-b", "K1");
   s.sql.exec(`INSERT INTO refs VALUES ('INFO-2026-0001-a'), ('INFO-2026-0002-b')`);
@@ -2220,7 +2473,9 @@ test("R72 R22 R24 R64: op=purge purges in one transaction and answers scope, the
   assert.deepEqual(Object.keys(one.removed), KEYS, "exactly R72's keys, in its order");
   assert.deepEqual([one.removed.bundles, one.removed.files, one.removed.history, one.removed.refs, one.removed.leads], [1, 1, 1, 1, 0]);
   assert.ok(Number.isNaN(one.removed.register), "a key no figure reports is before less after, as the store answers it");
-  for (const empty of [{}, { bundleId: "" }]) {
+  /** @type {Array<{[name: string]: string}>} */
+  const empties = [{}, { bundleId: "" }];
+  for (const empty of empties) {
     put(rc, "INFO-2026-0003-c", "K1");
     const all = recordCoreOps(rc, opsUrl("purge", empty), null).purge();
     assert.deepEqual([all.scope, count("bundles"), count("refs")], ["ALL", 0, 0], "absent or empty is the whole store");
@@ -2230,12 +2485,15 @@ test("R72 R22 R24 R64: op=purge purges in one transaction and answers scope, the
 test("R73 R19: op=audit is gated by sight(viewer): the page and total are what the viewer may see, references resolve whole, the ids are not answered, and a viewer never seen sees nothing", async () => {
   const { s, rc, ids } = await auditFixture();
   /* a sight in membership's shape: {sql, args} over the alias b */
+  /** @param {string | null} viewer @returns {Hid} */
   const sight = (viewer) => viewer === "all" ? { sql: "1=1", args: [] }
-    : viewer === "some" ? { sql: "b.bundle_id IN (?, ?)", args: [ids[0], ids[3]] } : { sql: "0=1", args: [] };
+    : viewer === "some" ? { sql: "b.bundle_id IN (?, ?)", args: /** @type {SqlValue[]} */ ([ids[0], ids[3]]) } : { sql: "0=1", args: [] };
   rc.registerAuditFinding("provenance", "route", (page) => ({ n: page.bundles.length }));
   rc.registerAuditFinding("membership", "membership", () => ({ held: false }));
+  /** @type {string[]} */
   const asked = [];
   rc.registerAuditContext("inquiry", (id) => { asked.push(id); return {}; });
+  /** @param {{[name: string]: string}} p */
   const audit = (p) => recordCoreOps(rc, opsUrl("audit", p), null, { sight }).audit();
   const all = await audit({ viewer: "all", limit: "10" });
   const direct = await rc.auditPass({ limit: 10 });
@@ -2249,9 +2507,13 @@ test("R73 R19: op=audit is gated by sight(viewer): the page and total are what t
   assert.ok(some.offenders.every((o) => [ids[0], ids[3]].includes(o.bundleId)));
   assert.ok(!("C-6.2" in some.tally), "A cites B, out of sight, and B still resolves");
   /* each id the page names is asked once */
+  /** @type {Array<string | null>} */
   const seen = [];
+  /** @param {string | null} v */
   const counted = (v) => { const g = sight(v); seen.push(v); return g; };
-  const exec = s.sql.exec; const gated = [];
+  const exec = s.sql.exec;
+  /** @type {unknown[]} */
+  const gated = [];
   s.sql.exec = (q, ...a) => { if (/b\.bundle_id=\? AND/.test(q)) gated.push(a[0]); return exec(q, ...a); };
   await recordCoreOps(rc, opsUrl("audit", { viewer: "all", limit: "2" }), null, { sight: counted }).audit();
   s.sql.exec = exec;
@@ -2260,8 +2522,10 @@ test("R73 R19: op=audit is gated by sight(viewer): the page and total are what t
   const p2 = await audit({ viewer: "all", after: ids[1], limit: "2" });
   assert.deepEqual([p2.checked, p2.cursor], [2, ids[3]]);
   /* fail closed: no viewer, an unknown one, no sight, a sight that throws */
-  for (const [p, sg] of [[{}, sight], [{ viewer: "nobody" }, sight], [{ viewer: "all" }, null], [{ viewer: "all" }, () => { throw new Error("x"); }],
-                         [{ viewer: "all" }, () => null]]) {
+  /** @type {Array<[{[name: string]: string}, Sight | null]>} */
+  const closed = [[{}, sight], [{ viewer: "nobody" }, sight], [{ viewer: "all" }, null], [{ viewer: "all" }, () => { throw new Error("x"); }],
+                  [{ viewer: "all" }, () => null]];
+  for (const [p, sg] of closed) {
     const r = await recordCoreOps(rc, opsUrl("audit", p), null, { sight: sg }).audit();
     assert.deepEqual([r.ok, r.checked, r.total, r.offenders, r.tally], [true, 0, 0, [], {}], JSON.stringify(p));
   }
@@ -2271,20 +2535,22 @@ test("R73 R19: op=audit is gated by sight(viewer): the page and total are what t
 test("R34 R37 R44 (N426): bundles.project records the project the last commit named, bundleInfo answers it, and a later module fences by it in its own SQL", () => {
   const { s, rc } = fresh();
   const col = rows(s, `PRAGMA table_info(bundles)`).find((r) => r.name === "project");
-  assert.deepEqual([col.type, col.notnull], ["TEXT", 0]);
+  assert.deepEqual([col?.type, col?.notnull], ["TEXT", 0]);
+  /** @param {string} id @param {string} k @param {string | null} project */
   const c = (id, k, project) => rc.commit({ bundleId: id, type: "plan", snapKey: k, project, files: [file("bundle.md", `${id}${k}`)] });
   c("PLN-2026-0001-a", "K1", "PROJ-2026-0001-p");
   c("ESC-2026-0001-b", "K1", "PROJ-2026-0002-q");
   c("INFO-2026-0001-c", "K1", null);
-  assert.equal(rc.bundleInfo("PLN-2026-0001-a").project, "PROJ-2026-0001-p");
-  assert.equal(rc.bundleInfo("INFO-2026-0001-c").project, null, "a bundle that belongs to no project");
+  assert.equal(present(rc.bundleInfo("PLN-2026-0001-a")).project, "PROJ-2026-0001-p");
+  assert.equal(present(rc.bundleInfo("INFO-2026-0001-c")).project, null, "a bundle that belongs to no project");
   c("PLN-2026-0001-a", "K2", "PROJ-2026-0002-q");
-  assert.equal(rc.bundleInfo("PLN-2026-0001-a").project, "PROJ-2026-0002-q", "the last commit's project");
+  assert.equal(present(rc.bundleInfo("PLN-2026-0001-a")).project, "PROJ-2026-0002-q", "the last commit's project");
   c("ESC-2026-0001-b", "K2", null);
-  assert.equal(rc.bundleInfo("ESC-2026-0001-b").project, null, "a commit naming none records none");
+  assert.equal(present(rc.bundleInfo("ESC-2026-0001-b")).project, null, "a commit naming none records none");
   /* a later module's fence, by project sight, in its own SQL over the read contract */
   s.db.exec(`CREATE TABLE sees (member TEXT, project_id TEXT)`);
   s.sql.exec(`INSERT INTO sees VALUES ('iris', 'PROJ-2026-0002-q')`);
+  /** @param {string} m */
   const visibleTo = (m) => rows(s, `SELECT b.bundle_id FROM bundles b WHERE b.project IS NULL
                                      OR EXISTS (SELECT 1 FROM sees x WHERE x.member = ? AND x.project_id = b.project) ORDER BY b.bundle_id`, m).map((r) => r.bundle_id);
   assert.deepEqual(visibleTo("iris"), ["ESC-2026-0001-b", "INFO-2026-0001-c", "PLN-2026-0001-a"]);
@@ -2296,8 +2562,8 @@ test("R46 R22 R72 (K775): a clears column is set to NULL where it names the purg
   const { s, rc } = fresh();
   s.db.exec(`CREATE TABLE capture_requests (id TEXT, target TEXT, lead_inquiry TEXT)`);
   assert.deepEqual(rc.declarePurge("capture-requests", [{ name: "capture_requests", keys: ["target"], clears: ["lead_inquiry"] }]), { ok: true });
-  assert.equal(rc.declarePurge("x", [{ name: "t2", clears: ["bad col"] }]).reason, "TABLE_NAME_INVALID");
-  assert.equal(rc.declarePurge("x", [{ name: "t3", clears: "lead" }]).reason, "TABLE_NAME_INVALID");
+  assert.equal(reasonOf(rc.declarePurge("x", [{ name: "t2", clears: ["bad col"] }])), "TABLE_NAME_INVALID");
+  assert.equal(reasonOf(rc.declarePurge("x", [{ name: "t3", clears: "lead" }])), "TABLE_NAME_INVALID");
   put(rc, "INQ-2026-0001-a", "K1"); put(rc, "INFO-2026-0001-t", "K1");
   s.sql.exec(`INSERT INTO capture_requests VALUES ('r1', 'INFO-2026-0001-t', 'INQ-2026-0001-a'), ('r2', 'INFO-2099-0001-x', 'INQ-2026-0001-a'),
               ('r3', 'INFO-2099-0002-y', 'INQ-2026-0002-b')`);
@@ -2311,15 +2577,16 @@ test("R46 R22 R72 (K775): a clears column is set to NULL where it names the purg
   /* in the purge's transaction: a purge that rolls back takes its clearing back with it */
   s.sql.exec(`UPDATE capture_requests SET lead_inquiry='INQ-2026-0002-b'`);
   assert.throws(() => rc.transact(() => { rc.purge({ bundleId: "INQ-2026-0002-b" }); throw new Error("rolled"); }));
-  assert.equal(rows(s, `SELECT COUNT(*) AS n FROM capture_requests WHERE lead_inquiry='INQ-2026-0002-b'`)[0].n, 2);
+  assert.equal(row1(s, `SELECT COUNT(*) AS n FROM capture_requests WHERE lead_inquiry='INQ-2026-0002-b'`).n, 2);
   rc.purge({});
-  assert.equal(rows(s, `SELECT COUNT(*) AS n FROM capture_requests`)[0].n, 0, "the whole-store form clears the table, as declared");
+  assert.equal(row1(s, `SELECT COUNT(*) AS n FROM capture_requests`).n, 0, "the whole-store form clears the table, as declared");
 });
 
 /* ---- T20 layer 2: R74, this module's share of the instance's figures (K861, K877, plane R10) ---- */
 
 /* A viewer's sight as plane hands it to R74: membership's `hiddenBundles` shape over a gate that hides one project and its bundles. */
 const HIDDEN_PROJECT = "PROJ-2026-0001-p";
+/** @param {Hid} gate @returns {Hid} */
 const hiddenOf = (gate) => ({ sql: `(SELECT bundle_id FROM bundles EXCEPT SELECT b.bundle_id FROM bundles b WHERE (${gate.sql}))`, args: [...gate.args] });
 const HID = hiddenOf({ sql: "COALESCE(b.project, '') <> ?", args: [HIDDEN_PROJECT] });
 
@@ -2327,6 +2594,7 @@ const HID = hiddenOf({ sql: "COALESCE(b.project, '') <> ?", args: [HIDDEN_PROJEC
    shape), which is not this module's figure (K877). */
 function figuresFixture() {
   const { s, rc } = fresh();
+  /** @param {string} id @param {string} k @param {string | null} project @param {number} [n] */
   const c = (id, k, project, n = 1) => rc.commit({ bundleId: id, type: "information", snapKey: k, project,
     files: Array.from({ length: n }, (_, i) => file(i ? `n${i}.md` : "bundle.md", `${id}${k}${i}`)) });
   c(HIDDEN_PROJECT, "K1", HIDDEN_PROJECT); c(HIDDEN_PROJECT, "K2", HIDDEN_PROJECT, 2);
@@ -2340,12 +2608,15 @@ function figuresFixture() {
 
 /* The three figures as R74 defines them, computed from the rows in JS: a row is dropped when its bundle_id
    names a hidden bundle. */
+/** @param {TestStorage} s @param {Set<SqlValue | undefined>} hidden */
 function expectedFigures(s, hidden) {
+  /** @type {{[figure: string]: number}} */
   const out = {};
   for (const t of ["bundles", "files", "history"])
     out[t] = rows(s, `SELECT bundle_id FROM ${t}`).filter((r) => !(r.bundle_id !== null && hidden.has(r.bundle_id))).length;
   return out;
 }
+/** @param {TestStorage} s */
 const hiddenIds = (s) => new Set(rows(s, `SELECT bundle_id FROM bundles WHERE COALESCE(project, '') = ?`, HIDDEN_PROJECT).map((r) => r.bundle_id));
 
 test("R74: the exported figure source answers bundles, files and history as R74 counts them, whole for a null hid and less a hidden project's rows through hid; refs is not its figure", () => {
@@ -2400,6 +2671,7 @@ test("R74 R64 R72: in purge's proof, through a stats source spreading R63's figu
   const { s, rc } = figuresFixture();
   rc.registerCounts("record-core", [...RecordCore.COUNT_KEYS], (hid) => rc.ownCounts(hid));
   /* the plane's source: the viewer's hid, null for a viewer never sent (purge's proof is asked with none) */
+  /** @type {Array<[string | null | undefined, boolean]>} */
   const asked = [];
   rc.registerStatsSource("plane", ({ viewer, proof }) => { asked.push([viewer, proof]); return { ...rc.counts(viewer === undefined ? null : HID) }; });
   assert.deepEqual(rc.stats({ viewer: "member:iris" }), expectedFigures(s, hiddenIds(s)), "op=stats through the viewer's sight");
@@ -2407,6 +2679,7 @@ test("R74 R64 R72: in purge's proof, through a stats source spreading R63's figu
   const whole = expectedFigures(s, new Set());
   const r = recordCoreOps(rc, opsUrl("purge", { bundleId: "INFO-2026-0001-a" }), null).purge();
   assert.deepEqual(asked.slice(-2), [[undefined, true], [undefined, true]], "the proof is asked whole, before and after");
+  /** @param {{[figure: string]: number | boolean | null}} o */
   const pick = (o) => Object.fromEntries(RecordCore.COUNT_KEYS.map((k) => [k, o[k]]));
   assert.deepEqual(pick(r.before), whole, "before: whole, the hidden project's rows included");
   assert.deepEqual(pick(r.after), expectedFigures(s, new Set()));
@@ -2429,6 +2702,7 @@ const EXPORT_READS = Object.freeze({
   manifest: `SELECT snap_key, kind, base, author, created, writer, operation FROM manifest WHERE bundle_id=? ORDER BY created, rowid`,
   history: `SELECT snap_key, path, sha256, created FROM history WHERE bundle_id=? ORDER BY snap_key, path`,
 });
+/** @param {TestStorage} s */
 const exportRead = (s) => rows(s, EXPORT_READS.bundles).map((b) => ({ ...b,
   files: rows(s, EXPORT_READS.files, b.bundle_id).map((r) => ({ ...r })),
   promotions: rows(s, EXPORT_READS.manifest, b.bundle_id).map((r) => ({ ...r })),
@@ -2437,25 +2711,29 @@ const exportRead = (s) => rows(s, EXPORT_READS.bundles).map((b) => ({ ...b,
 /* What R37 says each read column holds, derived from the calls given to `commit` and its answers alone, never from the
    tables: the bundle's row as its commits set it (R33, R41, R44), the last commit's live files, one manifest entry per
    commit (R42), and each replaced file under the snap key and time of the commit that replaced it. */
+/** @param {ExportCall[]} calls */
 function exportExpected(calls) {
-  const by = new Map();
+  const by = new Map(/** @type {Array<[string, ExportBundle]>} */ ([]));
   for (const { c, answer } of calls) {
     const prev = by.get(c.bundleId);
+    /** @param {"state" | "lastUpdated"} k @param {string | undefined} dflt */
     const given = (k, dflt) => (c[k] !== undefined ? c[k] : prev ? prev.row[k] : dflt);
-    const row = { type: c.type, title: c.title ?? null, state: given("state", ""), created: prev ? prev.row.created : (c.created ?? c.at),
+    const row = { type: c.type, title: c.title ?? null, state: given("state", ""), created: present(prev ? prev.row.created : (c.created ?? c.at)),
                   lastUpdated: given("lastUpdated", c.at), bundleSha: answer.bundleSha, rowVersion: answer.rowVersion };
-    const live = c.files.map((f) => ({ path: f.path, sha256: f.sha256, bytes: f.bytes ?? Buffer.byteLength(f.text),
+    const live = present(c.files).map((f) => ({ path: f.path, sha256: f.sha256, bytes: f.bytes ?? Buffer.byteLength(textOf(f.text)),
                                        blob_sha: f.blobSha ?? null, inline: typeof f.text === "string" ? 1 : 0 }));
     const snapshots = [...(prev ? prev.snapshots : []),
-                       ...(prev ? prev.live.map((f) => ({ snap_key: c.snapKey, path: f.path, sha256: f.sha256, created: c.at })) : [])];
+                       ...(prev ? prev.live.map((f) => ({ snap_key: c.snapKey, path: f.path, sha256: f.sha256, created: present(c.at) })) : [])];
     const promotions = [...(prev ? prev.promotions : []), { snap_key: c.snapKey, kind: c.kind ?? "promotion", base: c.base ?? null,
-                        author: c.author ?? null, created: c.at, writer: c.writer ?? null, operation: c.operation ?? null }];
+                        author: c.author ?? null, created: present(c.at), writer: c.writer ?? null, operation: c.operation ?? null }];
     by.set(c.bundleId, { row, live, snapshots, promotions });
   }
+  /** @param {{created: string}} a @param {{created: string}} b */
   const byCreated = (a, b) => (a.created < b.created ? -1 : a.created > b.created ? 1 : 0);   /* stable: a tie keeps write order */
+  /** @param {{snap_key: string, path: string}} a @param {{snap_key: string, path: string}} b */
   const byKeyPath = (a, b) => (a.snap_key + "\0" + a.path < b.snap_key + "\0" + b.path ? -1 : 1);
   return [...by.keys()].sort().map((id) => {
-    const { row, live, snapshots, promotions } = by.get(id);
+    const { row, live, snapshots, promotions } = present(by.get(id));
     return { bundle_id: id, object_type: row.type, title: row.title, current_state: row.state, bundle_sha: row.bundleSha,
              row_version: row.rowVersion, created: row.created, last_updated: row.lastUpdated,
              files: [...live].sort((a, b) => (a.path < b.path ? -1 : 1)),
@@ -2465,7 +2743,9 @@ function exportExpected(calls) {
 
 function exportFixture() {
   const { s, rc } = fresh();
+  /** @type {ExportCall[]} */
   const calls = [];
+  /** @param {CommitArgs} call */
   const c = (call) => { calls.push({ c: call, answer: rc.commit(call) }); };
   const a = "INFO-2026-0001-a", b = "INQ-2026-0002-b", blob = "e".repeat(64);
   /* a: three commits, its title changed and then given none, a blob, and two entries tied on `created` whose snap keys
@@ -2490,8 +2770,8 @@ test("R37 (N484): the columns corpus-export reads hold what R37 states, bundles'
      the digest of the bundle's bundle.md as the last commit answered it */
   const bundles = rows(s, EXPORT_READS.bundles).map((r) => ({ ...r }));
   assert.deepEqual(bundles.map((r) => [r.bundle_id, r.title, r.bundle_sha]), [[a, null, sha("a three")], [b, null, sha("b one")]]);
-  assert.deepEqual(bundles.map((r) => r.title), [rc.bundleInfo(a).title, rc.bundleInfo(b).title], "R34's title");
-  assert.deepEqual(bundles.map((r) => r.bundle_sha), [rc.head(a).bundleSha, rc.head(b).bundleSha], "R41's bundleSha");
+  assert.deepEqual(bundles.map((r) => r.title), [present(rc.bundleInfo(a)).title, present(rc.bundleInfo(b)).title], "R34's title");
+  assert.deepEqual(bundles.map((r) => r.bundle_sha), [present(rc.head(a)).bundleSha, present(rc.head(b)).bundleSha], "R41's bundleSha");
   assert.deepEqual(calls.filter((x) => x.c.bundleId === a).map((x) => x.answer.bundleSha), [sha("a one é\r\n"), sha("a two"), sha("a three")],
                    "bundle_sha moves with each commit's bundle.md");
   /* the whole read, every column, against what the commits were given and answered */
@@ -2499,6 +2779,7 @@ test("R37 (N484): the columns corpus-export reads hold what R37 states, bundles'
   assert.deepEqual(got, exportExpected(calls));
   /* the points the derivation turns on, stated outright */
   const [ga, gb] = got;
+  assert.ok(ga && gb);
   assert.deepEqual([ga.object_type, ga.current_state, ga.row_version, ga.created, ga.last_updated],
                    ["information", "verified", 3, "2026-03-01T00:00:00Z", "2026-03-02T00:00:00Z"], "state and last_updated kept when a commit gives none");
   assert.deepEqual([gb.current_state, gb.created, gb.last_updated, gb.row_version], ["", "2026-03-05T00:00:00Z", "2026-03-05T00:00:00Z", 1],
@@ -2510,12 +2791,13 @@ test("R37 (N484): the columns corpus-export reads hold what R37 states, bundles'
   assert.deepEqual(ga.snapshots.map((h) => [h.snap_key, h.path, h.created]), [["M3", "bundle.md", "2026-03-02T00:00:00Z"],
     ["M3", "c.pdf", "2026-03-02T00:00:00Z"], ["Z2", "bundle.md", "2026-03-02T00:00:00Z"], ["Z2", "c.pdf", "2026-03-02T00:00:00Z"],
     ["Z2", "notes/n.md", "2026-03-02T00:00:00Z"]], "history: each replaced file under the replacing commit's key and time");
-  assert.deepEqual(ga.snapshots.find((h) => h.snap_key === "Z2" && h.path === "c.pdf").sha256, "e".repeat(64), "a blob's snapshot keeps its digest");
+  assert.deepEqual(ga.snapshots.find((h) => h.snap_key === "Z2" && h.path === "c.pdf")?.sha256, "e".repeat(64), "a blob's snapshot keeps its digest");
   assert.deepEqual(rows(s, `SELECT path, sha256, bytes, blob_sha, (content IS NOT NULL) AS inline FROM files WHERE bundle_id=? ORDER BY path`, a)
     .map((r) => ({ ...r })), ga.files, "the read is the export's text");
   /* the types the reads rely on */
-  const cols = (t) => Object.fromEntries(rows(s, `PRAGMA table_info(${t})`).map((r) => [r.name, r]));
-  assert.deepEqual([cols("bundles").title.type, cols("bundles").title.notnull, cols("bundles").bundle_sha.type, cols("bundles").bundle_sha.notnull],
+  /** @param {string} t */
+  const cols = (t) => Object.fromEntries(rows(s, `PRAGMA table_info(${t})`).map((r) => [String(r.name), r]));
+  assert.deepEqual([cols("bundles").title?.type, cols("bundles").title?.notnull, cols("bundles").bundle_sha?.type, cols("bundles").bundle_sha?.notnull],
                    ["TEXT", 0, "TEXT", 1]);
 });
 
@@ -2552,7 +2834,7 @@ test("R37 (N484): negative control: a read column that held anything but what R3
   s.db.exec("SAVEPOINT reorder");
   const entries = rows(s, `SELECT * FROM manifest WHERE bundle_id=? ORDER BY rowid`, a).map((r) => ({ ...r }));
   s.sql.exec(`DELETE FROM manifest WHERE bundle_id=?`, a);
-  for (const e of [entries[0], entries[2], entries[1]])
+  for (const e of [present(entries[0]), present(entries[2]), present(entries[1])])
     s.sql.exec(`INSERT INTO manifest (${Object.keys(e).join(",")}) VALUES (${Object.keys(e).map(() => "?").join(",")})`, ...Object.values(e));
   assert.notDeepEqual(exportRead(s), want, "entries recorded out of write order are caught");
   s.db.exec("ROLLBACK TO reorder"); s.db.exec("RELEASE reorder");
@@ -2561,10 +2843,13 @@ test("R37 (N484): negative control: a read column that held anything but what R3
 
 /* ---- T24 layer 2: R75 `recordOpaqueId`, its rows C-59.7–C-59.9 (N503, K1151) ---- */
 
+/** @param {TestStorage} s */
 const ledger = (s) => rows(s, `SELECT id, source FROM minted_ids ORDER BY rowid`).map((r) => [r.id, r.source]);
 const OPAQUE_ROWS = { OPAQUE_ID_MALFORMED: "C-59.7", OPAQUE_ID_SPENT: "C-59.8", OPAQUE_ID_NO_TRANSACTION: "C-59.9" };
 /* A refusal of R75 as its row words it: the code, the row's check and translation, a detail, and the id when it names one. */
+/** @param {{ok: true, id: string} | Refusal} r @param {"OPAQUE_ID_MALFORMED" | "OPAQUE_ID_SPENT" | "OPAQUE_ID_NO_TRANSACTION"} code @param {string} [id] */
 function opaqueRefusal(r, code, id) {
+  assert.equal(r.ok, false);
   assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, code, code, OPAQUE_ROWS[code], RECORD_CORE_CHECKS[code].translation], code);
   assert.equal(typeof r.detail, "string");
   if (id !== undefined) { assert.equal(r.id, id, `${code} names the id`); assert.ok(r.detail.includes(id)); }
@@ -2572,13 +2857,14 @@ function opaqueRefusal(r, code, id) {
 }
 
 test("R75: OPAQUE_ID_MALFORMED (C-59.7), OPAQUE_ID_SPENT (C-59.8) and OPAQUE_ID_NO_TRANSACTION (C-59.9) are this module's rows, each where naming recordOpaqueId's region", () => {
-  for (const [code, check] of Object.entries(OPAQUE_ROWS)) {
+  for (const code of /** @type {const} */ (["OPAQUE_ID_MALFORMED", "OPAQUE_ID_SPENT", "OPAQUE_ID_NO_TRANSACTION"])) {
+    const check = OPAQUE_ROWS[code];
     const row = RECORD_CORE_CHECKS[code];
     assert.deepEqual([row.check, row.where], [check, "src/record-core/index.mjs recordOpaqueId > is-opaque-id-refused"], code);
     assert.ok(typeof row.translation === "string" && row.translation.length > 40 && !/C-59|OPAQUE_ID/.test(row.translation), `${code}: a member's sentence`);
     assert.ok(Object.isFrozen(row));
   }
-  for (const code of ["OPAQUE_ID_MALFORMED", "OPAQUE_ID_NO_TRANSACTION"]) assert.ok(RECORD_CORE_CHECKS[code].translation.endsWith(BUILD_FAULT), `${code} is a build fault`);
+  for (const code of /** @type {const} */ (["OPAQUE_ID_MALFORMED", "OPAQUE_ID_NO_TRANSACTION"])) assert.ok(RECORD_CORE_CHECKS[code].translation.endsWith(BUILD_FAULT), `${code} is a build fault`);
   assert.ok(!RECORD_CORE_CHECKS.OPAQUE_ID_SPENT.translation.includes(BUILD_FAULT), "a spent id is not a build fault: a retry gives a new one");
   const checks = Object.values(RECORD_CORE_CHECKS).map((r) => r.check);
   assert.equal(new Set(checks).size, checks.length, "no number is held twice");
@@ -2595,6 +2881,7 @@ test("R75 R6 R8: recordOpaqueId records a chosen id inside the caller's transact
   assert.deepEqual(got.answers, chosen.map((id) => ({ ok: true, id })));
   assert.deepEqual(ledger(s), chosen.map((id) => [id, "chosen"]), "in the opaque-id ledger, as chosen");
   /* R6: a draw that lands on a recorded id draws again, without asking the caller's taken() for it */
+  /** @type {string[]} */
   const asked = [];
   assert.equal(draws([42, 44], () => rc.mintOpaqueId("NOTE", "2026", "", (id) => { asked.push(id); return false; })), "NOTE-2026-0044");
   assert.deepEqual(asked, ["NOTE-2026-0044"]);
@@ -2647,7 +2934,7 @@ test("R75: each refusal records nothing: OPAQUE_ID_MALFORMED, OPAQUE_ID_SPENT fo
   s.sql.exec(`INSERT INTO notices VALUES ('NOTE-2026-0700')`);
   s.sql.exec(`INSERT INTO seq (scope,next) VALUES ('CASE-2025', 3)`);
   rc.seedMintLedger([["NOTE", "notices", "id"]]);                        /* seeded: a live row, and the counter's range */
-  const drawn = draws([7], () => rc.mintOpaqueId("CASE", "2026", "", () => false));
+  const drawn = present(draws([7], () => rc.mintOpaqueId("CASE", "2026", "", () => false)));
   rc.transact(() => rc.recordOpaqueId("NOTE-2026-0800"));
   const held = ledger(s);
   assert.deepEqual(held.map(([, src]) => src).sort(), ["chosen", "counter", "counter", "live", "mint"]);
@@ -2662,7 +2949,9 @@ test("R75: each refusal records nothing: OPAQUE_ID_MALFORMED, OPAQUE_ID_SPENT fo
     return { ok: true };
   });
   assert.deepEqual(dump(s), before, "every refusal recorded nothing, though its transaction committed");
-  assert.deepEqual(rc.transact(() => rc.recordOpaqueId("NOTE-2026-0700")).code, "OPAQUE_ID_SPENT", "answered from a transact, it rolls the caller back");
+  const spent = rc.transact(() => rc.recordOpaqueId("NOTE-2026-0700"));
+  assert.ok("code" in spent);
+  assert.deepEqual(spent.code, "OPAQUE_ID_SPENT", "answered from a transact, it rolls the caller back");
   /* the control: the same ids not yet spent are recorded, so the refusals above were the ledger's, not the call's */
   rc.transact(() => { for (const id of ["NOTE-2026-0701", "CASE-2025-0003"]) assert.equal(rc.recordOpaqueId(id).ok, true, id); return { ok: true }; });
   /* outside any transaction, whatever the id: refused, nothing recorded */
@@ -2670,9 +2959,10 @@ test("R75: each refusal records nothing: OPAQUE_ID_MALFORMED, OPAQUE_ID_SPENT fo
   for (const id of ["NOTE-2026-0900", "NOTE-2026-0800"]) opaqueRefusal(rc.recordOpaqueId(id), "OPAQUE_ID_NO_TRANSACTION", id);
   opaqueRefusal(rc.recordOpaqueId(""), "OPAQUE_ID_MALFORMED");
   /* a held afterCommit call runs after its transaction committed: outside it, so refused too (R66) */
-  let late;
-  rc.transact(() => { rc.afterCommit(() => { late = rc.recordOpaqueId("NOTE-2026-0901"); }); return { ok: true }; });
-  opaqueRefusal(late, "OPAQUE_ID_NO_TRANSACTION", "NOTE-2026-0901");
+  /** @type {Array<{ok: true, id: string} | Refusal>} */
+  const late = [];
+  rc.transact(() => { rc.afterCommit(() => { late.push(rc.recordOpaqueId("NOTE-2026-0901")); }); return { ok: true }; });
+  opaqueRefusal(present(late[0]), "OPAQUE_ID_NO_TRANSACTION", "NOTE-2026-0901");
   assert.deepEqual(dump(s), outside, "nothing recorded outside a transaction");
   assert.equal(draws([900], () => rc.mintOpaqueId("NOTE", "2026", "", () => false)), "NOTE-2026-0900", "a refused id is still free to draw");
 });
@@ -2680,25 +2970,26 @@ test("R75: each refusal records nothing: OPAQUE_ID_MALFORMED, OPAQUE_ID_SPENT fo
 test("R75: recordOpaqueId never throws; a ledger it cannot read or write answers OPAQUE_ID_SPENT and records nothing (fail closed)", () => {
   /* a store with no ledger table */
   const bare = recordOf({ storage: storage({ schema: false }) });
-  let r;
-  assert.doesNotThrow(() => { r = bare.transact(() => bare.recordOpaqueId("NOTE-2026-0001")); });
-  opaqueRefusal(r, "OPAQUE_ID_SPENT", "NOTE-2026-0001");
+  /** @type {Array<{ok: true, id: string} | Refusal>} */
+  const answered = [];
+  assert.doesNotThrow(() => { answered.push(bare.transact(() => bare.recordOpaqueId("NOTE-2026-0001"))); });
+  opaqueRefusal(present(answered.at(-1)), "OPAQUE_ID_SPENT", "NOTE-2026-0001");
   /* a store whose every read fails */
   const broken = recordOf({ storage: { sql: { exec() { throw new Error("no"); } }, transactionSync: (f) => f() } });
-  assert.doesNotThrow(() => { r = broken.transact(() => broken.recordOpaqueId("NOTE-2026-0002")); });
-  opaqueRefusal(r, "OPAQUE_ID_SPENT", "NOTE-2026-0002");
+  assert.doesNotThrow(() => { answered.push(broken.transact(() => broken.recordOpaqueId("NOTE-2026-0002"))); });
+  opaqueRefusal(present(answered.at(-1)), "OPAQUE_ID_SPENT", "NOTE-2026-0002");
   /* a ledger that reads but cannot be written: spent, never a throw, nothing recorded */
   const { s, rc } = fresh();
   rc.transact(() => rc.recordOpaqueId("NOTE-2026-0003"));
   const exec = s.sql.exec;
   s.sql.exec = (q, ...a) => (/^INSERT/.test(q) ? (() => { throw new Error("SQLITE_FULL"); })() : exec(q, ...a));
   const before = dump(s);
-  assert.doesNotThrow(() => { r = rc.transact(() => rc.recordOpaqueId("NOTE-2026-0004")); });
+  assert.doesNotThrow(() => { answered.push(rc.transact(() => rc.recordOpaqueId("NOTE-2026-0004"))); });
   s.sql.exec = exec;
-  opaqueRefusal(r, "OPAQUE_ID_SPENT", "NOTE-2026-0004");
+  opaqueRefusal(present(answered.at(-1)), "OPAQUE_ID_SPENT", "NOTE-2026-0004");
   assert.deepEqual(dump(s), before);
   /* hostile input */
   const hostile = new Proxy({}, { get() { throw new Error("get"); } });
-  assert.doesNotThrow(() => { r = rc.transact(() => rc.recordOpaqueId(hostile)); });
-  opaqueRefusal(r, "OPAQUE_ID_MALFORMED");
+  assert.doesNotThrow(() => { answered.push(rc.transact(() => rc.recordOpaqueId(hostile))); });
+  opaqueRefusal(present(answered.at(-1)), "OPAQUE_ID_MALFORMED");
 });

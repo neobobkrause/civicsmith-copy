@@ -6,13 +6,24 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { recordOf, SETTING_UNREADABLE } from "../../../src/record-core/index.mjs";
 import { storage } from "./storage.mjs";
+/** @import { Row } from "../../../src/record-core/index.mjs" */
+/** @import { TestStorage } from "./storage.mjs" */
 
 const fresh = () => { const s = storage(); const rc = recordOf({ storage: s }); rc.migrate(); return { s, rc }; };
+/** @param {TestStorage} s @param {string} q @param {...unknown} a @returns {Row[]} */
 const rows = (s, q, ...a) => [...s.sql.exec(q, ...a)];
-const dump = (s) => Object.fromEntries(
-  rows(s, `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
-    .map((r) => [r.name, JSON.stringify(rows(s, `SELECT * FROM ${r.name} ORDER BY rowid`))]));
+/** Every table's rows, as text, by table. @param {TestStorage} s @returns {{[table: string]: string}} */
+const dump = (s) => {
+  /** @type {{[table: string]: string}} */
+  const out = {};
+  for (const r of rows(s, `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)) {
+    const name = String(r.name);
+    out[name] = JSON.stringify(rows(s, `SELECT * FROM ${name} ORDER BY rowid`));
+  }
+  return out;
+};
 /* A row as a store could hold it without `setSetting`: written before R25's writer, or by hand. */
+/** @param {TestStorage} s @param {string} name @param {string} value */
 const raw = (s, name, value) => s.sql.exec(`INSERT INTO settings (name,value,set_by,set_at) VALUES (?,?,?,?)`, name, value, "hand", "2026-01-01T00:00:00Z");
 const STRICT = { strict: true };
 
@@ -80,6 +91,8 @@ test("R83 R25: without {strict: true} getSetting answers as R25 states, an unrea
   const { s, rc } = fresh();
   raw(s, "bad", "not json");
   for (const [i, v] of VALUES.entries()) rc.setSetting(`v${i}`, v, "admin");
+  /* options of every kind but exactly `{strict: true}`, primitives among them */
+  /** @type {Array<{} | null | undefined>} */
   const notStrict = [undefined, null, {}, { strict: false }, { strict: 1 }, { strict: "true" }, { strict: [true] }, true, "strict", 1];
   for (const o of notStrict) {
     assert.equal(rc.getSetting("bad", o), null, `options ${JSON.stringify(o)}: the unreadable value reads null, as today`);
