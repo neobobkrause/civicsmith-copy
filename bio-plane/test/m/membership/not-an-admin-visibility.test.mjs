@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { notAnAdmin, MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+/** @import { SqlBinding, SqlRow } from "../../../src/membership/index.mjs" */
 
 const FIELDS = ["by", "check", "code", "detail", "ok", "reason", "translation"];
 const ROW = MEMBERSHIP_CHECKS.NOT_AN_ADMIN;
@@ -13,6 +14,12 @@ const MARK = "\u0001act\u0001";
 const [HEAD, TAIL] = notAnAdmin(null, MARK).detail.split(MARK);
 
 /* A refusal answered through R84: its exact fields, its row, and the helper's own sentence around the act's phrase. */
+/**
+ * @param {{readonly ok?: unknown, readonly reason?: unknown, readonly code?: unknown, readonly check?: unknown,
+ *          readonly translation?: unknown, readonly by?: unknown, readonly detail: string}} r
+ * @param {unknown} by
+ * @param {string} label
+ */
 function throughNotAnAdmin(r, by, label) {
   assert.deepEqual(Object.keys(r).sort(), FIELDS, `${label}: exactly R84's fields`);
   assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation, r.by],
@@ -26,6 +33,7 @@ function throughNotAnAdmin(r, by, label) {
 
 /* Every table an administrator's act could write, read whole. */
 const TABLES = ["members", "admin_votes", "hosting_access"];
+/** @param {{rows(query: string, ...bindings: SqlBinding[]): SqlRow[]}} w */
 const snapshot = (w) => Object.fromEntries(TABLES.map((t) => [t, w.rows(`SELECT * FROM ${t}`)]));
 
 test("R85 visibilityOf: the current setting, discoverable or hidden, hidden when none is recorded; asks no viewer, writes nothing, never refuses or throws", async () => {
@@ -36,7 +44,7 @@ test("R85 visibilityOf: the current setting, discoverable or hidden, hidden when
   assert.equal(w.m.projectClaimOwner({ projectId: "P-SET", memberId: "ann" }).ok, true);
   assert.equal(w.m.visibilityOf("P-NONE"), "hidden", "none recorded reads hidden");
   assert.equal(w.m.visibilityOf("P-SET"), "hidden", "an owned project with no record reads hidden");
-  const set = (setting) => w.m.projectVisibilitySet({ projectId: "P-SET", setting, by: "ann", viewer: V("ann") });
+  const set = /** @param {unknown} setting */ (setting) => w.m.projectVisibilitySet({ projectId: "P-SET", setting, by: "ann", viewer: V("ann") });
   assert.equal(set("discoverable").ok, true);
   assert.equal(w.m.visibilityOf("P-SET"), "discoverable", "the latest record");
   assert.equal(w.m.sight("P-SET", V("bob")), "existence", "the setting R44 answers EXISTENCE by");

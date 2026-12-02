@@ -8,19 +8,31 @@ import { world, V, sqlOver } from "./fixture.mjs";
 import { Membership, MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 
+/** What a password setter is handed: the member's role and the password. */
+/** @typedef {{role: unknown, password: unknown}} SetterCall */
+/** A password setter as this file stands one in: an async function, or one that throws. */
+/** @typedef {(a: SetterCall) => Promise<unknown>} Setter */
+
+/** An answer read field by field: any object. */
+/** @param {unknown} v @returns {v is Readonly<Record<string, unknown>>} */
+const isFields = (v) => typeof v === "object" && v !== null;
+
 /* An invitation for `ann`, issued in a group with two administrators. */
+/** @param {((w: object) => unknown) | undefined} [setter] */
 async function invited(setter = undefined) {
   const w = world({ omit: ["setter"] });
+  /** @type {SetterCall[]} */
   const calls = [];
+  /** @type {Setter} */
   let behave = async (a) => ({ ok: true, role: a.role });
   if (setter !== undefined) setter(w);
-  else assert.deepEqual(w.m.registerPasswordSetter(async (a) => { calls.push(a); return behave(a); }),
+  else assert.deepEqual(w.m.registerPasswordSetter(/** @param {SetterCall} a */ async (a) => { calls.push(a); return behave(a); }),
     { ok: true, module: "credentials" });
   await w.group();
   calls.length = 0;
   const add = await w.m.memberAdd({ memberId: "ann", cover: "cover of ann", by: "admin" });
   assert.equal(add.ok, true);
-  return { w, invite: add.invite, calls, set: (fn) => { behave = fn; } };
+  return { w, invite: add.invite, calls, set: /** @param {Setter} fn */ (fn) => { behave = fn; } };
 }
 
 test("R95 R16 enroll sets the password through the registered setter, inside its act, and membership keeps none", async () => {
@@ -32,7 +44,7 @@ test("R95 R16 enroll sets the password through the registered setter, inside its
     "membership holds no credential table");
   assert.deepEqual(w.rows(`SELECT * FROM members WHERE member_id='ann'`).map((r) => Object.values(r).includes("ann-passphrase-x")),
     [false], "and no password in its own rows");
-  assert.equal(w.m.memberFacts("ann").status, "active");
+  assert.equal(w.m.memberFacts("ann")?.status, "active");
 });
 
 test("R95 a setter that throws or answers ok:false is ENROL_NOT_RECORDED, C-96.18: nothing written, the invitation still live", async () => {
@@ -69,11 +81,13 @@ test("R95 with no setter registered, enroll is ENROL_NOT_RECORDED before any wri
 test("R95 R16 every refusal enroll answers before the write calls no setter", async () => {
   const { w, invite, calls } = await invited();
   await w.enrol("bob");
-  for (const [args, reason] of [[{ invite: "f".repeat(32), handle: "ann", password: "long-enough-pw" }, "NO_SUCH_INVITATION"],
+  /** @type {[{invite: string, handle: string, password: string}, string][]} */
+  const cases = [[{ invite: "f".repeat(32), handle: "ann", password: "long-enough-pw" }, "NO_SUCH_INVITATION"],
                                 [{ invite, handle: "", password: "long-enough-pw" }, "NO_HANDLE"],
                                 [{ invite, handle: "Ann!", password: "long-enough-pw" }, "BAD_HANDLE"],
                                 [{ invite, handle: "bob", password: "long-enough-pw" }, "HANDLE_TAKEN"],
-                                [{ invite, handle: "ann", password: "short" }, "PASSWORD_TOO_SHORT"]]) {
+                                [{ invite, handle: "ann", password: "short" }, "PASSWORD_TOO_SHORT"]];
+  for (const [args, reason] of cases) {
     const before = calls.length;
     assert.equal((await w.m.enroll(args)).reason, reason);
     assert.equal(calls.length, before, `${reason}: no setter call`);
@@ -133,6 +147,7 @@ test("R115 migrate on a host whose record-core has made no bundles table creates
 
 test("R12 R57 the audit reports a member held under the reserved id, never renames it, and registers once", async () => {
   const w = world();
+  /** @type {{module: string, key: string, finding: (...args: unknown[]) => unknown}[]} */
   const found = [];
   w.core.registerAuditFinding = (module, key, finding) => { found.push({ module, key, finding }); return { ok: true }; };
   w.m.migrate();
@@ -145,7 +160,9 @@ test("R12 R57 the audit reports a member held under the reserved id, never renam
   /* an instance that enrolled `admin` before the reservation */
   w.sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, created, updated)
               VALUES ('admin', 'old', 'oldadmin', 'member', 'active', 't', 't')`);
-  const held = finding({ bundles: [] });
+  const answer = finding({ bundles: [] });
+  /* the finding is stated as answering `unknown`; its fields are read where it answers an object */
+  const held = isFields(answer) ? answer : {};
   assert.deepEqual([held.held, held.role, held.status, held.check], [true, "member", "active", "C-55.1"]);
   assert.ok(hasWord("membership.says.member_enrolled_under"), "the key is held by setup-words");
   assert.equal(held.says, word("membership.says.member_enrolled_under", { id: "admin", role: "member", status: "active" }),

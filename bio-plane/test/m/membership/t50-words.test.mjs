@@ -19,7 +19,16 @@ import { rowKey, rowWord, keyed } from "../../../src/member-roster/words.mjs";
 const HELD = [...WORD_KEYS, ...MEMBER_WORD_KEYS];
 const TABLES = Object.fromEntries(Object.entries(membership).filter(([name]) => /_CHECKS$/.test(name)));
 /* a key's words as the list gives them, placeholders in place */
+/** @param {string} key */
 const raw = (key) => WORD_ROWS.find((r) => r[0] === key)[1];
+/* the same words where a string method is called on them: a value that is not a string throws a TypeError there, as
+   the method call on it would */
+/** @param {string} key @param {string} method @returns {string} */
+const rawText = (key, method) => {
+  const en = raw(key);
+  if (typeof en !== "string") throw new TypeError(`Cannot read properties of ${en} (reading '${method}')`);
+  return en;
+};
 const reads = async () => JSON.parse(await readFile(
   new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")).modules.membership;
 
@@ -29,7 +38,7 @@ test("R151 every key the module reads is held by setup-words (hasWord), each onc
   assert.ok(new Set(HELD).size >= 60, String(new Set(HELD).size));
   for (const key of WORD_KEYS) {
     assert.equal(hasWord(key), true, key);
-    assert.match(word(key, Object.fromEntries((raw(key).match(/\{(\w+)\}/g) ?? []).map((p) => [p.slice(1, -1), "x"]))), /\S/, key);
+    assert.match(word(key, Object.fromEntries((rawText(key, "match").match(/\{(\w+)\}/g) ?? []).map(/** @param {string} p */ (p) => [p.slice(1, -1), "x"]))), /\S/, key);
   }
   /* control: a key the list lacks is not held, and word() refuses it */
   assert.equal(hasWord("refusal.NO_SUCH_CODE_AT_ALL"), false);
@@ -70,12 +79,13 @@ test("R151 every refusal row's translation is the words of its key (refusal.<COD
   /* control: keyed() fills exactly the names asked, and word() refuses a placeholder without its value */
   assert.equal(keyed("handle.refused.paused", ["minutes"]), raw("handle.refused.paused"));
   assert.throws(() => word("handle.refused.paused"), /WORD_VAR_MISSING/);
-  assert.equal(word("handle.refused.paused", { minutes: 4 }), raw("handle.refused.paused").replace("{minutes}", "4"));
+  assert.equal(word("handle.refused.paused", { minutes: 4 }), rawText("handle.refused.paused", "replace").replace("{minutes}", "4"));
 });
 
 test("R151 over fixtures, what the module answers equals word(key, vars): the refusals at their sites, the notices, the remedies, the owner arithmetic and the handle check's words", async () => {
   const w = await world().group("ann");
   /* a refusal at its site carries its row's words */
+  /** @type {[Readonly<Record<string, unknown>> | null, string][]} */
   const refused = [
     [notAnAdmin("ann", "x"), "NOT_AN_ADMIN"], [noSuchMember("nobody"), "NO_SUCH_MEMBER"],
     [notTheOwner("ann", "P"), "PROJECT_ACT_NOT_THE_OWNER"], [listenerRefusal([], "", null), "LISTENER_MALFORMED"],
@@ -91,17 +101,19 @@ test("R151 over fixtures, what the module answers equals word(key, vars): the re
     })(), "LAST_ADMIN"],
   ];
   for (const [r, code] of refused) {
+    if (r === null) throw new TypeError("Cannot read properties of null (reading 'code')");
     assert.equal(r.code ?? r.reason, code);
-    assert.equal(r.translation, word(`refusal.${code}`, Object.fromEntries((raw(`refusal.${code}`).match(/\{(\w+)\}/g) ?? [])
-      .map((p) => [p.slice(1, -1), p]))), code);
+    assert.equal(r.translation, word(`refusal.${code}`, Object.fromEntries((rawText(`refusal.${code}`, "match").match(/\{(\w+)\}/g) ?? [])
+      .map(/** @param {string} p */ (p) => [p.slice(1, -1), p]))), code);
   }
   /* a remedy is a key's words, and the message is the row's words, a space, then the remedy */
   const remedy = word("membership.remedy.active_administrator_group");
   w.project("PROJ-1");
   w.m.projectClaimOwner({ projectId: "PROJ-1", memberId: "ann" });
   const rescue = w.m.rescueRefusal("PROJ-1", "ann");
-  assert.equal(rescue.remedy, remedy);
-  assert.equal(rescue.message, `${word("refusal.NOT_AN_ADMIN")} ${remedy}`);
+  if (rescue === null) throw new TypeError("Cannot read properties of null (reading 'remedy')");
+  assert.equal(("remedy" in rescue ? rescue.remedy : undefined), remedy);
+  assert.equal(("message" in rescue ? rescue.message : undefined), `${word("refusal.NOT_AN_ADMIN")} ${remedy}`);
   const confirm = w.m.expertiseConfirm({ memberId: "ann", label: "CPA", by: "ann" });
   assert.equal(confirm.remedy, word("membership.remedy.active_administrator_group_confirm"));
   /* the court statement and the door warning */

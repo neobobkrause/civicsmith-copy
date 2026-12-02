@@ -11,17 +11,24 @@ import { world, V } from "./fixture.mjs";
 import { notTheOwner, notAnAdmin, Membership, MEMBERSHIP_CHECKS, PROJECT_AUTHORITY_CHECKS }
   from "../../../src/membership/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+/** @import { SqlBinding, SqlRow } from "../../../src/membership/index.mjs" */
 
 const wordsJson = async () =>
   JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")).words;
 
 /* Every table's rows, so an answer that must write nothing is held to it. */
+/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[]}} w @param {unknown[]} [skip] */
 const snapshot = (w, skip = []) => Object.fromEntries(
   w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`).map((r) => r.name)
     .filter((t) => !skip.includes(t)).map((t) => [t, JSON.stringify(w.rows(`SELECT * FROM ${t}`))]));
 
 /* A change of handle made before R124 was retired (T46): the member's handle moved and the history row it appended. No
    act of the module makes one any longer (R129), so a test that needs an earlier handle writes what such a change left. */
+/**
+ * @param {{row(q: string, ...a: SqlBinding[]): SqlRow | null, sql: {exec(query: string, ...bindings: SqlBinding[]): unknown}}} w
+ * @param {string} memberId
+ * @param {string} to
+ */
 function earlierHandle(w, memberId, to) {
   const from = w.row(`SELECT handle FROM members WHERE member_id=?`, memberId).handle;
   const at = new Date().toISOString();
@@ -30,9 +37,10 @@ function earlierHandle(w, memberId, to) {
 }
 
 /* A group: the founder, `second` (an administrator), ann and bob active; `inv` an invitation not yet used. */
+/** @param {{guard?: (query: unknown) => unknown, omitGuard?: boolean}} [options] */
 async function handleWorld({ guard = () => null, omitGuard = false } = {}) {
   const w = await world().group("ann", "bob");
-  if (!omitGuard) assert.equal(w.m.registerHandleGuard("publication", (a) => guard(a)).ok, true);
+  if (!omitGuard) assert.equal(w.m.registerHandleGuard("publication", /** @param {unknown} a */ (a) => guard(a)).ok, true);
   const inv = await w.m.memberAdd({ memberId: "cal", cover: "cover of cal", by: "admin" });
   w.inv = inv.invite;
   return w;

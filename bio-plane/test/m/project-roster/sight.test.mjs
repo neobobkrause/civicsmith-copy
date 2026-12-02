@@ -5,6 +5,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { noSuchProject } from "../../../src/membership/index.mjs";
+/** @import { ProjectRoster } from "../../../src/project-roster/index.mjs" */
+
+/**
+ * A read of an absent value: a TypeError, as a member read of null or undefined throws (`(x) ?? absent()`).
+ * @returns {never}
+ */
+const absent = () => { throw new TypeError("Cannot read properties of null or undefined"); };
 
 /* H hidden, D discoverable, both owned by ann; bob invited to H; cal outside both */
 async function sightWorld() {
@@ -16,6 +23,12 @@ async function sightWorld() {
   w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ann", viewer: V("ann") });
   return w;
 }
+/**
+ * @param {{r: ProjectRoster}} w
+ * @param {string} projectId
+ * @param {string} [by]
+ * @param {string} [viewer]
+ */
 const acts = (w, projectId, by = "cal", viewer = V("cal")) => ({
   projectOwnerAdd: w.r.projectOwnerAdd({ projectId, handle: "bob", by, viewer }),
   projectOwnerRemove: w.r.projectOwnerRemove({ projectId, handle: "ann", by, reason: "r", viewer }),
@@ -31,7 +44,7 @@ test("R19 every act naming a project the caller cannot see answers byte for byte
   const w = await sightWorld();
   for (const id of ["PROJ-NEVER", "PROJ-H"])
     for (const [name, got] of Object.entries(acts(w, id))) assert.deepEqual(got, noSuchProject(id), `${name} ${id}`);
-  const as = (id) => Object.values(acts(w, id)).map((x) => JSON.stringify(x).replaceAll(id, "<id>"));
+  const as = (/** @type {string} */ id) => Object.values(acts(w, id)).map((x) => JSON.stringify(x).replaceAll(id, "<id>"));
   assert.deepEqual(as("PROJ-H"), as("PROJ-NEVER"));
   for (const a of as("PROJ-H")) assert.doesNotMatch(a, /NOT_THE_OWNER|NOT_AN_ADMIN|NOT_VISIBLE|ANSWER_NOT_THE_OWNER/);
   /* an unrecognised viewer sees nothing, and is answered the same (the request and the roster ask who asks first) */
@@ -54,7 +67,7 @@ test("R19 at EXISTENCE every act naming the project answers membership's existen
   const ex = w.m.existenceAct("PROJ-D", V("cal"));
   assert.deepEqual([ex.reason, ex.check, ex.project, ex.name], ["PROJECT_SEEN_NOT_A_PARTICIPANT", "C-70.1", "PROJ-D", "Discoverable D"]);
   for (const [name, got] of Object.entries(acts(w, "PROJ-D"))) {
-    if (name === "projectRequest") { assert.equal(got.ok, true, "asking to join is the one act open at EXISTENCE"); continue; }
+    if (name === "projectRequest") { assert.equal((got ?? absent()).ok, true, "asking to join is the one act open at EXISTENCE"); continue; }
     if (name === "projectParticipants") { assert.deepEqual(got, noSuchProject("PROJ-D"), "a read inside it: absent"); continue; }
     if (name === "projectVisibility") { assert.deepEqual(got, noSuchProject("PROJ-D"), "a read inside it: absent"); continue; }
     assert.deepEqual(got, ex, name);

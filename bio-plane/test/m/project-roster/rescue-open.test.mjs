@@ -4,9 +4,21 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, snapshot } from "./fixture.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 
+/** @param {{projects: {id: string}[]}} a */
 const ids = (a) => a.projects.map((p) => p.id);
+/**
+ * @template {{id: string}} P
+ * @param {{projects: P[]}} a
+ * @param {string} id
+ */
 const row = (a, id) => a.projects.find((p) => p.id === id);
+/**
+ * A read of an absent value: a TypeError, as a member read of null or undefined throws (`(x) ?? absent()`).
+ * @returns {never}
+ */
+const absent = () => { throw new TypeError("Cannot read properties of null or undefined"); };
 
 /* PROJ-A: hidden, its one owner ann revoked (stranded). PROJ-B: hidden, owned by cal, active. PROJ-C: hidden, ownerless
    by creation (a machine's project). PROJ-D: hidden, a member's own project (scope own), its owner eve revoked.
@@ -22,13 +34,13 @@ async function stranded() {
   assert.equal(w.m.projectVisibilitySet({ projectId: "PROJ-E", setting: "discoverable", by: "dee", viewer: V("dee") }).ok, true);
   w.owned("PROJ-F", "fay", ["gus"]);
   assert.equal(w.r.projectOwnerAdd({ projectId: "PROJ-F", handle: "gus", by: "fay", viewer: V("fay") }).ok, true);
-  for (const id of ["ann", "eve", "dee", "fay"]) w.m.memberSet({ memberId: id, status: "revoked", by: "admin" });
+  for (const id of ["ann", "eve", "dee", "fay"]) w.m.memberSet({ memberId: id, status: "revoked", by: ROOT_ADMIN });
   return w;
 }
 
 test("R39 an administrator's list marks a hidden project whose owners are all inactive rescue_open, as a row naming only what her existence of it shows", async () => {
   const w = await stranded();
-  for (const viewer of [V("second"), "admin", V("admin")]) {
+  for (const viewer of [V("second"), "admin", V(ROOT_ADMIN)]) {
     const l = w.r.projectList({ viewer });
     assert.equal(l.ok, true, viewer);
     const a = row(l, "PROJ-A");
@@ -49,9 +61,9 @@ test("R39 control: the mark is false on every other row of an administrator's li
   const w = await stranded();
   const l = w.r.projectList({ viewer: V("second") });
   assert.deepEqual(ids(l), ["PROJ-A", "PROJ-E"], "the stranded hidden one and the discoverable one; no other hidden project");
-  assert.equal(row(l, "PROJ-E").rescue_open, false, "a discoverable project is not hidden, though its owner is gone");
-  assert.equal(row(l, "PROJ-E").stage, "forming", "a row at FULL is R26's whole row");
-  assert.ok(row(l, "PROJ-E").members.length > 0);
+  assert.equal(((row(l, "PROJ-E")) ?? absent()).rescue_open, false, "a discoverable project is not hidden, though its owner is gone");
+  assert.equal(((row(l, "PROJ-E")) ?? absent()).stage, "forming", "a row at FULL is R26's whole row");
+  assert.ok(((row(l, "PROJ-E")) ?? absent()).members.length > 0);
 });
 
 test("R39 control: a hidden project with an active owner, with no owner rows, or of own scope is not marked and is not in the list", async () => {
@@ -74,19 +86,22 @@ test("R39 control: a viewer who is not an administrator reads no rescue_open and
     for (const p of l.projects) assert.equal("rescue_open" in p, false, `${String(viewer)}: ${p.id} carries no rescue_open`);
   }
   assert.deepEqual(ids(w.r.projectList({ viewer: V("bob") })), ["PROJ-A"], "bob's own project only, as before: a member sees no other");
-  assert.equal(row(w.r.projectList({ viewer: V("bob") }), "PROJ-A").stage, "forming");
+  assert.equal(((row(w.r.projectList({ viewer: V("bob") }), "PROJ-A")) ?? absent()).stage, "forming");
   assert.equal(ids(w.r.projectList({ viewer: V("cal") })).includes("PROJ-A"), false, "cal is no participant of the stranded project");
 });
 
 test("R39 the marked rows page with the rest: every project once, in id order, whatever the page size, and a project added between pages is not repeated", async () => {
   const w = await stranded();
   w.owned("PROJ-G", "gus");
-  w.m.memberSet({ memberId: "gus", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "gus", status: "revoked", by: ROOT_ADMIN });
   const all = ids(w.r.projectList({ viewer: V("second") }));
   assert.deepEqual(all, ["PROJ-A", "PROJ-E", "PROJ-F", "PROJ-G"], "F's second owner is revoked now too");
   for (const limit of [1, 2, 3, 4]) {
+    /** @type {string[]} */
     const seen = [];
-    let after = null, pages = 0;
+    /** @type {string | null} */
+    let after = null;
+    let pages = 0;
     do {
       const l = w.r.projectList({ viewer: V("second"), limit, after });
       seen.push(...ids(l));
@@ -101,9 +116,9 @@ test("R39 the marked rows page with the rest: every project once, in id order, w
 test("R39 the mark reads the owners' standing now: reactivating the owner takes the project out of the list, and it writes nothing", async () => {
   const w = await stranded();
   const before = snapshot(w);
-  assert.equal(row(w.r.projectList({ viewer: V("second") }), "PROJ-A").rescue_open, true);
+  assert.equal(((row(w.r.projectList({ viewer: V("second") }), "PROJ-A")) ?? absent()).rescue_open, true);
   assert.equal(snapshot(w), before, "the list wrote nothing");
-  w.m.memberSet({ memberId: "ann", status: "active", by: "admin" });
+  w.m.memberSet({ memberId: "ann", status: "active", by: ROOT_ADMIN });
   assert.equal(row(w.r.projectList({ viewer: V("second") }), "PROJ-A"), undefined);
 });
 
@@ -111,5 +126,5 @@ test("R39 the op answers the same: projectlist through the ops map marks the pro
   const w = await stranded();
   const viaOp = w.ops(`viewer=${encodeURIComponent(V("second"))}&limit=5`).projectlist();
   assert.deepEqual(viaOp, w.r.projectList({ viewer: V("second"), limit: 5 }));
-  assert.equal(row(viaOp, "PROJ-A").rescue_open, true);
+  assert.equal(((row(viaOp, "PROJ-A")) ?? absent()).rescue_open, true);
 });

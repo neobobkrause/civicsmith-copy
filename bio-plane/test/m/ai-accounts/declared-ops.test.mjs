@@ -7,23 +7,48 @@ import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, aiAccountsOps } from "../../../src/ai-accounts/index.mjs";
 import { world } from "./fixture.mjs";
 import { ACCOUNT_KINDS } from "../../../src/ai-accounts/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { AccountOps } from "../../../src/ai-accounts/index.mjs" */
+/**
+ * The fields of a call, by name, as the test gives them.
+ * @typedef {{[field: string]: unknown}} Fields
+ */
+/**
+ * An answer as a test reads it: its members by name.
+ * @typedef {{[member: string]: unknown}} Answer
+ */
+/**
+ * A table entry naming a field by its code, with what else the answer must carry (`end`, or `whyHas` words).
+ * @typedef {{[k: string]: unknown, code: string}} NamedCode
+ */
 /* a group of active members (ann, bob) with the founder as its administrator */
 const mkWorld = async () => { const w = await world().group("ann", "bob"); w.project("PROJ", "ann"); return w; };
+/** @param {{ok?: unknown, code?: unknown, reason?: unknown} | null | undefined} x @param {{ok?: unknown, code?: unknown, reason?: unknown} | null | undefined} y */
 const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+/** @param {URL} url @param {Fields} fields @param {World} env @param {keyof AccountOps} op */
 const asMember = (url, fields, env, op) => aiAccountsOps(env.a, url, { ...fields, member: "ann" }, {})[op]();
 
 /* a refusal names a field by its code (the table; an entry {code, end} also needs the answer to carry that end, and {code, whyHas} its why to hold those words; a refusal may be answered as refused) or, as the default does, by the field as a whole word of its code or detail */
+/** @param {unknown} v */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
-const named = (codes, strict = false) => (answer, field) => {
+/** @param {{[field: string]: Array<string | NamedCode>}} codes @param {boolean} [strict] */
+const named = (codes, strict = false) => (/** @type {Answer | null | undefined} */ answer, /** @type {string} */ field) => {
   if (!answer || typeof answer !== "object") return false;
-  const hit = (c) => (typeof c === "string" ? answer.code === c || answer.reason === c || answer.error === c || answer.refused === c
+  const hit = (/** @type {string | NamedCode} */ c) => (typeof c === "string" ? answer.code === c || answer.reason === c || answer.error === c || answer.refused === c
     : (answer.code === c.code || answer.reason === c.code || answer.refused === c.code)
-      && Object.entries(c).every(([k, v]) => k === "code" || (k === "whyHas" ? [answer.why, answer.detail, answer.findings && JSON.stringify(answer.findings)].filter(Boolean).join(" ").includes(v) : answer[k] === v)));
+      && Object.entries(c).every(([k, v]) => k === "code" || (k === "whyHas" ? [answer.why, answer.detail, answer.findings && JSON.stringify(answer.findings)].filter(Boolean).join(" ").includes(String(v)) : answer[k] === v)));
   if ((codes[field] || []).some(hit)) return true;
   return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
-const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
+/**
+ * @param {keyof AccountOps} op
+ * @param {{[k: string]: string}} [stamps]
+ * @param {(() => Promise<World>) | null} [setup]
+ * @param {((url: URL, fields: Fields, env: World, op: keyof AccountOps) => unknown) | null} [invoke]
+ * @param {((given: Fields, env: World) => Fields) | null} [adapt]
+ */
+const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (/** @type {Fields} */ given) => {
   const env = setup ? await setup() : await (mkWorld());
   const fields = adapt ? adapt(given, env) : given;
   const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });

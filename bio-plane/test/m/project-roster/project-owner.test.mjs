@@ -1,6 +1,6 @@
 /* R27 (T47; K3064, K3069; DEC-201 `projects`): `projectlist` answers each listed project's `owner`, the member who opened
    it (its first author, as the project's own record states: record-core R37's `manifest`, first entry), as
-   `{member, handle}` (the founder's as R29 names her, `{member: "admin", handle, founder: true}`, K3074), or null when that opener is no
+   `{member, handle}` (the founder's as R29 names her, `{member: ROOT_ADMIN, handle, founder: true}`, K3074), or null when that opener is no
    longer an active member or names no member; nothing else about the owner. At the
    interface: membership's acts set up members and participation, manifest entries are the record's, and the list is
    read through `projectList` and its op. */
@@ -8,9 +8,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, realWorld, V, snapshot } from "./fixture.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
+import { OBJECT_TYPES } from "../../../src/record-grammar/index.mjs";
 
 const M = `${MACHINE_CLASS_PREFIX}member`;
+/**
+ * @template O
+ * @param {{projects: {id: string, owner: O}[]}} a
+ */
 const owners = (a) => Object.fromEntries(a.projects.map((p) => [p.id, p.owner]));
+/**
+ * A read of an absent value: a TypeError, as a member read of null or undefined throws (`(x) ?? absent()`).
+ * @returns {never}
+ */
+const absent = () => { throw new TypeError("Cannot read properties of null or undefined"); };
 
 /* ann opened A, bob opened B (each later edited by the other); cal opened C (hidden, only cal in it). */
 async function ownerWorld() {
@@ -35,7 +46,7 @@ test("R27 two projects opened by two members each answer their opener, {member, 
     "PROJ-C": { member: "cal", handle: "cal" },
   });
   /* the same owner whichever viewer reads it */
-  assert.deepEqual(owners(w.r.projectList({ viewer: V("ann") })), { "PROJ-A": all.projects[0].owner, "PROJ-B": all.projects[1].owner });
+  assert.deepEqual(owners(w.r.projectList({ viewer: V("ann") })), { "PROJ-A": ((all.projects[0]) ?? absent()).owner, "PROJ-B": ((all.projects[1]) ?? absent()).owner });
   /* the handle is membership's, as it stands: a member's handle changed shows at once */
   w.sql.exec(`UPDATE members SET handle='bobby' WHERE member_id='bob'`);
   assert.deepEqual(owners(w.r.projectList({ viewer: M }))["PROJ-B"], { member: "bob", handle: "bobby" });
@@ -68,7 +79,7 @@ test("R27 an opener no longer an active member answers null (revoked), and again
   w.sql.exec(`UPDATE members SET status='active' WHERE member_id='bob'`);
   assert.deepEqual(owners(w.r.projectList({ viewer: M }))["PROJ-B"], { member: "bob", handle: "bob" }, "active again");
   /* a member added and not yet enrolled is not active */
-  await w.m.memberAdd({ memberId: "new", cover: "cover of new", role: "member", by: "admin" });
+  await w.m.memberAdd({ memberId: "new", cover: "cover of new", role: "member", by: ROOT_ADMIN });
   w.project("PROJ-N"); w.entry("PROJ-N", "new");
   /* opened by a machine credential, by a name that is no member, by no one named, and never recorded */
   w.project("PROJ-K"); w.entry("PROJ-K", `${MACHINE_CLASS_PREFIX}daemon`);
@@ -80,7 +91,7 @@ test("R27 an opener no longer an active member answers null (revoked), and again
   for (const id of ["PROJ-N", "PROJ-K", "PROJ-G", "PROJ-H", "PROJ-0"]) assert.equal(o[id], null, id);
   /* the founder has no roster row and is answered as the founder, R29's form: `founder: true`, her handle null while
      she holds none (the handle held is held by `founder-handle.test.mjs`) */
-  assert.deepEqual(o["PROJ-F"], { member: "admin", handle: null, founder: true }, "the founder's");
+  assert.deepEqual(o["PROJ-F"], { member: ROOT_ADMIN, handle: null, founder: true }, "the founder's");
   /* the founder only as the FIRST author: a founder's later entry opens nothing */
   w.entry("PROJ-A", "admin");
   assert.deepEqual(owners(w.r.projectList({ viewer: M }))["PROJ-A"], { member: "ann", handle: "ann" });
@@ -116,7 +127,13 @@ test("R27 over the real record-core: the opener is the author of the project's f
   const { m, r, rc } = w;
   await w.claim();
   for (const id of ["ann", "bob"]) await w.enrol(id);
-  const commit = (bundleId, author, at, snapKey) => rc.commit({ bundleId, type: "project", title: bundleId, snapKey,
+  /**
+   * @param {string} bundleId
+   * @param {string} author
+   * @param {string} at
+   * @param {string} snapKey
+   */
+  const commit = (bundleId, author, at, snapKey) => rc.commit({ bundleId, type: OBJECT_TYPES.PROJ, title: bundleId, snapKey,
     author, base: null, files: [], state: "forming", group: "g", created: at, lastUpdated: at, at });
   commit("PROJ-A", "ann", "2026-10-01T00:00:00.000Z", "K1");
   commit("PROJ-B", "bob", "2026-10-01T00:00:00.000Z", "K2");
@@ -129,7 +146,7 @@ test("R27 over the real record-core: the opener is the author of the project's f
   w.founderHandle("foundress");
   assert.deepEqual(owners(r.projectList({ viewer: `${MACHINE_CLASS_PREFIX}admin` })), {
     "PROJ-A": { member: "ann", handle: "ann" }, "PROJ-B": { member: "bob", handle: "bob" },
-    "PROJ-F": { member: "admin", handle: "foundress", founder: true }, "PROJ-K": null });
+    "PROJ-F": { member: ROOT_ADMIN, handle: "foundress", founder: true }, "PROJ-K": null });
   w.sql.exec(`UPDATE members SET status='revoked' WHERE member_id='ann'`);
   assert.equal(owners(r.projectList({ viewer: `${MACHINE_CLASS_PREFIX}admin` }))["PROJ-A"], null, "revoked");
   assert.deepEqual(r.projectList({ viewer: V("bob") }).projects.map((p) => p.id), ["PROJ-B"], "control: A and K unseen");

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { noSuchMember, MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
+/** @import { SqlBinding, SqlRow, ParticipationArgs } from "../../../src/membership/index.mjs" */
 
 async function projectWorld() {
   const w = await world().group("ann", "bob", "cal", "dee");
@@ -11,8 +12,10 @@ async function projectWorld() {
   w.m.projectClaimOwner({ projectId: "PROJ-P", memberId: "ann" });
   return w;
 }
+/** @param {{row(query: string, ...bindings: SqlBinding[]): SqlRow | null}} w @param {SqlBinding} member */
 const row = (w, member) => w.row(`SELECT state, owner, owner_order, invited_by, comment, created, updated
                                    FROM project_participants WHERE project_id='PROJ-P' AND member_id=?`, member);
+/** @param {{rows(query: string, ...bindings: SqlBinding[]): SqlRow[]}} w */
 const all = (w) => JSON.stringify(w.rows(`SELECT * FROM project_participants ORDER BY project_id, member_id`));
 
 test("R118 participationWrite invite: adds the member invited, not an owner, invited_by by, created and updated at; never twice", async () => {
@@ -67,9 +70,11 @@ test("R118 participationWrite rescue: a joined owner next in order, the row adde
 test("R118 participationWrite: false and nothing written for any other kind or a malformed call; never throws", async () => {
   const w = await projectWorld();
   const before = all(w);
-  for (const [kind, args] of [["remove", { projectId: "PROJ-P", memberId: "ann" }], ["join", { projectId: "PROJ-P", memberId: "bob" }],
-                              [null, { projectId: "PROJ-P", memberId: "bob" }], ["invite", {}], ["invite", { projectId: "PROJ-P" }],
-                              ["invite", { projectId: 7, memberId: "bob" }], ["invite", undefined]])
+  /** @type {[unknown, ParticipationArgs | undefined][]} */
+  const cases = [["remove", { projectId: "PROJ-P", memberId: "ann" }], ["join", { projectId: "PROJ-P", memberId: "bob" }],
+                 [null, { projectId: "PROJ-P", memberId: "bob" }], ["invite", {}], ["invite", { projectId: "PROJ-P" }],
+                 ["invite", { projectId: 7, memberId: "bob" }], ["invite", undefined]];
+  for (const [kind, args] of cases)
     assert.equal(w.m.participationWrite(kind, args), false, `${kind} ${JSON.stringify(args)}`);
   assert.equal(w.m.participationWrite("invite", null), false);
   assert.equal(all(w), before);
@@ -82,11 +87,13 @@ test("R119 memberByHandle: {member_id, handle, status} for the exact handle, els
   assert.deepEqual(w.m.memberByHandle("cal"), { member_id: "cal", handle: "cal", status: "revoked" });
   for (const h of ["BOB", " bob", "bo", "zed", "", null, undefined, 7, {}]) assert.equal(w.m.memberByHandle(h), null, String(h));
   /* R32 and R36 resolve through it: an unknown handle is NO_SUCH_HANDLE. */
-  assert.equal(w.m.projectInvite({ projectId: "PROJ-P", handle: "BOB", by: "ann", viewer: V("ann") }).reason, "NO_SUCH_HANDLE");
+  const bad = w.m.projectInvite({ projectId: "PROJ-P", handle: "BOB", by: "ann", viewer: V("ann") });
+  assert.equal("reason" in bad ? bad.reason : undefined, "NO_SUCH_HANDLE");
 });
 
 test("R120 the read contract: the stated tables and columns exist under those names and types, keyed as stated", async () => {
   const w = await projectWorld();
+  /** @type {Readonly<Record<string, Readonly<Record<string, string>>>>} */
   const contract = {
     members: { member_id: "TEXT", handle: "TEXT", status: "TEXT" },
     project_participants: { project_id: "TEXT", member_id: "TEXT", state: "TEXT", owner: "INTEGER", owner_order: "INTEGER",
@@ -132,7 +139,7 @@ test("R121 N793 noSuchMember is the one site of NO_SUCH_MEMBER: its row C-96.47,
 test("R121 N793 every act of this module refusing an unknown member answers through noSuchMember, byte for byte", async () => {
   const w = await world().group("ann");
   await w.enrol("adm2", "admin");
-  const same = (r) => assert.deepEqual(r, noSuchMember("ghost"), JSON.stringify(r));
+  const same = /** @param {unknown} r */ (r) => assert.deepEqual(r, noSuchMember("ghost"), JSON.stringify(r));
   same(w.m.memberPairingSet({ memberId: "ghost", published: true, by: "admin" }));
   same(w.m.expertiseDeclare({ memberId: "ghost", label: "CPA" }));
   same(w.m.expertiseConfirm({ memberId: "ghost", label: "CPA", by: "admin" }));

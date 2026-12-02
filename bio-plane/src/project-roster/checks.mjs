@@ -9,10 +9,26 @@
 
 import { hasWord, word } from "../setup-words/index.mjs";
 
-/* Plan rule 6 (N1116, DEC-258): a row's translation is words.json's `refusal.<CODE>`, read by key through setup-words;
-   `null` while the design lane has not given a code its word (reported, never inline English). */
-const said = (code) => (hasWord(`refusal.${code}`) ? word(`refusal.${code}`) : null);
+/**
+ * Plan rule 6 (N1116, DEC-258): a row's translation is words.json's `refusal.<CODE>`, read by key through setup-words;
+ * `null` while the design lane has not given a code its word (reported, never inline English).
+ * @param {string} code
+ * @returns {string | null}
+ */
+const said = (code) => wordAt(`refusal.${code}`);
 
+/**
+ * The word the list holds for `key`, or null while it holds none.
+ * @param {string} key
+ * @returns {string | null}
+ */
+const wordAt = (key) => (hasWord(key) ? word(key) : null);
+
+/**
+ * @param {string} fn
+ * @param {string} region
+ * @returns {string}
+ */
 const at = (fn, region) => `src/project-roster/index.mjs ${fn} > ${region}`;
 
 export const PROJECT_ROSTER_CHECKS = Object.freeze({
@@ -124,6 +140,6 @@ export const PROJECT_SCOPE_CHECKS = Object.freeze({
   }),
   STAKE_MALFORMED: Object.freeze({
     check: 'C-147.10', where: at("projectStakeSet", "is-project-stake-set"),
-    translation: hasWord('refusal.STAKE_MALFORMED.project') ? word('refusal.STAKE_MALFORMED.project') : null,   /* DEC-303: a project's own sentence */
+    translation: wordAt('refusal.STAKE_MALFORMED.project'),   /* DEC-303: a project's own sentence */
   }),
 });

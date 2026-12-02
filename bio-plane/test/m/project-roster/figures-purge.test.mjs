@@ -11,16 +11,30 @@ import { hiddenBundles, MEMBERSHIP_DECLARED_TABLES } from "../../../src/membersh
 import { recordCoreOps } from "../../../src/record-core/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 import { ProjectRoster, PROJECT_ROSTER_TABLES } from "../../../src/project-roster/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
+/** @import { ProjectRoster as Roster, SqlBinding, SqlCell } from "../../../src/project-roster/index.mjs" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 
 const KEYS = ["projectOwnerVotes"];
+/**
+ * @param {{exec: (q: string, ...args: (SqlBinding | boolean)[]) => Record<string, SqlCell>[]}} sql
+ * @param {{sql: string, args: SqlBinding[]} | null} hid
+ */
 function pinned(sql, hid) {
   const args = hid ? hid.args : [];
   return { projectOwnerVotes: sql.exec(`SELECT count(*) c FROM project_owner_votes${hid
     ? ` WHERE COALESCE(project_id, '') NOT IN ${hid.sql}` : ""}`, ...args)[0].c };
 }
-const hidOf = (viewer) => (viewer === undefined ? null : hiddenBundles(viewer));
+const hidOf = (/** @type {string | undefined} */ viewer) => (viewer === undefined ? null : hiddenBundles(viewer));
 
 /* A owned by ann and bob, one pending owner vote (ann proposing cal); B owned by dee and eve, one pending removal vote */
+/**
+ * @param {Membership} m
+ * @param {Roster} r
+ * @param {(id: string) => unknown} project
+ * @param {(id: string) => unknown} enrol
+ */
 async function build(m, r, project, enrol) {
   for (const id of ["ann", "bob", "cal", "dee", "eve", "zed"]) await enrol(id);
   project("PROJ-A");
@@ -39,10 +53,11 @@ async function build(m, r, project, enrol) {
   assert.equal(r.projectOwnerRemove({ projectId: "PROJ-B", handle: "eve", by: "dee", reason: "r", viewer: V("dee") }).reason,
     "VOTES_SHORT");
 }
+/** @type {[string | undefined, number, string][]} */
 const VIEWERS = [
   [undefined, 2, "a viewer never sent: the direct internal call, counted whole"],
   ["admin", 0, "the founder, neither invited nor joined to either hidden project, sees neither (D54)"],
-  [V("admin"), 0, "the founder's other spelling, the same (D54)"],
+  [V(ROOT_ADMIN), 0, "the founder's other spelling, the same (D54)"],
   [`${MACHINE_CLASS_PREFIX}admin`, 2, "a machine credential sees every bundle"],
   [V("second"), 0, "an active administrator neither invited nor joined to either hidden project sees neither (D54)"],
   [V("ann"), 1, "a member outside B: less B"],
@@ -55,7 +70,7 @@ test("R17 the figure source: its key list, and counts(hid) the owner votes less 
   assert.deepEqual([...ProjectRoster.COUNT_KEYS], KEYS);
   assert.ok(Object.isFrozen(ProjectRoster.COUNT_KEYS));
   const w = await world().group();
-  await build(w.m, w.r, (id) => w.project(id), (id) => w.enrol(id));
+  await build(w.m, w.r, (/** @type {string} */ id) => w.project(id), (/** @type {string} */ id) => w.enrol(id));
   assert.deepEqual(w.r.counts(), { projectOwnerVotes: 2 }, "no hid: whole");
   assert.deepEqual(w.r.counts(null), { projectOwnerVotes: 2 });
   for (const [viewer, want, why] of VIEWERS) {
@@ -69,7 +84,7 @@ test("R17 the figure source: its key list, and counts(hid) the owner votes less 
   assert.deepEqual(w.r.counts(hiddenBundles(V("zed"))), { projectOwnerVotes: 1 });
   /* D54's negative control: the same administrators count A once A is discoverable (FULL), or once added to B */
   w.m.projectVisibilitySet({ projectId: "PROJ-A", setting: "discoverable", by: "ann", viewer: V("ann") });
-  for (const viewer of ["admin", V("admin"), V("second")])
+  for (const viewer of ["admin", V(ROOT_ADMIN), V("second")])
     assert.deepEqual(w.r.counts(hiddenBundles(viewer)), pinned(w.sql, hiddenBundles(viewer)), viewer);
   for (const viewer of ["admin", V("second")]) assert.deepEqual(w.r.counts(hiddenBundles(viewer)), { projectOwnerVotes: 1 }, viewer);
   w.m.projectInvite({ projectId: "PROJ-B", handle: "second", by: "dee", viewer: V("dee") });
@@ -85,9 +100,13 @@ test("R17 a NULL key names no bundle, so hid never drops its row; it writes noth
   db.exec(`CREATE TABLE project_owner_votes (project_id TEXT, kind TEXT NOT NULL, target TEXT NOT NULL,
              voter TEXT NOT NULL, reason TEXT, created TEXT NOT NULL)`);
   const sql = sqlOver(db);
+  /** @type {unknown[][]} */
   const registered = [];
-  const core = { declarePurge() { return undefined; }, registerCounts(...a) { registered.push(a); return { ok: true }; } };
-  const r = new ProjectRoster({ sql, core, membership: {} });
+  const core = { declarePurge() { return undefined; },
+    /** @param {...unknown} a */
+    registerCounts(...a) { registered.push(a); return { ok: true }; } };
+  const r = new ProjectRoster({ sql, core: /** @type {RecordCore} */ (/** @type {unknown} */ (core)),
+    membership: /** @type {Membership} */ (/** @type {unknown} */ ({})) });
   r.migrate();
   r.start();
   assert.deepEqual(registered, [], "registers no figure itself (plane does, under its name)");
@@ -109,14 +128,14 @@ test("R17 registered through record-core R63 under this module's name, it answer
   const { m, r, rc } = w;
   await w.claim();
   await w.enrol("second", "admin");
-  await build(m, r, (id) => w.bundle(id), (id) => w.enrol(id));
+  await build(m, r, (/** @type {string} */ id) => w.bundle(id), (/** @type {string} */ id) => w.enrol(id));
   assert.equal("projectOwnerVotes" in rc.counts(null), false, "not registered by this module itself");
-  assert.deepEqual(rc.registerCounts("project-roster", [...ProjectRoster.COUNT_KEYS], (hid) => r.counts(hid)),
+  assert.deepEqual(rc.registerCounts("project-roster", [...ProjectRoster.COUNT_KEYS], (/** @type {{sql: string, args: SqlBinding[]} | null} */ hid) => r.counts(hid)),
     { ok: true, module: "project-roster", keys: KEYS });
   for (const [viewer, want, why] of VIEWERS) {
     assert.equal(rc.counts(hidOf(viewer)).projectOwnerVotes, want, `R63 ${why}`);
   }
-  assert.equal(rc.registerStatsSource("plane", ({ viewer }) => rc.counts(hidOf(viewer))).ok, true);
+  assert.equal(rc.registerStatsSource("plane", (/** @type {{viewer?: string}} */ { viewer }) => rc.counts(hidOf(viewer))).ok, true);
   for (const [viewer, want, why] of VIEWERS) {
     const s = viewer === undefined ? rc.stats({}) : rc.stats({ viewer });
     assert.equal(s.projectOwnerVotes, want, `op=stats ${why}`);
@@ -146,8 +165,8 @@ test("R18 owner votes, requests, ownership decisions, scope records, approval se
     assert.ok(w.rows(`PRAGMA table_info(${t})`).some((c) => c.name === "project_id"), `${t} is keyed by project`);
   w.r.migrate();
   assert.equal(w.declared.filter((d) => d.module === "project-roster").length, 1, "declared once");
-  const refused = new ProjectRoster({ sql: w.sql, core: { declarePurge: () => ({ ok: false, reason: "TABLE_DECLARED",
-    table: "project_owner_votes" }) }, membership: w.m });
+  const refused = new ProjectRoster({ sql: w.sql, core: /** @type {RecordCore} */ (/** @type {unknown} */ ({
+    declarePurge: () => ({ ok: false, reason: "TABLE_DECLARED", table: "project_owner_votes" }) })), membership: w.m });
   assert.throws(() => refused.migrate(), /refused its purge declaration: TABLE_DECLARED \(project_owner_votes\)/);
 });
 
@@ -173,6 +192,10 @@ test("R18 through the real record-core: a purge clears the project's votes, requ
   }
   await w.enrol("dee");
   for (const id of ["PROJ-A", "PROJ-B"]) r.projectRequest({ projectId: id, by: "dee", viewer: V("dee") });   // a request
+  /**
+   * @param {string} t
+   * @param {string} [where]
+   */
   const count = (t, where = "1=1") => w.row(`SELECT COUNT(*) AS n FROM ${t} WHERE ${where}`).n;
   for (const t of PROJECT_ROSTER_TABLES)
     assert.equal(count(t, "project_id='PROJ-A'"), t === "project_scopes" ? 2 : 1, t);

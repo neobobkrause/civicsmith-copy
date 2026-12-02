@@ -7,16 +7,33 @@ import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { projectRosterOps } from "../../../src/project-roster/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
+import { OBJECT_TYPES } from "../../../src/record-grammar/index.mjs";
+/** @import { Asked, SqlBinding } from "../../../src/project-roster/index.mjs" */
 
+/**
+ * A read of an absent value: a TypeError, as a member read of null or undefined throws (`(x) ?? absent()`).
+ * @returns {never}
+ */
+const absent = () => { throw new TypeError("Cannot read properties of null or undefined"); };
+
+/**
+ * @template {{id: string}} P
+ * @param {{projects: P[]}} a
+ * @param {string} id
+ */
 const row = (a, id) => a.projects.find((p) => p.id === id);
 const NOW = Date.parse("2026-10-21T12:00:00Z");
 
 /* PROJ-1 cites INQ-1 and INQ-2, INQ-3 severed, a non-inquiry, and a target nobody holds; INQ-2 belongs to a hidden project ann
    cannot see. PROJ-2 cites none. PROJ-3 cites INQ-1 only. The reader double answers 1 shared draft for PROJ-1 and PROJ-3. */
+/** @type {Record<string, {count: number, newest: string}>} */
 const SHARED = { "PROJ-1": { count: 1, newest: "2026-10-15T09:00:00Z" }, "PROJ-3": { count: 2, newest: "2026-10-18T09:00:00Z" } };
+/** @param {Record<string, {count: number, newest: string}>} [answer] */
 function reader(answer = SHARED) {
+  /** @type {{projectIds: string[], viewer: Asked}[]} */
   const calls = [];
-  const fn = (asked) => { calls.push(asked); return Object.fromEntries(asked.projectIds.filter((id) => answer[id]).map((id) => [id, answer[id]])); };
+  const fn = (/** @type {{projectIds: string[], viewer: Asked}} */ asked) => { calls.push(asked); return Object.fromEntries(asked.projectIds.filter((id) => answer[id]).map((id) => [id, answer[id]])); };
   fn.calls = calls;
   return fn;
 }
@@ -27,8 +44,8 @@ async function fixture() {
   w.owned("PROJ-2", "ann");
   w.owned("PROJ-3", "ann");
   w.owned("PROJ-X", "cal");   /* a hidden project of someone else's: ann sees neither it nor what it holds */
-  w.bundle("INQ-1", "inquiry"); w.bundle("INQ-2", "inquiry", "t", "PROJ-X"); w.bundle("INQ-3", "inquiry");
-  w.bundle("INFO-1", "information");
+  w.bundle("INQ-1", OBJECT_TYPES.INQ); w.bundle("INQ-2", OBJECT_TYPES.INQ, "t", "PROJ-X"); w.bundle("INQ-3", OBJECT_TYPES.INQ);
+  w.bundle("INFO-1", OBJECT_TYPES.INFO);
   w.doc("PROJ-1", "INQ-1", "INQ-2", ["INQ-3", "severed"], "INFO-1", "INQ-GONE");
   w.doc("PROJ-2");
   w.doc("PROJ-3", "INQ-1");
@@ -53,7 +70,7 @@ test("R42 each row of the list carries question_count and shared_drafts, equal t
   assert.deepEqual(c.projects.map((p) => p.id), ["PROJ-X"]);
   assert.equal(row(c, "PROJ-X").question_count, 0);
   /* a machine credential sees every project, so every inquiry */
-  assert.equal(row(w.r.projectList({ viewer: `${MACHINE_CLASS_PREFIX}ai` }), "PROJ-1").question_count, 2);
+  assert.equal((row(w.r.projectList({ viewer: `${MACHINE_CLASS_PREFIX}ai` }), "PROJ-1") ?? absent()).question_count, 2);
 });
 
 test("R42 a question the viewer may not see is not counted; once she sees its project it is", async () => {
@@ -65,7 +82,7 @@ test("R42 a question the viewer may not see is not counted; once she sees its pr
 
 test("R42 the number of reads made does not grow with the number of projects, and the reader is asked once", async () => {
   const w = await fixture();
-  const measure = () => { let n = 0; const exec = w.sql.exec; w.sql.exec = (...a) => { n++; return exec.apply(w.sql, a); };
+  const measure = () => { let n = 0; const exec = w.sql.exec; w.sql.exec = (/** @type {[string, ...(SqlBinding | boolean)[]]} */ ...a) => { n++; return exec.apply(w.sql, a); };
     const sharedDraftsOf = reader(); const l = w.r.projectList({ viewer: V("ann"), sharedDraftsOf }); w.sql.exec = exec;
     return { n, asked: sharedDraftsOf.calls.length, count: l.projects.length }; };
   const three = measure();
@@ -122,8 +139,8 @@ test("R42 the door's op reads the reader from its env: op=projectlist answers sh
 test("R42 a row seen only at EXISTENCE (R39) answers null for both, and its project is not asked of the reader", async () => {
   const w = await world().group("ann", "bob");
   w.owned("PROJ-A", "ann");
-  w.m.memberSet({ memberId: "ann", status: "revoked", by: "admin" });
-  w.doc("PROJ-A", "INQ-1"); w.bundle("INQ-1", "inquiry");
+  w.m.memberSet({ memberId: "ann", status: "revoked", by: ROOT_ADMIN });
+  w.doc("PROJ-A", "INQ-1"); w.bundle("INQ-1", OBJECT_TYPES.INQ);
   const sharedDraftsOf = reader({ "PROJ-A": { count: 3, newest: "2026-10-01T00:00:00Z" } });
   const a = row(w.r.projectList({ viewer: V("second"), sharedDraftsOf }), "PROJ-A");
   assert.equal(a.rescue_open, true);

@@ -13,11 +13,14 @@ const NAMED = ["MEMBERSHIP_CHECKS", "MEMBER_ID_CHECKS", "CUSTODIAL_CHECKS", "PRO
 const tables = () => Object.entries(membership).filter(([name]) => /_CHECKS$/.test(name));
 
 /* Each code's rows across a set of tables; the rule holds when every list has length one. */
+/** @param {Iterable<readonly [string, {}], void, undefined>} set */
 const rowsByCode = (set) => {
+  /** @type {Map<string, string[]>} */
   const by = new Map();
   for (const [name, table] of set) for (const code of Object.keys(table)) by.set(code, [...(by.get(code) ?? []), name]);
   return by;
 };
+/** @param {Iterable<readonly [string, {}], void, undefined>} set */
 const doubled = (set) => [...rowsByCode(set)].filter(([, names]) => names.length > 1).map(([code]) => code);
 
 test("R133 the module exports MEMBERSHIP_CHECKS, MEMBER_ID_CHECKS, CUSTODIAL_CHECKS, PROJECT_AUTHORITY_CHECKS, PROJECT_VISIBILITY_CHECKS and every other *_CHECKS table, each a frozen map from a code to a frozen row {check, where, translation}", () => {
@@ -72,7 +75,9 @@ test("R133 the refusals the module-level functions mint carry their one row, che
     noSuchMember("nobody"), notTheOwner("x", "PROJ-2026-1-x"),
     listenerRefusal([], "", () => {}), listenerRefusal([{ module: "m" }], "m", () => {}),
   ];
+  /** @param {{ok: unknown, code: string, check: unknown, translation: unknown} | null} r */
   const carriesItsRow = (r) => {
+    if (r === null) throw new TypeError("Cannot read properties of null (reading 'ok')");
     assert.equal(r.ok, false);
     const row = rows.get(r.code);
     assert.ok(row, `${r.code} has a row`);

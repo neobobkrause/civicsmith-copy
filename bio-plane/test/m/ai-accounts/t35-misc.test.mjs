@@ -9,8 +9,11 @@ import assert from "node:assert/strict";
 import { world, SEAL, SIGNIN_TOKEN } from "./fixture.mjs";
 import { AI_ACCOUNT_CHECKS, AI_ACCOUNTS_TABLES, AiAccounts, aiAccountsOf } from "../../../src/ai-accounts/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
+/** @import { Refusal } from "../../../src/ai-accounts/index.mjs" */
 
+/** @param {Refusal} r */
 const shape = (r) => ({ ok: r.ok, reason: r.reason, code: r.code, check: r.check, translation: r.translation });
+/** @param {string} c */
 const SHA = (c) => c.repeat(64);
 
 test("R18 (was credentials R43): subscriptionConnected records that an active member is connected, with the instant, and nothing else; a call carrying any field but `member` SUBSCRIPTION_LOGIN_REFUSED (C-29.29), recording nothing; a member not active ACCOUNT_MEMBER_NOT_ACTIVE", async () => {
@@ -21,49 +24,79 @@ test("R18 (was credentials R43): subscriptionConnected records that an active me
                        { digest: SHA("f") }, { by: "by-sentinel-91" }, { member: "ann", session: "session-sentinel-37" }])
     for (const member of ["ann", "dee"]) {
       const r = w.c.subscriptionConnected({ member, ...extra });
+      assert.equal(r.ok, false);
       assert.deepEqual(shape(r), { ok: false, reason: "SUBSCRIPTION_LOGIN_REFUSED", code: "SUBSCRIPTION_LOGIN_REFUSED",
         check: "C-29.29", translation: AI_ACCOUNT_CHECKS.SUBSCRIPTION_LOGIN_REFUSED.translation }, JSON.stringify(extra));
       for (const [k, v] of Object.entries(extra)) if (k !== "member") assert.ok(!JSON.stringify(r).includes(v), "the refusal echoes none of it");
     }
   /* (T47; R31, was credentials R71 (3)) the claimed founder is connected as a member is: not refused here */
-  for (const member of ["dee", "ghost", "class:ai", null, ""])
-    assert.deepEqual(shape(w.c.subscriptionConnected({ member })), { ok: false, reason: "ACCOUNT_MEMBER_NOT_ACTIVE",
+  for (const member of ["dee", "ghost", "class:ai", null, ""]) {
+    const r = w.c.subscriptionConnected({ member });
+    assert.equal(r.ok, false);
+    assert.deepEqual(shape(r), { ok: false, reason: "ACCOUNT_MEMBER_NOT_ACTIVE",
       code: "ACCOUNT_MEMBER_NOT_ACTIVE", check: "C-29.15", translation: AI_ACCOUNT_CHECKS.ACCOUNT_MEMBER_NOT_ACTIVE.translation }, String(member));
+  }
   assert.equal(w.snapshot(), before, "recording nothing");
   const r = w.c.subscriptionConnected({ member: "member:ann" });
   assert.deepEqual(Object.keys(r).sort(), ["member", "ok", "since"]);
+  assert.equal(r.ok, true);
   assert.deepEqual([r.ok, r.member], [true, "ann"]);
   assert.deepEqual(w.rows(`SELECT member_id, since FROM subscription_connections`), [{ member_id: "ann", since: r.since }], "the fact and its instant");
-  assert.deepEqual(Object.keys(w.row(`SELECT * FROM subscription_connections`)).sort(), ["explore", "iv", "member_id", "refused_at",
+  const connection = w.row(`SELECT * FROM subscription_connections`);
+  assert.ok(connection);
+  assert.deepEqual(Object.keys(connection).sort(), ["explore", "iv", "member_id", "refused_at",
     "sealed", "since", "standing", "suggestions", "use_account", "use_ask", "use_draft", "use_enquire", "use_read", "use_run",
     "use_transcribe", "valid_until"], "and the sign-in's own switches (R14), and (T47; R19) its token's columns");
   const fact = w.row(`SELECT sealed, iv, valid_until, refused_at FROM subscription_connections`);
   assert.deepEqual(fact, { sealed: null, iv: null, valid_until: null, refused_at: null }, "the fact alone: no login, code or token");
-  assert.equal(w.c.accountReferenceState({ member: "ann", viewer: "ann" }).subscription.connected, false,
+  const state = w.c.accountReferenceState({ member: "ann", viewer: "ann" });
+  assert.equal(state.ok, true);
+  assert.equal(state.subscription.connected, false,
     "(T47; R19) a fact with no token held answers not connected");
-  assert.deepEqual(w.c.subscriptionConnected({ member: "ann" }).since, r.since, "connected since the first");
+  const again = w.c.subscriptionConnected({ member: "ann" });
+  assert.equal(again.ok, true);
+  assert.deepEqual(again.since, r.since, "connected since the first");
   assert.ok(!Object.keys(w.ops()).some((op) => op === "subscriptionconnected"), "reached by no route");
 });
 
 test("R18 R2 R19 (was credentials R43 R23 R70): accountReferenceState answers it to the member alone as subscription {connected, since, held}; subscriptionDisconnect is the member's own act (R1's refusals); since T38 accountFor reads it (R7); (T47) with its held token", async () => {
   const w = await world().group("ann", "bob");
-  const since = (await w.signin("ann")).since;
-  assert.deepEqual(w.c.accountReferenceState({ member: "ann", viewer: "ann" }).subscription, { connected: true, since, held: true,
+  const held = await w.signin("ann");
+  assert.equal(held.ok, true);
+  const since = held.since;
+  const annState = w.c.accountReferenceState({ member: "ann", viewer: "ann" });
+  assert.equal(annState.ok, true);
+  assert.deepEqual(annState.subscription, { connected: true, since, held: true,
     uses: { ask: true, draft: true, run: true, standing: false, explore: "no", enquire: true, read: true, transcribe: true, account: true, suggestions: false } });
-  assert.deepEqual(w.c.accountReferenceState({ member: "bob", viewer: "bob" }).subscription, { connected: false, since: null, held: false, uses: null });
-  for (const viewer of ["bob", "second", "admin"]) assert.equal(w.c.accountReferenceState({ member: "ann", viewer }).reason, "NOT_YOUR_ACCOUNT");
+  const bobState = w.c.accountReferenceState({ member: "bob", viewer: "bob" });
+  assert.equal(bobState.ok, true);
+  assert.deepEqual(bobState.subscription, { connected: false, since: null, held: false, uses: null });
+  for (const viewer of ["bob", "second", "admin"]) {
+    const refused = w.c.accountReferenceState({ member: "ann", viewer });
+    assert.equal(refused.ok, false);
+    assert.equal(refused.reason, "NOT_YOUR_ACCOUNT");
+  }
   /* T38: served by her own sign-in (R7); bob, not connected, by nothing */
   assert.deepEqual(await w.c.accountFor({ member: "ann", act: { kind: "ask", member: "ann" } }),
     { ok: true, kind: "signin", level: "member", member: "ann", key: SIGNIN_TOKEN("ann") });
-  assert.equal((await w.c.accountFor({ member: "bob", act: { kind: "ask", member: "bob" } })).reason, "NO_ACCOUNT");
+  const bobServed = await w.c.accountFor({ member: "bob", act: { kind: "ask", member: "bob" } });
+  assert.equal(bobServed.ok, false);
+  assert.equal(bobServed.reason, "NO_ACCOUNT");
   const before = w.snapshot();
   for (const [by, code] of [[null, "MACHINE_CANNOT_HOLD_ACCOUNT"], ["class:ai", "MACHINE_CANNOT_HOLD_ACCOUNT"],
-                            ["bob", "NOT_YOUR_ACCOUNT"], ["second", "NOT_YOUR_ACCOUNT"], ["admin", "NOT_YOUR_ACCOUNT"]])
-    assert.equal(w.c.subscriptionDisconnect({ member: "ann", by }).reason, code, String(by));
+                            ["bob", "NOT_YOUR_ACCOUNT"], ["second", "NOT_YOUR_ACCOUNT"], ["admin", "NOT_YOUR_ACCOUNT"]]) {
+    const refused = w.c.subscriptionDisconnect({ member: "ann", by });
+    assert.equal(refused.ok, false);
+    assert.equal(refused.reason, code, String(by));
+  }
   assert.equal(w.snapshot(), before);
   assert.deepEqual(w.c.subscriptionDisconnect({ member: "ann", by: "member:ann" }), { ok: true, disconnected: true });
-  assert.deepEqual(w.c.accountReferenceState({ member: "ann", viewer: "ann" }).subscription, { connected: false, since: null, held: false, uses: null });
-  assert.equal((await w.c.accountFor({ member: "ann", act: { kind: "ask", member: "ann" } })).reason, "NO_ACCOUNT", "disconnected: served by nothing");
+  const disconnected = w.c.accountReferenceState({ member: "ann", viewer: "ann" });
+  assert.equal(disconnected.ok, true);
+  assert.deepEqual(disconnected.subscription, { connected: false, since: null, held: false, uses: null });
+  const unserved = await w.c.accountFor({ member: "ann", act: { kind: "ask", member: "ann" } });
+  assert.equal(unserved.ok, false);
+  assert.equal(unserved.reason, "NO_ACCOUNT", "disconnected: served by nothing");
   assert.deepEqual(w.c.subscriptionDisconnect({ member: "ann", by: "ann" }), { ok: true, disconnected: false });
   assert.deepEqual(w.ops("by=bob", { member: "ann" }).subscriptiondisconnect(), { ok: true, disconnected: false }, "the route acts for the stamped member only");
 });
@@ -85,8 +118,10 @@ test("R27 (credentials R16's share): a member's revocation clears their connecte
 
 test("R28 R29 (credentials R30's share): the connected subscriptions' table is declared through declareTable, never exported, exempt from purge, its owner's; no table of this module is exported", () => {
   const w = world();
-  const cls = (t) => w.core.declared.get(t)?.classes;
-  assert.deepEqual([cls("subscription_connections").purge, cls("subscription_connections").export, cls("subscription_connections").sight],
+  const cls = (/** @type {string} */ t) => w.core.declared.get(t)?.classes;
+  const classes = cls("subscription_connections");
+  assert.ok(classes);
+  assert.deepEqual([classes.purge, classes.export, classes.sight],
     ["exempt", "never", "owner"]);
   assert.ok(AI_ACCOUNTS_TABLES.every((t) => t.export !== "yes"));
 });
@@ -134,14 +169,18 @@ test("R18 R33 (was credentials R43's row): SUBSCRIPTION_LOGIN_REFUSED keeps C-29
 test("R30 (credentials R48's share): the account sweep rows (DEC-149): each member-facing string says \"your group's Civicsmith\" where it said this instance, this copy or its seal secret, as answered at the interface", async () => {
   const w = await world().group("ann", "dee");
   w.m.memberSet({ memberId: "dee", status: "revoked", by: "admin" });
+  /** @param {unknown} text @param {string} s */
   const has = (text, s) => assert.ok(String(text).includes(s), `${s}\n  in: ${text}`);
   /* C-29.22 and its detail */
   const bare = await world({ sealSecret: null }).group("ann");
   const unsealed = await bare.c.accountReferenceSet({ member: "ann", kind: "apikey", secret: "sk", by: "ann" });
+  assert.equal(unsealed.ok, false);
   assert.equal(unsealed.translation, word("refusal.ACCOUNT_SEAL_UNAVAILABLE"));
   assert.equal(unsealed.detail, localize("ai-accounts.index.your_teams_civicsmith_has_no", "your team's Civicsmith has no seal secret set, so a key cannot be kept sealed or read. Nothing was stored or read."));
   /* the unknown kind's detail */
-  has((await w.c.accountReferenceSet({ member: "ann", kind: "oauth", secret: "sk", by: "ann" })).detail,
+  const unknownKind = await w.c.accountReferenceSet({ member: "ann", kind: "oauth", secret: "sk", by: "ann" });
+  assert.equal(unknownKind.ok, false);
+  has(unknownKind.detail,
     localize("ai-accounts.index.the_kind_your_teams_civicsmith", "the kind your team's Civicsmith holds is {ACCOUNT_KINDS}; a Claude subscription is connected through Claude Code's own sign-in, never held as a token. Nothing was written.", { ACCOUNT_KINDS: "apikey" }));
   /* a sealed key that no longer opens */
   await w.c.accountReferenceSet({ member: "ann", kind: "apikey", secret: "sk-ann", by: "ann" });
@@ -149,17 +188,23 @@ test("R30 (credentials R48's share): the account sweep rows (DEC-149): each memb
   w.c.groupKeySwitch({ on: true, by: "admin" });
   w.c.groupKeyNoticeSeen({ member: "dee", by: "dee" });
   const other = aiAccountsOf({ storage: { sql: w.sql } }, { record: w.core, membership: w.m, sealSecret: `${SEAL}-changed` });
-  has((await other.accountFor({ member: "ann", act: { kind: "ask", member: "ann" } })).detail,
+  const annUnopened = await other.accountFor({ member: "ann", act: { kind: "ask", member: "ann" } });
+  assert.equal(annUnopened.ok, false);
+  has(annUnopened.detail,
     localize("ai-accounts.index.the_reference_does_not_open", "the reference does not open under the seal secret of your team's Civicsmith, which has changed; the member connects their account again. Nothing was used."));
   w.c.groupKeyNoticeSeen({ member: "second", by: "second" });
-  has((await other.accountFor({ member: "second", act: { kind: "ask", member: "second" } })).detail,
+  const secondUnopened = await other.accountFor({ member: "second", act: { kind: "ask", member: "second" } });
+  assert.equal(secondUnopened.ok, false);
+  has(secondUnopened.detail,
     localize("ai-accounts.index.the_teams_key_does_not", "the team's key does not open under the seal secret of your team's Civicsmith, which has changed; an administrator sets it again. Nothing was used."));
 });
 
 test("R30 (credentials R48's share; T36's R7 and R20 included): no member- or founder-facing string this module answers calls the group's Civicsmith a copy, an instance, a plane or a server, nor its seal secret bound: every row's translation and every refusal's detail and remedy", async () => {
   const w = await world().group("ann", "dee");
   w.m.memberSet({ memberId: "dee", status: "revoked", by: "admin" });
+  /** @type {{[field: string]: unknown}[]} */
   const said = [];
+  /** @param {{[field: string]: unknown} | Promise<{[field: string]: unknown}>} p */
   const keep = async (p) => { said.push(await p); };
   for (const r of Object.values(AI_ACCOUNT_CHECKS)) said.push({ translation: r.translation });
   said.push({ detail: AiAccounts.GROUP_KEY_NOTICE_TEXT });

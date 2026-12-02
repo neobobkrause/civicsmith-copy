@@ -4,6 +4,7 @@ import { world, realWorld, V } from "./fixture.mjs";
 import { Membership } from "../../../src/membership/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 import { MEMBERSHIP_EXEMPT_TABLES, MEMBERSHIP_PROJECT_TABLES } from "../../../src/membership/index.mjs";
+/** @import { SqlBinding, ExtraFields } from "../../../src/membership/index.mjs" */
 
 /* D discoverable (owner ann, participant bob), H hidden (owner ann); cal, dee outside */
 async function reqWorld() {
@@ -21,7 +22,7 @@ test("R54 isProjectOwner and isJoinedParticipant", async () => {
   w.m.projectInvite({ projectId: "PROJ-D", handle: "cal", by: "ann", viewer: V("ann") });
   w.m.projectJoin({ projectId: "PROJ-D", by: "bob", viewer: V("bob") });
   w.m.projectLeave({ projectId: "PROJ-D", by: "bob", viewer: V("bob") });
-  const t = (id) => [w.m.isProjectOwner("PROJ-D", id), w.m.isJoinedParticipant("PROJ-D", id)];
+  const t = /** @param {SqlBinding} id */ (id) => [w.m.isProjectOwner("PROJ-D", id), w.m.isJoinedParticipant("PROJ-D", id)];
   assert.deepEqual(t("ann"), [true, true]);
   assert.deepEqual(t("bob"), [false, true], "leaving is still joined-or-leaving");
   assert.deepEqual(t("cal"), [false, false], "invited");
@@ -32,7 +33,7 @@ test("R54 isProjectOwner and isJoinedParticipant", async () => {
 test("R55 projectAuthority: owner and joined fences; sight and administrator status confer neither; no member not asked", async () => {
   const w = await reqWorld();
   w.m.projectJoin({ projectId: "PROJ-D", by: "bob", viewer: V("bob") });
-  const pa = (who, need) => w.m.projectAuthority("PROJ-D", who, need, "revising the document");
+  const pa = /** @param {unknown} who @param {string} need */ (who, need) => w.m.projectAuthority("PROJ-D", who, need, "revising the document");
   assert.equal(pa(V("ann"), "owner"), null);
   assert.equal(pa(V("bob"), "joined"), null);
   const r = pa(V("bob"), "owner");
@@ -49,12 +50,12 @@ test("R55 projectAuthority: owner and joined fences; sight and administrator sta
 test("R56 caseAuthority: delivery needs joined (the founder excepted); the signer must own the project", async () => {
   const w = await reqWorld();
   w.m.projectJoin({ projectId: "PROJ-D", by: "bob", viewer: V("bob") });
-  const ca = (o) => w.m.caseAuthority({ act: "publish", subject: "CASE-1", ...o });
+  const ca = /** @param {{project: SqlBinding, deliveredBy?: unknown, signer?: SqlBinding, extra?: ExtraFields}} o */ (o) => w.m.caseAuthority({ act: "publish", subject: "CASE-1", ...o });
   assert.equal(ca({ project: "PROJ-D", deliveredBy: V("bob"), signer: "ann" }), null);
   assert.equal(ca({ project: "PROJ-D", deliveredBy: "founder", signer: "ann" }), null);
   assert.equal(ca({ project: "PROJ-D", deliveredBy: V("cal"), signer: "ann" }).code, "PROJECT_ACT_NOT_A_PARTICIPANT");
   const s = ca({ project: "PROJ-D", deliveredBy: V("bob"), signer: "bob" });
-  assert.deepEqual([s.code, s.signer, s.project], ["CASE_SIGNER_NOT_AN_OWNER", "bob", "PROJ-D"]);
+  assert.deepEqual([s.code, ("signer" in s ? s.signer : undefined), s.project], ["CASE_SIGNER_NOT_AN_OWNER", "bob", "PROJ-D"]);
   assert.equal(ca({ project: null, deliveredBy: V("bob"), signer: "ann" }).code, "CASE_SIGNER_NOT_AN_OWNER");
   assert.equal(ca({ project: "PROJ-D", deliveredBy: "founder", signer: null }).code, "CASE_SIGNER_NOT_AN_OWNER");
 });
@@ -106,7 +107,7 @@ test("R71 projectCreated: the sole initial owner, the creation visibility record
   const w = await world().group("ann", "cal");
   w.bundle("PROJ-N", "project", "New");
   const r = w.m.projectCreated({ projectId: "PROJ-N", ownerId: "ann", visibility: "discoverable", by: "ann" });
-  assert.deepEqual([r.ok, r.owner, r.setting], [true, "ann", "discoverable"]);
+  assert.deepEqual([r.ok, ("owner" in r ? r.owner : undefined), ("setting" in r ? r.setting : undefined)], [true, "ann", "discoverable"]);
   assert.deepEqual(w.m.projectOwners("PROJ-N"), ["ann"]);
   assert.equal(w.m.participation("PROJ-N", "ann").state, "joined");
   assert.deepEqual(w.rows(`SELECT setting, set_by, reason FROM project_visibility WHERE project_id='PROJ-N'`).map((h) => [h.setting, h.set_by, h.reason]),
@@ -114,10 +115,12 @@ test("R71 projectCreated: the sole initial owner, the creation visibility record
   assert.equal(w.m.sight("PROJ-N", V("cal")), Membership.SIGHT_EXISTENCE, "reindexed");
   w.bundle("PROJ-M", "project", "Machine-made");
   const m = w.m.projectCreated({ projectId: "PROJ-M", ownerId: null, visibility: null, by: "class:admin" });
-  assert.deepEqual([m.ok, m.owner, m.setting, w.m.projectOwners("PROJ-M")], [true, null, "hidden", []]);
-  assert.equal(w.m.projectCreated({ projectId: "PROJ-N", ownerId: "cal" }).reason, "OWNED");
+  assert.deepEqual([m.ok, ("owner" in m ? m.owner : undefined), ("setting" in m ? m.setting : undefined), w.m.projectOwners("PROJ-M")], [true, null, "hidden", []]);
+  const owned = w.m.projectCreated({ projectId: "PROJ-N", ownerId: "cal" });
+  assert.equal(("reason" in owned ? owned.reason : undefined), "OWNED");
   w.bundle("PROJ-B", "project");
-  assert.equal(w.m.projectCreated({ projectId: "PROJ-B", ownerId: "ann", visibility: "public" }).reason,
+  const unknownSetting = w.m.projectCreated({ projectId: "PROJ-B", ownerId: "ann", visibility: "public" });
+  assert.equal(("reason" in unknownSetting ? unknownSetting.reason : undefined),
     "PROJECT_VISIBILITY_UNKNOWN_SETTING");
   assert.equal(w.m.participation("PROJ-B", "ann"), null, "nothing written on a refusal");
 });
@@ -163,7 +166,7 @@ test("R115 through the real record-core: a purge clears the project's rows and n
     m.projectVisibilitySet({ projectId: id, setting: "discoverable", by: "ann", viewer: V("ann") });
   }
   m.expertiseDeclare({ memberId: "ann", label: "CPA" });
-  const count = (t, where = "1=1") => w.row(`SELECT COUNT(*) AS n FROM ${t} WHERE ${where}`).n;
+  const count = /** @param {string} t @param {string} [where] */ (t, where = "1=1") => w.row(`SELECT COUNT(*) AS n FROM ${t} WHERE ${where}`).n;
   rc.purge({ bundleId: "PROJ-A" });
   assert.deepEqual(["project_participants", "project_visibility", "project_sight"].map((t) => count(t, "project_id='PROJ-A'")), [0, 0, 0]);
   assert.deepEqual(["project_participants", "project_visibility", "project_sight"].map((t) => count(t, "project_id='PROJ-B'")), [1, 1, 1]);
@@ -174,7 +177,7 @@ test("R115 through the real record-core: a purge clears the project's rows and n
 
 test("R76 positionalMember: who is asking, identity before viewer, R43's member id; null for a machine or an unadmitted one", async () => {
   const w = await world().group("ann");
-  const pm = (v, i) => w.m.positionalMember(v, i);
+  const pm = /** @param {unknown} v @param {unknown} [i] */ (v, i) => w.m.positionalMember(v, i);
   assert.equal(pm(V("ann")), "ann");
   assert.equal(pm(V("ann"), null), "ann");
   assert.equal(pm(V("ann"), ""), "ann", "an empty identity is not asked");

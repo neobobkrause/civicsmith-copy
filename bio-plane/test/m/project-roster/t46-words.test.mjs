@@ -7,12 +7,16 @@ import assert from "node:assert/strict";
 import { world, V, snapshot } from "./fixture.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import { PROJECT_SCOPE_CHECKS } from "../../../src/project-roster/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 
 /* DEC-303: C-147.10 reads a project's own sentence, refusal.STAKE_MALFORMED.project */
+/** @param {string} code @returns {string} */
 const keyOf = (code) => (code === "STAKE_MALFORMED" ? "refusal.STAKE_MALFORMED.project" : `refusal.${code}`);
+/** @param {string} code */
 const en = (code) => word(keyOf(code));
 
 /* The family: each code's number and `where`. C-147.9 and .10 are R31's (T50). */
+/** @param {string} fn @param {string} region @returns {string} */
 const AT = (fn, region) => `src/project-roster/index.mjs ${fn} > ${region}`;
 const ROWS = {
   PROJECT_SCOPE_UNKNOWN: ["C-147.1", AT("projectScopeSet", "is-project-scope-set")],
@@ -44,18 +48,22 @@ test("R25 each of the eight refusals, as its act answers it, carries words.json'
   w.owned("PROJ-S", "dee");
   w.owned("PROJ-D", "ann");
   w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ann", viewer: V("ann") });
+  /** @param {string} by @param {string} s @param {string} [projectId] @param {string} [reason] */
   const scope = (by, s, projectId = "PROJ-H", reason = "a reason") =>
     w.r.projectScopeSet({ projectId, scope: s, reason, by, viewer: V(by) });
+  /** @param {unknown} needs @param {string} [projectId] */
   const approve = (needs, projectId = "PROJ-H") =>
     w.r.projectApprovalSet({ projectId, needs, reason: "a reason", by: "ann", viewer: V("ann") });
+  /** @param {keyof typeof ROWS} code @param {() => object} act @param {() => object} control */
   const carries = (code, act, control) => {
     const before = snapshot(w);
     const r = act();
-    assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation],
+    assert.deepEqual([("ok" in r ? r.ok : undefined), ("reason" in r ? r.reason : undefined), ("code" in r ? r.code : undefined),
+      ("check" in r ? r.check : undefined), ("translation" in r ? r.translation : undefined)],
       [false, code, code, ROWS[code][0], en(code)], code);
     assert.equal(snapshot(w), before, `${code} wrote nothing`);
     const ok = control();
-    assert.deepEqual([ok.ok, "translation" in ok], [true, false], `${code}: the control lands`);
+    assert.deepEqual([("ok" in ok ? ok.ok : undefined), "translation" in ok], [true, false], `${code}: the control lands`);
   };
   carries("PROJECT_SCOPE_UNKNOWN", () => scope("bob", "privileged"), () => scope("bob", "counsel_matter"));
   carries("PROJECT_SCOPE_UNCHANGED", () => scope("bob", "counsel_matter"), () => scope("bob", "none"));
@@ -74,7 +82,7 @@ test("R25 each of the eight refusals, as its act answers it, carries words.json'
   carries("APPROVAL_RULE_INVALID", () => approve([{ tier: 4 }]), () => approve([{ tier: 3 }]));
   carries("APPROVAL_KIND_UNKNOWN", () => approve([{ kind: "grand_jury" }]), () => approve([{ kind: "bylaw_complaint" }]));
   /* the rescue relays PROJECT_SCOPE_OWN with the same words (R22) */
-  w.m.memberSet({ memberId: "dee", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "dee", status: "revoked", by: ROOT_ADMIN });
   const resc = w.r.projectOwnerRescue({ projectId: "PROJ-S", handle: "eve", by: "second", reason: "r", viewer: V("second") });
-  assert.deepEqual([resc.reason, resc.translation], ["PROJECT_SCOPE_OWN", en("PROJECT_SCOPE_OWN")]);
+  assert.deepEqual([resc.reason, ("translation" in resc ? resc.translation : undefined)], ["PROJECT_SCOPE_OWN", en("PROJECT_SCOPE_OWN")]);
 });

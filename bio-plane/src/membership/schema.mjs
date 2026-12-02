@@ -1,6 +1,7 @@
 /* membership's tables (R114, R115, R120): the project tables this module owns, split from the schema that held the members'
  * tables too (T51, CR-4; the members' are `member-roster`'s `schema.mjs`), and the additive columns an older store gains at
  * boot. `Membership#migrate` runs it after `member-roster`'s. SQL comments are `--` lines, dropped before the statements run. */
+/** @type {string} */
 export const MEMBERSHIP_PROJECT_SCHEMA = `
 -- REC-149 (Membership Architecture v2 section 7, item 7.14, BOB #16 from Bob's
 -- ruling of 2026-09-18, "each project chooses"): DISCOVERABLE or HIDDEN, as an
@@ -92,6 +93,7 @@ CREATE INDEX IF NOT EXISTS project_removals_project ON project_removals(project_
 `;
 
 /* Columns a store written before they existed gains at boot: additive and nullable, never back-filled (D-85). */
+/** @type {[table: string, column: string, declaration: string][]} */
 export const MEMBERSHIP_ADDITIVE_COLUMNS = [
   ["project_participants", "owner_order", "INTEGER"],
   ["project_participants", "joined_at", "TEXT"],
@@ -99,4 +101,5 @@ export const MEMBERSHIP_ADDITIVE_COLUMNS = [
 
 /* R115 (T38): participation, visibility and the sight index, with R36's removals; the owner votes, decisions and requests
    to join are `project-roster`'s, declared by it (its R18). */
+/** @type {string[]} */
 export const MEMBERSHIP_PROJECT_TABLES = ["project_participants", "project_removals", "project_visibility", "project_sight"];

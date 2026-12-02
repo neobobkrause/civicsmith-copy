@@ -6,8 +6,10 @@ import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { Membership, viewerPredicate, hiddenBundles, MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+/** @import { SqlBinding, SqlRow } from "../../../src/membership/index.mjs" */
 
 const ALL = [...Membership.CAPABILITIES].sort();
+/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[]}} w */
 const census = (w) => JSON.stringify(["members", "member_expertise", "admin_votes", "project_participants"]
   .map((t) => w.rows(`SELECT * FROM ${t}`)));
 
@@ -78,6 +80,7 @@ test("R92 the capabilities answered are a copy: changing one answer changes no l
 test("R94 R64 R86 the founder is an administrator, first in the list, exactly when the registered fact answers true", async () => {
   const w = world({ omit: ["claimed"] });
   await w.enrol("second", "admin", `${MACHINE_CLASS_PREFIX}admin`);
+  /** @type {unknown} */
   let claimed = false;
   assert.deepEqual(w.m.registerClaimed("credentials", () => claimed), { ok: true, module: "credentials" });
   assert.equal(w.m.isAdministrator("admin"), false);
@@ -160,6 +163,7 @@ async function fenceWorld() {
   w.bundle("ORPH-1", "information", "names a project no one holds", "PROJ-GONE");
   return w;
 }
+/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[]}} w @param {unknown} viewer */
 const sees = (w, viewer) => {
   const g = viewerPredicate(viewer);
   return w.rows(`SELECT b.bundle_id FROM bundles b WHERE ${g.sql} ORDER BY b.bundle_id`, ...g.args).map((r) => r.bundle_id);

@@ -11,10 +11,14 @@ import { world, V } from "./fixture.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 import { CUSTODIAL_CHECKS, PROJECT_AUTHORITY_CHECKS, PROJECT_VISIBILITY_CHECKS,
          CASE_AUTHORITY_CHECKS } from "../../../src/membership/checks.mjs";
+/** @import { Membership, SqlBinding, ExtraFields } from "../../../src/membership/index.mjs" */
 
 const BEARER = `${MACHINE_CLASS_PREFIX}admin`;
+/** @param {Record<string, string | null | undefined>} o */
 const q = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== null)).toString();
+/** @param {string} name @param {Record<string, string | null | undefined>} [query] @param {unknown} [body] */
 const op = (w, name, query = {}, body = null) => w.ops(q(query), body)[name]();
+/** @param {{m: Membership}} w @param {string} id */
 const sb = (w, id) => { const r = w.m.memberList({ administer: true }).members.find((m) => m.member_id === id);
   return r ? [r.status, r.status_by] : null; };
 
@@ -125,7 +129,7 @@ test("R20 R92 (members) a revoked ordinary member, reinstated, is active again a
   const r = w.m.memberSet({ memberId: "meilan", status: "active", by: "second" });
   assert.equal(r.ok, true);
   assert.equal(r.demoted, undefined, "an ordinary member is not demoted");
-  assert.equal(w.m.memberFacts("meilan").status, "active");
+  assert.equal(w.m.memberFacts("meilan")?.status, "active");
   assert.deepEqual(w.m.sessionRights("member:meilan").capabilities, ["contribute"]);
 });
 
@@ -166,6 +170,7 @@ test("R55 (project-authority) each refusal carries its row's check and translati
 
 test("R56 R54 (ratify-authority) delivery needs a joined position, the signature an owner's; each refusal carries its row", async () => {
   const w = await projectWorld();
+  /** @type {{project: string, act: string, subject: string, deliveredBy?: unknown, signer?: SqlBinding, extra?: ExtraFields}} */
   const base = { project: "P", act: "ratifying a finding", subject: "the finding F-1" };
   const jo = w.m.caseAuthority({ ...base, deliveredBy: V("jo"), signer: "iris" });
   assert.deepEqual([jo.code, jo.check, jo.translation, jo.act],
@@ -174,7 +179,7 @@ test("R56 R54 (ratify-authority) delivery needs a joined position, the signature
   const outsideAdmin = w.m.caseAuthority({ ...base, deliveredBy: V("second"), signer: "iris" });
   assert.equal(outsideAdmin.check, "C-56.1", "an administrator with no role in the project may not carry it in");
   const nonOwner = w.m.caseAuthority({ ...base, deliveredBy: V("kit"), signer: "kit", extra: { finding: "F-1" } });
-  assert.deepEqual([nonOwner.code, nonOwner.check, nonOwner.translation, nonOwner.signer, nonOwner.finding],
+  assert.deepEqual([nonOwner.code, nonOwner.check, nonOwner.translation, ("signer" in nonOwner ? nonOwner.signer : undefined), ("finding" in nonOwner ? nonOwner.finding : undefined)],
     ["CASE_SIGNER_NOT_AN_OWNER", "C-57.1", CASE_AUTHORITY_CHECKS.CASE_SIGNER_NOT_AN_OWNER.translation, "kit", "F-1"]);
   assert.equal(w.m.caseAuthority({ ...base, deliveredBy: V("kit"), signer: "iris" }), null, "joined deliverer, owner signer");
   assert.equal(w.m.caseAuthority({ ...base, deliveredBy: "founder", signer: "iris" }), null, "the founder delivers");
@@ -186,17 +191,19 @@ test("R56 R54 (ratify-authority) delivery needs a joined position, the signature
 
 test("R45 (project-discoverable) the machine credentials and an administrator are refused the setting", async () => {
   const w = await projectWorld();
-  const refusedAsNotOwner = (by) => {
+  const refusedAsNotOwner = /** @param {string} by */ (by) => {
     const r = w.m.projectVisibilitySet({ projectId: "P", setting: "hidden", by, viewer: by.startsWith("class:") ? by : V(by) });
-    assert.deepEqual([r.code, r.check, r.translation],
+    assert.deepEqual([("code" in r ? r.code : undefined), ("check" in r ? r.check : undefined), ("translation" in r ? r.translation : undefined)],
       ["PROJECT_VISIBILITY_NOT_THE_OWNER", "C-70.2", PROJECT_VISIBILITY_CHECKS.PROJECT_VISIBILITY_NOT_THE_OWNER.translation], by);
   };
   /* hidden P: the machine credentials see it whole and are refused as not its owner; an administrator not in it is at
      its EXISTENCE (D54, T41-3) and is refused there, C-70.1 */
   for (const by of [BEARER, `${MACHINE_CLASS_PREFIX}member`]) refusedAsNotOwner(by);
-  for (const by of ["second", "admin"])
-    assert.equal(w.m.projectVisibilitySet({ projectId: "P", setting: "discoverable", by, viewer: V(by) }).code,
+  for (const by of ["second", "admin"]) {
+    const seen = w.m.projectVisibilitySet({ projectId: "P", setting: "discoverable", by, viewer: V(by) });
+    assert.equal(("code" in seen ? seen.code : undefined),
       "PROJECT_SEEN_NOT_A_PARTICIPANT", by);
+  }
   assert.equal(w.m.projectVisibilitySet({ projectId: "P", setting: "discoverable", by: "iris", viewer: V("iris") }).ok, true);
   /* discoverable P: every one of them sees it whole, and the setting is still the owners' alone */
   for (const by of [BEARER, `${MACHINE_CLASS_PREFIX}member`, "second", "admin"]) refusedAsNotOwner(by);
@@ -208,10 +215,12 @@ test("R45 (project-discoverable) the machine credentials and an administrator ar
    what it answers about an id never minted: §7.9, "not its existence". */
 /* T38 (N783): the owner votes, the setting's read, the roster read and the requests are project-roster's ops, held to
    the same rule by its own test (its R19). */
+/** @type {[string, Record<string, string>][]} */
 const PROJECT_OPS = [
   ["projectinvite", { handle: "cal" }], ["projectjoin", {}], ["projectleave", { comment: "x" }],
   ["projectremove", { handle: "iris" }], ["projectownerarith", {}], ["projectvisibilityset", { setting: "discoverable" }],
 ];
+/** @param {boolean} minted */
 async function sightPair(minted) {
   const w = await world().group("iris", "cal");
   if (minted) {
@@ -225,6 +234,7 @@ test("R61 R78 R43 (project-sight) every project op answers a hidden project byte
   const hidden = await sightPair(true);
   const absent = await sightPair(false);
   for (const [name, extra] of PROJECT_OPS) {
+    /** @type {Record<string, string>} */
     const query = { projectId: "PROJ-X", by: "cal", viewer: V("cal"), ...extra };
     const a = JSON.stringify(await op(hidden, name, query));
     const b = JSON.stringify(await op(absent, name, query));

@@ -10,24 +10,33 @@ import { world, realWorld, sqlOver, V } from "./fixture.mjs";
 import { Membership, hiddenBundles } from "../../../src/membership/index.mjs";
 import { recordCoreOps } from "../../../src/record-core/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+/** @import { SqlBinding, SqlRow, Subquery } from "../../../src/membership/index.mjs" */
 
+/** @type {"projectParticipants"[]} */
 const KEYS = ["projectParticipants"];
 const TABLES = { projectParticipants: "project_participants" };
 
 /* R114's figure, stated on its own as the pinned value: what the source must answer exactly. */
+/** @param {{exec(query: string, ...bindings: SqlBinding[]): SqlRow[]}} sql @param {Subquery | null} hid */
 function pinned(sql, hid) {
+  /** @param {string} t */
   const n = (t) => {
-    const conds = [], args = [];
+    /** @type {string[]} */
+    const conds = [];
+    /** @type {SqlBinding[]} */
+    const args = [];
     if (hid) { conds.push(`COALESCE(project_id, '') NOT IN ${hid.sql}`); args.push(...hid.args); }
     return sql.exec(`SELECT count(*) c FROM ${t}${conds.length ? ` WHERE ${conds.join(" AND ")}` : ""}`, ...args)[0].c;
   };
   return Object.fromEntries(KEYS.map((k) => [k, n(TABLES[k])]));
 }
 /* `hid` as R63 takes it: a viewer never sent is the direct internal call, counted whole. */
+/** @param {unknown} viewer */
 const hidOf = (viewer) => (viewer === undefined ? null : hiddenBundles(viewer));
 
 /* A held by ann and bob as owners, cal joined; B held by dee and eve as owners. zed is outside both; second an
    administrator. The second owners are made by R118's write (project-roster's votes are its own). */
+/** @param {Membership} m @param {(id: string) => unknown} project @param {(id: string, role?: string) => Promise<unknown>} enrol */
 async function build(m, project, enrol) {
   for (const id of ["ann", "bob", "cal", "dee", "eve", "zed"]) await enrol(id);
   project("PROJ-A");
@@ -46,6 +55,7 @@ async function build(m, project, enrol) {
 
 const WHOLE = { projectParticipants: 5 };
 /* Each viewer, what it is told: whole, less a project it is outside, or nothing (a viewer R43 refuses hides all). */
+/** @type {[string | undefined, {projectParticipants: number}, string][]} */
 const VIEWERS = [
   [undefined, WHOLE, "a viewer never sent: the direct internal call, counted whole"],
   /* D54 (T41-3): A and B are hidden, and neither the founder nor `second` is in either, so both are less both. */
@@ -107,6 +117,7 @@ test("R114 registered through record-core R63 under membership's name, it answer
   const w = await realWorld();
   const { m, rc } = w;
   await w.claim();
+  /** @param {string} id @param {string} [role] */
   const enrol = async (id, role = "member") => {
     const a = await m.memberAdd({ memberId: id, cover: `cover of ${id}`, role, by: "admin" });
     assert.equal(a.ok, true, JSON.stringify(a));
@@ -117,7 +128,7 @@ test("R114 registered through record-core R63 under membership's name, it answer
   /* membership registered nothing at its start: no figure of its is held by record-core */
   for (const k of KEYS) assert.equal(k in rc.counts(null), false, `${k}: not registered by membership itself`);
   /* the registration plane makes, under this module's name */
-  assert.deepEqual(rc.registerCounts("membership", [...Membership.COUNT_KEYS], (hid) => m.counts(hid)),
+  assert.deepEqual(rc.registerCounts("membership", [...Membership.COUNT_KEYS], /** @param {Subquery | null} [hid] */ (hid) => m.counts(hid)),
     { ok: true, module: "membership", keys: KEYS });
   for (const [viewer, want, why] of VIEWERS) {
     const got = rc.counts(hidOf(viewer));
@@ -126,7 +137,7 @@ test("R114 registered through record-core R63 under membership's name, it answer
   }
   /* op=stats and purge's proof, read through a stats source composed as plane composes it (R65: the registered
      figures, through the caller's sight, a viewer never sent counted whole) */
-  assert.equal(rc.registerStatsSource("plane", ({ viewer }) => rc.counts(hidOf(viewer))).ok, true);
+  assert.equal(rc.registerStatsSource("plane", /** @param {{viewer?: unknown}} q */ ({ viewer }) => rc.counts(hidOf(viewer))).ok, true);
   for (const [viewer, want, why] of VIEWERS) {
     const s = viewer === undefined ? rc.stats({}) : rc.stats({ viewer });
     assert.deepEqual(Object.fromEntries(KEYS.map((k) => [k, s[k]])), want, `op=stats ${why}`);
@@ -140,6 +151,6 @@ test("R114 registered through record-core R63 under membership's name, it answer
   assert.deepEqual(KEYS.map((k) => [p.before[k], p.after[k], p.removed[k]]), [[5, 2, 3]]);
   assert.deepEqual(Object.fromEntries(KEYS.map((k) => [k, p.after[k]])), pinned(w.sql, null), "after: the pinned figure, whole");
   /* a second registration under its name is refused, naming the holder (R63) */
-  const again = rc.registerCounts("membership", [...Membership.COUNT_KEYS], (hid) => m.counts(hid));
+  const again = rc.registerCounts("membership", [...Membership.COUNT_KEYS], /** @param {Subquery | null} [hid] */ (hid) => m.counts(hid));
   assert.deepEqual([again.ok, again.reason, again.heldBy], [false, "COUNTS_DECLARED", "membership"]);
 });

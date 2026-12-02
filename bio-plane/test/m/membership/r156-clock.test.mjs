@@ -8,6 +8,7 @@ import { world } from "./fixture.mjs";
 
 const PINNED = Date.UTC(2031, 2, 4, 9, 30);   // 2031-03-04T09:30:00.000Z: far from the wall clock of any run
 const PINNED_ISO = new Date(PINNED).toISOString();
+/** @param {unknown} ms */
 const pinnedEnv = (ms) => ({ BIO_NOW_MS: String(ms) });
 const url = (query = "") => new URL(`http://x/?${query}`);
 
