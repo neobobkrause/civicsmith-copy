@@ -9,10 +9,21 @@ import { SIGN_IN_CHECKS, SECURITY_KINDS, SECURITY_DAYS, SECURITY_NOTE, SECURITY_
   from "../../../src/credentials/index.mjs";
 import { notAnAdmin } from "../../../src/membership/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
+/** @import { TestSql, TestRow, TestBinding } from './fixture.mjs' */
 
 const H = 3600e3, D = 24 * H;
+/**
+ * @param {Readonly<{ok: boolean, reason: string, code: string, check: string, translation: unknown}>} r a refusal
+ */
 const shape = (r) => ({ ok: r.ok, reason: r.reason, code: r.code, check: r.check, translation: r.translation });
+/** @param {"SECURITY_KIND_UNKNOWN" | "SECURITY_PERIOD_INVALID"} code */
 const refusal = (code) => ({ ok: false, reason: code, code, check: SIGN_IN_CHECKS[code].check, translation: SIGN_IN_CHECKS[code].translation });
+/**
+ * @template T
+ * @param {number} t the instant the clock reads while `fn` runs
+ * @param {() => T | Promise<T>} fn
+ * @returns {Promise<T>}
+ */
 async function at(t, fn) {
   const real = Date.now;
   Date.now = () => t;
@@ -21,12 +32,23 @@ async function at(t, fn) {
 /* "Now" for a test: half past an hour, two days on, so every hour named below is whole. */
 const NOW = (Math.floor(Date.now() / H) + 48) * H + 30 * 60e3;
 const HOUR = Math.floor(NOW / H);
+/** @param {number} ms */
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+/** @param {{sql: TestSql}} w @param {string} kind @param {number} hour @param {number} n @param {string} [country] */
 const lay = (w, kind, hour, n, country = "") =>
   w.sql.exec(`INSERT INTO security_counts (kind, hour, country, count) VALUES (?,?,?,?)
               ON CONFLICT(kind, hour, country) DO UPDATE SET count=count+excluded.count`, kind, hour, country, n);
+/** @param {{rows: (q: string, ...a: TestBinding[]) => TestRow[]}} w */
 const tally = (w) => w.rows(`SELECT kind, hour, country, count FROM security_counts ORDER BY kind, hour, country`);
+/** @param {{c: Credentials}} w @param {number} from @param {number} to @param {string | null} [by] */
 const map = (w, from, to, by = "admin") => w.c.securityMap({ from: iso(from), to: iso(to), by });
+/* The map's answer, where the test reads the map itself: a refusal fails the test there. */
+/** @param {{c: Credentials}} w @param {number} from @param {number} to */
+const mapped = (w, from, to) => {
+  const m = map(w, from, to);
+  if (!("buckets" in m)) return assert.fail(`the map answers: ${m.reason}`);
+  return m;
+};
 
 test("R44 securityCount: one count of a known kind for the current UTC hour and Cloudflare's country, placed at once; an unknown kind SECURITY_KIND_UNKNOWN (C-96.42), counting nothing; a count holds its kind, hour and country and nothing else", async () => {
   const w = await world().group();
@@ -35,6 +57,7 @@ test("R44 securityCount: one count of a known kind for the current UTC hour and 
     const before = w.snapshot();
     for (const kind of [null, undefined, "", "Signin", "login", "refused", 7]) {
       const r = w.c.securityCount({ kind, country: "US" });
+      if (r.reason === undefined) assert.fail(`refused: ${String(kind)}`);
       assert.deepEqual(shape(r), refusal("SECURITY_KIND_UNKNOWN"), String(kind));
       assert.match(r.detail, /Nothing was counted\.$/);
     }
@@ -61,7 +84,7 @@ test("R44 counts older than 90 days are dropped", async () => {
   lay(w, "credential", HOUR - 90 * 24, 3);
   lay(w, "credential", HOUR - 24, 2);
   await at(NOW, () => w.c.securityCount({ kind: "rate", country: null }));
-  assert.deepEqual(tally(w).map((r) => [r.kind, HOUR - r.hour, r.count]),
+  assert.deepEqual(tally(w).map((r) => [r.kind, HOUR - Number(r.hour), r.count]),
     [["credential", 90 * 24, 3], ["credential", 24, 2], ["rate", 0, 1]]);
 });
 
@@ -71,17 +94,17 @@ test("R44 DEC-166: a refused sign-in is counted at once without a place; its cou
   assert.deepEqual(tally(w), [{ kind: "signin", hour: HOUR, country: "", count: 1 }], "held without a place");
   const waiting = w.rows(`SELECT * FROM security_pending`);
   assert.equal(waiting.length, 1);
-  assert.equal(waiting[0].country, "DE");
-  assert.match(waiting[0].role, /^[0-9a-f]{64}$/);
+  assert.equal(waiting[0]?.country, "DE");
+  assert.match(String(waiting[0]?.role), /^[0-9a-f]{64}$/);
   assert.ok(!JSON.stringify(waiting).includes("ann"), "the role only as a keyed digest");
   const { createHash } = await import("node:crypto");
-  for (const t of ["member:ann", "role\u0000member:ann"]) assert.notEqual(waiting[0].role, createHash("sha256").update(t).digest("hex"), "keyed, not a plain hash");
+  for (const t of ["member:ann", "role\u0000member:ann"]) assert.notEqual(waiting[0]?.role, createHash("sha256").update(t).digest("hex"), "keyed, not a plain hash");
   /* within the hour: unplaced */
-  const m1 = await at(NOW + 30 * 60e3, () => map(w, NOW - 3 * H, NOW + 30 * 60e3));
+  const m1 = await at(NOW + 30 * 60e3, () => mapped(w, NOW - 3 * H, NOW + 30 * 60e3));
   assert.deepEqual([m1.countries, m1.unplaced], [[], 1]);
   /* an hour on, with no success under the role: placed, as the map reads it, and writing nothing */
   const before = w.snapshot();
-  const m2 = await at(NOW + 61 * 60e3, () => map(w, NOW - 3 * H, NOW + 61 * 60e3));
+  const m2 = await at(NOW + 61 * 60e3, () => mapped(w, NOW - 3 * H, NOW + 61 * 60e3));
   assert.deepEqual([m2.countries, m2.unplaced], [[{ country: "DE", count: 1 }], 0]);
   assert.equal(w.snapshot(), before, "the map writes nothing");
   /* a success under another role in between changed nothing; the next write places it and drops the digest */
@@ -105,7 +128,7 @@ test("R44 DEC-166: a success under the same role within the hour means the count
   await at(NOW + 30 * 60e3, () => w.c.login({ handle: "ann", password: PASSWORD("ann"), source: "home", country: "FR" }));
   assert.deepEqual(w.rows(`SELECT * FROM security_pending`), []);
   await at(NOW + 5 * H, () => w.c.securityCount({ kind: "credential", country: null }));
-  const m = await at(NOW + 5 * H, () => map(w, NOW - 3 * H, NOW + 5 * H));
+  const m = await at(NOW + 5 * H, () => mapped(w, NOW - 3 * H, NOW + 5 * H));
   assert.deepEqual([m.countries, m.unplaced, m.totals.count.signin], [[], 3, 2], "the credential count and the two sign-ins, unplaced");
   assert.deepEqual(tally(w).filter((r) => r.kind === "signin"), [{ kind: "signin", hour: HOUR, country: "", count: 2 }]);
   assert.ok(!tally(w).some((r) => r.country === "FR"));
@@ -115,10 +138,14 @@ test("R44 DEC-166: a success under the same role within the hour means the count
 
 test("R44 R38 `through`: a sign-in or recovery that succeeds under a role paused in the hour before it, never placed; none without a pause, or after a pause over an hour old", async () => {
   const w = await world().group("ann", "bob");
-  const codes = w.c.recoveryCodesIssue({ by: "second" }).codes;
+  const issued = w.c.recoveryCodesIssue({ by: "second" });
+  if (!("codes" in issued)) assert.fail("the founder issues");
+  const codes = issued.codes;
+  /** @param {string} handle */
   const pause = async (handle) => {
     for (let i = 0; i < 10; i++) await w.c.login({ handle, password: "wrong-passphrase", source: `${handle}-${i}`, country: "RU" });
-    assert.equal((await w.c.login({ handle, password: "x", source: "again", country: "RU" })).reason, "SIGN_IN_PAUSED");
+    const paused = await w.c.login({ handle, password: "x", source: "again", country: "RU" });
+    assert.equal("reason" in paused ? paused.reason : undefined, "SIGN_IN_PAUSED");
   };
   await at(NOW - 40 * 60e3, () => pause("ann"));
   await at(NOW - 40 * 60e3, () => pause("second"));
@@ -129,7 +156,7 @@ test("R44 R38 `through`: a sign-in or recovery that succeeds under a role paused
     assert.equal((await w.c.login({ handle: "bob", password: PASSWORD("bob"), source: "home" })).ok, true);
   });
   assert.deepEqual(tally(w).filter((r) => r.kind === "through"), [{ kind: "through", hour: HOUR, country: "", count: 2 }]);
-  assert.equal((await at(NOW, () => map(w, NOW - 4 * H, NOW))).level, "High");
+  assert.equal((await at(NOW, () => mapped(w, NOW - 4 * H, NOW))).level, "High");
 });
 
 test("R44 a count that cannot be written is dropped and never changes the answer of the act that refused", async () => {
@@ -160,6 +187,7 @@ test("R45 securityMap answers administrators only (NOT_AN_ADMIN through membersh
 test("R45 the period: from before to, at most 90 days, inside the counts kept; anything else SECURITY_PERIOD_INVALID (C-96.43) naming what, reading nothing", async () => {
   const w = await world().group();
   await at(NOW, async () => {
+    /** @type {[number | string | null, number | undefined, string][]} from, to and what the refusal names */
     const bad = [
       [null, NOW, localize("credentials.index.from_is_not_an", "from is not an instant")],
       ["yesterday", NOW, localize("credentials.index.from_is_not_an", "from is not an instant")],
@@ -171,6 +199,7 @@ test("R45 the period: from before to, at most 90 days, inside the counts kept; a
       [NOW - H, NOW + 2 * H, localize("credentials.index.to_is_after_the", "to is after the present hour")]];
     for (const [from, to, what] of bad) {
       const r = w.c.securityMap({ from: typeof from === "number" ? iso(from) : from, to: typeof to === "number" ? iso(to) : to, by: "admin" });
+      if (!("what" in r)) assert.fail(`refused: ${what}`);
       assert.deepEqual([shape(r), r.what], [refusal("SECURITY_PERIOD_INVALID"), what], what);
       assert.match(r.detail, new RegExp(`^${what}\\.`));
     }
@@ -184,7 +213,7 @@ test("R45 the period: from before to, at most 90 days, inside the counts kept; a
 test("R45 the answer's shape; the step (an hour to 48 hours, six hours to 14 days, else a day); buckets cover the period, each {start, counts, usual} keyed by the kinds and total", async () => {
   const w = await world().group();
   await at(NOW, async () => {
-    const m = map(w, NOW - 6 * H, NOW);
+    const m = mapped(w, NOW - 6 * H, NOW);
     assert.deepEqual(Object.keys(m).sort(), ["buckets", "countries", "from", "level", "levelAt", "note", "ok", "step", "to", "totals", "unplaced"]);
     assert.deepEqual([m.from, m.to, m.note], [iso(NOW - 6 * H), iso(NOW), SECURITY_NOTE]);
     assert.equal(SECURITY_NOTE, word("credentials.country_proof_behind"));
@@ -194,12 +223,14 @@ test("R45 the answer's shape; the step (an hour to 48 hours, six hours to 14 day
       assert.deepEqual(Object.keys(b.counts), [...SECURITY_KINDS, "total"]);
       assert.deepEqual(Object.keys(b.usual), [...SECURITY_KINDS, "total"]);
     }
-    for (const [span, step] of [[48 * H, "hour"], [48 * H + 1, "six-hours"], [14 * D, "six-hours"], [14 * D + 1, "day"], [90 * D, "day"]])
-      assert.equal(map(w, NOW - span, NOW).step, step, String(span));
-    const six = map(w, NOW - 3 * D, NOW);
+    /** @type {[number, string][]} */
+    const steps = [[48 * H, "hour"], [48 * H + 1, "six-hours"], [14 * D, "six-hours"], [14 * D + 1, "day"], [90 * D, "day"]];
+    for (const [span, step] of steps)
+      assert.equal(mapped(w, NOW - span, NOW).step, step, String(span));
+    const six = mapped(w, NOW - 3 * D, NOW);
     for (const b of six.buckets) assert.equal(new Date(b.start).getUTCHours() % 6, 0, "six-hour steps from 00, 06, 12, 18 UTC");
     assert.equal(six.buckets.length, 13);
-    const days = map(w, NOW - 20 * D, NOW);
+    const days = mapped(w, NOW - 20 * D, NOW);
     for (const b of days.buckets) assert.match(b.start, /T00:00:00Z$/);
     assert.equal(days.buckets.length, 21);
   });
@@ -219,18 +250,18 @@ test("R45 the usual of an hour is the median of the same hour of the day on each
   lay(w, "signin", h, 3);
   lay(w, "credential", HOUR, 3);
   await at(NOW, async () => {
-    const m = map(w, NOW - 2 * H, NOW);
+    const m = mapped(w, NOW - 2 * H, NOW);
     const b = Object.fromEntries(m.buckets.map((x) => [x.start, x]));
     const prev = b[iso(h * H)];
-    assert.deepEqual(prev.usual, { signin: 4, credential: 0, rate: 0, handover: 0, through: 0, total: 6 },
+    assert.deepEqual(prev?.usual, { signin: 4, credential: 0, rate: 0, handover: 0, through: 0, total: 6 },
       "total's usual is the median of the totals: 14 of 2 and 10 of 7 and 4 of 6, so 6");
-    assert.deepEqual(prev.counts, { signin: 3, credential: 0, rate: 0, handover: 0, through: 0, total: 3 });
+    assert.deepEqual(prev?.counts, { signin: 3, credential: 0, rate: 0, handover: 0, through: 0, total: 3 });
     /* six-hour buckets sum their hours' usuals */
-    const six = map(w, NOW - 3 * D, NOW);
+    const six = mapped(w, NOW - 3 * D, NOW);
     const holding = six.buckets.find((x) => Date.parse(x.start) <= h * H && h * H < Date.parse(x.start) + 6 * H);
-    assert.equal(holding.usual.signin, 4);
+    assert.equal(holding?.usual.signin, 4);
     assert.deepEqual([m.totals.count.total, m.totals.count.signin, m.totals.count.credential], [6, 3, 3]);
-    assert.equal(m.totals.usual.signin, m.buckets.reduce((s, x) => s + x.usual.signin, 0));
+    assert.equal(m.totals.usual.signin, m.buckets.reduce((s, x) => s + Number(x.usual.signin), 0));
     assert.equal(m.totals.busiest, iso(h * H), "a tie goes to the earliest bucket");
   });
 });
@@ -245,7 +276,7 @@ test("R45 countries rank the period's placed counts, most first; unplaced counts
   lay(w, "signin", HOUR, 7, "");
   lay(w, "credential", HOUR - 10, 50, "CN");
   await at(NOW, async () => {
-    const m = map(w, NOW - 2 * H, NOW);
+    const m = mapped(w, NOW - 2 * H, NOW);
     assert.deepEqual(m.countries, [{ country: "US", count: 6 }, { country: "BR", count: 5 },
       { country: "AR", count: 1 }, { country: "AT", count: 1 }]);
     assert.equal(m.unplaced, 7);
@@ -254,11 +285,13 @@ test("R45 countries rank the period's placed counts, most first; unplaced counts
 
 test("R45 the level: an hour is unusual at 10 or more and more than five times its usual (more than five when its usual is 0); High with any `through` or a still-unusual last whole hour, Raised with any unusual hour, else Ordinary; levelAt the first unusual hour or the first `through`", async () => {
   assert.deepEqual({ ...SECURITY_THRESHOLD }, { atLeast: 10, times: 5, usualDays: 28 });
+  /** @param {(w: {sql: TestSql}) => void} setup @param {number} from @param {number} to */
   const level = async (setup, from, to) => {
     const w = await world().group();
     setup(w);
-    return at(NOW, () => { const m = map(w, from, to); return [m.level, m.levelAt]; });
+    return at(NOW, () => { const m = mapped(w, from, to); return [m.level, m.levelAt]; });
   };
+  /** @param {{sql: TestSql}} w @param {number} hour */
   const usualTwo = (w, hour) => { for (let d = 1; d <= 28; d++) lay(w, "credential", hour - d * 24, 2); };
   assert.deepEqual(await level(() => {}, NOW - 6 * H, NOW), ["Ordinary", null]);
   assert.deepEqual(await level((w) => lay(w, "credential", HOUR - 4, 9), NOW - 6 * H, NOW), ["Ordinary", null], "under 10");
