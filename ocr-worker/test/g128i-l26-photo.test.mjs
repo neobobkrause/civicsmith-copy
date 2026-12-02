@@ -17,7 +17,7 @@ import { WASM, MODEL } from "./memberworker.mjs";
 import { renderPictureToPixels } from "../../pdf-worker/src/picturepixels.mjs";
 import { generate } from "../../bio-plane/test/imggen.mjs";
 import TRUTH from "./fixtures/page-words.json" with { type: "json" };
-/** @import { MemberEngine, CaptureBucket } from '../src/member.mjs' */
+/** @import { MemberEngine, CaptureBucket, WireRegion } from '../src/member.mjs' */
 /** @import { CaptureSource } from '../src/contract.mjs' */
 /** @import { Degrade } from '../../bio-plane/test/imggen.mjs' */
 
@@ -31,7 +31,7 @@ const wasmCore = await WebAssembly.compile(readFileSync(WASM));
 const modelBytes = readFileSync(MODEL);
 /** @type {MemberEngine} */
 const engine = { name: "tesseract-wasm", version: "0.11.0", model: "tessdata_fast/eng", check: () => null,
-  transcribeFrame: (rgba, width, height, opts) => readFrame(() => createOCREngine({ instantiateWasm: (info, receive) => { const i = new WebAssembly.Instance(wasmCore, info); receive(i, wasmCore); return i.exports; }, locateFile: /** @param {string} p */ (p) => p }), modelBytes, rgba, width, height, opts) };
+  transcribeFrame: (rgba, width, height, opts) => readFrame(() => createOCREngine({ instantiateWasm: /** @param {object} info @param {(instance: object, module: object) => void} receive */ (info, receive) => { const i = new WebAssembly.Instance(wasmCore, info); receive(i, wasmCore); return i.exports; }, locateFile: /** @param {string} p */ (p) => p }), modelBytes, rgba, width, height, opts) };
 /** @param {typeof renderPictureToPixels} render */
 const viaBytes = (render) => /** @param {Uint8Array | CaptureSource} input @param {number} page */ async (input, page, opts) => render(input instanceof Uint8Array ? input : await input.readRange(0, input.size), page, opts);
 const member = makeMember(engine, { renderPicture: viaBytes(renderPictureToPixels) });
@@ -48,13 +48,14 @@ async function transcribe(bytes) {
 const words = (x) => x.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean);
 /** @param {string} truth @param {string} got @returns {number} */
 const shareRead = (truth, got) => {
-  /** @type {Map<string, number>} */
-  const left = new Map(); for (const w of words(got)) left.set(w, (left.get(w) || 0) + 1);
+  /** @type {[string, number][]} */
+  const none = [];
+  const left = new Map(none); for (const w of words(got)) left.set(w, (left.get(w) || 0) + 1);
   const want = words(truth); let hit = 0;
   for (const w of want) { const n = left.get(w); if (n !== undefined && n > 0) { hit++; left.set(w, n - 1); } }
   return want.length ? hit / want.length : 0;
 };
-const textOf = (a) => (a.body.ok ? a.body.pages[0].regions.map((r) => r.text).join(" ") : "");
+const textOf = (a) => (a.body.ok ? a.body.pages[0].regions.map((/** @type {WireRegion} */ r) => r.text).join(" ") : "");
 
 /** the statement a photograph's answer must make, whatever the engine read of it
  *  @param {string} label @param {string} truthText @param a the member's answer, as `transcribe` gives it @param {{ calibrated?: boolean }} [options] */
@@ -76,7 +77,7 @@ function statementHolds(label, truthText, a, { calibrated = true } = {}) {
   }
   /* L26 itself: a page truly read in part is NEVER silent */
   if (truly < NOTE_BELOW) assert.ok((a.body.notes || []).length > 0, `${label}: only ${(truly * 100).toFixed(0)} % of ${total} words were read and the answer carries no note`);
-  if (a.body.legibility.share < NOTE_BELOW) assert.ok((a.body.notes || []).length > 0 && a.body.notes.every((n) => String(n).trim()), `${label}: a share of ${a.body.legibility.share} (under ${NOTE_BELOW}) is not said in a note`);
+  if (a.body.legibility.share < NOTE_BELOW) assert.ok((a.body.notes || []).length > 0 && a.body.notes.every((/** @type {unknown} */ n) => String(n).trim()), `${label}: a share of ${a.body.legibility.share} (under ${NOTE_BELOW}) is not said in a note`);
 }
 
 /** @param {"page-hard" | "page-combined-a" | "page-noise-shade" | "page-110dpi"} name */

@@ -16,7 +16,7 @@ import { WASM, MODEL } from "./memberworker.mjs";
 import { renderPictureToPixels } from "../../pdf-worker/src/picturepixels.mjs";
 import { generate as generateImage } from "../../bio-plane/test/imggen.mjs";
 import { generate as generatePdf } from "../../bio-plane/test/pdfgen.mjs";
-/** @import { MemberEngine, CaptureBucket } from '../src/member.mjs' */
+/** @import { MemberEngine, CaptureBucket, WireRegion } from '../src/member.mjs' */
 /** @import { CaptureSource } from '../src/contract.mjs' */
 
 /** @param {Uint8Array} b @returns {string} */
@@ -25,7 +25,7 @@ const wasmCore = await WebAssembly.compile(readFileSync(WASM));
 const modelBytes = readFileSync(MODEL);
 /** @type {MemberEngine} */
 const engine = { name: "tesseract-wasm", version: "0.11.0", model: "tessdata_fast/eng", check: () => null,
-  transcribeFrame: (rgba, width, height, opts) => readFrame(() => createOCREngine({ instantiateWasm: (info, receive) => { const i = new WebAssembly.Instance(wasmCore, info); receive(i, wasmCore); return i.exports; }, locateFile: /** @param {string} p */ (p) => p }), modelBytes, rgba, width, height, opts) };
+  transcribeFrame: (rgba, width, height, opts) => readFrame(() => createOCREngine({ instantiateWasm: /** @param {object} info @param {(instance: object, module: object) => void} receive */ (info, receive) => { const i = new WebAssembly.Instance(wasmCore, info); receive(i, wasmCore); return i.exports; }, locateFile: /** @param {string} p */ (p) => p }), modelBytes, rgba, width, height, opts) };
 /** @param {typeof renderPictureToPixels} render */
 const viaBytes = (render) => /** @param {Uint8Array | CaptureSource} input @param {number} page */ async (input, page, opts) => render(input instanceof Uint8Array ? input : await input.readRange(0, input.size), page, opts);
 const member = makeMember(engine, { renderPicture: viaBytes(renderPictureToPixels) });
@@ -51,7 +51,7 @@ const sparsePictureReadUpright = async (turn) => {
   assert.equal(a.body.image.turned_deg, uprightTurn(turn), `turned ${turn}: read at ${a.body.image.turned_deg}`);
   /* the share is the engine's own rating, 0.33 on these code-like lines even upright (the control), so what is judged is that it stands at R25's floor and the words are read */
   assert.ok(a.body.legibility && a.body.legibility.share >= LEGIBLE_REFUSE_BELOW, `share ${a.body.legibility && a.body.legibility.share}`);
-  const text = a.body.pages[0].regions.map((r) => r.text).join("\n").toLowerCase();
+  const text = a.body.pages[0].regions.map((/** @type {WireRegion} */ r) => r.text).join("\n").toLowerCase();
   const found = g.truth.pages[0].lines.filter((line) => text.includes(line.split(" ")[1].toLowerCase()));
   assert.ok(found.length >= 2, `${found.length} of 3 lines' words read in ${JSON.stringify(text)}`);
 };
@@ -69,7 +69,7 @@ test("R26 sparse scan (two pages of 3 lines, rotated 90 inside the PDF): each pa
     assert.equal(a.body.image.turned_deg, uprightTurn(90), `page ${page}: read at ${a.body.image.turned_deg}`);
     /* the legibility the member states is the engine's own rating, which is low on these code-like lines (0.33 to 0.5 though every word is read), so what is judged here is the reading itself: each line's word */
     assert.ok(a.body.legibility && a.body.legibility.share >= LEGIBLE_REFUSE_BELOW, `page ${page}: share ${a.body.legibility && a.body.legibility.share}`);
-    const text = a.body.pages[0].regions.map((r) => r.text).join("\n").toLowerCase();
+    const text = a.body.pages[0].regions.map((/** @type {WireRegion} */ r) => r.text).join("\n").toLowerCase();
     const found = g.truth.page(page + 1).ocr.filter((line) => text.includes(line.split(" ")[1].toLowerCase()));
     assert.ok(found.length >= 2, `page ${page}: ${found.length} of 3 lines' words read in ${JSON.stringify(text)}`);
   }

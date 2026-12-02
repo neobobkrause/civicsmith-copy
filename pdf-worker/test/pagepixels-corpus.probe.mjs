@@ -56,6 +56,8 @@ const WORK = mkdtempSync(join(tmpdir(), "cpdf12-"));
 /** @param {Uint8Array} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const argv = new Set(process.argv.slice(2));
+/** A caught error's message, read only once it is an Error. @param {unknown} e @returns {string} */
+const messageOf = (e) => e instanceof Error ? e.message : String(e);
 
 /* ── the provenance gate ──────────────────────────────────────────────────── */
 
@@ -101,7 +103,7 @@ function pythonProbe() {
       { encoding: "utf8" }).trim();
     return { ok: true, tool: `pypdf ${out.split("/")[0]} + Pillow ${out.split("/")[1]}` };
   } catch (e) {
-    return { ok: false, why: String(e && e.message || e).split("\n")[0] };
+    return { ok: false, why: String(e instanceof Error && e.message || e).split("\n")[0] };
   }
 }
 
@@ -155,17 +157,27 @@ print(json.dumps(out))
 `;
 
 /**
+ * What VERIFY_PY prints, read back: its verdict, and the whole reading it printed.
+ * @typedef {object} Verification
+ * @property {string} verdict
+ * @property {object} reading
+ */
+/**
  * @param {string} pdfPath
  * @param {number} pageIdx
  * @param {string} minePath
  * @param {string} kind
+ * @returns {Verification}
  */
 function independentVerify(pdfPath, pageIdx, minePath, kind) {
   const script = join(WORK, "verify.py");
   writeFileSync(script, VERIFY_PY);
   const out = execFileSync("python3", [script, pdfPath, String(pageIdx), minePath, kind],
     { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  return JSON.parse(out);
+  const reading = JSON.parse(out);
+  if (reading && typeof reading === "object" && "verdict" in reading && typeof reading.verdict === "string")
+    return { verdict: reading.verdict, reading };
+  throw new Error(`the independent decoder printed no verdict: ${out.slice(0, 200)}`);
 }
 
 /* ── the corpus ───────────────────────────────────────────────────────────── */
@@ -224,7 +236,7 @@ async function buildCorpus(limit) {
       }
     }
   } catch (e) {
-    console.log(`  ! Legistar matter listing unavailable (${e.message}); census runs on the named documents only`);
+    console.log(`  ! Legistar matter listing unavailable (${messageOf(e)}); census runs on the named documents only`);
   }
 
   /** @type {CorpusDoc[]} */
@@ -375,15 +387,15 @@ async function verifyRendering(docs, py) {
       writeFileSync(out, r.bytes);
       let v;
       try { v = independentVerify(d.path, p, out, r.route.startsWith("passthrough") ? "dct" : "px"); }
-      catch (e) { console.log(`    ${d.id} p${p}: independent decoder ERRORED — ${String(e.message).split("\n")[0]}`); continue; }
+      catch (e) { console.log(`    ${d.id} p${p}: independent decoder ERRORED — ${messageOf(e).split("\n")[0]}`); continue; }
       checked++;
       const good = v.verdict === "PIXEL_EXACT" || v.verdict === "BYTE_IDENTICAL";
       if (good) exact++; else differ++;
       recordFidelity({
         label: `${d.id} p${p} (${r.route})`,
-        provenance: "pillow+pypdf", tool: py.tool, verdict: v.verdict, detail: v,
+        provenance: "pillow+pypdf", tool: py.tool, verdict: v.verdict, detail: v.reading,
       });
-      if (!good) console.log(`    MISMATCH ${d.id} p${p} ${r.route}: ${JSON.stringify(v)}`);
+      if (!good) console.log(`    MISMATCH ${d.id} p${p} ${r.route}: ${JSON.stringify(v.reading)}`);
     }
   }
   console.log(`  pages rendered and independently checked   ${checked}`);
@@ -405,7 +417,7 @@ function armSelfcheck() {
     console.log(`  *** ARM FAILED: the gate ACCEPTED a self-produced fidelity figure. ***`);
     return false;
   } catch (e) {
-    console.log(`  refused as declared: ${String(e.message).slice(0, 140)}…`);
+    console.log(`  refused as declared: ${messageOf(e).slice(0, 140)}…`);
     return true;
   }
 }
@@ -473,7 +485,7 @@ async function armWorkerd(docs) {
   try { ({ Miniflare } = await import("miniflare")); }
   catch {
     try { ({ Miniflare } = await import(join(HERE, "../../bio-plane/node_modules/miniflare/dist/src/index.js"))); }
-    catch (e) { console.log(`  NO NUMBER: miniflare unavailable (${String(e.message).split("\n")[0]})`); return null; }
+    catch (e) { console.log(`  NO NUMBER: miniflare unavailable (${messageOf(e).split("\n")[0]})`); return null; }
   }
   const bundle = join(WORK, "pagepixels.bundled.mjs");
   try {
@@ -485,7 +497,7 @@ async function armWorkerd(docs) {
       external: ["cloudflare:workers", "node:*"], outfile: bundle,
     });
   } catch (e) {
-    console.log(`  NO NUMBER: could not bundle (${String(e.message).split("\n").slice(0, 2).join(" | ")})`);
+    console.log(`  NO NUMBER: could not bundle (${messageOf(e).split("\n").slice(0, 2).join(" | ")})`);
     return null;
   }
   /* `modulesRoot: "/"` with BOTH scriptPath and script was `pdf-worker.test.mjs`'s
@@ -496,6 +508,7 @@ async function armWorkerd(docs) {
     compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"],
   });
   try {
+    /** @type {object[]} */
     const results = [];
     const subjects = [
       ...docs.slice(0, 3).map((d) => ({ id: d.id, bytes: d.bytes, page: 0 })),
@@ -547,7 +560,7 @@ async function armOcr(docs) {
     execFileSync("npm", ["init", "-y"], { cwd: dir, stdio: "pipe" });
     execFileSync("npm", ["install", "--no-audit", "--no-fund", "tesseract.js@7.0.0"], { cwd: dir, stdio: "pipe", timeout: 300000 });
   } catch (e) {
-    console.log(`  NO NUMBER: could not install the engine (${String(e.message).split("\n")[0]})`);
+    console.log(`  NO NUMBER: could not install the engine (${messageOf(e).split("\n")[0]})`);
     return null;
   }
   const runner = join(dir, "run.mjs");
@@ -558,11 +571,12 @@ const { data } = await w.recognize(process.argv[2]);
 await w.terminate();
 process.stdout.write(JSON.stringify({ text: data.text, confidence: data.confidence }));
 `);
-  let out;
+  /** @type {string} */
+  let outText;
   try {
-    out = JSON.parse(execFileSync(process.execPath, [runner, img], { cwd: dir, encoding: "utf8", maxBuffer: 64e6, timeout: 600000 }));
+    outText = runnerText(execFileSync(process.execPath, [runner, img], { cwd: dir, encoding: "utf8", maxBuffer: 64e6, timeout: 600000 }));
   } catch (e) {
-    console.log(`  NO NUMBER: the engine did not run (${String(e.message).split("\n")[0]})`);
+    console.log(`  NO NUMBER: the engine did not run (${messageOf(e).split("\n")[0]})`);
     return null;
   }
   /* COMPARABILITY IS ENFORCED, NOT CLAIMED (CPDF-11's rule). The ground truth is
@@ -572,17 +586,25 @@ process.stdout.write(JSON.stringify({ text: data.text, confidence: data.confiden
    * reports NO NUMBER instead of scoring against a transcription of its own. */
   const floorSrc = readFileSync(join(HERE, "../../bio-plane/test/ocr-measure-probe.mjs"), "utf8");
   const m = /const GT_PAGE2 = `([\s\S]*?)`;/.exec(floorSrc);
-  if (!m) {
+  const gt = m ? m[1] : undefined;
+  if (gt === undefined) {
     console.log(`  NO NUMBER: CPDF-9's GT_PAGE2 could not be read out of ocr-measure-probe.mjs, so this`);
     console.log(`  arm cannot be compared with the floor and refuses to score against a copy of its own.`);
     return null;
   }
-  const gt = m[1];
-  const s = score(gt, out.text);
+  const s = score(gt, outText);
   console.log(`  engine: tesseract.js 7.0.0 (default eng model — NOT tessdata_fast; CPDF-9's 99.96% floor is the FAST model and this is a different model, so the comparable claim is "the pixels are legible", not "this beats the floor")`);
   console.log(`  characters: ${(100 * s.charAcc).toFixed(2)}%   digits: ${s.digitHits}/${s.digitTotal}   minted digits: ${s.minted}`);
   return s;
 }
+
+/** The text the engine runner prints, as JSON `{text, confidence}`, read back.
+ *  @param {string} json @returns {string} */
+const runnerText = (json) => {
+  const v = JSON.parse(json);
+  if (v && typeof v === "object" && "text" in v && typeof v.text === "string") return v.text;
+  throw new Error(`the engine runner printed no text: ${json.slice(0, 200)}`);
+};
 
 const norm = (/** @type {string} */ x) => x.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim();
 
@@ -593,16 +615,18 @@ const norm = (/** @type {string} */ x) => x.replace(/[‘’]/g, "'").replace(/[
 function score(gtRaw, ocrRaw) {
   const a = norm(gtRaw), b = norm(ocrRaw);
   const n = a.length, m = b.length;
-  let prev = new Array(m + 1), cur = new Array(m + 1);
+  /** @param {number[]} row @param {number} j @returns {number} */
+  const at = (row, j) => { const v = row[j]; if (v === undefined) throw new Error(`score: no cell ${j}`); return v; };
+  let prev = Array.from({ length: m + 1 }, () => 0), cur = Array.from({ length: m + 1 }, () => 0);
   for (let j = 0; j <= m; j++) prev[j] = j;
   for (let i = 1; i <= n; i++) {
     cur[0] = i;
     for (let j = 1; j <= m; j++) {
-      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] !== b[j - 1] ? 1 : 0));
+      cur[j] = Math.min(at(prev, j) + 1, at(cur, j - 1) + 1, at(prev, j - 1) + (a[i - 1] !== b[j - 1] ? 1 : 0));
     }
     [prev, cur] = [cur, prev];
   }
-  const dist = prev[m];
+  const dist = at(prev, m);
   const gtDigits = (a.match(/\d/g) || []).length;
   const ocrDigits = (b.match(/\d/g) || []).length;
   const gtNums = a.match(/\d[\d,.]*/g) || [];

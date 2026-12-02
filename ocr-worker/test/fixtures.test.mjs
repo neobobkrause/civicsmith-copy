@@ -55,7 +55,7 @@ test("fixture memberWorker: the real member behind a front that logs the pages a
       const out = {};
       if (mode === "throw") {
         const w = await mf.getWorker("ocr-worker");
-        out.threw = await w.fetch("http://f/transcribe", { method: "POST", body: JSON.stringify({ capture_sha: fx.readable.sha, store: "scratch", pages: [3, 4] }) }).then((r) => r.status === 200 ? "answered" : "failed", () => "failed");
+        out.threw = await w.fetch("http://f/transcribe", { method: "POST", body: JSON.stringify({ capture_sha: fx.readable.sha, store: "scratch", pages: [3, 4] }) }).then((/** @type {{ status: number }} */ r) => r.status === 200 ? "answered" : "failed", () => "failed");
         out.page0 = await askPage(mf, "ocr-worker", fx.readable.sha, [0]);
       } else if (mode === "refuse") {
         out.refused = await askPage(mf, "ocr-worker", fx.readable.sha, [0, 1]);
