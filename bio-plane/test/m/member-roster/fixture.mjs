@@ -3,19 +3,49 @@
    `credentials` registers at its start (its R16, R17, R20), since a test of this module imports no later one. */
 import { DatabaseSync } from "node:sqlite";
 import { membersOf, membersOps, notAnAdmin } from "../../../src/member-roster/index.mjs";
+/** @import { Members, Sql, Refusal, NotAnAdmin } from "../../../src/member-roster/index.mjs" */
 
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** @typedef {null | number | bigint | string} Bound a value node:sqlite binds */
+/** @typedef {Object<string, unknown>} StoredRow a row as node:sqlite answers it, copied */
+/**
+ * @typedef {Object} Creds what the three stand-ins for `credentials` hold
+ * @property {boolean} claimed whether the founder has claimed the instance (R31)
+ * @property {Map<unknown, unknown>} passwords each enrolment's password, by the role the setter is handed (R32)
+ * @property {unknown[]} revoked each revocation notice, in the order told (R25)
+ */
+/**
+ * @typedef {Object} World a member-roster module over a fresh database, with its stand-ins and helpers
+ * @property {DatabaseSync} db
+ * @property {{exec: (q: string, ...args: unknown[]) => StoredRow[]}} sql
+ * @property {Members} m
+ * @property {Creds} creds
+ * @property {(q: string, ...a: unknown[]) => StoredRow | null} row
+ * @property {(q: string, ...a: unknown[]) => StoredRow[]} rows
+ * @property {() => Promise<{ok: true, role: "admin"}>} claim
+ * @property {(id: string, role?: string, by?: string, caps?: unknown) => Promise<NotAnAdmin | Refusal | Object<string, unknown>>} enrol
+ * @property {(...members: string[]) => Promise<World>} group
+ * @property {(query?: string, body?: unknown) => unknown} ops
+ */
 
+/** @param {unknown} v @returns {Bound} a test hands the store only what the module binds */
+const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : /** @type {Bound} */ (v));
+
+/** @param {DatabaseSync} db @returns {{exec: (q: string, ...args: unknown[]) => StoredRow[]}} */
 export function sqlOver(db) {
   return {
+    /** @param {string} q @param {...unknown} args @returns {StoredRow[]} */
     exec(q, ...args) {
       const st = db.prepare(q);
-      return st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []);
+      return st.columns().length ? st.all(...args.map(bind)).map((/** @type {StoredRow} */ r) => ({ ...r })) : (st.run(...args.map(bind)), []);
     },
   };
 }
 
 /* `omit` leaves named stand-ins ("claimed", "setter", "revoked") to the test, for a test of that registration itself. */
+/**
+ * @param {{omit?: string[]}} [options]
+ * @returns {World}
+ */
 export function world({ omit = [] } = {}) {
   const db = new DatabaseSync(":memory:");
   const sql = sqlOver(db);
@@ -23,11 +53,13 @@ export function world({ omit = [] } = {}) {
   const m = membersOf(ctx);
   if (membersOf(ctx) !== m) throw new Error("membersOf answers one instance per storage");
   m.migrate();
+  /** @type {Creds} */
   const creds = { claimed: false, passwords: new Map(), revoked: [] };
   if (!omit.includes("claimed")) m.registerClaimed("credentials", () => creds.claimed);
   if (!omit.includes("setter"))
-    m.registerPasswordSetter(({ role, password }) => { creds.passwords.set(role, password); return { ok: true, role }; });
-  if (!omit.includes("revoked")) m.onRevoked("credentials", (notice) => { creds.revoked.push(notice); });
+    m.registerPasswordSetter((/** @type {{role: unknown, password: unknown}} */ { role, password }) => { creds.passwords.set(role, password); return { ok: true, role }; });
+  if (!omit.includes("revoked")) m.onRevoked("credentials", (/** @type {unknown} */ notice) => { creds.revoked.push(notice); });
+  /** @type {World} */
   const w = {
     db, sql, m, creds,
     row(q, ...a) { return sql.exec(q, ...a)[0] ?? null; },
@@ -56,19 +88,23 @@ export function world({ omit = [] } = {}) {
   return w;
 }
 
+/** @param {string} id @returns {string} */
 export const V = (id) => `member:${id}`;
 
 /* Every table, read whole, to show an answer wrote nothing. */
+/** @param {World} w @returns {string} */
 export const snapshot = (w) => JSON.stringify(w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`)
   .map(({ name }) => [name, w.rows(`SELECT * FROM "${name}"`)]));
 
 /* The act a NOT_AN_ADMIN detail names: the fixed sentence around it is read from the helper itself (a marker phrase splits it). */
 const MARK = "\u0001act\u0001";
 const [, TAIL] = notAnAdmin(null, MARK).detail.split(MARK);
+/** @param {string} detail @returns {string} */
 export const actOf = (detail) => detail.slice(0, detail.length - TAIL.length);
 
 /* The founder plus a second and a third administrator (the third proposed, endorsed by the second, then enrolled), and the
    members named: a group of three administrators, in which one more is a proposal needing every endorsement (R3, R11). */
+/** @param {...string} members @returns {Promise<World>} */
 export async function threeAdmins(...members) {
   const w = await world().group();
   await w.m.memberAdd({ memberId: "third", cover: "cover of third", role: "admin", by: "admin" });
