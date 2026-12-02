@@ -3060,6 +3060,48 @@ export function membersOf(ctx) {
   return m;
 }
 
+/**
+ * @typedef {Object} MembersOps the member ops (R74), each answering what the method it calls answers
+ * @property {() => Promise<NotAnAdmin | Refusal | ({ok: true, memberId: unknown, invite: string, expires: string, role: "admin" | "member", capabilities: unknown[], invited_by: string} & Object<string, unknown>)>} memberadd `memberAdd`
+ * @property {() => Promise<Refusal | ({ok: true, memberId: unknown, handle: string, courtStatement?: string} & Object<string, unknown>)>} enroll `enroll`
+ * @property {() => Promise<HandleChecked | Refusal>} handlecheck `handleCheck`
+ * @property {() => Refusal} handlechange `handleChange`
+ * @property {() => Refusal | ({ok: true, handle: string} & Object<string, unknown>)} founderhandleset `founderHandleSet`
+ * @property {() => Promise<Refusal | ({ok: true, cover: unknown, role: unknown, capabilities: unknown[], expertise: ExpertiseEntry[]} & Object<string, unknown>)>} invitelook `inviteLook`
+ * @property {() => {members: RosterRow[]}} memberlist `memberList`
+ * @property {() => NotAnAdmin | NoSuchMember | Refusal | ({ok: true, memberId: unknown, status: unknown, by: string, demoted?: true, detail?: string} & Object<string, unknown>)} memberset `memberSet`
+ * @property {() => NotAnAdmin | NoSuchMember | Refusal | ({ok: true, memberId: unknown, capabilities: unknown[], by: unknown} & Object<string, unknown>)} membercaps `memberCaps`
+ * @property {() => Promise<NotAnAdmin | NoSuchMember | Refusal | ({ok: true, memberId: unknown, invite: string, expires: string, endorsedBy: string[]} & Object<string, unknown>)>} adminendorse `adminEndorse`
+ * @property {() => NotAnAdmin | NoSuchMember | Refusal | (AdminMath & ({ok: true, memberId: unknown, removed: true, deciders: unknown[], reasons: unknown[], alsoDo: string} & Object<string, unknown>))} adminremove `adminRemove`
+ * @property {() => ({ok: true, table: AdminMath[], live: AdminMath} & Object<string, unknown>)} adminarith `adminArithmetic`
+ * @property {() => NotAnAdmin | {ok: true, removals: RemovalOpen[]}} adminremovalsopen `adminRemovalsOpen`
+ * @property {() => NoSuchMember | Refusal | ({ok: true, memberId: unknown, label: string, state: "declared", confirmed: false, detail: string} & Object<string, unknown>)} expertisedeclare `expertiseDeclare`
+ * @property {() => NotAnAdmin | NoSuchMember | Refusal | ({ok: true, memberId: unknown, label: string, state: "confirmed" | "withdrawn", confirmed: boolean, by: unknown} & Object<string, unknown>)} expertiseconfirm `expertiseConfirm`
+ * @property {() => NotAnAdmin | NoSuchMember | Refusal | ({ok: true, memberId: unknown, label: string, state: "withdrawn", confirmed: false, by: unknown, reason: string} & Object<string, unknown>)} expertisewithdraw `expertiseWithdraw`
+ * @property {() => ExpertiseList} expertiselist `expertiseList`
+ * @property {() => Refusal | NotAnAdmin | ({ok: true, memberId: unknown, role: "member", administrators: number, detail: string} & Object<string, unknown>)} adminresign `adminResign`
+ * @property {() => NotAnAdmin | Refusal | ({ok: true} & HostingRecord & Object<string, unknown>)} hostingaccessset `hostingAccessSet`
+ * @property {() => HostingAccess} hostingaccess `hostingAccess`
+ * @property {() => NoSuchMember | Refusal | ({ok: true, memberId: unknown, published: boolean, by: unknown} & Object<string, unknown>)} memberpairingset `memberPairingSet`
+ * @property {() => Pairings} memberpairings `memberPairings`
+ * @property {() => NotAnAdmin | NoSuchMember | Refusal | ({ok: true, memberId: unknown, status: "revoked", invitation: "withdrawn", by: unknown, at: string} & Object<string, unknown>)} invitewithdraw `inviteWithdraw`
+ * @property {() => NotAnAdmin | Refusal | ({ok: true, keyId: string, key: string, capabilities: unknown[], dailyCap: unknown, expiresInDays: unknown, warning: string} & Object<string, unknown>)} websitekeycreate `websiteKeyCreate`
+ * @property {() => NotAnAdmin | Refusal | ({ok: true, keyId: unknown, capabilities: unknown[], dailyCap: unknown, expiresInDays: unknown, by: unknown, at: string} & Object<string, unknown>)} websitekeyset `websiteKeySet`
+ * @property {() => NotAnAdmin | Refusal | ({ok: true, keyId: unknown, revoked: true, by: unknown, at: string} & Object<string, unknown>)} websitekeyrevoke `websiteKeyRevoke`
+ * @property {() => Promise<Refusal | ({ok: true, invite: string, expires: string} & Object<string, unknown>)>} websiteinvite `websiteInvite`
+ * @property {() => NotAnAdmin | Refusal | ({ok: true, linkId: string, link: string, capabilities: unknown[], dailyCap: unknown, expiresInDays: unknown, warning: string} & Object<string, unknown>)} joinlinkenable `joinLinkEnable`
+ * @property {() => NotAnAdmin | Refusal | ({ok: true, linkId: unknown, capabilities: unknown[], dailyCap: unknown, expiresInDays: unknown, by: unknown, at: string} & Object<string, unknown>)} joinlinkset `joinLinkSet`
+ * @property {() => NotAnAdmin | Refusal | ({ok: true, linkId: string, link: string, replaced: unknown, capabilities: unknown[], dailyCap: unknown, expiresInDays: unknown, by: unknown, at: string} & Object<string, unknown>)} joinlinkreplace `joinLinkReplace`
+ * @property {() => NotAnAdmin | Refusal | ({ok: true, linkId: unknown, off: true, by: unknown, at: string} & Object<string, unknown>)} joinlinkoff `joinLinkOff`
+ * @property {() => Promise<Refusal | ({ok: true, invite: string, expires: string} & Object<string, unknown>)>} joinlinkinvite `joinLinkInvite`
+ * @property {() => NotAnAdmin | {ok: true, websiteKey: DoorView, joinLink: DoorView}} joindoors `joinDoors`
+ * @property {() => NotAnAdmin | Refusal | {ok: true, choice: "tell" | "dont", by: unknown, at: string}} courtnoticeset `courtNoticeSet`
+ * @property {() => {choice: string | null, history: {choice: string, by: string, at: string}[]}} courtnotice `courtNotice`
+ * @property {() => NotAnAdmin | Refusal | {ok: true, kinds: string[], otherKind: string | null, focus: string | null, purpose: string | null, visibility: "members" | "public", by: unknown, at: string}} groupdescriptionset `groupDescriptionSet`
+ * @property {() => {description: GroupDescription | {kinds: string[], otherKind: string | null, focus: string | null, purpose: string | null} | null, history?: GroupDescription[]}} groupdescription `groupDescription`
+ * @property {() => {since: string | null}} lookedsince `lookedSince`
+ * @property {() => {since: string | null}} lookedat `lookedAt`
+ */
 /* The ops this module answers, as entries of the plane's op map (`membership` spreads them in, R74). `url` is the request
    URL, whose query carries the control plane's stamps (`by`, `viewer`, `administer`); `body` the parsed body; `env` the
    host's environment. Each stamp is read from the query AFTER the body is spread, so a caller's own copy never wins
@@ -3070,7 +3112,7 @@ export function membersOf(ctx) {
  * @param {URL} url the request URL; its query carries the stamps `by`, `viewer`, `administer`, and `limit`, `memberId`
  * @param {unknown} body the parsed body
  * @param {unknown} env the host's environment; an object is kept as `m.env`, the clock's second source (R82)
- * @returns each op's door name mapped to a function answering what its method answers
+ * @returns {MembersOps} each op's door name mapped to a function answering what its method answers
  */
 export function membersOps(m, url, body, env) {
   /* R82: the store's environment is the instance clock's source (`BIO_NOW_MS`), so every op this map answers reads it */

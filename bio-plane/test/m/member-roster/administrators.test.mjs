@@ -44,7 +44,9 @@ test("R4 adminRemove: every refusal, in order, and VOTES_SHORT until a majority 
   const w0 = await world().group("ann");
   const root = w0.m.adminRemove({ memberId: "admin", by: "second", reason: "r" });
   assert.equal(root.reason, "ROOT_OF_TRUST");
-  assert.match(root.detail, /hosting account/);
+  const rootDetail = root.detail;
+  if (typeof rootDetail !== "string") return assert.fail("ROOT_OF_TRUST says why");
+  assert.match(rootDetail, /hosting account/);
   assert.equal(w0.m.adminRemove({ memberId: "nobody", by: "second", reason: "r" }).reason, "NO_SUCH_MEMBER");
   assert.equal(w0.m.adminRemove({ memberId: "ann", by: "second", reason: "r" }).reason, "TARGET_NOT_AN_ADMIN");
   assert.equal(w0.m.adminRemove({ memberId: "second", by: "second", reason: "r" }).reason, "TARGET_CANNOT_VOTE");
@@ -71,10 +73,12 @@ test("R5 a carried removal revokes, tells R25's listeners in the act (credential
   w.m.adminRemove({ memberId: "third", by: "admin", reason: "one" });
   assert.deepEqual(w.creds.revoked, [], "a vote that does not carry tells nobody");
   /* the listener reads the member's status inside the act: it is already revoked when it is told */
+  /** @type {unknown} */
   let seen = null;
-  w.m.onRevoked("capture-sources", ({ memberId }) => { seen = w.m.memberFacts(memberId)?.status; });
+  w.m.onRevoked("capture-sources", (/** @type {{memberId: unknown}} */ { memberId }) => { seen = w.m.memberFacts(memberId)?.status; });
   const r = w.m.adminRemove({ memberId: "third", by: "second", reason: "two" });
   assert.deepEqual([r.ok, r.removed, r.reasons], [true, true, ["one", "two"]]);
+  if (!r.ok) return assert.fail("the removal carries");
   /* R8 (T47-82, P8): both halves named, rotating the root of trust and reviewing hosting access */
   assert.match(r.alsoDo, /rotating ADMIN_TOKEN/);
   assert.match(r.alsoDo, /reviewing hosting-account membership/);
@@ -98,14 +102,16 @@ test("R6 memberCaps: refusals in order and exact replacement", async () => {
   assert.equal(w.m.memberCaps({ memberId: "second", capabilities: ["publish"], by: "admin" }).reason, "NOT_A_CAPABILITY_GRANT");
   const ok = w.m.memberCaps({ memberId: "ann", capabilities: ["publish"], by: "second" });
   assert.deepEqual([ok.ok, ok.capabilities, ok.by], [true, ["publish"], "second"]);
-  assert.deepEqual(w.m.memberList({}).members.find((x) => x.member_id === "ann").capabilities, ["publish"]);
+  assert.deepEqual(w.m.memberList({}).members.find((x) => x.member_id === "ann")?.capabilities, ["publish"]);
 });
 
 test("R7 an administrator (not the founder) resigns unless they are the last one R29 lists; LAST_ADMIN (C-96.22) for the last; RESIGN_AT_TWO retired", async () => {
   const w = await threeAdmins();
   await w.enrol("ann");
   assert.equal(w.m.adminResign({ by: "admin" }).reason, "ROOT_OF_TRUST");
-  assert.match(w.m.adminResign({ by: "admin" }).detail, /hosting account/);
+  const rootDetail = w.m.adminResign({ by: "admin" }).detail;
+  if (typeof rootDetail !== "string") return assert.fail("ROOT_OF_TRUST says why");
+  assert.match(rootDetail, /hosting account/);
   assert.equal(w.m.adminResign({ by: "ann" }).reason, "NOT_AN_ADMIN");
   const r = w.m.adminResign({ by: "third" });
   assert.deepEqual([r.ok, r.role, r.administrators], [true, "member", 2]);
@@ -151,6 +157,7 @@ test("R8 the hosting-access record is asked at setup, never on adding an adminis
   assert.deepEqual(w.m.hostingAccess().current, null);
   const s = w.m.hostingAccessSet({ holders: "admin and second", note: "both have the login", by: "second" });
   assert.deepEqual([s.ok, s.holders, s.note, s.recorded_by], [true, "admin and second", "both have the login", "second"]);
+  if (!s.ok) return assert.fail("the record is kept");
   assert.match(s.at, /^\d{4}-/);
   w.ops("by=admin", { holders: "admin only" }).hostingaccessset();
   const h = w.ops().hostingaccess();
@@ -173,7 +180,7 @@ test("R16 memberSet: refusals in order; revocation tells R25's listeners (creden
   assert.deepEqual(w.creds.revoked.map(({ memberId, by }) => [memberId, by]), [["ann", "second"]],
     "credentials' listener is told once, naming the act's actor");
   assert.equal(w.m.sessionRights("member:ann").capabilities.length, 0, "and the member holds no rights at once (R92)");
-  assert.equal(w.row(`SELECT status_by FROM members WHERE member_id='ann'`).status_by, "second");
+  assert.equal(w.row(`SELECT status_by FROM members WHERE member_id='ann'`)?.status_by, "second");
   // a revoked administrator (by vote) reactivated returns as an ordinary member
   w.m.adminRemove({ memberId: "third", by: "admin", reason: "a" });
   w.m.adminRemove({ memberId: "third", by: "second", reason: "b" });
@@ -187,7 +194,7 @@ test("R21 a member row is never deleted: revocation keeps the handle and history
   w.m.expertiseDeclare({ memberId: "ann", label: "CPA" });
   w.m.memberSet({ memberId: "ann", status: "revoked", by: "admin" });
   const row = w.row(`SELECT * FROM members WHERE member_id='ann'`);
-  assert.deepEqual([row.status, row.handle, row.cover], ["revoked", "ann", "cover of ann"]);
+  assert.deepEqual([row?.status, row?.handle, row?.cover], ["revoked", "ann", "cover of ann"]);
   assert.equal(w.m.expertiseList({ memberId: "ann" }).expertise.length, 1);
   /* Every act that ends or changes a member's standing keeps every row: a carried removal by vote, a reactivation,
      a revocation, a resignation. (A removal from a project is `membership`'s act and its test.) */
@@ -208,15 +215,15 @@ test("R22 every status write records the actor whose act caused it; an unstamped
   const w = world();
   await w.claim();
   const s = await w.m.memberAdd({ memberId: "second", cover: "c", role: "admin", by: "admin" });
-  assert.equal(w.row(`SELECT status_by FROM members WHERE member_id='second'`).status_by, "admin");      // R13
+  assert.equal(w.row(`SELECT status_by FROM members WHERE member_id='second'`)?.status_by, "admin");      // R13
   await w.m.enroll({ invite: s.invite, handle: "second", password: "second-passphrase-x" });
-  assert.equal(w.row(`SELECT status_by FROM members WHERE member_id='second'`).status_by, "second");     // R16
+  assert.equal(w.row(`SELECT status_by FROM members WHERE member_id='second'`)?.status_by, "second");     // R16
   await w.m.memberAdd({ memberId: "ann", cover: "c", by: "second" });
-  assert.equal(w.row(`SELECT status_by FROM members WHERE member_id='ann'`).status_by, "second");
+  assert.equal(w.row(`SELECT status_by FROM members WHERE member_id='ann'`)?.status_by, "second");
   w.m.memberSet({ memberId: "ann", status: "revoked", by: "admin" });
-  assert.equal(w.row(`SELECT status_by FROM members WHERE member_id='ann'`).status_by, "admin");         // R20
+  assert.equal(w.row(`SELECT status_by FROM members WHERE member_id='ann'`)?.status_by, "admin");         // R20
   w.sql.exec(`INSERT INTO members (member_id, cover, role, status, created, updated) VALUES ('old','c','member','active','t','t')`);
   const old = w.m.memberList({}).members.find((x) => x.member_id === "old");
-  assert.deepEqual([old.status_by, old.invited_by], ["not recorded", "not recorded"]);
-  assert.equal(w.row(`SELECT status_by FROM members WHERE member_id='old'`).status_by, null, "never back-filled");
+  assert.deepEqual([old?.status_by, old?.invited_by], ["not recorded", "not recorded"]);
+  assert.equal(w.row(`SELECT status_by FROM members WHERE member_id='old'`)?.status_by, null, "never back-filled");
 });

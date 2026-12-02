@@ -11,17 +11,28 @@ import { notAnAdmin, MEMBER_EXEMPT_TABLES, MEMBER_DECLARED_TABLES } from "../../
 import { MEMBER_ROSTER_ROWS } from "../../../src/member-roster/checks.mjs";
 const { MEMBERSHIP_CHECKS } = MEMBER_ROSTER_ROWS;
 import { MACHINE_CLASS_PREFIX, sha256HexSync } from "../../../src/record-grammar/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { NotAnAdmin, DoorView } from "../../../src/member-roster/index.mjs" */
+/** @typedef {{ok: true, websiteKey: DoorView, joinLink: DoorView}} Doors joinDoors' answer to an administrator */
 
 /* T49 (N1075, K3269): the sentence is `words.json`'s `refusal.HANDLE_FIXED`, read by key. */
-const FIXED = (await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")
-  .then((t) => JSON.parse(t).words)).find((x) => x.key === "refusal.HANDLE_FIXED").en;
+/** @typedef {{key: string, en: string}} WordRow one row of words.json */
+const WORDS = /** @type {{words: WordRow[]}} */ (JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")));
+const FIXED = WORDS.words.find((x) => x.key === "refusal.HANDLE_FIXED")?.en;
 
 /* The founder, `second` (an administrator), ann and bob active, cal invited. */
+/** @returns {Promise<World & {inv: unknown}>} */
 async function group() {
   const w = await world().group("ann", "bob");
-  w.inv = (await w.m.memberAdd({ memberId: "cal", cover: "cover of cal", by: "admin" })).invite;
-  return w;
+  return Object.assign(w, { inv: (await w.m.memberAdd({ memberId: "cal", cover: "cover of cal", by: "admin" })).invite });
 }
+
+/* joinDoors as an administrator is answered: the refusal it would otherwise be fails the test, naming its reason. */
+/** @param {NotAnAdmin | Doors} r @returns {Doors} */
+const answered = (r) => {
+  if (!r.ok) return assert.fail(`an administrator is answered, not ${r.reason}`);
+  return r;
+};
 
 /* ---------------------------------------------------------------- R129, R125 --------------------------------------- */
 
@@ -34,6 +45,7 @@ test("R53 handleChange refuses every call HANDLE_FIXED, whoever asks and whateve
   assert.deepEqual(Object.keys(first).sort(), ["check", "code", "detail", "ok", "reason", "translation"]);
   assert.deepEqual([first.ok, first.reason, first.code, first.check, first.translation],
     [false, "HANDLE_FIXED", "HANDLE_FIXED", "C-96.52", row.translation]);
+  if (typeof first.detail !== "string") return assert.fail("the refusal carries its detail");
   assert.match(first.detail, /never changed[\s\S]*Nothing was written\.$/);
   const callers = [null, "", "ann", "bob", "cal", "second", "admin", V("ann"), `${MACHINE_CLASS_PREFIX}admin`, "nobody", 7, {}];
   const handles = ["ann-x", "ann", "bob", "Bad!", "", "  ", null, undefined, "a".repeat(80), 3, ["x"]];
@@ -52,8 +64,10 @@ test("R53 op=handlechange stays declared and routed, and refuses as the service 
   const w = await group();
   const before = snapshot(w);
   const want = w.m.handleChange({ handle: "x", by: "ann" });
-  for (const [q, body] of [["by=ann", { handle: "ann-z" }], ["by=ann", { handle: "ann-z", by: "bob" }], ["", null],
-                           ["by=nobody", { handle: "" }]])
+  /** @type {[string, unknown][]} */
+  const calls = [["by=ann", { handle: "ann-z" }], ["by=ann", { handle: "ann-z", by: "bob" }], ["", null],
+                 ["by=nobody", { handle: "" }]];
+  for (const [q, body] of calls)
     assert.deepEqual(w.ops(q, body).handlechange(), want, `${q} ${JSON.stringify(body)}`);
   assert.equal(snapshot(w), before);
   /* negative control: the op is in the map, beside its sibling handlecheck, which still answers */
@@ -63,8 +77,9 @@ test("R53 op=handlechange stays declared and routed, and refuses as the service 
 
 test("R51 the handle guard's slot stands, but no act of this module calls the registered guard while no handle is changed", async () => {
   const w = await group();
+  /** @type {unknown[]} */
   const asked = [];
-  assert.deepEqual(w.m.registerHandleGuard("publication", (a) => { asked.push(a); return { case: "CASE-7", edition: 1 }; }),
+  assert.deepEqual(w.m.registerHandleGuard("publication", (/** @type {unknown} */ a) => { asked.push(a); return { case: "CASE-7", edition: 1 }; }),
     { ok: true, module: "publication" });
   w.m.handleChange({ handle: "ann-x", by: "ann" });
   await w.m.handleCheck({ invite: w.inv, handle: "ann-x" });
@@ -131,7 +146,7 @@ test("R14 T46 memberList's rows carry no `formerly` key, for any caller, whateve
     assert.doesNotMatch(JSON.stringify(l), /ann-0/, "an earlier handle is not shown");
   }
   /* negative control: the rows still carry the current handle */
-  assert.equal(w.m.memberList({}).members.find((r) => r.member_id === "ann").handle, "ann");
+  assert.equal(w.m.memberList({}).members.find((r) => r.member_id === "ann")?.handle, "ann");
 });
 
 /* ---------------------------------------------------------------- R130 --------------------------------------------- */
@@ -163,9 +178,9 @@ test("R54 joinDoors answers each door's live flag, current settings and whole hi
   w.m.joinLinkSet({ capabilities: ["contribute", "publish"], by: "admin" });
   const l2 = w.m.joinLinkReplace({ by: "second" });
   const log = w.rows(`SELECT door, at FROM join_doors ORDER BY seq`);
-  const at = (i) => log[i].at;
+  const at = (/** @type {number} */ i) => log[i]?.at;
   const before = snapshot(w);
-  const r = w.m.joinDoors({ by: "second" });
+  const r = answered(w.m.joinDoors({ by: "second" }));
   assert.equal(snapshot(w), before, "writes nothing");
   assert.deepEqual(Object.keys(r).sort(), ["joinLink", "ok", "websiteKey"]);
   assert.deepEqual(r.websiteKey, {
@@ -189,13 +204,15 @@ test("R54 joinDoors answers each door's live flag, current settings and whole hi
     limit: 200, truncated: false });
   /* `current.id` is the one the door's invitations' actor names (R105) */
   await w.m.joinLinkInvite({ link: l2.link, cover: "night owl" });
-  assert.ok(w.m.memberList({ administer: true }).members.some((m) => m.invited_by === `join-link:${r.joinLink.current.id}`));
+  assert.ok(w.m.memberList({ administer: true }).members.some((m) => m.invited_by === `join-link:${r.joinLink.current?.id}`));
   /* switched off: not live, no current, the history keeps every record */
   w.m.joinLinkOff({ by: "admin" });
   w.m.websiteKeyRevoke({ by: "admin" });
-  const off = w.m.joinDoors({ by: "admin" });
-  for (const [d, n, last] of [[off.joinLink, 4, "off"], [off.websiteKey, 5, "revoke"]]) {
-    assert.deepEqual([d.live, d.current, d.history.length, d.history.at(-1).event], [false, null, n, last]);
+  const off = answered(w.m.joinDoors({ by: "admin" }));
+  /** @type {[DoorView, number, string][]} */
+  const offDoors = [[off.joinLink, 4, "off"], [off.websiteKey, 5, "revoke"]];
+  for (const [d, n, last] of offDoors) {
+    assert.deepEqual([d.live, d.current, d.history.length, d.history.at(-1)?.event], [false, null, n, last]);
   }
   /* negative control: the op reads `by` from the control plane's stamp, never the body */
   assert.deepEqual(w.ops("by=admin", { by: "ann" }).joindoors(), off);
@@ -209,6 +226,8 @@ test("R54 no answer carries a key, a link, a hash of either, or an invitation a 
   const viaKey = await w.m.websiteInvite({ key: k.key, cover: "web" });
   const viaLink = await w.m.joinLinkInvite({ link: l.link, cover: "link" });
   const l2 = w.m.joinLinkReplace({ by: "admin" });
+  if (!k.ok || !l.ok || !l2.ok) return assert.fail("an administrator makes the doors");
+  if (!viaKey.ok || !viaLink.ok) return assert.fail("each door makes an invitation");
   const text = JSON.stringify(w.m.joinDoors({ by: "admin" }));
   for (const secret of [k.key, l.link, l2.link, viaKey.invite, viaLink.invite])
     for (const s of [secret, sha256HexSync(secret)]) assert.equal(text.includes(s), false, "no secret, no hash");
@@ -223,21 +242,21 @@ test("R54 R47 each history takes a limit the caller may lower and never raise (a
   w.m.websiteKeyCreate({ dailyCap: 1, by: "admin" });
   for (let i = 2; i <= 201; i++) w.m.websiteKeySet({ dailyCap: i, by: "admin" });   // 201 records
   w.m.joinLinkEnable({ dailyCap: 1, by: "admin" });
-  const cap = (d) => d.history.map((h) => h.dailyCap);
-  const all = w.m.joinDoors({ by: "admin" });
+  const cap = (/** @type {DoorView} */ d) => d.history.map((h) => h.dailyCap);
+  const all = answered(w.m.joinDoors({ by: "admin" }));
   assert.deepEqual([all.websiteKey.limit, all.websiteKey.truncated, all.websiteKey.history.length], [200, true, 200]);
   assert.deepEqual(cap(all.websiteKey), Array.from({ length: 200 }, (_, i) => i + 1), "the first 200, in the order recorded");
-  assert.equal(all.websiteKey.current.dailyCap, 201, "current is the latest record, read apart from the page");
+  assert.equal(all.websiteKey.current?.dailyCap, 201, "current is the latest record, read apart from the page");
   for (const limit of [500, "999", 0, "x", null, undefined])
-    assert.equal(w.m.joinDoors({ by: "admin", limit }).websiteKey.limit, 200, String(limit));
-  assert.equal(w.m.joinDoors({ by: "admin", limit: -3 }).websiteKey.limit, 1, "lowered to the floor of one record");
-  const two = w.m.joinDoors({ by: "admin", limit: 2 });
+    assert.equal(answered(w.m.joinDoors({ by: "admin", limit })).websiteKey.limit, 200, String(limit));
+  assert.equal(answered(w.m.joinDoors({ by: "admin", limit: -3 })).websiteKey.limit, 1, "lowered to the floor of one record");
+  const two = answered(w.m.joinDoors({ by: "admin", limit: 2 }));
   assert.deepEqual([two.websiteKey.limit, two.websiteKey.truncated, cap(two.websiteKey)], [2, true, [1, 2]]);
   assert.deepEqual([two.joinLink.limit, two.joinLink.truncated, two.joinLink.history.length], [2, false, 1]);
   assert.deepEqual(w.ops("by=admin&limit=3").joindoors().websiteKey.history.length, 3);
   /* negative control: exactly the limit read is not truncated */
   w.m.joinLinkSet({ dailyCap: 2, by: "admin" });
-  const exact = w.m.joinDoors({ by: "admin", limit: 2 }).joinLink;
+  const exact = answered(w.m.joinDoors({ by: "admin", limit: 2 })).joinLink;
   assert.deepEqual([exact.history.length, exact.truncated], [2, false]);
 });
 
@@ -245,9 +264,11 @@ test("R54 joinDoors never throws, whatever it is handed", async () => {
   const w = await group();
   for (const a of [undefined, null, 7, "x", [], { by: {} }, { by: "admin", limit: {} }, { by: "admin", limit: Symbol("s") }])
     assert.doesNotThrow(() => w.m.joinDoors(a));
-  assert.equal(w.m.joinDoors(null).reason, "NOT_AN_ADMIN", "no caller is no administrator");
+  const none = w.m.joinDoors(null);
+  if (none.ok) return assert.fail("no caller is answered as an administrator");
+  assert.equal(none.reason, "NOT_AN_ADMIN", "no caller is no administrator");
   /* negative control: an administrator with a hostile limit is still answered, at the ceiling */
-  assert.equal(w.m.joinDoors({ by: "admin", limit: {} }).websiteKey.limit, 200);
+  assert.equal(answered(w.m.joinDoors({ by: "admin", limit: {} })).websiteKey.limit, 200);
 });
 
 /* ---------------------------------------------------------------- R55 --------------------------------------------- */
@@ -259,14 +280,16 @@ test("R55 join_doors is declared with export never, its other classes the defaul
   /* the declaration the composition makes with record-core's `declareTable` (its R21): join_doors once, its classes */
   const doors = MEMBER_DECLARED_TABLES.filter((d) => d.name === "join_doors");
   assert.equal(doors.length, 1, "declared once");
-  const { name, ...classes } = doors[0];
+  const [declaredDoors] = doors;
+  if (!declaredDoors) return assert.fail("join_doors is declared");
+  const { name, ...classes } = declaredDoors;
   assert.deepEqual(classes, { purge: "exempt", expunge: "none", export: "never", sight: "group", derive: "stored",
                               version_chain: false });
   assert.ok(Object.isFrozen(MEMBER_DECLARED_TABLES) && Object.isFrozen(doors[0]));
   /* what an export reads: no table of this module that holds a door's hash is exportable (the default form's tables are
      exported admin-only); the hashes are held in join_doors alone */
   const declared = new Set(MEMBER_DECLARED_TABLES.map((d) => d.name));
-  const tables = w.rows(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`).map((r) => r.name);
+  const tables = w.rows(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`).map((r) => String(r.name));
   for (const t of tables.filter((x) => !declared.has(x))) {
     const dump = JSON.stringify(w.db.prepare(`SELECT * FROM "${t}"`).all());
     for (const secret of [k.key, l.link]) assert.equal(dump.includes(sha256HexSync(secret)), false, `${t} holds no door hash`);
@@ -277,8 +300,8 @@ test("R55 join_doors is declared with export never, its other classes the defaul
   assert.deepEqual(MEMBER_DECLARED_TABLES.map((d) => [d.name, d.purge, d.export, d.sight]),
     [["join_doors", "exempt", "never", "group"], ["home_looks", "exempt", "never", "owner"]]);
   for (const d of MEMBER_DECLARED_TABLES) assert.ok(MEMBER_EXEMPT_TABLES.includes(d.name), d.name);
-  const r = w.m.joinDoors({ by: "admin" });
-  assert.deepEqual([r.ok, r.websiteKey.live, r.websiteKey.current.id, r.joinLink.live, r.joinLink.history.length],
+  const r = answered(w.m.joinDoors({ by: "admin" }));
+  assert.deepEqual([r.ok, r.websiteKey.live, r.websiteKey.current?.id, r.joinLink.live, r.joinLink.history.length],
     [true, true, k.keyId, true, 1]);
 });
 

@@ -8,6 +8,7 @@ import { notAnAdmin } from "../../../src/member-roster/index.mjs";
 import { MEMBER_ROSTER_ROWS } from "../../../src/member-roster/checks.mjs";
 const { MEMBERSHIP_CHECKS } = MEMBER_ROSTER_ROWS;
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+/** @import { NotAnAdmin, NoSuchMember, Refusal } from "../../../src/member-roster/index.mjs" */
 
 const ADMIN = MEMBERSHIP_CHECKS.NOT_AN_ADMIN;
 
@@ -32,6 +33,7 @@ test("R28 remedy (DEC-83): a caller's fixed remedy is kept as `remedy`, and `mes
 test("R28 R18: the site refuses a non-administrator NOT_AN_ADMIN (C-96.1) with its own fixed detail and remedy, message the translation then the remedy; writes nothing", async () => {
   const w = await world().group("ann", "bob");
   w.m.expertiseDeclare({ memberId: "ann", label: "CPA" });
+  /** @type {Set<string>} */
   const seen = new Set();
   for (const by of ["ann", "bob", "ghost"]) {
     const before = snapshot(w);
@@ -41,7 +43,9 @@ test("R28 R18: the site refuses a non-administrator NOT_AN_ADMIN (C-96.1) with i
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation, r.by],
       [false, "NOT_AN_ADMIN", "NOT_AN_ADMIN", "C-96.1", ADMIN.translation, by], `by ${by}`);
     assert.equal(r.message, `${ADMIN.translation} ${r.remedy}`, "the standard sentence, then the remedy");
-    const act = actOf(r.detail);
+    const detail = r.detail;
+    if (typeof detail !== "string") return assert.fail(`by ${by}: R28's answer carries its detail`);
+    const act = actOf(detail);
     assert.deepEqual(r, notAnAdmin(by, act, { remedy: r.remedy }), `by ${by}: notAnAdmin's answer, byte for byte`);
     assert.equal(snapshot(w), before, `by ${by}: nothing written`);
     seen.add(JSON.stringify([act, r.remedy]));
@@ -63,6 +67,7 @@ test("R29 activeAdmins: the founder first once claimed, then active administrato
   const w = world();
   assert.deepEqual(w.m.activeAdmins(), [], "an unclaimed instance with no administrator");
   /* Rows created in the reverse of member-id order, one tie, a revoked and an ordinary member among them. */
+  /** @param {string} id @param {string} created @param {string} [role] @param {string} [status] @returns {unknown} */
   const put = (id, created, role = "admin", status = "active") => w.sql.exec(
     `INSERT INTO members (member_id, cover, handle, role, status, capabilities, created, updated)
      VALUES (?,?,?,?,?,'[]',?,?)`, id, `c-${id}`, id, role, status, created, created);
@@ -85,13 +90,17 @@ test("R29 activeAdmins: the founder first once claimed, then active administrato
 });
 
 test("R3: NOT_PROPOSED (C-96.14) carries its row at its one site", async () => {
+  /** @param {string} fn @param {string} region @returns {string} */
   const where = (fn, region) => `src/member-roster/index.mjs ${fn} > ${region}`;
   const row = MEMBERSHIP_CHECKS.NOT_PROPOSED;
   assert.deepEqual([row.check, row.where], ["C-96.14", where("adminEndorse", "is-endorse-proposed")]);
   assert.ok(Object.isFrozen(row) && typeof row.translation === "string" && row.translation.length > 40);
+  /** @param {NotAnAdmin | NoSuchMember | Refusal | ({ok: true} & Object<string, unknown>)} r @param {string} label @returns {void} */
   const carries = (r, label) => {
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, "NOT_PROPOSED", "NOT_PROPOSED", row.check, row.translation], label);
-    assert.match(r.detail, /\S/, label);
+    const detail = r.detail;
+    if (typeof detail !== "string") return assert.fail(label);
+    assert.match(detail, /\S/, label);
   };
   const w = await world().group("ann");
   /* an ordinary member, and a proposed administrator whose endorsement completed, are not proposed. */

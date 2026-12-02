@@ -3,7 +3,7 @@
    `credentials` registers at its start (its R16, R17, R20), since a test of this module imports no later one. */
 import { DatabaseSync } from "node:sqlite";
 import { membersOf, membersOps, notAnAdmin } from "../../../src/member-roster/index.mjs";
-/** @import { Members, Sql, Refusal, NotAnAdmin } from "../../../src/member-roster/index.mjs" */
+/** @import { Members, Sql, Refusal, NotAnAdmin, MembersOps } from "../../../src/member-roster/index.mjs" */
 
 /** @typedef {null | number | bigint | string} Bound a value node:sqlite binds */
 /** @typedef {Object<string, unknown>} StoredRow a row as node:sqlite answers it, copied */
@@ -11,7 +11,7 @@ import { membersOf, membersOps, notAnAdmin } from "../../../src/member-roster/in
  * @typedef {Object} Creds what the three stand-ins for `credentials` hold
  * @property {boolean} claimed whether the founder has claimed the instance (R31)
  * @property {Map<unknown, unknown>} passwords each enrolment's password, by the role the setter is handed (R32)
- * @property {unknown[]} revoked each revocation notice, in the order told (R25)
+ * @property {{memberId: unknown, by: unknown, at: string}[]} revoked each revocation notice, in the order told (R25)
  */
 /**
  * @typedef {Object} World a member-roster module over a fresh database, with its stand-ins and helpers
@@ -22,9 +22,9 @@ import { membersOf, membersOps, notAnAdmin } from "../../../src/member-roster/in
  * @property {(q: string, ...a: unknown[]) => StoredRow | null} row
  * @property {(q: string, ...a: unknown[]) => StoredRow[]} rows
  * @property {() => Promise<{ok: true, role: "admin"}>} claim
- * @property {(id: string, role?: string, by?: string, caps?: unknown) => Promise<NotAnAdmin | Refusal | Object<string, unknown>>} enrol
+ * @property {(id: string, role?: string, by?: string | null, caps?: unknown) => Promise<NotAnAdmin | Refusal | Object<string, unknown>>} enrol
  * @property {(...members: string[]) => Promise<World>} group
- * @property {(query?: string, body?: unknown) => unknown} ops
+ * @property {(query?: string, body?: unknown) => MembersOps} ops
  */
 
 /** @param {unknown} v @returns {Bound} a test hands the store only what the module binds */
@@ -58,7 +58,7 @@ export function world({ omit = [] } = {}) {
   if (!omit.includes("claimed")) m.registerClaimed("credentials", () => creds.claimed);
   if (!omit.includes("setter"))
     m.registerPasswordSetter((/** @type {{role: unknown, password: unknown}} */ { role, password }) => { creds.passwords.set(role, password); return { ok: true, role }; });
-  if (!omit.includes("revoked")) m.onRevoked("credentials", (/** @type {unknown} */ notice) => { creds.revoked.push(notice); });
+  if (!omit.includes("revoked")) m.onRevoked("credentials", (/** @type {{memberId: unknown, by: unknown, at: string}} */ notice) => { creds.revoked.push(notice); });
   /** @type {World} */
   const w = {
     db, sql, m, creds,

@@ -11,6 +11,7 @@ test("R17 expertiseDeclare: the member's own act; refusals; labels normalised", 
   assert.equal(w.m.expertiseDeclare({ memberId: "nobody", label: "CPA" }).reason, "NO_SUCH_MEMBER");
   assert.equal(w.m.expertiseDeclare({ memberId: "bob", label: "CPA" }).reason, "NOT_ACTIVE");
   /* N285: the no-label refusal is its own code with its own row, never the shared NO_LABEL; nothing is written. */
+  /** @type {{check: string, where: string, translation: string}} */
   const row = { check: "C-96.13", where: "src/member-roster/index.mjs #noLabel > is-expertise-labelled",
                 translation: word("refusal.EXPERTISE_NO_LABEL") };
   assert.deepEqual({ ...MEMBERSHIP_CHECKS.EXPERTISE_NO_LABEL }, row);
@@ -19,14 +20,16 @@ test("R17 expertiseDeclare: the member's own act; refusals; labels normalised", 
     assert.deepEqual(r, { ok: false, reason: "EXPERTISE_NO_LABEL", code: "EXPERTISE_NO_LABEL", check: row.check,
                           translation: row.translation, detail: "a declaration needs a label, such as 'CPA'" });
   }
-  assert.equal(w.row(`SELECT count(*) AS n FROM member_expertise WHERE member_id='ann'`).n, 0);
+  assert.equal(w.row(`SELECT count(*) AS n FROM member_expertise WHERE member_id='ann'`)?.n, 0);
   const d = w.m.expertiseDeclare({ memberId: "ann", label: "  Certified   Public\tAccountant " });
   assert.deepEqual([d.ok, d.label, d.state], [true, "Certified Public Accountant", "declared"]);
   assert.equal(w.m.expertiseDeclare({ memberId: "ann", label: "Certified Public Accountant" }).reason, "ALREADY_DECLARED");
   w.m.expertiseConfirm({ memberId: "ann", label: "Certified Public Accountant", by: "admin" });
   assert.equal(w.m.expertiseDeclare({ memberId: "ann", label: "Certified Public Accountant" }).reason, "ALREADY_DECLARED");
-  assert.equal(w.m.expertiseDeclare({ memberId: "ann", label: "x".repeat(200) }).label.length, 120);
-  assert.equal(w.row(`SELECT actor FROM member_expertise WHERE member_id='ann' ORDER BY seq LIMIT 1`).actor, "ann");
+  const long = w.m.expertiseDeclare({ memberId: "ann", label: "x".repeat(200) });
+  if (!long.ok) return assert.fail("a long label is declared, cut to 120 characters");
+  assert.equal(long.label.length, 120);
+  assert.equal(w.row(`SELECT actor FROM member_expertise WHERE member_id='ann' ORDER BY seq LIMIT 1`)?.actor, "ann");
 });
 
 test("R18 expertiseConfirm: NOT_AN_ADMIN (R28), NO_SUCH_MEMBER, NOT_DECLARED, ALREADY_CONFIRMED, NOT_CONFIRMED; admin for admin", async () => {
@@ -84,12 +87,14 @@ test("R72 expertiseHolders(label): the active members whose latest entry is decl
   assert.deepEqual(w.m.expertiseHolders("  CPA \t"), w.m.expertiseHolders("CPA"));
   /* a withdrawn entry declared again is held again */
   w.m.expertiseDeclare({ memberId: "cal", label: "CPA" });
-  assert.deepEqual(w.m.expertiseHolders("CPA").map((h) => [h.memberId, h.state]),
+  const holders = w.m.expertiseHolders("CPA");
+  if (!Array.isArray(holders)) return assert.fail("a label is answered with its holders");
+  assert.deepEqual(holders.map((h) => [h.memberId, h.state]),
     [["ann", "declared"], ["bob", "confirmed"], ["cal", "declared"]]);
   /* a member with no handle yet is listed with a null handle only if active: set one up directly */
   w.sql.exec(`UPDATE members SET handle=NULL WHERE member_id='ann'`);
   const held = w.m.expertiseHolders("CPA");
-  assert.equal(Array.isArray(held) && held[0].handle, null);
+  assert.equal(Array.isArray(held) && held[0]?.handle, null);
   /* it asks no sight and writes nothing */
   const after = snapshot(w);
   w.m.expertiseHolders("CPA");

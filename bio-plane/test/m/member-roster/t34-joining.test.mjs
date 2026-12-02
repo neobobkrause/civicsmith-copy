@@ -10,14 +10,26 @@ import { MEMBER_ROSTER_ROWS } from "../../../src/member-roster/checks.mjs";
 const { CUSTODIAL_CHECKS, MEMBERSHIP_CHECKS } = MEMBER_ROSTER_ROWS;
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 
+/** @import { Refusal, NotAnAdmin } from "../../../src/member-roster/index.mjs" */
+/** @import { MembershipChecksRows } from "../../../src/member-roster/checks.mjs" */
+/** @typedef {import("./fixture.mjs").World} World */
+
 const DAY = 86_400_000;
 const WARNING = word("membership.door_warning");   /* R151: the words are the key's, never held here */
+/** @param {Refusal | {ok: true}} r an act's answer @param {keyof MembershipChecksRows} code the refusal it must be */
 const rowOf = (r, code) => {
   const row = MEMBERSHIP_CHECKS[code];
+  if (r.ok) return assert.fail(`${code}: the act was not refused`);
   assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, code, code, row.check, row.translation], code);
+  if (r.detail === undefined) return assert.fail(`${code}: the refusal says why`);
   assert.match(r.detail, /\S/);
 };
-const roster = (w, id) => w.m.memberList({ administer: true }).members.find((m) => m.member_id === id);
+/** @param {World} w @param {string} id */
+const roster = (w, id) => {
+  const row = w.m.memberList({ administer: true }).members.find((m) => m.member_id === id);
+  if (row === undefined) return assert.fail(`${id} is on the roster`);
+  return row;
+};
 const BAD_DAYS = [0, 31, -1, 1.5, "7", "", NaN, Infinity, true, [7], {}];
 
 /* ---- R97, R13: expiry ---- */
@@ -75,6 +87,7 @@ test("R10 an ordinary member with one administrator, or an administrator below t
   const a = await w.m.memberAdd({ memberId: "ann", cover: "c", capabilities: ["publish", "fly"], expiresInDays: 3, by: "admin" });
   assert.deepEqual([a.ok, a.role, a.capabilities, a.invited_by, a.expires], [true, "member", ["publish"], "admin",
     "2026-10-09T12:00:00.000Z"]);
+  if (!a.ok) return assert.fail("ann is invited");
   assert.match(a.invite, /^[0-9a-f]{32}$/);
   assert.deepEqual(Object.keys(a).sort(), ["capabilities", "expires", "invite", "invited_by", "memberId", "ok", "role"]);
   const s = await w.m.memberAdd({ memberId: "second", cover: "c", role: "admin", by: "admin" });
@@ -140,7 +153,9 @@ test("R34 inviteWithdraw: NOT_AN_ADMIN (R28), NO_SUCH_MEMBER, NO_UNUSED_INVITATI
     rowOf(w.m.inviteWithdraw({ memberId: id, by: "second" }), "NO_UNUSED_INVITATION");
     assert.equal(snapshot(w), before, `${id}: nothing written`);
   }
-  for (const [id, inv] of [["liv", live.invite], ["old", old.invite]]) {
+  /** @type {[string, unknown][]} each member and the invitation she was given */
+  const given = [["liv", live.invite], ["old", old.invite]];
+  for (const [id, inv] of given) {
     const r = w.m.inviteWithdraw({ memberId: id, by: "second" });
     assert.deepEqual([r.ok, r.status, r.invitation, r.by], [true, "revoked", "withdrawn", "second"], id);
     assert.equal((await w.m.inviteLook({ invite: inv })).reason, "NO_SUCH_INVITATION");
@@ -154,7 +169,7 @@ test("R34 inviteWithdraw: NOT_AN_ADMIN (R28), NO_SUCH_MEMBER, NO_UNUSED_INVITATI
   /* whatever door made it (R105) */
   const k = w.m.websiteKeyCreate({ dailyCap: 3, by: "admin" });
   const wi = await w.m.websiteInvite({ key: k.key, cover: "web" });
-  const id = w.m.memberList({ administer: true }).members.find((m) => m.door === "website").member_id;
+  const id = w.m.memberList({ administer: true }).members.find((m) => m.door === "website")?.member_id;
   assert.equal(w.ops("by=admin", { memberId: id }).invitewithdraw().ok, true);
   assert.equal((await w.m.inviteLook({ invite: wi.invite })).ok, false);
 });
@@ -165,7 +180,7 @@ test("R35 websiteKeyCreate: refusals in order; one live key; the key once, hashe
   const w = await world().group("ann");
   for (const by of ["ann", null, `${MACHINE_CLASS_PREFIX}admin`])
     assert.deepEqual(w.m.websiteKeyCreate({ dailyCap: 5, by }), notAnAdmin(by, localize("member-roster.index.creating_the_teams_website_key", "creating the team's website key")));
-  const caps = (c) => w.m.websiteKeyCreate({ capabilities: c, dailyCap: 5, by: "admin" });
+  const caps = (/** @type {unknown} */ c) => w.m.websiteKeyCreate({ capabilities: c, dailyCap: 5, by: "admin" });
   assert.deepEqual([caps("publish").reason, caps("publish").detail], ["BAD_CAPABILITY", localize("member-roster.index.capabilities_is_an_array", "capabilities is an array")]);
   const fly = caps(["publish", "fly", "administer"]);
   assert.deepEqual([fly.reason, fly.got, fly.known], ["BAD_CAPABILITY", ["fly", "administer"], Members.CAPABILITIES]);
@@ -175,12 +190,15 @@ test("R35 websiteKeyCreate: refusals in order; one live key; the key once, hashe
   const k = w.m.websiteKeyCreate({ dailyCap: 5, by: "second" });
   assert.deepEqual(Object.keys(k).sort(), ["capabilities", "dailyCap", "expiresInDays", "key", "keyId", "ok", "warning"]);
   assert.deepEqual([k.ok, k.capabilities, k.dailyCap, k.expiresInDays, k.warning], [true, ["contribute"], 5, 7, WARNING]);
+  if (!k.ok) return assert.fail("the key is made");
   assert.match(k.key, /^[0-9a-f]{64}$/);
   rowOf(w.m.websiteKeyCreate({ dailyCap: 5, by: "admin" }), "WEBSITE_KEY_EXISTS");
   rowOf(w.m.websiteKeyCreate({ capabilities: "x", dailyCap: 0, by: "admin" }), "WEBSITE_KEY_EXISTS");
   const log = w.rows(`SELECT door, event, set_by, at FROM join_doors`);
   assert.deepEqual(log.map((r) => [r.door, r.event, r.set_by]), [["website", "create", "second"]]);
-  assert.match(log[0].at, /^\d{4}-/);
+  const at = log[0]?.at;
+  if (typeof at !== "string") return assert.fail("the act is stamped with its instant");
+  assert.match(at, /^\d{4}-/);
   assert.doesNotMatch(snapshot(w), new RegExp(k.key), "only its hash is held");
   w.m.websiteKeyRevoke({ by: "admin" });
   const k2 = w.ops("by=admin", { capabilities: ["publish", "contribute", "publish"], dailyCap: 2, expiresInDays: 30 }).websitekeycreate();
@@ -191,9 +209,11 @@ test("R35 websiteKeyCreate: refusals in order; one live key; the key once, hashe
 
 test("R36 websiteKeySet and websiteKeyRevoke: refusals; each setting judged as R35, kept when not given; revocation kills the key at once and keeps its invitations; every act appended", async () => {
   const w = await world().group("ann");
-  for (const [fn, act] of [["websiteKeySet", localize("member-roster.index.changing_the_teams_website_key", "changing the team's website key")], ["websiteKeyRevoke", localize("member-roster.index.switching_off_the_teams_website_key", "switching off the team's website key")]]) {
-    assert.deepEqual(w.m[fn]({ dailyCap: 2, by: "ann" }), notAnAdmin("ann", act));
-    rowOf(w.m[fn]({ dailyCap: 2, by: "admin" }), "NO_WEBSITE_KEY");
+  /** @type {[(args: {dailyCap: number, by: string}) => NotAnAdmin | Refusal | {ok: true}, string][]} each act and its fixed phrase */
+  const keyActs = [[({ dailyCap, by }) => w.m.websiteKeySet({ dailyCap, by }), localize("member-roster.index.changing_the_teams_website_key", "changing the team's website key")], [(args) => w.m.websiteKeyRevoke(args), localize("member-roster.index.switching_off_the_teams_website_key", "switching off the team's website key")]];
+  for (const [run, act] of keyActs) {
+    assert.deepEqual(run({ dailyCap: 2, by: "ann" }), notAnAdmin("ann", act));
+    rowOf(run({ dailyCap: 2, by: "admin" }), "NO_WEBSITE_KEY");
   }
   const k = w.m.websiteKeyCreate({ capabilities: ["publish"], dailyCap: 5, expiresInDays: 3, by: "admin" });
   assert.equal(w.m.websiteKeySet({ capabilities: ["fly"], by: "admin" }).reason, "BAD_CAPABILITY");
@@ -224,13 +244,18 @@ test("R37 websiteInvite: WEBSITE_KEY_UNKNOWN alike for never made, revoked and m
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-10-06T12:00:00.000Z") });
   const w = await world().group();
   const k = w.m.websiteKeyCreate({ capabilities: ["publish"], dailyCap: 2, expiresInDays: 5, by: "admin" });
-  const unknown = [];
+  if (!k.ok) return assert.fail("the key is made");
+  /** @type {(Refusal | {ok: true})[]} each answer */
+  const answered = [];
   for (const key of ["0".repeat(64), "f".repeat(64), undefined, null, "", "short", k.key.toUpperCase(), 42, {}, `${k.key}0`])
-    unknown.push(JSON.stringify(await w.m.websiteInvite({ key, cover: "x" })));
+    answered.push(await w.m.websiteInvite({ key, cover: "x" }));
   w.m.websiteKeyRevoke({ by: "admin" });
-  unknown.push(JSON.stringify(await w.m.websiteInvite({ key: k.key, cover: "x" })));
+  answered.push(await w.m.websiteInvite({ key: k.key, cover: "x" }));
+  const unknown = answered.map((r) => JSON.stringify(r));
   assert.equal(new Set(unknown).size, 1, "one answer for each");
-  rowOf(JSON.parse(unknown[0]), "WEBSITE_KEY_UNKNOWN");
+  const [first] = answered;
+  if (first === undefined) return assert.fail("each was answered");
+  rowOf(first, "WEBSITE_KEY_UNKNOWN");
   const key = w.m.websiteKeyCreate({ capabilities: ["publish"], dailyCap: 2, expiresInDays: 5, by: "admin" });
   for (const cover of [undefined, "", "   ", 7]) {
     const r = await w.m.websiteInvite({ key: key.key, cover });
@@ -275,6 +300,7 @@ test("R38 joinLinkEnable: refusals in order; off until enabled, one live link; t
   assert.equal(w.rows(`SELECT * FROM join_doors`).length, 0);
   const l = w.m.joinLinkEnable({ dailyCap: 5, by: "admin" });
   assert.deepEqual([l.ok, l.capabilities, l.dailyCap, l.expiresInDays, l.warning], [true, ["contribute"], 5, 7, WARNING]);
+  if (!l.ok) return assert.fail("the link is made");
   assert.match(l.link, /^[0-9a-f]{64}$/);
   rowOf(w.m.joinLinkEnable({ dailyCap: 5, by: "admin" }), "JOIN_LINK_ON");
   assert.doesNotMatch(snapshot(w), new RegExp(l.link));
@@ -286,10 +312,12 @@ test("R38 joinLinkEnable: refusals in order; off until enabled, one live link; t
 
 test("R39 joinLinkSet, joinLinkReplace, joinLinkOff: refusals; settings kept on replacement; the old link dead at once; every act appended", async () => {
   const w = await world().group("ann");
-  for (const [fn, act] of [["joinLinkSet", localize("member-roster.index.changing_the_teams_join_link", "changing the team's join link")], ["joinLinkReplace", localize("member-roster.index.replacing_the_teams_join_link", "replacing the team's join link")],
-                           ["joinLinkOff", localize("member-roster.index.switching_off_the_teams_join_link", "switching off the team's join link")]]) {
-    assert.deepEqual(w.m[fn]({ by: "ann" }), notAnAdmin("ann", act));
-    rowOf(w.m[fn]({ dailyCap: 3, by: "admin" }), "JOIN_LINK_OFF");
+  /** @type {[(args: {dailyCap?: number, by: string}) => NotAnAdmin | Refusal | {ok: true}, string][]} each act and its fixed phrase */
+  const linkActs = [[({ dailyCap, by }) => w.m.joinLinkSet({ dailyCap, by }), localize("member-roster.index.changing_the_teams_join_link", "changing the team's join link")], [(args) => w.m.joinLinkReplace(args), localize("member-roster.index.replacing_the_teams_join_link", "replacing the team's join link")],
+                    [(args) => w.m.joinLinkOff(args), localize("member-roster.index.switching_off_the_teams_join_link", "switching off the team's join link")]];
+  for (const [run, act] of linkActs) {
+    assert.deepEqual(run({ by: "ann" }), notAnAdmin("ann", act));
+    rowOf(run({ dailyCap: 3, by: "admin" }), "JOIN_LINK_OFF");
   }
   const l = w.m.joinLinkEnable({ capabilities: ["publish"], dailyCap: 5, by: "admin" });
   rowOf(w.m.joinLinkSet({ dailyCap: -2, by: "admin" }), "BAD_DAILY_CAP");
@@ -297,6 +325,7 @@ test("R39 joinLinkSet, joinLinkReplace, joinLinkOff: refusals; settings kept on 
   assert.deepEqual([s.capabilities, s.dailyCap, s.expiresInDays, s.linkId], [["publish"], 5, 14, l.linkId]);
   const r = w.ops("by=admin").joinlinkreplace();
   assert.deepEqual([r.ok, r.replaced, r.capabilities, r.dailyCap, r.expiresInDays], [true, l.linkId, ["publish"], 5, 14]);
+  if (!r.ok) return assert.fail("the link is replaced");
   assert.match(r.link, /^[0-9a-f]{64}$/);
   assert.notEqual(r.link, l.link);
   rowOf(await w.m.joinLinkInvite({ link: l.link, cover: "x" }), "NO_SUCH_JOIN_LINK");
@@ -317,8 +346,9 @@ test("R40 joinLinkInvite: NO_SUCH_JOIN_LINK alike for never made, replaced, off 
   const w = await world().group();
   const l = w.m.joinLinkEnable({ dailyCap: 1, expiresInDays: 2, by: "admin" });
   const replaced = w.m.joinLinkReplace({ by: "admin" });
-  const answers = [];
-  for (const link of ["0".repeat(64), l.link, "nope", null, undefined, 3]) answers.push(JSON.stringify(await w.m.joinLinkInvite({ link, cover: "x" })));
+  /** @type {(Refusal | {ok: true})[]} each answer */
+  const answered = [];
+  for (const link of ["0".repeat(64), l.link, "nope", null, undefined, 3]) answered.push(await w.m.joinLinkInvite({ link, cover: "x" }));
   const second = w.m.joinLinkEnable({ dailyCap: 1, by: "admin" });   // refused: one is live
   assert.equal(second.reason, "JOIN_LINK_ON");
   /* T47-82 (P8): a link switched off answers alike too (the title's "off"), on a group of its own, so the live link
@@ -326,10 +356,13 @@ test("R40 joinLinkInvite: NO_SUCH_JOIN_LINK alike for never made, replaced, off 
   const w2 = await world().group();
   const switched = w2.m.joinLinkEnable({ dailyCap: 1, by: "admin" });
   assert.equal(w2.m.joinLinkOff({ by: "admin" }).ok, true);
-  answers.push(JSON.stringify(await w2.m.joinLinkInvite({ link: switched.link, cover: "x" })));
+  answered.push(await w2.m.joinLinkInvite({ link: switched.link, cover: "x" }));
+  const answers = answered.map((r) => JSON.stringify(r));
   assert.equal(answers.length, 7);
   assert.equal(new Set(answers).size, 1);
-  rowOf(JSON.parse(answers[0]), "NO_SUCH_JOIN_LINK");
+  const [first] = answered;
+  if (first === undefined) return assert.fail("each was answered");
+  rowOf(first, "NO_SUCH_JOIN_LINK");
   assert.equal((await w.m.joinLinkInvite({ link: replaced.link, cover: " " })).reason, "NO_COVER");
   const a = await w.ops("", { link: replaced.link, cover: "Night owl", approvedBy: "ignored" }).joinlinkinvite();
   assert.deepEqual(Object.keys(a).sort(), ["expires", "invite", "ok"]);
@@ -338,6 +371,7 @@ test("R40 joinLinkInvite: NO_SUCH_JOIN_LINK alike for never made, replaced, off 
   rowOf(cap, "JOIN_LINK_DAILY_CAP");
   assert.equal(cap.dailyCap, 1);
   const r = w.m.memberList({ administer: true }).members.find((m) => m.door === "join link");
+  if (r === undefined) return assert.fail("the join link's member is on the roster");
   assert.deepEqual([r.role, r.status, r.invited_by, r.status_by, r.approvedBy, r.invitation, r.expires],
     ["member", "invited", `join-link:${replaced.linkId}`, `join-link:${replaced.linkId}`, null, "live", a.expires]);
   t.mock.timers.tick(DAY);
@@ -369,18 +403,25 @@ test("R41 a door's member is always an ordinary member, never proposed, its acto
   for (const r of rows.filter((m) => m.founder !== true))
     for (const f of ["door", "approvedBy", "expires", "invitation"]) assert.ok(f in r, `${r.member_id} ${f}`);
   /* R147: the founder's row holds no door and no invitation (she holds none) */
-  for (const f of ["door", "approvedBy", "expires", "invitation"]) assert.equal(f in rows.find((m) => m.founder === true), false, f);
+  for (const f of ["door", "approvedBy", "expires", "invitation"]) {
+    const founder = rows.find((m) => m.founder === true);
+    if (founder === undefined) return assert.fail("the founder's row is on the roster");
+    assert.equal(f in founder, false, f);
+  }
   assert.deepEqual([roster(w, "ann").door, roster(w, "ann").invitation], ["administrator", "spent"]);
   /* a member's roster carries none of them */
   for (const administer of [undefined, false, "0"])
     for (const r of w.m.memberList({ administer }).members)
       for (const f of ["door", "approvedBy", "expires", "invitation"]) assert.equal(f in r, false, `${f} for administer=${administer}`);
   /* an invitation reaches the person only through the answer to its caller: nothing is stored to be sent */
+  if (!viaKey.ok) return assert.fail("the website key invites");
   assert.doesNotMatch(snapshot(w), new RegExp(viaKey.invite));
   assert.equal(w.rows(`SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE '%mail%' OR name LIKE '%outbox%' OR name LIKE '%message%')`).length, 0);
   /* a revoked-before-enrolment member reads withdrawn */
-  w.m.memberSet({ memberId: doorRows[0].member_id, status: "revoked", by: "admin" });
-  assert.equal(roster(w, doorRows[0].member_id).invitation, "withdrawn");
+  const [firstDoor] = doorRows;
+  if (firstDoor === undefined) return assert.fail("a door's member is on the roster");
+  w.m.memberSet({ memberId: firstDoor.member_id, status: "revoked", by: "admin" });
+  assert.equal(roster(w, firstDoor.member_id).invitation, "withdrawn");
 });
 
 /* ---- R84 ---- */
@@ -388,6 +429,7 @@ test("R41 a door's member is always an ordinary member, never proposed, its acto
 test("R28 T34: each new administrator's act refuses a non-administrator through notAnAdmin, byte for byte, its own fixed act, writing nothing", async () => {
   const w = await world().group("ann");
   await w.m.memberAdd({ memberId: "inv", cover: "c", by: "admin" });
+  /** @type {Object<string, (by: string | null) => NotAnAdmin | Refusal | {ok: true}>} each act, by its requirement */
   const acts = {
     R34: (by) => w.m.inviteWithdraw({ memberId: "inv", by }),
     R35: (by) => w.m.websiteKeyCreate({ dailyCap: 1, by }),
@@ -400,13 +442,17 @@ test("R28 T34: each new administrator's act refuses a non-administrator through 
     R42: (by) => w.m.courtNoticeSet({ choice: "tell", by }),
     R44: (by) => w.m.groupDescriptionSet({ kinds: [], by }),
   };
+  /** @type {Set<string | undefined>} */
   const phrases = new Set();
   for (const [id, run] of Object.entries(acts)) {
+    /** @type {Set<string>} */
     const seen = new Set();
     for (const by of ["ann", "ghost", null, `${MACHINE_CLASS_PREFIX}admin`]) {
       const before = snapshot(w);
       const r = run(by);
+      if (r.ok) return assert.fail(`${id} ${by}: refused`);
       assert.deepEqual([r.ok, r.reason, r.code, r.check, r.by], [false, "NOT_AN_ADMIN", "NOT_AN_ADMIN", "C-96.1", by ?? null], `${id} ${by}`);
+      if (r.detail === undefined) return assert.fail(`${id} ${by}: the refusal says why`);
       const act = actOf(r.detail);
       assert.deepEqual(r, notAnAdmin(by, act), `${id} ${by}: notAnAdmin's answer`);
       assert.equal(snapshot(w), before, `${id} ${by}: nothing written`);
@@ -425,6 +471,7 @@ test("R46 the doors, the description and the court-notice setting are exempt fro
      composition declares them): exempt from purge, and `join_doors` (the hashes) never exported. */
   for (const t of ["join_doors", "group_description", "court_notice"]) assert.ok(MEMBER_EXEMPT_TABLES.includes(t), t);
   const doors = MEMBER_DECLARED_TABLES.find((d) => d.name === "join_doors");
+  if (doors === undefined) return assert.fail("join_doors is declared");
   assert.deepEqual([doors.purge, doors.export, doors.sight], ["exempt", "never", "group"]);
   const w = await world().group();
   const k = w.m.websiteKeyCreate({ dailyCap: 3, by: "admin" });
@@ -436,5 +483,6 @@ test("R46 the doors, the description and the court-notice setting are exempt fro
   assert.equal(w.m.courtNotice().choice, "tell");
   const dump = JSON.stringify(w.db.prepare(`SELECT name FROM sqlite_master WHERE type='table'`).all()
     .map(({ name }) => w.db.prepare(`SELECT * FROM "${name}"`).all()));
+  if (!k.ok || !l.ok || !inv.ok || !add.ok) return assert.fail("each door and invitation is made");
   for (const secret of [k.key, l.link, inv.invite, add.invite]) assert.equal(dump.includes(secret), false, "no secret in the copy");
 });
