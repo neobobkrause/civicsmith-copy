@@ -5,30 +5,43 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
+/** @import { Membership, SqlBinding, RosterNotice } from "../../../src/membership/index.mjs" */
+/**
+ * What R128's guard is asked: the act, the project and who acts, and for R45 the setting.
+ * @typedef {{act: string, projectId: SqlBinding, by: SqlBinding}
+ *   | {act: string, projectId: SqlBinding, by: SqlBinding, setting: string | undefined}} GuardQuery
+ */
 
 const P = "PROJ-2026-0001-guarded";
 
 /* A group with `ann` owning P (hidden, as created), `bob` and `cal` active members outside it; the two notices R116 and
    R117 recorded, so a test sees whether the act went on to them. */
+/** @param {{guard?: (query: GuardQuery) => unknown}} [options] */
 async function setup({ guard } = {}) {
-  const w = await world().group("ann", "bob", "cal");
-  w.project(P);
-  assert.equal(w.m.projectClaimOwner({ projectId: P, memberId: "ann" }).ok, true);
-  w.calls = [];
-  w.heard = { invited: [], hidden: [] };
-  assert.equal(w.m.onProjectInvited("project-roster", (n) => { w.heard.invited.push(n); return 0; }).ok, true);
-  assert.equal(w.m.onProjectHidden("project-roster", (n) => { w.heard.hidden.push(n); return 0; }).ok, true);
-  if (guard) assert.deepEqual(w.m.registerProjectActGuard("project-roster", (a) => { w.calls.push(a); return guard(a); }),
+  const base = await world().group("ann", "bob", "cal");
+  base.project(P);
+  assert.equal(base.m.projectClaimOwner({ projectId: P, memberId: "ann" }).ok, true);
+  /* The world with what this file records beside it: the guard's queries and the notices. */
+  /** @type {GuardQuery[]} */
+  const calls = [];
+  /** @type {{invited: RosterNotice[], hidden: RosterNotice[]}} */
+  const heard = { invited: [], hidden: [] };
+  const w = { ...base, calls, heard,
+    /* Everything either act could write: the participation rows, the visibility log and the sight index. */
+    state: () => JSON.stringify([
+      base.rows(`SELECT * FROM project_participants ORDER BY project_id, member_id`),
+      base.rows(`SELECT * FROM project_visibility ORDER BY seq`),
+      base.rows(`SELECT * FROM project_sight ORDER BY project_id`)]) };
+  assert.equal(w.m.onProjectInvited("project-roster", /** @param {RosterNotice} n */ (n) => { w.heard.invited.push(n); return 0; }).ok, true);
+  assert.equal(w.m.onProjectHidden("project-roster", /** @param {RosterNotice} n */ (n) => { w.heard.hidden.push(n); return 0; }).ok, true);
+  if (guard) assert.deepEqual(w.m.registerProjectActGuard("project-roster", /** @param {GuardQuery} a */ (a) => { w.calls.push(a); return guard(a); }),
     { ok: true, module: "project-roster" });
-  /* Everything either act could write: the participation rows, the visibility log and the sight index. */
-  w.state = () => JSON.stringify([
-    w.rows(`SELECT * FROM project_participants ORDER BY project_id, member_id`),
-    w.rows(`SELECT * FROM project_visibility ORDER BY seq`),
-    w.rows(`SELECT * FROM project_sight ORDER BY project_id`)]);
   return w;
 }
 
+/** @param {{m: Membership}} w @param {string} [handle] */
 const invite = (w, handle = "bob") => w.m.projectInvite({ projectId: P, handle, by: "ann", viewer: V("ann") });
+/** @param {{m: Membership}} w @param {string} [setting] */
 const visibility = (w, setting = "discoverable") =>
   w.m.projectVisibilitySet({ projectId: P, setting, reason: "why", by: "ann", viewer: V("ann") });
 
@@ -112,6 +125,7 @@ test("R128 the guard is asked after each act's own refusals: an act its own rule
 });
 
 test("R128 a guard that throws, answers a promise or anything but null or a refusal refuses PROJECT_GUARD_UNCHECKED (C-56.6), fail closed, writing nothing", async () => {
+  /** @type {[string, () => unknown][]} */
   const answers = [
     ["throws", () => { throw new Error("roster unreadable"); }],
     ["a promise", () => Promise.resolve(null)],
@@ -157,8 +171,9 @@ test("R128 registerProjectActGuard: one registration whoever makes it, LISTENER_
   assert.equal(w.m.registerProjectActGuard(null, () => null).code, "LISTENER_MALFORMED");
   /* a malformed registration registers nothing: the acts still proceed unguarded */
   assert.equal(invite(w).ok, true);
+  /** @type {string[]} */
   const first = [];
-  assert.deepEqual(w.m.registerProjectActGuard("project-roster", (a) => { first.push(a.act); return { ok: false, reason: "FIRST" }; }),
+  assert.deepEqual(w.m.registerProjectActGuard("project-roster", /** @param {GuardQuery} a */ (a) => { first.push(a.act); return { ok: false, reason: "FIRST" }; }),
     { ok: true, module: "project-roster" });
   for (const m of ["project-roster", "promotion", "actions"]) {
     const d = w.m.registerProjectActGuard(m, () => null);

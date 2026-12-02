@@ -4,6 +4,7 @@ import { world, V } from "./fixture.mjs";
 import { Membership, viewerPredicate, GATE_MARK } from "../../../src/membership/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 import { PROJECT_VISIBILITY_CHECKS } from "../../../src/membership/checks.mjs";
+/** @import { SqlBinding, SqlRow, SqlValue, RosterNotice } from "../../../src/membership/index.mjs" */
 
 /* H hidden, D discoverable, both owned by ann; bob invited to H; info I */
 async function sightWorld() {
@@ -17,6 +18,7 @@ async function sightWorld() {
   w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ann", viewer: V("ann") });
   return w;
 }
+/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[]}} w @param {unknown} viewer */
 const sees = (w, viewer) => {
   const g = viewerPredicate(viewer);
   return w.rows(`SELECT b.bundle_id FROM bundles b WHERE ${g.sql} ORDER BY b.bundle_id`, ...g.args).map((r) => r.bundle_id);
@@ -82,7 +84,7 @@ test("R44 sight is FULL, EXISTENCE (discoverable, a member asking) or NONE; EXIS
 
 test("R61 every act naming a project the caller cannot see answers byte for byte as an id that names nothing", async () => {
   const w = await sightWorld();
-  const as = (projectId) => [
+  const as = /** @param {string} projectId */ (projectId) => [
     w.m.projectInvite({ projectId, handle: "bob", by: "cal", viewer: V("cal") }),
     w.m.projectVisibilitySet({ projectId, setting: "hidden", by: "cal", viewer: V("cal") }),
     w.m.projectOwnerArithmetic({ projectId, viewer: V("cal") }).live,
@@ -96,7 +98,7 @@ test("R45 projectVisibilitySet: NOT_A_PROJECT, owners only, two settings; append
   const w = await sightWorld();
   w.bundle("INFO-J");
   assert.equal(w.m.projectVisibilitySet({ projectId: "INFO-J", setting: "hidden", by: "ann", viewer: V("ann") }).reason, "NOT_A_PROJECT");
-  const viewerOf = (by) => (by === "admin" ? "admin" : V(by));
+  const viewerOf = /** @param {string} by */ (by) => (by === "admin" ? "admin" : V(by));
   assert.equal(w.m.projectVisibilitySet({ projectId: "PROJ-H", setting: "discoverable", by: "bob", viewer: V("bob") }).reason,
     "PROJECT_VISIBILITY_NOT_THE_OWNER", "bob");
   /* D54: an administrator neither invited nor joined is at the hidden project's EXISTENCE, so the act is refused there
@@ -120,9 +122,11 @@ test("R45 projectVisibilitySet: NOT_A_PROJECT, owners only, two settings; append
 
 test("R45 R117 hiding tells the one registered listener after the record and the reindex; requests_lapsed its count; discoverable tells nobody", async () => {
   const w = await sightWorld();
+  /** @type {(RosterNotice & {setting: "discoverable" | "hidden", recorded: SqlValue | undefined})[]} */
   const heard = [];
+  /** @type {number | string | null} */
   let answer = 2;
-  assert.deepEqual(w.m.onProjectHidden("project-roster", (n) => {
+  assert.deepEqual(w.m.onProjectHidden("project-roster", /** @param {RosterNotice} n */ (n) => {
     heard.push({ ...n, setting: w.m.visibilityOf(n.projectId),
                  recorded: w.row(`SELECT at FROM project_visibility WHERE project_id=? ORDER BY seq DESC LIMIT 1`, n.projectId).at });
     if (answer === "throw") throw new Error("listener fails");

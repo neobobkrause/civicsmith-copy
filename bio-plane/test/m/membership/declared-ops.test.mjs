@@ -6,8 +6,17 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, membershipOps } from "../../../src/membership/index.mjs";
 import { world, V } from "./fixture.mjs";
+/** @import { Membership } from "../../../src/membership/index.mjs" */
+/**
+ * An op's answer as these helpers read it: an object whose `ok`, `code`, `reason`, `error` and `detail` are read when
+ * present, or none.
+ * @typedef {{readonly ok?: unknown, readonly code?: unknown, readonly reason?: unknown, readonly error?: unknown,
+ *            readonly detail?: unknown}} OpAnswer
+ */
+/** @param {OpAnswer | null | undefined} x @param {OpAnswer | null | undefined} y */
 const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
 /* a group of ann and bob, a project ann owns; bob invited to it, or joined, as the act asks */
+/** @param {string | null} [bob] */
 const mkProject = async (bob = null) => {
   const w = await world().group("ann", "bob");
   w.project("PROJ-A");
@@ -18,14 +27,27 @@ const mkProject = async (bob = null) => {
 };
 
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
+/** @param {unknown} v */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
-const named = (codes, strict = false) => (answer, field) => {
+/** @param {Record<string, string[]>} codes @param {boolean} [strict] */
+const named = (codes, strict = false) =>
+  /** @param {OpAnswer | string | number | bigint | boolean | symbol | null | undefined} answer @param {string} field */
+  (answer, field) => {
   if (!answer || typeof answer !== "object") return false;
   if ((codes[field] || []).some((c) => answer.code === c || answer.reason === c || answer.error === c)) return true;
   return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
-const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
+/**
+ * @param {string} op
+ * @param {Record<string, string>} [stamps]
+ * @param {(() => Promise<{m: Membership}>) | null} [setup]
+ * @param {((url: URL, fields: Record<string, unknown>, env: {m: Membership}, op: string) => unknown) | null} [invoke]
+ * @param {((given: Record<string, unknown>, env: {m: Membership}) => Record<string, unknown>) | null} [adapt]
+ */
+const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) =>
+  /** @param {Record<string, unknown>} given */
+  async (given) => {
   const env = setup ? await setup() : await (mkProject());
   const fields = adapt ? adapt(given, env) : given;
   const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
