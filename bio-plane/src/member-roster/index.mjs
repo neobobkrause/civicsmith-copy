@@ -444,11 +444,11 @@ export function listenerRefusal(held, module, fn, extra) {
 /** @typedef {ExpertiseListFields & Object<string, unknown>} ExpertiseList a record; a field it does not name reads as absent */
 /**
  * @typedef {Object} ExpertiseHolderFields (R72)
- * @property {unknown} memberId
- * @property {unknown} handle null when none is held
- * @property {unknown} state `declared` or `confirmed`
+ * @property {string} memberId
+ * @property {string | null} handle null when none is held
+ * @property {string} state `declared` or `confirmed`
  */
-/** @typedef {ExpertiseHolderFields & Object<string, unknown>} ExpertiseHolder a record; a field it does not name reads as absent */
+/** @typedef {ExpertiseHolderFields} ExpertiseHolder one holder, exactly these fields */
 /**
  * @typedef {Object} RosterRowFields one row of `memberList` (R14, R41, R62, R71, R83)
  * @property {unknown} member_id
@@ -493,63 +493,63 @@ export function listenerRefusal(held, module, fn, extra) {
 /** @typedef {HandleCheckedFields & Object<string, unknown>} HandleChecked a record; a field it does not name reads as absent */
 /**
  * @typedef {Object} DoorRecord one record of a door's history (R54)
- * @property {unknown} id the door's id, the one its invitations' actor names
- * @property {unknown} event `create`, `set`, `revoke` (the key) or `enable`, `set`, `replace`, `off` (the link)
- * @property {unknown[]} capabilities
- * @property {unknown} dailyCap
- * @property {unknown} expiresInDays
- * @property {unknown} by
- * @property {unknown} at
+ * @property {string} id the door's id, the one its invitations' actor names
+ * @property {string} event `create`, `set`, `revoke` (the key) or `enable`, `set`, `replace`, `off` (the link)
+ * @property {string[]} capabilities
+ * @property {number} dailyCap
+ * @property {number} expiresInDays
+ * @property {string} by
+ * @property {string} at
  */
 /**
  * @typedef {Object} DoorViewFields one door's settings and history, never its secret (R54)
  * @property {boolean} live
- * @property {{id: unknown, capabilities: unknown[], dailyCap: unknown, expiresInDays: unknown, since: unknown, by: unknown} | null} current the live door's, else null
+ * @property {{id: string, capabilities: string[], dailyCap: number, expiresInDays: number, since: string, by: string} | null} current the live door's, else null
  * @property {DoorRecord[]} history the first `limit` records, in the order recorded
  * @property {number} limit
  * @property {boolean} truncated
  * @bound limit: 1 to 200, the caller's to lower and never to raise
  */
-/** @typedef {DoorViewFields & Object<string, unknown>} DoorView a record; a field it does not name reads as absent */
+/** @typedef {DoorViewFields} DoorView one door, exactly these fields */
 /**
  * @typedef {Object} RemovalOpenFields one administrator removal under way (R75)
- * @property {unknown} target
- * @property {{voter: unknown, at: unknown}[]} voters in the order cast
- * @property {unknown[]} awaiting in R29's order
+ * @property {string} target
+ * @property {{voter: string, at: string}[]} voters in the order cast
+ * @property {string[]} awaiting in R29's order
  * @property {number} have
  * @property {number} need
  */
-/** @typedef {RemovalOpenFields & Object<string, unknown>} RemovalOpen a record; a field it does not name reads as absent */
+/** @typedef {RemovalOpenFields} RemovalOpen one removal, exactly these fields */
 /**
  * @typedef {Object} EndorsementOwedFields (R77)
- * @property {unknown} memberId
- * @property {unknown} handle null: a proposed member has none yet
+ * @property {string} memberId
+ * @property {string | null} handle null: a proposed member has none yet
  * @property {string} proposed_by or `not recorded`
- * @property {unknown} proposed_at
- * @property {unknown[]} have sorted
- * @property {unknown[]} awaiting sorted
+ * @property {string} proposed_at
+ * @property {string[]} have sorted
+ * @property {string[]} awaiting sorted
  */
-/** @typedef {EndorsementOwedFields & Object<string, unknown>} EndorsementOwed a record; a field it does not name reads as absent */
+/** @typedef {EndorsementOwedFields} EndorsementOwed one proposed member, exactly these fields */
 /**
  * @typedef {Object} ExpertiseAwaitingFields (R78)
- * @property {unknown} memberId
- * @property {unknown} handle null when none is held
- * @property {unknown} label
- * @property {unknown} declared_at
+ * @property {string} memberId
+ * @property {string | null} handle null when none is held
+ * @property {string} label
+ * @property {string} declared_at
  */
-/** @typedef {ExpertiseAwaitingFields & Object<string, unknown>} ExpertiseAwaiting a record; a field it does not name reads as absent */
+/** @typedef {ExpertiseAwaitingFields} ExpertiseAwaiting one declaration, exactly these fields */
 /**
  * @typedef {Object} GroupDescriptionFields the group's self-description, as recorded (R44)
  * @property {string[]} kinds
  * @property {string | null} otherKind
  * @property {string | null} focus
  * @property {string | null} purpose
- * @property {"members" | "public"} visibility
- * @property {unknown} by
+ * @property {string} visibility `members` or `public`
+ * @property {string} by
  * @property {string} at
  * @bound otherKind: at most 120 characters; focus: at most 1,000; purpose: at most 4,000; each trimmed, empty reads as null
  */
-/** @typedef {GroupDescriptionFields & Object<string, unknown>} GroupDescription a record; a field it does not name reads as absent */
+/** @typedef {GroupDescriptionFields} GroupDescription one record, exactly these fields */
 
 export class Members {
   /**
@@ -2426,14 +2426,16 @@ export class Members {
    *  and R103 appended for it, in the order recorded, the first `limit` of them, `truncated` read one row past. No
    *  column holding a secret's hash is selected, and no invitation a door made is read. Writes nothing, never throws.
    *  @param {unknown} [args] `{by, limit}`; anything but an object reads as neither
-   *  @returns {NotAnAdmin | ({ok: true, websiteKey: DoorView, joinLink: DoorView} & Object<string, unknown>)} */
+   *  @returns {NotAnAdmin | {ok: true, websiteKey: DoorView, joinLink: DoorView}} */
   joinDoors(args = {}) {
     const { by = null, limit = null } = isObj(args) ? args : {};
     try {
       if (!this.isAdministrator(by)) return notAnAdmin(by, localize("member-roster.index.reading_the_teams_website_key_and", "reading the team's website key and join link"));   /* R84 */
       const cap = Math.max(1, Math.min(Number(limit) || Members.JOIN_DOORS_LIMIT, Members.JOIN_DOORS_LIMIT));
+      /** @param {Row} r one `join_doors` row @returns {DoorRecord} */
       const record = (r) => ({ id: r.door_id, event: r.event, capabilities: this.#capsOf(r), dailyCap: r.daily_cap,
                                expiresInDays: r.expires_days, by: r.set_by, at: r.at });
+      /** @param {"website" | "link"} kind @returns {DoorView} */
       const door = (kind) => {
         const d = Members.#DOOR[kind];
         const found = this.#rows(`SELECT door_id, event, capabilities, daily_cap, expires_days, set_by, at FROM join_doors
@@ -2449,6 +2451,7 @@ export class Members {
       return { ok: true, websiteKey: door("website"), joinLink: door("link") };
     } catch {
       /* a read that could not be made answers no door, as `courtNotice` answers no choice */
+      /** @type {DoorView} */
       const none = { live: false, current: null, history: [], limit: Members.JOIN_DOORS_LIMIT, truncated: false };
       return { ok: true, websiteKey: { ...none }, joinLink: { ...none } };
     }
@@ -2463,7 +2466,7 @@ export class Members {
    *  R4 counts them; `need` `adminMath(administrators).votesNeeded`. No reason is answered. A caller who is not an
    *  administrator, a machine credential included, is refused NOT_AN_ADMIN (R28). Writes nothing; never throws.
    *  @param {unknown} [args] `{by}`; anything but an object reads as no caller
-   *  @returns {NotAnAdmin | ({ok: true, removals: RemovalOpen[]} & Object<string, unknown>)} */
+   *  @returns {NotAnAdmin | {ok: true, removals: RemovalOpen[]}} */
   adminRemovalsOpen(args = {}) {
     const { by = null } = isObj(args) ? args : {};
     try {
@@ -2507,7 +2510,7 @@ export class Members {
             AND x.seq = (SELECT MAX(y.seq) FROM member_expertise y WHERE y.member_id = x.member_id AND y.label = x.label)
           ORDER BY x.member_id`, lab)
         .filter((r) => r.event === "declared" || r.event === "confirmed")
-        .map((r) => ({ memberId: r.member_id, handle: r.handle ?? null, state: r.event }));
+        .map(/** @param {Row} r @returns {ExpertiseHolder} */ (r) => ({ memberId: r.member_id, handle: r.handle ?? null, state: r.event }));
       /* R76: the founder, once the instance is claimed, holds an expertise as a member does; she has no members row to join */
       const hasRow = !!this.#one(`SELECT 1 AS x FROM members WHERE member_id=?`, Members.ROOT_ADMIN);
       const founder = this.#founderMember(Members.ROOT_ADMIN) && !hasRow
@@ -2527,13 +2530,20 @@ export class Members {
   /** @type {number} R77, R78: the most rows either read answers, 50 */
   static OWED_LIMIT = 50;
 
+  /** R77, R78: the first `OWED_LIMIT` of `found`, its `truncated` set as the published bound says.
+   *  @template T
+   *  @param {T[]} found the rows read, at most one past the bound
+   *  @returns {T[] & {readonly truncated?: boolean}} */
   static #bounded(found) {
+    /** @type {T[] & {readonly truncated?: boolean}} */
     const rows = found.slice(0, Members.OWED_LIMIT);
     Object.defineProperty(rows, "truncated", { value: found.length > Members.OWED_LIMIT, enumerable: false });
     return rows;
   }
 
-  /** R83: `{have, awaiting}` of a proposed administrator, the active administrators (sorted) who have and have not endorsed. */
+  /** R83: `{have, awaiting}` of a proposed administrator, the active administrators (sorted) who have and have not endorsed.
+   *  @param {string} memberId the proposed administrator
+   *  @returns {{have: string[], awaiting: string[]}} */
   #endorsements(memberId) {
     const admins = this.activeAdmins();
     const have = this.#rows(`SELECT voter FROM admin_votes WHERE kind='add' AND target=?`, memberId)
@@ -2545,13 +2555,14 @@ export class Members {
    *  first, `[{memberId, handle, proposed_by, proposed_at, have, awaiting}]`; `[]` for any other caller and when a read
    *  fails. Writes nothing; never throws.
    *  @param {unknown} [args] `{by}`; anything but an object reads as no caller
-   *  @returns {EndorsementOwed[] & {truncated?: boolean}}
+   *  @returns {EndorsementOwed[] & {readonly truncated?: boolean}}
    *  @bound at most 50 rows; the list's own `truncated`, not enumerable, is true exactly when a row past the 50th was read */
   endorsementsOwed(args = {}) {
     const { by = null } = isObj(args) ? args : {};
     try {
       const admins = this.activeAdmins();
       if (typeof by !== "string" || !by || !admins.includes(by)) return [];
+      /** @type {EndorsementOwed[]} */
       const found = [];
       for (const r of this.#rows(`SELECT member_id, handle, invited_by, created FROM members WHERE status='proposed'
                                    ORDER BY created, member_id`)) {
@@ -2570,7 +2581,7 @@ export class Members {
    *  declaration first, `[{memberId, handle, label, declared_at}]`; `[]` for any other caller and when a read fails.
    *  Writes nothing; never throws.
    *  @param {unknown} [args] `{by}`; anything but an object reads as no caller
-   *  @returns {ExpertiseAwaiting[] & {truncated?: boolean}}
+   *  @returns {ExpertiseAwaiting[] & {readonly truncated?: boolean}}
    *  @bound at most 50 rows; the list's own `truncated`, not enumerable, is true exactly when a row past the 50th was read */
   expertiseAwaitingConfirmation(args = {}) {
     const { by = null } = isObj(args) ? args : {};
@@ -2586,9 +2597,12 @@ export class Members {
           `SELECT x.member_id, NULL AS handle, x.label, x.created, x.seq FROM member_expertise x
             WHERE x.member_id=? AND ${latest} ORDER BY x.created, x.label LIMIT ?`, Members.ROOT_ADMIN, Members.OWED_LIMIT + 1)
           .map((r) => ({ ...r, handle: this.founderHandle() })));
+      /** @param {Row} r @returns {[string, string, string]} */
       const key = (r) => [r.created, r.member_id, r.label];
-      found.sort((a, b) => { const x = key(a), y = key(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1; return 0; });
-      return Members.#bounded(found.map((r) => ({ memberId: r.member_id, handle: r.handle ?? null, label: r.label, declared_at: r.created })));
+      /** @type {[0, 1, 2]} the key's places, in order */
+      const places = [0, 1, 2];
+      found.sort((a, b) => { const x = key(a), y = key(b); for (const i of places) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1; return 0; });
+      return Members.#bounded(found.map(/** @param {Row} r @returns {ExpertiseAwaiting} */ (r) => ({ memberId: r.member_id, handle: r.handle ?? null, label: r.label, declared_at: r.created })));
     } catch { return Members.#bounded([]); }
   }
 
@@ -2602,7 +2616,7 @@ export class Members {
    *  @param {Object} [args]
    *  @param {unknown} [args.choice] `tell` or `dont`
    *  @param {unknown} [args.by] the stamped caller
-   *  @returns {NotAnAdmin | Refusal | ({ok: true, choice: "tell" | "dont", by: unknown, at: string} & Object<string, unknown>)} */
+   *  @returns {NotAnAdmin | Refusal | {ok: true, choice: "tell" | "dont", by: unknown, at: string}} */
   courtNoticeSet({ choice, by = null } = {}) {
     if (!this.isAdministrator(by)) return notAnAdmin(by, localize("member-roster.index.choosing_whether_members_are_told", "choosing whether members are told what a court can reach"));   /* R84 */
     /* DEC-49 REGION is-court-notice-choice */
@@ -2617,11 +2631,12 @@ export class Members {
 
   /** R42: the setting and its history; `choice` null until an administrator has chosen, and null reads as not telling.
    *  Writes nothing; never throws.
-   *  @returns {{choice: unknown, history: {choice: unknown, by: unknown, at: unknown}[]}} the history in the order recorded */
+   *  @returns {{choice: string | null, history: {choice: string, by: string, at: string}[]}} the history in the order recorded */
   courtNotice() {
     try {
       const history = this.#rows(`SELECT choice, set_by AS by, at FROM court_notice ORDER BY seq`);
-      return { choice: history.length ? history[history.length - 1].choice : null, history };
+      const last = history[history.length - 1];
+      return { choice: last ? last.choice : null, history };
     } catch { return { choice: null, history: [] }; }
   }
 
@@ -2630,6 +2645,7 @@ export class Members {
   /* R143, R148: the member whose Home mark `by` names, or null. Only an active member (`ann` or `member:ann`) or the founder
      (`admin`, once the instance is claimed, R94) has a mark; an absent `by`, a machine credential, an operator token and a
      member not active have none. */
+  /** @param {unknown} by the stamped caller @returns {string | null} the mark's holder */
   #markHolder(by) {
     const raw = typeof by === "string" ? by.trim() : "";
     if (!raw || MACHINE_STAMP_PREFIXES.some((p) => raw.toLowerCase().startsWith(p))) return null;
@@ -2643,7 +2659,7 @@ export class Members {
    *  the new mark in the same act. A `by` without a mark records nothing and answers `{since: null}` (#markHolder).
    *  Answers only the caller's own mark; never throws.
    *  @param {unknown} [args] `{by}`, the stamped caller; anything but an object reads as none
-   *  @returns {{since: unknown}} the previous instant, or null */
+   *  @returns {{since: string | null}} the previous instant, or null */
   lookedSince(args = {}) {
     try {
       const id = this.#markHolder(isObj(args) ? args.by : null);
@@ -2660,7 +2676,7 @@ export class Members {
    *  R143's next `lookedSince` would answer, or null when none was recorded. It records nothing and moves no mark. Who has
    *  a mark is R143's rule (#markHolder); any other `by` is answered `{since: null}`. Never throws.
    *  @param {unknown} [args] `{by}`, the stamped caller; anything but an object reads as none
-   *  @returns {{since: unknown}} the last instant, or null */
+   *  @returns {{since: string | null}} the last instant, or null */
   lookedAt(args = {}) {
     try {
       const id = this.#markHolder(isObj(args) ? args.by : null);
@@ -2676,6 +2692,7 @@ export class Members {
   static GROUP_KINDS = Object.freeze(["professional", "issue", "community", "catch-all", "other"]);
 
   /* A text field: trimmed, empty reads as null. */
+  /** @param {unknown} v the caller's value @returns {string | null} */
   static #text(v) {
     if (v === undefined || v === null) return null;
     const t = String(v).trim();
@@ -2690,20 +2707,25 @@ export class Members {
    *  @param {unknown} [args.purpose]
    *  @param {unknown} [args.visibility] `members` or `public`; absent is `members`
    *  @param {unknown} [args.by] the stamped caller
-   *  @returns {NotAnAdmin | Refusal | ({ok: true} & GroupDescription & Object<string, unknown>)}
+   *  @returns {NotAnAdmin | Refusal | {ok: true, kinds: string[], otherKind: string | null, focus: string | null, purpose: string | null, visibility: "members" | "public", by: unknown, at: string}}
    *  @bound otherKind: at most 120 characters; focus: at most 1,000; purpose: at most 4,000; each trimmed */
   groupDescriptionSet({ kinds, otherKind = null, focus = null, purpose = null, visibility = null, by = null } = {}) {
     if (!this.isAdministrator(by)) return notAnAdmin(by, localize("member-roster.index.describing_the_team", "describing the team"));   /* R84 */
+    /** @param {string} code @param {string} detail @param {{field: string, max: number}} [extra] @returns {Refusal} */
     const refuse = (code, detail, extra) => Members.#rowRefusal(code, localize("membership.index.detail_nothing_was_written", "{detail} Nothing was written.", { detail: String(detail) }), extra);
     /* DEC-49 REGION is-group-description */
     if (!Array.isArray(kinds) || kinds.some((k) => !Members.GROUP_KINDS.includes(k)))
       return refuse("GROUP_KIND_UNKNOWN", localize("membership.index.the_kinds_are_a_list", "the kinds are a list drawn from {GROUP_KINDS}, and may be empty.", { GROUP_KINDS: String(Members.GROUP_KINDS.join(", ")) }));
-    const ks = [...new Set(kinds)];
+    /** @type {string[]} each one of `GROUP_KINDS`, as the check above found */
+    const listed = kinds;
+    const ks = [...new Set(listed)];
     const other = ks.includes("other") ? Members.#text(otherKind) : null;
     if (ks.includes("other") && !other)
       return refuse("GROUP_KIND_OTHER_EMPTY", localize("membership.index.other_was_chosen_and_the", "`other` was chosen, and the kind it describes was left empty."));
     const f = Members.#text(focus), p = Members.#text(purpose);
-    for (const [name, v, max] of [["otherKind", other, 120], ["focus", f, 1000], ["purpose", p, 4000]])
+    /** @type {[string, string | null, number][]} */
+    const bounds = [["otherKind", other, 120], ["focus", f, 1000], ["purpose", p, 4000]];
+    for (const [name, v, max] of bounds)
       if (v !== null && v.length > max)
         return refuse("GROUP_DESCRIPTION_TOO_LONG", localize("membership.index.name_is_at_most_max", "{name} is at most {max} characters.", { name: String(name), max: String(max) }), { field: name, max });
     const vis = visibility === undefined || visibility === null ? "members" : visibility;
@@ -2717,6 +2739,7 @@ export class Members {
   }
 
   /* Who reads the description and its history: an active member, the founder once claimed, a machine credential. */
+  /** @param {unknown} viewer the stamped viewer @returns {boolean} */
   #insider(viewer) {
     viewer = baseViewer(viewer);
     if (!viewerKnown(viewer)) return false;
@@ -2731,14 +2754,15 @@ export class Members {
    *  while the latest visibility is `public`. Writes nothing, never throws.
    *  @param {Object} [args]
    *  @param {unknown} [args.viewer] the stamped viewer
-   *  @returns {{description: GroupDescription | ({kinds: string[], otherKind: string | null, focus: string | null, purpose: string | null} & Object<string, unknown>) | null, history?: GroupDescription[]}}
+   *  @returns {{description: GroupDescription | {kinds: string[], otherKind: string | null, focus: string | null, purpose: string | null} | null, history?: GroupDescription[]}}
    *    `history` to an active member, the founder once claimed or a machine credential; one with no kind, focus or
    *    purpose reads as none */
   groupDescription({ viewer = null } = {}) {
     try {
       const history = this.#rows(`SELECT kinds, other_kind, focus, purpose, visibility, set_by, at
                                     FROM group_description ORDER BY seq`).map((r) => ({
-        kinds: JSON.parse(r.kinds), otherKind: r.other_kind, focus: r.focus, purpose: r.purpose,
+        /* the module's own column (R2), written as `groupDescriptionSet`'s list of kinds */
+        kinds: /** @type {string[]} */ (JSON.parse(r.kinds)), otherKind: r.other_kind, focus: r.focus, purpose: r.purpose,
         visibility: r.visibility, by: r.set_by, at: r.at }));
       const last = history.length ? history[history.length - 1] : null;
       /* one with no kind, focus or purpose reads as none */
