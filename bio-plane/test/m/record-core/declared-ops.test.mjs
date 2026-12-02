@@ -26,7 +26,7 @@ const opsUrl = (op, params = {}) => {
 const allocid = (rc, params) => recordCoreOps(rc, opsUrl("allocid", params), null, {}).allocid();
 /* two successful allocations answer the same thing whatever counter each reached; a refusal is the same when its code is */
 /** @param {AllocAnswer} x @returns {string | undefined} */
-const idOf = (x) => ("id" in x ? x.id : undefined);
+const idOf = (x) => ("id" in x && typeof x.id === "string" ? x.id : undefined);
 /** @param {AllocAnswer} x @returns {string | undefined} */
 const codeOf = (x) => ("reason" in x ? x.reason : undefined);
 /** @param {AllocAnswer} x @param {AllocAnswer} y @returns {boolean} */

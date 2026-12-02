@@ -62,7 +62,7 @@ export { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
  */
 /**
  * R62: no free opaque id could be drawn.
- * @typedef {{ok: false, reason: "MINT_EXHAUSTED", code: "MINT_EXHAUSTED", check: string, translation: string, prefix: string, detail: string}} MintExhausted
+ * @typedef {{ok: false, reason: "MINT_EXHAUSTED", code: "MINT_EXHAUSTED", check: string, translation: string, prefix: string, detail: string, readonly [field: string]: unknown}} MintExhausted
  */
 /** A promise, or anything else with a `then` to call. @typedef {{then: (onFulfilled: null, onRejected: () => void) => void}} Thenable */
 /**
@@ -80,8 +80,11 @@ export { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
 /**
  * R39: a Durable Object's storage, as this module reads it.
  * @typedef {Object} RecordStorage
- * @property {SqlHandle} [sql] the SQLite handle; a storage that holds none (an in-memory stand-in) answers no statement
- * @property {<T>(fn: () => T) => T} transactionSync runs `fn` as one transaction, nesting as savepoints
+ * @property {unknown} [sql] the SQLite handle (an `SqlHandle`); a storage that holds none (an in-memory stand-in, as the
+ *  grammar seam's users make) answers no statement, and one that holds any other value fails each statement as calling
+ *  its `exec` does
+ * @property {<T>(fn: () => T) => T} [transactionSync] runs `fn` as one transaction, nesting as savepoints; a storage
+ *  without one is made, and fails each transaction as calling it does
  * @property {undefined} [storage] a storage is not a Durable Object's state
  */
 /**
@@ -365,8 +368,9 @@ export { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
  * @typedef {{same: true} | {same: false, first: {key: HeldRow, held: HeldRow | null, rebuilt: HeldRow | null}}} RebuildComparison
  */
 /**
- * R78: a table's check, answering null or undefined for a pass, or a refusal carrying a non-empty `code`.
- * @typedef {(row: unknown, ctx: {op: unknown}) => GateAnswer | Thenable} StoreCheck
+ * R78: a table's check, answering null or undefined for a pass, or a refusal carrying a non-empty `code`; any other answer
+ * (a promise, `true`, a string, a refusal with no code) is `STORE_GATE_FAILED`, never a pass.
+ * @typedef {(row: unknown, ctx: {op: unknown}) => unknown} StoreCheck
  */
 /**
  * R79: what an expunge removes and why.
@@ -403,7 +407,7 @@ export { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
 /** R50: an item's scalar fields, strings cut at 400 characters. @typedef {{[field: string]: string | number | boolean | null}} Asked */
 /**
  * R49–R52: one item's outcome in a set, beside the item's own answer's fields, which pass unread.
- * @typedef {{index: number, outcome: "applied" | "retained", asked: Asked | null}} PerItemOutcome
+ * @typedef {{index: number, outcome: "applied" | "retained", asked: Asked | null, readonly [field: string]: unknown}} PerItemOutcome
  */
 /** R50: the single act a set applies to each item. @typedef {(body: {[field: string]: unknown}) => unknown} PerItemAct */
 /**
@@ -643,6 +647,10 @@ export function mintExhausted(prefix, extra) {
 
 /* ---- the set form of an act (R49–R52, R55, C-75): module-level ---- */
 
+/* Whether `perItem` was handed an act it can call (R52: one it cannot retains every item, never throws). */
+/** @param {unknown} v @returns {v is PerItemAct} */
+function isAct(v) { return typeof v === "function"; }
+
 /** R49: the most items one set may carry.
  *  @type {number}
  *  @bound 100 */
@@ -683,7 +691,7 @@ export const PER_ITEM_MAX = 100;
  *  @param {string} act the act's op name, echoed as `op`
  *  @param {unknown} body the set: `items`, and the values every item shares
  *  @param {{readonly [field: string]: unknown} | null | undefined} stamped the server's stamps, spread over every item last
- *  @param {PerItemAct} one the single act, `(body) => answer`, called once per object item; a throw retains the item as
+ *  @param {unknown} one the single act, `(body) => answer`, called once per object item; a throw retains the item as
  *  `SET_ITEM_FAILED`
  *  @param {{itemKeys?: unknown[] | null, sharedKeys?: unknown[] | null}} [groups] the act's identity groups (R51)
  *  @returns {PerItemApplied | PerItemRefusal}
@@ -759,6 +767,7 @@ export function perItem(act, body, stamped, one, { itemKeys = null, sharedKeys =
       const own = { ...it };
       const b = { ...sharedFor(own), ...own, ...stamped };
       delete b.items;               /* an item cannot smuggle a nested set back into the act */
+      if (!isAct(one)) throw new TypeError("one is not a function");   /* as calling it does: the item is retained */
       r = one(b);
     } catch (e) {
       /* DEC-49 REGION is-per-item-failed */
@@ -842,6 +851,26 @@ export const BOOKKEEPING_TABLES = Object.freeze(["sessions", "admission_door_win
 /* The SQL of a storage that holds none (R91's in-memory stand-ins): every statement fails as reading one from nothing does. */
 /** @type {SqlHandle} */
 const NO_SQL = { exec() { throw new TypeError("Cannot read properties of undefined (reading 'exec')"); } };
+/* The SQL a storage holds, as an instance keeps it: the storage's own handle when it has an `exec` to call; `NO_SQL` when it
+   holds none; for any other value, a handle whose every statement fails as calling that value's `exec` does, one for each
+   object held (so two instances over one such object share it, as they share the object) and a fresh one for a value
+   that is no object. */
+/** @type {WeakMap<object, SqlHandle>} */
+const NOT_SQL = new WeakMap(/** @type {Array<[object, SqlHandle]>} */ ([]));
+/** @param {unknown} v @returns {v is SqlHandle} */
+function isSqlHandle(v) { return !!v && (typeof v === "object" || typeof v === "function") && "exec" in v && typeof v.exec === "function"; }
+/** @param {unknown} sql @returns {SqlHandle} */
+function sqlHandleOf(sql) {
+  if (sql === null || sql === undefined) return NO_SQL;
+  if (isSqlHandle(sql)) return sql;
+  /** @type {SqlHandle} */
+  const failing = { exec() { throw new TypeError("this.#sql.exec is not a function"); } };
+  if (typeof sql !== "object" && typeof sql !== "function") return failing;
+  const held = NOT_SQL.get(sql);
+  if (held) return held;
+  NOT_SQL.set(sql, failing);
+  return failing;
+}
 /** @type {WeakMap<SqlHandle, number>} */
 const BASELINES = new WeakMap(/** @type {Array<[SqlHandle, number]>} */ ([]));
 
@@ -910,6 +939,13 @@ export class RecordCore {
 
   static { sqlOf = (rc) => rc.#sql; }
 
+  /* `fn` as one transaction of the storage's (R32); a storage without `transactionSync` fails it as calling one does. */
+  /** @template T @param {() => T} fn @returns {T} */
+  #inTransaction(fn) {
+    if (!this.#storage.transactionSync) throw new TypeError("this.#storage.transactionSync is not a function");
+    return this.#storage.transactionSync(fn);
+  }
+
   /** @type {Set<string>} */ #watched = new Set(/** @type {string[]} */ ([]));   // R91: the bookkeeping tables already given their triggers
   /** @type {number} */ #base = 0;              // R91: the tally when this connection began
   /** @type {RecordStorage} */ #storage;
@@ -943,10 +979,11 @@ export class RecordCore {
  *  @param {RecordOptions} [opts] */
   constructor(storage, { evidence = null, evidencePrefix = "bio/captures/" } = {}) {
     this.#storage = storage;
-    this.#sql = storage.sql ?? NO_SQL;
+    const held = storage.sql;
+    this.#sql = sqlHandleOf(held);
     /* R91: the tally when this connection began, one for every instance over the same `sql`; a storage stand-in that holds no
        object for `sql` has its own. */
-    const shared = this.#sql !== null && (typeof this.#sql === "object" || typeof this.#sql === "function");
+    const shared = held === null || held === undefined || typeof held === "object" || typeof held === "function";
     const known = shared ? BASELINES.get(this.#sql) : undefined;
     if (known !== undefined) this.#base = known;
     else {
@@ -1087,7 +1124,7 @@ export class RecordCore {
     const held = [];                  /* R66: what `afterCommit` held inside this call */
     this.#held.push(held);
     try {
-      committed = { value: this.#storage.transactionSync(() => {
+      committed = { value: this.#inTransaction(() => {
         const got = fn();
         if (got && typeof got === "object" && "ok" in got && got.ok === false) { refused = { value: got }; throw REFUSED; }
         return got;
@@ -1379,7 +1416,7 @@ export class RecordCore {
    *  lease is taken again. A lease another actor holds, or none, is left as it is: releasing is never a way to
    *  take a lock from its holder. Never throws; a read or write that fails released nothing (its transaction
    *  rolled back) and says so.
-   *  @param {string | null} bundleId
+   *  @param {unknown} bundleId the bundle's id; any other value names no held lease and releases nothing
    *  @param {unknown} actor a non-empty string, else `ANONYMOUS_LEASE`
    *  @returns {{ok: true, released: boolean} | Refusal} */
   releaseLease(bundleId, actor) {
@@ -1387,7 +1424,7 @@ export class RecordCore {
     if (anonymous || typeof actor !== "string") return anonymous ?? RecordCore.#leaseRefusal();
     try {
       return this.transact(() => {
-        const cur = this.#one(`SELECT actor FROM leases WHERE bundle_id=?`, bundleId);
+        const cur = [...this.#sql.exec(`SELECT actor FROM leases WHERE bundle_id=?`, bundleId)][0] ?? null;
         if (!cur || cur.actor !== actor) return { ok: /** @type {const} */ (true), released: false };
         this.#sql.exec(`DELETE FROM leases WHERE bundle_id=? AND actor=?`, bundleId, actor);
         return { ok: /** @type {const} */ (true), released: true };
@@ -1861,7 +1898,7 @@ export class RecordCore {
    *  names no bundle, and `NULL NOT IN (…)` is NULL, which would drop the row. A figure whose table cannot be read is
    *  left out, and R63 answers it null. Synchronous; writes nothing; never throws.
    *  @param {Hid | null} [hid] the bundles the caller may not see; null counts whole
-   *  @returns {{bundles?: number, files?: number, history?: number}} a figure whose table cannot be read is left out */
+   *  @returns {{readonly [figure: string]: number | undefined, bundles?: number, files?: number, history?: number}} a figure whose table cannot be read is left out */
   ownCounts(hid = null) {
     /** @type {{bundles?: number, files?: number, history?: number}} */
     const out = {};
@@ -2623,7 +2660,7 @@ export class RecordCore {
    *  mark of the table). It writes only the declared table and this module's marks.
    *  @param {string} module the table's declarer
    *  @param {string} table a table `module` declared derived-rebuildable
-   *  @param {Object<string, string | number> | null} [scope] `{column: value}`, every column matching; null the whole table
+   *  @param {unknown} [scope] `{column: value}`, every column matching; null the whole table; anything else is a TypeError
    *  @returns {{ok: true, rows: number}} the rows written
    *  @throws {TypeError} when the table is not `module`'s derived-rebuildable table, the scope is malformed, or `rebuild` answers no list of rows */
   rebuildDerived(module, table, scope = null) {
@@ -2653,7 +2690,7 @@ export class RecordCore {
    *  always rolled back: nothing is written to the held table, or anywhere.
    *  @param {string} module the table's declarer
    *  @param {string} table a table `module` declared derived-rebuildable
-   *  @param {Object<string, string | number> | null} [scope] as `rebuildDerived`
+   *  @param {unknown} [scope] as `rebuildDerived`
    *  @returns {RebuildComparison | undefined} always a comparison when it returns
    *  @throws {TypeError} as `rebuildDerived` */
   rebuildAndCompare(module, table, scope = null) {
@@ -2687,7 +2724,7 @@ export class RecordCore {
     /** @type {RebuildComparison | undefined} */
     let out;
     try {
-      this.#storage.transactionSync(() => {
+      this.#inTransaction(() => {
         this.#sql.exec(`CREATE TABLE ${scratch} AS SELECT * FROM ${d.name} WHERE 0`);
         this.#insertRows(scratch, RecordCore.#rebuilt(d, sc));
         const w = RecordCore.#where(sc);
@@ -2775,7 +2812,7 @@ export class RecordCore {
     const gate = this.#gates.get(table);
     if (!gate) return null;
     for (const check of gate.checks) {
-      /** @type {GateAnswer | Thenable} */
+      /** @type {unknown} */
       let got = undefined;
       /** @type {string | null} */
       let failed = null;
@@ -2792,7 +2829,7 @@ export class RecordCore {
       /** @type {object} */
       let own = {};
       try {
-        if (failed === null && got && typeof got === "object" && !thenable(got) && typeof got.code === "string" && got.code) { code = got.code; own = got; }
+        if (failed === null && got && typeof got === "object" && !thenable(got) && "code" in got && typeof got.code === "string" && got.code) { code = got.code; own = got; }
       } catch { code = null; }
       if (code !== null) {
         try { own = { ...own }; } catch { own = {}; }
@@ -2904,11 +2941,11 @@ export class RecordCore {
    *  never answer "unset" in the strict form; it answers `SETTING_UNREADABLE` and never throws. Without the option it
    *  answers as R25 always has, an unreadable value reading null, so no caller that does not ask changes.
    *  @param {unknown} name
-   *  @param {{readonly strict?: unknown} | null} [options] `{strict: true}` (exactly true) tells an unreadable value from an unset one
+   *  @param {unknown} [options] `{strict: true}` (exactly true) tells an unreadable value from an unset one
    *  @returns {JsonValue | Readonly<{unreadable: true}>} the value last set (as JSON reads it), null when none was set, or, strict only, `SETTING_UNREADABLE` */
   getSetting(name, options) {
     let strict = false;
-    try { strict = options !== null && typeof options === "object" && options.strict === true; } catch { strict = false; }
+    try { strict = options !== null && typeof options === "object" && "strict" in options && options.strict === true; } catch { strict = false; }
     if (!strict) {
       const r = this.#one(`SELECT value FROM settings WHERE name=? ORDER BY rowid DESC LIMIT 1`, String(name ?? ""));
       if (!r) return null;

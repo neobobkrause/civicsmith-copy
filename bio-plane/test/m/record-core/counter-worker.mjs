@@ -14,10 +14,12 @@ import { recordOf } from "../../../src/record-core/index.mjs";
  */
 
 /* The storage's SQL, which workerd's storage always holds; one with none fails as reading its `exec` would. */
+/** @param {unknown} v @returns {v is SqlHandle} */
+const isSqlHandle = (v) => !!v && typeof v === "object" && "exec" in v && typeof v.exec === "function";
 /** @param {RecordStorage} storage @returns {SqlHandle} */
 function sqlOf(storage) {
   const sql = storage.sql;
-  if (!sql) throw new TypeError("Cannot read properties of undefined (reading 'exec')");
+  if (!isSqlHandle(sql)) throw new TypeError("Cannot read properties of undefined (reading 'exec')");
   return sql;
 }
 
