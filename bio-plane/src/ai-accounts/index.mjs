@@ -96,6 +96,7 @@ export { AI_ACCOUNT_CHECKS, AI_WORDS } from "./checks.mjs";
  * @property {string} [project_name]
  * @property {Disclosure} [disclosure]
  * @property {KeepAwayFacts} [keep_away]
+ * @property {unknown} [module] (membership's R81) the module that holds the registration
  */
 /**
  * What a refusal names beside its row (`Refusal`'s optional members).
@@ -370,7 +371,7 @@ export { AI_ACCOUNT_CHECKS, AI_WORDS } from "./checks.mjs";
  */
 /**
  * R23's one registration: the later module that made it, and its read.
- * @typedef {{module: unknown, fn: (args: {member: unknown}) => DisclosureAnswer}} DisclosureSource
+ * @typedef {{module: unknown, fn: (args: {member: unknown}) => unknown}} DisclosureSource
  */
 /**
  * One of R26's registrations: the module that made it, and its listener.
@@ -591,6 +592,19 @@ export class AiAccounts {
   }
 
   /* membership R68: a member's standing, or null. Never throws here: an unreadable answer is no member. */
+  /* A refusal membership minted (its R44, R55, R77, R78, R81, R84, R122), handed on as it is: every such answer is
+     `{ok: false, reason, code, check, translation, detail, ...}`. `#handOn` answers null for an answer that is not a
+     refusal (membership's "no refusal"); `#minted` is for a call that always mints one. */
+  /** @param {unknown} answer @returns {answer is Refusal} */
+  static #isRefusal(answer) { return !!answer && typeof answer === "object" && "ok" in answer && answer.ok === false; }
+  /** @param {unknown} answer @returns {Refusal | null} */
+  static #handOn(answer) { return AiAccounts.#isRefusal(answer) ? answer : null; }
+  /** @param {unknown} answer @returns {Refusal} */
+  static #minted(answer) {
+    if (AiAccounts.#isRefusal(answer)) return answer;
+    throw new TypeError("ai-accounts: membership answered no refusal where it mints one");
+  }
+
   /** @param {unknown} memberId */
   #memberFacts(memberId) {
     if (typeof memberId !== "string" || memberId === "") return null;
@@ -600,7 +614,7 @@ export class AiAccounts {
   /** @param {unknown} by @param {string} act @returns {Refusal | null} */
   #adminBar(by, act) {
     const who = AiAccounts.#memberOf(by);
-    return who !== null && !isMachineIdentity(by) && this.#members().isAdministrator(who) ? null : notAnAdmin(by ?? null, act);
+    return who !== null && !isMachineIdentity(by) && this.#members().isAdministrator(who) ? null : AiAccounts.#minted(notAnAdmin(by ?? null, act));
   }
 
   /* ===== EACH MEMBER'S OWN CLAUDE ACCOUNT (R1–R4; T33-20, K1502, K1503) =====
@@ -895,7 +909,7 @@ export class AiAccounts {
      one, by that member's own act.
      Answers `{ok, kind, set_at}` and never the secret. A replacement keeps the member's switches (R4); only removal turns them off. */
   /**
-   * @param {{member?: unknown, kind?: unknown, secret?: unknown, by?: unknown}} [args]
+   * @param {{[field: string]: unknown, member?: unknown, kind?: unknown, secret?: unknown, by?: unknown}} [args]
    * @returns {Promise<Refusal | ReferenceSet>}
    */
   async accountReferenceSet({ member = null, kind = null, secret = null, by = null } = {}) {
@@ -943,13 +957,14 @@ export class AiAccounts {
   /* R23: one registration, whoever makes it; its refusals are membership's R81, naming the holder. */
   /**
    * @param {unknown} module
-   * @param {(args: {member: unknown}) => DisclosureAnswer} fn
+   * @param {unknown} fn its `disclosureOf`, `(args: {member}) => {shown}`
    * @returns {Refusal | {ok: true, module: unknown}}
    */
   registerDisclosureRead(module, fn) {
-    const refused = listenerRefusal(this.#disclosureSource, module, fn);
+    const refused = AiAccounts.#handOn(listenerRefusal(this.#disclosureSource, module, fn));
     if (refused) return refused;
-    this.#disclosureSource = { module, fn };
+    /* a function, as membership's R81 found: called as given */
+    this.#disclosureSource = { module, fn: (args) => (typeof fn === "function" ? fn(args) : undefined) };
     return { ok: true, module };
   }
 
@@ -963,7 +978,8 @@ export class AiAccounts {
     let shown = false;
     try {
       const a = source.fn({ member });
-      shown = !!a && typeof a === "object" && typeof a.then !== "function" && a.shown === true;
+      shown = !!a && typeof a === "object" && typeof ("then" in a ? a.then : undefined) !== "function"
+        && ("shown" in a ? a.shown : undefined) === true;
     } catch { shown = false; }
     if (shown) return null;
     /* DEC-49 REGION is-disclosure-shown */
@@ -1175,7 +1191,7 @@ export class AiAccounts {
      does not own (ai-use R3, `credentials` R6, `credentials` R9). An `owner` not spelled as R14's answers `held: false, uses: null`; a store that
      cannot be read answers `held: null, uses: null, unreadable: true`, never a default (no switch reads as on); a revoked
      member's `member:<id>` answers `held: false, uses: null` (K2620). Never a key or a digest; writes nothing; never throws. */
-  /** @param {{owner?: unknown}} [args] @returns {UsesAnswer} */
+  /** @param {{[field: string]: unknown, owner?: unknown}} [args] @returns {UsesAnswer} */
   accountUsesOf({ owner = null } = {}) {
     const said = typeof owner === "string" ? owner : null;
     try {
@@ -1399,14 +1415,19 @@ export class AiAccounts {
 
   /* R3, R7: the act a member's account may serve: their own ask, run or standing question; (T40; R11) any kind of use
      but `explore`, so a `draft` too. Answers the member's id, or null. */
-  /** @param {unknown} member @param {AccountAct | null | undefined} act @returns {string | null} */
+  /** @param {unknown} member @param {unknown} act @returns {string | null} */
   static #ownAct(member, act) {
     const id = AiAccounts.#memberOf(member);
-    const actKind = act && typeof act === "object" ? act.kind : null;
-    if (id === null || !act || typeof actKind !== "string" || !ACT_KINDS.includes(actKind)
-        || AiAccounts.#memberOf(act.member) !== id || isMachineIdentity(act.member)) return null;
+    const actKind = act && typeof act === "object" ? AiAccounts.#kindOf(act) : null;
+    if (id === null || !act || typeof actKind !== "string" || !ACT_KINDS.includes(actKind)) return null;
+    const actMember = typeof act === "object" && "member" in act ? act.member : undefined;
+    if (AiAccounts.#memberOf(actMember) !== id || isMachineIdentity(actMember)) return null;
     return id;
   }
+
+  /* R3, R11: an act's kind of use, read as given (absent when it names none). */
+  /** @param {object} act @returns {unknown} */
+  static #kindOf(act) { return "kind" in act ? act.kind : undefined; }
 
   /* R1–R4, R7: the member's reference row (the columns asked), only of a kind held (ACCOUNT_KINDS): a retired kind
      stored before its retirement is never answered (T38), whatever a store holds before `migrate` has run. */
@@ -1432,12 +1453,12 @@ export class AiAccounts {
   /* R3: unseals the member's reference only for that member's own ask, run or standing question, for the one call it
      serves; the caller keeps nothing (agent-model R8). Kept for its callers until they move to `accountFor` (R7). */
   /**
-   * @param {{member?: unknown, act?: AccountAct | null}} [args]
+   * @param {{member?: unknown, act?: unknown}} [args]
    * @returns {Promise<Refusal | {ok: true, kind: string, secret: string}>}
    */
   async accountReferenceFor({ member = null, act = null } = {}) {
     /* R7 (DEC-172): no assistant while the group keeps its material away; (T40; R22) for the act's use */
-    const away = this.aiKeptAway({ use: act && typeof act === "object" ? act.kind : null });
+    const away = this.aiKeptAway({ use: act && typeof act === "object" ? AiAccounts.#kindOf(act) : null });
     if (away) return away;
     const id = AiAccounts.#ownAct(member, act);
     if (id === null)
@@ -1552,7 +1573,7 @@ export class AiAccounts {
     if (id !== null && !isMachineIdentity(viewer) && this.#members().isAdministrator(id)) return { ok: true, ...f };
     if (id !== null && !isMachineIdentity(viewer) && this.#memberFacts(id)?.status === "active")
       return { ok: true, on: f.on };
-    return notAnAdmin(viewer ?? null, "reading the team's Anthropic API key");
+    return AiAccounts.#minted(notAnAdmin(viewer ?? null, "reading the team's Anthropic API key"));
   }
 
   /* R9 (N674; K1798): the group key's switches, for `ai-runs`' dispatch of a `level: "group"` account; an in-plane
@@ -1624,17 +1645,18 @@ export class AiAccounts {
      begins with that project's account, `{kind: "apikey", level: "project", project, key}` or `{kind: "signin", level:
      "project", project, member, key}`; the account the cascade chooses is the one used (#resolve). */
   /**
-   * @param {{member?: unknown, act?: AccountAct | null}} [args]
+   * @param {{member?: unknown, act?: unknown}} [args]
    * @returns {Promise<Refusal | ServedAccount>}
    */
   async accountFor({ member = null, act = null } = {}) {
-    const away = this.aiKeptAway({ use: act && typeof act === "object" ? act.kind : null });
+    const away = this.aiKeptAway({ use: act && typeof act === "object" ? AiAccounts.#kindOf(act) : null });
     if (away) return away;
     const id = AiAccounts.#ownAct(member, act);
     if (id === null)
       return AiAccounts.#notYours("a Claude account serves only a member's own asks, runs and standing questions. "
         + "Nothing was used.");
-    const r = this.#resolve(id, act?.kind, AiAccounts.#projectOf(act));
+    const r = this.#resolve(id, act && typeof act === "object" ? AiAccounts.#kindOf(act) : undefined,
+      AiAccounts.#projectOf(act));
     if (r.refusal) return r.refusal;
     if (r.kind === "signin") {   /* (T47; R19) a held sign-in, its token as `key` for the one call it serves */
       const k = await this.#signinKey(r.level === "project" ? r.member : id);
@@ -1663,9 +1685,9 @@ export class AiAccounts {
   }
 
   /* R11: the project an act names, or null when it names none. */
-  /** @param {AccountAct | null | undefined} act @returns {unknown} */
+  /** @param {unknown} act @returns {unknown} */
   static #projectOf(act) {
-    const p = act && typeof act === "object" ? act.project : undefined;
+    const p = act && typeof act === "object" && "project" in act ? act.project : undefined;
     return p === undefined || p === null ? null : p;
   }
 
@@ -1915,7 +1937,7 @@ export class AiAccounts {
 
   /* membership R122: PROJECT_ACT_NOT_THE_OWNER, minted there alone. */
   /** @param {unknown} by @param {unknown} project @returns {Refusal} */
-  #notTheOwner(by, project) { return notTheOwner(by ?? null, project); }
+  #notTheOwner(by, project) { return AiAccounts.#minted(notTheOwner(by ?? null, project)); }
 
   /* membership R44: the caller's sight of `project`, NONE for anything that names no project; never throws. */
   /** @param {unknown} project @param {string} viewer */
@@ -1929,8 +1951,8 @@ export class AiAccounts {
   #unseen(project, viewer) {
     const s = this.#sightOf(project, viewer);
     if (s === Membership.SIGHT_FULL) return null;
-    const absent = noSuchProject(typeof project === "string" ? project : null);
-    return s === Membership.SIGHT_EXISTENCE ? (this.#members().existenceAct(project, viewer) ?? absent) : absent;
+    const absent = AiAccounts.#minted(noSuchProject(typeof project === "string" ? project : null));
+    return s === Membership.SIGHT_EXISTENCE ? (AiAccounts.#handOn(this.#members().existenceAct(project, viewer)) ?? absent) : absent;
   }
 
   /* R10: an act on a project's AI settings is an owner's (membership R54, `credentials` R122); a machine credential, the operator's
@@ -1952,7 +1974,7 @@ export class AiAccounts {
     const viewer = `member:${id}`;
     const unseen = this.#unseen(project, viewer);
     if (unseen) return unseen;
-    return this.#members().projectAuthority(project, viewer, "joined", act);
+    return AiAccounts.#handOn(this.#members().projectAuthority(project, viewer, "joined", act));
   }
 
   /** @param {string} project @param {string} id @returns {boolean} */
@@ -2102,7 +2124,7 @@ export class AiAccounts {
    */
   projectAccountState({ project: asked = null, viewer = null } = {}) {
     const id = AiAccounts.#memberOf(viewer);
-    const absent = noSuchProject(typeof asked === "string" ? asked : null);
+    const absent = AiAccounts.#minted(noSuchProject(typeof asked === "string" ? asked : null));
     if (id === null || isMachineIdentity(viewer)) return absent;
     const unseen = this.#unseen(asked, `member:${id}`);
     if (unseen) return unseen;
@@ -2218,7 +2240,7 @@ export class AiAccounts {
   /** @param {{project?: unknown, viewer?: unknown}} [args] @returns {Refusal | ProjectLimitState} */
   projectAiKeepAwayState({ project: asked = null, viewer = null } = {}) {
     const id = AiAccounts.#memberOf(viewer);
-    const absent = noSuchProject(typeof asked === "string" ? asked : null);
+    const absent = AiAccounts.#minted(noSuchProject(typeof asked === "string" ? asked : null));
     if (id === null || isMachineIdentity(viewer)) return absent;
     const unseen = this.#unseen(asked, `member:${id}`);
     if (unseen) return unseen;
@@ -2326,13 +2348,14 @@ export class AiAccounts {
 
   /**
    * @param {unknown} module
-   * @param {(notice: ClearedNotice) => unknown} fn
+   * @param {unknown} fn `(notice: ClearedNotice) => unknown`
    * @returns {Refusal | {ok: true, module: unknown}}
    */
   onAccountCleared(module, fn) {
-    const refused = listenerRefusal(this.#clearedListeners, module, fn);
+    const refused = AiAccounts.#handOn(listenerRefusal(this.#clearedListeners, module, fn));
     if (refused) return refused;
-    this.#clearedListeners.push({ module, fn });
+    /* a function, as membership's R81 found: called as given */
+    this.#clearedListeners.push({ module, fn: (notice) => (typeof fn === "function" ? fn(notice) : undefined) });
     return { ok: true, module };
   }
 

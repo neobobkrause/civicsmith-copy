@@ -163,7 +163,7 @@ test("R17 (was credentials R62): no route reaches accountUsesOf: the ops map ser
   assert.equal(typeof ops.accountuses, "function");
   assert.equal(ops.accountuses().ok, true);
   for (const name of Object.keys(ops)) assert.ok(!/usesof/i.test(name), name);
-  assert.equal(ops.accountusesof, undefined);
+  assert.equal("accountusesof" in ops, false);
   assert.equal(Object.hasOwn(ops, "accountUsesOf"), false);
 });
 

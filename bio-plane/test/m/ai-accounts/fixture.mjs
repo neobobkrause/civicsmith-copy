@@ -60,7 +60,7 @@ function coreOf(db) {
   const core = coreOver(db);
   return {
     rc: core.rc, bundleInfo: core.bundleInfo, declarePurge: core.declarePurge, declareTable: core.declareTable,
-    addBundle: core.addBundle,
+    addBundle: (id, type, title, project) => core.addBundle(id, type, title, project),
     get declared() {
       return new Map(core.rc.declaredTables().map((/** @type {{[field: string]: unknown}} record-core's declaration */ d) => [d.name, { module: d.module, exempt: d.purge === "exempt", classes: { ...d } }]));
     },
