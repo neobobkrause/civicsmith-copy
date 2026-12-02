@@ -4,20 +4,24 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world } from "./fixture.mjs";
 import { governedFetch } from "../../../src/host-governor/index.mjs";
+/** @import { HostGovernor, FetchGovernor } from "../../../src/host-governor/index.mjs" */
 
 const T0 = 1_000_000_000;
 const HOST = "peek.example";
 const ok = () => ({ status: 200, headers: { get: () => null } });
-const inProcess = (g) => ({ admit: (q) => g.governorAdmit(q), report: (q) => g.governorReport(q) });
+/** @param {HostGovernor} g @returns {FetchGovernor} */
+const inProcess = (g) => ({ admit: (q) => g.governorAdmit({ host: q.host, maxWaitMs: q.maxWaitMs }), report: (q) => g.governorReport(q) });
 
 test("R29: a peek at a host with 3 tokens answers as an admission would and leaves tokens, last_grant_at and granted as they were", () => {
   const w = world({ random: 0.5 });
   w.g.governorConfig({ host: HOST, appetite_per_min: 12 });
   const before = w.row(HOST);
+  assert.ok(before);
   assert.equal(before.tokens, 3);
   const peeked = w.g.governorAdmit({ host: HOST, peek: true });
-  assert.deepEqual(w.row(HOST), before);                               // every column, nothing written
-  assert.equal(w.row(HOST).granted, 0);
+  const after = w.row(HOST);
+  assert.deepEqual(after, before);                                     // every column, nothing written
+  assert.equal(after.granted, 0);
   // the same instant, the same draw: the booking answers as the peek did
   const twin = world({ random: 0.5 });
   twin.g.governorConfig({ host: HOST, appetite_per_min: 12 });
@@ -35,7 +39,9 @@ test("R29: a peek spaced from a previous grant answers the wait a booking would,
   assert.equal(peeked.wait_ms, Math.round(5_000 * 1.05 - 1_000));
   assert.deepEqual(w.row(HOST), before);
   assert.deepEqual(w.g.governorAdmit({ host: HOST }), peeked);          // control: the booking agrees, and now writes
-  assert.equal(w.row(HOST).granted, 2);
+  const booked = w.row(HOST);
+  assert.ok(booked);
+  assert.equal(booked.granted, 2);
 });
 
 test("R29: a peek at a host it has not met creates no state and answers R2's full burst", () => {
@@ -54,11 +60,15 @@ test("R29: a peek at a host in cool-off answers R4's refusal and leaves refused_
   const before = w.row(HOST);
   const peeked = w.g.governorAdmit({ host: HOST, peek: true });
   assert.deepEqual(peeked, { admitted: false, reason: "cooling_off", retry_in_ms: 100_000, refusals: 1, last_refusal_status: 429 });
-  assert.deepEqual(w.row(HOST), before);
-  assert.equal(w.row(HOST).refused_total, 0);
+  const after = w.row(HOST);
+  assert.deepEqual(after, before);
+  assert.ok(after);
+  assert.equal(after.refused_total, 0);
   // control: a booking in the same state is refused the same way and does count
   assert.deepEqual(w.g.governorAdmit({ host: HOST }), peeked);
-  assert.equal(w.row(HOST).refused_total, 1);
+  const booked = w.row(HOST);
+  assert.ok(booked);
+  assert.equal(booked.refused_total, 1);
 });
 
 test("R29: a peek that finds the appetite spent answers R5's refusal and records nothing, not even the refilled balance", () => {
@@ -67,10 +77,14 @@ test("R29: a peek that finds the appetite spent answers R5's refusal and records
   const before = w.row(HOST);
   const peeked = w.g.governorAdmit({ host: HOST, peek: true });
   assert.deepEqual(peeked, { admitted: false, reason: "appetite", retry_in_ms: 5000 });
-  assert.deepEqual(w.row(HOST), before);
-  assert.equal(w.row(HOST).refused_total, 0);
+  const after = w.row(HOST);
+  assert.deepEqual(after, before);
+  assert.ok(after);
+  assert.equal(after.refused_total, 0);
   assert.deepEqual(w.g.governorAdmit({ host: HOST }), peeked);          // control: booked, it is counted
-  assert.equal(w.row(HOST).refused_total, 1);
+  const booked = w.row(HOST);
+  assert.ok(booked);
+  assert.equal(booked.refused_total, 1);
 });
 
 test("R29, R1: a peek with no host is refused as R1 refuses and writes nothing; only `peek: true` is a peek", () => {
@@ -80,32 +94,41 @@ test("R29, R1: a peek with no host is refused as R1 refuses and writes nothing; 
   for (const peek of [false, 1, "true", null, undefined]) {            // anything else books, as before
     const x = world();
     x.g.governorAdmit({ host: HOST, peek });
-    assert.equal(x.row(HOST).granted, 1);
+    const row = x.row(HOST);
+    assert.ok(row);
+    assert.equal(row.granted, 1);
   }
 });
 
 test("R29, R16: a peek and then governedFetch for one visit book one grant, one token and one gap", async () => {
   const w = world({ random: 0.5 });
+  /** @type {number[]} */
   const waits = [];
   const peeked = w.g.governorAdmit({ host: HOST, peek: true });
   assert.equal(peeked.admitted, true);
   const r = await governedFetch(`https://${HOST}/page`, { fetch: async () => ok(), governor: inProcess(w.g), now: () => w.clock.t,
                                                           sleep: async (ms) => { waits.push(ms); } });
+  assert.ok("res" in r);
   assert.equal(r.res.status, 200);
-  assert.equal(w.row(HOST).granted, 1);                                // the visit booked once
-  assert.equal(w.row(HOST).tokens, 2);                                 // one token of the burst of 3
-  assert.equal(w.row(HOST).last_grant_at, T0 + peeked.wait_ms);        // the gap judged once, from no previous grant
+  const row = w.row(HOST);
+  assert.ok(row);
+  assert.equal(row.granted, 1);                                        // the visit booked once
+  assert.equal(row.tokens, 2);                                         // one token of the burst of 3
+  assert.equal(row.last_grant_at, T0 + peeked.wait_ms);                // the gap judged once, from no previous grant
   assert.deepEqual(waits, []);                                         // nothing waited out a gap a peek had booked
 });
 
 test("R29, R6: control — two plain governedFetch calls book two grants spaced as R6 spaces them", async () => {
   const w = world({ random: 0.5 });
+  /** @type {number[]} */
   const waits = [];
   const go = () => governedFetch(`https://${HOST}/page`, { fetch: async () => ok(), governor: inProcess(w.g), now: () => w.clock.t,
                                                            sleep: async (ms) => { waits.push(ms); w.step(ms); } });
   await go();
   await go();
-  assert.equal(w.row(HOST).granted, 2);
-  assert.equal(w.row(HOST).tokens, 1);
+  const row = w.row(HOST);
+  assert.ok(row);
+  assert.equal(row.granted, 2);
+  assert.equal(row.tokens, 1);
   assert.deepEqual(waits, [Math.round(5_000 * 1.05)]);                 // the second visit waits out R6's whole gap
 });
