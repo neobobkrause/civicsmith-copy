@@ -108,6 +108,11 @@ Rule now: tranche t3 holds module conversions only, no new features. ARCH names 
 Shown to the owner: not yet.
 
 ## Dropping tranche t3, and converting every module
-Rule now: tranche t3 is dropped. The first purpose is converting every module. The store import is skipped. ARCH carries it out.
+Rule now: tranche t3 is dropped. The first purpose is converting every module. ARCH carries it out. (The store import is no longer skipped: see "The development dashboard and the state store".)
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version, drop tranche t3, make the first purpose converting every module, and resume. Skip the store import."
+Shown to the owner: not yet.
+
+## The development dashboard and the state store
+Rule now: the development dashboard for civicsmith is turned on: the state store is set up now, the current state imported into it, and the dashboard kept live. This replaces "Skip the store import" of 2 Dec.
+- 2 Dec 2026: "Instruction: Turn on the development dashboard for civicsmith — set up the state store now, import the current state, and keep the dashboard live."
 Shown to the owner: not yet.
