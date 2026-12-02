@@ -44,6 +44,14 @@ const invite = (w, handle = "bob") => w.m.projectInvite({ projectId: P, handle, 
 /** @param {{m: Membership}} w @param {string} [setting] */
 const visibility = (w, setting = "discoverable") =>
   w.m.projectVisibilitySet({ projectId: P, setting, reason: "why", by: "ann", viewer: V("ann") });
+/* An answer's member, read as `.reason`, `.code` or `.requests_lapsed` read it: absent on the variants that lack it, so
+   undefined. */
+/** @param {object} r */
+const why = (r) => ("reason" in r ? r.reason : undefined);
+/** @param {object} r */
+const code = (r) => ("code" in r ? r.code : undefined);
+/** @param {object} r */
+const lapsed = (r) => ("requests_lapsed" in r ? r.requests_lapsed : undefined);
 
 test("R128 control: with no guard registered, R32's invitation and R45's setting proceed as before", async () => {
   const w = await setup();
@@ -56,7 +64,7 @@ test("R128 control: with no guard registered, R32's invitation and R45's setting
   assert.equal(w.m.visibilityOf(P), "discoverable");
   const h = visibility(w, "hidden");
   assert.equal(h.ok, true);
-  assert.equal(h.requests_lapsed, 0);
+  assert.equal(("requests_lapsed" in h ? h.requests_lapsed : undefined), 0);
   assert.equal(w.heard.hidden.length, 1);
 });
 
@@ -86,7 +94,7 @@ test("R128 a guard answering null lets each act proceed, as with none registered
   assert.deepEqual(invite(w), { ok: true, projectId: P, handle: "bob", state: "invited" });
   assert.equal(visibility(w).ok, true);
   assert.equal(w.m.visibilityOf(P), "discoverable");
-  assert.equal(visibility(w, "hidden").requests_lapsed, 0);
+  assert.equal(lapsed(visibility(w, "hidden")), 0);
   assert.deepEqual(w.calls.map((c) => c.act), ["invite", "visibility", "visibility"]);
   assert.equal(w.heard.invited.length, 1);
   assert.equal(w.heard.hidden.length, 1);
@@ -99,27 +107,27 @@ test("R128 the guard is asked after each act's own refusals: an act its own rule
   w.bundle("INFO-2026-0001-not-a-project");
   w.project("PROJ-2026-0002-hidden-other");
   /* R32's own refusals, in its order: sight (absent, unseen), not a project, not the owner, the handle's */
-  assert.equal(w.m.projectInvite({ projectId: "PROJ-2026-0009-absent", handle: "bob", by: "ann", viewer: V("ann") }).reason,
+  assert.equal(why(w.m.projectInvite({ projectId: "PROJ-2026-0009-absent", handle: "bob", by: "ann", viewer: V("ann") })),
     "NO_SUCH_PROJECT");
-  assert.equal(w.m.projectInvite({ projectId: "PROJ-2026-0002-hidden-other", handle: "bob", by: "bob", viewer: V("bob") })
-    .reason, "NO_SUCH_PROJECT");
-  assert.equal(w.m.projectInvite({ projectId: "INFO-2026-0001-not-a-project", handle: "bob", by: "ann" }).reason,
+  assert.equal(why(w.m.projectInvite({ projectId: "PROJ-2026-0002-hidden-other", handle: "bob", by: "bob", viewer: V("bob") })),
+    "NO_SUCH_PROJECT");
+  assert.equal(why(w.m.projectInvite({ projectId: "INFO-2026-0001-not-a-project", handle: "bob", by: "ann" })),
     "NOT_A_PROJECT");
-  assert.equal(w.m.projectInvite({ projectId: P, handle: "cal", by: "bob" }).reason, "NOT_THE_OWNER");
-  assert.equal(invite(w, "nobody-here").reason, "NO_SUCH_HANDLE");
-  assert.equal(invite(w, "dee").reason, "NOT_ACTIVE");
-  assert.equal(invite(w, "ann").reason, "THAT_IS_YOU");   /* R157: the owner's own handle */
+  assert.equal(why(w.m.projectInvite({ projectId: P, handle: "cal", by: "bob" })), "NOT_THE_OWNER");
+  assert.equal(why(invite(w, "nobody-here")), "NO_SUCH_HANDLE");
+  assert.equal(why(invite(w, "dee")), "NOT_ACTIVE");
+  assert.equal(why(invite(w, "ann")), "THAT_IS_YOU");   /* R157: the owner's own handle */
   /* R45's own refusals: sight, not a project, not the owner, an unknown setting */
   assert.equal(w.m.projectVisibilitySet({ projectId: "PROJ-2026-0009-absent", setting: "hidden", by: "ann", viewer: V("ann") })
     .reason, "NO_SUCH_PROJECT");
   assert.equal(w.m.projectVisibilitySet({ projectId: "INFO-2026-0001-not-a-project", setting: "hidden", by: "ann" }).reason,
     "NOT_A_PROJECT");
-  assert.equal(w.m.projectVisibilitySet({ projectId: P, setting: "hidden", by: "bob" }).code,
+  assert.equal(code(w.m.projectVisibilitySet({ projectId: P, setting: "hidden", by: "bob" })),
     "PROJECT_VISIBILITY_NOT_THE_OWNER");
-  assert.equal(visibility(w, "public").code, "PROJECT_VISIBILITY_UNKNOWN_SETTING");
+  assert.equal(code(visibility(w, "public")), "PROJECT_VISIBILITY_UNKNOWN_SETTING");
   assert.deepEqual(w.calls, [], "the guard was asked by none of them");
   /* and an act past its own refusals is asked */
-  assert.equal(invite(w).reason, "GUARD_SAID_NO");
+  assert.equal(why(invite(w)), "GUARD_SAID_NO");
   assert.equal(visibility(w).reason, "GUARD_SAID_NO");
   assert.deepEqual(w.calls.map((c) => c.act), ["invite", "visibility"]);
 });
@@ -183,14 +191,14 @@ test("R128 registerProjectActGuard: one registration whoever makes it, LISTENER_
     assert.equal(d.check, MEMBERSHIP_CHECKS.LISTENER_DECLARED.check);
     assert.equal(d.translation, MEMBERSHIP_CHECKS.LISTENER_DECLARED.translation);
   }
-  assert.equal(invite(w, "cal").reason, "FIRST", "the first registration still answers");
+  assert.equal(why(invite(w, "cal")), "FIRST", "the first registration still answers");
   assert.deepEqual(first, ["invite"]);
 });
 
 test("R128 the ops reach the guard: op=projectinvite and op=projectvisibilityset answer its refusal", async () => {
   const w = await setup({ guard: () => ({ ok: false, reason: "GUARD_SAID_NO" }) });
   const i = await w.ops(`projectId=${P}&handle=bob&by=ann&viewer=member:ann`).projectinvite();
-  assert.equal(i.reason, "GUARD_SAID_NO");
+  assert.equal(why(i), "GUARD_SAID_NO");
   const v = await w.ops(`projectId=${P}&setting=discoverable&by=ann&viewer=member:ann`).projectvisibilityset();
   assert.equal(v.reason, "GUARD_SAID_NO");
   assert.deepEqual(w.calls, [{ act: "invite", projectId: P, by: "ann" },

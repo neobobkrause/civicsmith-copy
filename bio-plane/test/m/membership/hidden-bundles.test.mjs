@@ -35,13 +35,18 @@ const seen = (w, viewer) => {
   return w.rows(`SELECT b.bundle_id FROM bundles b WHERE ${g.sql} ORDER BY b.bundle_id`, ...g.args).map((r) => r.bundle_id);
 };
 /* The set R88 names, read as a set of ids. */
-/** @param {Rows} w @param {Subquery} hid */
-const named = (w, hid) => w.rows(`SELECT bundle_id FROM bundles WHERE bundle_id IN ${hid.sql} ORDER BY bundle_id`, ...hid.args)
-  .map((r) => r.bundle_id);
+/* A null set is read as before: the engine's own TypeError for reading `sql` of null, thrown the same. */
+/** @param {Subquery | null} hid @returns {Subquery} */
+const readable = (hid) => { if (hid === null) throw new TypeError("Cannot read properties of null (reading 'sql')"); return hid; };
+/** @param {Rows} w @param {Subquery | null} set */
+const named = (w, set) => { const hid = readable(set);
+  return w.rows(`SELECT bundle_id FROM bundles WHERE bundle_id IN ${hid.sql} ORDER BY bundle_id`, ...hid.args)
+  .map((r) => r.bundle_id); };
 /* Subtracted as its callers subtract it (`<key> NOT IN (…)`), over a table naming a bundle per row. */
-/** @param {Rows} w @param {Subquery} hid */
-const left = (w, hid) => w.rows(`SELECT bundle_id FROM bundles WHERE COALESCE(bundle_id, '') NOT IN ${hid.sql} ORDER BY bundle_id`,
-  ...hid.args).map((r) => r.bundle_id);
+/** @param {Rows} w @param {Subquery | null} set */
+const left = (w, set) => { const hid = readable(set);
+  return w.rows(`SELECT bundle_id FROM bundles WHERE COALESCE(bundle_id, '') NOT IN ${hid.sql} ORDER BY bundle_id`,
+  ...hid.args).map((r) => r.bundle_id); };
 /** @param {Rows} w */
 const snapshot = (w) => JSON.stringify(w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`)
   .map(({ name }) => [name, w.rows(`SELECT * FROM "${name}"`)]));
@@ -72,6 +77,8 @@ test("R88 for every other viewer it names exactly the bundles R43 does not pass:
   /** @param {unknown} v @param {string} label */
   const check = (v, label) => {
     const hid = hiddenBundles(v);
+    /* as `Object.keys(null)` threw before: the engine's own TypeError, the same */
+    if (hid === null) throw new TypeError("Cannot convert undefined or null to object");
     assert.deepEqual(Object.keys(hid).sort(), ["args", "sql"], `${label}: {sql, args}`);
     assert.ok(Array.isArray(hid.args), label);
     assert.match(hid.sql, /^\(.*\)$/s, `${label}: a parenthesised set, ready for NOT IN`);
@@ -138,9 +145,10 @@ test("R88 over the real record-core's bundles table", async () => {
   w.bundle("PROJ-B");
   w.bundle("INFO-1", "information");
   m.projectClaimOwner({ projectId: "PROJ-A", memberId: "ann" });
-  /** @param {Subquery} hid */
-  const ids = (hid) => w.db.prepare(`SELECT bundle_id FROM bundles WHERE bundle_id IN ${hid.sql} ORDER BY bundle_id`)
-    .all(...hid.args).map((r) => r.bundle_id);
+  /** @param {Subquery | null} set */
+  const ids = (set) => { const hid = readable(set);
+    return w.db.prepare(`SELECT bundle_id FROM bundles WHERE bundle_id IN ${hid.sql} ORDER BY bundle_id`)
+    .all(...hid.args).map((r) => r.bundle_id); };
   assert.deepEqual(ids(hiddenBundles(V("ann"))), ["PROJ-B"]);
   assert.deepEqual(ids(hiddenBundles(V("bob"))), ["PROJ-A", "PROJ-B"]);
   /* D54: both projects are hidden (no setting recorded) and the administrators are in neither */
