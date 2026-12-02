@@ -11,7 +11,9 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { MECHANICAL_APPEND_FILES } from "../../../src/promotion/history.mjs";
 
 const ID = "INFO-2026-0001";
+/** @param {string} title @param {Readonly<Record<string, unknown>>} [extra] */
 const pd = (title, extra = {}) => doc({ object_type: "project", title, current_state: "forming", created: T0, last_updated: T0, ...extra });
+/** @param {string} title @param {{meta?: Readonly<Record<string, unknown>>}} [extra] */
 const mk = (title, extra = {}) => ({ base: null, snapKey: `p-${title}-${Math.random()}`, author: "member:iris", ownerMemberId: "iris",
   files: [{ path: "bundle.md", text: pd(title) }], meta: {}, ...extra });
 
@@ -22,14 +24,19 @@ test("R34 (d470): GATE_VERSION is exactly `plane-gate/1.0 (bio-checks <CATALOG_V
 
 test("R39 (d526): promotion's own refusals are asked before any registered fence: ENVELOPE_TYPE_DISAGREES reaches no step", () => {
   const { p, record } = makePromotion();
+  /** @type {string[]} */
   const asked = [];
   for (const m of ["actions", "inquiry", "bias"])
     p.registerStep(m, { check: () => { asked.push(m); return { ok: false, reason: `${m.toUpperCase()}_FENCE` }; } });
   const before = record.dump();
-  for (const [text, meta] of [[infoDoc(ID), { object_type: "action" }], [infoDoc(ID), { object_type: "bias" }],
-                              [doc({ id: "INQ-2026-0001", object_type: "inquiry", title: "Q", current_state: "open", created: T0, last_updated: T0 }),
-                               { object_type: "information" }]]) {
-    const id = parseFrontmatter(text).data.id;
+  /** @type {[string, {object_type: string}][]} */
+  const sent = [[infoDoc(ID), { object_type: "action" }], [infoDoc(ID), { object_type: "bias" }],
+                [doc({ id: "INQ-2026-0001", object_type: "inquiry", title: "Q", current_state: "open", created: T0, last_updated: T0 }),
+                 { object_type: "information" }]];
+  for (const [text, meta] of sent) {
+    const fm = parseFrontmatter(text).data;
+    if (!fm) assert.fail("the document has front matter");
+    const id = fm.id;
     const r = p.promote(create(id, text, { meta }));
     assert.deepEqual([r.reason, r.check], ["ENVELOPE_TYPE_DISAGREES", PROMOTED_TYPE_CHECKS.ENVELOPE_TYPE_DISAGREES.check]);
   }
@@ -44,6 +51,7 @@ test("R39 (d526): promotion's own refusals are asked before any registered fence
 test("R19 (d526): a project created with no envelope type is owned by its creator; NAME_TAKEN is answered whether or not the envelope states the type", () => {
   const { p, membership } = makePromotion();
   const made = p.promote(mk("Sewer Fund"));
+  if (!made.ok) assert.fail(JSON.stringify(made));
   assert.deepEqual([made.ok, made.owner], [true, "iris"]);
   assert.deepEqual(membership.created, [{ projectId: made.bundleId, ownerId: "iris", visibility: null, by: "iris" }]);
   for (const meta of [{}, { object_type: "project" }]) {
@@ -56,7 +64,10 @@ test("R19 (project-disclosure): NAME_TAKEN is one answer, byte for byte, whichev
   const { p, membership } = makePromotion();
   const hidden = p.promote(mk("Sewer Fund Transfers"));
   const own = p.promote({ ...mk("Vera's Own"), ownerMemberId: "vera", author: "member:vera" });
+  if (!hidden.ok) assert.fail(JSON.stringify(hidden));
+  if (!own.ok) assert.fail(JSON.stringify(own));
   membership.hidden.add(hidden.bundleId);
+  /** @param {string} title */
   const vera = (title) => p.promote({ ...mk(title), ownerMemberId: "vera", author: "member:vera",
                                       actorIdentity: "member:vera", actorViewer: "member:vera" });
   const againstHidden = vera("sewer  FUND transfers");
@@ -77,7 +88,9 @@ test("R19 (project-disclosure): NAME_TAKEN is one answer, byte for byte, whichev
 
 test("R19, R38 (project-mint): PROJECT_ID_SUPPLIED and PROJECT_ID_IN_BYTES answer one way for a held id and a never-minted one, echo no id, and carry C-59's rows", () => {
   const { p, record } = makePromotion();
-  const held = p.promote(mk("Sewer Fund")).bundleId;
+  const heldAnswer = p.promote(mk("Sewer Fund"));
+  if (!heldAnswer.ok) assert.fail(JSON.stringify(heldAnswer));
+  const held = heldAnswer.bundleId;
   const never = "PROJ-2026-9999-never";
   const before = record.dump();
   /* Named in the request: for a project, and for any other type at a PROJ- id. */
@@ -89,6 +102,7 @@ test("R19, R38 (project-mint): PROJECT_ID_SUPPLIED and PROJECT_ID_IN_BYTES answe
     assert.doesNotMatch(JSON.stringify(a), /PROJ-2026-/);
   }
   /* Named in the bytes. */
+  /** @param {string} id */
   const inBytes = (id) => p.promote({ ...mk("Other"), files: [{ path: "bundle.md", text: pd("Other", { id }) }] });
   const bh = inBytes(held), bn = inBytes(never);
   assert.deepEqual(bh, bn);
@@ -104,7 +118,9 @@ test("R19, R38 (project-mint): PROJECT_ID_SUPPLIED and PROJECT_ID_IN_BYTES answe
                 "meta:", "  id: PROJ-2026-0001-x", "---", "", "id: PROJ-2026-0002-y", ""].join("\n");
   const ok = p.promote({ ...mk("Nested"), files: [{ path: "bundle.md", text }] });
   assert.equal(ok.ok, true, JSON.stringify(ok));
-  const stored = record.readFile(ok.bundleId, "bundle.md").text;
+  const storedFile = record.readFile(ok.bundleId, "bundle.md");
+  if (!storedFile || !("text" in storedFile)) assert.fail("bundle.md is held as text");
+  const stored = storedFile.text;
   assert.deepEqual(stored.split("\n").slice(0, 2), ["---", `id: ${ok.bundleId}`]);
   assert.equal(stored.split("\n").filter((l) => l.startsWith("id:")).length, 2, "the minted line and the body's own");
   assert.ok(stored.endsWith("\nid: PROJ-2026-0002-y\n"), "the body is untouched");
@@ -112,9 +128,11 @@ test("R19, R38 (project-mint): PROJECT_ID_SUPPLIED and PROJECT_ID_IN_BYTES answe
 });
 
 test("R16 (rec-181): CITED carries `to: retired` and every citing id; an edit of a cited item that keeps its state lands; the fact is read at the write", () => {
+  /** @type {Record<string, string[]>} */
   const cites = {};
   const env = makePromotion({ citedBy: cites });
   const a = env.p.promote(create(ID, infoDoc(ID, { current_state: "verified" })));
+  if (!a.ok) assert.fail(JSON.stringify(a));
   /* An edit that keeps a cited item's state is not a retirement: it lands. */
   cites[ID] = ["INQ-2026-0001"];
   const edit = env.p.promote(revise(ID, a.bundleSha, infoDoc(ID, { current_state: "verified", title: "Edited" })));
@@ -135,28 +153,39 @@ test("R9 (inquiry): an inquiry's recorded title is the one its `## Question` der
                    "\n## Question\n\nWhere did the sewer fund go?\n\n## Session Log\n");
   const r = p.promote(create(Q, text, { meta: { title: "Where did the sewer fund go?" } }));
   assert.equal(r.ok, true, JSON.stringify(r));
-  assert.equal(record.head(Q).title, "Where did the sewer fund go?");
+  const headQ = record.head(Q);
+  if (!headQ) assert.fail("Q is held");
+  assert.equal(headQ.title, "Where did the sewer fund go?");
   /* A document title that differs from its question: the record holds the question's. */
   const Q2 = "INQ-2026-0002";
   const t2 = doc({ id: Q2, object_type: "inquiry", title: "Old label", current_state: "open", created: T0, last_updated: T0, group: "test-group" },
                  "\n## Question\n\nWho approved the transfer?\n\n## Session Log\n");
   assert.equal(p.promote(create(Q2, t2)).ok, true);
-  assert.equal(record.head(Q2).title, "Who approved the transfer?");
+  const headQ2 = record.head(Q2);
+  if (!headQ2) assert.fail("Q2 is held");
+  assert.equal(headQ2.title, "Who approved the transfer?");
   /* With no question to derive from, the document's own title stands. */
   const Q3 = "INQ-2026-0003";
   assert.equal(p.promote(create(Q3, doc({ id: Q3, object_type: "inquiry", title: "A label", current_state: "open", created: T0,
                                             last_updated: T0, group: "test-group" }))).ok, true);
-  assert.equal(record.head(Q3).title, "A label");
+  const headQ3 = record.head(Q3);
+  if (!headQ3) assert.fail("Q3 is held");
+  assert.equal(headQ3.title, "A label");
 });
 
 test("R30 (subresources; N631): C-20.1's mechanical envelope admits data/snapshot-manifest.json, and nothing written outside it; a file carried unchanged from the pre-image is not written", async () => {
+  /** @param {string | Uint8Array} s */
   const hex = (s) => createHash("sha256").update(s).digest("hex");
+  /** @param {{lu?: string}} [over] */
   const md = (over = {}) => ["---", "id: INFO-2026-0001-a", "object_type: information", 'title: "A"', "current_state: collected",
     "prior_state: null", `created: "${T0}"`, `last_updated: "${over.lu || T0}"`, "state_history: []", "---", "", "## Session Log", ""].join("\n");
   /* `pre`, when given, is the bytes of `name` in k2's own pre-image snapshot (a file k1 held and k2 carried). */
+  /** @param {string} name @param {string} [pre] */
   const image = (name, pre) => {
     const a = md(), b = md({ lu: T1 });
+    /** @type {Record<string, string>} */
     const copy = pre === undefined ? {} : { [`_history/${name.replace(/(\.[^./]*)?$/, "_k2$1")}`]: pre };
+    /** @type {Record<string, string>} */
     const img = { "bundle.md": b, "_history/bundle_k2.md": a, ...copy,
       "_history/promotion_k1.json": JSON.stringify({ base: hex(""), files: [{ name: "bundle.md", sha256: hex(a) }] }),
       "_history/promotion_k2.json": JSON.stringify({ base: hex(a), writer: "mechanical", operation: "monitor-tick",
@@ -165,21 +194,28 @@ test("R30 (subresources; N631): C-20.1's mechanical envelope admits data/snapsho
         { key: "k1", kind: "promotion", base: hex(""), created: T0, files: ["bundle.md"], seq: 1 },
         { key: "k2", kind: "promotion", base: hex(a), created: T1, files: ["bundle.md", name], seq: 2,
           writer: "mechanical", operation: "monitor-tick" }] }) };
-    return new Map(Object.entries(img));
+    /** @type {Map<string, string | Uint8Array>} */
+    const files = new Map(Object.entries(img));
+    return files;
   };
+  /** @param {string} name @param {string} [pre] */
   const c201 = async (name, pre) => (await recordChecks({ folderName: "INFO-2026-0001-a", files: image(name, pre), sha256: async (v) => hex(v) }))
     .filter((f) => f.check === "C-20.1" && f.severity === "error").map((f) => f.message);
   for (const inside of [...MECHANICAL_APPEND_FILES, "snapshots/page.html"])
     assert.deepEqual(await c201(inside), [], inside);
   const outside = await c201("data/notes.json");
   assert.equal(outside.length, 1);
-  assert.match(outside[0], /wrote 'data\/notes\.json', outside the mechanical envelope \(bundle\.md, snapshots\/, data\/changes\.json, data\/provenance\.json, data\/snapshot-manifest\.json\)/);
+  const [outside0] = outside;
+  if (outside0 === undefined) assert.fail("one finding");
+  assert.match(outside0, /wrote 'data\/notes\.json', outside the mechanical envelope \(bundle\.md, snapshots\/, data\/changes\.json, data\/provenance\.json, data\/snapshot-manifest\.json\)/);
   /* N631: named in the entry but carried from k2's own pre-image unchanged (its copy hashes to what k2 recorded), so
      not written; changed from that copy, it was written. */
   assert.deepEqual(await c201("data/dataset.json", "data/dataset.json"), []);
   const changed = await c201("data/dataset.json", "{\"rows\":[]}");
   assert.equal(changed.length, 1);
-  assert.match(changed[0], /wrote 'data\/dataset\.json', outside the mechanical envelope/);
+  const [changed0] = changed;
+  if (changed0 === undefined) assert.fail("one finding");
+  assert.match(changed0, /wrote 'data\/dataset\.json', outside the mechanical envelope/);
 });
 
 test("R27 (ratify-envelope): a reference the corpus does not hold is the gate's C-6.2 error, and ok is false; the same reference held passes it", async () => {
@@ -188,6 +224,7 @@ test("R27 (ratify-envelope): a reference the corpus does not hold is the gate's 
   const text = doc({ id: G, object_type: "information", schema: "information@1", title: "A report", current_state: "collected",
     prior_state: null, created: T0, last_updated: T0, group: "test-group" })
     .replace("group: test-group", "group: test-group\nreferences:\n  - target: INFO-2026-0404-gone\n    rel: cites\n    status: confirmed");
+  /** @param {string[]} known */
   const run = (known) => runGate({ bundleId: G, image: { "bundle.md": text }, knownIds: new Set(known), hasCapture: async () => ({ present: true }),
     registers: [] });
   const dangling = await run([G]);
