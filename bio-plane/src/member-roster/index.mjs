@@ -450,29 +450,29 @@ export function listenerRefusal(held, module, fn, extra) {
  */
 /** @typedef {ExpertiseHolderFields} ExpertiseHolder one holder, exactly these fields */
 /**
- * @typedef {Object} RosterRowFields one row of `memberList` (R14, R41, R62, R71, R83)
- * @property {unknown} member_id
- * @property {unknown} handle
- * @property {unknown} role
- * @property {unknown} status
- * @property {string} status_by who set the status, or `not recorded`
- * @property {string} invited_by who invited, or `not recorded`
- * @property {unknown[]} capabilities
- * @property {boolean} pairing_published
- * @property {ExpertiseEntry[]} expertise
- * @property {unknown} created
- * @property {unknown} updated
- * @property {unknown} invite_pending 1 while an invitation is unspent
- * @property {unknown} [cover] an administrator's roster only
- * @property {true} [founder] the founder's row alone
- * @property {unknown[]} [projects] an administrator's roster only, as `projectsOf` answers
- * @property {string} [door] an administrator's roster only: `administrator`, `website` or `join link`
- * @property {unknown} [approvedBy] an administrator's roster only
- * @property {unknown} [expires] an administrator's roster only; null for a proposed administrator
- * @property {string | null} [invitation] an administrator's roster only: `live`, `spent`, `expired`, `withdrawn`, null when proposed
- * @property {{have: string[], awaiting: string[]}} [endorsements] an administrator's roster only, on a proposed administrator's row
+ * @typedef {Object} RosterRowFields one row of `memberList` (R14, R41, R62, R71, R83, R147), its keys in this order
+ * @property {string} member_id `admin` on the founder's row
+ * @property {string} [cover] an administrator's roster only, and never on the founder's row
+ * @property {string | null} handle null while none is held
+ * @property {true} [founder] the founder's row alone, after `handle`
+ * @property {string} role `admin` or `member`; `admin` on the founder's row
+ * @property {string} status `proposed`, `invited`, `active` or `revoked`; `active` on the founder's row
+ * @property {string} status_by who set the status, or `not recorded` (always on the founder's row)
+ * @property {string} invited_by who invited, or `not recorded` (always on the founder's row)
+ * @property {unknown[]} capabilities the stored list as decoded, `[]` when none or unreadable; R1's whole vocabulary on the founder's row
+ * @property {boolean} pairing_published false on the founder's row
+ * @property {string | null} created null on the founder's row
+ * @property {string | null} updated null on the founder's row
+ * @property {number} invite_pending 1 while an invitation is unspent, else 0; 0 on the founder's row
+ * @property {ExpertiseEntry[]} expertise as `expertiseList` answers it; `[]` on the founder's row
+ * @property {unknown[]} [projects] an administrator's roster only, as `projectsOf` answers, `[]` when it answers no list
+ * @property {string} [door] an administrator's roster only, never the founder's: `administrator`, `website` or `join link`
+ * @property {string | null} [approvedBy] an administrator's roster only, never the founder's
+ * @property {string | null} [expires] an administrator's roster only, never the founder's; null for a proposed member
+ * @property {"live" | "spent" | "expired" | "withdrawn" | null} [invitation] an administrator's roster only, never the founder's; null for a proposed member
+ * @property {{have: string[], awaiting: string[]}} [endorsements] an administrator's roster only, on a proposed administrator's row alone
  */
-/** @typedef {RosterRowFields & Object<string, unknown>} RosterRow a record; a field it does not name reads as absent */
+/** @typedef {RosterRowFields} RosterRow one row of `memberList`: exactly these fields, none other */
 /**
  * @typedef {Object} HandleProblem one way a typed handle does not fit R9's pattern (R50)
  * @property {"length" | "start" | "characters"} problem
@@ -1326,6 +1326,12 @@ export class Members {
   /* D-134 / DEC-49 — THE CUSTODIAL ACTS' REFUSALS, BUILT FROM C-96's ROWS. `reason` AND `code` carry the
    * same literal, `#leadRefusal`'s precedent: every existing caller reads `reason`, the guard and the
    * surfaces read `code`. The code is a STRING LITERAL at each call site, never a variable. */
+  /**
+   * @param {string} code one of C-96's codes, a literal at each call site
+   * @param {string} detail one fixed sentence
+   * @param {Object<string, unknown>} [extra] the caller's own fields, after the row's and before `detail`
+   * @returns {Refusal}
+   */
   static #custodialRefusal(code, detail, extra) {
     const row = CUSTODIAL_CHECKS[code];
     return { ok: false, reason: code, code, check: row.check, translation: row.translation,
@@ -1333,10 +1339,17 @@ export class Members {
   }
 
   /* REC-159: the stored actor, or the stated absence of one. */
+  /** @param {unknown} v the stored actor @returns {string} `v` when a non-empty string, else `not recorded` */
   static #statusBy(v) { return typeof v === "string" && v !== "" ? v : "not recorded"; }
 
+  /** A row's `capabilities` (`members` or `join_doors`), this module's own column (R2), decoded: the stored list, `[]` when none or unreadable.
+   *  @param {{capabilities: string | null}} row @returns {unknown[]} */
   #capsOf(row) {
-    try { const v = JSON.parse(row.capabilities || "[]"); return Array.isArray(v) ? v : []; }
+    try {
+      const v = /** @type {null | boolean | number | string | unknown[] | Object<string, unknown>} a JSON value */ (
+        JSON.parse(row.capabilities || "[]"));
+      return Array.isArray(v) ? v : [];
+    }
     catch { return []; }
   }
 
@@ -1368,16 +1381,17 @@ export class Members {
    * @returns {NotAnAdmin | NoSuchMember | Refusal | ({ok: true, memberId: unknown, capabilities: unknown[], by: unknown} & Object<string, unknown>)}
    */
   memberCaps({ memberId, capabilities, by } = {}) {
-    const admins = this.activeAdmins();
+    /** @type {readonly unknown[]} */ const admins = this.activeAdmins();
     if (!by || !admins.includes(by)) return notAnAdmin(by, localize("member-roster.index.setting_a_members_capabilities", "setting a member's capabilities"));   /* R84 */
     const m = this.#one(`SELECT member_id, role FROM members WHERE member_id=?`, memberId);
     if (!m) return noSuchMember(memberId);   /* R121 (N793): C-96.47 minted at its one site */
-    const want = Array.isArray(capabilities) ? capabilities : null;
+    /** @type {unknown[] | null} */ const want = Array.isArray(capabilities) ? capabilities : null;
     if (!want) return { ok: false, reason: "BAD_CAPABILITY", detail: localize("member-roster.index.capabilities_is_an_array", "capabilities is an array") };
     if (want.includes("administer") || m.role === "admin")
       return { ok: false, reason: "NOT_A_CAPABILITY_GRANT",
                detail: localize("membership.index.administrator_status_is_granted_and", "administrator status is granted and removed only by the section 4 process, never by editing a field. 4.4: no administrator may strip another.") };
-    const bad = want.filter((c) => !Members.CAPABILITIES.includes(c));
+    /** @type {readonly unknown[]} */ const vocabulary = Members.CAPABILITIES;
+    const bad = want.filter((c) => !vocabulary.includes(c));
     if (bad.length) return { ok: false, reason: "BAD_CAPABILITY", got: bad, known: Members.CAPABILITIES };
     this.sql.exec(`UPDATE members SET capabilities=?, updated=? WHERE member_id=?`,
       JSON.stringify(want), this.#instant(), memberId);
@@ -1403,7 +1417,8 @@ export class Members {
   async adminEndorse({ memberId, by } = {}) {
     /* R6 (T38, K2276): the caller's standing first, so no one who may not act learns whether a member exists. */
     const admins = this.activeAdmins();
-    if (!by || !admins.includes(by)) return notAnAdmin(by, localize("member-roster.index.endorsing_a_proposed_administrator", "endorsing a proposed administrator"));   /* R84 */
+    /** @type {readonly unknown[]} the same list, asked of a stamp of any kind */ const asked = admins;
+    if (!by || !asked.includes(by)) return notAnAdmin(by, localize("member-roster.index.endorsing_a_proposed_administrator", "endorsing a proposed administrator"));   /* R84 */
     const m = this.#one(`SELECT member_id, status, role, invite_days FROM members WHERE member_id=?`, memberId);
     if (!m) return noSuchMember(memberId);   /* R121 (N793): C-96.47 minted at its one site */
     /* N335: C-96.14, this module's row (K275). */
@@ -1451,7 +1466,8 @@ export class Members {
     /* R7 (T38, K2276): the caller's standing first, before any fact about the target, so no one who may not act
        learns whether a member exists, is an administrator, or is the founder. */
     const admins = this.activeAdmins();
-    if (!by || !admins.includes(by)) return notAnAdmin(by, localize("member-roster.index.voting_to_remove_an_administrator", "voting to remove an administrator"));   /* R84 */
+    /** @type {readonly unknown[]} the same list, asked of a stamp of any kind */ const asked = admins;
+    if (!by || !asked.includes(by)) return notAnAdmin(by, localize("member-roster.index.voting_to_remove_an_administrator", "voting to remove an administrator"));   /* R84 */
     /* The founding administrator is the root of trust (4.6) and is not
        removable by the membership model, because the membership model runs on
        an instance they control. Saying so plainly is an obligation of 4.6: no
@@ -1466,6 +1482,7 @@ export class Members {
     if (!m) return noSuchMember(memberId);   /* R121 (N793): C-96.47 minted at its one site */
     /* D-134: the TARGET is not an administrator — a different fact from the CALLER not being one, which is
        what NOT_AN_ADMIN says at every other site, so it carries its own code and its own canned sentence. */
+    /** @type {(code: string, detail: string, extra?: Object<string, unknown>) => Refusal} */
     const refusal = (code, detail, extra) => Members.#custodialRefusal(code, detail, extra);
     /* DEC-49 REGION is-remove-target-admin */
     if (m.role !== "admin")
@@ -1526,6 +1543,7 @@ export class Members {
        drift starts; a legal name is the exposure the cover exists to prevent). */
     const label = typeof cover === "string" && cover.trim() ? cover : null;
     /* D-134: C-55's row answers as it always did; every other refusal here is C-96's (DEC-49). */
+    /** @type {(code: string, detail: string, extra?: Object<string, unknown>) => Refusal} */
     const refusal = (code, detail, extra) => {
       if (!(code in MEMBER_ID_CHECKS)) return Members.#custodialRefusal(code, detail, extra);
       const row = MEMBER_ID_CHECKS[code];
@@ -1576,7 +1594,9 @@ export class Members {
        floor (`ADMINS_FIRST`, C-96.5: no ordinary member until two administrators exist) is retired; a second
        administrator is a recommendation setup makes once (`instance-setup`), never a gate here. */
 
-    const caps = Array.isArray(capabilities) ? capabilities.filter((c) => Members.CAPABILITIES.includes(c))
+    /** @type {readonly unknown[]} */ const vocabulary = Members.CAPABILITIES;
+    /** @type {unknown[]} */
+    const caps = Array.isArray(capabilities) ? capabilities.filter((/** @type {unknown} */ c) => vocabulary.includes(c))
                                              : ["contribute"];
     const now = this.#instant();
 
@@ -1597,7 +1617,8 @@ export class Members {
          dispatch and never taken from the caller's body — so this row is the
          PROPOSER'S own endorsement. The founder's session is stamped `admin`; a
          bearer is stamped `class:<cls>`, which no roster holds, so it records none. */
-      if (by && admins.includes(by))
+      /** @type {readonly unknown[]} the same list, asked of a stamp of any kind */ const asked = admins;
+      if (by && asked.includes(by))
         this.sql.exec(`INSERT OR REPLACE INTO admin_votes (kind,target,voter,reason,created) VALUES ('add',?,?,NULL,?)`,
           memberId, by, now);
       const have = this.#rows(`SELECT voter FROM admin_votes WHERE kind='add' AND target=?`, memberId)
@@ -1641,6 +1662,8 @@ export class Members {
   static #INVITE_MISS = { ok: false, reason: "NO_SUCH_INVITATION",
     detail: localize("membership.index.this_invitation_is_not_live", "this invitation is not live. An invitation is spent the moment it is used, and a spent one cannot be told apart from one that never existed, nor from one that expired or was withdrawn.") };
 
+  /** The live invitation `invite` spends: its member row, or null when it is not live (spent, expired, withdrawn, unknown).
+   *  @param {unknown} invite the burner token as given @returns {Promise<Row | null>} */
   async #invited(invite) {
     if (typeof invite !== "string" || !/^[0-9a-f]{16,64}$/.test(invite)) return null;
     const hash = await Members.#sha256(invite);
@@ -1742,9 +1765,13 @@ export class Members {
     /* END DEC-49 REGION is-enrol-password-set */
   }
 
+  /** R71: a member's projects as the caller's `projectsOf` answers them; `[]` without a function, for an answer that is
+   *  not a list, and when it throws.
+   *  @param {unknown} projectsOf the caller's `(memberId, viewer) => list` @param {string} memberId @param {unknown} viewer
+   *  @returns {unknown[]} */
   static #projects(projectsOf, memberId, viewer) {
     if (typeof projectsOf !== "function") return [];
-    try { const got = projectsOf(memberId, viewer); return Array.isArray(got) ? got : []; } catch { return []; }
+    try { /** @type {unknown} */ const got = projectsOf(memberId, viewer); return Array.isArray(got) ? got : []; } catch { return []; }
   }
 
   /* R71 (T51; K624; split map §3 seam 4): the projects of a member are given by the caller, never read here.
@@ -1800,32 +1827,48 @@ export class Members {
       `SELECT member_id, ${pairs ? "cover, " : ""}handle, role, status, status_by, invited_by, capabilities, pairing_published, created, updated,
               CASE WHEN invite_hash IS NULL THEN 0 ELSE 1 END AS invite_pending,
               door, approved_by, invite_expires, invite_withdrawn
-       FROM members ORDER BY member_id`).map(({ door, approved_by, invite_expires, invite_withdrawn, ...r }) => ({
-         ...r, capabilities: this.#capsOf(r),
-         status_by: Members.#statusBy(r.status_by),   /* REC-159: who set the status, or `not recorded` */
-         invited_by: Members.#statusBy(r.invited_by), /* D-134 (BOB #35): who invited them, or `not recorded` */
+       FROM members ORDER BY member_id`).map(/** @returns {RosterRow} */ ({ door, approved_by, invite_expires, invite_withdrawn, ...r }) => {
+         /* Each row is written out key by key, in the statement's column order and then the keys added after them, so
+            it holds exactly the keys the statement answers (`cover` only on an administrator's roster). */
+         const { member_id, handle, role, status, created, updated, invite_pending } = r;
+         const status_by = Members.#statusBy(r.status_by);     /* REC-159: who set the status, or `not recorded` */
+         const invited_by = Members.#statusBy(r.invited_by);   /* D-134 (BOB #35): who invited them, or `not recorded` */
+         const capabilities = this.#capsOf(r);
+         const pairing_published = r.pairing_published === 1;  /* R19 */
          /* D-51: served from `member_expertise`, not from the dead column on
             this row. Two places answering the same question, one of them never
             updated, is the shape that produces a roster nobody can trust. */
-         expertise: this.expertiseList({ memberId: r.member_id }).expertise,
+         const expertise = this.expertiseList({ memberId: r.member_id }).expertise;
          /* R17 (T46; DEC-197): no `formerly` key: a handle is chosen at joining and never changed. */
-         pairing_published: r.pairing_published === 1,              /* R19 */
-         ...(pairs ? { projects: Members.#projects(projectsOf, r.member_id, viewer),   /* R18, R71: an administrator's roster */
-                       /* R105: how each came in and their invitation, for an administrator's roster only. */
-                       door: door ?? "administrator", approvedBy: approved_by ?? null,
-                       expires: r.status === "proposed" ? null : invite_expires ?? null,
-                       invitation: Members.#invitationState(r, invite_expires, invite_withdrawn, this.#nowMs()),
-                       /* R83 (T52): a proposed administrator's endorsements, as R3 answers them; no other row has the key. */
-                       ...(r.status === "proposed" && r.role === "admin" ? { endorsements: this.#endorsements(r.member_id) } : {}) } : {}) }));
+         if (!pairs) return { member_id, handle, role, status, status_by, invited_by, capabilities, pairing_published,
+                              created, updated, invite_pending, expertise };
+         const cover = r.cover;
+         const projects = Members.#projects(projectsOf, r.member_id, viewer);   /* R18, R71: an administrator's roster */
+         /* R105: how each came in and their invitation, for an administrator's roster only. */
+         const came = door ?? "administrator", approvedBy = approved_by ?? null;
+         const expires = r.status === "proposed" ? null : invite_expires ?? null;
+         const invitation = Members.#invitationState(r, invite_expires, invite_withdrawn, this.#nowMs());
+         /* R83 (T52): a proposed administrator's endorsements, as R3 answers them; no other row has the key. */
+         if (r.status === "proposed" && r.role === "admin")
+           return { member_id, cover, handle, role, status, status_by, invited_by, capabilities, pairing_published, created,
+                    updated, invite_pending, expertise, projects, door: came, approvedBy, expires, invitation,
+                    endorsements: this.#endorsements(r.member_id) };
+         return { member_id, cover, handle, role, status, status_by, invited_by, capabilities, pairing_published, created,
+                  updated, invite_pending, expertise, projects, door: came, approvedBy, expires, invitation };
+       });
     /* R147 (T50; N1119, K3369; amends R17, R86): once the instance is claimed (R94) the founder is listed, first, as R86
        orders her. She has no members row, so the row is built here: her id `admin` is `member_id` only, her `handle` the
        one she holds (R144) or null, `founder: true` on her row alone; never a cover, a door or an invitation. */
-    const founder = this.#claimed() ? [{
-      member_id: Members.ROOT_ADMIN, handle: this.founderHandle(), founder: true, role: "admin", status: "active",
-      status_by: Members.#statusBy(null), invited_by: Members.#statusBy(null), capabilities: [...Members.CAPABILITIES],
-      pairing_published: false, created: null, updated: null, invite_pending: 0, expertise: [],
-      ...(pairs ? { projects: Members.#projects(projectsOf, Members.ROOT_ADMIN, viewer) } : {}),
-    }] : [];
+    /** @type {RosterRow[]} */
+    const founder = [];
+    if (this.#claimed()) {
+      /** @type {RosterRow} */
+      const own = {
+        member_id: Members.ROOT_ADMIN, handle: this.founderHandle(), founder: true, role: "admin", status: "active",
+        status_by: Members.#statusBy(null), invited_by: Members.#statusBy(null), capabilities: [...Members.CAPABILITIES],
+        pairing_published: false, created: null, updated: null, invite_pending: 0, expertise: [] };
+      founder.push(pairs ? { ...own, projects: Members.#projects(projectsOf, Members.ROOT_ADMIN, viewer) } : own);
+    }
     return { members: [...founder, ...rows] };
   }
 
