@@ -77,13 +77,17 @@ export const SIGNIN_TOKEN = (id) => `sk-ant-oat01-sentinel-${id}-0123456789`;
 
 /* record-core over the test's own database, as record-core publishes it (`coreOver`, its fixtures.mjs): its real
    `declarePurge`, `declareTable` and `bundleInfo`. `declared` reads the declarations back from record-core, keyed by
-   table, as `{module, exempt, classes}`. */
+   table, as `{module, exempt, classes}`, read afresh on each read. The core's own members are carried as `coreOver`
+   made them, beside `declared`, so the core this world hands its modules is one value that states every member. */
 /** @param {DatabaseSync} db */
 function coreWithDeclared(db) {
   const core = coreOver(db);
-  Object.defineProperty(core, "declared", { get: () => new Map(core.rc.declaredTables().map((d) => [d.name,
-    { module: d.module, exempt: d.purge === "exempt", classes: d }])) });
-  return core;
+  return {
+    ...core,
+    get declared() {
+      return new Map(core.rc.declaredTables().map((d) => [d.name, { module: d.module, exempt: d.purge === "exempt", classes: d }]));
+    },
+  };
 }
 
 /* The seal secret the composition root hands in (R23, R29); a test world binds one unless told not to. */

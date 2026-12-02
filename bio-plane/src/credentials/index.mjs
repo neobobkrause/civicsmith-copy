@@ -100,6 +100,44 @@ export { CREDENTIALS_CHECKS, SIGNER_ENROLMENT_CHECKS, AI_CREDENTIAL_CHECKS, KEYE
  * @typedef {null | boolean | number | string | unknown[] | {[key: string]: unknown}} JsonValue
  */
 
+/* This module's own answers, as its services hand them back. A refusal's `translation` and `detail` (and the pause's
+   `stated`) are setup-words' words, which that module hands back with no stated kind: those members are `any` until
+   setup-words states them. A part another module answers as it gives it (ai-accounts' bar, keep-away, seal and
+   cascade, membership's handle and project refusals) is that module's, unstated there, and so `any` in a union until
+   its provider states it. */
+/**
+ * A refusal from one of this module's own rows (`checks.mjs`): its code twice, the row's check, the member's
+ * translation (setup-words') and what happened (setup-words').
+ * @template {string} C
+ * @typedef {Object} RowRefusal
+ * @property {false} ok
+ * @property {C} reason
+ * @property {C} code
+ * @property {string} check
+ * @property {any} translation
+ * @property {any} detail
+ */
+/**
+ * R38's pause: SIGN_IN_PAUSED, its row, and the bound as the pause states it (setup-words').
+ * @typedef {RowRefusal<"SIGN_IN_PAUSED"> & {stated: any}} SignInPaused
+ */
+/**
+ * R4's one refusal of a sign-in, the same words for every arm (setup-words').
+ * @typedef {{ok: false, reason: "SIGN_IN_REFUSED", detail: any}} SignInRefused
+ */
+/**
+ * R4: a session issued, its token answered once.
+ * @typedef {{ok: true, role: string, token: string, expires: number, device: "own" | "shared"}} SignedIn
+ */
+/**
+ * R27, R32: a grant minted, its token answered once.
+ * @typedef {{ok: true, token: string, expires: number}} GrantMinted
+ */
+/**
+ * R63: a run segment's credential minted, its token answered once.
+ * @typedef {{ok: true, tokenId: string, token: string, run: string, writes: string[], expiresAt: string}} RunCredentialMinted
+ */
+
 /* This module's own stored rows, each the columns one statement reads back from this module's own tables. */
 /**
  * @typedef {Object} SessionTimes a session's columns its state is judged by (R65)
@@ -792,6 +830,9 @@ export class Credentials {
   /**
    * Refusals: SIGN_IN_PAUSED, PASSWORD_TOO_SHORT, ALREADY_CLAIMED, and membership's handle refusals as it gives them.
    * @param {{password?: unknown, handle?: unknown, tokenFp?: unknown, source?: unknown, country?: unknown}} [asked]
+   * @returns {Promise<{ok: true, role: string, consumedAt: string, handle: any} | SignInPaused
+   *   | {ok: false, reason: "PASSWORD_TOO_SHORT", minimum: number} | {ok: false, reason: "ALREADY_CLAIMED", consumedAt: string | null}
+   *   | any>} the success's `handle`, and the last arm, membership's handle refusals, are membership's (`founderHandleSet`)
    */
   async claim({ password, handle = null, tokenFp = null, source = null, country = null } = {}) {
     const gate = await this.#gate({ role: ROOT, source, country, password });
@@ -949,6 +990,7 @@ export class Credentials {
       "no session was issued and nothing was written. Either no active credential is held under that role — a role that was never registered and one whose membership is no longer active are the same answer here — or a credential is stored and the password supplied does not derive its stored hash. The password itself is never kept, only a salted derivation of it, so that is the only comparison there is to make. Which of those happened, the record does not say: it is one answer deliberately, so that a refusal cannot be used to find out which roles hold a credential."),
   };
 
+  /** @returns {SignInRefused} */
   static #refused() {
     return { ok: false, reason: "SIGN_IN_REFUSED", detail: Credentials.LOGIN_REFUSAL_DETAIL.SIGN_IN_REFUSED };
   }
@@ -966,6 +1008,7 @@ export class Credentials {
    * Refusals: SIGN_IN_PAUSED, SIGN_IN_REFUSED (one answer for every arm).
    * @param {{handle?: unknown, password?: unknown, ttlSeconds?: number, device?: unknown, source?: unknown,
    *   country?: unknown}} [asked]
+   * @returns {Promise<SignedIn | SignInPaused | SignInRefused>}
    */
   async login({ handle = null, password, ttlSeconds = 43200, device = "shared", source = null,
                 country = null } = {}) {
@@ -1095,6 +1138,7 @@ export class Credentials {
 
   /* R65 (T47; K3061 D3): SESSION_LOCKED, minted here alone: an act or read under a locked session, which serves only
      `unlock` and sign-out. An in-plane answer `admission` relays (its T47-77), and this module's own acts answer. */
+  /** @returns {RowRefusal<"SESSION_LOCKED">} */
   static sessionLockedRefusal() {
     /* DEC-49 REGION is-session-unlocked */
     return Credentials.#row(ACCOUNT_CHECKS.SESSION_LOCKED, "SESSION_LOCKED", localize("credentials.index.this_session_is_locked", "this session is locked after a while without use: only unlocking it with the password, or signing out, is served. Nothing was changed."));
@@ -1267,6 +1311,7 @@ export class Credentials {
     return at(win - 1) * (1 - (now - win * W) / W) + at(win);
   }
 
+  /** @returns {SignInPaused} */
   static #paused() {
     /* DEC-49 REGION is-sign-in-window */
     const row = SIGN_IN_CHECKS.SIGN_IN_PAUSED;
@@ -1909,6 +1954,8 @@ export class Credentials {
    * Refusals: ai-accounts' ACCOUNT_MEMBER_NOT_ACTIVE, AI_RUN_CREDENTIAL_MALFORMED, the project's refusals
    * (`#runProjectBar`), ai-accounts' keep-away.
    * @param {{member?: unknown, run?: unknown, writes?: ListOrNot, project?: unknown}} [asked]
+   * @returns {RunCredentialMinted | RowRefusal<"AI_RUN_CREDENTIAL_MALFORMED"> | null | any} the last arm is ai-accounts'
+   *   (ACCOUNT_MEMBER_NOT_ACTIVE, the keep-away) and membership's (the project's refusals), as each gives it
    */
   aiRunCredentialMint({ member = null, run = null, writes = null, project = null } = {}) {
     const id = Credentials.#memberOf(member);
@@ -2052,6 +2099,7 @@ export class Credentials {
    * @param {C} code
    * @param {D} detail
    * @param {E} [extra]
+   * @returns {RowRefusal<C>} with `extra`'s members beside, which this answer's kind does not state
    */
   static #row(r, code, detail, extra) {
     return { ok: false, reason: code, code, check: r.check, translation: r.translation, detail, ...(extra || {}) };
@@ -2090,6 +2138,7 @@ export class Credentials {
    * @param {number} expires
    * @param {"ask" | "standing"} kind
    * @param {string | null} [project]
+   * @returns {Promise<GrantMinted>}
    */
   async #mintGrant(id, session, expires, kind, project = null) {
     const token = Credentials.#rand(32);
@@ -2110,6 +2159,8 @@ export class Credentials {
    * Refusals: ai-accounts' act bar, keep-away and NOT_YOUR_ACCOUNT, SESSION_LOCKED, the cascade's refusals (its R11),
    * membership's NO_SUCH_PROJECT.
    * @param {{member?: string | null, by?: string | null, session?: unknown, project?: string | null}} [asked]
+   * @returns {Promise<GrantMinted | RowRefusal<"SESSION_LOCKED"> | any>} the last arm is ai-accounts' (the act bar, the
+   *   keep-away, NOT_YOUR_ACCOUNT, the cascade's refusals) and membership's (NO_SUCH_PROJECT), as each gives it
    */
   async aiGrantMint({ member = null, by = null, session = null, project = null } = {}) {
     const bar = this.accounts.accountActBar({ member, by });
@@ -2140,6 +2191,8 @@ export class Credentials {
   /**
    * Refusals: ai-accounts' ACCOUNT_MEMBER_NOT_ACTIVE, keep-away and NO_ACCOUNT, STANDING_SWITCH_OFF, NO_QUESTION.
    * @param {{member?: unknown, question?: unknown}} [asked]
+   * @returns {Promise<GrantMinted | RowRefusal<"STANDING_SWITCH_OFF" | "NO_QUESTION"> | any>} the last arm is
+   *   ai-accounts' (ACCOUNT_MEMBER_NOT_ACTIVE, the keep-away, NO_ACCOUNT), as it gives it
    */
   async aiGrantMintStanding({ member = null, question = null } = {}) {
     const id = Credentials.#memberOf(member);
@@ -2756,7 +2809,10 @@ export class Credentials {
    * Each outside security tool's credentials are held here too, under `security:<tool_id>`, set when an administrator
    * adds the tool and read for each call to it (`file-safety` R28, R29); such a key may be a set of named fields held
    * as one value, and a set with no key removes the service's key, which turns it off (`file-safety` R30). */
-  /** @param {unknown} service */
+  /**
+   * @param {unknown} service
+   * @returns {RowRefusal<"UNKNOWN_KEYED_SERVICE"> | null}
+   */
   #keyedService(service) {
     /* DEC-49 REGION is-keyed-service */
     if (typeof service !== "string" || (!KEYED_SERVICES.includes(service) && !SECURITY_SERVICE_RE.test(service)))
@@ -2801,6 +2857,9 @@ export class Credentials {
   /**
    * Refusals: membership's NOT_AN_ADMIN, UNKNOWN_KEYED_SERVICE, KEYED_SERVICE_NO_KEY, ai-accounts' seal refusal.
    * @param {{service?: unknown, key?: unknown, by?: unknown}} [asked]
+   * @returns {Promise<{ok: true, service: string, held: false, removed: boolean} | {ok: true, service: string, held: true, set_at: string}
+   *   | RowRefusal<"UNKNOWN_KEYED_SERVICE"> | RowRefusal<"KEYED_SERVICE_NO_KEY"> | null | any>} the last arm is membership's
+   *   (NOT_AN_ADMIN) and ai-accounts' (the seal's refusal), as each gives it
    */
   async keyedServiceSet({ service = null, key = null, by = null } = {}) {
     const bar = this.#adminBar(by, localize("credentials.index.setting_the_teams_key", "setting the team's key for an outside service"));
@@ -2866,6 +2925,9 @@ export class Credentials {
   /**
    * Refusals: UNKNOWN_KEYED_SERVICE, KEYED_SERVICE_OFF, ai-accounts' ACCOUNT_SEAL_UNAVAILABLE.
    * @param {{service?: unknown}} [asked]
+   * @returns {Promise<{ok: true, service: string, key: any} | RowRefusal<"UNKNOWN_KEYED_SERVICE"> | RowRefusal<"KEYED_SERVICE_OFF">
+   *   | null | any>} the key is ai-accounts' opened text, or the fields it parses to; the last arm is ai-accounts'
+   *   (ACCOUNT_SEAL_UNAVAILABLE), as it gives it
    */
   async keyedServiceFor({ service = null } = {}) {
     const unknown = this.#keyedService(service);

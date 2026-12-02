@@ -61,6 +61,8 @@ export async function signerregisterownHeld() {
    (`{ ok: true, ended: 1 }`); the session is then gone from the store. Answers `{ w, token, answer }`. */
 export async function signout() {
   const w = await world().group("ann");
-  const { token } = await w.c.login({ handle: "ann", password: PASSWORD("ann") });
+  const signedIn = await w.c.login({ handle: "ann", password: PASSWORD("ann") });
+  if (signedIn.ok !== true) throw new Error(`signout fixture: ann's sign-in was refused (${signedIn.reason})`);
+  const { token } = signedIn;
   return { w, token, answer: w.ops(`session=${encodeURIComponent(token)}`).signout() };
 }
