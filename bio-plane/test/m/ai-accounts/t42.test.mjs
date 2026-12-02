@@ -8,12 +8,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { world } from "./fixture.mjs";
+/** @import { Refusal, UsesAnswer } from "../../../src/ai-accounts/index.mjs" */
 
 const DEFAULTS = { ask: true, draft: true, run: true, standing: false, explore: "no", enquire: true, read: true, transcribe: true,
                    account: true, suggestions: false };
 const KEYS = { ann: "sk-ant-T42-ann-SENTINEL-41d2", project: "sk-ant-T42-project-SENTINEL-9a0e", group: "sk-ant-T42-group-SENTINEL-c37b" };
+/** @param {string} k */
 const digest = (k) => createHash("sha256").update(k).digest("hex");
-const noKeptAway = (r) => { const { keptAway, ...rest } = r; return rest; };
+/** @param {Refusal | UsesAnswer} r */
+const noKeptAway = (r) => { assert.equal(r.ok, true); const { keptAway, ...rest } = r; return rest; };
 
 /* ann owns P (hidden) with bob joined, and holds her own reference; cy owns S alone, connected through her
    subscription; dee owns D (hidden) with no account; eve holds nothing; second an administrator; the founder claimed.
@@ -65,7 +68,9 @@ test("R17 (was credentials R62): accountUsesOf answers each account's uses exact
     accounts: { reference: { held: false, uses: null }, signin: { held: false, uses: null } } });
   /* it follows a change as R15 does */
   w.c.accountUsesSet({ owner: "project:P", switch: "explore", on: "yes", by: "ann" });
-  assert.equal(w.c.accountUsesOf({ owner: "project:P" }).uses.explore, "yes");
+  const changed = w.c.accountUsesOf({ owner: "project:P" }).uses;
+  assert.ok(changed);
+  assert.equal(changed.explore, "yes");
   assert.deepEqual(w.c.accountUsesOf({ owner: "project:P" }), noKeptAway(w.c.accountUses({ owner: "project:P", viewer: "ann" })));
   /* the group key before any act on it: held false, its defaults, as R15 */
   const fresh = await world().group();
@@ -141,7 +146,7 @@ test("R17 (was credentials R62): accountUsesOf never carries a key or a digest o
   /* negative control: the sentinels are in the store, sealed, and the test can find a sentinel where one is */
   assert.ok(sealed.length > 20 && !sealed.includes(KEYS.group));
   assert.ok(JSON.stringify({ k: KEYS.ann }).includes(KEYS.ann));
-  for (const k of Object.values(KEYS)) {
+  for (const k of [KEYS.ann, KEYS.project, KEYS.group]) {
     assert.ok(!said.includes(k), k);
     assert.ok(!said.includes(digest(k)), `${k}'s digest`);
   }
@@ -158,7 +163,7 @@ test("R17 (was credentials R62): no route reaches accountUsesOf: the ops map ser
   assert.equal(typeof ops.accountuses, "function");
   assert.equal(ops.accountuses().ok, true);
   for (const name of Object.keys(ops)) assert.ok(!/usesof/i.test(name), name);
-  assert.equal(ops.accountusesof, undefined);
+  assert.equal("accountusesof" in ops, false);
   assert.equal(Object.hasOwn(ops, "accountUsesOf"), false);
 });
 

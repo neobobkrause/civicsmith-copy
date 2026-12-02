@@ -18,8 +18,12 @@ test("R39 an API key set in a pinned world records the pinned instant as its set
   const answer = await aiAccountsOps(w.a, url(), { kind: "apikey", secret: SENTINEL }, { BIO_NOW_MS: PINNED }).accountreferenceset();
   assert.equal(answer.ok, true);
   assert.equal(answer.set_at, PINNED_SECOND);
-  assert.equal(w.row("SELECT set_at FROM account_references WHERE member_id = 'ann'").set_at, PINNED_SECOND);
-  assert.equal(w.row("SELECT at FROM account_changes ORDER BY seq DESC LIMIT 1").at, PINNED_SECOND);
+  const ref = w.row("SELECT set_at FROM account_references WHERE member_id = 'ann'");
+  assert.ok(ref);
+  assert.equal(ref.set_at, PINNED_SECOND);
+  const change = w.row("SELECT at FROM account_changes ORDER BY seq DESC LIMIT 1");
+  assert.ok(change);
+  assert.equal(change.at, PINNED_SECOND);
 });
 
 test("R39 control: an API key set in a world with no pinned clock records the wall clock, between the calls either side", async () => {
@@ -37,7 +41,9 @@ test("R39 an instance handed a pinned clock records that instant with no environ
   const answer = await w.a.accountReferenceSet({ member: "ann", kind: "apikey", secret: SENTINEL, by: "ann" });
   assert.equal(answer.ok, true);
   assert.equal(answer.set_at, PINNED_SECOND);
-  assert.equal(w.row("SELECT set_at FROM account_references WHERE member_id = 'ann'").set_at, PINNED_SECOND);
+  const ref = w.row("SELECT set_at FROM account_references WHERE member_id = 'ann'");
+  assert.ok(ref);
+  assert.equal(ref.set_at, PINNED_SECOND);
 });
 
 test("R39 a sign-in held in a pinned world judges its validity from the pinned instant: the stated day count runs from that clock", async () => {
@@ -47,6 +53,7 @@ test("R39 a sign-in held in a pinned world judges its validity from the pinned i
   assert.equal(held.ok, true);
   assert.equal(held.since, PINNED_SECOND);
   const row = w.row("SELECT since, valid_until FROM subscription_connections WHERE member_id = 'ann'");
+  assert.ok(row);
   assert.equal(row.since, PINNED_SECOND);
   assert.equal(row.valid_until, "2026-10-21T10:15:30Z");
 });

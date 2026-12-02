@@ -11,9 +11,24 @@ import { membershipOf } from "../../../src/membership/index.mjs";
 import { aiAccountsOf, aiAccountsOps } from "../../../src/ai-accounts/index.mjs";
 import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { coreOver } from "../record-core/fixtures.mjs";
+/** @import { AiAccounts, SqlValue, Refusal, TokenHeld, AccountOps } from "../../../src/ai-accounts/index.mjs" */
+/** @import { TableClasses } from "../../../src/ai-accounts/schema.mjs" */
+/** @import { DatabaseSync as Database } from "node:sqlite" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
 
+/**
+ * A row as the test's SQLite database answers it, one value for each column.
+ * @typedef {{[column: string]: null | number | bigint | string | Uint8Array}} TestRow
+ */
+/**
+ * The module's SQL handle over the test's database: a statement's rows, or none for a statement that answers none.
+ * @typedef {{exec: (q: string, ...args: (SqlValue | boolean | undefined)[]) => TestRow[]}} TestSql
+ */
+
+/** @param {SqlValue | boolean | undefined} v @returns {SqlValue} */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 
+/** @param {Database} db @returns {TestSql} */
 export function sqlOver(db) {
   return {
     exec(q, ...args) {
@@ -24,17 +39,32 @@ export function sqlOver(db) {
 }
 
 /* (T47; R19) the sign-in token a member's Claude Code `setup-token` would print, one per member, a sentinel. */
+/** @param {string} id @returns {string} */
 export const SIGNIN_TOKEN = (id) => `sk-ant-oat01-sentinel-${id}-0123456789`;
 
 /* The real record-core over the test's database (record-core's published `coreOver`): `declarePurge`, `declareTable`
    and `bundleInfo` answer as record-core answers them. `declared` reads its declarations as a map of table name to
    `{module, classes}`, fresh at each read, for the tests that look at what ai-accounts declared. */
+/**
+ * What a test reads of record-core's fixture: the record-core, its bundles, and what was declared to it.
+ * @typedef {Object} TestCore
+ * @property {any} rc record-core itself, as its fixture gives it
+ * @property {(module: string, tables: TableClasses[]) => unknown} declareTable
+ * @property {(bundle: unknown) => unknown} bundleInfo
+ * @property {(module: string, tables: unknown, opts?: unknown) => unknown} declarePurge
+ * @property {(id: string, type: string, title?: string | null, project?: string | null) => void} addBundle
+ * @property {Map<string, {module: string, exempt: boolean, classes: {[field: string]: unknown}}>} declared
+ */
+/** @param {Database} db @returns {TestCore} */
 function coreOf(db) {
   const core = coreOver(db);
-  Object.defineProperty(core, "declared", {
-    get: () => new Map(core.rc.declaredTables().map((d) => [d.name, { module: d.module, exempt: d.purge === "exempt", classes: { ...d } }])),
-  });
-  return core;
+  return {
+    rc: core.rc, bundleInfo: core.bundleInfo, declarePurge: core.declarePurge, declareTable: core.declareTable,
+    addBundle: (id, type, title, project) => core.addBundle(id, type, title, project),
+    get declared() {
+      return new Map(core.rc.declaredTables().map((/** @type {{[field: string]: unknown}} record-core's declaration */ d) => [d.name, { module: d.module, exempt: d.purge === "exempt", classes: { ...d } }]));
+    },
+  };
 }
 
 /* The seal secret the composition root hands in through credentials (R24, R32); a test world binds one unless told
@@ -43,11 +73,35 @@ export const SEAL = "test-seal-secret-0123456789";
 
 /* The test's own facts for membership's two credentials seams: whether the instance is claimed (membership R94) and
    the enrolment's password setter (R95), which stores nothing. */
+/** @param {Membership} m @param {{claimed: boolean}} fact @returns {void} */
 function seams(m, fact) {
   m.registerClaimed("test-claim", () => fact.claimed === true);
   m.registerPasswordSetter(() => ({ ok: true }), "test-password");
 }
 
+/**
+ * A test's world: the module over a real database, with the real membership and record-core beside it.
+ * @typedef {Object} World
+ * @property {Database} db
+ * @property {TestSql} sql
+ * @property {TestCore} core
+ * @property {Membership} m
+ * @property {AiAccounts} a
+ * @property {AiAccounts} c
+ * @property {{storage: {sql: TestSql}}} ctx
+ * @property {{claimed: boolean}} fact
+ * @property {(q: string, ...args: (SqlValue | boolean | undefined)[]) => TestRow | null} row
+ * @property {(q: string, ...args: (SqlValue | boolean | undefined)[]) => TestRow[]} rows
+ * @property {() => Promise<{ok: true}>} claim
+ * @property {(id: string, role?: string, by?: string, caps?: unknown) => Promise<any>} enrol membership's answer
+ * @property {(id: string, validFor?: unknown) => Promise<Refusal | TokenHeld>} signin
+ * @property {(...members: string[]) => Promise<World>} group
+ * @property {(id: string, owner: string, visibility?: string) => string} project
+ * @property {(id: string, owner: string, member: string) => any} join membership's answer
+ * @property {() => string} snapshot
+ * @property {(query?: string, body?: unknown) => AccountOps} ops
+ */
+/** @param {{sealSecret?: string | null, now?: (() => unknown) | null}} [opts] @returns {World} */
 export function world({ sealSecret = SEAL, now = null } = {}) {
   const db = new DatabaseSync(":memory:");
   const core = coreOf(db);
@@ -60,6 +114,7 @@ export function world({ sealSecret = SEAL, now = null } = {}) {
   const a = aiAccountsOf(ctx, { record: core, membership: m, sealSecret, now });
   if (aiAccountsOf(ctx) !== a) throw new Error("aiAccountsOf answers one instance per storage");
   a.migrate();
+  /** @type {World} */
   const w = {
     db, sql, core, m, a, c: a, ctx, fact,
     row(q, ...args) { return sql.exec(q, ...args)[0] ?? null; },
@@ -110,10 +165,21 @@ export function world({ sealSecret = SEAL, now = null } = {}) {
 
 /* The two modules over the REAL record-core (its schema, `recordOf` and purge), for what only the three together show
    (R28, R29). Membership boots first, as the store boots it. */
+/**
+ * @returns {{db: DatabaseSync, sql: TestSql, ctx: {storage: {sql: TestSql, transactionSync: <T>(fn: () => T) => T}},
+ *   rc: any, m: Membership, a: AiAccounts, fact: {claimed: boolean},
+ *   row: (q: string, ...args: (SqlValue | boolean | undefined)[]) => TestRow | null}}
+ */
 export function realWorld() {
   const db = new DatabaseSync(":memory:");
   const sql = sqlOver(db);
-  const storage = { sql, transactionSync(fn) {
+  const storage = { sql,
+    /**
+     * @template T
+     * @param {() => T} fn
+     * @returns {T}
+     */
+    transactionSync(fn) {
     db.exec("SAVEPOINT t");
     try { const r = fn(); db.exec("RELEASE t"); return r; } catch (e) { db.exec("ROLLBACK TO t"); db.exec("RELEASE t"); throw e; }
   } };

@@ -6,8 +6,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world } from "./fixture.mjs";
 import { AI_ACCOUNT_CHECKS } from "../../../src/ai-accounts/index.mjs";
+/** @import { Refusal } from "../../../src/ai-accounts/index.mjs" */
+/** @import { AccountChecks, AccountCode } from "../../../src/ai-accounts/checks.mjs" */
 
+/** @param {Refusal} r */
 const shape = (r) => ({ ok: r.ok, reason: r.reason, code: r.code, check: r.check, translation: r.translation });
+/** @param {AccountChecks} table @param {AccountCode} code */
 const row = (table, code) => ({ ok: false, reason: code, code, check: table[code].check, translation: table[code].translation });
 
 /* ann holds her own key with standing on; bob is a member (credentials' sessions and grants are not this module's) */
@@ -26,8 +30,10 @@ test("R7 R21 (was credentials R35 R52): aiKeptAway answers null while the group 
   w.c.aiKeepAwaySet({ on: false, reason: "not now", by: "admin" });
   assert.equal(w.c.aiKeptAway(), null, "set off");
   const set = w.c.aiKeepAwaySet({ on: true, reason: "A confidentiality order.", by: "second" });
+  assert.equal(set.ok, true);
   const before = w.snapshot();
   const k = w.c.aiKeptAway();
+  assert.ok(k);
   assert.deepEqual(shape(k), row(AI_ACCOUNT_CHECKS, "AI_KEPT_AWAY"));
   assert.deepEqual(Object.keys(k).sort(), ["check", "code", "detail", "keep_away", "ok", "reason", "translation"]);
   assert.deepEqual(k.keep_away, { reason: "A confidentiality order.", set_by: "second", set_at: set.set_at });
@@ -47,10 +53,12 @@ test("R7 (was credentials R35): aiKeptAway fails closed: when the setting cannot
   const w = await world().group("ann");
   w.sql.exec(`DROP TABLE ai_keep_away`);
   const k = w.c.aiKeptAway();
+  assert.ok(k);
   assert.deepEqual([shape(k), k.keep_away], [row(AI_ACCOUNT_CHECKS, "AI_KEPT_AWAY"), { reason: null, set_by: null, set_at: null }]);
   assert.match(k.detail, /could not be read/);
   const broken = Object.create(Object.getPrototypeOf(w.c));
   const b = w.c.aiKeptAway.call(broken);
+  assert.ok(b);
   assert.deepEqual([shape(b), b.keep_away], [row(AI_ACCOUNT_CHECKS, "AI_KEPT_AWAY"), { reason: null, set_by: null, set_at: null }]);
   assert.equal(w.c.aiKeptAway.length, 0);
 });
