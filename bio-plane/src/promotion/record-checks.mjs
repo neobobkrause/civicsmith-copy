@@ -6,7 +6,6 @@ import { checkStateHistory, checkMechanicalConformance, checkDivergence } from "
 import { checkReleaseSignature } from "./release.mjs";
 
 /** @import { HistoryFinding, HistoryImage } from './history.mjs' */
-/** @import { ReleaseRegistry } from './release.mjs' */
 /**
  * A finding of the moved checks, the catalogue's shape.
  * @typedef {HistoryFinding} RecordFinding
@@ -17,7 +16,7 @@ import { checkReleaseSignature } from "./release.mjs";
  * @property {string} folderName
  * @property {Map<string, string | Uint8Array>} files path → text or bytes
  * @property {HistoryImage | null | undefined} [raw] the image as given, absent read as null
- * @property {ReleaseRegistry | null | undefined} [releaseRegistry] C-18.8's key registry, absent read as null
+ * @property {unknown} [releaseRegistry] C-18.8's key registry, absent read as null
  * @property {(bytes: string | Uint8Array) => Promise<string>} sha256 lowercase hex SHA-256
  */
 
