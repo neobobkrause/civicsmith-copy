@@ -41,6 +41,79 @@ import { CONFIDENCE, CONTRACT, entity, readAgain, diffEntities, FURNITURE_RECURS
 import { eachLine, countLines, lineTable, counted, spend } from "./windows.mjs";
 import { event, worstSignificance, isMeaningful, bySeverity } from "../site-profiles/index.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
+/** @import { Doctype, DoctypeCtx, Entity } from "./index.mjs" */
+
+/**
+ * What the agenda's `detect` answers: whether the text is a meeting agenda, how sure, and the signals that fired.
+ * @typedef {Object} AgendaDetection
+ * @property {boolean} match
+ * @property {string} confidence one of docprofile's `CONFIDENCE` values
+ * @property {string[]} [signals]
+ */
+/**
+ * The facts of one item of legislation on an agenda (the entity keyed by its file number).
+ * @typedef {Object} AgendaFacts
+ * @property {string | null} subject the item's `Subject:` block
+ * @property {string | null} from the item's `From:` block
+ * @property {string | null} item the item number on the line before the file number
+ */
+/**
+ * What the agenda's `parse` reads: one entity per item of legislation, and the meeting's own facts.
+ * @typedef {Object} AgendaReading
+ * @property {Entity<AgendaFacts>[]} entities
+ * @property {string | null} body the body that meets, as the agenda's head names it
+ * @property {string | null} body_why why `body` is null, when it is
+ * @property {string | null} date the meeting's date, `YYYY-MM-DD`
+ * @property {string | null} references_why why no item was read, when no profile gives the file numbers' shape
+ * @property {string[]} also_satisfies
+ * @property {string | null} at
+ */
+/**
+ * One fact of an item that moved between two readings (docprofile's `diffEntities`).
+ * @typedef {Object} AgendaMove
+ * @property {string} fact
+ * @property {string | null | undefined} was
+ * @property {string | null | undefined} now
+ */
+/**
+ * An item whose facts moved between two readings (docprofile's `diffEntities`).
+ * @typedef {Object} AgendaAltered
+ * @property {Entity<AgendaFacts>} entity
+ * @property {Entity<AgendaFacts>} was
+ * @property {AgendaMove[]} moved
+ */
+/**
+ * What docprofile's `diffEntities` answers over two agenda readings.
+ * @typedef {Object} AgendaDiff
+ * @property {Entity<AgendaFacts>[]} gone
+ * @property {Entity<AgendaFacts>[]} appeared
+ * @property {AgendaAltered[]} altered
+ */
+/**
+ * An event of the catalogue (site-profiles' `event`) as the agenda emits it.
+ * @typedef {Object} AgendaEvent
+ * @property {string} type
+ * @property {string} significance
+ * @property {string} why
+ * @property {string} [key]
+ * @property {string} [label]
+ * @property {AgendaMove[]} [moved]
+ */
+/**
+ * What was verified unchanged between two readings of an agenda (R16).
+ * @typedef {Object} AgendaConfirmed
+ * @property {number} entries
+ * @property {number} intact
+ */
+/**
+ * What the agenda's `assess` answers.
+ * @typedef {Object} AgendaAssessment
+ * @property {boolean | null} meaningful
+ * @property {string | null} significance
+ * @property {AgendaEvent[]} events
+ * @property {AgendaConfirmed | null} confirmed
+ * @property {string} why
+ */
 
 /* The legislative record's file number, alone on its line. Its SHAPE is the
    jurisdiction's (Legistar's two-digit-year–dash–serial in the measured instance)
@@ -48,7 +121,9 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
    reader's. Line-anchored on purpose — an inline mention inside a recommendation's
    prose is a cross-reference, not an item on THIS agenda, and the measured document
    carries each item's number on its own line exactly once. */
-const agendaFileLines = (ctx) => vocabPatterns(ctx, "file_numbers", (re) => `^\\s*(${re})\\s*$`);
+/** @param {DoctypeCtx} ctx @returns {RegExp[]} */
+const agendaFileLines = (ctx) => vocabPatterns(ctx, "file_numbers", /** @param {string} re */ (re) => `^\\s*(${re})\\s*$`);
+/** @param {RegExp[]} pats @param {string} line @returns {string | null | undefined} */
 const agendaFileKey = (pats, line) => {
   for (const re of pats) { const m = re.exec(line); if (m) return m[1]; }
   return null;
@@ -77,22 +152,27 @@ const FURNITURE = [
   /^Sponsors:$/i,
   /^[A-Z][a-z]+day, [A-Z][a-z]+ \d{1,2}, \d{4}$/,
 ];
+/** @param {DoctypeCtx} ctx @returns {(l: string) => boolean} */
 const agendaFurniture = (ctx) => {
+  /** @type {RegExp[]} */
   const local = vocabPatterns(ctx, "furniture");
   return (l) => FURNITURE.some((re) => re.test(l)) || anyMatch(local, l);
 };
 
+/** @type {{[month: string]: number}} */
 const MONTHS = { january: 0, february: 1, march: 2, april: 3, may: 4, june: 5, july: 6,
                  august: 7, september: 8, october: 9, november: 10, december: 11 };
+/** @param {string | null | undefined} s @returns {string | null} */
 const parseLongDate = (s) => {
   const m = /([A-Za-z]+) (\d{1,2}), (\d{4})/.exec(String(s || ""));
   if (!m) return null;
-  const mo = MONTHS[m[1].toLowerCase()];
+  const mo = MONTHS[String(m[1]).toLowerCase()];
   if (mo == null) return null;
-  return new Date(Date.UTC(+m[3], mo, +m[2])).toISOString().slice(0, 10);
+  return new Date(Date.UTC(Number(m[3]), mo, Number(m[2]))).toISOString().slice(0, 10);
 };
 
-export default counted({
+/** @type {Doctype<AgendaDetection, AgendaReading, AgendaAssessment>} */
+const TYPE = {
   key: "meeting_agenda",
   label: "a meeting agenda",
   version: 1,
@@ -131,6 +211,7 @@ export default counted({
    *  agenda names itself once and a fence tighter than its rule is not a safer fence. */
   detect(ctx) {
     const t = String(ctx.text || "");
+    /** @type {string[]} */
     const signals = [];
     /* Line-anchored file numbers are the definitive signal: HTML never carries
        them alone on a line, and a staff report about ONE file does not list
@@ -206,9 +287,13 @@ export default counted({
        body is not read, and `body_why` says so. */
     const bodyEnds = vocabPatterns(ctx, "bodies", LINE_END);
     const memberTitles = vocabPatterns(ctx, "member_titles");
-    let date = null, body = null;
+    /** @type {string | null} */
+    let date = null;
+    /** @type {string | null} */
+    let body = null;
     for (let i = 0; i < Math.min(L.length, 60); i++) {
       const l = L.get(i);
+      if (l === undefined) continue;
       if (!date && /^[A-Za-z]+day, [A-Za-z]+ \d{1,2}, \d{4}$/.test(l)) date = parseLongDate(l);
       if (!body && anyMatch(bodyEnds, l) && !anyMatch(memberTitles, l))
         body = l.replace(/^[*\s]+/, "").trim() || null;
@@ -220,10 +305,16 @@ export default counted({
     const filePats = agendaFileLines(ctx);
     const isFurniture = agendaFurniture(ctx);
 
+    /** @type {Entity<AgendaFacts>[]} */
     const entities = [];
     /* D-454: key -> the entity, so a repeat is recorded as another occurrence (`readAgain`). */
-    const seen = new Map();
-    let pendingSubject = null, pendingFrom = null, expect = null;
+    const seen = new Map(/** @type {Array<[string, Entity<AgendaFacts> | undefined]>} */ ([]));
+    /** @type {string | null | undefined} */
+    let pendingSubject = null;
+    /** @type {string | null | undefined} */
+    let pendingFrom = null;
+    /** @type {string | null | undefined} */
+    let expect = null;
     for (let i = 0; i < L.length; i++) {
       const line = L.get(i);
       if (!line) continue;
@@ -248,7 +339,10 @@ export default counted({
       /* The item number immediately precedes the file line; a section item with
          no Subject block takes its heading from the nearest substantive line
          above the item number. */
-      let item = null, heading = null;
+      /** @type {string | null} */
+      let item = null;
+      /** @type {string | null} */
+      let heading = null;
       for (let j = i - 1, hops = 0; j >= 0 && hops < 8; j--) {
         const prev = L.get(j);
         if (!prev) continue;
@@ -287,7 +381,9 @@ export default counted({
       return { meaningful: null, significance: null, events: [], confirmed: null,
                why: localize("doctypes.meeting-agenda.unread", "the items on this agenda could not be read this time, so nothing is claimed about them either way") };
 
+    /** @type {AgendaDiff} */
     const d = diffEntities(a.entities, b.entities);
+    /** @type {AgendaEvent[]} */
     const events = [];
     /* An item REMOVED from a published agenda is the quiet-substitution class:
        the document still answers at the same address and no longer offers what
@@ -318,4 +414,5 @@ export default counted({
         : localize("doctypes.meeting-agenda.unchanged", "all {count} items on this agenda are unchanged", { count: String(b.entities.length) }),
     };
   },
-});
+};
+export default counted(TYPE);

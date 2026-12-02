@@ -68,6 +68,120 @@ import { CONFIDENCE, CONTRACT, diffEntities, flatten, alsoSatisfies,
 import { event, worstSignificance, isMeaningful, bySeverity } from "../site-profiles/index.mjs";
 import { eachLine, lineTable, flatPrefix, flatFirst, scanFlatMany, rawMergedHits, referenceBook, counted, spend } from "./windows.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
+/** @import { Doctype, DoctypeCtx, Entity } from "./index.mjs" */
+/** @import { FlatHit, ReferenceBook, ReferencesCut, Tagged } from "./windows.mjs" */
+
+/**
+ * What the staff report's `detect` answers: whether the text is a staff report, how sure, and the signals that fired.
+ * @typedef {Object} StaffReportDetection
+ * @property {boolean} match
+ * @property {string} confidence one of docprofile's `CONFIDENCE` values
+ * @property {string[]} [signals]
+ */
+/**
+ * The facts of an instrument the report cites (`instrument:<kind>:<number>`'s entity).
+ * @typedef {Object} StaffReportInstrumentFacts
+ * @property {string} instrument the instrument's kind, lower-cased
+ * @property {string} number the instrument's number as the enactment space normalises it
+ */
+/**
+ * The facts of a legislative record's file number the report cites (`file:<number>`'s entity).
+ * @typedef {Object} StaffReportFileFacts
+ * @property {string} file
+ */
+/**
+ * The facts of a code section the report cites (`<code>:<section>`'s entity).
+ * @typedef {Object} StaffReportCodeFacts
+ * @property {string} code the code's key in the view
+ * @property {string} section
+ */
+/**
+ * The facts of one reference a staff report points at.
+ * @typedef {StaffReportInstrumentFacts | StaffReportFileFacts | StaffReportCodeFacts} StaffReportFacts
+ */
+/**
+ * The memorandum header's fields, by label lower-cased (`to`, `from`, `subject`, `date`); a field read empty is null.
+ * @typedef {{[field: string]: string | null}} StaffReportMemoFields
+ */
+/**
+ * The memorandum header block `memoHeader` found: its fields, how many distinct labels, their span and where it begins.
+ * @typedef {Object} StaffReportMemo
+ * @property {StaffReportMemoFields} fields
+ * @property {number} labels
+ * @property {number} span
+ * @property {number} at
+ */
+/**
+ * What the staff report's `parse` reads: its references, the memorandum header, the recommendation, and the document's
+ * facts; with `ReferencesCut`'s members when the reference bounds were reached.
+ * @typedef {Object} StaffReportReadingOwn
+ * @property {Entity<StaffReportFacts>[]} entities
+ * @property {string | null} to
+ * @property {string | null} from
+ * @property {string | null} subject
+ * @property {string | null} date
+ * @property {string | null} recommendation
+ * @property {true} [recommendation_cut]
+ * @property {number | null} [recommendation_length]
+ * @property {number} sections how many of the template's section headings appear
+ * @property {boolean} signed_off
+ * @property {string[]} also_satisfies
+ * @property {string | null} at
+ */
+/** @typedef {StaffReportReadingOwn & ReferencesCut} StaffReportReading */
+/**
+ * One fact of the memorandum header that moved between two readings.
+ * @typedef {Object} StaffReportMove
+ * @property {string} fact
+ * @property {string | null} was
+ * @property {string | null} now
+ */
+/**
+ * An event of the catalogue (site-profiles' `event`) as the staff report emits it.
+ * @typedef {Object} StaffReportEvent
+ * @property {string} type
+ * @property {string} significance
+ * @property {string} why
+ * @property {string} [key]
+ * @property {string} [label]
+ * @property {string | null} [was]
+ * @property {string | null} [now]
+ * @property {StaffReportMove[]} [moved]
+ */
+/**
+ * What was verified unchanged between two readings of a report (R16).
+ * @typedef {Object} StaffReportConfirmed
+ * @property {number} entries
+ * @property {number} intact
+ * @property {boolean} recommendation_unchanged
+ */
+/**
+ * What the staff report's `assess` answers.
+ * @typedef {Object} StaffReportAssessment
+ * @property {boolean | null} meaningful
+ * @property {string | null} significance
+ * @property {StaffReportEvent[]} events
+ * @property {StaffReportConfirmed | null} confirmed
+ * @property {string} why
+ */
+/**
+ * What docprofile's `diffEntities` answers over two readings' references.
+ * @typedef {Object} StaffReportDiff
+ * @property {Entity<StaffReportFacts>[]} gone
+ * @property {Entity<StaffReportFacts>[]} appeared
+ */
+/**
+ * The tag an enactment pattern carries (docprofile's `enactmentPatterns`): the instrument's kind and the space's forms.
+ * @typedef {Object} StaffReportEnactmentTag
+ * @property {string} kind
+ * @property {object[]} forms
+ */
+/**
+ * The tag a code pattern carries (docprofile's `codePatterns`): the code's key and label.
+ * @typedef {Object} StaffReportCodeTag
+ * @property {string} key
+ * @property {string} label
+ */
 
 /* The memorandum header's four labels. Matched over flattened text and as a BLOCK —
    see `memoHeader`. */
@@ -79,6 +193,7 @@ const MEMO_PREFIX = 4096, MEMO_BEYOND = 3000;
    costs, who was consulted and what it asks the body to do, under whatever headings
    its staff use. Each is tested as a HEADING — at the start of a line of its own —
    because the same words inside a sentence are not a section. */
+/** @param {DoctypeCtx} ctx @returns {RegExp[]} */
 const reportSectionPatterns = (ctx) => vocabPatterns(ctx, "report_sections");
 /* The heading that opens the recommendation itself, in the language's own word: any
    template names its recommendation so, and it is read only when it is one of the
@@ -96,6 +211,7 @@ const PREPARED = /\bPrepared\s+by\s*:/i;
 /* Self-naming, on a line of its own, in the titles the jurisdiction's reports carry
    (the view's `report_titles`, N3). Unlike a masthead this appears ONCE, on the title
    page — measured at 1 in the real document — so it is never a rate here. */
+/** @param {DoctypeCtx} ctx @returns {RegExp[]} */
 const reportTitlePatterns = (ctx) => vocabPatterns(ctx, "report_titles");
 
 /** The memorandum header as a BLOCK, which is the whole discipline of this family.
@@ -108,31 +224,40 @@ const reportTitlePatterns = (ctx) => vocabPatterns(ctx, "report_titles");
  *  are 116-128 characters beginning at offsets 1,572 to 54,013.
  *
  *  So the test is the span AND the position, never the presence of the labels. Returns
- *  the block's fields when one is found, else null. */
+ *  the block's fields when one is found, else null.
+ *  @param {string} text @returns {StaffReportMemo | null} */
 function memoHeader(text) {
   /* R37: only the top of the document is read. A header is found within the first 2,500 flattened characters, its
      fields end within 200 of their label, and the only fact about the rest of the text a field's end depends on is
      whether a label stands anywhere past 3,000: so the first 4,096 flattened characters are matched, and the rest
      is asked that one question when it is needed. */
   const flat = flatPrefix(text, MEMO_PREFIX);
+  /** @type {boolean | null} */
   let beyond = null;
   const labelBeyond = () => {
     if (beyond === null) { beyond = false; scanFlatMany(text, [{ re: MEMO_LABEL, on: () => (beyond = true) }], { fromAbs: MEMO_BEYOND }); }
     return beyond;
   };
-  const hits = [...flat.matchAll(MEMO_LABEL)].map((m) => ({ i: m.index, k: m[1].toUpperCase() }));
+  const hits = [...flat.matchAll(MEMO_LABEL)].map((m) => ({ i: m.index, k: String(m[1]).toUpperCase() }));
   for (let a = 0; a < hits.length; a++) {
-    if (hits[a].i > 2500) break;              /* a memorandum header is at the TOP */
-    const seen = new Map();
+    const ha = hits[a];
+    if (ha === undefined) continue;
+    if (ha.i > 2500) break;              /* a memorandum header is at the TOP */
+    const seen = new Map(/** @type {Array<[string, number]>} */ ([]));
     for (let b = a; b < hits.length; b++) {
-      if (!seen.has(hits[b].k)) seen.set(hits[b].k, hits[b].i);
+      const hb = hits[b];
+      if (hb === undefined) continue;
+      if (!seen.has(hb.k)) seen.set(hb.k, hb.i);
       if (seen.size < 3) continue;
-      if (hits[b].i - hits[a].i > 250) break; /* one block, not four scattered labels */
+      if (hb.i - ha.i > 250) break; /* one block, not four scattered labels */
       /* Every label of the block, not only the three that reached the threshold: the
          measured document's `DATE:` is the fourth and sat just past it, and stopping
          at three dropped a field the document plainly carries. */
-      for (let c = b + 1; c < hits.length && hits[c].i - hits[a].i <= 250; c++)
-        if (!seen.has(hits[c].k)) seen.set(hits[c].k, hits[c].i);
+      for (let c = b + 1; c < hits.length; c++) {
+        const hc = hits[c];
+        if (hc === undefined || !(hc.i - ha.i <= 250)) break;
+        if (!seen.has(hc.k)) seen.set(hc.k, hc.i);
+      }
       /* EACH FIELD ENDS WHERE THE NEXT LABEL BEGINS. Taking a fixed 120 characters
          made every field swallow the rest of the header — `to` came back as the whole
          block — which is the record carrying a value that is not the value. */
@@ -143,6 +268,7 @@ function memoHeader(text) {
          Recommends...`. The document's own next label (`Approval Date:`) is the
          boundary it actually has. */
       const all = hits.map((h) => h.i).filter((x) => x < MEMO_BEYOND);
+      /** @type {StaffReportMemoFields} */
       const at = {};
       for (const [k, i] of seen) {
         const near = all.find((x) => x > i);
@@ -151,20 +277,25 @@ function memoHeader(text) {
           .replace(/^\s*\w+\s*:\s*/, "");
         at[k.toLowerCase()] = rest.trim() || null;
       }
-      return { fields: at, labels: seen.size, span: hits[b].i - hits[a].i, at: hits[a].i };
+      return { fields: at, labels: seen.size, span: hb.i - ha.i, at: ha.i };
     }
   }
   return null;
 }
 
-/** Which of the template's sections appear as HEADINGS in this document. */
+/** Which of the template's sections appear as HEADINGS in this document.
+ *  @param {string} raw @param {RegExp[]} sections @returns {number[]} */
 function reportSections(raw, sections) {
+  /** @type {number[]} */
   const found = [];
   eachLine(raw, (line) => {
     const l = line.trim();
     if (!l || l.length > HEADING_MAX) return;
-    for (let i = 0; i < sections.length; i++)
-      if (sections[i].test(l) && !found.includes(i)) found.push(i);
+    for (let i = 0; i < sections.length; i++) {
+      const re = sections[i];
+      if (re === undefined) continue;
+      if (re.test(l) && !found.includes(i)) found.push(i);
+    }
   });
   return found;
 }
@@ -176,11 +307,13 @@ function reportSections(raw, sections) {
    AND `match.index` stays a RAW offset — the only coordinate `ctx.locate` understands.
    A file number is NOT line-anchored here: a staff report is about ONE matter and
    cites its number in prose, the opposite of the agenda's item-per-line list. */
-const reportFileRefs = (ctx) => vocabPatterns(ctx, "file_numbers", IN_PROSE, "g").map((re) => ({ re, tag: null }));
+/** @param {DoctypeCtx} ctx @returns {Tagged<null>[]} */
+const reportFileRefs = (ctx) => vocabPatterns(ctx, "file_numbers", IN_PROSE, "g").map(/** @param {RegExp} re */ (re) => ({ re, tag: null }));
 
 /** What was verified unchanged between two readings of a report, or null when nothing
  *  was (R16): the citations still cited, and the recommendation when it still reads
- *  the same. */
+ *  the same.
+ *  @param {StaffReportReading} a @param {StaffReportReading} b @returns {StaffReportConfirmed | null} */
 function reportConfirmed(a, b) {
   const intact = (a.entities || []).filter((e) => (b.entities || []).some((x) => x.key === e.key)).length;
   const recommendation = !!a.recommendation && String(a.recommendation) === String(b.recommendation || "");
@@ -188,7 +321,8 @@ function reportConfirmed(a, b) {
   return { entries: (b.entities || []).length, intact, recommendation_unchanged: recommendation };
 }
 
-export default counted({
+/** @type {Doctype<StaffReportDetection, StaffReportReading, StaffReportAssessment>} */
+const TYPE = {
   key: "staff_report",
   label: localize("doctypes.staff-report.label", "a staff report to a public body"),
   version: 1,
@@ -209,6 +343,7 @@ export default counted({
    *  appears as a heading in one set of minutes. */
   detect(ctx) {
     const t = String(ctx.text || "");
+    /** @type {string[]} */
     const signals = [];
 
     const memo = memoHeader(t);
@@ -267,12 +402,18 @@ export default counted({
        Or from the `Staff Recommends That` sentence where the house style has no
        heading. Null is first-class and means this reader could not find one, never
        that the report recommends nothing. */
-    let recommendation = null, recommendationLength = null, recommendationCut = false;
+    /** @type {string | null} */
+    let recommendation = null;
+    /** @type {number | null} */
+    let recommendationLength = null;
+    let recommendationCut = false;
     {
       const lines = lineTable(raw);
       for (let i = 0; i < lines.length; i++) {
         const h = lines.get(i);
+        if (h === undefined) continue;
         if (!RECOMMENDATION_HEADING.test(h) || h.length > HEADING_MAX || !sections.some((re) => re.test(h))) continue;
+        /** @type {string[]} */
         const body = [];
         let kept = 0, total = 0;
         for (let j = i + 1; j < lines.length; j++) {
@@ -283,6 +424,7 @@ export default counted({
           if (kept < RECOMMENDATION_MAX) { body.push(l); kept += l.length + 1; }
         }
         if (body.length) {
+          /** @type {string} */
           const whole = flatten(body.join(" ")).trim();
           recommendationLength = total - 1;
           recommendationCut = whole.length > RECOMMENDATION_MAX;
@@ -293,13 +435,15 @@ export default counted({
       /* Where the house style has no heading: the sentence opened by the words the
          jurisdiction's reports open a recommendation with (`recommendation_openers`). */
       if (!recommendation) {
+        /** @type {FlatHit | null} */
         let best = null;
         for (const e of vocabulary(ctx, "recommendation_openers")) {
-          const re = vocabRegex(e.pattern, (s) => `(?<![A-Za-z0-9])(?:${s})(?![A-Za-z0-9])[^.]{0,500}\\.`);
+          /** @type {RegExp | null} */
+          const re = vocabRegex(e.pattern, /** @param {string} s */ (s) => `(?<![A-Za-z0-9])(?:${s})(?![A-Za-z0-9])[^.]{0,500}\\.`);
           const m = re && flatFirst(raw, re);
           if (m && (!best || m.abs < best.abs)) best = m;
         }
-        if (best) recommendation = best.m[0].trim();
+        if (best) recommendation = String(best.m[0]).trim();
       }
     }
 
@@ -310,23 +454,31 @@ export default counted({
        `occurrences` once there is a second, so a later one is not lost. */
     /* D-454: a repeat is ANOTHER OCCURRENCE of the one reference (`readAgain`), never dropped; R40: up to the bounds
        ./windows.mjs `referenceBook` states, past which the answer says what it did not keep. */
+    /** @type {ReferenceBook<StaffReportFacts>} */
     const book = referenceBook(locate);
     const { entities, take } = book;
     /* R40: each kind of reference is met a window of the text at a time (./windows.mjs `rawMergedHits`), in the order
        and with the overlap rule `allMatches` gives over all of it, so 400,000 citations are never a list of 400,000
        matches. */
-    rawMergedHits(raw, enactmentPatterns(ctx), ({ m, tag }) => {
+    /** @type {Tagged<StaffReportEnactmentTag>[]} */
+    const enactments = enactmentPatterns(ctx);
+    rawMergedHits(raw, enactments, ({ m, tag }) => {
+      /** @type {string | null} */
       const n = enactmentNumber(tag.forms, m.groups && m.groups.num);
       if (!n) return;
-      take(`${tag.kind}:${n}`, "instrument", `${tag.kind[0].toUpperCase()}${tag.kind.slice(1)} No. ${n}`,
-           { instrument: tag.kind, number: n }, m.index);
+      take(`${tag.kind}:${n}`, "instrument", `${/** @type {string} */ (tag.kind[0]).toUpperCase()}${tag.kind.slice(1)} No. ${n}`,
+           { instrument: tag.kind, number: n }, Number(m.index));
     });
     rawMergedHits(raw, reportFileRefs(ctx), ({ m }) => {
-      take(`file:${m[1]}`, "legislation", `legislation ${m[1]}`, { file: m[1] }, m.index);
+      const file = String(m[1]);
+      take(`file:${file}`, "legislation", `legislation ${file}`, { file }, Number(m.index));
     });
-    rawMergedHits(raw, codePatterns(ctx), ({ m, tag }) => {
-      take(`${tag.key}:${m.groups.sec}`, "code_section", `${tag.label} ${m.groups.sec}`,
-           { code: tag.key, section: m.groups.sec }, m.index);
+    /** @type {Tagged<StaffReportCodeTag>[]} */
+    const codes = codePatterns(ctx);
+    rawMergedHits(raw, codes, ({ m, tag }) => {
+      const sec = String(m.groups && m.groups.sec);
+      take(`${tag.key}:${sec}`, "code_section", `${tag.label} ${sec}`,
+           { code: tag.key, section: sec }, Number(m.index));
     });
 
     return {
@@ -350,11 +502,13 @@ export default counted({
     /* A read that found no recommendation AND no references, on EITHER side, is a failed
        reader, never a report that says nothing — and never the ground for reporting
        everything the other side read as gone (R33). */
+    /** @param {StaffReportReading} x @returns {boolean} */
     const readNothing = (x) => !(x.entities || []).length && !x.recommendation;
     if (readNothing(a) || readNothing(b))
       return { meaningful: null, significance: null, events: [], confirmed: null,
                why: localize("doctypes.staff-report.unread_either", "nothing could be read from this report this time, so nothing is claimed about it either way") };
 
+    /** @type {StaffReportEvent[]} */
     const events = [];
     /* THE RECOMMENDATION MOVING IS THE SERIOUS ONE. A staff report is the document a
        member cites for what staff advised a body to do; that advice changing after
@@ -364,11 +518,14 @@ export default counted({
         was: a.recommendation || null, now: b.recommendation || null,
         why: localize("doctypes.staff-report.recommendation_changed", "what this report recommends the body do is not what it recommended before") }));
     /* The memorandum header moving is worth showing and is not the same fact. */
-    for (const k of ["to", "from", "subject", "date"])
+    /** @type {Array<"to" | "from" | "subject" | "date">} */
+    const memoKeys = ["to", "from", "subject", "date"];
+    for (const k of memoKeys)
       if (String(a[k] || "") !== String(b[k] || ""))
         events.push(event("item_changed", { key: k, label: k, moved: [{ fact: k, was: a[k], now: b[k] }],
           why: localize("doctypes.staff-report.field_changed", "this report's {field} changed", { field: k }) }));
 
+    /** @type {StaffReportDiff} */
     const d = diffEntities(a.entities || [], b.entities || []);
     for (const e of d.gone)
       events.push(event("item_pulled", { key: e.key, label: e.label,
@@ -388,4 +545,5 @@ export default counted({
         : localize("doctypes.staff-report.unchanged", "this report says what it said, and points at the same instruments"),
     };
   },
-});
+};
+export default counted(TYPE);
