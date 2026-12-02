@@ -24,6 +24,6 @@ test("R45 securityMapRefusal: the real refusals, NOT_AN_ADMIN through membership
   assert.deepEqual(r.notAnAdmin, notAnAdmin("ann", "reading the security map"));
   assert.equal(r.notAnAdmin.ok, false);
   assert.equal(r.invalidPeriod.ok, false);
-  assert.equal(r.invalidPeriod.reason, "SECURITY_PERIOD_INVALID");
-  assert.equal(r.invalidPeriod.check, SIGN_IN_CHECKS.SECURITY_PERIOD_INVALID.check);
+  assert.equal("reason" in r.invalidPeriod ? r.invalidPeriod.reason : undefined, "SECURITY_PERIOD_INVALID");
+  assert.equal("check" in r.invalidPeriod ? r.invalidPeriod.check : undefined, SIGN_IN_CHECKS.SECURITY_PERIOD_INVALID.check);
 });

@@ -7,11 +7,17 @@ import assert from "node:assert/strict";
 import { world, PASSWORD } from "./fixture.mjs";
 import { ACCOUNT_CHECKS } from "../../../src/credentials/index.mjs";
 
-const shape = (r) => ({ ok: r.ok, reason: r.reason, code: r.code, check: r.check, translation: r.translation });
+/* An answer's refusal members, each read as a plain read reads it: absent, undefined. */
+/** @param {object} r an answer */
+const shape = (r) => ({ ok: "ok" in r ? r.ok : undefined, reason: "reason" in r ? r.reason : undefined,
+  code: "code" in r ? r.code : undefined, check: "check" in r ? r.check : undefined,
+  translation: "translation" in r ? r.translation : undefined });
+/** @param {"STANDING_SWITCH_OFF"} code */
 const refusal = (code) => ({ ok: false, reason: code, code, check: ACCOUNT_CHECKS[code].check, translation: ACCOUNT_CHECKS[code].translation });
 
 /* ann owns P (hidden) with bob joined; cy owns S alone, connected through her subscription; dee owns D (discoverable)
    alone; eve is in nothing; second an administrator; the founder claimed. */
+/** @param {{sealSecret?: string | null, now?: (() => number) | null}} [opts] the world's options */
 async function projectWorld(opts) {
   const w = await world(opts).group("ann", "bob", "cy", "dee", "eve");
   w.project("P", "ann");
@@ -39,7 +45,8 @@ test("R32 R55 a member served by their sign-in is asked their sign-in's standing
   assert.equal(w.c.accountUsesSet({ owner: "member:cy", switch: "standing", on: true, by: "cy" }).ok, true);
   const g = await w.c.aiGrantMintStanding({ member: "cy", question: "what is new?" });
   assert.equal(g.ok, true);
-  assert.deepEqual([(await w.c.aiGrantAdmit({ token: g.token, op: "search" })).viewer], ["member:cy"]);
+  const admitted = await w.c.aiGrantAdmit({ token: g.token, op: "search" });
+  assert.deepEqual(["viewer" in admitted ? admitted.viewer : undefined], ["member:cy"]);
   /* negative control: switched off again, refused again */
   w.c.accountUsesSet({ owner: "member:cy", switch: "standing", on: false, by: "cy" });
   assert.equal((await w.c.aiGrantMintStanding({ member: "cy", question: "q" })).reason, "STANDING_SWITCH_OFF");
@@ -47,7 +54,8 @@ test("R32 R55 a member served by their sign-in is asked their sign-in's standing
   w.c.accountUsesSet({ owner: "member:cy", switch: "standing", on: true, by: "cy" });
   const g2 = await w.c.aiGrantMintStanding({ member: "cy", question: "q" });
   w.c.subscriptionDisconnect({ member: "cy", by: "cy" });
-  assert.equal((await w.c.aiGrantHeld({ token: g2.token })).reason, "GRANT_NOT_HELD");
+  const ended = await w.c.aiGrantHeld({ token: g2.token });
+  assert.equal("reason" in ended ? ended.reason : undefined, "GRANT_NOT_HELD");
 });
 
 /* ===== R54, R56, R57, R58: words read by key ===== */

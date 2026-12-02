@@ -11,16 +11,25 @@ import { ACCOUNT_CHECKS, KEYED_SERVICE_CHECKS, SIGN_IN_CHECKS, SECURITY_KINDS, S
 import { notAnAdmin } from "../../../src/membership/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 
+/** @import { TestSql } from './fixture.mjs' */
+
 const H = 3600e3;
-const shape = (r) => ({ ok: r.ok, reason: r.reason, code: r.code, check: r.check, translation: r.translation });
-const row = (table, code) => ({ ok: false, reason: code, code, check: table[code].check, translation: table[code].translation });
+/** @param {object} r an answer */
+const shape = (r) => ({ ok: "ok" in r ? r.ok : undefined, reason: "reason" in r ? r.reason : undefined, code: "code" in r ? r.code : undefined,
+  check: "check" in r ? r.check : undefined, translation: "translation" in r ? r.translation : undefined });
+/** @param {Readonly<{check: string, translation: unknown}>} entry the code's row of its table @param {string} code */
+const row = (entry, code) => ({ ok: false, reason: code, code, check: entry.check, translation: entry.translation });
+/** @param {string | null} member */
 const ask = (member) => ({ kind: "ask", member });
+/** @param {number} ms */
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+/** @param {number} t @param {() => void} fn */
 async function at(t, fn) {
   const real = Date.now;
   Date.now = () => t;
   try { return await fn(); } finally { Date.now = real; }
 }
+/** @param {{sql: TestSql}} w @param {string} kind @param {number} hour @param {number} n @param {string} [country] */
 const lay = (w, kind, hour, n, country = "") =>
   w.sql.exec(`INSERT INTO security_counts (kind, hour, country, count) VALUES (?,?,?,?)
               ON CONFLICT(kind, hour, country) DO UPDATE SET count=count+excluded.count`, kind, hour, country, n);
@@ -41,9 +50,10 @@ test("R29 a security tool's credentials are held under `security:<tool_id>` by a
   /* a set of named fields: held, off when first set, answered as the object it was set as once on */
   const s = await w.c.keyedServiceSet({ service: "security:t1", key: FIELDS, by: "second" });
   assert.deepEqual({ ...s, set_at: null }, { ok: true, service: "security:t1", held: true, set_at: null });
-  assert.deepEqual(shape(await w.c.keyedServiceFor({ service: "security:t1" })), row(KEYED_SERVICE_CHECKS, "KEYED_SERVICE_OFF"),
+  assert.deepEqual(shape(await w.c.keyedServiceFor({ service: "security:t1" })), row(KEYED_SERVICE_CHECKS.KEYED_SERVICE_OFF, "KEYED_SERVICE_OFF"),
     "off by default");
-  assert.deepEqual(w.c.keyedServiceSwitch({ service: "security:t1", on: true, by: "admin" }).on, true);
+  const switched = w.c.keyedServiceSwitch({ service: "security:t1", on: true, by: "admin" });
+  assert.deepEqual(switched !== null && "on" in switched ? switched.on : undefined, true);
   assert.deepEqual(await w.c.keyedServiceFor({ service: "security:t1" }), { ok: true, service: "security:t1", key: FIELDS });
   /* one key, a string, for another tool; each tool its own */
   await w.c.keyedServiceSet({ service: "security:scanii-1", key: "scanii-SENTINEL-key", by: "admin" });
@@ -54,7 +64,7 @@ test("R29 a security tool's credentials are held under `security:<tool_id>` by a
   assert.deepEqual((await w.c.keyedServiceFor({ service: "security:scanii-1" })).key, { api_key: "k2", api_secret: "s2" });
   await w.c.keyedServiceSet({ service: "security:scanii-1", key: "k3", by: "admin" });
   assert.equal((await w.c.keyedServiceFor({ service: "security:scanii-1" })).key, "k3");
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM keyed_services WHERE service='security:scanii-1'`).n, 1);
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM keyed_services WHERE service='security:scanii-1'`)?.n, 1);
   /* listed after the named services, by service, never a key */
   const listed = w.c.keyedServices().services;
   assert.deepEqual(listed.map((x) => [x.service, x.held, x.on, x.set_by]),
@@ -70,13 +80,13 @@ test("R29 a security tool's credentials are held under `security:<tool_id>` by a
   assert.equal(w.core.declared.get("keyed_services").classes.export, "never");
   /* sealed under its own service and form: a set moved under another tool does not open, nor relabelled a key */
   w.sql.exec(`UPDATE keyed_services SET form='key' WHERE service='security:t1'`);
-  assert.deepEqual(shape(await w.c.keyedServiceFor({ service: "security:t1" })), row(ACCOUNT_CHECKS, "ACCOUNT_SEAL_UNAVAILABLE"));
+  assert.deepEqual(shape(await w.c.keyedServiceFor({ service: "security:t1" })), row(ACCOUNT_CHECKS.ACCOUNT_SEAL_UNAVAILABLE, "ACCOUNT_SEAL_UNAVAILABLE"));
   w.sql.exec(`UPDATE keyed_services SET form='fields' WHERE service='security:t1'`);
   w.sql.exec(`UPDATE keyed_services SET sealed=(SELECT sealed FROM keyed_services WHERE service='security:t1'),
               iv=(SELECT iv FROM keyed_services WHERE service='security:t1'), form='fields' WHERE service='security:scanii-1'`);
-  assert.deepEqual(shape(await w.c.keyedServiceFor({ service: "security:scanii-1" })), row(ACCOUNT_CHECKS, "ACCOUNT_SEAL_UNAVAILABLE"));
+  assert.deepEqual(shape(await w.c.keyedServiceFor({ service: "security:scanii-1" })), row(ACCOUNT_CHECKS.ACCOUNT_SEAL_UNAVAILABLE, "ACCOUNT_SEAL_UNAVAILABLE"));
   const other = credentialsOf({ storage: { sql: w.sql } }, { record: w.core, membership: w.m, sealSecret: `${SEAL}-other` });
-  assert.deepEqual(shape(await other.keyedServiceFor({ service: "security:t1" })), row(ACCOUNT_CHECKS, "ACCOUNT_SEAL_UNAVAILABLE"));
+  assert.deepEqual(shape(await other.keyedServiceFor({ service: "security:t1" })), row(ACCOUNT_CHECKS.ACCOUNT_SEAL_UNAVAILABLE, "ACCOUNT_SEAL_UNAVAILABLE"));
   assert.deepEqual(await w.c.keyedServiceFor({ service: "security:t1" }), { ok: true, service: "security:t1", key: FIELDS });
 });
 
@@ -93,11 +103,11 @@ test("R29 a set with no key removes the service's key and the service is off: fo
       const r = await w.c.keyedServiceSet({ service, key, by: "second" });
       assert.deepEqual(r, { ok: true, service, held: false, removed: key === undefined }, `${service} ${String(key)}`);
     }
-    assert.deepEqual(shape(await w.c.keyedServiceFor({ service })), row(KEYED_SERVICE_CHECKS, "KEYED_SERVICE_OFF"), service);
-    assert.equal(w.row(`SELECT COUNT(*) AS n FROM keyed_services WHERE service=?`, service).n, 0, "nothing of it is kept");
+    assert.deepEqual(shape(await w.c.keyedServiceFor({ service })), row(KEYED_SERVICE_CHECKS.KEYED_SERVICE_OFF, "KEYED_SERVICE_OFF"), service);
+    assert.equal(w.row(`SELECT COUNT(*) AS n FROM keyed_services WHERE service=?`, service)?.n, 0, "nothing of it is kept");
     /* set again: off again until switched on */
     await w.c.keyedServiceSet({ service, key: "k2", by: "admin" });
-    assert.deepEqual(shape(await w.c.keyedServiceFor({ service })), row(KEYED_SERVICE_CHECKS, "KEYED_SERVICE_OFF"), `${service}: off again`);
+    assert.deepEqual(shape(await w.c.keyedServiceFor({ service })), row(KEYED_SERVICE_CHECKS.KEYED_SERVICE_OFF, "KEYED_SERVICE_OFF"), `${service}: off again`);
   }
   assert.deepEqual(w.c.keyedServices().services.map((x) => x.service), ["courtlistener", "security:t1"]);
   /* the route: the body's set, the stamp's `by`, and a body with no key removes */
@@ -119,9 +129,15 @@ async function servedWorld() {
   w.c.groupKeySwitch({ on: true, by: "admin" });
   w.c.accountUsesSet({ owner: "group", switch: "standing", on: true, by: "admin" });
   w.c.groupKeyNoticeSeen({ member: "bob", by: "bob" });
-  w.session = {};
-  for (const id of ["ann", "bob"]) w.session[id] = (await w.c.login({ handle: `${id}`, password: PASSWORD(id) })).token;
-  return w;
+  /** @param {string} id */
+  const tokenOf = async (id) => {
+    const r = await w.c.login({ handle: `${id}`, password: PASSWORD(id) });
+    if (!("token" in r)) assert.fail(`${id} signs in`);
+    return r.token;
+  };
+  const ann = await tokenOf("ann");
+  const bob = await tokenOf("bob");
+  return { ...w, session: { ann, bob } };
 }
 
 test("R35 while the group keeps its material away every account is refused AI_KEPT_AWAY (C-29.31) with R52's reason, who and when, before any account is read: the member's own reference and the group key alike, for every act and every caller; R27 and R32 are refused the same, minting nothing", async () => {
@@ -130,9 +146,10 @@ test("R35 while the group keeps its material away every account is refused AI_KE
   assert.equal((await w.c.accountFor({ member: "bob", act: ask("bob") })).level, "group");
   const set = w.c.aiKeepAwaySet({ on: true, reason: "A confidentiality order.", by: "second" });
   const keepAway = { reason: "A confidentiality order.", set_by: "second", set_at: set.set_at };
+  /** @param {object} r @param {string} label */
   const want = (r, label) => {
-    assert.deepEqual(shape(r), row(ACCOUNT_CHECKS, "AI_KEPT_AWAY"), label);
-    assert.deepEqual(r.keep_away, keepAway, label);
+    assert.deepEqual(shape(r), row(ACCOUNT_CHECKS.AI_KEPT_AWAY, "AI_KEPT_AWAY"), label);
+    assert.deepEqual("keep_away" in r ? r.keep_away : undefined, keepAway, label);
   };
   /* the refusal carries the setting's reason, who and when, as R52 answers them */
   const kept = await w.c.accountFor({ member: "ann", act: ask("ann") });
@@ -146,7 +163,7 @@ test("R35 while the group keeps its material away every account is refused AI_KE
     want(await w.c.accountFor({ member, act }), `accountFor ${member} ${JSON.stringify(act)}`);
     want(await w.c.accountReferenceFor({ member, act }), `accountReferenceFor ${member}`);
   }
-  for (const id of ["ann", "bob"]) {
+  for (const id of /** @type {const} */ (["ann", "bob"])) {
     want(await w.c.aiGrantMint({ member: id, by: id, session: w.session[id] }), `R27 ${id}`);
     want(await w.c.aiGrantMintStanding({ member: id, question: "what is new?" }), `R32 ${id}`);
   }
@@ -165,7 +182,7 @@ test("R35 while the group keeps its material away every account is refused AI_KE
   /* a setting that cannot be read keeps everything away (fail closed), naming that it could not be read */
   w.sql.exec(`DROP TABLE ai_keep_away`);
   const unread = await w.c.accountFor({ member: "ann", act: ask("ann") });
-  assert.deepEqual([shape(unread), unread.keep_away], [row(ACCOUNT_CHECKS, "AI_KEPT_AWAY"), { reason: null, set_by: null, set_at: null }]);
+  assert.deepEqual([shape(unread), unread.keep_away], [row(ACCOUNT_CHECKS.AI_KEPT_AWAY, "AI_KEPT_AWAY"), { reason: null, set_by: null, set_at: null }]);
   assert.match(unread.detail, /could not be read/);
 });
 
@@ -203,11 +220,15 @@ test("R49 securityTotals answers R44's counts for the hours that start at or aft
       counts: { signin: 5, credential: 5, rate: 7, handover: 5, through: 0 } });
     assert.deepEqual(Object.keys(all.counts), [...SECURITY_KINDS], "keyed by the five kinds");
     /* an hour counts when it starts at or after `from` and before `to` */
-    assert.deepEqual(w.c.securityTotals({ from: (HOUR - 3) * H + 1, to: (HOUR - 1) * H }).counts,
+    const before = w.c.securityTotals({ from: (HOUR - 3) * H + 1, to: (HOUR - 1) * H });
+    assert.deepEqual("counts" in before ? before.counts : undefined,
       { signin: 0, credential: 5, rate: 0, handover: 0, through: 0 }, "HOUR-3 starts before from; HOUR-1 starts at to");
-    assert.deepEqual(w.c.securityTotals({ from: (HOUR - 1) * H, to: (HOUR - 1) * H + 1 }).counts.rate, 7, "an hour starting at from");
-    assert.deepEqual(w.c.securityTotals({ from: String((HOUR - 5) * H), to: iso(NOW) }).counts.through, 1, "milliseconds as text");
-    assert.deepEqual(w.c.securityTotals({ from: NOW - 200 * 24 * H, to: NOW }).counts.signin, 14, "no bound on the period");
+    const atFrom = w.c.securityTotals({ from: (HOUR - 1) * H, to: (HOUR - 1) * H + 1 });
+    assert.deepEqual("counts" in atFrom ? atFrom.counts?.rate : undefined, 7, "an hour starting at from");
+    const asText = w.c.securityTotals({ from: String((HOUR - 5) * H), to: iso(NOW) });
+    assert.deepEqual("counts" in asText ? asText.counts?.through : undefined, 1, "milliseconds as text");
+    const long = w.c.securityTotals({ from: NOW - 200 * 24 * H, to: NOW });
+    assert.deepEqual("counts" in long ? long.counts?.signin : undefined, 14, "no bound on the period");
     const said = JSON.stringify(w.c.securityTotals({ from: NOW - 200 * 24 * H, to: NOW }));
     for (const c of ["DE", "US", "BR", "CN"]) assert.ok(!said.includes(`"${c}"`), `names no country: ${c}`);
   });
@@ -222,17 +243,17 @@ test("R49 a period that is not from an earlier instant to a later one is refused
   for (const [from, to, what] of [[null, now, notInstant], ["soon", now, notInstant], [now - H, undefined, localize("credentials.index.to_is_not_an", "to is not an instant")],
                                   [now, now, localize("credentials.index.from_is_not_before", "from is not before to")], [now, now - H, localize("credentials.index.from_is_not_before", "from is not before to")], [{}, [], notInstant]]) {
     const r = w.c.securityTotals({ from, to });
-    assert.deepEqual([shape(r), r.what], [row(SIGN_IN_CHECKS, "SECURITY_PERIOD_INVALID"), what], what);
+    assert.deepEqual([shape(r), "what" in r ? r.what : undefined], [row(SIGN_IN_CHECKS.SECURITY_PERIOD_INVALID, "SECURITY_PERIOD_INVALID"), what], what);
     assert.match(r.detail, new RegExp(`^${what}\\.`));
   }
-  assert.deepEqual(shape(w.c.securityTotals()), row(SIGN_IN_CHECKS, "SECURITY_PERIOD_INVALID"));
+  assert.deepEqual(shape(w.c.securityTotals()), row(SIGN_IN_CHECKS.SECURITY_PERIOD_INVALID, "SECURITY_PERIOD_INVALID"));
   w.sql.exec(`DROP TABLE security_counts`);
   const r = w.c.securityTotals({ from: now - H, to: now });
-  assert.deepEqual(shape(r), row(SIGN_IN_CHECKS, "SECURITY_COUNTS_UNREADABLE"));
-  assert.equal(r.counts, undefined, "no figure, never zeros");
-  assert.match(r.failure, /security_counts/);
+  assert.deepEqual(shape(r), row(SIGN_IN_CHECKS.SECURITY_COUNTS_UNREADABLE, "SECURITY_COUNTS_UNREADABLE"));
+  assert.equal("counts" in r ? r.counts : undefined, undefined, "no figure, never zeros");
+  assert.match("failure" in r && typeof r.failure === "string" ? r.failure : "", /security_counts/);
   const broken = Object.create(Object.getPrototypeOf(w.c));
-  assert.deepEqual(shape(w.c.securityTotals.call(broken, { from: now - H, to: now })), row(SIGN_IN_CHECKS, "SECURITY_COUNTS_UNREADABLE"));
+  assert.deepEqual(shape(w.c.securityTotals.call(broken, { from: now - H, to: now })), row(SIGN_IN_CHECKS.SECURITY_COUNTS_UNREADABLE, "SECURITY_COUNTS_UNREADABLE"));
 });
 
 /* ===== R50: the store-internal route ===== */

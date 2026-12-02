@@ -5,16 +5,25 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, PASSWORD } from "./fixture.mjs";
 import { SESSION_LIMITS } from "../../../src/credentials/index.mjs";
+/** @import { TestRow, TestBinding } from './fixture.mjs' */
 
+/**
+ * @template T
+ * @param {number} ms the instant the clock reads while `fn` runs
+ * @param {() => T | Promise<T>} fn
+ * @returns {Promise<T>}
+ */
 const at = async (ms, fn) => { const real = Date.now; Date.now = () => ms; try { return await fn(); } finally { Date.now = real; } };
 const S = 1000;
 const T0 = Date.parse("2026-10-13T08:00:00Z");
-const changes = (w) => w.row(`SELECT total_changes() AS n`).n;
+/** @param {{row: (q: string, ...a: TestBinding[]) => TestRow | null}} w */
+const changes = (w) => Number(w.row(`SELECT total_changes() AS n`)?.n);
 
 async function signedIn(device = "shared") {
   const w = await world().group("ann");
   const s = await at(T0, () => w.c.login({ handle: "ann", password: PASSWORD("ann"), device }));
   assert.equal(s.ok, true);
+  if (!("token" in s)) assert.fail("ann signs in");
   return { w, token: s.token };
 }
 
@@ -30,13 +39,13 @@ test("R65 fifty reads of a session whose last_active is a second old change at m
   assert.equal(changes(w) - b, 0, "background changes none");
 
   /* control: older than the grain, a foreground read writes it once, to now */
-  const stored = w.row(`SELECT last_active AS a FROM sessions`).a;
+  const stored = Number(w.row(`SELECT last_active AS a FROM sessions`)?.a);
   const g = changes(w);
   await at(stored + 61 * S, () => w.c.session(token));
   assert.equal(changes(w) - g, 1, "past the grain: one row");
-  assert.equal(w.row(`SELECT last_active AS a FROM sessions`).a, stored + 61 * S);
+  assert.equal(w.row(`SELECT last_active AS a FROM sessions`)?.a, stored + 61 * S);
 
   /* control: an idle ending is judged from the stored value, within one grain of the true last request */
-  const last = w.row(`SELECT last_active AS a FROM sessions`).a;
+  const last = Number(w.row(`SELECT last_active AS a FROM sessions`)?.a);
   assert.equal(await at(last + SESSION_LIMITS.sharedIdle + S, () => w.c.session(token)), null, "idle beyond sharedIdle ends");
 });

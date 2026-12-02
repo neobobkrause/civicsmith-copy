@@ -3,6 +3,7 @@
 import { world, PASSWORD } from "./fixture.mjs";
 import { credentialsOps } from "../../../src/credentials/index.mjs";
 
+/** @param {number} ms @returns {string} */
 const ISO = (ms) => new Date(ms).toISOString();
 
 /* R2, R82: the real `bootstrap` answer of a store (the module's own ops arm, as the door calls it) for the stamp state
@@ -11,6 +12,10 @@ const ISO = (ms) => new Date(ms).toISOString();
    spreads this answer beside its `ok`, `version` and, with `members=1`, `memberVersions`): `version` and
    `memberVersions` are passed through as the door would put them, `memberVersions` omitted when not given (a door asked
    without `members=1`). A claimed store is the real result of `claim`, never a flag set by hand. */
+/**
+ * @param {{storeVersion?: string | null, version?: string | null, memberVersions?: {[worker: string]: {state: string, version: string}},
+ *   claimed?: boolean, fp?: string}} [asked]
+ */
 export async function bootstrapVersions({ storeVersion = "test-build", version = storeVersion, memberVersions, claimed = true, fp = "fp-1" } = {}) {
   const w = world();
   if (claimed) await w.claim();
@@ -31,11 +36,13 @@ export async function securityMapRefusal() {
 }
 
 /* The signing key the member's own registration names in these answers: a public half in the shape R6 accepts. */
+/** @type {string} */
 export const SIGNER_KEY = "AAAAsignerregisterownkey01";
 
 /* R9 (signerregister, served as `signerregisterown`): a member's own signing key registered by the member's own act. The
    world is a team in which `ann` is an active member; the answer is the real result of `signerRegisterOwn` for `ann`, with
    the world it wrote into. Answers `{ w, answer }`. */
+/** @param {{keyB64?: string, by?: string}} [asked] */
 export async function signerregisterown({ keyB64 = SIGNER_KEY, by = "ann" } = {}) {
   const w = await world().group("ann");
   return { w, answer: w.c.signerRegisterOwn({ keyB64, by }) };
@@ -54,6 +61,8 @@ export async function signerregisterownHeld() {
    (`{ ok: true, ended: 1 }`); the session is then gone from the store. Answers `{ w, token, answer }`. */
 export async function signout() {
   const w = await world().group("ann");
-  const { token } = await w.c.login({ handle: "ann", password: PASSWORD("ann") });
+  const signedIn = await w.c.login({ handle: "ann", password: PASSWORD("ann") });
+  if (signedIn.ok !== true) throw new Error(`signout fixture: ann's sign-in was refused (${signedIn.reason})`);
+  const { token } = signedIn;
   return { w, token, answer: w.ops(`session=${encodeURIComponent(token)}`).signout() };
 }

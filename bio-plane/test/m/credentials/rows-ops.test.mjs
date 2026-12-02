@@ -5,12 +5,16 @@ import assert from "node:assert/strict";
 import { world, PASSWORD, FOUNDER_PASSWORD, FOUNDER_HANDLE } from "./fixture.mjs";
 import { aiAccountsOps } from "../../../src/ai-accounts/index.mjs";
 import { CREDENTIALS_CHECKS, SIGNER_ENROLMENT_CHECKS, AI_CREDENTIAL_CHECKS, credentialsOps } from "../../../src/credentials/index.mjs";
+/** @import { Credentials } from '../../../src/credentials/index.mjs' */
 
+/** @param {{c: Credentials}} w */
 const credentialsOpsNoVersion = (w) => credentialsOps(w.c, new URL("http://x/"), null, {});
+/** @param {string} fn @param {string} region */
 const W = (fn, region) => `src/credentials/index.mjs ${fn} > ${region}`;
 
 test("R6 R9 R12 R14 R15 R53 the rows: ids and words as copied, each where naming its one site in this module, frozen, one row per id", () => {
-  const want = {
+  /** @type {{[code: string]: [string, string, RegExp]}} */
+  const wantRows = {
     SIGNER_MEMBER_NOT_ENROLLED: ["C-63.1", W("#signerMemberBar", "is-signer-member-attesting"), /has not enrolled yet/],
     SIGNER_MEMBER_NOT_ACTIVE: ["C-63.2", W("#signerMemberBar", "is-signer-member-attesting"), /membership is not active/],
     AI_CREDENTIAL_MINT_NOT_A_MEMBER: ["C-29.1", W("aiCredentialMint", "is-ai-credential-mint"), /Only a named person/],
@@ -33,15 +37,18 @@ test("R6 R9 R12 R14 R15 R53 the rows: ids and words as copied, each where naming
     /* (T51; R83) "I know about this key" said of a key not self-registered or not active; its words are the row's own, read by id (K3810) */
     SIGNER_NOT_SELF_ACTIVE: ["C-96.55", W("signerKnown", "is-signer-self-active"), /\S/],
   };
+  const want = new Map(Object.entries(wantRows));
   const families = [SIGNER_ENROLMENT_CHECKS, AI_CREDENTIAL_CHECKS, CREDENTIALS_CHECKS];
-  assert.deepEqual(families.flatMap((f) => Object.keys(f)).sort(), Object.keys(want).sort());
+  assert.deepEqual(families.flatMap((f) => Object.keys(f)).sort(), Object.keys(wantRows).sort());
   for (const f of families) {
     assert.ok(Object.isFrozen(f));
     for (const [code, r] of Object.entries(f)) {
       assert.ok(Object.isFrozen(r), code);
       assert.deepEqual(Object.keys(r).sort(), ["check", "translation", "where"], code);
-      assert.deepEqual([r.check, r.where], want[code].slice(0, 2), code);
-      assert.match(r.translation, want[code][2], code);
+      const wanted = want.get(code);
+      if (wanted === undefined) assert.fail(code);
+      assert.deepEqual([r.check, r.where], wanted.slice(0, 2), code);
+      assert.match(r.translation, wanted[2], code);
     }
   }
   const ids = families.flatMap((f) => Object.values(f).map((r) => r.check));
@@ -58,13 +65,17 @@ test("R1 R2 R3 R4 R5 the sign-in routes: bootstrap (with the store's build), cla
   assert.deepEqual(w.ops("fp=fp-forged").bootstrap().rearmed, true);
   const l = await w.ops("", { handle: FOUNDER_HANDLE, password: FOUNDER_PASSWORD }).login();
   assert.equal(l.ok, true);
-  assert.equal((await w.ops("", { handle: "x", password: PASSWORD("x") }).setpassword()).reason, "MACHINE_CANNOT_SET_PASSWORD",
+  if (!("token" in l)) assert.fail("signed in");
+  const unstamped = await w.ops("", { handle: "x", password: PASSWORD("x") }).setpassword();
+  assert.equal("reason" in unstamped ? unstamped.reason : undefined, "MACHINE_CANNOT_SET_PASSWORD",
     "no stamp, no change; a body's role is no stamp");
-  assert.equal((await w.ops(`by=admin&session=${l.token}`, { handle: "x", current: FOUNDER_PASSWORD, password: "founder-new-pass-1" })
-    .setpassword()).role, "admin", "the session's role, never the body's");
+  const changed = await w.ops(`by=admin&session=${l.token}`, { handle: "x", current: FOUNDER_PASSWORD, password: "founder-new-pass-1" })
+    .setpassword();
+  assert.equal("role" in changed ? changed.role : undefined, "admin", "the session's role, never the body's");
   assert.equal(w.row(`SELECT role FROM credentials WHERE role='member:x'`), null);
-  assert.equal((await w.ops("", null).login()).reason, "SIGN_IN_REFUSED");
-  assert.equal(w.ops(`t=${l.token}`).session().session.role, "admin");
+  const bodiless = await w.ops("", null).login();
+  assert.equal("reason" in bodiless ? bodiless.reason : undefined, "SIGN_IN_REFUSED");
+  assert.equal(w.ops(`t=${l.token}`).session().session?.role, "admin");
   assert.deepEqual(w.ops("t=nope").session(), { session: null });
 });
 
@@ -72,7 +83,8 @@ test("R6 R7 R8 the key routes: signeradd and signerset take `by` from the query 
   const w = await world().group("ann");
   const forged = w.ops("by=ann", { keyB64: "AAAAk", memberId: "ann", by: "admin" }).signeradd();
   assert.equal(forged.reason, "NOT_AN_ADMIN", "the stamp wins over the body's `by`");
-  assert.equal(w.ops("by=second", { keyB64: "AAAAk", memberId: "ann", by: "ann" }).signeradd().by, "second");
+  const added = w.ops("by=second", { keyB64: "AAAAk", memberId: "ann", by: "ann" }).signeradd();
+  assert.equal("by" in added ? added.by : undefined, "second");
   assert.equal(w.ops("by=ann", { keyB64: "AAAAk", status: "revoked", by: "admin" }).signerset().reason, "NOT_AN_ADMIN");
   assert.deepEqual(w.ops("by=admin", { keyB64: "AAAAk", status: "revoked" }).signerset(),
     { ok: true, keyB64: "AAAAk", status: "revoked", by: "admin" });
@@ -83,14 +95,17 @@ test("R12 R15 R53 the AI credential routes: `who` from the query over the body, 
   const w = await world().group("ann");
   const m = w.ops(`who=ann&secretSha=${"b".repeat(64)}`,
     { who: "admin", secretSha: "a".repeat(64), tokenId: "t1", principalKind: "member" }).aicredentialmint();
+  if (!("credential" in m)) assert.fail("minted");
   assert.deepEqual([m.ok, m.credential.mintedBy, m.credential.principal], [true, "ann", "member:ann"]);
-  assert.equal(w.row(`SELECT secret_sha FROM ai_credentials`).secret_sha, "a".repeat(64), "the body's digest, never the query's");
-  assert.equal(w.ops("who=class:ai", { tokenId: "t2", principalKind: "member", who: "ann" }).aicredentialmint().reason,
-    "AI_CREDENTIAL_MINT_NOT_A_MEMBER");
-  assert.equal(w.ops(`sha=${"a".repeat(64)}`).aicredentiallook().credential.tokenId, "t1");
+  assert.equal(w.row(`SELECT secret_sha FROM ai_credentials`)?.secret_sha, "a".repeat(64), "the body's digest, never the query's");
+  const machine = w.ops("who=class:ai", { tokenId: "t2", principalKind: "member", who: "ann" }).aicredentialmint();
+  assert.equal("reason" in machine ? machine.reason : undefined, "AI_CREDENTIAL_MINT_NOT_A_MEMBER");
+  assert.equal(w.ops(`sha=${"a".repeat(64)}`).aicredentiallook().credential?.tokenId, "t1");
   assert.deepEqual(w.ops("limit=1").aicredentials().limit, 1);
-  assert.equal(w.ops("tokenId=t1&who=class:ai", { who: "ann" }).aicredentialrevoke().reason, "AI_CREDENTIAL_REVOKE_NOT_A_MEMBER");
-  assert.equal(w.ops("tokenId=t1&who=ann").aicredentialrevoke().already, false);
+  const unrevoked = w.ops("tokenId=t1&who=class:ai", { who: "ann" }).aicredentialrevoke();
+  assert.equal("reason" in unrevoked ? unrevoked.reason : undefined, "AI_CREDENTIAL_REVOKE_NOT_A_MEMBER");
+  const revoked = w.ops("tokenId=t1&who=ann").aicredentialrevoke();
+  assert.equal("already" in revoked ? revoked.already : undefined, false);
   /* (T49; N1073, K3268) never hand-listed: the ops that moved to ai-accounts (R72) are read from its own declaration, and
      every route this module answers is one name, answered once */
   const moved = Object.keys(aiAccountsOps(w.c.accounts, new URL("http://x/"), null, {}));
@@ -101,7 +116,8 @@ test("R12 R15 R53 the AI credential routes: `who` from the query over the body, 
 
 test("R27 R28 R29 R31 R32 R65 R66 R69 R77 the C-29 and keyed-service rows this module holds: each id once, across every family, each where naming its one site, frozen; (T48) the AI accounts' rows left this file for ai-accounts; C-29.16 retired with R26 (K1756) and C-29.18 never reused", async () => {
   const { ACCOUNT_CHECKS, KEYED_SERVICE_CHECKS } = await import("../../../src/credentials/checks.mjs");
-  const want = {
+  /** @type {{[code: string]: [string, string]}} */
+  const wantRows = {
     GRANT_OP_REFUSED: ["C-29.23", W("aiGrantAdmit", "is-grant-op")],
     GRANT_NOT_HELD: ["C-29.24", W("#grantNotHeld", "is-grant-held")],
     STANDING_SWITCH_OFF: ["C-29.25", W("aiGrantMintStanding", "is-standing-grant")],
@@ -115,14 +131,15 @@ test("R27 R28 R29 R31 R32 R65 R66 R69 R77 the C-29 and keyed-service rows this m
     KEYED_SERVICE_NO_KEY: ["C-96.20", W("keyedServiceSet", "is-keyed-service-key")],
     KEYED_SERVICE_OFF: ["C-96.21", W("keyedServiceFor", "is-keyed-service-on")],
   };
+  const want = new Map(Object.entries(wantRows));
   const fresh = [ACCOUNT_CHECKS, KEYED_SERVICE_CHECKS];
-  assert.deepEqual(fresh.flatMap((f) => Object.keys(f)).sort(), Object.keys(want).sort());
+  assert.deepEqual(fresh.flatMap((f) => Object.keys(f)).sort(), Object.keys(wantRows).sort());
   for (const f of fresh) {
     assert.ok(Object.isFrozen(f));
     for (const [code, r] of Object.entries(f)) {
       assert.ok(Object.isFrozen(r), code);
       assert.deepEqual(Object.keys(r).sort(), ["check", "translation", "where"], code);
-      assert.deepEqual([r.check, r.where], want[code], code);
+      assert.deepEqual([r.check, r.where], want.get(code), code);
       assert.match(r.translation, /\.$/, code);
     }
   }
@@ -154,12 +171,15 @@ test("R22 R23 R25 R27 R29 the T33-20 routes: `by`, `viewer`, `member` and `sessi
   assert.equal(w.ops("member=ann&viewer=member:ann").accountreference().held, true);
   assert.equal(w.ops("member=ann&viewer=member:second").accountreference().reason, "NOT_YOUR_ACCOUNT");
   assert.equal(w.ops("by=ann", { owner: "member:ann", switch: "standing", on: true }).accountusesset().on, true, "T41: accountswitchset retired");
-  const tok = (await w.c.login({ handle: "ann", password: PASSWORD("ann") })).token;
+  const signedIn = await w.c.login({ handle: "ann", password: PASSWORD("ann") });
+  const tok = "token" in signedIn ? signedIn.token : undefined;
   const g = await w.ops(`member=ann&by=ann&session=${tok}`).aigrantmint();
-  assert.equal((await w.c.aiGrantAdmit({ token: g.token, op: "search" })).member, "ann");
+  const admitted = await w.c.aiGrantAdmit({ token: g.token, op: "search" });
+  assert.equal("member" in admitted ? admitted.member : undefined, "ann");
   assert.equal((await w.ops("by=ann", { service: "courtlistener", key: "k" }).keyedserviceset()).reason, "NOT_AN_ADMIN");
   assert.equal((await w.ops("by=admin", { service: "courtlistener", key: "k" }).keyedserviceset()).ok, true);
-  assert.equal(w.ops("by=admin", { service: "courtlistener", on: true }).keyedserviceswitch().on, true);
+  const switched = w.ops("by=admin", { service: "courtlistener", on: true }).keyedserviceswitch();
+  assert.equal(switched === null ? undefined : "on" in switched ? switched.on : undefined, true);
   assert.deepEqual(w.ops().keyedservices(), w.c.keyedServices());
   assert.equal(w.ops("by=ann", { member: "ann" }).accountreferenceremove().removed, true);
   assert.ok(!JSON.stringify([sub, set, g]).includes("sk-route"));

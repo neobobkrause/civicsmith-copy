@@ -9,15 +9,37 @@ import { world, sqlOver, PASSWORD, FOUNDER_PASSWORD, sha, FOUNDER_HANDLE } from 
 import { SIGN_IN_CHECKS, SIGN_IN_WINDOW, SIGN_IN_STATED, RECOVERY_CODE_COUNT, credentialsOf }
   from "../../../src/credentials/index.mjs";
 import { membershipOf, notAnAdmin } from "../../../src/membership/index.mjs";
+/** @import { TestBinding, TestRow } from './fixture.mjs' */
 
+/** @param {"SIGN_IN_PAUSED" | "NOT_SIGNED_IN" | "RECOVERY_REFUSED"} code */
 const row = (code) => SIGN_IN_CHECKS[code];
 const PAUSED = { ok: false, reason: "SIGN_IN_PAUSED", code: "SIGN_IN_PAUSED", check: "C-96.39",
                  translation: row("SIGN_IN_PAUSED").translation };
-const shape = (r) => ({ ok: r.ok, reason: r.reason, code: r.code, check: r.check, translation: r.translation });
-const counts = (w, kind) => Number(w.row(`SELECT COALESCE(SUM(count), 0) AS n FROM security_counts WHERE kind=?`, kind).n);
+/* An answer's refusal members, each read as a plain read reads it: absent, undefined. */
+/** @param {object} r an answer */
+const shape = (r) => ({ ok: "ok" in r ? r.ok : undefined, reason: "reason" in r ? r.reason : undefined,
+  code: "code" in r ? r.code : undefined, check: "check" in r ? r.check : undefined,
+  translation: "translation" in r ? r.translation : undefined });
+/** @param {object} r an answer */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
+/* The token of an answer the test expects to carry one: a refusal fails the test here. */
+/** @param {object} r an answer @returns {string} */
+const tokenOf = (r) => ("token" in r && typeof r.token === "string" ? r.token : assert.fail("the answer carries no token"));
+/** @param {{row: (q: string, ...a: TestBinding[]) => TestRow | null}} w @param {string} kind */
+const counts = (w, kind) => Number(w.row(`SELECT COALESCE(SUM(count), 0) AS n FROM security_counts WHERE kind=?`, kind)?.n);
+/** @param {{rows: (q: string, ...a: TestBinding[]) => TestRow[]}} w */
 const windowRows = (w) => JSON.stringify(w.rows(`SELECT * FROM signin_window ORDER BY kind, key, win`));
+/**
+ * A sign-in the test makes, with every member `login` reads.
+ * @typedef {{handle: string, password: string, source: string, ttlSeconds?: number, device?: unknown, country?: unknown}} LoginArm
+ */
+/**
+ * A recovery the test makes, with every member `recover` reads.
+ * @typedef {{handle?: unknown, code?: unknown, password?: unknown, source?: unknown, country?: unknown}} RecoverArm
+ */
 
 /* Runs `fn` with the module's clock at `t` (milliseconds), restoring it after. */
+/** @param {number} t @param {() => Promise<void>} fn @returns {Promise<void>} */
 async function at(t, fn) {
   const real = Date.now;
   Date.now = () => t;
@@ -25,6 +47,7 @@ async function at(t, fn) {
 }
 const WINDOW = SIGN_IN_WINDOW.windowMs;
 /* A time `frac` of the way into a window. */
+/** @param {number} frac @param {number} [n] */
 const into = (frac, n = 0) => (Math.floor(Date.now() / WINDOW) + 1 + n) * WINDOW + Math.floor(frac * WINDOW);
 
 test("R38 the bounds: 10 per source, 10 per role, in 10 minutes, stated from the same constants", () => {
@@ -38,10 +61,10 @@ test("R38 R4 per source: ten refused sign-ins from one source pause the next fro
   const t = into(0.1);
   await at(t, async () => {
     for (let i = 0; i < 10; i++)
-      assert.equal((await w.c.login({ handle: `r${i}`, password: "wrong-password-x", source: "src-A" })).reason,
+      assert.equal(reasonOf(await w.c.login({ handle: `r${i}`, password: "wrong-password-x", source: "src-A" })),
         "SIGN_IN_REFUSED", String(i));
     const p = await w.c.login({ handle: "ann", password: PASSWORD("ann"), source: "src-A", country: "NL" });
-    assert.deepEqual(p, { ...PAUSED, detail: p.detail, stated: SIGN_IN_STATED });
+    assert.deepEqual(p, { ...PAUSED, detail: "detail" in p ? p.detail : undefined, stated: SIGN_IN_STATED });
     assert.deepEqual(Object.keys(p).sort(), ["check", "code", "detail", "ok", "reason", "stated", "translation"]);
     assert.equal(w.rows(`SELECT * FROM sessions WHERE role='member:ann'`).length, 0, "no session for a paused attempt");
     assert.equal((await w.c.login({ handle: "ann", password: PASSWORD("ann"), source: "src-B" })).ok, true);
@@ -67,7 +90,7 @@ test("R38 the estimate is two-bucket and sliding: the previous window's refusals
   });
   /* 5% into the next window: 10 × 0.95 = 9.5, under the bound, so judged; one more refusal makes 10.5 */
   await at(into(0.05, 1), async () => {
-    assert.equal((await w.c.login({ handle: "ann", password: "wrong-password-x", source: "y" })).reason, "SIGN_IN_REFUSED");
+    assert.equal(reasonOf(await w.c.login({ handle: "ann", password: "wrong-password-x", source: "y" })), "SIGN_IN_REFUSED");
     assert.deepEqual(shape(await w.c.login({ handle: "ann", password: PASSWORD("ann"), source: "z" })), PAUSED);
   });
   /* 96% into it: 10 × 0.04 + 1 = 1.4, so the right password signs in */
@@ -90,6 +113,7 @@ test("R38 one answer for every arm: either bucket full, a role held or not, a me
   await at(into(0.2), async () => {
     for (let i = 0; i < 10; i++) await w.c.login({ handle: "target", password: "wrong-password-x", source: `s${i}` });
     for (let i = 0; i < 10; i++) await w.c.login({ handle: `q${i}`, password: "wrong-password-x", source: "busy" });
+    /** @type {LoginArm[]} */
     const arms = [
       { handle: "target", password: "wrong-password-x", source: "fresh" },    // the role's bucket, no credential
       { handle: "ann", password: PASSWORD("ann"), source: "busy" },           // the source's bucket, an active member
@@ -97,13 +121,20 @@ test("R38 one answer for every arm: either bucket full, a role held or not, a me
       { handle: "never-registered", password: "x", source: "busy" },                 // a role held by nobody
       { handle: FOUNDER_HANDLE, password: FOUNDER_PASSWORD, source: "busy" },               // the founder
     ];
+    /** @type {object[]} */
     const answers = [];
     for (const a of arms) answers.push(await w.c.login(a));
     for (const a of answers) assert.deepEqual(a, answers[0]);
-    assert.deepEqual(shape(answers[0]), PAUSED);
+    const [first] = answers;
+    if (first === undefined) return assert.fail("an answer for each arm");
+    assert.deepEqual(shape(first), PAUSED);
     /* the same cost: one password derivation, as a refusal pays */
+    /** @param {LoginArm} a */
     const time = async (a) => { const t0 = performance.now(); await w.c.login(a); return performance.now() - t0; };
-    const paused = [], refused = [];
+    /** @type {number[]} */
+    const paused = [];
+    /** @type {number[]} */
+    const refused = [];
     for (const a of arms) paused.push(await time(a));
     for (let i = 0; i < arms.length; i++) refused.push(await time({ handle: `z${i}`, password: "wrong-password-x", source: `fresh-${i}` }));
     const all = [...paused, ...refused];
@@ -117,7 +148,7 @@ test("R38 R44 a paused attempt counts toward neither window and is the tally's `
     for (let i = 0; i < 10; i++) await w.c.login({ handle: "ann", password: "wrong-password-x", source: `s${i}` });
     assert.equal(counts(w, "signin"), 10);
     const before = windowRows(w);
-    for (let i = 0; i < 3; i++) assert.equal((await w.c.login({ handle: "ann", password: "x", source: `p${i}` })).reason, "SIGN_IN_PAUSED");
+    for (let i = 0; i < 3; i++) assert.equal(reasonOf(await w.c.login({ handle: "ann", password: "x", source: `p${i}` })), "SIGN_IN_PAUSED");
     assert.equal(windowRows(w), before, "a pause counts toward neither window");
     assert.deepEqual([counts(w, "rate"), counts(w, "signin")], [3, 10]);
     /* a success, from a source that refused before, changes neither window */
@@ -125,8 +156,8 @@ test("R38 R44 a paused attempt counts toward neither window and is the tally's `
     const mid = windowRows(w);
     assert.equal((await w.c.login({ handle: "bob", password: PASSWORD("bob"), source: "mixed" })).ok, true);
     assert.equal(windowRows(w), mid, "a success counts toward neither and empties neither");
-    assert.equal((await w.c.login({ handle: "o0", password: "wrong", source: "mixed" })).reason, "SIGN_IN_REFUSED");
-    assert.equal((await w.c.login({ handle: "bob", password: PASSWORD("bob"), source: "mixed" })).reason, "SIGN_IN_PAUSED",
+    assert.equal(reasonOf(await w.c.login({ handle: "o0", password: "wrong", source: "mixed" })), "SIGN_IN_REFUSED");
+    assert.equal(reasonOf(await w.c.login({ handle: "bob", password: PASSWORD("bob"), source: "mixed" })), "SIGN_IN_PAUSED",
       "the tenth refusal from it pauses it, success or no success between");
   });
 });
@@ -152,8 +183,10 @@ test("R38 R1 claim is under the window as the role `admin`: its refusals count, 
     for (let i = 2; i < 10; i++)
       assert.equal((await w.c.claim({ password: "another-passphrase", handle: FOUNDER_HANDLE, tokenFp: "fp-1", source: `s${i}` })).reason, "ALREADY_CLAIMED");
     assert.equal(counts(w, "signin"), 9, "each refused claim counts");
-    assert.equal((await w.c.login({ handle: FOUNDER_HANDLE, password: "wrong-passphrase", source: "s10" })).reason, "SIGN_IN_REFUSED");
-    for (const args of [{ password: "short" }, { password: "another-passphrase" }, { password: "z".repeat(12), tokenFp: "fp-2" }])
+    assert.equal(reasonOf(await w.c.login({ handle: FOUNDER_HANDLE, password: "wrong-passphrase", source: "s10" })), "SIGN_IN_REFUSED");
+    /** @type {Array<{password: string, tokenFp?: string, handle?: unknown, source?: unknown, country?: unknown}>} */
+    const claims = [{ password: "short" }, { password: "another-passphrase" }, { password: "z".repeat(12), tokenFp: "fp-2" }];
+    for (const args of claims)
       assert.deepEqual(shape(await w.c.claim({ tokenFp: "fp-1", source: "s11", ...args })), PAUSED, JSON.stringify(args));
     assert.deepEqual(shape(await w.c.login({ handle: FOUNDER_HANDLE, password: "founder-passphrase-1", source: "s12" })), PAUSED,
       "the founder's sign-in shares the role (K1934 (6))");
@@ -164,17 +197,18 @@ test("R38 R1 claim is under the window as the role `admin`: its refusals count, 
 test("R39 signOut ends the session its token names, with the ask grants minted under it; NOT_SIGNED_IN, ending nothing, for an unknown, expired or ended token, one answer", async () => {
   const w = await world().group("ann");
   await w.c.accountReferenceSet({ member: "ann", kind: "apikey", secret: "sk-ann", by: "ann" });
-  const one = (await w.c.login({ handle: "ann", password: PASSWORD("ann") })).token;
-  const two = (await w.c.login({ handle: "ann", password: PASSWORD("ann") })).token;
+  const one = tokenOf(await w.c.login({ handle: "ann", password: PASSWORD("ann") }));
+  const two = tokenOf(await w.c.login({ handle: "ann", password: PASSWORD("ann") }));
   const g1 = (await w.c.aiGrantMint({ member: "ann", by: "ann", session: one })).token;
   const g2 = (await w.c.aiGrantMint({ member: "ann", by: "ann", session: two })).token;
   assert.deepEqual(w.c.signOut({ token: one }), { ok: true, ended: 1 });
   assert.equal(w.c.session(one), null);
-  assert.equal((await w.c.aiGrantHeld({ token: g1 })).reason, "GRANT_NOT_HELD", "its grant ends with it");
+  assert.equal(reasonOf(await w.c.aiGrantHeld({ token: g1 })), "GRANT_NOT_HELD", "its grant ends with it");
   assert.equal((await w.c.aiGrantHeld({ token: g2 })).ok, true, "another session's grant stands");
-  assert.equal(w.c.session(two).role, "member:ann", "another session of the same role stands");
+  assert.equal(w.c.session(two)?.role, "member:ann", "another session of the same role stands");
   w.sql.exec(`INSERT INTO sessions (token_sha, role, expires, created) VALUES (?, 'member:ann', ?, 'x')`, sha("stale"), Date.now() - 1);
   const before = w.snapshot();
+  /** @type {object[]} */
   const answers = [];
   for (const token of [one, "stale", "never-issued", "", null, undefined, 7]) answers.push(w.c.signOut({ token }));
   for (const a of answers) {
@@ -190,10 +224,12 @@ test("R39 signOutEverywhere ends every session of the token's role, that one inc
   const w = await world().group("ann", "bob");
   for (const id of ["ann", "bob"]) await w.c.accountReferenceSet({ member: id, kind: "apikey", secret: `sk-${id}`, by: id });
   w.c.accountUsesSet({ owner: "member:ann", switch: "standing", on: true, by: "ann" });
+  /** @type {string[]} */
   const ann = [];
-  for (let i = 0; i < 3; i++) ann.push((await w.c.login({ handle: "ann", password: PASSWORD("ann") })).token);
-  const bob = (await w.c.login({ handle: "bob", password: PASSWORD("bob") })).token;
-  const founder = (await w.c.login({ handle: FOUNDER_HANDLE, password: FOUNDER_PASSWORD })).token;
+  for (let i = 0; i < 3; i++) ann.push(tokenOf(await w.c.login({ handle: "ann", password: PASSWORD("ann") })));
+  const bob = tokenOf(await w.c.login({ handle: "bob", password: PASSWORD("bob") }));
+  const founder = tokenOf(await w.c.login({ handle: FOUNDER_HANDLE, password: FOUNDER_PASSWORD }));
+  /** @type {unknown[]} */
   const grants = [];
   for (const s of ann) grants.push((await w.c.aiGrantMint({ member: "ann", by: "ann", session: s })).token);
   const bobGrant = (await w.c.aiGrantMint({ member: "bob", by: "bob", session: bob })).token;
@@ -204,23 +240,25 @@ test("R39 signOutEverywhere ends every session of the token's role, that one inc
   assert.equal(w.rows(`SELECT * FROM sessions WHERE role='member:ann'`).length, 0);
   for (const g of grants) assert.equal((await w.c.aiGrantHeld({ token: g })).ok, false);
   assert.equal((await w.c.aiGrantHeld({ token: standing })).ok, true, "a standing question's grant is not a session's");
-  assert.deepEqual([w.c.session(bob).role, w.c.session(founder).role], ["member:bob", "admin"], "another role's stand");
+  assert.deepEqual([w.c.session(bob)?.role, w.c.session(founder)?.role], ["member:bob", "admin"], "another role's stand");
   assert.equal((await w.c.aiGrantHeld({ token: bobGrant })).ok, true);
-  for (const token of [ann[0], "nope", null]) assert.equal(w.c.signOutEverywhere({ token }).reason, "NOT_SIGNED_IN");
+  for (const token of [ann[0], "nope", null]) assert.equal(reasonOf(w.c.signOutEverywhere({ token })), "NOT_SIGNED_IN");
   assert.deepEqual(w.c.signOutEverywhere({ token: founder }), { ok: true, ended: 1 });
 });
 
 test("R40 a session is held only as its token's SHA-256: login stores the digest and answers the token once; session, sign-out and revocation find it by the digest; no row holds a token", async () => {
   const w = await world().group("ann");
-  const { token } = await w.c.login({ handle: "ann", password: PASSWORD("ann") });
+  const token = tokenOf(await w.c.login({ handle: "ann", password: PASSWORD("ann") }));
   assert.deepEqual(w.rows(`SELECT token_sha, role FROM sessions`).map((r) => [r.token_sha, r.role]), [[sha(token), "member:ann"]]);
-  assert.deepEqual(Object.keys(w.row(`SELECT * FROM sessions`)).sort(), ["created", "device", "expires", "last_active",
+  const held = w.row(`SELECT * FROM sessions`);
+  if (held === null) return assert.fail("the session has a row");
+  assert.deepEqual(Object.keys(held).sort(), ["created", "device", "expires", "last_active",
     "reauth_until", "role", "token_sha"], "(T47) R65's device and activity, R66's window: no token");
   await w.c.accountReferenceSet({ member: "ann", kind: "apikey", secret: "sk-ann", by: "ann" });
   await w.c.aiGrantMint({ member: "ann", by: "ann", session: token });
   assert.ok(!w.snapshot().includes(token), "no row of any table holds the token");
-  assert.equal(w.row(`SELECT session FROM ai_grants`).session, sha(token), "the grant names its session by the digest");
-  assert.equal(w.c.session(token).role, "member:ann");
+  assert.equal(w.row(`SELECT session FROM ai_grants`)?.session, sha(token), "the grant names its session by the digest");
+  assert.equal(w.c.session(token)?.role, "member:ann");
   assert.equal(w.c.session(sha(token)), null, "the digest is not itself a token");
   w.m.memberSet({ memberId: "ann", status: "revoked", by: "admin" });
   assert.equal(w.rows(`SELECT * FROM sessions`).length, 0, "R16 found it");
@@ -253,8 +291,8 @@ test("R40 sessions held as tokens when the migration runs are carried over as th
   const dump = () => JSON.stringify(db.prepare(`SELECT name FROM sqlite_master WHERE type='table'`).all()
     .map(({ name }) => db.prepare(`SELECT * FROM "${name}"`).all()));
   for (const t of [live, other, gone]) assert.ok(!dump().includes(t), "no token stays stored");
-  assert.equal(c.session(live).role, "member:ann");
-  assert.equal(c.session(other).role, "admin");
+  assert.equal(c.session(live)?.role, "member:ann");
+  assert.equal(c.session(other)?.role, "admin");
   assert.equal(c.session(gone), null);
   assert.deepEqual(await c.aiGrantHeld({ token: grant }), { ok: true, member: "ann", viewer: "member:ann", expires: later },
     "the ask's grant follows its session to the digest");
@@ -271,9 +309,12 @@ test("R41 the stored hash and a recovery code are compared in constant time: a v
   const w = await world().group("ann");
   const { pbkdf2Sync } = await import("node:crypto");
   const cred = w.row(`SELECT salt, hash, iterations FROM credentials WHERE role='member:ann'`);
+  if (cred === null) return assert.fail("ann's credential has a row");
   assert.equal(pbkdf2Sync("probe-passphrase", cred.salt, cred.iterations, 32, "sha256").toString("hex").length, 64);
+  /** @param {string} hex @param {number} i */
   const flip = (hex, i) => hex.slice(0, i) + (hex[i] === "0" ? "1" : "0") + hex.slice(i + 1);
   const derived = pbkdf2Sync("probe-passphrase", cred.salt, cred.iterations, 32, "sha256").toString("hex");
+  /** @param {string} stored @returns {Promise<[number, object]>} the time taken and the answer */
   const time = async (stored) => {
     w.sql.exec(`UPDATE credentials SET hash=? WHERE role='member:ann'`, stored);
     const t0 = performance.now();
@@ -282,17 +323,21 @@ test("R41 the stored hash and a recovery code are compared in constant time: a v
   };
   const [tFirst, rFirst] = await time(flip(derived, 0));
   const [tLast, rLast] = await time(flip(derived, 63));
-  assert.deepEqual([rFirst.reason, rLast.reason], ["SIGN_IN_REFUSED", "SIGN_IN_REFUSED"]);
+  assert.deepEqual([reasonOf(rFirst), reasonOf(rLast)], ["SIGN_IN_REFUSED", "SIGN_IN_REFUSED"]);
   assert.ok(Math.min(tFirst, tLast) > Math.max(tFirst, tLast) / 5, `${tFirst} ${tLast}`);
-  assert.equal((await time(derived))[1].ok, true, "the same derivation agrees");
+  const [, right] = await time(derived);
+  assert.equal("ok" in right ? right.ok : undefined, true, "the same derivation agrees");
   /* recovery codes, likewise (R47) */
-  const codes = w.c.recoveryCodesIssue({ by: "second" }).codes;
-  const wrongFirst = (codes[0][0] === "A" ? "B" : "A") + codes[0].slice(1);
-  const wrongLast = codes[0].slice(0, -1) + (codes[0].at(-1) === "A" ? "B" : "A");
+  const issued = w.c.recoveryCodesIssue({ by: "second" });
+  if (!("codes" in issued)) return assert.fail("codes issued to second");
+  const [code0] = issued.codes;
+  if (code0 === undefined) return assert.fail("ten codes issued");
+  const wrongFirst = (code0[0] === "A" ? "B" : "A") + code0.slice(1);
+  const wrongLast = code0.slice(0, -1) + (code0.at(-1) === "A" ? "B" : "A");
   for (const code of [wrongFirst, wrongLast])
-    assert.equal((await w.c.recover({ handle: "second", code, password: "new-passphrase-1", source: code })).reason,
+    assert.equal(reasonOf(await w.c.recover({ handle: "second", code, password: "new-passphrase-1", source: code })),
       "RECOVERY_REFUSED", code);
-  assert.equal((await w.c.recover({ handle: "second", code: codes[0], password: "new-passphrase-1" })).ok, true);
+  assert.equal((await w.c.recover({ handle: "second", code: code0, password: "new-passphrase-1" })).ok, true);
 });
 
 test("R46 R68 recoveryCodesIssue: an active member (T47: not only an administrator), the founder included, gets ten one-time codes for their own role, answered once, at least 80 bits each, only their SHA-256 kept; anyone else RECOVERY_CODES_NOT_A_MEMBER (C-96.53), issuing nothing", async () => {
@@ -301,19 +346,21 @@ test("R46 R68 recoveryCodesIssue: an active member (T47: not only an administrat
   const before = w.snapshot();
   for (const by of ["dee", "nobody", "class:admin", "class:ai", "token:ai", "member:class:ai", null, ""]) {
     const r = w.c.recoveryCodesIssue({ by });
-    assert.deepEqual([r.ok, r.code, r.check, r.translation], [false, "RECOVERY_CODES_NOT_A_MEMBER", "C-96.53",
+    assert.deepEqual([r.ok, "code" in r ? r.code : undefined, "check" in r ? r.check : undefined,
+      "translation" in r ? r.translation : undefined], [false, "RECOVERY_CODES_NOT_A_MEMBER", "C-96.53",
       SIGN_IN_CHECKS.RECOVERY_CODES_NOT_A_MEMBER.translation], String(by));
   }
   assert.equal(w.snapshot(), before, "issuing nothing");
   assert.equal(RECOVERY_CODE_COUNT, 10);
   const r = w.c.recoveryCodesIssue({ by: "second" });
+  if (!("codes" in r)) return assert.fail("codes issued to second");
   assert.deepEqual(Object.keys(r).sort(), ["codes", "issuedAt", "ok"]);
   assert.equal(r.codes.length, 10);
   assert.equal(new Set(r.codes).size, 10);
   for (const c of r.codes) assert.match(c, /^[A-HJ-NP-Z2-9]{5}(-[A-HJ-NP-Z2-9]{5}){3}$/, "20 characters of 32: 100 bits");
   assert.match(r.issuedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
   const stored = w.rows(`SELECT code_sha, role, spent_at FROM recovery_codes ORDER BY code_sha`);
-  assert.deepEqual(stored.map((x) => x.role), Array(10).fill("member:second"));
+  assert.deepEqual(stored.map((x) => x.role), Array.from({ length: 10 }, () => "member:second"));
   assert.deepEqual(stored.map((x) => x.code_sha).sort(), r.codes.map((c) => sha(c.replace(/-/g, ""))).sort(), "only each code's SHA-256");
   const dump = w.snapshot();
   for (const c of r.codes) assert.ok(!dump.includes(c) && !dump.includes(c.replace(/-/g, "")), c);
@@ -328,13 +375,15 @@ test("R46 R68 recoveryCodesIssue: an active member (T47: not only an administrat
   assert.equal(w.c.recoveryCodesState({ by: "admin" }).remaining, 10);
   /* issuing again spends every earlier unspent code of that role, and only that role's */
   const again = w.c.recoveryCodesIssue({ by: "member:second" });
+  if (!("codes" in again)) return assert.fail("codes issued to second again");
   assert.equal(w.c.recoveryCodesState({ by: "second" }).remaining, 10);
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM recovery_codes WHERE role='member:second' AND spent_at IS NOT NULL`).n, 10);
-  assert.equal((await w.c.recover({ handle: "second", code: r.codes[0], password: "new-passphrase-1" })).reason, "RECOVERY_REFUSED");
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM recovery_codes WHERE role='member:second' AND spent_at IS NOT NULL`)?.n, 10);
+  assert.equal(reasonOf(await w.c.recover({ handle: "second", code: r.codes[0], password: "new-passphrase-1" })), "RECOVERY_REFUSED");
   assert.equal((await w.c.recover({ handle: "second", code: again.codes[0], password: "new-passphrase-1" })).ok, true);
   assert.equal(w.c.recoveryCodesState({ by: "admin" }).remaining, 10, "the founder's untouched");
   /* (T47; R68) an ordinary member issues their own */
-  assert.equal(w.c.recoveryCodesIssue({ by: "ann" }).codes.length, 10);
+  const own = w.c.recoveryCodesIssue({ by: "ann" });
+  assert.equal("codes" in own ? own.codes.length : undefined, 10);
   assert.equal(w.c.recoveryCodesState({ by: "ann" }).remaining, 10);
   /* anyone else's state is their own, none held */
   for (const by of ["dee", "class:admin", null])
@@ -344,13 +393,16 @@ test("R46 R68 recoveryCodesIssue: an active member (T47: not only an administrat
 test("R47 R68 recover: R38's window, then PASSWORD_TOO_SHORT, then one RECOVERY_REFUSED at one cost for every other arm, each writing nothing but its count", async () => {
   const w = await world().group("ann", "third", "rev");
   w.m.memberSet({ memberId: "rev", status: "revoked", by: "admin" });
-  const codes = w.c.recoveryCodesIssue({ by: "second" }).codes;
-  const founderCodes = w.c.recoveryCodesIssue({ by: "admin" }).codes;
+  const issued = w.c.recoveryCodesIssue({ by: "second" });
+  const founderIssued = w.c.recoveryCodesIssue({ by: "admin" });
+  if (!("codes" in issued) || !("codes" in founderIssued)) return assert.fail("codes issued to second and the founder");
+  const codes = issued.codes, founderCodes = founderIssued.codes;
   /* (T47; R68) `rev` holds a code though revoked (planted after R16 spent hers): a revoked member's code no longer serves */
   w.sql.exec(`INSERT INTO recovery_codes (code_sha, role, issued_at) VALUES (?, 'member:rev', 't')`, sha("ANNSCODE0000000000AA"));
   await at(into(0.3), async () => {
     assert.deepEqual(await w.c.recover({ handle: "second", code: codes[0], password: "short", source: "a" }),
       { ok: false, reason: "PASSWORD_TOO_SHORT", minimum: 12 });
+    /** @type {RecoverArm[]} */
     const arms = [
       { handle: "third", code: codes[1] },                  // a role holding no codes (another's code)
       { handle: "second", code: "WRONG-WRONG-WRONG-WRONG" }, // not among its codes
@@ -363,51 +415,66 @@ test("R47 R68 recover: R38's window, then PASSWORD_TOO_SHORT, then one RECOVERY_
     ];
     const before = JSON.stringify([w.rows(`SELECT * FROM credentials ORDER BY role`), w.rows(`SELECT * FROM recovery_codes ORDER BY code_sha`),
                                    w.rows(`SELECT * FROM sessions`), w.rows(`SELECT * FROM recoveries`)]);
+    /** @type {object[]} */
     const answers = [];
     for (const [i, a] of arms.entries()) answers.push(await w.c.recover({ ...a, password: "new-passphrase-1", source: `r${i}` }));
     for (const a of answers) assert.deepEqual(a, answers[0]);
-    assert.deepEqual(shape(answers[0]), { ok: false, reason: "RECOVERY_REFUSED", code: "RECOVERY_REFUSED", check: "C-96.41",
+    const [first] = answers;
+    if (first === undefined) return assert.fail("an answer for each arm");
+    assert.deepEqual(shape(first), { ok: false, reason: "RECOVERY_REFUSED", code: "RECOVERY_REFUSED", check: "C-96.41",
       translation: row("RECOVERY_REFUSED").translation });
     assert.equal(JSON.stringify([w.rows(`SELECT * FROM credentials ORDER BY role`), w.rows(`SELECT * FROM recovery_codes ORDER BY code_sha`),
                                  w.rows(`SELECT * FROM sessions`), w.rows(`SELECT * FROM recoveries`)]), before, "nothing written but counts");
     assert.equal(counts(w, "signin"), arms.length + 1, "each refusal counts, the short password's included");
+    /** @param {RecoverArm} a @param {number} i */
     const time = async (a, i) => { const t0 = performance.now(); await w.c.recover({ ...a, password: "new-passphrase-1", source: `t${i}` }); return performance.now() - t0; };
+    /** @type {number[]} */
     const t = [];
     for (const [i, a] of arms.entries()) t.push(await time(a, i));
     assert.ok(Math.min(...t) > Math.max(...t) / 5, `times differ too much: ${t.map((x) => x.toFixed(1))}`);
     /* the window: refusals for a role pause the next recovery for it, before the password's length or the code */
     for (let i = 0; i < 10; i++) await w.c.recover({ handle: "third", code: "x", password: "new-passphrase-1", source: `q${i}` });
-    for (const a of [{ code: codes[4], password: "new-passphrase-1" }, { code: codes[4], password: "short" }])
+    /** @type {RecoverArm[]} */
+    const paused = [{ code: codes[4], password: "new-passphrase-1" }, { code: codes[4], password: "short" }];
+    for (const a of paused)
       assert.deepEqual(shape(await w.c.recover({ handle: "third", ...a, source: "new" })), PAUSED);
   });
 });
 
 test("R47 a recovery: in one act the password is set as R3 sets it, the code spent for good, every session of the role ended, the recovery recorded with role and instant and never the code; it answers {ok, role, remaining} and issues no session", async () => {
   const w = await world().group("ann");
-  const codes = w.c.recoveryCodesIssue({ by: "second" }).codes;
-  const s1 = (await w.c.login({ handle: "second", password: PASSWORD("second") })).token;
-  const s2 = (await w.c.login({ handle: "second", password: PASSWORD("second") })).token;
-  const annS = (await w.c.login({ handle: "ann", password: PASSWORD("ann") })).token;
-  const r = await w.c.recover({ handle: "second", code: codes[5].toLowerCase().replace(/-/g, " "), password: "recovered-pass-1" });
+  const issued = w.c.recoveryCodesIssue({ by: "second" });
+  if (!("codes" in issued)) return assert.fail("codes issued to second");
+  const code5 = issued.codes[5];
+  if (code5 === undefined) return assert.fail("ten codes issued");
+  const s1 = tokenOf(await w.c.login({ handle: "second", password: PASSWORD("second") }));
+  const s2 = tokenOf(await w.c.login({ handle: "second", password: PASSWORD("second") }));
+  const annS = tokenOf(await w.c.login({ handle: "ann", password: PASSWORD("ann") }));
+  const r = await w.c.recover({ handle: "second", code: code5.toLowerCase().replace(/-/g, " "), password: "recovered-pass-1" });
   assert.deepEqual(r, { ok: true, role: "member:second", remaining: 9 }, "case, spaces and dashes do not matter");
   assert.equal(w.rows(`SELECT * FROM sessions WHERE role='member:second'`).length, 0, "no session issued, every one ended");
   assert.deepEqual([w.c.session(s1), w.c.session(s2)], [null, null]);
-  assert.equal(w.c.session(annS).role, "member:ann", "another role's stands");
+  assert.equal(w.c.session(annS)?.role, "member:ann", "another role's stands");
   assert.equal((await w.c.login({ handle: "second", password: PASSWORD("second") })).ok, false);
   assert.equal((await w.c.login({ handle: "second", password: "recovered-pass-1" })).ok, true);
   const salt = w.row(`SELECT salt, hash FROM credentials WHERE role='member:second'`);
+  if (salt === null || typeof salt.hash !== "string") return assert.fail("second's credential row holds a hash");
   assert.match(salt.hash, /^[0-9a-f]{64}$/);
   assert.ok(!w.snapshot().includes("recovered-pass-1"), "the password is never kept");
-  assert.equal((await w.c.recover({ handle: "second", code: codes[5], password: "again-passphrase" })).reason, "RECOVERY_REFUSED",
+  assert.equal(reasonOf(await w.c.recover({ handle: "second", code: code5, password: "again-passphrase" })), "RECOVERY_REFUSED",
     "never accepted again");
   const rec = w.rows(`SELECT * FROM recoveries`);
   assert.deepEqual(rec.map((x) => Object.keys(x).sort()), [["at", "role", "seq"]]);
-  assert.equal(rec[0].role, "member:second");
-  assert.match(rec[0].at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
-  assert.ok(!JSON.stringify(rec).includes(codes[5].replace(/-/g, "")));
+  const [rec0] = rec;
+  if (rec0 === undefined || typeof rec0.at !== "string") return assert.fail("the recovery is recorded with its instant");
+  assert.equal(rec0.role, "member:second");
+  assert.match(rec0.at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+  assert.ok(!JSON.stringify(rec).includes(code5.replace(/-/g, "")));
   assert.equal(w.c.recoveryCodesState({ by: "second" }).remaining, 9);
   /* the founder recovers as `admin` */
-  const f = w.c.recoveryCodesIssue({ by: "admin" }).codes;
+  const fIssued = w.c.recoveryCodesIssue({ by: "admin" });
+  if (!("codes" in fIssued)) return assert.fail("codes issued to the founder");
+  const f = fIssued.codes;
   assert.deepEqual(await w.c.recover({ handle: FOUNDER_HANDLE, code: f[0], password: "founder-new-pass" }), { ok: true, role: "admin", remaining: 9 });
   assert.equal((await w.c.login({ handle: FOUNDER_HANDLE, password: "founder-new-pass" })).ok, true);
 });

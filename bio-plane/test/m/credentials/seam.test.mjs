@@ -8,8 +8,13 @@ import { credentialsOf, CREDENTIALS_EXEMPT_TABLES, CREDENTIALS_TABLES } from "..
 import { AI_ACCOUNTS_TABLES, AI_ACCOUNTS_PROJECT_TABLES, AI_ACCOUNTS_HISTORY_TABLE } from "../../../src/ai-accounts/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { listenerRefusals } from "../member-roster/fixtures.mjs";
+/** @import { TestBinding, TestRow } from './fixture.mjs' */
 
+/** @typedef {{rows: (q: string, ...a: TestBinding[]) => TestRow[]}} RowsOf a test world's reading of every row */
+
+/** @param {RowsOf} w @param {string} id */
 const sessionsOf = (w, id) => w.rows(`SELECT token_sha FROM sessions WHERE role=?`, `member:${id}`).length;
+/** @param {RowsOf} w @param {string} id */
 const keysOf = (w, id) => w.rows(`SELECT key_b64, status, status_by FROM signers WHERE member_id=? ORDER BY key_b64`, id);
 
 async function revocationWorld() {
@@ -24,7 +29,8 @@ async function revocationWorld() {
 
 test("R16 a revocation (membership R20) ends every session of the member and revokes every key registered to them, in the same act, named for its actor; no one else's", async () => {
   const w = await revocationWorld();
-  const annTok = (await w.c.login({ handle: "ann", password: PASSWORD("ann") })).token;
+  const annIn = await w.c.login({ handle: "ann", password: PASSWORD("ann") });
+  const annTok = "token" in annIn ? annIn.token : undefined;
   assert.equal(sessionsOf(w, "ann"), 3);
   const r = w.m.memberSet({ memberId: "ann", status: "revoked", by: "second" });
   assert.equal(r.ok, true);
@@ -49,8 +55,10 @@ test("R16 a carried administrator removal (membership R8) ends the target's sess
     assert.equal(p.reason, "CONSENSUS_REQUIRED");
     let e = null;
     for (const by of w.m.activeAdmins()) e = await w.m.adminEndorse({ memberId: id, by });
-    assert.equal(e.ok, true);
-    assert.equal((await w.m.enroll({ invite: e.invite, handle: id, password: PASSWORD(id) })).ok, true);
+    const endorsed = e;
+    assert.equal(endorsed?.ok, true);
+    if (endorsed === null || !("invite" in endorsed)) assert.fail("endorsed, with an invite");
+    assert.equal((await w.m.enroll({ invite: endorsed.invite, handle: id, password: PASSWORD(id) })).ok, true);
     await w.c.setPassword({ role: `member:${id}`, password: PASSWORD(id) });
   }
   assert.equal((await w.c.login({ handle: "fourth", password: PASSWORD("fourth") })).ok, true);
@@ -58,7 +66,7 @@ test("R16 a carried administrator removal (membership R8) ends the target's sess
   /* five administrators: three votes carry it; a vote short of it changes nothing here */
   assert.equal(w.m.adminRemove({ memberId: "fourth", by: "admin", reason: "r1" }).reason, "VOTES_SHORT");
   assert.equal(w.m.adminRemove({ memberId: "fourth", by: "second", reason: "r2" }).reason, "VOTES_SHORT");
-  assert.deepEqual([sessionsOf(w, "fourth"), keysOf(w, "fourth")[0].status], [1, "active"]);
+  assert.deepEqual([sessionsOf(w, "fourth"), keysOf(w, "fourth")[0]?.status], [1, "active"]);
   const carried = w.m.adminRemove({ memberId: "fourth", by: "third", reason: "r3" });
   assert.equal(carried.ok, true);
   assert.deepEqual([sessionsOf(w, "fourth"), keysOf(w, "fourth")], [0, [{ key_b64: "AAAAfourth", status: "revoked", status_by: "third" }]]);
@@ -107,10 +115,13 @@ test("R18 R30 every credentials table is declared exempt from purge, and a whole
   /* T35's tables: recovery codes and a recovery (R46, R47), a refused sign-in's window, tally, waiting place and key
      (R38, R44); (T48) the AI accounts' tables are ai-accounts' (its R28, R29), and a reference is set only so the
      grant is minted */
-  const codes = w.c.recoveryCodesIssue({ by: "second" }).codes;
+  const issued = w.c.recoveryCodesIssue({ by: "second" });
+  if (!("codes" in issued)) assert.fail("codes issued");
+  const codes = issued.codes;
   assert.equal((await w.c.recover({ handle: "second", code: codes[0], password: "recovered-passphrase", source: "fp-a" })).ok, true);
   assert.equal((await w.c.login({ handle: "nobody", password: "wrong-passphrase", source: "fp-b", country: "US" })).ok, false);
-  const sess = (await w.c.login({ handle: "second", password: "recovered-passphrase" })).token;
+  const signedIn = await w.c.login({ handle: "second", password: "recovered-passphrase" });
+  const sess = "token" in signedIn ? signedIn.token : undefined;
   assert.equal(typeof sess, "string");
   w.c.signerAdd({ keyB64: "AAAAsecond", memberId: "second", by: "admin" });
   w.c.aiCredentialMint({ tokenId: "t1", secretSha: "a".repeat(64), principalKind: "member", who: "second" });
@@ -118,7 +129,7 @@ test("R18 R30 every credentials table is declared exempt from purge, and a whole
   assert.equal((await w.c.keyedServiceSet({ service: "courtlistener", key: "cl-key", by: "second" })).ok, true);
   assert.equal((await w.c.aiGrantMint({ member: "second", by: "second", session: sess })).ok, true);
   assert.equal(w.c.passwordResetLinkMake({ member: "second", by: "admin" }).ok, true);   /* T47: R69's table */
-  const count = () => Object.fromEntries(CREDENTIALS_EXEMPT_TABLES.map((t) => [t, w.row(`SELECT COUNT(*) AS n FROM ${t}`).n]));
+  const count = () => Object.fromEntries(CREDENTIALS_EXEMPT_TABLES.map((t) => [t, w.row(`SELECT COUNT(*) AS n FROM ${t}`)?.n]));
   const before = count();
   assert.deepEqual(before, { credentials: 2, sessions: 1, bootstrap: 1, signers: 1, ai_credentials: 1,
     keyed_services: 1, ai_grants: 1, signin_window: 2, security_counts: 1, security_pending: 1, security_key: 1,
@@ -169,13 +180,19 @@ test("R16 R17 credentialsOf over a ctx reaches membership's own instance on that
 
 test("R20 start registers setPassword as membership's password setter (its R95): the setter sets the member's password as R3 does, once; a second registration is membership's refusal", async () => {
   /* membership's R95 as worded: one registration, held; a second refused by R81 */
+  /** @type {Array<(asked: {role: string, password: string}) => Promise<unknown>>} the setters registered */
   const held = [];
   const m = world().m;
   /* member-roster's published R81 answers: the real registered, declared and malformed refusals of the setter's slot */
   const refusals = listenerRefusals();
   const membership = {
-    onRevoked: (mod, fn) => m.onRevoked(mod, fn), registerClaimed: (mod, fn) => ({ ok: true, module: mod }),
+    /** @param {unknown} mod @param {unknown} fn */
+    onRevoked: (mod, fn) => m.onRevoked(mod, fn),
+    /** @param {unknown} mod @param {unknown} fn */
+    registerClaimed: (mod, fn) => ({ ok: true, module: mod }),
+    /** @param {unknown} id */
     memberFacts: (id) => m.memberFacts(id),
+    /** @param {(asked: {role: string, password: string}) => Promise<unknown>} fn the setter credentials registers */
     registerPasswordSetter(fn) {
       if (typeof fn !== "function") return refusals.malformed;
       if (held.length) return refusals.declared;
@@ -187,12 +204,16 @@ test("R20 start registers setPassword as membership's password setter (its R95):
   assert.equal(held.length, 1, "held once, from the first start");
   assert.equal(c.start().password, refusals.declared, "a second start is membership's refusal");
   /* the setter is R3's: a salted derived hash for the role, the password never stored, the answer {ok, role} */
-  const r = await held[0]({ role: "member:ann", password: "ann-passphrase-x" });
+  const setter = held[0];
+  if (setter === undefined) assert.fail("a setter held");
+  const r = await setter({ role: "member:ann", password: "ann-passphrase-x" });
   assert.deepEqual(r, { ok: true, role: "member:ann" });
   const row = w.row(`SELECT * FROM credentials WHERE role='member:ann'`);
-  assert.match(row.hash, /^[0-9a-f]{64}$/);
+  const hash = row?.hash;
+  if (typeof hash !== "string") assert.fail("a hash stored");
+  assert.match(hash, /^[0-9a-f]{64}$/);
   assert.doesNotMatch(JSON.stringify(row), /ann-passphrase-x/);
-  await held[0]({ role: "member:ann", password: "ann-passphrase-y" });
+  await setter({ role: "member:ann", password: "ann-passphrase-y" });
   assert.equal(w.rows(`SELECT role FROM credentials WHERE role='member:ann'`).length, 1, "replaced, never a second row");
   /* through the real membership, once its R95 exists: enrol sets the password in the one act, and the member signs in */
   const real = world();

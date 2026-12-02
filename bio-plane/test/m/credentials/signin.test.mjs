@@ -5,13 +5,14 @@ import assert from "node:assert/strict";
 import { world, PASSWORD, FOUNDER_PASSWORD, sha, FOUNDER_HANDLE } from "./fixture.mjs";
 import { Credentials } from "../../../src/credentials/index.mjs";
 import { Membership } from "../../../src/membership/index.mjs";
+/** @import { JsonValue } from '../../../src/credentials/index.mjs' */
 
 test("R1 claim sets the founder's password once; too short refused; a replaced bootstrap credential re-arms", async () => {
   const w = world();
   assert.deepEqual(await w.c.claim({ password: "short", handle: FOUNDER_HANDLE, tokenFp: "fp-1" }), { ok: false, reason: "PASSWORD_TOO_SHORT", minimum: 12 });
   assert.equal((await w.c.claim({ password: "x".repeat(11), handle: FOUNDER_HANDLE, tokenFp: "fp-1" })).reason, "PASSWORD_TOO_SHORT");
   assert.equal((await w.c.claim({ tokenFp: "fp-1" })).reason, "PASSWORD_TOO_SHORT");
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM credentials`).n, 0);
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM credentials`)?.n, 0);
   const ok = await w.c.claim({ password: "x".repeat(12), handle: FOUNDER_HANDLE, tokenFp: "fp-1" });
   assert.deepEqual([ok.ok, ok.role], [true, "admin"]);
   assert.match(ok.consumedAt, /^\d{4}-\d\d-\d\dT/);
@@ -51,9 +52,11 @@ test("R3 setPassword stores a salted derived hash, replacing any earlier one, ne
   await w.c.setPassword({ role: "member:xena", password: "second-password-2" });
   const b = w.row(`SELECT * FROM credentials WHERE role='member:xena'`);
   assert.equal(w.rows(`SELECT role FROM credentials`).length, before, "replaced, never a second row");
-  assert.notEqual(a.salt, b.salt);
-  assert.notEqual(a.hash, b.hash);
-  assert.match(b.hash, /^[0-9a-f]{64}$/);
+  assert.notEqual(a?.salt, b?.salt);
+  assert.notEqual(a?.hash, b?.hash);
+  const hash = b?.hash;
+  if (typeof hash !== "string") assert.fail("a hash stored");
+  assert.match(hash, /^[0-9a-f]{64}$/);
   assert.doesNotMatch(JSON.stringify(w.rows(`SELECT * FROM credentials`)), /password/);
   assert.equal((await w.c.login({ handle: "xena", password: "first-password-1" })).ok, false);
   assert.equal((await w.c.login({ handle: "xena", password: "second-password-2" })).ok, true);
@@ -63,10 +66,11 @@ test("R4 login: one refusal for every failing case, same detail, same cost; succ
   const w = await world().group("ann", "bob", "dee");
   const ok = await w.c.login({ handle: "ann", password: PASSWORD("ann"), ttlSeconds: 60 });
   assert.deepEqual(Object.keys(ok).sort(), ["device", "expires", "ok", "role", "token"]);   /* (T47) R65's device */
+  if (!("token" in ok)) assert.fail("signed in");
   assert.deepEqual([ok.ok, ok.role], [true, "member:ann"]);
   assert.match(ok.token, /^[0-9a-f]{64}$/);
   assert.ok(ok.expires > Date.now() && ok.expires <= Date.now() + 60_000);
-  assert.equal(w.row(`SELECT role FROM sessions WHERE token_sha=?`, sha(ok.token)).role, "member:ann");
+  assert.equal(w.row(`SELECT role FROM sessions WHERE token_sha=?`, sha(ok.token))?.role, "member:ann");
   assert.equal((await w.c.login({ handle: FOUNDER_HANDLE, password: FOUNDER_PASSWORD })).ok, true);
   w.m.memberSet({ memberId: "bob", status: "revoked", by: "admin" });
   /* an invited member who never enrolled, with a password set for the role: inactive, refused */
@@ -78,6 +82,7 @@ test("R4 login: one refusal for every failing case, same detail, same cost; succ
   /* each from its own source, so R38's window (its own test) does not pause them */
   let n = 0;
   const src = () => `fp-${n++}`;
+  /** @type {Array<{handle: string, password?: string}>} */
   const cases = [
     { handle: "nobody", password: "whatever-password" },          // no credential
     { handle: "bob", password: PASSWORD("bob") },                    // revoked member, right password
@@ -90,16 +95,28 @@ test("R4 login: one refusal for every failing case, same detail, same cost; succ
     { handle: "ann" },                                                 // no password
   ];
   const answers = [];
-  for (const c of cases) answers.push(await w.c.login({ ...c, source: src() }));
+  for (const c of cases) answers.push(await w.c.login({ handle: c.handle, password: c.password, source: src() }));
   for (const a of answers)
     assert.deepEqual(a, { ok: false, reason: "SIGN_IN_REFUSED", detail: Credentials.LOGIN_REFUSAL_DETAIL.SIGN_IN_REFUSED });
   /* a refusal issues no session and writes nothing but its counts (R38's window, R44's tally) */
   const COUNTS = ["signin_window", "security_counts", "security_pending", "security_key", "sqlite_sequence"];
-  const unCounted = (snap) => JSON.stringify(JSON.parse(snap).filter(([t]) => !COUNTS.includes(t)));
+  /** @param {string} snap a snapshot of the test world's tables, as its `snapshot` writes them: a list of `[name, rows]` */
+  const unCounted = (snap) => {
+    const tables = /** @type {JsonValue} */ (JSON.parse(snap));
+    if (!Array.isArray(tables)) assert.fail("a snapshot is a list");
+    return JSON.stringify(tables.filter((entry) => {
+      const t = Array.isArray(entry) ? entry[0] : undefined;
+      return !(typeof t === "string" && COUNTS.includes(t));
+    }));
+  };
   assert.equal(unCounted(w.snapshot()), unCounted(before), "a refusal issues no session and writes nothing else");
-  assert.equal(w.row(`SELECT SUM(count) AS n FROM security_counts WHERE kind='signin'`).n, cases.length);
+  assert.equal(w.row(`SELECT SUM(count) AS n FROM security_counts WHERE kind='signin'`)?.n, cases.length);
   /* the same cost: every refusal derives a PBKDF2 key, so none answers in a fraction of the others' time */
-  const time = async (c) => { const t0 = performance.now(); await w.c.login({ ...c, source: src() }); return performance.now() - t0; };
+  /** @param {{handle: string, password?: string}} c */
+  const time = async (c) => {
+    const t0 = performance.now(); await w.c.login({ handle: c.handle, password: c.password, source: src() }); return performance.now() - t0;
+  };
+  /** @type {number[]} */
   const t = [];
   for (const c of cases) t.push(await time(c));
   assert.ok(Math.min(...t) > Math.max(...t) / 5, `refusal times differ too much: ${t.map((x) => x.toFixed(1))}`);
@@ -112,12 +129,16 @@ test("R4 login sweeps expired sessions as it issues one", async () => {
   const w = await world().group("ann");
   w.sql.exec(`INSERT INTO sessions (token_sha, role, expires, created) VALUES (?, 'member:ann', ?, 'x')`, sha("stale"), Date.now() - 1);
   assert.equal((await w.c.login({ handle: "ann", password: PASSWORD("ann") })).ok, true);
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM sessions WHERE token_sha=?`, sha("stale")).n, 0);
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM sessions WHERE token_sha=?`, sha("stale"))?.n, 0);
 });
 
 test("R5 session resolves rights at each call through membership's sessionRights: founder, administrator, member, revoked, unknown, expired", async () => {
   const w = await world().group("ann");
-  const tok = async (handle, password) => (await w.c.login({ handle, password })).token;
+  /** @param {string} handle @param {string} password */
+  const tok = async (handle, password) => {
+    const r = await w.c.login({ handle, password });
+    return "token" in r ? r.token : undefined;
+  };
   assert.equal(w.c.session(null), null);
   assert.equal(w.c.session(""), null);
   assert.equal(w.c.session("no-such-token"), null);
@@ -126,32 +147,38 @@ test("R5 session resolves rights at each call through membership's sessionRights
   assert.deepEqual({ ...f, expires: 0 }, { role: "admin", expires: 0, capabilities: [...Membership.CAPABILITIES],
     administer: true, member: "admin", handle: FOUNDER_HANDLE, rootOfTrust: true, device: "shared", locked: false, reauthUntil: null });
   /* (T47) beside membership's R92, R65's device and lock and R66's window */
-  const own = ({ device, locked, reauthUntil, ...rest }) => rest;
+  /** @param {{device?: unknown, locked?: unknown, reauthUntil?: unknown} | null} session a session's answer */
+  const own = (session) => {
+    if (session === null) assert.fail("a session");
+    const { device, locked, reauthUntil, ...rest } = session;
+    return rest;
+  };
   assert.deepEqual({ ...own(f), role: undefined, expires: undefined },
     { role: undefined, expires: undefined, ...w.m.sessionRights("admin") }, "exactly membership's R92");
   const sTok = await tok("second", PASSWORD("second"));
   const s = w.c.session(sTok);
-  assert.deepEqual([s.capabilities, s.administer, s.member, s.handle, s.rootOfTrust],
+  assert.deepEqual([s?.capabilities, s?.administer, s?.member, s?.handle, s?.rootOfTrust],
     [[...Membership.CAPABILITIES], true, "second", "second", false]);
   const aTok = await tok("ann", PASSWORD("ann"));
-  assert.deepEqual(w.c.session(aTok).capabilities, ["contribute"]);
+  assert.deepEqual(w.c.session(aTok)?.capabilities, ["contribute"]);
   w.m.memberCaps({ memberId: "ann", capabilities: ["contribute", "publish"], by: "admin" });
-  assert.deepEqual(w.c.session(aTok).capabilities, ["contribute", "publish"], "a change takes effect at the next call");
-  assert.equal(w.c.session(aTok).administer, false);
+  assert.deepEqual(w.c.session(aTok)?.capabilities, ["contribute", "publish"], "a change takes effect at the next call");
+  assert.equal(w.c.session(aTok)?.administer, false);
   for (const t of [fTok, sTok, aTok]) {
     const r = w.c.session(t);
+    if (r === null) assert.fail("a session");
     assert.deepEqual({ ...own(r), role: undefined, expires: undefined },
       { role: undefined, expires: undefined, ...w.m.sessionRights(r.role) }, r.role);
   }
   /* an inactive member holds none (the row flipped without the session delete: the race R5 covers) */
   w.sql.exec(`UPDATE members SET status='revoked' WHERE member_id='ann'`);
   const r = w.c.session(aTok);
-  assert.deepEqual([r.role, r.capabilities, r.administer, r.rootOfTrust], ["member:ann", [], false, false]);
+  assert.deepEqual([r?.role, r?.capabilities, r?.administer, r?.rootOfTrust], ["member:ann", [], false, false]);
   /* an unrecognised role holds none */
   w.sql.exec(`INSERT INTO sessions (token_sha, role, expires, created, last_active) VALUES (?, 'class:probe', ?, 'x', ?)`, sha("odd"), Date.now() + 1e6, Date.now());
-  assert.deepEqual([w.c.session("odd").capabilities, w.c.session("odd").administer], [[], false]);
+  assert.deepEqual([w.c.session("odd")?.capabilities, w.c.session("odd")?.administer], [[], false]);
   /* expired: null, and the row is removed */
   w.sql.exec(`INSERT INTO sessions (token_sha, role, expires, created) VALUES (?, 'admin', ?, 'x')`, sha("old"), Date.now() - 1);
   assert.equal(w.c.session("old"), null);
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM sessions WHERE token_sha=?`, sha("old")).n, 0);
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM sessions WHERE token_sha=?`, sha("old"))?.n, 0);
 });

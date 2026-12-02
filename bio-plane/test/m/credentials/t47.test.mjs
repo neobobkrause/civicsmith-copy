@@ -9,11 +9,17 @@ import { ACCOUNT_CHECKS, AI_CREDENTIAL_CHECKS, AI_RUN_WRITES, AI_RUN_CREDENTIAL_
 import { MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 
 const WORDS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
+/** @param {string} key */
 const word = (key) => {
+  /** @type {string[]} */
   const found = [];
+  /** @param {unknown} v */
   const walk = (v) => {
     if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === "object") { if (v.key === key && typeof v.en === "string") found.push(v.en); Object.values(v).forEach(walk); }
+    else if (v && typeof v === "object") {
+      if ("key" in v && v.key === key && "en" in v && typeof v.en === "string") found.push(v.en);
+      Object.values(v).forEach(walk);
+    }
   };
   walk(WORDS);
   assert.equal(found.length, 1, `words.json holds ${key} once`);
@@ -22,6 +28,7 @@ const word = (key) => {
 const DUE_KEYS = ["check", "code", "detail", "member", "ok", "reason", "translation"];
 
 /* Date.now moved for the length of `fn`. */
+/** @template T @param {number} ms @param {() => T | Promise<T>} fn @returns {Promise<T>} */
 const at = async (ms, fn) => { const real = Date.now; Date.now = () => ms; try { return await fn(); } finally { Date.now = real; } };
 
 test("R63 aiRunCredentialMint: in-plane, member-scoped, its run on its row, its writes AI_RUN_WRITES only, expiring under a day, answered once (only its token's SHA-256 kept); refused in order ACCOUNT_MEMBER_NOT_ACTIVE, AI_RUN_CREDENTIAL_MALFORMED (C-29.41), AI_KEPT_AWAY, each minting nothing", async () => {
@@ -63,28 +70,38 @@ test("R63 aiRunCredentialMint: in-plane, member-scoped, its run on its row, its 
   assert.deepEqual([ok.ok, ok.run, ok.writes, ok.expiresAt], [true, "RUN-1", ["airuntick", "suggest", "airunclose"], expiresAt]);
   assert.match(ok.token, /^aik-[0-9a-f]{64}$/, "the shape the gate reads");
   const stored = w.row(`SELECT * FROM ai_credentials WHERE token_id=?`, ok.tokenId);
+  if (stored === null) assert.fail("stored");
   assert.deepEqual([stored.secret_sha, stored.principal_kind, stored.principal, stored.minted_by, stored.run, stored.confined_to],
     [sha(ok.token), "member", "member:ann", "ann", "RUN-1", null]);
   assert.ok(!w.snapshot().includes(ok.token.slice(4)), "the token is stored nowhere");
   /* the gate's lookup and the list answer its run, writes and expiry */
   const look = await at(t0, () => w.c.aiCredentialLook({ secretSha: sha(ok.token) }));   /* at the mint's instant */
+  if (look.credential === null) assert.fail("found");
   assert.deepEqual([look.found, look.credential.run, look.credential.writes, look.credential.expiresAt, look.credential.expired,
                     look.credential.revoked, look.credential.principal, look.credential.principalKind],
     [true, "RUN-1", ["airuntick", "suggest", "airunclose"], expiresAt, false, false, "member:ann", "member"]);
   assert.equal(JSON.stringify(look).includes(ok.token), false);
-  assert.equal(w.c.aiCredentials({}).credentials.find((x) => x.tokenId === ok.tokenId).run, "RUN-1");
+  const listed = w.c.aiCredentials({}).credentials.find((x) => x.tokenId === ok.tokenId);
+  if (listed === undefined) assert.fail("listed");
+  assert.equal(listed.run, "RUN-1");
   /* it expires, never renewed */
   await at(t0 + AI_RUN_CREDENTIAL_TTL_SECONDS * 1000 - 1000, () =>
-    assert.equal(w.c.aiCredentialLook({ secretSha: sha(ok.token) }).credential.expired, false));
+    assert.equal(w.c.aiCredentialLook({ secretSha: sha(ok.token) }).credential?.expired, false));
   await at(t0 + AI_RUN_CREDENTIAL_TTL_SECONDS * 1000, () =>
-    assert.equal(w.c.aiCredentialLook({ secretSha: sha(ok.token) }).credential.expired, true));
+    assert.equal(w.c.aiCredentialLook({ secretSha: sha(ok.token) }).credential?.expired, true));
   /* in-plane only */
   assert.ok(!Object.keys(w.ops()).some((r) => /^airun|runcredential/.test(r)), "no route reaches R63");
 });
 
 test("R63 revocation: the next segment's mint revokes every earlier credential of its run, at most one live per run; aiRunCredentialsEnd at the run's end; the member's revocation (R16) and her sign-in's disconnection (R43); nothing else changed", async () => {
   const w = await world().group("ann", "cy");
-  const live = (t) => !w.c.aiCredentialLook({ secretSha: sha(t.token) }).credential.revoked;
+  /** @param {{token: string}} t a run credential's answer */
+  const live = (t) => {
+    const c = w.c.aiCredentialLook({ secretSha: sha(t.token) }).credential;
+    if (c === null) assert.fail("found");
+    return !c.revoked;
+  };
+  /** @param {string} member @param {string} run */
   const mint = (member, run) => w.c.aiRunCredentialMint({ member, run, writes: ["airuntick"] });
   const own = w.c.aiCredentialMint({ who: "ann", tokenId: "ann-own", secretSha: "a".repeat(64), principalKind: "member" });
   assert.equal(own.ok, true);
@@ -108,10 +125,10 @@ test("R63 revocation: the next segment's mint revokes every earlier credential o
   const b2 = mint("ann", "RUN-B");
   assert.deepEqual(w.c.subscriptionDisconnect({ member: "ann", by: "ann" }), { ok: true, disconnected: true });
   assert.deepEqual([live(b2), live(c1)], [false, true]);
-  assert.equal(w.c.aiCredentialLook({ secretSha: "a".repeat(64) }).credential.revoked, false, "her own R12 credential is not touched");
+  assert.equal(w.c.aiCredentialLook({ secretSha: "a".repeat(64) }).credential?.revoked, false, "her own R12 credential is not touched");
   /* the member's revocation (R16) */
   const c2 = mint("cy", "RUN-D");
   w.m.memberSet({ memberId: "cy", status: "revoked", by: "admin" });
   assert.deepEqual([live(c1), live(c2)], [false, false]);
-  assert.equal(w.c.aiCredentialLook({ secretSha: "a".repeat(64) }).credential.revoked, false, "another member's untouched");
+  assert.equal(w.c.aiCredentialLook({ secretSha: "a".repeat(64) }).credential?.revoked, false, "another member's untouched");
 });

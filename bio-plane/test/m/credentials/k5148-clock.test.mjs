@@ -35,7 +35,7 @@ test("R65 a sign-in in a pinned world stamps the session's last_active with the 
   const url = new URL("http://x/?source=s&country=GB");
   const l = await credentialsOps(w.c, url, { handle: "ann", password: PASSWORD("ann") }, { BIO_NOW_MS: PINNED }).login();
   assert.equal(l.ok, true);
-  assert.equal(Number(w.row("SELECT last_active FROM sessions").last_active), PINNED);
+  assert.equal(Number(w.row("SELECT last_active FROM sessions")?.last_active), PINNED);
 });
 
 test("R1 R2 an instance handed a pinned clock records that instant as consumedAt, with no environment at the door", async () => {

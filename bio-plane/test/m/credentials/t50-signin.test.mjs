@@ -4,7 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world } from "./fixture.mjs";
 import { sha } from "./fixture.mjs";
+/** @import { Credentials } from '../../../src/credentials/index.mjs' */
 
+/** @param {{c: Credentials}} w @param {string} token */
 const look = (w, token) => w.c.aiCredentialLook({ secretSha: sha(token) }).credential;
 
 test("R73 a sign-in dropped on Anthropic's refusal (ai-accounts R26) revokes the member's run credentials, inside the act; control: a refusal for a member with no held sign-in revokes no one's, and another member's run credential stays", async () => {
@@ -18,9 +20,9 @@ test("R73 a sign-in dropped on Anthropic's refusal (ai-accounts R26) revokes the
   assert.equal(own.ok, true);
   /* control: cy holds no sign-in; her refusal drops nothing and tells no listener */
   w.c.subscriptionTokenRefused({ member: "cy" });
-  assert.deepEqual([look(w, a.token).revoked, look(w, b.token).revoked, look(w, c.token).revoked], [false, false, false]);
+  assert.deepEqual([look(w, a.token)?.revoked, look(w, b.token)?.revoked, look(w, c.token)?.revoked], [false, false, false]);
   w.c.subscriptionTokenRefused({ member: "ann" });
-  assert.deepEqual([look(w, a.token).revoked, look(w, a.token).revokedBy], [true, null], "revoked in the act, no actor");
-  assert.equal(look(w, b.token).revoked, false, "control: bob's");
-  assert.equal(w.c.aiCredentialLook({ secretSha: "d".repeat(64) }).credential.revoked, false, "control: her R12 credential");
+  assert.deepEqual([look(w, a.token)?.revoked, look(w, a.token)?.revokedBy], [true, null], "revoked in the act, no actor");
+  assert.equal(look(w, b.token)?.revoked, false, "control: bob's");
+  assert.equal(w.c.aiCredentialLook({ secretSha: "d".repeat(64) }).credential?.revoked, false, "control: her R12 credential");
 });
