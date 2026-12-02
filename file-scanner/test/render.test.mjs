@@ -10,8 +10,9 @@ import { SAFE_VIEW_DPI, SAFE_VIEW_PAGES_MAX, SAFE_VIEW_BYTES_MAX, RENDER_TIME_MS
 import { makePdf, content } from '../../pdf-worker/test/make-pdf.mjs';
 import { memoryBucket, putCapture, putDerived, rendererImage, depsWith, post, enc, sha, rendererPresent } from './helpers.mjs';
 /** @import { Deps, RequestBody, Answer, ContainerInit } from '../src/store.mjs' */
+/** @import { MemoryBucket } from './helpers.mjs' */
 
-/** @typedef {{ objects: Map<string, Uint8Array>, calls: [string, string][] }} TestBucket the in-memory bucket, as these tests read it: its objects and its recorded calls */
+/** @typedef {MemoryBucket} TestBucket the in-memory bucket: a Bucket, with its objects and its recorded calls */
 /** @typedef {{ ok: boolean, code: string, class?: string, message: string }} Refusal the member's refusal, as these tests read it; `message` is read only where a test expects one */
 
 const skip = !rendererPresent && 'LibreOffice and Poppler are not installed';

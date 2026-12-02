@@ -135,7 +135,7 @@ test('R7 the Worker holds the renderer\'s answer to SAFE_VIEW_BYTES_MAX: an answ
   /** @param {number} chunks @returns {ReadableStream<Uint8Array>} */
   const stream = (chunks) => new ReadableStream({ pull(c) { if (!chunks--) return c.close(); c.enqueue(new Uint8Array(1 << 20)); } });
   /** @param {{ [name: string]: string }} headers @param {number} chunks @returns {Deps} */
-  const answer = (headers, chunks) => depsWith({ bucket, renderer: /** @param {string} path @param {ContainerInit} init */ async (path, init) => { await new Response(init.body).arrayBuffer(); return new Response(stream(chunks), { status: 200, headers: { 'content-type': 'application/pdf', ...headers } }); } });
+  const answer = (headers, chunks) => depsWith({ bucket, renderer: /** @param {string} path @param {ContainerInit} [init] */ async (path, init) => { assert.ok(init); await new Response(init.body).arrayBuffer(); return new Response(stream(chunks), { status: 200, headers: { 'content-type': 'application/pdf', ...headers } }); } });
   const declared = await call(answer({ 'content-length': String(SAFE_VIEW_BYTES_MAX + 1) }, 1), { store: 'bio', target: pdf, route: 'pdf' });
   assert.deepEqual([declared.status, /** @type {Refusal} the member's own answer */ (await declared.json()).class], [500, 'final']);
   const over = await call(answer({}, SAFE_VIEW_BYTES_MAX / (1 << 20) + 1), { store: 'bio', target: pdf, route: 'pdf' });
@@ -148,8 +148,12 @@ test('R7 the Worker holds the renderer\'s answer to SAFE_VIEW_BYTES_MAX: an answ
 test('R7 R16 the image refuses a render without its figures, and a render asks for the cap the table sets', { skip }, async () => {
   const image = await rendererImage();
   const r = await image.fetch('/render?route=pdf', { method: 'POST', body: textPdf(1) });
-  assert.deepEqual([r.status, (await r.json()).code], [400, 'LIMITS_MISSING']);
+  const whole = await r.json();
+  assert.ok(typeof whole === 'object' && whole !== null && 'code' in whole);
+  assert.deepEqual([r.status, whole.code], [400, 'LIMITS_MISSING']);
   const part = await image.fetch('/render?route=pdf&dpi=150&max=500&bytes=100&ms=1000', { method: 'POST', body: textPdf(1) });
-  assert.deepEqual([part.status, (await part.json()).code], [400, 'LIMITS_MISSING']);
+  const partial = await part.json();
+  assert.ok(typeof partial === 'object' && partial !== null && 'code' in partial);
+  assert.deepEqual([part.status, partial.code], [400, 'LIMITS_MISSING']);
   assert.equal(SAFE_VIEW_PAGES_MAX, 500);
 });

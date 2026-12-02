@@ -45,7 +45,9 @@ test('R19 validateDescriptor: ok for a whole descriptor; DESCRIPTOR_MALFORMED na
     assert.deepEqual(validateDescriptor(d), { ok: false, code: 'DESCRIPTOR_MALFORMED', field }, field);
   }
   for (const v of [null, undefined, 3, 'x', [], new Proxy({}, { get() { throw new Error('boom'); }, ownKeys() { throw new Error('boom'); } })]) {
-    assert.equal(validateDescriptor(v).code, 'DESCRIPTOR_MALFORMED');
+    const r = validateDescriptor(v);
+    assert.ok(!r.ok);
+    assert.equal(r.code, 'DESCRIPTOR_MALFORMED');
   }
   const frozen = Object.freeze(good());
   validateDescriptor(frozen);

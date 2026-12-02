@@ -48,6 +48,7 @@ test('R7 G136b the converter is asked for the cap and one page more, and the pag
   const more = await render(`PAGES:${MAX + 1}`);
   assert.deepEqual([more.r.headers.get('x-pages'), more.r.headers.get('x-truncated')], [String(MAX), 'true'], 'one page more is cut to the cap');
   assert.ok(Number(more.r.headers.get('x-source-pages')) > MAX);
+  assert.ok(more.body instanceof Uint8Array);
   assert.equal(pagesIn(more.body), MAX);
   for (const x of [less, exact, more]) {
     assert.equal(x.made.length, 1, 'one conversion: no second look at the document');
@@ -61,9 +62,12 @@ const made = (...xs) => xs.map((x) => x.made[0].pages);
 test('R7 G136b a converter that ignores the range and makes every page still yields the cap, truncated, the source said longer', { skip }, async () => {
   const all = await render(`PAGES:${MAX + 9};IGNORE_RANGE`);
   assert.deepEqual([all.r.headers.get('x-pages'), all.r.headers.get('x-truncated')], [String(MAX), 'true']);
+  assert.ok(all.body instanceof Uint8Array);
   assert.equal(pagesIn(all.body), MAX);
   assert.equal(Number(all.r.headers.get('x-source-pages')), MAX + 9, 'it made them all, so the count is known');
   const bare = await render('PAGES:0');
   assert.equal(bare.r.status, 422);
-  assert.equal(bare.body.code, 'NOT_RENDERABLE');
+  const refusal = bare.body;
+  assert.ok(typeof refusal === 'object' && refusal !== null && 'code' in refusal);
+  assert.equal(refusal.code, 'NOT_RENDERABLE');
 });

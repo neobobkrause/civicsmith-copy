@@ -32,7 +32,8 @@ async function scanning(bucket = memoryBucket()) {
 }
 
 test('R1 the request checks come before any read: store, batch size, bucket', async () => {
-  const deps = depsWith();
+  const bucket = memoryBucket();
+  const deps = depsWith({ bucket });
   const t = { capture_sha: 'a'.repeat(64), parts: null };
   assert.deepEqual((await call(deps, { store: 'elsewhere', targets: [t] })), { status: 400, body: { ok: false, code: 'NAMESPACE_UNKNOWN' } });
   assert.deepEqual((await call(deps, { targets: [t] })).body.code, 'NAMESPACE_UNKNOWN');
@@ -40,7 +41,7 @@ test('R1 the request checks come before any read: store, batch size, bucket', as
     assert.deepEqual(await call(deps, { store: 'bio', targets }), { status: 400, body: { ok: false, code: 'BAD_BATCH' } });
   }
   assert.deepEqual(await call(depsWith({ bucket: null }), { store: 'scratch', targets: [t] }), { status: 503, body: { ok: false, code: 'R2_NOT_CONFIGURED' } });
-  assert.deepEqual(deps.bucket.calls, [], 'nothing was read for a refused request');
+  assert.deepEqual(bucket.calls, [], 'nothing was read for a refused request');
 });
 
 test('R1 a malformed target is answered not_scanned BAD_TARGET and the batch goes on', { skip }, async () => {

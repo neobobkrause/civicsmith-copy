@@ -2,6 +2,7 @@
 // §2; the fields those marked unconfirmed are the adapters' stated assumptions). Each stub checks the call's own
 // authentication, answers as the vendor would, and keeps what it was sent in `net.seen` (HTTP) or `sockets.seen` (TCP)
 // for the tests to search. `state` steers the private mode (`confirm`, `refuse`, `contradict`) and a sandbox's progress.
+import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { recordingNet, enc, EICAR } from './helpers.mjs';
 /** @import { NetRecord, NetRoutes, RecordingNet } from './helpers.mjs' */
@@ -113,8 +114,12 @@ export function vendorNet(state = {}) {
   const st = state;
   st.mode ??= 'confirm';
   st.sandbox ??= 'done';
-  /** @type {Map<string, Uint8Array | MdStored>} */
+  /** @type {Map<string, Uint8Array>} */
   const stored = new Map([]);
+  /** @type {Map<string, MdStored>} */
+  const mdStored = new Map([]);
+  /** @param {string} key @returns {Uint8Array} the bytes a stub took under `key` */
+  const kept = (key) => { const b = stored.get(key); assert.ok(b, `no bytes kept under ${key}`); return b; };
   /** @param {NetRecord} rec @param {string} token @returns {boolean} */
   const bearer = (rec, token) => rec.headers.authorization === `Bearer ${token}`;
   /** @param {string} base @returns {(rec: NetRecord) => Answer} */
@@ -123,11 +128,12 @@ export function vendorNet(state = {}) {
     if (!rec.headers.apikey || !rec.headers.apikey.startsWith('SENTINEL-')) return deny();
     if (p === '/apikey/') return j(st.mode === 'refuse' ? { paid_mode: false } : { paid_mode: true, private_scanning: true });
     if (p === '/file' && rec.method === 'POST') {
-      stored.set('md1', { bytes: rec.bytes, rule: rec.headers.rule });
+      mdStored.set('md1', { bytes: rec.bytes, rule: rec.headers.rule });
       return j({ data_id: 'md1', ...(st.mode === 'contradict' ? { sample_sharing: 1 } : {}) });
     }
     if (p === '/file/md1') {
-      const f = stored.get('md1');
+      const f = mdStored.get('md1');
+      assert.ok(f, 'no file kept under md1');
       const bad = infected(f.bytes);
       /** @type {MdFile} */
       const out = { scan_results: { progress_percentage: 100, scan_details: {
@@ -159,8 +165,7 @@ export function vendorNet(state = {}) {
       if (!bearer(rec, 'azure-token')) return deny();
       if (rec.method === 'PUT') { stored.set(rec.path, rec.bytes); return new Response(null, { status: 201 }); }
       if (rec.method === 'DELETE') { stored.delete(rec.path); return new Response(null, { status: 202 }); }
-      const b = stored.get(rec.path);
-      const value = infected(b) ? 'Malicious' : 'No threats found';
+      const value = infected(kept(rec.path)) ? 'Malicious' : 'No threats found';
       return xml(`<?xml version="1.0"?><Tags><TagSet><Tag><Key>Malware Scanning scan result</Key><Value>${value}</Value></Tag></TagSet></Tags>`);
     },
     'api.labs.sophos.com': (rec) => (rec.headers.authorization === `Basic ${btoa('SENTINEL-intelix-client_id:SENTINEL-intelix-client_secret')}` ? j({ access_token: 'intelix-token' }) : deny()),
@@ -169,7 +174,7 @@ export function vendorNet(state = {}) {
       if (rec.path === '/analysis/file/static/v1') return j({ jobId: 's1', jobStatus: 'SUCCESS', report: { score: infected(rec.bytes) ? 5 : 100, malwareName: infected(rec.bytes) ? 'EICAR-AV-Test' : undefined } });
       if (rec.path === '/analysis/file/dynamic/v1') { stored.set('d1', rec.bytes); return j({ jobId: 'd1', jobStatus: 'IN_PROGRESS' }, 202); }
       if (rec.path === '/analysis/file/dynamic/v1/reports/d1') {
-        return sandboxDone() ? j({ jobStatus: 'SUCCESS', report: { score: infected(stored.get('d1')) ? 3 : 25, sha256: 'ab'.repeat(32) } }) : j({ jobStatus: 'IN_PROGRESS' });
+        return sandboxDone() ? j({ jobStatus: 'SUCCESS', report: { score: infected(kept('d1')) ? 3 : 25, sha256: 'ab'.repeat(32) } }) : j({ jobStatus: 'IN_PROGRESS' });
       }
       return j({}, 404);
     },
@@ -186,7 +191,7 @@ export function vendorNet(state = {}) {
       if (rec.path === '/api/v2/submission/new') { stored.set('joe', rec.bytes); return j({ data: { submission_id: 'joe-1', ...(st.mode === 'contradict' ? { public: true } : {}) } }); }
       if (rec.path === '/api/v2/submission/info') {
         if (!sandboxDone()) return j({ data: { status: 'running' } });
-        const bad = infected(stored.get('joe'));
+        const bad = infected(kept('joe'));
         return j({ data: { status: 'finished', most_relevant_analysis: { detection: bad ? 'malicious' : 'clean', classification: bad ? 'EICAR test file' : '' }, analyses: [{ sha256: 'cd'.repeat(32) }] } });
       }
       return j({}, 404);
@@ -196,7 +201,7 @@ export function vendorNet(state = {}) {
       if (rec.path === '/rest/sample/submit') { stored.set('vm', rec.bytes); return j({ data: { submissions: [{ submission_id: 11 }], samples: [{ sample_id: 22 }] } }); }
       if (rec.path === '/rest/submission/11') return j({ data: { submission_finished: sandboxDone() } });
       if (rec.path === '/rest/sample/22') {
-        const bad = infected(stored.get('vm'));
+        const bad = infected(kept('vm'));
         return j({ data: { sample_verdict: bad ? 'malicious' : 'clean', sample_threat_names: bad ? ['EICAR'] : [], sample_sha256hash: 'ef'.repeat(32) } });
       }
       return j({}, 404);
@@ -212,7 +217,7 @@ export function vendorNet(state = {}) {
       if (rec.path === '/falconx/entities/submissions/v1' && rec.method === 'POST') return j({ resources: [{ id: 'fx-1' }] });
       if (rec.path === '/falconx/entities/submissions/v1') return j({ resources: [{ state: sandboxDone() ? 'success' : 'running' }] });
       if (rec.path === '/falconx/entities/report-summaries/v1') {
-        const bad = infected(stored.get('fx'));
+        const bad = infected(kept('fx'));
         return j({ resources: [{ verdict: bad ? 'malicious' : 'no specific threat', sandbox: [{ classification: bad ? ['EICAR'] : [], sha256: '12'.repeat(32) }] }] });
       }
       return j({}, 404);
@@ -220,7 +225,7 @@ export function vendorNet(state = {}) {
     'eu.wildfire.paloaltonetworks.com': (rec) => {
       if (!has(rec.bytes, 'SENTINEL-wildfire-api_key')) return deny();
       if (rec.path === '/publicapi/submit/file') { stored.set('wf', rec.bytes); return xml(`<wildfire><upload-file-info><sha256>${'34'.repeat(32)}</sha256></upload-file-info></wildfire>`); }
-      if (rec.path === '/publicapi/get/verdict') return xml(`<wildfire><get-verdict-info><verdict>${sandboxDone() ? (infected(stored.get('wf')) ? 1 : 0) : -100}</verdict></get-verdict-info></wildfire>`);
+      if (rec.path === '/publicapi/get/verdict') return xml(`<wildfire><get-verdict-info><verdict>${sandboxDone() ? (infected(kept('wf')) ? 1 : 0) : -100}</verdict></get-verdict-info></wildfire>`);
       return j({}, 404);
     },
     'api.cloudflare.com': (rec, url) => {

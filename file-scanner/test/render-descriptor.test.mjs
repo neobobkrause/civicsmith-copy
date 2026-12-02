@@ -77,6 +77,7 @@ test('R7 F-B14 the plain package holds the same entries, byte for byte once infl
     const a = await open(from, 'r');
     const size = (await a.stat()).size;
     const info = await officeInfo(a, size, 'zip', FIGURES);
+    assert.ok(info.entries, kind);
     assert.ok(await plainPackage(from, size, info.entries, join(dir, `p.${kind}`)), kind);
     /** @type {FileHandle} */
     const b = await open(join(dir, `p.${kind}`), 'r');

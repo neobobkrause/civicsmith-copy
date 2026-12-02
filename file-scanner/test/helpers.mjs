@@ -32,7 +32,9 @@ import { execFileSync } from 'node:child_process';
 /** @typedef {{ store?: string, split?: number }} PutOptions where a target is stored, and the size of its parts if it is split */
 /** @typedef {{ capture_sha: string, parts: TargetPart[] | null }} CaptureTarget a stored capture's target, as a request states it */
 /** @typedef {{ published?: string, set?: string }} TestSetOptions when the test set was published, and its name */
-/** @typedef {{ server: Server, base: string, sigs?: string, fetch: ContainerFetch }} ImageServer one image's server, run locally */
+/** @typedef {{ method?: string, body?: ReadableStream<Uint8Array | ArrayBuffer> | Uint8Array | string, duplex?: 'half' }} ImageInit a request to a local image: the Worker's streamed body, or the bytes or text a test sends */
+/** @typedef {(path: string, init?: ImageInit) => Promise<Answer>} ImageFetch a local image's fetch, as the Worker and the tests call it */
+/** @typedef {{ server: Server, base: string, sigs?: string, fetch: ImageFetch }} ImageServer one image's server, run locally */
 /**
  * One request the recording network was sent, its body read whole.
  * @typedef {{ method: string, url: string, host: string, path: string, search: string, headers: { [name: string]: string },

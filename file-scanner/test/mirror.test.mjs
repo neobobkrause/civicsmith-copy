@@ -41,6 +41,8 @@ import { memoryBucket, putCapture, scannerImage, depsWith, post, enc, json, NOW,
 
 /** @type {{ readonly 'main.cvd': readonly [string, string], readonly 'daily.cvd': readonly [string, string], readonly 'bytecode.cvd': readonly [string, string] }} */
 const BUILD = { 'main.cvd': ['62', '16 Sep 2021 08:32 -0400'], 'daily.cvd': ['27788', '06 Oct 2026 04:21 -0400'], 'bytecode.cvd': ['336', '15 Jun 2025 09:00 -0400'] };
+/** @type {BuildName[]} the three, in BUILD's own order */
+const BUILD_NAMES = ['main.cvd', 'daily.cvd', 'bytecode.cvd'];
 
 /** The signature updater (the image's `freshclam` in its own instance): `files` fetched on POST /update/<run>, served on
  *  GET, removed on DELETE; `refuse` is what it answers when the official host refuses it. Every call is recorded. */
@@ -65,11 +67,11 @@ export function updaterOf(files, { refuse } = {}) {
 /** A stand-in for the image's verification that reads each file's own first line as what sigtool would state. */
 /** @returns {ContainerFetch} */
 function verifyingImage() {
-  /** @type {Map<string | undefined, string>} */
+  /** @type {Map<string, string>} */
   const got = new Map([]);
   return async (path, init = {}) => {
     const p = path.split('/').filter(Boolean);
-    if (p[0] === 'verify' && init.method === 'PUT') { got.set(p[2], new TextDecoder().decode(await new Response(init.body).arrayBuffer())); return json({ ok: true }); }
+    if (p[0] === 'verify' && init.method === 'PUT') { const name = p[2]; assert.ok(name !== undefined, path); got.set(name, new TextDecoder().decode(await new Response(init.body).arrayBuffer())); return json({ ok: true }); }
     if (p[0] === 'verify' && init.method === 'POST') {
       /** @type {{ [file: string]: StoodInFile }} */
       const files = {};
@@ -86,7 +88,7 @@ function verifyingImage() {
 /** @param {BuildName} name @param {boolean} [signed] @returns {{ bytes: Uint8Array }} */
 const fileOf = (name, signed = true) => ({ bytes: enc(`${signed ? 'signed' : 'forged'}|${BUILD[name][0]}|${BUILD[name][1]}`) });
 /** @returns {RemoteFiles} */
-const goodFiles = () => Object.fromEntries(Object.keys(BUILD).map((n) => [n, fileOf(n)]));
+const goodFiles = () => Object.fromEntries(BUILD_NAMES.map((n) => [n, fileOf(n)]));
 /** @returns {{ seen: OutgoingRequest[], fetch: (request: OutgoingRequest) => Promise<Answer> }} */
 const noNet = () => {
   /** @type {OutgoingRequest[]} */
@@ -280,8 +282,7 @@ function freshclamLike(remote) {
     const f = (dirs.get(p[1]) || new Map([])).get(p[2]);
     return f ? new Response(f, { status: 200, headers: { 'content-length': String(f.length) } }) : new Response('no', { status: 404 });
   };
-  Object.assign(fn, { calls, whole, patched });
-  return fn;
+  return Object.assign(fn, { calls, whole, patched });
 }
 
 test('R6 POST /mirror?async=1 answers 202 at once, before the run ends, and the run\'s outcome lands in /version signatures', async () => {
@@ -404,7 +405,7 @@ test('R6 the image\'s updater runs freshclam in a directory holding the files it
 
 /** The platform's cut: once `cut()` is called, every call the invocation makes to the bucket, the updater or the image
  *  hangs for good, as a cancelled invocation reaches no write (C84: `waitUntil` is cut about 30 s after the response). */
-/** @returns {{ wrap: (deps: BoundDeps) => BoundDeps, cut: () => void }} */
+/** @returns {{ wrap: (deps: Deps) => BoundDeps, cut: () => void }} */
 function cutter() {
   let cut = false;
   /** @returns {Promise<never>} */
@@ -416,8 +417,9 @@ function cutter() {
    * @returns {(...a: A) => Promise<R>}
    */
   const guard = (fn) => (...a) => (cut ? hang() : fn(...a));
-  /** @param {BoundDeps} deps @returns {BoundDeps} */
+  /** @param {Deps} deps the dependencies, their bucket bound @returns {BoundDeps} */
   const wrap = (deps) => {
+    assert.ok(deps.bucket !== null, 'the cut wraps a bound bucket');
     const b = deps.bucket;
     const bucket = { ...b, head: guard(b.head), get: guard(b.get), put: guard(b.put), delete: guard(b.delete), list: guard(b.list) };
     return { ...deps, bucket, updater: guard(deps.updater), scanner: guard(deps.scanner) };

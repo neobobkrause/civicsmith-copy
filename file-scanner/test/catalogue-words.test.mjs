@@ -61,6 +61,7 @@ test('R19 R29 R32 (the words rule): every sentence a descriptor serves a member 
 
 test('R19 R29 (the words rule) control: a descriptor with one plain sentence, in each member-facing field, is found', () => {
   const base = offered.find((d) => d.provider_id === 'icap');
+  assert.ok(base);
   assert.deepEqual(plain(base), []);
   const keyed = '⟦x.y⟧';
   /** @type {Record<string, Descriptor>} */

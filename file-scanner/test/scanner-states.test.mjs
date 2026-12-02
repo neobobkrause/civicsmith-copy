@@ -139,8 +139,12 @@ test('R35 a scan passes ClamAV every limit explicitly, the figures /version stat
   assert.equal(limitsOf(JSON.stringify({ ...limits.SCAN_LIMITS, max_files: 0 })), null);
   const { zip_directory: _drop, ...partial } = limits.SCAN_LIMITS;
   assert.equal(limitsOf(JSON.stringify(partial)), null);
-  assert.deepEqual(Object.keys(limitsOf(JSON.stringify(limits.SCAN_LIMITS))), LIMIT_NAMES);
-  assert.deepEqual(scanFlags(limitsOf(JSON.stringify(limits.SCAN_LIMITS))).filter((f) => f.startsWith('--max-')).length, 11);
+  const whole = limitsOf(JSON.stringify(limits.SCAN_LIMITS));
+  assert.ok(whole !== null);
+  assert.deepEqual(Object.keys(whole), LIMIT_NAMES);
+  const again = limitsOf(JSON.stringify(limits.SCAN_LIMITS));
+  assert.ok(again !== null);
+  assert.deepEqual(scanFlags(again).filter((f) => f.startsWith('--max-')).length, 11);
   await image.fetch('/job/jlimits', { method: 'DELETE' });
 });
 

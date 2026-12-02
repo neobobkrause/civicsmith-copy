@@ -445,7 +445,9 @@ test('R13 sentinel credentials appear in no answer, log line, bucket object or a
   const lines = [];
   /** @type {{ [k: string]: (...a: unknown[]) => void }} */
   const saved = {};
-  for (const k of /** @type {('log' | 'info' | 'warn' | 'error' | 'debug')[]} */ (['log', 'info', 'warn', 'error', 'debug'])) { saved[k] = console[k]; console[k] = /** @param {...unknown} a */ (...a) => lines.push(a.map(String).join(' ')); }
+  /** @type {{ [k: string]: (...a: unknown[]) => void }} console, as the record of writers it is */
+  const con = console;
+  for (const k of ['log', 'info', 'warn', 'error', 'debug']) { const was = con[k]; assert.ok(was, k); saved[k] = was; con[k] = /** @param {...unknown} a */ (...a) => lines.push(a.map(String).join(' ')); }
   try {
     for (const state of /** @type {VendorState[]} */ ([{}, { mode: 'refuse' }, { mode: 'contradict' }])) {
       const w = world(state);
