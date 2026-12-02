@@ -2898,6 +2898,7 @@ const OF = new WeakMap();
 /**
  * @param {StoreContext} ctx
  * @param {CredentialsOptions} [options]
+ * @returns {Credentials & MovedServices}
  */
 export function credentialsOf(ctx, { record = null, membership = null, sealSecret = null, now = null } = {}) {
   const storage = ctx && ctx.storage ? ctx.storage : ctx;

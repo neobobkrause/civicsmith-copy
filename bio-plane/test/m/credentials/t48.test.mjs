@@ -51,9 +51,11 @@ test("R72 one delegate per moved service: every service of ai-accounts' R1–R23
     assert.ok(!C.MOVED_TO_AI_ACCOUNTS.includes(name), `${name} is not a delegate`);
   /* real calls: each answers as ai-accounts answers, byte for byte */
   await w.c.accountReferenceSet({ member: "ann", kind: "apikey", secret: "sk-r72", by: "ann" });
-  for (const [name, a] of [["accountReferenceState", { member: "ann", viewer: "member:ann" }], ["aiKeepAwayState", undefined],
-                           ["groupKeySwitches", undefined], ["accountUsesOf", { owner: "member:ann" }], ["aiKeptAway", {}],
-                           ["groupKeyState", { viewer: "member:second" }], ["projectsKeptAway", { use: "ask" }]])
+  /** @type {Array<[string, unknown]>} each name with the argument it is asked with */
+  const asked = [["accountReferenceState", { member: "ann", viewer: "member:ann" }], ["aiKeepAwayState", undefined],
+                 ["groupKeySwitches", undefined], ["accountUsesOf", { owner: "member:ann" }], ["aiKeptAway", {}],
+                 ["groupKeyState", { viewer: "member:second" }], ["projectsKeptAway", { use: "ask" }]];
+  for (const [name, a] of asked)
     assert.deepEqual(await w.c[name](a), await w.c.accounts[name](a), name);
   assert.deepEqual(await w.c.accountFor({ member: "ann", act: { kind: "ask", member: "ann" } }),
     await w.c.accounts.accountFor({ member: "ann", act: { kind: "ask", member: "ann" } }));
@@ -86,7 +88,9 @@ test("R72 credentialsOps answers the 24 moved op names through the delegates, ea
   for (const op of movedOps) {
     const calls = [];
     const saved = {};
-    for (const name of C.MOVED_TO_AI_ACCOUNTS) {
+    /** @type {readonly string[]} */
+    const movedNames = C.MOVED_TO_AI_ACCOUNTS;
+    for (const name of movedNames) {
       saved[name] = w.c.accounts[name];
       w.c.accounts[name] = (...a) => { calls.push([name, a]); return { sentinel: op }; };
     }

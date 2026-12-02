@@ -118,7 +118,7 @@ test("R18 R30 every credentials table is declared exempt from purge, and a whole
   assert.equal((await w.c.keyedServiceSet({ service: "courtlistener", key: "cl-key", by: "second" })).ok, true);
   assert.equal((await w.c.aiGrantMint({ member: "second", by: "second", session: sess })).ok, true);
   assert.equal(w.c.passwordResetLinkMake({ member: "second", by: "admin" }).ok, true);   /* T47: R69's table */
-  const count = () => Object.fromEntries(CREDENTIALS_EXEMPT_TABLES.map((t) => [t, w.row(`SELECT COUNT(*) AS n FROM ${t}`).n]));
+  const count = () => Object.fromEntries(CREDENTIALS_EXEMPT_TABLES.map((t) => [t, w.row(`SELECT COUNT(*) AS n FROM ${t}`)?.n]));
   const before = count();
   assert.deepEqual(before, { credentials: 2, sessions: 1, bootstrap: 1, signers: 1, ai_credentials: 1,
     keyed_services: 1, ai_grants: 1, signin_window: 2, security_counts: 1, security_pending: 1, security_key: 1,
