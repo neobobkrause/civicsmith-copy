@@ -19,7 +19,7 @@
  * `participationWrite` (its R118); it joins record-core's `bundles` and `manifest` only on its read contract
  * (record-core R37) and asks every other bundle fact of `core.bundleInfo` (R34). Calls go one way: membership never calls this module but
  * through the two notice slots and the one guard this module registers in (membership R116, R117, R128). */
-import { MACHINE_CLASS_PREFIX, parseFrontmatter, LEGACY_TYPE_ALIASES } from "../record-grammar/index.mjs";
+import { MACHINE_CLASS_PREFIX, parseFrontmatter, LEGACY_TYPE_ALIASES, OBJECT_TYPES } from "../record-grammar/index.mjs";
 import { combine } from "../../../jurisdictions/index.mjs";
 import { recordOf } from "../record-core/index.mjs";
 import { Membership, membershipOf, noSuchProject, viewerPredicate } from "../membership/index.mjs";
@@ -308,7 +308,7 @@ export class ProjectRoster {
     const b = this.#bundle(projectId);
     { const existence = b ? this.m.existenceAct(projectId, viewer) : null; if (existence) return existence; }
     if (!b || !this.#rosterInSight(projectId, viewer)) return noSuchProject(projectId);
-    if (b.type !== "project") return notAProject;
+    if (b.type !== OBJECT_TYPES.PROJ) return notAProject;
     return null;
   }
 
@@ -337,7 +337,7 @@ export class ProjectRoster {
   #rescueAtExistence(projectId, viewer) {
     if (viewer === null || viewer === undefined) return false;
     const b = this.#bundle(projectId);
-    return !!b && b.type === "project" && this.m.sight(projectId, viewer) === Membership.SIGHT_EXISTENCE
+    return !!b && b.type === OBJECT_TYPES.PROJ && this.m.sight(projectId, viewer) === Membership.SIGHT_EXISTENCE
       && this.m.visibilityOf(projectId) === "hidden";
   }
 
@@ -640,7 +640,7 @@ export class ProjectRoster {
     try {
       const b = this.#bundle(projectId);
       if (!b || !this.m.inSight(projectId, viewer)) return noSuchProject(projectId);
-      if (b.type !== "project") return { ok: false, reason: "NOT_A_PROJECT", project: projectId };
+      if (b.type !== OBJECT_TYPES.PROJ) return { ok: false, reason: "NOT_A_PROJECT", project: projectId };
       const nameOf = (/** @type {string} */ id) => this.#handleOf(id);
       const owners = this.m.projectOwners(projectId);
       const math = Membership.ownerMath(owners.length);
@@ -1001,7 +1001,7 @@ export class ProjectRoster {
   projectStakeHistory({ projectId, viewer = null } = {}) {
     const b = this.#bundle(projectId);
     if (!b || !this.m.inSight(projectId, viewer)) return noSuchProject(projectId);
-    if (b.type !== "project") return { ok: false, reason: "NOT_A_PROJECT", project: projectId };
+    if (b.type !== OBJECT_TYPES.PROJ) return { ok: false, reason: "NOT_A_PROJECT", project: projectId };
     return { ok: true, projectId, ...this.projectStake(projectId) };
   }
 
@@ -1016,7 +1016,7 @@ export class ProjectRoster {
       const asker = viewer === ROOT_ADMIN ? ROOT_ADMIN : viewerPredicate(viewer).member;
       if (!b || !asker || !this.m.isAdministrator(asker)) return noSuchProject(projectId);
       if (!this.m.inSight(projectId, viewer) && !this.#rescueAtExistence(projectId, viewer)) return noSuchProject(projectId);
-      if (b.type !== "project") return { ok: false, reason: "NOT_A_PROJECT", project: projectId };
+      if (b.type !== OBJECT_TYPES.PROJ) return { ok: false, reason: "NOT_A_PROJECT", project: projectId };
       const gone = this.m.rescueRefusal(projectId, asker) === null;
       return { ok: true, projectId, gone, since: gone ? this.#inactiveSince(this.m.projectOwners(projectId)) : null };
     } catch { return noSuchProject(projectId); }
@@ -1043,7 +1043,7 @@ export class ProjectRoster {
   projectVisibility({ projectId, viewer = null } = {}) {
     const b = this.#bundle(projectId);
     if (!b || !this.m.inSight(projectId, viewer)) return noSuchProject(projectId);
-    if (b.type !== "project") return { ok: false, reason: "NOT_A_PROJECT", project: projectId };
+    if (b.type !== OBJECT_TYPES.PROJ) return { ok: false, reason: "NOT_A_PROJECT", project: projectId };
     /* T50 (R8; N1124): `set_by` by handle, the founder as R29 names her, never her id `admin`. */
     const history = /** @type {{setting: string, set_by: string, reason: string | null, at: string}[]} */ (this.#rows(
       `SELECT setting, set_by, reason, at FROM project_visibility WHERE project_id=? ORDER BY seq`, projectId))
@@ -1314,8 +1314,8 @@ export class ProjectRoster {
   }
 
   /* Every stored `object_type` spelling of an inquiry, the declared one and its legacy aliases (basis-versions' own). */
-  static INQUIRY_TYPES = JSON.stringify(["inquiry", ...Object.entries(LEGACY_TYPE_ALIASES)
-    .filter(([, to]) => to === "inquiry").map(([t]) => t)]);
+  static INQUIRY_TYPES = JSON.stringify([OBJECT_TYPES.INQ, ...Object.entries(LEGACY_TYPE_ALIASES)
+    .filter(([, to]) => to === OBJECT_TYPES.INQ).map(([t]) => t)]);
 
   /** R35 (T51; N1209): THE VIEWER'S OWN INVITATIONS, each project where her participation is `invited`, `{projectId, name,
    *  invited_by, invited_at}` in project id order; `invited_by` is `{member, handle}` (the founder as R29 names her) or
@@ -1590,7 +1590,7 @@ export class ProjectRoster {
        FULL and misname it a project the caller is in. It is answered as what it is — no project by that id. */
     const b = this.#bundle(projectId);
     const shown = b ? b.title : null;
-    const sight = b && b.type === "project" ? this.m.sight(projectId, viewer) : Membership.SIGHT_NONE;
+    const sight = b && b.type === OBJECT_TYPES.PROJ ? this.m.sight(projectId, viewer) : Membership.SIGHT_NONE;
     if (sight === Membership.SIGHT_NONE) return noSuchProject(projectId);
     /* The ask is open only at a DISCOVERABLE project's EXISTENCE (§7.14: a member outside a discoverable project asks).
        The other EXISTENCE, an administrator's of a hidden project it is not in (D54; membership R44), is answered as
@@ -1724,7 +1724,7 @@ export class ProjectRoster {
     const b = this.#bundle(projectId);
     { const existence = b ? this.m.existenceAct(projectId, viewer) : null; if (existence) return existence; }
     if (!b || !this.m.inSight(projectId, viewer)) return noSuchProject(projectId);
-    if (b.type !== "project") return { ok: false, reason: "NOT_A_PROJECT", project: projectId };
+    if (b.type !== OBJECT_TYPES.PROJ) return { ok: false, reason: "NOT_A_PROJECT", project: projectId };
     /* DEC-49 REGION is-join-requests-project */
     if (!this.m.isProjectOwner(projectId, by) && !this.#adminAtFull(projectId, by))
       return refusal("PROJECT_REQUESTS_NOT_VISIBLE",
@@ -1840,7 +1840,7 @@ export const DECLARED_OPS = Object.freeze({
     description: localize("project-roster.declared.projectrequestanswer", "request to join (§7.14): an owner's grant or decline of a REQUEST, not a state of the project — listed in the owner's queue by op=projectrequests"),
     fields: { accepts: ["projectId", "handle", "answer", "comment"], requires: ["projectId", "handle", "answer"] } },
   projectstakeset: { classes: ["admin", "member", "probe"], mutating: true, weight: "reversible",
-    description: localize("project-roster.declared.projectstakeset", "project-directed: a project's declared stake, every value kept, keyed by project; moves no bundle"),
+    description: localize("project-roster.declared.projectstakeset", /** @copyof op-grade-tranches:T50_NON_ACTS.projectstakeset */ "project-directed: a project's declared stake, every value kept, keyed by project; moves no bundle"),
     fields: { accepts: ["projectId", "stake"], requires: ["projectId", "stake"] } },
 });
 
