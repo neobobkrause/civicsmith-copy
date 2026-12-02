@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, promotionOps } from "../../../src/promotion/index.mjs";
 import { makePromotion, doc, T0 } from "./fixtures.mjs";
+/** @typedef {Record<string, unknown>} Fields an op's fields, as the declaration's check gives them */
 /* an origin project that ann has joined, minted afresh in each owner the arm is asked of */
 const mkOrigin = async () => {
   const env = makePromotion();
@@ -16,13 +17,25 @@ const mkOrigin = async () => {
 };
 
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
+/** @param {unknown} v @returns {string} */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
+/** @param {Record<string, string[]>} codes @param {boolean} [strict] @returns {(answer: unknown, field: string) => boolean} */
 const named = (codes, strict = false) => (answer, field) => {
   if (!answer || typeof answer !== "object") return false;
-  if ((codes[field] || []).some((c) => answer.code === c || answer.reason === c || answer.error === c)) return true;
-  return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
+  if ((codes[field] || []).some((c) => ("code" in answer && answer.code === c) || ("reason" in answer && answer.reason === c)
+                                      || ("error" in answer && answer.error === c))) return true;
+  return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test(["code" in answer ? answer.code : undefined,
+                                                                   "detail" in answer ? answer.detail : undefined].map(words).join(" "));
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
+/**
+ * @param {"promote" | "reopen" | "projectfork" | "bundlehistory"} op
+ * @param {Record<string, string>} [stamps]
+ * @param {typeof mkOrigin | null} [setup]
+ * @param {((url: URL, fields: Fields, env: unknown, op: string) => unknown) | null} [invoke]
+ * @param {((fields: Fields, env: unknown) => Fields) | null} [adapt]
+ * @returns {(given: Fields) => Promise<unknown>}
+ */
 const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
   const env = setup ? await setup() : await (makePromotion());
   const fields = adapt ? adapt(given, env) : given;
@@ -37,7 +50,7 @@ test("R60 promotion declares reopen: its requires alone raise no refusal naming 
 });
 
 test("R60 promotion declares projectfork: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "projectfork", declaration: DECLARED_OPS["projectfork"], call: mk("projectfork", {"viewer":"member:ann","by":"ann"}, async () => (mkOrigin()), null, (fields, env) => (("projectId" in fields ? { ...fields, projectId: env.origin } : fields))),
+  await declaredOpHolds({ op: "projectfork", declaration: DECLARED_OPS["projectfork"], call: mk("projectfork", {"viewer":"member:ann","by":"ann"}, async () => (mkOrigin()), null, (fields, env) => (("projectId" in fields ? { ...fields, projectId: typeof env === "object" && env !== null && "origin" in env ? env.origin : undefined } : fields))),
     refusedNaming: named({"projectId":["NO_SUCH_PROJECT"],"title":["NO_TITLE"]}), values: { projectId: "origin", title: "The fork" }, outside: ["newId"] });
 });
 
@@ -47,7 +60,9 @@ const promotePackage = (over = {}) => ({ snapKey: "o", meta: {}, files: [{ path:
 
 /* a creation mints its project id afresh in each store (the random suffix), so "the op dropped the field" is judged on the answer
    without its minted id and digest: the outcome, owner and visibility must still be the same */
+/** @param {Readonly<Record<string, unknown>>} x @param {Readonly<Record<string, unknown>>} y @returns {boolean} */
 const sameExceptMinted = (x, y) => {
+  /** @param {Readonly<Record<string, unknown>>} answer */
   const strip = ({ bundleId, bundleSha, ...rest }) => rest;
   return JSON.stringify(strip(x)) === JSON.stringify(strip(y));
 };

@@ -17,6 +17,7 @@ function projectEnv() {
   env.membership.invited.set(made.bundleId, ["cid"]);
   return { ...env, project: made.bundleId };
 }
+/** @param {string} project @param {string} id @param {string} who @param {Readonly<Record<string, unknown>>} [extra] */
 const filing = (project, id, who, extra = {}) =>
   create(id, infoDoc(id, { project }), { actorMemberId: who, actorIdentity: `member:${who}`, actorViewer: `member:${who}`,
                                          author: `member:${who}`, ...extra });
@@ -31,6 +32,7 @@ test("R53 G74: a member who is neither in the project nor invited to it is refus
   assert.equal(refused.reason, "PROMOTE_NOT_A_PARTICIPANT");
   assert.equal(refused.act, "promote");
   /* the sentence names the project by its name, never its id (UX-DESIGN's row refusal.PROMOTE_NOT_A_PARTICIPANT) */
+  if (typeof refused.detail !== "string") assert.fail(`expected the refusal's sentence: ${JSON.stringify(refused)}`);
   assert.match(refused.detail, /Sewer Fund/);
   assert.ok(!refused.detail.includes(project));
   assert.equal(record.dump(), before, "no bundle, manifest entry, history or file was written");

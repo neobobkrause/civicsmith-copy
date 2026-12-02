@@ -4,6 +4,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makePromotion, makeRecord, makeMembership, promotionOver, registeredSteps, registrars, factUnavailable, groupUndetermined,
   projectActNotParticipant, snapKeyTaken, retireCited, promoteControlled } from "./fixtures.mjs";
+/** @import { Refusal, Registered } from '../../../src/promotion/index.mjs' */
+
+/**
+ * The refusal a test already expects: an acceptance fails the test here, before a refusal's member is read.
+ * @param {Refusal | Registered} a
+ * @returns {Refusal}
+ */
+function refused(a) {
+  if (a.ok) assert.fail(`expected a refusal: ${JSON.stringify(a)}`);
+  return a;
+}
 
 test("R40 factUnavailable: promotion's own FACT_UNAVAILABLE for a fact no module provides, never a value", () => {
   const r = factUnavailable();
@@ -24,11 +35,13 @@ test("R39 R40 promotionOver keeps the caller's record; registeredSteps reads bac
   const p = promotionOver({ record, membership });
   const check = () => null;
   assert.equal(p.registerStep("alpha", { check }).ok, true);
-  assert.equal(p.registerStep("alpha", { check }).reason, "STEP_DECLARED");
-  assert.equal(p.registerStep("", { check }).reason, "STEP_MODULE_UNNAMED");
+  assert.equal(refused(p.registerStep("alpha", { check })).reason, "STEP_DECLARED");
+  assert.equal(refused(p.registerStep("", { check })).reason, "STEP_MODULE_UNNAMED");
   const steps = registeredSteps(p);
   assert.deepEqual(steps.map((s) => s.module), ["alpha"], "the refused registrations are not read back");
-  assert.equal(steps[0].check, check);
+  const first = steps[0];
+  if (first === undefined) assert.fail("expected the accepted step");
+  assert.equal(first.check, check);
   assert.deepEqual(registeredSteps(makePromotion().p), [], "a promotion with none registered reads back none");
   record.db.exec("CREATE TABLE marker (x)");
   assert.ok(record.one("SELECT name FROM sqlite_master WHERE name='marker'"), "the record is the caller's own");
@@ -64,12 +77,14 @@ test("R1 R4 R38 promoteControlled: the real promote succeeds with {ok, bundleId,
   const verdicts = ["succeed", "stale", "snapkey", "outsider", "throw"];
   const c = promoteControlled((pkg, n) => verdicts[n - 1]);
   const ok = c.promote({});
+  if (!ok.ok) assert.fail(`expected an acceptance: ${JSON.stringify(ok)}`);
   assert.deepEqual([ok.ok, ok.bundleId, typeof ok.bundleSha], [true, "INFO-2026-0001", "string"]);
   assert.equal(c.promote({}).reason, "CAS_STALE");
   assert.equal(c.promote({}).reason, "SNAP_KEY_TAKEN");
   assert.equal(c.promote({}).reason, "PROJECT_ACT_NOT_A_PARTICIPANT");
   const failed = c.promote({});
   assert.deepEqual([failed.ok, failed.reason], [false, "PROMOTE_FAILED"]);
+  if (typeof failed.detail !== "string") assert.fail(`expected a refusal's detail: ${JSON.stringify(failed)}`);
   assert.match(failed.detail, /the record failed/);
   assert.deepEqual(c.log.map((l) => l.verdict), verdicts, "the spy delegates and keeps every call");
 });
