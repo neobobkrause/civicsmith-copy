@@ -11,19 +11,37 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { DOCTYPES } from "../index.mjs";
 import { flatWindows, counted } from "../windows.mjs";
+/** @import { FlatWindow } from "../windows.mjs" */
+/** @import { DoctypeCtx } from "../index.mjs" */
+/** @import { ViewMeasure } from "./r37-view-child.mjs" */
+
+/**
+ * How the child ended: its exit code and what it printed.
+ * @typedef {Object} ChildRun
+ * @property {number | null} code
+ * @property {string} out
+ * @property {string} err
+ */
+/**
+ * The line the child prints: the view's length, the sheet's, and each type's measure by its key.
+ * @typedef {Object} ViewLine
+ * @property {number} chars
+ * @property {number} of
+ * @property {{[key: string]: ViewMeasure}} types
+ */
 
 /* Proposed (BOB records): a detect leaves under 6 MB of garbage over the 1.5 M-character view. Measured at 3.8 MB for the
    worst type (`regulation`: the one flat string and its parts), 0.0 to 1.0 for the rest; 37.0 before. */
 const LEFT_MB = 6;
-const CHILD = fileURLToPath(new URL("./r37-view-child.mjs", import.meta.url));
 
+/** @returns {Promise<ChildRun>} */
 function child() {
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, ["--expose-gc", CHILD], { stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(process.execPath, ["--expose-gc", fileURLToPath(new URL("./r37-view-child.mjs", import.meta.url))], { stdio: ["ignore", "pipe", "pipe"] });
     let out = "", err = "";
-    p.stdout.on("data", (d) => (out += d));
-    p.stderr.on("data", (d) => (err += d));
-    p.on("close", (code) => resolve({ code, out, err }));
+    p.stdout.on("data", /** @param {Buffer} d */ (d) => (out += d));
+    p.stderr.on("data", /** @param {Buffer} d */ (d) => (err += d));
+    p.on("close", /** @param {number | null} code */ (code) => resolve({ code, out, err }));
     setTimeout(() => p.kill("SIGKILL"), 120_000).unref();
   });
 }
@@ -31,7 +49,7 @@ function child() {
 test("R37 every type's detect over a 3 MiB sheet's classification view leaves under 6 MB uncollected, with no collection in the stretch", async () => {
   const r = await child();
   assert.equal(r.code, 0, r.err.slice(-400));
-  const m = JSON.parse(r.out.trim().split("\n").pop());
+  const m = /** @type {ViewLine} */ (JSON.parse(String(r.out.trim().split("\n").pop())));
   assert.ok(m.of > 3_000_000 && m.chars < m.of && m.chars <= 1.5 * 1024 * 1024, `the view is ${m.chars} of ${m.of} characters`);
   assert.deepEqual(Object.keys(m.types), DOCTYPES.map((t) => t.key), "every registered type is measured");
   for (const [key, t] of Object.entries(m.types)) assert.ok(t.leftMB < LEFT_MB, `${key} left ${t.leftMB.toFixed(1)} MB over a ${m.chars}-character view`);
@@ -43,16 +61,20 @@ test("R37 the one flat string a detect scans is flatten(text): every white-space
   const WS = ["\t", "\n", "\v", "\f", "\r", " ", " ", " ", " ", " ", " ", " ", " ", " ", "　", "﻿"];
   const NOT = ["\u0085", "᠎", "​", "⁠", "a", "Z", "9", "😀", "\ud83d", "\ude00", "é", "-"];
   let seed = 7;
-  const rnd = (n) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+  const rnd = /** @param {number} n */ (n) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
   for (let round = 0; round < 40; round++) {
     let text = "";
-    for (let i = 0, n = 1 + rnd(900); i < n; i++) text += rnd(3) ? (rnd(2) ? WS[rnd(WS.length)] : NOT[rnd(NOT.length)]) : WS[rnd(WS.length)].repeat(1 + rnd(4));
+    for (let i = 0, n = 1 + rnd(900); i < n; i++) text += rnd(3) ? (rnd(2) ? WS[rnd(WS.length)] : NOT[rnd(NOT.length)]) : (WS[rnd(WS.length)] ?? "").repeat(1 + rnd(4));
     const want = text.replace(/\s+/g, " ");
     /* in a detect (one flat string) and outside one (windows of 7 characters with 3 of padding) */
-    let inside = null;
-    counted({ key: "t", detect(ctx) { inside = [...flatWindows(ctx.text)]; return { match: false }; } }).detect({ text, work: { chars: 0 } });
+    let inside = /** @type {FlatWindow[] | null} */ (null);
+    counted({ key: "t", label: "t", version: 1, contract: "substance", detect: /** @param {DoctypeCtx} ctx */ (ctx) => { inside = [...flatWindows(ctx.text)]; return { match: false }; },
+              parse: () => ({}), assess: () => ({}) }).detect({ text, work: { chars: 0 } });
+    if (!inside) assert.fail("the detect saw no windows");
     assert.equal(inside.length, 1, "one window");
-    assert.equal(inside[0].buf.slice(inside[0].from, inside[0].to), want);
+    const first = inside[0];
+    if (!first) assert.fail("one window");
+    assert.equal(first.buf.slice(first.from, first.to), want);
     let outside = "";
     for (const w of flatWindows(text, { chunk: 7, pad: 3 })) outside += w.buf.slice(w.from, w.to);
     assert.equal(outside, want);

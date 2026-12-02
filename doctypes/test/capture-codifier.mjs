@@ -7,9 +7,13 @@
  * codifier served it (`Id`, `Title`, `Content`). Trimmed only in which documents are kept. */
 import fs from "node:fs";
 import { createHash } from "node:crypto";
+/** @import { CodifierDoc, CodifierFile } from "./codifier.mjs" */
+
+/** @typedef {{node: string, keep: (d: CodifierDoc) => boolean}} CaptureSpec */
 
 const API = "https://api.municode.com";
 const PRODUCT = 16308;
+/** @type {CaptureSpec[]} */
 const CAPTURES = [
   /* A chapter: every section of it, each its own document. */
   { node: "TIT2ADPE_CH2.20PUMEPURE", keep: (d) => /^\d+\.\d+\.\d+/.test(d.Title) },
@@ -20,6 +24,7 @@ const CAPTURES = [
 ];
 
 const latest = await (await fetch(`${API}/Jobs/latest/${PRODUCT}`)).json();
+/** @type {CodifierFile} */
 const out = {
   note: "Captured from the codifier's open JSON API (CodesContent), the way time-law.md §4 measured the code is served: "
       + "one document per code section, the charter one document per article. `sha256` and `bytes` are of the whole "
@@ -35,7 +40,7 @@ for (const c of CAPTURES) {
   out.captures.push({
     source, fetched: new Date().toISOString(), status: res.status,
     sha256: createHash("sha256").update(bytes).digest("hex"), bytes: bytes.length,
-    docs: body.Docs.filter(c.keep).map((d) => ({ Id: d.Id, Title: d.Title, Content: d.Content })),
+    docs: body.Docs.filter(c.keep).map(/** @param {CodifierDoc} d */ (d) => ({ Id: d.Id, Title: d.Title, Content: d.Content })),
   });
 }
 fs.writeFileSync(new URL("./fixtures/codifier.json", import.meta.url), JSON.stringify(out, null, 1) + "\n");
