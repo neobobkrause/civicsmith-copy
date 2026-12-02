@@ -8,8 +8,23 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { stakeFault } from "../../../src/project-roster/index.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
 import { noSuchProject } from "../../../src/membership/index.mjs";
+/** @import { ProjectRoster, Asked } from "../../../src/project-roster/index.mjs" */
 
-const set = (w, by, stake, projectId = "PROJ-P", viewer = V(by)) => w.r.projectStakeSet({ projectId, stake, by, viewer });
+/**
+ * @param {{r: ProjectRoster}} w
+ * @param {string | null} by
+ * @param {unknown} stake
+ * @param {Asked} [projectId]
+ * @param {Asked} [viewer]
+ */
+const set = (w, by, stake, projectId = "PROJ-P", viewer = V(String(by))) => w.r.projectStakeSet({ projectId, stake, by, viewer });
+/**
+ * A value as a member read reads it: a read of null or undefined throws a TypeError, as `null.x` does.
+ * @template T
+ * @param {T | null | undefined} a
+ * @returns {T}
+ */
+const read = (a) => { if (a === null || a === undefined) throw new TypeError(`Cannot read properties of ${a}`); return a; };
 
 /* P (hidden): ann owns it, bob joined, cal invited only; dee outside. */
 async function stakeWorld() {
@@ -23,24 +38,29 @@ test("R31 a joined participant's set and an administrator's set (at FULL sight) 
   w.m.projectVisibilitySet({ projectId: "PROJ-P", setting: "discoverable", by: "ann", viewer: V("ann") });
   w.time.now = Date.parse("2026-04-01T00:00:00.000Z");
   const a = set(w, "bob", "  We rent next to the site.  ");
-  assert.deepEqual([a.ok, a.stake, a.by, a.at], [true, "We rent next to the site.", "bob", "2026-04-01T00:00:00.000Z"]);
+  assert.deepEqual([a.ok, "stake" in a ? a.stake : undefined, "by" in a ? a.by : undefined, "at" in a ? a.at : undefined], [true, "We rent next to the site.", "bob", "2026-04-01T00:00:00.000Z"]);
   w.time.now += 1000;
   assert.equal(set(w, "second", "The team's lawyer is a party.").ok, true, "an administrator at FULL");
   w.time.now += 1000;
   assert.equal(set(w, "admin", "The founder's own.", "PROJ-P", "admin").ok, true, "the founder at FULL");
   w.time.now += 1000;
-  assert.equal(set(w, "ann", null).stake, null);
+  const cleared = set(w, "ann", null);
+  assert.equal("stake" in cleared ? cleared.stake : undefined, null);
   const s = w.r.projectStake("PROJ-P");
   assert.deepEqual([s.stake, s.set_by, s.set_at], [null, "ann", "2026-04-01T00:00:03.000Z"]);
   assert.deepEqual(s.history.map((h) => [h.stake, h.set_by]), [["We rent next to the site.", "bob"],
     ["The team's lawyer is a party.", "second"], ["The founder's own.", null], [null, "ann"]], "oldest first; the founder, holding no handle, null");
   w.founderHandle("foundress");
-  assert.equal(w.r.projectStake("PROJ-P").history[2].set_by, "foundress");
+  assert.equal(read(w.r.projectStake("PROJ-P").history[2]).set_by, "foundress");
   assert.doesNotMatch(JSON.stringify(w.r.projectStake("PROJ-P")), /"admin"/);
 });
 
 test("R31 refusals, in order, each writing nothing: sight first, a machine credential, a participant who has not joined, malformed text", async () => {
   const w = await stakeWorld();
+  /**
+   * @param {() => {ok: boolean, reason?: unknown, check?: unknown, translation?: unknown}} act
+   * @param {string} reason
+   */
   const refused = (act, reason) => {
     const before = snapshot(w);
     const r = act();
@@ -71,8 +91,10 @@ test("R31 refusals, in order, each writing nothing: sight first, a machine crede
   assert.equal(w.r.projectStake("PROJ-P").history.length, 2);
   assert.equal(w.ops(`projectId=PROJ-P&stake=${encodeURIComponent("through the op")}&by=bob&viewer=${encodeURIComponent(V("bob"))}`)
     .projectstakeset().ok, true);
-  assert.equal(w.ops(`projectId=PROJ-P&stake=null&by=bob&viewer=${encodeURIComponent(V("bob"))}`).projectstakeset().stake, null);
-  assert.equal(w.ops(`projectId=PROJ-P&by=bob&viewer=${encodeURIComponent(V("bob"))}`).projectstakeset().reason, "STAKE_MALFORMED");
+  const viaOp = w.ops(`projectId=PROJ-P&stake=null&by=bob&viewer=${encodeURIComponent(V("bob"))}`).projectstakeset();
+  assert.equal("stake" in viaOp ? viaOp.stake : undefined, null);
+  const malformed = w.ops(`projectId=PROJ-P&by=bob&viewer=${encodeURIComponent(V("bob"))}`).projectstakeset();
+  assert.equal("reason" in malformed ? malformed.reason : undefined, "STAKE_MALFORMED");
 });
 
 test("R32 projectStake: two sets and a clear answer three history rows and stake null; no record and an id naming nothing answer none; an unreadable record answers \"undetermined\", never null", async () => {
@@ -97,7 +119,8 @@ test("R32 projectStakeHistory: every participant reads the history, as R8 reads 
   set(w, "ann", "ours");
   for (const viewer of [V("ann"), V("bob"), V("cal")]) {
     const h = w.r.projectStakeHistory({ projectId: "PROJ-P", viewer });
-    assert.deepEqual([h.ok, h.stake, h.history.length, h.history[0].set_by], [true, "ours", 1, "ann"], viewer);
+    assert.deepEqual([h.ok, "stake" in h ? h.stake : undefined, read("history" in h ? h.history : undefined).length,
+      read(read("history" in h ? h.history : undefined)[0]).set_by], [true, "ours", 1, "ann"], viewer);
   }
   for (const viewer of [V("dee"), V("second"), "admin", "junk", null, undefined])
     assert.deepEqual(w.r.projectStakeHistory({ projectId: "PROJ-P", viewer }), noSuchProject("PROJ-P"), String(viewer));
@@ -108,7 +131,16 @@ test("R32 projectStakeHistory: every participant reads the history, as R8 reads 
     w.r.projectStakeHistory({ projectId: "PROJ-P", viewer: V("bob") }));
 });
 
+/**
+ * @param {{r: ProjectRoster}} w
+ * @param {Asked} viewer
+ * @param {Asked} [projectId]
+ */
 const gone = (w, viewer, projectId = "PROJ-P") => w.r.projectOwnersGone({ projectId, viewer });
+/**
+ * @param {number} ms
+ * @returns {Promise<void>}
+ */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test("R33 a project whose two owners are revoked at two instants answers gone: true and the later instant; with one owner still active gone: false and since null", async () => {
@@ -130,9 +162,11 @@ test("R33 a project whose two owners are revoked at two instants answers gone: t
   /* the instant is never invented: an owner whose instant is not recorded answers null */
   const real = w.m.memberStatusSince.bind(w.m);
   w.m.memberStatusSince = (id) => (id === "ann" ? null : real(id));
-  assert.equal(gone(w, V("second")).since, null);
+  const unrecorded = gone(w, V("second"));
+  assert.equal("since" in unrecorded ? unrecorded.since : undefined, null);
   w.m.memberStatusSince = undefined;
-  assert.equal(gone(w, V("second")).since, null, "membership offering none: null, no stand-in");
+  const offeringNone = gone(w, V("second"));
+  assert.equal("since" in offeringNone ? offeringNone.since : undefined, null, "membership offering none: null, no stand-in");
 });
 
 test("R33 control: a plain member, a participant, an outsider, no viewer, a machine and an id naming nothing get the absent answer; it names nothing at EXISTENCE and writes nothing", async () => {
@@ -146,13 +180,15 @@ test("R33 control: a plain member, a participant, an outsider, no viewer, a mach
   assert.deepEqual(Object.keys(gone(w, V("second"))).sort(), ["gone", "ok", "projectId", "since"], "at EXISTENCE: nothing of the project");
   /* at FULL (discoverable) the same answer */
   w.m.projectVisibilitySet({ projectId: "PROJ-P", setting: "discoverable", by: "ann", viewer: V("ann") });
-  assert.equal(gone(w, V("second")).gone, false);
+  const atFull = gone(w, V("second"));
+  assert.equal("gone" in atFull ? atFull.gone : undefined, false);
   const before = snapshot(w);
   for (const viewer of [V("second"), {}, Symbol("x")]) for (const projectId of ["PROJ-P", undefined, {}, 5]) gone(w, viewer, projectId);
   assert.equal(snapshot(w), before);
   /* a project created without an owner is not stranded */
   w.project("PROJ-M");
-  assert.equal(gone(w, V("second"), "PROJ-M").gone, false);
+  const ownerless = gone(w, V("second"), "PROJ-M");
+  assert.equal("gone" in ownerless ? ownerless.gone : undefined, false);
   assert.deepEqual(w.ops(`projectId=PROJ-P&viewer=${encodeURIComponent(V("second"))}`).projectownersgone(), gone(w, V("second")));
 });
 
@@ -163,6 +199,7 @@ test("R31 stakeFault({by, stake, of}) is pure and answers null for a member's st
   for (const stake of [null, "ours", "  padded  ", "y".repeat(1000)]) assert.equal(stakeFault({ by: "bob", stake }), null, String(stake).slice(0, 12));
   assert.equal(stakeFault({ by: "bob", stake: "y".repeat(1000), of: "action" }), null);
   /* each refusal through stakeFault equals the one projectStakeSet answers */
+  /** @type {[string | null, unknown, string][]} */
   const cases = [[m, "x", V(m)], [null, "x", V("bob")], ["bob", "x".repeat(1001), V("bob")], ["bob", "a\nb", V("bob")], ["bob", "", V("bob")], ["bob", 5, V("bob")]];
   for (const [by, stake, viewer] of cases) {
     const viaAct = w.r.projectStakeSet({ projectId: "PROJ-P", stake, by, viewer: by === m ? m : viewer });
@@ -172,7 +209,7 @@ test("R31 stakeFault({by, stake, of}) is pure and answers null for a member's st
   }
   /* of: 'action' reads its own word by key, null while the list lacks it, never inline English */
   const a = stakeFault({ by: "bob", stake: "a\nb", of: "action" });
-  assert.equal(a.reason, "STAKE_MALFORMED");
-  assert.equal(a.translation === null, !hasWord("refusal.STAKE_MALFORMED.action"));
-  assert.equal(stakeFault({ by: m, stake: "x", of: "action" }).reason, "MACHINE_CANNOT_SET_STAKE");
+  assert.equal(read(a).reason, "STAKE_MALFORMED");
+  assert.equal(read(a).translation === null, !hasWord("refusal.STAKE_MALFORMED.action"));
+  assert.equal(read(stakeFault({ by: m, stake: "x", of: "action" })).reason, "MACHINE_CANNOT_SET_STAKE");
 });

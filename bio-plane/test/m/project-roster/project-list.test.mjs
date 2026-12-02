@@ -30,7 +30,15 @@ async function listWorld() {
   return w;
 }
 const PROJECTS = ["PROJ-A", "PROJ-D", "PROJ-E", "PROJ-F"];
+/** @param {{projects: {id: string}[]}} a */
 const ids = (a) => a.projects.map((p) => p.id);
+/**
+ * A value as a member read reads it: a read of null or undefined throws a TypeError, as `null.x` does.
+ * @template T
+ * @param {T | null | undefined} a
+ * @returns {T}
+ */
+const read = (a) => { if (a === null || a === undefined) throw new TypeError(`Cannot read properties of ${a}`); return a; };
 const EMPTY = { ok: true, projects: [], count: 0, limit: ProjectRoster.PROJECT_LIST_LIMIT, truncated: false, next: null };
 
 test("R26 projectList answers exactly the projects the viewer sees at FULL (membership R43, R44): a member's own in any state, an administrator's and the founder's discoverable ones too, never a hidden one they are not in; a machine credential every one", async () => {
@@ -76,7 +84,8 @@ test("R26 projectList is the complement of R9's directory among a member's proje
   const w = await listWorld();
   for (const who of ["ann", "bob", "cal", "dee", "eve", "zed"]) {
     const listed = ids(w.r.projectList({ viewer: V(who) }));
-    const dir = w.r.projectDirectory({ viewer: V(who) }).projects.map((p) => p.id);
+    const directory = w.r.projectDirectory({ viewer: V(who) });
+    const dir = read("projects" in directory ? directory.projects : undefined).map((p) => p.id);
     assert.deepEqual(listed.filter((p) => dir.includes(p)), [], `${who}: disjoint`);
     for (const p of ["PROJ-D", "PROJ-F"]) assert.ok(listed.includes(p) !== dir.includes(p), `${who} ${p}: in exactly one`);
     for (const p of ["PROJ-A", "PROJ-E"]) {
@@ -105,7 +114,7 @@ test("R26 each project is {id, name, stage}: name its title (record-core R34), s
   ]);
   for (const p of all.projects) {
     assert.deepEqual(Object.keys(p).sort(), ["activity", "id", "lastChange", "members", "mine", "name", "owner", "participation", "question_count", "scope", "shared_drafts", "stage"], p.id);
-    assert.equal(p.name, w.core.bundleInfo(p.id).title, `${p.id}: R34's title`);
+    assert.equal(p.name, read(w.core.bundleInfo(p.id)).title, `${p.id}: R34's title`);
   }
   /* no request, nothing of the project beyond its id, title, stage, opener (R27), members, activity (R28) and R42's two
      counts: a project with no document answers zero questions, and with no reader handed in the shared drafts are null */
@@ -113,7 +122,7 @@ test("R26 each project is {id, name, stage}: name its title (record-core R34), s
   for (const p of all.projects) assert.deepEqual([p.question_count, p.shared_drafts], [0, null], p.id);
   /* the stage is read as recorded, at each read: a change of the recorded state shows at once */
   w.sql.exec(`UPDATE bundles SET current_state='closed' WHERE bundle_id='PROJ-A'`);
-  assert.equal(w.r.projectList({ viewer: V("ann") }).projects[0].stage, "closed");
+  assert.equal(read(w.r.projectList({ viewer: V("ann") }).projects[0]).stage, "closed");
   /* INFO-1 and INFO-A (belonging to A) are bundles a member sees, never projects */
   assert.equal(ids(w.r.projectList({ viewer: V("bob") })).some((p) => p.startsWith("INFO")), false);
 });
@@ -147,14 +156,14 @@ test("R26 limit follows R9's rule: PROJECT_LIST_LIMIT 200, lowered never raised;
   assert.deepEqual([w.r.projectList({ viewer: M, limit: 3 }).truncated, w.r.projectList({ viewer: M, limit: "3" }).limit],
     [true, 3]);
   for (const asked of [10_000, 201, 0, "x", null, undefined, -1, -500])
-    assert.equal(w.r.projectList({ viewer: M, limit: asked }).limit, asked < 0 ? 1 : 200, String(asked));
+    assert.equal(w.r.projectList({ viewer: M, limit: asked }).limit, typeof asked === "number" && asked < 0 ? 1 : 200, String(asked));
   /* the cap is measured over the viewer's own set, never the store's: ann sees two, so a cap of 2 cuts nothing */
   assert.deepEqual([w.r.projectList({ viewer: V("ann"), limit: 2 }).truncated, w.r.projectList({ viewer: V("ann"), limit: 1 }).truncated],
     [false, true]);
   /* at the ceiling: 205 projects a machine credential sees, the first 200 by id, truncated */
   for (let i = 0; i < 201; i++) w.project(`PROJ-N${String(i).padStart(3, "0")}`);
   const big = w.r.projectList({ viewer: M, limit: 10_000 });
-  assert.deepEqual([big.count, big.limit, big.truncated, big.projects[0].id, big.projects.at(-1).id],
+  assert.deepEqual([big.count, big.limit, big.truncated, read(big.projects[0]).id, read(big.projects.at(-1)).id],
     [200, 200, true, "PROJ-A", "PROJ-N195"]);
 });
 
@@ -172,7 +181,7 @@ test("R26 over the real record-core: name its bundleInfo title and stage its bun
   const all = r.projectList({ viewer: `${MACHINE_CLASS_PREFIX}admin` });
   assert.deepEqual(all.projects.map(({ id, name, stage }) => ({ id, name, stage })),
     [{ id: "PROJ-A", name: "PROJ-A", stage: "forming" }, { id: "PROJ-B", name: "Bee", stage: "closed" }]);
-  for (const p of all.projects) assert.deepEqual([p.name, p.stage], [rc.bundleInfo(p.id).title, rc.head(p.id).currentState], p.id);
+  for (const p of all.projects) assert.deepEqual([p.name, p.stage], [read(rc.bundleInfo(p.id)).title, read(rc.head(p.id)).currentState], p.id);
   assert.deepEqual(ids(r.projectList({ viewer: V("ann") })), ["PROJ-A"]);
   assert.deepEqual(ids(r.projectList({ viewer: V("second") })), ["PROJ-B"], "an administrator: the discoverable one only");
   assert.deepEqual(ids(r.projectList({ viewer: "admin" })), ["PROJ-B"], "the founder: the discoverable one only");
@@ -184,7 +193,7 @@ test("R34 (T50; N1118) each row's participation is the viewer's own state: joine
   w.owned("PROJ-A", "ann", ["bob"], ["cal"]);
   w.owned("PROJ-B", "ann", [], ["bob"]);
   w.m.projectVisibilitySet({ projectId: "PROJ-A", setting: "discoverable", by: "ann", viewer: V("ann") });
-  const mine = (viewer) => Object.fromEntries(w.r.projectList({ viewer }).projects.map((p) => [p.id, p.participation]));
+  const mine = (/** @type {string} */ viewer) => Object.fromEntries(w.r.projectList({ viewer }).projects.map((p) => [p.id, p.participation]));
   assert.deepEqual(mine(V("bob")), { "PROJ-A": "joined", "PROJ-B": "invited" }, "joined to one, invited to another");
   assert.deepEqual(mine(V("cal")), { "PROJ-A": "invited" });
   w.m.projectLeave({ projectId: "PROJ-A", by: "bob", comment: "busy", viewer: V("bob") });
@@ -204,7 +213,7 @@ test("R38 (T51; N1184, DEC-340) each row answers mine {in, owner}, the viewer's 
   w.m.projectVisibilitySet({ projectId: "PROJ-B", setting: "discoverable", by: "ann", viewer: V("ann") });
   w.owned("PROJ-C", "bob");
   assert.equal(w.r.projectScopeSet({ projectId: "PROJ-C", scope: "counsel_matter", reason: "counsel", by: "bob", viewer: V("bob") }).ok, true);
-  const rows = (viewer) => Object.fromEntries(w.r.projectList({ viewer }).projects.map((p) => [p.id, { mine: p.mine, scope: p.scope }]));
+  const rows = (/** @type {string} */ viewer) => Object.fromEntries(w.r.projectList({ viewer }).projects.map((p) => [p.id, { mine: p.mine, scope: p.scope }]));
   /* she joined and owns: {in: true, owner: true}; joined, not an owner; a counsel matter reads counsel_matter */
   assert.deepEqual(rows(V("ann")), {
     "PROJ-A": { mine: { in: true, owner: true }, scope: "none" },
@@ -224,7 +233,7 @@ test("R38 (T51; N1184, DEC-340) each row answers mine {in, owner}, the viewer's 
     assert.deepEqual([p.mine, typeof p.scope], [{ in: false, owner: false }, "string"], p.id);
   /* scope follows the record: removing it reads none */
   w.r.projectScopeSet({ projectId: "PROJ-C", scope: "none", reason: "done", by: "bob", viewer: V("bob") });
-  assert.equal(rows(V("bob"))["PROJ-C"].scope, "none");
+  assert.equal(read(rows(V("bob"))["PROJ-C"]).scope, "none");
   /* control: another member's participation is never named through mine (ann's view holds only booleans) */
   for (const p of w.r.projectList({ viewer: V("ann") }).projects)
     assert.deepEqual(Object.keys(p.mine).sort(), ["in", "owner"], p.id);

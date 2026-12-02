@@ -5,8 +5,21 @@ import assert from "node:assert/strict";
 import { world, V, snapshot } from "./fixture.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 
+/** @param {{projects: {id: string}[]}} a */
 const ids = (a) => a.projects.map((p) => p.id);
+/**
+ * @template {{id: string}} P
+ * @param {{projects: P[]}} a
+ * @param {string} id
+ */
 const row = (a, id) => a.projects.find((p) => p.id === id);
+/**
+ * A value as a member read reads it: a read of null or undefined throws a TypeError, as `null.x` does.
+ * @template T
+ * @param {T | null | undefined} a
+ * @returns {T}
+ */
+const read = (a) => { if (a === null || a === undefined) throw new TypeError(`Cannot read properties of ${a}`); return a; };
 
 /* PROJ-A: hidden, its one owner ann revoked (stranded). PROJ-B: hidden, owned by cal, active. PROJ-C: hidden, ownerless
    by creation (a machine's project). PROJ-D: hidden, a member's own project (scope own), its owner eve revoked.
@@ -49,9 +62,9 @@ test("R39 control: the mark is false on every other row of an administrator's li
   const w = await stranded();
   const l = w.r.projectList({ viewer: V("second") });
   assert.deepEqual(ids(l), ["PROJ-A", "PROJ-E"], "the stranded hidden one and the discoverable one; no other hidden project");
-  assert.equal(row(l, "PROJ-E").rescue_open, false, "a discoverable project is not hidden, though its owner is gone");
-  assert.equal(row(l, "PROJ-E").stage, "forming", "a row at FULL is R26's whole row");
-  assert.ok(row(l, "PROJ-E").members.length > 0);
+  assert.equal(read(row(l, "PROJ-E")).rescue_open, false, "a discoverable project is not hidden, though its owner is gone");
+  assert.equal(read(row(l, "PROJ-E")).stage, "forming", "a row at FULL is R26's whole row");
+  assert.ok(read(row(l, "PROJ-E")).members.length > 0);
 });
 
 test("R39 control: a hidden project with an active owner, with no owner rows, or of own scope is not marked and is not in the list", async () => {
@@ -74,7 +87,7 @@ test("R39 control: a viewer who is not an administrator reads no rescue_open and
     for (const p of l.projects) assert.equal("rescue_open" in p, false, `${String(viewer)}: ${p.id} carries no rescue_open`);
   }
   assert.deepEqual(ids(w.r.projectList({ viewer: V("bob") })), ["PROJ-A"], "bob's own project only, as before: a member sees no other");
-  assert.equal(row(w.r.projectList({ viewer: V("bob") }), "PROJ-A").stage, "forming");
+  assert.equal(read(row(w.r.projectList({ viewer: V("bob") }), "PROJ-A")).stage, "forming");
   assert.equal(ids(w.r.projectList({ viewer: V("cal") })).includes("PROJ-A"), false, "cal is no participant of the stranded project");
 });
 
@@ -85,8 +98,11 @@ test("R39 the marked rows page with the rest: every project once, in id order, w
   const all = ids(w.r.projectList({ viewer: V("second") }));
   assert.deepEqual(all, ["PROJ-A", "PROJ-E", "PROJ-F", "PROJ-G"], "F's second owner is revoked now too");
   for (const limit of [1, 2, 3, 4]) {
+    /** @type {string[]} */
     const seen = [];
-    let after = null, pages = 0;
+    /** @type {string | null} */
+    let after = null;
+    let pages = 0;
     do {
       const l = w.r.projectList({ viewer: V("second"), limit, after });
       seen.push(...ids(l));
@@ -101,7 +117,7 @@ test("R39 the marked rows page with the rest: every project once, in id order, w
 test("R39 the mark reads the owners' standing now: reactivating the owner takes the project out of the list, and it writes nothing", async () => {
   const w = await stranded();
   const before = snapshot(w);
-  assert.equal(row(w.r.projectList({ viewer: V("second") }), "PROJ-A").rescue_open, true);
+  assert.equal(read(row(w.r.projectList({ viewer: V("second") }), "PROJ-A")).rescue_open, true);
   assert.equal(snapshot(w), before, "the list wrote nothing");
   w.m.memberSet({ memberId: "ann", status: "active", by: "admin" });
   assert.equal(row(w.r.projectList({ viewer: V("second") }), "PROJ-A"), undefined);
@@ -111,5 +127,5 @@ test("R39 the op answers the same: projectlist through the ops map marks the pro
   const w = await stranded();
   const viaOp = w.ops(`viewer=${encodeURIComponent(V("second"))}&limit=5`).projectlist();
   assert.deepEqual(viaOp, w.r.projectList({ viewer: V("second"), limit: 5 }));
-  assert.equal(row(viaOp, "PROJ-A").rescue_open, true);
+  assert.equal(read(row(viaOp, "PROJ-A")).rescue_open, true);
 });

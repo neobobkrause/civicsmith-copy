@@ -105,7 +105,7 @@ export function world() {
   if (projectRosterOf(ctx) !== r) throw new Error("projectRosterOf answers one instance per storage");
   r.migrate();
   const w = {
-    db, sql, core, m, r, declared, creds, ctx, settings, time,
+    db, sql, core: record, m, r, declared, creds, ctx, settings, time,
     /* The founder chooses her handle (membership R144): `founderHandleSet` as the founder's own act. */
     founderHandle: (/** @type {string} */ handle) => founder.set(handle),
     /**
@@ -124,7 +124,7 @@ export function world() {
     /* A project with its recorded `current_state` (record-core R37), `forming` unless a test names another or null. */
     /**
      * @param {string} id
-     * @param {string} [title]
+     * @param {string | null} [title]
      * @param {string | null} [state]
      * @returns {string}
      */
