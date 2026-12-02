@@ -5,13 +5,35 @@ import { parseFrontmatter } from "../record-grammar/index.mjs";
 import { checkStateHistory, checkMechanicalConformance, checkDivergence } from "./history.mjs";
 import { checkReleaseSignature } from "./release.mjs";
 
+/**
+ * A finding of the moved checks, the catalogue's shape.
+ * @typedef {Object} RecordFinding
+ * @property {string} check
+ * @property {string} severity
+ * @property {string} message
+ * @property {string[]} [repairs]
+ */
+/**
+ * What the moved checks read of one bundle image.
+ * @typedef {Object} RecordChecksInput
+ * @property {string} folderName
+ * @property {Map<string, string | Uint8Array>} files path → text or bytes
+ * @property {Record<string, unknown> | null} [raw] the image as given, absent read as null
+ * @property {unknown} [releaseRegistry] C-18.8's key registry, absent read as null
+ * @property {(bytes: string | Uint8Array) => Promise<string>} sha256 lowercase hex SHA-256
+ */
+
 /** `{folderName, files (path → text), raw?, releaseRegistry, sha256}` → the moved checks' findings, `{check, severity,
  *  message, repairs?}`, in the order `checkBundle` ran them. `raw`, optional, is the image as given (its blob
- *  references, C-20.1's held copies, R30). */
+ *  references, C-20.1's held copies, R30).
+ *  @param {RecordChecksInput} input
+ *  @returns {Promise<RecordFinding[]>} */
 export async function recordChecks({ folderName, files, raw = null, releaseRegistry = null, sha256 }) {
+  /** @type {RecordFinding[]} */
   const findings = [];
   const md = files.get("bundle.md");
   if (md != null) {
+    /** @type {Record<string, unknown> | null} */
     const fm0 = parseFrontmatter(typeof md === "string" ? md : new TextDecoder().decode(md)).data;
     const fm = fm0 && typeof fm0 === "object" ? fm0 : null;
     checkStateHistory({ fm, files }, findings);

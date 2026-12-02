@@ -1183,6 +1183,7 @@ import { localize } from "./setup-words/index.mjs";
    CHANGED (12), code and number unmoved: C-113.32, C-140.4, C-140.7, C-146.25, C-146.6, C-146.7, C-33.54, C-87.1,
    C-94.5, C-94.6, C-96.17, C-96.39. THE FAMILIES THAT ARRIVED: none. This module adds no row.
    ROW_CENSUS (R50) re-pinned to this tree: 1971 rows. Rows a T52 job adds or changes are T53's stamp. */
+/** @type {string} */
 export const CATALOG_VERSION = "1.80.0";
 /* D-147 side, kept as history — took 1.30.0 (D-147, 2026-09-25, branch land/worker/D-147): 1.29.0 -> 1.30.0, MINOR — eleven checks ADDED (C-94.1-11, LIFECYCLE_CHECKS, the records-request lifecycle), none changed or removed; the census read from the d470 suite's print (466 -> 477). CONDUCT reconciles the number at integration if another branch takes 1.30.0 first. */
 /* MK-7 side, kept as history — took 1.30.0 (MK-7, 2026-09-25, branch land/worker/MK-7): ONE NEW FAMILY, ATTRIBUTION_CHECKS (C-92.1-.12, the
@@ -1270,14 +1271,137 @@ export const CATALOG_VERSION = "1.80.0";
    ENVELOPE_TITLE_DISAGREES and C-86.4 ENVELOPE_STATE_DISAGREES in PROMOTED_TYPE_CHECKS. MINOR; 502 -> 504, count and
    digest from the d470 suite's print on this tree. If another branch in the batch also moves the version, CONDUCT takes
    the next number at the union and re-reads the print on the merged tree. */
+/** @type {string} */
 export const GATE_VERSION = `plane-gate/1.0 (bio-checks ${CATALOG_VERSION})`;
 /* R50 (N319, K431): the census of every refusal row as this stamp read it, pinned here and held against the tree by
    this module's own census suite, `bio-plane/test/system/row-census.test.mjs` (legacy-tests' until T22's opening, K1006):
    a test may import every module's tables, which this module's source cannot (P4). The stamp that moves CATALOG_VERSION
    re-pins it. */
+/**
+ * R50's pin: the `CATALOG_VERSION` it was stamped with, the count of rows, and their digest (lowercase hex SHA-256).
+ * @typedef {Object} RowCensus
+ * @property {string} version
+ * @property {number} rows
+ * @property {string} digest
+ */
+/** @type {Readonly<RowCensus>} */
 export const ROW_CENSUS = Object.freeze({ version: CATALOG_VERSION, rows: 1971,
   digest: "17406b472cd7001dfef7d6028e0746b51ef7df322d42ad9fff1f2e1af16a5609" });
 
+/**
+ * A finding the gates answer (R29): an error-severity finding, `where` naming what the plane's own probe found.
+ * @typedef {Object} GateFinding
+ * @property {string} check
+ * @property {string} detail
+ * @property {string[]} [repairs]
+ * @property {GateWhere} [where]
+ */
+/**
+ * Where a plane check (R28) found its refusal: the register row's path, and what it registered or found.
+ * @typedef {Object} GateWhere
+ * @property {string} path
+ * @property {string} [sha256]
+ * @property {CapturePart[]} [missing_parts]
+ * @property {CapturePart[]} [disagreeing_parts]
+ * @property {CapturePart[]} [unverified_parts]
+ * @property {number} [want]
+ * @property {number | undefined} [got]
+ */
+/**
+ * Either gate's answer (R29): `ok` is false exactly when `findings` (the error-severity findings) is not empty;
+ * `warnings` counts the rest.
+ * @typedef {Object} GateVerdict
+ * @property {string} gateVersion
+ * @property {boolean} ok
+ * @property {GateFinding[]} findings
+ * @property {number} warnings
+ */
+/**
+ * A finding the registered case-document catalogue answers.
+ * @typedef {Object} CaseFinding
+ * @property {string} check
+ * @property {string} severity
+ * @property {string} message
+ * @property {string[]} [repairs]
+ */
+/**
+ * The facts a case document cannot carry about itself (R33); null blinds the checks that need one.
+ * @typedef {Object} CaseGateContext
+ * @property {string | undefined} caseId
+ * @property {number | undefined} edition
+ * @property {object | null} priorCase
+ * @property {string | null} body
+ * @property {object | null} memberBasis
+ */
+/**
+ * The case-document catalogue a later module registers (R47): the parsed front matter and the facts → its findings.
+ * @typedef {(fm: object | undefined, ctx: CaseGateContext) => CaseFinding[]} CaseCatalogue
+ */
+/**
+ * `runCaseGate`'s facts (R33); each absent one is read as `undefined`, `null` for `body` and `memberBasis`.
+ * @typedef {Object} CaseGateArgs
+ * @property {string} [caseId]
+ * @property {number} [edition]
+ * @property {object} [fm] the parsed front matter
+ * @property {object | null} [priorCase]
+ * @property {string | null} [body]
+ * @property {object | null} [memberBasis]
+ */
+/**
+ * One part of a capture held in parts, as the probe names it (D-556).
+ * @typedef {Object} CapturePart
+ * @property {number} bytes
+ * @property {string} [file]
+ * @property {string} [sha256]
+ */
+/**
+ * What a probe says of a capture held in parts: `why` when no part could be verified; otherwise the parts the record
+ * names and those missing, disagreeing and unverified, each read whenever `why` is empty or absent.
+ * @typedef {Object} CaptureParts
+ * @property {string | null} [why]
+ * @property {CapturePart[]} named
+ * @property {CapturePart[]} missing
+ * @property {CapturePart[]} disagree
+ * @property {CapturePart[]} unverified
+ */
+/**
+ * `hasCapture`'s answer for one registered capture (R28).
+ * @typedef {Object} CaptureProbe
+ * @property {boolean} present
+ * @property {number} [bytes]
+ * @property {boolean} [heldInParts]
+ * @property {CaptureParts} [parts]
+ */
+/**
+ * One register row (R28): the capture's path in the bundle, its digest, and its registered size when it states one.
+ * @typedef {Object} RegisterRow
+ * @property {string} path
+ * @property {string} capture_sha
+ * @property {unknown} [bytes] a size only when a number
+ */
+/**
+ * A type grammar a later module registered with record-core (R27), as record-grammar's `checkBundle` takes it.
+ * @typedef {Object} GateGrammar
+ * @property {string} module
+ * @property {string[]} ids
+ * @property {(ctx: object, findings: object[]) => unknown} arm run over the bundle, adding its findings
+ */
+/**
+ * `runGate`'s arguments (R27, R28); a registry passed null or absent blinds the checks that need it.
+ * @typedef {Object} GateArgs
+ * @property {string} bundleId
+ * @property {Record<string, unknown> | null} [image] path → inline text, or a blob reference
+ * @property {ReadonlySet<string>} knownIds
+ * @property {(captureSha: string) => Promise<CaptureProbe>} hasCapture
+ * @property {RegisterRow[] | null} [registers]
+ * @property {unknown} [releaseRegistry]
+ * @property {unknown} [publishedRegistry]
+ * @property {unknown} [publishedCaseRegistry]
+ * @property {unknown} [earnedRegistry]
+ * @property {GateGrammar[] | null} [grammars]
+ */
+
+/** @param {ArrayBuffer} buf */
 const hex = (buf) => [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, "0")).join("");
 const te = new TextEncoder();
 
@@ -1307,10 +1431,24 @@ const te = new TextEncoder();
    has judged the document, so it is not passed. It builds the gate's whole answer, R29's verdict with `ok: false` at the
    top and its one finding naming C-102.9's code, so the region C-102.9's `where` names holds the refusal's verdict. The
    answer is a verdict, never a refusal with a `reason` (K534). */
+/**
+ * The thrown value's `message` when it has a truthy one, else the value itself: `e && e.message ? e.message : e`.
+ * @param {unknown} e
+ * @returns {unknown}
+ */
+function messageOf(e) {
+  if (e instanceof Error) return e.message ? e.message : e;
+  return e !== null && (typeof e === "object" || typeof e === "function") && "message" in e && e.message ? e.message : e;
+}
+
+/**
+ * @param {unknown} e
+ * @returns {GateVerdict}
+ */
 function caseCatalogueFailed(e) {
   return { gateVersion: GATE_VERSION, ok: false,
            findings: [{ check: "CASE_CATALOGUE_FAILED",
-                        detail: localize("promotion.gate.the_case_document_catalogue_could", "the case-document catalogue could not judge this document, so it is not passed: {String}", { String: String(String(e && e.message ? e.message : e).slice(0, 200)) }) }],
+                        detail: localize("promotion.gate.the_case_document_catalogue_could", "the case-document catalogue could not judge this document, so it is not passed: {String}", { String: String(String(messageOf(e)).slice(0, 200)) }) }],
            warnings: 0 };
 }
 
@@ -1318,9 +1456,15 @@ function caseCatalogueFailed(e) {
    promotion instance (ratification's). There is no fallback: with none registered, nothing judges the document, and the
    gate answers C-102.9. A catalogue that throws or does not answer with findings has judged nothing either, so the gate
    fails closed on it (never throws, never passes). */
+/**
+ * @param {CaseGateArgs} [args]
+ * @param {CaseCatalogue | null} [catalogue]
+ * @returns {GateVerdict}
+ */
 export function runCaseGate({ caseId, edition, fm, priorCase, body = null, memberBasis = null } = {}, catalogue = null) {
   if (typeof catalogue !== "function")
     return caseCatalogueFailed(new Error("no case-document catalogue is registered with this instance"));
+  /** @type {CaseFinding[]} */
   let findings;
   try {
     findings = catalogue(fm, { caseId, edition, priorCase: priorCase || null, body, memberBasis });
@@ -1329,9 +1473,10 @@ export function runCaseGate({ caseId, edition, fm, priorCase, body = null, membe
   } catch (e) {
     return caseCatalogueFailed(e);
   }
+  /** @type {GateFinding[]} */
   const errors = findings
     .filter((x) => x.severity === "error")
-    .map((x) => ({ check: x.check, detail: x.message, ...(x.repairs ? { repairs: x.repairs } : {}) }));
+    .map((x) => ({ check: x.check, detail: x.message, ...(x.repairs ? { repairs: x.repairs } : null) }));
   return {
     gateVersion: GATE_VERSION,
     ok: errors.length === 0,
@@ -1345,22 +1490,32 @@ export function runCaseGate({ caseId, edition, fm, priorCase, body = null, membe
    `opts.grammars`: each fills its slot, so a grammar judges the bundle at the gate exactly as at the audit. Promotion's
    instance passes its record's (`Promotion#runGate`), each registered by the module that owns it (the catalogue's legacy
    registration left in T20); a caller of this function with none passes none, and only the structural arms run. */
+/**
+ * @param {GateArgs} args
+ * @returns {Promise<GateVerdict>}
+ */
 export async function runGate({ bundleId, image, knownIds, hasCapture, registers, releaseRegistry,
                                 publishedRegistry, publishedCaseRegistry, earnedRegistry, grammars = null }) {
-  const files = new Map(), elided = new Set();
-  for (const [path, v] of Object.entries(image || {})) {
+  /** @type {Map<string, string | Uint8Array>} */
+  const files = new Map([]);
+  /** @type {Set<string>} */
+  const elided = new Set();
+  /** @type {Record<string, unknown>} */
+  const given = image || {};
+  for (const [path, v] of Object.entries(given)) {
     if (typeof v === "string") files.set(path, v);
     else elided.add(path);
   }
 
+  /** @param {string | Uint8Array} v */
   const sha256 = async (v) => hex(await crypto.subtle.digest("SHA-256", typeof v === "string" ? te.encode(v) : v));
   const { findings: catalogue } = await checkBundle({
     folderName: bundleId,
     files,
     elidedPaths: elided,
     sha256,
-    sha512: async (b) => new Uint8Array(await crypto.subtle.digest("SHA-512", b)),
-    resolveTarget: (id) => knownIds.has(id),
+    sha512: /** @param {Uint8Array} b */ async (b) => new Uint8Array(await crypto.subtle.digest("SHA-512", b)),
+    resolveTarget: /** @param {string} id */ (id) => knownIds.has(id),
     releaseRegistry: releaseRegistry || null,
     /* REC-14: the published projection, supplied by ratification's gateFacts for
        the bundle being gated and for every target its basis names. C-21.1 and
@@ -1390,19 +1545,22 @@ export async function runGate({ bundleId, image, knownIds, hasCapture, registers
   const findings = [...catalogue, ...await recordChecks({ folderName: bundleId, files, raw: image || null,
                                                            releaseRegistry: releaseRegistry || null, sha256 })];
 
+  /** @type {GateFinding[]} */
   const errors = findings
     .filter((f) => f.severity === "error")
-    .map((f) => ({ check: f.check, detail: f.message, ...(f.repairs ? { repairs: f.repairs } : {}) }));
+    .map((f) => ({ check: f.check, detail: f.message, ...(f.repairs ? { repairs: f.repairs } : null) }));
 
   /* The plane's own remaining duty: bytes the register claims must exist. */
-  for (const r of registers || []) {
+  /** @type {RegisterRow[]} */
+  const rows = registers || [];
+  for (const r of rows) {
     let probe = await hasCapture(r.capture_sha);
     /* R28 (K5130): a register row whose `path` in the image holds bytes hashing to its `capture_sha` is present
        there: a member's own testified observation is held only so (provenance's `testify`, an inline file
        registered with its digest), never in the bucket. Bytes that differ leave the bucket's answer as it was. */
-    if (!probe.present && typeof image?.[r.path] === "string") {
-      const held = image[r.path];
-      if (await sha256(held) === r.capture_sha) probe = { present: true, bytes: te.encode(held).length };
+    if (!probe.present) {
+      const held = image?.[r.path];
+      if (typeof held === "string" && await sha256(held) === r.capture_sha) probe = { present: true, bytes: te.encode(held).length };
     }
     /* D-556 (BOB #34, 2026-09-25 00:00Z; Intake Doctrine section 8): A WHOLE-HASH ROW HELD IN PARTS RATIFIES
        when every part the record names (the bundle's data/provenance.json) is present and its digest verifies:
@@ -1412,6 +1570,7 @@ export async function runGate({ bundleId, image, knownIds, hasCapture, registers
     if (!probe.present && probe.parts) {
       const { named, missing, disagree, unverified, why } = probe.parts;
       const sum = (named || []).reduce((n, p) => n + p.bytes, 0);
+      /** @param {CapturePart[]} ps */
       const label = (ps) => ps.map((p) => p.file || p.sha256).join(", ");
       if (why)
         errors.push({ check: "PLANE_PART_UNVERIFIED",
@@ -1421,16 +1580,19 @@ export async function runGate({ bundleId, image, knownIds, hasCapture, registers
         errors.push({ check: "PLANE_PART_MISSING",
                       detail: localize("promotion.gate.registered_capture_is_held_in_2", "registered capture is held in parts, and {length} of the {length_2} parts the record names are not in the working bucket: {label}", { length: String(missing.length), length_2: String(named.length), label: String(label(missing)) }),
                       where: { path: r.path, sha256: r.capture_sha, missing_parts: missing } });
-      else if (disagree.length || unverified.length || (typeof r.bytes === "number" && sum !== r.bytes))
-        errors.push({ check: "PLANE_PART_UNVERIFIED",
-                      detail: disagree.length
+      else if (disagree.length || unverified.length || (typeof r.bytes === "number" && sum !== r.bytes)) {
+        /** @type {string} */
+        const detail = disagree.length
                         ? localize("promotion.gate.registered_capture_is_held_in_3", "registered capture is held in parts, and the stored size or digest of {length} disagrees with the record: {label}", { length: String(disagree.length), label: String(label(disagree)) })
                         : unverified.length
                         ? localize("promotion.gate.registered_capture_is_held_in_4", "registered capture is held in parts, all present, but the digest of {length} could not be verified: {label}", { length: String(unverified.length), label: String(label(unverified)) })
-                        : localize("promotion.gate.registered_capture_is_held_in_5", "registered capture is held in parts, and the parts the record names sum to {sum} bytes where the register says {bytes}", { sum: String(sum), bytes: String(r.bytes) }),
-                      where: { path: r.path, sha256: r.capture_sha,
-                               ...(disagree.length ? { disagreeing_parts: disagree } : {}),
-                               ...(unverified.length ? { unverified_parts: unverified } : {}) } });
+                        : localize("promotion.gate.registered_capture_is_held_in_5", "registered capture is held in parts, and the parts the record names sum to {sum} bytes where the register says {bytes}", { sum: String(sum), bytes: String(r.bytes) });
+        /** @type {GateWhere} */
+        const where = { path: r.path, sha256: r.capture_sha };
+        if (disagree.length) where.disagreeing_parts = disagree;
+        if (unverified.length) where.unverified_parts = unverified;
+        errors.push({ check: "PLANE_PART_UNVERIFIED", detail, where });
+      }
       continue;
     }
     /* D-530: a whole hash held only in parts is not missing bytes, and saying so was
