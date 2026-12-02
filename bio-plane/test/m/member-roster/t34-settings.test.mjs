@@ -10,11 +10,19 @@ import { MEMBER_ROSTER_ROWS } from "../../../src/member-roster/checks.mjs";
 const { MEMBERSHIP_CHECKS } = MEMBER_ROSTER_ROWS;
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 
+/** @import { Refusal } from "../../../src/member-roster/index.mjs" */
+/** @import { MembershipChecksRows } from "../../../src/member-roster/checks.mjs" */
+
+/** @param {Refusal | {ok: true}} r an act's answer @param {keyof MembershipChecksRows} code the refusal it must be */
 const rowOf = (r, code) => {
   const row = MEMBERSHIP_CHECKS[code];
+  if (r.ok) return assert.fail(`${code}: the act was not refused`);
   assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, code, code, row.check, row.translation], code);
+  if (r.detail === undefined) return assert.fail(`${code}: the refusal says why`);
   assert.match(r.detail, /Nothing was written\./);
 };
+/** @param {Refusal | {ok: true}} r an act's answer @returns {string | undefined} its refusal's code; none for an answer that is not one */
+const reasonOf = (r) => (r.ok ? undefined : r.reason);
 /* R43 as R70 states it (T50): the statement is the words of `court.statement`, read by key, never held here. */
 const COURT = word("court.statement");
 
@@ -23,7 +31,7 @@ const COURT = word("court.statement");
 test("R42 courtNoticeSet: NOT_AN_ADMIN, COURT_NOTICE_UNKNOWN_CHOICE (C-96.34); appended; the latest is the setting, nothing preselected", async () => {
   const w = await world().group("ann");
   assert.deepEqual(w.m.courtNotice(), { choice: null, history: [] }, "nobody has chosen: null, which reads as not telling");
-  assert.equal(w.m.courtNoticeSet({ choice: "tell", by: "ann" }).reason, "NOT_AN_ADMIN");
+  assert.equal(reasonOf(w.m.courtNoticeSet({ choice: "tell", by: "ann" })), "NOT_AN_ADMIN");
   for (const choice of [undefined, null, "", "Tell", "yes", true, "don't"]) {
     const before = snapshot(w);
     rowOf(w.m.courtNoticeSet({ choice, by: "admin" }), "COURT_NOTICE_UNKNOWN_CHOICE");
@@ -46,8 +54,8 @@ test("R42 courtNoticeSet: NOT_AN_ADMIN, COURT_NOTICE_UNKNOWN_CHOICE (C-96.34); a
 
 test("R43 R13 while the choice is tell, enrolment's success carries the court statement exactly, once; otherwise the key is absent", async () => {
   const w = await world().group();
-  const inv = async (id) => (await w.m.memberAdd({ memberId: id, cover: "c", by: "admin" })).invite;
-  const enrol = async (id) => w.m.enroll({ invite: await inv(id), handle: id, password: `${id}-passphrase-x` });
+  const inv = async (/** @type {string} */ id) => (await w.m.memberAdd({ memberId: id, cover: "c", by: "admin" })).invite;
+  const enrol = async (/** @type {string} */ id) => w.m.enroll({ invite: await inv(id), handle: id, password: `${id}-passphrase-x` });
   const none = await enrol("ann");
   assert.deepEqual(none, { ok: true, memberId: "ann", handle: "ann" }, "nobody chose: absent");
   w.m.courtNoticeSet({ choice: "tell", by: "admin" });
@@ -71,7 +79,8 @@ test("R43 R13 while the choice is tell, enrolment's success carries the court st
 
 test("R44 groupDescriptionSet: refusals in order, each writing nothing; whole records appended; texts trimmed; members by default", async () => {
   const w = await world().group("ann");
-  assert.equal(w.m.groupDescriptionSet({ kinds: [], by: "ann" }).reason, "NOT_AN_ADMIN");
+  assert.equal(reasonOf(w.m.groupDescriptionSet({ kinds: [], by: "ann" })), "NOT_AN_ADMIN");
+  /** @type {[{kinds?: unknown, otherKind?: unknown, focus?: unknown, purpose?: unknown, visibility?: unknown, by?: never}, keyof MembershipChecksRows][]} each description and the refusal it must answer */
   const tries = [
     [{ kinds: undefined }, "GROUP_KIND_UNKNOWN"], [{ kinds: "issue" }, "GROUP_KIND_UNKNOWN"],
     [{ kinds: ["issue", "neighbourhood"] }, "GROUP_KIND_UNKNOWN"], [{ kinds: [null] }, "GROUP_KIND_UNKNOWN"],
@@ -91,16 +100,20 @@ test("R44 groupDescriptionSet: refusals in order, each writing nothing; whole re
   /* the limits are on the trimmed text, so a long run of spaces is not counted */
   const edge = w.m.groupDescriptionSet({ kinds: ["other", "issue", "other"], otherKind: ` ${"x".repeat(120)} `,
     focus: `  ${"f".repeat(1000)}  `, purpose: `${"p".repeat(4000)}\n`, by: "admin" });
-  assert.deepEqual([edge.ok, edge.kinds, edge.otherKind.length, edge.focus.length, edge.purpose.length, edge.visibility],
+  if (!edge.ok) return assert.fail("the description at the limits is recorded");
+  assert.deepEqual([edge.ok, edge.kinds, edge.otherKind?.length, edge.focus?.length, edge.purpose?.length, edge.visibility],
     [true, ["other", "issue"], 120, 1000, 4000, "members"]);
   const b = w.m.groupDescriptionSet({ kinds: ["professional", "catch-all", "community"], otherKind: "ignored", focus: " ",
     purpose: "  We watch the port. ", visibility: "public", by: "second" });
   assert.deepEqual([b.kinds, b.otherKind, b.focus, b.purpose, b.visibility, b.by],
     [["professional", "catch-all", "community"], null, null, "We watch the port.", "public", "second"]);
   const h = w.m.groupDescription({ viewer: V("ann") }).history;
+  if (h === undefined) return assert.fail("an active member reads the history");
   assert.equal(h.length, 2, "appended, none overwritten");
-  assert.deepEqual(h[0].kinds, ["other", "issue"]);
-  assert.deepEqual(Object.keys(h[1]).sort(), ["at", "by", "focus", "kinds", "otherKind", "purpose", "visibility"]);
+  const [first, second] = h;
+  if (first === undefined || second === undefined) return assert.fail("appended, none overwritten");
+  assert.deepEqual(first.kinds, ["other", "issue"]);
+  assert.deepEqual(Object.keys(second).sort(), ["at", "by", "focus", "kinds", "otherKind", "purpose", "visibility"]);
   assert.equal(w.ops("by=admin", { kinds: [] }).groupdescriptionset().ok, true);
   assert.deepEqual(Members.GROUP_KINDS, ["professional", "issue", "community", "catch-all", "other"]);
 });
@@ -114,7 +127,9 @@ test("R45 groupDescription: insiders read the latest and the history; the public
   for (const v of PUBLIC) assert.deepEqual(w.m.groupDescription({ viewer: v }), { description: null }, String(v));
   w.m.groupDescriptionSet({ kinds: ["issue"], focus: "the 72 bus", purpose: "Because it is late.", by: "admin" });
   const members = w.m.groupDescription({ viewer: V("ann") });
-  assert.deepEqual([members.description.kinds, members.description.focus, members.description.visibility, members.history.length],
+  const latest = members.description;
+  if (latest === null || !("visibility" in latest)) return assert.fail("a member reads the whole record");
+  assert.deepEqual([latest.kinds, latest.focus, latest.visibility, members.history?.length],
     [["issue"], "the 72 bus", "members", 1]);
   for (const v of PUBLIC) assert.deepEqual(w.m.groupDescription({ viewer: v }), { description: null }, `members-only: ${String(v)}`);
   w.m.groupDescriptionSet({ kinds: ["issue", "other"], otherKind: "riders", focus: "the 72 bus", purpose: "Because.",
@@ -123,13 +138,15 @@ test("R45 groupDescription: insiders read the latest and the history; the public
     assert.deepEqual(w.m.groupDescription({ viewer: v }),
       { description: { kinds: ["issue", "other"], otherKind: "riders", focus: "the 72 bus", purpose: "Because." } }, String(v));
   const inside = w.m.groupDescription({ viewer: V("second") });
-  assert.deepEqual(inside.description, inside.history[1]);
-  assert.deepEqual([inside.description.by, inside.description.visibility], ["admin", "public"]);
+  assert.deepEqual(inside.description, inside.history?.[1]);
+  const record = inside.description;
+  if (record === null || !("by" in record)) return assert.fail("an insider reads the whole record");
+  assert.deepEqual([record.by, record.visibility], ["admin", "public"]);
   /* public but saying nothing reads as none, to everyone */
   w.m.groupDescriptionSet({ kinds: [], visibility: "public", by: "admin" });
   assert.deepEqual(w.m.groupDescription({ viewer: null }), { description: null });
   assert.equal(w.m.groupDescription({ viewer: V("ann") }).description, null);
-  assert.equal(w.m.groupDescription({ viewer: V("ann") }).history.length, 3);
+  assert.equal(w.m.groupDescription({ viewer: V("ann") }).history?.length, 3);
   /* back to members only */
   w.m.groupDescriptionSet({ kinds: ["community"], by: "admin" });
   assert.deepEqual(w.m.groupDescription({ viewer: "junk" }), { description: null });
@@ -143,7 +160,7 @@ test("R45 groupDescription: insiders read the latest and the history; the public
   for (const v of [...INSIDERS, ...PUBLIC, {}, []]) assert.doesNotThrow(() => w.m.groupDescription({ viewer: v }));
   assert.doesNotThrow(() => w.m.groupDescription());
   assert.equal(snapshot(w), before);
-  assert.equal(w.ops(`viewer=${encodeURIComponent(V("ann"))}`).groupdescription().history.length, 4);
+  assert.equal(w.ops(`viewer=${encodeURIComponent(V("ann"))}`).groupdescription().history?.length, 4);
   assert.deepEqual(w.ops("").groupdescription(), { description: null });
   const broken = new Members({ sql: { exec() { throw new Error("disk"); } } });
   assert.deepEqual(broken.groupDescription({ viewer: "class:admin" }), { description: null });

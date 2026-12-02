@@ -26,7 +26,7 @@ test("R49 N793 noSuchMember is the one site of NO_SUCH_MEMBER: its row C-96.47, 
 test("R49 N793 every act of this module refusing an unknown member answers through noSuchMember, byte for byte", async () => {
   const w = await world().group("ann");
   await w.enrol("adm2", "admin");
-  const same = (r) => assert.deepEqual(r, noSuchMember("ghost"), JSON.stringify(r));
+  const same = (/** @type {unknown} */ r) => assert.deepEqual(r, noSuchMember("ghost"), JSON.stringify(r));
   same(w.m.memberPairingSet({ memberId: "ghost", published: true, by: "admin" }));
   same(w.m.expertiseDeclare({ memberId: "ghost", label: "CPA" }));
   same(w.m.expertiseConfirm({ memberId: "ghost", label: "CPA", by: "admin" }));

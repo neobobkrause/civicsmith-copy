@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world } from "./fixture.mjs";
+/** @import { ExpertiseHolder } from "../../../src/member-roster/index.mjs" */
 
 test("R76 claimed: memberFacts('admin') answers the founder, with and without a held handle; unclaimed it is null", async () => {
   const w = world();
@@ -27,8 +28,8 @@ test("R76 the founder declares her own expertise, an administrator confirms it, 
   const l = w.m.expertiseList({ memberId: "admin" }).expertise;
   assert.deepEqual(l.map((e) => [e.label, e.state, e.confirmed, e.by, e.history.map((h) => h.event)]),
     [["Civil Engineer", "confirmed", true, "admin", ["declared", "confirmed"]]]);
-  assert.equal(w.row(`SELECT actor FROM member_expertise WHERE member_id='admin' ORDER BY seq LIMIT 1`).actor, "admin");
-  assert.equal(w.row(`SELECT count(*) AS n FROM members WHERE member_id='admin'`).n, 0, "she still has no members row");
+  assert.equal(w.row(`SELECT actor FROM member_expertise WHERE member_id='admin' ORDER BY seq LIMIT 1`)?.actor, "admin");
+  assert.equal(w.row(`SELECT count(*) AS n FROM members WHERE member_id='admin'`)?.n, 0, "she still has no members row");
 });
 
 test("R76 expertiseHolders lists the founder among the holders, in member-id order; a withdrawn one is not held", async () => {
@@ -36,13 +37,19 @@ test("R76 expertiseHolders lists the founder among the holders, in member-id ord
   w.m.founderHandleSet({ handle: "steward", by: "admin" });
   for (const id of ["bob", "admin", "ann"]) w.m.expertiseDeclare({ memberId: id, label: "CPA" });
   w.m.expertiseConfirm({ memberId: "admin", label: "CPA", by: "second" });
-  assert.deepEqual(w.m.expertiseHolders("CPA").map((h) => [h.memberId, h.handle, h.state]),
+  /** @param {string} label @returns {ExpertiseHolder[]} */
+  const holders = (label) => {
+    const h = w.m.expertiseHolders(label);
+    if (!Array.isArray(h)) return assert.fail(`${label} has holders, not a refusal`);
+    return h;
+  };
+  assert.deepEqual(holders("CPA").map((h) => [h.memberId, h.handle, h.state]),
     [["admin", "steward", "confirmed"], ["ann", "ann", "declared"], ["bob", "bob", "declared"]]);
   w.m.expertiseConfirm({ memberId: "admin", label: "CPA", by: "second", withdraw: true });
-  assert.deepEqual(w.m.expertiseHolders("CPA").map((h) => h.memberId), ["ann", "bob"], "control: her withdrawn entry is not held");
+  assert.deepEqual(holders("CPA").map((h) => h.memberId), ["ann", "bob"], "control: her withdrawn entry is not held");
   w.creds.claimed = false;
   w.m.expertiseDeclare({ memberId: "ann", label: "Architect" });
-  assert.deepEqual(w.m.expertiseHolders("CPA").map((h) => h.memberId), ["ann", "bob"], "control: unclaimed she is never listed");
+  assert.deepEqual(holders("CPA").map((h) => h.memberId), ["ann", "bob"], "control: unclaimed she is never listed");
 });
 
 test("R76 unclaimed: expertiseDeclare and expertiseConfirm for 'admin' are refused NO_SUCH_MEMBER; a revoked member and an unknown id are as before", async () => {
@@ -51,7 +58,7 @@ test("R76 unclaimed: expertiseDeclare and expertiseConfirm for 'admin' are refus
   await w.enrol("ann", "member", "a1");
   assert.equal(w.m.expertiseDeclare({ memberId: "admin", label: "CPA" }).reason, "NO_SUCH_MEMBER");
   assert.equal(w.m.expertiseConfirm({ memberId: "admin", label: "CPA", by: "a1" }).reason, "NO_SUCH_MEMBER");
-  assert.equal(w.row(`SELECT count(*) AS n FROM member_expertise`).n, 0, "nothing was written");
+  assert.equal(w.row(`SELECT count(*) AS n FROM member_expertise`)?.n, 0, "nothing was written");
   assert.equal(w.m.expertiseDeclare({ memberId: "nobody", label: "CPA" }).reason, "NO_SUCH_MEMBER");
   w.m.memberSet({ memberId: "ann", status: "revoked", by: "a1" });
   assert.equal(w.m.expertiseDeclare({ memberId: "ann", label: "CPA" }).reason, "NOT_ACTIVE");
