@@ -5,6 +5,9 @@ import { DatabaseSync } from "node:sqlite";
 import { world, sqlOver, snapshot } from "./fixture.mjs";
 import { membersOf } from "../../../src/member-roster/index.mjs";
 
+/** @typedef {import("./fixture.mjs").World} World */
+
+/** @param {World} w @param {string} by the stamp @param {unknown} body */
 const withdraw = (w, by, body) => w.ops(`by=${by}`, body).expertisewithdraw();
 async function confirmed() {
   const w = await world().group("ann");
@@ -18,24 +21,29 @@ test("R79 confirm by one administrator, withdraw by another with a reason: the l
   const r = await withdraw(w, "second", { memberId: "ann", label: "CPA", reason: "the licence lapsed" });
   assert.deepEqual(r, { ok: true, memberId: "ann", label: "CPA", state: "withdrawn", confirmed: false, by: "second", reason: "the licence lapsed" });
   const [e] = w.m.expertiseList({ memberId: "ann" }).expertise;
+  if (e === undefined) return assert.fail("the label is listed");
   assert.deepEqual([e.label, e.state, e.confirmed, e.by], ["CPA", "withdrawn", false, "second"]);
   assert.deepEqual(e.history.map((h) => [h.event, h.actor, h.reason]),
     [["declared", "ann", undefined], ["confirmed", "admin", undefined], ["withdrawn", "second", "the licence lapsed"]]);
-  assert.equal(Object.hasOwn(e.history[0], "reason"), false, "only a withdrawal carries a reason");
+  const declared = e.history[0];
+  if (declared === undefined) return assert.fail("the history holds the declaration");
+  assert.equal(Object.hasOwn(declared, "reason"), false, "only a withdrawal carries a reason");
   /* the declaration is taken back with the confirmation: neither held nor awaiting */
   assert.deepEqual(w.m.expertiseHolders("CPA"), []);
   assert.deepEqual(w.m.expertiseAwaitingConfirmation({ by: "admin" }), []);
   /* the member may declare it again */
   assert.equal(w.m.expertiseDeclare({ memberId: "ann", label: "CPA" }).ok, true);
-  assert.deepEqual(w.m.expertiseHolders("CPA").map((h) => h.state), ["declared"]);
-  assert.equal(w.row(`SELECT count(*) AS n FROM member_expertise WHERE member_id='ann'`).n, 4, "nothing was overwritten (R19)");
+  const holders = w.m.expertiseHolders("CPA");
+  if (!Array.isArray(holders)) return assert.fail("the holders are listed");
+  assert.deepEqual(holders.map((h) => h.state), ["declared"]);
+  assert.equal(w.row(`SELECT count(*) AS n FROM member_expertise WHERE member_id='ann'`)?.n, 4, "nothing was overwritten (R19)");
 });
 
 test("R79 refusals in order, each writing nothing: NOT_AN_ADMIN, NO_SUCH_MEMBER, NO_REASON, NOT_DECLARED, NOT_CONFIRMED", async () => {
   const w = await confirmed();
   w.m.expertiseDeclare({ memberId: "ann", label: "Lawyer" });
   const before = snapshot(w);
-  const ask = (by, body) => withdraw(w, by, body);
+  const ask = (/** @type {string} */ by, /** @type {unknown} */ body) => withdraw(w, by, body);
   assert.equal((await ask("ann", { memberId: "ann", label: "CPA", reason: "x" })).reason, "NOT_AN_ADMIN");
   assert.equal((await ask("", { memberId: "ann", label: "CPA", reason: "x" })).reason, "NOT_AN_ADMIN", "no stamp");
   assert.equal((await ask("second", { memberId: "nobody", label: "CPA", reason: "x" })).reason, "NO_SUCH_MEMBER");
@@ -56,7 +64,7 @@ test("R79 a body's own by never wins: the stamp is the query's", async () => {
   const w = await confirmed();
   const r = await w.ops("by=ann", { memberId: "ann", label: "CPA", reason: "x", by: "admin" }).expertisewithdraw();
   assert.equal(r.reason, "NOT_AN_ADMIN");
-  assert.equal(w.m.expertiseList({ memberId: "ann" }).expertise[0].state, "confirmed");
+  assert.equal(w.m.expertiseList({ memberId: "ann" }).expertise[0]?.state, "confirmed");
 });
 
 test("R79 the founder's confirmed expertise is withdrawn like a member's (R76)", async () => {
@@ -71,7 +79,7 @@ test("R79 control: expertiseConfirm with withdraw: true still withdraws as befor
   const w = await confirmed();
   const r = await w.ops("", { memberId: "ann", label: "CPA", by: "second", withdraw: true }).expertiseconfirm();
   assert.deepEqual(r, { ok: true, memberId: "ann", label: "CPA", state: "withdrawn", confirmed: false, by: "second" });
-  assert.equal(w.row(`SELECT reason FROM member_expertise WHERE event='withdrawn'`).reason, null);
+  assert.equal(w.row(`SELECT reason FROM member_expertise WHERE event='withdrawn'`)?.reason, null);
 });
 
 test("R79 a withdrawn label is NOT_DECLARED to a confirmation until the member declares it again; withdrawing it again is NOT_CONFIRMED", async () => {
@@ -93,5 +101,5 @@ test("R79 a store written before the reason column existed gains it at boot", as
   const m = membersOf({ storage: { sql } });
   m.migrate();
   assert.ok(sql.exec(`PRAGMA table_info(member_expertise)`).some((c) => c.name === "reason"));
-  assert.equal(m.expertiseList({ memberId: "ann" }).expertise[0].state, "declared", "the earlier entry reads as before");
+  assert.equal(m.expertiseList({ memberId: "ann" }).expertise[0]?.state, "declared", "the earlier entry reads as before");
 });

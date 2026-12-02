@@ -2,13 +2,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { threeAdmins } from "./fixture.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { RosterRow } from "../../../src/member-roster/index.mjs" */
 
-const row = (w, id, administer = true) => w.m.memberList({ administer }).members.find((r) => r.member_id === id);
+/** @param {World} w @param {string} id @param {boolean} [administer] @returns {RosterRow} */
+const row = (w, id, administer = true) => w.m.memberList({ administer }).members.find((r) => r.member_id === id)
+  ?? assert.fail(`${id} has a row on the roster`);
 
 test("R83 a proposed administrator's row carries have and awaiting; others carry none", async () => {
   const w = await threeAdmins("ann");
   await w.m.memberAdd({ memberId: "fourth", cover: "cover of fourth", role: "admin", by: "admin" });
   const e = row(w, "fourth").endorsements;
+  if (!e) return assert.fail("a proposed administrator's row carries its endorsements");
   assert.deepEqual(e.have, ["admin"]);
   assert.deepEqual(e.awaiting, ["second", "third"]);
   await w.m.adminEndorse({ memberId: "fourth", by: "second" });

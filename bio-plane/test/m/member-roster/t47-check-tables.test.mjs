@@ -13,11 +13,14 @@ const NAMED = ["MEMBERSHIP_CHECKS", "MEMBER_ID_CHECKS", "CUSTODIAL_CHECKS"];
 const tables = () => Object.entries(checks.MEMBER_ROSTER_ROWS);
 
 /* Each code's rows across a set of tables; the rule holds when every list has length one. */
+/** @param {[string, object][]} set @returns {Map<string, string[]>} */
 const rowsByCode = (set) => {
-  const by = new Map();
+  /** @type {Map<string, string[]>} */
+  const by = new Map([]);
   for (const [name, table] of set) for (const code of Object.keys(table)) by.set(code, [...(by.get(code) ?? []), name]);
   return by;
 };
+/** @param {[string, object][]} set @returns {string[]} */
 const doubled = (set) => [...rowsByCode(set)].filter(([, names]) => names.length > 1).map(([code]) => code);
 
 test("R68 the module holds MEMBERSHIP_CHECKS, MEMBER_ID_CHECKS, CUSTODIAL_CHECKS and every other *_CHECKS table, each a frozen map from a code to a frozen row {check, where, translation}; none is exported from index.mjs until the swap", () => {
@@ -46,15 +49,13 @@ test("R68 no write changes a table or a row: adding, replacing or deleting a cod
   for (const [name, table] of tables()) {
     const before = JSON.stringify(table);
     const [code] = Object.keys(table);
-    const writes = [
-      () => { table.FORGED_CODE = { check: "C-0.0", where: "x", translation: "x" }; },
-      () => { table[code] = { check: "C-0.0", where: "x", translation: "x" }; },
-      () => { delete table[code]; },
-      () => { table[code].translation = "forged"; },
-      () => { table[code].check = "C-0.0"; },
-      () => { delete table[code].where; },
-    ];
-    for (const w of writes) assert.throws(w, TypeError, `${name}: ${w}`);
+    /* each write is made inside its own assertion, so that it reads as the refused write it is */
+    assert.throws(() => { table.FORGED_CODE = { check: "C-0.0", where: "x", translation: "x" }; }, TypeError, `${name}: a code added`);
+    assert.throws(() => { table[code] = { check: "C-0.0", where: "x", translation: "x" }; }, TypeError, `${name}: a code replaced`);
+    assert.throws(() => { delete table[code]; }, TypeError, `${name}: a code deleted`);
+    assert.throws(() => { table[code].translation = "forged"; }, TypeError, `${name}: a translation changed`);
+    assert.throws(() => { table[code].check = "C-0.0"; }, TypeError, `${name}: a check changed`);
+    assert.throws(() => { delete table[code].where; }, TypeError, `${name}: a where deleted`);
     assert.equal(JSON.stringify(table), before, `${name} unchanged`);
   }
 });
@@ -64,8 +65,11 @@ test("R68 K231 every code has exactly one row across the module's tables, and no
   const checks = tables().flatMap(([, t]) => Object.values(t).map((r) => r.check));
   assert.equal(new Set(checks).size, checks.length, "each check id is one row's");
   /* negative control: the same rule refuses a set in which a second table holds a code the first holds */
-  const [[, first]] = tables();
+  const [held] = tables();
+  if (!held) return assert.fail("the module holds a table");
+  const [, first] = held;
   const [code] = Object.keys(first);
+  if (code === undefined) return assert.fail("the first table holds a code");
   assert.deepEqual(doubled([...tables(), ["FORGED_CHECKS", { [code]: first[code] }]]), [code]);
 });
 
@@ -75,11 +79,13 @@ test("R68 the refusals the module-level functions mint carry their one row, chec
     notAnAdmin("member:x", "an act"), noSuchMember("nobody"),
     listenerRefusal([], "", () => {}), listenerRefusal([{ module: "m" }], "m", () => {}),
   ];
+  /** @param {{ok?: unknown, code?: unknown, check?: unknown, translation?: unknown} | null} r */
   const carriesItsRow = (r) => {
+    if (r === null) return assert.fail("a refusal");
     assert.equal(r.ok, false);
-    const row = rows.get(r.code);
+    const row = typeof r.code === "string" ? rows.get(r.code) : undefined;
     assert.ok(row, `${r.code} has a row`);
-    assert.deepEqual([r.check, r.translation], [row.check, row.translation], r.code);
+    assert.deepEqual([r.check, r.translation], [row.check, row.translation], String(r.code));
   };
   for (const r of minted) carriesItsRow(r);
   /* negative control (T47-82, P8: the same check, run on forgeries, so it can fail): a translation or check departing
