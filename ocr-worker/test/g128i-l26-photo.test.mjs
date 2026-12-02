@@ -19,7 +19,8 @@ import { generate } from "../../bio-plane/test/imggen.mjs";
 import TRUTH from "./fixtures/page-words.json" with { type: "json" };
 /** @import { MemberEngine, CaptureBucket, WireRegion } from '../src/member.mjs' */
 /** @import { CaptureSource } from '../src/contract.mjs' */
-/** @import { Degrade } from '../../bio-plane/test/imggen.mjs' */
+/** A page's degradation as imggen takes it (its `degrade` recipe), as this suite writes it.
+ *  @typedef {{ tilt?: number, turn?: number, shade?: number, contrast?: boolean, noise?: number, invert?: boolean }} Degrade */
 
 const NOTE_BELOW = contract.LEGIBLE_NOTE_BELOW ?? 0.8, REFUSE_BELOW = contract.LEGIBLE_REFUSE_BELOW ?? 0.2;   /* the requirement's stated 0.8 and 0.2 (R25) */
 /** @param {string} n @returns {Uint8Array} */

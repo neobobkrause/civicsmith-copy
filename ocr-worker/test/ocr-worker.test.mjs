@@ -44,12 +44,13 @@ import { renderPictureToPixels } from "../../pdf-worker/src/picturepixels.mjs";
 import { checkAnchor, checkConfidence } from "../../bio-plane/src/textchain.mjs";
 import { BASIS_GRADES } from "../../bio-plane/src/record-grammar/index.mjs";
 import { discoverMembers, verifyStatic } from "../../bio-plane/scripts/fleet-bundle.mjs";
-/** @import { MemberEngine, MemberEnv, MemberRequest, EngineFailure, CaptureRange, WireAnswer, WireReading, WirePage, FrameMeta, Legibility } from '../src/member.mjs' */
+/** @import { MemberEngine, MemberEnv, CaptureBucket, MemberRequest, EngineFailure, CaptureRange, WireAnswer, WireReading, WirePage, FrameMeta, Legibility, EngineRead, EngineRegion } from '../src/member.mjs' */
 /** @import { PngRefusal } from '../src/pngsamples.mjs' */
 /** @import { CaptureSource } from '../src/contract.mjs' */
 /** @import { FrameRead, FrameOptions, FrameRegion, FrameWord, FrameOrientation } from '../src/frame.mjs' */
 /** @import { OcrWorkerDef, OcrModule } from './memberworker.mjs' */
-/** @import { Degrade } from '../../bio-plane/test/imggen.mjs' */
+/** A page's degradation as imggen takes it (its `degrade` recipe), as this suite writes it.
+ *  @typedef {{ tilt?: number, turn?: number, shade?: number, contrast?: boolean, noise?: number, invert?: boolean }} Degrade */
 
 /** @param {Uint8Array} b */
 const hex = (b) => createHash("sha256").update(b).digest("hex");
@@ -236,8 +237,10 @@ const turnRgba = ({ rgba, width: w, height: h }, deg) => {
 /** pdf-pixels R47 (job 14, unmerged when this was written) as a minimal local implementation: a renderer that takes a source
  *  `{size, readRange}` in place of bytes, over a renderer that takes the bytes. It reads the whole object, so it proves the
  *  member's logic over the real renderer, not R47; the seam test (A24) is the real renderers asked a source.
- *  @param {(bytes: Uint8Array, page: number, opts: RenderOpts) => Promise<unknown>} render */
-const viaBytes = (render) => async (/** @type {Uint8Array | CaptureSource} */ input, /** @type {number} */ page, /** @type {RenderOpts} */ opts) => render(input instanceof Uint8Array ? input : await input.readRange(0, input.size), page, opts);
+ *  @template T
+ *  @param {(bytes: Uint8Array, page: number, opts?: RenderOpts) => Promise<T>} render */
+const viaBytes = (render) => /** @param {Uint8Array | CaptureSource} input @param {number} page @param {RenderOpts} [opts] */
+  async (input, page, opts) => render(input instanceof Uint8Array ? input : await input.readRange(0, input.size), page, opts);
 
 /** THE REAL ENGINE, as the committed source drives it: `frame.mjs`'s reading over `tesslib.mjs` and the committed core and
  *  model, compiled here as the platform compiles them at upload. `reads` counts the frames it was given. */
@@ -271,14 +274,14 @@ const REAL_ENGINE_NAMES = { name: "tesseract-wasm", version: "0.11.0", model: "t
  * @property {EngineCall[]} calls
  * @property {number} checks
  * @property {() => string | null} check
- * @property {(rgba: Uint8Array, width: number, height: number, opts: FrameOptions) => Promise<FrameRead | EngineFailure>} transcribeFrame
+ * @property {(rgba: Uint8Array, width: number, height: number, opts: FrameOptions) => Promise<EngineRead | EngineFailure>} transcribeFrame
  */
 /**
  * What a stand-in engine is made with.
  * @typedef {Object} StubEngineOptions
- * @property {FrameRegion[]} [regions]
+ * @property {EngineRegion[]} [regions]
  * @property {string | null} [check]
- * @property {((rgba: Uint8Array, width: number, height: number, opts: FrameOptions) => FrameRead | EngineFailure | Promise<FrameRead | EngineFailure>) | null} [frame]
+ * @property {((rgba: Uint8Array, width: number, height: number, opts: FrameOptions) => EngineRead | EngineFailure | Promise<EngineRead | EngineFailure>) | null} [frame]
  * @property {number | undefined} [boxCount]
  * @property {FrameWord[] | undefined} [words]
  * @property {FrameOrientation | null | ((rgba: Uint8Array, width: number, height: number, opts: FrameOptions) => FrameOrientation | null)} [orientation]
@@ -293,7 +296,7 @@ function stubEngine({ regions = [], check = null, frame = null, boxCount, words,
       e.calls.push({ length: rgba.length, width, height, rgba: Array.from(rgba.slice(0, 128)), opts });
       if (frame) return frame(rgba, width, height, opts);
       /* the engine's words (R25): each word of a region at its line's rating, unless the test names them */
-      const ws = words ?? regions.flatMap((r) => String(r.text).trim().split(/\s+/).filter(Boolean).map(() => ({ confidence: r.confidence })));
+      const ws = words ?? regions.flatMap((r) => String(r.text).trim().split(/\s+/).filter(Boolean).map(() => ({ confidence: typeof r.confidence === "number" ? r.confidence : null })));
       return { ok: true, regions, grain: "line", boxCount: boxCount ?? regions.length, words: ws,
                orientation: typeof orientation === "function" ? orientation(rgba, width, height, opts) : orientation };
     } };
@@ -305,22 +308,30 @@ function stubEngine({ regions = [], check = null, frame = null, boxCount, words,
  * `size` of the other.
  * @typedef {(Uint8Array | CaptureSource) & Readonly<{ length?: number, size?: number }>} RenderInput
  */
-/** A renderer as the member calls it.
- *  @typedef {(bytes: RenderInput, page: number, opts: RenderOpts) => Promise<unknown>} Renderer */
+/** The page renderer as `makeMember` states it (pdf-pixels' `renderPageToPixels`).
+ *  @typedef {typeof renderPageToPixels} PageRenderer */
+/** The picture renderer as `makeMember` states it (pdf-pixels' `renderPictureToPixels`).
+ *  @typedef {typeof realRenderPicture} PictureRenderer */
 /** One call a stand-in renderer recorded: the page, the options and the capture's length.
- *  @typedef {{ page: number, opts: RenderOpts, bytes: number | undefined }} RenderCall */
+ *  @typedef {{ page: number, opts: RenderOpts | undefined, bytes: number | undefined }} RenderCall */
+/** A stand-in page renderer and a stand-in picture renderer, each with the calls it recorded.
+ *  @typedef {PageRenderer & { calls: RenderCall[] }} PageStub
+ *  @typedef {PictureRenderer & { calls: RenderCall[] }} PictureStub */
 /**
  * A stand-in renderer's own answer, where the test writes one out (a refusal, or nothing).
- * @typedef {{ ok: boolean, reason?: string, pageCount?: number, imageCount?: number, bound_name?: string }} StubAnswer
+ * @typedef {{ ok: boolean, reason?: string, why?: unknown, pageCount?: number, imageCount?: number, bound_name?: string }} StubAnswer
  */
 /** A stand-in renderer's answer as a function of the call.
- *  @typedef {(page: number, opts: RenderOpts, bytes: RenderInput) => StubAnswer | null | Promise<StubAnswer | null>} StubAnswerOf */
-/** A stand-in renderer, with every call it recorded.
- *  @typedef {((bytes: RenderInput, page: number, opts: RenderOpts) => Promise<StubAnswer | null>) & { calls: RenderCall[] }} StubRender */
+ *  @template A
+ *  @typedef {(page: number, opts: RenderOpts | undefined, bytes: RenderInput) => A | Promise<A>} StubAnswerOf */
+/** A stand-in renderer answering `A`, with every call it recorded.
+ *  @template A
+ *  @typedef {((bytes: RenderInput, page: number, opts?: RenderOpts) => Promise<A>) & { calls: RenderCall[] }} StubRender */
 /** A stand-in renderer answering `answer` (a function of the page, or a value), recording every call.
- *  @param {StubAnswer | null | StubAnswerOf} answer @returns {StubRender} */
+ *  @template {StubAnswer | null} A
+ *  @param {A | StubAnswerOf<A>} answer @returns {StubRender<A>} */
 function stubRender(answer) {
-  /** @param {RenderInput} bytes @param {number} page @param {RenderOpts} opts */
+  /** @param {RenderInput} bytes @param {number} page @param {RenderOpts} [opts] */
   const r = async (bytes, page, opts) => { r.calls.push({ page, opts, bytes: bytes.length ?? bytes.size });
     return typeof answer === "function" ? answer(page, opts, bytes) : answer; };
   r.calls = /** @type {RenderCall[]} */ ([]);
@@ -328,7 +339,8 @@ function stubRender(answer) {
 }
 /* pdf-pixels' real answer for a rendered page (its published fixture), the frame and the digest being the case's own */
 const RENDERED = await renderedPage("pdf");
-/** @param {Uint8Array} bytes @param {number} width @param {number} height @param {object} [extra] */
+/** @param {Uint8Array | bigint} bytes the frame's bytes as the stand-in answers them (R28 answers a bigint)
+ *  @param {number} width @param {number} height @param {object} [extra] */
 const pngPage = (bytes, width, height, extra = {}) => ({
   ...RENDERED, bytes, width, height, pixels_sha256: "f".repeat(64), ...extra });
 
@@ -428,12 +440,12 @@ async function post(member, env, body, path = "/transcribe") {
 /** The instance settings a test world is given.
  *  @typedef {{ OCR_PSM?: unknown, OCR_CONFIDENCE_FLOOR?: unknown, CAPTURES?: never, VERSION?: never }} WorldEnv */
 /** What a test world is made over, each part a stand-in unless given.
- *  @typedef {{ engine?: StubEngine, render?: Renderer, renderPicture?: Renderer, doc?: Uint8Array, env?: WorldEnv }} WorldOptions */
+ *  @typedef {{ engine?: StubEngine, render?: PageRenderer, renderPicture?: PictureRenderer, doc?: Uint8Array, env?: WorldEnv }} WorldOptions */
 /**
  * A member over an engine and two renderers (stand-ins unless given), a recording bucket holding `doc`, and `ask`.
  * @template {MemberEngine} [E=StubEngine]
- * @template {Renderer} [R=StubRender]
- * @template {Renderer} [P=StubRender]
+ * @template {PageRenderer} [R=PageStub]
+ * @template {PictureRenderer} [P=PictureStub]
  * @param {{ engine?: E, render?: R | undefined, renderPicture?: P | undefined, doc?: Uint8Array, env?: WorldEnv }} [options]
  */
 function world({ engine: givenEngine, render: givenRender, renderPicture: givenPicture, doc = DOC, env = {} } = {}) {
@@ -557,8 +569,10 @@ console.log("\n--- A4 · R5: the binding, the key, and a capture genuinely absen
   const w = world();
   let bodyRead = /** @type {boolean} */ (false);
   const req = { method: "POST", url: "http://ocr-worker/transcribe", json: async () => { bodyRead = true; return good(); } };
-  for (const [label, env] of [["no CAPTURES", {}], ["CAPTURES without get", { CAPTURES: {} }],
-                              ["CAPTURES.get not a function", { CAPTURES: { get: "yes" } }], ["no env at all", undefined]]) {
+  /** @type {[string, MemberEnv | undefined][]} */
+  const ENVS = [["no CAPTURES", {}], ["CAPTURES without get", { CAPTURES: {} }],
+                ["CAPTURES.get not a function", { CAPTURES: { get: "yes" } }], ["no env at all", undefined]];
+  for (const [label, env] of ENVS) {
     const r = await w.member.fetch(req, env);
     /** @type {WireView} */
     const body = await r.json(); WIRE.push(body);
@@ -683,6 +697,7 @@ console.log("\n--- A5 · R7: the page's refusals, in their order, every one 200 
 
 console.log("\n--- A6 · R8, R9, R10, R17, R18: the successful answer, its regions, and what is dropped ---");
 {
+  /** @type {EngineRegion[]} */
   const regions = [
     { text: "  lowest respon-", rect: [10, 20, 300, 40], confidence: 0.91 },
     { text: "sible\tbidder  ", rect: [10.5, 41, 280.25, 60], confidence: 0 },
@@ -872,7 +887,7 @@ console.log("\n--- A10 · R23: a JPEG or PNG capture is a one-page document, tak
   }
 
   /* the renderer's refusal is forwarded as R7 step 2 does */
-  const refusing = world({ doc: JPG, renderPicture: stubRender({ ok: false, reason: /** @copyof pdf-pixels:REFUSALS */ ("IMAGE_TOO_LARGE"), bound_name: "PICTURE_FRAME_MAX" }) });
+  const refusing = world({ doc: JPG, renderPicture: stubRender({ ok: false, reason: /** @copyof pdf-pixels:REFUSALS */ ("IMAGE_TOO_LARGE"), why: undefined, bound_name: "PICTURE_FRAME_MAX" }) });
   const rr = await refusing.ask({ capture_sha: refusing.sha, store: "scratch", pages: [0] });
   t("R23 R7.2 a picture the renderer refuses -> 200 PAGE_NOT_RENDERABLE carrying its reason verbatim",
     [rr.status, rr.body.ok, rr.body.reason, rr.body.refusal.render.reason, rr.body.refusal.render.detail.bound_name],
@@ -912,7 +927,7 @@ console.log("\n--- A10 · R23: a JPEG or PNG capture is a one-page document, tak
 console.log("\n--- A11 · R24: a photographed page is prepared before the engine reads it ---");
 {
   const JPG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
-  /** @param {StubRender} renderPicture @param {StubEngine} [engine] */
+  /** @param {PictureStub} renderPicture @param {StubEngine} [engine] */
   const asked = async (renderPicture, engine = stubEngine({ regions: [{ text: "a printed line", rect: [1, 1, 3, 2], confidence: 0.7 }] })) => {
     const w = world({ doc: JPG, renderPicture, engine });
     return { w, r: await w.ask({ capture_sha: w.sha, store: "scratch", pages: [0] }) };
@@ -963,9 +978,9 @@ console.log("\n--- A11 · R24: a photographed page is prepared before the engine
     for (const w of want) { const n = left.get(w) ?? 0; if (n > 0) { hit++; left.set(w, n - 1); } }
     return want.length ? hit / want.length : 0;
   };
-  /** @param {Uint8Array} bytes @param {number} page @param {RenderOpts} opts */
+  /** @param {Uint8Array} bytes @param {number} page @param {RenderOpts} [opts] */
   const unprepared = (bytes, page, opts) => realRenderPicture(bytes, page, { ...opts, prepare: false });
-  /** @param {Uint8Array} doc @param {(bytes: Uint8Array, page: number, opts: RenderOpts) => Promise<unknown>} renderPicture */
+  /** @param {Uint8Array} doc @param {PictureRenderer} renderPicture */
   const realWorld = (doc, renderPicture) => {
     const sha = hex(doc);
     const bucket = recordingBucket(new Map([[`scratch/captures/${sha}`, doc]]));
@@ -1028,7 +1043,7 @@ console.log("\n--- A12 · R25: a picture says how much of it the engine could re
   /** @param {string} text @param {number | null} confidence @returns {FrameRegion} */
   const line = (text, confidence) => ({ text, rect: [1, 1, 3, 2], confidence });
   const picRender = () => stubRender(pngPage(GREY4x3, 4, 3, { route: "decoded-picture", prepared: { text_found: true, tilt_deg: 0, scale: 1, line_px: 20 } }));
-  /** @param {FrameRegion[]} regions @param {{ doc?: Uint8Array, renderPicture?: StubRender, words?: FrameWord[] }} [options] */
+  /** @param {EngineRegion[]} regions @param {{ doc?: Uint8Array, renderPicture?: PictureStub, words?: FrameWord[] }} [options] */
   const ask = async (regions, { doc = JPG, renderPicture = picRender(), words } = {}) => {
     const w = world({ doc, renderPicture, engine: stubEngine({ regions, words }) });
     return { w, r: await w.ask({ capture_sha: w.sha, store: "scratch", pages: [0] }) };
@@ -1050,7 +1065,7 @@ console.log("\n--- A12 · R25: a picture says how much of it the engine could re
   t("R25 8 of 12 words is under the note line, and is said", [at8.r.body.legibility.share, at8.r.body.notes.length], [0.67, 1]);
   const exact8 = await ask([line("a b c d", 0.9), line("e f g h", 0.9), line("i j", 0.1)]);
   t("R25 a share of exactly 0.8 (8 of 10) is at the line, not under it: no note", [exact8.r.body.legibility.share, exact8.r.body.notes], [0.8, []]);
-  const unrated = await ask([line("one two three four", 0.9), line("five six", null), line("seven eight", "x")]);
+  const unrated = await ask([line("one two three four", 0.9), line("five six", null), { text: "seven eight", rect: [1, 1, 3, 2], confidence: "x" }]);
   t("R25 a line the engine did not rate is not confident, and is counted among the words",
     unrated.r.body.legibility, { words: 8, confident_words: 4, share: 0.5 });
 
@@ -1127,7 +1142,7 @@ console.log("\n--- A13 · R26: the engine's orientation is asked of every frame;
    * @property {string} model
    * @property {number[]} calls
    * @property {() => string | null} check
-   * @property {(rgba: Uint8Array, width: number) => Promise<FrameRead | EngineFailure>} transcribeFrame
+   * @property {(rgba: Uint8Array, width: number) => Promise<EngineRead | EngineFailure>} transcribeFrame
    */
   /** What the turning engine claims and reads.
    *  @typedef {{ claim: FrameOrientation | null | undefined, side: TurnRegion | null, up: TurnRegion | null }} TurnScript */
@@ -1138,24 +1153,27 @@ console.log("\n--- A13 · R26: the engine's orientation is asked of every frame;
       transcribeFrame: async (rgba, w) => {
         e.calls.push(w);
         const r = w === 4 ? side : up;
-        return { ok: true, regions: r ? [r] : [], grain: "line", boxCount: r ? 1 : 0, words: r ? wordsOf(r) : [],
-                 ...(claim === undefined ? {} : { orientation: w === 4 ? claim : { rotation: 0 } }) };
+        /** @type {FrameRead} */
+        const reading = { ok: true, regions: r ? [r] : [], grain: "line", boxCount: r ? 1 : 0, words: r ? wordsOf(r) : [],
+                          orientation: w === 4 ? claim ?? null : { rotation: 0 } };
+        /* an engine with no orientation to give answers no member for it at all */
+        return claim === undefined ? { ok: true, regions: reading.regions, grain: reading.grain, boxCount: reading.boxCount, words: reading.words } : reading;
       } };
     return e;
   };
   /* a renderer that turns a page when asked (pdf-pixels R48): the sideways frame as it lies, the upright one turned */
   /** @param {string} route */
-  const turner = (route) => stubRender((page, opts) => { const turn = opts.turn; return (turn
+  const turner = (route) => stubRender((page, opts) => { const turn = must(opts).turn; return (turn
     ? pngPage(UPRIGHT, 3, 4, { route, pixels_sha256: UP_SHA, turned_deg: turn, prepared: { text_found: true, tilt_deg: 0, scale: 1, line_px: 30 } })
     : pngPage(GREY4x3, 4, 3, { route, pixels_sha256: SIDE_SHA, prepared: { text_found: true, tilt_deg: 0, scale: 1, line_px: 30 } })); });
-  /** @param {TurnScript & { kind: string, render?: StubRender }} script */
+  /** @param {TurnScript & { kind: string, render?: PageStub & PictureStub }} script */
   const run = async ({ kind, claim, side, up, render }) => {
     const picture = kind === "picture";
     const rend = render || turner(picture ? "decoded-picture" : "stub-route");
     const w = world({ engine: turnEngine({ claim, side, up }), doc: picture ? JPG : DOC,
                       render: picture ? undefined : rend, renderPicture: picture ? rend : undefined });
     const r = await w.ask({ capture_sha: w.sha, store: "scratch", pages: [0] });
-    return { w, r, rend, turns: rend.calls.map((c) => c.opts.turn ?? 0) };
+    return { w, r, rend, turns: rend.calls.map((c) => must(c.opts).turn ?? 0) };
   };
 
   /** @type {[number, number][]} */
@@ -1217,7 +1235,7 @@ console.log("\n--- A13 · R26: the engine's orientation is asked of every frame;
     [unread.r.body.reason, unread.r.body.notes.length], ["PAGE_NOT_LEGIBLE", 2]);
 
   /* a turn the renderer refuses leaves the page read as it lies, and says so */
-  const refusing = stubRender((page, opts) => (opts.turn ? pixelRefusal("PIXELS_UNDETERMINED") : pngPage(GREY4x3, 4, 3, { pixels_sha256: SIDE_SHA })));
+  const refusing = stubRender((page, opts) => (must(opts).turn ? pixelRefusal("PIXELS_UNDETERMINED") : pngPage(GREY4x3, 4, 3, { pixels_sha256: SIDE_SHA })));
   const rf = await run({ kind: "pdf", claim: { rotation: 90 }, side: partial, up: clear, render: refusing });
   t("R26 a turn the renderer refuses leaves the page read as it lies, with the statement that its orientation could not be determined",
     [rf.r.body.ok, rf.turns, rf.r.body.image.turned_deg, rf.r.body.notes.length], [true, [0, 270], 0, 2]);
@@ -1262,9 +1280,9 @@ console.log("\n--- A15 · R26 R25 R30: the member over the real engine, with the
   /** @param {Uint8Array} rgba @param {number} w @param {number} h */
   const encodeGrey = (rgba, w, h) => png({ width: w, height: h, rows: Array.from({ length: h }, (_, y) => Uint8Array.from({ length: w }, (_, x) => rgba[(y * w + x) * 4] ?? 0)) });
   /** @param {typeof renderPageToPixels | typeof realRenderPicture} real */
-  const withTurn = (real) => async (/** @type {Uint8Array | CaptureSource} */ bytes, /** @type {number} */ page, /** @type {RenderOpts} */ opts) => {
+  const withTurn = (real) => /** @param {Uint8Array | CaptureSource} bytes @param {number} page @param {RenderOpts} [opts] */ async (bytes, page, opts) => {
     const a = await real(bytes, page, opts);
-    const turn = opts.turn;
+    const turn = must(opts).turn;
     if (!a.ok || !turn || a.turned_deg === turn) return a;   /* a renderer that turns (pdf-pixels R48 merged) is not turned twice */
     const s = await pngToSamples(a.bytes);
     if (!s.ok) throw new TypeError(`the renderer's PNG was refused: ${s.reason}`);
@@ -1418,7 +1436,7 @@ console.log("\n--- A18 · R27: a call reads its page's bytes, not the file's ---
 
   /* a picture: its header is judged from a bounded start of the file and the renderer reads the rest through the source */
   const JPG = new Uint8Array(2 * 1024 * 1024); JPG.set([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xc0, 0, 17, 8, 0x07, 0xd0, 0x0b, 0xb8, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
-  const pw = world({ doc: JPG, renderPicture: stubRender(async (pg, opts, src) => { if (src instanceof Uint8Array) throw new TypeError("src.readRange is not a function"); await src.readRange(0, 4096); return pngPage(GREY4x3, 4, 3, { route: "decoded-picture" }); }) });
+  const pw = world({ doc: JPG, renderPicture: stubRender(async (/** @type {number} */ pg, /** @type {RenderOpts | undefined} */ opts, /** @type {RenderInput} */ src) => { if (src instanceof Uint8Array) throw new TypeError("src.readRange is not a function"); await src.readRange(0, 4096); return pngPage(GREY4x3, 4, 3, { route: "decoded-picture" }); }) });
   const pr = await pw.ask({ capture_sha: pw.sha, store: "scratch", pages: [0] });
   t("R27 a picture capture is read as a range too: its header start and what the renderer asks, never the whole object",
     [pr.body.ok, pw.bucket.log.filter(([k]) => k === "get").every(([, , range]) => range && range.length <= 65536)], [true, true]);

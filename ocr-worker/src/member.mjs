@@ -46,7 +46,7 @@ import { CAP, MEASURED_BY, MAX_FRAME_BYTES, NAMESPACES, PICTURE_MAX_EDGE, REFUSA
 import { statement } from "../../bio-plane/src/read-bounds.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { CaptureSource } from './contract.mjs' */
-/** @import { FrameRead, FrameOptions } from './frame.mjs' */
+/** @import { FrameOptions, FrameWord, FrameOrientation } from './frame.mjs' */
 /** @import { PngRefusal } from './pngsamples.mjs' */
 
 /** The text of a throw, read only after `instanceof Error` (S4): an Error's message, or the thrown value as text.
@@ -63,8 +63,17 @@ const thrownName = (e) => (e instanceof Error ? e.name : undefined);
  *   version: string,
  *   model: string,
  *   check: () => string | null,
- *   transcribeFrame: (rgba: Uint8Array, width: number, height: number, opts: FrameOptions) => Promise<FrameRead | EngineFailure>
+ *   transcribeFrame: (rgba: Uint8Array, width: number, height: number, opts: FrameOptions) => Promise<EngineRead | EngineFailure>
  * }>} MemberEngine
+ */
+/**
+ * One region as an engine hands it back. The member judges every member of it (R10, R17), so it states no more than that:
+ * text that may be missing or blank, a rectangle that may not be four finite numbers, a confidence of any kind.
+ * @typedef {Readonly<{ text?: unknown, rect?: unknown, confidence?: unknown }>} EngineRegion
+ */
+/**
+ * A frame read as an engine hands it back (`frame.mjs`'s `FrameRead`, its regions as `EngineRegion`).
+ * @typedef {Readonly<{ ok: true, regions: ReadonlyArray<EngineRegion>, grain: string, boxCount: number, words: ReadonlyArray<FrameWord>, orientation?: FrameOrientation | null }>} EngineRead
  */
 /**
  * An engine's failure on a frame, as the member states it.
@@ -82,6 +91,9 @@ const thrownName = (e) => (e instanceof Error ? e.name : undefined);
  * @property {Stage} [at] where the step in progress is written
  */
 /** @typedef {[number, number, number, number]} Rect */
+/** Is what an engine handed back as a region's rectangle four finite numbers (R9, R10)?
+ *  @param {unknown} v @returns {v is Rect} */
+const isRect = (v) => Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === "number" && Number.isFinite(n));
 /**
  * A region's confidence: the engine's own number, or the STATED string `none`.
  * @typedef {{ value: number, basis: "engine" } | "none"} RegionConfidence
@@ -203,7 +215,7 @@ const thrownName = (e) => (e instanceof Error ? e.name : undefined);
  */
 /**
  * The frame of one render read back (`readFrameOf`): a refusal, or what the renderer and the engine said of it.
- * @typedef {{ refusal: Refusal } | { refusal?: undefined, meta: FrameMeta, out: FrameRead }} FrameOf
+ * @typedef {{ refusal: Refusal } | { refusal?: undefined, meta: FrameMeta, out: EngineRead }} FrameOf
  */
 /**
  * A request that names no page this member can take (R4).
@@ -262,8 +274,12 @@ const thrownName = (e) => (e instanceof Error ? e.name : undefined);
  */
 /**
  * The instance's bindings and settings this member reads.
- * @typedef {Readonly<{ CAPTURES?: CaptureBucket, VERSION?: string, OCR_PSM?: unknown, OCR_CONFIDENCE_FLOOR?: unknown }>} MemberEnv
+ * @typedef {Readonly<{ CAPTURES?: unknown, VERSION?: string, OCR_PSM?: unknown, OCR_CONFIDENCE_FLOOR?: unknown }>} MemberEnv
  */
+/** Is the instance's `CAPTURES` binding one with a `.get` to call (R5)? Anything else is no binding.
+ *  @param {unknown} v @returns {v is CaptureBucket} */
+const isCaptureBucket = (v) =>
+  (typeof v === "object" || typeof v === "function") && v !== null && "get" in v && typeof v.get === "function";
 /**
  * The request as this member reads it: its address, its method and its body.
  * @typedef {Readonly<{ url: string, method: string, json: () => Promise<unknown> }>} MemberRequest
@@ -369,7 +385,7 @@ export function makeMember(engine, { render = renderPageToPixels, renderPicture 
       turned_deg: rendered.turned_deg ?? 0,   /* what the renderer says it did (pdf-pixels R48), never what it was asked */
     };
     at.stage = "engine";
-    /** @type {FrameRead | EngineFailure} */
+    /** @type {EngineRead | EngineFailure} */
     let answered;
     try {
       answered = await engine.transcribeFrame(rgba, samples.width, samples.height, { psm });
@@ -397,7 +413,7 @@ export function makeMember(engine, { render = renderPageToPixels, renderPicture 
 
   /** What one reading of a frame holds: the regions the engine boxed and could anchor, the counts of those it dropped, and
    *  (R25) how legible the words were by the engine's own rating of each.
-   *  @param {FrameRead} out @returns {Judged} */
+   *  @param {EngineRead} out @returns {Judged} */
   function judge(out) {
     /** @type {JudgedRegion[]} */
     const regions = [];
@@ -405,9 +421,8 @@ export function makeMember(engine, { render = renderPageToPixels, renderPicture 
     for (const w of out.regions || []) {
       const text = w && w.text;
       if (!(typeof text === "string" && text.trim().length)) { blank++; continue; }
-      const boxed = w.rect;
-      const rect = Array.isArray(boxed) && boxed.length === 4 ? boxed : null;
-      if (!rect || !rect.every((n) => typeof n === "number" && Number.isFinite(n))) { unanchored++; continue; }
+      const rect = w.rect;
+      if (!isRect(rect)) { unanchored++; continue; }
       /* CONFIDENCE: the fence is on the BASIS. `engine` is truthful only where the classic decoder computed the
          number; anything outside 0..1, or no number at all, is the STATED string "none" — never a substituted or
          rescaled value. */
@@ -687,7 +702,7 @@ export function makeMember(engine, { render = renderPageToPixels, renderPicture 
   /** @param {MemberRequest} req @param {MemberEnv} [env] */
   async function handleTranscribe(req, env) {
     const captures = env?.CAPTURES;
-    if (typeof captures?.get !== "function")
+    if (!isCaptureBucket(captures))
       return json({ ok: false, reason: "R2_NOT_CONFIGURED", detail: REFUSALS.R2_NOT_CONFIGURED }, 503);
     /* R29: an OCR_PSM that is set and is no page-segmentation mode is refused on every call, with R5, before the body. */
     const psm = psmFrom(env);

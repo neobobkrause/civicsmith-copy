@@ -31,7 +31,8 @@ import { generate } from "../../bio-plane/test/imggen.mjs";
 import { pixelRefusal, pageRefusal, renderedPage } from "./pdf-pixels-fixtures.mjs";
 import { cropImage } from "../src/imagecrop.mjs";
 import { makePdf, onePage, content, image, readPng, turn, hex, deflateSync, runner } from "./make-pdf.mjs";
-/** @import { PdfBody } from "./make-pdf.mjs" */
+/** An object body as make-pdf's writer takes it: a string (latin1), or a stream's dictionary and its binary data.
+ *  @typedef {string | { dict: string, data: Uint8Array }} PdfBody */
 
 const { Miniflare } = await (async () => {
   try { return await import("miniflare"); } catch { /* fall through */ }
