@@ -194,8 +194,9 @@ const snapCopyPath = (path, key) => {
  * @property {string | null} [blobSha]
  */
 /**
- * The image as given: each path's text, or its blob reference.
- * @typedef {Readonly<Record<string, string | HistoryBlobRef>>} HistoryImage
+ * The image as given: each path's text, or its blob reference; a value that is not an object (null among them) is read
+ * as no reference.
+ * @typedef {Readonly<Record<string, string | Uint8Array | HistoryBlobRef | number | boolean | null>>} HistoryImage
  */
 /** @typedef {{wrote: true} | {carried: true} | {undetermined: string}} WrittenBy */
 /**
@@ -215,7 +216,10 @@ async function writtenBy(e, x, { files, raw, sha256 }) {
   const copyBytes = files.get(copy);
   const was = files.has(copy) && copyBytes !== undefined ? await sha256(copyBytes)
     : ref !== null ? (ref.sha256 || ref.blobSha || null) : null;
-  const now = typeof x.sha256 === "string" && x.sha256 ? x.sha256 : null;
+  /* The record's own entry for the file: a missing one throws here as reading its member always has. */
+  if (x === null || x === undefined) throw new TypeError(`Cannot read properties of ${x} (reading 'sha256')`);
+  const recorded = typeof x === "object" && "sha256" in x ? x.sha256 : undefined;
+  const now = typeof recorded === "string" && recorded ? recorded : null;
   if (!was) return { undetermined: "its pre-image copy states no digest" };
   if (!now) return { undetermined: "the promotion's record states no digest for it" };
   return was.toLowerCase() === now.toLowerCase() ? { carried: true } : { wrote: true };

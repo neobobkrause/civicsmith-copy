@@ -159,7 +159,8 @@ import { projectActRefusals } from "../membership/fixtures.mjs";
  * @property {(prefix: string, year: string | number, tail: string, taken: (id: string) => unknown) => string | null} mintOpaqueId
  * @property {GrammarEntry[]} grammarList
  * @property {() => GrammarEntry[]} grammars
- * @property {(module: string, grammar: {ids: readonly string[], arm: (ctx: object, findings: object[]) => unknown}) => {ok: true, module: string, ids: readonly string[]}} registerGrammar
+ * @property {(module: string, grammar: {ids: readonly string[], arm: (ctx: object, findings: object[]) => unknown}) => {ok: true, module: string, ids: readonly string[]} | {ok: false, reason: string, heldBy?: string}} registerGrammar
+ *   a test may stand in a record that refuses the registration
  * @property {{module: string, check: AuditCheck}[]} auditChecks
  * @property {(module: string, check: AuditCheck) => {ok: true, module: string}} registerAuditCheck
  * @property {number} commits
@@ -543,7 +544,7 @@ export function promotionOver({ record, membership, host = {}, now = () => "2026
   const real = p.registerStep.bind(p);
   p.registerStep = (module, opts) => {
     const r = real(module, opts);
-    if (r && r.ok) accepted.push({ module, check: opts && typeof opts.check === "function" ? opts.check : null,
+    if (r && r.ok) accepted.push({ module: r.module, check: opts && typeof opts.check === "function" ? opts.check : null,
                                    project: opts && typeof opts.project === "function" ? opts.project : null });
     return r;
   };

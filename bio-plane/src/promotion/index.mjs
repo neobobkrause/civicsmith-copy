@@ -108,7 +108,7 @@ export { listenerRefusal } from "../membership/index.mjs";
  * @property {readonly string[]} [reopenable]
  * @property {unknown} [projectId]
  * @property {string | null} [fact]
- * @property {string} [module]
+ * @property {string | null} [module] null where membership's LISTENER_DECLARED names no holder
  * @property {unknown} [name] a project's name, where membership's refusal names one (R42)
  * @property {unknown} [prefix] the id prefix record-core's MINT_EXHAUSTED names (R19)
  */
@@ -497,6 +497,12 @@ const isBundleMd = (f) => isObj(f) && f.path === "bundle.md";
 const isThenable = (v) => hasMembers(v) && "then" in v && typeof v.then === "function";
 /** A registered step's refusal, as `v && v.ok === false` reads it. @param {unknown} v @returns {v is StepRefusal} */
 const isStepRefusal = (v) => hasMembers(v) && "ok" in v && v.ok === false;
+/** A fact's provider, as `typeof fn === "function"` reads it: any function takes any arguments and answers a value.
+ *  @param {unknown} v @returns {v is FactFn} */
+const isFactFn = (v) => typeof v === "function";
+/** A listener, as `typeof fn === "function"` reads it (membership's `listenerRefusal`, its R81).
+ *  @template N @param {((notice: N) => unknown) | {} | null | undefined} v @returns {v is (notice: N) => unknown} */
+function isListenerFn(v) { return typeof v === "function"; }
 
 /* R4: is this the promotion the held manifest entry records? Every file by name and digest (as a set), the base,
    kind, author, writer and operation. A digest either side does not state makes the answer no. */
@@ -617,7 +623,7 @@ class Promotion {
   #reopenListeners = [];  // {module, fn, seq}: R46's notice of an accepted reopening
   /** @type {Map<string, PendingNotice>} */
   #notices = new Map();   // accepted promotions awaiting their notice, by bundle and snap key
-  /** @type {{module: string, fn: CaseCatalogue} | null} */
+  /** @type {{module: string, fn: unknown} | null} the catalogue as registered; `runCaseGate` judges what it is */
   #caseCatalogue = null;  // {module, fn}: R47's registered case-document catalogue, which R33 runs
   #delivering = false;
 
@@ -720,7 +726,7 @@ class Promotion {
 
   /**
    * R39: a later module's check, run before the write, and projection, run after it.
-   * @param {string} module
+   * @param {unknown} module the registering module's name; any other value is refused STEP_MODULE_UNNAMED
    * @param {{check?: StepCheck | null, project?: StepProjection | null}} [step]
    * @returns {Refusal | Registered}
    */
@@ -747,23 +753,29 @@ class Promotion {
   /* R45, R46: a later module's listener joins `list` once, kept in the modules' total order. */
   /**
    * @template N
-   * @param {Listener<N>[]} list @param {string} module @param {(notice: N) => unknown} fn
+   * @param {Listener<N>[]} list @param {unknown} module @param {((notice: N) => unknown) | {} | null | undefined} fn
    * @returns {Refusal | Registered}
    */
   #listen(list, module, fn) {
     const refused = listenerRefusal(list, module, fn);
     if (refused) return refused;
-    list.push({ module, fn, seq: list.length });
-    list.sort((a, b) => (this.#rank(a.module) - this.#rank(b.module)) || (a.seq - b.seq));
-    return { ok: true, module };
+    /* Past listenerRefusal, `module` is a non-empty string and `fn` a function (membership's R81), so this always holds. */
+    const name = String(module);
+    if (isListenerFn(fn)) {
+      list.push({ module: name, fn, seq: list.length });
+      list.sort((a, b) => (this.#rank(a.module) - this.#rank(b.module)) || (a.seq - b.seq));
+    }
+    return { ok: true, module: name };
   }
 
   /* R45: a later module's listener, called once after each accepted promotion has committed. */
-  /** @param {string} module @param {(notice: CommittedNotice) => unknown} fn @returns {Refusal | Registered} */
+  /** @param {unknown} module @param {((notice: CommittedNotice) => unknown) | {} | null | undefined} fn the listener; any
+   *  other value is refused @returns {Refusal | Registered} */
   onCommitted(module, fn) { return this.#listen(this.#listeners, module, fn); }
 
   /* R46 (N62, K157): a later module's listener, called once after each accepted reopening; its answer joins the reply. */
-  /** @param {string} module @param {(notice: ReopenedNotice) => unknown} fn @returns {Refusal | Registered} */
+  /** @param {unknown} module @param {((notice: ReopenedNotice) => unknown) | {} | null | undefined} fn the listener; any
+   *  other value is refused @returns {Refusal | Registered} */
   onReopened(module, fn) { return this.#listen(this.#reopenListeners, module, fn); }
 
   /* R45: `promote` may run inside a caller's transaction, which record-core joins (its R32), so the commit it waits for
@@ -802,20 +814,24 @@ class Promotion {
 
   /* N56 (R40): a fact registered with this module, for a later module that reads it. Unprovided, it answers
      FACT_UNAVAILABLE and never a value, so it is never read as false; a provider that throws answers FACT_FAILED. */
-  /** @param {string} name @param {...unknown} args @returns {FactAnswer} */
+  /** @param {unknown} name the fact's name; any other value than a provided name answers FACT_UNAVAILABLE
+   *  @param {...unknown} args @returns {FactAnswer} */
   fact(name, ...args) {
-    const held = typeof name === "string" ? this.#facts.get(name) : undefined;
-    if (!held)
-      return factUnavailable(typeof name === "string" ? name : null,
+    const named = typeof name === "string" ? name : null;
+    const held = named !== null ? this.#facts.get(named) : undefined;
+    if (!held || named === null)
+      return factUnavailable(named,
                              `no module provides the fact '${cut(name, 80)}', so it has no value here; it is not false.`);
-    try { return { ok: true, fact: name, value: held.fn(...args) }; }
-    catch (e) { return factFailed(name, e); }
+    try { return { ok: true, fact: named, value: held.fn(...args) }; }
+    catch (e) { return factFailed(named, e); }
   }
 
-  /** @param {string} name @param {string} module @param {FactFn} fn @returns {Refusal | FactRegistered} */
+  /** @param {unknown} name @param {unknown} module
+   *  @param {FactFn | {} | null | undefined} fn the provider; any other value than a function is refused FACT_MALFORMED
+   *  @returns {Refusal | FactRegistered} */
   registerFact(name, module, fn) {
     /* DEC-49 REGION is-fact-named */
-    if (typeof name !== "string" || !name || typeof module !== "string" || !module || typeof fn !== "function")
+    if (typeof name !== "string" || !name || typeof module !== "string" || !module || !isFactFn(fn))
       return { ok: false, reason: "FACT_MALFORMED", code: "FACT_MALFORMED", check: PROMOTION_REGISTRATION_CHECKS.FACT_MALFORMED.check,
                translation: PROMOTION_REGISTRATION_CHECKS.FACT_MALFORMED.translation,
                detail: "a fact names itself, its module and its function" };
@@ -843,7 +859,9 @@ class Promotion {
 
   /* R47: a later module (ratification) registers, once, the case-document catalogue `fn(fm, ctx) → findings` that R33
      runs. Any second registration is refused, whoever makes it. */
-  /** @param {string} module @param {CaseCatalogue} fn @returns {Refusal | Registered} */
+  /** @param {unknown} module
+   *  @param {CaseCatalogue | {} | null | undefined} fn the catalogue; any other value than a function is refused LISTENER_MALFORMED
+   *  @returns {Refusal | Registered} */
   registerCaseCatalogue(module, fn) {
     /* R49: membership's listenerRefusal answers the malformed case; a second registration is R47's STEP_DECLARED. */
     const malformed = listenerRefusal(null, module, fn);
@@ -851,12 +869,14 @@ class Promotion {
     if (this.#caseCatalogue)
       return stepDeclared({ module: this.#caseCatalogue.module },
                           `the case-document catalogue is already registered by ${this.#caseCatalogue.module}`);
-    this.#caseCatalogue = { module, fn };
-    return { ok: true, module };
+    /* Past listenerRefusal, `module` is a non-empty string (membership's R81), so its text is itself. */
+    const name = String(module);
+    this.#caseCatalogue = { module: name, fn };
+    return { ok: true, module: name };
   }
 
   /* R33: the case gate over the registered catalogue; with none registered, C-102.9 (K529). Same GATE_VERSION (R34). */
-  /** @param {CaseGateArgs} [args] @returns {GateVerdict} */
+  /** @param {CaseGateArgs | null} [args] null read as no facts @returns {GateVerdict} */
   runCaseGate(args = {}) {
     return runCaseCatalogue(args || {}, this.#caseCatalogue ? this.#caseCatalogue.fn : null);
   }
@@ -1101,7 +1121,8 @@ class Promotion {
           .slice(0, 40).replace(/-+$/, "") || "project";
         const minted = record.mintOpaqueId("PROJ", year, `-${slug}`, (/** @type {string} */ id) => !!record.bundleInfo(id));
         /* N322: no free id is record-core's one answer (its R62, row C-59.6); the transaction rolls back. */
-        if (!minted) return mintExhausted("PROJ");
+        /* record-core's answer always has `ok` false; it is written out here, in its own place among the members. */
+        if (!minted) return { ...mintExhausted("PROJ"), ok: false };
         bundleId = minted;
         const lines = projectText.split("\n");
         lines.splice(1, 0, `id: ${bundleId}`);
@@ -1551,18 +1572,19 @@ class Promotion {
         "a fork's id is minted by the record and returned as newId; send the fork with no newId. Nothing was forked.");
     /* END DEC-49 REGION is-project-fork-id-supplied */
     /* An id that names nothing answers below as one that does not exist (R42). */
-    if (typeof projectId !== "string" || !projectId) return noSuchProject(projectId);
+    /* Membership's answers here always have `ok` false; it is written out, in its own place among the members. */
+    if (typeof projectId !== "string" || !projectId) return { ...noSuchProject(projectId), ok: false };
     const head = record.head(projectId);
     /* Sight before position: an unseen project answers as one that does not exist. A viewer never sent is internal. */
     const sight = head && viewer !== null && viewer !== undefined ? String(membership.sight(projectId, viewer)).toUpperCase() : "FULL";
     const seen = head && sight === "EXISTENCE" ? membership.existenceAct(projectId, viewer) : null;
     if (seen) return seen;
     /* R42 (N208): an unseen project and an absent id get membership's one answer (its R78, C-70.5). */
-    if (!head || sight !== "FULL") return noSuchProject(projectId);
+    if (!head || sight !== "FULL") return { ...noSuchProject(projectId), ok: false };
     if (normalizeType(head.type) !== OBJECT_TYPES.PROJ) return { ok: false, reason: "NOT_A_PROJECT" };
     const p = membership.participation(projectId, by);
     /* R43 (N335): no participation is membership's one answer (its R87, row C-56.3). */
-    if (!p) return notAParticipant(projectId, by);
+    if (!p) return { ...notAParticipant(projectId, by), ok: false };
     if (p.state !== "joined") return { ok: false, reason: "NOT_JOINED", state: p.state,
       detail: "an invited member who has not joined sees the project's skeleton only, so there is nothing for them to "
             + "fork. Join it first." };

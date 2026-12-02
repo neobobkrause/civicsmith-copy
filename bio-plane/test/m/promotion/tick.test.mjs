@@ -11,6 +11,7 @@ import { promotionOf, runGate } from "../../../src/promotion/index.mjs";
 import { makeMembership, doc, sha, T0, T1 } from "./fixtures.mjs";
 /** @import { PromoteAnswer } from '../../../src/promotion/index.mjs' */
 /** @import { GateVerdict } from '../../../src/gate.mjs' */
+/** @import { HistoryImage } from '../../../src/promotion/history.mjs' */
 
 /** @typedef {Record<string, unknown>} Row a row as the storage double answers it */
 /** @typedef {string | number | bigint | null | Uint8Array | undefined} Bound a value a query binds; undefined binds as null */
@@ -82,7 +83,7 @@ function created(p, blob) {
 const tick = (p, base, dataset) => p.promote({ bundleId: ID, base, snapKey: "k2", author: "bio-monitor", meta: {},
   writer: "mechanical", operation: "monitor-tick",
   files: [{ path: "bundle.md", text: md({ last_updated: T1, monitoring: undefined }, "\n- tick: compared raw, unchanged\n") }, dataset] });
-/** @param {Record<string, unknown> | null} image */
+/** @param {HistoryImage | null} image */
 const gate = (image) => runGate({ bundleId: ID, image, knownIds: new Set([ID]), hasCapture: async () => ({ present: true }), registers: [] });
 /** @param {GateVerdict} g */
 const c201 = (g) => g.findings.filter((f) => f.check === "C-20.1").map((f) => f.detail);

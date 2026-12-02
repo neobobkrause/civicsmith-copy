@@ -35,6 +35,7 @@
 import { checkBundle } from "./record-grammar/index.mjs";
 import { recordChecks } from "./promotion/record-checks.mjs";
 import { localize } from "./setup-words/index.mjs";
+/** @import { HistoryImage } from "./promotion/history.mjs" */
 
 /* 1.21.0 (D-470, 2026-09-24): THE VERSION CATCHES UP WITH THE CATALOG, AND IS
    PINNED TO IT FROM HERE ON. The sentence below is the whole point of this
@@ -1390,7 +1391,7 @@ export const ROW_CENSUS = Object.freeze({ version: CATALOG_VERSION, rows: 1971,
  * `runGate`'s arguments (R27, R28); a registry passed null or absent blinds the checks that need it.
  * @typedef {Object} GateArgs
  * @property {string} bundleId
- * @property {Record<string, unknown> | null} [image] path → inline text, or a blob reference
+ * @property {HistoryImage | null} [image] path → inline text, or a blob reference (its `sha256` or `blobSha` a digest, read as text, R30)
  * @property {ReadonlySet<string>} knownIds
  * @property {(captureSha: string) => Promise<CaptureProbe>} hasCapture
  * @property {RegisterRow[] | null} [registers]
@@ -1456,13 +1457,16 @@ function caseCatalogueFailed(e) {
    promotion instance (ratification's). There is no fallback: with none registered, nothing judges the document, and the
    gate answers C-102.9. A catalogue that throws or does not answer with findings has judged nothing either, so the gate
    fails closed on it (never throws, never passes). */
+/** A catalogue, as `typeof catalogue === "function"` reads it; what it answers is judged after the call.
+ *  @param {unknown} v @returns {v is CaseCatalogue} */
+const isCaseCatalogue = (v) => typeof v === "function";
 /**
  * @param {CaseGateArgs} [args]
- * @param {CaseCatalogue | null} [catalogue]
+ * @param {CaseCatalogue | {} | null} [catalogue] the catalogue; any other value than a function judges nothing and fails closed
  * @returns {GateVerdict}
  */
 export function runCaseGate({ caseId, edition, fm, priorCase, body = null, memberBasis = null } = {}, catalogue = null) {
-  if (typeof catalogue !== "function")
+  if (!isCaseCatalogue(catalogue))
     return caseCatalogueFailed(new Error("no case-document catalogue is registered with this instance"));
   /** @type {CaseFinding[]} */
   let findings;
@@ -1500,7 +1504,7 @@ export async function runGate({ bundleId, image, knownIds, hasCapture, registers
   const files = new Map([]);
   /** @type {Set<string>} */
   const elided = new Set();
-  /** @type {Record<string, unknown>} */
+  /** @type {Readonly<Record<string, unknown>>} */
   const given = image || {};
   for (const [path, v] of Object.entries(given)) {
     if (typeof v === "string") files.set(path, v);

@@ -69,8 +69,8 @@ export function projectNameKey(title) {
  * result over a corpus with C-77.2 findings is a clean result over the part
  * that could be read, and the finding says which part could not.
  *
- * @param {Iterable<{folderName?: string, files: Map<string, string|Uint8Array>}, unknown, undefined>} corpus
- *   the catalog's own BundleInput shape, one per bundle
+ * @param {Iterable<{folderName?: string, files: Map<string, string|Uint8Array>}, unknown, undefined> | null | undefined} corpus
+ *   the catalog's own BundleInput shape, one per bundle; none read as an empty corpus
  * @returns {{pass: boolean, findings: Finding[], projects: number, judged: number}}
  */
 export function checkProjectNameUniqueness(corpus) {

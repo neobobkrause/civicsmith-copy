@@ -139,9 +139,10 @@ export function spliceReferences(text, additions) {
  *  fence, the convention every key the plane adds follows. Returns the text UNCHANGED when there is no front matter block
  *  to write into, and when the document already names `slug` in any spelling the catalogue's parser reads as it — so a
  *  correct document is never rewritten.
- *  @param {string} text
+ *  @template {string | null | undefined} T
+ *  @param {T} text the document; any other value than a string is returned as it is
  *  @param {unknown} slug
- *  @returns {string} */
+ *  @returns {T | string} */
 export function withProducingGroup(text, slug) {
   if (typeof text !== 'string' || typeof slug !== 'string' || !slug) return text;
   /** @type {Record<string, unknown> | null} */

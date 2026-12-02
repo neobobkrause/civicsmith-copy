@@ -10,7 +10,8 @@ import { checkBundle } from "../../../src/record-grammar/index.mjs";
 import { STATE_MOVE_FENCED_SINCE } from "../../../src/promotion/history.mjs";
 /** @import { RecordFinding } from '../../../src/promotion/record-checks.mjs' */
 
-/** An image as these tests build it: path → stored text. @typedef {Record<string, string>} Img */
+/** An image as these tests build it: path → stored text; `bundle.md` null in an image built from no promotion.
+ *  @typedef {Record<string, string | null>} Img */
 /**
  * One promotion, in write order.
  * @typedef {Object} Promo
@@ -78,8 +79,16 @@ function image(promos, { noSeq = false, extra = {} } = {}) {
 /** @param {Img} img */
 const gate = async (img) => (await runGate({ bundleId: ID, image: img, knownIds: new Set([ID]), hasCapture: async () => ({ present: true }),
   registers: [] }));
+/** The image's files held as text, in its order (an image built from no promotion holds `bundle.md` null).
+ *  @param {Img} img @returns {Map<string, string>} */
+const textFiles = (img) => {
+  /** @type {Map<string, string>} */
+  const out = new Map([]);
+  for (const [path, v] of Object.entries(img)) if (typeof v === "string") out.set(path, v);
+  return out;
+};
 /** @param {Img} img @returns {Promise<RecordFinding[]>} */
-const all = async (img) => recordChecks({ folderName: ID, files: new Map(Object.entries(img).filter(([, v]) => typeof v === "string")),
+const all = async (img) => recordChecks({ folderName: ID, files: textFiles(img),
   sha256: async (v) => sha(v) });
 /** @param {RecordFinding[]} list @param {string} check @returns {RecordFinding[]} */
 const of = (list, check) => list.filter((f) => f.check === check);
@@ -103,7 +112,7 @@ test("R30: C-20.1 walks write order (seq): a mechanical promotion written last i
   assert.deepEqual(of(await all(image(inside)), "C-20.1"), []);
   const g = await gate(image(promos));
   assert.equal(g.findings.filter((f) => f.check === "C-20.1").length, 1);
-  const cat = await checkBundle({ folderName: ID, files: new Map(Object.entries(image(promos))), sha256: async (v) => sha(v),
+  const cat = await checkBundle({ folderName: ID, files: textFiles(image(promos)), sha256: async (v) => sha(v),
     resolveTarget: () => true });
   assert.deepEqual(cat.findings.filter((f) => f.check === "C-20.1"), []);
 });
@@ -188,7 +197,7 @@ test("R32: an undeclared edge in the document's own state_history is an error, r
     .some((x) => /missing 'blurb'/.test(x[1])));
   /* The gate runs it; the catalogue no longer does. */
   assert.ok((await gate(alone)).findings.some((f) => f.check === "C-4.2"));
-  const cat = await checkBundle({ folderName: ID, files: new Map(Object.entries(alone)), sha256: async (v) => sha(v), resolveTarget: () => true });
+  const cat = await checkBundle({ folderName: ID, files: textFiles(alone), sha256: async (v) => sha(v), resolveTarget: () => true });
   assert.deepEqual(cat.findings.filter((f) => f.check === "C-4.2"), []);
 });
 
@@ -212,7 +221,7 @@ test("R32, R56: the project fence (N456) — the hand-written moves recorded bef
       const before = pmd(from, "null", " []");
       const after = pmd(to, from, entry(date, from, to));
       const img = image([{ key: "k1", text: before }, { key: "k2", text: after, created: date }]);
-      return (await recordChecks({ folderName: PID, files: new Map(Object.entries(img)), sha256: async (v) => sha(v) }))
+      return (await recordChecks({ folderName: PID, files: textFiles(img), sha256: async (v) => sha(v) }))
         .filter((f) => f.check === "C-4.2").map(/** @returns {[string, string]} */ (f) => [f.severity, f.message]);
     };
     const earlier = await c42("2026-09-30T12:00:00Z");
@@ -229,7 +238,7 @@ test("R32, R56: the project fence (N456) — the hand-written moves recorded bef
   for (const [from, to] of declared) {
     const img = image([{ key: "k1", text: pmd(from, "null", " []") },
                        { key: "k2", text: pmd(to, from, entry("2026-10-02T00:00:00Z", from, to)), created: "2026-10-02T00:00:00Z" }]);
-    const got = (await recordChecks({ folderName: PID, files: new Map(Object.entries(img)), sha256: async (v) => sha(v) }))
+    const got = (await recordChecks({ folderName: PID, files: textFiles(img), sha256: async (v) => sha(v) }))
       .filter((f) => f.check === "C-4.2");
     assert.deepEqual(got, [], `${from} -> ${to}`);
   }
@@ -242,7 +251,7 @@ test("R30, R32: the audit runs the moved checks too — promotion registers them
   const [{ check }] = record.auditChecks;
   const promos = [{ key: "z1", text: md() }, { key: "a1", text: md({ title: '"Retitled"' }), writer: "mechanical", operation: "sweep" }];
   for (const img of [image(promos), { "bundle.md": md({ prior_state: "verified" }) }]) {
-    const files = new Map(Object.entries(img).filter(([, v]) => typeof v === "string"));
+    const files = textFiles(img);
     const got = await check({ folderName: ID, bundleId: ID, raw: img, files, elidedPaths: new Set(), sha256: async (/** @type {string | Uint8Array} */ v) => sha(v),
                               resolveTarget: () => true }, {});
     assert.deepEqual(got, await all(img));

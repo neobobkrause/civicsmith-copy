@@ -6,11 +6,12 @@ import { runGate, runCaseGate, CATALOG_VERSION, GATE_VERSION, ROW_CENSUS } from 
 import { checkBundle, parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { doc, T0, makePromotion } from "./fixtures.mjs";
 /** @import { CapturePart, CaptureProbe, CaseCatalogue, CaseFinding, CaseGateArgs, CaseGateContext, GateArgs, GateGrammar, GateVerdict, RegisterRow } from '../../../src/gate.mjs' */
+/** @import { HistoryImage } from '../../../src/promotion/history.mjs' */
 
 /**
  * What a test changes of `base`'s gate arguments.
  * @typedef {Object} GateOver
- * @property {Record<string, unknown> | null} [image]
+ * @property {HistoryImage | null} [image]
  * @property {unknown} [releaseRegistry]
  * @property {unknown} [publishedRegistry]
  * @property {unknown} [publishedCaseRegistry]
@@ -21,18 +22,28 @@ import { doc, T0, makePromotion } from "./fixtures.mjs";
  * @property {GateGrammar[]} [grammars]
  */
 
+/**
+ * A blob reference as these tests write one into an image: the held copy's digest and its size.
+ * @typedef {Object} TestBlobRef
+ * @property {string} blobSha
+ * @property {number} bytes
+ */
+
 const ID = "INFO-2026-0001-report";
 /** @param {string | Uint8Array} b @returns {string} */
 const hex = (b) => createHash("sha256").update(b).digest("hex");
 /** @param {Record<string, unknown>} [over] @returns {string} */
 const md = (over = {}) => doc({ id: ID, object_type: "information", schema: "information@1", title: "A report",
   current_state: "collected", prior_state: null, created: T0, last_updated: T0, group: "test-group", ...over });
-/** @param {Record<string, unknown>} image @param {GateOver} [over] @returns {GateArgs} */
+/** @param {HistoryImage} image @param {GateOver} [over] @returns {GateArgs} */
 const base = (image, over = {}) => ({ bundleId: ID, image, knownIds: new Set([ID]), hasCapture: async () => ({ present: true }),
   registers: [], releaseRegistry: null, publishedRegistry: null, publishedCaseRegistry: null, earnedRegistry: null, ...over });
 
+/** @param {string} blobSha @param {number} bytes @returns {TestBlobRef} */
+const blobRef = (blobSha, bytes) => ({ blobSha, bytes });
+
 /* What record-grammar's checkBundle says about the same image, as R27 defines the inputs (no grammars passed). */
-/** @param {Record<string, unknown>} image @param {ReadonlySet<string>} [knownIds] */
+/** @param {HistoryImage} image @param {ReadonlySet<string>} [knownIds] */
 async function catalogue(image, knownIds = new Set([ID])) {
   /** @type {Map<string, string | Uint8Array>} */
   const files = new Map([]);
@@ -51,12 +62,12 @@ async function catalogue(image, knownIds = new Set([ID])) {
 }
 
 test("R27: runGate runs checkBundle over the image: text entries are files, blob references are elided and never read, knownIds resolves references", async () => {
-  /** @type {Record<string, unknown>[]} */
+  /** @type {HistoryImage[]} */
   const images = [
     { "bundle.md": md() },
     { "bundle.md": md({ id: "INFO-2026-0009-other" }) },
     { "bundle.md": md({ current_state: "nonsense" }) },
-    { "bundle.md": md(), "data/cap.pdf": { blobSha: "a".repeat(64), bytes: 10 } },
+    { "bundle.md": md(), "data/cap.pdf": blobRef("a".repeat(64), 10) },
     { "bundle.md": "no front matter" },
   ];
   for (const image of images) {
@@ -65,11 +76,14 @@ test("R27: runGate runs checkBundle over the image: text entries are files, blob
     assert.deepEqual(got.findings.map((f) => [f.check, f.detail]), want);
   }
   /* A blob entry counts for existence: its bytes are not fetched (the value is never read as bytes). */
-  const blobProbe = { get blobSha() { throw new Error("read"); } };
+  const blobProbe = {
+    /** @returns {never} */
+    get blobSha() { throw new Error("read"); },
+  };
   const r = await runGate(base({ "bundle.md": md(), "data/cap.pdf": blobProbe }));
   assert.equal(typeof r.ok, "boolean");
   /* knownIds answers whether a reference resolves, exactly as the catalogue is asked it. */
-  /** @type {Record<string, unknown>} */
+  /** @type {HistoryImage} */
   const ref = { "bundle.md": md().replace("group: test-group", "group: test-group\nreferences:\n  - target: INFO-2026-0002-other\n    rel: cites\n    status: confirmed") };
   for (const known of [new Set([ID]), new Set([ID, "INFO-2026-0002-other"])]) {
     const want = (await catalogue(ref, known)).filter((f) => f.severity === "error").map((f) => [f.check, f.message]);
@@ -81,7 +95,7 @@ test("R27: runGate runs checkBundle over the image: text entries are files, blob
 });
 
 test("R28: every registered capture must be present: missing, wrong size, parts missing or unverified are refused by name; a rejected probe rejects", async () => {
-  /** @type {Record<string, unknown>} */
+  /** @type {HistoryImage} */
   const image = { "bundle.md": md() };
   /** @type {RegisterRow[]} */
   const reg = [{ path: "data/cap.pdf", capture_sha: "c".repeat(64), bytes: 10 }];
@@ -112,7 +126,7 @@ test("R28 (K5130): a register row whose path in the image holds bytes hashing to
   const text = "an observation the member testified, with é";
   const path = `snapshots/observation-${hex(text).slice(0, 16)}.txt`;
   const bytes = Buffer.byteLength(text, "utf8");
-  /** @param {unknown} held @param {{bytes?: number}} [over] */
+  /** @param {string} held @param {{bytes?: number}} [over] */
   const run = (held, over = {}) => runGate(base({ "bundle.md": md(), [path]: held },
     { registers: [{ path, capture_sha: hex(text), bytes, ...over }], hasCapture: async () => ({ present: false }) }));
   /** @param {Promise<GateVerdict>} p */
@@ -124,7 +138,7 @@ test("R28 (K5130): a register row whose path in the image holds bytes hashing to
   /* bytes that hash right but are not of the registered size are refused by size */
   assert.deepEqual(await codes(run(text, { bytes: bytes + 1 })), ["PLANE_SIZE"]);
   /* a blob reference in the image is never read: absent stays absent */
-  assert.deepEqual(await codes(runGate(base({ "bundle.md": md(), [path]: { blobSha: hex(text), bytes } },
+  assert.deepEqual(await codes(runGate(base({ "bundle.md": md(), [path]: blobRef(hex(text), bytes) },
     { registers: [{ path, capture_sha: hex(text), bytes }], hasCapture: async () => ({ present: false }) }))), ["PLANE_MISSING_BYTES"]);
   /* a row naming a path the image does not hold is the bucket's alone */
   assert.deepEqual(await codes(runGate(base({ "bundle.md": md() },
@@ -135,7 +149,7 @@ test("R28 (K5130): a register row whose path in the image holds bytes hashing to
 });
 
 test("R29: ok is false exactly when an error finding exists; findings hold only errors, shaped {check, detail, repairs?, where?}; warnings counts the rest", async () => {
-  /** @type {Record<string, unknown>[]} */
+  /** @type {HistoryImage[]} */
   const images = [{ "bundle.md": md() }, { "bundle.md": md({ id: "INFO-2026-0009-other" }) }];
   for (const image of images) {
     const all = await catalogue(image);
@@ -245,7 +259,7 @@ test("R50: ROW_CENSUS is a frozen {version, rows, digest}: the stamp's CATALOG_V
 
 
 test("R27 (§1b): the gate passes the registered grammars to the catalogue: a grammar claiming an arm runs in its place, one claiming none runs after, and the findings are the catalogue's own with the same grammars", async () => {
-  /** @type {Record<string, unknown>} */
+  /** @type {HistoryImage} */
   const image = { "bundle.md": md({ source_status: "nonsense" }) };
   /** @type {GateGrammar} */
   const claim = { module: "capture", ids: ["C-2.7"],
