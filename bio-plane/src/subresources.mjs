@@ -35,6 +35,189 @@
 import { makeMeter } from "./cpu.mjs";
 import { localize } from "./setup-words/index.mjs";
 
+/** @import { Meter } from "./cpu.mjs" */
+
+/**
+ * One reference a page makes to something it needs to render (R1): what it is, where it was found, and its region (R8).
+ * @typedef {Object} HtmlRef
+ * @property {string} ref the reference as written, trimmed
+ * @property {string} kind stylesheet, css-asset, font, icon, image, media or script
+ * @property {string} where the element and attribute it was found in
+ * @property {string} region body or furniture
+ * @property {string} region_basis the element or role that decided the region, or default
+ * @property {string} [family] srcset, for a member of a responsive family (R2)
+ * @property {number} [family_size]
+ * @property {string} [evidentiary_prior]
+ * @property {boolean} [collapsed] a member of a family that is not fetched
+ */
+/**
+ * An item of the work list: a reference with the address it resolves against and its depth.
+ * @typedef {Object} QueueItem
+ * @property {string} ref
+ * @property {string} kind
+ * @property {string} where
+ * @property {number} depth the primary is 0; what it names directly is 1
+ * @property {string} from the file it was found in
+ * @property {string} against the address it resolves against
+ * @property {string} [region]
+ * @property {string} [region_basis]
+ * @property {string} [family]
+ * @property {number} [family_size]
+ * @property {string} [evidentiary_prior]
+ * @property {boolean} [collapsed]
+ * @property {SubRecord | undefined} [cssOwner] the stylesheet's record whose rewrite list it joins
+ * @property {number | null} [cssOwnerIdx] the owning stylesheet's index in the records, for a resumed item
+ * @property {string} [retryUrl] the address a resumed item retries
+ */
+/**
+ * A stylesheet's rewrite of one of its own references.
+ * @typedef {Object} RewriteEntry
+ * @property {string} ref
+ * @property {string | null | undefined} sha256 null when its bytes are not held
+ */
+/**
+ * One reference's record (R16): fetched (`ok`), or not, with the reason from the closed set.
+ * @typedef {Object} SubRecord
+ * @property {string} url the resolved address, or the reference as written when it does not resolve
+ * @property {string} kind
+ * @property {boolean} ok
+ * @property {string} [via]
+ * @property {string} [from]
+ * @property {number} [depth]
+ * @property {string} [region]
+ * @property {string} [region_basis]
+ * @property {string} [origin]
+ * @property {string | null} [host]
+ * @property {boolean} [approximate]
+ * @property {string} [family]
+ * @property {number} [family_size]
+ * @property {string} [evidentiary_prior]
+ * @property {string} [considered_at] when this run decided about it
+ * @property {number | null} [status]
+ * @property {string} [reason]
+ * @property {boolean} [final]
+ * @property {string} [scheme]
+ * @property {string} [detail]
+ * @property {boolean} [fetched]
+ * @property {number} [cap]
+ * @property {number} [budgetBytes]
+ * @property {string} [sha256]
+ * @property {number | undefined} [bytes]
+ * @property {number} [maxBytes]
+ * @property {string} [content_type]
+ * @property {boolean} [existed]
+ * @property {boolean} [fetched_this_capture]
+ * @property {string | null} [reused_from]
+ * @property {string | undefined} [reused_from_fetched_at]
+ * @property {string | undefined} [reused_stable_since]
+ * @property {number | undefined} [reused_seen_in_documents]
+ * @property {string} [fetched_at] only where a fetch was issued this run (R17)
+ * @property {string} [fetch_reason]
+ * @property {boolean} [css]
+ * @property {RewriteEntry[]} [rewrite]
+ */
+/**
+ * One outbound link (R15, R34).
+ * @typedef {Object} LinkRecord
+ * @property {string} ref
+ * @property {string} type anchor, intra, deferred or refused
+ * @property {string | null} address
+ * @property {string} as_of
+ * @property {string} [origin]
+ * @property {string | null} [host]
+ * @property {boolean} [approximate]
+ * @property {string | null} [fragment]
+ * @property {string} [citation]
+ * @property {string} [sha256]
+ * @property {string} [reason]
+ * @property {string} [scheme]
+ * @property {boolean} [held_at_capture]
+ * @property {boolean} [chrome]
+ * @property {string | null} [chrome_basis]
+ */
+/**
+ * What the extra fields of a link record may hold.
+ * @typedef {Object} LinkExtra
+ * @property {string | null} [fragment]
+ * @property {string} [citation]
+ * @property {string} [sha256]
+ * @property {string} [reason]
+ * @property {string} [scheme]
+ * @property {boolean} [held_at_capture]
+ */
+/**
+ * One resource this run saw of the host, for the caller to file (R16).
+ * @typedef {Object} SiteObservation
+ * @property {string} address
+ * @property {string} address_norm
+ * @property {string} sha256
+ * @property {string} kind
+ * @property {boolean} reused
+ * @property {string | null} [reused_from]
+ * @property {number} [bytes]
+ * @property {string | null} [content_type]
+ */
+/**
+ * What `siteLookup` reports the host has served before (R11).
+ * @typedef {Object} SiteKnown
+ * @property {string | undefined} [sha256]
+ * @property {number | undefined} [bytes]
+ * @property {string | undefined} [content_type]
+ * @property {number | undefined} [documents] distinct document addresses it was seen across
+ * @property {number | undefined} [documents_undetermined]
+ * @property {string | undefined} [last_fetched]
+ * @property {string | null | undefined} [last_fetched_by]
+ * @property {string | undefined} [stable_since]
+ * @property {number | undefined} [changes]
+ */
+/**
+ * What `fetchOne` answers.
+ * @typedef {Object} FetchAnswer
+ * @property {boolean} [ok]
+ * @property {number} [status]
+ * @property {Uint8Array} [bytes]
+ * @property {string} [contentType]
+ * @property {string} [reason]
+ * @property {string} [detail]
+ */
+/**
+ * What an earlier tick hands the next (R12).
+ * @typedef {Object} ResumeState
+ * @property {string} [when0]
+ * @property {number} [discovered]
+ * @property {number} [spent]
+ * @property {QueueItem[]} [queue]
+ * @property {SubRecord[]} [records]
+ * @property {LinkRecord[]} [links]
+ * @property {SiteObservation[]} [siteObservations]
+ * @property {{[ref: string]: string | null}} [refToUrl]
+ */
+/**
+ * What `captureSubresources` takes.
+ * @typedef {Object} CaptureArgs
+ * @property {string} html the primary's text
+ * @property {string} base the primary's address
+ * @property {string} primarySha
+ * @property {string} primaryFile
+ * @property {(url: string) => FetchAnswer | null | undefined | Promise<FetchAnswer | null | undefined>} fetchOne
+ * @property {(sha: string, bytes: Uint8Array) => {existed?: boolean} | Promise<{existed?: boolean}>} put
+ * @property {(bytes: Uint8Array) => string | Promise<string>} sha256
+ * @property {(url: string) => boolean} isPublic
+ * @property {number} [cap] absent is SUBRESOURCE_CAP
+ * @property {number} [perMax] absent is SUBRESOURCE_MAX
+ * @property {number} [budget] absent is SUBRESOURCE_BUDGET
+ * @property {() => Date} [now]
+ * @property {number | null} [platformCeiling]
+ * @property {number} [platformMargin] absent is 5
+ * @property {number} [subrequestsAlreadySpent] absent is 1
+ * @property {((addressNorm: string) => SiteKnown | null | undefined | Promise<SiteKnown | null | undefined>) | null} [siteLookup]
+ * @property {number} [reuseFreshWindowMs] absent is 24 hours
+ * @property {number} [reuseMinDocuments] absent is 2
+ * @property {((sha: string) => string | null | undefined | Promise<string | null | undefined>) | null} [readBack]
+ * @property {ResumeState | null} [resume]
+ * @property {Meter} [meter] absent is a new `makeMeter()`
+ */
+
 /** OUR policy ceiling: how many fetches this instance is willing to spend on a
  *  single document. This is a choice about appetite, and it exists because an
  *  adversary-chosen page can name ten thousand addresses.
@@ -75,7 +258,9 @@ const REFUSED_SCHEMES = ["javascript:", "data:", "blob:", "about:", "mailto:", "
 const ATTR_RE = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)(\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 const LONE_SURROGATE_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
-/** The placeholder a rewritten reference becomes. */
+/** The placeholder a rewritten reference becomes.
+ * @param {string} sha
+ * @returns {string} */
 export const placeholderFor = (sha) => `about:capture#${sha}`;
 /** What a reference becomes when its bytes are not in the record. */
 export const PLACEHOLDER_MISSING = "about:capture#unavailable";
@@ -92,16 +277,22 @@ export const PLACEHOLDER_MISSING = "about:capture#unavailable";
  * way and are not tried. The matches are those of the patterns they replace.
  * ------------------------------------------------------------------ */
 
+/** @param {number} c */
 const isWsCode = (c) => c === 32 || (c >= 9 && c <= 13) || c === 160 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a)
   || c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000 || c === 0xfeff;
+/** @param {string} t @param {number} i */
 const skipWs = (t, i) => { while (i < t.length && isWsCode(t.charCodeAt(i))) i++; return i; };
+/** @param {number} c */
 const isAlphaCode = (c) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+/** @param {number} c */
 const isNameCode = (c) => isAlphaCode(c) || (c >= 48 && c <= 57) || c === 58 || c === 45;
 
 /** `s` without every `open … close` span that has a closer; an opener with none
- *  after it is left, as is everything after it. */
+ *  after it is left, as is everything after it.
+ * @param {string} s @param {string} open @param {string} close
+ * @returns {string} */
 function dropSpans(s, open, close) {
-  let out = "", last = 0, i;
+  let out = "", last = 0, i = 0;
   while ((i = s.indexOf(open, last)) !== -1) {
     const e = s.indexOf(close, i + open.length);
     if (e === -1) break;
@@ -111,17 +302,29 @@ function dropSpans(s, open, close) {
   return last ? out + s.slice(last) : s;
 }
 
+/**
+ * @typedef {Object} Tag
+ * @property {number} start
+ * @property {number} end
+ * @property {string} name
+ * @property {string} blob
+ * @property {string} selfClose "/" or ""
+ */
 /** Each tag of `src` in order, `next(from)` giving the first at or after `from`
  *  as `{start, end, name, blob, selfClose}`: `<`, an optional `/`, a name, then
  *  attributes up to the first `>` that is not inside a quoted value, where a
  *  `/` just before that `>` is the self-closing mark. A `<` that opens no such
- *  tag is skipped. */
+ *  tag is skipped.
+ * @param {string} src
+ * @returns {{next(from: number): Tag | null}} */
 function tagScanner(src) {
   const n = src.length;
   let deadBefore = 0;           // a `<` before this fails: a failed walk from an earlier one passed it unquoted
-  const deadAt = new Set();     // a quote opened (from outside a value) at these positions leads to no `>`
+  const deadAt = new Set(/** @type {number[]} */ ([]));     // a quote opened (from outside a value) at these positions leads to no `>`
+  /** @param {number} s @param {number} from */
   const walk = (s, from) => {
     let i = from, firstQuote = -1;
+    /** @type {number[]} */
     const chain = [];
     for (;;) {
       let j = i, c = 0;
@@ -136,11 +339,13 @@ function tagScanner(src) {
       i = close + 1;
     }
   };
+  /** @param {number} firstQuote @param {number[]} chain */
   const fail = (firstQuote, chain) => {
     for (const q of chain) deadAt.add(q);
     deadBefore = firstQuote < 0 ? n : firstQuote;
   };
   return {
+    /** @param {number} from */
     next(from) {
       let p = Math.max(from, deadBefore);
       for (;;) {
@@ -161,7 +366,9 @@ function tagScanner(src) {
   };
 }
 
-/** `src` with each tag replaced by `fn(tag)` (the tag's own text, kept, if `fn` returns null). */
+/** `src` with each tag replaced by `fn(tag)` (the tag's own text, kept, if `fn` returns null).
+ * @param {string} src @param {(whole: string, tag: Tag) => string | null} fn
+ * @returns {string} */
 function mapTags(src, fn) {
   const tags = tagScanner(src);
   let out = "", last = 0;
@@ -173,7 +380,9 @@ function mapTags(src, fn) {
   return out + src.slice(last);
 }
 
-/** Each `<name …> … </name>` of `s`, the text between the `>` and the closer given to `fn(whole, attrs, body)`. */
+/** Each `<name …> … </name>` of `s`, the text between the `>` and the closer given to `fn(whole, attrs, body)`.
+ * @param {string} s @param {string} name @param {(whole: string, attrs: string, body: string) => string} fn
+ * @returns {string} */
 function mapElements(s, name, fn) {
   const open = new RegExp(`<${name}\\b`, "gi"), close = new RegExp(`<\\/${name}\\s*>`, "gi");
   let out = "", last = 0;
@@ -190,7 +399,9 @@ function mapElements(s, name, fn) {
   return out + s.slice(last);
 }
 
-/** `s` without each opening `<name …>` (to its first `>`) for which `keep(span)` is false. */
+/** `s` without each opening `<name …>` (to its first `>`) for which `keep(span)` is false.
+ * @param {string} s @param {string} name @param {(span: string) => boolean} [drop]
+ * @returns {string} */
 function dropOpenTags(s, name, drop = () => true) {
   const open = new RegExp(`<${name}\\b`, "gi");
   let out = "", last = 0;
@@ -205,7 +416,9 @@ function dropOpenTags(s, name, drop = () => true) {
 
 /** The body of a `url(` whose `(` ends just before `i`: `{end, g}` with `g` the
  *  three groups (double-quoted, single-quoted, bare), or `{skip}` with where to
- *  look next. */
+ *  look next.
+ * @param {string} t @param {number} i
+ * @returns {{end: number, g: Array<string | undefined>} | {end?: undefined, skip: number}} */
 function cssUrlBody(t, i) {
   i = skipWs(t, i);
   const c = t.charCodeAt(i);
@@ -227,9 +440,14 @@ function cssUrlBody(t, i) {
   return t.charCodeAt(k) === 41 ? { end: k + 1, g: [undefined, undefined, t.slice(i, j)] } : { skip: j };
 }
 
-/** Every `url( … )` of `t`: `{index, end, g}`. */
+/** @typedef {{index: number, end: number, g: Array<string | undefined>}} CssMatch */
+/** Every `url( … )` of `t`: `{index, end, g}`.
+ * @param {string} t
+ * @returns {CssMatch[]} */
 function cssUrls(t) {
-  const re = /url\(/gi, out = [];
+  /** @type {CssMatch[]} */
+  const out = [];
+  const re = /url\(/gi;
   for (let m; (m = re.exec(t)); ) {
     const b = cssUrlBody(t, m.index + 4);
     /* A `url(` ending inside the run that failed fails alike; one ending at its delimiter may not. */
@@ -240,11 +458,16 @@ function cssUrls(t) {
   return out;
 }
 
-/** Every `@import` of `t` with its target, `url( … )` or a quoted string: `{index, end, g}`, `g` the five groups. */
+/** Every `@import` of `t` with its target, `url( … )` or a quoted string: `{index, end, g}`, `g` the five groups.
+ * @param {string} t
+ * @returns {CssMatch[]} */
 function cssImports(t) {
-  const re = /@import\s+/gi, out = [];
+  /** @type {CssMatch[]} */
+  const out = [];
+  const re = /@import\s+/gi;
   for (let m; (m = re.exec(t)); ) {
     const i = m.index + m[0].length, c = t.charCodeAt(i);
+    /** @type {{end: number, g: Array<string | undefined>} | null} */
     let hit = null;
     if (t.slice(i, i + 4).toLowerCase() === "url(") {
       const b = cssUrlBody(t, i + 4);
@@ -260,7 +483,9 @@ function cssImports(t) {
   return out;
 }
 
-/** `t` with each match of `found` (from `cssUrls` or `cssImports`) replaced by `fn(whole, ...groups)`. */
+/** `t` with each match of `found` (from `cssUrls` or `cssImports`) replaced by `fn(whole, ...groups)`.
+ * @param {string} t @param {CssMatch[]} found @param {(whole: string, ...groups: Array<string | undefined>) => string} fn
+ * @returns {string} */
 function replaceCss(t, found, fn) {
   let out = "", last = 0;
   for (const m of found) {
@@ -270,7 +495,17 @@ function replaceCss(t, found, fn) {
   return out + t.slice(last);
 }
 
+/**
+ * @typedef {Object} Attr
+ * @property {string} name lower-cased
+ * @property {string} raw as written
+ * @property {string | null} value
+ * @property {string} quote
+ * @property {boolean} present
+ */
+/** @param {string} blob @returns {Attr[]} */
 function attrsOf(blob) {
+  /** @type {Attr[]} */
   const out = [];
   ATTR_RE.lastIndex = 0;
   let m;
@@ -287,6 +522,7 @@ function attrsOf(blob) {
   return out;
 }
 
+/** @param {Attr[]} as @param {string} n @returns {string | null} */
 const attr = (as, n) => { const a = as.find((x) => x.name === n); return a ? a.value : null; };
 
 /** srcset candidates, by HTML's own algorithm rather than by splitting on
@@ -301,6 +537,7 @@ const attr = (as, n) => { const a = as.find((x) => x.name === n); return a ? a.v
  *
  *  Getting this wrong is not cosmetic here: every invented reference is a fetch
  *  this instance makes at an address the page never named. */
+/** @param {unknown} v the attribute's value @returns {string[]} */
 export function srcsetUrls(v) {
   return srcsetCandidates(v).map((c) => c.url);
 }
@@ -308,10 +545,14 @@ export function srcsetUrls(v) {
 /** The same parse, keeping each candidate's descriptor beside its URL. Pairing
  *  them by splitting the attribute on commas a second time misaligned every
  *  descriptor after a URL that itself contains a comma. */
+/** @typedef {{url: string, descriptor: string}} SrcsetCandidate */
+/** @param {unknown} v the attribute's value @returns {SrcsetCandidate[]} */
 export function srcsetCandidates(v) {
+  /** @type {SrcsetCandidate[]} */
   const out = [];
   const s = String(v);
   let i = 0;
+  /** @param {string | undefined} c */
   const isWs = (c) => c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f";
   while (i < s.length) {
     while (i < s.length && (isWs(s[i]) || s[i] === ",")) i++;
@@ -344,7 +585,9 @@ export function srcsetCandidates(v) {
 
 /** A stylesheet's own references, each `{url, kind}`: an @import target is a
  *  stylesheet (it ranks, and is read, as one); a url() is a css-asset. */
+/** @param {unknown} css @returns {Array<{url: string, kind: string}>} */
 function cssRefList(css) {
+  /** @type {Array<{url: string, kind: string}>} */
   const out = [];
   const text = dropSpans(String(css), "/*", "*/");
   const imports = cssImports(text);
@@ -386,7 +629,9 @@ const VOID_ELEMENTS = new Set(["area", "base", "br", "col", "embed", "hr", "img"
  *  scanned document or a photograph entered as evidence is served at one size;
  *  a CMS generating eight widths is managing presentation. Recorded as a prior
  *  on the reference, never as a verdict about it. */
+/** @param {SrcsetCandidate[]} cands @returns {{pick: SrcsetCandidate | undefined, rest: SrcsetCandidate[]}} */
 function pickSrcsetCandidate(cands) {
+  /** @param {string} descriptor */
   const score = (descriptor) => {
     const d = /(?:^|\s)(\d+(?:\.\d+)?)[wx](?:\s|$)/i.exec(descriptor || "");
     return d ? Number(d[1]) : 1;
@@ -406,7 +651,11 @@ function pickSrcsetCandidate(cands) {
  *  An entry opened by role= on a generic element (<div role="navigation">)
  *  closes on that element's own end tag, so same-name elements opened inside it
  *  are counted (`nest`) and the entry is not closed by the first </div>. */
+/** @typedef {{region: string, basis: string}} Region */
+/** @typedef {{tag: string, region: string, basis: string, nest: number}} RegionEntry */
+/** @returns {{here(): Region, close(tag: string): void, open(tag: string, as: Attr[], selfClosing: boolean): void}} */
 function regionStack() {
+  /** @type {RegionEntry[]} */
   const region = [];
   return {
     here() {
@@ -415,25 +664,32 @@ function regionStack() {
       const furn = region[region.length - 1];
       return furn || { region: "body", basis: "default" };
     },
+    /** @param {string} tag */
     close(tag) {
-      for (let i = region.length - 1; i >= 0; i--)
-        if (region[i].tag === tag) {
-          if (region[i].nest > 0) region[i].nest--;
+      for (let i = region.length - 1; i >= 0; i--) {
+        const e = region[i];
+        if (e && e.tag === tag) {
+          if (e.nest > 0) e.nest--;
           else region.splice(i, 1);
           break;
         }
+      }
     },
+    /** @param {string} tag @param {Attr[]} as @param {boolean} selfClosing */
     open(tag, as, selfClosing) {
       if (VOID_ELEMENTS.has(tag) || selfClosing) return;
       const role = (attr(as, "role") || "").toLowerCase().trim().split(/\s+/)[0];
+      /** @type {Region & {tag: string} | null} */
       let entry = null;
       if (FURNITURE_ROLES.has(role)) entry = { tag, region: "furniture", basis: `role=${role}` };
       else if (role === "main" || role === "article") entry = { tag, region: "body", basis: `role=${role}` };
       else if (FURNITURE_TAGS.has(tag)) entry = { tag, region: "furniture", basis: `<${tag}>` };
       else if (BODY_TAGS.has(tag)) entry = { tag, region: "body", basis: `<${tag}>` };
       if (entry) region.push({ ...entry, nest: 0 });
-      else for (let i = region.length - 1; i >= 0; i--)
-        if (region[i].tag === tag) { region[i].nest++; break; }
+      else for (let i = region.length - 1; i >= 0; i--) {
+        const e = region[i];
+        if (e && e.tag === tag) { e.nest++; break; }
+      }
     },
   };
 }
@@ -443,6 +699,7 @@ function regionStack() {
  *  and where in the source it was found. Comments are stripped first: a
  *  commented-out stylesheet was not served to the reader and fetching it would
  *  be inventing a request the browser never made. */
+/** @param {unknown} html @returns {HtmlRef[]} */
 export function parseHtmlRefs(html) {
   return scanHtml(html).refs;
 }
@@ -454,11 +711,16 @@ export function parseHtmlRefs(html) {
  *  the site's navigation carried is contained even when the body links it too:
  *  that is the fact capture's R28 counts across pages. A classification, never a
  *  filter: the link is recorded either way. */
+/** @typedef {{family: string, family_size: number, evidentiary_prior: string, collapsed?: boolean}} FamilyMeta */
+/** @param {unknown} html @returns {{refs: HtmlRef[], linkChrome: Map<string, string>}} */
 function scanHtml(html) {
   const src = dropSpans(String(html), "<!--", "-->");
+  /** @type {HtmlRef[]} */
   const refs = [];
+  /** @type {Map<string, string>} */
   const linkChrome = new Map();
   const region = regionStack();
+  /** @param {string | null | undefined} ref @param {string} kind @param {string} where @param {FamilyMeta} [extra] */
   const add = (ref, kind, where, extra) => {
     if (!ref || !ref.trim()) return;
     /* A bare #fragment names a part of this same document (an SVG <use>, a
@@ -467,6 +729,7 @@ function scanHtml(html) {
     const r = region.here();
     refs.push({ ref: ref.trim(), kind, where, region: r.region, region_basis: r.basis, ...(extra || {}) });
   };
+  /** @param {SrcsetCandidate[]} cands @param {string} kind @param {string} where */
   const addFamily = (cands, kind, where) => {
     const { pick, rest } = pickSrcsetCandidate(cands);
     const meta = { family: "srcset", family_size: cands.length, evidentiary_prior: "weak_against" };
@@ -475,6 +738,7 @@ function scanHtml(html) {
   };
   /* The text of a raw-text element (<script>, <style>) is not markup: a tag
      inside a script's string literal is not a reference the page makes. */
+  /** @param {string} tag @param {number} from */
   const skipTo = (tag, from) => {
     const re = new RegExp(`<\\/${tag}\\s*>`, "gi");
     re.lastIndex = from;
@@ -569,6 +833,15 @@ function scanHtml(html) {
  *  instance will fetch it. The fence is the caller's isPublicHttpsLocator, the
  *  same one guarding the primary locator and the gathering queue, so a
  *  subresource can never reach an address the primary could not. */
+/**
+ * @typedef {Object} RefClass
+ * @property {boolean} ok
+ * @property {string} url
+ * @property {string} [reason]
+ * @property {string} [scheme]
+ * @property {boolean} [final]
+ */
+/** @param {string} ref @param {string} base @param {(url: string) => boolean} isPublic @returns {RefClass} */
 export function classifyRef(ref, base, isPublic) {
   const lower = ref.toLowerCase();
   for (const s of REFUSED_SCHEMES) {
@@ -591,9 +864,11 @@ const CSP = "default-src 'none'; img-src blob: about:; style-src blob: about: 'u
           + "font-src blob: about:; media-src blob: about:; script-src 'none'; frame-src 'none'; "
           + "object-src 'none'; form-action 'none'; base-uri 'none'";
 
+/** @param {unknown} primarySha @param {unknown} when */
 const BANNER = (primarySha, when) =>
   localize("subresources.subresources.derived_banner", "<!-- DERIVED ARTIFACT, not evidence. Generated by bio-plane from the capture\n     {primarySha}\n     at {when}. The raw bytes as served are the evidence and are stored\n     separately, unmodified. This file has had scripts and frames removed and\n     every subresource reference replaced with an about:capture#<sha256>\n     placeholder resolved from data/snapshot-manifest.json. Opened without a\n     resolving viewer it renders blank, on purpose. -->\n", { primarySha: String(primarySha), when: String(when) });
 
+/** @param {string} html */
 function stripElements(html) {
   let out = html;
   for (const el of STRIPPED_ELEMENTS) {
@@ -609,7 +884,9 @@ function stripElements(html) {
   return out;
 }
 
+/** @param {string} css @param {(u: string) => string | null} resolve */
 function rewriteCssText(css, resolve) {
+  /** @param {string} whole @param {string} u */
   const one = (whole, u) => {
     const t = resolve(u);
     return t === null ? whole : whole.replace(/url\(\s*(?:"[^"]*"|'[^']*'|[^)'"\s]*)\s*\)/i, `url("${t}")`);
@@ -628,6 +905,17 @@ function rewriteCssText(css, resolve) {
  *  `{type, wrapper, address}` for an <a> or <area> href: the address is kept as
  *  a data attribute so what the page pointed at is never lost, while the href
  *  itself becomes a wrapper that cannot navigate anywhere on its own. */
+/**
+ * @typedef {Object} LinkClass
+ * @property {string} type
+ * @property {string} wrapper
+ * @property {string | null} address
+ */
+/**
+ * @param {unknown} html
+ * @param {{resolve: (ref: string, kind: string) => string | null, classifyLink: (ref: string) => LinkClass, primarySha: unknown, when: unknown}} parts
+ * @returns {string}
+ */
 export function renderCompanion(html, { resolve, classifyLink, primarySha, when }) {
   let src = stripElements(String(html));
 
@@ -648,6 +936,7 @@ export function renderCompanion(html, { resolve, classifyLink, primarySha, when 
       if (!a.present || a.value === null) { kept.push(a.raw); continue; }
 
       const q = a.quote || '"';
+      /** @param {string} v */
       const put = (v) => kept.push(`${a.name}=${q}${v}${q}`);
 
       if (a.name === "style") { put(rewriteCssText(a.value, (u) => resolve(u, "css-asset"))); continue; }
@@ -659,6 +948,7 @@ export function renderCompanion(html, { resolve, classifyLink, primarySha, when 
            would choose the candidate we deliberately did NOT capture and render
            nothing. So the survivors are the ones we hold, and if exactly one
            survives its descriptor goes too, making it unconditional. */
+        /** @type {SrcsetCandidate[]} */
         const live = [];
         let anyDead = false;
         for (const cand of srcsetCandidates(a.value)) {
@@ -713,11 +1003,14 @@ export function renderCompanion(html, { resolve, classifyLink, primarySha, when 
  *  two labels, so it is right for oaklandca.gov and wrong for a .co.uk. It is
  *  recorded AS an approximation, and the host is kept beside it, so a better
  *  rule can be applied later without the input having been destroyed. */
+/** @typedef {{origin: string, host: string | null, approximate?: boolean}} Origin */
+/** @param {unknown} url @param {unknown} baseHost @returns {Origin} */
 export function originOf(url, baseHost) {
   let h;
   try { h = new URL(url).hostname.toLowerCase(); } catch { return { origin: "unknown", host: null }; }
   const b = String(baseHost || "").toLowerCase();
   if (h === b) return { origin: "same_host", host: h };
+  /** @param {string} x */
   const tail = (x) => x.split(".").slice(-2).join(".");
   if (b && tail(h) === tail(b)) return { origin: "same_site", host: h, approximate: true };
   return { origin: "third_party", host: h };
@@ -754,7 +1047,9 @@ export function originOf(url, baseHost) {
  * those stylesheets name, then the document's own images, and scripts last
  * because they are held as evidence and never rendered at all. Truncation then
  * costs the least important thing rather than an arbitrary one. */
+/** @type {{[kind: string]: number}} */
 export const FETCH_PRIORITY = { stylesheet: 0, "css-asset": 1, font: 1, icon: 2, image: 3, media: 4, script: 5 };
+/** @param {{kind: string, region?: string | undefined}} ref @returns {number} */
 export const priorityOf = (ref) =>
   (FETCH_PRIORITY[ref.kind] ?? 3) * 2 + (ref.region === "furniture" ? 1 : 0);
 
@@ -762,9 +1057,12 @@ export const priorityOf = (ref) =>
  *  value, in the order the items were added. One list per value, so taking the
  *  next item does not read the whole list (a page naming sixty thousand
  *  references would otherwise make taking them quadratic). */
+/** @param {QueueItem[]} items @returns {{push(item: QueueItem): void, readonly length: number, shift(): QueueItem | undefined}} */
 function makeQueue(items) {
+  /** @type {Map<number, {items: Array<QueueItem | undefined>, head: number}>} */
   const lists = new Map();
   let size = 0;
+  /** @param {QueueItem} item */
   const push = (item) => {
     const p = priorityOf(item);
     let l = lists.get(p);
@@ -777,8 +1075,11 @@ function makeQueue(items) {
     push,
     get length() { return size; },
     shift() {
-      let best = null, at = Infinity;
+      /** @type {{items: Array<QueueItem | undefined>, head: number} | null} */
+      let best = null;
+      let at = Infinity;
       for (const [p, l] of lists) if (l.head < l.items.length && p < at) { at = p; best = l; }
+      if (!best) return undefined;
       size--;
       const item = best.items[best.head];
       best.items[best.head++] = undefined;
@@ -805,6 +1106,7 @@ function makeQueue(items) {
  *  Sorting query parameters is the one liberty taken, because Legistar's
  *  View.ashx?M=F&ID=..&GUID=.. is the shape most of this record's material
  *  arrives in and parameter order there carries no meaning. */
+/** @param {unknown} url @returns {string} */
 export function normalizeAddress(url) {
   let u;
   try { u = new URL(url); } catch { return String(url).trim(); }
@@ -816,11 +1118,13 @@ export function normalizeAddress(url) {
      `a+b` and `a%20b` stay what they were, so sorting is the only change. */
   const q = u.search.slice(1);
   if (q) {
+    /** @param {string} x */
     const dec = (x) => { try { return decodeURIComponent(x.replace(/\+/g, " ")); } catch { return x; } };
     const parts = q.split("&").map((p) => {
       const i = p.indexOf("=");
       return { p, k: dec(i === -1 ? p : p.slice(0, i)), v: dec(i === -1 ? "" : p.slice(i + 1)) };
     });
+    /** @param {string} x @param {string} y */
     const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
     parts.sort((x, y) => cmp(x.k, y.k) || cmp(x.v, y.v));
     u.search = "?" + parts.map((x) => x.p).join("&");
@@ -856,6 +1160,7 @@ export function normalizeAddress(url) {
  *  against what the store has captured; the citation key is the identity of the
  *  citation itself. Collapsing them, which the first cut did, made a link to
  *  #findings and a link to #methodology indistinguishable. */
+/** @param {unknown} url @returns {string} */
 export function normalizeCitation(url) {
   const raw = String(url || "").trim();
   const hash = raw.indexOf("#");
@@ -865,6 +1170,7 @@ export function normalizeCitation(url) {
 }
 
 /** The element a citation names, or null when it names the whole document. */
+/** @param {unknown} url @returns {string | null} */
 export function fragmentOf(url) {
   const raw = String(url || "").trim();
   const hash = raw.indexOf("#");
@@ -873,6 +1179,7 @@ export function fragmentOf(url) {
   return frag || null;
 }
 
+/** @type {Set<string>} */
 export const REUSABLE_KINDS = new Set(["stylesheet", "css-asset", "font", "icon"]);
 
 /** Whether an earlier capture's bytes may stand in for a fetch now.
@@ -893,7 +1200,22 @@ export const REUSABLE_KINDS = new Set(["stylesheet", "css-asset", "font", "icon"
  *  And it must appear across more than one document, because an asset referenced
  *  by exactly one page is that page's own whatever directory it sits in — a
  *  document being a PAGE (its address), not a capture of it (CAP-13). */
-export function reuseDecision(ref, known, { now, freshWindowMs = 24 * 3600 * 1000, minDocuments = 2 } = {}) {
+/**
+ * @typedef {Object} ReuseDecision
+ * @property {boolean} reuse
+ * @property {string} [why]
+ * @property {number} [age_ms]
+ * @property {number} [fetched_age_ms]
+ * @property {number | null} [stable_for_ms]
+ * @property {number} [changes]
+ */
+/**
+ * @param {{kind: string}} ref
+ * @param {SiteKnown | null | undefined} known
+ * @param {{now?: number, freshWindowMs?: number, minDocuments?: number}} [opts]
+ * @returns {ReuseDecision}
+ */
+export function reuseDecision(ref, known, { now = NaN, freshWindowMs = 24 * 3600 * 1000, minDocuments = 2 } = {}) {
   if (!known || !known.sha256) return { reuse: false, why: "not_seen_before" };
   if (!REUSABLE_KINDS.has(ref.kind)) return { reuse: false, why: "evidence_is_always_fetched" };
   /* CAP-13: `documents` counts distinct PAGES (document addresses), not primary
@@ -935,41 +1257,82 @@ export function reuseDecision(ref, known, { now, freshWindowMs = 24 * 3600 * 100
  *  A part is a record the capture HOLDS bytes for (`ok`). A reused part whose
  *  instant is absent or unreadable is counted `undetermined`, never placed. The
  *  primary is not a part here: its retrieval is the document's own. */
+/** @typedef {"capture" | "record"} SpreadClock */
+/** @typedef {{instant: "fetched_at" | "reused_from_fetched_at", clock: string}} SpreadClockInfo */
+/**
+ * @typedef {Object} ClockSpread
+ * @property {"fetched_at" | "reused_from_fetched_at"} instant
+ * @property {string} clock
+ * @property {number} parts
+ * @property {string} earliest
+ * @property {string} latest
+ * @property {number} span_ms
+ */
+/**
+ * @typedef {Object} PartFetchSpread
+ * @property {number} parts
+ * @property {number} undetermined
+ * @property {{capture?: ClockSpread, record?: ClockSpread}} clocks
+ * @property {string} state no_instants, one_clock or two_clocks_not_compared
+ * @property {SpreadClock | null} clock
+ * @property {string | null} earliest
+ * @property {string | null} latest
+ * @property {string} note
+ */
+/** @type {{capture: SpreadClockInfo, record: SpreadClockInfo}} */
 export const SPREAD_CLOCKS = {
   capture: { instant: "fetched_at", clock: localize("subresources.subresources.the_capturing_worker_s_clock", "the capturing Worker's clock, stamped as this capture issued the request") },
   record: { instant: "reused_from_fetched_at", clock: "the Store's clock (site_assets.last_fetched), stamped when an earlier capture's fetch was filed" },
 };
+/** @param {Array<SubRecord | null | undefined> | null | undefined} records @returns {PartFetchSpread} */
 export function partFetchSpread(records) {
+  /** @type {{capture: Array<[number, string]>, record: Array<[number, string]>}} */
   const acc = { capture: [], record: [] };
   let undetermined = 0, parts = 0;
   for (const r of records || []) {
     if (!r || !r.ok) continue;
     parts++;
+    /** @type {SpreadClock} */
     const clock = r.fetched_this_capture === false ? "record" : "capture";
-    const at = r[SPREAD_CLOCKS[clock].instant];
+    const at = clock === "record" ? r.reused_from_fetched_at : r.fetched_at;
     const ms = typeof at === "string" ? Date.parse(at) : NaN;
-    if (!Number.isFinite(ms)) { undetermined++; continue; }
-    acc[clock].push([ms, at]);
+    if (!Number.isFinite(ms) || typeof at !== "string") { undetermined++; continue; }
+    (clock === "record" ? acc.record : acc.capture).push([ms, at]);
   }
+  /** @type {{capture?: ClockSpread, record?: ClockSpread}} */
   const clocks = {};
-  for (const k of Object.keys(acc)) {
-    if (!acc[k].length) continue;
-    const s = acc[k].sort((a, b) => a[0] - b[0]);
-    clocks[k] = { ...SPREAD_CLOCKS[k], parts: s.length, earliest: s[0][1], latest: s[s.length - 1][1],
-                  span_ms: s[s.length - 1][0] - s[0][0] };
+  /** @type {SpreadClock[]} */
+  const named = [];
+  for (const k of /** @type {SpreadClock[]} */ (["capture", "record"])) {
+    const list = k === "record" ? acc.record : acc.capture;
+    const first = list.length ? list.sort((a, b) => a[0] - b[0])[0] : undefined;
+    const last = list[list.length - 1];
+    if (!first || !last) continue;
+    const spread = { ...(k === "record" ? SPREAD_CLOCKS.record : SPREAD_CLOCKS.capture), parts: list.length, earliest: first[1], latest: last[1],
+                     span_ms: last[0] - first[0] };
+    if (k === "record") clocks.record = spread; else clocks.capture = spread;
+    named.push(k);
   }
-  const named = Object.keys(clocks);
-  const one = named.length === 1 ? clocks[named[0]] : null;
+  const clock0 = named[0];
+  const one = named.length === 1 && clock0 ? (clock0 === "record" ? clocks.record : clocks.capture) ?? null : null;
   return {
     parts, undetermined, clocks,
     state: named.length === 0 ? "no_instants" : one ? "one_clock" : "two_clocks_not_compared",
-    clock: one ? named[0] : null,
+    clock: one && clock0 ? clock0 : null,
     earliest: one ? one.earliest : null,
     latest: one ? one.latest : null,
     note: localize("subresources.subresources.the_earliest_and_latest_instants", "the earliest and latest instants at which this composite's parts were fetched, per clock. `capture` instants were stamped by this capture; `record` instants are when an earlier capture's fetch of a reused part was filed, on the Store's clock. The two are never ordered against each other, so a composite holding both states each and leaves the composite-wide earliest and latest null. undetermined counts held parts whose instant the record does not give."),
   };
 }
 
+/**
+ * @typedef {Object} FetchPolicy
+ * @property {boolean} fetch
+ * @property {string} [why]
+ * @property {string} [reason]
+ * @property {string} [detail]
+ */
+/** @param {{kind: string, collapsed?: boolean | undefined, family_size?: number | undefined, region?: string | undefined, region_basis?: string | undefined}} ref @param {string} origin @returns {FetchPolicy} */
 export function fetchPolicy(ref, origin) {
   if (ref.collapsed)
     return { fetch: false, reason: "COLLAPSED_SRCSET_FAMILY",
@@ -1020,10 +1383,19 @@ export function fetchPolicy(ref, origin) {
  * fact about the record's coverage, so it goes in the manifest, dated, where it
  * can be superseded without rewriting anything.
  */
+/** @type {string[]} */
 export const LINK_TYPES = ["anchor", "intra", "deferred", "refused"];
 
 /** The wrapper each partition renders as. `deferred` is resolved by the viewer
  *  into linked-or-offsite; the other three are final at capture. */
+/**
+ * @typedef {Object} LinkWrapper
+ * @property {(frag: string) => string} anchor
+ * @property {(sha: string) => string} intra
+ * @property {(url: unknown) => string} deferred
+ * @property {() => string} refused
+ */
+/** @type {LinkWrapper} */
 export const linkWrapper = {
   anchor: (frag) => frag,
   intra: (sha) => `about:capture#${sha}`,
@@ -1034,6 +1406,8 @@ export const linkWrapper = {
 
 /** Read a wrapper back. The viewer needs this and so does anything auditing a
  *  companion, so it lives beside the writer rather than being re-derived. */
+/** @typedef {{type: string, url?: string, sha256?: string, fragment?: string}} ReadWrapper */
+/** @param {unknown} v @returns {ReadWrapper | null} */
 export function readLinkWrapper(v) {
   const s = String(v || "");
   if (s === "about:link#refused") return { type: "refused" };
@@ -1057,6 +1431,9 @@ export function readLinkWrapper(v) {
  *    put(sha, bytes)   -> { existed: boolean }
  *    sha256(bytes)     -> hex string
  *    isPublic(url)     -> boolean
+ * @param {CaptureArgs} args
+ * @returns {Promise<CaptureResult>}
+ * @throws {TypeError} when `fetchOne`, `put`, `sha256` or `isPublic` is not a function
  */
 export async function captureSubresources({
   html, base, primarySha, primaryFile, fetchOne, put, sha256, isPublic,
@@ -1094,30 +1471,41 @@ export async function captureSubresources({
     if (typeof fn !== "function") throw new TypeError(`captureSubresources: ${name} must be a function`);
   /* Why an asset the host has served before was fetched anyway. Recorded so a
      reuse rate that quietly falls to zero is visible rather than mysterious. */
+  /** @type {Array<{url: string, kind: string, why: string | undefined}>} */
   const noReuse = [];
+  /** @param {{url: string, kind: string}} stem @param {ReuseDecision} dec */
   const rec_noreuse = (stem, dec) => noReuse.push({ url: stem.url, kind: stem.kind, why: dec.why });
   const stamp = () => now().toISOString().split(".")[0] + "Z";
+  /** @type {SubRecord[]} */
   const records = [];            // every reference, in the order discovered
+  /** @type {Map<string, SubRecord>} */
   const bySha = new Map();       // sha -> record, for the manifest
+  /** @type {Map<string, SubRecord>} */
   const byUrl = new Map();       // absolute url -> record, for dedup
+  /** @type {Map<string, string | null>} */
   const refToUrl = new Map();    // raw ref text -> absolute url or null
   let attempted = 0, discovered = 0, spent = 0, truncated = false, budgetHit = false, platformHit = false;
   /* Two different stopping conditions that must not be confused. `cap` is what
      we are willing to spend. `ceilingBudget` is what the runtime will let us
      spend, known only if a previous run hit it. */
-  let observedCeiling = null, deferred = 0, reused = 0;
+  /** @type {number | null} */
+  let observedCeiling = null;
+  let deferred = 0, reused = 0;
   /* Everything this run saw of this host, for the caller to file afterwards.
      Written out here rather than inside the loop so that a capture which fails
      partway still reports what it did learn. */
+  /** @type {SiteObservation[]} */
   const siteObservations = [];
   /* Declared HERE, beside the other accumulators, rather than down with the
      link classifier that fills it. It was declared there, and the resume block
      above restores into it, which put it in a temporal dead zone that only
      fired on a page that actually has <a> elements. A fixture without links
      never evaluated the loop body and the suite stayed green. */
+  /** @type {LinkRecord[]} */
   const links = [];
   /* What the next tick has to do. Built as the deferrals happen so it is
      correct even if this tick ends unexpectedly. */
+  /** @type {QueueItem[]} */
   const outstanding = [];
   const ceilingBudget = platformCeiling == null ? Infinity
     : Math.max(0, platformCeiling - platformMargin - subrequestsAlreadySpent);
@@ -1128,14 +1516,17 @@ export async function captureSubresources({
      stylesheet at /css/main.css writing `url(img/bg.png)` means /css/img/bg.png,
      and resolving it against the PAGE instead silently captures a different
      file, or nothing, while every count still looks right. */
+  /** @type {string | null} */
   let baseHost = null;
   try { baseHost = new URL(base).hostname; } catch { baseHost = null; }
+  /** @type {ReturnType<typeof makeQueue>} */
   let queue;
   /* N79: which link hrefs sat in furniture, from the same walk that finds the
      references. A resumed tick restores its queue rather than re-walking for it,
      but a link can change partition between ticks (deferred, then intra once its
      bytes are held), and that new entry needs its containment, so the walk is
      made again there for the links alone. */
+  /** @type {Map<string, string>} */
   let linkChrome;
   if (resume) {
     /* cssOwner is a live reference into `records`, so it travels as an INDEX
@@ -1175,18 +1566,21 @@ export async function captureSubresources({
      its owning stylesheet's rewrite list is updated once, whatever happened to
      it. The first version of this had the bookkeeping on the success path only
      and a 404 background image silently kept its live URL in the CSS. */
+  /** @type {Map<SubRecord, number>} */
   const recIdx = new Map();
   records.forEach((r, i) => { if (!recIdx.has(r)) recIdx.set(r, i); });
+  /** @param {QueueItem} item @param {SubRecord} rec */
   const settle = (item, rec) => {
     if (rec) { recIdx.set(rec, records.length); records.push(rec); }
     if (item.cssOwner)
-      item.cssOwner.rewrite.push({ ref: item.ref, sha256: rec && rec.ok ? rec.sha256 : null });
+      item.cssOwner.rewrite?.push({ ref: item.ref, sha256: rec && rec.ok ? rec.sha256 : null });
   };
 
   while (queue.length) {
     /* Lowest priority value first, ties by discovery order, which keeps the
        result deterministic for a given page. */
     const item = queue.shift();
+    if (!item) break;
     discovered++;
     const cls = classifyRef(item.ref, item.against, isPublic);
     /* Only the page's OWN references go in this map. A relative ref inside a
