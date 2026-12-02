@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { get, validate, combine, SECTIONS } from "../index.mjs";
-import { walkFacts } from "./helpers.mjs";
+import { walkFacts, loose } from "./helpers.mjs";
 import { FIXTURES, OMC_48, BROWN_72 } from "./fixtures/time-law.mjs";
 import { FACTS } from "./fixtures/actions-law.mjs";
 
@@ -594,7 +594,7 @@ test("R26 K1514 applies_on (the anchor's weekdays) and due_at (close_of_business
     assert.ok(hasError(breakT((p) => { p.deadlines[i].due_at = bad; }), "VALUE_INVALID", `${D}.due_at`), String(bad));
   assert.ok(breakT((p) => { delete p.deadlines[i].applies_on; delete p.deadlines[i].due_at; }).ok, "both optional");
   for (const [f, v] of [["applies_on", ["fri"]], ["due_at", "16:00"]]) {
-    const c = combine([TEST, other((b) => { dl(b, "notice_of_sitting_friday")[f] = v; })]);
+    const c = loose(combine([TEST, other((b) => { dl(b, "notice_of_sitting_friday")[f] = v; })]));
     assert.ok(c.conflicts.some((x) => x.at === `deadlines[notice_of_sitting_friday/bylaw_complaint].${f}`), f);
     assert.equal(c.view.deadlines.find((d) => d.rule === "notice_of_sitting_friday")[f], undefined, f);
   }

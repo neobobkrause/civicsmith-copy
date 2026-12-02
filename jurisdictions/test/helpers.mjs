@@ -6,6 +6,10 @@
 /* ---------------------------------------------------------------------------------------------- */
 /* R3, read independently of the module.                                                           */
 
+/** A value as untyped data, unchanged: for a test that writes into a profile or an answer what `validate` must refuse,
+ *  `combine` must withhold or a caller's own copy may hold, which the module's stated kinds do not admit. */
+export const loose = (v) => v;
+
 const rx = (p) => new RegExp(p.re, p.flags || "");
 const atStart = (p) => new RegExp(`^(?:${p.re})`, p.flags || "");
 

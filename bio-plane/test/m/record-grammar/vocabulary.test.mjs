@@ -7,8 +7,16 @@ import { canonicalJson, NON_MEMBER_AUTHORS, ACTOR_CLASSES, MACHINE_AUTHOR_PREFIX
   from "../../../src/record-grammar/index.mjs";
 
 /* The reference: key-sorted, recursively, then JSON.stringify's own spelling of every scalar and omission. */
-const sortDeep = (v) => (Array.isArray(v) ? v.map(sortDeep)
-  : v !== null && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortDeep(v[k])])) : v);
+/** @typedef {null|boolean|number|string|undefined|ValueList|ValueMembers} Value a value the generator below builds */
+/** @typedef {Value[]} ValueList */
+/** @typedef {{[key: string]: Value}} ValueMembers */
+/** @param {Value} v @returns {Value} */
+const sortDeep = (v) => {
+  if (Array.isArray(v)) return v.map(sortDeep);
+  if (v === null || typeof v !== "object") return v;
+  /** @type {ValueMembers} */
+  const o = {}; for (const k of Object.keys(v).sort()) o[k] = sortDeep(v[k]); return o;
+};
 
 test("R12 canonicalJson: compact, keys sorted recursively, arrays in order, scalars as JSON.stringify, always JSON", () => {
   assert.equal(canonicalJson({ b: 1, a: [3, { d: null, c: "x" }], "": true }), '{"":true,"a":[3,{"c":"x","d":null}],"b":1}');
@@ -22,14 +30,21 @@ test("R12 canonicalJson: compact, keys sorted recursively, arrays in order, scal
   assert.equal(canonicalJson({ b: 0, B: 0, a: 0, "10": 0, "9": 0, "é": 0, "Z": 0 }), '{"10":0,"9":0,"B":0,"Z":0,"a":0,"b":0,"é":0}');
   /* Equal values, built in any key order, give byte-identical strings; every answer parses back to the value. */
   let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  /** @param {number} d @returns {Value} */
   const gen = (d) => {
     const r = rnd();
     if (d > 3 || r < 0.3) return [null, true, false, 0, -1, 2.5, "s", "", "é", undefined][Math.floor(rnd() * 10)];
     if (r < 0.6) return Array.from({ length: Math.floor(rnd() * 4) }, () => gen(d + 1));
+    /** @type {ValueMembers} */
     const o = {}; for (let i = Math.floor(rnd() * 5); i > 0; i--) o["k" + Math.floor(rnd() * 20)] = gen(d + 1); return o;
   };
-  const shuffle = (v) => (Array.isArray(v) ? v.map(shuffle) : v !== null && typeof v === "object"
-    ? Object.fromEntries(Object.keys(v).reverse().map((k) => [k, shuffle(v[k])])) : v);
+  /** @param {Value} v @returns {Value} */
+  const shuffle = (v) => {
+    if (Array.isArray(v)) return v.map(shuffle);
+    if (v === null || typeof v !== "object") return v;
+    /** @type {ValueMembers} */
+    const o = {}; for (const k of Object.keys(v).reverse()) o[k] = shuffle(v[k]); return o;
+  };
   for (let i = 0; i < 500; i++) {
     const v = gen(0);
     if (v === undefined) continue;
@@ -49,13 +64,15 @@ test("R13 the identity vocabulary", () => {
   assert.deepEqual(MACHINE_STAMP_PREFIXES, [MACHINE_AUTHOR_PREFIX, MACHINE_CLASS_PREFIX]);
 });
 
+/** @param {unknown} w @returns {string} */
 const fold = (w) => { try { return String(w ?? "").trim().toLowerCase(); } catch { return ""; } };
-const ODD = [undefined, null, "", "   ", "\n\t", 0, 1, true, false, NaN, [], ["token:x"], {}, Object.create(null),
+/** @type {unknown[]} */
+const ODD = [undefined, null, "", "   ", "\n\t", 0, 1, true, false, NaN, [], ["token:x"], {}, { __proto__: null },
   { toString() { throw new Error("x"); } }, { toString() { return " Token:Member "; } }, Symbol("s"), 10n];
 const NAMES = ["alice", "Bob Smith", "admin", "tokenx", "token", "token :x", "class", "x token:y", "members", "claudette",
   "ai-member", " sweeper", "ctoken:", "ｔoken:x"];
 const all = () => [...ODD, ...NAMES, ...NON_MEMBER_AUTHORS, ...ACTOR_CLASSES,
-  ...[...NON_MEMBER_AUTHORS, ...ACTOR_CLASSES].flatMap((w) => [w.toUpperCase(), ` ${w} `, `\t${w[0].toUpperCase()}${w.slice(1)}\n`]),
+  ...[...NON_MEMBER_AUTHORS, ...ACTOR_CLASSES].flatMap((w) => [w.toUpperCase(), ` ${w} `, `\t${w.charAt(0).toUpperCase()}${w.slice(1)}\n`]),
   ...MACHINE_STAMP_PREFIXES.flatMap((p) => [p, p + "member", p.toUpperCase() + "daemon", `  ${p}x  `, p + " ", "x" + p])];
 
 test("R14 isMachineStamp: the folded value is non-empty and begins with a stamp prefix; never throws", () => {

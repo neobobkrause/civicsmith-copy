@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { HEADINGS, HEADINGS_WHEN, STATES, vocabFor, isCaseMemberBytes, sectionText, INQUIRY_TITLE_MAX, deriveInquiryTitle,
   inquiryQuestionOf, OBJECT_TYPES, normalizeType } from "../../../src/record-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { StateMachine } from "../../../src/record-grammar/document.mjs" */
 
 const FOCUS_HEADINGS = ["## Statement", "## Why It Matters", "## Open Questions", "## Session Log", "## Review Notes"];
 
@@ -28,7 +29,11 @@ test("R33 HEADINGS_WHEN: the inquiry's exclusion heading, owed by a case member;
   assert.ok(!Object.isFrozen(HEADINGS_WHEN));
 });
 
-const M = (legal, edges, legacy) => (legacy ? { legal, legacy, edges } : { legal, edges });
+/** @param {string[]} legal @param {{[state: string]: string[]}} edges @param {string[]} [legacy] @returns {StateMachine} */
+const M = (legal, edges, legacy) => {
+  if (legacy) return { legal, legacy, edges };
+  return { legal, edges };
+};
 const FOCUS = M(["surfaced", "elevated", "deferred", "dismissed"], { surfaced: ["elevated", "deferred", "dismissed"],
   deferred: ["surfaced", "elevated", "dismissed"], dismissed: ["surfaced", "elevated", "deferred"], elevated: [] });
 const ONE = M(["recorded"], { recorded: [] });
@@ -62,7 +67,7 @@ test("R35 R57 R58 R59 STATES: every type's legal states and edges, inquiry's leg
      T33's new objects are table rows, not bundles, and have none (R3); T46's success record, promoted with history, has a
      machine and no headings (R59). */
   const BUNDLE = ["INFO", "PROB", "FOCUS", "INQ", "PROJ", "ACTN", "BIAS", "STD", "CONF", "CONS", "ESC", "ASP", "GOAL", "PLN"];
-  for (const t of new Set(BUNDLE.map((p) => OBJECT_TYPES[p]))) assert.ok(STATES[t], t);
+  for (const t of new Set(BUNDLE.map((p) => OBJECT_TYPES[p]))) { assert.ok(t !== undefined); assert.ok(STATES[t], t); }
   for (const [p, t] of Object.entries(OBJECT_TYPES))
     if (!BUNDLE.includes(p)) assert.ok((p === "SUC") === (t in STATES) && !(t in HEADINGS), t);
   for (const [t, m] of Object.entries(STATES)) {
@@ -73,25 +78,31 @@ test("R35 R57 R58 R59 STATES: every type's legal states and edges, inquiry's leg
   assert.equal(STATES.inquiry.legal[0], "open");
   assert.equal(STATES.project.legal[0], "forming");
   /* Only inquiry and project carry `legacy` (K904, form (b)). */
-  assert.deepEqual(Object.keys(STATES).filter((t) => "legacy" in STATES[t]), ["inquiry", "project"]);
+  assert.deepEqual(Object.entries(STATES).filter(([, m]) => "legacy" in m).map(([t]) => t), ["inquiry", "project"]);
 });
 
 test("R34 vocabFor: the declared spelling first, then the normalized type, else undefined", () => {
   assert.ok(vocabFor(STATES, "problem") === STATES.focus);
   assert.ok(vocabFor(HEADINGS, "focus") === HEADINGS.focus);
   assert.ok(vocabFor(STATES, "inquiry") === STATES.inquiry);
+  /** @type {{[type: string]: number}} */
   const t = { inquiry: 1, x: 0 };
   assert.equal(vocabFor(t, "problem"), 1);
   assert.equal(vocabFor(t, "focus"), 1);
   assert.equal(vocabFor(t, "x"), 0);
   for (const odd of ["memo", undefined, null]) assert.equal(vocabFor({ inquiry: 1 }, odd), undefined);
   /* An inherited key is `table[t]` too, and only a missing table throws. */
-  assert.ok(vocabFor({}, "constructor") === Object);
-  assert.ok(vocabFor(STATES, "toString") === Object.prototype.toString);
+  /** @type {{[type: string]: unknown}} */
+  const empty = {};
+  assert.ok(vocabFor(empty, "constructor") === Object);
+  /** @type {unknown} */
+  const inherited = vocabFor(STATES, "toString");
+  assert.ok(inherited === Object.prototype.toString);
   for (const t of [null, undefined]) assert.throws(() => vocabFor(t, "inquiry"), TypeError);
 });
 
 test("R33 isCaseMemberBytes: a frozen array of at least two axis objects; fails closed on any other shape", () => {
+  /** @param {unknown} a */
   const ax = (a) => ({ axis: a });
   assert.equal(isCaseMemberBytes({ published_strength: [ax("capture"), ax("connection")] }), true);
   assert.equal(isCaseMemberBytes({ published_strength: [ax("capture"), ax("connection"), ax("testimony")] }), true);
@@ -137,6 +148,7 @@ test("R30 deriveInquiryTitle: the first non-empty line, whitespace collapsed, cu
   assert.equal(deriveInquiryTitle("b".repeat(130)), "b".repeat(120) + "…");
   for (let n = 100; n < 140; n++) {
     const t = deriveInquiryTitle(("xy ").repeat(n));
+    assert.ok(t !== null, String(n));
     assert.ok(t.length <= 121 && (t.length <= 120 || t.endsWith("…")), String(n));
   }
 });
@@ -150,6 +162,7 @@ test("R31 inquiryQuestionOf: the `## Question` section's text, or '' when the do
 });
 
 test("R30 deriveInquiryTitle is closure-free: its source text, evaluated alone, gives the same answers", () => {
+  /** @type {(v: unknown) => unknown} */
   const alone = (0, eval)(`(${deriveInquiryTitle.toString()})`);
   const inputs = [undefined, null, "", " \n ", "Why?", "  a \t b \n c", "x".repeat(130), ("word ").repeat(40), 7, true,
     { toString: () => "  from an object  " }, "\n\nthird line first"];
@@ -184,13 +197,18 @@ test("R57 STATES.escalation: legal open suspended ended stopped_pursuing; open a
   assert.deepEqual(e.edges.open, ["suspended", "ended", "stopped_pursuing"]);
   assert.deepEqual(e.edges.suspended, ["open", "ended", "stopped_pursuing"]);
   assert.deepEqual(e.edges.stopped_pursuing, ["open"]);
-  assert.deepEqual(e.edges.ended, []);
+  assert.deepEqual(e.edges.ended, /** @type {string[]} */ ([]));
   /* Negative controls: a stopped escalation is never ended or suspended from there, and nothing leaves ended. */
   for (const to of ["ended", "suspended", "stopped_pursuing"]) assert.ok(!e.edges.stopped_pursuing.includes(to), to);
   assert.ok(!e.edges.ended.includes("stopped_pursuing") && !e.edges.ended.includes("open"));
   /* The edges before R57, each kept. */
-  for (const [from, to] of [["open", "suspended"], ["open", "ended"], ["suspended", "open"], ["suspended", "ended"]])
-    assert.ok(e.edges[from].includes(to), `${from} -> ${to}`);
+  /** @type {[string, string][]} */
+  const before = [["open", "suspended"], ["open", "ended"], ["suspended", "open"], ["suspended", "ended"]];
+  for (const [from, to] of before) {
+    const next = e.edges[from];
+    assert.ok(next, from);
+    assert.ok(next.includes(to), `${from} -> ${to}`);
+  }
 });
 
 /* T46 (R58; N914): a paused action plan (action-plans R40). `goal`, which shared the machine's shape, keeps its own. */

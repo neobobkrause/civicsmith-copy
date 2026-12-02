@@ -39,14 +39,30 @@
  * its bytes.
  */
 import { createPrivateKey, createPublicKey, sign as cryptoSign, createHash } from "node:crypto";
+/** @import { KeyObject } from "node:crypto" */
+
+/**
+ * A release seed read from its envelope (R34).
+ * @typedef {Object} Seed
+ * @property {string} label
+ * @property {Uint8Array} seed the 32-byte Ed25519 seed
+ */
 
 const te = new TextEncoder();
+/**
+ * @param {Uint8Array} bytes
+ * @returns {Uint8Array}
+ */
 const wStr = (bytes) => {
   const out = new Uint8Array(4 + bytes.length);
   new DataView(out.buffer).setUint32(0, bytes.length);
   out.set(bytes, 4);
   return out;
 };
+/**
+ * @param {...Uint8Array} parts
+ * @returns {Uint8Array}
+ */
 const cat = (...parts) => {
   const n = parts.reduce((a, p) => a + p.length, 0);
   const out = new Uint8Array(n);
@@ -55,7 +71,12 @@ const cat = (...parts) => {
   return out;
 };
 
-/** Pull the 32-byte ed25519 seed out of the `BIOKEY-RAW1.<label>.<b64>` envelope. */
+/**
+ * Pull the 32-byte ed25519 seed out of the `BIOKEY-RAW1.<label>.<b64>` envelope.
+ * @param {string} envelope surrounding whitespace ignored
+ * @returns {Seed}
+ * @throws {Error} `release seed is not a BIOKEY-RAW1 envelope`, or `release seed is <n> bytes, expected 32`
+ */
 export function seedFromEnvelope(envelope) {
   const text = String(envelope || "").trim();
   /* Exactly the envelope the signer page mints: canonical, padded base64 only,
@@ -64,7 +85,7 @@ export function seedFromEnvelope(envelope) {
   if (!m || !m[2]) throw new Error("release seed is not a BIOKEY-RAW1 envelope");
   const seed = Buffer.from(m[2], "base64");
   if (seed.length !== 32) throw new Error(`release seed is ${seed.length} bytes, expected 32`);
-  return { label: m[1], seed };
+  return { label: m[1] ?? "", seed }; /* the label's group always takes part in a match */
 }
 
 /* An Ed25519 PKCS#8 private key is a fixed 16-byte prefix and the raw seed.
@@ -73,6 +94,11 @@ export function seedFromEnvelope(envelope) {
    ssh-keygen, which is the only claim that matters. */
 const PKCS8_ED25519_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
 
+/**
+ * The Ed25519 private key of a 32-byte seed (R35).
+ * @param {Uint8Array} seed
+ * @returns {KeyObject}
+ */
 export function keyFromSeed(seed) {
   return createPrivateKey({
     key: Buffer.concat([PKCS8_ED25519_PREFIX, Buffer.from(seed)]),
@@ -80,20 +106,35 @@ export function keyFromSeed(seed) {
   });
 }
 
-/** The raw 32-byte public key, derived from the private one. */
+/**
+ * The raw 32-byte public key, derived from the private one.
+ * @param {KeyObject} key
+ * @returns {Uint8Array}
+ */
 export function publicFromKey(key) {
   /* A PRIVATE key object cannot export SPKI — `createPublicKey` derives the
      public half first. Measured 2026-09-13: exporting spki straight off the
      private key throws ERR_INVALID_ARG_VALUE. */
   const spki = createPublicKey(key).export({ format: "der", type: "spki" }); // 12-byte prefix + 32
+  /* Never true: a DER export is bytes. It states for the checker which of export()'s answers this is. */
+  if (!(spki instanceof Uint8Array)) throw new Error("release signer: the public key did not export as DER bytes");
   return new Uint8Array(spki.subarray(spki.length - 32));
 }
 
+/**
+ * @param {Uint8Array} bytes
+ * @returns {string}
+ */
 const b64 = (bytes) => Buffer.from(bytes).toString("base64");
 
 /**
  * Sign `message` (Uint8Array/Buffer) in `namespace`, returning an armored
  * SSHSIG. Shapes are openssh PROTOCOL.sshsig, the same ones sshsig.mjs parses.
+ * @param {string} envelope the release seed's envelope (R34)
+ * @param {Uint8Array} message the exact bytes signed
+ * @param {string} namespace
+ * @returns {string}
+ * @throws {Error} as `seedFromEnvelope` does
  */
 export function signSshsig(envelope, message, namespace) {
   const { seed } = seedFromEnvelope(envelope);
@@ -125,7 +166,12 @@ export function signSshsig(envelope, message, namespace) {
 }
 
 /** The signer's own public key as an authorized_keys line, for comparison
- *  against ARMED_SIGNERS. Public material only — safe to print. */
+ *  against ARMED_SIGNERS. Public material only — safe to print.
+ * @param {string} envelope the release seed's envelope (R34)
+ * @param {string} [comment] absent is "bio-release"
+ * @returns {string}
+ * @throws {Error} as `seedFromEnvelope` does
+ */
 export function signerPublicLine(envelope, comment = "bio-release") {
   const { seed } = seedFromEnvelope(envelope);
   const pubRaw = publicFromKey(keyFromSeed(seed));

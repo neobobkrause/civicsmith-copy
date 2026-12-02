@@ -12,7 +12,9 @@
    D-188 / DEC-46 (d): HUNCH debt, not "bias debt" — the hunch is the ONE kind
    of declared bias that DISQUALIFIES publication (DEC-20); ordinary bias debt
    is DISCLOSED and travels with every published case. */
+/** @type {string[]} */
 export const BASIS_ROLES = ['supports', 'cuts_against'];
+/** @type {string[]} */
 export const BASIS_GRADES = ['A', 'B', 'C', 'D'];
 /* MK-2 / D-184 / IC-142: A THIRD AXIS, `testimony` — MEMBER-KNOWLEDGE-DESIGN.md
    §3, and the reason it is an axis rather than a label is DEC-21's amendment:
@@ -25,6 +27,7 @@ export const BASIS_GRADES = ['A', 'B', 'C', 'D'];
    applicable and says so (checkTestimonyLeg below refuses the rest by name).
    APPENDED, so `connection` keeps index 1 for every reader that addressed it
    positionally. */
+/** @type {string[]} */
 export const GRADE_AXES = ['capture', 'connection', 'testimony'];
 /* MK-2: THE ONE LETTER A TESTIMONY IS WORTH, declared once so its readers
    compose it rather than type it. The ruling
@@ -32,6 +35,7 @@ export const GRADE_AXES = ['capture', 'connection', 'testimony'];
    (D)") and DEC-15's ("a hunch is the only authored grade permitted above D");
    it is a VALUE and not a rank derivation, because "the weakest letter" and
    "what testimony is worth" are two facts that merely coincide today. */
+/** @type {string} */
 export const TESTIMONY_GRADE = 'D';
 /* 'inherited' joins with REC-14: a leg resting on a PUBLISHED case does not
    earn its grade and does not author it — it takes the grade that case froze
@@ -47,12 +51,14 @@ export const TESTIMONY_GRADE = 'D';
    computed server-side and REFUSED when a caller's value differs from what the
    record holds — an equality a caller can hand us is one a caller can invent
    (CLAUDE.md). */
+/** @type {string[]} */
 export const GRADE_SOURCES = ['resolution', 'testimony', 'hunch', 'inherited', 'capture'];
 
 /* REC-18: the two EARNED sources, named once so no arm below spells them and
    the store's registry builder and this grammar cannot drift about which is
    which. A caller may WRITE either — what a caller may not do is write a VALUE
    the record did not earn, which is what the arms in checkEarnedLeg enforce. */
+/** @type {string[]} */
 export const EARNED_GRADE_SOURCES = ['resolution', 'capture'];
 
 /* REC-43 / DEC-39: THE CAPTURE-AXIS CEILING, AND THE LETTER ABOVE IT.
@@ -95,6 +101,8 @@ export const EARNED_GRADE_SOURCES = ['resolution', 'capture'];
  * than written down a second time. If a future ceiling were the strongest grade
  * there would BE no unreachable letter, and this is null rather than a lie; the
  * fence composer refuses to compose a sentence it cannot make true. */
+/** @type {string} */
 export const EARNED_CAPTURE_CEILING = 'B';
+/** @type {string | null} */
 export const UNREACHABLE_CAPTURE_GRADE =
   BASIS_GRADES[BASIS_GRADES.indexOf(EARNED_CAPTURE_CEILING) - 1] ?? null;

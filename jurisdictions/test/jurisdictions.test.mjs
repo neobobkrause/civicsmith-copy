@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { list, get, validate, combine, LAW_LEVELS } from "../index.mjs";
-import { applyForm, recogniseIn, systemOf, walkFacts, legacy } from "./helpers.mjs";
+import { applyForm, recogniseIn, systemOf, walkFacts, legacy, loose } from "./helpers.mjs";
+/** @import { ProfileSummary } from "../types.mjs" */
 /* R39's grades are record-grammar's (its R16; K624 (6)). */
 import { BASIS_GRADES as GRADES } from "../../bio-plane/src/record-grammar/index.mjs";
 
@@ -208,7 +209,9 @@ test("R7 practice, search_terms and records_laws", () => {
 /* list, get (R8, R9).                                                                             */
 
 test("R8 list: every profile held, sorted by id, {id, name, covers, test}; never throws", () => {
-  const l = list(list, 3, null);
+  /** @type {(...args: unknown[]) => ProfileSummary[]} */
+  const listWithArgs = list;
+  const l = listWithArgs(list, 3, null);
   assert.deepEqual(l.map((p) => p.id), [FIRST, TEST]);
   assert.deepEqual(l.map((p) => p.id), l.map((p) => p.id).slice().sort());
   for (const p of l) {
@@ -567,9 +570,9 @@ test("R17 pure: no store, no network, no clock; the same inputs give the same an
 
 test("R18 what get and combine return is the caller's own copy", () => {
   const before = JSON.stringify([get(FIRST), combine([FIRST, TEST]), list()]);
-  const g = get(FIRST);
+  const g = loose(get(FIRST));
   g.spaces.enactment.kinds[0].floor.first = 1; g.systems.length = 0; g.covers.push("X"); g.id = "changed";
-  const c = combine([FIRST, TEST]);
+  const c = loose(combine([FIRST, TEST]));
   c.view.spaces.parcel.forms.length = 0; c.view.covers.length = 0; c.view.vocabulary.codes[0].bases.push({}); c.conflicts.push({});
   const l = list(); l[0].covers.push("Y"); l.pop();
   const obj = sample();
@@ -605,7 +608,7 @@ test("R20 no service treats a profile by its identity", () => {
 });
 
 test("R21 the first profile holds every local fact of the snapshot's code, and matches every string that code matched", () => {
-  const f = get(FIRST);
+  const f = loose(get(FIRST));
   assert.deepEqual(f.covers, ["City of Oakland", "Alameda County"]);
   assert.equal(f.test, false);
   /* spaces: labels, forms, kinds, floors with their system */
@@ -673,7 +676,7 @@ test("R21 the first profile holds every local fact of the snapshot's code, and m
 });
 
 test("R22 the test profile: test true, every basis TEST, every section and vocabulary key of the first with different values, no shared host", () => {
-  const t = get(TEST), f = get(FIRST);
+  const t = loose(get(TEST)), f = loose(get(FIRST));
   assert.equal(t.test, true);
   let n = 0;
   walkFacts(t, (fact, path) => { n++; assert.equal(fact.basis, "TEST", path); });
@@ -711,7 +714,7 @@ test("R22 the test profile: test true, every basis TEST, every section and vocab
 });
 
 test("R30 the first profile's action sections: the snapshot's action kinds renamed, §8 tiers, the records law's period and citation, the offices", () => {
-  const f = get(FIRST);
+  const f = loose(get(FIRST));
   const renamed = legacy.ACTION_KINDS.map((k) => (k === "cpra_request" ? "records_request" : k));
   /* the snapshot's kinds, renamed, first and in order; Design Requirement 8's Tier 2 and 3 kinds follow (R36) */
   assert.deepEqual(f.action_kinds.slice(0, renamed.length).map((k) => k.kind), renamed);
@@ -926,7 +929,7 @@ test("R29 K102 a kind's advisory and an office's oversight under one role and bo
 });
 
 test("R36 the test profile supplies R31's levels, oversight, a Tier 2 advisory, evidence with a contestable grade, legal organisations and holidays; the first holds what is measured or named", () => {
-  const t = get(TEST);
+  const t = loose(get(TEST));
   assert.ok(t.action_kinds.some((k) => k.evidence && k.evidence.contestable && k.evidence.contestable.length
     && k.evidence.contestable.every((g) => GRADES.includes(g.grade))), "evidence with a contestable grade (R39)");
   /* every level; an entry with none carries a sector instead (R31 as amended by T35-1) */
@@ -934,7 +937,7 @@ test("R36 the test profile supplies R31's levels, oversight, a Tier 2 advisory, 
   assert.ok(t.counterparties.some((c) => c.oversight === true));
   assert.ok(t.action_kinds.some((k) => k.tier === 2 && typeof k.advisory === "string"));
   assert.ok(t.legal_organisations.length && t.holidays.length);
-  const f = get(FIRST);
+  const f = loose(get(FIRST));
   /* every entry R31 gives a level carries one; OUSD's families, a government at no law level, carry their sector (T35-1) */
   for (const x of [...f.records_laws, ...f.standard_sources])
     assert.ok(LAW_LEVELS.includes(x.level) || (["policy", "commitment", "standard"].includes(x.kind) && !("level" in x) && x.sector), x.name || x.source);
@@ -1095,7 +1098,7 @@ test("R29 R39 a kind's evidence is one value per key: withheld and reported when
   assert.deepEqual(ev.bases, [{ profile: "sample-town", basis: "M-13" }, { profile: "sample-two", basis: "K9" }]);
   assert.deepEqual([ev.profile, ev.basis], ["sample-town", "M-13"]);
   /* one profile only gives it: kept as that profile gives it */
-  const one = combine([a, two((b) => { delete b.action_kinds[1].evidence; })]);
+  const one = loose(combine([a, two((b) => { delete b.action_kinds[1].evidence; })]));
   assert.deepEqual(one.conflicts, []);
   assert.equal(one.view.action_kinds.find((y) => y.kind === "code_complaint").evidence.standard, a.action_kinds[1].evidence.standard);
 });
@@ -1305,7 +1308,7 @@ test("R44 status on every holiday entry, hours and time_zone: researched on a me
 });
 
 test("R45 the test profile supplies R40–R44; the first holds the calendar only as researched, with its measurements, and no template", () => {
-  const t = get(TEST);
+  const t = loose(get(TEST));
   /* templates: a use: file template on a Tier 1 or 2 kind and a use: brief on a Tier 3 kind, each attributed */
   const tpls = t.action_kinds.filter((k) => k.template);
   assert.ok(tpls.some((k) => [1, 2].includes(k.tier) && k.template.use === "file"));

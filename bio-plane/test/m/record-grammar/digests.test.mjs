@@ -2,9 +2,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createSha256, sha256HexSync, b64ToBytes } from "../../../src/record-grammar/index.mjs";
+/** @import { Snapshot } from "../../../src/record-grammar/sha256.mjs" */
 
+/** @param {Uint8Array} bytes @returns {Promise<string>} */
 const subtle = async (bytes) => Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex");
+/** @param {unknown} s @returns {Uint8Array} */
 const utf8 = (s) => new TextEncoder().encode(String(s));
+/** @param {number} n @param {number} [seed] @returns {Uint8Array} */
 const bytesOf = (n, seed = 1) => { const b = new Uint8Array(n); for (let i = 0; i < n; i++) b[i] = (i * 31 + seed * 17 + (i >> 3)) & 0xff; return b; };
 /* The padding boundaries by name, and every length to three blocks and a bit. */
 const LENGTHS = [0, 1, 3, 55, 56, 57, 63, 64, 65, 119, 120, 127, 128, 129, ...Array.from({ length: 200 }, (_, i) => i), 1000, 4096, 65537];
@@ -27,7 +31,9 @@ test("R22 known vectors: the empty input and abc (FIPS 180-4 examples), and the 
 });
 
 test("R20 R22 createSha256: every byte fed, however chunked, is SHA-256 of the whole, lowercase 64 hex", async () => {
-  let seed = 3; const rnd = (k) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % k);
+  let seed = 3;
+  /** @param {number} k */
+  const rnd = (k) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % k);
   for (const n of LENGTHS) {
     const b = bytesOf(n, n);
     const want = await subtle(b);
@@ -97,13 +103,16 @@ test("R23 b64ToBytes: standard base64, whitespace and = ignored, a Uint8Array; o
   }
   assert.deepEqual([...b64ToBytes("+/+/")], [0xfb, 0xff, 0xbf]);
   assert.deepEqual([...b64ToBytes("==A=Q==")], [...Buffer.from("AQ==", "base64")]);
-  for (const [s, at] of [["ab-c", 2], ["ab_c", 2], ["a b*", 2], ["é", 0], ["AAAA.", 4], ["AA==AA$", 4]])
+  /** @type {[string, number][]} */
+  const invalid = [["ab-c", 2], ["ab_c", 2], ["a b*", 2], ["é", 0], ["AAAA.", 4], ["AA==AA$", 4]];
+  for (const [s, at] of invalid)
     assert.throws(() => b64ToBytes(s), { message: `invalid base64 at position ${at}` }, s);
 });
 
 /* R64: the resumable stream (G180; K5007). */
 import { createResumableSha256 } from "../../../src/record-grammar/index.mjs";
 
+/** @param {Uint8Array} bytes @returns {Promise<string>} */
 const hexOf = async (bytes) => Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex");
 
 test("R64 NIST vectors: createResumableSha256 equals SHA-256, and a snapshot taken and resumed between any two pieces changes nothing", async () => {
@@ -131,6 +140,7 @@ test("R64 a 105 MiB stream cut at random points, snapshot and resumed at each, e
   const data = new Uint8Array(total);
   let x = 12345;
   for (let i = 0; i < total; i++) { x = (Math.imul(x, 1103515245) + 12345) | 0; data[i] = x >>> 24; }
+  /** @type {Set<number>} */
   const cuts = new Set();
   while (cuts.size < 40) { x = (Math.imul(x, 1103515245) + 12345) | 0; cuts.add((x >>> 0) % total); }
   const points = [0, ...[...cuts].sort((a, b) => a - b), total];
@@ -146,7 +156,7 @@ test("R64 a 105 MiB stream cut at random points, snapshot and resumed at each, e
 });
 
 test("R64 a snapshot not made by snapshot() throws TypeError; update and hex after hex throw as R20's", () => {
-  const good = JSON.parse(createResumableSha256().update(new Uint8Array(70)).snapshot());
+  const good = /** @type {Snapshot} */ (JSON.parse(createResumableSha256().update(new Uint8Array(70)).snapshot()));
   const bad = [
     "", "nope", "null", "[]", 42, {}, [],
     JSON.stringify({ ...good, h: good.h.slice(1) }),

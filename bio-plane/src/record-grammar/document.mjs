@@ -6,6 +6,50 @@
 import { normalizeType } from './types.mjs';
 import { word } from '../setup-words/index.mjs';
 
+/**
+ * Each type's literal heading set, by its declared spelling; `problem` is the same array as `focus`.
+ * @typedef {{[type: string]: string[], information: string[], inquiry: string[], focus: string[], project: string[],
+ *   action: string[], bias: string[]}} HeadingSets
+ */
+/**
+ * A heading canonical for a type but required only of a case member.
+ * @typedef {Object} HeadingWhen
+ * @property {string} heading
+ * @property {boolean} whenCaseMember
+ * @property {string[]} [states] the states that require it; no entry holds one now, and `checkHeadings` reads it as
+ *   none when absent
+ */
+/**
+ * The state-dependent headings of each type, by its declared spelling.
+ * @typedef {{[type: string]: HeadingWhen[], inquiry: HeadingWhen[]}} HeadingsWhen
+ */
+/**
+ * A type's state machine.
+ * @typedef {Object} StateMachine
+ * @property {string[]} legal the states it produces; `legal[0]` is the first
+ * @property {string[]} [legacy] states still read as valid and named by no edge as a destination
+ * @property {{[state: string]: string[]}} edges each state's legal next states
+ */
+/**
+ * Each type's state machine, by its declared spelling; `problem` is the same object as `focus`.
+ * @typedef {{[type: string]: StateMachine, information: StateMachine, inquiry: StateMachine, focus: StateMachine,
+ *   project: StateMachine, action: StateMachine, bias: StateMachine, standard: StateMachine,
+ *   determination: StateMachine, consequence: StateMachine, escalation: StateMachine, aspiration: StateMachine,
+ *   goal: StateMachine, action_plan: StateMachine, success_record: StateMachine}} StateMachines
+ */
+
+/** Any value's members, read by name: what each string key holds, unknown until read.
+ *  @typedef {{[key: string]: unknown}} Members */
+/* The two shapes isCaseMemberBytes reads into, told apart as before: a value that is not null or undefined (whose
+   members `?.` reads), and an object (`a && typeof a === 'object'`). */
+/** @param {unknown} x @returns {x is Members} */
+const hasMembers = (x) => x !== null && x !== undefined;
+/** @param {unknown} x @returns {x is Members} */
+const isObject = (x) => x !== null && typeof x === 'object';
+/** @typedef {ReadonlyArray<unknown>} List a list whose items are unknown until read */
+/** @param {unknown} x @returns {x is List} */
+const isList = (x) => Array.isArray(x);
+
 /** Literal heading constants per type (spec Section 4).
  *
  * The inquiry collapse CHANGED this vocabulary, unlike the problem→focus
@@ -16,7 +60,8 @@ import { word } from '../setup-words/index.mjs';
  * spellings keep their own entries HERE as the record of the old contract,
  * `problem` pointing at the SAME array as `focus` so the two cannot drift,
  * and vocabFor below judges a document by its DECLARED spelling first with
- * the NORMALIZED type as the fallback. */
+ * the NORMALIZED type as the fallback.
+ * @type {HeadingSets} */
 export const HEADINGS = {
   information: ['## Summary', '## Provenance Notes', '## Session Log', '## Review Notes'],
   inquiry: ['## Question', word('conformance.rests'), '## Conclusion', word('conformance.falsify'), '## Session Log', '## Review Notes'],
@@ -77,6 +122,7 @@ HEADINGS.problem = HEADINGS.focus;
  * relation the bytes themselves carry. Keying it on the state word would have
  * silently stopped requiring the heading the moment the word left the machine,
  * which is a gate that disappears rather than a gate that was lifted. */
+/** @type {HeadingsWhen} */
 export const HEADINGS_WHEN = {
   inquiry: [{ heading: '## What This Excludes', whenCaseMember: true }]
 };
@@ -97,10 +143,15 @@ HEADINGS_WHEN.problem = HEADINGS_WHEN.focus = [];
    anything but capture and connection once each and testimony at most once. It
    FAILS CLOSED: a malformed frozen block is dragged into the ceremony and
    refused there, rather than let out of it. */
+/** Is `fm` a case member's frontmatter: a frozen `published_strength` of at least two axis objects? Never throws for
+ *  a value that is not one.
+ *  @param {unknown} fm
+ *  @returns {boolean} */
 export const isCaseMemberBytes = (fm) => {
-  const s = fm?.published_strength;
-  return Array.isArray(s) && s.length >= 2
-    && s.every((a) => a && typeof a === 'object' && typeof a.axis === 'string');
+  if (!hasMembers(fm)) return false;
+  const s = fm.published_strength;
+  return isList(s) && s.length >= 2
+    && s.every((a) => isObject(a) && typeof a.axis === 'string');
 };
 
 /* THE type-keyed vocabulary lookup (REC-10, normalisation site 1 of 4).
@@ -114,9 +165,16 @@ export const isCaseMemberBytes = (fm) => {
  * than raw table[ot]: the second rename left them un-normalized and
  * patched with duplicate keys, and DATA-MODEL.md §2.7 measured what that
  * costs a third name. */
-export const vocabFor = (table, t) => table[t] !== undefined ? table[t] : table[normalizeType(t)];
+/** The entry of `table` for the declared spelling `t`, else for its normalized type, else `undefined`; `t` is read as
+ *  a key as a member access reads it.
+ *  @template V
+ *  @param {{[type: string]: V}} table
+ *  @param {unknown} t
+ *  @returns {V | undefined} */
+export const vocabFor = (table, t) => table[String(t)] !== undefined ? table[String(t)] : table[String(normalizeType(t))];
 
-/** Legal states and transition edges per type (spec Section 4; edge set is catalog-versioned). */
+/** Legal states and transition edges per type (spec Section 4; edge set is catalog-versioned).
+ *  @type {StateMachines} */
 export const STATES = {
   information: {
     legal: ['collected', 'verified', 'retired'],
@@ -432,6 +490,11 @@ STATES.problem = STATES.focus;
    disagreement about what the group published.
    T46-1 (R36, P8): only a string is a body. An array or a `String` object answered `indexOf` and `slice` too, so one
    was sliced as if it were text instead of refused; it is a `TypeError` now, as every other non-string already was. */
+/** The section of `body` from `heading` to the next `## ` line or the end, or `null` when the heading is absent.
+ *  @param {unknown} body
+ *  @param {string} heading
+ *  @returns {string | null}
+ *  @throws {TypeError} when `body` is not a string */
 export function sectionText(body, heading) {
   if (typeof body !== 'string') throw new TypeError('sectionText: body must be a string');
   const idx = body.indexOf(heading);

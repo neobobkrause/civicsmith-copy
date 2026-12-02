@@ -11,6 +11,7 @@ import FIRST from "./profiles/oakland-alameda.mjs";
 import TEST from "./profiles/test-port-ellery.mjs";
 import { BASIS_GRADES } from "../bio-plane/src/record-grammar/index.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
+/** @import { Profile, ProfileSummary, Validation, ValidationError, Combination, CombineError, View, Conflict } from "./types.mjs" */
 
 /* ------------------------------------------------------------------------------------------------ */
 /* The profile's shape (R1–R7, R23–R26, R31–R33, R39–R44; `locale` and `systems[].links`, N77 and N96; T33's R46–R54, T34's
@@ -205,17 +206,22 @@ function minutes(v) {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 /** One well-formed BCP 47 language tag (R37, N77): the one reading `validate` gives `locale.value`, exported for its
- *  callers (instance-setup R64; N700). `Intl` reads no clock, store or network. Never throws. */
+ *  callers (instance-setup R64; N700). `Intl` reads no clock, store or network. Never throws.
+ *  @param {unknown} v
+ *  @returns {boolean} */
 export function isLocale(v) {
   try {
-    if (!isStr(v) || /\s|,/.test(v)) return false;
+    if (typeof v !== "string" || !isStr(v) || /\s|,/.test(v)) return false;
     return Intl.getCanonicalLocales(v).length === 1;
   } catch { return false; }
 }
 /** A locale's canonical form, so `es-mx` and `es-MX` name one language (R72's key). */
 const localeKey = (v) => { try { return Intl.getCanonicalLocales(v)[0]; } catch { return String(v); } };
 
-/** Whether `b` is a basis a profile may carry. `TEST` only in a test profile (R2). */
+/** Whether `b` is a basis a profile may carry. `TEST` only in a test profile (R2).
+ *  @param {unknown} b
+ *  @param {boolean} [test]
+ *  @returns {boolean} */
 export function basisValid(b, test = false) {
   if (typeof b !== "string") return false;
   if (b === "UNMEASURED") return true;
@@ -273,8 +279,11 @@ function applyForm(form, raw, prefixes = []) {
 /* validate (R10, R11, R28, R35).                                                                   */
 
 /** Judge a profile against R1–R7, R23–R26, R31–R33, R37–R44 and the later tranches' additions (R46–R90). `{ok, errors}`,
- *  every error found. Never throws. */
+ *  every error found. Never throws.
+ *  @param {unknown} profile
+ *  @returns {Validation} */
 export function validate(profile) {
+  /** @type {ValidationError[]} */
   const errors = [];
   try { validateInto(profile, errors); }
   catch (e) { errors.push({ path: "", code: "NOT_A_PROFILE", detail: `unreadable: ${String(e && e.message || e)}` }); }
@@ -1601,18 +1610,23 @@ const officesKey = (offices) => (Array.isArray(offices) ? [...new Set(offices.ma
 
 const deepFreeze = (o) => { if (o && typeof o === "object") { Object.values(o).forEach(deepFreeze); Object.freeze(o); } return o; };
 const clone = (o) => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)));
+/** @type {Map<string, Profile>} */
 const HELD = new Map([FIRST, TEST].map((p) => [p.id, deepFreeze(clone(p))]));
 
-/** Every profile held, sorted by id: `[{id, name, covers, test}]`. Never throws. */
+/** Every profile held, sorted by id: `[{id, name, covers, test}]`. Never throws.
+ *  @returns {ProfileSummary[]} */
 export function list() {
   return [...HELD.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .map((p) => ({ id: p.id, name: p.name, covers: p.covers.slice(), test: p.test === true }));
 }
 
-/** The held profile with that id, as the caller's own copy, or null. Never throws. */
+/** The held profile with that id, as the caller's own copy, or null. Never throws.
+ *  @param {unknown} id
+ *  @returns {Profile | null} */
 export function get(id) {
   if (typeof id !== "string" || !HELD.has(id)) return null;
-  return copy(HELD.get(id));
+  const held = HELD.get(id);
+  return held ? copy(held) : null;
 }
 
 /* ------------------------------------------------------------------------------------------------ */
@@ -1660,19 +1674,23 @@ function copy(o) {
   return o;
 }
 /* The answers to lists of held ids, by the ids joined; at most COMBINED_MAX lists are held. */
+/** @type {Map<string, Combination>} */
 const COMBINED = new Map();
 const COMBINED_MAX = 64;
 
 /**
  * Combine the active profiles, in order. `list` holds ids of held profiles or profile objects.
  * `{ok: true, view, conflicts}` or `{ok: false, errors}`. Never throws.
+ * @param {unknown} listIn
+ * @returns {Combination}
  */
 export function combine(listIn) {
   /* A list of held ids is a pure function of frozen data (K5288): its answer is merged once and each caller gets
      its own copy of it (R18). Profile objects and ids not held are merged every time. */
   try {
     const key = Array.isArray(listIn) && listIn.every((x) => typeof x === "string" && HELD.has(x)) ? listIn.join("\u0001") : null;
-    if (key !== null && COMBINED.has(key)) return copy(COMBINED.get(key));
+    const hit = key !== null ? COMBINED.get(key) : undefined;
+    if (hit) return copy(hit);
     const r = combineInner(listIn);
     if (key !== null && r.ok) { if (COMBINED.size >= COMBINED_MAX) COMBINED.clear(); COMBINED.set(key, copy(r)); }
     return r;
@@ -1683,27 +1701,36 @@ export function combine(listIn) {
 /**
  * The team's governing time zone (R98, K5292): `teamZone` when it is an R41 value; else the `time_zone` of the view
  * `combine(profileIds)` gives; else `null`. The one site every module that needs the zone asks. Never throws.
+ * @param {unknown} profileIds
+ * @param {unknown} teamZone
+ * @returns {string | null}
  */
 export function governingZone(profileIds, teamZone) {
   try {
-    if (isTimeZone(teamZone)) return teamZone;
+    if (typeof teamZone === "string" && isTimeZone(teamZone)) return teamZone;
     if (!Array.isArray(profileIds) || profileIds.length === 0) return null;
     const r = combine(profileIds);
     const v = r && r.ok && r.view && r.view.time_zone ? r.view.time_zone.value : null;
-    return isTimeZone(v) ? v : null;
+    return typeof v === "string" && isTimeZone(v) ? v : null;
   } catch { return null; }
 }
 
+/** @param {unknown} listIn @returns {Combination} */
 function combineInner(listIn) {
   if (!Array.isArray(listIn)) return { ok: false, errors: [{ at: null, code: "NOT_A_LIST", detail: "combine takes a list of profile ids or profiles" }] };
+  /** @type {CombineError[]} */
   const errors = [];
+  /** @type {Profile[]} */
   const profiles = [];
+  /** @type {Map<string, Profile>} */
   const seen = new Map();
   listIn.forEach((item, i) => {
+    /** @type {Profile} */
     let p;
     if (typeof item === "string") {
-      p = get(item);
-      if (!p) { errors.push({ at: i, code: "UNKNOWN_PROFILE", detail: localize("jurisdictions.index.no_profile_item_is_held", "no profile '{item}' is held", { item: String(item) }) }); return; }
+      const held = get(item);
+      if (!held) { errors.push({ at: i, code: "UNKNOWN_PROFILE", detail: localize("jurisdictions.index.no_profile_item_is_held", "no profile '{item}' is held", { item: String(item) }) }); return; }
+      p = held;
     } else {
       const v = validate(item);
       if (!v.ok) { errors.push({ at: i, code: "INVALID_PROFILE", detail: "the profile fails validate", errors: v.errors }); return; }
@@ -1723,6 +1750,7 @@ function combineInner(listIn) {
   return { ok: true, ...merge(profiles) };
 }
 
+/** @param {Profile[]} profiles @returns {{view: View, conflicts: Conflict[]}} */
 function merge(profiles) {
   const conflicts = [];
   const conflict = (at, values, says) => conflicts.push({ at, values, says });
@@ -1759,7 +1787,7 @@ function merge(profiles) {
         for (const g of given) union(merged, [g.value], g.profile);
         s.forms.push(...strip(merged));
       }
-      if (space === "enactment" && givers.some((p) => own(p.spaces[space], "kinds"))) {
+      if (space === "enactment" && givers.some((p) => own(p.spaces && p.spaces[space], "kinds"))) {
         const kinds = [];
         for (const p of givers) union(kinds, (p.spaces[space].kinds || []).map((k) => (({ floor, ...rest }) => rest)(k)), p.id);
         const floors = new Map();
@@ -2236,6 +2264,7 @@ function normalDeadline(d) {
   return { ...rest, units: "days", amount: days };
 }
 /* R55: the sections whose entries are one value per key, with the key and how a conflict names what differs. */
+/** @type {[string, (e: {key: string, body: string, kind: string, level: string}) => string, string][]} */
 const ONE_PER_KEY = [
   ["computation", (e) => e.key, "computations"],
   ["fiscal_year", (e) => e.body, "fiscal years"],
