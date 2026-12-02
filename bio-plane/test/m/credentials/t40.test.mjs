@@ -7,12 +7,21 @@ import { world, PASSWORD } from "./fixture.mjs";
 import { ACCOUNT_CHECKS } from "../../../src/credentials/index.mjs";
 import { noSuchProject, projectViewer } from "../../../src/membership/index.mjs";
 
-const shape = (r) => ({ ok: r.ok, reason: r.reason, code: r.code, check: r.check, translation: r.translation });
+/* An answer's refusal members, each read as a plain read reads it: absent, undefined. */
+/** @param {object} r an answer */
+const shape = (r) => ({ ok: "ok" in r ? r.ok : undefined, reason: "reason" in r ? r.reason : undefined,
+  code: "code" in r ? r.code : undefined, check: "check" in r ? r.check : undefined,
+  translation: "translation" in r ? r.translation : undefined });
+/** @param {"PROJECT_KEY_NOTICE_DUE" | "AI_USE_SWITCHED_OFF"} code */
 const refusal = (code) => ({ ok: false, reason: code, code, check: ACCOUNT_CHECKS[code].check, translation: ACCOUNT_CHECKS[code].translation });
+/* The token of an answer the test expects to carry one: a refusal fails the test here. */
+/** @param {object} r an answer @returns {string} */
+const tokenOf = (r) => ("token" in r && typeof r.token === "string" ? r.token : assert.fail("the answer carries no token"));
 const KEY = "sk-ant-api03-PROJECT-SENTINEL-40a1";
 
 /* ann owns P (hidden) with bob joined; cy owns S alone (hidden), connected through her subscription; dee owns D
    (discoverable) alone; eve is an active member in nothing; second an administrator; the founder claimed. */
+/** @param {{sealSecret?: string | null, now?: (() => number) | null}} [opts] the world's options */
 async function projectWorld(opts) {
   const w = await world(opts).group("ann", "bob", "cy", "dee", "eve");
   w.project("P", "ann");
@@ -30,8 +39,9 @@ async function projectWorld(opts) {
 
 test("R27 aiGrantMint takes `project`, asking R56 for {kind: ask, member, project}: refused PROJECT_KEY_NOTICE_DUE as GROUP_KEY_NOTICE_DUE is, and every refusal of the cascade; minted once the project's account serves", async () => {
   const w = await projectWorld();
-  const s = (await w.c.login({ handle: "bob", password: PASSWORD("bob") })).token;
-  const mint = (project) => w.c.aiGrantMint({ member: "bob", by: "bob", session: s, project });
+  const s = tokenOf(await w.c.login({ handle: "bob", password: PASSWORD("bob") }));
+  /** @param {string} [project] */
+  const mint = (project) => w.c.aiGrantMint({ member: "bob", by: "bob", session: s, project: project ?? null });   /* none: the mint's own default */
   assert.equal((await mint()).reason, "NO_ACCOUNT");
   await w.c.projectKeySet({ project: "P", key: KEY, by: "ann" });
   w.c.projectAccountSwitch({ project: "P", on: true, by: "ann" });
@@ -45,7 +55,8 @@ test("R27 aiGrantMint takes `project`, asking R56 for {kind: ask, member, projec
   w.c.accountUsesSet({ owner: "project:P", switch: "ask", on: true, by: "ann" });
   const g = await mint("P");
   assert.equal(g.ok, true);
-  assert.equal((await w.c.aiGrantAdmit({ token: g.token, op: "search" })).viewer, projectViewer("member:bob", "P"),
+  const admitted = await w.c.aiGrantAdmit({ token: g.token, op: "search" });
+  assert.equal("viewer" in admitted ? admitted.viewer : undefined, projectViewer("member:bob", "P"),
     "(T50; R79) a grant minted in a project makes that project's viewer");
   assert.notEqual(before, w.snapshot());
   /* the route carries the project */

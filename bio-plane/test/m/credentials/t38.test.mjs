@@ -7,17 +7,26 @@ import assert from "node:assert/strict";
 import { world, PASSWORD } from "./fixture.mjs";
 import { ACCOUNT_CHECKS } from "../../../src/credentials/index.mjs";
 
-const shape = (r) => ({ ok: r.ok, reason: r.reason, code: r.code, check: r.check, translation: r.translation });
+/* An answer's refusal members, each read as a plain read reads it: absent, undefined. */
+/** @param {object} r an answer */
+const shape = (r) => ({ ok: "ok" in r ? r.ok : undefined, reason: "reason" in r ? r.reason : undefined,
+  code: "code" in r ? r.code : undefined, check: "check" in r ? r.check : undefined,
+  translation: "translation" in r ? r.translation : undefined });
+/** @param {"NOT_YOUR_ACCOUNT" | "STANDING_SWITCH_OFF" | "NO_ACCOUNT"} code */
 const refusal = (code) => ({ ok: false, reason: code, code, check: ACCOUNT_CHECKS[code].check, translation: ACCOUNT_CHECKS[code].translation });
+/* The token of an answer the test expects to carry one: a refusal fails the test here. */
+/** @param {object} r an answer @returns {string} */
+const tokenOf = (r) => ("token" in r && typeof r.token === "string" ? r.token : assert.fail("the answer carries no token"));
 
 test("R27 R32 R73 a member served by their own sign-in is granted an ask (no notice asked, the group key on or off); refused NO_ACCOUNT once disconnected with no other account; (T41; N796) their standing questions governed by their sign-in's own standing switch, off by default, and its grant ended when the sign-in is disconnected", async () => {
   const w = await world().group("ann", "bob");
   await w.signin("ann");
-  const s = (await w.c.login({ handle: "ann", password: PASSWORD("ann") })).token;
+  const s = tokenOf(await w.c.login({ handle: "ann", password: PASSWORD("ann") }));
   const mint = () => w.c.aiGrantMint({ member: "ann", by: "ann", session: s });
   const g = await mint();
   assert.deepEqual(Object.keys(g).sort(), ["expires", "ok", "token"]);
-  assert.equal((await w.c.aiGrantAdmit({ token: g.token, op: "search" })).viewer, "member:ann");
+  const admitted = await w.c.aiGrantAdmit({ token: g.token, op: "search" });
+  assert.equal("viewer" in admitted ? admitted.viewer : undefined, "member:ann");
   await w.c.groupKeySet({ key: "sk-group", by: "admin" });
   w.c.groupKeySwitch({ on: true, by: "admin" });
   w.c.accountUsesSet({ owner: "group", switch: "standing", on: true, by: "admin" });
@@ -33,10 +42,12 @@ test("R27 R32 R73 a member served by their own sign-in is granted an ask (no not
   assert.equal(w.c.accountUsesSet({ owner: "member:ann", switch: "standing", on: true, by: "ann" }).ok, true, "on her sign-in");
   const sg = await w.c.aiGrantMintStanding({ member: "ann", question: "what is new?" });
   assert.equal(sg.ok, true, "a sign-in is never refused for being one");
-  assert.equal((await w.c.aiGrantHeld({ token: sg.token })).member, "ann");
+  const held = await w.c.aiGrantHeld({ token: sg.token });
+  assert.equal("member" in held ? held.member : undefined, "ann");
   /* disconnected, the group key off: no account, no grant */
   w.c.subscriptionDisconnect({ member: "ann", by: "ann" });
-  assert.equal((await w.c.aiGrantHeld({ token: sg.token })).reason, "GRANT_NOT_HELD", "R32: ended when she disconnects");
+  const ended = await w.c.aiGrantHeld({ token: sg.token });
+  assert.equal("reason" in ended ? ended.reason : undefined, "GRANT_NOT_HELD", "R32: ended when she disconnects");
   w.c.groupKeySwitch({ on: false, by: "admin" });
   assert.deepEqual(shape(await mint()), refusal("NO_ACCOUNT"));
   assert.match(ACCOUNT_CHECKS.NO_ACCOUNT.translation, /Claude subscription/);
