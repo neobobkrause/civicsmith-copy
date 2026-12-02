@@ -13,21 +13,50 @@ import { boundOf } from '../../bio-plane/src/read-bounds.mjs';
 import { parseScan, scanFlags, limitsOf, LIMIT_NAMES } from '../container/scanner.mjs';
 import { makeZip } from '../../bio-plane/test/make-zip.mjs';
 import { memoryBucket, putCapture, mirrorTestSet, scannerImage, depsWith, post, enc } from './helpers.mjs';
+/** @import { Deps, ContainerInit, RequestBody, Answer } from '../src/store.mjs' */
+/** @import { SigsAnswer } from '../src/clamav.mjs' */
+/** @import { BoundRows } from '../src/limits.mjs' */
+/** @import { MemoryBucket } from './helpers.mjs' */
 
-const call = async (deps, body) => { const r = await handle(post('/scan', body), deps); return { status: r.status, body: await r.json() }; };
-const runs = () => readFileSync(FAKE_LOG, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+/** @typedef {{ result: string, detail?: string, reason?: string, findings?: string[] }} ScanVerdict one target's verdict, as these tests read `POST /scan`'s answer */
+/** @typedef {{ ok: boolean, verdicts: [ScanVerdict, ...ScanVerdict[]] }} ScanReply `POST /scan`'s answer to a run of one target or more, as these tests read it */
+/** @typedef {{ status: number, body: ScanReply }} ScanCall a `POST /scan` call's status and decoded answer */
+/** @typedef {{ flags: string[], files: number }} FakeRun one run of the stand-in clamscan, as its log records it */
+/** @typedef {{ value: number, source: string }} StatedBound a read bound /version states: its figure and its source */
+/**
+ * /version's `bounds`, as these tests read them: every bound by name, the read bounds named here stated with their source.
+ * @typedef {{ readonly [name: string]: StatedBound | number | readonly string[], SCAN_MAX_BYTES: StatedBound, SCAN_MAX_SCANSIZE: StatedBound,
+ *   SCAN_MAX_FILES: StatedBound, SCAN_MAX_RECURSION: StatedBound, SCAN_TIME_MS: StatedBound, SCAN_EMBEDDED_PE: StatedBound,
+ *   SCAN_HTML_NORMALIZE: StatedBound, SCAN_SCRIPT_NORMALIZE: StatedBound, SCAN_ZIP_TYPE_RCG: StatedBound, SCAN_PARTITIONS: StatedBound,
+ *   SCAN_ICONS_PE: StatedBound }} StatedBounds
+ */
+/** @typedef {'SCAN_MAX_BYTES' | 'SCAN_MAX_SCANSIZE' | 'SCAN_MAX_FILES' | 'SCAN_MAX_RECURSION' | 'SCAN_TIME_MS' | 'SCAN_EMBEDDED_PE' | 'SCAN_HTML_NORMALIZE' | 'SCAN_SCRIPT_NORMALIZE' | 'SCAN_ZIP_TYPE_RCG' | 'SCAN_PARTITIONS' | 'SCAN_ICONS_PE'} ScanBoundName a read bound a scan tells ClamAV */
+/** @typedef {{ bounds: StatedBounds }} VersionReply GET /version's answer, as far as these tests read it */
+
+/** @param {Deps} deps @param {RequestBody} body @returns {Promise<ScanCall>} */
+const call = async (deps, body) => {
+  /** @type {Answer} */
+  const r = await handle(post('/scan', body), deps);
+  return { status: r.status, body: /** @type {ScanReply} the member's own answer */ (await r.json()) };
+};
+/** @returns {FakeRun[]} */
+const runs = () => readFileSync(FAKE_LOG, 'utf8').split('\n').filter(Boolean).map((l) => /** @type {FakeRun} the stand-in's own log line */ (JSON.parse(l)));
 const OLE2 = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+/** @param {...string} streams @returns {Buffer} */
 const ole2 = (...streams) => Buffer.concat([OLE2, Buffer.alloc(512), ...streams.map((s) => Buffer.concat([Buffer.from(s, 'utf16le'), Buffer.alloc(64)]))]);
+/** @returns {Buffer} */
 const rar = () => Buffer.concat([Buffer.from('Rar!\x1a\x07\x01\x00', 'latin1'), Buffer.alloc(200, 7)]);
 
 async function scanning() {
   const bucket = memoryBucket();
   const image = await scannerImage();
+  /** @type {string[]} */
   const seen = [];
-  const deps = depsWith({ bucket, scanner: (path, init) => { seen.push(path); return image.fetch(path, init); } });
+  const deps = depsWith({ bucket, scanner: (/** @type {string} */ path, /** @type {ContainerInit | undefined} */ init) => { seen.push(path); return image.fetch(path, init); } });
   mirrorTestSet(bucket, { set: `rstates${Math.random().toString(36).slice(2, 8)}` });
   return { bucket, deps, seen, image };
 }
+/** @param {Deps} deps @param {MemoryBucket} bucket @param {Uint8Array[]} files @returns {Promise<[ScanVerdict, ...ScanVerdict[]]>} */
 const verdicts = async (deps, bucket, files) => {
   const targets = files.map((b) => putCapture(bucket, b));
   const r = await call(deps, { store: 'bio', targets });
@@ -89,8 +118,10 @@ test('R35 a scan passes ClamAV every limit explicitly, the figures /version stat
   await verdicts(deps, bucket, [enc('quiet')]);
   const ran = runs().slice(before);
   assert.equal(ran.length, 1);
+  /** @param {string} n @returns {string | undefined} */
   const flag = (n) => { const m = ran[0].flags.find((f) => f.startsWith(`--${n}=`)); return m ? m.slice(n.length + 3) : undefined; };
-  const v = await (await handle(new Request('https://file-scanner/version'), deps)).json();
+  const v = /** @type {VersionReply} the member's own answer */ (await (await handle(new Request('https://file-scanner/version'), deps)).json());
+  /** @param {ScanBoundName} n @returns {number} */
   const b = (n) => v.bounds[n].value;
   assert.deepEqual(['max-filesize', 'max-scansize', 'max-files', 'max-recursion', 'max-scantime', 'max-embeddedpe', 'max-htmlnormalize',
     'max-scriptnormalize', 'max-ziptypercg', 'max-partitions', 'max-iconspe'].map((n) => Number(flag(n))),
@@ -102,7 +133,7 @@ test('R35 a scan passes ClamAV every limit explicitly, the figures /version stat
   // the image refuses a scan that lacks a limit, whole or in part
   const put = await image.fetch('/job/jlimits/0', { method: 'PUT', body: 'x' });
   assert.equal(put.status, 200);
-  const sig = (await (await image.fetch('/sigs')).json()).set;
+  const sig = /** @type {SigsAnswer} the image's own answer */ (await (await image.fetch('/sigs')).json()).set;
   const missing = await image.fetch(`/job/jlimits/scan?set=${sig}`, { method: 'POST' });
   assert.deepEqual([missing.status, await missing.json()], [400, { ok: false, code: 'LIMITS_MISSING' }]);
   assert.equal(limitsOf(JSON.stringify({ ...limits.SCAN_LIMITS, max_files: 0 })), null);
@@ -114,7 +145,8 @@ test('R35 a scan passes ClamAV every limit explicitly, the figures /version stat
 });
 
 test('R16 R8 /version states every read bound by name with its figure and its source, quoted from the table; no ceiling of the module is a literal', async () => {
-  const v = await (await handle(new Request('https://file-scanner/version'), depsWith())).json();
+  const v = /** @type {VersionReply} the member's own answer */ (await (await handle(new Request('https://file-scanner/version'), depsWith())).json());
+  /** @type {BoundRows} */
   const quoted = { SCAN_MAX_BYTES: ['scan', 'max_bytes'], SCAN_TIME_MS: ['scan', 'time_ms'], SAFE_VIEW_PAGES_MAX: ['render', 'safe_view_pages'],
     SAFE_VIEW_BYTES_MAX: ['render', 'safe_view_bytes'], SCAN_MAX_SCANSIZE: ['archive', 'unpacked_bytes'], SCAN_MAX_FILES: ['archive', 'members'],
     SCAN_MAX_RECURSION: ['archive', 'depth'], SCAN_EMBEDDED_PE: ['scan', 'embedded_pe'], SCAN_HTML_NORMALIZE: ['scan', 'html_normalize'],
@@ -127,7 +159,7 @@ test('R16 R8 /version states every read bound by name with its figure and its so
   assert.equal(limits.SAFE_VIEW_PAGES_MAX, boundOf('render', 'safe_view_pages'));
   assert.equal(limits.SAFE_VIEW_BYTES_MAX, boundOf('render', 'safe_view_bytes'));
   assert.equal(limits.SAFE_VIEW_BYTES_MAX, 32 * 1024 * 1024, 'the protective figure BOB proposed');
-  for (const n of ['SCAN_BATCH_MAX', 'SIGNATURES_MAX_AGE_MS', 'SAFE_VIEW_DPI', 'PROVIDER_TIMEOUT_MS', 'SANDBOX_TIMEOUT_MS', 'REPUTATION_LIST_MAX_AGE_MS', 'RENDER_TIME_MS']) {
+  for (const n of /** @type {const} */ (['SCAN_BATCH_MAX', 'SIGNATURES_MAX_AGE_MS', 'SAFE_VIEW_DPI', 'PROVIDER_TIMEOUT_MS', 'SANDBOX_TIMEOUT_MS', 'REPUTATION_LIST_MAX_AGE_MS', 'RENDER_TIME_MS'])) {
     assert.equal(v.bounds[n], limits[n], n);
   }
   assert.deepEqual(v.bounds.LOG_COUNT_KINDS, [...limits.LOG_COUNT_KINDS]);
@@ -136,7 +168,7 @@ test('R16 R8 /version states every read bound by name with its figure and its so
   for (const n of ['SCAN_MAX_BYTES', 'SCAN_TIME_MS', 'SAFE_VIEW_PAGES_MAX', 'SAFE_VIEW_BYTES_MAX']) {
     assert.match(src, new RegExp(`export const ${n} = boundOf\\(`), n);
   }
-  const files = ['src', 'src/providers'].flatMap((d) => readdirSync(new URL(`../${d}/`, import.meta.url)).filter((f) => f.endsWith('.mjs')).map((f) => `../${d}/${f}`));
+  const files = /** @type {const} */ (['src', 'src/providers']).flatMap((d) => readdirSync(new URL(`../${d}/`, import.meta.url)).filter((f) => f.endsWith('.mjs')).map((f) => `../${d}/${f}`));
   for (const f of files.filter((f) => !f.endsWith('limits.mjs'))) {
     const text = readFileSync(new URL(f, import.meta.url), 'utf8');
     assert.ok(!/(const|let)\s+[A-Z_]*(MAX_BYTES|_BYTES_MAX|MAX_FILES|MAX_RECURSION|SCAN_TIME)[A-Z_]*\s*=\s*[0-9]/.test(text), `${f} states no read bound of its own`);
@@ -146,10 +178,11 @@ test('R16 R8 /version states every read bound by name with its figure and its so
 test('R2 G136b the targets staged for one run total at most SCAN_MAX_BYTES; one that would pass it is not_scanned BATCH_BUDGET and is scanned when sent again', async () => {
   const { bucket, deps, seen } = await scanning();
   const t = ['one', 'two', 'three', 'four'].map((s) => putCapture(bucket, enc(s)));
+  /** @type {Map<string | undefined, number>} */
   const claimed = new Map([[t[0].capture_sha, limits.SCAN_MAX_BYTES / 2], [t[1].capture_sha, limits.SCAN_MAX_BYTES / 2],
     [t[2].capture_sha, 1], [t[3].capture_sha, limits.SCAN_MAX_BYTES]]);
   const head = bucket.head;
-  bucket.head = async (key) => { const h = await head(key); const size = claimed.get(key.split('/').pop()); return h && size !== undefined ? { size } : h; };
+  bucket.head = async (/** @type {string} */ key) => { const h = await head(key); const size = claimed.get(key.split('/').pop()); return h && size !== undefined ? { size } : h; };
   const r = await call(deps, { store: 'bio', targets: t });
   assert.deepEqual(r.body.verdicts.map((v) => [v.result, v.reason]), [['clean', undefined], ['clean', undefined], ['not_scanned', 'BATCH_BUDGET'], ['not_scanned', 'BATCH_BUDGET']]);
   assert.equal(seen.filter((p) => /^\/job\/[^/]+\/\d+$/.test(p)).length, 2, 'only the two that fit were staged in the image');
