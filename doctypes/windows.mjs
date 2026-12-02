@@ -126,9 +126,9 @@ export function spend(n) {
 /** `type` with its `detect` and `parse` counting into `ctx.work` (R40). A `detect` is handed one window of the text and is
  *  charged that window once however many passes it makes over it (docprofile's budget is a number of windows examined, one
  *  for each type asked); a `parse` is charged every pass it makes.
- *  @template D, P, A
- *  @param {Doctype<D, P, A>} type
- *  @returns {Doctype<D, P, A>} */
+ *  @template D, P, A, X
+ *  @param {Doctype<D, P, A> & X} type
+ *  @returns {Doctype<D, P, A> & X} */
 export function counted(type) {
   /** @template R @param {(ctx: DoctypeCtx) => R} fn @param {boolean} once @returns {(ctx: DoctypeCtx) => R} */
   const run = (fn, once) => /** @this {unknown} @param {DoctypeCtx} ctx */ function (ctx) {
@@ -144,7 +144,7 @@ export function counted(type) {
       if (counting && once && w && mine) w.chars += Math.min(mine.chars, String((ctx && ctx.text) || "").length);
     }
   };
-  /** @type {Doctype<D, P, A>} */
+  /** @type {Doctype<D, P, A> & X} */
   const out = { ...type };
   if (typeof type.detect === "function") out.detect = run(type.detect, true);
   if (typeof type.parse === "function") out.parse = run(type.parse, false);
