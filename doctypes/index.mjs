@@ -19,11 +19,8 @@
  * composition root (the plane) wires the types into docprofile's registry (R2). */
 /**
  * Where in the document a reference was read: what `ctx.locate` answered (IC-1's element reference). This module only
- * hands it on, never composes one (R7).
- * @typedef {Object} Source
- * @property {string} kind
- * @property {string} ref
- * @property {number} [page]
+ * hands it on, unread, and never composes one (R7).
+ * @typedef {object} Source
  */
 /**
  * The locator a reader is handed: the source of the container part an offset into `ctx.text` falls in, or null.

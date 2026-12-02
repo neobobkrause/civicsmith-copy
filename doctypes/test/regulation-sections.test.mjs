@@ -127,7 +127,8 @@ test("R10 sections are one entry per section in document order, {path, number, h
       assert.ok(e.start < e.end && e.end <= c.text.length);
       last = e.start;
       assert.deepEqual(e.source, c.locate(e.start), "source is what locate says for the section's start");
-      assert.equal(present(e.source, `${c.doc.Title}: source`).kind, "doc-para");
+      const source = present(e.source, `${c.doc.Title}: source`);
+      assert.equal("kind" in source ? source.kind : undefined, "doc-para");
     }
     // a subsection lies inside its parent, and its path extends the parent's
     for (const e of s) if (e.heading === null) {

@@ -292,7 +292,12 @@ test("R40 citations below the bounds are all kept: every reference once, every s
     const occurrences = p.entities[0]?.occurrences;
     if (!occurrences) assert.fail(`${key}: the first reference has no sightings`);
     assert.equal(occurrences.length, 60, key);
-    const at = occurrences.map((o) => { if (!o) assert.fail(`${key}: a sighting with no source`); return o.at; });
+    const at = occurrences.map((o) => {
+      if (!o) assert.fail(`${key}: a sighting with no source`);
+      const v = "at" in o ? o.at : undefined;
+      if (typeof v !== "number") assert.fail(`${key}: a sighting whose source is not the stand-in's offset`);
+      return v;
+    });
     assert.deepEqual(at, [...at].sort((a, b) => a - b), key);
   }
 });

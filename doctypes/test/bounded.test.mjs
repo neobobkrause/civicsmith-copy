@@ -146,9 +146,9 @@ test("R37 padding a fixture with a long text that says nothing leaves each type'
         checked++;
       }
       if (["meeting_minutes", "meeting_agenda", "staff_report", "staff_directory"].includes(t.key)) {
-        const ref = JSON.stringify(t.parse({ ...c.ctx, text, locate: (o) => ({ kind: "offset", ref: String(o) }), alsoSatisfies: () => [] }));
+        const ref = JSON.stringify(t.parse({ ...c.ctx, text, locate: (o) => ({ at: o }), alsoSatisfies: () => [] }));
         for (const n of pads)
-          assert.equal(JSON.stringify(t.parse({ ...c.ctx, text: text + "\n" + filler(n), locate: (o) => ({ kind: "offset", ref: String(o) }), alsoSatisfies: () => [] })), ref, `${c.id} ${t.key} parse ${n}`);
+          assert.equal(JSON.stringify(t.parse({ ...c.ctx, text: text + "\n" + filler(n), locate: (o) => ({ at: o }), alsoSatisfies: () => [] })), ref, `${c.id} ${t.key} parse ${n}`);
       }
     }
   }
