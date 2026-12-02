@@ -7,13 +7,6 @@
  */
 import { QUARTER_TURNS } from "./contract.mjs";
 
-/** The text of a throw, read only after `instanceof Error` (S4): an Error's message, or the thrown value as text.
- *  @param {unknown} e @returns {string} */
-const thrownMessage = (e) => String((e instanceof Error && e.message) || e);
-/** The name of a throw where it is an Error, else none.
- *  @param {unknown} e @returns {string | undefined} */
-const thrownName = (e) => (e instanceof Error ? e.name : undefined);
-
 /**
  * The engine as `readFrame` drives it: the methods of tesseract-wasm's low-level `OCREngine` this module calls.
  * @typedef {Object} FrameEngine
@@ -166,8 +159,8 @@ export async function readFrame(makeEngine, model, rgba, width, height, { psm = 
     /* A refusal is a measurement (CPDF-15's posture). It comes back as one, with
        the frame size beside it, rather than as an opaque throw — the caller
        turns it into a STATED refusal and the document stays honestly unread. */
-    return { ok: false, reason: "ENGINE_FAILED", error: thrownMessage(e),
-             name: thrownName(e), frame_bytes: width * height * 4 };
+    return { ok: false, reason: "ENGINE_FAILED", error: String((e && e.message) || e),
+             name: e && e.name, frame_bytes: width * height * 4 };
   } finally {
     try { const engine = made; if (engine) engine.destroy(); } catch { /* the isolate is going anyway */ }
   }

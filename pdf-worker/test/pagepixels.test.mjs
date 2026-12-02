@@ -532,7 +532,7 @@ export default { async fetch(req) {
       bundle: true, write: false, format: "esm", platform: "neutral", external: ["cloudflare:workers", "node:*"],
     });
     bundled = out.outputFiles[0].text;
-  } catch (e) { why = String(e instanceof Error && e.message || e).split("\n")[0] ?? ""; }
+  } catch (e) { why = String(e && e.message || e).split("\n")[0]; }
   t("R40 (the workerd arm could be built)", why, null);
   if (bundled) {
     const mf = new Miniflare({ modules: true, modulesRoot: "/", script: bundled, scriptPath: "/pagepixels-under-test.mjs",
@@ -758,7 +758,7 @@ console.log("\n--- R42, R43: a picture file, against Pillow 12.3.0 ---");
     [withText.ok, chunks(withText.bytes), Buffer.from(withText.bytes).includes("member")], [true, ["IHDR", "IDAT", "IEND"], false]);
   for (const bad of [0, -3, 1.5, undefined, "64"]) {
     let threw = null;
-    try { await renderPictureToPixels(SMALL, 0, { maxEdge: bad, grey: true }); } catch (e) { threw = e instanceof Error ? e.name : typeof e; }
+    try { await renderPictureToPixels(SMALL, 0, { maxEdge: bad, grey: true }); } catch (e) { threw = e.constructor.name; }
     t(`R42 a maxEdge of ${JSON.stringify(bad)} is the caller's error: a TypeError, not an answer`, threw, "TypeError");
   }
 
@@ -1009,7 +1009,7 @@ console.log("\n--- the published fixtures: pixelRefusal, pageRefusal, renderedPa
   }
   const big = await pixelRefusal(/** @copyof pdf-pixels:REFUSALS */ ("IMAGE_TOO_LARGE"));
   t("fixtures pixelRefusal(IMAGE_TOO_LARGE) is the picture renderer's, naming PICTURE_FRAME_MAX", [big.ok, big.reason, big.bound_name, big.bound], [false, /** @copyof pdf-pixels:REFUSALS */ ("IMAGE_TOO_LARGE"), "PICTURE_FRAME_MAX", PICTURE_FRAME_MAX]);
-  t("fixtures pixelRefusal refuses a reason it makes no input for", await pixelRefusal("A_REASON_NOBODY_DECLARED").then(() => "answered", (/** @type {unknown} */ e) => { if (!(e instanceof Error)) throw e; return e.message.slice(0, 12); }), "pixelRefusal");
+  t("fixtures pixelRefusal refuses a reason it makes no input for", await pixelRefusal("A_REASON_NOBODY_DECLARED").then(() => "answered", (e) => e.message.slice(0, 12)), "pixelRefusal");
   const text = await pageRefusal("PAGE_HAS_TEXT_LAYER"), prog = await pageRefusal(/** @copyof pdf-pixels:REFUSALS */ ("UNSUPPORTED_JPEG_PROCESS")), none = await pageRefusal("NOT_A_PICTURE");
   t("fixtures pageRefusal: PAGE_HAS_TEXT_LAYER, UNSUPPORTED_JPEG_PROCESS (with jpeg, process and page), NOT_A_PICTURE",
     [[text.ok, text.reason], [prog.ok, prog.reason, prog.page, typeof prog.jpeg, typeof prog.process], [none.ok, none.reason, none.why]],

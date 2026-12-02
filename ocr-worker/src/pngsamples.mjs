@@ -33,10 +33,6 @@
 
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 
-/** The name of a throw where it is an Error, else none.
- *  @param {unknown} e @returns {string | undefined} */
-const thrownName = (e) => (e instanceof Error ? e.name : undefined);
-
 /**
  * The name of a reason this module refuses with (a key of `PNG_REFUSALS`).
  * @typedef {"NOT_A_PNG" | "PNG_TRUNCATED" | "PNG_NO_IHDR" | "PNG_NO_IDAT" | "PNG_INTERLACED" | "PNG_UNSUPPORTED_SHAPE"
@@ -172,7 +168,7 @@ export async function pngToSamples(bytes) {
   }
   /** @type {Uint8Array} */
   let raw;
-  try { raw = await inflateZlib(z); } catch (e) { return refuse("PNG_CORRUPT_DATA", { error: thrownName(e) || "Error" }); }
+  try { raw = await inflateZlib(z); } catch (e) { return refuse("PNG_CORRUPT_DATA", { error: String((e && e.name) || "Error") }); }
 
   const rowBytes = bitDepth === 1 ? Math.ceil(width / 8) : width * comps;
   if (raw.length < (rowBytes + 1) * height)

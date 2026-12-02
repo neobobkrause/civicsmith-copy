@@ -49,13 +49,6 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { FrameOptions, FrameWord, FrameOrientation } from './frame.mjs' */
 /** @import { PngRefusal } from './pngsamples.mjs' */
 
-/** The text of a throw, read only after `instanceof Error` (S4): an Error's message, or the thrown value as text.
- *  @param {unknown} e @returns {string} */
-const thrownMessage = (e) => String((e instanceof Error && e.message) || e);
-/** The name of a throw where it is an Error, else none.
- *  @param {unknown} e @returns {string | undefined} */
-const thrownName = (e) => (e instanceof Error ? e.name : undefined);
-
 /**
  * The engine `makeMember` is made over (`tessengine.mjs`'s `TESSERACT`, or a stand-in).
  * @typedef {Readonly<{
@@ -274,12 +267,11 @@ const isRect = (v) => Array.isArray(v) && v.length === 4 && v.every((n) => typeo
  */
 /**
  * The instance's bindings and settings this member reads.
- * @typedef {Readonly<{ CAPTURES?: unknown, VERSION?: string, OCR_PSM?: unknown, OCR_CONFIDENCE_FLOOR?: unknown }>} MemberEnv
+ * @typedef {Readonly<{ CAPTURES?: CaptureBucket | Readonly<{ get?: unknown }>, VERSION?: string, OCR_PSM?: unknown, OCR_CONFIDENCE_FLOOR?: unknown }>} MemberEnv
  */
 /** Is the instance's `CAPTURES` binding one with a `.get` to call (R5)? Anything else is no binding.
- *  @param {unknown} v @returns {v is CaptureBucket} */
-const isCaptureBucket = (v) =>
-  (typeof v === "object" || typeof v === "function") && v !== null && "get" in v && typeof v.get === "function";
+ *  @param {CaptureBucket | Readonly<{ get?: unknown }> | undefined} v @returns {v is CaptureBucket} */
+const isCaptureBucket = (v) => typeof v?.get === "function";
 /**
  * The request as this member reads it: its address, its method and its body.
  * @typedef {Readonly<{ url: string, method: string, json: () => Promise<unknown> }>} MemberRequest
@@ -392,7 +384,7 @@ export function makeMember(engine, { render = renderPageToPixels, renderPicture 
     } catch (e) {
       /* The real engine reports its own failures; an engine that THROWS instead is the same finding, and is
          stated rather than turned into a 500 that reads as "the member could not be reached". */
-      answered = { ok: false, error: thrownMessage(e), name: thrownName(e) };
+      answered = { ok: false, error: String((e && e.message) || e), name: e && e.name };
     }
     const out = answered;
     if (!out || !out.ok)
@@ -594,9 +586,10 @@ export function makeMember(engine, { render = renderPageToPixels, renderPicture 
   }
 
   /** The 200 answer for a throw inside a call (R28): never a 5xx, never a thrown error; a document-level finding.
-   *  @param {unknown} e @param {string | undefined} stage @param {number | null} page @returns {Refusal} */
+   *  The thrown value `e` is read as the code always read it (S4, a listed place), so no kind is stated for it.
+   *  @param {string | undefined} stage @param {number | null} page @returns {Refusal} */
   function unexpected(e, stage, page) {
-    const error_name = thrownName(e) || "Error", error = thrownMessage(e).slice(0, 200);
+    const error_name = String((e && e.name) || "Error"), error = String((e && e.message) || e).slice(0, 200);
     return { ok: false, reason: "UNEXPECTED_FAILURE", detail: REFUSALS.UNEXPECTED_FAILURE, page, stage, error_name, error };
   }
 

@@ -56,8 +56,6 @@ const WORK = mkdtempSync(join(tmpdir(), "cpdf12-"));
 /** @param {Uint8Array} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const argv = new Set(process.argv.slice(2));
-/** A caught error's message, read only once it is an Error. @param {unknown} e @returns {string} */
-const messageOf = (e) => e instanceof Error ? e.message : String(e);
 
 /* ── the provenance gate ──────────────────────────────────────────────────── */
 
@@ -103,7 +101,7 @@ function pythonProbe() {
       { encoding: "utf8" }).trim();
     return { ok: true, tool: `pypdf ${out.split("/")[0]} + Pillow ${out.split("/")[1]}` };
   } catch (e) {
-    return { ok: false, why: String(e instanceof Error && e.message || e).split("\n")[0] };
+    return { ok: false, why: String(e && e.message || e).split("\n")[0] };
   }
 }
 
@@ -236,7 +234,7 @@ async function buildCorpus(limit) {
       }
     }
   } catch (e) {
-    console.log(`  ! Legistar matter listing unavailable (${messageOf(e)}); census runs on the named documents only`);
+    console.log(`  ! Legistar matter listing unavailable (${e.message}); census runs on the named documents only`);
   }
 
   /** @type {CorpusDoc[]} */
@@ -387,7 +385,7 @@ async function verifyRendering(docs, py) {
       writeFileSync(out, r.bytes);
       let v;
       try { v = independentVerify(d.path, p, out, r.route.startsWith("passthrough") ? "dct" : "px"); }
-      catch (e) { console.log(`    ${d.id} p${p}: independent decoder ERRORED — ${messageOf(e).split("\n")[0]}`); continue; }
+      catch (e) { console.log(`    ${d.id} p${p}: independent decoder ERRORED — ${String(e.message).split("\n")[0]}`); continue; }
       checked++;
       const good = v.verdict === "PIXEL_EXACT" || v.verdict === "BYTE_IDENTICAL";
       if (good) exact++; else differ++;
@@ -417,7 +415,7 @@ function armSelfcheck() {
     console.log(`  *** ARM FAILED: the gate ACCEPTED a self-produced fidelity figure. ***`);
     return false;
   } catch (e) {
-    console.log(`  refused as declared: ${messageOf(e).slice(0, 140)}…`);
+    console.log(`  refused as declared: ${String(e.message).slice(0, 140)}…`);
     return true;
   }
 }
@@ -485,7 +483,7 @@ async function armWorkerd(docs) {
   try { ({ Miniflare } = await import("miniflare")); }
   catch {
     try { ({ Miniflare } = await import(join(HERE, "../../bio-plane/node_modules/miniflare/dist/src/index.js"))); }
-    catch (e) { console.log(`  NO NUMBER: miniflare unavailable (${messageOf(e).split("\n")[0]})`); return null; }
+    catch (e) { console.log(`  NO NUMBER: miniflare unavailable (${String(e.message).split("\n")[0]})`); return null; }
   }
   const bundle = join(WORK, "pagepixels.bundled.mjs");
   try {
@@ -497,7 +495,7 @@ async function armWorkerd(docs) {
       external: ["cloudflare:workers", "node:*"], outfile: bundle,
     });
   } catch (e) {
-    console.log(`  NO NUMBER: could not bundle (${messageOf(e).split("\n").slice(0, 2).join(" | ")})`);
+    console.log(`  NO NUMBER: could not bundle (${String(e.message).split("\n").slice(0, 2).join(" | ")})`);
     return null;
   }
   /* `modulesRoot: "/"` with BOTH scriptPath and script was `pdf-worker.test.mjs`'s
@@ -560,7 +558,7 @@ async function armOcr(docs) {
     execFileSync("npm", ["init", "-y"], { cwd: dir, stdio: "pipe" });
     execFileSync("npm", ["install", "--no-audit", "--no-fund", "tesseract.js@7.0.0"], { cwd: dir, stdio: "pipe", timeout: 300000 });
   } catch (e) {
-    console.log(`  NO NUMBER: could not install the engine (${messageOf(e).split("\n")[0]})`);
+    console.log(`  NO NUMBER: could not install the engine (${String(e.message).split("\n")[0]})`);
     return null;
   }
   const runner = join(dir, "run.mjs");
@@ -576,7 +574,7 @@ process.stdout.write(JSON.stringify({ text: data.text, confidence: data.confiden
   try {
     outText = runnerText(execFileSync(process.execPath, [runner, img], { cwd: dir, encoding: "utf8", maxBuffer: 64e6, timeout: 600000 }));
   } catch (e) {
-    console.log(`  NO NUMBER: the engine did not run (${messageOf(e).split("\n")[0]})`);
+    console.log(`  NO NUMBER: the engine did not run (${String(e.message).split("\n")[0]})`);
     return null;
   }
   /* COMPARABILITY IS ENFORCED, NOT CLAIMED (CPDF-11's rule). The ground truth is
