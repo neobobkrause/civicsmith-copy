@@ -1840,7 +1840,7 @@ export const DECLARED_OPS = Object.freeze({
     description: localize("project-roster.declared.projectrequestanswer", "request to join (§7.14): an owner's grant or decline of a REQUEST, not a state of the project — listed in the owner's queue by op=projectrequests"),
     fields: { accepts: ["projectId", "handle", "answer", "comment"], requires: ["projectId", "handle", "answer"] } },
   projectstakeset: { classes: ["admin", "member", "probe"], mutating: true, weight: "reversible",
-    description: localize("project-roster.declared.projectstakeset", /** @copyof op-grade-tranches:T50_NON_ACTS.projectstakeset */ "project-directed: a project's declared stake, every value kept, keyed by project; moves no bundle"),
+    description: localize("project-roster.declared.projectstakeset", /** @copyof op-grade-tranches:T50_NON_ACTS.projectstakeset */ ("project-directed: a project's declared stake, every value kept, keyed by project; moves no bundle")),
     fields: { accepts: ["projectId", "stake"], requires: ["projectId", "stake"] } },
 });
 
