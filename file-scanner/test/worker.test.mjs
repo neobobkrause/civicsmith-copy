@@ -14,12 +14,58 @@ import { parseJsonc } from '../../bio-plane/scripts/jsonc.mjs';
 import { discoverMembers, containerParts, classPackages, containerClasses } from '../../bio-plane/scripts/fleet-bundle.mjs';
 import { memoryBucket, depsWith, post, NOW } from './helpers.mjs';
 
+/** @typedef {{ repository: string, digest: string, base: { digest: string }, packages: string }} MarkerImage a class's image, as the marker states it */
+/**
+ * One class of the marker (fleet-member.json).
+ * @typedef {Object} MarkerContainer
+ * @property {string} class_name
+ * @property {MarkerImage} image
+ * @property {string} instance_type
+ * @property {number} max_instances
+ * @property {{ dockerfile: string }} build
+ * @property {[{ binding: string }, ...{ binding: string }[]]} bind
+ */
+/**
+ * This module's own marker, fleet-member.json, as far as these tests read it.
+ * @typedef {Object} Marker
+ * @property {string} kind
+ * @property {[MarkerContainer, ...MarkerContainer[]]} containers
+ * @property {{ member: string, binding: string, kind: string }[]} callers
+ * @property {{ crons: string[] }} triggers
+ * @property {[{ binding: string }, ...{ binding: string }[]]} optional_bindings
+ * @property {{ containers: string[] }} egress
+ * @property {{ outfile: string }} bundle
+ */
+/**
+ * This module's own configuration, wrangler.jsonc, as far as these tests read it.
+ * @typedef {Object} Wrangler
+ * @property {string} name
+ * @property {string} main
+ * @property {{ VERSION: string }} vars
+ * @property {{ class_name: string, image: string, instance_type: string, max_instances: number }[]} containers
+ * @property {{ bindings: { name: string, class_name: string }[] }} durable_objects
+ * @property {{ binding: string, bucket_name: string }[]} r2_buckets
+ * @property {{ crons: string[] }} triggers
+ * @property {boolean} workers_dev
+ * @property {{ [name: string]: number }} limits
+ */
+/** @typedef {{ base: { digest: string }, packages: { name: string, version: string }[] }} PackageStatement an image's package statement (packages-*.json) */
+/** @typedef {{ ok: boolean, error?: string | null }} RunOutcome what the mirror's run handed to `waitUntil` ends in, as far as these tests read it */
+/** @typedef {{ ok: boolean, name: string, version: string, bounds: { SCAN_MAX_BYTES: unknown } }} VersionAnswer GET /version, as far as these tests read it */
+/** @typedef {{ method: string, url: string, headers: { get: (name: string) => string | null } }} AskedRequest a request the Worker sends a class's instance */
+/** @typedef {'FileScanner' | 'SafeViewRenderer'} ClassName */
+
+/** @param {string} p @returns {URL} */
 const here = (p) => new URL(`../${p}`, import.meta.url);
+/** @param {string} p @returns {string} */
 const text = (p) => readFileSync(here(p), 'utf8');
-const marker = () => JSON.parse(text('fleet-member.json'));
-const wrangler = () => parseJsonc(text('wrangler.jsonc'), 'wrangler.jsonc');
-const pkg = JSON.parse(text('package.json'));
-const sources = (dir) => readdirSync(here(dir), { recursive: true }).filter((f) => f.endsWith('.mjs')).map((f) => [`${dir}/${f}`, text(`${dir}/${f}`)]);
+/** @returns {Marker} */
+const marker = () => /** @type {Marker} this module's own marker */ (JSON.parse(text('fleet-member.json')));
+/** @returns {Wrangler} */
+const wrangler = () => /** @type {Wrangler} this module's own configuration */ (parseJsonc(text('wrangler.jsonc'), 'wrangler.jsonc'));
+const pkg = /** @type {{ version: string }} this module's own package.json */ (JSON.parse(text('package.json')));
+/** @param {string} dir @returns {[string, string][]} */
+const sources = (dir) => readdirSync(here(dir), { recursive: true }).filter((f) => f.endsWith('.mjs')).map(/** @param {string} f @returns {[string, string]} */ (f) => [`${dir}/${f}`, text(`${dir}/${f}`)]);
 
 test('R9 any other method or path is refused 404 UNKNOWN', async () => {
   const deps = depsWith();
@@ -35,9 +81,11 @@ test('R10 the bundle exports the Worker and its two container classes, each with
   assert.deepEqual(Object.keys(mod).sort(), ['ContainerProxy', 'FileScanner', 'SafeViewRenderer', 'default']);
   assert.deepEqual(Object.keys(mod.default).sort(), ['fetch', 'limits', 'scheduled']);
   const ctx = { storage: { kv: { get() {}, put() {} }, sql: { exec: () => [] }, get: async () => undefined, put: async () => {}, setAlarm: async () => {}, getAlarm: async () => null, deleteAlarm: async () => {}, sync: async () => {} },
-    blockConcurrencyWhile: async (f) => f(), container: { running: false, start() {}, monitor: () => new Promise(() => {}), getTcpPort: () => ({ fetch: async () => new Response('') }) },
+    blockConcurrencyWhile: async (/** @type {() => unknown} */ f) => f(), container: { running: false, start() {}, monitor: () => new Promise(() => {}), getTcpPort: () => ({ fetch: async () => new Response('') }) },
     id: { toString: () => 'x' }, waitUntil() {}, exports: {} };
-  for (const name of ['FileScanner', 'SafeViewRenderer']) {
+  /** @type {readonly ClassName[]} */
+  const classNames = ['FileScanner', 'SafeViewRenderer'];
+  for (const name of classNames) {
     const c = new mod[name](ctx, {});
     assert.equal(c.enableInternet, false, `${name} has no internet (R12)`);
     c.containerFetch = async () => new Response('');
@@ -58,26 +106,26 @@ test('R10 through the binding: the bundle answers R8 and R9 from its env, and it
   const mod = await loadWorker();
   const bucket = memoryBucket();
   const env = { CAPTURES: bucket, VERSION: pkg.version };
-  const v = await (await mod.default.fetch(new Request('https://file-scanner/version'), env)).json();
+  const v = /** @type {VersionAnswer} this module's own answer */ (await (await mod.default.fetch(new Request('https://file-scanner/version'), env)).json());
   assert.deepEqual([v.ok, v.name, v.version], [true, 'file-scanner', pkg.version]);
   const u = await mod.default.fetch(new Request('https://file-scanner/nothing'), env);
   assert.equal(u.status, 404);
-  const hosts = [], asked = [];
+  const hosts = /** @type {string[]} */ ([]), asked = /** @type {[string, string, string, string | null][]} */ ([]);
   const saved = globalThis.fetch;
   globalThis.fetch = async (req) => { hosts.push(new URL(req.url ?? req).hostname); return new Response('no', { status: 503 }); };
-  const SCANNER = { idFromName: (n) => n, get: (n) => ({ fetch: async (req) => { asked.push([n, req.method, new URL(req.url).pathname, req.headers.get('x-signature-updater')]);
+  const SCANNER = { idFromName: (/** @type {string} */ n) => n, get: (/** @type {string} */ n) => ({ fetch: async (/** @type {AskedRequest} */ req) => { asked.push([n, req.method, new URL(req.url).pathname, req.headers.get('x-signature-updater')]);
     return new Response(JSON.stringify({ ok: false, code: 'MIRROR_REFUSED', detail: 'exit 58: 403 Forbidden' }), { status: 200 }); } }) };
-  const waits = [];
+  const waits = /** @type {Promise<RunOutcome>[]} */ ([]);
   try {
-    mod.default.scheduled({ cron: '*/10 * * * *', scheduledTime: NOW }, { ...env, SCANNER }, { waitUntil: (p) => waits.push(p) });
+    mod.default.scheduled({ cron: '*/10 * * * *', scheduledTime: NOW }, { ...env, SCANNER }, { waitUntil: (/** @type {Promise<RunOutcome>} */ p) => waits.push(p) });
     const r = await waits[0];
     assert.equal(r.ok, false);
     assert.equal(r.error, 'MIRROR_REFUSED:exit 58: 403 Forbidden');
   } finally { globalThis.fetch = saved; }
   assert.deepEqual(hosts, [], 'the Worker itself reaches no host');
   // R6: through the Worker's own fetch, the async start hands the run to the platform's waitUntil and answers 202.
-  const handed = [];
-  const a = await mod.default.fetch(new Request('https://file-scanner/mirror?async=1', { method: 'POST' }), { ...env, SCANNER }, { waitUntil: (p) => handed.push(p) });
+  const handed = /** @type {Promise<RunOutcome>[]} */ ([]);
+  const a = await mod.default.fetch(new Request('https://file-scanner/mirror?async=1', { method: 'POST' }), { ...env, SCANNER }, { waitUntil: (/** @type {Promise<RunOutcome>} */ p) => handed.push(p) });
   assert.deepEqual([a.status, await a.json(), handed.length], [202, { ok: true, started: true }, 1]);
   assert.equal((await handed[0]).ok, false, 'the run it handed over ended in the updater\'s refusal');
   assert.deepEqual(asked[0], ['file-scanner-signature-updater', 'POST', asked[0][2], '1'], 'the run goes to the signature-updater instance');
@@ -98,7 +146,7 @@ test('R10 the marker states a container member with two digest-pinned classes, i
     assert.ok(Number.isInteger(c.max_instances) && c.max_instances > 0);
     const docker = text(c.build.dockerfile);
     assert.ok(docker.includes(`FROM node:22-bookworm-slim@${c.image.base.digest}\n`), 'the Dockerfile\'s base is the marker\'s, by digest');
-    const st = JSON.parse(text(c.image.packages));
+    const st = /** @type {PackageStatement} this module's own package statement */ (JSON.parse(text(c.image.packages)));
     assert.equal(st.base.digest, c.image.base.digest);
     for (const p of st.packages) assert.ok(docker.includes(`${p.name}=${p.version}`), `${c.class_name}: ${p.name} pinned in its Dockerfile`);
   }
@@ -120,6 +168,7 @@ test('R10 the marker states a container member with two digest-pinned classes, i
 // published, the same reference in the marker and the configuration, and no other registry named for them. Cloudflare
 // Containers do not pull from ghcr.io; a public Docker Hub image is pulled by its digest with no credential.
 const RULE = /^docker\.io\/civicsmith\/[a-z0-9][a-z0-9._-]*@sha256:[0-9a-f]{64}$/;
+/** @param {Marker} m @returns {string[]} */
 const references = (m) => m.containers.map((c) => `${c.image.repository}@${c.image.digest}`);
 
 test('R10 the release\'s registry rule: both images named docker.io/civicsmith/<image>@sha256:<64 hex>, the same reference in the marker and the configuration, no other registry', () => {
@@ -166,6 +215,7 @@ test('R10 the configuration: the classes by class_name with the marker\'s images
 });
 
 test('R11 the only storage writes are under clamav/ and reputation/: one write and one delete in the sources, both guarded', async () => {
+  /** @type {string[]} */
   const calls = [];
   for (const [f, src] of [...sources('src'), ...sources('container')]) {
     for (const m of src.matchAll(/\.(put|delete|copy|rename|createMultipartUpload)\(/g)) calls.push(`${f}:${m[1]}:${src.slice(0, m.index).split('\n').length}`);
@@ -223,7 +273,7 @@ test('R16 the limits, by name; the bundle states the Worker\'s own limits once, 
   assert.deepEqual([...new Set([...bundle.matchAll(/(["'`])bio-member-limits\/1( [^"'`\\\n]*)\1/g)].map((m) => m[2]))], [stated.slice('bio-member-limits/1'.length)]);
   const mod = await loadWorker();
   assert.equal(mod.default.limits, stated);
-  const v = await (await handle(new Request('https://file-scanner/version'), depsWith())).json();
+  const v = /** @type {VersionAnswer} this module's own answer */ (await (await handle(new Request('https://file-scanner/version'), depsWith())).json());
   assert.deepEqual(v.bounds.SCAN_MAX_BYTES, { value: limits.SCAN_MAX_BYTES, source: 'alpha' });
 });
 
@@ -233,6 +283,7 @@ const PLACE = /oakland|alameda|california|\bbay area\b/i;
 test('R18 no place is named in its behaviour, outward text or configuration; the registry address alone is exempt', async () => {
   const m = marker();
   const repos = m.containers.map((c) => c.image.repository);
+  /** @param {string} s */
   const scrub = (s) => repos.reduce((t, r) => t.split(r).join('<repository>'), s);
   const texts = [scrub(JSON.stringify(m)), scrub(text('wrangler.jsonc')), text('package.json'), text('packages-scanner.json'), text('packages-renderer.json'),
     text('Dockerfile.scanner'), text('Dockerfile.renderer'), ...sources('src').map(([, s]) => s), ...sources('container').map(([, s]) => s)];

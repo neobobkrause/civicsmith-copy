@@ -9,7 +9,7 @@ import { world, sqlOver } from "./fixture.mjs";
 
 const PINNED = Date.UTC(2031, 2, 4, 9, 30);   // 2031-03-04T09:30:00.000Z: far from the wall clock of any run
 const DAY = 86_400_000;
-const pinnedEnv = (ms) => ({ BIO_NOW_MS: String(ms) });
+const pinnedEnv = (/** @type {number} */ ms) => ({ BIO_NOW_MS: String(ms) });
 const asAdmin = (query = "by=admin") => new URL(`http://x/?${query}`);
 
 test("R82 an administrator's hosting-access record is stamped on the pinned clock; with none, the wall clock", async () => {

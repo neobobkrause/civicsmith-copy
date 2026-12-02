@@ -6,16 +6,31 @@ import fs from "node:fs";
 import { flattenText } from "../../docprofile/readtext.mjs";
 import { POLICIES } from "./policies.mjs";
 import { servedDocuments, textOf } from "./codifier.mjs";
+/** @import { Supplied } from "./r37-readings.mjs" */
 
+/**
+ * The type each large text's kind is read as.
+ * @typedef {Object} TypeOfKind
+ * @property {string} policy
+ * @property {string} regulation
+ * @property {string} code
+ */
+/**
+ * `fixtures/fw18-doctypes.json`, as far as the large regulation text reads it.
+ * @typedef {Object} Fw18Fixture
+ * @property {{regulation: {text: string}}} documents
+ */
+
+/** @type {string[]} */
 export const KINDS = ["policy", "regulation", "code"];
+/** @type {TypeOfKind} */
 export const TYPE_OF = { policy: "policy", regulation: "regulation", code: "regulation" };
 export const LARGE_CHARS = 13_600_000;
-
-const json = (f) => JSON.parse(fs.readFileSync(new URL(`./fixtures/${f}`, import.meta.url), "utf8"));
 
 /** About `LARGE_CHARS` characters of prose lines, a few of them with something to read: a block of 4000 lines
  *  repeated, built so that no list of lines or joined copy stands beside it. */
 function prose() {
+  /** @type {string[]} */
   const block = [];
   for (let i = 0; i < 4000; i++)
     block.push(i === 1000 ? '"Record" means a document kept by the office for the matter before it, in the file kept for it.'
@@ -30,12 +45,25 @@ function prose() {
  *  on past it: `policy`, a captured policy (a header, an outline, a table), the prose before its last section;
  *  `regulation`, the ordinance of fw18-doctypes.json, the prose in its first section; `code`, six of the codifier's
  *  served code sections (a text the regulation type reads as a code), the prose in the second. */
+/** @param {string} kind
+ *  @returns {string} */
 export function largeText(kind) {
-  let head, before;
-  if (kind === "policy") { head = POLICIES.documents.find((d) => d.id === "ai-594").text; before = /^XI\. PROCEDURES$/m; }
-  else if (kind === "regulation") { head = json("fw18-doctypes.json").documents.regulation.text; before = /^8\.28\.005 /m; }
+  /** @type {Supplied} */
+  let head;
+  /** @type {RegExp} */
+  let before;
+  if (kind === "policy") {
+    const found = POLICIES.documents.find((d) => d.id === "ai-594");
+    if (!found) throw new TypeError("Cannot read properties of undefined (reading 'text')");
+    head = found.text; before = /^XI\. PROCEDURES$/m;
+  }
+  else if (kind === "regulation") {
+    const fw18 = /** @type {Fw18Fixture} */ (JSON.parse(fs.readFileSync(new URL("./fixtures/fw18-doctypes.json", import.meta.url), "utf8")));
+    head = fw18.documents.regulation.text; before = /^8\.28\.005 /m;
+  }
   else if (kind === "code") { head = servedDocuments().slice(0, 6).map((s) => textOf(s.doc).document).join("\n"); before = /^2\.20\.030 - /m; }
   else throw new Error(`kind: ${kind}`);
+  /** @type {string} */
   const doc = flattenText(head).text;
   const at = before.exec(doc);
   if (!at) throw new Error(`${kind}: no place for the prose`);

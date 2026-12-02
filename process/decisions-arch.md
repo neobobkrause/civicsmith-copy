@@ -1,4 +1,4 @@
-Length: 156 lines. Last section: "Host facilities that modules' tests use".
+Length: 180 lines. Last section: "The clock and randomness in product code".
 
 # civicsmith: ARCH's technical decisions
 
@@ -158,4 +158,23 @@ Decided: 27 Nov 2026.
 ## The declared-operations checks in op-grades' tests
 Decision: op-grades' test checks that need every owner's declared operations (those that call its test helper's `collectDeclaredOps`, `registeredOpGrades`, `ownerReads` or `declaredAliases`, in `cause3`, `g55`, `k5157`, `k5159`, `owners`, `register`, `t48` and `t50`) move to `store-assembly`, which already gathers every owner's `DECLARED_OPS` by written-out imports in `declarations.mjs` and comes after every module that declares one. There they take the rows from that gathering and `OP_ALIASES` by import from `op-declarations`, never by reading `build/modules.json` or walking folders. op-grades keeps the checks of its own grades and ladder, fed by rows written in its own tests and handed to `registerDeclaredOps`, and its helper loses the four walkers. A test file holding both kinds is split in one merge, each half by its own module's job. Until that work is placed, each place stays listed, as any place outside the standard does. It is placed when the default purpose is current; tranche t4's purpose is conversion only.
 Why: the helper walks every module's files by path and imports `op-declarations`, a later module, so op-grades' tests reach the end of the order (coding standard S7: a registry across modules belongs to a gathering module after its members). The decision of 22 Nov already gave the declared-operations registry's tests to `store-assembly`; these were missed. Raised by op-grades #6 (PR 1802).
+
+## Language facilities the tool leaves unclassified
+Decision: ARCH's facility list names only packages' facilities and the boundary modules; it never classifies a facility of the language or the host, which the tool classifies. A use of one the tool leaves out (`Proxy`, and a member the language's own library types `any`, such as `Reflect.get`'s answer) stays a listed place under R14 or R1, in product code as in tests, and is not converted or worked round with a cast. Such a place refers to no product module, so it tells no one. First case: op-grades' registration guard (`src/op-grades/declared.mjs`, lines 83 and 84).
+Why: the tool leaves `Proxy` out of its reviewed groups on purpose, and a classification written here would overrule the tool's own; the place costs nothing, since it sends no notice. Raised by op-grades #6 (PR 1802).
+Decided: 2 Dec 2026.
+
+## The fleet workers are boundary modules; build scripts reach out as tests do
+Decision: the four fleet workers, `pdf-worker`, `ocr-worker`, `sheet-worker` and `file-scanner`, are boundary modules in the facility list beside `civil-time`. Each runs as its own Worker and container, and reaching outside the process (the Worker's fetch and connect, the container's processes and files, hashing, the clock and randomness it uses for its own work) is its purpose. Their reach-outs stop being places at their next push; R15 then holds for their exports. A module's build scripts (a member's own build of its bundle or engine, run by hand or at a release, never by the running product) keep their uses of `node:fs`, `node:child_process`, `node:crypto` and the like as listed places, as the decision "Host facilities that modules' tests use" keeps tests' uses; no module becomes a boundary module for its build. Container settings a fleet worker reads from its environment are its own values (R12). Package facilities (`@cloudflare/containers`, `cloudflare:sockets`, `miniflare`) wait on the tool fault the decision "The facility list" names.
+Why: a fleet worker's code is mostly reaching out, so leaving each reach-out a place would keep hundreds listed for no notice saved; a boundary module is what the standard names for such code, as `civil-time` is for the clock. Build scripts are not the product at run time. Raised by sheet-worker #5 (PR 1800) and file-scanner #5 (PR 1801).
+Decided: 2 Dec 2026.
+
+## The OCR engine's vendor glue
+Decision: `ocr-worker/src/tesslib.mjs`, tesseract-wasm's own emscripten glue that `ocr-worker/scripts/embed-tesslib.mjs` generates with its two anchored patches, is left out of the language reader by the process config's `exclude`, as vendored code and `case-checker`'s generated program are. It stays committed and owned by `ocr-worker`, changing only by its generator, as the decision "Committed built files" says. `ocr-worker`'s imports of it are read as imports from outside the product, so its own code states the types it takes from `createOCREngine`.
+Why: the file is a vendor's code that no job may edit, so its 783 places could never be converted, and listing them saves no notice. Raised by ocr-worker #8 (PR 1799).
+Decided: 2 Dec 2026.
+
+## The clock and randomness in product code
+Decision: product code outside a boundary module that reads the clock (`Date.now`, `Date()`, `Date.parse`) or the platform's randomness and hashing (`crypto.getRandomValues`, `crypto.subtle`) keeps doing so, and each use stays a listed place under R14. No module becomes a boundary module for it, and `civil-time` gains no clock or random reader now. A reader is added only when a requirement needs the clock or randomness to be replaced or controlled across modules; then ARCH names its owner. First cases: `record-core` (18 places; its R31 names the system clock as its own) and `member-roster` (R82's wall-clock fallback, invitation expiry, one-time secrets and hashes).
+Why: such a place refers to no product module, so it tells no one and costs nothing; a reader module would make every user of the clock wait on its conversion and change dozens of modules for no notice saved.
 Decided: 2 Dec 2026.
