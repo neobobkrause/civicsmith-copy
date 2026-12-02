@@ -19,7 +19,7 @@ import { MACHINE_CLASS_PREFIX, MACHINE_STAMP_PREFIXES, sha256HexSync } from "../
 import { MEMBER_SCHEMA, MEMBER_ADDITIVE_COLUMNS } from "./schema.mjs";
 export { MEMBER_SCHEMA, MEMBER_ADDITIVE_COLUMNS, MEMBER_EXEMPT_TABLES, MEMBER_DECLARED_TABLES } from "./schema.mjs";
 import { MEMBER_ROSTER_ROWS } from "./checks.mjs";
-/** @import { CustodialChecksRows, MembershipChecksRows } from "./checks.mjs" */
+/** @import { CustodialChecksRows, MembershipChecksRows, MemberIdChecksRows } from "./checks.mjs" */
 const { MEMBERSHIP_CHECKS, MEMBER_ID_CHECKS, CUSTODIAL_CHECKS } = MEMBER_ROSTER_ROWS;
 import { keyed, rowKey, SENTENCE_KEYS } from "./words.mjs";
 import { MODULE_IDS } from "./order.mjs";
@@ -758,7 +758,7 @@ export class Members {
     for (const l of this.#revokedListeners) {
       try {
         const r = l.fn({ memberId, by: by ?? null, at });
-        if (r && typeof r.then === "function") r.then(null, () => {});
+        if (r && readable(r) && typeof r.then === "function") r.then(null, () => {});
       } catch { /* a listener's failure never changes the revocation or another listener's notice */ }
     }
   }
@@ -839,7 +839,7 @@ export class Members {
     if (!setter) return false;
     try {
       const r = await setter.fn({ role, password });
-      return !(r && typeof r === "object" && r.ok === false);
+      return !(r && typeof r === "object" && readable(r) && r.ok === false);
     } catch { return false; }
   }
 
@@ -1506,7 +1506,7 @@ export class Members {
     const invite = Members.#rand(16);
     const hash = await Members.#sha256(invite);
     /* R97: the invitation expires as R13's does, after the days chosen at `memberAdd` (kept on the proposal), or 7. */
-    const days = Number.isInteger(m.invite_days) ? m.invite_days : Members.INVITE_DAYS_DEFAULT;
+    const days = typeof m.invite_days === "number" && Number.isInteger(m.invite_days) ? m.invite_days : Members.INVITE_DAYS_DEFAULT;
     const expires = Members.#expiresAt(now, days);
     /* D-610 (BOB #35, 2026-09-25): the transition is the act of the administrator whose vote COMPLETED
        the consensus, so `status_by` names `by` — not the proposer the row carried from `memberAdd`. */
@@ -1544,7 +1544,7 @@ export class Members {
     if (!m) return noSuchMember(memberId);   /* R121 (N793): C-96.47 minted at its one site */
     /* D-134: the TARGET is not an administrator — a different fact from the CALLER not being one, which is
        what NOT_AN_ADMIN says at every other site, so it carries its own code and its own canned sentence. */
-    /** @type {(code: string, detail: string, extra?: Object<string, unknown>) => Refusal} */
+    /** @type {(code: keyof CustodialChecksRows, detail: string, extra?: Object<string, unknown>) => Refusal} */
     const refusal = (code, detail, extra) => Members.#custodialRefusal(code, detail, extra);
     /* DEC-49 REGION is-remove-target-admin */
     if (m.role !== "admin")
@@ -1605,9 +1605,10 @@ export class Members {
        drift starts; a legal name is the exposure the cover exists to prevent). */
     const label = typeof cover === "string" && cover.trim() ? cover : null;
     /* D-134: C-55's row answers as it always did; every other refusal here is C-96's (DEC-49). */
-    /** @type {(code: string, detail: string, extra?: Object<string, unknown>) => Refusal} */
+    /* MEMBER_ID_RESERVED is MEMBER_ID_CHECKS' one code; every code a call here names is a literal of one table. */
+    /** @type {(code: keyof CustodialChecksRows | keyof MemberIdChecksRows, detail: string, extra?: Object<string, unknown>) => Refusal} */
     const refusal = (code, detail, extra) => {
-      if (!(code in MEMBER_ID_CHECKS)) return Members.#custodialRefusal(code, detail, extra);
+      if (code !== "MEMBER_ID_RESERVED") return Members.#custodialRefusal(code, detail, extra);
       const row = MEMBER_ID_CHECKS[code];
       return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, memberId };
     };
@@ -2054,7 +2055,7 @@ export class Members {
       /** @type {string | null} */
       let self = null;
       const m = invite !== null && invite !== undefined ? await this.#invited(invite) : null;
-      if (m) { key = `invite:${await Members.#sha256(invite)}`; self = m.member_id; }
+      if (m && typeof invite === "string") { key = `invite:${await Members.#sha256(invite)}`; self = m.member_id; }   /* #invited reads only a string */
       else {
         const who = viewerMember(viewer);
         const row = who && who !== Members.ROOT_ADMIN
@@ -2969,8 +2970,7 @@ export class Members {
     /* DEC-49 REGION is-group-description */
     if (!isList(kinds) || kinds.some((/** @type {unknown} */ k) => !Members.GROUP_KINDS.includes(k)))
       return refuse("GROUP_KIND_UNKNOWN", localize("membership.index.the_kinds_are_a_list", "the kinds are a list drawn from {GROUP_KINDS}, and may be empty.", { GROUP_KINDS: String(Members.GROUP_KINDS.join(", ")) }));
-    /** @type {string[]} each one of `GROUP_KINDS`, as the check above found */
-    const listed = kinds;
+    const listed = /** @type {string[]} each one of `GROUP_KINDS`, as the check above found */ (kinds);
     const ks = [...new Set(listed)];
     const other = ks.includes("other") ? Members.#text(otherKind) : null;
     if (ks.includes("other") && !other)

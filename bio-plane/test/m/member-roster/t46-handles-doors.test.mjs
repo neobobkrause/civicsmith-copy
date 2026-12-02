@@ -253,7 +253,7 @@ test("R54 R47 each history takes a limit the caller may lower and never raise (a
   const two = answered(w.m.joinDoors({ by: "admin", limit: 2 }));
   assert.deepEqual([two.websiteKey.limit, two.websiteKey.truncated, cap(two.websiteKey)], [2, true, [1, 2]]);
   assert.deepEqual([two.joinLink.limit, two.joinLink.truncated, two.joinLink.history.length], [2, false, 1]);
-  assert.deepEqual(w.ops("by=admin&limit=3").joindoors().websiteKey.history.length, 3);
+  assert.deepEqual(answered(w.ops("by=admin&limit=3").joindoors()).websiteKey.history.length, 3);
   /* negative control: exactly the limit read is not truncated */
   w.m.joinLinkSet({ dailyCap: 2, by: "admin" });
   const exact = answered(w.m.joinDoors({ by: "admin", limit: 2 })).joinLink;
