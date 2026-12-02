@@ -1,4 +1,4 @@
-Length: 180 lines. Last section: "The clock, randomness and fetch in product code".
+Length: 185 lines. Last section: "Formats a module reads by its own requirements".
 
 # civicsmith: ARCH's technical decisions
 
@@ -178,3 +178,8 @@ Decided: 2 Dec 2026.
 Decision: product code outside a boundary module that reads the clock (`Date.now`, `Date()`, `Date.parse`) or the platform's randomness and hashing (`crypto.getRandomValues`, `crypto.subtle`, `Math.random`), or that falls back to the platform's `fetch` where its caller hands none, keeps doing so, and each use stays a listed place under R14. No module becomes a boundary module for it, and `civil-time` gains no clock or random reader now. A reader is added only when a requirement needs the clock or randomness to be replaced or controlled across modules; then ARCH names its owner. First cases: `record-core` (18 places; its R31 names the system clock as its own), `member-roster` (R82's wall-clock fallback, invitation expiry, one-time secrets and hashes), `ai-accounts` (the seal's WebCrypto, R39's clock) and `host-governor` (its clock and randomness, and `governedFetch`'s default `fetch`).
 Why: such a place refers to no product module, so it tells no one and costs nothing; a reader module would make every user of the clock wait on its conversion and change dozens of modules for no notice saved.
 Decided: 2 Dec 2026; the default fetch added the same day.
+
+## Formats a module reads by its own requirements
+Decision: where a module's requirements make it the reader of a format its callers hand it, that format is the module's own channel under R2 and R16: the module owns it and is its reader, and other modules read it only through that module. Where the module gives such a value a shape (R2) or casts what it decoded (R16), the code stays as it is: the job states the input as `unknown`, keeps the guard or cast, and leaves the place listed, because the tool cannot see that the data is the module's own. No other module is named as the format's owner. First cases: `record-grammar` (`readJson` of a bundle's files, `sha256`'s chunk guard, the casts on parsed bundle and front-matter data) and `signatures` (`verifySshsig`'s allowed keys, `verifyReleaseNotice`'s notice and notes).
+Why: the requirements name these modules as the readers of these formats, so the data is their own channel in substance; removing a guard or a cast would change results for malformed input, which a conversion must not. The tool's inability to record a handed-in format as the module's own is reported to PROCESS. Raised by record-grammar #7 (PR 1860) and signatures #5 (PR 1869).
+Decided: 2 Dec 2026.
