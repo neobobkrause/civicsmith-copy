@@ -11,10 +11,26 @@
 import { rowWord } from "../member-roster/words.mjs";
 import { MEMBER_ROSTER_ROWS } from "../member-roster/checks.mjs";
 
+/**
+ * One refusal row (DEC-49): its check number, where it is refused, and the member's translation, read through
+ * `member-roster`'s `rowWord`. Every table this module exports maps a code to one of these.
+ * @typedef {Readonly<{check: string, where: string, translation: string}>} CheckRow
+ */
+
+/**
+ * @param {string} fn
+ * @param {string} region
+ * @returns {string}
+ */
 const at = (fn, region) => `src/membership/index.mjs ${fn} > ${region}`;
 
 /* R133 (T47; K3037): every refusal-row table this module exports is a frozen map from a code to a frozen row, read by
    promotion's row census and answer-envelope and written by no one. */
+/**
+ * @template {Readonly<Record<string, CheckRow>>} T
+ * @param {T} table
+ * @returns {Readonly<Record<keyof T & string, CheckRow>>}
+ */
 const frozenRows = (table) => Object.freeze(Object.fromEntries(
   Object.entries(table).map(([code, row]) => [code, Object.freeze({ ...row })])));
 
@@ -49,6 +65,10 @@ const OWN_ROWS = frozenRows({
 
 /* R154 (K231; `member-roster` R68): the three member tables are `member-roster`'s rows, exported here under the names
    every census reads, and `MEMBERSHIP_CHECKS` is the union of its rows and this module's, every code one row. */
+/**
+ * `member-roster`'s codes, and this module's own by name.
+ * @type {Readonly<Record<string, CheckRow>> & Readonly<Record<keyof typeof OWN_ROWS, CheckRow>>}
+ */
 export const MEMBERSHIP_CHECKS = frozenRows({ ...MEMBER_ROSTER_ROWS.MEMBERSHIP_CHECKS, ...OWN_ROWS });
 export const MEMBER_ID_CHECKS = MEMBER_ROSTER_ROWS.MEMBER_ID_CHECKS;
 export const CUSTODIAL_CHECKS = MEMBER_ROSTER_ROWS.CUSTODIAL_CHECKS;

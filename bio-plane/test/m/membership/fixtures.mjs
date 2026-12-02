@@ -1,7 +1,14 @@
 /* membership's published fixtures (fix round 10): what a user module's test takes in place of membership's answers or
    membership itself. Each is made by membership's real code when the test runs, over `world()`, and is never stored. */
 import { world, V } from "./fixture.mjs";
+/** @import { SqlBinding } from "../../../src/membership/index.mjs" */
 
+/**
+ * @template {{ok: unknown}} A
+ * @param {A} answer
+ * @param {string} what
+ * @returns {A}
+ */
 const must = (answer, what) => {
   if (!answer.ok) throw new Error(`${what}: refused: ${JSON.stringify(answer)}`);
   return answer;
@@ -28,9 +35,10 @@ export async function projectActRefusals() {
     joined: ["bob"],
     invited: ["cy"],
     /** R55: membership's `projectAuthority(p, identity, need, act)`, as the real instance answers it. */
-    projectAuthority: (p, identity, need, act) => m.projectAuthority(p, identity, need, act),
+    projectAuthority: /** @param {SqlBinding} p @param {unknown} identity @param {unknown} need @param {unknown} act */
+      (p, identity, need, act) => m.projectAuthority(p, identity, need, act),
     /** R47: membership's `visibilitySettingRefusal(v)` at a creation, where there is no project yet. */
-    visibilitySettingRefusal: (v) => m.visibilitySettingRefusal(v, null),
+    visibilitySettingRefusal: /** @param {unknown} v */ (v) => m.visibilitySettingRefusal(v, null),
     /** Identities named the way a caller names them, for a test to pass in: `V("bob")` is `member:bob`. */
     identity: V,
   };
