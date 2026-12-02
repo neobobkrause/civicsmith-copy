@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 
 const M = `${MACHINE_CLASS_PREFIX}member`;
 
@@ -26,12 +27,12 @@ test("R35 an invitation by Ana answers invited_by Ana's handle, the project's na
 test("R35 the founder inviting is {handle: null, founder: true} while she holds none, and her handle once she does; never the string admin", async () => {
   const w = await world().group("ana", "bob");
   w.project("PROJ-F");
-  w.m.projectClaimOwner({ projectId: "PROJ-F", memberId: "admin" });
-  w.m.projectInvite({ projectId: "PROJ-F", handle: "bob", by: "admin", viewer: "admin" });
+  w.m.projectClaimOwner({ projectId: "PROJ-F", memberId: ROOT_ADMIN });
+  w.m.projectInvite({ projectId: "PROJ-F", handle: "bob", by: ROOT_ADMIN, viewer: ROOT_ADMIN });
   const by = () => w.r.projectInvitations({ viewer: V("bob") }).invitations[0].invited_by;
-  assert.deepEqual(by(), { member: "admin", handle: null, founder: true });
+  assert.deepEqual(by(), { member: ROOT_ADMIN, handle: null, founder: true });
   w.founderHandle("fran");
-  assert.deepEqual(by(), { member: "admin", handle: "fran", founder: true });
+  assert.deepEqual(by(), { member: ROOT_ADMIN, handle: "fran", founder: true });
 });
 
 test("R35 invited_by is null when none was recorded or the recorded inviter is no member (a door's actor)", async () => {

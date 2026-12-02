@@ -6,6 +6,7 @@ import { world, V, snapshot } from "./fixture.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 import { noSuchProject } from "../../../src/membership/index.mjs";
 import { ProjectRoster, PROJECT_ROSTER_CHECKS } from "../../../src/project-roster/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 
 /* H hidden, D discoverable, both owned by ann; bob invited to H; info I */
 async function sightWorld() {
@@ -46,7 +47,7 @@ test("R8 projectVisibility gives the setting and its history to a caller at FULL
     { ok: false, reason: "NOT_A_PROJECT", project: "INFO-I" });
   /* D54: an administrator (the founder in either spelling) neither invited nor joined to hidden H is below FULL:
      the absent answer; invited, it reads H's setting (the negative control) */
-  for (const viewer of [V("second"), "admin", V("admin")])
+  for (const viewer of [V("second"), "admin", V(ROOT_ADMIN)])
     assert.deepEqual(w.r.projectVisibility({ projectId: "PROJ-H", viewer }), noSuchProject("PROJ-H"), `${viewer} at H`);
   w.m.projectInvite({ projectId: "PROJ-H", handle: "second", by: "ann", viewer: V("ann") });
   const invitedSecond = () => w.r.projectVisibility({ projectId: "PROJ-H", viewer: V("second") });
@@ -100,9 +101,9 @@ test("R9 projectDirectory: needs a member; the discoverable projects the caller 
   assert.deepEqual(("projects" in annDir ? annDir.projects : undefined), []);
   const secondDir = w.r.projectDirectory({ viewer: V("second") });
   assert.deepEqual(("projects" in secondDir ? secondDir.projects : undefined), []);
-  const adminDir = w.r.projectDirectory({ viewer: V("admin") });
+  const adminDir = w.r.projectDirectory({ viewer: V(ROOT_ADMIN) });
   assert.deepEqual(("projects" in adminDir ? adminDir.projects : undefined), [], "the founder's member:admin");
-  for (const viewer of [V("second"), V("admin")]) assert.equal(w.m.inSight("PROJ-H", viewer), false, `${viewer}: H below FULL`);
+  for (const viewer of [V("second"), V(ROOT_ADMIN)]) assert.equal(w.m.inSight("PROJ-H", viewer), false, `${viewer}: H below FULL`);
   const bobDir = w.r.projectDirectory({ viewer: V("bob") });
   assert.deepEqual(("projects" in bobDir ? bobDir.projects : undefined).map((p) => p.id),
     ["PROJ-D", "PROJ-X0", "PROJ-X1", "PROJ-X2", "PROJ-X3"], "invited to H only, which is hidden anyway");
@@ -132,7 +133,7 @@ test("R9 projectDirectory: needs a member; the discoverable projects the caller 
 
 test("R9 (T50; N1129) the founder's viewer, bare admin or member:admin, is a viewer naming a member: ok with the empty list and each request null, never refused; a machine credential and a viewer naming no member still are", async () => {
   const w = await sightWorld();
-  for (const viewer of ["admin", V("admin")]) {
+  for (const viewer of ["admin", V(ROOT_ADMIN)]) {
     const r = w.r.projectDirectory({ viewer });
     assert.deepEqual([r.ok, ("projects" in r ? r.projects : undefined), ("count" in r ? r.count : undefined), ("truncated" in r ? r.truncated : undefined), ("reason" in r ? r.reason : undefined)], [true, [], 0, false, undefined], viewer);
   }

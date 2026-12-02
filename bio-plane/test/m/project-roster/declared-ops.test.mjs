@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, projectRosterOps } from "../../../src/project-roster/index.mjs";
 import { world, V } from "./fixture.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 /** @import { ProjectRoster } from "../../../src/project-roster/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 
@@ -72,7 +73,7 @@ test("R40 projectownerremove declares its fields: its requires alone raise no re
 
 test("R41 projectownerrescue declares its fields: its requires alone raise no refusal naming a declared field, a call without the project, the handle or the reason is refused naming it, and a field outside accepts is dropped", async () => {
   await hold("projectownerrescue", { stamps: as("second"), values: { projectId: "PROJ-P", handle: "bob", reason: "owners gone" },
-    prepare: async (w) => { w.m.memberSet({ memberId: "ann", status: "revoked", by: "admin" }); } });
+    prepare: async (w) => { w.m.memberSet({ memberId: "ann", status: "revoked", by: ROOT_ADMIN }); } });
 });
 
 test("R41 projectrequest declares its fields: its requires alone raise no refusal naming a declared field, a call without the project is refused naming it, and a field outside accepts is dropped", async () => {

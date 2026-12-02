@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { noSuchProject } from "../../../src/membership/index.mjs";
 import { projectRosterOps, PROJECT_ROSTER_CHECKS, PROJECT_JOIN_REQUEST_CHECKS } from "../../../src/project-roster/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 /** @import { RosterOps } from "../../../src/project-roster/index.mjs" */
 
 /** @param {Record<string, string>} o */
@@ -148,11 +149,11 @@ test("R20 every refusal and answer a battery of this module's acts gives (transl
     r.projectOwnerRemove({ projectId: "PROJ-P", handle: "dee", by: "ann", reason: "r", viewer: V("ann") }),
     r.projectOwnerRemove({ projectId: "PROJ-P", handle: "bob", by: "ann", reason: "r", viewer: V("ann") }),
     r.projectOwnerRemove({ projectId: "PROJ-P", handle: "bob", by: "ann", reason: "r", viewer: V("ann") }),
-    r.projectOwnerRescue({ projectId: "PROJ-P", handle: "cal", by: "cal", reason: "r", viewer: "admin" }),
+    r.projectOwnerRescue({ projectId: "PROJ-P", handle: "cal", by: "cal", reason: "r", viewer: ROOT_ADMIN }),
     r.projectOwnerRescue({ projectId: "PROJ-M", handle: "cal", by: "second", reason: "r", viewer: V("second") }),
     r.projectOwnerRescue({ projectId: "PROJ-P", handle: "cal", by: "second", reason: "r", viewer: V("second") }),
     r.projectVisibility({ projectId: "PROJ-P", viewer: V("ann") }),
-    r.projectVisibility({ projectId: "PROJ-M", viewer: "admin" }),
+    r.projectVisibility({ projectId: "PROJ-M", viewer: ROOT_ADMIN }),
     r.projectDirectory({ viewer: "class:probe" }),
     r.projectDirectory({ viewer: V("cal") }),
     r.projectRequest({ projectId: "PROJ-D", by: "class:ai", viewer: "class:ai" }),
@@ -160,7 +161,7 @@ test("R20 every refusal and answer a battery of this module's acts gives (transl
     r.projectRequest({ projectId: "PROJ-D", by: "cal", viewer: V("cal") }),
     r.projectRequest({ projectId: "PROJ-D", by: "cal", viewer: V("cal") }),
     r.projectRequestWithdraw({ projectId: "PROJ-P", by: "bob", viewer: V("bob") }),
-    r.projectRequestAnswer({ projectId: "PROJ-D", handle: "cal", answer: "grant", by: "admin", viewer: "admin" }),
+    r.projectRequestAnswer({ projectId: "PROJ-D", handle: "cal", answer: "grant", by: ROOT_ADMIN, viewer: ROOT_ADMIN }),
     r.projectRequestAnswer({ projectId: "PROJ-D", handle: "cal", answer: "maybe", by: "ann", viewer: V("ann") }),
     r.projectRequestAnswer({ projectId: "PROJ-D", handle: "bob", answer: "grant", by: "ann", viewer: V("ann") }),
     r.projectRequests({ projectId: "PROJ-P", by: "bob", viewer: V("bob") }),
@@ -168,7 +169,7 @@ test("R20 every refusal and answer a battery of this module's acts gives (transl
     r.projectRequestAnswer({ projectId: "PROJ-D", handle: "cal", answer: "grant", comment: "ok", by: "ann", viewer: V("ann") }),
   ];
   w.r.projectRequest({ projectId: "PROJ-D", by: "dee", viewer: V("dee") });
-  w.m.memberSet({ memberId: "dee", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "dee", status: "revoked", by: ROOT_ADMIN });
   answers.push(r.projectRequestAnswer({ projectId: "PROJ-D", handle: "dee", answer: "grant", by: "ann", viewer: V("ann") }));
   let refusals = 0, texts = 0;
   /** @type {("translation" | "detail" | "message" | "remedy")[]} */

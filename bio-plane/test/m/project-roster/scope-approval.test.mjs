@@ -8,6 +8,7 @@ import { world, V, snapshot } from "./fixture.mjs";
 import { Membership, noSuchProject } from "../../../src/membership/index.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
 import { ProjectRoster, PROJECT_SCOPE_CHECKS } from "../../../src/project-roster/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 /** @import { Asked } from "../../../src/project-roster/index.mjs" */
 
 /* H hidden: ann owns it, bob joined, cal invited. S hidden: dee its owner and only participant. D discoverable: ann. */
@@ -40,12 +41,14 @@ const set = (w, by, scope, projectId = "PROJ-H", reason = "a reason", viewer = V
 const approve = (w, by, needs, projectId = "PROJ-H", reason = "a reason", viewer = V(String(by))) =>
   w.r.projectApprovalSet({ projectId, needs, reason, by, viewer });
 /**
- * @param {{ok?: unknown, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown}} r
+ * @param {object} r
  * @param {keyof typeof PROJECT_SCOPE_CHECKS} code
  */
 const carries = (r, code) => {
   const row = PROJECT_SCOPE_CHECKS[code];
-  assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, code, code, row.check, row.translation], code);
+  assert.deepEqual(["ok" in r ? r.ok : undefined, "reason" in r ? r.reason : undefined, "code" in r ? r.code : undefined,
+    "check" in r ? r.check : undefined, "translation" in r ? r.translation : undefined],
+  [false, code, code, row.check, row.translation], code);
 };
 /**
  * A read of an absent value: a TypeError, as a member read of null or undefined throws (`(x) ?? absent()`).
@@ -163,7 +166,7 @@ test("R22 at start this module registers once in membership's project-act guard;
 test("R22 (K2782) a member's own project is never rescued: refused PROJECT_SCOPE_OWN after NOT_AN_ADMIN and before the rescue's own refusals, naming nothing of the project; scope none is rescued", async () => {
   const w = await scopeWorld();
   set(w, "dee", "own", "PROJ-S", "mine");
-  w.m.memberSet({ memberId: "dee", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "dee", status: "revoked", by: ROOT_ADMIN });
   /**
    * @param {Asked} by
    * @param {Asked} viewer
@@ -176,7 +179,7 @@ test("R22 (K2782) a member's own project is never rescued: refused PROJECT_SCOPE
   const before = snapshot(w);
   assert.equal(resc("eve", V("eve")).reason, "NO_SUCH_PROJECT", "a member outside hidden S: absent, first");
   assert.equal(resc("eve", null).reason, "NOT_AN_ADMIN", "not an administrator: NOT_AN_ADMIN first");
-  for (const [by, v] of [["second", V("second")], ["admin", "admin"], ["admin", V("admin")]]) {
+  for (const [by, v] of [["second", V("second")], ["admin", "admin"], ["admin", V(ROOT_ADMIN)]]) {
     assert.equal(w.m.sight("PROJ-S", v), Membership.SIGHT_EXISTENCE, v);
     for (const [reason, handle] of [["stranded", "eve"], [" ", "eve"], ["stranded", "zed"]]) {
       const r = resc(by, v, "PROJ-S", reason, handle);
@@ -188,13 +191,13 @@ test("R22 (K2782) a member's own project is never rescued: refused PROJECT_SCOPE
   assert.equal(snapshot(w), before, "nothing written");
   assert.equal(w.m.participation("PROJ-S", "eve"), null);
   /* the control: H of scope none, its every owner inactive, is rescued */
-  w.m.memberSet({ memberId: "ann", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "ann", status: "revoked", by: ROOT_ADMIN });
   const ok = resc("second", V("second"), "PROJ-H", "stranded", "eve");
   assert.deepEqual([ok.ok, "owner" in ok ? ok.owner : undefined], [true, true]);
   /* a counsel matter is rescued too: only `own` is excepted */
   w.owned("PROJ-C", "cal");
   set(w, "cal", "counsel_matter", "PROJ-C", "counsel");
-  w.m.memberSet({ memberId: "cal", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "cal", status: "revoked", by: ROOT_ADMIN });
   assert.equal(resc("second", V("second"), "PROJ-C", "stranded", "bob").ok, true);
 });
 
@@ -293,7 +296,7 @@ test("R20 the scope rows: each code minted carries its row, frozen, numbered C-1
   const w = await scopeWorld();
   set(w, "dee", "own", "PROJ-S", "mine");
   set(w, "bob", "counsel_matter", "PROJ-H", "counsel");
-  w.m.memberSet({ memberId: "dee", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "dee", status: "revoked", by: ROOT_ADMIN });
   const answers = [
     set(w, "bob", "x"), set(w, "bob", "own"), set(w, "bob", "none", "PROJ-H", " "), set(w, "ann", "counsel_matter", "PROJ-D"),
     set(w, "ann", "counsel_matter"), set(w, "cal", "none"), set(w, "ann", "none", "PROJ-H", "done"),

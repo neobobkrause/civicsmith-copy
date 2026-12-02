@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, snapshot } from "./fixture.mjs";
 import { noSuchProject } from "../../../src/membership/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 /** @import { RosterOps } from "../../../src/project-roster/index.mjs" */
 
 const enc = encodeURIComponent;
@@ -106,7 +107,7 @@ test("R43 the owner acts (add, remove, rescue) and the request acts read member:
 
 test("R43 rescue: an enrolled administrator stamped member:<id> is the administrator at a project whose owners are all inactive", async () => {
   const w = await doorWorld();
-  w.m.memberSet({ memberId: "ann", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "ann", status: "revoked", by: ROOT_ADMIN });
   const r = ((door(w, "projectownerrescue", "second", { handle: "bob", reason: "ann left" }, "second")) ?? absent());
   assert.deepEqual([r.ok, "owner" in r ? r.owner : undefined], [true, true]);
   const member = ((door(w, "projectownerrescue", "bob", { handle: "cal", reason: "x" })) ?? absent());

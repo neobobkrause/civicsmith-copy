@@ -7,6 +7,7 @@ import { world, V, snapshot } from "./fixture.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 import { listenerRefusal, noSuchProject } from "../../../src/membership/index.mjs";
 import { ProjectRoster, PROJECT_JOIN_REQUEST_CHECKS } from "../../../src/project-roster/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 
 /* D discoverable (owner ann, participant bob), H hidden (owner ann); cal, dee outside */
 async function reqWorld() {
@@ -43,14 +44,14 @@ test("R10 projectRequest: a member asks first; NONE answers as absent; FULL is n
   carries(ask(w, "cal", "PROJ-D", null, V("dee")), "PROJECT_REQUEST_NEEDS_A_MEMBER");
   assert.equal(ask(w, `${MACHINE_CLASS_PREFIX}member`, "PROJ-D", null, `${MACHINE_CLASS_PREFIX}member`).reason, "PROJECT_REQUEST_NEEDS_A_MEMBER");
   assert.equal(ask(w, null, "PROJ-D", null, V("cal")).reason, "PROJECT_REQUEST_NEEDS_A_MEMBER");
-  w.m.memberSet({ memberId: "dee", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "dee", status: "revoked", by: ROOT_ADMIN });
   assert.equal(ask(w, "dee").reason, "PROJECT_REQUEST_NEEDS_A_MEMBER", "an inactive member");
   assert.equal(ask(w, "admin", "NOPE", null, V("cal")).reason, "PROJECT_REQUEST_NEEDS_A_MEMBER", "asked first, before sight");
   /* the founder's viewer in either spelling is the founder: at FULL of discoverable D (not outside), and, neither
      invited nor joined to hidden H, at its EXISTENCE (D54), where the ask is not open: membership's C-70.1 with H's
      owners, as every caller at EXISTENCE (J1's reading); an active administrator the same */
   /** @type {[string, string][]} */
-  const callers = [["admin", "admin"], ["admin", V("admin")], ["second", V("second")]];
+  const callers = [["admin", "admin"], ["admin", V(ROOT_ADMIN)], ["second", V("second")]];
   for (const [by, v] of callers) {
     carries(ask(w, by, "PROJ-D", null, v), "PROJECT_REQUEST_NOT_OUTSIDE");
     const h = ask(w, by, "PROJ-H", null, v);
@@ -116,7 +117,7 @@ test("R12 projectRequestAnswer: owners only (administrators and the founder incl
   carries(none, "PROJECT_REQUEST_NONE_OPEN");
   assert.equal(("handle" in none ? none.handle : undefined), "bob");
   assert.equal(reasonOf(ans("ann", "zed", "grant")), "PROJECT_REQUEST_NONE_OPEN", "a handle naming nobody");
-  w.m.memberSet({ memberId: "dee", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "dee", status: "revoked", by: ROOT_ADMIN });
   carries(ans("ann", "dee", "grant"), "PROJECT_REQUEST_REQUESTER_INACTIVE");
   assert.equal(w.row(`SELECT state FROM project_join_requests WHERE member_id='dee'`).state, "open", "left open");
   w.sql.exec(`INSERT INTO project_participants (project_id, member_id, state, owner, created, updated) VALUES ('PROJ-D','cal','invited',0,'t','t')`);
@@ -186,7 +187,7 @@ test("R14 projectRequests: the caller's own (never the answering owner), or a pr
   /* D54: while D is hidden, an administrator (the founder included) neither invited nor joined is at its EXISTENCE and
      reads none of its requests: C-70.1 first, with its owners; its owner reads them all the while */
   w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "hidden", by: "ann", viewer: V("ann") });
-  for (const [by, viewer] of [["second", V("second")], ["admin", "admin"], ["admin", V("admin")]]) {
+  for (const [by, viewer] of [["second", V("second")], ["admin", "admin"], ["admin", V(ROOT_ADMIN)]]) {
     const h = w.r.projectRequests({ projectId: "PROJ-D", by, viewer });
     assert.deepEqual([("reason" in h ? h.reason : undefined), ("owners" in h ? h.owners : undefined), "requests" in h], ["PROJECT_SEEN_NOT_A_PARTICIPANT", ["ann"], false], viewer);
     assert.doesNotMatch(JSON.stringify(h), /"(cal|dee|bob)"|me too/, `${viewer}: no requester, no participant`);

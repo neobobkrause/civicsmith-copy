@@ -11,6 +11,7 @@ import { hiddenBundles, MEMBERSHIP_DECLARED_TABLES } from "../../../src/membersh
 import { recordCoreOps } from "../../../src/record-core/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 import { ProjectRoster, PROJECT_ROSTER_TABLES } from "../../../src/project-roster/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 /** @import { ProjectRoster as Roster, SqlBinding, SqlCell } from "../../../src/project-roster/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 
@@ -55,7 +56,7 @@ async function build(m, r, project, enrol) {
 const VIEWERS = [
   [undefined, 2, "a viewer never sent: the direct internal call, counted whole"],
   ["admin", 0, "the founder, neither invited nor joined to either hidden project, sees neither (D54)"],
-  [V("admin"), 0, "the founder's other spelling, the same (D54)"],
+  [V(ROOT_ADMIN), 0, "the founder's other spelling, the same (D54)"],
   [`${MACHINE_CLASS_PREFIX}admin`, 2, "a machine credential sees every bundle"],
   [V("second"), 0, "an active administrator neither invited nor joined to either hidden project sees neither (D54)"],
   [V("ann"), 1, "a member outside B: less B"],
@@ -82,7 +83,7 @@ test("R17 the figure source: its key list, and counts(hid) the owner votes less 
   assert.deepEqual(w.r.counts(hiddenBundles(V("zed"))), { projectOwnerVotes: 1 });
   /* D54's negative control: the same administrators count A once A is discoverable (FULL), or once added to B */
   w.m.projectVisibilitySet({ projectId: "PROJ-A", setting: "discoverable", by: "ann", viewer: V("ann") });
-  for (const viewer of ["admin", V("admin"), V("second")])
+  for (const viewer of ["admin", V(ROOT_ADMIN), V("second")])
     assert.deepEqual(w.r.counts(hiddenBundles(viewer)), pinned(w.sql, hiddenBundles(viewer)), viewer);
   for (const viewer of ["admin", V("second")]) assert.deepEqual(w.r.counts(hiddenBundles(viewer)), { projectOwnerVotes: 1 }, viewer);
   w.m.projectInvite({ projectId: "PROJ-B", handle: "second", by: "dee", viewer: V("dee") });

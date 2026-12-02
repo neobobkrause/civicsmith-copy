@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, snapshot } from "./fixture.mjs";
 import { noSuchProject } from "../../../src/membership/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 
 /* ann owns P; bob joined; cal invited; dee outside */
 async function projectWorld() {
@@ -50,7 +51,7 @@ test("R1 projectParticipants: a participant (any state), or an administrator at 
   w.founderHandle("foundress");
   assert.deepEqual(listed().map((x) => [x.handle, x.state, x.founder ?? false]),
     [["ann", "joined", false], ["bob", "joined", false], ["cal", "invited", false], ["foundress", "invited", true]]);
-  assert.equal(w.r.projectParticipants({ projectId: "PROJ-P", by: "admin" }).ok, true, "the founder reads it as a participant");
+  assert.equal(w.r.projectParticipants({ projectId: "PROJ-P", by: ROOT_ADMIN }).ok, true, "the founder reads it as a participant");
   w.sql.exec(`DELETE FROM project_participants WHERE project_id='PROJ-P' AND member_id='admin'`);
   /* anyone else: the absent answer, byte for byte as an id naming nothing (membership R78) */
   for (const by of ["dee", "zed", null, undefined, "class:admin"])
@@ -68,7 +69,7 @@ test("R1 projectParticipants: a participant (any state), or an administrator at 
   w.m.projectVisibilitySet({ projectId: "PROJ-P", setting: "discoverable", by: "ann", viewer: V("ann") });
   /* the founder before the claim is no administrator */
   w.creds.claimed = false;
-  const unclaimed = w.r.projectParticipants({ projectId: "PROJ-P", by: "admin" });
+  const unclaimed = w.r.projectParticipants({ projectId: "PROJ-P", by: ROOT_ADMIN });
   assert.equal(("reason" in unclaimed ? unclaimed.reason : undefined), "NO_SUCH_PROJECT");
   w.creds.claimed = true;
   /* a read: it writes nothing */
@@ -132,8 +133,8 @@ test("R1 (T50; N1124) each participant's row carries joined_at, the instant her 
   w.sql.exec(`UPDATE project_participants SET joined_at=NULL WHERE project_id='PROJ-P' AND member_id='bob'`);
   assert.deepEqual([rows().bob.joined_at, rows().bob.owner_since], [null, new Date(w.time.now).toISOString()]);
   /* a rescue's instant */
-  w.m.memberSet({ memberId: "ann", status: "revoked", by: "admin" });
-  w.m.memberSet({ memberId: "bob", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "ann", status: "revoked", by: ROOT_ADMIN });
+  w.m.memberSet({ memberId: "bob", status: "revoked", by: ROOT_ADMIN });
   w.time.now += 60_000;
   assert.equal(w.r.projectOwnerRescue({ projectId: "PROJ-P", handle: "cal", by: "second", reason: "r", viewer: V("second") }).ok, true);
   const a = w.r.projectParticipants({ projectId: "PROJ-P", by: "cal" });

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { world, V, snapshot } from "./fixture.mjs";
 import { Membership, notAnAdmin, noSuchProject, MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 import { PROJECT_ROSTER_CHECKS } from "../../../src/project-roster/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 /** @import { ProjectRoster } from "../../../src/project-roster/index.mjs" */
 
 /* P owned by ann; bob, cal, dee joined; eve invited */
@@ -22,7 +23,7 @@ const rem = (w, handle, by, reason = "because") => w.r.projectOwnerRemove({ proj
 test("R3 projectOwnerAdd: refusals in order; an invited, leaving or absent member is TARGET_NOT_JOINED (C-56.5); the sole owner adds alone, then every owner's vote", async () => {
   const w = await owned();
   await w.enrol("fay");
-  w.m.memberSet({ memberId: "fay", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "fay", status: "revoked", by: ROOT_ADMIN });
   assert.equal(add(w, "bob", "cal").reason, "NOT_THE_OWNER");
   assert.deepEqual(add(w, "bob", "second"), w.m.existenceAct("PROJ-P", V("second")),
     "an administrator not in hidden P is at its EXISTENCE (D54): C-70.1 first; at FULL, NOT_THE_OWNER (below)");
@@ -118,10 +119,10 @@ test("R5 projectOwnerRescue: an administrator adds an owner only when every owne
   assert.equal(resc("PROJ-M", "bob", "second").reason, "NO_OWNERS");
   const busy = resc("PROJ-P", "bob", "second");
   assert.deepEqual([busy.reason, ("active" in busy ? busy.active : undefined)], ["OWNERS_ARE_ACTIVE", ["ann"]]);
-  w.m.memberSet({ memberId: "ann", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "ann", status: "revoked", by: ROOT_ADMIN });
   assert.equal(resc("PROJ-P", "bob", "second", " ").reason, "NO_REASON");
   assert.equal(resc("PROJ-P", "zed", "second").reason, "NO_SUCH_HANDLE");
-  w.m.memberSet({ memberId: "dee", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "dee", status: "revoked", by: ROOT_ADMIN });
   assert.equal(resc("PROJ-P", "dee", "second").reason, "NOT_ACTIVE");
   const ok = resc("PROJ-P", "bob", "admin");   // R29: the founder, holding no handle, answers `by: null`
   assert.deepEqual([ok.ok, ("by" in ok ? ok.by : undefined), ok.reason, ("owner" in ok ? ok.owner : undefined), ("owners" in ok ? ok.owners : undefined), ("addedNotReplaced" in ok ? ok.addedNotReplaced : undefined)], [true, null, "stranded", true,
@@ -130,7 +131,7 @@ test("R5 projectOwnerRescue: an administrator adds an owner only when every owne
   assert.deepEqual(w.m.participation("PROJ-P", "bob"), { state: "joined", owner: true }, "a joined owner");
   assert.deepEqual(w.m.projectOwners("PROJ-P"), ["ann", "bob"], "next in the owners' order");
   // a member holding no participation is added, joined, as an owner, with the reason
-  w.m.memberSet({ memberId: "bob", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "bob", status: "revoked", by: ROOT_ADMIN });
   await w.enrol("gus");
   assert.equal(resc("PROJ-P", "gus", "second", "both gone").ok, true);
   assert.deepEqual(w.row(`SELECT state, owner, invited_by, comment FROM project_participants WHERE member_id='gus'`),
@@ -143,7 +144,7 @@ test("R5 the rescue's first three refusals are membership's rescueRefusal (R75),
   w.project("PROJ-M");
   add(w, "bob", "ann");
   /** @param {string} projectId @param {string | null} by */
-  const act = (projectId, by) => w.r.projectOwnerRescue({ projectId, handle: "cal", by, reason: "stranded", viewer: "admin" });
+  const act = (projectId, by) => w.r.projectOwnerRescue({ projectId, handle: "cal", by, reason: "stranded", viewer: ROOT_ADMIN });
   /** @type {[string, string | null][]} */
   const cases = [["PROJ-P", "cal"], ["PROJ-P", "ann"], ["PROJ-P", null], ["PROJ-P", "class:admin"],
                  ["PROJ-M", "cal"], ["PROJ-M", "second"], ["PROJ-P", "second"]];
@@ -175,8 +176,8 @@ test("R6 every ownership decision (addition, removal, rescue) is kept with its d
   add(w, "bob", "ann");
   add(w, "cal", "ann"); add(w, "cal", "bob");
   rem(w, "cal", "ann", "no time"); rem(w, "cal", "bob", "agreed");
-  w.m.memberSet({ memberId: "ann", status: "revoked", by: "admin" });
-  w.m.memberSet({ memberId: "bob", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "ann", status: "revoked", by: ROOT_ADMIN });
+  w.m.memberSet({ memberId: "bob", status: "revoked", by: ROOT_ADMIN });
   w.r.projectOwnerRescue({ projectId: "PROJ-P", handle: "dee", by: "second", reason: "both owners gone", viewer: V("second") });
   const want = [
     ["add", "bob", ["ann"], []],
@@ -276,7 +277,7 @@ test("R5 (D54) the rescue is reachable at an administrator's EXISTENCE of a hidd
   const resc = (by, viewer, handle = "bob", reason = "stranded", projectId = "PROJ-P") =>
     w.r.projectOwnerRescue({ projectId, handle, by, reason, viewer });
   /** @type {[string, string][]} */
-  const ADMINS = [["second", V("second")], ["admin", "admin"], ["admin", V("admin")]];
+  const ADMINS = [["second", V("second")], ["admin", "admin"], ["admin", V(ROOT_ADMIN)]];
   const OTHERS = /"(cal|dee|eve)"|title of|Project PROJ-P/;   // participants not named, nor anything of its contents
   for (const [by, v] of ADMINS) {
     assert.equal(w.m.sight("PROJ-P", v), Membership.SIGHT_EXISTENCE, v);
@@ -285,7 +286,7 @@ test("R5 (D54) the rescue is reachable at an administrator's EXISTENCE of a hidd
     assert.deepEqual([busy.reason, ("active" in busy ? busy.active : undefined)], ["OWNERS_ARE_ACTIVE", ["ann"]], v);
     assert.doesNotMatch(JSON.stringify(busy), OTHERS, v);
   }
-  w.m.memberSet({ memberId: "ann", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "ann", status: "revoked", by: ROOT_ADMIN });
   await w.enrol("gus");
   for (const [by, v] of ADMINS) {
     const before = snapshot(w);

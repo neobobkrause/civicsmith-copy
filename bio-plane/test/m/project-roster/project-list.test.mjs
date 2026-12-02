@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import { world, realWorld, V, snapshot } from "./fixture.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 import { ProjectRoster } from "../../../src/project-roster/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
+import { OBJECT_TYPES } from "../../../src/record-grammar/index.mjs";
 
 /* ann owns A (hidden; bob joined, cal invited, dee leaving) and D (discoverable; nobody else); eve owns E (hidden, a
    closed stage) and F (discoverable, no recorded stage); "second" is an active administrator, "old" a revoked one who
@@ -26,7 +28,7 @@ async function listWorld() {
   w.sql.exec(`UPDATE members SET role='admin', status='revoked' WHERE member_id='old'`);
   if (w.m.isAdministrator("old")) throw new Error("a revoked administrator is no administrator");
   w.bundle("INFO-1");
-  w.bundle("INFO-A", "information", "inside A", "PROJ-A");
+  w.bundle("INFO-A", OBJECT_TYPES.INFO, "inside A", "PROJ-A");
   return w;
 }
 const PROJECTS = ["PROJ-A", "PROJ-D", "PROJ-E", "PROJ-F"];
@@ -47,11 +49,11 @@ test("R26 projectList answers exactly the projects the viewer sees at FULL (memb
   };
   for (const [who, list] of Object.entries(want)) assert.deepEqual(ids(w.r.projectList({ viewer: V(who) })), list, who);
   /* the founder, in either spelling (D54); a machine credential of every class sees every project */
-  for (const v of ["admin", V("admin")]) assert.deepEqual(ids(w.r.projectList({ viewer: v })), ["PROJ-D", "PROJ-F"], v);
+  for (const v of ["admin", V(ROOT_ADMIN)]) assert.deepEqual(ids(w.r.projectList({ viewer: v })), ["PROJ-D", "PROJ-F"], v);
   for (const cls of ["admin", "member", "probe", "daemon", "ai"])
     assert.deepEqual(ids(w.r.projectList({ viewer: `${MACHINE_CLASS_PREFIX}${cls}` })), PROJECTS, cls);
   /* the one rule: for every viewer, exactly the projects membership's inSight admits, in id order */
-  const viewers = [...Object.keys(want).map(V), "admin", V("admin"), `${MACHINE_CLASS_PREFIX}member`, V("nobody"), "junk"];
+  const viewers = [...Object.keys(want).map(V), "admin", V(ROOT_ADMIN), `${MACHINE_CLASS_PREFIX}member`, V("nobody"), "junk"];
   const check = () => {
     for (const v of viewers)
       assert.deepEqual(ids(w.r.projectList({ viewer: v })), PROJECTS.filter((p) => w.m.inSight(p, v)), `${v}: R43's set`);
@@ -63,7 +65,7 @@ test("R26 projectList answers exactly the projects the viewer sees at FULL (memb
   assert.deepEqual(ids(w.r.projectList({ viewer: V("second") })), ["PROJ-A", "PROJ-D", "PROJ-F"], "invited to hidden A");
   w.sql.exec(`INSERT INTO project_participants (project_id, member_id, state, owner, created, updated)
               VALUES ('PROJ-E','admin','invited',0,'t','t')`);
-  assert.deepEqual(ids(w.r.projectList({ viewer: "admin" })), ["PROJ-D", "PROJ-E", "PROJ-F"], "the founder invited to E");
+  assert.deepEqual(ids(w.r.projectList({ viewer: ROOT_ADMIN })), ["PROJ-D", "PROJ-E", "PROJ-F"], "the founder invited to E");
   w.m.projectVisibilitySet({ projectId: "PROJ-F", setting: "hidden", by: "eve", viewer: V("eve") });
   assert.deepEqual(ids(w.r.projectList({ viewer: V("second") })), ["PROJ-A", "PROJ-D"], "F hidden: out of the administrator's");
   w.m.projectInvite({ projectId: "PROJ-D", handle: "zed", by: "ann", viewer: V("ann") });
@@ -73,7 +75,7 @@ test("R26 projectList answers exactly the projects the viewer sees at FULL (memb
   assert.deepEqual(ids(w.r.projectList({ viewer: V("bob") })), [], "removed");
   /* the founder before the claim is no administrator: only the projects it is in */
   w.creds.claimed = false;
-  assert.deepEqual(ids(w.r.projectList({ viewer: "admin" })), PROJECTS.filter((p) => w.m.inSight(p, "admin")));
+  assert.deepEqual(ids(w.r.projectList({ viewer: ROOT_ADMIN })), PROJECTS.filter((p) => w.m.inSight(p, "admin")));
   w.creds.claimed = true;
   check();
 });
@@ -182,7 +184,7 @@ test("R26 over the real record-core: name its bundleInfo title and stage its bun
   for (const p of all.projects) assert.deepEqual([p.name, p.stage], [((rc.bundleInfo(p.id)) ?? absent()).title, ((rc.head(p.id)) ?? absent()).currentState], p.id);
   assert.deepEqual(ids(r.projectList({ viewer: V("ann") })), ["PROJ-A"]);
   assert.deepEqual(ids(r.projectList({ viewer: V("second") })), ["PROJ-B"], "an administrator: the discoverable one only");
-  assert.deepEqual(ids(r.projectList({ viewer: "admin" })), ["PROJ-B"], "the founder: the discoverable one only");
+  assert.deepEqual(ids(r.projectList({ viewer: ROOT_ADMIN })), ["PROJ-B"], "the founder: the discoverable one only");
   assert.deepEqual(r.projectList({ viewer: "junk" }), EMPTY);
 });
 
@@ -198,7 +200,7 @@ test("R34 (T50; N1118) each row's participation is the viewer's own state: joine
   assert.equal(mine(V("bob"))["PROJ-A"], "leaving");
   assert.deepEqual(mine(V("ann")), { "PROJ-A": "joined", "PROJ-B": "joined" });
   /* control: an administrator and the founder see the discoverable project and are no participant of it */
-  for (const viewer of [V("second"), "admin", V("admin"), `${MACHINE_CLASS_PREFIX}x`])
+  for (const viewer of [V("second"), "admin", V(ROOT_ADMIN), `${MACHINE_CLASS_PREFIX}x`])
     assert.deepEqual(Object.values(mine(viewer)).filter((x) => x !== null), [], String(viewer));
   assert.equal(mine(V("second"))["PROJ-A"], null);
   assert.ok(!JSON.stringify(w.r.projectList({ viewer: V("cal") })).includes('"participation":"leaving"'), "another's state never shown");

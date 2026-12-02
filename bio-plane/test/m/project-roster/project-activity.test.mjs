@@ -9,6 +9,8 @@ import assert from "node:assert/strict";
 import { world, realWorld, V, snapshot } from "./fixture.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 import { ProjectRoster } from "../../../src/project-roster/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
+import { OBJECT_TYPES } from "../../../src/record-grammar/index.mjs";
 /** @import { Person } from "../../../src/project-roster/index.mjs" */
 
 const M = `${MACHINE_CLASS_PREFIX}member`;
@@ -30,7 +32,7 @@ async function factsWorld() {
   const w = await world().group("ann", "bob", "cal", "dee", "eve", "old", "zed");
   w.owned("PROJ-A", "ann", ["bob", "dee", "old"], ["cal"]);
   w.m.projectLeave({ projectId: "PROJ-A", by: "dee", comment: "busy", viewer: V("dee") });
-  w.m.memberSet({ memberId: "old", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "old", status: "revoked", by: ROOT_ADMIN });
   w.owned("PROJ-D", "ann");
   w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ann", viewer: V("ann") });
   w.owned("PROJ-E", "eve");
@@ -46,7 +48,7 @@ test("R28 members: each listed project's participants as R1 lists them to a view
     { member: "cal", handle: "cal" }, { member: "dee", handle: "dee" }, { member: "old", handle: "old" }],
     "every participant in any state (joined, invited, leaving) and whatever the member's status, as R1");
   /* exactly R1's roster, in R1's order, for every viewer the project is listed to */
-  const viewers = [V("ann"), V("bob"), V("cal"), V("dee"), V("eve"), V("zed"), V("second"), "admin", V("admin"), M,
+  const viewers = [V("ann"), V("bob"), V("cal"), V("dee"), V("eve"), V("zed"), V("second"), "admin", V(ROOT_ADMIN), M,
     `${MACHINE_CLASS_PREFIX}ai`, "junk"];
   const r1 = (/** @type {string} */ id) => { const a = w.r.projectParticipants({ projectId: id, by: w.m.projectOwners(id)[0] });
     return ("participants" in a ? a.participants : undefined).map((x) => x.handle); };
@@ -71,7 +73,7 @@ test("R28 members: each listed project's participants as R1 lists them to a view
   w.sql.exec(`INSERT INTO project_participants (project_id, member_id, state, owner, created, updated)
               VALUES ('PROJ-E','admin','invited',0,'t','t')`);
   assert.deepEqual(of(w.r.projectList({ viewer: V("eve") }), "PROJ-E").members,
-    [{ member: "eve", handle: "eve" }, { member: "admin", handle: null, founder: true }]);
+    [{ member: "eve", handle: "eve" }, { member: ROOT_ADMIN, handle: null, founder: true }]);
   check();
   /* control: a viewer who may not see a project is shown none of its members; nobody else's appear anywhere */
   for (const v of [V("bob"), V("zed"), V("second"), V("dee")])   // the founder, invited above, is in E
@@ -82,8 +84,8 @@ test("R28 members: each listed project's participants as R1 lists them to a view
 
 test("R28 activity: eight weekly counts from the server's instant, oldest first, week k back holding (now - (k+1)·7d, now - k·7d]; acts on the project and on its records; lastChange the newest act's instant as recorded", async () => {
   const w = await factsWorld();
-  w.bundle("INFO-A", "information", "a note in A", "PROJ-A");   // a record of A
-  w.bundle("INFO-X", "information", "outside every project");   // a record of no project
+  w.bundle("INFO-A", OBJECT_TYPES.INFO, "a note in A", "PROJ-A");   // a record of A
+  w.bundle("INFO-X", OBJECT_TYPES.INFO, "outside every project");   // a record of no project
   /**
    * @param {string} id
    * @param {number} ms
@@ -142,7 +144,7 @@ test("R28 control: an act on a record the viewer may not see moves neither activ
   w.project("PROJ-Q");
   w.sql.exec(`UPDATE bundles SET project='PROJ-A' WHERE bundle_id='PROJ-Q'`);
   w.m.projectClaimOwner({ projectId: "PROJ-Q", memberId: "cal" });
-  w.bundle("INFO-Q", "information", "inside Q", "PROJ-Q");
+  w.bundle("INFO-Q", OBJECT_TYPES.INFO, "inside Q", "PROJ-Q");
   w.entry("PROJ-A", "ann", iso(NOW - 2 * WEEK));
   w.entry("PROJ-Q", "cal", iso(NOW - DAY));         // an act on a record ann may not see
   w.entry("INFO-Q", "cal", iso(NOW - 2 * DAY));     // Q's own record: never A's
@@ -202,10 +204,10 @@ test("R28 over the real record-core: each commit is one act at its time, a recor
   const commit = (bundleId, type, project, author, ms, snapKey) => rc.transact(() => rc.commit({ bundleId, type,
     title: bundleId, project, snapKey, author, base: null, files: [], state: "forming", group: "g", created: iso(ms),
     lastUpdated: iso(ms), at: iso(ms) }));
-  commit("PROJ-A", "project", null, "ann", NOW - 10 * WEEK, "K1");
-  commit("PROJ-A", "project", null, "bob", NOW - 2 * DAY, "K2");
-  commit("INFO-A", "information", "PROJ-A", "bob", NOW - 9 * DAY, "K3");
-  commit("INFO-A", "information", "PROJ-A", "ann", NOW - DAY, "K4");
+  commit("PROJ-A", OBJECT_TYPES.PROJ, null, "ann", NOW - 10 * WEEK, "K1");
+  commit("PROJ-A", OBJECT_TYPES.PROJ, null, "bob", NOW - 2 * DAY, "K2");
+  commit("INFO-A", OBJECT_TYPES.INFO, "PROJ-A", "bob", NOW - 9 * DAY, "K3");
+  commit("INFO-A", OBJECT_TYPES.INFO, "PROJ-A", "ann", NOW - DAY, "K4");
   m.reindexProjectSight("PROJ-A");
   m.projectClaimOwner({ projectId: "PROJ-A", memberId: "ann" });
   m.projectInvite({ projectId: "PROJ-A", handle: "bob", by: "ann", viewer: V("ann") });

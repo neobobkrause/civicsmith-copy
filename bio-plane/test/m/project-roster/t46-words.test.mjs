@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { world, V, snapshot } from "./fixture.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import { PROJECT_SCOPE_CHECKS } from "../../../src/project-roster/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 
 /* DEC-303: C-147.10 reads a project's own sentence, refusal.STAKE_MALFORMED.project */
 /** @param {string} code @returns {string} */
@@ -81,7 +82,7 @@ test("R25 each of the eight refusals, as its act answers it, carries words.json'
   carries("APPROVAL_RULE_INVALID", () => approve([{ tier: 4 }]), () => approve([{ tier: 3 }]));
   carries("APPROVAL_KIND_UNKNOWN", () => approve([{ kind: "grand_jury" }]), () => approve([{ kind: "bylaw_complaint" }]));
   /* the rescue relays PROJECT_SCOPE_OWN with the same words (R22) */
-  w.m.memberSet({ memberId: "dee", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "dee", status: "revoked", by: ROOT_ADMIN });
   const resc = w.r.projectOwnerRescue({ projectId: "PROJ-S", handle: "eve", by: "second", reason: "r", viewer: V("second") });
   assert.deepEqual([resc.reason, ("translation" in resc ? resc.translation : undefined)], ["PROJECT_SCOPE_OWN", en("PROJECT_SCOPE_OWN")]);
 });

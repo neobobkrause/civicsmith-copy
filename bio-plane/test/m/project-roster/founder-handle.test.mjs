@@ -9,6 +9,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, realWorld, V, snapshot } from "./fixture.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
+import { OBJECT_TYPES } from "../../../src/record-grammar/index.mjs";
 /** @import { ProjectRoster } from "../../../src/project-roster/index.mjs" */
 
 const M = `${MACHINE_CLASS_PREFIX}member`;
@@ -36,8 +38,8 @@ async function founderWorld() {
   w.sql.exec(`INSERT INTO project_scopes (project_id, scope, reason, set_by, at) VALUES ('PROJ-P','counsel_matter','r','admin','t')`);
   w.sql.exec(`INSERT INTO project_approval_settings (project_id, needs, reason, set_by, at)
               VALUES ('PROJ-P','[{"tier":2}]','r','admin','t')`);
-  w.m.memberSet({ memberId: "ann", status: "revoked", by: "admin" });
-  const r = w.r.projectOwnerRescue({ projectId: "PROJ-P", handle: "cal", by: "admin", reason: "stranded", viewer: "admin" });
+  w.m.memberSet({ memberId: "ann", status: "revoked", by: ROOT_ADMIN });
+  const r = w.r.projectOwnerRescue({ projectId: "PROJ-P", handle: "cal", by: ROOT_ADMIN, reason: "stranded", viewer: ROOT_ADMIN });
   assert.equal(r.ok, true, "the founder carries the rescue");
   w.project("PROJ-F");   // opened by the founder
   w.entry("PROJ-F", "admin");
@@ -74,8 +76,8 @@ test("R29 with a founder handle held, every answer that names her names her by i
   assert.deepEqual(("removals" in p ? p.removals : undefined).map((x) => [x.handle, x.removedBy]), [["gone", "foundress"]], "R2: the founder removed");
   assert.deepEqual(("scopes" in p ? p.scopes : undefined).map((x) => x.by), ["foundress"], "R21");
   assert.deepEqual(("approvals" in p ? p.approvals : undefined).map((x) => x.by), ["foundress"], "R24");
-  assert.deepEqual(ownerOf(w, "PROJ-F"), { member: "admin", handle: "foundress", founder: true }, "R27");
-  assert.deepEqual(membersOf(w, "PROJ-P").filter((x) => ("founder" in x ? x.founder : undefined)), [{ member: "admin", handle: "foundress", founder: true }], "R28");
+  assert.deepEqual(ownerOf(w, "PROJ-F"), { member: ROOT_ADMIN, handle: "foundress", founder: true }, "R27");
+  assert.deepEqual(membersOf(w, "PROJ-P").filter((x) => ("founder" in x ? x.founder : undefined)), [{ member: ROOT_ADMIN, handle: "foundress", founder: true }], "R28");
   noAdminAsAName([p, w.r.projectList({ viewer: M })]);
   /* a member is never marked: founder appears on her entries alone, and the shapes of the others are unchanged */
   for (const x of [...("participants" in p ? p.participants : undefined), ...membersOf(w, "PROJ-P")]) assert.equal("founder" in x, x.member === "admin" || x.handle === "foundress", JSON.stringify(x));
@@ -89,8 +91,8 @@ test("R29 with no founder handle held, her handle is null and she still carries 
   assert.deepEqual(("ownership" in p ? p.ownership : undefined)[0].deciders, [null]);
   assert.deepEqual(("removals" in p ? p.removals : undefined).map((x) => x.removedBy), [null]);
   assert.deepEqual([("scopes" in p ? p.scopes : undefined)[0].by, ("approvals" in p ? p.approvals : undefined)[0].by], [null, null]);
-  assert.deepEqual(ownerOf(w, "PROJ-F"), { member: "admin", handle: null, founder: true });
-  assert.deepEqual(membersOf(w, "PROJ-P").filter((x) => ("founder" in x ? x.founder : undefined)), [{ member: "admin", handle: null, founder: true }]);
+  assert.deepEqual(ownerOf(w, "PROJ-F"), { member: ROOT_ADMIN, handle: null, founder: true });
+  assert.deepEqual(membersOf(w, "PROJ-P").filter((x) => ("founder" in x ? x.founder : undefined)), [{ member: ROOT_ADMIN, handle: null, founder: true }]);
   noAdminAsAName([p, w.r.projectList({ viewer: M }), w.r.projectList({ viewer: V("bob") })]);
   /* the handle chosen later shows at once, at each read */
   w.founderHandle("later");
@@ -137,13 +139,13 @@ test("R29 over the real record-core: the founder opened a project by a commit an
   const { m, r, rc } = w;
   await w.claim();
   await w.enrol("ann");
-  rc.commit({ bundleId: "PROJ-F", type: "project", title: "F", snapKey: "K1", author: "admin", base: null, files: [], state: "forming",
+  rc.commit({ bundleId: "PROJ-F", type: OBJECT_TYPES.PROJ, title: "F", snapKey: "K1", author: "admin", base: null, files: [], state: "forming",
     group: "g", created: "2026-10-01T00:00:00.000Z", lastUpdated: "2026-10-01T00:00:00.000Z", at: "2026-10-01T00:00:00.000Z" });
   m.reindexProjectSight("PROJ-F");
   const owner = () => r.projectList({ viewer: M }).projects[0].owner;
-  assert.deepEqual(owner(), { member: "admin", handle: null, founder: true });
+  assert.deepEqual(owner(), { member: ROOT_ADMIN, handle: null, founder: true });
   w.founderHandle("foundress");
-  assert.deepEqual(owner(), { member: "admin", handle: "foundress", founder: true });
+  assert.deepEqual(owner(), { member: ROOT_ADMIN, handle: "foundress", founder: true });
   noAdminAsAName(r.projectList({ viewer: M }).projects.map((p) => p.owner));
 });
 
@@ -164,10 +166,10 @@ test("R29 R3 R4 R5 the founder an owner is named by her handle (null while none)
     const f = held; // her name in the answers
     const add = w.r.projectOwnerAdd({ projectId: "PROJ-P", handle: "bob", by: "ann", viewer: V("ann") });
     assert.deepEqual([add.reason, ("have" in add ? add.have : undefined), ("awaiting" in add ? add.awaiting : undefined)], ["CONSENSUS_REQUIRED", ["ann"], [f]], String(held));
-    const done = w.r.projectOwnerAdd({ projectId: "PROJ-P", handle: "bob", by: "admin", viewer: "admin" });
+    const done = w.r.projectOwnerAdd({ projectId: "PROJ-P", handle: "bob", by: ROOT_ADMIN, viewer: ROOT_ADMIN });
     assert.deepEqual([done.ok, ("deciders" in done ? done.deciders : undefined).sort(), ("owners" in done ? done.owners : undefined).includes("admin")], [true, ["ann", f].sort(), false], String(held));
     assert.deepEqual(("owners" in done ? done.owners : undefined).filter((x) => x === f).length, 1);
-    const short = w.r.projectOwnerRemove({ projectId: "PROJ-P", handle: "bob", by: "admin", reason: "r", viewer: "admin" });
+    const short = w.r.projectOwnerRemove({ projectId: "PROJ-P", handle: "bob", by: ROOT_ADMIN, reason: "r", viewer: ROOT_ADMIN });
     assert.deepEqual([short.reason, ("deciders" in short ? short.deciders : undefined)], ["VOTES_SHORT", [f]], String(held));
     const gone = w.r.projectOwnerRemove({ projectId: "PROJ-P", handle: "bob", by: "ann", reason: "r", viewer: V("ann") });
     assert.deepEqual([gone.ok, ("deciders" in gone ? gone.deciders : undefined).sort()], [true, ["ann", f].sort()]);
@@ -183,12 +185,12 @@ test("R29 R5 the founder's rescue and a refusal naming owners: by and owners nam
   w.owned("PROJ-P", "ann");
   w.sql.exec(`INSERT INTO project_participants (project_id, member_id, state, owner, owner_order, created, updated)
               VALUES ('PROJ-P','admin','joined',1,2,'t','t')`);
-  const busy = w.r.projectOwnerRescue({ projectId: "PROJ-P", handle: "bob", by: "second", reason: "r", viewer: "admin" });
+  const busy = w.r.projectOwnerRescue({ projectId: "PROJ-P", handle: "bob", by: "second", reason: "r", viewer: ROOT_ADMIN });
   assert.equal(busy.reason, "OWNERS_ARE_ACTIVE");
   assert.doesNotMatch(JSON.stringify(busy), /"admin"/, "the owners a refusal names");
-  w.m.memberSet({ memberId: "ann", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "ann", status: "revoked", by: ROOT_ADMIN });
   w.founderHandle("foundress");
-  const ok = w.r.projectOwnerRescue({ projectId: "PROJ-P", handle: "bob", by: "admin", reason: "r", viewer: "admin" });
+  const ok = w.r.projectOwnerRescue({ projectId: "PROJ-P", handle: "bob", by: ROOT_ADMIN, reason: "r", viewer: ROOT_ADMIN });
   assert.deepEqual([ok.ok, ("by" in ok ? ok.by : undefined), ("owners" in ok ? ok.owners : undefined).includes("admin")], [true, "foundress", false], "the founder carried it");
   noAdminAsAName(ok);
   w.sql.exec(`INSERT INTO project_scopes (project_id, scope, reason, set_by, at) VALUES ('PROJ-P','counsel_matter','r','admin','t')`);

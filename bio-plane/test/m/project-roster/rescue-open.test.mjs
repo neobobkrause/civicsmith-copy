@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, snapshot } from "./fixture.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 
 /** @param {{projects: {id: string}[]}} a */
 const ids = (a) => a.projects.map((p) => p.id);
@@ -33,13 +34,13 @@ async function stranded() {
   assert.equal(w.m.projectVisibilitySet({ projectId: "PROJ-E", setting: "discoverable", by: "dee", viewer: V("dee") }).ok, true);
   w.owned("PROJ-F", "fay", ["gus"]);
   assert.equal(w.r.projectOwnerAdd({ projectId: "PROJ-F", handle: "gus", by: "fay", viewer: V("fay") }).ok, true);
-  for (const id of ["ann", "eve", "dee", "fay"]) w.m.memberSet({ memberId: id, status: "revoked", by: "admin" });
+  for (const id of ["ann", "eve", "dee", "fay"]) w.m.memberSet({ memberId: id, status: "revoked", by: ROOT_ADMIN });
   return w;
 }
 
 test("R39 an administrator's list marks a hidden project whose owners are all inactive rescue_open, as a row naming only what her existence of it shows", async () => {
   const w = await stranded();
-  for (const viewer of [V("second"), "admin", V("admin")]) {
+  for (const viewer of [V("second"), "admin", V(ROOT_ADMIN)]) {
     const l = w.r.projectList({ viewer });
     assert.equal(l.ok, true, viewer);
     const a = row(l, "PROJ-A");
@@ -92,7 +93,7 @@ test("R39 control: a viewer who is not an administrator reads no rescue_open and
 test("R39 the marked rows page with the rest: every project once, in id order, whatever the page size, and a project added between pages is not repeated", async () => {
   const w = await stranded();
   w.owned("PROJ-G", "gus");
-  w.m.memberSet({ memberId: "gus", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "gus", status: "revoked", by: ROOT_ADMIN });
   const all = ids(w.r.projectList({ viewer: V("second") }));
   assert.deepEqual(all, ["PROJ-A", "PROJ-E", "PROJ-F", "PROJ-G"], "F's second owner is revoked now too");
   for (const limit of [1, 2, 3, 4]) {
@@ -117,7 +118,7 @@ test("R39 the mark reads the owners' standing now: reactivating the owner takes 
   const before = snapshot(w);
   assert.equal(((row(w.r.projectList({ viewer: V("second") }), "PROJ-A")) ?? absent()).rescue_open, true);
   assert.equal(snapshot(w), before, "the list wrote nothing");
-  w.m.memberSet({ memberId: "ann", status: "active", by: "admin" });
+  w.m.memberSet({ memberId: "ann", status: "active", by: ROOT_ADMIN });
   assert.equal(row(w.r.projectList({ viewer: V("second") }), "PROJ-A"), undefined);
 });
 

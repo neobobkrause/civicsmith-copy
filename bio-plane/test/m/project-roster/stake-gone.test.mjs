@@ -8,6 +8,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { stakeFault } from "../../../src/project-roster/index.mjs";
 import { hasWord } from "../../../src/setup-words/index.mjs";
 import { noSuchProject } from "../../../src/membership/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 /** @import { ProjectRoster, Asked } from "../../../src/project-roster/index.mjs" */
 
 /**
@@ -146,14 +147,14 @@ test("R33 a project whose two owners are revoked at two instants answers gone: t
   assert.equal(w.r.projectOwnerAdd({ projectId: "PROJ-P", handle: "bob", by: "ann", viewer: V("ann") }).ok, true);
   assert.deepEqual(w.m.projectOwners("PROJ-P"), ["ann", "bob"]);
   assert.deepEqual(gone(w, V("second")), { ok: true, projectId: "PROJ-P", gone: false, since: null }, "all active");
-  w.m.memberSet({ memberId: "ann", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "ann", status: "revoked", by: ROOT_ADMIN });
   assert.deepEqual(gone(w, V("second")), { ok: true, projectId: "PROJ-P", gone: false, since: null }, "bob still active");
   await sleep(15);
-  w.m.memberSet({ memberId: "bob", status: "revoked", by: "admin" });
+  w.m.memberSet({ memberId: "bob", status: "revoked", by: ROOT_ADMIN });
   const later = w.m.memberStatusSince("bob");
   const earlier = w.m.memberStatusSince("ann");
   assert.ok(earlier < later);
-  for (const viewer of [V("second"), "admin", V("admin")]) {
+  for (const viewer of [V("second"), "admin", V(ROOT_ADMIN)]) {
     const g = gone(w, viewer);
     assert.deepEqual(g, { ok: true, projectId: "PROJ-P", gone: true, since: later }, `${viewer}: an administrator at EXISTENCE of the hidden project, or the founder`);
   }
