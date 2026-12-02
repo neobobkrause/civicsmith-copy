@@ -47,7 +47,9 @@ test("R154 over one store a delegate answers what member-roster answers: reads e
   for (const [name, args] of reads) assert.deepEqual(m[name](...args), r[name](...args), `${name} ${JSON.stringify(args)}`);
   /* writes through the delegate land in the module's tables */
   assert.equal(m.hostingAccessSet({ holders: "ann", by: "admin" }).ok, true);
-  assert.equal(r.hostingAccess({}).current.holders, "ann");
+  const current = r.hostingAccess({}).current;
+  if (current === null) throw new TypeError("Cannot read properties of null (reading 'holders')");
+  assert.equal(current.holders, "ann");
   assert.equal((await m.expertiseDeclare({ memberId: "ann", label: "CPA" })).ok, true);
   assert.equal(r.expertiseList({ memberId: "ann" }).expertise[0].state, "declared");
   assert.deepEqual(m.expertiseAwaitingConfirmation({ by: "admin" }).map((x) => [x.memberId, x.label]), [["ann", "CPA"]]);
@@ -91,7 +93,9 @@ test("R154 the moved module-level names and statics are the module's own, and a 
 });
 
 test("R154 the row tables are the union of membership's rows and member-roster's, every code one row, none minted at two sites (K231)", () => {
-  for (const [name, table] of [["MEMBERSHIP_CHECKS", MEMBERSHIP_CHECKS], ["MEMBER_ID_CHECKS", MEMBER_ID_CHECKS], ["CUSTODIAL_CHECKS", CUSTODIAL_CHECKS]])
+  /** @type {["MEMBERSHIP_CHECKS" | "MEMBER_ID_CHECKS" | "CUSTODIAL_CHECKS", Readonly<Record<string, unknown>>][]} */
+  const tables = [["MEMBERSHIP_CHECKS", MEMBERSHIP_CHECKS], ["MEMBER_ID_CHECKS", MEMBER_ID_CHECKS], ["CUSTODIAL_CHECKS", CUSTODIAL_CHECKS]];
+  for (const [name, table] of tables)
     for (const [code, row] of Object.entries(MEMBER_ROSTER_ROWS[name])) assert.deepEqual(table[code], row, `${name}.${code}`);
   assert.ok(Object.isFrozen(MEMBERSHIP_CHECKS));
   for (const code of ["NO_SUCH_PROJECT", "NOT_A_PARTICIPANT", "TARGET_NOT_A_PARTICIPANT", "LAST_COMMITTED_OWNER", "PROJECT_GUARD_UNCHECKED"])
@@ -102,8 +106,10 @@ test("R154 the row tables are the union of membership's rows and member-roster's
   for (const [name, table] of Object.entries(membership).filter(([n]) => /_CHECKS$/.test(n)))
     for (const code of Object.keys(table)) { assert.equal(seen.has(code), false, `${code} in ${name} and ${seen.get(code)}`); seen.set(code, name); }
   /* every code the module-level refusals mint answers with the one row */
-  for (const r of [membership.notAnAdmin("x", "an act"), membership.noSuchMember("x"), membership.listenerRefusal([], "", () => {})])
+  for (const r of [membership.notAnAdmin("x", "an act"), membership.noSuchMember("x"), membership.listenerRefusal([], "", () => {})]) {
+    if (r === null) throw new TypeError("Cannot read properties of null (reading 'check')");
     assert.deepEqual([r.check, r.translation], [MEMBERSHIP_CHECKS[r.code].check, MEMBERSHIP_CHECKS[r.code].translation]);
+  }
   /* control: member-roster exports no *_CHECKS table of its own (its rows reach the census only through here) */
   assert.deepEqual(Object.keys(roster).filter((n) => /_CHECKS$/.test(n)), []);
 });
@@ -111,13 +117,15 @@ test("R154 the row tables are the union of membership's rows and member-roster's
 test("R154 membershipOps answers member-roster's ops beside its own, adminremovalsopen included, memberlist with the projects", async () => {
   const w = await world().group("ann");
   const ops = w.ops("by=admin&administer=1&viewer=admin");
-  const rosterOps = roster.membersOps(w.m, new URL("http://x/?by=admin"), null, {});
+  /* member-roster's own map, over its own `Members` (its stated parameter); only its keys are read here */
+  const rosterOps = roster.membersOps(w.m.members, new URL("http://x/?by=admin"), null, {});
   for (const name of Object.keys(rosterOps)) assert.equal(typeof ops[name], "function", name);
   for (const name of ["projectinvite", "projectjoin", "projectleave", "projectremove", "projectvisibilityset",
                       "projectclaimowner", "projectownerarith", "checkaddressees"])
     assert.equal(typeof ops[name], "function", name);
   assert.deepEqual(await ops.adminremovalsopen(), { ok: true, removals: [] });
-  assert.equal((await w.ops("by=ann").adminremovalsopen()).code, "NOT_AN_ADMIN");
+  const notAdmin = await w.ops("by=ann").adminremovalsopen();
+  assert.equal(("code" in notAdmin ? notAdmin.code : undefined), "NOT_AN_ADMIN");
   assert.ok(Array.isArray((await ops.memberlist()).members[1].projects));
   /* control: no op is answered by two maps with different functions */
   assert.deepEqual(Object.keys(ops).filter((k) => !(k in rosterOps) && /^(member|admin|join|website|court|group|hosting|expertise|enroll|invite|looked|founder|handle)/.test(k)), []);
@@ -130,7 +138,8 @@ test("R154 R106 R76 checkAddressees asks member-roster's expertiseHolders and ap
   w.bundle("INFO-1");
   assert.deepEqual(w.m.checkAddressees({ target: "INFO-1", label: "CPA" }).map((x) => x.memberId), ["ann", "bob"]);
   assert.deepEqual(w.m.checkAddressees({ target: "INFO-1", label: "CPA" }), w.m.members.expertiseHolders("CPA"));
-  assert.equal(w.m.checkAddressees({ target: "INFO-1", label: " " }).code, "EXPERTISE_NO_LABEL");
+  const noLabel = w.m.checkAddressees({ target: "INFO-1", label: " " });
+  assert.equal(("code" in noLabel ? noLabel.code : undefined), "EXPERTISE_NO_LABEL");
   assert.deepEqual(w.m.checkAddressees({ target: "NOBODY", label: "CPA" }), []);
   for (const [viewer, identity] of [["member:ann", null], ["member:admin", null], ["admin", null], ["junk", "member:bob"], ["member:ann@p1", null], ["class:probe", null]])
     assert.equal(w.m.positionalMember(viewer, identity), roster.viewerMember(viewer, identity), `${viewer} ${identity}`);

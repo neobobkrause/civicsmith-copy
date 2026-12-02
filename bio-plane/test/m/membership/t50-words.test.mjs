@@ -85,6 +85,7 @@ test("R151 every refusal row's translation is the words of its key (refusal.<COD
 test("R151 over fixtures, what the module answers equals word(key, vars): the refusals at their sites, the notices, the remedies, the owner arithmetic and the handle check's words", async () => {
   const w = await world().group("ann");
   /* a refusal at its site carries its row's words */
+  /** @type {[Readonly<Record<string, unknown>> | null, string][]} */
   const refused = [
     [notAnAdmin("ann", "x"), "NOT_AN_ADMIN"], [noSuchMember("nobody"), "NO_SUCH_MEMBER"],
     [notTheOwner("ann", "P"), "PROJECT_ACT_NOT_THE_OWNER"], [listenerRefusal([], "", null), "LISTENER_MALFORMED"],
@@ -100,6 +101,7 @@ test("R151 over fixtures, what the module answers equals word(key, vars): the re
     })(), "LAST_ADMIN"],
   ];
   for (const [r, code] of refused) {
+    if (r === null) throw new TypeError("Cannot read properties of null (reading 'code')");
     assert.equal(r.code ?? r.reason, code);
     assert.equal(r.translation, word(`refusal.${code}`, Object.fromEntries((rawText(`refusal.${code}`, "match").match(/\{(\w+)\}/g) ?? [])
       .map(/** @param {string} p */ (p) => [p.slice(1, -1), p]))), code);
@@ -109,8 +111,9 @@ test("R151 over fixtures, what the module answers equals word(key, vars): the re
   w.project("PROJ-1");
   w.m.projectClaimOwner({ projectId: "PROJ-1", memberId: "ann" });
   const rescue = w.m.rescueRefusal("PROJ-1", "ann");
-  assert.equal(rescue.remedy, remedy);
-  assert.equal(rescue.message, `${word("refusal.NOT_AN_ADMIN")} ${remedy}`);
+  if (rescue === null) throw new TypeError("Cannot read properties of null (reading 'remedy')");
+  assert.equal(("remedy" in rescue ? rescue.remedy : undefined), remedy);
+  assert.equal(("message" in rescue ? rescue.message : undefined), `${word("refusal.NOT_AN_ADMIN")} ${remedy}`);
   const confirm = w.m.expertiseConfirm({ memberId: "ann", label: "CPA", by: "ann" });
   assert.equal(confirm.remedy, word("membership.remedy.active_administrator_group_confirm"));
   /* the court statement and the door warning */
