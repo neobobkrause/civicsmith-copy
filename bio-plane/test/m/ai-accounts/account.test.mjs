@@ -7,15 +7,25 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, SEAL } from "./fixture.mjs";
 import { AI_ACCOUNT_CHECKS, ACCOUNT_KINDS, ACCOUNT_SWITCHES, aiAccountsOf } from "../../../src/ai-accounts/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { AccountCode } from "../../../src/ai-accounts/checks.mjs" */
+/** @import { Refusal } from "../../../src/ai-accounts/index.mjs" */
 
 const SENTINEL = "sk-ant-SENTINEL-7f3a9c";
 const SUB = "sk-ant-oat01-SUBSCRIPTION-SENTINEL-51d2";   /* a subscription token's shape, from `claude setup-token`: refused since T38 */
+/** @param {AccountCode} code */
 const refusal = (code) => ({ ok: false, reason: code, code, check: AI_ACCOUNT_CHECKS[code].check,
                              translation: AI_ACCOUNT_CHECKS[code].translation });
-const shape = (r) => ({ ok: r.ok, reason: r.reason, code: r.code, check: r.check, translation: r.translation });
-const set = (w, member, by, extra = {}) => w.c.accountReferenceSet({ member, kind: "apikey", secret: SENTINEL, by, ...extra });
+/* An answer's `ok` and the four members every refusal carries (a success carries none of them). */
+/** @param {Refusal | {ok: true}} r */
+const shape = (r) => ("reason" in r
+  ? { ok: r.ok, reason: r.reason, code: r.code, check: r.check, translation: r.translation }
+  : { ok: r.ok, reason: undefined, code: undefined, check: undefined, translation: undefined });
+/** @param {World} w @param {unknown} member @param {unknown} by @param {{level: string}} [extra] */
+const set = (w, member, by, extra) => w.c.accountReferenceSet({ member, kind: "apikey", secret: SENTINEL, by, ...extra });
 
 /* ann and bob active; cal invited, never enrolled; dee revoked; second an administrator; the founder claimed. */
+/** @param {{sealSecret?: string | null, now?: (() => unknown) | null}} [opts] */
 async function accountWorld(opts) {
   const w = await world(opts).group("ann", "bob", "dee");
   assert.equal((await w.m.memberAdd({ memberId: "cal", cover: "c", by: "admin" })).ok, true);
@@ -45,9 +55,9 @@ test("R1 (was credentials R22) accountReferenceSet: refusals in order, each writ
       assert.deepEqual(shape(await w.c.accountReferenceSet({ member: "ann", kind, secret, by: "ann" })),
         refusal("NO_SECRET"), `${kind} ${String(secret)}`);
   /* the refusals R1 names come before the kind, for a subscription token as for a key */
-  for (const [member, by, code] of [["ann", "class:ai", "MACHINE_CANNOT_HOLD_ACCOUNT"], ["ann", "second", "NOT_YOUR_ACCOUNT"],
+  for (const [member, by, code] of /** @type {Array<[string, string, AccountCode]>} */ ([["ann", "class:ai", "MACHINE_CANNOT_HOLD_ACCOUNT"], ["ann", "second", "NOT_YOUR_ACCOUNT"],
                                     ["ann", "admin", "NOT_YOUR_ACCOUNT"], ["dee", "dee", "ACCOUNT_MEMBER_NOT_ACTIVE"],
-                                    ["organisation", "ann", "NOT_YOUR_ACCOUNT"]])
+                                    ["organisation", "ann", "NOT_YOUR_ACCOUNT"]]))
     assert.deepEqual(shape(await w.c.accountReferenceSet({ member, kind: "subscription", secret: SUB, by })), refusal(code),
       `subscription ${member} by ${by}`);
   assert.equal(w.snapshot(), before, "no refusal writes");
@@ -58,24 +68,31 @@ test("R1 (was credentials R22) accountReferenceSet: refusals in order, each writ
   /* the member's own act, by either spelling of the stamp */
   const ok = await set(w, "ann", "ann");
   assert.deepEqual(Object.keys(ok).sort(), ["kind", "ok", "set_at"]);
+  assert.equal(ok.ok, true);
   assert.deepEqual([ok.ok, ok.kind], [true, "apikey"]);
   assert.match(ok.set_at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
   assert.equal((await w.c.accountReferenceSet({ member: "bob", kind: "apikey", secret: "sk-bob", by: "member:bob" })).ok, true);
   /* replacing: one row, the new secret */
   assert.equal((await w.c.accountReferenceSet({ member: "ann", kind: "apikey", secret: "sk-ann-2", by: "ann" })).ok, true);
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM account_references WHERE member_id='ann'`).n, 1);
-  assert.equal((await w.c.accountReferenceFor({ member: "ann", act: { kind: "ask", member: "ann" } })).secret, "sk-ann-2");
+  const count = w.row(`SELECT COUNT(*) AS n FROM account_references WHERE member_id='ann'`);
+  assert.ok(count);
+  assert.equal(count.n, 1);
+  const annFor = await w.c.accountReferenceFor({ member: "ann", act: { kind: "ask", member: "ann" } });
+  assert.equal(annFor.ok, true);
+  assert.equal(annFor.secret, "sk-ann-2");
   /* T38: a subscription token is refused UNKNOWN_ACCOUNT_KIND, writing nothing; ann's key stands, switches kept */
   w.c.accountUsesSet({ owner: "member:ann", switch: "standing", on: true, by: "ann" });
   const held = w.snapshot();
   const sub = await w.c.accountReferenceSet({ member: "ann", kind: "subscription", secret: SUB, by: "member:ann" });
   assert.deepEqual(shape(sub), refusal("UNKNOWN_ACCOUNT_KIND"));
+  assert.equal(sub.ok, false);
   assert.match(sub.detail, /a Claude subscription is connected through Claude Code's own sign-in, never held as a token/);
   assert.ok(!JSON.stringify(sub).includes(SUB), "never the token");
   assert.equal(w.snapshot(), held, "nothing written");
   assert.deepEqual(await w.c.accountReferenceFor({ member: "ann", act: { kind: "run", member: "ann" } }),
     { ok: true, kind: "apikey", secret: "sk-ann-2" });
   const st = w.c.accountReferenceState({ member: "ann", viewer: "ann" });
+  assert.equal(st.ok, true);
   assert.deepEqual([st.held, st.kind, st.suggestions, st.standing], [true, "apikey", false, true]);
   /* bob's own reference stood through all of ann's */
   assert.deepEqual(await w.c.accountReferenceFor({ member: "bob", act: { kind: "ask", member: "bob" } }),
@@ -88,8 +105,8 @@ test("R1 R4 (were credentials R22 R25) accountReferenceRemove: the same refusals
   w.c.accountUsesSet({ owner: "member:ann", switch: "suggestions", on: true, by: "ann" });
   w.c.accountUsesSet({ owner: "member:ann", switch: "standing", on: true, by: "ann" });
   const before = w.snapshot();
-  for (const [by, code] of [[null, "MACHINE_CANNOT_HOLD_ACCOUNT"], ["class:ai", "MACHINE_CANNOT_HOLD_ACCOUNT"],
-                            ["bob", "NOT_YOUR_ACCOUNT"], ["second", "NOT_YOUR_ACCOUNT"], ["admin", "NOT_YOUR_ACCOUNT"]])
+  for (const [by, code] of /** @type {Array<[string | null, AccountCode]>} */ ([[null, "MACHINE_CANNOT_HOLD_ACCOUNT"], ["class:ai", "MACHINE_CANNOT_HOLD_ACCOUNT"],
+                            ["bob", "NOT_YOUR_ACCOUNT"], ["second", "NOT_YOUR_ACCOUNT"], ["admin", "NOT_YOUR_ACCOUNT"]]))
     assert.deepEqual(shape(w.c.accountReferenceRemove({ member: "ann", by })), refusal(code), String(by));
   assert.deepEqual(shape(w.c.accountReferenceRemove({ member: "dee", by: "dee" })), refusal("ACCOUNT_MEMBER_NOT_ACTIVE"));
   assert.deepEqual(shape(w.c.accountReferenceRemove({ member: "organisation", by: "ann" })), refusal("NOT_YOUR_ACCOUNT"));
@@ -99,21 +116,26 @@ test("R1 R4 (were credentials R22 R25) accountReferenceRemove: the same refusals
     { ok: true, held: false, kind: null, set_at: null, suggestions: false, standing: false, uses: null,
       subscription: { connected: false, since: null, held: false, uses: null } });
   assert.deepEqual(w.c.accountReferenceRemove({ member: "ann", by: "ann" }), { ok: true, removed: false });
-  assert.equal((await w.c.accountReferenceFor({ member: "ann", act: { kind: "ask", member: "ann" } })).reason, "NO_ACCOUNT");
+  const noneFor = await w.c.accountReferenceFor({ member: "ann", act: { kind: "ask", member: "ann" } });
+  assert.equal(noneFor.ok, false);
+  assert.equal(noneFor.reason, "NO_ACCOUNT");
   /* a new reference starts with both switches off */
   await set(w, "ann", "ann");
   const s = w.c.accountReferenceState({ member: "ann", viewer: "ann" });
+  assert.equal(s.ok, true);
   assert.deepEqual([s.held, s.suggestions, s.standing], [true, false, false]);
 });
 
 test("R2 (was credentials R23) the reference, an API key, is sealed under its member: stored only encrypted, no digest, never in any answer, list, log, error or export; its state to the member alone", async () => {
+  /** @type {string[]} */
   const logs = [];
   const orig = { log: console.log, warn: console.warn, error: console.error, info: console.info };
-  for (const k of Object.keys(orig)) console[k] = (...a) => logs.push(a.map(String).join(" "));
+  for (const k of /** @type {const} */ (["log", "warn", "error", "info"])) console[k] = (/** @type {unknown[]} */ ...a) => logs.push(a.map(String).join(" "));
   try {
     const w = await accountWorld();
+    /** @type {unknown[]} */
     const answers = [];
-    const keep = async (p) => { const r = await p; answers.push(r); return r; };
+    const keep = async (/** @type {unknown} */ p) => { const r = await p; answers.push(r); return r; };
     await keep(set(w, "ann", "ann"));
     await keep(set(w, "ann", "bob"));                                   // a refusal
     await keep(w.c.accountReferenceSet({ member: "bob", kind: "apikey", secret: SUB, by: "bob" }));
@@ -127,14 +149,21 @@ test("R2 (was credentials R23) the reference, an API key, is sealed under its me
     for (const viewer of ["bob", "ann", "second"]) await keep(w.c.accountReferenceState({ member: "bob", viewer }));
     for (const id of ["ann", "bob"]) {
       const row = w.row(`SELECT * FROM account_references WHERE member_id=?`, id);
+      assert.ok(row);
       assert.deepEqual(Object.keys(row).sort(), ["explore", "iv", "kind", "member_id", "sealed", "set_at", "standing", "suggestions",
         "use_account", "use_ask", "use_draft", "use_enquire", "use_read", "use_run", "use_transcribe"]);
     }
-    assert.equal(w.row(`SELECT kind FROM account_references WHERE member_id='bob'`).kind, "apikey");
-    assert.equal(w.c.accountReferenceState({ member: "bob", viewer: "member:bob" }).kind, "apikey");
+    const bobRow = w.row(`SELECT kind FROM account_references WHERE member_id='bob'`);
+    assert.ok(bobRow);
+    assert.equal(bobRow.kind, "apikey");
+    const bobState = w.c.accountReferenceState({ member: "bob", viewer: "member:bob" });
+    assert.equal(bobState.ok, true);
+    assert.equal(bobState.kind, "apikey");
     assert.deepEqual(shape(w.c.accountReferenceState({ member: "bob", viewer: "second" })), refusal("NOT_YOUR_ACCOUNT"));
     /* its table is declared never exported, seen by its owner alone (R28, was credentials R30) */
-    const d = w.core.declared.get("account_references").classes;
+    const declared = w.core.declared.get("account_references");
+    assert.ok(declared);
+    const d = declared.classes;
     assert.deepEqual([d.export, d.sight], ["never", "owner"]);
     /* state: the member alone, by either spelling; any other viewer NOT_YOUR_ACCOUNT, writing nothing */
     const mine = w.c.accountReferenceState({ member: "ann", viewer: "member:ann" });
@@ -146,19 +175,23 @@ test("R2 (was credentials R23) the reference, an API key, is sealed under its me
     for (const viewer of ["bob", "second", "admin", "member:admin", "class:admin", "class:ai", "", null, undefined])
       assert.deepEqual(shape(w.c.accountReferenceState({ member: "ann", viewer })), refusal("NOT_YOUR_ACCOUNT"), String(viewer));
     assert.equal(w.snapshot(), before);
-    assert.equal((await w.c.accountReferenceFor({ member: "bob", act: { kind: "ask", member: "bob" } })).secret, SUB);
+    const bobFor = await w.c.accountReferenceFor({ member: "bob", act: { kind: "ask", member: "bob" } });
+    assert.equal(bobFor.ok, true);
+    assert.equal(bobFor.secret, SUB);
     /* sealed UNDER ITS MEMBER: bob's row moved under ann does not open, so no other member's act reaches it */
     w.sql.exec(`UPDATE account_references SET sealed=(SELECT sealed FROM account_references WHERE member_id='bob'),
                 iv=(SELECT iv FROM account_references WHERE member_id='bob') WHERE member_id='ann'`);
-    assert.equal((await w.c.accountReferenceFor({ member: "ann", act: { kind: "ask", member: "ann" } })).reason,
-      "ACCOUNT_SEAL_UNAVAILABLE");
+    const moved = await w.c.accountReferenceFor({ member: "ann", act: { kind: "ask", member: "ann" } });
+    assert.equal(moved.ok, false);
+    assert.equal(moved.reason, "ACCOUNT_SEAL_UNAVAILABLE");
     /* and under the copy's own seal secret: another secret opens nothing */
     const other = aiAccountsOf({ storage: { sql: w.sql } }, { record: w.core, membership: w.m, sealSecret: "another-secret" });
-    assert.equal((await other.accountReferenceFor({ member: "bob", act: { kind: "ask", member: "bob" } })).reason,
-      "ACCOUNT_SEAL_UNAVAILABLE");
+    const otherFor = await other.accountReferenceFor({ member: "bob", act: { kind: "ask", member: "bob" } });
+    assert.equal(otherFor.ok, false);
+    assert.equal(otherFor.reason, "ACCOUNT_SEAL_UNAVAILABLE");
     /* last, so the door's own removal (R38, `by=ann`) takes Ann's reference only after every state read above */
     for (const op of Object.values(w.ops("by=ann&member=ann&viewer=member:ann"))) {
-      try { await keep(op()); } catch (e) { answers.push(String(e && e.stack)); }
+      try { await keep(op()); } catch (e) { answers.push(String(e instanceof Error ? e.stack : e)); }
     }
     /* stored only encrypted: no column of any table carries the secret, nor its SHA-256 */
     const { createHash } = await import("node:crypto");
@@ -198,6 +231,7 @@ test("R3 (was credentials R24) accountReferenceFor unseals a key only for the me
                      { kind: "run", member: "organisation" }, "ask", { kind: "explore", member: "ann" }])
     assert.deepEqual(shape(await w.c.accountReferenceFor({ member: "ann", act })), refusal("NOT_YOUR_ACCOUNT"), JSON.stringify(act));
   const none = await w.c.accountReferenceFor({ member: "bob", act: { kind: "run", member: "bob" } });
+  assert.equal(none.ok, false);
   assert.deepEqual([shape(none), none.member], [refusal("NO_ACCOUNT"), "bob"]);
   assert.match(none.detail, /no Claude account reference of their own/);
   assert.equal(w.snapshot(), before, "it writes nothing");
@@ -221,11 +255,11 @@ test("R4 R14 (were credentials R25 R55) (T41: accountSwitchSet retired into acco
   assert.deepEqual(ACCOUNT_SWITCHES, ["suggestions", "standing"]);
   await set(w, "ann", "ann");
   await set(w, "bob", "bob");
-  const st = (m) => { const s = w.c.accountReferenceState({ member: m, viewer: m }); return [s.suggestions, s.standing]; };
+  const st = (/** @type {string} */ m) => { const s = w.c.accountReferenceState({ member: m, viewer: m }); assert.equal(s.ok, true); return [s.suggestions, s.standing]; };
   assert.deepEqual([st("ann"), st("bob")], [[false, false], [false, false]], "off by default");
   const before = w.snapshot();
-  for (const [by, code] of [[null, "MACHINE_CANNOT_HOLD_ACCOUNT"], ["class:admin", "MACHINE_CANNOT_HOLD_ACCOUNT"],
-                            ["bob", "NOT_YOUR_ACCOUNT"], ["second", "NOT_YOUR_ACCOUNT"], ["admin", "NOT_YOUR_ACCOUNT"]])
+  for (const [by, code] of /** @type {Array<[string | null, AccountCode]>} */ ([[null, "MACHINE_CANNOT_HOLD_ACCOUNT"], ["class:admin", "MACHINE_CANNOT_HOLD_ACCOUNT"],
+                            ["bob", "NOT_YOUR_ACCOUNT"], ["second", "NOT_YOUR_ACCOUNT"], ["admin", "NOT_YOUR_ACCOUNT"]]))
     assert.deepEqual(shape(w.c.accountUsesSet({ owner: "member:ann", switch: "suggestions", on: true, by })), refusal(code), String(by));
   for (const name of [null, "", "Suggestions", "standing; DROP TABLE x", "budget"]) {
     const r = w.c.accountUsesSet({ owner: "member:ann", switch: name, on: true, by: "ann" });
