@@ -21,7 +21,7 @@ import { extractPdfStructure } from "../../bio-plane/src/pdfstructure.mjs";
 import { mergeTier2Text, glyphCount } from "../../bio-plane/src/textchain.mjs";
 
 const { getDocumentProxy, extractText } = await import("unpdf");
-if (typeof Math.sumPrecise !== "function") Math.sumPrecise = (xs) => { let s = 0; for (const x of xs) s += x; return s; };
+if (typeof Math.sumPrecise !== "function") Math.sumPrecise = (/** @type {Iterable<number, unknown, unknown>} */ xs) => { let s = 0; for (const x of xs) s += x; return s; };
 const root = new URL("../../", import.meta.url);
 const SCAN = ["no_text_layer", "image_content_unread", "image_content_undetermined"];
 
@@ -33,10 +33,19 @@ function needsTier2(text) {
   const marks = Array.isArray(text.undetermined) ? text.undetermined : [];
   return !(marks.length && marks.every((m) => m && SCAN.includes(m.reason)));
 }
+/**
+ * A page Tier 2 reports no text layer on, in pdf-reader's `undetermined` shape.
+ * @typedef {{ page: number, reason: string, font: null, codes: string, count: number }} Tier2Mark
+ */
+/** @param {Uint8Array} bytes */
 async function tier2Text(bytes) {
   const { text } = await extractText(await getDocumentProxy(bytes), { mergePages: false });
-  const pages = [], undetermined = [];
+  /** @type {{ page: number, text: string, undetermined: Tier2Mark[] }[]} */
+  const pages = [];
+  /** @type {Tier2Mark[]} */
+  const undetermined = [];
   (Array.isArray(text) ? text : [text]).forEach((t, i) => {
+    /** @type {Tier2Mark[]} */
     const u = (t || "").trim().length ? [] : [{ page: i, reason: "no_text_layer", font: null, codes: "", count: 0 }];
     undetermined.push(...u);
     pages.push({ page: i, text: t || "", undetermined: u });
@@ -47,10 +56,11 @@ async function tier2Text(bytes) {
 
 /* The OCR member, from its committed upload parts (the recipe of ocr-worker/test/memberworker.mjs). */
 let ocr = null;
+/** @param {Uint8Array} bytes */
 async function tier3Text(bytes) {
   if (!ocr) {
     const { Miniflare } = await import("miniflare");
-    const part = (p) => new URL(`ocr-worker/${p}`, root).pathname;
+    const part = (/** @type {string} */ p) => new URL(`ocr-worker/${p}`, root).pathname;
     const mf = new Miniflare({ workers: [{
       name: "ocr-worker", modulesRoot: part(""), compatibilityDate: "2026-07-01", r2Buckets: ["CAPTURES"],
       bindings: { VERSION: "doctypes-r35-capture" },
@@ -63,6 +73,7 @@ async function tier3Text(bytes) {
   }
   const sha = createHash("sha256").update(bytes).digest("hex");
   await ocr.bucket.put(`scratch/captures/${sha}`, bytes);
+  /** @type {{ page: number, text: string }[]} */
   const pages = [];
   for (let p = 0; ; p++) {
     const r = await ocr.worker.fetch("http://ocr-worker/transcribe", { method: "POST", headers: { "content-type": "application/json" },
@@ -70,13 +81,15 @@ async function tier3Text(bytes) {
     const b = await r.json();
     if (!b.ok) break;
     const regions = ((b.pages || [])[0] || b).regions || [];
-    pages.push({ page: p, text: regions.map((x) => x.text).filter((t) => typeof t === "string").join("\n") });
+    pages.push({ page: p, text: regions.map((x) => x.text).filter((/** @type {unknown} */ t) => typeof t === "string").join("\n") });
   }
   return { document: pages.map((p) => p.text).filter((t) => t.length).join("\n"), pages };
 }
 
 const pick = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 const target = process.argv[3] || "policies.json";
+/** @type {object[]} */
+const documents = [];
 const out = {
   note: (target === "policies.json" ? "doctypes R35's 50 public policies" : `doctypes R35's ${pick.length} out-of-sample public policies, none among the 50 of policies.json,`)
       + " of the City of Oakland and its Police Department (Administrative Instructions, "
@@ -86,7 +99,7 @@ const out = {
       + "scan), the ocr-worker member's Tier 3 (tesseract-wasm 0.11.0), each page's line regions joined as the reading pipeline "
       + "joins them. `text` is the reading a type is given (I2's {document, pages}); `sha256` and `bytes` are of the PDF as "
       + "served. Unedited.",
-  documents: [],
+  documents,
 };
 for (const p of pick) {
   const res = await fetch(p.url);
@@ -103,7 +116,7 @@ for (const p of pick) {
     why = "tiers 1 and 2 read no text layer (an image-only scan): each page transcribed by the ocr-worker member "
         + "(tesseract-wasm 0.11.0, tessdata_fast/eng, the committed bundle under miniflare), its line regions joined, no confidence floor";
   }
-  out.documents.push({
+  documents.push({
     id: p.id, family: p.family, name: p.name, source: p.url, fetched: new Date().toISOString(), status: res.status,
     revision: res.headers.get("powerdms-public-document-revisionid"),
     sha256: createHash("sha256").update(bytes).digest("hex"), bytes: bytes.length, pages: t1.pages, tier, tier_why: why,
