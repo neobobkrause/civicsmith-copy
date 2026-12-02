@@ -275,7 +275,7 @@ export { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
  */
 /** R63: one module's figures, by name: a count each, or nothing for one it could not read. @typedef {{readonly [figure: string]: number | null | undefined}} CountsAnswer */
 /** R63: a module's figures, asked once per answer; the caller's sight passed on unread. @typedef {(hid: Hid | null) => CountsAnswer | Thenable | null | undefined} CountsSource */
-/** R64, R65: one of the instance's figures, as its source answers it: a count, or null when it could not be read. @typedef {number | null} Figure */
+/** R64, R65: one of the instance's figures, as its source answers it and `stats` passes it on whole: a count, null when it could not be read, or a yes or no a source states (`textIndexOk`). @typedef {number | boolean | null} Figure */
 /** R64, R65: the instance's figures by name, as the source answers them. @typedef {{[figure: string]: Figure}} Figures */
 /** R65: the one source of the instance's figures. @typedef {(args: {viewer: string | null | undefined, proof: boolean}) => Figures | Thenable | null | undefined} FiguresSource */
 /** R18, R20: a finding the check catalogue, a grammar or an audit check raised on a bundle. @typedef {{check: string, severity: string, message: string, code?: string, translation?: string}} AuditFinding */

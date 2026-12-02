@@ -2679,7 +2679,7 @@ test("R74 R64 R72: in purge's proof, through a stats source spreading R63's figu
   const whole = expectedFigures(s, new Set());
   const r = recordCoreOps(rc, opsUrl("purge", { bundleId: "INFO-2026-0001-a" }), null).purge();
   assert.deepEqual(asked.slice(-2), [[undefined, true], [undefined, true]], "the proof is asked whole, before and after");
-  /** @param {{[figure: string]: number | null}} o */
+  /** @param {{[figure: string]: number | boolean | null}} o */
   const pick = (o) => Object.fromEntries(RecordCore.COUNT_KEYS.map((k) => [k, o[k]]));
   assert.deepEqual(pick(r.before), whole, "before: whole, the hidden project's rows included");
   assert.deepEqual(pick(r.after), expectedFigures(s, new Set()));

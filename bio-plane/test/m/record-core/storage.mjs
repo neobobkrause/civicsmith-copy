@@ -162,6 +162,7 @@ export function storage({ schema = true, file = ":memory:", db: over = null } = 
  * @property {(key: string) => Promise<{key: string, size: number | undefined} | null>} head
  * @property {(key: string) => Promise<{key: string, bytes: EvidenceBytes, arrayBuffer: () => Promise<ArrayBuffer>} | null>} get
  * @property {(key: string, bytes: EvidenceBytes, options?: PutOptions) => Promise<{key: string}>} put
+ * @property {never} [createMultipartUpload] a plain bucket has no multipart upload (R87 asks `multipartBucket`)
  */
 
 /* What `.length` reads of bytes the bucket holds: a string's or a typed array's; an ArrayBuffer, a DataView or a stream
