@@ -115,16 +115,111 @@ import { parse as acornParse, tokenizer as acornTokenizer, tokTypes as acornType
    statement of the rule. */
 import { readGitProvenance, reportProvenance, repoPath } from "./provenance.mjs";
 import { parseJsonc } from "./jsonc.mjs";   /* R11: the module's one reader */
+/** @import { Metafile, Plugin, BuildOptions } from "esbuild" */
+/** @import { Classified, Discovered } from "./provenance.mjs" */
 
-export const REPO_ROOT = resolve(join(dirname(fileURLToPath(import.meta.url)), "..", ".."));
+/** A JSON object's members, each of no stated kind. @typedef {{[key: string]: unknown}} Block */
+/**
+ * A member's `bundle` block: how its artifact is built, member-relative.
+ * @typedef {Object} BundleBlock
+ * @property {string} entry
+ * @property {string} outfile
+ * @property {string} manifest
+ * @property {string[]} [external]
+ * @property {unknown} [assets] the upload parts, read by `assetsOf`
+ * @property {unknown} [ascii] a boolean overrides R2's rule
+ */
+/**
+ * A member's `fleet-member.json`, as this module reads it.
+ * @typedef {{name?: string, entry?: string, bundle?: BundleBlock, kind?: unknown, image?: unknown, containers?: unknown,
+ *   class_name?: unknown, max_instances?: unknown, bind?: unknown, build?: unknown, [key: string]: unknown}} FleetMarker
+ */
+/** One class of a `containers` list: an object with an image block. @typedef {{image: Block, [key: string]: unknown}} ClassMarker */
+/**
+ * A fleet member (or the plane, or another descriptor handed to `buildMember`): where it is and how it is built.
+ * @typedef {Object} FleetMember
+ * @property {string} dir its directory under the repository root
+ * @property {string} name
+ * @property {string} abs its directory, absolute
+ * @property {string | null} [entry]
+ * @property {BundleBlock | null} [bundle]
+ * @property {string} [kind] `worker` or `container`
+ * @property {Block | null} [image]
+ * @property {Array<{class_name: unknown, image: Block}>} [containers]
+ * @property {FleetMarker} [marker] the marker it was discovered by
+ * @property {boolean} [wholeWordTable] R38: it carries the whole word table
+ */
+/** A member with a `bundle` block. @typedef {FleetMember & {bundle: BundleBlock}} BundledMember */
+
+/** The message of a caught error. @param {unknown} e @returns {string | undefined} */
+const messageOf = (e) => (e instanceof Error ? e.message : undefined);
+/** The system code of a caught error (`ENOENT`). @param {unknown} e @returns {unknown} */
+const codeOf = (e) => (e instanceof Error && "code" in e ? e.code : undefined);
+/** The items of a list, each of no stated kind, or null for anything else.
+ *  @param {unknown} x @returns {unknown[] | null} */
+const listOf = (x) => (Array.isArray(x) ? x : null);
+/** `x && x[key]` for a value of no stated kind: the member of an object, nothing for any other true value, and `x`
+ *  itself when it is false. @param {unknown} x @param {string} key @returns {unknown} */
+const andMember = (x, key) => (x && typeof x === "object" ? /** @type {Block} reads a member of this module's own reading */ (x)[key] : x ? undefined : x);
+
+/** @typedef {{missing: string, reference?: undefined} | {reference: string, missing?: undefined}} ImageReference */
+/** @typedef {{name: string, version: string}} Package */
+/** @typedef {{packages: Package[], unread?: undefined} | {unread: string, packages?: undefined}} PackageList */
+/** @typedef {{ecosystem: string, packages: Package[], unread?: undefined} | {unread: string, ecosystem?: undefined, packages?: undefined}} ImagePackages */
+/** One container class as a marker states it. @typedef {{class_name: unknown, image: unknown, max_instances: unknown, bind: unknown, instance_type?: unknown}} ContainerClass */
+/** @typedef {{classes: ContainerClass[], multi: boolean, conflict?: string | null}} ContainerClasses */
+/** @typedef {{types: Map<string, unknown>, unread?: undefined} | {unread: string, types?: undefined}} InstanceTypes */
+/** One member a class binds into. @typedef {{member: string, binding: string}} BindEntry */
+/**
+ * A `Container` part: what the installer needs to create the application and bind its class.
+ * @typedef {{class_name: string, image: string, scheduling_policy: "default", max_instances: number, instance_type?: unknown,
+ *   bind: BindEntry[], packages?: Package[]}} ContainerDescriptor
+ */
+/** @typedef {{descriptor: ContainerDescriptor, bytes: Buffer, missing?: undefined} | {missing: string[], descriptor?: undefined, bytes?: undefined}} DescriptorResult */
+/** @typedef {{path: string, class_name: string, descriptor: ContainerDescriptor, bytes: Buffer}} ContainerPart */
+/** @typedef {{sources: string[], unread?: undefined} | {unread: string, sources?: undefined}} CopiedSources */
+/** @typedef {{sha256: string, unread?: undefined} | {unread: string, sha256?: undefined}} SourceHash */
+/** @typedef {{class_name: string, state: "unread" | "unrecorded" | "stale" | "current", why: string | null}} ImageState */
+/** @typedef {{class_name: string, text: string}} ImageFinding */
+/** @typedef {{files: string[], refused?: undefined, message?: undefined} | {refused: string, message: string, files?: undefined}} DigestRecord */
+/** @typedef {{name: string, class_name: string}} ObjectBinding */
+/** @typedef {{tag: string, classes: string[]}} Migration */
+/** @typedef {{bindings: ObjectBinding[], migrations: Migration[]}} OwnObjects */
+/** @typedef {{binding: string, bucket: string}} BucketRole */
+/** @typedef {{r2_buckets: BucketRole[], crons: string[], durable_objects?: OwnObjects}} WorkerDescriptor */
+/** What a build's metafile says of one output. @typedef {{exports?: unknown, imports?: Array<{path: string, kind: string, external?: boolean}>}} OutputMeta */
+/** @typedef {{part: {descriptor: WorkerDescriptor, bytes: Buffer} | null, missing?: undefined} | {missing: string[], part?: undefined}} WorkerPart */
+/** One unit of a release: its name, its parsed `wrangler.jsonc` (null: none) and the names its bundle exports. @typedef {{name: string, config: unknown, exports: Iterable<unknown>}} BindingUnit */
+/** @typedef {{member: string, binding: unknown, name: unknown, text: string}} BindingFinding */
+/** @typedef {{name: string, reason: string}} Unchecked */
+/**
+ * R38: the word rows a build keeps: a trimmed table, or the whole table kept for the sites named.
+ * @typedef {{rows: number, total: number, text: string, sha256: string, sites?: undefined}
+ *   | {rows: "all", total: number, sites: string[], text: null, sha256: null}} KeptWords
+ */
+/**
+ * One build of a member, never written unless asked.
+ * @typedef {{bytes: Buffer, sha256: string, inputs: Array<{path: string, bytes: number}>, metafile: Metafile, words: KeptWords | null}} Built
+ */
+/**
+ * @typedef {{parts: ContainerPart[], missing?: undefined, class?: undefined, unread?: undefined}
+ *   | {missing: string[], class?: string, parts?: undefined, unread?: undefined}
+ *   | {unread: string, parts?: undefined, missing?: undefined, class?: undefined}} ContainerParts
+ */
+
+/** @type {string} */
+export const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 /* The recipe every member shares. A member's `fleet-member.json` may override
    `entry`, `outfile`, `manifest` and `external`; it may NOT override `format` or
    `platform`, because those two are what make the output a Worker module and a
    member that needed a different answer would not be a fleet member. */
+/** @type {Readonly<{format: "esm", platform: "neutral"}>} */
 export const RECIPE = Object.freeze({ format: "esm", platform: "neutral" });
+/** @type {readonly string[]} */
 export const DEFAULT_EXTERNAL = Object.freeze(["cloudflare:workers", "node:*"]);
 
+/** @type {(buf: string | Uint8Array) => string} */
 export const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
 
 /* The remedy every staleness finding names (N31): the one command that rebuilds
@@ -158,15 +253,22 @@ const REBUILD = "Run `node bio-plane/scripts/bundles.mjs` from the repository ro
    the one top-level `image`; `max_instances` and `bind` not stated on a class are read from the member's top level
    (the marker stating them once for every class), and are never defaulted. A `containers` list whose every entry has
    an `image` block is that member's "image block" for R24. */
+/** @param {unknown} x @returns {x is Block} */
 const isBlock = (x) => !!x && typeof x === "object" && !Array.isArray(x);
-const classList = (meta) =>
-  (Array.isArray(meta.containers) && meta.containers.length && meta.containers.every((c) => isBlock(c) && isBlock(c.image))
-    ? meta.containers : null);
+/** @param {unknown} c @returns {c is ClassMarker} */
+const isClassMarker = (c) => isBlock(c) && isBlock(c.image);
+/** @param {Block} meta @returns {ClassMarker[] | null} */
+const classList = (meta) => {
+  const list = listOf(meta.containers);
+  return list && list.length && list.every(isClassMarker) ? list : null;
+};
 
 /** R24 read off a marker itself (what `deploy-fleet.mjs` holds): `kind: "container"` and an image block, the top-level
  *  one or a `containers` list whose every entry has one. */
+/** @type {(meta: unknown) => boolean} */
 export const markerIsContainer = (meta) => isBlock(meta) && meta.kind === "container" && (isBlock(meta.image) || !!classList(meta));
 
+/** @param {FleetMember | null | undefined} member @returns {boolean} */
 export function isContainer(member) {
   return !!member && member.kind === "container"
     && (isBlock(member.image) || (Array.isArray(member.containers) && member.containers.length > 0));
@@ -174,41 +276,42 @@ export function isContainer(member) {
 
 /** Does the bundle guard (R6, R7, R21, R22) cover this member? Every member but a
  *  container member with no Worker bundle (R24). */
+/** @type {(member: FleetMember) => boolean} */
 export const isGuarded = (member) => !isContainer(member) || !!member.bundle;
 
+/** @param {string} [repoRoot] @returns {FleetMember[]} */
 export function discoverMembers(repoRoot = REPO_ROOT) {
+  /** @type {FleetMember[]} */
   const out = [];
   for (const dir of readdirSync(repoRoot).filter((d) => !d.startsWith("."))) {
     const marker = join(repoRoot, dir, "fleet-member.json");
+    /** @type {string} */
     let text;
     try { text = readFileSync(marker, "utf8"); }
     catch (e) {
-      if (e.code === "ENOENT" || e.code === "ENOTDIR") continue;   /* not a member */
+      if (codeOf(e) === "ENOENT" || codeOf(e) === "ENOTDIR") continue;   /* not a member */
       throw e;
     }
     /* A marker that does not parse is an error, never a member that silently
        stops being guarded. */
+    /** @type {FleetMarker} */
     let meta;
-    try { meta = JSON.parse(text); }
-    catch (e) { throw new Error(`fleet member marker ${marker} is not valid JSON: ${e.message}`); }
+    try { meta = /** @type {FleetMarker} reads the member's marker */ (JSON.parse(text)); }
+    catch (e) { throw new Error(`fleet member marker ${marker} is not valid JSON: ${messageOf(e)}`); }
     const container = meta.kind === "container";
     const image = container && isBlock(meta.image) ? meta.image : null;
     const classes = container ? classList(meta) : null;
-    out.push({
-      dir,
-      name: meta.name || dir,
-      abs: join(repoRoot, dir),
-      entry: meta.entry || (meta.bundle && meta.bundle.entry) || null,
-      bundle: meta.bundle || null,
-      kind: typeof meta.kind === "string" && meta.kind ? meta.kind : "worker",
-      image,
-      /* R24: a member with several classes is listed with each class's name and image. */
-      ...(classes ? { containers: classes.map((c) => ({ class_name: c.class_name ?? null, image: c.image })) } : {}),
-      marker: meta,
-    });
+    const name = meta.name || dir, abs = join(repoRoot, dir);
+    const entry = meta.entry || (meta.bundle && meta.bundle.entry) || null, bundle = meta.bundle || null;
+    const kind = typeof meta.kind === "string" && meta.kind ? meta.kind : "worker";
+    /* R24: a member with several classes is listed with each class's name and image. */
+    if (classes) out.push({ dir, name, abs, entry, bundle, kind, image,
+      containers: classes.map((c) => ({ class_name: c.class_name ?? null, image: c.image })), marker: meta });
+    else out.push({ dir, name, abs, entry, bundle, kind, image, marker: meta });
   }
   /* Code-point order, then the directory: the same list on every machine and
      locale, whatever order the file system walks in. */
+  /** @param {string} a @param {string} b */
   const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   return out.sort((a, b) => cmp(a.name, b.name) || cmp(a.dir, b.dir));
 }
@@ -234,6 +337,7 @@ export function discoverMembers(repoRoot = REPO_ROOT) {
  * the same file `wrangler.jsonc`'s `main` names, so the bundle and a wrangler
  * deploy start from one module (T20, K846). */
 const PLANE_ENTRY = "src/plane/index.mjs";
+/** @param {string} [repoRoot] @returns {BundledMember} */
 export function planeMember(repoRoot = REPO_ROOT) {
   return {
     dir: "bio-plane",
@@ -266,12 +370,15 @@ const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 /** `<repository>@sha256:<64 hex>` from a container member's `image` block, or
  *  `{missing}` naming the first field that does not say it. Shared by the release
  *  (R25) and the deploy (R26), so the two cannot name the image differently. */
+/** @param {unknown} image @returns {ImageReference} */
 export function imageReference(image) {
   if (!image || typeof image !== "object") return { missing: "image" };
-  if (typeof image.repository !== "string" || !REPOSITORY.test(image.repository) || image.repository.includes("@"))
+  const repository = andMember(image, "repository");
+  if (typeof repository !== "string" || !REPOSITORY.test(repository) || repository.includes("@"))
     return { missing: "image.repository" };
-  if (typeof image.digest !== "string" || !DIGEST.test(image.digest)) return { missing: "image.digest" };
-  return { reference: `${image.repository}@${image.digest}` };
+  const digest = andMember(image, "digest");
+  if (typeof digest !== "string" || !DIGEST.test(digest)) return { missing: "image.digest" };
+  return { reference: `${repository}@${digest}` };
 }
 
 /* ---- THE NPM PACKAGES A LOCKFILE INSTALLS (bundler R27, R28 (a); F20, F21) ----
@@ -282,33 +389,42 @@ export function imageReference(image) {
  * second entry). The name is the entry's own `name` where npm records one (an
  * alias), else the path's last package segment. A lockfile that is not npm 7+'s
  * shape (no `packages` map) is unread, never an empty list. */
+/** @param {string} key @returns {string} */
 const packageOfPath = (key) => {
-  const seg = key.split("node_modules/").pop().split("/");
-  return seg[0].startsWith("@") ? `${seg[0]}/${seg[1]}` : seg[0];
+  const seg = String(key.split("node_modules/").pop()).split("/");
+  const [first = "", second] = seg;
+  return first.startsWith("@") ? `${first}/${second}` : first;
 };
+/** @param {Package} a @param {Package} b */
 const byNameVersion = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.version < b.version ? -1 : a.version > b.version ? 1 : 0);
 
 /** `{packages: [{name, version}]}` sorted by name then version, or `{unread}` naming the file, or the package
  *  with no version. Never throws. */
+/** @param {string} lockPath @param {string} [label] @returns {PackageList} */
 export function npmProductionPackages(lockPath, label = lockPath) {
+  /** @type {unknown} */
   let lock;
   try { lock = JSON.parse(readFileSync(lockPath, "utf8")); }
-  catch (e) { return { unread: `${label} ${e.code === "ENOENT" ? "is missing" : "does not parse"}` }; }
-  if (!lock || typeof lock.packages !== "object" || lock.packages === null || Array.isArray(lock.packages))
+  catch (e) { return { unread: `${label} ${codeOf(e) === "ENOENT" ? "is missing" : "does not parse"}` }; }
+  const map = andMember(lock, "packages");
+  if (!isBlock(map))
     return { unread: `${label} does not parse: it has no \`packages\` map (npm 7 or later writes one)` };
+  /** @type {Package[]} */
   const packages = [];
-  for (const [key, entry] of Object.entries(lock.packages)) {
-    if (!key.includes("node_modules/") || !entry || typeof entry !== "object" || entry.dev === true) continue;
-    const name = typeof entry.name === "string" && entry.name ? entry.name : packageOfPath(key);
-    if (typeof entry.version !== "string" || !entry.version)
+  for (const [key, entry] of Object.entries(map)) {
+    if (!key.includes("node_modules/") || !entry || typeof entry !== "object" || andMember(entry, "dev") === true) continue;
+    const named = andMember(entry, "name"), version = andMember(entry, "version");
+    const name = typeof named === "string" && named ? named : packageOfPath(key);
+    if (typeof version !== "string" || !version)
       return { unread: `${label} names the installed package ${name} (${key}) without a version` };
-    packages.push({ name, version: entry.version });
+    packages.push({ name, version });
   }
   return { packages: packages.sort(byNameVersion) };
 }
 
 /** R27: a container member's image packages, from its own `package-lock.json` (the file its image's `npm ci
  *  --omit=dev` installs from). */
+/** @type {(member: FleetMember) => PackageList} */
 export const containerPackages = (member) =>
   npmProductionPackages(join(member.abs, "package-lock.json"), `${member.dir}/package-lock.json`);
 
@@ -329,34 +445,44 @@ const STATEMENT_ECOSYSTEM = /^[A-Za-z][A-Za-z0-9.+:_ -]*$/;
 
 /** `{ecosystem, packages: [{name, version}]}` sorted by name then version, or `{unread}` naming the file, the package
  *  or the digest. Never throws. */
+/** @param {string} path @param {string} label @param {string | null | undefined} baseDigest @returns {ImagePackages} */
 export function statementPackages(path, label, baseDigest) {
+  /** @type {unknown} */
   let st;
   try { st = JSON.parse(readFileSync(path, "utf8")); }
-  catch (e) { return { unread: `${label} ${e.code === "ENOENT" ? "is missing" : "does not parse"}` }; }
+  catch (e) { return { unread: `${label} ${codeOf(e) === "ENOENT" ? "is missing" : "does not parse"}` }; }
   if (!isBlock(st)) return { unread: `${label} does not parse: it is not a JSON object` };
-  if (typeof st.ecosystem !== "string" || !STATEMENT_ECOSYSTEM.test(st.ecosystem))
+  const ecosystem = st.ecosystem;
+  if (typeof ecosystem !== "string" || !STATEMENT_ECOSYSTEM.test(ecosystem))
     return { unread: `${label} does not parse: it names no ecosystem` };
-  if (!Array.isArray(st.packages)) return { unread: `${label} does not parse: it has no \`packages\` list` };
-  const digest = isBlock(st.base) ? st.base.digest : undefined;
+  const list = listOf(st.packages);
+  if (!list) return { unread: `${label} does not parse: it has no \`packages\` list` };
+  const base = st.base;
+  const digest = isBlock(base) ? base.digest : undefined;
   if (typeof digest !== "string" || !DIGEST.test(digest))
     return { unread: `${label} names no base image digest (\`base.digest\`, sha256:<64 hex>)` };
   if (digest !== baseDigest)
     return { unread: `${label} was taken against the base ${digest}, not the base the marker pins (${baseDigest ?? "none"})` };
+  /** @type {Package[]} */
   const packages = [];
-  for (const p of st.packages) {
-    const name = isBlock(p) && typeof p.name === "string" && p.name ? p.name : null;
+  for (const p of list) {
+    const named = isBlock(p) ? p.name : undefined;
+    const name = typeof named === "string" && named ? named : null;
     if (!name) return { unread: `${label} names a package with no name: ${JSON.stringify(p)}` };
-    if (typeof p.version !== "string" || !p.version) return { unread: `${label} names the package ${name} without a version` };
-    packages.push({ name, version: p.version });
+    const version = andMember(p, "version");
+    if (typeof version !== "string" || !version) return { unread: `${label} names the package ${name} without a version` };
+    packages.push({ name, version });
   }
-  return { ecosystem: st.ecosystem, packages: packages.sort(byNameVersion) };
+  return { ecosystem, packages: packages.sort(byNameVersion) };
 }
 
 /** A container member's classes, each as the part describes it: one entry per class, `{class_name, image,
  *  max_instances, bind}` with `max_instances` and `bind` taken from the class, else from the member's top level.
  *  One class (the top-level `image` form, or a `containers` list of one) or several. `multi` is true only for more
  *  than one. `conflict` names a marker that states both forms. */
+/** @param {FleetMember | null | undefined} member @returns {ContainerClasses} */
 export function containerClasses(member) {
+  /** @type {FleetMarker} */
   const meta = (member && member.marker) || {};
   const list = classList(meta);
   if (!list) return { classes: [{ class_name: meta.class_name, image: meta.image, max_instances: meta.max_instances, bind: meta.bind }], multi: false };
@@ -371,61 +497,86 @@ export function containerClasses(member) {
 
 /** R27: one class's image packages, `{ecosystem, packages}` or `{unread}`: its package statement where the class names
  *  one, else the member's npm lockfile. */
+/** @param {FleetMember} member @param {ContainerClass} cls @returns {ImagePackages} */
 export function classPackages(member, cls) {
-  const img = isBlock(cls && cls.image) ? cls.image : {};
-  if (img.packages === undefined) {
+  const image = andMember(cls, "image");
+  /** @type {Block} */
+  const img = isBlock(image) ? image : {};
+  const statement = img.packages;
+  if (statement === undefined) {
     const r = containerPackages(member);
-    return r.unread ? r : { ecosystem: "npm", packages: r.packages };
+    if (r.packages === undefined) return { unread: r.unread };
+    return { ecosystem: "npm", packages: r.packages };
   }
-  if (typeof img.packages !== "string" || !img.packages || img.packages.startsWith("/") || img.packages.split("/").includes(".."))
+  if (typeof statement !== "string" || !statement || statement.startsWith("/") || statement.split("/").includes(".."))
     return { unread: `${member.dir}/fleet-member.json names no package statement for ${cls.class_name} as a member-relative path` };
-  const base = isBlock(img.base) && typeof img.base.digest === "string" ? img.base.digest : null;
-  return statementPackages(join(member.abs, img.packages), `${member.dir}/${img.packages}`, base);
+  const pinned = img.base;
+  const baseDigest = isBlock(pinned) ? pinned.digest : undefined;
+  const base = typeof baseDigest === "string" ? baseDigest : null;
+  return statementPackages(join(member.abs, statement), `${member.dir}/${statement}`, base);
 }
 
 /** R33: each class's `instance_type` as the member's own `wrangler.jsonc` `containers` block states it (a size name, or
  *  the platform's custom size block), keyed by `class_name`: `{types: Map}`, or `{unread}` naming the file when it does
  *  not parse. A member with no configuration, or a class the block does not list or lists with no `instance_type`, has
  *  none to carry: the field is left out and the platform's default applies, never a guessed size. */
+/** @param {FleetMember} member @returns {InstanceTypes} */
 export function containerInstanceTypes(member) {
-  const types = new Map();
+  /** @type {Map<string, unknown>} */
+  const types = new Map([]);
+  /** @type {string} */
   let text;
   try { text = readFileSync(join(member.abs, "wrangler.jsonc"), "utf8"); }
-  catch (e) { return e.code === "ENOENT" ? { types } : { unread: `${member.dir}/wrangler.jsonc cannot be read` }; }
+  catch (e) {
+    if (codeOf(e) === "ENOENT") return { types };
+    return { unread: `${member.dir}/wrangler.jsonc cannot be read` };
+  }
+  /** @type {unknown} */
   let cfg;
-  try { cfg = parseJsonc(text, `${member.dir}/wrangler.jsonc`); } catch (e) { return { unread: `${member.dir}/wrangler.jsonc does not parse` }; }
-  for (const c of isBlock(cfg) && Array.isArray(cfg.containers) ? cfg.containers : [])
+  try { cfg = parseJsonc(text, `${member.dir}/wrangler.jsonc`); } catch { return { unread: `${member.dir}/wrangler.jsonc does not parse` }; }
+  for (const c of (isBlock(cfg) && listOf(cfg.containers)) || [])
     if (isBlock(c) && typeof c.class_name === "string" && c.instance_type !== undefined) types.set(c.class_name, c.instance_type);
   return { types };
 }
 
+/** @param {unknown} t */
 const validInstanceType = (t) => (typeof t === "string" && t.trim() !== "") || (isBlock(t) && Object.keys(t).length > 0);
 
 /** One class's descriptor, or the fields it lacks. `cls.instance_type`, where the configuration states one (R33), is
  *  written after `max_instances`. */
+/** @param {ContainerClass} cls @param {readonly string[]} memberNames @param {Package[] | null} packages
+ *  @returns {DescriptorResult} */
 function classDescriptor(cls, memberNames, packages) {
+  /** @type {string[]} */
   const missing = [];
   const img = imageReference(cls.image);
   if (img.missing) missing.push(img.missing);
-  const policy = cls.image && cls.image.schedulingPolicy;
+  const policy = andMember(cls.image, "schedulingPolicy");
   if (policy !== undefined && policy !== "default") missing.push("image.schedulingPolicy");
-  if (typeof cls.class_name !== "string" || !IDENTIFIER.test(cls.class_name)) missing.push("class_name");
-  if (!Number.isInteger(cls.max_instances) || cls.max_instances < 1) missing.push("max_instances");
-  const bindOk = Array.isArray(cls.bind) && cls.bind.length > 0 && cls.bind.every((b) =>
-    b && typeof b === "object" && typeof b.member === "string" && memberNames.includes(b.member)
-    && typeof b.binding === "string" && IDENTIFIER.test(b.binding));
-  if (!bindOk) missing.push("bind");
-  if (cls.instance_type !== undefined && !validInstanceType(cls.instance_type)) missing.push("instance_type");
-  if (missing.length) return { missing };
-  const descriptor = {
-    class_name: cls.class_name,
-    image: img.reference,
-    scheduling_policy: "default",
-    max_instances: cls.max_instances,
-    ...(cls.instance_type !== undefined ? { instance_type: cls.instance_type } : {}),
-    bind: cls.bind.map((b) => ({ member: b.member, binding: b.binding })),
-    ...(packages ? { packages: packages.map((p) => ({ name: p.name, version: p.version })) } : {}),
-  };
+  const className = typeof cls.class_name === "string" && IDENTIFIER.test(cls.class_name) ? cls.class_name : null;
+  if (className === null) missing.push("class_name");
+  const maxInstances = typeof cls.max_instances === "number" && Number.isInteger(cls.max_instances) && cls.max_instances >= 1 ? cls.max_instances : null;
+  if (maxInstances === null) missing.push("max_instances");
+  /** @param {unknown} b @returns {b is BindEntry} */
+  const isBind = (b) => isBlock(b) && typeof b.member === "string" && memberNames.includes(b.member)
+    && typeof b.binding === "string" && IDENTIFIER.test(b.binding);
+  const list = listOf(cls.bind);
+  const binds = list && list.length > 0 && list.every(isBind) ? list : null;
+  if (!binds) missing.push("bind");
+  const instanceType = cls.instance_type;
+  if (instanceType !== undefined && !validInstanceType(instanceType)) missing.push("instance_type");
+  if (missing.length || className === null || maxInstances === null || !binds || img.reference === undefined) return { missing };
+  const bind = binds.map((b) => ({ member: b.member, binding: b.binding }));
+  const listed = packages ? packages.map((p) => ({ name: p.name, version: p.version })) : null;
+  /** @type {ContainerDescriptor} */
+  let descriptor;
+  if (instanceType !== undefined && listed)
+    descriptor = { class_name: className, image: img.reference, scheduling_policy: "default", max_instances: maxInstances, instance_type: instanceType, bind, packages: listed };
+  else if (instanceType !== undefined)
+    descriptor = { class_name: className, image: img.reference, scheduling_policy: "default", max_instances: maxInstances, instance_type: instanceType, bind };
+  else if (listed)
+    descriptor = { class_name: className, image: img.reference, scheduling_policy: "default", max_instances: maxInstances, bind, packages: listed };
+  else descriptor = { class_name: className, image: img.reference, scheduling_policy: "default", max_instances: maxInstances, bind };
   return { descriptor, bytes: Buffer.from(JSON.stringify(descriptor, null, 2) + "\n") };
 }
 
@@ -433,7 +584,10 @@ function classDescriptor(cls, memberNames, packages) {
  *  `{missing: [field, …]}` naming every field the marker does not state in the form the part needs. `memberNames`
  *  are the fleet's members, which `bind` must name. `packages`, where given, is R27's list, written as the part's
  *  last field; the others are unchanged by it. */
+/** @param {FleetMember | null | undefined} member @param {readonly string[]} [memberNames]
+ *  @param {{packages?: Package[] | null}} [options] @returns {DescriptorResult} */
 export function containerDescriptor(member, memberNames = [], { packages = null } = {}) {
+  /** @type {FleetMarker} */
   const meta = (member && member.marker) || {};
   const d = classDescriptor({ class_name: meta.class_name, image: meta.image, max_instances: meta.max_instances, bind: meta.bind },
     memberNames, packages);
@@ -446,6 +600,8 @@ export function containerDescriptor(member, memberNames = [], { packages = null 
  *  `container/<class_name>.json`. Refusals, in the order the release checks them: `{missing: [field, …], class?}`
  *  (R25, the class named when there are several), then `{unread}` (R27). Each class's packages are `classPackages`';
  *  `packages: false` leaves them out. */
+/** @param {FleetMember | null | undefined} member @param {readonly string[]} [memberNames]
+ *  @param {{packages?: boolean}} [options] @returns {ContainerParts} */
 export function containerParts(member, memberNames = [], { packages = true } = {}) {
   const found = containerClasses(member);
   const { multi, conflict } = found;
@@ -454,25 +610,37 @@ export function containerParts(member, memberNames = [], { packages = true } = {
   /* R33: each class's own size from the member's configuration. A configuration that does not parse is unread, named
      as a field the descriptor needs, never a size left out in silence. */
   const sizes = containerInstanceTypes(member);
-  if (sizes.unread) return { missing: [`instance_type (${sizes.unread})`] };
-  const classes = found.classes.map((c) => (sizes.types.has(c.class_name) ? { ...c, instance_type: sizes.types.get(c.class_name) } : c));
+  const types = sizes.types;
+  if (types === undefined) return { missing: [`instance_type (${sizes.unread})`] };
+  /** @type {ContainerClass[]} */
+  const classes = found.classes.map((c) => (typeof c.class_name === "string" && types.has(c.class_name) ? { ...c, instance_type: types.get(c.class_name) } : c));
+  /** @type {Set<unknown>} */
   const seen = new Set();
+  /** @type {Array<{cls: ContainerClass, className: string}>} */
+  const named = [];
   for (const cls of classes) {
     const d = classDescriptor(cls, memberNames, null);
-    if (d.missing) return multi ? { missing: d.missing, class: typeof cls.class_name === "string" && cls.class_name ? cls.class_name : "(unnamed)" } : { missing: d.missing };
-    if (seen.has(cls.class_name)) return { missing: ["class_name"], class: cls.class_name };
+    if (d.missing) {
+      if (multi) return { missing: d.missing, class: typeof cls.class_name === "string" && cls.class_name ? cls.class_name : "(unnamed)" };
+      return { missing: d.missing };
+    }
+    if (seen.has(cls.class_name)) return { missing: ["class_name"], class: d.descriptor.class_name };
     seen.add(cls.class_name);
+    named.push({ cls, className: d.descriptor.class_name });
   }
+  /** @type {ContainerPart[]} */
   const parts = [];
-  for (const cls of classes) {
+  for (const { cls, className } of named) {
+    /** @type {Package[] | null} */
     let pk = null;
     if (packages) {
       const r = classPackages(member, cls);
-      if (r.unread) return { unread: r.unread };
+      if (r.packages === undefined) return { unread: r.unread };
       pk = r.packages;
     }
     const d = classDescriptor(cls, memberNames, pk);
-    parts.push({ path: multi ? `container/${cls.class_name}.json` : "container.json", class_name: cls.class_name,
+    if (d.missing) return { missing: d.missing };   /* the same class passed above, so this is never reached */
+    parts.push({ path: multi ? `container/${className}.json` : "container.json", class_name: className,
       descriptor: d.descriptor, bytes: d.bytes });
   }
   return { parts };
@@ -492,33 +660,38 @@ export function containerParts(member, memberNames = [], { packages = true } = {
 export const SOURCE_FIELD = "source_sha256";
 const HEX64 = /^[0-9a-f]{64}$/;
 
+/** @param {string} dockerfile @returns {CopiedSources} */
 const copiedSources = (dockerfile) => {
+  /** @type {string[]} */
   const out = [];
   const logical = dockerfile.replace(/\\\r?\n/g, " ").split(/\r?\n/);
   for (const line of logical) {
     const m = /^\s*(?:COPY|ADD)\s+(.*)$/i.exec(line);
     if (!m) continue;
-    let rest = m[1].trim(), fromStage = false;
+    let rest = (m[1] ?? "").trim(), fromStage = false;
     while (rest.startsWith("--")) {
       const flag = /^(--\S+)\s*(.*)$/.exec(rest);
       if (!flag) break;
-      if (/^--from=/i.test(flag[1])) fromStage = true;
-      rest = flag[2];
+      if (/^--from=/i.test(flag[1] ?? "")) fromStage = true;
+      rest = flag[2] ?? "";
     }
     if (fromStage) continue;
+    /** @type {unknown} */
     let args;
     if (rest.startsWith("[")) { try { args = JSON.parse(rest); } catch { return { unread: `a COPY or ADD line it cannot read: ${line.trim()}` }; } }
     else args = rest.split(/\s+/).filter(Boolean);
-    if (!Array.isArray(args) || args.length < 2 || !args.every((a) => typeof a === "string"))
+    const list = listOf(args);
+    if (!list || list.length < 2 || !list.every((a) => typeof a === "string"))
       return { unread: `a COPY or ADD line it cannot read: ${line.trim()}` };
-    out.push(...args.slice(0, -1));
+    out.push(...list.slice(0, -1).map(String));
   }
   return { sources: out };
 };
 
+/** @param {string} abs @param {string} rel @param {string[]} acc @returns {boolean} */
 const filesUnder = (abs, rel, acc) => {
-  let entries;
-  try { entries = readdirSync(abs, { withFileTypes: true }); } catch { return false; }
+  const entries = (() => { try { return readdirSync(abs, { withFileTypes: true }); } catch { return null; } })();
+  if (!entries) return false;
   for (const e of entries) {
     const r = `${rel}/${e.name}`;
     if (e.isDirectory()) { if (!filesUnder(join(abs, e.name), r, acc)) return false; }
@@ -528,32 +701,40 @@ const filesUnder = (abs, rel, acc) => {
 };
 
 /** The class's `build` block: its own where the marker states several classes, else the member's. */
+/** @param {FleetMember | null | undefined} member @param {string} className @returns {Block} */
 const buildOf = (member, className) => {
+  /** @type {FleetMarker} */
   const meta = (member && member.marker) || {};
   const list = classList(meta);
   const entry = list ? list.find((c) => c.class_name === className) : null;
-  return isBlock(entry && entry.build) ? entry.build : (isBlock(meta.build) ? meta.build : {});
+  const own = entry ? entry.build : undefined, top = meta.build;
+  if (isBlock(own)) return own;
+  return isBlock(top) ? top : {};
 };
 
 /** R36, R37: `{sha256}` of the files one class's image is built from, or `{unread}` saying which cannot be read. */
+/** @param {FleetMember} member @param {string} className @returns {SourceHash} */
 export function containerSourceHash(member, className) {
   const dockerfileRel = buildOf(member, className).dockerfile;
   const label = `${member.dir}/fleet-member.json`;
   if (typeof dockerfileRel !== "string" || !dockerfileRel || dockerfileRel.startsWith("/") || dockerfileRel.split("/").includes(".."))
     return { unread: `${label} names no member-relative \`build.dockerfile\` for ${className}` };
+  /** @type {string} */
   let text;
   try { text = readFileSync(join(member.abs, dockerfileRel), "utf8"); }
   catch { return { unread: `${member.dir}/${dockerfileRel} cannot be read` }; }
   const copied = copiedSources(text);
-  if (copied.unread) return { unread: `${member.dir}/${dockerfileRel} has ${copied.unread}` };
+  if (copied.sources === undefined) return { unread: `${member.dir}/${dockerfileRel} has ${copied.unread}` };
   const files = new Set([dockerfileRel.replace(/^\.\//, "")]);
   for (const src of copied.sources) {
     const rel = src.replace(/^\.\//, "").replace(/\/+$/, "") || ".";
     if (/[*?[\]]/.test(rel) || /^[a-z]+:\/\//i.test(rel) || rel.startsWith("/") || rel.split("/").includes(".."))
       return { unread: `${member.dir}/${dockerfileRel} copies ${src}, which is a wildcard, an address or a path outside the build context` };
-    let st;
-    try { st = statSync(join(member.abs, rel)); } catch { return { unread: `${member.dir}/${dockerfileRel} copies ${src}, which is not in the tree` }; }
-    if (st.isDirectory()) {
+    /** @type {boolean} */
+    let isDirectory;
+    try { isDirectory = statSync(join(member.abs, rel)).isDirectory(); } catch { return { unread: `${member.dir}/${dockerfileRel} copies ${src}, which is not in the tree` }; }
+    if (isDirectory) {
+      /** @type {string[]} */
       const acc = [];
       if (!filesUnder(join(member.abs, rel), rel === "." ? "" : rel, acc)) return { unread: `${member.dir}/${rel} cannot be read` };
       for (const f of acc) files.add(f.replace(/^\//, ""));
@@ -567,13 +748,15 @@ export function containerSourceHash(member, className) {
 /** R37: every class of a container member against what its image was built from: `[{class_name, state, why}]`, `state`
  *  `current`, `stale` (the files differ from what the recorded digest was built from), `unrecorded` (the marker
  *  records nothing it was built from) or `unread` (the files cannot be hashed). Makes no request and writes nothing. */
+/** @param {FleetMember} member @returns {ImageState[]} */
 export function containerImageStates(member) {
   const { classes } = containerClasses(member);
   return classes.map((cls) => {
     const name = typeof cls.class_name === "string" && cls.class_name ? cls.class_name : "(unnamed)";
     const now = containerSourceHash(member, name);
-    if (now.unread) return { class_name: name, state: "unread", why: now.unread };
-    const recorded = isBlock(cls.image) ? cls.image[SOURCE_FIELD] : undefined;
+    if (now.sha256 === undefined) return { class_name: name, state: "unread", why: now.unread };
+    const image = cls.image;
+    const recorded = isBlock(image) ? image.source_sha256 : undefined;   /* SOURCE_FIELD */
     if (typeof recorded !== "string" || !HEX64.test(recorded))
       return { class_name: name, state: "unrecorded", why: `its image block records no \`${SOURCE_FIELD}\`, so what the digest was built from is unknown` };
     if (recorded !== now.sha256)
@@ -583,6 +766,7 @@ export function containerImageStates(member) {
 }
 
 /** R37: the findings, each `{class_name, text}`, for the classes whose image is not provably built from the files now. */
+/** @param {FleetMember} member @returns {ImageFinding[]} */
 export function containerImageFindings(member) {
   return containerImageStates(member).filter((s) => s.state !== "current").map((s) => ({ class_name: s.class_name,
     text: `${member.name}: the image of its class ${s.class_name} is not provably built from the code now in the tree — ${s.why}.` }));
@@ -592,35 +776,46 @@ export function containerImageFindings(member) {
  *  block (`digest`, and `source_sha256` of the files now) and the image the member's `wrangler.jsonc` container block
  *  names (its repository kept, its digest replaced). Returns `{files: [member-relative paths written]}` or
  *  `{refused: CODE, message}`, having written nothing. */
+/** @param {FleetMember} member @param {string} className @param {unknown} digest @returns {DigestRecord} */
 export function recordContainerDigest(member, className, digest) {
+  /** @param {string} refused @param {string} message @returns {DigestRecord} */
   const refuse = (refused, message) => ({ refused, message });
   if (typeof digest !== "string" || !DIGEST.test(digest))
     return refuse("CONTAINER_DIGEST_INVALID", `${JSON.stringify(digest)} is not an image digest, sha256:<64 hex>`);
   if (!isContainer(member)) return refuse("CONTAINER_UNDESCRIBED", `${member.name} is not a container member`);
-  const meta = JSON.parse(JSON.stringify(member.marker));
+  const meta = /** @type {FleetMarker} a copy of the member's own marker */ (JSON.parse(String(JSON.stringify(member.marker))));
   const list = classList(meta);
+  /** @type {Block | null | undefined} */
   const entry = list ? list.find((c) => c.class_name === className) : (meta.class_name === className ? meta : null);
-  if (!entry || !isBlock(entry.image)) return refuse("CONTAINER_UNDESCRIBED", `${member.name} states no container class ${className}`);
+  const held = entry ? entry.image : undefined;
+  if (!entry || !isBlock(held)) return refuse("CONTAINER_UNDESCRIBED", `${member.name} states no container class ${className}`);
   const src = containerSourceHash(member, className);
-  if (src.unread) return refuse("CONTAINER_UNDESCRIBED", `${member.name}'s class ${className}: ${src.unread}`);
+  if (src.sha256 === undefined) return refuse("CONTAINER_UNDESCRIBED", `${member.name}'s class ${className}: ${src.unread}`);
   const wranglerPath = join(member.abs, "wrangler.jsonc");
-  let wtext, cfg;
+  /** @type {string} */
+  let wtext;
+  /** @type {unknown} */
+  let cfg;
   try { wtext = readFileSync(wranglerPath, "utf8"); cfg = parseJsonc(wtext, `${member.dir}/wrangler.jsonc`); }
-  catch (e) { return refuse("CONTAINER_UNDESCRIBED", `${member.dir}/wrangler.jsonc cannot be read: ${String(e.message).split("\n")[0]}`); }
-  const block = (isBlock(cfg) && Array.isArray(cfg.containers) ? cfg.containers : []).find((c) => isBlock(c) && c.class_name === className);
-  const named = block && typeof block.image === "string" ? /^(.+)@(sha256:[0-9a-f]{64})$/.exec(block.image) : null;
-  if (!named) return refuse("CONTAINER_UNDESCRIBED", `${member.dir}/wrangler.jsonc names no \`<repository>@sha256:<64 hex>\` image for the container of ${className}`);
-  if (wtext.split(block.image).length !== 2)
-    return refuse("CONTAINER_UNDESCRIBED", `${member.dir}/wrangler.jsonc names the image ${block.image} more than once, so which is ${className}'s is not clear`);
-  const image = {};
-  for (const [k, v] of Object.entries(entry.image)) {
+  catch (e) { return refuse("CONTAINER_UNDESCRIBED", `${member.dir}/wrangler.jsonc cannot be read: ${String(messageOf(e)).split("\n")[0]}`); }
+  /** @param {unknown} c @returns {c is Block} */
+  const isTheClass = (c) => isBlock(c) && c.class_name === className;
+  const block = ((isBlock(cfg) && listOf(cfg.containers)) || []).find(isTheClass);
+  const blockImage = block && typeof block.image === "string" ? block.image : null;
+  const named = blockImage !== null ? /^(.+)@(sha256:[0-9a-f]{64})$/.exec(blockImage) : null;
+  if (!named || blockImage === null) return refuse("CONTAINER_UNDESCRIBED", `${member.dir}/wrangler.jsonc names no \`<repository>@sha256:<64 hex>\` image for the container of ${className}`);
+  if (wtext.split(blockImage).length !== 2)
+    return refuse("CONTAINER_UNDESCRIBED", `${member.dir}/wrangler.jsonc names the image ${blockImage} more than once, so which is ${className}'s is not clear`);
+  /** @type {Array<[string, unknown]>} */
+  const image = [];
+  for (const [k, v] of Object.entries(held)) {
     if (k === SOURCE_FIELD) continue;
-    image[k] = k === "digest" ? digest : v;
-    if (k === "digest") image[SOURCE_FIELD] = src.sha256;
+    image.push([k, k === "digest" ? digest : v]);
+    if (k === "digest") image.push([SOURCE_FIELD, src.sha256]);
   }
-  entry.image = image;
+  entry.image = Object.fromEntries(image);
   writeFileSync(join(member.abs, "fleet-member.json"), JSON.stringify(meta, null, 2) + "\n");
-  writeFileSync(wranglerPath, wtext.replace(block.image, `${named[1]}@${digest}`));
+  writeFileSync(wranglerPath, wtext.replace(blockImage, `${named[1]}@${digest}`));
   return { files: [`${member.dir}/fleet-member.json`, `${member.dir}/wrangler.jsonc`] };
 }
 
@@ -638,17 +833,21 @@ export function recordContainerDigest(member, className, digest) {
  * member's to bind) and its migrations in order, each `new_sqlite_classes` under its tag. The installer reads them from
  * the signed release rather than from a table of its own. */
 export const WORKER_PART_PATH = "worker.json";
+/** @type {Readonly<{[bucket: string]: string}>} */
 export const BUCKET_ROLES = Object.freeze({ "bio-captures": "captures", "bio-published": "published" });
 
 /** A member's own Durable Objects from its parsed config (K4094): `{bindings, migrations}`, or null when it owns none.
  *  Names each binding without a name or class and each migration that is not `{tag, new_sqlite_classes}` (the forms
  *  the installer reads) into `missing`. */
+/** @param {Block} c @param {string[]} missing @returns {OwnObjects | null} */
 function ownDurableObjects(c, missing) {
   const dob = c.durable_objects === undefined ? {} : c.durable_objects;
   const list = isBlock(dob) && dob.bindings !== undefined ? dob.bindings : [];
-  if (!isBlock(dob) || !Array.isArray(list)) missing.push("durable_objects.bindings");
+  const items = listOf(list);
+  if (!isBlock(dob) || !items) missing.push("durable_objects.bindings");
+  /** @type {ObjectBinding[]} */
   const bindings = [];
-  for (const b of Array.isArray(list) ? list : []) {
+  for (const b of items || []) {
     if (isBlock(b) && b.script_name !== undefined) continue;
     if (!isBlock(b) || typeof b.name !== "string" || !b.name || typeof b.class_name !== "string" || !b.class_name) {
       missing.push("durable_objects.bindings");
@@ -656,17 +855,18 @@ function ownDurableObjects(c, missing) {
     }
     bindings.push({ name: b.name, class_name: b.class_name });
   }
-  const migs = c.migrations === undefined ? [] : c.migrations;
-  if (!Array.isArray(migs)) missing.push("migrations");
+  const migs = listOf(c.migrations === undefined ? [] : c.migrations);
+  if (!migs) missing.push("migrations");
+  /** @type {Migration[]} */
   const migrations = [];
-  for (const m of Array.isArray(migs) ? migs : []) {
-    const classes = isBlock(m) ? m.new_sqlite_classes : undefined;
+  for (const m of migs || []) {
+    const classes = listOf(isBlock(m) ? m.new_sqlite_classes : undefined);
     if (!isBlock(m) || Object.keys(m).some((k) => k !== "tag" && k !== "new_sqlite_classes") || typeof m.tag !== "string" || !/^v[0-9]+$/.test(m.tag)
-        || !Array.isArray(classes) || !classes.every((x) => typeof x === "string" && x)) {
+        || !classes || !classes.every((x) => typeof x === "string" && x !== "")) {
       missing.push("migrations");
       continue;
     }
-    migrations.push({ tag: m.tag, classes: [...classes] });
+    migrations.push({ tag: m.tag, classes: classes.map(String) });
   }
   return bindings.length || migrations.length ? { bindings, migrations } : null;
 }
@@ -675,26 +875,33 @@ function ownDurableObjects(c, missing) {
  *  and owns no Durable Object; `{part: {descriptor, bytes}}`; or `{missing: [what, …]}` naming each binding whose bucket
  *  has no role (by its binding name), each list that is not one (`r2_buckets`, `triggers.crons`) and each Durable Object
  *  or migration the part cannot state. Never throws. */
+/** @param {unknown} cfg @returns {WorkerPart} */
 export function workerPart(cfg) {
+  /** @type {Block} */
   const c = isBlock(cfg) ? cfg : {};
+  /** @type {string[]} */
   const missing = [];
-  const r2 = c.r2_buckets === undefined ? [] : c.r2_buckets;
-  if (!Array.isArray(r2)) missing.push("r2_buckets");
+  const r2 = listOf(c.r2_buckets === undefined ? [] : c.r2_buckets);
+  if (!r2) missing.push("r2_buckets");
+  /** @type {BucketRole[]} */
   const buckets = [];
-  for (const b of Array.isArray(r2) ? r2 : []) {
+  for (const b of r2 || []) {
     const binding = isBlock(b) && typeof b.binding === "string" && b.binding ? b.binding : null;
-    const role = binding && typeof b.bucket_name === "string" && Object.hasOwn(BUCKET_ROLES, b.bucket_name) ? BUCKET_ROLES[b.bucket_name] : null;
-    if (!role) { missing.push(binding || "(an R2 bucket binding with no name)"); continue; }
+    const bucketName = isBlock(b) ? b.bucket_name : undefined;
+    const role = binding && typeof bucketName === "string" && Object.hasOwn(BUCKET_ROLES, bucketName) ? BUCKET_ROLES[bucketName] ?? null : null;
+    if (!role || !binding) { missing.push(binding || "(an R2 bucket binding with no name)"); continue; }
     buckets.push({ binding, bucket: role });
   }
   const triggers = c.triggers === undefined ? {} : c.triggers;
-  const crons = isBlock(triggers) && triggers.crons !== undefined ? triggers.crons : (isBlock(triggers) ? [] : null);
-  if (!Array.isArray(crons) || !crons.every((x) => typeof x === "string" && x.trim()))
+  const listed = listOf(isBlock(triggers) && triggers.crons !== undefined ? triggers.crons : (isBlock(triggers) ? [] : null));
+  const crons = listed && listed.every((x) => typeof x === "string" && x.trim() !== "") ? listed.map(String) : null;
+  if (!crons)
     missing.push("triggers.crons");
   const objects = ownDurableObjects(c, missing);
-  if (missing.length) return { missing };
+  if (missing.length || !crons) return { missing };
   if (!buckets.length && !crons.length && !objects) return { part: null };
-  const descriptor = { r2_buckets: buckets, crons: [...crons], ...(objects ? { durable_objects: objects } : {}) };
+  /** @type {WorkerDescriptor} */
+  const descriptor = objects ? { r2_buckets: buckets, crons: [...crons], durable_objects: objects } : { r2_buckets: buckets, crons: [...crons] };
   return { part: { descriptor, bytes: Buffer.from(JSON.stringify(descriptor, null, 2) + "\n") } };
 }
 
@@ -707,10 +914,13 @@ export function workerPart(cfg) {
 
 /** The names a built bundle exports (`default` included), from the build's metafile: the output that is the member's
  *  artifact, else the build's only output. */
+/** @param {BundledMember} member @param {{metafile?: Metafile | null} | null | undefined} built @returns {Set<string>} */
 export function bundleExports(member, built) {
+  /** @type {{[path: string]: OutputMeta}} */
   const outputs = (built && built.metafile && built.metafile.outputs) || {};
   const out = outputs[member.bundle.outfile] || Object.values(outputs)[0];
-  return new Set(out && Array.isArray(out.exports) ? out.exports : []);
+  const exported = out ? listOf(out.exports) : null;
+  return new Set(exported ? exported.map(String) : []);
 }
 
 /** R39: the bindings of a release that name something the release does not export. `units` is the plane and every member
@@ -719,20 +929,29 @@ export function bundleExports(member, built) {
  *  `text` says it for a person. A service names the plane or a member; a Durable Object binding with a `script_name`
  *  names a member exporting its class, one without names its own bundle's; a container class and each class a migration
  *  creates, renames to or transfers are its own bundle's. Never throws. */
+/** @param {BindingUnit[]} units @returns {BindingFinding[]} */
 export function bindingFindings(units) {
   const list = Array.isArray(units) ? units : [];
-  const byName = new Map(list.map((u) => [u.name, u]));
-  const names = (x) => (Array.isArray(x) ? x : []);
+  /** @type {Map<unknown, BindingUnit>} */
+  const byName = new Map([]);
+  for (const u of list) byName.set(u.name, u);
+  /** @param {unknown} x */
+  const names = (x) => listOf(x) || [];
+  /** @type {BindingFinding[]} */
   const out = [];
   for (const u of list) {
+    /** @type {Block} */
     const c = isBlock(u.config) ? u.config : {};
     const mine = new Set(u.exports);
+    /** @param {unknown} binding @param {unknown} name @param {string} text */
     const found = (binding, name, text) => out.push({ member: u.name, binding, name, text: `${u.name}: ${text}` });
     for (const s of names(c.services)) {
       if (!isBlock(s) || byName.has(s.service)) continue;
       found(s.binding, s.service, `service binding ${s.binding} names ${s.service}, which is neither the plane nor a member of this release`);
     }
-    const dob = isBlock(c.durable_objects) ? c.durable_objects : {};
+    const objects = c.durable_objects;
+    /** @type {Block} */
+    const dob = isBlock(objects) ? objects : {};
     for (const b of names(dob.bindings)) {
       if (!isBlock(b)) continue;
       const host = b.script_name === undefined || b.script_name === u.name ? u : byName.get(b.script_name);
@@ -759,21 +978,31 @@ export function bindingFindings(units) {
 /** R39 over a set of members (the plane's descriptor included): builds each without writing, reads its configuration
  *  and returns `{findings, unchecked}`; a member that cannot be built here is named in `unchecked` with why, never
  *  left out silently. */
+/** @param {BundledMember[]} members @returns {Promise<{findings: BindingFinding[], unchecked: Unchecked[]}>} */
 export async function releaseBindingFindings(members) {
-  const units = [], unchecked = [];
+  /** @type {BindingUnit[]} */
+  const units = [];
+  /** @type {Unchecked[]} */
+  const unchecked = [];
   for (const m of members) {
-    let built, config = null;
+    /** @type {Built} */
+    let built;
+    /** @type {unknown} */
+    let config = null;
     try { built = await buildMember(m, { write: false }); }
-    catch (e) { unchecked.push({ name: m.name, reason: `a fresh build failed here: ${String(e.message).split("\n")[0]}` }); continue; }
+    catch (e) { unchecked.push({ name: m.name, reason: `a fresh build failed here: ${String(String(messageOf(e)).split("\n")[0])}` }); continue; }
     try { config = parseJsonc(readFileSync(join(m.abs, "wrangler.jsonc"), "utf8"), `${m.name}/wrangler.jsonc`); }
-    catch (e) { if (e.code !== "ENOENT") { unchecked.push({ name: m.name, reason: String(e.message).split("\n")[0] }); continue; } }
+    catch (e) { if (codeOf(e) !== "ENOENT") { unchecked.push({ name: m.name, reason: String(String(messageOf(e)).split("\n")[0]) }); continue; } }
     units.push({ name: m.name, config, exports: bundleExports(m, built) });
   }
   return { findings: bindingFindings(units), unchecked };
 }
 
 /** The three repository-relative paths a guarded member stands on. */
+/** @param {FleetMember} member @param {string} [repoRoot]
+ *  @returns {{marker: string, artifact: string | null, manifest: string | null}} */
 export function memberPaths(member, repoRoot = REPO_ROOT) {
+  /** @param {string} p */
   const rel = (p) => repoPath(repoRoot, join(member.abs, p));
   return {
     marker: rel("fleet-member.json"),
@@ -789,8 +1018,11 @@ export function memberPaths(member, repoRoot = REPO_ROOT) {
  *  gets switched off. Never called by the build scripts: a build does not need
  *  git, and a build step that failed without it would be a new dependency
  *  nobody asked for. */
-export function fleetProvenance(members, { repoRoot = REPO_ROOT, log = console.log } = {}) {
+/** @param {FleetMember[]} members @param {{repoRoot?: string, log?: (line: string) => void}} [options]
+ *  @returns {Classified} */
+export function fleetProvenance(members, { repoRoot = REPO_ROOT, log = (line) => console.log(line) } = {}) {
   const prov = readGitProvenance(repoRoot);
+  /** @type {Discovered[]} */
   const items = [];
   for (const m of members) {
     const p = memberPaths(m, repoRoot);
