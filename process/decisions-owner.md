@@ -22,6 +22,7 @@ Rule now: civicsmith moves to the latest Process4 version (the move is ARCH's to
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version, drop tranche t3, make the first purpose converting every module, and resume. Skip the store import."
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version" (the fifteenth move, onto PROCESS's tool-platform fix; typed about 03:37 UTC, while no job was open)
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version" (the sixteenth move, onto the drop fix and the dashboard step; typed about 13:27 UTC, while no job was open)
+- 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version. Lift the stop only for ARCH to make that move, then stop development again." (the seventeenth move, onto a54a19e; typed about 15:20 UTC, while stopped; the stop was cleared 15:20 UTC, ARCH merged the move only, PR 1879, and the stop was written again 15:26 UTC)
 Shown to the owner: not yet.
 
 ## Slots
@@ -63,6 +64,7 @@ Rule now: development is stopped now, in the middle of the conversions-only roun
 - 2 Dec 2026: "Instruction: Halt development after the conversions-only round is done."
 - 2 Dec 2026: "Instruction: do not start the net round" (typed about 13:57 UTC, in the coordinator's session; he typed next: "I meant next round", then: "What I mean is to not start the round after the conversion round.")
 - 2 Dec 2026: "Instruction: stop development" (typed about 14:39 UTC, in the coordinator's session)
+- 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version. Lift the stop only for ARCH to make that move, then stop development again." (typed about 15:20 UTC; the stop was lifted 15:20 to 15:26 UTC for the move alone, and stands again)
 Shown to the owner: not yet.
 
 ## Dropping tranche t1
