@@ -5,7 +5,7 @@ session (Process4 design part 7, section 4, act 8), as its brief directs; the co
 is its writer. The dated lines are the owner's exact words, never edited.
 
 ## Process version
-Rule now: civicsmith moves to the latest Process4 version (2 Dec: with tranche t3 dropped; the move is ARCH's to carry out).
+Rule now: civicsmith moves to the latest Process4 version (the move is ARCH's to carry out).
 - 22 Nov 2026: "Instruction: move civicsmith to the latest Process4 version"
 - 22 Nov 2026: "Instruction: move civicsmith to the latest Process4 version"
 - 23 Nov 2026: "1. Instruction: move civicsmith to the latest Process4 version"
@@ -20,6 +20,7 @@ Rule now: civicsmith moves to the latest Process4 version (2 Dec: with tranche t
 - 27 Nov 2026: "Instruction: move civicsmith to the latest Process4 version, now" (the twelfth move)
 - 27 Nov 2026: "Instruction: move civicsmith to the latest Process4 version, now" (the thirteenth move)
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version, drop tranche t3, make the first purpose converting every module, and resume. Skip the store import."
+- 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version" (the fifteenth move, onto PROCESS's tool-platform fix; typed about 03:37 UTC, while no job was open)
 Shown to the owner: not yet.
 
 ## Slots
