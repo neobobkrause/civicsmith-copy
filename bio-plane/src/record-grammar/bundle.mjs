@@ -12,14 +12,13 @@ import { OBJECT_TYPES, normalizeType } from './types.mjs';
 import { CORE_FIELDS, FORBIDDEN_ALIASES, parseFrontmatter } from './frontmatter.mjs';
 import { HEADINGS, HEADINGS_WHEN, isCaseMemberBytes, STATES, sectionText } from './document.mjs';
 import { localize } from '../setup-words/index.mjs';
+/** @import { Finding, FrontValue, FrontMap } from './frontmatter.mjs' */
 
 // ---------------------------------------------------------------------------
 // Finding helper
 // ---------------------------------------------------------------------------
 
-/**
- * @typedef {{check: string, severity: 'error'|'warn'|'info', message: string, repairable?: boolean, repairs?: string[], code?: string}} Finding
- */
+/* A finding is the parser's `Finding` (frontmatter.mjs), whose optional `code` is the one described below. */
 
 /** REC-56 / D-206, 2026-08-05: THE OPTIONAL `code`, and why it exists.
  *
@@ -58,8 +57,14 @@ import { localize } from '../setup-words/index.mjs';
  *  none, the property is then absent, and `op=audit`'s `tallyDetail` key is
  *  absent when nothing on the page carried a code.
  *
+ * @param {string} check
+ * @param {'error'|'warn'|'info'} severity
+ * @param {string} message
+ * @param {string[]} [repairs]
+ * @param {string} [code]
  * @returns {Finding} */
 function f(check, severity, message, repairs, code) {
+  /** @type {Finding} */
   const out = { check, severity, message };
   if (repairs) { out.repairable = true; out.repairs = repairs; }
   if (code) out.code = code;
@@ -110,7 +115,7 @@ function f(check, severity, message, repairs, code) {
  * @property {object|null} publishedCaseRegistry
  * @property {object|null} earnedRegistry
  * @property {((bytes: Uint8Array) => Promise<Uint8Array>)|null} sha512
- * @property {Record<string, any>|null} fm
+ * @property {FrontMap|null} fm
  * @property {string} body
  */
 
@@ -132,14 +137,63 @@ function f(check, severity, message, repairs, code) {
  * @property {readonly BundleGrammar[]|null|undefined} [grammars]
  */
 
+/* What this module decodes from a JSON file it is handed (an annotation record, a marker, a manifest, `changes.json`, a
+   refusal record): a JSON value. */
+/**
+ * @typedef {string|number|boolean|null|JsonList|JsonMap} JsonValue
+ */
+/**
+ * @typedef {JsonValue[]} JsonList
+ */
+/**
+ * @typedef {{[key: string]: JsonValue}} JsonMap
+ */
+
+/* An absent file (`undefined`) decodes as the empty text, as `TextDecoder` decodes nothing. */
+/** @param {Uint8Array|string|undefined} v @returns {string} */
 function asText(v) {
   if (typeof v === 'string') return v;
   return new TextDecoder().decode(v);
 }
 
+/** This module's own decoding of a JSON file it is handed: `JSON.parse` of its text, read as a map, as the checks have
+ *  always read it (a member of a value that is not a map reads as the language reads it). Throws as `JSON.parse` throws.
+ * @param {Uint8Array|string|undefined} bytes
+ * @returns {JsonMap} */
+function readJson(bytes) {
+  return /** @type {JsonMap} this module's own decoding of a file it is handed */ (JSON.parse(asText(bytes)));
+}
+
+/** A member of a decoded value, read as the language reads `v[k]` for a name that no array, string, number or boolean
+ *  carries (each name read through this one is such a name): a map's member, `undefined` from any other value, and the
+ *  language's own TypeError from `null` or `undefined`.
+ * @param {FrontValue|JsonValue|undefined} v
+ * @param {string} k
+ * @returns {FrontValue|JsonValue|undefined} */
+function memberOf(v, k) {
+  if (v === null || v === undefined) throw new TypeError(`Cannot read properties of ${v} (reading '${k}')`);
+  return typeof v === 'object' && !Array.isArray(v) ? v[k] : undefined;
+}
+
+/** `k in o` as the language answers it for a decoded value: a scalar throws the language's own TypeError.
+ * @param {JsonValue} o
+ * @param {string} k
+ * @returns {boolean} */
+function hasMember(o, k) {
+  if (o !== null && typeof o === 'object') return k in o;
+  throw new TypeError(`Cannot use 'in' operator to search for '${k}' in ${o}`);
+}
+
+/** `list.includes(v)`, for a value of any kind.
+ * @param {readonly unknown[]} list
+ * @param {unknown} v
+ * @returns {boolean} */
+const includes = (list, v) => list.includes(v);
+
 /** Presence semantics (1.13.0): a path exists if its bytes are in files OR
  *  it is declared elided (present in the store, deliberately not carried).
  *  Used ONLY by existence assertions; byte checks read ctx.files directly. */
+/** @param {BundleContext} ctx @param {string} path @returns {boolean} */
 function hasFile_(ctx, path) {
   return ctx.files.has(path) || (ctx.elided && ctx.elided.has(path));
 }
@@ -153,6 +207,12 @@ function hasFile_(ctx, path) {
    id padded with white space disagrees. A non-string or absent id is not this arm's: C-1.2 refuses it. `checkIdentity`
    below and the write door (promotion R38) both run this function, so the gate and the door cannot judge one id two
    ways (one code, one site: K231). */
+/**
+ * @param {FrontMap|{readonly id?: unknown}|null|undefined} fm the front matter as the parser decodes it, or any object whose
+ *  `id` is read; `null` or absent has no id
+ * @param {string} folderName
+ * @returns {boolean}
+ */
 export function idDisagrees(fm, folderName) {
   const id = fm?.id;
   return typeof id === 'string' && id !== folderName;
@@ -167,8 +227,11 @@ export function idDisagrees(fm, folderName) {
    refused as before (C-1.2, C-2.5). */
 const SUC_CORE_RE = idPattern('SUC');
 const SUCCESS_RECORD = 'success_record';
-const isSuccessRecordDoc = (fm, id) => normalizeType(fm?.object_type) === SUCCESS_RECORD && SUC_CORE_RE.test(id);
+/** `SUC_CORE_RE` is never `null`: `SUC` is a prefix `idPattern` knows.
+ * @type {(fm: FrontMap|null, id: string) => boolean} */
+const isSuccessRecordDoc = (fm, id) => normalizeType(fm?.object_type) === SUCCESS_RECORD && SUC_CORE_RE !== null && SUC_CORE_RE.test(id);
 
+/** @param {BundleContext} ctx @param {Finding[]} findings @returns {void} */
 function checkIdentity(ctx, findings) {
   const id = ctx.fm?.id;
   if (typeof id !== 'string' || !(BUNDLE_ID_RE.test(id) || isSuccessRecordDoc(ctx.fm, id))) {
@@ -179,13 +242,15 @@ function checkIdentity(ctx, findings) {
       [localize('record-grammar.bundle.restore_folder_name_from_frontmatter_id', 'restore folder name from frontmatter id'), localize('record-grammar.bundle.restore_frontmatter_id_from_folder_name', 'restore frontmatter id from folder name if history confirms it')]));
   }
   // annotation records
+  /** @type {Set<string>} */
   const seen = new Set();
   for (const path of ctx.files.keys()) {
     if (!path.startsWith('annotations/')) continue;
     const name = path.slice('annotations/'.length);
     if (!name.endsWith('.json')) { findings.push(f('C-1.3', 'error', localize('record-grammar.bundle.annotation_file_name_is_not', 'annotation file \'{name}\' is not a .json record', { name: String(name) }))); continue; }
+    /** @type {JsonMap} */
     let rec;
-    try { rec = JSON.parse(asText(ctx.files.get(path))); }
+    try { rec = readJson(ctx.files.get(path)); }
     catch { findings.push(f('C-1.3', 'error', localize('record-grammar.bundle.annotation_record_name_does_not', 'annotation record \'{name}\' does not parse', { name: String(name) }))); continue; }
     const rid = rec.id;
     if (typeof rid !== 'string' || !ANN_ID_RE.test(rid)) {
@@ -208,7 +273,7 @@ function checkIdentity(ctx, findings) {
   let pending = 0;
   for (const path of ctx.files.keys()) {
     if (!path.startsWith('annotations/') || !path.endsWith('.json')) continue;
-    try { if (JSON.parse(asText(ctx.files.get(path))).state === 'pending') pending++; } catch { /* reported above */ }
+    try { if (readJson(ctx.files.get(path)).state === 'pending') pending++; } catch { /* reported above */ }
   }
   if (ctx.fm && typeof ctx.fm.annotations_open === 'number' && ctx.fm.annotations_open !== pending) {
     findings.push(f('C-1.3', 'warn', localize('record-grammar.bundle.annotations_open_is_annotations_open', 'annotations_open is {annotations_open} but {pending} annotation record(s) are pending', { annotations_open: String(ctx.fm.annotations_open), pending: String(pending) }), ['refresh annotations_open on the next write']));
@@ -225,10 +290,19 @@ const BUNDLE_TYPES = Object.fromEntries([...ID_PREFIXES, 'SUC'].map((p) => [p, O
    `object_type` of `toString`, `constructor` or `__proto__` read `HEADINGS` and `STATES` as a function or
    `Object.prototype`, and `checkBundle` threw on the bytes instead of answering them. Here the declared spelling and
    then the normalized type are looked up by own key only, so such a type is unknown exactly as `memo` is: C-2.5, and no
-   heading or state arm. The id prefix's implied type is read the same way. */
+   heading or state arm. The id prefix's implied type is read the same way. A key that is not a text is looked up as the
+   text it names (`String`), as the language looks up any key. */
+/** @type {(o: object, k: string) => boolean} */
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-const typeVocab = (table, t) => (own(table, t) ? table[t] : own(table, normalizeType(t)) ? table[normalizeType(t)] : undefined);
+/**
+ * @template T
+ * @param {{readonly [type: string]: T}} table
+ * @param {FrontValue|undefined} t
+ * @returns {T|undefined}
+ */
+const typeVocab = (table, t) => (own(table, String(t)) ? table[String(t)] : own(table, String(normalizeType(t))) ? table[String(normalizeType(t))] : undefined);
 
+/** @param {BundleContext} ctx @param {Finding[]} findings @returns {void} */
 function checkFrontmatterContract(ctx, findings) {
   const fm = ctx.fm;
   if (!fm) return;
@@ -239,11 +313,11 @@ function checkFrontmatterContract(ctx, findings) {
     if (alias in fm) findings.push(f('C-2.3', 'error', localize('record-grammar.bundle.forbidden_alias_alias_present_canonical', 'forbidden alias \'{alias}\' present (canonical name is \'{canonical}\')', { alias: String(alias), canonical: String(canonical) }), [localize('record-grammar.bundle.rename_alias_to_canonical', 'rename \'{alias}\' to \'{canonical}\'', { alias: String(alias), canonical: String(canonical) })]));
   }
   const ot = fm.object_type;
-  if (!Object.values(BUNDLE_TYPES).includes(normalizeType(ot))) {
+  if (!includes(Object.values(BUNDLE_TYPES), normalizeType(ot))) {
     findings.push(f('C-2.5', 'error', localize('record-grammar.bundle.object_type_ot_is_not', 'object_type \'{ot}\' is not a known type', { ot: String(ot) })));
   } else {
     const prefix = fm.id && String(fm.id).split('-')[0];
-    const wantType = own(BUNDLE_TYPES, prefix) ? BUNDLE_TYPES[prefix] : undefined;
+    const wantType = own(BUNDLE_TYPES, String(prefix)) ? BUNDLE_TYPES[String(prefix)] : undefined;
     if (wantType && wantType !== normalizeType(ot)) findings.push(f('C-2.5', 'error', localize('record-grammar.bundle.id_prefix_prefix_implies_wanttype', 'id prefix \'{prefix}\' implies \'{wantType}\' but object_type is \'{ot}\'', { prefix: String(prefix), wantType: String(wantType), ot: String(ot) })));
     const schema = fm.schema;
     /* N-A1 (T18): a type name may hold `_` (`action_plan`, the first that does), so the stamp's type part does too. */
@@ -251,20 +325,23 @@ function checkFrontmatterContract(ctx, findings) {
     if (!sm) findings.push(f('C-2.5', 'error', localize('record-grammar.bundle.schema_stamp_form', 'schema stamp \'{schema}\' is not of the form <type>@<n>', { schema: String(schema) })));
     else {
       if (normalizeType(sm[1]) !== normalizeType(ot)) findings.push(f('C-2.5', 'error', localize('record-grammar.bundle.schema_stamp_schema_does_not', 'schema stamp \'{schema}\' does not match object_type \'{ot}\'', { schema: String(schema), ot: String(ot) })));
-      if (!ctx.knownSchemas.includes(schema)) findings.push(f('C-2.5', 'error', localize('record-grammar.bundle.schema_version_schema_is_not', 'schema version \'{schema}\' is not known to this check catalog', { schema: String(schema) })));
+      if (!includes(ctx.knownSchemas, schema)) findings.push(f('C-2.5', 'error', localize('record-grammar.bundle.schema_version_schema_is_not', 'schema version \'{schema}\' is not known to this check catalog', { schema: String(schema) })));
     }
   }
   for (const key of ['created', 'last_updated']) {
-    if (typeof fm[key] === 'string' && !ISO_TS_RE.test(fm[key])) {
-      findings.push(f('C-2.6', 'error', localize('record-grammar.bundle.key_v1_is_not_iso', '{key} \'{v1}\' is not ISO 8601 UTC (YYYY-MM-DDTHH:MM:SSZ)', { key: String(key), v1: String(fm[key]) })));
+    const v = fm[key];
+    if (typeof v === 'string' && !ISO_TS_RE.test(v)) {
+      findings.push(f('C-2.6', 'error', localize('record-grammar.bundle.key_v1_is_not_iso', '{key} \'{v1}\' is not ISO 8601 UTC (YYYY-MM-DDTHH:MM:SSZ)', { key: String(key), v1: String(v) })));
     }
   }
-  if (fm.produced_by && typeof fm.produced_by === 'object') {
-    if (!fm.produced_by.mode) findings.push(f('C-2.2', 'error', 'produced_by.mode is missing'));
-    if (!fm.produced_by.capability_tier) findings.push(f('C-2.2', 'error', 'produced_by.capability_tier is missing'));
+  const producedBy = fm.produced_by;
+  if (producedBy && typeof producedBy === 'object') {
+    if (!memberOf(producedBy, 'mode')) findings.push(f('C-2.2', 'error', 'produced_by.mode is missing'));
+    if (!memberOf(producedBy, 'capability_tier')) findings.push(f('C-2.2', 'error', 'produced_by.capability_tier is missing'));
   }
 }
 
+/** @param {BundleContext} ctx @param {Finding[]} findings @returns {void} */
 function checkHeadings(ctx, findings) {
   const ot = ctx.fm?.object_type;
   /* Normalisation site 1 (REC-10): through the catalog's own alias
@@ -286,7 +363,7 @@ function checkHeadings(ctx, findings) {
        `states:` is gone from this shape because the state it named is gone from
        the machine; the requirement is unchanged. */
     const owed = c.whenCaseMember ? isCaseMemberBytes(ctx.fm)
-               : (c.states || []).includes(ctx.fm?.current_state);
+               : includes(c.states || [], ctx.fm?.current_state);
     if (owed && !present.includes(c.heading))
       findings.push(f('C-3.1', 'error', localize('record-grammar.bundle.required_heading_heading_is_missing', 'required heading \'{heading}\' is missing: a member of a published case carries it', { heading: String(c.heading) }), [localize('record-grammar.bundle.insert_canonical_heading_heading_with', 'insert canonical heading \'{heading}\' with the assertion in it', { heading: String(c.heading) })]));
   }
@@ -295,14 +372,16 @@ function checkHeadings(ctx, findings) {
   }
 }
 
+/** @param {BundleContext} ctx @param {Finding[]} findings @returns {void} */
 function checkStateLegality(ctx, findings) {
   const ot = ctx.fm?.object_type;
   /* Normalisation site 1 (REC-10), same as checkHeadings: the second rename
      patched this lookup with STATES.problem = STATES.focus instead of
      normalising, and DATA-MODEL.md §2.7 measured what that costs. */
   const spec = typeVocab(STATES, ot);
-  if (!spec) return;
-  const cur = ctx.fm.current_state;
+  const fm = ctx.fm;
+  if (!spec || !fm) return; // a type was read, so there is front matter
+  const cur = fm.current_state;
   /* CASE-4 / DEC-72: `legacy` is READ HERE AND NOWHERE ELSE, which is the point
      of it being a separate key. A word this machine no longer produces is still
      a word its own signed history carries, and refusing bytes we ourselves
@@ -311,19 +390,21 @@ function checkStateLegality(ctx, findings) {
      derivation, the transition guards, `edgesFrom` — asks what the machine can
      DO, and must see the shorter list. */
   const readable = [...spec.legal, ...(spec.legacy || [])];
-  if (!readable.includes(cur)) {
+  if (!includes(readable, cur)) {
     findings.push(f('C-4.1', 'error', localize('record-grammar.bundle.current_state_cur_is_not', 'current_state \'{cur}\' is not legal for {ot} (legal: {legal})', { cur: String(cur), ot: String(ot), legal: String(spec.legal.join(', ')) })));
   }
-  const hist = Array.isArray(ctx.fm.state_history) ? ctx.fm.state_history : [];
+  const hist = Array.isArray(fm.state_history) ? fm.state_history : [];
   for (let i = 0; i < hist.length; i++) {
     const e = hist[i];
     if (typeof e !== 'object' || e === null) { findings.push(f('C-4.2', 'error', localize('record-grammar.bundle.state_history_i_is_not', 'state_history[{i}] is not an object', { i: String(i) }))); continue; }
-    if (typeof e.timestamp === 'string' && !ISO_TS_RE.test(e.timestamp)) {
-      findings.push(f('C-2.6', 'error', localize('record-grammar.bundle.state_history_i_timestamp_timestamp', 'state_history[{i}].timestamp \'{timestamp}\' is not ISO 8601 UTC', { i: String(i), timestamp: String(e.timestamp) })));
+    const timestamp = memberOf(e, 'timestamp');
+    if (typeof timestamp === 'string' && !ISO_TS_RE.test(timestamp)) {
+      findings.push(f('C-2.6', 'error', localize('record-grammar.bundle.state_history_i_timestamp_timestamp', 'state_history[{i}].timestamp \'{timestamp}\' is not ISO 8601 UTC', { i: String(i), timestamp: String(timestamp) })));
     }
   }
 }
 
+/** @param {BundleContext} ctx @param {Finding[]} findings @returns {void} */
 function checkWriteCompleteness(ctx, findings) {
   const fm = ctx.fm;
   if (!fm) return;
@@ -332,7 +413,7 @@ function checkWriteCompleteness(ctx, findings) {
   }
   const hist = Array.isArray(fm.state_history) ? fm.state_history : [];
   if (hist.length > 0) {
-    const newest = hist[hist.length - 1].timestamp;
+    const newest = memberOf(hist[hist.length - 1], 'timestamp');
     if (typeof newest === 'string' && typeof fm.last_updated === 'string' && fm.last_updated < newest) {
       findings.push(f('C-13.1', 'error', localize('record-grammar.bundle.last_updated_precedes_the_newest', 'last_updated precedes the newest state_history timestamp \'{newest}\'', { newest: String(newest) })));
     }
@@ -346,6 +427,7 @@ function checkWriteCompleteness(ctx, findings) {
   }
 }
 
+/** @param {BundleContext} ctx @param {Finding[]} findings @returns {void} */
 function checkFormatHygiene(ctx, findings) {
   const escapeRe = /\\[#*_\-\[\]!~&]/;
   for (const [path, content] of ctx.files) {
@@ -366,19 +448,22 @@ function checkFormatHygiene(ctx, findings) {
   const visuals = Array.isArray(ctx.fm?.visuals) ? ctx.fm.visuals : [];
   const svgOnDisk = [...ctx.files.keys()].filter(p => !p.includes('/') && p.endsWith('.svg'));
   for (const v of visuals) {
-    if (typeof v !== 'object' || !v.file || !v.description) {
+    if (typeof v !== 'object' || !memberOf(v, 'file') || !memberOf(v, 'description')) {
       findings.push(f('C-14.4', 'error', localize('record-grammar.bundle.visuals_entry_stringify_lacks_file', 'visuals entry {stringify} lacks file+description', { stringify: String(JSON.stringify(v).slice(0, 50)) })));
       continue;
     }
-    if (!ctx.files.has(v.file)) findings.push(f('C-14.4', 'error', localize('record-grammar.bundle.visuals_entry_file_has_no', 'visuals entry \'{file}\' has no file on disk', { file: String(v.file) })));
+    /* Only a text is a key of `files`, so any other `file` is absent from it. */
+    const file = memberOf(v, 'file');
+    if (!(typeof file === 'string' && ctx.files.has(file))) findings.push(f('C-14.4', 'error', localize('record-grammar.bundle.visuals_entry_file_has_no', 'visuals entry \'{file}\' has no file on disk', { file: String(file) })));
   }
   for (const svg of svgOnDisk) {
-    if (!visuals.some(v => v && v.file === svg)) {
+    if (!visuals.some(v => v && memberOf(v, 'file') === svg)) {
       findings.push(f('C-14.4', 'error', localize('record-grammar.bundle.svg_svg_on_disk_is', 'svg \'{svg}\' on disk is absent from the visuals array', { svg: String(svg) })));
     }
   }
 }
 
+/** @param {BundleContext} ctx @param {Finding[]} findings @returns {Promise<void>} */
 async function checkQueueAndBase(ctx, findings) {
   // C-16.5: stale advisory artifacts (claims, presence markers, and, at
   // 1.12.0, checkpointed-promotion gate verdicts) never lie around.
@@ -400,15 +485,18 @@ async function checkQueueAndBase(ctx, findings) {
     const lm = gm ? null : /^LEASE-[A-Za-z0-9][A-Za-z0-9-]{0,63}\.json$/.exec(p);
     const m = (gm || lm) ? null : /^(PROMOTING|PRESENCE)-.+\.json$/.exec(p);
     if (!gm && !lm && !m) continue;
+    /** @type {boolean} */
     let stale;
     if (lm) {
+      /** @type {number|null} */
       let expires = null;
-      try { expires = Date.parse(JSON.parse(asText(ctx.files.get(p))).expires || ''); } catch { /* fallthrough */ }
+      try { expires = Date.parse(String(readJson(ctx.files.get(p)).expires || '')); /* `Date.parse` reads its argument's text */ } catch { /* fallthrough */ }
       stale = expires === null || Number.isNaN(expires) || (ctx.nowMs ?? Date.now()) > expires;
     } else {
       const windowMs = gm ? gateMarkerStaleMs : staleMs;
+      /** @type {number|null} */
       let ts = null;
-      try { const rec = JSON.parse(asText(ctx.files.get(p))); ts = Date.parse(rec.ts || rec['started-at'] || rec.started_at || ''); } catch { /* fallthrough */ }
+      try { const rec = readJson(ctx.files.get(p)); ts = Date.parse(String(rec.ts || rec['started-at'] || rec.started_at || '')); } catch { /* fallthrough */ }
       stale = ts === null || Number.isNaN(ts) || (ctx.nowMs ?? Date.now()) - ts > windowMs;
     }
     if (stale) {
@@ -424,8 +512,9 @@ async function checkQueueAndBase(ctx, findings) {
     }
     return;
   }
+  /** @type {JsonMap} */
   let man;
-  try { man = JSON.parse(asText(manifestRaw)); }
+  try { man = readJson(manifestRaw); }
   catch { findings.push(f('C-16.1', 'error', 'PENDING_PROMOTION.json does not parse')); return; }
 
   for (const k of ['target', 'base', 'files', 'created', 'author', 'skill_version']) {
@@ -434,10 +523,12 @@ async function checkQueueAndBase(ctx, findings) {
   if (man.target && man.target !== ctx.folderName) {
     findings.push(f('C-16.1', 'error', localize('record-grammar.bundle.manifest_target_target_does_not', 'manifest target \'{target}\' does not match record \'{folderName}\'', { target: String(man.target), folderName: String(ctx.folderName) })));
   }
+  /** @type {Set<string>} */
   const listed = new Set();
   if (Array.isArray(man.files)) {
     for (const entry of man.files) {
-      if (!entry || !entry.name || !entry.sha256) {
+      /* Only a map has a `name` and a `sha256`. */
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry) || !entry.name || !entry.sha256) {
         findings.push(f('C-16.1', 'error', localize('record-grammar.bundle.manifest_files_entry_stringify_lacks', 'manifest files entry {stringify} lacks name+sha256', { stringify: String(JSON.stringify(entry)) })));
         continue;
       }
@@ -514,12 +605,14 @@ const REL_VOCAB = ['cites', 'relates_to', 'elevated_into', 'initiates', 'derived
 const SOURCE_ASSERTED_RELS = ['links_to'];
 const EDGE_STATUS = ['proposed', 'confirmed', 'severed'];
 
+/** @param {BundleContext} ctx @returns {string|null} */
 function latestHistorySnapshot(ctx) {
   const snaps = [...ctx.files.keys()].filter(p => /^_history\/bundle_.*\.md$/.test(p)).sort();
-  return snaps.length ? snaps[snaps.length - 1] : null;
+  return snaps[snaps.length - 1] ?? null;
 }
 
-/** C-5: append-only surfaces never mutated, verified against the latest history snapshot. */
+/** C-5: append-only surfaces never mutated, verified against the latest history snapshot.
+ * @param {BundleContext} ctx @param {Finding[]} findings @returns {void} */
 function checkAppendOnly(ctx, findings) {
   const snapPath = latestHistorySnapshot(ctx);
   if (!snapPath || !ctx.fm) return; // nothing to compare against yet
@@ -530,8 +623,10 @@ function checkAppendOnly(ctx, findings) {
      withdrawal a project made, readable forever (DEC-19) — so it is held by the
      same rule, structurally rather than by the writer's convention. */
   for (const key of ['state_history', 'conclusions']) {
-    const prior = Array.isArray(snap.data[key]) ? snap.data[key] : [];
-    const live = Array.isArray(ctx.fm[key]) ? ctx.fm[key] : [];
+    const priorValue = snap.data[key];
+    const prior = Array.isArray(priorValue) ? priorValue : [];
+    const liveValue = ctx.fm[key];
+    const live = Array.isArray(liveValue) ? liveValue : [];
     if (live.length < prior.length) {
       findings.push(f('C-5.1', 'error', localize('record-grammar.bundle.key_shrank_from_length_to', '{key} shrank from {length} to {length_2} entries vs. the latest snapshot', { key: String(key), length: String(prior.length), length_2: String(live.length) }), ['restore from _history and re-append new material']));
     } else {
@@ -558,8 +653,10 @@ function checkAppendOnly(ctx, findings) {
   const liveCh = ctx.files.get('data/changes.json');
   if (chSnaps.length && liveCh) {
     try {
-      const priorRecs = JSON.parse(asText(ctx.files.get(chSnaps[chSnaps.length - 1]))).records || [];
-      const liveRecs = JSON.parse(asText(liveCh)).records || [];
+      /* `records` is read as a list, as it always has been: any other value answers `length` and `slice` as the
+         language does, or throws into the catch below. */
+      const priorRecs = /** @type {JsonList} this module's own decoding */ (readJson(ctx.files.get(chSnaps[chSnaps.length - 1] ?? '')).records || []);
+      const liveRecs = /** @type {JsonList} this module's own decoding */ (readJson(liveCh).records || []);
       if (liveRecs.length < priorRecs.length || JSON.stringify(liveRecs.slice(0, priorRecs.length)) !== JSON.stringify(priorRecs)) {
         findings.push(f('C-5.1', 'error', localize('record-grammar.bundle.data_changes_json_records_were_mutated', 'data/changes.json records were mutated or removed (append-only surface)'), ['restore from _history and re-append new material']));
       }
@@ -567,30 +664,34 @@ function checkAppendOnly(ctx, findings) {
   }
 }
 
-/** C-6: reference shape, substrate independence, required edges, and (when a resolver is injected) target resolution. */
+/** C-6: reference shape, substrate independence, required edges, and (when a resolver is injected) target resolution.
+ * @param {BundleContext} ctx @param {Finding[]} findings @returns {void} */
 function checkReferences(ctx, findings) {
   const refs = Array.isArray(ctx.fm?.references) ? ctx.fm.references : [];
   for (let i = 0; i < refs.length; i++) {
     const r = refs[i];
     if (typeof r !== 'object' || r === null) { findings.push(f('C-6.1', 'error', localize('record-grammar.bundle.references_i_is_not_an', 'references[{i}] is not an object', { i: String(i) }))); continue; }
-    if (!REL_VOCAB.includes(r.rel)) findings.push(f('C-6.1', 'error', localize('record-grammar.bundle.references_i_rel_rel_is', 'references[{i}].rel \'{rel}\' is not in the closed vocabulary', { i: String(i), rel: String(r.rel) }), [localize('record-grammar.bundle.map_to_the_nearest_vocabulary_value', 'map to the nearest vocabulary value'), 'sever with reason']));
+    /* An array element reads every member below as `undefined`, as an empty map does. */
+    /** @type {FrontMap} */
+    const rm = Array.isArray(r) ? {} : r;
+    if (!includes(REL_VOCAB, rm.rel)) findings.push(f('C-6.1', 'error', localize('record-grammar.bundle.references_i_rel_rel_is', 'references[{i}].rel \'{rel}\' is not in the closed vocabulary', { i: String(i), rel: String(rm.rel) }), [localize('record-grammar.bundle.map_to_the_nearest_vocabulary_value', 'map to the nearest vocabulary value'), 'sever with reason']));
     /* A source-asserted edge has to say so on its face and carry the two things
        that distinguish it from a member's citation: the address the source
        actually wrote, and a verdict about which version it pointed at. Without
        the address it is unattributable; without the verdict it reads as a
        settled connection when the usual answer is that nothing established it. */
-    if (SOURCE_ASSERTED_RELS.includes(r.rel)) {
-      if (r.asserted_by !== 'source')
-        findings.push(f('C-6.1', 'error', localize('record-grammar.bundle.references_i_rel_rel_is_2', 'references[{i}].rel \'{rel}\' is source-asserted and must carry asserted_by: \'source\', so it is never read as a member\'s claim', { i: String(i), rel: String(r.rel) })));
-      if (typeof r.address !== 'string' || !r.address)
-        findings.push(f('C-6.1', 'error', localize('record-grammar.bundle.references_i_rel_rel_must', 'references[{i}].rel \'{rel}\' must carry the address the source wrote, as a comment string beside the canonical target', { i: String(i), rel: String(r.rel) })));
-      if (!['contemporaneous', 'superseded', 'undetermined'].includes(r.verdict))
-        findings.push(f('C-6.1', 'error', localize('record-grammar.bundle.references_i_rel_rel_must_2', 'references[{i}].rel \'{rel}\' must carry a contemporaneity verdict of contemporaneous, superseded or undetermined; undetermined is the resting state and must be stated rather than omitted', { i: String(i), rel: String(r.rel) })));
-    } else if (r.asserted_by === 'source') {
-      findings.push(f('C-6.1', 'error', localize('record-grammar.bundle.references_i_rel_rel_is_3', 'references[{i}].rel \'{rel}\' is a member\'s relation and cannot be asserted_by \'source\'', { i: String(i), rel: String(r.rel) })));
+    if (includes(SOURCE_ASSERTED_RELS, rm.rel)) {
+      if (rm.asserted_by !== 'source')
+        findings.push(f('C-6.1', 'error', localize('record-grammar.bundle.references_i_rel_rel_is_2', 'references[{i}].rel \'{rel}\' is source-asserted and must carry asserted_by: \'source\', so it is never read as a member\'s claim', { i: String(i), rel: String(rm.rel) })));
+      if (typeof rm.address !== 'string' || !rm.address)
+        findings.push(f('C-6.1', 'error', localize('record-grammar.bundle.references_i_rel_rel_must', 'references[{i}].rel \'{rel}\' must carry the address the source wrote, as a comment string beside the canonical target', { i: String(i), rel: String(rm.rel) })));
+      if (!includes(['contemporaneous', 'superseded', 'undetermined'], rm.verdict))
+        findings.push(f('C-6.1', 'error', localize('record-grammar.bundle.references_i_rel_rel_must_2', 'references[{i}].rel \'{rel}\' must carry a contemporaneity verdict of contemporaneous, superseded or undetermined; undetermined is the resting state and must be stated rather than omitted', { i: String(i), rel: String(rm.rel) })));
+    } else if (rm.asserted_by === 'source') {
+      findings.push(f('C-6.1', 'error', localize('record-grammar.bundle.references_i_rel_rel_is_3', 'references[{i}].rel \'{rel}\' is a member\'s relation and cannot be asserted_by \'source\'', { i: String(i), rel: String(rm.rel) })));
     }
-    if (!EDGE_STATUS.includes(r.status)) findings.push(f('C-6.1', 'error', localize('record-grammar.bundle.references_i_status_status_is', 'references[{i}].status \'{status}\' is not one of: {EDGE_STATUS}', { i: String(i), status: String(r.status), EDGE_STATUS: String(EDGE_STATUS.join(', ')) })));
-    const t = r.target;
+    if (!includes(EDGE_STATUS, rm.status)) findings.push(f('C-6.1', 'error', localize('record-grammar.bundle.references_i_status_status_is', 'references[{i}].status \'{status}\' is not one of: {EDGE_STATUS}', { i: String(i), status: String(rm.status), EDGE_STATUS: String(EDGE_STATUS.join(', ')) })));
+    const t = rm.target;
     if (typeof t !== 'string' || /:\/\/|[/\\]|drive\.google/i.test(t)) {
       findings.push(f('C-6.1', 'error', localize('record-grammar.bundle.references_i_target_string_looks', 'references[{i}].target \'{String}\' looks like a substrate locator; targets are canonical IDs only', { i: String(i), String: String(String(t).slice(0, 40)) })));
     } else if (!BUNDLE_ID_RE.test(t)) {
@@ -616,6 +717,7 @@ function checkReferences(ctx, findings) {
    names so) once lost its last character to the extension formula and the checker looked for a copy that is not stored
    (C-12.2 "is missing", so a case citing a vouched upload could not be signed); a directory with a dot and a file
    without one (`a.b/c`) needs the cut at the last `/` first. */
+/** @param {string} name @param {JsonValue|undefined} key @returns {string} */
 function snapshotCopyPath(name, key) {
   const cut = name.lastIndexOf('/');
   const dir = cut === -1 ? '' : name.slice(0, cut + 1);
@@ -628,6 +730,7 @@ function snapshotCopyPath(name, key) {
    form (a stamp with or without milliseconds; an infix a writer adds: `_links_`, `_bar`, `_plan`, `_close`, `takeup_`,
    `resolve_`). The key follows a `_` in the file's name and is followed by the extension's dot or the name's end;
    a key holding a dot (a stamp with milliseconds) is tried at each dot. History already written is never rewritten. */
+/** @param {string} p @param {ReadonlySet<JsonValue>} keys @returns {string|null} */
 function listedKeyOf(p, keys) {
   const base = p.slice(p.lastIndexOf('/') + 1);
   for (let i = base.indexOf('_'); i !== -1; i = base.indexOf('_', i + 1)) {
@@ -640,7 +743,8 @@ function listedKeyOf(p, keys) {
   return null;
 }
 
-/** C-12: history manifest coherence and snapshot accounting. */
+/** C-12: history manifest coherence and snapshot accounting.
+ * @param {BundleContext} ctx @param {Finding[]} findings @returns {void} */
 function checkHistoryCoherence(ctx, findings) {
   const histFiles = [...ctx.files.keys()].filter(p => p.startsWith('_history/'));
   const manRaw = ctx.files.get('_history/manifest.json');
@@ -648,32 +752,41 @@ function checkHistoryCoherence(ctx, findings) {
     if (histFiles.length) findings.push(f('C-12.1', 'error', '_history contains files but no manifest.json', [localize('record-grammar.bundle.rebuild_manifest_entry_from_surviving_files', 'rebuild manifest entry from surviving files')]));
     return;
   }
+  /** @type {JsonMap} */
   let man;
-  try { man = JSON.parse(asText(manRaw)); }
+  try { man = readJson(manRaw); }
   catch { findings.push(f('C-12.1', 'error', '_history/manifest.json does not parse', [localize('record-grammar.bundle.rebuild_manifest_entry_from_surviving_files', 'rebuild manifest entry from surviving files')])); return; }
   const entries = Array.isArray(man.entries) ? man.entries : [];
+  /** @type {Set<JsonValue>} */
   const keys = new Set();
+  /** @type {string|number|boolean|JsonList|JsonMap} */
   let prevKey = '';
+  /** @type {string[]} */
   const bundleMdCreated = [];
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i];
-    for (const k of ['key', 'kind', 'created', 'files']) if (!(k in (e || {}))) findings.push(f('C-12.1', 'error', `manifest entry[${i}] missing '${k}'`));
-    if (e?.key) {
-      if (keys.has(e.key)) findings.push(f('C-12.1', 'error', localize('record-grammar.bundle.duplicate_manifest_key_key', 'duplicate manifest key \'{key}\'', { key: String(e.key) })));
-      if (e.key < prevKey) findings.push(f('C-12.1', 'error', localize('record-grammar.bundle.manifest_keys_out_of_order', 'manifest keys out of order at \'{key}\'', { key: String(e.key) })));
-      keys.add(e.key); prevKey = e.key;
+    for (const k of ['key', 'kind', 'created', 'files']) if (!hasMember(e || {}, k)) findings.push(f('C-12.1', 'error', `manifest entry[${i}] missing '${k}'`));
+    /* Past the line above, `e` is a map, an array, `null` or a scalar that is false, and only a map has the members read
+       below: every other reads them as `undefined`. */
+    const em = e !== null && typeof e === 'object' && !Array.isArray(e) ? e : undefined;
+    if (em?.key) {
+      if (keys.has(em.key)) findings.push(f('C-12.1', 'error', localize('record-grammar.bundle.duplicate_manifest_key_key', 'duplicate manifest key \'{key}\'', { key: String(em.key) })));
+      if (em.key < prevKey) findings.push(f('C-12.1', 'error', localize('record-grammar.bundle.manifest_keys_out_of_order', 'manifest keys out of order at \'{key}\'', { key: String(em.key) })));
+      keys.add(em.key); prevKey = em.key;
     }
     // Collected, not maxed, because the newest bundle.md-changing entry has to
     // be excluded below. See the C-12.1 note at the comparison.
-    if (typeof e?.created === 'string' && Array.isArray(e?.snapshotted) && e.snapshotted.includes('bundle.md')) {
-      bundleMdCreated.push(e.created);
+    if (typeof em?.created === 'string' && Array.isArray(em?.snapshotted) && em.snapshotted.includes('bundle.md')) {
+      bundleMdCreated.push(em.created);
     }
-    if (e?.kind === 'promotion' && e.key && !ctx.files.has(`_history/promotion_${e.key}.json`)) {
-      findings.push(f('C-12.2', 'error', localize('record-grammar.bundle.promotion_record_for_key_is', 'promotion record for \'{key}\' is missing', { key: String(e.key) }), [localize('record-grammar.bundle.rebuild_manifest_entry_from_surviving_files', 'rebuild manifest entry from surviving files'), localize('record-grammar.bundle.record_a_history_loss_finding_and', 'record a history-loss finding and re-snapshot current state')]));
+    if (em?.kind === 'promotion' && em.key && !ctx.files.has(`_history/promotion_${em.key}.json`)) {
+      findings.push(f('C-12.2', 'error', localize('record-grammar.bundle.promotion_record_for_key_is', 'promotion record for \'{key}\' is missing', { key: String(em.key) }), [localize('record-grammar.bundle.rebuild_manifest_entry_from_surviving_files', 'rebuild manifest entry from surviving files'), localize('record-grammar.bundle.record_a_history_loss_finding_and', 'record a history-loss finding and re-snapshot current state')]));
     }
-    if (Array.isArray(e?.snapshotted)) {
-      for (const name of e.snapshotted) {
-        const snapPath = snapshotCopyPath(name, e.key);
+    if (Array.isArray(em?.snapshotted)) {
+      for (const name of em.snapshotted) {
+        /* A name is read as a text, as it always has been: an array answers `lastIndexOf` and `slice` as the language
+           does, and any other value throws. */
+        const snapPath = snapshotCopyPath(/** @type {string} this module's own decoding */ (name), em.key);
         // 1.16.5: hasFile_, not files.has. This is an EXISTENCE assertion, and
         // the 1.13.0 presence rule above says existence assertions consult
         // files UNION elided. Using files.has here made every tier-scoped read
@@ -684,7 +797,7 @@ function checkHistoryCoherence(ctx, findings) {
         // answer a question about whether a file exists. Byte checks below are
         // unchanged and still read ctx.files directly.
         if (!hasFile_(ctx, snapPath)) {
-          findings.push(f('C-12.2', 'error', localize('record-grammar.bundle.snapshot_snappath_recorded_in_manifest', 'snapshot \'{snapPath}\' recorded in manifest entry \'{key}\' is missing', { snapPath: String(snapPath), key: String(e.key) }), [localize('record-grammar.bundle.record_a_history_loss_finding_and', 'record a history-loss finding and re-snapshot current state')]));
+          findings.push(f('C-12.2', 'error', localize('record-grammar.bundle.snapshot_snappath_recorded_in_manifest', 'snapshot \'{snapPath}\' recorded in manifest entry \'{key}\' is missing', { snapPath: String(snapPath), key: String(em.key) }), [localize('record-grammar.bundle.record_a_history_loss_finding_and', 'record a history-loss finding and re-snapshot current state')]));
         }
       }
     }
@@ -717,8 +830,9 @@ function checkHistoryCoherence(ctx, findings) {
     if (p === '_history/manifest.json') continue;
     const rec = REFUSAL_RECORD.exec(p);
     if (rec) {
+      /** @type {JsonMap|null} */
       let parsed = null;
-      try { parsed = JSON.parse(asText(ctx.files.get(p))); } catch { /* reported below */ }
+      try { parsed = readJson(ctx.files.get(p)); } catch { /* reported below */ }
       if (!parsed || !parsed.outcome) {
         findings.push(f('C-12.2', 'error', localize('record-grammar.bundle.refusal_record_p_does_not', 'refusal record \'{p}\' does not parse or names no outcome', { p: String(p) }),
           [localize('record-grammar.bundle.restore_the_refusal_record_from_history', 'restore the refusal record from history'), localize('record-grammar.bundle.remove_the_unexplained_refusal_artifacts', 'remove the unexplained refusal artifacts')]));
@@ -791,6 +905,11 @@ function checkHistoryCoherence(ctx, findings) {
  * places; inquiry-grammar's registered grammar fills them (layer 6; K752). `checkProjectExtension` is C-2.9 alone since
  * C-9.1 left with the project stage's computation (K904, N456, T21); a grammar claiming C-9.1 beside it still fills it
  * whole, the extra id claiming no other slot (record-core R67). */
+/**
+ * One type-arm slot of `checkBundle` (R28): the arm's name and the ids that claim it.
+ * @typedef {{readonly name: string, readonly ids: readonly string[]}} ExtensionArm
+ */
+/** @type {readonly ExtensionArm[]} */
 export const EXTENSION_ARMS = Object.freeze([
   { name: 'checkInformationExtension', ids: ['C-2.7'] },
   { name: 'checkInfo2Contract', ids: ['C-18.6', 'C-18.7'] },
@@ -803,26 +922,39 @@ const GRAMMAR_ID_RE = /^C-\d+(\.\d+)?$/;
 
 /* The registered grammars, judged whole before any arm runs: `byArm` maps a built-in arm's name to the grammar that
    replaces it, `rest` holds the others in list order. */
+/**
+ * @typedef {{byArm: Map<string, BundleGrammar>, rest: BundleGrammar[]}} Grammars
+ */
+/* `Array.isArray` reads what it finds as a list of anything, so each list it tests is handed on under its own name,
+   with its stated kind. */
+/** @param {readonly BundleGrammar[]|null|undefined} list @returns {Grammars} */
 function grammarsOf(list) {
-  if (list === undefined || list === null) return { byArm: new Map(), rest: [] };
+  if (list === undefined || list === null) return { byArm: new Map([]), rest: [] };
+  const grammars = list;
   if (!Array.isArray(list)) throw new TypeError('checkBundle: opts.grammars is a list of {module, ids, arm}');
-  const byArm = new Map(), rest = [], claimed = new Map();
-  list.forEach((g, i) => {
+  /** @type {Map<string, BundleGrammar>} */
+  const byArm = new Map([]);
+  /** @type {BundleGrammar[]} */
+  const rest = [];
+  /** @type {Map<string, string>} */
+  const claimed = new Map([]);
+  grammars.forEach((g, i) => {
     const at = `checkBundle: opts.grammars[${i}]`;
     if (!g || typeof g !== 'object') throw new TypeError(`${at} is not a {module, ids, arm} entry`);
     if (typeof g.module !== 'string' || g.module.trim() === '') throw new TypeError(`${at} names no module`);
-    if (!Array.isArray(g.ids) || g.ids.length === 0 || !g.ids.every((id) => typeof id === 'string' && GRAMMAR_ID_RE.test(id)))
+    const ids = g.ids;
+    if (!Array.isArray(g.ids) || ids.length === 0 || !ids.every((id) => typeof id === 'string' && GRAMMAR_ID_RE.test(id)))
       throw new TypeError(`${at} (${g.module}): ids is a non-empty list of C-ids`);
     if (typeof g.arm !== 'function') throw new TypeError(`${at} (${g.module}): arm is not a function`);
-    for (const id of g.ids) {
+    for (const id of ids) {
       if (claimed.has(id)) throw new RangeError(`${at} (${g.module}): ${id} is already claimed by ${claimed.get(id)}`);
       claimed.set(id, g.module);
     }
-    const touched = EXTENSION_ARMS.filter((a) => a.ids.some((id) => g.ids.includes(id)));
+    const touched = EXTENSION_ARMS.filter((a) => a.ids.some((id) => ids.includes(id)));
     if (touched.length > 1)
       throw new RangeError(`${at} (${g.module}): claims ids of ${touched.map((a) => a.name).join(' and ')}; one grammar replaces one arm`);
     const [arm] = touched;
-    if (arm && !arm.ids.every((id) => g.ids.includes(id)))
+    if (arm && !arm.ids.every((id) => ids.includes(id)))
       throw new RangeError(`${at} (${g.module}): claims part of ${arm.name}, whose ids are ${arm.ids.join(', ')}; an arm is claimed whole`);
     if (arm) byArm.set(arm.name, g); else rest.push(g);
   });
@@ -840,6 +972,8 @@ export async function checkBundle(input, opts = {}) {
   /** @type {Finding[]} */
   const findings = [];
   const bundleRaw = input.files.get('bundle.md');
+  /* `Array.isArray` reads what it finds as a list of anything, so the list it tests is handed on under its own name. */
+  const elidedPaths = input.elidedPaths;
   /** @type {BundleContext} builds the BundleContext every arm is handed */
   const ctx = {
     folderName: input.folderName,
@@ -853,8 +987,8 @@ export async function checkBundle(input, opts = {}) {
     // they skip absent content, so nothing is ever verified against bytes
     // the caller does not hold. Inquiry's `checkInquiryEntry` passes nothing
     // here and is byte-complete as before.
-    elided: input.elidedPaths instanceof Set ? input.elidedPaths
-      : new Set(Array.isArray(input.elidedPaths) ? input.elidedPaths : []),
+    elided: elidedPaths instanceof Set ? elidedPaths
+      : new Set(Array.isArray(input.elidedPaths) ? elidedPaths : []),
     sha256: input.sha256,
     nowMs: input.nowMs,
     maxPackageAgeDays: input.maxPackageAgeDays ?? 14,
@@ -932,6 +1066,7 @@ export async function checkBundle(input, opts = {}) {
     checkWriteCompleteness(ctx, findings);
     /* §1b: each type arm is a place in the order that a registered grammar fills; an arm no grammar claims runs
        nothing here, its built-in body being the module's that owns it (T19, rule 2). */
+    /** @param {string} name @returns {Promise<void>} */
     const typeArm = async (name) => {
       const g = grammars.byArm.get(name);
       if (g) await g.arm(ctx, findings);

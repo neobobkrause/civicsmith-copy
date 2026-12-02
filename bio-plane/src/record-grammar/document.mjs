@@ -16,6 +16,8 @@ import { word } from '../setup-words/index.mjs';
  * @typedef {Object} HeadingWhen
  * @property {string} heading
  * @property {boolean} whenCaseMember
+ * @property {string[]} [states] the states that require it; no entry holds one now, and `checkHeadings` reads it as
+ *   none when absent
  */
 /**
  * The state-dependent headings of each type, by its declared spelling.
