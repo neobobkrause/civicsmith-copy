@@ -171,7 +171,7 @@ import { MEMBER_ROSTER_ROWS } from "../member-roster/checks.mjs";
 /**
  * A listener of R116 or R117: it answers the count of requests it closed. A whole number of at least 1 is read as that
  * count; any other answer, or a throw, reads as none.
- * @typedef {(notice: RosterNotice) => number} RosterListener
+ * @typedef {(notice: RosterNotice) => unknown} RosterListener
  */
 
 /**
@@ -183,7 +183,7 @@ import { MEMBER_ROSTER_ROWS } from "../member-roster/checks.mjs";
  * R128's guard on a project's setup acts: asked `{act, projectId, by, setting?}`, it answers null to let the act proceed
  * or its refusal, answered unchanged. A throw, a promise or any other answer refuses PROJECT_GUARD_UNCHECKED.
  * @typedef {(query: {act: string, projectId: SqlBinding, by: SqlBinding}
- *            | {act: string, projectId: SqlBinding, by: SqlBinding, setting: string | undefined}) => GuardRefusal | null}
+ *            | {act: string, projectId: SqlBinding, by: SqlBinding, setting: string | undefined}) => unknown}
  *   ProjectActGuard
  */
 
@@ -371,7 +371,7 @@ const NO_SUCH_PROJECT_DETAIL = "no project answers to that id here. A project yo
 const NO_SUCH_PROJECT_FIXED = new Set(["ok", "reason", "code", "check", "translation", "project", "detail"]);
 /**
  * @template P
- * @param {P} projectId
+ * @param {P} [projectId]
  * @param {unknown} [extra]
  * @returns {NoSuchProjectRefusal<P>}
  */
@@ -434,8 +434,8 @@ const NOT_THE_OWNER_DETAIL = "this is an act an owner of the project performs, a
   + "Architecture v2 §4.9, §7). Nothing was changed.";
 const NOT_THE_OWNER_FIXED = new Set(["ok", "reason", "code", "check", "translation", "by", "project", "detail", "message"]);
 /**
- * @param {unknown} by
- * @param {unknown} projectId
+ * @param {unknown} [by]
+ * @param {unknown} [projectId]
  * @param {unknown} [extra]
  * @returns {NotTheOwnerRefusal}
  */
@@ -463,12 +463,29 @@ export function notTheOwner(by, projectId, extra = null) {
 /** @param {unknown} v @returns {boolean} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 
+/* The registrations' own checks, written so the checker sees them (R81, R150, R116/R117, R128): `listenerRefusal`
+   answers null only for a non-empty module name and a function, so these restate what it has already checked; any
+   function may be asked as a reader, a listener or the guard, whatever it then answers. */
+/** @param {unknown} v @returns {v is ReachReader} */
+const isReachReader = (v) => typeof v === "function";
+/** @param {unknown} v @returns {v is RosterListener} */
+const isRosterListener = (v) => typeof v === "function";
+/** @param {unknown} v @returns {v is ProjectActGuard} */
+const isProjectActGuard = (v) => typeof v === "function";
+/** @param {unknown} v @returns {v is {then: (...args: unknown[]) => unknown}} */
+const isThenable = (v) => (typeof v === "object" || typeof v === "function") && v !== null && "then" in v
+  && typeof v.then === "function";
+/** @param {unknown} v @returns {v is Readonly<Record<string, unknown>>} */
+const isRecord = (v) => isObj(v);
+/** @param {unknown} v @returns {v is GuardRefusal} */
+const isGuardRefusal = (v) => isRecord(v) && v.ok === false && typeof v.reason === "string" && !!v.reason;
+
 export class Membership {
   /**
-   * @param {{sql?: SqlHandle, core?: RecordServices | null, members?: Members | null, now?: unknown}} [options]
+   * @param {{sql?: SqlHandle | null, core?: RecordServices | null, members?: Members | null, now?: unknown}} [options]
    */
   constructor({ sql, core = null, members = null, now = null } = {}) {
-    /** @type {SqlHandle} */
+    /** @type {SqlHandle | null | undefined} the store's SQL; absent for an instance that never touches its tables */
     this.sql = sql;
     /** @type {RecordServices | null} */
     this.core = core;
@@ -482,7 +499,15 @@ export class Membership {
   }
 
   /** @param {string} q @param {...SqlBinding} a @returns {SqlRow[]} */
-  #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
+  /** The store's SQL handle, read where `this.sql.exec` read it: with none it throws the TypeError that read threw,
+   *  before the call's arguments are worked out, as before.
+   *  @returns {SqlHandle} */
+  #db() {
+    const s = this.sql;
+    if (s === null || s === undefined) throw new TypeError(`Cannot read properties of ${s} (reading 'exec')`);
+    return s;
+  }
+  #rows(q, ...a) { return [...this.#db().exec(q, ...a)]; }
   /** @param {string} q @param {...SqlBinding} a @returns {SqlRow | null | undefined} */
   #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
 
@@ -524,13 +549,13 @@ export class Membership {
   migrate() {
     this.members.migrate();
     /** @param {string} t @returns {(SqlValue | undefined)[]} */
-    const cols = (t) => [...this.sql.exec(`PRAGMA table_info(${t})`)].map((r) => r.name);
+    const cols = (t) => [...this.#db().exec(`PRAGMA table_info(${t})`)].map((r) => r.name);
     for (const [table, column, decl] of MEMBERSHIP_ADDITIVE_COLUMNS) {
       const have = cols(table);
-      if (have.length && !have.includes(column)) this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
+      if (have.length && !have.includes(column)) this.#db().exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
     }
     const bare = MEMBERSHIP_PROJECT_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
-    for (const st of bare.split(";")) { const t = st.trim(); if (t) this.sql.exec(t); }
+    for (const st of bare.split(";")) { const t = st.trim(); if (t) this.#db().exec(t); }
     this.declareTables();
     this.#registerReservedIdFinding();
     /* No `bundles` table yet means no project to index (a host whose record-core has not made its schema). */
@@ -554,7 +579,7 @@ export class Membership {
     const answers = [
       this.core.declarePurge("membership", MEMBERSHIP_PROJECT_TABLES.map((name) => ({ name, keys: ["project_id"] })),
         { exempt: MEMBERSHIP_EXEMPT_TABLES.filter((t) => !own.has(t)) }),
-      ...(explicit ? [this.core.declareTable("membership", MEMBERSHIP_DECLARED_TABLES.map((t) => ({ ...t })))] : []),
+      ...(explicit ? [this.core.declareTable?.("membership", MEMBERSHIP_DECLARED_TABLES.map((t) => ({ ...t })))] : []),
     ];
     for (const answer of answers)
       if (answer && answer.ok === false)
@@ -634,7 +659,7 @@ export class Membership {
       owner = ownerId;
     }
     if (visibility !== null && visibility !== undefined)
-      this.sql.exec(`INSERT INTO project_visibility (project_id, setting, set_by, reason, at) VALUES (?,?,?,?,?)`,
+      this.#db().exec(`INSERT INTO project_visibility (project_id, setting, set_by, reason, at) VALUES (?,?,?,?,?)`,
         projectId, String(visibility), by ?? ownerId ?? "not recorded", "chosen at creation", at);
     this.reindexProjectSight(projectId);
     return { ok: true, projectId, owner, setting: this.visibilityOf(projectId) };
@@ -701,25 +726,25 @@ export class Membership {
       const nextOrder = `(SELECT COALESCE(MAX(owner_order), 0) + 1 FROM project_participants WHERE project_id=?)`;
       if (kind === "invite") {
         if (held) return false;
-        this.sql.exec(`INSERT INTO project_participants (project_id,member_id,state,owner,invited_by,created,updated)
+        this.#db().exec(`INSERT INTO project_participants (project_id,member_id,state,owner,invited_by,created,updated)
                        VALUES (?,?,'invited',0,?,?,?)`, projectId, memberId, by, when, when);
         return true;
       }
       if (kind === "ownerOn") {
         if (!held) return false;
-        this.sql.exec(`UPDATE project_participants SET owner=1, owner_order=${nextOrder}, updated=?
+        this.#db().exec(`UPDATE project_participants SET owner=1, owner_order=${nextOrder}, updated=?
                         WHERE project_id=? AND member_id=?`, projectId, when, projectId, memberId);
         return true;
       }
       if (kind === "ownerOff") {
         if (!held) return false;
-        this.sql.exec(`UPDATE project_participants SET owner=0, owner_order=NULL, updated=?
+        this.#db().exec(`UPDATE project_participants SET owner=0, owner_order=NULL, updated=?
                         WHERE project_id=? AND member_id=?`, when, projectId, memberId);
         return true;
       }
       if (kind === "rescue") {
         const c = comment === null || comment === undefined ? null : String(comment);
-        this.sql.exec(
+        this.#db().exec(
           `INSERT INTO project_participants (project_id,member_id,state,owner,owner_order,invited_by,comment,created,updated,
                                             joined_at)
            VALUES (?,?,'joined',1,${nextOrder},?,?,?,?,?)
@@ -756,7 +781,7 @@ export class Membership {
    */
   registerProjectReach(module, fn) {
     const refused = listenerRefusal(this.#reachReaders, module, fn);
-    if (refused) return refused;
+    if (refused || typeof module !== "string" || !isReachReader(fn)) return refused;
     this.#reachReaders.push({ module, fn, seq: this.#reachReaders.length });
     /** @param {string} m @returns {number} */
     const rank = (m) => { const i = MODULE_ORDER.indexOf(m); return i === -1 ? Infinity : i; };
@@ -779,7 +804,7 @@ export class Membership {
       let got;
       try {
         got = r.fn({ project });
-        if (got && typeof got.then === "function") { got.then(null, () => {}); continue; }
+        if (isThenable(got)) { got.then(null, () => {}); continue; }
       } catch { continue; }
       if (!Array.isArray(got) || !got.every((id) => typeof id === "string" && id !== "")) continue;
       for (const id of got) if (ids.size < Membership.PROJECT_REACH_LIMIT) ids.add(id);
@@ -826,7 +851,7 @@ export class Membership {
    */
   onProjectInvited(module, fn) {
     const refused = listenerRefusal(this.#invitedListener, module, fn);
-    if (refused) return refused;
+    if (refused || typeof module !== "string" || !isRosterListener(fn)) return refused;
     this.#invitedListener = { module, fn };
     return { ok: true, module };
   }
@@ -837,7 +862,7 @@ export class Membership {
    */
   onProjectHidden(module, fn) {
     const refused = listenerRefusal(this.#hiddenListener, module, fn);
-    if (refused) return refused;
+    if (refused || typeof module !== "string" || !isRosterListener(fn)) return refused;
     this.#hiddenListener = { module, fn };
     return { ok: true, module };
   }
@@ -851,7 +876,7 @@ export class Membership {
     if (!listener) return 0;
     try {
       const r = listener.fn(notice);
-      return Number.isInteger(r) && r >= 1 ? r : 0;
+      return typeof r === "number" && Number.isInteger(r) && r >= 1 ? r : 0;
     } catch { return 0; }
   }
 
@@ -873,7 +898,7 @@ export class Membership {
    */
   registerProjectActGuard(module, fn) {
     const refused = listenerRefusal(this.#projectActGuard, module, fn);
-    if (refused) return refused;
+    if (refused || typeof module !== "string" || !isProjectActGuard(fn)) return refused;
     this.#projectActGuard = { module, fn };
     return { ok: true, module };
   }
@@ -889,13 +914,13 @@ export class Membership {
   #projectActGuarded(act, projectId, by, setting) {
     const guard = this.#projectActGuard;
     if (!guard) return null;
-    /** @type {GuardRefusal | null | undefined} */
+    /** @type {unknown} */
     let r;
     try {
       r = guard.fn({ act, projectId, by: by ?? null, ...(act === "visibility" ? { setting } : {}) });
       if (r === null) return null;
-      if (r && typeof r.then === "function") r.then(null, () => {});
-      else if (isObj(r) && r.ok === false && typeof r.reason === "string" && r.reason) return r;
+      if (isThenable(r)) r.then(null, () => {});
+      else if (isGuardRefusal(r)) return r;
     } catch { /* fail closed below */ }
     /* DEC-49 REGION is-project-guard-checked */
     return Membership.#rowRefusal("PROJECT_GUARD_UNCHECKED",
@@ -1236,13 +1261,13 @@ export class Membership {
   reindexProjectSight(projectId = null) {
     /* A bundle that is no longer a project (or never was) holds no sight row. Written as a correlated NOT
        EXISTS rather than `NOT IN (SELECT …)` so the per-project form stays one indexed lookup. */
-    this.sql.exec(
+    this.#db().exec(
       `DELETE FROM project_sight
         WHERE (? IS NULL OR project_id = ?)
           AND NOT EXISTS (SELECT 1 FROM bundles b
                            WHERE b.bundle_id = project_sight.project_id AND b.object_type = 'project')`,
       projectId, projectId);
-    this.sql.exec(
+    this.#db().exec(
       `INSERT INTO project_sight (project_id, setting)
        SELECT b.bundle_id,
               CASE WHEN (SELECT pv.setting FROM project_visibility pv
@@ -1263,7 +1288,7 @@ export class Membership {
   /**
    * @template {SqlBinding} P
    * @param {P} projectId
-   * @param {unknown} viewer
+   * @param {unknown} [viewer]
    * @returns {ExistenceRefusal<P> | null}
    */
   existenceAct(projectId, viewer) {
@@ -1349,7 +1374,7 @@ export class Membership {
     const why = reason === null || reason === undefined || String(reason).trim() === ""
       ? null : String(reason).slice(0, 280);
     const at = this.#nowIso();
-    this.sql.exec(`INSERT INTO project_visibility (project_id, setting, set_by, reason, at) VALUES (?,?,?,?,?)`,
+    this.#db().exec(`INSERT INTO project_visibility (project_id, setting, set_by, reason, at) VALUES (?,?,?,?,?)`,
       projectId, want, by, why, at);
     /* D-497: the act is the record; the sight index is its derivation, re-derived for THIS project from the
        log that just gained a row. Never written from `want` directly — that would be the second copy of
@@ -1506,7 +1531,7 @@ export class Membership {
     if (this.#one(`SELECT member_id FROM project_participants WHERE project_id=? AND owner=1`, projectId))
       return { ok: false, reason: "OWNED" };
     const now = this.#nowIso();
-    this.sql.exec(
+    this.#db().exec(
       `INSERT OR REPLACE INTO project_participants (project_id,member_id,state,owner,owner_order,invited_by,created,updated,
                                                     joined_at)
        VALUES (?,?,'joined',1,1,NULL,?,?,?)`, projectId, memberId, now, now, now);   /* R127: joined at creation */
@@ -1583,7 +1608,7 @@ export class Membership {
       detail: localize("membership.index.a_member_joins_a_project", "a member joins a project they were invited to. Being uninvited is not a refusal you can see.") };
     /* R127 (K2404): the instant the row becomes `joined`; a row already joined keeps the instant it joined. */
     const now = this.#nowIso();
-    this.sql.exec(`UPDATE project_participants SET joined_at=CASE WHEN state='joined' THEN joined_at ELSE ? END,
+    this.#db().exec(`UPDATE project_participants SET joined_at=CASE WHEN state='joined' THEN joined_at ELSE ? END,
                      state='joined', comment=NULL, updated=? WHERE project_id=? AND member_id=?`, now, now, projectId, by);
     return { ok: true, projectId, state: "joined" };
   }
@@ -1624,7 +1649,7 @@ export class Membership {
     }
     /* END DEC-49 REGION is-leave-owner-floor */
     const c = comment === null ? null : String(comment).slice(0, 280);
-    this.sql.exec(`UPDATE project_participants SET state='leaving', comment=?, updated=? WHERE project_id=? AND member_id=?`,
+    this.#db().exec(`UPDATE project_participants SET state='leaving', comment=?, updated=? WHERE project_id=? AND member_id=?`,
       c, this.#nowIso(), projectId, by);
     return { ok: true, projectId, state: "leaving", comment: c,
              detail: localize("membership.index.recorded_as_a_request_to", "recorded as a request to leave. An owner of this project removes participants; this does not.") };
@@ -1670,10 +1695,10 @@ export class Membership {
       detail: localize("membership.index.an_owner_is_not_removed", "an owner is not removed from a project by this action. Ownership changes by the section 7.10 process, and removal from the project follows once they are no longer an owner.") };
     const why = comment === null || comment === undefined ? null : String(comment).slice(0, 280);
     const at = this.#nowIso();
-    this.sql.exec(`DELETE FROM project_participants WHERE project_id=? AND member_id=?`, projectId, target.member_id);
+    this.#db().exec(`DELETE FROM project_participants WHERE project_id=? AND member_id=?`, projectId, target.member_id);
     /* R63 (Bob, 2026-09-26): the removal stays in the record — who removed whom, when, and the owner's reason —
        and every participant reads it (`project-roster`'s roster read, its `removals`). */
-    this.sql.exec(`INSERT INTO project_removals (project_id, member_id, removed_by, comment, at) VALUES (?,?,?,?,?)`,
+    this.#db().exec(`INSERT INTO project_removals (project_id, member_id, removed_by, comment, at) VALUES (?,?,?,?,?)`,
       projectId, target.member_id, by, why, at);
     return { ok: true, projectId, handle, removed: true, comment: why, by, at };
   }

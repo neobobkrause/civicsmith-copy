@@ -26,13 +26,26 @@ const at = (fn, region) => `src/membership/index.mjs ${fn} > ${region}`;
 
 /* R133 (T47; K3037): every refusal-row table this module exports is a frozen map from a code to a frozen row, read by
    promotion's row census and answer-envelope and written by no one. */
+/* The frozen copy holds every code of `table` (`Object.entries` and `Object.keys` name the same codes), so the guard
+   below always holds and the copy is what is answered; the check only lets the checker see that its codes are `K`. */
 /**
- * @template {Readonly<Record<string, CheckRow>>} T
- * @param {T} table
- * @returns {Readonly<Record<keyof T & string, CheckRow>>}
+ * @template {string} K
+ * @param {Readonly<Record<string, CheckRow>>} built
+ * @param {Readonly<Record<K, CheckRow>>} table
+ * @returns {built is Readonly<Record<K, CheckRow>>}
  */
-const frozenRows = (table) => Object.freeze(Object.fromEntries(
-  Object.entries(table).map(([code, row]) => [code, Object.freeze({ ...row })])));
+const hasEveryCode = (built, table) => Object.keys(table).every((code) => code in built);
+
+/**
+ * @template {string} K
+ * @param {Readonly<Record<K, CheckRow>>} table
+ * @returns {Readonly<Record<K, CheckRow>>}
+ */
+const frozenRows = (table) => {
+  const rows = Object.freeze(Object.fromEntries(
+    Object.entries(table).map(/** @param {[string, CheckRow]} entry */ ([code, row]) => [code, Object.freeze({ ...row })])));
+  return hasEveryCode(rows, table) ? rows : table;
+};
 
 /* The rows of this module's own that were in `MEMBERSHIP_CHECKS`; the table exported below is the union with
    `member-roster`'s (R154), the same rows under the same names, so a user's import of them still resolves (K3268). */
