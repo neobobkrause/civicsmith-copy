@@ -101,7 +101,7 @@ test("R32 projectStake: two sets and a clear answer three history rows and stake
   const none = { stake: null, set_by: null, set_at: null, history: [] };
   assert.deepEqual(w.r.projectStake("PROJ-P"), none);
   assert.deepEqual(w.r.projectStake("NOPE"), none);
-  for (const bad of [undefined, null, "", 5, {}]) assert.deepEqual(w.r.projectStake(bad), none, String(bad));
+  for (const bad of /** @type {Asked[]} */ (/** @type {unknown[]} */ ([undefined, null, "", 5, {}]))) assert.deepEqual(w.r.projectStake(bad), none, String(bad));
   set(w, "ann", "one"); set(w, "bob", "two"); set(w, "ann", null);
   const s = w.r.projectStake("PROJ-P");
   assert.deepEqual([s.stake, s.history.length], [null, 3]);
@@ -182,7 +182,7 @@ test("R33 control: a plain member, a participant, an outsider, no viewer, a mach
   const atFull = gone(w, V("second"));
   assert.equal("gone" in atFull ? atFull.gone : undefined, false);
   const before = snapshot(w);
-  for (const viewer of [V("second"), {}, Symbol("x")]) for (const projectId of ["PROJ-P", undefined, {}, 5]) gone(w, viewer, projectId);
+  for (const viewer of /** @type {Asked[]} */ (/** @type {unknown[]} */ ([V("second"), {}, Symbol("x")]))) for (const projectId of /** @type {Asked[]} */ (/** @type {unknown[]} */ (["PROJ-P", undefined, {}, 5]))) gone(w, viewer, projectId);
   assert.equal(snapshot(w), before);
   /* a project created without an owner is not stranded */
   w.project("PROJ-M");

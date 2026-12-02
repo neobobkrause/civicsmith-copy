@@ -72,7 +72,7 @@ test("R21 projectScopeSet: after sight, each refusal in order writes nothing, ea
     assert.deepEqual([r.ok, r.reason, "check" in r ? r.check : undefined], [false, "PROJECT_ACT_NOT_A_PARTICIPANT", "C-56.1"], String(by));
   }
   /* PROJECT_SCOPE_UNKNOWN */
-  for (const s of ["privileged", "", null, undefined, 7]) carries(set(w, "bob", s), "PROJECT_SCOPE_UNKNOWN");
+  for (const s of /** @type {Asked[]} */ (/** @type {unknown[]} */ (["privileged", "", null, undefined, 7]))) carries(set(w, "bob", s), "PROJECT_SCOPE_UNKNOWN");
   /* NO_REASON: absent, blank or over 2,000 characters */
   for (const reason of [undefined, null, "   ", "x".repeat(2001), 5])
     assert.equal(w.r.projectScopeSet({ projectId: "PROJ-H", scope: "counsel_matter", reason, by: "bob", viewer: V("bob") }).reason,
@@ -135,8 +135,8 @@ test("R21 own: set and removed only by an owner who is the project's only partic
 test("R22 at start this module registers once in membership's project-act guard; it refuses an invitation to an own project and making a counsel matter or an own project discoverable, writing nothing; each act lands on a project of scope none", async () => {
   const w = await scopeWorld();
   /* registered once: a second registration in the slot is refused, naming this module (membership R81) */
-  assert.equal(w.m.registerProjectActGuard("project-roster", () => null).reason, "LISTENER_DECLARED");
-  assert.equal(w.r.start().guard.reason, "LISTENER_DECLARED");
+  { const a = w.m.registerProjectActGuard("project-roster", () => null) ?? absent(); assert.equal("reason" in a ? a.reason : undefined, "LISTENER_DECLARED"); }
+  { const a = w.r.start().guard ?? absent(); assert.equal("reason" in a ? a.reason : undefined, "LISTENER_DECLARED"); }
   set(w, "dee", "own", "PROJ-S", "mine");
   set(w, "bob", "counsel_matter", "PROJ-H", "counsel");
   w.project("PROJ-N");
@@ -204,7 +204,7 @@ test("R22 (K2782) a member's own project is never rescued: refused PROJECT_SCOPE
 test("R23 projectScope answers {scope, since, by}; none with no record and for an id that names nothing; asks no viewer, writes nothing, never throws", async () => {
   const w = await scopeWorld();
   const none = { scope: "none", since: null, by: null };
-  for (const id of ["PROJ-H", "PROJ-NEVER", "", null, undefined, 42, { a: 1 }]) assert.deepEqual(w.r.projectScope(id), none, String(id));
+  for (const id of /** @type {Asked[]} */ (/** @type {unknown[]} */ (["PROJ-H", "PROJ-NEVER", "", null, undefined, 42, { a: 1 }]))) assert.deepEqual(w.r.projectScope(id), none, String(id));
   const a = set(w, "bob", "counsel_matter");
   assert.deepEqual(w.r.projectScope("PROJ-H"), { scope: "counsel_matter", since: "at" in a ? a.at : undefined, by: "bob" });
   const before = snapshot(w);

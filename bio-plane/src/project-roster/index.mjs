@@ -354,7 +354,7 @@ export class ProjectRoster {
     const mine = this.m.participation(projectId, by);
     if (!mine && !this.#adminAtFull(projectId, by)) return noSuchProject(projectId);   /* membership R78 */
     /* R29: a name given to a reader is a handle, the founder's the one membership holds for her (null while none). */
-    const handleOf = (/** @type {SqlCell | undefined} */ id) => this.#handleOf(id);
+    const handleOf = (/** @type {string} */ id) => this.#handleOf(id);
     /* The founder, a participant once invited (D54) with no roster row, is listed by `founderHandle()` with
        `founder: true` (R29), never by her id. */
     /* T50 (R1; N1124): `joined_at`, membership's `since` (R127), and `owner_since`, the instant of the decision that made
@@ -391,7 +391,7 @@ export class ProjectRoster {
 
   /**
    * R29: a member id shown where a handle is read: the founder's held handle (null while none), others by handle.
-   * @param {SqlCell | undefined} id
+   * @param {string} id
    * @returns {string | null}
    */
   #handleOf(id) { return id === ROOT_ADMIN ? this.#founderHandle() : (this.m.memberFacts(id)?.handle ?? id); }
@@ -974,7 +974,8 @@ export class ProjectRoster {
     /* END DEC-49 REGION is-project-stake-set */
     const at = this.#iso();
     this.sql.exec(`INSERT INTO project_stakes (project_id, stake, set_by, at) VALUES (?,?,?,?)`, projectId, text, by, at);
-    return { ok: true, projectId, stake: text, by: this.#handleOf(by), at };
+    /* `by` names a member here: `stakeFault` has refused every other stamp. */
+    return { ok: true, projectId, stake: text, by: this.#handleOf(/** @type {string} */ (by)), at };
   }
 
   /** R32: THE STAKE, `{stake, set_by, set_at, history}`, history oldest first, each `{stake, set_by, set_at}`; none for
@@ -1030,7 +1031,9 @@ export class ProjectRoster {
     if (typeof this.m.memberStatusSince !== "function") return null;
     const at = ids.map((id) => this.m.memberStatusSince(id));
     if (!at.length || at.some((x) => typeof x !== "string")) return null;
-    return at.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+    /* every instant is text here; the list as such, for the comparison */
+    const times = at.filter((x) => typeof x === "string");
+    return times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
   }
 
   /* ===== R8, R9 — THE VISIBILITY HISTORY AND THE DIRECTORY (§7.14) ===== */

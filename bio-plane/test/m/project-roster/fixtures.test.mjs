@@ -4,11 +4,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fx from "./fixtures.mjs";
 
+/**
+ * A read of an absent value: a TypeError, as a member read of null or undefined throws (`(x) ?? absent()`).
+ * @returns {never}
+ */
+const absent = () => { throw new TypeError("Cannot read properties of null or undefined"); };
+
 const instant = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/;
 
 test("R44 R9 (fixture declinedRequest): the requester's directory row carries the declined request with the owner's word, and null for no word", async () => {
   const r = await fx.declinedRequest({ comment: "Come back in spring." });
-  assert.deepEqual(Object.keys(r).sort(), ["asked", "closed", "closed_comment", "state"]);
+  assert.deepEqual(Object.keys(r ?? absent()).sort(), ["asked", "closed", "closed_comment", "state"]);
   assert.deepEqual([r.state, r.closed_comment], ["declined", "Come back in spring."]);
   assert.match(r.asked, instant);
   assert.match(r.closed, instant);

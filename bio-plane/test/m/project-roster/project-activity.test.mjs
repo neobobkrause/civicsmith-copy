@@ -13,6 +13,12 @@ import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 import { OBJECT_TYPES } from "../../../src/record-grammar/index.mjs";
 /** @import { Person } from "../../../src/project-roster/index.mjs" */
 
+/**
+ * A read of an absent value: a TypeError, as a member read of null or undefined throws (`(x) ?? absent()`).
+ * @returns {never}
+ */
+const absent = () => { throw new TypeError("Cannot read properties of null or undefined"); };
+
 const M = `${MACHINE_CLASS_PREFIX}member`;
 const DAY = 24 * 60 * 60 * 1000, WEEK = 7 * DAY;
 const NOW = Date.parse("2026-10-14T12:00:00.000Z");
@@ -68,11 +74,11 @@ test("R28 members: each listed project's participants as R1 lists them to a view
   w.r.projectOwnerAdd({ projectId: "PROJ-A", handle: "bob", by: "ann", viewer: V("ann") });
   w.m.projectRemove({ projectId: "PROJ-A", handle: "cal", by: "ann", viewer: V("ann") });
   w.m.projectInvite({ projectId: "PROJ-A", handle: "zed", by: "ann", viewer: V("ann") });
-  assert.deepEqual(handles(of(w.r.projectList({ viewer: V("zed") }), "PROJ-A")), ["ann", "bob", "dee", "old", "zed"]);
+  assert.deepEqual(handles(of(w.r.projectList({ viewer: V("zed") }), "PROJ-A") ?? absent()), ["ann", "bob", "dee", "old", "zed"]);
   /* the founder invited to a project: a participant with no roster row, named as R29 names her */
   w.sql.exec(`INSERT INTO project_participants (project_id, member_id, state, owner, created, updated)
               VALUES ('PROJ-E','admin','invited',0,'t','t')`);
-  assert.deepEqual(of(w.r.projectList({ viewer: V("eve") }), "PROJ-E").members,
+  assert.deepEqual((of(w.r.projectList({ viewer: V("eve") }), "PROJ-E") ?? absent()).members,
     [{ member: "eve", handle: "eve" }, { member: ROOT_ADMIN, handle: null, founder: true }]);
   check();
   /* control: a viewer who may not see a project is shown none of its members; nobody else's appear anywhere */
@@ -175,7 +181,7 @@ test("R28 control: an act on a record the viewer may not see moves neither activ
   for (const v of [V("ann"), V("cal"), M, "admin", "junk"]) w.r.projectList({ viewer: v, limit: 2 });
   assert.equal(snapshot(w), before, "nothing written");
   /* never throws: a host clock that throws or reads as no number is the server's own instant */
-  for (const clock of [() => { throw new Error("no clock"); }, () => NaN, () => "soon", () => Symbol("x")]) {
+  for (const clock of /** @type {(() => number)[]} */ (/** @type {unknown[]} */ ([() => { throw new Error("no clock"); }, () => NaN, () => "soon", () => Symbol("x")]))) {
     const r = new ProjectRoster({ sql: w.sql, core: w.core, membership: w.m, clock });
     const a = r.projectList({ viewer: M });
     assert.equal(a.ok, true);

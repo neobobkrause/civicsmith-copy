@@ -14,6 +14,7 @@ import { ProjectRoster, PROJECT_ROSTER_TABLES } from "../../../src/project-roste
 import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 /** @import { ProjectRoster as Roster, SqlBinding, SqlCell } from "../../../src/project-roster/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 
 const KEYS = ["projectOwnerVotes"];
 /**
@@ -104,7 +105,8 @@ test("R17 a NULL key names no bundle, so hid never drops its row; it writes noth
   const core = { declarePurge() { return undefined; },
     /** @param {...unknown} a */
     registerCounts(...a) { registered.push(a); return { ok: true }; } };
-  const r = new ProjectRoster({ sql, core, membership: {} });
+  const r = new ProjectRoster({ sql, core: /** @type {RecordCore} */ (/** @type {unknown} */ (core)),
+    membership: /** @type {Membership} */ (/** @type {unknown} */ ({})) });
   r.migrate();
   r.start();
   assert.deepEqual(registered, [], "registers no figure itself (plane does, under its name)");
@@ -163,8 +165,8 @@ test("R18 owner votes, requests, ownership decisions, scope records, approval se
     assert.ok(w.rows(`PRAGMA table_info(${t})`).some((c) => c.name === "project_id"), `${t} is keyed by project`);
   w.r.migrate();
   assert.equal(w.declared.filter((d) => d.module === "project-roster").length, 1, "declared once");
-  const refused = new ProjectRoster({ sql: w.sql, core: { declarePurge: () => ({ ok: false, reason: "TABLE_DECLARED",
-    table: "project_owner_votes" }) }, membership: w.m });
+  const refused = new ProjectRoster({ sql: w.sql, core: /** @type {RecordCore} */ (/** @type {unknown} */ ({
+    declarePurge: () => ({ ok: false, reason: "TABLE_DECLARED", table: "project_owner_votes" }) })), membership: w.m });
   assert.throws(() => refused.migrate(), /refused its purge declaration: TABLE_DECLARED \(project_owner_votes\)/);
 });
 

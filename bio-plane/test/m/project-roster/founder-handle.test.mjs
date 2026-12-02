@@ -13,6 +13,12 @@ import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 import { OBJECT_TYPES } from "../../../src/record-grammar/index.mjs";
 /** @import { ProjectRoster } from "../../../src/project-roster/index.mjs" */
 
+/**
+ * A read of an absent value: a TypeError, as a member read of null or undefined throws (`(x) ?? absent()`).
+ * @returns {never}
+ */
+const absent = () => { throw new TypeError("Cannot read properties of null or undefined"); };
+
 const M = `${MACHINE_CLASS_PREFIX}member`;
 
 /* No answer holds the string `admin` anywhere except as a `member` id (an identifier, never a name given to a reader). */
@@ -71,11 +77,11 @@ test("R29 with a founder handle held, every answer that names her names her by i
   w.founderHandle("foundress");
   const p = readP(w);
   assert.equal(p.ok, true);
-  assert.deepEqual(("participants" in p ? p.participants : undefined).filter((x) => ("founder" in x ? x.founder : undefined)).map((x) => [x.handle, ("founder" in x ? x.founder : undefined), x.state]), [["foundress", true, "invited"]]);
-  assert.deepEqual(("ownership" in p ? p.ownership : undefined).map((d) => [d.kind, d.handle, d.deciders]), [["rescue", "cal", ["foundress"]]], "R6: the founder a decider");
-  assert.deepEqual(("removals" in p ? p.removals : undefined).map((x) => [x.handle, x.removedBy]), [["gone", "foundress"]], "R2: the founder removed");
-  assert.deepEqual(("scopes" in p ? p.scopes : undefined).map((x) => x.by), ["foundress"], "R21");
-  assert.deepEqual(("approvals" in p ? p.approvals : undefined).map((x) => x.by), ["foundress"], "R24");
+  assert.deepEqual((("participants" in p ? p.participants : undefined) ?? absent()).filter((x) => ("founder" in x ? x.founder : undefined)).map((x) => [x.handle, ("founder" in x ? x.founder : undefined), x.state]), [["foundress", true, "invited"]]);
+  assert.deepEqual((("ownership" in p ? p.ownership : undefined) ?? absent()).map((d) => [d.kind, d.handle, d.deciders]), [["rescue", "cal", ["foundress"]]], "R6: the founder a decider");
+  assert.deepEqual((("removals" in p ? p.removals : undefined) ?? absent()).map((x) => [x.handle, x.removedBy]), [["gone", "foundress"]], "R2: the founder removed");
+  assert.deepEqual((("scopes" in p ? p.scopes : undefined) ?? absent()).map((x) => x.by), ["foundress"], "R21");
+  assert.deepEqual((("approvals" in p ? p.approvals : undefined) ?? absent()).map((x) => x.by), ["foundress"], "R24");
   assert.deepEqual(ownerOf(w, "PROJ-F"), { member: ROOT_ADMIN, handle: "foundress", founder: true }, "R27");
   assert.deepEqual(membersOf(w, "PROJ-P").filter((x) => ("founder" in x ? x.founder : undefined)), [{ member: ROOT_ADMIN, handle: "foundress", founder: true }], "R28");
   noAdminAsAName([p, w.r.projectList({ viewer: M })]);
@@ -87,10 +93,10 @@ test("R29 with a founder handle held, every answer that names her names her by i
 test("R29 with no founder handle held, her handle is null and she still carries founder: true; no answer holds the string admin as a name, at any depth", async () => {
   const w = await founderWorld();
   const p = readP(w);
-  assert.deepEqual(("participants" in p ? p.participants : undefined).filter((x) => ("founder" in x ? x.founder : undefined)).map((x) => [x.handle, ("founder" in x ? x.founder : undefined)]), [[null, true]]);
-  assert.deepEqual(("ownership" in p ? p.ownership : undefined)[0].deciders, [null]);
-  assert.deepEqual(("removals" in p ? p.removals : undefined).map((x) => x.removedBy), [null]);
-  assert.deepEqual([("scopes" in p ? p.scopes : undefined)[0].by, ("approvals" in p ? p.approvals : undefined)[0].by], [null, null]);
+  assert.deepEqual((("participants" in p ? p.participants : undefined) ?? absent()).filter((x) => ("founder" in x ? x.founder : undefined)).map((x) => [x.handle, ("founder" in x ? x.founder : undefined)]), [[null, true]]);
+  assert.deepEqual((("ownership" in p ? p.ownership : undefined) ?? absent())[0].deciders, [null]);
+  assert.deepEqual((("removals" in p ? p.removals : undefined) ?? absent()).map((x) => x.removedBy), [null]);
+  assert.deepEqual([(("scopes" in p ? p.scopes : undefined) ?? absent())[0].by, (("approvals" in p ? p.approvals : undefined) ?? absent())[0].by], [null, null]);
   assert.deepEqual(ownerOf(w, "PROJ-F"), { member: ROOT_ADMIN, handle: null, founder: true });
   assert.deepEqual(membersOf(w, "PROJ-P").filter((x) => ("founder" in x ? x.founder : undefined)), [{ member: ROOT_ADMIN, handle: null, founder: true }]);
   noAdminAsAName([p, w.r.projectList({ viewer: M }), w.r.projectList({ viewer: V("bob") })]);
@@ -124,7 +130,7 @@ test("R29 control: a project the founder is not in names her nowhere; the reads 
   w.owned("PROJ-Q", "bob");   // the founder is not in it
   const before = snapshot(w);
   const inP = w.r.projectParticipants({ projectId: "PROJ-P", by: "bob" });
-  assert.doesNotMatch(JSON.stringify(("participants" in inP ? inP.participants : undefined).filter((x) => !("founder" in x ? x.founder : undefined))), /founder/);
+  assert.doesNotMatch(JSON.stringify((("participants" in inP ? inP.participants : undefined) ?? absent()).filter((x) => !("founder" in x ? x.founder : undefined))), /founder/);
   assert.doesNotMatch(JSON.stringify(w.r.projectParticipants({ projectId: "PROJ-Q", by: "bob" })), /foundress|founder|admin/);
   assert.equal(snapshot(w), before, "nothing written");
   /* membership offering no founderHandle (a membership before R144), or one that throws: null, never the id */
@@ -167,12 +173,12 @@ test("R29 R3 R4 R5 the founder an owner is named by her handle (null while none)
     const add = w.r.projectOwnerAdd({ projectId: "PROJ-P", handle: "bob", by: "ann", viewer: V("ann") });
     assert.deepEqual([add.reason, ("have" in add ? add.have : undefined), ("awaiting" in add ? add.awaiting : undefined)], ["CONSENSUS_REQUIRED", ["ann"], [f]], String(held));
     const done = w.r.projectOwnerAdd({ projectId: "PROJ-P", handle: "bob", by: ROOT_ADMIN, viewer: ROOT_ADMIN });
-    assert.deepEqual([done.ok, ("deciders" in done ? done.deciders : undefined).sort(), ("owners" in done ? done.owners : undefined).includes("admin")], [true, ["ann", f].sort(), false], String(held));
-    assert.deepEqual(("owners" in done ? done.owners : undefined).filter((x) => x === f).length, 1);
+    assert.deepEqual([done.ok, (("deciders" in done ? done.deciders : undefined) ?? absent()).sort(), (("owners" in done ? done.owners : undefined) ?? absent()).includes("admin")], [true, ["ann", f].sort(), false], String(held));
+    assert.deepEqual((("owners" in done ? done.owners : undefined) ?? absent()).filter((x) => x === f).length, 1);
     const short = w.r.projectOwnerRemove({ projectId: "PROJ-P", handle: "bob", by: ROOT_ADMIN, reason: "r", viewer: ROOT_ADMIN });
     assert.deepEqual([short.reason, ("deciders" in short ? short.deciders : undefined)], ["VOTES_SHORT", [f]], String(held));
     const gone = w.r.projectOwnerRemove({ projectId: "PROJ-P", handle: "bob", by: "ann", reason: "r", viewer: V("ann") });
-    assert.deepEqual([gone.ok, ("deciders" in gone ? gone.deciders : undefined).sort()], [true, ["ann", f].sort()]);
+    assert.deepEqual([gone.ok, (("deciders" in gone ? gone.deciders : undefined) ?? absent()).sort()], [true, ["ann", f].sort()]);
     noAdminAsAName([add, done, short, gone]);
     /* the not-the-owner refusal's sentence names the caller, the founder by her handle */
     const no = w.r.projectRequestAnswer({ projectId: "PROJ-P", handle: "cal", answer: "grant", by: "second", viewer: V("second") });
@@ -191,7 +197,7 @@ test("R29 R5 the founder's rescue and a refusal naming owners: by and owners nam
   w.m.memberSet({ memberId: "ann", status: "revoked", by: ROOT_ADMIN });
   w.founderHandle("foundress");
   const ok = w.r.projectOwnerRescue({ projectId: "PROJ-P", handle: "bob", by: ROOT_ADMIN, reason: "r", viewer: ROOT_ADMIN });
-  assert.deepEqual([ok.ok, ("by" in ok ? ok.by : undefined), ("owners" in ok ? ok.owners : undefined).includes("admin")], [true, "foundress", false], "the founder carried it");
+  assert.deepEqual([ok.ok, ("by" in ok ? ok.by : undefined), (("owners" in ok ? ok.owners : undefined) ?? absent()).includes("admin")], [true, "foundress", false], "the founder carried it");
   noAdminAsAName(ok);
   w.sql.exec(`INSERT INTO project_scopes (project_id, scope, reason, set_by, at) VALUES ('PROJ-P','counsel_matter','r','admin','t')`);
   assert.equal(w.r.projectScope("PROJ-P").by, "admin", "R23's by is a member id, kept");

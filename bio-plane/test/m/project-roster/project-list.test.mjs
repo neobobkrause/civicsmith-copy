@@ -9,6 +9,7 @@ import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 import { ProjectRoster } from "../../../src/project-roster/index.mjs";
 import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 import { OBJECT_TYPES } from "../../../src/record-grammar/index.mjs";
+/** @import { Asked } from "../../../src/project-roster/index.mjs" */
 
 /* ann owns A (hidden; bob joined, cal invited, dee leaving) and D (discoverable; nobody else); eve owns E (hidden, a
    closed stage) and F (discoverable, no recorded stage); "second" is an active administrator, "old" a revoked one who
@@ -130,7 +131,7 @@ test("R26 each project is {id, name, stage}: name its title (record-core R34), s
 test("R26 a viewer membership's R43 admits to nothing (none sent, or unrecognised) gets the empty list, never a refusal; projectList writes nothing and never throws", async () => {
   const w = await listWorld();
   const before = snapshot(w);
-  for (const viewer of [undefined, null, "", "junk", "member:", "member:a b", "class:root", 7, {}, ["admin"], true])
+  for (const viewer of /** @type {Asked[]} */ (/** @type {unknown[]} */ ([undefined, null, "", "junk", "member:", "member:a b", "class:root", 7, {}, ["admin"], true])))
     assert.deepEqual(w.r.projectList({ viewer }), EMPTY, String(viewer));
   for (const asked of [undefined, null, {}, "member:ann", 42, []]) assert.deepEqual(w.r.projectList(asked), EMPTY, String(asked));
   assert.deepEqual(w.r.projectList(), EMPTY);

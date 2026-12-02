@@ -6,6 +6,12 @@ import { world, V } from "./fixture.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 
+/**
+ * A read of an absent value: a TypeError, as a member read of null or undefined throws (`(x) ?? absent()`).
+ * @returns {never}
+ */
+const absent = () => { throw new TypeError("Cannot read properties of null or undefined"); };
+
 const M = `${MACHINE_CLASS_PREFIX}member`;
 
 test("R35 an invitation by Ana answers invited_by Ana's handle, the project's name and the instant of the invitation", async () => {
@@ -130,7 +136,7 @@ test("R37 a request from a member with no handle answers handle null and her mem
   const mine = ("requests" in mineAnswer ? mineAnswer.requests : undefined);
   assert.deepEqual(mine.map((r) => [r.member_id, ("project" in r ? r.project : undefined)]), [["bob", "PROJ-D"]]);
   const deeAnswer = w.r.projectRequests({ by: "dee", viewer: V("dee") });
-  assert.equal(("requests" in deeAnswer ? deeAnswer.requests : undefined)[0].member_id, "dee");
+  assert.equal((("requests" in deeAnswer ? deeAnswer.requests : undefined) ?? absent())[0].member_id, "dee");
   /* control: a viewer R14 admits nothing is given neither */
   const refused = w.r.projectRequests({ projectId: "PROJ-D", by: "dee", viewer: V("dee") });
   assert.equal(refused.reason, "PROJECT_SEEN_NOT_A_PARTICIPANT");

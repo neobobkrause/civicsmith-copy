@@ -9,6 +9,12 @@ import { listenerRefusal, noSuchProject } from "../../../src/membership/index.mj
 import { ProjectRoster, PROJECT_JOIN_REQUEST_CHECKS } from "../../../src/project-roster/index.mjs";
 import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
 
+/**
+ * A read of an absent value: a TypeError, as a member read of null or undefined throws (`(x) ?? missing()`).
+ * @returns {never}
+ */
+const missing = () => { throw new TypeError("Cannot read properties of null or undefined"); };
+
 /* D discoverable (owner ann, participant bob), H hidden (owner ann); cal, dee outside */
 async function reqWorld() {
   const w = await world().group("ann", "bob", "cal", "dee");
@@ -41,8 +47,8 @@ const reasonOf = (a) => ("reason" in a ? a.reason : undefined);
 
 test("R10 projectRequest: a member asks first; NONE answers as absent; FULL is not outside; one open at a time; the name shown kept", async () => {
   const w = await reqWorld();
-  carries(ask(w, "cal", "PROJ-D", null, V("dee")), "PROJECT_REQUEST_NEEDS_A_MEMBER");
-  assert.equal(ask(w, `${MACHINE_CLASS_PREFIX}member`, "PROJ-D", null, `${MACHINE_CLASS_PREFIX}member`).reason, "PROJECT_REQUEST_NEEDS_A_MEMBER");
+  carries(ask(w, "cal", "PROJ-D", null, V("dee")) ?? missing(), "PROJECT_REQUEST_NEEDS_A_MEMBER");
+  assert.equal((ask(w, `${MACHINE_CLASS_PREFIX}member`, "PROJ-D", null, `${MACHINE_CLASS_PREFIX}member`) ?? missing()).reason, "PROJECT_REQUEST_NEEDS_A_MEMBER");
   assert.equal(ask(w, null, "PROJ-D", null, V("cal")).reason, "PROJECT_REQUEST_NEEDS_A_MEMBER");
   w.m.memberSet({ memberId: "dee", status: "revoked", by: ROOT_ADMIN });
   assert.equal(ask(w, "dee").reason, "PROJECT_REQUEST_NEEDS_A_MEMBER", "an inactive member");
@@ -53,7 +59,7 @@ test("R10 projectRequest: a member asks first; NONE answers as absent; FULL is n
   /** @type {[string, string][]} */
   const callers = [["admin", "admin"], ["admin", V(ROOT_ADMIN)], ["second", V("second")]];
   for (const [by, v] of callers) {
-    carries(ask(w, by, "PROJ-D", null, v), "PROJECT_REQUEST_NOT_OUTSIDE");
+    carries(ask(w, by, "PROJ-D", null, v) ?? missing(), "PROJECT_REQUEST_NOT_OUTSIDE");
     const h = ask(w, by, "PROJ-H", null, v);
     assert.deepEqual(h, w.m.existenceAct("PROJ-H", v), `${v} at H`);
     assert.deepEqual([h.reason, h.project, h.owners], ["PROJECT_SEEN_NOT_A_PARTICIPANT", "PROJ-H", ["ann"]], `${v} at H`);
@@ -71,7 +77,7 @@ test("R10 projectRequest: a member asks first; NONE answers as absent; FULL is n
   assert.deepEqual([r.ok, r.projectId, r.state, r.name, r.comment], [true, "PROJ-D", "open", "Discoverable D", "I ride the 72"]);
   assert.match(r.asked, /^\d{4}-/);
   const again = ask(w, "cal");
-  carries(again, "PROJECT_REQUEST_ALREADY_OPEN");
+  carries(again ?? missing(), "PROJECT_REQUEST_ALREADY_OPEN");
   assert.equal(again.asked, r.asked);
   assert.deepEqual(w.row(`SELECT project_name, member_id, comment, state FROM project_join_requests`),
     { project_name: "Discoverable D", member_id: "cal", comment: "I ride the 72", state: "open" });
@@ -175,14 +181,14 @@ test("R14 projectRequests: the caller's own (never the answering owner), or a pr
   w.r.projectRequestAnswer({ projectId: "PROJ-D", handle: "cal", answer: "decline", comment: "no", by: "ann", viewer: V("ann") });
   ask(w, "dee", "PROJ-D", "me too");
   const own = w.r.projectRequests({ by: "cal", viewer: V("cal") });
-  assert.deepEqual([("own" in own ? own.own : undefined), ("requests" in own ? own.requests : undefined).map((r) => [("project" in r ? r.project : undefined), ("name" in r ? r.name : undefined), r.comment, r.state, r.closed_comment])],
+  assert.deepEqual([("own" in own ? own.own : undefined), (("requests" in own ? own.requests : undefined) ?? missing()).map((r) => [("project" in r ? r.project : undefined), ("name" in r ? r.name : undefined), r.comment, r.state, r.closed_comment])],
     [true, [["PROJ-D", "Discoverable D", "hi", "declined", "no"]]]);
   assert.doesNotMatch(JSON.stringify(own), /"ann"/, "never the answering owner");
   carries(w.r.projectRequests({ by: "cal", viewer: V("dee") }), "PROJECT_REQUEST_NEEDS_A_MEMBER");
   /* a lapsed request stays the requester's to read, naming the project as it was shown */
   w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "hidden", by: "ann", viewer: V("ann") });
   const mine = w.r.projectRequests({ by: "dee", viewer: V("dee") });
-  assert.deepEqual(("requests" in mine ? mine.requests : undefined).map((r) => [("project" in r ? r.project : undefined), ("name" in r ? r.name : undefined), r.state]), [["PROJ-D", "Discoverable D", "lapsed"]]);
+  assert.deepEqual((("requests" in mine ? mine.requests : undefined) ?? missing()).map((r) => [("project" in r ? r.project : undefined), ("name" in r ? r.name : undefined), r.state]), [["PROJ-D", "Discoverable D", "lapsed"]]);
   w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ann", viewer: V("ann") });
   /* D54: while D is hidden, an administrator (the founder included) neither invited nor joined is at its EXISTENCE and
      reads none of its requests: C-70.1 first, with its owners; its owner reads them all the while */
@@ -195,13 +201,13 @@ test("R14 projectRequests: the caller's own (never the answering owner), or a pr
     carries(w.r.projectRequests({ projectId: "PROJ-D", by, viewer: V("ann") }), "PROJECT_REQUESTS_NOT_VISIBLE");
   }
   const ownerReads = w.r.projectRequests({ projectId: "PROJ-D", by: "ann", viewer: V("ann") });
-  assert.equal(("requests" in ownerReads ? ownerReads.requests : undefined).length, 2, "the owner");
+  assert.equal((("requests" in ownerReads ? ownerReads.requests : undefined) ?? missing()).length, 2, "the owner");
   w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ann", viewer: V("ann") });
   /* the negative control: discoverable again, the same administrators read them at FULL */
   for (const [by, viewer] of [["ann", V("ann")], ["second", V("second")], ["admin", "admin"]]) {
     const all = w.r.projectRequests({ projectId: "PROJ-D", by, viewer });
     assert.deepEqual([("own" in all ? all.own : undefined), ("projectId" in all ? all.projectId : undefined)], [false, "PROJ-D"]);
-    assert.deepEqual(("requests" in all ? all.requests : undefined).map((r) => [("handle" in r ? r.handle : undefined), r.comment, r.state, ("closed_by" in r ? r.closed_by : undefined), r.closed_comment]),
+    assert.deepEqual((("requests" in all ? all.requests : undefined) ?? missing()).map((r) => [("handle" in r ? r.handle : undefined), r.comment, r.state, ("closed_by" in r ? r.closed_by : undefined), r.closed_comment]),
       [["cal", "hi", "declined", "ann", "no"], ["dee", "me too", "lapsed", "ann", null]], by);
   }
   carries(w.r.projectRequests({ projectId: "PROJ-D", by: "bob", viewer: V("bob") }), "PROJECT_REQUESTS_NOT_VISIBLE");
@@ -209,7 +215,7 @@ test("R14 projectRequests: the caller's own (never the answering owner), or a pr
   assert.deepEqual(w.r.projectRequests({ projectId: "PROJ-H", by: "cal", viewer: V("cal") }), noSuchProject("PROJ-H"));
   /* capped: the caller may lower the cap and never raise it; truncated measured one past it */
   const cut = w.r.projectRequests({ projectId: "PROJ-D", by: "ann", viewer: V("ann"), limit: 1 });
-  const cutFirst = ("requests" in cut ? cut.requests : undefined)[0];
+  const cutFirst = (("requests" in cut ? cut.requests : undefined) ?? missing())[0];
   assert.deepEqual([("count" in cut ? cut.count : undefined), ("truncated" in cut ? cut.truncated : undefined), ("limit" in cut ? cut.limit : undefined),
     ("handle" in cutFirst ? cutFirst.handle : undefined)], [1, true, 1, "cal"]);
   const two = w.r.projectRequests({ projectId: "PROJ-D", by: "ann", viewer: V("ann"), limit: 2 });
@@ -223,7 +229,7 @@ test("R14 projectRequests: the caller's own (never the answering owner), or a pr
   assert.equal(ProjectRoster.PROJECT_REQUESTS_LIMIT, 200);
   ask(w, "cal", "PROJ-D", "again");
   const ownCut = w.r.projectRequests({ by: "cal", viewer: V("cal"), limit: 1 });
-  assert.deepEqual([("count" in ownCut ? ownCut.count : undefined), ("truncated" in ownCut ? ownCut.truncated : undefined), ("requests" in ownCut ? ownCut.requests : undefined)[0].comment], [1, true, "hi"], "the first in the order made");
+  assert.deepEqual([("count" in ownCut ? ownCut.count : undefined), ("truncated" in ownCut ? ownCut.truncated : undefined), (("requests" in ownCut ? ownCut.requests : undefined) ?? missing())[0].comment], [1, true, "hi"], "the first in the order made");
 });
 
 test("R15 at start this module registers once in membership's invitation slot; an invitation closes the invitee's open request granted, by the inviting owner, at its time, and the answer carries request: granted", async () => {
@@ -231,7 +237,7 @@ test("R15 at start this module registers once in membership's invitation slot; a
   /* registered once: a second registration in the slot is refused, naming this module (membership R81) */
   const again = w.m.onProjectInvited("project-roster", () => 0);
   assert.deepEqual(again, listenerRefusal({ module: "project-roster" }, "project-roster", () => 0));
-  assert.equal(w.r.start().invited.reason, "LISTENER_DECLARED");
+  { const a = w.r.start().invited ?? missing(); assert.equal("reason" in a ? a.reason : undefined, "LISTENER_DECLARED"); }
   ask(w, "cal", "PROJ-D", "let me in");
   ask(w, "dee", "PROJ-D");
   const inv = w.m.projectInvite({ projectId: "PROJ-D", handle: "cal", by: "ann", viewer: V("ann") });
@@ -251,8 +257,8 @@ test("R15 at start this module registers once in membership's invitation slot; a
 
 test("R16 at start this module registers once in membership's hiding slot; setting a project hidden lapses every open request to it, recorded with by and at, and the answer carries the number lapsed", async () => {
   const w = await reqWorld();
-  assert.equal(w.m.onProjectHidden("project-roster", () => 0).reason, "LISTENER_DECLARED");
-  assert.equal(w.r.start().hidden.reason, "LISTENER_DECLARED");
+  { const a = w.m.onProjectHidden("project-roster", () => 0) ?? missing(); assert.equal("reason" in a ? a.reason : undefined, "LISTENER_DECLARED"); }
+  { const a = w.r.start().hidden ?? missing(); assert.equal("reason" in a ? a.reason : undefined, "LISTENER_DECLARED"); }
   w.project("PROJ-E", "Elsewhere E");
   w.m.projectClaimOwner({ projectId: "PROJ-E", memberId: "ann" });
   w.m.projectVisibilitySet({ projectId: "PROJ-E", setting: "discoverable", by: "ann", viewer: V("ann") });

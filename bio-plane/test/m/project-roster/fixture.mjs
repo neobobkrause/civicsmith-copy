@@ -61,7 +61,8 @@ export function world() {
   db.exec(`CREATE TABLE manifest (bundle_id TEXT NOT NULL, snap_key TEXT NOT NULL, author TEXT, created TEXT NOT NULL)`);
   /* record-core R37's `files` read contract (bundle_id, path, content), for R42's question count. */
   db.exec(`CREATE TABLE files (bundle_id TEXT NOT NULL, path TEXT NOT NULL, content TEXT, PRIMARY KEY (bundle_id, path))`);
-  /** @type {{module: string, tables: unknown, opts?: unknown, explicit?: true}[]} */
+  /** @typedef {{name: string, keys?: string[], export?: unknown}} DeclaredTable */
+  /** @type {{module: string, tables: DeclaredTable[], opts?: unknown, explicit?: true}[]} */
   const declared = [];
   /* record-core's settings (its R25), for R24's active profiles: `jurisdiction_profiles` a test sets directly. */
   /** @type {{jurisdiction_profiles: string[] | null}} */
@@ -76,7 +77,7 @@ export function world() {
     },
     /**
      * @param {string} module
-     * @param {unknown} tables
+     * @param {DeclaredTable[]} tables
      * @param {unknown} [opts]
      */
     declarePurge(module, tables, opts) { declared.push({ module, tables, opts }); },
@@ -84,7 +85,7 @@ export function world() {
        here as on a real host, rather than in the default form a stub without it gets. */
     /**
      * @param {string} module
-     * @param {unknown} entries
+     * @param {DeclaredTable[]} entries
      */
     declareTable(module, entries) { declared.push({ module, tables: entries, explicit: true }); },
   };

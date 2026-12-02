@@ -12,6 +12,12 @@ import { OBJECT_TYPES } from "../../../src/record-grammar/index.mjs";
 /** @import { Asked, SqlBinding } from "../../../src/project-roster/index.mjs" */
 
 /**
+ * A read of an absent value: a TypeError, as a member read of null or undefined throws (`(x) ?? absent()`).
+ * @returns {never}
+ */
+const absent = () => { throw new TypeError("Cannot read properties of null or undefined"); };
+
+/**
  * @template {{id: string}} P
  * @param {{projects: P[]}} a
  * @param {string} id
@@ -64,7 +70,7 @@ test("R42 each row of the list carries question_count and shared_drafts, equal t
   assert.deepEqual(c.projects.map((p) => p.id), ["PROJ-X"]);
   assert.equal(row(c, "PROJ-X").question_count, 0);
   /* a machine credential sees every project, so every inquiry */
-  assert.equal(row(w.r.projectList({ viewer: `${MACHINE_CLASS_PREFIX}ai` }), "PROJ-1").question_count, 2);
+  assert.equal((row(w.r.projectList({ viewer: `${MACHINE_CLASS_PREFIX}ai` }), "PROJ-1") ?? absent()).question_count, 2);
 });
 
 test("R42 a question the viewer may not see is not counted; once she sees its project it is", async () => {

@@ -118,7 +118,7 @@ test("R30 control: a viewer at existence only, an outsider, no viewer, a machine
   const w = await threeOwners();
   assert.equal(add(w, "dee", "ann").reason, "CONSENSUS_REQUIRED");
   const absent = noSuchProject("PROJ-P");
-  for (const viewer of [V("zed"), V("nobody"), "junk", "", null, undefined, 7])
+  for (const viewer of /** @type {Asked[]} */ (/** @type {unknown[]} */ ([V("zed"), V("nobody"), "junk", "", null, undefined, 7])))
     assert.deepEqual(votes(w, viewer), absent, String(viewer));
   /* an administrator at EXISTENCE of the hidden project (D54) is answered as absent, not C-70.1 */
   assert.equal(w.m.sight("PROJ-P", V("second")), Membership.SIGHT_EXISTENCE);
@@ -140,8 +140,8 @@ test("R30 writes nothing and never throws: any viewer, any project argument", as
   const w = await threeOwners();
   assert.equal(add(w, "dee", "ann").reason, "CONSENSUS_REQUIRED");
   const before = snapshot(w);
-  for (const viewer of [V("ann"), V("zed"), undefined, null, {}, [], Symbol("x"), 10n])
-    for (const projectId of ["PROJ-P", "NOPE", undefined, null, 5, {}, "", "x'; DROP TABLE members;--"])
+  for (const viewer of /** @type {Asked[]} */ (/** @type {unknown[]} */ ([V("ann"), V("zed"), undefined, null, {}, [], Symbol("x"), 10n])))
+    for (const projectId of /** @type {Asked[]} */ (/** @type {unknown[]} */ (["PROJ-P", "NOPE", undefined, null, 5, {}, "", "x'; DROP TABLE members;--"])))
       assert.equal(typeof w.r.projectOwnerVotes({ projectId, viewer }).ok, "boolean");
   assert.equal(typeof w.r.projectOwnerVotes().ok, "boolean");
   assert.equal(snapshot(w), before);
