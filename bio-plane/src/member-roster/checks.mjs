@@ -14,12 +14,34 @@
 
 import { rowWord } from "./words.mjs";
 
+/**
+ * A row's `where`: the function and the DEC-49 region that mint its code.
+ * @param {string} fn the function's name
+ * @param {string} region the region's name
+ * @returns {string}
+ */
 const at = (fn, region) => `src/member-roster/index.mjs ${fn} > ${region}`;
+
+/**
+ * @typedef {Object} RefusalRow one refusal's row (R68)
+ * @property {string} check its check id, such as `C-96.1`
+ * @property {string} where the function and DEC-49 region that mints it
+ * @property {string} translation its key's words, placeholders left for the screen (R70)
+ */
 
 /* R68 (T47; K3037): every refusal-row table this module exports is a frozen map from a code to a frozen row, read by
    promotion's row census and answer-envelope and written by no one. */
-const frozenRows = (table) => Object.freeze(Object.fromEntries(
-  Object.entries(table).map(([code, row]) => [code, Object.freeze({ ...row })])));
+/**
+ * Freezes each row of a table written here, then the table, and answers the table. Each table and row is a literal
+ * written in this file and held nowhere else, so freezing it where it stands answers what a frozen copy would.
+ * @template {Object<string, RefusalRow>} T
+ * @param {T} table a literal map from a code to its row
+ * @returns {Readonly<T>}
+ */
+const frozenRows = (table) => {
+  for (const row of Object.values(table)) Object.freeze(row);
+  return Object.freeze(table);
+};
 
 const MEMBERSHIP_CHECKS = frozenRows({
   NOT_AN_ADMIN: Object.freeze({
@@ -274,11 +296,53 @@ const CUSTODIAL_CHECKS = frozenRows({
    name is exported from this module (R68), so `answer-envelope`'s families test, which reaches every `*_CHECKS` export of
    every module's paths, sees each code's row once, in `membership`'s file. CR-4 re-exports the three under their names. */
 /**
- * @typedef {Object} RefusalRow one refusal's row (R68)
- * @property {string} check its check id, such as `C-96.1`
- * @property {string} where the function and DEC-49 region that mints it
- * @property {string} translation its key's words, placeholders left for the screen (R70)
+ * @typedef {Object} MembershipChecksRows the rows of the members' acts, the listeners and the doors (C-96, C-102.11, C-102.12)
+ * @property {Readonly<RefusalRow>} NOT_AN_ADMIN
+ * @property {Readonly<RefusalRow>} NOT_PROPOSED
+ * @property {Readonly<RefusalRow>} LISTENER_MALFORMED
+ * @property {Readonly<RefusalRow>} LISTENER_DECLARED
+ * @property {Readonly<RefusalRow>} ENROL_NOT_RECORDED
+ * @property {Readonly<RefusalRow>} EXPERTISE_NO_LABEL
+ * @property {Readonly<RefusalRow>} LAST_ADMIN
+ * @property {Readonly<RefusalRow>} BAD_EXPIRY
+ * @property {Readonly<RefusalRow>} NO_UNUSED_INVITATION
+ * @property {Readonly<RefusalRow>} WEBSITE_KEY_EXISTS
+ * @property {Readonly<RefusalRow>} BAD_DAILY_CAP
+ * @property {Readonly<RefusalRow>} NO_WEBSITE_KEY
+ * @property {Readonly<RefusalRow>} WEBSITE_KEY_UNKNOWN
+ * @property {Readonly<RefusalRow>} WEBSITE_DAILY_CAP
+ * @property {Readonly<RefusalRow>} JOIN_LINK_ON
+ * @property {Readonly<RefusalRow>} JOIN_LINK_OFF
+ * @property {Readonly<RefusalRow>} NO_SUCH_JOIN_LINK
+ * @property {Readonly<RefusalRow>} JOIN_LINK_DAILY_CAP
+ * @property {Readonly<RefusalRow>} COURT_NOTICE_UNKNOWN_CHOICE
+ * @property {Readonly<RefusalRow>} GROUP_KIND_UNKNOWN
+ * @property {Readonly<RefusalRow>} GROUP_KIND_OTHER_EMPTY
+ * @property {Readonly<RefusalRow>} GROUP_DESCRIPTION_TOO_LONG
+ * @property {Readonly<RefusalRow>} GROUP_VISIBILITY_UNKNOWN
+ * @property {Readonly<RefusalRow>} NO_SUCH_MEMBER
+ * @property {Readonly<RefusalRow>} HANDLE_CHECK_PAUSED
+ * @property {Readonly<RefusalRow>} HANDLE_FIXED
+ * @property {Readonly<RefusalRow>} FOUNDER_HANDLE_NOT_FOUNDER
  */
-/** @type {Readonly<{MEMBERSHIP_CHECKS: Readonly<Object<string, RefusalRow>>, MEMBER_ID_CHECKS: Readonly<Object<string, RefusalRow>>, CUSTODIAL_CHECKS: Readonly<Object<string, RefusalRow>>}>}
+/** @typedef {Readonly<Object<string, Readonly<RefusalRow>>> & Readonly<MembershipChecksRows>} MembershipChecks a frozen map from each code to its frozen row; a code it does not name reads as absent */
+/**
+ * @typedef {Object} MemberIdChecksRows the reserved id's row (C-55.1)
+ * @property {Readonly<RefusalRow>} MEMBER_ID_RESERVED
+ */
+/** @typedef {Readonly<Object<string, Readonly<RefusalRow>>> & Readonly<MemberIdChecksRows>} MemberIdChecks a frozen map from each code to its frozen row; a code it does not name reads as absent */
+/**
+ * @typedef {Object} CustodialChecksRows the custodial acts' rows (C-96)
+ * @property {Readonly<RefusalRow>} BAD_MEMBER_ID
+ * @property {Readonly<RefusalRow>} NO_COVER
+ * @property {Readonly<RefusalRow>} EXISTS
+ * @property {Readonly<RefusalRow>} CONSENSUS_REQUIRED
+ * @property {Readonly<RefusalRow>} ADMIN_REQUIRES_VOTE
+ * @property {Readonly<RefusalRow>} TARGET_NOT_AN_ADMIN
+ * @property {Readonly<RefusalRow>} NO_HOLDERS
+ * @property {Readonly<RefusalRow>} PAIRING_NOT_YOURS
+ */
+/** @typedef {Readonly<Object<string, Readonly<RefusalRow>>> & Readonly<CustodialChecksRows>} CustodialChecks a frozen map from each code to its frozen row; a code it does not name reads as absent */
+/** @type {Readonly<{MEMBERSHIP_CHECKS: MembershipChecks, MEMBER_ID_CHECKS: MemberIdChecks, CUSTODIAL_CHECKS: CustodialChecks}>}
  *  each a frozen map from a refusal code to its frozen row; every code this module mints has exactly one row across them */
 export const MEMBER_ROSTER_ROWS = Object.freeze({ MEMBERSHIP_CHECKS, MEMBER_ID_CHECKS, CUSTODIAL_CHECKS });

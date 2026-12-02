@@ -19,6 +19,7 @@ import { MACHINE_CLASS_PREFIX, MACHINE_STAMP_PREFIXES, sha256HexSync } from "../
 import { MEMBER_SCHEMA, MEMBER_ADDITIVE_COLUMNS } from "./schema.mjs";
 export { MEMBER_SCHEMA, MEMBER_ADDITIVE_COLUMNS, MEMBER_EXEMPT_TABLES, MEMBER_DECLARED_TABLES } from "./schema.mjs";
 import { MEMBER_ROSTER_ROWS } from "./checks.mjs";
+/** @import { CustodialChecksRows, MembershipChecksRows } from "./checks.mjs" */
 const { MEMBERSHIP_CHECKS, MEMBER_ID_CHECKS, CUSTODIAL_CHECKS } = MEMBER_ROSTER_ROWS;
 import { keyed, rowKey, SENTENCE_KEYS } from "./words.mjs";
 import { MODULE_IDS } from "./order.mjs";
@@ -105,12 +106,15 @@ const CARRIED = /^(member:[A-Za-z0-9._:-]{1,128}|admin)@([\s\S]+)$/;
 /**
  * R73: the viewer without the project it carries: who is asking, as distinct from what the project reaches. Nothing is
  * trimmed or case-folded; writes nothing and never throws.
- * @param {unknown} viewer the stamped viewer
- * @returns {unknown} the part before the `@` of `member:<id>@<project>` or `admin@<project>`; any other `viewer` unchanged
+ * @template T
+ * @param {T} viewer the stamped viewer
+ * @returns {string | T} the part before the `@` of `member:<id>@<project>` or `admin@<project>` (a string); any other
+ *   `viewer` as given
  */
 export function baseViewer(viewer) {
   const m = typeof viewer === "string" ? CARRIED.exec(viewer) : null;
-  return m ? m[1] : viewer;
+  /* the first group always takes part in a match, so `m?.[1]` is a string exactly when `m` is not null */
+  return m?.[1] ?? viewer;
 }
 
 /**
@@ -121,7 +125,8 @@ export function baseViewer(viewer) {
  */
 export function carriedProject(viewer) {
   const m = typeof viewer === "string" ? CARRIED.exec(viewer) : null;
-  return m ? m[2] : null;
+  /* the second group always takes part in a match, so `m?.[2]` is a string exactly when `m` is not null */
+  return m?.[2] ?? null;
 }
 
 /**
@@ -141,7 +146,50 @@ export function viewerMember(viewer, identity = null) {
 }
 
 /* Whether the spelling is one this module recognises at all (what `membership`'s gate calls anything but DENY). */
+/**
+ * R73: whether `v` is a viewer spelling this module recognises.
+ * @param {unknown} v the stamped viewer
+ * @returns {boolean}
+ */
 const viewerKnown = (v) => typeof v === "string" && VIEWER.test(baseViewer(v));
+
+
+/** @typedef {Object<string, unknown>} Fields a value read field by field, each field as unknown until the code checks it */
+
+/**
+ * Whether `v` is an object that is not a list: a record whose fields are read one by one, each as unknown.
+ * @param {unknown} v
+ * @returns {v is Fields}
+ */
+const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * Whether `v` is a list (`Array.isArray`), whose entries are read one by one, each as unknown.
+ * @param {unknown} v
+ * @returns {v is unknown[]}
+ */
+const isList = (v) => Array.isArray(v);
+
+/**
+ * Whether `v` is neither null nor undefined: a value whose fields can be read, as JavaScript reads them (a primitive's
+ * from its prototype), each as unknown.
+ * @param {unknown} v
+ * @returns {v is Fields}
+ */
+const readable = (v) => v !== null && v !== undefined;
+
+/**
+ * The object `Object.fromEntries` makes of these entries: each set, in order, as a field of its own, so a name such as
+ * `__proto__` is a field like any other.
+ * @param {[string, unknown][]} entries
+ * @returns {Object<string, unknown>}
+ */
+function fieldsOf(entries) {
+  /** @type {Object<string, unknown>} */
+  const fields = {};
+  for (const [k, v] of entries) Object.defineProperty(fields, k, { value: v, writable: true, enumerable: true, configurable: true });
+  return fields;
+}
 
 
 /* R84 (N324, K275, K403; N327, DEC-83). THE ONE ANSWER TO ONE CONDITION: the stamped caller `by` is not an administrator
@@ -164,9 +212,10 @@ const NOT_AN_ADMIN_FIXED = new Set(["ok", "reason", "code", "check", "translatio
  * @bound act: trimmed and kept to 120 characters; remedy: trimmed and kept to 400 characters
  */
 export function notAnAdmin(by, act, extra = null) {
+  /** @type {[string, unknown][]} */
   let own = [];
   try {
-    if (extra && typeof extra === "object" && !Array.isArray(extra))
+    if (isObj(extra))
       own = Object.entries(extra).filter(([k]) => !NOT_AN_ADMIN_FIXED.has(k));
   } catch { own = []; }
   /* A remedy is a sentence: anything else a caller passes under the name adds nothing. */
@@ -177,7 +226,7 @@ export function notAnAdmin(by, act, extra = null) {
   /* DEC-49 REGION is-custodial-admin */
   const row = MEMBERSHIP_CHECKS.NOT_AN_ADMIN;
   return { ok: false, reason: "NOT_AN_ADMIN", code: "NOT_AN_ADMIN", check: row.check, translation: row.translation,
-           by: by ?? null, ...Object.fromEntries(own),
+           by: by ?? null, ...fieldsOf(own),
            ...(remedy ? { remedy, message: `${row.translation} ${remedy}` } : {}),
            detail: localize("membership.index.what_is_an_administrators_act", "{what} is an administrator's act (Membership Architecture v2 §4.9), and your team's Civicsmith takes who is asking from the signed-in session rather than from the caller. This caller is not one of the active administrators. Nothing was changed.", { what: String(what) }) };
   /* END DEC-49 REGION is-custodial-admin */
@@ -199,22 +248,22 @@ const NO_SUCH_MEMBER_FIXED = new Set(["ok", "reason", "code", "check", "translat
  * @returns {NoSuchMember}
  */
 export function noSuchMember(memberId, extra = null) {
+  /** @type {[string, unknown][]} */
   let own = [];
   try {
-    if (extra && typeof extra === "object" && !Array.isArray(extra))
+    if (isObj(extra))
       own = Object.entries(extra).filter(([k]) => !NO_SUCH_MEMBER_FIXED.has(k));
   } catch { own = []; }
+  /** @type {string | null} */
   let member = null;
   try { member = memberId === null || memberId === undefined ? null : String(memberId).slice(0, 200); } catch { member = null; }
   /* DEC-49 REGION is-no-such-member */
   const row = MEMBERSHIP_CHECKS.NO_SUCH_MEMBER;
   return { ok: false, reason: "NO_SUCH_MEMBER", code: "NO_SUCH_MEMBER", check: row.check,
-           translation: row.translation, member, ...Object.fromEntries(own), detail: NO_SUCH_MEMBER_DETAIL };
+           translation: row.translation, member, ...fieldsOf(own), detail: NO_SUCH_MEMBER_DETAIL };
   /* END DEC-49 REGION is-no-such-member */
 }
 
-
-const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 
 
 /* R83, R146 (K289; N1115, N1171; K657, K3268): the modules' total order, `build/modules.json`'s ids in the file's order
@@ -232,7 +281,8 @@ const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
  * @bound an entry that is not an object with a non-empty string `id` is skipped; a repeated id is kept at its first place
  */
 export function moduleOrderFrom(modules) {
-  const list = Array.isArray(modules) ? modules : isObj(modules) && Array.isArray(modules.modules) ? modules.modules : [];
+  const list = isList(modules) ? modules : isObj(modules) && isList(modules.modules) ? modules.modules : [];
+  /** @type {string[]} */
   const ids = [];
   for (const m of list) if (isObj(m) && typeof m.id === "string" && m.id && !ids.includes(m.id)) ids.push(m.id);
   return Object.freeze(ids);
@@ -258,23 +308,33 @@ const LISTENER_REFUSAL_FIELDS = new Set(["ok", "reason", "code", "detail", "modu
  * @returns {ListenerRefused | null} null when the registration may be recorded
  */
 export function listenerRefusal(held, module, fn, extra) {
+  /**
+   * The refusal for `code`, its row's fields and `fields` beside the caller's own.
+   * @param {"LISTENER_MALFORMED" | "LISTENER_DECLARED"} code
+   * @param {string} detail
+   * @param {{module?: string | null}} fields
+   * @returns {ListenerRefused}
+   */
   const refuse = (code, detail, fields) => {
     const row = MEMBERSHIP_CHECKS[code];
     /* The refusal's own fields, its row's `check` and `translation` among them, are never the caller's. */
+    /** @type {Object<string, unknown>} */
     let own = {};
     try {
-      if (isObj(extra)) own = Object.fromEntries(Object.entries(extra).filter(([k]) => !LISTENER_REFUSAL_FIELDS.has(k)));
+      if (isObj(extra)) own = fieldsOf(Object.entries(extra).filter(([k]) => !LISTENER_REFUSAL_FIELDS.has(k)));
     } catch { own = {}; }
     return { ...own, ok: false, reason: code, code, detail, ...fields, check: row.check, translation: row.translation };
   };
   /* DEC-49 REGION is-listener-registration */
   /* Each code is written once (one site per code, K275), and every branch below answers through these two. */
+  /** @param {string} detail @returns {ListenerRefused} */
   const malformed = (detail) => refuse("LISTENER_MALFORMED", detail, {});
+  /** @param {string} detail @param {string | null} holder @returns {ListenerRefused} */
   const declared = (detail, holder) => refuse("LISTENER_DECLARED", detail, { module: holder });
   try {
     if (typeof module !== "string" || !module || typeof fn !== "function")
       return malformed(localize("member-roster.index.a_listener_names_the_module", "a listener names the module that registers it and its function"));
-    if (Array.isArray(held)) {
+    if (isList(held)) {
       if (held.some((h) => isObj(h) && h.module === module))
         return declared(localize("member-roster.index.module_has_already_registered_its_listener", "{module} has already registered its listener", { module: String(module) }), module);
       return null;
@@ -287,7 +347,7 @@ export function listenerRefusal(held, module, fn, extra) {
     }
     return null;
   } catch (e) {
-    return malformed(localize("member-roster.index.the_registration_could_not_be_read", "the registration could not be read: {reason}", { reason: String(String(e && e.message ? e.message : e).slice(0, 200)) }));
+    return malformed(localize("member-roster.index.the_registration_could_not_be_read", "the registration could not be read: {reason}", { reason: String(String(e && readable(e) && e.message ? e.message : e).slice(0, 200)) }));
   }
   /* END DEC-49 REGION is-listener-registration */
 }
@@ -295,7 +355,7 @@ export function listenerRefusal(held, module, fn, extra) {
 
 /**
  * @typedef {Object} Sql the store's SQL door, `ctx.storage.sql` (R74)
- * @property {(query: string, ...bindings: unknown[]) => Iterable<unknown>} exec runs one statement, answering its rows, each as the store holds it
+ * @property {(query: string, ...bindings: unknown[]) => Iterable<unknown, undefined, undefined>} exec runs one statement, answering its rows, each as the store holds it
  */
 /**
  * @typedef {Object} Row a row of this module's store as a statement answers it: each column as the schema stores it
@@ -871,7 +931,7 @@ export class Members {
    */
   hostingAccessSet({ holders = null, note = null, by = null } = {}) {
     if (!this.isAdministrator(by)) return notAnAdmin(by, localize("member-roster.index.recording_who_holds_hosting_access", "recording who holds hosting access (4.8)"));   /* R84 */
-    /** @param {string} code @param {string} detail @param {Object<string, unknown>} [extra] @returns {Refusal} */
+    /** @param {keyof CustodialChecksRows} code @param {string} detail @param {Object<string, unknown>} [extra] @returns {Refusal} */
     const refusal = (code, detail, extra) => Members.#custodialRefusal(code, detail, extra);   /* C-96.11 */
     /* DEC-49 REGION is-hosting-access-holders — N195: the whole refusal, the holders' reading with it. */
     const h = String(holders ?? "").trim().slice(0, 500);
@@ -923,7 +983,7 @@ export class Members {
   memberPairingSet({ memberId, published, by = null } = {}) {
     const m = this.#one(`SELECT member_id FROM members WHERE member_id=?`, memberId);
     if (!m) return noSuchMember(memberId);   /* R121 (N793): C-96.47 minted at its one site */
-    /** @param {string} code @param {string} detail @param {Object<string, unknown>} [extra] @returns {Refusal} */
+    /** @param {keyof CustodialChecksRows} code @param {string} detail @param {Object<string, unknown>} [extra] @returns {Refusal} */
     const refusal = (code, detail, extra) => Members.#custodialRefusal(code, detail, extra);   /* C-96.12 */
     /* DEC-49 REGION is-pairing-yours */
     if (by !== memberId && !this.isAdministrator(by))
@@ -1327,7 +1387,7 @@ export class Members {
    * same literal, `#leadRefusal`'s precedent: every existing caller reads `reason`, the guard and the
    * surfaces read `code`. The code is a STRING LITERAL at each call site, never a variable. */
   /**
-   * @param {string} code one of C-96's codes, a literal at each call site
+   * @param {keyof CustodialChecksRows} code one of C-96's codes, a literal at each call site
    * @param {string} detail one fixed sentence
    * @param {Object<string, unknown>} [extra] the caller's own fields, after the row's and before `detail`
    * @returns {Refusal}
@@ -1343,12 +1403,14 @@ export class Members {
   static #statusBy(v) { return typeof v === "string" && v !== "" ? v : "not recorded"; }
 
   /** A row's `capabilities` (`members` or `join_doors`), this module's own column (R2), decoded: the stored list, `[]` when none or unreadable.
-   *  @param {{capabilities: string | null}} row @returns {unknown[]} */
+   *  @param {{capabilities: string | null}} row @returns {string[]} */
   #capsOf(row) {
     try {
       const v = /** @type {null | boolean | number | string | unknown[] | Object<string, unknown>} a JSON value */ (
         JSON.parse(row.capabilities || "[]"));
-      return Array.isArray(v) ? v : [];
+      /* The module writes this column only as a list of R1's words (memberCaps, memberAdd, the doors), so its own
+         data is decoded as that list. */
+      return isList(v) ? /** @type {string[]} */ (v) : [];
     }
     catch { return []; }
   }
@@ -1385,7 +1447,7 @@ export class Members {
     if (!by || !admins.includes(by)) return notAnAdmin(by, localize("member-roster.index.setting_a_members_capabilities", "setting a member's capabilities"));   /* R84 */
     const m = this.#one(`SELECT member_id, role FROM members WHERE member_id=?`, memberId);
     if (!m) return noSuchMember(memberId);   /* R121 (N793): C-96.47 minted at its one site */
-    /** @type {unknown[] | null} */ const want = Array.isArray(capabilities) ? capabilities : null;
+    /** @type {unknown[] | null} */ const want = isList(capabilities) ? capabilities : null;
     if (!want) return { ok: false, reason: "BAD_CAPABILITY", detail: localize("member-roster.index.capabilities_is_an_array", "capabilities is an array") };
     if (want.includes("administer") || m.role === "admin")
       return { ok: false, reason: "NOT_A_CAPABILITY_GRANT",
@@ -1596,7 +1658,7 @@ export class Members {
 
     /** @type {readonly unknown[]} */ const vocabulary = Members.CAPABILITIES;
     /** @type {unknown[]} */
-    const caps = Array.isArray(capabilities) ? capabilities.filter((/** @type {unknown} */ c) => vocabulary.includes(c))
+    const caps = isList(capabilities) ? capabilities.filter((/** @type {unknown} */ c) => vocabulary.includes(c))
                                              : ["contribute"];
     const now = this.#instant();
 
@@ -1771,7 +1833,7 @@ export class Members {
    *  @returns {unknown[]} */
   static #projects(projectsOf, memberId, viewer) {
     if (typeof projectsOf !== "function") return [];
-    try { /** @type {unknown} */ const got = projectsOf(memberId, viewer); return Array.isArray(got) ? got : []; } catch { return []; }
+    try { /** @type {unknown} */ const got = projectsOf(memberId, viewer); return isList(got) ? got : []; } catch { return []; }
   }
 
   /* R71 (T51; K624; split map §3 seam 4): the projects of a member are given by the caller, never read here.
@@ -2124,7 +2186,7 @@ export class Members {
        Revoking an administrator IS taking it away, so it goes through the
        section 4.7 vote or it does not happen. This is what stops an instance
        being captured by whoever acts first in a dispute. */
-    /** @param {string} code @param {string} detail @param {Object<string, unknown>} [extra] @returns {Refusal} */
+    /** @param {keyof CustodialChecksRows} code @param {string} detail @param {Object<string, unknown>} [extra] @returns {Refusal} */
     const refusal = (code, detail, extra) => Members.#custodialRefusal(code, detail, extra);   /* D-134 / C-96 */
     /* DEC-49 REGION is-admin-requires-vote */
     if (m.role === "admin" && status === "revoked")
@@ -2179,7 +2241,7 @@ export class Members {
 
   /* A refusal carrying its row from MEMBERSHIP_CHECKS: `reason` and `code` the same literal, `#custodialRefusal`'s
      shape. The caller's fields sit beside the row's and never replace them. */
-  /** @param {string} code a code of MEMBERSHIP_CHECKS @param {string} detail one fixed sentence
+  /** @param {keyof MembershipChecksRows} code a code of MEMBERSHIP_CHECKS @param {string} detail one fixed sentence
    *  @param {object} [extra] the caller's own fields @returns {Refusal} */
   static #rowRefusal(code, detail, extra) {
     const row = MEMBERSHIP_CHECKS[code];
@@ -2222,7 +2284,7 @@ export class Members {
     /** @type {unknown[]} R99's default */
     const fallback = ["contribute"];
     if (v === undefined || v === null) return required ? fallback : null;
-    if (!Array.isArray(v)) return { ok: false, reason: "BAD_CAPABILITY", detail: localize("member-roster.index.capabilities_is_an_array", "capabilities is an array") };
+    if (!isList(v)) return { ok: false, reason: "BAD_CAPABILITY", detail: localize("member-roster.index.capabilities_is_an_array", "capabilities is an array") };
     /** @type {readonly unknown[]} the list asked, each word as given */
     const asked = v;
     /** @type {readonly unknown[]} R1's vocabulary, held so that any word may be asked of it */
@@ -2902,10 +2964,10 @@ export class Members {
    *  @bound otherKind: at most 120 characters; focus: at most 1,000; purpose: at most 4,000; each trimmed */
   groupDescriptionSet({ kinds, otherKind = null, focus = null, purpose = null, visibility = null, by = null } = {}) {
     if (!this.isAdministrator(by)) return notAnAdmin(by, localize("member-roster.index.describing_the_team", "describing the team"));   /* R84 */
-    /** @param {string} code @param {string} detail @param {{field: string, max: number}} [extra] @returns {Refusal} */
+    /** @param {keyof MembershipChecksRows} code @param {string} detail @param {{field: string, max: number}} [extra] @returns {Refusal} */
     const refuse = (code, detail, extra) => Members.#rowRefusal(code, localize("membership.index.detail_nothing_was_written", "{detail} Nothing was written.", { detail: String(detail) }), extra);
     /* DEC-49 REGION is-group-description */
-    if (!Array.isArray(kinds) || kinds.some((k) => !Members.GROUP_KINDS.includes(k)))
+    if (!isList(kinds) || kinds.some((/** @type {unknown} */ k) => !Members.GROUP_KINDS.includes(k)))
       return refuse("GROUP_KIND_UNKNOWN", localize("membership.index.the_kinds_are_a_list", "the kinds are a list drawn from {GROUP_KINDS}, and may be empty.", { GROUP_KINDS: String(Members.GROUP_KINDS.join(", ")) }));
     /** @type {string[]} each one of `GROUP_KINDS`, as the check above found */
     const listed = kinds;
@@ -2975,10 +3037,20 @@ export const CAPABILITIES = Members.CAPABILITIES;
 export const adminMath = (n) => Members.adminMath(n);
 
 /* K61: the one Members of a Durable Object's storage, made on first use over its `sql` (R74). */
+/**
+ * @typedef {Object} MemberStorage a Durable Object's storage, as `membersOf` reads it (R74)
+ * @property {Sql} sql its SQL door
+ * @property {undefined} [storage] a storage holds no storage of its own
+ */
+/**
+ * @typedef {Object} MemberState a Durable Object's state, as `membersOf` reads it (R74)
+ * @property {MemberStorage} storage its storage
+ */
+/** @type {WeakMap<MemberStorage, Members>} */
 const OF = new WeakMap();
 /**
  * R74: the one Members of a storage, made on first use.
- * @param {unknown} ctx a Durable Object's state, whose `storage.sql` is read, or the storage itself
+ * @param {MemberState | MemberStorage} ctx a Durable Object's state, whose `storage.sql` is read, or the storage itself
  * @returns {Members}
  */
 export function membersOf(ctx) {
@@ -2998,70 +3070,73 @@ export function membersOf(ctx) {
  * @param {URL} url the request URL; its query carries the stamps `by`, `viewer`, `administer`, and `limit`, `memberId`
  * @param {unknown} body the parsed body
  * @param {unknown} env the host's environment; an object is kept as `m.env`, the clock's second source (R82)
- * @returns {Object<string, () => *>}
+ * @returns each op's door name mapped to a function answering what its method answers
  */
 export function membersOps(m, url, body, env) {
   /* R82: the store's environment is the instance clock's source (`BIO_NOW_MS`), so every op this map answers reads it */
-  if (env && typeof env === "object") m.env = env;
+  if (env && typeof env === "object" && readable(env)) m.env = env;
+  /* The body, read field by field; null when there is none. Spreading it adds what spreading `body || {}` adds (a
+     spread of null, undefined or a falsy primitive adds nothing), and `given || {}` is `body || {}`. */
+  const given = readable(body) ? body : null;
   return {
         /* REC-156 — `memberadd`'s `by` COMES FROM THE QUERY TOO: spread the body, THEN set `by`; `memberAdd` writes the
            proposer's `admin_votes` ('add') row from it, and a voter a caller can name is not a voter. A call with no
            stamp gets `null`, which `memberAdd` reads as NO endorsement — never the body's. */
-        memberadd: () => m.memberAdd({ ...(body || {}), by: url.searchParams.get("by") }),
-        enroll: () => m.enroll(body || {}),
+        memberadd: () => m.memberAdd({ ...given, by: url.searchParams.get("by") }),
+        enroll: () => m.enroll(given || {}),
         /* T40 (R50; R53 since T46): the invitation and the handle from the body, never the address; `viewer` the control
            plane's stamp from the query. */
-        handlecheck: () => m.handleCheck({ invite: body?.invite ?? null, handle: body?.handle ?? null,
+        handlecheck: () => m.handleCheck({ invite: given?.invite ?? null, handle: given?.handle ?? null,
                                            viewer: url.searchParams.get("viewer") }),
         /* R53 (T46; DEC-197): declared and routed, and refusing every call; nothing it is sent is read. */
-        handlechange: () => m.handleChange({ handle: body?.handle ?? null, by: url.searchParams.get("by") }),
+        handlechange: () => m.handleChange({ handle: given?.handle ?? null, by: url.searchParams.get("by") }),
         /* R59 (T49; N1072): the founder's own handle, from the body; `by` the control plane's stamp from the query, so a
            body's copy never names the founder. */
-        founderhandleset: () => m.founderHandleSet({ handle: body?.handle ?? null, by: url.searchParams.get("by") }),
-        invitelook: () => m.inviteLook(body || {}),
+        founderhandleset: () => m.founderHandleSet({ handle: given?.handle ?? null, by: url.searchParams.get("by") }),
+        invitelook: () => m.inviteLook(given || {}),
         /* R14: `administer` and `viewer` are the control plane's stamps. */
         memberlist: () => m.memberList({ administer: url.searchParams.get("administer"),
                                          viewer: url.searchParams.get("viewer") }),
-        memberset: () => m.memberSet({ ...(body || {}), by: url.searchParams.get("by") }),
+        memberset: () => m.memberSet({ ...given, by: url.searchParams.get("by") }),
         /* D-136 — `by` COMES FROM THE QUERY, AND THE OVERRIDE IS LAST SO A BODY CANNOT WIN: spread-then-override, so no
            field added to a payload can reintroduce the caller's own answer. A direct call with no stamp gets `null` and
            is refused by name (the fail-closed direction: the store never guesses a voter). */
-        membercaps: () => m.memberCaps({ ...(body || {}), by: url.searchParams.get("by") }),
-        adminendorse: () => m.adminEndorse({ ...(body || {}), by: url.searchParams.get("by") }),
-        adminremove: () => m.adminRemove({ ...(body || {}), by: url.searchParams.get("by") }),
+        membercaps: () => m.memberCaps({ ...given, by: url.searchParams.get("by") }),
+        adminendorse: () => m.adminEndorse({ ...given, by: url.searchParams.get("by") }),
+        adminremove: () => m.adminRemove({ ...given, by: url.searchParams.get("by") }),
         adminarith: () => m.adminArithmetic(),
         /* R75 (N1248): the removals under way; `by` the stamp. Its op is declared by `op-declarations`, routed by `plane`. */
         adminremovalsopen: () => m.adminRemovalsOpen({ by: url.searchParams.get("by") }),
-        expertisedeclare: () => m.expertiseDeclare(body || {}),
-        expertiseconfirm: () => m.expertiseConfirm(body || {}),
+        expertisedeclare: () => m.expertiseDeclare(given || {}),
+        expertiseconfirm: () => m.expertiseConfirm(given || {}),
         /* R79 (DEC-386): the withdrawal of a confirmed expertise, its own act; `by` the stamp from the query, read after the
            body so a body's copy never wins. */
-        expertisewithdraw: () => m.expertiseWithdraw({ ...(body || {}), by: url.searchParams.get("by") }),
+        expertisewithdraw: () => m.expertiseWithdraw({ ...given, by: url.searchParams.get("by") }),
         expertiselist: () => m.expertiseList({ memberId: url.searchParams.get("memberId") }),
         adminresign: () => m.adminResign({ by: url.searchParams.get("by") }),
-        hostingaccessset: () => m.hostingAccessSet({ ...(body || {}), by: url.searchParams.get("by") }),
+        hostingaccessset: () => m.hostingAccessSet({ ...given, by: url.searchParams.get("by") }),
         hostingaccess: () => m.hostingAccess({ limit: url.searchParams.get("limit") }),   /* N70 */
-        memberpairingset: () => m.memberPairingSet({ ...(body || {}), by: url.searchParams.get("by") }),
+        memberpairingset: () => m.memberPairingSet({ ...given, by: url.searchParams.get("by") }),
         /* N85 (K124): the viewer and administer stamps decide what each caller sees; absent, the published alone. */
         memberpairings: () => m.memberPairings({ viewer: url.searchParams.get("viewer"),
           administer: url.searchParams.get("administer"), limit: url.searchParams.get("limit") }),   /* N70 */
         /* T34 (DEC-132 to DEC-136): the stamps (`by`, `viewer`) from the query, read after the body so a body's copy never
            wins; the secrets (a key, a link) and the texts from the body, never the URL. */
-        invitewithdraw: () => m.inviteWithdraw({ ...(body || {}), by: url.searchParams.get("by") }),
-        websitekeycreate: () => m.websiteKeyCreate({ ...(body || {}), by: url.searchParams.get("by") }),
-        websitekeyset: () => m.websiteKeySet({ ...(body || {}), by: url.searchParams.get("by") }),
+        invitewithdraw: () => m.inviteWithdraw({ ...given, by: url.searchParams.get("by") }),
+        websitekeycreate: () => m.websiteKeyCreate({ ...given, by: url.searchParams.get("by") }),
+        websitekeyset: () => m.websiteKeySet({ ...given, by: url.searchParams.get("by") }),
         websitekeyrevoke: () => m.websiteKeyRevoke({ by: url.searchParams.get("by") }),
-        websiteinvite: () => m.websiteInvite({ key: body?.key, cover: body?.cover, approvedBy: body?.approvedBy }),
-        joinlinkenable: () => m.joinLinkEnable({ ...(body || {}), by: url.searchParams.get("by") }),
-        joinlinkset: () => m.joinLinkSet({ ...(body || {}), by: url.searchParams.get("by") }),
+        websiteinvite: () => m.websiteInvite({ key: given?.key, cover: given?.cover, approvedBy: given?.approvedBy }),
+        joinlinkenable: () => m.joinLinkEnable({ ...given, by: url.searchParams.get("by") }),
+        joinlinkset: () => m.joinLinkSet({ ...given, by: url.searchParams.get("by") }),
         joinlinkreplace: () => m.joinLinkReplace({ by: url.searchParams.get("by") }),
         joinlinkoff: () => m.joinLinkOff({ by: url.searchParams.get("by") }),
-        joinlinkinvite: () => m.joinLinkInvite({ link: body?.link, cover: body?.cover }),
+        joinlinkinvite: () => m.joinLinkInvite({ link: given?.link, cover: given?.cover }),
         /* R54 (T46; N654): `by` the control plane's stamp; `limit` the caller's, lowered never raised. */
         joindoors: () => m.joinDoors({ by: url.searchParams.get("by"), limit: url.searchParams.get("limit") }),
-        courtnoticeset: () => m.courtNoticeSet({ ...(body || {}), by: url.searchParams.get("by") }),
+        courtnoticeset: () => m.courtNoticeSet({ ...given, by: url.searchParams.get("by") }),
         courtnotice: () => m.courtNotice(),
-        groupdescriptionset: () => m.groupDescriptionSet({ ...(body || {}), by: url.searchParams.get("by") }),
+        groupdescriptionset: () => m.groupDescriptionSet({ ...given, by: url.searchParams.get("by") }),
         groupdescription: () => m.groupDescription({ viewer: url.searchParams.get("viewer") }),
         /* R58 (T48; N1036; K3211): the member's own Home mark, read and recorded in one act. `by` is the control plane's
            stamp, and nothing the body says is read, so no caller names whose mark it moves. */

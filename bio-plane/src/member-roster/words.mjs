@@ -14,10 +14,32 @@ import { word } from "../setup-words/index.mjs";
  * @returns {string}
  * @throws {Error} as `setup-words`' `word`: UNKNOWN_WORD for a key the list lacks, WORD_VAR_MISSING for a placeholder not named
  */
-export const keyed = (key, names = []) => word(key, Object.fromEntries(names.map((n) => [n, `{${n}}`])));
+export const keyed = (key, names = []) => word(key, fieldsOf(names.map((n) => placeholder(n))));
+
+/**
+ * A placeholder left in place: its name, and its own `{name}`.
+ * @param {string} n
+ * @returns {[string, string]}
+ */
+const placeholder = (n) => [n, `{${n}}`];
+
+/**
+ * The object `Object.fromEntries` makes of these entries: each set as a field of its own, in order, so a name such as
+ * `__proto__` is a field like any other.
+ * @param {[string, string][]} entries
+ * @returns {Object<string, string>}
+ */
+function fieldsOf(entries) {
+  /** @type {Object<string, string>} */
+  const fields = {};
+  for (const [k, v] of entries) Object.defineProperty(fields, k, { value: v, writable: true, enumerable: true, configurable: true });
+  return fields;
+}
 
 /* The rows whose key is not `refusal.<CODE>`, and the placeholders a row's English leaves for the screen. */
+/** @type {Readonly<Object<string, string>>} */
 const ROW_KEYS = Object.freeze({ HANDLE_CHECK_PAUSED: "handle.refused.paused" });
+/** @type {Readonly<Object<string, string[]>>} */
 const ROW_PLACEHOLDERS = Object.freeze({ CONSENSUS_REQUIRED: ["awaiting"], HANDLE_CHECK_PAUSED: ["minutes"] });
 
 /** @param {string} code a refusal's code @returns {string} its row's key: `refusal.<CODE>` unless `ROW_KEYS` names another */

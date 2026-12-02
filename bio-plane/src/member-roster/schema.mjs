@@ -167,7 +167,7 @@ CREATE TABLE IF NOT EXISTS court_notice (
 
 /* Columns a store written before they existed gains at boot: additive and nullable, never back-filled (D-85).
    `members.cover` was `members.name` before 2026-07-24 and is renamed first. */
-/** @type {string[][]} each `[table, column, declaration]` a store written before it existed gains at boot */
+/** @type {[string, string, string][]} each `[table, column, declaration]` a store written before it existed gains at boot */
 export const MEMBER_ADDITIVE_COLUMNS = [
   ["members", "handle", "TEXT"],
   ["members", "capabilities", "TEXT"],
