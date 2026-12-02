@@ -1,4 +1,4 @@
-Length: 170 lines. Last section: "The fleet workers are boundary modules; build scripts reach out as tests do".
+Length: 175 lines. Last section: "The OCR engine's vendor glue".
 
 # civicsmith: ARCH's technical decisions
 
@@ -167,4 +167,9 @@ Decided: 2 Dec 2026.
 ## The fleet workers are boundary modules; build scripts reach out as tests do
 Decision: the four fleet workers, `pdf-worker`, `ocr-worker`, `sheet-worker` and `file-scanner`, are boundary modules in the facility list beside `civil-time`. Each runs as its own Worker and container, and reaching outside the process (the Worker's fetch and connect, the container's processes and files, hashing, the clock and randomness it uses for its own work) is its purpose. Their reach-outs stop being places at their next push; R15 then holds for their exports. A module's build scripts (a member's own build of its bundle or engine, run by hand or at a release, never by the running product) keep their uses of `node:fs`, `node:child_process`, `node:crypto` and the like as listed places, as the decision "Host facilities that modules' tests use" keeps tests' uses; no module becomes a boundary module for its build. Container settings a fleet worker reads from its environment are its own values (R12). Package facilities (`@cloudflare/containers`, `cloudflare:sockets`, `miniflare`) wait on the tool fault the decision "The facility list" names.
 Why: a fleet worker's code is mostly reaching out, so leaving each reach-out a place would keep hundreds listed for no notice saved; a boundary module is what the standard names for such code, as `civil-time` is for the clock. Build scripts are not the product at run time. Raised by sheet-worker #5 (PR 1800) and file-scanner #5 (PR 1801).
+Decided: 2 Dec 2026.
+
+## The OCR engine's vendor glue
+Decision: `ocr-worker/src/tesslib.mjs`, tesseract-wasm's own emscripten glue that `ocr-worker/scripts/embed-tesslib.mjs` generates with its two anchored patches, is left out of the language reader by the process config's `exclude`, as vendored code and `case-checker`'s generated program are. It stays committed and owned by `ocr-worker`, changing only by its generator, as the decision "Committed built files" says. `ocr-worker`'s imports of it are read as imports from outside the product, so its own code states the types it takes from `createOCREngine`.
+Why: the file is a vendor's code that no job may edit, so its 783 places could never be converted, and listing them saves no notice. Raised by ocr-worker #8 (PR 1799).
 Decided: 2 Dec 2026.
