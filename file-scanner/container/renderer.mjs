@@ -297,7 +297,7 @@ async function render(req, res, url) {
     }
     await removeDir(dir);
   }
-  if (!out.handle) return json(res, out.status, out.body);
+  if (!out.handle) return json(res, /** @type {number} only a refusal is left without a handle */ (out.status), out.body);
   res.writeHead(200, { ...out.headers, 'content-length': String(out.bytes) });
   await pipeline(out.handle.createReadStream(), res);
 }
@@ -392,11 +392,14 @@ async function work(req, res, url, dir) {
     if (!source || source === 'pdf') return refuse(res, 422, 'NOT_RENDERABLE', 'the source is not a Word, presentation or ODF text document');
     if (info.encrypted) return refuse(res, 422, 'ENCRYPTED');
     if (info.limit) return refuse(res, 422, 'NOT_RENDERABLE');
+    // officeInfo states the application for every source it did not refuse above.
+    if (!info.app) return refuse(res, 422, 'NOT_RENDERABLE');
     const ext = source === 'rtf' ? 'rtf' : source === 'ole2' ? 'doc' : 'docx';
     const named = join(dir, `source.${ext}`);
     await rename(src, named);
     // F-B14: a ZIP package is made plain first; the original is converted when it cannot be.
-    if (source === 'zip') {
+    // officeInfo states a ZIP's entries whenever it is not refused above.
+    if (source === 'zip' && info.entries) {
       const plain = `${named}.plain`;
       if (await plainPackage(named, (await stat(named)).size, info.entries, plain)) await rename(plain, named);
     }

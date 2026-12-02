@@ -3,14 +3,16 @@
 import { SAFE_VIEW_DPI, SAFE_VIEW_PAGES_MAX, SAFE_VIEW_BYTES_MAX, RENDER_TIME_MS, SCAN_LIMITS } from './limits.mjs';
 import { normaliseTarget, knownStore, sizeTarget, targetStream } from './store.mjs';
 import { localize } from '../../bio-plane/src/setup-words/index.mjs';
-/** @import { Deps, RequestBody, StoreName, Target, Answer, Outcome } from './store.mjs' */
+/** @import { Deps, RequestBody, StoreName, Target, Answer, Outcome, Bucket } from './store.mjs' */
 
 /**
- * A target's check: the refusal when it fails, else the target and its store.
- * @typedef {{ refusal: Response, t?: undefined, store?: undefined } | { refusal?: undefined, t: Target, store: StoreName }} CheckResult
+ * A target's check: the refusal when it fails, else the target, its store and the bucket it is read from.
+ * @typedef {{ ok: false, refusal: Response } | { ok: true, t: Target, store: StoreName, bucket: Bucket }} CheckResult
  */
 /** @typedef {{ code?: string, reason?: string, message?: unknown }} RendererRefusal the renderer's answer when it did not render */
-/** @typedef {{ ok?: undefined, reason?: undefined }} Pending an answer that came before the copy was read whole */
+/** @type {unique symbol} an answer that came before the copy was read whole */
+const PENDING = Symbol('pending');
+/** @typedef {typeof PENDING} Pending */
 /** @typedef {{ enqueue: (chunk: Uint8Array) => void, error: (e: unknown) => void }} PassController a transform's controller */
 
 /** @type {{ readonly [reason: string]: number }} each refusal's status, by the reason a target's read gives */
@@ -43,21 +45,22 @@ const held = (body, max) => {
  *  @param {Deps} deps @param {RequestBody | null} body @returns {Promise<CheckResult>} */
 export async function checkOne(deps, body) {
   const store = body && body.store;
-  if (!body || !knownStore(store)) return { refusal: refuse(400, 'NAMESPACE_UNKNOWN') };
+  if (!body || !knownStore(store)) return { ok: false, refusal: refuse(400, 'NAMESPACE_UNKNOWN') };
   const t = normaliseTarget(body.target);
-  if (!t) return { refusal: refuse(400, 'BAD_TARGET') };
-  if (!deps.bucket) return { refusal: refuse(503, 'R2_NOT_CONFIGURED') };
-  return { t, store };
+  if (!t) return { ok: false, refusal: refuse(400, 'BAD_TARGET') };
+  const bucket = deps.bucket;
+  if (!bucket) return { ok: false, refusal: refuse(503, 'R2_NOT_CONFIGURED') };
+  return { ok: true, t, store, bucket };
 }
 
 /** POST /render (R7). @param {Deps} deps @param {RequestBody | null} body @returns {Promise<Response>} */
 export async function render(deps, body) {
   const c = await checkOne(deps, body);
-  if (c.refusal) return c.refusal;
+  if (!c.ok) return c.refusal;
   if (body.route !== 'pdf' && body.route !== 'office') return refuse(400, 'NOT_RENDERABLE');
-  const size = await sizeTarget(deps.bucket, c.store, c.t);
+  const size = await sizeTarget(c.bucket, c.store, c.t);
   if (!size.ok) return refuse(STATUS[size.reason], size.reason);
-  const { stream, outcome } = targetStream(deps.bucket, c.store, c.t);
+  const { stream, outcome } = targetStream(c.bucket, c.store, c.t);
   /** @type {Answer | null} */
   let r;
   try {
@@ -65,8 +68,6 @@ export async function render(deps, body) {
       { method: 'POST', body: stream, duplex: 'half' });
   } catch { r = null; }
   // An answer that came before the copy was read whole settles nothing about the bytes: a refusal stands, a PDF does not.
-  /** @type {Pending} */
-  const PENDING = {};
   /** @type {Outcome | Pending} */
   const raced = await Promise.race([outcome, new Promise(/** @param {(p: Pending) => void} res */ (res) => setTimeout(() => res(PENDING), 0))]);
   if (raced === PENDING) {
@@ -94,5 +95,5 @@ export async function render(deps, body) {
   }
   const headers = new Headers();
   for (const h of PASSED) if (answer.headers.get(h) !== null) headers.set(h, answer.headers.get(h));
-  return new Response(held(answer.body, SAFE_VIEW_BYTES_MAX), { status: 200, headers });
+  return new Response(held(/** @type {ReadableStream<Uint8Array>} the renderer's PDF: a 200 answer has a body */ (answer.body), SAFE_VIEW_BYTES_MAX), { status: 200, headers });
 }

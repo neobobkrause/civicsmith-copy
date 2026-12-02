@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 /** @import { IncomingMessage, ServerResponse, Server } from 'node:http' */
+/** @import { ChildProcessWithoutNullStreams } from 'node:child_process' */
 
 /**
  * An open file as `fs/promises.open` hands it back: the members the images' servers use.
@@ -69,7 +70,7 @@ export function json(res, status, body, headers = {}) {
 export function run(cmd, args, { ms = 60_000, env } = {}) {
   return new Promise((resolve) => {
     let out = '', err = '', timedOut = false;
-    /** @type {NodeChild} the child, as the host's description names it */
+    /** @type {ChildProcessWithoutNullStreams} the child, as the host's description names it */
     let child;
     try { child = spawn(cmd, args, { env: env || { PATH: process.env.PATH, HOME: process.env.HOME || '/tmp' } }); }
     catch (e) { return resolve({ code: -1, out, err: e instanceof Error ? String(e.message || e) : String(e), timedOut }); }
