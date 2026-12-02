@@ -6,9 +6,16 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { world, V } from "./fixture.mjs";
 import { Membership, MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+/** @import { SqlBinding, SqlRow } from "../../../src/membership/index.mjs" */
 
+/** @param {{rows(query: string, ...bindings: SqlBinding[]): SqlRow[]}} w */
 const snapshot = (w) => JSON.stringify(w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`)
   .map(({ name }) => [name, w.rows(`SELECT * FROM "${name}"`)]));
+/**
+ * @param {{readonly ok?: unknown, readonly reason?: unknown, readonly code?: unknown, readonly check?: unknown,
+ *          readonly translation?: unknown, readonly detail: string}} r
+ * @param {string} code
+ */
 const rowOf = (r, code) => {
   const row = MEMBERSHIP_CHECKS[code];
   assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, code, code, row.check, row.translation], code);
@@ -45,13 +52,14 @@ test("R106 checkAddressees: every active member whose current state for the labe
     { memberId: "fay", handle: "fay", state: "declared" }]);
   /* sight: only those R80 admits to the target reach it */
   for (const target of ["ESC-1", "PROJ-H"])
-    assert.deepEqual(w.m.checkAddressees({ target, label: "CPA" }).map((a) => a.memberId), ["ann", "fay"], target);
+    assert.deepEqual(w.m.checkAddressees({ target, label: "CPA" }).map(/** @param {{memberId: unknown}} a */ (a) => a.memberId), ["ann", "fay"], target);
   /* the label normalised as R21 normalises it */
   assert.deepEqual(w.m.checkAddressees({ target: "INFO-1", label: "  CPA \t" }), w.m.checkAddressees({ target: "INFO-1", label: "CPA" }));
   assert.deepEqual(w.m.checkAddressees({ target: "INFO-1", label: "cpa" }), [], "a label is matched as written");
   assert.deepEqual(w.m.checkAddressees({ target: "INFO-1", label: "Engineer" }), [{ memberId: "eve", handle: "eve", state: "declared" }]);
   /* agreement with R24 and R80, for every member, so the rule is the composition and nothing else */
   for (const target of ["INFO-1", "ESC-1", "PROJ-H"]) {
+    /** @type {{memberId: unknown, handle: unknown, state: unknown}[]} */
     const want = [];
     for (const m of w.m.memberList({}).members.filter((x) => x.status === "active")) {
       const e = w.m.expertiseList({ memberId: m.member_id }).expertise.find((x) => x.label === "CPA");
@@ -66,7 +74,7 @@ test("R106 checkAddressees: every active member whose current state for the labe
   w.sql.exec(`UPDATE members SET status='revoked' WHERE member_id='second'`);
   assert.deepEqual(w.m.checkAddressees({ target: "PROJ-M", label: "CPA" }), []);
   /* the op */
-  assert.deepEqual(w.ops("target=INFO-1&label=CPA").checkaddressees().map((a) => a.memberId), ["ann", "bob", "fay"]);
+  assert.deepEqual(w.ops("target=INFO-1&label=CPA").checkaddressees().map(/** @param {{memberId: unknown}} a */ (a) => a.memberId), ["ann", "bob", "fay"]);
 });
 
 test("R106 an empty label is EXPERTISE_NO_LABEL; it writes nothing, grants nothing and never throws", async () => {

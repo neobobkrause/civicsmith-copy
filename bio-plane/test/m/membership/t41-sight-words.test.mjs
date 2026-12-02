@@ -11,6 +11,7 @@ import { Membership, viewerPredicate, hiddenBundles, MEMBERSHIP_CHECKS, PROJECT_
   from "../../../src/membership/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 import { WORD_KEYS as MEMBER_WORD_KEYS } from "../../../src/member-roster/index.mjs";
+/** @import { SqlBinding, SqlRow, Subquery } from "../../../src/membership/index.mjs" */
 
 /* the keys held across the two modules: membership reads its own, member-roster its (DEC-345) */
 const HELD = [...WORD_KEYS, ...MEMBER_WORD_KEYS];
@@ -18,8 +19,10 @@ const HELD = [...WORD_KEYS, ...MEMBER_WORD_KEYS];
 const { SIGHT_FULL: FULL, SIGHT_EXISTENCE: EXISTENCE, SIGHT_NONE: NONE } = Membership;
 const wordsJson = async () =>
   JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")).words;
+/** @param {{rows(query: string, ...bindings: SqlBinding[]): SqlRow[]}} w */
 const snapshot = (w) => JSON.stringify(w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`)
   .map(({ name }) => [name, w.rows(`SELECT * FROM "${name}"`)]));
+/** @param {{rows(query: string, ...bindings: SqlBinding[]): SqlRow[]}} w @param {unknown} viewer */
 const seen = (w, viewer) => {
   const g = viewerPredicate(viewer);
   return w.rows(`SELECT b.bundle_id FROM bundles b WHERE ${g.sql} ORDER BY b.bundle_id`, ...g.args).map((r) => r.bundle_id);
@@ -136,7 +139,7 @@ test("R77 T41 C-70.1 carries `owners`, the owners' current handles in R65's orde
 
 test("R88 T41 hiddenBundles is no longer null for the founder's viewer: it names the hidden projects R43 withholds and the bundles belonging to them", async () => {
   const w = await d54World();
-  const named = (hid) => w.rows(`SELECT bundle_id FROM bundles WHERE bundle_id IN ${hid.sql} ORDER BY bundle_id`, ...hid.args)
+  const named = /** @param {Subquery} hid */ (hid) => w.rows(`SELECT bundle_id FROM bundles WHERE bundle_id IN ${hid.sql} ORDER BY bundle_id`, ...hid.args)
     .map((r) => r.bundle_id);
   for (const v of ADMINS) {
     const hid = hiddenBundles(v);
@@ -153,7 +156,7 @@ test("R88 T41 hiddenBundles is no longer null for the founder's viewer: it names
 
 test("R18 T41 an administrator's roster never lists a hidden project's participants to an administrator not in it; only its owners", async () => {
   const w = await d54World();
-  const projects = (viewer, id) => w.m.memberList({ administer: true, viewer }).members.find((r) => r.member_id === id).projects;
+  const projects = /** @param {unknown} viewer @param {unknown} id */ (viewer, id) => w.m.memberList({ administer: true, viewer }).members.find((r) => r.member_id === id).projects;
   for (const v of ADMINS) {
     assert.deepEqual(projects(v, "ann"), [{ project: "PROJ-D", state: "joined", owner: true },
                                           { project: "PROJ-H", state: null, owner: true, existence: true }], v);
@@ -204,18 +207,20 @@ test("R120 T41 the sight the contract tables give is R43's: an administrator is 
   assert.deepEqual(w.rows(`SELECT * FROM project_visibility ORDER BY seq`), visibility, "no project's setting changes");
   assert.equal(snapshot(w), store, "the boot writes nothing else");
   /* the contract's columns stand, by name */
-  const cols = (t) => w.rows(`PRAGMA table_info(${t})`).map((c) => c.name);
-  for (const [t, want] of [["members", ["member_id", "handle", "status"]],
+  const cols = /** @param {unknown} t */ (t) => w.rows(`PRAGMA table_info(${t})`).map((c) => c.name);
+  /** @type {[string, string[]][]} */
+  const contract = [["members", ["member_id", "handle", "status"]],
     ["project_participants", ["project_id", "member_id", "state", "owner", "owner_order", "invited_by", "comment", "created"]],
     ["project_visibility", ["seq", "project_id", "setting", "set_by", "reason", "at"]],
-    ["project_removals", ["seq", "project_id", "member_id", "removed_by", "comment", "at"]]])
+    ["project_removals", ["seq", "project_id", "member_id", "removed_by", "comment", "at"]]];
+  for (const [t, want] of contract)
     for (const c of want) assert.ok(cols(t).includes(c), `${t}.${c}`);
   /* a reader joining the contract tables decides an administrator's sight as R43 does: participation, or discoverable */
-  const joined = (member) => w.rows(
+  const joined = /** @param {SqlBinding} member */ (member) => w.rows(
     `SELECT ps.project_id FROM project_sight ps
       WHERE EXISTS (SELECT 1 FROM project_participants pp WHERE pp.project_id = ps.project_id AND pp.member_id = ?)
          OR ps.setting = 'discoverable' ORDER BY ps.project_id`, member).map((r) => r.project_id);
-  const byR43 = (v) => ["PROJ-D", "PROJ-H"].filter((p) => w.m.inSight(p, v));
+  const byR43 = /** @param {unknown} v */ (v) => ["PROJ-D", "PROJ-H"].filter((p) => w.m.inSight(p, v));
   assert.deepEqual(joined("second"), byR43(V("second")));
   w.m.projectInvite({ projectId: "PROJ-H", handle: "second", by: "ann", viewer: V("ann") });
   assert.deepEqual(joined("second"), byR43(V("second")));
@@ -230,7 +235,7 @@ test("R120 T41 the sight the contract tables give is R43's: an administrator is 
 
 test("R126 R123 T41 T46 R151 HANDLE_CHECK_PAUSED's translation is the words of handle.refused.paused, read by key (DEC-188 (7)), its row C-96.48; the two refusals R124 read by key are retired with it", async () => {
   const words = await wordsJson();
-  const en = (k) => words.find((x) => x.key === k).en;
+  const en = /** @param {string} k */ (k) => words.find((x) => x.key === k).en;
   assert.equal(MEMBERSHIP_CHECKS.HANDLE_CHECK_PAUSED.translation, en("handle.refused.paused"), "the key's words, placeholder left");
   assert.equal(MEMBERSHIP_CHECKS.HANDLE_CHECK_PAUSED.check, "C-96.48");
   assert.ok(HELD.includes("handle.refused.paused"));
