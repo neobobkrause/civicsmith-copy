@@ -17,6 +17,61 @@
  *
  * This module does not register itself anywhere: `registerDoctypes(register)` is how a
  * composition root (the plane) wires the types into docprofile's registry (R2). */
+/**
+ * Where in the document a reference was read: what `ctx.locate` answered (IC-1's element reference). This module only
+ * hands it on, never composes one (R7).
+ * @typedef {Object} Source
+ * @property {string} kind
+ * @property {string} ref
+ * @property {number} [page]
+ */
+/**
+ * The locator a reader is handed: the source of the container part an offset into `ctx.text` falls in, or null.
+ * @typedef {(offset: number) => Source | null} Locate
+ */
+/**
+ * The work counter docprofile hands `detect` and `parse` (R40): a type adds the characters it examines.
+ * @typedef {Object} WorkCount
+ * @property {number} chars
+ */
+/**
+ * What a type is handed (R3, R7, R8, R40): docprofile's reading context, as far as this module reads it.
+ * @typedef {Object} DoctypeCtx
+ * @property {string} [text]
+ * @property {object} [view] the combined view of the active jurisdiction profiles, read through docprofile's reader view
+ * @property {Locate} [locate]
+ * @property {string | null} [at]
+ * @property {string} [now] an ISO date-time; the wall clock when absent (R8)
+ * @property {string} [locator]
+ * @property {WorkCount} [work]
+ * @property {(selfKey: string) => string[]} [alsoSatisfies]
+ */
+/**
+ * An entity a type read in a document (docprofile's `entity`): a stable `key`, the `facts` whose change might mean
+ * something (`F`, each type's own), and where it was read (R7).
+ * @template F
+ * @typedef {Object} Entity
+ * @property {string} key
+ * @property {string} kind
+ * @property {string} label
+ * @property {F} facts
+ * @property {Source} [source]
+ * @property {Array<Source | null>} [occurrences]
+ */
+/**
+ * One content type (R3, R4): `D` is what its `detect` answers, `P` what its `parse` reads, `A` what its `assess` of two
+ * parses answers.
+ * @template D, P, A
+ * @typedef {Object} Doctype
+ * @property {string} key
+ * @property {string} label
+ * @property {number} version
+ * @property {boolean} [fallback]
+ * @property {string} contract
+ * @property {(ctx: DoctypeCtx) => D} detect
+ * @property {(ctx: DoctypeCtx) => P} parse
+ * @property {(before: P, after: P, ctx?: DoctypeCtx) => A} assess
+ */
 import meetingCalendar from "./meeting-calendar.mjs";
 import meetingMinutes from "./meeting-minutes.mjs";
 import meetingAgenda from "./meeting-agenda.mjs";
@@ -26,26 +81,50 @@ import policy from "./policy.mjs";
 import staffDirectory from "./staff-directory.mjs";
 import generic from "./generic.mjs";
 
+/** @typedef {typeof meetingCalendar | typeof meetingMinutes | typeof meetingAgenda | typeof staffReport | typeof regulation | typeof policy | typeof staffDirectory | typeof generic} AnyDoctype */
+/**
+ * A registry's `register` function (R2).
+ * @typedef {(type: AnyDoctype) => void} RegisterFn
+ */
+/**
+ * A registry passed whole (`makeRegistry()`'s): its `register`, and `all`, the types it already holds, where it has one.
+ * @typedef {Object} RegistryLike
+ * @property {RegisterFn} register
+ * @property {() => Array<{key: string} | null | undefined>} [all]
+ */
+/**
+ * What `registerDoctypes` did: how many types it added, and why none, when none.
+ * @typedef {Object} Registered
+ * @property {number} registered
+ * @property {string | null} why
+ */
+
 /** The eight types in their registration order (R1). Frozen: the order is a fact other
  *  modules rest on, not a list a caller may edit. */
+/** @type {ReadonlyArray<AnyDoctype>} */
 export const DOCTYPES = Object.freeze([meetingCalendar, meetingMinutes, meetingAgenda, staffReport, regulation, policy,
                                        staffDirectory, generic]);
 
 /* Which registrations have already received the types. A `register` function is
    remembered by identity; a registry object (`makeRegistry()`'s, passed whole) also by
    the members it already holds, so a second call, through either, adds nothing. */
+/** @type {WeakSet<object>} */
 const REGISTERED = new WeakSet();
 
 /** Register every type, once each, in R1's order (R2). `register` is a registry's
  *  `register` function, or the registry itself (anything with a `register` method).
- *  Called again on the same registry it registers nothing, and says how many it added. */
+ *  Called again on the same registry it registers nothing, and says how many it added.
+ *  @param {RegisterFn | RegistryLike} register
+ *  @returns {Registered}
+ *  @throws {TypeError} when `register` is neither a function nor anything with a `register` method */
 export function registerDoctypes(register) {
   const target = register && typeof register === "object" && typeof register.register === "function" ? register : null;
-  const fn = target ? (m) => target.register(m) : register;
+  const fn = target ? /** @param {AnyDoctype} m */ (m) => target.register(m) : register;
   if (typeof fn !== "function")
     throw new TypeError("registerDoctypes needs a registry's register function, or the registry itself");
   const key = target || register;
   if (REGISTERED.has(key)) return { registered: 0, why: "the types are already registered here" };
+  /** @type {Set<string | null | undefined>} */
   const held = target && typeof target.all === "function" ? new Set(target.all().map((m) => m && m.key)) : new Set();
   let n = 0;
   for (const t of DOCTYPES) {
