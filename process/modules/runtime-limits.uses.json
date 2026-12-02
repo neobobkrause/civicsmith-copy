@@ -1,6 +1,6 @@
 {
   "module": "runtime-limits",
-  "written": {"commit":"bb047be6d2aae2bdfe89c17f1c0ffb2981d65a54","tool":"0339eb192c7ffa1e603f3b2c0b1f2b0481e2a53f"},
+  "written": {"commit":"afbdfced5cee4d50842aa08ea5960afcb646f37a","tool":"0339eb192c7ffa1e603f3b2c0b1f2b0481e2a53f"},
   "providers": ["setup-words"],
   "uses": [
     {"provider":"setup-words","item":"word","itemKind":"function","type":"call","route":"direct","standard":true,"where":[{"file":"bio-plane/src/tokens.mjs","side":"code","line":70,"in":"(top level)"},{"file":"bio-plane/test/m/runtime-limits/runtime-limits.test.mjs","side":"test","line":428,"test":"R13: instanceClaudeStatus answers not configured, CASCADE_UNSET, with a detail naming a member's own account or the group's API key in credentials, for every env; it reads nothing from env and no binding name is exported"},{"file":"bio-plane/test/m/runtime-limits/runtime-limits.test.mjs","side":"test","line":448,"test":"R13 (DEC-149 sweep, tokens.mjs:62): the detail says \"Your group's Civicsmith\", never \"the plane\", \"the instance\" or \"this group's copy\""}]},
@@ -9,8 +9,6 @@
   "outside": [
     {"rule":"R14","file":"bio-plane/src/cpu.mjs","side":"code","line":166,"mayRefer":[],"waitsOn":"ARCH: a boundary module for it","tests":[]},
     {"rule":"R14","file":"bio-plane/src/tokens.mjs","side":"code","line":30,"mayRefer":[],"waitsOn":"ARCH: a boundary module for it","tests":[]},
-    {"rule":"R1","file":"bio-plane/src/tokens.mjs","side":"code","line":70,"mayRefer":["^"],"waitsOn":"this module","tests":[]},
-    {"rule":"R1","file":"bio-plane/src/tokens.mjs","side":"code","line":88,"mayRefer":["^"],"waitsOn":"this module","tests":[]},
     {"rule":"R14","file":"bio-plane/test/m/runtime-limits/byte-ledger.test.mjs","side":"test","line":102,"mayRefer":[],"waitsOn":"ARCH: a boundary module for it","tests":["R33 and R32 (G123a): a 100 MiB range read in a child capped at capFor(100) with the ledger counting stays within the isolate's memory; the leak shows"]},
     {"rule":"S6","file":"bio-plane/test/m/runtime-limits/byte-ledger.test.mjs","side":"test","line":102,"mayRefer":["^"],"waitsOn":"this module","tests":["R33 and R32 (G123a): a 100 MiB range read in a child capped at capFor(100) with the ledger counting stays within the isolate's memory; the leak shows"]},
     {"rule":"R14","file":"bio-plane/test/m/runtime-limits/byte-ledger.test.mjs","side":"test","line":103,"mayRefer":[],"waitsOn":"ARCH: a boundary module for it","tests":["R33 and R32 (G123a): a 100 MiB range read in a child capped at capFor(100) with the ledger counting stays within the isolate's memory; the leak shows"]},
@@ -22,8 +20,6 @@
     {"rule":"R14","file":"bio-plane/test/m/runtime-limits/runtime-limits.test.mjs","side":"test","line":213,"mayRefer":[],"waitsOn":"this module","tests":["R5: cpuProbe's defaults are startStep 0, maxStep 40, budgetMs 20,000, now Date.now, iterationsPerStep 2,000,000; checkpoint has none"]},
     {"rule":"R14","file":"bio-plane/test/m/runtime-limits/runtime-limits.test.mjs","side":"test","line":225,"mayRefer":[],"waitsOn":"ARCH: a boundary module for it","tests":["R5: cpuProbe's defaults are startStep 0, maxStep 40, budgetMs 20,000, now Date.now, iterationsPerStep 2,000,000; checkpoint has none"]},
     {"rule":"R14","file":"bio-plane/test/m/runtime-limits/runtime-limits.test.mjs","side":"test","line":227,"mayRefer":[],"waitsOn":"ARCH: a boundary module for it","tests":["R5: cpuProbe's defaults are startStep 0, maxStep 40, budgetMs 20,000, now Date.now, iterationsPerStep 2,000,000; checkpoint has none"]},
-    {"rule":"R1","file":"bio-plane/test/m/runtime-limits/runtime-limits.test.mjs","side":"test","line":428,"mayRefer":["^"],"waitsOn":"this module","tests":["R13: instanceClaudeStatus answers not configured, CASCADE_UNSET, with a detail naming a member's own account or the group's API key in credentials, for every env; it reads nothing from env and no binding name is exported"]},
-    {"rule":"R1","file":"bio-plane/test/m/runtime-limits/runtime-limits.test.mjs","side":"test","line":448,"mayRefer":["^"],"waitsOn":"this module","tests":["R13 (DEC-149 sweep, tokens.mjs:62): the detail says \"Your group's Civicsmith\", never \"the plane\", \"the instance\" or \"this group's copy\""]},
     {"rule":"R14","file":"bio-plane/test/m/runtime-limits/runtime-limits.test.mjs","side":"test","line":624,"mayRefer":[],"waitsOn":"ARCH: a boundary module for it","tests":["R22: pure — no fetch, no clock outside cpuProbe's now, and the same answer for the same inputs"]},
     {"rule":"R14","file":"bio-plane/test/m/runtime-limits/runtime-limits.test.mjs","side":"test","line":624,"mayRefer":[],"waitsOn":"ARCH: a boundary module for it","tests":["R22: pure — no fetch, no clock outside cpuProbe's now, and the same answer for the same inputs"]},
     {"rule":"R14","file":"bio-plane/test/m/runtime-limits/runtime-limits.test.mjs","side":"test","line":624,"mayRefer":[],"waitsOn":"ARCH: a boundary module for it","tests":["R22: pure — no fetch, no clock outside cpuProbe's now, and the same answer for the same inputs"]},
