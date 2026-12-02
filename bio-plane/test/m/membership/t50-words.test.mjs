@@ -19,6 +19,7 @@ import { rowKey, rowWord, keyed } from "../../../src/member-roster/words.mjs";
 const HELD = [...WORD_KEYS, ...MEMBER_WORD_KEYS];
 const TABLES = Object.fromEntries(Object.entries(membership).filter(([name]) => /_CHECKS$/.test(name)));
 /* a key's words as the list gives them, placeholders in place */
+/** @param {string} key */
 const raw = (key) => WORD_ROWS.find((r) => r[0] === key)[1];
 const reads = async () => JSON.parse(await readFile(
   new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")).modules.membership;
@@ -29,7 +30,7 @@ test("R151 every key the module reads is held by setup-words (hasWord), each onc
   assert.ok(new Set(HELD).size >= 60, String(new Set(HELD).size));
   for (const key of WORD_KEYS) {
     assert.equal(hasWord(key), true, key);
-    assert.match(word(key, Object.fromEntries((raw(key).match(/\{(\w+)\}/g) ?? []).map((p) => [p.slice(1, -1), "x"]))), /\S/, key);
+    assert.match(word(key, Object.fromEntries((raw(key).match(/\{(\w+)\}/g) ?? []).map(/** @param {string} p */ (p) => [p.slice(1, -1), "x"]))), /\S/, key);
   }
   /* control: a key the list lacks is not held, and word() refuses it */
   assert.equal(hasWord("refusal.NO_SUCH_CODE_AT_ALL"), false);
@@ -93,7 +94,7 @@ test("R151 over fixtures, what the module answers equals word(key, vars): the re
   for (const [r, code] of refused) {
     assert.equal(r.code ?? r.reason, code);
     assert.equal(r.translation, word(`refusal.${code}`, Object.fromEntries((raw(`refusal.${code}`).match(/\{(\w+)\}/g) ?? [])
-      .map((p) => [p.slice(1, -1), p]))), code);
+      .map(/** @param {string} p */ (p) => [p.slice(1, -1), p]))), code);
   }
   /* a remedy is a key's words, and the message is the row's words, a space, then the remedy */
   const remedy = word("membership.remedy.active_administrator_group");

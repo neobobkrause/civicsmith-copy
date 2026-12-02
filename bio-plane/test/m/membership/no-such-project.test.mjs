@@ -2,18 +2,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { noSuchProject, MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
+/** @import { SqlBinding, SqlRow } from "../../../src/membership/index.mjs" */
 
 /* H hidden (owner ann), D discoverable (owner ann); cal outside both; INFO-I not a project */
 async function nspWorld() {
   const w = await world().group("ann", "cal");
   w.bundle("INFO-I");
-  for (const [id, title] of [["PROJ-H", "Hidden H"], ["PROJ-D", "Discoverable D"]]) {
+  for (const [id, title] of /** @type {[string, string][]} */ ([["PROJ-H", "Hidden H"], ["PROJ-D", "Discoverable D"]])) {
     w.project(id, title);
     w.m.projectClaimOwner({ projectId: id, memberId: "ann" });
   }
   w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ann", viewer: V("ann") });
   return w;
 }
+/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[]}} w */
 const snapshot = (w) => JSON.stringify(w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`)
   .map(({ name }) => [name, w.rows(`SELECT * FROM "${name}"`)]));
 
@@ -53,6 +55,7 @@ test("R78 extra adds the caller's own fields and never replaces one of the answe
 test("R78 writes nothing and never throws", async () => {
   const w = await nspWorld();
   const before = snapshot(w);
+  /** @type {object} */
   const trap = {}; Object.defineProperty(trap, "boom", { enumerable: true, get() { throw new Error("getter"); } });
   const revoked = Proxy.revocable({}, {}); revoked.revoke();
   for (const id of [null, undefined, "", 0, 42, {}, [], "x'; DROP TABLE members; --", Symbol("s")])
@@ -63,6 +66,7 @@ test("R78 writes nothing and never throws", async () => {
 
 test("R78 every act of this module answering the condition answers through it, byte for byte (absent, hidden, not seen)", async () => {
   const w = await nspWorld();
+  /** @param {string} projectId @param {string} [by] @param {string} [viewer] */
   const acts = (projectId, by = "cal", viewer = V("cal")) => ({
     projectInvite: w.m.projectInvite({ projectId, handle: "cal", by, viewer }),
     projectVisibilitySet: w.m.projectVisibilitySet({ projectId, setting: "hidden", by, viewer }),

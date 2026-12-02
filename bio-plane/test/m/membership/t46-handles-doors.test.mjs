@@ -10,7 +10,9 @@ import { localize } from "../../../src/setup-words/index.mjs";
 import { Membership, MEMBERSHIP_CHECKS, notAnAdmin, MEMBERSHIP_EXEMPT_TABLES, MEMBERSHIP_PROJECT_TABLES }
   from "../../../src/membership/index.mjs";
 import { MACHINE_CLASS_PREFIX, sha256HexSync } from "../../../src/record-grammar/index.mjs";
+/** @import { SqlBinding, SqlRow } from "../../../src/membership/index.mjs" */
 
+/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[]}} w */
 const snapshot = (w) => JSON.stringify(w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`)
   .map(({ name }) => [name, w.rows(`SELECT * FROM "${name}"`)]));
 
@@ -77,6 +79,7 @@ test("R131 join_doors is declared through record-core's declareTable with export
 test("R131 R115 a host whose record-core offers no declareTable (a test's stand-in) declares join_doors in the default form, exempt from purge, as before", async () => {
   const { DatabaseSync } = await import("node:sqlite");
   const { sqlOver } = await import("./fixture.mjs");
+  /** @type {string[][]} */
   const purged = [];
   const m = new Membership({ sql: sqlOver(new DatabaseSync(":memory:")),
                              core: { declarePurge: (module, tables, opts) => { purged.push(opts.exempt); return { ok: true }; } } });

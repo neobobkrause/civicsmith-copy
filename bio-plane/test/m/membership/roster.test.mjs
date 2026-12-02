@@ -134,10 +134,12 @@ test("R18 each row of an administrator's roster lists that member's projects the
   w.m.projectClaimOwner({ projectId: "PROJ-3", memberId: "ann" });
   w.m.projectInvite({ projectId: "PROJ-3", handle: "bob", by: "ann" });
   w.m.projectVisibilitySet({ projectId: "PROJ-3", setting: "discoverable", by: "ann" });
+  /** @param {string | null} viewer */
   const list = (viewer) => {
     const rows = w.m.memberList({ administer: true, viewer }).members;
-    return (id) => rows.find((r) => r.member_id === id).projects;
+    return /** @param {string} id */ (id) => rows.find((r) => r.member_id === id).projects;
   };
+  /** @param {string} project */
   const ownerOnly = (project) => ({ project, state: null, owner: true, existence: true });
   /* an administrator in none of them, and the founder: the discoverable project whole, the hidden ones by owner only */
   for (const v of [V("second"), "admin", V("admin"), null]) {
