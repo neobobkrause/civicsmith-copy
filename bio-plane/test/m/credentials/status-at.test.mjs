@@ -9,11 +9,17 @@ import { world, sqlOver, FOUNDER_HANDLE } from "./fixture.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { credentialsOf } from "../../../src/credentials/index.mjs";
 
+/** @import { Credentials } from '../../../src/credentials/index.mjs' */
+
+/** @param {{c: Credentials}} w @param {string} k */
 const listed = (w, k) => w.c.signerList().signers.find((s) => s.key_b64 === k);
-const at = (w, k) => listed(w, k).status_at;
+/** @param {{c: Credentials}} w @param {string} k */
+const at = (w, k) => listed(w, k)?.status_at;
+/** @returns {Promise<void>} */
 const tick = () => new Promise((r) => setTimeout(r, 3));
 
 /* Runs `act`, a few milliseconds clear of the acts around it, and answers the window its instant must fall in. */
+/** @template T @param {() => T} act */
 async function timed(act) {
   await tick();
   const lo = Date.now();
@@ -22,7 +28,9 @@ async function timed(act) {
   await tick();
   return { answer, lo, hi };
 }
+/** @param {string | null | undefined} s @param {{lo: number, hi: number}} window @param {string} label */
 const within = (s, { lo, hi }, label) => {
+  if (typeof s !== "string") assert.fail(`${label}: ${String(s)} is no instant`);
   assert.match(s, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/, label);
   assert.ok(Date.parse(s) >= lo && Date.parse(s) <= hi, `${label}: ${s} outside the act's window`);
 };
@@ -39,10 +47,10 @@ test("R21 R8 first registration sets status_at to the registration's instant (R6
   assert.deepEqual([a.answer.ok, s.answer.ok], [true, true]);
   within(at(w, "AAAAadm"), a, "R6");
   within(at(w, "AAAAself"), s, "R9");
-  for (const k of ["AAAAadm", "AAAAself"]) assert.equal(at(w, k), listed(w, k).added, `${k}: registered and set at once`);
+  for (const k of ["AAAAadm", "AAAAself"]) assert.equal(at(w, k), listed(w, k)?.added, `${k}: registered and set at once`);
   /* the roster answers exactly the stored instant, for every key */
   for (const r of w.c.signerList().signers)
-    assert.equal(r.status_at, w.row(`SELECT status_at FROM signers WHERE key_b64=?`, r.key_b64).status_at, r.key_b64);
+    assert.equal(r.status_at, w.row(`SELECT status_at FROM signers WHERE key_b64=?`, r.key_b64)?.status_at, r.key_b64);
 });
 
 test("R21 R6 on a known key: re-activating a revoked key moves status_at; registering an active key again, or rebinding it, leaves it", async () => {
@@ -54,11 +62,11 @@ test("R21 R6 on a known key: re-activating a revoked key moves status_at; regist
   assert.equal(at(w, "AAAAk"), first, "active stays active: unchanged");
   await tick();
   assert.equal(w.c.signerAdd({ keyB64: "AAAAk", memberId: "bob", comment: "rebound", by: "second" }).ok, true);
-  assert.deepEqual([listed(w, "AAAAk").member_id, at(w, "AAAAk")], ["bob", first], "rebound while active: the status did not change");
+  assert.deepEqual([listed(w, "AAAAk")?.member_id, at(w, "AAAAk")], ["bob", first], "rebound while active: the status did not change");
   const r = await timed(() => w.c.signerSet({ keyB64: "AAAAk", status: "revoked", by: "admin" }));
   within(at(w, "AAAAk"), r, "R7 revoke");
   const re = await timed(() => w.c.signerAdd({ keyB64: "AAAAk", memberId: "ann", by: "admin" }));
-  assert.deepEqual([re.answer.ok, listed(w, "AAAAk").status], [true, "active"]);
+  assert.deepEqual([re.answer.ok, listed(w, "AAAAk")?.status], [true, "active"]);
   within(at(w, "AAAAk"), re, "R6's re-activation");
   /* a refused R6 writes nothing, status_at included */
   const before = at(w, "AAAAk");
@@ -104,7 +112,8 @@ test("R21 R9 a key the member already holds (existed: true) and every refusal le
   w.c.signerSet({ keyB64: "AAAAgone", status: "revoked", by: "admin" });
   const before = Object.fromEntries(w.c.signerList().signers.map((s) => [s.key_b64, s.status_at]));
   await tick();
-  assert.equal(w.c.signerRegisterOwn({ keyB64: "AAAAmine", by: "ann" }).existed, true);
+  const mine = w.c.signerRegisterOwn({ keyB64: "AAAAmine", by: "ann" });
+  assert.equal("existed" in mine ? mine.existed : undefined, true);
   assert.equal(w.c.signerRegisterOwn({ keyB64: "AAAAbobs", by: "ann" }).reason, "SIGNER_KEY_HELD_BY_ANOTHER");
   assert.equal(w.c.signerRegisterOwn({ keyB64: "AAAAgone", by: "ann" }).reason, "SIGNER_KEY_REVOKED");
   assert.deepEqual(Object.fromEntries(w.c.signerList().signers.map((s) => [s.key_b64, s.status_at])), before);
@@ -144,6 +153,7 @@ test("R21 R16 a member's revocation moves status_at for each key it revokes, at 
   /* the notice's own `at` is the act's time, so it is the instant recorded */
   w.m.memberSet({ memberId: "ann", status: "active", by: "admin" });
   w.c.signerSet({ keyB64: "AAAAann1", status: "active", by: "admin" });
+  /** @type {unknown[]} */
   const seen = [];
   w.m.onRevoked("zz-probe", (n) => seen.push(n.at));
   w.m.memberSet({ memberId: "ann", status: "revoked", by: "admin" });
@@ -171,18 +181,19 @@ test("R21 R8 a key registered before status_at existed reads null, never back-fi
     const a = await m.memberAdd({ memberId: id, cover: `c ${id}`, role: id === "second" ? "admin" : "member", by: "admin" });
     assert.equal((await m.enroll({ invite: a.invite, handle: id, password: `${id}-passphrase-x` })).ok, true, id);
   }
+  /** @param {string} k */
   const row = (k) => c.signerList().signers.find((s) => s.key_b64 === k);
-  assert.deepEqual([row("AAAAold1").status_at, row("AAAAold2").status_at], [null, null], "not recorded");
-  assert.deepEqual(db.prepare(`SELECT key_b64, status_at FROM signers ORDER BY key_b64`).all().map((r) => ({ ...r })),
+  assert.deepEqual([row("AAAAold1")?.status_at, row("AAAAold2")?.status_at], [null, null], "not recorded");
+  assert.deepEqual(sql.exec(`SELECT key_b64, status_at FROM signers ORDER BY key_b64`),
     [{ key_b64: "AAAAold1", status_at: null }, { key_b64: "AAAAold2", status_at: null }], "never back-filled");
   /* acts that leave the status as it was leave it null */
   c.signerAdd({ keyB64: "AAAAold1", memberId: "ann", by: "admin" });
   c.signerSet({ keyB64: "AAAAold2", status: "revoked", by: "admin" });
-  assert.deepEqual([row("AAAAold1").status_at, row("AAAAold2").status_at], [null, null]);
+  assert.deepEqual([row("AAAAold1")?.status_at, row("AAAAold2")?.status_at], [null, null]);
   /* a real change records it */
   const lo = Date.now();
   c.signerSet({ keyB64: "AAAAold1", status: "revoked", by: "admin" });
   c.signerAdd({ keyB64: "AAAAold2", memberId: "ann", by: "admin" });
   const hi = Date.now();
-  for (const k of ["AAAAold1", "AAAAold2"]) within(row(k).status_at, { lo, hi }, k);
+  for (const k of ["AAAAold1", "AAAAold2"]) within(row(k)?.status_at, { lo, hi }, k);
 });
