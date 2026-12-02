@@ -3,7 +3,10 @@
  * hand-building project-roster's answer. Each is checked by `fixtures.test.mjs`, which calls it and compares the real answer. */
 import { world, V } from "./fixture.mjs";
 
-/* D discoverable, owner ann; the members who ask are outside it. */
+/**
+ * D discoverable, owner ann; the members who ask are outside it.
+ * @param {...string} askers
+ */
 async function requestWorld(...askers) {
   const w = await world().group("ann", "bob", ...askers);
   w.project("PROJ-D", "Discoverable D");
@@ -13,17 +16,24 @@ async function requestWorld(...askers) {
 }
 
 /** `declinedRequest`: the real `request` of `projectDirectory`'s row for the requester whose request to join PROJ-D the owner declined with
- *  `comment` (null for no word): `{state: "declined", asked, closed, closed_comment}`, `asked` and `closed` instants. */
+ *  `comment` (null for no word): `{state: "declined", asked, closed, closed_comment}`, `asked` and `closed` instants.
+ * @param {{comment?: string | null, member?: string}} [asked]
+ * @returns {Promise<{state: string, asked: string | null, closed: string | null, closed_comment: string | null} | null>}
+ */
 export async function declinedRequest({ comment = "We are full this season.", member = "cal" } = {}) {
   const w = await requestWorld(member);
   w.r.projectRequest({ projectId: "PROJ-D", comment: null, by: member, viewer: V(member) });
   w.r.projectRequestAnswer({ projectId: "PROJ-D", handle: member, answer: "decline", comment, by: "ann", viewer: V("ann") });
-  return w.r.projectDirectory({ viewer: V(member) }).projects.find((p) => p.id === "PROJ-D").request;
+  const directory = w.r.projectDirectory({ viewer: V(member) });
+  return /** @type {{request: {state: string, asked: string | null, closed: string | null, closed_comment: string | null} | null}} */ (
+    "projects" in directory ? directory.projects.find((p) => p.id === "PROJ-D") : undefined).request;
 }
 
 /** `answeredRequests`: the real `projectRequestsAnswered` answer `{ok, answered, count, limit, truncated}` that owner ann reads after answering
  *  each of `answers` (`[requester, "grant" | "decline", word]`, in the order answered) on PROJ-D. `answered` is newest first, each
- *  `{projectId, name, requester: {member, handle}, answer: "granted" | "declined", comment, closed}`. */
+ *  `{projectId, name, requester: {member, handle}, answer: "granted" | "declined", comment, closed}`.
+ * @param {{answers?: [string, string, string | null][]}} [asked]
+ */
 export async function answeredRequests({ answers = [["cal", "decline", "Not yet."], ["dee", "grant", null]] } = {}) {
   const w = await requestWorld(...answers.map(([who]) => who));
   for (const [who] of answers) w.r.projectRequest({ projectId: "PROJ-D", comment: null, by: who, viewer: V(who) });

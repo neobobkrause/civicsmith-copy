@@ -4,6 +4,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+import { ROOT_ADMIN } from "../../../src/member-roster/index.mjs";
+
+/**
+ * A read of an absent value: a TypeError, as a member read of null or undefined throws (`(x) ?? absent()`).
+ * @returns {never}
+ */
+const absent = () => { throw new TypeError("Cannot read properties of null or undefined"); };
 
 const M = `${MACHINE_CLASS_PREFIX}member`;
 
@@ -26,12 +33,12 @@ test("R35 an invitation by Ana answers invited_by Ana's handle, the project's na
 test("R35 the founder inviting is {handle: null, founder: true} while she holds none, and her handle once she does; never the string admin", async () => {
   const w = await world().group("ana", "bob");
   w.project("PROJ-F");
-  w.m.projectClaimOwner({ projectId: "PROJ-F", memberId: "admin" });
-  w.m.projectInvite({ projectId: "PROJ-F", handle: "bob", by: "admin", viewer: "admin" });
+  w.m.projectClaimOwner({ projectId: "PROJ-F", memberId: ROOT_ADMIN });
+  w.m.projectInvite({ projectId: "PROJ-F", handle: "bob", by: ROOT_ADMIN, viewer: ROOT_ADMIN });
   const by = () => w.r.projectInvitations({ viewer: V("bob") }).invitations[0].invited_by;
-  assert.deepEqual(by(), { member: "admin", handle: null, founder: true });
+  assert.deepEqual(by(), { member: ROOT_ADMIN, handle: null, founder: true });
   w.founderHandle("fran");
-  assert.deepEqual(by(), { member: "admin", handle: "fran", founder: true });
+  assert.deepEqual(by(), { member: ROOT_ADMIN, handle: "fran", founder: true });
 });
 
 test("R35 invited_by is null when none was recorded or the recorded inviter is no member (a door's actor)", async () => {
@@ -91,14 +98,15 @@ test("R36 205 visible projects answer 200 rows, truncated, next the 200th id; af
   assert.deepEqual([first.count, first.truncated, first.next], [200, true, "PROJ-N199"]);
   const second = w.r.projectList({ viewer: M, after: first.next });
   assert.deepEqual([second.count, second.truncated, second.next, second.projects[0].id], [5, false, null, "PROJ-N200"]);
+  /** @type {string[]} */
   const seen = [];
-  for (let after = null, g = 0; g < 100; g++) {
+  for (let /** @type {string | null} */ after = null, g = 0; g < 100; g++) {
     const pg = w.r.projectList({ viewer: M, limit: 37, after });
     seen.push(...pg.projects.map((p) => p.id));
     if (pg.next === null) break;
     after = pg.next;
   }
-  assert.deepEqual(seen, Array.from({ length: 205 }, (_, i) => `PROJ-N${String(i).padStart(3, "0")}`));
+  assert.deepEqual(seen, Array.from({ length: 205 }, (/** @type {unknown} */ _, /** @type {number} */ i) => `PROJ-N${String(i).padStart(3, "0")}`));
 });
 
 test("R36 control: a viewer who sees 3 projects gets all 3 and next null; a project added before the cursor is not on a later page; a bad cursor starts from the first", async () => {
@@ -121,11 +129,14 @@ test("R37 a request from a member with no handle answers handle null and her mem
   w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ana", viewer: V("ana") });
   for (const who of ["bob", "cal", "dee"]) w.r.projectRequest({ projectId: "PROJ-D", by: who, viewer: V(who) });
   w.sql.exec(`UPDATE members SET handle=NULL WHERE member_id IN ('bob','cal')`);
-  const theirs = w.r.projectRequests({ projectId: "PROJ-D", by: "ana", viewer: V("ana") }).requests;
-  assert.deepEqual(theirs.map((r) => [r.member_id, r.handle]), [["bob", null], ["cal", null], ["dee", "dee"]]);
-  const mine = w.r.projectRequests({ by: "bob", viewer: V("bob") }).requests;
-  assert.deepEqual(mine.map((r) => [r.member_id, r.project]), [["bob", "PROJ-D"]]);
-  assert.equal(w.r.projectRequests({ by: "dee", viewer: V("dee") }).requests[0].member_id, "dee");
+  const theirsAnswer = w.r.projectRequests({ projectId: "PROJ-D", by: "ana", viewer: V("ana") });
+  const theirs = ("requests" in theirsAnswer ? theirsAnswer.requests : undefined);
+  assert.deepEqual(theirs.map((r) => [r.member_id, ("handle" in r ? r.handle : undefined)]), [["bob", null], ["cal", null], ["dee", "dee"]]);
+  const mineAnswer = w.r.projectRequests({ by: "bob", viewer: V("bob") });
+  const mine = ("requests" in mineAnswer ? mineAnswer.requests : undefined);
+  assert.deepEqual(mine.map((r) => [r.member_id, ("project" in r ? r.project : undefined)]), [["bob", "PROJ-D"]]);
+  const deeAnswer = w.r.projectRequests({ by: "dee", viewer: V("dee") });
+  assert.equal((("requests" in deeAnswer ? deeAnswer.requests : undefined) ?? absent())[0].member_id, "dee");
   /* control: a viewer R14 admits nothing is given neither */
   const refused = w.r.projectRequests({ projectId: "PROJ-D", by: "dee", viewer: V("dee") });
   assert.equal(refused.reason, "PROJECT_SEEN_NOT_A_PARTICIPANT");
