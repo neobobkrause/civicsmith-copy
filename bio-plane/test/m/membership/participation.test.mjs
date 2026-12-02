@@ -3,6 +3,21 @@ import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 /** @import { Participation, RosterNotice } from '../../../src/membership/index.mjs' */
 
+/* Each reads one member of an answer as a plain read does: its value, or undefined where this variant of the answer
+   has none (only some variants of a refusal-or-success answer carry it). */
+/** @param {object} r */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
+/** @param {object} r */
+const ownersOf = (r) => ("owners" in r ? r.owners : undefined);
+/** @param {object} r */
+const stateOf = (r) => ("state" in r ? r.state : undefined);
+/** @param {object} r */
+const requestOf = (r) => ("request" in r ? r.request : undefined);
+/** @param {object} r */
+const removedOf = (r) => ("removed" in r ? r.removed : undefined);
+/** @param {object} r */
+const commentOf = (r) => ("comment" in r ? r.comment : undefined);
+
 /* ann owns P; bob joined; cal invited; dee outside */
 async function projectWorld() {
   const w = await world().group("ann", "bob", "cal", "dee");
@@ -18,10 +33,10 @@ test("R31 projectClaimOwner: NO_SUCH_PROJECT, NOT_A_PROJECT, OWNED; the sole ini
   const w = await world().group("ann", "bob");
   w.bundle("INFO-1");
   w.project("PROJ-1");
-  assert.equal(w.m.projectClaimOwner({ projectId: "NOPE", memberId: "ann" }).reason, "NO_SUCH_PROJECT");
-  assert.equal(w.m.projectClaimOwner({ projectId: "INFO-1", memberId: "ann" }).reason, "NOT_A_PROJECT");
+  assert.equal(reasonOf(w.m.projectClaimOwner({ projectId: "NOPE", memberId: "ann" })), "NO_SUCH_PROJECT");
+  assert.equal(reasonOf(w.m.projectClaimOwner({ projectId: "INFO-1", memberId: "ann" })), "NOT_A_PROJECT");
   assert.deepEqual(w.m.projectClaimOwner({ projectId: "PROJ-1", memberId: "ann" }), { ok: true, projectId: "PROJ-1", owner: "ann" });
-  assert.equal(w.m.projectClaimOwner({ projectId: "PROJ-1", memberId: "bob" }).reason, "OWNED");
+  assert.equal(reasonOf(w.m.projectClaimOwner({ projectId: "PROJ-1", memberId: "bob" })), "OWNED");
   assert.deepEqual(w.rows(`SELECT member_id, state, owner FROM project_participants`), [{ member_id: "ann", state: "joined", owner: 1 }]);
 });
 
@@ -29,19 +44,19 @@ test("R32 projectInvite: NOT_THE_OWNER, NO_SUCH_HANDLE, NOT_ACTIVE, ALREADY_A_PA
   const w = await projectWorld();
   await w.enrol("eve");
   w.m.memberSet({ memberId: "eve", status: "revoked", by: "admin" });
-  assert.equal(w.m.projectInvite({ projectId: "PROJ-P", handle: "dee", by: "bob", viewer: V("bob") }).reason, "NOT_THE_OWNER");
+  assert.equal(reasonOf(w.m.projectInvite({ projectId: "PROJ-P", handle: "dee", by: "bob", viewer: V("bob") })), "NOT_THE_OWNER");
   /* D54 (T41-3): an administrator neither invited nor joined is at hidden PROJ-P's EXISTENCE, so its act is refused
      there, with the owners; at a discoverable project it sees whole, inviting is still an owner's act (R60). */
   const ex = w.m.projectInvite({ projectId: "PROJ-P", handle: "dee", by: "second", viewer: V("second") });
-  assert.deepEqual([ex.reason, ex.owners], ["PROJECT_SEEN_NOT_A_PARTICIPANT", ["ann"]]);
+  assert.deepEqual([reasonOf(ex), ownersOf(ex)], ["PROJECT_SEEN_NOT_A_PARTICIPANT", ["ann"]]);
   w.m.projectVisibilitySet({ projectId: "PROJ-P", setting: "discoverable", by: "ann", viewer: V("ann") });
-  assert.equal(w.m.projectInvite({ projectId: "PROJ-P", handle: "dee", by: "second", viewer: V("second") }).reason, "NOT_THE_OWNER");
-  assert.equal(w.m.projectInvite({ projectId: "PROJ-P", handle: "zed", by: "ann", viewer: V("ann") }).reason, "NO_SUCH_HANDLE");
-  assert.equal(w.m.projectInvite({ projectId: "PROJ-P", handle: "eve", by: "ann", viewer: V("ann") }).reason, "NOT_ACTIVE");
-  assert.equal(w.m.projectInvite({ projectId: "PROJ-P", handle: "cal", by: "ann", viewer: V("ann") }).reason, "ALREADY_INVITED");   /* R157 */
-  assert.equal(w.m.projectInvite({ projectId: "PROJ-P", handle: "bob", by: "ann", viewer: V("ann") }).reason, "ALREADY_A_PARTICIPANT");
+  assert.equal(reasonOf(w.m.projectInvite({ projectId: "PROJ-P", handle: "dee", by: "second", viewer: V("second") })), "NOT_THE_OWNER");
+  assert.equal(reasonOf(w.m.projectInvite({ projectId: "PROJ-P", handle: "zed", by: "ann", viewer: V("ann") })), "NO_SUCH_HANDLE");
+  assert.equal(reasonOf(w.m.projectInvite({ projectId: "PROJ-P", handle: "eve", by: "ann", viewer: V("ann") })), "NOT_ACTIVE");
+  assert.equal(reasonOf(w.m.projectInvite({ projectId: "PROJ-P", handle: "cal", by: "ann", viewer: V("ann") })), "ALREADY_INVITED");   /* R157 */
+  assert.equal(reasonOf(w.m.projectInvite({ projectId: "PROJ-P", handle: "bob", by: "ann", viewer: V("ann") })), "ALREADY_A_PARTICIPANT");
   const ok = w.m.projectInvite({ projectId: "PROJ-P", handle: "dee", by: "ann", viewer: V("ann") });
-  assert.deepEqual([ok.ok, ok.state], [true, "invited"]);
+  assert.deepEqual([ok.ok, stateOf(ok)], [true, "invited"]);
   assert.deepEqual(w.row(`SELECT state, owner, invited_by FROM project_participants WHERE member_id='dee'`),
     { state: "invited", owner: 0, invited_by: "ann" });
 });
@@ -59,7 +74,7 @@ test("R33 R116 an invitation tells the one registered listener inside the act, a
     return answer;
   }), { ok: true, module: "project-roster" });
   const inv = w.m.projectInvite({ projectId: "PROJ-P", handle: "dee", by: "ann", viewer: V("ann") });
-  assert.deepEqual([inv.ok, inv.state, inv.request], [true, "invited", "granted"]);
+  assert.deepEqual([inv.ok, stateOf(inv), requestOf(inv)], [true, "invited", "granted"]);
   assert.equal(heard.length, 1);
   assert.deepEqual([heard[0].projectId, heard[0].memberId, heard[0].by, heard[0].written],
     ["PROJ-P", "dee", "ann", { state: "invited", owner: false }]);
@@ -95,9 +110,9 @@ test("R33 R116 with no listener registered the invitation stands and its answer 
 
 test("R34 projectJoin: NOT_INVITED for a non-participant; joined, idempotent, withdraws a request to leave", async () => {
   const w = await projectWorld();
-  assert.equal(w.m.projectJoin({ projectId: "PROJ-P", by: "dee", viewer: V("dee") }).reason, "NOT_INVITED");
-  assert.equal(w.m.projectJoin({ projectId: "PROJ-P", by: "cal", viewer: V("cal") }).state, "joined");
-  assert.equal(w.m.projectJoin({ projectId: "PROJ-P", by: "cal", viewer: V("cal") }).state, "joined");
+  assert.equal(reasonOf(w.m.projectJoin({ projectId: "PROJ-P", by: "dee", viewer: V("dee") })), "NOT_INVITED");
+  assert.equal(stateOf(w.m.projectJoin({ projectId: "PROJ-P", by: "cal", viewer: V("cal") })), "joined");
+  assert.equal(stateOf(w.m.projectJoin({ projectId: "PROJ-P", by: "cal", viewer: V("cal") })), "joined");
   w.m.projectLeave({ projectId: "PROJ-P", by: "bob", comment: "busy", viewer: V("bob") });
   w.m.projectJoin({ projectId: "PROJ-P", by: "bob", viewer: V("bob") });
   assert.deepEqual(w.row(`SELECT state, comment FROM project_participants WHERE member_id='bob'`), { state: "joined", comment: null });
@@ -105,19 +120,22 @@ test("R34 projectJoin: NOT_INVITED for a non-participant; joined, idempotent, wi
 
 test("R35 projectLeave: records leaving with a comment, removes nobody; the last committed owner is refused", async () => {
   const w = await projectWorld();
-  assert.equal(w.m.projectLeave({ projectId: "PROJ-P", by: "dee", viewer: V("dee") }).reason, "NOT_A_PARTICIPANT");
-  assert.equal(w.m.projectLeave({ projectId: "PROJ-P", by: "cal", viewer: V("cal") }).reason, "NOT_JOINED");
+  assert.equal(reasonOf(w.m.projectLeave({ projectId: "PROJ-P", by: "dee", viewer: V("dee") })), "NOT_A_PARTICIPANT");
+  assert.equal(reasonOf(w.m.projectLeave({ projectId: "PROJ-P", by: "cal", viewer: V("cal") })), "NOT_JOINED");
   const l = w.m.projectLeave({ projectId: "PROJ-P", by: "bob", comment: "x".repeat(400), viewer: V("bob") });
-  assert.deepEqual([l.ok, l.state, l.comment.length], [true, "leaving", 280]);
+  const lc = commentOf(l);
+  /* As the plain read l.comment.length: it throws the same TypeError where the answer has no comment, or a null one. */
+  if (lc === null || lc === undefined) throw new TypeError(`Cannot read properties of ${lc} (reading 'length')`);
+  assert.deepEqual([l.ok, stateOf(l), lc.length], [true, "leaving", 280]);
   assert.equal(w.rows(`SELECT * FROM project_participants WHERE project_id='PROJ-P'`).length, 3);
   const sole = w.m.projectLeave({ projectId: "PROJ-P", by: "ann", viewer: V("ann") });
-  assert.equal(sole.reason, "LAST_COMMITTED_OWNER");
+  assert.equal(reasonOf(sole), "LAST_COMMITTED_OWNER");
   // two owners: one may ask to leave; then the other, the last committed one, may not
   w.m.projectJoin({ projectId: "PROJ-P", by: "bob", viewer: V("bob") });
   assert.equal(w.m.participationWrite("ownerOn", { projectId: "PROJ-P", memberId: "bob" }), true);   // project-roster R3's write
   assert.equal(w.m.projectLeave({ projectId: "PROJ-P", by: "bob", viewer: V("bob") }).ok, true);
   const last = w.m.projectLeave({ projectId: "PROJ-P", by: "ann", viewer: V("ann") });
-  assert.deepEqual([last.reason, last.owners], ["LAST_COMMITTED_OWNER", ["ann", "bob"]]);
+  assert.deepEqual([reasonOf(last), ownersOf(last)], ["LAST_COMMITTED_OWNER", ["ann", "bob"]]);
   assert.equal(w.row(`SELECT state FROM project_participants WHERE member_id='ann'`).state, "joined");
 });
 
@@ -127,16 +145,16 @@ test("R36 projectRemove: refusals; removes whether or not they asked; every remo
   w.m.projectJoin({ projectId: "PROJ-P", by: "dee", viewer: V("dee") });
   await w.enrol("eve");                                                                     // outside the project
   /* D54: hidden PROJ-P is at its EXISTENCE for an administrator not in it; discoverable, removal is an owner's act */
-  assert.equal(w.m.projectRemove({ projectId: "PROJ-P", handle: "bob", by: "second", viewer: V("second") }).reason,
+  assert.equal(reasonOf(w.m.projectRemove({ projectId: "PROJ-P", handle: "bob", by: "second", viewer: V("second") })),
     "PROJECT_SEEN_NOT_A_PARTICIPANT");
   w.m.projectVisibilitySet({ projectId: "PROJ-P", setting: "discoverable", by: "ann", viewer: V("ann") });
-  assert.equal(w.m.projectRemove({ projectId: "PROJ-P", handle: "bob", by: "second", viewer: V("second") }).reason, "NOT_THE_OWNER");
-  assert.equal(w.m.projectRemove({ projectId: "PROJ-P", handle: "bob", by: "cal", viewer: V("cal") }).reason, "NOT_THE_OWNER");
-  assert.equal(w.m.projectRemove({ projectId: "PROJ-P", handle: "zed", by: "ann", viewer: V("ann") }).reason, "NO_SUCH_HANDLE");
-  assert.equal(w.m.projectRemove({ projectId: "PROJ-P", handle: "eve", by: "ann", viewer: V("ann") }).reason, "TARGET_NOT_A_PARTICIPANT");
-  assert.equal(w.m.projectRemove({ projectId: "PROJ-P", handle: "ann", by: "ann", viewer: V("ann") }).reason, "OWNER");
+  assert.equal(reasonOf(w.m.projectRemove({ projectId: "PROJ-P", handle: "bob", by: "second", viewer: V("second") })), "NOT_THE_OWNER");
+  assert.equal(reasonOf(w.m.projectRemove({ projectId: "PROJ-P", handle: "bob", by: "cal", viewer: V("cal") })), "NOT_THE_OWNER");
+  assert.equal(reasonOf(w.m.projectRemove({ projectId: "PROJ-P", handle: "zed", by: "ann", viewer: V("ann") })), "NO_SUCH_HANDLE");
+  assert.equal(reasonOf(w.m.projectRemove({ projectId: "PROJ-P", handle: "eve", by: "ann", viewer: V("ann") })), "TARGET_NOT_A_PARTICIPANT");
+  assert.equal(reasonOf(w.m.projectRemove({ projectId: "PROJ-P", handle: "ann", by: "ann", viewer: V("ann") })), "OWNER");
   const r = w.m.projectRemove({ projectId: "PROJ-P", handle: "bob", by: "ann", comment: "did not show up", viewer: V("ann") });
-  assert.deepEqual([r.ok, r.removed, r.comment], [true, true, "did not show up"]);
+  assert.deepEqual([r.ok, removedOf(r), commentOf(r)], [true, true, "did not show up"]);
   assert.equal(w.m.projectRemove({ projectId: "PROJ-P", handle: "cal", by: "ann", viewer: V("ann") }).ok, true, "an invited one too");
   assert.equal(w.m.participation("PROJ-P", "bob"), null);
   /* Every removal is kept, with who removed whom, when and the owner's reason (R120's project_removals; project-roster
