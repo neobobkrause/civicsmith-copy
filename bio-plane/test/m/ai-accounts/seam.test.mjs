@@ -21,7 +21,11 @@ test("R29 R28 (credentials R18's and R30's shares): every group and member table
   assert.equal((await w.a.groupKeySet({ key: "sk-group", by: "second" })).ok, true);
   assert.equal(w.a.groupKeyNoticeSeen({ member: "second", by: "second" }).ok, true);
   assert.equal(w.a.aiKeepAwaySet({ on: true, reason: "a review", by: "second" }).ok, true);   /* T36: R20's table */
-  const count = () => Object.fromEntries(EXEMPT.map((t) => [t, w.row(`SELECT COUNT(*) AS n FROM ${t}`).n]));
+  const count = () => Object.fromEntries(EXEMPT.map((t) => {
+    const r = w.row(`SELECT COUNT(*) AS n FROM ${t}`);
+    assert.ok(r, t);
+    return [t, r.n];
+  }));
   const before = count();
   assert.deepEqual(before, { account_references: 1, group_key: 1, group_key_acts: 1, group_key_notices: 1,
     subscription_connections: 1, ai_keep_away: 1 });
@@ -30,10 +34,14 @@ test("R29 R28 (credentials R18's and R30's shares): every group and member table
   assert.equal(w.rc.purge({ bundleId: "second" }).ok, true);
   assert.deepEqual(count(), before);
   /* still held and still in force at the interface */
-  assert.equal(w.a.accountReferenceState({ member: "second", viewer: "second" }).held, true);
+  const state = w.a.accountReferenceState({ member: "second", viewer: "second" });
+  assert.equal(state.ok, true);
+  assert.equal(state.held, true);
   assert.equal(w.a.aiKeepAwayState().on, true);
   assert.equal(w.a.aiKeepAwaySet({ on: false, by: "second" }).ok, true);
-  assert.equal((await w.a.accountFor({ member: "second", act: { kind: "ask", member: "second" } })).key, "sk-test", "still served");
+  const served = await w.a.accountFor({ member: "second", act: { kind: "ask", member: "second" } });
+  assert.equal(served.ok, true);
+  assert.equal(served.key, "sk-test", "still served");
 });
 
 test("R28 R29 (credentials R18's, R30's and R34's shares): the declaration: every table declared once by ai-accounts through declareTable, with its classes, the project tables and the history included; any refusal is thrown", () => {
@@ -43,22 +51,35 @@ test("R28 R29 (credentials R18's, R30's and R34's shares): the declaration: ever
     AI_ACCOUNTS_HISTORY_TABLE.name].sort(), "every table this module owns, and only those");
   assert.equal(mine.length, 11, "its eleven tables");
   const cls = Object.fromEntries(mine.map(([n, d]) => [n, d.classes]));
-  for (const t of EXEMPT)
-    assert.deepEqual([cls[t].purge, cls[t].expunge, cls[t].derive, cls[t].version_chain], ["exempt", "none", "stored", false], t);
+  for (const t of EXEMPT) {
+    const c = cls[t];
+    assert.ok(c, t);
+    assert.deepEqual([c.purge, c.expunge, c.derive, c.version_chain], ["exempt", "none", "stored", false], t);
+  }
   /* account references and the group key's tables never exported; account references seen by their owner alone */
   for (const t of ["account_references", "group_key", "group_key_acts", "group_key_notices", "subscription_connections"])
-    assert.equal(cls[t].export, "never", t);
+  {
+    const c = cls[t];
+    assert.ok(c, t);
+    assert.equal(c.export, "never", t);
+  }
+  assert.ok(cls.account_references);
   assert.equal(cls.account_references.sight, "owner");
   /* the group key never exported; record-core's R21 offers no administrator sight, so its tables are the group's and the
      key is answered by no read (K1760) */
+  assert.ok(cls.group_key);
   assert.deepEqual([cls.group_key.export, cls.group_key.sight], ["never", "group"]);
   /* the project tables: cleared with their project, keyed by project_id; the material limits administrators only */
   for (const t of ["project_accounts", "project_account_acts", "project_key_notices", "project_keep_away"]) {
-    assert.deepEqual([cls[t].purge, cls[t].keys, cls[t].sight], ["clear", ["project_id"], "group"], t);
-    assert.equal(cls[t].export, t === "project_keep_away" ? "admin-only" : "never", t);
+    const c = cls[t];
+    assert.ok(c, t);
+    assert.deepEqual([c.purge, c.keys, c.sight], ["clear", ["project_id"], "group"], t);
+    assert.equal(c.export, t === "project_keep_away" ? "admin-only" : "never", t);
   }
+  assert.ok(cls.ai_keep_away);
   assert.equal(cls.ai_keep_away.export, "admin-only");
   /* the history: cleared with a project, the whole-store purge clearing only a project's rows; never exported */
+  assert.ok(cls.account_changes);
   assert.deepEqual([cls.account_changes.purge, cls.account_changes.keys, cls.account_changes.whole, cls.account_changes.export],
     ["clear", ["project_id"], "project_id IS NOT NULL", "never"]);
   /* once */
