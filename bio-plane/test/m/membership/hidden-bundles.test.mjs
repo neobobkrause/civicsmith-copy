@@ -5,6 +5,9 @@ import assert from "node:assert/strict";
 import { world, realWorld, V } from "./fixture.mjs";
 import { hiddenBundles, viewerPredicate, GATE_MARK } from "../../../src/membership/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+/** @import { SqlBinding, SqlRow, Subquery } from "../../../src/membership/index.mjs" */
+/** A world as these helpers read it: its rows. */
+/** @typedef {{rows(q: string, ...a: SqlBinding[]): SqlRow[]}} Rows */
 
 /* INFO-I and CASE-C not projects; PROJ-H hidden (owner ann; bob invited, cal joined then leaving); PROJ-D discoverable
    (owner ann); PROJ-M a machine-made project with no participant; dee outside every project; second an administrator. */
@@ -23,18 +26,28 @@ async function hidWorld() {
   w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ann", viewer: V("ann") });
   return w;
 }
+/** @param {Rows} w */
 const ALL = (w) => w.rows(`SELECT bundle_id FROM bundles ORDER BY bundle_id`).map((r) => r.bundle_id);
 /* What R43 admits, run as the gate is run. */
+/** @param {Rows} w @param {unknown} viewer */
 const seen = (w, viewer) => {
   const g = viewerPredicate(viewer);
   return w.rows(`SELECT b.bundle_id FROM bundles b WHERE ${g.sql} ORDER BY b.bundle_id`, ...g.args).map((r) => r.bundle_id);
 };
 /* The set R88 names, read as a set of ids. */
-const named = (w, hid) => w.rows(`SELECT bundle_id FROM bundles WHERE bundle_id IN ${hid.sql} ORDER BY bundle_id`, ...hid.args)
-  .map((r) => r.bundle_id);
+/* A null set is read as before: the engine's own TypeError for reading `sql` of null, thrown the same. */
+/** @param {Subquery | null} hid @returns {Subquery} */
+const readable = (hid) => { if (hid === null) throw new TypeError("Cannot read properties of null (reading 'sql')"); return hid; };
+/** @param {Rows} w @param {Subquery | null} set */
+const named = (w, set) => { const hid = readable(set);
+  return w.rows(`SELECT bundle_id FROM bundles WHERE bundle_id IN ${hid.sql} ORDER BY bundle_id`, ...hid.args)
+  .map((r) => r.bundle_id); };
 /* Subtracted as its callers subtract it (`<key> NOT IN (…)`), over a table naming a bundle per row. */
-const left = (w, hid) => w.rows(`SELECT bundle_id FROM bundles WHERE COALESCE(bundle_id, '') NOT IN ${hid.sql} ORDER BY bundle_id`,
-  ...hid.args).map((r) => r.bundle_id);
+/** @param {Rows} w @param {Subquery | null} set */
+const left = (w, set) => { const hid = readable(set);
+  return w.rows(`SELECT bundle_id FROM bundles WHERE COALESCE(bundle_id, '') NOT IN ${hid.sql} ORDER BY bundle_id`,
+  ...hid.args).map((r) => r.bundle_id); };
+/** @param {Rows} w */
 const snapshot = (w) => JSON.stringify(w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`)
   .map(({ name }) => [name, w.rows(`SELECT * FROM "${name}"`)]));
 
@@ -61,8 +74,11 @@ test("R88 hiddenBundles is null exactly for R43's see-all arm: every machine cre
 
 test("R88 for every other viewer it names exactly the bundles R43 does not pass: members in every position, administrators active and revoked", async () => {
   const w = await hidWorld();
+  /** @param {unknown} v @param {string} label */
   const check = (v, label) => {
     const hid = hiddenBundles(v);
+    /* as `Object.keys(null)` threw before: the engine's own TypeError, the same */
+    if (hid === null) throw new TypeError("Cannot convert undefined or null to object");
     assert.deepEqual(Object.keys(hid).sort(), ["args", "sql"], `${label}: {sql, args}`);
     assert.ok(Array.isArray(hid.args), label);
     assert.match(hid.sql, /^\(.*\)$/s, `${label}: a parenthesised set, ready for NOT IN`);
@@ -129,8 +145,10 @@ test("R88 over the real record-core's bundles table", async () => {
   w.bundle("PROJ-B");
   w.bundle("INFO-1", "information");
   m.projectClaimOwner({ projectId: "PROJ-A", memberId: "ann" });
-  const ids = (hid) => w.db.prepare(`SELECT bundle_id FROM bundles WHERE bundle_id IN ${hid.sql} ORDER BY bundle_id`)
-    .all(...hid.args).map((r) => r.bundle_id);
+  /** @param {Subquery | null} set */
+  const ids = (set) => { const hid = readable(set);
+    return w.db.prepare(`SELECT bundle_id FROM bundles WHERE bundle_id IN ${hid.sql} ORDER BY bundle_id`)
+    .all(...hid.args).map((r) => r.bundle_id); };
   assert.deepEqual(ids(hiddenBundles(V("ann"))), ["PROJ-B"]);
   assert.deepEqual(ids(hiddenBundles(V("bob"))), ["PROJ-A", "PROJ-B"]);
   /* D54: both projects are hidden (no setting recorded) and the administrators are in neither */
@@ -143,12 +161,14 @@ test("R88 over the real record-core's bundles table", async () => {
 test("R88 writes nothing and never throws, whatever it is handed; each answer is the caller's own", async () => {
   const w = await hidWorld();
   const before = snapshot(w);
+  /** @type {object} */
   const trap = {}; Object.defineProperty(trap, "x", { enumerable: true, get() { throw new Error("getter"); } });
   const revoked = Proxy.revocable({}, {}); revoked.revoke();
   for (const v of [...REFUSED, ...MACHINES, "admin", V("ann"), trap, revoked.proxy, Symbol("s"), () => "admin", 10n]) {
+    /** @type {Subquery | null | undefined} */
     let hid;
     assert.doesNotThrow(() => { hid = hiddenBundles(v); }, String(typeof v));
-    if (hid) assert.doesNotThrow(() => named(w, hid));
+    if (hid) { const got = hid; assert.doesNotThrow(() => named(w, got)); }
   }
   assert.equal(snapshot(w), before, "writes nothing, and running its answer writes nothing");
   const a = hiddenBundles(V("ann"));

@@ -4,6 +4,14 @@ import { world, V } from "./fixture.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 import { CUSTODIAL_CHECKS } from "../../../src/membership/checks.mjs";
 
+/* A row `find` answered, read as the old reads read it: a row it did not find throws there the TypeError reading a
+   property of it throws. */
+/** @template T @param {T | undefined} row @param {string} key the property read next @returns {T} */
+const found = (row, key) => {
+  if (row === undefined) throw new TypeError(`Cannot read properties of undefined (reading '${key}')`);
+  return row;
+};
+
 test("R12 memberAdd: NOT_AN_ADMIN for a non-administrator member, a machine credential accepted; refusals in order", async () => {
   const w = await world().group("ann");
   assert.equal((await w.m.memberAdd({ memberId: "bad id", cover: "c", by: "ann" })).reason, "NOT_AN_ADMIN");
@@ -49,9 +57,10 @@ test("R13 an ordinary member (or an admin below two) is invited once: invited_by
   assert.deepEqual(b.capabilities, ["publish"]);
   const row = w.row(`SELECT * FROM members WHERE member_id='ann'`);
   assert.deepEqual([row.status, row.invited_by, row.status_by], ["invited", "second", "second"]);
-  assert.notEqual(row.invite_hash, a.invite);
-  assert.doesNotMatch(JSON.stringify(w.rows(`SELECT * FROM members`)), new RegExp(a.invite));
-  assert.doesNotMatch(JSON.stringify(w.m.memberList({ administer: true })), new RegExp(a.invite), "never again");
+  /* the line above has read `row`'s fields, so it is a row here; `a.invite` is a string, `assert.match` held it to one */
+  assert.notEqual(row?.invite_hash, a.invite);
+  assert.doesNotMatch(JSON.stringify(w.rows(`SELECT * FROM members`)), new RegExp(String(a.invite)));
+  assert.doesNotMatch(JSON.stringify(w.m.memberList({ administer: true })), new RegExp(String(a.invite)), "never again");
 });
 
 test("R14 an administrator while two exist is proposed; the proposer endorses; no invitation exists yet", async () => {
@@ -119,7 +128,7 @@ test("R17 memberList: every stamp, expertise as R24; cover only under the admini
   assert.deepEqual(ann.expertise, w.m.expertiseList({ memberId: "ann" }).expertise);
   const old = w.m.memberList({}).members.find((r) => r.member_id === "old");
   assert.deepEqual([old.status_by, old.invited_by, old.handle], ["not recorded", "not recorded", null]);
-  assert.equal(w.ops("administer=1").memberlist().members.find((r) => r.member_id === "ann").cover, "cover of ann");
+  assert.equal(found(w.ops("administer=1").memberlist().members.find((r) => r.member_id === "ann"), "cover").cover, "cover of ann");
   assert.ok(w.ops("").memberlist().members.every((r) => !("cover" in r)));
 });
 
@@ -134,10 +143,12 @@ test("R18 each row of an administrator's roster lists that member's projects the
   w.m.projectClaimOwner({ projectId: "PROJ-3", memberId: "ann" });
   w.m.projectInvite({ projectId: "PROJ-3", handle: "bob", by: "ann" });
   w.m.projectVisibilitySet({ projectId: "PROJ-3", setting: "discoverable", by: "ann" });
+  /** @param {string | null} viewer */
   const list = (viewer) => {
     const rows = w.m.memberList({ administer: true, viewer }).members;
-    return (id) => rows.find((r) => r.member_id === id).projects;
+    return /** @param {string} id */ (id) => found(rows.find((r) => r.member_id === id), "projects").projects;
   };
+  /** @param {string} project */
   const ownerOnly = (project) => ({ project, state: null, owner: true, existence: true });
   /* an administrator in none of them, and the founder: the discoverable project whole, the hidden ones by owner only */
   for (const v of [V("second"), "admin", V("admin"), null]) {
@@ -154,10 +165,10 @@ test("R18 each row of an administrator's roster lists that member's projects the
                                { project: "PROJ-3", state: "invited", owner: false }]);
   assert.deepEqual(of("second"), [{ project: "PROJ-1", state: "invited", owner: false }]);
   /* a machine credential (the operator's) sees every project whole */
-  assert.deepEqual(list(`${MACHINE_CLASS_PREFIX}admin`)("bob").map((p) => p.state), ["invited", "joined", "invited"]);
+  assert.deepEqual(found(list(`${MACHINE_CLASS_PREFIX}admin`)("bob"), "map").map((p) => p.state), ["invited", "joined", "invited"]);
   /* op=memberlist passes the control plane's viewer stamp through; a body's never wins */
   const op = w.ops(`administer=1&viewer=${encodeURIComponent(V("second"))}`, { viewer: V("ann") }).memberlist();
-  assert.deepEqual(op.members.find((r) => r.member_id === "bob").projects, of("bob"));
+  assert.deepEqual(found(op.members.find((r) => r.member_id === "bob"), "projects").projects, of("bob"));
   /* negative control: the member who owns or joined sees nothing more here than an administrator's roster gives, and
      an ordinary roster lists no projects at all */
   for (const r of w.m.memberList({ viewer: V("ann") }).members) assert.ok(!("projects" in r), "an ordinary roster lists none");
@@ -174,7 +185,7 @@ test("R19 publishing a pairing is the member's or an administrator's per-member 
   assert.equal(w.ops("by=second", { memberId: "bob", published: true }).memberpairingset().ok, true);
   assert.deepEqual(w.ops().memberpairings().pairings, [{ handle: "ann", cover: "cover of ann", published: true },
                                                       { handle: "bob", cover: "cover of bob", published: true }]);
-  assert.equal(w.m.memberList({}).members.find((r) => r.member_id === "ann").pairing_published, true);
+  assert.equal(found(w.m.memberList({}).members.find((r) => r.member_id === "ann"), "pairing_published").pairing_published, true);
   w.m.memberPairingSet({ memberId: "bob", published: false, by: "bob" });
   assert.deepEqual(w.m.memberPairings().pairings.map((p) => p.handle), ["ann"]);
   for (const r of w.m.memberList({}).members) assert.ok(!("cover" in r), "R17 still holds for the roster");

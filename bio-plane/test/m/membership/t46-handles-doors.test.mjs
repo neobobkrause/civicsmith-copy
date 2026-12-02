@@ -10,7 +10,9 @@ import { localize } from "../../../src/setup-words/index.mjs";
 import { Membership, MEMBERSHIP_CHECKS, notAnAdmin, MEMBERSHIP_EXEMPT_TABLES, MEMBERSHIP_PROJECT_TABLES }
   from "../../../src/membership/index.mjs";
 import { MACHINE_CLASS_PREFIX, sha256HexSync } from "../../../src/record-grammar/index.mjs";
+/** @import { SqlBinding, SqlRow } from "../../../src/membership/index.mjs" */
 
+/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[]}} w */
 const snapshot = (w) => JSON.stringify(w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`)
   .map(({ name }) => [name, w.rows(`SELECT * FROM "${name}"`)]));
 
@@ -70,13 +72,17 @@ test("R131 join_doors is declared through record-core's declareTable with export
   /* R143 (T48): home_looks, the members' Home marks, is declared apart too, export never (its own test, t48) */
   for (const d of mine.filter((x) => !["join_doors", "home_looks"].includes(x.name))) assert.equal(d.export, "admin-only", d.name);
   const r = w.m.joinDoors({ by: "admin" });
-  assert.deepEqual([r.ok, r.websiteKey.live, r.websiteKey.current.id, r.joinLink.live, r.joinLink.history.length],
+  if (!r.ok) throw new TypeError("Cannot read properties of undefined (reading 'live')");
+  const current = r.websiteKey.current;
+  if (current === null) throw new TypeError("Cannot read properties of null (reading 'id')");
+  assert.deepEqual([r.ok, r.websiteKey.live, current.id, r.joinLink.live, r.joinLink.history.length],
     [true, true, k.keyId, true, 1]);
 });
 
 test("R131 R115 a host whose record-core offers no declareTable (a test's stand-in) declares join_doors in the default form, exempt from purge, as before", async () => {
   const { DatabaseSync } = await import("node:sqlite");
   const { sqlOver } = await import("./fixture.mjs");
+  /** @type {string[][]} */
   const purged = [];
   const m = new Membership({ sql: sqlOver(new DatabaseSync(":memory:")),
                              core: { declarePurge: (module, tables, opts) => { purged.push(opts.exempt); return { ok: true }; } } });

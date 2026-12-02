@@ -4,6 +4,14 @@ import { world, V } from "./fixture.mjs";
 import { Membership, viewerPredicate, GATE_MARK } from "../../../src/membership/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 import { PROJECT_VISIBILITY_CHECKS } from "../../../src/membership/checks.mjs";
+/** @import { SqlBinding, SqlRow, SqlValue, RosterNotice } from "../../../src/membership/index.mjs" */
+/** @param {object} r */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
+/* A registration's answer is null only where the test's old read of its reason would have thrown: it throws the same. */
+/** @param {object | null} r */
+const registration = (r) => { if (r === null) throw new TypeError("Cannot read properties of null (reading 'reason')"); return r; };
+/** @param {object} r */
+const moduleOf = (r) => ("module" in r ? r.module : undefined);
 
 /* H hidden, D discoverable, both owned by ann; bob invited to H; info I */
 async function sightWorld() {
@@ -17,6 +25,7 @@ async function sightWorld() {
   w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ann", viewer: V("ann") });
   return w;
 }
+/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[]}} w @param {unknown} viewer */
 const sees = (w, viewer) => {
   const g = viewerPredicate(viewer);
   return w.rows(`SELECT b.bundle_id FROM bundles b WHERE ${g.sql} ORDER BY b.bundle_id`, ...g.args).map((r) => r.bundle_id);
@@ -63,7 +72,7 @@ test("R44 sight is FULL, EXISTENCE (discoverable, a member asking) or NONE; EXIS
   assert.equal(w.m.sight("NOPE", V("cal")), N);
   const ex = w.m.existenceAct("PROJ-D", V("cal"));
   assert.deepEqual([ex.ok, ex.reason, ex.project, ex.name], [false, "PROJECT_SEEN_NOT_A_PARTICIPANT", "PROJ-D", "Discoverable D"]);
-  assert.deepEqual(Object.keys(ex).sort(), ["check", "code", "detail", "name", "ok", "project", "reason", "translation"]);
+  assert.deepEqual(Object.keys(ex ?? {}).sort(), ["check", "code", "detail", "name", "ok", "project", "reason", "translation"]);
   assert.equal(w.m.existenceAct("PROJ-D", null), null, "an internal caller is not asked");
   assert.equal(w.m.existenceAct("PROJ-H", V("cal")), null);
   // every project-naming service answers EXISTENCE with it, before any other check
@@ -82,7 +91,7 @@ test("R44 sight is FULL, EXISTENCE (discoverable, a member asking) or NONE; EXIS
 
 test("R61 every act naming a project the caller cannot see answers byte for byte as an id that names nothing", async () => {
   const w = await sightWorld();
-  const as = (projectId) => [
+  const as = /** @param {string} projectId */ (projectId) => [
     w.m.projectInvite({ projectId, handle: "bob", by: "cal", viewer: V("cal") }),
     w.m.projectVisibilitySet({ projectId, setting: "hidden", by: "cal", viewer: V("cal") }),
     w.m.projectOwnerArithmetic({ projectId, viewer: V("cal") }).live,
@@ -96,7 +105,7 @@ test("R45 projectVisibilitySet: NOT_A_PROJECT, owners only, two settings; append
   const w = await sightWorld();
   w.bundle("INFO-J");
   assert.equal(w.m.projectVisibilitySet({ projectId: "INFO-J", setting: "hidden", by: "ann", viewer: V("ann") }).reason, "NOT_A_PROJECT");
-  const viewerOf = (by) => (by === "admin" ? "admin" : V(by));
+  const viewerOf = /** @param {string} by */ (by) => (by === "admin" ? "admin" : V(by));
   assert.equal(w.m.projectVisibilitySet({ projectId: "PROJ-H", setting: "discoverable", by: "bob", viewer: V("bob") }).reason,
     "PROJECT_VISIBILITY_NOT_THE_OWNER", "bob");
   /* D54: an administrator neither invited nor joined is at the hidden project's EXISTENCE, so the act is refused there
@@ -110,7 +119,7 @@ test("R45 projectVisibilitySet: NOT_A_PROJECT, owners only, two settings; append
   assert.equal(w.m.projectVisibilitySet({ projectId: "PROJ-H", setting: "public", by: "ann", viewer: V("ann") }).reason,
     "PROJECT_VISIBILITY_UNKNOWN_SETTING");
   const h = w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "hidden", reason: "closing up", by: "ann", viewer: V("ann") });
-  assert.deepEqual([h.ok, h.setting, h.set_by, h.reason, h.requests_lapsed], [true, "hidden", "ann", "closing up", 0],
+  assert.deepEqual([h.ok, ("setting" in h ? h.setting : undefined), ("set_by" in h ? h.set_by : undefined), h.reason, ("requests_lapsed" in h ? h.requests_lapsed : undefined)], [true, "hidden", "ann", "closing up", 0],
     "hiding lapses requests through R117's listener; with none registered, 0");
   assert.equal(w.m.visibilityOf("PROJ-D"), "hidden");
   assert.equal(w.m.sight("PROJ-D", V("cal")), Membership.SIGHT_NONE);
@@ -120,25 +129,27 @@ test("R45 projectVisibilitySet: NOT_A_PROJECT, owners only, two settings; append
 
 test("R45 R117 hiding tells the one registered listener after the record and the reindex; requests_lapsed its count; discoverable tells nobody", async () => {
   const w = await sightWorld();
+  /** @type {(RosterNotice & {setting: "discoverable" | "hidden", recorded: SqlValue | undefined})[]} */
   const heard = [];
+  /** @type {number | string | null} */
   let answer = 2;
-  assert.deepEqual(w.m.onProjectHidden("project-roster", (n) => {
+  assert.deepEqual(w.m.onProjectHidden("project-roster", /** @param {RosterNotice} n */ (n) => {
     heard.push({ ...n, setting: w.m.visibilityOf(n.projectId),
                  recorded: w.row(`SELECT at FROM project_visibility WHERE project_id=? ORDER BY seq DESC LIMIT 1`, n.projectId).at });
     if (answer === "throw") throw new Error("listener fails");
     return answer;
   }), { ok: true, module: "project-roster" });
   const h = w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "hidden", by: "ann", viewer: V("ann") });
-  assert.deepEqual([h.ok, h.setting, h.requests_lapsed], [true, "hidden", 2]);
+  assert.deepEqual([h.ok, ("setting" in h ? h.setting : undefined), ("requests_lapsed" in h ? h.requests_lapsed : undefined)], [true, "hidden", 2]);
   assert.equal(heard.length, 1);
-  assert.deepEqual([heard[0].projectId, heard[0].by, heard[0].setting, heard[0].at], ["PROJ-D", "ann", "hidden", h.at]);
-  assert.equal(heard[0].recorded, h.at, "told after the record, with the record's date");
+  assert.deepEqual([heard[0].projectId, heard[0].by, heard[0].setting, heard[0].at], ["PROJ-D", "ann", "hidden", ("at" in h ? h.at : undefined)]);
+  assert.equal(heard[0].recorded, ("at" in h ? h.at : undefined), "told after the record, with the record's date");
   const d = w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ann", viewer: V("ann") });
   assert.deepEqual([d.ok, "requests_lapsed" in d, heard.length], [true, false, 1], "discoverable tells nobody");
   for (const a of [0, "throw", -1, 1.5, "3", null]) {
     answer = a;
     const r = w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "hidden", by: "ann", viewer: V("ann") });
-    assert.deepEqual([r.ok, r.requests_lapsed, w.m.visibilityOf("PROJ-D")], [true, 0, "hidden"], String(a));
+    assert.deepEqual([r.ok, ("requests_lapsed" in r ? r.requests_lapsed : undefined), w.m.visibilityOf("PROJ-D")], [true, 0, "hidden"], String(a));
     w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ann", viewer: V("ann") });
   }
   /* A refused setting tells nobody. */
@@ -146,8 +157,8 @@ test("R45 R117 hiding tells the one registered listener after the record and the
   w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "hidden", by: "bob", viewer: V("bob") });
   assert.equal(heard.length, before);
   const again = w.m.onProjectHidden("other", () => 1);
-  assert.deepEqual([again.reason, again.module], ["LISTENER_DECLARED", "project-roster"]);
-  assert.equal(w.m.onProjectHidden("x", 1).reason, "LISTENER_MALFORMED");
+  assert.deepEqual([reasonOf(registration(again)), moduleOf(registration(again))], ["LISTENER_DECLARED", "project-roster"]);
+  assert.equal(reasonOf(registration(w.m.onProjectHidden("x", 1))), "LISTENER_MALFORMED");
 });
 
 test("R47 visibilitySettingRefusal answers the unknown-setting refusal for anything but the two settings", () => {

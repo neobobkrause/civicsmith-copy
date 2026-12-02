@@ -6,13 +6,16 @@ import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { Membership, MODULE_ORDER, projectViewer, viewerPredicate, hiddenBundles } from "../../../src/membership/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+/** @import { SqlBinding, SqlRow, ReachReader } from '../../../src/membership/index.mjs' */
 
 /* A, B discoverable and H hidden, each with a record that belongs to it; two shared records, one A cites (SHARED-A) and one
    it does not (SHARED-X); a record belonging to no project (LOOSE). ann owns A, B and H; `second` is an active
    administrator, in none of them; cal is an ordinary member invited to H and joined to A. */
 async function reachWorld() {
   const w = await world().group("ann", "cal");
-  for (const [p, rec] of [["PROJ-A", "REC-A"], ["PROJ-B", "REC-B"], ["PROJ-H", "REC-H"]]) {
+  /** @type {[string, string][]} */
+  const projects = [["PROJ-A", "REC-A"], ["PROJ-B", "REC-B"], ["PROJ-H", "REC-H"]];
+  for (const [p, rec] of projects) {
     w.project(p);
     w.bundle(rec, "information", `record of ${p}`, p);
     w.m.projectClaimOwner({ projectId: p, memberId: "ann" });
@@ -25,13 +28,16 @@ async function reachWorld() {
   return w;
 }
 /* the bundles a viewer's compiled gate passes, through the module-level function (no reader consulted) */
+/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[]}} w @param {unknown} viewer */
 const gate = (w, viewer) => {
   const g = viewerPredicate(viewer);
   return w.rows(`SELECT b.bundle_id FROM bundles b WHERE ${g.sql} ORDER BY b.bundle_id`, ...g.args).map((r) => r.bundle_id);
 };
 /* the bundles an instance's sight passes, readers consulted */
+/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[], m: Membership}} w @param {unknown} viewer */
 const seen = (w, viewer) => w.rows(`SELECT bundle_id FROM bundles ORDER BY bundle_id`).map((r) => r.bundle_id)
   .filter((id) => w.m.inSight(id, viewer));
+/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[], m: Membership}} w @param {unknown} viewer */
 const hidden = (w, viewer) => {
   const h = w.m.hiddenBundlesFor(viewer);
   return h === null ? [] : w.rows(`SELECT bundle_id FROM bundles WHERE bundle_id IN ${h.sql} ORDER BY bundle_id`, ...h.args)
@@ -139,7 +145,9 @@ test("R150 the registered readers' ids are all admitted, in MODULE_ORDER, whatev
   const pv = projectViewer(V("second"), "PROJ-A");
   assert.deepEqual(seen(w, pv), ["PROJ-A", "REC-A"], "control: none registered, the project's own bundle and what belongs to it");
   assert.deepEqual(w.m.projectReach("PROJ-A"), []);
+  /** @type {[string, string][]} */
   const asked = [];
+  /** @param {string} module @param {unknown} ids @returns {ReachReader} */
   const reader = (module, ids) => ({ project }) => { asked.push([module, project]); return project === "PROJ-A" ? ids : []; };
   /* registered in the reverse of MODULE_ORDER */
   const [first, second] = [MODULE_ORDER.indexOf("provenance"), MODULE_ORDER.indexOf("connections")];
@@ -164,6 +172,7 @@ test("R150 the registered readers' ids are all admitted, in MODULE_ORDER, whatev
 test("R150 a reader that throws, answers a promise, a non-list or a list holding anything but bundle ids adds nothing and does not change another's; the reach narrows, never widens", async () => {
   const w = await reachWorld();
   const pv = projectViewer(V("second"), "PROJ-A");
+  /** @type {[string, () => unknown][]} */
   const bad = [
     ["credentials", () => { throw new Error("down"); }],
     ["tasks", () => Promise.resolve(["SHARED-X"])],
@@ -201,11 +210,11 @@ test("R150 a malformed registration is LISTENER_MALFORMED and a second by the sa
   const w = await reachWorld();
   for (const [module, fn] of [["", () => []], [7, () => []], [null, () => []], ["provenance", "not a function"], ["provenance", null]]) {
     const r = w.m.registerProjectReach(module, fn);
-    assert.deepEqual([r.ok, r.reason, r.code, r.check], [false, "LISTENER_MALFORMED", "LISTENER_MALFORMED", "C-102.11"], String(module));
+    assert.deepEqual([r.ok, ("reason" in r ? r.reason : undefined), ("code" in r ? r.code : undefined), ("check" in r ? r.check : undefined)], [false, "LISTENER_MALFORMED", "LISTENER_MALFORMED", "C-102.11"], String(module));
   }
   assert.equal(w.m.registerProjectReach("provenance", () => ["SHARED-A"]).ok, true);
   const again = w.m.registerProjectReach("provenance", () => ["SHARED-X"]);
-  assert.deepEqual([again.ok, again.reason, again.module, again.check], [false, "LISTENER_DECLARED", "provenance", "C-102.12"]);
+  assert.deepEqual([again.ok, ("reason" in again ? again.reason : undefined), again.module, ("check" in again ? again.check : undefined)], [false, "LISTENER_DECLARED", "provenance", "C-102.12"]);
   assert.deepEqual(w.m.projectReach("PROJ-A"), ["SHARED-A"], "the first registration stands");
   /* a different module may register: the slot takes one per module, not one in all */
   assert.equal(w.m.registerProjectReach("connections", () => ["SHARED-X"]).ok, true);

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { Membership, notAParticipant } from "../../../src/membership/index.mjs";
+/** @import { SqlBinding, SqlRow } from "../../../src/membership/index.mjs" */
 
 /* P owned by ann; bob, cal, dee joined; eve invited */
 async function owned() {
@@ -13,6 +14,7 @@ async function owned() {
   return w;
 }
 /* T38 (N783): an owner is added through R118, the write `project-roster`'s votes make (its R3); the votes are its own. */
+/** @param {{m: Membership}} w @param {string} handle */
 const add = (w, handle) => w.m.participationWrite("ownerOn", { projectId: "PROJ-P", memberId: handle });
 
 test("R38 ownerMath and projectOwnerArithmetic, the live row absent to a viewer who cannot see", async () => {
@@ -61,6 +63,7 @@ test("R60 an administrator's sight is never a position: every project act of thi
     /* T47-82 (P8): each act's own refusal, by code, not merely `ok: false`; and nothing written by any of them. */
     const before = JSON.stringify([w.m.projectOwners("PROJ-P"), w.m.visibilityOf("PROJ-P"),
       ["ann", "bob", "fay", admin].map((id) => w.m.participation("PROJ-P", id))]);
+    /** @type {[string, {ok: boolean, reason?: unknown}, string][]} */
     const acts = [
       ["invite", w.m.projectInvite({ projectId: "PROJ-P", handle: "fay", by: admin, viewer: v }), "NOT_THE_OWNER"],
       ["remove", w.m.projectRemove({ projectId: "PROJ-P", handle: "bob", by: admin, viewer: v }), "NOT_THE_OWNER"],
@@ -83,6 +86,7 @@ test("R60 an administrator's sight is never a position: every project act of thi
 });
 
 /* Every table's rows, to show a read wrote nothing. */
+/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[]}} w */
 const snapshot = (w) => JSON.stringify(w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`)
   .map(({ name }) => [name, w.rows(`SELECT * FROM "${name}"`)]));
 
@@ -91,6 +95,7 @@ test("R75 rescueRefusal answers project-roster R5's caller-and-project refusals 
   w.project("PROJ-M");                                            // no owner: a machine-created project
   add(w, "bob");                                                  // PROJ-P owned by ann and bob
   /* The act it answers for is project-roster's (its R5), whose own test holds the act byte for byte to this. */
+  /** @param {SqlBinding} projectId @param {unknown} by */
   const both = (projectId, by) => {
     const before = snapshot(w);
     const r = w.m.rescueRefusal(projectId, by);
@@ -100,14 +105,15 @@ test("R75 rescueRefusal answers project-roster R5's caller-and-project refusals 
   // NOT_AN_ADMIN (R84) first, whatever the project: an ordinary member, an owner, a revoked administrator, nobody
   for (const by of ["cal", "ann", null, undefined, "", "class:admin"])
     assert.equal(both("PROJ-P", by)?.reason, "NOT_AN_ADMIN", JSON.stringify(by));
-  assert.equal(w.m.rescueRefusal("PROJ-M", "cal").reason, "NOT_AN_ADMIN", "asked before NO_OWNERS");
+  assert.equal(w.m.rescueRefusal("PROJ-M", "cal")?.reason, "NOT_AN_ADMIN", "asked before NO_OWNERS");
   // NO_OWNERS, for the founder and an administrator
-  for (const by of ["admin", "second"]) assert.equal(both("PROJ-M", by).reason, "NO_OWNERS");
-  assert.equal(w.m.rescueRefusal("PROJ-NEVER", "admin").reason, "NO_OWNERS", "no such project has no owner");
+  for (const by of ["admin", "second"]) assert.equal(both("PROJ-M", by)?.reason, "NO_OWNERS");
+  assert.equal(w.m.rescueRefusal("PROJ-NEVER", "admin")?.reason, "NO_OWNERS", "no such project has no owner");
   // OWNERS_ARE_ACTIVE naming the active owners, while any is active
   assert.deepEqual(both("PROJ-P", "second").active, ["ann", "bob"]);
   w.m.memberSet({ memberId: "ann", status: "revoked", by: "admin" });
   const one = both("PROJ-P", "admin");
+  if (one === null) throw new TypeError("Cannot read properties of null (reading 'reason')");
   assert.deepEqual([one.reason, one.active], ["OWNERS_ARE_ACTIVE", ["bob"]]);
   // every owner inactive: null, and the act proceeds
   w.m.memberSet({ memberId: "bob", status: "revoked", by: "admin" });
@@ -115,7 +121,7 @@ test("R75 rescueRefusal answers project-roster R5's caller-and-project refusals 
   assert.equal(both("PROJ-P", "admin"), null);
   // a revoked administrator is no administrator
   w.sql.exec(`UPDATE members SET status='revoked' WHERE member_id='second'`);
-  assert.equal(w.m.rescueRefusal("PROJ-M", "second").reason, "NOT_AN_ADMIN");
+  assert.equal(w.m.rescueRefusal("PROJ-M", "second")?.reason, "NOT_AN_ADMIN");
   for (const [p, by] of [[null, null], [undefined, "admin"], [{}, []], [42, 7], ["PROJ-P", {}]])
     assert.doesNotThrow(() => w.m.rescueRefusal(p, by), JSON.stringify([p, by]));
 });

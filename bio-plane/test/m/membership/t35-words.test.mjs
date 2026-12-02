@@ -12,6 +12,7 @@ import { Membership, listenerRefusal, notAnAdmin, noSuchProject, notAParticipant
 import { word, localize, WORD_ROWS } from "../../../src/setup-words/index.mjs";
 
 /* A key's words as a row carries them: the list's English, placeholders left in place for the screen. */
+/** @param {string} key */
 const raw = (key) => WORD_ROWS.find((r) => r[0] === key)[1];
 
 const FORBIDDEN = /\b(cop(y|ies)|instances?|planes?|servers?)\b/i;
@@ -21,17 +22,21 @@ const TABLES = Object.fromEntries(Object.entries(membership).filter(([name]) => 
 
 /* The member-facing strings of one answer (R112's list): its row's translation, its detail, message and remedy, and
    R108's statement. Codes, field names and ids are not member-facing. */
+/** @param {Readonly<Record<string, unknown>> | null | undefined} r */
 const facing = (r) => ["translation", "detail", "message", "remedy", "courtStatement", "alsoDo", "warning"]
   .filter((k) => r && typeof r[k] === "string").map((k) => [k, r[k]]);
+/** @param {Readonly<Record<string, unknown>> | null | undefined} r @param {string} label */
 const clean = (r, label) => {
   for (const [k, s] of facing(r)) assert.doesNotMatch(s, FORBIDDEN, `${label}: ${k} names the group's Civicsmith otherwise`);
 };
 
 test("R112 R151 the sweep's rows C-102.11 and C-102.12 read refusal.LISTENER_MALFORMED and refusal.LISTENER_DECLARED by key", () => {
   const malformed = listenerRefusal([], "", null);
+  if (malformed === null) throw new TypeError("Cannot read properties of null (reading 'check')");
   assert.equal(malformed.check, "C-102.11");
   assert.equal(malformed.translation, word("refusal.LISTENER_MALFORMED"));
   const declared = listenerRefusal([{ module: "credentials" }], "credentials", () => {});
+  if (declared === null) throw new TypeError("Cannot read properties of null (reading 'check')");
   assert.equal(declared.check, "C-102.12");
   assert.equal(declared.translation, word("refusal.LISTENER_DECLARED"));
   /* the same rows answer this module's own registrations (R79, R94, R95) */
@@ -56,6 +61,7 @@ test("R112 R151 the sweep's row C-96.11: no holders reads refusal.NO_HOLDERS by 
 });
 
 test("R112 the sweep's row index.mjs:139: the detail of NOT_AN_ADMIN names the act and says who is asking is read from the signed-in session, at every act that refuses it", async () => {
+  /** @param {string} act */
   const sentence = (act) => localize("membership.index.what_is_an_administrators_act", "{what} is an administrator's act (Membership Architecture v2 §4.9), and your team's Civicsmith takes who is asking from the signed-in session rather than from the caller. This caller is not one of the active administrators. Nothing was changed.", { what: act });
   assert.equal(notAnAdmin("ann", "doing the thing").detail, sentence("doing the thing"));
   const w = await world().group("ann");
@@ -71,6 +77,7 @@ test("R112 the sweep's row index.mjs:801: a registered signer is not an owner; t
   w.m.projectClaimOwner({ projectId: "PROJ-1", memberId: "iris" });
   const r = w.m.caseAuthority({ project: "PROJ-1", deliveredBy: "founder", signer: "kit", act: "publish",
                                 subject: "CASE-1" });
+  if (r === null) throw new TypeError("Cannot read properties of null (reading 'check')");
   assert.equal(r.check, "C-57.1");
   assert.equal(r.translation, word("refusal.CASE_SIGNER_NOT_AN_OWNER"));
   assert.match(r.detail, /^CASE-1 is PROJ-1's production, .* The signature is kit's, who is not an owner of it\./);
@@ -124,6 +131,7 @@ test("R112 every refusal and answer a battery of this module's acts gives (detai
   w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ann", viewer: V("ann") });
   w.m.projectInvite({ projectId: "PROJ-1", handle: "bob", by: "ann", viewer: V("ann") });
   w.m.courtNoticeSet({ choice: "tell", by: "admin" });
+  /** @type {[string, Readonly<Record<string, unknown>> | null | undefined][]} */
   const answers = [
     ["listenerRefusal malformed", listenerRefusal(null, "", 1)],
     ["listenerRefusal declared", listenerRefusal({ module: "a" }, "b", () => {})],
