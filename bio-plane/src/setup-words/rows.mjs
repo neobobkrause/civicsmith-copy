@@ -6,8 +6,15 @@
    "code" (a localize(id, en) call whose id the file lacks). WORDS_COMMIT is the first 10 hex digits of that SHA-256. The list
    and each row are frozen (R3). Written by `node bio-plane/src/setup-words/build.mjs` from the repository root
    (`--check` finds it stale); bio-plane/test/m/setup-words/ checks it. */
+/**
+ * One word of the list (R1, R15): its key, its English, its note or null, the English of its sibling .means or .does
+ * entry or null, whether it is protected, and its origin.
+ * @typedef {readonly [key: string, en: string, note: string | null, means: string | null, protected: boolean, origin: "design" | "code"]} WordRow
+ */
+/** @type {string} the list's version: the first 10 hex digits of the SHA-256 of words.json's bytes */
 export const WORDS_COMMIT = "2f703a6723";
-export const WORD_ROWS = Object.freeze([
+/** @type {WordRow[]} */
+const rows = [
   ["weight.reversible.name","Reversible",null,"Reversible: you can undo this.",true,"design"],
   ["weight.reasoned.name","Asks for a reason",null,"Asks for a reason: you are asked why, and your reason becomes part of the record.",true,"design"],
   ["weight.terminal.name","Ends something",null,"Ends something: it ends or removes something; opening it again takes a reason.",true,"design"],
@@ -26990,4 +26997,6 @@ export const WORD_ROWS = Object.freeze([
   ["workbooks.declared.bind","workbook-directed: keyed by (capture, project) and a range; writes a binding and moves no bundle",null,null,false,"code"],
   ["workbooks.declared.recordcheck","workbook-directed: keyed by (capture, project); a second member's check, disclosed and never a gate",null,null,false,"code"],
   ["workbooks.index.k1447_grade_rule","K1447 (ii): each bound input at its capture grade capped by its derivation; an unbound input is testimony (D); a third-party engine's value is a derivation step, undetermined until measured; the method is disclosed, not graded",null,null,false,"code"],
-].map((row) => Object.freeze(row)));
+];
+/** @type {readonly WordRow[]} the list, frozen with each row (R3) */
+export const WORD_ROWS = Object.freeze(rows.map((row) => Object.freeze(row)));
