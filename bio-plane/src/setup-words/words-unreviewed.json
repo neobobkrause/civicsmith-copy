@@ -20711,28 +20711,28 @@
       "en": "A credential that acts for one member acts for the member who creates it, and nobody else. You named another member, and nobody can authorise an agent in someone else's name: it would see what they see and its work would be recorded as theirs. Nothing was created. The member it should act for can create it themselves.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/checks.mjs",
-      "line": 80
+      "line": 115
     },
     {
       "id": "credentials.checks.an_agent_credential_has_to",
       "en": "An agent credential has to say who stands behind it: the organisation as a whole, or one named member. The two carry different accountability and they see different things, so the record will not hold one that says neither.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/checks.mjs",
-      "line": 61
+      "line": 96
     },
     {
       "id": "credentials.checks.only_a_key_a_member_registered",
       "en": "Only a key a member registered for themselves, and that is still in use, can be marked as one you know about. This key was registered by an administrator, or it has been withdrawn, so there is nothing to confirm. Nothing was changed.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/checks.mjs",
-      "line": 125
+      "line": 167
     },
     {
       "id": "credentials.checks.only_a_named_person_signed",
       "en": "Only a named person signed in to your team's Civicsmith can create an agent credential. Deciding what an automated worker is allowed to reach is a judgement somebody has to be accountable for, so an automated worker cannot make it — not even about itself.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/checks.mjs",
-      "line": 56
+      "line": 91
     },
     {
       "id": "credentials.declared.claim",
@@ -22167,938 +22167,938 @@
       "en": "the substance of this document changed; what kind of document it is has not been worked out",
       "module": "doctypes",
       "file": "doctypes/generic.mjs",
-      "line": 36
+      "line": 72
     },
     {
       "id": "doctypes.generic.changed_undescribed",
       "en": "the substance of this document changed; what kind of document it is has not been worked out, so what changed is not described",
       "module": "doctypes",
       "file": "doctypes/generic.mjs",
-      "line": 38
+      "line": 74
     },
     {
       "id": "doctypes.generic.label",
       "en": "a document of no recognised type",
       "module": "doctypes",
       "file": "doctypes/generic.mjs",
-      "line": 14
+      "line": 49
     },
     {
       "id": "doctypes.meeting-agenda.added",
       "en": "an item of legislation was added to this agenda",
       "module": "doctypes",
       "file": "doctypes/meeting-agenda.mjs",
-      "line": 307
+      "line": 403
     },
     {
       "id": "doctypes.meeting-agenda.altered",
       "en": "what this agenda says about an item changed",
       "module": "doctypes",
       "file": "doctypes/meeting-agenda.mjs",
-      "line": 302
+      "line": 398
     },
     {
       "id": "doctypes.meeting-agenda.changes",
       "en": "{intact} of {total} items unchanged; {pulled} pulled, {added} added, {altered} altered",
       "module": "doctypes",
       "file": "doctypes/meeting-agenda.mjs",
-      "line": 317
+      "line": 413
     },
     {
       "id": "doctypes.meeting-agenda.file_lines",
       "en": "{count} legislation file number line(s)",
       "module": "doctypes",
       "file": "doctypes/meeting-agenda.mjs",
-      "line": 142
+      "line": 223
     },
     {
       "id": "doctypes.meeting-agenda.no_body_line",
       "en": "no line at the head of this agenda names a body in the words the active jurisdiction profiles give",
       "module": "doctypes",
       "file": "doctypes/meeting-agenda.mjs",
-      "line": 218
+      "line": 303
     },
     {
       "id": "doctypes.meeting-agenda.no_body_profile",
       "en": "no active jurisdiction profile says how a body is named, so which body meets is not read",
       "module": "doctypes",
       "file": "doctypes/meeting-agenda.mjs",
-      "line": 219
+      "line": 304
     },
     {
       "id": "doctypes.meeting-agenda.no_file_shape",
       "en": "no active jurisdiction profile gives the shape of its legislative record's file numbers, so no item was read",
       "module": "doctypes",
       "file": "doctypes/meeting-agenda.mjs",
-      "line": 278
+      "line": 372
     },
     {
       "id": "doctypes.meeting-agenda.pulled",
       "en": "an item of legislation this agenda listed is no longer on it",
       "module": "doctypes",
       "file": "doctypes/meeting-agenda.mjs",
-      "line": 298
+      "line": 394
     },
     {
       "id": "doctypes.meeting-agenda.self_naming_furniture",
       "en": "names itself as an agenda on {count} lines, which is page furniture",
       "module": "doctypes",
       "file": "doctypes/meeting-agenda.mjs",
-      "line": 148
+      "line": 229
     },
     {
       "id": "doctypes.meeting-agenda.self_naming_once",
       "en": "names itself as an agenda once ({count}), which a reference also does",
       "module": "doctypes",
       "file": "doctypes/meeting-agenda.mjs",
-      "line": 149
+      "line": 230
     },
     {
       "id": "doctypes.meeting-agenda.unchanged",
       "en": "all {count} items on this agenda are unchanged",
       "module": "doctypes",
       "file": "doctypes/meeting-agenda.mjs",
-      "line": 318
+      "line": 414
     },
     {
       "id": "doctypes.meeting-agenda.unread",
       "en": "the items on this agenda could not be read this time, so nothing is claimed about them either way",
       "module": "doctypes",
       "file": "doctypes/meeting-agenda.mjs",
-      "line": 288
+      "line": 382
     },
     {
       "id": "doctypes.meeting-calendar.added",
       "en": "a meeting was added to the calendar",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 310
+      "line": 465
     },
     {
       "id": "doctypes.meeting-calendar.all_unchanged",
       "en": "all {count} meetings on this calendar are unchanged",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 334
+      "line": 490
     },
     {
       "id": "doctypes.meeting-calendar.due_unknown",
       "en": "this meeting has taken place and no minutes are offered yet; when they are due is not known, because {why}",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 371
+      "line": 528
     },
     {
       "id": "doctypes.meeting-calendar.gone_in_range",
       "en": "a meeting dated inside the range this calendar shows is no longer listed",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 270
+      "line": 420
     },
     {
       "id": "doctypes.meeting-calendar.gone_unknown_range",
       "en": "a meeting is no longer listed, and this calendar's date range could not be read, so whether it simply moved out of view is not established",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 269
+      "line": 419
     },
     {
       "id": "doctypes.meeting-calendar.held_by",
       "en": "this meeting was held by that body",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 354
+      "line": 511
     },
     {
       "id": "doctypes.meeting-calendar.is_agenda",
       "en": "this document is the agenda for that meeting",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 348
+      "line": 505
     },
     {
       "id": "doctypes.meeting-calendar.is_minutes",
       "en": "this document records what happened at that meeting",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 351
+      "line": 508
     },
     {
       "id": "doctypes.meeting-calendar.minutes_exist",
       "en": "minutes for this meeting exist, so the meeting was recorded",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 364
+      "line": 521
     },
     {
       "id": "doctypes.meeting-calendar.no_practice",
       "en": "no active jurisdiction profile states how long minutes usually take",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 54
+      "line": 169
     },
     {
       "id": "doctypes.meeting-calendar.overdue",
       "en": "this meeting was held more than {amount} {unit} ago, longer than minutes usually take here (the jurisdiction's measured practice), and this calendar still offers no minutes",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 373
+      "line": 530
     },
     {
       "id": "doctypes.meeting-calendar.period_not_counted_here",
       "en": "the jurisdiction's {amount} {unit} could not be counted from this meeting: {reason}",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 68
+      "line": 188
     },
     {
       "id": "doctypes.meeting-calendar.period_uncounted",
       "en": "the period could not be counted: {reason}",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 65
+      "line": 184
     },
     {
       "id": "doctypes.meeting-calendar.published",
       "en": "{kind} were published for a meeting that had none",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 297
+      "line": 452
     },
     {
       "id": "doctypes.meeting-calendar.renamed",
       "en": "the body holding a meeting is named differently",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 287
+      "line": 441
     },
     {
       "id": "doctypes.meeting-calendar.replaced",
       "en": "the {kind} document for this meeting is a different document than before",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 303
+      "line": 458
     },
     {
       "id": "doctypes.meeting-calendar.scrolled",
       "en": "{count} no longer in the range shown, which is this calendar moving its window",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 324
+      "line": 480
     },
     {
       "id": "doctypes.meeting-calendar.status_changed",
       "en": "a meeting's status changed from {was} to {now}",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 279
+      "line": 431
     },
     {
       "id": "doctypes.meeting-calendar.taken_place",
       "en": "this meeting has taken place and no minutes are offered yet",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 374
+      "line": 531
     },
     {
       "id": "doctypes.meeting-calendar.unchanged_of",
       "en": "{intact} of {total} meetings unchanged{parts}",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 333
+      "line": 489
     },
     {
       "id": "doctypes.meeting-calendar.unread",
       "en": "the meetings on this calendar could not be read this time, so nothing is claimed about them either way",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 243
+      "line": 391
     },
     {
       "id": "doctypes.meeting-calendar.upcoming",
       "en": "this meeting is upcoming and no agenda is offered yet",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 379
+      "line": 536
     },
     {
       "id": "doctypes.meeting-calendar.withdrawn",
       "en": "{kind} that this calendar previously offered are no longer offered",
       "module": "doctypes",
       "file": "doctypes/meeting-calendar.mjs",
-      "line": 300
+      "line": 455
     },
     {
       "id": "doctypes.meeting-minutes.added",
       "en": "a matter was added to these minutes",
       "module": "doctypes",
       "file": "doctypes/meeting-minutes.mjs",
-      "line": 473
+      "line": 600
     },
     {
       "id": "doctypes.meeting-minutes.changes",
       "en": "{intact} of {total} matters unchanged; {gone} gone, {added} added, {altered} altered",
       "module": "doctypes",
       "file": "doctypes/meeting-minutes.mjs",
-      "line": 483
+      "line": 610
     },
     {
       "id": "doctypes.meeting-minutes.frame",
       "en": "a meeting that convened and adjourned at stated times",
       "module": "doctypes",
       "file": "doctypes/meeting-minutes.mjs",
-      "line": 191
+      "line": 285
     },
     {
       "id": "doctypes.meeting-minutes.item_changed",
       "en": "what these minutes say about this matter changed",
       "module": "doctypes",
       "file": "doctypes/meeting-minutes.mjs",
-      "line": 463
+      "line": 590
     },
     {
       "id": "doctypes.meeting-minutes.label",
       "en": "a set of meeting minutes",
       "module": "doctypes",
       "file": "doctypes/meeting-minutes.mjs",
-      "line": 146
+      "line": 239
     },
     {
       "id": "doctypes.meeting-minutes.motions",
       "en": "motions made, seconded and carried or failed",
       "module": "doctypes",
       "file": "doctypes/meeting-minutes.mjs",
-      "line": 186
+      "line": 280
     },
     {
       "id": "doctypes.meeting-minutes.no_body_line",
       "en": "no single line of this document names the body at the rate a running header does, so which body met is not stated here rather than guessed from one line",
       "module": "doctypes",
       "file": "doctypes/meeting-minutes.mjs",
-      "line": 303
+      "line": 404
     },
     {
       "id": "doctypes.meeting-minutes.no_body_profile",
       "en": "no active jurisdiction profile says how a body is named, so which body met is not read",
       "module": "doctypes",
       "file": "doctypes/meeting-minutes.mjs",
-      "line": 302
+      "line": 403
     },
     {
       "id": "doctypes.meeting-minutes.no_file_shape",
       "en": "no active jurisdiction profile gives the shape of its legislative record's file numbers, so no matter was read",
       "module": "doctypes",
       "file": "doctypes/meeting-minutes.mjs",
-      "line": 432
+      "line": 558
     },
     {
       "id": "doctypes.meeting-minutes.outcome_changed",
       "en": "what these minutes record the body as having done with this matter changed",
       "module": "doctypes",
       "file": "doctypes/meeting-minutes.mjs",
-      "line": 459
+      "line": 586
     },
     {
       "id": "doctypes.meeting-minutes.pulled",
       "en": "a matter these minutes recorded is no longer in them",
       "module": "doctypes",
       "file": "doctypes/meeting-minutes.mjs",
-      "line": 469
+      "line": 596
     },
     {
       "id": "doctypes.meeting-minutes.self_naming_furniture",
       "en": "names itself as minutes on {count} lines, which is page furniture",
       "module": "doctypes",
       "file": "doctypes/meeting-minutes.mjs",
-      "line": 182
+      "line": 276
     },
     {
       "id": "doctypes.meeting-minutes.self_naming_once",
       "en": "names itself as minutes once ({count}), which a reference also does",
       "module": "doctypes",
       "file": "doctypes/meeting-minutes.mjs",
-      "line": 183
+      "line": 277
     },
     {
       "id": "doctypes.meeting-minutes.tally_labels",
       "en": "{count} roll-call vote tally label(s)",
       "module": "doctypes",
       "file": "doctypes/meeting-minutes.mjs",
-      "line": 187
+      "line": 281
     },
     {
       "id": "doctypes.meeting-minutes.unchanged",
       "en": "all {count} matters in these minutes are unchanged",
       "module": "doctypes",
       "file": "doctypes/meeting-minutes.mjs",
-      "line": 484
+      "line": 611
     },
     {
       "id": "doctypes.meeting-minutes.unread",
       "en": "the matters in these minutes could not be read this time, so nothing is claimed about them either way",
       "module": "doctypes",
       "file": "doctypes/meeting-minutes.mjs",
-      "line": 444
+      "line": 570
     },
     {
       "id": "doctypes.policy-header.no_block",
       "en": "no line of this text opens with a policy series the active profiles name, and no header label they give is printed in it",
       "module": "doctypes",
       "file": "doctypes/policy-header.mjs",
-      "line": 291
+      "line": 468
     },
     {
       "id": "doctypes.policy-header.no_block_window",
       "en": "no line of this text opens with a policy series the active profiles name, and no header label they give is printed in its first {chars} characters, where a header stands",
       "module": "doctypes",
       "file": "doctypes/policy-header.mjs",
-      "line": 290
+      "line": 467
     },
     {
       "id": "doctypes.policy-header.no_date_beside",
       "en": "its label is printed with no calendar date beside it or below it in the header",
       "module": "doctypes",
       "file": "doctypes/policy-header.mjs",
-      "line": 353
+      "line": 536
     },
     {
       "id": "doctypes.policy-header.no_label",
       "en": "no label the active jurisdiction profiles give for this field is printed in the header block",
       "module": "doctypes",
       "file": "doctypes/policy-header.mjs",
-      "line": 445
+      "line": 633
     },
     {
       "id": "doctypes.policy-header.no_series_or_labels",
       "en": "the active jurisdiction profiles give no policy series and no policy header labels, so no header is read",
       "module": "doctypes",
       "file": "doctypes/policy-header.mjs",
-      "line": 228
+      "line": 396
     },
     {
       "id": "doctypes.policy-header.no_series_type",
       "en": "no line of this text opens with a policy series the active jurisdiction profiles name",
       "module": "doctypes",
       "file": "doctypes/policy-header.mjs",
-      "line": 444
+      "line": 632
     },
     {
       "id": "doctypes.policy-header.nothing_beside",
       "en": "its label is printed with nothing beside it",
       "module": "doctypes",
       "file": "doctypes/policy-header.mjs",
-      "line": 354
+      "line": 537
     },
     {
       "id": "doctypes.policy-header.number_form",
       "en": "\"{number}\" is printed as the number, and {series} does not read a number in that form",
       "module": "doctypes",
       "file": "doctypes/policy-header.mjs",
-      "line": 383
+      "line": 566
     },
     {
       "id": "doctypes.policy-header.placeholder_date",
       "en": "this date is not a whole calendar date as printed (a placeholder), so it is kept as written and not completed",
       "module": "doctypes",
       "file": "doctypes/policy-header.mjs",
-      "line": 336
+      "line": 519
     },
     {
       "id": "doctypes.policy.action_unbounded",
       "en": "an action does not end before the next party's numbering starts, so where it stops and the next party begins cannot be told",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 274
+      "line": 512
     },
     {
       "id": "doctypes.policy.changes",
       "en": "{count} change(s) between two readings of a policy at the same address",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 470
+      "line": 752
     },
     {
       "id": "doctypes.policy.header_changed",
       "en": "this policy's {field} as its header states it is not what it was at this address",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 429
+      "line": 693
     },
     {
       "id": "doctypes.policy.header_names",
       "en": "a header naming {type} {number}",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 407
+      "line": 666
     },
     {
       "id": "doctypes.policy.header_neither",
       "en": "neither reading gave a header, so nothing is said about the header",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 433
+      "line": 697
     },
     {
       "id": "doctypes.policy.header_one_side",
       "en": "only one of the readings gave a header, so nothing is said about the header",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 432
+      "line": 696
     },
     {
       "id": "doctypes.policy.label",
       "en": "a policy of a numbered series",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 384
+      "line": 642
     },
     {
       "id": "doctypes.policy.no_outline",
       "en": "no outline heading (I., A., 1.) opens a line of this policy after its header, so its text is not divided into sections",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 375
+      "line": 632
     },
     {
       "id": "doctypes.policy.no_party_numbering",
       "en": "a numbering that starts again at 1 has no party beside it or above it that can be told from the action before",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 272
+      "line": 510
     },
     {
       "id": "doctypes.policy.no_series_line",
       "en": "no line of this text opens with a policy series the active profiles name, beside the header labels they give",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 402
+      "line": 661
     },
     {
       "id": "doctypes.policy.no_series_number",
       "en": "the header names {type} but carries no number that series reads, so it is not read as one of its items",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 405
+      "line": 664
     },
     {
       "id": "doctypes.policy.no_series_supplied",
       "en": "the active jurisdiction profiles supply no policy series or no policy header labels, so no document is read as a policy",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 395
+      "line": 654
     },
     {
       "id": "doctypes.policy.not_divided",
       "en": "this policy's text was not divided into sections, so no section can be named for this passage",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 138
+      "line": 338
     },
     {
       "id": "doctypes.policy.section_added",
       "en": "section {number} is read now and was not read before",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 456
+      "line": 738
     },
     {
       "id": "doctypes.policy.section_changed",
       "en": "section {number}'s {moved} is not what it was at this address",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 453
+      "line": 735
     },
     {
       "id": "doctypes.policy.section_gone",
       "en": "section {number} was read before and is not read now",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 446
+      "line": 727
     },
     {
       "id": "doctypes.policy.sections_neither",
       "en": "neither reading gave sections, so nothing is said about sections: {why}",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 461
+      "line": 743
     },
     {
       "id": "doctypes.policy.sections_one_side",
       "en": "only one of the readings gave sections, so nothing is said about sections: {why}",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 460
+      "line": 742
     },
     {
       "id": "doctypes.policy.table_no_action",
       "en": "the table's header is printed but no numbered action under a party is read below it",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 304
+      "line": 544
     },
     {
       "id": "doctypes.policy.unchanged",
       "en": "this policy reads as it read: the same header and the same sections",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 471
+      "line": 753
     },
     {
       "id": "doctypes.policy.unplaced",
       "en": "no section read from this policy holds this passage (it stands before the first outline heading)",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 137
+      "line": 337
     },
     {
       "id": "doctypes.policy.unread",
       "en": "nothing could be read from this policy on one side or the other, so nothing is claimed about it either way",
       "module": "doctypes",
       "file": "doctypes/policy.mjs",
-      "line": 465
+      "line": 747
     },
     {
       "id": "doctypes.regulation.added",
       "en": "this instrument now names something it did not name before",
       "module": "doctypes",
       "file": "doctypes/regulation.mjs",
-      "line": 420
+      "line": 582
     },
     {
       "id": "doctypes.regulation.changes",
       "en": "{count} change(s) to an instrument at the same address",
       "module": "doctypes",
       "file": "doctypes/regulation.mjs",
-      "line": 428
+      "line": 590
     },
     {
       "id": "doctypes.regulation.code_headings",
       "en": "{count} section heading(s) of {label}",
       "module": "doctypes",
       "file": "doctypes/regulation.mjs",
-      "line": 250
+      "line": 394
     },
     {
       "id": "doctypes.regulation.enacting",
       "en": "an enacting formula in the operative voice",
       "module": "doctypes",
       "file": "doctypes/regulation.mjs",
-      "line": 235
+      "line": 379
     },
     {
       "id": "doctypes.regulation.form_changed",
       "en": "what was read at this address is not the same form of law it was",
       "module": "doctypes",
       "file": "doctypes/regulation.mjs",
-      "line": 410
+      "line": 571
     },
     {
       "id": "doctypes.regulation.instrument_changed",
       "en": "this instrument's {field} is not what it was at this address",
       "module": "doctypes",
       "file": "doctypes/regulation.mjs",
-      "line": 403
+      "line": 564
     },
     {
       "id": "doctypes.regulation.no_caption",
       "en": "no caption introduced by an enacting body was read, in the words the active jurisdiction profiles give for instruments and bodies, so the number is not stated",
       "module": "doctypes",
       "file": "doctypes/regulation.mjs",
-      "line": 377
+      "line": 534
     },
     {
       "id": "doctypes.regulation.no_form",
       "en": "this text carries no enacting formula, no instrument caption under a body, and no section heading of a code the active jurisdiction profiles name, so it is read as neither an instrument nor a code section",
       "module": "doctypes",
       "file": "doctypes/regulation.mjs",
-      "line": 368
+      "line": 523
     },
     {
       "id": "doctypes.regulation.one_side_unread",
       "en": "nothing was read from one of the readings, so nothing is said about its sections",
       "module": "doctypes",
       "file": "doctypes/regulation.mjs",
-      "line": 392
+      "line": 550
     },
     {
       "id": "doctypes.regulation.proposed_no_number",
       "en": "this instrument's caption carries no number, which is what a proposed ordinance or resolution looks like before a body adopts it",
       "module": "doctypes",
       "file": "doctypes/regulation.mjs",
-      "line": 376
+      "line": 533
     },
     {
       "id": "doctypes.regulation.pulled",
       "en": "an instrument or code section this one acted on is no longer named in it",
       "module": "doctypes",
       "file": "doctypes/regulation.mjs",
-      "line": 417
+      "line": 579
     },
     {
       "id": "doctypes.regulation.recital_chain",
       "en": "a recital chain of {count} WHEREAS clause(s)",
       "module": "doctypes",
       "file": "doctypes/regulation.mjs",
-      "line": 237
+      "line": 381
     },
     {
       "id": "doctypes.regulation.recitals",
       "en": "the recitals establishing this instrument's grounds changed in number",
       "module": "doctypes",
       "file": "doctypes/regulation.mjs",
-      "line": 406
+      "line": 567
     },
     {
       "id": "doctypes.regulation.section_added",
       "en": "section {number} is read now and was not read before",
       "module": "doctypes",
       "file": "doctypes/regulation.mjs",
-      "line": 189
+      "line": 327
     },
     {
       "id": "doctypes.regulation.section_changed",
       "en": "section {number}'s {moved} is not what it was at this address",
       "module": "doctypes",
       "file": "doctypes/regulation.mjs",
-      "line": 184
+      "line": 322
     },
     {
       "id": "doctypes.regulation.section_gone",
       "en": "section {number} was read before and is not read now",
       "module": "doctypes",
       "file": "doctypes/regulation.mjs",
-      "line": 173
+      "line": 310
     },
     {
       "id": "doctypes.regulation.sections_none_read",
       "en": "no section was read from either reading, so nothing is said about sections: {why}",
       "module": "doctypes",
       "file": "doctypes/regulation.mjs",
-      "line": 162
+      "line": 292
     },
     {
       "id": "doctypes.regulation.unchanged",
       "en": "this instrument says what it said, and acts on the same things",
       "module": "doctypes",
       "file": "doctypes/regulation.mjs",
-      "line": 429
+      "line": 591
     },
     {
       "id": "doctypes.regulation.unread_either",
       "en": "nothing could be read from this instrument this time, so nothing is claimed about it either way",
       "module": "doctypes",
       "file": "doctypes/regulation.mjs",
-      "line": 393
+      "line": 551
     },
     {
       "id": "doctypes.sections.neither_form",
       "en": "this text was read as neither an instrument nor a code section, so it is not divided into sections",
       "module": "doctypes",
       "file": "doctypes/sections.mjs",
-      "line": 248
+      "line": 398
     },
     {
       "id": "doctypes.sections.neither_form_no_codes",
       "en": "this text was read as neither an instrument nor a code section, so it is not divided into sections; and no active jurisdiction profile gives a section-number form for any code",
       "module": "doctypes",
       "file": "doctypes/sections.mjs",
-      "line": 249
+      "line": 399
     },
     {
       "id": "doctypes.sections.no_code_forms",
       "en": "no active jurisdiction profile gives a section-number form for any code, so no code section is read",
       "module": "doctypes",
       "file": "doctypes/sections.mjs",
-      "line": 244
+      "line": 394
     },
     {
       "id": "doctypes.sections.no_code_heading",
       "en": "no line of this text opens with a section number of a code the active jurisdiction profiles name, followed by a title, so it is not divided into sections",
       "module": "doctypes",
       "file": "doctypes/sections.mjs",
-      "line": 243
+      "line": 393
     },
     {
       "id": "doctypes.sections.not_divided",
       "en": "this text was not divided into sections, so no section can be named for this passage",
       "module": "doctypes",
       "file": "doctypes/sections.mjs",
-      "line": 292
+      "line": 465
     },
     {
       "id": "doctypes.sections.unplaced",
       "en": "no section read from this text holds this passage (it stands before the first heading)",
       "module": "doctypes",
       "file": "doctypes/sections.mjs",
-      "line": 291
+      "line": 464
     },
     {
       "id": "doctypes.staff-directory.added",
       "en": "the directory now lists an address it did not",
       "module": "doctypes",
       "file": "doctypes/staff-directory.mjs",
-      "line": 279
+      "line": 410
     },
     {
       "id": "doctypes.staff-directory.addresses",
       "en": "{count} distinct contact address(es) at one organisation's domain ({domain}), {percent}% of the {total} in the document",
       "module": "doctypes",
       "file": "doctypes/staff-directory.mjs",
-      "line": 190
+      "line": 319
     },
     {
       "id": "doctypes.staff-directory.addresses_cut",
       "en": "{count} of the first {total} distinct contact addresses are at one organisation's domain ({domain}), {percent}%; the document lists more, and the rest was not read",
       "module": "doctypes",
       "file": "doctypes/staff-directory.mjs",
-      "line": 189
+      "line": 318
     },
     {
       "id": "doctypes.staff-directory.altered",
       "en": "this entry's line in the directory now says something else",
       "module": "doctypes",
       "file": "doctypes/staff-directory.mjs",
-      "line": 282
+      "line": 413
     },
     {
       "id": "doctypes.staff-directory.changes",
       "en": "{count} change(s) to the directory's entries",
       "module": "doctypes",
       "file": "doctypes/staff-directory.mjs",
-      "line": 287
+      "line": 418
     },
     {
       "id": "doctypes.staff-directory.entries_cut",
       "en": "this document lists more than {limit} distinct addresses: the first {limit} were read, up to character {read} of {total}, and the rest of it was not",
       "module": "doctypes",
       "file": "doctypes/staff-directory.mjs",
-      "line": 256
+      "line": 288
     },
     {
       "id": "doctypes.staff-directory.no_title",
       "en": "no line among the first five names this document as a directory, staff list, roster or contacts",
       "module": "doctypes",
       "file": "doctypes/staff-directory.mjs",
-      "line": 258
+      "line": 387
     },
     {
       "id": "doctypes.staff-directory.pulled",
       "en": "this address is no longer listed in the directory",
       "module": "doctypes",
       "file": "doctypes/staff-directory.mjs",
-      "line": 277
+      "line": 408
     },
     {
       "id": "doctypes.staff-directory.title_line",
       "en": "it names itself in its title line (\"{title}\")",
       "module": "doctypes",
       "file": "doctypes/staff-directory.mjs",
-      "line": 209
+      "line": 338
     },
     {
       "id": "doctypes.staff-directory.unchanged",
       "en": "the directory lists the same addresses, each saying what it said",
       "module": "doctypes",
       "file": "doctypes/staff-directory.mjs",
-      "line": 288
+      "line": 419
     },
     {
       "id": "doctypes.staff-directory.unread",
       "en": "no entry could be read from this directory this time, so nothing is claimed about it either way",
       "module": "doctypes",
       "file": "doctypes/staff-directory.mjs",
-      "line": 273
+      "line": 402
     },
     {
       "id": "doctypes.staff-report.added",
       "en": "this report now points at an instrument or code section it did not cite before",
       "module": "doctypes",
       "file": "doctypes/staff-report.mjs",
-      "line": 378
+      "line": 535
     },
     {
       "id": "doctypes.staff-report.changes",
       "en": "{count} change(s): {gone} citation(s) gone, {added} added",
       "module": "doctypes",
       "file": "doctypes/staff-report.mjs",
-      "line": 387
+      "line": 544
     },
     {
       "id": "doctypes.staff-report.changes_and_recommendation",
       "en": "{count} change(s): {gone} citation(s) gone, {added} added, and the recommendation moved",
       "module": "doctypes",
       "file": "doctypes/staff-report.mjs",
-      "line": 386
+      "line": 543
     },
     {
       "id": "doctypes.staff-report.field_changed",
       "en": "this report's {field} changed",
       "module": "doctypes",
       "file": "doctypes/staff-report.mjs",
-      "line": 370
+      "line": 526
     },
     {
       "id": "doctypes.staff-report.label",
       "en": "a staff report to a public body",
       "module": "doctypes",
       "file": "doctypes/staff-report.mjs",
-      "line": 193
+      "line": 327
     },
     {
       "id": "doctypes.staff-report.memo_header",
       "en": "a memorandum header of {labels} labels in {span} characters at the top",
       "module": "doctypes",
       "file": "doctypes/staff-report.mjs",
-      "line": 215
+      "line": 350
     },
     {
       "id": "doctypes.staff-report.pulled",
       "en": "an instrument or code section this report pointed at is no longer cited in it",
       "module": "doctypes",
       "file": "doctypes/staff-report.mjs",
-      "line": 375
+      "line": 532
     },
     {
       "id": "doctypes.staff-report.recommendation_changed",
       "en": "what this report recommends the body do is not what it recommended before",
       "module": "doctypes",
       "file": "doctypes/staff-report.mjs",
-      "line": 365
+      "line": 519
     },
     {
       "id": "doctypes.staff-report.template_sections",
       "en": "{count} report template section heading(s)",
       "module": "doctypes",
       "file": "doctypes/staff-report.mjs",
-      "line": 217
+      "line": 352
     },
     {
       "id": "doctypes.staff-report.titled",
       "en": "names itself as a report on a line of its own",
       "module": "doctypes",
       "file": "doctypes/staff-report.mjs",
-      "line": 224
+      "line": 359
     },
     {
       "id": "doctypes.staff-report.unchanged",
       "en": "this report says what it said, and points at the same instruments",
       "module": "doctypes",
       "file": "doctypes/staff-report.mjs",
-      "line": 388
+      "line": 545
     },
     {
       "id": "doctypes.staff-report.unread_either",
       "en": "nothing could be read from this report this time, so nothing is claimed about it either way",
       "module": "doctypes",
       "file": "doctypes/staff-report.mjs",
-      "line": 356
+      "line": 509
     },
     {
       "id": "doctypes.windows.references_cut",
       "en": "this text cites more than the {references} different references, or the {sightings} repeat citations, a reading keeps: {skipped} citation(s) were counted and not kept",
       "module": "doctypes",
       "file": "doctypes/windows.mjs",
-      "line": 267
+      "line": 407
     },
     {
       "id": "doorbell.checks.changing_a_knocks_status_records",
@@ -26360,903 +26360,903 @@
       "en": "any HTTPS endpoint taking a JSON POST",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 258
+      "line": 371
     },
     {
       "id": "file-scanner.catalogue.any_syslog_collector_rfc_5424",
       "en": "any syslog collector (RFC 5424 over TLS)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 252
+      "line": 365
     },
     {
       "id": "file-scanner.catalogue.azure_storage_account_name",
       "en": "Azure storage account name",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 116
+      "line": 229
     },
     {
       "id": "file-scanner.catalogue.blob_container_the_files_are",
       "en": "Blob container the files are scanned in",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 117
+      "line": 230
     },
     {
       "id": "file-scanner.catalogue.cloud_not_stored_in_private",
       "en": "Cloud: not stored in private mode; the sanitized copy deleted after 24 hours",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 136
+      "line": 249
     },
     {
       "id": "file-scanner.catalogue.cloud_scan_results_remain_limited",
       "en": "Cloud: scan results remain, limited to the submitter",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 137
+      "line": 250
     },
     {
       "id": "file-scanner.catalogue.cloudflare_account_id",
       "en": "Cloudflare account ID",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 201
+      "line": 314
     },
     {
       "id": "file-scanner.catalogue.cloudflare_inc_the_teams_own",
       "en": "Cloudflare, Inc. (the team's own account)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 203
+      "line": 316
     },
     {
       "id": "file-scanner.catalogue.cloudflare_intel_cloudflares_network",
       "en": "Cloudflare's network",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 203
+      "line": 316
     },
     {
       "id": "file-scanner.catalogue.cloudflare_intel_the_teams_own",
       "en": "the team's own Cloudflare account, a token with Intel Read",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 205
+      "line": 318
     },
     {
       "id": "file-scanner.catalogue.connect_over_tls_yes_or",
       "en": "Connect over TLS: yes or no (default no)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 108
+      "line": 221
     },
     {
       "id": "file-scanner.catalogue.data_collection_endpoint_host",
       "en": "Data collection endpoint host",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 227
+      "line": 340
     },
     {
       "id": "file-scanner.catalogue.data_collection_rule_immutable_id",
       "en": "Data collection rule immutable ID",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 228
+      "line": 341
     },
     {
       "id": "file-scanner.catalogue.deep_cdr_metadefender_cloud_or",
       "en": "Deep CDR (MetaDefender Cloud or Core)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 128
+      "line": 241
     },
     {
       "id": "file-scanner.catalogue.deep_cdr_not_stated_cloud",
       "en": "not stated (Cloud); the organization's own servers (Core)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 135
+      "line": 248
     },
     {
       "id": "file-scanner.catalogue.deep_cdr_opswat_inc_cloud_or",
       "en": "OPSWAT, Inc. (Cloud), or the organization's own Core server",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 134
+      "line": 247
     },
     {
       "id": "file-scanner.catalogue.defender_storage_the_blobs_index",
       "en": "the blob's index tag, deleted with it; alerts as the organization's Defender for Cloud keeps them",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 121
+      "line": 234
     },
     {
       "id": "file-scanner.catalogue.defender_storage_the_organizations_own",
       "en": "the organization's own Azure subscription, billed per GB scanned",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 123
+      "line": 236
     },
     {
       "id": "file-scanner.catalogue.defender_storage_the_service_does",
       "en": "the service does not retain the scanned content; this adapter deletes the blob after the result",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 120
+      "line": 233
     },
     {
       "id": "file-scanner.catalogue.defender_storage_the_storage_accounts",
       "en": "the storage account's region; content read within it",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 119
+      "line": 232
     },
     {
       "id": "file-scanner.catalogue.elastic_as_the_organization",
       "en": "as the organization keeps its logs",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 250
+      "line": 363
     },
     {
       "id": "file-scanner.catalogue.elastic_the_organizations_own",
       "en": "the organization's own Elastic deployment",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 249
+      "line": 362
     },
     {
       "id": "file-scanner.catalogue.elastic_the_organizations_own_deployment",
       "en": "the organization's own deployment",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 251
+      "line": 364
     },
     {
       "id": "file-scanner.catalogue.elasticsearch_address_host_or_host",
       "en": "Elasticsearch address (host, or host:port)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 247
+      "line": 360
     },
     {
       "id": "file-scanner.catalogue.endpoint_address_host_or_host",
       "en": "Endpoint address (host, or host:port)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 261
+      "line": 374
     },
     {
       "id": "file-scanner.catalogue.falcon_sandbox_community_access_off",
       "en": "community access off: every upload confidential",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 175
+      "line": 288
     },
     {
       "id": "file-scanner.catalogue.falcon_sandbox_falcon_intelligence",
       "en": "Falcon Sandbox (Falcon Intelligence)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 168
+      "line": 281
     },
     {
       "id": "file-scanner.catalogue.falcon_sandbox_get_settings_before_each",
       "en": "GET /falconx/entities/settings/v1 before each send: community access is off for the API client",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 176
+      "line": 289
     },
     {
       "id": "file-scanner.catalogue.falcon_sandbox_kept_in_the",
       "en": "kept in the Falcon platform",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 178
+      "line": 291
     },
     {
       "id": "file-scanner.catalogue.falcon_sandbox_stored_in_the",
       "en": "stored in the Falcon platform; period not stated",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 178
+      "line": 291
     },
     {
       "id": "file-scanner.catalogue.falcon_sandbox_the_falcon_cloud_chosen",
       "en": "the Falcon cloud chosen",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 177
+      "line": 290
     },
     {
       "id": "file-scanner.catalogue.falcon_sandbox_with_the_organizations",
       "en": "with the organization's Falcon subscription",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 180
+      "line": 293
     },
     {
       "id": "file-scanner.catalogue.glasswall_an_entitlement_to",
       "en": "an entitlement to a number of files or a volume a day",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 147
+      "line": 260
     },
     {
       "id": "file-scanner.catalogue.glasswall_halo_api_address_host",
       "en": "Glasswall Halo API address (host, or host:port)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 143
+      "line": 256
     },
     {
       "id": "file-scanner.catalogue.glasswall_removed_according_to",
       "en": "removed according to the deployment's file retention policy",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 145
+      "line": 258
     },
     {
       "id": "file-scanner.catalogue.glasswall_the_analysis_report",
       "en": "the analysis report, as the deployment keeps it",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 146
+      "line": 259
     },
     {
       "id": "file-scanner.catalogue.glasswall_the_halo_deployment",
       "en": "the Glasswall Halo deployment the organization runs or subscribes to",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 144
+      "line": 257
     },
     {
       "id": "file-scanner.catalogue.glasswall_where_that_deployment_runs",
       "en": "where that deployment runs",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 145
+      "line": 258
     },
     {
       "id": "file-scanner.catalogue.google_cloud_project_id",
       "en": "Google Cloud project ID",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 239
+      "line": 352
     },
     {
       "id": "file-scanner.catalogue.google_llc_the_organizations_own",
       "en": "Google LLC (the organization's own instance)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 241
+      "line": 354
     },
     {
       "id": "file-scanner.catalogue.google_secops_as_the_instance",
       "en": "as the instance keeps its logs",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 242
+      "line": 355
     },
     {
       "id": "file-scanner.catalogue.google_secops_the_instances_region",
       "en": "the instance's region",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 241
+      "line": 354
     },
     {
       "id": "file-scanner.catalogue.google_secops_the_organizations_own_instance",
       "en": "the organization's own instance",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 243
+      "line": 356
     },
     {
       "id": "file-scanner.catalogue.google_security_operations_importlogs",
       "en": "Google Security Operations (ImportLogs)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 233
+      "line": 346
     },
     {
       "id": "file-scanner.catalogue.google_web_risk_no_file",
       "en": "no file is sent; the server sees only a hash prefix on a local match",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 212
+      "line": 325
     },
     {
       "id": "file-scanner.catalogue.google_web_risk_the_organizations_own",
       "en": "the organization's own Google Cloud project; results must not be redistributed",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 214
+      "line": 327
     },
     {
       "id": "file-scanner.catalogue.https_webhook_the_organizations_own_endpoint",
       "en": "the organization's own endpoint",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 264
+      "line": 377
     },
     {
       "id": "file-scanner.catalogue.icap_service_name_default_avscan",
       "en": "ICAP service name (default avscan)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 107
+      "line": 220
     },
     {
       "id": "file-scanner.catalogue.icap_the_organizations_own_server",
       "en": "the organization's own server and licence",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 111
+      "line": 224
     },
     {
       "id": "file-scanner.catalogue.index_the_counts_are_written",
       "en": "Index the counts are written to (default civicsmith-security-counts)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 248
+      "line": 361
     },
     {
       "id": "file-scanner.catalogue.instance_customer_id",
       "en": "Instance (customer) ID",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 240
+      "line": 353
     },
     {
       "id": "file-scanner.catalogue.instance_location",
       "en": "Instance location",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 239
+      "line": 352
     },
     {
       "id": "file-scanner.catalogue.intelix_clean_files_up_to",
       "en": "clean files up to 30 days; malicious files retained indefinitely in the SophosLabs Hub (UK)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 63
+      "line": 172
     },
     {
       "id": "file-scanner.catalogue.intelix_metadata_up_to_6",
       "en": "metadata up to 6 months for research",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 64
+      "line": 173
     },
     {
       "id": "file-scanner.catalogue.intelix_the_organizations_own",
       "en": "the organization's own Intelix account (free monthly allowance, then pay as you go)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 65
+      "line": 174
     },
     {
       "id": "file-scanner.catalogue.intelix_the_region_chosen",
       "en": "the region chosen; dynamic analysis traffic may be routed to another region; malicious files to the SophosLabs Hub (UK)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 62
+      "line": 171
     },
     {
       "id": "file-scanner.catalogue.joe_sandbox_an_edition_of",
       "en": "an edition of Light or above, whose analyses and results are private",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 154
+      "line": 267
     },
     {
       "id": "file-scanner.catalogue.joe_sandbox_cloud_light_and",
       "en": "Joe Sandbox Cloud (Light and above)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 150
+      "line": 263
     },
     {
       "id": "file-scanner.catalogue.joe_sandbox_kept_until_the",
       "en": "kept until the customer deletes it; then securely deleted in near real time",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 157
+      "line": 270
     },
     {
       "id": "file-scanner.catalogue.joe_sandbox_kept_until_the_2",
       "en": "kept until the customer deletes it",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 158
+      "line": 271
     },
     {
       "id": "file-scanner.catalogue.joe_sandbox_post_account_info_before_each",
       "en": "POST /api/v2/account/info before each send: the account is not of the Basic edition",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 155
+      "line": 268
     },
     {
       "id": "file-scanner.catalogue.joe_sandbox_the_organizations_own",
       "en": "the organization's own Light, Pro or Enterprise subscription",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 159
+      "line": 272
     },
     {
       "id": "file-scanner.catalogue.log_type_the_counts_are",
       "en": "Log type the counts are imported as",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 240
+      "line": 353
     },
     {
       "id": "file-scanner.catalogue.metadefender_cloud_file_not",
       "en": "private mode: not stored or shared; permanently removed from storage",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 91
+      "line": 204
     },
     {
       "id": "file-scanner.catalogue.metadefender_cloud_private_mode",
       "en": "MetaDefender Cloud (private mode)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 86
+      "line": 199
     },
     {
       "id": "file-scanner.catalogue.metadefender_cloud_scan_results",
       "en": "scan results remain in the MetaDefender Cloud database, limited to the submitter",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 92
+      "line": 205
     },
     {
       "id": "file-scanner.catalogue.metadefender_cloud_the_organizations_own_paid",
       "en": "the organization's own paid licence; \"solely for Your internal use\" (OPSWAT's written yes needed for product use)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 94
+      "line": 207
     },
     {
       "id": "file-scanner.catalogue.metadefender_core_as_the_organization",
       "en": "as the organization configures its server",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 101
+      "line": 214
     },
     {
       "id": "file-scanner.catalogue.metadefender_core_as_the_organization_2",
       "en": "as the organization configures its server",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 102
+      "line": 215
     },
     {
       "id": "file-scanner.catalogue.metadefender_core_server_address_host",
       "en": "MetaDefender Core server address (host, or host:port)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 99
+      "line": 212
     },
     {
       "id": "file-scanner.catalogue.metadefender_core_server_address_host_2",
       "en": "MetaDefender Core server address (host, or host:port; Core only)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 132
+      "line": 245
     },
     {
       "id": "file-scanner.catalogue.metadefender_core_the_organizations_own",
       "en": "the organization's own MetaDefender Core server",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 100
+      "line": 213
     },
     {
       "id": "file-scanner.catalogue.metadefender_core_the_organizations_own_servers",
       "en": "the organization's own servers",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 101
+      "line": 214
     },
     {
       "id": "file-scanner.catalogue.metadefender_get_v4_apikey_before_each",
       "en": "GET /v4/apikey/ before each send: the key's licence is paid and private processing is on",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 53
+      "line": 161
     },
     {
       "id": "file-scanner.catalogue.microsoft_defender_for_storage",
       "en": "Microsoft Defender for Storage",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 112
+      "line": 225
     },
     {
       "id": "file-scanner.catalogue.microsoft_sentinel_logs_ingestion_api",
       "en": "Microsoft Sentinel (Logs Ingestion API)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 224
+      "line": 337
     },
     {
       "id": "file-scanner.catalogue.microsoft_the_organizations_own_azure",
       "en": "Microsoft (the organization's own Azure storage account)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 118
+      "line": 231
     },
     {
       "id": "file-scanner.catalogue.microsoft_the_organizations_own_workspace",
       "en": "Microsoft (the organization's own workspace)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 229
+      "line": 342
     },
     {
       "id": "file-scanner.catalogue.no_file_is_sent",
       "en": "no file is sent",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 15
+      "line": 113
     },
     {
       "id": "file-scanner.catalogue.palo_alto_networks_inc",
       "en": "Palo Alto Networks, Inc.",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 182
+      "line": 295
     },
     {
       "id": "file-scanner.catalogue.palo_alto_networks_inc_2",
       "en": "Palo Alto Networks, Inc.",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 190
+      "line": 303
     },
     {
       "id": "file-scanner.catalogue.path_on_the_endpoint_default",
       "en": "Path on the endpoint (default /)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 261
+      "line": 374
     },
     {
       "id": "file-scanner.catalogue.private_mode_samplesharing_0",
       "en": "private mode: samplesharing 0 and private processing on every call (paid licence only)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 51
+      "line": 158
     },
     {
       "id": "file-scanner.catalogue.region_one_of_keys",
       "en": "Region: one of {keys}",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 22
+      "line": 123
     },
     {
       "id": "file-scanner.catalogue.sandbox_environment_id_default_160",
       "en": "Sandbox environment ID (default 160, Windows 10 64-bit)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 173
+      "line": 286
     },
     {
       "id": "file-scanner.catalogue.scanii_chosen_by_the_team",
       "en": "chosen by the team: US1, EU1, EU2, AP1, AP2 or CA1; content never leaves it",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 80
+      "line": 193
     },
     {
       "id": "file-scanner.catalogue.scanii_deleted_on_completion",
       "en": "deleted on completion of analysis",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 81
+      "line": 194
     },
     {
       "id": "file-scanner.catalogue.scanii_the_teams_own_key",
       "en": "the team's own key; terms allow use within its own products made available to its clients",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 83
+      "line": 196
     },
     {
       "id": "file-scanner.catalogue.scanii_up_to_400_days",
       "en": "up to 400 days in the processing region",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 81
+      "line": 194
     },
     {
       "id": "file-scanner.catalogue.sentinel_as_the_workspace",
       "en": "as the workspace keeps its logs",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 230
+      "line": 343
     },
     {
       "id": "file-scanner.catalogue.sentinel_the_organizations_own",
       "en": "the organization's own Azure workspace",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 231
+      "line": 344
     },
     {
       "id": "file-scanner.catalogue.sentinel_the_workspaces_region",
       "en": "the workspace's region",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 229
+      "line": 342
     },
     {
       "id": "file-scanner.catalogue.splunk_hec_as_the_organization",
       "en": "as the organization keeps its logs",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 222
+      "line": 335
     },
     {
       "id": "file-scanner.catalogue.splunk_hec_the_organizations_own_splunk",
       "en": "the organization's own Splunk",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 221
+      "line": 334
     },
     {
       "id": "file-scanner.catalogue.splunk_hec_the_organizations_own_splunk_2",
       "en": "the organization's own Splunk",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 223
+      "line": 336
     },
     {
       "id": "file-scanner.catalogue.splunk_http_event_collector",
       "en": "Splunk HTTP Event Collector",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 217
+      "line": 330
     },
     {
       "id": "file-scanner.catalogue.splunk_http_event_collector_address",
       "en": "Splunk HTTP Event Collector address (host:port; the collector listens on 8088 unless changed)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 220
+      "line": 333
     },
     {
       "id": "file-scanner.catalogue.stated_by_the_administrator",
       "en": "stated by the administrator",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 12
+      "line": 109
     },
     {
       "id": "file-scanner.catalogue.stream_name_in_the_rule",
       "en": "Stream name in the rule",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 228
+      "line": 341
     },
     {
       "id": "file-scanner.catalogue.syslog_collector_address_host_or",
       "en": "Syslog collector address (host, or host:port; port 6514 unless named)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 254
+      "line": 367
     },
     {
       "id": "file-scanner.catalogue.syslog_tls_the_organizations_own_collector",
       "en": "the organization's own collector",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 257
+      "line": 370
     },
     {
       "id": "file-scanner.catalogue.the_engines_the_tool_runs",
       "en": "The engines the tool runs, as its maker names them",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 37
+      "line": 143
     },
     {
       "id": "file-scanner.catalogue.the_organizations_own_licence",
       "en": "the organization's own licence",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 17
+      "line": 117
     },
     {
       "id": "file-scanner.catalogue.the_tools_statement_of_what",
       "en": "The tool's statement of what it receives, keeps and shares",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 38
+      "line": 144
     },
     {
       "id": "file-scanner.catalogue.vmray_kept_in_the_account",
       "en": "kept in the account",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 166
+      "line": 279
     },
     {
       "id": "file-scanner.catalogue.vmray_not_stated_beyond",
       "en": "not stated beyond the account",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 166
+      "line": 279
     },
     {
       "id": "file-scanner.catalogue.vmray_the_organizations_own_subscription",
       "en": "the organization's own subscription",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 167
+      "line": 280
     },
     {
       "id": "file-scanner.catalogue.vmray_us_or_germany_as_the",
       "en": "US or Germany, as the account is hosted",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 165
+      "line": 278
     },
     {
       "id": "file-scanner.catalogue.web_risk_update_api",
       "en": "Web Risk (Update API)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 207
+      "line": 320
     },
     {
       "id": "file-scanner.catalogue.where_it_runs",
       "en": "where it runs",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 16
+      "line": 115
     },
     {
       "id": "file-scanner.catalogue.where_that_statement_is_published",
       "en": "Where that statement is published",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 39
+      "line": 145
     },
     {
       "id": "file-scanner.catalogue.wildfire_benign_14_days_malicious",
       "en": "benign 14 days; malicious 10 years",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 192
+      "line": 305
     },
     {
       "id": "file-scanner.catalogue.wildfire_signatures_and_reports",
       "en": "signatures and reports kept indefinitely",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 192
+      "line": 305
     },
     {
       "id": "file-scanner.catalogue.wildfire_the_organizations_own_wildfire_api",
       "en": "the organization's own WildFire API subscription (150 submissions a day base)",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 194
+      "line": 307
     },
     {
       "id": "file-scanner.catalogue.wildfire_the_regional_cloud",
       "en": "the regional cloud chosen; some metadata shared across regional clouds",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/catalogue.mjs",
-      "line": 191
+      "line": 304
     },
     {
       "id": "file-scanner.handler.libreoffice_versionof_poppler_utils_versionof",
       "en": "libreoffice {versionOf}; poppler-utils {versionOf_2}",
       "module": "file-scanner",
       "file": "file-scanner/src/handler.mjs",
-      "line": 27
+      "line": 41
     },
     {
       "id": "file-scanner.render.the_first_page_is_over_the_limit",
       "en": "the first page of the safe view is over the limit of {limit} bytes",
       "module": "file-scanner",
       "file": "file-scanner/src/render.mjs",
-      "line": 58
+      "line": 86
     },
     {
       "id": "file-scanner.render.the_renderer_answered_status",
       "en": "the renderer answered {status}",
       "module": "file-scanner",
       "file": "file-scanner/src/render.mjs",
-      "line": 60
+      "line": 88
     },
     {
       "id": "file-scanner.render.the_renderer_could_not",
       "en": "the renderer could not be reached",
       "module": "file-scanner",
       "file": "file-scanner/src/render.mjs",
-      "line": 54
+      "line": 81
     },
     {
       "id": "file-scanner.render.the_safe_view_is_over_the_limit",
       "en": "the safe view is {bytes} bytes, over the limit of {limit}",
       "module": "file-scanner",
       "file": "file-scanner/src/render.mjs",
-      "line": 66
+      "line": 94
     },
     {
       "id": "file-scanner.routes.a_test_record_of",
       "en": "a test record of zero counts was accepted",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/routes.mjs",
-      "line": 340
+      "line": 474
     },
     {
       "id": "file-scanner.routes.no_safe_view",
       "en": "no safe view",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/routes.mjs",
-      "line": 21
+      "line": 82
     },
     {
       "id": "file-scanner.routes.removed_names",
       "en": "removed: {names}",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/routes.mjs",
-      "line": 325
+      "line": 458
     },
     {
       "id": "file-scanner.routes.the_eicar_test_file_answered",
       "en": "the EICAR test file answered found",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/routes.mjs",
-      "line": 19
+      "line": 79
     },
     {
       "id": "file-scanner.routes.the_eicar_test_file_did",
       "en": "the EICAR test file did not answer found",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/routes.mjs",
-      "line": 22
+      "line": 84
     },
     {
       "id": "file-scanner.routes.the_safe_view_reported_nothing",
       "en": "the safe view reported nothing removed",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/routes.mjs",
-      "line": 326
+      "line": 459
     },
     {
       "id": "file-scanner.routes.the_sandbox_was_still_running",
       "en": "the sandbox was still running after {PROVIDER_TIMEOUT_MS} ms",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/routes.mjs",
-      "line": 318
+      "line": 451
     },
     {
       "id": "file-scanner.routes.the_test_address_answered",
       "en": "the test address answered listed",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/routes.mjs",
-      "line": 337
+      "line": 471
     },
     {
       "id": "file-scanner.routes.the_test_address_did",
       "en": "the test address did not answer listed",
       "module": "file-scanner",
       "file": "file-scanner/src/providers/routes.mjs",
-      "line": 337
+      "line": 471
     },
     {
       "id": "filing-templates.index.a_comment_is_1_to",
@@ -35796,7 +35796,7 @@
       "en": "a {width}x{height} page needs a {frame} B RGBA frame; the largest frame MEASURED to complete on this runtime is {MAX_FRAME_BYTES} B and a 75,700,000 B frame was KILLED (CPDF-15, reproduced). This is a workload size and NOT a share of any ceiling — the platform's memory figure is not the isolate's budget (D-312). Refused rather than attempted: being killed returns no answer and no reason.",
       "module": "ocr-worker",
       "file": "ocr-worker/src/member.mjs",
-      "line": 156
+      "line": 403
     },
     {
       "id": "lines.declared.linewithdraw",
@@ -36706,455 +36706,455 @@
       "en": "section 4.7 governance — the subject is a proposed administrator, not a bundle",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2154
+      "line": 3258
     },
     {
       "id": "member-roster.declared.adminremove",
       "en": "section 4.7 governance — the subject is an administrator's standing, not a bundle",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2156
+      "line": 3260
     },
     {
       "id": "member-roster.declared.courtnoticeset",
       "en": "the group's setting: whether members are told what a court can reach; an administrator's, not an act on an object",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2158
+      "line": 3262
     },
     {
       "id": "member-roster.declared.enroll",
       "en": "an invitee becoming a member",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2160
+      "line": 3264
     },
     {
       "id": "member-roster.declared.expertiseconfirm",
       "en": "administrator act on a declaration, class-gated",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2162
+      "line": 3266
     },
     {
       "id": "member-roster.declared.expertisedeclare",
       "en": "a member's own declaration, not a corpus act",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2164
+      "line": 3268
     },
     {
       "id": "member-roster.declared.founderhandleset",
       "en": "member-directed: the founder's own handle, the one she signs in and is known by, chosen once and never changed (`HANDLE_FIXED`); writes no record and moves no bundle",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2168
+      "line": 3272
     },
     {
       "id": "member-roster.declared.groupdescriptionset",
       "en": "the group's description of itself — the subject is the group's identity, not a bundle; an administrator's",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2170
+      "line": 3274
     },
     {
       "id": "member-roster.declared.handlecheck",
       "en": "read: whether a handle is free, taken or not allowed, never who holds it",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2172
+      "line": 3276
     },
     {
       "id": "member-roster.declared.hostingaccessset",
       "en": "operator record of who holds hosting access — the subject is the instance's operators, not a bundle",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2174
+      "line": 3278
     },
     {
       "id": "member-roster.declared.invitelook",
       "en": "read: what a live invitation offers the invitee (the cover, the role, the capabilities and the declared expertise), never the member's id",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2176
+      "line": 3280
     },
     {
       "id": "member-roster.declared.invitewithdraw",
       "en": "roster governance: an administrator's withdrawal of an invitation; the subject is who may join, not a bundle",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2178
+      "line": 3282
     },
     {
       "id": "member-roster.declared.joinlinkenable",
       "en": "roster governance: the join link, an administrator's; the subject is who may join, not a bundle",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2180
+      "line": 3284
     },
     {
       "id": "member-roster.declared.joinlinkinvite",
       "en": "a person holding the join link asks to be invited under a cover name (membership R104)",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2182
+      "line": 3286
     },
     {
       "id": "member-roster.declared.memberadd",
       "en": "roster governance (4.9), every administrator's — bounded by the roster against a stamped `by` (REC-159)",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2184
+      "line": 3288
     },
     {
       "id": "member-roster.declared.membercaps",
       "en": "roster governance — the subject is a member's capabilities, not a bundle (4.9)",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2186
+      "line": 3290
     },
     {
       "id": "member-roster.declared.memberpairingset",
       "en": "a member's published cover-and-handle pairing — the subject is how a member is shown, not a bundle",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2188
+      "line": 3292
     },
     {
       "id": "member-roster.declared.memberset",
       "en": "roster governance (4.9), every administrator's — bounded by the roster against a stamped `by` (REC-159)",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2190
+      "line": 3294
     },
     {
       "id": "member-roster.declared.websitekeycreate",
       "en": "roster governance: the website's key, an administrator's; the subject is who may join, not a bundle",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2192
+      "line": 3296
     },
     {
       "id": "member-roster.index.a_cover_is_the_label_you",
       "en": "a cover is the label you use to tell participants apart; it need not be, and often should not be, a legal name",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 945
+      "line": 1632
     },
     {
       "id": "member-roster.index.a_handle_is_chosen_when_a",
       "en": "a handle is chosen when a member joins and is never changed, by the member or anyone (DEC-197). Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1342
+      "line": 2119
     },
     {
       "id": "member-roster.index.a_listener_names_the_module",
       "en": "a listener names the module that registers it and its function",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 170
+      "line": 336
     },
     {
       "id": "member-roster.index.a_withdrawal_is_recorded_with_a",
       "en": "a withdrawal is recorded with a reason",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 644
+      "line": 1252
     },
     {
       "id": "member-roster.index.adding_a_member",
       "en": "adding a member",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 917
+      "line": 1602
     },
     {
       "id": "member-roster.index.an_administrator_is_removed_by",
       "en": "an administrator is removed by a majority of all administrators, counting the target in the denominator but not letting them vote (section 4.7). No administrator may strip another unilaterally.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1401
+      "line": 2195
     },
     {
       "id": "member-roster.index.capabilities_is_an_array",
       "en": "capabilities is an array",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 797
+      "line": 1451
     },
     {
       "id": "member-roster.index.changing_the_join_link",
       "en": "changing the join link",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1707
+      "line": 2610
     },
     {
       "id": "member-roster.index.changing_the_teams_join_link",
       "en": "changing the team's join link",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1706
+      "line": 2609
     },
     {
       "id": "member-roster.index.changing_the_teams_website_key",
       "en": "changing the team's website key",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1608
+      "line": 2479
     },
     {
       "id": "member-roster.index.changing_the_website_key",
       "en": "changing the website key",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1609
+      "line": 2480
     },
     {
       "id": "member-roster.index.choose_the_name_the_team_will",
       "en": "choose the name the team will know you by: it need not be, and often should not be, a legal name. Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1748
+      "line": 2661
     },
     {
       "id": "member-roster.index.choosing_whether_members_are_told",
       "en": "choosing whether members are told what a court can reach",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1929
+      "line": 2875
     },
     {
       "id": "member-roster.index.confirming_or_withdrawing_a_members_declared",
       "en": "confirming or withdrawing a member's declared expertise",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 610
+      "line": 1209
     },
     {
       "id": "member-roster.index.creating_the_teams_website_key",
       "en": "creating the team's website key",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1592
+      "line": 2457
     },
     {
       "id": "member-roster.index.declared_and_unconfirmed_which_costs_nothing",
       "en": "declared and unconfirmed, which costs nothing: an unconfirmed entry carries the same capabilities, visibility and access as a confirmed one",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 603
+      "line": 1192
     },
     {
       "id": "member-roster.index.describing_the_team",
       "en": "describing the team",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2002
+      "line": 2967
     },
     {
       "id": "member-roster.index.endorsing_a_proposed_administrator",
       "en": "endorsing a proposed administrator",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 819
+      "line": 1483
     },
     {
       "id": "member-roster.index.every_existing_administrator_must_endorse",
       "en": "every existing administrator must endorse an addition beyond the second",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 839
+      "line": 1503
     },
     {
       "id": "member-roster.index.lowercase_letters_digits_and_dashes",
       "en": "lowercase letters, digits and dashes, 2 to 41 characters",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 930
+      "line": 1617
     },
     {
       "id": "member-roster.index.module_has_already_registered_its_listener",
       "en": "{module} has already registered its listener",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 173
+      "line": 339
     },
     {
       "id": "member-roster.index.reading_the_administrator_removals_under_way",
       "en": "reading the administrator removals under way",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1806
+      "line": 2727
     },
     {
       "id": "member-roster.index.reading_the_teams_website_key_and",
       "en": "reading the team's website key and join link",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1771
+      "line": 2687
     },
     {
       "id": "member-roster.index.recording_who_holds_hosting_access",
       "en": "recording who holds hosting access (4.8)",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 399
+      "line": 933
     },
     {
       "id": "member-roster.index.removals_are_recorded_with_a_reason",
       "en": "removals are recorded with a reason",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 884
+      "line": 1558
     },
     {
       "id": "member-roster.index.replacing_the_join_link",
       "en": "replacing the join link",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1720
+      "line": 2626
     },
     {
       "id": "member-roster.index.replacing_the_teams_join_link",
       "en": "replacing the team's join link",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1719
+      "line": 2625
     },
     {
       "id": "member-roster.index.resigning_administrator_status",
       "en": "resigning administrator status",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 382
+      "line": 908
     },
     {
       "id": "member-roster.index.setting_a_members_capabilities",
       "en": "setting a member's capabilities",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 793
+      "line": 1447
     },
     {
       "id": "member-roster.index.setting_a_members_status",
       "en": "setting a member's status",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1388
+      "line": 2179
     },
     {
       "id": "member-roster.index.switching_off_the_join_link",
       "en": "switching off the join link",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1731
+      "line": 2640
     },
     {
       "id": "member-roster.index.switching_off_the_teams_join_link",
       "en": "switching off the team's join link",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1730
+      "line": 2639
     },
     {
       "id": "member-roster.index.switching_off_the_teams_website_key",
       "en": "switching off the team's website key",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1621
+      "line": 2495
     },
     {
       "id": "member-roster.index.switching_off_the_website_key",
       "en": "switching off the website key",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1622
+      "line": 2496
     },
     {
       "id": "member-roster.index.switching_on_the_teams_join_link",
       "en": "switching on the team's join link",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1690
+      "line": 2587
     },
     {
       "id": "member-roster.index.the_registration_could_not_be_read",
       "en": "the registration could not be read: {reason}",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 184
+      "line": 350
     },
     {
       "id": "member-roster.index.the_target_is_counted_in_the",
       "en": "the target is counted in the denominator but does not vote",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 882
+      "line": 1556
     },
     {
       "id": "member-roster.index.this_listener_is_already_registered",
       "en": "this listener is already registered, and it takes one registration",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 180
+      "line": 346
     },
     {
       "id": "member-roster.index.this_listener_is_already_registered_by",
       "en": "this listener is already registered by {holder}, and it takes one registration",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 179
+      "line": 345
     },
     {
       "id": "member-roster.index.this_member_has_not_declared",
       "en": "this member has not declared that. An administrator confirms what a member claims and never introduces the claim, or it would be an assignment rather than a confirmation.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 623
+      "line": 1222
     },
     {
       "id": "member-roster.index.voting_to_remove_an_administrator",
       "en": "voting to remove an administrator",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 859
+      "line": 1532
     },
     {
       "id": "member-roster.index.withdrawing_a_members_confirmed_expertise",
       "en": "withdrawing a member's confirmed expertise",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 639
+      "line": 1247
     },
     {
       "id": "member-roster.index.withdrawing_an_invitation",
       "en": "withdrawing an invitation",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1509
+      "line": 2333
     },
     {
       "id": "member-roster.order-build.line_have_the_file_gives",
       "en": "line {v1}: have {stringify}, the file gives {stringify_2}",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/order-build.mjs",
-      "line": 47
+      "line": 78
     },
     {
       "id": "member-roster.order-build.out_is_stale",
       "en": "member-roster: {out} is stale: {d}\n",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/order-build.mjs",
-      "line": 60
+      "line": 103
     },
     {
       "id": "member-roster.order-build.the_generated_list_is_absent",
       "en": "the generated list is absent",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/order-build.mjs",
-      "line": 59
+      "line": 102
     },
     {
       "id": "membership.declared.projectinvite",
@@ -37189,7 +37189,7 @@
       "en": "a door makes at most a daily number of invitations the administrator sets: a whole number, at least 1, with no default. Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1472
+      "line": 2275
     },
     {
       "id": "membership.index.a_member_joins_a_project",
@@ -37203,21 +37203,21 @@
       "en": "a member row already holds the id '{memberId}'; nothing was written",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 947
+      "line": 1634
     },
     {
       "id": "membership.index.act_acts_on_the_teams",
       "en": "{act} acts on the team's live website key, and there is none. Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1577
+      "line": 2432
     },
     {
       "id": "membership.index.act_acts_on_the_teams_2",
       "en": "{act} acts on the team's join link, and it is off. Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1586
+      "line": 2442
     },
     {
       "id": "membership.index.act_on_string_is_work",
@@ -37231,7 +37231,7 @@
       "en": "adding an administrator beyond the second requires the consensus of every existing administrator. No invitation is issued until they have all endorsed it.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1001
+      "line": 1691
     },
     {
       "id": "membership.index.adding_an_owner_to_a_project_whose_owners",
@@ -37245,7 +37245,7 @@
       "en": "administrator status is granted and removed only by the section 4 process, never by editing a field. 4.4: no administrator may strip another.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 800
+      "line": 1454
     },
     {
       "id": "membership.index.an_administrator_may_add_an",
@@ -37259,7 +37259,7 @@
       "en": "an invitation lasts a whole number of days from 1 to {INVITE_DAYS_MAX} (seven when none is chosen), and the number given is not one. Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1461
+      "line": 2261
     },
     {
       "id": "membership.index.an_owner_is_not_removed",
@@ -37273,14 +37273,14 @@
       "en": "choose a handle. It is what the record shows: the author of a promotion, the attestor of a ratification, the participant list of a project. It is yours, not the label the administrator used to invite you.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1105
+      "line": 1812
     },
     {
       "id": "membership.index.detail_nothing_was_written",
       "en": "{detail} Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2003
+      "line": 2969
     },
     {
       "id": "membership.index.gate_mark_outside_or_participant",
@@ -37294,21 +37294,21 @@
       "en": "{name} is at most {max} characters.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2014
+      "line": 2983
     },
     {
       "id": "membership.index.name_who_holds_hosting_access",
       "en": "name who holds hosting access: the record keeps the team's answer as it was given, and an empty answer records nobody. Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 405
+      "line": 940
     },
     {
       "id": "membership.index.no_member_of_your_team",
       "en": "no member of your team answers to that id here. Nothing was changed.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 108
+      "line": 242
     },
     {
       "id": "membership.index.no_other_owner_of_this",
@@ -37322,14 +37322,14 @@
       "en": "only a member whose status is 'proposed' is endorsed as an administrator (4.7), and this member's is not. Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 828
+      "line": 1492
     },
     {
       "id": "membership.index.only_an_invitation_that_has",
       "en": "only an invitation that has not been used, live or expired, is withdrawn, and this member holds none: they have joined, theirs was withdrawn, or none was made yet. Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1515
+      "line": 2339
     },
     {
       "id": "membership.index.only_an_owner_of_this",
@@ -37350,14 +37350,14 @@
       "en": "`other` was chosen, and the kind it describes was left empty.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2010
+      "line": 2977
     },
     {
       "id": "membership.index.reactivated_as_an_ordinary_member",
       "en": "reactivated as an ordinary member. Administrator status is not restored by reactivation: the team voted them out under 4.7, and putting them back is an appointment, which needs the consensus of all existing administrators like any other.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1432
+      "line": 2226
     },
     {
       "id": "membership.index.recorded_as_a_request_to",
@@ -37371,21 +37371,21 @@
       "en": "removal takes {votesNeeded} of {administrators} administrators and only {eligibleVoters} may vote, so it cannot be carried. That is the rule working, not a defect: a lone administrator must never be able to eject the other.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 889
+      "line": 1563
     },
     {
       "id": "membership.index.resigned_an_ordinary_member_now",
       "en": "resigned: an ordinary member now, holding the capabilities an administrator last set for them.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 392
+      "line": 918
     },
     {
       "id": "membership.index.root_admin_names_the_founding",
       "en": "'{ROOT_ADMIN}' names the founding administrator of your team's Civicsmith; no member may be enrolled under it",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 940
+      "line": 1627
     },
     {
       "id": "membership.index.stringify_is_not_a_setting",
@@ -37427,56 +37427,56 @@
       "en": "the choice is `tell` or `dont`, and nothing else. Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1933
+      "line": 2879
     },
     {
       "id": "membership.index.the_description_is_seen_by",
       "en": "the description is seen by `members` or by the `public` too.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2017
+      "line": 2986
     },
     {
       "id": "membership.index.the_founders_handle_is_chosen",
       "en": "the founder's handle is chosen by the founder, under the founder's own session, and the caller is not the founder. Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1374
+      "line": 2156
     },
     {
       "id": "membership.index.the_founders_handle_is_chosen_2",
       "en": "the founder's handle is chosen once and never changed (DEC-197), and one is held. Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1377
+      "line": 2159
     },
     {
       "id": "membership.index.the_founding_administrator_holds_admin",
       "en": "the founding administrator holds ADMIN_TOKEN and does not resign inside the application; the remedy is at the hosting account (section 4.6). Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 380
+      "line": 906
     },
     {
       "id": "membership.index.the_founding_administrator_holds_admin_2",
       "en": "the founding administrator holds ADMIN_TOKEN and cannot be removed from inside the application. Whoever can set ADMIN_TOKEN can take the team over, and there is no arrangement in which nobody holds that power, because your team's Civicsmith runs in somebody's hosting account. The remedy is at the hosting account, not here (section 4.6).",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 869
+      "line": 1542
     },
     {
       "id": "membership.index.the_join_link_has_let",
       "en": "the join link has let in its daily number of people in the last 24 hours. Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1752
+      "line": 2665
     },
     {
       "id": "membership.index.the_kinds_are_a_list",
       "en": "the kinds are a list drawn from {GROUP_KINDS}, and may be empty.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 2006
+      "line": 2972
     },
     {
       "id": "membership.index.the_member_named_holds_no",
@@ -37490,63 +37490,63 @@
       "en": "the password could not be recorded, so the enrolment did not happen: the member is not active and the invitation is still live. Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1119
+      "line": 1827
     },
     {
       "id": "membership.index.the_team_holds_one_live",
       "en": "the team holds one live website key at a time (DEC-133). Nothing was created.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1596
+      "line": 2461
     },
     {
       "id": "membership.index.the_team_holds_one_live_2",
       "en": "the team holds one live join link at a time (DEC-133 (6)). Nothing was changed.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1694
+      "line": 2591
     },
     {
       "id": "membership.index.the_team_would_be_left",
       "en": "the team would be left with no administrator, so its last one does not step down (DEC-134 (4)). Add another administrator first. Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 387
+      "line": 913
     },
     {
       "id": "membership.index.the_website_key_has_made",
       "en": "the website key has made its daily number of invitations in the last 24 hours. Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1681
+      "line": 2569
     },
     {
       "id": "membership.index.the_website_names_the_person",
       "en": "the website names the person by the cover the team will know them by. Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1677
+      "line": 2565
     },
     {
       "id": "membership.index.this_invitation_is_not_live",
       "en": "this invitation is not live. An invitation is spent the moment it is used, and a spent one cannot be told apart from one that never existed, nor from one that expired or was withdrawn.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1035
+      "line": 1726
     },
     {
       "id": "membership.index.this_key_opens_no_door",
       "en": "this key opens no door of this team: it was never made, was switched off, or is not a key, and the answer is the same for each. Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1673
+      "line": 2561
     },
     {
       "id": "membership.index.this_link_opens_no_door",
       "en": "this link opens no door of this team: it was never made, was replaced or switched off, or is not a link, and the answer is the same for each. Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1744
+      "line": 2657
     },
     {
       "id": "membership.index.this_project_has_no_owner_rows",
@@ -37574,21 +37574,21 @@
       "en": "too many handles were checked for this invitation or member in the last few minutes, so this one was not read. Nothing was changed.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 1305
+      "line": 2073
     },
     {
       "id": "membership.index.what_is_an_administrators_act",
       "en": "{what} is an administrator's act (Membership Architecture v2 §4.9), and your team's Civicsmith takes who is asking from the signed-in session rather than from the caller. This caller is not one of the active administrators. Nothing was changed.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 97
+      "line": 231
     },
     {
       "id": "membership.index.whether_a_pairing_is_published",
       "en": "whether a pairing is published is the member's own decision or an administrator's (section 3). Nothing was written.",
       "module": "member-roster",
       "file": "bio-plane/src/member-roster/index.mjs",
-      "line": 440
+      "line": 991
     },
     {
       "id": "membership.index.whether_string_can_be_found",
@@ -39716,196 +39716,196 @@
       "en": "a picture is a one-page document (page 0); the page asked for does not exist",
       "module": "ocr-worker",
       "file": "ocr-worker/src/contract.mjs",
-      "line": 103
+      "line": 135
     },
     {
       "id": "ocr-worker.contract.measurements_md_2026_09_10",
       "en": "MEASUREMENTS.md 2026-09-10 (CPDF-15) — tesseract-wasm@0.11.0 SIMD + tessdata_fast eng on the deployed Workers runtime: 99.89% characters and 89/90 digits with ZERO minted on the one human-ground-truthed page (Oakland Legistar attachment 15721260 p2, 300 dpi), reproducible over identical bytes (9 images x 3 runs, no image gave more than one distinct text), the invention band EMPTY at every rung of CPDF-11's ladder. REACH, STATED: ONE ground-truthed page, ONE engine version, ONE model. Every other corpus figure in that row is agreement-with-the-local-floor and NOT accuracy — and D-314/CPDF-16 measured that NEITHER local model passes the noise control, so no agreement figure may be read as accuracy at all.",
       "module": "ocr-worker",
       "file": "ocr-worker/src/contract.mjs",
-      "line": 43
+      "line": 72
     },
     {
       "id": "ocr-worker.contract.no_capture_with_that",
       "en": "no capture with that sha in that store",
       "module": "ocr-worker",
       "file": "ocr-worker/src/contract.mjs",
-      "line": 94
+      "line": 126
     },
     {
       "id": "ocr-worker.contract.no_namespace_by_that_name",
       "en": "no namespace by that name exists on any instance this member can be bound to, so nothing was read; the two that exist are listed beside this message. This is not NOT_FOUND, which says the namespace exists and holds no such capture",
       "module": "ocr-worker",
       "file": "ocr-worker/src/contract.mjs",
-      "line": 92
+      "line": 124
     },
     {
       "id": "ocr-worker.contract.ocr_psm_is_not_a_page_segmentation_mode",
       "en": "this member's OCR_PSM setting is not a page-segmentation mode the engine accepts (a whole number from 0 to 13), so no page was read",
       "module": "ocr-worker",
       "file": "ocr-worker/src/contract.mjs",
-      "line": 111
+      "line": 143
     },
     {
       "id": "ocr-worker.contract.pages_must_be_a_non",
       "en": "pages must be a non-empty array of 0-based page numbers",
       "module": "ocr-worker",
       "file": "ocr-worker/src/contract.mjs",
-      "line": 93
+      "line": 125
     },
     {
       "id": "ocr-worker.contract.something_failed_inside_this_call",
       "en": "something failed inside this call before the page could be read; the step and the error's name are beside this message, and the page stays unread",
       "module": "ocr-worker",
       "file": "ocr-worker/src/contract.mjs",
-      "line": 109
+      "line": 141
     },
     {
       "id": "ocr-worker.contract.store_must_be_named_this",
       "en": "store must be named: this member reads a capture from one namespace and guesses none",
       "module": "ocr-worker",
       "file": "ocr-worker/src/contract.mjs",
-      "line": 88
+      "line": 120
     },
     {
       "id": "ocr-worker.contract.the_engine_refused_or_failed",
       "en": "the engine refused or failed on this frame",
       "module": "ocr-worker",
       "file": "ocr-worker/src/contract.mjs",
-      "line": 99
+      "line": 131
     },
     {
       "id": "ocr-worker.contract.the_engine_returned_no_anchorable",
       "en": "the engine returned no anchorable word for this page",
       "module": "ocr-worker",
       "file": "ocr-worker/src/contract.mjs",
-      "line": 100
+      "line": 132
     },
     {
       "id": "ocr-worker.contract.the_page_could_not",
       "en": "the page could not be turned into pixels, and the renderer says why",
       "module": "ocr-worker",
       "file": "ocr-worker/src/contract.mjs",
-      "line": 96
+      "line": 128
     },
     {
       "id": "ocr-worker.contract.the_picture_is_too_unclear_to_read",
       "en": "the picture is too unclear to read: the engine rated almost none of its words as read, so no text is given rather than text that is mostly wrong",
       "module": "ocr-worker",
       "file": "ocr-worker/src/contract.mjs",
-      "line": 105
+      "line": 137
     },
     {
       "id": "ocr-worker.contract.the_rendered_container_could_not",
       "en": "the rendered container could not be read back to samples",
       "module": "ocr-worker",
       "file": "ocr-worker/src/contract.mjs",
-      "line": 98
+      "line": 130
     },
     {
       "id": "ocr-worker.contract.this_page_is_sideways_or_too_faint_to_read",
       "en": "this page is sideways or too faint to read: the engine rated almost none of its words as read, so no text is given rather than text that is mostly wrong",
       "module": "ocr-worker",
       "file": "ocr-worker/src/contract.mjs",
-      "line": 107
+      "line": 139
     },
     {
       "id": "ocr-worker.contract.this_page_s_frame_is",
       "en": "this page's frame is larger than the largest frame measured to complete",
       "module": "ocr-worker",
       "file": "ocr-worker/src/contract.mjs",
-      "line": 97
+      "line": 129
     },
     {
       "id": "ocr-worker.member.the_engine_boxed_boxes_region",
       "en": "the engine boxed {boxes} region(s) and none of them carried both text and a usable rectangle, so there is nothing this record could anchor. An engine that answers nothing on a page is a FINDING and not an error: CPDF-15 measured this engine returning the empty string on noise and at CPDF-11's R3 rung, which is the self-refusal that makes its clean-run figures worth anything.",
       "module": "ocr-worker",
       "file": "ocr-worker/src/member.mjs",
-      "line": 303
+      "line": 566
     },
     {
       "id": "ocr-worker.member.the_orientation_of_this_page_could_not_be_determined",
       "en": "the engine could not tell which way up this page is, so it was read as it lies; if it is turned, the reading below is of a turned page.",
       "module": "ocr-worker",
       "file": "ocr-worker/src/member.mjs",
-      "line": 258
+      "line": 520
     },
     {
       "id": "ocr-worker.member.the_picture_has_no_lines_of_text",
       "en": "no line of text was found in this picture, so it was not given to the engine to read; there is nothing here this record could anchor.",
       "module": "ocr-worker",
       "file": "ocr-worker/src/member.mjs",
-      "line": 115
+      "line": 359
     },
     {
       "id": "ocr-worker.member.the_picture_is_only_partly_legible",
       "en": "the engine rated {confident} of the {words} words it read in this picture as read; the rest may be wrong or missing, so this reading is partial.",
       "module": "ocr-worker",
       "file": "ocr-worker/src/member.mjs",
-      "line": 364
+      "line": 640
     },
     {
       "id": "ocr-worker.member.the_route_route_hands_back",
       "en": "the {route} route hands back {mediaType} bytes, and no decoder for that container is built into this member — workerd has neither a canvas nor createImageBitmap. This page is not transcribed and is not guessed at.",
       "module": "ocr-worker",
       "file": "ocr-worker/src/member.mjs",
-      "line": 102
+      "line": 346
     },
     {
       "id": "ocr-worker.member.this_member_transcribes_one_page",
       "en": "this member transcribes ONE PAGE PER INVOCATION and {length} further page(s) ({deferred}) were NOT transcribed by this call. The bound is MEMORY and it was measured by refusal: a 61.3 MB RGBA frame completes and a 75.7 MB frame is killed (CPDF-15). Whole-document invocation is UNMEASURED, so it is refused rather than assumed — call again per page. Those pages keep their markers and stay honestly unread.",
       "module": "ocr-worker",
       "file": "ocr-worker/src/member.mjs",
-      "line": 349
+      "line": 622
     },
     {
       "id": "ocr-worker.member.this_page_is_only_partly_legible",
       "en": "the engine rated {confident} of the {words} words it read on this page as read; the rest may be wrong or missing, so this reading is only partly legible.",
       "module": "ocr-worker",
       "file": "ocr-worker/src/member.mjs",
-      "line": 365
+      "line": 641
     },
     {
       "id": "ocr-worker.member.unanchored_region_s_the_engine",
       "en": "{unanchored} region(s) the engine returned carried no usable rectangle and were dropped rather than recorded — text nobody can point at a page to verify is exactly what this path refuses to put in the record.",
       "module": "ocr-worker",
       "file": "ocr-worker/src/member.mjs",
-      "line": 358
+      "line": 633
     },
     {
       "id": "ocr-worker.member.unrated_region_s_came_back",
       "en": "{unrated} region(s) came back with no engine-computed confidence and are stated as 'none' rather than given a number this member would have had to invent.",
       "module": "ocr-worker",
       "file": "ocr-worker/src/member.mjs",
-      "line": 360
+      "line": 635
     },
     {
       "id": "ocr-worker.pngsamples.a_scanline_uses_a_filter",
       "en": "a scanline uses a filter type this reader does not implement",
       "module": "ocr-worker",
       "file": "ocr-worker/src/pngsamples.mjs",
-      "line": 46
+      "line": 87
     },
     {
       "id": "ocr-worker.pngsamples.the_image_data_of_the_png_does_not_inflate",
       "en": "the image data of the PNG does not inflate: it is not a valid compressed stream",
       "module": "ocr-worker",
       "file": "ocr-worker/src/pngsamples.mjs",
-      "line": 49
+      "line": 90
     },
     {
       "id": "ocr-worker.pngsamples.the_inflated_raster_is_shorter",
       "en": "the inflated raster is shorter than the header's dimensions require",
       "module": "ocr-worker",
       "file": "ocr-worker/src/pngsamples.mjs",
-      "line": 47
+      "line": 88
     },
     {
       "id": "ocr-worker.tessengine.the_language_model_is_v1",
       "en": "the language model is {v1} B, the measured pair is {MODEL_BYTES} B (tessdata_fast eng) — a different model is a different measurement and this member's stated fidelity would not be about it",
       "module": "ocr-worker",
       "file": "ocr-worker/src/tessengine.mjs",
-      "line": 64
+      "line": 69
     },
     {
       "id": "odf-reader.odf.content_xml_byte_identical_across",
@@ -45001,203 +45001,203 @@
       "en": "A part of your team's Civicsmith tried to report a figure another part already reports, or to register its figures twice, so the second registration was refused and the first still stands. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 55
+      "line": 110
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_10",
       "en": "A part of your team's Civicsmith tried to reserve an identifier outside the change that would use it, so nothing was reserved: a reservation is kept only with the change it belongs to. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 109
+      "line": 164
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_11",
       "en": "A part of your team's Civicsmith tried to name the identifiers it holds a second time, so the second was refused and the first still stands. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 114
+      "line": 169
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_12",
       "en": "A part of your team's Civicsmith tried to name the identifiers it holds without naming itself, or named a place to read them that is not a table and a column, so nothing was registered. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 118
+      "line": 173
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_13",
       "en": "A part of your team's Civicsmith tried to declare a table without saying how it is purged, removed, exported, seen, derived or versioned, so nothing was declared. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 123
+      "line": 178
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_14",
       "en": "A part of your team's Civicsmith tried to declare a table with a class the record does not know, so nothing was declared. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 127
+      "line": 182
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_15",
       "en": "A part of your team's Civicsmith tried to declare a table whose name, or a column or table its declaration names, is not a plain name, so nothing was declared. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 132
+      "line": 187
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_16",
       "en": "A part of your team's Civicsmith tried to declare a table that is already declared, by itself or by another part, so the second declaration was refused and the first still stands. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 136
+      "line": 191
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_17",
       "en": "A part of your team's Civicsmith tried to register the checks of a table that already has them, so the second registration was refused and the first still runs. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 141
+      "line": 196
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_18",
       "en": "A part of your team's Civicsmith tried to register or run the checks of a table without naming itself, a table it declared or a check to run, so nothing was registered and nothing was written. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 145
+      "line": 200
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_19",
       "en": "A part of your team's Civicsmith tried to record a setting without naming it, so nothing was recorded. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 177
+      "line": 232
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_2",
       "en": "A part of your team's Civicsmith tried to register its figures without naming itself, the figures or a function to count them, so nothing was registered. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 59
+      "line": 114
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_20",
       "en": "A part of your team's Civicsmith tried to record a setting without saying who set it, so nothing was recorded. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 181
+      "line": 236
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_21",
       "en": "A part of your team's Civicsmith tried to record a setting without giving it a value, so nothing was recorded. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 185
+      "line": 240
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_22",
       "en": "A part of your team's Civicsmith tried to record a setting with a value that cannot be stored as it was given, so nothing was recorded. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 189
+      "line": 244
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_3",
       "en": "A part of your team's Civicsmith tried to register its audit check a second time. Each part registers once, when it starts, so the second was refused and the first still runs. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 69
+      "line": 124
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_4",
       "en": "A part of your team's Civicsmith tried to register an audit check without naming itself or without a check to run, so nothing was registered. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 73
+      "line": 128
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_5",
       "en": "A part of your team's Civicsmith tried to register a document grammar a second time, or to claim a check another part's grammar already claims, so the second registration was refused and the first still stands. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 82
+      "line": 137
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_6",
       "en": "A part of your team's Civicsmith tried to register a document grammar without naming itself, the checks it takes over or a function to run, or claimed only part of one of the record's own checks, so nothing was registered. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 86
+      "line": 141
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_7",
       "en": "A part of your team's Civicsmith tried to supply its figures when another part already supplies them, so the second was refused and the first still stands. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 91
+      "line": 146
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_8",
       "en": "A part of your team's Civicsmith tried to supply its figures without naming itself or without a function to count them, so nothing was registered. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 95
+      "line": 150
     },
     {
       "id": "record-core.checks.a_part_of_your_teams_9",
       "en": "A part of your team's Civicsmith tried to reserve an identifier without giving one, so nothing was reserved. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 101
+      "line": 156
     },
     {
       "id": "record-core.checks.allocid_prefix_required",
       "en": "A part of your team's Civicsmith asked for an id without naming the kind of object it is for, so nothing was allocated. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 199
+      "line": 254
     },
     {
       "id": "record-core.checks.allocid_year_required",
       "en": "A part of your team's Civicsmith asked for an id without a year, so nothing was allocated. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 203
+      "line": 258
     },
     {
       "id": "record-core.checks.evidence_digest_mismatch",
       "en": "The pieces of a large document did not add up to the document that was meant, so it was not kept whole and nothing was written. Capture it again.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 217
+      "line": 272
     },
     {
       "id": "record-core.checks.evidence_part_missing",
       "en": "One piece of a large document was not there when your team's Civicsmith went to put the document together, so the document was not kept whole and nothing was written. Capture it again.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 213
+      "line": 268
     },
     {
       "id": "record-core.checks.evidence_parts_malformed",
       "en": "A part of your team's Civicsmith asked to keep a document whole without naming it and its parts as fingerprints, so nothing was kept. {BUILD_FAULT}",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 209
+      "line": 264
     },
     {
       "id": "record-core.checks.evidence_store_refused",
       "en": "The place where your team's Civicsmith keeps documents would not take a large document whole, so it was not kept and nothing was written. Try again; if it happens again, tell whoever hosts your team's Civicsmith.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 221
+      "line": 276
     },
     {
       "id": "record-core.checks.the_setting_was_not_changed",
       "en": "The setting was not changed, because the value given is not one it takes. The jurisdictions your team follows are set as a list of profiles, each named once, in the order they apply.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/checks.mjs",
-      "line": 193
+      "line": 248
     },
     {
       "id": "record-core.declared.allocid",
@@ -48207,168 +48207,168 @@
       "en": "loading the workbook took longer than the time budget, so evaluation was not started",
       "module": "sheet-worker",
       "file": "sheet-worker/src/contract.mjs",
-      "line": 86
+      "line": 107
     },
     {
       "id": "sheet-worker.contract.no_capture_with_that_sha_in",
       "en": "no capture with that sha in that store",
       "module": "sheet-worker",
       "file": "sheet-worker/src/contract.mjs",
-      "line": 79
+      "line": 100
     },
     {
       "id": "sheet-worker.contract.recompute_is_not_enabled_here",
       "en": "workbook recompute is not enabled on this instance; an administrator enables it after the release deploys this member",
       "module": "sheet-worker",
       "file": "sheet-worker/src/contract.mjs",
-      "line": 80
+      "line": 101
     },
     {
       "id": "sheet-worker.contract.store_must_be_named_this",
       "en": "store must be named: this member reads a capture from one namespace and guesses none",
       "module": "sheet-worker",
       "file": "sheet-worker/src/contract.mjs",
-      "line": 75
+      "line": 96
     },
     {
       "id": "sheet-worker.contract.the_engine_did_not_load",
       "en": "the engine did not load as the pinned build, so no workbook is recomputed",
       "module": "sheet-worker",
       "file": "sheet-worker/src/contract.mjs",
-      "line": 81
+      "line": 102
     },
     {
       "id": "sheet-worker.contract.the_engine_refused_or_failed",
       "en": "the engine refused or failed on this workbook",
       "module": "sheet-worker",
       "file": "sheet-worker/src/contract.mjs",
-      "line": 85
+      "line": 106
     },
     {
       "id": "sheet-worker.contract.the_workbook_is_larger_than",
       "en": "the workbook is larger than this member recomputes; nothing of it was recomputed",
       "module": "sheet-worker",
       "file": "sheet-worker/src/contract.mjs",
-      "line": 83
+      "line": 104
     },
     {
       "id": "sheet-worker.contract.the_workbook_refers_to_other",
       "en": "the workbook refers to other workbooks, whose values are not here",
       "module": "sheet-worker",
       "file": "sheet-worker/src/contract.mjs",
-      "line": 84
+      "line": 105
     },
     {
       "id": "sheet-worker.enginecore.the_engine_module_did_not",
       "en": "the engine module did not instantiate: {String}",
       "module": "sheet-worker",
       "file": "sheet-worker/src/enginecore.mjs",
-      "line": 58
+      "line": 155
     },
     {
       "id": "sheet-worker.enginecore.the_engine_reports_commit_commit",
       "en": "the engine reports commit {commit}; the pinned build is {ENGINE_VERSION}",
       "module": "sheet-worker",
       "file": "sheet-worker/src/enginecore.mjs",
-      "line": 56
+      "line": 153
     },
     {
       "id": "sheet-worker.enginecore.the_wasm_module_carries_length",
       "en": "the wasm module carries {length} `{ENGINE_SECTION}` sections, not one",
       "module": "sheet-worker",
       "file": "sheet-worker/src/enginecore.mjs",
-      "line": 25
+      "line": 118
     },
     {
       "id": "sheet-worker.enginecore.the_wasm_module_is_length",
       "en": "the wasm module is {length} B; the pinned build is {WASM_BYTES} B",
       "module": "sheet-worker",
       "file": "sheet-worker/src/enginecore.mjs",
-      "line": 35
+      "line": 127
     },
     {
       "id": "sheet-worker.enginecore.the_wasm_module_lacks_the",
       "en": "the wasm module lacks the engine's exports ({missing}), so it is not this engine",
       "module": "sheet-worker",
       "file": "sheet-worker/src/enginecore.mjs",
-      "line": 23
+      "line": 116
     },
     {
       "id": "sheet-worker.enginecore.the_wasm_module_names_v1",
       "en": "the wasm module names {v1} at {v2}; the pinned build is {ENGINE_NAME} at {ENGINE_VERSION}",
       "module": "sheet-worker",
       "file": "sheet-worker/src/enginecore.mjs",
-      "line": 30
+      "line": 122
     },
     {
       "id": "sheet-worker.enginecore.the_wasm_modules_engine_section",
       "en": "the wasm module's `{ENGINE_SECTION}` section does not parse",
       "module": "sheet-worker",
       "file": "sheet-worker/src/enginecore.mjs",
-      "line": 28
+      "line": 120
     },
     {
       "id": "sheet-worker.member.errors_formula_cell_s_gave",
       "en": "{errors} formula cell(s) gave an error value and are marked \"{NOT_RECOMPUTED}\" with a cause; an error here is not a disagreement with the file",
       "module": "sheet-worker",
       "file": "sheet-worker/src/member.mjs",
-      "line": 107
+      "line": 221
     },
     {
       "id": "sheet-worker.member.loading_took_elapsed_ms_the",
       "en": "loading took {elapsed} ms; the budget is {timeBudgetMs} ms",
       "module": "sheet-worker",
       "file": "sheet-worker/src/member.mjs",
-      "line": 67
+      "line": 174
     },
     {
       "id": "sheet-worker.member.spill_cells_cell_s_hold",
       "en": "{spill_cells} cell(s) hold an array formula's spilled values and are not listed; the formula is listed at its anchor",
       "module": "sheet-worker",
       "file": "sheet-worker/src/member.mjs",
-      "line": 111
+      "line": 225
     },
     {
       "id": "sheet-worker.member.the_engine_failed_while_evaluating",
       "en": "the engine failed while evaluating the workbook",
       "module": "sheet-worker",
       "file": "sheet-worker/src/member.mjs",
-      "line": 74
+      "line": 182
     },
     {
       "id": "sheet-worker.member.the_engine_refused_the_workbook",
       "en": "the engine refused the workbook while loading it",
       "module": "sheet-worker",
       "file": "sheet-worker/src/member.mjs",
-      "line": 61
+      "line": 168
     },
     {
       "id": "sheet-worker.member.the_workbook_holds_cells_cells",
       "en": "the workbook holds {cells} cells; this member's bound is {maxCells}",
       "module": "sheet-worker",
       "file": "sheet-worker/src/member.mjs",
-      "line": 50
+      "line": 157
     },
     {
       "id": "sheet-worker.member.the_workbook_refers_to_other",
       "en": "the workbook refers to other workbooks: {parts} external-link part(s), {formulas} formula(s) and {defined_names} defined name(s)",
       "module": "sheet-worker",
       "file": "sheet-worker/src/member.mjs",
-      "line": 55
+      "line": 162
     },
     {
       "id": "sheet-worker.member.the_workbook_unzips_to_more",
       "en": "the workbook unzips to more than {maxUnzippedBytes} B, this member's bound; reading stopped at {unzipped_bytes} B",
       "module": "sheet-worker",
       "file": "sheet-worker/src/member.mjs",
-      "line": 47
+      "line": 154
     },
     {
       "id": "sheet-worker.member.volatile_formula_cell_s_call",
       "en": "{volatile} formula cell(s) call a volatile function, whose value now is not the value the file cached",
       "module": "sheet-worker",
       "file": "sheet-worker/src/member.mjs",
-      "line": 109
+      "line": 223
     },
     {
       "id": "signin-door.declared.subscriptionsignin",
