@@ -24,19 +24,110 @@
 import { vocabulary } from "../docprofile/doctypes/index.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
 import { lineIndex, spend } from "./windows.mjs";
+/** @import { Source, Locate, DoctypeCtx } from "./index.mjs" */
+/** @import { LineIndex } from "./windows.mjs" */
+
+/* ---------------------------------------------------------------- the stated types */
+
+/**
+ * One section read (R10, R27): its number parts from the top level down (`path`), its number as printed, its title or
+ * null, its extent `[start, end)` as offsets into the text read, and where it was read (R7). `regulation`'s sections and
+ * a policy's outline sections are both of this shape.
+ * @typedef {Object} Section
+ * @property {string[]} path
+ * @property {string} number
+ * @property {string | null} heading
+ * @property {number} start
+ * @property {number} end
+ * @property {Source | null} source
+ */
+/**
+ * What the definition and exception readers read of a section: its path and its extent. A `Section` is one.
+ * @typedef {{readonly path: string[], readonly start: number, readonly end: number}} SectionPlace
+ */
+/**
+ * A passage defining a term (R13): the term, the passage's extent, where it was read, and the path of the section
+ * holding it, or null with `why` (R19).
+ * @typedef {Object} Definition
+ * @property {string} term
+ * @property {number} start
+ * @property {number} end
+ * @property {Source | null} source
+ * @property {string[] | null} section
+ * @property {string} [why]
+ */
+/**
+ * A passage that excepts (R14): its sentence's extent, where it was read, the path of the section holding it (or null
+ * with `why`, R19), and the section numbers it names.
+ * @typedef {Object} Exception
+ * @property {number} start
+ * @property {number} end
+ * @property {Source | null} source
+ * @property {string[] | null} section
+ * @property {string[]} cites
+ * @property {string} [why]
+ */
+/**
+ * The sections of a text (R10, R11): in document order, or none and why.
+ * @typedef {Object} SectionsRead
+ * @property {Section[]} sections
+ * @property {string | null} sections_why
+ */
+/**
+ * A code the view names with a section-number form (R9, R11): its heading recogniser, its citation recogniser (global),
+ * what its number divides on, and its subsection marker order (names of `MARKERS`).
+ * @typedef {Object} CodeForm
+ * @property {string} key
+ * @property {string} label
+ * @property {RegExp} heading
+ * @property {RegExp} cite
+ * @property {RegExp | null} split
+ * @property {string[]} markers
+ */
+/**
+ * The code headings of a text (R9): how many, whether the first non-blank line is one, the first's code label.
+ * @typedef {Object} CodeHeadings
+ * @property {number} count
+ * @property {boolean} first
+ * @property {string | null} label
+ */
+/**
+ * A subsection marker kind: how it opens a line (group 1 its value), its first values, and the value after one.
+ * @typedef {Object} Marker
+ * @property {RegExp} re
+ * @property {string[]} first
+ * @property {(v: string) => string | null | undefined} next
+ */
+/**
+ * A heading met while dividing a text: where its line starts, its line, number, title, code (null for an instrument's
+ * own heading), path, and the section made of it.
+ * @typedef {{start: number, li: number, number: string, heading: string | null, readonly form: CodeForm | null,
+ *            path: string[], entry?: Section}} Head
+ */
+/**
+ * A code's heading: a `Head` whose code is known.
+ * @typedef {{start: number, li: number, number: string, heading: string | null, readonly form: CodeForm,
+ *            path: string[], entry?: Section}} CodeHead
+ */
 
 /* ---------------------------------------------------------------- the view's forms */
 
+/** @param {string} s @returns {string} */
 const escapeClass = (s) => String(s).replace(/[\\\]^-]/g, "\\$&");
+/** @param {string} re @returns {string} */
 const piece = (re) => String(re).replace(/^\^/, "").replace(/(?<!\\)\$$/, "");
+/** @param {string} src @param {string} flags @returns {RegExp | null} */
 const compile = (src, flags) => { try { return new RegExp(src, flags); } catch { return null; } };
+/** @param {{flags?: unknown} | null | undefined} p @returns {string} */
 const ownFlags = (p) => String((p && p.flags) || "").replace(/[^iu]/g, "");
 
 /** The subsection marker kinds jurisdictions R6 names, each as the marker opens a line:
  *  its value, how values follow one another, and the first value of a level. */
 const ROMAN = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv", "xv", "xvi",
                "xvii", "xviii", "xix", "xx"];
+/** @param {string} v @returns {string | null} */
 const nextLetter = (v) => (v.length === 1 && v !== "z" && v !== "Z" ? String.fromCharCode(v.charCodeAt(0) + 1) : null);
+/** @type {{readonly [kind: string]: Marker}} */
 const MARKERS = {
   /* A letter's case is the level's own: the first value read there (`A.` or `a.`) sets it. */
   letter:        { re: /^([A-Za-z])\.(?=\s|$)/,       first: ["A", "a"], next: nextLetter },
@@ -49,8 +140,10 @@ const MARKERS = {
 
 /** The codes the view names with a section-number form (R9, R11): each with its heading
  *  recogniser, the separators its number divides on, its subsection marker order, and a
- *  recogniser for a citation of one of its sections in prose (R14's `cites`). */
+ *  recogniser for a citation of one of its sections in prose (R14's `cites`).
+ *  @param {DoctypeCtx} ctx @returns {CodeForm[]} */
 export function codeForms(ctx) {
+  /** @type {CodeForm[]} */
   const out = [];
   for (const c of vocabulary(ctx, "codes")) {
     const s = c && c.sections;
@@ -64,7 +157,7 @@ export function codeForms(ctx) {
     const cite = compile(`(?<![0-9A-Za-z.])(?:${num})(?![0-9A-Za-z])`, flags + "g");
     if (!heading || !cite) continue;
     const seps = typeof s.separators === "string" && s.separators ? s.separators : "";
-    const markers = (Array.isArray(s.markers) ? s.markers : []).filter((m) => Object.hasOwn(MARKERS, m));
+    const markers = (Array.isArray(s.markers) ? s.markers : []).filter(/** @param {PropertyKey} m */ (m) => Object.hasOwn(MARKERS, m));
     out.push({ key: c.key, label: typeof c.label === "string" && c.label ? c.label : c.key, heading, cite,
                split: seps ? new RegExp(`[${escapeClass(seps)}]+`) : null, markers });
   }
@@ -79,7 +172,8 @@ export function codeForms(ctx) {
 /** A title as printed after a heading's number: up to its own full stop, or the line's end.
  *  `stopped` requires the stop: a code's heading ends its title with one (measured: every
  *  codifier heading, `2.20.030 - Definitions.`, `Section 200. Composition of the Council.`),
- *  where a street address or a list line opening with a number does not. */
+ *  where a street address or a list line opening with a number does not.
+ *  @param {string | undefined} rest @param {boolean} [stopped] @returns {string | null} */
 function titleOf(rest, stopped = false) {
   const t = String(rest || "").trim();
   const stop = t.search(/\.(?=\s|$)/);
@@ -91,36 +185,45 @@ function titleOf(rest, stopped = false) {
 /* -------------------------------------------------------------------- the sections */
 
 /** Two section paths in a code's order: part by part, numerically where both parts are
- *  numbers (`2.20.090` before `2.20.100`), else as text. */
+ *  numbers (`2.20.090` before `2.20.100`), else as text.
+ *  @param {string[]} a @param {string[]} b @returns {number} */
 function comparePaths(a, b) {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    if (a[i] === undefined) return -1;
-    if (b[i] === undefined) return 1;
-    const x = /^\d+/.exec(a[i]), y = /^\d+/.exec(b[i]);
+    const ai = a[i], bi = b[i];
+    if (ai === undefined) return -1;
+    if (bi === undefined) return 1;
+    const x = /^\d+/.exec(ai), y = /^\d+/.exec(bi);
     if (x && y && Number(x[0]) !== Number(y[0])) return Number(x[0]) - Number(y[0]);
-    if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+    if (ai !== bi) return ai < bi ? -1 : 1;
   }
   return 0;
 }
 
-/** A code's section headings in the text read, in document order. */
+/** A code's section headings in the text read, in document order.
+ *  @param {LineIndex} lines @param {CodeForm[]} forms @returns {CodeHead[]} */
 function codeHeadings(lines, forms) {
+  /** @type {CodeHead[]} */
   const out = [];
   for (let li = 0; li < lines.length; li++) {
     const l = lines.at(li);
     /* One document is of one code: after the first heading, only that code's headings
        divide it (a paragraph opening "1946 Termination of Tenancy." in a code section is
        another code's citation, not a section of a second code). */
-    for (const f of out.length ? [out[0].form] : forms) {
+    const top = out[0];
+    for (const f of top ? [top.form] : forms) {
       const m = f.heading.exec(l.text);
       if (!m) continue;
-      const title = titleOf(m.groups.rest, true);
+      const g = m.groups;
+      if (g === undefined) continue;   // never: the heading pattern names its groups
+      const title = titleOf(g.rest, true);
       if (!title) continue;
-      const number = m.groups.num;
+      const number = g.num;
+      if (number === undefined) continue;   // never: `num` always takes part in the match
       /* A code is printed in its own order: a heading numbered before the one above it is
          a citation or a list line, not the next section. */
       const path = f.split ? number.split(f.split).filter(Boolean) : [number];
-      if (out.length && comparePaths(path, out[out.length - 1].path) <= 0) break;
+      const prev = out[out.length - 1];
+      if (prev && comparePaths(path, prev.path) <= 0) break;
       out.push({ start: l.start + (l.text.length - l.text.trimStart().length), li, number, heading: title, form: f, path });
       break;
     }
@@ -129,17 +232,21 @@ function codeHeadings(lines, forms) {
 }
 
 /** An instrument's own `SECTION n.` headings: place-free (R11), and read only in sequence
- *  from 1, so a sentence that happens to open with "Section 4." of another law is not one. */
+ *  from 1, so a sentence that happens to open with "Section 4." of another law is not one.
+ *  @param {LineIndex} lines @returns {Head[]} */
 function instrumentHeadings(lines) {
+  /** @type {Head[]} */
   const out = [];
   let expect = 1;
   for (let li = 0; li < lines.length; li++) {
     const l = lines.at(li);
     const m = /^[ \t]*(?:SECTION|Section)[ \t]+(\d{1,3})[A-Z]?[ \t]*\.[ \t]*(.*)$/.exec(l.text);
     if (!m || Number(m[1]) !== expect) continue;
+    const n = m[1];
+    if (n === undefined) continue;   // never: group 1 always takes part in the match
     expect++;
-    out.push({ start: l.start + (l.text.length - l.text.trimStart().length), li, number: m[1],
-               heading: titleOf(m[2]), form: null, path: [m[1]] });
+    out.push({ start: l.start + (l.text.length - l.text.trimStart().length), li, number: n,
+               heading: titleOf(m[2]), form: null, path: [n] });
   }
   return out;
 }
@@ -148,21 +255,41 @@ function instrumentHeadings(lines) {
  *  markers nest (R10, R11). A marker is read only where it continues the sequence it belongs
  *  to (B after A, 2 after 1) or opens the next level at its first value, so a line that
  *  merely begins with "3." in prose is not a subsection. */
+/** The marker kind at `level` of a code's order. Every name `codeForms` keeps is one of `MARKERS`', and every level
+ *  asked for is inside the order, so this is never undefined.
+ *  @param {CodeForm} form @param {number} level @returns {Marker | undefined} */
+function markerAt(form, level) {
+  const name = form.markers[level];
+  return name === undefined ? undefined : MARKERS[name];
+}
+
+/** @param {LineIndex} lines @param {Head} sec @param {number} end @param {CodeForm | null} form @param {Locate} locate
+ *  @returns {Section[]} */
 function subsections(lines, sec, end, form, locate) {
+  /** @type {Section[]} */
   const out = [];
   if (!form || !form.markers.length) return out;
+  const secEntry = sec.entry;
+  if (secEntry === undefined) return out;   // never: `readSections` makes the section's entry before its subsections
+  /** @type {Array<{level: number, value: string, entry: Section}>} */
   const open = [];          // [{level, value, entry}]
-  const close = (depth, at) => { while (open.length > depth) open.pop().entry.end = at; };
+  /** @param {number} depth @param {number} at */
+  const close = (depth, at) => { while (open.length > depth) { const o = open.pop(); if (o) o.entry.end = at; } };
   for (let li = sec.li + 1; li < lines.length && lines.start(li) < end; li++) {
     const l = lines.at(li);
     const t = l.text.trimStart();
     const at = l.start + (l.text.length - t.length);
+    /** @type {{depth: number, level: number, value: string} | null} */
     let placed = null;
     /* A sibling at this level or an ancestor's, deepest first; then a child of the deepest. */
     for (let d = open.length - 1; d >= 0 && !placed; d--) {
-      const k = MARKERS[form.markers[open[d].level]];
+      const o = open[d];
+      if (o === undefined) continue;   // never: `d` is inside `open`
+      const k = markerAt(form, o.level);
+      if (k === undefined) continue;   // never: see `markerAt`
       const m = k.re.exec(t);
-      if (m && m[1] === k.next(open[d].value)) placed = { depth: d, level: open[d].level, value: m[1] };
+      const v = m ? m[1] : undefined;   // group 1 always takes part in a marker's match
+      if (m && v !== undefined && v === k.next(o.value)) placed = { depth: d, level: o.level, value: v };
     }
     /* Else a child of the deepest open level, at its first value: the next level in the
        code's order, or a deeper one where the code skips a level (a first `i.` with no
@@ -171,10 +298,13 @@ function subsections(lines, sec, end, form, locate) {
        begin at `(1)`): a first `i.` at the top of a code section is a list inside its prose
        (a definition's items), not a subsection. */
     const deepest = open.length ? form.markers.length : Math.min(2, form.markers.length);
-    for (let level = open.length ? open[open.length - 1].level + 1 : 0; !placed && level < deepest; level++) {
-      const k = MARKERS[form.markers[level]];
+    const last = open[open.length - 1];
+    for (let level = last ? last.level + 1 : 0; !placed && level < deepest; level++) {
+      const k = markerAt(form, level);
+      if (k === undefined) continue;   // never: see `markerAt`
       const m = k.re.exec(t);
-      if (m && k.first.includes(m[1])) placed = { depth: open.length, level, value: m[1] };
+      const v = m ? m[1] : undefined;   // group 1 always takes part in a marker's match
+      if (m && v !== undefined && k.first.includes(v)) placed = { depth: open.length, level, value: v };
     }
     /* A marker standing alone on its line (the codifier's marker paragraph) that continues
        no sequence still opens a subsection where its kind belongs: under the nearest open
@@ -182,16 +312,22 @@ function subsections(lines, sec, end, form, locate) {
        to `f.`, then `2.` with no `1.` (its first item unnumbered); the `2.` is D's. */
     if (!placed && /^\S+$/.test(t.trim())) {
       for (let level = 0; !placed && level < form.markers.length; level++) {
-        const m = MARKERS[form.markers[level]].re.exec(t);
+        const k = markerAt(form, level);
+        if (k === undefined) continue;   // never: see `markerAt`
+        const m = k.re.exec(t);
         if (!m) continue;
+        const v = m[1];
+        if (v === undefined) continue;   // never: group 1 always takes part in a marker's match
         let depth = 0;
-        while (depth < open.length && open[depth].level < level) depth++;
-        if (depth > 0) placed = { depth, level, value: m[1] };
+        for (const o of open) { if (o.level < level) depth++; else break; }
+        if (depth > 0) placed = { depth, level, value: v };
       }
     }
     if (!placed) continue;
     close(placed.depth, at);
-    const parent = open.length ? open[open.length - 1].entry : sec.entry;
+    const above = open[open.length - 1];
+    const parent = above ? above.entry : secEntry;
+    /** @type {Section} */
     const entry = { path: [...parent.path, placed.value], number: `${parent.number}(${placed.value})`, heading: null,
                     start: at, end, source: locate(at) || null };
     out.push(entry);
@@ -202,25 +338,36 @@ function subsections(lines, sec, end, form, locate) {
 }
 
 /** The code headings of a text (R9): how many there are, whether the first non-blank line
- *  is one, and the label of the code the first names. */
+ *  is one, and the label of the code the first names.
+ *  @param {string | null | undefined} raw @param {DoctypeCtx} ctx @returns {CodeHeadings} */
 export function codeHeadingsIn(raw, ctx) {
   /* R37: the same reading as `codeHeadings`, a line at a time, so a large text is never split into a list of all its
      lines. */
-  raw = String(raw || "");
-  spend(raw.length);
+  const text0 = String(raw || "");
+  spend(text0.length);
   const forms = codeForms(ctx);
-  let count = 0, firstForm = null, lastPath = null, firstHeadAt = -1, firstLineAt = -1;
+  let count = 0, firstHeadAt = -1, firstLineAt = -1;
+  /** @type {CodeForm | null} */
+  let firstForm = null;   // set exactly when `count` first becomes 1
+  /** @type {string[] | null} */
+  let lastPath = null;    // set whenever `count` grows
   for (let start = 0; ;) {
-    const nl = raw.indexOf("\n", start);
-    const text = raw.slice(start, nl < 0 ? raw.length : nl);
+    const nl = text0.indexOf("\n", start);
+    const text = text0.slice(start, nl < 0 ? text0.length : nl);
     if (firstLineAt < 0 && text.trim().length) firstLineAt = start;
-    for (const f of count ? [firstForm] : forms) {
+    /** @type {CodeForm[]} */
+    const tried = firstForm ? [firstForm] : forms;
+    for (const f of tried) {
       const m = f.heading.exec(text);
       if (!m) continue;
-      const title = titleOf(m.groups.rest, true);
+      const g = m.groups;
+      if (g === undefined) continue;   // never: the heading pattern names its groups
+      const title = titleOf(g.rest, true);
       if (!title) continue;
-      const path = f.split ? m.groups.num.split(f.split).filter(Boolean) : [m.groups.num];
-      if (count && comparePaths(path, lastPath) <= 0) break;
+      const num = g.num;
+      if (num === undefined) continue;   // never: `num` always takes part in the match
+      const path = f.split ? num.split(f.split).filter(Boolean) : [num];
+      if (lastPath && comparePaths(path, lastPath) <= 0) break;
       if (!count) { firstForm = f; firstHeadAt = start; }
       count++;
       lastPath = path;
@@ -230,13 +377,16 @@ export function codeHeadingsIn(raw, ctx) {
     start = nl + 1;
   }
   return { count, first: !!(firstLineAt >= 0 && count && firstHeadAt === firstLineAt),
-           label: count ? firstForm.label : null };
+           label: firstForm ? firstForm.label : null };
 }
 
-/** The sections of the text read, with each extent (R10–R12), or none and why (R11, R24). */
+/** The sections of the text read, with each extent (R10–R12), or none and why (R11, R24).
+ *  @param {string} raw @param {string | null} form `"code"`, `"instrument"` or null @param {DoctypeCtx} ctx
+ *  @param {Locate} locate @returns {SectionsRead} */
 export function readSections(raw, form, ctx, locate) {
   const lines = lineIndex(raw);
   const forms = codeForms(ctx);
+  /** @type {ReadonlyArray<Head>} */
   const heads = form === "code" ? codeHeadings(lines, forms) : form === "instrument" ? instrumentHeadings(lines) : [];
   if (!heads.length) {
     const why = form === "code"
@@ -249,18 +399,24 @@ export function readSections(raw, form, ctx, locate) {
           : localize("doctypes.sections.neither_form_no_codes", "this text was read as neither an instrument nor a code section, so it is not divided into sections; and no active jurisdiction profile gives a section-number form for any code");
     return { sections: [], sections_why: why };
   }
+  /** @type {Section[]} */
   const sections = [];
   heads.forEach((h, i) => {
-    const end = i + 1 < heads.length ? heads[i + 1].start : raw.length;
-    h.entry = { path: h.path, number: h.number, heading: h.heading, start: h.start, end, source: locate(h.start) || null };
-    sections.push(h.entry);
+    const next = heads[i + 1];
+    const end = next ? next.start : raw.length;
+    /** @type {Section} */
+    const entry = { path: h.path, number: h.number, heading: h.heading, start: h.start, end, source: locate(h.start) || null };
+    h.entry = entry;
+    sections.push(entry);
     for (const s of subsections(lines, h, end, h.form, locate)) sections.push(s);
   });
   return { sections, sections_why: null };
 }
 
-/** The deepest section whose extent holds `offset`, or null (found by looking through every section). */
+/** The deepest section whose extent holds `offset`, or null (found by looking through every section).
+ *  @param {ReadonlyArray<SectionPlace>} sections @param {number} offset @returns {SectionPlace | null} */
 function holder(sections, offset) {
+  /** @type {SectionPlace | null} */
   let best = null;
   for (const s of sections)
     if (offset >= s.start && offset < s.end && (!best || s.path.length > best.path.length)) best = s;
@@ -269,24 +425,41 @@ function holder(sections, offset) {
 /** `holder` for many offsets over the same sections, in work that does not grow with the number of sections each time
  *  (R40): sections nest, so the deepest one holding an offset is the nearest of the last section to start at or before it
  *  and the sections that hold that one's start. Sections not in the order of their starts are looked through, as `holder`
- *  does. */
+ *  does.
+ *  @param {ReadonlyArray<SectionPlace>} sections @returns {(offset: number) => SectionPlace | null} */
 function holderOf(sections) {
   const n = sections.length;
   const parent = new Int32Array(n);
+  /** @type {number[]} */
   const open = [];
   for (let i = 0; i < n; i++) {
-    if (i && sections[i].start < sections[i - 1].start) return (offset) => holder(sections, offset);
-    while (open.length && sections[open[open.length - 1]].end <= sections[i].start) open.pop();
-    parent[i] = open.length ? open[open.length - 1] : -1;
+    const si = sections[i], before = sections[i - 1];
+    if (si === undefined) continue;   // never: `i` is inside `sections`
+    if (i && before && si.start < before.start) return (offset) => holder(sections, offset);
+    for (;;) {
+      const top = open.length ? sections[open[open.length - 1] ?? -1] : undefined;   // an index `open` holds is inside
+      if (!(top && top.end <= si.start)) break;
+      open.pop();
+    }
+    parent[i] = open[open.length - 1] ?? -1;   // the last open index, or -1 when none is open
     open.push(i);
   }
   return (offset) => {
     let lo = 0, hi = n - 1, at = -1;
-    while (lo <= hi) { const mid = (lo + hi) >> 1; if (sections[mid].start <= offset) { at = mid; lo = mid + 1; } else hi = mid - 1; }
-    while (at >= 0 && !(offset < sections[at].end)) at = parent[at];
-    return at >= 0 ? sections[at] : null;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const sm = sections[mid];   // `mid` is inside `sections`
+      if (sm && sm.start <= offset) { at = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    for (;;) {
+      const sa = at >= 0 ? sections[at] : undefined;   // `at` is -1 or inside `sections`
+      if (!(sa && !(offset < sa.end))) break;
+      at = parent[at] ?? -1;   // `at` is inside `parent`
+    }
+    return at >= 0 ? sections[at] ?? null : null;
   };
 }
+/** @param {ReadonlyArray<SectionPlace>} sections @returns {string} */
 const unplacedWhy = (sections) => (sections.length
   ? localize("doctypes.sections.unplaced", "no section read from this text holds this passage (it stands before the first heading)")
   : localize("doctypes.sections.not_divided", "this text was not divided into sections, so no section can be named for this passage"));
@@ -306,7 +479,8 @@ const TERMS = new RegExp(`${Q_OPEN}([^"“”‘’'\\n]{1,120}?)${Q_CLOSE}`, "g
 const MARKER_LINE = /^\s*\(?[A-Za-z0-9]{1,4}[.)]\s*$/;
 
 /** The bounds of the line that holds `at`, found again only when `at` leaves the line last found (R40: many passages on
- *  one long line do not each look for its ends). */
+ *  one long line do not each look for its ends).
+ *  @param {string} raw @returns {(at: number) => [number, number]} */
 function lineFinder(raw) {
   let from = -1, to = -1;
   return (at) => {
@@ -320,16 +494,18 @@ function lineFinder(raw) {
 }
 
 /** Where a definitional passage ends: its paragraph's end, or, for a paragraph ending in a colon, past the list it
- *  introduces (marker lines and the paragraph after each). R38: read from the text a line at a time. */
+ *  introduces (marker lines and the paragraph after each). R38: read from the text a line at a time.
+ *  @param {string} raw @param {number} from @param {(at: number) => [number, number]} lineOf @returns {number} */
 function passageEnd(raw, from, lineOf) {
   if (from > raw.length) return raw.length;
+  /** @param {number} at */
   const lineEnd = (at) => { const nl = raw.indexOf("\n", at); return nl < 0 ? raw.length : nl; };
   const [lineStart, first] = lineOf(from);
   let end = first;
   /* A line ends in a colon when its last character that is not white space is one. */
   let last = end;
-  while (last > lineStart && /\s/.test(raw[last - 1])) last--;
-  if (!(last > lineStart && raw[last - 1] === ":")) return end;
+  while (last > lineStart && /\s/.test(raw.charAt(last - 1))) last--;
+  if (!(last > lineStart && raw.charAt(last - 1) === ":")) return end;
   let afterMarker = false;
   while (end < raw.length) {
     const next = lineEnd(end + 1);
@@ -356,7 +532,9 @@ const LONG_LINE = 3000;
 
 /** Calls `fn(m)` for each match of the global pattern `re` in `raw`, `m.index` an offset in `raw`. A match of the
  *  definitional voices never holds a line break, so the text is read a line at a time, and only the lines `gate` admits;
- *  a long line only around the places the gate matches (`before` and `after` characters about each). */
+ *  a long line only around the places the gate matches (`before` and `after` characters about each).
+ *  @param {string} raw @param {RegExp} re @param {RegExp} gate @param {(m: RegExpExecArray) => void} fn
+ *  @param {number} [before] @param {number} [after] @returns {void} */
 function eachLineMatch(raw, re, gate, fn, before = 1500, after = 80) {
   const global = new RegExp(gate.source, gate.flags.includes("g") ? gate.flags : gate.flags + "g");
   for (let at = 0; ;) {
@@ -389,35 +567,48 @@ function eachLineMatch(raw, re, gate, fn, before = 1500, after = 80) {
 }
 
 /** Every passage defining a term (R13), in reading order: `{term, start, end, source,
- *  section}`, `end` the end of its paragraph or the start of the next definition in it. */
+ *  section}`, `end` the end of its paragraph or the start of the next definition in it.
+ *  @param {string} raw @param {ReadonlyArray<SectionPlace>} sections @param {Locate} locate @returns {Definition[]} */
 export function readDefinitions(raw, sections, locate) {
   spend(raw.length * 2);   // the two voices each read the text once
+  /** @type {Array<{start: number, at: number, term: string}>} */
   const hits = [];
-  for (const [re, gate, before, after] of [[DEFINES, DEFINES_GATE, 1500, 80], [AS_USED, AS_USED_GATE, 20, 500]]) {
+  /** @type {Array<[RegExp, RegExp, number, number]>} */
+  const voices = [[DEFINES, DEFINES_GATE, 1500, 80], [AS_USED, AS_USED_GATE, 20, 500]];
+  for (const [re, gate, before, after] of voices) {
     eachLineMatch(raw, re, gate, (m) => {
       TERMS.lastIndex = 0;
       const tail = AS_USED === re ? m[0].slice(m[0].search(new RegExp(Q_OPEN + "[^" + "\"“”‘’'" + "]*" + Q_CLOSE + "$"))) : m[0];
       const base = m.index + m[0].length - tail.length;
-      for (const t of tail.matchAll(TERMS)) hits.push({ start: base + t.index, at: m.index, term: t[1].trim() });
+      for (const t of tail.matchAll(TERMS)) {
+        const term = t[1];
+        if (term === undefined) continue;   // never: group 1 always takes part in a term's match
+        hits.push({ start: base + t.index, at: m.index, term: term.trim() });
+      }
     }, before, after);
   }
   hits.sort((a, b) => a.start - b.start);
   /* The hits are in the order of their starts, so a start met twice is the last one kept. */
+  /** @type {Array<{start: number, at: number, term: string}>} */
   const kept = [];
-  for (const h of hits) if (!kept.length || kept[kept.length - 1].start !== h.start) kept.push(h);
+  for (const h of hits) { const k = kept[kept.length - 1]; if (!k || k.start !== h.start) kept.push(h); }
   /* A passage's terms share its extent: from its first term to its end. */
+  /** @type {Array<{at: number, start: number, terms: Array<{start: number, at: number, term: string}>}>} */
   const passages = [];
   for (const h of kept) {
-    const p = passages.length ? passages[passages.length - 1] : null;
+    const p = passages[passages.length - 1];
     if (p && p.at === h.at) p.terms.push(h); else passages.push({ at: h.at, start: h.start, terms: [h] });
   }
+  /** @type {Definition[]} */
   const out = [];
   const holderAt = holderOf(sections), lineOf = lineFinder(raw);
   passages.forEach((p, i) => {
     let end = passageEnd(raw, p.start, lineOf);
-    if (i + 1 < passages.length && passages[i + 1].start < end && passages[i + 1].start > p.start) end = passages[i + 1].start;
+    const nx = passages[i + 1];
+    if (nx && nx.start < end && nx.start > p.start) end = nx.start;
     const s = holderAt(p.start);
     for (const t of p.terms) {
+      /** @type {Definition} */
       const d = { term: t.term, start: t.start, end, source: locate(t.start) || null, section: s ? s.path : null };
       if (!s) d.why = unplacedWhy(sections);
       out.push(d);
@@ -439,11 +630,13 @@ const SPACE = /\s/;
  *  gives `{start, end}`. A sentence starts after the last stop before the passage on its line (a stop is a `.` or `;`
  *  and white space and a capital, and not the end of an abbreviation) and ends at the first stop after it, or at the end
  *  of the line. R40: the stops are met once, by a cursor along the line, and the end found for one passage is the end of
- *  every passage before it, so a line of 40,000 passages is read once and not 40,000 times. */
+ *  every passage before it, so a line of 40,000 passages is read once and not 40,000 times.
+ *  @param {string} raw @returns {(at: number, endAt: number) => {start: number, end: number}} */
 function sentenceReader(raw) {
   let ls = -1, le = -1;                  // the line being read
   let cursor = 0, stopStart = 0;         // stops met up to `cursor`; the start after the last of them
   let tFrom = -1, tTo = -1, tEnd = -1;   // the last end found: for any passage ending in [tFrom, tTo] it is tEnd
+  /** @param {number} j */
   const tail = (j) => ABBREV.test(raw.slice(Math.max(ls, j - 8), j));
   return (at, endAt) => {
     if (at < ls || at > le || at < cursor) {
@@ -456,22 +649,22 @@ function sentenceReader(raw) {
       const c = raw.charCodeAt(j);
       if (c !== 46 && c !== 59) continue;
       let k = j + 1;
-      if (!(k < raw.length && SPACE.test(raw[k]))) continue;
-      while (k < raw.length && SPACE.test(raw[k])) k++;
-      if (k < raw.length && "\"“(".includes(raw[k])) k++;
+      if (!(k < raw.length && SPACE.test(raw.charAt(k)))) continue;
+      while (k < raw.length && SPACE.test(raw.charAt(k))) k++;
+      if (k < raw.length && "\"“(".includes(raw.charAt(k))) k++;
       if (!(k < raw.length && raw.charCodeAt(k) >= 65 && raw.charCodeAt(k) <= 90)) continue;
       if (tail(j)) continue;
       stopStart = j + 1;
     }
     cursor = at;
     let start = stopStart;
-    while (start < at && SPACE.test(raw[start])) start++;
+    while (start < at && SPACE.test(raw.charAt(start))) start++;
     if (!(tFrom >= 0 && endAt >= tFrom && endAt <= tTo)) {
       let stop = le, end = le;
       for (let i = endAt; i < le; i++) {
         const c = raw.charCodeAt(i);
         if (c !== 46 && c !== 59) continue;
-        if (!(i + 1 === le || SPACE.test(raw[i + 1]))) continue;
+        if (!(i + 1 === le || SPACE.test(raw.charAt(i + 1)))) continue;
         if (tail(i)) continue;
         stop = i; end = i + 1;
         break;
@@ -484,26 +677,38 @@ function sentenceReader(raw) {
 
 /** Every passage that excepts (R14), one per sentence, in reading order: `{start, end,
  *  source, section, cites}`, `cites` the section numbers it names in the view's forms, and
- *  for an instrument its own `Section n` references to its own sections. */
+ *  for an instrument its own `Section n` references to its own sections.
+ *  @param {string} raw @param {ReadonlyArray<Section>} sections @param {string | null} form @param {DoctypeCtx} ctx
+ *  @param {Locate} locate @returns {Exception[]} */
 export function readExceptions(raw, sections, form, ctx, locate) {
   spend(raw.length);
   const forms = codeForms(ctx);
+  /** @type {Set<string>} */
   const own = new Set(form === "instrument" ? sections.filter((s) => s.path.length === 1).map((s) => s.number) : []);
+  /** @type {Exception[]} */
   const out = [];
-  const holderAt = holderOf(sections), sentenceOf = sentenceReader(raw), starts = new Set();
+  const holderAt = holderOf(sections), sentenceOf = sentenceReader(raw);
+  /** @type {Set<number>} */
+  const starts = new Set();
   EXCEPTS.lastIndex = 0;
   for (const m of raw.matchAll(EXCEPTS)) {
     const { start, end } = sentenceOf(m.index, m.index + m[0].length);
     if (starts.has(start)) continue;
     starts.add(start);
     const text = raw.slice(start, end);
+    /** @type {string[]} */
     const cites = [];
+    /** @type {Array<{at: number, n: string}>} */
     const hits = [];
     for (const f of forms) { f.cite.lastIndex = 0; for (const c of text.matchAll(f.cite)) hits.push({ at: c.index, n: c[0] }); }
-    if (own.size) for (const c of text.matchAll(/\bSections?[ \t]+(\d{1,3})\b/g)) if (own.has(c[1])) hits.push({ at: c.index, n: c[1] });
+    if (own.size) for (const c of text.matchAll(/\bSections?[ \t]+(\d{1,3})\b/g)) {
+      const n = c[1];   // group 1 always takes part in the match
+      if (n !== undefined && own.has(n)) hits.push({ at: c.index, n });
+    }
     hits.sort((a, b) => a.at - b.at);
     for (const h of hits) if (!cites.includes(h.n)) cites.push(h.n);
     const s = holderAt(start);
+    /** @type {Exception} */
     const e = { start, end, source: locate(start) || null, section: s ? s.path : null, cites };
     if (!s) e.why = unplacedWhy(sections);
     out.push(e);
@@ -525,29 +730,41 @@ const K = new Uint32Array([
   0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]);
 class Sha256 {
   constructor() {
+    /** @type {Uint32Array} */
     this.H = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+    /** @type {Uint32Array} */
     this.W = new Uint32Array(64);
+    /** @type {Uint8Array} */
     this.tail = new Uint8Array(64);
+    /** @type {number} */
     this.held = 0;
+    /** @type {number} */
     this.length = 0;
   }
+  /** @param {Uint8Array} b @param {number} o @returns {void} */
   block(b, o) {
     const { H, W } = this;
+    /** @param {number} x @param {number} n */
     const rotr = (x, n) => (x >>> n) | (x << (32 - n));
-    for (let i = 0; i < 16; i++) W[i] = (b[o + i * 4] << 24) | (b[o + i * 4 + 1] << 16) | (b[o + i * 4 + 2] << 8) | b[o + i * 4 + 3];
+    /* Every read below is inside its array (a block is 64 bytes from `o`; W and K hold 64, H 8), so no `?? 0` here
+       ever takes its fallback: it only tells the checker so. */
+    for (let i = 0; i < 16; i++) W[i] = ((b[o + i * 4] ?? 0) << 24) | ((b[o + i * 4 + 1] ?? 0) << 16) | ((b[o + i * 4 + 2] ?? 0) << 8) | (b[o + i * 4 + 3] ?? 0);
     for (let i = 16; i < 64; i++) {
-      const s0 = rotr(W[i - 15], 7) ^ rotr(W[i - 15], 18) ^ (W[i - 15] >>> 3);
-      const s1 = rotr(W[i - 2], 17) ^ rotr(W[i - 2], 19) ^ (W[i - 2] >>> 10);
-      W[i] = (W[i - 16] + s0 + W[i - 7] + s1) >>> 0;
+      const w15 = W[i - 15] ?? 0, w2 = W[i - 2] ?? 0;
+      const s0 = rotr(w15, 7) ^ rotr(w15, 18) ^ (w15 >>> 3);
+      const s1 = rotr(w2, 17) ^ rotr(w2, 19) ^ (w2 >>> 10);
+      W[i] = ((W[i - 16] ?? 0) + s0 + (W[i - 7] ?? 0) + s1) >>> 0;
     }
-    let [a, b2, c, d, e, f, g, h] = H;
+    let a = H[0] ?? 0, b2 = H[1] ?? 0, c = H[2] ?? 0, d = H[3] ?? 0, e = H[4] ?? 0, f = H[5] ?? 0, g = H[6] ?? 0, h = H[7] ?? 0;
     for (let i = 0; i < 64; i++) {
-      const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + W[i]) >>> 0;
+      const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + (K[i] ?? 0) + (W[i] ?? 0)) >>> 0;
       const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b2) ^ (a & c) ^ (b2 & c))) >>> 0;
       h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b2; b2 = a; a = (t1 + t2) >>> 0;
     }
-    H[0] += a; H[1] += b2; H[2] += c; H[3] += d; H[4] += e; H[5] += f; H[6] += g; H[7] += h;
+    H[0] = (H[0] ?? 0) + a; H[1] = (H[1] ?? 0) + b2; H[2] = (H[2] ?? 0) + c; H[3] = (H[3] ?? 0) + d;
+    H[4] = (H[4] ?? 0) + e; H[5] = (H[5] ?? 0) + f; H[6] = (H[6] ?? 0) + g; H[7] = (H[7] ?? 0) + h;
   }
+  /** @param {Uint8Array} bytes @returns {this} */
   update(bytes) {
     this.length += bytes.length;
     let o = 0;
@@ -564,6 +781,7 @@ class Sha256 {
     this.held = bytes.length - o;
     return this;
   }
+  /** @returns {string} */
   hex() {
     const rest = this.held;
     const pad = new Uint8Array(((rest + 9 + 63) >> 6) << 6);
@@ -577,6 +795,7 @@ class Sha256 {
   }
 }
 
+/** The SHA-256 of `String(str)`'s UTF-8 bytes, as hex. @param {unknown} str @returns {string} */
 export function sha256Hex(str) {
   return new Sha256().update(new TextEncoder().encode(String(str))).hex();
 }
@@ -585,7 +804,8 @@ const DIGEST_PIECE = 1 << 16;
 
 /** The SHA-256 of `raw.slice(start, end).replace(/\s+/g, " ").trim()`, read a piece at a time (R38): a section that runs
  *  over a large text is never copied whole, normalised and encoded. A piece is never cut between the two halves of a
- *  surrogate pair, and a white-space run across two pieces is one space, so the digest is the whole slice's. */
+ *  surrogate pair, and a white-space run across two pieces is one space, so the digest is the whole slice's.
+ *  @param {string} raw @param {number} start @param {number} end @param {number} [piece] @returns {string} */
 export function textDigest(raw, start, end, piece = DIGEST_PIECE) {
   const sha = new Sha256();
   const enc = new TextEncoder();

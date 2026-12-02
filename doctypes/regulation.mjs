@@ -58,6 +58,121 @@ import { event, worstSignificance, isMeaningful, bySeverity } from "../site-prof
 import { codeHeadingsIn, readSections, readDefinitions, readExceptions, textDigest } from "./sections.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
 import { scanFlatMany, mergedHits, rawMergedHits, referenceBook, counted, spend } from "./windows.mjs";
+/** @import { Doctype, DoctypeCtx, Entity, Locate } from "./index.mjs" */
+/** @import { ReferencesCut, ReferenceBook, Tagged } from "./windows.mjs" */
+/** @import { Section, Definition, Exception } from "./sections.mjs" */
+
+/**
+ * What `detect` answers: whether this is an instrument or a code section, how surely (docprofile's `CONFIDENCE`), and
+ * the signals that said so (absent on no match).
+ * @typedef {Object} RegulationDetection
+ * @property {boolean} match
+ * @property {string} confidence
+ * @property {string[]} [signals]
+ */
+/**
+ * An instrument this one acts on or cites: its kind (`ordinance`, `resolution`, ...) and its number as its form gives it.
+ * @typedef {Object} InstrumentFacts
+ * @property {string} instrument
+ * @property {string} number
+ */
+/**
+ * A code section this one acts on or cites: the code's key and the section's number.
+ * @typedef {Object} CodeSectionFacts
+ * @property {string} code
+ * @property {string} section
+ */
+/**
+ * The facts of a regulation's entity: an instrument's or a code section's.
+ * @typedef {InstrumentFacts | CodeSectionFacts} RegulationFacts
+ */
+/**
+ * How many of each structure reading were read, and how many could not be placed in a section (R19).
+ * @typedef {Object} RegulationCounts
+ * @property {number} sections
+ * @property {number} definitions
+ * @property {number} exceptions
+ * @property {number} definitions_unplaced
+ * @property {number} exceptions_unplaced
+ */
+/**
+ * The structure readings of an instrument or a code section (R9-R14, R19): its sections (or none and why), each
+ * section's text digest by its path joined with `/`, its definitions and exceptions, and their counts.
+ * @typedef {Object} RegulationStructure
+ * @property {Section[]} sections
+ * @property {string | null} sections_why
+ * @property {{[path: string]: string}} section_digests
+ * @property {Definition[]} definitions
+ * @property {Exception[]} exceptions
+ * @property {RegulationCounts} counts
+ */
+/**
+ * What `parse` reads: the references it names (`entities`, with what a cut adds, R40), the form of law (`instrument`,
+ * `code` or null, and why), the structure readings, the instrument's kind, own number (or null and why), title and
+ * number of recitals, the other types it also satisfies, and when it was read.
+ * @typedef {ReferencesCut & RegulationStructure & {
+ *   entities: Entity<RegulationFacts>[],
+ *   form: string | null,
+ *   form_why: string | null,
+ *   instrument: string | null,
+ *   number: string | null,
+ *   number_why: string | null,
+ *   title: string | null,
+ *   recitals: number,
+ *   also_satisfies: string[],
+ *   at: string | null,
+ * }} RegulationReading
+ */
+/**
+ * An event `assess` emits, as site-profiles' `event()` builds it: the catalogue's type and significance, then the detail.
+ * @typedef {Object} RegulationEvent
+ * @property {string} type
+ * @property {string} significance
+ * @property {string} [key]
+ * @property {string} [label]
+ * @property {string[]} [section]
+ * @property {string[]} [moved]
+ * @property {string | number | null} [was]
+ * @property {string | number | null} [now]
+ * @property {string} [why]
+ */
+/**
+ * What was verified unchanged between two readings (R16): the references now named, how many of them were named before,
+ * and which of the instrument's own facts agree.
+ * @typedef {Object} RegulationConfirmed
+ * @property {number} entries
+ * @property {number} intact
+ * @property {string[]} facts
+ */
+/**
+ * What `assess` answers for two readings of one address.
+ * @typedef {Object} RegulationAssessment
+ * @property {boolean | null} meaningful
+ * @property {string | null} significance
+ * @property {RegulationEvent[]} events
+ * @property {RegulationConfirmed | null} confirmed
+ * @property {boolean} sections_compared
+ * @property {string | null} sections_why
+ * @property {string} why
+ */
+/**
+ * What an instrument caption's pattern carries (docprofile's `enactmentPatterns`): the instrument's kind and the forms
+ * its number is read by.
+ * @typedef {Object} EnactmentTag
+ * @property {string} kind
+ * @property {object[]} forms
+ */
+/**
+ * The instrument's own caption: its kind, its number (null when blank), and the flattened text after it.
+ * @typedef {Object} Caption
+ * @property {string} kind
+ * @property {string | null} number
+ * @property {string} after
+ */
+/**
+ * The instrument facts `assess` compares by name.
+ * @typedef {"instrument" | "number" | "title"} OwnFact
+ */
 
 /* THE OPERATIVE VOICE — a body enacting, in the forms the measured instruments use plus
    the general shapes. It is the language of enactment, the same in every jurisdiction
@@ -73,6 +188,7 @@ const RECITAL = /\bWHEREAS\b/gi;
    their number forms are the view's `spaces.enactment`, and any series marker after the
    number (`C.M.S.` in the measured instance) its `enactment_markers`. The number may be
    blank on a proposed instrument, which document A shows. */
+/** @param {DoctypeCtx} ctx @returns {Tagged<EnactmentTag>[]} */
 const regCaptions = (ctx) => enactmentPatterns(ctx, { blankNumber: true });
 /* Codification: the language by which an instrument changes a code. The verbs and a
    code's generic name are the language's; which codes exist is the view's `codes`. */
@@ -81,7 +197,8 @@ const CODIFYING = /\b(?:is\s+hereby\s+(?:amended|added|repealed|deleted)|hereby\
 /* The enacting BODY, immediately above its own caption. The words that name a body
    are the view's `bodies` (N3); the measured instruments open `<CITY> CITY COUNCIL` /
    `RESOLUTION NO. ____ C.M.S.`, a body named on its own just above. */
-const regBodyEnds = (ctx) => vocabPatterns(ctx, "bodies", (re) => `(?:${re})[^A-Za-z0-9]{0,40}$`);
+/** @param {DoctypeCtx} ctx @returns {RegExp[]} */
+const regBodyEnds = (ctx) => vocabPatterns(ctx, "bodies", /** @param {string} re */ (re) => `(?:${re})[^A-Za-z0-9]{0,40}$`);
 
 /** WHICH caption is the instrument's OWN, as opposed to one it merely cites.
  *
@@ -113,17 +230,23 @@ const regBodyEnds = (ctx) => vocabPatterns(ctx, "bodies", (re) => `(?:${re})[^A-
  *  extraction — document B's opens `R ESOLUTION N O .` after a drop cap, which no
  *  caption pattern matches — gets a null number with its reason stated, never the
  *  nearest number in the text. That is the direction this reader has already been
- *  wrong in twice. */
+ *  wrong in twice.
+ *
+ *  @param {string} text @param {Tagged<EnactmentTag>[]} captions @param {RegExp[]} bodies @param {number} [afterChars]
+ *  @returns {Caption | null} */
 function ownCaption(text, captions, bodies, afterChars = 0) {
   /* R37: the captions are met in the flattened text a window at a time (./windows.mjs), in the order and with the
      overlap rule `allMatches` gives them over all of it; `after` is the flattened text that follows the caption found. */
+  /** @type {Caption | null} */
   let found = null;
   mergedHits(text, captions, ({ m, tag }, abs, w) => {
+    const mi = m.index;
+    if (mi === undefined) return false;   // never: a match found by a scan carries its index
     /* Tested as printed and in capitals: a caption's body is set in capitals, and a
        profile may write a body's name in either case. */
-    const before = w.buf.slice(Math.max(0, m.index - 120), m.index);
+    const before = w.buf.slice(Math.max(0, mi - 120), mi);
     if (!(anyMatch(bodies, before) || anyMatch(bodies, before.toUpperCase()))) return false;
-    const at = m.index + m[0].length;
+    const at = mi + m[0].length;
     found = { kind: tag.kind, number: enactmentNumber(tag.forms, m.groups && m.groups.num),
               after: afterChars ? w.buf.slice(at, at + afterChars) : "" };
     return true;
@@ -133,6 +256,7 @@ function ownCaption(text, captions, bodies, afterChars = 0) {
 
 /** How many matches of a global pattern the text holds. The patterns it is used for bridge words with `\s` only, so the
  *  count is the same over the text as it stands as over its flattened form (R37: no flattened copy). */
+/** @param {string} text @param {RegExp} re @returns {number} */
 function countIn(text, re) {
   spend(text.length);
   const g = new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g");
@@ -144,9 +268,13 @@ function countIn(text, re) {
 /** What was verified unchanged between two readings of an instrument, or null when
  *  nothing was (R16): the references still named, and the instrument's own facts that
  *  were read on both sides and agree. */
+/** @param {RegulationReading} a @param {RegulationReading} b @returns {RegulationConfirmed | null} */
 function regConfirmed(a, b) {
   const intact = (a.entities || []).filter((e) => (b.entities || []).some((x) => x.key === e.key)).length;
-  const facts = ["instrument", "number", "title"].filter((k) => a[k] && String(a[k]) === String(b[k] || ""));
+  /** @type {OwnFact[]} */
+  const own = ["instrument", "number", "title"];
+  /** @type {string[]} */
+  const facts = own.filter((k) => a[k] && String(a[k]) === String(b[k] || ""));
   if (!intact && !facts.length) return null;
   return { entries: (b.entities || []).length, intact, facts };
 }
@@ -155,16 +283,25 @@ function regConfirmed(a, b) {
  *  definitions or exceptions differ, and a section read on one side only, each an
  *  `instrument_changed` naming its path. With no section read on either side nothing is
  *  said about sections, and why (R23, R24). */
+/** @param {RegulationReading} a @param {RegulationReading} b
+ *  @returns {{compared: boolean, events: RegulationEvent[], why: string | null}} */
 function sectionChanges(a, b) {
   const sa = Array.isArray(a.sections) ? a.sections : [], sb = Array.isArray(b.sections) ? b.sections : [];
   if (!sa.length && !sb.length)
     return { compared: false, events: [],
              why: localize("doctypes.regulation.sections_none_read", "no section was read from either reading, so nothing is said about sections: {why}", { why: String(b.sections_why || a.sections_why || "neither reading carries sections") }) };
+  /** @param {Section} s */
   const key = (s) => s.path.join("/");
-  const ma = new Map(sa.map((s) => [key(s), s])), mb = new Map(sb.map((s) => [key(s), s]));
+  /** @param {Section} s @returns {[string, Section]} */
+  const keyed = (s) => [key(s), s];
+  const ma = new Map(sa.map(keyed)), mb = new Map(sb.map(keyed));
+  /** @template {{section: string[] | null}} X @param {X[] | undefined} list @param {string} k @returns {X[]} */
   const inSec = (list, k) => (Array.isArray(list) ? list : []).filter((x) => x.section && x.section.join("/") === k);
+  /** @param {RegulationReading} x @param {string} k */
   const defsOf = (x, k) => inSec(x.definitions, k).map((d) => d.term).join("\u0000");
+  /** @param {RegulationReading} x @param {string} k @param {string} [raw] */
   const excOf = (x, k, raw) => inSec(x.exceptions, k).map((e) => `${e.end - e.start}:${(e.cites || []).join(",")}`).join("|");
+  /** @type {RegulationEvent[]} */
   const events = [];
   for (const [k, was] of ma) {
     const now = mb.get(k);
@@ -173,6 +310,7 @@ function sectionChanges(a, b) {
         why: localize("doctypes.regulation.section_gone", "section {number} was read before and is not read now", { number: String(was.number) }) }));
       continue;
     }
+    /** @type {string[]} */
     const moved = [];
     if (String(was.heading || "") !== String(now.heading || "")) moved.push("heading");
     if (((a.section_digests || {})[k] || null) !== ((b.section_digests || {})[k] || null)) moved.push("text");
@@ -191,13 +329,17 @@ function sectionChanges(a, b) {
 }
 
 /** The code headings in a text (R9). */
+/** @param {DoctypeCtx} ctx @param {string} text */
 const codeHeads = (ctx, text) => codeHeadingsIn(text, ctx);
 
 /** The structure readings of an instrument or a code section (R9–R14, R19). */
+/** @param {DoctypeCtx} ctx @param {string} raw @param {string | null} form @param {Locate} locate
+ *  @returns {RegulationStructure} */
 function structure(ctx, raw, form, locate) {
   const { sections, sections_why } = readSections(raw, form, ctx, locate);
   const definitions = readDefinitions(raw, sections, locate);
   const exceptions = readExceptions(raw, sections, form, ctx, locate);
+  /** @type {{[path: string]: string}} */
   const digests = {};
   for (const s of sections) digests[s.path.join("/")] = textDigest(raw, s.start, s.end);
   return {
@@ -208,7 +350,8 @@ function structure(ctx, raw, form, locate) {
   };
 }
 
-export default counted({
+/** @type {Doctype<RegulationDetection, RegulationReading, RegulationAssessment>} */
+const TYPE = {
   key: "regulation",
   label: "an ordinance or resolution",
   version: 1,
@@ -225,6 +368,7 @@ export default counted({
    *  no enacting formula at all. */
   detect(ctx) {
     const t = String(ctx.text || "");
+    /** @type {string[]} */
     const signals = [];
 
     /* R37: one pass over the flattened text, a window at a time; the counts are the whole text's. */
@@ -301,9 +445,11 @@ export default counted({
        the text immediately following: document A interposes `INTRODUCED BY
        COUNCILMEMBER [IF APPLICABLE]` between its caption and its title, and a rule
        that demanded adjacency returned null on the one document it was written from. */
+    /** @type {string | null} */
     let title = null;
     if (cap) {
       const after = cap.after;
+      /** @type {RegExp[]} */
       const blanks = vocabPatterns(ctx, "template_blanks", null, "g");
       for (const s of after.split(/(?<=\.)\s+/)) {
         const t = s.trim();
@@ -330,6 +476,7 @@ export default counted({
 
     /* D-454: a repeat is ANOTHER OCCURRENCE of the one reference (`readAgain`), never dropped; R40: up to the bounds
        ./windows.mjs `referenceBook` states, past which the answer says what it did not keep. */
+    /** @type {ReferenceBook<RegulationFacts>} */
     const book = referenceBook(locate);
     const { entities, take } = book;
     /* The instruments this one acts on or cites. Its OWN number, when it has one, is a
@@ -345,12 +492,20 @@ export default counted({
       if (!n) return;
       const key = `${tag.kind}:${n}`;
       if (key === ownKey) return;
+      const at = m.index;
+      if (at === undefined) return;   // never: a match found by a scan carries its index
       take(key, "instrument", `${tag.kind[0].toUpperCase()}${tag.kind.slice(1)} No. ${n}`,
-           { instrument: tag.kind, number: n }, m.index);
+           { instrument: tag.kind, number: n }, at);
     });
-    rawMergedHits(raw, codePatterns(ctx), ({ m, tag }) => {
-      take(`${tag.key}:${m.groups.sec}`, "code_section", `${tag.label} ${m.groups.sec}`,
-           { code: tag.key, section: m.groups.sec }, m.index);
+    /** @type {Tagged<{key: string, label: string}>[]} */
+    const codes = codePatterns(ctx);
+    rawMergedHits(raw, codes, ({ m, tag }) => {
+      const g = m.groups, at = m.index;
+      if (g === undefined || at === undefined) return;   // never: a code's pattern names `sec`, and a scan's match its index
+      const sec = g.sec;
+      if (sec === undefined) return;   // never: `sec` always takes part in the match
+      take(`${tag.key}:${sec}`, "code_section", `${tag.label} ${sec}`,
+           { code: tag.key, section: sec }, at);
     });
 
     /* T33-13 (R9): WHICH FORM OF LAW this is. An instrument enacts (its operative voice, or
@@ -366,7 +521,9 @@ export default counted({
       form,
       form_why: form ? null
         : localize("doctypes.regulation.no_form", "this text carries no enacting formula, no instrument caption under a body, and no section heading of a code the active jurisdiction profiles name, so it is read as neither an instrument nor a code section"),
-      ...st,
+      /* `structure`'s members, in its order. */
+      sections: st.sections, sections_why: st.sections_why, section_digests: st.section_digests,
+      definitions: st.definitions, exceptions: st.exceptions, counts: st.counts,
       instrument,
       /* Null means THIS INSTRUMENT CARRIES NO NUMBER — document A's caption is
          `ORDINANCE NO. ________ C.M.S.`, a proposed instrument awaiting one. It does
@@ -386,18 +543,22 @@ export default counted({
   assess(a, b) {
     /* Nothing read on EITHER side is a failed reader (R16, R33), never an instrument
        that lost its text. */
+    /** @param {RegulationReading} x */
     const readNothing = (x) => !x.instrument && !(x.entities || []).length && !(x.sections || []).length;
     if (readNothing(a) || readNothing(b))
       return { meaningful: null, significance: null, events: [], confirmed: null,
                sections_compared: false, sections_why: localize("doctypes.regulation.one_side_unread", "nothing was read from one of the readings, so nothing is said about its sections"),
                why: localize("doctypes.regulation.unread_either", "nothing could be read from this instrument this time, so nothing is claimed about it either way") };
 
+    /** @type {RegulationEvent[]} */
     const events = [];
     /* AN INSTRUMENT'S OWN TEXT MOVING AT THE SAME ADDRESS IS THE SERIOUS ONE. This is
        the class of change the record exists to be able to prove: what a body enacted
        is not supposed to change afterwards, and a member who cited the title or the
        number of an instrument cited something fixed. */
-    for (const k of ["instrument", "number", "title"])
+    /** @type {OwnFact[]} */
+    const own = ["instrument", "number", "title"];
+    for (const k of own)
       if (String(a[k] || "") !== String(b[k] || ""))
         events.push(event("instrument_changed", { key: k, was: a[k] || null, now: b[k] || null,
           why: localize("doctypes.regulation.instrument_changed", "this instrument's {field} is not what it was at this address", { field: k }) }));
@@ -411,6 +572,7 @@ export default counted({
     const sec = sectionChanges(a, b);
     for (const e of sec.events) events.push(e);
 
+    /** @type {{gone: Entity<RegulationFacts>[], appeared: Entity<RegulationFacts>[]}} */
     const d = diffEntities(a.entities || [], b.entities || []);
     for (const e of d.gone)
       events.push(event("item_pulled", { key: e.key, label: e.label,
@@ -429,4 +591,5 @@ export default counted({
         : localize("doctypes.regulation.unchanged", "this instrument says what it said, and acts on the same things"),
     };
   },
-});
+};
+export default counted(TYPE);
