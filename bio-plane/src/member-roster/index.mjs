@@ -615,7 +615,7 @@ export class Members {
   /**
    * One store's members (R74). `membersOf(ctx)` makes the one instance per storage.
    * @param {Object} [deps]
-   * @param {Sql} [deps.sql] the store's SQL door; required in use, a store without one answers nothing
+   * @param {Sql | null} [deps.sql] the store's SQL door; required in use, a store without one (null or absent) answers nothing
    * @param {unknown} [deps.now] a clock, a function answering milliseconds; anything else is no clock (R82)
    */
   constructor({ sql, now = null } = {}) {
@@ -3102,13 +3102,58 @@ export function membersOf(ctx) {
  * @property {() => {since: string | null}} lookedsince `lookedSince`
  * @property {() => {since: string | null}} lookedat `lookedAt`
  */
+/**
+ * @typedef {Object} MembersShape what `membersOps` reads of the instance it is handed (R74): the store's environment, which
+ *   it writes, and each member method its ops call, as `Members` states them. `Members` offers it, and so does any class that
+ *   offers the same members, as `membership`'s `Membership` does by its delegates.
+ * @property {Object<string, unknown> | null} env the store's environment, the clock's second source (R82); `membersOps` sets it
+ * @property {(args?: {memberId?: unknown, cover?: unknown, role?: unknown, capabilities?: unknown, expertise?: unknown, expiresInDays?: unknown, by?: unknown} & Object<string, unknown>) => Promise<NotAnAdmin | Refusal | ({ok: true, memberId: unknown, invite: string, expires: string, role: "admin" | "member", capabilities: unknown[], invited_by: string} & Object<string, unknown>)>} memberAdd as `Members` answers it
+ * @property {(args?: {invite?: unknown, handle?: unknown, password?: unknown} & Object<string, unknown>) => Promise<Refusal | ({ok: true, memberId: unknown, handle: string, courtStatement?: string} & Object<string, unknown>)>} enroll as `Members` answers it
+ * @property {(args?: {invite?: unknown, handle?: unknown, viewer?: unknown}) => Promise<HandleChecked | Refusal>} handleCheck as `Members` answers it
+ * @property {(args?: unknown) => Refusal} handleChange as `Members` answers it
+ * @property {(args?: unknown) => Refusal | ({ok: true, handle: string} & Object<string, unknown>)} founderHandleSet as `Members` answers it
+ * @property {(args?: {invite?: unknown}) => Promise<Refusal | ({ok: true, cover: unknown, role: unknown, capabilities: unknown[], expertise: ExpertiseEntry[]} & Object<string, unknown>)>} inviteLook as `Members` answers it
+ * @property {(args?: {administer?: unknown, viewer?: unknown}) => {members: RosterRow[]}} memberList as `Members` answers it
+ * @property {(args?: {memberId?: unknown, status?: unknown, by?: unknown}) => NotAnAdmin | NoSuchMember | Refusal | ({ok: true, memberId: unknown, status: unknown, by: string, demoted?: true, detail?: string} & Object<string, unknown>)} memberSet as `Members` answers it
+ * @property {(args?: {memberId?: unknown, capabilities?: unknown, by?: unknown}) => NotAnAdmin | NoSuchMember | Refusal | ({ok: true, memberId: unknown, capabilities: unknown[], by: unknown} & Object<string, unknown>)} memberCaps as `Members` answers it
+ * @property {(args?: {memberId?: unknown, by?: unknown}) => Promise<NotAnAdmin | NoSuchMember | Refusal | ({ok: true, memberId: unknown, invite: string, expires: string, endorsedBy: string[]} & Object<string, unknown>)>} adminEndorse as `Members` answers it
+ * @property {(args?: {memberId?: unknown, by?: unknown, reason?: unknown}) => NotAnAdmin | NoSuchMember | Refusal | (AdminMath & ({ok: true, memberId: unknown, removed: true, deciders: unknown[], reasons: unknown[], alsoDo: string} & Object<string, unknown>))} adminRemove as `Members` answers it
+ * @property {() => ({ok: true, table: AdminMath[], live: AdminMath} & Object<string, unknown>)} adminArithmetic as `Members` answers it
+ * @property {(args?: unknown) => NotAnAdmin | {ok: true, removals: RemovalOpen[]}} adminRemovalsOpen as `Members` answers it
+ * @property {(args?: {memberId?: unknown, label?: unknown}) => NoSuchMember | Refusal | ({ok: true, memberId: unknown, label: string, state: "declared", confirmed: false, detail: string} & Object<string, unknown>)} expertiseDeclare as `Members` answers it
+ * @property {(args?: {memberId?: unknown, label?: unknown, by?: unknown, withdraw?: unknown}) => NotAnAdmin | NoSuchMember | Refusal | ({ok: true, memberId: unknown, label: string, state: "confirmed" | "withdrawn", confirmed: boolean, by: unknown} & Object<string, unknown>)} expertiseConfirm as `Members` answers it
+ * @property {(args?: {memberId?: unknown, label?: unknown, reason?: unknown, by?: unknown}) => NotAnAdmin | NoSuchMember | Refusal | ({ok: true, memberId: unknown, label: string, state: "withdrawn", confirmed: false, by: unknown, reason: string} & Object<string, unknown>)} expertiseWithdraw as `Members` answers it
+ * @property {(args?: {memberId?: unknown}) => ExpertiseList} expertiseList as `Members` answers it
+ * @property {(args?: {by?: unknown}) => Refusal | NotAnAdmin | ({ok: true, memberId: unknown, role: "member", administrators: number, detail: string} & Object<string, unknown>)} adminResign as `Members` answers it
+ * @property {(args?: {holders?: unknown, note?: unknown, by?: unknown}) => NotAnAdmin | Refusal | ({ok: true} & HostingRecord & Object<string, unknown>)} hostingAccessSet as `Members` answers it
+ * @property {(args?: {limit?: unknown}) => HostingAccess} hostingAccess as `Members` answers it
+ * @property {(args?: {memberId?: unknown, published?: unknown, by?: unknown}) => NoSuchMember | Refusal | ({ok: true, memberId: unknown, published: boolean, by: unknown} & Object<string, unknown>)} memberPairingSet as `Members` answers it
+ * @property {(args?: {viewer?: unknown, administer?: unknown, limit?: unknown}) => Pairings} memberPairings as `Members` answers it
+ * @property {(args?: {memberId?: unknown, by?: unknown}) => NotAnAdmin | NoSuchMember | Refusal | ({ok: true, memberId: unknown, status: "revoked", invitation: "withdrawn", by: unknown, at: string} & Object<string, unknown>)} inviteWithdraw as `Members` answers it
+ * @property {(args?: {capabilities?: unknown, dailyCap?: unknown, expiresInDays?: unknown, by?: unknown}) => NotAnAdmin | Refusal | ({ok: true, keyId: string, key: string, capabilities: unknown[], dailyCap: unknown, expiresInDays: unknown, warning: string} & Object<string, unknown>)} websiteKeyCreate as `Members` answers it
+ * @property {(args?: {capabilities?: unknown, dailyCap?: unknown, expiresInDays?: unknown, by?: unknown}) => NotAnAdmin | Refusal | ({ok: true, keyId: unknown, capabilities: unknown[], dailyCap: unknown, expiresInDays: unknown, by: unknown, at: string} & Object<string, unknown>)} websiteKeySet as `Members` answers it
+ * @property {(args?: {by?: unknown}) => NotAnAdmin | Refusal | ({ok: true, keyId: unknown, revoked: true, by: unknown, at: string} & Object<string, unknown>)} websiteKeyRevoke as `Members` answers it
+ * @property {(args?: {key?: unknown, cover?: unknown, approvedBy?: unknown}) => Promise<Refusal | ({ok: true, invite: string, expires: string} & Object<string, unknown>)>} websiteInvite as `Members` answers it
+ * @property {(args?: {capabilities?: unknown, dailyCap?: unknown, expiresInDays?: unknown, by?: unknown}) => NotAnAdmin | Refusal | ({ok: true, linkId: string, link: string, capabilities: unknown[], dailyCap: unknown, expiresInDays: unknown, warning: string} & Object<string, unknown>)} joinLinkEnable as `Members` answers it
+ * @property {(args?: {capabilities?: unknown, dailyCap?: unknown, expiresInDays?: unknown, by?: unknown}) => NotAnAdmin | Refusal | ({ok: true, linkId: unknown, capabilities: unknown[], dailyCap: unknown, expiresInDays: unknown, by: unknown, at: string} & Object<string, unknown>)} joinLinkSet as `Members` answers it
+ * @property {(args?: {by?: unknown}) => NotAnAdmin | Refusal | ({ok: true, linkId: string, link: string, replaced: unknown, capabilities: unknown[], dailyCap: unknown, expiresInDays: unknown, by: unknown, at: string} & Object<string, unknown>)} joinLinkReplace as `Members` answers it
+ * @property {(args?: {by?: unknown}) => NotAnAdmin | Refusal | ({ok: true, linkId: unknown, off: true, by: unknown, at: string} & Object<string, unknown>)} joinLinkOff as `Members` answers it
+ * @property {(args?: {link?: unknown, cover?: unknown} & Object<string, unknown>) => Promise<Refusal | ({ok: true, invite: string, expires: string} & Object<string, unknown>)>} joinLinkInvite as `Members` answers it
+ * @property {(args?: unknown) => NotAnAdmin | {ok: true, websiteKey: DoorView, joinLink: DoorView}} joinDoors as `Members` answers it
+ * @property {(args?: {choice?: unknown, by?: unknown}) => NotAnAdmin | Refusal | {ok: true, choice: "tell" | "dont", by: unknown, at: string}} courtNoticeSet as `Members` answers it
+ * @property {() => {choice: string | null, history: {choice: string, by: string, at: string}[]}} courtNotice as `Members` answers it
+ * @property {(args?: {kinds?: unknown, otherKind?: unknown, focus?: unknown, purpose?: unknown, visibility?: unknown, by?: unknown}) => NotAnAdmin | Refusal | {ok: true, kinds: string[], otherKind: string | null, focus: string | null, purpose: string | null, visibility: "members" | "public", by: unknown, at: string}} groupDescriptionSet as `Members` answers it
+ * @property {(args?: {viewer?: unknown}) => {description: GroupDescription | {kinds: string[], otherKind: string | null, focus: string | null, purpose: string | null} | null, history?: GroupDescription[]}} groupDescription as `Members` answers it
+ * @property {(args?: unknown) => {since: string | null}} lookedSince as `Members` answers it
+ * @property {(args?: unknown) => {since: string | null}} lookedAt as `Members` answers it
+ */
 /* The ops this module answers, as entries of the plane's op map (`membership` spreads them in, R74). `url` is the request
    URL, whose query carries the control plane's stamps (`by`, `viewer`, `administer`); `body` the parsed body; `env` the
    host's environment. Each stamp is read from the query AFTER the body is spread, so a caller's own copy never wins
    (D-136). `memberlist` is given no `projectsOf` here (R71): `membership`'s own `memberlist` replaces it with its own. */
 /**
  * R74: the member ops, each a function answering the service's own answer, keyed by the op's door name.
- * @param {Members} m
+ * @param {MembersShape} m the instance whose member methods the ops call: a `Members`, or any that offers the same
  * @param {URL} url the request URL; its query carries the stamps `by`, `viewer`, `administer`, and `limit`, `memberId`
  * @param {unknown} body the parsed body
  * @param {unknown} env the host's environment; an object is kept as `m.env`, the clock's second source (R82)
