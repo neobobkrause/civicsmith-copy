@@ -114,8 +114,9 @@ function f(check, severity, message, repairs, code) {
  * @property {string} body
  */
 
-/* A registered grammar's arm (record-core R67): it adds its findings to the list it is handed, at once or later. */
-/** @typedef {(ctx: BundleContext, findings: Finding[]) => void|Promise<void>} BundleArm */
+/* A registered grammar's arm (record-core R67): it adds its findings to the list it is handed, at once or later.
+   checkBundle awaits its answer and discards it, so any answer is accepted. */
+/** @typedef {(ctx: BundleContext, findings: Finding[]) => unknown} BundleArm */
 
 /* One registered grammar (R39, record-core R67): its module, the C-ids it claims, and its arm. */
 /**
