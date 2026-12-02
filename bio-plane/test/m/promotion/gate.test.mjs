@@ -5,30 +5,53 @@ import { createHash } from "node:crypto";
 import { runGate, runCaseGate, CATALOG_VERSION, GATE_VERSION, ROW_CENSUS } from "../../../src/promotion/index.mjs";
 import { checkBundle, parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { doc, T0, makePromotion } from "./fixtures.mjs";
+/** @import { CapturePart, CaptureProbe, CaseCatalogue, CaseFinding, CaseGateArgs, CaseGateContext, GateArgs, GateGrammar, GateVerdict, RegisterRow } from '../../../src/gate.mjs' */
+
+/**
+ * What a test changes of `base`'s gate arguments.
+ * @typedef {Object} GateOver
+ * @property {Record<string, unknown> | null} [image]
+ * @property {unknown} [releaseRegistry]
+ * @property {unknown} [publishedRegistry]
+ * @property {unknown} [publishedCaseRegistry]
+ * @property {unknown} [earnedRegistry]
+ * @property {ReadonlySet<string>} [knownIds]
+ * @property {(captureSha: string) => Promise<CaptureProbe>} [hasCapture]
+ * @property {RegisterRow[]} [registers]
+ * @property {GateGrammar[]} [grammars]
+ */
 
 const ID = "INFO-2026-0001-report";
+/** @param {string | Uint8Array} b @returns {string} */
 const hex = (b) => createHash("sha256").update(b).digest("hex");
+/** @param {Record<string, unknown>} [over] @returns {string} */
 const md = (over = {}) => doc({ id: ID, object_type: "information", schema: "information@1", title: "A report",
   current_state: "collected", prior_state: null, created: T0, last_updated: T0, group: "test-group", ...over });
+/** @param {Record<string, unknown>} image @param {GateOver} [over] @returns {GateArgs} */
 const base = (image, over = {}) => ({ bundleId: ID, image, knownIds: new Set([ID]), hasCapture: async () => ({ present: true }),
   registers: [], releaseRegistry: null, publishedRegistry: null, publishedCaseRegistry: null, earnedRegistry: null, ...over });
 
 /* What record-grammar's checkBundle says about the same image, as R27 defines the inputs (no grammars passed). */
+/** @param {Record<string, unknown>} image @param {ReadonlySet<string>} [knownIds] */
 async function catalogue(image, knownIds = new Set([ID])) {
-  const files = new Map(), elided = new Set();
+  /** @type {Map<string, string | Uint8Array>} */
+  const files = new Map([]);
+  /** @type {Set<string>} */
+  const elided = new Set();
   for (const [p, v] of Object.entries(image)) {
     if (typeof v === "string") files.set(p, v);
     else elided.add(p);
   }
   const { findings } = await checkBundle({ folderName: ID, files, elidedPaths: elided,
-    sha256: async (v) => hex(typeof v === "string" ? Buffer.from(v, "utf8") : Buffer.from(v)),
-    sha512: async (b) => new Uint8Array(createHash("sha512").update(b).digest()),
-    resolveTarget: (id) => knownIds.has(id), releaseRegistry: null, publishedRegistry: null,
+    sha256: async (/** @type {string | Uint8Array} */ v) => hex(typeof v === "string" ? Buffer.from(v, "utf8") : Buffer.from(v)),
+    sha512: async (/** @type {string | Uint8Array} */ b) => new Uint8Array(createHash("sha512").update(b).digest()),
+    resolveTarget: (/** @type {string} */ id) => knownIds.has(id), releaseRegistry: null, publishedRegistry: null,
     publishedCaseRegistry: null, earnedRegistry: null });
   return findings;
 }
 
 test("R27: runGate runs checkBundle over the image: text entries are files, blob references are elided and never read, knownIds resolves references", async () => {
+  /** @type {Record<string, unknown>[]} */
   const images = [
     { "bundle.md": md() },
     { "bundle.md": md({ id: "INFO-2026-0009-other" }) },
@@ -46,6 +69,7 @@ test("R27: runGate runs checkBundle over the image: text entries are files, blob
   const r = await runGate(base({ "bundle.md": md(), "data/cap.pdf": blobProbe }));
   assert.equal(typeof r.ok, "boolean");
   /* knownIds answers whether a reference resolves, exactly as the catalogue is asked it. */
+  /** @type {Record<string, unknown>} */
   const ref = { "bundle.md": md().replace("group: test-group", "group: test-group\nreferences:\n  - target: INFO-2026-0002-other\n    rel: cites\n    status: confirmed") };
   for (const known of [new Set([ID]), new Set([ID, "INFO-2026-0002-other"])]) {
     const want = (await catalogue(ref, known)).filter((f) => f.severity === "error").map((f) => [f.check, f.message]);
@@ -57,15 +81,21 @@ test("R27: runGate runs checkBundle over the image: text entries are files, blob
 });
 
 test("R28: every registered capture must be present: missing, wrong size, parts missing or unverified are refused by name; a rejected probe rejects", async () => {
+  /** @type {Record<string, unknown>} */
   const image = { "bundle.md": md() };
+  /** @type {RegisterRow[]} */
   const reg = [{ path: "data/cap.pdf", capture_sha: "c".repeat(64), bytes: 10 }];
+  /** @param {CaptureProbe} probe */
   const run = (probe) => runGate(base(image, { registers: reg, hasCapture: async () => probe }));
+  /** @param {CaptureProbe} probe */
   const codes = async (probe) => (await run(probe)).findings.map((f) => f.check).filter((c) => c.startsWith("PLANE_"));
   assert.deepEqual(await codes({ present: true, bytes: 10 }), []);
   assert.deepEqual(await codes({ present: false }), ["PLANE_MISSING_BYTES"]);
   assert.deepEqual(await codes({ present: true, bytes: 11 }), ["PLANE_SIZE"]);
   assert.deepEqual(await codes({ present: false, heldInParts: true }), ["PLANE_HELD_IN_PARTS"]);
+  /** @param {string} file @param {number} bytes @returns {CapturePart} */
   const part = (file, bytes) => ({ file, sha256: hex(file), bytes });
+  /** @type {[CapturePart, CapturePart]} */
   const named = [part("p1", 4), part("p2", 6)];
   assert.deepEqual(await codes({ present: false, parts: { named, missing: [], disagree: [], unverified: [] } }), []);
   assert.deepEqual(await codes({ present: false, parts: { named, missing: [named[1]], disagree: [], unverified: [] } }), ["PLANE_PART_MISSING"]);
@@ -74,7 +104,7 @@ test("R28: every registered capture must be present: missing, wrong size, parts 
   assert.deepEqual(await codes({ present: false, parts: { named: [part("p1", 4)], missing: [], disagree: [], unverified: [] } }), ["PLANE_PART_UNVERIFIED"]);
   assert.deepEqual(await codes({ present: false, parts: { named, missing: [], disagree: [], unverified: [], why: "no bucket" } }), ["PLANE_PART_UNVERIFIED"]);
   const missing = (await run({ present: false, parts: { named, missing: [named[1]], disagree: [], unverified: [] } })).findings.find((f) => f.check === "PLANE_PART_MISSING");
-  assert.deepEqual(missing.where.missing_parts, [named[1]]);
+  assert.deepEqual(missing?.where?.missing_parts, [named[1]]);
   await assert.rejects(runGate(base(image, { registers: reg, hasCapture: async () => { throw new Error("probe failed"); } })));
 });
 
@@ -82,8 +112,10 @@ test("R28 (K5130): a register row whose path in the image holds bytes hashing to
   const text = "an observation the member testified, with é";
   const path = `snapshots/observation-${hex(text).slice(0, 16)}.txt`;
   const bytes = Buffer.byteLength(text, "utf8");
+  /** @param {unknown} held @param {{bytes?: number}} [over] */
   const run = (held, over = {}) => runGate(base({ "bundle.md": md(), [path]: held },
     { registers: [{ path, capture_sha: hex(text), bytes, ...over }], hasCapture: async () => ({ present: false }) }));
+  /** @param {Promise<GateVerdict>} p */
   const codes = async (p) => (await p).findings.map((f) => f.check).filter((c) => c.startsWith("PLANE_"));
   assert.deepEqual(await codes(run(text)), []);
   assert.equal((await run(text)).ok, (await runGate(base({ "bundle.md": md(), [path]: text }))).ok);
@@ -103,7 +135,9 @@ test("R28 (K5130): a register row whose path in the image holds bytes hashing to
 });
 
 test("R29: ok is false exactly when an error finding exists; findings hold only errors, shaped {check, detail, repairs?, where?}; warnings counts the rest", async () => {
-  for (const image of [{ "bundle.md": md() }, { "bundle.md": md({ id: "INFO-2026-0009-other" }) }]) {
+  /** @type {Record<string, unknown>[]} */
+  const images = [{ "bundle.md": md() }, { "bundle.md": md({ id: "INFO-2026-0009-other" }) }];
+  for (const image of images) {
     const all = await catalogue(image);
     const r = await runGate(base(image));
     const errors = all.filter((f) => f.severity === "error");
@@ -122,25 +156,40 @@ test("R29: ok is false exactly when an error finding exists; findings hold only 
 });
 
 test("R33: runCaseGate runs the case catalogue it is given with the facts supplied, R29's shape, and never throws", () => {
-  const fms = [{}, { schema: "bio-case-document/5", case_id: "CASE-2026-0001" }, parseFrontmatter(md()).data];
+  const parsed = parseFrontmatter(md()).data;
+  assert.ok(parsed, "the document has front matter");
+  /** @type {object[]} */
+  const fms = [{}, { schema: "bio-case-document/5", case_id: "CASE-2026-0001" }, parsed];
   /* A catalogue answering errors with and without repairs, and warnings; the gate reports only the errors. */
-  const catalogue = (fm, c) => [
-    ...(fm.case_id ? [] : [{ check: "C-41.1", severity: "error", message: "no case_id", repairs: ["state it"] }]),
-    ...(c.body === null ? [{ check: "C-3.1", severity: "error", message: "no body" }] : []),
-    ...(c.priorCase ? [{ check: "C-21.1", severity: "warn", message: "prior asserted" }] : []),
-    { check: "C-41.2", severity: "info", message: "read" }];
+  /** @type {CaseCatalogue} */
+  const catalogue = (fm, c) => {
+    assert.ok(fm, "the catalogue is asked over front matter");
+    /** @type {CaseFinding[]} */
+    const out = [];
+    if (!("case_id" in fm && fm.case_id)) out.push({ check: "C-41.1", severity: "error", message: "no case_id", repairs: ["state it"] });
+    if (c.body === null) out.push({ check: "C-3.1", severity: "error", message: "no body" });
+    if (c.priorCase) out.push({ check: "C-21.1", severity: "warn", message: "prior asserted" });
+    out.push({ check: "C-41.2", severity: "info", message: "read" });
+    return out;
+  };
+  /** @type {CaseGateArgs[]} */
+  const factSets = [{}, { priorCase: null, body: "x", memberBasis: null }, { priorCase: { assertions: [] }, memberBasis: { A: [] } }];
   for (const fm of fms) {
-    for (const facts of [{}, { priorCase: null, body: "x", memberBasis: null }, { priorCase: { assertions: [] }, memberBasis: { A: [] } }]) {
+    for (const facts of factSets) {
+      /** @type {CaseGateArgs} */
       const ctx = { caseId: "CASE-2026-0001", edition: 1, fm, ...facts };
+      /** @type {[object | undefined, CaseGateContext][]} */
       const calls = [];
       const r = runCaseGate(ctx, (f, c) => { calls.push([f, c]); return catalogue(f, c); });
       /* Asked once, over the front matter, with the facts the document cannot carry about itself (null when absent). */
       assert.deepEqual(calls, [[fm, { caseId: ctx.caseId, edition: ctx.edition, priorCase: ctx.priorCase || null,
                                       body: ctx.body ?? null, memberBasis: ctx.memberBasis ?? null }]]);
-      const all = catalogue(fm, calls[0][1]);
+      const asked = calls[0];
+      assert.ok(asked);
+      const all = catalogue(fm, asked[1]);
       const errors = all.filter((f) => f.severity === "error");
       assert.deepEqual(r, { gateVersion: GATE_VERSION, ok: errors.length === 0,
-        findings: errors.map((f) => ({ check: f.check, detail: f.message, ...(f.repairs ? { repairs: f.repairs } : {}) })),
+        findings: errors.map((f) => ({ check: f.check, detail: f.message, ...(f.repairs ? { repairs: f.repairs } : null) })),
         warnings: all.length - errors.length });
     }
   }
@@ -148,15 +197,19 @@ test("R33: runCaseGate runs the case catalogue it is given with the facts suppli
 
 test("R33 (K529): with no catalogue registered, runCaseGate runs no fallback and answers C-102.9 CASE_CATALOGUE_FAILED as R29's verdict, fail closed", () => {
   /* A document every catalogue would pass is not passed when nothing judges it. */
-  for (const args of [{ caseId: "CASE-2026-0001", edition: 1, fm: { schema: "bio-case-document/5", case_id: "CASE-2026-0001" },
-                        priorCase: null }, {}, undefined]) {
+  /** @type {(CaseGateArgs | undefined)[]} */
+  const argSets = [{ caseId: "CASE-2026-0001", edition: 1, fm: { schema: "bio-case-document/5", case_id: "CASE-2026-0001" },
+                     priorCase: null }, {}, undefined];
+  for (const args of argSets) {
     for (const none of [undefined, null, "checkCaseDocument", {}]) {
       const r = runCaseGate(args, none);
       /* R29's shape, whole (K534): a verdict, its one finding naming C-102.9's code; no warnings; the one GATE_VERSION. */
       assert.deepEqual(Object.keys(r), ["gateVersion", "ok", "findings", "warnings"]);
       assert.deepEqual([r.ok, r.gateVersion, r.warnings], [false, GATE_VERSION, 0]);
       assert.deepEqual(r.findings.map((f) => [Object.keys(f), f.check]), [[["check", "detail"], "CASE_CATALOGUE_FAILED"]]);
-      assert.match(r.findings[0].detail, /no case-document catalogue is registered/);
+      const [only] = r.findings;
+      assert.ok(only);
+      assert.match(only.detail, /no case-document catalogue is registered/);
     }
   }
 });
@@ -170,6 +223,7 @@ test("R34: GATE_VERSION contains CATALOG_VERSION and both gates report the same 
   assert.equal(a.gateVersion, GATE_VERSION);
   /* The promotion instance's case gate, before and after a catalogue is registered with it (R47), reports it too. */
   const { p } = makePromotion();
+  /** @type {CaseGateArgs} */
   const args = { caseId: "CASE-2026-0001", edition: 1, fm: {}, priorCase: null };
   assert.equal(p.runCaseGate(args).gateVersion, GATE_VERSION);
   p.registerCaseCatalogue("ratification", () => []);
@@ -186,22 +240,28 @@ test("R50: ROW_CENSUS is a frozen {version, rows, digest}: the stamp's CATALOG_V
   assert.match(ROW_CENSUS.digest, /^[0-9a-f]{64}$/);
   /* A frozen pin: no caller can move it. */
   assert.throws(() => { ROW_CENSUS.rows = 0; }, TypeError);
-  assert.equal(Object.getOwnPropertyDescriptor(ROW_CENSUS, "rows").writable, false);
+  assert.equal(Object.getOwnPropertyDescriptor(ROW_CENSUS, "rows")?.writable, false);
 });
 
 
 test("R27 (§1b): the gate passes the registered grammars to the catalogue: a grammar claiming an arm runs in its place, one claiming none runs after, and the findings are the catalogue's own with the same grammars", async () => {
+  /** @type {Record<string, unknown>} */
   const image = { "bundle.md": md({ source_status: "nonsense" }) };
+  /** @type {GateGrammar} */
   const claim = { module: "capture", ids: ["C-2.7"],
                   arm: (ctx, findings) => { findings.push({ check: "C-2.7", severity: "error", message: "from capture's grammar" }); } };
+  /** @type {GateGrammar} */
   const extra = { module: "later", ids: ["C-999.1"],
-                  arm: (ctx, findings) => { findings.push({ check: "C-999.1", severity: "error", message: `after, over ${ctx.folderName}` }); } };
+                  arm: (ctx, findings) => { findings.push({ check: "C-999.1", severity: "error", message: `after, over ${"folderName" in ctx ? ctx.folderName : undefined}` }); } };
+  /** @param {GateGrammar[]} grammars */
   const catalogueWith = async (grammars) => {
-    const files = new Map(Object.entries(image));
-    const { findings } = await checkBundle({ folderName: ID, files, elidedPaths: new Set(),
-      sha256: async (v) => hex(typeof v === "string" ? Buffer.from(v, "utf8") : Buffer.from(v)),
-      sha512: async (b) => new Uint8Array(createHash("sha512").update(b).digest()),
-      resolveTarget: (id) => id === ID, releaseRegistry: null, publishedRegistry: null, publishedCaseRegistry: null,
+    /** @type {Map<string, string | Uint8Array>} */
+    const files = new Map([]);
+    for (const [p, v] of Object.entries(image)) if (typeof v === "string") files.set(p, v);
+    const { findings } = await checkBundle({ folderName: ID, files, elidedPaths: new Set([]),
+      sha256: async (/** @type {string | Uint8Array} */ v) => hex(typeof v === "string" ? Buffer.from(v, "utf8") : Buffer.from(v)),
+      sha512: async (/** @type {string | Uint8Array} */ b) => new Uint8Array(createHash("sha512").update(b).digest()),
+      resolveTarget: (/** @type {string} */ id) => id === ID, releaseRegistry: null, publishedRegistry: null, publishedCaseRegistry: null,
       earnedRegistry: null }, { grammars });
     return findings.filter((f) => f.severity === "error").map((f) => [f.check, f.message]);
   };
