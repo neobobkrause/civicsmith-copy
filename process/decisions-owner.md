@@ -5,7 +5,7 @@ session (Process4 design part 7, section 4, act 8), as its brief directs; the co
 is its writer. The dated lines are the owner's exact words, never edited.
 
 ## Process version
-Rule now: civicsmith moves to the latest Process4 version, now (open jobs restart from their branches on it).
+Rule now: civicsmith moves to the latest Process4 version (2 Dec: with tranche t3 dropped; the move is ARCH's to carry out).
 - 22 Nov 2026: "Instruction: move civicsmith to the latest Process4 version"
 - 22 Nov 2026: "Instruction: move civicsmith to the latest Process4 version"
 - 23 Nov 2026: "1. Instruction: move civicsmith to the latest Process4 version"
@@ -19,6 +19,7 @@ Rule now: civicsmith moves to the latest Process4 version, now (open jobs restar
 - 26 Nov 2026: "Instruction: move civicsmith to the latest Process4 version" (the eleventh move; the first in the new Claude account)
 - 27 Nov 2026: "Instruction: move civicsmith to the latest Process4 version, now" (the twelfth move)
 - 27 Nov 2026: "Instruction: move civicsmith to the latest Process4 version, now" (the thirteenth move)
+- 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version, drop tranche t3, make the first purpose converting every module, and resume. Skip the store import."
 Shown to the owner: not yet.
 
 ## Slots
@@ -51,11 +52,12 @@ Rule now: a lane is opened for the plane module's scope, for the owner to unders
 Shown to the owner: not yet.
 
 ## Halting development
-Rule now: civicsmith development is halted. The stop record stands until the owner lifts it.
+Rule now: the halt is lifted (2 Dec); the stop record is cleared.
 - 23 Nov 2026: "Instruction: halt civicsmith development"
 - 24 Nov 2026: "Decision: left the half" (the coordinator asked what he meant; the next line is his answer)
 - 24 Nov 2026: "Instruction: lift the halt once ARCH has opened the refactoring tranche with its scope"
 - 27 Nov 2026: "Instruction: halt development"
+- 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version, drop tranche t3, make the first purpose converting every module, and resume. Skip the store import." (its "resume" lifts the halt)
 Shown to the owner: not yet.
 
 ## Dropping tranche t1
@@ -101,4 +103,9 @@ Shown to the owner: not yet.
 ## Tranche t3 is housekeeping
 Rule now: tranche t3 holds module conversions only, no new features. ARCH names no walk area for a conversion; a round in which no area is named has no walk and no deployment.
 - 27 Nov 2026: "Decision: this tranche is housekeeping: module conversions only, no new features. A conversion changes no behaviour, so ARCH names no walk area for it; a round in which no area is named has no walk and no deployment."
+Shown to the owner: not yet.
+
+## Dropping tranche t3, and converting every module
+Rule now: tranche t3 is dropped. The first purpose is converting every module. The store import is skipped. ARCH carries it out.
+- 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version, drop tranche t3, make the first purpose converting every module, and resume. Skip the store import."
 Shown to the owner: not yet.
