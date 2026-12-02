@@ -210,11 +210,11 @@ test("R150 a malformed registration is LISTENER_MALFORMED and a second by the sa
   const w = await reachWorld();
   for (const [module, fn] of [["", () => []], [7, () => []], [null, () => []], ["provenance", "not a function"], ["provenance", null]]) {
     const r = w.m.registerProjectReach(module, fn);
-    assert.deepEqual([r.ok, r.reason, r.code, r.check], [false, "LISTENER_MALFORMED", "LISTENER_MALFORMED", "C-102.11"], String(module));
+    assert.deepEqual([r.ok, ("reason" in r ? r.reason : undefined), ("code" in r ? r.code : undefined), ("check" in r ? r.check : undefined)], [false, "LISTENER_MALFORMED", "LISTENER_MALFORMED", "C-102.11"], String(module));
   }
   assert.equal(w.m.registerProjectReach("provenance", () => ["SHARED-A"]).ok, true);
   const again = w.m.registerProjectReach("provenance", () => ["SHARED-X"]);
-  assert.deepEqual([again.ok, again.reason, again.module, again.check], [false, "LISTENER_DECLARED", "provenance", "C-102.12"]);
+  assert.deepEqual([again.ok, ("reason" in again ? again.reason : undefined), again.module, ("check" in again ? again.check : undefined)], [false, "LISTENER_DECLARED", "provenance", "C-102.12"]);
   assert.deepEqual(w.m.projectReach("PROJ-A"), ["SHARED-A"], "the first registration stands");
   /* a different module may register: the slot takes one per module, not one in all */
   assert.equal(w.m.registerProjectReach("connections", () => ["SHARED-X"]).ok, true);

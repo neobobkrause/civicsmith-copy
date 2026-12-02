@@ -172,11 +172,13 @@ test("R128 a guard that throws, answers a promise or anything but null or a refu
 test("R128 registerProjectActGuard: one registration whoever makes it, LISTENER_MALFORMED and LISTENER_DECLARED through R81; the first stands", async () => {
   const w = await setup();
   const mal = w.m.registerProjectActGuard("project-roster", "not a function");
-  assert.equal(mal.code, "LISTENER_MALFORMED");
-  assert.equal(mal.check, MEMBERSHIP_CHECKS.LISTENER_MALFORMED.check);
-  assert.equal(mal.translation, MEMBERSHIP_CHECKS.LISTENER_MALFORMED.translation);
-  assert.equal(w.m.registerProjectActGuard("", () => null).code, "LISTENER_MALFORMED");
-  assert.equal(w.m.registerProjectActGuard(null, () => null).code, "LISTENER_MALFORMED");
+  assert.equal(("code" in mal ? mal.code : undefined), "LISTENER_MALFORMED");
+  assert.equal(("check" in mal ? mal.check : undefined), MEMBERSHIP_CHECKS.LISTENER_MALFORMED.check);
+  assert.equal(("translation" in mal ? mal.translation : undefined), MEMBERSHIP_CHECKS.LISTENER_MALFORMED.translation);
+  const unnamed = w.m.registerProjectActGuard("", () => null);
+  assert.equal(("code" in unnamed ? unnamed.code : undefined), "LISTENER_MALFORMED");
+  const nameless = w.m.registerProjectActGuard(null, () => null);
+  assert.equal(("code" in nameless ? nameless.code : undefined), "LISTENER_MALFORMED");
   /* a malformed registration registers nothing: the acts still proceed unguarded */
   assert.equal(invite(w).ok, true);
   /** @type {string[]} */
@@ -186,10 +188,10 @@ test("R128 registerProjectActGuard: one registration whoever makes it, LISTENER_
   for (const m of ["project-roster", "promotion", "actions"]) {
     const d = w.m.registerProjectActGuard(m, () => null);
     assert.equal(d.ok, false, m);
-    assert.equal(d.code, "LISTENER_DECLARED", m);
+    assert.equal(("code" in d ? d.code : undefined), "LISTENER_DECLARED", m);
     assert.equal(d.module, "project-roster", `${m}: names the holder`);
-    assert.equal(d.check, MEMBERSHIP_CHECKS.LISTENER_DECLARED.check);
-    assert.equal(d.translation, MEMBERSHIP_CHECKS.LISTENER_DECLARED.translation);
+    assert.equal(("check" in d ? d.check : undefined), MEMBERSHIP_CHECKS.LISTENER_DECLARED.check);
+    assert.equal(("translation" in d ? d.translation : undefined), MEMBERSHIP_CHECKS.LISTENER_DECLARED.translation);
   }
   assert.equal(why(invite(w, "cal")), "FIRST", "the first registration still answers");
   assert.deepEqual(first, ["invite"]);
