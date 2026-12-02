@@ -18,6 +18,7 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { Locate } from "../index.mjs" */
 /** @import { RegulationDetection, RegulationReading } from "../regulation.mjs" */
 /** @import { Section, Exception } from "../sections.mjs" */
+/** @import { SectionsByCode } from "./fixtures.mjs" */
 /** @import { CodifierText } from "./codifier.mjs" */
 
 /**
@@ -55,7 +56,13 @@ const FW18 = /** @type {Fw18File} */ (JSON.parse(fs.readFileSync(new URL("./fixt
 /** @type {object} */
 const CODE_VIEW = HELD;
 /* The held view with no code's section forms: what a reader knows without them. */
-const NO_FORMS = (() => { const v = structuredClone(HELD); for (const c of (v.vocabulary || {}).codes || []) delete c.sections; return v; })();
+const NO_FORMS = (() => {
+  const v = structuredClone(HELD);
+  const voc = v.vocabulary;
+  const codes = "codes" in voc ? voc.codes : undefined;
+  for (const c of Array.isArray(codes) ? codes : []) delete c.sections;
+  return v;
+})();
 /** @type {object} */
 const PA = view(PORT_ALDER);
 /** @type {object} */
@@ -104,6 +111,7 @@ test("R9 form is instrument or code; a code section is CERTAIN only on a heading
   assert.equal(regulation.detect({ text: PA_CODE, view: PA }).confidence, "certain");
   assert.equal(regulation.parse({ text: PA_CODE, view: PA }).form, "code");
   // under a profile naming another code's forms, Port Alder's code is not read
+  /** @type {SectionsByCode} */
   const lkForms = { lmc: { number: { re: "L\\d{2}\\.\\d{2}" }, separators: ".", markers: ["numeral"] } };
   assert.equal(regulation.detect({ text: PA_CODE, view: view(withCodeSections(LAKEMONT, lkForms)) }).match, false);
   assert.equal(regulation.detect({ text: "L09.01 Parking.\n1.\nNo parking.", view: view(withCodeSections(LAKEMONT, lkForms)) }).confidence, "certain");
