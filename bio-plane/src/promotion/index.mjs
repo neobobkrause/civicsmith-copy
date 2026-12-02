@@ -18,7 +18,7 @@
  */
 
 import { parseFrontmatter, idDisagrees, normalizeType, vocabFor, STATES,
-         deriveInquiryTitle, inquiryQuestionOf, isMachineIdentity } from "../record-grammar/index.mjs";
+         deriveInquiryTitle, inquiryQuestionOf, isMachineIdentity, OBJECT_TYPES } from "../record-grammar/index.mjs";
 import { recordOf, fileDigestOf, inlineBytesOf, EMPTY_STRING_SHA, mintExhausted } from "../record-core/index.mjs";
 import { membershipOf, noSuchProject, notAParticipant, listenerRefusal, MODULE_ORDER, CUSTODIAL_CHECKS } from "../membership/index.mjs";
 import { projectRosterOf } from "../project-roster/index.mjs";
@@ -541,7 +541,7 @@ function criticalityOf(fm, envelope) {
    and a project's own bundle, are committed with no project. */
 /** @param {Obj | null} fm @param {string | undefined} type @returns {string | null} */
 function projectOf(fm, type) {
-  if (type === "project" || !fm || typeof fm.project !== "string") return null;
+  if (type === OBJECT_TYPES.PROJ || !fm || typeof fm.project !== "string") return null;
   const id = fm.project.trim();
   return id === "" ? null : id;
 }
@@ -934,7 +934,7 @@ class Promotion {
     const envelopeType = envelope ? typeStated(envelope.object_type) : null;
     let promotedType = documentType ?? envelopeType ?? undefined;
     const documentTitle = sentFm ? textStated(sentFm.title) : null;
-    const documentQuestionTitle = documentType === "inquiry" && typeof sentMd?.text === "string"
+    const documentQuestionTitle = documentType === OBJECT_TYPES.INQ && typeof sentMd?.text === "string"
       ? deriveInquiryTitle(inquiryQuestionOf(sentMd.text)) : null;
     const envelopeTitle = envelope ? textStated(envelope.title) : null;
     let promotedTitle = documentTitle ?? envelopeTitle ?? undefined;
@@ -955,7 +955,7 @@ class Promotion {
     /* R19: a project's creation names no id; the plane mints it and writes it into the document. */
     const idSupplied = sentId !== undefined && sentId !== null && sentId !== "";
     const creatingProject = base === null && !!envelope
-      && (promotedType === "project" || (typeof sentId === "string" && /^PROJ-/.test(sentId)));
+      && (promotedType === OBJECT_TYPES.PROJ || (typeof sentId === "string" && /^PROJ-/.test(sentId)));
     /* the new project's bundle.md as sent, which the minted id is written into */
     let projectText = "";
     if (creatingProject) {
@@ -1034,7 +1034,7 @@ class Promotion {
     let creationVisibility = null;
     if (pkg.visibility !== undefined && pkg.visibility !== null) {
       /* DEC-49 REGION is-project-creation-visibility */
-      if (base !== null || promotedType !== "project")
+      if (base !== null || promotedType !== OBJECT_TYPES.PROJ)
         return refusal("PROJECT_VISIBILITY_NOT_A_CREATION",
           "visibility is chosen when a project is created or forked, and this is not a project's creation. An "
           + "existing project's setting is its owners' act, op=projectvisibilityset. Nothing was written.");
@@ -1204,7 +1204,7 @@ class Promotion {
       /* R56 (N456, form (b)): a project's stage is computed, never written; a creation is written at `forming` or
          `closed` only. A revision's move is R15's, below, over the declared table. */
       /* DEC-49 REGION is-project-stage-computed */
-      if (!head && promotedType === "project" && promotedState !== "forming" && promotedState !== "closed")
+      if (!head && promotedType === OBJECT_TYPES.PROJ && promotedState !== "forming" && promotedState !== "closed")
         return refusal("PROJECT_STAGE_COMPUTED",
           `this new project states current_state '${cut(promotedState, 40)}'. A project is created forming (or closed); `
           + `its stage after that is worked out from its record, never written. Send it again at forming. Nothing was `
@@ -1212,7 +1212,7 @@ class Promotion {
       /* END DEC-49 REGION is-project-stage-computed */
 
       /* R19: a project's title is unique across the instance, deactivated projects included. */
-      if (promotedType === "project") {
+      if (promotedType === OBJECT_TYPES.PROJ) {
         const key = projectNameKey(promotedTitle);
         if (!key)
           return { ok: false, reason: "NO_TITLE", detail: localize("promotion.index.project_needs_name", "a project needs a name, and it must be unique across your team's Civicsmith") };
@@ -1220,7 +1220,7 @@ class Promotion {
       }
 
       /* R19: only an owner deactivates or reactivates a project; every other revision needs a joined actor. */
-      if (head && normalizeType(head.type) === "project") {
+      if (head && normalizeType(head.type) === OBJECT_TYPES.PROJ) {
         const to = promotedState, from = head.currentState;
         const deactivating = from !== "closed" && to === "closed" && promotedClosedReason === "abandoned";
         /* R56: reopening a closed project is its one move out of `closed` (`forming`, the declared table's). */
@@ -1288,7 +1288,7 @@ class Promotion {
 
       /* R16: a move into `retired` asks retire's own question. */
       if (promotedState === "retired" && (!head || head.currentState !== "retired")
-          && (head ? normalizeType(head.type) : promotedType) === "information") {
+          && (head ? normalizeType(head.type) : promotedType) === OBJECT_TYPES.INFO) {
         const c = this.#fact("citedBy", bundleId);
         if (!c.ok) return c;
         const citedBy = isList(c.value) ? c.value : [];
@@ -1372,7 +1372,7 @@ class Promotion {
             + `${legalFrom.length ? legalFrom.join(" or ") : "no other state"}, and a revision that leaves it where it `
             + `stands is always allowed. The table is the catalogue's. Nothing was written.`;
           /* DEC-49 REGION bias-state-edge */
-          if (mt === "bias")
+          if (mt === OBJECT_TYPES.BIAS)
             return refusal("BIAS_ILLEGAL_TRANSITION", detail,
               { from: head.currentState, to: promotedState, object_type: mt, legal_from: legalFrom });
           /* END DEC-49 REGION bias-state-edge */
@@ -1410,7 +1410,7 @@ class Promotion {
          (a scope changes nothing already cited, project-roster R21): a revision carrying a citation its head already
          held is not a new citation. */
       const counselCited = this.#counselMatterCited(finalFm, heldDoc,
-        promotedType === "project" ? bundleId : projectOf(finalFm, promotedType));
+        promotedType === OBJECT_TYPES.PROJ ? bundleId : projectOf(finalFm, promotedType));
       /* DEC-49 REGION is-counsel-matter-evidence */
       if (counselCited.length)
         return refusal("COUNSEL_MATTER_NOT_EVIDENCE",
@@ -1432,7 +1432,7 @@ class Promotion {
       }
 
       /* R3: the one write, through record-core. */
-      const projectedTitle = promotedType === "inquiry"
+      const projectedTitle = promotedType === OBJECT_TYPES.INQ
         ? deriveInquiryTitle(inquiryQuestionOf(typeof finalMd.text === "string" ? finalMd.text : "")) ?? promotedTitle
         : promotedTitle;
       const committed = record.commit({
@@ -1447,7 +1447,7 @@ class Promotion {
       const ownerMemberId = typeof pkg.ownerMemberId === "string" && pkg.ownerMemberId ? pkg.ownerMemberId : null;
       /** @type {string | null} */
       let owner = null;
-      if (!head && promotedType === "project") {
+      if (!head && promotedType === OBJECT_TYPES.PROJ) {
         const made = membership.projectCreated({ projectId: bundleId, ownerId: ownerMemberId, visibility: creationVisibility,
                                                  by: ownerMemberId });
         if (made && made.ok === false) return made;
@@ -1468,7 +1468,7 @@ class Promotion {
       }
       /** @type {PromoteAccepted} */
       const answer = { ok: true, bundleId, bundleSha: committed.bundleSha, rowVersion: committed.rowVersion, owner };
-      if (!head && promotedType === "project") answer.visibility = membership.visibilityOf(bundleId);
+      if (!head && promotedType === OBJECT_TYPES.PROJ) answer.visibility = membership.visibilityOf(bundleId);
       if (typeCarried) answer.type_carried = { object_type: typeCarried, from: "head",
           says: word("promotion.says.document_request_stated") };
       if (Object.keys(carriedFields).length) answer.fields_carried = { fields: carriedFields, from: "head",
@@ -1493,7 +1493,7 @@ class Promotion {
       if (before.has(target)) continue;
       const info = this.#record.bundleInfo(target);
       if (!info) continue;
-      const project = normalizeType(info.type) === "project" ? info.id : info.project;
+      const project = normalizeType(info.type) === OBJECT_TYPES.PROJ ? info.id : info.project;
       if (typeof project !== "string" || project === "" || project === own) continue;
       if (this.#scopeOf(project) === "counsel_matter") out.push(target);
     }
@@ -1559,7 +1559,7 @@ class Promotion {
     if (seen) return seen;
     /* R42 (N208): an unseen project and an absent id get membership's one answer (its R78, C-70.5). */
     if (!head || sight !== "FULL") return noSuchProject(projectId);
-    if (normalizeType(head.type) !== "project") return { ok: false, reason: "NOT_A_PROJECT" };
+    if (normalizeType(head.type) !== OBJECT_TYPES.PROJ) return { ok: false, reason: "NOT_A_PROJECT" };
     const p = membership.participation(projectId, by);
     /* R43 (N335): no participation is membership's one answer (its R87, row C-56.3). */
     if (!p) return notAParticipant(projectId, by);
@@ -1605,7 +1605,7 @@ class Promotion {
     const promoted = this.promote({
       base: null, snapKey: `${when.replace(/[-:]/g, "")}_${rand(4)}`, author: by, ownerMemberId: by, visibility,
       files: [{ path: "bundle.md", text }, ...carried],
-      meta: { object_type: "project", title, current_state: "forming", created: when, last_updated: when },
+      meta: { object_type: OBJECT_TYPES.PROJ, title, current_state: "forming", created: when, last_updated: when },
     });
     if (!promoted.ok) return promoted;
     return { ok: true, projectId, newId: promoted.bundleId, title, origin: projectId, rel: "derived_from",
@@ -1706,7 +1706,7 @@ class Promotion {
     if (typeof target !== "string") return { ok: false, reason: "NO_SUCH_BUNDLE", target };
     const head = record.head(target);
     if (!head || String(membership.sight(target, viewer ?? "")).toUpperCase() !== "FULL") return { ok: false, reason: "NO_SUCH_BUNDLE", target };
-    if (normalizeType(head.type) !== "inquiry")
+    if (normalizeType(head.type) !== OBJECT_TYPES.INQ)
       return { ok: false, reason: "NOT_AN_INQUIRY", target, object_type: head.type,
                detail: "reopening picks a question back up, and only an inquiry carries one." };
     const live = record.readFile(target, "bundle.md");

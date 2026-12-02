@@ -7,8 +7,8 @@
  * registry holds for a principal at an instant (OpenSSH `allowed_signers`, with its `valid-after`/`valid-before`
  * windows), and the canonical release message (`releaseMessage`, below, the catalogue's until K64). */
 
-import { verifySshsig } from "../sshsig.mjs";
-import { canonicalJson, isMachineIdentity, parseFrontmatter } from "../record-grammar/index.mjs";
+import { verifySshsig, NS_RELEASE } from "../sshsig.mjs";
+import { canonicalJson, isMachineIdentity, parseFrontmatter, OBJECT_TYPES } from "../record-grammar/index.mjs";
 import { historyWriteOrder } from "./history.mjs";
 /** @import { HistoryEntry, HistoryFiles, HistoryFinding, HistorySha256 } from "./history.mjs" */
 
@@ -229,7 +229,7 @@ export function releasedBundleMd(files, e) {
 export async function checkReleaseSignature({ folderName, fm, files, releaseRegistry, sha256 }) {
   /** @type {HistoryFinding[]} */
   const findings = [];
-  if (!fm || fm.object_type !== "information") return findings;
+  if (!fm || fm.object_type !== OBJECT_TYPES.INFO) return findings;
   const regAny = releaseRegistry || null;
   /* An unreadable registry refuses at EVERY schema: "cannot check" is never "passed". */
   if (regAny && regAny.unavailable) {
@@ -287,7 +287,7 @@ export async function checkReleaseSignature({ folderName, fm, files, releaseRegi
       findings.push(finding("error", `release at ${e.timestamp} is authored by '${author}', a surface or AI identity, never a release author`));
       continue;
     }
-    const namespace = reg.namespace || "bio-release";
+    const namespace = reg.namespace || NS_RELEASE;
     if (rec.namespace !== namespace) {
       findings.push(finding("error", `release at ${e.timestamp}: namespace '${rec.namespace}' is not the registry namespace '${namespace}'`));
       continue;

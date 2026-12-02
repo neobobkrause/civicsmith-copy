@@ -6,7 +6,7 @@
  * its write-order rank. A walk that needs "the promotion before" takes `seq` order, never key order, whose lexical
  * order is not a clock. An image with no `seq` on every entry is still walked, in key order, and the finding says so. */
 
-import { parseFrontmatter, canonicalJson, normalizeType, STATES } from "../record-grammar/index.mjs";
+import { parseFrontmatter, canonicalJson, normalizeType, STATES, OBJECT_TYPES } from "../record-grammar/index.mjs";
 import { EMPTY_STRING_SHA } from "../record-core/index.mjs";
 
 /**
@@ -285,7 +285,7 @@ export async function checkMechanicalConformance({ files, raw = null, sha256 }, 
     /** @type {HistoryEntry | null} */
     const postData = post.data;
     if (isCreation) {
-      if (postData && postData.current_state && postData.current_state !== "collected" && postData.object_type === "information")
+      if (postData && postData.current_state && postData.current_state !== "collected" && postData.object_type === OBJECT_TYPES.INFO)
         findings.push(f("C-20.1", "error", `mechanical creation '${e.key}' lands at '${postData.current_state}', not collected (daemon creations never elevate)`,
           ["re-produce the creation at collected", "if a member released it, the release transition must be a separate member-authored promotion"]));
       continue;

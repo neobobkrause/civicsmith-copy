@@ -2,7 +2,7 @@
  * and C-77, the same rule judged over a handed corpus. Moved here whole from the catalogue in T18 (K586 BOB-4, K636):
  * the door and the corpus check are one function in one module. The notes below are the catalogue's, kept. */
 
-import { parseFrontmatter, normalizeType } from "../record-grammar/index.mjs";
+import { parseFrontmatter, normalizeType, OBJECT_TYPES } from "../record-grammar/index.mjs";
 import { localize } from "../setup-words/index.mjs";
 
 /* The catalogue's finding shape, `{check, severity, message, repairable?, repairs?}`. */
@@ -90,7 +90,7 @@ export function checkProjectNameUniqueness(corpus) {
         ['hand the corpus with this record\'s bundle.md readable and run the check again']));
       continue;
     }
-    if (normalizeType(fm.object_type) !== 'project') continue;
+    if (normalizeType(fm.object_type) !== OBJECT_TYPES.PROJ) continue;
     projects++;
     const key = projectNameKey(fm.title);
     if (!key) {

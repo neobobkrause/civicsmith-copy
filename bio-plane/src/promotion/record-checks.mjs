@@ -5,21 +5,19 @@ import { parseFrontmatter } from "../record-grammar/index.mjs";
 import { checkStateHistory, checkMechanicalConformance, checkDivergence } from "./history.mjs";
 import { checkReleaseSignature } from "./release.mjs";
 
+/** @import { HistoryFinding, HistoryImage } from './history.mjs' */
+/** @import { ReleaseRegistry } from './release.mjs' */
 /**
  * A finding of the moved checks, the catalogue's shape.
- * @typedef {Object} RecordFinding
- * @property {string} check
- * @property {string} severity
- * @property {string} message
- * @property {string[]} [repairs]
+ * @typedef {HistoryFinding} RecordFinding
  */
 /**
  * What the moved checks read of one bundle image.
  * @typedef {Object} RecordChecksInput
  * @property {string} folderName
  * @property {Map<string, string | Uint8Array>} files path → text or bytes
- * @property {Record<string, unknown> | null | undefined} [raw] the image as given, absent read as null
- * @property {unknown} [releaseRegistry] C-18.8's key registry, absent read as null
+ * @property {HistoryImage | null | undefined} [raw] the image as given, absent read as null
+ * @property {ReleaseRegistry | null | undefined} [releaseRegistry] C-18.8's key registry, absent read as null
  * @property {(bytes: string | Uint8Array) => Promise<string>} sha256 lowercase hex SHA-256
  */
 

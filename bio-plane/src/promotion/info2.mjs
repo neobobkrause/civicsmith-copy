@@ -2,7 +2,7 @@
  * registered with record-core (its R67) into record-grammar R28's C-18.6/.7 slot, so the gate (R27) and the audit run
  * it in the arm's place and order, as the catalogue's `LEGACY_GRAMMARS` entry did. The catalogue's notes are kept. */
 
-import { b64ToBytes, createSha256 } from "../record-grammar/index.mjs";
+import { b64ToBytes, createSha256, OBJECT_TYPES } from "../record-grammar/index.mjs";
 
 /* The catalogue's finding shape, `{check, severity, message, repairable?, repairs?}`. */
 /**
@@ -82,7 +82,7 @@ function storedToHashable(v, encoding) {
  * @returns {Promise<void>}
  */
 export async function checkInfo2Contract(ctx, findings) {
-  if (ctx.fm?.object_type !== 'information' || ctx.fm?.schema !== 'information@2') return;
+  if (ctx.fm?.object_type !== OBJECT_TYPES.INFO || ctx.fm?.schema !== 'information@2') return;
   const raw = ctx.files.get('data/provenance.json');
   if (!raw) {
     return;
