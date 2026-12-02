@@ -8,6 +8,7 @@ import { PROJECT_VISIBILITY_CHECKS } from "../../../src/membership/index.mjs";
 import { projectActRefusals } from "../membership/fixtures.mjs";
 /** @import { CommittedNotice, FactAnswer, FactFn, PromoteAnswer, Refusal, StepCheck, StepProjection, StepRefusal } from '../../../src/promotion/index.mjs' */
 /** @import { RecordChecksInput, RecordFinding } from '../../../src/promotion/record-checks.mjs' */
+/** @import { BundleArm, BundleGrammar } from '../../../src/record-grammar/bundle.mjs' */
 
 /** @typedef {null | number | bigint | string | Uint8Array} SqlValue a value SQLite binds or answers */
 /** @typedef {Record<string, SqlValue>} SqlRow a row as SQLite answers it, column → value */
@@ -133,10 +134,7 @@ import { projectActRefusals } from "../membership/fixtures.mjs";
 /** @typedef {{bundleId: string, project: string | null, criticality: string | null | undefined}} CommitCall what `commit` was given */
 /**
  * A grammar registered with record-core's seam (§1b).
- * @typedef {Object} GrammarEntry
- * @property {string} module
- * @property {readonly string[]} ids
- * @property {(ctx: object, findings: object[]) => unknown} arm
+ * @typedef {BundleGrammar} GrammarEntry
  */
 /**
  * An audit check a module registers with record-core (its R59), run over one bundle's input and the caller's context.
@@ -159,7 +157,7 @@ import { projectActRefusals } from "../membership/fixtures.mjs";
  * @property {(prefix: string, year: string | number, tail: string, taken: (id: string) => unknown) => string | null} mintOpaqueId
  * @property {GrammarEntry[]} grammarList
  * @property {() => GrammarEntry[]} grammars
- * @property {(module: string, grammar: {ids: readonly string[], arm: (ctx: object, findings: object[]) => unknown}) => {ok: true, module: string, ids: readonly string[]} | {ok: false, reason: string, heldBy?: string}} registerGrammar
+ * @property {(module: string, grammar: {ids: readonly string[], arm: BundleArm}) => {ok: true, module: string, ids: readonly string[]} | {ok: false, reason: string, heldBy?: string}} registerGrammar
  *   a test may stand in a record that refuses the registration
  * @property {{module: string, check: AuditCheck}[]} auditChecks
  * @property {(module: string, check: AuditCheck) => {ok: true, module: string}} registerAuditCheck

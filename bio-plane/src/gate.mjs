@@ -36,6 +36,7 @@ import { checkBundle } from "./record-grammar/index.mjs";
 import { recordChecks } from "./promotion/record-checks.mjs";
 import { localize } from "./setup-words/index.mjs";
 /** @import { HistoryImage } from "./promotion/history.mjs" */
+/** @import { BundleGrammar } from "./record-grammar/bundle.mjs" */
 
 /* 1.21.0 (D-470, 2026-09-24): THE VERSION CATCHES UP WITH THE CATALOG, AND IS
    PINNED TO IT FROM HERE ON. The sentence below is the whole point of this
@@ -1382,10 +1383,7 @@ export const ROW_CENSUS = Object.freeze({ version: CATALOG_VERSION, rows: 1971,
  */
 /**
  * A type grammar a later module registered with record-core (R27), as record-grammar's `checkBundle` takes it.
- * @typedef {Object} GateGrammar
- * @property {string} module
- * @property {string[]} ids
- * @property {(ctx: object, findings: object[]) => unknown} arm run over the bundle, adding its findings
+ * @typedef {BundleGrammar} GateGrammar
  */
 /**
  * `runGate`'s arguments (R27, R28); a registry passed null or absent blinds the checks that need it.
@@ -1399,7 +1397,7 @@ export const ROW_CENSUS = Object.freeze({ version: CATALOG_VERSION, rows: 1971,
  * @property {unknown} [publishedRegistry]
  * @property {unknown} [publishedCaseRegistry]
  * @property {unknown} [earnedRegistry]
- * @property {GateGrammar[] | null} [grammars]
+ * @property {readonly GateGrammar[] | null} [grammars]
  */
 
 /** @param {ArrayBuffer} buf */

@@ -140,7 +140,7 @@ const first = (list) => {
   return x;
 };
 /* What the catalogue says about C-18.8 on the same bundle: nothing, since it left for this module (K64). */
-/** @param {Img} image @param {unknown} reg @returns {Promise<string[]>} */
+/** @param {Img} image @param {object | null} reg @returns {Promise<string[]>} */
 async function catalogue(image, reg) {
   const files = new Map(Object.entries(image));
   const { findings } = await checkBundle({ folderName: ID, files, elidedPaths: new Set(),
