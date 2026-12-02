@@ -1094,20 +1094,12 @@
  */
 
 /**
- * `combine`'s answer when every profile combines (R12–R16).
- * @typedef {Object} Combined
- * @property {true} ok
- * @property {View} view
- * @property {Conflict[]} conflicts
+ * What `combine` answers (R12–R16): when `ok` is true, `view` and `conflicts`; when it is false, `errors`.
+ * @typedef {Object} Combination
+ * @property {boolean} ok
+ * @property {View} [view]
+ * @property {Conflict[]} [conflicts]
+ * @property {CombineError[]} [errors]
  */
-
-/**
- * `combine`'s answer when a profile is refused (R12).
- * @typedef {Object} NotCombined
- * @property {false} ok
- * @property {CombineError[]} errors
- */
-
-/** @typedef {Combined | NotCombined} Combination */
 
 export {};

@@ -1787,7 +1787,7 @@ function merge(profiles) {
         for (const g of given) union(merged, [g.value], g.profile);
         s.forms.push(...strip(merged));
       }
-      if (space === "enactment" && givers.some((p) => own(p.spaces[space], "kinds"))) {
+      if (space === "enactment" && givers.some((p) => own(p.spaces && p.spaces[space], "kinds"))) {
         const kinds = [];
         for (const p of givers) union(kinds, (p.spaces[space].kinds || []).map((k) => (({ floor, ...rest }) => rest)(k)), p.id);
         const floors = new Map();
@@ -2264,6 +2264,7 @@ function normalDeadline(d) {
   return { ...rest, units: "days", amount: days };
 }
 /* R55: the sections whose entries are one value per key, with the key and how a conflict names what differs. */
+/** @type {[string, (e: {key: string, body: string, kind: string, level: string}) => string, string][]} */
 const ONE_PER_KEY = [
   ["computation", (e) => e.key, "computations"],
   ["fiscal_year", (e) => e.body, "fiscal years"],
