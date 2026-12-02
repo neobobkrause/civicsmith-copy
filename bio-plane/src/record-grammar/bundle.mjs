@@ -71,8 +71,64 @@ function f(check, severity, message, repairs, code) {
 // files: Map<relativePath, Uint8Array|string>. sha256: async (bytes) => hex.
 // ---------------------------------------------------------------------------
 
+/* R39: every member `checkBundle` reads from its input. Each optional one may be absent (or `undefined`); the injected
+   registries and `sha512` may also be `null`, read as absent. The registries are handed to the arms unchanged, so their
+   shape is the arm's that reads them; this module reads none of their members. */
 /**
- * @typedef {{folderName: string, files: Map<string, Uint8Array|string>, sha256: (bytes: Uint8Array|string) => Promise<string>, nowMs?: number, maxPackageAgeDays?: number}} BundleInput
+ * @typedef {Object} BundleInput
+ * @property {string} folderName
+ * @property {Map<string, Uint8Array|string>} files
+ * @property {(bytes: Uint8Array|string) => Promise<string>} sha256
+ * @property {number|undefined} [nowMs]
+ * @property {number|undefined} [maxPackageAgeDays]
+ * @property {number|undefined} [maxReevalAgeDays]
+ * @property {Set<string>|readonly string[]|undefined} [elidedPaths]
+ * @property {((id: string) => boolean)|undefined} [resolveTarget]
+ * @property {object|null|undefined} [releaseRegistry]
+ * @property {object|null|undefined} [publishedRegistry]
+ * @property {object|null|undefined} [publishedCaseRegistry]
+ * @property {object|null|undefined} [earnedRegistry]
+ * @property {((bytes: Uint8Array) => Promise<Uint8Array>)|null|undefined} [sha512]
+ */
+
+/* What each arm, built-in or registered, is handed: the input's members as `checkBundle` reads them, the defaults
+   filled, with the parsed front matter and body (`fm` is `null` until `bundle.md` is parsed, and when it does not
+   parse). */
+/**
+ * @typedef {Object} BundleContext
+ * @property {string} folderName
+ * @property {Map<string, Uint8Array|string>} files
+ * @property {Set<string>} elided
+ * @property {(bytes: Uint8Array|string) => Promise<string>} sha256
+ * @property {number|undefined} nowMs
+ * @property {number} maxPackageAgeDays
+ * @property {number} maxReevalAgeDays
+ * @property {string[]} knownSchemas
+ * @property {((id: string) => boolean)|undefined} resolveTarget
+ * @property {object|null} releaseRegistry
+ * @property {object|null} publishedRegistry
+ * @property {object|null} publishedCaseRegistry
+ * @property {object|null} earnedRegistry
+ * @property {((bytes: Uint8Array) => Promise<Uint8Array>)|null} sha512
+ * @property {Record<string, any>|null} fm
+ * @property {string} body
+ */
+
+/* A registered grammar's arm (record-core R67): it adds its findings to the list it is handed, at once or later. */
+/** @typedef {(ctx: BundleContext, findings: Finding[]) => void|Promise<void>} BundleArm */
+
+/* One registered grammar (R39, record-core R67): its module, the C-ids it claims, and its arm. */
+/**
+ * @typedef {Object} BundleGrammar
+ * @property {string} module
+ * @property {readonly string[]} ids
+ * @property {BundleArm} arm
+ */
+
+/**
+ * @typedef {Object} BundleOptions
+ * @property {string[]|undefined} [knownSchemas]
+ * @property {readonly BundleGrammar[]|null|undefined} [grammars]
  */
 
 function asText(v) {
@@ -775,7 +831,7 @@ function grammarsOf(list) {
 /**
  * Run all applicable checks over one bundle.
  * @param {BundleInput} input
- * @param {{knownSchemas?: string[], grammars?: {module: string, ids: string[], arm: Function}[]}} [opts]
+ * @param {BundleOptions} [opts]
  * @returns {Promise<{pass: boolean, findings: Finding[]}>}
  */
 export async function checkBundle(input, opts = {}) {
@@ -783,6 +839,7 @@ export async function checkBundle(input, opts = {}) {
   /** @type {Finding[]} */
   const findings = [];
   const bundleRaw = input.files.get('bundle.md');
+  /** @type {BundleContext} builds the BundleContext every arm is handed */
   const ctx = {
     folderName: input.folderName,
     files: input.files,
