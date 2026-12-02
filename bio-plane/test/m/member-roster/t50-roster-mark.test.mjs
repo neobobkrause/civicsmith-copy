@@ -5,13 +5,15 @@ import assert from "node:assert/strict";
 import { world } from "./fixture.mjs";
 import { Members } from "../../../src/member-roster/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+/** @import { RosterRow } from "../../../src/member-roster/index.mjs" */
 
+/** @param {{members: RosterRow[]}} list @returns {RosterRow | undefined} */
 const founderRow = (list) => list.members.find((r) => r.founder === true);
 
 test("R62 a claimed group with no founder handle held lists the founder first, with the keys R14 gives every row and handle null", async () => {
   const w = await world().group("ann");
   const list = w.m.memberList({});
-  assert.equal(list.members[0].member_id, "admin", "first, as R29 orders her");
+  assert.equal(list.members[0]?.member_id, "admin", "first, as R29 orders her");
   assert.deepEqual(list.members.map((r) => r.member_id), ["admin", "ann", "second"]);
   const f = list.members[0];
   assert.deepEqual(f, {
@@ -30,7 +32,7 @@ test("R62 after founderHandleSet the row names her handle; the string admin is m
   assert.equal(w.m.founderHandleSet({ handle: "steward", by: "admin" }).ok, true);
   for (const administer of [undefined, true]) {
     const rows = w.m.memberList({ administer }).members;
-    assert.deepEqual([rows[0].member_id, rows[0].handle, rows[0].founder], ["admin", "steward", true]);
+    assert.deepEqual([rows[0]?.member_id, rows[0]?.handle, rows[0]?.founder], ["admin", "steward", true]);
     assert.equal(rows.some((r) => r.handle === "admin"), false, "admin is no one's handle");
     assert.deepEqual(rows.map((r) => r.member_id).filter((id) => id === "admin"), ["admin"], "listed once");
   }
@@ -39,16 +41,19 @@ test("R62 after founderHandleSet the row names her handle; the string admin is m
 
 test("R62 an administrator's roster carries her projects as the supplied projectsOf answers them (R71); never a cover, a door or an invitation", async () => {
   const w = await world().group("ann");
-  const held = { admin: [{ project: "PROJ-F", state: "joined", owner: true }], ann: [{ project: "PROJ-G", state: "joined", owner: true }] };
+  const held = new Map([["admin", [{ project: "PROJ-F", state: "joined", owner: true }]], ["ann", [{ project: "PROJ-G", state: "joined", owner: true }]]]);
+  /** @type {[unknown, unknown][]} */
   const asked = [];
-  const projectsOf = (id, viewer) => { asked.push([id, viewer]); return held[id] ?? []; };
+  /** @param {string} id @param {unknown} viewer @returns {unknown[]} */
+  const projectsOf = (id, viewer) => { asked.push([id, viewer]); return held.get(id) ?? []; };
   const list = w.m.memberList({ administer: true, viewer: "admin", projectsOf });
   const f = founderRow(list);
+  if (!f) return assert.fail("the founder's row is listed");
   assert.deepEqual(f.projects, [{ project: "PROJ-F", state: "joined", owner: true }]);
   for (const key of ["cover", "door", "approvedBy", "expires", "invitation"]) assert.equal(key in f, false, key);
   /* as the function gives them for any member, the viewer it was handed deciding which she may see */
-  assert.deepEqual(list.members.find((r) => r.member_id === "ann").projects, [{ project: "PROJ-G", state: "joined", owner: true }]);
-  assert.deepEqual(list.members.find((r) => r.member_id === "second").projects, []);
+  assert.deepEqual(list.members.find((r) => r.member_id === "ann")?.projects, [{ project: "PROJ-G", state: "joined", owner: true }]);
+  assert.deepEqual(list.members.find((r) => r.member_id === "second")?.projects, []);
   assert.deepEqual([...new Set(asked.map(([, v]) => v))], ["admin"], "the viewer the caller stamped");
   assert.deepEqual(asked.map(([id]) => id).sort(), ["admin", "ann", "second"], "one call per row, the founder's included");
 });
@@ -67,7 +72,7 @@ test("R62 controls: an unclaimed group lists no founder row; no other row carrie
   later.sql.exec(`INSERT INTO members (member_id, cover, role, status, created, updated) VALUES ('old','c','member','invited','t','t')`);
   assert.equal(founderRow(later.m.memberList({})), undefined);
   later.creds.claimed = true;
-  assert.equal(later.m.memberList({}).members[0].member_id, "admin");
+  assert.equal(later.m.memberList({}).members[0]?.member_id, "admin");
 });
 
 /* ---------------------------------------------------------------- R63 ---------------------------------------------- */

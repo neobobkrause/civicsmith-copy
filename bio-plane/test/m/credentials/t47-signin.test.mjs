@@ -340,6 +340,7 @@ test("R69 R71 passwordResetLinkMake: an administrator's act for an active member
   const r = await at(T0, () => w.c.passwordResetLinkMake({ member: "member:bob", by: "second" }));
   assert.deepEqual(Object.keys(r).sort(), ["expiresAt", "link", "member", "ok"]);
   if (!("link" in r)) assert.fail("the link is made");
+  if (typeof r.link !== "string") assert.fail("the link is a text");
   assert.deepEqual([r.ok, r.member, r.expiresAt], [true, "bob", new Date(T0 + 7 * 86400 * S).toISOString().replace(/\.\d+Z$/, "Z")]);
   assert.match(r.link, /^rl-[0-9a-f]{64}$/);
   assert.ok(!w.snapshot().includes(r.link) && !w.snapshot().includes(r.link.slice(3)), "never stored in clear");

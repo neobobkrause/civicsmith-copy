@@ -1,7 +1,6 @@
 /* credentials' tables (R18): the DDL this module owns, copied from `membership/schema.mjs` at the split (K617, K637),
  * and the additive columns an older store gains at boot. `Credentials#migrate` runs it. SQL comments are `--` lines,
  * dropped before the statements run. */
-/** @type {string} */
 export const CREDENTIALS_SCHEMA = `
 -- Credentials live here rather than in Worker secrets, because a Worker cannot
 -- rewrite its own secret. ADMIN_TOKEN is a bootstrap credential used once; the
@@ -252,7 +251,7 @@ CREATE INDEX IF NOT EXISTS password_reset_links_member ON password_reset_links(m
 `;
 
 /* Columns a store written before they existed gains at boot: additive and nullable, never back-filled (D-85). */
-/** @type {Array<[string, string, string]>} each `[table, column, declaration]` */
+/** @type {string[][]} each `[table, column, SQL type]` */
 export const CREDENTIALS_ADDITIVE_COLUMNS = [
   ["signers", "status_by", "TEXT"],
   ["signers", "origin", "TEXT"],
@@ -292,13 +291,8 @@ export const CREDENTIALS_EXEMPT_TABLES = ["credentials", "sessions", "bootstrap"
    only: the AI accounts' eleven (account references, the group key's three, the material limits' two, connected
    subscriptions, a project's account's three and the change history) are declared by `ai-accounts` (its R28). */
 const CLASSES = { purge: "exempt", expunge: "none", derive: "stored", version_chain: false };
-/**
- * One of this module's tables with the classes it declares for it.
- * @typedef {Readonly<{name: string, purge: string, expunge: string, derive: string, version_chain: boolean,
- *   export: string, sight: string}>} CredentialsTable
- */
-/** @type {Array<[string, string, string]>} each `[name, export, sight]` */
-const TABLE_ROWS = [
+/** @type {ReadonlyArray<Readonly<{ name: string | undefined, purge: string, expunge: string, derive: string, version_chain: boolean, export: string | undefined, sight: string | undefined }>>} */
+export const CREDENTIALS_TABLES = Object.freeze([
   ["credentials", "never", "group"], ["sessions", "never", "group"], ["bootstrap", "admin-only", "group"],
   ["signers", "yes", "group"], ["ai_credentials", "never", "group"], ["keyed_services", "never", "group"],
   ["ai_grants", "never", "group"], ["signin_window", "never", "group"], ["security_counts", "never", "group"],
@@ -306,6 +300,4 @@ const TABLE_ROWS = [
   ["recoveries", "never", "group"],
   /* R69 (T47): the reset links, as the recovery codes are */
   ["password_reset_links", "never", "group"],
-];
-/** @type {ReadonlyArray<CredentialsTable>} */
-export const CREDENTIALS_TABLES = Object.freeze(TABLE_ROWS.map(([name, exp, sight]) => Object.freeze({ name, ...CLASSES, export: exp, sight })));
+].map(([name, exp, sight]) => Object.freeze({ name, ...CLASSES, export: exp, sight })));

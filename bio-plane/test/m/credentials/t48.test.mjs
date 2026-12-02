@@ -152,7 +152,7 @@ test("R72 credentialsOf makes ai-accounts on the same storage with the seal secr
 test("R73 at start credentials registers once with ai-accounts.onAccountCleared; a second start is refused LISTENER_DECLARED and changes nothing", async () => {
   const w = world();
   const again = w.c.start();
-  assert.deepEqual([again.cleared.ok, again.cleared.reason, again.cleared.module], [false, "LISTENER_DECLARED", "credentials"]);
+  assert.deepEqual([again.cleared.ok, "reason" in again.cleared ? again.cleared.reason : undefined, again.cleared.module], [false, "LISTENER_DECLARED", "credentials"]);
 });
 
 test("R73 a sign-in cleared by her disconnection revokes the member's live run credentials, inside the act, and no one else's; control: another member's run credential and her own R12 credential stay live", async () => {

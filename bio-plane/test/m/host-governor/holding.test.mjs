@@ -27,9 +27,12 @@ test("R14, R9, R26: a counterparty's 429 is held, and a reader through governorO
                    [HOST, held.cooloff_until, 59_000, 1, 429, T0, null, 0, 0]);
   // what admission did during the hold is in the row the reader reads: refused, no token spent
   w.step(5_000);
-  assert.equal(w.g.governorAdmit({ host: HOST }).reason, "cooling_off");
+  const admitted = w.g.governorAdmit({ host: HOST });
+  assert.ok("reason" in admitted);
+  assert.equal(admitted.reason, "cooling_off");
   w.g.governorConfig({ host: HOST, appetite_per_min: 24 });
   const after = reader.governorHolding({ now: T0 + 5_000 })[0];
+  assert.ok(after);
   assert.deepEqual([after.refused_total, after.granted, after.appetite_per_min, after.tokens], [1, 0, 24, 3]);
 });
 
@@ -46,7 +49,9 @@ test("R14, R9: 403 and 503 hold as 429 does, and every held host is answered, or
 
 test("R14: the hold resolves by its own end at the reader's instant, for every reader at once, and nothing is written to clear it", () => {
   const w = world();
-  const { cooloff_until: until } = w.g.governorReport({ host: HOST, status: 429 });
+  const held = w.g.governorReport({ host: HOST, status: 429 });
+  assert.ok("cooloff_until" in held);
+  const until = held.cooloff_until;
   const before = w.g.governorState({}).hosts;
   // the reader's as-of instant decides, not the governor's clock (the feed reads at `&now=`)
   w.at(T0);
@@ -58,20 +63,26 @@ test("R14: the hold resolves by its own end at the reader's instant, for every r
   assert.deepEqual(governorOf({ storage: w.ctx.storage }).governorHolding({ now: until - 1 }).map((r) => r.host), [HOST]);
   // an expired hold is still a row: the resolution is derived, and no read wrote anything
   assert.deepEqual(w.g.governorState({}).hosts, before);
-  assert.equal(w.row(HOST).cooloff_until, until);
+  const row = w.row(HOST);
+  assert.ok(row);
+  assert.equal(row.cooloff_until, until);
 });
 
 test("R14, R9, R8: a refusal after the hold lapsed holds again, escalated; a success between resets the count and not the hold", () => {
   const w = world();
   const first = w.g.governorReport({ host: HOST, status: 429 });
+  assert.ok("cooloff_until" in first);
   w.at(first.cooloff_until + 60_000);
   assert.deepEqual(w.g.governorHolding({}), []);
   const second = w.g.governorReport({ host: HOST, status: 429 });   // no success between: the second consecutive
+  assert.ok("cooloff_until" in second);
   assert.equal(second.refusals, 2);
   assert.equal(second.cooloff_ms, 120_000);
   const row = w.g.governorHolding({})[0];
+  assert.ok(row);
   assert.deepEqual([row.refusals, row.last_refusal_at, row.cooloff_until], [2, first.cooloff_until + 60_000, second.cooloff_until]);
   w.g.governorReport({ host: HOST, status: 200 });
   const relented = w.g.governorHolding({})[0];
+  assert.ok(relented);
   assert.deepEqual([relented.refusals, relented.cooloff_until, relented.last_refusal_status], [0, second.cooloff_until, 429]);
 });

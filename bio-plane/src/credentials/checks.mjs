@@ -11,21 +11,39 @@
 
 import { word, localize } from '../setup-words/index.mjs';
 
-/** @type {(fn: string, region: string) => string} */
+/**
+ * One refusal row: its check id in the catalogue, its one site in this module, and the member's sentence.
+ * @template {string} C
+ * @typedef {Readonly<{ check: C, where: string, translation: string }>} CheckRow
+ */
+
+/** A row's `where`: its one site in credentials' `index.mjs`.
+ * @param {string} fn the function, or `#region` for a private helper
+ * @param {string} region the named region within it
+ * @returns {string}
+ */
 const at = (fn, region) => `src/credentials/index.mjs ${fn} > ${region}`;
 
 /* R38 (F3; K1881, K1934 (2)): the sign-in window's bounds, BOB's under K1881. Refused attempts are estimated per source
    and per role over any 10 minutes by a two-bucket sliding window (capture R31's form); at `perSource` for the source,
    or `perRole` for the role, the next attempt is paused. `SIGN_IN_STATED` is the bound as the pause states it, composed
    from the same constants. Here, not in index.mjs, so the pause's words can read it without an import cycle. */
-/** @type {Readonly<{perSource: number, perRole: number, windowMs: number}>} */
+/** @type {Readonly<{ perSource: 10, perRole: 10, windowMs: number }>} */
 export const SIGN_IN_WINDOW = Object.freeze({ perSource: 10, perRole: 10, windowMs: 10 * 60 * 1000 });
+/** @type {string} */
 export const SIGN_IN_STATED = word("credentials.refused_attempts_place", { per_source: String(SIGN_IN_WINDOW.perSource), per_role: String(SIGN_IN_WINDOW.perRole), window_ms: String(SIGN_IN_WINDOW.windowMs / 60000) });
 
 /* (T49; N1075, K3269) The words of `words.json` (`docs/development/ux-substrate/screens/words.json`) this module's
    refusals carry, each `en` verbatim, read by key: the translation of each of the five rows that file keys is the word
    itself, never a copy. SIGN_IN_PAUSED's `{stated}` is filled here with the bound as R38 states it (`SIGN_IN_STATED`,
    DEC-436); no time is stated, since neither tells which count was full. */
+/** @type {Readonly<{
+ *   'refusal.AI_RUN_CREDENTIAL_MALFORMED': string,
+ *   'refusal.CURRENT_PASSWORD_WRONG': string,
+ *   'refusal.NOT_SIGNED_IN': string,
+ *   'refusal.RECOVERY_REFUSED': string,
+ *   'refusal.SIGN_IN_PAUSED': string
+ * }>} */
 export const CREDENTIALS_WORDS = Object.freeze({
   'refusal.SIGN_IN_PAUSED': word('refusal.SIGN_IN_PAUSED', { stated: SIGN_IN_STATED }),
   'refusal.NOT_SIGNED_IN': word('refusal.NOT_SIGNED_IN'),
@@ -38,6 +56,10 @@ export const CREDENTIALS_WORDS = Object.freeze({
 /* D-158 / C-63: a signing key is registered to a member who can attest (Membership Architecture v2 §6). Two codes for
    two facts: a member with no handle has never enrolled; one who has a handle and is not `active` is not standing. Both
    are minted in one region, `#signerMemberBar`, which R6, R7's activation and R9 consume. */
+/** @type {Readonly<{
+ *   SIGNER_MEMBER_NOT_ACTIVE: CheckRow<'C-63.2'>,
+ *   SIGNER_MEMBER_NOT_ENROLLED: CheckRow<'C-63.1'>
+ * }>} */
 export const SIGNER_ENROLMENT_CHECKS = Object.freeze({
   SIGNER_MEMBER_NOT_ENROLLED: Object.freeze({
     check: 'C-63.1', where: at("#signerMemberBar", "is-signer-member-attesting"),
@@ -51,6 +73,17 @@ export const SIGNER_ENROLMENT_CHECKS = Object.freeze({
 
 /* C-29 — the `ai` credential (PL-11 / IS-5, D-199): the mint's and the revocation's rows (C-29.1–.5, C-29.11). The
    reach question, what a declared scope admits (C-29.6–.10), is the control plane's (`AI_SCOPE_CHECKS`). */
+/** @type {Readonly<{
+ *   AI_CREDENTIAL_BAD_EXPIRY: CheckRow<'C-29.28'>,
+ *   AI_CREDENTIAL_IDENTITY_TAKEN: CheckRow<'C-29.3'>,
+ *   AI_CREDENTIAL_MINT_NOT_A_MEMBER: CheckRow<'C-29.1'>,
+ *   AI_CREDENTIAL_NO_SECRET: CheckRow<'C-29.33'>,
+ *   AI_CREDENTIAL_PRINCIPAL_NOT_THE_MINTER: CheckRow<'C-29.11'>,
+ *   AI_CREDENTIAL_PRINCIPAL_UNSTATED: CheckRow<'C-29.2'>,
+ *   AI_CREDENTIAL_REVOKE_NOT_A_MEMBER: CheckRow<'C-29.4'>,
+ *   AI_CREDENTIAL_UNKNOWN: CheckRow<'C-29.5'>,
+ *   AI_RUN_CREDENTIAL_MALFORMED: CheckRow<'C-29.41'>
+ * }>} */
 export const AI_CREDENTIAL_CHECKS = Object.freeze({
   /* D-199 (3): "If an agent can request a broader token, the scoping is theatre." */
   AI_CREDENTIAL_MINT_NOT_A_MEMBER: Object.freeze({
@@ -103,6 +136,13 @@ export const AI_CREDENTIAL_CHECKS = Object.freeze({
 });
 
 /* C-96's rows for the acts on a member's keys: R6's key shape (C-96.8) and R9's three (C-96.15–.17). */
+/** @type {Readonly<{
+ *   BAD_KEY: CheckRow<'C-96.8'>,
+ *   MACHINE_CANNOT_REGISTER_KEY: CheckRow<'C-96.17'>,
+ *   SIGNER_KEY_HELD_BY_ANOTHER: CheckRow<'C-96.15'>,
+ *   SIGNER_KEY_REVOKED: CheckRow<'C-96.16'>,
+ *   SIGNER_NOT_SELF_ACTIVE: CheckRow<'C-96.55'>
+ * }>} */
 export const CREDENTIALS_CHECKS = Object.freeze({
   BAD_KEY: Object.freeze({
     check: 'C-96.8', where: at("signerAdd", "is-signer-key-shape"),
@@ -133,6 +173,16 @@ export const CREDENTIALS_CHECKS = Object.freeze({
    .19–.22, .27, .29, .31, .32, .34–.40, .44, .45) moved with their code to `ai-accounts`' `AI_ACCOUNT_CHECKS`, numbers,
    codes and words unchanged, so the family spans both modules' files (C-44's and C-136's precedent); `index.mjs`
    answers the two together as `ACCOUNT_CHECKS` until its readers re-point (R72). */
+/** @type {Readonly<{
+ *   GRANT_NOT_HELD: CheckRow<'C-29.24'>,
+ *   GRANT_OP_REFUSED: CheckRow<'C-29.23'>,
+ *   NO_QUESTION: CheckRow<'C-29.26'>,
+ *   REAUTH_DUE: CheckRow<'C-29.42'>,
+ *   RESET_LINK_DEAD: CheckRow<'C-29.46'>,
+ *   RESET_LINK_MEMBER_NOT_ACTIVE: CheckRow<'C-29.47'>,
+ *   SESSION_LOCKED: CheckRow<'C-29.43'>,
+ *   STANDING_SWITCH_OFF: CheckRow<'C-29.25'>
+ * }>} */
 export const ACCOUNT_CHECKS = Object.freeze({
   GRANT_OP_REFUSED: Object.freeze({
     check: 'C-29.23', where: at("aiGrantAdmit", "is-grant-op"),
@@ -174,6 +224,11 @@ export const ACCOUNT_CHECKS = Object.freeze({
 
 
 /* R29 (K1449): the group's keys for keyed outside services. */
+/** @type {Readonly<{
+ *   KEYED_SERVICE_NO_KEY: CheckRow<'C-96.20'>,
+ *   KEYED_SERVICE_OFF: CheckRow<'C-96.21'>,
+ *   UNKNOWN_KEYED_SERVICE: CheckRow<'C-96.19'>
+ * }>} */
 export const KEYED_SERVICE_CHECKS = Object.freeze({
   UNKNOWN_KEYED_SERVICE: Object.freeze({
     check: 'C-96.19', where: at("#keyedService", "is-keyed-service"),
@@ -191,6 +246,17 @@ export const KEYED_SERVICE_CHECKS = Object.freeze({
 
 /* T35 (T35-15; F3, F14, N703, K1888; K1881, K1934): the sign-in window (R38), sign-out (R39), recovery (R47) and the
    security tally and map (R44, R45). New rows, the next free numbers of C-96, awaiting promotion's stamp (T35-16). */
+/** @type {Readonly<{
+ *   CURRENT_PASSWORD_WRONG: CheckRow<'C-96.46'>,
+ *   MACHINE_CANNOT_SET_PASSWORD: CheckRow<'C-96.45'>,
+ *   NOT_SIGNED_IN: CheckRow<'C-96.40'>,
+ *   RECOVERY_CODES_NOT_A_MEMBER: CheckRow<'C-96.53'>,
+ *   RECOVERY_REFUSED: CheckRow<'C-96.41'>,
+ *   SECURITY_COUNTS_UNREADABLE: CheckRow<'C-96.44'>,
+ *   SECURITY_KIND_UNKNOWN: CheckRow<'C-96.42'>,
+ *   SECURITY_PERIOD_INVALID: CheckRow<'C-96.43'>,
+ *   SIGN_IN_PAUSED: CheckRow<'C-96.39'>
+ * }>} */
 export const SIGN_IN_CHECKS = Object.freeze({
   SIGN_IN_PAUSED: Object.freeze({
     check: 'C-96.39', where: at("#paused", "is-sign-in-window"),
