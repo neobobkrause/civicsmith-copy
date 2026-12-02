@@ -4,11 +4,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { STORE_HINTS, storeHint, storeGeneration, storeId, storeStub } from "../../../src/store-place.mjs";
+/** @import { StoreBinding } from "../../../src/store-place.mjs" */
+/** The recording binding's id and stub: what `idFromName` and `get` were given.
+ * @typedef {{id: string}} RecordedId
+ * @typedef {{stub: RecordedId}} RecordedStub */
+/** A record object's id and stub as the real binding hands them out, the parts this test uses.
+ * @typedef {{equals: (other: RoomId) => boolean}} RoomId
+ * @typedef {{fetch: (url: string) => Promise<Response>}} RoomStub */
 
 const HINTS = ["wnam", "enam", "sam", "weur", "eeur", "apac", "apac-ne", "apac-se", "oc", "afr", "me"];
 
 function recorder() {
+  /** @type {Array<[string, unknown[]]>} */
   const calls = [];
+  /** @type {StoreBinding<RecordedId, RecordedStub>} */
   const STORE = {
     idFromName: (...a) => { calls.push(["idFromName", a]); return { id: a[0] }; },
     get: (...a) => { calls.push(["get", a]); return { stub: a[0] }; },
@@ -31,9 +40,12 @@ test("R27: storeHint answers a value that is exactly one of the eleven, else nul
 });
 
 test("R27: storeGeneration is a whole number of 2 or more matching /^[1-9][0-9]*$/, else 1", () => {
-  const g = (v) => storeGeneration(v === undefined ? {} : { STORE_GENERATION: v });
-  for (const [v, want] of [[undefined, 1], ["1", 1], ["0", 1], ["-2", 1], ["2.5", 1], ["2.0", 1], [" 2", 1], ["2 ", 1],
-    ["02", 1], ["", 1], ["abc", 1], [2, 1], [null, 1], ["2", 2], ["17", 17], ["10", 10]]) {
+  /** @param {unknown} v */
+  const g = (v) => (v === undefined ? storeGeneration({}) : storeGeneration({ STORE_GENERATION: v }));
+  /** @type {Array<[unknown, number]>} */
+  const cases = [[undefined, 1], ["1", 1], ["0", 1], ["-2", 1], ["2.5", 1], ["2.0", 1], [" 2", 1], ["2 ", 1],
+    ["02", 1], ["", 1], ["abc", 1], [2, 1], [null, 1], ["2", 2], ["17", 17], ["10", 10]];
+  for (const [v, want] of cases) {
     assert.equal(g(v), want, JSON.stringify(v));
   }
   assert.equal(g("99999999999999999999"), 1, "beyond a safe integer is no generation");
@@ -48,7 +60,7 @@ test("R28: storeStub without a hint passes no second argument; names are unchang
     ["idFromName", ["bio"]], ["get", [{ id: "bio" }]],
     ["idFromName", ["scratch"]], ["get", [{ id: "scratch" }]],
   ]);
-  assert.equal(calls[1][1].length, 1);
+  assert.equal(calls[1]?.[1].length, 1);
 });
 
 test("R28: storeStub with a hint passes {locationHint}; a generation suffixes the object's name only", () => {
@@ -61,7 +73,7 @@ test("R28: storeStub with a hint passes {locationHint}; a generation suffixes th
     ["idFromName", ["bio~g2"]], ["get", [{ id: "bio~g2" }, { locationHint: "weur" }]],
     ["idFromName", ["scratch~g2"]], ["get", [{ id: "scratch~g2" }]],
   ]);
-  assert.equal(calls[5][1].length, 1);
+  assert.equal(calls[5]?.[1].length, 1);
 });
 
 test("R28: storeId equals what storeStub used, and an invalid hint is passed as none", () => {
@@ -84,6 +96,7 @@ test("R28: with a hint on the real binding, the stub works (workerd places nothi
              export default { fetch() { return new Response("x"); } }`,
   });
   try {
+    /** @type {{STORE: StoreBinding<RoomId, RoomStub>}} */
     const env = await mf.getBindings();
     const stub = storeStub({ STORE: env.STORE, STORE_LOCATION: "wnam", STORE_GENERATION: "2" }, "bio");
     assert.equal(await (await stub.fetch("http://do/")).text(), "room");
