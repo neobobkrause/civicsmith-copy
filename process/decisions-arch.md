@@ -1,4 +1,4 @@
-Length: 175 lines. Last section: "The OCR engine's vendor glue".
+Length: 180 lines. Last section: "The clock and randomness in product code".
 
 # civicsmith: ARCH's technical decisions
 
@@ -172,4 +172,9 @@ Decided: 2 Dec 2026.
 ## The OCR engine's vendor glue
 Decision: `ocr-worker/src/tesslib.mjs`, tesseract-wasm's own emscripten glue that `ocr-worker/scripts/embed-tesslib.mjs` generates with its two anchored patches, is left out of the language reader by the process config's `exclude`, as vendored code and `case-checker`'s generated program are. It stays committed and owned by `ocr-worker`, changing only by its generator, as the decision "Committed built files" says. `ocr-worker`'s imports of it are read as imports from outside the product, so its own code states the types it takes from `createOCREngine`.
 Why: the file is a vendor's code that no job may edit, so its 783 places could never be converted, and listing them saves no notice. Raised by ocr-worker #8 (PR 1799).
+Decided: 2 Dec 2026.
+
+## The clock and randomness in product code
+Decision: product code outside a boundary module that reads the clock (`Date.now`, `Date()`, `Date.parse`) or the platform's randomness and hashing (`crypto.getRandomValues`, `crypto.subtle`) keeps doing so, and each use stays a listed place under R14. No module becomes a boundary module for it, and `civil-time` gains no clock or random reader now. A reader is added only when a requirement needs the clock or randomness to be replaced or controlled across modules; then ARCH names its owner. First cases: `record-core` (18 places; its R31 names the system clock as its own) and `member-roster` (R82's wall-clock fallback, invitation expiry, one-time secrets and hashes).
+Why: such a place refers to no product module, so it tells no one and costs nothing; a reader module would make every user of the clock wait on its conversion and change dozens of modules for no notice saved.
 Decided: 2 Dec 2026.
