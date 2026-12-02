@@ -18,6 +18,9 @@ export { MEMBERSHIP_PROJECT_TABLES } from "./schema.mjs";
 import { Members, membersOps, ROOT_ADMIN, CAPABILITIES, adminMath, listenerRefusal, notAnAdmin, noSuchMember,
          MODULE_ORDER, moduleOrderFrom, viewerMember, carriedProject, baseViewer,
          MEMBER_EXEMPT_TABLES, MEMBER_DECLARED_TABLES } from "../member-roster/index.mjs";
+/** @import { Registered, ListenerRefused, MemberFacts, SessionRights, Refusal, NotAnAdmin, NoSuchMember, AdminMath, RemovalOpen,
+ *            HostingRecord, HostingAccess, Pairings, ExpertiseEntry, ExpertiseList, ExpertiseAwaiting, EndorsementOwed,
+ *            HandleChecked, DoorView, GroupDescription } from "../member-roster/index.mjs" */
 import { MEMBERSHIP_CHECKS, MEMBER_ID_CHECKS, CUSTODIAL_CHECKS, PROJECT_AUTHORITY_CHECKS, PROJECT_VISIBILITY_CHECKS,
          CASE_AUTHORITY_CHECKS } from "./checks.mjs";
 import { rowKey, SENTENCE_KEYS } from "./words.mjs";
@@ -508,6 +511,14 @@ export class Membership {
     return s;
   }
   #rows(q, ...a) { return [...this.#db().exec(q, ...a)]; }
+  /** The record-core services, read where `this.core.<name>` read them: with none it throws the TypeError that read threw.
+   *  @param {string} name the member the caller reads next
+   *  @returns {RecordServices} */
+  #recordCore(name) {
+    const c = this.core;
+    if (c === null || c === undefined) throw new TypeError(`Cannot read properties of ${c} (reading '${name}')`);
+    return c;
+  }
   /** @param {string} q @param {...SqlBinding} a @returns {SqlRow | null | undefined} */
   #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
 
@@ -573,13 +584,13 @@ export class Membership {
        export that took the doors' hashes would carry what R111 holds back. */
     /* A host whose record-core offers no `declareTable` (a test's stand-in; record-core R21 provides it on every real
        host) declares these tables in the default form, as before R131: it states their purge class, all it can state. */
-    const explicit = typeof this.core.declareTable === "function";
+    const explicit = typeof this.#recordCore("declareTable").declareTable === "function";
     /** @type {Set<string>} */
     const own = new Set(explicit ? MEMBERSHIP_DECLARED_TABLES.map((t) => t.name) : []);
     const answers = [
-      this.core.declarePurge("membership", MEMBERSHIP_PROJECT_TABLES.map((name) => ({ name, keys: ["project_id"] })),
+      this.#recordCore("declarePurge").declarePurge("membership", MEMBERSHIP_PROJECT_TABLES.map((name) => ({ name, keys: ["project_id"] })),
         { exempt: MEMBERSHIP_EXEMPT_TABLES.filter((t) => !own.has(t)) }),
-      ...(explicit ? [this.core.declareTable?.("membership", MEMBERSHIP_DECLARED_TABLES.map((t) => ({ ...t })))] : []),
+      ...(explicit ? [this.#recordCore("declareTable").declareTable?.("membership", MEMBERSHIP_DECLARED_TABLES.map((t) => ({ ...t })))] : []),
     ];
     for (const answer of answers)
       if (answer && answer.ok === false)
@@ -778,10 +789,13 @@ export class Membership {
   /**
    * @param {unknown} module
    * @param {unknown} fn
+   * @returns {ListenerRefused | {ok: true, module: string}}
    */
   registerProjectReach(module, fn) {
     const refused = listenerRefusal(this.#reachReaders, module, fn);
-    if (refused || typeof module !== "string" || !isReachReader(fn)) return refused;
+    if (refused) return refused;
+    /* Unreachable: `listenerRefusal` answers null only for a non-empty string `module` and a function `fn`. */
+    if (typeof module !== "string" || !isReachReader(fn)) throw new TypeError("membership: a registration listenerRefusal passed is malformed");
     this.#reachReaders.push({ module, fn, seq: this.#reachReaders.length });
     /** @param {string} m @returns {number} */
     const rank = (m) => { const i = MODULE_ORDER.indexOf(m); return i === -1 ? Infinity : i; };
@@ -848,10 +862,13 @@ export class Membership {
   /**
    * @param {unknown} module
    * @param {unknown} fn
+   * @returns {ListenerRefused | {ok: true, module: string}}
    */
   onProjectInvited(module, fn) {
     const refused = listenerRefusal(this.#invitedListener, module, fn);
-    if (refused || typeof module !== "string" || !isRosterListener(fn)) return refused;
+    if (refused) return refused;
+    /* Unreachable: `listenerRefusal` answers null only for a non-empty string `module` and a function `fn`. */
+    if (typeof module !== "string" || !isRosterListener(fn)) throw new TypeError("membership: a registration listenerRefusal passed is malformed");
     this.#invitedListener = { module, fn };
     return { ok: true, module };
   }
@@ -859,10 +876,13 @@ export class Membership {
   /**
    * @param {unknown} module
    * @param {unknown} fn
+   * @returns {ListenerRefused | {ok: true, module: string}}
    */
   onProjectHidden(module, fn) {
     const refused = listenerRefusal(this.#hiddenListener, module, fn);
-    if (refused || typeof module !== "string" || !isRosterListener(fn)) return refused;
+    if (refused) return refused;
+    /* Unreachable: `listenerRefusal` answers null only for a non-empty string `module` and a function `fn`. */
+    if (typeof module !== "string" || !isRosterListener(fn)) throw new TypeError("membership: a registration listenerRefusal passed is malformed");
     this.#hiddenListener = { module, fn };
     return { ok: true, module };
   }
@@ -895,10 +915,13 @@ export class Membership {
   /**
    * @param {unknown} module
    * @param {unknown} fn
+   * @returns {ListenerRefused | {ok: true, module: string}}
    */
   registerProjectActGuard(module, fn) {
     const refused = listenerRefusal(this.#projectActGuard, module, fn);
-    if (refused || typeof module !== "string" || !isProjectActGuard(fn)) return refused;
+    if (refused) return refused;
+    /* Unreachable: `listenerRefusal` answers null only for a non-empty string `module` and a function `fn`. */
+    if (typeof module !== "string" || !isProjectActGuard(fn)) throw new TypeError("membership: a registration listenerRefusal passed is malformed");
     this.#projectActGuard = { module, fn };
     return { ok: true, module };
   }
@@ -1862,107 +1885,107 @@ export class Membership {
   static COURT_STATEMENT = Members.COURT_STATEMENT;
   static GROUP_KINDS = Members.GROUP_KINDS;
 
-  /** @param {...unknown} a */
+  /** @type {(module: unknown, fn: unknown) => Registered | ListenerRefused} */
   onRevoked(...a) { return this.members.onRevoked(...a); }
-  /** @param {...unknown} a */
+  /** @type {(module: unknown, fn: unknown) => Registered | ListenerRefused} */
   registerClaimed(...a) { return this.members.registerClaimed(...a); }
-  /** @param {...unknown} a */
+  /** @type {(fn: unknown, module?: unknown) => Registered | ListenerRefused} */
   registerPasswordSetter(...a) { return this.members.registerPasswordSetter(...a); }
-  /** @param {...unknown} a */
+  /** @type {(module: unknown, fn: unknown) => Registered | ListenerRefused} */
   registerHandleGuard(...a) { return this.members.registerHandleGuard(...a); }
-  /** @param {...unknown} a */
+  /** @type {(memberId: unknown) => boolean} */
   isAdministrator(...a) { return this.members.isAdministrator(...a); }
-  /** @param {...unknown} a */
+  /** @type {() => string[]} */
   activeAdmins(...a) { return this.members.activeAdmins(...a); }
-  /** @param {...unknown} a */
+  /** @type {(memberId: unknown) => MemberFacts | null} */
   memberFacts(...a) { return this.members.memberFacts(...a); }
-  /** @param {...unknown} a */
+  /** @type {(memberId: unknown) => string | null} */
   memberStatusSince(...a) { return this.members.memberStatusSince(...a); }
-  /** @param {...unknown} a */
+  /** @type {(handle: unknown) => {member_id: string, handle: string | null, status: string} | null} */
   memberByHandle(...a) { return this.members.memberByHandle(...a); }
-  /** @param {...unknown} a */
+  /** @type {(role: unknown) => SessionRights} */
   sessionRights(...a) { return this.members.sessionRights(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {by?: unknown}) => Refusal | NotAnAdmin | ({ok: true, memberId: unknown, role: "member", administrators: number, detail: string} & Object<string, unknown>)} */
   adminResign(...a) { return this.members.adminResign(...a); }
-  /** @param {...unknown} a */
+  /** @type {() => ({ok: true, table: AdminMath[], live: AdminMath} & Object<string, unknown>)} */
   adminArithmetic(...a) { return this.members.adminArithmetic(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {memberId?: unknown, by?: unknown}) => Promise<NotAnAdmin | NoSuchMember | Refusal | ({ok: true, memberId: unknown, invite: string, expires: string, endorsedBy: string[]} & Object<string, unknown>)>} */
   adminEndorse(...a) { return this.members.adminEndorse(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {memberId?: unknown, by?: unknown, reason?: unknown}) => NotAnAdmin | NoSuchMember | Refusal | (AdminMath & ({ok: true, memberId: unknown, removed: true, deciders: unknown[], reasons: unknown[], alsoDo: string} & Object<string, unknown>))} */
   adminRemove(...a) { return this.members.adminRemove(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: unknown) => NotAnAdmin | {ok: true, removals: RemovalOpen[]}} */
   adminRemovalsOpen(...a) { return this.members.adminRemovalsOpen(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {holders?: unknown, note?: unknown, by?: unknown}) => NotAnAdmin | Refusal | ({ok: true} & HostingRecord & Object<string, unknown>)} */
   hostingAccessSet(...a) { return this.members.hostingAccessSet(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {limit?: unknown}) => HostingAccess} */
   hostingAccess(...a) { return this.members.hostingAccess(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {memberId?: unknown, published?: unknown, by?: unknown}) => NoSuchMember | Refusal | ({ok: true, memberId: unknown, published: boolean, by: unknown} & Object<string, unknown>)} */
   memberPairingSet(...a) { return this.members.memberPairingSet(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {viewer?: unknown, administer?: unknown, limit?: unknown}) => Pairings} */
   memberPairings(...a) { return this.members.memberPairings(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {memberId?: unknown, capabilities?: unknown, by?: unknown}) => NotAnAdmin | NoSuchMember | Refusal | ({ok: true, memberId: unknown, capabilities: unknown[], by: unknown} & Object<string, unknown>)} */
   memberCaps(...a) { return this.members.memberCaps(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {memberId?: unknown, cover?: unknown, role?: unknown, capabilities?: unknown, expertise?: unknown, expiresInDays?: unknown, by?: unknown} & Object<string, unknown>) => Promise<NotAnAdmin | Refusal | ({ok: true, memberId: unknown, invite: string, expires: string, role: "admin" | "member", capabilities: unknown[], invited_by: string} & Object<string, unknown>)>} */
   memberAdd(...a) { return this.members.memberAdd(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {memberId?: unknown, status?: unknown, by?: unknown}) => NotAnAdmin | NoSuchMember | Refusal | ({ok: true, memberId: unknown, status: unknown, by: string, demoted?: true, detail?: string} & Object<string, unknown>)} */
   memberSet(...a) { return this.members.memberSet(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {invite?: unknown}) => Promise<Refusal | ({ok: true, cover: unknown, role: unknown, capabilities: unknown[], expertise: ExpertiseEntry[]} & Object<string, unknown>)>} */
   inviteLook(...a) { return this.members.inviteLook(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {memberId?: unknown, by?: unknown}) => NotAnAdmin | NoSuchMember | Refusal | ({ok: true, memberId: unknown, status: "revoked", invitation: "withdrawn", by: unknown, at: string} & Object<string, unknown>)} */
   inviteWithdraw(...a) { return this.members.inviteWithdraw(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {invite?: unknown, handle?: unknown, password?: unknown} & Object<string, unknown>) => Promise<Refusal | ({ok: true, memberId: unknown, handle: string, courtStatement?: string} & Object<string, unknown>)>} */
   enroll(...a) { return this.members.enroll(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {memberId?: unknown, label?: unknown}) => NoSuchMember | Refusal | ({ok: true, memberId: unknown, label: string, state: "declared", confirmed: false, detail: string} & Object<string, unknown>)} */
   expertiseDeclare(...a) { return this.members.expertiseDeclare(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {memberId?: unknown, label?: unknown, by?: unknown, withdraw?: unknown}) => NotAnAdmin | NoSuchMember | Refusal | ({ok: true, memberId: unknown, label: string, state: "confirmed" | "withdrawn", confirmed: boolean, by: unknown} & Object<string, unknown>)} */
   expertiseConfirm(...a) { return this.members.expertiseConfirm(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {memberId?: unknown}) => ExpertiseList} */
   expertiseList(...a) { return this.members.expertiseList(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {memberId?: unknown, label?: unknown, reason?: unknown, by?: unknown}) => NotAnAdmin | NoSuchMember | Refusal | ({ok: true, memberId: unknown, label: string, state: "withdrawn", confirmed: false, by: unknown, reason: string} & Object<string, unknown>)} */
   expertiseWithdraw(...a) { return this.members.expertiseWithdraw(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: unknown) => ExpertiseAwaiting[] & {readonly truncated?: boolean}} */
   expertiseAwaitingConfirmation(...a) { return this.members.expertiseAwaitingConfirmation(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: unknown) => EndorsementOwed[] & {readonly truncated?: boolean}} */
   endorsementsOwed(...a) { return this.members.endorsementsOwed(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {invite?: unknown, handle?: unknown, viewer?: unknown}) => Promise<HandleChecked | Refusal>} */
   handleCheck(...a) { return this.members.handleCheck(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: unknown) => Refusal} */
   handleChange(...a) { return this.members.handleChange(...a); }
-  /** @param {...unknown} a */
+  /** @type {() => string | null} */
   founderHandle(...a) { return this.members.founderHandle(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: unknown) => Refusal | ({ok: true, handle: string} & Object<string, unknown>)} */
   founderHandleSet(...a) { return this.members.founderHandleSet(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {capabilities?: unknown, dailyCap?: unknown, expiresInDays?: unknown, by?: unknown}) => NotAnAdmin | Refusal | ({ok: true, keyId: string, key: string, capabilities: unknown[], dailyCap: unknown, expiresInDays: unknown, warning: string} & Object<string, unknown>)} */
   websiteKeyCreate(...a) { return this.members.websiteKeyCreate(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {capabilities?: unknown, dailyCap?: unknown, expiresInDays?: unknown, by?: unknown}) => NotAnAdmin | Refusal | ({ok: true, keyId: unknown, capabilities: unknown[], dailyCap: unknown, expiresInDays: unknown, by: unknown, at: string} & Object<string, unknown>)} */
   websiteKeySet(...a) { return this.members.websiteKeySet(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {by?: unknown}) => NotAnAdmin | Refusal | ({ok: true, keyId: unknown, revoked: true, by: unknown, at: string} & Object<string, unknown>)} */
   websiteKeyRevoke(...a) { return this.members.websiteKeyRevoke(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {key?: unknown, cover?: unknown, approvedBy?: unknown}) => Promise<Refusal | ({ok: true, invite: string, expires: string} & Object<string, unknown>)>} */
   websiteInvite(...a) { return this.members.websiteInvite(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {capabilities?: unknown, dailyCap?: unknown, expiresInDays?: unknown, by?: unknown}) => NotAnAdmin | Refusal | ({ok: true, linkId: string, link: string, capabilities: unknown[], dailyCap: unknown, expiresInDays: unknown, warning: string} & Object<string, unknown>)} */
   joinLinkEnable(...a) { return this.members.joinLinkEnable(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {capabilities?: unknown, dailyCap?: unknown, expiresInDays?: unknown, by?: unknown}) => NotAnAdmin | Refusal | ({ok: true, linkId: unknown, capabilities: unknown[], dailyCap: unknown, expiresInDays: unknown, by: unknown, at: string} & Object<string, unknown>)} */
   joinLinkSet(...a) { return this.members.joinLinkSet(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {by?: unknown}) => NotAnAdmin | Refusal | ({ok: true, linkId: string, link: string, replaced: unknown, capabilities: unknown[], dailyCap: unknown, expiresInDays: unknown, by: unknown, at: string} & Object<string, unknown>)} */
   joinLinkReplace(...a) { return this.members.joinLinkReplace(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {by?: unknown}) => NotAnAdmin | Refusal | ({ok: true, linkId: unknown, off: true, by: unknown, at: string} & Object<string, unknown>)} */
   joinLinkOff(...a) { return this.members.joinLinkOff(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {link?: unknown, cover?: unknown} & Object<string, unknown>) => Promise<Refusal | ({ok: true, invite: string, expires: string} & Object<string, unknown>)>} */
   joinLinkInvite(...a) { return this.members.joinLinkInvite(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: unknown) => NotAnAdmin | {ok: true, websiteKey: DoorView, joinLink: DoorView}} */
   joinDoors(...a) { return this.members.joinDoors(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {choice?: unknown, by?: unknown}) => NotAnAdmin | Refusal | {ok: true, choice: "tell" | "dont", by: unknown, at: string}} */
   courtNoticeSet(...a) { return this.members.courtNoticeSet(...a); }
-  /** @param {...unknown} a */
+  /** @type {() => {choice: string | null, history: {choice: string, by: string, at: string}[]}} */
   courtNotice(...a) { return this.members.courtNotice(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: unknown) => {since: string | null}} */
   lookedSince(...a) { return this.members.lookedSince(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: unknown) => {since: string | null}} */
   lookedAt(...a) { return this.members.lookedAt(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {kinds?: unknown, otherKind?: unknown, focus?: unknown, purpose?: unknown, visibility?: unknown, by?: unknown}) => NotAnAdmin | Refusal | {ok: true, kinds: string[], otherKind: string | null, focus: string | null, purpose: string | null, visibility: "members" | "public", by: unknown, at: string}} */
   groupDescriptionSet(...a) { return this.members.groupDescriptionSet(...a); }
-  /** @param {...unknown} a */
+  /** @type {(args?: {viewer?: unknown}) => {description: GroupDescription | {kinds: string[], otherKind: string | null, focus: string | null, purpose: string | null} | null, history?: GroupDescription[]}} */
   groupDescription(...a) { return this.members.groupDescription(...a); }
 
   /* R14, R71 (`member-roster`): the roster, given this module's own rule for the projects of a member (R18). */
