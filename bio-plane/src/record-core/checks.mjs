@@ -42,9 +42,64 @@
 
 import { word, localize } from '../setup-words/index.mjs';
 
+/**
+ * One row of a refusal this module answers: its check number, where in `record-core` it is refused, and the
+ * member's translation (DEC-49).
+ * @template {string} C
+ * @typedef {Readonly<{check: C, where: string, translation: string}>} CheckRow
+ */
+
+/**
+ * @param {string} fn
+ * @param {string} region
+ * @returns {string}
+ */
 const at = (fn, region) => `src/record-core/index.mjs ${fn} > ${region}`;
 const BUILD_FAULT = word('record-core.build_fault');
 
+/**
+ * @type {Readonly<{
+ *   MINT_EXHAUSTED: CheckRow<'C-59.6'>,
+ *   COUNTS_DECLARED: CheckRow<'C-102.13'>,
+ *   COUNTS_MALFORMED: CheckRow<'C-102.14'>,
+ *   ALLOCID_PREFIX_GATED: CheckRow<'C-59.5'>,
+ *   AUDIT_CHECK_DECLARED: CheckRow<'C-102.1'>,
+ *   AUDIT_CHECK_MALFORMED: CheckRow<'C-102.2'>,
+ *   AUDIT_CHECK_FAILED: CheckRow<'C-102.3'>,
+ *   GRAMMAR_DECLARED: CheckRow<'C-102.15'>,
+ *   GRAMMAR_MALFORMED: CheckRow<'C-102.16'>,
+ *   STATS_SOURCE_DECLARED: CheckRow<'C-102.17'>,
+ *   STATS_SOURCE_MALFORMED: CheckRow<'C-102.18'>,
+ *   OPAQUE_ID_MALFORMED: CheckRow<'C-59.7'>,
+ *   OPAQUE_ID_SPENT: CheckRow<'C-59.8'>,
+ *   OPAQUE_ID_NO_TRANSACTION: CheckRow<'C-59.9'>,
+ *   MINT_SEED_DECLARED: CheckRow<'C-102.19'>,
+ *   MINT_SEED_MALFORMED: CheckRow<'C-102.20'>,
+ *   TABLE_CLASS_MISSING: CheckRow<'C-102.21'>,
+ *   TABLE_CLASS_UNKNOWN: CheckRow<'C-102.22'>,
+ *   TABLE_NAME_INVALID: CheckRow<'C-102.26'>,
+ *   TABLE_DECLARED: CheckRow<'C-102.27'>,
+ *   STORE_GATE_DECLARED: CheckRow<'C-102.23'>,
+ *   STORE_GATE_MALFORMED: CheckRow<'C-102.24'>,
+ *   STORE_GATE_FAILED: CheckRow<'C-102.25'>,
+ *   EXPUNGE_GROUND_UNKNOWN: CheckRow<'C-132.1'>,
+ *   EXPUNGE_NOT_DECLARED: CheckRow<'C-132.2'>,
+ *   EXPUNGE_NOT_A_MEMBER: CheckRow<'C-132.3'>,
+ *   EXPUNGE_NOTHING: CheckRow<'C-132.4'>,
+ *   ANONYMOUS_LEASE: CheckRow<'C-102.28'>,
+ *   SETTING_NAME_REQUIRED: CheckRow<'C-102.29'>,
+ *   SETTING_BY_REQUIRED: CheckRow<'C-102.30'>,
+ *   SETTING_VALUE_REQUIRED: CheckRow<'C-102.31'>,
+ *   SETTING_NOT_JSON: CheckRow<'C-102.33'>,
+ *   SETTING_INVALID: CheckRow<'C-102.32'>,
+ *   ALLOCID_PREFIX_REQUIRED: CheckRow<'C-102.34'>,
+ *   ALLOCID_YEAR_REQUIRED: CheckRow<'C-102.35'>,
+ *   EVIDENCE_PARTS_MALFORMED: CheckRow<'C-102.36'>,
+ *   EVIDENCE_PART_MISSING: CheckRow<'C-102.37'>,
+ *   EVIDENCE_DIGEST_MISMATCH: CheckRow<'C-102.38'>,
+ *   EVIDENCE_STORE_REFUSED: CheckRow<'C-102.39'>
+ * }>}
+ */
 export const RECORD_CORE_CHECKS = Object.freeze({
   MINT_EXHAUSTED: Object.freeze({
     check: 'C-59.6', where: at("mintExhausted", "is-mint-exhausted"),
@@ -232,6 +287,15 @@ export const RECORD_CORE_CHECKS = Object.freeze({
  *   C-75.3 — one item is not an object; THAT item is retained and the others are still tried.
  *   C-75.4 — one item's act failed without a refusal (it threw); THAT item is retained and says so.
  *   C-75.5 — the summary: at least one item was retained. Carried beside `items[]`, never instead of it. */
+/**
+ * @type {Readonly<{
+ *   SET_NO_ITEMS: CheckRow<'C-75.1'>,
+ *   SET_TOO_LARGE: CheckRow<'C-75.2'>,
+ *   SET_ITEM_MALFORMED: CheckRow<'C-75.3'>,
+ *   SET_ITEM_FAILED: CheckRow<'C-75.4'>,
+ *   SET_ITEMS_RETAINED: CheckRow<'C-75.5'>
+ * }>}
+ */
 export const PER_ITEM_CHECKS = Object.freeze({
   SET_NO_ITEMS: Object.freeze({
     check: 'C-75.1', where: at("perItem", "is-per-item-set-shape"),
