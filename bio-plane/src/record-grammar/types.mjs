@@ -17,6 +17,8 @@
    The Action layer's four are its modules' record objects (standards R15, conformance R17, consequences R14,
    escalation R21); `aspiration` and `goal` are intent's (its R26). */
 /* N-A1 (T18, K608): `action_plan`, the Action fold's action plan (`action-plans`' record), on the same terms. */
+/** Each id prefix's canonical type.
+ *  @type {{[prefix: string]: string}} */
 export const OBJECT_TYPES = { INFO: 'information', PROB: 'inquiry', FOCUS: 'inquiry', INQ: 'inquiry', PROJ: 'project', ACTN: 'action', BIAS: 'bias',
   STD: 'standard', CONF: 'determination', CONS: 'consequence', ESC: 'escalation', ASP: 'aspiration', GOAL: 'goal',
   PLN: 'action_plan',
@@ -31,8 +33,17 @@ export const OBJECT_TYPES = { INFO: 'information', PROB: 'inquiry', FOCUS: 'inqu
      T47-1 (R62; N958): `checkBundle` admits its document, a bare `SUC` id under this type with `success_record@1`
      (bundle.mjs), without making `SUC` one of R1's prefixes. */
   SUC: 'success_record' };
+/** Each legacy type spelling's canonical type.
+ *  @type {{[alias: string]: string}} */
 export const LEGACY_TYPE_ALIASES = { problem: 'inquiry', focus: 'inquiry' };
 /* An OWN key only (R5): `constructor`, `toString` and the other `Object.prototype` names are types nobody declared,
    and answer themselves, never an inherited function. Only a string can be an alias. */
-export const normalizeType = (t) =>
-  (typeof t === 'string' && Object.prototype.hasOwnProperty.call(LEGACY_TYPE_ALIASES, t) ? LEGACY_TYPE_ALIASES[t] : t);
+/** The canonical type of `t`: its alias's type for a legacy spelling, else `t` itself, whatever it is.
+ *  @template T
+ *  @param {T} t
+ *  @returns {T | string} */
+export const normalizeType = (t) => {
+  const alias = typeof t === 'string' && Object.prototype.hasOwnProperty.call(LEGACY_TYPE_ALIASES, t)
+    ? LEGACY_TYPE_ALIASES[t] : undefined;
+  return alias === undefined ? t : alias;
+};

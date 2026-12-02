@@ -4,10 +4,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { localize } from "../../../src/setup-words/index.mjs";
 import { parseFrontmatter, CORE_FIELDS, FORBIDDEN_ALIASES } from "../../../src/record-grammar/index.mjs";
+/** @import { Finding, FrontValue, FrontMap, ParsedFrontmatter } from '../../../src/record-grammar/frontmatter.mjs' */
 
+/** @param {...string} fm @returns {string} */
 const doc = (...fm) => ["---", ...fm, "---", "body line 1", "body line 2"].join("\n");
+/** @param {ParsedFrontmatter} r @returns {FrontMap|null} */
 const only = (r) => { assert.deepEqual(r.findings, []); return r.data; };
-/** Every finding has exactly the R11 shape. */
+/** Every finding has exactly the R11 shape. @param {Finding[]} findings @returns {Finding[]} */
 function shaped(findings) {
   for (const x of findings) {
     const keys = Object.keys(x).sort();
@@ -69,13 +72,23 @@ test("R7 the grammar: top-level keys, map blocks, array blocks of scalars and of
   assert.deepEqual(only(parseFrontmatter(doc("a:", "  - k:"))), { a: ["k:"] });
   /* A key literally named after an Object.prototype member is an own key like any other. */
   const p = only(parseFrontmatter(doc("__proto__: x", "constructor:", "  toString: y")));
-  assert.equal(Object.getOwnPropertyDescriptor(p, "__proto__").value, "x");
-  assert.equal(Object.getPrototypeOf(p), Object.prototype);
+  assert.ok(p);
+  /* Each is an own data property (its descriptor has a value), and that value is what reads back. */
+  const proto = Object.getOwnPropertyDescriptor(p, "__proto__");
+  assert.ok(proto && "value" in proto);
+  assert.equal(p["__proto__"], "x");
+  assert.equal(Reflect.getPrototypeOf(p), Object.prototype);
   assert.deepEqual(Object.keys(p), ["__proto__", "constructor"]);
-  assert.equal(Object.getOwnPropertyDescriptor(p.constructor, "toString").value, "y");
+  /* The own member, read by its key among the own entries (a typed read of the name `constructor` is the inherited one's). */
+  const ctor = new Map(Object.entries(p)).get("constructor");
+  assert.ok(ctor && typeof ctor === "object" && !Array.isArray(ctor));
+  const toStr = Object.getOwnPropertyDescriptor(ctor, "toString");
+  assert.ok(toStr && "value" in toStr);
+  assert.equal(ctor["toString"], "y");
 });
 
 test("R8 scalars: blank, null, ~, booleans, quotes, inline arrays, integers, floats, strings; comments", () => {
+  /** @type {[string, FrontValue][]} */
   const cases = [
     ["", ""], ["   ", ""], ["null", null], ["~", null], ["true", true], ["false", false], ["True", "True"], ["NULL", "NULL"],
     ['"a b"', "a b"], ["'a b'", "a b"], ['"a\\nb"', "a\\nb"], ['"it\'s"', "it's"], ['""', ""], ["''", ""], ['"', '"'], ["'", "'"],
@@ -86,7 +99,9 @@ test("R8 scalars: blank, null, ~, booleans, quotes, inline arrays, integers, flo
   ];
   for (const [raw, want] of cases) {
     const r = parseFrontmatter(`---\nk: ${raw}\n---\n`);
-    assert.deepEqual(only(r).k, raw.trim() === "" || raw.trim().startsWith("#") ? [] : want, raw);
+    const data = only(r);
+    assert.ok(data);
+    assert.deepEqual(data.k, raw.trim() === "" || raw.trim().startsWith("#") ? [] : want, raw);
   }
   /* Blank and whole-line-comment lines are skipped, wherever they fall. */
   assert.deepEqual(only(parseFrontmatter(doc("", "# c", "a:", "", "  # c", "  - 1", "   ", "b: 2"))), { a: [1], b: 2 });
@@ -112,12 +127,14 @@ test("R9 every line outside the grammar is a C-2.1 error naming its line, and pa
     ["C-2.1", "error", "3"], ["C-2.1", "error", "4"], ["C-2.1", "error", "6"], ["C-2.1", "error", "9"],
     ["C-2.1", "error", "10"], ["C-2.1", "error", "11"]]);
   assert.deepEqual(r.data, { a: 2, b: ["deep"], c: { k: "v" }, d: "ok" });
-  assert.equal(r.findings[0].message, localize("record-grammar.frontmatter.duplicate_top_level_key_key", "duplicate top-level key '{key}' at line {v1}", { key: "a", v1: "3" }));
-  assert.equal(r.findings[1].message, localize("record-grammar.frontmatter.array_item_outside_any_block", "array item outside any block at line {v1}", { v1: "4" }));
-  assert.equal(r.findings[2].message, localize("record-grammar.frontmatter.array_item_indented_indent_expected", "array item indented {indent} (expected 2) at line {v1}", { indent: "4", v1: "6" }));
-  assert.equal(r.findings[3].message, localize("record-grammar.frontmatter.array_item_inside_a_map", "array item inside a map block '{topKey}' at line {v1}", { topKey: "c", v1: "9" }));
-  assert.equal(r.findings[4].message, localize("record-grammar.frontmatter.key_key_indented_indent_does", "key '{key}' indented {indent} does not fit the restricted grammar at line {v1}", { key: "odd", indent: "6", v1: "10" }));
-  assert.equal(r.findings[5].message, localize("record-grammar.frontmatter.line_v1_does_not_fit", "line {v1} does not fit the restricted grammar: {line}", { v1: "11", line: "not a line" }));
+  const [f0, f1, f2, f3, f4, f5] = r.findings;
+  assert.ok(f0 && f1 && f2 && f3 && f4 && f5);
+  assert.equal(f0.message, localize("record-grammar.frontmatter.duplicate_top_level_key_key", "duplicate top-level key '{key}' at line {v1}", { key: "a", v1: "3" }));
+  assert.equal(f1.message, localize("record-grammar.frontmatter.array_item_outside_any_block", "array item outside any block at line {v1}", { v1: "4" }));
+  assert.equal(f2.message, localize("record-grammar.frontmatter.array_item_indented_indent_expected", "array item indented {indent} (expected 2) at line {v1}", { indent: "4", v1: "6" }));
+  assert.equal(f3.message, localize("record-grammar.frontmatter.array_item_inside_a_map", "array item inside a map block '{topKey}' at line {v1}", { topKey: "c", v1: "9" }));
+  assert.equal(f4.message, localize("record-grammar.frontmatter.key_key_indented_indent_does", "key '{key}' indented {indent} does not fit the restricted grammar at line {v1}", { key: "odd", indent: "6", v1: "10" }));
+  assert.equal(f5.message, localize("record-grammar.frontmatter.line_v1_does_not_fit", "line {v1} does not fit the restricted grammar: {line}", { v1: "11", line: "not a line" }));
   /* An object element's key at the wrong indent, and a key under a scalar element, are unfit keys too. */
   const s = parseFrontmatter(doc("x:", "  - k: v", "   j: 1", "y:", "  - plain", "    j: 2"));
   assert.deepEqual(s.findings.map((x) => x.check), ["C-2.1", "C-2.1"]);
