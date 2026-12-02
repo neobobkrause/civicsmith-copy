@@ -12,31 +12,55 @@ import { Members, MEMBER_EXEMPT_TABLES } from "../../../src/member-roster/index.
 import { MEMBER_ROSTER_ROWS } from "../../../src/member-roster/checks.mjs";
 const { MEMBERSHIP_CHECKS } = MEMBER_ROSTER_ROWS;
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+/** @import { World } from "./fixture.mjs" */
 
-const wordsJson = async () =>
-  JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")).words;
+/** @typedef {{key: string, en: string} & Object<string, unknown>} WordEntry one entry of the screens' words file */
+/** @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** @param {unknown} v @returns {v is WordEntry} */
+const isWordEntry = (v) => typeof v === "object" && v !== null && "key" in v && typeof v.key === "string"
+  && "en" in v && typeof v.en === "string";
+/** @typedef {{words: WordEntry[]} & Object<string, unknown>} WordsFile the parsed words file */
+/** @param {unknown} v @returns {v is WordsFile} */
+const isWordsFile = (v) => typeof v === "object" && v !== null && "words" in v && isList(v.words) && v.words.every(isWordEntry);
+/** @returns {Promise<WordEntry[]>} */
+const wordsJson = async () => {
+  /** @type {unknown} */
+  const file = JSON.parse(await readFile(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
+  if (!isWordsFile(file)) return assert.fail("the words file lists its words, each with a key and its English");
+  return file.words;
+};
 
 /* Every table's rows, so an answer that must write nothing is held to it. */
+/** @param {World} w @param {string[]} [skip] @returns {Object<string, string>} */
 const snapshot = (w, skip = []) => Object.fromEntries(
-  w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`).map((r) => r.name)
+  w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`).flatMap((r) => (typeof r.name === "string" ? [r.name] : []))
     .filter((t) => !skip.includes(t)).map((t) => [t, JSON.stringify(w.rows(`SELECT * FROM ${t}`))]));
 
 /* A change of handle made before R124 was retired (T46): the member's handle moved and the history row it appended. No
    act of the module makes one any longer (R129), so a test that needs an earlier handle writes what such a change left. */
+/** @param {World} w @param {string} memberId @param {string} to */
 function earlierHandle(w, memberId, to) {
-  const from = w.row(`SELECT handle FROM members WHERE member_id=?`, memberId).handle;
+  const held = w.row(`SELECT handle FROM members WHERE member_id=?`, memberId);
+  if (!held) return assert.fail(`${memberId} is a member`);
+  const from = held.handle;
   const at = new Date().toISOString();
   w.sql.exec(`UPDATE members SET handle=?, updated=? WHERE member_id=?`, to, at, memberId);
   w.sql.exec(`INSERT INTO handle_history (member_id, from_handle, to_handle, at) VALUES (?,?,?,?)`, memberId, from, to, at);
 }
 
 /* A group: the founder, `second` (an administrator), ann and bob active; `inv` an invitation not yet used. */
+/** @typedef {World & {inv: string}} HandleWorld */
+/**
+ * @param {{guard?: (a: unknown) => unknown, omitGuard?: boolean}} [options]
+ * @returns {Promise<HandleWorld>}
+ */
 async function handleWorld({ guard = () => null, omitGuard = false } = {}) {
   const w = await world().group("ann", "bob");
-  if (!omitGuard) assert.equal(w.m.registerHandleGuard("publication", (a) => guard(a)).ok, true);
+  if (!omitGuard) assert.equal(w.m.registerHandleGuard("publication", (/** @type {unknown} */ a) => guard(a)).ok, true);
   const inv = await w.m.memberAdd({ memberId: "cal", cover: "cover of cal", by: "admin" });
-  w.inv = inv.invite;
-  return w;
+  if (!inv.ok) return assert.fail("cal is invited");
+  return { ...w, inv: inv.invite };
 }
 
 /* ---------------------------------------------------------------- R50 ---------------------------------------------- */
@@ -44,7 +68,8 @@ async function handleWorld({ guard = () => null, omitGuard = false } = {}) {
 test("R50 handleCheck with a live invitation: free, taken (with the smallest free suggestion) or not allowed (naming each problem), with the words of handle.free, handle.taken and handle.characters read by key", async () => {
   const w = await handleWorld();
   const words = await wordsJson();
-  const en = (k) => words.find((x) => x.key === k).en;
+  /** @param {string} k */
+  const en = (k) => words.find((x) => x.key === k)?.en;
   const free = await w.m.handleCheck({ invite: w.inv, handle: "cal-k" });
   assert.deepEqual(free, { ok: true, handle: "cal-k", state: "free", problems: [], suggestion: null,
                            words: { key: "handle.free", en: en("handle.free") } });
@@ -66,7 +91,9 @@ test("R50 handleCheck with a live invitation: free, taken (with the smallest fre
     words: { key: "handle.characters", en: en("handle.characters") } });
   assert.deepEqual((await w.m.handleCheck({ invite: w.inv, handle: "a" })).problems, [{ problem: "length", min: 2, max: 41 }]);
   assert.deepEqual((await w.m.handleCheck({ invite: w.inv, handle: "" })).problems, [{ problem: "length", min: 2, max: 41 }]);
-  assert.deepEqual((await w.m.handleCheck({ invite: w.inv, handle: "b".repeat(42) })).problems.map((p) => p.problem), ["length"]);
+  const tooLong = await w.m.handleCheck({ invite: w.inv, handle: "b".repeat(42) });
+  if (!tooLong.ok) return assert.fail("a handle too long is answered");
+  assert.deepEqual(tooLong.problems.map((p) => p.problem), ["length"]);
   /* negative control: the boundaries R12 admits are free */
   for (const h of ["ab", "9z", "a".repeat(41), "mai-k"])
     assert.equal((await w.m.handleCheck({ invite: w.inv, handle: h })).state, "free", h);
@@ -90,6 +117,7 @@ test("R50 handleCheck never says who holds a handle or that it was someone's ear
 test("R50 handleCheck is asked with a live invitation or by an active member; anything else answers R12's NO_SUCH_INVITATION byte for byte, writing nothing", async (t) => {
   const w = await handleWorld();
   const never = await w.m.inviteLook({ invite: "0".repeat(32) });
+  /** @type {{invite?: unknown, viewer?: unknown, handle?: never}[]} */
   const misses = [{ invite: "0".repeat(32) }, { invite: "not an invite" }, {}, { viewer: "admin" }, { viewer: V("admin") },
     { viewer: `${MACHINE_CLASS_PREFIX}member` }, { viewer: V("cal") }, { viewer: V("nobody") }, { viewer: "junk" },
     { invite: null, viewer: null }];
@@ -126,7 +154,9 @@ test("R50 R52 handleCheck's window: 60 checks in any 10 minutes per invitation o
   assert.deepEqual([p.ok, p.reason, p.code, p.check, p.translation, p.stated],
     [false, "HANDLE_CHECK_PAUSED", "HANDLE_CHECK_PAUSED", "C-96.48", row.translation,
      "at most 60 handle checks in any 10 minutes for one invitation or one member"]);
-  assert.ok(Number.isInteger(p.retryAfter) && p.retryAfter > 0 && p.retryAfter <= 1201, String(p.retryAfter));
+  const after = p.retryAfter;
+  if (typeof after !== "number") return assert.fail(String(after));
+  assert.ok(Number.isInteger(after) && after > 0 && after <= 1201, String(after));
   /* before the handle is read: the answer is the same whatever handle is asked, taken, free or not allowed */
   for (const h of ["zzz", "Bad!", "bob"])
     assert.deepEqual(await w.m.handleCheck({ invite: w.inv, handle: h }), p);
@@ -138,7 +168,7 @@ test("R50 R52 handleCheck's window: 60 checks in any 10 minutes per invitation o
   for (let i = 0; i < 59; i++) await w.m.handleCheck({ viewer: V("ann"), handle: "x-y" });
   assert.equal((await w.m.handleCheck({ viewer: V("ann"), handle: "x-y" })).reason, "HANDLE_CHECK_PAUSED", "per member too");
   /* a paused check is not counted, so the window drains: after retryAfter seconds it answers again */
-  t.mock.timers.setTime(Date.now() + p.retryAfter * 1000);
+  t.mock.timers.setTime(Date.now() + after * 1000);
   assert.equal((await w.m.handleCheck({ invite: w.inv, handle: "x-y" })).ok, true, "answered again after retryAfter");
   /* negative control: 59 checks in the window and the 60th is still answered */
   const w2 = await handleWorld();
@@ -195,7 +225,7 @@ test("R13 enroll refuses HANDLE_TAKEN against every member's current handle and 
   for (const h of ["ann", "ann-new", "bob"])
     assert.deepEqual(await w.m.enroll({ invite: w.inv, handle: h, password: "cal-passphrase-x" }),
       { ok: false, reason: "HANDLE_TAKEN", handle: h }, h);
-  assert.equal(w.row(`SELECT status FROM members WHERE member_id='cal'`).status, "invited", "nothing written");
+  assert.equal(w.row(`SELECT status FROM members WHERE member_id='cal'`)?.status, "invited", "nothing written");
   /* negative control: a handle never held enrols */
   assert.deepEqual(await w.m.enroll({ invite: w.inv, handle: "cal", password: "cal-passphrase-x" }),
     { ok: true, memberId: "cal", handle: "cal" });
@@ -214,11 +244,14 @@ test("R21 a handle history row is never deleted or rewritten: a revocation, a re
   assert.equal(first.length, 2);
   assert.ok(MEMBER_EXEMPT_TABLES.includes("handle_history"), "exempt from purge with the members (R66)");
   /* negative control: the member row stays, with its handle (R57's first sentence) */
-  assert.equal(w.row(`SELECT handle FROM members WHERE member_id='ann'`).handle, "ann");
+  assert.equal(w.row(`SELECT handle FROM members WHERE member_id='ann'`)?.handle, "ann");
 });
 
 test("R52 R65 the handle words name no plane, server, copy or instance", () => {
-  for (const code of ["HANDLE_CHECK_PAUSED", "HANDLE_FIXED"])
-    assert.doesNotMatch(MEMBERSHIP_CHECKS[code].translation, /\b(cop(y|ies)|instances?|planes?|servers?)\b/i, code);
+  for (const code of ["HANDLE_CHECK_PAUSED", "HANDLE_FIXED"]) {
+    const row = MEMBERSHIP_CHECKS[code];
+    if (!row) return assert.fail(`${code} has a row`);
+    assert.doesNotMatch(row.translation, /\b(cop(y|ies)|instances?|planes?|servers?)\b/i, code);
+  }
   assert.equal(typeof Members.HANDLE_CHECK_STATED, "string");
 });

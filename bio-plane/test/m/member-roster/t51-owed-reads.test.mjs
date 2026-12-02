@@ -2,8 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { threeAdmins, snapshot } from "./fixture.mjs";
+/** @import { World } from "./fixture.mjs" */
 
 /* a fourth administrator proposed by `by`: the proposer's own endorsement is recorded (R11) */
+/** @param {World} w @param {string} id @param {string} [by] */
 const propose = (w, id, by = "admin") => w.m.memberAdd({ memberId: id, cover: `cover of ${id}`, role: "admin", by });
 
 test("R77 endorsementsOwed: a proposal with two of three endorsements lists for the one who has not, then clears when she endorses", async () => {
@@ -12,10 +14,12 @@ test("R77 endorsementsOwed: a proposal with two of three endorsements lists for 
   await w.m.adminEndorse({ memberId: "fourth", by: "second" });          // admin and second have endorsed; third has not
   const owed = w.m.endorsementsOwed({ by: "third" });
   assert.equal(owed.length, 1);
-  assert.deepEqual({ ...owed[0], proposed_at: typeof owed[0].proposed_at }, {
+  const one = owed[0];
+  if (!one) return assert.fail("one proposal is owed");
+  assert.deepEqual({ ...one, proposed_at: typeof one.proposed_at }, {
     memberId: "fourth", handle: null, proposed_by: "admin", proposed_at: "string",
     have: ["admin", "second"], awaiting: ["third"] });
-  assert.match(owed[0].proposed_at, /^\d{4}-\d\d-\d\dT/);
+  assert.match(one.proposed_at, /^\d{4}-\d\d-\d\dT/);
   const before = snapshot(w);
   w.m.endorsementsOwed({ by: "third" });
   assert.equal(snapshot(w), before, "it writes nothing");
@@ -44,6 +48,7 @@ test("R77 the founder owes endorsements too; a proposal she made herself, and a 
 
 test("R77 oldest proposal first, then by member id; at most 50, with truncated published", async () => {
   const w = await threeAdmins();
+  /** @param {string} id @param {string} created */
   const put = (id, created) => w.sql.exec(`INSERT INTO members (member_id,cover,role,status,created,updated,invited_by) VALUES (?,?, 'admin','proposed',?,?, 'second')`, id, id, created, created);
   put("zed", "2026-01-01T00:00:00.000Z"); put("amy", "2026-01-02T00:00:00.000Z"); put("bea", "2026-01-02T00:00:00.000Z");
   assert.deepEqual(w.m.endorsementsOwed({ by: "admin" }).map((r) => r.memberId), ["zed", "amy", "bea"]);
@@ -54,7 +59,7 @@ test("R77 oldest proposal first, then by member id; at most 50, with truncated p
   assert.deepEqual([owed.length, owed.truncated], [50, false], "exactly 50 is not truncated");
   put("one-more", "2026-03-01T00:00:00.000Z");
   owed = w.m.endorsementsOwed({ by: "admin" });
-  assert.deepEqual([owed.length, owed.truncated, owed.at(-1).memberId], [50, true, "p46"]);
+  assert.deepEqual([owed.length, owed.truncated, owed.at(-1)?.memberId], [50, true, "p46"]);
   assert.deepEqual(w.m.endorsementsOwed({ by: "ann" }), [], "control: a non-administrator's answer is the plain []");
 });
 
@@ -73,6 +78,7 @@ test("R78 expertiseAwaitingConfirmation: a declared label lists; confirmed or wi
   const list = () => w.m.expertiseAwaitingConfirmation({ by: "second" }).map((r) => [r.memberId, r.label]);
   assert.deepEqual(list(), [["ann", "CPA"], ["bob", "Architect"], ["ann", "Lawyer"]], "oldest declaration first");
   const first = w.m.expertiseAwaitingConfirmation({ by: "admin" })[0];
+  if (!first) return assert.fail("a declaration is awaiting");
   assert.deepEqual({ ...first, declared_at: typeof first.declared_at }, { memberId: "ann", handle: "ann", label: "CPA", declared_at: "string" });
   const before = snapshot(w);
   w.m.expertiseAwaitingConfirmation({ by: "second" });

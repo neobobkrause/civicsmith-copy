@@ -11,10 +11,19 @@ import { MEMBER_ROSTER_ROWS } from "../../../src/member-roster/checks.mjs";
 const { MEMBERSHIP_CHECKS, CUSTODIAL_CHECKS, MEMBER_ID_CHECKS } = MEMBER_ROSTER_ROWS;
 import { word, hasWord, WORD_ROWS } from "../../../src/setup-words/index.mjs";
 import { rowKey, rowWord, keyed, SENTENCE_KEYS } from "../../../src/member-roster/words.mjs";
+/** @import { NotAnAdmin, NoSuchMember, Refusal, ListenerRefused } from "../../../src/member-roster/index.mjs" */
 
 const TABLES = Object.fromEntries(Object.entries(MEMBER_ROSTER_ROWS));
-/* a key's words as the list gives them, placeholders in place */
-const raw = (key) => WORD_ROWS.find((r) => r[0] === key)[1];
+/* a key's words as the list gives them, placeholders in place; a key the list lacks fails the test that asked for it,
+   naming the key (setup-words' WORD_ROWS: a row is found or not) */
+/** @param {string} key @returns {string} */
+const raw = (key) => {
+  const row = WORD_ROWS.find((r) => r[0] === key);
+  if (!row) throw new assert.AssertionError({ message: `${key} is no row of setup-words' list`, actual: key, operator: "find" });
+  const en = row[1];
+  if (typeof en !== "string") return assert.fail(`${key}: a row's words are text`);
+  return en;
+};
 /* DEC-345 split the list: the keys are this module's own `reads` entry (R70: "the reads list for it"); the note that says
    which existing words govern stays on `membership`'s entry, where the split left it. */
 const reads = async () => {
@@ -46,7 +55,7 @@ test("R70 every key the module reads is in the `reads` list for `member-roster` 
   for (const code of ["CONSENSUS_REQUIRED", "NO_COVER"]) {
     assert.match(note, new RegExp(`refusal\\.${code}`), code);
     const row = Object.values(TABLES).map((t) => t[code]).find(Boolean);
-    assert.equal(row.translation, raw(`refusal.${code}`), `${code}: the key's words govern`);
+    assert.equal(row?.translation, raw(`refusal.${code}`), `${code}: the key's words govern`);
   }
 });
 
@@ -75,9 +84,10 @@ test("R70 every refusal row's translation is the words of its key (refusal.<CODE
 test("R70 over fixtures, what the module answers equals word(key, vars): the refusals at their sites, the notices, the remedy and the handle check's words", async () => {
   const w = await world().group("ann");
   /* a refusal at its site carries its row's words */
+  /** @type {[NotAnAdmin | NoSuchMember | Refusal | ListenerRefused | ({ok: true} & Object<string, unknown>), string][]} each answer and the code it must carry */
   const refused = [
     [notAnAdmin("ann", "x"), "NOT_AN_ADMIN"], [noSuchMember("nobody"), "NO_SUCH_MEMBER"],
-    [listenerRefusal([], "", null), "LISTENER_MALFORMED"],
+    [listenerRefusal([], "", null) ?? assert.fail("a malformed registration is refused"), "LISTENER_MALFORMED"],
     [w.m.hostingAccessSet({ holders: " ", by: "admin" }), "NO_HOLDERS"],
     [await w.m.memberAdd({ memberId: "A", cover: "c", by: "admin" }), "BAD_MEMBER_ID"],
     [await w.m.memberAdd({ memberId: "zed", by: "admin" }), "NO_COVER"],

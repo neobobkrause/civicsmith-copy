@@ -6,6 +6,7 @@ import { world, V, snapshot } from "./fixture.mjs";
 import { Members, MEMBER_DECLARED_TABLES, MEMBER_EXEMPT_TABLES } from "../../../src/member-roster/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 
+/** @returns {Promise<void>} */
 const tick = () => new Promise((r) => setTimeout(r, 3));
 
 /* ---------------------------------------------------------------- R58 ---------------------------------------------- */
@@ -16,18 +17,20 @@ test("R58 lookedSince: a first look answers null and records the call's instant;
   const first = w.m.lookedSince({ by: "ann" });
   assert.deepEqual(first, { since: null }, "no look recorded before");
   const mark = w.row(`SELECT member_id, at FROM home_looks WHERE member_id='ann'`);
-  assert.ok(mark && Date.parse(mark.at) >= t0 - 1 && Date.parse(mark.at) <= Date.now(), "the call's instant is the mark");
+  if (!mark || typeof mark.at !== "string") return assert.fail("the call's instant is the mark");
+  assert.ok(Date.parse(mark.at) >= t0 - 1 && Date.parse(mark.at) <= Date.now(), "the call's instant is the mark");
   await tick();
   const second = w.m.lookedSince({ by: "ann" });
   assert.deepEqual(second, { since: mark.at }, "the second answers the first's instant");
-  const moved = w.row(`SELECT at FROM home_looks WHERE member_id='ann'`).at;
+  const moved = w.row(`SELECT at FROM home_looks WHERE member_id='ann'`)?.at;
+  if (typeof moved !== "string") return assert.fail("a new mark is recorded");
   assert.ok(Date.parse(moved) > Date.parse(mark.at), "and records its own as the new mark");
   assert.deepEqual(w.m.lookedSince({ by: V("ann") }), { since: moved }, "`member:ann` names the same member");
   /* another member's mark is her own: bob's first look is null, and never ann's instant */
   assert.deepEqual(w.m.lookedSince({ by: "bob" }), { since: null });
   /* the founder, once claimed (R94) */
   assert.deepEqual(w.m.lookedSince({ by: "admin" }), { since: null });
-  const f = w.row(`SELECT at FROM home_looks WHERE member_id='admin'`).at;
+  const f = w.row(`SELECT at FROM home_looks WHERE member_id='admin'`)?.at;
   assert.deepEqual(w.m.lookedSince({ by: V("admin") }), { since: f });
   /* a mark holds its member and an instant and nothing else */
   assert.deepEqual(w.rows(`PRAGMA table_info(home_looks)`).map((c) => c.name), ["member_id", "at"]);
@@ -71,7 +74,7 @@ test("R58 home_looks is declared with export never and sight owner, exempt from 
 test("R58 op=lookedsince answers the stamped member's own mark, read and recorded in one act; control: a body's `by` is never read, and no stamp records nothing", async () => {
   const w = await world().group("ann", "bob");
   assert.deepEqual(w.ops("by=ann", { by: "bob" }).lookedsince(), { since: null });
-  const at = w.row(`SELECT at FROM home_looks WHERE member_id='ann'`).at;
+  const at = w.row(`SELECT at FROM home_looks WHERE member_id='ann'`)?.at;
   assert.equal(w.row(`SELECT at FROM home_looks WHERE member_id='bob'`), null, "the body's `by` moved no mark");
   await tick();
   assert.deepEqual(w.ops("by=ann").lookedsince(), { since: at }, "the second answers the first's instant");
