@@ -2,11 +2,23 @@
  * and C-77, the same rule judged over a handed corpus. Moved here whole from the catalogue in T18 (K586 BOB-4, K636):
  * the door and the corpus check are one function in one module. The notes below are the catalogue's, kept. */
 
-import { parseFrontmatter, normalizeType } from "../record-grammar/index.mjs";
+import { parseFrontmatter, normalizeType, OBJECT_TYPES } from "../record-grammar/index.mjs";
 import { localize } from "../setup-words/index.mjs";
 
 /* The catalogue's finding shape, `{check, severity, message, repairable?, repairs?}`. */
-const f = (check, severity, message, repairs) => ({ check, severity, message, ...(repairs ? { repairable: true, repairs } : {}) });
+/**
+ * @typedef {Object} Finding
+ * @property {string} check
+ * @property {string} severity
+ * @property {string} message
+ * @property {boolean} [repairable]
+ * @property {string[]} [repairs]
+ */
+/** @type {(check: string, severity: string, message: string, repairs?: string[]) => Finding} */
+const f = (check, severity, message, repairs) => ({ check, severity, message, ...(repairs ? { repairable: true, repairs } : null) });
+/** @type {never[]} the empty corpus a missing one is read as; never written */
+const NO_CORPUS = [];
+/** @type {(v: string | Uint8Array) => string} */
 const asText = (v) => (typeof v === "string" ? v : new TextDecoder().decode(v));
 
 // ---------------------------------------------------------------------------
@@ -57,17 +69,19 @@ export function projectNameKey(title) {
  * result over a corpus with C-77.2 findings is a clean result over the part
  * that could be read, and the finding says which part could not.
  *
- * @param {Iterable<{folderName?: string, files: Map<string, string|Uint8Array>}>} corpus
- *   the catalog's own BundleInput shape, one per bundle
+ * @param {Iterable<{folderName?: string, files: Map<string, string|Uint8Array>}, unknown, undefined> | null | undefined} corpus
+ *   the catalog's own BundleInput shape, one per bundle; none read as an empty corpus
  * @returns {{pass: boolean, findings: Finding[], projects: number, judged: number}}
  */
 export function checkProjectNameUniqueness(corpus) {
   /** @type {Finding[]} */
   const findings = [];
+  /** @type {{id: string, title: string, state: unknown, key: string}[]} */
   const keyed = [];
   let projects = 0;
-  for (const input of corpus || []) {
+  for (const input of corpus || NO_CORPUS) {
     const raw = input && input.files && input.files.get ? input.files.get('bundle.md') : undefined;
+    /** @type {Record<string, unknown> | null} */
     const fm = raw == null ? null : parseFrontmatter(asText(raw)).data;
     const label = (fm && typeof fm.id === 'string' && fm.id) || (input && input.folderName) || '(unnamed record)';
     if (!fm) {
@@ -76,7 +90,7 @@ export function checkProjectNameUniqueness(corpus) {
         ['hand the corpus with this record\'s bundle.md readable and run the check again']));
       continue;
     }
-    if (normalizeType(fm.object_type) !== 'project') continue;
+    if (normalizeType(fm.object_type) !== OBJECT_TYPES.PROJ) continue;
     projects++;
     const key = projectNameKey(fm.title);
     if (!key) {
@@ -90,7 +104,9 @@ export function checkProjectNameUniqueness(corpus) {
   for (let i = 0; i < keyed.length; i++) {
     for (let j = i + 1; j < keyed.length; j++) {
       const a = keyed[i], b = keyed[j];
+      if (a === undefined || b === undefined) continue;
       if (a.key !== b.key) continue;
+      /** @param {{state: unknown}} p */
       const st = (p) => (p.state === undefined ? '' : ` [${p.state}]`);
       findings.push(f('C-77.1', 'error',
         `project names collide: ${a.id} "${a.title}"${st(a)} and ${b.id} "${b.title}"${st(b)} are the same name `
