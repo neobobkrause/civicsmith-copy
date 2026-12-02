@@ -57,9 +57,7 @@ export { AI_ACCOUNT_CHECKS, AI_WORDS } from "./checks.mjs";
  */
 /**
  * What a Durable Object hands `aiAccountsOf`: its state, whose `storage` holds `sql`, or that storage itself.
- * @typedef {Object} StoreContext
- * @property {SqlStore} [sql]
- * @property {{sql?: SqlStore}} [storage]
+ * @typedef {{storage: {sql: SqlStore}} | {sql: SqlStore}} StoreContext
  */
 /**
  * A value as JSON holds it, read back from this module's own columns.
@@ -315,6 +313,7 @@ export { AI_ACCOUNT_CHECKS, AI_WORDS } from "./checks.mjs";
 /** @typedef {{ok: true, set_at: string}} KeySet */
 /** @typedef {{ok: true, kind: string, set_at: string}} ReferenceSet */
 /** @typedef {{ok: true, disconnected: boolean}} Disconnected */
+/** @typedef {{ok: true, since: string}} TokenHeld */
 /** @typedef {{ok: true, owner: unknown, switch: string, on: unknown}} UsesSet */
 /** @typedef {{ok: true, project: string, kind: string, set_at: string}} ProjectAccountSet */
 /**
@@ -1305,7 +1304,7 @@ export class AiAccounts {
   /* R19: an in-plane call, reached by no route: the door's, after a sign-in's `code` answer. */
   /**
    * @param {{member?: unknown, token?: unknown, validFor?: unknown}} [args]
-   * @returns {Promise<Refusal | {ok: true, since: string}>}
+   * @returns {Promise<Refusal | TokenHeld>}
    */
   async subscriptionTokenHold({ member = null, token = null, validFor = null } = {}) {
     const id = AiAccounts.#memberOf(member);
@@ -2368,10 +2367,10 @@ const OF = new WeakMap();
  * @returns {AiAccounts}
  */
 export function aiAccountsOf(ctx, { record = null, membership = null, sealSecret = null, now = null } = {}) {
-  const storage = ctx && ctx.storage ? ctx.storage : ctx;
+  const storage = ctx && "storage" in ctx && ctx.storage ? ctx.storage : ctx;
   let a = OF.get(storage);
   if (!a) {
-    a = new AiAccounts({ sql: storage.sql ?? null, core: record ?? recordOf(ctx),
+    a = new AiAccounts({ sql: "sql" in storage ? storage.sql : null, core: record ?? recordOf(ctx),
                          membership: membership ?? membershipOf(ctx, { record }), sealSecret, now });
     OF.set(storage, a);
     a.start();
@@ -2388,10 +2387,10 @@ export function aiAccountsOf(ctx, { record = null, membership = null, sealSecret
    routed; the retired `accountswitchset` and `groupswitchset` (R4, R9) are not in it. Which credential reaches each op
    is op-declarations' and control-plane's. */
 /**
- * The instance the ops answer through: this module's own, or one that answers with its services and holds it as
+ * An instance the ops answer through beside this module's own: one that answers with its services and holds it as
  * `accounts` (credentials').
  * @typedef {Object} AccountsAnswerer
- * @property {AiAccounts | null} [accounts]
+ * @property {AiAccounts} accounts
  * @property {typeof AiAccounts.prototype.subscriptionDisconnect} subscriptionDisconnect
  * @property {typeof AiAccounts.prototype.accountReferenceSet} accountReferenceSet
  * @property {typeof AiAccounts.prototype.accountReferenceRemove} accountReferenceRemove
@@ -2418,7 +2417,7 @@ export function aiAccountsOf(ctx, { record = null, membership = null, sealSecret
  * @property {typeof AiAccounts.prototype.projectAiKeepAwayState} projectAiKeepAwayState
  */
 /**
- * @param {AccountsAnswerer} a
+ * @param {AiAccounts | AccountsAnswerer} a
  * @param {URL} url
  * @param {unknown} body
  * @param {unknown} env
