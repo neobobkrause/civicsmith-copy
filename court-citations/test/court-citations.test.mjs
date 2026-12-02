@@ -11,22 +11,62 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { REPORTERS, VARIANTS, COURTS, SOURCES, reporterFor, courtsNamed } from "../index.mjs";
 import { spawnSync } from "node:child_process";
 import { buildCourtCitations, verifyFresh, DATA_FILE } from "../build.mjs";
+import { DATA } from "../court-data.mjs";
+/** @import { CourtData, Source, Variant, JsonValue } from "../index.mjs" */
+/** @import { BuildOptions, BuildResult, RawReporter, RawCourt, Pins } from "../build.mjs" */
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const RDIR = join(ROOT, "vendor", "reporters-db-3.2.66"), CDIR = join(ROOT, "vendor", "courts-db-0.10.27");
-const RAW_R = JSON.parse(readFileSync(join(RDIR, "reporters_db/data/reporters.json"), "utf8"));
-const RAW_C = JSON.parse(readFileSync(join(CDIR, "courts_db/data/courts.json"), "utf8"));
-const src = (name) => SOURCES.find((s) => s.package === name);
+/** @type {Record<string, RawReporter[]>} the pinned reporters.json, read here independently of the build */
+const RAW_R = /** @type {Record<string, RawReporter[]>} */ (JSON.parse(readFileSync(join(RDIR, "reporters_db/data/reporters.json"), "utf8")));
+/** @type {RawCourt[]} the pinned courts.json, its templates unexpanded */
+const RAW_C = /** @type {RawCourt[]} */ (JSON.parse(readFileSync(join(CDIR, "courts_db/data/courts.json"), "utf8")));
+/** @type {(name: string) => Source} */
+const src = (name) => { const s = SOURCES.find((x) => x.package === name); assert.ok(s, name); return s; };
+/** @type {(p: string) => string} */
 const sha = (p) => createHash("sha256").update(readFileSync(p)).digest("hex");
 const PY_SPACE = "\\t\\n\\v\\f\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+/** @type {(s: string) => string} */
 const stripPunc = (s) => s.replace(new RegExp(`[${PY_SPACE}]{2,}`, "gu"), " ").replace(new RegExp(`^[${PY_SPACE}]+|[${PY_SPACE}]+$`, "gu"), "");
+/** @type {(p: string, fl: string) => RegExp} */
 const whole = (p, fl) => new RegExp(`^(?:${p})$`, fl);
+/**
+ * The element at `i`, asserted present.
+ * @template T
+ * @param {readonly T[]} list
+ * @param {number} i
+ * @returns {T}
+ */
+const at = (list, i) => { const x = list[i]; assert.ok(x !== undefined, `element ${i}`); return x; };
+/**
+ * A regular expression's named group from a match, asserted to have matched.
+ * @param {RegExp} re
+ * @param {string} text
+ * @param {string} name
+ * @returns {string | undefined}
+ */
+const group = (re, text, name) => { const m = re.exec(text); assert.ok(m?.groups, text); return m.groups[name]; };
+/** @type {(o: unknown) => boolean} */
 const isDeepFrozen = (o) => !o || typeof o !== "object" || (Object.isFrozen(o) && Object.values(o).every(isDeepFrozen));
 
-/* A small package pair of a test's own, with pins to match, for the build's translation and refusal cases. */
+/**
+ * What a test hands miniPackages: the package files' contents.
+ * @typedef {Object} MiniOptions
+ * @property {Record<string, string | Record<string, string>>} [regexes] regexes.json
+ * @property {Record<string, RawReporter[]>} reporters reporters.json
+ * @property {string} courts courts.json, as text
+ * @property {Record<string, string>} [variables] variables.json
+ * @property {Record<string, string>} [places] each place list, by name
+ */
+/**
+ * A small package pair of a test's own, with pins to match, for the build's translation and refusal cases.
+ * @param {MiniOptions} options
+ * @returns {{ dir: string, r: string, c: string, pins: Pins }}
+ */
 function miniPackages({ regexes = { full_cite: "$volume $reporter $page", volume: "(?P<volume>\\d+)", page: "(?P<page>\\d+)", reporter: "(?P<reporter>$edition)" },
   reporters, courts, variables = {}, places = {} }) {
   const dir = mkdtempSync(join(tmpdir(), "court-citations-")), r = join(dir, "r"), c = join(dir, "c");
+  /** @type {(base: string, rel: string, text: string) => void} */
   const write = (base, rel, text) => { mkdirSync(dirname(join(base, rel)), { recursive: true }); writeFileSync(join(base, rel), text); };
   write(r, "reporters_db/data/reporters.json", JSON.stringify(reporters));
   write(r, "reporters_db/data/regexes.json", JSON.stringify(regexes));
@@ -35,6 +75,7 @@ function miniPackages({ regexes = { full_cite: "$volume $reporter $page", volume
   write(c, "courts_db/data/variables.json", JSON.stringify(variables));
   for (const [k, v] of Object.entries(places)) write(c, `courts_db/data/places/${k}.txt`, v);
   write(c, "LICENSE", "Copyright (c) 2001, Test\nLicence text.\n");
+  /** @type {(base: string) => Record<string, string>} */
   const files = (base) => Object.fromEntries(readdirSync(base, { recursive: true }).filter((f) => statSync(join(base, f)).isFile())
     .map((f) => [f, sha(join(base, f))]));
   const pins = { packages: [
@@ -42,17 +83,27 @@ function miniPackages({ regexes = { full_cite: "$volume $reporter $page", volume
     { package: "courts-db", version: "0.0.2", url: "u", project: "p", wheel: null, licence: "BSD-2-Clause", licence_file: "LICENSE", files: files(c) }] };
   return { dir, r, c, pins };
 }
+/**
+ * Builds a mini package pair and reads back the data module it wrote.
+ * @param {MiniOptions} opts
+ * @returns {Promise<{ dir: string, r: string, c: string, pins: Pins, b: BuildResult, mod: CourtData | null }>}
+ */
 async function buildMini(opts) {
   const m = miniPackages(opts);
   const out = join(m.dir, "data.mjs");
   const b = buildCourtCitations({ reportersDir: m.r, courtsDir: m.c, out, pins: m.pins });
   // The generated module holds the data as one JSON text (R11); a test reads it parsed, as index.mjs does.
-  const mod = b.ok ? JSON.parse((await import(pathToFileURL(out).href)).DATA) : null;
+  /** @type {{ DATA: string }} the data module the build wrote */
+  const built = b.ok ? await import(pathToFileURL(out).href) : { DATA: "null" };
+  /** @type {CourtData | null} decodes the module's own data form */
+  const mod = /** @type {CourtData | null} */ (JSON.parse(built.DATA));
   return { ...m, b, mod };
 }
+/** @type {Record<string, RawReporter[]>} */
 const ONE_REPORTER = { "X.": [{ name: "X Reports", cite_type: "state", editions: { "X.": { start: null, end: null } }, variations: {}, mlz_jurisdiction: [] }] };
 
 test("R1: REPORTERS carries every reporter entry of the pinned reporters-db, with its editions, dates and variations", () => {
+  /** @type {{ key: string, name: string, cite_type: string, editions: { key: string, start: string | null, end: string | null }[], variations: Record<string, string> }[]} */
   const expected = [];
   for (const [key, list] of Object.entries(RAW_R)) for (const d of list) {
     expected.push({ key, name: d.name, cite_type: d.cite_type,
@@ -66,17 +117,18 @@ test("R1: REPORTERS carries every reporter entry of the pinned reporters-db, wit
 });
 
 test("R1: VARIANTS maps every variant and standard abbreviation to each {reporter, edition}, never to one chosen", () => {
-  const want = new Map();
+  const want = new Map(/** @type {Array<[string, Variant[]]>} */ ([]));
+  /** @type {(s: string, reporter: string, edition: string) => void} */
   const add = (s, reporter, edition) => { const l = want.get(s) ?? []; if (!l.some((x) => x.reporter === reporter && x.edition === edition)) l.push({ reporter, edition }); want.set(s, l); };
   for (const [key, list] of Object.entries(RAW_R)) for (const d of list) {
     for (const e of Object.keys(d.editions)) add(e, key, e);
     for (const [v, e] of Object.entries(d.variations)) add(v, key, e);
   }
   assert.deepEqual(Object.keys(VARIANTS).sort(), [...want.keys()].sort());
-  for (const [s, l] of want) assert.deepEqual([...VARIANTS[s]].map((x) => ({ ...x })), l, s);
+  for (const [s, l] of want) assert.deepEqual([...(VARIANTS[s] ?? [])].map((x) => ({ ...x })), l, s);
   const multi = [...want].filter(([, l]) => new Set(l.map((x) => x.edition)).size > 1);
   assert.ok(multi.length >= 40, "the pinned data has variants standing for several editions");
-  for (const [s, l] of multi) assert.equal(VARIANTS[s].length, l.length, s);
+  for (const [s, l] of multi) assert.equal(VARIANTS[s]?.length, l.length, s);
   assert.equal(Object.getPrototypeOf(VARIANTS), null);
   assert.ok(isDeepFrozen(VARIANTS));
 });
@@ -86,10 +138,14 @@ test("R2: COURTS carries every court of the pinned courts-db with its fields, an
   assert.equal(COURTS.length, 2809);
   const fl = src("courts-db").pattern_flags;
   // The package expands its `${var}` templates through the whole file, examples included, as its loader does.
-  const vars = JSON.parse(readFileSync(join(CDIR, "courts_db/data/variables.json"), "utf8"));
-  const expand = (s) => s.replace(/\$\{(\w+)\}/g, (m, k) => vars[k] ?? m);
+  /** @type {Record<string, string>} the pinned variables.json */
+  const vars = /** @type {Record<string, string>} */ (JSON.parse(readFileSync(join(CDIR, "courts_db/data/variables.json"), "utf8")));
+  /** @type {(s: string) => string} */
+  const expand = (s) => s.replace(/\$\{(\w+)\}/g, /** @type {(m: string, k: string) => string} */ (m, k) => vars[k] ?? m);
   COURTS.forEach((c, i) => {
-    const raw = { ...RAW_C[i], examples: RAW_C[i].examples.map(expand) };
+    const r = RAW_C[i];
+    assert.ok(r, c.id);
+    const raw = { ...r, examples: (r.examples ?? []).map(expand) };
     assert.deepEqual({ id: c.id, name: c.name, citation_string: c.citation_string, type: c.type, level: c.level, system: c.system,
       jurisdiction: c.jurisdiction, dates: c.dates, examples: c.examples },
     { id: raw.id, name: raw.name, citation_string: raw.citation_string, type: raw.type, level: raw.level, system: raw.system,
@@ -102,17 +158,20 @@ test("R2: COURTS carries every court of the pinned courts-db with its fields, an
 });
 
 test("R3: SOURCES names each package's version, licence, files with their SHA-256, counts and whole licence text", () => {
-  const dirs = { "reporters-db": RDIR, "courts-db": CDIR };
+  const dirs = new Map([["reporters-db", RDIR], ["courts-db", CDIR]]);
   assert.deepEqual(SOURCES.map((s) => [s.package, s.version]), [["reporters-db", "3.2.66"], ["courts-db", "0.10.27"]]);
   for (const s of SOURCES) {
+    const dir = dirs.get(s.package);
+    assert.ok(dir, s.package);
     assert.equal(s.licence, "BSD-2-Clause");
     assert.match(s.url, new RegExp(`^https://pypi\\.org/project/${s.package}/${s.version.replaceAll(".", "\\.")}/$`));
-    const onDisk = readdirSync(dirs[s.package], { recursive: true }).filter((f) => /\.(json|txt)$|LICENSE$/.test(f)).sort();
+    const onDisk = readdirSync(dir, { recursive: true }).filter((f) => /\.(json|txt)$|LICENSE$/.test(f)).sort();
     assert.deepEqual(s.files.map((f) => f.name).sort(), onDisk);
-    for (const f of s.files) assert.equal(f.sha256, sha(join(dirs[s.package], f.name)), f.name);
-    const lic = s.files.find((f) => f.name.endsWith("LICENSE")).name;
-    assert.equal(s.licence_text, readFileSync(join(dirs[s.package], lic), "utf8"));
-    assert.match(s.copyright, /^Copyright \(c\) 20\d\d, Free Law Project$/);
+    for (const f of s.files) assert.equal(f.sha256, sha(join(dir, f.name)), f.name);
+    const lic = s.files.find((f) => f.name.endsWith("LICENSE"))?.name;
+    assert.ok(lic, s.package);
+    assert.equal(s.licence_text, readFileSync(join(dir, lic), "utf8"));
+    assert.match(s.copyright ?? "", /^Copyright \(c\) 20\d\d, Free Law Project$/);
     assert.match(s.licence_text, /Redistributions of source code must retain/);
   }
   const r = src("reporters-db").counts, c = src("courts-db").counts;
@@ -151,6 +210,7 @@ test("R4: a file not at its pinned version is refused, and nothing is written", 
 });
 
 test("R4: Python templates and constructs are expanded and translated to equivalent JavaScript", async () => {
+  /** @type {Record<string, RawReporter[]>} */
   const reporters = { "Ab.": [{ name: "Ab", cite_type: "state", mlz_jurisdiction: [],
     editions: { "Ab.": { start: "1900-01-01T00:00:00", end: null, regexes: ["$full_cite", "(?P<volume>\\d+)-(?P=volume) $reporter,? $page_optional[a-c]{,2}$"] } },
     variations: { "Ab": "Ab." }, examples: ["12 Ab. 34", "7-7 Ab 9 ab"] }] };
@@ -162,31 +222,35 @@ test("R4: Python templates and constructs are expanded and translated to equival
     regexes: { full_cite: "$volume $reporter,? $page", volume: "(?P<volume>\\d+)", page: "(?P<page>\\d+)", reporter: "(?P<reporter>$edition)" } });
   try {
     assert.equal(b.ok, true);
-    const [p1, p2] = mod.REPORTERS[0].editions[0].patterns.map((p) => whole(p, "u"));
-    assert.equal(p1.exec("12 Ab 34").groups.reporter, "Ab");                  // $edition takes its variants
-    assert.equal(p1.exec("\u0663 Ab. 4").groups.volume, "\u0663");             // Python's \d is any decimal digit
+    assert.ok(mod);
+    const ab = at(at(mod.REPORTERS, 0).editions, 0).patterns;
+    const p1 = whole(at(ab, 0), "u"), p2 = whole(at(ab, 1), "u");
+    assert.equal(group(p1, "12 Ab 34", "reporter"), "Ab");                    // $edition takes its variants
+    assert.equal(group(p1, "\u0663 Ab. 4", "volume"), "\u0663");               // Python's \d is any decimal digit
     assert.ok(p2.test("7-7 Ab. 9 ab") && !p2.test("7-8 Ab. 9"));             // (?P=name) is a back-reference
     assert.ok(!p2.test("7-7 Ab. 9 abc"));                                     // {,2} is {0,2}
-    assert.ok(new RegExp(mod.REPORTERS[0].editions[0].patterns[1], "u").test("7-7 Ab. 9\n")); // $ before a final newline
-    const t1 = mod.COURTS[0];
+    assert.ok(new RegExp(at(ab, 1), "u").test("7-7 Ab. 9\n"));          // $ before a final newline
+    const t1 = at(mod.COURTS, 0);
     assert.equal(t1.patterns.length, 3);
-    const [c1, c2, c3] = t1.patterns.map((p) => whole(p, "iu"));
+    const c1 = whole(at(t1.patterns, 0), "iu"), c2 = whole(at(t1.patterns, 1), "iu"), c3 = whole(at(t1.patterns, 2), "iu");
     assert.ok(c1.test("THE 2nd court of townb") && !c1.test("the 2nd court of townc")); // variables and place lists, ignoring case
     assert.ok(c2.test("sixth district court") && c2.test("twenty first district court") === false);
     assert.ok(c3.test("X.Y") && !c3.test("x.yz") && !c3.test("x\ny"));          // inline flag, \b, '.' not a newline
-    assert.equal(mod.COURTS[1].type, "appellate");                            // a child inherits what it lacks
-    assert.deepEqual(mod.COURTS[1].patterns, []);
+    assert.equal(at(mod.COURTS, 1).type, "appellate");                       // a child inherits what it lacks
+    assert.deepEqual(at(mod.COURTS, 1).patterns, []);
     const bad = b.untranslated.filter((u) => u.key === "t2");
     assert.equal(bad.length, 2);
     assert.ok(bad.every((u) => u.package === "courts-db" && u.pattern && u.why));
-    assert.match(bad[0].why, /possessive/); assert.match(bad[1].why, /group \(\?\(/);
+    assert.match(at(bad, 0).why, /possessive/); assert.match(at(bad, 1).why, /group \(\?\(/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("R5: every example each package gives for a court or reporter matches its translated patterns; none untranslated", () => {
   const b = buildCourtCitations({ write: false });
   assert.deepEqual(b.untranslated, [], b.untranslated.map((u) => `${u.package} ${u.key}: ${u.why}`).join("\n"));
-  const rf = src("reporters-db").pattern_flags, cf = src("courts-db").pattern_flags, failed = [];
+  const rf = src("reporters-db").pattern_flags, cf = src("courts-db").pattern_flags;
+  /** @type {string[]} */
+  const failed = [];
   for (const r of REPORTERS) {
     const res = r.editions.flatMap((e) => e.patterns).map((p) => whole(p, rf));
     for (const ex of r.examples) if (!res.some((x) => x.test(ex))) failed.push(`${r.key}: ${ex}`);
@@ -204,19 +268,21 @@ test("R5: every example each package gives for a court or reporter matches its t
 test("R5: a pattern whose translation fails its example is listed with its key and why, and never shipped", async () => {
   const courts = JSON.stringify([{ id: "z1", name: "Zed Court", citation_string: "Z.", type: "trial", level: "trial", system: "state", location: "L",
     dates: [], examples: ["Wye Tribunal"], regex: ["Zed Ct", "Zee Court"] }]);
+  /** @type {Record<string, RawReporter[]>} */
   const reporters = { "Q.": [{ name: "Q", cite_type: "state", mlz_jurisdiction: [], editions: { "Q.": { start: null, end: null, regexes: ["$volume $reporter $page"] } },
     variations: {}, examples: ["Q. 12"] }] };
   const { dir, b, mod } = await buildMini({ reporters, courts });
   try {
     assert.equal(b.ok, true);
-    assert.deepEqual(mod.COURTS[0].patterns, []); assert.equal(mod.COURTS[0].name_pattern, null);
-    assert.deepEqual(mod.REPORTERS[0].editions[0].patterns, []);
+    assert.ok(mod);
+    assert.deepEqual(at(mod.COURTS, 0).patterns, []); assert.equal(at(mod.COURTS, 0).name_pattern, null);
+    assert.deepEqual(at(at(mod.REPORTERS, 0).editions, 0).patterns, []);
     const z = b.untranslated.filter((u) => u.key === "z1");
     assert.deepEqual(z.map((u) => u.pattern), ["Zed Ct", "Zee Court", "Zed Court"]);
     assert.ok(z.every((u) => u.why.includes("\"Wye Tribunal\"")));
     const q = b.untranslated.filter((u) => u.key === "Q.");
-    assert.equal(q.length, 1); assert.match(q[0].why, /"Q\. 12"/);
-    assert.equal(mod.SOURCES[1].counts.patterns, 2); assert.equal(mod.SOURCES[1].counts.patterns_shipped, 0);
+    assert.equal(q.length, 1); assert.match(at(q, 0).why, /"Q\. 12"/);
+    assert.equal(at(mod.SOURCES, 1).counts.patterns, 2); assert.equal(at(mod.SOURCES, 1).counts.patterns_shipped, 0);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -238,8 +304,9 @@ test("R6: verifyFresh answers true only for a byte-identical committed file, fal
 
 test("R7: reporterFor answers VARIANTS' entries as written, then after folding white space and periods, else null", () => {
   for (const [s, l] of Object.entries(VARIANTS)) assert.equal(reporterFor(s), l, s);
+  /** @type {(s: string) => string} */
   const foldKey = (s) => s.replace(/[\s.]+/gu, "");
-  const byFold = new Map();
+  const byFold = new Map(/** @type {Array<[string, Variant[]]>} */ ([]));
   for (const [k, v] of Object.entries(VARIANTS)) byFold.set(foldKey(k), [...(byFold.get(foldKey(k)) ?? []), ...v]);
   for (const [s, l] of Object.entries(VARIANTS)) {
     const variant = ` ${foldKey(s).split("").join(" .")} `;
@@ -248,9 +315,10 @@ test("R7: reporterFor answers VARIANTS' entries as written, then after folding w
     assert.ok(got, s);
     for (const x of l) assert.ok(got.some((y) => y.reporter === x.reporter && y.edition === x.edition), s);
     const union = byFold.get(foldKey(s));
+    assert.ok(union, s);
     assert.equal(got.length, new Set(union.map((x) => `${x.reporter}\u0000${x.edition}`)).size, s);
   }
-  assert.deepEqual([...reporterFor("A 2d")], [{ reporter: "A.", edition: "A.2d" }]);
+  assert.deepEqual([...(reporterFor("A 2d") ?? [])], [{ reporter: "A.", edition: "A.2d" }]);
   for (const x of ["No Such Rptr.", "", " . ", null, undefined, 12, {}, [], "\u0000", "x".repeat(100000), Symbol.iterator]) {
     assert.doesNotThrow(() => reporterFor(x)); assert.equal(reporterFor(x), null);
   }
@@ -262,7 +330,7 @@ test("R7: courtsNamed answers every court one of whose patterns matches the whol
   for (const c of COURTS) for (const ex of c.examples) {
     const got = courtsNamed(ex);
     assert.ok(got.includes(c.id), `${c.id}: ${ex}`);
-    for (let i = 1; i < got.length; i++) assert.ok(order.get(got[i - 1]) < order.get(got[i]), ex);
+    for (let i = 1; i < got.length; i++) assert.ok((order.get(at(got, i - 1)) ?? NaN) < (order.get(at(got, i)) ?? NaN), ex);
   }
   assert.ok(courtsNamed("  SUPREME   court of the united states\n").includes("scotus"), "case and white space folded");
   assert.deepEqual(courtsNamed("the Supreme Court of the United States held"), [], "the whole text, not a part of it");
@@ -271,18 +339,18 @@ test("R7: courtsNamed answers every court one of whose patterns matches the whol
   }
 });
 
-test("R8: pure data, the same pinned versions give the same file, and no network, store or clock is used at run time", async () => {
-  const a = buildCourtCitations({ write: false }).text, b = buildCourtCitations({ write: false }).text;
+test("R8: pure data, the same pinned versions give the same file, and no network, store or clock is used at run time", async (t) => {
+  /** @type {(r: BuildResult) => string | undefined} */
+  const text = (r) => (r.ok ? r.text : undefined);
+  const a = text(buildCourtCitations({ write: false })), b = text(buildCourtCitations({ write: false }));
   assert.equal(a, b);
-  const saved = { fetch: globalThis.fetch, now: Date.now, D: globalThis.Date };
-  globalThis.fetch = () => { throw new Error("network used"); };
-  Date.now = () => { throw new Error("clock used"); };
-  globalThis.Date = new Proxy(saved.D, { construct() { throw new Error("clock used"); } });
-  try {
-    const m = await import(`../index.mjs?r8=${Math.random()}`);
-    assert.ok(m.reporterFor("U.S.").length >= 1);
-    assert.ok(m.courtsNamed("Supreme Court of the United States").includes("scotus"));
-  } finally { globalThis.fetch = saved.fetch; Date.now = saved.now; globalThis.Date = saved.D; }
+  // Each is put back when the test ends.
+  t.mock.method(globalThis, "fetch", () => { throw new Error("network used"); });
+  t.mock.method(Date, "now", () => { throw new Error("clock used"); });
+  t.mock.method(globalThis, "Date", new Proxy(Date, { construct() { throw new Error("clock used"); } }));
+  const m = await import("../index.mjs?r8");
+  assert.ok((m.reporterFor("U.S.") ?? []).length >= 1);
+  assert.ok(m.courtsNamed("Supreme Court of the United States").includes("scotus"));
 });
 
 test("R9: kept apart from profiles: the data covers every court the package lists, and no answer depends on a place setting", async () => {
@@ -296,7 +364,7 @@ test("R9: kept apart from profiles: the data covers every court the package list
   const before = JSON.stringify([courtsNamed("Supreme Court of the United States"), reporterFor("F.3d")]);
   process.env.BIO_PROFILE = "test-port-ellery"; process.env.BIO_JURISDICTIONS = "test-port-ellery";
   try {
-    const m = await import(`../index.mjs?r9=${Math.random()}`);
+    const m = await import("../index.mjs?r9");
     assert.equal(JSON.stringify([m.courtsNamed("Supreme Court of the United States"), m.reporterFor("F.3d")]), before);
   } finally { delete process.env.BIO_PROFILE; delete process.env.BIO_JURISDICTIONS; }
 });
@@ -313,6 +381,21 @@ test("R10: a recognised reporter or court is a spelling recognised, never a cita
 
 /* R11: a fresh process imports the module, timing its evaluation as bundler R31 times a global scope (a fresh import),
  * with JSON.parse counted, then reads each export; the parse count shows when the data was built. */
+/**
+ * What the fresh process measured and read.
+ * @typedef {Object} Measured
+ * @property {number} importMs
+ * @property {number} firstMs
+ * @property {number} atImport
+ * @property {number} afterFirst
+ * @property {number} afterAll
+ * @property {JsonValue} first
+ * @property {JsonValue} again
+ */
+/**
+ * @param {string} reads a function's source, run on the module's namespace
+ * @returns {Measured}
+ */
 function measured(reads) {
   const script = `
     const parse = JSON.parse; let parses = 0;
@@ -330,16 +413,19 @@ function measured(reads) {
     process.stdout.write(JSON.stringify({ importMs, firstMs, atImport, afterFirst, afterAll: parses, first, again }));`;
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
-  return JSON.parse(r.stdout);
+  /** @type {Measured} decodes the test's own child's answer */
+  const answer = /** @type {Measured} */ (JSON.parse(r.stdout));
+  return answer;
 }
 
 test("R11: evaluating the module builds none of the data; it is parsed once, on the first read of any export", () => {
-  const firsts = {
-    REPORTERS: "(m) => m.REPORTERS.length", VARIANTS: "(m) => Object.keys(m.VARIANTS).length", COURTS: "(m) => m.COURTS[0].id",
-    SOURCES: "(m) => m.SOURCES.map((s) => s.version)", reporterFor: "(m) => m.reporterFor(\"F.3d\")",
-    courtsNamed: "(m) => m.courtsNamed(\"Supreme Court of the United States\")",
-  };
-  for (const [name, read] of Object.entries(firsts)) {
+  /** @type {[string, string][]} each export, and a first read of it */
+  const firsts = [
+    ["REPORTERS", "(m) => m.REPORTERS.length"], ["VARIANTS", "(m) => Object.keys(m.VARIANTS).length"], ["COURTS", "(m) => m.COURTS[0].id"],
+    ["SOURCES", "(m) => m.SOURCES.map((s) => s.version)"], ["reporterFor", "(m) => m.reporterFor(\"F.3d\")"],
+    ["courtsNamed", "(m) => m.courtsNamed(\"Supreme Court of the United States\")"],
+  ];
+  for (const [name, read] of firsts) {
     const r = measured(read);
     assert.equal(r.atImport, 0, `${name}: nothing is parsed when the module is evaluated`);
     assert.equal(r.afterFirst, 1, `${name}: its first read parses the data, once`);
