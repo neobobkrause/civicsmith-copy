@@ -87,7 +87,8 @@ test("R119 memberByHandle: {member_id, handle, status} for the exact handle, els
   assert.deepEqual(w.m.memberByHandle("cal"), { member_id: "cal", handle: "cal", status: "revoked" });
   for (const h of ["BOB", " bob", "bo", "zed", "", null, undefined, 7, {}]) assert.equal(w.m.memberByHandle(h), null, String(h));
   /* R32 and R36 resolve through it: an unknown handle is NO_SUCH_HANDLE. */
-  assert.equal(w.m.projectInvite({ projectId: "PROJ-P", handle: "BOB", by: "ann", viewer: V("ann") }).reason, "NO_SUCH_HANDLE");
+  const bad = w.m.projectInvite({ projectId: "PROJ-P", handle: "BOB", by: "ann", viewer: V("ann") });
+  assert.equal("reason" in bad ? bad.reason : undefined, "NO_SUCH_HANDLE");
 });
 
 test("R120 the read contract: the stated tables and columns exist under those names and types, keyed as stated", async () => {

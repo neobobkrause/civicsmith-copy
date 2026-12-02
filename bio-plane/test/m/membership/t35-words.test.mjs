@@ -75,6 +75,7 @@ test("R112 the sweep's row index.mjs:801: a registered signer is not an owner; t
   w.m.projectClaimOwner({ projectId: "PROJ-1", memberId: "iris" });
   const r = w.m.caseAuthority({ project: "PROJ-1", deliveredBy: "founder", signer: "kit", act: "publish",
                                 subject: "CASE-1" });
+  if (r === null) throw new TypeError("Cannot read properties of null (reading 'check')");
   assert.equal(r.check, "C-57.1");
   assert.equal(r.translation, word("refusal.CASE_SIGNER_NOT_AN_OWNER"));
   assert.match(r.detail, /^CASE-1 is PROJ-1's production, .* The signature is kit's, who is not an owner of it\./);
@@ -128,7 +129,7 @@ test("R112 every refusal and answer a battery of this module's acts gives (detai
   w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ann", viewer: V("ann") });
   w.m.projectInvite({ projectId: "PROJ-1", handle: "bob", by: "ann", viewer: V("ann") });
   w.m.courtNoticeSet({ choice: "tell", by: "admin" });
-  /** @type {[string, unknown][]} */
+  /** @type {[string, Readonly<Record<string, unknown>> | null | undefined][]} */
   const answers = [
     ["listenerRefusal malformed", listenerRefusal(null, "", 1)],
     ["listenerRefusal declared", listenerRefusal({ module: "a" }, "b", () => {})],

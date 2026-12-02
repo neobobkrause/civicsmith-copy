@@ -79,7 +79,8 @@ test("R78 every act of this module answering the condition answers through it, b
   // R31: an id that names nothing
   assert.deepEqual(w.m.projectClaimOwner({ projectId: "PROJ-NEVER", memberId: "cal" }), noSuchProject("PROJ-NEVER"));
   // and never at EXISTENCE, which is R77's answer, nor at FULL
-  assert.equal(w.m.projectInvite({ projectId: "PROJ-D", handle: "cal", by: "cal", viewer: V("cal") }).reason,
+  const seen = w.m.projectInvite({ projectId: "PROJ-D", handle: "cal", by: "cal", viewer: V("cal") });
+  assert.equal("reason" in seen ? seen.reason : undefined,
     "PROJECT_SEEN_NOT_A_PARTICIPANT");
   assert.equal(w.m.projectVisibilitySet({ projectId: "PROJ-H", setting: "hidden", by: "ann", viewer: V("ann") }).ok, true);
   // through the ops too

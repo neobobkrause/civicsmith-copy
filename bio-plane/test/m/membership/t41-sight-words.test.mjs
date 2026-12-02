@@ -126,6 +126,7 @@ test("R77 T41 C-70.1 carries `owners`, the owners' current handles in R65's orde
   assert.deepEqual(w.m.existenceAct("PROJ-H", V("second")).owners, ["ann", "bob-2"]);
   /* negative control: the first form carries no `owners` key, and a hidden project answers nothing to a non-administrator */
   const first = w.m.existenceAct("PROJ-D", V("dee"));
+  if (first === null) throw new TypeError("Cannot use 'in' operator to search for 'owners' in null");
   assert.equal("owners" in first, false);
   assert.deepEqual(Object.keys(first).sort(), ["check", "code", "detail", "name", "ok", "project", "reason", "translation"]);
   assert.equal(w.m.existenceAct("PROJ-H", V("dee")), null);
@@ -144,12 +145,15 @@ test("R88 T41 hiddenBundles is no longer null for the founder's viewer: it names
   for (const v of ADMINS) {
     const hid = hiddenBundles(v);
     assert.notEqual(hid, null, v);
+    if (hid === null) throw new TypeError("Cannot read properties of null (reading 'sql')");
     assert.deepEqual(named(hid), ["NOTE-H", "PROJ-H"], v);
     assert.equal(w.m.counts(hid).projectParticipants, 1, `${v}: D's one participant row, H's three subtracted`);
   }
   /* negative control: a machine credential's is still null, and an owner of H is withheld nothing */
   assert.equal(hiddenBundles(`${MACHINE_CLASS_PREFIX}admin`), null);
-  assert.deepEqual(named(hiddenBundles(V("ann"))), []);
+  const owners = hiddenBundles(V("ann"));
+  if (owners === null) throw new TypeError("Cannot read properties of null (reading 'sql')");
+  assert.deepEqual(named(owners), []);
 });
 
 /* ---------------------------------------------------------------- R18 ---------------------------------------------- */
@@ -187,7 +191,9 @@ test("R60 T41 an administrator's sight is never a position, and the acts it hold
   assert.equal(w.m.isProjectEditor("PROJ-H", "second"), false);
   assert.equal(w.m.inSight("NOTE-H", V("second")), false);
   /* negative control: an ordinary member is refused the rescue as not an administrator, and is at NONE */
-  assert.equal(w.m.rescueRefusal("PROJ-H", "dee").reason, "NOT_AN_ADMIN");
+  const member = w.m.rescueRefusal("PROJ-H", "dee");
+  if (member === null) throw new TypeError("Cannot read properties of null (reading 'reason')");
+  assert.equal(member.reason, "NOT_AN_ADMIN");
   assert.equal(w.m.sight("PROJ-H", V("dee")), NONE);
 });
 

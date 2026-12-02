@@ -53,7 +53,8 @@ test("R87 R35: projectLeave by a caller holding no participation answers notAPar
   }
   /* D54 (T41-3): an administrator not in hidden P is at its EXISTENCE and answered there (C-70.1); once P is
      discoverable it sees P whole, holds no participation, and is answered through notAParticipant */
-  assert.equal(w.m.projectLeave({ projectId: "PROJ-P", by: "second", viewer: V("second") }).code, "PROJECT_SEEN_NOT_A_PARTICIPANT");
+  const seen = w.m.projectLeave({ projectId: "PROJ-P", by: "second", viewer: V("second") });
+  assert.equal("code" in seen ? seen.code : undefined, "PROJECT_SEEN_NOT_A_PARTICIPANT");
   w.m.projectVisibilitySet({ projectId: "PROJ-P", setting: "discoverable", by: "ann", viewer: V("ann") });
   const before = snapshot(w);
   assert.deepEqual(w.m.projectLeave({ projectId: "PROJ-P", by: "second", viewer: V("second") }), notAParticipant("PROJ-P", "second"));
@@ -75,11 +76,13 @@ test("R36: TARGET_NOT_A_PARTICIPANT (C-56.4) carries its row at its one site (C-
     assert.deepEqual([row.check, row.where], [check, w], code);
     assert.ok(Object.isFrozen(row) && typeof row.translation === "string" && row.translation.length > 40, code);
   }
-  /** @param {{ok: unknown, reason: unknown, code: unknown, check: unknown, translation: unknown, detail: string}} r
+  /** @param {{ok: unknown, reason?: unknown, code?: unknown, check?: unknown, translation?: unknown, detail?: unknown}} r
       @param {string} code @param {string} label */
   const carries = (r, code, label) => {
     const row = MEMBERSHIP_CHECKS[code];
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, code, code, row.check, row.translation], label);
+    if (typeof r.detail !== "string")
+      throw new TypeError(`The "string" argument must be of type string. Received ${typeof r.detail}`);
     assert.match(r.detail, /\S/, label);
   };
   const w = await world().group("ann", "bob", "cal", "dee", "eve");
@@ -95,6 +98,6 @@ test("R36: TARGET_NOT_A_PARTICIPANT (C-56.4) carries its row at its one site (C-
   const before = snapshot(w);
   const rm = w.m.projectRemove({ projectId: "PROJ-P", handle: "eve", by: "ann", viewer: V("ann") });
   carries(rm, "TARGET_NOT_A_PARTICIPANT", "R36");
-  assert.equal(rm.handle, "eve");
+  assert.equal("handle" in rm ? rm.handle : undefined, "eve");
   assert.equal(snapshot(w), before, "nothing written by a refusal");
 });

@@ -50,7 +50,8 @@ test("R142 (2) R128 PROJECT_GUARD_UNCHECKED (C-56.6) reads words.json's refusal.
   w.m.projectClaimOwner({ projectId: "PROJ-G", memberId: "ann" });
   assert.equal(w.m.registerProjectActGuard("project-roster", () => { throw new Error("down"); }).ok, true);
   const r = w.m.projectInvite({ projectId: "PROJ-G", handle: "bob", by: "ann", viewer: V("ann") });
-  assert.deepEqual([r.code, r.check, r.translation], ["PROJECT_GUARD_UNCHECKED", "C-56.6", entry.en]);
+  assert.deepEqual(["code" in r ? r.code : undefined, "check" in r ? r.check : undefined,
+                    "translation" in r ? r.translation : undefined], ["PROJECT_GUARD_UNCHECKED", "C-56.6", entry.en]);
   /* control: MEMBERSHIP #34's draft, which R128 kept until the word conformed, is no longer the row's */
   const draft = "Whether this project's own rules allow that could not be checked, so nothing was changed. Try again in a moment.";
   assert.notEqual(row.translation, draft);
