@@ -1,5 +1,5 @@
 {
-  "process": { "repository": "https://github.com/neobobkrause/process4", "version": "4.0.0", "commit": "33ea7ba45e2494d128248e11ca35a8f8907bcc51" },
+  "process": { "repository": "https://github.com/neobobkrause/process4", "version": "4.0.0", "commit": "0339eb192c7ffa1e603f3b2c0b1f2b0481e2a53f" },
   "tranche_branch": "p4-tranche",
   "node": "26.10.0",
   "lock_files": [
