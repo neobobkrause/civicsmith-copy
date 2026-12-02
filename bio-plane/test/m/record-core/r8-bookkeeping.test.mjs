@@ -13,23 +13,36 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as core from "../../../src/record-core/index.mjs";
 import { storage } from "./storage.mjs";
+/** @import { CommitFile, RecordCore, RecordOptions } from "../../../src/record-core/index.mjs" */
+/** @import { TestStorage } from "./storage.mjs" */
 
 const { recordOf } = core;
+/** @param {RecordOptions} [opts] */
 const fresh = (opts) => { const s = storage(); const rc = recordOf({ storage: s }, opts); rc.migrate(); return { s, rc }; };
+/** @param {string} t */
 const sha = (t) => createHash("sha256").update(t).digest("hex");
+/** @param {string} path @param {string} text @returns {CommitFile} */
 const file = (path, text) => ({ path, text, bytes: Buffer.byteLength(text), sha256: sha(text) });
+/** @param {RecordCore} rc @param {string} id @param {string} snapKey */
 const put = (rc, id, snapKey) =>
   rc.commit({ bundleId: id, type: "information", title: `t ${id}`, snapKey, author: "a", base: null, files: [file("bundle.md", `x ${id} ${snapKey}`)] });
 
 /* The list's tables, made as their owners make them: a keyed table the owner writes with plain SQL. */
 const listed = () => [...(core.BOOKKEEPING_TABLES || ["sessions", "admission_door_window"])];   /* stand-ins until the list is exported (the red run) */
+/** @param {TestStorage} s @param {string} name */
 const make = (s, name) => s.sql.exec(`CREATE TABLE IF NOT EXISTS ${name} (k TEXT PRIMARY KEY, v TEXT)`);
+/** @param {TestStorage} s */
 const makeAll = (s) => { for (const t of listed()) make(s, t); };
 /* A table no list names, written the same way. */
+/** @param {TestStorage} s */
 const record = (s) => s.sql.exec(`CREATE TABLE IF NOT EXISTS other_rows (k TEXT PRIMARY KEY, v TEXT)`);
 
+/* Whether a value is an array, asked without narrowing it to a list of unknown kind. */
+/** @param {unknown} v @returns {boolean} */
+const isList = (v) => Array.isArray(v);
+
 test("R91: the bookkeeping list is exported, frozen, and names the session, door-window and ledger tables", () => {
-  assert.ok(Array.isArray(core.BOOKKEEPING_TABLES) && core.BOOKKEEPING_TABLES.length > 0, "a list is exported");
+  assert.ok(isList(core.BOOKKEEPING_TABLES) && core.BOOKKEEPING_TABLES.length > 0, "a list is exported");
   assert.ok(Object.isFrozen(core.BOOKKEEPING_TABLES), "frozen");
   assert.ok(core.BOOKKEEPING_TABLES.every((t) => typeof t === "string" && /^[a-z_][a-z0-9_]*$/.test(t)), "plain table names");
   assert.equal(new Set(core.BOOKKEEPING_TABLES).size, core.BOOKKEEPING_TABLES.length, "each once");

@@ -16,7 +16,23 @@ const mf = new Miniflare({
   durableObjects: { COUNTER: { className: "Counter", useSQLite: true } },
 });
 after(async () => { await mf.dispose(); });
-const ask = async (act, n = 1) => (await mf.dispatchFetch(`http://x/?act=${act}&n=${n}`)).json();
+/**
+ * What the counter worker (`counter-worker.mjs`) answers: the record's write counter, and the rows of its bookkeeping
+ * table (`sessions`) and of the other module's table (`rows`).
+ * @typedef {{count: number, sessions: number, rows: number}} CounterAnswer
+ */
+/* The worker's answer, read from its JSON: the three counts it always sends. */
+/** @param {unknown} body @returns {CounterAnswer} */
+function answerOf(body) {
+  if (typeof body !== "object" || body === null || !("count" in body) || !("sessions" in body) || !("rows" in body))
+    throw new TypeError(`the counter worker answered no counts: ${JSON.stringify(body)}`);
+  const { count, sessions, rows } = body;
+  if (typeof count !== "number" || typeof sessions !== "number" || typeof rows !== "number")
+    throw new TypeError(`the counter worker answered counts that are not numbers: ${JSON.stringify(body)}`);
+  return { count, sessions, rows };
+}
+/** @param {string} act @param {number} [n] @returns {Promise<CounterAnswer>} */
+const ask = async (act, n = 1) => answerOf(await (await mf.dispatchFetch(`http://x/?act=${act}&n=${n}`)).json());
 
 test("R89 R90 on workerd: a plain-SQL write to a declared table raises the counter on insert, update and delete; a read and a repeat read do not; a write that rolls back keeps nothing and the counter never falls", async () => {
   const start = await ask("none");

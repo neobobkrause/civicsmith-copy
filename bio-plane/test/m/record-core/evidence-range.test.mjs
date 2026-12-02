@@ -6,31 +6,57 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { storage, bucket } from "./storage.mjs";
+/** @import { EvidenceBytes, EvidenceObject, EvidenceStore } from "../../../src/record-core/index.mjs" */
+/** @import { BucketCall, PutOptions } from "./storage.mjs" */
+/**
+ * A bucket stand-in that answers ranges, with the bytes each `get` transferred.
+ * @typedef {Object} RangedBucket
+ * @property {BucketCall[]} calls
+ * @property {Map<string, EvidenceBytes>} held
+ * @property {number[]} transferred
+ * @property {(key: string) => Promise<{key: string, size: number | undefined} | null>} head
+ * @property {(key: string, options?: {range: {offset: number, length: number}}) => Promise<{key: string, size: number, arrayBuffer: () => Promise<ArrayBuffer>} | null>} get
+ * @property {(key: string, bytes: EvidenceBytes, options?: PutOptions) => Promise<{key: string}>} put
+ * @property {never} [createMultipartUpload] never present: a ranged bucket has no multipart upload
+ */
 
 const MiB = 1024 * 1024;
+/** @param {string | Uint8Array} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const KEY = "bio/captures/";
-const store = (b) => { const rc = recordOf({ storage: storage() }, { evidence: b, evidencePrefix: KEY }); rc.migrate(); return rc.evidenceStore(); };
+/** @param {RangedBucket} b @returns {EvidenceStore} */
+const store = (b) => {
+  const rc = recordOf({ storage: storage() }, { evidence: b, evidencePrefix: KEY }); rc.migrate();
+  const ev = rc.evidenceStore();
+  assert.ok(ev, "a bound bucket gives an evidence store");
+  return ev;
+};
 
 /* A bucket that answers `get(key, {range})` as R2 does: only the bytes of the range (a range past the end answers what is
    there), and a `get` with no range the whole; every `get` is recorded with the options it was given and the bytes it
    transferred. */
+/** @returns {RangedBucket} */
 function rangedBucket() {
-  const base = bucket(), transferred = [];
-  return Object.assign(base, {
+  const base = bucket();
+  /** @type {number[]} */
+  const transferred = [];
+  return {
+    calls: base.calls, held: base.held, head: base.head, put: base.put,
     transferred,
     async get(k, options) {
-      base.calls.push(["get", k, options]);
+      base.calls.push(options ? ["get", k, options] : ["get", k]);
       if (!base.held.has(k)) return null;
       const all = base.held.get(k);
+      if (!(all instanceof Uint8Array)) throw new TypeError("the ranged bucket holds its objects as bytes");
       const r = options && options.range;
       const bytes = r ? all.slice(r.offset, r.offset + r.length) : all;
       transferred.push(bytes.length);
       return { key: k, size: all.length, async arrayBuffer() { return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength); } };
     },
-  });
+  };
 }
 
+/** @param {RangedBucket} b @param {number} [size] */
 function held(b, size = 4 * MiB) {
   const whole = new Uint8Array(size);
   for (let i = 0; i < whole.length; i++) whole[i] = (i * 31 + (i >> 11)) & 255;
@@ -38,7 +64,8 @@ function held(b, size = 4 * MiB) {
   b.held.set(`${KEY}${digest}`, whole);
   return { whole, digest };
 }
-const bytesOf = async (o) => new Uint8Array(await o.arrayBuffer());
+/** @param {EvidenceObject | null} o */
+const bytesOf = async (o) => { assert.ok(o, "the object is held"); return new Uint8Array(await o.arrayBuffer()); };
 
 test("R88: a 4 MB object read with {offset: 0, length: 1024} asks the bucket for that range and answers 1024 bytes", async () => {
   const b = rangedBucket();
@@ -62,7 +89,9 @@ test("R88: get(key) with no range answers the whole, asking the bucket for no ra
   const b = rangedBucket();
   const { whole, digest } = held(b);
   const o = await store(b).get(digest);
-  assert.equal(b.calls[0][2], undefined, "the bucket is asked as before, with no options");
+  const first = b.calls[0];
+  assert.ok(first, "the bucket was asked");
+  assert.equal(first.length === 3 ? first[2] : undefined, undefined, "the bucket is asked as before, with no options");
   assert.deepEqual(b.transferred, [4 * MiB]);
   assert.deepEqual(await bytesOf(o), whole);
   const o2 = await store(b).get(digest, {});

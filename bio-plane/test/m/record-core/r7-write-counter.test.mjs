@@ -7,15 +7,23 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { storage, bucket } from "./storage.mjs";
+/** @import { CommitFile, RecordCore, RecordOptions } from "../../../src/record-core/index.mjs" */
+/** @import { TestStorage } from "./storage.mjs" */
 
+/** @param {RecordOptions} [opts] */
 const fresh = (opts) => { const s = storage(); const rc = recordOf({ storage: s }, opts); rc.migrate(); return { s, rc }; };
+/** @param {TestStorage} s @param {string} q @param {unknown[]} a */
 const rows = (s, q, ...a) => [...s.sql.exec(q, ...a)];
+/** @param {string} t */
 const sha = (t) => createHash("sha256").update(t).digest("hex");
+/** @param {string} path @param {string} text @returns {CommitFile} */
 const file = (path, text) => ({ path, text, bytes: Buffer.byteLength(text), sha256: sha(text) });
+/** @param {RecordCore} rc @param {string} id @param {string} snapKey @param {string} [text] */
 const put = (rc, id, snapKey, text = `x ${id} ${snapKey}`) =>
   rc.commit({ bundleId: id, type: "information", title: `t ${id}`, snapKey, author: "a", base: null, files: [file("bundle.md", text)] });
 
 /* The counter after `act`, and whether it rose. */
+/** @param {RecordCore} rc @param {() => unknown} act */
 function rises(rc, act) {
   const before = rc.writeCount();
   act();
@@ -24,6 +32,7 @@ function rises(rc, act) {
 }
 
 /* A module's table, declared to record-core and written by plain SQL as the modules do. */
+/** @param {TestStorage} s @param {RecordCore} rc @param {{declareFirst?: boolean}} [options] */
 function otherModule(s, rc, { declareFirst = true } = {}) {
   const decl = () => rc.declareTable("other", [{ name: "other_rows", purge: "clear", expunge: "none", export: "never",
     sight: "group", derive: "stored", version_chain: false }]);
@@ -39,7 +48,9 @@ test("R89: a record never written starts at 0, and the counter is a whole number
 
 test("R89: every write path of the module raises the counter: commit, allocId (both forms), mint, record, lease, setting, expunge, derived marks, purge", () => {
   const { s, rc } = fresh();
+  /** @type {Array<[string, boolean]>} */
   const every = [];
+  /** @param {string} name @param {() => unknown} act */
   const step = (name, act) => { const r = rises(rc, act); every.push([name, r.rose]); };
   step("commit, a bundle", () => put(rc, "INFO-2026-0001", "k1"));
   step("commit, a second promotion of it", () => put(rc, "INFO-2026-0001", "k2"));
@@ -104,7 +115,9 @@ test("R89: the counter never falls, a refused act of the module writes nothing, 
   const n1 = seen();
   assert.equal(rc.setSetting("", 1, "member:a").ok, false);
   assert.equal(rc.setSetting("x", undefined, "member:a").ok, false);
-  assert.equal(rc.allocIdOp("PROJ", "2026").ok, false);
+  const minted = rc.allocIdOp("PROJ", "2026");
+  assert.ok("ok" in minted, "allocIdOp answers a refusal");
+  assert.equal(minted.ok, false);
   assert.equal(seen(), n1, "a refused act wrote nothing");
   rc.transact(() => rc.purge({}));
   assert.ok(seen() > n1 && n1 >= n0, "a purge removed rows and the counter rose");
