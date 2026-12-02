@@ -21,6 +21,7 @@ Rule now: civicsmith moves to the latest Process4 version (the move is ARCH's to
 - 27 Nov 2026: "Instruction: move civicsmith to the latest Process4 version, now" (the thirteenth move)
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version, drop tranche t3, make the first purpose converting every module, and resume. Skip the store import."
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version" (the fifteenth move, onto PROCESS's tool-platform fix; typed about 03:37 UTC, while no job was open)
+- 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version" (the sixteenth move, onto the drop fix and the dashboard step; typed about 13:27 UTC, while no job was open)
 Shown to the owner: not yet.
 
 ## Slots
