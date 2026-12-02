@@ -65,7 +65,7 @@ test("R44 sight is FULL, EXISTENCE (discoverable, a member asking) or NONE; EXIS
   assert.equal(w.m.sight("NOPE", V("cal")), N);
   const ex = w.m.existenceAct("PROJ-D", V("cal"));
   assert.deepEqual([ex.ok, ex.reason, ex.project, ex.name], [false, "PROJECT_SEEN_NOT_A_PARTICIPANT", "PROJ-D", "Discoverable D"]);
-  assert.deepEqual(Object.keys(ex).sort(), ["check", "code", "detail", "name", "ok", "project", "reason", "translation"]);
+  assert.deepEqual(Object.keys(ex ?? {}).sort(), ["check", "code", "detail", "name", "ok", "project", "reason", "translation"]);
   assert.equal(w.m.existenceAct("PROJ-D", null), null, "an internal caller is not asked");
   assert.equal(w.m.existenceAct("PROJ-H", V("cal")), null);
   // every project-naming service answers EXISTENCE with it, before any other check
@@ -112,7 +112,7 @@ test("R45 projectVisibilitySet: NOT_A_PROJECT, owners only, two settings; append
   assert.equal(w.m.projectVisibilitySet({ projectId: "PROJ-H", setting: "public", by: "ann", viewer: V("ann") }).reason,
     "PROJECT_VISIBILITY_UNKNOWN_SETTING");
   const h = w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "hidden", reason: "closing up", by: "ann", viewer: V("ann") });
-  assert.deepEqual([h.ok, h.setting, h.set_by, h.reason, h.requests_lapsed], [true, "hidden", "ann", "closing up", 0],
+  assert.deepEqual([h.ok, ("setting" in h ? h.setting : undefined), ("set_by" in h ? h.set_by : undefined), h.reason, ("requests_lapsed" in h ? h.requests_lapsed : undefined)], [true, "hidden", "ann", "closing up", 0],
     "hiding lapses requests through R117's listener; with none registered, 0");
   assert.equal(w.m.visibilityOf("PROJ-D"), "hidden");
   assert.equal(w.m.sight("PROJ-D", V("cal")), Membership.SIGHT_NONE);
@@ -133,16 +133,16 @@ test("R45 R117 hiding tells the one registered listener after the record and the
     return answer;
   }), { ok: true, module: "project-roster" });
   const h = w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "hidden", by: "ann", viewer: V("ann") });
-  assert.deepEqual([h.ok, h.setting, h.requests_lapsed], [true, "hidden", 2]);
+  assert.deepEqual([h.ok, ("setting" in h ? h.setting : undefined), ("requests_lapsed" in h ? h.requests_lapsed : undefined)], [true, "hidden", 2]);
   assert.equal(heard.length, 1);
-  assert.deepEqual([heard[0].projectId, heard[0].by, heard[0].setting, heard[0].at], ["PROJ-D", "ann", "hidden", h.at]);
-  assert.equal(heard[0].recorded, h.at, "told after the record, with the record's date");
+  assert.deepEqual([heard[0].projectId, heard[0].by, heard[0].setting, heard[0].at], ["PROJ-D", "ann", "hidden", ("at" in h ? h.at : undefined)]);
+  assert.equal(heard[0].recorded, ("at" in h ? h.at : undefined), "told after the record, with the record's date");
   const d = w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ann", viewer: V("ann") });
   assert.deepEqual([d.ok, "requests_lapsed" in d, heard.length], [true, false, 1], "discoverable tells nobody");
   for (const a of [0, "throw", -1, 1.5, "3", null]) {
     answer = a;
     const r = w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "hidden", by: "ann", viewer: V("ann") });
-    assert.deepEqual([r.ok, r.requests_lapsed, w.m.visibilityOf("PROJ-D")], [true, 0, "hidden"], String(a));
+    assert.deepEqual([r.ok, ("requests_lapsed" in r ? r.requests_lapsed : undefined), w.m.visibilityOf("PROJ-D")], [true, 0, "hidden"], String(a));
     w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ann", viewer: V("ann") });
   }
   /* A refused setting tells nobody. */

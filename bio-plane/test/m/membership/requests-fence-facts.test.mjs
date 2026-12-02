@@ -55,7 +55,7 @@ test("R56 caseAuthority: delivery needs joined (the founder excepted); the signe
   assert.equal(ca({ project: "PROJ-D", deliveredBy: "founder", signer: "ann" }), null);
   assert.equal(ca({ project: "PROJ-D", deliveredBy: V("cal"), signer: "ann" }).code, "PROJECT_ACT_NOT_A_PARTICIPANT");
   const s = ca({ project: "PROJ-D", deliveredBy: V("bob"), signer: "bob" });
-  assert.deepEqual([s.code, s.signer, s.project], ["CASE_SIGNER_NOT_AN_OWNER", "bob", "PROJ-D"]);
+  assert.deepEqual([s.code, ("signer" in s ? s.signer : undefined), s.project], ["CASE_SIGNER_NOT_AN_OWNER", "bob", "PROJ-D"]);
   assert.equal(ca({ project: null, deliveredBy: V("bob"), signer: "ann" }).code, "CASE_SIGNER_NOT_AN_OWNER");
   assert.equal(ca({ project: "PROJ-D", deliveredBy: "founder", signer: null }).code, "CASE_SIGNER_NOT_AN_OWNER");
 });
@@ -107,7 +107,7 @@ test("R71 projectCreated: the sole initial owner, the creation visibility record
   const w = await world().group("ann", "cal");
   w.bundle("PROJ-N", "project", "New");
   const r = w.m.projectCreated({ projectId: "PROJ-N", ownerId: "ann", visibility: "discoverable", by: "ann" });
-  assert.deepEqual([r.ok, r.owner, r.setting], [true, "ann", "discoverable"]);
+  assert.deepEqual([r.ok, ("owner" in r ? r.owner : undefined), ("setting" in r ? r.setting : undefined)], [true, "ann", "discoverable"]);
   assert.deepEqual(w.m.projectOwners("PROJ-N"), ["ann"]);
   assert.equal(w.m.participation("PROJ-N", "ann").state, "joined");
   assert.deepEqual(w.rows(`SELECT setting, set_by, reason FROM project_visibility WHERE project_id='PROJ-N'`).map((h) => [h.setting, h.set_by, h.reason]),
@@ -115,10 +115,12 @@ test("R71 projectCreated: the sole initial owner, the creation visibility record
   assert.equal(w.m.sight("PROJ-N", V("cal")), Membership.SIGHT_EXISTENCE, "reindexed");
   w.bundle("PROJ-M", "project", "Machine-made");
   const m = w.m.projectCreated({ projectId: "PROJ-M", ownerId: null, visibility: null, by: "class:admin" });
-  assert.deepEqual([m.ok, m.owner, m.setting, w.m.projectOwners("PROJ-M")], [true, null, "hidden", []]);
-  assert.equal(w.m.projectCreated({ projectId: "PROJ-N", ownerId: "cal" }).reason, "OWNED");
+  assert.deepEqual([m.ok, ("owner" in m ? m.owner : undefined), ("setting" in m ? m.setting : undefined), w.m.projectOwners("PROJ-M")], [true, null, "hidden", []]);
+  const owned = w.m.projectCreated({ projectId: "PROJ-N", ownerId: "cal" });
+  assert.equal(("reason" in owned ? owned.reason : undefined), "OWNED");
   w.bundle("PROJ-B", "project");
-  assert.equal(w.m.projectCreated({ projectId: "PROJ-B", ownerId: "ann", visibility: "public" }).reason,
+  const unknownSetting = w.m.projectCreated({ projectId: "PROJ-B", ownerId: "ann", visibility: "public" });
+  assert.equal(("reason" in unknownSetting ? unknownSetting.reason : undefined),
     "PROJECT_VISIBILITY_UNKNOWN_SETTING");
   assert.equal(w.m.participation("PROJ-B", "ann"), null, "nothing written on a refusal");
 });

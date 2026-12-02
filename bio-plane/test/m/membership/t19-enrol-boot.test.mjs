@@ -13,6 +13,10 @@ import { word, hasWord } from "../../../src/setup-words/index.mjs";
 /** A password setter as this file stands one in: an async function, or one that throws. */
 /** @typedef {(a: SetterCall) => Promise<unknown>} Setter */
 
+/** An answer read field by field: any object. */
+/** @param {unknown} v @returns {v is Readonly<Record<string, unknown>>} */
+const isFields = (v) => typeof v === "object" && v !== null;
+
 /* An invitation for `ann`, issued in a group with two administrators. */
 /** @param {((w: object) => unknown) | undefined} [setter] */
 async function invited(setter = undefined) {
@@ -40,7 +44,7 @@ test("R95 R16 enroll sets the password through the registered setter, inside its
     "membership holds no credential table");
   assert.deepEqual(w.rows(`SELECT * FROM members WHERE member_id='ann'`).map((r) => Object.values(r).includes("ann-passphrase-x")),
     [false], "and no password in its own rows");
-  assert.equal(w.m.memberFacts("ann").status, "active");
+  assert.equal(w.m.memberFacts("ann")?.status, "active");
 });
 
 test("R95 a setter that throws or answers ok:false is ENROL_NOT_RECORDED, C-96.18: nothing written, the invitation still live", async () => {
@@ -154,7 +158,9 @@ test("R12 R57 the audit reports a member held under the reserved id, never renam
   /* an instance that enrolled `admin` before the reservation */
   w.sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, created, updated)
               VALUES ('admin', 'old', 'oldadmin', 'member', 'active', 't', 't')`);
-  const held = finding({ bundles: [] });
+  const answer = finding({ bundles: [] });
+  /* the finding is stated as answering `unknown`; its fields are read where it answers an object */
+  const held = isFields(answer) ? answer : {};
   assert.deepEqual([held.held, held.role, held.status, held.check], [true, "member", "active", "C-55.1"]);
   assert.ok(hasWord("membership.says.member_enrolled_under"), "the key is held by setup-words");
   assert.equal(held.says, word("membership.says.member_enrolled_under", { id: "admin", role: "member", status: "active" }),

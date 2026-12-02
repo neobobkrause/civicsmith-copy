@@ -129,7 +129,7 @@ test("R20 R92 (members) a revoked ordinary member, reinstated, is active again a
   const r = w.m.memberSet({ memberId: "meilan", status: "active", by: "second" });
   assert.equal(r.ok, true);
   assert.equal(r.demoted, undefined, "an ordinary member is not demoted");
-  assert.equal(w.m.memberFacts("meilan").status, "active");
+  assert.equal(w.m.memberFacts("meilan")?.status, "active");
   assert.deepEqual(w.m.sessionRights("member:meilan").capabilities, ["contribute"]);
 });
 
@@ -179,7 +179,7 @@ test("R56 R54 (ratify-authority) delivery needs a joined position, the signature
   const outsideAdmin = w.m.caseAuthority({ ...base, deliveredBy: V("second"), signer: "iris" });
   assert.equal(outsideAdmin.check, "C-56.1", "an administrator with no role in the project may not carry it in");
   const nonOwner = w.m.caseAuthority({ ...base, deliveredBy: V("kit"), signer: "kit", extra: { finding: "F-1" } });
-  assert.deepEqual([nonOwner.code, nonOwner.check, nonOwner.translation, nonOwner.signer, nonOwner.finding],
+  assert.deepEqual([nonOwner.code, nonOwner.check, nonOwner.translation, ("signer" in nonOwner ? nonOwner.signer : undefined), ("finding" in nonOwner ? nonOwner.finding : undefined)],
     ["CASE_SIGNER_NOT_AN_OWNER", "C-57.1", CASE_AUTHORITY_CHECKS.CASE_SIGNER_NOT_AN_OWNER.translation, "kit", "F-1"]);
   assert.equal(w.m.caseAuthority({ ...base, deliveredBy: V("kit"), signer: "iris" }), null, "joined deliverer, owner signer");
   assert.equal(w.m.caseAuthority({ ...base, deliveredBy: "founder", signer: "iris" }), null, "the founder delivers");
@@ -193,15 +193,17 @@ test("R45 (project-discoverable) the machine credentials and an administrator ar
   const w = await projectWorld();
   const refusedAsNotOwner = /** @param {string} by */ (by) => {
     const r = w.m.projectVisibilitySet({ projectId: "P", setting: "hidden", by, viewer: by.startsWith("class:") ? by : V(by) });
-    assert.deepEqual([r.code, r.check, r.translation],
+    assert.deepEqual([("code" in r ? r.code : undefined), ("check" in r ? r.check : undefined), ("translation" in r ? r.translation : undefined)],
       ["PROJECT_VISIBILITY_NOT_THE_OWNER", "C-70.2", PROJECT_VISIBILITY_CHECKS.PROJECT_VISIBILITY_NOT_THE_OWNER.translation], by);
   };
   /* hidden P: the machine credentials see it whole and are refused as not its owner; an administrator not in it is at
      its EXISTENCE (D54, T41-3) and is refused there, C-70.1 */
   for (const by of [BEARER, `${MACHINE_CLASS_PREFIX}member`]) refusedAsNotOwner(by);
-  for (const by of ["second", "admin"])
-    assert.equal(w.m.projectVisibilitySet({ projectId: "P", setting: "discoverable", by, viewer: V(by) }).code,
+  for (const by of ["second", "admin"]) {
+    const seen = w.m.projectVisibilitySet({ projectId: "P", setting: "discoverable", by, viewer: V(by) });
+    assert.equal(("code" in seen ? seen.code : undefined),
       "PROJECT_SEEN_NOT_A_PARTICIPANT", by);
+  }
   assert.equal(w.m.projectVisibilitySet({ projectId: "P", setting: "discoverable", by: "iris", viewer: V("iris") }).ok, true);
   /* discoverable P: every one of them sees it whole, and the setting is still the owners' alone */
   for (const by of [BEARER, `${MACHINE_CLASS_PREFIX}member`, "second", "admin"]) refusedAsNotOwner(by);
