@@ -2245,7 +2245,8 @@ export class RecordCore {
       const checked = await checkBundle({
         folderName: id, files, elidedPaths: elided, sha256, sha512, resolveTarget, ...extra,
       }, { grammars });
-      /** @type {Array<Finding | AuditFinding>} */
+      /* What the audit reads of each finding, the catalogue's and the registered checks' alike (R18, R59). */
+      /** @type {Array<{readonly check: string, readonly severity: string, readonly message: string, readonly code?: string}>} */
       const findings = [...checked.findings];
       findings.push(...failed);
       /* R59: every registered check over the same image, in registration order. */
@@ -2254,7 +2255,13 @@ export class RecordCore {
         let more;
         try { more = await check({ bundleId: id, folderName: id, raw: img, files, elidedPaths: elided, sha256, sha512,
                                    resolveTarget }, extra); }
-        catch (e) { more = []; failOn(findings, module, id, e); }
+        catch (e) {
+          more = [];
+          /** @type {AuditFinding[]} */
+          const lost = [];
+          failOn(lost, module, id, e);
+          findings.push(...lost);
+        }
         if (Array.isArray(more)) findings.push(...more.filter((f) => f && typeof f === "object"));
       }
       const errs = findings.filter((f) => f.severity === "error");
