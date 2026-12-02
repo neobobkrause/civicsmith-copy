@@ -44,6 +44,357 @@ import { CREDENTIALS_CHECKS, SIGNER_ENROLMENT_CHECKS, AI_CREDENTIAL_CHECKS, ACCO
 import { word, localize } from "../setup-words/index.mjs";
 export { CREDENTIALS_CHECKS, SIGNER_ENROLMENT_CHECKS, AI_CREDENTIAL_CHECKS, KEYED_SERVICE_CHECKS, SIGN_IN_CHECKS }
   from "./checks.mjs";
+/** @import { RecordCore } from '../record-core/index.mjs' */
+/** @import { AiAccounts } from '../ai-accounts/index.mjs' */
+
+/**
+ * A value this module binds to one of its statements.
+ * @typedef {string | number | null} SqlValue
+ */
+/**
+ * The storage's SQL handle (`ctx.storage.sql`), the part of it this module uses: `exec` runs one statement with its
+ * bindings and answers its rows, each column as stored, read by this module only where it decodes its own tables.
+ * @typedef {Object} SqlStorage
+ * @property {(query: string, ...bindings: (SqlValue | undefined)[]) => Iterable<Record<string, unknown>, unknown, unknown>} exec
+ */
+/**
+ * The storage a Durable Object hands its modules (`ctx.storage`), the part this module reads.
+ * @typedef {Object} Storage
+ * @property {SqlStorage} sql
+ */
+/**
+ * A Durable Object's context as `credentialsOf` reads it: its storage under `storage`, or the storage itself.
+ * @typedef {{storage: Storage} | (Storage & {storage?: undefined})} StoreContext
+ */
+/**
+ * The store's environment, as `credentialsOps` hands it in: the instance clock's pin (K5132) and the build.
+ * @typedef {Object} StoreEnv
+ * @property {string | number | null} [BIO_NOW_MS] the pinned instant in milliseconds, when the world is pinned
+ * @property {string | null} [VERSION] the store's own build
+ */
+/**
+ * What the constructor takes: the storage's SQL handle, record-core's, membership's and ai-accounts' instances on the
+ * same storage, and the instance clock (a function of milliseconds), or none.
+ * @typedef {Object} CredentialsParts
+ * @property {SqlStorage} sql
+ * @property {RecordCore} core
+ * @property {Membership} membership
+ * @property {AiAccounts} accounts
+ * @property {(() => number) | null} [now]
+ */
+/**
+ * What `credentialsOf` takes besides the context: a test's own record-core and membership, the seal secret, the clock.
+ * @typedef {Object} CredentialsOptions
+ * @property {object | null} [record] a test's own record-core; none, `recordOf(ctx)`'s
+ * @property {object | null} [membership] a test's own membership; none, `membershipOf(ctx)`'s
+ * @property {string | null} [sealSecret]
+ * @property {(() => number) | null} [now]
+ */
+
+/**
+ * A list as a caller hands it, or a value that is not one (a list is judged where it is read).
+ * @typedef {unknown[] | string | number | boolean | null | undefined} ListOrNot
+ */
+/**
+ * A value as JSON writes it, the shape this module decodes its own JSON columns into (its parts read where used).
+ * @typedef {null | boolean | number | string | unknown[] | {[key: string]: unknown}} JsonValue
+ */
+
+/* This module's own stored rows, each the columns one statement reads back from this module's own tables. */
+/**
+ * @typedef {Object} SessionTimes a session's columns its state is judged by (R65)
+ * @property {number} expires
+ * @property {string | null} device
+ * @property {number | null} last_active
+ */
+/**
+ * @typedef {SessionTimes & {role: string, created: string, reauth_until: number | null}} SessionRead
+ */
+/**
+ * A row of `sessions` (R5, R40, R65, R66).
+ * @typedef {SessionRead & {token_sha: string}} SessionRow
+ * @storedrows sessions
+ */
+/**
+ * @typedef {"live" | "locked" | "ended"} SessionState
+ */
+/**
+ * @typedef {SessionRow & {state: SessionState}} LiveSession
+ */
+/**
+ * @typedef {Object} AiCredentialRow a row of `ai_credentials`, as `SELECT *` reads it
+ * @property {string} token_id
+ * @property {string} secret_sha
+ * @property {string} principal_kind
+ * @property {string} principal
+ * @property {string} task_scope
+ * @property {string} scope_writes
+ * @property {string} scope_note
+ * @property {string} minted_by
+ * @property {string} minted_at
+ * @property {string | null} revoked_at
+ * @property {string | null} revoked_by
+ * @property {string | null} confined_to
+ * @property {string | null} expires_at
+ * @property {string | null} run
+ * @property {string | null} project
+ * @storedrows ai_credentials
+ */
+/**
+ * A row of `credentials` (R3): a role's salted derivation, never the password.
+ * @typedef {Object} CredentialRow
+ * @property {string} role
+ * @property {string} salt
+ * @property {string} hash
+ * @property {number} iterations
+ * @property {string} updated
+ * @storedrows credentials
+ */
+/**
+ * The one row of `bootstrap` (R1, R2).
+ * @typedef {Object} BootstrapRow
+ * @property {number} id
+ * @property {string | null} consumed_at
+ * @property {string | null} token_fp
+ * @storedrows bootstrap
+ */
+/**
+ * A row of `signers` (R6–R11, R21, R83).
+ * @typedef {Object} SignerRow
+ * @property {string} key_b64
+ * @property {string} member_id
+ * @property {string | null} comment
+ * @property {string} status
+ * @property {string} added
+ * @property {string | null} status_by
+ * @property {string | null} origin
+ * @property {string | null} registered_by
+ * @property {string | null} status_at
+ * @property {string | null} known_by
+ * @property {string | null} known_at
+ * @storedrows signers
+ */
+/**
+ * A row of `keyed_services` (R29).
+ * @typedef {Object} KeyedServiceRow
+ * @property {string} service
+ * @property {string | null} sealed
+ * @property {string | null} iv
+ * @property {number} is_on
+ * @property {string | null} set_by
+ * @property {string | null} set_at
+ * @property {string | null} form
+ * @storedrows keyed_services
+ */
+/**
+ * A row of `ai_grants` (R27, R32, R79).
+ * @typedef {Object} AiGrantRow
+ * @property {string} grant_sha
+ * @property {string} member_id
+ * @property {string} session
+ * @property {number} expires
+ * @property {string | null} kind
+ * @property {string | null} project
+ * @storedrows ai_grants
+ */
+/**
+ * A row of `signin_window` (R38).
+ * @typedef {Object} SigninWindowRow
+ * @property {string} kind
+ * @property {string} key
+ * @property {number} win
+ * @property {number} count
+ * @storedrows signin_window
+ */
+/**
+ * A row of `security_counts` (R44).
+ * @typedef {Object} SecurityCountRow
+ * @property {string} kind
+ * @property {number} hour
+ * @property {string} country
+ * @property {number} count
+ * @storedrows security_counts
+ */
+/**
+ * A row of `security_pending` (R44's waiting places).
+ * @typedef {Object} SecurityPendingRow
+ * @property {number} seq
+ * @property {string} kind
+ * @property {number} hour
+ * @property {string | null} country
+ * @property {string} role
+ * @property {number} at
+ * @storedrows security_pending
+ */
+/**
+ * The one row of `security_key` (R38, R44).
+ * @typedef {Object} SecurityKeyRow
+ * @property {number} id
+ * @property {string} key_hex
+ * @property {string} created
+ * @storedrows security_key
+ */
+/**
+ * A row of `recovery_codes` (R46, R47).
+ * @typedef {Object} RecoveryCodeRow
+ * @property {string} code_sha
+ * @property {string} role
+ * @property {string} issued_at
+ * @property {string | null} spent_at
+ * @storedrows recovery_codes
+ */
+/**
+ * A row of `password_reset_links` (R69).
+ * @typedef {Object} PasswordResetLinkRow
+ * @property {string} link_sha
+ * @property {string} member_id
+ * @property {string} made_by
+ * @property {string} made_at
+ * @property {number} expires_at
+ * @property {string | null} spent_at
+ * @property {string | null} ended_at
+ * @storedrows password_reset_links
+ */
+/**
+ * @typedef {Object} GrantRow a row of `ai_grants`, as `#liveGrant` reads it
+ * @property {string} member_id
+ * @property {string} session
+ * @property {number} expires
+ * @property {string | null} kind
+ * @property {string | null} project
+ */
+/**
+ * @typedef {GrantRow & {viewer: string}} LiveGrant
+ */
+/**
+ * @typedef {Object} ResetLinkRow a live row of `password_reset_links`
+ * @property {string} link_sha
+ * @property {string} member_id
+ * @property {number} expires_at
+ */
+/**
+ * @typedef {Object} KeyedStateRow `keyed_services`' columns `#keyedState` reads
+ * @property {string | null} sealed
+ * @property {number} is_on
+ * @property {string | null} set_by
+ * @property {string | null} set_at
+ */
+
+/**
+ * R72 (transitional): the services that moved to `ai-accounts`, answered by this module's instance through a delegate
+ * per name, each `ai-accounts`' own (`MOVED_TO_AI_ACCOUNTS`).
+ * @typedef {Object} MovedServices
+ * @property {typeof AiAccounts.prototype.accountReferenceSet} accountReferenceSet
+ * @property {typeof AiAccounts.prototype.accountReferenceRemove} accountReferenceRemove
+ * @property {typeof AiAccounts.prototype.accountReferenceState} accountReferenceState
+ * @property {typeof AiAccounts.prototype.accountReferenceFor} accountReferenceFor
+ * @property {typeof AiAccounts.prototype.accountFor} accountFor
+ * @property {typeof AiAccounts.prototype.registerDisclosureRead} registerDisclosureRead
+ * @property {typeof AiAccounts.prototype.disclosureDue} disclosureDue
+ * @property {typeof AiAccounts.prototype.accountUsesSet} accountUsesSet
+ * @property {typeof AiAccounts.prototype.accountUses} accountUses
+ * @property {typeof AiAccounts.prototype.accountUsesOf} accountUsesOf
+ * @property {typeof AiAccounts.prototype.accountHistory} accountHistory
+ * @property {typeof AiAccounts.prototype.subscriptionConnected} subscriptionConnected
+ * @property {typeof AiAccounts.prototype.subscriptionDisconnect} subscriptionDisconnect
+ * @property {typeof AiAccounts.prototype.subscriptionTokenHold} subscriptionTokenHold
+ * @property {typeof AiAccounts.prototype.subscriptionTokenRefused} subscriptionTokenRefused
+ * @property {typeof AiAccounts.prototype.groupKeySet} groupKeySet
+ * @property {typeof AiAccounts.prototype.groupKeyRemove} groupKeyRemove
+ * @property {typeof AiAccounts.prototype.groupKeySwitch} groupKeySwitch
+ * @property {typeof AiAccounts.prototype.groupKeyState} groupKeyState
+ * @property {typeof AiAccounts.prototype.groupKeySwitches} groupKeySwitches
+ * @property {typeof AiAccounts.prototype.groupKeyNotice} groupKeyNotice
+ * @property {typeof AiAccounts.prototype.groupKeyNoticeSeen} groupKeyNoticeSeen
+ * @property {typeof AiAccounts.prototype.aiKeepAwaySet} aiKeepAwaySet
+ * @property {typeof AiAccounts.prototype.aiKeepAwayState} aiKeepAwayState
+ * @property {typeof AiAccounts.prototype.aiKeptAway} aiKeptAway
+ * @property {typeof AiAccounts.prototype.projectKeySet} projectKeySet
+ * @property {typeof AiAccounts.prototype.projectSigninSet} projectSigninSet
+ * @property {typeof AiAccounts.prototype.projectAccountRemove} projectAccountRemove
+ * @property {typeof AiAccounts.prototype.projectAccountSwitch} projectAccountSwitch
+ * @property {typeof AiAccounts.prototype.projectAccountState} projectAccountState
+ * @property {typeof AiAccounts.prototype.projectKeyNotice} projectKeyNotice
+ * @property {typeof AiAccounts.prototype.projectKeyNoticeSeen} projectKeyNoticeSeen
+ * @property {typeof AiAccounts.prototype.projectAccountsSuspended} projectAccountsSuspended
+ * @property {typeof AiAccounts.prototype.projectAiKeepAwaySet} projectAiKeepAwaySet
+ * @property {typeof AiAccounts.prototype.projectAiKeepAwayState} projectAiKeepAwayState
+ * @property {typeof AiAccounts.prototype.projectsKeptAway} projectsKeptAway
+ */
+/* Answers this module gives that carry no words of `setup-words`. */
+/**
+ * R2's answer.
+ * @typedef {Object} BootstrapState
+ * @property {boolean} claimed
+ * @property {boolean} rearmed
+ * @property {string | null} consumedAt
+ */
+/**
+ * R3's answer.
+ * @typedef {Object} PasswordSet
+ * @property {true} ok
+ * @property {string} role
+ */
+/**
+ * A key that attests (R11).
+ * @typedef {Object} AttestingKey
+ * @property {string} key_b64
+ * @property {string} member_id
+ */
+/**
+ * R15's projection of an agent credential: never its value nor its hash.
+ * @typedef {Object} AiCredentialPublic
+ * @property {string} tokenId
+ * @property {string} principalKind
+ * @property {string} principal
+ * @property {string} taskScope
+ * @property {string[]} writes
+ * @property {string | null} note
+ * @property {string} mintedBy
+ * @property {string} mintedAt
+ * @property {string | null} revokedAt
+ * @property {string | null} revokedBy
+ * @property {boolean} revoked
+ * @property {string | null} confinedTo
+ * @property {string | null} expiresAt
+ * @property {boolean} expired
+ * @property {string | null} run
+ */
+/**
+ * R15's bounded list.
+ * @typedef {Object} AiCredentialList
+ * @property {number} count
+ * @property {number} limit
+ * @property {boolean} truncated
+ * @property {AiCredentialPublic[]} credentials
+ */
+/**
+ * R63's end of a run's credentials.
+ * @typedef {{ok: true, revoked: number} | {ok: false, revoked: 0, unreadable: true}} RunCredentialsEnded
+ */
+/**
+ * R45's level over the last day; both null when the counts cannot be read.
+ * @typedef {Object} SecurityLevel
+ * @property {"High" | "Raised" | "Ordinary" | null} level
+ * @property {string | null} levelAt
+ */
+/**
+ * R46's count of a role's own codes.
+ * @typedef {Object} RecoveryCodesState
+ * @property {true} ok
+ * @property {boolean} held
+ * @property {number} remaining
+ * @property {string | null} issuedAt
+ */
+/**
+ * R29's state of one keyed service; never its key.
+ * @typedef {Object} KeyedState
+ * @property {string} service
+ * @property {boolean} held
+ * @property {boolean} on
+ * @property {string | null} set_by
+ * @property {string | null} set_at
+ */
 /* R72 (T48, transitional; K3101): `ACCOUNT_CHECKS` as its readers knew it, a frozen view of `ai-accounts`' rows
    (`AI_ACCOUNT_CHECKS`) with this module's own C-29 rows (`checks.mjs`' `ACCOUNT_CHECKS`), answered from here only and
    never from `checks.mjs`, until its readers re-point. Each row is the holding module's own object. */
@@ -54,10 +405,12 @@ export { ACCOUNT_CHECKS_VIEW as ACCOUNT_CHECKS };
    module's users read them from there. */
 export { USE_KINDS };
 /* R27: an ask grant's life, in seconds (it also ends with the member's session). */
+/** @type {number} */
 export const AI_GRANT_TTL_SECONDS = 900;
 /* R28 (K1505 (14); N580, K1603, K1609): the ask's op allow-list, held by the grant's class, each entry the op's name as
    the plane routes it. `answers`' `ASK_SCOPE` (its R1) is held equal to it, both ways, by answers' copy test. Every op
    here is a read; a grant admits no write. `rule` is answers' door to every rule service (its R7). */
+/** @type {ReadonlyArray<string>} */
 export const AI_GRANT_OPS = Object.freeze([
   "calculation", "career", "committedagainstpaid", "dutiesof", "dutyoccurrences", "entity", "entitybyalias",
   "eventsfor", "explore", "frontier", "holderat", "linesof", "meaningrows", "money", "moneyof", "profiles", "relation",
@@ -67,7 +420,9 @@ export const AI_GRANT_OPS = Object.freeze([
 /* R29 (K1449): the keyed outside services the group may hold a key for, by name: CourtListener's lookup. (T36; K1946
    T1) Beside them, each outside security tool `file-safety` adds holds its credentials under its own service,
    `security:<tool_id>` (the tool id 1 to 120 letters, digits, `.`, `_` or `-`). */
+/** @type {ReadonlyArray<string>} */
 export const KEYED_SERVICES = Object.freeze(["courtlistener"]);
+/** @type {string} */
 export const SECURITY_SERVICE_PREFIX = "security:";
 const SECURITY_SERVICE_RE = /^security:[A-Za-z0-9._-]{1,120}$/;
 
@@ -78,58 +433,101 @@ export { SIGN_IN_WINDOW, SIGN_IN_STATED };
    R37) and `plan`'s (agent-worker R53, `optionpropose` with `airuntick` and `airunclose`). A run segment's credential
    holds a non-empty list of these and nothing else; `ai-runs` passes the run's mode's own. A mode deployed later adds
    its writes here in its own entry. */
+/** @type {ReadonlyArray<string>} */
 export const AI_RUN_WRITES = Object.freeze(["airuntick", "suggest", "capturerequest", "airunclose", "optionpropose"]);
 /* R63: a run segment's credential's life, in seconds: under one day (the job's value, six hours, well past any one
    segment's wall-clock bound), never renewed; the next segment mints its own. */
+/** @type {number} */
 export const AI_RUN_CREDENTIAL_TTL_SECONDS = 6 * 3600;
 /* R42 (F15; K1934 (2)): an agent credential's life in whole days, and its default. */
+/** @type {Readonly<{min: number, max: number, default: number}>} */
 export const AI_CREDENTIAL_EXPIRY_DAYS = Object.freeze({ min: 1, max: 365, default: 90 });
 /* R44 (N703; DEC-165, DEC-166; K1934 (2)): the tally's kinds, and how long its counts are kept. */
+/** @type {ReadonlyArray<string>} */
 export const SECURITY_KINDS = Object.freeze(["signin", "credential", "rate", "handover", "through"]);
+/** @type {number} */
 export const SECURITY_DAYS = 90;
 /* R45 (DEC-166 (1)): the map's note, exactly. */
 export const SECURITY_NOTE = word("credentials.country_proof_behind");
 /* R45 (K1881, K1934 (2), (3)): an hour is unusual at `atLeast` or more and more than `times` its usual (more than
    `times` itself when its usual is 0); the usual is the median of the same hour of the day over `usualDays` days. */
+/** @type {Readonly<{atLeast: number, times: number, usualDays: number}>} */
 export const SECURITY_THRESHOLD = Object.freeze({ atLeast: 10, times: 5, usualDays: 28 });
 /* R46 (K1888): how many recovery codes an issue gives. */
+/** @type {number} */
 export const RECOVERY_CODE_COUNT = 10;
 /* R65 (T47; Bob K3061 D3, "as recommended"; K3070): a session's device, `shared` when not said, and its limits in ms.
    A `shared` session ends after `sharedIdle` without activity; an `own` one locks after `ownLock`, ends `ownEndAfterLock`
    after it locked, and ends `ownMax` after its sign-in in any case (BOB's cap, P17). */
+/** @type {ReadonlyArray<string>} */
 export const SESSION_DEVICES = Object.freeze(["own", "shared"]);
+/** @type {Readonly<{sharedIdle: number, ownLock: number, ownEndAfterLock: number, ownMax: number}>} */
 export const SESSION_LIMITS = Object.freeze({ sharedIdle: 15 * 60e3, ownLock: 30 * 60e3, ownEndAfterLock: 12 * 3600e3,
   ownMax: 30 * 24 * 3600e3 });
 /* R65 (fix round 10, cause 24 (a); K5057): `last_active` is kept at this grain, in ms: a foreground read writes it only when the
    stored value is older, so a read is not a write on every request and an idle ending moves by at most one grain. */
+/** @type {number} */
 export const ACTIVITY_GRAIN_MS = 60e3;
 /* R66 (T47; K3061 D3): the window the password asked again opens, in ms (BOB's, P17). */
+/** @type {number} */
 export const REAUTH_WINDOW_MS = 5 * 60e3;
 /* R69 (T47; K3060 D4): an administrator's reset link lives this many days. */
+/** @type {number} */
 export const RESET_LINK_DAYS = 7;
 
 const HOUR_MS = 3600 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
 /* A whole-second instant, the record's `…:00Z` spelling. */
+/** @type {(when?: number) => string} */
 const stampSecond = (when = Date.now()) => new Date(when).toISOString().replace(/\.\d+Z$/, "Z");
+
+/**
+ * The rows one statement reads back from `table`, one of this module's own tables, each as stored: its reader decodes
+ * them (R2). `table` names the table the statement reads.
+ * @carriestable
+ * @param {string} table
+ * @param {SqlStorage} sql
+ * @param {string} query
+ * @param {...(SqlValue | undefined)} bindings
+ * @returns {unknown[]}
+ */
+function storedRows(table, sql, query, ...bindings) { return [...sql.exec(query, ...bindings)]; }
+/**
+ * The first row one statement reads back from `table`, one of this module's own tables, as stored, or null.
+ * @carriestable
+ * @param {string} table
+ * @param {SqlStorage} sql
+ * @param {string} query
+ * @param {...(SqlValue | undefined)} bindings
+ * @returns {unknown}
+ */
+function storedRow(table, sql, query, ...bindings) {
+  const r = [...sql.exec(query, ...bindings)];
+  return r.length ? r[0] ?? null : null;
+}
 
 /* The founder's role and member id (membership's `ROOT_ADMIN`): the credentials role the founder holds. */
 const ROOT = Membership.ROOT_ADMIN;
 
 export class Credentials {
   /* `accounts` is `ai-accounts`' instance on the same storage, made by `credentialsOf` with the seal secret (R72). */
-  constructor({ sql, core = null, membership = null, accounts = null, now = null } = {}) {
+  /** @param {CredentialsParts} parts made by `credentialsOf`, its only caller, which hands every part */
+  constructor({ sql, core, membership, accounts, now = null }) {
+    /** @type {SqlStorage} */
     this.sql = sql;
+    /** @type {RecordCore} */
     this.core = core;
+    /** @type {Membership} */
     this.membership = membership;
+    /** @type {AiAccounts} */
     this.accounts = accounts;
+    /** @type {(() => number) | null} */
     this.now = typeof now === "function" ? now : null;   /* K5148: the clock handed in (`credentialsOf`), else the wall clock */
+    /** @type {StoreEnv | null} */
     this.env = null;   /* K5132: the store's environment, set by `credentialsOps` (`#nowMs`) */
   }
 
-  #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
-  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
 
   /* K5132 (fix round 10, cause 1; R-CLOCK; K5148): the instance clock. The clock this instance was handed (`now`, a
      function of milliseconds) answers first; else the store's environment (`env.BIO_NOW_MS`, handed in by `credentialsOps`);
@@ -166,15 +564,20 @@ export class Credentials {
    * R73 (T48; K3101): one registration with `ai-accounts`' `onAccountCleared` (its R26), so a member's run credentials
    * and standing grants end inside the act that clears her account (`#accountCleared`). */
   start() {
-    const revoked = this.membership.onRevoked("credentials", (notice) => this.#memberRevoked(notice));
+    const revoked = this.membership.onRevoked("credentials",
+      /** @param {{memberId?: unknown, by?: string | null, at?: unknown}} notice */ (notice) => this.#memberRevoked(notice));
     const claimed = this.membership.registerClaimed("credentials", () => this.claimed());
     const password = typeof this.membership.registerPasswordSetter === "function"
-      ? this.membership.registerPasswordSetter(({ role, password } = {}) => this.setPassword({ role, password }))
+      ? this.membership.registerPasswordSetter(
+        /** @param {{role?: string, password?: string}} [asked] */ ({ role, password } = {}) => this.setPassword({ role, password }))
       : null;
-    const cleared = this.accounts.onAccountCleared("credentials", (notice) => this.#accountCleared(notice));
+    const cleared = this.accounts.onAccountCleared("credentials",
+      /** @param {{member?: unknown, account?: unknown, by?: unknown, reference_held?: unknown}} notice */
+      (notice) => this.#accountCleared(notice));
     return { revoked, claimed, password, cleared };
   }
 
+  /** @param {{memberId?: unknown, by?: string | null, at?: unknown}} [notice] */
   #memberRevoked({ memberId, by = null, at = null } = {}) {
     if (typeof memberId !== "string" || memberId === "") return;
     this.sql.exec(`DELETE FROM sessions WHERE role=?`, `member:${memberId}`);
@@ -198,8 +601,9 @@ export class Credentials {
 
   /* R17: true exactly when the founder's credential is held, which R1's claim writes and a re-armed claim replaces.
      Writes nothing and never throws: a store that cannot be read answers not claimed. */
+  /** @returns {boolean} */
   claimed() {
-    try { return !!this.#one(`SELECT role FROM credentials WHERE role=?`, ROOT); }
+    try { return !!storedRow("credentials", this.sql, `SELECT role FROM credentials WHERE role=?`, ROOT); }
     catch { return false; }
   }
 
@@ -207,9 +611,10 @@ export class Credentials {
      it is kept as (milliseconds), or null when none is held or none has recorded one. A read that changes nothing: it
      reads the rows and never `session()`, which would count as activity. Never throws; a store that cannot be read
      answers null, as one that holds no activity does. */
+  /** @returns {string | null} */
   lastActivity() {
     try {
-      const r = this.#one(`SELECT MAX(last_active) AS at FROM sessions`);
+      const r = /** @type {{at: number | null} | null} */ (storedRow("sessions", this.sql, `SELECT MAX(last_active) AS at FROM sessions`));
       const ms = r && r.at !== null && r.at !== undefined ? Number(r.at) : NaN;
       return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
     } catch { return null; }
@@ -218,8 +623,10 @@ export class Credentials {
   /* This module's tables, at every boot, idempotent: (T48; R72) `ai-accounts`' own first (its R32), then the additive
      columns an older store lacks, then every table and index created if absent, then R18's purge exemption declared.
      Run by the host inside its boot. */
+  /** @returns {void} */
   migrate() {
     this.accounts.migrate();
+    /** @param {string} t */
     const cols = (t) => [...this.sql.exec(`PRAGMA table_info(${t})`)].map((r) => r.name);
     this.#tx(() => this.#sessionsAsDigests(cols));
     for (const [table, column, decl] of CREDENTIALS_ADDITIVE_COLUMNS) {
@@ -241,10 +648,12 @@ export class Credentials {
      digests: each live row is copied under its token's digest into the new table and the old table is dropped, and
      every ask grant's session (R27) is re-pointed to the same digest, so every session and grant stays live and no
      token stays stored. A store already carried over, or a new one, has nothing to carry. */
+  /** @param {(table: string) => unknown[]} cols */
   #sessionsAsDigests(cols) {
     const have = cols("sessions");
     if (!have.includes("token") || have.includes("token_sha")) return;
-    const held = this.#rows(`SELECT token, role, expires, created FROM sessions`);
+    const held = /** @type {{token: string, role: string, expires: number, created: string}[]} */ (
+      storedRows("sessions", this.sql, `SELECT token, role, expires, created FROM sessions`));
     this.sql.exec(`ALTER TABLE sessions RENAME TO sessions_held_as_tokens`);
     this.sql.exec(`CREATE TABLE sessions (token_sha TEXT PRIMARY KEY, role TEXT NOT NULL, expires INTEGER NOT NULL,
                    created TEXT NOT NULL)`);
@@ -253,17 +662,24 @@ export class Credentials {
         Credentials.#tokenSha(r.token), r.role, r.expires, r.created);
     this.sql.exec(`DROP TABLE sessions_held_as_tokens`);
     if (cols("ai_grants").includes("session"))
-      for (const g of this.#rows(`SELECT grant_sha, session FROM ai_grants WHERE session <> ''`))
+      for (const g of /** @type {{grant_sha: string, session: string}[]} */ (
+        storedRows("ai_grants", this.sql, `SELECT grant_sha, session FROM ai_grants WHERE session <> ''`)))
         this.sql.exec(`UPDATE ai_grants SET session=? WHERE grant_sha=?`, Credentials.#tokenSha(g.session), g.grant_sha);
   }
 
   /* One act as one transaction, through record-core's `transact` (its R32) when the store offers it. */
+  /**
+   * @template T
+   * @param {() => T} fn
+   * @returns {T}
+   */
   #tx(fn) { return typeof this.core?.transact === "function" ? this.core.transact(fn) : fn(); }
 
   /* R18, R30, through record-core's `declareTable` (its R21): every table declared explicitly with its classes, each
      purge-exempt. A refusal is thrown: a purge that silently cleared a credential would revoke authority as a side
      effect of resetting the corpus, and an export that carried a secret would publish it. (T48; K3101) Its own fourteen
      tables only: the AI accounts' eleven are `ai-accounts`' (its R28). */
+  /** @returns {boolean} */
   declareTables() {
     if (this.#declared) return false;
     const answer = this.core.declareTable("credentials", CREDENTIALS_TABLES.map((t) => ({ ...t })));
@@ -283,6 +699,12 @@ export class Credentials {
 
   static #enc = new TextEncoder();
 
+  /**
+   * @param {string | undefined} password
+   * @param {string} salt
+   * @param {number} iterations
+   * @returns {Promise<string>}
+   */
   static async #derive(password, salt, iterations) {
     const key = await crypto.subtle.importKey(
       "raw", Credentials.#enc.encode(password), "PBKDF2", false, ["deriveBits"]);
@@ -291,17 +713,25 @@ export class Credentials {
     return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
   }
 
+  /** @param {number} [n] @returns {string} */
   static #rand(n = 32) {
     return [...crypto.getRandomValues(new Uint8Array(n))]
       .map((b) => b.toString(16).padStart(2, "0")).join("");
   }
 
   /* R40: a session token's digest, the only form a session is held or found by. */
+  /** @param {unknown} token @returns {string} */
   static #tokenSha(token) { return sha256HexSync(String(token)); }
 
   /* R41 (F12): two values derived from secrets agree, judged in constant time: both sides as SHA-256 digests (64 hex
      characters each, whatever was given), every character compared, the differences gathered, never a comparison that
      stops at the first difference. `digests: true` when both sides are already SHA-256 digests (R47's code). */
+  /**
+   * @param {unknown} a
+   * @param {unknown} b
+   * @param {{digests?: boolean}} [how]
+   * @returns {boolean}
+   */
   static #same(a, b, { digests = false } = {}) {
     const x = digests ? String(a ?? "") : sha256HexSync(String(a ?? ""));
     const y = digests ? String(b ?? "") : sha256HexSync(String(b ?? ""));
@@ -319,6 +749,7 @@ export class Credentials {
      The salt guards nothing and is never stored; a real credential's salt is minted per password by `setPassword`. */
   static #TIMING_SALT = "bio-login-timing-equaliser";
 
+  /** @param {unknown} password @returns {Promise<void>} */
   static async #payLoginCost(password) {
     await Credentials.#derive(String(password ?? ""), Credentials.#TIMING_SALT, 100000);
   }
@@ -329,8 +760,10 @@ export class Credentials {
      password was set): the credentials table is not read here at all, so there is no roster in this answer for a later
      refactor to leak. `consumedAt` stays: it is the instant the INSTANCE was claimed, a fact about this copy of the
      software that names nobody. */
+  /** @param {unknown} [tokenFp] the fingerprint of the bootstrap secret presented @returns {BootstrapState} */
   bootstrapState(tokenFp = null) {
-    const b = this.#one(`SELECT consumed_at, token_fp FROM bootstrap WHERE id=1`);
+    const b = /** @type {{consumed_at: string | null, token_fp: string | null} | null} */ (
+      storedRow("bootstrap", this.sql, `SELECT consumed_at, token_fp FROM bootstrap WHERE id=1`));
     const spent = !!(b && b.consumed_at);
     /* A different bootstrap secret than the one that was spent means the operator has rotated it in the dashboard,
        which is the recovery gesture: re-arm rather than lock them out. (T49; R77, N945) Only a claim that recorded what
@@ -356,9 +789,18 @@ export class Credentials {
      neither password nor handle written; with none given (K3337) the password is set and no handle is held, so R75's
      transition applies; when one is held, `handle` absent or equal to it is accepted and any other is refused by that
      same service, HANDLE_FIXED. The success answers `handle`, the held one or null. */
+  /**
+   * Refusals: SIGN_IN_PAUSED, PASSWORD_TOO_SHORT, ALREADY_CLAIMED, and membership's handle refusals as it gives them.
+   * @param {{password?: unknown, handle?: unknown, tokenFp?: unknown, source?: unknown, country?: unknown}} [asked]
+   */
   async claim({ password, handle = null, tokenFp = null, source = null, country = null } = {}) {
     const gate = await this.#gate({ role: ROOT, source, country, password });
     if (gate.paused) return gate.paused;
+    /**
+     * @template A
+     * @param {A} answer
+     * @returns {A}
+     */
     const refuse = (answer) => { this.#refusedAttempt(gate, country); return answer; };
     if (typeof password !== "string" || password.length < 12)
       return refuse({ ok: false, reason: "PASSWORD_TOO_SHORT", minimum: 12 });
@@ -379,6 +821,7 @@ export class Credentials {
   }
 
   /* R74: the founder's handle as membership holds it (its R144), or null. Never throws. */
+  /** @returns {string | null} */
   #founderHandle() {
     try {
       const h = this.membership.founderHandle();
@@ -390,6 +833,7 @@ export class Credentials {
      answer of membership's `founderHandleSet({handle, by: "admin"})`: the handle recorded, or its refusal (BAD_HANDLE,
      HANDLE_TAKEN with none held; HANDLE_FIXED with a different one held) as it gives it. With none held and none
      given, no handle is held (K3337). */
+  /** @param {unknown} handle */
   #founderHandleChosen(handle) {
     const held = this.#founderHandle();
     if (held !== null && (handle === null || handle === undefined || handle === "" || handle === held))
@@ -400,6 +844,10 @@ export class Credentials {
 
   /* R3: a salted, derived hash for `role`, replacing any earlier one; never the password. An in-plane call reached
      by no route: `enroll`'s setter (R20) and `recover` (R47). A member's own change is `passwordChange`, below. */
+  /**
+   * @param {{role?: string | undefined, password?: string | undefined, iterations?: number}} [asked]
+   * @returns {Promise<{ok: true, role: string | undefined}>}
+   */
   async setPassword({ role, password, iterations = 100000 } = {}) {
     this.#storePassword(role, await Credentials.#hashFor(password, iterations));
     return { ok: true, role };
@@ -415,6 +863,12 @@ export class Credentials {
      success, in one act, the password is set as `setPassword` sets it and every OTHER session of the role ends with
      the ask grants minted under it (R39); the presenting session stays. Neither password is logged, stored or
      answered. */
+  /**
+   * Refusals, in order: MACHINE_CANNOT_SET_PASSWORD, NOT_SIGNED_IN, SESSION_LOCKED, SIGN_IN_PAUSED, PASSWORD_TOO_SHORT,
+   * CURRENT_PASSWORD_WRONG.
+   * @param {{current?: unknown, password?: unknown, by?: string | null, session?: unknown, source?: unknown,
+   *   country?: unknown}} [asked]
+   */
   async passwordChange({ current = null, password = null, by = null, session = null, source = null, country = null } = {}) {
     /* DEC-49 REGION is-password-change-own */
     if (by === null || by === undefined || by === "" || isMachineIdentity(by)) {
@@ -449,8 +903,8 @@ export class Credentials {
       if (!live || live.role !== role) return null;
       this.#storePassword(role, hashed);
       const now = this.#nowMs();
-      const others = this.#rows(`SELECT token_sha, expires FROM sessions WHERE role=? AND token_sha<>?`, role,
-        live.token_sha);
+      const others = /** @type {{token_sha: string, expires: number}[]} */ (
+        storedRows("sessions", this.sql, `SELECT token_sha, expires FROM sessions WHERE role=? AND token_sha<>?`, role, live.token_sha));
       this.#endSessions(others.map((r) => r.token_sha));
       return { ok: true, role, ended: others.filter((r) => r.expires >= now).length };
     });
@@ -459,11 +913,20 @@ export class Credentials {
 
   /* R3's two halves: the derivation (asynchronous), and the write (synchronous, so R47 can make it inside one act with
      the code it spends). */
+  /**
+   * @param {string | undefined} password
+   * @param {number} [iterations]
+   * @returns {Promise<{salt: string, iterations: number, hash: string}>}
+   */
   static async #hashFor(password, iterations = 100000) {
     const salt = Credentials.#rand(16);
     return { salt, iterations, hash: await Credentials.#derive(password, salt, iterations) };
   }
 
+  /**
+   * @param {string | undefined} role
+   * @param {{salt: string, iterations: number, hash: string}} hashed
+   */
   #storePassword(role, { salt, hash, iterations }) {
     this.sql.exec(
       `INSERT INTO credentials (role, salt, hash, iterations, updated) VALUES (?,?,?,?,?)
@@ -499,6 +962,11 @@ export class Credentials {
      role no credential is held under, the same refusal at the same cost; `role` is no longer read. (R65) `device`, `own` or `shared` (anything else,
      or none, `shared`), is recorded on the session; an `own` session ends `ownMax` after its sign-in at most, a `shared`
      one `ttlSeconds` after (12 hours unless said), each sooner when idle (`#stateOf`). */
+  /**
+   * Refusals: SIGN_IN_PAUSED, SIGN_IN_REFUSED (one answer for every arm).
+   * @param {{handle?: unknown, password?: unknown, ttlSeconds?: number, device?: unknown, source?: unknown,
+   *   country?: unknown}} [asked]
+   */
   async login({ handle = null, password, ttlSeconds = 43200, device = "shared", source = null,
                 country = null } = {}) {
     const role = this.#roleByHandle(handle);
@@ -530,6 +998,7 @@ export class Credentials {
      chooses once; BOB's detail, N1072). Every other handle, an empty one and none included, names `handle:<as typed>`,
      a role under which no credential is ever held and under which R38 counts the attempt, so that arm costs and answers
      as every other refusal and attempts on `admin` never pause the founder's own handle. */
+  /** @param {unknown} handle @returns {string} */
   #roleByHandle(handle) {
     const typed = typeof handle === "string" ? handle : "";
     const founder = this.#founderHandle();
@@ -543,8 +1012,14 @@ export class Credentials {
 
   /* R4, R41: whether `password` derives the hash stored for `role`, at one derivation's cost whether or not a
      credential is held. */
+  /**
+   * @param {string} role
+   * @param {unknown} password
+   * @returns {Promise<boolean>}
+   */
   async #passwordMatches(role, password) {
-    const c = this.#one(`SELECT salt, hash, iterations FROM credentials WHERE role=?`, role);
+    const c = /** @type {{salt: string, hash: string, iterations: number} | null} */ (
+      storedRow("credentials", this.sql, `SELECT salt, hash, iterations FROM credentials WHERE role=?`, role));
     if (!c) { await Credentials.#payLoginCost(password); return false; }
     return Credentials.#same(await Credentials.#derive(String(password ?? ""), c.salt, c.iterations), c.hash);
   }
@@ -553,6 +1028,11 @@ export class Credentials {
      for an `own` one idle `ownLock` or more, until `ownEndAfterLock` after; else `live`. Idle is counted from its last
      activity; a row with none recorded (written before the column, or outside this module) is counted active now, as
      `migrate` counts it from the boot, and its first read records it. */
+  /**
+   * @param {SessionTimes} s
+   * @param {number} now
+   * @returns {SessionState}
+   */
   static #stateOf(s, now) {
     const last = s.last_active !== null && s.last_active !== undefined && Number.isFinite(Number(s.last_active))
       ? Number(s.last_active) : now;
@@ -570,12 +1050,16 @@ export class Credentials {
      holding no capability (it serves only `unlock` and sign-out, and a gate that missed the flag grants nothing); a
      request not marked `background` is activity, counted only while the session is not locked. (R66) `reauthUntil`
      is the end of the password's re-ask window while it is open, else null. */
+  /**
+   * @param {unknown} token
+   * @param {{background?: boolean}} [how]
+   */
   session(token, { background = false } = {}) {
     if (typeof token !== "string" || token === "") return null;
     this.#settleSoon();
     const sha = Credentials.#tokenSha(token);
-    const s = this.#one(`SELECT role, expires, created, device, last_active, reauth_until FROM sessions WHERE token_sha=?`,
-      sha);
+    const s = /** @type {SessionRead | null} */ (
+      storedRow("sessions", this.sql, `SELECT role, expires, created, device, last_active, reauth_until FROM sessions WHERE token_sha=?`, sha));
     if (!s) return null;
     const now = this.#nowMs();
     const state = Credentials.#stateOf(s, now);
@@ -594,10 +1078,16 @@ export class Credentials {
 
   /* R39 (F14): the session a token names, while it is live, as its stored row with its `state` (R65); null for an
      unknown, expired or ended one, and for a locked one unless `locked` admits it (sign-out and `unlock`). */
+  /**
+   * @param {unknown} token
+   * @param {{locked?: boolean}} [how]
+   * @returns {LiveSession | null}
+   */
   #liveSession(token, { locked = false } = {}) {
     if (typeof token !== "string" || token === "") return null;
-    const s = this.#one(`SELECT token_sha, role, expires, created, device, last_active, reauth_until FROM sessions
-                         WHERE token_sha=?`, Credentials.#tokenSha(token));
+    const s = /** @type {SessionRow | null} */ (
+      storedRow("sessions", this.sql, `SELECT token_sha, role, expires, created, device, last_active, reauth_until FROM sessions
+                         WHERE token_sha=?`, Credentials.#tokenSha(token)));
     if (!s) return null;
     const state = Credentials.#stateOf(s, this.#nowMs());
     return state === "live" || (state === "locked" && locked) ? { ...s, state } : null;
@@ -607,13 +1097,17 @@ export class Credentials {
      `unlock` and sign-out. An in-plane answer `admission` relays (its T47-77), and this module's own acts answer. */
   static sessionLockedRefusal() {
     /* DEC-49 REGION is-session-unlocked */
-    return Credentials.#row(ACCOUNT_CHECKS, "SESSION_LOCKED", localize("credentials.index.this_session_is_locked", "this session is locked after a while without use: only unlocking it with the password, or signing out, is served. Nothing was changed."));
+    return Credentials.#row(ACCOUNT_CHECKS.SESSION_LOCKED, "SESSION_LOCKED", localize("credentials.index.this_session_is_locked", "this session is locked after a while without use: only unlocking it with the password, or signing out, is served. Nothing was changed."));
     /* END DEC-49 REGION is-session-unlocked */
   }
 
   /* R65 `unlock` and R66 `reauth`: the password of the session's own role asked again, under R38's window and compared
      as R41 states; a wrong one is SIGN_IN_REFUSED, leaving the session as it was. On success, in one act, the lock is
      cleared (activity now) and, for `reauth`, the re-ask window opens for REAUTH_WINDOW_MS. */
+  /**
+   * @param {{token: unknown, password: unknown, source: unknown, country: unknown}} asked
+   * @param {boolean} reauth
+   */
   async #passwordAgain({ token, password, source, country }, reauth) {
     const s = this.#liveSession(token, { locked: true });
     if (!s) return Credentials.#notSignedIn();
@@ -624,23 +1118,34 @@ export class Credentials {
       return Credentials.#refused();
     }
     const now = this.#nowMs();
-    const done = this.#tx(() => {
+    /** @type {() => ({ok: true, role: string, locked: false, reauthUntil: number} | {ok: true, role: string, locked: false} | null)} */
+    const unlockAct = () => {
       if (!this.#liveSession(token, { locked: true })) return null;
       this.sql.exec(`UPDATE sessions SET last_active=?${reauth ? ", reauth_until=?" : ""} WHERE token_sha=?`, now,
         ...(reauth ? [now + REAUTH_WINDOW_MS] : []), s.token_sha);
-      return { ok: true, role: s.role, locked: false, ...(reauth ? { reauthUntil: now + REAUTH_WINDOW_MS } : {}) };
-    });
+      return reauth ? { ok: true, role: s.role, locked: false, reauthUntil: now + REAUTH_WINDOW_MS }
+        : { ok: true, role: s.role, locked: false };
+    };
+    const done = this.#tx(unlockAct);
     if (!done) return Credentials.#notSignedIn();
     this.#succeeded(gate);
     return done;
   }
 
   /* R65: clears a locked session's lock with its password (`op=unlock`, the session the door authenticated). */
+  /**
+   * Refusals: NOT_SIGNED_IN, SIGN_IN_PAUSED, SIGN_IN_REFUSED.
+   * @param {{token?: unknown, password?: unknown, source?: unknown, country?: unknown}} [asked]
+   */
   unlock({ token = null, password = null, source = null, country = null } = {}) {
     return this.#passwordAgain({ token, password, source, country }, false);
   }
 
   /* R66: opens the password's re-ask window on the session (`op=reauth`); a locked session is unlocked by it too. */
+  /**
+   * Refusals: NOT_SIGNED_IN, SIGN_IN_PAUSED, SIGN_IN_REFUSED.
+   * @param {{token?: unknown, password?: unknown, source?: unknown, country?: unknown}} [asked]
+   */
   reauth({ token = null, password = null, source = null, country = null } = {}) {
     return this.#passwordAgain({ token, password, source, country }, true);
   }
@@ -649,13 +1154,17 @@ export class Credentials {
      serving each weighty act (signing or publishing a case, changing administrators, connecting Claude) relays: null
      while the session `token` names is live, unlocked and inside its re-ask window, else the refusal. Writes nothing;
      never throws. */
+  /**
+   * Null while the re-ask window is open, else the refusal REAUTH_DUE.
+   * @param {{token?: unknown}} [asked]
+   */
   reauthDue({ token = null } = {}) {
     try {
       const s = this.#liveSession(token);
       if (s && Number(s.reauth_until) > this.#nowMs()) return null;
     } catch { /* due */ }
     /* DEC-49 REGION is-reauth-window */
-    return Credentials.#row(ACCOUNT_CHECKS, "REAUTH_DUE", localize("credentials.index.this_act_asks_for", "this act asks for the password again, and it was not given in the last {minutes} minutes. Nothing was changed.", { minutes: String(REAUTH_WINDOW_MS / 60e3) }));
+    return Credentials.#row(ACCOUNT_CHECKS.REAUTH_DUE, "REAUTH_DUE", localize("credentials.index.this_act_asks_for", "this act asks for the password again, and it was not given in the last {minutes} minutes. Nothing was changed.", { minutes: String(REAUTH_WINDOW_MS / 60e3) }));
     /* END DEC-49 REGION is-reauth-window */
   }
 
@@ -669,6 +1178,7 @@ export class Credentials {
 
   /* R39: the sessions named end, with every ask grant minted under them (R27); a standing question's grant has no
      session and is not touched (R32). Inside one act. */
+  /** @param {string[]} shas */
   #endSessions(shas) {
     for (const sha of shas) {
       this.sql.exec(`DELETE FROM ai_grants WHERE session=? AND (kind IS NULL OR kind='ask')`, sha);
@@ -677,6 +1187,10 @@ export class Credentials {
   }
 
   /* R39: ends the session `token` names. */
+  /**
+   * Refusal: NOT_SIGNED_IN.
+   * @param {{token?: unknown}} [asked]
+   */
   signOut({ token = null } = {}) {
     const s = this.#liveSession(token, { locked: true });
     if (!s) return Credentials.#notSignedIn();
@@ -686,11 +1200,16 @@ export class Credentials {
 
   /* R39: ends every session held under the role of the session `token` names, that one included; `ended` counts the
      live ones. Another role's sessions are not touched. */
+  /**
+   * Refusal: NOT_SIGNED_IN.
+   * @param {{token?: unknown}} [asked]
+   */
   signOutEverywhere({ token = null } = {}) {
     const s = this.#liveSession(token, { locked: true });
     if (!s) return Credentials.#notSignedIn();
     const now = this.#nowMs();
-    const all = this.#rows(`SELECT token_sha, expires FROM sessions WHERE role=?`, s.role);
+    const all = /** @type {{token_sha: string, expires: number}[]} */ (
+      storedRows("sessions", this.sql, `SELECT token_sha, expires FROM sessions WHERE role=?`, s.role));
     this.#tx(() => this.#endSessions(all.map((r) => r.token_sha)));
     return { ok: true, ended: all.filter((r) => r.expires >= now).length };
   }
@@ -706,34 +1225,45 @@ export class Credentials {
    * of it names an address or a role; a call with no source counts under one shared source of its own. */
 
   /* R38, R44: this module's key, 256 random bits made once and kept in `security_key`, answered by no op. */
+  /** @returns {string} */
   #securityKeyHex() {
-    let r = this.#one(`SELECT key_hex FROM security_key WHERE id=1`);
+    let r = /** @type {{key_hex: string} | null} */ (storedRow("security_key", this.sql, `SELECT key_hex FROM security_key WHERE id=1`));
     if (!r) {
       this.sql.exec(`INSERT OR IGNORE INTO security_key (id, key_hex, created) VALUES (1, ?, ?)`, Credentials.#rand(32),
         stampSecond(this.#nowMs()));
-      r = this.#one(`SELECT key_hex FROM security_key WHERE id=1`);
+      /* the row is there: written just above, or already held */
+      r = /** @type {{key_hex: string}} */ (storedRow("security_key", this.sql, `SELECT key_hex FROM security_key WHERE id=1`));
     }
     return r.key_hex;
   }
 
   /* HMAC-SHA-256 under that key, as hex. */
+  /** @param {string} text @returns {Promise<string>} */
   async #keyed(text) {
     const hex = this.#securityKeyHex();
     if (this.#hmac?.hex !== hex) {
-      const raw = Uint8Array.from(hex.match(/../g), (h) => parseInt(h, 16));
+      const raw = Uint8Array.from(hex.match(/../g) ?? [], (h) => parseInt(h, 16));
       this.#hmac = { hex, key: await crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]) };
     }
     const mac = await crypto.subtle.sign("HMAC", this.#hmac.key, Credentials.#enc.encode(text));
     return [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
   }
+  /** @type {{hex: string, key: CryptoKey} | null} */
   #hmac = null;
 
   /* R38's estimate for one bucket at `now`: `prev × (1 − elapsed/W) + cur`. */
+  /**
+   * @param {string} kind
+   * @param {string} key
+   * @param {number} now
+   * @returns {number}
+   */
   #estimate(kind, key, now) {
     const W = SIGN_IN_WINDOW.windowMs;
     const win = Math.floor(now / W);
-    const at = (w) => Number(this.#one(`SELECT count FROM signin_window WHERE kind=? AND key=? AND win=?`, kind, key, w)
-      ?.count ?? 0);
+    /** @param {number} w */
+    const at = (w) => Number(/** @type {{count: number} | null} */ (
+      storedRow("signin_window", this.sql, `SELECT count FROM signin_window WHERE kind=? AND key=? AND win=?`, kind, key, w))?.count ?? 0);
     return at(win - 1) * (1 - (now - win * W) / W) + at(win);
   }
 
@@ -748,6 +1278,7 @@ export class Credentials {
 
   /* R38: asked first by `claim` (role `admin`), `login` and `recover`, and by `passwordChange` after its session. Answers `{paused}`, the pause after its cost and
      its count (R44's `rate`), or the gate's keys for the attempt's counts. */
+  /** @param {{role: unknown, source: unknown, country: unknown, password: unknown}} attempt */
   async #gate({ role, source, country, password }) {
     const roleKey = await this.#keyed(`role\u0000${String(role ?? "")}`);
     const sourceKey = typeof source === "string" && source !== "" ? await this.#keyed(`source\u0000${source}`) : "none";
@@ -763,6 +1294,10 @@ export class Credentials {
 
   /* R38, R44: a refused attempt counts toward both windows and is R44's `signin`, in one act; a count that cannot be
      written is dropped and never changes the answer. */
+  /**
+   * @param {{roleKey: string, sourceKey: string}} keys
+   * @param {unknown} country
+   */
   #refusedAttempt({ roleKey, sourceKey }, country) {
     try {
       this.#tx(() => {
@@ -780,12 +1315,13 @@ export class Credentials {
 
   /* R44: a sign-in or recovery that succeeded: a `through` when its role was paused in the hour before it; and the
      role's waiting places are dropped, so the counts they held are never placed (DEC-166). */
+  /** @param {{roleKey: string}} keys */
   #succeeded({ roleKey }) {
     try {
       this.#tx(() => {
         const now = this.#nowMs();
         this.#settle(now);
-        if (this.#one(`SELECT seq FROM security_pending WHERE role=? AND kind='rate' AND at > ? LIMIT 1`, roleKey,
+        if (storedRow("security_pending", this.sql, `SELECT seq FROM security_pending WHERE role=? AND kind='rate' AND at > ? LIMIT 1`, roleKey,
                       now - HOUR_MS))
           this.#bump("through", Math.floor(now / HOUR_MS), "");
         this.sql.exec(`DELETE FROM security_pending WHERE role=?`, roleKey);
@@ -795,11 +1331,13 @@ export class Credentials {
 
   /* R46, R69 (T47; K3069, C5): whether `id` holds as an active member: an active member of the roster, or the
      founder (`admin`) once the instance is claimed (R17), who holds no member row. */
+  /** @param {string} id @returns {boolean} */
   #holderActive(id) {
     return id === ROOT ? this.claimed() : this.#memberFacts(id)?.status === "active";
   }
 
   /* membership R68: a member's standing, or null. Never throws here: an unreadable answer is no member. */
+  /** @param {unknown} memberId */
   #memberFacts(memberId) {
     if (typeof memberId !== "string" || memberId === "") return null;
     try { return this.membership.memberFacts(memberId) || null; } catch { return null; }
@@ -815,6 +1353,7 @@ export class Credentials {
    *     record names the credential;
    *   - absent, a route with no plane in front of it: nothing is attributed, and the row records `not recorded`.
    * Answers null when the act may proceed. */
+  /** @param {unknown} by @param {string} act */
   #custodialBar(by, act) {
     if (by === null || by === undefined || by === "") return null;
     if (String(by).startsWith(MACHINE_CLASS_PREFIX)) return null;
@@ -823,10 +1362,12 @@ export class Credentials {
   }
 
   /* REC-159: the stored actor, or the stated absence of one. */
+  /** @param {unknown} v @returns {string} */
   static #statusBy(v) { return typeof v === "string" && v !== "" ? v : "not recorded"; }
 
   /* R21: the instant an act changes a key's status, in `added`'s spelling (ISO 8601 with milliseconds): the act's own
      time when its caller states one (membership's revocation notice, R16), else now. */
+  /** @param {unknown} [at] @returns {string} */
   #instant(at = null) { return typeof at === "string" && at !== "" ? at : new Date(this.#nowMs()).toISOString(); }
 
   /* R8, R11, R19 (D-158) — ONE PREDICATE, AND IT IS WHAT KEEPS THE ROSTER AND THE GATE FROM DISAGREEING. A key attests
@@ -835,6 +1376,7 @@ export class Credentials {
    * two copies of the rule and a third reader that never asked it is what once let `op=signerlist` report `active` for
    * a key the gate answered `SIG_UNKNOWN_KEY`. The member's status is membership's fact (its R68), never a join on
    * its table. */
+  /** @param {unknown} keyStatus @param {unknown} memberStatus @returns {boolean} */
   static #attests(keyStatus, memberStatus) { return keyStatus === "active" && memberStatus === "active"; }
 
   /* D-158 — THE WRITE HALF: a key is registered only to a member who can attest, so the roster tells the truth and the
@@ -842,11 +1384,17 @@ export class Credentials {
    * person has taken up). TWO CODES, because there are two facts: a member with no handle has never enrolled; one with
    * a handle whose status is not `active` is not standing. The answer carries the stored status and the enrolment fact
    * beside the code. Answers null when the member may attest. */
+  /** @param {unknown} memberId */
   #signerMemberBar(memberId) {
     const m = this.#memberFacts(memberId);
     if (!m) return noSuchMember(memberId);   /* membership R121 (N793; K231): the one site that mints NO_SUCH_MEMBER */
     if (m.status === "active") return null;
     const enrolled = typeof m.handle === "string" && m.handle !== "";
+    /**
+     * @template D
+     * @param {"SIGNER_MEMBER_NOT_ENROLLED" | "SIGNER_MEMBER_NOT_ACTIVE"} code
+     * @param {D} detail
+     */
     const refusal = (code, detail) => {
       const row = SIGNER_ENROLMENT_CHECKS[code];
       return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail,
@@ -864,22 +1412,29 @@ export class Credentials {
   /* The shape R6 and R9 both take: the base64 field of an ssh-ed25519 public key (the OpenSSH wire bytes, which an
      Ed25519 WebCrypto key exports to as well; `sshsig.mjs` verifies either). One predicate, so the two doors cannot
      disagree about what a key is. */
+  /** @param {unknown} keyB64 @returns {boolean} */
   static #keyShaped(keyB64) { return typeof keyB64 === "string" && /^AAAA[A-Za-z0-9+/=]+$/.test(keyB64); }
 
   /* R6: an administrator registers a key for a member. Registering a known key rebinds it and makes it `active`, never
      a second row; `origin` 'admin' and `registered_by` the stamped actor (NULL reads `not recorded`). R21: a new key's
      `status_at` is its registration's instant; a known key's changes only when it was revoked and is re-activated. */
+  /**
+   * Refusals: membership's NOT_AN_ADMIN, BAD_KEY, membership's NO_SUCH_MEMBER, SIGNER_MEMBER_NOT_ENROLLED,
+   * SIGNER_MEMBER_NOT_ACTIVE.
+   * @param {{keyB64?: unknown, memberId?: unknown, comment?: SqlValue, by?: string | null}} [asked]
+   */
   signerAdd({ keyB64, memberId, comment, by = null } = {}) {
     const barCust = this.#custodialBar(by, "registering a signing key");
     if (barCust) return barCust;
     const row = CREDENTIALS_CHECKS.BAD_KEY;
     /* DEC-49 REGION is-signer-key-shape */
-    if (!Credentials.#keyShaped(keyB64))
+    if (typeof keyB64 !== "string" || !Credentials.#keyShaped(keyB64))
       return { ok: false, reason: "BAD_KEY", code: "BAD_KEY", check: row.check, translation: row.translation,
                detail: localize("credentials.index.expected_the_base64_field", "expected the base64 field of an ssh-ed25519 public key") };
     /* END DEC-49 REGION is-signer-key-shape */
     const barAdd = this.#signerMemberBar(memberId);
     if (barAdd) return barAdd;
+    if (typeof memberId !== "string") return noSuchMember(memberId);   /* never: the bar answered it, a member being a string */
     const now = this.#instant();
     this.sql.exec(
       `INSERT INTO signers (key_b64,member_id,comment,status,added,status_by,origin,registered_by,status_at)
@@ -906,19 +1461,33 @@ export class Credentials {
    * never rebound, and the refusal names no one. A key `by` already holds and that is active answers `existed: true`,
    * unchanged; one `by` holds that was revoked is refused and stays revoked (K535): only an administrator re-activates
    * a key (R7). */
+  /**
+   * Refusals, in order: MACHINE_CANNOT_REGISTER_KEY, BAD_KEY, R6's member bar, SIGNER_KEY_HELD_BY_ANOTHER,
+   * SIGNER_KEY_REVOKED.
+   * @param {{keyB64?: unknown, comment?: SqlValue, by?: string | null}} [asked]
+   */
   signerRegisterOwn({ keyB64, comment = null, by = null } = {}) {
     if (by === null || by === undefined || by === "" || isMachineIdentity(by)) return Credentials.#machineCannotRegister(by, "register");
-    if (!Credentials.#keyShaped(keyB64)) return this.signerAdd({ keyB64 });   /* R6's BAD_KEY, from its one site */
+    if (typeof keyB64 !== "string" || !Credentials.#keyShaped(keyB64)) return this.signerAdd({ keyB64 });   /* R6's BAD_KEY, from its one site */
     /* C51 (fix round 3; K4356): the answer of a registration carries `timings: {total_ms, stages}`, the whole milliseconds
        each stage that ran took: `standing` (the member's bar), `lookup` (whether the key is held), `write` (the new row,
        absent when the key is already the member's) and `notify` (membership's list of administrators). The arm makes no
        more than five store calls, whatever the size of the team or of the roster. */
     const t0 = performance.now();
+    /** @type {{[stage: string]: number}} */
     const stages = {};
+    /**
+     * @template T
+     * @param {"standing" | "lookup" | "write" | "notify"} stage
+     * @param {() => T} fn
+     * @returns {T}
+     */
     const timed = (stage, fn) => { const t = performance.now(); try { return fn(); } finally { stages[stage] = Math.floor(performance.now() - t); } };
     const bar = timed("standing", () => this.#signerMemberBar(by));
     if (bar) return bar;
-    const held = timed("lookup", () => this.#one(`SELECT member_id, status, origin, registered_by FROM signers WHERE key_b64=?`, keyB64));
+    const held = timed("lookup", () => /** @type {{member_id: string, status: string, origin: string | null,
+      registered_by: string | null} | null} */ (
+      storedRow("signers", this.sql, `SELECT member_id, status, origin, registered_by FROM signers WHERE key_b64=?`, keyB64)));
     /* DEC-49 REGION is-signer-key-held */
     if (held && held.member_id !== by) {
       const row = CREDENTIALS_CHECKS.SIGNER_KEY_HELD_BY_ANOTHER;
@@ -953,6 +1522,7 @@ export class Credentials {
 
   /* R9, R83: MACHINE_CANNOT_REGISTER_KEY (C-96.17), minted here alone (K231): a machine credential, the operator's bearer
      or an unstamped call has no member behind it, whether it registers a key (R9) or says it knows about one (R83). */
+  /** @param {unknown} by @param {"register" | "know"} act */
   static #machineCannotRegister(by, act) {
     /* DEC-49 REGION is-machine-register-key */
     const row = CREDENTIALS_CHECKS.MACHINE_CANNOT_REGISTER_KEY;
@@ -972,13 +1542,19 @@ export class Credentials {
      shape (R6's BAD_KEY, from its one site); a key not held (R7's NO_SUCH_KEY, the absent-key answer); a key not
      self-registered or not active (SIGNER_NOT_SELF_ACTIVE, C-96.55). A key already known answers `already: true` with the
      first knower and instant, writing nothing. `viewer` is the control plane's stamp, never read from the body. */
+  /**
+   * Refusals, in order: MACHINE_CANNOT_REGISTER_KEY, membership's NOT_AN_ADMIN, BAD_KEY, NO_SUCH_KEY,
+   * SIGNER_NOT_SELF_ACTIVE.
+   * @param {{keyB64?: unknown, viewer?: string | null}} [asked]
+   */
   signerKnown({ keyB64, viewer = null } = {}) {
     if (viewer === null || viewer === undefined || viewer === "" || isMachineIdentity(viewer))
       return Credentials.#machineCannotRegister(viewer, "know");
     const bar = this.#adminBar(viewer, localize("credentials.index.saying_you_know_about_a_key", "saying you know about a member's signing key"));
     if (bar) return bar;
-    if (!Credentials.#keyShaped(keyB64)) return this.signerAdd({ keyB64 });   /* R6's BAD_KEY, from its one site */
-    const row = this.#one(`SELECT status, origin, known_by, known_at FROM signers WHERE key_b64=?`, keyB64);
+    if (typeof keyB64 !== "string" || !Credentials.#keyShaped(keyB64)) return this.signerAdd({ keyB64 });   /* R6's BAD_KEY, from its one site */
+    const row = /** @type {{status: string, origin: string | null, known_by: string | null, known_at: string | null} | null} */ (
+      storedRow("signers", this.sql, `SELECT status, origin, known_by, known_at FROM signers WHERE key_b64=?`, keyB64));
     if (!row) return { ok: false, reason: "NO_SUCH_KEY" };
     /* DEC-49 REGION is-signer-self-active */
     if (row.origin !== "self" || row.status !== "active") {
@@ -998,10 +1574,16 @@ export class Credentials {
   /* R10: a member revokes their own key, never refused for a key they hold, whatever its state or theirs (revoking
      narrows a claim, D-158). A key they do not hold answers NO_SUCH_KEY exactly as `signerSet` answers a key no one
      holds, so the answer never says whether a key is registered to somebody else. */
+  /**
+   * Refusal: NO_SUCH_KEY, for a key `by` does not hold.
+   * @param {{keyB64?: unknown, by?: unknown}} [asked]
+   */
   signerRevokeOwn({ keyB64, by = null } = {}) {
     const row = typeof keyB64 === "string" && typeof by === "string" && by !== ""
-      ? this.#one(`SELECT status FROM signers WHERE key_b64=? AND member_id=?`, keyB64, by) : null;
-    if (!row) return { ok: false, reason: "NO_SUCH_KEY" };
+      ? /** @type {{status: string} | null} */ (storedRow("signers", this.sql, `SELECT status FROM signers WHERE key_b64=? AND member_id=?`, keyB64, by))
+      : null;
+    /* a row is found only for a string key */
+    if (!row || typeof keyB64 !== "string" || typeof by !== "string") return { ok: false, reason: "NO_SUCH_KEY" };
     const already = row.status === "revoked";
     if (!already)   /* R21: a real change, so status_at moves; revoking twice leaves it */
       this.sql.exec(`UPDATE signers SET status='revoked', status_by=?, status_at=? WHERE key_b64=?`,
@@ -1015,14 +1597,17 @@ export class Credentials {
    * dropped, and `attests_why` names a stored fact in every branch; its last branch, `undetermined`, is unreachable
    * while the predicate is what it is, and kept so a derived reason never quietly guesses. */
   signerList() {
-    const facts = new Map();
+    const facts = new Map(/** @type {Array<[string, unknown]>} */ ([]));
+    /** @param {string} id */
     const statusOf = (id) => {
       if (!facts.has(id)) facts.set(id, this.#memberFacts(id)?.status ?? null);
       return facts.get(id);
     };
-    return { signers: this.#rows(
+    return { signers: /** @type {{key_b64: string, member_id: string, comment: string | null, status: string, added: string,
+        status_by: string | null, origin: string | null, registered_by: string | null, status_at: string | null,
+        known_by: string | null, known_at: string | null}[]} */ (storedRows("signers", this.sql, 
       `SELECT key_b64, member_id, comment, status, added, status_by, origin, registered_by, status_at, known_by, known_at
-         FROM signers ORDER BY added, key_b64`).map((r) => {
+         FROM signers ORDER BY added, key_b64`)).map((r) => {
         const memberStatus = statusOf(r.member_id);
         const attests = Credentials.#attests(r.status, memberStatus);
         return {
@@ -1050,11 +1635,16 @@ export class Credentials {
   /* R7: an administrator sets a key's status. Only ACTIVATION is barred as R6 bars the owning member, because
      membership's revocation revokes the member's keys (R16) and this would otherwise undo it one call later; revoking
      narrows a claim and is never refused. R21: `status_at` moves only when the status set differs from the key's. */
+  /**
+   * Refusals: membership's NOT_AN_ADMIN, BAD_STATUS, NO_SUCH_KEY, and for an activation R6's member bar.
+   * @param {{keyB64?: string | null, status?: unknown, by?: string | null}} [asked]
+   */
   signerSet({ keyB64, status, by = null } = {}) {
     const barCust = this.#custodialBar(by, "setting a signing key's status");
     if (barCust) return barCust;
-    if (!["active", "revoked"].includes(status)) return { ok: false, reason: "BAD_STATUS" };
-    const row = this.#one(`SELECT key_b64, member_id FROM signers WHERE key_b64=?`, keyB64);
+    if (typeof status !== "string" || !["active", "revoked"].includes(status)) return { ok: false, reason: "BAD_STATUS" };
+    const row = /** @type {{key_b64: string, member_id: string} | null} */ (
+      storedRow("signers", this.sql, `SELECT key_b64, member_id FROM signers WHERE key_b64=?`, keyB64));
     if (!row) return { ok: false, reason: "NO_SUCH_KEY" };
     if (status === "active") {
       const barSet = this.#signerMemberBar(row.member_id);
@@ -1068,13 +1658,16 @@ export class Credentials {
 
   /* R11: the signer keys that attest, by R8's one predicate: the set the ratification gate accepts, for every reader
      that splices it (`signerList`, the gate's facts, a case's document facts). */
+  /** @returns {AttestingKey[]} */
   attestingKeys() {
-    const facts = new Map();
+    const facts = new Map(/** @type {Array<[string, unknown]>} */ ([]));
+    /** @param {string} id */
     const statusOf = (id) => {
       if (!facts.has(id)) facts.set(id, this.#memberFacts(id)?.status ?? null);
       return facts.get(id);
     };
-    return this.#rows(`SELECT key_b64, member_id, status FROM signers ORDER BY added, key_b64`)
+    return /** @type {{key_b64: string, member_id: string, status: string}[]} */ (
+      storedRows("signers", this.sql, `SELECT key_b64, member_id, status FROM signers ORDER BY added, key_b64`))
       .filter((r) => Credentials.#attests(r.status, statusOf(r.member_id)))
       .map((r) => ({ key_b64: r.key_b64, member_id: r.member_id }));
   }
@@ -1090,9 +1683,25 @@ export class Credentials {
   /* R12–R14: a MEMBER act (D-199 (3)), and the record says who, when, for whom and what for (D-199 (4)). `writes` and
      `confinedTo` arrive already judged at the mint edge (the control plane's ops table and namespaces are the only
      things that know); what this method judges is what the RECORD must say. */
+  /**
+   * Refusals, in order: AI_CREDENTIAL_MINT_NOT_A_MEMBER, AI_CREDENTIAL_PRINCIPAL_NOT_THE_MINTER, membership's
+   * NOT_AN_ADMIN, AI_CREDENTIAL_PRINCIPAL_UNSTATED, AI_CREDENTIAL_IDENTITY_TAKEN, AI_CREDENTIAL_BAD_EXPIRY,
+   * AI_CREDENTIAL_NO_SECRET.
+   * @param {{who?: string | null, tokenId?: unknown, secretSha?: unknown, principalKind?: unknown,
+   *   principalMember?: unknown, taskScope?: unknown, writes?: ListOrNot, note?: unknown, confinedTo?: unknown,
+   *   at?: string | null, expiresInDays?: unknown}} [asked]
+   */
   aiCredentialMint({ who = null, tokenId = null, secretSha = null, principalKind = null,
                      principalMember = null, taskScope = null, writes = [], note = null,
                      confinedTo = null, at = null, expiresInDays = null } = {}) {
+    /**
+     * @template D
+     * @template {object} [E={}]
+     * @param {"AI_CREDENTIAL_MINT_NOT_A_MEMBER" | "AI_CREDENTIAL_PRINCIPAL_NOT_THE_MINTER" | "AI_CREDENTIAL_PRINCIPAL_UNSTATED"
+     *   | "AI_CREDENTIAL_IDENTITY_TAKEN" | "AI_CREDENTIAL_BAD_EXPIRY" | "AI_CREDENTIAL_NO_SECRET"} code
+     * @param {D} detail
+     * @param {E} [extra]
+     */
     const refusal = (code, detail, extra) => {
       const row = AI_CREDENTIAL_CHECKS[code];
       return { ok: false, reason: code, code, check: row.check,
@@ -1133,7 +1742,7 @@ export class Credentials {
         localize("credentials.index.principalkind_was", "principalKind was '{kind}'. It is 'organisation' (the key acts for the team, nobody individual behind it) or 'member' (attributable to that member). They carry different accountability and the record states which, never the token's value.", { kind: kind.slice(0, 40) || "(none)" }),
         { principalKind: kind || null });
 
-    if (!id || this.#one(`SELECT token_id FROM ai_credentials WHERE token_id=?`, id))
+    if (!id || storedRow("ai_credentials", this.sql, `SELECT token_id FROM ai_credentials WHERE token_id=?`, id))
       return refusal("AI_CREDENTIAL_IDENTITY_TAKEN",
         id ? localize("credentials.index.id_already_names_a_credential", "'{id}' already names a credential in your team's Civicsmith. Acts cite the IDENTITY, so rebinding it would re-attribute work already done.", { id: String(id.slice(0, 60)) })
            : localize("credentials.index.pass_an_identity", "pass an identity for this credential: it is the name acts will cite, and a credential nothing can name is one nothing can revoke either."),
@@ -1144,7 +1753,7 @@ export class Credentials {
        nothing. The credential expires that many whole days after it was minted. */
     const days = expiresInDays === null || expiresInDays === undefined ? AI_CREDENTIAL_EXPIRY_DAYS.default : expiresInDays;
     /* DEC-49 REGION is-ai-credential-expiry */
-    if (!Number.isInteger(days) || days < AI_CREDENTIAL_EXPIRY_DAYS.min || days > AI_CREDENTIAL_EXPIRY_DAYS.max)
+    if (typeof days !== "number" || !Number.isInteger(days) || days < AI_CREDENTIAL_EXPIRY_DAYS.min || days > AI_CREDENTIAL_EXPIRY_DAYS.max)
       return refusal("AI_CREDENTIAL_BAD_EXPIRY",
         localize("credentials.index.expiresindays_is_a", "expiresInDays is a whole number of days from {min} to {max}, {default} when it is left out, and this was not one. Nothing was written.", { min: String(AI_CREDENTIAL_EXPIRY_DAYS.min), max: String(AI_CREDENTIAL_EXPIRY_DAYS.max), default: String(AI_CREDENTIAL_EXPIRY_DAYS.default) }),
         { expiresInDays: typeof expiresInDays === "number" ? expiresInDays : null });
@@ -1168,13 +1777,25 @@ export class Credentials {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id, secretSha, kind, principal, String(taskScope ?? "investigative"),
       JSON.stringify(declared), String(note ?? ""), String(who), now, confinement, expiresAt);
-    return { ok: true, minted: true, credential: this.#aiCredentialPublic(
-      this.#one(`SELECT * FROM ai_credentials WHERE token_id=?`, id)) };
+    /* the row written just above */
+    return { ok: true, minted: true, credential: this.#aiCredentialPublic(/** @type {AiCredentialRow} */ (
+      storedRow("ai_credentials", this.sql, `SELECT * FROM ai_credentials WHERE token_id=?`, id))) };
   }
 
   /* R15: also a member act, and the reason is `revoked_by` rather than the risk (C-29.4). Revoking twice answers
      `already: true`, and the row is kept with its `revokedAt`. */
+  /**
+   * Refusals: AI_CREDENTIAL_REVOKE_NOT_A_MEMBER, AI_CREDENTIAL_UNKNOWN.
+   * @param {{who?: string | null, tokenId?: unknown, at?: string | null}} [asked]
+   */
   aiCredentialRevoke({ who = null, tokenId = null, at = null } = {}) {
+    /**
+     * @template D
+     * @template {object} [E={}]
+     * @param {"AI_CREDENTIAL_REVOKE_NOT_A_MEMBER" | "AI_CREDENTIAL_UNKNOWN"} code
+     * @param {D} detail
+     * @param {E} [extra]
+     */
     const refusal = (code, detail, extra) => {
       const row = AI_CREDENTIAL_CHECKS[code];
       return { ok: false, reason: code, code, check: row.check,
@@ -1190,7 +1811,7 @@ export class Credentials {
             : localize("credentials.index.no_member_is_named_2", "no member is named on this act, and a withdrawal nobody authored is not one."),
         { who: who || null });
 
-    const row = id ? this.#one(`SELECT * FROM ai_credentials WHERE token_id=?`, id) : null;
+    const row = id ? /** @type {AiCredentialRow | null} */ (storedRow("ai_credentials", this.sql, `SELECT * FROM ai_credentials WHERE token_id=?`, id)) : null;
     if (!row)
       return refusal("AI_CREDENTIAL_UNKNOWN",
         localize("credentials.index.no_credential_in_your_teams", "no credential in your team's Civicsmith is called '{v1}'. Nothing was withdrawn, and being told so is the point: believing an authority is gone when it is not is the worse of the two outcomes.", { v1: String(id.slice(0, 60) || "(none)") }),
@@ -1203,17 +1824,18 @@ export class Credentials {
     this.sql.exec(`UPDATE ai_credentials SET revoked_at=?, revoked_by=? WHERE token_id=?`,
                   now, String(who), id);
     return { ok: true, revoked: true, already: false,
-             credential: this.#aiCredentialPublic(
-               this.#one(`SELECT * FROM ai_credentials WHERE token_id=?`, id)) };
+             credential: this.#aiCredentialPublic(/** @type {AiCredentialRow} */ (   /* the row just updated */
+               storedRow("ai_credentials", this.sql, `SELECT * FROM ai_credentials WHERE token_id=?`, id))) };
   }
 
   /* R15: resolve a PRESENTED credential to its record row, by the SHA of the value and never the value. A REVOKED ROW
      IS RETURNED rather than hidden, the fail-closed direction here: the gate must tell a withdrawn credential from an
      unknown string. R42: so is an EXPIRED one, `expired: true`, for the gate to refuse as it refuses a revoked one. */
+  /** @param {{secretSha?: unknown}} [asked] */
   aiCredentialLook({ secretSha = null } = {}) {
     const sha = String(secretSha ?? "").trim().toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(sha)) return { found: false, credential: null };
-    const row = this.#one(`SELECT * FROM ai_credentials WHERE secret_sha=?`, sha);
+    const row = /** @type {AiCredentialRow | null} */ (storedRow("ai_credentials", this.sql, `SELECT * FROM ai_credentials WHERE secret_sha=?`, sha));
     if (!row) return { found: false, credential: null };
     /* R79 (T50; N1186): a credential minted in a project makes membership R149's viewer for it, so everything read under it
        is narrowed to that project; one that cannot be made is not found, the gate refusing it as unknown (fail closed) */
@@ -1231,18 +1853,23 @@ export class Credentials {
      publishing it would make every read of this list an offline guessing target). BOUNDED, AND IT SAYS SO
      (REC-57 / D-225): `limit` is the cap applied (default 200, at most 500), and `truncated` is measured by reading
      one row past it. */
+  /**
+   * @param {{limit?: unknown}} [asked]
+   * @returns {AiCredentialList}
+   */
   aiCredentials({ limit = null } = {}) {
     const asked = Number(limit);
     const cap = Number.isFinite(asked) && asked > 0 ? Math.min(500, Math.floor(asked)) : 200;
-    const found = this.#rows(
-      `SELECT * FROM ai_credentials ORDER BY minted_at, token_id LIMIT ?`, cap + 1);
+    const found = /** @type {AiCredentialRow[]} */ (storedRows("ai_credentials", this.sql, 
+      `SELECT * FROM ai_credentials ORDER BY minted_at, token_id LIMIT ?`, cap + 1));
     const rows = found.slice(0, cap);
     return { count: rows.length, limit: cap, truncated: found.length > cap,
              credentials: rows.map((r) => this.#aiCredentialPublic(r)) };
   }
 
+  /** @param {AiCredentialRow} row @returns {string[]} */
   #aiCredentialWrites(row) {
-    try { const w = JSON.parse(row.scope_writes || "[]"); return Array.isArray(w) ? w.map(String) : []; }
+    try { const w = /** @type {JsonValue} */ (JSON.parse(row.scope_writes || "[]")); return Array.isArray(w) ? w.map(String) : []; }
     catch { return []; }
   }
 
@@ -1250,8 +1877,8 @@ export class Credentials {
      others do not agree with, and ONE place decides `secret_sha` is not in it. `confinedTo` is stated as a value, null
      for "not confined", rather than left off: it is the one property a member must read back to know whether an agent
      can touch the record at all (D-463). */
+  /** @param {AiCredentialRow} row @returns {AiCredentialPublic} */
   #aiCredentialPublic(row) {
-    if (!row) return null;
     return { tokenId: row.token_id, principalKind: row.principal_kind, principal: row.principal,
              taskScope: row.task_scope, writes: this.#aiCredentialWrites(row),
              note: row.scope_note || null, mintedBy: row.minted_by, mintedAt: row.minted_at,
@@ -1278,6 +1905,11 @@ export class Credentials {
    * answered once, never logged or stored. */
   /* (T50; R79, N1186) It takes `project?`, the project the run was opened in: kept on the row, and the viewer
      `aiCredentialLook` answers for it is membership R149's `projectViewer` of the member's own. */
+  /**
+   * Refusals: ai-accounts' ACCOUNT_MEMBER_NOT_ACTIVE, AI_RUN_CREDENTIAL_MALFORMED, the project's refusals
+   * (`#runProjectBar`), ai-accounts' keep-away.
+   * @param {{member?: unknown, run?: unknown, writes?: ListOrNot, project?: unknown}} [asked]
+   */
   aiRunCredentialMint({ member = null, run = null, writes = null, project = null } = {}) {
     const id = Credentials.#memberOf(member);
     /* R78 (T49; K3392, K3398; amends R63, as R76 amends R27): the founder holds no member row; the member who resolves to
@@ -1287,6 +1919,8 @@ export class Credentials {
       return this.accounts.accountMemberNotActive(localize("credentials.index.a_runs_credential_is", "a run's credential is minted only for an active member's own run. Nothing was minted."), { member: id });
     const malformed = Credentials.#runCredentialFault(run, writes, project);
     if (malformed) return malformed;
+    /* what the fault above admits: a non-empty run and a list of the runner's writes (never otherwise) */
+    if (typeof run !== "string" || !Array.isArray(writes)) return malformed;
     /* R79 (T50; N1186): a project the run was opened in, one the member sees and has joined, asked after R63's shape and
        before the keep-away; none present leaves the credential as it was */
     const named = project !== null && project !== undefined;
@@ -1310,13 +1944,15 @@ export class Credentials {
            minted_by, minted_at, confined_to, expires_at, run, project)
          VALUES (?, ?, 'member', ?, 'run', ?, ?, ?, ?, NULL, ?, ?, ?)`,
         tokenId, sha256HexSync(token), `member:${id}`, JSON.stringify(declared),
-        localize("credentials.index.minted_by_your_teams_civicsmith", "minted by your team's Civicsmith for one segment of your run"), id, now, expiresAt, run, named ? project : null);
+        localize("credentials.index.minted_by_your_teams_civicsmith", "minted by your team's Civicsmith for one segment of your run"), id, now, expiresAt, run,
+        named && typeof project === "string" ? project : null);   /* a named project is a string: the fault above */
     });
     return { ok: true, tokenId, token, run, writes: declared, expiresAt };
   }
 
   /* R63, R79: AI_RUN_CREDENTIAL_MALFORMED, minted here alone, naming what: `run` a non-empty string, `writes` a non-empty
      list of AI_RUN_WRITES entries, `project` (present) a non-empty string. */
+  /** @param {unknown} run @param {ListOrNot} writes @param {unknown} [project] */
   static #runCredentialFault(run, writes, project = null) {
     const what = typeof run !== "string" || run.trim() === "" ? "run"
       : !Array.isArray(writes) || !writes.length || !writes.every((w) => typeof w === "string" && AI_RUN_WRITES.includes(w))
@@ -1325,7 +1961,7 @@ export class Credentials {
       : null;
     if (what === null) return null;
     /* DEC-49 REGION is-ai-run-credential-shape */
-    return Credentials.#row(AI_CREDENTIAL_CHECKS, "AI_RUN_CREDENTIAL_MALFORMED", what === "run"
+    return Credentials.#row(AI_CREDENTIAL_CHECKS.AI_RUN_CREDENTIAL_MALFORMED, "AI_RUN_CREDENTIAL_MALFORMED", what === "run"
       ? localize("credentials.index.a_runs_credential_names", "a run's credential names the run it is bound to, a non-empty string, and none was given. Nothing was minted.")
       : what === "project"
         ? localize("credentials.index.a_runs_credential_names_the", "a run's credential names the project the run was opened in as a non-empty string, or names none, and this was neither. Nothing was minted.")
@@ -1337,6 +1973,7 @@ export class Credentials {
      an ask (the same two reads of membership, R44 and R54): a project they cannot see is answered as absent
      (`noSuchProject`, or the existence act membership R85 gives an administrator at a hidden project), one they see and
      have not joined PROJECT_ACT_NOT_A_PARTICIPANT. Null when the run may be minted. Any read that fails is absent. */
+  /** @param {unknown} project @param {string} id */
   #runProjectBar(project, id) {
     const viewer = `member:${id}`;
     try {
@@ -1352,6 +1989,7 @@ export class Credentials {
   /* R79: the viewer a member's act carries, `member:<id>` with no project, else membership R149's `projectViewer` of it,
      the member's own sight narrowed to that project's records. Null when that service cannot be asked, so a grant or a
      credential is then refused rather than widened (fail closed). */
+  /** @param {string} principal @param {unknown} project */
   static #viewerOf(principal, project) {
     if (typeof project !== "string" || project === "") return principal;
     try {
@@ -1362,9 +2000,16 @@ export class Credentials {
 
   /* R63: the live run credentials `where` names revoked at `at`, `by` recorded (null when no one's act ends them);
      every other credential, and everything else, unchanged. Answers how many. Inside the caller's act. */
+  /**
+   * @param {"run=?" | "principal=?"} where
+   * @param {SqlValue[]} args
+   * @param {string} at
+   * @param {string | null} [by]
+   * @returns {number}
+   */
   #revokeRunCredentials(where, args, at, by = null) {
-    const live = this.#rows(`SELECT token_id FROM ai_credentials WHERE run IS NOT NULL AND revoked_at IS NULL AND ${where}`,
-      ...args);
+    const live = /** @type {{token_id: string}[]} */ (
+      storedRows("ai_credentials", this.sql, `SELECT token_id FROM ai_credentials WHERE run IS NOT NULL AND revoked_at IS NULL AND ${where}`, ...args));
     for (const r of live)
       this.sql.exec(`UPDATE ai_credentials SET revoked_at=?, revoked_by=? WHERE token_id=?`, at, by, r.token_id);
     return live.length;
@@ -1372,6 +2017,7 @@ export class Credentials {
 
   /* R63: the run's end, the in-plane call `ai-runs` makes when the run leaves `running` (its R14): every credential of
      `run` revoked. Answers `{ok: true, revoked}`; never throws (a store that cannot be written answers `ok: false`). */
+  /** @param {{run?: unknown}} [asked] @returns {RunCredentialsEnded} */
   aiRunCredentialsEnd({ run = null } = {}) {
     if (typeof run !== "string" || run.trim() === "") return { ok: true, revoked: 0 };
     try {
@@ -1390,20 +2036,31 @@ export class Credentials {
    * account is cleared through its R26's notice (R73, `start`). */
 
   /* The member an actor or viewer names: `member:<id>` or a bare member id; null for anything else. */
+  /** @param {unknown} x @returns {string | null} */
   static #memberOf(x) {
     if (typeof x !== "string") return null;
     const id = x.startsWith("member:") ? x.slice(7) : x;
     return id !== "" ? id : null;
   }
 
-  static #row(table, code, detail, extra) {
-    const r = table[code];
+  /**
+   * A refusal from its own row (`checks.mjs`), its code, what happened and anything it names.
+   * @template {string} C
+   * @template T, D
+   * @template {object} [E={}]
+   * @param {{check: string, translation: T}} r
+   * @param {C} code
+   * @param {D} detail
+   * @param {E} [extra]
+   */
+  static #row(r, code, detail, extra) {
     return { ok: false, reason: code, code, check: r.check, translation: r.translation, detail, ...(extra || {}) };
   }
 
   /* R73: `ai-accounts`' notice that a member's account was cleared, inside the clearing act (its R26). A sign-in
      cleared revokes her run credentials (R63); a reference removed, or a sign-in cleared while no reference of hers is
      held, ends her standing grants (R32). Anything else changes nothing. */
+  /** @param {{member?: unknown, account?: unknown, by?: unknown, reference_held?: unknown}} [notice] */
   #accountCleared({ member = null, account = null, by = null, reference_held = false } = {}) {
     const id = Credentials.#memberOf(member);
     if (id === null || (account !== "reference" && account !== "signin")) return;
@@ -1421,11 +2078,19 @@ export class Credentials {
    * `AI_GRANT_TTL_SECONDS`, or with the session it was minted under, whichever is first; a standing question's at its
    * time; each at once when its member is revoked (R16), and a standing one when they remove their reference or their
    * sign-in is cleared while no reference is held (`ai-accounts` R1, R18, told through R73). */
+  /** @param {string} text @returns {Promise<string>} */
   static async #sha256(text) {
     const d = await crypto.subtle.digest("SHA-256", Credentials.#enc.encode(text));
     return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
   }
 
+  /**
+   * @param {string} id
+   * @param {string} session
+   * @param {number} expires
+   * @param {"ask" | "standing"} kind
+   * @param {string | null} [project]
+   */
   async #mintGrant(id, session, expires, kind, project = null) {
     const token = Credentials.#rand(32);
     this.sql.exec(`DELETE FROM ai_grants WHERE expires < ?`, this.#nowMs());
@@ -1441,6 +2106,11 @@ export class Credentials {
      the member has joined, and asks the cascade (`ai-accounts` R11) for `{kind: "ask", member, project}`: its refusals
      are this mint's (PROJECT_KEY_NOTICE_DUE for a project's key whose notice is due, AI_USE_SWITCHED_OFF, ...). (T48;
      K3101) The bar, the cascade and NOT_YOUR_ACCOUNT are `ai-accounts`' R25 reads, the keep-away its R7's. */
+  /**
+   * Refusals: ai-accounts' act bar, keep-away and NOT_YOUR_ACCOUNT, SESSION_LOCKED, the cascade's refusals (its R11),
+   * membership's NO_SUCH_PROJECT.
+   * @param {{member?: string | null, by?: string | null, session?: unknown, project?: string | null}} [asked]
+   */
   async aiGrantMint({ member = null, by = null, session = null, project = null } = {}) {
     const bar = this.accounts.accountActBar({ member, by });
     if (bar) return bar;
@@ -1448,7 +2118,7 @@ export class Credentials {
     if (away) return away;
     const id = Credentials.#memberOf(member);
     const s = this.#liveSession(session, { locked: true });
-    if (!s || !this.#ownSession(s.role, id))
+    if (!s || id === null || !this.#ownSession(s.role, id))   /* a null id is never an own session */
       return this.accounts.notYourAccount(localize("credentials.index.an_asks_grant_is", "an ask's grant is minted only under the member's own live session. Nothing was minted."));
     if (s.state === "locked") return Credentials.sessionLockedRefusal();   /* R65 */
     const sessionSha = s.token_sha;
@@ -1467,9 +2137,18 @@ export class Credentials {
      (`ai-accounts` R14), off by default and set only by their own act, as a reference's is; a sign-in is never refused
      for being one. (T48; K3101) The serving account and the two account rows are `ai-accounts`' R25 reads, the
      keep-away its R7's; this module's own rows are STANDING_SWITCH_OFF and NO_QUESTION. */
+  /**
+   * Refusals: ai-accounts' ACCOUNT_MEMBER_NOT_ACTIVE, keep-away and NO_ACCOUNT, STANDING_SWITCH_OFF, NO_QUESTION.
+   * @param {{member?: unknown, question?: unknown}} [asked]
+   */
   async aiGrantMintStanding({ member = null, question = null } = {}) {
     const id = Credentials.#memberOf(member);
-    const refuse = (code, detail) => Credentials.#row(ACCOUNT_CHECKS, code, detail, { member: id });
+    /**
+     * @template D
+     * @param {"STANDING_SWITCH_OFF" | "NO_QUESTION"} code
+     * @param {D} detail
+     */
+    const refuse = (code, detail) => Credentials.#row(ACCOUNT_CHECKS[code], code, detail, { member: id });
     if (id === null || isMachineIdentity(member) || this.#memberFacts(id)?.status !== "active")
       return this.accounts.accountMemberNotActive(localize("credentials.index.a_standing_question_runs", "a standing question runs only for an active member. Nothing was minted."), { member: id });
     const away = this.accounts.aiKeptAway({ use: "standing" });   /* R32 mints only for a member an account serves: none while kept away (DEC-172) */
@@ -1490,6 +2169,7 @@ export class Credentials {
      `member:<id>`, and the founder's (the session whose role `membership.sessionRights` answers as the founder, its
      R144: `rootOfTrust` and the founder's id) is her own for her own grant, exactly as a member's is for hers. A
      session of any other role is not. */
+  /** @param {unknown} role @param {unknown} id @returns {boolean} */
   #ownSession(role, id) {
     if (typeof id !== "string" || id === "" || typeof role !== "string") return false;
     if (id !== ROOT) return role === `member:${id}`;
@@ -1498,6 +2178,7 @@ export class Credentials {
 
   /* R76, R78: whether the role `role` is the founder's, by membership's one answer (`sessionRights`, its R144):
      the root of trust, and her id. */
+  /** @param {string} role @returns {boolean} */
   #isFounder(role) {
     const r = this.membership.sessionRights(role) || {};
     return r.rootOfTrust === true && r.member === ROOT;
@@ -1505,14 +2186,17 @@ export class Credentials {
 
   /* R28, R31: the live grant a token names, or null: unexpired and, for an ask's, its session live and the member's;
      a standing question's needs no session (R32). Writes nothing. */
+  /** @param {unknown} token @returns {Promise<LiveGrant | null>} */
   async #liveGrant(token) {
     const g = typeof token === "string" && token !== ""
-      ? this.#one(`SELECT member_id, session, expires, kind, project FROM ai_grants WHERE grant_sha=?`, await Credentials.#sha256(token))
+      ? /** @type {GrantRow | null} */ (
+        storedRow("ai_grants", this.sql, `SELECT member_id, session, expires, kind, project FROM ai_grants WHERE grant_sha=?`, await Credentials.#sha256(token)))
       : null;
     const now = this.#nowMs();
     if (!g || g.expires < now) return null;
     if (g.kind === "standing") return { ...g, viewer: `member:${g.member_id}` };
-    const s = this.#one(`SELECT role, expires, created, device, last_active FROM sessions WHERE token_sha=?`, g.session);   /* R40: the digest */
+    const s = /** @type {(SessionTimes & {role: string, created: string}) | null} */ (
+      storedRow("sessions", this.sql, `SELECT role, expires, created, device, last_active FROM sessions WHERE token_sha=?`, g.session));   /* R40: the digest */
     /* R65: its session live and not locked */
     if (!(s && Credentials.#stateOf(s, now) === "live" && this.#ownSession(s.role, g.member_id))) return null;
     /* R79: the viewer the grant makes, narrowed to its project when it has one; none can be made, no grant is held */
@@ -1522,20 +2206,25 @@ export class Credentials {
 
   static #grantNotHeld() {
     /* DEC-49 REGION is-grant-held */
-    return Credentials.#row(ACCOUNT_CHECKS, "GRANT_NOT_HELD", localize("credentials.index.no_live_grant_answers", "no live grant answers to this token: it expired, its session ended, or it never existed. Nothing was read."));
+    return Credentials.#row(ACCOUNT_CHECKS.GRANT_NOT_HELD, "GRANT_NOT_HELD", localize("credentials.index.no_live_grant_answers", "no live grant answers to this token: it expired, its session ended, or it never existed. Nothing was read."));
     /* END DEC-49 REGION is-grant-held */
   }
 
+  /** @param {LiveGrant} g */
   static #held(g) { return { ok: true, member: g.member_id, viewer: g.viewer, expires: g.expires }; }
 
   /* R28: a request under a grant is admitted only for an op on `AI_GRANT_OPS`, only as a read, while the grant lives.
      Answers `{ok, member, viewer, expires}`; writes nothing. */
+  /**
+   * Refusals: GRANT_NOT_HELD, GRANT_OP_REFUSED.
+   * @param {{token?: unknown, op?: unknown, write?: unknown}} [asked]
+   */
   async aiGrantAdmit({ token = null, op = null, write = false } = {}) {
     const g = await this.#liveGrant(token);
     if (!g) return Credentials.#grantNotHeld();
     /* DEC-49 REGION is-grant-op */
     if (write !== false || typeof op !== "string" || !AI_GRANT_OPS.includes(op))
-      return Credentials.#row(ACCOUNT_CHECKS, "GRANT_OP_REFUSED", localize("credentials.index.an_asks_grant_admits", "an ask's grant admits only the reads on its list, and '{op}'{write} is not one. Nothing was read.", { op: String(op ?? "").slice(0, 40), write: write !== false ? " as a write" : "" }),
+      return Credentials.#row(ACCOUNT_CHECKS.GRANT_OP_REFUSED, "GRANT_OP_REFUSED", localize("credentials.index.an_asks_grant_admits", "an ask's grant admits only the reads on its list, and '{op}'{write} is not one. Nothing was read.", { op: String(op ?? "").slice(0, 40), write: write !== false ? " as a write" : "" }),
         { op: typeof op === "string" ? op.slice(0, 40) : null });
     /* END DEC-49 REGION is-grant-op */
     return Credentials.#held(g);
@@ -1543,6 +2232,10 @@ export class Credentials {
 
   /* R31 (N616, K1685): whether `token` is a live grant, asking about no op: exactly when R28 would admit a listed read
      under it. Writes nothing, keeps no read log and never throws. */
+  /**
+   * Refusal: GRANT_NOT_HELD.
+   * @param {{token?: unknown}} [asked]
+   */
   async aiGrantHeld({ token = null } = {}) {
     try {
       const g = await this.#liveGrant(token);
@@ -1565,19 +2258,23 @@ export class Credentials {
    * given a country. `through` is never placed. A successful sign-in is never counted. */
 
   /* Cloudflare's label: two letters or digits, upper-cased; anything else is no country. */
+  /** @param {unknown} c @returns {string | null} */
   static #country(c) {
     return typeof c === "string" && /^[A-Za-z0-9]{2}$/.test(c.trim()) ? c.trim().toUpperCase() : null;
   }
 
+  /** @param {string} kind @param {number} hour @param {string | null} country */
   #bump(kind, hour, country) {
     this.sql.exec(`INSERT INTO security_counts (kind, hour, country, count) VALUES (?,?,?,1)
                    ON CONFLICT(kind, hour, country) DO UPDATE SET count=count+1`, kind, hour, country ?? "");
   }
 
   /* The waiting places an hour old are placed and dropped, and counts older than the days kept are dropped. */
+  /** @param {number} [now] */
   #settle(now = this.#nowMs()) {
-    for (const p of this.#rows(`SELECT seq, kind, hour, country FROM security_pending WHERE at <= ?`, now - HOUR_MS)) {
-      if (p.country && this.#one(`SELECT count FROM security_counts WHERE kind=? AND hour=? AND country='' AND count > 0`,
+    for (const p of /** @type {{seq: number, kind: string, hour: number, country: string | null}[]} */ (
+      storedRows("security_pending", this.sql, `SELECT seq, kind, hour, country FROM security_pending WHERE at <= ?`, now - HOUR_MS))) {
+      if (p.country && storedRow("security_counts", this.sql, `SELECT count FROM security_counts WHERE kind=? AND hour=? AND country='' AND count > 0`,
                                   p.kind, p.hour)) {
         this.sql.exec(`UPDATE security_counts SET count=count-1 WHERE kind=? AND hour=? AND country=''`, p.kind, p.hour);
         this.#bump(p.kind, p.hour, p.country);
@@ -1593,11 +2290,12 @@ export class Credentials {
   #settleSoon() {
     try {
       const now = this.#nowMs();
-      if (this.#one(`SELECT seq FROM security_pending WHERE at <= ? LIMIT 1`, now - HOUR_MS)) this.#tx(() => this.#settle(now));
+      if (storedRow("security_pending", this.sql, `SELECT seq FROM security_pending WHERE at <= ? LIMIT 1`, now - HOUR_MS)) this.#tx(() => this.#settle(now));
     } catch { /* dropped */ }
   }
 
   /* R44: a count this module writes for a sign-in, claim or recovery, under DEC-166's place rule. */
+  /** @param {"signin" | "rate"} kind @param {unknown} country @param {string} roleKey */
   #tallyOwn(kind, country, roleKey) {
     try {
       this.#tx(() => {
@@ -1613,9 +2311,13 @@ export class Credentials {
 
   /* R44: an in-plane write reached by no route, for `admission` and `capture` (and this module's own kinds): one count
      of `kind` for the current UTC hour and `country`, placed at once. */
+  /**
+   * Refusal: SECURITY_KIND_UNKNOWN.
+   * @param {{kind?: unknown, country?: unknown}} [asked]
+   */
   securityCount({ kind = null, country = null } = {}) {
     /* DEC-49 REGION is-security-kind */
-    if (!SECURITY_KINDS.includes(kind)) {
+    if (typeof kind !== "string" || !SECURITY_KINDS.includes(kind)) {
       const row = SIGN_IN_CHECKS.SECURITY_KIND_UNKNOWN;
       return { ok: false, reason: "SECURITY_KIND_UNKNOWN", code: "SECURITY_KIND_UNKNOWN", check: row.check,
                translation: row.translation, kind: typeof kind === "string" ? kind.slice(0, 40) : null,
@@ -1634,8 +2336,10 @@ export class Credentials {
 
   /* ===== THE SECURITY MAP AND THE LEVEL (R45; DEC-165, DEC-166; K1881, K1934 (2), (3)) ===== */
 
+  /** @param {number} ms @returns {string} */
   static #iso(ms) { return stampSecond(ms); }
 
+  /** @param {unknown} v @returns {number} */
   static #instantOf(v) {
     if (typeof v === "number") return Number.isFinite(v) ? v : NaN;
     if (typeof v === "string" && v.trim() !== "") return /^\d+$/.test(v.trim()) ? Number(v.trim()) : Date.parse(v);
@@ -1643,6 +2347,7 @@ export class Credentials {
   }
 
   /* R45: the period asked, or what is wrong with it. */
+  /** @param {number} fromMs @param {number} toMs @param {number} now */
   static #periodFault(fromMs, toMs, now) {
     if (!Number.isFinite(fromMs)) return localize("credentials.index.from_is_not_an", "from is not an instant");
     if (!Number.isFinite(toMs)) return localize("credentials.index.to_is_not_an", "to is not an instant");
@@ -1656,6 +2361,11 @@ export class Credentials {
   }
 
   /* R45, R49: SECURITY_PERIOD_INVALID, minted here alone, naming what is wrong (`what`) and the rule (`rule`). */
+  /**
+   * @template W, R
+   * @param {W} what
+   * @param {R} rule
+   */
   static #periodRefusal(what, rule) {
     /* DEC-49 REGION is-security-period */
     const row = SIGN_IN_CHECKS.SECURITY_PERIOD_INVALID;
@@ -1664,47 +2374,74 @@ export class Credentials {
     /* END DEC-49 REGION is-security-period */
   }
 
+  /** @param {number[]} values @returns {number} */
   static #median(values) {
     const v = [...values].sort((a, b) => a - b);
     const m = v.length >> 1;
-    return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+    const lo = v[m - 1], hi = v[m];
+    /* an empty list (never asked: `#figures` asks `usualDays` values) has no middle, NaN as the sum of none */
+    if (hi === undefined) return NaN;
+    return v.length % 2 ? hi : lo === undefined ? NaN : (lo + hi) / 2;
   }
 
   /* R45: the figures over hours [fromH, toH), with the usual of each hour, the countries and the level. Writes
      nothing: a waiting place an hour old is read as placed, as the next write will place it. */
+  /**
+   * @param {number} fromMs
+   * @param {number} toMs
+   * @param {number} now
+   */
   #figures(fromMs, toMs, now) {
     const fromH = Math.floor(fromMs / HOUR_MS), toH = Math.ceil(toMs / HOUR_MS);
     const keys = [...SECURITY_KINDS, "total"];
-    const zero = () => Object.fromEntries(keys.map((k) => [k, 0]));
-    const byHour = new Map();
+    /* every count below is made by `zero`, so each of `keys` is there; `?? 0` reads it as it is */
+    /** @param {(kind: string) => number} of @returns {{[kind: string]: number}} */
+    const countsOf = (of) => {
+      /** @type {{[kind: string]: number}} */
+      const made = {};
+      for (const k of keys) made[k] = of(k);
+      return made;
+    };
+    const zero = () => countsOf(() => 0);
+    const byHour = new Map(/** @type {Array<[number, {[kind: string]: number}]>} */ ([]));
     const usualDays = SECURITY_THRESHOLD.usualDays;
-    for (const r of this.#rows(`SELECT kind, hour, SUM(count) AS n FROM security_counts WHERE hour >= ? AND hour < ?
-                                GROUP BY kind, hour`, fromH - usualDays * 24, toH)) {
+    for (const r of /** @type {{kind: string, hour: number, n: number}[]} */ (
+      storedRows("security_counts", this.sql, `SELECT kind, hour, SUM(count) AS n FROM security_counts WHERE hour >= ? AND hour < ?
+                                GROUP BY kind, hour`, fromH - usualDays * 24, toH))) {
       if (!SECURITY_KINDS.includes(r.kind)) continue;
       const h = Number(r.hour);
       if (!byHour.has(h)) byHour.set(h, zero());
-      const c = byHour.get(h);
-      c[r.kind] += Number(r.n);
-      c.total += Number(r.n);
+      const c = byHour.get(h) ?? zero();   /* set just above */
+      c[r.kind] = (c[r.kind] ?? 0) + Number(r.n);
+      c.total = (c.total ?? 0) + Number(r.n);
     }
+    /** @param {number} h */
     const at = (h) => byHour.get(h) ?? zero();
-    const usualOf = (h) => Object.fromEntries(keys.map((k) =>
-      [k, Credentials.#median(Array.from({ length: usualDays }, (_, i) => at(h - (i + 1) * 24)[k]))]));
+    /** @param {number} h */
+    const usualOf = (h) => countsOf((k) =>
+      Credentials.#median(Array.from({ length: usualDays }, (_, i) => at(h - (i + 1) * 24)[k] ?? 0)));
+    /** @type {{h: number, counts: {[kind: string]: number}, usual: {[kind: string]: number}}[]} */
     const hours = [];
     for (let h = fromH; h < toH; h++) hours.push({ h, counts: at(h), usual: usualOf(h) });
-    const unusual = ({ counts, usual }) => counts.total >= SECURITY_THRESHOLD.atLeast
-      && counts.total > (usual.total === 0 ? SECURITY_THRESHOLD.times : SECURITY_THRESHOLD.times * usual.total);
+    /** @param {{counts: {[kind: string]: number}, usual: {[kind: string]: number}}} hour */
+    const unusual = ({ counts, usual }) => (counts.total ?? 0) >= SECURITY_THRESHOLD.atLeast
+      && (counts.total ?? 0) > (usual.total === 0 ? SECURITY_THRESHOLD.times : SECURITY_THRESHOLD.times * (usual.total ?? 0));
     const firstUnusual = hours.find(unusual)?.h ?? null;
-    const firstThrough = hours.find((x) => x.counts.through > 0)?.h ?? null;
+    const firstThrough = hours.find((x) => (x.counts.through ?? 0) > 0)?.h ?? null;
     const lastWhole = Math.floor(toMs / HOUR_MS) - 1;
     const going = lastWhole >= fromH && unusual(hours[lastWhole - fromH] ?? { counts: zero(), usual: zero() })
       && toMs >= now - HOUR_MS;
+    /** @type {"High" | "Raised" | "Ordinary"} */
     const level = firstThrough !== null || going ? "High" : firstUnusual !== null ? "Raised" : "Ordinary";
-    const firsts = [firstUnusual, firstThrough].filter((x) => x !== null);
+    const firsts = [firstUnusual, firstThrough].filter((x) => x !== null);   /* numbers only */
     return { fromH, toH, keys, zero, hours, level, levelAt: firsts.length ? Credentials.#iso(Math.min(...firsts) * HOUR_MS) : null };
   }
 
   /* R45 (`op=securitymap`): administrators only. */
+  /**
+   * Refusals: membership's NOT_AN_ADMIN, SECURITY_PERIOD_INVALID.
+   * @param {{from?: unknown, to?: unknown, by?: unknown}} [asked]
+   */
   securityMap({ from = null, to = null, by = null } = {}) {
     const bar = this.#adminBar(by, "reading the security map");
     if (bar) return bar;
@@ -1715,27 +2452,31 @@ export class Credentials {
     const f = this.#figures(fromMs, toMs, now);
     const span = toMs - fromMs;
     const [step, stepH] = span <= 48 * HOUR_MS ? ["hour", 1] : span <= 14 * DAY_MS ? ["six-hours", 6] : ["day", 24];
+    /** @type {{start: string, counts: {[kind: string]: number}, usual: {[kind: string]: number}}[]} */
     const buckets = [];
     for (let start = Math.floor(f.fromH / stepH) * stepH; start < f.toH; start += stepH) {
       const counts = f.zero(), usual = f.zero();
       for (const x of f.hours.slice(Math.max(start, f.fromH) - f.fromH, Math.min(start + stepH, f.toH) - f.fromH))
-        for (const k of f.keys) { counts[k] += x.counts[k]; usual[k] += x.usual[k]; }
+        for (const k of f.keys) { counts[k] = (counts[k] ?? 0) + (x.counts[k] ?? 0); usual[k] = (usual[k] ?? 0) + (x.usual[k] ?? 0); }
       buckets.push({ start: Credentials.#iso(start * HOUR_MS), counts, usual });
     }
     const count = f.zero(), usual = f.zero();
-    for (const b of buckets) for (const k of f.keys) { count[k] += b.counts[k]; usual[k] += b.usual[k]; }
+    for (const b of buckets) for (const k of f.keys) { count[k] = (count[k] ?? 0) + (b.counts[k] ?? 0); usual[k] = (usual[k] ?? 0) + (b.usual[k] ?? 0); }
     let busiest = buckets[0];
-    for (const b of buckets) if (b.counts.total > busiest.counts.total) busiest = b;
+    /* `busiest` is the first bucket whenever there is one, so the loop runs only with it set */
+    for (const b of buckets) if (busiest === undefined || (b.counts.total ?? 0) > (busiest.counts.total ?? 0)) busiest = b;
     /* countries: the period's placed counts, and the waiting places an hour old read as placed */
-    const placed = new Map();
+    const placed = new Map(/** @type {Array<[string, number]>} */ ([]));
     let unplaced = 0;
-    for (const r of this.#rows(`SELECT country, SUM(count) AS n FROM security_counts WHERE hour >= ? AND hour < ?
-                                GROUP BY country`, f.fromH, f.toH)) {
+    for (const r of /** @type {{country: string, n: number}[]} */ (
+      storedRows("security_counts", this.sql, `SELECT country, SUM(count) AS n FROM security_counts WHERE hour >= ? AND hour < ?
+                                GROUP BY country`, f.fromH, f.toH))) {
       if (r.country === "") unplaced += Number(r.n);
       else placed.set(r.country, (placed.get(r.country) ?? 0) + Number(r.n));
     }
-    for (const p of this.#rows(`SELECT country, COUNT(*) AS n FROM security_pending WHERE at <= ? AND hour >= ?
-                                AND hour < ? AND country IS NOT NULL GROUP BY country`, now - HOUR_MS, f.fromH, f.toH)) {
+    for (const p of /** @type {{country: string, n: number}[]} */ (
+      storedRows("security_pending", this.sql, `SELECT country, COUNT(*) AS n FROM security_pending WHERE at <= ? AND hour >= ?
+                                AND hour < ? AND country IS NOT NULL GROUP BY country`, now - HOUR_MS, f.fromH, f.toH))) {
       const n = Math.min(Number(p.n), unplaced);
       unplaced -= n;
       placed.set(p.country, (placed.get(p.country) ?? 0) + n);
@@ -1750,6 +2491,7 @@ export class Credentials {
   /* R45: the level over the 24 hours ending now, for `notice-producers`' one "Noticed" when it becomes High; an
      in-plane read reached by no route and answered to no viewer. Writes nothing; never throws. (N743; K2038) When the
      counts cannot be read the failure is answered as one, `{level: null, levelAt: null}`, never `Ordinary`. */
+  /** @returns {SecurityLevel} */
   securityLevel() {
     try {
       const now = this.#nowMs();
@@ -1762,6 +2504,10 @@ export class Credentials {
      country and over counts not placed, for the hours that start at or after `from` and before `to`. An in-plane read
      reached by no route and answered to no viewer; it names no country, writes nothing and never throws. Counts that
      cannot be read are a refusal naming the failure, never zeros, so the forwarding sends them as absent. */
+  /**
+   * Refusals: SECURITY_PERIOD_INVALID, SECURITY_COUNTS_UNREADABLE.
+   * @param {{from?: unknown, to?: unknown}} [asked]
+   */
   securityTotals({ from = null, to = null } = {}) {
     const fromMs = Credentials.#instantOf(from), toMs = Credentials.#instantOf(to);
     const fault = !Number.isFinite(fromMs) ? localize("credentials.index.from_is_not_an", "from is not an instant")
@@ -1769,10 +2515,13 @@ export class Credentials {
       : fromMs >= toMs ? localize("credentials.index.from_is_not_before", "from is not before to") : null;
     if (fault) return Credentials.#periodRefusal(fault, localize("credentials.index.the_period_is_from_2", "The period is from an earlier instant to a later one."));
     try {
-      const counts = Object.fromEntries(SECURITY_KINDS.map((k) => [k, 0]));
+      /** @type {{[kind: string]: number}} */
+      const counts = {};
+      for (const k of SECURITY_KINDS) counts[k] = 0;
       /* the hours h with h·H in [from, to) */
-      for (const r of this.#rows(`SELECT kind, SUM(count) AS n FROM security_counts WHERE hour >= ? AND hour < ?
-                                  GROUP BY kind`, Math.ceil(fromMs / HOUR_MS), Math.ceil(toMs / HOUR_MS)))
+      for (const r of /** @type {{kind: string, n: number}[]} */ (
+        storedRows("security_counts", this.sql, `SELECT kind, SUM(count) AS n FROM security_counts WHERE hour >= ? AND hour < ?
+                                  GROUP BY kind`, Math.ceil(fromMs / HOUR_MS), Math.ceil(toMs / HOUR_MS))))
         if (SECURITY_KINDS.includes(r.kind)) counts[r.kind] = Number(r.n);
       return { ok: true, from: Credentials.#iso(fromMs), to: Credentials.#iso(toMs), counts };
     } catch (e) {
@@ -1795,19 +2544,23 @@ export class Credentials {
 
   static #CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
+  /** @returns {string} */
   static #newCode() {
     const b = crypto.getRandomValues(new Uint8Array(20));
     const chars = [...b].map((x) => Credentials.#CODE_ALPHABET[x & 31]).join("");
-    return chars.match(/.{5}/g).join("-");
+    return (chars.match(/.{5}/g) ?? []).join("-");   /* twenty characters: four groups, never none */
   }
 
   /* A code as typed: case, spaces and dashes do not matter. */
+  /** @param {unknown} code @returns {string} */
   static #codeSha(code) { return sha256HexSync(String(code ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "")); }
 
   /* The founder's role is `admin`; a member's `member:<id>`. */
+  /** @param {string} id @returns {string} */
   static #roleFor(id) { return id === ROOT ? ROOT : `member:${id}`; }
 
   /* R47 (T47; R68): whether `role` is an active member's, or the founder's once claimed, now. */
+  /** @param {string} role @returns {boolean} */
   #roleIsActive(role) {
     return role === ROOT || (typeof role === "string" && role.startsWith("member:") && role.length > 7)
       ? this.#holderActive(role === ROOT ? ROOT : role.slice(7)) : false;
@@ -1815,11 +2568,15 @@ export class Credentials {
 
   /* R46 (T47; R68, K3060 D4): ten codes for `by`'s own role, any active member's or the claimed founder's; issuing
      again spends every earlier unspent code of that role. Anyone else is refused RECOVERY_CODES_NOT_A_MEMBER. */
+  /**
+   * Refusal: RECOVERY_CODES_NOT_A_MEMBER.
+   * @param {{by?: string | null}} [asked]
+   */
   recoveryCodesIssue({ by = null } = {}) {
     const who = Credentials.#memberOf(by);
     /* DEC-49 REGION is-recovery-codes-member */
     if (who === null || isMachineIdentity(by) || isMachineIdentity(who) || !this.#holderActive(who))
-      return Credentials.#row(SIGN_IN_CHECKS, "RECOVERY_CODES_NOT_A_MEMBER", localize("credentials.index.recovery_codes_are_issued", "recovery codes are issued to an active member for their own account, from their own signed-in session. Nothing was issued."), { by: by ?? null });
+      return Credentials.#row(SIGN_IN_CHECKS.RECOVERY_CODES_NOT_A_MEMBER, "RECOVERY_CODES_NOT_A_MEMBER", localize("credentials.index.recovery_codes_are_issued", "recovery codes are issued to an active member for their own account, from their own signed-in session. Nothing was issued."), { by: by ?? null });
     /* END DEC-49 REGION is-recovery-codes-member */
     const role = Credentials.#roleFor(who);
     const issuedAt = stampSecond(this.#nowMs());
@@ -1834,13 +2591,15 @@ export class Credentials {
   }
 
   /* R46: `by`'s own codes, counted; never a code or a digest. */
+  /** @param {{by?: string | null}} [asked] @returns {RecoveryCodesState} */
   recoveryCodesState({ by = null } = {}) {
     const id = Credentials.#memberOf(by);
     if (id === null || isMachineIdentity(by)) return { ok: true, held: false, remaining: 0, issuedAt: null };
-    const r = this.#one(`SELECT COUNT(*) AS n, MAX(issued_at) AS at FROM recovery_codes WHERE role=? AND spent_at IS NULL`,
-      Credentials.#roleFor(id));
+    const r = /** @type {{n: number, at: string | null} | null} */ (
+      storedRow("recovery_codes", this.sql, `SELECT COUNT(*) AS n, MAX(issued_at) AS at FROM recovery_codes WHERE role=? AND spent_at IS NULL`,
+        Credentials.#roleFor(id)));
     const remaining = Number(r?.n ?? 0);
-    return { ok: true, held: remaining > 0, remaining, issuedAt: remaining > 0 ? r.at : null };
+    return { ok: true, held: remaining > 0, remaining, issuedAt: remaining > 0 ? r?.at ?? null : null };   /* r is there when any remain */
   }
 
   static #recoveryRefused() {
@@ -1853,6 +2612,10 @@ export class Credentials {
 
   /* R47: reached without a credential. (T47; R67; T49 R75) `handle` names the role as `login`'s does, and `role` is no
      longer read; (R68) any active member's role recovers. */
+  /**
+   * Refusals: SIGN_IN_PAUSED, PASSWORD_TOO_SHORT, RECOVERY_REFUSED (one answer for every arm).
+   * @param {{handle?: unknown, code?: unknown, password?: unknown, source?: unknown, country?: unknown}} [asked]
+   */
   async recover({ handle = null, code = null, password = null, source = null, country = null } = {}) {
     const asked = this.#roleByHandle(handle);
     const gate = await this.#gate({ role: asked, source, country, password });
@@ -1863,8 +2626,11 @@ export class Credentials {
     }
     const presented = Credentials.#codeSha(code);
     /* R41: every unspent code of the role compared, in constant time, none skipped */
-    const unspent = (r) => this.#rows(`SELECT code_sha FROM recovery_codes WHERE role=? AND spent_at IS NULL`, r);
+    /** @param {string} r */
+    const unspent = (r) => /** @type {{code_sha: string}[]} */ (
+      storedRows("recovery_codes", this.sql, `SELECT code_sha FROM recovery_codes WHERE role=? AND spent_at IS NULL`, r));
     const matches = () => {
+      /** @type {string | null} */
       let hit = null;
       for (const r of unspent(asked)) if (Credentials.#same(presented, r.code_sha, { digests: true })) hit = r.code_sha;
       return hit;
@@ -1884,7 +2650,8 @@ export class Credentials {
       const at = stampSecond(this.#nowMs());
       this.#storePassword(asked, hashed);
       this.sql.exec(`UPDATE recovery_codes SET spent_at=? WHERE code_sha=?`, at, hit);
-      this.#endSessions(this.#rows(`SELECT token_sha FROM sessions WHERE role=?`, asked).map((r) => r.token_sha));
+      this.#endSessions(/** @type {{token_sha: string}[]} */ (storedRows("sessions", this.sql, `SELECT token_sha FROM sessions WHERE role=?`, asked))
+        .map((r) => r.token_sha));
       this.sql.exec(`INSERT INTO recoveries (role, at) VALUES (?,?)`, asked, at);
       return { ok: true, role: asked, remaining: unspent(asked).length };
     });
@@ -1902,27 +2669,32 @@ export class Credentials {
    * expired, spent, ended by a newer link or by the member's revocation, R16) is the one RESET_LINK_DEAD. */
 
   /* R69: the live link a presented one names, or null. */
+  /** @param {unknown} link @returns {ResetLinkRow | null} */
   #liveResetLink(link) {
     if (typeof link !== "string" || link === "") return null;
-    const r = this.#one(`SELECT link_sha, member_id, expires_at FROM password_reset_links
-                         WHERE link_sha=? AND spent_at IS NULL AND ended_at IS NULL`, sha256HexSync(link));
+    const r = /** @type {ResetLinkRow | null} */ (storedRow("password_reset_links", this.sql, `SELECT link_sha, member_id, expires_at FROM password_reset_links
+                         WHERE link_sha=? AND spent_at IS NULL AND ended_at IS NULL`, sha256HexSync(link)));
     return r && r.expires_at > this.#nowMs() && this.#holderActive(r.member_id) ? r : null;
   }
 
   static #resetLinkDead() {
     /* DEC-49 REGION is-reset-link-live */
-    return Credentials.#row(ACCOUNT_CHECKS, "RESET_LINK_DEAD", localize("credentials.index.this_reset_link_does", "this reset link does not work: it was used, it expired, a newer one replaced it, or it never existed. Which, it does not say. Nothing was changed."));
+    return Credentials.#row(ACCOUNT_CHECKS.RESET_LINK_DEAD, "RESET_LINK_DEAD", localize("credentials.index.this_reset_link_does", "this reset link does not work: it was used, it expired, a newer one replaced it, or it never existed. Which, it does not say. Nothing was changed."));
     /* END DEC-49 REGION is-reset-link-live */
   }
 
   /* R69 `passwordResetLinkMake` (`op=passwordresetlink`): an active administrator's act, for an active member. */
+  /**
+   * Refusals: membership's NOT_AN_ADMIN, RESET_LINK_MEMBER_NOT_ACTIVE.
+   * @param {{member?: unknown, by?: unknown}} [asked]
+   */
   passwordResetLinkMake({ member = null, by = null } = {}) {
     const bar = this.#adminBar(by, "making a password reset link");
     if (bar) return bar;
     const id = Credentials.#memberOf(member);
     /* DEC-49 REGION is-reset-link-member */
     if (id === null || id === ROOT || isMachineIdentity(id) || this.#memberFacts(id)?.status !== "active")
-      return Credentials.#row(ACCOUNT_CHECKS, "RESET_LINK_MEMBER_NOT_ACTIVE", localize("credentials.index.a_reset_link_is_made", "a reset link is made only for an active member of the team. Nothing was made."), { member: id });
+      return Credentials.#row(ACCOUNT_CHECKS.RESET_LINK_MEMBER_NOT_ACTIVE, "RESET_LINK_MEMBER_NOT_ACTIVE", localize("credentials.index.a_reset_link_is_made", "a reset link is made only for an active member of the team. Nothing was made."), { member: id });
     /* END DEC-49 REGION is-reset-link-member */
     const link = `rl-${Credentials.#rand(32)}`;
     const now = this.#nowMs();
@@ -1938,6 +2710,10 @@ export class Credentials {
 
   /* R69 `passwordResetLook` (`op=passwordresetlook`, public): live, with the member's handle and when it expires; or
      RESET_LINK_DEAD for every other arm. Writes nothing. */
+  /**
+   * Refusal: RESET_LINK_DEAD.
+   * @param {{link?: unknown}} [asked]
+   */
   passwordResetLook({ link = null } = {}) {
     const r = this.#liveResetLink(link);
     return r ? { ok: true, live: true, handle: this.#memberFacts(r.member_id)?.handle ?? null,
@@ -1946,6 +2722,10 @@ export class Credentials {
 
   /* R69 `passwordReset` (`op=passwordreset`, public): R38's window (under the link's member, or one role of its own
      for a dead link), a password of 12 or more, then the link; a dead link is counted as a refused recovery is. */
+  /**
+   * Refusals: SIGN_IN_PAUSED, PASSWORD_TOO_SHORT, RESET_LINK_DEAD.
+   * @param {{link?: unknown, password?: unknown, source?: unknown, country?: unknown}} [asked]
+   */
   async passwordReset({ link = null, password = null, source = null, country = null } = {}) {
     const found = this.#liveResetLink(link);
     const gate = await this.#gate({ role: found ? `member:${found.member_id}` : "reset-link", source, country, password });
@@ -1958,7 +2738,8 @@ export class Credentials {
       const role = `member:${live.member_id}`;
       this.#storePassword(role, hashed);
       this.sql.exec(`UPDATE password_reset_links SET spent_at=? WHERE link_sha=?`, stampSecond(this.#nowMs()), live.link_sha);
-      const all = this.#rows(`SELECT token_sha FROM sessions WHERE role=?`, role).map((r) => r.token_sha);
+      const all = /** @type {{token_sha: string}[]} */ (storedRows("sessions", this.sql, `SELECT token_sha FROM sessions WHERE role=?`, role))
+        .map((r) => r.token_sha);
       this.#endSessions(all);
       return { ok: true, member: live.member_id, ended: all.length };
     });
@@ -1975,10 +2756,11 @@ export class Credentials {
    * Each outside security tool's credentials are held here too, under `security:<tool_id>`, set when an administrator
    * adds the tool and read for each call to it (`file-safety` R28, R29); such a key may be a set of named fields held
    * as one value, and a set with no key removes the service's key, which turns it off (`file-safety` R30). */
+  /** @param {unknown} service */
   #keyedService(service) {
     /* DEC-49 REGION is-keyed-service */
-    if (!KEYED_SERVICES.includes(service) && !(typeof service === "string" && SECURITY_SERVICE_RE.test(service)))
-      return Credentials.#row(KEYED_SERVICE_CHECKS, "UNKNOWN_KEYED_SERVICE", localize("credentials.index.the_keyed_services_are",
+    if (typeof service !== "string" || (!KEYED_SERVICES.includes(service) && !SECURITY_SERVICE_RE.test(service)))
+      return Credentials.#row(KEYED_SERVICE_CHECKS.UNKNOWN_KEYED_SERVICE, "UNKNOWN_KEYED_SERVICE", localize("credentials.index.the_keyed_services_are",
         "the keyed services are {services}, and {prefix}<tool id> for each security tool. Nothing was changed.",
         { services: KEYED_SERVICES.join(", "), prefix: SECURITY_SERVICE_PREFIX }),
         { service: typeof service === "string" ? service.slice(0, 40) : null });
@@ -1986,6 +2768,7 @@ export class Credentials {
     /* END DEC-49 REGION is-keyed-service */
   }
 
+  /** @param {unknown} by @param {string} act */
   #adminBar(by, act) {
     const who = Credentials.#memberOf(by);
     return who !== null && !isMachineIdentity(by) && this.membership.isAdministrator(who) ? null : notAnAdmin(by ?? null, act);
@@ -1994,25 +2777,36 @@ export class Credentials {
   /* R29: one key, a string; or a set of named fields (`{name: value}`, at least one, each name 1 to 64 letters, digits,
      `.`, `_` or `-` and each value a non-blank string), held and answered as one value. No key at all (null or left
      out) removes the service's key. Answers the form to seal, or the refusal. */
+  /**
+   * @param {unknown} key
+   * @returns {{empty: unknown} | {form: "key" | "fields", text: string}}
+   */
   static #keyForm(key) {
     if (typeof key === "string") return key.trim() === "" ? { empty: word("credentials.key_given") } : { form: "key", text: key };
     if (key && typeof key === "object" && !Array.isArray(key) && Object.getPrototypeOf(key) === Object.prototype) {
-      const names = Object.keys(key);
+      /* a plain object handed to this service: its own fields, decoded here */
+      const fields = /** @type {{[name: string]: unknown}} */ (key);
+      const names = Object.keys(fields);
       if (!names.length) return { empty: word("credentials.set_fields_empty") };
       for (const n of names) {
         if (!/^[A-Za-z0-9._-]{1,64}$/.test(n)) return { empty: word("credentials.field_name_set", { n: String(n.slice(0, 64)) }) };
-        if (typeof key[n] !== "string" || key[n].trim() === "") return { empty: word("credentials.field_holds_value", { n: String(n) }) };
+        const v = fields[n];
+        if (typeof v !== "string" || v.trim() === "") return { empty: word("credentials.field_holds_value", { n: String(n) }) };
       }
-      return { form: "fields", text: JSON.stringify(Object.fromEntries(names.sort().map((n) => [n, key[n]]))) };
+      return { form: "fields", text: JSON.stringify(Object.fromEntries(names.sort().map((n) => [n, fields[n]]))) };
     }
     return { empty: word("credentials.key_given") };
   }
 
+  /**
+   * Refusals: membership's NOT_AN_ADMIN, UNKNOWN_KEYED_SERVICE, KEYED_SERVICE_NO_KEY, ai-accounts' seal refusal.
+   * @param {{service?: unknown, key?: unknown, by?: unknown}} [asked]
+   */
   async keyedServiceSet({ service = null, key = null, by = null } = {}) {
     const bar = this.#adminBar(by, localize("credentials.index.setting_the_teams_key", "setting the team's key for an outside service"));
     if (bar) return bar;
     const unknown = this.#keyedService(service);
-    if (unknown) return unknown;
+    if (unknown || typeof service !== "string") return unknown;   /* a service it knows is a string */
     if (key === null || key === undefined) {   /* a set with no key removes it, and the service is off */
       const held = this.#keyedState(service).held;
       this.sql.exec(`DELETE FROM keyed_services WHERE service=?`, service);
@@ -2020,8 +2814,8 @@ export class Credentials {
     }
     const k = Credentials.#keyForm(key);
     /* DEC-49 REGION is-keyed-service-key */
-    if (k.empty)
-      return Credentials.#row(KEYED_SERVICE_CHECKS, "KEYED_SERVICE_NO_KEY", localize("credentials.index.empty_nothing_was", "{empty}. Nothing was changed.", { empty: k.empty }));
+    if ("empty" in k)   /* the words of what is missing, never empty */
+      return Credentials.#row(KEYED_SERVICE_CHECKS.KEYED_SERVICE_NO_KEY, "KEYED_SERVICE_NO_KEY", localize("credentials.index.empty_nothing_was", "{empty}. Nothing was changed.", { empty: k.empty }));
     /* END DEC-49 REGION is-keyed-service-key */
     /* (T48; K3101) sealed through `ai-accounts` R24, byte-identical to the seal held here before, so every key opens */
     const s = await this.accounts.sealText({ owner: `group:${service}`, kind: k.form, text: k.text });
@@ -2035,43 +2829,56 @@ export class Credentials {
     return { ok: true, service, held: true, set_at: setAt };
   }
 
+  /**
+   * Refusals: membership's NOT_AN_ADMIN, UNKNOWN_KEYED_SERVICE.
+   * @param {{service?: unknown, on?: unknown, by?: unknown}} [asked]
+   */
   keyedServiceSwitch({ service = null, on = false, by = null } = {}) {
     const bar = this.#adminBar(by, localize("credentials.index.switching_the_teams_key", "switching the team's key for an outside service"));
     if (bar) return bar;
     const unknown = this.#keyedService(service);
-    if (unknown) return unknown;
+    if (unknown || typeof service !== "string") return unknown;   /* a service it knows is a string */
     this.sql.exec(`INSERT INTO keyed_services (service, is_on) VALUES (?,?)
                    ON CONFLICT(service) DO UPDATE SET is_on=excluded.is_on`, service, on === true ? 1 : 0);
     return { ok: true, ...this.#keyedState(service) };
   }
 
   /* A service is on only while it is switched on AND holds a key. */
+  /** @param {string} service @returns {KeyedState} */
   #keyedState(service) {
-    const r = this.#one(`SELECT sealed, is_on, set_by, set_at FROM keyed_services WHERE service=?`, service);
+    const r = /** @type {KeyedStateRow | null} */ (
+      storedRow("keyed_services", this.sql, `SELECT sealed, is_on, set_by, set_at FROM keyed_services WHERE service=?`, service));
     const held = !!(r && r.sealed);
-    return { service, held, on: held && !!r.is_on, set_by: r?.set_by ?? null, set_at: r?.set_at ?? null };
+    return { service, held, on: held && !!r?.is_on, set_by: r?.set_by ?? null, set_at: r?.set_at ?? null };   /* held: r is there */
   }
 
   /* Every named service, then each security tool's that holds a row, in order; never a key. */
+  /** @returns {{services: KeyedState[]}} */
   keyedServices() {
-    const tools = this.#rows(`SELECT service FROM keyed_services WHERE service LIKE 'security:%' ORDER BY service`)
+    const tools = /** @type {{service: string}[]} */ (
+      storedRows("keyed_services", this.sql, `SELECT service FROM keyed_services WHERE service LIKE 'security:%' ORDER BY service`))
       .map((r) => r.service).filter((x) => SECURITY_SERVICE_RE.test(x));
     return { services: [...KEYED_SERVICES, ...tools].map((s) => this.#keyedState(s)) };
   }
 
   /* The key, to its in-plane caller only while the service is on; never routed. A set of fields is answered as the
      object it was set as. */
+  /**
+   * Refusals: UNKNOWN_KEYED_SERVICE, KEYED_SERVICE_OFF, ai-accounts' ACCOUNT_SEAL_UNAVAILABLE.
+   * @param {{service?: unknown}} [asked]
+   */
   async keyedServiceFor({ service = null } = {}) {
     const unknown = this.#keyedService(service);
-    if (unknown) return unknown;
-    const off = () => Credentials.#row(KEYED_SERVICE_CHECKS, "KEYED_SERVICE_OFF", localize("credentials.index.the_teams_key_for", "the team's key for this service is off or not held; the caller goes on without it."), { service });
+    if (unknown || typeof service !== "string") return unknown;   /* a service it knows is a string */
+    const off = () => Credentials.#row(KEYED_SERVICE_CHECKS.KEYED_SERVICE_OFF, "KEYED_SERVICE_OFF", localize("credentials.index.the_teams_key_for", "the team's key for this service is off or not held; the caller goes on without it."), { service });
     /* DEC-49 REGION is-keyed-service-on */
     if (!this.#keyedState(service).on) return off();
     /* END DEC-49 REGION is-keyed-service-on */
     /* (T48; K3101) opened through `ai-accounts` R24, which answers ACCOUNT_SEAL_UNAVAILABLE (its one site) when no seal
        secret is bound or the key does not open; a set of fields that opens and does not parse is answered the same
        refusal, asked of that site with nothing to open */
-    const r = this.#one(`SELECT sealed, iv, form FROM keyed_services WHERE service=?`, service);
+    const r = /** @type {{sealed: string | null, iv: string | null, form: string | null}} */ (   /* on: its row is held */
+      storedRow("keyed_services", this.sql, `SELECT sealed, iv, form FROM keyed_services WHERE service=?`, service));
     const form = r.form === "fields" ? "fields" : "key";
     const owner = `group:${service}`;
     const opened = await this.accounts.unsealText({ owner, kind: form, sealed: r.sealed, iv: r.iv });
@@ -2088,6 +2895,10 @@ export class Credentials {
    `membership` (a test's own) are read on the first call only. `now` (K5148) is the instance clock, read on the first call
    only, as retrieval's and capture-requests' are; none handed, the store's environment or the wall clock answers. */
 const OF = new WeakMap();
+/**
+ * @param {StoreContext} ctx
+ * @param {CredentialsOptions} [options]
+ */
 export function credentialsOf(ctx, { record = null, membership = null, sealSecret = null, now = null } = {}) {
   const storage = ctx && ctx.storage ? ctx.storage : ctx;
   let c = OF.get(storage);
@@ -2106,6 +2917,7 @@ export function credentialsOf(ctx, { record = null, membership = null, sealSecre
 /* R72 (T48, transitional; K3101): each service that moved to `ai-accounts` (its R1–R23) answered here through its own,
    byte for byte: a delegate per name, never a copy of its code (K624). Deleted, with `ACCOUNT_CHECKS`' view and the
    spread in `credentialsOps`, by this module's first job after its last user re-points (split map §5). */
+/** @type {ReadonlyArray<"accountReferenceSet" | "accountReferenceRemove" | "accountReferenceState" | "accountReferenceFor" | "accountFor" | "registerDisclosureRead" | "disclosureDue" | "accountUsesSet" | "accountUses" | "accountUsesOf" | "accountHistory" | "subscriptionConnected" | "subscriptionDisconnect" | "subscriptionTokenHold" | "subscriptionTokenRefused" | "groupKeySet" | "groupKeyRemove" | "groupKeySwitch" | "groupKeyState" | "groupKeySwitches" | "groupKeyNotice" | "groupKeyNoticeSeen" | "aiKeepAwaySet" | "aiKeepAwayState" | "aiKeptAway" | "projectKeySet" | "projectSigninSet" | "projectAccountRemove" | "projectAccountSwitch" | "projectAccountState" | "projectKeyNotice" | "projectKeyNoticeSeen" | "projectAccountsSuspended" | "projectAiKeepAwaySet" | "projectAiKeepAwayState" | "projectsKeptAway">} */
 export const MOVED_TO_AI_ACCOUNTS = Object.freeze([
   "accountReferenceSet", "accountReferenceRemove", "accountReferenceState", "accountReferenceFor", "accountFor",
   "registerDisclosureRead", "disclosureDue", "accountUsesSet", "accountUses", "accountUsesOf", "accountHistory",
@@ -2123,11 +2935,27 @@ for (const name of MOVED_TO_AI_ACCOUNTS)
    membership's, and control-plane's `dispatch` answers every store request over it). `url` carries the control
    plane's stamps (`by`, `who`) in its query, read AFTER the body is spread, so a caller's own copy never wins (D-136);
    `body` is the parsed body; `env` the store's environment. */
+/**
+ * The ops' arms, each answering its op when called.
+ * @param {Credentials} c
+ * @param {URL} url the store request's address, carrying the control plane's stamps in its query
+ * @param {unknown} body the parsed body
+ * @param {StoreEnv | null} [env]
+ */
 export function credentialsOps(c, url, body, env) {
   /* K5132: the store's environment is the instance clock's source (`#nowMs`), so every op this map answers reads it */
   if (env && typeof env === "object") c.env = env;
-  const doorStamps = (u) => ({ source: u.searchParams.get("source"), country: u.searchParams.get("country") });
-  const bodyField = (k) => (body && typeof body === "object" && !Array.isArray(body) && typeof body[k] === "string" ? body[k] : null);
+  /* the body's fields when it is a JSON object, else none: each arm reads only named fields, so a body of any other
+     kind is read as one with none */
+  const fields = body && typeof body === "object" && !Array.isArray(body) ? body : null;
+  /**
+   * A field of the body, as it was sent.
+   * @param {"password" | "member" | "link" | "keyB64" | "project" | "secretSha" | "current" | "kind" | "country" | "handle"
+   *   | "code" | "service" | "key" | "on"} k
+   */
+  const field = (k) => (fields !== null ? /** @type {{[field: string]: unknown}} */ (body)[k] : undefined);
+  /** @param {"password" | "member" | "link" | "keyB64" | "project"} k */
+  const bodyField = (k) => { const v = field(k); return typeof v === "string" ? v : null; };
   const by = () => url.searchParams.get("by");
   return {
     /* R72 (T48, transitional; K3101): the 24 ops that moved to `ai-accounts`, answered by its own route map over this
@@ -2139,8 +2967,8 @@ export function credentialsOps(c, url, body, env) {
        only, where the control plane sets it after removing any a caller sent; a `secretSha` in the query is never
        read, so no digest travels in an internal address. */
     aicredentialmint: () => {
-      const b = body && typeof body === "object" && !Array.isArray(body) ? body : {};
-      return c.aiCredentialMint({ ...b, who: url.searchParams.get("who"), secretSha: b.secretSha ?? null });
+      const b = fields ?? {};
+      return c.aiCredentialMint({ ...b, who: url.searchParams.get("who"), secretSha: field("secretSha") ?? null });
     },
     aicredentialrevoke: () => c.aiCredentialRevoke({
       tokenId: url.searchParams.get("tokenId"),
@@ -2155,41 +2983,41 @@ export function credentialsOps(c, url, body, env) {
     /* R38, R44 (T35): `source` (the caller's keyed fingerprint of the connecting address, never the address) and
        `country` (Cloudflare's label) are the control plane's stamps, read from the query after the body, so a caller
        cannot choose the window it is counted in (admission's, T35-71). */
-    claim: () => c.claim({ ...(body || {}), tokenFp: url.searchParams.get("fp"), ...doorStamps(url) }),
-    login: () => c.login({ ...(body || {}), ...doorStamps(url) }),
+    claim: () => c.claim({ password: field("password"), handle: field("handle"), tokenFp: url.searchParams.get("fp"),
+                            source: url.searchParams.get("source"), country: url.searchParams.get("country") }),
+    login: () => c.login({ ...(fields ?? {}), source: url.searchParams.get("source"), country: url.searchParams.get("country") }),
     /* R3 (T37; DEC-182 (4)): a member's own change, `{current, password}` from the body; the role from the session the
        control plane authenticated (`session`), `by` its stamp, `source` and `country` the door's; a `role` in the
        body is never read. */
     setpassword: () => {
-      const b = body && typeof body === "object" && !Array.isArray(body) ? body : {};
-      return c.passwordChange({ current: b.current ?? null, password: b.password ?? null, by: url.searchParams.get("by"),
-                                session: url.searchParams.get("session"), ...doorStamps(url) });
+      return c.passwordChange({ current: field("current") ?? null, password: field("password") ?? null, by: url.searchParams.get("by"),
+                                session: url.searchParams.get("session"), source: url.searchParams.get("source"), country: url.searchParams.get("country") });
     },
     /* (T47; R65) a request the door marks `background=1` is no activity */
     session: () => ({ session: c.session(url.searchParams.get("t"), { background: url.searchParams.get("background") === "1" }) }),
     /* R65, R66 (T47): the password asked again on the session the control plane authenticated (`session`, its stamp),
        from the body only; `source` and `country` the door's */
-    unlock: () => c.unlock({ token: url.searchParams.get("session"), password: bodyField("password"), ...doorStamps(url) }),
-    reauth: () => c.reauth({ token: url.searchParams.get("session"), password: bodyField("password"), ...doorStamps(url) }),
+    unlock: () => c.unlock({ token: url.searchParams.get("session"), password: bodyField("password"), source: url.searchParams.get("source"), country: url.searchParams.get("country") }),
+    reauth: () => c.reauth({ token: url.searchParams.get("session"), password: bodyField("password"), source: url.searchParams.get("source"), country: url.searchParams.get("country") }),
     /* R69 (T47): the administrator's reset link, `by` the stamp; the look and the reset reached with no credential, the
        link from the body only, never an address */
     passwordresetlink: () => c.passwordResetLinkMake({ member: bodyField("member") ?? url.searchParams.get("member"), by: by() }),
     passwordresetlook: () => c.passwordResetLook({ link: bodyField("link") }),
-    passwordreset: () => c.passwordReset({ link: bodyField("link"), password: bodyField("password"), ...doorStamps(url) }),
+    passwordreset: () => c.passwordReset({ link: bodyField("link"), password: bodyField("password"), source: url.searchParams.get("source"), country: url.searchParams.get("country") }),
     /* R39 (F14): the session the control plane authenticated (`session`, its stamp). */
     signout: () => c.signOut({ token: url.searchParams.get("session") }),
     signouteverywhere: () => c.signOutEverywhere({ token: url.searchParams.get("session") }),
     /* R45: an administrator's read; the period from the query or the body, `by` the stamp. */
-    securitymap: () => c.securityMap({ from: url.searchParams.get("from"), to: url.searchParams.get("to"), ...(body || {}),
+    securitymap: () => c.securityMap({ from: url.searchParams.get("from"), to: url.searchParams.get("to"), ...(fields ?? {}),
                                        by: url.searchParams.get("by") }),
     /* R46, R47 (K1888): an administrator's own codes; `recover` reached with no credential, under R38's window. */
     recoverycodesissue: () => c.recoveryCodesIssue({ by: url.searchParams.get("by") }),
     recoverycodesstate: () => c.recoveryCodesState({ by: url.searchParams.get("by") }),
-    recover: () => c.recover({ ...(body || {}), ...doorStamps(url) }),
+    recover: () => c.recover({ handle: field("handle"), code: field("code"), password: field("password"), source: url.searchParams.get("source"), country: url.searchParams.get("country") }),
     /* REC-159: spread the body, THEN the stamp. */
-    signeradd: () => c.signerAdd({ ...(body || {}), by: url.searchParams.get("by") }),
+    signeradd: () => c.signerAdd({ ...(fields ?? {}), by: url.searchParams.get("by") }),
     signerlist: () => c.signerList(),
-    signerset: () => c.signerSet({ ...(body || {}), by: url.searchParams.get("by") }),
+    signerset: () => c.signerSet({ ...(fields ?? {}), by: url.searchParams.get("by") }),
     /* R83 (T51): the key from the body, the administrator from the control plane's stamp (`viewer`, else `by`), never the body */
     signerknown: () => c.signerKnown({ keyB64: bodyField("keyB64"), viewer: url.searchParams.get("viewer") ?? url.searchParams.get("by") }),
     /* T33-20 (R27–R29): the ask grant and the keyed services, `by` the control plane's stamp and the session the one it
@@ -2201,14 +3029,13 @@ export function credentialsOps(c, url, body, env) {
     aigrantmint: () => c.aiGrantMint({ member: url.searchParams.get("member"), by: url.searchParams.get("by"),
                                        session: url.searchParams.get("session"),
                                        project: bodyField("project") ?? (url.searchParams.get("project") || null) }),
-    keyedserviceset: () => c.keyedServiceSet({ ...(body || {}), by: url.searchParams.get("by") }),
-    keyedserviceswitch: () => c.keyedServiceSwitch({ ...(body || {}), by: url.searchParams.get("by") }),
+    keyedserviceset: () => c.keyedServiceSet({ service: field("service"), key: field("key"), by: url.searchParams.get("by") }),
+    keyedserviceswitch: () => c.keyedServiceSwitch({ service: field("service"), on: field("on"), by: url.searchParams.get("by") }),
     keyedservices: () => c.keyedServices(),
     /* R50 (N744; K2038): STORE-INTERNAL, no spec (op-declarations R6): R44's write for admission R22, reached from the
        Worker through the store as `doorbellrefused` is. It takes `{kind, country}` from the body and nothing else. */
     securitycount: () => {
-      const b = body && typeof body === "object" && !Array.isArray(body) ? body : {};
-      return c.securityCount({ kind: b.kind ?? null, country: b.country ?? null });
+      return c.securityCount({ kind: field("kind") ?? null, country: field("country") ?? null });
     },
   };
 }
