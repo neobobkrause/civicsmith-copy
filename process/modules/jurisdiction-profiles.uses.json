@@ -1,15 +1,9 @@
 {
   "module": "jurisdiction-profiles",
-  "written": {"commit":"0687fd6b7735819d2dbac6992ebde7ee9a0b6f6c","tool":"b931c938aca6900e1cb8bc07084ef51d39114004"},
+  "written": {"commit":"7cfd7377f2af09ba923bf8db798f6fe687d0ded5","tool":"0339eb192c7ffa1e603f3b2c0b1f2b0481e2a53f"},
   "providers": [],
   "uses": [],
-  "outside": [
-    {"rule":"S4","file":"jurisdictions/profiles/test-port-ellery.mjs","side":"code","line":25,"mayRefer":["^"],"waitsOn":"this module: code the checker accepts under the standard's settings","tests":[]},
-    {"rule":"S4","file":"jurisdictions/profiles/test-port-ellery.mjs","side":"code","line":25,"mayRefer":["^"],"waitsOn":"this module: code the checker accepts under the standard's settings","tests":[]},
-    {"rule":"S4","file":"jurisdictions/profiles/test-port-ellery.mjs","side":"code","line":25,"mayRefer":["^"],"waitsOn":"this module: code the checker accepts under the standard's settings","tests":[]},
-    {"rule":"S4","file":"jurisdictions/profiles/test-port-ellery.mjs","side":"code","line":25,"mayRefer":["^"],"waitsOn":"this module: code the checker accepts under the standard's settings","tests":[]},
-    {"rule":"R1","file":"jurisdictions/profiles/test-port-ellery.mjs","side":"code","line":27,"mayRefer":["^"],"waitsOn":"this module","tests":[]}
-  ],
+  "outside": [],
   "orderFaults": [],
   "copies": [],
   "packages": [
