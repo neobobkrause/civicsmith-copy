@@ -5899,357 +5899,357 @@
       "en": "credential governance: a member removes their own account reference; the subject is a credential, not a bundle",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1770
+      "line": 2531
     },
     {
       "id": "ai-accounts.declared.accountreferenceset",
       "en": "credential governance: a member's own assistant account reference, never answered; the subject is a credential, not a bundle",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1768
+      "line": 2529
     },
     {
       "id": "ai-accounts.declared.accountusesset",
       "en": "the account's configuration: an owner sets one of its uses' switches (explore no, ask or yes); it moves no document, claim or grade",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1772
+      "line": 2533
     },
     {
       "id": "ai-accounts.declared.projectaccountremove",
       "en": "credential governance: an owner removes the project's account; the subject is who pays for the assistant, not a bundle",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1778
+      "line": 2539
     },
     {
       "id": "ai-accounts.declared.projectaccountswitch",
       "en": "the account's configuration: whether the project's account is on; an owner's; moves no document, claim or grade",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1780
+      "line": 2541
     },
     {
       "id": "ai-accounts.declared.projectaikeepaway",
       "en": "setting: whether a project keeps its material away from the assistant, an owner's act with a reason; moves no bundle",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1782
+      "line": 2543
     },
     {
       "id": "ai-accounts.declared.projectkeynoticeseen",
       "en": "personal state, keyed (member, project): the notice of the project's account seen by them",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1784
+      "line": 2545
     },
     {
       "id": "ai-accounts.declared.projectkeyset",
       "en": "credential governance: an owner holds the project's API key, never answered; the subject is who pays for the assistant, not a bundle",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1774
+      "line": 2535
     },
     {
       "id": "ai-accounts.declared.projectsigninset",
       "en": "credential governance: the sole participant's own sign-in made the project's account; the subject is who pays for the assistant, not a bundle",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1776
+      "line": 2537
     },
     {
       "id": "ai-accounts.declared.subscriptiondisconnect",
       "en": "credential governance: a member clears their own subscription fact; the subject is a credential, not a bundle",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1758
+      "line": 2519
     },
     {
       "id": "ai-accounts.index.a_members_claude_account_is",
       "en": "a member's Claude account is held only by that member's own act, from their own signed-in session; this caller has no member behind it. Nothing was written.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 214
+      "line": 655
     },
     {
       "id": "ai-accounts.index.a_members_own_sign_in",
       "en": "a member's own sign-in serves a project only while that member is its only participant, and this project has others (owners included); it can hold an Anthropic API key instead. Nothing was written.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1424
+      "line": 2069
     },
     {
       "id": "ai-accounts.index.a_sign_ins_token_is",
       "en": "a sign-in's token is {min} to {max} characters, and this was not one. Nothing was recorded.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 777
+      "line": 1331
     },
     {
       "id": "ai-accounts.index.keeping_material_away_from_the",
       "en": "keeping material away from the assistant is turned on only with a reason of {min} to {max} characters, which every member reads{v1}. Nothing was changed.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1199
+      "line": 1806
     },
     {
       "id": "ai-accounts.index.keeping_the_teams_material_away",
       "en": "keeping the team's material away from every assistant",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1208
+      "line": 1819
     },
     {
       "id": "ai-accounts.index.no_claude_account_serves_this",
       "en": "no Claude account serves this member: they hold no reference of their own, they are not connected through their subscription, and the team's key is not held or not on, so there is no assistant for them. Nothing was used.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 241
+      "line": 684
     },
     {
       "id": "ai-accounts.index.no_key_or_token_was",
       "en": "no key or token was given. Nothing was written.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 249
+      "line": 693
     },
     {
       "id": "ai-accounts.index.only_an_active_member_holds",
       "en": "only an active member holds a Claude account reference. Nothing was written.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 220
+      "line": 661
     },
     {
       "id": "ai-accounts.index.only_an_active_member_is",
       "en": "only an active member is connected through their subscription. Nothing was recorded.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 746
+      "line": 1293
     },
     {
       "id": "ai-accounts.index.only_an_active_member_or",
       "en": "only an active member, or the founder, holds a sign-in. Nothing was recorded.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 774
+      "line": 1328
     },
     {
       "id": "ai-accounts.index.only_that_the_member_is",
       "en": "only that the member is connected is recorded here; this call carried more than the member, and none of it is kept. Nothing was recorded.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 741
+      "line": 1288
     },
     {
       "id": "ai-accounts.index.reading_the_team_keys_assistant",
       "en": "reading the team key's assistant settings",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 616
+      "line": 1149
     },
     {
       "id": "ai-accounts.index.switching_the_team_keys",
       "en": "switching the team key's assistant settings",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 340
+      "line": 825
     },
     {
       "id": "ai-accounts.index.the_account_used_for_this",
       "en": "the account used for this act is {name} Claude account, and its switch for {use} is off; the act does not move to another account. Nothing was used.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 309
+      "line": 787
     },
     {
       "id": "ai-accounts.index.the_claude_sign_in_that",
       "en": "the Claude sign-in that serves this act is not held: it was never connected since sign-ins are held, or Anthropic no longer accepts it. Its member signs in again. Nothing was used.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 843
+      "line": 1401
     },
     {
       "id": "ai-accounts.index.the_key_could_not_be",
       "en": "the key could not be sealed by your team's Civicsmith. Nothing was stored or read.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1612
+      "line": 2288
     },
     {
       "id": "ai-accounts.index.the_key_does_not_open",
       "en": "the key does not open under the seal secret of your team's Civicsmith, which has changed; an administrator sets it again. Nothing was used.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1624
+      "line": 2304
     },
     {
       "id": "ai-accounts.index.the_kind_your_teams_civicsmith",
       "en": "the kind your team's Civicsmith holds is {ACCOUNT_KINDS}; a Claude subscription is connected through Claude Code's own sign-in, never held as a token. Nothing was written.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 423
+      "line": 920
     },
     {
       "id": "ai-accounts.index.the_projects_key_does_not",
       "en": "the project's key does not open under the seal secret of your team's Civicsmith, which has changed; one of the project's owners sets it again. Nothing was used.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1087
+      "line": 1678
     },
     {
       "id": "ai-accounts.index.the_reference_does_not_open",
       "en": "the reference does not open under the seal secret of your team's Civicsmith, which has changed; the member connects their account again. Nothing was used.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 882
+      "line": 1449
     },
     {
       "id": "ai-accounts.index.the_request_gives_no_on",
       "en": "the request gives no on to set; {what} takes {map}. Nothing was changed.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 295
+      "line": 771
     },
     {
       "id": "ai-accounts.index.the_request_names_no_owner",
       "en": "the request names no owner: the account is group, project:<id> or member:<id>. Nothing was written.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 368
+      "line": 854
     },
     {
       "id": "ai-accounts.index.the_request_names_no_switch",
       "en": "the request names no switch; the switches are {names}. Nothing was written.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 259
+      "line": 704
     },
     {
       "id": "ai-accounts.index.the_sign_in_does_not",
       "en": "the sign-in does not open under the seal secret of your team's Civicsmith, which has changed; its member signs in again. Nothing was used.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 837
+      "line": 1394
     },
     {
       "id": "ai-accounts.index.the_switches_are_names_nothing",
       "en": "the switches are {names}. Nothing was written.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 261
+      "line": 706
     },
     {
       "id": "ai-accounts.index.the_team_keeps_its_material",
       "en": "the team keeps its material away from every assistant, so no account was read or used. Nothing was sent.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1252
+      "line": 1867
     },
     {
       "id": "ai-accounts.index.the_teams_key_does_not",
       "en": "the team's key does not open under the seal secret of your team's Civicsmith, which has changed; an administrator sets it again. Nothing was used.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1092
+      "line": 1683
     },
     {
       "id": "ai-accounts.index.the_teams_key_serves_only",
       "en": "the team's key serves only acts of active members. Nothing was used.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1141
+      "line": 1740
     },
     {
       "id": "ai-accounts.index.this_member_has_not_yet",
       "en": "this member has not yet read the notice that their questions go to Anthropic under the team's API account. Nothing was sent.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1035
+      "line": 1618
     },
     {
       "id": "ai-accounts.index.this_member_has_not_yet_2",
       "en": "this member has not yet read the notice that their questions go to Anthropic under this project's API account. Nothing was sent.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1515
+      "line": 2173
     },
     {
       "id": "ai-accounts.index.this_member_holds_no_claude",
       "en": "this member holds no Claude account reference of their own. Nothing was used or written.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 238
+      "line": 681
     },
     {
       "id": "ai-accounts.index.this_member_holds_no_claude_key",
       "en": "this member holds no Claude account of their own: no key and no connected sign-in. Nothing was written.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 239
+      "line": 682
     },
     {
       "id": "ai-accounts.index.this_one_has",
       "en": "; this one has {length}",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1199
+      "line": 1806
     },
     {
       "id": "ai-accounts.index.this_project_holds_no_claude",
       "en": "this project holds no Claude account. Nothing was written.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 240
+      "line": 683
     },
     {
       "id": "ai-accounts.index.this_project_keeps_its_material",
       "en": "this project keeps its material away from the assistant for this use, so no account was read or used. Nothing was sent.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1276
+      "line": 1894
     },
     {
       "id": "ai-accounts.index.what_takes_map_nothing_was",
       "en": "{what} takes {map}. Nothing was changed.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 286
+      "line": 761
     },
     {
       "id": "ai-accounts.index.whether_the_team_keeps_its",
       "en": "whether the team keeps its material away from every assistant could not be read, so no account was read or used. Nothing was sent.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1253
+      "line": 1868
     },
     {
       "id": "ai-accounts.index.whether_this_project_keeps_its",
       "en": "whether this project keeps its material away from the assistant could not be read, so no account was read or used. Nothing was sent.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1277
+      "line": 1895
     },
     {
       "id": "ai-accounts.index.you_are_not_connected_through",
       "en": "you are not connected through your Claude subscription, so there is no sign-in of yours to serve the project. Nothing was written.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 1428
+      "line": 2073
     },
     {
       "id": "ai-accounts.index.you_have_not_yet_been",
       "en": "you have not yet been shown what connecting your own Claude account means, so nothing was connected or sent. Read it, then try again.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 479
+      "line": 986
     },
     {
       "id": "ai-accounts.index.your_teams_civicsmith_has_no",
       "en": "your team's Civicsmith has no seal secret set, so a key cannot be kept sealed or read. Nothing was stored or read.",
       "module": "ai-accounts",
       "file": "bio-plane/src/ai-accounts/index.mjs",
-      "line": 395
+      "line": 886
     },
     {
       "id": "ai-runs.declared.airunclose",
@@ -20739,532 +20739,532 @@
       "en": "claims an instance at bootstrap",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 2230
+      "line": 3120
     },
     {
       "id": "credentials.declared.passwordreset",
       "en": "credential: a reset link and a new password, reached with no session; moves no bundle",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 2234
+      "line": 3124
     },
     {
       "id": "credentials.declared.passwordresetlink",
       "en": "credential: an administrator's reset link for one member, answered once; moves no bundle",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 2236
+      "line": 3126
     },
     {
       "id": "credentials.declared.reauth",
       "en": "session-directed: the caller's own session, its password asked again for five minutes; moves no bundle",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 2238
+      "line": 3128
     },
     {
       "id": "credentials.declared.recover",
       "en": "credential: a recovery code and a new password, reached with no session; moves no bundle",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 2240
+      "line": 3130
     },
     {
       "id": "credentials.declared.recoverycodesissue",
       "en": "credential: an administrator's own recovery codes, shown once; moves no bundle",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 2242
+      "line": 3132
     },
     {
       "id": "credentials.declared.setpassword",
       "en": "session-directed: the caller's own password, the role from their session; ends their other sessions; moves no bundle",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 2246
+      "line": 3136
     },
     {
       "id": "credentials.declared.signeradd",
       "en": "signer governance (4.9), every administrator's — bounded by the roster against a stamped `by` (REC-159)",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 2248
+      "line": 3138
     },
     {
       "id": "credentials.declared.signerknown",
       "en": "signer governance: an administrator says they know about a member's self-registered signing key, stamped `by` from their session; it records who and when and changes nothing else; the subject is a key, not a bundle",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 2254
+      "line": 3144
     },
     {
       "id": "credentials.declared.signerregisterown",
       "en": "signer governance: a member registers their own signing key, stamped `by` from their session, and every administrator is told; the subject is a key, not a bundle",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 2250
+      "line": 3140
     },
     {
       "id": "credentials.declared.signerrevokeown",
       "en": "signer governance: a member revokes their own signing key, stamped `by` from their session; the subject is a key, not a bundle",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 2252
+      "line": 3142
     },
     {
       "id": "credentials.declared.signerset",
       "en": "signer governance (4.9), every administrator's — bounded by the roster against a stamped `by` (REC-159)",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 2256
+      "line": 3146
     },
     {
       "id": "credentials.declared.signout",
       "en": "session-directed: ends the caller's own session, or every session of the caller's role; moves no bundle",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 2258
+      "line": 3148
     },
     {
       "id": "credentials.declared.signouteverywhere",
       "en": "session-directed: ends the caller's own session, or every session of the caller's role; moves no bundle",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 2260
+      "line": 3150
     },
     {
       "id": "credentials.declared.unlock",
       "en": "session-directed: the caller's own locked session, cleared with their password; moves no bundle",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 2262
+      "line": 3152
     },
     {
       "id": "credentials.index.a_member_changes_their_own",
       "en": "a member changes their own password from their own signed-in session. A machine credential, the operator's bearer and an unstamped call have no member behind them. Nothing was changed.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 424
+      "line": 919
     },
     {
       "id": "credentials.index.a_member_registers_their",
       "en": "a member registers their own signing key from their own signed-in session. A machine credential, the operator's bearer and an unstamped call have no member behind them to hold one; an administrator registers a key for a member with op=signeradd. Nothing was written.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 962
+      "line": 1577
     },
     {
       "id": "credentials.index.a_member_scoped_credential",
       "en": "a member-scoped credential acts for the member who mints it, and '{principalMember}' is not '{minter}'. A member cannot authorise an agent in another member's name. Nothing was written.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1121
+      "line": 1775
     },
     {
       "id": "credentials.index.a_reset_link_is_made",
       "en": "a reset link is made only for an active member of the team. Nothing was made.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1925
+      "line": 2750
     },
     {
       "id": "credentials.index.a_run_in_a_project",
       "en": "a run in a project",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1346
+      "line": 2030
     },
     {
       "id": "credentials.index.a_runs_credential_holds",
       "en": "a run's credential holds a non-empty list of the runner's writes, each one of {writes}, and this was not one. Nothing was minted.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1332
+      "line": 2015
     },
     {
       "id": "credentials.index.a_runs_credential_is",
       "en": "a run's credential is minted only for an active member's own run. Nothing was minted.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1287
+      "line": 1966
     },
     {
       "id": "credentials.index.a_runs_credential_names",
       "en": "a run's credential names the run it is bound to, a non-empty string, and none was given. Nothing was minted.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1329
+      "line": 2012
     },
     {
       "id": "credentials.index.a_runs_credential_names_the",
       "en": "a run's credential names the project the run was opened in as a non-empty string, or names none, and this was neither. Nothing was minted.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1331
+      "line": 2014
     },
     {
       "id": "credentials.index.a_standing_question_runs",
       "en": "a standing question runs only for an active member. Nothing was minted.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1474
+      "line": 2206
     },
     {
       "id": "credentials.index.an_administrator_says_they_know",
       "en": "an administrator says they know about a member's signing key from their own signed-in session. A machine credential, the operator's bearer and an unstamped call have no administrator behind them to say it. Nothing was written.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 963
+      "line": 1578
     },
     {
       "id": "credentials.index.an_asks_grant_admits",
       "en": "an ask's grant admits only the reads on its list, and '{op}'{write} is not one. Nothing was read.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1538
+      "line": 2280
     },
     {
       "id": "credentials.index.an_asks_grant_is",
       "en": "an ask's grant is minted only under the member's own live session. Nothing was minted.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1452
+      "line": 2173
     },
     {
       "id": "credentials.index.empty_nothing_was",
       "en": "{empty}. Nothing was changed.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 2024
+      "line": 2877
     },
     {
       "id": "credentials.index.expected_the_base64_field",
       "en": "expected the base64 field of an ssh-ed25519 public key",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 879
+      "line": 1478
     },
     {
       "id": "credentials.index.expiresindays_is_a",
       "en": "expiresInDays is a whole number of days from {min} to {max}, {default} when it is left out, and this was not one. Nothing was written.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1149
+      "line": 1803
     },
     {
       "id": "credentials.index.from_is_before_the",
       "en": "from is before the counts kept, which go back {days} days",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1653
+      "line": 2411
     },
     {
       "id": "credentials.index.from_is_not_an",
       "en": "from is not an instant",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1647
+      "line": 2405
     },
     {
       "id": "credentials.index.from_is_not_before",
       "en": "from is not before to",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1649
+      "line": 2407
     },
     {
       "id": "credentials.index.id_already_names_a_credential",
       "en": "'{id}' already names a credential in your team's Civicsmith. Acts cite the IDENTITY, so rebinding it would re-attribute work already done.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1138
+      "line": 1792
     },
     {
       "id": "credentials.index.memberid_has_not_enrolled_status",
       "en": "{memberId} has not enrolled: status '{status}', no handle chosen. op=ratify weighs a signature against the member's own standing, so a key registered now would sit on the roster as one your team's Civicsmith would refuse. Nothing was written.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 858
+      "line": 1451
     },
     {
       "id": "credentials.index.memberid_is_on_the",
       "en": "{memberId} is on the roster with status '{status}' rather than 'active'. op=ratify weighs a signature against the member's own standing and would refuse this one. Nothing was written.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 860
+      "line": 1453
     },
     {
       "id": "credentials.index.minted_by_your_teams_civicsmith",
       "en": "minted by your team's Civicsmith for one segment of your run",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1313
+      "line": 1994
     },
     {
       "id": "credentials.index.no_credential_in_your_teams",
       "en": "no credential in your team's Civicsmith is called '{v1}'. Nothing was withdrawn, and being told so is the point: believing an authority is gone when it is not is the worse of the two outcomes.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1196
+      "line": 1862
     },
     {
       "id": "credentials.index.no_digest_of_the",
       "en": "no digest of the credential's secret was handed in (64 lowercase hexadecimal characters, made from the value generated when the credential was asked for), so there is nothing a lookup could ever find this credential by. Nothing was written.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1157
+      "line": 1811
     },
     {
       "id": "credentials.index.no_live_grant_answers",
       "en": "no live grant answers to this token: it expired, its session ended, or it never existed. Nothing was read.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1525
+      "line": 2262
     },
     {
       "id": "credentials.index.no_live_session_answers",
       "en": "no live session answers to this token: it ended, it expired, or it never existed. Nothing was ended.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 666
+      "line": 1219
     },
     {
       "id": "credentials.index.no_member_is_named",
       "en": "no member is named on this act. An authority granted by nobody is an authority nobody can be asked about afterwards.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1113
+      "line": 1767
     },
     {
       "id": "credentials.index.no_member_is_named_2",
       "en": "no member is named on this act, and a withdrawal nobody authored is not one.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1190
+      "line": 1856
     },
     {
       "id": "credentials.index.no_password_was_set",
       "en": "no password was set and nothing was written. Either that role holds no recovery code, or the code given is not one of its unspent codes, or the role is not an active member's now. Which of those happened is not said: it is one answer deliberately, so that a refusal cannot be used to find out which roles hold codes.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1850
+      "line": 2662
     },
     {
       "id": "credentials.index.no_standing_question_was",
       "en": "no standing question was named. Nothing was minted.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1484
+      "line": 2216
     },
     {
       "id": "credentials.index.only_a_key_a_member",
       "en": "only a key a member registered for themselves and that is still active can be marked as known; this one was registered by an administrator or has been revoked. Nothing was written.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 988
+      "line": 1609
     },
     {
       "id": "credentials.index.pass_an_identity",
       "en": "pass an identity for this credential: it is the name acts will cite, and a credential nothing can name is one nothing can revoke either.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1139
+      "line": 1793
     },
     {
       "id": "credentials.index.period_refused_detail",
       "en": "{what}. {rule} Nothing was read.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1663
+      "line": 2426
     },
     {
       "id": "credentials.index.principalkind_was",
       "en": "principalKind was '{kind}'. It is 'organisation' (the key acts for the team, nobody individual behind it) or 'member' (attributable to that member). They carry different accountability and the record states which, never the token's value.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1133
+      "line": 1787
     },
     {
       "id": "credentials.index.recovery_codes_are_issued",
       "en": "recovery codes are issued to an active member for their own account, from their own signed-in session. Nothing was issued.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1822
+      "line": 2632
     },
     {
       "id": "credentials.index.registered_to_you_and",
       "en": "registered to you, and it attests as any registered key does. Every administrator is told of the registration, and any of them can revoke the key.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 950
+      "line": 1564
     },
     {
       "id": "credentials.index.saying_you_know_about_a_key",
       "en": "saying you know about a member's signing key",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 978
+      "line": 1598
     },
     {
       "id": "credentials.index.setting_the_teams_key",
       "en": "setting the team's key for an outside service",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 2012
+      "line": 2865
     },
     {
       "id": "credentials.index.sign_in_refused",
       "en": "no session was issued and nothing was written. Either no active credential is held under that role — a role that was never registered and one whose membership is no longer active are the same answer here — or a credential is stored and the password supplied does not derive its stored hash. The password itself is never kept, only a salted derivation of it, so that is the only comparison there is to make. Which of those happened, the record does not say: it is one answer deliberately, so that a refusal cannot be used to find out which roles hold a credential.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 485
+      "line": 989
     },
     {
       "id": "credentials.index.standing_questions_are_off",
       "en": "standing questions are off for the {who}, which would serve this one. Nothing was minted.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1481
+      "line": 2213
     },
     {
       "id": "credentials.index.string_is_a_machine_identity",
       "en": "'{String}' is a machine identity, and minting an AI credential is a MEMBER act, never an AI act (D-199 (3)): if an agent can request a broader token, the scoping is theatre. This is REC-46's ONE predicate, so it catches token:ai without knowing that class exists.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1112
+      "line": 1766
     },
     {
       "id": "credentials.index.string_is_a_machine_identity_2",
       "en": "'{String}' is a machine identity. The row carries revoked_by, and a machine name there would record the team withdrawing an authority nobody in the team decided to withdraw.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1189
+      "line": 1855
     },
     {
       "id": "credentials.index.switching_the_teams_key",
       "en": "switching the team's key for an outside service",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 2039
+      "line": 2896
     },
     {
       "id": "credentials.index.the_current_password_given",
       "en": "the current password given does not derive the hash stored for this account, so the password was not changed. Nothing was changed.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 442
+      "line": 937
     },
     {
       "id": "credentials.index.the_keyed_services_are",
       "en": "the keyed services are {services}, and {prefix}<tool id> for each security tool. Nothing was changed.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1981
+      "line": 2819
     },
     {
       "id": "credentials.index.the_kinds_counted_are",
       "en": "the kinds counted are {kinds}. Nothing was counted.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1622
+      "line": 2377
     },
     {
       "id": "credentials.index.the_period_is_from",
       "en": "The period is from an earlier instant to a later one, at most {days} days long and inside the last {days} days.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1714
+      "line": 2504
     },
     {
       "id": "credentials.index.the_period_is_from_2",
       "en": "The period is from an earlier instant to a later one.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1770
+      "line": 2569
     },
     {
       "id": "credentials.index.the_period_is_longer",
       "en": "the period is longer than {days} days",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1651
+      "line": 2409
     },
     {
       "id": "credentials.index.the_security_counts_could",
       "en": "the security counts could not be read, so no figure is given: they are absent, never zero. Nothing was read.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1783
+      "line": 2585
     },
     {
       "id": "credentials.index.the_teams_key_for",
       "en": "the team's key for this service is off or not held; the caller goes on without it.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 2067
+      "line": 2935
     },
     {
       "id": "credentials.index.this_act_asks_for",
       "en": "this act asks for the password again, and it was not given in the last {minutes} minutes. Nothing was changed.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 658
+      "line": 1211
     },
     {
       "id": "credentials.index.this_key_is_already",
       "en": "this key is already registered to you and active; nothing was written. Every administrator is told of the registration, and any of them can revoke the key.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 949
+      "line": 1563
     },
     {
       "id": "credentials.index.this_key_is_registered",
       "en": "this key is registered to another member of this team, and a registered key is never rebound by its own member's act. Nothing was written.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 927
+      "line": 1541
     },
     {
       "id": "credentials.index.this_key_of_yours",
       "en": "this key of yours was revoked, and a revoked key is re-activated only by an administrator (op=signerset), so that a revocation stands. Nothing was written.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 935
+      "line": 1549
     },
     {
       "id": "credentials.index.this_reset_link_does",
       "en": "this reset link does not work: it was used, it expired, a newer one replaced it, or it never existed. Which, it does not say. Nothing was changed.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1914
+      "line": 2735
     },
     {
       "id": "credentials.index.this_session_is_locked",
       "en": "this session is locked after a while without use: only unlocking it with the password, or signing out, is served. Nothing was changed.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 610
+      "line": 1144
     },
     {
       "id": "credentials.index.to_is_after_the",
       "en": "to is after the present hour",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1654
+      "line": 2412
     },
     {
       "id": "credentials.index.to_is_not_an",
       "en": "to is not an instant",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 1648
+      "line": 2406
     },
     {
       "id": "credentials.index.too_many_attempts_were",
       "en": "too many attempts were refused recently, so this one was not judged: no password, code or claim was checked and nothing changed. Try again later.",
       "module": "credentials",
       "file": "bio-plane/src/credentials/index.mjs",
-      "line": 744
+      "line": 1319
     },
     {
       "id": "doc-clean.images.a_malformed_referred_to_count",
@@ -37161,28 +37161,28 @@
       "en": "roster act on a project, position-enforced by the store",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 1423
+      "line": 2085
     },
     {
       "id": "membership.declared.projectjoin",
       "en": "roster act on a project",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 1425
+      "line": 2087
     },
     {
       "id": "membership.declared.projectleave",
       "en": "roster act on a project",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 1427
+      "line": 2089
     },
     {
       "id": "membership.declared.projectremove",
       "en": "roster act on a project",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 1429
+      "line": 2091
     },
     {
       "id": "membership.index.a_door_makes_at_most",
@@ -37196,7 +37196,7 @@
       "en": "a member joins a project they were invited to. Being uninvited is not a refusal you can see.",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 1099
+      "line": 1631
     },
     {
       "id": "membership.index.a_member_row_already_holds",
@@ -37224,7 +37224,7 @@
       "en": "{act} on {String} is work inside that project, and {who} has not joined it (§7.5: an invited member has view rights only; an uninvited one, none). Seeing a project is not directing it: an administrator directs no project, whatever it sees (§4.9, §7). Nothing was written.",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 650
+      "line": 1057
     },
     {
       "id": "membership.index.adding_an_administrator_beyond_the",
@@ -37238,7 +37238,7 @@
       "en": "adding an owner to a project whose owners are all inactive (7.13)",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 1188
+      "line": 1742
     },
     {
       "id": "membership.index.administrator_status_is_granted_and",
@@ -37252,7 +37252,7 @@
       "en": "an administrator may add an owner only when EVERY owner of the project is inactive. While one is active the project is theirs to run, and 7.10 is the route.",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 1201
+      "line": 1755
     },
     {
       "id": "membership.index.an_invitation_lasts_a_whole",
@@ -37266,7 +37266,7 @@
       "en": "an owner is not removed from a project by this action. Ownership changes by the section 7.10 process, and removal from the project follows once they are no longer an owner.",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 1168
+      "line": 1718
     },
     {
       "id": "membership.index.choose_a_handle_it_is",
@@ -37287,7 +37287,7 @@
       "en": "{GATE_MARK} ({outside} OR {participant} OR {administers})",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 97
+      "line": 294
     },
     {
       "id": "membership.index.name_is_at_most_max",
@@ -37315,7 +37315,7 @@
       "en": "no other owner of this project is committed to it (every other owner has asked to leave, or there is none), and one committed owner is the floor, so a request to leave could never be carried out. Transfer ownership first: add another owner (7.10), then ask to leave; or deactivate the project (7.11). Nothing was written.",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 1131
+      "line": 1671
     },
     {
       "id": "membership.index.only_a_member_whose_status",
@@ -37336,14 +37336,14 @@
       "en": "only an owner of this project invites participants to it. An administrator directs no project, whatever it sees.",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 1062
+      "line": 1588
     },
     {
       "id": "membership.index.only_an_owner_of_this_2",
       "en": "only an owner of this project removes a participant from it. This REVERSES the earlier rule, under which an administrator removed and an owner could not.",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 1153
+      "line": 1703
     },
     {
       "id": "membership.index.other_was_chosen_and_the",
@@ -37364,7 +37364,7 @@
       "en": "recorded as a request to leave. An owner of this project removes participants; this does not.",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 1138
+      "line": 1678
     },
     {
       "id": "membership.index.removal_takes_votesneeded_of_administrators",
@@ -37392,35 +37392,35 @@
       "en": "{stringify} is not a setting: a project is \"discoverable\" or \"hidden\", and nothing else. Nothing was written.",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 954
+      "line": 1440
     },
     {
       "id": "membership.index.subject_is_v1_production_and",
       "en": "{subject} is {v1} production, and publishing is an act of an OWNER of the publishing project (DEC-72 clause 5). The signature is {v2}'s, who is not an owner of it. Being a registered signer in your team's Civicsmith is not authority over a project. Nothing was committed.",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 693
+      "line": 1112
     },
     {
       "id": "membership.index.that_handle_is_yours",
       "en": "that handle is yours; you cannot invite yourself to a project",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 1072
+      "line": 1598
     },
     {
       "id": "membership.index.that_member_is_already_in",
       "en": "that member is already a participant of this project",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 1080
+      "line": 1606
     },
     {
       "id": "membership.index.that_member_is_already_invited",
       "en": "that member is already invited to this project and has not joined yet",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 1077
+      "line": 1603
     },
     {
       "id": "membership.index.the_choice_is_tell_or",
@@ -37483,7 +37483,7 @@
       "en": "the member named holds no participation in this project, so there is nobody to remove (7.7). Nothing was written.",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 1164
+      "line": 1714
     },
     {
       "id": "membership.index.the_password_could_not_be",
@@ -37553,21 +37553,21 @@
       "en": "this project has no owner rows at all, which is a project created by a machine credential rather than a stranded one",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 1193
+      "line": 1747
     },
     {
       "id": "membership.index.this_project_is_discoverable_and",
       "en": "this project is discoverable and you are not one of its participants. Its existence and name are all it shows you; asking to join is the one act open to you (Membership Architecture v2 §7.14).",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 891
+      "line": 1351
     },
     {
       "id": "membership.index.this_project_is_hidden_and",
       "en": "this project is hidden and you are neither invited to it nor joined to it. As an administrator you see its id, its name and its owners, and nothing inside it; its owners can add you (Membership Architecture v2 §7.9).",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 890
+      "line": 1350
     },
     {
       "id": "membership.index.too_many_handles_were_checked",
@@ -37595,14 +37595,14 @@
       "en": "whether {String} can be found is its OWNERS' choice (Membership Architecture v2 §7.14), and {String_2} is not one of them. Seeing a project is not directing it. Nothing was written.",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 916
+      "line": 1391
     },
     {
       "id": "membership.index.whether_this_projects_own_rules",
       "en": "whether this project's own rules allow the act could not be read, so it was not made: a project act is not made on a guess. Nothing was written.",
       "module": "membership",
       "file": "bio-plane/src/membership/index.mjs",
-      "line": 567
+      "line": 950
     },
     {
       "id": "money-checks.index.money_could_not_answer_message",
@@ -40738,364 +40738,364 @@
       "en": "roster act on a project",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1433
+      "line": 1828
     },
     {
       "id": "project-roster.declared.projectrequest",
       "en": "request to join (§7.14): made at EXISTENCE sight, where no object is before the caller — reached from op=projectdirectory's row, not from a target's control strip",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1442
+      "line": 1837
     },
     {
       "id": "project-roster.declared.projectrequestanswer",
       "en": "request to join (§7.14): an owner's grant or decline of a REQUEST, not a state of the project — listed in the owner's queue by op=projectrequests",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1448
+      "line": 1843
     },
     {
       "id": "project-roster.declared.projectrequestwithdraw",
       "en": "request to join (§7.14): the requester's act on their own REQUEST, not on a bundle — listed by op=projectrequests",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1445
+      "line": 1840
     },
     {
       "id": "project-roster.declared.projectstakeset",
       "en": "project-directed: a project's declared stake, every value kept, keyed by project; moves no bundle",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1451
+      "line": 1846
     },
     {
       "id": "project-roster.index.a_members_own_requests_to",
       "en": "a member's own requests to join are read by that member, signed in. A credential with no active member behind it has made none.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1340
+      "line": 1717
     },
     {
       "id": "project-roster.index.a_project_becomes_or_stops",
       "en": "a project becomes, or stops being, a member's own project only by its owner while that owner is its one participant, in any state. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 604
+      "line": 829
     },
     {
       "id": "project-roster.index.a_projects_requests_to_join",
       "en": "a project's requests to join are seen by the requester, the project's owners and administrators (Membership Architecture v2 §7.14), and not by other participants: a pending requester is not a participant (§7.8). Your own requests are read without naming a project.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1356
+      "line": 1734
     },
     {
       "id": "project-roster.index.a_request_to_join_string",
       "en": "a request to join {String} is answered by its OWNERS (Membership Architecture v2 §7.14; only owners invite, §7.2), and {String_2} is not one of them. Administrators see requests and answer none. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1290
+      "line": 1662
     },
     {
       "id": "project-roster.index.a_stake_is_a_members",
       "en": "a stake is a member's own words, set by a signed-in member. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 53
+      "line": 155
     },
     {
       "id": "project-roster.index.an_unnamed_caller",
       "en": "an unnamed caller",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1290
+      "line": 1662
     },
     {
       "id": "project-roster.index.approval_rule_is_not_valid",
       "en": "rule {n} is not one of {kind}, {tier} (1, 2 or 3) or {public: true}. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 656
+      "line": 896
     },
     {
       "id": "project-roster.index.approval_rules_are_a_list",
       "en": "the rules are a list, empty to restore one member's approval. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 650
+      "line": 889
     },
     {
       "id": "project-roster.index.approval_set_needs_a_reason",
       "en": "a project's approval setting is set with a reason of at most {max} characters. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 667
+      "line": 907
     },
     {
       "id": "project-roster.index.approval_set_needs_an_owner",
       "en": "only an owner of this project sets which of its acts need a second member's approval",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 646
+      "line": 879
     },
     {
       "id": "project-roster.index.asking_to_join_a_project",
       "en": "asking to join a project is a signed-in member's own act (Membership Architecture v2 §7.14). A credential with no active member behind it asks nothing. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1227
+      "line": 1591
     },
     {
       "id": "project-roster.index.detail_a_request_is_open",
       "en": "{detail} A request is open until it is granted, declined, withdrawn, or lapsed by its project going hidden (Membership Architecture v2 §7.14), and each of those closes it for good; the member may ask again.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1185
+      "line": 1525
     },
     {
       "id": "project-roster.index.detail_a_request_to_join",
       "en": "{detail} A request to join is a PERSON's act: it is made, withdrawn and read back by the member who asked, signed in as themselves (Membership Architecture v2 §7.14), and a machine credential, the operator's bearer and the member bearer have nobody behind them to ask.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1177
+      "line": 1510
     },
     {
       "id": "project-roster.index.granted_as_an_invitation_the",
       "en": "granted as an invitation: the member is INVITED, and joins by the checkbox (§7.4).",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1316
+      "line": 1688
     },
     {
       "id": "project-roster.index.one_member_approves_every_act",
       "en": "one member approves every act, the default.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 673
+      "line": 913
     },
     {
       "id": "project-roster.index.one_owner_is_the_floor",
       "en": "one owner is the floor, so the last owner of a project is not removable. Add another owner first, or deactivate the project (7.11).",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 407
+      "line": 589
     },
     {
       "id": "project-roster.index.owner_add_needs_an_owner",
       "en": "only an owner of this project may propose another owner of it",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 301
+      "line": 477
     },
     {
       "id": "project-roster.index.owner_add_needs_every_owner",
       "en": "every existing owner must agree to an addition beyond the second",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 333
+      "line": 509
     },
     {
       "id": "project-roster.index.owner_must_be_joined_first",
       "en": "an owner is a joined participant with the owner flag, so the member joins the project first",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 314
+      "line": 490
     },
     {
       "id": "project-roster.index.owner_remove_needs_a_reason",
       "en": "ownership changes are recorded with a reason",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 400
+      "line": 582
     },
     {
       "id": "project-roster.index.owner_remove_needs_an_owner",
       "en": "only an owner of this project votes on its ownership",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 394
+      "line": 576
     },
     {
       "id": "project-roster.index.owner_remove_target_cannot_vote",
       "en": "the target is counted in the denominator but does not vote",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 419
+      "line": 601
     },
     {
       "id": "project-roster.index.removing_this_owner_would_leave",
       "en": "removing this owner would leave only owners who have asked to leave ({map}), so nobody would be committed to the project. Add another owner first (7.10), or deactivate the project (7.11). Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 415
+      "line": 597
     },
     {
       "id": "project-roster.index.rescue_needs_a_reason",
       "en": "authority changes are recorded with a reason",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 369
+      "line": 550
     },
     {
       "id": "project-roster.index.scope_needs_a_hidden_project",
       "en": "a scope is set only on a hidden project (Action v0.2 rule 15); its owners set it hidden first. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 599
+      "line": 823
     },
     {
       "id": "project-roster.index.scope_set_needs_a_reason",
       "en": "a project's scope is set with a reason of at most {max} characters. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 596
+      "line": 820
     },
     {
       "id": "project-roster.index.stringify_has_no_open_request",
       "en": "{stringify} has no open request to join this project, so there is nothing to answer. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1298
+      "line": 1670
     },
     {
       "id": "project-roster.index.stringify_is_already_a_participant",
       "en": "{stringify} is already a participant of this project, so a grant would invite nobody new. The request stays open: decline it, or the requester withdraws it. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1304
+      "line": 1676
     },
     {
       "id": "project-roster.index.stringify_is_not_a_kind",
       "en": "{stringify} is not a kind of action in your team's active jurisdiction profiles. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 663
+      "line": 903
     },
     {
       "id": "project-roster.index.stringify_is_not_a_scope",
       "en": "{stringify} is not a scope: a project is a counsel matter (counsel_matter), a member's own project (own), or neither (none). Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 593
+      "line": 817
     },
     {
       "id": "project-roster.index.stringify_is_not_an_active",
       "en": "{stringify} is not an active member, and a grant is an invitation (§7.2), which goes to an active member. The request stays open. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1301
+      "line": 1673
     },
     {
       "id": "project-roster.index.stringify_is_not_an_answer",
       "en": "{stringify} is not an answer: a request is granted or declined, and nothing else. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1293
+      "line": 1665
     },
     {
       "id": "project-roster.index.the_acts_these_rules_match",
       "en": "the acts these rules match need a second member's approval before sending.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 672
+      "line": 912
     },
     {
       "id": "project-roster.index.the_inactive_owners_keep_their",
       "en": "the inactive owners keep their rows. If one is reactivated they are an owner again alongside this one, and removing them is then the ordinary 7.10 process.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 384
+      "line": 565
     },
     {
       "id": "project-roster.index.the_project_directory_lists_the",
       "en": "the project directory lists the discoverable projects a MEMBER is not in, so it is asked by a signed-in member. A credential with no member behind it is outside no project, and an empty list would say something untrue about the record.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 828
+      "line": 1095
     },
     {
       "id": "project-roster.index.the_projects_scope_is_already",
       "en": "the project's scope is already {scope}. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 607
+      "line": 832
     },
     {
       "id": "project-roster.index.the_requests_you_answered_are",
       "en": "the requests a member answered are read by that member, signed in. A credential with no active member behind it answered none.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1381
+      "line": 1761
     },
     {
       "id": "project-roster.index.the_scope_applies_from_now",
       "en": "the scope applies from now on, to every act that would publish, cite or send; nothing already published, sent or cited changes.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 613
+      "line": 838
     },
     {
       "id": "project-roster.index.the_stake_is_some_text",
       "en": "the stake is some text of 1 to 1,000 characters on one line, or null to clear it. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 56
+      "line": 158
     },
     {
       "id": "project-roster.index.this_is_a_members_own",
       "en": "this is a member's own project (Action v0.2 rule 15), and it is never rescued: her source role and her own text stay hers, even when she can no longer act. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 547
+      "line": 763
     },
     {
       "id": "project-roster.index.this_is_a_members_own_2",
       "en": "this is a member's own project (Action v0.2 rule 15): nobody else is invited to it. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 548
+      "line": 764
     },
     {
       "id": "project-roster.index.this_project_is_v1_and",
       "en": "this project is {v1}, and that scope keeps it hidden (Action v0.2 rule 15). Remove the scope first if it should be discoverable. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 560
+      "line": 777
     },
     {
       "id": "project-roster.index.withdrawing_a_request_to_join",
       "en": "withdrawing a request to join is the requester's own act, and a credential with no active member behind it made none. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1264
+      "line": 1629
     },
     {
       "id": "project-roster.index.you_already_have_an_open",
       "en": "you already have an open request to join this project. One is open at a time: withdraw it to ask again. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1246
+      "line": 1610
     },
     {
       "id": "project-roster.index.you_can_already_see_this",
       "en": "you can already see this project, so there is nothing to ask: a participant is already in it (an invited one joins by the checkbox, §7.4), and an administrator's sight of a project is not a position in it (§7.3). Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1242
+      "line": 1606
     },
     {
       "id": "project-roster.index.you_have_no_open_request",
       "en": "you have no open request to join a project by that id, so there is nothing to withdraw. This answer is the same whatever that id names. Nothing was written.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1267
+      "line": 1632
     },
     {
       "id": "project-roster.index.your_request_is_open_the",
       "en": "your request is open. The project's owners answer it; until they do it stays open.",
       "module": "project-roster",
       "file": "bio-plane/src/project-roster/index.mjs",
-      "line": 1254
+      "line": 1618
     },
     {
       "id": "project-stage.index.names_a_project",
@@ -41123,161 +41123,161 @@
       "en": "creates a NEW project; gated on the create_projects shape, not on the source object's state",
       "module": "promotion",
       "file": "bio-plane/src/promotion/index.mjs",
-      "line": 1290
+      "line": 1841
     },
     {
       "id": "promotion.declared.promote",
       "en": "substrate: the one write path every act rides",
       "module": "promotion",
       "file": "bio-plane/src/promotion/index.mjs",
-      "line": 1296
+      "line": 1847
     },
     {
       "id": "promotion.gate.capture_absent_from_bucket",
       "en": "registered capture is absent from the working bucket",
       "module": "promotion",
       "file": "bio-plane/src/gate.mjs",
-      "line": 1444
+      "line": 1608
     },
     {
       "id": "promotion.gate.capture_bytes_differ",
       "en": "capture bytes differ from the register",
       "module": "promotion",
       "file": "bio-plane/src/gate.mjs",
-      "line": 1447
+      "line": 1611
     },
     {
       "id": "promotion.gate.registered_capture_is_held_in",
       "en": "registered capture is held in parts, and {why}, so no part could be verified",
       "module": "promotion",
       "file": "bio-plane/src/gate.mjs",
-      "line": 1418
+      "line": 1579
     },
     {
       "id": "promotion.gate.registered_capture_is_held_in_2",
       "en": "registered capture is held in parts, and {length} of the {length_2} parts the record names are not in the working bucket: {label}",
       "module": "promotion",
       "file": "bio-plane/src/gate.mjs",
-      "line": 1422
+      "line": 1583
     },
     {
       "id": "promotion.gate.registered_capture_is_held_in_3",
       "en": "registered capture is held in parts, and the stored size or digest of {length} disagrees with the record: {label}",
       "module": "promotion",
       "file": "bio-plane/src/gate.mjs",
-      "line": 1427
+      "line": 1588
     },
     {
       "id": "promotion.gate.registered_capture_is_held_in_4",
       "en": "registered capture is held in parts, all present, but the digest of {length} could not be verified: {label}",
       "module": "promotion",
       "file": "bio-plane/src/gate.mjs",
-      "line": 1429
+      "line": 1590
     },
     {
       "id": "promotion.gate.registered_capture_is_held_in_5",
       "en": "registered capture is held in parts, and the parts the record names sum to {sum} bytes where the register says {bytes}",
       "module": "promotion",
       "file": "bio-plane/src/gate.mjs",
-      "line": 1430
+      "line": 1591
     },
     {
       "id": "promotion.gate.registered_capture_is_held_only",
       "en": "registered capture is held only in parts: the acquisition receipt of your team's Civicsmith names the whole hash, and the working bucket stores the document as its parts, each under its own hash, but the record's data/provenance.json names no parts for it. Publication copies the parts the record names, so name them there, or register the parts rather than the whole",
       "module": "promotion",
       "file": "bio-plane/src/gate.mjs",
-      "line": 1441
+      "line": 1605
     },
     {
       "id": "promotion.gate.the_case_document_catalogue_could",
       "en": "the case-document catalogue could not judge this document, so it is not passed: {String}",
       "module": "promotion",
       "file": "bio-plane/src/gate.mjs",
-      "line": 1313
+      "line": 1450
     },
     {
       "id": "promotion.index.cut_was_produced_by_cut",
       "en": "{cut} was produced by '{cut_2}' and this revision says '{cut_3}'. A revision changes what a document says, never whose it is. Send it again with the team the record holds, or with none. Nothing was written.",
       "module": "promotion",
       "file": "bio-plane/src/promotion/index.mjs",
-      "line": 778
+      "line": 1292
     },
     {
       "id": "promotion.index.empty_neither_text_a_string",
       "en": "{empty}: neither text (a string) nor a blobSha, so the record holds nothing it could digest. Nothing was written.",
       "module": "promotion",
       "file": "bio-plane/src/promotion/index.mjs",
-      "line": 525
+      "line": 1027
     },
     {
       "id": "promotion.index.machine_cannot_reopen",
       "en": "reopening is a named member's judgement that a question the team set down has to be worked again. A machine credential may surface a question and pursue one, and may not overturn the team's own disposition. Sign in as a member.",
       "module": "promotion",
       "file": "bio-plane/src/promotion/index.mjs",
-      "line": 1177
+      "line": 1715
     },
     {
       "id": "promotion.index.not_set_down",
       "en": "reopening picks up something the team SET DOWN (deferred or dismissed) or a finding that is a member of a published or prepared case. A concluded inquiry in no case moves forward by publishing a new edition rather than quietly reverting to open still wearing its conclusion.",
       "module": "promotion",
       "file": "bio-plane/src/promotion/index.mjs",
-      "line": 1208
+      "line": 1748
     },
     {
       "id": "promotion.index.project_name_taken",
       "en": "a project by that name already exists in your team's Civicsmith, compared without regard to case or spacing. This holds for deactivated projects too, because their names are still cited.",
       "module": "promotion",
       "file": "bio-plane/src/promotion/index.mjs",
-      "line": 194
+      "line": 604
     },
     {
       "id": "promotion.index.project_needs_name",
       "en": "a project needs a name, and it must be unique across your team's Civicsmith",
       "module": "promotion",
       "file": "bio-plane/src/promotion/index.mjs",
-      "line": 725
+      "line": 1239
     },
     {
       "id": "promotion.index.the_base_this_revision_names",
       "en": "the base this revision names is not the record's current version: someone else changed it since it was read. Nothing was written.",
       "module": "promotion",
       "file": "bio-plane/src/promotion/index.mjs",
-      "line": 752
+      "line": 1266
     },
     {
       "id": "promotion.index.the_sha256_sent_for_map",
       "en": "the sha256 sent for {map} is not the SHA-256 of that file's bytes (an inline file's UTF-8 text, or a blob's content address). The record stores a digest only of what it holds. Nothing was written.",
       "module": "promotion",
       "file": "bio-plane/src/promotion/index.mjs",
-      "line": 576
+      "line": 1080
     },
     {
       "id": "promotion.index.this_store_records_no_producing",
       "en": "this store records no producing team, and this creation names none — neither a group: line in its bundle.md nor a team in its meta. The record does not supply one. Nothing was created.",
       "module": "promotion",
       "file": "bio-plane/src/promotion/index.mjs",
-      "line": 598
+      "line": 1105
     },
     {
       "id": "promotion.names.give_project_title_unique",
       "en": "give the project a title unique across your team's Civicsmith",
       "module": "promotion",
       "file": "bio-plane/src/promotion/names.mjs",
-      "line": 85
+      "line": 99
     },
     {
       "id": "promotion.text.rel_rel_target_target_status",
       "en": "  - rel: {rel}\n    target: {target}\n    status: {status}\n    note: \"{v1}\"",
       "module": "promotion",
       "file": "bio-plane/src/promotion/text.mjs",
-      "line": 80
+      "line": 119
     },
     {
       "id": "promotion.text.text_session_log_entry",
       "en": "{text}\n## Session Log\n\n{entry}",
       "module": "promotion",
       "file": "bio-plane/src/promotion/text.mjs",
-      "line": 56
+      "line": 87
     },
     {
       "id": "provenance-routes.checks.only_a_captured_document_travelled",
@@ -41599,35 +41599,35 @@
       "en": "Deciding who issued a document is a named member's judgment, so nothing was recorded. A machine, an assistant or a call that carries nobody may suggest an issuer and never decides one. Sign in as a member.",
       "module": "provenance",
       "file": "bio-plane/src/provenance/checks.mjs",
-      "line": 133
+      "line": 145
     },
     {
       "id": "provenance.checks.nothing_was_recorded_a_decision",
       "en": "Nothing was recorded: a decision is either that the issuer is determined, or that after review it is still undetermined.",
       "module": "provenance",
       "file": "bio-plane/src/provenance/checks.mjs",
-      "line": 153
+      "line": 165
     },
     {
       "id": "provenance.checks.nothing_was_recorded_name_the",
       "en": "Nothing was recorded: name the party that issued this document, in at most 500 characters. If you could not tell, choose that instead and say what you tried; no issuer is invented for you.",
       "module": "provenance",
       "file": "bio-plane/src/provenance/checks.mjs",
-      "line": 148
+      "line": 160
     },
     {
       "id": "provenance.checks.nothing_was_recorded_say_how",
       "en": "Nothing was recorded: say how you know, or what you tried, in at most 2,000 characters. Not knowing is a fine answer, and it still needs its reason.",
       "module": "provenance",
       "file": "bio-plane/src/provenance/checks.mjs",
-      "line": 143
+      "line": 155
     },
     {
       "id": "provenance.checks.nothing_was_recorded_the_capture",
       "en": "Nothing was recorded: the capture named is not a document held in that record. Name a document the record's register holds.",
       "module": "provenance",
       "file": "bio-plane/src/provenance/checks.mjs",
-      "line": 138
+      "line": 150
     },
     {
       "id": "provenance.declared.authority",
@@ -41732,28 +41732,28 @@
       "en": "this document carries no provenance chain, so the bundle cannot be released.",
       "module": "provenance",
       "file": "bio-plane/src/provenance/releasable.mjs",
-      "line": 50
+      "line": 99
     },
     {
       "id": "provenance.releasable.no_digest",
       "en": "this document has no SHA-256 digest, so a dataset naming it cannot be written and the bundle cannot be released.",
       "module": "provenance",
       "file": "bio-plane/src/provenance/releasable.mjs",
-      "line": 47
+      "line": 95
     },
     {
       "id": "provenance.releasable.no_front_matter",
       "en": "this bundle's document has no front matter to carry its content hash.",
       "module": "provenance",
       "file": "bio-plane/src/provenance/releasable.mjs",
-      "line": 61
+      "line": 112
     },
     {
       "id": "provenance.releasable.no_snapshot",
       "en": "this bundle holds no file under snapshots/, so it cannot be released.",
       "module": "provenance",
       "file": "bio-plane/src/provenance/releasable.mjs",
-      "line": 54
+      "line": 103
     },
     {
       "id": "public-read.casefile.a_finding_id_a_material",
@@ -45204,1029 +45204,1029 @@
       "en": "substrate: id allocation",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 2058
+      "line": 3155
     },
     {
       "id": "record-core.index.a_counts_registration_names_its",
       "en": "a counts registration names its module, a non-empty list of figure names and a function answering them; nothing was registered.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1093
+      "line": 1839
     },
     {
       "id": "record-core.index.a_draft_of_a_new",
       "en": "a draft of a new edition's statement of what changed",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 122
+      "line": 615
     },
     {
       "id": "record-core.index.a_grammar_names_its_module",
       "en": "a grammar names its module, a non-empty list of the check ids it raises and a function to run; nothing was registered.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1311
+      "line": 2131
     },
     {
       "id": "record-core.index.a_lease_is_taken_under",
       "en": "a lease is taken under a named actor — a member (from a session) or a machine identity (token:<class>). An unnamed writer cannot hold the courtesy lock.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 722
+      "line": 1386
     },
     {
       "id": "record-core.index.a_mint_seed_names_its",
       "en": "a mint seed names its module and a list of [prefix, table, column] sources, each three non-empty strings; nothing was registered.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 705
+      "line": 1363
     },
     {
       "id": "record-core.index.a_part_of_the_document",
       "en": "Part {n} of {parts} of the document was not held. Nothing was kept.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1993
+      "line": 3080
     },
     {
       "id": "record-core.index.a_setting_is_recorded_under",
       "en": "a setting is recorded under a name, and none was given; nothing was recorded.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1913
+      "line": 2978
     },
     {
       "id": "record-core.index.a_setting_is_recorded_with",
       "en": "a setting is recorded with who set it, and no one was named; nothing was recorded.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1915
+      "line": 2980
     },
     {
       "id": "record-core.index.a_setting_is_recorded_with_2",
       "en": "a setting is recorded with a value, and none was given; nothing was recorded.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1917
+      "line": 2982
     },
     {
       "id": "record-core.index.a_settings_value_is_stored",
       "en": "a setting's value is stored as JSON, and this value cannot be stored as written; nothing was recorded.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1920
+      "line": 2985
     },
     {
       "id": "record-core.index.a_statistics_source_names_its",
       "en": "a statistics source names its module and is a function; nothing was registered.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1175
+      "line": 1939
     },
     {
       "id": "record-core.index.a_store_gate_names_its",
       "en": "a store gate names its module, a table that module declared and a check to run; nothing was registered.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1764
+      "line": 2781
     },
     {
       "id": "record-core.index.a_store_gate_names_its_2",
       "en": "a store gate names its module, a table that module declared and a check to run; nothing was registered ({table} is {owner}'s).",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1763
+      "line": 2780
     },
     {
       "id": "record-core.index.a_whole_document_is_named",
       "en": "A whole document is named by its fingerprint and the fingerprints of its parts, in order, and at least one part. Nothing was kept.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1982
+      "line": 3065
     },
     {
       "id": "record-core.index.allocid_needs_a_prefix",
       "en": "op=allocid needs a prefix, the kind of object the id is for. Nothing was allocated.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 597
+      "line": 1228
     },
     {
       "id": "record-core.index.allocid_needs_a_year",
       "en": "op=allocid needs a year, the year the id is for. Nothing was allocated.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 603
+      "line": 1234
     },
     {
       "id": "record-core.index.an_expunge_is_a_members",
       "en": "an expunge is a member's act, named by that member; a machine or absent actor removes nothing.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1840
+      "line": 2882
     },
     {
       "id": "record-core.index.an_expunge_names_one_of",
       "en": "an expunge names one of the grounds unlawful, confidential, court_order (with the recorded order) or lawful_demand (with the profile's demand kind); nothing was removed.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1836
+      "line": 2878
     },
     {
       "id": "record-core.index.an_opaque_id_to_record",
       "en": "an opaque id to record is a non-empty string; nothing was recorded.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 653
+      "line": 1293
     },
     {
       "id": "record-core.index.an_what_names_its_module",
       "en": "an {what} names its module{v1} and is a function; nothing was registered.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1257
+      "line": 2057
     },
     {
       "id": "record-core.index.applied_of_count_item_s",
       "en": "{applied} of {count} item(s) applied and {retained} RETAINED; each retained item in items[] carries its own act's reason. The applied items stand — this is not a rollback.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 258
+      "line": 791
     },
     {
       "id": "record-core.index.every_one_of_the_count",
       "en": "every one of the {count} item(s) was applied, each by op={act}'s own rules.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 253
+      "line": 786
     },
     {
       "id": "record-core.index.gated_ids_are_minted_by",
       "en": "{gated}- ids are minted by the plane, opaque, by the act that creates the object; op=allocid allocates only a prefix whose objects every caller may see. Nothing was allocated.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 613
+      "line": 1244
     },
     {
       "id": "record-core.index.id_is_already_in_the",
       "en": "{id} is already in the opaque-id ledger, or the ledger could not confirm it free; an id is recorded once and never handed out again. Nothing was recorded.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 656
+      "line": 1296
     },
     {
       "id": "record-core.index.id_was_not_recorded_an",
       "en": "{id} was not recorded: an opaque id is recorded inside the transaction of the act that uses it, so a rollback takes it back, and no transaction is open. Nothing was recorded.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 655
+      "line": 1295
     },
     {
       "id": "record-core.index.item_i_is_not_an",
       "en": "item {i} is not an object naming one {act} subject; it was left as it was and the other items were still tried.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 232
+      "line": 759
     },
     {
       "id": "record-core.index.jurisdiction_profiles_is_an_ordered",
       "en": "jurisdiction_profiles is an ordered list of distinct profile ids; nothing was recorded.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1924
+      "line": 2993
     },
     {
       "id": "record-core.index.module_has_already_registered_its",
       "en": "{module} has already registered its mint seed; the first still stands.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 707
+      "line": 1365
     },
     {
       "id": "record-core.index.module_has_already_registered_its_2",
       "en": "{module} has already registered its figures; nothing more was registered.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1103
+      "line": 1852
     },
     {
       "id": "record-core.index.module_has_already_registered_its_3",
       "en": "{module} has already registered its {what}; the first still runs.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1261
+      "line": 2061
     },
     {
       "id": "record-core.index.module_has_already_registered_its_4",
       "en": "{module} has already registered its grammar; the first still stands.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1315
+      "line": 2135
     },
     {
       "id": "record-core.index.module_s_check_on_table",
       "en": "{module}'s check on {table} did not answer a pass or a refusal{v1}. Nothing was written.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1806
+      "line": 2839
     },
     {
       "id": "record-core.index.no_row_of_name_matches",
       "en": "no row of {name} matches the key; nothing was removed.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1843
+      "line": 2885
     },
     {
       "id": "record-core.index.op_act_acts_on_at",
       "en": "op={act} acts on at most {PER_ITEM_MAX} items at once and this set holds {length}. Refused WHOLE, before any item was tried, so no item moved.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 200
+      "line": 718
     },
     {
       "id": "record-core.index.op_act_threw_on_item",
       "en": "op={act} threw on item {i} rather than refusing it: {String}. Nothing about the item is claimed.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 243
+      "line": 774
     },
     {
       "id": "record-core.index.op_act_was_sent_as",
       "en": "op={act} was sent as a set and the set holds no items. Send `items` as a non-empty array, or send one item's fields without `items` for the single act. Nothing was done.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 196
+      "line": 714
     },
     {
       "id": "record-core.index.read_only_a_record_whose",
       "en": "read-only: a record whose manifest holds fewer rows than it has promotions lost a row to a repeated snap key before REC-176; nothing is rewritten. 'undetermined' is one promotion of a record with no creation row, which an overwrite and a store predating the creation row both produce. Which key collided is not recorded and is not guessed.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1020
+      "line": 1756
     },
     {
       "id": "record-core.index.string_is_not_a_table",
       "en": "{String} is not a table {String_2} declared expunge: tombstone; nothing was removed.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1838
+      "line": 2880
     },
     {
       "id": "record-core.index.table_is_already_declared_by",
       "en": "{table} is already declared by {declaredBy}, and a table is declared once; nothing was declared.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1528
+      "line": 2434
     },
     {
       "id": "record-core.index.table_is_derived_rebuildable_and",
       "en": "{table} is derived-rebuildable and names no rebuild; nothing was declared.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1521
+      "line": 2427
     },
     {
       "id": "record-core.index.table_is_derived_rebuildable_and_2",
       "en": "{table} is derived-rebuildable and names no key columns; nothing was declared.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1524
+      "line": 2430
     },
     {
       "id": "record-core.index.table_is_module_s_table",
       "en": "{table} is {module}'s table; {String} does not write it. Nothing was written.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1783
+      "line": 2809
     },
     {
       "id": "record-core.index.table_names_no_cls_class",
       "en": "{table} names no {cls} class; nothing was declared.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1515
+      "line": 2421
     },
     {
       "id": "record-core.index.table_s_checks_are_already",
       "en": "{table}'s checks are already registered by {module}; the first still runs.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1767
+      "line": 2785
     },
     {
       "id": "record-core.index.table_s_cls_class_is",
       "en": "{table}'s {cls} class is one of {allowed}; nothing was declared.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1517
+      "line": 2423
     },
     {
       "id": "record-core.index.table_was_not_declared_a",
       "en": "{table} was not declared: a table's name, and every column or table its declaration names, is a plain identifier; nothing was declared.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1512
+      "line": 2418
     },
     {
       "id": "record-core.index.the_audits_answer_key_key",
       "en": "the audit's answer key {key} is already held by {keyHeldBy}; nothing was registered.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1260
+      "line": 2060
     },
     {
       "id": "record-core.index.the_check_id_is_already",
       "en": "the check {id} is already claimed by {heldBy}; nothing was registered.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1316
+      "line": 2136
     },
     {
       "id": "record-core.index.the_figure_key_is_already",
       "en": "the figure {key} is already reported by {heldBy}; nothing was registered.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1104
+      "line": 1853
     },
     {
       "id": "record-core.index.the_grammar_claims_part_of",
       "en": "the grammar claims part of {name}, whose ids are {ids}; a slot is claimed whole. Nothing was registered.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1310
+      "line": 2130
     },
     {
       "id": "record-core.index.the_instances_figures_are_already",
       "en": "the instance's figures are already supplied by {module}; nothing was registered.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 1178
+      "line": 1942
     },
     {
       "id": "record-core.index.the_parts_do_not_hash",
       "en": "The parts, read in order, do not hash to the document's fingerprint. Nothing was kept.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 2002
+      "line": 3090
     },
     {
       "id": "record-core.index.the_store_would_not_take",
       "en": "The store would not take the document whole ({why}). Nothing was kept.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 2008
+      "line": 3096
     },
     {
       "id": "record-core.index.your_teams_civicsmith_could_not",
       "en": "your team's Civicsmith could not find a free {what}: every one it drew was already taken. Nothing was written.",
       "module": "record-core",
       "file": "bio-plane/src/record-core/index.mjs",
-      "line": 147
+      "line": 644
     },
     {
       "id": "record-grammar.bundle.adjust_the_later_record_timestamp_suffix",
       "en": "adjust the later record timestamp suffix by one second, logged",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 146
+      "line": 203
     },
     {
       "id": "record-grammar.bundle.annotation_file_name_does_not",
       "en": "annotation file '{name}' does not match its id (expected '{expectedFile}')",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 143
+      "line": 200
     },
     {
       "id": "record-grammar.bundle.annotation_file_name_is_not",
       "en": "annotation file '{name}' is not a .json record",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 129
+      "line": 186
     },
     {
       "id": "record-grammar.bundle.annotation_id_rid_does_not",
       "en": "annotation id '{rid}' does not match the v1.1 timestamp-author grammar",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 135
+      "line": 192
     },
     {
       "id": "record-grammar.bundle.annotation_record_name_does_not",
       "en": "annotation record '{name}' does not parse",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 132
+      "line": 189
     },
     {
       "id": "record-grammar.bundle.annotation_rid_does_not_belong",
       "en": "annotation '{rid}' does not belong to parent '{folderName}'",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 139
+      "line": 196
     },
     {
       "id": "record-grammar.bundle.annotations_open_is_annotations_open",
       "en": "annotations_open is {annotations_open} but {pending} annotation record(s) are pending",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 157
+      "line": 214
     },
     {
       "id": "record-grammar.bundle.append_the_missing_session_log_entry",
       "en": "append the missing Session Log entry naming the gap",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 287
+      "line": 344
     },
     {
       "id": "record-grammar.bundle.apply_disjoint_if_file_sets_prove",
       "en": "apply-disjoint if file sets prove disjoint (requires history manifests)",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 418
+      "line": 475
     },
     {
       "id": "record-grammar.bundle.complete_consumption_archive_manifest_delete_consumed",
       "en": "complete consumption: archive manifest, delete consumed files (idempotent)",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 366
+      "line": 423
     },
     {
       "id": "record-grammar.bundle.complete_consumption_or_discard_with_reason",
       "en": "complete consumption or discard with reason",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 400
+      "line": 457
     },
     {
       "id": "record-grammar.bundle.current_state_cur_is_not",
       "en": "current_state '{cur}' is not legal for {ot} (legal: {legal})",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 258
+      "line": 315
     },
     {
       "id": "record-grammar.bundle.data_changes_json_records_were_mutated",
       "en": "data/changes.json records were mutated or removed (append-only surface)",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 507
+      "line": 564
     },
     {
       "id": "record-grammar.bundle.delete_the_stale_claim_or_presence",
       "en": "delete the stale claim or presence marker",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 358
+      "line": 415
     },
     {
       "id": "record-grammar.bundle.discard_the_package_never_promote",
       "en": "discard the package (never promote)",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 395
+      "line": 452
     },
     {
       "id": "record-grammar.bundle.discard_the_package_with_a_finding",
       "en": "discard the package with a finding to the producing author",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 390
+      "line": 447
     },
     {
       "id": "record-grammar.bundle.discard_with_reason_if_superseded_preserving",
       "en": "discard with reason if superseded, preserving the manifest as a record",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 406
+      "line": 463
     },
     {
       "id": "record-grammar.bundle.duplicate_annotation_id_rid",
       "en": "duplicate annotation id '{rid}'",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 146
+      "line": 203
     },
     {
       "id": "record-grammar.bundle.duplicate_manifest_key_key",
       "en": "duplicate manifest key '{key}'",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 605
+      "line": 662
     },
     {
       "id": "record-grammar.bundle.escaped_markdown_character_v1_in",
       "en": "escaped markdown character '{v1}' in {path}",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 302
+      "line": 359
     },
     {
       "id": "record-grammar.bundle.filename_path_violates_the_naming",
       "en": "filename '{path}' violates the naming rule",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 297
+      "line": 354
     },
     {
       "id": "record-grammar.bundle.folder_name_foldername_does_not",
       "en": "folder name '{folderName}' does not equal frontmatter id '{id}'",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 121
+      "line": 178
     },
     {
       "id": "record-grammar.bundle.forbidden_alias_alias_present_canonical",
       "en": "forbidden alias '{alias}' present (canonical name is '{canonical}')",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 182
+      "line": 239
     },
     {
       "id": "record-grammar.bundle.frontmatter_id_id_does_not",
       "en": "frontmatter id '{id}' does not match the canonical ID grammar",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 118
+      "line": 175
     },
     {
       "id": "record-grammar.bundle.heading_h_is_not_in",
       "en": "heading '{h}' is not in the canonical set for {ot}",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 237
+      "line": 294
     },
     {
       "id": "record-grammar.bundle.history_file_p_maps_to",
       "en": "history file '{p}' maps to no manifest entry",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 684
+      "line": 741
     },
     {
       "id": "record-grammar.bundle.id_prefix_prefix_implies_wanttype",
       "en": "id prefix '{prefix}' implies '{wantType}' but object_type is '{ot}'",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 190
+      "line": 247
     },
     {
       "id": "record-grammar.bundle.insert_canonical_heading_h_with",
       "en": "insert canonical heading '{h}' with empty body",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 225
+      "line": 282
     },
     {
       "id": "record-grammar.bundle.insert_canonical_heading_heading_with",
       "en": "insert canonical heading '{heading}' with the assertion in it",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 234
+      "line": 291
     },
     {
       "id": "record-grammar.bundle.key_i_was_modified_retroactively",
       "en": "{key}[{i}] was modified retroactively (append-only surface)",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 483
+      "line": 540
     },
     {
       "id": "record-grammar.bundle.key_shrank_from_length_to",
       "en": "{key} shrank from {length} to {length_2} entries vs. the latest snapshot",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 479
+      "line": 536
     },
     {
       "id": "record-grammar.bundle.key_v1_is_not_iso",
       "en": "{key} '{v1}' is not ISO 8601 UTC (YYYY-MM-DDTHH:MM:SSZ)",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 202
+      "line": 259
     },
     {
       "id": "record-grammar.bundle.last_updated_last_updated_precedes",
       "en": "last_updated '{last_updated}' precedes created '{created}'",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 274
+      "line": 331
     },
     {
       "id": "record-grammar.bundle.last_updated_precedes_the_newest",
       "en": "last_updated precedes the newest state_history timestamp '{newest}'",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 280
+      "line": 337
     },
     {
       "id": "record-grammar.bundle.live_last_updated_last_updated",
       "en": "live last_updated '{last_updated}' precedes an earlier history entry '{newestPrior}': the live bundle.md is older than a version already superseded",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 715
+      "line": 772
     },
     {
       "id": "record-grammar.bundle.manifest_created_created_is_not",
       "en": "manifest created '{created}' is not ISO 8601 UTC",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 409
+      "line": 466
     },
     {
       "id": "record-grammar.bundle.manifest_files_entry_stringify_lacks",
       "en": "manifest files entry {stringify} lacks name+sha256",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 384
+      "line": 441
     },
     {
       "id": "record-grammar.bundle.manifest_keys_out_of_order",
       "en": "manifest keys out of order at '{key}'",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 606
+      "line": 663
     },
     {
       "id": "record-grammar.bundle.manifest_target_target_does_not",
       "en": "manifest target '{target}' does not match record '{folderName}'",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 378
+      "line": 435
     },
     {
       "id": "record-grammar.bundle.map_to_the_nearest_vocabulary_value",
       "en": "map to the nearest vocabulary value",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 519
+      "line": 576
     },
     {
       "id": "record-grammar.bundle.object_type_ot_is_not",
       "en": "object_type '{ot}' is not a known type",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 186
+      "line": 243
     },
     {
       "id": "record-grammar.bundle.orphaned_pending_file_p_with",
       "en": "orphaned pending file '{p}' with no manifest",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 366
+      "line": 423
     },
     {
       "id": "record-grammar.bundle.package_file_name_pending_listed",
       "en": "package file '{name}.pending' listed in manifest is missing",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 390
+      "line": 447
     },
     {
       "id": "record-grammar.bundle.path_does_not_parse_as",
       "en": "{path} does not parse as JSON",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 306
+      "line": 363
     },
     {
       "id": "record-grammar.bundle.pending_file_p_is_not",
       "en": "pending file '{p}' is not listed in the manifest",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 400
+      "line": 457
     },
     {
       "id": "record-grammar.bundle.pending_package_base_matches_live_bundle",
       "en": "pending package base matches live bundle.md: fast-forward eligible",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 416
+      "line": 473
     },
     {
       "id": "record-grammar.bundle.pending_package_base_string_does",
       "en": "pending package base {String}… does not match live bundle.md {liveHash}…: divergence",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 418
+      "line": 475
     },
     {
       "id": "record-grammar.bundle.pending_package_is_floor_days",
       "en": "pending package is {floor} days old (policy {maxPackageAgeDays})",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 406
+      "line": 463
     },
     {
       "id": "record-grammar.bundle.preserved_refusal_payload_p_has",
       "en": "preserved refusal payload '{p}' has no refusal record at '{sibling}'",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 675
+      "line": 732
     },
     {
       "id": "record-grammar.bundle.promotion_record_for_key_is",
       "en": "promotion record for '{key}' is missing",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 615
+      "line": 672
     },
     {
       "id": "record-grammar.bundle.re_produce_the_package_from_the",
       "en": "re-produce the package from the originating session outputs",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 390
+      "line": 447
     },
     {
       "id": "record-grammar.bundle.rebase_via_a_reconciliation_session",
       "en": "rebase via a reconciliation session",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 418
+      "line": 475
     },
     {
       "id": "record-grammar.bundle.rebuild_manifest_entry_from_surviving_files",
       "en": "rebuild manifest entry from surviving files",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 591
+      "line": 648
     },
     {
       "id": "record-grammar.bundle.record_a_history_loss_finding_and",
       "en": "record a history-loss finding and re-snapshot current state",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 615
+      "line": 672
     },
     {
       "id": "record-grammar.bundle.record_a_tamper_finding_if_history",
       "en": "record a tamper finding if history lacks the original",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 491
+      "line": 548
     },
     {
       "id": "record-grammar.bundle.record_has_been_updated_but_carries",
       "en": "record has been updated but carries no Session Log entry",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 287
+      "line": 344
     },
     {
       "id": "record-grammar.bundle.references_i_is_not_an",
       "en": "references[{i}] is not an object",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 518
+      "line": 575
     },
     {
       "id": "record-grammar.bundle.references_i_rel_rel_is",
       "en": "references[{i}].rel '{rel}' is not in the closed vocabulary",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 519
+      "line": 576
     },
     {
       "id": "record-grammar.bundle.references_i_rel_rel_is_2",
       "en": "references[{i}].rel '{rel}' is source-asserted and must carry asserted_by: 'source', so it is never read as a member's claim",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 527
+      "line": 584
     },
     {
       "id": "record-grammar.bundle.references_i_rel_rel_is_3",
       "en": "references[{i}].rel '{rel}' is a member's relation and cannot be asserted_by 'source'",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 533
+      "line": 590
     },
     {
       "id": "record-grammar.bundle.references_i_rel_rel_must",
       "en": "references[{i}].rel '{rel}' must carry the address the source wrote, as a comment string beside the canonical target",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 529
+      "line": 586
     },
     {
       "id": "record-grammar.bundle.references_i_rel_rel_must_2",
       "en": "references[{i}].rel '{rel}' must carry a contemporaneity verdict of contemporaneous, superseded or undetermined; undetermined is the resting state and must be stated rather than omitted",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 531
+      "line": 588
     },
     {
       "id": "record-grammar.bundle.references_i_status_status_is",
       "en": "references[{i}].status '{status}' is not one of: {EDGE_STATUS}",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 535
+      "line": 592
     },
     {
       "id": "record-grammar.bundle.references_i_target_string_looks",
       "en": "references[{i}].target '{String}' looks like a substrate locator; targets are canonical IDs only",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 538
+      "line": 595
     },
     {
       "id": "record-grammar.bundle.references_i_target_t_does",
       "en": "references[{i}].target '{t}' does not match the canonical ID grammar",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 540
+      "line": 597
     },
     {
       "id": "record-grammar.bundle.references_i_target_t_does_2",
       "en": "references[{i}].target '{t}' does not resolve in the store",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 543
+      "line": 600
     },
     {
       "id": "record-grammar.bundle.refusal_record_p_does_not",
       "en": "refusal record '{p}' does not parse or names no outcome",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 666
+      "line": 723
     },
     {
       "id": "record-grammar.bundle.remove_the_orphaned_preserved_payload",
       "en": "remove the orphaned preserved payload",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 676
+      "line": 733
     },
     {
       "id": "record-grammar.bundle.remove_the_unexplained_refusal_artifacts",
       "en": "remove the unexplained refusal artifacts",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 667
+      "line": 724
     },
     {
       "id": "record-grammar.bundle.rename_alias_to_canonical",
       "en": "rename '{alias}' to '{canonical}'",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 182
+      "line": 239
     },
     {
       "id": "record-grammar.bundle.rename_file_and_update_references",
       "en": "rename file and update references",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 297
+      "line": 354
     },
     {
       "id": "record-grammar.bundle.rename_to_the_canonical_heading_preserving",
       "en": "rename to the canonical heading, preserving body",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 237
+      "line": 294
     },
     {
       "id": "record-grammar.bundle.required_core_field_key_is",
       "en": "required core field '{key}' is missing",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 179
+      "line": 236
     },
     {
       "id": "record-grammar.bundle.required_heading_h_is_missing",
       "en": "required heading '{h}' is missing",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 225
+      "line": 282
     },
     {
       "id": "record-grammar.bundle.required_heading_heading_is_missing",
       "en": "required heading '{heading}' is missing: a member of a published case carries it",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 234
+      "line": 291
     },
     {
       "id": "record-grammar.bundle.restore_folder_name_from_frontmatter_id",
       "en": "restore folder name from frontmatter id",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 122
+      "line": 179
     },
     {
       "id": "record-grammar.bundle.restore_frontmatter_id_from_folder_name",
       "en": "restore frontmatter id from folder name if history confirms it",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 122
+      "line": 179
     },
     {
       "id": "record-grammar.bundle.restore_the_newer_bundle_md_from",
       "en": "restore the newer bundle.md from history",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 716
+      "line": 773
     },
     {
       "id": "record-grammar.bundle.restore_the_refusal_record_from_history",
       "en": "restore the refusal record from history",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 667
+      "line": 724
     },
     {
       "id": "record-grammar.bundle.review_notes_content_from_the",
       "en": "Review Notes content from the prior version is missing or altered (verbatim-immutable)",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 491
+      "line": 548
     },
     {
       "id": "record-grammar.bundle.schema_stamp_form",
       "en": "schema stamp '{schema}' is not of the form <type>@<n>",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 194
+      "line": 251
     },
     {
       "id": "record-grammar.bundle.schema_stamp_schema_does_not",
       "en": "schema stamp '{schema}' does not match object_type '{ot}'",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 196
+      "line": 253
     },
     {
       "id": "record-grammar.bundle.schema_version_schema_is_not",
       "en": "schema version '{schema}' is not known to this check catalog",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 197
+      "line": 254
     },
     {
       "id": "record-grammar.bundle.session_log_entry_header_from",
       "en": "Session Log entry '{header}' from the prior version is missing (append-only surface)",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 496
+      "line": 553
     },
     {
       "id": "record-grammar.bundle.sever_the_edge_with_a_reason",
       "en": "sever the edge with a reason note",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 543
+      "line": 600
     },
     {
       "id": "record-grammar.bundle.snapshot_snappath_recorded_in_manifest",
       "en": "snapshot '{snapPath}' recorded in manifest entry '{key}' is missing",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 630
+      "line": 687
     },
     {
       "id": "record-grammar.bundle.stale_advisory_artifact_p_crashed",
       "en": "stale advisory artifact '{p}' (crashed or ended actor)",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 358
+      "line": 415
     },
     {
       "id": "record-grammar.bundle.state_history_i_is_not",
       "en": "state_history[{i}] is not an object",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 263
+      "line": 320
     },
     {
       "id": "record-grammar.bundle.state_history_i_timestamp_timestamp",
       "en": "state_history[{i}].timestamp '{timestamp}' is not ISO 8601 UTC",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 265
+      "line": 322
     },
     {
       "id": "record-grammar.bundle.svg_svg_on_disk_is",
       "en": "svg '{svg}' on disk is absent from the visuals array",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 320
+      "line": 377
     },
     {
       "id": "record-grammar.bundle.visuals_entry_file_has_no",
       "en": "visuals entry '{file}' has no file on disk",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 316
+      "line": 373
     },
     {
       "id": "record-grammar.bundle.visuals_entry_stringify_lacks_file",
       "en": "visuals entry {stringify} lacks file+description",
       "module": "record-grammar",
       "file": "bio-plane/src/record-grammar/bundle.mjs",
-      "line": 313
+      "line": 370
     },
     {
       "id": "record-grammar.frontmatter.array_item_indented_indent_expected",
