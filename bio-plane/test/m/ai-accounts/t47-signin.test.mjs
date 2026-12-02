@@ -7,21 +7,29 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { world, SIGNIN_TOKEN } from "./fixture.mjs";
 import { AI_ACCOUNT_CHECKS, SIGNIN_TOKEN_LENGTH } from "../../../src/ai-accounts/index.mjs";
+/** @import { AccountCode } from "../../../src/ai-accounts/checks.mjs" */
+/** @import { Refusal } from "../../../src/ai-accounts/index.mjs" */
 
 /* Date.now moved for the length of `fn`. */
+/** @template T @param {number} ms @param {() => T | PromiseLike<T>} fn @returns {Promise<T>} */
 const at = async (ms, fn) => { const real = Date.now; Date.now = () => ms; try { return await fn(); } finally { Date.now = real; } };
+/** @param {unknown} text */
 const sha = (text) => createHash("sha256").update(String(text)).digest("hex");
 const T0 = Date.parse("2026-10-13T08:00:00Z");
+/** @param {AccountCode} code */
 const row = (code) => [false, code, AI_ACCOUNT_CHECKS[code].check, AI_ACCOUNT_CHECKS[code].translation];
-const said = (r) => [r.ok, r.code, r.check, r.translation];
+/* every answer said here is a refusal: `ok` false is asserted first, then its row read */
+/** @param {Refusal | {ok: true}} r */
+const said = (r) => { assert.equal(r.ok, false); return [r.ok, r.code, r.check, r.translation]; };
 
 /* ===== R19 (was credentials R70): the held sign-in token ===== */
 
 test("R19 R31 (was credentials R70 R71): subscriptionTokenHold seals the token under the member and records the fact, answering {ok, since}; refused ACCOUNT_MEMBER_NOT_ACTIVE and SUBSCRIPTION_TOKEN_MALFORMED (C-29.45), each writing nothing; the claimed founder holds one (R31, was R71 (3)); no route reaches it", async () => {
   assert.deepEqual(SIGNIN_TOKEN_LENGTH, { min: 20, max: 2000 });
   const fresh = world();
-  assert.equal((await fresh.c.subscriptionTokenHold({ member: "admin", token: SIGNIN_TOKEN("admin") })).code,
-    "ACCOUNT_MEMBER_NOT_ACTIVE", "an unclaimed founder holds nothing");
+  const unclaimed = await fresh.c.subscriptionTokenHold({ member: "admin", token: SIGNIN_TOKEN("admin") });
+  assert.equal(unclaimed.ok, false, "an unclaimed founder holds nothing");
+  assert.equal(unclaimed.code, "ACCOUNT_MEMBER_NOT_ACTIVE", "an unclaimed founder holds nothing");
   const w = await world().group("ann", "dee");
   w.m.memberSet({ memberId: "dee", status: "revoked", by: "admin" });
   const before = w.snapshot();
@@ -34,12 +42,17 @@ test("R19 R31 (was credentials R70 R71): subscriptionTokenHold seals the token u
   const r = await at(T0, () => w.c.subscriptionTokenHold({ member: "member:ann", token: SIGNIN_TOKEN("ann") }));
   assert.deepEqual(r, { ok: true, since: "2026-10-13T08:00:00Z" });
   assert.ok(!w.snapshot().includes(SIGNIN_TOKEN("ann")) && !w.snapshot().includes(sha(SIGNIN_TOKEN("ann"))), "sealed, no digest");
-  assert.equal((await w.c.accountFor({ member: "ann", act: { kind: "ask", member: "ann" } })).key, SIGNIN_TOKEN("ann"),
-    "replacing any earlier one");
+  const annServed = await w.c.accountFor({ member: "ann", act: { kind: "ask", member: "ann" } });
+  assert.equal(annServed.ok, true, "replacing any earlier one");
+  assert.equal(annServed.key, SIGNIN_TOKEN("ann"), "replacing any earlier one");
   const f = await w.c.subscriptionTokenHold({ member: "admin", token: SIGNIN_TOKEN("admin") });
   assert.equal(f.ok, true, "R31: the claimed founder");
-  assert.equal((await w.c.accountFor({ member: "admin", act: { kind: "ask", member: "admin" } })).key, SIGNIN_TOKEN("admin"));
-  assert.equal(w.c.subscriptionDisconnect({ member: "admin", by: "admin" }).disconnected, true, "and drops it");
+  const adminServed = await w.c.accountFor({ member: "admin", act: { kind: "ask", member: "admin" } });
+  assert.equal(adminServed.ok, true);
+  assert.equal(adminServed.key, SIGNIN_TOKEN("admin"));
+  const adminDropped = w.c.subscriptionDisconnect({ member: "admin", by: "admin" });
+  assert.equal(adminDropped.ok, true, "and drops it");
+  assert.equal(adminDropped.disconnected, true, "and drops it");
   assert.ok(!Object.keys(w.ops()).some((op) => /token|subscriptionconnected|accountfor/.test(op)), "no route");
 });
 
@@ -47,12 +60,18 @@ test("R19 (was credentials R70): accountFor answers a held sign-in {kind: signin
   const w = await world().group("ann", "bob", "cy");
   w.project("S", "cy");
   w.c.subscriptionConnected({ member: "ann" });   /* a fact with no token, as every connection before T47 */
-  assert.equal((await w.c.accountFor({ member: "ann", act: { kind: "ask", member: "ann" } })).reason, "NO_ACCOUNT", "not connected");
-  assert.equal(w.c.accountReferenceState({ member: "ann", viewer: "ann" }).subscription.connected, false);
+  const notConnected = await w.c.accountFor({ member: "ann", act: { kind: "ask", member: "ann" } });
+  assert.equal(notConnected.ok, false, "not connected");
+  assert.equal(notConnected.reason, "NO_ACCOUNT", "not connected");
+  const annState = w.c.accountReferenceState({ member: "ann", viewer: "ann" });
+  assert.equal(annState.ok, true);
+  assert.equal(annState.subscription.connected, false);
   await w.c.groupKeySet({ key: "sk-group", by: "admin" });
   w.c.groupKeySwitch({ on: true, by: "admin" });
   w.c.groupKeyNoticeSeen({ member: "ann", by: "ann" });
-  assert.equal((await w.c.accountFor({ member: "ann", act: { kind: "ask", member: "ann" } })).level, "group", "the cascade goes on");
+  const cascade = await w.c.accountFor({ member: "ann", act: { kind: "ask", member: "ann" } });
+  assert.equal(cascade.ok, true, "the cascade goes on");
+  assert.equal(cascade.level, "group", "the cascade goes on");
   await w.signin("ann");
   assert.deepEqual(await w.c.accountFor({ member: "ann", act: { kind: "run", member: "ann" } }),
     { ok: true, kind: "signin", level: "member", member: "ann", key: SIGNIN_TOKEN("ann") });
@@ -61,7 +80,9 @@ test("R19 (was credentials R70): accountFor answers a held sign-in {kind: signin
   assert.equal(w.c.projectSigninSet({ project: "S", by: "cy" }).ok, true);
   w.c.projectAccountSwitch({ project: "S", on: true, by: "cy" });
   const act = { kind: "ask", member: "cy", project: "S" };
-  assert.equal((await w.c.accountFor({ member: "cy", act })).key, SIGNIN_TOKEN("cy"));
+  const cyServed = await w.c.accountFor({ member: "cy", act });
+  assert.equal(cyServed.ok, true);
+  assert.equal(cyServed.key, SIGNIN_TOKEN("cy"));
   w.sql.exec(`UPDATE subscription_connections SET sealed=NULL, iv=NULL WHERE member_id='cy'`);
   const r = await w.c.accountFor({ member: "cy", act });
   assert.deepEqual(said(r), row("SIGNIN_NOT_HELD"));
@@ -79,40 +100,64 @@ test("R19 R31 R27 (was credentials R70 R71, R16): the token is dropped with the 
   await w.signin("ann");
   assert.equal(w.c.projectSigninSet({ project: "S", by: "ann" }).ok, true);
   assert.equal(w.c.projectAccountRemove({ project: "S", by: "ann" }).ok, true);
-  assert.equal(w.c.accountReferenceState({ member: "ann", viewer: "ann" }).subscription.held, true, "removal leaves hers");
+  const afterRemoval = w.c.accountReferenceState({ member: "ann", viewer: "ann" });
+  assert.equal(afterRemoval.ok, true, "removal leaves hers");
+  assert.equal(afterRemoval.subscription.held, true, "removal leaves hers");
   assert.equal(w.c.projectSigninSet({ project: "S", by: "ann" }).ok, true);
   assert.equal((await w.c.projectKeySet({ project: "S", key: "sk-project", by: "ann" })).ok, true);
-  assert.equal(w.c.accountReferenceState({ member: "ann", viewer: "ann" }).subscription.held, true, "replacement leaves hers");
+  const afterReplacement = w.c.accountReferenceState({ member: "ann", viewer: "ann" });
+  assert.equal(afterReplacement.ok, true, "replacement leaves hers");
+  assert.equal(afterReplacement.subscription.held, true, "replacement leaves hers");
   /* refused at Anthropic */
   assert.equal(w.c.projectSigninSet({ project: "S", by: "ann" }).ok, true);
   const r = await at(T0, () => w.c.subscriptionTokenRefused({ member: "ann" }));
   assert.deepEqual(r, { ok: true, dropped: true });
-  assert.deepEqual(w.c.accountReferenceState({ member: "ann", viewer: "ann" }).subscription,
+  const refusedState = w.c.accountReferenceState({ member: "ann", viewer: "ann" });
+  assert.equal(refusedState.ok, true);
+  assert.deepEqual(refusedState.subscription,
     { connected: false, since: null, held: false, refused_at: "2026-10-13T08:00:00Z", uses: null });
-  assert.equal(w.row(`SELECT sealed FROM subscription_connections WHERE member_id='ann'`).sealed, null);
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM project_accounts WHERE project_id='S'`).n, 0, "her projects' sign-in accounts cleared");
+  const sealedRow = w.row(`SELECT sealed FROM subscription_connections WHERE member_id='ann'`);
+  assert.ok(sealedRow);
+  assert.equal(sealedRow.sealed, null);
+  const projectCount = w.row(`SELECT COUNT(*) AS n FROM project_accounts WHERE project_id='S'`);
+  assert.ok(projectCount);
+  assert.equal(projectCount.n, 0, "her projects' sign-in accounts cleared");
   assert.deepEqual(w.c.subscriptionTokenRefused({ member: "ann" }), { ok: true, dropped: false });
   assert.deepEqual(w.c.subscriptionTokenRefused({ member: null }), { ok: true, dropped: false });
   /* a new sign-in clears refused_at */
   await w.signin("ann");
-  assert.equal("refused_at" in w.c.accountReferenceState({ member: "ann", viewer: "ann" }).subscription, false);
+  const signedInAgain = w.c.accountReferenceState({ member: "ann", viewer: "ann" });
+  assert.equal(signedInAgain.ok, true);
+  assert.equal("refused_at" in signedInAgain.subscription, false);
   /* disconnection and revocation */
   await w.signin("bob");
-  assert.equal(w.c.subscriptionDisconnect({ member: "bob", by: "bob" }).disconnected, true);
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM subscription_connections WHERE member_id='bob'`).n, 0);
+  const bobDropped = w.c.subscriptionDisconnect({ member: "bob", by: "bob" });
+  assert.equal(bobDropped.ok, true);
+  assert.equal(bobDropped.disconnected, true);
+  const bobCount = w.row(`SELECT COUNT(*) AS n FROM subscription_connections WHERE member_id='bob'`);
+  assert.ok(bobCount);
+  assert.equal(bobCount.n, 0);
   await w.signin("cy");
   w.m.memberSet({ memberId: "cy", status: "revoked", by: "admin" });
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM subscription_connections WHERE member_id='cy'`).n, 0);
-  const hist = w.c.accountHistory({ owner: "member:ann", viewer: "ann" }).changes.map((c) => [c.change, c.why ?? null]);
+  const cyCount = w.row(`SELECT COUNT(*) AS n FROM subscription_connections WHERE member_id='cy'`);
+  assert.ok(cyCount);
+  assert.equal(cyCount.n, 0);
+  const history = w.c.accountHistory({ owner: "member:ann", viewer: "ann" });
+  assert.equal(history.ok, true);
+  const hist = history.changes.map((c) => [c.change, c.why ?? null]);
   assert.deepEqual(hist.filter(([c]) => c === "removed"), [["removed", "refused"]]);
   assert.ok(!w.snapshot().includes("sentinel"), "no token in any row, the history included");
 });
 
 test("R19 (was credentials R70): valid_until is answered when the binary stated a whole number of days or years, else omitted; a sentinel token is absent from every answer, log and history row", async () => {
   const w = await world().group("ann", "bob");
+  /** @type {string[]} */
   const logs = [];
   const orig = { log: console.log, warn: console.warn, error: console.error, info: console.info };
-  for (const k of Object.keys(orig)) console[k] = (...a) => logs.push(a.map(String).join(" "));
+  /** @type {Array<"log" | "warn" | "error" | "info">} */
+  const names = ["log", "warn", "error", "info"];
+  for (const k of names) console[k] = (/** @type {unknown[]} */ ...a) => logs.push(a.map(String).join(" "));
+  /** @type {unknown[]} */
   const answers = [];
   try {
     for (const [validFor, want] of [["1 year", "2027-10-13T08:00:00Z"], ["30 days", "2026-11-12T08:00:00Z"], [365, "2027-10-13T08:00:00Z"],
@@ -120,13 +165,14 @@ test("R19 (was credentials R70): valid_until is answered when the binary stated 
       answers.push(await at(T0, () => w.signin("ann", validFor)));
       const st = w.c.accountReferenceState({ member: "ann", viewer: "ann" });
       answers.push(st);
+      assert.equal(st.ok, true, String(validFor));
       assert.equal(st.subscription.valid_until, want, String(validFor));
     }
     answers.push(w.c.accountHistory({ owner: "member:ann", viewer: "ann" }), w.c.accountUses({ owner: "member:ann", viewer: "ann" }),
                  w.c.accountUsesOf({ owner: "member:ann" }));
     for (const op of Object.values(w.ops("by=ann&viewer=member:ann&member=ann&owner=member:ann", {})))
       try { answers.push(await op()); } catch { /* an op needing more */ }
-  } finally { Object.assign(console, orig); }
+  } finally { for (const k of names) console[k] = orig[k]; }
   const dump = JSON.stringify(answers) + logs.join("\n") + w.snapshot();
   assert.ok(!dump.includes(SIGNIN_TOKEN("ann")) && !dump.includes(sha(SIGNIN_TOKEN("ann"))), "nowhere");
 });

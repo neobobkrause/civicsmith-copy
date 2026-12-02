@@ -65,7 +65,7 @@ export async function accountsServing({ member = "ann", key = KEY } = {}) {
 
 /* `aiKeepAwaySet({on, uses, reason, by})`, the ok answer for the body given (an administrator `by`, default the founder):
    `{ok: true, on, reason, set_by, set_at, uses}`. */
-/** @param {{on?: boolean, uses?: string[] | null, reason?: string, by?: string}} [args] @returns {Promise<Refusal | LimitState>} */
+/** @param {{on?: boolean, uses?: string[] | null, reason?: string | null, by?: string}} [args] @returns {Promise<Refusal | LimitState>} */
 export async function keepAwaySet({ on = true, uses = null, reason = "A confidentiality order.", by = "admin" } = {}) {
   const w = await world().group();
   return w.a.aiKeepAwaySet({ on, uses, reason, by });
