@@ -103,9 +103,10 @@
  * @property {Readonly<Record<string, number>>} counts each a whole number, zero or more
  */
 /**
- * @typedef {{ok: true} | {ok: false, code: string, field?: string}} Validation R19's answer: `{ok:true}` or the first
- *   refusal, with the field for `DESCRIPTOR_MALFORMED`
+ * @typedef {{ok: false, code: string, field?: string, reason?: never, provider_id?: never}} Refusal R19's refusal:
+ *   its code, with the field for `DESCRIPTOR_MALFORMED`; it never holds a reason or a provider
  */
+/** @typedef {{ok: true} | Refusal} Validation R19's answer: `{ok:true}` or the first refusal */
 
 export const KINDS = Object.freeze(['scan', 'cdr', 'sandbox', 'url_reputation', 'log_sink']);
 export const TRANSPORTS = Object.freeze(['https', 'icap', 'syslog_tls', 'azure_blob']);

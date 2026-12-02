@@ -13,7 +13,6 @@ import { SAFE_VIEW_PAGES_MAX, SAFE_VIEW_BYTES_MAX } from '../src/limits.mjs';
 import { makePdf, content } from '../../pdf-worker/test/make-pdf.mjs';
 import { memoryBucket, putCapture, rendererImage, depsWith, post, rendererPresent } from './helpers.mjs';
 /** @import { Deps, RequestBody, Answer, AnswerHeaders, ContainerInit, ContainerFetch } from '../src/store.mjs' */
-/** @import { PdfBody } from '../../pdf-worker/test/make-pdf.mjs' */
 
 /** @typedef {{ ok: boolean, code: string, class?: string, message?: string }} Refusal the member's or the image's refusal, as these tests read it */
 /** @typedef {{ max?: number, bytes?: number }} Figures the figures a test asks the image for in place of the table's, by the query's names */
@@ -37,7 +36,7 @@ const headers = (r) => [r.headers.get('x-pages'), r.headers.get('x-source-pages'
 /** A PDF of `n` pages, each with text. @param {number} n @returns {Uint8Array} */
 function textPdf(n) {
   const pages = Array.from({ length: n }, (_, i) => 3 + 2 * i);
-  /** @type {PdfBody[]} */
+  /** @type {string[]} */
   const bodies = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${pages.map((p) => `${p} 0 R`).join(' ')}] /Count ${n} >>`];
   for (let i = 0; i < n; i++) {
     bodies.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /Contents ${4 + 2 * i} 0 R >>`);

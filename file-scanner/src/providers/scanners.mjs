@@ -7,6 +7,7 @@
 import { ToolError, jsonOf, multipart, sleep, clientToken, hostPart, portPart } from './net.mjs';
 /** @import { ToolContext, TargetFile, EngineResult, ModeHooks } from './net.mjs' */
 /** @import { ConfigValue } from './descriptor.mjs' */
+/** @import { SocketOptions } from '../store.mjs' */
 
 /**
  * @typedef {Object} ScanAdapterFields an adapter of kind `scan`
@@ -143,7 +144,7 @@ const icap = {
   async scan(ctx, file) {
     const tls = tlsOn(ctx.config.tls);
     const host = hostPart(ctx.spec.host), port = portPart(ctx.spec.host, tls ? 11344 : 1344);
-    const socket = await ctx.net.tcp(host, port, tls ? { secureTransport: 'on' } : {});
+    const socket = await ctx.net.tcp(host, port, tls ? /** @type {SocketOptions} */ ({ secureTransport: 'on' }) : /** @type {SocketOptions} */ ({}));
     const enc = new TextEncoder();
     const w = socket.writable.getWriter();
     try {

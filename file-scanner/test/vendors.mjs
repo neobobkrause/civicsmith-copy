@@ -4,23 +4,74 @@
 // for the tests to search. `state` steers the private mode (`confirm`, `refuse`, `contradict`) and a sandbox's progress.
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { recordingNet, enc, EICAR } from './helpers.mjs';
+/** @import { NetRecord, NetRoutes, RecordingNet } from './helpers.mjs' */
+/** @import { Answer, SocketAddress, SocketOptions, Connect, Socket } from '../src/store.mjs' */
+/** @import { SpecConfig, ConfigItem } from '../src/providers/descriptor.mjs' */
 
+/**
+ * What steers the stubs: the private mode (`confirm`, `refuse`, `contradict`), a sandbox's progress (`running`, `done`),
+ * and a Web Risk list that fails (`badChecksum`, `unreadable`).
+ * @typedef {{ mode?: string, sandbox?: string, badChecksum?: boolean, unreadable?: boolean }} VendorState
+ */
+/**
+ * A tool spec as the tests send it: R21's spec, its credentials absent for a tool that has none.
+ * @typedef {Object} TestSpec
+ * @property {string} provider_id
+ * @property {string} tool_id
+ * @property {string} [region]
+ * @property {string} [host]
+ * @property {SpecConfig} config
+ * @property {SpecConfig} [credentials]
+ * @property {boolean} handling_confirmed
+ */
+/** @typedef {{ provider_id: string, region?: string, host?: string, config?: SpecConfig, credentials?: SpecConfig, handling_confirmed?: boolean }} SpecStatement a spec's own fields */
+/**
+ * The tool specs the tests send, one per catalogued provider, by `provider_id`.
+ * @typedef {{ [provider_id: string]: TestSpec, scanii: TestSpec, 'metadefender-cloud': TestSpec, 'metadefender-core': TestSpec, icap: TestSpec,
+ *   'defender-storage': TestSpec, 'sophos-intelix': TestSpec, 'opswat-deep-cdr': TestSpec, 'glasswall-halo': TestSpec, 'joe-sandbox': TestSpec,
+ *   vmray: TestSpec, 'falcon-sandbox': TestSpec, wildfire: TestSpec, 'cloudflare-intel': TestSpec, 'google-web-risk': TestSpec,
+ *   'splunk-hec': TestSpec, sentinel: TestSpec, 'google-secops': TestSpec, elastic: TestSpec, 'syslog-tls': TestSpec, 'https-webhook': TestSpec }} Specs
+ */
+/** @typedef {{ bytes: Uint8Array, rule: string | undefined }} MdStored a file MetaDefender's stub took, with its `rule` */
+/** @typedef {{ scan_result_i: number, threat_found: string, def_time?: string, eng_version?: string }} MdEngine one engine's result in MetaDefender's answer */
+/**
+ * MetaDefender's answer for a file: each engine's result, and the rebuilt file's state when it was asked to sanitize.
+ * @typedef {{ scan_results: { progress_percentage: number, scan_details: { [engine: string]: MdEngine } },
+ *   sanitized?: { result: string, progress_percentage: number, details: { action: string, object_name: string }[] }
+ *     | { result: string, reason: string, progress_percentage: number } }} MdFile
+ */
+/**
+ * One TCP connection the stub peer was opened with, and what it was sent.
+ * @typedef {{ host: string, port: number, options: SocketOptions, bytes: () => Buffer, readonly closed: boolean }} SocketRecord
+ */
+/** @typedef {(rec: SocketRecord) => string} SocketAnswer what the stub peer answers a complete request */
+/** @typedef {{ seen: SocketRecord[], connect: Connect }} VendorSockets the stub peer: the connections made, and its connect */
+
+/** @param {Uint8Array} bytes @param {Uint8Array | string} needle @returns {boolean} whether `bytes` hold `needle` */
 export const has = (bytes, needle) => Buffer.from(bytes).includes(Buffer.from(needle));
+/** @param {Uint8Array} bytes @returns {boolean} whether `bytes` hold EICAR */
 export const infected = (bytes) => has(bytes, EICAR);
 const MACRO = 'vbaProject.bin';
+/** @param {unknown} o @param {number} [status] @param {{ [name: string]: string }} [headers] @returns {Answer} */
 const j = (o, status = 200, headers = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', ...headers } });
+/** @param {string} s @returns {Answer} */
 const xml = (s) => new Response(s, { status: 200, headers: { 'content-type': 'application/xml' } });
+/** @returns {Answer} */
 const deny = () => j({ error: 'unauthorised' }, 401);
+/** @param {NetRecord} rec the request whose form body is read, by field */
 const form = (rec) => Object.fromEntries(new URLSearchParams(rec.text));
 
-/** Sentinel credentials: each value names its field, so a leak is found by searching for `SENTINEL-`. */
+/** Sentinel credentials: each value names its field, so a leak is found by searching for `SENTINEL-`.
+ *  @param {string} id @param {...string} names @returns {{ [name: string]: string }} */
 export const cred = (id, ...names) => Object.fromEntries(names.map((n) => [n, `SENTINEL-${id}-${n}`]));
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 export const SERVICE_ACCOUNT = JSON.stringify({ client_email: 'counts@project.iam.example', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }), token_uri: 'https://oauth2.googleapis.com/token', _sentinel: 'SENTINEL-google-secops-service_account_key' });
+/** @type {{ readonly [field: string]: ConfigItem }} */
 export const HANDLING = { recipient: 'the organization', region: 'its own servers', file_retention: 'not kept', result_retention: 'not kept' };
 
-/** The tool specs the tests send, one per catalogued provider. */
+/** The tool specs the tests send, one per catalogued provider. @returns {Specs} */
 export function specs() {
+  /** @param {SpecStatement} o @returns {TestSpec} */
   const s = (o) => ({ tool_id: `t-${o.provider_id}`, config: {}, handling_confirmed: false, ...o });
   return {
     scanii: s({ provider_id: 'scanii', region: 'eu1', credentials: cred('scanii', 'api_key', 'api_secret') }),
@@ -50,18 +101,23 @@ export function specs() {
 }
 
 // Web Risk's lists for the stubs: the test address's own hash prefix in MALWARE, and a decoy.
+/** @param {string} s @returns {Buffer} */
 const sha256 = (s) => createHash('sha256').update(s).digest();
 export const WEB_RISK_TEST = 'http://testsafebrowsing.appspot.com/s/malware.html';
 const listed = [sha256('testsafebrowsing.appspot.com/s/malware.html').subarray(0, 4), sha256('decoy.example/').subarray(0, 4)];
+/** @param {Buffer[]} prefixes @returns {string} */
 const checksum = (prefixes) => createHash('sha256').update(Buffer.concat([...prefixes].sort(Buffer.compare))).digest('base64');
 
-/** HTTP stubs for every catalogued tool. */
+/** HTTP stubs for every catalogued tool. @param {VendorState} [state] @returns {RecordingNet} */
 export function vendorNet(state = {}) {
   const st = state;
   st.mode ??= 'confirm';
   st.sandbox ??= 'done';
-  const stored = new Map();
+  /** @type {Map<string, Uint8Array | MdStored>} */
+  const stored = new Map([]);
+  /** @param {NetRecord} rec @param {string} token @returns {boolean} */
   const bearer = (rec, token) => rec.headers.authorization === `Bearer ${token}`;
+  /** @param {string} base @returns {(rec: NetRecord) => Answer} */
   const md = (base) => (rec) => {
     const p = rec.path.replace(base, '');
     if (!rec.headers.apikey || !rec.headers.apikey.startsWith('SENTINEL-')) return deny();
@@ -73,6 +129,7 @@ export function vendorNet(state = {}) {
     if (p === '/file/md1') {
       const f = stored.get('md1');
       const bad = infected(f.bytes);
+      /** @type {MdFile} */
       const out = { scan_results: { progress_percentage: 100, scan_details: {
         ClamAV: { scan_result_i: bad ? 1 : 0, threat_found: bad ? 'Eicar-Test-Signature' : '', def_time: '2026-10-06T00:00:00Z', eng_version: '1.4.3' },
         Bitdefender: { scan_result_i: bad ? 1 : 0, threat_found: bad ? 'EICAR-Test-File (not a virus)' : '', def_time: '2026-10-06T00:00:00Z' },
@@ -88,6 +145,7 @@ export function vendorNet(state = {}) {
     return j({}, 404);
   };
   const sandboxDone = () => st.sandbox === 'done';
+  /** @type {NetRoutes} */
   const routes = {
     'api-eu1.scanii.com': (rec) => {
       if (rec.headers.authorization !== `Basic ${btoa('SENTINEL-scanii-api_key:SENTINEL-scanii-api_secret')}`) return deny();
@@ -197,20 +255,26 @@ export function vendorNet(state = {}) {
   return recordingNet(routes);
 }
 
-/** TCP for ICAP and syslog: a Workers-style socket whose peer answers once the request is complete. */
+/** TCP for ICAP and syslog: a Workers-style socket whose peer answers once the request is complete.
+ *  @param {SocketAnswer} [answer] @returns {VendorSockets} */
 export function vendorSockets(answer = (rec) => (infected(rec.bytes()) ? 'ICAP/1.0 200 OK\r\nX-Infection-Found: Type=0; Resolution=2; Threat=Eicar-Test-Signature;\r\nEncapsulated: null-body=0\r\n\r\n' : 'ICAP/1.0 204 No Content\r\n\r\n')) {
+  /** @type {SocketRecord[]} */
   const seen = [];
+  /** @param {SocketAddress} address @param {SocketOptions} [options] @returns {Socket} */
   const connect = (address, options = {}) => {
+    /** @type {Uint8Array[]} */
     const chunks = [];
     let closed = false;
+    /** @type {SocketRecord} */
     const rec = { host: address.hostname, port: address.port, options, bytes: () => Buffer.concat(chunks.map((c) => Buffer.from(c))), get closed() { return closed; } };
     seen.push(rec);
     const complete = () => closed || rec.bytes().toString('latin1').endsWith('0\r\n\r\n');
     return {
-      writable: new WritableStream({ write(c) { chunks.push(c); }, close() { closed = true; } }),
+      writable: new WritableStream({ /** @param {Uint8Array} c */ write(c) { chunks.push(c); }, close() { closed = true; } }),
       readable: new ReadableStream({
+        /** @param {ReadableStreamDefaultController<Uint8Array>} c */
         async pull(c) {
-          while (!complete()) await new Promise((r) => setTimeout(r, 2));
+          while (!complete()) await /** @type {Promise<void>} */ (new Promise((r) => setTimeout(r, 2)));
           c.enqueue(enc(answer(rec))); c.close();
         },
       }),

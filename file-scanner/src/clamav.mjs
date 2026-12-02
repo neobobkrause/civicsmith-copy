@@ -11,7 +11,8 @@
  * scheduled trigger (`mirrorTick`) finishes what was left. */
 import { SCAN_BATCH_MAX, SIGNATURES_MAX_AGE_MS, SCAN_MAX_BYTES, SCAN_LIMITS } from './limits.mjs';
 import { normaliseTarget, knownStore, sizeTarget, targetStream, writeObject, deleteObject, readJson } from './store.mjs';
-/** @import { Deps, BoundDeps, Bucket, ContainerFetch, ContainerInit, RequestBody, RawTarget, Answer, PutBody } from './store.mjs' */
+/** @import { Deps, BoundDeps, Bucket, ContainerFetch, ContainerInit, RequestBody, RawTarget, Answer, PutBody, Outcome } from './store.mjs' */
+/** @import { RequestJson } from './handler.mjs' */
 
 /** @typedef {{ ok?: boolean }} ImageAnswer what every answer of the `FileScanner` image states: whether it did what was asked */
 /** @typedef {{ ok?: boolean, set?: string | null, clamav_version?: string }} SigsAnswer `GET /sigs`: the set the image holds */
@@ -60,15 +61,12 @@ import { normaliseTarget, knownStore, sizeTarget, targetStream, writeObject, del
 /** @typedef {NotScannedFields | ScannedFields | ScannedDetailFields} VerdictFields what sets one verdict apart */
 /** @typedef {VerdictBase & VerdictFields} Verdict one target's ClamAV verdict (R3), as `POST /scan` answers it */
 /**
- * One mirror run's outcome.
- * @typedef {{ ok: boolean, versions: Signatures | null, published: string | null, error?: string | null }} MirrorOutcome
+ * One mirror run's outcome (never a `skipped`, which only the scheduled trigger's answer when it did nothing holds).
+ * @typedef {{ ok: boolean, versions: Signatures | null, published: string | null, error?: string | null, skipped?: undefined }} MirrorOutcome
  */
-/** @typedef {{ ok: boolean, skipped: string }} TickSkipped the scheduled trigger's answer when it did nothing, and why */
-/** @typedef {{ ok: true, unread: true }} Unread an image's answer came before the copy was read whole */
-/**
- * How staging one target ended: read whole, refused with its reason, or answered before it was read.
- * @typedef {{ ok: true, unread?: true, reason?: undefined } | { ok: false, reason: string, unread?: undefined }} StagedOutcome
- */
+/** @typedef {{ ok: boolean, skipped: string, error?: undefined }} TickSkipped the scheduled trigger's answer when it did nothing, and why (no run, so no `error`) */
+/** @typedef {{ ok: true, unread: true, reason?: undefined }} Unread an image's answer came before the copy was read whole */
+/** @typedef {Outcome | Unread} StagedOutcome how staging one target ended: read whole, refused with its reason, or answered before it was read */
 /**
  * /version's `signatures` (R8).
  * @typedef {Object} SignatureState
@@ -148,7 +146,7 @@ export async function scan(deps, body) {
   const started = deps.now();
   const store = body && body.store;
   if (!body || !knownStore(store)) return reply(400, { ok: false, code: 'NAMESPACE_UNKNOWN' });
-  const targets = body.targets;
+  const targets = /** @type {RequestJson} the request's own body's member, as JSON */ (body.targets);
   if (!Array.isArray(targets) || targets.length < 1 || targets.length > SCAN_BATCH_MAX) return reply(400, { ok: false, code: 'BAD_BATCH' });
   /** @type {unknown[]} the batch, each target not yet checked */
   const batch = targets;

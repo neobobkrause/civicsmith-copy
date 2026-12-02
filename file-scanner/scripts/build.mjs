@@ -7,7 +7,12 @@
  */
 import { discoverMembers, writeMember } from "../../bio-plane/scripts/fleet-bundle.mjs";
 
-const member = discoverMembers().find((m) => m.name === "file-scanner");
+/** @typedef {{ readonly outfile: string, readonly manifest: string }} BundleBlock a member's `bundle` block, as this script reads it */
+/** @typedef {{ readonly name: string, readonly bundle?: BundleBlock | null }} FleetMember a discovered member, as this script reads it */
+
+/** @type {readonly FleetMember[]} */
+const members = discoverMembers();
+const member = members.find((m) => m.name === "file-scanner");
 if (!member) throw new Error("file-scanner declares no fleet-member.json — it cannot be discovered");
 const bundle = member.bundle;
 if (!bundle) throw new Error("file-scanner/fleet-member.json declares no `bundle` block");

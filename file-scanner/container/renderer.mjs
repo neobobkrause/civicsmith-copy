@@ -290,7 +290,11 @@ async function render(req, res, url) {
   let out;
   try { out = await work(req, res, url, dir); }
   finally {
-    if (out && out.file) { out.handle = await open(out.file, 'r'); out.bytes = (await out.handle.stat()).size; }
+    if (out && out.file) {
+      /** @type {FileHandle} the safe view, opened */
+      const opened = await open(out.file, 'r');
+      out.handle = opened; out.bytes = (await opened.stat()).size;
+    }
     await removeDir(dir);
   }
   if (!out.handle) return json(res, out.status, out.body);
@@ -304,7 +308,7 @@ async function render(req, res, url) {
  * @returns {Figures | null}
  */
 function figuresOf(url) {
-  /** @type {Record<string, number>} */
+  /** @type {{[figure: string]: number}} */
   const f = {};
   for (const n of ['dpi', 'max', 'bytes', 'ms', 'entries', 'directory']) {
     const v = Number(url.searchParams.get(n));

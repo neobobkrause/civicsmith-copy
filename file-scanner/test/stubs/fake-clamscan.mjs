@@ -13,8 +13,9 @@ const files = args.filter((a) => !a.startsWith('--'));
 if (process.env.FAKE_CLAMSCAN_LOG) appendFileSync(process.env.FAKE_CLAMSCAN_LOG, `${JSON.stringify({ flags, files: files.length })}\n`);
 for (const f of files) {
   const text = readFileSync(f).toString('latin1');
+  /** @type {RegExpExecArray | null} */
   let m;
-  if (text.includes('FAKE:HANG')) await new Promise((done) => setTimeout(done, 120_000));
+  if (text.includes('FAKE:HANG')) await new Promise(/** @param {(value: void) => void} done */ (done) => setTimeout(done, 120_000));
   else if ((m = /FAKE:FOUND:([A-Za-z0-9.-]+);/.exec(text))) console.log(`${f}: ${m[1]} FOUND`);
   else if ((m = /FAKE:LIMIT:([A-Za-z]+)/.exec(text))) console.log(`${f}: Heuristics.Limits.Exceeded.${m[1]} FOUND`);
   else if ((m = /FAKE:ENC:([A-Za-z0-9]+)/.exec(text))) console.log(`${f}: Heuristics.Encrypted.${m[1]} FOUND`);

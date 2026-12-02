@@ -6,7 +6,7 @@
 import { validateDescriptor, normaliseFamily } from './descriptor.mjs';
 import { hostPart } from './net.mjs';
 import { localize } from '../../../bio-plane/src/setup-words/index.mjs';
-/** @import { Descriptor, ConfigEntry, Hosts, ModeRequired, TestProbe, ConfigValue, ConfigItem, Verdict } from './descriptor.mjs' */
+/** @import { Descriptor, ConfigEntry, ConfigEntryFields, Hosts, ModeRequired, TestProbe, ConfigValue, ConfigItem, Verdict, Refusal } from './descriptor.mjs' */
 
 /**
  * @typedef {Object} HandlingStatement a handling statement as the catalogue writes it: `Handling`, with `never_sends`
@@ -47,7 +47,7 @@ import { localize } from '../../../bio-plane/src/setup-words/index.mjs';
  */
 /** @typedef {{provider_id: string, reason: string}} RefusedProvider a tool refused by name, with R19's code or NOT_OFFERED */
 /** @typedef {{provider_id: string, missing: string}} HeldProvider a tool held until its vendor states what is missing */
-/** @typedef {{ok: true, descriptor: Descriptor} | {ok: false, code: string, field?: string}} Resolution */
+/** @typedef {{ok: true, descriptor: Descriptor} | Refusal} Resolution */
 /**
  * @typedef {Object} TemplateConfig the administrator's statement completing a template (K2175), as the spec's `config`
  *   carries it
@@ -105,25 +105,31 @@ import { localize } from '../../../bio-plane/src/setup-words/index.mjs';
 
 const READ_ON = '2026-10-07';
 const NEVER = Object.freeze(['file_name', 'member_identity', 'ip_address']);
+/** @type {string} */
 const ADMIN = localize('file-scanner.catalogue.stated_by_the_administrator', 'stated by the administrator');
 // An engine family is a name R31 compares, not a sentence a member reads: the same words as data, never by locale.
 const ADMIN_FAMILY = 'stated by the administrator';
+/** @type {string} */
 const NO_FILE = localize('file-scanner.catalogue.no_file_is_sent', 'no file is sent');
+/** @type {string} */
 const WHERE_IT_RUNS = localize('file-scanner.catalogue.where_it_runs', 'where it runs');
+/** @type {string} */
 const ORG_LICENCE = localize('file-scanner.catalogue.the_organizations_own_licence', 'the organization\'s own licence');
 
 /** @param {DescriptorStatement} d @returns {Descriptor} the statement, completed and frozen */
 const descriptor = (d) => Object.freeze({
   mode_required: null, mode_check: null, credentials: [], read_on: READ_ON, ...d,
-  config: Object.freeze((d.config || []).map((f) => Object.freeze(f === REGION
+  config: Object.freeze((d.config || []).map(/** @param {ConfigEntryFields} f */ (f) => Object.freeze(f === REGION
     ? { ...f, label: localize('file-scanner.catalogue.region_one_of_keys', 'Region: one of {keys}', { keys: String(Object.keys(d.hosts).join(', ')) }) } : { ...f }))),
   handling: Object.freeze({ never_sends: NEVER, sub_processors: [], ...d.handling }),
 });
 
+/** A setting that is one text: no `structured` member. @type {{ structured?: string }} */
+const NO_STRUCTURE = {};
 // R19 (N777): the settings each adapter reads from the spec's `config`, by name, so a settings page asks each one; a
 // value that is not one text says its shape (`structured`, T38), so the page asks it field by field.
 /** @param {string} name @param {string} label @param {boolean} required @param {string} [structured] @returns {ConfigEntry} */
-const field = (name, label, required, structured) => ({ name, label, required, ...(structured ? { structured } : {}) });
+const field = (name, label, required, structured) => ({ name, label, required, ...(structured ? { structured } : NO_STRUCTURE) });
 // R19 (T38; N791, K2239): the address an adapter needs that `hosts` does not give, and the region `hosts` is keyed by.
 // Both stand for the spec's own `host` and `region` (R21), which a settings page sends under these names.
 /** @param {string} label @returns {ConfigEntry} */
@@ -146,10 +152,12 @@ const AZURE_TENANT = field('tenant_id', localize('file-scanner.catalogue.microso
 const METADEFENDER_ENGINES = ['ahnlab', 'antiy', 'avira', 'bitdefender', 'bkav', 'clamav', 'comodo', 'crowdstrike',
   'cyren', 'emsisoft', 'eset', 'filseclab', 'fortinet', 'huorong', 'ikarus', 'jiangmin', 'k7', 'mcafee', 'microsoft',
   'nanoav', 'quickheal', 'sophos', 'tachyon', 'trendmicro', 'varist', 'vir.it', 'xvirus', 'zillya', 'metadefender-unlisted'];
+/** @type {ModeRequired} */
 const MD_PRIVATE = Object.freeze({
   params: Object.freeze({ samplesharing: '0', privateprocessing: '1' }),
   description: localize('file-scanner.catalogue.private_mode_samplesharing_0', 'private mode: samplesharing 0 and private processing on every call (paid licence only)'),
 });
+/** @type {string} */
 const MD_CHECK = localize('file-scanner.catalogue.metadefender_get_v4_apikey_before_each', 'GET /v4/apikey/ before each send: the key\'s licence is paid and private processing is on');
 const MD_URLS = ['https://www.opswat.com/docs/mdcloud/operation/private-scanning-with-metadefender-cloud-apis',
   'https://www.opswat.com/docs/mdcloud/metadefender-cloud-api-v4', 'https://www.opswat.com/legal/terms-of-service'];
@@ -166,6 +174,9 @@ const INTELIX = {
   licence_note: localize('file-scanner.catalogue.intelix_the_organizations_own', 'the organization\'s own Intelix account (free monthly allowance, then pay as you go)'),
   source_urls: ['https://www.sophos.com/en-us/legal/product-privacy-information/sophoslabs-intelix'],
 };
+
+/** Sophos Intelix's probe, stated apart: a literal beside a spread is not typed by `descriptor()`'s parameter. @type {TestProbe} */
+const INTELIX_PROBE = { kind: 'eicar' };
 
 /** R20: the descriptors offered, frozen, keyed by `provider_id` in the catalogue's order.
  * @type {readonly Descriptor[]} */
@@ -225,7 +236,7 @@ export const PROVIDERS = Object.freeze([
     licence_note: localize('file-scanner.catalogue.defender_storage_the_organizations_own', 'the organization\'s own Azure subscription, billed per GB scanned'),
     source_urls: ['https://learn.microsoft.com/en-us/azure/defender-for-cloud/on-upload-malware-scanning'] }),
   descriptor({ provider_id: 'sophos-intelix', ...INTELIX, kinds: ['scan', 'sandbox'], max_bytes: 33_554_432,
-    test_probe: { kind: 'eicar' } }),
+    test_probe: INTELIX_PROBE }),
   // ── cdr
   descriptor({ provider_id: 'opswat-deep-cdr', vendor: 'OPSWAT, Inc.', product: localize('file-scanner.catalogue.deep_cdr_metadefender_cloud_or', 'Deep CDR (MetaDefender Cloud or Core)'),
     kinds: ['cdr'], transport: 'https', reach: 'public', hosts: { cloud: ['api.metadefender.com'], core: [] },

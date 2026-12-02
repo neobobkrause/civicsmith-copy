@@ -10,7 +10,6 @@ import { SAFE_VIEW_DPI, SAFE_VIEW_PAGES_MAX, SAFE_VIEW_BYTES_MAX, RENDER_TIME_MS
 import { makePdf, content } from '../../pdf-worker/test/make-pdf.mjs';
 import { memoryBucket, putCapture, putDerived, rendererImage, depsWith, post, enc, sha, rendererPresent } from './helpers.mjs';
 /** @import { Deps, RequestBody, Answer, ContainerInit } from '../src/store.mjs' */
-/** @import { PdfBody } from '../../pdf-worker/test/make-pdf.mjs' */
 
 /** @typedef {{ objects: Map<string, Uint8Array>, calls: [string, string][] }} TestBucket the in-memory bucket, as these tests read it: its objects and its recorded calls */
 /** @typedef {{ ok: boolean, code: string, class?: string, message: string }} Refusal the member's refusal, as these tests read it; `message` is read only where a test expects one */
@@ -22,7 +21,7 @@ const FONT = '/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >
  *  @param {number} n @returns {Uint8Array} */
 function richPdf(n) {
   const pages = Array.from({ length: n }, (_, i) => 4 + 2 * i);
-  /** @type {PdfBody[]} */
+  /** @type {string[]} */
   const bodies = [
     '<< /Type /Catalog /Pages 2 0 R /OpenAction 3 0 R /AcroForm << /Fields [] >> /Names << /EmbeddedFiles << /Names [(a.txt) << /Type /Filespec /F (a.txt) >>] >> >> >>',
     `<< /Type /Pages /Kids [${pages.map((p) => `${p} 0 R`).join(' ')}] /Count ${n} >>`,

@@ -75,9 +75,12 @@ import { localize } from '../../../bio-plane/src/setup-words/index.mjs';
 /** @typedef {{period: {from: string, to: string}, counts: Readonly<Record<string, number>>}} CheckedRecord */
 
 // What the test probe says of the EICAR test file, for a scan or a sandbox (R28).
+/** @type {string} */
 export const EICAR_FOUND = localize('file-scanner.routes.the_eicar_test_file_answered', 'the EICAR test file answered found');
 // What the test probe says of a rebuilding tool that returned no file (R28, R32).
+/** @type {string} */
 export const NO_SAFE_VIEW = localize('file-scanner.routes.no_safe_view', 'no safe view');
+/** @type {string} */
 export const EICAR_NOT_FOUND = localize('file-scanner.routes.the_eicar_test_file_did', 'the EICAR test file did not answer found');
 
 /** @type {Readonly<Record<string, Readonly<Record<string, AnyAdapter>>>>} */

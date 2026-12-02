@@ -7,6 +7,10 @@ import { NAMESPACES, SCAN_MAX_BYTES } from './limits.mjs';
 
 /** @typedef {{ [member: string]: unknown }} RequestBody a request's JSON body, an object whose members are of any kind until checked */
 /** @typedef {{ capture_sha?: unknown, area?: unknown, parts?: unknown }} RawTarget a target as a request states it, before it is checked */
+/**
+ * A target as a request states it, decoded (R2: the request's own target): each member is checked before it is used.
+ * @typedef {{ capture_sha: string, area?: string, parts?: TargetPart[] | null }} StatedTarget
+ */
 /** @typedef {'bio' | 'scratch'} StoreName a store a request may name (limits.mjs `NAMESPACES`) */
 
 /** @typedef {{ sha256: string, bytes: number }} TargetPart one stored part of a target: its own digest and size */
@@ -87,17 +91,21 @@ import { NAMESPACES, SCAN_MAX_BYTES } from './limits.mjs';
  * @property {ContainerFetch} updater the `FileScanner` image's signature-updater instance
  * @property {ContainerFetch} renderer the `SafeViewRenderer` image's instance
  * @property {(request: OutgoingRequest) => Promise<Answer>} fetch the Worker's own fetch
- * @property {Connect} connect the Worker's own TCP connect
+ * @property {Connect | null} connect the Worker's own TCP connect, null where there is none
  * @property {Vpc | null} vpc the VPC binding, null when it is not bound
  * @property {() => number} now the clock, in milliseconds since the epoch
  * @property {string | undefined} version the build's version
- * @property {((p: Promise<unknown>) => void) | null} waitUntil keeps the invocation alive for a promise, null where there is none
+ * @property {((p: Promise<unknown>) => void) | null} [waitUntil] keeps the invocation alive for a promise, null where there is none
  */
 /** @typedef {DepsBase & { bucket: Bucket }} BoundDeps the member's dependencies, with the group's bucket bound */
 /** @typedef {DepsBase & { bucket: null }} UnboundDeps the member's dependencies, with no bucket bound */
 /** @typedef {BoundDeps | UnboundDeps} Deps the member's dependencies: `bucket` is null when the bucket is not bound */
 /** @typedef {{ ok: true, bytes: number } | { ok: false, reason: string }} SizeResult a target's size check */
-/** @typedef {{ ok: true } | { ok: false, reason: string }} Outcome how reading a target's bytes ended */
+/**
+ * How reading a target's bytes ended. Neither kind holds `unread` (an image's answer that came first, clamav.mjs), nor
+ * does a read that ended whole hold a `reason`.
+ * @typedef {{ ok: true, reason?: undefined, unread?: undefined } | { ok: false, reason: string, unread?: undefined }} Outcome
+ */
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const WRITABLE = /^(clamav|reputation)\/[A-Za-z0-9._/-]+$/;
@@ -110,9 +118,8 @@ export const objectKey = (store, area, sha) => `${store}/${AREAS[area]}/${sha}`;
 /** R1: a target's shape, or null when it is malformed (`BAD_TARGET`): any `area` but `"derived"`, when one is stated. */
 /** @param {unknown} t @returns {Target | null} */
 export function normaliseTarget(t) {
+  const raw = /** @type {StatedTarget} the request's own target, decoded here and checked below (R2) */ (t);
   if (!t || typeof t !== 'object' || Array.isArray(t)) return null;
-  /** @type {RawTarget} the object, its members not yet checked */
-  const raw = t;
   if (!HEX64.test(raw.capture_sha || '')) return null;
   const asked = raw.area;
   if (asked !== undefined && asked !== 'derived') return null;
