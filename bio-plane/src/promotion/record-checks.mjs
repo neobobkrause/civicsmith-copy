@@ -18,7 +18,7 @@ import { checkReleaseSignature } from "./release.mjs";
  * @typedef {Object} RecordChecksInput
  * @property {string} folderName
  * @property {Map<string, string | Uint8Array>} files path → text or bytes
- * @property {Record<string, unknown> | null} [raw] the image as given, absent read as null
+ * @property {Record<string, unknown> | null | undefined} [raw] the image as given, absent read as null
  * @property {unknown} [releaseRegistry] C-18.8's key registry, absent read as null
  * @property {(bytes: string | Uint8Array) => Promise<string>} sha256 lowercase hex SHA-256
  */
