@@ -4,9 +4,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
+/** @import { ProjectRoster, SqlBinding, SqlCell } from "../../../src/project-roster/index.mjs" */
 
+/**
+ * @param {{sql: {exec: (q: string, ...args: (SqlBinding | boolean)[]) => Record<string, SqlCell>[]}}} w
+ * @param {string} state
+ */
 const founderIn = (w, state) => w.sql.exec(`INSERT INTO project_participants (project_id, member_id, state, owner, created, updated)
   VALUES ('PROJ-P','admin','${state}',0,'t','t')`);
+/**
+ * @param {{r: ProjectRoster}} w
+ * @param {string} handle
+ * @param {string} [by]
+ */
 const add = (w, handle, by = "ann") => w.r.projectOwnerAdd({ projectId: "PROJ-P", handle, by, viewer: V(by) });
 
 test("R45 projectOwnerAdd: an owner adds the joined founder by her handle and she is an owner; before she joins it is refused TARGET_NOT_JOINED", async () => {

@@ -17,14 +17,15 @@ test("R44 R9 (fixture declinedRequest): the requester's directory row carries th
 
 test("R44 (fixture answeredRequests): the owner's answered list, newest first, each row {projectId, name, requester, answer, comment, closed}", async () => {
   const got = await fx.answeredRequests();
-  assert.deepEqual([got.ok, got.count, got.truncated], [true, 2, false]);
-  assert.deepEqual(got.answered.map((x) => [x.projectId, x.name, x.requester, x.answer, x.comment]),
+  assert.deepEqual([got.ok, ("count" in got ? got.count : undefined), ("truncated" in got ? got.truncated : undefined)], [true, 2, false]);
+  assert.deepEqual(("answered" in got ? got.answered : undefined).map((x) => [x.projectId, x.name, x.requester, x.answer, x.comment]),
     [["PROJ-D", "Discoverable D", { member: "dee", handle: "dee" }, "granted", null],
      ["PROJ-D", "Discoverable D", { member: "cal", handle: "cal" }, "declined", "Not yet."]]);
-  for (const x of got.answered) assert.match(x.closed, instant);
+  for (const x of ("answered" in got ? got.answered : undefined)) assert.match(x.closed, instant);
 });
 
 test("R44 (fixture answeredRequestsHidden): a member removed from the project reads nothing of it, the answer an empty list", async () => {
   const got = await fx.answeredRequestsHidden();
-  assert.deepEqual([got.ok, got.answered, got.count, got.truncated], [true, [], 0, false]);
+  assert.deepEqual([got.ok, ("answered" in got ? got.answered : undefined), ("count" in got ? got.count : undefined),
+    ("truncated" in got ? got.truncated : undefined)], [true, [], 0, false]);
 });
