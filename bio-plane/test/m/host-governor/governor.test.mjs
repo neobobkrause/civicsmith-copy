@@ -1,7 +1,7 @@
 /* host-governor: requirement-named tests at the module's interface (build/requirements/host-governor.md). Each test
    names the requirement ids it checks in its title. The governor runs over `fixture.mjs` (node:sqlite, the test's
    own clock and jitter); a fresh world per test. No network. The ops through the whole plane are `ops.test.mjs`. */
-import { test } from "node:test";
+import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { world } from "./fixture.mjs";
 import { governorOf, governedFetch, retryAfterMs, governorOverStub, governorRoutes, governorOp, appetiteOf, GOVERNOR }
@@ -608,13 +608,12 @@ test("R24: host_governor is declared to record-core exempt from purge, and a pur
   // migrate is idempotent and declares once
   w.g.migrate();
   assert.deepEqual(w.row("w.example"), held);
-  // a stand-in record-core sees the declaration's exact form
-  /** @type {unknown[][]} */
-  const declared = [];
-  const sqlOnly = world().ctx.storage;
-  const g = governorOf({ storage: { sql: sqlOnly.sql } }, { record: { declarePurge: (/** @type {unknown[]} */ ...a) => { declared.push(a); return { ok: true }; } } });
+  // record-core sees the declaration's exact form, once
+  const other = bareStorage();
+  const declared = mock.method(other.rc, "declarePurge");
+  const g = governorOf({ storage: other.storage }, { record: other.rc });
   g.migrate(); g.migrate();
-  assert.deepEqual(declared, [["host-governor", [], { exempt: ["host_governor"] }]]);
+  assert.deepEqual(declared.mock.calls.map((c) => c.arguments), [["host-governor", [], { exempt: ["host_governor"] }]]);
 });
 
 test("R25: no host is named in the module: every host starts from the same state and the same appetite", () => {
@@ -683,7 +682,7 @@ test("R26: an option differing from one a caller supplied, or another record, is
   refused({ env: {} }, "env");                                                    // no bindings at all
   refused({ now: () => T0 }, "now");
   refused({ random: () => 0.5 }, "random");
-  refused({ record: { declarePurge: () => ({ ok: true }) } }, "record");
+  refused({ record: bareStorage().rc }, "record");                                // another storage's record-core
   // a refused call changes nothing, even when it carries an option that alone would be adopted or accepted
   refused({ env: { OTHER: "y" }, record: a.rc }, "env");
   assert.equal(g.env, env);
