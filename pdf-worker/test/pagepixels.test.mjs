@@ -31,6 +31,8 @@ import { generate } from "../../bio-plane/test/imggen.mjs";
 import { pixelRefusal, pageRefusal, renderedPage } from "./pdf-pixels-fixtures.mjs";
 import { cropImage } from "../src/imagecrop.mjs";
 import { makePdf, onePage, content, image, readPng, turn, hex, deflateSync, runner } from "./make-pdf.mjs";
+/** An object body as make-pdf's writer takes it: a string (latin1), or a stream's dictionary and its binary data.
+ *  @typedef {string | { dict: string, data: Uint8Array }} PdfBody */
 
 const { Miniflare } = await (async () => {
   try { return await import("miniflare"); } catch { /* fall through */ }
@@ -38,13 +40,30 @@ const { Miniflare } = await (async () => {
   return await import(pathToFileURL(createRequire(planePkg).resolve("miniflare")).href);
 })();
 
+/** @param {string} p */
 const F = (p) => new Uint8Array(readFileSync(fileURLToPath(new URL(p, import.meta.url))));
 const { t, finish } = runner("pagepixels");
 
 /* Every answer is kept, so R39 can be checked over all of them at the end. */
 const answers = [];
-const render = async (...a) => { const r = await renderPageToPixels(...a); answers.push(r); return r; };
+/**
+ * @param {unknown} bytes
+ * @param {number} page
+ * @param {object} [opts]
+ */
+const render = async (bytes, page, opts) => { const r = await renderPageToPixels(bytes, page, opts); answers.push(r); return r; };
+/** @param {...string} k */
 const fields = (r, ...k) => k.map((x) => r[x]);
+/* readPng answers IHDR's figures, or fails before it answers on a PNG without IHDR. */
+/** @param {unknown} png */
+const pngOf = (png) => {
+  const p = readPng(png), { width, height } = p;
+  if (width === undefined || height === undefined) throw new Error("readPng answered no IHDR figures");
+  return { width, height, samples: p.samples, colorType: p.colorType };
+};
+/** A sample by its index; an index past the samples is the test's own fault.
+ * @param {ArrayLike<number>} s @param {number} i */
+const sampleAt = (s, i) => { const v = s[i]; if (v === undefined) throw new RangeError(`sample ${i} past ${s.length}`); return v; };
 
 const IND_UNROTATED_SHA = "e54f07066bcf32a7b105cf43bb331e29c95dafa05e1cf0176c2164811f3417ef";
 const IND_UPRIGHT_SHA = "ac4eb57f0f966f5d5b07eca8c97b065ab56746f32cfe33f3ba8b31cd1579efbc";
@@ -55,20 +74,32 @@ const DCT_STREAM_SHA = "a537b2e0c19d384234695e5f9724b60c4b19857d20102211003ae0cb
 const SCAN = F("fixtures/scan-ccitt-g4-page.pdf");
 const DCT_SCAN = F("fixtures/scan-dct-page.pdf");
 const VARIANTS = JSON.parse(Buffer.from(F("fixtures/dct-variants.json")).toString("utf8")).variants;
-const jpeg = (name) => new Uint8Array(Buffer.from(VARIANTS.find((v) => v.name === name).jpeg_b64, "base64"));
+const jpeg = (/** @type {string} */ name) => new Uint8Array(Buffer.from(VARIANTS.find((v) => v.name === name).jpeg_b64, "base64"));
 
 /* The raw CCITT stream of the scan, for pages that re-wrap it, read through
    pdf-reader's own services. */
 const CCITT = await (async () => {
   const doc = await openPdf(SCAN);
-  return doc.streamRawBytes(imagePlacementSource((await pdfPageImages(doc, 0)).images[0]).stream);
+  if (!doc) throw new Error("the CCITT scan did not open");
+  const { images } = await pdfPageImages(doc, 0);
+  if (!images) throw new Error("the CCITT scan's page lists no images");
+  const placement = imagePlacementSource(images[0]);
+  if (!placement) throw new Error("the CCITT scan's image has no placement source");
+  const raw = doc.streamRawBytes(placement.stream);
+  if (!raw) throw new Error("the CCITT scan's stream could not be read");
+  return raw;
 })();
 
 /* A page painting one image named /Im at the full page box. */
+/**
+ * @param {PdfBody} img
+ * @param {{ w?: number, h?: number, pageExtra?: string, pagesExtra?: string, ops?: string }} [opts]
+ */
 const imagePage = (img, { w = 8, h = 8, pageExtra = "", pagesExtra = "", ops } = {}) => onePage({
   box: [0, 0, w, h], res: "/XObject << /Im 5 0 R >>", pageExtra, pagesExtra,
   ops: ops ?? `q ${w} 0 0 ${h} 0 0 cm /Im Do Q`, more: [img],
 });
+/** @param {number} w @param {number} h */
 const gray8 = (w, h) => Uint8Array.from({ length: w * h }, (_, i) => (i * 37 + 11) & 0xff);
 const G = gray8(3, 2);
 const GREY_IMG = image(3, 2, "/ColorSpace /DeviceGray /BitsPerComponent 8", G);
@@ -114,10 +145,13 @@ console.log("\n--- R16: a page that shows text ---");
 {
   const FONT = "/Font << /F1 6 0 R >>";
   const helv = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+  /** @param {string} ops @param {string} [res] */
   const withOps = (ops, res = "") => onePage({ box: [0, 0, 3, 2], res: `/XObject << /Im 5 0 R ${res} >> ${FONT}`,
     ops: `q 3 0 0 2 0 0 cm /Im Do Q ${ops}`, more: [GREY_IMG, helv, content("BT /F1 1 Tf (x) Tj ET").replace("<<", "<< /Type /XObject /Subtype /Form /BBox [0 0 3 2] /Resources << /Font << /F1 6 0 R >> >>")] });
-  for (const [label, ops] of [["Tj", "BT /F1 1 Tf (a) Tj ET"], ["TJ", "BT /F1 1 Tf [(a) 5 (b)] TJ ET"],
-    ["'", "BT /F1 1 Tf 1 TL (a) ' ET"], ['"', 'BT /F1 1 Tf 1 TL 0 0 (a) " ET'], ["a Form XObject's Tj", "/Fm Do"]]) {
+  /** @type {[string, string][]} */
+  const textOps = [["Tj", "BT /F1 1 Tf (a) Tj ET"], ["TJ", "BT /F1 1 Tf [(a) 5 (b)] TJ ET"],
+    ["'", "BT /F1 1 Tf 1 TL (a) ' ET"], ['"', 'BT /F1 1 Tf 1 TL 0 0 (a) " ET'], ["a Form XObject's Tj", "/Fm Do"]];
+  for (const [label, ops] of textOps) {
     const r = await render(withOps(ops, "/Fm 7 0 R"), 0);
     t(`R16 ${label}: PAGE_HAS_TEXT_LAYER with imageCount`, fields(r, "ok", "reason", "imageCount"), [false, "PAGE_HAS_TEXT_LAYER", 1]);
   }
@@ -130,8 +164,10 @@ console.log("\n--- R16: a page that shows text ---");
     t("R16 a scan with a text line is refused PAGE_HAS_TEXT_LAYER without the option", [refused.ok, refused.reason], [false, "PAGE_HAS_TEXT_LAYER"]);
     t("R16 a scan with a text line is rendered with allowTextPage: its scan, its text noted", [allowedFolio.ok, allowedFolio.page_marks?.hasTextOps, allowedFolio.upright], [true, true, true]);
   }
-  for (const [label, ops] of [["a bare BT … ET", "BT ET"], ["BT with only a font set", "BT /F1 1 Tf ET"],
-    ["Tj spelled inside a string", "/Span << /ActualText (a note Tj about it) >> BDC EMC"]]) {
+  /** @type {[string, string][]} */
+  const notTextOps = [["a bare BT … ET", "BT ET"], ["BT with only a font set", "BT /F1 1 Tf ET"],
+    ["Tj spelled inside a string", "/Span << /ActualText (a note Tj about it) >> BDC EMC"]];
+  for (const [label, ops] of notTextOps) {
     const r = await render(withOps(ops), 0);
     t(`R16 ${label} is not text: the page renders`, [r.ok ? "ok" : r.reason, r.page_marks?.hasTextOps], ["ok", false]);
   }
@@ -139,13 +175,15 @@ console.log("\n--- R16: a page that shows text ---");
 
 console.log("\n--- R17: no image on the page ---");
 {
-  const page = (ops) => onePage({ ops, box: [0, 0, 8, 8] });
-  for (const [label, ops, reason] of [
+  const page = (/** @type {string} */ ops) => onePage({ ops, box: [0, 0, 8, 8] });
+  /** @type {[string, string, string][]} */
+  const noImageOps = [
     ["nothing painted", "q Q", "NO_IMAGE_ON_PAGE"], ["a clip alone", "0 0 8 8 re W n", "NO_IMAGE_ON_PAGE"],
     ["a stroke", "0 0 m 8 8 l S", "NOT_IMAGE_ONLY"], ["a fill", "0 0 8 8 re f", "NOT_IMAGE_ONLY"],
     ["an even-odd fill", "0 0 8 8 re f*", "NOT_IMAGE_ONLY"], ["fill and stroke", "0 0 8 8 re B", "NOT_IMAGE_ONLY"],
     ["a close-and-stroke", "0 0 m 8 8 l s", "NOT_IMAGE_ONLY"], ["a shading", "/Sh0 sh", "NOT_IMAGE_ONLY"],
-  ]) {
+  ];
+  for (const [label, ops, reason] of noImageOps) {
     const r = await render(page(ops), 0);
     t(`R17 ${label}: ${reason}`, [r.ok, r.reason], [false, reason]);
   }
@@ -165,7 +203,7 @@ console.log("\n--- R17, R18: images are counted from what the page paints (K27) 
 {
   const A = image(3, 2, "/ColorSpace /DeviceGray /BitsPerComponent 8", G);
   const B = image(3, 2, "/ColorSpace /DeviceGray /BitsPerComponent 8", G.map((v) => 255 - v));
-  const shared = (ops) => makePdf([
+  const shared = (/** @type {string} */ ops) => makePdf([
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 /Resources << /XObject << /A 5 0 R /B 6 0 R /Fm 7 0 R >> >> >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 3 2] /Contents 4 0 R >>",
@@ -220,12 +258,13 @@ console.log("\n--- R20, R23, R40: the scanned CCITT page against an independent 
   /* The rotation apart from the decode: turned back by an independent walk, the
      picture matches the independent decoder's un-rotated one. */
   const rb = png.rowBytes, W0 = 3300, H0 = 2550, rb0 = Math.ceil(W0 / 8);
-  const bit = (x, y) => (png.samples[y * rb + (x >> 3)] >> (7 - (x & 7))) & 1;
+  /** @param {number} x @param {number} y */
+  const bit = (x, y) => ((png.samples[y * rb + (x >> 3)] ?? 0) >> (7 - (x & 7))) & 1;
   const back = new Uint8Array(rb0 * H0);
   let white = 0;
   for (let y = 0; y < H0; y++) for (let x = 0; x < W0; x++) {
     const v = bit(y, W0 - 1 - x);     // original (x,y) lands at (y, W0-1-x) under a clockwise 270
-    if (v) { back[y * rb0 + (x >> 3)] |= 0x80 >> (x & 7); white++; }
+    if (v) { back[y * rb0 + (x >> 3)] = (back[y * rb0 + (x >> 3)] ?? 0) | (0x80 >> (x & 7)); white++; }
   }
   t("R23 R40 un-rotated pixels match the independent decoder", hex(back), IND_UNROTATED_SHA);
   t("R23 R40 white-bit count matches the independent decoder", white, IND_WHITE_BITS);
@@ -233,6 +272,7 @@ console.log("\n--- R20, R23, R40: the scanned CCITT page against an independent 
 
 console.log("\n--- R23: the CCITT filter chain, K and truncation ---");
 {
+  /** @param {string} filter @param {string} parms @param {Uint8Array} data */
   const ccittPage = (filter, parms, data) => imagePage(image(3300, 2550,
     `/ColorSpace /DeviceGray /BitsPerComponent 1 /Filter ${filter} /DecodeParms ${parms}`, data),
     { w: 792, h: 612, pageExtra: "/Rotate 270" });
@@ -245,7 +285,7 @@ console.log("\n--- R23: the CCITT filter chain, K and truncation ---");
   const k1 = await render(ccittPage("/CCITTFaxDecode", "<< /K 1 /Columns 3300 /Rows 2550 >>", CCITT), 0);
   t("R23 mixed mode (K>0): UNSUPPORTED_FILTER", [k1.ok, k1.reason], [false, "UNSUPPORTED_FILTER"]);
   const short = await render(ccittPage("/CCITTFaxDecode", P, CCITT.subarray(0, 20000)), 0);
-  t("R23 fewer rows than declared: TRUNCATED_IMAGE_DATA", fields(short, "ok", "reason", "declaredHeight"), [false, "TRUNCATED_IMAGE_DATA", 2550]);
+  t("R23 fewer rows than declared: TRUNCATED_IMAGE_DATA", fields(short, "ok", "reason", "declaredHeight"), [false, /** @copyof pdf-pixels:REFUSALS */ ("TRUNCATED_IMAGE_DATA"), 2550]);
   t("R23 and fewer rows were decoded", short.rowsDecoded < 2550, true);
   const whole = Buffer.from(ccittPage("/CCITTFaxDecode", P, CCITT));
   const cut = whole.lastIndexOf("endstream");
@@ -261,49 +301,55 @@ console.log("\n--- R24: raw samples, no filter or FlateDecode ---");
      so the PNG holds the samples too; MuPDF 1.28.2 renders an all-0 mask black
      and an all-0 mask with /Decode [1 0] white (checked 2026-09-26, D-622). */
   const bits = Uint8Array.from([0b10110011, 0b01000000, 0b00001111, 0b11000000, 0b11111111, 0b00000000]);
-  const pad = (u) => Uint8Array.from(u, (b, i) => (i % 2 ? b & 0b11000000 : b));
-  for (const [label, extra, want] of [
+  const pad = (/** @type {Uint8Array} */ u) => Uint8Array.from(u, (b, i) => (i % 2 ? b & 0b11000000 : b));
+  /** @type {[string, string, Uint8Array][]} */
+  const oneBitCases = [
     ["1-bpc grey", "/ColorSpace /DeviceGray /BitsPerComponent 1", pad(bits)],
     ["1-bpc grey with the default /Decode [0 1]", "/ColorSpace /DeviceGray /BitsPerComponent 1 /Decode [0 1]", pad(bits)],
     ["an /ImageMask", "/ImageMask true", pad(bits)],
     ["an /ImageMask, FlateDecode", "/ImageMask true /Filter /FlateDecode", pad(bits)],
     ["an /ImageMask with the default /Decode [0 1]", "/ImageMask true /Decode [0 1]", pad(bits)],
-  ]) {
+  ];
+  for (const [label, extra, want] of oneBitCases) {
     const data = /FlateDecode/.test(extra) ? deflateSync(bits) : bits;
     const r = await render(imagePage(image(10, 3, extra, data), { w: 10, h: 3 }), 0);
-    const png = r.ok ? readPng(r.bytes) : {};
-    t(`R24 ${label}: a 1-bit PNG of exactly those samples`, [r.route, r.upright, png.bitDepth, png.width, png.height, png.samples && hex(png.samples)],
+    const png = r.ok ? readPng(r.bytes) : undefined;
+    t(`R24 ${label}: a 1-bit PNG of exactly those samples`, [r.route, r.upright, png?.bitDepth, png?.width, png?.height, png?.samples && hex(png.samples)],
       ["raw-samples-1bit", true, 1, 10, 3, hex(want)]);
     t(`R26 ${label}: pixels_sha256 over the packed samples`, r.pixels_sha256, hex(want));
   }
   const rgb = Uint8Array.from({ length: 3 * 2 * 3 }, (_, i) => (i * 29 + 3) & 0xff);
-  for (const [label, extra, samples, comps, route, colorType] of [
+  /** @type {[string, string, Uint8Array, number, string, number][]} */
+  const eightBitCases = [
     ["8-bit grey", "/ColorSpace /DeviceGray /BitsPerComponent 8", G, 1, "raw-samples-grey8", 0],
     ["8-bit grey, FlateDecode", "/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode", G, 1, "raw-samples-grey8", 0],
     ["8-bit RGB", "/ColorSpace /DeviceRGB /BitsPerComponent 8", rgb, 3, "raw-samples-rgb8", 2],
     ["8-bit RGB, FlateDecode", "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode", rgb, 3, "raw-samples-rgb8", 2],
-  ]) {
+  ];
+  for (const [label, extra, samples, comps, route, colorType] of eightBitCases) {
     for (const deg of [0, 90, 180, 270]) {
       const data = /FlateDecode/.test(extra) ? deflateSync(samples) : samples;
       const r = await render(imagePage(image(3, 2, extra, data), { w: 3, h: 2, pageExtra: `/Rotate ${deg}` }), 0);
-      const png = r.ok ? readPng(r.bytes) : {};
-      const tr = turn((x, y) => samples.subarray((y * 3 + x) * comps, (y * 3 + x + 1) * comps), 3, 2, deg);
+      const png = r.ok ? readPng(r.bytes) : undefined;
+      const tr = turn((/** @type {number} */ x, /** @type {number} */ y) => samples.subarray((y * 3 + x) * comps, (y * 3 + x + 1) * comps), 3, 2, deg);
       const want = new Uint8Array(tr.W * tr.H * comps);
       for (let Y = 0; Y < tr.H; Y++) for (let X = 0; X < tr.W; X++) want.set(tr.at(X, Y), (Y * tr.W + X) * comps);
       t(`R24 ${label}, /Rotate ${deg}: the turned samples, upright`,
-        [r.route, r.upright, r.rotate_deg, png.colorType, png.width, png.height, png.samples && hex(png.samples)],
+        [r.route, r.upright, r.rotate_deg, png?.colorType, png?.width, png?.height, png?.samples && hex(png.samples)],
         [route, true, deg, colorType, tr.W, tr.H, hex(want)]);
       t(`R24 R26 ${label}, /Rotate ${deg}: pixels_sha256 over the samples`, r.pixels_sha256, hex(want));
     }
   }
-  for (const [label, extra, data, reason] of [
-    ["CMYK", "/ColorSpace /DeviceCMYK /BitsPerComponent 8", new Uint8Array(24), "UNSUPPORTED_SAMPLES"],
-    ["16-bit grey", "/ColorSpace /DeviceGray /BitsPerComponent 16", new Uint8Array(12), "UNSUPPORTED_SAMPLES"],
-    ["4-bit grey", "/ColorSpace /DeviceGray /BitsPerComponent 4", new Uint8Array(4), "UNSUPPORTED_SAMPLES"],
-    ["an indirect colour space", "/ColorSpace [/Indexed /DeviceRGB 1 <000000ffffff>] /BitsPerComponent 8", new Uint8Array(6), "UNSUPPORTED_SAMPLES"],
-    ["data short of the height", "/ColorSpace /DeviceGray /BitsPerComponent 8", new Uint8Array(5), "TRUNCATED_IMAGE_DATA"],
+  /** @type {[string, string, Uint8Array, string][]} */
+  const refusedSamples = [
+    ["CMYK", "/ColorSpace /DeviceCMYK /BitsPerComponent 8", new Uint8Array(24), /** @copyof pdf-pixels:REFUSALS */ ("UNSUPPORTED_SAMPLES")],
+    ["16-bit grey", "/ColorSpace /DeviceGray /BitsPerComponent 16", new Uint8Array(12), /** @copyof pdf-pixels:REFUSALS */ ("UNSUPPORTED_SAMPLES")],
+    ["4-bit grey", "/ColorSpace /DeviceGray /BitsPerComponent 4", new Uint8Array(4), /** @copyof pdf-pixels:REFUSALS */ ("UNSUPPORTED_SAMPLES")],
+    ["an indirect colour space", "/ColorSpace [/Indexed /DeviceRGB 1 <000000ffffff>] /BitsPerComponent 8", new Uint8Array(6), /** @copyof pdf-pixels:REFUSALS */ ("UNSUPPORTED_SAMPLES")],
+    ["data short of the height", "/ColorSpace /DeviceGray /BitsPerComponent 8", new Uint8Array(5), /** @copyof pdf-pixels:REFUSALS */ ("TRUNCATED_IMAGE_DATA")],
     ["a corrupt Flate stream", "/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode", new Uint8Array([1, 2, 3, 4, 5, 6]), "IMAGE_UNREADABLE"],
-  ]) {
+  ];
+  for (const [label, extra, data, reason] of refusedSamples) {
     const r = await render(imagePage(image(3, 2, extra, data), { w: 3, h: 2 }), 0);
     t(`R24 ${label}: ${reason}`, [r.ok, r.reason, r.bytes], [false, reason, undefined]);
   }
@@ -311,11 +357,12 @@ console.log("\n--- R24: raw samples, no filter or FlateDecode ---");
   t("R24 a missing width: IMAGE_UNREADABLE", [noW.ok, noW.reason], [false, "IMAGE_UNREADABLE"]);
   const short = await render(imagePage(image(64, 64, "/ColorSpace /DeviceGray /BitsPerComponent 1", new Uint8Array(8)), { w: 64, h: 64 }), 0);
   t("R24 short 1-bit data: TRUNCATED_IMAGE_DATA, stating how short", fields(short, "reason", "declaredHeight", "needBytes", "haveBytes"),
-    ["TRUNCATED_IMAGE_DATA", 64, 512, 8]);
+    [/** @copyof pdf-pixels:REFUSALS */ ("TRUNCATED_IMAGE_DATA"), 64, 512, 8]);
 }
 
 console.log("\n--- R21: the page's own /Rotate, inherited, never the caller's ---");
 {
+  /** @param {number | null} pagesRot @param {number | null} leafRot */
   const tree = (pagesRot, leafRot) => makePdf([
     "<< /Type /Catalog /Pages 2 0 R >>",
     `<< /Type /Pages /Kids [3 0 R] /Count 1 ${pagesRot == null ? "" : `/Rotate ${pagesRot}`} >>`,
@@ -324,13 +371,15 @@ console.log("\n--- R21: the page's own /Rotate, inherited, never the caller's --
     content("q 3 0 0 2 0 0 cm /Im Do Q"),
     GREY_IMG,
   ]);
-  const want = (deg) => {
-    const tr = turn((x, y) => G[y * 3 + x], 3, 2, deg);
+  const want = (/** @type {number} */ deg) => {
+    const tr = turn((/** @type {number} */ x, /** @type {number} */ y) => G[y * 3 + x], 3, 2, deg);
+    /** @type {number[]} */
     const out = [];
     for (let Y = 0; Y < tr.H; Y++) for (let X = 0; X < tr.W; X++) out.push(tr.at(X, Y));
     return [deg, tr.W, tr.H, hex(Uint8Array.from(out))];
   };
-  for (const [label, pagesRot, leafRot, deg] of [
+  /** @type {[string, number | null, number | null, number][]} */
+  const rotateCases = [
     ["inherited from the root /Pages, two levels up (D-671)", 90, null, 90],
     ["inherited 180", 180, null, 180],
     ["inherited 270", 270, null, 270],
@@ -339,7 +388,8 @@ console.log("\n--- R21: the page's own /Rotate, inherited, never the caller's --
     ["none anywhere is 0", null, null, 0],
     ["-90 is 270", null, -90, 270],
     ["450 is 90", null, 450, 90],
-  ]) {
+  ];
+  for (const [label, pagesRot, leafRot, deg] of rotateCases) {
     const r = await render(tree(pagesRot, leafRot), 0);
     t(`R21 ${label}`, [r.rotate_deg, r.width, r.height, r.pixels_sha256], want(deg));
     t(`R21 ${label}: page_geometry states it`, r.page_geometry?.rotate, deg);
@@ -370,22 +420,26 @@ console.log("\n--- R22, R40: DCT, every variant through the renderer against Pil
   t("R22 (the variant corpus: 12 decodable, 4 refused)", [ok.length, no.length], [12, 4]);
   /* Each variant is the one image of a page whose /Rotate is the variant's turn;
      a variant's width and height are Pillow's, after that turn. */
-  const variantPage = (v, cs) => {
+  const variantPage = (v, /** @type {string} */ cs) => {
     const [w, h] = v.rotate === 90 || v.rotate === 270 ? [v.height, v.width] : [v.width ?? 63, v.height ?? 47];
     return imagePage(image(w, h, `/ColorSpace ${cs} /BitsPerComponent 8 /Filter /DCTDecode`, jpeg(v.name)),
       { w, h, pageExtra: `/Rotate ${v.rotate}` });
   };
   for (const v of ok) {
     const r = await render(variantPage(v, v.mode === "L" ? "/DeviceGray" : "/DeviceRGB"), 0, { decodeDct: true });
-    const png = r.ok ? readPng(r.bytes) : {};
-    t(`R22 R40 ${v.name}: decoded-dct, Pillow's pixels`, [r.ok ? r.route : r.reason, r.width, r.height, r.upright, r.pixels_sha256, png.colorType],
+    const png = r.ok ? readPng(r.bytes) : undefined;
+    t(`R22 R40 ${v.name}: decoded-dct, Pillow's pixels`, [r.ok ? r.route : r.reason, r.width, r.height, r.upright, r.pixels_sha256, png?.colorType],
       ["decoded-dct", v.width, v.height, true, v.pillow_sha256, v.mode === "L" ? 0 : 2]);
   }
-  const want = { "refuse-progressive": ["UNSUPPORTED_JPEG_PROCESS", "/DeviceRGB"], "refuse-arithmetic": ["UNSUPPORTED_JPEG_PROCESS", "/DeviceRGB"],
-    "refuse-cmyk": ["UNSUPPORTED_SAMPLES", "/DeviceCMYK"], "refuse-truncated": ["TRUNCATED_IMAGE_DATA", "/DeviceRGB"] };
+  /** @type {Map<string, [string, string]>} */
+  const want = new Map([["refuse-progressive", [/** @copyof pdf-pixels:REFUSALS */ ("UNSUPPORTED_JPEG_PROCESS"), "/DeviceRGB"]], ["refuse-arithmetic", [/** @copyof pdf-pixels:REFUSALS */ ("UNSUPPORTED_JPEG_PROCESS"), "/DeviceRGB"]],
+    ["refuse-cmyk", [/** @copyof pdf-pixels:REFUSALS */ ("UNSUPPORTED_SAMPLES"), "/DeviceCMYK"]], ["refuse-truncated", [/** @copyof pdf-pixels:REFUSALS */ ("TRUNCATED_IMAGE_DATA"), "/DeviceRGB"]]]);
   for (const v of no) {
-    const r = await render(variantPage(v, want[v.name][1]), 0, { decodeDct: true });
-    t(`R22 ${v.name}: refused ${want[v.name][0]}, no bytes`, fields(r, "ok", "reason", "bytes"), [false, want[v.name][0], undefined]);
+    const w = want.get(v.name);
+    if (!w) throw new Error(`no expectation for the refused variant ${v.name}`);
+    const [reason, cs] = w;
+    const r = await render(variantPage(v, cs), 0, { decodeDct: true });
+    t(`R22 ${v.name}: refused ${reason}, no bytes`, fields(r, "ok", "reason", "bytes"), [false, reason, undefined]);
   }
 }
 
@@ -406,17 +460,20 @@ console.log("\n--- R22: DCT through the renderer ---");
 
   const up = await render(imagePage(image(63, 47, "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode", jpeg("rgb-444")), { w: 63, h: 47 }), 0);
   t("R22 pass-through at /Rotate 0 is upright", [up.route, up.upright], ["passthrough-dct", true]);
+  /** @param {string} extra @param {Uint8Array} [data] @param {string} [cs] */
   const dct = (extra, data = jpeg("rgb-444"), cs = "/DeviceRGB") =>
     imagePage(image(63, 47, `/ColorSpace ${cs} /BitsPerComponent 8 ${extra}`, data), { w: 63, h: 47 });
-  for (const [label, bytes, reason, detail] of [
-    ["progressive", dct("/Filter /DCTDecode", jpeg("refuse-progressive")), "UNSUPPORTED_JPEG_PROCESS", "progressive-huffman"],
-    ["arithmetic-coded", dct("/Filter /DCTDecode", jpeg("refuse-arithmetic")), "UNSUPPORTED_JPEG_PROCESS", "extended-sequential-arithmetic"],
-    ["truncated", dct("/Filter /DCTDecode", jpeg("refuse-truncated")), "TRUNCATED_IMAGE_DATA", undefined],
-    ["a /Decode array", dct("/Filter /DCTDecode /Decode [1 0 1 0 1 0]"), "UNSUPPORTED_SAMPLES", undefined],
-    ["a component count the colour space contradicts", dct("/Filter /DCTDecode", jpeg("rgb-444"), "/DeviceGray"), "UNSUPPORTED_SAMPLES", undefined],
-    ["a /ColorTransform the markers contradict", dct("/Filter /DCTDecode /DecodeParms << /ColorTransform 0 >>"), "UNSUPPORTED_SAMPLES", undefined],
-    ["a stream with no SOI", dct("/Filter /DCTDecode", new Uint8Array(64).fill(7)), "DECODE_FAILED", undefined],
-  ]) {
+  /** @type {[string, Uint8Array, string, string | undefined][]} */
+  const dctRefusals = [
+    ["progressive", dct("/Filter /DCTDecode", jpeg("refuse-progressive")), /** @copyof pdf-pixels:REFUSALS */ ("UNSUPPORTED_JPEG_PROCESS"), "progressive-huffman"],
+    ["arithmetic-coded", dct("/Filter /DCTDecode", jpeg("refuse-arithmetic")), /** @copyof pdf-pixels:REFUSALS */ ("UNSUPPORTED_JPEG_PROCESS"), "extended-sequential-arithmetic"],
+    ["truncated", dct("/Filter /DCTDecode", jpeg("refuse-truncated")), /** @copyof pdf-pixels:REFUSALS */ ("TRUNCATED_IMAGE_DATA"), undefined],
+    ["a /Decode array", dct("/Filter /DCTDecode /Decode [1 0 1 0 1 0]"), /** @copyof pdf-pixels:REFUSALS */ ("UNSUPPORTED_SAMPLES"), undefined],
+    ["a component count the colour space contradicts", dct("/Filter /DCTDecode", jpeg("rgb-444"), "/DeviceGray"), /** @copyof pdf-pixels:REFUSALS */ ("UNSUPPORTED_SAMPLES"), undefined],
+    ["a /ColorTransform the markers contradict", dct("/Filter /DCTDecode /DecodeParms << /ColorTransform 0 >>"), /** @copyof pdf-pixels:REFUSALS */ ("UNSUPPORTED_SAMPLES"), undefined],
+    ["a stream with no SOI", dct("/Filter /DCTDecode", new Uint8Array(64).fill(7)), /** @copyof pdf-pixels:REFUSALS */ ("DECODE_FAILED"), undefined],
+  ];
+  for (const [label, bytes, reason, detail] of dctRefusals) {
     const r2 = await render(bytes, 0, { decodeDct: true });
     t(`R22 decodeDct, ${label}: ${reason}`, [r2.ok, r2.reason, r2.process, r2.bytes], [false, reason, detail, undefined]);
   }
@@ -432,7 +489,9 @@ console.log("\n--- R25: JBIG2 and JPX are jbig2.test.mjs's and jpx.test.mjs's; h
 {
   /* Eight zero bytes: to JBIG2 a segment header that runs out; to JPEG 2000
      neither a codestream nor a JP2 file. */
-  for (const [f, reason] of [["JBIG2Decode", "TRUNCATED_IMAGE_DATA"], ["JPXDecode", "DECODE_FAILED"]]) {
+  /** @type {[string, string][]} */
+  const neitherCases = [["JBIG2Decode", /** @copyof pdf-pixels:REFUSALS */ ("TRUNCATED_IMAGE_DATA")], ["JPXDecode", /** @copyof pdf-pixels:REFUSALS */ ("DECODE_FAILED")]];
+  for (const [f, reason] of neitherCases) {
     const r = await render(imagePage(image(8, 8, `/ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /${f}`, new Uint8Array(8))), 0);
     t(`R25 ${f} over eight zero bytes: ${reason}, no bytes`, fields(r, "ok", "reason", "bytes"), [false, reason, undefined]);
   }
@@ -441,13 +500,17 @@ console.log("\n--- R25: JBIG2 and JPX are jbig2.test.mjs's and jpx.test.mjs's; h
 console.log("\n--- R40: pure per call ---");
 {
   const key = (r) => JSON.stringify({ ...r, bytes: r.bytes ? hex(r.bytes) : null });
-  for (const [label, bytes, opts] of [["the CCITT scan", SCAN, {}], ["the DCT scan, decoded", DCT_SCAN, { decodeDct: true }],
-    ["a refusal", new Uint8Array(4), {}]]) {
+  /** @type {[string, Uint8Array, object][]} */
+  const pureCases = [["the CCITT scan", SCAN, {}], ["the DCT scan, decoded", DCT_SCAN, { decodeDct: true }],
+    ["a refusal", new Uint8Array(4), {}]];
+  for (const [label, bytes, opts] of pureCases) {
     const a = await render(bytes, 0, opts), b = await render(bytes, 0, opts);
     t(`R40 ${label}: the same answer twice`, key(a) === key(b), true);
   }
   /* The decode runs the same in workerd, the runtime the fleet serves in. */
-  let bundled = null, why = null;
+  let bundled = null;
+  /** @type {string | null} */
+  let why = null;
   try {
     const esbuild = await (async () => {
       try { return await import("esbuild"); } catch { /* fall through */ }
@@ -480,7 +543,9 @@ export default { async fetch(req) {
       const jd = await (await mf.dispatchFetch("http://x/?dct=1", { method: "POST", body: DCT_SCAN })).json();
       t("R40 workerd: the DCT page decoded, Pillow's pixels", [jd.ok, jd.route, jd.pixels_sha256], [true, "decoded-dct", DCT_UPRIGHT_SHA]);
       const PV = JSON.parse(Buffer.from(F("fixtures/picture-variants.json")).toString("utf8")).variants;
-      for (const [name, edge] of [["photo-4032x3024-o6", 1568], ["orient-7", 10], ["png-rgba", 30]]) {
+      /** @type {[string, number][]} */
+      const workerdPictures = [["photo-4032x3024-o6", 1568], ["orient-7", 10], ["png-rgba", 30]];
+      for (const [name, edge] of workerdPictures) {
         const v = PV.find((x) => x.name === name), e = v.expect.find((x) => x.max_edge === edge && x.grey);
         const jp = await (await mf.dispatchFetch(`http://x/?edge=${edge}`, { method: "POST", body: Buffer.from(v.b64, "base64") })).json();
         t(`R40 R42 workerd: the picture ${name}, Pillow's pixels`, [jp.ok, jp.route, jp.width, jp.height, jp.pixels_sha256], [true, "decoded-picture", e.width, e.height, e.pillow_sha256]);
@@ -497,16 +562,21 @@ console.log("\n--- R42, R43: a picture file, against Pillow 12.3.0 ---");
      never this module's own output (R40). */
   const PV = JSON.parse(Buffer.from(F("fixtures/picture-variants.json")).toString("utf8"));
   t("R42 (the reference is Pillow 12.3.0)", PV.pillow, "12.3.0");
-  const pic = (name) => new Uint8Array(Buffer.from(PV.variants.find((v) => v.name === name).b64, "base64"));
-  const picture = async (...a) => { const r = await renderPictureToPixels(...a); answers.push(r); return r; };
-  const chunks = (png) => { const b = Buffer.from(png), out = []; for (let o = 8; o < b.length; o += 12 + b.readUInt32BE(o)) out.push(b.toString("latin1", o + 4, o + 8)); return out; };
+  const pic = (/** @type {string} */ name) => new Uint8Array(Buffer.from(PV.variants.find((v) => v.name === name).b64, "base64"));
+  /**
+   * @param {unknown} bytes
+   * @param {unknown} page
+   * @param {object} [opts]
+   */
+  const picture = async (bytes, page, opts) => { const r = await renderPictureToPixels(bytes, page, opts); answers.push(r); return r; };
+  const chunks = (/** @type {Uint8Array} */ png) => { const b = Buffer.from(png), out = /** @type {string[]} */ ([]); for (let o = 8; o < b.length; o += 12 + b.readUInt32BE(o)) out.push(b.toString("latin1", o + 4, o + 8)); return out; };
 
   for (const v of PV.variants.filter((x) => x.expect.length && !x.name.startsWith("photo"))) {
     for (const e of v.expect) {
       const r = await picture(pic(v.name), 0, { maxEdge: e.max_edge, grey: e.grey });
-      const png = r.ok ? readPng(r.bytes) : {};
+      const png = r.ok ? readPng(r.bytes) : undefined;
       t(`R42 R43 ${v.name}, maxEdge ${e.max_edge}${e.grey ? ", grey" : ""}: Pillow's pixels`,
-        [r.ok ? r.route : r.reason, r.orientation, r.reduced_by, r.width, r.height, r.pixels_sha256, png.colorType, png.samples && hex(png.samples)],
+        [r.ok ? r.route : r.reason, r.orientation, r.reduced_by, r.width, r.height, r.pixels_sha256, png?.colorType, png?.samples && hex(png.samples)],
         ["decoded-picture", e.orientation, e.reduced_by, e.width, e.height, e.pillow_sha256, e.mode === "L" ? 0 : 2, e.pillow_sha256]);
       t(`R42 ${v.name}, maxEdge ${e.max_edge}: the source as the file states it`, r.source && [r.source.format, r.source.width, r.source.height],
         [e.source.format, e.source.width, e.source.height]);
@@ -551,23 +621,26 @@ console.log("\n--- R42, R43: a picture file, against Pillow 12.3.0 ---");
        an Exif orientation inserted; the bytes are checked against the script's
        digest before any picture is, and every expected picture is Pillow's. */
     const P = PV.photo48, seed = Buffer.from(P.seed_b64, "base64");
-    const seq = (i) => (5 * i + Math.floor(i / P.seed_rows)) % P.seed_rows;
+    const seq = (/** @type {number} */ i) => (5 * i + Math.floor(i / P.seed_rows)) % P.seed_rows;
     let p = 2;
     for (;;) { const m = seed[p + 1]; p += 2 + seed.readUInt16BE(p + 2); if (m === 0xda) break; }
-    const header = Buffer.from(seed.subarray(0, p)), runs = [];
+    const header = Buffer.from(seed.subarray(0, p));
+    /** @type {Buffer[]} */
+    const runs = [];
     for (let q = p, start = p; ; q++) {
-      if (seed[q] === 0xff && ((seed[q + 1] >= 0xd0 && seed[q + 1] <= 0xd7) || seed[q + 1] === 0xd9)) {
+      const m = seed[q + 1];
+      if (seed[q] === 0xff && m !== undefined && ((m >= 0xd0 && m <= 0xd7) || m === 0xd9)) {
         runs.push(seed.subarray(start, q));
         if (seed[q + 1] === 0xd9) break;
         start = q + 2; q++;
       }
     }
     header.writeUInt16BE(P.height, header.indexOf(Buffer.from([0xff, 0xc0])) + 5);
-    const exif = (o) => { const b = Buffer.alloc(32); b.write("Exif\0\0II", 0, "latin1"); b.writeUInt16LE(42, 8); b.writeUInt32LE(8, 10);
+    const exif = (/** @type {number} */ o) => { const b = Buffer.alloc(32); b.write("Exif\0\0II", 0, "latin1"); b.writeUInt16LE(42, 8); b.writeUInt32LE(8, 10);
       b.writeUInt16LE(1, 14); b.writeUInt16LE(0x0112, 16); b.writeUInt16LE(3, 18); b.writeUInt32LE(1, 20); b.writeUInt16LE(o, 24); return b; };
-    const assemble = (o) => {
+    const assemble = (/** @type {number} */ o) => {
       const n = Math.ceil(P.height / 16), parts = [header.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, 34]), exif(o), header.subarray(2)];
-      for (let i = 0; i < n; i++) { parts.push(runs[seq(i)]); if (i < n - 1) parts.push(Buffer.from([0xff, 0xd0 + (i & 7)])); }
+      for (let i = 0; i < n; i++) { const run = runs[seq(i)]; if (!run) throw new Error(`no entropy run ${seq(i)}`); parts.push(run); if (i < n - 1) parts.push(Buffer.from([0xff, 0xd0 + (i & 7)])); }
       parts.push(Buffer.from([0xff, 0xd9]));
       return new Uint8Array(Buffer.concat(parts));
     };
@@ -593,9 +666,11 @@ console.log("\n--- R42, R43: a picture file, against Pillow 12.3.0 ---");
   t("R42 (control) a JPEG as a Uint8Array renders", ok.ok, true);
   t("R42 (control) the same JPEG as an ArrayBuffer renders the same picture",
     (await picture(SMALL.slice().buffer, 0, { maxEdge: 64, grey: true })).pixels_sha256, ok.pixels_sha256);
-  for (const [label, bytes] of [["a PDF", imagePage(GREY_IMG, { w: 3, h: 2 })], ["a GIF", new TextEncoder().encode("GIF89a\x01\x00\x01\x00")],
+  /** @type {[string, unknown][]} */
+  const notPictures = [["a PDF", imagePage(GREY_IMG, { w: 3, h: 2 })], ["a GIF", new TextEncoder().encode("GIF89a\x01\x00\x01\x00")],
     ["no bytes", new Uint8Array(0)], ["null", null], ["a string", "\xff\xd8\xff"], ["two bytes of a JPEG signature", Uint8Array.from([0xff, 0xd8, 0x00, 0xe0])],
-    ["seven bytes of a PNG signature", Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x00])]]) {
+    ["seven bytes of a PNG signature", Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x00])]];
+  for (const [label, bytes] of notPictures) {
     const r = await picture(bytes, 0, { maxEdge: 64, grey: true });
     t(`R42 ${label}: NOT_A_PICTURE, no bytes`, fields(r, "ok", "reason", "bytes"), [false, "NOT_A_PICTURE", undefined]);
   }
@@ -606,45 +681,53 @@ console.log("\n--- R42, R43: a picture file, against Pillow 12.3.0 ---");
   /* The bound is read from the header, before any decode: a frame one column
      over it is refused although its data could not even be decoded, and one
      exactly at it gets past the bound to the decoder's own refusal. */
-  const sof = (() => { for (let p = 2; ; ) { if (SMALL[p + 1] === 0xc0) return p; p += 2 + ((SMALL[p + 2] << 8) | SMALL[p + 3]); } })();
+  const sof = (() => { for (let p = 2; ; ) { if (SMALL[p + 1] === 0xc0) return p; p += 2 + (((SMALL[p + 2] ?? 0) << 8) | (SMALL[p + 3] ?? 0)); } })();
+  /** @param {number} w @param {number} h */
   const jpegSized = (w, h) => { const b = SMALL.slice(); b[sof + 5] = h >> 8; b[sof + 6] = h & 255; b[sof + 7] = w >> 8; b[sof + 8] = w & 255; return b; };
   /* T44: a JPEG is decoded while reduced, so its header's full frame is judged
      against PICTURE_SOURCE_MAX and its reduced frame against PICTURE_FRAME_MAX. */
   const [SW, SH] = [Math.floor(PICTURE_SOURCE_MAX / 3 / 8064), 8064];
+  /** @type {[number, number][]} */
+  const phoneFrames = [[8000, 6000], [6000, 8000], [8064, 6048], [6048, 8064], [16320, 12240], [12240, 16320]];
   t("R42 (the source bound admits the 48 MP phone frames, in colour, either way up, and the 200 MP ones)",
-    [[8000, 6000], [6000, 8000], [8064, 6048], [6048, 8064], [16320, 12240], [12240, 16320]].every(([w, h]) => w * h * 3 <= PICTURE_SOURCE_MAX), true);
+    phoneFrames.every(([w, h]) => w * h * 3 <= PICTURE_SOURCE_MAX), true);
   const over = await picture(jpegSized(SW + 1, SH), 0, { maxEdge: 1568, grey: true });
   t("R42 a JPEG header past PICTURE_SOURCE_MAX: IMAGE_TOO_LARGE before any decode, naming the bound",
     fields(over, "ok", "reason", "width", "height", "comps", "samples", "bound", "bound_name"),
-    [false, "IMAGE_TOO_LARGE", SW + 1, SH, 3, (SW + 1) * SH * 3, PICTURE_SOURCE_MAX, "PICTURE_SOURCE_MAX"]);
+    [false, /** @copyof pdf-pixels:REFUSALS */ ("IMAGE_TOO_LARGE"), SW + 1, SH, 3, (SW + 1) * SH * 3, PICTURE_SOURCE_MAX, "PICTURE_SOURCE_MAX"]);
   t("R42 (that header is past the source bound and the next column under it is not)",
     [(SW + 1) * SH * 3 > PICTURE_SOURCE_MAX, SW * SH * 3 <= PICTURE_SOURCE_MAX], [true, true]);
   const under = await picture(jpegSized(SW, SH), 0, { maxEdge: 1568, grey: true });
   t("R42 (control) a JPEG header one column under it reaches the decoder (its data is a small file's: the decoder's own refusal)",
-    [under.ok, under.reason], [false, "TRUNCATED_IMAGE_DATA"]);
+    [under.ok, under.reason], [false, /** @copyof pdf-pixels:REFUSALS */ ("TRUNCATED_IMAGE_DATA")]);
   const whole = await picture(jpegSized(8064, 6048), 0, { maxEdge: 8064, grey: true });
   t("R42 a 48 MP JPEG kept whole (k = 1): its reduced frame past PICTURE_FRAME_MAX, IMAGE_TOO_LARGE before any decode",
     fields(whole, "ok", "reason", "reduced_by", "samples", "bound", "bound_name"),
-    [false, "IMAGE_TOO_LARGE", 1, 8064 * 6048 * 3, PICTURE_FRAME_MAX, "PICTURE_FRAME_MAX"]);
+    [false, /** @copyof pdf-pixels:REFUSALS */ ("IMAGE_TOO_LARGE"), 1, 8064 * 6048 * 3, PICTURE_FRAME_MAX, "PICTURE_FRAME_MAX"]);
   const halved = await picture(jpegSized(8064, 6048), 0, { maxEdge: 4032, grey: true });
   t("R42 (control) the same header halved (k = 2, 4032×3024×3 within PICTURE_FRAME_MAX) reaches the decoder",
-    [halved.ok, halved.reason, 4032 * 3024 * 3 <= PICTURE_FRAME_MAX], [false, "TRUNCATED_IMAGE_DATA", true]);
+    [halved.ok, halved.reason, 4032 * 3024 * 3 <= PICTURE_FRAME_MAX], [false, /** @copyof pdf-pixels:REFUSALS */ ("TRUNCATED_IMAGE_DATA"), true]);
   const eq = await picture(jpegSized(4097, 3072), 0, { maxEdge: 1568, grey: true });
   t("R42 (control) a JPEG header the size of the PNG refused below (4097×3072 colour) is not refused for size: it reaches the decoder",
-    [eq.ok, eq.reason], [false, "TRUNCATED_IMAGE_DATA"]);
+    [eq.ok, eq.reason], [false, /** @copyof pdf-pixels:REFUSALS */ ("TRUNCATED_IMAGE_DATA")]);
+  /** @param {number} w @param {number} h @param {number} ct */
   const ihdr = (w, h, ct) => {
     const b = Buffer.alloc(33); Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b);
     b.writeUInt32BE(13, 8); b.write("IHDR", 12, "latin1"); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); b[24] = 8; b[25] = ct;
     return new Uint8Array(b);
   };
-  for (const [label, w, h, ct, n] of [["an RGB PNG", 4097, 3072, 2, 3], ["an RGBA PNG (four channels)", 3600, 3000, 6, 4]]) {
+  /** @type {[string, number, number, number, number][]} */
+  const pngHeaders = [["an RGB PNG", 4097, 3072, 2, 3], ["an RGBA PNG (four channels)", 3600, 3000, 6, 4]];
+  for (const [label, w, h, ct, n] of pngHeaders) {
     const r = await picture(ihdr(w, h, ct), 0, { maxEdge: 64, grey: true });
     t(`R42 ${label} header over PICTURE_FRAME_MAX (a PNG is judged on its full frame): IMAGE_TOO_LARGE before any decode`,
-      fields(r, "ok", "reason", "samples", "bound", "bound_name"), [false, "IMAGE_TOO_LARGE", w * h * n, PICTURE_FRAME_MAX, "PICTURE_FRAME_MAX"]);
+      fields(r, "ok", "reason", "samples", "bound", "bound_name"), [false, /** @copyof pdf-pixels:REFUSALS */ ("IMAGE_TOO_LARGE"), w * h * n, PICTURE_FRAME_MAX, "PICTURE_FRAME_MAX"]);
   }
   const atPng = await picture(ihdr(4096, 3072, 2), 0, { maxEdge: 64, grey: true });
-  t("R42 (control) a PNG header at the bound reaches the decoder", [atPng.ok, atPng.reason !== "IMAGE_TOO_LARGE"], [false, true]);
-  for (const [name, reason] of [["refuse-progressive", "UNSUPPORTED_JPEG_PROCESS"], ["refuse-cmyk", "UNSUPPORTED_SAMPLES"], ["refuse-truncated", "TRUNCATED_IMAGE_DATA"]]) {
+  t("R42 (control) a PNG header at the bound reaches the decoder", [atPng.ok, atPng.reason !== /** @copyof pdf-pixels:REFUSALS */ ("IMAGE_TOO_LARGE")], [false, true]);
+  /** @type {[string, string][]} */
+  const jpegRefusals = [["refuse-progressive", /** @copyof pdf-pixels:REFUSALS */ ("UNSUPPORTED_JPEG_PROCESS")], ["refuse-cmyk", /** @copyof pdf-pixels:REFUSALS */ ("UNSUPPORTED_SAMPLES")], ["refuse-truncated", /** @copyof pdf-pixels:REFUSALS */ ("TRUNCATED_IMAGE_DATA")]];
+  for (const [name, reason] of jpegRefusals) {
     const r = await picture(pic(name), 0, { maxEdge: 64, grey: true });
     t(`R42 the JPEG codec's refusal, mapped as R22 maps it: ${name} is ${reason}, no bytes`, fields(r, "ok", "reason", "page", "bytes"), [false, reason, 0, undefined]);
   }
@@ -652,23 +735,24 @@ console.log("\n--- R42, R43: a picture file, against Pillow 12.3.0 ---");
      beside the untouched file, which renders. */
   const PNG = Buffer.from(pic("png-rgb"));
   t("R42 (control) the untouched PNG renders", (await picture(new Uint8Array(PNG), 0, { maxEdge: 64, grey: true })).ok, true);
-  const crcOf = (b) => { let c = -1; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; } return (c ^ -1) >>> 0; };
+  const crcOf = (/** @type {Uint8Array} */ b) => { let c = -1; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; } return (c ^ -1) >>> 0; };
+  /** @param {string} type @param {Uint8Array | readonly number[]} data */
   const chunk = (type, data) => { const b = Buffer.alloc(12 + data.length); b.writeUInt32BE(data.length, 0); b.write(type, 4, "latin1"); Buffer.from(data).copy(b, 8); b.writeUInt32BE(crcOf(b.subarray(4, 8 + data.length)), 8 + data.length); return b; };
-  const afterIhdr = (extra) => new Uint8Array(Buffer.concat([PNG.subarray(0, 33), extra, PNG.subarray(33)]));
+  const afterIhdr = (/** @type {Uint8Array} */ extra) => new Uint8Array(Buffer.concat([PNG.subarray(0, 33), extra, PNG.subarray(33)]));
   const interlaced = Buffer.from(PNG); interlaced[28] = 1; interlaced.writeUInt32BE(crcOf(interlaced.subarray(12, 29)), 29);
-  const badCrc = Buffer.from(PNG); badCrc[40] ^= 0xff;
+  const badCrc = Buffer.from(PNG); badCrc[40] = (badCrc[40] ?? 0) ^ 0xff;
   for (const [label, bytes, reason] of [
     ["an interlaced PNG", new Uint8Array(interlaced), PNG_REFUSAL_REASONS["interlaced"]],
     ["an unknown critical chunk", afterIhdr(chunk("ABCD", [1, 2, 3])), PNG_REFUSAL_REASONS["an unknown critical chunk"]],
-    ["a PNG cut short", new Uint8Array(PNG.subarray(0, PNG.length >> 1)), "TRUNCATED_IMAGE_DATA"],
-    ["a damaged chunk (its CRC)", new Uint8Array(badCrc), "DECODE_FAILED"],
+    ["a PNG cut short", new Uint8Array(PNG.subarray(0, PNG.length >> 1)), /** @copyof pdf-pixels:REFUSALS */ ("TRUNCATED_IMAGE_DATA")],
+    ["a damaged chunk (its CRC)", new Uint8Array(badCrc), /** @copyof pdf-pixels:REFUSALS */ ("DECODE_FAILED")],
   ]) {
     const r = await picture(bytes, 0, { maxEdge: 64, grey: true });
     t(`R42 the PNG codec's refusal, mapped: ${label} is ${reason}, no bytes`, fields(r, "ok", "reason", "page", "bytes"), [false, reason, 0, undefined]);
   }
   t("R42 the mapping is total over PNG_REFUSES: every feature has a declared reason, and the codec's IMAGE_TOO_LARGE code maps to IMAGE_TOO_LARGE",
     [Object.keys(PNG_REFUSAL_REASONS).sort(), Object.values(PNG_REFUSAL_REASONS).every((x) => x in REFUSALS), PNG_CODE_REASONS.IMAGE_TOO_LARGE],
-    [Object.keys(PNG_REFUSES).sort(), true, "IMAGE_TOO_LARGE"]);
+    [Object.keys(PNG_REFUSES).sort(), true, /** @copyof pdf-pixels:REFUSALS */ ("IMAGE_TOO_LARGE")]);
   const withText = await picture(afterIhdr(chunk("tEXt", Buffer.from("Comment\0a member's note"))), 0, { maxEdge: 64, grey: true });
   t("R42 never the file's own bytes: a PNG's text chunk does not reach the answer",
     [withText.ok, chunks(withText.bytes), Buffer.from(withText.bytes).includes("member")], [true, ["IHDR", "IDAT", "IEND"], false]);
@@ -694,8 +778,8 @@ console.log("\n--- R44: a photographed page, made ready for the engine ---");
      written here from their definitions, not by the subject. */
   const PV = JSON.parse(Buffer.from(F("fixtures/picture-variants.json")).toString("utf8"));
   const PAGES = Object.fromEntries(PV.pages.map((p) => [p.name, p]));
-  const bytesOf = (name) => new Uint8Array(Buffer.from(PAGES[name].b64, "base64"));
-  const variant = (name) => new Uint8Array(Buffer.from(PV.variants.find((v) => v.name === name).b64, "base64"));
+  const bytesOf = (/** @type {string} */ name) => new Uint8Array(Buffer.from(PAGES[name].b64, "base64"));
+  const variant = (/** @type {string} */ name) => new Uint8Array(Buffer.from(PV.variants.find((v) => v.name === name).b64, "base64"));
   const FLOOR = 0.9;
   /* C18 (T51 fix round 2): the walk's hard photograph is a whole page of small print, blurred. `page-hard` is its twin
      (231 words, 110 dpi, a 2.4 degree tilt, perspective, noise, blur 1.0): measured through the engine, unprepared 2
@@ -709,18 +793,19 @@ console.log("\n--- R44: a photographed page, made ready for the engine ---");
   const { createOCREngine } = await import(pathToFileURL(ocrPkg.resolve("tesseract-wasm")).href);
   const engineWasm = readFileSync(ocrPkg.resolve("tesseract-wasm").replace(/lib\.js$/, "tesseract-core.wasm"));
   const engineModel = new Uint8Array(readFileSync(fileURLToPath(new URL("../../ocr-worker/assets/eng.traineddata", import.meta.url))));
-  const words = (s) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean);
+  const words = (/** @type {string} */ s) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean);
+  /** @param {string} truth @param {string} got */
   const shareRead = (truth, got) => {
-    const left = new Map();
+    const left = new Map(/** @type {[string, number][]} */ ([]));
     for (const w of words(got)) left.set(w, (left.get(w) || 0) + 1);
     const want = words(truth);
     let hit = 0;
-    for (const w of want) if (left.get(w) > 0) { hit++; left.set(w, left.get(w) - 1); }
+    for (const w of want) { const n = left.get(w); if (n !== undefined && n > 0) { hit++; left.set(w, n - 1); } }
     return want.length ? hit / want.length : 0;
   };
-  const readByEngine = async (png) => {
-    const p = readPng(png), rgba = new Uint8ClampedArray(p.width * p.height * 4);
-    for (let i = 0; i < p.width * p.height; i++) rgba.fill(p.samples[i], i * 4, i * 4 + 3), rgba[i * 4 + 3] = 255;
+  const readByEngine = async (/** @type {Uint8Array} */ png) => {
+    const p = pngOf(png), rgba = new Uint8ClampedArray(p.width * p.height * 4);
+    for (let i = 0; i < p.width * p.height; i++) rgba.fill(sampleAt(p.samples, i), i * 4, i * 4 + 3), rgba[i * 4 + 3] = 255;
     const engine = await createOCREngine({ wasmBinary: engineWasm });
     try {
       engine.loadModel(engineModel);
@@ -728,15 +813,18 @@ console.log("\n--- R44: a photographed page, made ready for the engine ---");
       return (engine.getTextBoxes("line") || []).map((b) => b.text).join(" ");
     } finally { engine.destroy(); }
   };
+  /** @param {string} name @param {object} [opts] */
   const photo = async (name, opts = {}) => { const r = await renderPictureToPixels(bytesOf(name), 0, { maxEdge: 4096, grey: true, ...opts }); answers.push(r); return r; };
   /* The tilt of the lines in grey samples, in degrees (positive when they rise to the right): the angle, over a
      tenth-degree sweep, at which the ink's rows are most unevenly filled. */
-  const tiltOf = (png) => {
-    const p = readPng(png), pts = [];
-    for (let y = 0; y < p.height; y++) for (let x = (y % 3); x < p.width; x += 3) if (p.samples[y * p.width + x] < 100) pts.push([x, y]);
+  const tiltOf = (/** @type {Uint8Array} */ png) => {
+    const p = pngOf(png);
+    /** @type {[number, number][]} */
+    const pts = [];
+    for (let y = 0; y < p.height; y++) for (let x = (y % 3); x < p.width; x += 3) if (sampleAt(p.samples, y * p.width + x) < 100) pts.push([x, y]);
     let best = 0, bestScore = -1;
     for (let a = -6; a <= 6.0001; a += 0.1) {
-      const sl = Math.tan((a * Math.PI) / 180), rows = new Map();
+      const sl = Math.tan((a * Math.PI) / 180), rows = new Map(/** @type {[number, number][]} */ ([]));
       for (const [x, y] of pts) { const k = Math.round(y + x * sl); rows.set(k, (rows.get(k) || 0) + 1); }
       let sq = 0; for (const c of rows.values()) sq += c * c;
       if (sq > bestScore) { bestScore = sq; best = a; }
@@ -744,29 +832,29 @@ console.log("\n--- R44: a photographed page, made ready for the engine ---");
     return best;
   };
   /* The text lines of grey samples: the runs of rows holding ink, and the median one's height in pixels. */
-  const lineHeight = (png) => {
-    const p = readPng(png), runs = [];
+  const lineHeight = (/** @type {Uint8Array} */ png) => {
+    const p = pngOf(png), runs = /** @type {number[]} */ ([]);
     let run = 0;
     for (let y = 0; y <= p.height; y++) {
       let ink = 0;
-      if (y < p.height) for (let x = 0; x < p.width; x++) if (p.samples[y * p.width + x] < 100) ink++;
+      if (y < p.height) for (let x = 0; x < p.width; x++) if (sampleAt(p.samples, y * p.width + x) < 100) ink++;
       if (ink > p.width * 0.004) run++; else { if (run >= 4) runs.push(run); run = 0; }
     }
     runs.sort((a, b) => a - b);
-    return runs.length ? runs[runs.length >> 1] : 0;
+    return runs.length ? sampleAt(runs, runs.length >> 1) : 0;
   };
   /* The light: the mean of the brighter half of the pixels in each third of the width, and the darkest half percent. */
-  const light = (png) => {
-    const p = readPng(png), mean = [];
+  const light = (/** @type {Uint8Array} */ png) => {
+    const p = pngOf(png), mean = /** @type {number[]} */ ([]);
     for (let i = 0; i < 3; i++) {
-      const v = [];
-      for (let y = 0; y < p.height; y++) for (let x = Math.floor((i * p.width) / 3); x < Math.floor(((i + 1) * p.width) / 3); x++) v.push(p.samples[y * p.width + x]);
+      const v = /** @type {number[]} */ ([]);
+      for (let y = 0; y < p.height; y++) for (let x = Math.floor((i * p.width) / 3); x < Math.floor(((i + 1) * p.width) / 3); x++) v.push(sampleAt(p.samples, y * p.width + x));
       v.sort((a, b) => a - b);
       const up = v.slice(v.length >> 1);
       mean.push(up.reduce((a, b) => a + b, 0) / up.length);
     }
     const all = Array.from(p.samples).sort((a, b) => a - b);
-    return { paper: Math.min(...mean), spread: Math.max(...mean) - Math.min(...mean), ink: all[Math.floor(all.length * 0.005)] };
+    return { paper: Math.min(...mean), spread: Math.max(...mean) - Math.min(...mean), ink: sampleAt(all, Math.floor(all.length * 0.005)) };
   };
 
   t("R44 (the constants the requirement states)", [PREPARE_TILT_MAX, PREPARE_TILT_FLOOR, PREPARE_LINE_PX, PREPARE_SCALE_MAX], [10, 0.1, 20, 4]);
@@ -774,22 +862,26 @@ console.log("\n--- R44: a photographed page, made ready for the engine ---");
     ["page-tilt-2.4", "page-110dpi", "page-noise-shade", "page-combined-a", "page-combined-b", "page-big-text", "page-blank"].every((n) => PAGES[n]), true);
 
   const READ_PAGES = PV.pages.filter((p) => p.words);
+  /** @type {{ [name: string]: { prepared: number, raw: number } }} */
   const shares = {};
   for (const pg of READ_PAGES) {
     const prepared = await photo(pg.name, { prepare: true });
     const raw = await photo(pg.name);
-    shares[pg.name] = { prepared: shareRead(pg.words, await readByEngine(prepared.bytes)), raw: shareRead(pg.words, await readByEngine(raw.bytes)) };
+    const share = { prepared: shareRead(pg.words, await readByEngine(prepared.bytes)), raw: shareRead(pg.words, await readByEngine(raw.bytes)) };
+    shares[pg.name] = share;
     if (!pg.name.startsWith("page-hard"))
-      t(`R44 the floor: ${pg.name} read through the engine after preparation, at least ${FLOOR * 100} percent of its words`, shares[pg.name].prepared >= FLOOR, true);
+      t(`R44 the floor: ${pg.name} read through the engine after preparation, at least ${FLOOR * 100} percent of its words`, share.prepared >= FLOOR, true);
   }
+  /** @param {string} n */
+  const shareOf = (n) => { const s = shares[n]; if (!s) throw new Error(`no share read for ${n}`); return s; };
   t(`R44 the floor (C18): page-hard, the walk's hard photograph, read through the engine after preparation, at least ${HARD_FLOOR * 100} percent of its words`,
-    shares["page-hard"].prepared >= HARD_FLOOR, true);
-  t("R44 control (C18): page-hard unprepared falls under that floor (the preparation is the cause)", shares["page-hard"].raw < HARD_FLOOR, true);
-  t("R44 control (C18): the preparation never reads fewer of page-hard-blur's words than the unprepared picture", shares["page-hard-blur"].prepared >= shares["page-hard-blur"].raw, true);
+    shareOf("page-hard").prepared >= HARD_FLOOR, true);
+  t("R44 control (C18): page-hard unprepared falls under that floor (the preparation is the cause)", shareOf("page-hard").raw < HARD_FLOOR, true);
+  t("R44 control (C18): the preparation never reads fewer of page-hard-blur's words than the unprepared picture", shareOf("page-hard-blur").prepared >= shareOf("page-hard-blur").raw, true);
   console.log("  (words read, prepared / unprepared: " + Object.entries(shares).map(([n, v]) => `${n} ${Math.round(v.prepared * 100)}/${Math.round(v.raw * 100)}`).join(", ") + ")");
   /* The control: what the preparation fixes is what falls under the floor without it. */
   for (const n of ["page-noise-shade", "page-combined-a", "page-combined-b"])
-    t(`R44 control: ${n} unprepared falls under the floor (the preparation is the cause)`, shares[n].raw < FLOOR, true);
+    t(`R44 control: ${n} unprepared falls under the floor (the preparation is the cause)`, shareOf(n).raw < FLOOR, true);
 
   for (const n of ["page-tilt-2.4", "page-combined-a", "page-combined-b"]) {
     const pg = PAGES[n], r = await photo(n, { prepare: true }), raw = await photo(n);
@@ -835,10 +927,11 @@ console.log("\n--- R44: a photographed page, made ready for the engine ---");
   {
     /* The ink of a page however little of it there is: the darkest twentieth of the pixels under 128 (the 0.5th percentile
        of all the pixels, `light().ink`, is paper on a page whose ink is under half a percent). */
-    const inkLevel = (png) => {
+    const inkLevel = (/** @type {Uint8Array} */ png) => {
       const v = Array.from(readPng(png).samples).filter((x) => x < 128).sort((a, b) => a - b);
-      return v.length ? v[Math.floor(v.length * 0.05)] : 255;
+      return v.length ? sampleAt(v, Math.floor(v.length * 0.05)) : 255;
     };
+    /** @param {object} recipe @param {object} [opts] */
     const sparse = async (recipe, opts = {}) => {
       const g = generate({ kind: "png", seed: "rw9-A-7", size: { pages: 1, lines: 3 }, ...recipe });
       const r = await renderPictureToPixels(await g.bytes(), 0, { maxEdge: 4096, grey: true, prepare: true, ...opts });
@@ -869,13 +962,16 @@ console.log("\n--- R44: a photographed page, made ready for the engine ---");
   {
     const g = generate({ kind: "png", seed: "rw9-A-7", size: { pages: 1, lines: 3 } });
     const base = readPng((await renderPictureToPixels(await g.bytes(), 0, { maxEdge: 4096, grey: true })).bytes);
+    /** @param {number} inkAt @param {number} paperAt @param {boolean} [blank] */
     const faint = async (inkAt, paperAt, blank = false) => {
       const px = base.samples.map((v) => blank ? paperAt : Math.round(inkAt + (v * (paperAt - inkAt)) / 255));
       const r = await renderPictureToPixels(await encodePng8(px, base.width, base.height, 1), 0, { maxEdge: 4096, prepare: true });
       answers.push(r);
       return r;
     };
-    for (const [ink, paper] of [[200, 240], [205, 240]]) {
+    /** @type {[number, number][]} */
+    const faintPrints = [[200, 240], [205, 240]];
+    for (const [ink, paper] of faintPrints) {
       const r = await faint(ink, paper);
       t(`R44 faint print: ink ${ink} on paper ${paper} is found to hold text, the lines 15 to 30 px, the paper light`,
         [r.ok, r.prepared.text_found, r.prepared.line_px >= 15 && r.prepared.line_px <= 30, light(r.bytes).paper >= 243], [true, true, true, true]);
@@ -903,19 +999,21 @@ console.log("\n--- R44: a photographed page, made ready for the engine ---");
 
 console.log("\n--- the published fixtures: pixelRefusal, pageRefusal, renderedPage give the module's own real answers ---");
 {
-  for (const [reason, extra] of [["NOT_A_PDF", {}], ["PAGE_HAS_TEXT_LAYER", { imageCount: 1 }], ["MULTIPLE_IMAGES_ON_PAGE", { imageCount: 2 }],
-    ["UNSUPPORTED_FILTER", { filters: ["LZWDecode"] }], ["PIXELS_UNDETERMINED", { detail: "decode_array" }]]) {
+  /** @type {[keyof typeof REFUSALS, ["imageCount" | "filters" | "detail", number | string[] | string][]][]} */
+  const fixtureRefusals = [["NOT_A_PDF", []], ["PAGE_HAS_TEXT_LAYER", [["imageCount", 1]]], ["MULTIPLE_IMAGES_ON_PAGE", [["imageCount", 2]]],
+    ["UNSUPPORTED_FILTER", [["filters", ["LZWDecode"]]]], ["PIXELS_UNDETERMINED", [["detail", "decode_array"]]]];
+  for (const [reason, extra] of fixtureRefusals) {
     const r = await pixelRefusal(reason);
-    t(`fixtures pixelRefusal(${reason}) is the renderer's refusal, its why that reason's own text`, [r.ok, r.reason, r.why, r.bytes, ...Object.keys(extra).map((k) => r[k])],
-      [false, reason, REFUSALS[reason], undefined, ...Object.values(extra)]);
+    t(`fixtures pixelRefusal(${reason}) is the renderer's refusal, its why that reason's own text`, [r.ok, r.reason, r.why, r.bytes, ...extra.map(([k]) => r[k])],
+      [false, reason, REFUSALS[reason], undefined, ...extra.map(([, v]) => v)]);
   }
-  const big = await pixelRefusal("IMAGE_TOO_LARGE");
-  t("fixtures pixelRefusal(IMAGE_TOO_LARGE) is the picture renderer's, naming PICTURE_FRAME_MAX", [big.ok, big.reason, big.bound_name, big.bound], [false, "IMAGE_TOO_LARGE", "PICTURE_FRAME_MAX", PICTURE_FRAME_MAX]);
+  const big = await pixelRefusal(/** @copyof pdf-pixels:REFUSALS */ ("IMAGE_TOO_LARGE"));
+  t("fixtures pixelRefusal(IMAGE_TOO_LARGE) is the picture renderer's, naming PICTURE_FRAME_MAX", [big.ok, big.reason, big.bound_name, big.bound], [false, /** @copyof pdf-pixels:REFUSALS */ ("IMAGE_TOO_LARGE"), "PICTURE_FRAME_MAX", PICTURE_FRAME_MAX]);
   t("fixtures pixelRefusal refuses a reason it makes no input for", await pixelRefusal("A_REASON_NOBODY_DECLARED").then(() => "answered", (e) => e.message.slice(0, 12)), "pixelRefusal");
-  const text = await pageRefusal("PAGE_HAS_TEXT_LAYER"), prog = await pageRefusal("UNSUPPORTED_JPEG_PROCESS"), none = await pageRefusal("NOT_A_PICTURE");
+  const text = await pageRefusal("PAGE_HAS_TEXT_LAYER"), prog = await pageRefusal(/** @copyof pdf-pixels:REFUSALS */ ("UNSUPPORTED_JPEG_PROCESS")), none = await pageRefusal("NOT_A_PICTURE");
   t("fixtures pageRefusal: PAGE_HAS_TEXT_LAYER, UNSUPPORTED_JPEG_PROCESS (with jpeg, process and page), NOT_A_PICTURE",
     [[text.ok, text.reason], [prog.ok, prog.reason, prog.page, typeof prog.jpeg, typeof prog.process], [none.ok, none.reason, none.why]],
-    [[false, "PAGE_HAS_TEXT_LAYER"], [false, "UNSUPPORTED_JPEG_PROCESS", 0, "string", "string"], [false, "NOT_A_PICTURE", REFUSALS.NOT_A_PICTURE]]);
+    [[false, "PAGE_HAS_TEXT_LAYER"], [false, /** @copyof pdf-pixels:REFUSALS */ ("UNSUPPORTED_JPEG_PROCESS"), 0, "string", "string"], [false, "NOT_A_PICTURE", REFUSALS.NOT_A_PICTURE]]);
   const pdf = await renderedPage("pdf"), pic = await renderedPage("picture", { prepare: true });
   t("fixtures renderedPage('pdf') is the page renderer's success: route, size, digest, geometry",
     [pdf.ok, pdf.route, pdf.mediaType, [pdf.width, pdf.height], pdf.upright, pdf.rotate_deg, pdf.pixels_sha256 === createHash("sha256").update(readPng(pdf.bytes).samples).digest("hex"), "page_geometry" in pdf],
@@ -926,11 +1024,13 @@ console.log("\n--- the published fixtures: pixelRefusal, pageRefusal, renderedPa
 
 console.log("\n--- R45: wrong pixels are never ok:true ---");
 {
+  /** @param {string} label @param {Uint8Array} bytes @param {string} detail @param {object} [opts] */
   const undetermined = async (label, bytes, detail, opts = {}) => {
     const r = await render(bytes, 0, opts);
     t(`R45 ${label}: PIXELS_UNDETERMINED, ${detail}, no bytes`, [r.ok, r.reason, r.detail, r.bytes], [false, "PIXELS_UNDETERMINED", detail, undefined]);
     return r;
   };
+  /** @param {string} extra @param {Uint8Array} [data] */
   const grey = (extra, data = G) => imagePage(image(3, 2, `/ColorSpace /DeviceGray /BitsPerComponent 8 ${extra}`, data), { w: 3, h: 2 });
   const bits1 = Uint8Array.from([0b10110011, 0b01000000, 0b00001111, 0b11000000, 0b11111111, 0b00000000]);
   const rgb = Uint8Array.from({ length: 18 }, (_, i) => (i * 29 + 3) & 0xff);
@@ -948,6 +1048,7 @@ console.log("\n--- R45: wrong pixels are never ok:true ---");
     (await render(imagePage(image(3, 2, "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Decode [0 1 0 1 0 1]", rgb), { w: 3, h: 2 }), 0)).pixels_sha256, hex(rgb));
 
   /* /SMask and /Mask (R24) */
+  /** @param {string} extra @param {PdfBody} obj */
   const withObj = (extra, obj) => onePage({ box: [0, 0, 3, 2], res: "/XObject << /Im 5 0 R >>", ops: "q 3 0 0 2 0 0 cm /Im Do Q",
     more: [image(3, 2, `/ColorSpace /DeviceGray /BitsPerComponent 8 ${extra}`, G), obj] });
   const alpha = image(3, 2, "/ColorSpace /DeviceGray /BitsPerComponent 8", new Uint8Array(6).fill(128));
@@ -957,6 +1058,7 @@ console.log("\n--- R45: wrong pixels are never ok:true ---");
   t("R45 (control) the same page with neither is rendered", (await render(withObj("", "<< >>"), 0)).pixels_sha256, hex(G));
 
   /* a TIFF predictor (R24) */
+  /** @param {string} extra @param {Uint8Array} data */
   const flate = (extra, data) => imagePage(image(3, 2, `/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode ${extra}`, deflateSync(data)), { w: 3, h: 2 });
   await undetermined("FlateDecode with /Predictor 2", flate("/DecodeParms << /Predictor 2 /Colors 1 /BitsPerComponent 8 /Columns 3 >>", G), "tiff_predictor");
   t("R45 (control) FlateDecode with /Predictor 1 is rendered", (await render(flate("/DecodeParms << /Predictor 1 >>", G), 0)).pixels_sha256, hex(G));
@@ -965,7 +1067,7 @@ console.log("\n--- R45: wrong pixels are never ok:true ---");
     (await render(flate("/DecodeParms << /Predictor 15 /Colors 1 /BitsPerComponent 8 /Columns 3 >>", png15), 0)).pixels_sha256, hex(G));
 
   /* CCITT /Columns against /Width (R23) */
-  const ccitt = (parms) => imagePage(image(3300, 2550, `/ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode /DecodeParms ${parms}`, CCITT), { w: 792, h: 612, pageExtra: "/Rotate 270" });
+  const ccitt = (/** @type {string} */ parms) => imagePage(image(3300, 2550, `/ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode /DecodeParms ${parms}`, CCITT), { w: 792, h: 612, pageExtra: "/Rotate 270" });
   const cc = await undetermined("CCITT /Columns 3000 on a 3300-wide image", ccitt("<< /K -1 /Columns 3000 /Rows 2550 >>"), "ccitt_columns");
   t("R45 ...naming both figures", [cc.columns, cc.width], [3000, 3300]);
   await undetermined("CCITT with no /Columns (1,728) on a 3300-wide image", ccitt("<< /K -1 /Rows 2550 >>"), "ccitt_columns");
@@ -973,6 +1075,7 @@ console.log("\n--- R45: wrong pixels are never ok:true ---");
     (await render(ccitt("<< /K -1 /Columns 3300 /Rows 2550 >>"), 0)).pixels_sha256, IND_UPRIGHT_SHA);
 
   /* the DCT pass-through is examined (R22) */
+  /** @param {number} w @param {number} h @param {string} cs @param {Uint8Array} [data] */
   const dctPage = (w, h, cs, data = jpeg("rgb-444")) => imagePage(image(w, h, `/ColorSpace ${cs} /BitsPerComponent 8 /Filter /DCTDecode`, data), { w: 63, h: 47 });
   await undetermined("a pass-through whose JPEG is 63 wide under a dictionary that says 64", dctPage(64, 47, "/DeviceRGB"), "dct_unexamined");
   await undetermined("a pass-through whose JPEG is 47 high under a dictionary that says 48", dctPage(63, 48, "/DeviceRGB"), "dct_unexamined");
@@ -989,12 +1092,14 @@ console.log("\n--- R45: wrong pixels are never ok:true ---");
 console.log("\n--- R46: declared sizes are judged before any decode, with the table's figures ---");
 {
   const PIXELS = boundOf("image", "pixels"), EDGE = boundOf("image", "edge");
+  /** @param {number} w @param {number} h @param {string} filter @param {string} parms @param {Uint8Array} data */
   const sized = (w, h, filter, parms, data) => imagePage(image(w, h, `/ColorSpace /DeviceGray /BitsPerComponent 1 ${filter ? `/Filter /${filter}` : ""} ${parms}`, data), { w: 8, h: 8 });
+  /** @param {string} label @param {Uint8Array} bytes */
   const over = async (label, bytes) => {
     const r = await render(bytes, 0);
     t(`R46 ${label}: IMAGE_TOO_LARGE with the declared size and the bounds, no decode, no bytes`,
       [r.ok, r.reason, r.declared?.width, r.declared?.height, r.bound, r.bytes, r.rowsDecoded, r.jbig2, r.jpx, r.jpeg],
-      [false, "IMAGE_TOO_LARGE", r.declared?.width, r.declared?.height, { pixels: PIXELS, edge: EDGE }, undefined, undefined, undefined, undefined, undefined]);
+      [false, /** @copyof pdf-pixels:REFUSALS */ ("IMAGE_TOO_LARGE"), r.declared?.width, r.declared?.height, { pixels: PIXELS, edge: EDGE }, undefined, undefined, undefined, undefined, undefined]);
     return r;
   };
   const big = await over("an 8 KB CCITT stream declaring 60,000 x 60,000", sized(60000, 60000, "CCITTFaxDecode", "/DecodeParms << /K -1 /Columns 60000 /Rows 60000 >>", new Uint8Array(8000)));
@@ -1007,19 +1112,20 @@ console.log("\n--- R46: declared sizes are judged before any decode, with the ta
   t("R46 ...the edge is what it breaks", [wide.declared.pixels <= PIXELS, wide.declared.width > EDGE], [true, true]);
   /* the controls: at the bounds the route is reached and gives its own answer */
   const atPixels = await render(sized(12000, 10000, "", "", new Uint8Array(8)), 0);
-  t("R46 (control) 12,000 x 10,000, exactly the pixel bound, reaches its route: TRUNCATED_IMAGE_DATA", [atPixels.reason, 12000 * 10000 === PIXELS], ["TRUNCATED_IMAGE_DATA", true]);
+  t("R46 (control) 12,000 x 10,000, exactly the pixel bound, reaches its route: TRUNCATED_IMAGE_DATA", [atPixels.reason, 12000 * 10000 === PIXELS], [/** @copyof pdf-pixels:REFUSALS */ ("TRUNCATED_IMAGE_DATA"), true]);
   const atEdge = await render(sized(EDGE, 1, "", "", new Uint8Array(8)), 0);
-  t("R46 (control) 65,535 x 1, exactly the edge bound, reaches its route: TRUNCATED_IMAGE_DATA", atEdge.reason, "TRUNCATED_IMAGE_DATA");
+  t("R46 (control) 65,535 x 1, exactly the edge bound, reaches its route: TRUNCATED_IMAGE_DATA", atEdge.reason, /** @copyof pdf-pixels:REFUSALS */ ("TRUNCATED_IMAGE_DATA"));
   /* a crop reads the same rule */
   const c = await cropImage(sized(60000, 60000, "CCITTFaxDecode", "/DecodeParms << /K -1 /Columns 60000 /Rows 60000 >>", new Uint8Array(8000)), { kind: "image", page: 0, rect: [0, 0, 8, 8] });
-  t("R46 a crop of it: DECODE_REFUSED naming IMAGE_TOO_LARGE", [c.ok, c.reason, c.decoder], [false, "DECODE_REFUSED", "IMAGE_TOO_LARGE"]);
+  t("R46 a crop of it: DECODE_REFUSED naming IMAGE_TOO_LARGE", [c.ok, c.reason, c.decoder], [false, "DECODE_REFUSED", /** @copyof pdf-pixels:REFUSALS */ ("IMAGE_TOO_LARGE")]);
 }
 
 console.log("\n--- R48: a turned page or picture is turned upright on request ---");
 {
   const rgb = Uint8Array.from({ length: 18 }, (_, i) => (i * 29 + 3) & 0xff);
+  /** @param {number} rot @param {PdfBody} [img] */
   const page = (rot, img = GREY_IMG) => imagePage(img, { w: 3, h: 2, pageExtra: `/Rotate ${rot}` });
-  const wantGrey = (deg) => { const tr = turn((x, y) => G[y * 3 + x], 3, 2, deg); const o = []; for (let Y = 0; Y < tr.H; Y++) for (let X = 0; X < tr.W; X++) o.push(tr.at(X, Y)); return [tr.W, tr.H, hex(Uint8Array.from(o))]; };
+  const wantGrey = (/** @type {number} */ deg) => { const tr = turn((/** @type {number} */ x, /** @type {number} */ y) => G[y * 3 + x], 3, 2, deg); const o = /** @type {number[]} */ ([]); for (let Y = 0; Y < tr.H; Y++) for (let X = 0; X < tr.W; X++) o.push(tr.at(X, Y)); return [tr.W, tr.H, hex(Uint8Array.from(o))]; };
   for (const deg of [0, 90, 180, 270]) {
     const r = await render(page(0), 0, { turn: deg });
     t(`R48 an 8-bit page, turn ${deg}: the samples turned exactly, turned_deg ${deg}, upright`, [r.width, r.height, r.pixels_sha256, r.turned_deg, r.rotate_deg, r.upright], [...wantGrey(deg), deg, 0, true]);
@@ -1037,11 +1143,12 @@ console.log("\n--- R48: a turned page or picture is turned upright on request --
   t("R48 R21 opts.rotate is still ignored", ign.pixels_sha256, wantGrey(90)[2]);
   /* 1-bit: a bit lands on a bit */
   const bits = Uint8Array.from([0b10110011, 0b01000000, 0b00001111, 0b11000000, 0b11111111, 0b00000000]);
-  const bitAt = (x, y) => (bits[y * 2 + (x >> 3)] >> (7 - (x & 7))) & 1;
+  /** @param {number} x @param {number} y */
+  const bitAt = (x, y) => ((bits[y * 2 + (x >> 3)] ?? 0) >> (7 - (x & 7))) & 1;
   for (const deg of [90, 180, 270]) {
     const r = await render(imagePage(image(10, 3, "/ImageMask true", bits), { w: 10, h: 3 }), 0, { turn: deg });
     const tr = turn(bitAt, 10, 3, deg), rb = Math.ceil(tr.W / 8), want = new Uint8Array(rb * tr.H);
-    for (let Y = 0; Y < tr.H; Y++) for (let X = 0; X < tr.W; X++) if (tr.at(X, Y)) want[Y * rb + (X >> 3)] |= 0x80 >> (X & 7);
+    for (let Y = 0; Y < tr.H; Y++) for (let X = 0; X < tr.W; X++) if (tr.at(X, Y)) want[Y * rb + (X >> 3)] = (want[Y * rb + (X >> 3)] ?? 0) | (0x80 >> (X & 7));
     t(`R48 a 1-bit mask, turn ${deg}: every bit on its bit`, [r.width, r.height, r.pixels_sha256, r.turned_deg], [tr.W, tr.H, hex(want), deg]);
   }
   /* a DCT page: the pass-through cannot be turned, so a turn decodes it */
@@ -1056,15 +1163,16 @@ console.log("\n--- R48: a turned page or picture is turned upright on request --
 
   /* a picture: after the EXIF orientation, a PNG too */
   const PV = JSON.parse(Buffer.from(F("fixtures/picture-variants.json")).toString("utf8"));
-  const pic = (name) => new Uint8Array(Buffer.from(PV.variants.find((v) => v.name === name).b64, "base64"));
-  const samplesOf = (r) => { const p = readPng(r.bytes); return { w: p.width, h: p.height, s: p.samples, c: p.colorType === 2 ? 3 : 1 }; };
+  const pic = (/** @type {string} */ name) => new Uint8Array(Buffer.from(PV.variants.find((v) => v.name === name).b64, "base64"));
+  const samplesOf = (r) => { const p = pngOf(r.bytes); return { w: p.width, h: p.height, s: p.samples, c: p.colorType === 2 ? 3 : 1 }; };
+  /** @param {string} name @param {number} [comps] */
   const check = async (name, comps) => {
     const base = await renderPictureToPixels(pic(name), 0, { maxEdge: 4096, grey: true });
     const b = samplesOf(base);
     for (const deg of [90, 180, 270]) {
       const r = await renderPictureToPixels(pic(name), 0, { maxEdge: 4096, grey: true, turn: deg });
       answers.push(r);
-      const tr = turn((x, y) => b.s[y * b.w + x], b.w, b.h, deg), g = samplesOf(r), want = new Uint8Array(tr.W * tr.H);
+      const tr = turn((/** @type {number} */ x, /** @type {number} */ y) => b.s[y * b.w + x], b.w, b.h, deg), g = samplesOf(r), want = new Uint8Array(tr.W * tr.H);
       for (let Y = 0; Y < tr.H; Y++) for (let X = 0; X < tr.W; X++) want[Y * tr.W + X] = tr.at(X, Y);
       t(`R48 ${name} (EXIF ${base.orientation}), turn ${deg}: the oriented picture turned exactly`,
         [r.ok, g.w, g.h, hex(g.s), r.turned_deg, r.orientation, r.upright], [true, tr.W, tr.H, hex(want), deg, base.orientation, true]);
@@ -1080,21 +1188,26 @@ console.log("\n--- R48: a turned page or picture is turned upright on request --
 
 console.log("\n--- R47: a page is rendered from the page's own bytes ---");
 {
-  const sourceOf = (bytes) => { const log = { reads: 0, bytes: 0 }; return { log, size: bytes.length, readRange: async (o, n) => { log.reads++; const out = bytes.slice(o, o + n); log.bytes += out.length; return out; } }; };
+  /** @param {Uint8Array} bytes */
+  const sourceOf = (bytes) => { const log = { reads: 0, bytes: 0 }; return { log, size: bytes.length, readRange: async (/** @type {number} */ o, /** @type {number} */ n) => { log.reads++; const out = bytes.slice(o, o + n); log.bytes += out.length; return out; } }; };
   const same = (a, b) => JSON.stringify({ ...a, bytes: a.bytes ? hex(a.bytes) : null }) === JSON.stringify({ ...b, bytes: b.bytes ? hex(b.bytes) : null });
   const enc = onePage({ ops: "q 8 0 0 8 0 0 cm /Im Do Q", res: "/XObject << /Im 5 0 R >>", more: [GREY_IMG, "<< /Filter /Standard /V 1 /R 2 /O (owner) /U (user) /P -4 >>"], trailer: "/Encrypt 6 0 R" });
-  for (const [label, bytes, page, opts] of [
+  /** @type {[string, Uint8Array, number, object][]} */
+  const sourceCases = [
     ["the CCITT scan", SCAN, 0, {}], ["the DCT scan decoded", DCT_SCAN, 0, { decodeDct: true }],
     ["a small page", imagePage(GREY_IMG, { w: 3, h: 2 }), 0, {}], ["a page past the end", imagePage(GREY_IMG, { w: 3, h: 2 }), 5, {}],
     ["an encrypted file", enc, 0, {}], ["bytes that are no PDF", new Uint8Array(64).fill(7), 0, {}],
-  ]) {
+  ];
+  for (const [label, bytes, page, opts] of sourceCases) {
     const a = await render(bytes, page, opts), b = await render(sourceOf(bytes), page, opts);
     t(`R47 ${label}: the source answers what the bytes answer`, same(a, b), true);
   }
   /* a many-page scan: one page costs about that page, not the file (needs pdf-reader's pageSource) */
   const file = generatePdf({ kind: "pdf", seed: "r47", size: { pages: 24, lines: 4 }, kinds: ["scan"], scan: { dpi: 150, bits: 1 }, structure: "classic" });
   const whole = await file.bytes();
-  for (const [page, label] of [[19, "page 20"], [0, "page 1"], [23, "the last page"]]) {
+  /** @type {[number, string][]} */
+  const manyPages = [[19, "page 20"], [0, "page 1"], [23, "the last page"]];
+  for (const [page, label] of manyPages) {
     const src = sourceOf(whole);
     const a = await render(whole, page, { decodeDct: true }), b = await render(src, page, { decodeDct: true });
     t(`R47 ${label} of 24, through pdf-reader's pageSource: the same answer as the whole file's`, same(a, b), true);
@@ -1108,11 +1221,12 @@ console.log("\n--- R47: a page is rendered from the page's own bytes ---");
 
 console.log("\n--- R49: no ceiling of the module's own ---");
 {
-  const src = (f) => readFileSync(fileURLToPath(new URL(`../src/${f}`, import.meta.url)), "utf8");
-  const code = (f) => src(f).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+  const src = (/** @type {string} */ f) => readFileSync(fileURLToPath(new URL(`../src/${f}`, import.meta.url)), "utf8");
+  const code = (/** @type {string} */ f) => src(f).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
   /* the figures READ_BOUNDS holds for the rows this module quotes, as literals in any spelling */
   const figures = ["image.pixels", "image.edge", "image.picture_frame", "image.picture_source"].map((k) => boundOf(...k.split(".")));
-  const spellings = (n) => [String(n), n.toLocaleString("en-US"), n.toString(16), `0x${n.toString(16)}`];
+  const spellings = (/** @type {number} */ n) => [String(n), n.toLocaleString("en-US"), n.toString(16), `0x${n.toString(16)}`];
+  /** @param {string} f @param {number} n */
   const seen = (f, n) => spellings(n).some((x) => new RegExp(`(^|[^0-9A-Za-z_.])${x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^0-9A-Za-z_.]|$)`).test(code(f)));
   const MINE = ["imagecrop.mjs", "pagepixels-worker.mjs", "pagepixels.mjs", "picturepixels.mjs"];
   t("R49 no figure READ_BOUNDS holds for these rows is written as a literal in the module's code",
@@ -1134,8 +1248,8 @@ console.log("\n--- R41: no place named ---");
   t("R41 no refusal text names a place", texts.filter((s) => PLACES.test(s)), []);
   const told = answers.map((r) => JSON.stringify({ ...r, bytes: undefined })).filter((s) => PLACES.test(s));
   t(`R41 no answer given in this file names a place (${answers.length} answers)`, told, []);
-  const src = (f) => readFileSync(fileURLToPath(new URL(`../src/${f}`, import.meta.url)), "utf8");
-  const code = (f) => src(f).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+  const src = (/** @type {string} */ f) => readFileSync(fileURLToPath(new URL(`../src/${f}`, import.meta.url)), "utf8");
+  const code = (/** @type {string} */ f) => src(f).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
   const MINE = ["imagecrop.mjs", "pagepixels-worker.mjs", "pagepixels.mjs", "picturepixels.mjs"];
   t("R41 (the module's files are all there)", MINE.every((f) => readdirSync(fileURLToPath(new URL("../src", import.meta.url))).includes(f)), true);
   t("R41 no place is named in the module's code", MINE.filter((f) => PLACES.test(code(f))), []);

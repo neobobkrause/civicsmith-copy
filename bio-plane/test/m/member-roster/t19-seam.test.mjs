@@ -8,9 +8,11 @@ import { Members } from "../../../src/member-roster/index.mjs";
 import { MEMBER_ROSTER_ROWS } from "../../../src/member-roster/checks.mjs";
 const { MEMBERSHIP_CHECKS } = MEMBER_ROSTER_ROWS;
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { SessionRights } from "../../../src/member-roster/index.mjs" */
 
 const ALL = [...Members.CAPABILITIES].sort();
-const census = (w) => JSON.stringify(["members", "member_expertise", "admin_votes"]
+const census = (/** @type {World} */ w) => JSON.stringify(["members", "member_expertise", "admin_votes"]
   .map((t) => w.rows(`SELECT * FROM ${t}`)));
 
 /* ---- R30 (was R92) ---- */
@@ -27,7 +29,11 @@ test("R30 sessionRights(role): the founder holds every capability, administer an
 test("R30 an active administrator holds every capability and administer whatever their row stores; never rootOfTrust", async () => {
   const w = await world().group();
   /* `second` was invited with the default set; the stored set is not consulted for an administrator. */
-  assert.deepEqual(JSON.parse(w.row(`SELECT capabilities FROM members WHERE member_id='second'`).capabilities), ["contribute"]);
+  const stored = w.row(`SELECT capabilities FROM members WHERE member_id='second'`)?.capabilities;
+  if (typeof stored !== "string") return assert.fail("second's row stores a set");
+  /** @type {unknown} */
+  const storedSet = JSON.parse(stored);
+  assert.deepEqual(storedSet, ["contribute"]);
   const r = w.m.sessionRights("member:second");
   assert.deepEqual([...r.capabilities].sort(), ALL);
   assert.equal(r.administer, true);
@@ -56,8 +62,10 @@ test("R30 a missing or inactive member, or an unrecognised role, holds none; it 
   const before = census(w);
   for (const role of ["member:ann", "member:inv", "member:nobody", "member:", "class:admin", `${MACHINE_CLASS_PREFIX}member`,
                       "second", "ADMIN", "", null, undefined, 42, {}, [], () => "admin"]) {
+    /** @type {SessionRights | undefined} */
     let r;
     assert.doesNotThrow(() => { r = w.m.sessionRights(role); }, String(role));
+    if (r === undefined) return assert.fail(String(role));
     assert.deepEqual(r.capabilities, [], String(role));
     assert.equal(r.administer, false, String(role));
     assert.equal(r.rootOfTrust, false, String(role));
@@ -80,6 +88,7 @@ test("R30 the capabilities answered are a copy: changing one answer changes no l
 test("R31 R23 R29 the founder is an administrator, first in the list, exactly when the registered fact answers true", async () => {
   const w = world({ omit: ["claimed"] });
   await w.enrol("second", "admin", `${MACHINE_CLASS_PREFIX}admin`);
+  /** @type {unknown} */
   let claimed = false;
   assert.deepEqual(w.m.registerClaimed("credentials", () => claimed), { ok: true, module: "credentials" });
   assert.equal(w.m.isAdministrator("admin"), false);

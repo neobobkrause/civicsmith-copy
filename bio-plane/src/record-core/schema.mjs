@@ -2,6 +2,7 @@
    seq, minted_ids, settings, T33's tombstones and derived_stale, and fix round 8's bookkeeping_tally), run by this module's own `migrate()`, first (R71). Whole-line
    `--` comments only and no semicolon inside a comment: `migrate` strips comment lines and splits
    the text on semicolons. */
+/** @type {string} */
 export const RECORD_SCHEMA = `CREATE TABLE IF NOT EXISTS bundles (
   bundle_id     TEXT PRIMARY KEY,
   object_type   TEXT NOT NULL,

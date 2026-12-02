@@ -69,6 +69,89 @@ import { CONFIDENCE, CONTRACT, entity, readAgain, diffEntities, flatten, FURNITU
 import { scanFlatMany, flatFirst, countLines, lineTable, counted } from "./windows.mjs";
 import { event, worstSignificance, isMeaningful, bySeverity } from "../site-profiles/index.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
+/** @import { Doctype, DoctypeCtx, Entity } from "./index.mjs" */
+
+/**
+ * What the minutes' `detect` answers: whether the text is a set of minutes, how sure, and the signals seen (absent on
+ * no match).
+ * @typedef {Object} MinutesDetection
+ * @property {boolean} match
+ * @property {string} confidence
+ * @property {string[]} [signals]
+ */
+/**
+ * A recorded vote: each tally label the clerk wrote (lower-cased: `aye`, `noes`, `excused`, `no vote`, ...) with the
+ * count that follows it.
+ * @typedef {{[tally: string]: number}} MinutesVote
+ */
+/**
+ * The attendance roster: each roster label (lower-cased: `present`, `excused`, ...) with the names on the line above it.
+ * @typedef {{[label: string]: string}} MinutesAttendance
+ */
+/**
+ * The facts of one matter in a set of minutes (keyed by its file number): its subject, who it is from, its item
+ * number, the recorded outcome and result (`carried` or `failed`), who moved and seconded it, and the vote; each null
+ * when not read.
+ * @typedef {Object} MinutesFacts
+ * @property {string | null} subject
+ * @property {string | null} from
+ * @property {string | null} item
+ * @property {string | null} outcome
+ * @property {string | null} result
+ * @property {string | null} moved_by
+ * @property {string | null} seconded_by
+ * @property {MinutesVote | null} vote
+ */
+/**
+ * What the minutes' `parse` reads: one entity per matter, the meeting's own facts (each null when not read, with why
+ * for the body and the references), the attendance roster, what else the text satisfies, and the capture's time.
+ * @typedef {Object} MinutesReading
+ * @property {Entity<MinutesFacts>[]} entities
+ * @property {string | null} body
+ * @property {string | null} body_why
+ * @property {string | null} date
+ * @property {string | null} convened
+ * @property {string | null} adjourned
+ * @property {string | null} status
+ * @property {string | null} references_why
+ * @property {MinutesAttendance | null} attendance
+ * @property {string[]} also_satisfies
+ * @property {string | null} at
+ */
+/**
+ * One fact of a matter that moved between two readings (docprofile's `diffEntities`): its name, and what it was and is.
+ * @typedef {Object} MinutesMovedFact
+ * @property {string} fact
+ * @property {string | MinutesVote | null} was
+ * @property {string | MinutesVote | null} now
+ */
+/**
+ * One event the minutes' `assess` reports (site-profiles' `event`): its catalogue type and significance, the matter's
+ * key and label, the facts that moved (on a change), and why.
+ * @typedef {Object} MinutesEvent
+ * @property {string} type
+ * @property {string} significance
+ * @property {string} key
+ * @property {string} label
+ * @property {MinutesMovedFact[]} [moved]
+ * @property {string} why
+ */
+/**
+ * What was verified unchanged in a set of minutes: the matters listed and how many are intact.
+ * @typedef {Object} MinutesConfirmed
+ * @property {number} entries
+ * @property {number} intact
+ */
+/**
+ * What the minutes' `assess` of two readings answers (null `meaningful` and `significance` when a reading found no
+ * matters).
+ * @typedef {Object} MinutesAssessment
+ * @property {boolean | null} meaningful
+ * @property {string | null} significance
+ * @property {MinutesEvent[]} events
+ * @property {MinutesConfirmed | null} confirmed
+ * @property {string} why
+ */
 
 /* The masthead, line-anchored. `Meeting Minutes`, `Minutes`, either followed by a
    qualifier the clerk appends (`- DRAFT`, `- FINAL`, `- Approved`). NOT a sentence
@@ -82,9 +165,12 @@ const MINUTES_MASTHEAD = /^(?:Meeting\s+)?Minutes(?:\s*[-–—]\s*\S.*)?$/i;
    (N3). Named differently from the agenda's helpers because the plane's bundle
    (`bio-plane/dist/bio-plane.bundled.mjs`) puts every doctype in ONE scope, and a
    duplicate top-level name there is a runtime collision the bundler refuses. */
-const minutesFileLines = (ctx) => vocabPatterns(ctx, "file_numbers", (re) => `^\\s*(${re})\\s*$`);
+/** @param {DoctypeCtx} ctx @returns {RegExp[]} */
+const minutesFileLines = (ctx) => vocabPatterns(ctx, "file_numbers", /** @param {string} re */ (re) => `^\\s*(${re})\\s*$`);
+/** The file number a line holds alone, by the first of `pats` that matches it, or null.
+ *  @param {RegExp[]} pats @param {string} line @returns {string | null} */
 const minutesFileKey = (pats, line) => {
-  for (const re of pats) { const m = re.exec(line); if (m) return m[1]; }
+  for (const re of pats) { const m = re.exec(line); if (m) return m[1] ?? ""; }   // the group always takes part
   return null;
 };
 /* An agenda item number. It starts at ONE — `0` alone on a line is the tally under a
@@ -125,23 +211,30 @@ const MINUTES_FURNITURE = [
   /^[A-Z][a-z]+day, [A-Z][a-z]+ \d{1,2}, \d{4}$/,
   /^[A-Z][a-z]+ \d{1,2}, \d{4}$/,
 ];
+/** @param {DoctypeCtx} ctx @returns {(l: string) => boolean} */
 const minutesFurniture = (ctx) => {
   const local = vocabPatterns(ctx, "furniture");
   return (l) => MINUTES_FURNITURE.some((re) => re.test(l)) || anyMatch(local, l);
 };
 
+/** @type {{[month: string]: number}} */
 const MINUTES_MONTHS = { january: 0, february: 1, march: 2, april: 3, may: 4, june: 5, july: 6,
                          august: 7, september: 8, october: 9, november: 10, december: 11 };
+/** The first `Month D, YYYY` date in `s` as `YYYY-MM-DD`, or null.
+ *  @param {string} s @returns {string | null} */
 const minutesLongDate = (s) => {
   const m = /([A-Za-z]+) (\d{1,2}), (\d{4})/.exec(String(s || ""));
   if (!m) return null;
-  const mo = MINUTES_MONTHS[m[1].toLowerCase()];
+  const mo = MINUTES_MONTHS[String(m[1]).toLowerCase()];   // every group always takes part in a match
   if (mo == null) return null;
-  return new Date(Date.UTC(+m[3], mo, +m[2])).toISOString().slice(0, 10);
+  return new Date(Date.UTC(Number(m[3]), mo, Number(m[2]))).toISOString().slice(0, 10);
 };
-const clockOf = (text, re) => { const h = flatFirst(text, re); return h ? h.m[0] : null; };
+/** The first match of `re` in the flattened text, or null.
+ *  @param {string} text @param {RegExp} re @returns {string | null} */
+const clockOf = (text, re) => { const h = flatFirst(text, re); return h ? h.m[0] ?? "" : null; };   // a match always has its whole text
 
-export default counted({
+/** @type {Doctype<MinutesDetection, MinutesReading, MinutesAssessment>} */
+const TYPE = {
   key: "meeting_minutes",
   label: localize("doctypes.meeting-minutes.label", "a set of meeting minutes"),
   version: 1,
@@ -164,6 +257,7 @@ export default counted({
    *  prose. So NONE of the shared signals appears below, and family (1) is a RATE. */
   detect(ctx) {
     const t = String(ctx.text || "");
+    /** @type {string[]} */
     const signals = [];
 
     /* R37: the phrases are matched over the flattened text a window at a time (./windows.mjs), never over a whole
@@ -240,14 +334,18 @@ export default counted({
     const locate = typeof ctx.locate === "function" ? ctx.locate : () => null;
     const filePats = minutesFileLines(ctx);
     const isMinutesFurniture = minutesFurniture(ctx);
+    /** @type {RegExp[]} */
     const bodyEnds = vocabPatterns(ctx, "bodies", LINE_END);
+    /** @type {RegExp[]} */
     const memberTitles = vocabPatterns(ctx, "member_titles");
 
     /* The meeting's own facts. Every one of them may honestly be null; an unread fact
        is never invented. */
+    /** @type {string | null} */
     let date = null;
     for (let i = 0; i < Math.min(L.length, 80); i++) {
       const l = L.get(i);
+      if (l === undefined) continue;   // never: `i` is inside the table
       if (/^[A-Za-z]+day, [A-Za-z]+ \d{1,2}, \d{4}$/.test(l)) { date = minutesLongDate(l); break; }
     }
 
@@ -261,11 +359,13 @@ export default counted({
        CONFIDENT WRONG BODY (`and the City Council`, then `Items, Reconsiderations,
        Pull Items Held In Committee`), which is the record naming a public body it
        never read. A null with a reason is worth more than either. */
+    /** @type {string | null} */
     let body = null;
     {
       /* Every line's own recurrence, so both the candidate test and the wrap test
          below can ask the same question. */
-      const recurs = new Map();
+      const recurs = new Map(/** @type {Array<[string, boolean]>} */ ([]));
+      /** @param {string} l @returns {boolean | undefined} */
       const recursAt = (l) => {
         if (!recurs.has(l)) { let n = 0; for (let k = 0; k < L.length && n < FURNITURE_RECURS; k++) if (L.get(k) === l) n++; recurs.set(l, n >= FURNITURE_RECURS); }
         return recurs.get(l);
@@ -291,8 +391,9 @@ export default counted({
            meeting's date, which is furniture — so that is a whole name. Above `Agency
            and the City Council` sits `Oakland Redevelopment Successor`, recurring 37
            times and not furniture — so that is a tail, and the reader declines. */
+        /** @type {string | null} */
         let prev = null;
-        for (let j = i - 1; j >= 0 && j >= i - 3; j--) if (L.get(j)) { prev = L.get(j); break; }
+        for (let j = i - 1; j >= 0 && j >= i - 3; j--) { const lj = L.get(j); if (lj) { prev = lj; break; } }
         if (prev && !isMinutesFurniture(prev) && recursAt(prev)) continue;
         body = l.replace(/^[*\s]+/, "").trim();
       }
@@ -305,12 +406,15 @@ export default counted({
     const adjourned = clockOf(raw, ADJOURNED);
     /* DRAFT is a first-class fact about the record a member would be citing, not a
        cosmetic label: minutes the body has not yet approved can still change. */
+    /** @type {string | null} */
     let status = null;
     for (let i = 0; i < L.length; i++) {
       const l = L.get(i);
+      if (l === undefined) continue;   // never: `i` is inside the table
       const m = MINUTES_MASTHEAD.exec(l);
       if (!m) continue;
-      status = /[-–—]\s*(\S.*)$/.exec(l) ? /[-–—]\s*(\S.*)$/.exec(l)[1].trim() : "unqualified";
+      const qualifier = /[-–—]\s*(\S.*)$/.exec(l);
+      status = qualifier ? (qualifier[1] ?? "").trim() : "unqualified";   // the group always takes part
       break;
     }
 
@@ -323,22 +427,31 @@ export default counted({
        attendance as entities would put an unstable key into the record's own diffing,
        which reports a re-spelling as a person leaving the body. So the roster is a
        fact, stated, and who attended stays readable without being addressable. */
+    /** @type {MinutesAttendance} */
     const roster = {};
     for (let i = 0; i < L.length; i++) {
-      const lab = ROSTER_LABEL.exec(L.get(i));
+      const lab = ROSTER_LABEL.exec(L.get(i) ?? "");   // `i` is inside the table
       if (!lab) continue;
       /* The names sit on the line ABOVE the label (measured in both documents); the
          count sits below it. Neither is assumed present. */
       const above = L.get(i - 1) || "";
       if (!above || isMinutesFurniture(above) || ROSTER_LABEL.test(above)) continue;
-      const key = lab[1].toLowerCase();
+      const key = (lab[1] ?? "").toLowerCase();   // the group always takes part
       if (!roster[key]) roster[key] = above;
     }
 
+    /** @type {Entity<MinutesFacts>[]} */
     const entities = [];
     /* D-454: key -> the entity, so a repeat is recorded as another occurrence (`readAgain`). */
-    const seen = new Map();
-    let pendingSubject = null, pendingFrom = null, pendingItem = null, expect = null;
+    const seen = new Map(/** @type {Array<[string, Entity<MinutesFacts>]>} */ ([]));
+    /** @type {string | null} */
+    let pendingSubject = null;
+    /** @type {string | null} */
+    let pendingFrom = null;
+    /** @type {string | null} */
+    let pendingItem = null;
+    /** @type {string | null | undefined} */
+    let expect = null;
     for (let i = 0; i < L.length; i++) {
       const line = L.get(i);
       if (!line) continue;
@@ -367,6 +480,7 @@ export default counted({
       /* A section item with no Subject block takes its heading from the nearest
          substantive line above; the item number was carried forward (see above). */
       const item = pendingItem;
+      /** @type {string | null} */
       let heading = null;
       for (let j = i - 1, hops = 0; j >= 0 && hops < 8; j--) {
         const prev = L.get(j);
@@ -388,25 +502,36 @@ export default counted({
          item's result, and the window is read as flattened text because both shapes
          wrap across lines. */
       let end = L.length;
-      for (let j = i + 1; j < L.length; j++) if (minutesFileKey(filePats, L.get(j)) != null) { end = j; break; }
+      for (let j = i + 1; j < L.length; j++) if (minutesFileKey(filePats, L.get(j) ?? "") != null) { end = j; break; }   // `j` is inside the table
+      /** @type {string[]} */
       const span = [];
-      for (let j = i + 1; j < end; j++) span.push(L.get(j));
+      for (let j = i + 1; j < end; j++) span.push(L.get(j) ?? "");   // `j` is inside the table
+      /** @type {string} */
       const window = flatten(span.join("\n"));
       /* Shape 1, a motion: who moved, who seconded, what was moved, and whether it
          carried. Shape 2, a disposition: `This <matter kind> be <action>`. */
       const mo = /\bA motion was made by\s+(.+?),\s*seconded by\s+(.+?),\s*that\s+this matter be\s+(.+?)\.\s*The motion\s+(carried|failed)\b/i.exec(window);
       const di = /\bThis\s+([A-Z][\w ]{2,40}?)\s+be\s+([^.]{2,90})\./.exec(window);
-      let outcome = null, moved_by = null, seconded_by = null, result = null;
-      if (mo) { moved_by = mo[1].trim(); seconded_by = mo[2].trim(); outcome = mo[3].trim(); result = mo[4].toLowerCase(); }
-      else if (di) { outcome = `${di[1].trim()} ${di[2].trim()}`.trim(); }
+      /** @type {string | null} */
+      let outcome = null;
+      /** @type {string | null} */
+      let moved_by = null;
+      /** @type {string | null} */
+      let seconded_by = null;
+      /** @type {string | null} */
+      let result = null;
+      /* Every group of both patterns always takes part in a match. */
+      if (mo) { moved_by = (mo[1] ?? "").trim(); seconded_by = (mo[2] ?? "").trim(); outcome = (mo[3] ?? "").trim(); result = (mo[4] ?? "").toLowerCase(); }
+      else if (di) { outcome = `${(di[1] ?? "").trim()} ${(di[2] ?? "").trim()}`.trim(); }
 
       /* The vote as the clerk recorded it: each tally label with the count that
          follows it. Never summed, never re-derived — a total this reader computed
          would be a number the document does not contain. */
+      /** @type {MinutesVote} */
       const vote = {};
       for (const m of window.matchAll(/\b(Aye|Ayes|Noe|Noes|No|Abstain|Abstained|Excused|Absent|Recused|NO VOTE)\s*:\s*(.*?)(?=\b(?:Aye|Ayes|Noe|Noes|No|Abstain|Abstained|Excused|Absent|Recused|NO VOTE)\s*:|$)/gi)) {
-        const n = /(\d+)\s*-/.exec(m[2]);
-        if (n) vote[m[1].toLowerCase()] = Number(n[1]);
+        const n = /(\d+)\s*-/.exec(m[2] ?? "");   // both groups always take part
+        if (n) vote[(m[1] ?? "").toLowerCase()] = Number(n[1]);
       }
 
       const label = pendingSubject || heading || `legislation ${key}`;
@@ -422,7 +547,8 @@ export default counted({
         moved_by, seconded_by,
         vote: Object.keys(vote).length ? vote : null,
       }, locate(L.start(i))));
-      seen.set(key, entities[entities.length - 1]);
+      const added = entities[entities.length - 1];
+      if (added !== undefined) seen.set(key, added);   // never undefined: the entity was just pushed
       pendingSubject = null; pendingFrom = null; pendingItem = null;
     }
 
@@ -444,6 +570,7 @@ export default counted({
                why: localize("doctypes.meeting-minutes.unread", "the matters in these minutes could not be read this time, so nothing is claimed about them either way") };
 
     const d = diffEntities(a.entities, b.entities);
+    /** @type {MinutesEvent[]} */
     const events = [];
     /* AN OUTCOME OR A VOTE MOVING IS THE SERIOUS ONE, and it is why this type exists
        rather than the agenda type being pointed at a second document. A published
@@ -484,4 +611,5 @@ export default counted({
         : localize("doctypes.meeting-minutes.unchanged", "all {count} matters in these minutes are unchanged", { count: String(b.entities.length) }),
     };
   },
-});
+};
+export default counted(TYPE);

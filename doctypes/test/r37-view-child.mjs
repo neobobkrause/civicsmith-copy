@@ -7,18 +7,33 @@
  * in one tick of the isolate these pile up (K4838 (3)). Prints {chars, of, types: {key: {leftMB, match, confidence}}}. */
 import { Worker, isMainThread, parentPort } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
+/** @import { DoctypeCtx } from "../index.mjs" */
+
+/**
+ * The context each detect is handed here: docprofile's, with the window of the text it is and the work counter's limit.
+ * @typedef {DoctypeCtx & {window: {from: number, to: number, of: number}, work: {chars: number, limit: number}}} ViewCtx
+ */
+/**
+ * What one type's detect left over the view: the garbage in megabytes, its verdict, and the work it charged.
+ * @typedef {Object} ViewMeasure
+ * @property {number} leftMB
+ * @property {boolean} match
+ * @property {string | undefined} confidence
+ * @property {number} work
+ */
 
 const MB = 1048576;
 if (isMainThread) {
   const w = new Worker(fileURLToPath(import.meta.url), { resourceLimits: { maxYoungGenerationSizeMb: 2 } });
-  w.on("message", (m) => { console.log(JSON.stringify(m)); w.terminate(); });
-  w.on("error", (e) => { console.error(e); process.exit(1); });
+  w.on("message", /** @param {unknown} m */ (m) => { console.log(JSON.stringify(m)); w.terminate(); });
+  w.on("error", /** @param {unknown} e */ (e) => { console.error(e); process.exit(1); });
 } else {
   const { DOCTYPES } = await import("../index.mjs");
   const { classificationView } = await import("../../docprofile/classify-view.mjs");
   const { HELD } = await import("./fixtures.mjs");
   const used = () => { const m = process.memoryUsage(); return m.heapUsed + m.arrayBuffers; };
   /* A sheet of 3 MiB: rows of cells, with a few of the phrases the types look for scattered through the notes. */
+  /** @type {string[]} */
   const rows = ["id,name,amount,note"];
   for (let n = 20, i = 0; n < 3 * MB; i++) {
     const note = i % 400 === 0 ? "Subject: a matter before the body; Recommendation: that the body receive the report"
@@ -30,9 +45,12 @@ if (isMainThread) {
   }
   const text = rows.join("\n"); rows.length = 0;
   const v = classificationView(text);
+  /** @type {string} */
   const view = v.view;
+  /** @type {{[key: string]: ViewMeasure}} */
   const out = {};
   for (const t of DOCTYPES) {
+    /** @type {ViewCtx} */
     const ctx = { text: view, view: HELD, locate: () => null, alsoSatisfies: () => [], window: { from: 0, to: view.length, of: v.of },
                   work: { chars: 0, limit: 4 * view.length } };
     global.gc(); global.gc();
@@ -40,5 +58,6 @@ if (isMainThread) {
     const r = t.detect(ctx);
     out[t.key] = { leftMB: Math.max(0, used() - base) / MB, match: !!(r && r.match), confidence: r && r.confidence, work: ctx.work.chars };
   }
+  if (!parentPort) throw new Error("no parent port in the worker");
   parentPort.postMessage({ chars: view.length, of: v.of, types: out });
 }
