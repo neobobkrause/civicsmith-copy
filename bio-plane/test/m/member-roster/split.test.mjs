@@ -9,22 +9,32 @@ import { world, sqlOver, snapshot } from "./fixture.mjs";
 import { Members, membersOf, membersOps, viewerMember, carriedProject, baseViewer }
   from "../../../src/member-roster/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { Sql, MemberState, NotAnAdmin, RemovalOpen } from "../../../src/member-roster/index.mjs" */
+
+/* adminRemovalsOpen as an administrator is answered: the refusal it would otherwise be fails the test, naming its reason. */
+/** @param {NotAnAdmin | {ok: true, removals: RemovalOpen[]}} r @returns {RemovalOpen[]} */
+const removalsOf = (r) => {
+  if (!r.ok) return assert.fail(`an administrator reads the removals, not ${r.reason}`);
+  return r.removals;
+};
 
 /* ---------------------------------------------------------------- R71 ---------------------------------------------- */
 
 test("R71 memberList is given the projects of a member: a stand-in projectsOf answers its list on each row of an administrator's roster, the founder's included; none given, or a non-list, every projects is []", async () => {
   const w = await world().group("ann");
+  /** @type {[unknown, unknown][]} */
   const calls = [];
-  const projectsOf = (memberId, viewer) => { calls.push([memberId, viewer]); return [{ project: `P-${memberId}`, state: "joined", owner: true }]; };
+  const projectsOf = (/** @type {unknown} */ memberId, /** @type {unknown} */ viewer) => { calls.push([memberId, viewer]); return [{ project: `P-${memberId}`, state: "joined", owner: true }]; };
   const rows = w.m.memberList({ administer: true, viewer: "member:second", projectsOf }).members;
   assert.deepEqual(rows.map((r) => r.member_id), ["admin", "ann", "second"]);
   for (const r of rows) assert.deepEqual(r.projects, [{ project: `P-${r.member_id}`, state: "joined", owner: true }], r.member_id);
   assert.deepEqual(calls.map(([id]) => id).sort(), ["admin", "ann", "second"], "one call per row");
   assert.ok(calls.every(([, v]) => v === "member:second"), "the viewer the caller stamped is handed on");
-  assert.equal(rows[0].founder, true);
+  assert.equal(rows[0]?.founder, true);
   /* the answers keep the order the function gave */
-  const two = w.m.memberList({ administer: "1", projectsOf: () => [{ project: "B" }, { project: "A" }] }).members[1].projects;
-  assert.deepEqual(two.map((p) => p.project), ["B", "A"]);
+  const two = w.m.memberList({ administer: "1", projectsOf: () => [{ project: "B" }, { project: "A" }] }).members[1]?.projects;
+  assert.deepEqual(two, [{ project: "B" }, { project: "A" }]);
   /* control: without a function, or with an answer that is no list, or a throw, every row's projects is [] */
   for (const bad of [undefined, null, "list", 7, {}, () => null, () => "x", () => ({ 0: "a", length: 1 }), () => { throw new Error("down"); }]) {
     const out = w.m.memberList({ administer: true, projectsOf: bad }).members;
@@ -44,6 +54,7 @@ test("R71 memberList is given the projects of a member: a stand-in projectsOf an
 /* ---------------------------------------------------------------- R73 ---------------------------------------------- */
 
 test("R73 viewerMember and carriedProject: member:<id>, member:<id>@<project>, member:admin and admin@<project> name the member id and the project; the bare admin and a machine credential name no member", () => {
+  /** @type {[string, string | null, string | null][]} */
   const cases = [["member:ann", "ann", null], ["member:admin", "admin", null], ["member:ann@p1", "ann", "p1"],
                  ["member:admin@p1", "admin", "p1"], ["admin", null, null], ["admin@p1", null, "p1"],
                  ["member:a.b_c:d-e", "a.b_c:d-e", null], [`member:${"x".repeat(128)}`, "x".repeat(128), null],
@@ -77,17 +88,22 @@ test("R73 baseViewer answers the part before the first @ of a carried viewer, an
   assert.equal(baseViewer("member:ann"), "member:ann");
   assert.equal(baseViewer("admin"), "admin");
   const hostile = new Proxy({}, { get() { throw new Error("no"); } });
-  for (const f of [viewerMember, carriedProject, baseViewer]) for (const v of [hostile, Symbol.iterator, 1n, [], () => 1])
-    assert.doesNotThrow(() => f(v), String(f.name));
+  /** @type {[string, (v: unknown, identity?: unknown) => unknown][]} */
+  const readers = [["viewerMember", viewerMember], ["carriedProject", carriedProject], ["baseViewer", baseViewer]];
+  for (const [name, f] of readers) for (const v of [hostile, Symbol.iterator, 1n, [], () => 1])
+    assert.doesNotThrow(() => f(v), name);
 });
 
 /* ---------------------------------------------------------------- R74 ---------------------------------------------- */
 
 test("R74 membersOf answers one instance per storage over ctx.storage.sql only; a store with no bundles table and no project table boots, migrates and answers R9, R13 and R14; control: no statement it runs names bundles or a project_ table", async () => {
   const db = new DatabaseSync(":memory:");
+  /** @type {string[]} */
   const statements = [];
   const inner = sqlOver(db);
+  /** @type {Sql} */
   const sql = { exec(q, ...a) { statements.push(q); return inner.exec(q, ...a); } };
+  /** @type {MemberState} */
   const ctx = { storage: { sql } };
   const m = membersOf(ctx);
   assert.ok(m instanceof Members);
@@ -105,13 +121,13 @@ test("R74 membersOf answers one instance per storage over ctx.storage.sql only; 
   /* the whole surface, once, to show nothing reaches past this module's tables */
   const ops = membersOps(m, new URL("http://x/?by=admin&viewer=member%3Aann&administer=1&limit=5"), { holders: "us", choice: "tell",
     kinds: [], dailyCap: 2, capabilities: ["contribute"], memberId: "ann", label: "CPA", handle: "ann-2", invite: "0".repeat(32) }, {});
-  for (const [name, op] of Object.entries(ops)) { try { await op(); } catch (e) { assert.fail(`${name} threw ${e.message}`); } }
+  for (const [name, op] of Object.entries(ops)) { try { await op(); } catch (e) { assert.fail(`${name} threw ${e instanceof Error ? e.message : String(e)}`); } }
   await m.handleCheck({ viewer: "member:ann", handle: "x-y" });
   m.expertiseHolders("CPA"); m.sessionRights("member:ann"); m.activeAdmins(); m.reservedIdFinding(); m.adminRemovalsOpen({ by: "admin" });
   assert.ok(statements.length > 40);
   for (const q of statements) assert.doesNotMatch(q, /\b(bundles|project_\w+)\b/, q.slice(0, 80));
   /* the module's own tables are the only ones in the store */
-  const tables = inner.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`).map((r) => r.name);
+  const tables = inner.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`).map((r) => String(r.name));
   for (const t of tables) assert.doesNotMatch(t, /^(bundles|project_)/, t);
   /* control: the same store boots a second time unchanged */
   const before = JSON.stringify(inner.exec(`SELECT * FROM members ORDER BY member_id`));
@@ -147,7 +163,7 @@ test("R74 membersOps answers the member ops the module serves, each a function t
 
 test("R67 the read contract: members (member_id, handle, role, status) and admin_votes (kind, target, voter, reason, created) exist with the types the readers use; control: a column it states is not renamed by migrate", () => {
   const w = world();
-  const cols = (t) => Object.fromEntries(w.rows(`PRAGMA table_info(${t})`).map((c) => [c.name, c.type]));
+  const cols = (/** @type {string} */ t) => Object.fromEntries(w.rows(`PRAGMA table_info(${t})`).map((c) => [String(c.name), c.type]));
   const members = cols("members");
   assert.equal(members.member_id, "TEXT");
   assert.equal(members.handle, "TEXT");
@@ -171,11 +187,13 @@ test("R67 the read contract: members (member_id, handle, role, status) and admin
 
 /* ---------------------------------------------------------------- R75 ---------------------------------------------- */
 
+/** @returns {Promise<World>} */
 async function fourAdmins() {
   const w = await world().group();
-  const add = async (id) => {
+  const add = async (/** @type {string} */ id) => {
     const p = await w.m.memberAdd({ memberId: id, cover: `c-${id}`, role: "admin", by: "admin" });
     assert.equal(p.reason, "CONSENSUS_REQUIRED");
+    /** @type {string | null} */
     let invite = null;
     for (const by of w.m.activeAdmins().filter((a) => a !== "admin")) {
       const e = await w.m.adminEndorse({ memberId: id, by });
@@ -187,7 +205,9 @@ async function fourAdmins() {
   await add("third");
   /* R29 orders administrators by when their rows were created, ties by member id: a millisecond apart, so "third" is
      first as created and not by a tie-break on its name. */
-  await new Promise((done) => setTimeout(done, 2));
+  /** @type {Promise<void>} */
+  const apart = new Promise((done) => { setTimeout(done, 2); });
+  await apart;
   await add("fourth");
   assert.deepEqual(w.m.activeAdmins(), ["admin", "second", "third", "fourth"]);
   return w;
@@ -202,26 +222,30 @@ test("R75 adminRemovalsOpen: two of four administrators vote on a third: one ent
   const r = w.m.adminRemovalsOpen({ by: "fourth" });
   assert.equal(snapshot(w), before, "writes nothing");
   assert.equal(r.ok, true);
+  if (!r.ok) return assert.fail("an administrator reads the removals");
   assert.equal(r.removals.length, 1);
   const [e] = r.removals;
+  if (!e) return assert.fail("one entry");
   assert.deepEqual(Object.keys(e).sort(), ["awaiting", "have", "need", "target", "voters"]);
   assert.deepEqual([e.target, e.have, e.need, e.awaiting], ["third", 2, 3, ["fourth"]]);
   assert.deepEqual(e.voters.map((v) => v.voter), ["second", "admin"], "in the order cast");
   for (const v of e.voters) { assert.deepEqual(Object.keys(v).sort(), ["at", "voter"]); assert.match(v.at, /^\d{4}-\d\d-\d\dT/); }
-  assert.ok(e.voters[0].at <= e.voters[1].at);
+  const [v0, v1] = e.voters;
+  if (!v0 || !v1) return assert.fail("two voters");
+  assert.ok(v0.at <= v1.at);
   assert.doesNotMatch(JSON.stringify(r), /secret reason|reason/, "no reason is answered");
   /* the same through the op, by the stamp */
   assert.deepEqual(w.ops("by=second").adminremovalsopen(), r);
   /* a second removal under way is a second entry, in the order of its first vote */
   assert.equal(w.m.adminRemove({ memberId: "fourth", by: "second", reason: "x" }).reason, "VOTES_SHORT");
-  const two = w.m.adminRemovalsOpen({ by: "admin" }).removals;
+  const two = removalsOf(w.m.adminRemovalsOpen({ by: "admin" }));
   assert.deepEqual(two.map((x) => x.target), ["third", "fourth"]);
-  assert.deepEqual(two[1].awaiting, ["admin", "third"], "R29's order, the target and the voter left out");
+  assert.deepEqual(two[1]?.awaiting, ["admin", "third"], "R29's order, the target and the voter left out");
   /* the vote that carries removes the entry (R5) */
   assert.equal(w.m.adminRemove({ memberId: "third", by: "fourth", reason: "z" }).ok, true);
-  assert.deepEqual(w.m.adminRemovalsOpen({ by: "admin" }).removals.map((x) => x.target), ["fourth"]);
+  assert.deepEqual(removalsOf(w.m.adminRemovalsOpen({ by: "admin" })).map((x) => x.target), ["fourth"]);
   /* and the numbers follow the administrators who remain: three now, so two are needed */
-  assert.deepEqual([two[1].need, w.m.adminRemovalsOpen({ by: "admin" }).removals[0].need], [3, 2]);
+  assert.deepEqual([two[1]?.need, removalsOf(w.m.adminRemovalsOpen({ by: "admin" }))[0]?.need], [3, 2]);
 });
 
 test("R75 controls: a caller who is not an administrator, a machine credential included, is refused NOT_AN_ADMIN and learns of no removal; a reactivated or resigned target, and votes of a former administrator, are not entries", async () => {
@@ -231,22 +255,27 @@ test("R75 controls: a caller who is not an administrator, a machine credential i
   const snap = snapshot(w);
   for (const by of ["ann", "ghost", null, undefined, "", `${MACHINE_CLASS_PREFIX}admin`, "member:second", 7, {}]) {
     const r = w.m.adminRemovalsOpen({ by });
+    if (r.ok) return assert.fail(`${String(by)} is refused`);
     assert.deepEqual([r.ok, r.reason, r.code, r.check], [false, "NOT_AN_ADMIN", "NOT_AN_ADMIN", "C-96.1"], String(by));
     assert.equal("removals" in r, false, "no removal is learnt");
     assert.doesNotMatch(JSON.stringify(r), /third/);
   }
-  assert.deepEqual(w.m.adminRemovalsOpen(undefined).reason, "NOT_AN_ADMIN");
-  assert.deepEqual(w.m.adminRemovalsOpen(null).reason, "NOT_AN_ADMIN");
+  for (const none of [undefined, null]) {
+    const r = w.m.adminRemovalsOpen(none);
+    if (r.ok) return assert.fail(`${String(none)} is refused`);
+    assert.deepEqual(r.reason, "NOT_AN_ADMIN");
+  }
   assert.equal(snapshot(w), snap);
   /* the founder is an administrator (claimed) and reads it */
-  assert.equal(w.m.adminRemovalsOpen({ by: "admin" }).removals.length, 1);
+  assert.equal(removalsOf(w.m.adminRemovalsOpen({ by: "admin" })).length, 1);
   /* a target who resigned (an ordinary member now) is no administrator under removal */
   assert.equal(w.m.adminResign({ by: "third" }).ok, true);
-  assert.deepEqual(w.m.adminRemovalsOpen({ by: "admin" }).removals, []);
+  assert.deepEqual(removalsOf(w.m.adminRemovalsOpen({ by: "admin" })), []);
   /* a vote cast by an administrator who has since left is not counted among the voters */
   w.m.adminRemove({ memberId: "fourth", by: "second", reason: "r" });
   assert.equal(w.m.adminResign({ by: "second" }).ok, true);
-  const e = w.m.adminRemovalsOpen({ by: "admin" }).removals[0];
+  const [e] = removalsOf(w.m.adminRemovalsOpen({ by: "admin" }));
+  if (!e) return assert.fail("the removal of fourth is an entry");
   assert.deepEqual([e.target, e.have, e.voters], ["fourth", 0, []]);
   assert.deepEqual(e.awaiting, ["admin"]);
   /* never throws: a store that cannot be read answers no removals */

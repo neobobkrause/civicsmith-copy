@@ -9,15 +9,16 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { Members, MEMBER_EXEMPT_TABLES, MEMBER_DECLARED_TABLES, viewerMember } from "../../../src/member-roster/index.mjs";
 import { MEMBER_ROSTER_ROWS } from "../../../src/member-roster/checks.mjs";
 const { MEMBERSHIP_CHECKS } = MEMBER_ROSTER_ROWS;
+/** @import { World } from "./fixture.mjs" */
 
 const PASSWORD = "cal-passphrase-x";
-const founderRows = (w) => JSON.stringify(w.rows(`SELECT id, handle FROM founder_handle`));
+const founderRows = (/** @type {World} */ w) => JSON.stringify(w.rows(`SELECT id, handle FROM founder_handle`));
 
 /* The founder, `second` (an administrator), ann and bob active, cal invited. */
+/** @returns {Promise<World & {inv: unknown}>} */
 async function group() {
   const w = await world().group("ann", "bob");
-  w.inv = (await w.m.memberAdd({ memberId: "cal", cover: "cover of cal", by: "admin" })).invite;
-  return w;
+  return Object.assign(w, { inv: (await w.m.memberAdd({ memberId: "cal", cover: "cover of cal", by: "admin" })).invite });
 }
 
 test("R59 founderHandleSet by the founder holds the handle: founderHandle() answers it, sessionRights(admin).handle names it, handleCheck answers it taken; control: none is held before", async () => {
@@ -35,6 +36,7 @@ test("R59 founderHandleSet by the founder holds the handle: founderHandle() answ
   assert.deepEqual(rights.capabilities, ["contribute", "publish", "create_projects"], "R92's other fields are unchanged");
   /* R123: taken, by invitation and by an active member, with a suggestion that is itself free */
   const byInvite = await w.m.handleCheck({ invite: w.inv, handle: "steward" });
+  if (!byInvite.ok) return assert.fail("the check answers, not a refusal");
   assert.deepEqual([byInvite.ok, byInvite.state, byInvite.suggestion, byInvite.words.key], [true, "taken", "steward-2", "handle.taken"]);
   const byMember = await w.m.handleCheck({ viewer: V("ann"), handle: "steward" });
   assert.deepEqual([byMember.state, byMember.suggestion], ["taken", "steward-2"]);
@@ -59,7 +61,7 @@ test("R59 R13 enroll with the founder's handle is refused HANDLE_TAKEN and write
   assert.deepEqual(await w.m.enroll({ invite: w.inv, handle: "  steward ", password: PASSWORD }),
     { ok: false, reason: "HANDLE_TAKEN", handle: "steward" }, "trimmed, then taken");
   assert.equal(snapshot(w), before, "nothing written");
-  assert.equal(w.m.memberFacts("cal").status, "invited");
+  assert.equal(w.m.memberFacts("cal")?.status, "invited");
   assert.deepEqual(await w.m.enroll({ invite: w.inv, handle: "stewards", password: PASSWORD }),
     { ok: true, memberId: "cal", handle: "stewards" });
 });
@@ -97,6 +99,7 @@ test("R59 R53 a second set is refused HANDLE_FIXED, the first handle kept, whate
     const r = w.m.founderHandleSet({ handle, by: "admin" });
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, "HANDLE_FIXED", "HANDLE_FIXED", "C-96.52", fixed.translation],
       String(handle));
+    if (typeof r.detail !== "string") return assert.fail("the refusal carries its detail");
     assert.match(r.detail, /never changed[\s\S]*Nothing was written\.$/);
   }
   assert.equal(snapshot(w), before, "nothing written");
@@ -164,7 +167,7 @@ test("R59 the founder's member id stays admin everywhere: R23, R29 and R31 are u
   assert.equal(w.m.memberByHandle("steward"), null, "R48: a handle in `members` only");
   /* R62: the roster lists the founder, first, as `admin` in member_id only; her handle is the one she holds */
   const listed = w.m.memberList({ administer: true }).members;
-  assert.deepEqual([listed[0].member_id, listed[0].handle, listed[0].founder], ["admin", "steward", true]);
+  assert.deepEqual([listed[0]?.member_id, listed[0]?.handle, listed[0]?.founder], ["admin", "steward", true]);
   assert.equal(listed.slice(1).some((r) => r.member_id === "admin" || r.handle === "steward" || r.founder === true), false,
     "R14: no member row is hers");
   assert.equal(listed.some((r) => r.handle === "admin"), false, "`admin` is no one's handle");
