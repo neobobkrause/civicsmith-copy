@@ -61,7 +61,7 @@ Rule now: development halts once the conversions-only round is done; until then 
 - 27 Nov 2026: "Instruction: halt development"
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version, drop tranche t3, make the first purpose converting every module, and resume. Skip the store import." (its "resume" lifts the halt)
 - 2 Dec 2026: "Instruction: Halt development after the conversions-only round is done."
-- 2 Dec 2026: "Instruction: do not start the net round" (typed about 13:57 UTC, in the coordinator's session; he typed next: "I meant next round")
+- 2 Dec 2026: "Instruction: do not start the net round" (typed about 13:57 UTC, in the coordinator's session; he typed next: "I meant next round", then: "What I mean is to not start the round after the conversion round.")
 Shown to the owner: not yet.
 
 ## Dropping tranche t1
