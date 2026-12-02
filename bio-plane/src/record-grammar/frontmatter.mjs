@@ -3,19 +3,43 @@
    recovers buried keys by (R10). Moved from the check catalogue at T18 with its comments. */
 
 /**
- * @typedef {{check: string, severity: 'error'|'warn'|'info', message: string, repairable?: boolean, repairs?: string[]}} Finding
+ * A finding. `code` is REC-56's optional discriminator, which the bundle check's findings may carry; no finding of this
+ * parser carries one.
+ * @typedef {{check: string, severity: 'error'|'warn'|'info', message: string, repairable?: boolean, repairs?: string[], code?: string}} Finding
+ */
+
+/**
+ * A value of the restricted grammar, as the parser decodes it: a scalar, an array (of scalars, inline arrays or
+ * objects), or a map.
+ * @typedef {string|number|boolean|null|FrontList|FrontMap} FrontValue
+ */
+/**
+ * An array of the grammar: a block's items or an inline `[a, b]`.
+ * @typedef {FrontValue[]} FrontList
+ */
+/**
+ * A map of the grammar (the front matter itself, a block map, or an array element object): each key an own data
+ * property.
+ * @typedef {{[key: string]: FrontValue}} FrontMap
+ */
+/**
+ * What `parseFrontmatter` answers: the decoded front matter (`null` when the fences are wrong), the findings, and the
+ * body after the closing fence.
+ * @typedef {{data: FrontMap|null, findings: Finding[], body: string}} ParsedFrontmatter
  */
 
 /** Universal core fields (spec 3.1). */
 import { localize } from '../setup-words/index.mjs';
 
+/** @type {string[]} */
 export const CORE_FIELDS = [
   'id', 'object_type', 'schema', 'title', 'current_state', 'prior_state',
   'created', 'last_updated', 'produced_by', 'group', 'references',
   'state_history', 'annotations_open', 'reeval_pending', 'visuals'
 ];
 
-/** Forbidden alias -> canonical (spec 3.3). */
+/** Forbidden alias -> canonical (spec 3.3).
+ * @type {{[alias: string]: string}} */
 export const FORBIDDEN_ALIASES = {
   status: 'current_state', state: 'current_state', pipeline_state: 'current_state',
   verdict: 'current_state', type: 'object_type', updated: 'last_updated', modified: 'last_updated'
@@ -23,6 +47,10 @@ export const FORBIDDEN_ALIASES = {
 
 /** A finding (R11): `repairable` and `repairs` only when a repair is named. The catalogue's own `f` also carries
  *  REC-56's optional `code`; no finding here has one.
+ * @param {string} check
+ * @param {'error'|'warn'|'info'} severity
+ * @param {string} message
+ * @param {string[]} [repairs]
  * @returns {Finding} */
 function f(check, severity, message, repairs) {
   /** @type {Finding} */
@@ -31,10 +59,17 @@ function f(check, severity, message, repairs) {
   return out;
 }
 
+/** @type {(o: object, k: string) => boolean} */
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 /* A key is written as an OWN data property, so `__proto__` in a document is a key like any other and never reaches
    the object's prototype. */
+/** A block's key holds `undefined` until its first child decides it, or the parse's end makes it `[]`. `o` is the
+ *  object the key goes on (a value that is not an object throws, as `Object.defineProperty` does).
+ * @param {FrontValue|undefined} o
+ * @param {string} k
+ * @param {FrontValue|undefined} v
+ * @returns {void} */
 function put(o, k, v) {
   Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true });
 }
@@ -46,6 +81,7 @@ function put(o, k, v) {
 // inline [] arrays; optional '# ' comments after values; double or single quotes.
 // ---------------------------------------------------------------------------
 
+/** @param {string} raw @returns {string} */
 function stripComment(raw) {
   let inS = false, inD = false;
   for (let i = 0; i < raw.length; i++) {
@@ -57,6 +93,7 @@ function stripComment(raw) {
   return raw;
 }
 
+/** @param {string} raw @returns {FrontValue} */
 function parseScalar(raw) {
   let v = stripComment(raw).trim();
   if (v === '') return '';
@@ -78,7 +115,7 @@ function parseScalar(raw) {
 /**
  * Parse bundle.md frontmatter under the restricted grammar.
  * @param {string} text full bundle.md content
- * @returns {{data: Record<string, any>|null, findings: Finding[], body: string}}
+ * @returns {ParsedFrontmatter}
  */
 export function parseFrontmatter(text) {
   if (typeof text !== 'string') throw new TypeError('parseFrontmatter: text must be a string');
@@ -96,10 +133,13 @@ export function parseFrontmatter(text) {
     return { data: null, findings, body: text };
   }
 
-  /** @type {Record<string, any>} */
+  /** @type {FrontMap} */
   const data = {};
+  /** @type {string|null} */
   let topKey = null;          // current open block key ('key:' with no value)
+  /** @type {'map'|'array'|null} */
   let topMode = null;         // 'map' | 'array' | null (undecided)
+  /** @type {FrontMap|null} */
   let curElem = null;         // current array element object
 
   const keyLine = /^([A-Za-z_][A-Za-z0-9_]*):(.*)$/;
@@ -108,13 +148,15 @@ export function parseFrontmatter(text) {
 
   for (let n = 1; n < end; n++) {
     const line = lines[n];
+    if (line === undefined) continue;                   // never: n < end <= lines.length
     const stripped = stripComment(line);
     if (stripped.trim() === '') continue;
 
+    /** @type {RegExpExecArray|null} */
     let m;
     if ((m = keyLine.exec(line))) {                     // column-0 key
-      const key = m[1];
-      const rest = m[2];
+      const key = m[1] ?? '';                           // the groups always match
+      const rest = m[2] ?? '';
       topKey = null; topMode = null; curElem = null;
       if (own(data, key)) {
         findings.push(f('C-2.1', 'error', localize('record-grammar.frontmatter.duplicate_top_level_key_key', 'duplicate top-level key \'{key}\' at line {v1}', { key: String(key), v1: String(n + 1) })));
@@ -125,8 +167,8 @@ export function parseFrontmatter(text) {
         put(data, key, parseScalar(rest));
       }
     } else if ((m = itemLine.exec(line))) {             // '- ' array item
-      const indent = m[1].length;
-      const rest = m[2];
+      const indent = (m[1] ?? '').length;               // the groups always match
+      const rest = m[2] ?? '';
       if (!topKey) {
         findings.push(f('C-2.1', 'error', localize('record-grammar.frontmatter.array_item_outside_any_block', 'array item outside any block at line {v1}', { v1: String(n + 1) })));
         continue;
@@ -135,17 +177,17 @@ export function parseFrontmatter(text) {
       if (topMode === null) { topMode = 'array'; put(data, topKey, []); }
       if (topMode !== 'array') { findings.push(f('C-2.1', 'error', localize('record-grammar.frontmatter.array_item_inside_a_map', 'array item inside a map block \'{topKey}\' at line {v1}', { topKey: String(topKey), v1: String(n + 1) }))); continue; }
       const km = /^([A-Za-z_][A-Za-z0-9_]*):(.*)$/.exec(rest);
-      if (km && stripComment(km[2]).trim() !== '') {    // object element: '- key: value'
-        curElem = {}; put(curElem, km[1], parseScalar(km[2]));
-        data[topKey].push(curElem);
+      if (km && stripComment(km[2] ?? '').trim() !== '') { // object element: '- key: value'
+        curElem = {}; put(curElem, km[1] ?? '', parseScalar(km[2] ?? ''));
+        /** @type {FrontList} the block's array, as this parser put it */ (data[topKey]).push(curElem);
       } else {                                          // scalar element
         curElem = null;
-        data[topKey].push(parseScalar(rest));
+        /** @type {FrontList} the block's array, as this parser put it */ (data[topKey]).push(parseScalar(rest));
       }
     } else if ((m = indKeyLine.exec(line))) {           // indented key
-      const indent = m[1].length;
-      const key = m[2];
-      const rest = m[3];
+      const indent = (m[1] ?? '').length;               // the groups always match
+      const key = m[2] ?? '';
+      const rest = m[3] ?? '';
       const isCore = CORE_FIELDS.includes(key) || own(FORBIDDEN_ALIASES, key);
       if (topKey && topMode === null && indent === 2) { // first child decides: map
         topMode = 'map'; put(data, topKey, {});

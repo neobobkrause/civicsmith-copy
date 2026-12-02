@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { get, validate, combine, FORUM_KINDS, RECORDS_HELP_CITATIONS } from "../index.mjs";
+import { loose } from "./helpers.mjs";
 
 const FIRST = "oakland-alameda";
 const dated = (b) => String(b).split(/, |; /).every((x) => /^\d{4}-\d{2}-\d{2}( \S+)?$/.test(x));
@@ -58,7 +59,7 @@ test("R93 the first profile carries a records_help block read from the statute, 
   assert.match(h.portal.url, /^https:\/\/oaklandca\.nextrequest\.com\/?$/);
   assert.equal(h.faster.citation, "Oakland Mun. Code § 2.20.230(A)");
   assert.ok(validate(get(FIRST)).ok);
-  const broken = structuredClone(get(FIRST)); delete broken.records_help.days;
+  const broken = loose(structuredClone(get(FIRST))); delete broken.records_help.days;
   assert.ok(validate(broken).errors.some((e) => e.path === "records_help.days"));
 });
 

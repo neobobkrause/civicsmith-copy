@@ -10,6 +10,22 @@
 
 import { word } from '../setup-words/index.mjs';
 
+/**
+ * One shared act row.
+ * @typedef {Object} SharedActCheck
+ * @property {string} check the catalogue number
+ * @property {string} where every site that answers with the row
+ * @property {string} translation the row's words
+ */
+/**
+ * The shared act rows, by code.
+ * @typedef {Object} SharedActChecks
+ * @property {SharedActCheck} NO_BASIS
+ * @property {SharedActCheck} NO_CITATION
+ * @property {SharedActCheck} ACCEPT_MUST_REAUTHOR
+ */
+
+/** @type {Readonly<SharedActChecks>} */
 export const SHARED_ACT_CHECKS = Object.freeze({
   /* ---------------------------------------------------------------------------
      D-484, 2026-09-24 — THE FIRST TWO ROWS THIS FAMILY'S OWN HEADER SAID IT

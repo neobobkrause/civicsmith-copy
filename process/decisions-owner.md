@@ -21,6 +21,8 @@ Rule now: civicsmith moves to the latest Process4 version (the move is ARCH's to
 - 27 Nov 2026: "Instruction: move civicsmith to the latest Process4 version, now" (the thirteenth move)
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version, drop tranche t3, make the first purpose converting every module, and resume. Skip the store import."
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version" (the fifteenth move, onto PROCESS's tool-platform fix; typed about 03:37 UTC, while no job was open)
+- 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version" (the sixteenth move, onto the drop fix and the dashboard step; typed about 13:27 UTC, while no job was open)
+- 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version. Lift the stop only for ARCH to make that move, then stop development again." (the seventeenth move, onto a54a19e; typed about 15:20 UTC, while stopped; the stop was cleared 15:20 UTC, ARCH merged the move only, PR 1879, and the stop was written again 15:26 UTC)
 Shown to the owner: not yet.
 
 ## Slots
@@ -53,13 +55,16 @@ Rule now: a lane is opened for the plane module's scope, for the owner to unders
 Shown to the owner: not yet.
 
 ## Halting development
-Rule now: development halts once the conversions-only round is done; until then work goes on. The coordinator writes the stop record when ARCH reports that round done.
+Rule now: development is stopped now, in the middle of the conversions-only round. The coordinator wrote the stop record (2 Dec 2026, 14:39 UTC) and told ARCH, which stops each job. No next round is started. It is lifted only on the owner's word.
 - 23 Nov 2026: "Instruction: halt civicsmith development"
 - 24 Nov 2026: "Decision: left the half" (the coordinator asked what he meant; the next line is his answer)
 - 24 Nov 2026: "Instruction: lift the halt once ARCH has opened the refactoring tranche with its scope"
 - 27 Nov 2026: "Instruction: halt development"
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version, drop tranche t3, make the first purpose converting every module, and resume. Skip the store import." (its "resume" lifts the halt)
 - 2 Dec 2026: "Instruction: Halt development after the conversions-only round is done."
+- 2 Dec 2026: "Instruction: do not start the net round" (typed about 13:57 UTC, in the coordinator's session; he typed next: "I meant next round", then: "What I mean is to not start the round after the conversion round.")
+- 2 Dec 2026: "Instruction: stop development" (typed about 14:39 UTC, in the coordinator's session)
+- 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version. Lift the stop only for ARCH to make that move, then stop development again." (typed about 15:20 UTC; the stop was lifted 15:20 to 15:26 UTC for the move alone, and stands again)
 Shown to the owner: not yet.
 
 ## Dropping tranche t1
@@ -108,6 +113,11 @@ Rule now: tranche t3 holds module conversions only, no new features. ARCH names 
 Shown to the owner: not yet.
 
 ## Dropping tranche t3, and converting every module
-Rule now: tranche t3 is dropped. The first purpose is converting every module. The store import is skipped. ARCH carries it out.
+Rule now: tranche t3 is dropped. The first purpose is converting every module. ARCH carries it out. (The store import is no longer skipped: see "The development dashboard and the state store".)
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version, drop tranche t3, make the first purpose converting every module, and resume. Skip the store import."
+Shown to the owner: not yet.
+
+## The development dashboard and the state store
+Rule now: the development dashboard for civicsmith is turned on: the state store is set up now, the current state imported into it, and the dashboard kept live. This replaces "Skip the store import" of 2 Dec.
+- 2 Dec 2026: "Instruction: Turn on the development dashboard for civicsmith — set up the state store now, import the current state, and keep the dashboard live."
 Shown to the owner: not yet.

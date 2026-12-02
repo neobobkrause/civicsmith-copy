@@ -7,7 +7,8 @@
     "bio-plane/test/m/civil-time/"
   ],
   "public": [
-    "bio-plane/src/civil-time/index.mjs"
+    "bio-plane/src/civil-time/index.mjs",
+    "bio-plane/src/civil-time/values.mjs"
   ],
   "uses": [
     "record-grammar",

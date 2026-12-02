@@ -4,9 +4,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { get, validate, TEMPLATE_FIELDS, UNITS } from "../index.mjs";
+import { loose } from "./helpers.mjs";
 
 const TEST = "test-port-ellery";
-const profile = () => get(TEST);
+const profile = () => loose(get(TEST));
 const errorAt = (r, code, end) => r.errors.find((e) => e.code === code && e.path.endsWith(end));
 
 test("jurisdictions.index.amount_is_amount_and_units: a venue fact's amount names the units it may use; a well-formed amount is not refused", () => {
