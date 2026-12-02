@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
+/** @import { Participation, RosterNotice } from '../../../src/membership/index.mjs' */
 
 /* ann owns P; bob joined; cal invited; dee outside */
 async function projectWorld() {
@@ -47,10 +48,12 @@ test("R32 projectInvite: NOT_THE_OWNER, NO_SUCH_HANDLE, NOT_ACTIVE, ALREADY_A_PA
 
 test("R33 R116 an invitation tells the one registered listener inside the act, after its writes; request granted only on a count", async () => {
   const w = await projectWorld();
+  /** @type {(RosterNotice & {written: Participation | null})[]} */
   const heard = [];
   /* The listener stands in for project-roster's (its R15): it sees the invitation already written, and answers a count. */
+  /** @type {unknown} */
   let answer = 1;
-  assert.deepEqual(w.m.onProjectInvited("project-roster", (n) => {
+  assert.deepEqual(w.m.onProjectInvited("project-roster", /** @param {RosterNotice} n */ (n) => {
     heard.push({ ...n, written: w.m.participation(n.projectId, n.memberId) });
     if (answer === "throw") throw new Error("listener fails");
     return answer;
@@ -64,7 +67,9 @@ test("R33 R116 an invitation tells the one registered listener inside the act, a
   assert.equal(w.row(`SELECT created FROM project_participants WHERE member_id='dee'`).created, heard[0].at, "the act's time");
   /* Anything but a whole number of at least 1, or a throw: the invitation stands, the key absent. */
   await w.enrol("eve"); await w.enrol("fay"); await w.enrol("gus"); await w.enrol("hal");
-  for (const [who, a] of [["eve", 0], ["fay", "throw"], ["gus", 1.5], ["hal", "2"]]) {
+  /** @type {[string, unknown][]} */
+  const answers = [["eve", 0], ["fay", "throw"], ["gus", 1.5], ["hal", "2"]];
+  for (const [who, a] of answers) {
     answer = a;
     const r = w.m.projectInvite({ projectId: "PROJ-P", handle: who, by: "ann", viewer: V("ann") });
     assert.deepEqual([r.ok, "request" in r], [true, false], `${who}: ${a}`);

@@ -13,6 +13,7 @@ import { Membership, noSuchProject, viewerPredicate, hiddenBundles } from "../..
 const { SIGHT_FULL: FULL, SIGHT_EXISTENCE: EXISTENCE, SIGHT_NONE: NONE } = Membership;
 
 /* actions R52's "may name", composed only of what this module answers (actions' `#mayName` asks the same two reads). */
+/** @param {Membership} m @param {unknown} project @param {unknown} viewer @returns {boolean} */
 const mayName = (m, project, viewer) => {
   const s = m.sight(project, viewer);
   return s === FULL || (s === EXISTENCE && m.visibilityOf(project) === "hidden");

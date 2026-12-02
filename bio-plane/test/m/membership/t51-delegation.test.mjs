@@ -32,6 +32,7 @@ test("R154 over one store a delegate answers what member-roster answers: reads e
   const w = await world().group("ann", "bob");
   const m = w.m, r = w.m.members;
   assert.ok(r instanceof roster.Members);
+  /** @type {[string, unknown[]][]} */
   const reads = [
     ["isAdministrator", ["admin"]], ["isAdministrator", ["ann"]], ["isAdministrator", [null]], ["activeAdmins", []],
     ["memberFacts", ["ann"]], ["memberFacts", ["nobody"]], ["memberStatusSince", ["ann"]], ["memberByHandle", ["bob"]],
@@ -96,6 +97,7 @@ test("R154 the row tables are the union of membership's rows and member-roster's
   for (const code of ["NO_SUCH_PROJECT", "NOT_A_PARTICIPANT", "TARGET_NOT_A_PARTICIPANT", "LAST_COMMITTED_OWNER", "PROJECT_GUARD_UNCHECKED"])
     assert.ok(code in MEMBERSHIP_CHECKS, code);
   /* no code in two of the exported tables */
+  /** @type {Map<string, string>} */
   const seen = new Map();
   for (const [name, table] of Object.entries(membership).filter(([n]) => /_CHECKS$/.test(n)))
     for (const code of Object.keys(table)) { assert.equal(seen.has(code), false, `${code} in ${name} and ${seen.get(code)}`); seen.set(code, name); }
