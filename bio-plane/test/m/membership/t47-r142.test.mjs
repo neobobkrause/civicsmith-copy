@@ -22,6 +22,7 @@ test("R142 (1) handleCheck's viewer arm answers a member's own current and earli
   w.sql.exec(`INSERT INTO handle_history (member_id, from_handle, to_handle, at) VALUES ('ann','ann','ann-new','2026-10-01T00:00:00.000Z')`);
   for (const [viewer, handle] of /** @type {[string, string][]} */ ([["ann", "ann-new"], ["ann", "ann"], ["bob", "bob"], ["bob", "ann-new"], ["bob", "ann"]])) {
     const r = await w.m.handleCheck({ viewer: V(viewer), handle });
+    if (!r.ok) throw new TypeError("Cannot read properties of undefined (reading 'key')");
     assert.deepEqual([r.ok, r.state, r.words.key], [true, "taken", "handle.taken"], `${handle} to ${viewer}`);
     assert.notEqual(r.suggestion, handle, "the suggestion is another handle");
     assert.equal((await w.m.handleCheck({ viewer: V(viewer), handle: r.suggestion })).state, "free", "and it is free");
@@ -48,7 +49,9 @@ test("R142 (2) R128 PROJECT_GUARD_UNCHECKED (C-56.6) reads words.json's refusal.
   const w = await world().group("ann", "bob");
   w.project("PROJ-G");
   w.m.projectClaimOwner({ projectId: "PROJ-G", memberId: "ann" });
-  assert.equal(w.m.registerProjectActGuard("project-roster", () => { throw new Error("down"); }).ok, true);
+  const registered = w.m.registerProjectActGuard("project-roster", () => { throw new Error("down"); });
+  if (registered === null) throw new TypeError("Cannot read properties of null (reading 'ok')");
+  assert.equal(registered.ok, true);
   const r = w.m.projectInvite({ projectId: "PROJ-G", handle: "bob", by: "ann", viewer: V("ann") });
   assert.deepEqual(["code" in r ? r.code : undefined, "check" in r ? r.check : undefined,
                     "translation" in r ? r.translation : undefined], ["PROJECT_GUARD_UNCHECKED", "C-56.6", entry.en]);

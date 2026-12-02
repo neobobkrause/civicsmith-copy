@@ -17,6 +17,11 @@ const requestOf = (r) => ("request" in r ? r.request : undefined);
 const removedOf = (r) => ("removed" in r ? r.removed : undefined);
 /** @param {object} r */
 const commentOf = (r) => ("comment" in r ? r.comment : undefined);
+/* A registration's answer is null only where the test's old read of its reason would have thrown: it throws the same. */
+/** @param {object | null} r */
+const registration = (r) => { if (r === null) throw new TypeError("Cannot read properties of null (reading 'reason')"); return r; };
+/** @param {object} r */
+const moduleOf = (r) => ("module" in r ? r.module : undefined);
 
 /* ann owns P; bob joined; cal invited; dee outside */
 async function projectWorld() {
@@ -97,15 +102,15 @@ test("R33 R116 an invitation tells the one registered listener inside the act, a
   assert.equal(heard.length, before);
   /* One registration, whoever makes it; malformed refused (R81). */
   const again = w.m.onProjectInvited("someone-else", () => 1);
-  assert.deepEqual([again.reason, again.module], ["LISTENER_DECLARED", "project-roster"]);
-  assert.equal(w.m.onProjectInvited("", () => 1).reason, "LISTENER_MALFORMED");
+  assert.deepEqual([reasonOf(registration(again)), moduleOf(registration(again))], ["LISTENER_DECLARED", "project-roster"]);
+  assert.equal(reasonOf(registration(w.m.onProjectInvited("", () => 1))), "LISTENER_MALFORMED");
 });
 
 test("R33 R116 with no listener registered the invitation stands and its answer has no request key", async () => {
   const w = await projectWorld();
   const inv = w.m.projectInvite({ projectId: "PROJ-P", handle: "dee", by: "ann", viewer: V("ann") });
   assert.deepEqual(inv, { ok: true, projectId: "PROJ-P", handle: "dee", state: "invited" });
-  assert.equal(w.m.onProjectInvited("project-roster", "not a function").reason, "LISTENER_MALFORMED");
+  assert.equal(reasonOf(registration(w.m.onProjectInvited("project-roster", "not a function"))), "LISTENER_MALFORMED");
 });
 
 test("R34 projectJoin: NOT_INVITED for a non-participant; joined, idempotent, withdraws a request to leave", async () => {

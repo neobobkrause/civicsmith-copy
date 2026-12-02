@@ -75,8 +75,9 @@ test("R133 the refusals the module-level functions mint carry their one row, che
     noSuchMember("nobody"), notTheOwner("x", "PROJ-2026-1-x"),
     listenerRefusal([], "", () => {}), listenerRefusal([{ module: "m" }], "m", () => {}),
   ];
-  /** @param {{ok: unknown, code: string, check: unknown, translation: unknown}} r */
+  /** @param {{ok: unknown, code: string, check: unknown, translation: unknown} | null} r */
   const carriesItsRow = (r) => {
+    if (r === null) throw new TypeError("Cannot read properties of null (reading 'ok')");
     assert.equal(r.ok, false);
     const row = rows.get(r.code);
     assert.ok(row, `${r.code} has a row`);

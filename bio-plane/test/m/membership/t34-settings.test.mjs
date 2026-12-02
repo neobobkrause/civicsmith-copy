@@ -82,7 +82,9 @@ test("R106 an empty label is EXPERTISE_NO_LABEL; it writes nothing, grants nothi
   const row = MEMBERSHIP_CHECKS.EXPERTISE_NO_LABEL;
   for (const label of [undefined, null, "", "   "]) {
     const r = w.m.checkAddressees({ target: "INFO-1", label });
-    assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, "EXPERTISE_NO_LABEL", "EXPERTISE_NO_LABEL",
+    /* a list has none of a refusal's fields: each reads undefined, as it did on the list itself */
+    const f = Array.isArray(r) ? undefined : r;
+    assert.deepEqual([f?.ok, f?.reason, f?.code, f?.check, f?.translation], [false, "EXPERTISE_NO_LABEL", "EXPERTISE_NO_LABEL",
       row.check, row.translation]);
   }
   const before = snapshot(w);

@@ -5,6 +5,13 @@ import { Membership, viewerPredicate, GATE_MARK } from "../../../src/membership/
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 import { PROJECT_VISIBILITY_CHECKS } from "../../../src/membership/checks.mjs";
 /** @import { SqlBinding, SqlRow, SqlValue, RosterNotice } from "../../../src/membership/index.mjs" */
+/** @param {object} r */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
+/* A registration's answer is null only where the test's old read of its reason would have thrown: it throws the same. */
+/** @param {object | null} r */
+const registration = (r) => { if (r === null) throw new TypeError("Cannot read properties of null (reading 'reason')"); return r; };
+/** @param {object} r */
+const moduleOf = (r) => ("module" in r ? r.module : undefined);
 
 /* H hidden, D discoverable, both owned by ann; bob invited to H; info I */
 async function sightWorld() {
@@ -150,8 +157,8 @@ test("R45 R117 hiding tells the one registered listener after the record and the
   w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "hidden", by: "bob", viewer: V("bob") });
   assert.equal(heard.length, before);
   const again = w.m.onProjectHidden("other", () => 1);
-  assert.deepEqual([again.reason, again.module], ["LISTENER_DECLARED", "project-roster"]);
-  assert.equal(w.m.onProjectHidden("x", 1).reason, "LISTENER_MALFORMED");
+  assert.deepEqual([reasonOf(registration(again)), moduleOf(registration(again))], ["LISTENER_DECLARED", "project-roster"]);
+  assert.equal(reasonOf(registration(w.m.onProjectHidden("x", 1))), "LISTENER_MALFORMED");
 });
 
 test("R47 visibilitySettingRefusal answers the unknown-setting refusal for anything but the two settings", () => {

@@ -160,7 +160,11 @@ test("R88 T41 hiddenBundles is no longer null for the founder's viewer: it names
 
 test("R18 T41 an administrator's roster never lists a hidden project's participants to an administrator not in it; only its owners", async () => {
   const w = await d54World();
-  const projects = /** @param {unknown} viewer @param {unknown} id */ (viewer, id) => w.m.memberList({ administer: true, viewer }).members.find((r) => r.member_id === id).projects;
+  const projects = /** @param {unknown} viewer @param {unknown} id */ (viewer, id) => {
+    const row = w.m.memberList({ administer: true, viewer }).members.find((r) => r.member_id === id);
+    if (row === undefined) throw new TypeError("Cannot read properties of undefined (reading 'projects')");
+    return row.projects;
+  };
   for (const v of ADMINS) {
     assert.deepEqual(projects(v, "ann"), [{ project: "PROJ-D", state: "joined", owner: true },
                                           { project: "PROJ-H", state: null, owner: true, existence: true }], v);
@@ -180,6 +184,7 @@ test("R60 T41 an administrator's sight is never a position, and the acts it hold
   /* the rescue's fact (R75, read by project-roster R5) answers its own conditions at EXISTENCE, never NO_SUCH_PROJECT */
   for (const by of ["second", "admin"]) {
     const r = w.m.rescueRefusal("PROJ-H", by);
+    if (r === null) throw new TypeError("Cannot read properties of null (reading 'reason')");
     assert.deepEqual([r.reason, r.active], ["OWNERS_ARE_ACTIVE", ["ann", "bob"]], by);
   }
   w.sql.exec(`UPDATE members SET status='revoked' WHERE member_id IN ('ann','bob')`);

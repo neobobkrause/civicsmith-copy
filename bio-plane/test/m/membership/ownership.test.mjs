@@ -113,6 +113,7 @@ test("R75 rescueRefusal answers project-roster R5's caller-and-project refusals 
   assert.deepEqual(both("PROJ-P", "second").active, ["ann", "bob"]);
   w.m.memberSet({ memberId: "ann", status: "revoked", by: "admin" });
   const one = both("PROJ-P", "admin");
+  if (one === null) throw new TypeError("Cannot read properties of null (reading 'reason')");
   assert.deepEqual([one.reason, one.active], ["OWNERS_ARE_ACTIVE", ["bob"]]);
   // every owner inactive: null, and the act proceeds
   w.m.memberSet({ memberId: "bob", status: "revoked", by: "admin" });

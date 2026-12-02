@@ -72,7 +72,10 @@ test("R131 join_doors is declared through record-core's declareTable with export
   /* R143 (T48): home_looks, the members' Home marks, is declared apart too, export never (its own test, t48) */
   for (const d of mine.filter((x) => !["join_doors", "home_looks"].includes(x.name))) assert.equal(d.export, "admin-only", d.name);
   const r = w.m.joinDoors({ by: "admin" });
-  assert.deepEqual([r.ok, r.websiteKey.live, r.websiteKey.current.id, r.joinLink.live, r.joinLink.history.length],
+  if (!r.ok) throw new TypeError("Cannot read properties of undefined (reading 'live')");
+  const current = r.websiteKey.current;
+  if (current === null) throw new TypeError("Cannot read properties of null (reading 'id')");
+  assert.deepEqual([r.ok, r.websiteKey.live, current.id, r.joinLink.live, r.joinLink.history.length],
     [true, true, k.keyId, true, 1]);
 });
 
