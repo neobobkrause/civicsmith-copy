@@ -21,18 +21,60 @@ import { fixtureReadings, answerOf } from "./r37-readings.mjs";
 import { parsesOf } from "./r38-readings.mjs";
 import { KINDS } from "./r38-texts.mjs";
 import { CASES } from "./golden-cases.mjs";
+/** @import { ReadingAnswer } from "./r37-readings.mjs" */
+/** @import { ParsesAnswer } from "./r38-readings.mjs" */
+/** @import { DoctypeCtx } from "../index.mjs" */
 
-const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const CHILD = here("./r37-child.mjs");
-const CHILD38 = here("./r38-child.mjs");
+/**
+ * `fixtures/r37-answers.json`: the answers of the eight types on every fixture reading before R37, by the reading's id.
+ * @typedef {Object} R37AnswersFile
+ * @property {string} note
+ * @property {string} taken_at
+ * @property {{[id: string]: ReadingAnswer}} readings
+ */
+/**
+ * `fixtures/r38-answers.json`: the parses of the policy and the regulation type before R38, on every fixture reading by
+ * its id, and on each large text by its kind.
+ * @typedef {Object} R38AnswersFile
+ * @property {string} note
+ * @property {string} taken_at
+ * @property {{[id: string]: ParsesAnswer}} readings
+ * @property {{[kind: string]: string}} large
+ */
+/**
+ * How a child ended: its exit code or the signal that stopped it, and what it printed.
+ * @typedef {Object} ChildRun
+ * @property {number | null} code
+ * @property {string | null} signal
+ * @property {string} out
+ * @property {string} err
+ */
+/**
+ * The line a child's `base` or `readbase` prints: the heap it holds before the work.
+ * @typedef {Object} BaseLine
+ * @property {number} baseMB
+ */
+/**
+ * The line `r37-child.mjs types` prints.
+ * @typedef {Object} TypesLine
+ * @property {boolean} ok
+ */
+/**
+ * The line `r38-child.mjs parse <kind>` prints.
+ * @typedef {Object} ParseLine
+ * @property {boolean} ok
+ * @property {number} chars
+ * @property {string} digest
+ */
+
 const CACHE = process.env.BIO_FIXTURE_CACHE || path.join(os.tmpdir(), "bio-test-fixtures");
-const GOVINFO = (n) => `https://www.govinfo.gov/content/pkg/${n}/pdf/${n}.pdf`;
+const GOVINFO = /** @param {string} n */ (n) => `https://www.govinfo.gov/content/pkg/${n}/pdf/${n}.pdf`;
 const BOUND_MB = 16;
 
 /* ------------------------------------------------------------------ the answers are the tranche tip's */
 
 test("R37 every type's detect, and the registry's verdict with the winner's parse, equal the tranche tip's on every fixture", () => {
-  const gold = JSON.parse(fs.readFileSync(here("./fixtures/r37-answers.json"), "utf8")).readings;
+  const gold = /** @type {R37AnswersFile} */ (JSON.parse(fs.readFileSync(new URL("./fixtures/r37-answers.json", import.meta.url), "utf8"))).readings;
   const readings = fixtureReadings();
   assert.ok(readings.length >= 150);
   for (const r of readings) assert.deepEqual(answerOf(r), gold[r.id], r.id);
@@ -44,7 +86,7 @@ test("R37 every type's detect, and the registry's verdict with the winner's pars
 test("R37 the windows give the answers a pass over the whole flattened text gives, whatever the cuts", () => {
   const words = ["alpha", "WHEREAS", "motion was", "made by", "Aye:", "No :", "x", "  ", "\n", "\t\n ", "NOW,", "THEREFORE", "DOES", "ORDAIN", "42", "_"];
   let seed = 7;
-  const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+  const rnd = /** @param {number} n */ (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
   const re = /\bWHEREAS\b|\bmotion\s+was\s+made\b|\b(Aye|No)\s*:/gi;
   for (let round = 0; round < 60; round++) {
     let text = "";
@@ -60,26 +102,29 @@ test("R37 the windows give the answers a pass over the whole flattened text give
       assert.equal(first ? first.m[0] : null, m ? m[0] : null);
       assert.equal(first ? first.abs : -1, m ? m.index : -1);
       assert.equal(flatPrefix(text, 30), flat.slice(0, 30));
-      const mine = [], ref = allMatches([{ re: new RegExp(re.source, re.flags), tag: 1 }, { re: /\bNOW,\s+THEREFORE\b/gi, tag: 2 }], flat);
+      /** @type {Array<[number, string, number]>} */
+      const mine = [];
+      const ref = allMatches([{ re: new RegExp(re.source, re.flags), tag: 1 }, { re: /\bNOW,\s+THEREFORE\b/gi, tag: 2 }], flat);
       mergedHits(text, [{ re: new RegExp(re.source, re.flags), tag: 1 }, { re: /\bNOW,\s+THEREFORE\b/gi, tag: 2 }],
                  ({ m: hit, tag }, abs) => { mine.push([abs, hit[0], tag]); }, opts);
       assert.deepEqual(mine, ref.map((h) => [h.m.index, h.m[0], h.tag]));
       assert.equal([...flatWindows(text, opts)].map((w) => w.buf.slice(w.from, w.to)).join(""), flat, "the windows' cores are the flatten");
     }
     const lines = text.split(/\r?\n/);
+    /** @type {string[]} */
     const seen = [];
     eachLine(text, (l, at, i) => { seen.push(l); assert.equal(text.slice(at, at + l.length), l); assert.equal(seen.length - 1, i); });
     assert.deepEqual(seen, lines);
     const table = lineTable(text);
     assert.equal(table.length, lines.length);
-    for (let i = 0; i < lines.length; i++) assert.equal(table.get(i), lines[i].trim());
+    for (let i = 0; i < lines.length; i++) assert.equal(table.get(i), (lines[i] ?? "").trim());
   }
 });
 
 /* A document with a long stretch of text before, after or around it is the same document: padded so that every cut
    falls somewhere in the fixture, each type's detect gives its answer, and a parse that reads lines gives its. */
 test("R37 padding a fixture with a long text that says nothing leaves each type's answer as it was, wherever the windows cut it", () => {
-  const filler = (n) => { const l = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod\n"; return l.repeat(Math.ceil(n / l.length)).slice(0, n); };
+  const filler = /** @param {number} n */ (n) => { const l = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod\n"; return l.repeat(Math.ceil(n / l.length)).slice(0, n); };
   const pads = [1, 251, 262_100, 262_143, 524_288 - 37, 900_001];
   const cases = CASES.filter((c) => c.view === "held" || c.view === "pa");
   let checked = 0;
@@ -112,16 +157,26 @@ test("R37 padding a fixture with a long text that says nothing leaves each type'
 
 /* ------------------------------------------------------------------------------------------- memory */
 
-function child(args, nodeArgs = [], file = CHILD) {
+/** A run of the R37 child (`r38` false) or the R38 child (`r38` true).
+ *  @param {string[]} args
+ *  @param {string[]} [nodeArgs]
+ *  @param {boolean} [r38]
+ *  @returns {Promise<ChildRun>} */
+function child(args, nodeArgs = [], r38 = false) {
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, [...nodeArgs, file, ...args], { stdio: ["ignore", "pipe", "pipe"] });
+    const p = r38
+      ? spawn(process.execPath, [...nodeArgs, fileURLToPath(new URL("./r38-child.mjs", import.meta.url)), ...args], { stdio: ["ignore", "pipe", "pipe"] })
+      : spawn(process.execPath, [...nodeArgs, fileURLToPath(new URL("./r37-child.mjs", import.meta.url)), ...args], { stdio: ["ignore", "pipe", "pipe"] });
     let out = "", err = "";
-    p.stdout.on("data", (d) => (out += d));
-    p.stderr.on("data", (d) => (err += d));
-    p.on("close", (code, signal) => resolve({ code, signal, out, err }));
+    p.stdout.on("data", /** @param {Buffer} d */ (d) => (out += d));
+    p.stderr.on("data", /** @param {Buffer} d */ (d) => (err += d));
+    p.on("close", /** @param {number | null} code @param {string | null} signal */ (code, signal) => resolve({ code, signal, out, err }));
   });
 }
-const sha256 = (b) => createHash("sha256").update(b).digest("hex");
+const sha256 = /** @param {Buffer} b */ (b) => createHash("sha256").update(b).digest("hex");
+/** @param {string} name
+ *  @param {string} sha
+ *  @returns {Promise<string>} */
 async function fixture(name, sha) {
   const file = path.join(CACHE, `${name}.pdf`);
   if (fs.existsSync(file) && sha256(fs.readFileSync(file)) === sha) return file;
@@ -136,18 +191,23 @@ async function fixture(name, sha) {
 }
 /* The heap the child holds before the work (what the caller holds), then the work under a cap of that plus the bound:
    a reading that needs more dies, and so does this test. */
-async function capped(baseMode, mode, args = [], file = CHILD) {
-  const idle = await child([baseMode, ...args], ["--expose-gc"], file);
+/** @param {string} baseMode
+ *  @param {string} mode
+ *  @param {string[]} [args]
+ *  @param {boolean} [r38]
+ *  @returns {Promise<ChildRun>} */
+async function capped(baseMode, mode, args = [], r38 = false) {
+  const idle = await child([baseMode, ...args], ["--expose-gc"], r38);
   assert.equal(idle.code, 0, idle.err);
-  const base = JSON.parse(idle.out.trim().split("\n").pop()).baseMB;
+  const base = /** @type {BaseLine} */ (JSON.parse(String(idle.out.trim().split("\n").pop()))).baseMB;
   const cap = Math.ceil(base) + BOUND_MB;
-  return child([mode, ...args], ["--expose-gc", `--max-old-space-size=${cap}`, "--max-semi-space-size=2"], file);
+  return child([mode, ...args], ["--expose-gc", `--max-old-space-size=${cap}`, "--max-semi-space-size=2"], r38);
 }
 
 test("R37 every type's detect, and the parse of those that read lines, over 14 million characters add under 16 MB", async () => {
   const r = await capped("base", "types");
   assert.equal(r.code, 0, `the types needed more than ${BOUND_MB} MB above what the caller holds: ${r.err.slice(-400)}`);
-  assert.equal(JSON.parse(r.out.trim().split("\n").pop()).ok, true);
+  assert.equal(/** @type {TypesLine} */ (JSON.parse(String(r.out.trim().split("\n").pop()))).ok, true);
 });
 
 /* The answers of docprofile's readText over the three govinfo volumes, as the tranche tip gave them. */
@@ -165,15 +225,15 @@ test("R37 readText over the three govinfo volumes, every type registered, answer
     const file = await fixture(f.name, f.sha);
     const r = await child(["answer", file], ["--max-old-space-size=4096"]);
     assert.equal(r.code, 0, r.err.slice(-400));
-    assert.deepEqual(JSON.parse(r.out.trim().split("\n").pop()), f.answer, f.name);
+    assert.deepEqual(JSON.parse(String(r.out.trim().split("\n").pop())), f.answer, f.name);
   }
 });
 
 /* The 16 MB is for the whole reading, docprofile's own work included, so it is asserted once docprofile hands the types
    `ctx.pages` (its R38); until then the types' own part above is what is measured. */
 async function docprofileHandsPages() {
-  let seen = null;
-  const probe = { key: "r37_probe", label: "probe", version: 1, contract: "substance", detect(ctx) { seen = ctx.pages; return { match: false, confidence: "none" }; },
+  let seen = /** @type {unknown} */ (null);
+  const probe = { key: "r37_probe", label: "probe", version: 1, contract: "substance", detect: /** @param {DoctypeCtx & {pages?: unknown}} ctx */ (ctx) => { seen = ctx.pages; return { match: false, confidence: "none" }; },
                   parse: () => ({}), assess: () => ({}) };
   registerDoctype(probe);
   readText({ document: "a\nb", pages: [{ page: 1, text: "a" }, { page: 2, text: "b" }] });
@@ -183,6 +243,7 @@ async function docprofileHandsPages() {
 test("R37 readText over BUDGET-2024-APP, every type registered, adds under 16 MB (once docprofile R38 hands the types ctx.pages)", async (t) => {
   if (!(await docprofileHandsPages())) { t.skip("docprofile R38 is not merged here: readText still makes its own whole-text copies"); return; }
   const real = REAL[2];
+  if (!real) assert.fail("the third volume is BUDGET-2024-APP");
   const file = await fixture(real.name, real.sha);
   const json = path.join(CACHE, `${real.name}.reading.json`);
   if (!fs.existsSync(json)) {
@@ -192,13 +253,19 @@ test("R37 readText over BUDGET-2024-APP, every type registered, adds under 16 MB
   }
   const r = await capped("readbase", "read", [json]);
   assert.equal(r.code, 0, `the reading needed more than ${BOUND_MB} MB above what the caller holds: ${r.err.slice(-400)}`);
-  assert.deepEqual(JSON.parse(r.out.trim().split("\n").pop()), real.answer);
+  assert.deepEqual(JSON.parse(String(r.out.trim().split("\n").pop())), real.answer);
 });
 
 /* ----------------------------------------------------------------------------------------------------------- R38 */
 
+/** `fixtures/r38-answers.json`, read and decoded.
+ *  @returns {R38AnswersFile} */
+function r38Answers() {
+  return /** @type {R38AnswersFile} */ (JSON.parse(fs.readFileSync(new URL("./fixtures/r38-answers.json", import.meta.url), "utf8")));
+}
+
 test("R38 the policy and the regulation type parse every fixture reading as they parsed it before their lines were held as offsets", () => {
-  const gold = JSON.parse(fs.readFileSync(here("./fixtures/r38-answers.json"), "utf8")).readings;
+  const gold = r38Answers().readings;
   const readings = fixtureReadings();
   assert.ok(readings.length >= 150);
   for (const r of readings) assert.deepEqual(parsesOf(r), gold[r.id], r.id);
@@ -210,7 +277,7 @@ test("R38 the policy and the regulation type parse every fixture reading as they
 test("R38 a text's lines held as offsets are the lines split gives, and a digest read in pieces is the whole slice's", () => {
   const words = ["alpha", " ", "  ", "\n", "\r\n", "\n\n", "\t", "x", "\u{1F600}", "\u00e9", "\u00a0", "\ud800", "\udc00", "lorem ipsum"];
   let seed = 11;
-  const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+  const rnd = /** @param {number} n */ (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
   for (let round = 0; round < 300; round++) {
     let text = "";
     for (let i = 0, n = rnd(60); i < n; i++) text += words[rnd(words.length)];
@@ -219,9 +286,10 @@ test("R38 a text's lines held as offsets are the lines split gives, and a digest
     assert.equal(idx.length, lines.length);
     let at = 0;
     for (let i = 0; i < lines.length; i++) {
-      assert.deepEqual(idx.at(i), { start: at, end: at + lines[i].length, text: lines[i] });
-      for (let o = at; o <= at + lines[i].length; o++) assert.equal(idx.lineOf(o), i, `${JSON.stringify(text)} @${o}`);
-      at += lines[i].length + 1;
+      const line = lines[i] ?? "";
+      assert.deepEqual(idx.at(i), { start: at, end: at + line.length, text: line });
+      for (let o = at; o <= at + line.length; o++) assert.equal(idx.lineOf(o), i, `${JSON.stringify(text)} @${o}`);
+      at += line.length + 1;
     }
     assert.equal(idx.lineOf(text.length + 1), -1);
     const a = rnd(text.length + 1), b = a + rnd(text.length - a + 1);
@@ -240,10 +308,10 @@ test("R38 a text's lines held as offsets are the lines split gives, and a digest
    (fixtures/r38-answers.json). */
 for (const kind of KINDS) {
   test(`R38 the parse of a ${kind} text of 13.6 million characters recognised as ${kind === "policy" ? "a policy" : "a regulation"} adds under 16 MB, and its answer is unchanged`, async () => {
-    const gold = JSON.parse(fs.readFileSync(here("./fixtures/r38-answers.json"), "utf8")).large[kind];
-    const r = await capped("base", "parse", [kind], CHILD38);
+    const gold = r38Answers().large[kind];
+    const r = await capped("base", "parse", [kind], true);
     assert.equal(r.code, 0, `the parse needed more than ${BOUND_MB} MB above what the caller holds: ${r.err.slice(-400)}`);
-    const got = JSON.parse(r.out.trim().split("\n").pop());
+    const got = /** @type {ParseLine} */ (JSON.parse(String(r.out.trim().split("\n").pop())));
     assert.equal(got.ok, true);
     assert.ok(got.chars >= 13_600_000);
     assert.equal(got.digest, gold);

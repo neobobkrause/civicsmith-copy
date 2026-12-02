@@ -12,17 +12,26 @@ import { vendorNet, vendorSockets, specs } from './vendors.mjs';
 import { localize } from '../../bio-plane/src/setup-words/index.mjs';
 import { NO_SAFE_VIEW } from '../src/providers/routes.mjs';
 
+/** @typedef {string | number | boolean | null | JsonArray | JsonObject} Json a value of an answer's JSON */
+/** @typedef {{ [key: string]: Json }} JsonObject an object of an answer's JSON */
+/** @typedef {Json[]} JsonArray a list of an answer's JSON */
+/** @typedef {{ headers: { values: () => Iterable<string, undefined, undefined> }, json: () => Promise<unknown> }} ServedAnswer an answer of this member, as far as this test reads it */
+/** @import { OutgoingRequest } from '../src/store.mjs' */
+/** @typedef {{ detail: string }} ProbeAnswer the test probe's answer, as far as this test reads it (this module's own answer) */
+/** @typedef {{ bounds: { LOG_COUNT_KINDS: string[] } }} VersionAnswer GET /version, as far as this test reads it (this module's own answer) */
+
 // The three refused terms, in any case, spaced or hyphenated, singular or plural. An underscore joins an interface
 // key (`safe_copies`), which is not a word a member reads.
 const REFUSED = /\bsafe[- ]cop(?:y|ies)\b|\bsafe[- ]view[- ]makers?\b/i;
 
-/** Every text value in an answer, at any depth (keys are field names, interface). */
+/** Every text value in an answer, at any depth (keys are field names, interface). @param {Json} v @param {string[]} [out] @returns {string[]} */
 function texts(v, out = []) {
   if (typeof v === 'string') out.push(v);
   else if (Array.isArray(v)) for (const x of v) texts(x, out);
   else if (v && typeof v === 'object') for (const x of Object.values(v)) texts(x, out);
   return out;
 }
+/** @param {string[]} strings @returns {string[]} */
 const refusedIn = (strings) => strings.filter((s) => REFUSED.test(s));
 
 /** A bucket holding a mirror's state and a reputation list's, so /version states each, errors included. */
@@ -38,8 +47,10 @@ function stocked() {
 
 /** What the member serves: GET /providers and /version whole, every route's refusals, every tool's test probe. */
 async function served() {
+  /** @type {Json[]} */
   const answers = [];
-  const keep = async (r) => { answers.push([...r.headers.values()], await r.json()); };
+  /** @param {ServedAnswer} r */
+  const keep = async (r) => { answers.push([...r.headers.values()], /** @type {Json} this module's own answer */ (await r.json())); };
   const deps = depsWith({ bucket: stocked() });
   await keep(await handle(new Request('https://file-scanner/providers'), deps));
   await keep(await handle(new Request('https://file-scanner/version'), deps));
@@ -81,13 +92,14 @@ test('R32 what a rebuilding tool gives is a "safe view" in the test probe\'s wor
   const net = vendorNet();
   let body = 'rebuilt by halo';
   // The stub's rebuilt file with nothing reported removed, then with no bytes at all.
+  /** @param {OutgoingRequest} req */
   const fetch = async (req) => {
     const r = await net.fetch(req);
     if (new URL(req.url).hostname !== 'halo.example.org' || r.status !== 200) return r;
     return new Response(body, { status: 200, headers: { 'content-type': r.headers.get('content-type'), 'x-sanitisation-items': '[]' } });
   };
   const deps = depsWith({ fetch });
-  const detail = async () => (await (await handle(post('/provider/test', { tool: specs()['glasswall-halo'] }), deps)).json()).detail;
+  const detail = async () => /** @type {ProbeAnswer} this module's own answer */ (await (await handle(post('/provider/test', { tool: specs()['glasswall-halo'] }), deps)).json()).detail;
   assert.equal(await detail(), localize('file-scanner.routes.the_safe_view_reported_nothing', 'the safe view reported nothing removed'));
   body = '';
   assert.equal(await detail(), NO_SAFE_VIEW);
@@ -101,6 +113,6 @@ test('R32 the interface is unchanged: the kind token cdr, LOG_COUNT_KINDS\' safe
   const t = putCapture(bucket, EICAR);
   const r = await handle(post('/provider/cdr', { store: 'bio', target: t, tool: specs().scanii }), depsWith({ bucket }));
   assert.deepEqual(await r.json(), { ok: false, code: 'KIND_NOT_OFFERED', provider_id: 'scanii' });
-  const v = await (await handle(new Request('https://file-scanner/version'), depsWith())).json();
+  const v = /** @type {VersionAnswer} this module's own answer */ (await (await handle(new Request('https://file-scanner/version'), depsWith())).json());
   assert.deepEqual(v.bounds.LOG_COUNT_KINDS, [...LOG_COUNT_KINDS]);
 });

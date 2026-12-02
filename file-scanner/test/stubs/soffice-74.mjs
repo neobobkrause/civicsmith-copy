@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);
 const src = args[args.length - 1];
-/** A ZIP64 end-of-central-directory locator just before the end record. */
+/** A ZIP64 end-of-central-directory locator just before the end record. @param {Buffer} buf @returns {boolean} */
 const zip64 = (buf) => buf.length >= 42 && buf.readUInt32LE(buf.length - 42) === 0x07064b50;
 if (args.includes('--convert-to') && /\.(docx|pptx|odt|odp)$/.test(src) && zip64(readFileSync(src))) {
   console.error('Warning: failed to launch javaldx - java may not function correctly\nError: source file could not be loaded');

@@ -9,7 +9,42 @@
 import { CONFIDENCE, CONTRACT } from "../docprofile/doctypes/index.mjs";
 import { event, worstSignificance, isMeaningful } from "../site-profiles/index.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
+/** @import { Doctype, Entity } from "./index.mjs" */
 
+/**
+ * What the generic type's `detect` answers: never a match (it is the fallback, R1).
+ * @typedef {Object} GenericDetection
+ * @property {boolean} match
+ * @property {string} confidence one of docprofile's `CONFIDENCE` values
+ */
+/**
+ * The facts the generic type reads: none.
+ * @typedef {Object} GenericFacts
+ */
+/**
+ * What the generic type's `parse` reads: no entities and no facts.
+ * @typedef {Object} GenericReading
+ * @property {Entity<GenericFacts>[]} entities
+ * @property {GenericFacts} facts
+ */
+/**
+ * An event of the catalogue (site-profiles' `event`) as the generic type emits it: `substance_changed`.
+ * @typedef {Object} GenericEvent
+ * @property {string} type
+ * @property {string} significance
+ * @property {string} why
+ */
+/**
+ * What the generic type's `assess` answers: one undescribed `substance_changed` event.
+ * @typedef {Object} GenericAssessment
+ * @property {boolean | null} meaningful
+ * @property {string | null} significance
+ * @property {GenericEvent[]} events
+ * @property {null} confirmed
+ * @property {string} why
+ */
+
+/** @type {Doctype<GenericDetection, GenericReading, GenericAssessment>} */
 export default {
   key: "generic", label: localize("doctypes.generic.label", "a document of no recognised type"), version: 1, fallback: true,
   /* Watch its substance: with no reader for its members, the whole document is the
@@ -32,6 +67,7 @@ export default {
      direction, and left undescribed: one `substance_changed` event, so `meaningful` is
      derived from the catalogue here as everywhere else (R14), never asserted. */
   assess() {
+    /** @type {GenericEvent[]} */
     const events = [event("substance_changed", {
       why: localize("doctypes.generic.changed", "the substance of this document changed; what kind of document it is has not been worked out") })];
     return { meaningful: isMeaningful(events), significance: worstSignificance(events), events, confirmed: null,
