@@ -36,7 +36,7 @@ test('R1 the request checks come before any read: store, batch size, bucket', as
   const t = { capture_sha: 'a'.repeat(64), parts: null };
   assert.deepEqual((await call(deps, { store: 'elsewhere', targets: [t] })), { status: 400, body: { ok: false, code: 'NAMESPACE_UNKNOWN' } });
   assert.deepEqual((await call(deps, { targets: [t] })).body.code, 'NAMESPACE_UNKNOWN');
-  for (const targets of [[], 'x', null, Array(SCAN_BATCH_MAX + 1).fill(t)]) {
+  for (const targets of [[], 'x', null, Array.from({ length: SCAN_BATCH_MAX + 1 }, () => t)]) {
     assert.deepEqual(await call(deps, { store: 'bio', targets }), { status: 400, body: { ok: false, code: 'BAD_BATCH' } });
   }
   assert.deepEqual(await call(depsWith({ bucket: null }), { store: 'scratch', targets: [t] }), { status: 503, body: { ok: false, code: 'R2_NOT_CONFIGURED' } });
@@ -51,7 +51,7 @@ test('R1 a malformed target is answered not_scanned BAD_TARGET and the batch goe
     { capture_sha: 'a'.repeat(64), parts: [{ sha256: 'b'.repeat(64), bytes: -1 }] }, 'nope'];
   const { body } = await call(deps, { store: 'bio', targets: [...bad, good] });
   assert.equal(body.ok, true);
-  assert.deepEqual(body.verdicts.slice(0, 4).map((v) => [v.result, v.reason]), Array(4).fill(['not_scanned', 'BAD_TARGET']));
+  assert.deepEqual(body.verdicts.slice(0, 4).map((v) => [v.result, v.reason]), Array.from({ length: 4 }, () => ['not_scanned', 'BAD_TARGET']));
   assert.equal(body.verdicts[4].result, 'clean');
 });
 
@@ -156,7 +156,7 @@ test('R4 only the mirrored set is used: none is SIGNATURES_ABSENT, one past SIGN
   const { bucket, deps, image } = await scanning();
   const t = putCapture(bucket, EICAR);
   let r = await call(deps, { store: 'bio', targets: [t, t] });
-  assert.deepEqual(r.body.verdicts.map((v) => [v.result, v.reason, v.signatures]), Array(2).fill(['not_scanned', 'SIGNATURES_ABSENT', null]));
+  assert.deepEqual(r.body.verdicts.map((v) => [v.result, v.reason, v.signatures]), Array.from({ length: 2 }, () => ['not_scanned', 'SIGNATURES_ABSENT', null]));
   mirrorTestSet(bucket, { published: new Date(NOW - SIGNATURES_MAX_AGE_MS - 1).toISOString(), set: 'rstale' });
   r = await call(deps, { store: 'bio', targets: [t] });
   assert.deepEqual([r.body.verdicts[0].result, r.body.verdicts[0].reason], ['not_scanned', 'SIGNATURES_STALE']);
@@ -190,7 +190,7 @@ test('R17 offline: EICAR found; a clean corpus PDF, a .docm and a ZIP holding EI
   const targets = [EICAR, cleanPdf(), docm(), makeZip([{ name: 'eicar.com', data: EICAR }])].map((b) => putCapture(bucket, b));
   const { body } = await call(deps, { store: 'scratch', targets: targets.map((t) => ({ ...t })) });
   // scratch holds nothing: the same bytes stored under scratch are the test's second store
-  assert.deepEqual(body.verdicts.map((v) => v.reason), Array(4).fill('NOT_FOUND'), 'each store reads only its own captures');
+  assert.deepEqual(body.verdicts.map((v) => v.reason), Array.from({ length: 4 }, () => 'NOT_FOUND'), 'each store reads only its own captures');
   const r = await call(deps, { store: 'bio', targets });
   assert.deepEqual(r.body.verdicts.map((v) => v.result), ['found', 'clean', 'clean', 'found']);
 });

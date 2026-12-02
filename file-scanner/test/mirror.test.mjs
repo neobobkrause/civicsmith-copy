@@ -66,7 +66,7 @@ export function updaterOf(files, { refuse } = {}) {
 /** @returns {ContainerFetch} */
 function verifyingImage() {
   /** @type {Map<string | undefined, string>} */
-  const got = new Map();
+  const got = new Map([]);
   return async (path, init = {}) => {
     const p = path.split('/').filter(Boolean);
     if (p[0] === 'verify' && init.method === 'PUT') { got.set(p[2], new TextDecoder().decode(await new Response(init.body).arrayBuffer())); return json({ ok: true }); }
@@ -242,7 +242,7 @@ test('R34 the image\'s updater runs ClamAV\'s own freshclam for the official hos
 /** @param {RemoteFiles} remote @returns {FreshclamDouble} */
 function freshclamLike(remote) {
   /** @type {Map<string | undefined, Map<string | undefined, Uint8Array>>} */
-  const dirs = new Map();
+  const dirs = new Map([]);
   /** @type {string[]} */
   const whole = [];
   /** @type {string[]} */
@@ -256,13 +256,13 @@ function freshclamLike(remote) {
     const p = path.split('/').filter(Boolean);
     if (p[0] !== 'update') return new Response('{}', { status: 404 });
     if (method === 'PUT' && p.length === 3) {
-      if (!dirs.has(p[1])) dirs.set(p[1], new Map());
+      if (!dirs.has(p[1])) dirs.set(p[1], new Map([]));
       dirs.get(p[1]).set(p[2], new Uint8Array(await new Response(init.body).arrayBuffer()));
       return json({ ok: true });
     }
     if (method === 'POST') {
       /** @type {Map<string | undefined, Uint8Array>} */
-      const dir = dirs.get(p[1]) || new Map();
+      const dir = dirs.get(p[1]) || new Map([]);
       dirs.set(p[1], dir);
       /** @type {string[]} */
       const changed = [];
@@ -277,7 +277,7 @@ function freshclamLike(remote) {
     }
     if (method === 'DELETE') { dirs.delete(p[1]); return json({ ok: true }); }
     /** @type {Uint8Array | undefined} */
-    const f = (dirs.get(p[1]) || new Map()).get(p[2]);
+    const f = (dirs.get(p[1]) || new Map([])).get(p[2]);
     return f ? new Response(f, { status: 200, headers: { 'content-length': String(f.length) } }) : new Response('no', { status: 404 });
   };
   Object.assign(fn, { calls, whole, patched });

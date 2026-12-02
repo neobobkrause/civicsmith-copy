@@ -108,7 +108,7 @@ test('R3 a run past its scan time is unknown LIMIT:ScanTime for every target not
   process.env.SCAN_TIME_MS = '400';
   try {
     const v = await verdicts(deps, bucket, [enc('FAKE:HANG one'), enc('FAKE:HANG two')]);
-    assert.deepEqual(v.map((x) => [x.result, x.detail]), Array(2).fill(['unknown', 'LIMIT:ScanTime']));
+    assert.deepEqual(v.map((x) => [x.result, x.detail]), Array.from({ length: 2 }, () => ['unknown', 'LIMIT:ScanTime']));
   } finally { delete process.env.SCAN_TIME_MS; }
 });
 
