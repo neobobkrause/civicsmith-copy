@@ -10,13 +10,17 @@ import { Members, listenerRefusal, notAnAdmin, noSuchMember } from "../../../src
 import { MEMBER_ROSTER_ROWS } from "../../../src/member-roster/checks.mjs";
 const { MEMBERSHIP_CHECKS, MEMBER_ID_CHECKS, CUSTODIAL_CHECKS } = MEMBER_ROSTER_ROWS;
 import { word, localize, WORD_ROWS } from "../../../src/setup-words/index.mjs";
+/** @import { RefusalRow } from "../../../src/member-roster/checks.mjs" */
 
 /* A key's words as a row carries them: the list's English, placeholders left in place for the screen. A key the list
    lacks fails the test that asked for it, naming the key (setup-words' WORD_ROWS: a row is found or not). */
+/** @param {string} key @returns {string} */
 const raw = (key) => {
   const row = WORD_ROWS.find((r) => r[0] === key);
-  if (!row) throw new assert.AssertionError({ message: `${key} is no row of setup-words' list`, actual: key, operator: "find" });
-  return row[1];
+  if (!row) return assert.fail(`${key} is no row of setup-words' list`);
+  const words = row[1];
+  if (typeof words !== "string") return assert.fail(`${key}'s row holds no words`);
+  return words;
 };
 
 const FORBIDDEN = /\b(cop(y|ies)|instances?|planes?|servers?)\b/i;
@@ -26,8 +30,20 @@ const TABLES = Object.fromEntries(Object.entries(MEMBER_ROSTER_ROWS));
 
 /* The member-facing strings of one answer (R112's list): its row's translation, its detail, message and remedy, and
    R108's statement. Codes, field names and ids are not member-facing. */
-const facing = (r) => ["translation", "detail", "message", "remedy", "courtStatement", "alsoDo", "warning"]
-  .filter((k) => r && typeof r[k] === "string").map((k) => [k, r[k]]);
+/** @typedef {Object<string, unknown>} Answer an answer of this module's, read field by field */
+/** @param {unknown} r @returns {r is Answer} */
+const isAnswer = (r) => typeof r === "object" && r !== null;
+/** @param {unknown} r @returns {[string, string][]} */
+const facing = (r) => {
+  /** @type {[string, string][]} */
+  const out = [];
+  for (const k of ["translation", "detail", "message", "remedy", "courtStatement", "alsoDo", "warning"]) {
+    const v = isAnswer(r) ? r[k] : undefined;
+    if (typeof v === "string") out.push([k, v]);
+  }
+  return out;
+};
+/** @param {unknown} r @param {string} label */
 const clean = (r, label) => {
   for (const [k, s] of facing(r)) assert.doesNotMatch(s, FORBIDDEN, `${label}: ${k} names the group's Civicsmith otherwise`);
 };
@@ -49,8 +65,9 @@ test("R65 R70 the sweep's rows C-55.1 and index.mjs:2323: the reserved id `admin
   const w = await world().group();
   const r = await w.m.memberAdd({ memberId: "admin", cover: "c", by: "admin" });
   assert.deepEqual([r.reason, r.check], ["MEMBER_ID_RESERVED", "C-55.1"]);
+  if (r.ok) return assert.fail("the reserved id is refused");
   assert.equal(r.translation, word("refusal.MEMBER_ID_RESERVED"));
-  assert.match(r.detail, /^'admin' names the founding administrator of your team's Civicsmith/);
+  assert.match(r.detail ?? "", /^'admin' names the founding administrator of your team's Civicsmith/);
 });
 
 test("R65 R70 the sweep's row C-96.11: no holders reads refusal.NO_HOLDERS by key", async () => {
@@ -61,6 +78,7 @@ test("R65 R70 the sweep's row C-96.11: no holders reads refusal.NO_HOLDERS by ke
 });
 
 test("R65 the sweep's row index.mjs:139: the detail of NOT_AN_ADMIN names the act and says who is asking is read from the signed-in session, at every act that refuses it", async () => {
+  /** @param {string} act */
   const sentence = (act) => localize("membership.index.what_is_an_administrators_act", "{what} is an administrator's act (Membership Architecture v2 §4.9), and your team's Civicsmith takes who is asking from the signed-in session rather than from the caller. This caller is not one of the active administrators. Nothing was changed.", { what: act });
   assert.equal(notAnAdmin("ann", "doing the thing").detail, sentence("doing the thing"));
   const w = await world().group("ann");
@@ -74,7 +92,8 @@ test("R65 the sweep's row index.mjs:2246: the founder is not removed, because yo
   const w = await world().group();
   const r = w.m.adminRemove({ memberId: "admin", by: "second", reason: "r" });
   assert.equal(r.reason, "ROOT_OF_TRUST");
-  assert.match(r.detail, /because your team's Civicsmith runs in somebody's hosting account\./);
+  if (r.ok) return assert.fail("the founder is not removed");
+  assert.match(r.detail ?? "", /because your team's Civicsmith runs in somebody's hosting account\./);
 });
 
 test("R65 R43 R70 the court statement is `court.statement`, read by key", async () => {
@@ -101,17 +120,19 @@ test("R65 every row this module holds translates without calling the group's Civ
   assert.deepEqual(Object.keys(TABLES).sort(), ["CUSTODIAL_CHECKS", "MEMBERSHIP_CHECKS", "MEMBER_ID_CHECKS"]);
   assert.equal(n, 36, `every row read (${n})`);
   /* the rows the sweep moved read their keys (R151) */
-  for (const [code, row] of /** @type {[string, *][]} each code and its row */ ([["LISTENER_MALFORMED", MEMBERSHIP_CHECKS.LISTENER_MALFORMED],
-                             ["LISTENER_DECLARED", MEMBERSHIP_CHECKS.LISTENER_DECLARED],
-                             ["MEMBER_ID_RESERVED", MEMBER_ID_CHECKS.MEMBER_ID_RESERVED],
-                             ["NO_HOLDERS", CUSTODIAL_CHECKS.NO_HOLDERS]]))
+  /** @type {[string, Readonly<RefusalRow>][]} each code and its row */
+  const moved = [["LISTENER_MALFORMED", MEMBERSHIP_CHECKS.LISTENER_MALFORMED],
+                 ["LISTENER_DECLARED", MEMBERSHIP_CHECKS.LISTENER_DECLARED],
+                 ["MEMBER_ID_RESERVED", MEMBER_ID_CHECKS.MEMBER_ID_RESERVED],
+                 ["NO_HOLDERS", CUSTODIAL_CHECKS.NO_HOLDERS]];
+  for (const [code, row] of moved)
     assert.equal(row.translation, raw(`refusal.${code}`), row.check);
 });
 
 test("R65 every refusal and answer a battery of this module's acts gives (detail, message, remedy, translation, the statement) is held to the rule", async () => {
   const w = await world().group("ann", "bob", "cal");
   w.m.courtNoticeSet({ choice: "tell", by: "admin" });
-  /** @type {[string, *][]} each act's label and its answer, of whatever kind the act answers */
+  /** @type {[string, unknown][]} each act's label and its answer, of whatever kind the act answers */
   const answers = [
     ["listenerRefusal malformed", listenerRefusal(null, "", 1)],
     ["listenerRefusal declared", listenerRefusal({ module: "a" }, "b", () => {})],
@@ -181,6 +202,7 @@ test("R65 every refusal and answer a battery of this module's acts gives (detail
   let refusals = 0, texts = 0;
   for (const [label, r] of answers) {
     assert.ok(r && typeof r === "object", label);
+    if (!isAnswer(r)) return assert.fail(label);
     if (r.ok === false) refusals++;
     texts += facing(r).length;
     clean(r, label);
