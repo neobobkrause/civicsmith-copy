@@ -254,7 +254,7 @@ heap.push(undefined, null, true, false);
 
 let heap_next = heap.length;
 
-/** @param {unknown} x @returns {boolean} */
+/** @param {unknown} x @returns {x is undefined | null} */
 function isLikeNone(x) {
     return x === undefined || x === null;
 }
@@ -344,7 +344,6 @@ if (!('encodeInto' in cachedTextEncoder)) {
 let WASM_VECTOR_LEN = 0;
 
 let wasmModule, wasmInstance, wasm;
-/** @param {WebAssembly.Instance} instance @param {WebAssembly.Module} module */
 function __wbg_finalize_init(instance, module) {
     wasmInstance = instance;
     wasm = instance.exports;

@@ -102,7 +102,7 @@ const GLUE_TYPES = [
   ["let cachedUint8ArrayMemory0 = null;", "/** @type {Uint8Array | null} */", 1],
   ["function getUint8ArrayMemory0() {", "/** @returns {Uint8Array} */", 1],
   ["function getObject(idx) { return heap[idx]; }", "/** @param {number} idx */", 1],
-  ["function isLikeNone(x) {", "/** @param {unknown} x @returns {boolean} */", 1],
+  ["function isLikeNone(x) {", "/** @param {unknown} x @returns {x is undefined | null} */", 1],
   ["function passArray8ToWasm0(arg, malloc) {",
     "/** @param {Uint8Array} arg @param {(size: number, align: number) => number} malloc @returns {number} */", 1],
   ["function passStringToWasm0(arg, malloc, realloc) {",
@@ -112,7 +112,6 @@ const GLUE_TYPES = [
   ["function decodeText(ptr, len) {", "/** @param {number} ptr @param {number} len @returns {string} */", 1],
   ["cachedTextEncoder.encodeInto = function (arg, view) {",
     "/** @param {string} arg @param {Uint8Array} view @returns {{ read: number, written: number }} */", 1],
-  ["function __wbg_finalize_init(instance, module) {", "/** @param {WebAssembly.Instance} instance @param {WebAssembly.Module} module */", 1],
   ["function expectedResponseType(type) {", "/** @param {string} type @returns {boolean} */", 1],
   ["function initSync(module) {", "/** @returns {{ memory: { buffer: ArrayBuffer } }} the instance's exports */", 1],
 ];
