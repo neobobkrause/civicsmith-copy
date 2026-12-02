@@ -15,12 +15,10 @@ import { world, V } from "./fixture.mjs";
 /** @type {Record<string, string>} */
 const BY_CODE = { reason: "NO_REASON", answer: "PROJECT_REQUEST_UNKNOWN_ANSWER", stake: "STAKE_MALFORMED" };
 /**
- * A value as a member read reads it: a read of null or undefined throws a TypeError, as `null.x` does.
- * @template T
- * @param {T | null | undefined} a
- * @returns {T}
+ * A read of an absent value: a TypeError, as a member read of null or undefined throws (`(x) ?? absent()`).
+ * @returns {never}
  */
-const read = (a) => { if (a === null || a === undefined) throw new TypeError(`Cannot read properties of ${a}`); return a; };
+const absent = () => { throw new TypeError("Cannot read properties of null or undefined"); };
 /**
  * @param {{ok?: unknown, project?: unknown, handle?: unknown, reason?: unknown} | null | undefined} answer
  * @param {string} field
@@ -32,7 +30,7 @@ const namesField = (answer, field) => answer?.ok === false
  * @param {{ok?: unknown, code?: unknown, reason?: unknown} | null | undefined} x
  * @param {{ok?: unknown, code?: unknown, reason?: unknown} | null | undefined} y
  */
-const sameVerdict = (x, y) => x?.ok === y?.ok && (read(x).code ?? read(x).reason) === (read(y).code ?? read(y).reason);
+const sameVerdict = (x, y) => x?.ok === y?.ok && (((x) ?? absent()).code ?? ((x) ?? absent()).reason) === (((y) ?? absent()).code ?? ((y) ?? absent()).reason);
 /* the op as the door runs it: its handler from the ops map, the stamps and the fields all in the query */
 /**
  * @param {{r: ProjectRoster}} w
@@ -83,12 +81,12 @@ test("R41 projectrequest declares its fields: its requires alone raise no refusa
 
 test("R41 projectrequestwithdraw declares its fields: its requires alone raise no refusal naming a declared field, a call without the project is refused naming it, and a field outside accepts is dropped", async () => {
   await hold("projectrequestwithdraw", { stamps: as("cal"), values: { projectId: "PROJ-Q" },
-    prepare: async (w) => { assert.equal(read(w.r.projectRequest({ projectId: "PROJ-Q", by: "cal", viewer: V("cal") })).ok, true); } });
+    prepare: async (w) => { assert.equal(((w.r.projectRequest({ projectId: "PROJ-Q", by: "cal", viewer: V("cal") })) ?? absent()).ok, true); } });
 });
 
 test("R41 projectrequestanswer declares its fields: its requires alone raise no refusal naming a declared field, a call without the project, the handle or the answer is refused naming it, and a field outside accepts is dropped", async () => {
   await hold("projectrequestanswer", { stamps: as("ann"), values: { projectId: "PROJ-Q", handle: "cal", answer: "grant" },
-    prepare: async (w) => { assert.equal(read(w.r.projectRequest({ projectId: "PROJ-Q", by: "cal", viewer: V("cal") })).ok, true); } });
+    prepare: async (w) => { assert.equal(((w.r.projectRequest({ projectId: "PROJ-Q", by: "cal", viewer: V("cal") })) ?? absent()).ok, true); } });
 });
 
 test("R41 projectstakeset declares its fields: its requires alone raise no refusal naming a declared field, a call without the project or the stake is refused naming it, and a field outside accepts is dropped", async () => {

@@ -35,12 +35,10 @@ const rem = (w, handle, by, reason = "because") => w.r.projectOwnerRemove({ proj
  */
 const changesOf = (a) => a.changes;
 /**
- * A value as a member read reads it: a read of null or undefined throws a TypeError, as `null.x` does.
- * @template T
- * @param {T | null | undefined} a
- * @returns {T}
+ * A read of an absent value: a TypeError, as a member read of null or undefined throws (`(x) ?? absent()`).
+ * @returns {never}
  */
-const read = (a) => { if (a === null || a === undefined) throw new TypeError(`Cannot read properties of ${a}`); return a; };
+const absent = () => { throw new TypeError("Cannot read properties of null or undefined"); };
 
 /* P (hidden) owned by ann, bob and cal (all joined); dee joined and not an owner; eve invited; zed outside. */
 async function threeOwners() {
@@ -58,16 +56,16 @@ test("R30 a two-of-three change answers one agreed and one awaiting: an addition
   assert.deepEqual(votes(w, V("ann")), { ok: true, projectId: "PROJ-P", changes: [] }, "nothing pending yet");
   assert.equal(add(w, "dee", "ann").reason, "CONSENSUS_REQUIRED");
   const one = changesOf(votes(w, V("bob")));
-  assert.equal(read(one).length, 1);
-  assert.deepEqual([read(read(one)[0]).change, read(read(one)[0]).target, read(read(one)[0]).proposed_by, read(read(one)[0]).agreed, read(read(one)[0]).awaiting],
+  assert.equal(((one) ?? absent()).length, 1);
+  assert.deepEqual([((((one) ?? absent())[0]) ?? absent()).change, ((((one) ?? absent())[0]) ?? absent()).target, ((((one) ?? absent())[0]) ?? absent()).proposed_by, ((((one) ?? absent())[0]) ?? absent()).agreed, ((((one) ?? absent())[0]) ?? absent()).awaiting],
     ["add", "dee", "ann", ["ann"], ["bob", "cal"]]);
-  assert.match(read(read(one)[0]).proposed_at, /^\d{4}-\d\d-\d\dT/);
-  assert.deepEqual(Object.keys(read(read(one)[0])).sort(), ["agreed", "awaiting", "change", "proposed_at", "proposed_by", "target"]);
+  assert.match(((((one) ?? absent())[0]) ?? absent()).proposed_at, /^\d{4}-\d\d-\d\dT/);
+  assert.deepEqual(Object.keys(((((one) ?? absent())[0]) ?? absent())).sort(), ["agreed", "awaiting", "change", "proposed_at", "proposed_by", "target"]);
   /* the same numbers R3 answers */
   assert.equal(add(w, "dee", "bob").reason, "CONSENSUS_REQUIRED");
-  const two = read(changesOf(votes(w, V("bob"))))[0];
-  assert.deepEqual([read(two).agreed, read(two).awaiting], [["ann", "bob"], ["cal"]], "two of three");
-  assert.equal(read(two).proposed_by, "ann", "the first counted vote proposed it");
+  const two = ((changesOf(votes(w, V("bob")))) ?? absent())[0];
+  assert.deepEqual([((two) ?? absent()).agreed, ((two) ?? absent()).awaiting], [["ann", "bob"], ["cal"]], "two of three");
+  assert.equal(((two) ?? absent()).proposed_by, "ann", "the first counted vote proposed it");
   const r3 = add(w, "dee", "bob");
   assert.deepEqual(["have" in r3 ? r3.have : undefined, "awaiting" in r3 ? r3.awaiting : undefined], [["ann", "bob"], ["cal"]], "R3's own count, as read");
   /* carried: no longer pending */
@@ -79,19 +77,19 @@ test("R30 a removal short of its votes: agreed the counted votes, awaiting the o
   const w = await threeOwners();
   assert.equal(rem(w, "cal", "ann").reason, "VOTES_SHORT");
   const c = changesOf(votes(w, V("bob")));
-  assert.deepEqual(read(c).map((x) => [x.change, x.target, x.proposed_by, x.agreed, x.awaiting]), [["remove", "cal", "ann", ["ann"], ["bob"]]],
+  assert.deepEqual(((c) ?? absent()).map((x) => [x.change, x.target, x.proposed_by, x.agreed, x.awaiting]), [["remove", "cal", "ann", ["ann"], ["bob"]]],
     "cal is the target at three owners: she neither votes nor is awaited");
   /* a second pending change beside it, in the order first proposed */
   assert.equal(add(w, "dee", "bob").reason, "CONSENSUS_REQUIRED");
-  assert.deepEqual(read(changesOf(votes(w, V("ann")))).map((x) => [x.change, x.target]), [["remove", "cal"], ["add", "dee"]]);
+  assert.deepEqual(((changesOf(votes(w, V("ann")))) ?? absent()).map((x) => [x.change, x.target]), [["remove", "cal"], ["add", "dee"]]);
   assert.equal(rem(w, "cal", "bob").ok, true, "carried");
-  assert.deepEqual(read(changesOf(votes(w, V("ann")))).map((x) => [x.change, x.target]), [["add", "dee"]]);
+  assert.deepEqual(((changesOf(votes(w, V("ann")))) ?? absent()).map((x) => [x.change, x.target]), [["add", "dee"]]);
   /* at two owners the target votes, so both agree and the target is awaited */
   const v = await world().group("ann", "bob");
   v.owned("PROJ-P", "ann", ["bob"]);
   assert.equal(add(v, "bob", "ann").ok, true);
   assert.equal(rem(v, "bob", "ann").reason, "VOTES_SHORT");
-  assert.deepEqual(read(changesOf(votes(v, V("ann")))).map((x) => [x.change, x.target, x.agreed, x.awaiting]), [["remove", "bob", ["ann"], ["bob"]]]);
+  assert.deepEqual(((changesOf(votes(v, V("ann")))) ?? absent()).map((x) => [x.change, x.target, x.agreed, x.awaiting]), [["remove", "bob", ["ann"], ["bob"]]]);
 });
 
 test("R30 a vote that does not count (a former owner's, a rescue, a carried decision) is no pending change; the founder is named by her handle", async () => {
@@ -107,12 +105,12 @@ test("R30 a vote that does not count (a former owner's, a rescue, a carried deci
               VALUES ('PROJ-P','admin','joined',1,4,'t','t')`);
   assert.ok(w.m.projectOwners("PROJ-P").includes("admin"), "the founder an owner");
   const asked = () => { w.r.projectOwnerAdd({ projectId: "PROJ-P", handle: "dee", by: "ann", viewer: V("ann") });
-                        return read(changesOf(votes(w, V("ann"))))[0]; };
+                        return ((changesOf(votes(w, V("ann")))) ?? absent())[0]; };
   const none = asked();
-  assert.deepEqual([read(none).agreed, read(none).awaiting.includes("admin")], [["ann"], false]);
-  assert.ok(read(none).awaiting.includes(null), "the founder, who holds no handle, awaited as null");
+  assert.deepEqual([((none) ?? absent()).agreed, ((none) ?? absent()).awaiting.includes("admin")], [["ann"], false]);
+  assert.ok(((none) ?? absent()).awaiting.includes(null), "the founder, who holds no handle, awaited as null");
   w.founderHandle("foundress");
-  assert.ok(read(read(changesOf(votes(w, V("ann"))))[0]).awaiting.includes("foundress"));
+  assert.ok(((((changesOf(votes(w, V("ann")))) ?? absent())[0]) ?? absent()).awaiting.includes("foundress"));
   assert.doesNotMatch(JSON.stringify(votes(w, V("ann"))), /"admin"/);
 });
 
@@ -129,9 +127,9 @@ test("R30 control: a viewer at existence only, an outsider, no viewer, a machine
   /* byte for byte: what an id naming nothing answers differs only in the id */
   assert.deepEqual(JSON.parse(JSON.stringify(votes(w, V("zed"))).replace("PROJ-P", "NOPE")), noSuchProject("NOPE"));
   /* FULL sight reads it, an owner or not: a participant who is no owner, an invited member, the discoverable project's administrator */
-  for (const viewer of [V("ann"), V("dee"), V("eve")]) assert.equal(read(changesOf(votes(w, viewer))).length, 1, viewer);
+  for (const viewer of [V("ann"), V("dee"), V("eve")]) assert.equal(((changesOf(votes(w, viewer))) ?? absent()).length, 1, viewer);
   w.m.projectVisibilitySet({ projectId: "PROJ-P", setting: "discoverable", by: "ann", viewer: V("ann") });
-  for (const viewer of [V("second"), "admin"]) assert.equal(read(changesOf(votes(w, viewer))).length, 1, `${viewer} at FULL`);
+  for (const viewer of [V("second"), "admin"]) assert.equal(((changesOf(votes(w, viewer))) ?? absent()).length, 1, `${viewer} at FULL`);
   assert.equal(votes(w, V("zed")).ok, false, "an outsider still sees nothing");
   /* a bundle that is no project */
   w.bundle("INFO-1");
@@ -159,7 +157,7 @@ test("R30 (T50; N1135) changes proposed at one instant are listed in the order p
     const w = await threeOwners();
     w.time.now = Date.parse("2026-03-01T00:00:00.000Z");
     first(w); second(w);
-    return read(changesOf(votes(w, V("ann")))).map((x) => [x.change, x.target, x.proposed_at]);
+    return ((changesOf(votes(w, V("ann")))) ?? absent()).map((x) => [x.change, x.target, x.proposed_at]);
   };
   const at = "2026-03-01T00:00:00.000Z";
   const addThenRemove = await order((w) => add(w, "dee", "ann"), (w) => rem(w, "cal", "ann"));

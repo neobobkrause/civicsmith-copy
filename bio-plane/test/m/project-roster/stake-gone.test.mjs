@@ -19,12 +19,10 @@ import { noSuchProject } from "../../../src/membership/index.mjs";
  */
 const set = (w, by, stake, projectId = "PROJ-P", viewer = V(String(by))) => w.r.projectStakeSet({ projectId, stake, by, viewer });
 /**
- * A value as a member read reads it: a read of null or undefined throws a TypeError, as `null.x` does.
- * @template T
- * @param {T | null | undefined} a
- * @returns {T}
+ * A read of an absent value: a TypeError, as a member read of null or undefined throws (`(x) ?? absent()`).
+ * @returns {never}
  */
-const read = (a) => { if (a === null || a === undefined) throw new TypeError(`Cannot read properties of ${a}`); return a; };
+const absent = () => { throw new TypeError("Cannot read properties of null or undefined"); };
 
 /* P (hidden): ann owns it, bob joined, cal invited only; dee outside. */
 async function stakeWorld() {
@@ -51,7 +49,7 @@ test("R31 a joined participant's set and an administrator's set (at FULL sight) 
   assert.deepEqual(s.history.map((h) => [h.stake, h.set_by]), [["We rent next to the site.", "bob"],
     ["The team's lawyer is a party.", "second"], ["The founder's own.", null], [null, "ann"]], "oldest first; the founder, holding no handle, null");
   w.founderHandle("foundress");
-  assert.equal(read(w.r.projectStake("PROJ-P").history[2]).set_by, "foundress");
+  assert.equal(((w.r.projectStake("PROJ-P").history[2]) ?? absent()).set_by, "foundress");
   assert.doesNotMatch(JSON.stringify(w.r.projectStake("PROJ-P")), /"admin"/);
 });
 
@@ -119,8 +117,8 @@ test("R32 projectStakeHistory: every participant reads the history, as R8 reads 
   set(w, "ann", "ours");
   for (const viewer of [V("ann"), V("bob"), V("cal")]) {
     const h = w.r.projectStakeHistory({ projectId: "PROJ-P", viewer });
-    assert.deepEqual([h.ok, "stake" in h ? h.stake : undefined, read("history" in h ? h.history : undefined).length,
-      read(read("history" in h ? h.history : undefined)[0]).set_by], [true, "ours", 1, "ann"], viewer);
+    assert.deepEqual([h.ok, "stake" in h ? h.stake : undefined, (("history" in h ? h.history : undefined) ?? absent()).length,
+      (((("history" in h ? h.history : undefined) ?? absent())[0]) ?? absent()).set_by], [true, "ours", 1, "ann"], viewer);
   }
   for (const viewer of [V("dee"), V("second"), "admin", "junk", null, undefined])
     assert.deepEqual(w.r.projectStakeHistory({ projectId: "PROJ-P", viewer }), noSuchProject("PROJ-P"), String(viewer));
@@ -209,7 +207,7 @@ test("R31 stakeFault({by, stake, of}) is pure and answers null for a member's st
   }
   /* of: 'action' reads its own word by key, null while the list lacks it, never inline English */
   const a = stakeFault({ by: "bob", stake: "a\nb", of: "action" });
-  assert.equal(read(a).reason, "STAKE_MALFORMED");
-  assert.equal(read(a).translation === null, !hasWord("refusal.STAKE_MALFORMED.action"));
-  assert.equal(read(stakeFault({ by: m, stake: "x", of: "action" })).reason, "MACHINE_CANNOT_SET_STAKE");
+  assert.equal(((a) ?? absent()).reason, "STAKE_MALFORMED");
+  assert.equal(((a) ?? absent()).translation === null, !hasWord("refusal.STAKE_MALFORMED.action"));
+  assert.equal(((stakeFault({ by: m, stake: "x", of: "action" })) ?? absent()).reason, "MACHINE_CANNOT_SET_STAKE");
 });

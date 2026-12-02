@@ -16,12 +16,10 @@ const M = `${MACHINE_CLASS_PREFIX}member`;
  */
 const owners = (a) => Object.fromEntries(a.projects.map((p) => [p.id, p.owner]));
 /**
- * A value as a member read reads it: a read of null or undefined throws a TypeError, as `null.x` does.
- * @template T
- * @param {T | null | undefined} a
- * @returns {T}
+ * A read of an absent value: a TypeError, as a member read of null or undefined throws (`(x) ?? absent()`).
+ * @returns {never}
  */
-const read = (a) => { if (a === null || a === undefined) throw new TypeError(`Cannot read properties of ${a}`); return a; };
+const absent = () => { throw new TypeError("Cannot read properties of null or undefined"); };
 
 /* ann opened A, bob opened B (each later edited by the other); cal opened C (hidden, only cal in it). */
 async function ownerWorld() {
@@ -46,7 +44,7 @@ test("R27 two projects opened by two members each answer their opener, {member, 
     "PROJ-C": { member: "cal", handle: "cal" },
   });
   /* the same owner whichever viewer reads it */
-  assert.deepEqual(owners(w.r.projectList({ viewer: V("ann") })), { "PROJ-A": read(all.projects[0]).owner, "PROJ-B": read(all.projects[1]).owner });
+  assert.deepEqual(owners(w.r.projectList({ viewer: V("ann") })), { "PROJ-A": ((all.projects[0]) ?? absent()).owner, "PROJ-B": ((all.projects[1]) ?? absent()).owner });
   /* the handle is membership's, as it stands: a member's handle changed shows at once */
   w.sql.exec(`UPDATE members SET handle='bobby' WHERE member_id='bob'`);
   assert.deepEqual(owners(w.r.projectList({ viewer: M }))["PROJ-B"], { member: "bob", handle: "bobby" });

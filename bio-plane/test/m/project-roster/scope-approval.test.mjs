@@ -48,12 +48,10 @@ const carries = (r, code) => {
   assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, code, code, row.check, row.translation], code);
 };
 /**
- * A value as a member read reads it: a read of null or undefined throws a TypeError, as `null.x` does.
- * @template T
- * @param {T | null | undefined} a
- * @returns {T}
+ * A read of an absent value: a TypeError, as a member read of null or undefined throws (`(x) ?? absent()`).
+ * @returns {never}
  */
-const read = (a) => { if (a === null || a === undefined) throw new TypeError(`Cannot read properties of ${a}`); return a; };
+const absent = () => { throw new TypeError("Cannot read properties of null or undefined"); };
 
 test("R21 projectScopeSet: after sight, each refusal in order writes nothing, each with its control; a joined participant sets counsel_matter on a hidden project; the latest record is the scope", async () => {
   const w = await scopeWorld();
@@ -87,7 +85,7 @@ test("R21 projectScopeSet: after sight, each refusal in order writes nothing, ea
   assert.deepEqual([ok.ok, "projectId" in ok ? ok.projectId : undefined, "scope" in ok ? ok.scope : undefined,
     "previous" in ok ? ok.previous : undefined, "by" in ok ? ok.by : undefined, ok.reason.length], [true, "PROJ-H", "counsel_matter",
     "none", "bob", 2000]);
-  assert.match(read("at" in ok ? ok.at : undefined), /^\d{4}-\d\d-\d\dT/);
+  assert.match((("at" in ok ? ok.at : undefined) ?? absent()), /^\d{4}-\d\d-\d\dT/);
   assert.deepEqual(w.r.projectScope("PROJ-H"), { scope: "counsel_matter", since: "at" in ok ? ok.at : undefined, by: "bob" });
   carries(set(w, "ann", "counsel_matter"), "PROJECT_SCOPE_UNCHANGED");
   /* discoverable D, hidden again, takes the scope (NEEDS_HIDDEN's control) */
@@ -118,13 +116,13 @@ test("R21 own: set and removed only by an owner who is the project's only partic
   const off = set(w, "dee", "counsel_matter", "PROJ-S", "counsel now");
   assert.deepEqual([off.ok, "previous" in off ? off.previous : undefined], [true, "own"]);
   const roster = w.r.projectParticipants({ projectId: "PROJ-S", by: "dee" });
-  const h = read("scopes" in roster ? roster.scopes : undefined);
+  const h = (("scopes" in roster ? roster.scopes : undefined) ?? absent());
   assert.deepEqual(h.map((x) => [x.scope, x.reason, x.by]), [["own", "my source notes", "dee"], ["counsel_matter", "counsel now", "dee"]]);
   for (const x of h) assert.match(x.at, /^\d{4}-\d\d-\d\dT/);
   set(w, "bob", "counsel_matter");
   for (const reader of ["ann", "bob", "cal"]) {
     const participants = w.r.projectParticipants({ projectId: "PROJ-H", by: reader });
-    assert.deepEqual(read("scopes" in participants ? participants.scopes : undefined).map((x) => [x.scope, x.by]),
+    assert.deepEqual((("scopes" in participants ? participants.scopes : undefined) ?? absent()).map((x) => [x.scope, x.by]),
       [["counsel_matter", "bob"]], reader);
   }
   for (const outsider of ["eve", "second", "admin"])
@@ -263,7 +261,7 @@ test("R24 projectApprovalSet: an owner's act; each refusal in order writes nothi
   assert.deepEqual(need({ tier: null, public: true, kind: "bylaw_complaint" }), { needed: false, matched: [] });
   for (const reader of ["ann", "bob", "cal"]) {
     const roster = w.r.projectParticipants({ projectId: "PROJ-H", by: reader });
-    const h = read("approvals" in roster ? roster.approvals : undefined);
+    const h = (("approvals" in roster ? roster.approvals : undefined) ?? absent());
     assert.deepEqual(h.map((x) => [x.needs, x.reason, x.by]),
       [[[{ kind: "bylaw_complaint" }, { tier: 2 }, { public: true }], "care", "ann"], [[], "back to one", "ann"]], reader);
   }
