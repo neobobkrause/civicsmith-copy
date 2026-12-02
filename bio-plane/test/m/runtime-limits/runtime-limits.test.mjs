@@ -1,15 +1,13 @@
 /* runtime-limits: requirement-named tests at the module's interface
  * (build/requirements/runtime-limits.md). Each test names the requirement id it
  * checks in its title. No network, no store and no real clock is relied on:
- * cpuProbe is driven by an injected `now` or the runner's mock clock, and the tokens are fresh random values. */
+ * cpuProbe is driven by an injected `now`, and the tokens are fresh random values. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import * as cpu from "../../../src/cpu.mjs";
 import * as tokens from "../../../src/tokens.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { Segment } from "../../../src/cpu.mjs" */
-/** @import { Bindings, InstanceStatus } from "../../../src/tokens.mjs" */
 
 const { makeMeter, burn, cpuProbe } = cpu;
 const {
@@ -18,40 +16,27 @@ const {
   INSTANCE_AI_BINDING, CASCADE_UNSET, CASCADE_PUBLISHED, INSTANCE_AI_UNSET, INSTANCE_AI_PUBLISHED,
 } = tokens;
 
-/* a value never published: distinct on every call, and never one of the denylist's */
-let made = 0;
-const fresh = () => "tok-" + String(++made).padStart(48, "0");
-/** @param {string} s */
+const fresh = () => "tok-" + randomBytes(24).toString("hex");
 const nodeHash = (s) => createHash("sha256").update(Buffer.from(s, "utf8")).digest("hex");
 
-/** Runs `fn` with `v` published (its hash on the denylist), then takes it off again.
- *  @template T
- *  @param {string} v
- *  @param {() => Promise<T>} fn
- *  @returns {Promise<T>} */
+/** Runs `fn` with `v` published (its hash on the denylist), then takes it off again. */
 async function published(v, fn) {
   const h = await sha256hex(v);
   PUBLISHED_TOKEN_HASHES.add(h);
   try { return await fn(); } finally { PUBLISHED_TOKEN_HASHES.delete(h); }
 }
 
-/** An env that records every key asked of it (a read, a probe, a descriptor or the list of keys) and answers
- *  nothing, so a test can show that a service asks nothing of the env it is given.
- *  @param {string[]} reads
- *  @returns {Bindings} */
-function watched(reads) {
-  return new Proxy({}, {
-    get(_t, k) { reads.push(String(k)); return undefined; },
-    has(_t, k) { reads.push(String(k)); return false; },
-    getOwnPropertyDescriptor(_t, k) { reads.push(String(k)); return undefined; },
-    ownKeys() { reads.push("<keys>"); return []; },
+/** An env that records every key read from it (and every probe of a key), so a test can show what a service reads. */
+function watched(target, reads) {
+  return new Proxy(target, {
+    get(t, k) { reads.push(String(k)); return t[k]; },
+    has(t, k) { reads.push(String(k)); return k in t; },
+    getOwnPropertyDescriptor(t, k) { reads.push(String(k)); return Object.getOwnPropertyDescriptor(t, k); },
+    ownKeys(t) { reads.push("<keys>"); return Reflect.ownKeys(t); },
   });
 }
-/** An env whose every read and probe throws. */
-const hostile = () => new Proxy({}, { get() { throw new Error("read"); }, has() { throw new Error("has"); } });
 
-/** The one answer the instance level gives (R13), and the env values that must all receive it.
- *  @param {InstanceStatus} st */
+/** The one answer the instance level gives (R13), and the env values that must all receive it. */
 const NO_ACCOUNT = (st) => {
   assert.deepEqual(Object.keys(st).sort(), ["configured", "detail", "level", "reason"]);
   assert.equal(st.level, "instance");
@@ -59,51 +44,38 @@ const NO_ACCOUNT = (st) => {
   assert.equal(st.reason, CASCADE_UNSET);
   assert.equal(typeof st.detail, "string");
 };
-/** @param {string} v @returns {unknown[]} */
 const claudeEnvs = (v) => [undefined, null, {}, 0, "x", [], { INSTANCE_CLAUDE_TOKEN: "" },
   { INSTANCE_CLAUDE_TOKEN: undefined }, { INSTANCE_CLAUDE_TOKEN: 5 }, { INSTANCE_CLAUDE_TOKEN: v },
   { INSTANCE_CLAUDE_TOKEN: "sk-ant-anything" }, { INSTANCE_CLAUDE_TOKEN: " " }, { instance_claude_token: v },
   { INSTANCE_AI_TOKEN: v }, { ANTHROPIC_API_KEY: v, CLAUDE_CODE_OAUTH_TOKEN: v },
   { INSTANCE_CLAUDE_TOKEN: v, INSTANCE_AI_TOKEN: v, DAEMON_TOKEN: v, ADMIN_TOKEN: v }];
 
-/** @typedef {(string | number)[]} Event a step of a probe as the test saw it: ["now", v], ["checkpoint", step, ms], ["resolved", step] */
-/** A `now` that returns the listed values in turn and records each call as an event.
- *  @param {number[]} values
- *  @param {Event[]} events
- *  @returns {() => number} */
+/** A `now` that returns the listed values in turn and records each call as an event. */
 function clock(values, events) {
   let i = 0;
-  return () => { const v = values[Math.min(i, values.length - 1)] ?? 0; i++; events.push(["now", v]); return v; };
+  return () => { const v = values[Math.min(i, values.length - 1)]; i++; events.push(["now", v]); return v; };
 }
-/** Lets every microtask already queued, and those they queue, run; no timer is used. */
-const settle = async () => { for (let i = 0; i < 50; i++) await Promise.resolve(); };
 
 /* ------------------------------------------------------------------ makeMeter */
 
 test("R1: makeMeter returns an object with sync, cpuAwait and report methods", () => {
   const m = makeMeter();
-  assert.equal(typeof m.sync, "function", "sync");
-  assert.equal(typeof m.cpuAwait, "function", "cpuAwait");
-  assert.equal(typeof m.report, "function", "report");
+  for (const k of ["sync", "cpuAwait", "report"]) assert.equal(typeof m[k], "function", k);
   assert.notEqual(makeMeter(), m, "each call makes a new meter");
 });
 
 test("R2: sync and cpuAwait count one call per use under the label, add finite bytes only, count before fn runs, return fn's result", async () => {
   const m = makeMeter();
-  /** @type {Segment | undefined} */
   let seenInside;
   const r1 = m.sync("parse", () => { seenInside = m.report().segments.parse; return 7; }, 10);
   assert.equal(r1, 7);
   assert.deepEqual(seenInside, { calls: 1, bytes: 10 }, "counted before fn ran");
   assert.equal(m.sync("parse", () => "x"), "x");
-  /** @type {unknown[]} */
-  const notCounted = [NaN, Infinity, -Infinity, "5", null, undefined, {}, 5n];
-  for (const b of notCounted) m.sync("parse", () => 0, b);
+  for (const b of [NaN, Infinity, -Infinity, "5", null, undefined, {}, 5n]) m.sync("parse", () => 0, b);
   m.sync("parse", () => 0, -3);
   m.sync("parse", () => 0, 2.5);
   assert.deepEqual(m.report().segments.parse, { calls: 12, bytes: 9.5 });
 
-  /** @type {Segment | undefined} */
   let awaitedInside;
   const r2 = await m.cpuAwait("hash", async () => { awaitedInside = m.report().segments.hash; return "d"; }, 4);
   assert.equal(r2, "d", "cpuAwait awaits fn and returns its value");
@@ -113,11 +85,9 @@ test("R2: sync and cpuAwait count one call per use under the label, add finite b
 
   // A throwing or rejecting fn still leaves its call counted, and its error propagates unchanged.
   const boom = new Error("boom");
-  /** @param {unknown} e */
-  const isBoom = (e) => e === boom;
-  assert.throws(() => m.sync("bad", () => { throw boom; }, 1), isBoom);
-  await assert.rejects(m.cpuAwait("bad", async () => { throw boom; }, 2), isBoom);
-  await assert.rejects(m.cpuAwait("bad", () => Promise.reject(boom)), isBoom);
+  assert.throws(() => m.sync("bad", () => { throw boom; }, 1), (e) => e === boom);
+  await assert.rejects(m.cpuAwait("bad", async () => { throw boom; }, 2), (e) => e === boom);
+  await assert.rejects(m.cpuAwait("bad", () => Promise.reject(boom)), (e) => e === boom);
   assert.deepEqual(m.report().segments.bad, { calls: 3, bytes: 3 });
 });
 
@@ -129,16 +99,15 @@ test("R3: report returns the sums over every label, a copy of the segments, meas
   await m.cpuAwait("c", async () => 0, 7);
   m.sync("__proto__", () => 0, 1); m.sync("constructor", () => 0, 2);
   const r = m.report();
-  const segs = new Map(Object.entries(r.segments));
   assert.deepEqual(Object.keys(r).sort(), ["measured_ms", "note", "segments", "work_bytes", "work_calls"]);
   assert.equal(r.work_calls, 6);
   assert.equal(r.work_bytes, 160);
   assert.deepEqual(Object.keys(r.segments).sort(), ["__proto__", "a", "b", "c", "constructor"].sort());
-  assert.deepEqual(segs.get("a"), { calls: 2, bytes: 150 });
-  assert.deepEqual(segs.get("b"), { calls: 1, bytes: 0 });
-  assert.deepEqual(segs.get("c"), { calls: 1, bytes: 7 });
-  assert.deepEqual(segs.get("__proto__"), { calls: 1, bytes: 1 }, "an own segment, not the report's prototype");
-  assert.deepEqual(segs.get("constructor"), { calls: 1, bytes: 2 });
+  assert.deepEqual(r.segments.a, { calls: 2, bytes: 150 });
+  assert.deepEqual(r.segments.b, { calls: 1, bytes: 0 });
+  assert.deepEqual(r.segments.c, { calls: 1, bytes: 7 });
+  assert.deepEqual(Object.getOwnPropertyDescriptor(r.segments, "__proto__").value, { calls: 1, bytes: 1 });
+  assert.deepEqual(r.segments.constructor, { calls: 1, bytes: 2 });
   assert.equal(r.measured_ms, null);
   assert.equal(typeof r.note, "string");
   assert.match(r.note, /count/i);
@@ -148,9 +117,7 @@ test("R3: report returns the sums over every label, a copy of the segments, meas
   assert.match(r.note, /synchronous/i);
 
   // A copy: the report is a fixed reading, independent of the meter in both directions.
-  const a = r.segments.a;
-  assert.ok(a);
-  a.calls = 999; r.segments.z = { calls: 1, bytes: 1 };
+  r.segments.a.calls = 999; r.segments.z = { calls: 1, bytes: 1 };
   m.sync("a", () => 0, 1);
   assert.deepEqual(r.segments.a, { calls: 999, bytes: 150 }, "a later call does not change an earlier report");
   const r2 = m.report();
@@ -165,16 +132,13 @@ test("R3: report returns the sums over every label, a copy of the segments, meas
 
 test("R4: burn runs the same fixed arithmetic every time and never throws", () => {
   // The loop's own recurrence, x = (x * 1103515245 + 12345) % 2147483647 from x = 1, in IEEE doubles.
-  /** @param {number} n */
   const expect = (n) => { let x = 1; for (let i = 0; i < n; i++) x = (x * 1103515245 + 12345) % 2147483647; return x; };
   for (const n of [0, 1, 2, 3, 10, 1000, 123457]) {
     assert.equal(burn(n), expect(n), `iterations ${n}`);
     assert.equal(burn(n), burn(n), "the same iterations, the same result");
   }
   assert.equal(typeof burn(5), "number");
-  /** @type {unknown[]} */
-  const bads = [-1, NaN, undefined, null, "12", Symbol("s"), {}, { valueOf() { throw new Error("x"); } }, 3n];
-  for (const bad of bads) {
+  for (const bad of [-1, NaN, undefined, null, "12", Symbol("s"), {}, { valueOf() { throw new Error("x"); } }, 3n]) {
     assert.doesNotThrow(() => burn(bad), String(typeof bad));
     assert.equal(typeof burn(bad), "number");
   }
@@ -182,64 +146,56 @@ test("R4: burn runs the same fixed arithmetic every time and never throws", () =
 
 /* ------------------------------------------------------------------ cpuProbe */
 
-test("R5: cpuProbe's defaults are startStep 0, maxStep 40, budgetMs 20,000, now Date.now, iterationsPerStep 2,000,000; checkpoint has none", async (t) => {
+test("R5: cpuProbe's defaults are startStep 0, maxStep 40, budgetMs 20,000, now Date.now, iterationsPerStep 2,000,000; checkpoint has none", async () => {
   // startStep 0 and maxStep 40: a clock that never moves runs steps 1..40 and stops there.
-  /** @type {number[]} */
   const steps = [];
   const r = await cpuProbe({ checkpoint: (s) => { steps.push(s); }, now: () => 0, iterationsPerStep: 1 });
   assert.deepEqual(steps, Array.from({ length: 40 }, (_, i) => i + 1));
   assert.equal(r.completed, 40);
 
   // budgetMs 20,000: 19,999 elapsed goes on, 20,000 stops.
-  /** @type {Event[]} */
   const ev1 = [];
   const b1 = await cpuProbe({ checkpoint: () => {}, now: clock([0, 19_999, 20_000], ev1), iterationsPerStep: 1 });
   assert.deepEqual(b1, { completed: 2, elapsed_ms: 20_000, reason: "BUDGET_REACHED" });
 
-  // now defaults to Date.now, read at call time: under the runner's mock clock, each checkpoint moves it 7,000 ms on.
-  t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
+  // now defaults to Date.now, read at call time.
+  const real = Date.now;
+  const seen = [];
+  let t = 1_000;
+  Date.now = () => { seen.push(t); return (t += 7_000) - 7_000; };
   try {
-    /** @type {number[]} */
-    const seen = [];
-    const d = await cpuProbe({ checkpoint: (_s, ms) => { seen.push(ms); t.mock.timers.tick(7_000); }, iterationsPerStep: 1, maxStep: 10 });
-    assert.deepEqual(d, { completed: 4, elapsed_ms: 21_000, reason: "BUDGET_REACHED" });
-    assert.deepEqual(seen, [0, 7_000, 14_000, 21_000], "Date.now read once at the start and once per step");
-  } finally { t.mock.timers.reset(); }
+    const d = await cpuProbe({ checkpoint: () => {}, iterationsPerStep: 1, maxStep: 10 });
+    assert.deepEqual(d, { completed: 3, elapsed_ms: 21_000, reason: "BUDGET_REACHED" });
+    assert.equal(seen.length, 4, "Date.now read once at the start and once per step");
+  } finally { Date.now = real; }
 
   // checkpoint has no default: leaving it out is refused.
   await assert.rejects(cpuProbe({ now: () => 0 }), TypeError);
 
   // iterationsPerStep 2,000,000: a step's work is observable only as CPU time, so the default
   // step is compared with explicit steps of 1, 2 and 4 million, by process CPU time over 3 steps (median of 3).
-  /** @param {number} [iterationsPerStep] absent is the default @returns {Promise<number>} */
-  const cost = async (iterationsPerStep) => {
-    /** @type {number[]} */
+  const cost = async (opts) => {
     const runs = [];
     for (let k = 0; k < 3; k++) {
       const c0 = process.cpuUsage();
-      if (iterationsPerStep === undefined) await cpuProbe({ checkpoint: () => {}, now: () => 0, maxStep: 3 });
-      else await cpuProbe({ checkpoint: () => {}, now: () => 0, maxStep: 3, iterationsPerStep });
+      await cpuProbe({ checkpoint: () => {}, now: () => 0, maxStep: 3, ...opts });
       const c = process.cpuUsage(c0);
       runs.push(c.user + c.system);
     }
-    return runs.sort((a, b) => a - b)[1] ?? 0;
+    return runs.sort((a, b) => a - b)[1];
   };
-  await cost(); // warm the loop
-  const c1 = await cost(1_000_000), c2 = await cost(2_000_000);
-  const cd = await cost(), c4 = await cost(4_000_000);
-  /** @param {number} a @param {number} b */
+  await cost({}); // warm the loop
+  const [c1, c2, cd, c4] = [await cost({ iterationsPerStep: 1_000_000 }), await cost({ iterationsPerStep: 2_000_000 }),
+    await cost({}), await cost({ iterationsPerStep: 4_000_000 })];
   const d = (a, b) => Math.abs(Math.log(a / b));
   assert.ok(d(cd, c2) < d(cd, c1) && d(cd, c2) < d(cd, c4),
     `default step costs ${cd}µs: nearest 2M (${c2}µs), not 1M (${c1}µs) or 4M (${c4}µs)`);
 });
 
 test("R6: cpuProbe reads now once as t0, then per step burns, measures and awaits checkpoint(step + 1, elapsed) before the next step", async () => {
-  /** @type {Event[]} */
   const events = [];
   const now = clock([100, 101, 103, 106, 110], events);
-  /** @type {(() => void)[]} */
   const gates = [];
-  /** @param {number} s @param {number} e @returns {Promise<void>} */
   const checkpoint = (s, e) => {
     events.push(["checkpoint", s, e]);
     return new Promise((res) => gates.push(() => { events.push(["resolved", s]); res(); }));
@@ -247,10 +203,10 @@ test("R6: cpuProbe reads now once as t0, then per step burns, measures and await
   const p = cpuProbe({ checkpoint, startStep: 5, maxStep: 9, iterationsPerStep: 10, budgetMs: 1e9, now });
   // Each checkpoint is left pending until the test resolves it: no further now() (hence no burn) may happen.
   for (let k = 0; k < 4; k++) {
-    await settle();
+    await new Promise((r) => setTimeout(r, 5));
     assert.equal(gates.length, k + 1, `step ${k + 1} has checkpointed and waits`);
-    assert.deepEqual(events.at(-1)?.[0], "checkpoint", "nothing ran while the checkpoint was pending");
-    gates[k]?.();
+    assert.deepEqual(events.at(-1)[0], "checkpoint", "nothing ran while the checkpoint was pending");
+    gates[k]();
   }
   const r = await p;
   assert.deepEqual(events, [
@@ -264,17 +220,13 @@ test("R6: cpuProbe reads now once as t0, then per step burns, measures and await
 
   // A checkpoint that throws or rejects ends the probe with that error, and no further step runs.
   const boom = new Error("store down");
-  /** @param {unknown} e */
-  const isBoom = (e) => e === boom;
   for (const cp of [() => { throw boom; }, async () => { throw boom; }]) {
-    /** @type {Event[]} */
     const ev = [];
-    await assert.rejects(cpuProbe({ checkpoint: cp, now: clock([0, 1, 2, 3], ev), iterationsPerStep: 1 }), isBoom);
+    await assert.rejects(cpuProbe({ checkpoint: cp, now: clock([0, 1, 2, 3], ev), iterationsPerStep: 1 }), (e) => e === boom);
     assert.equal(ev.length, 2, "t0 and the one step's reading, nothing after");
   }
   // Not callable: refused before the clock is read or any step is burned.
   for (const bad of [undefined, null, 1, "f", {}]) {
-    /** @type {Event[]} */
     const ev = [];
     await assert.rejects(cpuProbe({ checkpoint: bad, now: clock([0], ev) }), TypeError);
     assert.equal(ev.length, 0);
@@ -283,18 +235,13 @@ test("R6: cpuProbe reads now once as t0, then per step burns, measures and await
 });
 
 test("R7: after the first checkpointed step whose elapsed reaches budgetMs, cpuProbe returns BUDGET_REACHED and starts no other step", async () => {
-  /** @type {[number[], number, { completed: number, elapsed_ms: number, reason: string }][]} */
-  const cases = [
+  for (const [readings, budget, expect] of [
     [[0, 5, 10, 15], 10, { completed: 2, elapsed_ms: 10, reason: "BUDGET_REACHED" }],
     [[0, 5, 12], 10, { completed: 2, elapsed_ms: 12, reason: "BUDGET_REACHED" }],
     [[50, 50], 0, { completed: 1, elapsed_ms: 0, reason: "BUDGET_REACHED" }],
     [[0, 30], 10, { completed: 1, elapsed_ms: 30, reason: "BUDGET_REACHED" }],
-  ];
-  for (const [readings, budget, expect] of cases) {
-    /** @type {Event[]} */
-    const ev = [];
-    /** @type {[number, number][]} */
-    const cps = [];
+  ]) {
+    const ev = [], cps = [];
     const r = await cpuProbe({ checkpoint: async (s, e) => { cps.push([s, e]); }, now: clock(readings, ev),
       budgetMs: budget, iterationsPerStep: 1, maxStep: 40 });
     assert.deepEqual(r, expect);
@@ -308,10 +255,7 @@ test("R7: after the first checkpointed step whose elapsed reaches budgetMs, cpuP
 });
 
 test("R8: reaching maxStep under budget returns MAX_STEP_REACHED with maxStep and the last completed step's elapsed", async () => {
-  /** @type {Event[]} */
-  const ev = [];
-  /** @type {[number, number][]} */
-  const cps = [];
+  const ev = [], cps = [];
   const r = await cpuProbe({ checkpoint: (s, e) => { cps.push([s, e]); }, now: clock([0, 2, 4, 6, 999], ev),
     maxStep: 3, budgetMs: 100, iterationsPerStep: 1 });
   assert.deepEqual(r, { completed: 3, elapsed_ms: 6, reason: "MAX_STEP_REACHED" });
@@ -322,7 +266,6 @@ test("R8: reaching maxStep under budget returns MAX_STEP_REACHED with maxStep an
     budgetMs: 100, iterationsPerStep: 1 });
   assert.deepEqual(r2, { completed: 40, elapsed_ms: 3, reason: "MAX_STEP_REACHED" });
   // A probe started at maxStep has no step to run: it checkpoints nothing and reports maxStep.
-  /** @type {number[]} */
   const cps3 = [];
   const r3 = await cpuProbe({ checkpoint: (s) => { cps3.push(s); }, now: clock([5, 77], []), startStep: 40, maxStep: 40 });
   assert.deepEqual(r3, { completed: 40, elapsed_ms: 0, reason: "MAX_STEP_REACHED" });
@@ -344,9 +287,8 @@ test("R9: sha256hex is the SHA-256 of the UTF-8 encoding, 64 lowercase hex chara
 /* ------------------------------------------------------------------ liveToken */
 
 test("R10: liveToken is false for a non-string or the empty string", async () => {
-  /** @type {unknown[]} */
-  const values = [undefined, null, 0, 1, true, false, {}, [], ["x"], 12n, Symbol("t"), () => "x", new String("abc"), ""];
-  for (const v of values) assert.equal(await liveToken(v), false, typeof v);
+  for (const v of [undefined, null, 0, 1, true, false, {}, [], ["x"], 12n, Symbol("t"), () => "x", new String("abc"), ""])
+    assert.equal(await liveToken(v), false, typeof v);
 });
 
 test("R11: liveToken is false exactly when the value's hash is published, true otherwise", async () => {
@@ -368,15 +310,15 @@ test("R12: PUBLISHED_TOKEN_HASHES is an exported Set of SHA-256 hex; membership 
     assert.equal(await direct(), await liveToken(v));
     assert.equal((await instanceAiCredential({ INSTANCE_AI_TOKEN: v })).token, v);
     assert.equal(await unattendedCredential({ DAEMON_TOKEN: v }).token(), v);
-    const empty = async () => ({ ai: await instanceAiCredential({ INSTANCE_AI_TOKEN: "" }),
-      un: await unattendedCredential({ DAEMON_TOKEN: "", ADMIN_TOKEN: "" }).token(), cs: await instanceClaudeStatus({ INSTANCE_CLAUDE_TOKEN: "" }),
-      ct: await instanceClaudeToken({ INSTANCE_CLAUDE_TOKEN: "" }) });
+    const empty = async () => [await instanceAiCredential({ INSTANCE_AI_TOKEN: "" }),
+      await unattendedCredential({ DAEMON_TOKEN: "", ADMIN_TOKEN: "" }).token(), await instanceClaudeStatus({ INSTANCE_CLAUDE_TOKEN: "" }),
+      await instanceClaudeToken({ INSTANCE_CLAUDE_TOKEN: "" })];
     await published(v, async () => {
       assert.equal(await direct(), false);
       assert.equal(await direct(), await liveToken(v));
       // Published is treated as not set by every credential service: each answers exactly as for the empty value
       // (the AI credential's reason alone names publication, R19).
-      const { ai, un, cs, ct } = await empty();
+      const [ai, un, cs, ct] = await empty();
       assert.deepEqual(await instanceAiCredential({ INSTANCE_AI_TOKEN: v }), { token: null, reason: INSTANCE_AI_PUBLISHED });
       assert.equal(ai.token, null);
       assert.equal(await unattendedCredential({ DAEMON_TOKEN: v, ADMIN_TOKEN: v }).token(), un);
@@ -390,37 +332,30 @@ test("R12: PUBLISHED_TOKEN_HASHES is an exported Set of SHA-256 hex; membership 
 
 test("R13: instanceClaudeStatus answers not configured, CASCADE_UNSET, with a detail naming a member's own account or the group's API key in credentials, for every env; it reads nothing from env and no binding name is exported", async () => {
   const v = fresh();
-  /** @type {string[]} */
   const answers = [];
-  /** @param {unknown} env */
   const check = async (env) => {
-    const st = await instanceClaudeStatus(env);
+    const reads = [];
+    const e = env !== null && typeof env === "object" ? watched(env, reads) : env;
+    const st = await instanceClaudeStatus(e);
     NO_ACCOUNT(st);
+    assert.deepEqual(reads, [], "no binding is read from env");
     answers.push(JSON.stringify(st));
   };
   for (const env of claudeEnvs(v)) await check(env);
   await published(v, async () => { for (const env of claudeEnvs(v)) await check(env); });
-  await check(hostile());
+  await check(new Proxy({}, { get() { throw new Error("read"); }, has() { throw new Error("has"); } }));
   await check(undefined);
   assert.equal(new Set(answers).size, 1, "one answer, whatever env carries");
-  // Nothing is asked of the env: no binding is read, probed or listed.
-  /** @type {string[]} */
-  const reads = [];
-  NO_ACCOUNT(await instanceClaudeStatus(watched(reads)));
-  await published(v, async () => NO_ACCOUNT(await instanceClaudeStatus(watched(reads))));
-  assert.deepEqual(reads, [], "no binding is read from env");
   // The detail says where the assistant's account comes from instead (K1755): a member's own Claude account or API
   // key, or the group's API key, each held in credentials, never a binding of the copy.
   const { detail } = await instanceClaudeStatus({ INSTANCE_CLAUDE_TOKEN: v });
   assert.equal(detail, word("tokens.group_civicsmith_binds"), "K3810: the sentence is the word table's");
   // It claims no limit of Anthropic's plans (K1761, K1763): the retired "serves only its own holder" is gone, and
   // nothing says the group can hold no account at all.
-  assert.doesNotMatch(String(detail), /serves only|only its own holder|subscription/i);
-  assert.doesNotMatch(String(detail), /holds no Claude account/i);
+  assert.doesNotMatch(detail, /serves only|only its own holder|subscription/i);
+  assert.doesNotMatch(detail, /holds no Claude account/i);
   assert.ok(!("INSTANCE_CLAUDE_BINDING" in tokens), "INSTANCE_CLAUDE_BINDING is no longer exported");
-  /** @type {string[]} every text the module exports (its export surface is pinned whole by R23's test) */
-  const texts = [CASCADE_UNSET, CASCADE_PUBLISHED, INSTANCE_AI_UNSET, INSTANCE_AI_PUBLISHED, INSTANCE_AI_BINDING];
-  assert.ok(!texts.includes("INSTANCE_CLAUDE_TOKEN"), "no export names the retired binding");
+  assert.ok(!Object.values(tokens).includes("INSTANCE_CLAUDE_TOKEN"), "no export names the retired binding");
   // A fresh answer each call: changing one answer changes no later one.
   const st = await instanceClaudeStatus({});
   st.configured = true; st.detail = null;
@@ -431,16 +366,15 @@ test("R13 (DEC-149 sweep, tokens.mjs:62): the detail says \"Your group's Civicsm
   const v = fresh();
   for (const env of [{}, { INSTANCE_CLAUDE_TOKEN: v }]) {
     const { detail } = await instanceClaudeStatus(env);
-    assert.equal(detail, word("tokens.group_civicsmith_binds"), String(detail));
-    assert.doesNotMatch(String(detail), /\bthe plane\b|\bthe instance\b|\bcopy\b|This group's/i);
+    assert.equal(detail, word("tokens.group_civicsmith_binds"), detail);
+    assert.doesNotMatch(detail, /\bthe plane\b|\bthe instance\b|\bcopy\b|This group's/i);
   }
   // The sweep's old string is gone.
-  assert.ok(!String((await instanceClaudeStatus({})).detail).includes("This group's copy holds no Claude account"));
+  assert.ok(!(await instanceClaudeStatus({})).detail.includes("This group's copy holds no Claude account"));
 });
 
 test("R16: detail is null exactly when configured, a string otherwise, and no status ever carries the value", async () => {
   const v = fresh();
-  /** @type {InstanceStatus[]} */
   const cases = [];
   for (const env of claudeEnvs(v)) cases.push(await instanceClaudeStatus(env));
   await published(v, async () => { for (const env of claudeEnvs(v)) cases.push(await instanceClaudeStatus(env)); });
@@ -448,7 +382,7 @@ test("R16: detail is null exactly when configured, a string otherwise, and no st
     assert.equal(st.detail === null, st.configured === true);
     if (!st.configured) assert.equal(typeof st.detail, "string");
     assert.ok(!JSON.stringify(st).includes(v), "the value is never in the status");
-    assert.ok(![st.level, st.configured, st.reason, st.detail].some((x) => x === v));
+    assert.ok(!Object.values(st).includes(v));
   }
 });
 
@@ -456,21 +390,18 @@ test("R16: detail is null exactly when configured, a string otherwise, and no st
 
 test("R17: instanceClaudeToken is null for every env, agreeing with instanceClaudeStatus, and reads nothing from env", async () => {
   const v = fresh();
-  /** @param {unknown} env */
   const check = async (env) => {
-    const st = await instanceClaudeStatus(env);
-    const tok = await instanceClaudeToken(env);
+    const reads = [];
+    const e = env !== null && typeof env === "object" ? watched(env, reads) : env;
+    const st = await instanceClaudeStatus(e);
+    const tok = await instanceClaudeToken(e);
     assert.equal(tok, null);
     assert.equal(st.configured, false, "the status and the token agree");
+    assert.deepEqual(reads, [], "no Claude credential is read from the copy's bindings");
   };
   for (const env of claudeEnvs(v)) await check(env);
   await published(v, async () => { for (const env of claudeEnvs(v)) await check(env); });
-  await check(hostile());
-  /** @type {string[]} */
-  const reads = [];
-  await check(watched(reads));
-  await published(v, () => check(watched(reads)));
-  assert.deepEqual(reads, [], "no Claude credential is read from the copy's bindings");
+  await check(new Proxy({}, { get() { throw new Error("read"); }, has() { throw new Error("has"); } }));
   assert.ok((await Promise.resolve(instanceClaudeToken({ INSTANCE_CLAUDE_TOKEN: v }))) === null);
   assert.ok(instanceClaudeToken({}) instanceof Promise, "answers a promise");
 });
@@ -479,9 +410,8 @@ test("R17: instanceClaudeToken is null for every env, agreeing with instanceClau
 
 test("R18: instanceAiCredential reads INSTANCE_AI_TOKEN; missing or empty is {token: null, reason: INSTANCE_AI_UNSET}", async () => {
   assert.equal(INSTANCE_AI_BINDING, "INSTANCE_AI_TOKEN");
-  /** @type {(Bindings | null | undefined)[]} */
-  const envs = [undefined, null, {}, { INSTANCE_AI_TOKEN: "" }, { INSTANCE_AI_TOKEN: undefined }, { INSTANCE_CLAUDE_TOKEN: fresh() }];
-  for (const env of envs) {
+  for (const env of [undefined, null, {}, { INSTANCE_AI_TOKEN: "" }, { INSTANCE_AI_TOKEN: undefined },
+    { INSTANCE_CLAUDE_TOKEN: fresh() }]) {
     assert.deepEqual(await instanceAiCredential(env), { token: null, reason: INSTANCE_AI_UNSET });
   }
 });
@@ -499,32 +429,23 @@ test("R20: instanceAiCredential on any other non-empty string returns it with re
 
 /* ------------------------------------------------------------------ unattendedCredential */
 
-/** @typedef {"missing" | "empty" | "live" | "published"} BindingState */
-
 test("R26: unattendedCredential: bound is synchronous presence of DAEMON_TOKEN or ADMIN_TOKEN; token() is the first live of the two, else null; no value on the object; never throws or rejects", async () => {
   const d = fresh(), a = fresh();
   // Every combination of each binding's states: missing, empty, live, published.
-  /** @type {BindingState[]} */
-  const states = ["missing", "empty", "live", "published"];
-  /** @param {BindingState} st @param {string} live @returns {string | undefined} */
-  const valueOf = (st, live) => (st === "live" || st === "published" ? live : st === "empty" ? "" : undefined);
-  /** @template T @param {string[]} vals @param {() => Promise<T>} fn @returns {Promise<T>} */
+  const states = { missing: undefined, empty: "", live: null, published: null };
+  const valueOf = (st, live) => (st === "live" || st === "published" ? live : states[st]);
   const withPublished = async (vals, fn) => {
     const hs = await Promise.all(vals.map(sha256hex));
     hs.forEach((h) => PUBLISHED_TOKEN_HASHES.add(h));
     try { return await fn(); } finally { hs.forEach((h) => PUBLISHED_TOKEN_HASHES.delete(h)); }
   };
-  for (const ds of states) for (const as of states) {
-    /** @type {{ [binding: string]: string | undefined }} */
+  for (const ds of Object.keys(states)) for (const as of Object.keys(states)) {
     const env = {};
     const dv = valueOf(ds, d), av = valueOf(as, a);
     if (ds !== "missing") env.DAEMON_TOKEN = dv;
     if (as !== "missing") env.ADMIN_TOKEN = av;
-    /** @type {string[]} */
-    const publishedNow = [];
-    if (ds === "published") publishedNow.push(d);
-    if (as === "published") publishedNow.push(a);
-    await withPublished(publishedNow, async () => {
+    const published = [ds === "published" && d, as === "published" && a].filter(Boolean);
+    await withPublished(published, async () => {
       const u = unattendedCredential(env);
       const label = `DAEMON ${ds}, ADMIN ${as}`;
       assert.deepEqual(Object.keys(u).sort(), ["bound", "token"], label);
@@ -536,18 +457,18 @@ test("R26: unattendedCredential: bound is synchronous presence of DAEMON_TOKEN o
       assert.ok(p instanceof Promise, label);
       const expect = ds === "live" ? d : as === "live" ? a : null;
       assert.equal(await p, expect, label);
-      // The object never carries a credential's value: its only members are the boolean and the function above.
+      // The object never carries a credential's value.
       assert.ok(!JSON.stringify(u).includes(d) && !JSON.stringify(u).includes(a), label);
+      assert.ok(!Object.values(u).includes(d) && !Object.values(u).includes(a), label);
     });
   }
   // bound is computed synchronously, when the object is made, without awaiting anything.
-  const u = unattendedCredential({ DAEMON_TOKEN: d });
+  const env = { DAEMON_TOKEN: d };
+  const u = unattendedCredential(env);
   assert.equal(u.bound, true);
   // Unrelated bindings are neither bound nor spent.
-  /** @type {(Bindings | null | undefined)[]} */
-  const unrelated = [undefined, null, {}, { INSTANCE_CLAUDE_TOKEN: d, INSTANCE_AI_TOKEN: a, MEMBER_TOKEN: d, PROBE_TOKEN: a },
-    { daemon_token: d, admin_token: a }];
-  for (const env2 of unrelated) {
+  for (const env2 of [undefined, null, {}, { INSTANCE_CLAUDE_TOKEN: d, INSTANCE_AI_TOKEN: a, MEMBER_TOKEN: d, PROBE_TOKEN: a },
+    { daemon_token: d, admin_token: a }]) {
     const x = unattendedCredential(env2);
     assert.equal(x.bound, false);
     assert.equal(await x.token(), null);
@@ -558,8 +479,9 @@ test("R26: unattendedCredential: bound is synchronous presence of DAEMON_TOKEN o
     assert.equal(await unattendedCredential({ DAEMON_TOKEN: bad, ADMIN_TOKEN: a }).token(), a);
   }
   // Never throws, and token() never rejects, even on an env whose reads throw.
-  assert.doesNotThrow(() => unattendedCredential(hostile()));
-  const h = unattendedCredential(hostile());
+  const hostile = new Proxy({}, { get() { throw new Error("read"); }, has() { throw new Error("has"); } });
+  let h;
+  assert.doesNotThrow(() => { h = unattendedCredential(hostile); });
   assert.equal(h.bound, false);
   assert.equal(await h.token(), null);
 });
@@ -571,13 +493,10 @@ test("R21: the four reason constants have their stated values and are the only n
   assert.equal(CASCADE_PUBLISHED, "INSTANCE_ACCOUNT_REVOKED_BY_PUBLICATION");
   assert.equal(INSTANCE_AI_UNSET, "NO_INSTANCE_AI_CREDENTIAL");
   assert.equal(INSTANCE_AI_PUBLISHED, "INSTANCE_AI_CREDENTIAL_REVOKED_BY_PUBLICATION");
-  /** @type {Set<string | null>} */
   const allowed = new Set([null, CASCADE_UNSET, CASCADE_PUBLISHED, INSTANCE_AI_UNSET, INSTANCE_AI_PUBLISHED]);
   const v = fresh();
-  /** @type {unknown[]} */
   const values = [undefined, "", 7, {}, v, "y"];
   const reasons = async () => {
-    /** @type {(string | null)[]} */
     const out = [];
     for (const x of values) {
       out.push((await instanceClaudeStatus({ INSTANCE_CLAUDE_TOKEN: x })).reason);
@@ -593,35 +512,37 @@ test("R21: the four reason constants have their stated values and are the only n
   assert.ok(!seen.includes(CASCADE_PUBLISHED));
   // Stable across calls and across module loads.
   const again = await import("../../../src/tokens.mjs?again");
-  assert.equal(again.CASCADE_UNSET, CASCADE_UNSET);
-  assert.equal(again.CASCADE_PUBLISHED, CASCADE_PUBLISHED);
-  assert.equal(again.INSTANCE_AI_UNSET, INSTANCE_AI_UNSET);
-  assert.equal(again.INSTANCE_AI_PUBLISHED, INSTANCE_AI_PUBLISHED);
+  for (const k of ["CASCADE_UNSET", "CASCADE_PUBLISHED", "INSTANCE_AI_UNSET", "INSTANCE_AI_PUBLISHED"])
+    assert.equal(again[k], tokens[k]);
 });
 
 /* ------------------------------------------------------------------ invariants */
 
-test("R22: pure — no clock outside cpuProbe's now: the same answer for the same inputs, whatever the clock shows", async (t) => {
-  const v = fresh();
-  const run = async () => {
-    const m = makeMeter();
-    m.sync("s", () => 1, 3); await m.cpuAwait("a", async () => 2, 4);
-    const probe = await cpuProbe({ checkpoint: () => {}, now: clock([0, 1, 2], []), maxStep: 2, iterationsPerStep: 3 });
-    return JSON.stringify([
-      m.report(), burn(1000), probe, await sha256hex(v), await liveToken(v), await liveToken(""),
-      await instanceClaudeStatus({ INSTANCE_CLAUDE_TOKEN: v }), await instanceClaudeStatus({}),
-      await instanceClaudeToken({ INSTANCE_CLAUDE_TOKEN: v }), await instanceAiCredential({ INSTANCE_AI_TOKEN: v }),
-      await instanceAiCredential({}), [...PUBLISHED_TOKEN_HASHES],
-      unattendedCredential({ DAEMON_TOKEN: v }).bound, await unattendedCredential({ DAEMON_TOKEN: v }).token(),
-    ]);
-  };
-  // Under the runner's mock clock, set to two times a year apart: an answer that read the clock would differ.
-  t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
+test("R22: pure — no fetch, no clock outside cpuProbe's now, and the same answer for the same inputs", async () => {
+  const saved = { fetch: globalThis.fetch, now: Date.now, perf: performance.now };
+  const trap = (what) => () => { throw new Error(`runtime-limits used ${what}`); };
+  globalThis.fetch = trap("fetch"); Date.now = trap("Date.now"); performance.now = trap("performance.now");
+  const OrigDate = globalThis.Date;
+  globalThis.Date = new Proxy(OrigDate, { construct: trap("new Date()") });
   try {
-    const first = await run();
-    t.mock.timers.tick(365 * 24 * 3_600_000);
-    assert.equal(await run(), first, "the same inputs give the same answers, at any time");
-  } finally { t.mock.timers.reset(); }
+    const v = fresh();
+    const run = async () => {
+      const m = makeMeter();
+      m.sync("s", () => 1, 3); await m.cpuAwait("a", async () => 2, 4);
+      const probe = await cpuProbe({ checkpoint: () => {}, now: clock([0, 1, 2], []), maxStep: 2, iterationsPerStep: 3 });
+      return JSON.stringify([
+        m.report(), burn(1000), probe, await sha256hex(v), await liveToken(v), await liveToken(""),
+        await instanceClaudeStatus({ INSTANCE_CLAUDE_TOKEN: v }), await instanceClaudeStatus({}),
+        await instanceClaudeToken({ INSTANCE_CLAUDE_TOKEN: v }), await instanceAiCredential({ INSTANCE_AI_TOKEN: v }),
+        await instanceAiCredential({}), [...PUBLISHED_TOKEN_HASHES],
+        unattendedCredential({ DAEMON_TOKEN: v }).bound, await unattendedCredential({ DAEMON_TOKEN: v }).token(),
+      ]);
+    };
+    const a = await run();
+    assert.equal(await run(), a, "the same inputs give the same answers");
+  } finally {
+    globalThis.fetch = saved.fetch; Date.now = saved.now; performance.now = saved.perf; globalThis.Date = OrigDate;
+  }
 });
 
 test("R23: nothing exported accepts or sets a credential; the env passed in is only read", async () => {
@@ -633,10 +554,8 @@ test("R23: nothing exported accepts or sets a credential; the env passed in is o
   assert.deepEqual(Object.keys(cpu).sort(), ["burn", "cpuProbe", "makeMeter"]);
   // Every service called with a frozen env, in every state, leaves it untouched and writes nothing onto it.
   const v = fresh();
-  /** @type {{ [binding: string]: string }[]} */
   const envs = [{}, { INSTANCE_CLAUDE_TOKEN: v, INSTANCE_AI_TOKEN: v, DAEMON_TOKEN: v, ADMIN_TOKEN: v },
     { INSTANCE_CLAUDE_TOKEN: "", INSTANCE_AI_TOKEN: "", DAEMON_TOKEN: "", ADMIN_TOKEN: "" }];
-  /** @param {Bindings} env */
   const all = async (env) => {
     await instanceClaudeStatus(env); await instanceClaudeToken(env); await instanceAiCredential(env);
     await liveToken(env.INSTANCE_CLAUDE_TOKEN);
@@ -644,8 +563,7 @@ test("R23: nothing exported accepts or sets a credential; the env passed in is o
   };
   for (const env of envs) {
     const before = JSON.stringify(env);
-    const frozen = { ...env };
-    Object.freeze(frozen);
+    const frozen = Object.freeze({ ...env });
     await all(frozen);
     await published(v, () => all(frozen));
     assert.equal(JSON.stringify(frozen), before);
@@ -658,12 +576,18 @@ test("R23: nothing exported accepts or sets a credential; the env passed in is o
   // No Claude credential is read from env at all (K1502, K1755): a member's own account and the group's API key are
   // credentials'; with every binding present, the Claude services read nothing.
   {
-    /** @type {string[]} */
     const reads = [];
-    assert.equal(await instanceClaudeToken(watched(reads)), null);
-    assert.equal((await instanceClaudeStatus(watched(reads))).configured, false);
+    const e = watched({ INSTANCE_CLAUDE_TOKEN: v, ANTHROPIC_API_KEY: v, CLAUDE_CODE_OAUTH_TOKEN: v }, reads);
+    assert.equal(await instanceClaudeToken(e), null);
+    assert.equal((await instanceClaudeStatus(e)).configured, false);
     assert.deepEqual(reads, []);
   }
+  // A module-level global of the same name is never read: the value reaches the module only on `env`.
+  globalThis.INSTANCE_CLAUDE_TOKEN = v; globalThis.INSTANCE_AI_TOKEN = v;
+  try {
+    assert.equal(await instanceClaudeToken({}), null);
+    assert.equal((await instanceAiCredential({})).token, null);
+  } finally { delete globalThis.INSTANCE_CLAUDE_TOKEN; delete globalThis.INSTANCE_AI_TOKEN; }
 });
 
 test("R24: report never states a duration for synchronous work: measured_ms is null and the note says why", async () => {
@@ -683,7 +607,6 @@ test("R24: report never states a duration for synchronous work: measured_ms is n
 test("R25: no place is named in anything the module says, and no behaviour depends on one", async () => {
   const places = /oakland|alameda|california|\bbay area\b|san francisco|berkeley|\bCA\b/i;
   const v = fresh();
-  /** @type {string[]} */
   const said = [];
   said.push(JSON.stringify(makeMeter().report()));
   said.push(JSON.stringify(await instanceClaudeStatus({})));
