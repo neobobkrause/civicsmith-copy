@@ -6,23 +6,46 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { hasWord, word, WORD_ROWS } from "../../../src/setup-words/index.mjs";
+/** @import { DeclaredRow } from "../../../src/op-grades/declared.mjs" */
+/** @typedef {typeof import("../../../src/op-grades/index.mjs")} OpGrades */
 
 let n = 0;
+/** @returns {Promise<OpGrades>} */
 const load = () => import(`../../../src/op-grades/index.mjs?r54=${n++}`);
+/** @returns {Promise<[OpGrades, OpGrades]>} */
 const twins = async () => [await load(), await load()];
 
-const KEY_A = WORD_ROWS[0][0];
+/* the first word's key (the control below asserts it is a word, so an empty list fails there) */
+const FIRST_KEY = WORD_ROWS[0]?.[0];
+const KEY_A = typeof FIRST_KEY === "string" ? FIRST_KEY : "";
 const SENTENCE = "a fixture sentence that no list holds";
 
+/**
+ * An owner row; a description the hand tables lack (`undefined`) is written as the empty one, which the registration
+ * refuses exactly as it refuses a missing one.
+ * @param {string} weight
+ * @param {string | undefined} description
+ * @param {object} [extra]
+ * @returns {DeclaredRow & {classes: string[], fields: {accepts: string[], requires: string[]}}}
+ */
 const row = (weight, description, extra = {}) => ({
-  classes: ["member"], mutating: weight !== "read", weight, description, fields: { accepts: [], requires: [] }, ...extra,
+  classes: ["member"], mutating: weight !== "read", weight, description: description ?? "", fields: { accepts: [], requires: [] }, ...extra,
 });
 
-/** The four tables and the family list as plain data (this reads them). */
+/**
+ * The four tables and the family list as plain data (this reads them).
+ * @param {OpGrades} m
+ * @returns {unknown}
+ */
 const state = (m) => JSON.parse(JSON.stringify({
   RUNGS: m.RUNGS, RUNG_ABSENT: m.RUNG_ABSENT, NON_ACTS: m.NON_ACTS, MACHINE_REFUSALS: m.MACHINE_REFUSALS, JUSTIFICATION_REFUSALS: m.JUSTIFICATION_REFUSALS,
 }));
-const refused = (code, op) => (e) => e.code === code && e.message.includes(op);
+/**
+ * @param {string} code
+ * @param {string} op
+ * @returns {(e: unknown) => boolean}
+ */
+const refused = (code, op) => (e) => e instanceof Error && "code" in e && e.code === code && e.message.includes(op);
 
 test("the fixture key is real (the owner rows below take their words from the hand rows, and this one only as a control)", () => {
   assert.ok(hasWord(KEY_A));
@@ -71,8 +94,7 @@ test("R54: control: a reasoned hand row declared irreversible is refused DECLARE
   assert.deepEqual(state(m), state(ref), "a disagreeing registration changes nothing");
 });
 
-test("R54: control: a reversible hand row declared irreversible is refused DECLARED_OP_DISAGREES, and a registration that is "
-   + "refused whole adds none of its other rows", async () => {
+test("R54: control: a reversible hand row declared irreversible is refused DECLARED_OP_DISAGREES, and a registration that is refused whole adds none of its other rows", async () => {
   const [m, ref] = await twins();
   assert.equal(ref.RUNGS.cite, "reversible", "control: the hand row is reversible");
   assert.throws(() => m.registerDeclaredOps({
