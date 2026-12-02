@@ -9,13 +9,19 @@ import assert from "node:assert/strict";
 import { world, realWorld, V, snapshot } from "./fixture.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 import { ProjectRoster } from "../../../src/project-roster/index.mjs";
+/** @import { Person } from "../../../src/project-roster/index.mjs" */
 
 const M = `${MACHINE_CLASS_PREFIX}member`;
 const DAY = 24 * 60 * 60 * 1000, WEEK = 7 * DAY;
 const NOW = Date.parse("2026-10-14T12:00:00.000Z");
-const iso = (ms) => new Date(ms).toISOString();
+const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
+/**
+ * @template {{id: string}} P
+ * @param {{projects: P[]}} answer
+ * @param {string} id
+ */
 const of = (answer, id) => answer.projects.find((p) => p.id === id);
-const handles = (p) => p.members.map((x) => x.handle);
+const handles = (/** @type {{members: Person[]}} */ p) => p.members.map((x) => x.handle);
 const ZEROS = [0, 0, 0, 0, 0, 0, 0, 0];
 
 /* A hidden: ann owns it, bob joined, cal invited, dee leaving, old (revoked since) joined. D discoverable: ann alone.
@@ -42,7 +48,8 @@ test("R28 members: each listed project's participants as R1 lists them to a view
   /* exactly R1's roster, in R1's order, for every viewer the project is listed to */
   const viewers = [V("ann"), V("bob"), V("cal"), V("dee"), V("eve"), V("zed"), V("second"), "admin", V("admin"), M,
     `${MACHINE_CLASS_PREFIX}ai`, "junk"];
-  const r1 = (id) => w.r.projectParticipants({ projectId: id, by: w.m.projectOwners(id)[0] }).participants.map((x) => x.handle);
+  const r1 = (/** @type {string} */ id) => { const a = w.r.projectParticipants({ projectId: id, by: w.m.projectOwners(id)[0] });
+    return ("participants" in a ? a.participants : undefined).map((x) => x.handle); };
   const check = () => {
     for (const v of viewers)
       for (const p of w.r.projectList({ viewer: v }).projects) {
@@ -77,6 +84,11 @@ test("R28 activity: eight weekly counts from the server's instant, oldest first,
   const w = await factsWorld();
   w.bundle("INFO-A", "information", "a note in A", "PROJ-A");   // a record of A
   w.bundle("INFO-X", "information", "outside every project");   // a record of no project
+  /**
+   * @param {string} id
+   * @param {number} ms
+   * @param {string} [author]
+   */
   const at = (id, ms, author = "ann") => w.entry(id, author, iso(ms));
   at("PROJ-A", NOW);                         // the newest week, at the instant itself
   at("INFO-A", NOW - 1);                     // the newest week, a record of A
@@ -118,7 +130,7 @@ test("R28 activity: eight weekly counts from the server's instant, oldest first,
     "the oldest act leaves; the one after the old now joins the newest week");
   w.time.now = NOW;
   /* the op answers the same, and a `now` in the query is never the server's instant */
-  const asked = (q) => w.ops(`viewer=${encodeURIComponent(V("ann"))}${q}`).projectlist();
+  const asked = (/** @type {string} */ q) => w.ops(`viewer=${encodeURIComponent(V("ann"))}${q}`).projectlist();
   assert.deepEqual(asked(""), w.r.projectList({ viewer: V("ann") }));
   assert.deepEqual(asked(`&now=${NOW + 10 * WEEK}`), asked(""), "a query's now is ignored");
   assert.deepEqual(asked(`&now=${encodeURIComponent(iso(NOW - WEEK))}`), asked(""));
@@ -179,6 +191,14 @@ test("R28 over the real record-core: each commit is one act at its time, a recor
   await w.claim();
   for (const id of ["ann", "bob"]) await w.enrol(id);
   w.time.now = NOW;
+  /**
+   * @param {string} bundleId
+   * @param {string} type
+   * @param {string | null} project
+   * @param {string} author
+   * @param {number} ms
+   * @param {string} snapKey
+   */
   const commit = (bundleId, type, project, author, ms, snapKey) => rc.transact(() => rc.commit({ bundleId, type,
     title: bundleId, project, snapKey, author, base: null, files: [], state: "forming", group: "g", created: iso(ms),
     lastUpdated: iso(ms), at: iso(ms) }));

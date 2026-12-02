@@ -24,21 +24,23 @@ test("R1 projectParticipants: a participant (any state), or an administrator at 
   for (const reader of ["ann", "bob", "cal", "second", "admin"]) {
     const p = w.r.projectParticipants({ projectId: "PROJ-P", by: reader });
     assert.equal(p.ok, true, reader);
-    assert.equal(p.projectId, "PROJ-P");
-    assert.deepEqual(p.participants.map((x) => [x.handle, x.state, x.owner, x.comment]),
+    assert.equal(("projectId" in p ? p.projectId : undefined), "PROJ-P");
+    assert.deepEqual(("participants" in p ? p.participants : undefined).map((x) => [x.handle, x.state, x.owner, x.comment]),
       [["ann", "joined", 1, null], ["bob", "leaving", 0, "busy this month"], ["cal", "invited", 0, null]], reader);
-    for (const x of p.participants) assert.match(x.created, /^\d{4}-/);
+    for (const x of ("participants" in p ? p.participants : undefined)) assert.match(x.created, /^\d{4}-/);
   }
   /* the owners first, then by handle */
   w.m.projectJoin({ projectId: "PROJ-P", by: "bob", viewer: V("bob") });
   w.r.projectOwnerAdd({ projectId: "PROJ-P", handle: "bob", by: "ann", viewer: V("ann") });
-  assert.deepEqual(w.r.projectParticipants({ projectId: "PROJ-P", by: "cal" }).participants.map((x) => x.handle),
+  const c = w.r.projectParticipants({ projectId: "PROJ-P", by: "cal" });
+  assert.deepEqual(("participants" in c ? c.participants : undefined).map((x) => x.handle),
     ["ann", "bob", "cal"]);
   /* R29: the founder invited is a participant with no roster row, listed by her handle with `founder: true` (null while
      she holds none), never by the id `admin` */
   w.sql.exec(`INSERT INTO project_participants (project_id, member_id, state, owner, created, updated)
                 VALUES ('PROJ-P','admin','invited',0,'t','t')`);
-  const listed = () => w.r.projectParticipants({ projectId: "PROJ-P", by: "cal" }).participants;
+  const listed = () => { const a = w.r.projectParticipants({ projectId: "PROJ-P", by: "cal" });
+    return "participants" in a ? a.participants : undefined; };
   assert.deepEqual(listed().map((x) => [x.handle, x.state]),
     [["ann", "joined"], ["bob", "joined"], ["cal", "invited"], [null, "invited"]], "none held: handle null, after the handles");
   assert.deepEqual(listed().find((x) => x.founder), { handle: null, founder: true, state: "invited", owner: 0, comment: null,
@@ -58,14 +60,16 @@ test("R1 projectParticipants: a participant (any state), or an administrator at 
     assert.deepEqual(w.r.projectParticipants({ projectId: "NOPE", by }), noSuchProject("NOPE"), `${by}: an id naming nothing`);
   /* an administrator invited to a hidden project reads it as a participant */
   w.m.projectVisibilitySet({ projectId: "PROJ-P", setting: "hidden", by: "ann", viewer: V("ann") });
-  assert.equal(w.r.projectParticipants({ projectId: "PROJ-P", by: "second" }).reason, "NO_SUCH_PROJECT");
+  const hidden = w.r.projectParticipants({ projectId: "PROJ-P", by: "second" });
+  assert.equal(("reason" in hidden ? hidden.reason : undefined), "NO_SUCH_PROJECT");
   w.m.projectInvite({ projectId: "PROJ-P", handle: "second", by: "ann", viewer: V("ann") });
   assert.equal(w.r.projectParticipants({ projectId: "PROJ-P", by: "second" }).ok, true, "invited: a participant");
   w.m.projectRemove({ projectId: "PROJ-P", handle: "second", by: "ann", viewer: V("ann") });
   w.m.projectVisibilitySet({ projectId: "PROJ-P", setting: "discoverable", by: "ann", viewer: V("ann") });
   /* the founder before the claim is no administrator */
   w.creds.claimed = false;
-  assert.equal(w.r.projectParticipants({ projectId: "PROJ-P", by: "admin" }).reason, "NO_SUCH_PROJECT");
+  const unclaimed = w.r.projectParticipants({ projectId: "PROJ-P", by: "admin" });
+  assert.equal(("reason" in unclaimed ? unclaimed.reason : undefined), "NO_SUCH_PROJECT");
   w.creds.claimed = true;
   /* a read: it writes nothing */
   const before = snapshot(w);
@@ -77,7 +81,8 @@ test("R2 every removal an owner makes stays recorded with who removed whom, when
   const w = await projectWorld();
   w.m.projectInvite({ projectId: "PROJ-P", handle: "dee", by: "ann", viewer: V("ann") });   // a participant who stays
   w.m.projectJoin({ projectId: "PROJ-P", by: "dee", viewer: V("dee") });
-  assert.deepEqual(w.r.projectParticipants({ projectId: "PROJ-P", by: "dee" }).removals, [], "none yet");
+  const none = w.r.projectParticipants({ projectId: "PROJ-P", by: "dee" });
+  assert.deepEqual(("removals" in none ? none.removals : undefined), [], "none yet");
   const r = w.m.projectRemove({ projectId: "PROJ-P", handle: "bob", by: "ann", comment: "did not show up", viewer: V("ann") });
   assert.equal(r.ok, true);
   assert.equal(w.m.projectRemove({ projectId: "PROJ-P", handle: "cal", by: "ann", viewer: V("ann") }).ok, true,
@@ -86,25 +91,30 @@ test("R2 every removal an owner makes stays recorded with who removed whom, when
     assert.deepEqual(w.r.projectParticipants({ projectId: "PROJ-P", by }), noSuchProject("PROJ-P"), by);
   w.m.projectVisibilitySet({ projectId: "PROJ-P", setting: "discoverable", by: "ann", viewer: V("ann") });
   for (const reader of ["ann", "dee", "second", "admin"]) {   // an owner, a participant, an administrator, the founder
-    const rm = w.r.projectParticipants({ projectId: "PROJ-P", by: reader }).removals;
+    const a = w.r.projectParticipants({ projectId: "PROJ-P", by: reader });
+    const rm = "removals" in a ? a.removals : undefined;
     assert.deepEqual(rm.map((x) => [x.handle, x.removedBy, x.reason]),
       [["bob", "ann", "did not show up"], ["cal", "ann", null]], reader);
     for (const x of rm) assert.match(x.at, /^\d{4}-\d\d-\d\dT/);
   }
   /* the removed are no longer participants, so the record is not theirs to read */
-  assert.equal(w.r.projectParticipants({ projectId: "PROJ-P", by: "bob" }).reason, "NO_SUCH_PROJECT");
+  const removed = w.r.projectParticipants({ projectId: "PROJ-P", by: "bob" });
+  assert.equal(("reason" in removed ? removed.reason : undefined), "NO_SUCH_PROJECT");
   /* a removal survives the member being invited back: the record is never rewritten */
   w.m.projectInvite({ projectId: "PROJ-P", handle: "bob", by: "ann", viewer: V("ann") });
-  assert.equal(w.r.projectParticipants({ projectId: "PROJ-P", by: "bob" }).removals.length, 2);
+  const back = w.r.projectParticipants({ projectId: "PROJ-P", by: "bob" });
+  assert.equal(("removals" in back ? back.removals : undefined).length, 2);
   /* a removed member who has no handle any more is still named by their id */
   w.sql.exec(`INSERT INTO project_removals (project_id, member_id, removed_by, comment, at) VALUES ('PROJ-P','gone','ann','x','t')`);
-  assert.deepEqual(w.r.projectParticipants({ projectId: "PROJ-P", by: "ann" }).removals.at(-1).handle, "gone");
+  const all = w.r.projectParticipants({ projectId: "PROJ-P", by: "ann" });
+  assert.deepEqual(("removals" in all ? all.removals : undefined).at(-1).handle, "gone");
 });
 
 test("R1 (T50; N1124) each participant's row carries joined_at, the instant her row last became joined, and an owner's owner_since: a carried vote's instant, the joined_at of a founding owner; null where not joined, not an owner, or not recorded; created is neither", async () => {
   const w = await projectWorld();
-  const rows = () => Object.fromEntries(w.r.projectParticipants({ projectId: "PROJ-P", by: "ann" }).participants
-    .map((x) => [x.handle, x]));
+  const rows = () => { const a = w.r.projectParticipants({ projectId: "PROJ-P", by: "ann" });
+    return Object.fromEntries(("participants" in a ? a.participants : undefined)
+    .map((x) => [String(x.handle), x])); };
   const early = rows();
   assert.equal(early.bob.joined_at !== null && /^\d{4}-/.test(early.bob.joined_at), true, "bob joined");
   assert.equal(early.cal.joined_at, null, "control: an invited member has not joined");
@@ -126,6 +136,7 @@ test("R1 (T50; N1124) each participant's row carries joined_at, the instant her 
   w.m.memberSet({ memberId: "bob", status: "revoked", by: "admin" });
   w.time.now += 60_000;
   assert.equal(w.r.projectOwnerRescue({ projectId: "PROJ-P", handle: "cal", by: "second", reason: "r", viewer: V("second") }).ok, true);
-  const cal = w.r.projectParticipants({ projectId: "PROJ-P", by: "cal" }).participants.find((x) => x.handle === "cal");
+  const a = w.r.projectParticipants({ projectId: "PROJ-P", by: "cal" });
+  const cal = ("participants" in a ? a.participants : undefined).find((x) => x.handle === "cal");
   assert.equal(cal.owner_since, new Date(w.time.now).toISOString());
 });

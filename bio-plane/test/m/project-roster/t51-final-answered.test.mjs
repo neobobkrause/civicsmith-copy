@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, snapshot } from "./fixture.mjs";
+/** @import { ProjectRoster } from "../../../src/project-roster/index.mjs" */
 
 /* D discoverable, owner ann (bob joined); cal, dee, eve outside. */
 async function answerWorld() {
@@ -16,10 +17,28 @@ async function answerWorld() {
   w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ann", viewer: V("ann") });
   return w;
 }
+/**
+ * @param {{r: ProjectRoster}} w
+ * @param {string} by
+ * @param {string} [projectId]
+ */
 const ask = (w, by, projectId = "PROJ-D") => w.r.projectRequest({ projectId, comment: null, by, viewer: V(by) });
+/**
+ * @param {{r: ProjectRoster}} w
+ * @param {string} handle
+ * @param {string} how
+ * @param {string | null} [comment]
+ * @param {string} [projectId]
+ * @param {string} [by]
+ */
 const answer = (w, handle, how, comment = null, projectId = "PROJ-D", by = "ann") =>
   w.r.projectRequestAnswer({ projectId, handle, answer: how, comment, by, viewer: V(by) });
-const seen = (w, by) => w.r.projectDirectory({ viewer: V(by) }).projects.find((p) => p.id === "PROJ-D");
+/**
+ * @param {{r: ProjectRoster}} w
+ * @param {string} by
+ */
+const seen = (w, by) => { const d = w.r.projectDirectory({ viewer: V(by) });
+  return ("projects" in d ? d.projects : undefined).find((p) => p.id === "PROJ-D"); };
 
 test("R44 R9's request carries closed and closed_comment: a declined request is read back by the requester with the owner's word", async () => {
   const w = await answerWorld();
@@ -62,34 +81,40 @@ test("R44 projectRequestsAnswered: the member's answers, newest first, each with
   answer(w, "dee", "decline", "No room.", "PROJ-E");
   const got = w.r.projectRequestsAnswered({ by: "ann", viewer: V("ann") });
   assert.equal(got.ok, true);
-  assert.deepEqual([got.count, got.truncated], [3, false]);
-  assert.deepEqual(got.answered.map((x) => [x.projectId, x.requester.handle, x.answer, x.comment]),
+  assert.deepEqual([("count" in got ? got.count : undefined), ("truncated" in got ? got.truncated : undefined)], [3, false]);
+  assert.deepEqual(("answered" in got ? got.answered : undefined).map((x) => [x.projectId, x.requester.handle, x.answer, x.comment]),
     [["PROJ-E", "dee", "declined", "No room."], ["PROJ-D", "dee", "granted", null], ["PROJ-D", "cal", "declined", "Not yet."]],
     "newest first");
-  const first = got.answered[0];
+  const first = ("answered" in got ? got.answered : undefined)[0];
   assert.deepEqual([first.name, first.requester.member], ["Second E", "dee"]);
   assert.match(first.closed, /^\d{4}-\d\d-\d\dT/);
   /* only what the member answered: bob answered none; the requester's own withdrawal is not an answer; a limit lowers the page */
-  assert.deepEqual(w.r.projectRequestsAnswered({ by: "bob", viewer: V("bob") }).answered, []);
+  const bob = w.r.projectRequestsAnswered({ by: "bob", viewer: V("bob") });
+  assert.deepEqual(("answered" in bob ? bob.answered : undefined), []);
   ask(w, "eve");
   w.r.projectRequestWithdraw({ projectId: "PROJ-D", by: "eve", viewer: V("eve") });
-  assert.equal(w.r.projectRequestsAnswered({ by: "eve", viewer: V("eve") }).answered.length, 0, "a withdrawal is not an answer");
+  const eve = w.r.projectRequestsAnswered({ by: "eve", viewer: V("eve") });
+  assert.equal(("answered" in eve ? eve.answered : undefined).length, 0, "a withdrawal is not an answer");
   const one = w.r.projectRequestsAnswered({ by: "ann", viewer: V("ann"), limit: 2 });
-  assert.deepEqual([one.count, one.limit, one.truncated], [2, 2, true]);
-  assert.equal(one.answered[0].projectId, "PROJ-E", "the cap cuts the oldest");
+  assert.deepEqual([("count" in one ? one.count : undefined), ("limit" in one ? one.limit : undefined),
+    ("truncated" in one ? one.truncated : undefined)], [2, 2, true]);
+  assert.equal(("answered" in one ? one.answered : undefined)[0].projectId, "PROJ-E", "the cap cuts the oldest");
 });
 
 test("R44 projectRequestsAnswered names a requester by handle and member id; a read writes nothing; no member behind the call is refused", async () => {
   const w = await answerWorld();
   ask(w, "cal");
   answer(w, "cal", "decline", "No.");
-  const row = w.r.projectRequestsAnswered({ by: "ann", viewer: V("ann") }).answered[0];
+  const got = w.r.projectRequestsAnswered({ by: "ann", viewer: V("ann") });
+  const row = ("answered" in got ? got.answered : undefined)[0];
   assert.deepEqual(row.requester, { member: "cal", handle: "cal" });
   const before = snapshot(w);
   w.r.projectRequestsAnswered({ by: "ann", viewer: V("ann") });
   assert.equal(snapshot(w), before, "a read writes nothing");
-  assert.equal(w.r.projectRequestsAnswered({ by: "ann", viewer: V("dee") }).reason, "PROJECT_REQUEST_NEEDS_A_MEMBER", "by and viewer must name one person");
-  assert.equal(w.r.projectRequestsAnswered({ by: "class:ai", viewer: "class:ai" }).reason, "PROJECT_REQUEST_NEEDS_A_MEMBER");
+  const two = w.r.projectRequestsAnswered({ by: "ann", viewer: V("dee") });
+  assert.equal(("reason" in two ? two.reason : undefined), "PROJECT_REQUEST_NEEDS_A_MEMBER", "by and viewer must name one person");
+  const machine = w.r.projectRequestsAnswered({ by: "class:ai", viewer: "class:ai" });
+  assert.equal(("reason" in machine ? machine.reason : undefined), "PROJECT_REQUEST_NEEDS_A_MEMBER");
 });
 
 test("R44 projectRequestsAnswered: only for projects the member can still see; a project she has since been removed from names nothing", async () => {
@@ -99,13 +124,16 @@ test("R44 projectRequestsAnswered: only for projects the member can still see; a
   assert.equal(w.r.projectOwnerAdd({ projectId: "PROJ-X", handle: "bob", by: "ann", viewer: V("ann") }).ok, true);
   ask(w, "cal", "PROJ-X");
   answer(w, "cal", "decline", "no", "PROJ-X", "bob");
-  assert.equal(w.r.projectRequestsAnswered({ by: "bob", viewer: V("bob") }).answered.length, 1, "control: she still sees it");
+  const still = w.r.projectRequestsAnswered({ by: "bob", viewer: V("bob") });
+  assert.equal(("answered" in still ? still.answered : undefined).length, 1, "control: she still sees it");
   /* bob steps down as an owner (both owners agree at two) and ann removes him from the project */
-  const down = (by) => w.r.projectOwnerRemove({ projectId: "PROJ-X", handle: "bob", by, reason: "stepping down", viewer: V(by) });
+  const down = (/** @type {string} */ by) => w.r.projectOwnerRemove({ projectId: "PROJ-X", handle: "bob", by, reason: "stepping down", viewer: V(by) });
   down("ann");
   assert.equal(down("bob").ok, true);
   assert.equal(w.m.projectRemove({ projectId: "PROJ-X", handle: "bob", by: "ann", viewer: V("ann") }).ok, true);
-  assert.deepEqual(w.r.projectRequestsAnswered({ by: "bob", viewer: V("bob") }).answered, [],
+  const gone = w.r.projectRequestsAnswered({ by: "bob", viewer: V("bob") });
+  assert.deepEqual(("answered" in gone ? gone.answered : undefined), [],
     "a project she cannot see in full names nothing");
-  assert.equal(w.r.projectRequestsAnswered({ by: "ann", viewer: V("ann") }).answered.length, 0, "control: ann answered none there");
+  const ann = w.r.projectRequestsAnswered({ by: "ann", viewer: V("ann") });
+  assert.equal(("answered" in ann ? ann.answered : undefined).length, 0, "control: ann answered none there");
 });

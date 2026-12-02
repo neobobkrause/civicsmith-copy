@@ -7,16 +7,25 @@ import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { projectRosterOps } from "../../../src/project-roster/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+/** @import { Asked, SqlBinding } from "../../../src/project-roster/index.mjs" */
 
+/**
+ * @template {{id: string}} P
+ * @param {{projects: P[]}} a
+ * @param {string} id
+ */
 const row = (a, id) => a.projects.find((p) => p.id === id);
 const NOW = Date.parse("2026-10-21T12:00:00Z");
 
 /* PROJ-1 cites INQ-1 and INQ-2, INQ-3 severed, a non-inquiry, and a target nobody holds; INQ-2 belongs to a hidden project ann
    cannot see. PROJ-2 cites none. PROJ-3 cites INQ-1 only. The reader double answers 1 shared draft for PROJ-1 and PROJ-3. */
+/** @type {Record<string, {count: number, newest: string}>} */
 const SHARED = { "PROJ-1": { count: 1, newest: "2026-10-15T09:00:00Z" }, "PROJ-3": { count: 2, newest: "2026-10-18T09:00:00Z" } };
+/** @param {Record<string, {count: number, newest: string}>} [answer] */
 function reader(answer = SHARED) {
+  /** @type {{projectIds: string[], viewer: Asked}[]} */
   const calls = [];
-  const fn = (asked) => { calls.push(asked); return Object.fromEntries(asked.projectIds.filter((id) => answer[id]).map((id) => [id, answer[id]])); };
+  const fn = (/** @type {{projectIds: string[], viewer: Asked}} */ asked) => { calls.push(asked); return Object.fromEntries(asked.projectIds.filter((id) => answer[id]).map((id) => [id, answer[id]])); };
   fn.calls = calls;
   return fn;
 }
@@ -65,7 +74,7 @@ test("R42 a question the viewer may not see is not counted; once she sees its pr
 
 test("R42 the number of reads made does not grow with the number of projects, and the reader is asked once", async () => {
   const w = await fixture();
-  const measure = () => { let n = 0; const exec = w.sql.exec; w.sql.exec = (...a) => { n++; return exec.apply(w.sql, a); };
+  const measure = () => { let n = 0; const exec = w.sql.exec; w.sql.exec = (/** @type {[string, ...(SqlBinding | boolean)[]]} */ ...a) => { n++; return exec.apply(w.sql, a); };
     const sharedDraftsOf = reader(); const l = w.r.projectList({ viewer: V("ann"), sharedDraftsOf }); w.sql.exec = exec;
     return { n, asked: sharedDraftsOf.calls.length, count: l.projects.length }; };
   const three = measure();
