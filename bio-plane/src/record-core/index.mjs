@@ -28,22 +28,449 @@ import { checkBundle, createSha256, EXTENSION_ARMS, LEGACY_TYPE_ALIASES, ID_TABL
 import { RECORD_SCHEMA } from "./schema.mjs";
 import { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
+/** @import { Finding } from "../record-grammar/bundle.mjs" */
 
+/** R71: this module's schema (`bundles`, `files`, `history`, `manifest`, `leases`, `seq`, `minted_ids`, `settings`,
+ *  `tombstones`, `derived_stale`, `bookkeeping_tally`), the SQL text `migrate()` runs first; re-exported from
+ *  `./schema.mjs`, owned by `record-core-tables`. */
 export { RECORD_SCHEMA };
+/** The refusal rows every refusal here answers with (`RECORD_CORE_CHECKS`, C-59.5–.9, C-102, C-132) and the set form's
+ *  rows (`PER_ITEM_CHECKS`, C-75.1–.5), each `{check, translation, where}` by code; re-exported from `./checks.mjs`,
+ *  owned by `record-core-tables`. */
 export { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
+
+/* ---- the kinds this module's entries accept and hand back ---- */
+
+/**
+ * The fields a refusal of this module may carry beside its row's, each its own (who registered, what table, which id).
+ * @typedef {{module?: string | null, heldBy?: string, table?: string | null, id?: string, name?: string, key?: string, class?: string, declaredBy?: string, part?: number}} RefusalFields
+ */
+/**
+ * A refusal under one of this module's rows (DEC-49): `reason` and `code` the same code, `check` and `translation` its
+ * row's, `detail` one fixed sentence, beside the refusal's own fields.
+ * @typedef {RefusalFields & {ok: false, reason: string, code: string, check: string, translation: string, detail: string}} Refusal
+ */
+/**
+ * What a store gate's check answers (R78): a pass (null or undefined), or a refusal naming its `code`, among whatever
+ * other fields the check's own refusal carries.
+ * @typedef {{readonly code?: JsonValue, readonly [field: string]: JsonValue | undefined} | null | undefined} GateAnswer
+ */
+/**
+ * A refusal a store gate's check answered (R78), given back with `ok: false` and its `code` as `reason`; the check's
+ * other fields are its own and pass unread. Or one of this module's own rows (a `Refusal`).
+ * @typedef {{ok: false, reason: string, code: string} | Refusal} GateRefusal
+ */
+/**
+ * R62: no free opaque id could be drawn.
+ * @typedef {{ok: false, reason: "MINT_EXHAUSTED", code: "MINT_EXHAUSTED", check: string, translation: string, prefix: string, detail: string}} MintExhausted
+ */
+/** A promise, or anything else with a `then` to call. @typedef {{then: (onFulfilled: null, onRejected: () => void) => void}} Thenable */
+/**
+ * Anything other than the function a door asks for, which the door refuses (R59, R63, R65, R67, R68, R69, R78).
+ * @typedef {string | number | bigint | boolean | symbol | null | undefined | {readonly [key: string]: unknown}} NotAFunction
+ */
+/** A value a column holds or a statement binds, as SQLite hands it over. @typedef {string | number | bigint | null | Uint8Array | ArrayBuffer} SqlValue */
+/** A row a statement answers, read column by column. @typedef {{readonly [column: string]: SqlValue}} Row */
+/**
+ * R39: the storage's SQL: `exec` runs one statement and answers its rows; `databaseSize` is the database's size, when
+ * the storage states one.
+ * SQLite judges each binding itself, refusing one it cannot store.
+ * @typedef {{exec: (query: string, ...bindings: unknown[]) => Iterable<Row, void, undefined>, readonly databaseSize?: number}} SqlHandle
+ */
+/**
+ * R39: a Durable Object's storage, as this module reads it.
+ * @typedef {Object} RecordStorage
+ * @property {SqlHandle} [sql] the SQLite handle; a storage that holds none (an in-memory stand-in) answers no statement
+ * @property {<T>(fn: () => T) => T} transactionSync runs `fn` as one transaction, nesting as savepoints
+ * @property {undefined} [storage] a storage is not a Durable Object's state
+ */
+/**
+ * R39: a Durable Object's state, whose storage this module reads.
+ * @typedef {{storage: RecordStorage}} RecordContext
+ */
+/**
+ * R2, R38: the instance's evidence bucket, as this module asks it.
+ * @typedef {Object} EvidenceBucket
+ * @property {(key: string) => Promise<unknown>} head answers the object's metadata, or null when it is not held
+ * @property {(key: string, options?: {range: {offset: number, length: number}}) => Promise<EvidenceObject | null>} get
+ * @property {(key: string, bytes: EvidenceBytes, options: {sha256: string}) => Promise<unknown>} put
+ * @property {(key: string) => Promise<MultipartUpload>} [createMultipartUpload] R2's multipart upload, where the bucket has it
+ */
+/** R87: an object the bucket holds, read whole. @typedef {{arrayBuffer: () => Promise<ArrayBuffer>}} EvidenceObject */
+/** R38: bytes handed to the bucket. @typedef {ArrayBuffer | Uint8Array | string | ReadableStream<Uint8Array>} EvidenceBytes */
+/**
+ * R87: one multipart upload of the bucket's.
+ * @typedef {Object} MultipartUpload
+ * @property {(n: number, bytes: Uint8Array) => Promise<UploadedPart>} uploadPart
+ * @property {(parts: UploadedPart[]) => Promise<unknown>} complete
+ * @property {() => Promise<unknown>} abort
+ */
+/** R87: what the bucket answers for an uploaded part, handed back to it whole at `complete`. @typedef {{partNumber: number, etag: string}} UploadedPart */
+/**
+ * R39: what the first `recordOf` call reads.
+ * @typedef {Object} RecordOptions
+ * @property {EvidenceBucket | null} [evidence] the instance's evidence bucket (R2), or null; one without a `get` function is none
+ * @property {string | (() => string)} [evidencePrefix] what every evidence key begins with, or a function answering it
+ */
+/**
+ * R13: a live file stored inline.
+ * @typedef {Object} InlineFile
+ * @property {string} text
+ * @property {string} sha256
+ */
+/**
+ * R13: a live file stored as a blob: its reference, never its bytes.
+ * @typedef {Object} BlobFile
+ * @property {string | null} blobSha
+ * @property {number} bytes
+ * @property {string} sha256
+ */
+/**
+ * R58: a file as `fileDigestOf` and `inlineBytesOf` read it: inline `text` when it is a string, else a blob's `blobSha`
+ * when it is a non-empty string; anything else is neither.
+ * @typedef {Object} FileContent
+ * @property {unknown} [text]
+ * @property {unknown} [blobSha]
+ */
+/** R15: a blob as a bundle's image names it: its reference, never its bytes; a live one carries its size. @typedef {{blobSha: string | null, sha256: string, bytes?: number}} ImageBlob */
+/**
+ * R15: a bundle's image, path to inline text or blob reference.
+ * @typedef {{[path: string]: string | ImageBlob}} BundleImage
+ */
+/**
+ * R34
+ * @typedef {Object} BundleInfo
+ * @property {string} id
+ * @property {string} type
+ * @property {string | null} title
+ * @property {string | null} project
+ */
+/**
+ * R41
+ * @typedef {Object} BundleHead
+ * @property {string} bundleSha
+ * @property {number} rowVersion
+ * @property {string} type
+ * @property {string | null} title
+ * @property {string} currentState
+ * @property {string | null} priorState
+ * @property {string} groupId
+ */
+/** R42: a file a manifest entry records: its path and digest, as `commit` wrote it. @typedef {{name: string, sha256: string | null}} ManifestFile */
+/**
+ * R42: a manifest entry; `seq` its write-order rank (R16).
+ * @typedef {Object} ManifestEntry
+ * @property {string} kind
+ * @property {string | null} base
+ * @property {string | null} author
+ * @property {string} created
+ * @property {unknown[]} files what the entry's file list holds, as it was written (`commit` writes `ManifestFile`s)
+ * @property {string | null} writer
+ * @property {string | null} operation
+ * @property {number} seq
+ */
+/**
+ * R53: a manifest entry as `manifestByAuthor` lists it.
+ * @typedef {Object} AuthorEntry
+ * @property {string} snapKey
+ * @property {string} kind
+ * @property {string | null} base
+ * @property {string | null} author
+ * @property {string} created
+ * @property {string | null} writer
+ * @property {string | null} operation
+ */
+/**
+ * R35, R36: a page of bundle ids in id order; `cursor` the last id listed, null when none.
+ * @typedef {Object} IdPage
+ * @property {string[]} ids
+ * @property {string | null} cursor
+ */
+/**
+ * R35, R36, R53, R79: a bounded read's page.
+ * @typedef {Object} PageArgs
+ * @property {string | null} [after] the cursor: list after this id
+ * @property {number | string | null} [limit] at most this many
+ * @bound limit: clamped to 1..1000, 200 when absent or not a number
+ */
+/** R56: one disagreeing row as the digest census lists it. @typedef {{bundle_id: string, snap_key?: string, path: string, stored: string, computed: string | null, bytes_stored?: number, digest: "disagrees" | "agrees"}} DigestListed */
+/**
+ * R56: one table's part of the digest census.
+ * @typedef {Object} DigestCensusPart
+ * @property {number} rows
+ * @property {number} inline
+ * @property {number} blob
+ * @property {number} digest_disagrees
+ * @property {number} bytes_disagree
+ * @property {DigestListed[]} listed
+ */
+/**
+ * R56
+ * @typedef {Object} DigestCensus
+ * @property {true} ok
+ * @property {DigestCensusPart} files
+ * @property {DigestCensusPart} history
+ * @property {0} rewritten
+ * @property {string} note
+ */
+/** R57: one bundle as the snap-key census lists it. @typedef {{bundle_id: string, promotions: number, manifest_rows: number, overwritten: number, undetermined: number, creation_row: boolean, unanchored: string[]}} SnapKeyListed */
+/**
+ * R57
+ * @typedef {Object} SnapKeyCensus
+ * @property {true} ok
+ * @property {number} bundles
+ * @property {number} manifest_rows
+ * @property {number} promotions
+ * @property {number} overwritten
+ * @property {number} undetermined
+ * @property {number} bundles_with_deficit
+ * @property {number} excess
+ * @property {number} orphan_manifest_bundles
+ * @property {SnapKeyListed[]} listed
+ * @property {0} rewritten
+ * @property {string} note
+ */
+/**
+ * R56, R57: a census's listing bound.
+ * @typedef {Object} CensusArgs
+ * @property {number | string | null} [limit] rows (R56) or bundles (R57) listed
+ * @bound limit: an integer 0..500 (larger is 500, negative 0), 50 when absent, empty or not an integer
+ */
+/**
+ * R33: one live file a commit writes.
+ * @typedef {Object} CommitFile
+ * @property {string} path
+ * @property {string | null} [text] inline content
+ * @property {string | null} [blobSha] a blob's content address
+ * @property {number} [bytes] absent: the UTF-8 length of `text`, else 0
+ * @property {string} sha256
+ */
+/**
+ * R33, R44: a commit, as `promotion` asks it.
+ * @typedef {Object} CommitArgs
+ * @property {string} bundleId
+ * @property {string} type
+ * @property {string | null} [title]
+ * @property {string | null} [project]
+ * @property {string} snapKey
+ * @property {string} [kind] absent: "promotion"
+ * @property {string | null} [base]
+ * @property {string | null} [author]
+ * @property {string | null} [writer]
+ * @property {string | null} [operation]
+ * @property {CommitFile[]} [files]
+ * @property {string} [state]
+ * @property {string | null} [priorState]
+ * @property {string | null} [group] absent or null keeps the group held
+ * @property {string} [created]
+ * @property {string} [lastUpdated]
+ * @property {string | null} [criticality]
+ * @property {string} [at] the entry's time; absent: this module's clock
+ */
+/**
+ * R63, R74: the bundles a caller may not see, as SQL, or null for none.
+ * @typedef {Object} Hid
+ * @property {string} sql
+ * @property {SqlValue[]} args
+ */
+/** R63: one module's figures, by name: a count each, or nothing for one it could not read. @typedef {{readonly [figure: string]: number | null | undefined}} CountsAnswer */
+/** R63: a module's figures, asked once per answer; the caller's sight passed on unread. @typedef {(hid: Hid | null) => CountsAnswer | Thenable | null | undefined} CountsSource */
+/** R64, R65: one of the instance's figures, as its source answers it: a count, or null when it could not be read. @typedef {number | null} Figure */
+/** R64, R65: the instance's figures by name, as the source answers them. @typedef {{[figure: string]: Figure}} Figures */
+/** R65: the one source of the instance's figures. @typedef {(args: {viewer: string | null | undefined, proof: boolean}) => Figures | Thenable | null | undefined} FiguresSource */
+/** R18, R20: a finding the check catalogue, a grammar or an audit check raised on a bundle. @typedef {{check: string, severity: string, message: string, code?: string, translation?: string}} AuditFinding */
+/** R18: one offending bundle, with at most five of its errors. @typedef {{bundleId: string, errors: Array<{check: string, detail: string}>}} Offender */
+/** A value as JSON carries it: what a finding answers, through the door. @typedef {string | number | boolean | null | JsonList | JsonRecord} JsonValue */
+/** @typedef {JsonValue[]} JsonList */
+/** @typedef {{[key: string]: JsonValue}} JsonRecord */
+/**
+ * R18, R20, R59: an audit page's own figures, which no finding moves, without the page's ids.
+ * @typedef {Object} AuditCounts
+ * @property {true} ok
+ * @property {number} checked
+ * @property {number} clean
+ * @property {number} withErrors
+ * @property {{[check: string]: number}} tally counts by check id
+ * @property {{[checkAndCode: string]: number}} [tallyDetail] counts by `<check>/<code>`, absent when no code was carried
+ * @property {Offender[]} offenders
+ * @property {number} limit
+ * @property {string | null} cursor
+ * @bound offenders: at most 20, each with at most 5 errors
+ */
+/** R68: each registered finding's answer, under its key. @typedef {{[key: string]: JsonValue}} AuditStated */
+/**
+ * R18, R20, R59, R68: an audit page's report: its figures, the page's ids, and each R68 finding's answer under its key.
+ * @typedef {AuditStated & AuditCounts & {page: string[]}} AuditReport
+ */
+/** R68: one bundle of the page a finding reads. @typedef {{bundleId: SqlValue, type: SqlValue, state: SqlValue}} AuditPageBundle */
+/** R68: the page a finding reads. @typedef {{bundles: AuditPageBundle[], after: string, last: string}} AuditPage */
+/** R59: what an audit check reads of a bundle: `checkBundle`'s input, with `bundleId` and the bundle's `readImage` as `raw`. @typedef {{bundleId: string, folderName: string, raw: BundleImage, files: Map<string, string>, elidedPaths: Set<string>, sha256: (v: string | Uint8Array) => Promise<string>, sha512: (b: Uint8Array) => Promise<Uint8Array>, resolveTarget: (t: unknown) => boolean}} AuditImage */
+/** R45, R69: the options a bundle's checks are given. @typedef {{readonly [option: string]: unknown}} AuditContext */
+/** R59: an audit check, `check(image, context)`, answering its findings (a list, or a promise of one). @typedef {(image: AuditImage, context: AuditContext) => AuditFinding[] | Promise<AuditFinding[] | null | undefined> | null | undefined} AuditCheck */
+/** R68: a page finding, `finding(page)`. @typedef {(page: AuditPage) => JsonValue | Promise<JsonValue>} AuditFindingFn */
+/** R69: a bundle's options, `context(bundleId)`. @typedef {(bundleId: string) => unknown} AuditContextFn */
+/** R67: a grammar's arm, as record-grammar's `checkBundle` calls it. @typedef {(ctx: unknown, findings: unknown, ...more: unknown[]) => unknown} GrammarArm */
+/** R67: a grammar as `checkBundle` takes it. @typedef {{readonly module: string, readonly ids: ReadonlyArray<string>, readonly arm: GrammarArm}} BundleGrammar */
+/** R67: what a grammar registration names. @typedef {{ids?: unknown, arm?: GrammarArm | NotAFunction}} GrammarArgs */
+/** R77: a rebuilt row, column to value, bound as the rebuild gave it. @typedef {{[column: string]: unknown}} RebuiltRow */
+/** R77: a rebuild, `rebuild(scope)`, answering the rows. @typedef {(scope: {[column: string]: string | number} | null) => unknown} Rebuild */
+/**
+ * R21, R46, R77: one table's declaration.
+ * @typedef {Object} TableEntry
+ * @property {unknown} name
+ * @property {unknown} [purge] "clear" or "exempt"
+ * @property {unknown} [expunge] "tombstone" or "none"
+ * @property {unknown} [export] "yes", "admin-only" or "never"
+ * @property {unknown} [sight] "group", "bundle", "source" or "owner"
+ * @property {unknown} [derive] "stored" or "derived-rebuildable"
+ * @property {unknown} [version_chain]
+ * @property {unknown} [keys] columns keying a row to a bundle
+ * @property {unknown} [whole] the whole-store purge's WHERE clause
+ * @property {unknown} [clears] columns a bundle's purge sets to NULL
+ * @property {unknown} [key] a derived-rebuildable table's row key columns
+ * @property {unknown} [from] the stored tables it is rebuilt from
+ * @property {Rebuild | NotAFunction} [rebuild]
+ * @bound names: plain identifiers; every class present, from its listed values; a derived-rebuildable table names rebuild and key
+ */
+/** R21: a declared table's classes. @typedef {{readonly purge: string, readonly expunge: string, readonly export: string, readonly sight: string, readonly derive: string, readonly version_chain: boolean}} TableClasses */
+/**
+ * R21, R46, R77: a table's declaration as this module holds it.
+ * @typedef {{readonly module: string, readonly name: string, readonly exempt: boolean, readonly classes: TableClasses, readonly keyedSight: boolean, readonly keys: ReadonlyArray<string> | null, readonly whole: string | null, readonly clears: ReadonlyArray<string>, readonly rebuild: Rebuild | null, readonly key: ReadonlyArray<string> | null, readonly from: ReadonlyArray<string> | null}} Declaration
+ */
+/** R21: what a declaration answers beside its classes, each only when it applies. @typedef {{keys?: string[], whole?: string, clears?: string[], sight?: string, key?: string[], from?: string[] | null}} DeclaredOptional */
+/**
+ * R21: a declaration as `declaredTables()` answers it.
+ * @typedef {Object} DeclaredTable
+ * @property {string} module
+ * @property {string} name
+ * @property {string[]} [keys]
+ * @property {string} [whole]
+ * @property {string[]} [clears]
+ * @property {string} purge
+ * @property {string} expunge
+ * @property {string} export
+ * @property {string} sight
+ * @property {string} derive
+ * @property {boolean} version_chain
+ * @property {string[]} [key]
+ * @property {string[] | null} [from]
+ */
+/**
+ * R77: a held row's key: `{column: value}` over the declared key columns, or a bare value for a one-column key.
+ * @typedef {string | number | {readonly [column: string]: unknown}} RowKey
+ */
+/** R77: a held or rebuilt row, column to value, as SQLite reads it back. @typedef {{[column: string]: SqlValue}} HeldRow */
+/**
+ * R77: a comparison of a rebuild with the held rows.
+ * @typedef {{same: true} | {same: false, first: {key: HeldRow, held: HeldRow | null, rebuilt: HeldRow | null}}} RebuildComparison
+ */
+/**
+ * R78: a table's check, answering null or undefined for a pass, or a refusal carrying a non-empty `code`.
+ * @typedef {(row: unknown, ctx: {op: unknown}) => GateAnswer | Thenable} StoreCheck
+ */
+/**
+ * R79: what an expunge removes and why.
+ * @typedef {Object} ExpungeArgs
+ * @property {unknown} [module]
+ * @property {unknown} [table]
+ * @property {unknown} [key] `{column: value}`
+ * @property {unknown} [ground] "unlawful", "confidential", "court_order" or "lawful_demand"
+ * @property {unknown} [order] the recorded order, for court_order
+ * @property {unknown} [demandKind] the profile's demand kind, for lawful_demand
+ * @property {unknown} [by] the member expunging
+ */
+/**
+ * R79: a tombstone, holding none of the removed content.
+ * @typedef {Object} Tombstone
+ * @property {string} table
+ * @property {{[column: string]: string | number} | null} key
+ * @property {string} ground
+ * @property {string} [order]
+ * @property {string} [demandKind]
+ * @property {string} by
+ * @property {string} at
+ */
+/** R79: a tombstone as `tombstones` lists it, read back from the record. @typedef {{seq: number, table: string, key: {[column: string]: string | number} | null, ground: string, order?: string, demandKind?: string, by: string, at: string}} ListedTombstone */
+/**
+ * R38, R87, R88: the instance's evidence store, keyed by digest.
+ * @typedef {Object} EvidenceStore
+ * @property {(digest: unknown) => Promise<unknown>} head
+ * @property {(digest: unknown, options?: {range?: unknown} | null) => Promise<EvidenceObject | null>} get
+ * @property {(digest: unknown, bytes: EvidenceBytes) => Promise<unknown>} put
+ * @property {(digest: unknown, partDigests: unknown) => Promise<{ok: true, size: number} | {ok: true, already: true} | Refusal>} [putFromParts]
+ * @bound range: offset a whole number from 0, length a whole number from 1
+ */
+/** R50: an item's scalar fields, strings cut at 400 characters. @typedef {{[field: string]: string | number | boolean | null}} Asked */
+/**
+ * R49–R52: one item's outcome in a set, beside the item's own answer's fields, which pass unread.
+ * @typedef {{index: number, outcome: "applied" | "retained", asked: Asked | null}} PerItemOutcome
+ */
+/** R50: the single act a set applies to each item. @typedef {(body: {[field: string]: unknown}) => unknown} PerItemAct */
+/**
+ * R50, R52: a set act's answer, every item applied (`weight` "per-item", `retained` 0).
+ * @typedef {{ok: true, op: string, weight: string, count: number, applied: number, retained: number, items: PerItemOutcome[], detail: string}} PerItemApplied
+ */
+/**
+ * R50, R52: a set refused whole (`SET_NO_ITEMS`; `SET_TOO_LARGE`, with `max`) or with items retained
+ * (`SET_ITEMS_RETAINED`, with `applied`, `retained` and `items`, each a `PerItemOutcome`).
+ * @typedef {{ok: false, reason: string, code: string, check: string, translation: string, detail: string, op: string, weight: string, count: number, max?: number, applied?: number, retained?: number, items?: PerItemOutcome[]}} PerItemRefusal
+ */
+/** R50: a set's or an item's refusal under its row, before the set's own fields. @typedef {{ok: false, reason: string, code: string, check: string, translation: string, detail: string, op?: string, weight?: string, count?: number, max?: number, applied?: number, retained?: number, items?: PerItemOutcome[]}} PerItemRefusalCore */
+/**
+ * R85: an op declared beside the ops map.
+ * @typedef {Object} DeclaredOp
+ * @property {string[]} classes
+ * @property {boolean} mutating
+ * @property {string} weight
+ * @property {string} needs
+ * @property {string} description
+ * @property {{accepts: string[], requires: string[]}} fields
+ */
+/** R72: the request's URL, whose query the arms read. @typedef {{searchParams: {get(name: string): string | null, has(name: string): boolean}}} OpsUrl */
+/** R73: membership's sight, `sight(viewer)` answering `{sql, args}`, the bundles that viewer sees. @typedef {(viewer: string | null) => Hid | null | undefined} Sight */
+/** R72: purge's answer through the route. @typedef {{ok: true, scope: string, before: Figures, after: Figures, removed: {[figure: string]: number}}} PurgeAnswer */
+/** R73: the audit's answer through the route: the page's figures without its ids, each finding's answer, and `total`. @typedef {AuditStated & AuditCounts & {total: number}} RouteAudit */
+/**
+ * R72, R73: this module's route arms, each a function of no arguments.
+ * @typedef {Object} RecordCoreOps
+ * @property {() => {id: string} | MintExhausted | Refusal} allocid
+ * @property {() => LeaseAnswer} lease
+ * @property {() => SnapKeyCensus} snapkeycensus
+ * @property {() => DigestCensus} digestcensus
+ * @property {() => Figures} stats
+ * @property {() => Promise<RouteAudit>} audit `{ok, checked, clean, withErrors, tally, tallyDetail?, offenders, limit, cursor, total}` and each finding
+ * @property {() => PurgeAnswer} purge
+ */
+/**
+ * R10–R12: a lease taken (the bundle's current digest as `base`, null when not held), refused because another
+ * actor holds it live, or refused as anonymous.
+ * @typedef {{ok: true, actor: string, expires: string, base: string | null} | {ok: false, heldBy: string, until: string} | Refusal} LeaseAnswer
+ */
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const C_ID = /^C-\d+(\.\d+)?$/;             /* a catalogue check id, as `checkBundle`'s grammars name them */
 
 /* A refusal under one of this module's own rows (DEC-49): its code, its row's check and translation, and the detail;
    `more` adds the refusal's own fields and never replaces these. */
+/** @param {keyof typeof RECORD_CORE_CHECKS} code @param {string} detail @param {RefusalFields} [more] @returns {Refusal} */
 function rowRefusal(code, detail, more) {
   const row = RECORD_CORE_CHECKS[code];
   return { ...more, ok: false, reason: code, code, check: row.check, translation: row.translation, detail };
 }
 const REFUSED = Symbol("record-core-refusal");
+/** @param {ArrayBuffer | Uint8Array} b @returns {string} */
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 const te = new TextEncoder();
+
+/* The record's own columns, as SQLite hands them back, read at the type their table declares (`schema.mjs`): a TEXT
+   column is a string, an INTEGER column a number, and a nullable one may also be null. Each answers a value of its
+   column's type exactly as SQLite gave it. */
+/** @param {SqlValue | undefined} v a TEXT column's value @returns {string} */
+const textOf = (v) => (typeof v === "string" ? v : String(v));
+/** @param {SqlValue | undefined} v a nullable TEXT column's value @returns {string | null} */
+const textOrNull = (v) => (v === null || v === undefined ? null : textOf(v));
+/** @param {SqlValue | undefined} v an INTEGER column's value @returns {number} */
+const numberOf = (v) => (typeof v === "number" ? v : Number(v));
 
 /* ---- the instant (R47, R48): module-level functions ---- */
 
@@ -60,12 +487,22 @@ const te = new TextEncoder();
    negative, zero or positive like a comparator, and NaN when either side is not an instant, so a
    `> 0` / `< 0` test is false for an unreadable stamp rather than ranking it as zero. Where a
    comparison crosses act kinds, it goes through this. */
+/** R47 (N58, K85): the instant `when` spelled in UTC as ISO 8601 at the precision named.
+ *  @param {unknown} precision "second" (`YYYY-MM-DDTHH:MM:SSZ`) or "millisecond" (`YYYY-MM-DDTHH:MM:SS.sssZ`)
+ *  @param {number} [when] milliseconds since the epoch; absent: now
+ *  @returns {string}
+ *  @throws {Error} when `precision` is any other value, naming it
+ *  @bound precision: exactly "second" or "millisecond" */
 export function stampInstant(precision, when = Date.now()) {
   if (precision !== "millisecond" && precision !== "second")
     throw new Error(`stampInstant: precision is "second" or "millisecond", never ${JSON.stringify(precision)}`);
   const iso = new Date(when).toISOString();
   return precision === "millisecond" ? iso : iso.replace(/\.\d+Z$/, "Z");
 }
+/** R48 (N58, K85): two instants compared as instants, in either spelling, never as strings; a comparator. Never throws.
+ *  @param {unknown} a
+ *  @param {unknown} b
+ *  @returns {number} negative, zero or positive; NaN when either side is not a non-empty readable instant string */
 export function instantOrder(a, b) {
   const x = typeof a === "string" && a ? Date.parse(a) : NaN, y = typeof b === "string" && b ? Date.parse(b) : NaN;
   return x - y;
@@ -74,7 +511,9 @@ export function instantOrder(a, b) {
 /* ---- a file's digest and size (R58): module-level functions ---- */
 
 /** R57's creation marker: the SHA-256 of the empty string, the base a creation's manifest entry records, as the
- *  check catalogue recognises it. */
+ *  check catalogue recognises it.
+ *  @type {string}
+ *  @bound 64 lowercase hex characters */
 export const EMPTY_STRING_SHA = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
 /* REC-175: THE ONE COMPUTATION of what a promoted file's digest IS, read by `promotion` before any write and by
@@ -82,6 +521,10 @@ export const EMPTY_STRING_SHA = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934
    about what a disagreement is. An inline file is hashed over `new TextEncoder().encode(text)` — the UTF-8 bytes
    of the string the `files.content` column stores, never a normalised copy (no trimming, no line-ending fold).
    A blob-backed file's digest is its content address, `blobSha`, lower-cased. Null for neither. */
+/** R58: a file's digest, the one computation of it. Never throws.
+ *  @param {FileContent | null | undefined} f
+ *  @returns {string | null} SHA-256 lowercase hex of `text`'s UTF-8 bytes as given, else `blobSha` lower-cased, else null
+ *  @bound 64 lowercase hex characters for inline text */
 export function fileDigestOf(f) {
   if (f && typeof f.text === "string") return createSha256().update(te.encode(f.text)).hex();
   if (f && typeof f.blobSha === "string" && f.blobSha) return f.blobSha.toLowerCase();
@@ -90,36 +533,82 @@ export function fileDigestOf(f) {
 /* REC-178: THE ONE MEASURE of an inline file's size — the byte length of the UTF-8 encoding of the string the
    `files.content` column stores — read by `promotion` (the stored figure and its inline bound) and by `digestCensus`
    (the held figure), so the door and the census cannot disagree about what a size is. Null for a blob-backed file. */
+/** R58: an inline file's size, the one measure of it. Never throws.
+ *  @param {FileContent | null | undefined} f
+ *  @returns {number | null} the UTF-8 byte length of `text`; null when there is no text
+ *  @bound a whole number, zero or more */
 export function inlineBytesOf(f) {
   return f && typeof f.text === "string" ? te.encode(f.text).length : null;
 }
 
 /* R56, R57: a census's listing bound — an integer 0..500, 50 when absent, empty or not an integer. */
+/** @param {unknown} limit @returns {number} */
 function censusCap(limit) {
   const asked = limit === undefined || limit === null || limit === "" ? NaN : Number(limit);
   return Math.max(0, Math.min(Number.isInteger(asked) ? asked : 50, 500));
 }
 /* REC-176: THE FILE LIST A MANIFEST ROW RECORDS. An unparsable or non-array value is an EMPTY list. */
+/** @param {SqlValue | undefined} filesJson @returns {object[]} */
 function manifestFiles(filesJson) {
+  /** @type {unknown} */
   let arr;
-  try { arr = filesJson == null ? null : JSON.parse(filesJson); } catch { arr = null; }
-  return Array.isArray(arr) ? arr.filter((f) => f && typeof f === "object") : [];
+  try { arr = filesJson == null ? null : JSON.parse(textOf(filesJson)); } catch { arr = null; }
+  /** @type {object[]} */
+  const out = [];
+  for (const f of listOf(arr) ?? []) if (f && typeof f === "object") out.push(f);
+  return out;
 }
+/* A member of a value read from the record's own JSON, as a plain member read gives it (undefined when absent). */
+/** @param {object} o @returns {unknown} */
+const nameOf = (o) => ("name" in o ? o.name : undefined);
+/** @param {object} o @returns {unknown} */
+const sha256Of = (o) => ("sha256" in o ? o.sha256 : undefined);
+/* A value's elements when it is a list (`Array.isArray`), the list itself; null for anything else. */
+/** @param {unknown} v @returns {unknown[] | null} */
+function listOf(v) { return Array.isArray(v) ? v : null; }
+/* A value's own property `k`, as its descriptor says: whether it is enumerable, whether it holds a value (not a getter),
+   and that value; undefined when it has none. */
+/** @param {object} v @param {string | symbol} k @returns {{enumerable: boolean, data: boolean, value: unknown} | undefined} */
+function ownProperty(v, k) {
+  const d = Reflect.getOwnPropertyDescriptor(v, k);
+  return d ? { enumerable: !!d.enumerable, data: "value" in d, value: d.value } : undefined;
+}
+/* The prototypes a plain list and a plain object have. */
+const LIST_PROTOTYPE = Reflect.getPrototypeOf([]), OBJECT_PROTOTYPE = Reflect.getPrototypeOf({});
+/* An object of the pairs' own, enumerable, writable fields, in order, as `Object.fromEntries` makes one. */
+/** @template T @param {Iterable<readonly [string, T], void, undefined>} pairs @returns {{[key: string]: T}} */
+function fieldsOf(pairs) {
+  /** @type {{[key: string]: T}} */
+  const out = {};
+  for (const [k, v] of pairs) Object.defineProperty(out, k, { value: v, enumerable: true, writable: true, configurable: true });
+  return out;
+}
+/* What a thrown value says: its `message` when it has a truthy one, else the value itself, as text. */
+/** @param {unknown} e @returns {string} */
+function thrownText(e) {
+  const o = e && (typeof e === "object" || typeof e === "function") ? e : null;
+  return String((o && "message" in o && o.message) || e);
+}
+/* A promise, or anything else with a `then` to call: what a synchronous door answers null for (R63, R65, R78). */
+/** @param {object} v @returns {v is Thenable} */
+const thenable = (v) => "then" in v && typeof v.then === "function";
 
 /* ---- no free opaque id (R62, C-59.6): module-level ---- */
 
 /* What each opaque-minted prefix's id is called in R62's detail: R3's set (`RecordCore.GATED_ID_PREFIXES`), `SRC`, a
    source, which `sources` mints opaque through `mintOpaqueId` and never through the counter (N376, K540), and `case-inputs`'
    two prefixes, minted the same way (T48). */
-const MINTED_OBJECT = Object.freeze({ PROJ: "project", CASE: "case", DRAFT: "draft", RVG: "grant", TASK: "task", SRC: "source",
+/** @type {ReadonlyMap<string, string>} */
+const MINTED_OBJECT = new Map([["PROJ", "project"], ["CASE", "case"], ["DRAFT", "draft"], ["RVG", "grant"], ["TASK", "task"], ["SRC", "source"],
   /* T33 (R76): the opaque prefixes of `ID_TABLE`, which `allocId` draws a 16-character tail for; `CALC` since T34 (K1728),
      `STP` and `GUD` since T41 (record-grammar R51, R53; K2431), `ACD` since T42 (record-grammar R55; K2616, K2617) */
-  EVT: "event", LIN: "line", MNY: "money fact", PFA: "person fact", IDC: "identity claim", CALC: "calculation",
-  STP: "step", GUD: "reading guide", ACD: "case account draft",
+  ["EVT", "event"], ["LIN", "line"], ["MNY", "money fact"], ["PFA", "person fact"], ["IDC", "identity claim"], ["CALC", "calculation"],
+  ["STP", "step"], ["GUD", "reading guide"], ["ACD", "case account draft"],
   /* T48 (R62; N1018, K3112): `case-inputs`' two opaque prefixes (its R6, R9; record-grammar R46) */
-  OUTC: "carried outcome" });
+  ["OUTC", "carried outcome"]]);
 /* A prefix whose id reads better named after the word "id" than before it: `WCD`, whose object is a phrase (T48, R62). */
-const MINTED_ID_FOR = Object.freeze({ WCD: localize("record-core.index.a_draft_of_a_new", "a draft of a new edition's statement of what changed") });
+/** @type {ReadonlyMap<string, string>} */
+const MINTED_ID_FOR = new Map([["WCD", localize("record-core.index.a_draft_of_a_new", "a draft of a new edition's statement of what changed")]]);
 
 /* R76 (S0-2): the prefixes `ID_TABLE` gives the opaque form, read from record-grammar's one table, never restated. Minting
    follows `form` alone: a row that also carries `legacy: "sequential"` (`CALC`, K1728; `ACD`, K2616) is minted opaque, its counter never
@@ -133,11 +622,15 @@ const TAIL_LENGTH = 16;      /* measures-T33/assistant-substrate.md §5: under 1
  *  one site under one row (C-59.6). `detail` is one fixed sentence per prefix, naming the id that could not be drawn
  *  and saying nothing was written, the same for every caller; a prefix neither in R3's set, `SRC`, R76's opaque set nor
  *  `case-inputs`' `WCD` and `OUTC` (T48) is named by no object. `extra`
- *  adds the caller's own fields and never replaces these. It writes nothing and never throws. */
+ *  adds the caller's own fields and never replaces these. It writes nothing and never throws.
+ *  @param {unknown} prefix the prefix asked; only a string names one (any other is answered as "")
+ *  @param {unknown} [extra] the caller's own fields, which never replace the refusal's
+ *  @returns {MintExhausted} */
 export function mintExhausted(prefix, extra) {
   const asked = typeof prefix === "string" ? prefix : "";        /* only a string names a prefix */
-  const what = Object.hasOwn(MINTED_ID_FOR, asked) ? `id for ${MINTED_ID_FOR[asked]}`
-    : Object.hasOwn(MINTED_OBJECT, asked) ? `${MINTED_OBJECT[asked]} id` : "id";
+  const idFor = MINTED_ID_FOR.get(asked), object = MINTED_OBJECT.get(asked);
+  const what = idFor !== undefined ? `id for ${idFor}` : object !== undefined ? `${object} id` : "id";
+  /** @type {object} */
   let own = {};
   try { if (extra && typeof extra === "object" && !Array.isArray(extra)) own = { ...extra }; } catch { own = {}; }
   const row = RECORD_CORE_CHECKS.MINT_EXHAUSTED;
@@ -150,7 +643,9 @@ export function mintExhausted(prefix, extra) {
 
 /* ---- the set form of an act (R49–R52, R55, C-75): module-level ---- */
 
-/** R49: the most items one set may carry. */
+/** R49: the most items one set may carry.
+ *  @type {number}
+ *  @bound 100 */
 export const PER_ITEM_MAX = 100;
 
 /* D-126 — THE PER-ITEM WEIGHT — "each item independently succeeds or is RETAINED WITH A REASON"
@@ -183,26 +678,45 @@ export const PER_ITEM_MAX = 100;
  * (`affordances`' `PER_ITEM_ACTS`), passed by its caller: this module knows no act.
  *
  * ITEMS ARE NOT IN ONE TRANSACTION, deliberately: independence is the weight. */
+/** R49–R52 (N64, K91 (4)): the set form of an act, `one` applied to each item of `body.items` on its own. Writes nothing;
+ *  never throws.
+ *  @param {string} act the act's op name, echoed as `op`
+ *  @param {unknown} body the set: `items`, and the values every item shares
+ *  @param {{readonly [field: string]: unknown} | null | undefined} stamped the server's stamps, spread over every item last
+ *  @param {PerItemAct} one the single act, `(body) => answer`, called once per object item; a throw retains the item as
+ *  `SET_ITEM_FAILED`
+ *  @param {{itemKeys?: unknown[] | null, sharedKeys?: unknown[] | null}} [groups] the act's identity groups (R51)
+ *  @returns {PerItemApplied | PerItemRefusal}
+ *  @bound items: 1 to PER_ITEM_MAX (100); asked: an item's scalar fields, strings cut at 400 characters */
 export function perItem(act, body, stamped, one, { itemKeys = null, sharedKeys = null } = {}) {
-  const refusal = (code, detail, extra) => {
+  /** @param {keyof typeof PER_ITEM_CHECKS} code @param {string} detail @returns {PerItemRefusalCore} */
+  const refusal = (code, detail) => {
     const row = PER_ITEM_CHECKS[code];
-    return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };
+    return { ok: /** @type {const} */ (false), reason: code, code, check: row.check, translation: row.translation, detail };
   };
-  const { items, ...shared } = body && typeof body === "object" ? body : {};
-  const count = Array.isArray(items) ? items.length : 0;
+  const given = body;
+  /** @type {{[field: string]: unknown}} */
+  const shared = given && typeof given === "object" ? { ...given } : {};
+  const items = listOf(shared.items);
+  delete shared.items;
+  const count = items ? items.length : 0;
   /* DEC-49 REGION is-per-item-set-shape */
-  if (!Array.isArray(items) || items.length === 0)
-    return refusal("SET_NO_ITEMS",
+  if (!items || items.length === 0)
+    return { ...refusal("SET_NO_ITEMS",
       localize("record-core.index.op_act_was_sent_as", "op={act} was sent as a set and the set holds no items. Send `items` as a non-empty array, or send one item's fields without `items` for the single act. Nothing was done.", { act: String(act) }),
-      { op: act, weight: "per-item", count: 0 });
+      ), op: act, weight: "per-item", count: 0 };
   if (items.length > PER_ITEM_MAX)
-    return refusal("SET_TOO_LARGE",
+    return { ...refusal("SET_TOO_LARGE",
       localize("record-core.index.op_act_acts_on_at", "op={act} acts on at most {PER_ITEM_MAX} items at once and this set holds {length}. Refused WHOLE, before any item was tried, so no item moved.", { act: String(act), PER_ITEM_MAX: String(PER_ITEM_MAX), length: String(items.length) }),
-      { op: act, weight: "per-item", count: items.length, max: PER_ITEM_MAX });
+      ), op: act, weight: "per-item", count: items.length, max: PER_ITEM_MAX };
   /* END DEC-49 REGION is-per-item-set-shape */
+  /** @param {object} it @returns {Asked} */
   const echo = (it) => {
+    /** @type {Asked} */
     const o = {};
-    for (const [k, v] of Object.entries(it)) {
+    /** @type {{[field: string]: unknown}} */
+    const fields = { ...it };
+    for (const [k, v] of Object.entries(fields)) {
       if (typeof v === "string") o[k] = v.slice(0, 400);
       else if (typeof v === "number" || typeof v === "boolean" || v === null) o[k] = v;
     }
@@ -211,43 +725,53 @@ export function perItem(act, body, stamped, one, { itemKeys = null, sharedKeys =
   /* An identity key is one some group names and `sharedKeys` does not, so a key an act declares shareable is
      never taken from an item that relies on it. NAMED is read as the acts read an identity: a trimmed,
      non-empty string, so `project: ""` names nothing. */
-  const groups = Array.isArray(itemKeys) ? itemKeys.filter(Array.isArray) : [];
-  const shareable = new Set(Array.isArray(sharedKeys) ? sharedKeys : []);
+  /** @type {unknown[][]} */
+  const groups = [];
+  for (const g of listOf(itemKeys) ?? []) { const keys = listOf(g); if (keys) groups.push(keys); }
+  const shareable = new Set(listOf(sharedKeys) ?? []);
   const identity = new Set(groups.flat().filter((k) => !shareable.has(k)));
-  const namesIt = (o, k) => typeof o[k] === "string" && o[k].trim() !== "";
+  /** @param {{[field: string]: unknown}} o @param {unknown} k */
+  const namesIt = (o, k) => { const v = typeof k === "string" ? o[k] : undefined; return typeof v === "string" && v.trim() !== ""; };
+  /** @param {{[field: string]: unknown}} it @returns {{[field: string]: unknown}} */
   const sharedFor = (it) => {
     const named = [...identity].filter((k) => namesIt(it, k));
     if (named.length === 0) return shared;
-    const reach = new Set();
+    const reach = new Set(/** @type {unknown[]} */ ([]));
     for (const g of groups) if (g.some((k) => named.includes(k))) for (const k of g) reach.add(k);
     const narrowed = { ...shared };
-    for (const k of identity) if (!reach.has(k)) delete narrowed[k];
+    for (const k of identity) if (!reach.has(k) && typeof k === "string") delete narrowed[k];
     return narrowed;
   };
+  /** @type {PerItemOutcome[]} */
   const outcomes = [];
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     /* DEC-49 REGION is-per-item-malformed */
-    if (!it || typeof it !== "object" || Array.isArray(it)) {
+    if (!it || typeof it !== "object" || listOf(it)) {
       outcomes.push({ ...refusal("SET_ITEM_MALFORMED", localize("record-core.index.item_i_is_not_an", "item {i} is not an object naming one {act} subject; it was left as it was and the other items were still tried.", { i: String(i), act: String(act) })), index: i, outcome: "retained", asked: null });
       continue;
     }
     /* END DEC-49 REGION is-per-item-malformed */
+    /** @type {unknown} */
     let r;
     try {
-      const b = { ...sharedFor(it), ...it, ...stamped };
+      /** @type {{[field: string]: unknown}} */
+      const own = { ...it };
+      const b = { ...sharedFor(own), ...own, ...stamped };
       delete b.items;               /* an item cannot smuggle a nested set back into the act */
       r = one(b);
     } catch (e) {
       /* DEC-49 REGION is-per-item-failed */
-      r = refusal("SET_ITEM_FAILED", localize("record-core.index.op_act_threw_on_item", "op={act} threw on item {i} rather than refusing it: {String}. Nothing about the item is claimed.", { act: String(act), i: String(i), String: String(String((e && e.message) || e).slice(0, 200)) }));
+      r = refusal("SET_ITEM_FAILED", localize("record-core.index.op_act_threw_on_item", "op={act} threw on item {i} rather than refusing it: {String}. Nothing about the item is claimed.", { act: String(act), i: String(i), String: String(thrownText(e).slice(0, 200)) }));
       /* END DEC-49 REGION is-per-item-failed */
     }
     const res = r && typeof r === "object" ? r : { ok: false };
-    outcomes.push({ ...res, index: i, outcome: res.ok === true ? "applied" : "retained", asked: echo(it) });
+    const applied = "ok" in res && res.ok === true;
+    outcomes.push({ ...res, index: i, outcome: applied ? "applied" : "retained", asked: echo(it) });
   }
   const applied = outcomes.filter((o) => o.outcome === "applied").length;
   const retained = outcomes.length - applied;
+  /** @type {{op: string, weight: string, count: number, applied: number, retained: number, items: PerItemOutcome[], max?: number}} */
   const head = { op: act, weight: "per-item", count, applied, retained, items: outcomes };
   if (retained === 0)
     return { ok: true, ...head, detail: localize("record-core.index.every_one_of_the_count", "every one of the {count} item(s) was applied, each by op={act}'s own rules.", { count: String(count), act: String(act) }) };
@@ -261,7 +785,8 @@ export function perItem(act, body, stamped, one, { itemKeys = null, sharedKeys =
 }
 
 /** R83 (T46; N904): what the strict `getSetting` answers for a setting whose value last set cannot be read, told from
- *  `null` (never set). One frozen object, compared by identity; no stored value parses to it. */
+ *  `null` (never set). One frozen object, compared by identity; no stored value parses to it.
+ *  @type {Readonly<{unreadable: true}>} */
 export const SETTING_UNREADABLE = Object.freeze({ unreadable: true });
 
 /* R84 (T47; N939): whether `value` reads back through JSON as it was set: at every depth `null`, a boolean, a string, a
@@ -271,23 +796,27 @@ export const SETTING_UNREADABLE = Object.freeze({ unreadable: true });
    parts of an array or object JSON drops or flattens: a hole, a named property on an array, a symbol key, a property
    that is not enumerable or is a getter. A value whose inspection throws (a hostile Proxy), or nests too deep to walk,
    is not either. `-0` is a finite number and is taken (JSON writes it `0`). Never throws. */
+/** @param {unknown} value @returns {boolean} */
 function roundTripsJson(value) {
-  const open = new Set();                 /* the objects on the path being walked: one met again is a cycle */
+  /** @type {Set<object>} */
+  const open = new Set(/** @type {object[]} */ ([]));                 /* the objects on the path being walked: one met again is a cycle */
+  /** @param {unknown} v @returns {boolean} */
   const ok = (v) => {
     if (v === null || typeof v === "string" || typeof v === "boolean") return true;
     if (typeof v === "number") return Number.isFinite(v);
     if (typeof v !== "object" || open.has(v)) return false;
-    const list = Array.isArray(v);
-    if (Object.getPrototypeOf(v) !== (list ? Array.prototype : Object.prototype)) return false;
+    const list = listOf(v) !== null;
+    if (Reflect.getPrototypeOf(v) !== (list ? LIST_PROTOTYPE : OBJECT_PROTOTYPE)) return false;
     const keys = Reflect.ownKeys(v);
-    if (list && keys.length !== v.length + 1) return false;       /* its indices and `length`, nothing more or less */
+    const length = list ? Number(ownProperty(v, "length")?.value) : 0;
+    if (list && keys.length !== length + 1) return false;       /* its indices and `length`, nothing more or less */
     open.add(v);
     for (const k of keys) {
       if (typeof k !== "string") return false;
       if (list && k === "length") continue;
-      if (list && !(String(Number(k)) === k && Number.isInteger(Number(k)) && Number(k) >= 0 && Number(k) < v.length)) return false;
-      const d = Reflect.getOwnPropertyDescriptor(v, k);
-      if (!d || !d.enumerable || !("value" in d) || !ok(d.value)) return false;
+      if (list && !(String(Number(k)) === k && Number.isInteger(Number(k)) && Number(k) >= 0 && Number(k) < length)) return false;
+      const d = ownProperty(v, k);
+      if (!d || !d.enumerable || !d.data || !ok(d.value)) return false;
     }
     open.delete(v);
     return true;
@@ -296,6 +825,7 @@ function roundTripsJson(value) {
 }
 /* The JSON text of a value `roundTripsJson` took, or null when writing it fails after all (a Proxy that answers one way
    and then another). Never throws. */
+/** @param {unknown} value @returns {string | null} */
 function jsonText(value) {
   try { const t = JSON.stringify(value); return typeof t === "string" ? t : null; } catch { return null; }
 }
@@ -303,23 +833,33 @@ function jsonText(value) {
 /** R91 (fix round 8, G115; K4811 (1)): THE BOOKKEEPING LIST, the tables a request writes whatever it asks, none of them part of
  *  the record: the sessions (`last_active`), the door window (the source and session windows), the owed-work ledger (its pending
  *  and last-run tables) the job table's per-unit attempt stamps and batch landings (K4912), and the doorbell's and the acquisition's tallies and stage timings. A row changed in one does not move
- *  `writeCount()`. The list is this module's; a module whose table belongs here is added by a requirement change. */
+ *  `writeCount()`. The list is this module's; a module whose table belongs here is added by a requirement change.
+ *  @type {ReadonlyArray<string>} */
 export const BOOKKEEPING_TABLES = Object.freeze(["sessions", "admission_door_window", "admission_session_window", "keeps_pending",
   "keeps_last", "knock_rate", "doorbell_tally", "doorbell_limit_last", "acquire_stages", "job_unit_attempts", "job_batches"]);
 /* R91: the tally of the connection's start, per storage connection (a second instance over the same storage shares it): the
    bookkeeping rows tallied before this object began are not this object's to subtract. */
-const BASELINES = new WeakMap();
+/* The SQL of a storage that holds none (R91's in-memory stand-ins): every statement fails as reading one from nothing does. */
+/** @type {SqlHandle} */
+const NO_SQL = { exec() { throw new TypeError("Cannot read properties of undefined (reading 'exec')"); } };
+/** @type {WeakMap<SqlHandle, number>} */
+const BASELINES = new WeakMap(/** @type {Array<[SqlHandle, number]>} */ ([]));
 
-const instances = new WeakMap();
+/** @type {WeakMap<RecordStorage, RecordCore>} */
+const instances = new WeakMap(/** @type {Array<[RecordStorage, RecordCore]>} */ ([]));
 /* The storage's SQL of an instance, for this module's own route arms (R73's sight gate) and nothing outside it. */
+/** @type {(rc: RecordCore) => SqlHandle} */
 let sqlOf;
 
 /** R39: the one RecordCore for this object's storage. `ctx` is the Durable Object state (anything with
  *  `storage.sql` and `storage.transactionSync`), or that storage itself. `opts` is read on the first call
  *  only: `evidence` — the instance's evidence bucket (R2) or null; `evidencePrefix` — what every evidence
- *  key begins with (`<store>/captures/`), or a function answering it when it is asked. */
+ *  key begins with (`<store>/captures/`), or a function answering it when it is asked.
+ *  @param {RecordContext | RecordStorage} ctx a Durable Object state (`{storage}`) or a `RecordStorage` itself
+ *  @param {RecordOptions} [opts] read on the first call for that storage only
+ *  @returns {RecordCore} the same instance for every caller over one storage */
 export function recordOf(ctx, opts = {}) {
-  const storage = ctx && ctx.storage ? ctx.storage : ctx;
+  const storage = ctx.storage ? ctx.storage : ctx;
   let rc = instances.get(storage);
   if (!rc) { rc = new RecordCore(storage, opts); instances.set(storage, rc); }
   return rc;
@@ -330,61 +870,85 @@ export class RecordCore {
    *  WITHHOLDS FROM SOME CALLER. Their ids are minted opaque by the act that creates them and never from
    *  `allocId`'s counter, because a counted suffix tells its reader how many were minted before, hidden
    *  ones included: PROJ (a project out of sight), CASE (an unratified case), DRAFT (a draft), RVG (a
-   *  review grant), TASK (a task naming a bundle the viewer cannot see). */
+   *  review grant), TASK (a task naming a bundle the viewer cannot see).
+   *  @type {ReadonlyArray<string>} */
   static GATED_ID_PREFIXES = Object.freeze(["PROJ", "CASE", "DRAFT", "RVG", "TASK"]);
 
   /** D-432: the gated prefixes whose mint passes NO tail, so an id the counter issued for them before
    *  REC-151 (`seq`'s `<P>-<year>` scope, 0001 up to next-1) is exactly an id the opaque minter can draw;
-   *  `seedMintLedger` records that range. PROJ and TASK carry a slug the counter never recorded. */
+   *  `seedMintLedger` records that range. PROJ and TASK carry a slug the counter never recorded.
+   *  @type {ReadonlyArray<string>} */
   static UNTAILED_GATED_PREFIXES = Object.freeze(["CASE", "DRAFT", "RVG"]);
 
-  /** This module's own tables, declared to purge by it (R21), and those purge never clears (R23). */
+  /** This module's own tables, declared to purge by it (R21), and those purge never clears (R23).
+   *  @type {ReadonlyArray<string>} */
   static OWN_TABLES = Object.freeze(["files", "history", "manifest", "leases", "bundles"]);
+/** R23: this module's own tables that `purge` never clears, in either form.
+ *  @type {ReadonlyArray<string>} */
   static EXEMPT_TABLES = Object.freeze(["seq", "minted_ids", "settings", "tombstones", "derived_stale", "bookkeeping_tally"]);
 
   /** R21 (T33-19): the classes of this module's own tables, declared by it explicitly (R79's tombstones and R77's stale
    *  marks are exempt from purge: an expunge's record outlives every purge, and a mark that outlives its row still
    *  answers stale). */
   static #OWN_DECLARATIONS = (() => {
+    /** @param {string} name @param {{export: string, sight: string, purge?: string, version_chain?: boolean}} cls */
     const own = (name, cls) => Object.freeze({ name, purge: "clear", expunge: "none", derive: "stored", version_chain: false, ...cls });
-    const kept = { purge: "exempt", sight: "group" };
     return Object.freeze([
       own("files", { export: "yes", sight: "bundle" }),
       own("history", { export: "yes", sight: "bundle", version_chain: true }),
       own("manifest", { export: "yes", sight: "bundle", version_chain: true }),
       own("leases", { export: "never", sight: "bundle" }),
       own("bundles", { export: "yes", sight: "bundle" }),
-      own("seq", { ...kept, export: "admin-only" }),
-      own("minted_ids", { ...kept, export: "never" }),               /* read by no route, never counted or listed */
-      own("settings", { ...kept, export: "admin-only", version_chain: true }),
-      own("tombstones", { ...kept, export: "yes", version_chain: true }),   /* R79: a removal reaches future exports */
-      own("derived_stale", { ...kept, export: "never" }),
-      own("bookkeeping_tally", { ...kept, export: "never" }),        /* R91: the bookkeeping rows' tally, read by no route */
+      own("seq", { purge: "exempt", sight: "group", export: "admin-only" }),
+      own("minted_ids", { purge: "exempt", sight: "group", export: "never" }),               /* read by no route, never counted or listed */
+      own("settings", { purge: "exempt", sight: "group", export: "admin-only", version_chain: true }),
+      own("tombstones", { purge: "exempt", sight: "group", export: "yes", version_chain: true }),   /* R79: a removal reaches future exports */
+      own("derived_stale", { purge: "exempt", sight: "group", export: "never" }),
+      own("bookkeeping_tally", { purge: "exempt", sight: "group", export: "never" }),        /* R91: the bookkeeping rows' tally, read by no route */
     ]);
   })();
 
   static { sqlOf = (rc) => rc.#sql; }
 
-  #watched = new Set();   // R91: the bookkeeping tables already given their triggers
-  #base = 0;              // R91: the tally when this connection began
-  #storage; #sql; #declared = new Map(); #order = []; #evidence; #evidencePrefix; #firstBoot;
-  #gates = new Map();     // R78: table → {module, checks}, one registration per table
+  /** @type {Set<string>} */ #watched = new Set(/** @type {string[]} */ ([]));   // R91: the bookkeeping tables already given their triggers
+  /** @type {number} */ #base = 0;              // R91: the tally when this connection began
+  /** @type {RecordStorage} */ #storage;
+  /** @type {SqlHandle} */ #sql;
+  /** @type {Map<string, Declaration>} */ #declared = new Map(/** @type {Array<[string, Declaration]>} */ ([]));
+  /** @type {Declaration[]} */ #order = [];
+  /** @type {EvidenceBucket | null} */ #evidence;
+  /** @type {string | (() => string)} */ #evidencePrefix;
+  /** @type {boolean} */ #firstBoot;
+  /** @type {Map<string, {readonly module: string, readonly checks: ReadonlyArray<StoreCheck>}>} */
+  #gates = new Map(/** @type {Array<[string, {readonly module: string, readonly checks: ReadonlyArray<StoreCheck>}]>} */ ([]));     // R78: table → {module, checks}, one registration per table
+  /** @type {Array<Array<() => unknown>>} */
   #held = [];             // R66: one list per open `transact`, outermost first, of what `afterCommit` held
+  /** @type {Array<{module: string, check: AuditCheck}>} */
   #auditChecks = [];      // R59: {module, check}, in registration order
+  /** @type {HeldGrammar[]} */
   #grammars = [];         // R67: {module, ids, arm}, in registration order
+  /** @type {Array<{module: string, keys: string[], counts: CountsSource}>} */
   #countsBy = [];         // R63: {module, keys, counts}, in registration order
+  /** @type {{module: string, figures: FiguresSource} | null} */
   #statsSource = null;    // R65: {module, figures}, the one source of the instance's figures
+  /** @type {Array<{module: string, key: string, finding: AuditFindingFn}>} */
   #auditFindings = [];    // R68: {module, key, finding}, in registration order
+  /** @type {Array<{module: string, context: AuditContextFn}>} */
   #auditContexts = [];    // R69: {module, context}, in registration order
+  /** @type {Array<{module: string, sources: ReadonlyArray<ReadonlyArray<string>>}>} */
   #mintSeeds = [];        // R70: {module, sources}, in registration order
 
+/** R39: one instance over `storage`; callers reach it through `recordOf`, which makes one per storage.
+ *  @param {RecordStorage} storage the Durable Object's storage
+ *  @param {RecordOptions} [opts] */
   constructor(storage, { evidence = null, evidencePrefix = "bio/captures/" } = {}) {
     this.#storage = storage;
-    this.#sql = storage.sql;
+    this.#sql = storage.sql ?? NO_SQL;
     /* R91: the tally when this connection began, one for every instance over the same `sql`; a storage stand-in that holds no
        object for `sql` has its own. */
     const shared = this.#sql !== null && (typeof this.#sql === "object" || typeof this.#sql === "function");
-    if (shared && BASELINES.has(this.#sql)) this.#base = BASELINES.get(this.#sql);
+    const known = shared ? BASELINES.get(this.#sql) : undefined;
+    if (known !== undefined) this.#base = known;
     else {
       try { this.#base = this.#tally(); } catch { this.#base = 0; }     /* no tally table yet: this store has never counted one */
       if (shared) BASELINES.set(this.#sql, this.#base);
@@ -400,18 +964,21 @@ export class RecordCore {
     this.#declare("record-core", RecordCore.#OWN_DECLARATIONS, false);
   }
 
+  /** @param {string} q @param {...SqlValue} a @returns {Row[]} */
   #rows(q, ...a) { return [...this.#sql.exec(q, ...a)]; }
-  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
+  /** @param {string} q @param {...SqlValue} a @returns {Row | null} */
+  #one(q, ...a) { const r = this.#rows(q, ...a); return r[0] ?? null; }
 
   /** R54: true throughout the boot at which the store had never held the record's schema, decided once, when
-   *  this instance was made; false at every later boot. `instance-setup` reads it. */
+   *  this instance was made; false at every later boot. `instance-setup` reads it.
+   *  @returns {boolean} */
   isFirstBoot() { return this.#firstBoot === true; }
 
   /* The additive columns this module's tables gained after a store was first written: nullable, so an older row simply
      has none (a hand-authored promotion names no writer, a bundle committed before R34's column names no project). */
-  static #ADDITIVE_COLUMNS = Object.freeze([
+  static #ADDITIVE_COLUMNS = Object.freeze(/** @type {const} */ ([
     ["manifest", "writer", "TEXT"], ["manifest", "operation", "TEXT"], ["bundles", "project", "TEXT"],
-  ]);
+  ]));
 
   /** R71: this module's schema (`RECORD_SCHEMA`) and its own migrations, run by the composition root BEFORE any other
    *  module's `migrate`, so `bundles` exists before any module reads it. Every step is guarded on what the storage
@@ -426,11 +993,12 @@ export class RecordCore {
    *  `DROP COLUMN` on a column already gone is an error. History keeps any frontmatter that carried it, which is correct.
    *  The type renames (problem → focus 2026-07-27, focus → inquiry REC-10) are normalised in `bundles.object_type`, the
    *  DERIVED layer, from record-grammar's own `LEGACY_TYPE_ALIASES` rather than restated, so a further name is one entry
-   *  there and no edit here; append-only history keeps whatever spelling it was written with. */
+   *  there and no edit here; append-only history keeps whatever spelling it was written with.
+   *  @returns {void} */
   migrate() {
     const addColumns = () => {
       for (const [table, column, decl] of RecordCore.#ADDITIVE_COLUMNS) {
-        const have = this.#rows(`PRAGMA table_info(${table})`).map((r) => r.name);
+        const have = this.#rows(`PRAGMA table_info(${table})`).map((r) => textOf(r.name));
         /* An absent table reads as no columns: it is skipped here and the schema creates it. */
         if (have.length && !have.includes(column)) this.#sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
       }
@@ -468,16 +1036,19 @@ export class RecordCore {
    *  refuses the triggers the counter falls back to `total_changes()` whole: the cache it keys then recomputes more often and
    *  is never wrong. A read changes nothing, so two answers with no write between are equal; the first reading may make the
    *  triggers, which move no row. It counts from the object's start and is 0 for a record nothing has written since. DDL moves
-   *  no row and is not counted. */
+   *  no row and is not counted.
+   *  @returns {number}
+   *  @bound a whole number, zero or more, that never falls while the object lives */
   writeCount() {
     this.#watchBookkeeping();
-    const total = Number(this.#one(`SELECT total_changes() AS n`).n);
+    const total = Number(this.#one(`SELECT total_changes() AS n`)?.n);
     try { return Math.max(0, total - 2 * Math.max(0, this.#tally() - this.#base)); }
     catch { return total; }
   }
 
   /* R91: the bookkeeping tally now. */
-  #tally() { return Number(this.#one(`SELECT COALESCE(SUM(n), 0) AS n FROM bookkeeping_tally`).n); }
+  /** @returns {number} */
+  #tally() { return Number(this.#one(`SELECT COALESCE(SUM(n), 0) AS n FROM bookkeeping_tally`)?.n); }
 
   /* R91: a trigger set on each bookkeeping table now present and not yet watched. Never throws: a platform that refuses leaves
      the counter whole. A table seen inside a transaction is not marked watched, since the transaction may roll its triggers
@@ -487,7 +1058,7 @@ export class RecordCore {
     if (!missing.length) return;
     try {
       const here = new Set(this.#rows(`SELECT name FROM sqlite_master WHERE type='table' AND name IN (${missing.map(() => "?").join(",")})`, ...missing)
-        .map((r) => r.name));
+        .map((r) => textOf(r.name)));
       for (const t of missing) {
         if (!here.has(t)) continue;
         for (const ev of ["INSERT", "UPDATE", "DELETE"])
@@ -503,44 +1074,57 @@ export class RecordCore {
    *  rolls back every row written inside it, in any module's tables; a refusal is then returned, a
    *  throw rethrown. A call made inside another joins it as a savepoint (a Durable Object's
    *  `transactionSync` nests so, measured in Miniflare): a nested call that throws or refuses rolls back
-   *  its own writes and ids and nothing else, and the outer call decides the rest (R32, K133). */
+   *  its own writes and ids and nothing else, and the outer call decides the rest (R32, K133).
+   *  @template T
+   *  @param {() => T} fn the work, run once
+   *  @returns {T} what `fn` returned, a refusal (`ok: false`) among them
+   *  @throws {Error} what `fn` throws, rethrown after the rollback */
   transact(fn) {
-    let result, out, committed = false;
+    let refused = /** @type {{value: T} | null} */ (null);
+    /** @type {{value: T} | null} */
+    let committed = null;
+    /** @type {Array<() => unknown>} */
     const held = [];                  /* R66: what `afterCommit` held inside this call */
     this.#held.push(held);
     try {
-      out = this.#storage.transactionSync(() => {
-        result = fn();
-        if (result && typeof result === "object" && result.ok === false) throw REFUSED;
-        return result;
-      });
-      committed = true;
+      committed = { value: this.#storage.transactionSync(() => {
+        const got = fn();
+        if (got && typeof got === "object" && "ok" in got && got.ok === false) { refused = { value: got }; throw REFUSED; }
+        return got;
+      }) };
     } catch (e) {
       if (e !== REFUSED) throw e;     /* a throw drops what this call held, with its rows */
-      out = result;                   /* so does a refusal */
-    } finally {
+    } finally {                       /* so does a refusal */
       this.#held.pop();
+    }
+    if (committed === null) {
+      if (refused === null) throw REFUSED;      /* never: a refusal is always held before it is thrown */
+      return refused.value;
     }
     /* R66: a savepoint that committed hands what it held to the transaction around it, which may still roll it
        back; the outermost commit runs it, now, before this call returns. */
-    if (committed) {
-      if (this.#held.length) this.#held[this.#held.length - 1].push(...held);
-      else RecordCore.#runHeld(held);
-    }
-    return out;
+    const around = this.#held[this.#held.length - 1];
+    if (around) around.push(...held);
+    else RecordCore.#runHeld(held);
+    return committed.value;
   }
 
   /** R66 (N406, K598): `fn` runs after the record has committed what it was asked in: at once outside any `transact`;
    *  inside one, synchronously just after the outermost `transact` commits and before that call returns, in the order
    *  the calls were made; never when the transaction, or the savepoint holding it, rolls back (a throw or an `ok:false`
    *  answer). A held `fn` that throws does not undo the commit, stop the others or change what `transact` answers: a
-   *  caller that must know (reevaluation's `listeners_failed`) catches its own. A non-function is a caller's defect. */
+   *  caller that must know (reevaluation's `listeners_failed`) catches its own. A non-function is a caller's defect.
+   *  @param {(() => unknown) | NotAFunction} fn
+   *  @returns {void}
+   *  @throws {TypeError} when `fn` is not a function */
   afterCommit(fn) {
     if (typeof fn !== "function") throw new TypeError("afterCommit: fn is not a function");
-    if (this.#held.length) this.#held[this.#held.length - 1].push(fn);
+    const around = this.#held[this.#held.length - 1];
+    if (around) around.push(fn);
     else RecordCore.#runHeld([fn]);
   }
 
+  /** @param {Array<() => unknown>} fns */
   static #runHeld(fns) {
     for (const fn of fns) { try { fn(); } catch { /* R66: the commit stands, and so do the others */ } }
   }
@@ -550,7 +1134,11 @@ export class RecordCore {
   /** R1, R2, R76 (T33-19; S0-2, B0.12): an id of `prefix` in its `ID_TABLE` form (record-grammar's R46). A sequential
    *  prefix, or one the table does not hold, is `<prefix>-<year>-N`, the scope's next number, zero-padded to four digits
    *  and never cut: there is no ceiling, so the 10,000th is `…-10000`. An opaque prefix is R76's id. The same step
-   *  inside a caller's transaction as on its own, because it joins the caller's. */
+   *  inside a caller's transaction as on its own, because it joins the caller's.
+   *  @param {string} prefix
+   *  @param {string | number} year
+   *  @returns {{id: string} | MintExhausted} the id; `MINT_EXHAUSTED` only for an opaque prefix after 64 hits in a row
+   *  @bound id: `<prefix>-<year>-N`, N at least four digits, or `<prefix>-<year>-<16 of [a-z0-9]>` for an opaque prefix */
   allocId(prefix, year) {
     return this.transact(() => (OPAQUE_PREFIXES.has(prefix) ? this.#opaqueId(prefix, year) : this.#nextSeq(prefix, year)));
   }
@@ -560,9 +1148,10 @@ export class RecordCore {
    *  the opaque-id ledger and recorded there before it is returned, in the transaction `allocId` joins, so a rolled-back
    *  act takes its id back (R7) and no purge forgets it (R8): a hit draws again, so a collision is a retry and never a
    *  duplicate. After 64 hits in a row, R62's one answer for the prefix. The counter is not read or stepped. */
+  /** @param {string} prefix @param {string | number} year @returns {{id: string} | MintExhausted} */
   #opaqueId(prefix, year) {
     const byte = new Uint8Array(1);
-    const char = () => { for (;;) { crypto.getRandomValues(byte); if (byte[0] < 252) return TAIL_ALPHABET[byte[0] % 36]; } };
+    const char = () => { for (;;) { crypto.getRandomValues(byte); const b = byte[0] ?? 252; if (b < 252) return TAIL_ALPHABET.charAt(b % 36); } };
     for (let i = 0; i < 64; i++) {
       let tail = "";
       while (tail.length < TAIL_LENGTH) tail += char();
@@ -574,10 +1163,11 @@ export class RecordCore {
     return mintExhausted(prefix);
   }
 
+  /** @param {string} prefix @param {string | number} year @returns {{id: string}} */
   #nextSeq(prefix, year) {
     const scope = `${prefix}-${year}`;
     const cur = this.#one(`SELECT next FROM seq WHERE scope=?`, scope);
-    const n = cur ? cur.next : 1;
+    const n = cur ? numberOf(cur.next) : 1;
     this.#sql.exec(`INSERT INTO seq (scope,next) VALUES (?,?) ON CONFLICT(scope) DO UPDATE SET next=?`, scope, n + 1, n + 1);
     return { id: `${prefix}-${year}-${String(n).padStart(4, "0")}` };
   }
@@ -585,7 +1175,11 @@ export class RecordCore {
   /** R3–R5, REC-151 / C-59.5: the door a CALLER allocates through. Gating is decided on the counter's
    *  SCOPE (`<prefix>-<year>`), so moving the dash into the prefix cannot reach a gated counter, and a
    *  prefix that merely begins with a gated one's letters (`PROJECTX`) keys a different scope. The
-   *  refusal echoes only what the caller sent. */
+   *  refusal echoes only what the caller sent.
+   *  @param {string | null} [prefix] absent (undefined or null) is `ALLOCID_PREFIX_REQUIRED`
+   *  @param {string | number | null} [year] absent (undefined or null) is `ALLOCID_YEAR_REQUIRED`
+   *  @returns {{id: string} | MintExhausted | Refusal} the id as `allocId` answers it, or a refusal allocating nothing
+   *  @bound a gated scope (PROJ, CASE, DRAFT, RVG, TASK) is `ALLOCID_PREFIX_GATED` */
   allocIdOp(prefix, year) {
     /* R86 (T51; B2, K4259): an id is for a named prefix and year; a call that names neither allocates nothing. Absent
        is no value at all (a query parameter not sent), so an empty or numeric value still reaches the gate (R4). */
@@ -623,12 +1217,19 @@ export class RecordCore {
    *  BEFORE it is returned, in whatever transaction the caller holds and never one of its own, so an act
    *  that rolls back takes its id back with it. The INSERT is plain, into the ledger's primary key: were
    *  the read above it ever lost, the act fails loudly rather than handing a spent id out. Null only
-   *  when 64 draws in a row collide. The ledger is read by no route and never counted or listed. */
+   *  when 64 draws in a row collide. The ledger is read by no route and never counted or listed.
+   *  @param {string} prefix
+   *  @param {string | number} year
+   *  @param {string | null} [tail] appended after the four digits; absent: none
+   *  @param {(id: string) => unknown} [taken] the caller's own test of a drawn id; truthy is taken
+   *  @returns {string | null} `<prefix>-<year>-DDDD<tail>`, or null when 64 draws in a row collide
+   *  @bound DDDD: four digits, 0000 to 9999, each equally likely */
   mintOpaqueId(prefix, year, tail = "", taken = () => false) {
     const draw = () => {
       const u = new Uint16Array(1);
-      for (;;) { crypto.getRandomValues(u); if (u[0] < 60000) return String(u[0] % 10000).padStart(4, "0"); }
+      for (;;) { crypto.getRandomValues(u); const v = u[0] ?? 60000; if (v < 60000) return String(v % 10000).padStart(4, "0"); }
     };
+    /** @param {string} id */
     const spent = (id) => !!this.#one(`SELECT 1 AS x FROM minted_ids WHERE id=?`, id) || !!taken(id);
     for (let i = 0; i < 64; i++) {
       const id = `${prefix}-${year}-${draw()}${tail ?? ""}`;
@@ -646,7 +1247,9 @@ export class RecordCore {
    *  non-empty string (`OPAQUE_ID_MALFORMED`); one the ledger already holds, drawn, recorded or seeded (`OPAQUE_ID_SPENT`,
    *  naming it); a call outside any `transact` (`OPAQUE_ID_NO_TRANSACTION`), where nothing could take the record back.
    *  FAIL CLOSED: an INSERT the ledger refuses, by its primary key or because it cannot be written, is answered as spent,
-   *  so a caller never uses an id the ledger has not taken. Never throws. */
+   *  so a caller never uses an id the ledger has not taken. Never throws.
+   *  @param {unknown} [id] the chosen id; a non-empty string
+   *  @returns {{ok: true, id: string} | Refusal} `OPAQUE_ID_MALFORMED`, `OPAQUE_ID_NO_TRANSACTION` or `OPAQUE_ID_SPENT`, recording nothing */
   recordOpaqueId(id) {
     /* DEC-49 REGION is-opaque-id-refused */
     if (typeof id !== "string" || id === "")
@@ -670,11 +1273,15 @@ export class RecordCore {
    *  a counter of any width or an opaque 16-character tail, is learned as it is held. Rows already recorded are left as they are. One statement per source and one
    *  for the counter, each doing its work inside SQLite. A live id is matched by its literal `<prefix>-`
    *  head, never a GLOB built from the prefix: workerd refuses a pattern over 50 bytes (K313), and a
-   *  prefix is the caller's, of any length and any characters. */
+   *  prefix is the caller's, of any length and any characters.
+   *  @param {ReadonlyArray<ReadonlyArray<string>>} [sources] each `[prefix, table, column]`
+   *  @returns {void}
+   *  @bound table and column: plain identifiers, else the source is skipped */
   seedMintLedger(sources = []) {
     const at = new Date().toISOString();
     /* R40, R70: the caller's sources, then every registered module's, each named by its table's owner. */
     for (const [prefix, table, column] of [...sources, ...this.#mintSeeds.flatMap((r) => r.sources)]) {
+      if (prefix === undefined) continue;
       if (!IDENT.test(String(table)) || !IDENT.test(String(column))) continue;
       const head = `${prefix}-`;
       this.#sql.exec(`INSERT OR IGNORE INTO minted_ids (id,recorded_at,source)
@@ -682,6 +1289,7 @@ export class RecordCore {
                        WHERE typeof(${column}) = 'text' AND substr(${column}, 1, length(?)) = ?`, at, head, head);
     }
     const scopes = RecordCore.UNTAILED_GATED_PREFIXES.map((p) => `${p}-[0-9][0-9][0-9][0-9]`);
+    /** @param {string} col */
     const inScope = (col) => scopes.map(() => `${col} GLOB ?`).join(" OR ");
     this.#sql.exec(`INSERT OR IGNORE INTO minted_ids (id,recorded_at,source)
                     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n
@@ -696,18 +1304,32 @@ export class RecordCore {
    *  their live ids as it learns its caller's, so the ledger knows every id an opaque mint site's `taken` reads without
    *  this module naming a later module's table. A second registration by the same module is `MINT_SEED_DECLARED`; no
    *  module name, or a source that is not three non-empty strings, `MINT_SEED_MALFORMED`. A refused registration
-   *  registers nothing; an accepted one writes nothing until the next seed. */
+   *  registers nothing; an accepted one writes nothing until the next seed.
+   *  @param {unknown} module the registering module's name, a non-empty string
+   *  @param {unknown} sources each `[prefix, table, column]`, three non-empty strings
+   *  @returns {{ok: true, module: string, sources: string[][]} | Refusal} `MINT_SEED_MALFORMED` or `MINT_SEED_DECLARED`, registering nothing */
   registerMintSeed(module, sources) {
-    const named = typeof module === "string" && module.trim() !== "";
-    const wellFormed = (x) => Array.isArray(x) && x.length === 3 && x.every((v) => typeof v === "string" && v.trim() !== "");
+    /** @type {string[][]} */
+    const listed = [];
+    const given = listOf(sources);
+    for (const x of given ?? []) {
+        const each = listOf(x);
+        if (!each || each.length !== 3) break;
+        /** @type {string[]} */
+        const three = [];
+        for (const v of each) if (typeof v === "string" && v.trim() !== "") three.push(v);
+        if (three.length !== 3) break;
+        listed.push(three);
+      }
     /* DEC-49 REGION is-mint-seed-registration */
-    if (!named || !Array.isArray(sources) || !sources.every(wellFormed))
-      return rowRefusal("MINT_SEED_MALFORMED", localize("record-core.index.a_mint_seed_names_its", "a mint seed names its module and a list of [prefix, table, column] sources, each three non-empty strings; nothing was registered."), { module: named ? module : null });
+    if (typeof module !== "string" || module.trim() === "" || !given || listed.length !== given.length)
+      return rowRefusal("MINT_SEED_MALFORMED", localize("record-core.index.a_mint_seed_names_its", "a mint seed names its module and a list of [prefix, table, column] sources, each three non-empty strings; nothing was registered."), { module: typeof module === "string" && module.trim() !== "" ? module : null });
     if (this.#mintSeeds.some((r) => r.module === module))
       return rowRefusal("MINT_SEED_DECLARED", localize("record-core.index.module_has_already_registered_its", "{module} has already registered its mint seed; the first still stands.", { module: String(module) }),
                         { module, heldBy: module });
     /* END DEC-49 REGION is-mint-seed-registration */
-    const held = Object.freeze(sources.map((x) => Object.freeze([...x])));
+    const held = listed.map((x) => { const copy = [...x]; Object.freeze(copy); return copy; });
+    Object.freeze(held);
     this.#mintSeeds.push({ module, sources: held });
     return { ok: true, module, sources: held.map((x) => [...x]) };
   }
@@ -716,47 +1338,59 @@ export class RecordCore {
 
   /** R10, R30, R61, R81: the one refusal of an unnamed actor, for taking a lease and for ending one, under its row
    *  (C-102.28, DEC-49); its detail is the sentence it has always carried. */
+  /** @param {unknown} actor @returns {Refusal | null} */
   static #anonymousLease(actor) {
     if (typeof actor === "string" && actor.trim()) return null;
     /* DEC-49 REGION is-anonymous-lease */
+    return RecordCore.#leaseRefusal();
+  }
+  /** @returns {Refusal} */
+  static #leaseRefusal() {
     return rowRefusal("ANONYMOUS_LEASE", localize("record-core.index.a_lease_is_taken_under", "a lease is taken under a named actor — a member (from a session) or a machine identity (token:<class>). An unnamed writer cannot hold the courtesy lock."));
     /* END DEC-49 REGION is-anonymous-lease */
   }
 
   /** D-61: a lease is NEVER anonymous. It is a courtesy lock; promotion's CAS on `base` is the
-   *  integrity mechanism, so the lease hands back the bundle's CURRENT digest as the edit base. */
+   *  integrity mechanism, so the lease hands back the bundle's CURRENT digest as the edit base.
+   *  @param {string | null} bundleId
+   *  @param {unknown} actor the holder's name; a non-empty string, else `ANONYMOUS_LEASE`
+   *  @param {unknown} ttlMs the lease's length in milliseconds; not a number is 0
+   *  @returns {LeaseAnswer} */
   acquireLease(bundleId, actor, ttlMs) {
     const anonymous = RecordCore.#anonymousLease(actor);
-    if (anonymous) return anonymous;
+    if (anonymous || typeof actor !== "string") return anonymous ?? RecordCore.#leaseRefusal();
     return this.transact(() => {
       const now = Date.now();
       const cur = this.#one(`SELECT actor, expires FROM leases WHERE bundle_id=?`, bundleId);
-      if (cur && cur.actor !== actor && Date.parse(cur.expires) > now)
-        return { ok: false, heldBy: cur.actor, until: cur.expires };
+      if (cur && cur.actor !== actor && Date.parse(textOf(cur.expires)) > now)
+        return { ok: /** @type {const} */ (false), heldBy: textOf(cur.actor), until: textOf(cur.expires) };
       const b = this.#one(`SELECT bundle_sha FROM bundles WHERE bundle_id=?`, bundleId);
       const ttl = Number(ttlMs) || 0;
       const expires = new Date(now + ttl).toISOString();
       this.#sql.exec(
         `INSERT INTO leases (bundle_id,actor,acquired,expires,base_sha) VALUES (?,?,?,?,?)
          ON CONFLICT(bundle_id) DO UPDATE SET actor=excluded.actor, acquired=excluded.acquired, expires=excluded.expires, base_sha=excluded.base_sha`,
-        bundleId, actor, new Date(now).toISOString(), expires, b ? b.bundle_sha : "");
-      return { ok: true, actor, expires, base: b ? b.bundle_sha : null };
+        bundleId, actor, new Date(now).toISOString(), expires, b ? textOf(b.bundle_sha) : "");
+      return { ok: /** @type {const} */ (true), actor, expires, base: b ? textOf(b.bundle_sha) : null };
     });
   }
 
   /** R61 (N219): ends `actor`'s own lease on the bundle, live or expired, so no one is refused it (R11) until a
    *  lease is taken again. A lease another actor holds, or none, is left as it is: releasing is never a way to
    *  take a lock from its holder. Never throws; a read or write that fails released nothing (its transaction
-   *  rolled back) and says so. */
+   *  rolled back) and says so.
+   *  @param {string | null} bundleId
+   *  @param {unknown} actor a non-empty string, else `ANONYMOUS_LEASE`
+   *  @returns {{ok: true, released: boolean} | Refusal} */
   releaseLease(bundleId, actor) {
     const anonymous = RecordCore.#anonymousLease(actor);
-    if (anonymous) return anonymous;
+    if (anonymous || typeof actor !== "string") return anonymous ?? RecordCore.#leaseRefusal();
     try {
       return this.transact(() => {
         const cur = this.#one(`SELECT actor FROM leases WHERE bundle_id=?`, bundleId);
-        if (!cur || cur.actor !== actor) return { ok: true, released: false };
+        if (!cur || cur.actor !== actor) return { ok: /** @type {const} */ (true), released: false };
         this.#sql.exec(`DELETE FROM leases WHERE bundle_id=? AND actor=?`, bundleId, actor);
-        return { ok: true, released: true };
+        return { ok: /** @type {const} */ (true), released: true };
       });
     } catch {
       return { ok: true, released: false };
@@ -765,11 +1399,15 @@ export class RecordCore {
 
   /* ---- reads (R13–R17, R34–R36) ---- */
 
-  /** R13, R14: a live file, inline text or its blob reference (never the bytes). */
+  /** R13, R14: a live file, inline text or its blob reference (never the bytes).
+   *  @param {string} bundleId
+   *  @param {string} path
+   *  @returns {InlineFile | BlobFile | null} null when the bundle or the path is not held */
   readFile(bundleId, path) {
     const r = this.#one(`SELECT content, blob_sha, bytes, sha256 FROM files WHERE bundle_id=? AND path=?`, bundleId, path);
     if (!r) return null;
-    return r.content !== null ? { text: r.content, sha256: r.sha256 } : { blobSha: r.blob_sha, bytes: r.bytes, sha256: r.sha256 };
+    const sha256 = textOf(r.sha256);
+    return r.content !== null ? { text: textOf(r.content), sha256 } : { blobSha: textOrNull(r.blob_sha), bytes: numberOf(r.bytes), sha256 };
   }
 
   /** R60, D-442: THE PINNED BYTES OF A BUNDLE'S `bundle.md` — the text whose SHA-256 is `sha`, from the live file or
@@ -777,7 +1415,10 @@ export class RecordCore {
    *  digest (compared lower-cased) and is answered only when its text hashes to `sha` by R58's one digest, so a row
    *  whose stored digest disagrees with its content (R56) never passes its text off as the pinned bytes. A blob-backed
    *  row holds no text and is passed over, never ending the search. Null when either argument is absent, nothing
-   *  matches, or the read fails; never throws. `publication` R2 and `ratification` R3 read it. */
+   *  matches, or the read fails; never throws. `publication` R2 and `ratification` R3 read it.
+   *  @param {unknown} bundleId a non-empty string, else null
+   *  @param {unknown} sha the SHA-256 (any case), a non-empty string, else null
+   *  @returns {string | null} */
   textAtSha(bundleId, sha) {
     if (typeof bundleId !== "string" || !bundleId || typeof sha !== "string" || !sha) return null;
     const want = sha.toLowerCase();
@@ -792,7 +1433,10 @@ export class RecordCore {
 
   /** R15's fixed derivation: the key goes in the FILENAME, not a directory — `bundle.md` archived under
    *  K is `_history/bundle_K.md`, `data/changes.json` is `_history/data/changes_K.json` — because the
-   *  check catalogue parses exactly this shape (C-12.2). */
+   *  check catalogue parses exactly this shape (C-12.2).
+   *  @param {string} path the live file's path
+   *  @param {string} snapKey
+   *  @returns {string} `_history/<dir><name>_<snapKey><.ext>` */
   static snapPath(path, snapKey) {
     const cut = path.lastIndexOf("/");
     const dir = cut === -1 ? "" : path.slice(0, cut + 1);
@@ -810,37 +1454,53 @@ export class RecordCore {
    *  digests); and the manifest itself. R16 (D-674, D-700, State Rules I-20): "prior" is WRITE order,
    *  never the caller-chosen snap key, whose lexical order is not a clock, so every entry carries `seq`,
    *  its rank in the order this module recorded it, read from the table's own row order. The document
-   *  keeps its entries sorted by key, the form the catalogue checks (C-12.1); a reader walks `seq`. */
+   *  keeps its entries sorted by key, the form the catalogue checks (C-12.1); a reader walks `seq`.
+   *  @param {string} bundleId
+   *  @returns {BundleImage | null} null when the bundle holds nothing */
   readImage(bundleId) {
+    /** @type {BundleImage} */
     const img = {};
     for (const r of this.#sql.exec(`SELECT path, content, blob_sha, sha256, bytes FROM files WHERE bundle_id=?`, bundleId))
-      img[r.path] = r.content !== null ? r.content
-        : { blobSha: r.blob_sha, sha256: r.sha256, bytes: r.bytes };
-    const snapFiles = new Map();
+      if (r.content !== null) img[textOf(r.path)] = textOf(r.content);
+      else img[textOf(r.path)] = { blobSha: textOrNull(r.blob_sha), sha256: textOf(r.sha256), bytes: numberOf(r.bytes) };
+    /** @type {Map<string, Array<{name: string, sha256: string}>>} */
+    const snapFiles = new Map(/** @type {Array<[string, Array<{name: string, sha256: string}>]>} */ ([]));
     for (const r of this.#sql.exec(`SELECT snap_key, path, content, blob_sha, sha256 FROM history WHERE bundle_id=?`, bundleId)) {
-      img[RecordCore.snapPath(r.path, r.snap_key)] =
-        r.content !== null ? r.content : { blobSha: r.blob_sha, sha256: r.sha256 };
-      if (!snapFiles.has(r.snap_key)) snapFiles.set(r.snap_key, []);
-      snapFiles.get(r.snap_key).push({ name: r.path, sha256: r.sha256 });
+      const snapKey = textOf(r.snap_key);
+      const at = RecordCore.snapPath(textOf(r.path), snapKey);
+      if (r.content !== null) img[at] = textOf(r.content);
+      else img[at] = { blobSha: textOrNull(r.blob_sha), sha256: textOf(r.sha256) };
+      const list = snapFiles.get(snapKey) ?? [];
+      if (!snapFiles.has(snapKey)) snapFiles.set(snapKey, list);
+      list.push({ name: textOf(r.path), sha256: textOf(r.sha256) });
     }
+    /** @type {Array<{key: string, seq: number, kind: string, base: string | null, author: string | null, created: string, files: unknown[], snapshotted: string[], writer?: string, operation?: string | null}>} */
     const entries = [];
     let seq = 0;
     for (const r of this.#sql.exec(
       `SELECT snap_key, kind, base, author, created, files_json, writer, operation FROM manifest
         WHERE bundle_id=? ORDER BY rowid`, bundleId)) {
+      /** @type {unknown} */
       let written;
-      try { written = JSON.parse(r.files_json); } catch { written = []; }
-      if (!Array.isArray(written)) written = [];
-      const writtenPairs = written.map((f) => typeof f === "string" ? { name: f, sha256: null } : f);
-      const files = writtenPairs.map((f) => f.name);
-      const snapshotted = (snapFiles.get(r.snap_key) || []).map((f) => f.name);
-      entries.push({ key: r.snap_key, seq: ++seq, kind: r.kind, base: r.base, author: r.author,
-                     created: r.created, files, snapshotted,
-                     ...(r.writer ? { writer: r.writer, operation: r.operation } : {}) });
-      img[`_history/promotion_${r.snap_key}.json`] = JSON.stringify({
-        target: bundleId, base: r.base, files: writtenPairs,
-        created: r.created, author: r.author, skill_version: "bio-plane",
-        ...(r.writer ? { writer: r.writer, operation: r.operation } : {}),
+      try { written = JSON.parse(textOf(r.files_json)); } catch { written = []; }
+      /** @type {unknown[]} */
+      const list = [];
+      list.push(...listOf(written) ?? []);
+      const writtenPairs = list.map((f) => typeof f === "string" ? { name: f, sha256: null } : f);
+      const files = writtenPairs.map((f) => {
+        if (f === null) throw new TypeError("Cannot read properties of null (reading 'name')");   /* as a plain read of it throws */
+        return typeof f === "object" ? nameOf(f) : undefined;
+      });
+      const snapKey = textOf(r.snap_key), writer = textOrNull(r.writer);
+      const snapshotted = (snapFiles.get(snapKey) || []).map((f) => f.name);
+      /** @type {{writer?: string, operation?: string | null}} */
+      let wrote = {};
+      if (writer) wrote = { writer, operation: textOrNull(r.operation) };
+      entries.push({ key: snapKey, seq: ++seq, kind: textOf(r.kind), base: textOrNull(r.base), author: textOrNull(r.author),
+                     created: textOf(r.created), files, snapshotted, ...wrote });
+      img[`_history/promotion_${snapKey}.json`] = JSON.stringify({
+        target: bundleId, base: textOrNull(r.base), files: writtenPairs,
+        created: textOf(r.created), author: textOrNull(r.author), skill_version: "bio-plane", ...wrote,
       }, null, 2);
     }
     if (entries.length) {
@@ -850,64 +1510,84 @@ export class RecordCore {
     return Object.keys(img).length ? img : null;
   }
 
-  /** R34 */
+  /** R34
+   *  @param {string} bundleId
+   *  @returns {BundleInfo | null} null when the bundle is not held */
   bundleInfo(bundleId) {
     const r = this.#one(`SELECT bundle_id, object_type, title, project FROM bundles WHERE bundle_id=?`, bundleId);
-    return r ? { id: r.bundle_id, type: r.object_type, title: r.title ?? null, project: r.project ?? null } : null;
+    return r ? { id: textOf(r.bundle_id), type: textOf(r.object_type), title: textOrNull(r.title), project: textOrNull(r.project) } : null;
   }
 
-  /** R41 */
+  /** R41
+   *  @param {string} bundleId
+   *  @returns {BundleHead | null} null when the bundle is not held */
   head(bundleId) {
     const r = this.#one(`SELECT bundle_sha, row_version, object_type, title, current_state, prior_state, group_id
                            FROM bundles WHERE bundle_id=?`, bundleId);
-    return r ? { bundleSha: r.bundle_sha, rowVersion: r.row_version, type: r.object_type, title: r.title ?? null,
-                 currentState: r.current_state, priorState: r.prior_state ?? null, groupId: r.group_id } : null;
+    return r ? { bundleSha: textOf(r.bundle_sha), rowVersion: numberOf(r.row_version), type: textOf(r.object_type), title: textOrNull(r.title),
+                 currentState: textOf(r.current_state), priorState: textOrNull(r.prior_state), groupId: textOf(r.group_id) } : null;
   }
 
-  /** R42; `seq` is the entry's write-order rank, as in `readImage` (R16). */
+  /** R42; `seq` is the entry's write-order rank, as in `readImage` (R16).
+   *  @param {string} bundleId
+   *  @param {string} snapKey
+   *  @returns {ManifestEntry | null} null when no entry is recorded under `snapKey` */
   manifestEntry(bundleId, snapKey) {
     const r = this.#one(`SELECT kind, base, author, created, files_json, writer, operation,
                                 (SELECT COUNT(*) FROM manifest x WHERE x.bundle_id = m.bundle_id AND x.rowid <= m.rowid) AS seq
                            FROM manifest m WHERE bundle_id=? AND snap_key=?`, bundleId, snapKey);
     if (!r) return null;
+    /** @type {unknown} */
     let files;
-    try { files = JSON.parse(r.files_json); } catch { files = []; }
-    return { kind: r.kind, base: r.base ?? null, author: r.author ?? null, created: r.created,
-             files: Array.isArray(files) ? files : [], writer: r.writer ?? null, operation: r.operation ?? null,
+    try { files = JSON.parse(textOf(r.files_json)); } catch { files = []; }
+    /** @type {unknown[]} */
+    const list = [];
+    list.push(...listOf(files) ?? []);
+    return { kind: textOf(r.kind), base: textOrNull(r.base), author: textOrNull(r.author), created: textOf(r.created),
+             files: list, writer: textOrNull(r.writer), operation: textOrNull(r.operation),
              seq: Number(r.seq) };
   }
 
-  /** R43 */
+  /** R43
+   *  @param {string} bundleId
+   *  @returns {string[] | null} in path order; null when the bundle is not held */
   livePaths(bundleId) {
     if (!this.#one(`SELECT 1 AS x FROM bundles WHERE bundle_id=?`, bundleId)) return null;
-    return this.#rows(`SELECT path FROM files WHERE bundle_id=? ORDER BY path`, bundleId).map((r) => r.path);
+    return this.#rows(`SELECT path FROM files WHERE bundle_id=? ORDER BY path`, bundleId).map((r) => textOf(r.path));
   }
 
+  /** @param {unknown} limit @returns {number} */
   static #bound(limit) { return Math.max(1, Math.min(1000, Math.trunc(Number(limit)) || 200)); }
 
-  /** R35 */
+  /** R35
+   *  @param {PageArgs & {project?: string | null}} [args] `project`: only that project's bundles
+   *  @returns {IdPage} */
   listBundles({ project = null, after = "", limit = 200 } = {}) {
     const cap = RecordCore.#bound(limit);
     const ids = (project == null
       ? this.#rows(`SELECT bundle_id FROM bundles WHERE bundle_id > ? ORDER BY bundle_id LIMIT ?`, String(after ?? ""), cap)
       : this.#rows(`SELECT bundle_id FROM bundles WHERE project = ? AND bundle_id > ? ORDER BY bundle_id LIMIT ?`,
-                   String(project), String(after ?? ""), cap)).map((r) => r.bundle_id);
-    return { ids, cursor: ids.length ? ids[ids.length - 1] : null };
+                   String(project), String(after ?? ""), cap)).map((r) => textOf(r.bundle_id));
+    return { ids, cursor: ids.length ? ids[ids.length - 1] ?? null : null };
   }
 
-  /** R36 */
+  /** R36
+   *  @param {PageArgs & {type?: string | null}} [args] `type`: the `object_type` listed
+   *  @returns {IdPage} */
   listByType({ type, after = "", limit = 200 } = {}) {
     const cap = RecordCore.#bound(limit);
     const ids = this.#rows(`SELECT bundle_id FROM bundles WHERE object_type = ? AND bundle_id > ? ORDER BY bundle_id LIMIT ?`,
-                           String(type ?? ""), String(after ?? ""), cap).map((r) => r.bundle_id);
-    return { ids, cursor: ids.length ? ids[ids.length - 1] : null };
+                           String(type ?? ""), String(after ?? ""), cap).map((r) => textOf(r.bundle_id));
+    return { ids, cursor: ids.length ? ids[ids.length - 1] ?? null : null };
   }
 
   /** R53: each held bundle, in id order after `after`, with at least one manifest entry whose author begins with
    *  `authorPrefix`, as `{bundleId, latest, firstOther}`. Entries are ordered by `created` and then by write order
    *  (rowid): `created` is the caller's stated time, and two entries stamped alike are ordered by the record, never
    *  by the snap key's lexical order, which is not a clock. `firstOther` is the earliest entry whose author is
-   *  non-empty and does not begin with the prefix. What a viewer may see of the list is its caller's to decide. */
+   *  non-empty and does not begin with the prefix. What a viewer may see of the list is its caller's to decide.
+   *  @param {PageArgs & {authorPrefix?: string | null}} [args]
+   *  @returns {{bundles: Array<{bundleId: string, latest: AuthorEntry | null, firstOther: AuthorEntry | null}>, cursor: string | null}} */
   manifestByAuthor({ authorPrefix = "", after = "", limit = 200 } = {}) {
     try {
       const cap = RecordCore.#bound(limit);
@@ -916,9 +1596,10 @@ export class RecordCore {
       const ids = this.#rows(
         `SELECT b.bundle_id FROM bundles b
           WHERE b.bundle_id > ? AND EXISTS (SELECT 1 FROM manifest m WHERE m.bundle_id = b.bundle_id AND ${begins.replaceAll("author", "m.author")})
-          ORDER BY b.bundle_id LIMIT ?`, String(after ?? ""), pre, pre, cap).map((r) => r.bundle_id);
-      const entry = (r) => r ? { snapKey: r.snap_key, kind: r.kind, base: r.base ?? null, author: r.author ?? null,
-                                 created: r.created, writer: r.writer ?? null, operation: r.operation ?? null } : null;
+          ORDER BY b.bundle_id LIMIT ?`, String(after ?? ""), pre, pre, cap).map((r) => textOf(r.bundle_id));
+      /** @param {Row | null} r @returns {AuthorEntry | null} */
+      const entry = (r) => r ? { snapKey: textOf(r.snap_key), kind: textOf(r.kind), base: textOrNull(r.base), author: textOrNull(r.author),
+                                 created: textOf(r.created), writer: textOrNull(r.writer), operation: textOrNull(r.operation) } : null;
       const cols = `snap_key, kind, base, author, created, writer, operation`;
       const bundles = ids.map((id) => ({
         bundleId: id,
@@ -926,7 +1607,7 @@ export class RecordCore {
         firstOther: entry(this.#one(`SELECT ${cols} FROM manifest WHERE bundle_id=? AND author IS NOT NULL AND author <> ''
                                        AND NOT ${begins} ORDER BY created, rowid LIMIT 1`, id, pre, pre)),
       }));
-      return { bundles, cursor: ids.length ? ids[ids.length - 1] : null };
+      return { bundles, cursor: ids.length ? ids[ids.length - 1] ?? null : null };
     } catch {
       return { bundles: [], cursor: null };
     }
@@ -939,10 +1620,14 @@ export class RecordCore {
    *  is the point: a disagreeing row is REPORTED, never rewritten — the record's history is not corrected by a read,
    *  and which of the two (bytes or digest) is wrong is not decidable from here. A row is recomputed by the one
    *  `fileDigestOf` (R58); `bytes` is judged beside it for live inline rows only, by the one `inlineBytesOf`, as a
-   *  SEPARATE figure (history holds no size). Bounded by `limit` rows listed per table; the counts are always whole. */
+   *  SEPARATE figure (history holds no size). Bounded by `limit` rows listed per table; the counts are always whole.
+   *  @param {CensusArgs} [args]
+   *  @returns {DigestCensus} */
   digestCensus({ limit } = {}) {
     const cap = censusCap(limit);
+    /** @param {"files" | "history"} table @returns {DigestCensusPart} */
     const walk = (table) => {
+      /** @type {DigestCensusPart} */
       const out = { rows: 0, inline: 0, blob: 0, digest_disagrees: 0, bytes_disagree: 0, listed: [] };
       try {
         for (const r of this.#sql.exec(table === "files"
@@ -951,21 +1636,28 @@ export class RecordCore {
           out.rows++;
           const inline = r.content !== null && r.content !== undefined;
           if (inline) out.inline++; else out.blob++;
-          const computed = fileDigestOf(inline ? { text: r.content } : { blobSha: r.blob_sha });
+          const computed = inline ? fileDigestOf({ text: r.content }) : fileDigestOf({ blobSha: r.blob_sha });
           const dBad = computed !== null && String(r.sha256 ?? "").toLowerCase() !== computed;
           const bBad = inline && table === "files" && Number(r.bytes) !== inlineBytesOf({ text: r.content });
           if (dBad) out.digest_disagrees++;
           if (bBad) out.bytes_disagree++;
-          if ((dBad || bBad) && out.listed.length < cap)
-            out.listed.push({ bundle_id: r.bundle_id, ...(table === "history" ? { snap_key: r.snap_key } : {}), path: r.path,
-                              stored: r.sha256, computed, ...(bBad ? { bytes_stored: r.bytes } : {}),
+          if ((dBad || bBad) && out.listed.length < cap) {
+            /** @type {{snap_key?: string, bytes_stored?: number}} */
+            let snap = {};
+            if (table === "history") snap = { snap_key: textOf(r.snap_key) };
+            /** @type {{snap_key?: string, bytes_stored?: number}} */
+            let size = {};
+            if (bBad) size = { bytes_stored: numberOf(r.bytes) };
+            out.listed.push({ bundle_id: textOf(r.bundle_id), ...snap, path: textOf(r.path),
+                              stored: textOf(r.sha256), computed, ...size,
                               digest: dBad ? "disagrees" : "agrees" });
+          }
         }
       } catch { /* R56 never throws: a table it cannot read is counted as far as it was read */ }
       return out;
     };
     return { ok: true, files: walk("files"), history: walk("history"), rewritten: 0,
-             note: word("record-core.note.read_disagreeing_row") };
+             note: String(word("record-core.note.read_disagreeing_row")) };
   }
 
   /** R57, REC-176: THE CENSUS OF OVERWRITTEN MANIFEST ENTRIES — read-only; a bundle short of entries is REPORTED,
@@ -977,18 +1669,24 @@ export class RecordCore {
    *  being written at all, so one promotion of such a bundle's deficit is `undetermined`, the rest `overwritten`.
    *  Which KEY collided is recorded nowhere and is not guessed; an entry whose base is none of the bundle's own
    *  entries' `bundle.md` digest (`unanchored`) is listed as the trace an overwrite leaves in the chain. Entries of
-   *  a bundle id not held are counted apart. Bounded by `limit` bundles listed; the counts are always whole. */
+   *  a bundle id not held are counted apart. Bounded by `limit` bundles listed; the counts are always whole.
+   *  @param {CensusArgs} [args]
+   *  @returns {SnapKeyCensus} */
   snapKeyCensus({ limit } = {}) {
     const cap = censusCap(limit);
+    /** @type {SnapKeyCensus} */
     const out = { ok: true, bundles: 0, manifest_rows: 0, promotions: 0, overwritten: 0, undetermined: 0,
-                  bundles_with_deficit: 0, excess: 0, orphan_manifest_bundles: 0, listed: [], rewritten: 0 };
+                  bundles_with_deficit: 0, excess: 0, orphan_manifest_bundles: 0, listed: [], rewritten: 0, note: "" };
     try {
-      const rowsBy = new Map();
+      /** @type {Map<SqlValue | undefined, Row[]>} */
+      const rowsBy = new Map(/** @type {Array<[SqlValue | undefined, Row[]]>} */ ([]));
       for (const r of this.#sql.exec(`SELECT bundle_id, snap_key, base, files_json FROM manifest`)) {
-        if (!rowsBy.has(r.bundle_id)) rowsBy.set(r.bundle_id, []);
-        rowsBy.get(r.bundle_id).push(r);
+        const list = rowsBy.get(r.bundle_id) ?? [];
+        if (!rowsBy.has(r.bundle_id)) rowsBy.set(r.bundle_id, list);
+        list.push(r);
       }
-      const seen = new Set();
+      /** @type {Set<SqlValue | undefined>} */
+      const seen = new Set(/** @type {Array<SqlValue | undefined>} */ ([]));
       for (const b of this.#sql.exec(`SELECT bundle_id, row_version FROM bundles`)) {
         out.bundles++;
         seen.add(b.bundle_id);
@@ -1000,11 +1698,12 @@ export class RecordCore {
         if (deficit < 0) out.excess += -deficit;
         const hasCreation = rows.some((r) => r.base === EMPTY_STRING_SHA);
         const outputs = new Set(rows.map((r) => {
-          const md = manifestFiles(r.files_json).find((f) => f.name === "bundle.md");
-          return md && typeof md.sha256 === "string" ? md.sha256.toLowerCase() : null;
+          const md = manifestFiles(r.files_json).find((f) => nameOf(f) === "bundle.md");
+          const sha = md ? sha256Of(md) : undefined;
+          return typeof sha === "string" ? sha.toLowerCase() : null;
         }).filter(Boolean));
         const unanchored = rows.filter((r) => r.base !== EMPTY_STRING_SHA
-          && !outputs.has(String(r.base ?? "").toLowerCase())).map((r) => r.snap_key);
+          && !outputs.has(String(r.base ?? "").toLowerCase())).map((r) => textOf(r.snap_key));
         if (deficit <= 0 && !unanchored.length) continue;
         const undetermined = deficit > 0 && !hasCreation ? 1 : 0;
         const overwritten = deficit > 0 ? deficit - undetermined : 0;
@@ -1012,12 +1711,12 @@ export class RecordCore {
         out.undetermined += undetermined;
         if (deficit > 0) out.bundles_with_deficit++;
         if (out.listed.length < cap)
-          out.listed.push({ bundle_id: b.bundle_id, promotions, manifest_rows: rows.length, overwritten, undetermined,
+          out.listed.push({ bundle_id: textOf(b.bundle_id), promotions, manifest_rows: rows.length, overwritten, undetermined,
                             creation_row: hasCreation, unanchored });
       }
       for (const [id, rows] of rowsBy) if (!seen.has(id)) { out.orphan_manifest_bundles++; out.manifest_rows += rows.length; }
     } catch { /* R57 never throws */ }
-    out.note = localize("record-core.index.read_only_a_record_whose", "read-only: a record whose manifest holds fewer rows than it has promotions lost a row to a repeated snap key before REC-176; nothing is rewritten. 'undetermined' is one promotion of a record with no creation row, which an overwrite and a store predating the creation row both produce. Which key collided is not recorded and is not guessed.");
+    out.note = String(localize("record-core.index.read_only_a_record_whose", "read-only: a record whose manifest holds fewer rows than it has promotions lost a row to a repeated snap key before REC-176; nothing is rewritten. 'undetermined' is one promotion of a record with no creation row, which an overwrite and a store predating the creation row both produce. Which key collided is not recorded and is not guessed."));
     return out;
   }
 
@@ -1032,7 +1731,10 @@ export class RecordCore {
    *  state, group, times and criticality as the caller gives them, and the entry's time is `at`, the
    *  caller's stated time (this module's clock when it states none). R37 (N287): `group_id` is the producing
    *  group as the committer gave it, KEPT when a later commit gives none (absent or null: the column holds no
-   *  null), the empty string for a bundle created naming none; `prior_state` is `priorState` as last given. */
+   *  null), the empty string for a bundle created naming none; `prior_state` is `priorState` as last given.
+   *  @param {CommitArgs} args
+   *  @returns {{bundleSha: string, rowVersion: number}} the bundle's row after the commit; `bundleSha` is `bundle.md`'s digest, else the first file's, else ""
+   *  @throws {Error} when the snap key is already used for the bundle (the append fails loudly), or the storage refuses the write */
   commit({ bundleId, type, title = null, project = null, snapKey, kind = "promotion", base = null, author = null,
            writer = null, operation = null, files = [], state, priorState, group, created, lastUpdated, criticality,
            at }) {
@@ -1043,7 +1745,7 @@ export class RecordCore {
         for (const r of this.#rows(`SELECT path, content, blob_sha, sha256 FROM files WHERE bundle_id=?`, bundleId))
           this.#sql.exec(
             `INSERT INTO history (bundle_id,snap_key,path,content,blob_sha,sha256,created) VALUES (?,?,?,?,?,?,?)`,
-            bundleId, snapKey, r.path, r.content, r.blob_sha, r.sha256, now);
+            bundleId, snapKey, r.path ?? null, r.content ?? null, r.blob_sha ?? null, r.sha256 ?? null, now);
       this.#sql.exec(
         `INSERT INTO manifest (bundle_id,snap_key,kind,base,author,created,files_json,writer,operation) VALUES (?,?,?,?,?,?,?,?,?)`,
         bundleId, snapKey, kind, base, author, now,
@@ -1054,10 +1756,11 @@ export class RecordCore {
           `INSERT INTO files (bundle_id,path,content,blob_sha,bytes,sha256) VALUES (?,?,?,?,?,?)`,
           bundleId, f.path, f.text ?? null, f.blobSha ?? null,
           f.bytes ?? (typeof f.text === "string" ? te.encode(f.text).length : 0), f.sha256);
-      const bundleSha = (files.find((f) => f.path === "bundle.md") || files[0] || {}).sha256 ?? "";
-      const given = [["current_state", state], ["prior_state", priorState], ["group_id", group], ["created", created],
-                     ["last_updated", lastUpdated], ["criticality", criticality]]
-        .filter(([k, v]) => v !== undefined && !(k === "group_id" && v === null));
+      const bundleSha = (files.find((f) => f.path === "bundle.md") || files[0])?.sha256 ?? "";
+      /** @type {Array<[string, string | null | undefined]>} */
+      const columns = [["current_state", state], ["prior_state", priorState], ["group_id", group], ["created", created],
+                       ["last_updated", lastUpdated], ["criticality", criticality]];
+      const given = columns.filter(([k, v]) => v !== undefined && !(k === "group_id" && v === null));
       if (cur)
         this.#sql.exec(
           `UPDATE bundles SET object_type=?, title=?, project=?, bundle_sha=?, row_version=row_version+1
@@ -1070,7 +1773,8 @@ export class RecordCore {
           bundleId, type, group ?? "", title, state ?? "", priorState ?? null, created ?? now, lastUpdated ?? now,
           criticality ?? null, bundleSha, project);
       const after = this.#one(`SELECT bundle_sha, row_version FROM bundles WHERE bundle_id=?`, bundleId);
-      return { bundleSha: after.bundle_sha, rowVersion: after.row_version };
+      if (!after) throw new TypeError("Cannot read properties of null (reading 'bundle_sha')");   /* never: the row was just written */
+      return { bundleSha: textOf(after.bundle_sha), rowVersion: numberOf(after.row_version) };
     });
   }
 
@@ -1081,72 +1785,92 @@ export class RecordCore {
    *  them, so `op=stats` and purge's proof read every module's figures without calling a later module. Two modules
    *  never report one key: a key already held, or named twice in one list, is `COUNTS_DECLARED` naming its holder, and
    *  so is a module's second registration; no module name, no non-empty list of names, or no function is
-   *  `COUNTS_MALFORMED`. A refused registration registers nothing. It writes nothing. */
+   *  `COUNTS_MALFORMED`. A refused registration registers nothing. It writes nothing.
+   *  @param {unknown} module the registering module's name, a non-empty string
+   *  @param {unknown} keys the figure names, a non-empty list of non-empty strings
+   *  @param {CountsSource | NotAFunction} counts `(hid) => {key: number}`, synchronous
+   *  @returns {{ok: true, module: string, keys: string[]} | Refusal} `COUNTS_MALFORMED` or `COUNTS_DECLARED`, registering nothing */
   registerCounts(module, keys, counts) {
-    const refuse = (code, detail, more) => {
-      const row = RECORD_CORE_CHECKS[code];
-      return { ...more, ok: false, reason: code, code, check: row.check, translation: row.translation, detail };
-    };
+    const refuse = rowRefusal;
+    /** @type {string[]} */
+    const names = [];
+    const given = listOf(keys);
+    for (const k of given ?? []) { if (typeof k !== "string" || k.trim() === "") break; names.push(k); }
     /* DEC-49 REGION is-counts-registration */
-    if (typeof module !== "string" || !module.trim() || !Array.isArray(keys) || keys.length === 0
-        || !keys.every((k) => typeof k === "string" && k.trim() !== "") || typeof counts !== "function")
+    if (typeof module !== "string" || !module.trim() || !given || given.length === 0
+        || names.length !== given.length || typeof counts !== "function")
       return refuse("COUNTS_MALFORMED", localize("record-core.index.a_counts_registration_names_its", "a counts registration names its module, a non-empty list of figure names and a function answering them; nothing was registered."), { module: typeof module === "string" ? module : null });
     /* The one conflict, found before anything is registered: the module's own earlier registration, else the first
        key already held (by another module, or earlier in this same list). */
-    let clash = this.#countsBy.some((r) => r.module === module) ? { heldBy: module } : null;
-    for (let i = 0; !clash && i < keys.length; i++) {
-      const held = keys.indexOf(keys[i]) < i ? module : this.#countsBy.find((r) => r.keys.includes(keys[i]))?.module;
-      if (held) clash = { key: keys[i], heldBy: held };
+    /** @type {RefusalFields | null} */
+    let clash = null;
+    if (this.#countsBy.some((r) => r.module === module)) clash = { heldBy: module };
+    for (let i = 0; !clash && i < names.length; i++) {
+      const key = names[i] ?? "";
+      const held = names.indexOf(key) < i ? module : this.#countsBy.find((r) => r.keys.includes(key))?.module;
+      if (held) clash = { key, heldBy: held };
     }
     if (clash)
       return refuse("COUNTS_DECLARED", clash.key === undefined
         ? localize("record-core.index.module_has_already_registered_its_2", "{module} has already registered its figures; nothing more was registered.", { module: String(module) })
         : localize("record-core.index.the_figure_key_is_already", "the figure {key} is already reported by {heldBy}; nothing was registered.", { key: String(clash.key), heldBy: String(clash.heldBy) }), { module, ...clash });
     /* END DEC-49 REGION is-counts-registration */
-    this.#countsBy.push({ module, keys: [...keys], counts });
-    return { ok: true, module, keys: [...keys] };
+    this.#countsBy.push({ module, keys: [...names], counts });
+    return { ok: true, module, keys: [...names] };
   }
 
   /** R63: every registered figure, in registration order, each the number its module's function gave for it, or null
    *  when that function threw or gave no finite number for it: a figure that could not be read is never zero. `hid`
    *  (`{sql, args}`, the bundles the caller may not see, or null) is passed to each function as it was given, never
-   *  read here. Each function is asked once per answer. Writes nothing; never throws. */
+   *  read here. Each function is asked once per answer. Writes nothing; never throws.
+   *  @param {Hid | null} [hid] the bundles the caller may not see, passed on unread
+   *  @returns {{[figure: string]: number | null}} every registered key, in registration order; null when unread */
   counts(hid = null) {
+    /** @type {Array<[string, number | null]>} */
     const out = [];
     for (const { keys, counts } of this.#countsBy) {
+      /** @type {CountsAnswer | null} */
       let got = null;
-      try { got = counts(hid); } catch { got = null; }
-      /* A promise is no figure: it is answered null, and its rejection, if any, is handled here, never left unhandled. */
-      try { if (got !== null && typeof got === "object" && typeof got.then === "function") { got.then(null, () => {}); got = null; } }
-      catch { got = null; }
+      try {
+        const answer = counts(hid);
+        /* A promise is no figure: it is answered null, and its rejection, if any, is handled here, never left unhandled. */
+        if (answer !== null && typeof answer === "object") { if (thenable(answer)) answer.then(null, () => {}); else got = answer; }
+      } catch { got = null; }
       for (const key of keys) {
+        /** @type {unknown} */
         let v = null;
-        try { v = got !== null && typeof got === "object" ? got[key] : null; } catch { v = null; }
+        try { v = got !== null ? got[key] : null; } catch { v = null; }
         out.push([key, typeof v === "number" && Number.isFinite(v) ? v : null]);
       }
     }
-    return Object.fromEntries(out);
+    return fieldsOf(out);
   }
 
   /** R74 (K861, plane R10): this module's share of the instance's figures, exported for `plane`, which registers it
    *  under this module's name through R63 (`registerCounts("record-core", RecordCore.COUNT_KEYS, (hid) => rc.ownCounts(hid))`);
    *  the module registers nothing itself. Each figure is the table's rows less those naming a bundle in `hid` by its
-   *  `bundle_id`. `refs` is `connections`' table and not this module's figure (R31; K877). */
+   *  `bundle_id`. `refs` is `connections`' table and not this module's figure (R31; K877).
+   *  @type {ReadonlyArray<string>} */
   static COUNT_KEYS = Object.freeze(["bundles", "files", "history"]);
-  static #COUNTED = Object.freeze({ bundles: "bundles", files: "files", history: "history" });
+  /** The tables of `COUNT_KEYS`, each counted under its own name. @type {ReadonlyArray<"bundles" | "files" | "history">} */
+  static #COUNTED = Object.freeze(/** @type {const} */ (["bundles", "files", "history"]));
 
   /** R74, D-464 (A COUNT IS TAKEN THROUGH THE CALLER'S OWN SIGHT): R63's `counts(hid)` for this module's share, moved
    *  here from the plane in T20 (K861) with its reading kept. `hid` is membership's `hiddenBundles` (`{sql, args}`), or null for
    *  a viewer that sees every bundle and for the direct internal call, which count whole. `COALESCE(k, '')`: a NULL key
    *  names no bundle, and `NULL NOT IN (…)` is NULL, which would drop the row. A figure whose table cannot be read is
-   *  left out, and R63 answers it null. Synchronous; writes nothing; never throws. */
+   *  left out, and R63 answers it null. Synchronous; writes nothing; never throws.
+   *  @param {Hid | null} [hid] the bundles the caller may not see; null counts whole
+   *  @returns {{bundles?: number, files?: number, history?: number}} a figure whose table cannot be read is left out */
   ownCounts(hid = null) {
+    /** @type {{bundles?: number, files?: number, history?: number}} */
     const out = {};
-    for (const key of RecordCore.COUNT_KEYS) {
-      const table = RecordCore.#COUNTED[key];
+    for (const key of RecordCore.#COUNTED) {
       try {
-        out[key] = hid ? this.#one(`SELECT count(*) AS c FROM ${table} WHERE COALESCE(bundle_id, '') NOT IN ${hid.sql}`, ...hid.args).c
-                       : this.#one(`SELECT count(*) AS c FROM ${table}`).c;
+        const r = hid ? this.#one(`SELECT count(*) AS c FROM ${key} WHERE COALESCE(bundle_id, '') NOT IN ${hid.sql}`, ...hid.args)
+                      : this.#one(`SELECT count(*) AS c FROM ${key}`);
+        if (!r) throw new TypeError("Cannot read properties of null (reading 'c')");   /* never: a count answers one row */
+        out[key] = numberOf(r.c);
       } catch { /* unread: R63 answers it null, never zero */ }
     }
     return out;
@@ -1168,7 +1892,10 @@ export class RecordCore {
    *  answering them through the caller's sight (`viewer` exactly as the caller sent it, `undefined` when never sent,
    *  a direct internal call that counts whole). The sight and the counting are the source's, over the tables it
    *  reads; which figures each caller is told is this module's (R64). A second source is `STATS_SOURCE_DECLARED`,
-   *  naming the holder; one without a module name or a function `STATS_SOURCE_MALFORMED`. */
+   *  naming the holder; one without a module name or a function `STATS_SOURCE_MALFORMED`.
+   *  @param {unknown} module the registering module's name, a non-empty string
+   *  @param {FiguresSource | NotAFunction} figures `({viewer, proof}) => {figure: value}`
+   *  @returns {{ok: true, module: string} | Refusal} `STATS_SOURCE_MALFORMED` or `STATS_SOURCE_DECLARED`, registering nothing */
   registerStatsSource(module, figures) {
     /* DEC-49 REGION is-stats-source-registration */
     if (typeof module !== "string" || !module.trim() || typeof figures !== "function")
@@ -1183,19 +1910,25 @@ export class RecordCore {
 
   /* The source's figures, as a plain object of its own enumerable fields; none (`{}`) when no source is registered or
      it threw or answered no object. A field that cannot be read is left out. */
+  /** @param {string | null | undefined} viewer @param {boolean} proof @returns {Figures} */
   #figures(viewer, proof) {
+    /** @type {Figures} */
     const out = {};
     if (!this.#statsSource) return out;
+    /** @type {Figures | Thenable | null | undefined} */
     let got;
     try { got = this.#statsSource.figures({ viewer, proof }); } catch { return out; }
-    if (!got || typeof got !== "object" || typeof got.then === "function") return out;
+    if (!got || typeof got !== "object" || thenable(got)) return out;
+    const figures = got;
+    /** @type {string[]} */
     let keys = [];
-    try { keys = Object.keys(got); } catch { return out; }
-    for (const k of keys) { try { Object.defineProperty(out, k, { value: got[k], enumerable: true, writable: true, configurable: true }); } catch { /* unread */ } }
+    try { keys = Object.keys(figures); } catch { return out; }
+    for (const k of keys) { try { Object.defineProperty(out, k, { value: figures[k], enumerable: true, writable: true, configurable: true }); } catch { /* unread */ } }
     return out;
   }
 
   /* The database's size, a figure of this object's storage and no table's; null when the storage states none. */
+  /** @returns {number | null} */
   #dbBytes() {
     try { const n = this.#sql.databaseSize; return typeof n === "number" && Number.isFinite(n) ? n : null; } catch { return null; }
   }
@@ -1209,7 +1942,9 @@ export class RecordCore {
    *  caller's parameters are copied, so only `true` itself grants it: an absent or any other value is false, and a
    *  door that forgets to stamp loses `dbBytes` rather than leaking it. THE RESIDUE, STATED RATHER THAN HIDDEN: the
    *  admin class still receives a figure that moves on every write, so an operator can tell that something large was
-   *  written, never that it was a lead, and no lead is readable to it. Writes nothing; never throws. */
+   *  written, never that it was a lead, and no lead is readable to it. Writes nothing; never throws.
+   *  @param {{capacity?: unknown, viewer?: string | null | undefined}} [args] `capacity` grants `dbBytes` only when exactly `true`; `viewer` as the control plane stamped it, absent for a direct internal call
+   *  @returns {Figures} the source's figures, never `leads`, `observations`, `themes` or `themePlacements`; `dbBytes` (a number or null) only with capacity */
   stats({ capacity = false, viewer } = {}) {
     const f = this.#figures(viewer, false);
     for (const k of [...RecordCore.#PROOF_ONLY, "dbBytes"]) delete f[k];
@@ -1220,7 +1955,8 @@ export class RecordCore {
   /** R64: purge's proof of what it removed, the private form of the same figures, WHOLE (§5: *the purge proof's own
    *  count stays whole*): the whole log as `observations`, with `leads`, the themes and `dbBytes`, and no
    *  `observationsNonLead`. No route answers it: purge reads it before and after it clears. Writes nothing; never
-   *  throws. */
+   *  throws.
+   *  @returns {Figures} the source's figures whole, with `dbBytes` (a number or null) and no `observationsNonLead` */
   proofCounts() {
     const f = this.#figures(undefined, true);
     for (const k of [...RecordCore.#WIRE_ONLY, "dbBytes"]) delete f[k];
@@ -1245,42 +1981,79 @@ export class RecordCore {
    *  runs over every bundle of a page beside the catalogue, called `check(image, context)`: `image` is what
    *  `checkBundle` gets (`bundleId`/`folderName`, `files`, `elidedPaths`, `sha256`, `sha512`, R19's `resolveTarget`)
    *  and `raw`, the bundle's `readImage`; `context` is R45's for the bundle (`{}` when there is none), so a check that
-   *  left the catalogue for its module is not lost to the audit, and the bundle is judged once, whole. */
+   *  left the catalogue for its module is not lost to the audit, and the bundle is judged once, whole.
+   *  @param {unknown} module the registering module's name, a non-empty string
+   *  @param {AuditCheck | NotAFunction} check `(image, context) => findings` (a list, or a promise of one)
+   *  @param {symbol} [seam] this module's own token for the finding and context seams; callers leave it out
+   *  @param {unknown} [key] a finding's answer key (the finding seam only)
+   *  @returns {{ok: true, module: string, key?: string} | Refusal} `AUDIT_CHECK_MALFORMED` or `AUDIT_CHECK_DECLARED`, registering nothing */
   registerAuditCheck(module, check, seam = RecordCore.#CHECK_SEAM, key = undefined) {
+    if (seam === RecordCore.#FINDING_SEAM || seam === RecordCore.#CONTEXT_SEAM) {
+      const refusal = this.#seamRefusal(module, typeof check === "function", seam, key);
+      if (refusal) return refusal;
+      return { ok: true, module: String(module) };
+    }
+    const refused = this.#seamRefusal(module, typeof check === "function", seam, key);
+    if (refused || typeof module !== "string" || typeof check !== "function") return refused ?? RecordCore.#never();
+    this.#auditChecks.push({ module, check });
+    return { ok: true, module };
+  }
+
+  /** @returns {never} */
+  static #never() { throw new TypeError("record-core: a registration the door admitted was not one (R59)"); }
+
+  /** The one door of the three seams (R59, R68, R69): the refusal, or null when the registration is admitted.
+   *  @param {unknown} module @param {boolean} isFunction @param {symbol} seam @param {unknown} key
+   *  @returns {Refusal | null} */
+  #seamRefusal(module, isFunction, seam, key) {
     const finding = seam === RecordCore.#FINDING_SEAM, context = seam === RecordCore.#CONTEXT_SEAM;
+    /** @type {ReadonlyArray<{module: string}>} */
     const list = finding ? this.#auditFindings : context ? this.#auditContexts : this.#auditChecks;
     const what = finding ? "audit finding" : context ? "audit context" : "audit check";
-    const keyHeldBy = !finding ? null : RecordCore.#AUDIT_FIELDS.includes(key) ? "auditPass"
-      : (this.#auditFindings.find((r) => r.key === key) || {}).module ?? null;
+    const keyHeldBy = !finding ? null : RecordCore.#AUDIT_FIELDS.some((f) => f === key) ? "auditPass"
+      : this.#auditFindings.find((r) => r.key === key)?.module ?? null;
+    /** @type {RefusalFields} */
+    let heldAt = {};
+    if (keyHeldBy && typeof key === "string") heldAt = { key, heldBy: keyHeldBy };
     /* DEC-49 REGION is-audit-check-registration */
-    if (typeof module !== "string" || !module || typeof check !== "function" || (finding && (typeof key !== "string" || !key)))
+    if (typeof module !== "string" || !module || !isFunction || (finding && (typeof key !== "string" || !key)))
       return rowRefusal("AUDIT_CHECK_MALFORMED", localize("record-core.index.an_what_names_its_module", "an {what} names its module{v1} and is a function; nothing was registered.", { what: String(what), v1: String(finding ? ", a non-empty key" : "") }));
     if (list.some((c) => c.module === module) || keyHeldBy)
       return rowRefusal("AUDIT_CHECK_DECLARED", keyHeldBy
         ? localize("record-core.index.the_audits_answer_key_key", "the audit's answer key {key} is already held by {keyHeldBy}; nothing was registered.", { key: String(key), keyHeldBy: String(keyHeldBy) })
         : localize("record-core.index.module_has_already_registered_its_3", "{module} has already registered its {what}; the first still runs.", { module: String(module), what: String(what) }),
-        { module, ...(keyHeldBy ? { key, heldBy: keyHeldBy } : {}) });
+        { module, ...heldAt });
     /* END DEC-49 REGION is-audit-check-registration */
-    if (finding) list.push({ module, key, finding: check });
-    else if (context) list.push({ module, context: check });
-    else list.push({ module, check });
-    return { ok: true, module, ...(finding ? { key } : {}) };
+    return null;
   }
 
   /** R68 (`build/extraction/legacy-store.md` §4.2 (1)): a later module registers once, at start, a page finding
    *  `finding(page)` under its answer key `key` (provenance's route-marker tally as `route`, membership's reserved-id
    *  finding as `membership`). `auditPass` calls each once per page, in registration order, and answers its result under
    *  its key, beside the page's own figures, which a finding never moves: a stated finding, not a conformance error. The
-   *  refusals are R59's rows. */
+   *  refusals are R59's rows.
+   *  @param {unknown} module the registering module's name, a non-empty string
+   *  @param {unknown} key the answer key, a non-empty string none of the answer's own fields or another finding holds
+   *  @param {AuditFindingFn | NotAFunction} finding `(page) => answer`, page `{bundles: [{bundleId, type, state}], after, last}`
+   *  @returns {{ok: true, module: string, key?: string} | Refusal} R59's refusals */
   registerAuditFinding(module, key, finding) {
-    return this.registerAuditCheck(module, finding, RecordCore.#FINDING_SEAM, key);
+    const refused = this.#seamRefusal(module, typeof finding === "function", RecordCore.#FINDING_SEAM, key);
+    if (refused || typeof module !== "string" || typeof key !== "string" || typeof finding !== "function") return refused ?? RecordCore.#never();
+    this.#auditFindings.push({ module, key, finding });
+    return { ok: true, module, key };
   }
 
   /** R69: a later module registers once, at start, `context(bundleId)`, answering options for that bundle's checks
    *  (inquiry's earned registry, publication's published registry); R45 merges every registration's answer, in
-   *  registration order, before the caller's own. The refusals are R59's rows. */
+   *  registration order, before the caller's own. The refusals are R59's rows.
+   *  @param {unknown} module the registering module's name, a non-empty string
+   *  @param {AuditContextFn | NotAFunction} context `(bundleId) => {option: value}`
+   *  @returns {{ok: true, module: string} | Refusal} R59's refusals */
   registerAuditContext(module, context) {
-    return this.registerAuditCheck(module, context, RecordCore.#CONTEXT_SEAM);
+    const refused = this.#seamRefusal(module, typeof context === "function", RecordCore.#CONTEXT_SEAM, undefined);
+    if (refused || typeof module !== "string" || typeof context !== "function") return refused ?? RecordCore.#never();
+    this.#auditContexts.push({ module, context });
+    return { ok: true, module };
   }
 
   /** R67 (§1b, K585 (2), K766): a type grammar leaves the check catalogue by registering here, once, at its module's
@@ -1289,23 +2062,33 @@ export class RecordCore {
    *  may be claimed by several registrations, whose arms run there in registration order (`grammars()`). Refused,
    *  before anything is registered: a malformed entry, or ids claiming part of a slot (`GRAMMAR_MALFORMED`); a module's
    *  second registration, or an id another registration holds, unless it is an id of a slot both claim
-   *  (`GRAMMAR_DECLARED`, naming the holder). An accepted registration answers `{ok: true, module, ids}`. */
+   *  (`GRAMMAR_DECLARED`, naming the holder). An accepted registration answers `{ok: true, module, ids}`.
+   *  @param {unknown} module the registering module's name, a non-empty string
+   *  @param {GrammarArgs} [grammar] `{ids, arm}`: `ids` the check ids (`C-<n>` or `C-<n>.<m>`) `arm(ctx, findings)` raises
+   *  @returns {{ok: true, module: string, ids: string[]} | Refusal} `GRAMMAR_MALFORMED` or `GRAMMAR_DECLARED`, registering nothing
+   *  @bound ids: a non-empty list of C-ids, claiming each EXTENSION_ARMS slot whole or not at all */
   registerGrammar(module, { ids, arm } = {}) {
     const named = typeof module === "string" && module.trim() !== "";
-    const listed = Array.isArray(ids) && ids.length > 0 && ids.every((id) => typeof id === "string" && C_ID.test(id));
-    const partial = listed ? EXTENSION_ARMS.find((a) => a.ids.some((id) => ids.includes(id)) && !a.ids.every((id) => ids.includes(id))) : null;
-    const slotIds = new Set(listed ? EXTENSION_ARMS.filter((a) => a.ids.every((id) => ids.includes(id))).flatMap((a) => a.ids) : []);
+    /** @type {string[]} */
+    const asked = [];
+    const given = listOf(ids);
+    for (const id of given ?? []) { if (typeof id !== "string" || !C_ID.test(id)) break; asked.push(id); }
+    const listed = !!given && given.length > 0 && asked.length === given.length;
+    const partial = listed ? EXTENSION_ARMS.find((a) => a.ids.some((id) => asked.includes(id)) && !a.ids.every((id) => asked.includes(id))) : null;
+    const slotIds = new Set(listed ? EXTENSION_ARMS.filter((a) => a.ids.every((id) => asked.includes(id))).flatMap((a) => a.ids) : []);
+    /** @type {RefusalFields | null} */
     let clash = null;
-    if (named && listed) {
+    if (named && listed && typeof module === "string") {
       if (this.#grammars.some((g) => g.module === module)) clash = { heldBy: module };
-      for (let i = 0; !clash && i < ids.length; i++) {
-        if (ids.indexOf(ids[i]) < i) { clash = { id: ids[i], heldBy: module }; break; }
-        const g = this.#grammars.find((x) => x.ids.includes(ids[i]));
-        if (g && !slotIds.has(ids[i])) clash = { id: ids[i], heldBy: g.module };
+      for (let i = 0; !clash && i < asked.length; i++) {
+        const id = asked[i] ?? "";
+        if (asked.indexOf(id) < i) { clash = { id, heldBy: module }; break; }
+        const g = this.#grammars.find((x) => x.ids.includes(id));
+        if (g && !slotIds.has(id)) clash = { id, heldBy: g.module };
       }
     }
     /* DEC-49 REGION is-grammar-registration */
-    if (!named || !listed || typeof arm !== "function" || partial)
+    if (!named || typeof module !== "string" || !listed || typeof arm !== "function" || partial)
       return rowRefusal("GRAMMAR_MALFORMED", partial
         ? localize("record-core.index.the_grammar_claims_part_of", "the grammar claims part of {name}, whose ids are {ids}; a slot is claimed whole. Nothing was registered.", { name: String(partial.name), ids: String(partial.ids.join(", ")) })
         : localize("record-core.index.a_grammar_names_its_module", "a grammar names its module, a non-empty list of the check ids it raises and a function to run; nothing was registered."),
@@ -1315,9 +2098,13 @@ export class RecordCore {
         ? localize("record-core.index.module_has_already_registered_its_4", "{module} has already registered its grammar; the first still stands.", { module: String(module) })
         : localize("record-core.index.the_check_id_is_already", "the check {id} is already claimed by {heldBy}; nothing was registered.", { id: String(clash.id), heldBy: String(clash.heldBy) }), { module, ...clash });
     /* END DEC-49 REGION is-grammar-registration */
-    const slots = EXTENSION_ARMS.filter((a) => a.ids.every((id) => ids.includes(id))).map((a) => a.name);
-    this.#grammars.push(Object.freeze({ module, ids: Object.freeze([...ids]), arm, slots: Object.freeze(slots) }));
-    return { ok: true, module, ids: [...ids] };
+    const slots = EXTENSION_ARMS.filter((a) => a.ids.every((id) => asked.includes(id))).map((a) => a.name);
+    const claimed = [...asked];
+    Object.freeze(claimed); Object.freeze(slots);
+    const g = { module, ids: claimed, arm, slots };
+    Object.freeze(g);
+    this.#grammars.push(g);
+    return { ok: true, module, ids: [...asked] };
   }
 
   /** R67 (K766): the registered grammars as record-grammar's `checkBundle` takes them (`opts.grammars`, its R39): what
@@ -1327,36 +2114,54 @@ export class RecordCore {
    *  as one entry per slot, at its first claimant's place: `{module: <first claimant>, ids: <the slot's ids>, arm}`,
    *  whose arm runs every claimant's arm in registration order, each as `arm(ctx, findings, {slot, rest})`: `slot` is
    *  the slot's `EXTENSION_ARMS` name, and `rest()` runs the slot's later claimants at that point, once (a claimant's
-   *  sub-slot); those not run when an arm returns run after it. A fresh list each call; the entries are frozen. */
+   *  sub-slot); those not run when an arm returns run after it. A fresh list each call; the entries are frozen.
+   *  @returns {BundleGrammar[]} frozen entries, a fresh list each call */
   grammars() { return this.#bundleGrammars(null); }
 
   /* `grammars()`' list. With `wrap`, each claimant's arm is called through `wrap(registration, run)`: the audit wraps each
      claimant on its own (one that throws is one error of its own, R67); `null` calls each as it is. */
+  /** @typedef {{readonly module: string, readonly ids: ReadonlyArray<string>, readonly arm: GrammarArm, readonly slots: ReadonlyArray<string>}} HeldGrammar */
+  /** @param {((g: HeldGrammar, run: () => unknown) => Promise<void>) | null} wrap @returns {BundleGrammar[]} */
   #bundleGrammars(wrap) {
-    const out = [], composed = new Map(), call = wrap || ((g, run) => run());
+    /** @type {BundleGrammar[]} */
+    const out = [];
+    /** @type {Map<string, HeldGrammar[]>} */
+    const composed = new Map(/** @type {Array<[string, HeldGrammar[]]>} */ ([]));
+    /** @type {(g: HeldGrammar, run: () => unknown) => unknown} */
+    const call = wrap || ((g, run) => run());
+    /** @param {HeldGrammar} g */
     const passThrough = (g) => g.slots.length === 0
-      || (g.slots.length === 1 && !this.#grammars.some((x) => x !== g && x.slots.includes(g.slots[0])));
+      || (g.slots.length === 1 && !this.#grammars.some((x) => x !== g && x.slots.includes(g.slots[0] ?? "")));
     for (const g of this.#grammars) {
       if (passThrough(g)) {
-        out.push(wrap === null ? g : Object.freeze({ module: g.module, ids: g.ids,
-          arm: (ctx, findings, ...more) => wrap(g, () => g.arm(ctx, findings, ...more)) }));
+        /** @type {BundleGrammar} */
+        const entry = wrap === null ? g : { module: g.module, ids: g.ids,
+          arm: /** @param {unknown} ctx @param {unknown} findings @param {...unknown} more */ (ctx, findings, ...more) => wrap(g, () => g.arm(ctx, findings, ...more)) };
+        Object.freeze(entry);
+        out.push(entry);
         continue;
       }
       for (const slot of g.slots) {
-        if (composed.has(slot)) { composed.get(slot).push(g); continue; }
+        const held = composed.get(slot);
+        if (held) { held.push(g); continue; }
         const claimants = [g];
         composed.set(slot, claimants);
-        const ids = EXTENSION_ARMS.find((a) => a.name === slot).ids;
-        out.push(Object.freeze({ module: g.module, ids, arm: async (ctx, findings) => {
+        const arm = EXTENSION_ARMS.find((a) => a.name === slot);
+        if (!arm) throw new TypeError("Cannot read properties of undefined (reading 'ids')");   /* never: a slot is one of its names */
+        const ids = arm.ids;
+        /** @type {BundleGrammar} */
+        const entry = { module: g.module, ids, arm: /** @param {unknown} ctx @param {unknown} findings */ async (ctx, findings) => {
           let next = 0;
           const rest = async () => {
             while (next < claimants.length) {
               const c = claimants[next++];
-              await call(c, () => c.arm(ctx, findings, { slot, rest }));
+              if (c) await call(c, () => c.arm(ctx, findings, { slot, rest }));
             }
           };
           await rest();
-        } }));
+        } };
+        Object.freeze(entry);
+        out.push(entry);
       }
     }
     return out;
@@ -1371,58 +2176,81 @@ export class RecordCore {
    *  and stops once the page is full, and no read loads the corpus's ids whole. R45: a bundle's context is every R69
    *  registration's answer, merged in registration order, then the caller's own `context(id)`. Blob-backed files are
    *  declared elided: existence assertions see them, byte checks skip them. R68: every registered finding's answer is
-   *  carried under its key, beside the page's figures, which it never moves. */
+   *  carried under its key, beside the page's figures, which it never moves.
+   *  @param {PageArgs & {visible?: ((bundleId: string) => boolean) | null, context?: ((bundleId: string) => (AuditContext | null | undefined)) | null}} [args] `visible` admits a bundle to the page; `context` adds options for its checks
+   *  @returns {Promise<AuditReport>}
+   *  @bound limit: clamped to 1..1000, 200 when absent or not a number; offenders at most 20 */
   async auditPass({ after = "", limit = 200, visible = null, context = null } = {}) {
     const cap = RecordCore.#bound(limit);
+    /** @type {string[]} */
     const page = [];
     let scan = String(after ?? "");
     for (;;) {
       const batch = this.#rows(`SELECT bundle_id FROM bundles WHERE bundle_id > ? ORDER BY bundle_id LIMIT ?`, scan, cap);
       for (const r of batch) {
-        if (typeof visible === "function" && !visible(r.bundle_id)) continue;
-        page.push(r.bundle_id);
+        const id = textOf(r.bundle_id);
+        if (typeof visible === "function" && !visible(id)) continue;
+        page.push(id);
         if (page.length >= cap) break;
       }
       if (page.length >= cap || batch.length < cap) break;
-      scan = batch[batch.length - 1].bundle_id;
+      scan = textOf(batch[batch.length - 1]?.bundle_id);
     }
     /* R59, R67, R69, C-102.3: a registered check, grammar, context or finding that threw is one error of its own on the
        bundle, under its module's name, never a clean bundle and never a throw out of the pass. */
     /* DEC-49 REGION is-audit-check-failed */
+    /** @param {Array<Finding | AuditFinding>} into @param {string} module @param {string} id @param {unknown} e */
     const failOn = (into, module, id, e) => {
       into.push({ check: module, code: "AUDIT_CHECK_FAILED", severity: "error",
-                  message: `${module}'s audit check threw on ${id}: ${String((e && e.message) || e).slice(0, 200)}`,
+                  message: `${module}'s audit check threw on ${id}: ${thrownText(e).slice(0, 200)}`,
                   translation: RECORD_CORE_CHECKS.AUDIT_CHECK_FAILED.translation });
     };
     /* END DEC-49 REGION is-audit-check-failed */
+    /** @param {string | Uint8Array} v */
     const sha256 = async (v) => hex(await crypto.subtle.digest("SHA-256", typeof v === "string" ? te.encode(v) : v));
+    /** @param {Uint8Array} b */
     const sha512 = async (b) => new Uint8Array(await crypto.subtle.digest("SHA-512", b));
+    /** @param {unknown} t */
     const resolveTarget = (t) => typeof t === "string" && !!this.#one(`SELECT 1 AS x FROM bundles WHERE bundle_id=? LIMIT 1`, t);
     /* REC-56 / D-206: `tally` is keyed by check id and `tallyDetail` by `<check>/<code>`, because one
        check can report different facts; `tallyDetail` is absent when nothing on the page carried a code. */
-    const tally = {}; const tallyDetail = {}; const offenders = [];
+    /** @type {{[check: string]: number}} */
+    const tally = {};
+    /** @type {{[checkAndCode: string]: number}} */
+    const tallyDetail = {};
+    /** @type {Offender[]} */
+    const offenders = [];
     let clean = 0, withErrors = 0;
     for (const id of page) {
       const img = this.readImage(id) || {};
-      const files = new Map(), elided = new Set();
+      /** @type {Map<string, string>} */
+      const files = new Map(/** @type {Array<[string, string]>} */ ([]));
+      /** @type {Set<string>} */
+      const elided = new Set(/** @type {string[]} */ ([]));
       for (const [path, v] of Object.entries(img)) {
         if (typeof v === "string") files.set(path, v); else elided.add(path);
       }
+      /** @type {AuditFinding[]} */
       const failed = [];
+      /** @type {{[option: string]: unknown}} */
       const extra = {};
       for (const { module, context: of } of this.#auditContexts) {
+        /** @type {unknown} */
         let got;
         try { got = of(id); } catch (e) { failOn(failed, module, id, e); continue; }
         if (got && typeof got === "object") Object.assign(extra, got);
       }
       if (typeof context === "function") Object.assign(extra, context(id) || {});
       const grammars = this.#bundleGrammars(async (g, run) => { try { await run(); } catch (e) { failOn(failed, g.module, id, e); } });
-      const { findings } = await checkBundle({
+      const checked = await checkBundle({
         folderName: id, files, elidedPaths: elided, sha256, sha512, resolveTarget, ...extra,
       }, { grammars });
+      /** @type {Array<Finding | AuditFinding>} */
+      const findings = [...checked.findings];
       findings.push(...failed);
       /* R59: every registered check over the same image, in registration order. */
       for (const { module, check } of this.#auditChecks) {
+        /** @type {AuditFinding[] | null | undefined} */
         let more;
         try { more = await check({ bundleId: id, folderName: id, raw: img, files, elidedPaths: elided, sha256, sha512,
                                    resolveTarget }, extra); }
@@ -1440,21 +2268,27 @@ export class RecordCore {
       if (offenders.length < 20)
         offenders.push({ bundleId: id, errors: errs.slice(0, 5).map((e) => ({ check: e.check, detail: e.message })) });
     }
-    const last = page.length ? page[page.length - 1] : after;
+    const last = page.length ? page[page.length - 1] ?? "" : String(after ?? "");
     /* R68: each registered finding over the page, `{bundles: [{bundleId, type, state}], after, last}`. */
+    /** @type {AuditStated} */
     const stated = {};
     if (this.#auditFindings.length) {
+      /** @type {AuditPageBundle[]} */
       const bundles = [];
-      for (const id of page)
-        bundles.push({ ...(this.#one(`SELECT bundle_id AS bundleId, object_type AS type, current_state AS state
-                                         FROM bundles WHERE bundle_id=?`, id) || { bundleId: id, type: null, state: null }) });
+      for (const id of page) {
+        const r = this.#one(`SELECT bundle_id AS bundleId, object_type AS type, current_state AS state
+                               FROM bundles WHERE bundle_id=?`, id);
+        bundles.push(r ? { bundleId: r.bundleId ?? null, type: r.type ?? null, state: r.state ?? null } : { bundleId: id, type: null, state: null });
+      }
       for (const { module, key, finding } of this.#auditFindings) {
         try { stated[key] = await finding({ bundles, after: String(after ?? ""), last }); }
         catch (e) {
+          /** @type {AuditFinding[]} */
           const lost = [];
           failOn(lost, module, "this page", e);
-          stated[key] = { ok: false, reason: lost[0].code, code: lost[0].code, check: RECORD_CORE_CHECKS[lost[0].code].check,
-                          translation: lost[0].translation, detail: lost[0].message };
+          const f = lost[0];
+          if (f) stated[key] = { ok: false, reason: "AUDIT_CHECK_FAILED", code: "AUDIT_CHECK_FAILED", check: RECORD_CORE_CHECKS.AUDIT_CHECK_FAILED.check,
+                                 translation: f.translation ?? null, detail: f.message };
         }
       }
     }
@@ -1466,11 +2300,12 @@ export class RecordCore {
   /* ---- purge (R21–R24) ---- */
 
   /* R21 (S0-3): the classes every declared table names, each with the values it may take. */
-  static #CLASSES = Object.freeze({
-    purge: Object.freeze(["clear", "exempt"]), expunge: Object.freeze(["tombstone", "none"]),
-    export: Object.freeze(["yes", "admin-only", "never"]), sight: Object.freeze(["group", "bundle", "source", "owner"]),
-    derive: Object.freeze(["stored", "derived-rebuildable"]), version_chain: Object.freeze([true, false]),
-  });
+  /** @type {ReadonlyArray<readonly ["purge" | "expunge" | "export" | "sight" | "derive" | "version_chain", ReadonlyArray<string | boolean>]>} */
+  static #CLASSES = Object.freeze([
+    ["purge", Object.freeze(["clear", "exempt"])], ["expunge", Object.freeze(["tombstone", "none"])],
+    ["export", Object.freeze(["yes", "admin-only", "never"])], ["sight", Object.freeze(["group", "bundle", "source", "owner"])],
+    ["derive", Object.freeze(["stored", "derived-rebuildable"])], ["version_chain", Object.freeze([true, false])],
+  ]);
 
   /** R21, R46 (T33-19; S0-3, K1470, K1489): a module declares the tables it owns, once, at start, one entry per table,
    *  each naming its classes (`purge`, `expunge`, `export`, `sight`, `derive`, `version_chain`) beside R46's keying
@@ -1479,7 +2314,10 @@ export class RecordCore {
    *  the class; so is a name that is not a plain identifier, and a table declared twice or by two modules (R80, each with
    *  its row). A refused declaration declares nothing. `purge` clears every declared table whose `purge` is `clear`.
    *  R77 (N593): a derived-rebuildable table may also name `from`, the stored tables its rows are rebuilt from, kept as
-   *  given and answered by `declaredTables()`. */
+   *  given and answered by `declaredTables()`.
+   *  @param {string} module the declaring module's name
+   *  @param {string | TableEntry | Array<string | TableEntry>} [entries] one entry per table
+   *  @returns {{ok: true} | Refusal} `TABLE_NAME_INVALID`, `TABLE_CLASS_MISSING`, `TABLE_CLASS_UNKNOWN` or `TABLE_DECLARED`, declaring nothing */
   declareTable(module, entries = []) {
     return this.#declare(module, Array.isArray(entries) ? entries : [entries], false);
   }
@@ -1490,55 +2328,88 @@ export class RecordCore {
    *  when the declarations are read, as purge decides keying (the table may not exist yet at declaration). An entry is a
    *  table name or `{name, keys, whole, clears}`: keyed to a bundle by the named columns (any of them matching; none, and
    *  only the whole-store form clears it), cleared by the whole-store form only where `whole` holds, and, for `clears`
-   *  (K775), a pointer column a bundle's purge sets to NULL where it names the bundle, on rows that stay. */
+   *  (K775), a pointer column a bundle's purge sets to NULL where it names the bundle, on rows that stay.
+   *  @param {string} module the declaring module's name
+   *  @param {Array<string | TableEntry>} [tables] the tables purge clears: a name, or `{name, keys?, whole?, clears?}` (R46)
+   *  @param {{exempt?: string[]}} [options] `exempt`: the tables purge never clears
+   *  @returns {{ok: true} | Refusal} as `declareTable` */
   declarePurge(module, tables = [], { exempt = [] } = {}) {
-    const defaults = { expunge: "none", export: "admin-only", sight: "bundle", derive: "stored", version_chain: false };
-    return this.#declare(module, [...tables.map((t) => ({ ...(typeof t === "string" ? { name: t } : t), ...defaults, purge: "clear" })),
-                                  ...exempt.map((name) => ({ name, ...defaults, purge: "exempt" }))], true);
+    /** @type {TableEntry[]} */
+    const entries = [];
+    for (const t of tables)
+      entries.push(typeof t === "string"
+        ? { name: t, expunge: "none", export: "admin-only", sight: "bundle", derive: "stored", version_chain: false, purge: "clear" }
+        : { ...t, expunge: "none", export: "admin-only", sight: "bundle", derive: "stored", version_chain: false, purge: "clear" });
+    for (const name of exempt)
+      entries.push({ name, expunge: "none", export: "admin-only", sight: "bundle", derive: "stored", version_chain: false, purge: "exempt" });
+    return this.#declare(module, entries, true);
   }
 
   /* The one declaration door (R21). `keyedSight`: the entries' `sight` is decided by their keying when read. */
+  /** @param {string} module @param {ReadonlyArray<string | TableEntry>} entries @param {boolean} keyedSight @returns {{ok: true} | Refusal} */
   #declare(module, entries, keyedSight) {
-    const plain = (k) => typeof k === "string" && IDENT.test(k);
-    const columns = (list) => list == null || (Array.isArray(list) && list.every(plain));
-    /* R77: `from` is not stated (absent or null), or a non-empty list of plain table names */
-    const sources = (list) => list == null || (Array.isArray(list) && list.length > 0 && list.every(plain));
-    const names = new Set(), held = [];
+    /* A list of plain names, or null when the value is not stated (absent or null); `false` when it is anything else. */
+    /** @param {unknown} list @returns {string[] | null | false} */
+    const names = (list) => {
+      if (list == null) return null;
+      const given = listOf(list);
+      if (!given) return false;
+      /** @type {string[]} */
+      const out = [];
+      for (const k of given) { if (typeof k !== "string" || !IDENT.test(k)) return false; out.push(k); }
+      return out;
+    };
+    /** @type {Set<string>} */
+    const declared = new Set(/** @type {string[]} */ ([]));
+    /** @type {Array<{e: TableEntry, table: string, keys: string[] | null, clears: string[] | null, key: string[] | null, from: string[] | null}>} */
+    const held = [];
     for (const raw of entries) {
+      /** @type {TableEntry} */
       const e = raw && typeof raw === "object" ? raw : { name: raw };
       const table = String(e.name);
+      const keys = names(e.keys), clears = names(e.clears), key = names(e.key), from = names(e.from);
       /* DEC-49 REGION is-table-declaration */
-      if (!plain(e.name) || !columns(e.keys) || !columns(e.clears) || !columns(e.key) || !sources(e.from))
+      /* R77: `from` is not stated (absent or null), or a non-empty list of plain table names */
+      if (typeof e.name !== "string" || !IDENT.test(e.name) || keys === false || clears === false || key === false || from === false || (from !== null && from.length === 0))
         return rowRefusal("TABLE_NAME_INVALID", localize("record-core.index.table_was_not_declared_a", "{table} was not declared: a table's name, and every column or table its declaration names, is a plain identifier; nothing was declared.", { table: String(table) }), { table, module });
-      for (const [cls, allowed] of Object.entries(RecordCore.#CLASSES)) {
+      for (const [cls, allowed] of RecordCore.#CLASSES) {
         if (e[cls] === undefined)
           return rowRefusal("TABLE_CLASS_MISSING", localize("record-core.index.table_names_no_cls_class", "{table} names no {cls} class; nothing was declared.", { table: String(table), cls: String(cls) }), { table, module, class: cls });
-        if (!allowed.includes(e[cls]))
+        if (!allowed.some((v) => v === e[cls]))
           return rowRefusal("TABLE_CLASS_UNKNOWN", localize("record-core.index.table_s_cls_class_is", "{table}'s {cls} class is one of {allowed}; nothing was declared.", { table: String(table), cls: String(cls), allowed: String(allowed.join(", ")) }),
                             { table, module, class: cls });
       }
       if (e.derive === "derived-rebuildable" && typeof e.rebuild !== "function")
         return rowRefusal("TABLE_CLASS_MISSING", localize("record-core.index.table_is_derived_rebuildable_and", "{table} is derived-rebuildable and names no rebuild; nothing was declared.", { table: String(table) }),
                           { table, module, class: "rebuild" });
-      if (e.derive === "derived-rebuildable" && !(Array.isArray(e.key) && e.key.length))
+      if (e.derive === "derived-rebuildable" && !(key && key.length))
         return rowRefusal("TABLE_CLASS_MISSING", localize("record-core.index.table_is_derived_rebuildable_and_2", "{table} is derived-rebuildable and names no key columns; nothing was declared.", { table: String(table) }),
                           { table, module, class: "key" });
-      if (this.#declared.has(table) || names.has(table)) {
-        const declaredBy = this.#declared.has(table) ? this.#declared.get(table).module : module;
+      if (this.#declared.has(table) || declared.has(table)) {
+        const declaredBy = this.#declared.get(table)?.module ?? module;
         return rowRefusal("TABLE_DECLARED", localize("record-core.index.table_is_already_declared_by", "{table} is already declared by {declaredBy}, and a table is declared once; nothing was declared.", { table: String(table), declaredBy: String(declaredBy) }), { table, module, declaredBy });
       }
       /* END DEC-49 REGION is-table-declaration */
-      names.add(table);
-      held.push({ e, table });
+      declared.add(table);
+      held.push({ e, table, keys, clears, key, from });
     }
-    for (const { e, table } of held) {
-      const classes = Object.freeze(Object.fromEntries(Object.keys(RecordCore.#CLASSES).map((c) => [c, e[c]])));
-      const d = Object.freeze({ module, name: table, exempt: classes.purge === "exempt", classes, keyedSight,
-                                keys: e.keys == null ? null : Object.freeze([...e.keys]), whole: e.whole || null,
-                                clears: Object.freeze(e.clears == null ? [] : [...e.clears]),
-                                rebuild: classes.derive === "derived-rebuildable" ? e.rebuild : null,
-                                key: classes.derive === "derived-rebuildable" ? Object.freeze([...e.key]) : null,
-                                from: classes.derive === "derived-rebuildable" && e.from != null ? Object.freeze([...e.from]) : null });
+    for (const { e, table, keys, clears, key, from } of held) {
+      /* each class is one of its listed values, checked above */
+      /** @type {TableClasses} */
+      const classes = { purge: String(e.purge), expunge: String(e.expunge), export: String(e.export), sight: String(e.sight),
+                        derive: String(e.derive), version_chain: e.version_chain === true };
+      Object.freeze(classes);
+      const derived = classes.derive === "derived-rebuildable";
+      /** @param {string[] | null} list @returns {ReadonlyArray<string> | null} a frozen copy */
+      const frozen = (list) => { if (list === null) return null; const copy = [...list]; Object.freeze(copy); return copy; };
+      /** @type {Declaration} */
+      const d = { module, name: table, exempt: classes.purge === "exempt", classes, keyedSight,
+                  keys: frozen(keys), whole: e.whole ? String(e.whole) : null,
+                  clears: frozen(clears) ?? frozen([]) ?? [],
+                  rebuild: derived && typeof e.rebuild === "function" ? e.rebuild : null,
+                  key: derived ? frozen(key) : null,
+                  from: derived ? frozen(from) : null };
+      Object.freeze(d);
       this.#declared.set(table, d);
       this.#order.push(d);
     }
@@ -1546,6 +2417,7 @@ export class RecordCore {
   }
 
   /* A declaration's keying (R46): its `keys` when it names them, else the table's `bundle_id` column. */
+  /** @param {Declaration} d @returns {ReadonlyArray<string>} */
   #bundleKeys(d) {
     if (d.keys) return d.keys;
     try { return this.#rows(`PRAGMA table_info(${d.name})`).some((c) => c.name === "bundle_id") ? ["bundle_id"] : []; }
@@ -1555,14 +2427,29 @@ export class RecordCore {
   /** R21: every declaration with its classes, in declaration order (`corpus-export` reads it), a fresh list each call. A
    *  default-form entry's `sight` is `bundle` when the table is keyed to a bundle now, else `group`. R77: a
    *  derived-rebuildable entry answers `from`, the stored tables it is rebuilt from, or null when its declaration named
-   *  none (not stated, never an empty list); a stored entry answers no `from`. */
+   *  none (not stated, never an empty list); a stored entry answers no `from`.
+   *  @returns {DeclaredTable[]} */
   declaredTables() {
-    return this.#order.map((d) => ({
-      module: d.module, name: d.name, ...(d.keys ? { keys: [...d.keys] } : {}), ...(d.whole ? { whole: d.whole } : {}),
-      ...(d.clears.length ? { clears: [...d.clears] } : {}), ...d.classes,
-      ...(d.keyedSight ? { sight: this.#bundleKeys(d).length ? "bundle" : "group" } : {}),
-      ...(d.key ? { key: [...d.key], from: d.from ? [...d.from] : null } : {}),
-    }));
+    return this.#order.map((d) => {
+      /** @type {DeclaredOptional} */
+      let keys = {};
+      if (d.keys) keys = { keys: [...d.keys] };
+      /** @type {DeclaredOptional} */
+      let whole = {};
+      if (d.whole) whole = { whole: d.whole };
+      /** @type {DeclaredOptional} */
+      let clears = {};
+      if (d.clears.length) clears = { clears: [...d.clears] };
+      /** @type {DeclaredOptional} */
+      let sight = {};
+      if (d.keyedSight) sight = { sight: this.#bundleKeys(d).length ? "bundle" : "group" };
+      /** @type {DeclaredOptional} */
+      let key = {};
+      if (d.key) key = { key: [...d.key], from: d.from ? [...d.from] : null };
+      const c = d.classes;
+      return { module: d.module, name: d.name, ...keys, ...whole, ...clears, purge: c.purge, expunge: c.expunge, export: c.export,
+               sight: c.sight, derive: c.derive, version_chain: c.version_chain, ...sight, ...key };
+    });
   }
 
   /** R22–R24, R46: whole-store (no `bundleId`) or one bundle's rows, from every declared non-exempt table,
@@ -1570,73 +2457,114 @@ export class RecordCore {
    *  declared `clears` column to NULL where it names the bundle (K775), in the same transaction. `seq`, `minted_ids` and
    *  `settings` are exempt in both forms, on the counter's reasoning: an id once allocated or minted is
    *  never reissued, and a purge that reset them would make identifiers ambiguous across it. An
-   *  undeclared table is never touched. Evidence objects are untouched (content-addressed, immutable). */
+   *  undeclared table is never touched. Evidence objects are untouched (content-addressed, immutable).
+   *  @param {{bundleId?: string | null}} [args] absent, null or empty: the whole store
+   *  @returns {{ok: true, scope: string, removed: {[table: string]: number}}} `scope` "ALL" or the bundle id; `removed` names every non-exempt declared table */
   purge({ bundleId = null } = {}) {
     const one = bundleId != null && bundleId !== "";
+    /** @param {Declaration} d */
     const isRow = (d) => d.module === "record-core" && d.name === "bundles";
     const plan = [...this.#order.filter((d) => !d.exempt && !isRow(d)), ...this.#order.filter((d) => !d.exempt && isRow(d))];
+    /** @type {{[table: string]: number}} */
     const removed = {};
     this.transact(() => {
       for (const d of plan) {
         removed[d.name] = 0;
-        let where, args = [];
-        if (one) {
+        /** @type {string} */
+        let where;
+        /** @type {SqlValue[]} */
+        let args = [];
+        if (one && bundleId != null) {
           for (const c of d.clears) this.#sql.exec(`UPDATE ${d.name} SET ${c}=NULL WHERE ${c}=?`, bundleId);
           const keys = this.#bundleKeys(d);
           if (!keys.length) continue;
           where = keys.map((k) => `${k}=?`).join(" OR "); args = keys.map(() => bundleId);
         } else where = d.whole || "1=1";
         const n = this.#one(`SELECT COUNT(*) AS n FROM ${d.name} WHERE ${where}`, ...args);
-        removed[d.name] = n ? Number(n.n) : 0;
-        if (removed[d.name]) this.#sql.exec(`DELETE FROM ${d.name} WHERE ${where}`, ...args);
+        const count = n ? Number(n.n) : 0;
+        removed[d.name] = count;
+        if (count) this.#sql.exec(`DELETE FROM ${d.name} WHERE ${where}`, ...args);
       }
     });
-    return { ok: true, scope: one ? bundleId : "ALL", removed };
+    return { ok: true, scope: one && bundleId != null ? bundleId : "ALL", removed };
   }
 
   /* ---- the derived-cache convention (R77; S0-3) ---- */
 
   /* A row key as it is held and compared: the column→value pairs in column order, as JSON. */
+  /** @param {{readonly [column: string]: unknown}} map @returns {string} */
   static #keyJson(map) { return JSON.stringify(Object.keys(map).sort().map((k) => [k, map[k]])); }
-  static #scalar(v) { return typeof v === "string" || (typeof v === "number" && Number.isFinite(v)); }
-  static #plain(o) { return !!o && typeof o === "object" && !Array.isArray(o) && Object.getPrototypeOf(o) === Object.prototype; }
+  /* A key's or scope's value: a string, or a finite number; null for anything else. */
+  /** @param {unknown} v @returns {string | number | null} */
+  static #scalar(v) { return typeof v === "string" || (typeof v === "number" && Number.isFinite(v)) ? v : null; }
+  /* A plain object, read column by column: its own fields, or null for anything else. */
+  /** @param {unknown} o @returns {{[column: string]: unknown} | null} */
+  static #plain(o) {
+    if (!o || typeof o !== "object" || listOf(o) || Reflect.getPrototypeOf(o) !== OBJECT_PROTOTYPE) return null;
+    /** @type {{[column: string]: unknown}} */
+    const fields = { ...o };
+    return fields;
+  }
 
   /* The declaration of a table `module` declared derived-rebuildable; a caller naming any other is a defect in how the
      instance was built, answered as a TypeError. */
+  /** @param {unknown} module @param {unknown} table @returns {Declaration & {rebuild: Rebuild, key: ReadonlyArray<string>}} */
   #derived(module, table) {
     const d = this.#declared.get(String(table));
-    if (!d || d.module !== module || d.rebuild === null)
+    if (!d || d.module !== module || d.rebuild === null || d.key === null)
       throw new TypeError(`${String(table)} is not a table ${String(module)} declared derived-rebuildable (R77)`);
-    return d;
+    return { ...d, rebuild: d.rebuild, key: d.key };
   }
   /* A row's key, `{column: value}` over exactly the declared key columns, or a bare value for a one-column key; null
      for anything else. */
+  /** @param {{key: ReadonlyArray<string>}} d @param {unknown} key @returns {{[column: string]: string | number} | null} */
   #keyMap(d, key) {
-    if (RecordCore.#plain(key)) {
-      const cols = Object.keys(key);
-      return cols.length === d.key.length && d.key.every((c) => Object.hasOwn(key, c) && RecordCore.#scalar(key[c]))
-        ? Object.fromEntries(d.key.map((c) => [c, key[c]])) : null;
+    const fields = RecordCore.#plain(key);
+    if (fields) {
+      const cols = Object.keys(fields);
+      /** @type {{[column: string]: string | number}} */
+      const map = {};
+      for (const c of d.key) { const v = RecordCore.#scalar(fields[c]); if (!Object.hasOwn(fields, c) || v === null) return null; map[c] = v; }
+      return cols.length === d.key.length ? map : null;
     }
-    return d.key.length === 1 && RecordCore.#scalar(key) ? { [d.key[0]]: key } : null;
+    const only = d.key[0], v = RecordCore.#scalar(key);
+    return d.key.length === 1 && only !== undefined && v !== null ? { [only]: v } : null;
   }
   /* A rebuild's scope: null (the whole table) or `{column: value}`, every column matching. */
+  /** @param {unknown} scope @returns {{[column: string]: string | number} | null} */
   static #scope(scope) {
     if (scope === null || scope === undefined) return null;
-    if (!RecordCore.#plain(scope) || !Object.entries(scope).every(([c, v]) => IDENT.test(c) && RecordCore.#scalar(v)))
-      throw new TypeError("a rebuild's scope is null or an object of column names to values (R77)");
-    return Object.keys(scope).length ? { ...scope } : null;
+    const refused = () => new TypeError("a rebuild's scope is null or an object of column names to values (R77)");
+    const fields = RecordCore.#plain(scope);
+    if (!fields) throw refused();
+    /** @type {{[column: string]: string | number}} */
+    const map = {};
+    for (const [c, given] of Object.entries(fields)) { const v = RecordCore.#scalar(given); if (!IDENT.test(c) || v === null) throw refused(); map[c] = v; }
+    return Object.keys(map).length ? map : null;
   }
+  /** @param {{readonly [column: string]: string | number} | null} map @returns {{sql: string, args: Array<string | number>}} */
   static #where(map) {
-    const cols = map ? Object.keys(map) : [];
-    return { sql: cols.length ? cols.map((c) => `${c}=?`).join(" AND ") : "1=1", args: cols.map((c) => map[c]) };
+    /** @type {Array<[string, string | number]>} */
+    const pairs = map ? Object.entries(map) : [];
+    return { sql: pairs.length ? pairs.map(([c]) => `${c}=?`).join(" AND ") : "1=1", args: pairs.map(([, v]) => v) };
   }
   /* `rebuild(scope)`'s rows, each a plain object of column names to values; anything else is the rebuild's defect. */
+  /** @param {{name: string, rebuild: Rebuild}} d @param {{[column: string]: string | number} | null} scope @returns {RebuiltRow[]} */
   static #rebuilt(d, scope) {
     const rows = d.rebuild(scope);
-    if (!Array.isArray(rows) || !rows.every((r) => RecordCore.#plain(r) && Object.keys(r).every((c) => IDENT.test(c))))
+    /** @type {RebuiltRow[]} */
+    const out = [];
+    const given = listOf(rows);
+    for (const r of given ?? []) {
+      const fields = RecordCore.#plain(r);
+      if (!fields || !Object.keys(fields).every((c) => IDENT.test(c))) break;
+      out.push(fields);
+    }
+    if (!given || out.length !== given.length)
       throw new TypeError(`${d.name}'s rebuild answered something other than a list of rows (R77)`);
-    return rows;
+    return out;
   }
+  /** @param {string} table @param {RebuiltRow[]} rows */
   #insertRows(table, rows) {
     for (const r of rows) {
       const cols = Object.keys(r);
@@ -1646,7 +2574,12 @@ export class RecordCore {
 
   /** R77: marks a held row of a derived-rebuildable table stale, in whatever transaction the caller holds, so
    *  `readDerived` answers it stale until a rebuild clears it. `key` names the row (R77's key columns). A table the
-   *  module did not declare derived-rebuildable, or a key that names no row's key, is the caller's defect: a TypeError. */
+   *  module did not declare derived-rebuildable, or a key that names no row's key, is the caller's defect: a TypeError.
+   *  @param {string} module the table's declarer
+   *  @param {string} table a table `module` declared derived-rebuildable
+   *  @param {RowKey} key
+   *  @returns {{ok: true}}
+   *  @throws {TypeError} when the table is not `module`'s derived-rebuildable table, or `key` names no row's key */
   markStale(module, table, key) {
     const d = this.#derived(module, table);
     const map = this.#keyMap(d, key);
@@ -1657,7 +2590,12 @@ export class RecordCore {
   }
 
   /** R77: FAIL CLOSED. A held row that is marked stale, missing, or cannot be read is `{stale: true}`, never its held
-   *  value; a fresh one is `{stale: false, row}`. Only a table the module did not declare derived-rebuildable throws. */
+   *  value; a fresh one is `{stale: false, row}`. Only a table the module did not declare derived-rebuildable throws.
+   *  @param {string} module the table's declarer
+   *  @param {string} table a table `module` declared derived-rebuildable
+   *  @param {unknown} key a `RowKey`; anything else reads stale
+   *  @returns {{stale: true} | {stale: false, row: HeldRow}}
+   *  @throws {TypeError} when the table is not `module`'s derived-rebuildable table */
   readDerived(module, table, key) {
     const d = this.#derived(module, table);
     try {
@@ -1675,14 +2613,20 @@ export class RecordCore {
 
   /** R77: THE REBUILD THAT CLEARS A MARK. In one transaction, the held rows in `scope` (null: the whole table) are
    *  replaced by `rebuild(scope)`'s, and the marks of every row it removed or wrote are cleared (with no scope, every
-   *  mark of the table). It writes only the declared table and this module's marks. */
+   *  mark of the table). It writes only the declared table and this module's marks.
+   *  @param {string} module the table's declarer
+   *  @param {string} table a table `module` declared derived-rebuildable
+   *  @param {Object<string, string | number> | null} [scope] `{column: value}`, every column matching; null the whole table
+   *  @returns {{ok: true, rows: number}} the rows written
+   *  @throws {TypeError} when the table is not `module`'s derived-rebuildable table, the scope is malformed, or `rebuild` answers no list of rows */
   rebuildDerived(module, table, scope = null) {
     const d = this.#derived(module, table);
     const sc = RecordCore.#scope(scope);
     return this.transact(() => {
       const rows = RecordCore.#rebuilt(d, sc);
       const w = RecordCore.#where(sc);
-      const pick = (r) => Object.fromEntries(d.key.map((c) => [c, r[c]]));
+      /** @param {{readonly [column: string]: unknown}} r @returns {{[column: string]: unknown}} */
+      const pick = (r) => fieldsOf(d.key.map((c) => /** @type {const} */ ([c, r[c]])));
       const touched = new Set(this.#rows(`SELECT ${d.key.join(",")} FROM ${d.name} WHERE ${w.sql}`, ...w.args)
                                 .map((r) => RecordCore.#keyJson(pick(r))));
       this.#sql.exec(`DELETE FROM ${d.name} WHERE ${w.sql}`, ...w.args);
@@ -1699,27 +2643,41 @@ export class RecordCore {
    *  byte with the held rows of `scope`, both read back through SQLite (so its own typing is what is compared), walked
    *  in key order: `{same: true}`, or `{same: false, first: {key, held, rebuilt}}` at the first key whose rows differ
    *  (`held` null for a row only the rebuild holds, `rebuilt` null for one only the table holds). The scratch copy lives in a savepoint that is
-   *  always rolled back: nothing is written to the held table, or anywhere. */
+   *  always rolled back: nothing is written to the held table, or anywhere.
+   *  @param {string} module the table's declarer
+   *  @param {string} table a table `module` declared derived-rebuildable
+   *  @param {Object<string, string | number> | null} [scope] as `rebuildDerived`
+   *  @returns {RebuildComparison | undefined} always a comparison when it returns
+   *  @throws {TypeError} as `rebuildDerived` */
   rebuildAndCompare(module, table, scope = null) {
     const d = this.#derived(module, table);
     const sc = RecordCore.#scope(scope);
-    const cols = this.#rows(`PRAGMA table_info(${d.name})`).map((c) => c.name);
+    const cols = this.#rows(`PRAGMA table_info(${d.name})`).map((c) => textOf(c.name));
     /* Both sides in one order: the key columns first, then every other column, so rows of one key meet. */
     const order = [...d.key, ...cols.filter((c) => !d.key.includes(c))].join(",");
     const scratch = `rebuild_scratch_${d.name}`;
+    /** @param {SqlValue | undefined} v @returns {[string, SqlValue | undefined]} */
     const tag = (v) => (v instanceof Uint8Array ? ["blob", hex(v)] : typeof v === "bigint" ? ["bigint", String(v)] : [typeof v, v]);
+    /** @param {Row} r */
     const bytes = (r) => JSON.stringify(cols.map((c) => tag(r[c])));
     /* SQLite's order of two values (null, then numbers, then text, then blobs; text and blobs by their bytes). */
+    /** @param {SqlValue | undefined} v */
     const rank = (v) => (v === null || v === undefined ? 0 : typeof v === "number" || typeof v === "bigint" ? 1 : typeof v === "string" ? 2 : 3);
+    /** @param {SqlValue | undefined} v @returns {Uint8Array} the bytes of text or a blob */
+    const raw = (v) => (typeof v === "string" ? te.encode(v) : v instanceof ArrayBuffer ? new Uint8Array(v) : v instanceof Uint8Array ? v : new Uint8Array(0));
+    /** @param {SqlValue | undefined} x @param {SqlValue | undefined} y @returns {number} */
     const cmp = (x, y) => {
       if (rank(x) !== rank(y)) return rank(x) - rank(y);
-      if (rank(x) === 1) return x < y ? -1 : x > y ? 1 : 0;
+      if ((typeof x === "number" || typeof x === "bigint") && (typeof y === "number" || typeof y === "bigint")) return x < y ? -1 : x > y ? 1 : 0;
       if (rank(x) === 0) return 0;
-      return Buffer.compare(Buffer.from(rank(x) === 2 ? te.encode(x) : x), Buffer.from(rank(y) === 2 ? te.encode(y) : y));
+      return Buffer.compare(Buffer.from(raw(x)), Buffer.from(raw(y)));
     };
+    /** @param {Row} h @param {Row} r */
     const keyCmp = (h, r) => { for (const c of d.key) { const k = cmp(h[c], r[c]); if (k) return k; } return 0; };
-    const keyOf = (r) => Object.fromEntries(d.key.map((c) => [c, r[c]]));
+    /** @param {Row} r @returns {HeldRow} */
+    const keyOf = (r) => fieldsOf(d.key.map((c) => /** @type {const} */ ([c, r[c] ?? null])));
     const DONE = Symbol("compared");
+    /** @type {RebuildComparison | undefined} */
     let out;
     try {
       this.#storage.transactionSync(() => {
@@ -1733,9 +2691,10 @@ export class RecordCore {
         while (i < held.length || j < rebuilt.length) {
           const h = held[i] ?? null, r = rebuilt[j] ?? null;
           const k = h && r ? keyCmp(h, r) : h ? -1 : 1;
-          if (k === 0 && bytes(h) === bytes(r)) { i++; j++; continue; }
-          out = { same: false, first: k === 0 ? { key: keyOf(h), held: { ...h }, rebuilt: { ...r } }
-                    : k < 0 ? { key: keyOf(h), held: { ...h }, rebuilt: null } : { key: keyOf(r), held: null, rebuilt: { ...r } } };
+          if (k === 0 && h && r && bytes(h) === bytes(r)) { i++; j++; continue; }
+          if (k === 0 && h && r) out = { same: false, first: { key: keyOf(h), held: { ...h }, rebuilt: { ...r } } };
+          else if (k < 0 && h) out = { same: false, first: { key: keyOf(h), held: { ...h }, rebuilt: null } };
+          else if (r) out = { same: false, first: { key: keyOf(r), held: null, rebuilt: { ...r } } };
           break;
         }
         throw DONE;
@@ -1751,22 +2710,40 @@ export class RecordCore {
   /** R78: a table's owner registers, once per table at start, `check(row, {op})` (or a list of them, run in order), the
    *  table's one-home and shape checks. Refused, registering nothing: a table that already has its checks
    *  (`STORE_GATE_DECLARED`, naming the holder); no module, a table this module did not declare, or no function
-   *  (`STORE_GATE_MALFORMED`). */
+   *  (`STORE_GATE_MALFORMED`).
+   *  @param {unknown} module the table's declarer
+   *  @param {unknown} table a table `module` declared
+   *  @param {StoreCheck | Array<StoreCheck | NotAFunction> | NotAFunction} check a `StoreCheck`, or a non-empty list of them run in order
+   *  @returns {{ok: true, module: string, table: string} | Refusal} `STORE_GATE_MALFORMED` or `STORE_GATE_DECLARED`, registering nothing */
   registerStoreGate(module, table, check) {
     const named = typeof module === "string" && module.trim() !== "";
     const d = typeof table === "string" ? this.#declared.get(table) : undefined;
-    const checks = typeof check === "function" ? [check]
-      : Array.isArray(check) && check.length && check.every((c) => typeof c === "function") ? [...check] : null;
+    /** @type {StoreCheck[] | null} */
+    let checks = typeof check === "function" ? [check] : null;
+    const given = Array.isArray(check) ? check : null;
+    if (given && given.length) {
+      /** @type {StoreCheck[]} */
+      const each = [];
+      for (const c of given) { if (typeof c !== "function") break; each.push(c); }
+      if (each.length === given.length) checks = each;
+    }
+    /** @type {RefusalFields} */
+    let by = {};
+    if (d) by = { declaredBy: d.module };
     /* DEC-49 REGION is-store-gate-registration */
-    if (!named || !d || d.module !== module || !checks)
+    if (!named || typeof module !== "string" || typeof table !== "string" || !d || d.module !== module || !checks)
       return rowRefusal("STORE_GATE_MALFORMED", d && named && d.module !== module
         ? localize("record-core.index.a_store_gate_names_its_2", "a store gate names its module, a table that module declared and a check to run; nothing was registered ({table} is {owner}'s).", { table: String(d.name), owner: String(d.module) })
         : localize("record-core.index.a_store_gate_names_its", "a store gate names its module, a table that module declared and a check to run; nothing was registered."),
-        { module: named ? module : null, table: typeof table === "string" ? table : null, ...(d ? { declaredBy: d.module } : {}) });
-    if (this.#gates.has(table))
-      return rowRefusal("STORE_GATE_DECLARED", localize("record-core.index.table_s_checks_are_already", "{table}'s checks are already registered by {module}; the first still runs.", { table: String(table), module: String(this.#gates.get(table).module) }), { module, table, heldBy: this.#gates.get(table).module });
+        { module: named && typeof module === "string" ? module : null, table: typeof table === "string" ? table : null, ...by });
+    const gated = this.#gates.get(table);
+    if (gated)
+      return rowRefusal("STORE_GATE_DECLARED", localize("record-core.index.table_s_checks_are_already", "{table}'s checks are already registered by {module}; the first still runs.", { table: String(table), module: String(gated.module) }), { module, table, heldBy: gated.module });
     /* END DEC-49 REGION is-store-gate-registration */
-    this.#gates.set(table, Object.freeze({ module, checks: Object.freeze(checks) }));
+    Object.freeze(checks);
+    const gate = { module, checks };
+    Object.freeze(gate);
+    this.#gates.set(table, gate);
     return { ok: true, module, table };
   }
 
@@ -1775,31 +2752,43 @@ export class RecordCore {
    *  code as `reason`), or null when every check passed (or the table has none). FAIL CLOSED: a check that throws,
    *  answers a promise, or answers anything but null, undefined or a refusal is `STORE_GATE_FAILED`, never a pass; a
    *  writer that is not the table's declarer is `STORE_GATE_MALFORMED`. A writer that gets a refusal writes nothing and
-   *  answers it. Writes nothing; never throws. */
+   *  answers it. Writes nothing; never throws.
+   *  @param {unknown} module the writer, the table's declarer
+   *  @param {unknown} table
+   *  @param {unknown} row the row about to be written
+   *  @param {unknown} op the write, as the checks read it (`insert`, `update`, ...)
+   *  @returns {GateRefusal | null} the first refusal (a check's, `STORE_GATE_FAILED` or `STORE_GATE_MALFORMED`), or null when every check passed */
   storeGate(module, table, row, op) {
     const d = typeof table === "string" ? this.#declared.get(table) : undefined;
     /* DEC-49 REGION is-store-gate-registration */
     if (d && d.module !== module)
-      return rowRefusal("STORE_GATE_MALFORMED", localize("record-core.index.table_is_module_s_table", "{table} is {module}'s table; {String} does not write it. Nothing was written.", { table: String(table), module: String(d.module), String: String(String(module)) }), { module: typeof module === "string" ? module : null, table, declaredBy: d.module });
+      return rowRefusal("STORE_GATE_MALFORMED", localize("record-core.index.table_is_module_s_table", "{table} is {module}'s table; {String} does not write it. Nothing was written.", { table: String(table), module: String(d.module), String: String(String(module)) }), { module: typeof module === "string" ? module : null, table: d.name, declaredBy: d.module });
     /* END DEC-49 REGION is-store-gate-registration */
-    const gate = typeof table === "string" ? this.#gates.get(table) : undefined;
+    if (typeof table !== "string") return null;
+    const gate = this.#gates.get(table);
     if (!gate) return null;
     for (const check of gate.checks) {
-      let got, failed = null;
+      /** @type {GateAnswer | Thenable} */
+      let got = undefined;
+      /** @type {string | null} */
+      let failed = null;
       try {
         got = check(row, { op });
-        if (got !== null && typeof got === "object" && typeof got.then === "function") {
+        if (got !== null && typeof got === "object" && thenable(got)) {
           try { got.then(null, () => {}); } catch { /* a thenable that cannot be followed is still no answer */ }
-          failed = word("record-core.failed");
+          failed = String(word("record-core.failed"));
         }
-      } catch (e) { failed = String((e && e.message) || e).slice(0, 200); }
+      } catch (e) { failed = thrownText(e).slice(0, 200); }
       if (failed === null && (got === null || got === undefined)) continue;
+      /** @type {string | null} */
       let code = null;
-      try { code = failed === null && got && typeof got === "object" && typeof got.code === "string" && got.code ? got.code : null; }
-      catch { code = null; }
+      /** @type {object} */
+      let own = {};
+      try {
+        if (failed === null && got && typeof got === "object" && !thenable(got) && typeof got.code === "string" && got.code) { code = got.code; own = got; }
+      } catch { code = null; }
       if (code !== null) {
-        let own = {};
-        try { own = { ...got }; } catch { own = {}; }
+        try { own = { ...own }; } catch { own = {}; }
         return { ...own, ok: false, reason: code, code };
       }
       /* DEC-49 REGION is-store-gate-failed */
@@ -1820,43 +2809,59 @@ export class RecordCore {
    *  `EXPUNGE_GROUND_UNKNOWN`; a table `module` did not declare `tombstone` (`history` and `manifest` are declared
    *  `none`, R29), `EXPUNGE_NOT_DECLARED`; a machine (`token:`) or absent `by`, `EXPUNGE_NOT_A_MEMBER`; a key that is
    *  empty, names a column the table lacks, or matches no row, `EXPUNGE_NOTHING`. Who may expunge, and the ground's
-   *  evidence, are the caller's. */
+   *  evidence, are the caller's.
+   *  Its one argument is an `ExpungeArgs` (`{module, table, key, ground, order?, demandKind?, by}`), any field of it
+   *  absent or malformed answered by the refusals above.
+   *  @returns {{ok: true, table: string, removed: number, tombstone: Tombstone} | Refusal} `EXPUNGE_GROUND_UNKNOWN`, `EXPUNGE_NOT_DECLARED`, `EXPUNGE_NOT_A_MEMBER` or `EXPUNGE_NOTHING`, removing nothing */
+  /** @param {ExpungeArgs} [args] */
   expunge({ module, table, key, ground, order, demandKind, by } = {}) {
+    /** @param {unknown} v */
     const said = (v) => typeof v === "string" && v.trim() !== "";
     const d = typeof table === "string" ? this.#declared.get(table) : undefined;
     const named = typeof table === "string" ? table : null;
+    /** @type {string[]} */
     let cols = [];
-    if (d && d.classes.expunge === "tombstone") cols = this.#rows(`PRAGMA table_info(${d.name})`).map((c) => c.name);
-    const keyed = RecordCore.#plain(key) && Object.keys(key).length > 0
-      && Object.entries(key).every(([c, v]) => IDENT.test(c) && cols.includes(c) && RecordCore.#scalar(v));
-    const w = keyed ? RecordCore.#where(key) : null;
+    if (d && d.classes.expunge === "tombstone") cols = this.#rows(`PRAGMA table_info(${d.name})`).map((c) => textOf(c.name));
+    const fields = RecordCore.#plain(key);
+    /** @type {{[column: string]: string | number}} */
+    const keep = {};
+    let keyed = !!fields && Object.keys(fields).length > 0;
+    for (const [c, given] of Object.entries(fields ?? {})) { const v = RecordCore.#scalar(given); if (!IDENT.test(c) || !cols.includes(c) || v === null) { keyed = false; break; } keep[c] = v; }
+    const w = keyed ? RecordCore.#where(keep) : null;
     /* DEC-49 REGION is-expunge-refused */
-    if (!RecordCore.#GROUNDS.includes(ground) || (ground === "court_order" && !said(order))
+    if (typeof ground !== "string" || !RecordCore.#GROUNDS.includes(ground) || (ground === "court_order" && !said(order))
         || (ground === "lawful_demand" && !said(demandKind)))
       return rowRefusal("EXPUNGE_GROUND_UNKNOWN", localize("record-core.index.an_expunge_names_one_of", "an expunge names one of the grounds unlawful, confidential, court_order (with the recorded order) or lawful_demand (with the profile's demand kind); nothing was removed."), { table: named });
-    if (!d || d.module !== module || d.classes.expunge !== "tombstone")
+    if (!d || typeof module !== "string" || d.module !== module || d.classes.expunge !== "tombstone")
       return rowRefusal("EXPUNGE_NOT_DECLARED", localize("record-core.index.string_is_not_a_table", "{String} is not a table {String_2} declared expunge: tombstone; nothing was removed.", { String: String(String(table)), String_2: String(String(module)) }), { table: named });
-    if (!said(by) || by.trim().startsWith("token:"))
+    if (typeof by !== "string" || !said(by) || by.trim().startsWith("token:"))
       return rowRefusal("EXPUNGE_NOT_A_MEMBER", localize("record-core.index.an_expunge_is_a_members", "an expunge is a member's act, named by that member; a machine or absent actor removes nothing."), { table: named });
-    const n = keyed ? Number(this.#one(`SELECT COUNT(*) AS n FROM ${d.name} WHERE ${w.sql}`, ...w.args).n) : 0;
-    if (!n)
+    const n = w ? Number(this.#one(`SELECT COUNT(*) AS n FROM ${d.name} WHERE ${w.sql}`, ...w.args)?.n) : 0;
+    if (!n || !w)
       return rowRefusal("EXPUNGE_NOTHING", localize("record-core.index.no_row_of_name_matches", "no row of {name} matches the key; nothing was removed.", { name: String(d.name) }), { table: named });
     /* END DEC-49 REGION is-expunge-refused */
     const at = new Date().toISOString();
-    const keep = { ...key };
+    /** @type {{order?: string, demandKind?: string}} */
+    let told = {};
+    if (ground === "court_order" && typeof order === "string") told = { order };
+    /** @type {{order?: string, demandKind?: string}} */
+    let kind = {};
+    if (ground === "lawful_demand" && typeof demandKind === "string") kind = { demandKind };
     return this.transact(() => {
       this.#sql.exec(`DELETE FROM ${d.name} WHERE ${w.sql}`, ...w.args);
       this.#sql.exec(`INSERT INTO tombstones (module,table_name,key_json,ground,court_order,demand_kind,by_actor,at)
                       VALUES (?,?,?,?,?,?,?,?)`, module, d.name, RecordCore.#keyJson(keep), ground,
                      ground === "court_order" ? order : null, ground === "lawful_demand" ? demandKind : null, by, at);
-      return { ok: true, table: d.name, removed: n,
-               tombstone: { table: d.name, key: keep, ground, ...(ground === "court_order" ? { order } : {}),
-                            ...(ground === "lawful_demand" ? { demandKind } : {}), by, at } };
+      return { ok: /** @type {const} */ (true), table: d.name, removed: n,
+               tombstone: { table: d.name, key: keep, ground, ...told, ...kind, by, at } };
     });
   }
 
   /** R79: the tombstones in the order recorded, after the cursor `after` (a tombstone's `seq`), at most `limit`, of one
-   *  table when `table` is given. `cursor` is the last `seq` listed. Writes nothing; never throws. */
+   *  table when `table` is given. `cursor` is the last `seq` listed. Writes nothing; never throws.
+   *  @param {{table?: unknown, after?: unknown, limit?: unknown}} [args] `after` a tombstone's `seq`
+   *  @returns {{tombstones: ListedTombstone[], cursor: number | null}}
+   *  @bound limit: clamped to 1..1000, 200 when absent or not a number */
   tombstones({ table = null, after = 0, limit = 200 } = {}) {
     try {
       const cap = RecordCore.#bound(limit);
@@ -1864,12 +2869,20 @@ export class RecordCore {
       const list = (typeof table === "string"
         ? this.#rows(`SELECT * FROM tombstones WHERE seq > ? AND table_name = ? ORDER BY seq LIMIT ?`, from, table, cap)
         : this.#rows(`SELECT * FROM tombstones WHERE seq > ? ORDER BY seq LIMIT ?`, from, cap)).map((r) => {
+          /** @type {{[column: string]: string | number} | null} */
           let key;
-          try { key = Object.fromEntries(JSON.parse(r.key_json)); } catch { key = null; }
-          return { seq: r.seq, table: r.table_name, key, ground: r.ground, ...(r.court_order != null ? { order: r.court_order } : {}),
-                   ...(r.demand_kind != null ? { demandKind: r.demand_kind } : {}), by: r.by_actor, at: r.at };
+          /* the record's own tombstone, read back as `expunge` wrote it: its key's column→value pairs (build text 2c, R2) */
+          try { key = fieldsOf(/** @type {Iterable<readonly [string, string | number], void, undefined>} */ (JSON.parse(textOf(r.key_json)))); } catch { key = null; }
+          /** @type {{order?: string, demandKind?: string}} */
+          let told = {};
+          if (r.court_order != null) told = { order: textOf(r.court_order) };
+          /** @type {{order?: string, demandKind?: string}} */
+          let kind = {};
+          if (r.demand_kind != null) kind = { demandKind: textOf(r.demand_kind) };
+          return { seq: numberOf(r.seq), table: textOf(r.table_name), key, ground: textOf(r.ground), ...told, ...kind,
+                   by: textOf(r.by_actor), at: textOf(r.at) };
         });
-      return { tombstones: list, cursor: list.length ? list[list.length - 1].seq : null };
+      return { tombstones: list, cursor: list.length ? list[list.length - 1]?.seq ?? null : null };
     } catch {
       return { tombstones: [], cursor: null };
     }
@@ -1882,20 +2895,24 @@ export class RecordCore {
    *  `SETTING_UNREADABLE` when the value last set is not valid JSON (or not held as text), the value otherwise (one set
    *  as null reads null). FAIL CLOSED: a read that fails, a name that cannot be spelled or options that cannot be read
    *  never answer "unset" in the strict form; it answers `SETTING_UNREADABLE` and never throws. Without the option it
-   *  answers as R25 always has, an unreadable value reading null, so no caller that does not ask changes. */
+   *  answers as R25 always has, an unreadable value reading null, so no caller that does not ask changes.
+   *  @param {unknown} name
+   *  @param {{readonly strict?: unknown} | null} [options] `{strict: true}` (exactly true) tells an unreadable value from an unset one
+   *  @returns {JsonValue | Readonly<{unreadable: true}>} the value last set (as JSON reads it), null when none was set, or, strict only, `SETTING_UNREADABLE` */
   getSetting(name, options) {
     let strict = false;
     try { strict = options !== null && typeof options === "object" && options.strict === true; } catch { strict = false; }
     if (!strict) {
       const r = this.#one(`SELECT value FROM settings WHERE name=? ORDER BY rowid DESC LIMIT 1`, String(name ?? ""));
       if (!r) return null;
-      try { return JSON.parse(r.value); } catch { return null; }
+      /* the record's own setting, read back as `setSetting` wrote it: a JSON value (R84; build text 2c, R2) */
+      try { return /** @type {JsonValue} */ (JSON.parse(textOf(r.value))); } catch { return null; }
     }
     try {
       const r = this.#one(`SELECT value FROM settings WHERE name=? ORDER BY rowid DESC LIMIT 1`, String(name ?? ""));
       if (!r) return null;
       if (typeof r.value !== "string") return SETTING_UNREADABLE;
-      return JSON.parse(r.value);
+      return /** @type {JsonValue} */ (JSON.parse(r.value));
     } catch {
       return SETTING_UNREADABLE;
     }
@@ -1906,7 +2923,11 @@ export class RecordCore {
    *  is recorded. The five refusals, in this order, each answer with its row (C-102.29–.33, DEC-49) and one fixed
    *  sentence; `SETTING_NOT_JSON` and `SETTING_INVALID` keep `name`. R84 (T47; N939): a value is stored as JSON, so one
    *  that would not read back as it was set is refused `SETTING_NOT_JSON` (`roundTripsJson`), and JSON never silently
-   *  changes a setting. */
+   *  changes a setting.
+   *  @param {unknown} name a non-empty name
+   *  @param {unknown} value a value that round-trips through JSON; `jurisdiction_profiles` a list of distinct non-empty strings
+   *  @param {unknown} by who set it, a non-empty string
+   *  @returns {{ok: true} | Refusal} `SETTING_NAME_REQUIRED`, `SETTING_BY_REQUIRED`, `SETTING_VALUE_REQUIRED`, `SETTING_NOT_JSON` or `SETTING_INVALID`, in that order, recording nothing */
   setSetting(name, value, by) {
     const n = String(name ?? "");
     /* DEC-49 REGION is-setting-refused */
@@ -1918,9 +2939,13 @@ export class RecordCore {
     const text = roundTripsJson(value) ? jsonText(value) : null;
     if (text === null)
       return rowRefusal("SETTING_NOT_JSON", localize("record-core.index.a_settings_value_is_stored", "a setting's value is stored as JSON, and this value cannot be stored as written; nothing was recorded."), { name: n });
+    /** @type {unknown[]} */
+    const listed = [];
+    const given = listOf(value);
+    listed.push(...given ?? []);
     if (n === "jurisdiction_profiles"
-        && !(Array.isArray(value) && value.every((v) => typeof v === "string" && v.trim() !== "")
-             && new Set(value).size === value.length))
+        && !(given && listed.every((v) => typeof v === "string" && v.trim() !== "")
+             && new Set(listed).size === listed.length))
       return rowRefusal("SETTING_INVALID", localize("record-core.index.jurisdiction_profiles_is_an_ordered", "jurisdiction_profiles is an ordered list of distinct profile ids; nothing was recorded."),
                         { name: n });
     /* END DEC-49 REGION is-setting-refused */
@@ -1935,12 +2960,15 @@ export class RecordCore {
    *  here (the prefix R39's `evidencePrefix` gives, then the digest). `put` hands the bucket the digest, so it verifies the bytes.
    *  R88 (fix round 4, P10 (c); K4447): `get(digest, {range: {offset, length}})` asks the bucket for those bytes alone (R2's
    *  `range` option), so a look at the head of a large object transfers the head and not the object; with no range the bucket
-   *  is asked as before and answers the whole. Null when no bucket is bound. */
+   *  is asked as before and answers the whole. Null when no bucket is bound.
+   *  @returns {EvidenceStore | null} null when no bucket is bound; `putFromParts` only for a bucket with multipart upload */
   evidenceStore() {
     const bucket = this.#evidence;
     if (!bucket) return null;
     const prefix = typeof this.#evidencePrefix === "function" ? this.#evidencePrefix() : this.#evidencePrefix;
+    /** @param {unknown} digest */
     const key = (digest) => `${prefix ?? ""}${String(digest)}`;
+    /** @type {EvidenceStore} */
     const store = {
       head: (digest) => bucket.head(key(digest)),
       get: (digest, options) => {
@@ -1950,8 +2978,9 @@ export class RecordCore {
       put: (digest, bytes) => bucket.put(key(digest), bytes, { sha256: String(digest) }),
     };
     /* R87: offered only by a bucket that has R2's multipart upload, so a caller feature-detects it */
-    if (typeof bucket.createMultipartUpload === "function")
-      store.putFromParts = (digest, partDigests) => putFromParts(bucket, key, digest, partDigests);
+    const multipart = bucket.createMultipartUpload;
+    if (typeof multipart === "function")
+      store.putFromParts = (digest, partDigests) => putFromParts(bucket, multipart, key, digest, partDigests);
     return store;
   }
 }
@@ -1963,49 +2992,64 @@ const DIGEST = /^[0-9a-f]{64}$/;
 /** R88: the range a `get` asks of the bucket, `{offset, length}` copied as whole numbers (offset from 0, length at least 1),
  *  or null when the options name none (the whole object is read, as R38 states). A range that is named but is not such a pair
  *  would otherwise read the whole object, which R88 never does, so it is the caller's defect: a TypeError, the bucket unasked. */
+/** @param {{range?: unknown} | null | undefined} options @returns {{offset: number, length: number} | null} */
 function rangeOf(options) {
   if (options === undefined || options === null || options.range === undefined) return null;
   const r = options.range;
-  if (!r || typeof r !== "object" || !Number.isSafeInteger(r.offset) || r.offset < 0 || !Number.isSafeInteger(r.length) || r.length < 1)
+  const fields = r && typeof r === "object" ? r : null;
+  const offset = fields && "offset" in fields ? fields.offset : undefined, length = fields && "length" in fields ? fields.length : undefined;
+  if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0 || typeof length !== "number" || !Number.isSafeInteger(length) || length < 1)
     throw new TypeError("get: a range is {offset, length}, whole numbers, the offset from 0 and the length at least 1 (R88)");
-  return { offset: r.offset, length: r.length };
+  return { offset, length };
 }
 
 /** R87 (fix round 3, C5; K4363): the object under `digest`, made by the bucket's own multipart upload from the parts it holds
  *  under `partDigests`, each read in order and handed on as one upload part, so one part is in memory at a time. The upload
  *  completes only when every part was read and the bytes' SHA-256 is `digest`; otherwise it is aborted and nothing is
- *  written. A digest already held answers `{ok: true, already: true}`. Never throws. */
-async function putFromParts(bucket, key, digest, partDigests) {
+ *  written. A digest already held answers `{ok: true, already: true}`. Never throws.
+ *  @param {EvidenceBucket} bucket @param {(key: string) => Promise<MultipartUpload>} multipart the bucket's own multipart upload
+ *  @param {(digest: unknown) => string} key @param {unknown} digest @param {unknown} partDigests
+ *  @returns {Promise<{ok: true, size: number} | {ok: true, already: true} | Refusal>} */
+async function putFromParts(bucket, multipart, key, digest, partDigests) {
+  /** @type {string[]} */
+  const parts = [];
+  const given = listOf(partDigests);
+  for (const d of given ?? []) { if (typeof d !== "string" || !DIGEST.test(d)) break; parts.push(d); }
   /* DEC-49 REGION is-evidence-parts-refused */
-  if (typeof digest !== "string" || !DIGEST.test(digest) || !Array.isArray(partDigests) || partDigests.length === 0
-      || !partDigests.every((d) => typeof d === "string" && DIGEST.test(d)))
+  if (typeof digest !== "string" || !DIGEST.test(digest) || !given || given.length === 0
+      || parts.length !== given.length)
     return rowRefusal("EVIDENCE_PARTS_MALFORMED", localize("record-core.index.a_whole_document_is_named", "A whole document is named by its fingerprint and the fingerprints of its parts, in order, and at least one part. Nothing was kept."));
   try { if (await bucket.head(key(digest))) return { ok: true, already: true }; } catch { /* a head that fails is told below, by the upload */ }
+  /** @type {MultipartUpload | null} */
   let upload = null;
   const stop = async () => { try { if (upload) await upload.abort(); } catch { /* an upload that cannot be aborted holds no object */ } };
   try {
-    upload = await bucket.createMultipartUpload(key(digest));
-    const sha = createSha256(), done = []; let size = 0;
-    for (let i = 0; i < partDigests.length; i++) {
-      const o = await bucket.get(key(partDigests[i]));
+    const started = await multipart.call(bucket, key(digest));
+    upload = started;
+    /** @type {UploadedPart[]} */
+    const done = [];
+    const sha = createSha256(); let size = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const o = await bucket.get(key(parts[i]));
       if (!o) {
         await stop();
-        return rowRefusal("EVIDENCE_PART_MISSING", localize("record-core.index.a_part_of_the_document", "Part {n} of {parts} of the document was not held. Nothing was kept.", { n: String(i + 1), parts: String(partDigests.length) }), { part: i + 1 });
+        return rowRefusal("EVIDENCE_PART_MISSING", localize("record-core.index.a_part_of_the_document", "Part {n} of {parts} of the document was not held. Nothing was kept.", { n: String(i + 1), parts: String(parts.length) }), { part: i + 1 });
       }
+      /** @type {Uint8Array | null} */
       let bytes = new Uint8Array(await o.arrayBuffer());
       sha.update(bytes); size += bytes.length;
-      done.push(await upload.uploadPart(i + 1, bytes));
+      done.push(await started.uploadPart(i + 1, bytes));
       bytes = null;
     }
     if (sha.hex() !== digest) {
       await stop();
       return rowRefusal("EVIDENCE_DIGEST_MISMATCH", localize("record-core.index.the_parts_do_not_hash", "The parts, read in order, do not hash to the document's fingerprint. Nothing was kept."));
     }
-    await upload.complete(done);
+    await started.complete(done);
     return { ok: true, size };
   } catch (e) {
     await stop();
-    return rowRefusal("EVIDENCE_STORE_REFUSED", localize("record-core.index.the_store_would_not_take", "The store would not take the document whole ({why}). Nothing was kept.", { why: String(e && e.message || e).slice(0, 160) }));
+    return rowRefusal("EVIDENCE_STORE_REFUSED", localize("record-core.index.the_store_would_not_take", "The store would not take the document whole ({why}). Nothing was kept.", { why: thrownText(e).slice(0, 160) }));
   }
   /* END DEC-49 REGION is-evidence-parts-refused */
 }
@@ -2024,8 +3068,15 @@ const PURGE_REMOVED = Object.freeze(["bundles", "files", "history", "refs", "reg
  *  arms, keyed by op name, each a function of no arguments answering what its service answers, its parameters read from
  *  `url`'s query, where the control plane stamps `viewer` and `capacity` (never from the body). Which credential reaches
  *  each op is `op-declarations`' and `control-plane`'s, never this map's. `sight` is membership's `viewerPredicate`
- *  (its R43), handed in by the composition root, since this module uses no membership (R19, R73). */
+ *  (its R43), handed in by the composition root, since this module uses no membership (R19, R73).
+ *  @param {RecordCore} record the instance the arms call
+ *  @param {OpsUrl} url the request's URL, whose query the arms read
+ *  @param {unknown} body the request's body, which no arm reads
+ *  @param {{sight?: Sight | NotAFunction}} [options] `sight`, a function: `sight(viewer)` answers `{sql, args}`, the bundles that viewer sees; anything else sees nothing
+ *  @returns {RecordCoreOps}
+ *  @bound lease: five minutes (300000 ms); audit: an absent or unknown viewer sees nothing */
 export function recordCoreOps(record, url, body, { sight = null } = {}) {
+  /** @param {string} k */
   const q = (k) => url.searchParams.get(k);
   return {
     allocid: () => record.allocIdOp(q("prefix"), q("year")),
@@ -2044,7 +3095,7 @@ export function recordCoreOps(record, url, body, { sight = null } = {}) {
       const before = record.proofCounts();
       const { scope } = record.transact(() => record.purge({ bundleId }));
       const after = record.proofCounts();
-      const removed = Object.fromEntries(PURGE_REMOVED.map((k) => [k, before[k] - after[k]]));
+      const removed = fieldsOf(PURGE_REMOVED.map((k) => /** @type {const} */ ([k, Number(before[k]) - Number(after[k])])));
       return { ok: true, scope, before, after, removed };
     },
   };
@@ -2053,6 +3104,8 @@ export function recordCoreOps(record, url, body, { sight = null } = {}) {
 /* R85 (T51; B2, K4259; op-declarations R80, op-grades R49): the op this module serves that the screens send, declared by
    its owner beside the ops map: its class, weight and description are the op's existing rows', its fields what the arm
    reads (R86: both are required, and a call without one is refused naming it). */
+/** R85 (T51; K4259, K4262): the op this module serves that the screens send, `allocid`, declared beside the ops map.
+ *  @type {Readonly<{allocid: DeclaredOp}>} */
 export const DECLARED_OPS = Object.freeze({
   allocid: { classes: ["admin", "member", "probe"], mutating: true, weight: "substrate", needs: "contribute",
     description: localize("record-core.declared.allocid", "substrate: id allocation"),
@@ -2063,16 +3116,24 @@ export const DECLARED_OPS = Object.freeze({
    passes `sight(viewer)`; references still resolve against the whole corpus (R19). An absent or unknown viewer, a sight
    not handed in, or one that cannot be read, sees nothing: an empty page and `total` 0 (fail closed, membership R43's
    "any other viewer"). The page's ids themselves are not answered. */
+/** @param {RecordCore} record @param {{after: string, limit: string | null, viewer: string | null, sight: Sight | NotAFunction}} args @returns {Promise<RouteAudit>} */
 async function audit(record, { after, limit, viewer, sight }) {
-  let gate = null;
-  try { gate = typeof sight === "function" ? sight(viewer) : null; } catch { gate = null; }
-  if (!gate || typeof gate.sql !== "string") gate = { sql: "0=1", args: [] };
+  /** @type {Hid | null | undefined} */
+  let given = null;
+  try { given = typeof sight === "function" ? sight(viewer) : null; } catch { given = null; }
+  const gate = !given || typeof given.sql !== "string" ? { sql: "0=1", args: [] } : given;
   const args = Array.isArray(gate.args) ? gate.args : [];
+  /** @param {string} sql @param {...unknown} a @returns {Row | null} */
   const one = (sql, ...a) => { for (const r of sqlOf(record).exec(sql, ...a)) return r; return null; };
-  const sighted = new Map();
+  /** @type {Map<string, boolean>} */
+  const sighted = new Map(/** @type {Array<[string, boolean]>} */ ([]));
+  /** @param {string} id @returns {boolean} */
   const visible = (id) => {
-    if (!sighted.has(id)) sighted.set(id, !!one(`SELECT 1 AS x FROM bundles b WHERE b.bundle_id=? AND (${gate.sql})`, id, ...args));
-    return sighted.get(id);
+    const known = sighted.get(id);
+    if (known !== undefined) return known;
+    const seen = !!one(`SELECT 1 AS x FROM bundles b WHERE b.bundle_id=? AND (${gate.sql})`, id, ...args);
+    sighted.set(id, seen);
+    return seen;
   };
   const { page, ...answer } = await record.auditPass({ after, limit, visible });
   void page;
