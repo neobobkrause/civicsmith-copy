@@ -6,9 +6,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { notAnAdmin, notAParticipant, MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
+/** @import { SqlBinding, SqlRow } from "../../../src/membership/index.mjs" */
 
 const ADMIN = MEMBERSHIP_CHECKS.NOT_AN_ADMIN;
 /* Every table, read whole, to show an answer wrote nothing. */
+/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[]}} w */
 const snapshot = (w) => JSON.stringify(w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`)
   .map(({ name }) => [name, w.rows(`SELECT * FROM "${name}"`)]));
 
@@ -27,6 +29,7 @@ test("R87 notAParticipant: {ok, reason, code, check, translation, project, detai
   const e = notAParticipant("PROJ-P", "ann", { handle: "ann", ok: true, reason: "X", code: "X", check: "C-0",
                                                 translation: "forged", project: "other", detail: "mine" });
   assert.deepEqual(e, { ...r, handle: "ann" });
+  /** @type {object} */
   const hostile = {};
   Object.defineProperty(hostile, "boom", { enumerable: true, get() { throw new Error("no"); } });
   for (const extra of [null, 7, "s", [1], hostile]) assert.deepEqual(notAParticipant("PROJ-P", "ann", extra), r);
@@ -41,7 +44,9 @@ test("R87 R35: projectLeave by a caller holding no participation answers notAPar
   const w = await world().group("ann", "bob", "cal");
   w.project("PROJ-P");
   w.m.projectClaimOwner({ projectId: "PROJ-P", memberId: "ann" });
-  for (const [by, viewer] of [["bob", V("bob")], ["cal", null], ["ghost", V("ghost")]]) {
+  /** @type {[string, string | null][]} */
+  const callers = [["bob", V("bob")], ["cal", null], ["ghost", V("ghost")]];
+  for (const [by, viewer] of callers) {
     const before = snapshot(w);
     assert.deepEqual(w.m.projectLeave({ projectId: "PROJ-P", by, viewer }), notAParticipant("PROJ-P", by), by);
     assert.equal(snapshot(w), before, `${by}: nothing written`);
@@ -59,7 +64,9 @@ test("R87 R35: projectLeave by a caller holding no participation answers notAPar
 });
 
 test("R36: TARGET_NOT_A_PARTICIPANT (C-56.4) carries its row at its one site (C-56.5 went with R39 to project-roster)", async () => {
+  /** @param {string} fn @param {string} region */
   const where = (fn, region) => `src/membership/index.mjs ${fn} > ${region}`;
+  /** @type {Record<string, [string, string]>} */
   const rows = {
     TARGET_NOT_A_PARTICIPANT: ["C-56.4", where("projectRemove", "is-remove-target-participant")],
   };
@@ -68,6 +75,8 @@ test("R36: TARGET_NOT_A_PARTICIPANT (C-56.4) carries its row at its one site (C-
     assert.deepEqual([row.check, row.where], [check, w], code);
     assert.ok(Object.isFrozen(row) && typeof row.translation === "string" && row.translation.length > 40, code);
   }
+  /** @param {{ok: unknown, reason: unknown, code: unknown, check: unknown, translation: unknown, detail: string}} r
+      @param {string} code @param {string} label */
   const carries = (r, code, label) => {
     const row = MEMBERSHIP_CHECKS[code];
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, code, code, row.check, row.translation], label);

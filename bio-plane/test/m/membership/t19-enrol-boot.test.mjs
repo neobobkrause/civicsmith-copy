@@ -8,19 +8,27 @@ import { world, V, sqlOver } from "./fixture.mjs";
 import { Membership, MEMBERSHIP_CHECKS } from "../../../src/membership/index.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 
+/** What a password setter is handed: the member's role and the password. */
+/** @typedef {{role: unknown, password: unknown}} SetterCall */
+/** A password setter as this file stands one in: an async function, or one that throws. */
+/** @typedef {(a: SetterCall) => Promise<unknown>} Setter */
+
 /* An invitation for `ann`, issued in a group with two administrators. */
+/** @param {((w: object) => unknown) | undefined} [setter] */
 async function invited(setter = undefined) {
   const w = world({ omit: ["setter"] });
+  /** @type {SetterCall[]} */
   const calls = [];
+  /** @type {Setter} */
   let behave = async (a) => ({ ok: true, role: a.role });
   if (setter !== undefined) setter(w);
-  else assert.deepEqual(w.m.registerPasswordSetter(async (a) => { calls.push(a); return behave(a); }),
+  else assert.deepEqual(w.m.registerPasswordSetter(/** @param {SetterCall} a */ async (a) => { calls.push(a); return behave(a); }),
     { ok: true, module: "credentials" });
   await w.group();
   calls.length = 0;
   const add = await w.m.memberAdd({ memberId: "ann", cover: "cover of ann", by: "admin" });
   assert.equal(add.ok, true);
-  return { w, invite: add.invite, calls, set: (fn) => { behave = fn; } };
+  return { w, invite: add.invite, calls, set: /** @param {Setter} fn */ (fn) => { behave = fn; } };
 }
 
 test("R95 R16 enroll sets the password through the registered setter, inside its act, and membership keeps none", async () => {
@@ -133,6 +141,7 @@ test("R115 migrate on a host whose record-core has made no bundles table creates
 
 test("R12 R57 the audit reports a member held under the reserved id, never renames it, and registers once", async () => {
   const w = world();
+  /** @type {{module: string, key: string, finding: (...args: unknown[]) => unknown}[]} */
   const found = [];
   w.core.registerAuditFinding = (module, key, finding) => { found.push({ module, key, finding }); return { ok: true }; };
   w.m.migrate();

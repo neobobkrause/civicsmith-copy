@@ -6,9 +6,12 @@ import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { Membership, MEMBERSHIP_CHECKS, MEMBERSHIP_EXEMPT_TABLES, viewerPredicate }
   from "../../../src/membership/index.mjs";
+/** @import { SqlBinding, SqlRow } from "../../../src/membership/index.mjs" */
 
 const PASSWORD = "cal-passphrase-x";
+/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[]}} w */
 const founderRows = (w) => JSON.stringify(w.rows(`SELECT id, handle FROM founder_handle`));
+/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[]}} w */
 const snapshot = (w) => JSON.stringify(w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`)
   .map(({ name }) => [name, w.rows(`SELECT * FROM "${name}"`)]));
 
