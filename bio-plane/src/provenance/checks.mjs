@@ -38,6 +38,12 @@
  * ========================================================================= */
 import { word, localize } from '../setup-words/index.mjs';
 
+/**
+ * One refusal row: its check id in the catalogue, the site that raises it, and the member's sentence.
+ * @typedef {{ check: string, where: string, translation: string }} CheckRow
+ */
+
+/** @type {{ VERSION_CHAIN_NO_ADDRESS: CheckRow, VERSION_CHAIN_NO_SUCH_VERSION: CheckRow, VERSION_CHAIN_BAD_ANCHOR: CheckRow }} */
 export const VERSION_CHAIN_CHECKS = {
   /* No address at all. There is no default document and there must not be one:
      the chain's entire subject is "at THIS address", and a chain answered for
@@ -89,6 +95,12 @@ export const VERSION_CHAIN_CHECKS = {
    is also answered by `provenance-routes`' `provenanceChainRebuild` for the same condition, and its sentence is true
    at both.
    =========================================================================== */
+/** @type {{
+ *   PROVENANCE_REGISTER_REFUSED: CheckRow, ORIGIN_NOT_A_MEMBER: CheckRow, NO_BUNDLE: CheckRow,
+ *   ORIGIN_NOT_A_DOCUMENT: CheckRow, ORIGIN_NO_SYSTEM: CheckRow, RECEIPT_MALFORMED: CheckRow, RECEIPT_NO_KEY: CheckRow,
+ *   AUTHORITY_NOT_A_MEMBER: CheckRow, AUTHORITY_NOT_A_DOCUMENT: CheckRow, AUTHORITY_NO_BASIS: CheckRow,
+ *   AUTHORITY_NO_ISSUER: CheckRow, AUTHORITY_OUTCOME_UNKNOWN: CheckRow
+ * }} */
 export const PROVENANCE_ACT_CHECKS = {
   /* R1: the C-18 register rules at the write. The findings carry each rule's own C-18 id; this row is the act's. */
   PROVENANCE_REGISTER_REFUSED: {
@@ -204,6 +216,12 @@ export const PROVENANCE_ACT_CHECKS = {
  * R50), is provenance's too, in its own table below, `REGISTER_ENTRY_CHECKS`
  * (region `is-register-bytes` in `#registerEntries`).
  * ===================================================================== */
+/** @type {{
+ *   TESTIMONY_NOT_A_MEMBER: CheckRow, TESTIMONY_AUTHOR_SUPPLIED: CheckRow, TESTIMONY_NO_WORDS: CheckRow,
+ *   TESTIMONY_WORDS_TOO_LONG: CheckRow, TESTIMONY_OBSERVED_AT_INVALID: CheckRow, TESTIMONY_WORDS_REGISTERED: CheckRow,
+ *   TESTIMONY_ORIGIN_NOT_MEMBER: CheckRow, TESTIMONY_AUTHORED_UNEARNED: CheckRow, TESTIMONY_AUTHORED_DROPPED: CheckRow,
+ *   CAPTURE_HELD_BY_ANOTHER_BUNDLE: CheckRow
+ * }} */
 export const TESTIMONY_CHECKS = {
   TESTIMONY_NOT_A_MEMBER: {
     check: 'C-53.1',
@@ -278,6 +296,7 @@ export const TESTIMONY_CHECKS = {
    failed the promotion as a bare `PROMOTE_FAILED` from the database, and one stating `-1` or `1.5` was stored as a
    size no capture can have. Refused by name, before anything is written; this module does not compare the stated
    size with the stored object's, which R7 and R8 read. */
+/** @type {{ REGISTER_BYTES_UNSTATED: CheckRow }} */
 export const REGISTER_ENTRY_CHECKS = {
   REGISTER_BYTES_UNSTATED: {
     check: 'C-53.14',

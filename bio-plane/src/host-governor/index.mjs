@@ -17,6 +17,136 @@
    the thin adapter K72 (2) names, which `governedFetch` takes as its `governor`. */
 import { recordOf } from "../record-core/index.mjs";
 import { HOST_GOVERNOR_SCHEMA } from "./schema.mjs";
+/** @import { RecordCore } from "../record-core/index.mjs" */
+
+/** A value a statement binds into this module's table: its columns hold text, numbers and NULL only.
+ * @typedef {string | number | null} SqlValue */
+/** The Durable Object's SQL handle (`ctx.storage.sql`), as this module calls it: `exec` runs one statement with its
+ *  bindings and answers its rows, each a column name to its value.
+ * @typedef {Object} GovernorSql
+ * @property {(query: string, ...bindings: SqlValue[]) => Iterable<{ [column: string]: unknown }, unknown, undefined>} exec
+ */
+/** A Durable Object's storage, or anything that carries its `sql`.
+ * @typedef {Object} GovernorStorage
+ * @property {GovernorSql} sql
+ */
+/** What `governorOf` is handed: a Durable Object's state, whose `storage` is the one the governor lives on, or, where
+ *  it carries no `storage` (absent or null), the storage itself with its `sql`.
+ * @typedef {Object} GovernorContext
+ * @property {GovernorStorage | null} [storage]
+ * @property {GovernorSql | undefined} [sql]
+ */
+/** The instance's bindings, each by its name; R3 reads `GOVERNOR_APPETITE_PER_MIN`.
+ * @typedef {{ readonly [binding: string]: unknown }} GovernorEnv */
+
+/** The state a decision is made on (R2's first contact, held in memory only by a peek, R29).
+ * @typedef {Object} HostState
+ * @property {string} host
+ * @property {number | null} appetite_per_min `null` means R3's precedence
+ * @property {number} tokens
+ * @property {number} refilled_at ms since the epoch
+ * @property {number} last_grant_at ms since the epoch; 0 before the first grant
+ * @property {number} cooloff_until ms since the epoch; 0 for none
+ * @property {number} refusals consecutive refusals
+ * @property {number | null} last_refusal_at
+ * @property {number | null} last_refusal_status
+ */
+/** One row of `host_governor` (R13).
+ * @typedef {Object} GovernorRowCounts
+ * @property {number} granted
+ * @property {number} refused_total
+ * @property {string | null} updated_at
+ */
+/** @typedef {HostState & GovernorRowCounts} GovernorRow */
+
+/** R1–R6, R29, R30: what an admission is asked with. `host` is the one asked for; anything but a non-empty text is no
+ *  host (R1). Only `peek: true` peeks (R29). `maxWaitMs`, a number or the text of one, is the longest wait admitted (R30).
+ * @typedef {Object} AdmitQuery
+ * @property {unknown} [host]
+ * @property {unknown} [peek]
+ * @property {unknown} [maxWaitMs]
+ */
+/** R7–R10: an outcome reported. `status` is the response's status, 0 for none; `retry_after_ms` the counterparty's
+ *  `Retry-After` in milliseconds, or `null`.
+ * @typedef {Object} ReportQuery
+ * @property {unknown} [host]
+ * @property {unknown} [status]
+ * @property {unknown} [retry_after_ms]
+ */
+/** R11, R12: a host's appetite set, or cleared by `null` or by leaving it out.
+ * @typedef {Object} ConfigQuery
+ * @property {unknown} [host]
+ * @property {unknown} [appetite_per_min]
+ */
+/** R13: one host's row, or every row.
+ * @typedef {Object} StateQuery
+ * @property {unknown} [host]
+ */
+/** R14: the hosts held at `now` (ms since the epoch, a number or the text of one); the governor's clock when absent.
+ * @typedef {Object} HoldingQuery
+ * @property {unknown} [now]
+ */
+/** A request body on this module's routes: the query of whichever route it reaches.
+ * @typedef {AdmitQuery & ReportQuery & ConfigQuery & StateQuery} GovernorBody */
+
+/** R6: admitted; wait `wait_ms` before fetching.
+ * @typedef {Object} Admitted
+ * @property {true} admitted
+ * @property {number} wait_ms
+ * @property {number} appetite_per_min
+ */
+/** R1: no host named.
+ * @typedef {Object} NoHost
+ * @property {false} admitted
+ * @property {"no host named"} reason
+ */
+/** R4: the host is cooling off.
+ * @typedef {Object} CoolingOff
+ * @property {false} admitted
+ * @property {"cooling_off"} reason
+ * @property {number} retry_in_ms
+ * @property {number} refusals
+ * @property {number | null} last_refusal_status
+ */
+/** R5, R30: the appetite is spent, or the wait would pass `maxWaitMs`.
+ * @typedef {Object} AppetiteSpent
+ * @property {false} admitted
+ * @property {"appetite"} reason
+ * @property {number} retry_in_ms
+ */
+/** @typedef {Admitted | NoHost | CoolingOff | AppetiteSpent} AdmitAnswer */
+
+/** R7: no host named. @typedef {{ recorded: false }} NotRecorded */
+/** R8: a success; the consecutive refusals reset. @typedef {{ recorded: true, refusals: 0 }} RecordedSuccess */
+/** R9: a refusal, and the cool-off it set.
+ * @typedef {Object} RecordedRefusal
+ * @property {true} recorded
+ * @property {number} refusals
+ * @property {number} cooloff_until
+ * @property {number} cooloff_ms
+ */
+/** R10: any other status, recorded as nothing. @typedef {{ recorded: true, ignored: number }} RecordedIgnored */
+/** @typedef {NotRecorded | RecordedSuccess | RecordedRefusal | RecordedIgnored} ReportAnswer */
+
+/** R12, R19: the refusal of an appetite that is present and not a positive finite number.
+ * @typedef {Object} BadAppetite
+ * @property {false} ok
+ * @property {false} configured
+ * @property {"BAD_APPETITE"} reason
+ * @property {"BAD_APPETITE"} code
+ * @property {"host-governor.R12"} check
+ * @property {string} translation
+ * @property {string} detail
+ * @property {string} [host]
+ */
+/** R11: configured; `appetite_per_min` is `null` when cleared.
+ * @typedef {Object} Configured
+ * @property {true} configured
+ * @property {string} host
+ * @property {number | null} appetite_per_min
+ */
+/** @typedef {{ configured: false } | Configured | BadAppetite} ConfigAnswer */
+/** R13. @typedef {{ hosts: GovernorRow[] }} StateAnswer */
 
 export { HOST_GOVERNOR_SCHEMA };
 
@@ -31,6 +161,7 @@ export const GOVERNOR = Object.freeze({
 
 /** R3, R12: an appetite is a positive finite number, given as a number or as the text of one; anything else is
  *  no appetite (`null`). A binding, a stored value and a configured value are all judged by this one rule. */
+/** @param {unknown} value @returns {number | null} */
 export function appetiteOf(value) {
   if (typeof value === "string") { if (value.trim() === "") return null; }
   else if (typeof value !== "number") return null;
@@ -40,14 +171,19 @@ export function appetiteOf(value) {
 
 /** R12, R19: the one refusal of an appetite that is present and not a positive finite number. It has no catalogue
  *  row, so it carries its requirement as its check and its words as its translation. */
+/** @param {string | null} [host] @returns {BadAppetite} */
 export function badAppetite(host = null) {
   const detail = "appetite_per_min must be a positive number, or omit it to reset to your team's default";
-  return { ok: false, configured: false, reason: "BAD_APPETITE", code: "BAD_APPETITE", check: "host-governor.R12",
-           translation: detail, detail, ...(host ? { host } : {}) };
+  /** @type {BadAppetite} */
+  const refusal = { ok: false, configured: false, reason: "BAD_APPETITE", code: "BAD_APPETITE", check: "host-governor.R12",
+                    translation: detail, detail };
+  if (host) refusal.host = host;
+  return refusal;
 }
 
 /** R16: a `Retry-After` value in milliseconds: delta-seconds × 1000, or an HTTP-date minus `nowMs`, never below 0;
  *  `null` when absent or unreadable. The one parser (the Suggestion): `capture`'s subresource fetch reads it too. */
+/** @param {string | number | null | undefined} value @param {number} [nowMs] @returns {number | null} */
 export function retryAfterMs(value, nowMs = Date.now()) {
   if (value == null) return null;
   const s = String(value).trim();
@@ -57,35 +193,65 @@ export function retryAfterMs(value, nowMs = Date.now()) {
   return Number.isFinite(t) ? Math.max(0, t - nowMs) : null;
 }
 
+/** @param {{ host?: unknown } | null | undefined} q @returns {string | null} */
 const hostOf = (q) => (q && typeof q.host === "string" && q.host !== "" ? q.host : null);
+
+/** @typedef {Object} HostGovernorOptions
+ * @property {GovernorSql | undefined} [sql] the storage's; a governor made without one fails at its first statement
+ * @property {RecordCore | null} [core]
+ * @property {GovernorEnv | null} [env]
+ * @property {() => number} [now] the clock, ms since the epoch
+ * @property {() => number} [random] the jitter source, in [0, 1)
+ */
 
 export class HostGovernor {
   /** `sql` is the Durable Object's (`ctx.storage.sql`); `core` is record-core, for the purge declaration (R24);
    *  `env` carries the instance binding `GOVERNOR_APPETITE_PER_MIN` (R3), read at each admission; `now` and
    *  `random` are the clock and the jitter source (the Suggestion), so R5, R6 and R9 are exact under test. */
+  /** @param {HostGovernorOptions} [options] */
   constructor({ sql, core = null, env = null, now = () => Date.now(), random = () => Math.random() } = {}) {
+    /** @type {GovernorSql | undefined} */
     this.sql = sql;
+    /** @type {RecordCore | null} */
     this.core = core;
+    /** @type {GovernorEnv | null} */
     this.env = env;
+    /** @type {() => number} */
     this.now = now;
+    /** @type {() => number} */
     this.random = random;
   }
 
-  #rows(q, ...a) { return [...this.sql.exec(q, ...a)].map((r) => ({ ...r })); }
+  /* Every statement, on the storage's `sql`; a governor made without one fails as reading `exec` of nothing fails. */
+  /** @param {string} q @param {...SqlValue} a @returns {Iterable<{ [column: string]: unknown }, unknown, undefined>} */
+  #exec(q, ...a) {
+    const sql = this.sql;
+    if (sql === undefined || sql === null) throw new TypeError(`Cannot read properties of ${sql} (reading 'exec')`);
+    return sql.exec(q, ...a);
+  }
+
+  /* Every statement this reads is `SELECT *` of its own table, so each row it decodes is one `host_governor` row (R2). */
+  /** @param {string} q @param {...SqlValue} a @returns {GovernorRow[]} */
+  #rows(q, ...a) { return [...this.#exec(q, ...a)].map((r) => /** @type {GovernorRow} decodes a row of its own table */ ({ ...r })); }
+  /** @param {string} host @returns {GovernorRow | null} */
   #row(host) { return this.#rows(`SELECT * FROM host_governor WHERE host = ?`, host)[0] || null; }
 
   /* R2: first contact creates the host's state with a full burst, no cool-off and no refusals. */
+  /** @param {string} host @param {number} now @returns {GovernorRow} */
   #rowOrNew(host, now) {
     let r = this.#row(host);
     if (!r) {
-      this.sql.exec(`INSERT INTO host_governor (host, tokens, refilled_at, updated_at) VALUES (?, ?, ?, ?)`,
+      this.#exec(`INSERT INTO host_governor (host, tokens, refilled_at, updated_at) VALUES (?, ?, ?, ?)`,
         host, GOVERNOR.burstTokens, now, new Date(now).toISOString());
       r = this.#row(host);
     }
+    /* A row just inserted is read back; a store that loses it is no store, as every read of it after would find. */
+    if (!r) throw new Error(`host-governor: the row of ${host} was not kept`);
     return r;
   }
 
   /* R29: the state R2 would create for a host not yet met, held in memory only: a peek decides on it and writes none. */
+  /** @param {string} host @param {number} now @returns {HostState} */
   #unmet(host, now) {
     return { host, appetite_per_min: null, tokens: GOVERNOR.burstTokens, refilled_at: now, last_grant_at: 0,
              cooloff_until: 0, refusals: 0, last_refusal_at: null, last_refusal_status: null };
@@ -93,9 +259,10 @@ export class HostGovernor {
 
   /** This module's table, at every boot, idempotent; and its purge declaration (R24), once: exempt, because a
    *  cool-off is a counterparty's refusal and a purged instance still honours it. Run by the host inside its boot. */
+  /** @returns {void} */
   migrate() {
     const bare = HOST_GOVERNOR_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
-    for (const st of bare.split(";")) { const t = st.trim(); if (t) this.sql.exec(t); }
+    for (const st of bare.split(";")) { const t = st.trim(); if (t) this.#exec(t); }
     if (this.#declared || !this.core || typeof this.core.declarePurge !== "function") return;
     const answer = this.core.declarePurge("host-governor", [], { exempt: ["host_governor"] });
     if (answer && answer.ok === false)
@@ -107,6 +274,7 @@ export class HostGovernor {
   /* R3: the host's configured appetite, else the instance binding when it is a positive finite number, else the
      chosen default. A stored value that is not a positive finite number (one written before R12 held) is no
      configuration, and the precedence goes on past it. */
+  /** @param {HostState} r @returns {number} */
   #appetite(r) {
     return appetiteOf(r.appetite_per_min)
       ?? appetiteOf(this.env ? this.env.GOVERNOR_APPETITE_PER_MIN : undefined)
@@ -117,9 +285,10 @@ export class HostGovernor {
    *  declared for the census, K4208) answers exactly as the booking would at this instant and writes nothing: no
    *  state for a host not yet met (R2's full burst is answered), no token, no grant, no refusal counted. Only
    *  `peek === true` peeks. */
+  /** @param {AdmitQuery | null | undefined} q @returns {AdmitAnswer} */
   governorAdmit(q) {
     const host = hostOf(q);
-    if (!host) return { admitted: false, reason: "no host named" };
+    if (!host || !q) return { admitted: false, reason: "no host named" };
     const peek = q.peek === true;
     const now = this.now();
     const at = new Date(now).toISOString();
@@ -128,7 +297,7 @@ export class HostGovernor {
 
     /* R4, R22: a cool-off overrides the bucket entirely, whatever appetite is configured. */
     if (r.cooloff_until > now) {
-      if (!peek) this.sql.exec(`UPDATE host_governor SET refused_total = refused_total + 1, updated_at = ? WHERE host = ?`, at, host);
+      if (!peek) this.#exec(`UPDATE host_governor SET refused_total = refused_total + 1, updated_at = ? WHERE host = ?`, at, host);
       return { admitted: false, reason: "cooling_off", retry_in_ms: r.cooloff_until - now,
                refusals: r.refusals, last_refusal_status: r.last_refusal_status };
     }
@@ -139,7 +308,7 @@ export class HostGovernor {
     if (tokens < 1) {
       const retryIn = Math.ceil(((1 - tokens) / appetite) * 60_000);
       if (!peek)
-        this.sql.exec(`UPDATE host_governor SET tokens = ?, refilled_at = ?, refused_total = refused_total + 1, updated_at = ? WHERE host = ?`,
+        this.#exec(`UPDATE host_governor SET tokens = ?, refilled_at = ?, refused_total = refused_total + 1, updated_at = ? WHERE host = ?`,
           tokens, now, at, host);
       return { admitted: false, reason: "appetite", retry_in_ms: retryIn };
     }
@@ -154,21 +323,22 @@ export class HostGovernor {
     const cap = q.maxWaitMs == null || q.maxWaitMs === "" ? NaN : Number(q.maxWaitMs);
     if (Number.isFinite(cap) && wait > Math.max(0, cap)) {
       if (!peek)
-        this.sql.exec(`UPDATE host_governor SET tokens = ?, refilled_at = ?, refused_total = refused_total + 1, updated_at = ? WHERE host = ?`,
+        this.#exec(`UPDATE host_governor SET tokens = ?, refilled_at = ?, refused_total = refused_total + 1, updated_at = ? WHERE host = ?`,
           tokens, now, at, host);
       return { admitted: false, reason: "appetite", retry_in_ms: wait };
     }
     if (!peek)
-      this.sql.exec(
+      this.#exec(
         `UPDATE host_governor SET tokens = ?, refilled_at = ?, last_grant_at = ?, granted = granted + 1, updated_at = ? WHERE host = ?`,
         tokens - 1, now, now + wait, at, host);
     return { admitted: true, wait_ms: wait, appetite_per_min: appetite };
   }
 
   /** R7–R10. Never throws on its own logic. */
+  /** @param {ReportQuery | null | undefined} q @returns {ReportAnswer} */
   governorReport(q) {
     const host = hostOf(q);
-    if (!host) return { recorded: false };
+    if (!host || !q) return { recorded: false };
     const s = Number(q.status) || 0;
     const now = this.now();
     const at = new Date(now).toISOString();
@@ -176,7 +346,7 @@ export class HostGovernor {
       /* R8: they relented, or never objected; the escalation resets. The cool-off already recorded stands: they
          relented, but the window they named still stands until it lapses. */
       this.#rowOrNew(host, now);
-      this.sql.exec(`UPDATE host_governor SET refusals = 0, updated_at = ? WHERE host = ?`, at, host);
+      this.#exec(`UPDATE host_governor SET refusals = 0, updated_at = ? WHERE host = ?`, at, host);
       return { recorded: true, refusals: 0 };
     }
     if (s === 429 || s === 403 || s === 503) {
@@ -188,7 +358,7 @@ export class HostGovernor {
       /* Retry-After is the counterparty naming their own capacity; honour it when it is longer than our escalation,
          never shorter. R21: no outcome shortens a cool-off, so a later, shorter refusal leaves a longer one standing. */
       const cooloff = Math.max(Number(r.cooloff_until) || 0, now + Math.max(escalated, Number(q.retry_after_ms) || 0));
-      this.sql.exec(
+      this.#exec(
         `UPDATE host_governor SET refusals = ?, last_refusal_at = ?, last_refusal_status = ?, cooloff_until = ?, updated_at = ? WHERE host = ?`,
         refusals, now, s, cooloff, at, host);
       return { recorded: true, refusals, cooloff_until: cooloff, cooloff_ms: cooloff - now };
@@ -200,21 +370,23 @@ export class HostGovernor {
 
   /** R11, R12. A host is required, so a global appetite cannot be set; `null` or an omitted appetite clears the
    *  host's, which is how an operator says "stop treating this host specially". Never throws. */
+  /** @param {ConfigQuery | null | undefined} q @returns {ConfigAnswer} */
   governorConfig(q) {
     const host = hostOf(q);
-    if (!host) return { configured: false };
+    if (!host || !q) return { configured: false };
     const given = q.appetite_per_min;
     const appetite = given == null ? null : appetiteOf(given);
     if (given != null && appetite === null) return badAppetite(host);
     const now = this.now();
     this.#rowOrNew(host, now);
-    this.sql.exec(`UPDATE host_governor SET appetite_per_min = ?, updated_at = ? WHERE host = ?`,
+    this.#exec(`UPDATE host_governor SET appetite_per_min = ?, updated_at = ? WHERE host = ?`,
       appetite, new Date(now).toISOString(), host);
     return { configured: true, host, appetite_per_min: appetite };
   }
 
   /** R13: one host's row, or every row by host; never creates one. Never throws. R28: it reads only `host`, so a
    *  `now` or `nowMs` a caller sends is never read, and the rows it answers are as recorded, judging no instant. */
+  /** @param {StateQuery | null | undefined} q @returns {StateAnswer} */
   governorState(q) {
     const host = q && q.host != null && q.host !== "" ? String(q.host) : null;
     return { hosts: host ? this.#rows(`SELECT * FROM host_governor WHERE host = ?`, host)
@@ -222,6 +394,7 @@ export class HostGovernor {
   }
 
   /** R14: every host held at `now`, by R4's own test (`cooloff_until > now`); spends nothing, writes nothing. */
+  /** @param {HoldingQuery | null | undefined} q @returns {GovernorRow[]} */
   governorHolding(q) {
     const now = q && Number.isFinite(Number(q.now)) && q.now !== null && q.now !== "" ? Number(q.now) : this.now();
     return this.#rows(`SELECT * FROM host_governor WHERE cooloff_until > ? ORDER BY host`, now);
@@ -229,6 +402,7 @@ export class HostGovernor {
 
   /** R14: whether one host is held at `now`; `false` for a host with no state. A NON-CONSUMING read: a caller that
    *  must not spend a token it is not about to use asks this, never `governorAdmit`. */
+  /** @param {unknown} host @param {unknown} [now] ms since the epoch, a number or the text of one @returns {boolean} */
   isHeld(host, now = this.now()) {
     if (typeof host !== "string" || host === "") return false;
     const r = this.#row(host);
@@ -239,18 +413,29 @@ export class HostGovernor {
 
 /* K61: the one HostGovernor of a Durable Object's storage, made on first use over its `sql`, reaching record-core by
    `recordOf(ctx)` on the same `ctx`. */
-const OF = new WeakMap();
-
-/* R26 (N132, capture R58's pattern): for each instance, which of its options a caller supplied, so a later caller's
+/* R26 (N132, capture R58's pattern): beside each instance, which of its options a caller supplied, so a later caller's
    option is judged against the right thing: one taken by default is adopted, one a caller gave must be the same. */
-const SUPPLIED = new WeakMap();
+/** @typedef {"env" | "now" | "random"} SuppliedOption */
+/** @type {WeakMap<GovernorContext, { g: HostGovernor, given: Set<SuppliedOption> }>} */
+const OF = new WeakMap();
 
 /* Two `env`s are the same when they carry the same bindings, each the same value: the object one module was handed
    need not be the object another was handed for the one Durable Object. */
+/** @param {GovernorEnv | null} a @param {GovernorEnv} b @returns {boolean} */
 const sameEnv = (a, b) => {
-  const ka = Object.keys(a || {}), kb = Object.keys(b || {});
-  return ka.length === kb.length && ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && a[k] === b[k]);
+  /** @type {GovernorEnv} */
+  const ea = a || {};
+  const ka = Object.keys(ea), kb = Object.keys(b || {});
+  return ka.length === kb.length && ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && ea[k] === b[k]);
 };
+
+/** R26: what `governorOf` is handed beside the storage.
+ * @typedef {Object} GovernorOfOptions
+ * @property {GovernorEnv | null} [env] the bindings R3 reads
+ * @property {(() => number) | null} [now] the clock, ms since the epoch
+ * @property {(() => number) | null} [random] the jitter source, in [0, 1)
+ * @property {RecordCore | null} [record] record-core's instance on the same storage
+ */
 
 /** K61, R26: the one HostGovernor for this object's storage. `opts`: `env` (the bindings R3 reads), `now` and `random`
  *  (the clock and the jitter source) and `record` (`recordOf(ctx)`). A later call's option is never silently dropped
@@ -258,34 +443,51 @@ const sameEnv = (a, b) => {
  *  `random` the instance took by default is adopted from the first later caller that supplies it; one that differs
  *  from what an earlier caller supplied, or a `record` other than the one held, throws, naming the option, and a
  *  refused call changes nothing. */
+/** @param {GovernorContext} ctx @param {GovernorOfOptions} [options] @returns {HostGovernor} */
 export function governorOf(ctx, { env = null, now = null, random = null, record = null } = {}) {
   const storage = ctx && ctx.storage ? ctx.storage : ctx;
-  const opts = { env, now, random };
-  let g = OF.get(storage);
-  if (!g) {
-    g = new HostGovernor({ sql: storage.sql, core: record ?? recordOf(ctx), env,
-                           ...(now ? { now } : {}), ...(random ? { random } : {}) });
-    OF.set(storage, g);
-    SUPPLIED.set(g, new Set(Object.keys(opts).filter((k) => opts[k] != null)));
+  const held = OF.get(storage);
+  if (!held) {
+    /** @type {HostGovernorOptions} */
+    const options = { sql: storage.sql, core: record ?? recordOf(ctx), env };
+    if (now) options.now = now;
+    if (random) options.random = random;
+    const g = new HostGovernor(options);
+    /** @type {Set<SuppliedOption>} */
+    const supplied = new Set();
+    if (env != null) supplied.add("env");
+    if (now != null) supplied.add("now");
+    if (random != null) supplied.add("random");
+    OF.set(storage, { g, given: supplied });
     return g;
   }
-  const given = SUPPLIED.get(g);
+  const { g, given } = held;
+  /** @param {SuppliedOption | "record"} name @returns {never} */
   const refuse = (name) => {
     throw new Error(`governorOf: a caller supplied a different \`${name}\` for a storage whose governor already holds `
                   + `another one a caller gave; host-governor refuses it rather than run against either silently (R26)`);
   };
   /* Every option judged before any is adopted. */
   if (env != null && given.has("env") && !sameEnv(g.env, env)) refuse("env");
-  for (const name of ["now", "random"]) if (opts[name] != null && given.has(name) && g[name] !== opts[name]) refuse(name);
+  if (now != null && given.has("now") && g.now !== now) refuse("now");
+  if (random != null && given.has("random") && g.random !== random) refuse("random");
   if (record != null && record !== g.core) refuse("record");
-  for (const name of Object.keys(opts))
-    if (opts[name] != null && !given.has(name)) { g[name] = opts[name]; given.add(name); }
+  if (env != null && !given.has("env")) { g.env = env; given.add("env"); }
+  if (now != null && !given.has("now")) { g.now = now; given.add("now"); }
+  if (random != null && !given.has("random")) { g.random = random; given.add("random"); }
   return g;
 }
 
 /** The Durable Object's routes for this module, as entries of the plane's one route map (plane R5: `routes` spreads
  *  them in, and control-plane's `dispatch` answers every store request over it): the four paths a Worker reaches the
  *  governor by. */
+/** @typedef {Object} GovernorRoutes
+ * @property {() => AdmitAnswer} governoradmit
+ * @property {() => ReportAnswer} governorreport
+ * @property {() => ConfigAnswer} governorconfig
+ * @property {() => StateAnswer} governorstate
+ */
+/** @param {HostGovernor} g @param {URL} url @param {GovernorBody | null | undefined} body @returns {GovernorRoutes} */
 export function governorRoutes(g, url, body) {
   return {
     governoradmit: () => g.governorAdmit(body || { host: url.searchParams.get("host") }),
@@ -297,14 +499,45 @@ export function governorRoutes(g, url, body) {
 
 /** K72 (2): R1–R10 from a Worker, over the Durable Object's stub, as `governedFetch`'s `{admit, report}`. A stub that
  *  does not answer throws or answers `null`, which `governedFetch` reads as a governor it cannot reach (R17). */
+/** A reply whose body is JSON, as this module reads one from the store.
+ * @typedef {Object} JsonReply
+ * @property {() => Promise<unknown>} json
+ */
+/** A request this module sends the store: a JSON body by POST.
+ * @typedef {Object} StorePost
+ * @property {"POST"} method
+ * @property {{ "content-type": "application/json" }} headers
+ * @property {string} body
+ */
+/** The Durable Object's stub, as this module reaches its routes.
+ * @typedef {Object} GovernorStub
+ * @property {(url: string, init: StorePost) => Promise<JsonReply>} fetch
+ */
+/** @typedef {{ host: string, maxWaitMs: number }} AdmitAsk */
+/** @typedef {{ host: string, status: number, retry_after_ms: number | null }} ReportAsk */
+/** What `governedFetch` asks admission of and reports to: this module's R1–R10, in process or over the stub. Either
+ *  answers `null` when it cannot be reached.
+ * @typedef {Object} FetchGovernor
+ * @property {(q: AdmitAsk) => AdmitAnswer | null | Promise<AdmitAnswer | null>} admit
+ * @property {(q: ReportAsk) => ReportAnswer | null | Promise<ReportAnswer | null>} [report]
+ */
+/** @typedef {Object} StubGovernor
+ * @property {(q: AdmitAsk) => Promise<AdmitAnswer | null>} admit
+ * @property {(q: ReportAsk) => Promise<ReportAnswer | null>} report
+ */
+/** @param {GovernorStub} stub @returns {StubGovernor} */
 export function governorOverStub(stub) {
+  /** @param {"governoradmit" | "governorreport"} path @param {AdmitAsk | ReportAsk} body @returns {Promise<unknown>} */
   const ask = async (path, body) => {
     const res = await stub.fetch(`http://x/${path}`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    /** @type {unknown} */
     const out = await res.json();
-    return out && out.ok === true && out.result ? out.result : null;
+    return out && typeof out === "object" && "ok" in out && out.ok === true && "result" in out && out.result ? out.result : null;
   };
-  return { admit: (q) => ask("governoradmit", q), report: (q) => ask("governorreport", q) };
+  /* Each answer is this module's own route's (R2): `governoradmit` answers R1–R6's, `governorreport` R7–R10's. */
+  return { admit: async (q) => /** @type {AdmitAnswer | null} decodes its own route's answer */ (await ask("governoradmit", q)),
+           report: async (q) => /** @type {ReportAnswer | null} decodes its own route's answer */ (await ask("governorreport", q)) };
 }
 
 /** R30: the longest wait inside a request that `governedFetch` sleeps, R6's gap included (8 s: the whole gap at the default appetite, max 7.5 s); a longer one is refused. */
@@ -316,19 +549,55 @@ export const MAX_WAIT_MS = 8000;
  *  the fetch: this is politeness, not coordination, and if the store is down the op fails by itself anyway. MEASURED
  *  case in point, 2026-07-30 on the deployed 0.46.0: eleven captures of one municipal site from Workers egress, one
  *  403 on the only cold back-to-back pair, ten paced or warmed requests admitted. */
-export async function governedFetch(target, { userAgent = null, fetch: doFetch = globalThis.fetch, governor = null,
+/** What `governedFetch` hands the fetch: follow redirects, with the caller's agent when it chose one (R16).
+ * @typedef {Object} FetchInit
+ * @property {"follow"} redirect
+ * @property {{ "user-agent"?: string }} headers
+ */
+/** What this module reads of a fetched response: its status, and its `Retry-After` where it carries headers.
+ * @typedef {Object} FetchedResponse
+ * @property {number} status
+ * @property {{ get: (name: string) => string | null } | null} [headers]
+ */
+/** @template {FetchedResponse} R
+ * @typedef {Object} GovernedFetchOptions
+ * @property {string | null} [userAgent] the agent the caller chose (R16); this module composes none
+ * @property {(target: string, init: FetchInit) => Promise<R>} [fetch] the host's fetch when none is handed
+ * @property {FetchGovernor | null} [governor]
+ * @property {() => number} [now] the clock, ms since the epoch
+ * @property {number} [maxWaitMs] R30
+ * @property {(ms: number) => Promise<unknown>} [sleep]
+ */
+/** R15, R17: the governor refused; nothing was fetched.
+ * @typedef {Object} RefusedByGovernor
+ * @property {true} refusedByGovernor
+ * @property {string} reason
+ * @property {number} retry_in_ms
+ * @property {number | null} last_refusal_status
+ */
+/** R16, R30: fetched, with the cool-off a refusing status set where it set one; `res` is what the fetch answered.
+ * @template R
+ * @typedef {{ res: R } | { res: R, retry_in_ms: number }} GovernedResponse
+ */
+/** @template {FetchedResponse} R
+ * @param {string} target @param {GovernedFetchOptions<R>} [options] @returns {Promise<GovernedResponse<R> | RefusedByGovernor>} */
+export async function governedFetch(target, { userAgent = null,
+                                              fetch: doFetch = /** @type {(target: string, init: FetchInit) => Promise<R>} the host's fetch, whose answer the caller reads */ (/** @type {unknown} */ (globalThis.fetch)),
+                                              governor = null,
                                               now = () => Date.now(), maxWaitMs = MAX_WAIT_MS,
                                               sleep = (ms) => new Promise((s) => setTimeout(s, ms)) } = {}) {
+  /** @type {string | null} */
   let host = null;
   try { host = new URL(target).host || null; } catch { /* an unreadable target is fetched ungoverned (R17) */ }
   const gov = host && governor && typeof governor.admit === "function" ? governor : null;
   let waitMs = 0;
-  if (gov) {
+  if (gov && host) {
     try {
       const g = await gov.admit({ host, maxWaitMs });
       if (g && g.admitted === false)
         return { refusedByGovernor: true, reason: g.reason || "governed",
-                 retry_in_ms: g.retry_in_ms || 0, last_refusal_status: g.last_refusal_status ?? null };
+                 retry_in_ms: ("retry_in_ms" in g && g.retry_in_ms) || 0,
+                 last_refusal_status: ("last_refusal_status" in g ? g.last_refusal_status : null) ?? null };
       waitMs = (g && Number(g.wait_ms)) || 0;
       /* R30: a governor that did not honour `maxWaitMs` is not slept out; refused as R5 refuses (its grant stands). */
       if (waitMs > maxWaitMs)
@@ -336,16 +605,18 @@ export async function governedFetch(target, { userAgent = null, fetch: doFetch =
     } catch { /* ungoverned is better than unfetched; see above */ }
   }
   if (waitMs > 0) await sleep(waitMs);
+  /** @type {{ "user-agent"?: string }} */
   const headers = typeof userAgent === "string" && userAgent !== "" ? { "user-agent": userAgent } : {};
   const res = await doFetch(target, { redirect: "follow", headers });
+  /** @type {number | null} */
   let retryIn = null;
-  if (gov && typeof gov.report === "function") {
+  if (gov && host && typeof gov.report === "function") {
     try {
       const ra = res && res.headers && typeof res.headers.get === "function" ? res.headers.get("retry-after") : null;
       const rec = await gov.report({ host, status: res.status, retry_after_ms: retryAfterMs(ra, now()) });
       /* R30: a status R9 holds against (403, 429, 503) comes back with the cool-off it recorded, so the caller can say
          when to try again without a second request. */
-      if (rec && rec.recorded === true && Number.isFinite(rec.cooloff_ms)) retryIn = rec.cooloff_ms;
+      if (rec && rec.recorded === true && "cooloff_ms" in rec && Number.isFinite(rec.cooloff_ms)) retryIn = rec.cooloff_ms;
     } catch { /* an unrecorded outcome is not a failed fetch */ }
   }
   return retryIn === null ? { res } : { res, retry_in_ms: retryIn };
@@ -355,21 +626,51 @@ export async function governedFetch(target, { userAgent = null, fetch: doFetch =
    not a JSON `ok: true` answer being no answer at all. It tells a store refusal from a silence not at all, which is
    why R27 reads through the plane's `doAnswer` whenever the caller hands it, as `governorOpResponse`, the Worker's
    arm, always does. */
+/** What one store call came back as, read through the relay or without one.
+ * @typedef {Object} StoreRead
+ * @property {boolean} [answered]
+ * @property {boolean} [refused]
+ * @property {string | null} [correlation] the store's correlation id, when it named one
+ * @property {StoreResult} [result]
+ */
+/** This module's own routes' answers, as the store relays them. @typedef {StateAnswer | ConfigAnswer} StoreResult */
+/** R27: the relay the control plane hands.
+ * @typedef {Object} GovernorRelay
+ * @property {(reply: Promise<JsonReply>) => Promise<StoreRead | null>} doAnswer
+ * @property {(read: StoreRead) => Reply} storeRefusal
+ */
+/** The store, or a function answering it.
+ * @typedef {Object} GovernorStore
+ * @property {(url: string, init?: StorePost) => Promise<JsonReply>} fetch
+ */
+/** The reply an arm answers, as the control plane makes it: this module only hands one on. @typedef {object} Reply */
+
+/** @param {() => Promise<JsonReply>} call @returns {Promise<StoreAnswered | StoreSilent>} */
 async function answerOf(call) {
   try {
+    /** @type {unknown} */
     const out = await (await call()).json();
-    return out && out.ok === true ? { answered: true, result: out.result } : { answered: false };
+    /* Its own route's answer (R2): `governorstate` answers R13's, `governorconfig` R11's. */
+    return out && typeof out === "object" && "ok" in out && out.ok === true
+      ? { answered: true, result: /** @type {StoreResult | undefined} decodes its own route's answer */ ("result" in out ? out.result : undefined) }
+      : { answered: false };
   } catch { return { answered: false }; }
 }
 
 /* R27 (N339, N349; K421, K445): the relay the control plane hands, as `capture`'s handlers take it: `doAnswer`, the one
    reader of the store's envelope (`control-plane` R23, R25), and `storeRefusal`, which relays the store's own refusal
    at its status. `null` when either is missing, so the call falls back to `answerOf`. */
+/** @param {GovernorRelay | null} relay @returns {GovernorRelay | null} */
 const relayOf = (relay) =>
   relay && typeof relay.doAnswer === "function" && typeof relay.storeRefusal === "function" ? relay : null;
 
 /* One store call, read through the relay when handed. A call that throws before it answers is handed to `doAnswer`
    as a rejected reply, so it reads it as the silence it is. */
+/** @typedef {{ answered: true, result: StoreResult | undefined }} StoreAnswered */
+/** @typedef {{ answered: false } | { answered: false, correlation: string }} StoreSilent */
+/** @typedef {{ refused: true, response: Reply }} StoreRefused */
+/** @param {GovernorRelay | null} relay @param {() => Promise<JsonReply>} call
+ *  @returns {Promise<StoreAnswered | StoreSilent | StoreRefused>} */
 async function storeCall(relay, call) {
   if (!relay) return answerOf(call);
   const out = await relay.doAnswer((async () => call())());
@@ -382,8 +683,11 @@ async function storeCall(relay, call) {
 export const GOVERNOR_OPS = Object.freeze(["governorstate", "governorconfig"]);
 
 /* R18, R19, R27: what a store call that did not answer with an answer comes back as. */
-const unanswered = (r) => (r.refused ? { refused: true, response: r.response }
-                                     : { silent: true, ...(r.correlation ? { correlation: r.correlation } : {}) });
+/** @typedef {{ refused: true, response: Reply }} OpRefused */
+/** @typedef {{ silent: true } | { silent: true, correlation: string }} OpSilent */
+/** @param {StoreSilent | StoreRefused} r @returns {OpRefused | OpSilent} */
+const unanswered = (r) => ("refused" in r ? { refused: true, response: r.response }
+                                     : "correlation" in r && r.correlation ? { silent: true, correlation: r.correlation } : { silent: true });
 
 /** R18, R19, R27: the handlers of `op=governorstate` and `op=governorconfig` (the control plane keeps their
  *  declarations, routing and envelope; K93 (3)). `store` is the Durable Object's stub, or a function answering it;
@@ -392,6 +696,17 @@ const unanswered = (r) => (r.refused ? { refused: true, response: r.response }
  *  `storeRefusal`'s, the store's status, code and sentence; only with a relay); `{silent: true, correlation?}` when
  *  the store gave no answer, which the control plane reports as `storeSilent(op, correlation)`, never as an empty
  *  `{ok: true}`, the correlation present only when the store named one; else `{status, body}`. */
+/** R18, R19: what an op's handler answers when the store answered.
+ * @typedef {Object} OpAnswer
+ * @property {number} status
+ * @property {OpBody} body
+ */
+/** An op's answer: the store's answer under `ok: true` (nothing beside it where the store answered no result), or a refusal.
+ * @typedef {{ ok: true } | ({ ok: true } & StateAnswer) | ({ ok: true } & { configured: false }) | ({ ok: true } & Configured)
+ *   | BadAppetite | NeedHost} OpBody */
+/** R19: no host named. @typedef {{ ok: false, reason: "NEED_HOST", detail: string }} NeedHost */
+/** @param {string} op @param {URL} url @param {GovernorStore | (() => GovernorStore)} store @param {GovernorRelay | null} [relay]
+ *  @returns {Promise<OpAnswer | OpRefused | OpSilent | null>} */
 export async function governorOp(op, url, store, relay = null) {
   if (!GOVERNOR_OPS.includes(op)) return null;
   const rel = relayOf(relay);
@@ -401,7 +716,7 @@ export async function governorOp(op, url, store, relay = null) {
     /* D-103: which hosts the governor is holding and why. An empty `{ok:true}` here would read as "the governor is
        holding nothing", which is a claim about what the instance is doing to other people's servers (REC-52). */
     const r = await storeCall(rel, () => st.fetch(`http://x/governorstate${host ? `?host=${encodeURIComponent(host)}` : ""}`));
-    return r.answered ? { status: 200, body: { ok: true, ...r.result } } : unanswered(r);
+    return "answered" in r && r.answered ? { status: 200, body: { ok: true, ...r.result } } : unanswered(r);
   }
   /* D-103: set a host's appetite. A host is required so a fat-fingered global change is impossible. */
   if (!host)
@@ -415,9 +730,9 @@ export async function governorOp(op, url, store, relay = null) {
   const r = await storeCall(rel, () => st.fetch("http://x/governorconfig", {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ host, appetite_per_min: appetite }) }));
-  if (!r.answered) return unanswered(r);
+  if (!("answered" in r && r.answered)) return unanswered(r);
   /* R12 inside the store's answer (`ok: true` carrying the governor's own `BAD_APPETITE`): an answer, relayed at 400. */
-  if (r.result && r.result.ok === false) return { status: 400, body: r.result };
+  if (r.result && "ok" in r.result && r.result.ok === false) return { status: 400, body: r.result };
   return { status: 200, body: { ok: true, ...r.result } };
 }
 
@@ -426,8 +741,17 @@ export async function governorOp(op, url, store, relay = null) {
  *  `storeRefusal` and `storeSilent`. Answers the reply: the store's own refusal through `storeRefusal`, a store that
  *  gave no answer through `storeSilent(op, correlation)` (never an empty `{ok: true}`), else `governorOp`'s body at its
  *  status. `null` for any other op. */
+/** What the control plane hands every arm (R27).
+ * @typedef {Object} GovernorPlane
+ * @property {(body: OpBody, status: number) => Reply} json
+ * @property {(reply: Promise<JsonReply>) => Promise<StoreRead | null>} doAnswer
+ * @property {(read: StoreRead) => Reply} storeRefusal
+ * @property {(op: string, correlation: string | undefined) => Reply} storeSilent
+ */
+/** @param {string} op @param {URL} url @param {GovernorStore | (() => GovernorStore)} store @param {GovernorPlane} plane
+ *  @returns {Promise<Reply | null>} */
 export async function governorOpResponse(op, url, store, { json, doAnswer, storeRefusal, storeSilent }) {
   const g = await governorOp(op, url, store, { doAnswer, storeRefusal });
   if (!g) return null;
-  return g.refused ? g.response : g.silent ? storeSilent(op, g.correlation) : json(g.body, g.status);
+  return "refused" in g ? g.response : "silent" in g ? storeSilent(op, "correlation" in g ? g.correlation : undefined) : json(g.body, g.status);
 }

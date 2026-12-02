@@ -7,6 +7,7 @@
  * `receipt_keys` and `signed_receipts` are `attestation`'s (its R10), each created and written by that module alone
  * under the same name (N512), so a deployed instance keeps their rows. */
 
+/** @type {string} */
 export const PROVENANCE_SCHEMA = `
 -- The register: the trust root. capture_sha is the only thing that proves bytes.
 CREATE TABLE IF NOT EXISTS register (
@@ -160,6 +161,7 @@ CREATE TABLE IF NOT EXISTS authority_decisions (
    receipt's `uploads` (R63): NULL on every receipt written before the upload route existed, none of which is one.
    The register's `last_registered` (R1, R48; T48): a row written before it existed keeps the `registered` it holds
    and takes that as its `last_registered` (`backfillLastRegistered`), the one instant the row knows it was written. */
+/** @type {[string, string, string][]} each `[table, column, SQL declaration]` */
 export const REGISTER_ADDITIVE = [
   ["register", "authored", "INTEGER NOT NULL DEFAULT 0"],
   ["register", "author", "TEXT"],
@@ -176,8 +178,21 @@ export const REGISTER_ADDITIVE = [
    already merged them. It was derived then (re-derivable from the captures and the provenance documents, holding
    nothing a member wrote), so a table without the column is dropped and rebuilt rather than altered. Only such a
    table, written before `via` existed, is ever dropped; an upload's statements (R63) live only in tables that have it. */
+/**
+ * @typedef {Object} Sql the store's SQL door, `ctx.storage.sql`
+ * @property {(query: string, ...bindings: unknown[]) => Iterable<unknown, undefined, undefined>} exec runs one statement, answering its rows, each as the store holds it
+ */
+/**
+ * @typedef {Object} TableInfoRow a row `PRAGMA table_info` answers on this module's store; the code reads only its name
+ * @property {string} name the column's name
+ */
+/**
+ * @param {Sql} sql
+ * @returns {void}
+ */
 export function migrateProvenance(sql) {
-  const cols = (t) => [...sql.exec(`PRAGMA table_info(${t})`)].map((r) => r.name);
+  /** @param {string} t @returns {string[]} */
+  const cols = (t) => /** @type {TableInfoRow[]} */ ([...sql.exec(`PRAGMA table_info(${t})`)]).map((r) => r.name);
   const cl = cols("captured_locators");
   if (cl.length && !cl.includes("via")) sql.exec(`DROP TABLE captured_locators`);
   for (const [t, c, decl] of REGISTER_ADDITIVE) {
@@ -193,6 +208,7 @@ export function migrateProvenance(sql) {
 /* R1 (T48; N1009, K3065): a register row written before `last_registered` existed takes its `registered` as its
    `last_registered`; nothing else about it moves. Idempotent: only a row with none is touched, and every write since
    the column existed states one. */
+/** @param {Sql} sql @returns {void} */
 function backfillLastRegistered(sql) {
   sql.exec(`UPDATE register SET last_registered = registered WHERE last_registered IS NULL`);
 }
@@ -204,6 +220,7 @@ function backfillLastRegistered(sql) {
    to invent one. Idempotent: a row already spelled whole-second (its value is its own whole-second spelling) is not
    touched. No LIKE or GLOB pattern: workerd refuses one longer than 50 bytes, and this runs at every boot. */
 const WHOLE_SECOND = "strftime('%Y-%m-%dT%H:%M:%SZ', ?)";
+/** @param {Sql} sql @returns {void} */
 function respellReceiptInstants(sql) {
   for (const col of ["first_retrieved", "last_retrieved"]) {
     const spelled = WHOLE_SECOND.replace("?", col);
