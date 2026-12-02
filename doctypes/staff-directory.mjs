@@ -75,6 +75,118 @@ import { CONFIDENCE, CONTRACT, entity, diffEntities, alsoSatisfies } from "../do
 import { flatCount, firstLines, counted, spend } from "./windows.mjs";
 import { event, worstSignificance, isMeaningful, bySeverity } from "../site-profiles/index.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
+/** @import { Doctype, Entity } from "./index.mjs" */
+
+/**
+ * What the directory's `detect` answers: whether the text is a staff directory, how sure, and the signals that fired.
+ * @typedef {Object} DirectoryDetection
+ * @property {boolean} match
+ * @property {string} confidence one of docprofile's `CONFIDENCE` values
+ * @property {string[]} [signals]
+ */
+/**
+ * The facts of one directory entry (the entity keyed by its address).
+ * @typedef {Object} DirectoryFacts
+ * @property {string} address the address, case-folded
+ * @property {boolean} organisation whether it is at the document's commonest domain
+ * @property {string} line the line it stands on, white space collapsed (cut to `LINE_MAX` around the address when longer)
+ * @property {string | null} phone the distinct phone numbers on that line, comma-joined
+ * @property {true} [line_cut]
+ * @property {number} [line_length] the line's full length, when it was cut
+ */
+/**
+ * What the directory's `parse` reads: one entity per distinct address, the organisation's domain, and the document's
+ * facts; with `DirectoryEntriesCut`'s members when the bound on addresses was reached.
+ * @typedef {Object} DirectoryReadingOwn
+ * @property {Entity<DirectoryFacts>[]} entities
+ * @property {string | null} domain
+ * @property {number} entries how many distinct addresses are at `domain`
+ * @property {string | null} title
+ * @property {string | null} title_why
+ * @property {string[]} also_satisfies
+ * @property {string | null} at
+ */
+/**
+ * What a directory's reading says when the bound on addresses (`ENTRIES_MAX`) was reached: that it was, the bound, how far
+ * the text was read, its length, and why; nothing when it was not.
+ * @typedef {Object} DirectoryEntriesCut
+ * @property {true} [entries_cut]
+ * @property {number} [entries_limit]
+ * @property {number} [read_to]
+ * @property {number} [chars]
+ * @property {string} [entries_why]
+ */
+/** @typedef {DirectoryReadingOwn & DirectoryEntriesCut} DirectoryReading */
+/**
+ * One distinct address `sdAddresses` read: the address and its domain, case-folded, and its raw offset.
+ * @typedef {Object} DirectoryAddress
+ * @property {string} address
+ * @property {string} domain
+ * @property {number} offset
+ */
+/**
+ * One match an `@` makes (`sdEmailAt`).
+ * @typedef {Object} DirectoryEmailHit
+ * @property {number} start
+ * @property {number} end
+ * @property {string} address
+ * @property {string} domain
+ */
+/**
+ * The addresses in a document (`sdAddresses`).
+ * @typedef {Object} DirectoryAddresses
+ * @property {DirectoryAddress[]} all
+ * @property {string | null} domain the commonest domain
+ * @property {number} atDomain
+ * @property {number} read how far the text was read
+ * @property {boolean} cut
+ */
+/**
+ * One fact of an entry that moved between two readings (docprofile's `diffEntities`).
+ * @typedef {Object} DirectoryMove
+ * @property {string} fact
+ * @property {string | number | boolean | null | undefined} was
+ * @property {string | number | boolean | null | undefined} now
+ */
+/**
+ * An entry whose facts moved between two readings (docprofile's `diffEntities`).
+ * @typedef {Object} DirectoryAltered
+ * @property {Entity<DirectoryFacts>} entity
+ * @property {Entity<DirectoryFacts>} was
+ * @property {DirectoryMove[]} moved
+ */
+/**
+ * What docprofile's `diffEntities` answers over two directory readings.
+ * @typedef {Object} DirectoryDiff
+ * @property {Entity<DirectoryFacts>[]} gone
+ * @property {Entity<DirectoryFacts>[]} appeared
+ * @property {DirectoryAltered[]} altered
+ */
+/**
+ * An event of the catalogue (site-profiles' `event`) as the directory emits it.
+ * @typedef {Object} DirectoryEvent
+ * @property {string} type
+ * @property {string} significance
+ * @property {string} why
+ * @property {string} [key]
+ * @property {string} [label]
+ * @property {DirectoryMove[]} [moved]
+ */
+/**
+ * The entries verified unchanged between two readings (R16).
+ * @typedef {Object} DirectoryConfirmed
+ * @property {number} entries
+ * @property {number} intact
+ */
+/**
+ * What the directory's `assess` answers.
+ * @typedef {Object} DirectoryAssessment
+ * @property {boolean | null} meaningful
+ * @property {string | null} significance
+ * @property {DirectoryEvent[]} events
+ * @property {DirectoryConfirmed | null} confirmed
+ * @property {string} why
+ */
 
 /* The smallest number of distinct addresses at one domain that makes contact points the
    BODY of a document rather than a signature block. A staff report names one contact;
@@ -118,27 +230,29 @@ export const LINE_MAX = 600;
 
 /** The match the `@` at `p` makes in `raw`, no earlier than `from`: `{start, end, address, domain}` or null. The start is
  *  the first place in the run of address characters before the `@` that a pattern would start (a letter or digit, after a
- *  word boundary). */
+ *  word boundary).
+ *  @param {string} raw @param {number} p @param {number} from @returns {DirectoryEmailHit | null} */
 function sdEmailAt(raw, p, from) {
   let r0 = p;
-  while (r0 > from && SD_LOCAL.test(raw[r0 - 1])) r0--;
+  while (r0 > from && SD_LOCAL.test(raw.charAt(r0 - 1))) r0--;
   let s = r0;
   for (; s < p; s++) {
-    if (!SD_ALNUM.test(raw[s])) continue;
-    if (s === 0 || !SD_WORD.test(raw[s - 1])) break;
+    if (!SD_ALNUM.test(raw.charAt(s))) continue;
+    if (s === 0 || !SD_WORD.test(raw.charAt(s - 1))) break;
   }
   if (s >= p) return null;
   SD_EMAIL_AT.lastIndex = s;
   const m = SD_EMAIL_AT.exec(raw);
   if (!m) return null;
-  return { start: s, end: s + m[0].length, address: m[0], domain: m[1] };
+  return { start: s, end: s + m[0].length, address: m[0], domain: String(m[1]) };
 }
 
 /** The addresses in a document, by domain. Distinct, case-folded. Read in work linear in the text, as far as the
- *  `ENTRIES_MAX`th distinct address; `read` is how far (the text's end when it is all). */
+ *  `ENTRIES_MAX`th distinct address; `read` is how far (the text's end when it is all).
+ *  @param {string} raw @returns {DirectoryAddresses} */
 function sdAddresses(raw) {
   spend(raw.length);
-  const all = new Map();
+  const all = new Map(/** @type {Array<[string, DirectoryAddress]>} */ ([]));
   let read = raw.length, cut = false;
   for (let from = 0, p = raw.indexOf("@"); p >= 0; p = raw.indexOf("@", from)) {
     const m = sdEmailAt(raw, p, from);
@@ -149,27 +263,41 @@ function sdAddresses(raw) {
     if (all.size >= ENTRIES_MAX) { read = m.start; cut = true; break; }
     all.set(a, { address: a, domain: m.domain.toLowerCase().replace(/\.+$/, ""), offset: m.start });
   }
-  const byDomain = new Map();
+  const byDomain = new Map(/** @type {Array<[string, number]>} */ ([]));
   for (const x of all.values()) byDomain.set(x.domain, (byDomain.get(x.domain) || 0) + 1);
-  let domain = null, atDomain = 0;
+  /** @type {string | null} */
+  let domain = null;
+  let atDomain = 0;
   for (const [d, n] of byDomain) if (n > atDomain) { domain = d; atDomain = n; }
   return { all: [...all.values()], domain, atDomain, read, cut };
 }
 
 /** The title line, if the document names itself as this kind in its first lines. A
-    title, not a mention: only the first five non-empty lines are read. */
+    title, not a mention: only the first five non-empty lines are read.
+    @param {string} raw @returns {string | null} */
 function sdTitleLine(raw) {
   return firstLines(raw, 5).find((l) => SD_SELF_NAMING.test(l)) || null;
 }
 
-/** The entries verified unchanged, or null when none was (R16). */
+/** The members a reading carries when the bound on addresses stopped it (`cut`), having read to `read` of a text of
+ *  `chars` characters; none when it did not.
+ *  @param {boolean} cut @param {number} read @param {number} chars @returns {DirectoryEntriesCut} */
+function sdEntriesCut(cut, read, chars) {
+  if (!cut) return {};
+  return { entries_cut: true, entries_limit: ENTRIES_MAX, read_to: read, chars,
+           entries_why: localize("doctypes.staff-directory.entries_cut", "this document lists more than {limit} distinct addresses: the first {limit} were read, up to character {read} of {total}, and the rest of it was not", { limit: String(ENTRIES_MAX), read: String(read), total: String(chars) }) };
+}
+
+/** The entries verified unchanged, or null when none was (R16).
+ *  @param {DirectoryReading} a @param {DirectoryReading} b @returns {DirectoryConfirmed | null} */
 function sdConfirmed(a, b) {
   const intact = (a.entities || []).filter((e) =>
     (b.entities || []).some((x) => x.key === e.key && JSON.stringify(x.facts) === JSON.stringify(e.facts))).length;
   return intact ? { entries: (b.entities || []).length, intact } : null;
 }
 
-export default counted({
+/** @type {Doctype<DirectoryDetection, DirectoryReading, DirectoryAssessment>} */
+const TYPE = {
   key: "staff_directory",
   label: "a staff directory",
   version: 1,
@@ -185,6 +313,7 @@ export default counted({
     if (atDomain < DIRECTORY_FLOOR || atDomain / all.length < ONE_ORGANISATION)
       return { match: false, confidence: CONFIDENCE.NONE };
     const vars = { count: String(atDomain), domain: String(domain), percent: String(Math.round((atDomain / all.length) * 100)), total: String(all.length) };
+    /** @type {string[]} */
     const signals = [cut
       ? localize("doctypes.staff-directory.addresses_cut", "{count} of the first {total} distinct contact addresses are at one organisation's domain ({domain}), {percent}%; the document lists more, and the rest was not read", vars)
       : localize("doctypes.staff-directory.addresses", "{count} distinct contact address(es) at one organisation's domain ({domain}), {percent}% of the {total} in the document", vars)];
@@ -196,7 +325,7 @@ export default counted({
     if (flatCount(seen, SD_DATE, Math.ceil(floor)) >= floor) return { match: false, confidence: CONFIDENCE.NONE };
     /* R40: one pass, the distinct numbers kept no further than the bound on addresses. */
     spend(seen.length);
-    const phoneSet = new Set();
+    const phoneSet = new Set(/** @type {string[]} */ ([]));
     let morePhones = false;
     for (const p of seen.matchAll(SD_PHONE)) {
       if (phoneSet.size >= ENTRIES_MAX) { morePhones = true; break; }
@@ -227,6 +356,7 @@ export default counted({
     const raw = String(ctx.text || "");
     const locate = typeof ctx.locate === "function" ? ctx.locate : () => null;
     const { all, domain, atDomain, read, cut } = sdAddresses(raw);
+    /** @type {Entity<DirectoryFacts>[]} */
     const entities = [];
     /* The line an address stands on, found once for all the addresses on it (they come in the order of the text). */
     let lineAt = -1, lineEnd = -1;
@@ -252,8 +382,7 @@ export default counted({
       entities,
       domain,
       entries: atDomain,
-      ...(cut ? { entries_cut: true, entries_limit: ENTRIES_MAX, read_to: read, chars: raw.length,
-                  entries_why: localize("doctypes.staff-directory.entries_cut", "this document lists more than {limit} distinct addresses: the first {limit} were read, up to character {read} of {total}, and the rest of it was not", { limit: String(ENTRIES_MAX), read: String(read), total: String(raw.length) }) } : {}),
+      ...sdEntriesCut(cut, read, raw.length),
       title,
       title_why: title ? null : localize("doctypes.staff-directory.no_title", "no line among the first five names this document as a directory, staff list, roster or contacts"),
       also_satisfies: alsoSatisfies(ctx, "staff_directory"),
@@ -271,7 +400,9 @@ export default counted({
     if (!(a.entities || []).length || !(b.entities || []).length)
       return { meaningful: null, significance: null, events: [], confirmed: null,
                why: localize("doctypes.staff-directory.unread", "no entry could be read from this directory this time, so nothing is claimed about it either way") };
+    /** @type {DirectoryDiff} */
     const d = diffEntities(a.entities || [], b.entities || []);
+    /** @type {DirectoryEvent[]} */
     const events = [];
     for (const e of d.gone)
       events.push(event("item_pulled", { key: e.key, label: e.label, why: localize("doctypes.staff-directory.pulled", "this address is no longer listed in the directory") }));
@@ -288,4 +419,5 @@ export default counted({
                          : localize("doctypes.staff-directory.unchanged", "the directory lists the same addresses, each saying what it said"),
     };
   },
-});
+};
+export default counted(TYPE);

@@ -5,6 +5,9 @@ import { handle } from '../src/handler.mjs';
 import { PROVIDERS, providerById } from '../src/providers/catalogue.mjs';
 import { validateDescriptor } from '../src/providers/descriptor.mjs';
 import { depsWith } from './helpers.mjs';
+/** @import { Descriptor } from '../src/providers/descriptor.mjs' */
+
+/** @typedef {{ offered: Descriptor[] }} ProvidersAnswer GET /providers, as far as this test reads it (this module's own answer) */
 
 // The tools that run on the organization's own server or service, by the recipient their descriptor names in English
 // ("the organization's own …", or a vendor with "(the organization's own …)").
@@ -33,7 +36,7 @@ test('R33 control: a descriptor whose handling lacks on_own, or holds it as anyt
 });
 
 test('R33 GET /providers serves on_own, a boolean, for each offered descriptor', async () => {
-  const a = await (await handle(new Request('https://file-scanner/providers'), depsWith())).json();
+  const a = /** @type {ProvidersAnswer} this module's own answer */ (await (await handle(new Request('https://file-scanner/providers'), depsWith())).json());
   assert.equal(a.offered.length, PROVIDERS.length);
   for (const d of a.offered) assert.equal(d.handling.on_own, OWN.includes(d.provider_id), d.provider_id);
 });

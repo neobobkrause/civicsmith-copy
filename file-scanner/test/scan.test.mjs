@@ -9,9 +9,19 @@ import { parseScan } from '../container/scanner.mjs';
 import { makeZip } from '../../bio-plane/test/make-zip.mjs';
 import { onePage } from '../../pdf-worker/test/make-pdf.mjs';
 import { memoryBucket, putCapture, putDerived, mirrorTestSet, scannerImage, depsWith, post, enc, EICAR, NOW, toolsPresent } from './helpers.mjs';
+/** @import { Deps, RequestBody, Answer } from '../src/store.mjs' */
+/** @import { VerdictBase } from '../src/clamav.mjs' */
+
+/** @typedef {VerdictBase & { result: string, reason?: string, detail?: string }} ScanVerdict one target's verdict, as these tests read it: `reason` where it was not scanned, `detail` where ClamAV could not say */
+/** @typedef {{ ok: boolean, code?: string, verdicts: ScanVerdict[] }} ScanReply the member's answer to `POST /scan`, as these tests read it: its verdicts, or its refusal's code */
 
 const skip = !toolsPresent && 'clamscan and sigtool are not installed';
-const call = async (deps, body) => { const r = await handle(post('/scan', body), deps); return { status: r.status, body: await r.json() }; };
+/** @param {Deps} deps @param {RequestBody} body @returns {Promise<{ status: number, body: ScanReply }>} */
+const call = async (deps, body) => {
+  /** @type {Answer} */
+  const r = await handle(post('/scan', body), deps);
+  return { status: r.status, body: /** @type {ScanReply} the member's own answer */ (await r.json()) };
+};
 const docm = () => makeZip([{ name: '[Content_Types].xml', data: '<Types/>' }, { name: 'word/document.xml', data: '<w:document/>' },
   { name: 'word/vbaProject.bin', data: 'Sub AutoOpen()\r\nEnd Sub\r\n' }]);
 const cleanPdf = () => onePage({ ops: 'BT /F1 12 Tf 72 720 Td (A clean corpus page) Tj ET', res: '/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>' });
@@ -22,15 +32,16 @@ async function scanning(bucket = memoryBucket()) {
 }
 
 test('R1 the request checks come before any read: store, batch size, bucket', async () => {
-  const deps = depsWith();
+  const bucket = memoryBucket();
+  const deps = depsWith({ bucket });
   const t = { capture_sha: 'a'.repeat(64), parts: null };
   assert.deepEqual((await call(deps, { store: 'elsewhere', targets: [t] })), { status: 400, body: { ok: false, code: 'NAMESPACE_UNKNOWN' } });
   assert.deepEqual((await call(deps, { targets: [t] })).body.code, 'NAMESPACE_UNKNOWN');
-  for (const targets of [[], 'x', null, Array(SCAN_BATCH_MAX + 1).fill(t)]) {
+  for (const targets of [[], 'x', null, Array.from({ length: SCAN_BATCH_MAX + 1 }, () => t)]) {
     assert.deepEqual(await call(deps, { store: 'bio', targets }), { status: 400, body: { ok: false, code: 'BAD_BATCH' } });
   }
   assert.deepEqual(await call(depsWith({ bucket: null }), { store: 'scratch', targets: [t] }), { status: 503, body: { ok: false, code: 'R2_NOT_CONFIGURED' } });
-  assert.deepEqual(deps.bucket.calls, [], 'nothing was read for a refused request');
+  assert.deepEqual(bucket.calls, [], 'nothing was read for a refused request');
 });
 
 test('R1 a malformed target is answered not_scanned BAD_TARGET and the batch goes on', { skip }, async () => {
@@ -41,7 +52,7 @@ test('R1 a malformed target is answered not_scanned BAD_TARGET and the batch goe
     { capture_sha: 'a'.repeat(64), parts: [{ sha256: 'b'.repeat(64), bytes: -1 }] }, 'nope'];
   const { body } = await call(deps, { store: 'bio', targets: [...bad, good] });
   assert.equal(body.ok, true);
-  assert.deepEqual(body.verdicts.slice(0, 4).map((v) => [v.result, v.reason]), Array(4).fill(['not_scanned', 'BAD_TARGET']));
+  assert.deepEqual(body.verdicts.slice(0, 4).map((v) => [v.result, v.reason]), Array.from({ length: 4 }, () => ['not_scanned', 'BAD_TARGET']));
   assert.equal(body.verdicts[4].result, 'clean');
 });
 
@@ -87,7 +98,7 @@ test('R2 a target with area "derived" is read from ${store}/derived/<sha> and ch
   assert.deepEqual(read.filter((k) => !derived.has(k)), [`bio/captures/${asCapture.capture_sha}`], 'a derived target reads only derived/; one without an area only captures/');
   for (const [k, v] of before) assert.deepEqual(bucket.objects.get(k), v, `${k} unchanged`);
   // TOO_LARGE as for a capture, with nothing read
-  bucket.head = async (key) => { bucket.calls.push(['head', key]); return key === `bio/derived/${'e'.repeat(64)}` ? { size: SCAN_MAX_BYTES + 1 } : null; };
+  bucket.head = /** @param {string} key */ async (key) => { bucket.calls.push(['head', key]); return key === `bio/derived/${'e'.repeat(64)}` ? { size: SCAN_MAX_BYTES + 1 } : null; };
   bucket.calls.length = 0;
   const big = await call(deps, { store: 'scratch', targets: [{ capture_sha: 'e'.repeat(64), parts: null, area: 'derived' }] });
   assert.equal(big.body.verdicts[0].reason, 'NOT_FOUND', 'each store reads only its own derived area');
@@ -100,7 +111,7 @@ test('R2 over SCAN_MAX_BYTES is TOO_LARGE with nothing read', { skip }, async ()
   const { bucket, deps } = await scanning();
   mirrorTestSet(bucket);
   const big = { capture_sha: 'e'.repeat(64), parts: null };
-  bucket.head = async (key) => { bucket.calls.push(['head', key]); return key.endsWith('e'.repeat(64)) ? { size: SCAN_MAX_BYTES + 1 } : null; };
+  bucket.head = /** @param {string} key */ async (key) => { bucket.calls.push(['head', key]); return key.endsWith('e'.repeat(64)) ? { size: SCAN_MAX_BYTES + 1 } : null; };
   const declared = { capture_sha: 'f'.repeat(64), parts: [{ sha256: '1'.repeat(64), bytes: SCAN_MAX_BYTES }, { sha256: '2'.repeat(64), bytes: 1 }] };
   const { body } = await call(deps, { store: 'bio', targets: [big, declared] });
   assert.deepEqual(body.verdicts.map((v) => v.reason), ['TOO_LARGE', 'TOO_LARGE']);
@@ -146,7 +157,7 @@ test('R4 only the mirrored set is used: none is SIGNATURES_ABSENT, one past SIGN
   const { bucket, deps, image } = await scanning();
   const t = putCapture(bucket, EICAR);
   let r = await call(deps, { store: 'bio', targets: [t, t] });
-  assert.deepEqual(r.body.verdicts.map((v) => [v.result, v.reason, v.signatures]), Array(2).fill(['not_scanned', 'SIGNATURES_ABSENT', null]));
+  assert.deepEqual(r.body.verdicts.map((v) => [v.result, v.reason, v.signatures]), Array.from({ length: 2 }, () => ['not_scanned', 'SIGNATURES_ABSENT', null]));
   mirrorTestSet(bucket, { published: new Date(NOW - SIGNATURES_MAX_AGE_MS - 1).toISOString(), set: 'rstale' });
   r = await call(deps, { store: 'bio', targets: [t] });
   assert.deepEqual([r.body.verdicts[0].result, r.body.verdicts[0].reason], ['not_scanned', 'SIGNATURES_STALE']);
@@ -166,6 +177,7 @@ test('R14 each request scans a fresh copy, removed when it ends; the same bytes 
   mirrorTestSet(bucket, { set: 'rsame' });
   const dir = process.env.TMPDIR;
   const t = [putCapture(bucket, EICAR), putCapture(bucket, enc('quiet'))];
+  /** @param {ScanReply} b */
   const strip = (b) => b.verdicts.map(({ scanned_at, latency_ms, ...v }) => v);
   const one = strip((await call(deps, { store: 'bio', targets: t })).body);
   const two = strip((await call(deps, { store: 'bio', targets: t })).body);
@@ -179,7 +191,7 @@ test('R17 offline: EICAR found; a clean corpus PDF, a .docm and a ZIP holding EI
   const targets = [EICAR, cleanPdf(), docm(), makeZip([{ name: 'eicar.com', data: EICAR }])].map((b) => putCapture(bucket, b));
   const { body } = await call(deps, { store: 'scratch', targets: targets.map((t) => ({ ...t })) });
   // scratch holds nothing: the same bytes stored under scratch are the test's second store
-  assert.deepEqual(body.verdicts.map((v) => v.reason), Array(4).fill('NOT_FOUND'), 'each store reads only its own captures');
+  assert.deepEqual(body.verdicts.map((v) => v.reason), Array.from({ length: 4 }, () => 'NOT_FOUND'), 'each store reads only its own captures');
   const r = await call(deps, { store: 'bio', targets });
   assert.deepEqual(r.body.verdicts.map((v) => v.result), ['found', 'clean', 'clean', 'found']);
 });

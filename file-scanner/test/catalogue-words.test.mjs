@@ -7,27 +7,43 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+/** @import { Descriptor, ConfigEntry } from '../src/providers/descriptor.mjs' */
+/** @import { RefusedProvider, HeldProvider } from '../src/providers/catalogue.mjs' */
 
+/**
+ * @typedef {Object} Served what pseudo/served.mjs prints: this module's own GET /providers answer and its routes' probe
+ *   sentences, read under the pseudo-locale
+ * @property {{ offered: Descriptor[], held: HeldProvider[], refused: RefusedProvider[] }} providers
+ * @property {string[]} probes
+ */
+/** @typedef {'recipient' | 'region' | 'file_retention' | 'result_retention'} HandlingText a handling field that is one text */
+
+/** @param {string} f @returns {string} */
 const HERE = (f) => fileURLToPath(new URL(f, import.meta.url));
-const served = JSON.parse(execFileSync(process.execPath, ['--no-warnings', '--import', HERE('./pseudo/register.mjs'), HERE('./pseudo/served.mjs')],
-  { encoding: 'utf8', maxBuffer: 1 << 24 }));
+const served = /** @type {Served} this module's own answer, printed by its own test script */ (JSON.parse(execFileSync(process.execPath, ['--no-warnings', '--import', HERE('./pseudo/register.mjs'), HERE('./pseudo/served.mjs')],
+  { encoding: 'utf8', maxBuffer: 1 << 24 })));
 const { offered, held, refused } = served.providers;
 const KEYED = /⟦([A-Za-z0-9_.-]+)⟧/g;
+/** @param {unknown} s @returns {(string | undefined)[]} */
 const idsIn = (s) => [...String(s).matchAll(KEYED)].map((m) => m[1]);
 
 // The vendor, product and recipient names the catalogue holds as data (K4113: vendor and product names stay data), and
 // the exact string R19 allows where a tool states nothing.
+/** @type {ReadonlySet<unknown>} */
 const NAMES = new Set(['Uva Software, LLC', 'Scanii', 'Amazon Web Services', 'OPSWAT, Inc.', 'MetaDefender Core', 'Microsoft Corporation',
   'Sophos Ltd', 'SophosLabs Intelix', 'Glasswall Solutions Ltd', 'Glasswall Halo', 'Joe Security LLC', 'VMRay GmbH', 'VMRay Analyzer (cloud)',
   'CrowdStrike, Inc.', 'WildFire (standalone API)', 'Cloudflare, Inc.', 'Cloudflare URL intelligence', 'Google LLC', 'Splunk LLC',
   'Elasticsearch B.V.', 'Elastic (_bulk API)']);
 const NOT_STATED = 'not stated';
 
-/** Every text of a descriptor a member may read, as [path, text]. */
+/** Every text of a descriptor a member may read, as [path, text]. @param {Descriptor} d @returns {[string, unknown][]} */
 function memberTexts(d) {
+  /** @type {[string, unknown][]} */
   const out = [['vendor', d.vendor], ['product', d.product], ['licence_note', d.licence_note]];
   for (const c of d.config) out.push([`config.${c.name}.label`, c.label]);
-  for (const k of ['recipient', 'region', 'file_retention', 'result_retention']) out.push([`handling.${k}`, d.handling[k]]);
+  /** @type {readonly HandlingText[]} */
+  const handlingTexts = ['recipient', 'region', 'file_retention', 'result_retention'];
+  for (const k of handlingTexts) out.push([`handling.${k}`, d.handling[k]]);
   if (Array.isArray(d.handling.sub_processors)) for (const n of d.handling.sub_processors) out.push(['handling.sub_processors', n]);
   else out.push(['handling.sub_processors', d.handling.sub_processors]);
   if (d.mode_required) out.push(['mode_required.description', d.mode_required.description]);
@@ -35,6 +51,7 @@ function memberTexts(d) {
   return out;
 }
 /** The texts that reach a member by no key and are not a name or R19's "not stated": the findings. */
+/** @param {Descriptor} d @returns {string[]} */
 const plain = (d) => memberTexts(d).filter(([, t]) => !idsIn(t).length && !NAMES.has(t) && t !== NOT_STATED).map(([p, t]) => `${d.provider_id} ${p}: ${t}`);
 
 test('R19 R29 R32 (the words rule): every sentence a descriptor serves a member comes through a key; only names and "not stated" stay plain', () => {
@@ -44,8 +61,10 @@ test('R19 R29 R32 (the words rule): every sentence a descriptor serves a member 
 
 test('R19 R29 (the words rule) control: a descriptor with one plain sentence, in each member-facing field, is found', () => {
   const base = offered.find((d) => d.provider_id === 'icap');
+  assert.ok(base);
   assert.deepEqual(plain(base), []);
   const keyed = '⟦x.y⟧';
+  /** @type {Record<string, Descriptor>} */
   const variants = {
     label: { ...base, config: [{ ...base.config[0], label: 'Server address' }, ...base.config.slice(1)] },
     region: { ...base, handling: { ...base.handling, region: 'held at its own site' } },
@@ -59,7 +78,7 @@ test('R19 R29 (the words rule) control: a descriptor with one plain sentence, in
 });
 
 test('R19 R29 R32 (setup-words R13, K4094) every config label the catalogue gives `setup` is keyed, each field by its own id; the hints it holds are in those labels', () => {
-  const labels = offered.flatMap((d) => d.config.map((c) => [`${d.provider_id}.${c.name}`, c.label]));
+  const labels = offered.flatMap((d) => d.config.map(/** @param {ConfigEntry} c @returns {[string, string | null]} */ (c) => [`${d.provider_id}.${c.name}`, c.label]));
   assert.ok(labels.length >= 36, 'the catalogue gives at least the 36 labels the local walk found');
   for (const [where, label] of labels) {
     assert.equal(typeof label, 'string', where);
@@ -75,6 +94,7 @@ test('R19 R29 R32 (setup-words R13, K4094) every config label the catalogue give
 });
 
 test('R19 R20 R29 (K4094) a tool drawn as a legend has a display name, never its slug: every offered descriptor names a vendor and a product, each other than its provider_id', () => {
+  /** @type {Set<string>} */
   const names = new Set();
   for (const d of offered) {
     for (const part of [d.vendor, d.product]) {
@@ -101,7 +121,9 @@ test('R19 R29 (K4113) the generic templates\' "stated by the administrator" is r
     const d = offered.find((x) => x.provider_id === id);
     assert.equal(d.template, true, id);
     assert.equal(idsIn(d.vendor).length, 1, `${id} vendor`);
-    for (const k of ['recipient', 'region', 'result_retention']) assert.equal(idsIn(d.handling[k]).length, 1, `${id} ${k}`);
+    /** @type {readonly HandlingText[]} */
+    const keyed = ['recipient', 'region', 'result_retention'];
+    for (const k of keyed) assert.equal(idsIn(d.handling[k]).length, 1, `${id} ${k}`);
     assert.equal(idsIn(d.product).length, 1, `${id} product`);
   }
   const icap = offered.find((x) => x.provider_id === 'icap');

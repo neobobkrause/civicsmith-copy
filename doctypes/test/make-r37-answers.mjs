@@ -4,9 +4,10 @@
  * The file is the record the bounded types must reproduce; it is not regenerated afterwards. */
 import fs from "node:fs";
 import { fixtureReadings, answerOf } from "./r37-readings.mjs";
+/** @import { ReadingAnswer } from "./r37-readings.mjs" */
 
 const out = { note: "each type's detect, and the registry's verdict with the winner's parse, as digests, before R37 (doctypes R37)",
-              taken_at: "2026-10-22", readings: {} };
+              taken_at: "2026-10-22", readings: /** @type {{[id: string]: ReadingAnswer}} */ ({}) };
 for (const r of fixtureReadings()) out.readings[r.id] = answerOf(r);
 fs.writeFileSync(new URL("./fixtures/r37-answers.json", import.meta.url), JSON.stringify(out, null, 1) + "\n");
 console.log(`${Object.keys(out.readings).length} readings`);

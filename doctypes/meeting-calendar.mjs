@@ -33,6 +33,118 @@ import { event, worstSignificance, isMeaningful, bySeverity, unescapeHtml } from
 import { evaluateRule, localDay, reasonText } from "../bio-plane/src/civil-time/index.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
 import { counted, spend } from "./windows.mjs";
+/** @import { Doctype, DoctypeCtx, Entity } from "./index.mjs" */
+
+/**
+ * What the calendar's `detect` answers: whether the text is a meeting calendar, how sure, and the signals seen (the
+ * signals are absent on no match).
+ * @typedef {Object} CalendarDetection
+ * @property {boolean} match
+ * @property {string} confidence
+ * @property {string[]} [signals]
+ */
+/**
+ * The facts of one meeting on a calendar: the body holding it, its day (`YYYY-MM-DD`, or null when the row names
+ * none), its status (`scheduled`, `cancelled` or `rescheduled`) and the ids of its agenda and minutes, or null.
+ * @typedef {Object} CalendarFacts
+ * @property {string} body
+ * @property {string | null} date
+ * @property {string} status
+ * @property {string | null} agenda
+ * @property {string | null} minutes
+ */
+/**
+ * The range of dates a calendar shows: the range control's own value (or null), whether the range moves with now,
+ * and the first and last dates on the page as UTC milliseconds (null with no dates, NaN when a date is not a number).
+ * @typedef {Object} CalendarWindow
+ * @property {string | null} named
+ * @property {boolean} relative
+ * @property {number | null} from
+ * @property {number | null} to
+ */
+/**
+ * What the calendar's `parse` reads: one entity per meeting, the window shown, and the capture's time.
+ * @typedef {Object} CalendarReading
+ * @property {Entity<CalendarFacts>[]} entities
+ * @property {CalendarWindow} window
+ * @property {string | null} at
+ */
+/**
+ * One event the calendar's `assess` reports (site-profiles' `event`): its catalogue type and significance, the
+ * meeting's key and label, what a fact was and is now, a published document's id, and why.
+ * @typedef {Object} CalendarEvent
+ * @property {string} type
+ * @property {string} significance
+ * @property {string} key
+ * @property {string} [label]
+ * @property {string | null} [was]
+ * @property {string | null} [now]
+ * @property {string} [document]
+ * @property {string} why
+ */
+/**
+ * What was verified unchanged on a calendar: the meetings listed, how many are intact, the named range, and how
+ * many scrolled out of it.
+ * @typedef {Object} CalendarConfirmed
+ * @property {number} entries
+ * @property {number} intact
+ * @property {string | null} window
+ * @property {number} scrolled_out
+ */
+/**
+ * What the calendar's `assess` of two readings answers (null `meaningful` and `significance` when a reading found
+ * no meetings).
+ * @typedef {Object} CalendarAssessment
+ * @property {boolean | null} meaningful
+ * @property {string | null} significance
+ * @property {CalendarEvent[]} events
+ * @property {CalendarConfirmed | null} confirmed
+ * @property {string} why
+ */
+/**
+ * A referential connection the calendar implies (docprofile's `referential`): a document is a meeting's agenda or
+ * minutes, or a meeting is held by a body.
+ * @typedef {Object} CalendarReferential
+ * @property {string} connection
+ * @property {string} from
+ * @property {string} to
+ * @property {string} relation
+ * @property {string} why
+ */
+/**
+ * A temporal connection the calendar implies (docprofile's `temporal`): `to` is null for a document expected and not
+ * yet there; `at` is the meeting's day and `expected_by` the day it is due by, or null when not known.
+ * @typedef {Object} CalendarTemporal
+ * @property {string} connection
+ * @property {string} from
+ * @property {string | null} to
+ * @property {string} relation
+ * @property {string | null} at
+ * @property {string | null} expected_by
+ * @property {string} why
+ */
+/**
+ * A connection the calendar implies.
+ * @typedef {CalendarReferential | CalendarTemporal} CalendarConnection
+ */
+/**
+ * The calendar's `connections` of two readings, with the reading context.
+ * @typedef {(a: CalendarReading, b: CalendarReading, ctx: DoctypeCtx) => CalendarConnection[]} CalendarConnections
+ */
+/**
+ * The meeting-calendar type: a `Doctype` with its `connections`.
+ * @typedef {Doctype<CalendarDetection, CalendarReading, CalendarAssessment> & {connections: CalendarConnections}} CalendarType
+ */
+/**
+ * When minutes are due (`due`, a `YYYY-MM-DD`, with the unit, amount and zone it was counted in), or a null `due`
+ * and why.
+ * @typedef {Object} MinutesDue
+ * @property {string | null} due
+ * @property {string} [unit]
+ * @property {number} [amount]
+ * @property {string} [zone]
+ * @property {string} [why]
+ */
 
 /* How long after a meeting minutes stop being merely late is the JURISDICTION'S
    practice, not this reader's: it is the view's `practice.minutes_due_days`, with the
@@ -45,7 +157,10 @@ import { counted, spend } from "./windows.mjs";
  *  weekend and closures, else calendar days) by civil-time, the one engine for counting days,
  *  from the meeting's day in the profile's time zone.
  *  `{due, unit}`, or `{due: null, why}` when no profile states the practice or the count
- *  cannot be made (no weekend stated, a year the closures do not cover), never a guess. */
+ *  cannot be made (no weekend stated, a year the closures do not cover), never a guess.
+ *  @param {DoctypeCtx} ctx
+ *  @param {string | null} day
+ *  @returns {MinutesDue} */
 function minutesDue(ctx, day) {
   const view = readerView(ctx);
   /* The period and its unit through docprofile's shared reader (as docprofile's own seed
@@ -62,7 +177,12 @@ function minutesDue(ctx, day) {
                  basis: p.basis || null, starts: "act", ...(closures ? { closures } : {}) };
   let r;
   try { r = evaluateRule({ rule, anchor: { value: day, precision: "day", zone }, view }); }
-  catch (e) { return { due: null, why: localize("doctypes.meeting-calendar.period_uncounted", "the period could not be counted: {reason}", { reason: String((e && e.message) || e) }) }; }
+  catch (e) {
+    /** @type {unknown} */
+    let message;
+    if (e !== null && (typeof e === "object" || typeof e === "function") && "message" in e) message = e.message;
+    return { due: null, why: localize("doctypes.meeting-calendar.period_uncounted", "the period could not be counted: {reason}", { reason: String(message || e) }) };
+  }
   const unit = count === "business" ? "business days" : "days";
   if (!r || r.refused || r.undetermined || !r.due)
     return { due: null, unit, why: localize("doctypes.meeting-calendar.period_not_counted_here", "the jurisdiction's {amount} {unit} could not be counted from this meeting: {reason}", { amount: String(p.value), unit, reason: r && r.why ? reasonText(r.why) : "no due day" }) };
@@ -73,7 +193,9 @@ function minutesDue(ctx, day) {
 
 /** What lies inside the page's `<main>` element, from the end of its opening tag to its last `</main>`, or the whole text
  *  when it holds none. Only the first opening tag can be the one: a `</main>` after a later one is after this one too.
- *  (R40: found without trying every `<main` against the rest of the text.) */
+ *  (R40: found without trying every `<main` against the rest of the text.)
+ *  @param {string} raw
+ *  @returns {string} */
 function insideMain(raw) {
   const open = /<main\b/i.exec(raw);
   if (!open) return raw;
@@ -82,12 +204,16 @@ function insideMain(raw) {
   const close = /<\/main>/gi;
   close.lastIndex = gt + 1;
   let last = -1;
-  for (let c; (c = close.exec(raw)) !== null;) last = c.index;
+  /** @type {RegExpExecArray | null} */
+  let c;
+  while ((c = close.exec(raw)) !== null) last = c.index;
   return last < 0 ? raw : raw.slice(gt + 1, last);
 }
 
 /** The table rows of the text, `<tr ...>` to the next `</tr>`, one at a time (R40: no list of all of them, and no tag
- *  that never closes tried against the rest of the text). */
+ *  that never closes tried against the rest of the text).
+ *  @param {string} scope
+ *  @returns {Generator<string, void, unknown>} */
 function* rowsOf(scope) {
   const lastGt = scope.lastIndexOf(">");
   if (lastGt < 0) return;
@@ -105,14 +231,25 @@ function* rowsOf(scope) {
   }
 }
 
+/** The first `M/D/YYYY` date in `s` as UTC milliseconds, or null.
+ *  @param {string} s
+ *  @returns {number | null} */
 const parseDate = (s) => {
   const m = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(s || ""));
   if (!m) return null;
-  return Date.UTC(+m[3], +m[1] - 1, +m[2]);
+  return Date.UTC(Number(m[3]), Number(m[1]) - 1, Number(m[2]));
 };
+/** UTC milliseconds as a `YYYY-MM-DD` day, or null.
+ *  @param {number | null} t
+ *  @returns {string | null} */
 const iso = (t) => (t == null ? null : new Date(t).toISOString().slice(0, 10));
 
-export default counted({
+/** The kind of document a Legistar `View.ashx?M=` code names. */
+/** @type {{[code: string]: string}} */
+const DOC_KINDS = { A: "agenda", M: "minutes", AADA: "agenda", MADA: "minutes", IC: "packet" };
+
+/** @type {CalendarType} */
+const TYPE = {
   key: "meeting_calendar",
   label: "a meeting calendar",
   version: 1,
@@ -123,6 +260,7 @@ export default counted({
 
   detect(ctx) {
     const t = String(ctx.text || "");
+    /** @type {string[]} */
     const signals = [];
     spend(t.length * 3);   // the three tests of the text below each read it once at most
     /* The pattern holds no character an entity stands for, so the text unescaped holds it exactly where the text as it
@@ -187,7 +325,11 @@ export default counted({
        `Math.min`, which throws past about 125,000 arguments. A date that is not a number (`99/99/2026`) makes both ends
        not a number, as `Math.min` and `Math.max` made them. */
     spend(scope.length);
-    let first = null, last = null, nan = false;
+    /** @type {number | null} */
+    let first = null;
+    /** @type {number | null} */
+    let last = null;
+    let nan = false;
     for (const d of scope.matchAll(/\b\d{1,2}\/\d{1,2}\/\d{4}\b/g)) {
       const t = parseDate(d[0]);
       if (t == null) continue;
@@ -195,25 +337,31 @@ export default counted({
       if (first === null || t < first) first = t;
       if (last === null || t > last) last = t;
     }
+    /* The group always takes part in a match. */
+    const namedValue = named ? named[1] ?? "" : null;
+    /** @type {CalendarWindow} */
     const window = {
-      named: named ? named[1].trim() : null,
-      relative: named ? /this|next|last|current|upcoming|past|month|year|week/i.test(named[1]) : true,
+      named: namedValue !== null ? namedValue.trim() : null,
+      relative: namedValue !== null ? /this|next|last|current|upcoming|past|month|year|week/i.test(namedValue) : true,
       from: first === null ? null : nan ? NaN : first,
       to: last === null ? null : nan ? NaN : last,
     };
 
+    /** @type {Entity<CalendarFacts>[]} */
     const entities = [];
     for (const row of rowsOf(scope)) {
       const id = /MeetingDetail\.aspx\?ID=(\d+)/i.exec(row);
       if (!id) continue;
       const flat = row.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      /** @type {{[kind: string]: string}} */
       const docs = {};
       for (const d of row.match(/View\.ashx\?M=([A-Za-z]+)&ID=(\d+)[^"'\s]*/gi) || []) {
         const c = /M=([A-Za-z]+)&ID=(\d+)/i.exec(d);
+        if (c === null) continue;   // never: `d` is a match of a pattern that holds this one
         /* The ADA variants are the same document in an accessible form, so they are
            not separate documents and their presence is not a separate event. */
-        const kind = { A: "agenda", M: "minutes", AADA: "agenda", MADA: "minutes", IC: "packet" }[c[1].toUpperCase()];
-        if (kind && !docs[kind]) docs[kind] = c[2];
+        const kind = DOC_KINDS[(c[1] ?? "").toUpperCase()];   // both groups always take part in a match
+        if (kind && !docs[kind]) docs[kind] = c[2] ?? "";
       }
       const when = parseDate(flat);
       /* The body is the text before the date, which is how Legistar lays a row out.
@@ -223,7 +371,7 @@ export default counted({
          status into the title text ("Rules and Legislation Committee - CANCELLED"),
          so leaving it in means a cancellation moves two facts at once and reports a
          spurious rename beside the real event. Caught on the real page. */
-      const body = flat.split(/\d{1,2}\/\d{1,2}\/\d{4}/)[0]
+      const body = (flat.split(/\d{1,2}\/\d{1,2}\/\d{4}/)[0] ?? "")   // a split always has a first piece
         .replace(/^[*\s]+/, "").replace(/[\s-]*\b(?:CANCELL?ED|RESCHEDULED)\b[\s-]*/gi, " ").trim();
       entities.push(entity(id[1], "meeting", flat.slice(0, 160), {
         body, date: iso(when),
@@ -243,8 +391,10 @@ export default counted({
                why: localize("doctypes.meeting-calendar.unread", "the meetings on this calendar could not be read this time, so nothing is claimed about them either way") };
 
     const d = diffEntities(a.entities, b.entities);
+    /** @type {CalendarEvent[]} */
     const events = [];
     const w = b.window;
+    /** @param {string | null} dateIso @returns {boolean | null} */
     const inWindow = (dateIso) => {
       if (!dateIso || w.from == null || w.to == null) return null;
       const t = Date.parse(dateIso + "T00:00:00Z");
@@ -272,26 +422,31 @@ export default counted({
 
     for (const alt of d.altered) {
       const f = new Map(alt.moved.map((m) => [m.fact, m]));
-      if (f.has("status")) {
-        const now = f.get("status").now;
+      /* A moved fact is an object, so `get` finds one exactly where `has` would. */
+      const status = f.get("status");
+      if (status !== undefined) {
+        const now = status.now;
         events.push(event(now === "cancelled" ? "cancelled" : now === "rescheduled" ? "rescheduled" : "status_changed",
-                      { key: alt.entity.key, label: alt.entity.label, was: f.get("status").was, now,
-                        why: localize("doctypes.meeting-calendar.status_changed", "a meeting's status changed from {was} to {now}", { was: String(f.get("status").was), now: String(now) }) }));
+                      { key: alt.entity.key, label: alt.entity.label, was: status.was, now,
+                        why: localize("doctypes.meeting-calendar.status_changed", "a meeting's status changed from {was} to {now}", { was: String(status.was), now: String(now) }) }));
       }
-      if (f.has("date"))
+      const date = f.get("date");
+      if (date !== undefined)
         events.push(event("moved", { key: alt.entity.key, label: alt.entity.label,
-                      was: f.get("date").was, now: f.get("date").now, why: "a meeting's date changed" }));
-      if (f.has("body"))
+                      was: date.was, now: date.now, why: "a meeting's date changed" }));
+      const body = f.get("body");
+      if (body !== undefined)
         events.push(event("renamed", { key: alt.entity.key,
-                      was: f.get("body").was, now: f.get("body").now,
+                      was: body.was, now: body.now,
                       why: localize("doctypes.meeting-calendar.renamed", "the body holding a meeting is named differently") }));
       /* A document APPEARING is the normal course of business and is a routine
          event with a temporal connection attached. A document DISAPPEARING or being
          SWAPPED is not: a published agenda or set of minutes that stops being the
          one it was is the quiet substitution, and it is an event. */
       for (const kind of ["agenda", "minutes"]) {
-        if (!f.has(kind)) continue;
-        const { was, now } = f.get(kind);
+        const moved = f.get(kind);
+        if (moved === undefined) continue;
+        const { was, now } = moved;
         if (!was && now)
           events.push(event(`${kind}_published`, { key: alt.entity.key, label: alt.entity.label,
                         document: now, why: localize("doctypes.meeting-calendar.published", "{kind} were published for a meeting that had none", { kind }) }));
@@ -318,6 +473,7 @@ export default counted({
     const intact = a.entities.filter((e) =>
       b.entities.some((x) => x.key === e.key && JSON.stringify(x.facts) === JSON.stringify(e.facts))).length;
 
+    /** @type {string[]} */
     const parts = [];
     if (events.some((e) => e.significance === "event"))
       parts.push(events.filter((e) => e.significance === "event").length + " needing attention");
@@ -337,6 +493,7 @@ export default counted({
 
   /** What this calendar implies about relationships and about time. */
   connections(a, b, ctx) {
+    /** @type {CalendarConnection[]} */
     const out = [];
     const now = ctx.now ? Date.parse(ctx.now) : Date.now();
     for (const m of b.entities) {
@@ -380,4 +537,5 @@ export default counted({
     }
     return out;
   },
-});
+};
+export default counted(TYPE);

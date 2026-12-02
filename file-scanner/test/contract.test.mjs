@@ -8,12 +8,29 @@ import { PROVIDERS, REFUSED_PROVIDERS, HELD_PROVIDERS, engineFamily, differentEn
 import { depsWith, post, putCapture, memoryBucket, EICAR } from './helpers.mjs';
 import { specs, vendorNet, HANDLING } from './vendors.mjs';
 import { ELASTIC_DEFAULT_INDEX } from '../src/providers/sinks.mjs';
+/** @import { Descriptor } from '../src/providers/descriptor.mjs' */
+/** @import { RefusedProvider, HeldProvider } from '../src/providers/catalogue.mjs' */
+/** @import { RequestBody } from '../src/store.mjs' */
 
+/**
+ * A copy of a descriptor a test changes field by field, to any shape, for R19 to judge.
+ * @typedef {{ [field: string]: unknown, handling: { [field: string]: unknown } }} LooseDescriptor
+ */
+/** @typedef {(d: LooseDescriptor) => void} Change one change to a descriptor's copy */
+/** @typedef {[number, { [field: string]: unknown }]} Reply an answer's status and its JSON body, this module's own */
+/**
+ * GET /providers, as this module answers it (R29).
+ * @typedef {{ ok: boolean, offered: Descriptor[], refused: RefusedProvider[], held: HeldProvider[], transports: Descriptor[] }} ProvidersAnswer
+ */
+
+/** @param {readonly { provider_id: string }[]} l @returns {string[]} */
 const ids = (l) => l.map((d) => d.provider_id);
-const good = () => JSON.parse(JSON.stringify(providerById('scanii')));
+/** @returns {LooseDescriptor} */
+const good = () => /** @type {LooseDescriptor} a copy of this module's own descriptor */ (JSON.parse(JSON.stringify(providerById('scanii'))));
 
 test('R19 validateDescriptor: ok for a whole descriptor; DESCRIPTOR_MALFORMED naming the field; pure, never throws', () => {
   assert.deepEqual(validateDescriptor(good()), { ok: true });
+  /** @type {[Change, string][]} */
   const cases = [
     [(d) => { delete d.vendor; }, 'vendor'], [(d) => { d.kinds = []; }, 'kinds'], [(d) => { d.kinds = ['scan', 'mail']; }, 'kinds'],
     [(d) => { d.transport = 'grpc'; }, 'transport'], [(d) => { d.reach = 'private'; }, 'reach'], [(d) => { d.hosts = ['not a host!']; }, 'hosts'],
@@ -28,7 +45,9 @@ test('R19 validateDescriptor: ok for a whole descriptor; DESCRIPTOR_MALFORMED na
     assert.deepEqual(validateDescriptor(d), { ok: false, code: 'DESCRIPTOR_MALFORMED', field }, field);
   }
   for (const v of [null, undefined, 3, 'x', [], new Proxy({}, { get() { throw new Error('boom'); }, ownKeys() { throw new Error('boom'); } })]) {
-    assert.equal(validateDescriptor(v).code, 'DESCRIPTOR_MALFORMED');
+    const r = validateDescriptor(v);
+    assert.ok(!r.ok);
+    assert.equal(r.code, 'DESCRIPTOR_MALFORMED');
   }
   const frozen = Object.freeze(good());
   validateDescriptor(frozen);
@@ -36,13 +55,15 @@ test('R19 validateDescriptor: ok for a whole descriptor; DESCRIPTOR_MALFORMED na
 });
 
 test('R19 the refusals, in order: shares samples, handling not stated, never_sends incomplete, address would leave, private mode unverifiable', () => {
+  /** @param {Change} f */
   const with_ = (f) => { const d = good(); f(d); return validateDescriptor(d); };
   assert.deepEqual(with_((d) => { d.handling.sample_sharing = 'third_parties'; }), { ok: false, code: 'PROVIDER_SHARES_SAMPLES' });
   assert.deepEqual(with_((d) => { d.handling.sample_sharing = 'public'; d.handling.never_sends = []; }), { ok: false, code: 'PROVIDER_SHARES_SAMPLES' });
   assert.deepEqual(with_((d) => { d.handling.sample_sharing = 'not stated'; }), { ok: false, code: 'HANDLING_NOT_STATED' });
   assert.deepEqual(with_((d) => { d.handling.never_sends = ['file_name', 'member_identity']; }), { ok: false, code: 'NEVER_SENDS_INCOMPLETE' });
   assert.deepEqual(with_((d) => { d.handling.never_sends = 'not stated'; }), { ok: false, code: 'NEVER_SENDS_INCOMPLETE' });
-  const rep = () => JSON.parse(JSON.stringify(providerById('cloudflare-intel')));
+  /** @returns {LooseDescriptor} */
+  const rep = () => /** @type {LooseDescriptor} a copy of this module's own descriptor */ (JSON.parse(JSON.stringify(providerById('cloudflare-intel'))));
   for (const sends of [['url'], ['hostname']]) {
     const d = rep(); d.handling.sends = sends; d.handling.recipient = 'Another Company';
     assert.deepEqual(validateDescriptor(d), { ok: false, code: 'ADDRESS_WOULD_LEAVE' });
@@ -55,6 +76,7 @@ test('R19 the refusals, in order: shares samples, handling not stated, never_sen
 });
 
 test('R20 the catalogue: exactly the offered descriptors by kind, each passing R19 with its source and date; refused and held by name; frozen', () => {
+  /** @param {string} k */
   const byKind = (k) => ids(PROVIDERS.filter((d) => d.kinds.includes(k)));
   assert.deepEqual(byKind('scan'), ['scanii', 'metadefender-cloud', 'metadefender-core', 'icap', 'defender-storage', 'sophos-intelix']);
   assert.deepEqual(byKind('cdr'), ['opswat-deep-cdr', 'glasswall-halo']);
@@ -86,6 +108,7 @@ test('R20 a generic template is completed by the administrator\'s statement and 
   const deps = depsWith({ bucket, fetch: vendorNet().fetch });
   const t = putCapture(bucket, EICAR);
   const base = specs().icap;
+  /** @param {unknown} spec @returns {Promise<unknown>} */
   const go = async (spec) => (await handle(post('/provider/scan', { store: 'bio', target: t, tool: spec }), deps)).json();
   assert.deepEqual(await go({ ...base, config: { ...base.config, engine_family: undefined } }), { ok: false, code: 'CONFIG_MISSING', field: 'engine_family', provider_id: 'icap' });
   for (const engine_family of ['kaspersky', [], ['  ']]) {
@@ -102,6 +125,7 @@ test('R21 the spec\'s checks answer 400 by name and send nothing: unknown, refus
   const deps = depsWith({ bucket, fetch: net.fetch });
   const t = putCapture(bucket, EICAR);
   const s = specs();
+  /** @param {unknown} tool @param {string} [path] @param {RequestBody} [body] @returns {Promise<Reply>} */
   const go = async (tool, path = '/provider/scan', body = { store: 'bio', target: t }) => {
     const r = await handle(post(path, { ...body, tool }), deps); return [r.status, await r.json()];
   };
@@ -124,6 +148,7 @@ test('R21 the spec\'s checks answer 400 by name and send nothing: unknown, refus
 
 test('R17 every REFUSED_PROVIDERS and HELD_PROVIDERS id is refused by name on every route', async () => {
   const deps = depsWith({ fetch: vendorNet().fetch });
+  /** @type {[string, RequestBody][]} */
   const routes = [['/provider/scan', { store: 'bio', target: { capture_sha: 'a'.repeat(64), parts: null } }], ['/provider/sandbox', { store: 'bio', target: { capture_sha: 'a'.repeat(64), parts: null } }],
     ['/provider/cdr', { store: 'bio', target: { capture_sha: 'a'.repeat(64), parts: null } }], ['/provider/reputation', { address: 'https://example.org/' }],
     ['/provider/refresh', {}], ['/provider/forward', { record: { period: { from: '2026-10-07T10:00:00Z', to: '2026-10-07T11:00:00Z' }, counts: {} } }],
@@ -136,7 +161,7 @@ test('R17 every REFUSED_PROVIDERS and HELD_PROVIDERS id is refused by name on ev
 
 test('R29 GET /providers answers the offered descriptors whole, the refused, the held and the generic transports; no credential value', async () => {
   const r = await handle(new Request('https://file-scanner/providers'), depsWith());
-  const b = await r.json();
+  const b = /** @type {ProvidersAnswer} this module's own answer */ (await r.json());
   assert.deepEqual(Object.keys(b), ['ok', 'offered', 'refused', 'held', 'transports']);
   assert.deepEqual(b.offered, JSON.parse(JSON.stringify(PROVIDERS)));
   assert.deepEqual(b.refused, JSON.parse(JSON.stringify(REFUSED_PROVIDERS)));
@@ -155,8 +180,9 @@ test('R19 each descriptor and generic template states config [{name, label, requ
       assert.equal(typeof f.required, 'boolean'); assert.ok(Object.isFrozen(f));
     }
   }
+  /** @param {string} id */
   const named = (id) => providerById(id).config.map((f) => `${f.name}${f.required ? '*' : ''}`);
-  assert.deepEqual(Object.fromEntries(PROVIDERS.map((d) => [d.provider_id, named(d.provider_id)]).filter(([, l]) => l.length)), {
+  assert.deepEqual(Object.fromEntries(PROVIDERS.map(/** @param {Descriptor} d @returns {[string, string[]]} */ (d) => [d.provider_id, named(d.provider_id)]).filter(([, l]) => l.length)), {
     scanii: ['region*'], 'metadefender-core': ['host*'],
     icap: ['host*', 'engine_family*', 'handling*', 'source_urls', 'service', 'tls'],
     'defender-storage': ['tenant_id*', 'storage_account*', 'container*'], 'sophos-intelix': ['region*'],
@@ -167,6 +193,7 @@ test('R19 each descriptor and generic template states config [{name, label, requ
     elastic: ['host*', 'index'], 'syslog-tls': ['host*', 'engine_family*', 'handling*', 'source_urls'],
     'https-webhook': ['host*', 'engine_family*', 'handling*', 'source_urls', 'path'],
   }, 'the settings each adapter reads, by name');
+  /** @type {Change[]} */
   const cases = [(d) => { delete d.config; }, (d) => { d.config = {}; }, (d) => { d.config = [{ name: 'x', label: 'X' }]; },
     (d) => { d.config = [{ name: 'x', label: '', required: true }]; }, (d) => { d.config = [{ name: 'X y', label: 'X', required: true }]; },
     (d) => { d.config = [{ name: 'x', label: 'X', required: 'yes' }]; }, (d) => { d.config = [{ name: 'x', label: 'X', required: true, value: 1 }]; },
@@ -187,10 +214,12 @@ test('R21 the spec\'s config: each required field present, else CONFIG_MISSING n
   const deps = depsWith({ bucket, fetch: net.fetch });
   const t = putCapture(bucket, EICAR);
   const s = specs();
+  /** @param {string} path @param {RequestBody} body @returns {Promise<Reply>} */
   const go = async (path, body) => { const r = await handle(post(path, body), deps); return [r.status, await r.json()]; };
   const RECORD = { period: { from: '2026-10-07T10:00:00Z', to: '2026-10-07T11:00:00Z' }, counts: { files_scanned: 1 } };
-  const call = { scan: (tool) => go('/provider/scan', { store: 'bio', target: t, tool }), forward: (tool) => go('/provider/forward', { tool, record: RECORD }),
-    reputation: (tool) => go('/provider/reputation', { address: 'https://example.org/', tool }) };
+  const call = { scan: /** @param {unknown} tool */ (tool) => go('/provider/scan', { store: 'bio', target: t, tool }), forward: /** @param {unknown} tool */ (tool) => go('/provider/forward', { tool, record: RECORD }),
+    reputation: /** @param {unknown} tool */ (tool) => go('/provider/reputation', { address: 'https://example.org/', tool }) };
+  /** @type {[string, 'scan' | 'forward' | 'reputation'][]} */
   const cases = [['defender-storage', 'scan'], ['cloudflare-intel', 'reputation'], ['sentinel', 'forward'], ['google-secops', 'forward'], ['icap', 'scan'],
     ['syslog-tls', 'forward'], ['https-webhook', 'forward']];
   for (const [id, how] of cases) {
@@ -218,7 +247,7 @@ test('R21 the spec\'s config: each required field present, else CONFIG_MISSING n
 });
 
 test('R29 GET /providers answers each descriptor\'s and each generic template\'s config list', async () => {
-  const b = await (await handle(new Request('https://file-scanner/providers'), depsWith())).json();
+  const b = /** @type {ProvidersAnswer} this module's own answer */ (await (await handle(new Request('https://file-scanner/providers'), depsWith())).json());
   for (const d of b.offered) assert.deepEqual(d.config, JSON.parse(JSON.stringify(providerById(d.provider_id).config)), d.provider_id);
   for (const d of b.transports) {
     for (const name of ['engine_family', 'handling']) assert.ok(d.config.some((f) => f.name === name && f.required), `${d.provider_id}: the administrator states its ${name} (K2175)`);
@@ -230,6 +259,7 @@ test('R31 engine families: clamav\'s is ["clamav"]; differentEngine is true exac
   assert.deepEqual(engineFamily('clamav'), ['clamav']);
   for (const d of PROVIDERS) assert.ok(engineFamily(d.provider_id).length > 0);
   assert.equal(engineFamily('nobody'), null);
+  /** @param {string} tool @param {string} engine @param {{ engine_version?: string }} [extra] */
   const v = (tool, engine, extra = {}) => ({ tool, engine, engine_version: 'not reported', ...extra });
   const clam = v('clamav', 'clamav', { engine_version: '1.4.3' });
   assert.equal(differentEngine(clam, v('scanii', 'scanii')), true);
@@ -244,8 +274,10 @@ test('R31 engine families: clamav\'s is ["clamav"]; differentEngine is true exac
 });
 
 // R19 (T38; N791, K2239): what a settings page that asks only the `config` list needs to add each tool.
+/** @param {Descriptor} d @returns {boolean} */
 const needsAddress = (d) => d.template === true || d.host_from_spec === true
   || (!Array.isArray(d.hosts) && Object.values(d.hosts).some((l) => l.length === 0));
+/** @param {Descriptor} d @returns {boolean} */
 const regional = (d) => !Array.isArray(d.hosts);
 
 test('R19 every generic template and every descriptor needing an address hosts does not give lists host, labelled and required (region where it applies)', () => {
@@ -290,6 +322,7 @@ test('R19 R21 host and region in a config list are the spec\'s own fields: read 
   const deps = depsWith({ bucket, fetch: net.fetch });
   const s = specs();
   const RECORD = { period: { from: '2026-10-07T10:00:00Z', to: '2026-10-07T11:00:00Z' }, counts: { files_scanned: 1 } };
+  /** @param {unknown} tool @returns {Promise<Reply>} */
   const forward = async (tool) => { const r = await handle(post('/provider/forward', { tool, record: RECORD }), deps); return [r.status, await r.json()]; };
   // The spec's top-level host completes the call; nothing under config.host is needed.
   assert.equal((await forward(s['splunk-hec']))[1].ok, true);
