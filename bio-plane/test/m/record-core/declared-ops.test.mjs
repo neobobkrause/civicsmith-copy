@@ -7,14 +7,30 @@ import { DECLARED_OPS, recordCoreOps, recordOf, RECORD_CORE_CHECKS } from "../..
 import { localize } from "../../../src/setup-words/index.mjs";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { storage } from "./storage.mjs";
+/** @import { RecordCore, OpsUrl, Refusal, MintExhausted, Row } from "../../../src/record-core/index.mjs" */
+/** @import { TestStorage } from "./storage.mjs" */
+/** What the allocid arm answers. @typedef {{id: string} | MintExhausted | Refusal} AllocAnswer */
 
+/** @returns {{s: TestStorage, rc: RecordCore}} */
 const fresh = () => { const s = storage(); const rc = recordOf({ storage: s }); rc.migrate(); return { s, rc }; };
+/** @param {TestStorage} s @param {string} q @param {...unknown} a @returns {Row[]} */
 const rows = (s, q, ...a) => [...s.sql.exec(q, ...a)];
-const opsUrl = (op, params = {}) => { const u = new URL(`https://plane.invalid/?op=${op}`); for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v); return u; };
+/** @param {string} op @param {{[field: string]: string}} [params] @returns {OpsUrl} */
+const opsUrl = (op, params = {}) => {
+  const u = new URL(`https://plane.invalid/?op=${op}`);
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  return { searchParams: { get: (name) => u.searchParams.get(name), has: (name) => u.searchParams.has(name) } };
+};
 /* the door's arm, as the router calls it: the fields as the query, the body absent */
+/** @param {RecordCore} rc @param {{[field: string]: string}} params @returns {AllocAnswer} */
 const allocid = (rc, params) => recordCoreOps(rc, opsUrl("allocid", params), null, {}).allocid();
 /* two successful allocations answer the same thing whatever counter each reached; a refusal is the same when its code is */
-const sameAnswer = (x, y) => (x.id === undefined) === (y.id === undefined) && (x.reason ?? x.code) === (y.reason ?? y.code);
+/** @param {AllocAnswer} x @returns {string | undefined} */
+const idOf = (x) => ("id" in x ? x.id : undefined);
+/** @param {AllocAnswer} x @returns {string | undefined} */
+const codeOf = (x) => ("reason" in x ? x.reason : undefined);
+/** @param {AllocAnswer} x @param {AllocAnswer} y @returns {boolean} */
+const sameAnswer = (x, y) => (idOf(x) === undefined) === (idOf(y) === undefined) && codeOf(x) === codeOf(y);
 
 test("R85 record-core declares allocid as a substrate write that admin, member and probe callers may send", () => {
   const d = DECLARED_OPS["allocid"];
@@ -27,17 +43,20 @@ test("R85 record-core declares allocid as a substrate write that admin, member a
 });
 
 test("R85 record-core declares allocid: its requires alone raise no refusal naming a declared field, each missing one is refused naming it, and a field outside accepts is dropped", async () => {
-  await declaredOpHolds({ op: "allocid", declaration: DECLARED_OPS["allocid"], same: sameAnswer,
+  await declaredOpHolds({ op: "allocid", declaration: DECLARED_OPS["allocid"], same: sameAnswer, outside: undefined,
+    /** @param {{[field: string]: string}} fields */
     call: (fields) => { const { rc } = fresh(); return allocid(rc, fields); } });
 });
 
 test("R86 allocIdOp refuses a call with no prefix, or with no year, naming what it lacks, and allocates nothing (control: both given allocates)", () => {
   const { s, rc } = fresh();
   const noPrefix = allocid(rc, { year: "2026" });
+  assert.ok("ok" in noPrefix);
   assert.equal(noPrefix.ok, false);
   assert.equal(noPrefix.code, "ALLOCID_PREFIX_REQUIRED");
   assert.equal(noPrefix.check, RECORD_CORE_CHECKS.ALLOCID_PREFIX_REQUIRED.check);
   const noYear = allocid(rc, { prefix: "INFO" });
+  assert.ok("ok" in noYear);
   assert.equal(noYear.ok, false);
   assert.equal(noYear.code, "ALLOCID_YEAR_REQUIRED");
   assert.equal(noYear.check, RECORD_CORE_CHECKS.ALLOCID_YEAR_REQUIRED.check);

@@ -9,21 +9,41 @@ import { createHash } from "node:crypto";
 import { recordOf, recordCoreOps, mintExhausted, RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "../../../src/record-core/index.mjs";
 import { storage } from "./storage.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
+/** @import { RecordCore, OpsUrl, Row } from "../../../src/record-core/index.mjs" */
+/** @import { TestStorage } from "./storage.mjs" */
+/** One of this module's rows, by its code. @typedef {keyof typeof RECORD_CORE_CHECKS} CheckCode */
 
 const fresh = () => { const s = storage(); const rc = recordOf({ storage: s }); rc.migrate(); return { s, rc }; };
+/** @param {TestStorage} s @param {string} q @param {...unknown} a @returns {Row[]} */
 const rows = (s, q, ...a) => [...s.sql.exec(q, ...a)];
+/** @param {string} t */
 const sha = (t) => createHash("sha256").update(t).digest("hex");
+/** @param {RecordCore} rc @param {string} id @param {string} snapKey @param {string} [text] */
 const put = (rc, id, snapKey, text = `x ${id} ${snapKey}`) =>
   rc.commit({ bundleId: id, type: "information", snapKey, files: [{ path: "bundle.md", text, bytes: Buffer.byteLength(text), sha256: sha(text) }] });
-const dump = (s) => Object.fromEntries(
-  rows(s, `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
-    .map((r) => [r.name, JSON.stringify(rows(s, `SELECT * FROM ${r.name} ORDER BY rowid`))]));
+/** Every table's rows, as text, by table. @param {TestStorage} s @returns {{[table: string]: string}} */
+const dump = (s) => {
+  /** @type {{[table: string]: string}} */
+  const out = {};
+  for (const r of rows(s, `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)) {
+    const name = String(r.name);
+    out[name] = JSON.stringify(rows(s, `SELECT * FROM ${name} ORDER BY rowid`));
+  }
+  return out;
+};
+/** The route's view of a request's URL: its query, read as the arms read it. @param {string} href @returns {OpsUrl} */
+const opsUrlOf = (href) => {
+  const u = new URL(href);
+  return { searchParams: { get: (name) => u.searchParams.get(name), has: (name) => u.searchParams.has(name) } };
+};
 
 const CIVICSMITH = word("queue.capture-completed-unattended.who");
 const BUILD_FAULT = word("record-core.build_fault");
+/** @param {string} what */
 const mintDetail = (what) => localize("record-core.index.your_teams_civicsmith_could_not", "your team's Civicsmith could not find a free {what}: every one it drew was already taken. Nothing was written.", { what });
 /* R82: the words that never name the group's own Civicsmith in a sentence a member reads. */
 const NEVER = /\b(copy|instance|plane|server)\b/i;
+/** @param {string} fn @param {string} region */
 const AT = (fn, region) => `src/record-core/index.mjs ${fn} > ${region}`;
 
 /* ---- R81: the lease's refusal with its row ---- */
@@ -56,7 +76,9 @@ test("R81 R10 R30: acquireLease refuses an unnamed actor with {ok, reason, code,
   const held = rc.acquireLease("INFO-2026-0001-a", "bob", 60000);
   assert.deepEqual(Object.keys(held).sort(), ["heldBy", "ok", "until"], "R11 is unchanged");
   /* a lease another actor holds is no excuse to answer anything but the row for an unnamed one */
-  assert.equal(rc.acquireLease("INFO-2026-0001-a", "", 60000).check, "C-102.28");
+  const unnamed = rc.acquireLease("INFO-2026-0001-a", "", 60000);
+  assert.ok("check" in unnamed, "a refusal with its row");
+  assert.equal(unnamed.check, "C-102.28");
 });
 
 test("R81 R61 R30: releaseLease refuses an unnamed actor with the same row and sentence, ends nothing, and is the answer R10 gives", () => {
@@ -73,12 +95,15 @@ test("R81 R61 R30: releaseLease refuses an unnamed actor with the same row and s
   assert.deepEqual(dump(s), before, "the held lease was not ended or changed");
   assert.deepEqual(rc.releaseLease("INFO-2026-0001-a", "alice"), { ok: true, released: true }, "the control: its holder ends it");
   /* the lease route (R72) answers the same row for a request naming no actor */
-  const url = new URL("https://plane.invalid/?op=lease&id=INFO-2026-0001-a");
+  const url = opsUrlOf("https://plane.invalid/?op=lease&id=INFO-2026-0001-a");
   assert.deepEqual(recordCoreOps(rc, url, null).lease(), rc.acquireLease("INFO-2026-0001-a", null, 300000));
 });
 
 /* ---- R81: the settings' refusals with their rows ---- */
 
+/** @typedef {"SETTING_NAME_REQUIRED" | "SETTING_BY_REQUIRED" | "SETTING_VALUE_REQUIRED" | "SETTING_INVALID"} SettingCode */
+/** A setting refusal's row: its check, its translation, its detail. @typedef {[string, string, string]} SettingRow */
+/** @type {{SETTING_NAME_REQUIRED: SettingRow, SETTING_BY_REQUIRED: SettingRow, SETTING_VALUE_REQUIRED: SettingRow, SETTING_INVALID: SettingRow}} */
 const SETTING_ROWS = {
   SETTING_NAME_REQUIRED: ["C-102.29", localize("record-core.checks.a_part_of_your_teams_19", "A part of your team's Civicsmith tried to record a setting without naming it, so nothing was recorded. {BUILD_FAULT}", { BUILD_FAULT: String(BUILD_FAULT) }),
     localize("record-core.index.a_setting_is_recorded_under", "a setting is recorded under a name, and none was given; nothing was recorded.")],
@@ -89,19 +114,25 @@ const SETTING_ROWS = {
   SETTING_INVALID: ["C-102.32", localize("record-core.checks.the_setting_was_not_changed", "The setting was not changed, because the value given is not one it takes. The jurisdictions your team follows are set as a list of profiles, each named once, in the order they apply."),
     localize("record-core.index.jurisdiction_profiles_is_an_ordered", "jurisdiction_profiles is an ordered list of distinct profile ids; nothing was recorded.")],
 };
+/** The four codes, in `SETTING_ROWS`' order. @type {SettingCode[]} */
+const SETTING_CODES = ["SETTING_NAME_REQUIRED", "SETTING_BY_REQUIRED", "SETTING_VALUE_REQUIRED", "SETTING_INVALID"];
+/** @param {SettingCode} code @param {{name?: string}} [more] */
 const settingRefusal = (code, more = {}) => {
   const [check, translation, detail] = SETTING_ROWS[code];
   return { ...more, ok: false, reason: code, code, check, translation, detail };
 };
 
 test("R81 R25: the four setting refusals are this module's rows C-102.29–.32, each where naming setSetting's region; three are build faults, SETTING_INVALID says the setting was not changed", () => {
-  for (const [code, [check, translation]] of Object.entries(SETTING_ROWS)) {
+  for (const code of SETTING_CODES) {
+    const [check, translation] = SETTING_ROWS[code];
     const row = RECORD_CORE_CHECKS[code];
     assert.deepEqual({ ...row }, { check, where: AT("setSetting", "is-setting-refused"), translation }, code);
     assert.ok(Object.isFrozen(row));
     assert.ok(!/SETTING_|C-102/.test(row.translation) && !NEVER.test(row.translation), code);
   }
-  for (const code of ["SETTING_NAME_REQUIRED", "SETTING_BY_REQUIRED", "SETTING_VALUE_REQUIRED"])
+  /** @type {SettingCode[]} */
+  const buildFaults = ["SETTING_NAME_REQUIRED", "SETTING_BY_REQUIRED", "SETTING_VALUE_REQUIRED"];
+  for (const code of buildFaults)
     assert.ok(RECORD_CORE_CHECKS[code].translation.endsWith(BUILD_FAULT), `${code} ends with the BUILD_FAULT sentence`);
   assert.ok(!RECORD_CORE_CHECKS.SETTING_INVALID.translation.includes(BUILD_FAULT));
   assert.match(RECORD_CORE_CHECKS.SETTING_INVALID.translation, /^The setting was not changed/);
@@ -113,6 +144,7 @@ test("R81 R25 R26: setSetting answers each refusal in R25's order with its row a
   const { s, rc } = fresh();
   rc.setSetting("jurisdiction_profiles", ["us-ca-oakland"], "installer");
   const before = dump(s);
+  /** @type {Array<[[unknown, unknown, unknown], SettingCode] | [[unknown, unknown, unknown], SettingCode, string]>} */
   const cases = [
     [["", 1, "admin"], "SETTING_NAME_REQUIRED"], [[null, 1, "admin"], "SETTING_NAME_REQUIRED"], [[undefined, 1, "admin"], "SETTING_NAME_REQUIRED"],
     [["", undefined, ""], "SETTING_NAME_REQUIRED", "the name is asked first"],
@@ -130,7 +162,9 @@ test("R81 R25 R26: setSetting answers each refusal in R25's order with its row a
   assert.deepEqual(dump(s), before, "every refusal recorded nothing");
   assert.deepEqual(rc.getSetting("jurisdiction_profiles"), ["us-ca-oakland"]);
   /* answered from a transact, a refusal rolls the caller back, as every refusal does (R32) */
-  assert.equal(rc.transact(() => { rc.setSetting("y", 1, "admin"); return rc.setSetting("", 1, "admin"); }).code, "SETTING_NAME_REQUIRED");
+  const rolledBack = rc.transact(() => { rc.setSetting("y", 1, "admin"); return rc.setSetting("", 1, "admin"); });
+  assert.ok(rolledBack.ok === false, "a refusal");
+  assert.equal(rolledBack.code, "SETTING_NAME_REQUIRED");
   assert.equal(rc.getSetting("y"), null);
   /* the controls: a well-formed setting is recorded, and R26's value too, so the refusals above were the rules' */
   assert.deepEqual(rc.setSetting("x", null, "admin"), { ok: true }, "null is a value; only an absent one is refused");
@@ -142,6 +176,7 @@ test("R81 R25 R26: setSetting answers each refusal in R25's order with its row a
 
 /* The sweep's 26 rows for this module, numbered as `checks.mjs` and `index.mjs` stood on `tranche/T35` before this job,
    each with the row it lands in and the words it now carries there. */
+/** @type {Array<[string, keyof typeof MOVED]>} */
 const SWEEP = [
   ["checks.mjs:38", "MINT_EXHAUSTED"],
   ["checks.mjs:40\u201341", "MINT_EXHAUSTED"],
@@ -206,6 +241,7 @@ for (const [at, code] of SWEEP) {
 }
 
 /* The sixteen translations that end with `BUILD_FAULT` (`checks.mjs`:33), and the two that spell it inline. */
+/** @type {CheckCode[]} */
 const BUILD_FAULT_ROWS = ["AUDIT_CHECK_DECLARED", "AUDIT_CHECK_MALFORMED", "GRAMMAR_DECLARED", "GRAMMAR_MALFORMED", "STATS_SOURCE_DECLARED",
   "STATS_SOURCE_MALFORMED", "MINT_SEED_DECLARED", "MINT_SEED_MALFORMED", "TABLE_CLASS_MISSING", "TABLE_CLASS_UNKNOWN", "STORE_GATE_DECLARED",
   "STORE_GATE_MALFORMED", "TABLE_NAME_INVALID", "TABLE_DECLARED", "OPAQUE_ID_MALFORMED", "OPAQUE_ID_NO_TRANSACTION"];
@@ -214,17 +250,24 @@ test("R82 (checks.mjs:33, BUILD_FAULT): the sentence reads \"This is a fault in 
   assert.deepEqual(BUILD_FAULT_ROWS.map((c) => RECORD_CORE_CHECKS[c].check).sort(),
     ["C-102.1", "C-102.15", "C-102.16", "C-102.17", "C-102.18", "C-102.19", "C-102.2", "C-102.20", "C-102.21", "C-102.22", "C-102.23",
      "C-102.24", "C-102.26", "C-102.27", "C-59.7", "C-59.9"], "the sixteen R82 names");
-  for (const c of [...BUILD_FAULT_ROWS, "COUNTS_DECLARED", "COUNTS_MALFORMED"])
+  /** @type {CheckCode[]} */
+  const endsWithIt = [...BUILD_FAULT_ROWS, "COUNTS_DECLARED", "COUNTS_MALFORMED"];
+  for (const c of endsWithIt)
     assert.ok(RECORD_CORE_CHECKS[c].translation.endsWith(` ${BUILD_FAULT}`), c);
   /* R81's three build faults end with it too; no row of this module carries the old sentence */
-  for (const c of ["SETTING_NAME_REQUIRED", "SETTING_BY_REQUIRED", "SETTING_VALUE_REQUIRED"]) assert.ok(RECORD_CORE_CHECKS[c].translation.endsWith(BUILD_FAULT), c);
+  /** @type {CheckCode[]} */
+  const settingFaults = ["SETTING_NAME_REQUIRED", "SETTING_BY_REQUIRED", "SETTING_VALUE_REQUIRED"];
+  for (const c of settingFaults) assert.ok(RECORD_CORE_CHECKS[c].translation.endsWith(BUILD_FAULT), c);
   for (const row of Object.values(RECORD_CORE_CHECKS)) assert.ok(!row.translation.includes("how the instance was built"), row.check);
   /* a build fault is never a member's refusal: the rows a member's own act meets do not end with it */
-  for (const c of ["ALLOCID_PREFIX_GATED", "AUDIT_CHECK_FAILED", "OPAQUE_ID_SPENT", "MINT_EXHAUSTED", "STORE_GATE_FAILED", "ANONYMOUS_LEASE",
-                   "SETTING_INVALID", "EXPUNGE_GROUND_UNKNOWN", "EXPUNGE_NOT_DECLARED", "EXPUNGE_NOT_A_MEMBER", "EXPUNGE_NOTHING"])
+  /** @type {CheckCode[]} */
+  const memberRows = ["ALLOCID_PREFIX_GATED", "AUDIT_CHECK_FAILED", "OPAQUE_ID_SPENT", "MINT_EXHAUSTED", "STORE_GATE_FAILED", "ANONYMOUS_LEASE",
+                      "SETTING_INVALID", "EXPUNGE_GROUND_UNKNOWN", "EXPUNGE_NOT_DECLARED", "EXPUNGE_NOT_A_MEMBER", "EXPUNGE_NOTHING"];
+  for (const c of memberRows)
     assert.ok(!RECORD_CORE_CHECKS[c].translation.includes(BUILD_FAULT), c);
 });
 
+/** @type {{[prefix: string]: string}} */
 const MINTED = { PROJ: "project", CASE: "case", DRAFT: "draft", RVG: "grant", TASK: "task", SRC: "source", EVT: "event", LIN: "line",
                  MNY: "money fact", PFA: "person fact", IDC: "identity claim", CALC: "calculation",
                  /* T41 (K2431): record-grammar R51, R53 */
@@ -240,8 +283,13 @@ test("R82 R62 (index.mjs:129, C-59.6): MINT_EXHAUSTED's detail reads \"your grou
   /* the same detail where it is met: an opaque prefix's 64 hits */
   const { rc } = fresh();
   const orig = crypto.getRandomValues;
-  crypto.getRandomValues = (u) => { u[0] = 0; return u; };
-  try { rc.allocId("EVT", "2026"); assert.match(rc.allocId("EVT", "2026").detail, /^your team's Civicsmith could not find a free event id/); }
+  crypto.getRandomValues = (u) => { if (u instanceof Uint8Array || u instanceof Uint16Array || u instanceof Uint32Array) u[0] = 0; return u; };
+  try {
+    rc.allocId("EVT", "2026");
+    const exhausted = rc.allocId("EVT", "2026");
+    assert.ok("detail" in exhausted, "MINT_EXHAUSTED");
+    assert.match(exhausted.detail, /^your team's Civicsmith could not find a free event id/);
+  }
   finally { crypto.getRandomValues = orig; }
 });
 
@@ -251,7 +299,7 @@ test("R82: every member-facing sentence this module answers calls the group's ow
     ...Object.entries(PER_ITEM_CHECKS).map(([c, r]) => [`${c} translation`, r.translation]),
     ...[...Object.keys(MINTED), "INFO"].map((p) => [`MINT_EXHAUSTED detail (${p})`, mintExhausted(p).detail]),
     ["ANONYMOUS_LEASE detail", LEASE_DETAIL],
-    ...Object.entries(SETTING_ROWS).map(([c, [, , d]]) => [`${c} detail`, d]),
+    ...SETTING_CODES.map((c) => [`${c} detail`, SETTING_ROWS[c][2]]),
   ];
   assert.ok(sentences.length >= 50);
   for (const [what, t] of sentences) {
@@ -264,7 +312,13 @@ test("R82: every member-facing sentence this module answers calls the group's ow
   assert.ok(sentences.filter(([, t]) => t.includes(CIVICSMITH) || t.includes(word("queue.update.section"))).length >= 25);
   /* the answers themselves carry these sentences: a refusal read live, not only the table */
   const { rc } = fresh();
-  assert.equal(rc.registerCounts("", [], null).translation, MOVED.COUNTS_MALFORMED);
-  assert.equal(rc.acquireLease("INFO-2026-0001-a", "", 1).translation, LEASE_TRANSLATION);
-  assert.equal(rc.setSetting("x", 1, "").translation, SETTING_ROWS.SETTING_BY_REQUIRED[1]);
+  const counts = rc.registerCounts("", [], null);
+  assert.ok(counts.ok === false, "a refusal");
+  assert.equal(counts.translation, MOVED.COUNTS_MALFORMED);
+  const lease = rc.acquireLease("INFO-2026-0001-a", "", 1);
+  assert.ok("translation" in lease, "a refusal with its row");
+  assert.equal(lease.translation, LEASE_TRANSLATION);
+  const setting = rc.setSetting("x", 1, "");
+  assert.ok(setting.ok === false, "a refusal");
+  assert.equal(setting.translation, SETTING_ROWS.SETTING_BY_REQUIRED[1]);
 });

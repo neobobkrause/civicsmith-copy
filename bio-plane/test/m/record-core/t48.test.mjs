@@ -8,19 +8,31 @@ import { ID_TABLE } from "../../../src/record-grammar/index.mjs";
 import { recordOf, RecordCore, mintExhausted, RECORD_CORE_CHECKS } from "../../../src/record-core/index.mjs";
 import { storage } from "./storage.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
+/** @import { Row } from "../../../src/record-core/index.mjs" */
+/** @import { TestStorage } from "./storage.mjs" */
 
 const fresh = () => { const s = storage(); const rc = recordOf({ storage: s }); rc.migrate(); return { s, rc }; };
+/** @param {TestStorage} s @param {string} q @param {...unknown} a @returns {Row[]} */
 const rows = (s, q, ...a) => [...s.sql.exec(q, ...a)];
-const dump = (s) => Object.fromEntries(
-  rows(s, `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
-    .map((r) => [r.name, JSON.stringify(rows(s, `SELECT * FROM ${r.name} ORDER BY rowid`))]));
+/** Every table's rows, as text, by table. @param {TestStorage} s @returns {{[table: string]: string}} */
+const dump = (s) => {
+  /** @type {{[table: string]: string}} */
+  const out = {};
+  for (const r of rows(s, `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)) {
+    const name = String(r.name);
+    out[name] = JSON.stringify(rows(s, `SELECT * FROM ${name} ORDER BY rowid`));
+  }
+  return out;
+};
 
 const NEVER = /\b(copy|instance|plane|server)\b/i;
+/** @param {string} what */
 const sentence = (what) => localize("record-core.index.your_teams_civicsmith_could_not", "your team's Civicsmith could not find a free {what}: every one it drew was already taken. Nothing was written.", { what });
 const DRAFT = localize("record-core.index.a_draft_of_a_new", "a draft of a new edition's statement of what changed");
 const WCD = sentence(`id for ${DRAFT}`);
 const OUTC = sentence("carried outcome id");
 /* Every other prefix R62 names, each with its sentence as it stood before T48, and the unnamed one. */
+/** @type {{[prefix: string]: string}} */
 const OTHERS = { PROJ: "project", CASE: "case", DRAFT: "draft", RVG: "grant", TASK: "task", SRC: "source", EVT: "event", LIN: "line",
                  MNY: "money fact", PFA: "person fact", IDC: "identity claim", CALC: "calculation", STP: "step", GUD: "reading guide",
                  ACD: "case account draft" };
@@ -72,6 +84,8 @@ test("R62 (T48): WCD and OUTC answer through mintExhausted as case-inputs meets 
     assert.deepEqual(dump(s), before, "nothing was written");
     assert.equal(mintExhausted(p, { detail: "mine", prefix: "CASE", check: "C-0" }).detail, detail, "extra never replaces its own");
     /* the control: a draw that is free mints the id in the form case-inputs holds (four digits) */
-    assert.match(rc.transact(() => rc.mintOpaqueId(p, "2026")), new RegExp(`^${p}-2026-\\d{4}$`));
+    const minted = rc.transact(() => rc.mintOpaqueId(p, "2026"));
+    assert.ok(minted !== null);
+    assert.match(minted, new RegExp(`^${p}-2026-\\d{4}$`));
   }
 });
