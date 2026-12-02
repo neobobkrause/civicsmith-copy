@@ -155,12 +155,12 @@ export function storage({ schema = true, file = ":memory:", db: over = null } = 
  */
 /**
  * An evidence bucket stand-in: the calls it received and the objects it holds. Its `get` answers `{key, bytes}`, the
- * bytes as they were put, not R2's object with `arrayBuffer()`.
+ * bytes as they were put, and, as R2's object, `arrayBuffer()` answering them (bytes held as a typed array).
  * @typedef {Object} TestBucket
  * @property {BucketCall[]} calls
  * @property {Map<string, EvidenceBytes>} held
  * @property {(key: string) => Promise<{key: string, size: number | undefined} | null>} head
- * @property {(key: string) => Promise<{key: string, bytes: EvidenceBytes} | null>} get
+ * @property {(key: string) => Promise<{key: string, bytes: EvidenceBytes, arrayBuffer: () => Promise<ArrayBuffer>} | null>} get
  * @property {(key: string, bytes: EvidenceBytes, options?: PutOptions) => Promise<{key: string}>} put
  */
 
@@ -182,7 +182,15 @@ export function bucket() {
   return {
     calls, held,
     async head(k) { calls.push(["head", k]); const b = held.get(k); return b !== undefined ? { key: k, size: lengthOf(b) } : null; },
-    async get(k) { calls.push(["get", k]); const b = held.get(k); return b !== undefined ? { key: k, bytes: b } : null; },
+    async get(k) {
+      calls.push(["get", k]); const b = held.get(k);
+      if (b === undefined) return null;
+      const view = ArrayBuffer.isView(b) ? b : null;
+      return { key: k, bytes: b, async arrayBuffer() {
+        if (!view) throw new TypeError("Cannot read properties of undefined (reading 'slice')");
+        return view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength);
+      } };
+    },
     async put(k, bytes, opts) { calls.push(["put", k, opts]); held.set(k, bytes); return { key: k }; },
   };
 }
