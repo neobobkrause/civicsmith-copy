@@ -251,6 +251,7 @@ CREATE INDEX IF NOT EXISTS password_reset_links_member ON password_reset_links(m
 `;
 
 /* Columns a store written before they existed gains at boot: additive and nullable, never back-filled (D-85). */
+/** @type {string[][]} each `[table, column, SQL type]` */
 export const CREDENTIALS_ADDITIVE_COLUMNS = [
   ["signers", "status_by", "TEXT"],
   ["signers", "origin", "TEXT"],
@@ -276,6 +277,7 @@ export const CREDENTIALS_ADDITIVE_COLUMNS = [
 
 /* R18: every table this module owns, declared exempt from purge (identity and credentials outlive a reset corpus).
    (T48; K3101) Its own fourteen; the AI accounts' are `ai-accounts`' (its R29). */
+/** @type {string[]} */
 export const CREDENTIALS_EXEMPT_TABLES = ["credentials", "sessions", "bootstrap", "signers", "ai_credentials",
   "keyed_services", "ai_grants", "signin_window", "security_counts", "security_pending", "security_key",
   "recovery_codes", "recoveries", "password_reset_links"];
@@ -289,6 +291,7 @@ export const CREDENTIALS_EXEMPT_TABLES = ["credentials", "sessions", "bootstrap"
    only: the AI accounts' eleven (account references, the group key's three, the material limits' two, connected
    subscriptions, a project's account's three and the change history) are declared by `ai-accounts` (its R28). */
 const CLASSES = { purge: "exempt", expunge: "none", derive: "stored", version_chain: false };
+/** @type {ReadonlyArray<Readonly<{ name: string | undefined, purge: string, expunge: string, derive: string, version_chain: boolean, export: string | undefined, sight: string | undefined }>>} */
 export const CREDENTIALS_TABLES = Object.freeze([
   ["credentials", "never", "group"], ["sessions", "never", "group"], ["bootstrap", "admin-only", "group"],
   ["signers", "yes", "group"], ["ai_credentials", "never", "group"], ["keyed_services", "never", "group"],

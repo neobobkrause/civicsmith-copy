@@ -10,14 +10,45 @@ import * as G from "../../../src/op-grades/index.mjs";
 import { CONSEQUENCE_STATEMENTS, IRREVERSIBLE_CORRECTION_KEY, IRREVERSIBLE_WEIGHT, RUNGS } from "../../../src/op-grades/index.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 
-const READS = JSON.parse(readFileSync(fileURLToPath(
-  new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url)), "utf8")).modules["op-grades"].reads;
+/**
+ * @param {unknown} v
+ * @returns {v is Readonly<Record<string, unknown>>}
+ */
+const isRecord = (v) => typeof v === "object" && v !== null;
+/**
+ * @param {unknown} v
+ * @returns {v is readonly unknown[]}
+ */
+const isList = (v) => Array.isArray(v);
+/**
+ * @param {unknown} v
+ * @returns {v is readonly string[]}
+ */
+const isStrings = (v) => isList(v) && v.every((s) => typeof s === "string");
+
+/** @type {unknown} */
+const READS_FILE = JSON.parse(readFileSync(fileURLToPath(
+  new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url)), "utf8"));
+const READS_MODULES = isRecord(READS_FILE) ? READS_FILE.modules : undefined;
+const READS_OWN = isRecord(READS_MODULES) ? READS_MODULES["op-grades"] : undefined;
+const READS_LIST = isRecord(READS_OWN) ? READS_OWN.reads : undefined;
+if (!isStrings(READS_LIST)) throw new Error("words-reads.json: no reads list of keys for op-grades");
+const READS = READS_LIST;
 const KEYS = [...Object.values(CONSEQUENCE_STATEMENTS).map((e) => e.key), IRREVERSIBLE_CORRECTION_KEY];
 /* every string the module's maps hold: a consequence entry holds its key, a rung or a non-act its sentence (K3268: the
    test reads the list, never a written count, so the list may grow as its owners draw more words) */
 const LEAVES = new Set([IRREVERSIBLE_CORRECTION_KEY]);
-const walk = (v) => { if (typeof v === "string") LEAVES.add(v); else if (v && typeof v === "object") Object.values(v).forEach(walk); };
-Object.values(G).forEach(walk);
+/**
+ * A thrown error whose code and message, as one text, match `pattern`.
+ * @param {RegExp} pattern
+ * @returns {(e: unknown) => boolean}
+ */
+const throwsCode = (pattern) => (e) => e instanceof Error && pattern.test(`${"code" in e ? String(e.code) : ""} ${e.message}`);
+
+/** @param {unknown} v */
+const walk = (v) => { if (typeof v === "string") LEAVES.add(v); else if (isRecord(v)) Object.values(v).forEach(walk); };
+/* the namespace is an object, so this walks each of its members, as Object.values(G).forEach(walk) would */
+walk(G);
 
 test("R44: the keys this module publishes are exactly its `reads` list, each asserted with hasWord", () => {
   assert.ok(READS.length > 0);
@@ -33,8 +64,7 @@ test("R44: the keys this module publishes are exactly its `reads` list, each ass
   assert.equal(hasWord("Publishing makes this edition permanent and public."), false);
 });
 
-test("R44: what a consequence entry draws for each of its keys equals word(key, vars): a plain key unchanged, personexpunge's "
-   + "{date} and {member} filled by the surface", () => {
+test("R44: what a consequence entry draws for each of its keys equals word(key, vars): a plain key unchanged, personexpunge's {date} and {member} filled by the surface", () => {
   const vars = { date: "2026-10-14", member: "a member" };
   for (const [op, e] of Object.entries(CONSEQUENCE_STATEMENTS)) {
     const drawn = word(e.key, vars);
@@ -48,8 +78,8 @@ test("R44: what a consequence entry draws for each of its keys equals word(key, 
   assert.ok(filled.includes(vars.date) && filled.includes(vars.member));
   assert.doesNotMatch(filled, /\{date\}|\{member\}/);
   /* controls: a missing placeholder and an unknown key each throw their code, never a fallback */
-  assert.throws(() => word(CONSEQUENCE_STATEMENTS.personexpunge.key, {}), (e) => /WORD_VAR_MISSING/.test(`${e.code} ${e.message}`));
-  assert.throws(() => word("consequence.nosuchop"), (e) => /UNKNOWN_WORD/.test(`${e.code} ${e.message}`));
+  assert.throws(() => word(CONSEQUENCE_STATEMENTS.personexpunge.key, {}), throwsCode(/WORD_VAR_MISSING/));
+  assert.throws(() => word("consequence.nosuchop"), throwsCode(/UNKNOWN_WORD/));
 });
 
 test("R44: every op that carries a consequence entry keeps its rung or ground, and the Irreversible weight names ops, never keys", () => {

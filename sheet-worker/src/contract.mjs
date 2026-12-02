@@ -31,19 +31,21 @@ export const ENGINE_EXPORTS = Object.freeze(["memory", "book_load", "book_evalua
  * five workbooks of 14-30 MB that did not finish in 600 s. The job's record holds the full figures. The three values are
  * the `sheet_worker` rows of runtime-limits' `READ_BOUNDS` (R14), read through `boundOf` and typed nowhere else. */
 
-/** Unzipped bytes of every part of the package, counted as they decompress. */
+/** Unzipped bytes of every part of the package, counted as they decompress. @type {number} */
 export const MAX_UNZIPPED_BYTES = boundOf("sheet_worker", "bytes");
-/** `<c>` elements across the worksheets. */
+/** `<c>` elements across the worksheets. @type {number} */
 export const MAX_CELLS = boundOf("sheet_worker", "cells");
 /** Milliseconds the engine may spend loading before evaluation is not started: a backstop, since every load under the
  *  bounds took at most 6.3 s, and evaluation took at most 1.1 times its load, so a load within this leaves evaluation
- *  inside the CPU ceiling. Read after a turn boundary (workerd advances its clock only between turns). */
+ *  inside the CPU ceiling. Read after a turn boundary (workerd advances its clock only between turns).
+ *  @type {number} */
 export const TIME_BUDGET_MS = boundOf("sheet_worker", "ms");
 
 /* ---- the switch (R2) ------------------------------------------------------------------------------------------ */
 
 /** The instance setting that enables recompute; any value but exactly "on" leaves the member answering NOT_ENABLED. */
 export const SETTING = "SHEET_RECOMPUTE";
+/** @param {{ readonly SHEET_RECOMPUTE?: unknown } | null | undefined} env the instance's settings @returns {boolean} */
 export const enabledIn = (env) => (env && env[SETTING]) === "on";
 
 /* ---- namespaces and plane ops (R11) --------------------------------------------------------------------------- */
@@ -56,6 +58,7 @@ export const PLANE_OPS = Object.freeze({});
 
 /* ---- answers --------------------------------------------------------------------------------------------------- */
 
+/** The words that mark what this member did not recompute. @type {string} */
 export const NOT_RECOMPUTED = word("workbooks.recomputed");
 
 /** The volatile functions R6 names. The engine marks a formula cell volatile when it calls one of them. */
@@ -70,6 +73,24 @@ export const CAUSES = Object.freeze(["unsupported_function", "implicit_intersect
 export const WORKBOOK_REFUSALS = Object.freeze(["ENGINE_ABSENT", "NOT_A_WORKBOOK", "OVER_BOUND", "EXTERNAL_LINKS",
   "ENGINE_FAILED", "TIME_LIMIT"]);
 
+/**
+ * Each refusal's words, by its reason.
+ * @typedef {Object} RefusalWords
+ * @property {string} BAD_SHA
+ * @property {string} BAD_STORE
+ * @property {string} NAMESPACE_UNKNOWN
+ * @property {string} R2_NOT_CONFIGURED
+ * @property {string} NOT_FOUND
+ * @property {string} NOT_ENABLED
+ * @property {string} ENGINE_ABSENT
+ * @property {string} NOT_A_WORKBOOK
+ * @property {string} OVER_BOUND
+ * @property {string} EXTERNAL_LINKS
+ * @property {string} ENGINE_FAILED
+ * @property {string} TIME_LIMIT
+ * @property {string} UNKNOWN
+ */
+/** @type {Readonly<RefusalWords>} */
 export const REFUSALS = Object.freeze({
   BAD_SHA: "capture_sha must be 64 hex characters",
   BAD_STORE: localize("sheet-worker.contract.store_must_be_named_this", "store must be named: this member reads a capture from one namespace and guesses none"),

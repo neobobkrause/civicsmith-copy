@@ -11,26 +11,66 @@ import { makeZip } from '../../bio-plane/test/make-zip.mjs';
 import { memoryBucket, putCapture, putDerived, depsWith, post, enc, EICAR, NOW } from './helpers.mjs';
 import { vendorNet, vendorSockets, specs, infected, has, WEB_RISK_TEST } from './vendors.mjs';
 import { NOT_HONOURED_CODE, EICAR_FOUND, EICAR_NOT_FOUND } from '../src/providers/routes.mjs';
+/** @import { MemoryBucket, RecordingNet, DepsOver } from './helpers.mjs' */
+/** @import { VendorState, VendorSockets, SocketAnswer, Specs } from './vendors.mjs' */
+/** @import { Deps, RequestBody, AnswerHeaders } from '../src/store.mjs' */
+
+/**
+ * One verdict of the member's answer, as these tests read it.
+ * @typedef {{ capture_sha: string, tool: string, engine: string, engine_version: string, vendor_ref: string, result: string,
+ *   findings: string[], reason: string, detail: string }} ReplyVerdict
+ */
+/**
+ * The member's JSON answer to a provider call, as these tests read it: the fields each route answers, by name.
+ * @typedef {{ ok: boolean, code: string, verdicts: [ReplyVerdict, ...ReplyVerdict[]], state: string, vendor_ref: string,
+ *   poll_after_ms: number, listed: boolean, list_version: string, fetched_at: string, error: string, passed: boolean,
+ *   detail: string }} Reply
+ */
+/**
+ * The member's answer, as these tests read it: its status and headers (read by name or listed whole) and its body.
+ * @typedef {{ status: number, headers: AnswerHeaders & Iterable<[string, string], undefined, undefined>, json: () => Promise<unknown>,
+ *   text: () => Promise<string>, arrayBuffer: () => Promise<ArrayBuffer> }} TestAnswer
+ */
+/** @typedef {{ status: number, body: Reply }} JsonReply an answer's status and its body as JSON */
+/** @typedef {{ answer?: SocketAnswer, deps?: DepsOver }} WorldOver what a test states in place of a world's defaults */
+/**
+ * One test's world: the bucket in memory, the vendors' stubs, the member's dependencies, and calls to the member.
+ * @typedef {Object} World
+ * @property {MemoryBucket} bucket
+ * @property {RecordingNet} net
+ * @property {VendorSockets} sockets
+ * @property {Deps} deps
+ * @property {(path: string, body: RequestBody) => Promise<TestAnswer>} call
+ * @property {(path: string, body: RequestBody) => Promise<JsonReply>} jsonCall
+ * @property {Specs} specs
+ */
+/** @typedef {'metadefender-cloud' | 'opswat-deep-cdr' | 'joe-sandbox' | 'falcon-sandbox'} ModeTool a tool whose private mode is checked per call */
 
 const SCAN = ['scanii', 'metadefender-cloud', 'metadefender-core', 'icap', 'defender-storage', 'sophos-intelix'];
 const SANDBOX = ['joe-sandbox', 'vmray', 'falcon-sandbox', 'wildfire', 'sophos-intelix'];
 const CDR = ['opswat-deep-cdr', 'glasswall-halo'];
 const SINKS = ['splunk-hec', 'sentinel', 'google-secops', 'elastic', 'syslog-tls', 'https-webhook'];
+/** @type {ModeTool[]} */
 const MODE = ['metadefender-cloud', 'opswat-deep-cdr', 'joe-sandbox', 'falcon-sandbox'];
 const DOCM = makeZip([{ name: '[Content_Types].xml', data: '<Types/>' }, { name: 'word/document.xml', data: '<w:document/>' },
   { name: 'word/vbaProject.bin', data: 'Sub AutoOpen()\r\nEnd Sub' }]);
 const RECORD = { period: { from: '2026-10-07T10:00:00Z', to: '2026-10-07T11:00:00Z' }, counts: { files_scanned: 12, files_found: 1, signin: 3 } };
 
+/** @param {VendorState} [state] @param {WorldOver} [over] @returns {World} */
 function world(state = {}, over = {}) {
   const bucket = memoryBucket();
   const net = vendorNet(state);
   const sockets = vendorSockets(over.answer);
   const deps = depsWith({ bucket, fetch: net.fetch, connect: sockets.connect, vpc: { fetch: net.fetch, connect: sockets.connect }, ...over.deps });
+  /** @param {string} path @param {RequestBody} body @returns {Promise<TestAnswer>} */
   const call = async (path, body) => { const r = await handle(post(path, body), deps); return r; };
-  const jsonCall = async (path, body) => { const r = await call(path, body); return { status: r.status, body: await r.json() }; };
+  /** @param {string} path @param {RequestBody} body @returns {Promise<JsonReply>} */
+  const jsonCall = async (path, body) => { const r = await call(path, body); return { status: r.status, body: /** @type {Reply} the member's own answer */ (await r.json()) }; };
   return { bucket, net, sockets, deps, call, jsonCall, specs: specs() };
 }
+/** @param {World} w @returns {Uint8Array[]} every send's bytes, HTTP and TCP */
 const sent = (w) => [...w.net.seen.map((r) => r.bytes), ...w.sockets.seen.map((s) => s.bytes())];
+/** @param {World} w @returns {boolean} */
 const sentFile = (w) => sent(w).some((b) => infected(b) || has(b, 'plain capture'));
 
 test('R5 R31 each outside scanner answers one verdict per engine it reports, found or clean, each engine in its family', async () => {
@@ -132,6 +172,7 @@ test('R5 an outside tool\'s address carrying a user name or password is refused 
 test('R22 private mode per call: confirmed, refused before anything is sent, contradicted by the vendor\'s answer', async () => {
   const route = { 'metadefender-cloud': '/provider/scan', 'opswat-deep-cdr': '/provider/cdr', 'joe-sandbox': '/provider/sandbox', 'falcon-sandbox': '/provider/sandbox' };
   for (const id of MODE) {
+    /** @param {World} w */
     const target = (w) => putCapture(w.bucket, id === 'opswat-deep-cdr' ? DOCM : EICAR);
     // confirm: the mode's parameters ride on every request that carries the file
     const ok = world({ mode: 'confirm' });
@@ -146,7 +187,7 @@ test('R22 private mode per call: confirmed, refused before anything is sent, con
     // refuse: the check fails, nothing of the file leaves
     const no = world({ mode: 'refuse' });
     const rr = await no.call(route[id], { store: 'bio', target: target(no), tool: no.specs[id] });
-    const body = await rr.json();
+    const body = /** @type {Reply} the member's own answer */ (await rr.json());
     assert.equal(body.verdicts ? body.verdicts[0].reason : body.code, 'PRIVATE_MODE_UNCONFIRMED', id);
     assert.ok(!no.net.seen.some((x) => infected(x.bytes) || has(x.bytes, 'vbaProject')), `${id}: nothing sent`);
     // contradict: the vendor's answer states another mode
@@ -158,12 +199,14 @@ test('R22 private mode per call: confirmed, refused before anything is sent, con
 
 test('R23 a sandbox: submitted, running, then one verdict per engine (found, suspicious, clean); TIME_LIMIT past SANDBOX_TIMEOUT_MS', async () => {
   for (const id of SANDBOX) {
+    /** @type {VendorState} */
     const state = { sandbox: 'running' };
     const w = world(state);
     const t = putCapture(w.bucket, EICAR);
     const s = await w.jsonCall('/provider/sandbox', { store: 'bio', target: t, tool: w.specs[id] });
     assert.equal(s.body.state, 'submitted', id);
     assert.ok(typeof s.body.vendor_ref === 'string' && s.body.vendor_ref && s.body.poll_after_ms > 0);
+    /** @param {string} at */
     const ask = (at) => w.jsonCall('/provider/sandbox/result', { tool: w.specs[id], vendor_ref: s.body.vendor_ref, submitted_at: at });
     assert.deepEqual((await ask(new Date(NOW - 60_000).toISOString())).body.state, 'running');
     const late = (await ask(new Date(NOW - SANDBOX_TIMEOUT_MS - 1).toISOString())).body;
@@ -179,7 +222,7 @@ test('R23 a sandbox: submitted, running, then one verdict per engine (found, sus
   // suspicious and clean
   const w = world();
   const t = putCapture(w.bucket, enc('plain capture'));
-  for (const [id, want] of [['sophos-intelix', 'suspicious'], ['vmray', 'clean'], ['wildfire', 'clean'], ['joe-sandbox', 'clean'], ['falcon-sandbox', 'clean']]) {
+  for (const [id, want] of /** @type {[string, string][]} */ ([['sophos-intelix', 'suspicious'], ['vmray', 'clean'], ['wildfire', 'clean'], ['joe-sandbox', 'clean'], ['falcon-sandbox', 'clean']])) {
     const s = (await w.jsonCall('/provider/sandbox', { store: 'bio', target: t, tool: w.specs[id] })).body;
     const d = (await w.jsonCall('/provider/sandbox/result', { tool: w.specs[id], vendor_ref: s.vendor_ref, submitted_at: new Date(NOW).toISOString() })).body;
     assert.equal(d.verdicts[0].result, want, id);
@@ -209,6 +252,7 @@ test('R24 a safe view by a rebuilding tool: the rebuilt file with its digest, or
 
 test('R25 reputation: Cloudflare\'s lookup in the group\'s account; Web Risk by hash prefix only, never the address', async () => {
   const w = world();
+  /** @param {string} address */
   const cf = (address) => w.jsonCall('/provider/reputation', { address, tool: w.specs['cloudflare-intel'] });
   const yes = (await cf('https://malware.testcategory.com/x')).body;
   assert.deepEqual(yes, { ok: true, listed: true, categories: ['Security threats'], risk: ['Malware'], source: 'cloudflare-intel', lookup_privacy: 'cloudflare_account' });
@@ -216,6 +260,7 @@ test('R25 reputation: Cloudflare\'s lookup in the group\'s account; Web Risk by 
   for (const bad of ['ftp://example.org/', 'https://localhost/x', 'http://10.0.0.5/', 'http://192.168.1.1/', 'https://user:pw@example.org/', 'not a url', 'https://printer/']) {
     assert.deepEqual(await cf(bad), { status: 400, body: { ok: false, code: 'BAD_ADDRESS' } }, bad);
   }
+  /** @param {string} address @param {Deps} [deps] */
   const g = (address, deps) => w.jsonCall('/provider/reputation', { address, tool: w.specs['google-web-risk'] });
   assert.equal((await g(WEB_RISK_TEST)).body.code, 'REPUTATION_LIST_ABSENT');
   assert.equal((await w.jsonCall('/provider/refresh', { tool: w.specs['google-web-risk'] })).body.ok, true);
@@ -237,6 +282,7 @@ test('R25 reputation: Cloudflare\'s lookup in the group\'s account; Web Risk by 
 });
 
 test('R26 a refresh writes the list under reputation/<tool_id>/, replacing the last only once complete and its checksum holds', async () => {
+  /** @type {VendorState} */
   const state = {};
   const w = world(state);
   const spec = w.specs['google-web-risk'];
@@ -317,13 +363,13 @@ test('R28 every catalogued tool\'s test probe passes through its own adapter; a 
 });
 
 test('R30 ICAP: RESPMOD over TCP or TLS; 204 or a bare 200 clean; X-Infection-Found or X-Virus-ID found; any other status unknown', async () => {
-  const cases = [
+  const cases = /** @type {[string, string, string[], string | undefined][]} */ ([
     ['ICAP/1.0 204 No Content\r\n\r\n', 'clean', [], undefined],
     ['ICAP/1.0 200 OK\r\nEncapsulated: null-body=0\r\n\r\n', 'clean', [], undefined],
     ['ICAP/1.0 200 OK\r\nX-Infection-Found: Type=0; Resolution=2; Threat=Win.Test.EICAR_HDB-1;\r\n\r\n', 'found', ['Win.Test.EICAR_HDB-1'], undefined],
     ['ICAP/1.0 200 OK\r\nX-Virus-ID: Eicar-Signature\r\n\r\n', 'found', ['Eicar-Signature'], undefined],
     ['ICAP/1.0 500 Server Error\r\n\r\n', 'unknown', [], 'ICAP:500'],
-  ];
+  ]);
   for (const [answer, result, findings, detail] of cases) {
     const w = world({}, { answer: () => answer });
     const t = putCapture(w.bucket, EICAR);
@@ -351,7 +397,7 @@ test('R30 ICAP: RESPMOD over TCP or TLS; 204 or a bare 200 clean; X-Infection-Fo
 });
 
 test('R30 azure_blob: written to the organization\'s container, its index tag read, the blob deleted after', async () => {
-  for (const [bytes, result] of [[EICAR, 'found'], [enc('plain capture'), 'clean']]) {
+  for (const [bytes, result] of /** @type {[Uint8Array, string][]} */ ([[EICAR, 'found'], [enc('plain capture'), 'clean']])) {
     const w = world();
     const t = putCapture(w.bucket, bytes);
     const v = (await w.jsonCall('/provider/scan', { store: 'bio', target: t, tool: w.specs['defender-storage'] })).body.verdicts[0];
@@ -371,7 +417,7 @@ test('R12 every outside call reaches only its descriptor\'s hosts for the spec\'
     const before = w.net.seen.length, sockets = w.sockets.seen.length;
     if (d.kinds.includes('scan')) await w.call('/provider/scan', { store: 'bio', target: t, tool: spec });
     if (d.kinds.includes('sandbox')) {
-      const s = await (await w.call('/provider/sandbox', { store: 'bio', target: t, tool: spec })).json();
+      const s = /** @type {Reply} the member's own answer */ (await (await w.call('/provider/sandbox', { store: 'bio', target: t, tool: spec })).json());
       await w.call('/provider/sandbox/result', { tool: spec, vendor_ref: s.vendor_ref, submitted_at: new Date(NOW).toISOString() });
     }
     if (d.kinds.includes('cdr')) await w.call('/provider/cdr', { store: 'bio', target: doc, tool: spec });
@@ -384,6 +430,7 @@ test('R12 every outside call reaches only its descriptor\'s hosts for the spec\'
     for (const h of hosts) assert.ok(allowed.some((a) => (a.startsWith('*.') ? h.endsWith(a.slice(1)) : a === h)), `${d.provider_id} reached ${h}`);
   }
   // a tunnelled tool goes through the VPC binding, and without it answers REACH_NOT_BOUND
+  /** @type {string[]} */
   const viaVpc = [];
   const v = world({}, { deps: { fetch: async () => { throw new Error('a tunnelled tool used the public network'); } } });
   const inner = v.deps.vpc.fetch;
@@ -394,14 +441,20 @@ test('R12 every outside call reaches only its descriptor\'s hosts for the spec\'
 });
 
 test('R13 sentinel credentials appear in no answer, log line, bucket object or address, across every adapter', async () => {
+  /** @type {string[]} */
   const lines = [];
+  /** @type {{ [k: string]: (...a: unknown[]) => void }} */
   const saved = {};
-  for (const k of ['log', 'info', 'warn', 'error', 'debug']) { saved[k] = console[k]; console[k] = (...a) => lines.push(a.map(String).join(' ')); }
+  /** @type {{ [k: string]: (...a: unknown[]) => void }} console, as the record of writers it is */
+  const con = console;
+  for (const k of ['log', 'info', 'warn', 'error', 'debug']) { const was = con[k]; assert.ok(was, k); saved[k] = was; con[k] = /** @param {...unknown} a */ (...a) => lines.push(a.map(String).join(' ')); }
   try {
-    for (const state of [{}, { mode: 'refuse' }, { mode: 'contradict' }]) {
+    for (const state of /** @type {VendorState[]} */ ([{}, { mode: 'refuse' }, { mode: 'contradict' }])) {
       const w = world(state);
       const t = putCapture(w.bucket, EICAR), doc = putCapture(w.bucket, DOCM);
+      /** @type {string[]} */
       const answers = [];
+      /** @param {TestAnswer} r @returns {Promise<void>} */
       const keep = async (r) => { answers.push(`${JSON.stringify(Object.fromEntries(r.headers))}${await r.text()}`); };
       for (const d of PROVIDERS) {
         const spec = w.specs[d.provider_id];
@@ -424,7 +477,8 @@ test('R13 sentinel credentials appear in no answer, log line, bucket object or a
 });
 
 test('R17 each catalogued adapter runs against its vendor\'s stub, which asserts no file name, member or address is sent', async () => {
-  const kinds = new Map();
+  /** @type {Map<string, string[]>} */
+  const kinds = new Map([]);
   for (const d of PROVIDERS) for (const k of d.kinds) kinds.set(k, [...(kinds.get(k) || []), d.provider_id]);
   assert.deepEqual(kinds.get('scan'), SCAN);
   assert.deepEqual(kinds.get('sandbox'), SANDBOX.slice(0, 4).concat(['sophos-intelix']).sort((a, b) => PROVIDERS.findIndex((d) => d.provider_id === a) - PROVIDERS.findIndex((d) => d.provider_id === b)));
