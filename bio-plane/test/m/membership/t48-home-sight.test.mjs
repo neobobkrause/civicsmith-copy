@@ -5,9 +5,12 @@ import assert from "node:assert/strict";
 import { world, V, realWorld } from "./fixture.mjs";
 import { Membership, MEMBERSHIP_DECLARED_TABLES, MEMBERSHIP_EXEMPT_TABLES } from "../../../src/membership/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
+/** @import { SqlBinding, SqlRow, SightLevel } from "../../../src/membership/index.mjs" */
 
+/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[]}} w */
 const snapshot = (w) => JSON.stringify(w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`)
   .map(({ name }) => [name, w.rows(`SELECT * FROM "${name}"`)]));
+/** @returns {Promise<void>} */
 const tick = () => new Promise((r) => setTimeout(r, 3));
 
 /* ---------------------------------------------------------------- R143 --------------------------------------------- */
@@ -38,6 +41,7 @@ test("R44 sight answers the three levels as the strings \"full\", \"existence\" 
   w.project("PROJ-H", "Hidden H");
   for (const p of ["PROJ-D", "PROJ-H"]) w.m.projectClaimOwner({ projectId: p, memberId: "ann" });
   w.m.projectVisibilitySet({ projectId: "PROJ-D", setting: "discoverable", by: "ann", viewer: V("ann") });
+  /** @type {[SightLevel, string][]} */
   const answers = [
     [w.m.sight("PROJ-D", V("ann")), "full"], [w.m.sight("PROJ-D", V("cal")), "existence"],
     [w.m.sight("PROJ-H", V("cal")), "none"], [w.m.sight("PROJ-H", V("second")), "existence"],
@@ -45,6 +49,7 @@ test("R44 sight answers the three levels as the strings \"full\", \"existence\" 
   ];
   for (const [got, want] of answers) assert.equal(got, want);
   /* control: every answer is one of the three exported strings, never an upper-case form */
+  /** @type {Set<string>} */
   const levels = new Set([Membership.SIGHT_FULL, Membership.SIGHT_EXISTENCE, Membership.SIGHT_NONE]);
   for (const [got] of answers) {
     assert.ok(levels.has(got), got);

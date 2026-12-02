@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
+/** @import { Membership } from "../../../src/membership/index.mjs" */
 
 /* ann and bob own P (bob joined by ann's invitation, then added as owner is not needed: bob stays a participant);
    cal invited; dee outside; the founder holds the handle `steward`. */
@@ -13,6 +14,7 @@ async function group() {
   assert.equal(w.m.founderHandleSet({ handle: "steward", by: "admin" }).ok, true);
   return w;
 }
+/** @param {{m: Membership}} w @param {string} handle @param {string} [by] */
 const inv = (w, handle, by = "ann") => w.m.projectInvite({ projectId: "PROJ-P", handle, by, viewer: V(by) });
 const sentence = (r) => assert.equal(typeof r.detail === "string" && r.detail.length > 0, true, "a sentence a member can read");
 

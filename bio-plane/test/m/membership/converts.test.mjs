@@ -11,10 +11,14 @@ import { world, V } from "./fixture.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
 import { CUSTODIAL_CHECKS, PROJECT_AUTHORITY_CHECKS, PROJECT_VISIBILITY_CHECKS,
          CASE_AUTHORITY_CHECKS } from "../../../src/membership/checks.mjs";
+/** @import { Membership, SqlBinding, ExtraFields } from "../../../src/membership/index.mjs" */
 
 const BEARER = `${MACHINE_CLASS_PREFIX}admin`;
+/** @param {Record<string, string | null | undefined>} o */
 const q = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== null)).toString();
+/** @param {string} name @param {Record<string, string | null | undefined>} [query] @param {unknown} [body] */
 const op = (w, name, query = {}, body = null) => w.ops(q(query), body)[name]();
+/** @param {{m: Membership}} w @param {string} id */
 const sb = (w, id) => { const r = w.m.memberList({ administer: true }).members.find((m) => m.member_id === id);
   return r ? [r.status, r.status_by] : null; };
 
@@ -166,6 +170,7 @@ test("R55 (project-authority) each refusal carries its row's check and translati
 
 test("R56 R54 (ratify-authority) delivery needs a joined position, the signature an owner's; each refusal carries its row", async () => {
   const w = await projectWorld();
+  /** @type {{project: string, act: string, subject: string, deliveredBy?: unknown, signer?: SqlBinding, extra?: ExtraFields}} */
   const base = { project: "P", act: "ratifying a finding", subject: "the finding F-1" };
   const jo = w.m.caseAuthority({ ...base, deliveredBy: V("jo"), signer: "iris" });
   assert.deepEqual([jo.code, jo.check, jo.translation, jo.act],
@@ -186,7 +191,7 @@ test("R56 R54 (ratify-authority) delivery needs a joined position, the signature
 
 test("R45 (project-discoverable) the machine credentials and an administrator are refused the setting", async () => {
   const w = await projectWorld();
-  const refusedAsNotOwner = (by) => {
+  const refusedAsNotOwner = /** @param {string} by */ (by) => {
     const r = w.m.projectVisibilitySet({ projectId: "P", setting: "hidden", by, viewer: by.startsWith("class:") ? by : V(by) });
     assert.deepEqual([r.code, r.check, r.translation],
       ["PROJECT_VISIBILITY_NOT_THE_OWNER", "C-70.2", PROJECT_VISIBILITY_CHECKS.PROJECT_VISIBILITY_NOT_THE_OWNER.translation], by);
@@ -208,10 +213,12 @@ test("R45 (project-discoverable) the machine credentials and an administrator ar
    what it answers about an id never minted: §7.9, "not its existence". */
 /* T38 (N783): the owner votes, the setting's read, the roster read and the requests are project-roster's ops, held to
    the same rule by its own test (its R19). */
+/** @type {[string, Record<string, string>][]} */
 const PROJECT_OPS = [
   ["projectinvite", { handle: "cal" }], ["projectjoin", {}], ["projectleave", { comment: "x" }],
   ["projectremove", { handle: "iris" }], ["projectownerarith", {}], ["projectvisibilityset", { setting: "discoverable" }],
 ];
+/** @param {boolean} minted */
 async function sightPair(minted) {
   const w = await world().group("iris", "cal");
   if (minted) {
@@ -225,6 +232,7 @@ test("R61 R78 R43 (project-sight) every project op answers a hidden project byte
   const hidden = await sightPair(true);
   const absent = await sightPair(false);
   for (const [name, extra] of PROJECT_OPS) {
+    /** @type {Record<string, string>} */
     const query = { projectId: "PROJ-X", by: "cal", viewer: V("cal"), ...extra };
     const a = JSON.stringify(await op(hidden, name, query));
     const b = JSON.stringify(await op(absent, name, query));

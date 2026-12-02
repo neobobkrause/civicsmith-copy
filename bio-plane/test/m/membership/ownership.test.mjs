@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { Membership, notAParticipant } from "../../../src/membership/index.mjs";
+/** @import { SqlBinding, SqlRow } from "../../../src/membership/index.mjs" */
 
 /* P owned by ann; bob, cal, dee joined; eve invited */
 async function owned() {
@@ -13,6 +14,7 @@ async function owned() {
   return w;
 }
 /* T38 (N783): an owner is added through R118, the write `project-roster`'s votes make (its R3); the votes are its own. */
+/** @param {{m: Membership}} w @param {string} handle */
 const add = (w, handle) => w.m.participationWrite("ownerOn", { projectId: "PROJ-P", memberId: handle });
 
 test("R38 ownerMath and projectOwnerArithmetic, the live row absent to a viewer who cannot see", async () => {
@@ -83,6 +85,7 @@ test("R60 an administrator's sight is never a position: every project act of thi
 });
 
 /* Every table's rows, to show a read wrote nothing. */
+/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[]}} w */
 const snapshot = (w) => JSON.stringify(w.rows(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`)
   .map(({ name }) => [name, w.rows(`SELECT * FROM "${name}"`)]));
 
@@ -91,6 +94,7 @@ test("R75 rescueRefusal answers project-roster R5's caller-and-project refusals 
   w.project("PROJ-M");                                            // no owner: a machine-created project
   add(w, "bob");                                                  // PROJ-P owned by ann and bob
   /* The act it answers for is project-roster's (its R5), whose own test holds the act byte for byte to this. */
+  /** @param {SqlBinding} projectId @param {unknown} by */
   const both = (projectId, by) => {
     const before = snapshot(w);
     const r = w.m.rescueRefusal(projectId, by);
