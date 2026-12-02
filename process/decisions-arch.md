@@ -1,4 +1,4 @@
-Length: 180 lines. Last section: "The clock and randomness in product code".
+Length: 180 lines. Last section: "The clock, randomness and fetch in product code".
 
 # civicsmith: ARCH's technical decisions
 
@@ -174,7 +174,7 @@ Decision: `ocr-worker/src/tesslib.mjs`, tesseract-wasm's own emscripten glue tha
 Why: the file is a vendor's code that no job may edit, so its 783 places could never be converted, and listing them saves no notice. Raised by ocr-worker #8 (PR 1799).
 Decided: 2 Dec 2026.
 
-## The clock and randomness in product code
-Decision: product code outside a boundary module that reads the clock (`Date.now`, `Date()`, `Date.parse`) or the platform's randomness and hashing (`crypto.getRandomValues`, `crypto.subtle`) keeps doing so, and each use stays a listed place under R14. No module becomes a boundary module for it, and `civil-time` gains no clock or random reader now. A reader is added only when a requirement needs the clock or randomness to be replaced or controlled across modules; then ARCH names its owner. First cases: `record-core` (18 places; its R31 names the system clock as its own) and `member-roster` (R82's wall-clock fallback, invitation expiry, one-time secrets and hashes).
+## The clock, randomness and fetch in product code
+Decision: product code outside a boundary module that reads the clock (`Date.now`, `Date()`, `Date.parse`) or the platform's randomness and hashing (`crypto.getRandomValues`, `crypto.subtle`, `Math.random`), or that falls back to the platform's `fetch` where its caller hands none, keeps doing so, and each use stays a listed place under R14. No module becomes a boundary module for it, and `civil-time` gains no clock or random reader now. A reader is added only when a requirement needs the clock or randomness to be replaced or controlled across modules; then ARCH names its owner. First cases: `record-core` (18 places; its R31 names the system clock as its own), `member-roster` (R82's wall-clock fallback, invitation expiry, one-time secrets and hashes), `ai-accounts` (the seal's WebCrypto, R39's clock) and `host-governor` (its clock and randomness, and `governedFetch`'s default `fetch`).
 Why: such a place refers to no product module, so it tells no one and costs nothing; a reader module would make every user of the clock wait on its conversion and change dozens of modules for no notice saved.
-Decided: 2 Dec 2026.
+Decided: 2 Dec 2026; the default fetch added the same day.
