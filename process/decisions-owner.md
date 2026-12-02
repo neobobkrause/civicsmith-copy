@@ -54,13 +54,14 @@ Rule now: a lane is opened for the plane module's scope, for the owner to unders
 Shown to the owner: not yet.
 
 ## Halting development
-Rule now: development halts once the conversions-only round is done; until then work goes on. The coordinator writes the stop record when ARCH reports that round done.
+Rule now: development halts once the conversions-only round is done; until then work goes on. The coordinator writes the stop record when ARCH reports that round done. No next round is started. ARCH carries it out.
 - 23 Nov 2026: "Instruction: halt civicsmith development"
 - 24 Nov 2026: "Decision: left the half" (the coordinator asked what he meant; the next line is his answer)
 - 24 Nov 2026: "Instruction: lift the halt once ARCH has opened the refactoring tranche with its scope"
 - 27 Nov 2026: "Instruction: halt development"
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version, drop tranche t3, make the first purpose converting every module, and resume. Skip the store import." (its "resume" lifts the halt)
 - 2 Dec 2026: "Instruction: Halt development after the conversions-only round is done."
+- 2 Dec 2026: "Instruction: do not start the net round" (typed about 13:57 UTC, in the coordinator's session; he typed next: "I meant next round")
 Shown to the owner: not yet.
 
 ## Dropping tranche t1
