@@ -1,4 +1,4 @@
-Length: 190 lines. Last section: "The test sandbox's temporary folder".
+Length: 195 lines. Last section: "docprofile's diffEntities takes the caller's own entities".
 
 # civicsmith: ARCH's technical decisions
 
@@ -187,4 +187,9 @@ Decided: 2 Dec 2026.
 ## The test sandbox's temporary folder
 Decision: `test-support`'s `bio-plane/test/sandbox.mjs` redirects the process's temporary folder (`process.env.TMPDIR`) to its own sandbox when a test loads it, so a test that then asks the host for the temporary folder (`os.tmpdir()`, `mkdtemp` in it, a child process or miniflare that inherits it) reaches test-support by that redirection, not by an export. The tool lists each such place as a use of an unnamed item of `sandbox.mjs` that is not in its interface (S5). These places stay listed, as the decision "Host facilities that modules' tests use" keeps any test's use of the host. The module list does not change (the file is already among test-support's `public`), no job converts them, and no work is placed against `test-support`. A job may instead import the exported `SANDBOX` where it wants the folder by name.
 Why: the dependency is a setting the sandbox writes, not a value it exports, so no listing can carry it; the listed place tells the module of each change to test-support's files, which is the right notice for a module whose tests run inside its sandbox. Raised by ooxml #8 (PR 1875), csv-reader #10 (PR 1876) and office-readers #17 (PR 1887).
+Decided: 3 Dec 2026.
+
+## docprofile's diffEntities takes the caller's own entities
+Decision: `docprofile`'s `diffEntities(before, after)` states the domain its code has: entities whose `label` is a string or null and whose facts may be any JSON value, compared by `String()` as the code already does, and an answer that hands back the caller's own entities (generic over the entity kind). Its conversion (PR 1896) stated `Entity[]` with a string label and scalar or vote-count facts, which is narrower than what the code accepts and refuses `legistar-reader`'s rows (null labels for seats and votes, R2; mover and seconder facts as objects, R9; handed over by `assess`, R12). docprofile's next job makes the change; nothing it does at run time changes. It is placed in waiting work as a flaw from legistar-reader with the interface change named. `legistar-reader`'s conversion (PR 1897) stays recorded blocked by docprofile until that job merges, and then goes on from its branch.
+Why: a stated type is a description of the code; a domain narrower than the code accepts is a fault in the description, not in the user, whose rows cannot change without changing R2, R9 and R12. The provider is the one place the fix costs nothing elsewhere.
 Decided: 3 Dec 2026.
