@@ -810,8 +810,10 @@ export class FileSafety {
     /** @type {ScannerAnswer} */
     let out;
     try {
-      const res = await s.fetch(new Request(`https://file-scanner${path}`, method === "GET" ? { method }
-        : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
+      const url = `https://file-scanner${path}`;
+      /* each request's init written in place (R6) */
+      const res = method === "GET" ? await s.fetch(new Request(url, { method }))
+        : await s.fetch(new Request(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
       const type = (res.headers.get("content-type") || "").toLowerCase();
       if (type.includes("application/json"))
         out = { status: res.status, body: /** @type {ScannerBody | null} file-scanner's answer (its Terms), read where it arrives */ (await res.json().catch(() => null)), headers: res.headers };
@@ -857,7 +859,8 @@ export class FileSafety {
     const bound = new Promise((res) => { const timer = setTimeout(() => res(LATE), this.callBoundMs); clear = () => clearTimeout(timer); });
     try {
       const r = await Promise.race([p, bound]);
-      return r === LATE ? { late: true } : { value: /** @type {T} not the bound's mark */ (r) };
+      if (r === LATE) return { late: true };
+      return { value: /** @type {T} not the bound's mark */ (r) };
     } finally { clear(); }
   }
   /** @param {string} key @returns {boolean} */
@@ -877,7 +880,9 @@ export class FileSafety {
         await this.#live("scanbatch");
         const n = (/** @type {NoteRow[]} */ (storedRows("fs_notes", this.#db(), `SELECT * FROM fs_notes WHERE capture_sha = ? AND kind = 'scan' AND tool = 'clamav' ORDER BY seq DESC LIMIT 1`, sha))[0] ?? null);
         /** @type {ScanRun} */
-        const fromBatch = n ? { verdict: { ...FileSafety.#note(n), detail: n.reason ?? undefined }, noteId: n.note_id } : { failed: "SCANNER_UNREACHABLE" };
+        let fromBatch;
+        if (n) fromBatch = { verdict: { ...FileSafety.#note(n), detail: n.reason ?? undefined }, noteId: n.note_id };
+        else fromBatch = { failed: "SCANNER_UNREACHABLE" };
         return fromBatch;
       }
       /** @type {ScanRun} */
@@ -962,10 +967,14 @@ export class FileSafety {
   }
   /** @param {NoteRow} r @returns {Note} */
   static #note(r) {
-    return { note_id: r.note_id, kind: r.kind, tool: r.tool, engine: r.engine, engine_version: r.engine_version,
-             signatures: parse(r.signatures, null), scanned_at: r.scanned_at, result: r.result, findings: FileSafety.#names(r.findings),
-             ...(r.reason != null ? { reason: r.reason } : {}), ...(r.checks != null ? { checks: parse(r.checks, []) } : {}),
-             ...(r.vendor_ref != null ? { vendor_ref: r.vendor_ref } : {}) };
+    /** @type {Note} */
+    const note = { note_id: r.note_id, kind: r.kind, tool: r.tool, engine: r.engine, engine_version: r.engine_version,
+                   signatures: parse(r.signatures, null), scanned_at: r.scanned_at, result: r.result, findings: FileSafety.#names(r.findings) };
+    /* the optional members after the rest, in this order, each only when the row holds it (R6) */
+    if (r.reason != null) note.reason = r.reason;
+    if (r.checks != null) note.checks = parse(r.checks, []);
+    if (r.vendor_ref != null) note.vendor_ref = r.vendor_ref;
+    return note;
   }
   /** @param {string} sha @returns {NoteRow[]} */
   #notesOf(sha) { return /** @type {NoteRow[]} */ (storedRows("fs_notes", this.#db(), `SELECT * FROM fs_notes WHERE capture_sha = ? ORDER BY seq`, sha)); }
@@ -1123,8 +1132,8 @@ export class FileSafety {
         if (released.length) {
           this.#count("holds_released", released.length);
           const left = this.#openHolds(sha).length;
-          return left ? { ok: true, captureSha: sha, state: "pending_second", by: [released[0], who], still_held: left }
-                      : { ok: true, captureSha: sha, state: "released", by: [released[0], who] };
+          if (left) return { ok: true, captureSha: sha, state: "pending_second", by: [released[0], who], still_held: left };
+          return { ok: true, captureSha: sha, state: "released", by: [released[0], who] };
         }
         return { ok: true, captureSha: sha, state: "pending_second" };
       });
@@ -1395,7 +1404,7 @@ export class FileSafety {
     };
     const code = d.refuse;
     const detail = details[code];
-    return refusal(code, detail, "reason" in d && d.reason ? { not_scanned: d.reason } : {});
+    return "reason" in d && d.reason ? refusal(code, detail, { not_scanned: d.reason }) : refusal(code, detail, {});
   }
 
   /* The capture's bytes exactly as `capture`'s R21 get serves them (`x-capture-sha256` equal to the digest). */
@@ -1526,8 +1535,13 @@ export class FileSafety {
         /** @type {SheetsView | {ok: false, why: string, size?: number | null, bound?: number}} */
         const s = whole ? (windowed ? await sheetWindow(format, whole, { sheet: sheet === "" ? null : sheet, fromRow: row1 }) : await sheetsOf(format, whole))
           : { ok: false, why: over ? "TOO_LARGE" : "NOT_FOUND", ...(over ? { size, bound: GRADE_READ_MAX } : {}) };
-        if (!s.ok) return refusal("SAFE_VIEW_FAILED", "The spreadsheet's cells could not be read.", { captureSha: sha, renderer_reason: s.why,
-          ...("size" in s && s.size !== undefined ? { size: s.size, bound: "bound" in s ? s.bound : undefined, format } : {}) });
+        if (!s.ok) {
+          /** @type {{[field: string]: unknown}} */
+          const extra = { captureSha: sha, renderer_reason: s.why };
+          /* size, bound and format last, in this order, only when the size is stated (R17) */
+          if ("size" in s && s.size !== undefined) { extra.size = s.size; extra.bound = "bound" in s ? s.bound : undefined; extra.format = format; }
+          return refusal("SAFE_VIEW_FAILED", "The spreadsheet's cells could not be read.", extra);
+        }
         this.#count("safe_views");
         return { ok: true, kind: "data", derived: true, of: sha, sheets: s.sheets, sheets_total: s.sheets_total, sheets_truncated: s.sheets_truncated, original };
       }
@@ -2192,8 +2206,13 @@ export class FileSafety {
       /* END DEC-49 REGION is-provider-offered */
       /* DEC-49 REGION is-descriptor-valid */
       const resolved = resolveDescriptor(base, { host, config: cfg });
-      if (!resolved.ok) return refusal(FileSafety.#hasRow(resolved.code) ? resolved.code : "DESCRIPTOR_MALFORMED",
-        localize("file-safety.index.file_scanners_r19_refuses_the", "file-scanner's R19 refuses the tool's description."), { provider_id: id, ...(resolved.field ? { field: resolved.field } : {}) });
+      if (!resolved.ok) {
+        /** @type {{[field: string]: unknown}} */
+        const extra = { provider_id: id };
+        if (resolved.field) extra.field = resolved.field;   /* last, only when named (R17) */
+        return refusal(FileSafety.#hasRow(resolved.code) ? resolved.code : "DESCRIPTOR_MALFORMED",
+          localize("file-safety.index.file_scanners_r19_refuses_the", "file-scanner's R19 refuses the tool's description."), extra);
+      }
       /* END DEC-49 REGION is-descriptor-valid */
       /* DEC-49 REGION is-config-named */
       const fields = FileSafety.#configOf(base);
@@ -2201,7 +2220,10 @@ export class FileSafety {
       const empty = (v) => v === undefined || v === null || (typeof v === "string" && !v.trim())
         || (isList(v) && !v.length) || (typeof v === "object" && v !== null && !isList(v) && !Object.keys(v).length);
       /** @type {{[field: string]: unknown}} */
-      const given = { ...cfg, ...(host ? { host } : {}), ...(region ? { region } : {}) };
+      const given = { ...cfg };
+      /* host, then region, after config's own settings, each only when given (R17) */
+      if (host) given.host = host;
+      if (region) given.region = region;
       const absent = fields.find((f) => f.required === true && empty(given[f.name]));
       if (absent) return refusal("CONFIG_MISSING", "A setting the tool's entry names as required was not given.", { provider_id: id, field: absent.name });
       const stray = Object.keys(cfg).find((k) => !fields.some((f) => f.name === k));
