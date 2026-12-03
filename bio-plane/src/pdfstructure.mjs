@@ -52,6 +52,32 @@ import { LINK_TYPES, linkWrapper } from "./subresources.mjs";
 import { word } from "./setup-words/index.mjs";
 import { boundOf } from "./read-bounds.mjs";
 
+/* The reader's values (the parser below states the forms): a name is never a string and a reference is never two
+ * numbers. A stream's `end`, where it is set, is the byte after its data. */
+/** @typedef {{ t: "name", v: string }} PdfName */
+/** @typedef {{ t: "str", v: string, raw: Uint8Array }} PdfString a string's text `v` and its exact bytes `raw` (R38) */
+/** @typedef {{ t: "ref", n: number, g?: number }} PdfRef an indirect reference (no `g` where a caller names only the number) */
+/** @typedef {{ [key: string]: PdfValue }} PdfMap a dictionary's entries by key, with no inherited key */
+/** @typedef {{ t: "dict", map: PdfMap }} PdfDict */
+/** @typedef {{ t: "arr", items: PdfValue[] }} PdfArray */
+/** @typedef {{ t: "stream", dict: PdfMap, start: number, end?: number }} PdfStream a stream: its dictionary and where its data starts in the bytes it was read from */
+/** @typedef {PdfName | PdfString | PdfRef | PdfDict | PdfArray | PdfStream | number | boolean | null} PdfValue */
+/** @typedef {{ value: PdfValue, pos: number, streamPending?: boolean }} Parsed a value read, and where reading stopped */
+/**
+ * @typedef {Object} Marker an `undetermined` marker: what could not be read, where, and why (R9, R11-R14, R26, R34, R41)
+ * @property {number | null} page
+ * @property {string} reason
+ * @property {string | null} font
+ * @property {string} codes
+ * @property {number} count
+ * @property {number} [size] `page_over_bound` (R41): the page's decoded size
+ * @property {number} [bound] `page_over_bound` (R41): the bound it passed
+ * @property {number | null} [image_share] R26
+ * @property {number} [glyphs] R26
+ * @property {[number, number, number, number]} [rect] R34: the placement's rect
+ * @property {number | null} [area_share] R34
+ */
+
 /* R48 (fix round 9, G124): every ceiling this module keeps is a row of READ_BOUNDS, quoted here and used by name below; none
  * is a number of this file's own. */
 const BFRANGE_CODES_MAX = boundOf("pdf", "bfrange_codes");
