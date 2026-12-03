@@ -12,9 +12,12 @@
  */
 import { combine, validate, list } from "../../jurisdictions/index.mjs";
 
-const p = (re, flags) => (flags ? { re, flags } : { re });
-const fact = (pattern, extra) => ({ pattern, basis: "TEST", ...(extra || {}) });
+/** @import { Profile, View, Pattern, VocabularyEntry } from "../../jurisdictions/types.mjs" */
 
+const p = /** @param {string} re @param {string} [flags] @returns {Pattern} */ (re, flags) => (flags ? { re, flags } : { re });
+const fact = /** @param {Pattern} pattern @returns {VocabularyEntry} */ (pattern) => ({ pattern, basis: "TEST" });
+
+/** @type {Profile} */
 export const PORT_ALDER = {
   id: "port-alder-test", name: "Port Alder (test)", covers: ["Town of Port Alder"], test: true,
   spaces: {
@@ -44,6 +47,7 @@ export const PORT_ALDER = {
   practice: { minutes_due_days: { value: 10, basis: "TEST" } },
 };
 
+/** @type {Profile} */
 export const LAKEMONT = {
   id: "lakemont-test", name: "Lakemont (test)", covers: ["City of Lakemont"], test: true,
   spaces: {
@@ -68,7 +72,9 @@ export const LAKEMONT = {
 };
 
 /** `jurisdictions.combine` of these profiles, as a caller would pass it. Every
- *  fixture profile must validate, or the tests are not testing what they claim. */
+ *  fixture profile must validate, or the tests are not testing what they claim.
+ *  @param {...Profile} profiles
+ *  @returns {View | undefined} */
 export function view(...profiles) {
   for (const pr of profiles) {
     const v = validate(pr);
@@ -106,10 +112,13 @@ export const PA_ITEMS = PA_ITEMS_PAGES.map((p) => p.text).join("\n");
 
 /* ---- HTML captures, for the layered pipeline ---- */
 
-const vs = (v) => `<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="${v}" />`;
+const vs = /** @param {string} v */ (v) => `<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="${v}" />`;
 
 /** A meeting calendar served by ASP.NET WebForms (CERTAIN), in the record vendor's
- *  page shape; `rows` are [id, body, "M/D/YYYY", status?, agendaId?, minutesId?]. */
+ *  page shape; `rows` are [id, body, "M/D/YYYY", status?, agendaId?, minutesId?].
+ *  @param {Array<Array<string | number | null>>} rows
+ *  @param {{ state?: string, range?: string }} [opts]
+ *  @returns {string} */
 export function calendarHtml(rows, { state = "abc", range = "This Month" } = {}) {
   const tr = rows.map(([id, body, date, status, ag, mi]) =>
     `<tr><td><a href="MeetingDetail.aspx?ID=${id}&amp;GUID=x">${body}${status ? " - " + status : ""}</a></td>`
@@ -124,7 +133,9 @@ export function calendarHtml(rows, { state = "abc", range = "This Month" } = {})
 </main></form></body></html>`;
 }
 
-/** A client-rendered shell: an empty mount point, a framework marker, no prose. */
+/** A client-rendered shell: an empty mount point, a framework marker, no prose.
+ *  @param {string} [stamp]
+ *  @returns {string} */
 export function shellHtml(stamp = "1") {
   return `<html><head><script src="/app.${stamp}.js"></script></head><body>`
     + `<div id="root"></div><script>window.__INITIAL_STATE__={}</script>`
