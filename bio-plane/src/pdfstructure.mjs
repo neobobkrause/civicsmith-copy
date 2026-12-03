@@ -946,43 +946,66 @@ function fingerprint(a) {
  * `streamDecoded`, `isEncrypted`, and the three load steps. Every other field
  * (`_objs`, `_pageOrder`, `pageIndexByObj`, …) is private (N9, K28). */
 export class PdfDoc {
+  /** @param {Uint8Array | undefined} bytes the file's bytes; anything that is not a Uint8Array reads as no bytes */
   constructor(bytes) {
+    /** @type {Uint8Array | undefined} */
     this.bytes = bytes;
+    /** @type {Uint8Array} */
     this._b = bytes instanceof Uint8Array ? bytes : new Uint8Array(0);
+    /** @type {ObjectTable} */
     this._objs = new ObjectTable(this); // num -> where its definition is (R41)
-    this._inners = new Map();        // object stream num -> its decoded bytes, recent ones
+    /* `new Map(undefined)` is `new Map()` (no entries); the argument lets the checker take the Map's types from its @type */
+    /** @type {Map<number, Uint8Array>} */
+    this._inners = new Map(undefined);        // object stream num -> its decoded bytes, recent ones
+    /** @type {number} */
     this._innerBytesHeld = 0;
-    this._sticky = new Map();        // object stream num -> decoded bytes that a second decode did not reproduce
-    this._innerLen = new Map();      // object stream num -> its decoded length, so a second decode writes once
-    this.pageIndexByObj = new Map(); // page object num -> 0-based index
+    /** @type {Map<number, Uint8Array>} */
+    this._sticky = new Map(undefined);      // object stream num -> decoded bytes that a second decode did not reproduce
+    /** @type {Map<number, number>} */
+    this._innerLen = new Map(undefined);    // object stream num -> its decoded length, so a second decode writes once
+    /** @type {Map<number, number>} */
+    this.pageIndexByObj = new Map(undefined);// page object num -> 0-based index
+    /** @type {number[]} */
     this._pageOrder = [];            // page object nums in page order
+    /** @type {number} */
     this.pageCount = 0;
+    /** @type {PdfMap | null} */
     this.root = null;
+    /** @type {string[]} */
     this.notes = [];
+    /** @type {Set<number>} */
     this._trailingNoted = new Set(); // where each stream already noted flate_trailing_bytes starts
+    /** @type {Set<number>} */
     this._undecodedStreams = new Set(); // object stream nums whose data could not be decoded
   }
 
   /** The resolved dict of the page at 0-based `pageIdx` in page order, or null
-   *  (R31). */
+   *  (R31).
+   *  @param {number} pageIdx
+   *  @returns {PdfMap | null} */
   pageDict(pageIdx) {
     if (!Number.isInteger(pageIdx) || pageIdx < 0 || pageIdx >= this.pageCount) return null;
-    return this.dictOf({ t: "ref", n: this._pageOrder[pageIdx] });
+    const n = this._pageOrder[pageIdx];
+    if (n === undefined) return null; // no number: the lookup below found no object and answered null
+    return this.dictOf({ t: "ref", n });
   }
 
+  /** @param {string} msg @returns {void} */
   note(msg) { this.notes.push(msg); }
 
   /** Scan every top-level `N G obj` in the file. Later definitions win, which
    *  matches incremental-update semantics without parsing any xref. The first
    *  reader scanned the file as a string with `/(\d+)\s+(\d+)\s+obj\b/g`; this
    *  finds the same matches in the same order from the bytes (`\s` as
-   *  JavaScript means it: the PDF whitespace bytes, and 0x0B and 0xA0). */
+   *  JavaScript means it: the PDF whitespace bytes, and 0x0B and 0xA0).
+   *  @returns {void} */
   scanTopLevel() {
     for (const _ of this._scanSteps()); // eslint-disable-line no-unused-vars
   }
 
   /** `scanTopLevel` as steps (R45): it yields after about SLICE_OBJECTS objects or SLICE_BYTES bytes, so a caller that
-   *  wants the thread back between slices drains it with an await between steps; `scanTopLevel` drains it with none. */
+   *  wants the thread back between slices drains it with an await between steps; `scanTopLevel` drains it with none.
+   *  @returns {Generator<undefined, void, undefined>} */
   *_scanSteps() {
     WORK.scans++;
     const b = this._b;
@@ -1011,7 +1034,7 @@ export class PdfDoc {
       if (r) {
         this._objs.put(num, bodyStart, r.len + 64, -1, parseInt(binaryString(b.subarray(genStart, genEnd)), 10), r.value);
         /* R8 (b): what a stream holds is its data and not objects: the scan resumes after it */
-        if (r.value && r.value.t === "stream") { const end = this._streamBodyEnd(r.value); if (end > j) j = end - 1; }
+        if (r.value && typeof r.value === "object" && r.value.t === "stream") { const end = this._streamBodyEnd(r.value); if (end > j) j = end - 1; }
       }
       objects++;
     }
@@ -1019,7 +1042,9 @@ export class PdfDoc {
   }
 
   /** Where the data of a stream whose dictionary has just been read ends, for the scan to step over: by a direct /Length
-   *  that an `endstream` follows, else at the next `endstream`; -1 when neither is found (nothing is skipped). */
+   *  that an `endstream` follows, else at the next `endstream`; -1 when neither is found (nothing is skipped).
+   *  @param {PdfStream} st
+   *  @returns {number} */
   _streamBodyEnd(st) {
     const b = this._b, start = st.start, len = st.dict.Length;
     if (typeof len === "number" && len >= 0 && start + len <= b.length && startsAscii(b, skipWsBytes(b, start + len), "endstream")) return start + len;
@@ -1034,15 +1059,18 @@ export class PdfDoc {
    * and where it names an object's definition at an offset that is not the one the scan kept, that definition is the one
    * used. An object the chain does not name keeps what the scan found. A chain that does not validate (no `startxref`, a
    * link that does not read, a named object that is not where it is named) is not used at all: `xref_reconstructed`. */
+  /** @returns {Generator<undefined, void, undefined>} */
   *_xrefSteps() {
     const b = this._b;
     const xr = new XrefReader(b);
     let secs;
     try { secs = xr.sections(); } catch { secs = []; }
     if (!(xr.complete && secs.some((sec) => sec.trailer && sec.trailer.Root))) { this._xrefLost(); return; }
+    /** @type {[number, { num: number, gen: number, bodyStart: number }, { value: PdfValue, len: number }][]} */
     const fixes = [];
     let bad = false, count = 0;
     try {
+      /** @type {[number, { num: number, gen: number, bodyStart: number }][]} */
       const entries = [];
       xr.eachEntry((n, e, si) => {
         if (bad || e.type !== 1) return;
@@ -1062,36 +1090,49 @@ export class PdfDoc {
     } catch { bad = true; }
     if (bad) { this._xrefLost(); return; }
     for (const [n, h, r] of fixes) this._objs.put(n, h.bodyStart, r.len + 64, -1, h.gen, r.value);
+    /** @type {XrefReader | null | undefined} the validated chain; null where it did not validate, undefined before the scan */
     this._xr = xr;
   }
 
+  /** @returns {void} */
   _xrefLost() {
     this._xr = null;
     if (!this.notes.includes("xref_reconstructed")) this.note("xref_reconstructed");
   }
 
-  /** The newest trailer's entry `key`: through the chain when it validated, else the last trailer in the file that has it. */
+  /** The newest trailer's entry `key`: through the chain when it validated, else the last trailer in the file that has it.
+   *  @param {string} key
+   *  @returns {PdfValue | undefined} */
   _trailerValue(key) {
     if (this._xr) return this._xr.trailerValue(key);
     const ts = this._trailers();
-    for (let i = ts.length - 1; i >= 0; i--) if (ts[i][key] !== undefined) return ts[i][key];
+    for (let i = ts.length - 1; i >= 0; i--) { const t = ts[i]; if (t !== undefined && t[key] !== undefined) return t[key]; }
     return undefined;
   }
 
+  /** `v` with its chain of references followed (at most 64 hops): the value, or null for a reference that leads nowhere or
+   *  round a cycle (R20).
+   *  @param {PdfValue | undefined} v
+   *  @param {number} [seen] hops already taken
+   *  @returns {PdfValue} */
   resolve(v, seen = 0) {
-    while (v && v.t === "ref" && seen < 64) {
+    while (v && typeof v === "object" && v.t === "ref" && seen < 64) {
       v = this._objs.get(v.n);
       seen++;
     }
     /* A chain still a reference after 64 hops is a cycle: unresolvable (R20),
        never the reference itself handed back as if it were a value. */
-    if (v && v.t === "ref") return null;
+    if (v && typeof v === "object" && v.t === "ref") return null;
     return v ?? null;
   }
 
+  /** The dictionary `v` resolves to (a stream's own dictionary for a stream), or null.
+   *  @param {PdfValue | undefined} v
+   *  @returns {PdfMap | null} */
   dictOf(v) {
     v = this.resolve(v);
     if (!v) return null;
+    if (typeof v !== "object") return null; // a number or `true`: neither a dict nor a stream
     if (v.t === "dict") return v.map;
     if (v.t === "stream") return v.dict;
     return null;
@@ -1099,12 +1140,15 @@ export class PdfDoc {
 
   /** Extract a stream's raw (still-compressed) bytes. /Length is used when it
    *  resolves to an integer; otherwise we scan to the next `endstream`, which
-   *  is the lenient recovery path. */
+   *  is the lenient recovery path.
+   *  @param {PdfValue | undefined} streamObj
+   *  @returns {Uint8Array | null} */
   streamRawBytes(streamObj) {
-    if (!streamObj || streamObj.t !== "stream" || !streamObj.dict || typeof streamObj.dict !== "object") return null;
+    if (!streamObj || typeof streamObj !== "object" || streamObj.t !== "stream" || !streamObj.dict || typeof streamObj.dict !== "object") return null;
     if (!(this.bytes instanceof Uint8Array)) return null;
     const start = streamObj.start;
     if (!Number.isInteger(start) || start < 0 || start > this.bytes.length) return null;
+    /** @type {number | null} */
     let end;
     const len = this.resolve(streamObj.dict.Length);
     if (typeof len === "number" && len >= 0 && start + len <= this.bytes.length) {
@@ -1119,6 +1163,10 @@ export class PdfDoc {
     return this.bytes.subarray(start, end);
   }
 
+  /** Where a stream's data ends when /Length does not say: before the EOL that precedes the next `endstream`; null for none.
+   *  Called by `streamRawBytes` alone, once it has found `bytes` a Uint8Array.
+   *  @param {number} start
+   *  @returns {number | null} */
   _scanEndstream(start) {
     const idx = firstAscii(this.bytes, "endstream", start);
     if (idx === -1) return null;
@@ -1133,7 +1181,10 @@ export class PdfDoc {
    *  Promise of the bytes, or of null for anything else, which the callers
    *  treat as "cannot resolve" -> the doc degrades to undetermined rather than
    *  crashing. The Promise never rejects (R22): whatever goes wrong inside is
-   *  that null. */
+   *  that null.
+   *  @param {PdfValue | undefined} streamObj
+   *  @param {string} [kind] what the stream is for, which decides its cap (R22): a key of STREAM_CAPS
+   *  @returns {Promise<Uint8Array | null>} */
   async streamDecoded(streamObj, kind) {
     try {
       const got = await this._decode(streamObj, kind);
@@ -1146,17 +1197,20 @@ export class PdfDoc {
   /** R22: an embedded file's SHA-256 and length, computed as the stream is read and never held: `{ sha, bytes }`; `{ over }` for a
    *  stream that passes the embedded-file cap (stated `stream_over_bound:embedded_file`, as `_decode` states it); `undefined` for
    *  a stream this does not take (an ASCII stage, a predictor, a filter other than one Flate, a decoder that refuses it), which the
-   *  caller decodes whole and hashes. Never throws. */
+   *  caller decodes whole and hashes. Never throws.
+   *  @param {PdfStream} streamObj
+   *  @returns {Promise<PdfStreamDigest | undefined>} */
   async streamDigest(streamObj) {
     try {
       const raw = this.streamRawBytes(streamObj);
       if (!raw) return undefined;
       const bound = STREAM_CAPS.embedded_file;
       const filter = this.resolve(streamObj.dict.Filter);
-      const names = filter == null ? [] : filter.t === "name" ? [filter.v] : filter.t === "arr" ? filter.items.map((f) => (f && f.t === "name" ? f.v : null)) : [null];
+      /** @type {(string | null)[]} */
+      const names = filter == null ? [] : typeof filter !== "object" ? [null] : filter.t === "name" ? [filter.v] : filter.t === "arr" ? filter.items.map((f) => (f && typeof f === "object" && f.t === "name" ? f.v : null)) : [null];
       let parms = this.resolve(streamObj.dict.DecodeParms) || this.resolve(streamObj.dict.DP);
-      if (parms && parms.t === "arr") parms = this.resolve(parms.items[parms.items.length - 1]);
-      if (parms && parms.t === "dict" && this.resolve(parms.map.Predictor) != null) return undefined;
+      if (parms && typeof parms === "object" && parms.t === "arr") parms = this.resolve(parms.items[parms.items.length - 1]);
+      if (parms && typeof parms === "object" && parms.t === "dict" && this.resolve(parms.map.Predictor) != null) return undefined;
       const hash = new Sha256();
       if (names.length === 0) {
         if (raw.length > bound) { this._overBound("embedded_file"); return { over: raw.length }; }
@@ -1164,7 +1218,7 @@ export class PdfDoc {
         return { sha: hash.hex(), bytes: raw.length };
       }
       if (names.length !== 1 || (names[0] !== "FlateDecode" && names[0] !== "Fl")) return undefined;
-      const got = await streamInflated(raw, bound, (chunk) => hash.update(chunk));
+      const got = await streamInflated(raw, bound, /** @param {Uint8Array} chunk */ (chunk) => hash.update(chunk));
       if (!got) return undefined;
       if (got.over !== undefined) { this._overBound("embedded_file"); return { over: got.over }; }
       return { sha: hash.hex(), bytes: got.total };
@@ -1175,21 +1229,29 @@ export class PdfDoc {
 
   /** `streamDecoded` that says why it has no bytes: `{ data }`, or `{ data: null, over: { kind, size, bound } }` for a stream
    *  that passed the cap of its kind (R22), or `{ data: null }` for any other failure. `cap` replaces the kind's cap (a page's
-   *  streams share one). */
+   *  streams share one).
+   *  @param {PdfValue | undefined} streamObj
+   *  @param {string} [kind]
+   *  @param {number} [cap]
+   *  @returns {Promise<PdfDecoded>} */
   async _decode(streamObj, kind, cap) {
     let raw = this.streamRawBytes(streamObj);
-    if (!raw) return { data: null };
+    /* `raw` is bytes only for a stream, so the checks after `!raw` never answer here: they say so to the checker */
+    if (!raw || !streamObj || typeof streamObj !== "object" || streamObj.t !== "stream") return { data: null };
     const k = this._kindOf(streamObj, kind);
     const bound = cap ?? STREAM_CAPS[k] ?? STREAM_CAPS.page_content;
     /* a stream is stopped the moment it passes the cap, so the bytes counted are the bound itself: it has more */
+    /** @param {number} size @returns {PdfDecoded} */
     const over = (size) => { this._overBound(k); return { data: null, over: { kind: k, size: Math.max(size, bound + 1), bound } }; };
     if (k === "image" && this._imageOverBound(streamObj)) { this._overBound("image"); return { data: null }; }
     const filter = this.resolve(streamObj.dict.Filter);
     /* A /Filter that is neither a name nor an array names no filter this can
        apply, so it is not read as none (R22: null for any other filter). */
+    /** @type {(string | null)[]} */
     const names = filter == null ? [] :
+      typeof filter !== "object" ? [null] :
       filter.t === "name" ? [filter.v] :
-      filter.t === "arr" ? filter.items.map((f) => (f && f.t === "name" ? f.v : null)) : [null];
+      filter.t === "arr" ? filter.items.map((f) => (f && typeof f === "object" && f.t === "name" ? f.v : null)) : [null];
     if (names.length === 0) return { data: raw }; // unfiltered
     const un = undoAscii(names, raw);
     if (!un || !un.rest.every((n) => n === "FlateDecode" || n === "Fl")) return { data: null }; // not our phase-1 job
@@ -1211,52 +1273,69 @@ export class PdfDoc {
     return this._unpredictedGot(streamObj, data);
   }
 
+  /** `_unpredicted`'s answer as `_decode` gives it.
+   *  @param {PdfStream} streamObj
+   *  @param {Uint8Array} data
+   *  @returns {PdfDecoded} */
   _unpredictedGot(streamObj, data) {
     const out = this._unpredicted(streamObj, data);
     return { data: out };
   }
 
   /** What a stream is for, which decides its cap (R22): an image by its subtype, an object stream by its type; otherwise the
-   *  caller's kind, else a page's. */
+   *  caller's kind, else a page's.
+   *  @param {PdfStream} streamObj
+   *  @param {string} [kind]
+   *  @returns {string} */
   _kindOf(streamObj, kind) {
     const d = streamObj.dict;
     const sub = d.Subtype && this.resolve(d.Subtype), type = d.Type && this.resolve(d.Type);
-    if (sub && sub.t === "name" && sub.v === "Image") return "image";
-    if (type && type.t === "name") {
+    if (sub && typeof sub === "object" && sub.t === "name" && sub.v === "Image") return "image";
+    if (type && typeof type === "object" && type.t === "name") {
       if (type.v === "ObjStm" || type.v === "XRef") return "object_stream";
       if (type.v === "EmbeddedFile") return "embedded_file";
     }
     return kind && Object.hasOwn(STREAM_CAPS, kind) ? kind : "page_content";
   }
 
+  /** States `stream_over_bound:<kind>` once.
+   *  @param {string} kind
+   *  @returns {void} */
   _overBound(kind) {
     const note = `stream_over_bound:${kind}`;
     if (!this.notes.includes(note)) this.note(note);
   }
 
   /** R22: an image stream's declared width, height, components, bits and predictor row, judged against the image bounds before
-   *  anything is allocated for it. True when it is over one. */
+   *  anything is allocated for it. True when it is over one.
+   *  @param {PdfStream} streamObj
+   *  @returns {boolean} */
   _imageOverBound(streamObj) {
     const d = streamObj.dict;
+    /** @param {PdfValue | undefined} v @returns {number | null} */
     const num = (v) => { const x = this.resolve(v); return typeof x === "number" && Number.isFinite(x) ? x : null; };
     const w = num(d.Width), h = num(d.Height);
     if (w === null || h === null || w < 0 || h < 0) return false;
     if (w * h > IMAGE_PIXELS_MAX) return true;
     const cs = this.resolve(d.ColorSpace);
-    const comps = cs && cs.t === "name" ? ({ DeviceRGB: 3, RGB: 3, DeviceCMYK: 4, CMYK: 4 }[cs.v] ?? 1) : cs && cs.t === "arr" ? 4 : 1;
+    const comps = cs && typeof cs === "object" && cs.t === "name" ? (/** @type {{ readonly [name: string]: number }} */ ({ DeviceRGB: 3, RGB: 3, DeviceCMYK: 4, CMYK: 4 })[cs.v] ?? 1) : cs && typeof cs === "object" && cs.t === "arr" ? 4 : 1;
     const bpc = num(d.BitsPerComponent) ?? 8;
     let columns = w, colors = comps;
     let parms = this.resolve(d.DecodeParms) || this.resolve(d.DP);
-    if (parms && parms.t === "arr") parms = this.resolve(parms.items[parms.items.length - 1]);
-    if (parms && parms.t === "dict") { columns = num(parms.map.Columns) ?? columns; colors = num(parms.map.Colors) ?? colors; }
+    if (parms && typeof parms === "object" && parms.t === "arr") parms = this.resolve(parms.items[parms.items.length - 1]);
+    if (parms && typeof parms === "object" && parms.t === "dict") { columns = num(parms.map.Columns) ?? columns; colors = num(parms.map.Colors) ?? colors; }
     return Math.ceil(Math.max(columns, w) * Math.max(colors, comps) * bpc / 8) > IMAGE_ROW_STRIDE_MAX;
   }
 
-  /** Optional PNG predictor via /DecodeParms. */
+  /** Optional PNG predictor via /DecodeParms.
+   *  @param {PdfStream} streamObj
+   *  @param {Uint8Array} data
+   *  @returns {Uint8Array | null} */
   _unpredicted(streamObj, data) {
     let parms = this.resolve(streamObj.dict.DecodeParms) || this.resolve(streamObj.dict.DP);
-    if (parms && parms.t === "arr") parms = this.resolve(parms.items[parms.items.length - 1]);
-    if (parms && parms.t === "dict") {
+    if (parms && typeof parms === "object" && parms.t === "arr") parms = this.resolve(parms.items[parms.items.length - 1]);
+    if (parms && typeof parms === "object" && parms.t === "dict") {
+      /** @param {PdfValue | undefined} x @returns {number | undefined} */
       const num = (x) => (typeof (x = this.resolve(x)) === "number" ? x : undefined);
       const predictor = num(parms.map.Predictor);
       /* R22 (G132l (a)): a TIFF predictor is not passed through as if un-predicted: the stream is undecodable, so a caller
@@ -1276,15 +1355,20 @@ export class PdfDoc {
 
   /** `streamDecoded`, for a Flate or unfiltered stream the platform decodes without recovery, in one step and without
    *  notes: what R41's second reading of an object stream uses. Null for any other, which `loadObjectStreams` then keeps
-   *  as first decoded. */
+   *  as first decoded.
+   *  @param {PdfStream} streamObj
+   *  @param {number | undefined} [expect] the decoded length a first decode found
+   *  @returns {Uint8Array | null} */
   _decodedSync(streamObj, expect) {
     try {
       const raw = this.streamRawBytes(streamObj);
       if (!raw) return null;
       const filter = this.resolve(streamObj.dict.Filter);
+      /** @type {(string | null)[]} */
       const names = filter == null ? [] :
+        typeof filter !== "object" ? [null] :
         filter.t === "name" ? [filter.v] :
-        filter.t === "arr" ? filter.items.map((f) => (f && f.t === "name" ? f.v : null)) : [null];
+        filter.t === "arr" ? filter.items.map((f) => (f && typeof f === "object" && f.t === "name" ? f.v : null)) : [null];
       if (names.length === 0) return raw;
       const un = undoAscii(names, raw);
       if (!un || !un.rest.every((n) => n === "FlateDecode" || n === "Fl")) return null;
@@ -1296,14 +1380,17 @@ export class PdfDoc {
     }
   }
 
-  /** Object stream `stm`'s decoded bytes, read again when it is not one of the few held; null when it cannot be. */
+  /** Object stream `stm`'s decoded bytes, read again when it is not one of the few held; null when it cannot be.
+   *  @param {number} stm
+   *  @returns {Uint8Array | null} */
   _innerBytes(stm) {
     const held = this._inners.get(stm);
     if (held) { this._inners.delete(stm); this._inners.set(stm, held); return held; }
+    /** @type {Uint8Array | null | undefined} */
     let data = this._sticky.get(stm);
     if (!data) {
       const st = this._objs.get(stm);
-      data = st && st.t === "stream" ? this._decodedSync(st, this._innerLen.get(stm)) : null;
+      data = st && typeof st === "object" && st.t === "stream" ? this._decodedSync(st, this._innerLen.get(stm)) : null;
       if (data) WORK.innerDecodes++;
     }
     if (!data) return null;
@@ -1322,13 +1409,16 @@ export class PdfDoc {
    *  Objects already defined at top level are NOT overwritten (top-level and
    *  compressed definitions of one number should not coexist; if they do, the
    *  uncompressed one is the safer read). Each is parsed once here, to know it
-   *  parses and what it is, and read again from the decoded stream when asked for (R41). */
+   *  parses and what it is, and read again from the decoded stream when asked for (R41).
+   *  @param {PdfTick | null} [tick] awaited between slices of the work (R45); null for none
+   *  @returns {Promise<void>} */
   async loadObjectStreams(tick = null) {
     await this._loadStreams(tick, null);
     const xr = this._xr;
     if (!xr) return;
     /* R8 (a): every compressed object the chain names must be in the object stream it names, or the chain is not used and
        the objects that are missing are read the lenient way (a later definition wins) */
+    /** @type {Set<number>} */
     const missing = new Set();
     xr.eachEntry((n, e, si) => {
       if (e.type !== 2) return;
@@ -1342,9 +1432,13 @@ export class PdfDoc {
   }
 
   /** The body of `loadObjectStreams`: every object stream, in file order, folded into the table. `only` (a Set of object
-   *  numbers) restricts it to those objects and ignores the chain. */
+   *  numbers) restricts it to those objects and ignores the chain.
+   *  @param {PdfTick | null} tick
+   *  @param {Set<number> | null} only
+   *  @returns {Promise<void>} */
   async _loadStreams(tick, only) {
     const streams = this._objs.nums(2, "ObjStm");
+    /** @param {number} n @returns {number | undefined} */
     const at = (n) => this._objs.p[this._objs.row(n)];
     streams.sort((a, b) => at(a) - at(b));
     const xr = only ? null : this._xr;
@@ -1352,10 +1446,11 @@ export class PdfDoc {
     for (const stm of streams) {
       if (tick && ++sinceTick >= SLICE_STREAMS) { sinceTick = 0; await tick(); }
       const st = this._objs.get(stm);
-      if (!st || st.t !== "stream") continue;
+      if (!st || typeof st !== "object" || st.t !== "stream") continue;
       /* The decoded bytes live in this block alone: the second decode below is
          made after they are released, so two copies of a 19 MB stream are never
          held at once. */
+      /** @type {{ len: number, fp: string } | null} */
       let proof = null;
       WORK.objectStreamLoads++;
       {
@@ -1369,16 +1464,18 @@ export class PdfDoc {
         // header: N pairs of "objNum offset"
         const header = binaryString(data.subarray(0, first)).trim().split(/\s+/).map(Number);
         /* The next offset above each, so each object is first read from a window that ends where the next begins. */
+        /** @type {number[]} */
         const offs = [];
         for (let i = 0; i < n; i++) if (Number.isFinite(header[i * 2 + 1])) offs.push(first + header[i * 2 + 1]);
         offs.sort((a, b) => a - b);
+        /** @param {number} at */
         const nextAbove = (at) => { let lo = 0, hi = offs.length; while (lo < hi) { const m = (lo + hi) >> 1; if (offs[m] <= at) lo = m + 1; else hi = m; } return lo < offs.length ? offs[lo] : data.length; };
         let added = 0;
         for (let i = 0; i < n; i++) {
           if (tick && i && i % SLICE_OBJECTS === 0) await tick();
           const objNum = header[i * 2];
           const off = header[i * 2 + 1];
-          if (!Number.isFinite(objNum) || !Number.isFinite(off)) continue;
+          if (objNum === undefined || off === undefined || !Number.isFinite(objNum) || !Number.isFinite(off)) continue; // undefined is not finite either
           if (only && !only.has(objNum)) continue;
           const row = this._objs.row(objNum);
           const ent = xr ? xr.lookup(objNum) : null;
@@ -1413,21 +1510,24 @@ export class PdfDoc {
   }
 
   /** Locate the catalog and order the pages. Falls back to every /Type /Page in
-   *  object-number order if the tree cannot be walked (leniency). */
+   *  object-number order if the tree cannot be walked (leniency).
+   *  @returns {void} */
   buildPageIndex() {
     for (const _ of this._pageIndexSteps()); // eslint-disable-line no-unused-vars
   }
 
-  /** `buildPageIndex` as steps (R45): the tree walk yields every SLICE_OBJECTS nodes it visits. */
+  /** `buildPageIndex` as steps (R45): the tree walk yields every SLICE_OBJECTS nodes it visits.
+   *  @returns {Generator<undefined, void, undefined>} */
   *_pageIndexSteps() {
     /* R8 (c): the catalog is the one the newest trailer's /Root names; the first `/Type /Catalog` in the file only when no
        trailer names one */
+    /** @type {PdfMap | null} */
     let root = null;
     const named = this._trailerValue("Root");
-    if (named && named.t === "ref") {
+    if (named && typeof named === "object" && named.t === "ref") {
       this._objs.pin(named.n);
       const v = this._objs.get(named.n);
-      if (v && (v.t === "dict" || v.t === "stream")) root = v.t === "dict" ? v.map : v.dict;
+      if (v && typeof v === "object" && (v.t === "dict" || v.t === "stream")) root = v.t === "dict" ? v.map : v.dict;
     }
     if (!root) {
       const cat = this._objs.nums(1, "Catalog")[0];
@@ -1435,21 +1535,28 @@ export class PdfDoc {
     }
     this.root = root;
     let visited = 0;
+    /**
+     * @param {PdfDoc} self
+     * @param {number} num the page-tree node's object number
+     * @param {Set<number>} seen the nodes already reached
+     * @param {number} depth
+     * @returns {Generator<undefined, void, undefined>}
+     */
     const walkRef = function* (self, num, seen, depth) {
       if (++visited % SLICE_OBJECTS === 0) yield;
       const map = self.dictOf({ t: "ref", n: num });
       if (!map) return;
-      const type = map.Type && map.Type.t === "name" ? map.Type.v : null;
+      const type = map.Type && typeof map.Type === "object" && map.Type.t === "name" ? map.Type.v : null;
       if (type === "Page") { self._registerPage(num); return; }
       const kids = self.resolve(map.Kids);
-      if (kids && kids.t === "arr") {
+      if (kids && typeof kids === "object" && kids.t === "arr") {
         /* R47: a tree deeper than the bound is not walked further, and says so */
         if (depth >= TREE_DEPTH_MAX) {
           if (!self.notes.some((n) => n.startsWith("over_bound:tree_depth"))) self.note(`over_bound:tree_depth:${depth + 1}:${TREE_DEPTH_MAX}`);
           return;
         }
         for (const kid of kids.items) {
-          if (kid && kid.t === "ref" && !seen.has(kid.n)) { seen.add(kid.n); yield* walkRef(self, kid.n, seen, depth + 1); }
+          if (kid && typeof kid === "object" && kid.t === "ref" && !seen.has(kid.n)) { seen.add(kid.n); yield* walkRef(self, kid.n, seen, depth + 1); }
         }
       } else if (type !== "Pages") {
         /* a /Kids entry with no /Kids of its own is a page, whether or not it states /Type /Page (R8 (c)) */
@@ -1457,7 +1564,7 @@ export class PdfDoc {
       }
     };
 
-    if (root && root.Pages && root.Pages.t === "ref") {
+    if (root && root.Pages && typeof root.Pages === "object" && root.Pages.t === "ref") {
       yield* walkRef(this, root.Pages.n, new Set([root.Pages.n]), 0);
     }
     let fallback = false;
@@ -1482,6 +1589,9 @@ export class PdfDoc {
     }
   }
 
+  /** Page object `num` next in page order, once.
+   *  @param {number} num
+   *  @returns {void} */
   _registerPage(num) {
     if (this.pageIndexByObj.has(num)) return;
     const idx = this.pageIndexByObj.size;
@@ -1500,13 +1610,14 @@ export class PdfDoc {
    *  as to CAUSE though /Encrypt is right there), we NAME it — a single
    *  `reason:"encrypted"` marker — so the record says WHY and the plane can route
    *  straight to the pdf-worker (I6), whose pdf.js decrypts a permission-only
-   *  (empty-user-password) PDF transparently. Cached; call after scanTopLevel. */
+   *  (empty-user-password) PDF transparently. Cached; call after scanTopLevel.
+   *  @returns {boolean} */
   isEncrypted() {
     if (this._encrypted !== undefined) return this._encrypted;
     let enc = false;
     for (const num of this._objs.standard()) {
       const v = this._objs.peek(num);
-      const map = v && (v.t === "dict" ? v.map : v.t === "stream" ? v.dict : null);
+      const map = v && (typeof v !== "object" ? null : v.t === "dict" ? v.map : v.t === "stream" ? v.dict : null);
       // /V and /R live only on the encryption dict; a page's /Filter is a codec
       // name array, never the bare name "Standard" with a numeric /R beside it.
       if (map && typeof this.resolve(map.R) === "number") { enc = true; break; }
@@ -1530,10 +1641,11 @@ export class PdfDoc {
    *  WITH rather than the metadata it was born with.
    *
    *  Returns the resolved dict map, or null. Cached; call after
-   *  `loadObjectStreams` so an /Info living inside an object stream resolves. */
+   *  `loadObjectStreams` so an /Info living inside an object stream resolves.
+   *  @returns {PdfMap | null} */
   infoDict() {
     if (this._info !== undefined) return this._info;
-    const cands = this._trailers().filter((map) => map.Info && map.Info.t === "ref").map((map) => map.Info);
+    const cands = this._trailers().filter((map) => map.Info && typeof map.Info === "object" && map.Info.t === "ref").map((map) => map.Info);
     for (let i = cands.length - 1; i >= 0; i--) {
       const map = this.dictOf(cands[i]);
       /* A dangling /Info reference is an ABSENCE, so fall back to the previous
@@ -1545,18 +1657,20 @@ export class PdfDoc {
 
   /** Every trailer dict in file order: each classic `trailer << … >>` and each
    *  `/Type /XRef` stream's own dict, by where it sits. R10 and R37 both choose
-   *  from this one list, so the two cannot disagree about which is the last. */
+   *  from this one list, so the two cannot disagree about which is the last.
+   *  @returns {PdfMap[]} */
   _trailers() {
+    /** @type {[number, PdfMap][]} each trailer dict with where it sits */
     const cands = [];
     const b = this._b;
     for (let t = firstAscii(b, "trailer", 0); t !== -1; t = firstAscii(b, "trailer", t + 1)) {
       if (isWordByte(b[t - 1]) || isWordByte(b[t + 7])) continue; // \btrailer\b
       const r = parseWindow(b, t + 7);
-      if (r && r.value && r.value.t === "dict") cands.push([t, r.value.map]);
+      if (r && r.value && typeof r.value === "object" && r.value.t === "dict") cands.push([t, r.value.map]);
     }
     for (const num of this._objs.nums(2, "XRef")) {
       const v = this._objs.peek(num);
-      if (v && v.t === "stream") cands.push([v.start, v.dict]);
+      if (v && typeof v === "object" && v.t === "stream") cands.push([v.start, v.dict]);
     }
     return cands.sort((a, b) => a[0] - b[0]).map((c) => c[1]);
   }
@@ -1568,15 +1682,23 @@ export class PdfDoc {
    *  resolves to nothing. An object no chain reaches (an earlier revision's, an
    *  object stream's container) is not in it. Null without a readable trailer;
    *  never throws. The walk is iterative, so a deep or cyclic file cannot
-   *  exhaust the stack. */
+   *  exhaust the stack.
+   *  @returns {PdfRevision | null} */
   objects() {
     ARENA = { buf: new ArrayBuffer(32768), off: 0 };
     try {
       const trailers = this._trailers();
       if (!trailers.length) return null;
       const trailer = trailers[trailers.length - 1];
-      const found = [], missing = new Map(), queue = [];
+      if (trailer === undefined) return null; // never: the list is not empty
+      /** @type {PdfRevisionObject[]} */
+      const found = [];
+      /** @type {Map<number, PdfUnresolvedRef>} */
+      const missing = new Map(undefined);
+      /** @type {PdfRef[]} */
+      const queue = [];
       const done = new Uint8Array(this._objs.size); // by row: reached
+      /** @param {PdfValue | undefined} v @returns {void} */
       const refsIn = (v) => {
         for (const stack = [v]; stack.length;) {
           const x = stack.pop();
@@ -1606,10 +1728,23 @@ export class PdfDoc {
   }
 }
 
+/** @typedef {() => Promise<void>} PdfTick what an opening awaits between slices of its work (R45) */
+/** @typedef {{ kind: string, size: number, bound: number }} PdfDecodeOver a stream that passed the cap of its kind (R22): the bytes counted and the cap */
+/** @typedef {{ data: Uint8Array | null, over?: PdfDecodeOver }} PdfDecoded a stream's decoded bytes, or null with why when it passed its cap */
+/** @typedef {{ sha: string, bytes: number, over?: undefined } | { over: number, sha?: undefined, bytes?: undefined }} PdfStreamDigest an embedded file's SHA-256 (hex) and length, or the bytes counted when it passed its cap (R22) */
+/** @typedef {{ num: number, gen: number, value: PdfValue }} PdfRevisionObject an object the latest revision reaches (R37) */
+/** @typedef {{ num: number, gen: number | undefined }} PdfUnresolvedRef a reference the latest revision names that resolves to nothing (R37) */
+/** @typedef {{ trailer: PdfMap, objects: PdfRevisionObject[], unresolved: PdfUnresolvedRef[] }} PdfRevision the latest revision as a rewrite reads it (R37) */
+
+/** @param {PdfValue} v @returns {number | null} */
 function numberVal(v) {
   return typeof v === "number" ? v : null;
 }
-/** A defensive re-parse entry point kept separate so scanTopLevel stays simple. */
+/** A defensive re-parse entry point kept separate so scanTopLevel stays simple.
+ *  @param {string} s
+ *  @param {number} pos
+ *  @param {number} [base]
+ *  @returns {Parsed | null} */
 function parseValueSafe(s, pos, base = 0) {
   /* `base` is where `s` begins in the file: a stream's `start` is a file offset whatever window was parsed (R41). */
   try { return parseValue(base, s, pos); } catch { return null; }
