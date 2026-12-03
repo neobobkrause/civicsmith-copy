@@ -112,6 +112,7 @@
  * @property {number} [bound]
  * @property {SizeGuard} [guard]
  * @property {number | null} [page]
+ * @property {string} [part]
  */
 /**
  * A size guard's answer inside a marker (R18): the size and the limit.
@@ -151,6 +152,7 @@
  * @typedef {Object} SuppliedCounts
  * @property {number} [chars]
  * @property {number} [undetermined]
+ * @property {number} [cells]
  */
 /**
  * Interface I2's text shape as a producer emits it (R21 to R24, R37, R39): the document's text, its pages or paragraphs, what

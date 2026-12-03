@@ -31,7 +31,7 @@ test("R5 doctypeFor's also is alsoFor's on every fixture reading, in registratio
   for (const [id, supplied, ctx] of READINGS) {
     const flat = flattenText(supplied);
     if (!flat.chars) continue;
-    const dctx = { ...ctx, text: flat.text, pages: Array.isArray(supplied && supplied.pages) ? supplied.pages : [] };
+    const dctx = { ...ctx, text: flat.text, pages: supplied && typeof supplied === "object" && Array.isArray(supplied.pages) ? supplied.pages : [] };
     const stack = identify(dctx);
     const d = doctypeFor({ ...dctx, handler: stack.handler, kind: stack.kind });
     assert.deepEqual(d.also, alsoFor({ ...dctx, handler: stack.handler, kind: stack.kind }, d.type.key), id);
