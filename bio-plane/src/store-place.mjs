@@ -6,8 +6,23 @@
  * new room without touching the old one. A hint is where the hosting platform runs the room, never a
  * jurisdiction (R25). Pure over `env`; nothing at load beyond the frozen list. */
 
+/** The part of the environment the room's place is read from: both plain-text bindings, either absent.
+ * @typedef {{readonly STORE_LOCATION?: unknown, readonly STORE_GENERATION?: unknown}} PlaceEnv */
+/** The record-object binding as this file uses it, the id and stub kinds being the host binding's own.
+ * @template Id, Stub
+ * @typedef {Object} StoreBinding
+ * @property {(name: string) => Id} idFromName
+ * @property {(id: Id, options?: {locationHint: string}) => Stub} get
+ */
+/** The environment that holds the record-object binding `STORE` beside the place's bindings.
+ * @template Id, Stub
+ * @typedef {PlaceEnv & {readonly STORE: StoreBinding<Id, Stub>}} StoreEnv
+ */
+
+/** @type {readonly string[]} */
 export const STORE_HINTS = Object.freeze(["wnam", "enam", "sam", "weur", "eeur", "apac", "apac-ne", "apac-se", "oc", "afr", "me"]);
 
+/** @param {PlaceEnv | null | undefined} env @returns {string | null} one of `STORE_HINTS`, or null */
 export const storeHint = (env) => {
   const v = env?.STORE_LOCATION;
   return typeof v === "string" && STORE_HINTS.includes(v) ? v : null;
@@ -15,6 +30,8 @@ export const storeHint = (env) => {
 
 /* The grammar is /^[1-9][0-9]*$/ (K4754): "02", "2.0" and " 2" are not a second room. 1 is the room as it
    always was; a number past a safe integer is no generation. */
+/** @param {PlaceEnv | null | undefined} env @returns {number} a whole number, 1 or more
+ *  @bound the answer: a safe whole number, 1 or more */
 export const storeGeneration = (env) => {
   const v = env?.STORE_GENERATION;
   if (typeof v !== "string" || !/^[1-9][0-9]*$/.test(v)) return 1;
@@ -23,13 +40,16 @@ export const storeGeneration = (env) => {
 };
 
 /* The suffix is on the object's name only; the logical names (`bio`, `scratch`, a `store=` value, an R2 prefix) stay. */
+/** @param {PlaceEnv} env @param {string} name @returns {string} */
 const roomName = (env, name) => {
   const g = storeGeneration(env);
   return g === 1 ? name : `${name}~g${g}`;
 };
 
+/** @template Id, Stub @param {StoreEnv<Id, Stub>} env @param {string} name @returns {Id} */
 export const storeId = (env, name) => env.STORE.idFromName(roomName(env, name));
 
+/** @template Id, Stub @param {StoreEnv<Id, Stub>} env @param {string} name @returns {Stub} */
 export const storeStub = (env, name) => {
   const id = storeId(env, name);
   const hint = storeHint(env);

@@ -35,8 +35,35 @@
  * ours.
  */
 
+/**
+ * `timestampRequest`'s answer (R15, R16).
+ * @typedef {Object} TimestampRequest
+ * @property {Uint8Array} der the DER-encoded TimeStampReq
+ * @property {Uint8Array} nonce the nonce it carries
+ */
+/**
+ * What `parseTimestampResponse` answers (R17, R18); it never throws (R19).
+ * @typedef {{ ok: true, status: number, token: Uint8Array }
+ *   | { ok: false, reason: "MALFORMED" }
+ *   | { ok: false, reason: "REJECTED", status: number }
+ *   | { ok: false, reason: "NO_TOKEN", status: number }
+ *   | { ok: false, reason: "NOT_BOUND", status: number }} TimestampVerdict
+ */
+/**
+ * One DER element read by `readTlv`.
+ * @typedef {Object} Tlv
+ * @property {number} tag
+ * @property {Uint8Array} value
+ * @property {number} end
+ * @property {number} headerEnd
+ */
+
 /* ---- DER, the little of it this needs ---- */
 
+/**
+ * @param {...Uint8Array} parts
+ * @returns {Uint8Array}
+ */
 const cat = (...parts) => {
   let n = 0; for (const p of parts) n += p.length;
   const out = new Uint8Array(n); let i = 0;
@@ -45,32 +72,68 @@ const cat = (...parts) => {
 };
 
 /** DER length: short form under 128, else long form with a byte count prefix. */
+/**
+ * @param {number} n
+ * @returns {Uint8Array}
+ */
 function derLen(n) {
   if (n < 0x80) return new Uint8Array([n]);
+  /** @type {number[]} */
   const bytes = [];
   for (let v = n; v > 0; v = Math.floor(v / 256)) bytes.unshift(v % 256);
   return new Uint8Array([0x80 | bytes.length, ...bytes]);
 }
+/**
+ * @param {number} tag
+ * @param {Uint8Array} body
+ * @returns {Uint8Array}
+ */
 const tlv = (tag, body) => cat(new Uint8Array([tag]), derLen(body.length), body);
 
+/**
+ * @param {...Uint8Array} items
+ * @returns {Uint8Array}
+ */
 const derSequence = (...items) => tlv(0x30, cat(...items));
+/**
+ * @param {Uint8Array} bytes
+ * @returns {Uint8Array}
+ */
 const derOctetString = (bytes) => tlv(0x04, bytes);
+/** @returns {Uint8Array} */
 const derNull = () => new Uint8Array([0x05, 0x00]);
+/**
+ * @param {boolean} v
+ * @returns {Uint8Array}
+ */
 const derBoolean = (v) => new Uint8Array([0x01, 0x01, v ? 0xff : 0x00]);
 
 /** DER INTEGER: two's complement, minimal, with a leading zero where the high
  *  bit would otherwise make a positive value look negative. */
+/**
+ * @param {Uint8Array} bytes
+ * @returns {Uint8Array}
+ */
 function derInteger(bytes) {
   let i = 0;
-  while (i < bytes.length - 1 && bytes[i] === 0 && (bytes[i + 1] & 0x80) === 0) i++;
+  /* `?? 0` only where the byte is missing, which `& 0x80` read as 0 before. */
+  while (i < bytes.length - 1 && bytes[i] === 0 && ((bytes[i + 1] ?? 0) & 0x80) === 0) i++;
   const trimmed = bytes.slice(i);
-  return tlv(0x02, (trimmed[0] & 0x80) ? cat(new Uint8Array([0]), trimmed) : trimmed);
+  return tlv(0x02, ((trimmed[0] ?? 0) & 0x80) ? cat(new Uint8Array([0]), trimmed) : trimmed);
 }
+/**
+ * @param {number} n
+ * @returns {Uint8Array}
+ */
 const derIntegerSmall = (n) => derInteger(new Uint8Array([n]));
 
 /* id-sha256, 2.16.840.1.101.3.4.2.1, encoded once rather than derived. */
 const OID_SHA256 = new Uint8Array([0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01]);
 
+/**
+ * @param {string} hex
+ * @returns {Uint8Array}
+ */
 const hexToBytes = (hex) => {
   const out = new Uint8Array(hex.length / 2);
   for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
@@ -92,6 +155,11 @@ const hexToBytes = (hex) => {
  * substituted answer is detectable. certReq asks the authority to include its
  * certificate in the token, without which nobody can verify the token later
  * without separately obtaining the right certificate.
+ *
+ * @param {string} sha256Hex the SHA-256 digest to timestamp, as hex
+ * @param {Uint8Array} [nonceBytes] used verbatim; absent is 8 fresh random bytes (R16)
+ * @returns {TimestampRequest}
+ * @bound sha256Hex: 64 hex characters
  */
 export function timestampRequest(sha256Hex, nonceBytes) {
   const nonce = nonceBytes || crypto.getRandomValues(new Uint8Array(8));
@@ -108,15 +176,21 @@ export function timestampRequest(sha256Hex, nonceBytes) {
 /* ---- reading the response ---- */
 
 /** Minimal TLV reader. Returns {tag, header, length, value, end}. */
+/**
+ * @param {Uint8Array} bytes
+ * @param {number} at
+ * @returns {Tlv | null}
+ */
 function readTlv(bytes, at) {
   if (at + 2 > bytes.length) return null;
-  const tag = bytes[at];
-  let i = at + 1, length = bytes[i++];
+  /* `?? 0` never applies: the two bytes are there (checked above), as is each length byte (checked below). */
+  const tag = bytes[at] ?? 0;
+  let i = at + 1, length = bytes[i++] ?? 0;
   if (length & 0x80) {
     const count = length & 0x7f;
     if (count === 0 || i + count > bytes.length) return null;
     length = 0;
-    for (let k = 0; k < count; k++) length = length * 256 + bytes[i++];
+    for (let k = 0; k < count; k++) length = length * 256 + (bytes[i++] ?? 0);
   }
   if (i + length > bytes.length) return null;
   return { tag, value: bytes.subarray(i, i + length), end: i + length, headerEnd: i };
@@ -130,12 +204,21 @@ function readTlv(bytes, at) {
  * Anything else is a refusal and carries none, and a refusal is recorded rather
  * than retried silently, because "a failed attempt is recorded with its reason,
  * never omitted".
+ *
+ * @param {unknown} bytes the response's bytes; anything that is not a Uint8Array is MALFORMED
+ * @param {unknown} expectDigestHex the digest asked about, as hex; one that is not hex binds nothing (NOT_BOUND)
+ * @returns {TimestampVerdict}
  */
 export function parseTimestampResponse(bytes, expectDigestHex) {
   try { return parseResponse(bytes, expectDigestHex); }
   catch { return { ok: false, reason: "MALFORMED" }; }
 }
 
+/**
+ * @param {unknown} bytes
+ * @param {unknown} expectDigestHex
+ * @returns {TimestampVerdict}
+ */
 function parseResponse(bytes, expectDigestHex) {
   if (!(bytes instanceof Uint8Array)) return { ok: false, reason: "MALFORMED" };
   const outer = readTlv(bytes, 0);
@@ -208,8 +291,16 @@ export const ARCHIVE_SERVICE = "web.archive.org/save (anonymous)";
 
 /** Pull an archived locator out of whatever the archive answered with: the
  *  content-location header, then the location header, then the response's own
- *  url, the first that names one. Never throws: an unreadable answer names none. */
+ *  url, the first that names one. Never throws: an unreadable answer names none.
+ * @param {Response} res the archive's answer, as the caller fetched it
+ * @param {string} requested the locator the caller asked to archive (not read)
+ * @returns {string | null}
+ */
 export function archiveLocatorFrom(res, requested) {
+  /**
+   * @param {string} name
+   * @returns {string}
+   */
   const header = (name) => {
     try { return res.headers.get(name) || ""; } catch { return ""; }
   };
