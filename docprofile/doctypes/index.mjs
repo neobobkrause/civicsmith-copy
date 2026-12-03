@@ -139,6 +139,7 @@
 /**
  * One sheet of a sheet container's text (R39): its name and its text.
  * @typedef {Object} SuppliedSheet
+ * @property {number} [sheet]
  * @property {string} [name]
  * @property {string | null} [text]
  */
