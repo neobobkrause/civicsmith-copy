@@ -564,7 +564,7 @@ async function readSheets(format, bytes, entries) {
  *  `{ok:false, why}` for a sheet the workbook does not hold.
  * @param {string} format
  * @param {Uint8Array} bytes the file whole
- * @param {{ sheet?: string | number | null, fromRow?: number }} [window] the sheet (absent or null the first) and the row to start at (absent 1)
+ * @param {{ sheet?: unknown, fromRow?: number }} [window] the sheet (absent or null the first) and the row to start at (absent 1)
  * @param {SheetReaders} [entries]
  * @returns {Promise<SheetsView>}
  */

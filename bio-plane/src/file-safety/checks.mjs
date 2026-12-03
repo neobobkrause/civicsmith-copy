@@ -122,4 +122,8 @@ export const THREAT_REASONS = Object.freeze({
 });
 
 /* R27 (DEC-169 (6)): why a service is not offered, or held back, in member words, by the catalogue's reason. */
-export const PROVIDER_REASON_WORDS = Object.freeze(Object.fromEntries(Object.entries(PROVIDER_REASON_KEYS).map(([code, key]) => [code, word(key)])));
+/** @type {{[code: string]: string}} */
+const PROVIDER_WORDS_BY_KEY = {};
+for (const [code, key] of Object.entries(PROVIDER_REASON_KEYS)) PROVIDER_WORDS_BY_KEY[code] = word(key);
+/** @type {Readonly<{[code: string]: string}>} */
+export const PROVIDER_REASON_WORDS = Object.freeze(PROVIDER_WORDS_BY_KEY);

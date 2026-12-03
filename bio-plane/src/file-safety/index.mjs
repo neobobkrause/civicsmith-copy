@@ -49,7 +49,8 @@ export { FINDING_KINDS, NO_PLAIN_DESCRIPTION, findingKind } from "./kinds.mjs";
 export { FILE_SAFETY_TABLES } from "./schema.mjs";
 import { findingKind } from "./kinds.mjs";
 import { localize, WORD_ROWS } from "../setup-words/index.mjs";
-/** @import { ViewerGate } from "../membership/index.mjs" */
+/** @import { StoreContext } from "../membership/index.mjs" */
+/** @import { RecordCore, EvidenceStore as Evidence } from "../record-core/index.mjs" */
 /** @import { NotAnAdmin, ListenerRefused } from "../member-roster/index.mjs" */
 /** @import { CheckRow } from "./checks.mjs" */
 /** @import { TableRow } from "./schema.mjs" */
@@ -58,9 +59,7 @@ import { localize, WORD_ROWS } from "../setup-words/index.mjs";
 
 /* ===== the kinds this module states ===== */
 
-/** A value a column of this module's tables holds, as SQLite hands it over. @typedef {string | number | bigint | null | Uint8Array | ArrayBuffer} SqlValue */
-/** A row a statement answers, column by column. @typedef {{readonly [column: string]: SqlValue}} SqlRow */
-/** The store's SQL handle. @typedef {{exec: (query: string, ...bindings: unknown[]) => Iterable<SqlRow>}} SqlHandle */
+/** @import { SqlHandle, SqlValue } from "../membership/index.mjs" */
 /**
  * A row of `fs_files` (R1, R4, R12, R51, R55, R59): the scan and render queue, one row per digest.
  * @typedef {{capture_sha: string, bundle_id: string | null, queued_at: string, render_state: string, render_route: string | null,
@@ -104,6 +103,9 @@ import { localize, WORD_ROWS } from "../setup-words/index.mjs";
  *   detail: string | null, region: string | null, host: string | null, config: string, confirm_retention: number}} ToolRow
  * @storedrows fs_tools
  */
+/** A row of `fs_tool_usage` (R13, R31): a tool's use in a calendar month. @typedef {{tool_id: string, month: string, used: number}} ToolUsageRow @storedrows fs_tool_usage */
+/** A row of `fs_counts` (R35): this module's counts by UTC hour and kind. @typedef {{hour: number, kind: string, n: number}} CountRow @storedrows fs_counts */
+/** A row of `fs_wakes` (R39): one kept instant, JSON. @typedef {{key: string, value: string}} WakeRow @storedrows fs_wakes */
 /**
  * A row of `fs_tool_events` (R31).
  * @typedef {{seq: number, tool_id: string, event: string, at: string, reason: string | null}} ToolEventRow
@@ -119,24 +121,28 @@ import { localize, WORD_ROWS } from "../setup-words/index.mjs";
 /** An engine named on a hold (R16, R18). @typedef {{tool: string, engine: string | null}} HoldEngine */
 /**
  * A verdict as `file-scanner` states it (its Terms), or as this module writes one: a note before it is stored.
- * @typedef {{kind?: string, tool?: unknown, engine?: unknown, engine_version?: unknown, signatures?: unknown, scanned_at?: unknown,
- *   result?: unknown, findings?: unknown, reason?: unknown, detail?: unknown, checks?: unknown, vendor_ref?: unknown,
+ * @typedef {{kind?: string, tool?: string, engine?: string | null, engine_version?: string | null, signatures?: unknown, scanned_at?: string,
+ *   result?: string, findings?: string[], reason?: string | null, detail?: string | null | undefined, checks?: unknown, vendor_ref?: string,
  *   capture_sha?: undefined}} Verdict
  */
 /**
  * A note as this module answers it (R2).
  * @typedef {{note_id: string, kind: string, tool: string, engine: string | null, engine_version: string | null, signatures: unknown,
- *   scanned_at: string, result: string, findings: unknown, reason?: string, checks?: unknown, vendor_ref?: string}} Note
+ *   scanned_at: string, result: string, findings: string[], reason?: string, checks?: unknown, vendor_ref?: string}} Note
  */
-/** One check of a deeper check (R14). @typedef {{check: string, tool: string | null, tool_id?: string, engine: string | null, result: string, detail: string | null}} CheckEntry */
+/** One check of a deeper check (R14); a verdict's own fields as the scanner gave them. @typedef {{check: string, tool: string | null | undefined, tool_id?: string, engine: string | null | undefined, result: string | undefined, detail: string | null | undefined}} CheckEntry */
 /** A sandbox submission waiting for its result (R36). @typedef {{tool_id: string, vendor_ref: string, submitted_at: string, next_at: number}} PendingSandbox */
 /** A `found` note, for the notices of a finding (R15). @typedef {{captureSha: string, note_id: string, tool: string, engine: string | null, findings: string[], at: string, held: boolean}} Finding */
-/** A release's answer (R17). @typedef {{ok: true, captureSha: string, state: string, by?: (string | null | undefined)[], still_held?: number}} Released */
-/** A hold released by a second engine (R18). @typedef {{released_by: "second_engine", note_id: string, tool: string | null, engine: string | null, names: string[]}} EngineRelease */
+/**
+ * A release's answer (R17): a pending act, or the members who released and the holds still open.
+ * @typedef {{ok: true, captureSha: string, state: string} | {ok: true, captureSha: string, state: string, by: (string | null | undefined)[]}
+ *   | {ok: true, captureSha: string, state: string, by: (string | null | undefined)[], still_held: number}} Released
+ */
+/** A hold released by a second engine (R18). @typedef {{released_by: "second_engine", note_id: string, tool: string | null | undefined, engine: string | null | undefined, names: string[]}} EngineRelease */
 /**
  * The body `file-scanner` answers in JSON, read where it arrives (`#scanner`): the fields this module reads of it.
- * @typedef {{ok?: unknown, code?: unknown, detail?: unknown, message?: unknown, class?: unknown, error?: unknown, verdicts?: Verdict[],
- *   state?: unknown, vendor_ref?: unknown, poll_after_ms?: unknown, passed?: unknown, list_version?: unknown, fetched_at?: unknown,
+ * @typedef {{ok?: boolean, code?: string, detail?: unknown, message?: unknown, class?: string, error?: string, verdicts?: Verdict[],
+ *   state?: string, vendor_ref?: unknown, poll_after_ms?: unknown, passed?: boolean, list_version?: unknown, fetched_at?: unknown,
  *   renderer_version?: unknown, version?: unknown, clamav_version?: unknown, signatures?: ScannerSignatures | null,
  *   reputation_lists?: unknown, bounds?: unknown}} ScannerBody
  */
@@ -152,13 +158,18 @@ import { localize, WORD_ROWS } from "../setup-words/index.mjs";
 /** A ClamAV scan of one target: its verdict, or why there is none. @typedef {{verdict?: Verdict, noteId?: string, absent?: true, failed?: string, pending?: true}} ScanRun */
 /**
  * What this module sends `file-scanner` (R23: only the store, the target, a tool spec and a counts record).
- * @typedef {{store?: string, target?: {capture_sha: string, parts: unknown}, targets?: {capture_sha: string, parts: unknown, area?: string}[],
+ * @typedef {{store?: string, target?: {capture_sha: string, parts: unknown}, targets?: ({capture_sha: string, parts: unknown} | {capture_sha: string, parts: unknown, area: string})[],
  *   route?: string, tool?: ToolSpec, vendor_ref?: string, submitted_at?: string, record?: unknown}} ScannerRequest
  */
-/** What the scan before first opening decides (R8, R9). @typedef {{open?: string, refuse?: string, reason?: string, stated?: {not_scanned: string}, would_scan?: true, needs_confirmation?: true}} Decision */
+/** A code of this module's rows (R24). @typedef {keyof typeof FILE_SAFETY_CHECKS} CheckCode */
+/** A refusal the scan before first opening decides (R8, R9). @typedef {{refuse: CheckCode} | {refuse: CheckCode, reason: string}} Refuse */
+/**
+ * What the scan before first opening decides (R8, R9): the path the original opens by, or the refusal.
+ * @typedef {{open: string} | {open: string, stated: {not_scanned: string}} | {open: string, would_scan: true} | {open: "warned", needs_confirmation: true} | Refuse} Decision
+ */
 /**
  * What opening the original would answer now (R9).
- * @typedef {{may_open: boolean, path: string | null, why: string | null, stated?: {not_scanned: string}, not_scanned?: string,
+ * @typedef {{may_open: boolean, path: string | null, why: CheckCode | null, stated?: {not_scanned: string}, not_scanned?: string,
  *   reading: {gated: false, key: string}}} OriginalState
  */
 /**
@@ -174,11 +185,12 @@ import { localize, WORD_ROWS } from "../setup-words/index.mjs";
  */
 /**
  * The scanner's state for administrators (R5, R46, R58).
- * @typedef {{ok: true, no_signatures?: NoSignatures, scanner: {bound: boolean, version: unknown, clamav_version?: unknown, signatures?: unknown, bounds?: unknown, unreachable?: true},
- *   renderer: {bound: boolean, version: unknown, bounds?: unknown}, signatures_age_ms: number | null, queued: number, overdue: number, held: number,
+ * @typedef {{ok: true, no_signatures?: NoSignatures,
+ *   scanner: {bound: true, version: unknown, clamav_version: unknown, signatures: unknown, bounds: unknown} | {bound: boolean, version: null, unreachable: true} | {bound: boolean, version: null},
+ *   renderer: {bound: true, version: unknown, bounds: unknown} | {bound: boolean, version: null}, signatures_age_ms: number | null, queued: number, overdue: number, held: number,
  *   tools: {tool_id: string, state: string, used_this_month: number, monthly_limit: number}[], reputation_list_age_ms: number | null}} ScanStatus
  */
-/** A setting a catalogue entry names (`file-scanner` R19, N777). @typedef {{name: string, label: string, required?: boolean}} ConfigField */
+/** A setting a catalogue entry names (`file-scanner` R19, N777). @typedef {{readonly name: string, readonly label: string | null, readonly required: boolean}} ConfigField */
 /**
  * A tool as the group holds it (Terms), without credentials (R27).
  * @typedef {{tool_id: string, provider_id: string, kinds: unknown, use: string, state: string, handling: unknown, handling_digest: string,
@@ -187,7 +199,7 @@ import { localize, WORD_ROWS } from "../setup-words/index.mjs";
 /**
  * The catalogue for administrators (R27).
  * @typedef {{ok: true, offered: {provider_id: string, vendor: unknown, product: unknown, kinds: unknown, transport: unknown, reach: unknown, template: boolean,
- *   credentials: unknown, config: {name: string, label: string, required: boolean}[], handling: unknown, handling_digest: string, licence_note: unknown,
+ *   credentials: unknown, config: {name: string, label: string | null, required: boolean}[], handling: unknown, handling_digest: string, licence_note: unknown,
  *   source_urls: unknown, read_on: unknown}[], refused: {provider_id: string, reason: string, words: string | undefined}[],
  *   held: {provider_id: string, reason: string, words: string | undefined}[]}} Catalogue
  */
@@ -202,7 +214,7 @@ import { localize, WORD_ROWS } from "../setup-words/index.mjs";
 /** An archive's counts (R6). @typedef {{opened: boolean, entries: number, members_low: number, members_high: number}} ArchiveCounts */
 /**
  * A file's grade at a call (R6).
- * @typedef {{threat: "low" | "high", reasons: Reason[], source: Fetched, format: string, active: unknown[] | null, scan_hold: Hold | null,
+ * @typedef {{threat: "low" | "high", reasons: Reason[], source: Fetched, format: string, active: ReadonlyArray<unknown> | null, scan_hold: Hold | null,
  *   image?: {type: string, read: boolean}, latest_scan: Note | null, latest_deeper: Note | null,
  *   safe_view: {state: string, route: string | null, sha256: string | null} | null, safe_copy: {state: string, sha256: string | null} | null,
  *   archive: ArchiveCounts | null}} Grade
@@ -213,15 +225,17 @@ import { localize, WORD_ROWS } from "../setup-words/index.mjs";
 /** An archive's listing, every page (R6, R14). @typedef {{ok: true, archive: ArchiveHead | null, entries: ArchiveEntry[]} | {ok: false, code: unknown}} Listing */
 /** An archive's head as acquisition answers it. @typedef {{opened?: unknown, refused?: unknown}} ArchiveHead */
 /** A look at a capture's bytes (R45, R56). @typedef {Description & {bytes: Uint8Array, whole: boolean, size: number, src: ByteRange, held: number, tooLarge?: number}} Look */
-/** A per-call cache of looks and grades. @typedef {Map<string, Look | Grade | null>} LookCache */
+/** A per-call cache: each file's look and each file's grade, by digest. @typedef {{looks: Map<string, Look | null>, grades: Map<string, Grade>}} LookCache */
 /** A call in flight (R55). @typedef {{p: Promise<unknown> | null, at: number}} Flight */
 /** A bounded call's answer (R55). @template T @typedef {{late: true, value?: undefined} | {late?: undefined, value: T}} Bounded */
-/** A registered listener (R40): a later module's name and its function, called with `{batch, at}`. @typedef {{module: string, fn: Function}} FileWorkListener */
+/** A registered listener (R40): a later module's name and its function, called with `{batch, at}`. @typedef {{module: string, fn: unknown}} FileWorkListener */
+/** A list read as data. @typedef {ReadonlyArray<unknown>} List */
+/** Whether a value is a list. @param {unknown} x @returns {x is List} */
+const isList = (x) => Array.isArray(x);
 /** A refusal this module answers (R24). @typedef {{ok: false, reason: string, code: string, check: string, translation: string, detail: unknown, readonly [field: string]: unknown}} FileSafetyRefusal */
 /** A tool spec as `file-scanner` R21 reads it. @typedef {{provider_id: string, tool_id: string, region?: string, host?: string, config: unknown, credentials: unknown, handling_confirmed: boolean, monthly_limit_left: number}} ToolSpec */
 /** The bytes a look holds (runtime-limits R32). @typedef {{hold: (bytes: number, why: string) => unknown, release: (bytes: number, why: string) => unknown}} Ledger */
 /** The stored object a bucket answers. @typedef {{arrayBuffer?: () => Promise<ArrayBuffer>, body?: unknown, size?: unknown}} StoredObject */
-/** The store's evidence bucket (record-core R2). @typedef {{head: (key: string) => Promise<StoredObject | null>, get: (key: string) => Promise<StoredObject | null>}} Evidence */
 /** The Worker's bucket of derived files. @typedef {{get: (key: string) => Promise<StoredObject | null>, put: (key: string, bytes: Uint8Array, opts: object) => Promise<unknown>}} Bucket */
 /** The `FILE_SCANNER` binding. @typedef {{fetch: (req: Request) => Promise<Response>}} ScannerBinding */
 /** The Worker's environment this module reads. @typedef {{FILE_SCANNER?: ScannerBinding | null, CAPTURES?: Bucket | null}} FileSafetyEnv */
@@ -235,7 +249,7 @@ import { localize, WORD_ROWS } from "../setup-words/index.mjs";
  * The credentials services it asks (its R29, R44).
  * @typedef {{keyedServiceFor: (q: {service: string}) => Promise<{readonly ok?: unknown, readonly key?: unknown}>,
  *   keyedServiceSet: (q: {service: string, key: unknown, by: unknown}) => Promise<{readonly ok?: unknown}>,
- *   keyedServiceSwitch: (q: {service: string, on: boolean, by: unknown}) => {readonly ok?: unknown},
+ *   keyedServiceSwitch: (q: {service: string, on: boolean, by: unknown}) => {readonly ok?: unknown} | null,
  *   securityTotals: (q: {from: string, to: string}) => {readonly ok?: unknown, readonly counts?: unknown}}} CredentialServices
  */
 /**
@@ -376,16 +390,13 @@ export const readingWords = () => localize("file-safety.index.reading_is_not_gat
 
 /* R24: every refusal answers its row. */
 /**
- * @param {string} code one of this module's rows (`FILE_SAFETY_CHECKS`)
+ * @param {CheckCode} code one of this module's rows (`FILE_SAFETY_CHECKS`)
  * @param {unknown} detail
  * @param {{readonly [field: string]: unknown}} [extra]
  * @returns {FileSafetyRefusal}
  */
 function refusal(code, detail, extra = {}) {
-  /** @type {{readonly [code: string]: CheckRow}} */
-  const rows = FILE_SAFETY_CHECKS;
-  const row = rows[code];
-  if (!row) throw new TypeError(`Cannot read properties of undefined (reading 'check')`);   /* every code this module raises has its row (R24) */
+  const row = FILE_SAFETY_CHECKS[code];
   return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...extra };
 }
 /* R6, R24: a reason with its member words; an active kind no row names reads the general words. */
@@ -444,13 +455,7 @@ export class FileSafety {
   #cred(name) { const c = this.credentials; if (!c) throw new TypeError(`Cannot read properties of ${c} (reading '${name}')`); return c; }
   /** @param {string} name @returns {ProvenanceServices} */
   #prov(name) { const p = this.provenance; if (!p) throw new TypeError(`Cannot read properties of ${p} (reading '${name}')`); return p; }
-  /** @param {string} table @param {string} q @param {...unknown} a @returns {unknown[]} */
-  #rows(table, q, ...a) { return storedRows(table, this.#db(), q, ...a); }
-  /** @param {string} table @param {string} q @param {...unknown} a @returns {unknown} */
-  #one(table, q, ...a) { const r = this.#rows(table, q, ...a); return r.length ? r[0] : null; }
-  /* One count, `n`, as `this.#one(...).n` read it: a TypeError when the statement answers no row. */
-  /** @param {string} table @param {string} q @param {...unknown} a @returns {unknown} */
-  #count1(table, q, ...a) { return read(this.#one(table, q, ...a), "n"); }
+  /* Each table's rows are read by `storedRows`, its name written out (a row, `[0] ?? null`: rows are never null). */
   /** @template T @param {() => T} fn @returns {T} */
   #tx(fn) { return this.record && typeof this.record.transact === "function" ? this.record.transact(fn) : fn(); }
 
@@ -500,7 +505,7 @@ export class FileSafety {
   /** @param {string} key @returns {Kept | null} */
   #kept(key) {
     try {
-      const r = /** @type {{value: string} | null} */ (this.#one("fs_wakes", `SELECT value FROM fs_wakes WHERE key = ?`, key));
+      const r = (/** @type {{value: string}[]} */ (storedRows("fs_wakes", this.#db(), `SELECT value FROM fs_wakes WHERE key = ?`, key))[0] ?? null);
       return r ? /** @type {Kept | null} what `#keep` wrote */ (parse(r.value, null)) : null;
     } catch { return null; }
   }
@@ -515,7 +520,7 @@ export class FileSafety {
   /** @type {FileWorkListener[]} */
   #fileWork = [];
   /** @type {Map<string, number | null>} */
-  #answered = new Map();   /* R40: each batch's last R39 answer, so an act arms only a batch it gives work sooner */
+  #answered = new Map(/** @type {Array<[string, number | null]>} */ ([]));   /* R40: each batch's last R39 answer, so an act arms only a batch it gives work sooner */
   /** R40: a later module registers once at start; a second registration by one module, or a malformed one, is refused
    *  through membership's `listenerRefusal` (its R81).
    *  @param {unknown} module the registering module's name
@@ -542,7 +547,7 @@ export class FileSafety {
       for (const l of this.#fileWork) {
         try {
           /** @type {unknown} */
-          const r = Reflect.apply(l.fn, l, [{ batch, at }]);
+          const r = typeof l.fn === "function" ? Reflect.apply(l.fn, l, [{ batch, at }]) : undefined;   /* every listener held is a function (R40) */
           if ((typeof r === "object" || typeof r === "function") && r !== null && "catch" in r && typeof r.catch === "function") Reflect.apply(r.catch, r, [() => {}]);
         } catch { /* R40: nothing of the act */ }
       }
@@ -553,13 +558,13 @@ export class FileSafety {
   /* R1: every receipt puts its capture in the scan queue and the render queue (R12 renders only a file with a
      safe-view route); a receipt carrying a reputation answer adds a `reputation` note (R34); a routine safe-copy tool
      queues its copy (R32). It runs inside the receipt's own transaction and never refuses, delays or fails it. */
-  /** @param {unknown} event provenance's receipt @returns {{ok: true, queued: boolean, jobs?: string[], registrar?: string, jobs_refused?: {kind: string, reason: unknown}[]}} */
+  /** @param {unknown} event provenance's receipt @returns {{ok: true, queued: false} | ({ok: true, queued: true} & ({registrar: string} | {jobs: string[]} | {jobs: string[], jobs_refused: {kind: string, reason: unknown}[]}))} */
   #onReceipt(event) {
     try {
       const sha = shaOf(event && read(event, "capture_sha"));
       if (!HEX64.test(sha)) return { ok: true, queued: false };
       const at = iso(this.now());   /* R4 (G171): to the millisecond, so a file queued after a batch within its second is told from one the batch sent */
-      const fresh = !this.#one("fs_files", `SELECT 1 AS x FROM fs_files WHERE capture_sha = ?`, sha);
+      const fresh = !(storedRows("fs_files", this.#db(), `SELECT 1 AS x FROM fs_files WHERE capture_sha = ?`, sha)[0] ?? null);
       this.#db().exec(`INSERT OR IGNORE INTO fs_files (capture_sha, queued_at, render_state) VALUES (?, ?, 'queued')`, sha, at);
       if (this.#routineTools("cdr").length)
         this.#db().exec(`INSERT OR IGNORE INTO fs_copies (capture_sha, state, queued_at) VALUES (?, 'queued', ?)`, sha, at);
@@ -570,7 +575,7 @@ export class FileSafety {
       if (rep && typeof rep === "object" && hasFields(rep) && typeof rep.listed === "boolean") {
         this.#writeNote(sha, { kind: "reputation", tool: String(rep.tool ?? "reputation"), engine: String(rep.tool ?? "reputation"),
           engine_version: "not reported", signatures: null, scanned_at: typeof rep.checked_at === "string" ? rep.checked_at : at,
-          result: rep.listed ? "listed" : "not_listed", findings: Array.isArray(rep.categories) ? rep.categories.map(String) : [] });
+          result: rep.listed ? "listed" : "not_listed", findings: isList(rep.categories) ? rep.categories.map(String) : [] });
         if (rep.listed) this.#count("reputation_listed");
       }
       this.#stampHome(sha);
@@ -586,7 +591,7 @@ export class FileSafety {
      keeps its own queues and says so. The safe-view route is known from the bytes, which this synchronous act does not read: a name
      that says it is no document (a picture, a page, an archive, plain text) registers none, anything else registers it. */
   static #NO_VIEW = /\.(?:png|jpe?g|gif|webp|bmp|tiff?|heic|svg|html?|txt|zip|tar|gz|json|xml|md)(?:[?#].*)?$/i;
-  /** @param {string} sha @param {unknown} event @returns {{registrar: string} | {jobs: string[], jobs_refused?: {kind: string, reason: unknown}[]}} */
+  /** @param {string} sha @param {unknown} event @returns {{registrar: string} | {jobs: string[]} | {jobs: string[], jobs_refused: {kind: string, reason: unknown}[]}} */
   #registerJobs(sha, event) {
     const fn = this.registerJob;
     if (typeof fn !== "function") return { registrar: "absent" };
@@ -601,7 +606,8 @@ export class FileSafety {
       if (!r || !hasFields(r) || r.ok !== true) refused.push({ kind, reason: (r && hasFields(r) && r.reason) || "REGISTRAR_REFUSED" });
     }
     if (refused.length) this.#log({ event: "job_not_registered", sha: sha.slice(0, 12), refused });
-    return { jobs: kinds.filter((k) => !refused.some((x) => x.kind === k)), ...(refused.length ? { jobs_refused: refused } : {}) };
+    const jobs = kinds.filter((k) => !refused.some((x) => x.kind === k));
+    return refused.length ? { jobs, jobs_refused: refused } : { jobs };
   }
   /* R55 (R-LOG): one JSON line named by this module, never naming a member (R10). */
   /** @param {{event: string, readonly [field: string]: unknown}} line */
@@ -628,7 +634,7 @@ export class FileSafety {
       const prov = this.#prov("receiptsOfCapture");
       if (typeof prov.receiptsOfCapture === "function") return FileSafety.#rowsOf(prov.receiptsOfCapture({ captureSha: sha })) || [];
       const all = FileSafety.#rowsOf(this.#prov("receipts").receipts({})) || [];
-      if (!Array.isArray(all)) throw new TypeError("rows.filter is not a function");
+      if (!isList(all)) throw new TypeError("rows.filter is not a function");
       return all.filter((r) => read(r, "capture_sha") === sha);
     } catch { return []; }
   }
@@ -655,14 +661,14 @@ export class FileSafety {
     if (!HEX64.test(sha)) return { sha, refused: refusal("FILE_NOT_HELD", "captureSha names a capture by its SHA-256, 64 hex.", { captureSha: captureSha ?? null }) };
     const absent = () => ({ sha, refused: refusal("FILE_NOT_HELD", "No capture this viewer may see is held under this digest. Nothing was read.", { captureSha: sha }) });
     const home = this.#home(sha);
-    const known = !!home || !!this.#one("fs_files", `SELECT 1 AS x FROM fs_files WHERE capture_sha = ?`, sha) || Number(read(this.#receiptsOf(sha), "length")) > 0;
+    const known = !!home || !!(storedRows("fs_files", this.#db(), `SELECT 1 AS x FROM fs_files WHERE capture_sha = ?`, sha)[0] ?? null) || Number(read(this.#receiptsOf(sha), "length")) > 0;
     if (!known) return absent();
     if (viewer !== undefined) {
       const gate = viewerPredicate(viewer);
       if (gate.scope === "DENY") return absent();
       /* R51 (D6, F3a): a member's sight is judged by the capture's home; a service that serves the file's bytes or a view or copy of
          them (`serves`) refuses a capture whose home is not found, never serving it as though it had no sight to check */
-      if (gate.scope !== "member" && ((serves && !home) || (home && !this.#one("bundles", `SELECT 1 AS x FROM bundles b WHERE b.bundle_id = ? AND (${gate.sql})`, home, ...gate.args))))
+      if (gate.scope !== "member" && ((serves && !home) || (home && !([...this.#db().exec(`SELECT 1 AS x FROM bundles b WHERE b.bundle_id = ? AND (${gate.sql})`, home, ...gate.args)][0] ?? null))))
         return absent();
     }
     /* END DEC-49 REGION is-capture-held */
@@ -680,7 +686,7 @@ export class FileSafety {
     try {
       /** @type {unknown} */
       const p = this.#prov("partsOf").partsOf(sha);
-      return Array.isArray(p) && p.length ? p.map((/** @type {unknown} */ x) => ({ sha256: read(x, "sha256"), bytes: read(x, "bytes") })) : null;
+      return isList(p) && p.length ? p.map((x) => ({ sha256: read(x, "sha256"), bytes: read(x, "bytes") })) : null;
     } catch { return null; }
   }
   /* The target `file-scanner` reads (its Terms): the digest and, for a capture held in parts, its parts in order. */
@@ -712,7 +718,7 @@ export class FileSafety {
       if (await ev.head(sha)) return true;
       const parts = this.#parts(sha);
       if (!parts || !parts.length) return false;
-      for (const p of parts) if (!(await ev.head(/** @type {string} */ (p.sha256)))) return false;
+      for (const p of parts) if (!(await ev.head(p.sha256))) return false;
       return true;
     } catch { return false; }
   }
@@ -724,7 +730,7 @@ export class FileSafety {
     if (!ev || typeof ev.head !== "function") return null;
     try {
       const h = await ev.head(sha);
-      if (h && Number.isFinite(Number(h.size))) return Number(h.size);
+      if (h && Number.isFinite(Number(read(h, "size")))) return Number(read(h, "size"));
       const parts = this.#parts(sha);
       return parts && parts.length ? parts.reduce((/** @type {number} */ n, p) => /** @type {number} */ (n + /** @type {number} */ (p.bytes)), 0) : null;
     } catch { return null; }
@@ -746,21 +752,23 @@ export class FileSafety {
      `GRADE_READ_MAX`, and above it is judged by range reads of its head and its end (an office package by its directory); any
      other longer file is judged by its start, cut back to a whole character, its remainder not read.
      `{bytes, whole, format, size, src, encrypted, encoding, image, directory, tooLarge?}`, or null when the bytes are not held. */
+  /** @returns {LookCache} */
+  static #newCache() { return { looks: new Map(/** @type {Array<[string, Look | null]>} */ ([])), grades: new Map(/** @type {Array<[string, Grade]>} */ ([])) }; }
   /** @param {string} sha @param {LookCache | null} [cache] @returns {Promise<Look | null>} */
   async #look(sha, cache = null) {
-    const kept = cache ? cache.get(`look:${sha}`) : undefined;
-    if (kept !== undefined) return /** @type {Look | null} the look this call kept under its key */ (kept);
+    const kept = cache ? cache.looks.get(sha) : undefined;
+    if (kept !== undefined) return kept;
     const out = await this.#lookAt(sha);
-    if (cache) cache.set(`look:${sha}`, out);
+    if (cache) cache.looks.set(sha, out);
     return out;
   }
   /* X19 (G136b): a look is let go once its grade is made, so a call over an archive of thousands of members holds one member's bytes at a
      time and not all of them until it returns. */
   /** @param {LookCache} cache @param {string} sha */
   #letGo(cache, sha) {
-    const l = /** @type {Look | null | undefined} the look kept under its key */ (cache.get(`look:${sha}`));
+    const l = cache.looks.get(sha);
     if (l && l.held && this.ledger) this.ledger.release(l.held, "file-safety.look");
-    cache.delete(`look:${sha}`);
+    cache.looks.delete(sha);
   }
   /** @param {string} sha @returns {Promise<Look | null>} */
   async #lookAt(sha) {
@@ -821,7 +829,7 @@ export class FileSafety {
      second call is made for the same file. At the bound the caller is told `{late: true}` and returns; the work goes on and records its
      result when it arrives, and the file stays queued (never opened or shown scanned) until it has. */
   /** @type {Map<string, Flight>} */
-  #inflight = new Map();   /* key -> {p, at}: a call that has run past `RENDER_INFLIGHT_STALE_MS` is taken to be lost and may be made again */
+  #inflight = new Map(/** @type {Array<[string, Flight]>} */ ([]));   /* key -> {p, at}: a call that has run past `RENDER_INFLIGHT_STALE_MS` is taken to be lost and may be made again */
   /** @param {string} key @returns {Promise<unknown> | null} */
   #live(key) {
     const e = this.#inflight.get(key);
@@ -858,7 +866,7 @@ export class FileSafety {
      whoever asks while it is in flight, so no second call is made for the same file (a scan before opening, a deeper check, a
      batch). A file in a batch in flight waits for that batch and answers from the note it wrote. */
   /** @type {Set<string>} */
-  #batchShas = new Set();
+  #batchShas = new Set(/** @type {string[]} */ ([]));
   /** @param {string} sha @returns {Promise<ScanRun>} */
   #clamavOnce(sha) {
     const key = `scan:${sha}`;
@@ -867,7 +875,7 @@ export class FileSafety {
     return this.#track(key, Promise.resolve().then(async () => {
       if (this.#batchShas.has(sha)) {
         await this.#live("scanbatch");
-        const n = /** @type {NoteRow | null} */ (this.#one("fs_notes", `SELECT * FROM fs_notes WHERE capture_sha = ? AND kind = 'scan' AND tool = 'clamav' ORDER BY seq DESC LIMIT 1`, sha));
+        const n = (/** @type {NoteRow[]} */ (storedRows("fs_notes", this.#db(), `SELECT * FROM fs_notes WHERE capture_sha = ? AND kind = 'scan' AND tool = 'clamav' ORDER BY seq DESC LIMIT 1`, sha))[0] ?? null);
         /** @type {ScanRun} */
         const fromBatch = n ? { verdict: { ...FileSafety.#note(n), detail: n.reason ?? undefined }, noteId: n.note_id } : { failed: "SCANNER_UNREACHABLE" };
         return fromBatch;
@@ -898,7 +906,7 @@ export class FileSafety {
     const r = await this.#scanner("/scan", { store: this.store, targets: [this.#target(sha)] });
     if (r.absent) return { absent: true };
     if (r.unreachable || !r.body || r.body.ok !== true || !Array.isArray(r.body.verdicts) || !r.body.verdicts[0])
-      return { failed: /** @type {string} a code file-scanner states */ ((r.body && r.body.code) || "SCANNER_UNREACHABLE") };
+      return { failed: (r.body && r.body.code) || "SCANNER_UNREACHABLE" };
     return { verdict: r.body.verdicts[0] };
   }
 
@@ -913,7 +921,7 @@ export class FileSafety {
     const same = this.#sameNotScanned(sha, v);
     if (same) return same;
     const noteId = `FSN-${[...crypto.getRandomValues(new Uint8Array(8))].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
-    const findings = Array.isArray(v.findings) ? v.findings.map((/** @type {unknown} */ f) => String(f)) : [];
+    const findings = isList(v.findings) ? v.findings.map((f) => String(f)) : [];
     this.#db().exec(`INSERT INTO fs_notes (note_id, capture_sha, bundle_id, kind, tool, engine, engine_version, signatures, scanned_at,
                      result, findings, reason, checks, vendor_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       noteId, sha, this.#home(sha), v.kind, String(v.tool ?? "unknown"), v.engine == null ? null : String(v.engine),
@@ -947,25 +955,25 @@ export class FileSafety {
   /** @param {string} sha @param {Verdict} v @returns {string | null} */
   #sameNotScanned(sha, v) {
     if (String(v.result) !== "not_scanned" || !["scan", "sandbox", "copy"].includes(String(v.kind))) return null;
-    const last = /** @type {{note_id: string, result: string, reason: string | null} | null} */ (this.#one("fs_notes", `SELECT note_id, result, reason FROM fs_notes WHERE capture_sha = ? AND kind = ? AND tool = ?
+    const last = (/** @type {{note_id: string, result: string, reason: string | null}[]} */ (storedRows("fs_notes", this.#db(), `SELECT note_id, result, reason FROM fs_notes WHERE capture_sha = ? AND kind = ? AND tool = ?
                             AND COALESCE(engine, '') = ? ORDER BY seq DESC LIMIT 1`,
-                           sha, v.kind, String(v.tool ?? "unknown"), v.engine == null ? "" : String(v.engine)));
+                           sha, v.kind, String(v.tool ?? "unknown"), v.engine == null ? "" : String(v.engine)))[0] ?? null);
     return last && last.result === "not_scanned" && (last.reason ?? null) === (v.reason == null ? null : String(v.reason)) ? last.note_id : null;
   }
   /** @param {NoteRow} r @returns {Note} */
   static #note(r) {
     return { note_id: r.note_id, kind: r.kind, tool: r.tool, engine: r.engine, engine_version: r.engine_version,
-             signatures: parse(r.signatures, null), scanned_at: r.scanned_at, result: r.result, findings: parse(r.findings, []),
+             signatures: parse(r.signatures, null), scanned_at: r.scanned_at, result: r.result, findings: FileSafety.#names(r.findings),
              ...(r.reason != null ? { reason: r.reason } : {}), ...(r.checks != null ? { checks: parse(r.checks, []) } : {}),
              ...(r.vendor_ref != null ? { vendor_ref: r.vendor_ref } : {}) };
   }
   /** @param {string} sha @returns {NoteRow[]} */
-  #notesOf(sha) { return /** @type {NoteRow[]} */ (this.#rows("fs_notes", `SELECT * FROM fs_notes WHERE capture_sha = ? ORDER BY seq`, sha)); }
+  #notesOf(sha) { return /** @type {NoteRow[]} */ (storedRows("fs_notes", this.#db(), `SELECT * FROM fs_notes WHERE capture_sha = ? ORDER BY seq`, sha)); }
   /* R8: the newest ClamAV `clean` note, by its scan's instant. */
   /** @param {string} sha @returns {NoteRow | null} */
   #lastClean(sha) {
-    return /** @type {NoteRow | null} */ (this.#one("fs_notes", `SELECT * FROM fs_notes WHERE capture_sha = ? AND kind = 'scan' AND tool = 'clamav' AND result = 'clean'
-                      ORDER BY scanned_at DESC, seq DESC LIMIT 1`, sha));
+    return (/** @type {NoteRow[]} */ (storedRows("fs_notes", this.#db(), `SELECT * FROM fs_notes WHERE capture_sha = ? AND kind = 'scan' AND tool = 'clamav' AND result = 'clean'
+                      ORDER BY scanned_at DESC, seq DESC LIMIT 1`, sha))[0] ?? null);
   }
 
   /** R2: the capture's notes, oldest first.
@@ -993,14 +1001,14 @@ export class FileSafety {
   /* ===== scan holds (R15–R19) ===== */
 
   /** @param {string} sha @returns {HoldRow[]} */
-  #openHolds(sha) { return /** @type {HoldRow[]} */ (this.#rows("fs_holds", `SELECT * FROM fs_holds WHERE capture_sha = ? AND state <> 'released' ORDER BY seq`, sha)); }
+  #openHolds(sha) { return /** @type {HoldRow[]} */ (storedRows("fs_holds", this.#db(), `SELECT * FROM fs_holds WHERE capture_sha = ? AND state <> 'released' ORDER BY seq`, sha)); }
   /* R16, R19: a found note places a hold over the names no hold of this file has covered; a hold that already names a
      finding also names the engine that found it again, so R18 reads every engine behind it. */
   /** @param {string} sha @param {string} noteId @param {string[]} names @param {Verdict} v */
   #placeHold(sha, noteId, names, v) {
     /** @type {HoldEngine} */
     const engine = { tool: String(v.tool ?? "unknown"), engine: v.engine == null ? null : String(v.engine) };
-    const all = /** @type {HoldRow[]} */ (this.#rows("fs_holds", `SELECT * FROM fs_holds WHERE capture_sha = ? ORDER BY seq`, sha));
+    const all = /** @type {HoldRow[]} */ (storedRows("fs_holds", this.#db(), `SELECT * FROM fs_holds WHERE capture_sha = ? ORDER BY seq`, sha));
     const covered = new Set(all.flatMap((h) => FileSafety.#names(h.names)));
     for (const h of all.filter((x) => x.state !== "released")) {
       const hn = FileSafety.#names(h.names);
@@ -1049,7 +1057,7 @@ export class FileSafety {
       /** @type {Finding[]} */
       const findings = [];
       /** @type {Map<string, Set<string>>} */
-      const open = new Map();   /* each capture's open holds' names, read once in this call */
+      const open = new Map(/** @type {Array<[string, Set<string>]>} */ ([]));   /* each capture's open holds' names, read once in this call */
       /** @type {(sha: string) => Set<string>} */
       const heldNames = (sha) => {
         const known = open.get(sha);
@@ -1059,7 +1067,7 @@ export class FileSafety {
         return names;
       };
       let last = from, more = false;
-      for (const r of /** @type {NoteRow[]} */ (this.#rows("fs_notes", `SELECT * FROM fs_notes WHERE result = 'found' AND kind <> 'copy' AND seq > ? ORDER BY seq`, from))) {
+      for (const r of /** @type {NoteRow[]} */ (storedRows("fs_notes", this.#db(), `SELECT * FROM fs_notes WHERE result = 'found' AND kind <> 'copy' AND seq > ? ORDER BY seq`, from))) {
         if (lo !== null && !(msOf(r.scanned_at) >= lo)) continue;
         if (viewer !== undefined && this.#held(r.capture_sha, viewer).refused) continue;
         if (findings.length >= lim) { more = true; break; }
@@ -1115,7 +1123,8 @@ export class FileSafety {
         if (released.length) {
           this.#count("holds_released", released.length);
           const left = this.#openHolds(sha).length;
-          return { ok: true, captureSha: sha, state: left ? "pending_second" : "released", by: [released[0], who], ...(left ? { still_held: left } : {}) };
+          return left ? { ok: true, captureSha: sha, state: "pending_second", by: [released[0], who], still_held: left }
+                      : { ok: true, captureSha: sha, state: "released", by: [released[0], who] };
         }
         return { ok: true, captureSha: sha, state: "pending_second" };
       });
@@ -1125,7 +1134,7 @@ export class FileSafety {
   /* R18: a hold whose findings all come from the built-in ClamAV is released by a deeper check on the same bytes whose
      structure check passed and in which an engine of a different family answered clean. A hold any other engine found
      is the members' to release (R17). */
-  /** @param {string} sha @param {string} noteId @param {{tool: string | null, engine: string | null}} verdict @returns {EngineRelease[]} */
+  /** @param {string} sha @param {string} noteId @param {{tool: string | null | undefined, engine: string | null | undefined}} verdict @returns {EngineRelease[]} */
   #secondEngineRelease(sha, noteId, verdict) {
     /** @type {EngineRelease[]} */
     const out = [];
@@ -1148,6 +1157,9 @@ export class FileSafety {
   /* provenance's R62 answer: an object whose `fetched` is a boolean. */
   /** @param {unknown} a @returns {a is Fetched} */
   static #isFetched(a) { return !!a && typeof a === "object" && hasFields(a) && typeof a.fetched === "boolean"; }
+  /* A file of an active format was looked at, so its bytes are held; else the reader's read of them would throw. */
+  /** @param {Uint8Array | null} bytes @returns {Uint8Array} */
+  static #heldBytes(bytes) { if (!bytes) throw new TypeError("Cannot read properties of null (reading 'length')"); return bytes; }
   /** @param {string} sha @returns {Promise<Fetched>} */
   async #fetched(sha) {
     try {
@@ -1185,7 +1197,8 @@ export class FileSafety {
      each member's grade for this call. Never stored (R7). */
   /** @param {string} sha @param {string[]} path @param {LookCache} cache @returns {Promise<Grade>} */
   async #grade(sha, path, cache) {
-    if (cache.has(sha)) return /** @type {Grade} the grade this call kept under the digest */ (cache.get(sha));
+    const known = cache.grades.get(sha);
+    if (known) return known;
     /** @type {Reason[]} */
     const reasons = [];
     /** @type {(code: string, extra?: {readonly [field: string]: unknown}) => void} */
@@ -1195,7 +1208,7 @@ export class FileSafety {
     const look = await this.#look(sha, cache);
     const bytes = look ? look.bytes : null;
     const format = look ? look.format : "unknown";
-    /** @type {unknown[] | null} */
+    /** @type {ReadonlyArray<unknown> | null} */
     let active = null;
     /** @type {ArchiveCounts | null} */
     let archive = null;
@@ -1228,10 +1241,10 @@ export class FileSafety {
     } else if (ACTIVE_FORMATS.includes(format)) {
       /* R56: above `GRADE_READ_MAX` an office or OpenDocument file is graded from its directory and its small relationship parts, read
          by range; any other kind that large has its active content unread (R51, F10), high as R6 states for an unread item */
-      /** @type {ActiveRead} */
+      /** @type {{readonly ok: true, readonly active: ReadonlyArray<unknown>} | {ok: false, why: string}} */
       const got = look && look.tooLarge
         ? (CONTAINER_FORMATS.includes(format) ? await activeFromDirectory(format, look.src, look.directory) : { ok: true, active: [{ kind: "unread" }] })
-        : await readActive(format, bytes);
+        : await readActive(format, FileSafety.#heldBytes(bytes));
       if (!got.ok) add("format_unchecked", { why: got.why });
       else {
         active = got.active;
@@ -1245,8 +1258,8 @@ export class FileSafety {
     } else if (!PLAIN_FORMATS.includes(format)) add("format_unchecked");
     /* R54: a file or member the structure shows encrypted, or the scanner could not read, is graded high and never clean */
     if (look && look.encrypted) add("encrypted");
-    const clam = /** @type {{result: string, reason: string | null} | null} */ (this.#one("fs_notes", `SELECT result, reason FROM fs_notes WHERE capture_sha = ? AND kind = 'scan' AND tool = 'clamav' AND result <> 'not_scanned'
-                            ORDER BY seq DESC LIMIT 1`, sha));
+    const clam = (/** @type {{result: string, reason: string | null}[]} */ (storedRows("fs_notes", this.#db(), `SELECT result, reason FROM fs_notes WHERE capture_sha = ? AND kind = 'scan' AND tool = 'clamav' AND result <> 'not_scanned'
+                            ORDER BY seq DESC LIMIT 1`, sha))[0] ?? null);
     if (clam && clam.result === "encrypted") add("encrypted");
     if (clam && clam.result === "unscannable") add("unscannable", { limit: clam.reason ?? null });
     /* R45 (B2): a file longer than the start `#look` reads, judged by that start alone, is never graded lower for its unread rest; a
@@ -1254,19 +1267,19 @@ export class FileSafety {
     if (look && !look.whole && !(look.format === "image" || look.format === "zip" || (look.tooLarge && CONTAINER_FORMATS.includes(look.format)))) add("unread");
     const hold = this.#holdOf(sha);
     if (hold) add("scan_hold");
-    const listed = this.#one("fs_notes", `SELECT 1 AS x FROM fs_notes WHERE capture_sha = ? AND kind = 'reputation' AND result = 'listed' LIMIT 1`, sha);
+    const listed = (storedRows("fs_notes", this.#db(), `SELECT 1 AS x FROM fs_notes WHERE capture_sha = ? AND kind = 'reputation' AND result = 'listed' LIMIT 1`, sha)[0] ?? null);
     if (listed) add("bad_reputation");
     /** @type {(kind: string) => Note | null} */
-    const latest = (kind) => { const r = /** @type {NoteRow | null} */ (this.#one("fs_notes", `SELECT * FROM fs_notes WHERE capture_sha = ? AND kind = ? ORDER BY seq DESC LIMIT 1`, sha, kind)); return r ? FileSafety.#note(r) : null; };
-    const view = /** @type {FileRow | null} */ (this.#one("fs_files", `SELECT * FROM fs_files WHERE capture_sha = ?`, sha));
-    const copy = /** @type {CopyRow | null} */ (this.#one("fs_copies", `SELECT * FROM fs_copies WHERE capture_sha = ?`, sha));
+    const latest = (kind) => { const r = (/** @type {NoteRow[]} */ (storedRows("fs_notes", this.#db(), `SELECT * FROM fs_notes WHERE capture_sha = ? AND kind = ? ORDER BY seq DESC LIMIT 1`, sha, kind))[0] ?? null); return r ? FileSafety.#note(r) : null; };
+    const view = (/** @type {FileRow[]} */ (storedRows("fs_files", this.#db(), `SELECT * FROM fs_files WHERE capture_sha = ?`, sha))[0] ?? null);
+    const copy = (/** @type {CopyRow[]} */ (storedRows("fs_copies", this.#db(), `SELECT * FROM fs_copies WHERE capture_sha = ?`, sha))[0] ?? null);
     /** @type {Grade} */
     const g = { threat: reasons.length ? "high" : "low", reasons, source, format, active, scan_hold: hold,
                 ...(look && look.format === "image" && look.image ? { image: { type: look.image, read: READ_IMAGES.includes(look.image) } } : {}),
                 latest_scan: latest("scan"), latest_deeper: latest("deeper"),
                 safe_view: view ? { state: view.render_state, route: view.render_route, sha256: view.render_sha } : null,
                 safe_copy: copy ? { state: copy.state, sha256: copy.copy_sha } : null, archive };
-    cache.set(sha, g);
+    cache.grades.set(sha, g);
     /* a member's bytes are let go when its grade is in; the call's own file stays for the call's other readers */
     if (path.length) this.#letGo(cache, sha);
     return g;
@@ -1280,7 +1293,7 @@ export class FileSafety {
       const h = this.#held(captureSha, viewer);
       if (h.refused) return h.refused;
       /** @type {LookCache} */
-      const cache = new Map();
+      const cache = FileSafety.#newCache();
       try { return { ok: true, captureSha: h.sha, ...(await this.#grade(h.sha, [], cache)), reading: readingStatement() }; }
       finally { this.#letGo(cache, h.sha); }
     } catch { return refusal("FILE_NOT_HELD", "The grade could not be computed. Nothing was read.", { captureSha: captureSha ?? null }); }
@@ -1304,9 +1317,9 @@ export class FileSafety {
   /* R8's deeper path: a deeper check that ended clean less than `DEEPER_CHECK_FRESH_MS` ago with no `found` note since. */
   /** @param {string} sha @returns {boolean} */
   #freshDeeper(sha) {
-    const d = /** @type {NoteRow | null} */ (this.#one("fs_notes", `SELECT * FROM fs_notes WHERE capture_sha = ? AND kind = 'deeper' AND result = 'clean' ORDER BY seq DESC LIMIT 1`, sha));
+    const d = (/** @type {NoteRow[]} */ (storedRows("fs_notes", this.#db(), `SELECT * FROM fs_notes WHERE capture_sha = ? AND kind = 'deeper' AND result = 'clean' ORDER BY seq DESC LIMIT 1`, sha))[0] ?? null);
     if (!d || !(this.now() - Date.parse(d.scanned_at) < DEEPER_CHECK_FRESH_MS)) return false;
-    return !this.#one("fs_notes", `SELECT 1 AS x FROM fs_notes WHERE capture_sha = ? AND result = 'found' AND kind <> 'copy' AND seq > ?`, sha, d.seq);
+    return !(storedRows("fs_notes", this.#db(), `SELECT 1 AS x FROM fs_notes WHERE capture_sha = ? AND result = 'found' AND kind <> 'copy' AND seq > ?`, sha, d.seq)[0] ?? null);
   }
   /** @param {string} sha @returns {boolean} */
   #cleanFresh(sha) { const c = this.#lastClean(sha); return !!c && this.now() - Date.parse(c.scanned_at) < RESCAN_INTERVAL_MS; }
@@ -1318,7 +1331,7 @@ export class FileSafety {
    * @param {{override?: unknown, warned?: unknown, run?: boolean, cache?: LookCache}} [opts]
    * @returns {Promise<Decision>}
    */
-  async #decide(sha, { override = false, warned = undefined, run = true, cache = new Map() } = {}) {
+  async #decide(sha, { override = false, warned = undefined, run = true, cache = FileSafety.#newCache() } = {}) {
     /* DEC-49 REGION is-under-scan-hold */
     if (this.#openHolds(sha).length) return { refuse: "SCAN_HOLD" };
     /* END DEC-49 REGION is-under-scan-hold */
@@ -1345,7 +1358,7 @@ export class FileSafety {
       if (v.result === "found") return { refuse: "SCAN_HOLD" };
       if (v.result === "clean") return { open: path };
       if (v.result === "encrypted") return { refuse: "NOT_SCANNED", reason: "ENCRYPTED" };
-      const why = /** @type {string} the scanner's reason, as its Terms state it */ (v.reason || v.detail || v.result);
+      const why = v.reason || v.detail || v.result;
       return high && this.#lastClean(sha) ? { refuse: "SCAN_STALE", reason: why } : { refuse: "NOT_SCANNED", reason: why };
     };
     /* END DEC-49 REGION is-scan-before-opening */
@@ -1362,14 +1375,14 @@ export class FileSafety {
     if (!run) {
       /* R9: the warned path is open to a member who gives both confirmations, when R8's warned arm would open it */
       const w = await scan("warned", true);
-      return w.open ? { open: "warned", needs_confirmation: true } : w;
+      return "open" in w ? { open: "warned", needs_confirmation: true } : w;
     }
     /* DEC-49 REGION is-high-risk-path */
     return { refuse: "SAFE_VIEW_ONLY" };
     /* END DEC-49 REGION is-high-risk-path */
   }
 
-  /** @param {Decision} d @returns {FileSafetyRefusal} */
+  /** @param {Refuse} d @returns {FileSafetyRefusal} */
   static #refusalFor(d) {
     /** @type {{readonly [code: string]: string}} */
     const details = {
@@ -1380,9 +1393,9 @@ export class FileSafety {
       WARNING_NOT_CONFIRMED: localize("file-safety.index.warned_must_be_exactly", "warned must be exactly {own_device: true, no_macros: true}. Nothing was served."),
       SAFE_VIEW_ONLY: "The file is high risk and neither a fresh deeper check nor the warned path opens it. Nothing was served.",
     };
-    const code = String(d.refuse);   /* called only for a refusal */
+    const code = d.refuse;
     const detail = details[code];
-    return refusal(code, detail, d.reason ? { not_scanned: d.reason } : {});
+    return refusal(code, detail, "reason" in d && d.reason ? { not_scanned: d.reason } : {});
   }
 
   /* The capture's bytes exactly as `capture`'s R21 get serves them (`x-capture-sha256` equal to the digest). */
@@ -1411,8 +1424,8 @@ export class FileSafety {
       const h = this.#held(captureSha, viewer, { serves: true });
       if (h.refused) return h.refused;
       const d = await this.#decide(h.sha, { override, warned, run: true });
-      if (d.refuse) return FileSafety.#refusalFor(d);
-      return await this.#serveOriginal(h.sha, d.stated || null);
+      if ("refuse" in d) return FileSafety.#refusalFor(d);
+      return await this.#serveOriginal(h.sha, "stated" in d ? d.stated : null);
     } catch { return refusal("NOT_SCANNED", "The original could not be opened. Nothing was served.", { captureSha: captureSha ?? null }); }
   }
 
@@ -1427,21 +1440,21 @@ export class FileSafety {
     } catch { return { ok: true, captureSha: shaOf(captureSha) || null, may_open: false, path: null, why: "NOT_SCANNED", reading: readingStatement() }; }
   }
   /** @param {string} sha @param {LookCache} [cache] @returns {Promise<OriginalState>} */
-  async #stateOf(sha, cache = new Map()) {
+  async #stateOf(sha, cache = FileSafety.#newCache()) {
     const deeperFirst = this.#freshDeeper(sha) && !this.#openHolds(sha).length;
     const d = await this.#decide(sha, { override: deeperFirst, warned: undefined, run: false, cache });
     /* R53: reading is not gated by anything here, and the answer says so by key */
-    if (d.open) return { may_open: true, path: d.open, why: null, ...(d.stated ? { stated: d.stated } : {}), reading: readingStatement() };
-    return { may_open: false, path: null, why: d.refuse, ...(d.reason ? { not_scanned: d.reason } : {}), reading: readingStatement() };
+    if ("open" in d) return { may_open: true, path: d.open, why: null, ...("stated" in d ? { stated: d.stated } : {}), reading: readingStatement() };
+    return { may_open: false, path: null, why: d.refuse, ...("reason" in d && d.reason ? { not_scanned: d.reason } : {}), reading: readingStatement() };
   }
 
   /* ===== the safe view (R11, R12) ===== */
 
-  /** @param {string} sha @returns {FileRow} */
+  /** @param {string} sha @returns {FileRow | null} */
   #ensureQueued(sha) {
     this.#db().exec(`INSERT OR IGNORE INTO fs_files (capture_sha, bundle_id, queued_at, render_state) VALUES (?, ?, ?, 'queued')`,
                   sha, this.#home(sha), iso(this.now()));
-    return /** @type {FileRow} the row just ensured */ (this.#one("fs_files", `SELECT * FROM fs_files WHERE capture_sha = ?`, sha));
+    return (/** @type {FileRow[]} */ (storedRows("fs_files", this.#db(), `SELECT * FROM fs_files WHERE capture_sha = ?`, sha))[0] ?? null);
   }
 
   /* R11 (G137a): the safe view is a view, not a reading, and says so; a view cut at the page cap says how much of the document it holds. */
@@ -1458,7 +1471,7 @@ export class FileSafety {
   /* R54: whether the scanner could not read the file for a password (its newest ClamAV note), as the structure shows it too. */
   /** @param {string} sha @returns {boolean} */
   #scanNoteEncrypted(sha) {
-    const n = /** @type {{result: string} | null} */ (this.#one("fs_notes", `SELECT result FROM fs_notes WHERE capture_sha = ? AND kind = 'scan' AND tool = 'clamav' AND result <> 'not_scanned' ORDER BY seq DESC LIMIT 1`, sha));
+    const n = (/** @type {{result: string}[]} */ (storedRows("fs_notes", this.#db(), `SELECT result FROM fs_notes WHERE capture_sha = ? AND kind = 'scan' AND tool = 'clamav' AND result <> 'not_scanned' ORDER BY seq DESC LIMIT 1`, sha))[0] ?? null);
     return !!n && n.result === "encrypted";
   }
 
@@ -1473,13 +1486,13 @@ export class FileSafety {
       if (h.refused) return h.refused;
       const sha = h.sha;
       /** @type {LookCache} */
-      const cache = new Map();
+      const cache = FileSafety.#newCache();
       const look = await this.#look(sha, cache);
       const format = look ? look.format : "unknown";
       const route = safeViewRoute(format);
       /* R51 (F3b): bytes not held yet, and a view queued or waiting for them: it is on its way, not a file of no route */
       if (!look) {
-        const q = /** @type {{render_state: string} | null} */ (this.#one("fs_files", `SELECT render_state FROM fs_files WHERE capture_sha = ?`, sha));
+        const q = (/** @type {{render_state: string}[]} */ (storedRows("fs_files", this.#db(), `SELECT render_state FROM fs_files WHERE capture_sha = ?`, sha))[0] ?? null);
         if (q && (q.render_state === "queued" || q.render_state === "waiting" || q.render_state === "rendering"))
           return refusal("SAFE_VIEW_PENDING", "The safe view is queued.", { captureSha: sha });
       }
@@ -1514,12 +1527,13 @@ export class FileSafety {
         const s = whole ? (windowed ? await sheetWindow(format, whole, { sheet: sheet === "" ? null : sheet, fromRow: row1 }) : await sheetsOf(format, whole))
           : { ok: false, why: over ? "TOO_LARGE" : "NOT_FOUND", ...(over ? { size, bound: GRADE_READ_MAX } : {}) };
         if (!s.ok) return refusal("SAFE_VIEW_FAILED", "The spreadsheet's cells could not be read.", { captureSha: sha, renderer_reason: s.why,
-          ...(s.size !== undefined ? { size: s.size, bound: s.bound, format } : {}) });
+          ...("size" in s && s.size !== undefined ? { size: s.size, bound: "bound" in s ? s.bound : undefined, format } : {}) });
         this.#count("safe_views");
         return { ok: true, kind: "data", derived: true, of: sha, sheets: s.sheets, sheets_total: s.sheets_total, sheets_truncated: s.sheets_truncated, original };
       }
       if (!this.#scannerBinding()) return refusal("RENDERER_ABSENT", localize("file-safety.index.your_teams_civicsmith_has_no", "Your team's Civicsmith has no safe view installed. Nothing was rendered."), { captureSha: sha });
       const row = this.#ensureQueued(sha);
+      if (!row) throw new TypeError("Cannot read properties of null (reading 'render_state')");
       /* DEC-49 REGION is-safe-view-made */
       if (row.render_state === "failed")
         return refusal("SAFE_VIEW_FAILED", "The renderer refused the file.", { captureSha: sha, renderer_reason: row.render_reason, renderer_detail: row.render_detail });
@@ -1589,7 +1603,7 @@ export class FileSafety {
       return "rendered";
     }
     if (r.stream) await FileSafety.#drop(r.stream);
-    const code = /** @type {string} a code file-scanner states */ ((r.body && r.body.code) || (!bucket ? "R2_NOT_CONFIGURED" : "RENDER_FAILED"));
+    const code = (r.body && r.body.code) || (!bucket ? "R2_NOT_CONFIGURED" : "RENDER_FAILED");
     if (code === "NOT_FOUND") return this.#renderWaits(sha);
     const transient = r.body && (r.body.class === "transient" || code === "TIME_LIMIT" || code === "SCANNER_UNREACHABLE");
     return transient ? this.#renderRetry(sha, route, code, detail) : this.#renderFinal(sha, route, code, detail, release);
@@ -1632,7 +1646,7 @@ export class FileSafety {
   /* G136b: transient, queued again after a back-off that doubles each try from `RENDER_RETRY_MS` to the hour (one file's recheck ceiling) */
   /** @param {string} sha @param {string} route @param {string} code @param {string | null} detail @returns {string} */
   #renderRetry(sha, route, code, detail) {
-    const tries = Number((/** @type {OneColumn | null} */ (this.#one("fs_files", `SELECT render_tries AS n FROM fs_files WHERE capture_sha = ?`, sha)) || {}).n || 0) + 1;
+    const tries = Number(((/** @type {OneColumn[]} */ (storedRows("fs_files", this.#db(), `SELECT render_tries AS n FROM fs_files WHERE capture_sha = ?`, sha))[0] ?? null) || {}).n || 0) + 1;
     const back = Math.min(RENDER_RETRY_MS * 2 ** Math.min(tries - 1, 10), WAITING_RECHECK_MS);
     this.#db().exec(`UPDATE fs_files SET render_state = 'queued', render_route = ?, render_reason = ?, render_detail = ?, render_tries = ?, render_wait_at = ?, render_started_at = NULL
                    WHERE capture_sha = ?`, route, code, detail, tries, iso(this.now() + back), sha);
@@ -1667,7 +1681,7 @@ export class FileSafety {
   #releaseStaleRenders() {
     try {
       const before = iso(this.now() - RENDER_INFLIGHT_STALE_MS);
-      for (const r of /** @type {{capture_sha: string}[]} */ (this.#rows("fs_files", `SELECT capture_sha FROM fs_files WHERE render_state = 'rendering' AND COALESCE(render_started_at, '') <= ?`, before)))
+      for (const r of /** @type {{capture_sha: string}[]} */ (storedRows("fs_files", this.#db(), `SELECT capture_sha FROM fs_files WHERE render_state = 'rendering' AND COALESCE(render_started_at, '') <= ?`, before)))
         if (!this.#flying(`render:${r.capture_sha}`))
           this.#db().exec(`UPDATE fs_files SET render_state = 'queued', render_started_at = NULL WHERE capture_sha = ?`, r.capture_sha);
     } catch { /* they wait for the next round */ }
@@ -1678,7 +1692,7 @@ export class FileSafety {
   async #releaseRenderWaits(limit) {
     try {
       const at = this.now();
-      for (const r of /** @type {{capture_sha: string}[]} */ (this.#rows("fs_files", `SELECT capture_sha FROM fs_files WHERE render_state = 'waiting' AND COALESCE(render_wait_at, '') <= ?
+      for (const r of /** @type {{capture_sha: string}[]} */ (storedRows("fs_files", this.#db(), `SELECT capture_sha FROM fs_files WHERE render_state = 'waiting' AND COALESCE(render_wait_at, '') <= ?
                                   ORDER BY render_wait_at, capture_sha LIMIT ?`, iso(at), limit))) {
         if (await this.#wholeHeld(r.capture_sha))
           this.#db().exec(`UPDATE fs_files SET render_state = 'queued', render_reason = NULL, render_wait_at = NULL WHERE capture_sha = ?`, r.capture_sha);
@@ -1708,9 +1722,10 @@ export class FileSafety {
     await this.#releaseRenderWaits(lim);
     this.#releaseStaleRenders();
     /* R59: the renderer's release is read when a file waits for it or has failed by it; a failed file of another release is queued again */
+    /** @type {string | null} */
     let release = null;
     try {
-      if (this.#one("fs_files", `SELECT 1 AS x FROM fs_files WHERE render_state = 'queued' OR (${FileSafety.RENDER_RETRYABLE}) LIMIT 1`)) {
+      if ((storedRows("fs_files", this.#db(), `SELECT 1 AS x FROM fs_files WHERE render_state = 'queued' OR (${FileSafety.RENDER_RETRYABLE}) LIMIT 1`)[0] ?? null)) {
         release = await this.#rendererRelease();
         this.#requeueForRelease(release);
       }
@@ -1721,8 +1736,8 @@ export class FileSafety {
     let queuedCopies;
     try {
       /* DEC-49 REGION is-render-queue-readable */
-      views = /** @type {FileRow[]} */ (this.#rows("fs_files", `SELECT * FROM fs_files WHERE render_state = 'queued' AND COALESCE(render_wait_at, '') <= ? ORDER BY queued_at, capture_sha LIMIT ?`, iso(this.now()), lim));
-      queuedCopies = /** @type {CopyRow[]} */ (this.#rows("fs_copies", `SELECT * FROM fs_copies WHERE state = 'queued' ORDER BY queued_at LIMIT ?`, lim));
+      views = /** @type {FileRow[]} */ (storedRows("fs_files", this.#db(), `SELECT * FROM fs_files WHERE render_state = 'queued' AND COALESCE(render_wait_at, '') <= ? ORDER BY queued_at, capture_sha LIMIT ?`, iso(this.now()), lim));
+      queuedCopies = /** @type {CopyRow[]} */ (storedRows("fs_copies", this.#db(), `SELECT * FROM fs_copies WHERE state = 'queued' ORDER BY queued_at LIMIT ?`, lim));
       /* END DEC-49 REGION is-render-queue-readable */
     } catch {
       return unreadable(localize("file-safety.index.your_teams_civicsmith_could_not", "Your team's Civicsmith could not read the files waiting for a safe view. Nothing was rendered, made or counted."));
@@ -1749,10 +1764,10 @@ export class FileSafety {
         if (got.late) { inFlight++; break; }
         if (got.value === "done" || got.value === "withheld") copies.made++; else copies.failed++;
       }
-      copies.queued = Number(this.#count1("fs_copies", `SELECT COUNT(*) AS n FROM fs_copies WHERE state = 'queued'`));
-      const remaining = Number(this.#count1("fs_files", `SELECT COUNT(*) AS n FROM fs_files WHERE render_state = 'queued'`));
+      copies.queued = Number(read(storedRows("fs_copies", this.#db(), `SELECT COUNT(*) AS n FROM fs_copies WHERE state = 'queued'`)[0] ?? null, "n"));
+      const remaining = Number(read(storedRows("fs_files", this.#db(), `SELECT COUNT(*) AS n FROM fs_files WHERE render_state = 'queued'`)[0] ?? null, "n"));
       /* R39 (K4900): views due now, and copies beyond those this batch looked at, are what makes the next wake `now`; a view in its back-off is not */
-      const dueViews = Number(this.#count1("fs_files", `SELECT COUNT(*) AS n FROM fs_files WHERE render_state = 'queued' AND COALESCE(render_wait_at, '') <= ?`, iso(this.now())));
+      const dueViews = Number(read(storedRows("fs_files", this.#db(), `SELECT COUNT(*) AS n FROM fs_files WHERE render_state = 'queued' AND COALESCE(render_wait_at, '') <= ?`, iso(this.now()))[0] ?? null, "n"));
       this.#keep("render", { last: this.now(), unreadable: false, left: dueViews + (tool ? Math.max(0, copies.queued - queuedCopies.length) : 0) });
       return { ok: true, ...out, copies, remaining, ...(inFlight ? { in_flight: inFlight } : {}) };
     } catch {
@@ -1773,7 +1788,7 @@ export class FileSafety {
     /** @type {(col: string) => string} */
     const newest = (col) => `(SELECT n.${col} FROM fs_notes n WHERE n.capture_sha = f.capture_sha AND n.kind = 'scan' AND n.tool = 'clamav'
            AND n.result <> 'not_scanned' ORDER BY n.seq DESC LIMIT 1)`;
-    const rows = /** @type {{capture_sha: string, queued_at: string, scan_wait_at: string | null, last: string | null, newest: string | null, newest_sigs: string | null}[]} */ (this.#rows("fs_files", `SELECT f.capture_sha, f.queued_at, f.scan_wait_at,
+    const rows = /** @type {{capture_sha: string, queued_at: string, scan_wait_at: string | null, last: string | null, newest: string | null, newest_sigs: string | null}[]} */ (storedRows("fs_files", this.#db(), `SELECT f.capture_sha, f.queued_at, f.scan_wait_at,
         (SELECT MAX(n.scanned_at) FROM fs_notes n WHERE n.capture_sha = f.capture_sha AND n.kind = 'scan' AND n.tool = 'clamav'
            AND n.result <> 'not_scanned') AS last, ${newest("result")} AS newest, ${newest("signatures")} AS newest_sigs
       FROM fs_files f`));
@@ -1881,8 +1896,8 @@ export class FileSafety {
   static #runOf(sigs, now) {
     if (!sigs || typeof sigs !== "object" || sigs.last_error !== "RUN_STARTED") return null;
     const at = [sigs.stage_at, sigs.last_attempt].map(msOf).find(Number.isFinite);
-    return { alive: Number.isFinite(at) && now - at < MIRROR_MIN_GAP_MS, stage: typeof sigs.stage === "string" ? sigs.stage : null,
-             at: Number.isFinite(at) ? at : null };
+    return { alive: typeof at === "number" && Number.isFinite(at) && now - at < MIRROR_MIN_GAP_MS, stage: typeof sigs.stage === "string" ? sigs.stage : null,
+             at: typeof at === "number" && Number.isFinite(at) ? at : null };
   }
   /* R49, R50: asks `file-scanner` to start a run (`POST /mirror?async=1`, its R6). What it asked is the scanner's to remember: it
      writes the run's start itself, and the guards read that, never a note of this module's (R50). */
@@ -1890,7 +1905,7 @@ export class FileSafety {
   async #startRun() {
     const r = await this.#scanner("/mirror?async=1", {});
     if (r.absent) return { absent: true };
-    if (r.unreachable || r.status !== 202 || !r.body || r.body.ok === false) return { failed: /** @type {string} a code file-scanner states */ ((r.body && r.body.code) || "SCANNER_UNREACHABLE") };
+    if (r.unreachable || r.status !== 202 || !r.body || r.body.ok === false) return { failed: (r.body && r.body.code) || "SCANNER_UNREACHABLE" };
     return { started: true };
   }
   /* R50: when the scanner holds no published set and the newest attempt is more than six hours old, or none was made, the scan
@@ -1941,7 +1956,7 @@ export class FileSafety {
         return refusal("SIGNATURES_RUN_RECENT", localize("file-safety.index.a_run_was_started_lately", "A check for signatures was made a few minutes ago. No run was started."), { attempted_at: iso(last) });
       /* END DEC-49 REGION is-signature-run-due */
       const r = await this.#startRun();
-      if (r.failed) return refusal("SCANNER_UNREACHABLE", localize("file-safety.index.the_scanner_did_not_start", "The scanner did not start a run. Nothing was changed."), { scanner_code: r.failed });
+      if ("failed" in r && r.failed) return refusal("SCANNER_UNREACHABLE", localize("file-safety.index.the_scanner_did_not_start", "The scanner did not start a run. Nothing was changed."), { scanner_code: r.failed });
       return { ok: true, state: "started" };
     } catch { return refusal("SCANNER_UNREACHABLE", localize("file-safety.index.the_scanner_did_not_start", "The scanner did not start a run. Nothing was changed.")); }
   }
@@ -1958,19 +1973,19 @@ export class FileSafety {
       const ver = v.body && v.body.ok === true ? v.body : null;
       const published = ver && ver.signatures ? Date.parse(String(ver.signatures.published)) : NaN;
       if (ver && ver.signatures && typeof ver.signatures.published === "string" && Number.isFinite(published)) this.#keep("sig", { published: ver.signatures.published });
-      const lists = ver && Array.isArray(ver.reputation_lists) ? ver.reputation_lists.map((/** @type {unknown} */ l) => Date.parse(String(read(l, "fetched_at")))).filter(Number.isFinite) : [];
+      const lists = ver && isList(ver.reputation_lists) ? ver.reputation_lists.map((l) => Date.parse(String(read(l, "fetched_at")))).filter(Number.isFinite) : [];
       const due = this.#due(now);
       /* R58: the bounds the scanner (and its renderer) state in their own /version, for an administrator to read */
       const bounds = ver && ver.bounds && typeof ver.bounds === "object" && !Array.isArray(ver.bounds) ? ver.bounds : null;
       return { ok: true,
         ...(ver && !Number.isFinite(published) ? { no_signatures: this.#noSignatures(ver.signatures, now) } : {}),
         scanner: ver ? { bound: true, version: ver.version, clamav_version: ver.clamav_version, signatures: ver.signatures, bounds }
-          : { bound: !!this.#scannerBinding(), version: null, ...(this.#scannerBinding() ? { unreachable: true } : {}) },
+          : this.#scannerBinding() ? { bound: !!this.#scannerBinding(), version: null, unreachable: true } : { bound: !!this.#scannerBinding(), version: null },
         renderer: ver ? { bound: true, version: ver.renderer_version, bounds } : { bound: !!this.#scannerBinding(), version: null },
         signatures_age_ms: Number.isFinite(published) ? Math.max(0, now - published) : null,
         queued: due.length, overdue: due.filter((d) => Number.isFinite(d.since) && now - d.since > OVERDUE_MS).length,
-        held: Number(this.#count1("fs_holds", `SELECT COUNT(DISTINCT capture_sha) AS n FROM fs_holds WHERE state <> 'released'`)),
-        tools: /** @type {ToolRow[]} */ (this.#rows("fs_tools", `SELECT * FROM fs_tools WHERE state <> 'removed' ORDER BY seq`)).map((t) => ({ tool_id: t.tool_id, state: t.state,
+        held: Number(read(storedRows("fs_holds", this.#db(), `SELECT COUNT(DISTINCT capture_sha) AS n FROM fs_holds WHERE state <> 'released'`)[0] ?? null, "n")),
+        tools: /** @type {ToolRow[]} */ (storedRows("fs_tools", this.#db(), `SELECT * FROM fs_tools WHERE state <> 'removed' ORDER BY seq`)).map((t) => ({ tool_id: t.tool_id, state: t.state,
           used_this_month: this.#used(t.tool_id), monthly_limit: t.monthly_limit })),
         reputation_list_age_ms: lists.length ? Math.max(0, now - Math.max(...lists)) : null };
     } catch { return refusal("SCANNER_UNREACHABLE", "The scanner's state could not be read."); }
@@ -1983,10 +1998,10 @@ export class FileSafety {
   #noSignatures(state, now) {
     /** @type {ScannerSignatures} */
     const sigs = state && typeof state === "object" ? state : {};
-    const first = /** @type {{scanned_at: string} | null} */ (this.#one("fs_notes", `SELECT scanned_at FROM fs_notes WHERE kind = 'scan' AND tool = 'clamav' AND result = 'not_scanned'
-                             AND reason = 'SIGNATURES_ABSENT' ORDER BY seq LIMIT 1`));
+    const first = (/** @type {{scanned_at: string}[]} */ (storedRows("fs_notes", this.#db(), `SELECT scanned_at FROM fs_notes WHERE kind = 'scan' AND tool = 'clamav' AND result = 'not_scanned'
+                             AND reason = 'SIGNATURES_ABSENT' ORDER BY seq LIMIT 1`))[0] ?? null);
     const at = [first && first.scanned_at, sigs.last_attempt].map(msOf).find(Number.isFinite);
-    const since = Number.isFinite(at) ? iso(at) : null;
+    const since = typeof at === "number" && Number.isFinite(at) ? iso(at) : null;
     const tried = typeof sigs.last_error === "string" && sigs.last_error ? sigs.last_error : null;
     /* C83: `REFUSED:<db>:<status>` (the old download), or `MIRROR_REFUSED:exit N: <the updater's lines>` (freshclam, `file-scanner`
        R34): a status is named only if the text holds one, as an HTTP answer (never the exit code, a version or a count) */
@@ -2048,7 +2063,7 @@ export class FileSafety {
   static #handlingDigest(handling) { return sha256HexSync(canonicalJson(handling)); }
   /* R27, R28 (N777): the settings an entry's adapter reads, as `file-scanner` R19 lists them. */
   /** @param {{readonly config?: ReadonlyArray<ConfigField>} | null} d @returns {ReadonlyArray<ConfigField>} */
-  static #configOf(d) { return d && Array.isArray(d.config) ? d.config : []; }
+  static #configOf(d) { return d && d.config && isList(d.config) ? d.config : []; }
   /** @param {ToolRow} r @returns {Tool} */
   static #toolOut(r) {
     return { tool_id: r.tool_id, provider_id: r.provider_id, kinds: parse(r.kinds, []), use: r.use, state: r.state,
@@ -2056,11 +2071,11 @@ export class FileSafety {
              added_by: r.added_by, added_at: r.added_at, tested_at: r.tested_at, off_reason: r.off_reason };
   }
   /** @param {unknown} toolId @returns {ToolRow | null} */
-  #toolRow(toolId) { return typeof toolId === "string" ? /** @type {ToolRow | null} */ (this.#one("fs_tools", `SELECT * FROM fs_tools WHERE tool_id = ?`, toolId)) : null; }
+  #toolRow(toolId) { return typeof toolId === "string" ? (/** @type {ToolRow[]} */ (storedRows("fs_tools", this.#db(), `SELECT * FROM fs_tools WHERE tool_id = ?`, toolId))[0] ?? null) : null; }
   /* R29: a tool is used only while `on`; the first of a kind is the earliest added. */
   /** @param {string} kind @returns {ToolRow[]} */
   #onTools(kind) {
-    return /** @type {ToolRow[]} */ (this.#rows("fs_tools", `SELECT * FROM fs_tools WHERE state = 'on' ORDER BY seq`)).filter((t) => FileSafety.#names(t.kinds).includes(kind));
+    return /** @type {ToolRow[]} */ (storedRows("fs_tools", this.#db(), `SELECT * FROM fs_tools WHERE state = 'on' ORDER BY seq`)).filter((t) => FileSafety.#names(t.kinds).includes(kind));
   }
   /** @param {string} kind @returns {ToolRow[]} */
   #routineTools(kind) {
@@ -2068,7 +2083,7 @@ export class FileSafety {
   }
   /** @param {string} toolId @returns {number} */
   #used(toolId) {
-    const r = /** @type {{used: number} | null} */ (this.#one("fs_tool_usage", `SELECT used FROM fs_tool_usage WHERE tool_id = ? AND month = ?`, toolId, monthOf(this.now())));
+    const r = (/** @type {{used: number}[]} */ (storedRows("fs_tool_usage", this.#db(), `SELECT used FROM fs_tool_usage WHERE tool_id = ? AND month = ?`, toolId, monthOf(this.now())))[0] ?? null);
     return r ? Number(r.used) : 0;
   }
   /** @param {ToolRow} tool @returns {number} */
@@ -2094,7 +2109,7 @@ export class FileSafety {
   async #spec(tool) {
     const base = providerById(tool.provider_id);
     /** @type {unknown} */
-    let key = base && Array.isArray(base.credentials) && !base.credentials.length ? {} : null;
+    let key = base && isList(base.credentials) && !base.credentials.length ? {} : null;
     if (key === null) {
       try {
         const k = await this.#cred("keyedServiceFor").keyedServiceFor({ service: `security:${tool.tool_id}` });
@@ -2129,18 +2144,12 @@ export class FileSafety {
   }
 
   /* R28: whether this module has a row for a code `file-scanner` R19 refused with. */
-  /** @param {string} code @returns {boolean} */
-  static #hasRow(code) {
-    /** @type {{readonly [code: string]: CheckRow}} */
-    const rows = FILE_SAFETY_CHECKS;
-    return !!rows[code];
-  }
+  /** @param {string} code @returns {code is CheckCode} */
+  static #hasRow(code) { return Object.hasOwn(FILE_SAFETY_CHECKS, code); }
   /* R27: a catalogue reason's member words, else the fallback reason's (each a row `PROVIDER_REASON_KEYS` holds). */
   /** @param {string} reason @param {string} fallback @returns {string | undefined} */
   static #providerWords(reason, fallback) {
-    /** @type {{readonly [reason: string]: string}} */
-    const words = PROVIDER_REASON_WORDS;
-    return words[reason] || words[fallback];
+    return PROVIDER_REASON_WORDS[reason] || PROVIDER_REASON_WORDS[fallback];
   }
 
   /** R27: the group's tools, without credentials.
@@ -2149,13 +2158,13 @@ export class FileSafety {
   securityTools({ viewer = undefined } = {}) {
     const bar = this.#adminBar(viewer, localize("file-safety.index.reading_teams_security_tools", "reading the team's security tools"));
     if (bar) return bar;
-    return { ok: true, tools: /** @type {ToolRow[]} */ (this.#rows("fs_tools", `SELECT * FROM fs_tools ORDER BY seq`)).map((r) => FileSafety.#toolOut(r)) };
+    return { ok: true, tools: /** @type {ToolRow[]} */ (storedRows("fs_tools", this.#db(), `SELECT * FROM fs_tools ORDER BY seq`)).map((r) => FileSafety.#toolOut(r)) };
   }
 
   /** R28: an active administrator adds a tool, off until its test passes (R29). Each refusal writes nothing.
    *  @param {{providerId?: unknown, template?: unknown, config?: unknown, credentials?: unknown, handlingDigest?: unknown,
    *    confirmRetention?: unknown, use?: unknown, monthlyLimit?: unknown, by?: unknown}} [asked]
-   *  @returns {Promise<FileSafetyRefusal | NotAnAdmin | {readonly ok?: unknown} | {ok: true, tool_id: string, state: "added"}>}
+   *  @returns {Promise<FileSafetyRefusal | NotAnAdmin | {readonly ok?: unknown} | null | {ok: true, tool_id: string, state: "added"}>}
    *  @bound monthlyLimit: a whole number from 1 to 100,000; absent is DEEPER_CHECKS_PER_MONTH */
   async securityToolAdd({ providerId = null, template = null, config = null, credentials = null, handlingDigest = null,
                           confirmRetention = false, use = "on_request", monthlyLimit = undefined, by = null } = {}) {
@@ -2190,7 +2199,7 @@ export class FileSafety {
       const fields = FileSafety.#configOf(base);
       /** @type {(v: unknown) => boolean} */
       const empty = (v) => v === undefined || v === null || (typeof v === "string" && !v.trim())
-        || (Array.isArray(v) && !v.length) || (typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length);
+        || (isList(v) && !v.length) || (typeof v === "object" && v !== null && !isList(v) && !Object.keys(v).length);
       /** @type {{[field: string]: unknown}} */
       const given = { ...cfg, ...(host ? { host } : {}), ...(region ? { region } : {}) };
       const absent = fields.find((f) => f.required === true && empty(given[f.name]));
@@ -2226,7 +2235,7 @@ export class FileSafety {
       if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < MONTHLY_LIMIT.min || limit > MONTHLY_LIMIT.max)
         return refusal("LIMIT_INVALID", "monthlyLimit is a whole number from 1 to 100,000.", { provider_id: id });
       /* END DEC-49 REGION is-limit-valid */
-      const seq = Number(this.#count1("fs_tools", `SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM fs_tools`));
+      const seq = Number(read(storedRows("fs_tools", this.#db(), `SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM fs_tools`)[0] ?? null, "n"));
       let toolId = `${id}-${seq}`;
       while (this.#toolRow(toolId)) toolId = `${id}-${seq}-${Math.floor(Math.random() * 1e6)}`;
       const service = `security:${toolId}`;
@@ -2315,7 +2324,7 @@ export class FileSafety {
     if (bar) return bar;
     const from = Number.isFinite(Number(after)) && after !== null && after !== "" ? Number(after) : 0;
     const lim = listLimit(limit);
-    const rows = /** @type {ToolEventRow[]} */ (this.#rows("fs_tool_events", `SELECT * FROM fs_tool_events WHERE seq > ? ORDER BY seq LIMIT ?`, from, lim + 1));
+    const rows = /** @type {ToolEventRow[]} */ (storedRows("fs_tool_events", this.#db(), `SELECT * FROM fs_tool_events WHERE seq > ? ORDER BY seq LIMIT ?`, from, lim + 1));
     const page = rows.slice(0, lim), more = rows.length > lim;
     return { ok: true, events: page.map((e) => ({ tool_id: e.tool_id, event: e.event, at: e.at,
                                                    reason: e.event === "switched_off" ? (e.reason ?? null) : null })),
@@ -2343,12 +2352,12 @@ export class FileSafety {
   /* R14, R36: an outside verdict as a check entry: its findings when it found or suspects, else its reason. */
   /** @param {string} check @param {Verdict} v @param {string} toolId @returns {CheckEntry} */
   static #checkOf(check, v, toolId) {
-    return /** @type {CheckEntry} file-scanner's verdict fields (its Terms) */ ({ check, tool: v.tool, tool_id: toolId, engine: v.engine, result: v.result,
-      detail: v.result === "found" || v.result === "suspicious" ? /** @type {unknown[]} */ (v.findings || []).join(", ") : (v.reason || v.detail || null) });
+    return { check, tool: v.tool, tool_id: toolId, engine: v.engine, result: v.result,
+      detail: v.result === "found" || v.result === "suspicious" ? (v.findings || []).join(", ") : (v.reason || v.detail || null) };
   }
   /* A provider call's failure: unreachable, else file-scanner's code, else the service's. */
   /** @param {ScannerAnswer} r @returns {string} */
-  static #codeOf(r) { return r.unreachable ? "SCANNER_UNREACHABLE" : /** @type {string} a code file-scanner states */ ((r.body && r.body.code) || "SERVICE_UNREACHABLE"); }
+  static #codeOf(r) { return r.unreachable ? "SCANNER_UNREACHABLE" : (r.body && r.body.code) || "SERVICE_UNREACHABLE"; }
 
   /* ===== the deeper check (R13, R14, R36) ===== */
 
@@ -2361,12 +2370,12 @@ export class FileSafety {
       const h = this.#held(captureSha, viewer);
       if (h.refused) return h.refused;
       const sha = h.sha;
-      const open = /** @type {DeeperRow | null} */ (this.#one("fs_deeper", `SELECT * FROM fs_deeper WHERE capture_sha = ? AND state IN ('queued', 'running') ORDER BY requested_at DESC LIMIT 1`, sha));
+      const open = (/** @type {DeeperRow[]} */ (storedRows("fs_deeper", this.#db(), `SELECT * FROM fs_deeper WHERE capture_sha = ? AND state IN ('queued', 'running') ORDER BY requested_at DESC LIMIT 1`, sha))[0] ?? null);
       if (open) return { ok: true, captureSha: sha, state: open.state, check_id: open.check_id };
-      const done = /** @type {DeeperRow | null} */ (this.#one("fs_deeper", `SELECT * FROM fs_deeper WHERE capture_sha = ? AND state = 'done' ORDER BY done_at DESC LIMIT 1`, sha));
+      const done = (/** @type {DeeperRow[]} */ (storedRows("fs_deeper", this.#db(), `SELECT * FROM fs_deeper WHERE capture_sha = ? AND state = 'done' ORDER BY done_at DESC LIMIT 1`, sha))[0] ?? null);
       if (done && done.note_id && this.now() - Date.parse(String(done.done_at)) < DEEPER_CHECK_FRESH_MS) {
-        const note = /** @type {NoteRow | null} */ (this.#one("fs_notes", `SELECT * FROM fs_notes WHERE note_id = ?`, done.note_id));
-        const since = note && this.#one("fs_notes", `SELECT 1 AS x FROM fs_notes WHERE capture_sha = ? AND seq > ? AND kind <> 'deeper'`, sha, note.seq);
+        const note = (/** @type {NoteRow[]} */ (storedRows("fs_notes", this.#db(), `SELECT * FROM fs_notes WHERE note_id = ?`, done.note_id))[0] ?? null);
+        const since = note && (storedRows("fs_notes", this.#db(), `SELECT 1 AS x FROM fs_notes WHERE capture_sha = ? AND seq > ? AND kind <> 'deeper'`, sha, note.seq)[0] ?? null);
         if (note && !since) return { ok: true, captureSha: sha, state: "done", check_id: done.check_id, note: FileSafety.#note(note) };
       }
       const tools = [...this.#onTools("scan"), ...this.#onTools("sandbox")].filter((t, i, a) => a.findIndex((x) => x.tool_id === t.tool_id) === i);
@@ -2418,7 +2427,7 @@ export class FileSafety {
 
   /* R14: the check starts: the structure check, ClamAV on demand, every outside scan tool and a submission to every
      outside sandbox with budget left (a tool past its limit is skipped and named). */
-  /** @param {DeeperRow} row @returns {Promise<DeeperRow>} */
+  /** @param {DeeperRow} row @returns {Promise<DeeperRow | null>} */
   async #startDeeper(row) {
     const sha = row.capture_sha;
     /** @type {CheckEntry[]} */
@@ -2430,8 +2439,8 @@ export class FileSafety {
     const c = await this.#clamavOnce(sha);
     if (c.verdict) {
       const v = c.verdict;
-      checks.push(/** @type {CheckEntry} file-scanner's verdict fields (its Terms) */ ({ check: "clamav", tool: "clamav", engine: v.engine, result: v.result,
-                    detail: v.result === "found" ? /** @type {unknown[]} */ (v.findings || []).join(", ") : (v.reason || v.detail || null) }));
+      checks.push({ check: "clamav", tool: "clamav", engine: v.engine, result: v.result,
+                    detail: v.result === "found" ? (v.findings || []).join(", ") : (v.reason || v.detail || null) });
     } else checks.push({ check: "clamav", tool: "clamav", engine: "clamav", result: "not_scanned", detail: c.absent ? "SCANNER_ABSENT" : c.failed ?? null });
     /** @type {PendingSandbox[]} */
     const pending = [];
@@ -2462,7 +2471,7 @@ export class FileSafety {
     }
     this.#db().exec(`UPDATE fs_deeper SET state = 'running', started_at = ?, checks = ?, pending = ? WHERE check_id = ?`,
                   iso(this.now()), JSON.stringify(checks), JSON.stringify(pending), row.check_id);
-    return /** @type {DeeperRow} the row just written */ (this.#one("fs_deeper", `SELECT * FROM fs_deeper WHERE check_id = ?`, row.check_id));
+    return (/** @type {DeeperRow[]} */ (storedRows("fs_deeper", this.#db(), `SELECT * FROM fs_deeper WHERE check_id = ?`, row.check_id))[0] ?? null);
   }
 
   /* R36: each running sandbox is asked for its result no sooner than its `poll_after_ms`; a `sandbox` note per verdict. */
@@ -2471,7 +2480,7 @@ export class FileSafety {
   static #checks(s) { return /** @type {CheckEntry[]} the checks this module stored */ (parse(s, [])); }
   /** @param {string} s @returns {PendingSandbox[]} */
   static #pending(s) { return /** @type {PendingSandbox[]} the submissions this module stored */ (parse(s, [])); }
-  /** @param {DeeperRow} row @returns {Promise<{row: DeeperRow, polled: number}>} */
+  /** @param {DeeperRow} row @returns {Promise<{row: DeeperRow | null, polled: number}>} */
   async #pollDeeper(row) {
     const sha = row.capture_sha;
     const checks = FileSafety.#checks(row.checks);
@@ -2499,7 +2508,7 @@ export class FileSafety {
       checks.push({ check: "sandbox", tool: tool.provider_id, tool_id: tool.tool_id, engine: null, result: "not_scanned", detail: code });
     }
     this.#db().exec(`UPDATE fs_deeper SET checks = ?, pending = ? WHERE check_id = ?`, JSON.stringify(checks), JSON.stringify(left), row.check_id);
-    return { row: /** @type {DeeperRow} the row just written */ (this.#one("fs_deeper", `SELECT * FROM fs_deeper WHERE check_id = ?`, row.check_id)), polled };
+    return { row: (/** @type {DeeperRow[]} */ (storedRows("fs_deeper", this.#db(), `SELECT * FROM fs_deeper WHERE check_id = ?`, row.check_id))[0] ?? null), polled };
   }
 
   /* R14: a check is done when every check in it has a result. `clean` only when every check that ran is clean and an
@@ -2510,8 +2519,8 @@ export class FileSafety {
     const sha = row.capture_sha;
     const checks = FileSafety.#checks(row.checks);
     const ran = checks.filter((c) => c.result !== "skipped" && c.result !== "not_examined");
-    const flagged = ran.some((c) => ["found", "suspicious", "flagged"].includes(c.result));
-    const incomplete = ran.some((c) => !["clean", "found", "suspicious", "flagged"].includes(c.result));
+    const flagged = ran.some((c) => ["found", "suspicious", "flagged"].includes(String(c.result)));
+    const incomplete = ran.some((c) => !["clean", "found", "suspicious", "flagged"].includes(String(c.result)));
     const outsideClean = ran.find((c) => c.result === "clean" && c.check !== "structure" && c.tool !== "clamav"
       && differentEngine({ tool: c.tool, engine: c.engine }, { tool: "clamav", engine: "clamav" }));
     const result = flagged ? "flagged" : !incomplete && outsideClean ? "clean" : "incomplete";
@@ -2543,8 +2552,8 @@ export class FileSafety {
     try {
       this.#keep("deeper", { last: this.now(), unreadable: false });
       /* DEC-49 REGION is-deeper-readable */
-      queued = /** @type {DeeperRow[]} */ (this.#rows("fs_deeper", `SELECT * FROM fs_deeper WHERE state = 'queued' ORDER BY requested_at LIMIT ?`, lim));
-      running = /** @type {DeeperRow[]} */ (this.#rows("fs_deeper", `SELECT * FROM fs_deeper WHERE state = 'running' ORDER BY requested_at LIMIT ?`, lim));
+      queued = /** @type {DeeperRow[]} */ (storedRows("fs_deeper", this.#db(), `SELECT * FROM fs_deeper WHERE state = 'queued' ORDER BY requested_at LIMIT ?`, lim));
+      running = /** @type {DeeperRow[]} */ (storedRows("fs_deeper", this.#db(), `SELECT * FROM fs_deeper WHERE state = 'running' ORDER BY requested_at LIMIT ?`, lim));
       for (const r of [...queued, ...running]) if (!Array.isArray(JSON.parse(r.pending)) || !Array.isArray(JSON.parse(r.checks))) throw new Error("unreadable");
       /* END DEC-49 REGION is-deeper-readable */
     } catch {
@@ -2557,15 +2566,17 @@ export class FileSafety {
       for (const q of queued) {
         const row = await this.#startDeeper(q);
         out.started++;
+        if (!row) throw new TypeError("Cannot read properties of null (reading 'pending')");
         if (!FileSafety.#pending(row.pending).length) out.done.push(this.#finishDeeper(row));
       }
       for (const q of running) {
         const { row, polled } = await this.#pollDeeper(q);
         out.polled += polled;
+        if (!row) throw new TypeError("Cannot read properties of null (reading 'pending')");
         if (!FileSafety.#pending(row.pending).length) out.done.push(this.#finishDeeper(row));
       }
       /** @type {(st: string) => number} */
-      const left = (st) => Number(this.#count1("fs_deeper", `SELECT COUNT(*) AS n FROM fs_deeper WHERE state = ?`, st));
+      const left = (st) => Number(read(storedRows("fs_deeper", this.#db(), `SELECT COUNT(*) AS n FROM fs_deeper WHERE state = ?`, st)[0] ?? null, "n"));
       return { ok: true, ...out, running: left("running"), queued: left("queued") };
     } catch {
       this.#keep("deeper", { last: this.now(), unreadable: true });
@@ -2596,7 +2607,7 @@ export class FileSafety {
     const headers = r.headers || new Headers();   /* an answer with bytes carries its headers */
     const copySha = r.bytes && r.status === 200 ? headers.get("x-derived-sha256") : null;
     if (!copySha || !HEX64.test(copySha) || !r.bytes) {
-      const code = r.unreachable ? "SCANNER_UNREACHABLE" : /** @type {string} a code file-scanner states */ ((r.body && r.body.code) || "SAFE_COPY_FAILED");
+      const code = r.unreachable ? "SCANNER_UNREACHABLE" : (r.body && r.body.code) || "SAFE_COPY_FAILED";
       if (code === "PRIVATE_MODE_NOT_HONOURED") this.#switchOff(tool, code);
       return fail(code, r.body && r.body.detail ? String(r.body.detail).slice(0, 300) : null);
     }
@@ -2631,7 +2642,7 @@ export class FileSafety {
       /* DEC-49 REGION is-copy-tool-on */
       if (!tool) return refusal("NO_SAFE_COPY", "No tool of kind cdr is on.", { captureSha: h.sha });
       /* END DEC-49 REGION is-copy-tool-on */
-      const row = /** @type {CopyRow | null} */ (this.#one("fs_copies", `SELECT * FROM fs_copies WHERE capture_sha = ?`, h.sha));
+      const row = (/** @type {CopyRow[]} */ (storedRows("fs_copies", this.#db(), `SELECT * FROM fs_copies WHERE capture_sha = ?`, h.sha))[0] ?? null);
       if (row && ["pending", "done", "withheld"].includes(row.state)) return { ok: true, captureSha: h.sha, state: row.state };
       if (!this.#scannerBinding()) return refusal("SCANNER_ABSENT", localize("file-safety.index.your_teams_civicsmith_has_no_5", "Your team's Civicsmith has no file scanner installed, so no tool can be asked."), { captureSha: h.sha });
       const got = await this.#bounded(`copy:${h.sha}`, () => this.#makeCopy(h.sha, tool));
@@ -2648,7 +2659,7 @@ export class FileSafety {
       const h = this.#held(captureSha, viewer, { serves: true });
       if (h.refused) return h.refused;
       const sha = h.sha;
-      const row = /** @type {CopyRow | null} */ (this.#one("fs_copies", `SELECT * FROM fs_copies WHERE capture_sha = ?`, sha));
+      const row = (/** @type {CopyRow[]} */ (storedRows("fs_copies", this.#db(), `SELECT * FROM fs_copies WHERE capture_sha = ?`, sha))[0] ?? null);
       if (!row && !this.#onTools("cdr").length) return refusal("NO_SAFE_COPY", "No tool of kind cdr is on.", { captureSha: sha });
       /* DEC-49 REGION is-copy-made */
       if (!row || row.state === "queued" || row.state === "pending") return refusal("SAFE_COPY_PENDING", "The safe copy is not made yet.", { captureSha: sha });
@@ -2710,7 +2721,7 @@ export class FileSafety {
         /** @type {{[kind: string]: number}} */
         const own = {};
         for (const k of FILE_SAFETY_COUNT_KINDS) own[k] = 0;
-        for (const r of /** @type {{kind: string, n: number}[]} */ (this.#rows("fs_counts", `SELECT kind, SUM(n) AS n FROM fs_counts WHERE hour >= ? AND hour < ? GROUP BY kind`,
+        for (const r of /** @type {{kind: string, n: number}[]} */ (storedRows("fs_counts", this.#db(), `SELECT kind, SUM(n) AS n FROM fs_counts WHERE hour >= ? AND hour < ? GROUP BY kind`,
                                    Math.ceil(f / 3_600_000), Math.ceil(t / 3_600_000))))
           if (r.kind in own) own[r.kind] = Number(r.n);
         for (const [k, n] of Object.entries(own)) counts[k] = n;
@@ -2820,10 +2831,10 @@ export class FileSafety {
     try {
       if (kept && kept.unreadable) return this.#answer("render", poll);
       /* R39 (K4900): one render a tick, so while the last batch left a view or safe copy queued the next tick is now, as scanWake's; a render in flight holds it (R55) */
-      if (kept && Number(kept.left) > 0 && !this.#one("fs_files", `SELECT 1 AS x FROM fs_files WHERE render_state = 'rendering' LIMIT 1`)) return this.#answer("render", n);
+      if (kept && Number(kept.left) > 0 && !(storedRows("fs_files", this.#db(), `SELECT 1 AS x FROM fs_files WHERE render_state = 'rendering' LIMIT 1`)[0] ?? null)) return this.#answer("render", n);
       /* G136b: a view queued again after a transient failure is due at the end of its back-off */
-      const views = /** @type {OneColumn | null} */ (this.#one("fs_files", `SELECT MIN(COALESCE(render_wait_at, '')) AS t FROM fs_files WHERE render_state = 'queued'`));
-      const copies = this.#one("fs_copies", `SELECT 1 AS x FROM fs_copies WHERE state = 'queued' LIMIT 1`);
+      const views = (/** @type {OneColumn[]} */ (storedRows("fs_files", this.#db(), `SELECT MIN(COALESCE(render_wait_at, '')) AS t FROM fs_files WHERE render_state = 'queued'`))[0] ?? null);
+      const copies = (storedRows("fs_copies", this.#db(), `SELECT 1 AS x FROM fs_copies WHERE state = 'queued' LIMIT 1`)[0] ?? null);
       /* R39 (G171): a view queued with no back-off is due now, so one queued after the last batch is drawn at the next wake, not a poll later */
       if (views && views.t === "") return this.#answer("render", n);
       if (views && views.t !== null && views.t !== undefined && !copies) {
@@ -2832,15 +2843,15 @@ export class FileSafety {
       }
       if (!(views && views.t !== null) && !copies) {
         /* R51: views waiting for their bytes are looked at again at the earliest of their instants */
-        const w = /** @type {OneColumn | null} */ (this.#one("fs_files", `SELECT MIN(render_wait_at) AS t FROM fs_files WHERE render_state = 'waiting'`));
+        const w = (/** @type {OneColumn[]} */ (storedRows("fs_files", this.#db(), `SELECT MIN(render_wait_at) AS t FROM fs_files WHERE render_state = 'waiting'`))[0] ?? null);
         const t = w && w.t ? Date.parse(w.t) : NaN;
-        const waiting = Number.isFinite(t) ? Math.max(poll, t) : w && w.t === null && this.#one("fs_files", `SELECT 1 AS x FROM fs_files WHERE render_state = 'waiting' LIMIT 1`) ? poll : null;
+        const waiting = Number.isFinite(t) ? Math.max(poll, t) : w && w.t === null && (storedRows("fs_files", this.#db(), `SELECT 1 AS x FROM fs_files WHERE render_state = 'waiting' LIMIT 1`)[0] ?? null) ? poll : null;
         /* R55: a render marked in flight is looked at again when its mark would be stale, so a firing that stopped leaves no file behind */
-        const f = /** @type {OneColumn | null} */ (this.#one("fs_files", `SELECT MIN(render_started_at) AS t FROM fs_files WHERE render_state = 'rendering'`));
+        const f = (/** @type {OneColumn[]} */ (storedRows("fs_files", this.#db(), `SELECT MIN(render_started_at) AS t FROM fs_files WHERE render_state = 'rendering'`))[0] ?? null);
         const ft = f && f.t ? Date.parse(f.t) + RENDER_INFLIGHT_STALE_MS : NaN;
         const inflight = Number.isFinite(ft) ? Math.max(poll, ft) : null;
         /* R59: a file failed finally by a renderer's refusal is looked at once an hour, to see whether the renderer is another release */
-        const rel = this.#one("fs_files", `SELECT 1 AS x FROM fs_files WHERE ${FileSafety.RENDER_RETRYABLE} LIMIT 1`)
+        const rel = (storedRows("fs_files", this.#db(), `SELECT 1 AS x FROM fs_files WHERE ${FileSafety.RENDER_RETRYABLE} LIMIT 1`)[0] ?? null)
           ? Math.max(poll, ((this.#kept("renderrel") || {}).checked ?? n) + WAITING_RECHECK_MS) : null;
         const soonest = [waiting, inflight, rel].filter((x) => x !== null);
         return this.#answer("render", soonest.length ? Math.min(...soonest) : null);
@@ -2860,7 +2871,7 @@ export class FileSafety {
     const poll = kept && typeof kept.last === "number" && Number.isFinite(kept.last) ? kept.last + FILE_SAFETY_POLL_MS : n;
     try {
       if (kept && kept.unreadable) return this.#answer("deeper", Math.max(n, poll));
-      const rows = /** @type {{state: string, pending: string}[]} */ (this.#rows("fs_deeper", `SELECT state, pending FROM fs_deeper WHERE state IN ('queued', 'running')`));
+      const rows = /** @type {{state: string, pending: string}[]} */ (storedRows("fs_deeper", this.#db(), `SELECT state, pending FROM fs_deeper WHERE state IN ('queued', 'running')`));
       if (!rows.length) return this.#answer("deeper", null);
       /** @type {number[]} */
       const instants = [];
@@ -2868,7 +2879,7 @@ export class FileSafety {
         if (r.state === "queued") { instants.push(poll); continue; }
         /** @type {unknown} */
         const pending = JSON.parse(r.pending);
-        if (!Array.isArray(pending) || !pending.length) { instants.push(poll); continue; }
+        if (!isList(pending) || !pending.length) { instants.push(poll); continue; }
         for (const p of pending) { const next = Number(read(p, "next_at")); instants.push(Number.isFinite(next) ? next : poll); }
       }
       return this.#answer("deeper", Math.max(n, Math.min(...instants)));
@@ -2914,17 +2925,23 @@ export class FileSafety {
 /* K61: the one FileSafety of a Durable Object's storage, made on first use; its first construction registers the receipt
    listener (R1). The providers (a test's own) and `env` are read on the first call only. */
 /** @type {WeakMap<object, FileSafety>} */
-const OF = new WeakMap();
+const OF = new WeakMap(/** @type {Array<[object, FileSafety]>} */ ([]));
+/**
+ * What `fileSafetyOf` is handed beside the storage: a test's own providers, and the Worker's environment.
+ * @typedef {{record?: RecordCore | null, membership?: MembershipServices | null, credentials?: CredentialServices | null,
+ *   provenance?: ProvenanceServices | null, acquisition?: AcquisitionServices | null, env?: FileSafetyEnv | null, store?: string,
+ *   now?: (() => number) | null, scanWaitMs?: number, callBoundMs?: number, registerJob?: Registrar | null, ledger?: Ledger | null}} FileSafetyOfParts
+ */
 /**
  * K61: the one FileSafety of a Durable Object's storage.
- * @param {{storage: {sql: SqlHandle}} | {sql: SqlHandle, storage?: undefined}} ctx a Durable Object's state, or its storage
- * @param {FileSafetyParts & {record?: RecordServices | null}} [parts] read on the first call only; a test's own providers
+ * @param {StoreContext} ctx a Durable Object's state, or its storage
+ * @param {FileSafetyOfParts} [parts] read on the first call only; a test's own providers
  * @returns {FileSafety}
  */
 export function fileSafetyOf(ctx, { record = null, membership = null, credentials = null, provenance = null, acquisition = null,
                                     env = null, store = "bio", now = null, scanWaitMs = SCAN_WAIT_MS, callBoundMs = SCANNER_CALL_BOUND_MS,
                                     registerJob = null, ledger = null } = {}) {
-  const storage = ctx && ctx.storage ? ctx.storage : /** @type {{sql: SqlHandle}} */ (ctx);
+  const storage = ctx && ctx.storage ? ctx.storage : ctx;
   let fs = OF.get(storage);
   if (fs) return fs;
   const rec = record || recordOf(ctx);

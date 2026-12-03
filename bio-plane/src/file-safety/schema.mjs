@@ -167,6 +167,7 @@ const fileRow = (name) => ({ name, keys: ["bundle_id"], purge: "clear", expunge:
 /** @type {(name: string) => TableRow} */
 const groupRow = (name) => ({ name, purge: "exempt", expunge: "none", export: "never", sight: "group", derive: "stored",
                               version_chain: false });
+/** @type {ReadonlyArray<TableRow>} */
 export const FILE_SAFETY_TABLES = Object.freeze([
   fileRow("fs_files"), fileRow("fs_notes"), fileRow("fs_holds"), fileRow("fs_deeper"), fileRow("fs_copies"),
   groupRow("fs_tools"), groupRow("fs_tool_usage"), groupRow("fs_tool_events"), groupRow("fs_counts"), groupRow("fs_wakes"),
