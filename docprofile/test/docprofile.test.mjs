@@ -18,6 +18,10 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 import { PORT_ALDER, LAKEMONT, view, EMPTY, HELD, PA_ITEMS, PA_ITEMS_PAGES, calendarHtml, shellHtml } from "./fixtures.mjs";
 import { registerStubs, stubMeetings, stubItems, stubFallback } from "./stubs.mjs";
 
+/** @import { DoctypeContext, ReaderView, TypeReading, TypeAssessment, Connection, ContentType, Entity, Locate, SuppliedText, ReadingSource, TypeDetection as Detection } from "../doctypes/index.mjs" */
+/** @import { AssessContext } from "../pipeline.mjs" */
+/** @import { Reading } from "../readtext.mjs" */
+
 const {
   identify, doctypeFor, assess, readText, flattenText, makeLocator, registerDoctype,
   profileRecord, CONFIDENCE, CONTRACT, EVENTS, event, worstSignificance, doctypes,
@@ -27,11 +31,25 @@ for (const r of registerStubs(registerDoctype)) assert.equal(r.ok, true);
 
 const PA = view(PORT_ALDER);
 const LK = view(LAKEMONT);
-const enc = (s) => new TextEncoder().encode(s);
-const sha256 = async (b) => createHash("sha256").update(b).digest("hex");
+const enc = /** @param {string} s @returns {Uint8Array} */ (s) => new TextEncoder().encode(s);
+const sha256 = /** @param {Uint8Array} b @returns {Promise<string>} */ async (b) => createHash("sha256").update(b).digest("hex");
+/** @type {Set<string | null | undefined>} */
 const LADDER = new Set(Object.values(CONFIDENCE));
-const keys = (r) => r.entities.map((e) => e.key);
+const keys = /** @param {TypeReading | null} r @returns {string[] | undefined} */ (r) => r?.entities?.map((e) => e.key);
 const NOW = "2026-03-20T12:00:00Z";
+/** A sentence the module states, refused when there is none (as assert.match refuses a value that is not a string).
+ *  @param {string | null | undefined} s @returns {string} */
+const stated = (s) => { if (typeof s !== "string") throw new Error(`no sentence was stated: ${s}`); return s; };
+/** The page a source names, for a source of any shape.
+ *  @param {ReadingSource | null | undefined} src @returns {number | undefined} */
+const pageOf = (src) => (src && "page" in src ? src.page : undefined);
+/** The entities a reading's reader produced, refused where it produced none (as reading them would throw).
+ *  @param {Reading} r @returns {Entity[]} */
+const entitiesOf = (r) => {
+  if (!r.determined || !r.parsed || !r.parsed.entities) throw new Error("no entities were read");
+  return r.parsed.entities;
+};
+/** @type {[string, string, string]} */
 const ROW = ["1", "Harbor Commission", "3/3/2026"];
 const CAL = calendarHtml([ROW]);
 const ITEMS_LIKELY = "ITEMS for the week\nfile PA-104";
@@ -40,7 +58,7 @@ const ITEMS_LIKELY = "ITEMS for the week\nfile PA-104";
 
 test("R4 doctypeFor returns the first CERTAIN type in registration order, else the highest match, else the registered fallback at NONE", () => {
   assert.deepEqual(doctypes().map((t) => t.key), ["stub_meetings", "stub_items", "stub_fallback"]);
-  const cert = (text, v) => doctypeFor({ text, view: v });
+  const cert = /** @param {string} text @param {ReaderView} [v] */ (text, v) => doctypeFor({ text, view: v });
   assert.deepEqual([cert(CAL).type, cert(CAL).confidence], [stubMeetings, CONFIDENCE.CERTAIN]);
   assert.deepEqual([cert(PA_ITEMS, PA).type, cert(PA_ITEMS, PA).confidence], [stubItems, CONFIDENCE.CERTAIN]);
   // no CERTAIN: the likely match wins (Lakemont's view names no Port Alder masthead)
@@ -56,7 +74,9 @@ test("R4 doctypeFor returns the first CERTAIN type in registration order, else t
   assert.deepEqual([g.type, g.confidence, g.signals], [stubFallback, CONFIDENCE.NONE, []]);
   assert.equal(g.why, localize("docprofile.registry.no_registered_content_type_recognised", "no registered content type recognised this document, so it is read as a document of no recognised type: any substantive difference is reported and not described"));
   // every confidence the content-type axis answers is on site-profiles' one ladder (R4's "its R3, R4")
-  for (const [t, v] of [[CAL], [PA_ITEMS, PA], [ITEMS_LIKELY, PA], ["plain"], [CAL + PA_ITEMS, PA]]) {
+  /** @type {Array<[string, (ReaderView | undefined)?]>} */
+  const texts = [[CAL], [PA_ITEMS, PA], [ITEMS_LIKELY, PA], ["plain"], [CAL + PA_ITEMS, PA]];
+  for (const [t, v] of texts) {
     const dt = cert(t, v);
     assert.ok(LADDER.has(dt.confidence), `type confidence ${dt.confidence}`);
     for (const c of [...dt.considered, ...dt.also.filter((x) => !x.error)]) assert.ok(LADDER.has(c.confidence));
@@ -68,36 +88,50 @@ test("R5 also names every other non-fallback type that matches, and a throwing d
   const r = doctypeFor({ text, view: PA });
   assert.deepEqual(r.also, [{ key: "stub_items", confidence: CONFIDENCE.CERTAIN, signals: ["masthead ×3"] }]);
   // exactly the types whose own detect matches: never the winner, never the fallback
-  for (const [t, v] of [[text, PA], [ITEMS_LIKELY, PA], [CAL], ["plain"]]) {
+  /** A type's own detect over a text and view; an answer of nothing is refused, as reading its match would be.
+   *  @param {ContentType} x @param {string} t @param {ReaderView | undefined} v @returns {boolean} */
+  const matches = (x, t, v) => {
+    const found = x.detect({ text: t, view: v });
+    if (!found) throw new Error(`${x.key}'s detect answered nothing`);
+    return found.match;
+  };
+  /** @type {Array<[string, (ReaderView | undefined)?]>} */
+  const texts = [[text, PA], [ITEMS_LIKELY, PA], [CAL], ["plain"]];
+  for (const [t, v] of texts) {
     const d = doctypeFor({ text: t, view: v });
-    const want = doctypes().filter((x) => x !== d.type && !x.fallback && x.detect({ text: t, view: v }).match).map((x) => x.key);
+    const want = doctypes().filter((x) => x !== d.type && !x.fallback && matches(x, t, v)).map((x) => x.key);
     assert.deepEqual(d.also.map((x) => x.key), want);
   }
   // a detect that throws during the also pass: reported, never dropped, never propagated.
   // `text` answers the first read (stub_meetings', CERTAIN, which stops the first pass) and throws after.
   let reads = 0;
+  /** @type {DoctypeContext} */
   const ctx = { view: PA, get text() { if (reads++ === 0) return CAL; throw new Error("unreadable"); } };
   const t = doctypeFor(ctx);
   assert.equal(t.type, stubMeetings);
   assert.deepEqual(t.also, [{ key: "stub_items", confidence: null, signals: [], error: "unreadable" }]);
   // the reader is handed the same list (readText's ctx.alsoSatisfies), and alsoSatisfies reads it
   assert.equal(registerDoctype({ ...stubItems, key: "stub_also_probe",
-    detect: (c) => (String(c.text).includes("ALSOSEE") ? { match: true, confidence: CONFIDENCE.CERTAIN } : { match: false }),
-    parse: (c) => ({ entities: [], facts: { handed: c.alsoSatisfies(), read: dp.alsoSatisfies(c, "stub_also_probe") } }) }).ok, true);
+    detect: /** @param {DoctypeContext} c @returns {Detection} */ (c) => (String(c.text).includes("ALSOSEE") ? { match: true, confidence: CONFIDENCE.CERTAIN } : { match: false }),
+    parse: (c) => {
+      if (!c.alsoSatisfies) throw new Error("the reader was handed no alsoSatisfies");
+      return { entities: [], facts: { handed: c.alsoSatisfies(), read: dp.alsoSatisfies(c, "stub_also_probe") } };
+    } }).ok, true);
   const probe = readText("ALSOSEE\n" + ITEMS_LIKELY, { view: PA });
+  assert.ok(probe.determined);
   assert.equal(probe.doctype.type.key, "stub_also_probe");
-  assert.deepEqual(probe.parsed.facts, { handed: ["stub_items"], read: ["stub_items"] });
+  assert.deepEqual(probe.parsed?.facts, { handed: ["stub_items"], read: ["stub_items"] });
   assert.deepEqual(dp.alsoSatisfies({}, "x"), [], "a reader called directly gets an honest empty list");
 });
 
 /* --------------------------------------------------------------------- assess */
 
-const calCtx = (extra) => ({ sha256, locator: "https://r.test/Calendar.aspx", now: NOW, view: PA, ...extra });
-const likelyStack = (s) => `<html><body><main><p>${s}</p><a href="/x">x</a></main></body></html>`;
+const calCtx = /** @param {AssessContext} [extra] @returns {AssessContext} */ (extra) => ({ sha256, locator: "https://r.test/Calendar.aspx", now: NOW, view: PA, ...extra });
+const likelyStack = /** @param {string} s @returns {string} */ (s) => `<html><body><main><p>${s}</p><a href="/x">x</a></main></body></html>`;
 
 test("R11 assess runs L1 to L6 in order, stops when one decides, and carries stopped_at and the trail", async () => {
   const order = ["L1_stack", "L2_bytes", "L3_noteworthy", "L4_content_type", "L5_meaning", "L6_connections"];
-  const idx = (l) => order.indexOf(l);
+  const idx = /** @param {string} l @returns {number} */ (l) => order.indexOf(l);
   const same = enc(CAL);
   const runs = {
     identical: await assess(same, same, calCtx()),
@@ -112,8 +146,12 @@ test("R11 assess runs L1 to L6 in order, stops when one decides, and carries sto
   assert.deepEqual(stops, { identical: "L2_bytes", unchanged: "L3_noteworthy", restyled: "L3_noteworthy",
                             undetermined: "L3_noteworthy", unread: "L5_meaning", whole: "L6_connections", shell: "L1_stack" });
   for (const r of Object.values(runs)) {
-    assert.equal(r.trail[r.trail.length - 1].layer, r.stopped_at);
-    for (let i = 1; i < r.trail.length; i++) assert.ok(idx(r.trail[i].layer) > idx(r.trail[i - 1].layer), "in order");
+    assert.equal(r.trail[r.trail.length - 1]?.layer, r.stopped_at);
+    for (let i = 1; i < r.trail.length; i++) {
+      const prev = r.trail[i - 1], cur = r.trail[i];
+      if (!prev || !cur) throw new Error(`no trail entry at ${i}`);
+      assert.ok(idx(cur.layer) > idx(prev.layer), "in order");
+    }
     for (const t of r.trail) assert.equal(typeof t.said, "string");
   }
   assert.deepEqual(runs.whole.trail.map((t) => t.layer), order);
@@ -121,7 +159,7 @@ test("R11 assess runs L1 to L6 in order, stops when one decides, and carries sto
 });
 
 test("R12 the verdict is one of the seven, each reached exactly as defined", async () => {
-  const V = async (a, b, ctx) => (await assess(enc(a), enc(b), ctx)).verdict;
+  const V = /** @param {string} a @param {string} b @param {AssessContext} ctx @returns {Promise<string>} */ async (a, b, ctx) => (await assess(enc(a), enc(b), ctx)).verdict;
   assert.equal(await V(shellHtml("1"), shellHtml("2"), { sha256 }), "unwatchable");
   assert.equal(await V(CAL, CAL, calCtx()), "identical");
   assert.equal(await V(calendarHtml([ROW], { state: "a" }), calendarHtml([ROW], { state: "b" }), calCtx()), "unchanged");
@@ -135,7 +173,7 @@ test("R12 the verdict is one of the seven, each reached exactly as defined", asy
 });
 
 test("R13 meaningful is true only for changed, false for the settled verdicts, null where nothing may be claimed", async () => {
-  const M = async (a, b, ctx) => { const r = await assess(enc(a), enc(b), ctx); return [r.verdict, r.meaningful]; };
+  const M = /** @param {string} a @param {string} b @param {AssessContext} ctx @returns {Promise<[string, boolean | null]>} */ async (a, b, ctx) => { const r = await assess(enc(a), enc(b), ctx); return [r.verdict, r.meaningful]; };
   assert.deepEqual(await M(CAL, CAL, calCtx()), ["identical", false]);
   assert.deepEqual(await M(calendarHtml([ROW], { state: "a" }), calendarHtml([ROW], { state: "b" }), calCtx()), ["unchanged", false]);
   assert.deepEqual(await M(CAL.replace("site header", "h2"), CAL, calCtx()), ["restyled", false]);
@@ -147,8 +185,12 @@ test("R13 meaningful is true only for changed, false for the settled verdicts, n
   const r = await assess(enc(CAL), enc(calendarHtml([])), calCtx());
   assert.deepEqual([r.content_type, r.verdict, r.meaningful, r.events], ["stub_meetings", "changed", null, []]);
   // a type whose parse or assess throws, or that answers no judgment: caught, null, the reason stated
-  const broken = (over) => ({ ...stubMeetings, key: "stub_broken", detect: (c) => (String(c.text).includes("BROKEN")
+  /** @typedef {{ parse?: ((ctx: DoctypeContext) => TypeReading | null | undefined) | undefined,
+   *    assess?: ((before: TypeReading | null | undefined, after: TypeReading | null | undefined, ctx: DoctypeContext) => TypeAssessment | null | undefined),
+   *    connections?: ((before: TypeReading | null | undefined, after: TypeReading | null | undefined, ctx: DoctypeContext) => Connection[] | null | undefined) }} Override */
+  const broken = /** @param {Override} over */ (over) => ({ ...stubMeetings, key: "stub_broken", detect: /** @param {DoctypeContext} c @returns {Detection} */ (c) => (String(c.text).includes("BROKEN")
     ? { match: true, confidence: CONFIDENCE.CERTAIN } : { match: false }), ...over });
+  /** @type {Array<[Override, RegExp]>} */
   const cases = [
     [{ parse: () => { throw new Error("no parse"); } }, /could not be read this time \(no parse\)/],
     [{ assess: () => { throw new Error("no compare"); } }, /could not compare the two readings \(no compare\)/],
@@ -160,14 +202,16 @@ test("R13 meaningful is true only for changed, false for the settled verdicts, n
     assert.equal(registerDoctype(broken(over)).ok, true);
     const b = await assess(enc("<p>BROKEN a</p>"), enc("<p>BROKEN b</p>"), { sha256 });
     assert.deepEqual([b.content_type, b.verdict, b.meaningful, b.events], ["stub_broken", "changed", null, []]);
-    assert.match(b.why, why);
+    assert.match(b.why ?? "", why);
   }
   // and a type whose connections throw: the meaning stands, no connection is stated
   assert.equal(registerDoctype(broken({ connections: () => { throw new Error("x"); },
     assess: () => ({ meaningful: false, events: [event("item_added")], why: "added" }) })).ok, true);
   const c = await assess(enc("<p>BROKEN a</p>"), enc("<p>BROKEN b</p>"), { sha256 });
   assert.deepEqual([c.verdict, c.meaningful, c.connections], ["routine", false, []]);
-  assert.match(c.trail.at(-1).said, /failed to derive them/);
+  const said = c.trail.at(-1)?.said;
+  if (said === undefined) throw new Error("the last trail entry says nothing");
+  assert.match(said, /failed to derive them/);
   // a type that says meaningful while emitting no event: meaningful is the events', not its claim (R14)
   assert.equal(registerDoctype(broken({ assess: () => ({ meaningful: true, events: [], why: "claimed" }) })).ok, true);
   const d = await assess(enc("<p>BROKEN a</p>"), enc("<p>BROKEN b</p>"), { sha256 });
@@ -180,7 +224,9 @@ test("R14 events come from the one graded catalogue and meaningful is always wor
     assert.ok(["event", "notice", "routine"].includes(spec.significance), k);
     assert.equal(event(k).significance, spec.significance);
   }
+  /** @type {[string, string, string, null, string]} */
   const row = [...ROW, null, "11"];
+  /** @type {Array<[string, string]>} */
   const pairs = [
     [calendarHtml([row]), calendarHtml([[...ROW, "CANCELLED", "11"]])],
     [calendarHtml([row]), calendarHtml([row, ["2", "S", "3/9/2026"]])],
@@ -189,16 +235,20 @@ test("R14 events come from the one graded catalogue and meaningful is always wor
     [calendarHtml([row]), calendarHtml([["9", "S", "3/9/2026"]])],
     ["<p>one</p>", "<p>two</p>"],  // the fallback under the conservative stack
   ];
+  /** @type {Set<unknown>} */
   const seen = new Set();
   for (const [a, b] of pairs) {
     const r = await assess(enc(a), enc(b), calCtx());
-    for (const e of r.events) { assert.equal(EVENTS[e.type].significance, e.significance); seen.add(e.significance); }
-    assert.equal(r.meaningful, worstSignificance(r.events) === "event", `${r.verdict}: ${JSON.stringify(r.events.map((e) => e.type))}`);
+    for (const e of r.events) {
+      assert.ok("type" in e && "significance" in e);
+      assert.equal(EVENTS[e.type].significance, e.significance); seen.add(e.significance);
+    }
+    assert.equal(r.meaningful, worstSignificance(r.events) === "event", `${r.verdict}: ${JSON.stringify(r.events.map((e) => ("type" in e ? e.type : undefined)))}`);
     assert.equal(r.significance, worstSignificance(r.events));
   }
   assert.deepEqual([...seen].sort(), ["event", "notice", "routine"], "every grade was exercised");
   const g = await assess(enc("<p>one</p>"), enc("<p>two</p>"), { sha256 });
-  assert.deepEqual([g.content_type, g.events.map((e) => e.type), g.meaningful], ["stub_fallback", ["substance_changed"], true]);
+  assert.deepEqual([g.content_type, g.events.map((e) => ("type" in e ? e.type : undefined)), g.meaningful], ["stub_fallback", ["substance_changed"], true]);
 });
 
 test("R15 connections are referential or temporal, each in its own shape", async () => {
@@ -222,24 +272,30 @@ test("R15 connections are referential or temporal, each in its own shape", async
 });
 
 test("R16 confirmation states what was verified unchanged, even beside events, null when nothing was; a read that found nothing is a failed reader", async () => {
+  /** @type {[string[], string[]]} */
   const rows = [ROW, ["2", "Select Board", "3/4/2026"]];
   const cancelled = [[...rows[0], "CANCELLED"], rows[1]];
   const r = await assess(enc(calendarHtml(rows)), enc(calendarHtml(cancelled)), calCtx());
   assert.equal(r.verdict, "changed");
+  assert.ok(r.confirmation && "entries" in r.confirmation && "intact" in r.confirmation);
   assert.deepEqual({ entries: r.confirmation.entries, intact: r.confirmation.intact }, { entries: 2, intact: 1 });
   const same = await assess(enc(calendarHtml(rows)), enc(calendarHtml(rows)), calCtx());
+  assert.ok(same.confirmation && "kind" in same.confirmation);
   assert.equal(same.confirmation.kind, "identical_bytes");
   const mech = await assess(enc(calendarHtml(rows, { state: "a" })), enc(calendarHtml(rows, { state: "b" })), calCtx());
+  assert.ok(mech.confirmation && "kind" in mech.confirmation);
   assert.equal(mech.confirmation.kind, "same_substance");
   // nothing verified unchanged: every meeting altered
   const all = [[...rows[0], "CANCELLED"], [...rows[1], "CANCELLED"]];
   const none = await assess(enc(calendarHtml(rows)), enc(calendarHtml(all)), calCtx());
   assert.equal(none.confirmation, null);
   // a read that found nothing on either side: failed reader, stated
-  for (const [a, b] of [[rows, []], [[], rows]]) {
+  /** @type {Array<[string[][], string[][]]>} */
+  const sides = [[rows, []], [[], rows]];
+  for (const [a, b] of sides) {
     const f = await assess(enc(calendarHtml(a)), enc(calendarHtml(b)), calCtx());
     assert.equal(f.meaningful, null);
-    assert.match(f.why, /could not be read/);
+    assert.match(f.why ?? "", /could not be read/);
     assert.deepEqual(f.events, []);
   }
 });
@@ -256,7 +312,7 @@ test("R17 the result carries the L1 profile always and the content type once L4 
   const bad = await assess(enc("<p>a</p>"), enc("<p>b</p>"), {});
   assert.equal(bad.meaningful, null);
   assert.ok(bad.profile);
-  await assess(null, undefined, { sha256 });
+  await assert.doesNotReject(assess(null, undefined, { sha256 }));
 });
 
 /* ------------------------------------------------------------------- readText */
@@ -278,6 +334,7 @@ test("R18 readText refuses when no honest reading may be produced, and says whic
 
 test("R19 a determined reading carries partial, text_from, stack, doctype, parsed or parse_error, and position facts", () => {
   const r = readText({ document: PA_ITEMS, pages: PA_ITEMS_PAGES }, { view: PA, at: "2026-03-03T00:00:00Z" });
+  assert.ok(r.determined);
   assert.deepEqual([r.determined, r.partial, r.text_from, r.parse_error], [true, false, "document", null]);
   assert.equal(r.doctype.type, stubItems);
   assert.deepEqual(r.doctype, doctypeFor({ text: PA_ITEMS, view: PA, at: "2026-03-03T00:00:00Z",
@@ -289,40 +346,49 @@ test("R19 a determined reading carries partial, text_from, stack, doctype, parse
   assert.equal(part.partial, true);
   assert.match(part.why, /PARTIAL/);
   const s = readText("plain words", {});
+  assert.ok(s.determined);
   assert.deepEqual([s.text_from, s.position_parts, s.doctype.type, s.parsed], ["string", 0, stubFallback, { entities: [], facts: {} }]);
-  assert.match(s.position_why, /bare string/);
+  assert.match(stated(s.position_why), /bare string/);
   const pages = readText({ pages: PA_ITEMS_PAGES }, { view: PA });
+  assert.ok(pages.determined);
   assert.deepEqual([pages.text_from, pages.position_parts], ["pages", 3]);
   // a reader whose parse throws: no reading, the reason stated (never thrown)
-  assert.equal(registerDoctype({ ...stubItems, key: "stub_throws", detect: (c) => (String(c.text).includes("THROWS")
+  assert.equal(registerDoctype({ ...stubItems, key: "stub_throws", detect: /** @param {DoctypeContext} c @returns {Detection} */ (c) => (String(c.text).includes("THROWS")
     ? { match: true, confidence: CONFIDENCE.CERTAIN } : { match: false }), parse: () => { throw new Error("bad page"); } }).ok, true);
   const t = readText("THROWS here", {});
+  assert.ok(t.determined);
   assert.deepEqual([t.determined, t.parsed, t.parse_error], [true, null, "bad page"]);
 });
 
 test("R20 the reader is handed a total locate built from the supplied segment map, and places references only there", () => {
+  /** @type {Locate | null | undefined} */
   let handed = null;
+  const locateHanded = /** @param {unknown} offset @returns {ReadingSource | null} */ (offset) => {
+    if (!handed) throw new Error("the reader was handed no locate");
+    return handed(offset);
+  };
   assert.equal(registerDoctype({ ...stubItems, key: "stub_locate_probe",
-    detect: (c) => (String(c.text).includes("PROBE") ? { match: true, confidence: CONFIDENCE.CERTAIN } : { match: false }),
+    detect: /** @param {DoctypeContext} c @returns {Detection} */ (c) => (String(c.text).includes("PROBE") ? { match: true, confidence: CONFIDENCE.CERTAIN } : { match: false }),
     parse: (c) => { handed = c.locate; return stubItems.parse(c); } }).ok, true);
+  /** @type {SuppliedText} */
   const supplied = { pages: [{ page: 0, text: "PROBE PA-101" }, { page: 1, text: "" }, { page: 2, text: "PA-102 PA-101" }] };
   const r = readText(supplied, { view: PA });
   const flat = flattenText(supplied);
   const own = makeLocator(flat.segments);
-  for (let i = -2; i < flat.text.length + 3; i++) assert.deepEqual(handed(i), own(i), `offset ${i}`);
-  for (const x of [undefined, null, "1", NaN, Infinity]) assert.equal(handed(x), null);
+  for (let i = -2; i < flat.text.length + 3; i++) assert.deepEqual(locateHanded(i), own(i), `offset ${i}`);
+  for (const x of [undefined, null, "1", NaN, Infinity]) assert.equal(locateHanded(x), null);
   // what the reader placed is what locate gave for the offsets it read at
-  const first = r.parsed.entities.find((e) => e.key === "PA-101");
-  assert.deepEqual(first.source, { kind: "pdf-page", ref: "p.1", page: 0, rect: null });
-  assert.deepEqual(first.occurrences.map((s) => s.ref), ["p.1", "p.3"]);
-  assert.equal(r.parsed.entities.find((e) => e.key === "PA-102").source.ref, "p.3");
+  const first = entitiesOf(r).find((e) => e.key === "PA-101");
+  assert.deepEqual(first?.source, { kind: "pdf-page", ref: "p.1", page: 0, rect: null });
+  assert.deepEqual(first?.occurrences?.map((s) => s?.ref), ["p.1", "p.3"]);
+  assert.equal(entitiesOf(r).find((e) => e.key === "PA-102")?.source?.ref, "p.3");
   // a bare string: locate is still a function, and answers null everywhere
   readText("PROBE PA-101", { view: PA });
   assert.equal(typeof handed, "function");
-  assert.equal(handed(0), null);
+  assert.equal(locateHanded(0), null);
   // a caller's own locate never stands in for the text's
-  readText(supplied, { view: PA, locate: () => ({ forged: true }) });
-  assert.deepEqual(handed(0), own(0));
+  assert.doesNotThrow(() => readText(supplied, { view: PA, locate: () => ({ forged: true }) }));
+  assert.deepEqual(locateHanded(0), own(0));
 });
 
 /* ---------------------------------------------------------------- flattenText */
@@ -331,23 +397,23 @@ test("R21 a bare string flattens to itself with no segments and a stated positio
   for (const s of ["  Harbor notes \n two ", ""]) {
     const f = flattenText(s);
     assert.deepEqual([f.text, f.source, f.segments, f.undetermined, f.reasons], [s, "string", [], 0, []]);
-    assert.match(f.position_why, /bare string/);
+    assert.match(stated(f.position_why), /bare string/);
   }
 });
 
 test("R22 document is preferred, and a segment map is laid over it only when the items join to it byte for byte", () => {
   const ok = flattenText({ document: "a\nb", pages: [{ page: 0, text: "a" }, { page: 1, text: "" }, { page: 2, text: "b" }] });
   assert.deepEqual([ok.text, ok.source], ["a\nb", "document"]);
-  assert.deepEqual(ok.segments.map((s) => [s.start, s.end, s.source.page]), [[0, 1, 0], [2, 3, 2]]);
+  assert.deepEqual(ok.segments.map((s) => [s.start, s.end, pageOf(s.source)]), [[0, 1, 0], [2, 3, 2]]);
   const bad = flattenText({ document: "a b", pages: [{ page: 0, text: "a" }, { page: 1, text: "b" }] });
   assert.deepEqual([bad.text, bad.segments], ["a b", []]);
-  assert.match(bad.position_why, /not its pages joined/);
+  assert.match(stated(bad.position_why), /not its pages joined/);
   const paras = flattenText({ document: "x\ny", paragraphs: [{ para: 0, text: "x" }, { para: 1, text: "z" }] });
   assert.deepEqual(paras.segments, []);
-  assert.match(paras.position_why, /not its paragraphs joined/);
+  assert.match(stated(paras.position_why), /not its paragraphs joined/);
   const parasOk = flattenText({ document: "x\ny", paragraphs: [{ para: 0, text: "x" }, { para: 1, text: "y" }] });
   assert.deepEqual(parasOk.segments.map((s) => s.source.ref), ["¶1", "¶2"]);
-  assert.match(flattenText({ document: "only" }).position_why, /no itemised pages or paragraphs/);
+  assert.match(stated(flattenText({ document: "only" }).position_why), /no itemised pages or paragraphs/);
 });
 
 test("R23 with no document, pages or paragraphs flatten to their non-empty items, newline-joined, one segment each", () => {
@@ -361,7 +427,7 @@ test("R23 with no document, pages or paragraphs flatten to their non-empty items
     { kind: "doc-para", ref: "¶1", para: 0, run: null }, { kind: "doc-para", ref: "¶5", para: 4, run: null }]);
   const unnamed = flattenText({ pages: [{ text: "a" }] });
   assert.deepEqual(unnamed.segments, []);
-  assert.match(unnamed.position_why, /carry no part index/);
+  assert.match(stated(unnamed.position_why), /carry no part index/);
 });
 
 test("R24 undetermined is the producer's stated count, else summed from its markers, never invented", () => {
@@ -376,14 +442,16 @@ test("R25 locate is total: a non-number, a negative, or an offset in no segment 
   const segs = flattenText({ pages: [{ page: 0, text: "ab" }, { page: 1, text: "cd" }] }).segments;
   const locate = makeLocator(segs);
   for (const x of [undefined, null, "1", NaN, Infinity, -1, 2, 5, 99]) assert.equal(locate(x), null, String(x));
-  assert.deepEqual([locate(0).page, locate(1).page, locate(3).page, locate(4).page], [0, 0, 1, 1]);
-  for (const bad of [null, undefined, "x", {}]) assert.equal(makeLocator(bad)(0), null);
+  assert.deepEqual([pageOf(locate(0)), pageOf(locate(1)), pageOf(locate(3)), pageOf(locate(4))], [0, 0, 1, 1]);
+  for (const bad of [null, undefined, "x", {}]) assert.doesNotThrow(() => assert.equal(makeLocator(bad)(0), null));
 });
 
 test("R29 CONTRACT declares substance, membership and unmonitorable, and is the module's own export", () => {
   assert.deepEqual({ ...CONTRACT }, { SUBSTANCE: "substance", MEMBERSHIP: "membership", UNMONITORABLE: "unmonitorable" });
   // every registered type's declaration is one of its values; the no-type answer declares SUBSTANCE
-  for (const t of doctypes()) assert.ok(Object.values(CONTRACT).includes(t.contract), t.key);
+  /** @type {Array<string | undefined>} */
+  const declared = Object.values(CONTRACT);
+  for (const t of doctypes()) assert.ok(declared.includes(t.contract), t.key);
   assert.equal(dp.NO_TYPE.contract, CONTRACT.SUBSTANCE);
 });
 
@@ -394,32 +462,35 @@ test("R30 R36 the shared helpers take every local fact from the view they are gi
           allMatches, anyMatch } = dp;
   // the same text under two views, and none: each helper follows the view
   const cites = "Bylaw No. 2041 T.B.S. amends P.A.C. Section 4.12; Ordinance No. l204 and L.M.C. Section 9.1 apply.";
-  const enact = (v) => allMatches(enactmentPatterns({ view: v }), cites)
-    .map((h) => `${h.tag.kind}:${enactmentNumber(h.tag.forms, h.m.groups.num)}`);
+  const enact = /** @param {ReaderView | undefined} v @returns {string[]} */ (v) => allMatches(enactmentPatterns({ view: v }), cites)
+    .map((h) => `${h.tag.kind}:${enactmentNumber(h.tag.forms, h.m.groups?.num)}`);
   assert.deepEqual(enact(PA), ["bylaw:2041"]);
   assert.deepEqual(enact(LK), ["ordinance:L204"], "Lakemont's form normalises its own number");
   assert.deepEqual(enact(EMPTY), []);
-  const codes = (v) => allMatches(codePatterns({ view: v }), cites).map((h) => `${h.tag.key}:${h.m.groups.sec}`);
+  const codes = /** @param {ReaderView | undefined} v @returns {string[]} */ (v) => allMatches(codePatterns({ view: v }), cites).map((h) => `${h.tag.key}:${h.m.groups?.sec}`);
   assert.deepEqual(codes(PA), ["pac:4.12"]);
   assert.deepEqual(codes(LK), ["lmc:9.1"]);
   assert.deepEqual(codes(EMPTY), []);
-  assert.deepEqual([practiceValue({ view: PA }, "minutes_due_days").value, practiceValue({ view: LK }, "minutes_due_days").value], [10, 30]);
+  assert.deepEqual([practiceValue({ view: PA }, "minutes_due_days")?.value, practiceValue({ view: LK }, "minutes_due_days")?.value], [10, 30]);
   assert.equal(practiceValue({ view: EMPTY }, "minutes_due_days"), null);
   assert.equal(anyMatch(vocabPatterns({ view: PA }, "furniture"), "Town of Port Alder"), true);
   assert.equal(anyMatch(vocabPatterns({ view: LK }, "furniture"), "Town of Port Alder"), false);
   assert.deepEqual(vocabulary({ view: EMPTY }, "furniture"), []);
   // a reader through the helpers: Port Alder's items under its view only
-  const items = (v) => keys(stubItems.parse({ text: PA_ITEMS, view: v }));
+  const items = /** @param {ReaderView | undefined} v */ (v) => keys(stubItems.parse({ text: PA_ITEMS, view: v }));
   assert.deepEqual(items(PA), ["PA-101", "PA-102", "PA-103"]);
   assert.deepEqual([items(LK), items(EMPTY)], [[], []]);
-  assert.match(stubItems.parse({ text: PA_ITEMS, view: EMPTY }).references_why, /no active jurisdiction profile/);
+  assert.match(stated(stubItems.parse({ text: PA_ITEMS, view: EMPTY }).references_why), /no active jurisdiction profile/);
   // K39 (permanent, K880): no view reads with every NON-TEST held profile, never a test one
   assert.deepEqual(readerView({}), HELD);
   assert.deepEqual(readerView(undefined), HELD);
   assert.equal(readerView({ view: EMPTY }), EMPTY, "an empty view is a view");
-  assert.ok(!vocabulary({}, "file_numbers").some((e) => /PA-/.test(e.pattern.re)), "a test profile is never the fallback");
+  assert.ok(!vocabulary({}, "file_numbers").some((e) => {
+    if (!e.pattern) throw new Error("a vocabulary entry with no pattern");
+    return /PA-/.test(e.pattern.re);
+  }), "a test profile is never the fallback");
   // a pattern a profile wrote that does not compile is skipped, never thrown
-  const broken = { vocabulary: { furniture: [{ pattern: { re: "(" } }, { pattern: { re: "^ok$" } }] } };
+  const broken = { vocabulary: { furniture: [{ pattern: { re: "(" }, basis: "TEST" }, { pattern: { re: "^ok$" }, basis: "TEST" }] } };
   assert.equal(vocabPatterns({ view: broken }, "furniture").length, 1);
 });
 
@@ -428,33 +499,37 @@ test("R31 the same bytes and the same ctx give the same answer", async () => {
   const a = enc(calendarHtml([["1", "Harbor Commission", "3/2/2026"]]));
   const b = enc(calendarHtml([["1", "Harbor Commission", "3/2/2026"], ["2", "S", "3/9/2026"]]));
   assert.deepEqual(await assess(a, b, ctx), await assess(a, b, ctx));
-  for (const t of [PA_ITEMS, CAL, "plain", { document: PA_ITEMS, pages: PA_ITEMS_PAGES }]) {
+  /** @type {Array<string | SuppliedText>} */
+  const inputs = [PA_ITEMS, CAL, "plain", { document: PA_ITEMS, pages: PA_ITEMS_PAGES }];
+  for (const t of inputs) {
     const once = JSON.stringify(readText(t, { view: PA, at: NOW }));
     assert.equal(JSON.stringify(readText(t, { view: PA, at: NOW })), once);
-    assert.deepEqual(doctypeFor({ text: String(t.document || t), view: PA }), doctypeFor({ text: String(t.document || t), view: PA }));
+    assert.deepEqual(doctypeFor({ text: String((typeof t === "object" && t.document) || t), view: PA }), doctypeFor({ text: String((typeof t === "object" && t.document) || t), view: PA }));
   }
 });
 
 test("R32 an unrecognised document is never assumed decorated, and a recogniser without CERTAIN never says unchanged", async () => {
   // unrecognised: any byte difference, even in what looks like navigation, is reported
-  const plain = (nav) => `<html><body><nav>${nav}</nav><p>The harbor.</p><a href="/">h</a></body></html>`;
+  const plain = /** @param {string} nav @returns {string} */ (nav) => `<html><body><nav>${nav}</nav><p>The harbor.</p><a href="/">h</a></body></html>`;
   const r = await assess(enc(plain("Home")), enc(plain("Home | News")), { sha256 });
   assert.deepEqual([r.profile.handler, r.verdict], ["conservative", "changed"]);
   // conservative normalises only what is per-response by definition (a nonce)
-  const n = (v) => `<html><body><script nonce="${v}"></script><p>x</p><a href="/">h</a></body></html>`;
+  const n = /** @param {string} v @returns {string} */ (v) => `<html><body><script nonce="${v}"></script><p>x</p><a href="/">h</a></body></html>`;
   assert.equal((await assess(enc(n("aaa")), enc(n("bbb")), { sha256 })).verdict, "unchanged");
   // a LIKELY stack: only viewstate would differ, yet it says undetermined, never unchanged
-  const likely = (v) => `<html><body><input name="__EVENTTARGET" value="${v}"><p>x</p><a href="/">h</a></body></html>`;
+  const likely = /** @param {string} v @returns {string} */ (v) => `<html><body><input name="__EVENTTARGET" value="${v}"><p>x</p><a href="/">h</a></body></html>`;
   const l = await assess(enc(likely("1")), enc(likely("2")), { sha256, headers: { "x-powered-by": "ASP.NET" } });
   assert.equal(l.verdict, "undetermined");
 });
 
 test("R33 a read that found nothing is a failed reader, and a mass removal is never reported from it", async () => {
   const rows = [ROW, ["2", "Select Board", "3/4/2026"], ["3", "Harbor Commission", "3/9/2026"]];
-  for (const [a, b] of [[rows, []], [[], rows]]) {
+  /** @type {Array<[string[][], string[][]]>} */
+  const sides = [[rows, []], [[], rows]];
+  for (const [a, b] of sides) {
     const r = await assess(enc(calendarHtml(a)), enc(calendarHtml(b)), calCtx());
     assert.deepEqual([r.verdict, r.meaningful, r.events, r.connections], ["changed", null, [], []]);
-    assert.ok(!r.events.some((e) => e.type === "delisted"), "no removal from a failed read");
+    assert.ok(!r.events.some((e) => "type" in e && e.type === "delisted"), "no removal from a failed read");
     assert.equal(r.confirmation, undefined, "nothing confirmed from a failed read");
   }
   // a reading of a document with no decodable text is no reading, never an empty one
@@ -464,23 +539,28 @@ test("R33 a read that found nothing is a failed reader, and a mass removal is ne
 
 test("R34 a position is only what locate returned for the offset read, one entity per reference with every occurrence, absent with no structure", () => {
   // a bare string: no structure, so no entity carries a source and every occurrence is null
-  const bare = readText(PA_ITEMS, { view: PA }).parsed;
-  for (const e of bare.entities) { assert.ok(!("source" in e)); for (const o of e.occurrences || []) assert.equal(o, null); }
+  const bare = readText(PA_ITEMS, { view: PA });
+  for (const e of entitiesOf(bare)) { assert.ok(!("source" in e)); for (const o of e.occurrences || []) assert.equal(o, null); }
   // pages: every source carried is one the producer's own map gives, at the offset the reference was read at
+  /** @type {SuppliedText} */
   const supplied = { document: PA_ITEMS, pages: PA_ITEMS_PAGES };
   const flat = flattenText(supplied);
   const locate = makeLocator(flat.segments);
-  const placed = readText(supplied, { view: PA }).parsed;
-  for (const e of placed.entities) {
+  const placed = readText(supplied, { view: PA });
+  for (const e of entitiesOf(placed)) {
     const at = flat.text.indexOf(e.key);
     assert.deepEqual(e.source, locate(at), e.key);
-    assert.ok(flat.text.slice(flat.segments.find((s) => s.source.page === e.source.page).start).startsWith("MEMO"));
+    if (!e.source) throw new Error(`${e.key} carries no source`);
+    const page = pageOf(e.source);
+    const seg = flat.segments.find((s) => pageOf(s.source) === page);
+    if (!seg) throw new Error(`no segment on the page of ${e.key}`);
+    assert.ok(flat.text.slice(seg.start).startsWith("MEMO"));
   }
   // a reference read again: one entity, source the first sighting's, occurrences every one in reading order
-  const e101 = placed.entities.filter((e) => e.key === "PA-101");
+  const e101 = entitiesOf(placed).filter((e) => e.key === "PA-101");
   assert.equal(e101.length, 1);
-  assert.deepEqual([e101[0].source.ref, e101[0].occurrences.map((s) => s.ref)], ["p.1", ["p.1", "p.3"]]);
-  assert.ok(placed.entities.filter((e) => e.key !== "PA-101").every((e) => !("occurrences" in e)), "read once: no occurrences");
+  assert.deepEqual([e101[0]?.source?.ref, e101[0]?.occurrences?.map((s) => s?.ref)], ["p.1", ["p.1", "p.3"]]);
+  assert.ok(entitiesOf(placed).filter((e) => e.key !== "PA-101").every((e) => !("occurrences" in e)), "read once: no occurrences");
   // the helpers: entity carries a source only when one was given; readAgain keeps the first and appends
   const e = dp.entity("k", "item", "k", {}, null);
   assert.ok(!("source" in e));
@@ -489,20 +569,21 @@ test("R34 a position is only what locate returned for the offset read, one entit
 });
 
 test("R35 every no says which no and why", async () => {
-  assert.match(identify({ text: "plain" }).why, /./);
+  assert.match(identify({ text: "plain" }).why ?? "", /./);
   assert.equal(doctypeFor({ text: "plain" }).why, localize("docprofile.registry.no_registered_content_type_recognised", "no registered content type recognised this document, so it is read as a document of no recognised type: any substantive difference is reported and not described"));
   assert.match(readText("").why, /./);
   assert.match(readText({ document: "x", counts: { undetermined: 9 } }).why, /./);
-  assert.match(flattenText("x").position_why, /./);
-  assert.match(flattenText(null).position_why, /no text was supplied/);
+  assert.match(stated(flattenText("x").position_why), /./);
+  assert.match(stated(flattenText(null).position_why), /no text was supplied/);
   const u = await assess(enc("<p>a</p>"), enc("<p>b</p>"), { sha256, headers: { "x-powered-by": "ASP.NET" } });
   assert.equal(u.verdict, "undetermined");
   assert.equal(u.why, localize("docprofile.pipeline.the_document_differs_and_this", "the document differs and this kind of document is not recognised well enough to say whether the difference matters"));
   const nohash = await assess(enc("<p>a</p>"), enc("<p>b</p>"), {});
-  assert.match(nohash.why, /could not be compared/);
+  assert.match(nohash.why ?? "", /could not be compared/);
   // a stub's connection with no practice in the view says why it set no date
   const p = stubMeetings.parse({ text: calendarHtml([["7", "Harbor Commission", "3/2/2026"]]) });
   const c = stubMeetings.connections(p, p, { now: NOW, view: EMPTY }).find((x) => x.relation === "minutes_not_yet_published");
+  if (!c || !("expected_by" in c)) throw new Error("no temporal connection minutes_not_yet_published");
   assert.deepEqual([c.expected_by], [null]);
-  assert.match(c.why, /not known/);
+  assert.match(stated(c.why), /not known/);
 });

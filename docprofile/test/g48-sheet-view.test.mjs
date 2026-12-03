@@ -5,37 +5,63 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as dp from "../registry.mjs";
+/** @import { Confidence } from "../../site-profiles/index.mjs" */
+/** @import { DoctypeContext, ContentType, TypeDetection as Detection, SuppliedText, SuppliedSheet } from "../doctypes/index.mjs" */
+/** @import { ReadingDone, Reading } from "../readtext.mjs" */
+/** @import { ClassifiedOver, TextSpan, ViewLimits } from "../classify-view.mjs" */
 
 const { readText, doctypeFor, alsoFor, identify, registerDoctype, CONFIDENCE, CONTRACT } = dp;
 
-const seen = { lens: [], texts: [], asked: new Map(), parsed: [] };
-const reset = () => { seen.lens = []; seen.texts = []; seen.asked = new Map(); seen.parsed = []; };
-const asked = (key) => seen.asked.get(key) || 0;
+/** @type {{ lens: number[], texts: string[], asked: Map<string, number>, parsed: number[] }} */
+const seen = { lens: [], texts: [], asked: new Map(/** @type {Array<[string, number]>} */ ([])), parsed: [] };
+const reset = () => { seen.lens = []; seen.texts = []; seen.asked = new Map(/** @type {Array<[string, number]>} */ ([])); seen.parsed = []; };
+const asked = /** @param {string} key @returns {number} */ (key) => seen.asked.get(key) || 0;
+/** The text a type is handed; every type here is handed one.
+ *  @param {DoctypeContext} ctx
+ *  @returns {string} */
+const textOf = (ctx) => { const text = ctx.text; if (text === undefined) throw new TypeError("a type was handed no text"); return text; };
+/** What a test reads must be there: the value, else a throw naming it.
+ *  @template T
+ *  @param {T | null | undefined} x
+ *  @param {string} what
+ *  @returns {T} */
+const must = (x, what) => { if (x === undefined || x === null) throw new TypeError(`${what} is missing`); return x; };
+/** A reading the recognisers ran on, else a throw stating why it was refused.
+ *  @param {Reading} r
+ *  @returns {ReadingDone} */
+const done = (r) => { if (!r.determined) throw new TypeError(`not read: ${r.why}`); return r; };
+/** @param {Reading} r @returns {ClassifiedOver} */
+const over = (r) => must(done(r).classified_over, "classified_over");
+/** @param {string} key @param {{ marker: string, confidence: Confidence } | null} [match] @param {{ detect: (ctx: DoctypeContext) => Detection }} [extra] @returns {ContentType} */
 const spy = (key, match, extra) => ({
   key, label: `g48 ${key}`, version: 1, contract: CONTRACT.SUBSTANCE,
   detect(ctx) {
     seen.asked.set(key, asked(key) + 1);
-    if (key === "g48_len") { seen.lens.push(ctx.text.length); seen.texts.push(ctx.text); }
-    return match && ctx.text.includes(match.marker) ? { match: true, confidence: match.confidence, signals: [match.marker] } : { match: false };
+    if (key === "g48_len") { seen.lens.push(textOf(ctx).length); seen.texts.push(textOf(ctx)); }
+    return match && textOf(ctx).includes(match.marker) ? { match: true, confidence: match.confidence, signals: [match.marker] } : { match: false };
   },
-  parse(ctx) { seen.parsed.push(ctx.text.length); return { entities: [], facts: { read_by: key } }; },
+  parse(ctx) { seen.parsed.push(textOf(ctx).length); return { entities: [], facts: { read_by: key } }; },
   ...(extra || {}),
 });
-const throwing = (key, marker) => spy(key, null, { detect(ctx) { seen.asked.set(key, asked(key) + 1); if (ctx.text.includes(marker)) throw new Error(`${key} threw`); return { match: false }; } });
+const throwing = /** @param {string} key @param {string} marker @returns {ContentType} */ (key, marker) => spy(key, null, { detect(ctx) { seen.asked.set(key, asked(key) + 1); if (textOf(ctx).includes(marker)) throw new Error(`${key} threw`); return { match: false }; } });
 for (const t of [spy("g48_len"), spy("g48_a"), throwing("g48_boom_early", "G48-EARLY"),
                  spy("g48_win", { marker: "G48-WIN", confidence: CONFIDENCE.CERTAIN }),
                  spy("g48_late", { marker: "G48-LATE", confidence: CONFIDENCE.LIKELY }), throwing("g48_boom", "G48-BOOM")])
   assert.equal(registerDoctype(t).ok, true);
 
-/** A tab-joined sheet of about `chars` characters whose rows are numbered under `tag` (so every row is its own line). */
+/** A tab-joined sheet of about `chars` characters whose rows are numbered under `tag` (so every row is its own line).
+ *  @param {number} chars
+ *  @param {string} [tag]
+ *  @returns {string} */
 function sheetOf(chars, tag = "r") {
+  /** @type {string[]} */
   const rows = [];
   for (let n = 0, i = 0; n < chars; i++) { const r = `${tag}${i}\t${"x".repeat(20 + (i % 17))}\t${i * 31}`; rows.push(r); n += r.length + 1; }
   return rows.join("\n");
 }
-const csv = (t) => ({ document: t, sheets: [{ name: "s", text: t }], container: "csv" });
+const csv = /** @param {string} t @returns {SuppliedText} */ (t) => ({ document: t, sheets: [{ name: "s", text: t }], container: "csv" });
 const MB = 1024 * 1024;
-const slice = (t, s) => t.slice(s.from, s.to);
+const slice = /** @param {string} t @param {TextSpan} s @returns {string} */ (t, s) => t.slice(s.from, s.to);
 
 test("R38 a 6 MB sheet is classified from a view of at most CLASSIFY_VIEW_MAX_CHARS: its first and last lines, whole-line windows in each tenth, nothing else", () => {
   const t = sheetOf(6 * MB);
@@ -45,7 +71,7 @@ test("R38 a 6 MB sheet is classified from a view of at most CLASSIFY_VIEW_MAX_CH
   assert.ok(seen.lens.length >= 1, "a type was asked");
   for (const n of seen.lens) assert.ok(n <= dp.CLASSIFY_VIEW_MAX_CHARS, `a detect was handed ${n} characters`);
   assert.ok(dp.CLASSIFY_VIEW_MAX_CHARS < dp.CLASSIFY_WHOLE_MAX_CHARS, "the view leaves slack under the whole-text bound");
-  const co = r.classified_over, view = seen.texts[0];
+  const co = must(r.classified_over, "classified_over"), view = must(seen.texts[0], "the view");
   assert.deepEqual([co.of, co.chars], [t.length, view.length]);
   assert.ok(t.startsWith(view.slice(0, view.indexOf("\n"))) && view.startsWith(t.slice(0, co.head_chars)), "the view opens with the text's head");
   assert.equal(co.head_chars <= dp.CLASSIFY_HEAD_CHARS + dp.CLASSIFY_LINE_SLACK_CHARS, true);
@@ -53,7 +79,7 @@ test("R38 a 6 MB sheet is classified from a view of at most CLASSIFY_VIEW_MAX_CH
   assert.ok(view.includes(t.slice(0, t.indexOf("\n"))), "the first line");
   assert.ok(view.endsWith(t.slice(t.lastIndexOf("\n") + 1)), "the last line is the view's last");
   assert.equal(co.windows.length, dp.CLASSIFY_WINDOWS);
-  assert.equal(co.windows.at(-1).to, t.length, "the last window ends at the text's end");
+  assert.equal(co.windows.at(-1)?.to, t.length, "the last window ends at the text's end");
   let prev = co.head_chars;
   for (const w of co.windows) {
     assert.ok(w.from >= prev && w.to > w.from && w.to - w.from <= dp.CLASSIFY_WINDOW_CHARS, JSON.stringify(w));
@@ -70,12 +96,13 @@ test("R38 a 6 MB sheet is classified from a view of at most CLASSIFY_VIEW_MAX_CH
 });
 
 test("R38 the first lines of every sheet of a workbook text are in the view, empty sheets skipped, the heads under one shared budget", () => {
+  /** @type {SuppliedSheet[]} */
   const sheets = [{ name: "A", text: "ONE-FIRST\n" + sheetOf(3 * MB, "a") }, { name: "B", text: "" },
                   { name: "C", text: "TWO-FIRST\n" + sheetOf(2 * MB, "c") }, { name: "D", text: "THREE-FIRST\n" + sheetOf(MB, "d") }];
   const t = sheets.map((s) => s.text).filter(Boolean).join("\n");
   reset();
   const r = readText({ document: t, sheets, container: "xlsx" }, {});
-  const co = r.classified_over, view = seen.texts[0];
+  const co = over(r), view = must(seen.texts[0], "the view");
   assert.equal(co.heads_used, true);
   assert.equal(co.sheet_heads.length, 2, "sheets two and three; the first is inside the head");
   for (const first of ["ONE-FIRST", "TWO-FIRST", "THREE-FIRST"]) assert.ok(view.includes(first), first);
@@ -88,7 +115,7 @@ test("R38 the first lines of every sheet of a workbook text are in the view, emp
   assert.ok(seen.lens.every((n) => n <= dp.CLASSIFY_VIEW_MAX_CHARS));
   // a document that is not the sheets joined: no sheet boundary is known, and the view says so
   reset();
-  const off = readText({ document: t + "\nAN EXTRA LINE", sheets, container: "xlsx" }, {}).classified_over;
+  const off = over(readText({ document: t + "\nAN EXTRA LINE", sheets, container: "xlsx" }, {}));
   assert.deepEqual([off.heads_used, off.sheet_heads], [false, []]);
 });
 
@@ -96,12 +123,13 @@ test("R19 R39 classified_over is answered only when the view was used, with the 
   const t = sheetOf(3 * MB);
   const base = readText({ document: t.slice(0, MB) }, {});
   assert.equal("classified_over" in base, false);
-  const r = readText(csv(t), {});
-  assert.deepEqual(Object.keys(r.classified_over), ["chars", "of", "head_chars", "windows", "sheet_heads", "heads_used"]);
+  const r = done(readText(csv(t), {}));
+  assert.deepEqual(Object.keys(must(r.classified_over, "classified_over")), ["chars", "of", "head_chars", "windows", "sheet_heads", "heads_used"]);
   assert.deepEqual(Object.keys(r).filter((k) => k !== "classified_over"), Object.keys(base));
-  assert.ok(r.why.endsWith(`; ${dp.classifiedWhy(r.classified_over)}`), "the sentence stating the view ends why");
-  for (const v of [dp.CLASSIFY_WHOLE_MAX_CHARS, r.classified_over.chars, t.length, r.classified_over.head_chars, r.classified_over.windows.length])
-    assert.ok(dp.classifiedWhy(r.classified_over).includes(String(v)), String(v));
+  const rco = must(r.classified_over, "classified_over");
+  assert.ok(r.why.endsWith(`; ${dp.classifiedWhy(rco)}`), "the sentence stating the view ends why");
+  for (const v of [dp.CLASSIFY_WHOLE_MAX_CHARS, rco.chars, t.length, rco.head_chars, rco.windows.length])
+    assert.ok(dp.classifiedWhy(rco).includes(String(v)), String(v));
   // exactly the bound: whole; one over: sampled
   const at = sheetOf(dp.CLASSIFY_WHOLE_MAX_CHARS).slice(0, dp.CLASSIFY_WHOLE_MAX_CHARS);
   reset();
@@ -112,11 +140,12 @@ test("R19 R39 classified_over is answered only when the view was used, with the 
   assert.equal("classified_over" in readText(csv(at + "x"), {}), true);
   // R39 (fix round 9, G133f; X25): a bare string, pages and paragraphs are classified from the same view, of any size, without sheet heads
   const big = sheetOf(5 * MB);
+  /** @type {{ [name: string]: string | SuppliedText }} */
   const shapes = { string: big, pages: { pages: [{ page: 0, text: big }] }, paragraphs: { paragraphs: [{ para: 0, text: big }] },
                    "document with pages": { document: big, pages: [{ page: 0, text: big }] } };
   for (const [name, supplied] of Object.entries(shapes)) {
     reset();
-    const w = readText(supplied, {});
+    const w = done(readText(supplied, {}));
     const co = w.classified_over;
     assert.ok(co, `${name} is classified from a stated view`);
     assert.deepEqual(seen.lens, [co.chars], `${name} is handed the view`);
@@ -133,29 +162,30 @@ test("R38 the stack is read from the whole text, and a matched type's parse is h
   const probe = readText(csv(t), {});
   // a <body> opening tag in a gap between two windows is outside the view and inside the stack's text: markup is what lets
   // site-profiles count a text with no links and no prose as a shell (G76), and the view holds none, so the two answers differ
-  const w = probe.classified_over.windows, gap = Math.floor((w[4].to + w[5].from) / 2);
+  const w = over(probe).windows, w4 = must(w[4], "window 4"), w5 = must(w[5], "window 5"), gap = Math.floor((w4.to + w5.from) / 2);
   const at = t.indexOf("\t", gap);
   const marker = "<body>";
-  assert.ok(at > w[4].to && at + marker.length < w[5].from);
+  assert.ok(at > w4.to && at + marker.length < w5.from);
   const marked = t.slice(0, at) + marker + t.slice(at + marker.length);
   assert.equal(marked.length, t.length);
   reset();
-  const r = readText(csv(marked), {});
-  assert.deepEqual(r.classified_over.windows, w, "the same layout");
-  assert.ok(!seen.texts[0].includes(marker), "outside the view");
+  const r = done(readText(csv(marked), {}));
+  assert.deepEqual(over(r).windows, w, "the same layout");
+  const view = must(seen.texts[0], "the view");
+  assert.ok(!view.includes(marker), "outside the view");
   assert.deepEqual(r.stack, identify({ text: marked, pages: [] }), "the stack is identify over the whole text");
-  assert.notDeepEqual(r.stack, identify({ text: seen.texts[0], pages: [] }), "and not over the view");
+  assert.notDeepEqual(r.stack, identify({ text: view, pages: [] }), "and not over the view");
   // a type that wins on the head parses the whole sheet
   const won = "G48-WIN\n" + t;
   reset();
-  const m = readText(csv(won), {});
+  const m = done(readText(csv(won), {}));
   assert.equal(m.doctype.type.key, "g48_win");
   assert.deepEqual(seen.parsed, [won.length]);
   assert.equal(m.parse_error, null);
 });
 
 test("R5 doctypeFor asks each type once: all of them when nothing is certain, no type twice when one wins, also as the independent pass gives it", () => {
-  const ctx = (text) => ({ text, pages: [] });
+  const ctx = /** @param {string} text @returns {DoctypeContext} */ (text) => ({ text, pages: [] });
   const cases = ["nothing at all", "G48-LATE only", "G48-WIN", "G48-WIN G48-LATE", "G48-LATE G48-WIN", "G48-WIN G48-BOOM", "G48-WIN G48-LATE G48-BOOM"];
   for (const text of cases) {
     reset();
@@ -178,12 +208,13 @@ test("R5 doctypeFor asks each type once: all of them when nothing is certain, no
 });
 
 test("R38 classificationView: a long line is cut at the size, a pair is never split, heads go before windows, the last window is kept", () => {
+  /** @type {ViewLimits} */
   const limits = { view: 700, head: 101, slack: 10, windows: 3, window: 121, sheetHeads: 150, sheetHead: 60 };
   const long = "😀".repeat(5000);
   const v = dp.classificationView(long, null, limits);
-  for (const w of v.windows) { assert.ok(w.to - w.from <= 121); assert.ok(!/[\uDC00-\uDFFF]/.test(long[w.from]) && !/[\uD800-\uDBFF]/.test(long[w.to - 1]), "no pair is split"); }
-  assert.ok(!/[\uD800-\uDBFF]/.test(long[v.head_chars - 1]));
-  assert.equal(v.windows.at(-1).to, long.length);
+  for (const w of v.windows) { assert.ok(w.to - w.from <= 121); assert.ok(!/[\uDC00-\uDFFF]/.test(String(long[w.from])) && !/[\uD800-\uDBFF]/.test(String(long[w.to - 1])), "no pair is split"); }
+  assert.ok(!/[\uD800-\uDBFF]/.test(String(long[v.head_chars - 1])));
+  assert.equal(v.windows.at(-1)?.to, long.length);
   assert.ok(v.view.length <= 700);
   // heads dropped first, then windows from the front; the last window and the head's start remain
   const rows = Array.from({ length: 400 }, (_, i) => `row${i}`).join("\n");
@@ -191,7 +222,7 @@ test("R38 classificationView: a long line is cut at the size, a pair is never sp
   const doc = sheets.map((s) => s.text).filter(Boolean).join("\n");
   const tight = dp.classificationView(doc, sheets, { ...limits, view: 480 });
   assert.ok(tight.view.length <= 480, `${tight.view.length}`);
-  assert.equal(tight.windows.at(-1).to, doc.length);
+  assert.equal(tight.windows.at(-1)?.to, doc.length);
   assert.equal(tight.heads_used, false, "the heads were dropped to fit, and it says so");
   assert.deepEqual(tight.sheet_heads, []);
   const roomy = dp.classificationView(doc, sheets, limits);
