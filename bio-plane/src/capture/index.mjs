@@ -1402,7 +1402,9 @@ export class Capture {
 
   /** R113: aborts the sessions of uploads in parts that were left open past their expiry (`PARTED_UPLOAD_TTL_MS` after their begin), at most `PARTED_SWEEP_MAX`
    *  at a time, oldest first; each one's multipart upload is aborted in R2 and its row removed, so an abandoned upload holds nothing. A session whose abort the
-   *  bucket refuses is left for the next call. Run at each begin; a caller may run it too. Never throws. */
+   *  bucket refuses is left for the next call. Run at each begin; a caller may run it too. Never throws.
+   *  @param {{key?: unknown}} [options] `key` the object key of a digest, as `#partedKey` takes it
+   *  @returns {Promise<{ok: true, aborted: number} | {ok: false, aborted: 0}>} */
   async expireUploads({ key = null } = {}) {
     try {
       const bucket = this.#partedBucket(), keyOf = this.#partedKey(key);
@@ -1420,18 +1422,20 @@ export class Capture {
    *  `sha256` and the answer is `{ok: true, upload, sha256, bytes, part_bytes, parts, next: 0, held: false, expires}`: the browser cuts the file into `parts`
    *  parts of `part_bytes` bytes (the last the remainder) and sends them in order. When the evidence store already holds an object of that digest and size
    *  the answer is `held: true` with no parts to send, and the completion files it. A second begin of the same file by the same member abandons the first.
-   *  Session state is this module's table `parted_uploads` (it holds no byte); a session left open past `PARTED_UPLOAD_TTL_MS` is aborted. */
+   *  Session state is this module's table `parted_uploads` (it holds no byte); a session left open past `PARTED_UPLOAD_TTL_MS` is aborted.
+   *  @param {{sha256?: unknown, bytes?: unknown, statement?: unknown, name?: unknown, type?: unknown, by?: unknown, bounds?: unknown, key?: unknown}} [args]
+   *   the begin, each member as the caller gave it (`bounds` a test's lowered figures, `key` as `#partedKey` takes it) */
   async beginPartedUpload({ sha256 = null, bytes = null, statement, name = null, type = null, by, bounds = null, key = null } = {}) {
     const fenced = Capture.#fence({ by, statement, name, type, op: "captureuploadbegin" });
     if (fenced) return fenced;
     if (typeof sha256 !== "string" || !HEX64.test(sha256))
       return Capture.#missingArgument("captureuploadbegin", "sha256", localize("capture.index.shape_sha256_whole", "64 lowercase hex characters, the digest of the whole file"), sha256);
-    if (!Number.isSafeInteger(bytes) || bytes < 1)
+    if (typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 1)
       return Capture.#missingArgument("captureuploadbegin", "bytes", localize("capture.index.shape_bytes", "the file's size in bytes, a whole number from 1"), bytes);
     const ev = this.core && typeof this.core.evidenceStore === "function" ? this.core.evidenceStore() : null;
     if (!ev) return Capture.#storageAbsent();
     /* R111: the size is judged before any part is accepted. A whole may be larger than one request may carry, so only the capture ceiling binds it. */
-    const capMax = Capture.#lowered(CAPTURE_MAX, bounds && bounds.capture);
+    const capMax = Capture.#lowered(CAPTURE_MAX, bounds && isFields(bounds) && bounds.capture);
     if (bytes > capMax) return Capture.#tooLarge(bytes, "capture", capMax);
     const bucket = this.#partedBucket(), keyOf = this.#partedKey(key);
     if (!bucket || !keyOf)
@@ -1439,12 +1443,13 @@ export class Capture {
                detail: localize("capture.index.parted_unavailable", "your group's Civicsmith cannot take a file in parts (its evidence bucket offers no multipart upload, or its key is not known), so nothing was written") };
     await this.expireUploads({ key });
     /* the same member's earlier session for this file is abandoned: a restarted upload begins clean */
-    for (const old of this.#rows(`SELECT * FROM parted_uploads WHERE by = ? AND sha256 = ?`, by, sha256)) await this.#partedDrop(old, bucket, keyOf);
-    const reqMax = Capture.#lowered(PLATFORM_FIGURES.request_body_max.value, bounds && bounds.request);
-    const partBytes = Math.max(1, Math.min(Capture.#lowered(PARTED_PART_BYTES, bounds && bounds.part), reqMax));
+    /* `by` passed the fence, so it is a string */
+    for (const old of this.#rows(`SELECT * FROM parted_uploads WHERE by = ? AND sha256 = ?`, String(by), sha256)) await this.#partedDrop(old, bucket, keyOf);
+    const reqMax = Capture.#lowered(PLATFORM_FIGURES.request_body_max.value, bounds && isFields(bounds) && bounds.request);
+    const partBytes = Math.max(1, Math.min(Capture.#lowered(PARTED_PART_BYTES, bounds && isFields(bounds) && bounds.part), reqMax));
     const count = Math.ceil(bytes / partBytes);
     let held = false;
-    try { const h = await ev.head(sha256); held = !!(h && h.size === bytes); } catch { held = false; }
+    try { const h = await ev.head(sha256); held = !!(h && isFields(h) && h.size === bytes); } catch { held = false; }
     let r2 = null;
     if (!held) {
       try { r2 = (await bucket.createMultipartUpload(keyOf(sha256))).uploadId; }
@@ -1470,7 +1475,9 @@ export class Capture {
    *  `PART_OUT_OF_ORDER` (answering `next`); a part already put, put again, is idempotent, answered `existed: true` and stored once, and one put again with other
    *  bytes is `PART_CONFLICT`. The part is held once in memory (the byte `ledger` counts it) and written to R2's upload before it is recorded. If this instance
    *  has been taken out of memory between parts, the digest of the parts so far is taken up again from the upload's row (G173), so the next part is accepted
-   *  whatever the pause; only an upload whose row cannot say that digest is aborted and answered `UPLOAD_LOST`: begin again. */
+   *  whatever the pause; only an upload whose row cannot say that digest is aborted and answered `UPLOAD_LOST`: begin again.
+   *  @param {{upload?: unknown, index?: unknown, bytes?: unknown, sha256?: unknown, by?: unknown, declared?: unknown, ledger?: unknown, key?: unknown}} [args]
+   *   the part, each member as the caller gave it (`bytes` in any form `uploadReader` reads, `ledger` the byte ledger, `key` as `#partedKey` takes it) */
   async putUploadPart({ upload = null, index = null, bytes, sha256 = null, by, declared = null, ledger = null, key = null } = {}) {
     const tally = Capture.#tally(ledger);
     const reader = uploadReader(bytes);
@@ -1478,6 +1485,7 @@ export class Capture {
        sending reads the answer and not a closed connection; a body past the part size is cut there (cancelled), as before. The part size is the row's once the
        row is read, the platform's upper figure before. */
     let drainTo = PARTED_PART_BYTES, drained = 0;
+    /** @template A @param {A} answer @returns {Promise<A>} the answer, once the body is drained */
     const stop = async (answer) => {
       if (!reader) return answer;
       try {
@@ -1495,7 +1503,7 @@ export class Capture {
       const fenced = Capture.#fence({ by, statement: "-", name: null, type: null, op: "captureuploadpart" });
       if (fenced) return await stop(fenced);
       if (typeof upload !== "string" || !upload) return await stop(Capture.#missingArgument("captureuploadpart", "upload", localize("capture.index.shape_upload_name", "the upload's name, as the begin answered it"), upload));
-      if (!Number.isSafeInteger(index) || index < 0)
+      if (typeof index !== "number" || !Number.isSafeInteger(index) || index < 0)
         return await stop(Capture.#missingArgument("captureuploadpart", "index", localize("capture.index.shape_part_index", "a whole number from 0, the part's place in the file"), index));
       if (typeof sha256 !== "string" || !HEX64.test(sha256))
         return await stop(Capture.#missingArgument("captureuploadpart", "sha256", localize("capture.index.shape_sha256_part", "64 lowercase hex characters, the digest of this part"), sha256));
@@ -1510,7 +1518,8 @@ export class Capture {
       if (index >= count)
         return await stop(Capture.#missingArgument("captureuploadpart", "index", localize("capture.index.shape_part_index_last", "a whole number from 0 to {last}", { last: String(count - 1) }), index));
       if (index < row.parts.length) {
-        if (row.parts[index].sha256 === sha256) return await stop({ ok: true, existed: true, index, next: row.parts.length, parts: count });
+        /* `index` is below the parts' count, so the part is there */
+        if (row.parts[index]?.sha256 === sha256) return await stop({ ok: true, existed: true, index, next: row.parts.length, parts: count });
         return await stop({ ok: false, reason: "PART_CONFLICT", status: 409, index, next: row.parts.length,
                             detail: localize("capture.index.part_conflict", "that part was already put with other bytes, so this one was refused") });
       }
@@ -1528,9 +1537,10 @@ export class Capture {
         return await stop({ ok: false, reason: "PART_IN_PROGRESS", status: 409, index,
                             detail: localize("capture.index.part_in_progress", "a part of this upload is still arriving; send the next one when it is answered") });
       const expected = index === count - 1 ? row.bytes - index * row.part_bytes : row.part_bytes;
+      /** @param {number} size */
       const wrongSize = (size) => ({ ok: false, reason: "PART_SIZE", status: size > expected ? 413 : 400, index, size, bound: expected,
                                      detail: localize("capture.index.part_size", "a part must be exactly {bound} bytes (the last one the rest of the file), and this one is not; nothing was stored", { bound: String(expected) }) });
-      if (Number.isSafeInteger(declared) && declared !== expected) return await stop(wrongSize(declared));
+      if (typeof declared === "number" && Number.isSafeInteger(declared) && declared !== expected) return await stop(wrongSize(declared));
       if (!reader) return { ok: false, reason: "NO_BODY", status: 400, detail: localize("capture.index.upload_no_bytes", "the upload carried no bytes; nothing was written") };
       live.busy = true;
       try {
@@ -1556,7 +1566,11 @@ export class Capture {
           return { ok: false, reason: "PART_DIGEST_MISMATCH", status: 400, index, expected: sha256, got: partDigest,
                    detail: localize("capture.index.part_digest_mismatch", "the part does not hash to the digest given for it, so nothing was stored; send it again") };
         let etag;
-        try { etag = (await bucket.resumeMultipartUpload(keyOf(row.sha256), row.r2).uploadPart(index + 1, buf)).etag ?? null; }
+        try {
+          /* with no bucket or key the call below throws here as well, and is answered the same */
+          if (!bucket || !keyOf) throw new TypeError("capture: no bucket or key for the part");
+          etag = (await bucket.resumeMultipartUpload(keyOf(row.sha256), row.r2).uploadPart(index + 1, buf)).etag ?? null;
+        }
         catch {
           return { ok: false, reason: "PART_NOT_STORED", status: 502, index,
                    detail: localize("capture.index.part_not_stored", "the evidence store would not take the part, so nothing was recorded; send it again") };
@@ -1577,12 +1591,14 @@ export class Capture {
    *  nothing is held and the answer is `WHOLE_DIGEST_MISMATCH`. Then R2's upload is completed, making one object under the whole's digest, and the file is
    *  filed exactly as `uploadCapture` files one that came in a request (R86, R108, R109): one receipt, the actor, one job row through the registrar and `within`
    *  in one transaction, and the same answer, the document carrying no `parts` (the whole is one object). A retry after a refusal in the filing files the
-   *  object already complete. */
+   *  object already complete.
+   *  @param {{upload?: unknown, parts?: unknown, by?: unknown, within?: unknown, at?: unknown, registerJob?: unknown, armJobs?: unknown, key?: unknown}} [args]
+   *   the completion, each member as the caller gave it (`within`, `registerJob` and `armJobs` as `uploadCapture` takes them, `key` as `#partedKey` takes it) */
   async completePartedUpload({ upload = null, parts = null, by, within = null, at = null, registerJob = null, armJobs = null, key = null } = {}) {
     const fenced = Capture.#fence({ by, statement: "-", name: null, type: null, op: "captureuploadcomplete" });
     if (fenced) return fenced;
     if (typeof upload !== "string" || !upload) return Capture.#missingArgument("captureuploadcomplete", "upload", localize("capture.index.shape_upload_name", "the upload's name, as the begin answered it"), upload);
-    const named = Array.isArray(parts) ? parts.map((p) => (p && typeof p === "object" ? p.sha256 : p)) : null;
+    const named = isList(parts) ? parts.map((p) => (p && typeof p === "object" && isFields(p) ? p.sha256 : p)) : null;
     if (!named || !named.every((d) => typeof d === "string" && HEX64.test(d)))
       return Capture.#missingArgument("captureuploadcomplete", "parts", localize("capture.index.shape_parts_digests", "the list of the parts' digests, in order, each 64 lowercase hex characters"), parts);
     const bucket = this.#partedBucket(), keyOf = this.#partedKey(key);
@@ -1613,7 +1629,11 @@ export class Capture {
         return { ok: false, reason: "WHOLE_DIGEST_MISMATCH", status: 400, expected: claimed, got: got64,
                  detail: localize("capture.index.whole_digest_mismatch", "the parts, taken in order, do not hash to the digest declared for the file, so the upload was aborted and nothing was held") };
       }
-      try { await bucket.resumeMultipartUpload(keyOf(row.sha256), row.r2).complete(row.parts.map((p, i) => ({ partNumber: i + 1, etag: p.etag }))); }
+      try {
+        /* with no bucket or key the call below throws here as well, and is answered the same */
+        if (!bucket || !keyOf) throw new TypeError("capture: no bucket or key to complete the upload");
+        await bucket.resumeMultipartUpload(keyOf(row.sha256), row.r2).complete(row.parts.map((p, i) => ({ partNumber: i + 1, etag: p.etag })));
+      }
       catch {
         await this.#partedDrop(row, bucket, keyOf);
         return { ok: false, reason: "UPLOAD_NOT_COMPLETED", status: 502,
@@ -1641,7 +1661,8 @@ export class Capture {
 
   /** R113: abandons an upload sent in parts: R2's upload is aborted and the session removed, so it holds nothing. `{upload, by}`. Idempotent: a session this
    *  member does not hold answers `{ok: true, aborted: false}`. A bucket that will not abort answers `UPLOAD_NOT_ABORTED` (502) and the session stays, to be
-   *  swept at its expiry. */
+   *  swept at its expiry.
+   *  @param {{upload?: unknown, by?: unknown, key?: unknown}} [args] each member as the caller gave it (`key` as `#partedKey` takes it) */
   async abortPartedUpload({ upload = null, by, key = null } = {}) {
     const fenced = Capture.#fence({ by, statement: "-", name: null, type: null, op: "captureuploadabort" });
     if (fenced) return fenced;
@@ -1658,8 +1679,12 @@ export class Capture {
      fetched (provenance R63): no fetched letter, no header, no transport. She is its actor, never its source (`sources`
      R12): the source is the uploader's receipt, naming no member; her words on where it came from, and the name she gave
      it, travel as her statements, never as evidence of their truth. The file is named from the digest. */
+  /** @param {{sha: string, total: number, parts: ReadonlyArray<{sha256: string, bytes: number}>, by: unknown, at: unknown, statement: unknown, name: unknown,
+   *           profile: unknown}} upload the digest, the size and the stored parts, the uploader, the instant, her words, the name she gave it and the profile
+   *  (waits on acquisition: the profile's kind) */
   #uploadedDocument({ sha, total, parts, by, at, statement, name, profile }) {
     const file = `snapshots/upload-${sha}`;
+    /** @param {unknown} text @returns {{text: unknown, words_of: unknown, evidence_of_truth: false}} */
     const said = (text) => ({ text, words_of: by, evidence_of_truth: false });
     return {
       file, locator: `upload:${sha}`, retrieved: at,
@@ -1693,11 +1718,13 @@ export class Capture {
 
   /** `acquisition` R16, R69: record `actor` as one who captured `captureSha` (a member session's acquire, an upload
    *  (R86), a knock's pull: `doorbell` R13 calls it). Kept once
-   *  per pair, at the first instant. */
+   *  per pair, at the first instant.
+   *  @param {{captureSha?: unknown, actor?: unknown, at?: unknown}} [args] `at` a whole-second instant, this instance's clock when not one
+   *  @returns {{recorded: boolean}} */
   recordCaptureActor({ captureSha, actor, at = null } = {}) {
     if (typeof captureSha !== "string" || !HEX64.test(captureSha) || typeof actor !== "string" || !actor) return { recorded: false };
     this.#tx(() => this.#sql.exec(`INSERT OR IGNORE INTO capture_actors (capture_sha, actor, at) VALUES (?, ?, ?)`,
-                                  captureSha, actor, at && ISO_INSTANT.test(at) ? at : stampSecond(this.#instant())));
+                                  captureSha, actor, typeof at === "string" && ISO_INSTANT.test(at) ? at : stampSecond(this.#instant())));
     return { recorded: true };
   }
 
@@ -1706,7 +1733,8 @@ export class Capture {
    *  `acquire` carries `for`. It decides nothing about the question's existence, sight, title or openness (R83's reader
    *  does); it records the ask. `{recorded: false}`, writing nothing, for a digest that is not 64 lowercase hex, a
    *  `question` that is not a non-blank string of at most 200 characters, or a `by` that is not a member's stamp
-   *  (absent, blank, naming no member, or a machine identity). Never throws. */
+   *  (absent, blank, naming no member, or a machine identity). Never throws.
+   *  @param {{captureSha?: unknown, question?: unknown, by?: unknown, at?: unknown} | null} [args] @returns {{recorded: boolean}} */
   recordCapturedFor(args) {
     try {
       const { captureSha, question, by, at = null } = args ?? {};
@@ -1714,7 +1742,7 @@ export class Capture {
       if (typeof question !== "string" || !question.trim() || [...question].length > CAPTURED_FOR_QUESTION_MAX) return { recorded: false };
       if (typeof by !== "string" || !memberIdOf(by).trim() || isMachineIdentity(by)) return { recorded: false };
       this.#tx(() => this.#sql.exec(`INSERT OR IGNORE INTO captured_for (capture_sha, question, asker, at) VALUES (?, ?, ?, ?)`,
-                                    captureSha, question, memberIdOf(by), at && ISO_INSTANT.test(at) ? at : stampSecond(this.#instant())));
+                                    captureSha, question, memberIdOf(by), typeof at === "string" && ISO_INSTANT.test(at) ? at : stampSecond(this.#instant())));
       return { recorded: true };
     } catch { return { recorded: false }; }
   }
@@ -1723,38 +1751,45 @@ export class Capture {
    *  `fetch_done`, for `notice-producers` to tell the opener (`fetchesDone`). `{recorded: false}`, writing nothing, for a session or
    *  document that is not a non-blank string, an opener that is not a member's stamp (absent, blank, naming no member, or a machine
    *  identity), a `project` that is neither a string nor null, or a session already recorded. `at` is a whole-second UTC instant,
-   *  this instance's clock when absent. Never throws. */
+   *  this instance's clock when absent. Never throws.
+   *  @param {{session?: unknown, document?: unknown, opener?: unknown, project?: unknown, at?: unknown} | null} [args] @returns {{recorded: boolean}} */
   recordFetchDone(args) {
     try {
       const { session, document, opener, project = null, at = null } = args ?? {};
+      /** @param {unknown} x @returns {boolean} */
       const text = (x) => typeof x === "string" && x.trim() !== "" && x.length <= 300;
-      if (!text(session) || !text(document)) return { recorded: false };
+      if (typeof session !== "string" || !text(session) || !text(document)) return { recorded: false };
       if (typeof opener !== "string" || !memberIdOf(opener).trim() || isMachineIdentity(opener)) return { recorded: false };
       if (project !== null && typeof project !== "string") return { recorded: false };
       return this.#tx(() => {
         if (this.#one(`SELECT 1 AS x FROM fetch_done WHERE session = ?`, session)) return { recorded: false };
         this.#sql.exec(`INSERT INTO fetch_done (session, document, opener, project, at) VALUES (?, ?, ?, ?, ?)`,
-                       session, document, opener, project || null, at && ISO_INSTANT.test(at) ? at : stampSecond(this.#instant()));
+                       session, document, opener, project || null, typeof at === "string" && ISO_INSTANT.test(at) ? at : stampSecond(this.#instant()));
         return { recorded: true };
       });
     } catch { return { recorded: false }; }
   }
 
+  /** R104: a row of `fetch_done`. @typedef {{session: string, document: string, opener: string, project: string | null, at: string}} FetchDoneRow */
+  /** R104: a fetch as `fetchesDone` lists it. @typedef {FetchDoneRow & {cursor: string}} FetchDone */
   /** R104 (G2): the fetches recorded, oldest first by instant then session, at most `limit` (default 200, clamped 1…1000), each
    *  `{session, document, opener, project, at, cursor}`; `after` the `cursor` of a row an earlier read answered (one that is not such a
    *  cursor reads from the head), with `truncated` and `next`. In process, no viewer: `notice-producers` tells `opener` and no one
-   *  else. Writes nothing; never throws (a store that cannot be read answers no fetches). */
+   *  else. Writes nothing; never throws (a store that cannot be read answers no fetches).
+   *  @param {{limit?: unknown, after?: unknown}} [args]
+   *  @returns {{ok: true, fetches: FetchDone[], limit: number, truncated: boolean, next: string | null}} */
   fetchesDone({ limit = null, after = null } = {}) {
     const cap = limitOf(limit);
     try {
       const from = after ? keyOf(after, 3) : null;
       const at = from && from[0] === FETCH_CURSOR_TAG ? from : null;
-      const found = this.#rows(`SELECT session, document, opener, project, at FROM fetch_done
+      const found = /** @type {FetchDoneRow[]} */ (this.#rows(`SELECT session, document, opener, project, at FROM fetch_done
                                  WHERE ${at ? "(at > ? OR (at = ? AND session > ?))" : "1=1"} ORDER BY at, session LIMIT ?`,
-                               ...(at ? [at[1], at[1], at[2]] : []), cap + 1);
+                               ...(at ? [at[1], at[1], at[2]] : []), cap + 1));
       const page = found.slice(0, cap).map((r) => ({ session: r.session, document: r.document, opener: r.opener, project: r.project ?? null,
                                                    at: r.at, cursor: cursorOf([FETCH_CURSOR_TAG, r.at, r.session]) }));
-      return { ok: true, fetches: page, limit: cap, truncated: found.length > cap, next: found.length > cap ? page[page.length - 1].cursor : null };
+      /* past `cap` rows the page holds `cap` (at least one), so its last is there */
+      return { ok: true, fetches: page, limit: cap, truncated: found.length > cap, next: found.length > cap ? page[page.length - 1]?.cursor ?? null : null };
     } catch { return { ok: true, fetches: [], limit: cap, truncated: false, next: null }; }
   }
 
@@ -1764,7 +1799,8 @@ export class Capture {
    *  `{recorded: false}`, writing nothing, for a digest that is not 64 lowercase hex, a `project` that is not a non-blank
    *  string of at most `SEEN_IN_PROJECT_MAX` characters, or a `by` that is not a member's stamp (absent, blank, naming no
    *  member, or a machine identity). It decides nothing about the project's existence or the viewer's sight of it. Never
-   *  throws. */
+   *  throws.
+   *  @param {{captureSha?: unknown, project?: unknown, by?: unknown, at?: unknown} | null} [args] @returns {{recorded: boolean}} */
   recordSeenIn(args) {
     try {
       const { captureSha, project, by, at = null } = args ?? {};
@@ -1772,7 +1808,7 @@ export class Capture {
       if (typeof project !== "string" || !project.trim() || [...project].length > SEEN_IN_PROJECT_MAX) return { recorded: false };
       if (typeof by !== "string" || !memberIdOf(by).trim() || isMachineIdentity(by)) return { recorded: false };
       this.#tx(() => this.#sql.exec(`INSERT OR IGNORE INTO seen_in (capture_sha, project, by, at) VALUES (?, ?, ?, ?)`,
-                                    captureSha, project, memberIdOf(by), at && ISO_INSTANT.test(at) ? at : stampSecond(this.#instant())));
+                                    captureSha, project, memberIdOf(by), typeof at === "string" && ISO_INSTANT.test(at) ? at : stampSecond(this.#instant())));
       return { recorded: true };
     } catch { return { recorded: false }; }
   }
@@ -1787,7 +1823,8 @@ export class Capture {
    *  the project the document is held under (`bundles.project`, as `heldCaptures`' `also_here` names it, null when it has none);
    *  `recorded` false for a repeat, a reference the first press kept at its first instant and member, and for the document's own
    *  home, which lists it already. The instant is this instance's clock, never the request's. The `contribute` capability is the
-   *  door's (`op-declarations`), as for every corpus write (membership's `isProjectEditor`). */
+   *  door's (`op-declarations`), as for every corpus write (membership's `isProjectEditor`).
+   *  @param {{captureSha?: unknown, project?: unknown, by?: unknown, viewer?: Viewer}} [args] */
   fileSeenIn({ captureSha, project, by, viewer = undefined } = {}) {
     if (typeof by !== "string" || !memberIdOf(by).trim() || isMachineIdentity(by))
       return { ok: false, reason: "MEMBER_SESSION_REQUIRED", status: 403,
@@ -1798,9 +1835,9 @@ export class Capture {
       return Capture.#missingArgument("captureseenin", "project", `a string of at most ${SEEN_IN_PROJECT_MAX} characters`, project);
     try {
       const sight = this.#sightOf(viewer);
-      const home = this.#one(`SELECT b.project AS project FROM register r JOIN bundles b ON b.bundle_id = r.bundle_id
+      const home = /** @type {{project: string | null} | null | undefined} */ (this.#one(`SELECT b.project AS project FROM register r JOIN bundles b ON b.bundle_id = r.bundle_id
                                WHERE r.capture_sha = ? AND (${sight.sql}) ORDER BY julianday(r.registered), r.registered, r.bundle_id LIMIT 1`,
-                             captureSha, ...sight.args);
+                             captureSha, ...sight.args));
       /* DEC-49 REGION is-capture-held */
       if (!home) {
         const row = CAPTURE_CHECKS.CAPTURE_NOT_HELD;
@@ -1828,7 +1865,8 @@ export class Capture {
    *  `NOT_THE_CAPTURING_ACTOR` (C-118.5) for anyone this module did not record as capturing it (and for a capture it
    *  recorded no actor for), `ACCOUNT_NO_TEXT` (C-118.6), and `SIG_<reason>` unless `signature` verifies
    *  (`signatures.verifySshsig`, `NS_RATIFY`) over `signatures.captureAccountStatement(captureSha, text)` (its R41) against one of `by`'s
-   *  attesting keys (`credentials.attestingKeys`, its R11). Append-only. */
+   *  attesting keys (`credentials.attestingKeys`, its R11). Append-only.
+   *  @param {{captureSha?: unknown, text?: unknown, signature?: unknown, by?: unknown, at?: unknown}} [args] */
   async recordCaptureAccount({ captureSha, text, signature, by, at = null } = {}) {
     /* R98 (T51; K4206): an absent captureSha names itself; C-118.5 is for a capture no member recorded as theirs */
     if (captureSha == null || (typeof captureSha === "string" && !captureSha.trim()))
@@ -1850,6 +1888,7 @@ export class Capture {
                captureSha: sha, status: 400 };
     }
     /* END DEC-49 REGION is-account-worded */
+    /** @type {string[]} */
     let keys = [];
     try { keys = (this.#credentials().attestingKeys() || []).filter((k) => memberIdOf(k.member_id) === who).map((k) => k.key_b64); }
     catch { keys = []; }
@@ -1859,9 +1898,10 @@ export class Capture {
       return { ok: false, reason: `SIG_${reason}`, ...rest, captureSha: sha, status: 400,
                detail: localize("capture.index.signature_not_verified", "the signature does not verify over this account's statement against a key of yours that attests, so nothing was written") };
     }
-    const when = at && ISO_INSTANT.test(at) ? at : stampSecond(this.#instant());
+    const when = typeof at === "string" && ISO_INSTANT.test(at) ? at : stampSecond(this.#instant());
     const seq = this.#tx(() => {
-      const n = Number(this.#one(`SELECT COALESCE(MAX(seq), 0) AS n FROM capture_accounts WHERE capture_sha = ?`, sha).n) + 1;
+      /* an aggregate answers one row always */
+      const n = Number(this.#one(`SELECT COALESCE(MAX(seq), 0) AS n FROM capture_accounts WHERE capture_sha = ?`, sha)?.n) + 1;
       this.#sql.exec(`INSERT INTO capture_accounts (capture_sha, seq, by, text, signature, key_b64, at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
                      sha, n, by, text, signature, v.keyB64, when);
       return n;
@@ -1873,7 +1913,9 @@ export class Capture {
    *  N388 (REC-30): an account is its member's own words, which can name a project, so through the op it answers by
    *  the caller's `viewer` (membership R43, through the register's bundle, D-701's gate): a capture filed in a bundle
    *  the viewer may not see answers as one with nothing recorded, so an unseen capture and an unknown one read alike.
-   *  No viewer (an in-process caller: `case-disclosures` R3's pre-flight) reads whole; the route never passes none. */
+   *  No viewer (an in-process caller: `case-disclosures` R3's pre-flight) reads whole; the route never passes none.
+   *  @param {unknown} captureSha @param {{viewer?: Viewer}} [options]
+   *  @returns {{captureSha: string | null, actors: SqlRow[], accounts: SqlRow[]}} */
   captureAccountsOf(captureSha, { viewer = undefined } = {}) {
     try {
       const sha = typeof captureSha === "string" ? captureSha.toLowerCase() : "";
@@ -1892,28 +1934,33 @@ export class Capture {
    *  through the host governor, then fetches the co-archive's raw replay through the governor too and compares its
    *  digest (`matches` true, false or undetermined). Each attempt's outcome is appended, dated, `late: true`, with the
    *  sentence "proves the bytes existed by <at>, not at capture". Refused `BAD_SHA`, and R63's absence when no bytes
-   *  are held (a capture held in parts counts when provenance holds its receipt, provenance R5). */
+   *  are held (a capture held in parts counts when provenance holds its receipt, provenance R5).
+   *  @param {{captureSha?: unknown, locator?: unknown, by?: unknown}} [args] */
   async reattest({ captureSha, locator = null, by = null } = {}) {
     const sha = typeof captureSha === "string" ? captureSha.toLowerCase() : "";
     if (!HEX64.test(sha)) return { ok: false, reason: "BAD_SHA", status: 400, detail: localize("capture.index.reattest_needs_sha", "reattest takes the sha256 of a capture the record holds") };
     const ev = this.core && typeof this.core.evidenceStore === "function" ? this.core.evidenceStore() : null;
     const p = this.provenance;
+    /** @param {unknown} s the digest asked */
     const holds = async (s) => (p && typeof p.registerHolds === "function" ? p.registerHolds({ sha: s }) : null);
     let held = false;
     if (ev) {
       try { held = !!(await ev.head(sha)); } catch { held = false; }
       if (!held) { try { held = (await holds(sha))?.acquired === true; } catch { held = false; } }
     }
-    if (!held) { const a = evidenceAbsent(sha, "bio", { status: 404 }); return a.body; }
+    /* `held` is true only with an evidence store */
+    if (!held || !ev) { const a = evidenceAbsent(sha, "bio", { status: 404 }); return a.body; }
     const archive = typeof locator === "string" && isPublicHttpsLocator(locator);
     let out;
     try {
       out = await attest({ sha256: sha, archive, locator: archive ? locator : null },
-        { head: (s) => ev.head(s), put: (s, b) => ev.put(s, b), fetch: governedCall(this, "reattest"), holds });
+        { head: (/** @type {unknown} */ s) => ev.head(s),
+          put: (/** @type {unknown} */ s, /** @type {ArrayBuffer | Uint8Array | string | ReadableStream<Uint8Array>} */ b) => ev.put(s, b),
+          fetch: governedCall(this, "reattest"), holds });
     } catch (e) {
-      out = { ok: false, attempts: [], reason: "ATTEST_FAILED", note: String(e && e.message || e).slice(0, 200) };
+      out = { ok: false, attempts: [], reason: "ATTEST_FAILED", note: String(isFields(e) && e.message || e).slice(0, 200) };
     }
-    const attempts = Array.isArray(out && out.attempts) ? out.attempts.filter((a) => a && typeof a === "object") : [];
+    const attempts = Array.isArray(out && out.attempts) ? out.attempts.filter((/** @type {unknown} */ a) => a && typeof a === "object") : [];
     if (!attempts.length && out && out.ok === false && out.reason !== "NO_ATTESTATION" && out.reason !== "ATTEST_FAILED")
       return { ...out, status: 409 };
     const outcomes = await this.#lateOutcomes(sha, attempts.length ? attempts
@@ -1927,12 +1974,33 @@ export class Capture {
   /* R68: the late outcomes of attestation attempts, each as `reattest` appends it: `kind` (the timestamp or the co-archive), the
      service, whether it answered, its instant, `late: true` and the sentence of what it proves, a timestamp's token digest and
      size, a co-archive's locator and whether its replay hashes to the capture. */
+  /** R68: whether a co-archive's replay hashes to the capture (`#replayMatches`).
+   *  @typedef {{matches: boolean | "undetermined", replay?: string, replay_sha256?: string, match_basis: string}} ReplayMatch */
+  /** R68: one late outcome, as appended and as answered.
+   *  @typedef {Object} LateOutcome
+   *  @property {"co_archive" | "timestamp"} kind
+   *  @property {string} service
+   *  @property {boolean} ok
+   *  @property {string} at
+   *  @property {true} late
+   *  @property {string} proves
+   *  @property {unknown} [token_sha256] a timestamp's token digest, as the attempt names it
+   *  @property {unknown} [token_bytes]
+   *  @property {unknown} [archived_locator] a co-archive's locator, as the attempt names it
+   *  @property {string} [note]
+   *  @property {boolean | "undetermined"} [matches] a co-archive's, from `ReplayMatch`
+   *  @property {string} [replay]
+   *  @property {string} [replay_sha256]
+   *  @property {string} [match_basis] */
+  /** @param {string} sha @param {readonly Fields[]} attempts each attempt as attestation answered it @returns {Promise<LateOutcome[]>} */
   async #lateOutcomes(sha, attempts) {
     const now = stampSecond(this.#instant());
+    /** @type {LateOutcome[]} */
     const outcomes = [];
     for (const a of attempts) {
       const at = typeof a.attempted === "string" && ISO_INSTANT.test(a.attempted) ? a.attempted : typeof a.at === "string" && ISO_INSTANT.test(a.at) ? a.at : now;
       const coArchive = a.service === ARCHIVE_SERVICE || a.kind === "co-archive" || a.kind === "co_archive";
+      /** @type {LateOutcome} */
       const o = { kind: coArchive ? "co_archive" : "timestamp", service: String(a.service || "attest"), ok: a.ok === true, at,
                   late: true, proves: lateSentence(at),
                   ...(a.kind === "rfc3161" ? { token_sha256: a.token_sha256 ?? null, token_bytes: a.token_bytes ?? null } : {}),
@@ -1945,9 +2013,11 @@ export class Capture {
   }
 
   /* R68: append outcomes to `late_attestations`, in order after what is there, one transaction. */
+  /** @param {string} sha @param {readonly LateOutcome[]} outcomes @param {unknown} by who asked @returns {void} */
   #appendLate(sha, outcomes, by) {
     this.#tx(() => {
-      let seq = Number(this.#one(`SELECT COALESCE(MAX(seq), 0) AS n FROM late_attestations WHERE capture_sha = ?`, sha).n);
+      /* an aggregate answers one row always */
+      let seq = Number(this.#one(`SELECT COALESCE(MAX(seq), 0) AS n FROM late_attestations WHERE capture_sha = ?`, sha)?.n);
       for (const o of outcomes)
         this.#sql.exec(`INSERT INTO late_attestations (capture_sha, seq, kind, service, ok, at, by, outcome) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
                        sha, ++seq, o.kind, o.service, o.ok ? 1 : 0, o.at, by ?? null, JSON.stringify(o));
@@ -1958,11 +2028,15 @@ export class Capture {
    *  and the co-archive `acquire` asked once the document was kept and did not wait for), recorded against the capture when they
    *  end, as late attestations, in the order appended; `by` the member whose capture it was. Answers `{ok: true, recorded}`;
    *  a digest that is not 64 hex, no attempts, or attempts that are not objects record nothing (`recorded: 0`). Never throws:
-   *  an unrecorded late attempt leaves the capture as it was answered. */
+   *  an unrecorded late attempt leaves the capture as it was answered.
+   *  @param {{captureSha?: unknown, attempts?: unknown, by?: unknown}} [args]
+   *  @returns {Promise<{ok: true, recorded: number} | {ok: false, recorded: 0}>} */
   async recordLateAttestations({ captureSha, attempts, by = null } = {}) {
     try {
       const sha = typeof captureSha === "string" ? captureSha.toLowerCase() : "";
-      const list = Array.isArray(attempts) ? attempts.filter((a) => a && typeof a === "object" && !Array.isArray(a)) : [];
+      /** @param {unknown} a @returns {a is Fields} an attempt: an object, not a list */
+      const isAttempt = (a) => isFields(a) && typeof a === "object" && !isList(a);
+      const list = isList(attempts) ? attempts.filter(isAttempt) : [];
       if (!HEX64.test(sha) || !list.length) return { ok: true, recorded: 0 };
       const outcomes = await this.#lateOutcomes(sha, list);
       this.#appendLate(sha, outcomes, by);
@@ -1972,12 +2046,13 @@ export class Capture {
 
   /* R68: whether the co-archive's raw replay hashes to the capture digest. Undetermined, with the reason, when there
      is no archived locator, the replay cannot be fetched (the governor holding its host included), or it is too large. */
+  /** @param {string} sha @param {unknown} archived the co-archive's locator @returns {Promise<ReplayMatch>} */
   async #replayMatches(sha, archived) {
     const replay = rawReplayOf(archived);
     if (!replay) return { matches: "undetermined", match_basis: say(archived ? "capture.match_basis.archived_locator_replay" : "capture.match_basis.co_archive_gave") };
     try {
       const g = await governedFetch(this, replay, "reattest");
-      if (g.refusedByGovernor) return { matches: "undetermined", replay, match_basis: say("capture.match_basis.governor_holding_requests", { g: g.reason }) };
+      if ("refusedByGovernor" in g) return { matches: "undetermined", replay, match_basis: say("capture.match_basis.governor_holding_requests", { g: g.reason }) };
       const res = g.res;
       if (!res.ok || !res.body) return { matches: "undetermined", replay, match_basis: say("capture.match_basis.replay_answered", { status: res.status }) };
       const h = createSha256(), reader = res.body.getReader();
@@ -1993,24 +2068,30 @@ export class Capture {
       return { matches: got === sha, replay, replay_sha256: got,
                match_basis: say(got === sha ? "capture.match_basis.co_archive_replay" : "capture.match_basis.co_archive_replay_holds") };
     } catch (e) {
-      return { matches: "undetermined", replay, match_basis: say("capture.match_basis.replay_fetched", { e: String(e && e.message || e).slice(0, 120) }) };
+      return { matches: "undetermined", replay, match_basis: say("capture.match_basis.replay_fetched", { e: String(isFields(e) && e.message || e).slice(0, 120) }) };
     }
   }
 
   /** R68: the late attestations recorded for a capture, in the order appended. Never throws. N388: it takes no viewer:
    *  every field is the attempt's own (service, instant, token digest, archived locator, replay match) and who asked,
-   *  and it names no bundle, so REC-30's rule leaves a row about a capture standing for every reader. */
+   *  and it names no bundle, so REC-30's rule leaves a row about a capture standing for every reader.
+   *  @param {unknown} captureSha
+   *  @returns {{captureSha: string | null, late_attestations: Array<{seq: number, by: string | null} & LateOutcome>}} */
   lateAttestationsOf(captureSha) {
     try {
       const sha = typeof captureSha === "string" ? captureSha.toLowerCase() : "";
       if (!HEX64.test(sha)) return { captureSha: sha || null, late_attestations: [] };
-      return { captureSha: sha, late_attestations: this.#rows(`SELECT seq, by, outcome FROM late_attestations WHERE capture_sha = ? ORDER BY seq`, sha)
-        .map((r) => ({ seq: r.seq, by: r.by, ...JSON.parse(r.outcome) })) };
+      /* each row's `outcome` is the JSON `#appendLate` wrote of a `LateOutcome` */
+      const rows = /** @type {Array<{seq: number, by: string | null, outcome: string}>} */ (
+        this.#rows(`SELECT seq, by, outcome FROM late_attestations WHERE capture_sha = ? ORDER BY seq`, sha));
+      return { captureSha: sha, late_attestations: rows
+        .map((r) => ({ seq: r.seq, by: r.by, .../** @type {LateOutcome} */ (JSON.parse(r.outcome)) })) };
     } catch { return { captureSha: null, late_attestations: [] }; }
   }
 
   /* R76, R95: whether the record holds a capture: its bytes in the evidence store, or provenance's register or receipt
      naming it (provenance R5). */
+  /** @param {string} sha @returns {Promise<boolean>} */
   async #holds(sha) {
     const ev = this.core && typeof this.core.evidenceStore === "function" ? this.core.evidenceStore() : null;
     let held = false;
@@ -2026,7 +2107,8 @@ export class Capture {
    *  register or receipt naming it, provenance R5), so a capture completed with no member present carries it
    *  afterwards: `acquisition`'s `ACQUIRE_GRADE_NOTE`, the words `op=acquire`'s answer carries. By the viewer, as
    *  `captureAccountsOf`: a capture the viewer may not see, or one not held, answers `note: null`. Writes nothing and
-   *  never throws. */
+   *  never throws.
+   *  @param {{captureSha?: unknown, viewer?: Viewer}} [args] @returns {Promise<{captureSha: string | null, note: string | null}>} */
   async gradeNoteOf({ captureSha, viewer = undefined } = {}) {
     const sha = typeof captureSha === "string" ? captureSha.toLowerCase() : "";
     const none = { captureSha: sha || null, note: null };
@@ -2048,10 +2130,13 @@ export class Capture {
    *  document's capture digest asks one read, not the project's list of held captures. By the viewer, as R76: a capture
    *  the viewer may not see, one never held, and one provenance does not answer (it throws, or answers no object) all
    *  answer `grade: null` alike. A `captureSha` that is not 64 lowercase hex is the required-argument refusal naming it.
-   *  Writes nothing and never throws. */
+   *  Writes nothing and never throws.
+   *  @param {{captureSha?: unknown, viewer?: Viewer}} [args]
+   *  @returns {Promise<ArgumentRefusal | {ok: true, captureSha: string, grade: object | null}>} `grade` provenance's answer whole (waits on provenance: its grade's kind) */
   async captureGradeOf({ captureSha, viewer = undefined } = {}) {
     if (typeof captureSha !== "string" || !HEX64.test(captureSha))
       return Capture.#missingArgument("capturegrade", "captureSha", "64 lowercase hex characters", captureSha);
+    /** @type {{ok: true, captureSha: string, grade: null}} */
     const none = { ok: true, captureSha, grade: null };
     try {
       if (!this.#captureSeen(captureSha, viewer) || !(await this.#holds(captureSha))) return none;
@@ -2065,6 +2150,7 @@ export class Capture {
    * ==================================================================== */
 
   /* R96: the required-argument refusal of this read, for an argument given in a shape the read cannot use. */
+  /** @param {string} argument @param {string} shape @param {unknown} given @returns {ArgumentRefusal} */
   static #readArgument(argument, shape, given) {
     return { ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: "heldat", argument, shape, status: 400,
              error: localize("capture.index.argument_must_be_shape_stringify_2", "{argument} must be {shape}; {stringify} is not", { argument: String(argument), shape: String(shape), stringify: String(JSON.stringify(String(given)).slice(0, 80)) }),
@@ -2073,25 +2159,31 @@ export class Capture {
 
   /* R96: the register document of a capture in its home bundle (`data/provenance.json`, the one the capture's digest names), or
      null when the record holds none. */
+  /** @param {string} bundleId @param {string} sha @returns {Fields | null} the document, each field as it was written */
   #registerDocOf(bundleId, sha) {
     try {
       const f = this.#one(`SELECT content FROM files WHERE bundle_id = ? AND path = 'data/provenance.json'`, bundleId);
-      const docs = f && typeof f.content === "string" ? JSON.parse(f.content).documents : null;
-      const d = Array.isArray(docs) ? docs.find((x) => x && typeof x === "object" && x.capture?.sha256 === sha) : null;
-      return d && typeof d === "object" ? d : null;
+      /* what is not an object names no documents (and a `null` would have thrown here, which answered null too) */
+      const parsed = f && typeof f.content === "string" ? JSON.parse(f.content) : null;
+      const docs = isFields(parsed) ? parsed.documents : null;
+      const d = isList(docs) ? docs.find((x) => isFields(x) && typeof x === "object" && isFields(x.capture) && x.capture.sha256 === sha) : null;
+      return isFields(d) && typeof d === "object" ? d : null;
     } catch { return null; }
   }
 
   /* R96: how a document was captured, from its register document: `rendered`, `plain`, or null when the record cannot say. */
+  /** @param {Fields | null} d @returns {"rendered" | "plain" | null} */
   #captureKindOf(d) {
     if (!d) return null;
-    return d.capture?.method === RENDERED_METHOD || d.pair?.primary === "rendered" ? "rendered" : "plain";
+    return (isFields(d.capture) && d.capture.method === RENDERED_METHOD) || (isFields(d.pair) && d.pair.primary === "rendered") ? "rendered" : "plain";
   }
 
   /* R96 (T51; C26): what the copy recorded of its substance, `{digests, handler, handler_version}` from its register document's
      profile (`acquisition` R17), each null where the record names none. */
+  /** @param {Fields | null} d @returns {{digests: object | null, handler: string | null, handler_version: unknown}} */
   #baselineOf(d) {
-    const p = d && typeof d.profile === "object" && d.profile ? d.profile : {};
+    /** @type {Fields} */
+    const p = d && typeof d.profile === "object" && isFields(d.profile) ? d.profile : {};
     return { digests: p.digests && typeof p.digests === "object" ? p.digests : null,
              handler: typeof p.handler === "string" ? p.handler : null,
              handler_version: p.handler_version ?? null };
@@ -2190,7 +2282,8 @@ export class Capture {
       return { ok: true, held: false, copy: null, versions: 0, truncated: false,
                changed: undetermined(localize("capture.index.heldat_no_copy_seen", "the record holds no copy of this that you may see, so there is nothing to compare")) };
     const { copy, receipt, kind, baseline, versions, truncated, differs } = found;
-    const asOf = copy.as_of;
+    /* `#heldAtRead` always sets `as_of` (a string or null) */
+    const asOf = copy.as_of ?? null;
     delete copy.as_of;
     /** @type {{held: true, copy: HeldAtCopy, versions: number, truncated: boolean}} */
     const base = { held: true, copy, versions, truncated };
