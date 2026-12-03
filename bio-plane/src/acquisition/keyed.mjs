@@ -14,26 +14,148 @@ import { governedFetch as hostGovernedFetch } from "../host-governor/index.mjs";
 import { civicsmithUserAgent, ARCHIVE_CHECKS } from "./checks.mjs";
 import { isOwnHost } from "../capture-sources/own-hosts.mjs";
 import { word, localize } from "../setup-words/index.mjs";
+/** @import { AdmitAsk, AdmitAnswer, ReportAsk, ReportAnswer } from '../host-governor/index.mjs' */
+
+/**
+ * What credentials' `keyedServiceFor` answers, as this file reads it: the key on `ok: true`; a refusal (`ok: false`)
+ * is handed on whole, with whatever else it carries; anything else reads as the service off.
+ * @typedef {{readonly ok: true, readonly key?: unknown} | {readonly ok: false, readonly reason?: string | undefined} | null | undefined} KeyedServiceAnswer
+ */
+/**
+ * Credentials R29's instance, as this file asks it for a service's key.
+ * @typedef {Object} KeyedCredentials
+ * @property {(asked: {service: string}) => Promise<KeyedServiceAnswer> | KeyedServiceAnswer} keyedServiceFor
+ */
+/**
+ * The members of the store handed in that this file reads, each optional where the code checks for it.
+ * @typedef {Object} KeyedStore
+ * @property {KeyedCredentials | {readonly keyedServiceFor?: null | undefined} | null | undefined} [credentials] credentials R29's instance, asked for the key at the moment of the call
+ * @property {unknown} [ownHosts] the group's own hosts (capture-sources R65), used when it is an array and the caller names none
+ * @property {{readonly VERSION?: unknown, readonly INSTANCE_NAME?: unknown} | null | undefined} [env] the agent's version and instance name (R9)
+ * @property {{readonly governorAdmit: (q: AdmitAsk) => AdmitAnswer | null | Promise<AdmitAnswer | null>, readonly governorReport: (q: ReportAsk) => ReportAnswer | null | Promise<ReportAnswer | null>} | null | undefined} [governor] the per-host governor (host-governor R1–R10)
+ */
+/**
+ * A request `keyedFetch` is asked to send; each member is checked before anything is sent.
+ * @typedef {Object} KeyedRequest
+ * @property {unknown} [url] a public https locator on the service's own host
+ * @property {unknown} [method] `GET` (absent) or `POST`
+ * @property {unknown} [form] a flat object of strings, sent form-encoded
+ */
+/**
+ * A refusal of this file's own: `reason` and what happened, with the members its arm states.
+ * @typedef {Object} KeyedRefusal
+ * @property {false} ok
+ * @property {string} reason
+ * @property {string} detail
+ * @property {string | null} [service]
+ * @property {string} [code]
+ * @property {string} [check]
+ * @property {string} [translation]
+ * @property {string | null} [host]
+ * @property {number} [retry_in_ms]
+ * @property {number} [max]
+ * @property {number} [length]
+ * @property {undefined} [status]
+ * @property {undefined} [text]
+ * @property {undefined} [retry_after]
+ */
+/**
+ * The members a refusal may carry beside `reason` and `detail`.
+ * @typedef {Object} RefusalExtra
+ * @property {string | null} [service]
+ * @property {string} [code]
+ * @property {string} [check]
+ * @property {string} [translation]
+ * @property {string | null} [host]
+ * @property {number} [retry_in_ms]
+ * @property {number} [max]
+ * @property {number} [length]
+ */
+/**
+ * Credentials' own refusal, handed on whole with the service named; its other members are credentials'.
+ * @typedef {{readonly ok: false, readonly reason?: string | undefined, service: string, status?: undefined, text?: undefined, retry_after?: undefined}} PassedRefusal
+ */
+/**
+ * The service answered outside 2xx.
+ * @typedef {Object} SourceRefused
+ * @property {false} ok
+ * @property {"SOURCE_REFUSED"} reason
+ * @property {string} service
+ * @property {number} status
+ * @property {string | null} content_type
+ * @property {string | null} retry_after
+ * @property {string} text at most 2,000 characters of the answer
+ * @property {string} detail
+ */
+/**
+ * The service answered 2xx.
+ * @typedef {Object} KeyedFetched
+ * @property {true} ok
+ * @property {string} service
+ * @property {number} status
+ * @property {string | null} content_type
+ * @property {string | null} retry_after
+ * @property {string} text
+ */
+/** @typedef {KeyedFetched | SourceRefused | KeyedRefusal | PassedRefusal} KeyedAnswer */
+/**
+ * A keyed service: its one host, and how its key rides a request.
+ * @typedef {Object} KeyedService
+ * @property {string} host
+ * @property {(key: string) => string} authorization
+ */
+/** The names of the keyed services this copy speaks to. @typedef {"courtlistener"} KeyedServiceName */
+/**
+ * What the host governor answers, as this file reads it: refused, or the service's response.
+ * @typedef {{readonly refusedByGovernor?: undefined, readonly reason?: undefined, readonly retry_in_ms?: number, readonly res: KeyedResponse} | {readonly refusedByGovernor: true, readonly reason: string, readonly retry_in_ms: number, readonly res?: undefined}} GovernedAnswer
+ */
+/**
+ * A response body's reader, as `readBounded` reads it.
+ * @typedef {Object} BodyReader
+ * @property {() => Promise<{done: true, value?: undefined} | {done: false, value: Uint8Array}>} read
+ * @property {() => Promise<unknown>} cancel
+ */
+/**
+ * A fetched answer, as this file reads it: its status, headers and body.
+ * @typedef {Object} KeyedResponse
+ * @property {number} status
+ * @property {{readonly get: (name: string) => string | null} | null} [headers]
+ * @property {{readonly getReader?: (() => BodyReader) | null | undefined} | null} [body]
+ */
+/**
+ * The service's answer read within the bound: its text, or `oversize` past the bound, or `failed` when it broke off.
+ * @typedef {{text: string, oversize?: undefined, failed?: undefined} | {oversize: true, text?: undefined, failed?: undefined} | {failed: true, text?: undefined, oversize?: undefined}} BoundedText
+ */
 
 /* R36: each keyed service this copy can speak to: its one host, and how its key rides a request. The names are
    credentials' `KEYED_SERVICES` (its R29); a service that this table and credentials do not both know is not
    reached. CourtListener's form is its own documentation's (v4 REST: `Authorization: Token <key>`). */
+/** @type {Readonly<{courtlistener: Readonly<KeyedService>}>} */
 const SERVICES = Object.freeze({
-  courtlistener: Object.freeze({ host: "www.courtlistener.com", authorization: (key) => `Token ${key}` }),
+  courtlistener: Object.freeze({ host: "www.courtlistener.com", authorization: (/** @type {string} */ key) => `Token ${key}` }),
 });
+/** Each keyed service's one host, by its name. @type {Readonly<{[name: string]: string}>} */
 export const KEYED_SERVICE_HOSTS = Object.freeze(Object.fromEntries(Object.entries(SERVICES).map(([k, v]) => [k, v.host])));
 
 /* R36: the most of a keyed service's answer this path reads. Chosen, not measured: a citation lookup over 64,000
    characters answers well under it. */
 const KEYED_ANSWER_MAX = 8 * 1024 * 1024;
 
+/** @param {string} reason @param {string} detail @param {RefusalExtra} [extra] @returns {KeyedRefusal} */
 const refuse = (reason, detail, extra = {}) => ({ ok: false, reason, ...extra, detail });
+/** @param {string} u @returns {string | null} */
 const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch { return null; } };
+/** @param {unknown} name @returns {name is KeyedServiceName} */
+const isServiceName = (name) => typeof name === "string" && Object.prototype.hasOwnProperty.call(SERVICES, name);
+/** @param {unknown} form @returns {form is {readonly [field: string]: string}} */
+const isFlatForm = (form) => typeof form === "object" && form !== null && !Object.values(form).some((v) => typeof v !== "string");
 
 /* The service's answer, read as text within the bound; `{oversize}` past it, `{failed}` when the stream breaks. */
+/** @param {KeyedResponse | null | undefined} res @param {number} [max] @returns {Promise<BoundedText>} */
 async function readBounded(res, max = KEYED_ANSWER_MAX) {
   const reader = res && res.body && res.body.getReader ? res.body.getReader() : null;
   if (!reader) return { text: "" };
+  /** @type {Uint8Array[]} */
   const chunks = [];
   let bytes = 0;
   try {
@@ -59,12 +181,15 @@ async function readBounded(res, max = KEYED_ANSWER_MAX) {
  *  refused `NOT_PERMITTED`: no daemon uses a keyed service (K1449). The request goes through the host governor under
  *  R9's agent naming `purpose`; a redirect is answered, never followed. Answers `{ok: true, service, status, text,
  *  content_type, retry_after}` for a 2xx, else `{ok: false, reason: "SOURCE_REFUSED", status, text}`; the key is in
- *  none of them. */
+ *  none of them.
+ *  @param {KeyedStore | null | undefined} store
+ *  @param {{service?: unknown, request?: KeyedRequest | null | undefined, purpose?: unknown, viewer?: unknown, ownHosts?: unknown}} [asked]
+ *  @returns {Promise<KeyedAnswer>} */
 export async function keyedFetch(store, { service = null, request = null, purpose = "keyed-service", viewer = undefined, ownHosts = null } = {}) {
-  const svc = typeof service === "string" && Object.prototype.hasOwnProperty.call(SERVICES, service) ? SERVICES[service] : null;
-  if (!svc)
+  if (!isServiceName(service))
     return refuse("UNKNOWN_KEYED_SERVICE", localize("acquisition.keyed.the_keyed_services_your_teams", "the keyed services your team's Civicsmith speaks to are {keys}; nothing was fetched", { keys: String(Object.keys(SERVICES).join(", ")) }),
                   { service: typeof service === "string" ? service.slice(0, 40) : null });
+  const svc = SERVICES[service];
   /* K1449: never one a daemon uses. An act with no viewer named is the in-plane caller's own; a machine's is refused. */
   if (viewer !== undefined && viewer !== null && isMachineIdentity(viewer))
     return refuse("NOT_PERMITTED", localize("acquisition.keyed.a_keyed_outside_service", "a keyed outside service is used for a member's or an operator's act, never by a machine credential or the daemon; nothing was fetched"), { service });
@@ -72,7 +197,7 @@ export async function keyedFetch(store, { service = null, request = null, purpos
   const method = r.method === undefined ? "GET" : r.method;
   /* R28's fence and the key's: a public locator, on the service's own host and no other. */
   if (typeof r.url !== "string" || !isPublicHttpsLocator(r.url) || hostOf(r.url) !== svc.host || (method !== "GET" && method !== "POST")
-      || (r.form != null && (typeof r.form !== "object" || Object.values(r.form).some((v) => typeof v !== "string"))))
+      || (r.form != null && !isFlatForm(r.form)))
     return refuse("BAD_KEYED_REQUEST", localize("acquisition.keyed.a_keyed_request_is_a", "a keyed request is a GET or POST of a public https address on {host}, its form a flat set of strings; nothing was fetched", { host: String(svc.host) }), { service });
   /* DEC-49 REGION is-own-host
      R42 (F16): never to one of the group's own hosts (capture-sources R65), the caller's list or the store's. */
@@ -85,6 +210,7 @@ export async function keyedFetch(store, { service = null, request = null, purpos
   /* END DEC-49 REGION is-own-host */
   /* The key, read at the moment of the call (credentials R29); any refusal is credentials' own, passed on whole. */
   const creds = store && store.credentials && typeof store.credentials.keyedServiceFor === "function" ? store.credentials : null;
+  /** @type {KeyedServiceAnswer} */
   let k = null;
   try { k = creds ? await creds.keyedServiceFor({ service }) : null; } catch { k = null; }
   if (!k || k.ok !== true || typeof k.key !== "string" || !k.key) {
@@ -93,8 +219,10 @@ export async function keyedFetch(store, { service = null, request = null, purpos
                   { code: "KEYED_SERVICE_OFF", service });
   }
   const key = k.key;
+  /** @type {{readonly VERSION?: unknown, readonly INSTANCE_NAME?: unknown}} */
   const env = (store && store.env) || {};
   const g = store && store.governor;
+  /** @type {GovernedAnswer} */
   let out;
   try {
     out = await hostGovernedFetch(r.url, {
@@ -131,15 +259,95 @@ export const CITATION_LOOKUP_URL = "https://www.courtlistener.com/api/rest/v4/ci
 export const CITATION_TEXT_MAX = 64000;
 const SITE = "https://www.courtlistener.com";
 /* Each citation's `status`, as the service defines it, in words. */
+/** @type {Readonly<{[status: string]: string}>} */
 const LOOKUP = Object.freeze({ 200: "found", 300: "several_matches", 404: "not_found", 400: "unknown_reporter", 429: "not_looked_up" });
+/** @type {string} */
 export const CITATION_LOOKUP_LABEL = word("acquisition.citation_lookup_label");
 
+/** @param {unknown} v @returns {string | null} */
+/** @typedef {string | number | boolean | null} JsonScalar */
+/**
+ * A match the service named, as its answer carries it (R37).
+ * @typedef {Object} ClusterRow
+ * @property {unknown} [case_name]
+ * @property {unknown} [case_name_full]
+ * @property {unknown} [case_name_short]
+ * @property {unknown} [court_id]
+ * @property {unknown} [court]
+ * @property {unknown} [date_filed]
+ * @property {unknown} [absolute_url]
+ */
+/**
+ * A citation the service found, as its answer carries it (R37).
+ * @typedef {Object} CitationRow
+ * @property {unknown} [citation]
+ * @property {unknown[] | JsonScalar | {readonly [key: string]: unknown}} [normalized_citations]
+ * @property {unknown} [start_index]
+ * @property {unknown} [end_index]
+ * @property {number} status the service's status for it, an integer as its documentation states (200, 300, 400, 404, 429)
+ * @property {unknown} [error_message]
+ * @property {ClusterRow[] | JsonScalar | {readonly [key: string]: unknown}} [clusters] an element not an object is dropped where it is read
+ */
+/**
+ * A match the service named, labeled as its answer.
+ * @typedef {Object} CitationMatch
+ * @property {string | null} case_name
+ * @property {string | null} court
+ * @property {string | null} date
+ * @property {string | null} address
+ * @property {"service_answer"} basis
+ */
+/**
+ * A citation the service found, labeled as its answer, never as verified.
+ * @typedef {Object} FoundCitation
+ * @property {string | null} citation
+ * @property {string[]} normalized
+ * @property {number | null} start
+ * @property {number | null} end
+ * @property {string} lookup
+ * @property {number | null} service_status
+ * @property {string | null} service_message
+ * @property {CitationMatch[]} matches
+ * @property {"service_answer"} basis
+ * @property {false} verified
+ */
+/**
+ * @typedef {Object} CitationsFound
+ * @property {true} ok
+ * @property {"courtlistener"} service
+ * @property {FoundCitation[]} citations
+ * @property {false} verified
+ * @property {string} label
+ */
+/**
+ * The service's throttle: when the next request may go.
+ * @typedef {Object} ServiceThrottled
+ * @property {false} ok
+ * @property {"SERVICE_THROTTLED"} reason
+ * @property {string} service
+ * @property {429} status
+ * @property {string | null} wait_until
+ * @property {string | null} retry_after
+ * @property {string} detail
+ */
+/**
+ * R36's refusal with the service's text left out, and a note that the recogniser's own reading stands alone.
+ * @typedef {{readonly ok: false, readonly reason?: string | undefined, detail?: string | undefined, service?: string | null | undefined,
+ *   status?: number | undefined, content_type?: string | null | undefined, retry_after?: string | null | undefined, code?: string | undefined,
+ *   check?: string | undefined, translation?: string | undefined, host?: string | null | undefined, retry_in_ms?: number | undefined,
+ *   max?: number | undefined, length?: number | undefined, note: string}} NotedRefusal
+ */
+/** @typedef {CitationsFound | ServiceThrottled | NotedRefusal | KeyedRefusal} CitationAnswer */
+/** @param {unknown} v @returns {string | null} */
 const str = (v) => (typeof v === "string" && v.trim() ? v : null);
+/** @param {unknown} v @returns {number | null} */
 const int = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
 /* The service's own address for a match: its path on the service's site, kept only when it is a public locator there. */
+/** @param {unknown} u @returns {string | null} */
 function serviceAddress(u) {
   const s = str(u);
   if (!s) return null;
+  /** @type {string | null} */
   let abs = null;
   try { abs = new URL(s, SITE).href; } catch { return null; }
   return isPublicHttpsLocator(abs) && hostOf(abs) === SERVICES.courtlistener.host ? abs : null;
@@ -149,7 +357,10 @@ function serviceAddress(u) {
  *  for each citation the service found, its offsets (`start`, `end`), what the service read (`citation`,
  *  `normalized`), how its lookup ended (`lookup`, with the service's own `status` and message) and the matches it
  *  named (`case_name`, `court`, `date`, `address`), each labeled as the service's answer, never as verified. With
- *  the service off it answers R36's refusal and the recogniser's own reading stands alone. It writes nothing. */
+ *  the service off it answers R36's refusal and the recogniser's own reading stands alone. It writes nothing.
+ *  @param {KeyedStore | null | undefined} store
+ *  @param {{text?: unknown, viewer?: unknown, ownHosts?: unknown}} [asked]
+ *  @returns {Promise<CitationAnswer>} */
 export async function citationLookup(store, { text = null, viewer = null, ownHosts = null } = {}) {
   if (typeof viewer !== "string" || !viewer.trim())
     return refuse("NOT_PERMITTED", localize("acquisition.keyed.a_citation_lookup_is_a", "a citation lookup is a member's or an operator's act, and none was named; nothing was sent"));
@@ -162,18 +373,21 @@ export async function citationLookup(store, { text = null, viewer = null, ownHos
   if (!k.ok) {
     /* the service's throttle names when the next request may go */
     if (k.reason === "SOURCE_REFUSED" && k.status === 429) {
+      /** @type {string | null} */
       let until = null;
-      try { until = str(JSON.parse(k.text).wait_until); } catch { until = null; }
+      try { until = str(/** @type {{readonly wait_until?: unknown}} decodes the service's throttle answer (R37); one that is not an object is caught below */ (JSON.parse(k.text)).wait_until); } catch { until = null; }
       return { ok: false, reason: "SERVICE_THROTTLED", service: k.service, status: 429, wait_until: until, retry_after: k.retry_after,
                detail: localize("acquisition.keyed.courtlistener_is_holding_citation_lookups", "CourtListener is holding citation lookups from this key for now; nothing was looked up") };
     }
     const { text: _omit, ...rest } = k;
     return { ...rest, note: word("acquisition.note.citation_recognizer_reading") };
   }
+  /** @type {CitationRow[] | JsonScalar | {readonly [key: string]: unknown}} */
   let rows;
-  try { rows = JSON.parse(k.text); } catch { rows = null; }
+  try { rows = /** @type {CitationRow[] | JsonScalar | {readonly [key: string]: unknown}} decodes the service's answer (R37): an element not an object is dropped below */ (JSON.parse(k.text)); } catch { rows = null; }
   if (!Array.isArray(rows))
     return refuse("SERVICE_ANSWER_UNREADABLE", localize("acquisition.keyed.the_service_s_answer_is", "the service's answer is not the list of citations its documentation describes"), { service: "courtlistener" });
+  /** @type {FoundCitation[]} */
   const citations = rows.filter((x) => x && typeof x === "object").map((x) => ({
     citation: str(x.citation),
     normalized: Array.isArray(x.normalized_citations) ? x.normalized_citations.filter((n) => typeof n === "string") : [],
