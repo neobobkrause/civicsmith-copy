@@ -5,7 +5,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { filedWorld as world, pdf, enc } from "./fixture.mjs";
 import { FILE_SAFETY_POLL_MS, RESCAN_INTERVAL_MS } from "../../../src/file-safety/index.mjs";
+/** @import { World } from "./fixture.mjs" */
 
+/** A file's render row, or null when none. @param {World} w @param {string} s */
 const state = (w, s) => w.row("SELECT render_state, render_reason, render_tries FROM fs_files WHERE capture_sha = ?", s);
 
 test("R39 G171: a view queued after a renderBatch that left nothing is due now, not a poll after that batch; a view in back-off keeps its instant", async () => {
@@ -24,7 +26,9 @@ test("R39 G171: a view queued after a renderBatch that left nothing is due now, 
   await b.capture(pdf(false, "slow"));
   await b.fs.renderBatch({});
   b.tick(1000);
-  assert.ok(b.fs.renderWake(b.clock.now) > b.clock.now, "backing off: later than now");
+  const wake = b.fs.renderWake(b.clock.now);
+  /* null compares as 0: never later than now */
+  assert.ok(wake !== null && wake > b.clock.now, "backing off: later than now");
 });
 
 test("R12 G171: a renderer answering a server error (5xx) with no classed refusal is SCANNER_UNREACHABLE: the row stays queued and is retried with back-off; a classed refusal keeps its class", async () => {
@@ -32,8 +36,9 @@ test("R12 G171: a renderer answering a server error (5xx) with no classed refusa
   const w = world({ scan: { render: () => (mode === "down" ? { status: 500 } : enc("%PDF-1.4 view")), throwOn: new Set() } });
   const s = await w.capture(pdf(false, "down"));
   assert.equal((await w.fs.renderBatch({})).failed, 1);
-  assert.deepEqual([state(w, s).render_state, state(w, s).render_reason], ["queued", "SCANNER_UNREACHABLE"], "transient, not RENDER_FAILED");
-  assert.equal((await w.fs.safeView({ captureSha: s, viewer: "member:m1" })).code, "SAFE_VIEW_PENDING");
+  assert.deepEqual([state(w, s)?.render_state, state(w, s)?.render_reason], ["queued", "SCANNER_UNREACHABLE"], "transient, not RENDER_FAILED");
+  const pending = await w.fs.safeView({ captureSha: s, viewer: "member:m1" });
+  assert.equal("code" in pending ? pending.code : undefined, "SAFE_VIEW_PENDING");
   mode = "up";
   w.tick(2 * 60 * 60_000);
   assert.equal((await w.fs.renderBatch({})).rendered, 1, "a renderer healthy later renders the file");
@@ -42,8 +47,8 @@ test("R12 G171: a renderer answering a server error (5xx) with no classed refusa
   const fin = await c.capture(pdf(false, "classed"));
   const plain = await c.capture(pdf(false, "plain"));
   await c.fs.renderBatch({}); await c.fs.renderBatch({});
-  assert.deepEqual([state(c, fin).render_state, state(c, fin).render_reason], ["failed", "NOT_RENDERABLE"]);
-  assert.deepEqual([state(c, plain).render_state, state(c, plain).render_reason], ["failed", "RENDER_FAILED"]);
+  assert.deepEqual([state(c, fin)?.render_state, state(c, fin)?.render_reason], ["failed", "NOT_RENDERABLE"]);
+  assert.deepEqual([state(c, plain)?.render_state, state(c, plain)?.render_reason], ["failed", "RENDER_FAILED"]);
 });
 
 test("R4 R39 G171: a file queued in the same second after a scanBatch is due at the next wake, not a poll after that batch", async () => {

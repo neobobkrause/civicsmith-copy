@@ -367,19 +367,20 @@ test("R32 (K1949): a tool's use is on_request (the default) or routine; on_reque
     const r = await w.fs.securityToolAdd({ providerId: d.provider_id, credentials: Object.fromEntries(d.credentials.map((n) => [n, "v"])),
       handlingDigest: digestOf(d.provider_id), confirmRetention: true, use: "routine", by: "boss",
       config: { host: "h.example.org", ...Object.fromEntries(d.config.filter((f) => f.required).map((f) => [f.name, "v"])) } });
+    assert.ok(r, d.provider_id);
     assert.equal(r.ok === true, ["metadefender-core", "defender-storage"].includes(d.provider_id), d.provider_id);
-    if (!r.ok) assert.equal(r.code, "USE_NOT_ALLOWED");
+    if (!r.ok) assert.equal(member(r, "code"), "USE_NOT_ALLOWED");
   }
   assert.equal(onOwnServers("the organization"), true);
   assert.equal(onOwnServers("the organization's own Acme appliance"), true);
   assert.equal(onOwnServers("Microsoft (the organization's own Azure bucket)"), true);
-  assert.equal(onOwnServers(PROVIDERS.find((d) => d.provider_id === "opswat-deep-cdr").handling.recipient), false);
-  assert.equal(onOwnServers(PROVIDERS.find((d) => d.provider_id === "scanii").handling.recipient), false);
+  assert.equal(onOwnServers(provider("opswat-deep-cdr").handling.recipient), false);
+  assert.equal(onOwnServers(provider("scanii").handling.recipient), false);
   /* the default is on_request, which no scan batch uses and no capture queues a copy for */
   const v = world();
   const a = await v.tool("scanii");
   const c = await v.tool("glasswall-halo", { config: { host: "halo.example.org" } });
-  assert.deepEqual(v.fs.securityTools({ viewer: "member:boss" }).tools.map((t) => t.use), ["on_request", "on_request"]);
+  assert.deepEqual(toolsOf(v).map((t) => t.use), ["on_request", "on_request"]);
   const s = await v.capture(pdf(false, "o"));
   await v.fs.scanBatch({});
   await v.fs.renderBatch({});
@@ -408,7 +409,7 @@ test("R34: `reputationTool()` answers the tool spec of the first on url_reputati
 });
 
 test("R35: `forwardSecurityCounts` builds one counts record for the period, its keys exactly LOG_COUNT_KINDS (this module's and credentials' R44's, summed over countries), and sends it to every on log tool; it answers {ok, sent, failed}; a figure that could not be read is sent as absent, never as zero", async () => {
-  const w = world({ scan: { clamav: (s) => (s === sha(pdf(false, "f")) ? { result: "found", findings: ["X.Y.Z"] } : { result: "clean" }), forward: (b) => (b.tool.provider_id === "elastic" ? { ok: false, code: "SERVICE_REFUSED" } : { ok: true, sent_at: "x" }) } });
+  const w = world({ scan: { clamav: (s) => (s === sha(pdf(false, "f")) ? { result: "found", findings: ["X.Y.Z"] } : { result: "clean" }), forward: (b) => (b?.tool?.provider_id === "elastic" ? { ok: false, code: "SERVICE_REFUSED" } : { ok: true, sent_at: "x" }) } });
   const a = await w.tool("splunk-hec", { config: { host: "splunk.example.org" } });
   const b = await w.tool("elastic", { config: { host: "es.example.org" } });
   await w.capture(pdf(false, "f")); await w.capture(pdf(false, "g"));
@@ -423,30 +424,35 @@ test("R35: `forwardSecurityCounts` builds one counts record for the period, its 
   assert.deepEqual([r.ok, r.sent, r.failed], [true, [a], [{ tool_id: b, code: "SERVICE_REFUSED" }]]);
   const sent = w.calls("/provider/forward").map((c) => c.body);
   assert.equal(sent.length, 2, "to every on log tool");
-  const record = sent[0].record;
+  const first = sent[0];
+  assert.ok(first);
+  const record = first.record;
+  assert.ok(record);
   assert.deepEqual(Object.keys(record), ["period", "counts"]);
   assert.deepEqual(Object.keys(record.counts), [...LOG_COUNT_KINDS]);
   assert.deepEqual(record.counts, { files_scanned: 2, files_found: 1, holds_placed: 1, holds_released: 1, deeper_checks: 0, sandbox_submissions: 0,
                                     safe_views: 1, safe_copies: 0, reputation_listed: 0, signin: 2, credential: 0, rate: 1, handover: 1, through: 0 });
-  assert.deepEqual(Object.keys(sent[0]).sort(), ["record", "tool"]);
+  assert.deepEqual(Object.keys(first).sort(), ["record", "tool"]);
   /* a period that names none */
-  for (const [f, t] of [["x", to], [to, from], [null, to], [from, undefined]]) assert.equal((await w.fs.forwardSecurityCounts({ from: f, to: t })).code, "FORWARD_PERIOD_INVALID");
+  for (const [f, t] of [["x", to], [to, from], [null, to], [from, undefined]]) assert.equal(member(await w.fs.forwardSecurityCounts({ from: f, to: t }), "code"), "FORWARD_PERIOD_INVALID");
   /* figures that cannot be read are absent: credentials' totals refused, and this module's counts unreadable */
   const fs2 = new FileSafety({ sql: w.st.sql, record: w.record, membership: w.membership, provenance: w.prov, acquisition: w.acq, env: w.env, now: () => w.clock.now,
-    credentials: { securityTotals: () => ({ ok: false, code: "SECURITY_COUNTS_UNREADABLE" }), keyedServiceFor: (x) => w.credentials.keyedServiceFor(x) } });
+    /* the keyed-service writes are the world's own, stated so the stand-in is a whole CredentialServices; a forward calls neither */
+    credentials: { securityTotals: () => ({ ok: false, code: "SECURITY_COUNTS_UNREADABLE" }), keyedServiceFor: (x) => w.credentials.keyedServiceFor(x),
+                   keyedServiceSet: (q) => w.credentials.keyedServiceSet(q), keyedServiceSwitch: (q) => w.credentials.keyedServiceSwitch(q) } });
   await fs2.forwardSecurityCounts({ from, to });
-  assert.deepEqual(Object.keys(w.calls("/provider/forward").at(-1).body.record.counts), LOG_COUNT_KINDS.slice(0, 9));
+  assert.deepEqual(Object.keys(lastRecord(w).counts), LOG_COUNT_KINDS.slice(0, 9));
   w.exec("DROP TABLE fs_counts");
   await fs2.forwardSecurityCounts({ from, to });
-  assert.deepEqual(w.calls("/provider/forward").at(-1).body.record.counts, {}, "absent, never zero");
+  assert.deepEqual(lastRecord(w).counts, {}, "absent, never zero");
 });
 
 test("R35 (T37): called with neither from nor to, it forwards from the end of the last period it forwarded with ok (never more than 24 hours back; at the first, the start of the previous whole UTC hour) to the start of the current whole UTC hour, keeps that end when it answers ok, and answers {ok, sent: [], failed: [], record: null} for an empty period, so no period is sent twice", async () => {
   const HOUR = 3_600_000;
-  const w = world({ scan: { forward: (b) => (b.tool.provider_id === "elastic" ? { ok: false, code: "SERVICE_REFUSED" } : { ok: true, sent_at: "x" }) } });
+  const w = world({ scan: { forward: (b) => (b?.tool?.provider_id === "elastic" ? { ok: false, code: "SERVICE_REFUSED" } : { ok: true, sent_at: "x" }) } });
   const a = await w.tool("splunk-hec", { config: { host: "splunk.example.org" } });
   const b = await w.tool("elastic", { config: { host: "es.example.org" } });
-  const period = () => w.calls("/provider/forward").at(-1).body.record.period;
+  const period = () => lastRecord(w).period;
   const sends = () => w.calls("/provider/forward").length;
   /* the first, at 12:30: the previous whole hour, 11:00 to 12:00 */
   w.clock.now = T0 + HOUR / 2;
@@ -454,6 +460,8 @@ test("R35 (T37): called with neither from nor to, it forwards from the end of th
   const r1 = await w.fs.forwardSecurityCounts({});
   assert.deepEqual([r1.ok, r1.sent, r1.failed], [true, [a], [{ tool_id: b, code: "SERVICE_REFUSED" }]]);
   assert.deepEqual(period(), { from: new Date(T0 - HOUR).toISOString(), to: new Date(T0).toISOString() });
+  if (!r1.ok) assert.fail(`not forwarded: ${r1.code}`);
+  assert.ok(r1.record);
   assert.equal(r1.record.counts.files_scanned, 0, "12:00's scan is not in 11:00–12:00");
   /* the same hour again: the period is empty, nothing is sent */
   const n = sends();
@@ -463,6 +471,8 @@ test("R35 (T37): called with neither from nor to, it forwards from the end of th
   w.clock.now = T0 + HOUR + 300_000;
   const r2 = await w.fs.forwardSecurityCounts({ from: null, to: null });
   assert.deepEqual(period(), { from: new Date(T0).toISOString(), to: new Date(T0 + HOUR).toISOString() });
+  if (!r2.ok) assert.fail(`not forwarded: ${r2.code}`);
+  assert.ok(r2.record);
   assert.equal(r2.record.counts.files_scanned, 1);
   /* a period named by the caller forwards it and keeps nothing */
   await w.fs.forwardSecurityCounts({ from: new Date(T0 - 5 * HOUR).toISOString(), to: new Date(T0 - 4 * HOUR).toISOString() });
@@ -490,7 +500,8 @@ test("R41: `refreshReputationLists({at})`, reached by no route, asks file-scanne
   /* no scanner bound */
   const n = world({ bound: false });
   const na = await n.fs.refreshReputationLists({ at: new Date(T0).toISOString() });
-  assert.deepEqual({ ok: na.ok, code: na.code, check: na.check }, { ok: false, code: "SCANNER_ABSENT", check: FILE_SAFETY_CHECKS.SCANNER_ABSENT.check });
+  assert.deepEqual({ ok: na.ok, code: member(na, "code"), check: member(na, "check") }, { ok: false, code: "SCANNER_ABSENT", check: FILE_SAFETY_CHECKS.SCANNER_ABSENT.check });
+  /** @type {{ok: boolean, list_version: string | null, fetched_at: string | null, error?: string}} file-scanner's refresh answer */
   let gwr = { ok: true, list_version: "abc123", fetched_at: "2026-10-08T12:00:00.000Z" };
   const w = world({ scan: { refresh: { "cloudflare-intel": () => ({ ok: false, code: "NO_LOCAL_LIST" }), "google-web-risk": () => gwr } } });
   assert.deepEqual(await w.fs.refreshReputationLists({}), { ok: true, refreshed: [], failed: [], skipped: [] }, "no tool on: nothing asked");
@@ -503,19 +514,19 @@ test("R41: `refreshReputationLists({at})`, reached by no route, asks file-scanne
   const r1 = await w.fs.refreshReputationLists({ at: new Date(T0).toISOString() });
   assert.deepEqual(r1, { ok: true, refreshed: [{ tool_id: g, list_version: "abc123", fetched_at: "2026-10-08T12:00:00.000Z" }], failed: [], skipped: [cf] });
   const calls = w.calls("/provider/refresh");
-  assert.deepEqual(calls.map((c) => c.body.tool.tool_id), [cf, g], "each on url_reputation tool, scanii not");
-  for (const c of calls) assert.deepEqual(Object.keys(c.body), ["tool"], "the tool's spec and nothing else");
-  assert.deepEqual([calls[0].body.tool.credentials, calls[0].body.tool.config], [{ api_token: "cf-token" }, { account_id: "acc-1" }]);
-  assert.deepEqual(calls[1].body.tool.credentials, { api_key: "gwr-key" });
+  assert.deepEqual(calls.map((c) => c.body?.tool?.tool_id), [cf, g], "each on url_reputation tool, scanii not");
+  for (const c of calls) assert.deepEqual(Object.keys(bodyOf(c)), ["tool"], "the tool's spec and nothing else");
+  assert.deepEqual([bodyOf(calls[0]).tool?.credentials, bodyOf(calls[0]).tool?.config], [{ api_token: "cf-token" }, { account_id: "acc-1" }]);
+  assert.deepEqual(bodyOf(calls[1]).tool?.credentials, { api_key: "gwr-key" });
   assert.doesNotMatch(JSON.stringify(calls), new RegExp(`${s.slice(0, 12)}|secret-host|boss|m1`), "no file, address or member");
   /* the tool with no local list is not asked again until it is tested again */
   gwr = await reputationRefresh("checksum");
   const r2 = await w.fs.refreshReputationLists({});
   assert.deepEqual(r2, { ok: true, refreshed: [], failed: [{ tool_id: g, code: gwr.error }], skipped: [cf] }, "a failed refresh is named");
-  assert.deepEqual(w.calls("/provider/refresh").slice(2).map((c) => c.body.tool.tool_id), [g]);
+  assert.deepEqual(w.calls("/provider/refresh").slice(2).map((c) => c.body?.tool?.tool_id), [g]);
   await w.fs.securityToolTest({ toolId: cf, by: "boss" });
   await w.fs.refreshReputationLists({});
-  assert.deepEqual(w.calls("/provider/refresh").slice(3).map((c) => c.body.tool.tool_id), [cf, g], "tested again: asked again");
+  assert.deepEqual(w.calls("/provider/refresh").slice(3).map((c) => c.body?.tool?.tool_id), [cf, g], "tested again: asked again");
   /* a tool off or removed is not asked; credentials that cannot be read are named */
   await w.fs.securityToolRemove({ toolId: cf, by: "boss" });
   w.exec("DELETE FROM keyed_services WHERE service = ?", `security:${g}`);
@@ -532,10 +543,11 @@ test("R41: `refreshReputationLists({at})`, reached by no route, asks file-scanne
 test("R44 (T47; N971; setup-page R30): `onOwnServers(recipient)`, exported, answers true exactly when the recipient is a string that, trimmed, begins with the words \"the organization\" (any case), or names one service with \"the organization's own …\" in parentheses at its end; false for a vendor's service, two places, or a value that is not a string; pure, self-contained (its source alone, carried elsewhere, answers the same) and never throws; R28 and R32 decide routine use by it alone", async () => {
   const yes = ["the organization", "  The Organization  ", "THE ORGANIZATION's own rack", "the organization's own Acme appliance",
                "Microsoft (the organization's own Azure bucket)", "Acme ICAP (The Organization's own appliance)"];
-  const no = [PROVIDERS.find((d) => d.provider_id === "scanii").handling.recipient,
-              PROVIDERS.find((d) => d.provider_id === "opswat-deep-cdr").handling.recipient, "Microsoft (Azure, run by Microsoft)",
+  const no = [provider("scanii").handling.recipient,
+              provider("opswat-deep-cdr").handling.recipient, "Microsoft (Azure, run by Microsoft)",
               "Microsoft (the organization's own storage) and Google (the organization's own bucket)", "Microsoft (the organization's own storage) in the cloud",
               "the organizational partner's cloud", "a vendor for the organization", "", "   ", "not stated"];
+  /** @type {unknown[]} values that are not a recipient's words */
   const odd = [null, undefined, 1, true, {}, [], ["the organization"], { toString() { throw new Error("no"); } }, Symbol("x"), () => "the organization"];
   for (const r of yes) assert.equal(onOwnServers(r), true, r);
   for (const r of no) assert.equal(onOwnServers(r), false, r);
@@ -546,21 +558,23 @@ test("R44 (T47; N971; setup-page R30): `onOwnServers(recipient)`, exported, answ
   onOwnServers(arg); assert.deepEqual(arg, { recipient: "the organization" });
   /* self-contained: its source, evaluated with nothing else in scope, answers every case the same */
   const carried = new Function(`"use strict"; return (${onOwnServers.toString()});`)();
-  for (const r of [...yes, ...no, ...odd]) assert.equal(carried(r), onOwnServers(r), String(r && r.toString ? "case" : r));
+  for (const r of [...yes, ...no, ...odd]) assert.equal(carried(r), onOwnServers(r), String(r && typeof r.toString === "function" ? "case" : r));
   /* R28 and R32 decide by it alone: a generic template whose maker states its recipient takes routine use exactly when
      onOwnServers says its own servers; the catalogue's own entries alike */
   const w = world();
-  const entry = w.fs.securityToolCatalogue({ viewer: "member:boss" }).offered.find((d) => d.provider_id === "icap");
+  const entry = entryOf(catalogueOf(w), "icap");
   for (const recipient of [...yes, ...no.filter((r) => r.trim() && r !== "not stated")]) {
     const r = await w.fs.securityToolAdd({ providerId: "icap", template: { host: "icap.example.org:1344" }, use: "routine", by: "boss",
       config: { engine_family: ["sophos"], handling: { recipient } }, handlingDigest: entry.handling_digest });
-    assert.equal(r.ok === true, onOwnServers(recipient), `${recipient}: ${r.code}`);
-    if (!r.ok) assert.equal(r.code, "USE_NOT_ALLOWED", recipient);
+    assert.ok(r, recipient);
+    assert.equal(r.ok === true, onOwnServers(recipient), `${recipient}: ${member(r, "code")}`);
+    if (!r.ok) assert.equal(member(r, "code"), "USE_NOT_ALLOWED", recipient);
   }
   for (const d of PROVIDERS.filter((x) => !x.template && x.kinds.includes("scan"))) {
     const r = await w.fs.securityToolAdd({ providerId: d.provider_id, credentials: Object.fromEntries(d.credentials.map((n) => [n, "v"])),
       handlingDigest: digestOf(d.provider_id), confirmRetention: true, use: "routine", by: "boss",
       config: { host: "h.example.org", ...Object.fromEntries(d.config.filter((f) => f.required).map((f) => [f.name, "v"])) } });
+    assert.ok(r, d.provider_id);
     assert.equal(r.ok === true, onOwnServers(d.handling.recipient), d.provider_id);
   }
   /* negative control: both answers occur among the catalogue's own recipients */
