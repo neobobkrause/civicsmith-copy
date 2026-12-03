@@ -3316,13 +3316,32 @@ export class Capture {
    * D-64: the daily render allowance (R39, R40)
    * ==================================================================== */
 
+  /** A count read as `COUNT(*) AS n`. @typedef {{n: number}} CaptureCountRow */
+  /** R39, R40: a day's row of `render_allowance`.
+   *  @typedef {{day: string, spent_ms: number, reserved_ms: number, renders: number, deferred: number, last_at: string}} RenderAllowanceRow */
+  /** R39: what `renderAdmit` is handed: each figure is read as a number (anything else is none), `at` an instant's text
+   *  (none is now). @typedef {{allowanceMs?: unknown, reserveMs?: unknown, cap?: unknown, at?: string | null | undefined}} RenderAdmitArgs */
+  /** R39: the render waits (the concurrency cap is full), is deferred (no reservation, or the day's allowance would be
+   *  overrun), or is admitted with its slot.
+   *  @typedef {{state: "waiting", day: string, cap: number, running: number, reserve_ms: number, why: string}
+   *    | {state: "deferred", day: string, spent_ms: number, reserved_ms: number, reserve_ms: number, allowance_ms: number,
+   *       deferred: number, renders: number, why: string | null}
+   *    | {state: "admitted", day: string, spent_ms: number, reserved_ms: number, reserve_ms: number, allowance_ms: number,
+   *       renders: number, deferred: number, slot: string, cap: number | null}} RenderAdmission */
+  /** R40: what `renderSpend` is handed: `ms` the reported browser time (anything but a number at or above zero is none
+   *  reported), `releaseMs` read as a number, `slot` freed when it is text. @typedef {{ms?: unknown, releaseMs?: unknown, slot?: unknown, at?: string | null | undefined}} RenderSpendArgs */
+  /** R40: the day's figures after the spend; `why` when no time was reported.
+   *  @typedef {{day: string, spent_ms: number, reserved_ms: number, released_ms: 0, why: string}
+   *    | {day: string, spent_ms: number, reserved_ms: number, released_ms: number}} RenderSpent */
+
   /** R39. Admit one render against today's allowance, or say it waits or is deferred. The verdict is the STRING
    *  `state`, never a leading boolean. THE BOUND THIS HOLDS (D-492): at every moment spent + reserved <= allowance,
    *  because a render is admitted only when `spent + reserved + its own reservation` fits, and its reservation is
    *  the maximum the asked environment permits it to cost. Two residues stay named: the reservation binds only a
    *  renderer that honours what it was asked (its elapsed time is its own claim), and the allowance is an ACCOUNT;
    *  the concurrency cap (D-520) is the throttle, decided first and taking nothing from the day. Slots EXPIRE at
-   *  admission plus reservation, so a render that never reports cannot hold one for ever. */
+   *  admission plus reservation, so a render that never reports cannot hold one for ever.
+   *  @param {RenderAdmitArgs} [args] @returns {RenderAdmission} */
   renderAdmit({ allowanceMs, reserveMs = 0, cap = null, at = null } = {}) {
     return this.#tx(() => {
       const now = at || stampSecond(this.#instant());
@@ -3334,14 +3353,15 @@ export class Capture {
       const nowMs = Date.parse(now);
       if (capN !== null) {
         if (Number.isFinite(nowMs)) this.#sql.exec(`DELETE FROM render_slots WHERE expires_ms <= ?`, nowMs);
-        const running = this.#one(`SELECT COUNT(*) AS n FROM render_slots`).n;
+        const running = /** @type {CaptureCountRow} */ (this.#one(`SELECT COUNT(*) AS n FROM render_slots`)).n;
         if (running >= capN)
           return { state: "waiting", day, cap: capN, running, reserve_ms: reserve,
                    why: say("capture.why.renders_running_group", { running, cap_n: capN }) };
       }
-      const cur = this.#one(`SELECT * FROM render_allowance WHERE day = ?`, day);
+      const cur = /** @type {RenderAllowanceRow | null} */ (this.#one(`SELECT * FROM render_allowance WHERE day = ?`, day));
       const spent = cur ? cur.spent_ms : 0;
       const reserved = cur ? (cur.reserved_ms || 0) : 0;
+      /** @param {string | null} why @returns {RenderAdmission} */
       const defer = (why) => {
         if (cur) this.#sql.exec(`UPDATE render_allowance SET deferred = deferred + 1, last_at = ? WHERE day = ?`, now, day);
         else this.#sql.exec(`INSERT INTO render_allowance (day, spent_ms, reserved_ms, renders, deferred, last_at) VALUES (?, 0, 0, 0, 1, ?)`, day, now);
@@ -3365,7 +3385,8 @@ export class Capture {
 
   /** R40. Frees the slot on every path; adds the REPORTED browser time and releases at most the reservation still
    *  held (never below zero). AN UNREPORTED RENDER STAYS CHARGED: it may have burned any time up to its
-   *  reservation, so the reservation is kept for the day, which under-uses the allowance and cannot overrun. */
+   *  reservation, so the reservation is kept for the day, which under-uses the allowance and cannot overrun.
+   *  @param {RenderSpendArgs} [args] @returns {RenderSpent} */
   renderSpend({ ms, releaseMs = 0, slot = null, at = null } = {}) {
     return this.#tx(() => {
       if (typeof slot === "string" && slot) this.#sql.exec(`DELETE FROM render_slots WHERE slot = ?`, slot);
@@ -3373,7 +3394,7 @@ export class Capture {
       const day = now.slice(0, 10);
       const n = typeof ms === "number" && Number.isFinite(ms) && ms >= 0 ? Math.ceil(ms) : null;
       const rel = Number.isFinite(Number(releaseMs)) ? Math.max(0, Math.ceil(Number(releaseMs))) : 0;
-      const cur = this.#one(`SELECT * FROM render_allowance WHERE day = ?`, day);
+      const cur = /** @type {RenderAllowanceRow | null} */ (this.#one(`SELECT * FROM render_allowance WHERE day = ?`, day));
       if (n === null)
         return { day, spent_ms: cur ? cur.spent_ms : 0, reserved_ms: cur ? (cur.reserved_ms || 0) : 0, released_ms: 0,
                  why: say("capture.why.renderer_reported_elapsed") };
@@ -3390,22 +3411,31 @@ export class Capture {
    * Links (R27) and the host's chrome (R28, R29)
    * ==================================================================== */
 
+  /** R27: what `recordLinks` is handed: the capture and its bundle, when it was captured (none is now), and its links, each
+   *  read by its fields (`address_norm` required; one without it is skipped).
+   *  @typedef {{sourceCapture?: SqlBinding, sourceBundle?: SqlBinding, capturedAt?: SqlBinding, links?: Iterable<unknown>}} RecordLinksArgs */
+  /** R28: what one capture contributed to its hosts' chrome. @typedef {{observed: number, chrome_links: number}} ChromeDerived */
+  /** R27: the links filed, or none for no capture named.
+   *  @typedef {{recorded: 0} | {recorded: number, source_capture: SqlBinding, site_chrome: ChromeDerived}} RecordedLinks */
+
   /** R27. File the links a captured document made. Replaces this capture's rows rather than appending: a
    *  capture's own links are a property of its bytes. A link carries `chrome: true` with its `chrome_basis` when
    *  it sat in a chrome region (containment, D-340); whether it IS the site's chrome is decided by recurrence
    *  (R28), re-derived here for this capture in the same write. A row filed again keeps the instant it was FIRST
-   *  filed (R57: `first_seen` is a read contract, and a continuation re-files every link of its page). */
+   *  filed (R57: `first_seen` is a read contract, and a continuation re-files every link of its page).
+   *  @param {RecordLinksArgs} [args] @returns {RecordedLinks} */
   recordLinks({ sourceCapture, sourceBundle = null, capturedAt, links = [] } = {}) {
     return this.#tx(() => {
       if (!sourceCapture) return { recorded: 0 };
       const now = stampSecond(this.#instant());
       /* Filed in place: a row this capture already holds is updated and keeps `first_seen`, a new one takes now, and
          the rows the new set no longer names are removed after. The first of two links with one key is the one kept. */
+      /** @type {Set<string>} */
       const kept = new Set();
       let n = 0;
       for (const l of links) {
         /* address_norm is required; citation_norm falls back to it for a link that names no element. */
-        if (!l || !l.address_norm) continue;
+        if (!l || !isFields(l) || !l.address_norm) continue;
         n++;
         const ref = String(l.ref || l.address), citation = l.citation_norm || l.address_norm;
         const key = JSON.stringify([ref, citation]);
@@ -3433,24 +3463,58 @@ export class Capture {
     });
   }
 
+  /** R27: one link a source made, as `linksTo` lists it.
+   *  @typedef {{source_capture: string, source_bundle: string | null, link_ref: string, partition: string, fragment: string | null,
+   *             citation_norm: string, captured_at: string}} LinkSourceRow */
+  /** R27, N90: what `linksTo` is handed: the address, the viewer, and the page (`limit`, read as `limitOf` reads it; `after`, a cursor
+   *  it answered). @typedef {{address_norm?: SqlBinding, viewer?: Viewer, limit?: unknown, after?: unknown}} LinksToArgs */
+  /** R27: the sources that point at an address, a page of them.
+   *  @typedef {{address_norm: SqlBinding, count: number, sources: LinkSourceRow[], elements: Array<string | null>, limit: number,
+   *             truncated: boolean, next: string | null}} LinksTo */
+
   /** R27, D-701, N90. Everything that points AT an address, matched on the RESOURCE key so the citations of its
    *  sections are found too. Only sources the viewer may see, at most `limit` in (source, citation) order, paged by
-   *  `after`; `count` and `elements` are of the rows listed. */
+   *  `after`; `count` and `elements` are of the rows listed.
+   *  @param {LinksToArgs} [args] @returns {LinksTo | BadCursor} */
   linksTo({ address_norm, viewer = undefined, limit = null, after = null } = {}) {
     const seen = this.#captureGate("l.source_capture", viewer);
     const cap = limitOf(limit);
     const from = after ? keyOf(after, 3) : ["", "", ""];
     if (!from) return badCursor();
-    const found = this.#rows(
+    const found = /** @type {LinkSourceRow[]} */ (this.#rows(
       `SELECT l.source_capture, l.source_bundle, l.link_ref, l.partition, l.fragment, l.citation_norm, l.captured_at
          FROM links l WHERE l.address_norm = ? AND (l.source_capture, l.citation_norm, l.link_ref) > (?, ?, ?) AND (${seen.sql})
-        ORDER BY l.source_capture, l.citation_norm, l.link_ref LIMIT ?`, address_norm, ...from, ...seen.args, cap + 1);
+        ORDER BY l.source_capture, l.citation_norm, l.link_ref LIMIT ?`, address_norm, ...from, ...seen.args, cap + 1));
     const rows = found.slice(0, cap), last = rows[rows.length - 1];
     const truncated = found.length > cap;
     return { address_norm, count: rows.length, sources: rows,
              elements: [...new Set(rows.map((r) => r.fragment).filter(Boolean))], limit: cap, truncated,
-             next: truncated ? cursorOf([last.source_capture, last.citation_norm, last.link_ref]) : null };
+             next: truncated && last ? cursorOf([last.source_capture, last.citation_norm, last.link_ref]) : null };
   }
+
+  /** R27: a row of `links`.
+   *  @typedef {{source_bundle: string | null, source_capture: string, link_ref: string, address: string, address_norm: string,
+   *             citation_norm: string, fragment: string | null, partition: string, origin: string | null, chrome: number,
+   *             chrome_basis: string | null, captured_at: string, first_seen: string}} LinkRow */
+  /** R27 (N133): one row of the bounded read of a target's direct captures: the count (`n`), or one of the captures the
+   *  verdict turns on (provenance R48's read contract). @typedef {{k: "n", capture_sha: null, first_retrieved: null, last_retrieved: null, observations: number}
+   *    | {k: "bracket" | "before" | "after" | "self", capture_sha: string, first_retrieved: string, last_retrieved: string, observations: number}} TargetCaptureRow */
+  /** R27: one of a target's captures, as a verdict picks it.
+   *  @typedef {{capture_sha: string, first_retrieved: string, last_retrieved: string, observations: number}} PickedCapture */
+  /** @typedef {"contemporaneous" | "superseded" | "undetermined"} LinkVerdict */
+  /** R27: the links of each partition, by partition. @typedef {{linked: number, offsite: number, intra: number, anchor: number, refused: number, [partition: string]: number}} LinkTally */
+  /** @typedef {{contemporaneous: number, superseded: number, undetermined: number}} LinkVerdictTally */
+  /** R27: one link resolved: one not deferred answers its partition, one whose target the record does not hold `offsite`,
+   *  and one that resolves `linked` with its verdict.
+   *  @typedef {(LinkRow & {resolution: string, verdict: null, basis?: string})
+   *    | (LinkRow & {resolution: "linked", verdict: LinkVerdict, basis: string, detail: string | null, target_capture: string | null,
+   *       target_bundle: string | null, target_retrieved: string | null, target_last_seen: string | null, target_captures: number})} ResolvedLink */
+  /** R27, N90: what `resolveLinks` is handed: the capture, the instant read when its links carry none, the viewer and the page.
+   *  @typedef {{sourceCapture?: SqlBinding, at?: string | null, viewer?: Viewer, limit?: unknown, after?: unknown}} ResolveLinksArgs */
+  /** R27: a capture's links resolved: none listed, or the page with its tallies.
+   *  @typedef {{sourceCapture: SqlBinding, resolved: 0, links: ResolvedLink[], limit: number | null, truncated: boolean, next: string | null}
+   *    | {sourceCapture: SqlBinding, resolved: number, at: string, tally: LinkTally, verdicts: LinkVerdictTally, links: ResolvedLink[],
+   *       limit: number | null, truncated: boolean, next: string | null, note: string}} ResolvedLinks */
 
   /** R27. Resolve a capture's links against the record, with a contemporaneity verdict for each that resolves:
    *  is the capture the record holds of the target the version the source pointed at on the day the source was
@@ -3460,7 +3524,8 @@ export class Capture {
    *  D-701: a source the viewer may not see answers as a capture the record does not hold, and a target capture
    *  the viewer may not see is filtered out BEFORE the bracket. N90: through the op, at most `limit` links in
    *  (citation, ref) order, paged by `after`, the tally and verdicts being of the links listed; an in-process caller
-   *  that passes no `limit` (connections' projection, which must see every link) is answered whole, `limit: null`. */
+   *  that passes no `limit` (connections' projection, which must see every link) is answered whole, `limit: null`.
+   *  @param {ResolveLinksArgs} [args] @returns {ResolvedLinks | BadCursor} */
   resolveLinks({ sourceCapture, at = null, viewer = undefined, limit = null, after = null } = {}) {
     const src = this.#captureGate("l.source_capture", viewer);
     const cap = limit == null ? null : limitOf(limit);
@@ -3469,18 +3534,22 @@ export class Capture {
     const window = Number.isFinite(bound) ? bound + 1 : -1;
     const from = after ? keyOf(after, 2) : ["", ""];
     if (!from) return badCursor();
-    const found = this.#rows(
+    const found = /** @type {LinkRow[]} */ (this.#rows(
       `SELECT l.* FROM links l WHERE l.source_capture = ? AND (l.citation_norm, l.link_ref) > (?, ?) AND (${src.sql})
-        ORDER BY l.citation_norm, l.link_ref LIMIT ?`, sourceCapture, ...from, ...src.args, window);
+        ORDER BY l.citation_norm, l.link_ref LIMIT ?`, sourceCapture, ...from, ...src.args, window));
     const truncated = found.length > bound;
-    const rows = found.slice(0, bound);
-    const next = truncated ? cursorOf([rows[rows.length - 1].citation_norm, rows[rows.length - 1].link_ref]) : null;
-    if (!rows.length) return { sourceCapture, resolved: 0, links: [], limit: cap, truncated, next };
+    const rows = found.slice(0, bound), last = rows[rows.length - 1];
+    const next = truncated && last ? cursorOf([last.citation_norm, last.link_ref]) : null;
+    const first = rows[0];
+    if (!first) return { sourceCapture, resolved: 0, links: [], limit: cap, truncated, next };
     /* N133: the source's retrieval instant, spelled whole-second UTC as the receipts are (provenance R48), so the
        bracket is decided in SQL by comparing text. */
-    const T = stampSecond(Date.parse(rows[0].captured_at) || Date.parse(at || "") || this.#instant());
+    const T = stampSecond(Date.parse(first.captured_at) || Date.parse(at || "") || this.#instant());
+    /** @type {ResolvedLink[]} */
     const out = [];
+    /** @type {LinkTally} */
     const tally = { linked: 0, offsite: 0, intra: 0, anchor: 0, refused: 0 };
+    /** @type {LinkVerdictTally} */
     const verdicts = { contemporaneous: 0, superseded: 0, undetermined: 0 };
     const tgt = this.#captureGate("cl.capture_sha", viewer);
     for (const r of rows) {
@@ -3493,7 +3562,7 @@ export class Capture {
          answers their count and the at most four captures the verdict turns on, each one row: the first capture
          (by first retrieval) seen more than once across T (`bracket`), the last whose last sighting is at or
          before T (`before`), the first whose first sighting is at or after T (`after`), and the source's own. */
-      const found = this.#rows(
+      const found = /** @type {TargetCaptureRow[]} */ (this.#rows(
         `WITH c AS (SELECT cl.capture_sha, cl.first_retrieved, cl.last_retrieved, cl.observations FROM captured_locators cl
                      WHERE cl.address_norm = ? AND cl.via = 'direct' AND (${tgt.sql}))
          SELECT 'n' AS k, NULL AS capture_sha, NULL AS first_retrieved, NULL AS last_retrieved, COUNT(*) AS observations FROM c
@@ -3502,10 +3571,11 @@ export class Capture {
          UNION ALL SELECT * FROM (SELECT 'before', * FROM c WHERE last_retrieved <= ? ORDER BY first_retrieved DESC, capture_sha DESC LIMIT 1)
          UNION ALL SELECT * FROM (SELECT 'after', * FROM c WHERE first_retrieved >= ? ORDER BY first_retrieved, capture_sha LIMIT 1)
          UNION ALL SELECT * FROM (SELECT 'self', * FROM c WHERE capture_sha = ? LIMIT 1)`,
-        r.address_norm, ...tgt.args, T, T, T, T, sourceCapture);
-      const pick1 = (k) => { const x = found.find((f) => f.k === k); return x ? { capture_sha: x.capture_sha,
+        r.address_norm, ...tgt.args, T, T, T, T, sourceCapture));
+      /** @param {"bracket" | "before" | "after" | "self"} k @returns {PickedCapture | null} */
+      const pick1 = (k) => { const x = found.find((f) => f.k === k); return x && x.k !== "n" ? { capture_sha: x.capture_sha,
         first_retrieved: x.first_retrieved, last_retrieved: x.last_retrieved, observations: x.observations } : null; };
-      const count = Number((found.find((f) => f.k === "n") || {}).observations || 0);
+      const count = Number(found.find((f) => f.k === "n")?.observations || 0);
       if (!count) {
         tally.offsite++;
         out.push({ ...r, resolution: "offsite", verdict: null, basis: say("capture.basis.record_holds_capture") });
@@ -3518,7 +3588,14 @@ export class Capture {
          and the first at-or-after it; stated for what it is (a fourth basis, never a fourth verdict). */
       const selfCap = pick1("self");
       const oneCapture = !!(before && after && before.capture_sha === after.capture_sha);
-      let verdict, basis, detail = null, pick = null;
+      /** @type {LinkVerdict} */
+      let verdict;
+      /** @type {string} */
+      let basis;
+      /** @type {string | null} */
+      let detail = null;
+      /** @type {PickedCapture | null} */
+      let pick = null;
       if (bracket && bracket.capture_sha === sourceCapture) {
         verdict = "contemporaneous"; pick = bracket;
         basis = say("capture.basis.link_points_document");
@@ -3528,11 +3605,11 @@ export class Capture {
         verdict = "contemporaneous"; pick = bracket;
         basis = say("capture.basis.bytes_seen_served");
         detail = `observed ${bracket.observations} times between ${bracket.first_retrieved} and ${bracket.last_retrieved}`;
-      } else if (selfCap && oneCapture && before.capture_sha === sourceCapture) {
+      } else if (selfCap && oneCapture && before && before.capture_sha === sourceCapture) {
         verdict = "undetermined"; pick = selfCap;
         basis = say("capture.basis.link_points_document_itself");
         detail = `self-reference: ${selfCap.capture_sha.slice(0, 12)} retrieved ${selfCap.first_retrieved}`;
-      } else if (oneCapture) {
+      } else if (oneCapture && before) {
         verdict = "undetermined"; pick = before;
         basis = say("capture.basis.record_holds_capture_target");
         detail = `one capture: ${before.capture_sha.slice(0, 12)} retrieved ${before.first_retrieved}`;
@@ -3549,7 +3626,7 @@ export class Capture {
         basis = say("capture.basis.record_captures_target");
       }
       verdicts[verdict]++;
-      const reg = pick ? this.#one(`SELECT bundle_id FROM register WHERE capture_sha = ?`, pick.capture_sha) : null;
+      const reg = pick ? /** @type {{bundle_id: string} | null} */ (this.#one(`SELECT bundle_id FROM register WHERE capture_sha = ?`, pick.capture_sha)) : null;
       out.push({ ...r, resolution: "linked", verdict, basis, detail,
                  target_capture: pick ? pick.capture_sha : null,
                  target_bundle: reg ? reg.bundle_id : null,
@@ -3557,13 +3634,23 @@ export class Capture {
                  target_last_seen: pick ? pick.last_retrieved : null,
                  target_captures: count });
     }
-    return { sourceCapture, resolved: out.length, at: rows[0].captured_at, tally, verdicts, links: out,
+    return { sourceCapture, resolved: out.length, at: first.captured_at, tally, verdicts, links: out,
       limit: cap, truncated, next,
       note: say("capture.note.undetermined_resting_state") };
   }
 
+  /** R27: a row of `link_verdicts`.
+   *  @typedef {{source_capture: string, address_norm: string, verdict: string, basis: string, target_bundle: string | null,
+   *             target_capture: string | null, at: string, detail: string | null}} LinkVerdictRow */
+  /** R27: what `recordLinkVerdict` is handed, each value stored as given (`at` none is now; `limit` as `limitOf` reads it).
+   *  @typedef {{sourceCapture?: SqlBinding, addressNorm?: SqlBinding, verdict?: SqlBinding, basis?: SqlBinding, targetBundle?: SqlBinding,
+   *             targetCapture?: SqlBinding, detail?: SqlBinding, at?: SqlBinding, limit?: unknown}} RecordLinkVerdictArgs */
+  /** R27: the link's verdict history after the append, newest `limit`, oldest first.
+   *  @typedef {{current: LinkVerdictRow | null, history: LinkVerdictRow[], changed: boolean, total: number, limit: number, truncated: boolean}} LinkVerdictHistory */
+
   /** R27. Append a verdict, never an update: a verdict that changed is a fact about the record. N90: the history
-   *  answered is the newest `limit` verdicts, oldest first, with the `total` and whether it was cut. */
+   *  answered is the newest `limit` verdicts, oldest first, with the `total` and whether it was cut.
+   *  @param {RecordLinkVerdictArgs} [args] @returns {LinkVerdictHistory} */
   recordLinkVerdict({ sourceCapture, addressNorm, verdict, basis, targetBundle = null, targetCapture = null, detail = null,
                       at = null, limit = null } = {}) {
     return this.#tx(() => {
@@ -3573,10 +3660,10 @@ export class Capture {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
         sourceCapture, addressNorm, verdict, basis, targetBundle, targetCapture, now, detail);
       const cap = limitOf(limit);
-      const total = Number(this.#one(`SELECT COUNT(*) AS n FROM link_verdicts WHERE source_capture = ? AND address_norm = ?`,
-                                     sourceCapture, addressNorm).n);
-      const found = this.#rows(`SELECT * FROM link_verdicts WHERE source_capture = ? AND address_norm = ? ORDER BY at DESC LIMIT ?`,
-                               sourceCapture, addressNorm, cap + 1);
+      const total = Number(/** @type {CaptureCountRow} */ (this.#one(`SELECT COUNT(*) AS n FROM link_verdicts WHERE source_capture = ? AND address_norm = ?`,
+                                     sourceCapture, addressNorm)).n);
+      const found = /** @type {LinkVerdictRow[]} */ (this.#rows(`SELECT * FROM link_verdicts WHERE source_capture = ? AND address_norm = ? ORDER BY at DESC LIMIT ?`,
+                               sourceCapture, addressNorm, cap + 1));
       const history = found.slice(0, cap).reverse();
       return { current: history[history.length - 1] || null, history, changed: total > 1, total, limit: cap,
                truncated: found.length > cap };
@@ -3585,13 +3672,19 @@ export class Capture {
 
   /* ---- R28, R29: the host's chrome, derived per HOST ---- */
 
+  /** R28: a host and page a capture is on record at, first and last retrieved there.
+   *  @typedef {{host: string, page: string, first: string, last: string}} ChromePage */
+  /** R28: a host's navigation as one fingerprint names it. @typedef {{host: string, fingerprint: string}} ChromeKey */
+
   /** The hosts and pages a capture is on record at. DIRECT receipts only: an archive capture's retrieval date is
-   *  when WE asked the archive, not when the site served that navigation. */
+   *  when WE asked the archive, not when the site served that navigation.
+   *  @param {SqlBinding} sourceCapture @returns {ChromePage[]} */
   #chromePagesOf(sourceCapture) {
+    /** @type {ChromePage[]} */
     const out = [];
-    for (const r of this.#rows(
+    for (const r of /** @type {Array<{address_norm: string, first_retrieved: string, last_retrieved: string}>} */ (this.#rows(
       `SELECT address_norm, MIN(first_retrieved) AS first_retrieved, MAX(last_retrieved) AS last_retrieved
-         FROM captured_locators WHERE capture_sha = ? AND via = 'direct' GROUP BY address_norm`, sourceCapture)) {
+         FROM captured_locators WHERE capture_sha = ? AND via = 'direct' GROUP BY address_norm`, sourceCapture))) {
       const host = URL.canParse(r.address_norm) ? new URL(r.address_norm).hostname.toLowerCase() : null;
       if (host) out.push({ host, page: r.address_norm, first: r.first_retrieved, last: r.last_retrieved });
     }
@@ -3600,18 +3693,21 @@ export class Capture {
 
   /** One capture's contribution: for each host and page it is on record at, the set of contained chrome addresses
    *  it carried, fingerprinted. A capture that carried NO chrome contributes nothing: a page with no <nav> says
-   *  nothing about the site's navigation. Then every touched host's classification is judged again (R28). */
+   *  nothing about the site's navigation. Then every touched host's classification is judged again (R28).
+   *  @param {SqlBinding} sourceCapture @param {string} at @returns {ChromeDerived} */
   #chromeDeriveCapture(sourceCapture, at) {
     const pages = this.#chromePagesOf(sourceCapture);
-    const touched = new Map(), hosts = new Set(pages.map((p) => p.host));
-    for (const old of this.#rows(`SELECT host, fingerprint FROM site_chrome_refs WHERE source_capture = ?`, sourceCapture)) {
+    /** @type {Map<string, ChromeKey>} */
+    const touched = new Map();
+    const hosts = new Set(pages.map((p) => p.host));
+    for (const old of /** @type {ChromeKey[]} */ (this.#rows(`SELECT host, fingerprint FROM site_chrome_refs WHERE source_capture = ?`, sourceCapture))) {
       touched.set(`${old.host}\u0000${old.fingerprint}`, old); hosts.add(old.host);
     }
     this.#sql.exec(`DELETE FROM site_chrome_refs WHERE source_capture = ?`, sourceCapture);
     /* Anchors excluded: a skip-link points into THIS page, so its address differs page to page. */
-    const chromeRows = this.#rows(
+    const chromeRows = /** @type {Array<{address_norm: string, chrome_basis: string | null}>} */ (this.#rows(
       `SELECT DISTINCT address_norm, chrome_basis FROM links WHERE source_capture = ? AND chrome = 1 AND partition <> 'anchor'`,
-      sourceCapture);
+      sourceCapture));
     const links = [...new Set(chromeRows.map((r) => r.address_norm))].sort();
     const basis = [...new Set(chromeRows.map((r) => r.chrome_basis).filter(Boolean))].sort();
     let observed = 0;
@@ -3631,8 +3727,8 @@ export class Capture {
       }
     }
     for (const { host, fingerprint } of touched.values()) {
-      const agg = this.#one(`SELECT MIN(first_observed) AS f, MAX(last_observed) AS l, COUNT(*) AS n
-                               FROM site_chrome_refs WHERE host = ? AND fingerprint = ?`, host, fingerprint);
+      const agg = /** @type {{f: string | null, l: string | null, n: number} | null} */ (this.#one(`SELECT MIN(first_observed) AS f, MAX(last_observed) AS l, COUNT(*) AS n
+                               FROM site_chrome_refs WHERE host = ? AND fingerprint = ?`, host, fingerprint));
       if (!agg || !agg.n) this.#sql.exec(`DELETE FROM site_chrome WHERE host = ? AND fingerprint = ?`, host, fingerprint);
       else this.#sql.exec(`UPDATE site_chrome SET first_observed = ?, last_observed = ?, captures = ? WHERE host = ? AND fingerprint = ?`,
                           agg.f, agg.l, agg.n, host, fingerprint);
@@ -3643,6 +3739,7 @@ export class Capture {
 
   /* A deterministic digest of the sorted address set (FNV-1a over UTF-16, 64 bits as two halves): the fingerprint
      names a navigation, it is not evidence, so a synchronous digest is enough and keeps the write transactional. */
+  /** @param {string[]} list @returns {string} */
   static #fingerprintOf(list) {
     const s = list.join("\n");
     let h1 = 0x811c9dc5, h2 = 0x01000193;
@@ -3656,14 +3753,18 @@ export class Capture {
 
   /** R28. A contained address is the site's chrome only when it recurred on TWO OR MORE distinct pages of the host;
    *  contained on one page it reads `undetermined`, never lost. Recorded with its basis and the date judged, and
-   *  judged again whenever the host is observed: always reclassifiable, never a deletion of the link. */
+   *  judged again whenever the host is observed: always reclassifiable, never a deletion of the link.
+   *  @param {string} host @param {string} at @returns {void} */
   #judgeChrome(host, at) {
+    /** @type {Map<string, Set<string>>} */
     const pagesOf = new Map();
-    for (const r of this.#rows(`SELECT page, fingerprint FROM site_chrome_refs WHERE host = ?`, host)) {
-      const rec = this.#one(`SELECT links FROM site_chrome WHERE host = ? AND fingerprint = ?`, host, r.fingerprint);
-      for (const a of JSON.parse((rec && rec.links) || "[]")) {
+    for (const r of /** @type {Array<{page: string, fingerprint: string}>} */ (this.#rows(`SELECT page, fingerprint FROM site_chrome_refs WHERE host = ?`, host))) {
+      const rec = /** @type {{links: string} | null} */ (this.#one(`SELECT links FROM site_chrome WHERE host = ? AND fingerprint = ?`, host, r.fingerprint));
+      /** @type {string[]} the chrome addresses this module wrote, as JSON */
+      const addresses = JSON.parse((rec && rec.links) || "[]");
+      for (const a of addresses) {
         if (!pagesOf.has(a)) pagesOf.set(a, new Set());
-        pagesOf.get(a).add(r.page);
+        pagesOf.get(a)?.add(r.page);
       }
     }
     this.#sql.exec(`DELETE FROM link_chrome WHERE host = ?`, host);
