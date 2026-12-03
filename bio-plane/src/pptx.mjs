@@ -128,8 +128,9 @@ import {
   Scanner, scanWhole, scanSync, parseAttrs, unescape, readText, scanNotes, collectElements, TAG_MAX, memberIdentities, addressParts, countObjects, precountFloor, owned,
   statedWhy,
 } from "./office-xml.mjs";
+/** @import { Container, RelsWalk, CoreProperties, TextRefusal, Piecewise } from "./ooxml.mjs" */
 /** @import { Attrs, PartialNote, PartFailure, ObjectsExceeded, TextUnit, AddressedUnit } from "./office-xml.mjs" */
-/** @import { BytesInput, Link, LinkCounts, UrlTarget, IntraTarget, UndeterminedTarget, Undetermined, FailureBody, WalkExceeded, CorePropertiesItem, Evidentiary, ActiveItem, ActiveCarried, MetadataCarried, DetectAnswer, ReadFailure, ReadOptions } from "./docx.mjs" */
+/** @import { BytesInput, Link, LinkCounts, UrlTarget, IntraTarget, UndeterminedTarget, Undetermined, FailureBody, WalkExceeded, CorePropertiesItem, Evidentiary, ActiveItem, ActiveCarried, MetadataCarried, ImagesCarried, DetectAnswer, ReadFailure, ReadOptions } from "./docx.mjs" */
 
 /* ------------------------------------------------------------------ *
  * The shapes this entry answers
@@ -200,7 +201,7 @@ import {
  * @property {"pptx"} format
  * @property {string | null} variant R33's macro-enabled flavour
  * @property {Uint8Array} bytes
- * @property {any} container ooxml `readContainer`'s answer (ooxml states no kind for it yet)
+ * @property {Container} container ooxml `readContainer`'s answer
  * @property {string} mainPart
  * @property {string | null} presentationXml
  * @property {(string | null)[] | null} order slide parts in declared deck order, null in a slot that cannot be resolved; null when the declaration cannot be read
@@ -212,11 +213,11 @@ import {
  * @property {Map<string, string>} masterXml
  * @property {Map<string, string>} notesOf slide part to its notesSlide part
  * @property {Set<string>} hiddenParts the slide parts whose bytes declare show="0"
- * @property {any} rels ooxml `walkRels`' answer (ooxml states no kind for it yet)
- * @property {any} core ooxml `readCoreProperties`' answer, or null (ooxml states no kind for it yet)
+ * @property {RelsWalk} rels ooxml `walkRels`' answer
+ * @property {CoreProperties | null} core ooxml `readCoreProperties`' answer, or null
  * @property {ActiveItem[]} active
- * @property {any} guard ooxml `textPlan`'s marker, or null
- * @property {any} piecewise ooxml `textPlan`'s statement, or null
+ * @property {TextRefusal | null} guard ooxml `textPlan`'s marker, or null
+ * @property {Piecewise | null} piecewise ooxml `textPlan`'s statement, or null
  * @property {boolean} stream
  * @property {PartialNote[]} partials
  * @property {Undetermined[]} undetermined
@@ -280,13 +281,13 @@ import {
  * @property {PptxSpeakerNotes[]} speakerNotes
  * @property {AddressedUnit<SlideShapeRef>[]} [parts]
  * @property {number | null} deckLength the slides the deck declares; null when the order is unreadable
- * @property {PptxUndetermined[]} undetermined
+ * @property {(PptxUndetermined | TextRefusal)[]} undetermined the statements, the size guard's marker verbatim among them (R12)
  * @property {PptxTextCounts} counts
- * @property {any} [piecewise] ooxml `textPlan`'s statement (ooxml states no kind for it yet)
+ * @property {Piecewise} [piecewise] ooxml `textPlan`'s statement
  */
 /**
- * `text()`'s answer: `images` ooxml's `withContainerImages` list (ooxml states no kind for it yet).
- * @typedef {PptxTextBody & MetadataCarried & ActiveCarried & {images: any}} PptxText
+ * `text()`'s answer: `images` ooxml's `withContainerImages` list, null with `imagesWhy` when it could not be walked.
+ * @typedef {PptxTextBody & MetadataCarried & ActiveCarried & ImagesCarried} PptxText
  */
 /**
  * One shape's index before N439 (`old`) and now (`new`, null inside a branch not read).
@@ -864,7 +865,7 @@ async function pptxParts(bytes) {
   for (const bp of rels.byPart) {
     const m = bp.part.match(/^(ppt\/slides\/)_rels\/([^/]+\.xml)\.rels$/);
     if (!m) continue;
-    const slidePart = m[1] + m[2];
+    const slidePart = (m[1] ?? "") + (m[2] ?? ""); // both groups are always matched
     for (const r of bp.relationships) {
       if (!r.external && r.type && r.type.endsWith("/notesSlide") && r.target) {
         notesOf.set(slidePart, resolveRelTarget(bp.part, r.target));
@@ -873,6 +874,7 @@ async function pptxParts(bytes) {
     }
   }
 
+  /** @type {CoreProperties | null} */
   let core = null;
   if (container.byName.has(CORE_PROPERTIES_PART)) {
     const c = await readCoreProperties(b, container);
@@ -1121,7 +1123,7 @@ async function pptxStructure(parts, opts) {
 
   /* ppt/embeddings/* -> intra, content-addressed. Located back to a slide
    * (and shape, when the body walk finds the rel used) through the rels id. */
-  /** @type {Map<string, {slidePart: string | null, rid: string}>} */
+  /** @type {Map<string, {slidePart: string | null, rid: string | null}>} */
   const embeddingRefs = new Map([]); // resolved part -> { slidePart|null, rid }
   for (const bp of parts.rels.byPart) {
     const slidePart = relsPartToSlide.get(bp.part) ?? null;
@@ -1148,7 +1150,7 @@ async function pptxStructure(parts, opts) {
       const slideNo = slideNoOf.get(refdPart) ?? null;
       if (slideNo != null) {
         const w = walks.get(refdPart);
-        const shape = w && w.ridUsage.has(refd.rid) ? w.ridUsage.get(refd.rid) : null;
+        const shape = w && refd.rid != null && w.ridUsage.has(refd.rid) ? w.ridUsage.get(refd.rid) : null;
         source = slideShapeRef(slideNo, shape);
       }
     }

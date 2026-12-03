@@ -4,6 +4,7 @@
 /** @import { XlsxUndetermined } from "../../../src/formats-xlsx.mjs" */
 /** @import { Undetermined } from "../../../src/docx.mjs" */
 /** @import { PptxUndetermined } from "../../../src/pptx.mjs" */
+/** @import { TextRefusal } from "../../../src/ooxml.mjs" */
 /** @import { BigXlsx, BigDocx, BigPptx } from "./large.mjs" */
 /** @import { LargeAnswer } from "./large-worker.mjs" */
 import { test } from "node:test";
@@ -22,7 +23,7 @@ import { sheetCellRef } from "../../../src/formats-xlsx.mjs";
 const BOUND = MEASURED_OOXML_TEXT_BOUND_BYTES;
 /** @param {string | null | undefined} got @param {string} want @param {string} what */
 const same = (got, want, what) => assert.ok(got === want, `${what}: ${got == null ? got : got.length} chars, wanted ${want.length}`);
-/** @param {ReadonlyArray<XlsxUndetermined | Undetermined | PptxUndetermined>} list */
+/** @param {ReadonlyArray<XlsxUndetermined | Undetermined | PptxUndetermined | TextRefusal>} list */
 const noGuard = (list) => assert.ok(!list.some((u) => "why" in u && u.why === "over_size_bound"), "no over_size_bound marker");
 /** The `i`th of `list`, which the case reads as there.
  * @template T
@@ -49,8 +50,8 @@ test("R35 xlsx: a 25 MB workbook whose declared text is 30 MB yields its text, i
   assert.equal(s.range.ref, `Big!A1:G${f.rows}`);
   assert.equal(s.cells, null, "typed cells are not listed over the bound");
   assert.equal(t.counts.formulas, f.formulas);
-  assert.equal(t.piecewise.declared, f.declared);
-  assert.equal(t.piecewise.bound, BOUND);
+  assert.equal(t.piecewise?.declared, f.declared);
+  assert.equal(t.piecewise?.bound, BOUND);
   const st = await xlsxEntry.structure(parts);
   assert.equal(st.ok, true);
   assert.equal(st.evidentiary.items.filter(/** @returns {boolean} */ (i) => i.kind === "formula").length, f.formulas);
@@ -83,7 +84,7 @@ test("R35 docx: a document whose body is over the bound yields its paragraphs, t
   assert.equal(nth(tables, 0).rows, 2);
   assert.equal(nth(tables, 0).cols, 2);
   assert.equal(nth(tables, 0).cells, null);
-  assert.equal(t.piecewise.declared, f.declared);
+  assert.equal(t.piecewise?.declared, f.declared);
   const st = await docxEntry.structure(parts);
   assert.equal(st.ok, true);
   assert.equal(st.paragraphs, f.paragraphs);
@@ -104,7 +105,7 @@ test("R35 pptx: a deck whose slides together are over the bound yields every sli
   f.slideTexts.forEach((want, i) => same(nth(t.slides, i).text, want, `slide ${i + 1}`));
   same(t.document, f.expected, "document");
   assert.equal(nth(t.slides, 0).shapes, 100);
-  assert.equal(t.piecewise.declared, f.declared);
+  assert.equal(t.piecewise?.declared, f.declared);
   const st = await pptxEntry.structure(parts);
   assert.equal(st.ok, true);
   assert.equal(st.slides, 64);

@@ -100,7 +100,7 @@ test("R21 never throws: character references past U+10FFFF, and randomly corrupt
   const d = await docxEntry.text(F.docx({ body: F.wp(F.wr(big)) }));
   assert.ok(d.ok);
   assert.equal(d.document, null, "the part holding a reference that is no character is unreadable");
-  assert.ok(d.undetermined.some((u) => u.part === "word/document.xml" && u.why === "char_ref_invalid" && "final" in u && u.final === true));
+  assert.ok(d.undetermined.some((u) => "part" in u && u.part === "word/document.xml" && u.why === "char_ref_invalid" && "final" in u && u.final === true));
   const p = await pptxEntry.text(F.pptx({ slides: [{ file: "slide1.xml", texts: [big] }] }));
   assert.ok(p.ok);
   assert.deepEqual(p.slides, []);

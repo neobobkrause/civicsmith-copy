@@ -8,6 +8,7 @@ import { pptxEntry } from "../../../src/pptx.mjs";
 import { xlsxEntry } from "../../../src/formats-xlsx.mjs";
 /** @import { ReadFailure, DocParaRef } from "../../../src/docx.mjs" */
 /** @import { PptxUndetermined } from "../../../src/pptx.mjs" */
+/** @import { TextRefusal } from "../../../src/ooxml.mjs" */
 /** @import { AddressedUnit, ElementRef } from "../../../src/office-xml.mjs" */
 /** @import { ZipMember } from "./fixtures.mjs" */
 
@@ -47,7 +48,7 @@ function anchorOf(u) { const anchor = u.anchor; if (anchor === undefined) assert
 /** @type {(u: object) => unknown} */
 const statedRef = (u) => ("ref" in u ? u.ref : undefined);
 /* The `slide` a statement's `ref` names, where it names one. */
-/** @type {(u: PptxUndetermined) => unknown} */
+/** @type {(u: PptxUndetermined | TextRefusal) => unknown} */
 const slideOf = (u) => { if (!("ref" in u)) return undefined; const ref = u.ref; return ref !== null && "slide" in ref ? ref.slide : undefined; };
 
 const KINDS = ["body", "footnote", "endnote", "header", "footer", "comment", "tracked_deletion", "text_box", "speaker_note", "master_text", "cell_note"];
@@ -141,7 +142,7 @@ test("R38 docx: a package with no part outside the body has parts: []; a part th
   assert.deepEqual(read(plain).parts, []);
   const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
   const t = await docxEntry.text(F.docx({ extra: [{ name: "word/diagrams/data1.xml", data: "<dgm/>" }, { name: "word/footnotes.xml", data: `<w:footnotes ${W}/>` }] }));
-  assert.ok(read(t).undetermined.some((u) => u.part === "word/diagrams/data1.xml" && u.why === "part_unread"));
+  assert.ok(read(t).undetermined.some((u) => "part" in u && u.part === "word/diagrams/data1.xml" && u.why === "part_unread"));
 });
 
 /**
@@ -248,7 +249,7 @@ test("R39 a docx paragraph or a pptx slide whose only content is a picture lists
     extra: [{ name: "ppt/media/p.png", data: "PNG" }],
   }));
   assert.equal(p.ok, true);
-  assert.ok(p.images.length === 1);
+  assert.ok(p.images?.length === 1);
   const pm = p.undetermined.find((u) => u.why === "image_unread");
   assert.ok(pm);
   assert.equal(slideOf(pm), 1);

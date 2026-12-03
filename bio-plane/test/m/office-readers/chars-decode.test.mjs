@@ -11,7 +11,7 @@ import { xlsxEntry } from "../../../src/formats-xlsx.mjs";
 const BAD = ["&#x110000;", "&#99999999999;", "&#xD800;", "&#0;", "&#12ab;", "&#xDFFF;", "&#;"];
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
 /** @param {DocxText} t @param {string} part */
-const stated = (t, part) => t.undetermined.find((u) => u.part === part && u.why === "char_ref_invalid");
+const stated = (t, part) => t.undetermined.find((u) => "part" in u && u.part === part && u.why === "char_ref_invalid");
 
 test("R40 docx: every kind of invalid reference in the body states the body unreadable, the same on every call, and never throws", async () => {
   for (const bad of BAD) {
@@ -46,7 +46,7 @@ test("R40 docx: a bad reference in one other part states that part unreadable an
   const t = await docxEntry.text(bytes);
   assert.ok(t.ok);
   assert.equal(t.document, "Body survives");
-  assert.deepEqual(t.undetermined.filter((u) => u.why === "char_ref_invalid").map((u) => [u.part, "final" in u ? u.final : undefined]).sort(), [["word/comments.xml", true], ["word/footnotes.xml", true]]);
+  assert.deepEqual(t.undetermined.filter((u) => u.why === "char_ref_invalid").map((u) => ["part" in u ? u.part : undefined, "final" in u ? u.final : undefined]).sort(), [["word/comments.xml", true], ["word/footnotes.xml", true]]);
   assert.deepEqual(t.parts, []);
 });
 
@@ -55,7 +55,7 @@ test("R40 pptx and xlsx: a slide or a sheet holding a bad reference is unreadabl
     const p = await pptxEntry.text(F.pptx({ slides: [{ file: "slide1.xml", texts: ["fine slide"] }, { file: "slide2.xml", texts: [`oops ${bad}`] }] }));
     assert.equal(p.ok, true, bad);
     assert.deepEqual(p.slides.map((s) => s.text), ["fine slide"]);
-    assert.ok(p.undetermined.some((u) => u.part === "ppt/slides/slide2.xml" && u.why === "char_ref_invalid" && "final" in u && u.final === true), bad);
+    assert.ok(p.undetermined.some((u) => "part" in u && u.part === "ppt/slides/slide2.xml" && u.why === "char_ref_invalid" && "final" in u && u.final === true), bad);
     const x = await xlsxEntry.text(F.xlsx({ sheets: [
       { name: "A", data: { rows: [{ r: 1, cells: [{ r: "A1", t: "inlineStr", is: "fine" }] }] } },
       { name: "B", data: { rows: [{ r: 1, cells: [{ r: "A1", t: "inlineStr", is: `oops ${bad}` }] }] } },
@@ -124,5 +124,5 @@ test("R41 a part decoded with more than 0.5 % replacement characters is stated p
   const u = await docxEntry.text(F.docx({ document: odd }));
   assert.ok(u.ok);
   assert.equal(u.document, null);
-  assert.ok(u.undetermined.some((x) => x.part === "word/document.xml" && x.why === "ENCODING_UNSUPPORTED" && "final" in x && x.final === true));
+  assert.ok(u.undetermined.some((x) => "part" in x && x.part === "word/document.xml" && x.why === "ENCODING_UNSUPPORTED" && "final" in x && x.final === true));
 });

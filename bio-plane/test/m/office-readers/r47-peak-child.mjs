@@ -6,6 +6,7 @@
      node --expose-gc [--max-old-space-size=N] r47-peak-child.mjs <file> [--idle|--read] [docx|pptx]  */
 /** @import { DocxPartsResult, DocxText, ReadFailure, ReadOptions } from "../../../src/docx.mjs" */
 /** @import { PptxPartsResult, PptxText, PptxUndetermined } from "../../../src/pptx.mjs" */
+/** @import { TextRefusal } from "../../../src/ooxml.mjs" */
 import { readFileSync } from "node:fs";
 import { docxEntry } from "../../../src/docx.mjs";
 import { pptxEntry } from "../../../src/pptx.mjs";
@@ -24,7 +25,7 @@ import { pptxEntry } from "../../../src/pptx.mjs";
  * @property {true} ok
  * @property {number | null} documentLength
  * @property {number} paragraphs
- * @property {PptxUndetermined | null} refusal
+ * @property {PptxUndetermined | TextRefusal | null} refusal
  * @message stdout
  */
 
@@ -63,7 +64,7 @@ const options = { inlineCellsMax: 512 * 1024, yieldNow };
 const t = held.pptx ? await pptxEntry.text(held.parts, options) : await docxEntry.text(held.parts, options);
 sample();
 if (!t.ok) throw new TypeError("Cannot read properties of undefined (reading 'find')");
-/** @type {ReadonlyArray<PptxUndetermined>} */
+/** @type {ReadonlyArray<PptxUndetermined | TextRefusal>} */
 const stated = t.undetermined;
 const refusal = stated.find((u) => u.why === "TOO_MANY_OBJECTS") ?? null;
 const document = t.document;

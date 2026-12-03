@@ -12,9 +12,7 @@
  * Pure: no store, no network, no clock. Never throws. */
 
 import * as OOXML from "./ooxml.mjs";
-/** A part's bytes decoded (R41): ooxml's `decodeText` answer (its R36), stated here until ooxml states its own.
- * @typedef {{ok: true, text: string, encoding: string, assumed: boolean, replaced: number, replaced_ratio: number, disagree: number[]}
- *   | {ok: false, why: "ENCODING_UNSUPPORTED", name: string | null}} DecodeResult */
+/** @import { DecodeResult, ArchiveRow } from "./ooxml.mjs" */
 import { boundOf } from "./read-bounds.mjs";
 
 /**
@@ -804,7 +802,7 @@ export async function memberIdentities(bytes, names) {
     for (const n of names) out.set(n, { ok: false, why: listing.why ?? "source_unreadable" });
     return out;
   }
-  const rows = new Map();
+  const rows = new Map(/** @type {[string, ArchiveRow][]} ooxml's listing, by part name */ ([]));
   for (const r of listing.entries) {
     const key = OOXML.normalizePartName(r.name ?? "");
     if (key && !rows.has(key)) rows.set(key, r);

@@ -3,6 +3,7 @@
    of the object's cap. C7 (walk C-7): a 19 MiB part holding 100,000 one-cell tables, refused. A12 (walk A-12): 200,000
    paragraphs, read whole. Both in a child whose old space is the cap of `capFor(128)`. */
 /** @import { Undetermined, WalkExceeded } from "../../../src/docx.mjs" */
+/** @import { TextRefusal } from "../../../src/ooxml.mjs" */
 /** @import { R47Idle } from "./r47-peak-child.mjs" */
 /** @import { DocRecipe } from "../../docgen.mjs" */
 import test from "node:test";
@@ -45,7 +46,7 @@ const MARGIN = 0.85 * CAP;
 /**
  * The least memory above its start that two reads of the package held, in a child whose old space is its idle heap
  * plus `capFor(128)`: a docx made from `recipe`, or the pptx bytes `recipe` is.
- * @param {import("node:test").TestContext} t the case's context
+ * @param {NodeTestContext} t the case's context
  * @param {DocRecipe | Uint8Array} recipe
  * @param {"docx" | "pptx"} [kind]
  * @returns {Promise<R47Read>}
@@ -127,7 +128,7 @@ test("R44 (cause 11a) every route: C7 is refused the same by text(bytes), text(p
   assert.equal(parts.documentXml, null, "a refused body is not held");
   assert.equal(parts.documentBytes ?? null, null);
   const bound = boundOf("office", "retained_objects");
-  /** @param {ReadonlyArray<Undetermined>} u */
+  /** @param {ReadonlyArray<Undetermined | TextRefusal>} u */
   const refusal = (u) => u.find((x) => x.why === "TOO_MANY_OBJECTS");
   for (const t of [await docxEntry.text(bytes), await docxEntry.text(parts)]) {
     assert.equal(t.ok, true);

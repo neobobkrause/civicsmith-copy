@@ -147,7 +147,7 @@ test("R43 an embedded part's identity is taken as it streams; a member over MEMB
 /* ------------------------------------------------------------------ R44 */
 
 /** @param {DocxText} t @param {string} [part] */
-const refusal = (t, part = "word/document.xml") => t.undetermined.find((u) => u.part === part && u.why === "TOO_MANY_OBJECTS");
+const refusal = (t, part = "word/document.xml") => t.undetermined.find((u) => "part" in u && u.part === part && u.why === "TOO_MANY_OBJECTS");
 
 test("R44 docx: a body that would retain more than 250,000 paragraphs, cells and links is refused before the walk, by name and with its figure; at the bound it is read", async () => {
   /** @type {{[name: string]: () => string}} */

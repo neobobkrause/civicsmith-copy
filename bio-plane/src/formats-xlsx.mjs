@@ -108,8 +108,9 @@ import {
   Scanner, scanPart, scanWhole, scanSync, parseAttrs, unescape, readText, scanNotes, collectElements, memberIdentities, addressParts, textSink,
   statedWhy,
 } from "./office-xml.mjs";
+/** @import { Container, RelsWalk, RelsPart, Relationship, CoreProperties, DeclaredText, TextRefusal, Piecewise } from "./ooxml.mjs" */
 /** @import { ScanHandler, PartialNote, PartFailure, ObjectsExceeded, AddressedUnit, TextUnit } from "./office-xml.mjs" */
-/** @import { ActiveItem, Link, LinkCounts, UrlTarget, IntraTarget, CorePropertiesItem, ActiveCarried, MetadataCarried, DetectAnswer, ReadFailure, ReadOptions, BytesInput, Undetermined, FailureBody } from "./docx.mjs" */
+/** @import { ActiveItem, Link, LinkCounts, UrlTarget, IntraTarget, CorePropertiesItem, ActiveCarried, MetadataCarried, ImagesCarried, DetectAnswer, ReadFailure, ReadOptions, BytesInput, Undetermined, FailureBody } from "./docx.mjs" */
 
 /* ------------------------------------------------------------------ *
  * The shapes this entry answers
@@ -183,7 +184,7 @@ import {
  */
 /**
  * One sheet as `parts()` reads it from workbook.xml: `xml` its text when read whole, `pieces` when it is walked in
- * pieces (R35); `rels` its own `.rels` reading (ooxml `walkRels`' by-part reading; ooxml states no kind for it yet).
+ * pieces (R35); `rels` its own `.rels` reading (ooxml `walkRels`' by-part reading).
  * @typedef {Object} XlsxSheet
  * @property {number} index
  * @property {string} name
@@ -193,7 +194,7 @@ import {
  * @property {string | null} part
  * @property {string | null} xml
  * @property {string | null} why
- * @property {any} [rels]
+ * @property {RelsPart | null} [rels]
  * @property {true} [pieces]
  */
 /**
@@ -278,32 +279,32 @@ import {
  * @typedef {Object} XlsxParts
  * @property {true} ok
  * @property {"xlsx"} format
- * @property {any} variant R33's macro-enabled flavour, from ooxml `discriminate` (ooxml states no kind for it yet)
+ * @property {string | null} variant R33's macro-enabled flavour, from ooxml `discriminate`
  * @property {Uint8Array} bytes
- * @property {any} container ooxml `readContainer`'s answer (ooxml states no kind for it yet)
+ * @property {Container} container ooxml `readContainer`'s answer
  * @property {boolean} date1904
  * @property {Dates | null} dates
  * @property {XlsxSheet[]} sheets
  * @property {DefinedName[]} definedNames
  * @property {TablePart[]} tables
- * @property {any} rels ooxml `walkRels`' answer (ooxml states no kind for it yet)
+ * @property {RelsWalk} rels ooxml `walkRels`' answer
  * @property {string[] | null} sharedStrings
- * @property {any} core ooxml `readCoreProperties`' answer, or null (ooxml states no kind for it yet)
+ * @property {CoreProperties | null} core ooxml `readCoreProperties`' answer, or null
  * @property {ActiveItem[]} active
- * @property {any} declared ooxml `declaredTextBytes`' answer (ooxml states no kind for it yet)
- * @property {any} guard ooxml `textPlan`'s marker, or null
- * @property {any} piecewise ooxml `textPlan`'s statement, or null
+ * @property {DeclaredText} declared ooxml `declaredTextBytes`' answer
+ * @property {TextRefusal | null} guard ooxml `textPlan`'s marker, or null
+ * @property {Piecewise | null} piecewise ooxml `textPlan`'s statement, or null
  * @property {PartialNote[]} partials
  * @property {XlsxPartsUndetermined[]} undetermined
  * @property {Map<string, SheetAccess | undefined>} access by sheet part (R37); undefined where a walk left none
  * @property {Map<string, Map<string, SharedMaster>>} shared each sheet part's shared-formula masters (R47)
  */
 /**
- * `parts()` when the bytes are not a readable XLSX: `signals` ooxml `discriminate`'s (ooxml states no kind for them yet).
+ * `parts()` when the bytes are not a readable XLSX: `signals` ooxml `discriminate`'s.
  * @typedef {Object} XlsxPartsFailure
  * @property {false} ok
  * @property {string} why
- * @property {any} [signals]
+ * @property {string[]} [signals]
  */
 /** @typedef {XlsxParts | XlsxPartsFailure} XlsxPartsResult */
 /**
@@ -518,7 +519,7 @@ import {
 /**
  * `text()`'s answer before `metadata`, `active` and `images` are carried onto it (R11, R9, R35, R38): `parts` the
  * notes on cells, anchored by csv-reader's `sheetCellRef` (csv-reader states no kind for it yet); `piecewise` ooxml
- * `textPlan`'s statement (ooxml states no kind for it yet).
+ * `textPlan`'s statement.
  * @typedef {Object} XlsxTextBody
  * @property {true} ok
  * @property {"xlsx"} container
@@ -527,13 +528,13 @@ import {
  * @property {AddressedUnit<any>[]} [parts]
  * @property {RangeUnit[]} rangeUnits
  * @property {RangeUnitSkipped[]} rangeUnitsSkipped
- * @property {XlsxUndetermined[]} undetermined
+ * @property {(XlsxUndetermined | TextRefusal)[]} undetermined the statements, the size guard's marker verbatim among them (R12)
  * @property {XlsxTextCounts} counts
- * @property {any} [piecewise]
+ * @property {Piecewise} [piecewise]
  */
 /**
- * `text()`'s answer (R11, R31, R32, R33): `images` ooxml's `withContainerImages` list (ooxml states no kind for it yet).
- * @typedef {XlsxTextBody & MetadataCarried & ActiveCarried & {images: any}} XlsxText
+ * `text()`'s answer (R11, R31, R32, R33): `images` ooxml's `withContainerImages` list, null with `imagesWhy` when it could not be walked.
+ * @typedef {XlsxTextBody & MetadataCarried & ActiveCarried & ImagesCarried} XlsxText
  */
 /**
  * A cell's formula beside its cached value (R10): `source` csv-reader's `sheetCellRef` (csv-reader states no kind for
@@ -1163,16 +1164,15 @@ async function xlsxParts(bytes) {
    * all come from this one walk, and an unreadable one is stated by it. */
   const rels = await walkRels(b, container);
   /** @param {string} part */
-  const relsOf = (part) => rels.byPart.find(/** @param {any} p one of ooxml's readings by part */ (p) => p.part === relsPartFor(part)) ?? null;
+  const relsOf = (part) => rels.byPart.find((p) => p.part === relsPartFor(part)) ?? null;
 
   /* workbook.xml.rels: r:id -> worksheet part, resolved against xl/. */
-  /** @type {Map<string, any>} ooxml's relationships (ooxml states no kind for them yet) */
-  const relsById = new Map();
+  const relsById = new Map(/** @type {[string, Relationship][]} ooxml's relationships, by id */ ([]));
   const wbRels = relsOf(WORKBOOK_PART);
   if (wbRels) {
     for (const r of wbRels.relationships) if (r.id) relsById.set(r.id, r);
   } else {
-    const stated = rels.undetermined.find(/** @param {any} u one of ooxml's statements */ (u) => u.part === relsPartFor(WORKBOOK_PART));
+    const stated = rels.undetermined.find((u) => u.part === relsPartFor(WORKBOOK_PART));
     undetermined.push({ part: relsPartFor(WORKBOOK_PART), why: stated?.why ?? "part_absent" });
   }
 
@@ -1287,7 +1287,7 @@ async function xlsxParts(bytes) {
       if (plan.read === "pieces") {
         /* Walked in pieces by text() and structure(), each time it is asked
            for; a sheet the package does not hold is stated now. */
-        if (container.byName.has(part) || container.entries.some(/** @param {any} e one of ooxml's entries */ (e) => normalizePartName(e.name) === part)) sheet.pieces = true;
+        if (container.byName.has(part) || container.entries.some((e) => normalizePartName(e.name) === part)) sheet.pieces = true;
         else { sheet.why = "part_absent"; undetermined.push({ part, why: "part_absent" }); }
         continue;
       }
@@ -1302,6 +1302,7 @@ async function xlsxParts(bytes) {
 
   /* docProps/core.xml: absent is normal OPC; present-but-unreadable is a
    * stated undetermined, distinct from absence. */
+  /** @type {CoreProperties | null} */
   let core = null;
   if (container.byName.has(CORE_PROPERTIES_PART)) {
     const c = await readCoreProperties(b, container);
@@ -1819,8 +1820,7 @@ async function xlsxStructure(parts, opts) {
   for (const sheet of sheets) {
     /* The rels half: this sheet's own .rels, where the TARGETS live (read
      * once, by parts()'s walk; an unreadable one is stated below). */
-    /** @type {Map<string, any>} ooxml's relationships (ooxml states no kind for them yet) */
-    const relTargets = new Map();
+    const relTargets = new Map(/** @type {[string, Relationship][]} ooxml's relationships, by id */ ([]));
     if (sheet.rels) {
       for (const r of sheet.rels.relationships) if (r.id) relTargets.set(r.id, r);
     }
@@ -1876,7 +1876,7 @@ async function xlsxStructure(parts, opts) {
       continue;
     }
 
-    /** @type {Set<any>} ooxml's relationships (ooxml states no kind for them yet) */
+    /** @type {Set<Relationship>} ooxml's relationships */
     const usedRels = new Set();
 
     /* Hyperlinks: the sheet XML knows the CELL, the rels know the TARGET. */
@@ -2105,7 +2105,7 @@ function commentsReader() {
 const UNREAD_TEXT_PART_RE = /^xl\/(drawings\/drawing[^/]*|charts\/chart[^/]*|diagrams\/data[^/]*)\.xml$/;
 
 /** `text()` refused whole: no sheet, the one statement why, R9's units beside it.
- *  @param {XlsxParts} parts @param {XlsxUndetermined} why @param {number} scanned @returns {XlsxTextBody} */
+ *  @param {XlsxParts} parts @param {XlsxUndetermined | TextRefusal} why @param {number} scanned @returns {XlsxTextBody} */
 function refusedText(parts, why, scanned) {
   const units = xlsxRangeUnits(parts);
   return {
@@ -2134,7 +2134,7 @@ async function xlsxText(parts, opts) {
 
   /** @type {XlsxSheetText[]} */
   const outSheets = [];
-  /** @type {XlsxUndetermined[]} */
+  /** @type {(XlsxUndetermined | TextRefusal)[]} the type text() answers with */
   const allUndetermined = [...parts.partials, ...parts.undetermined.filter((u) => u.part === STYLES_PART)];
   let cellCount = 0, formulaCount = 0, scanned = 0;
   /* G41: with the caller's cap, the workbook's cells are listed while all of them together, as JSON, are within it;

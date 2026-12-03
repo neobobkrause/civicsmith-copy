@@ -109,6 +109,7 @@ import {
   Scanner, scanPart, scanWhole, scanSync, parseAttrs, unescape, readText, scanNotes, jsonBytes, memberIdentities, addressParts, countObjects, precountFloor, readTextBytes, scanBytes, owned, decodePart,
   statedWhy,
 } from "./office-xml.mjs";
+/** @import { Container, RelsWalk, Relationship, CoreProperties, TextRefusal, Piecewise, ImageRef } from "./ooxml.mjs" */
 /** @import { ScanHandler, Skipped, Attrs, ScanNote, PartialNote, PartFailure, ObjectsExceeded, MemberIdentity, ElementRef, TextUnit, AddressedUnit } from "./office-xml.mjs" */
 
 /* ------------------------------------------------------------------ *
@@ -214,11 +215,11 @@ import {
  * @property {true} final
  */
 /**
- * The main part over the size guard (R12), with ooxml `textPlan`'s marker (ooxml states no kind for it yet).
+ * The main part over the size guard (R12), with ooxml `textPlan`'s marker.
  * @typedef {Object} GuardStatement
  * @property {string} part
  * @property {string} why
- * @property {any} guard
+ * @property {TextRefusal} guard
  */
 /**
  * A part unread for a stated reason (`main_part_unreadable`, `metadata_unreadable`; R4, R31).
@@ -325,11 +326,11 @@ import {
  * @property {string} part
  * @property {boolean} read
  * @property {string | null} why
- * @property {string | null | undefined} project undefined only as ooxml's reading may state it
+ * @property {string | null} project
  * @property {(string | null)[] | null} modules the module names
  * @property {string[] | null} autoRun
  * @property {string[] | null} suspicious
- * @property {{module: string | null, why: string}[] | null | undefined} undetermined the modules whose source could not be read
+ * @property {{module: string | null, why: string}[] | null} undetermined the modules whose source could not be read
  */
 /**
  * A part that can act by being there (R32): an ActiveX or OLE part, an embedded file, an Excel 4.0 macro sheet.
@@ -349,7 +350,7 @@ import {
  * @typedef {Object} ExternalTargetItem
  * @property {"external-target"} kind
  * @property {string} part
- * @property {string} type
+ * @property {string | null} type
  * @property {string} target
  */
 /** @typedef {VbaProjectItem | ActivePartItem | UnreadRelsItem | ExternalTargetItem} ActiveItem one finding of `active` (R32) */
@@ -399,7 +400,7 @@ import {
  * What `coreMetadata` reads of the parts: an entry's statements, of its own kind `S`, each read for `part` and `why`.
  * @template {PartWhy} [S=Undetermined]
  * @typedef {Object} MetadataSource
- * @property {any} core ooxml `readCoreProperties`' answer, or null (ooxml states no kind for it yet)
+ * @property {CoreProperties | null} core ooxml `readCoreProperties`' answer, or null
  * @property {S[]} undetermined
  */
 /**
@@ -449,18 +450,18 @@ import {
  * @property {"docx"} format
  * @property {string | null} variant R33's macro-enabled flavour
  * @property {Uint8Array} bytes
- * @property {any} container ooxml `readContainer`'s answer (ooxml states no kind for it yet)
+ * @property {Container} container ooxml `readContainer`'s answer
  * @property {string} mainPart
  * @property {string | null} documentXml
  * @property {Uint8Array | null} documentBytes a large body kept as its bytes (R44)
  * @property {string | null} documentEncoding
  * @property {string | null} commentsXml
- * @property {any} rels ooxml `walkRels`' answer (ooxml states no kind for it yet)
- * @property {any} core ooxml `readCoreProperties`' answer, or null (ooxml states no kind for it yet)
+ * @property {RelsWalk} rels ooxml `walkRels`' answer
+ * @property {CoreProperties | null} core ooxml `readCoreProperties`' answer, or null
  * @property {ActiveItem[]} active
  * @property {ExtraPart[]} extras
- * @property {any} guard ooxml `textPlan`'s marker, or null
- * @property {any} piecewise ooxml `textPlan`'s statement, or null
+ * @property {TextRefusal | null} guard ooxml `textPlan`'s marker, or null
+ * @property {Piecewise | null} piecewise ooxml `textPlan`'s statement, or null
  * @property {boolean} stream
  * @property {PartialNote[]} partials
  * @property {Undetermined[]} undetermined
@@ -528,13 +529,17 @@ import {
  * @property {DocxParagraph[]} paragraphs
  * @property {DocxTable[] | null} tables
  * @property {AddressedUnit<DocParaRef>[]} [parts]
- * @property {Undetermined[]} undetermined
+ * @property {(Undetermined | TextRefusal)[]} undetermined the statements, the size guard's marker verbatim among them (R12)
  * @property {TextCounts} counts
- * @property {any} [piecewise] ooxml `textPlan`'s statement (ooxml states no kind for it yet)
+ * @property {Piecewise} [piecewise] ooxml `textPlan`'s statement
  */
 /**
- * `text()`'s answer (R11, R31, R32, R33): `images` ooxml's `withContainerImages` list (ooxml states no kind for it yet).
- * @typedef {DocxTextBody & MetadataCarried & ActiveCarried & {images: any}} DocxText
+ * The images ooxml's `withContainerImages` adds to a successful read: the list, or null with why.
+ * @typedef {{images: ImageRef[] | null, imagesWhy?: string}} ImagesCarried
+ */
+/**
+ * `text()`'s answer (R11, R31, R32, R33): `images` ooxml's `withContainerImages` list, null with `imagesWhy` when it could not be walked.
+ * @typedef {DocxTextBody & MetadataCarried & ActiveCarried & ImagesCarried} DocxText
  */
 /**
  * The docx registry entry (I7).
@@ -1269,8 +1274,8 @@ const UNREAD_TEXT_PART_RE = /^word\/(diagrams\/data[^/]*|charts\/chart[^/]*|glos
 
 /** The parts outside the body that hold text, found through the document's own relationships, else by name:
    `[{kind, part, rid}]`, headers and footers in the order the relationships give them.
-   @param {any} container ooxml `readContainer`'s answer (ooxml states no kind for it yet)
-   @param {any} rels ooxml `walkRels`' answer (ooxml states no kind for it yet)
+   @param {Container} container ooxml `readContainer`'s answer
+   @param {RelsWalk} rels ooxml `walkRels`' answer
    @param {string} mainPart
    @returns {ExtraPart[]} */
 function extraParts(container, rels, mainPart) {
@@ -1278,8 +1283,8 @@ function extraParts(container, rels, mainPart) {
   const found = [];
   /** @type {Set<string>} */
   const seen = new Set();
-  const docRels = rels.byPart.find(/** @param {any} p one of ooxml's readings by part */ (p) => p.part === relsPartFor(mainPart));
-  for (const r of docRels?.relationships ?? []) {
+  const docRels = rels.byPart.find((p) => p.part === relsPartFor(mainPart));
+  if (docRels) for (const r of docRels.relationships) {
     if (r.external || !r.target) continue;
     const hit = EXTRA_KINDS.find(([re]) => re.test(String(r.type ?? "")));
     if (!hit) continue;
@@ -1398,7 +1403,7 @@ async function docxParts(bytes) {
     }
   }
 
-  /** @type {any} ooxml `readCoreProperties`' answer (ooxml states no kind for it yet) */
+  /** @type {CoreProperties | null} ooxml `readCoreProperties`' answer */
   let core = null;
   if (container.byName.has(CORE_PROPERTIES_PART)) {
     const c = await readCoreProperties(b, container);
@@ -1833,7 +1838,7 @@ async function docxStructure(parts, opts) {
   /* word/embeddings/* -> intra, content-addressed. Located back to a
    * paragraph through the rels id when the body uses it; else source:null.
    * The identity is taken as the member streams (R43), never from the member held whole. */
-  /** @type {Map<string, string>} */
+  /** @type {Map<string, string | null>} */
   const embeddingRids = new Map([]); // resolved part name -> rel id (document rels)
   for (const bp of parts.rels.byPart) {
     if (bp.part !== docRelsPart) continue;
@@ -2042,7 +2047,7 @@ async function docxText(parts, opts) {
   const walk = w.body();
   const tablesDone = w.tables();
   let scanned = bodyScanner.scanned + (parts.precounted ?? 0);
-  /** @type {Undetermined[]} */
+  /** @type {(Undetermined | TextRefusal)[]} the type text() answers with */
   const undetermined = [...parts.partials, ...scanNotes(parts.mainPart, bodyScanner)];
 
   /* the walk made the paragraphs as they are answered (`refs`), so no second list of 200,000 objects is held beside the first (R44's margin) */
@@ -2213,7 +2218,7 @@ const HYPERLINK_REL_RE = /\/relationships\/hyperlink$/;
 /**
  * One `.rels` part's reading as `walkRels` gave it: its relationships, or why it could not be read.
  * @typedef {Object} RelsReading
- * @property {any} [relationships] ooxml's relationships (ooxml states no kind for them yet)
+ * @property {Relationship[]} [relationships] ooxml's relationships
  * @property {string} [why]
  */
 /** The `active` list: every part of the file that can act when it is opened,
@@ -2227,8 +2232,8 @@ const HYPERLINK_REL_RE = /\/relationships\/hyperlink$/;
  *  never a walk that missed. Shared by the three OOXML entries — one builder,
  *  so their lists cannot drift.
  *  @param {unknown} bytes the source, as ooxml reads it
- *  @param {any} container ooxml `readContainer`'s answer (ooxml states no kind for it yet)
- *  @param {any} rels ooxml `walkRels`' answer (ooxml states no kind for it yet)
+ *  @param {Container} container ooxml `readContainer`'s answer
+ *  @param {RelsWalk} rels ooxml `walkRels`' answer
  *  @param {string} dir
  *  @returns {Promise<ActiveItem[]>} */
 export async function activeContent(bytes, container, rels, dir) {
@@ -2251,12 +2256,14 @@ export async function activeContent(bytes, container, rels, dir) {
       const v = await readVbaProject(bytes, container, part);
       /* `undetermined`: the modules whose source ooxml could not read, so a
          partial read never reads as complete (K1916). */
-      active.push(v.ok
+      /** @type {VbaProjectItem} */
+      const item = v.ok
         ? { kind: "vba-project", part, read: true, why: null, project: v.project,
             modules: v.modules.map((m) => m.name), autoRun: v.autoRun, suspicious: v.suspicious,
-            undetermined: v.undetermined }
+            undetermined: /** @type {{module: string | null, why: string}[] | null} the item's own member, null when not read */ (v.undetermined) }
         : { kind: "vba-project", part, read: false, why: v.why, project: null,
-            modules: null, autoRun: null, suspicious: null, undetermined: null });
+            modules: null, autoRun: null, suspicious: null, undetermined: null };
+      active.push(item);
     }
     /* A part under `_rels/` is never itself an ActiveX, OLE or embedded
        item: it yields its own external-target items below (K1916). */
@@ -2269,7 +2276,7 @@ export async function activeContent(bytes, container, rels, dir) {
     if (!read) continue;
     const why = read.why;
     if (why != null) { active.push({ kind: "unread", part, why }); continue; }
-    for (const r of read.relationships) {
+    for (const r of read.relationships ?? []) {
       if (r.external && !HYPERLINK_REL_RE.test(r.type ?? ""))
         active.push({ kind: "external-target", part, type: r.type, target: r.target });
     }

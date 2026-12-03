@@ -108,7 +108,8 @@ test("R4 docx parts: an unreadable word/document.xml does not fail the read; the
   const t = await docxEntry.text(b);
   assert.equal(t.ok, true);
   assert.equal(t.document, null);
-  assert.equal(t.undetermined[0]?.part, "word/document.xml");
+  const first = t.undetermined[0];
+  assert.equal(first && "part" in first ? first.part : undefined, "word/document.xml");
   const s = await docxEntry.structure(b);
   assert.equal(s.ok, true);
   assert.equal(s.paragraphs, null);
