@@ -113,6 +113,156 @@ import { BASIS_GRADES, EARNED_CAPTURE_CEILING, isMachineIdentity, canonicalJson 
 import { word, localize } from "./setup-words/index.mjs";
 
 /* ------------------------------------------------------------------ *
+ * The kinds this module states (S4). Chains, steps, extents, positions,
+ * confidences, attestations and pages arrive from a caller, and this module
+ * is their reader by its own requirements: each is taken as `unknown` and
+ * read member by member through the readers below, the one place a caller's
+ * value is given a shape.
+ * ------------------------------------------------------------------ */
+
+/** @typedef {{readonly [member: string]: unknown}} Members a caller's value read member by member */
+/** @typedef {readonly unknown[]} List a caller's list read entry by entry */
+/** @typedef {"layer" | "pixels" | "ocr" | "ai" | "ai_transcription" | "attested" | "convert" | "typed"} StepName a key of `STEP_KINDS` */
+/** @typedef {"engine" | "format" | "member"} NamedField a field a step kind requires its step to name (`names`) */
+/**
+ * @typedef {object} StepKind one entry of `STEP_KINDS`
+ * @property {"derivation" | "verification"} role
+ * @property {string} label
+ * @property {"step" | number | null} tier
+ * @property {boolean} [machine]
+ * @property {NamedField[]} [names]
+ * @property {"undetermined"} [unmeasured]
+ * @property {"calibrated" | "never"} [letter]
+ */
+/**
+ * @typedef {object} StepKinds the step kinds, by name
+ * @property {StepKind} layer
+ * @property {StepKind} pixels
+ * @property {StepKind} ocr
+ * @property {StepKind} ai
+ * @property {StepKind} ai_transcription
+ * @property {StepKind} attested
+ * @property {StepKind} convert
+ * @property {StepKind} typed
+ */
+/** @typedef {{readonly step: StepName, readonly [member: string]: unknown}} Step a step of a well-formed chain: its kind, and every other field its author wrote */
+/** @typedef {Step[]} Chain a well-formed chain: at least one step, each naming a known kind (`checkChain`) */
+/** @typedef {"all" | "unreadable" | readonly number[]} StepExtent what a derivation step covers: the whole document, nothing readable, or those 0-based pages */
+/**
+ * @typedef {"TEXT_CHAIN_COLLAPSED" | "TEXT_CHAIN_EMPTY" | "TEXT_CHAIN_STEP_SHAPE" | "TEXT_CHAIN_STEP_UNKNOWN"
+ *   | "TEXT_CHAIN_STEP_UNNAMED" | "TEXT_CHAIN_STRENGTHENS" | "TEXT_CONFIDENCE_PSEUDO" | "TEXT_CONFIDENCE_SHAPE"
+ *   | "TEXT_ANCHOR_MISSING" | "TEXT_ATTEST_MACHINE" | "TEXT_ATTEST_EXTENT" | "TEXT_CHAIN_CAL_REF"
+ *   | "TEXT_CHAIN_LETTER_UNCALIBRATED" | "TEXT_CHAIN_LETTER_ON_PERSON"} CheckCode a key of `TEXT_CHAIN_CHECKS`
+ */
+/** @typedef {{check: string, where: string, translation: string}} CheckRow one row of `TEXT_CHAIN_CHECKS` */
+/**
+ * @typedef {object} TextChainChecks the refusal family, by code
+ * @property {CheckRow} TEXT_CHAIN_COLLAPSED
+ * @property {CheckRow} TEXT_CHAIN_EMPTY
+ * @property {CheckRow} TEXT_CHAIN_STEP_SHAPE
+ * @property {CheckRow} TEXT_CHAIN_STEP_UNKNOWN
+ * @property {CheckRow} TEXT_CHAIN_STEP_UNNAMED
+ * @property {CheckRow} TEXT_CHAIN_STRENGTHENS
+ * @property {CheckRow} TEXT_CONFIDENCE_PSEUDO
+ * @property {CheckRow} TEXT_CONFIDENCE_SHAPE
+ * @property {CheckRow} TEXT_ANCHOR_MISSING
+ * @property {CheckRow} TEXT_ATTEST_MACHINE
+ * @property {CheckRow} TEXT_ATTEST_EXTENT
+ * @property {CheckRow} TEXT_CHAIN_CAL_REF
+ * @property {CheckRow} TEXT_CHAIN_LETTER_UNCALIBRATED
+ * @property {CheckRow} TEXT_CHAIN_LETTER_ON_PERSON
+ */
+/**
+ * @typedef {object} Refusal a refusal of this family (DEC-49)
+ * @property {false} ok
+ * @property {CheckCode} code
+ * @property {string} check
+ * @property {string} translation
+ * @property {string} detail
+ */
+/** @typedef {readonly [number, number, number, number]} Rect four finite numbers */
+
+/**
+ * What `v.name` reads off a truthy value — an object's, a list's or a function's members, or a primitive's
+ * inherited ones — or null for a falsy value, which `v && v.name` never reads.
+ * @param {unknown} v
+ * @returns {Members | null}
+ */
+function readsOf(v) {
+  return v ? /** @type {Members} a caller's value read member by member (R2: this module's own channel) */ (v) : null;
+}
+/**
+ * The members of an object (a list included), or null for anything else: `v && typeof v === "object"`.
+ * @param {unknown} v
+ * @returns {Members | null}
+ */
+function membersOf(v) {
+  return typeof v === "object" ? readsOf(v) : null;
+}
+/**
+ * Whether `v` is a list. Stated `boolean`, so it narrows nothing: `listOf` gives the list its kind.
+ * @param {unknown} v
+ * @returns {boolean}
+ */
+function isList(v) {
+  return Array.isArray(v);
+}
+/**
+ * A list's entries, or null for anything that is not a list.
+ * @param {unknown} v
+ * @returns {List | null}
+ */
+function listOf(v) {
+  return isList(v) ? /** @type {List} a caller's list read entry by entry (R2: this module's own channel) */ (v) : null;
+}
+/**
+ * A list of exactly four finite numbers, or null.
+ * @param {unknown} v
+ * @returns {Rect | null}
+ */
+function rectOf(v) {
+  const l = listOf(v);
+  return l && l.length === 4 && l.every((n) => typeof n === "number" && Number.isFinite(n))
+    ? /** @type {readonly [number, number, number, number]} four entries, each a finite number, checked just above */ (l) : null;
+}
+/**
+ * A copy of `m` with `more` written over it: `{...m, ...more}`, the same object as `{...m, <more's members>}`. (A
+ * spread keeps the open members of a kind only when both sides state them, so the members go in as a second spread.)
+ * @param {Members} m
+ * @param {Members} more
+ * @returns {Members}
+ */
+function copyWith(m, more) {
+  return { ...m, ...more };
+}
+/**
+ * A copy of a step with `more` written over it: `{...step, ...more}`, as `copyWith`.
+ * @param {Step} step
+ * @param {Members} more
+ * @returns {Step}
+ */
+function stepWith(step, more) {
+  return { ...step, ...more };
+}
+/**
+ * Whether `table` has an own member keyed `key`, the key converted as `hasOwnProperty` converts any value.
+ * @param {object} table
+ * @param {unknown} key
+ * @returns {boolean}
+ */
+function hasOwnKey(table, key) {
+  return Object.prototype.hasOwnProperty.call(table, /** @type {PropertyKey} any value, converted to a key by `hasOwnProperty` itself (R2: this module's own channel) */ (key));
+}
+/**
+ * Whether `k` names a step kind: an own key of `STEP_KINDS`.
+ * @param {string} k
+ * @returns {k is StepName}
+ */
+function isStepName(k) {
+  return Object.prototype.hasOwnProperty.call(STEP_KINDS, k);
+}
+
+/* ------------------------------------------------------------------ *
  * The vocabulary
  * ------------------------------------------------------------------ */
 
@@ -123,7 +273,8 @@ import { word, localize } from "./setup-words/index.mjs";
  *  A new step kind is added HERE and every rule below follows it. Nothing in
  *  this module tests a step name against a literal; `STEP_KINDS[k].role` is
  *  the question everything asks, so a step nobody classified cannot slip
- *  through as a derivation OR as a verification — it is refused as unknown. */
+ *  through as a derivation OR as a verification — it is refused as unknown.
+ *  @type {StepKinds} */
 export const STEP_KINDS = {
   /* The document's own text layer, decoded through the file's own /ToUnicode
      map. NOT a strong step and never was: a text layer is ITSELF an unverified
@@ -254,9 +405,10 @@ export const STEP_KINDS = {
 /** N104 (K143) — THE MACHINE READINGS: the kinds whose step is an ENGINE reading or rewriting the text
  *  (`machine: true` in `STEP_KINDS`), which a reader labelling machine-read text treats `mixed` as
  *  containing (content R14, DEC-4). Derived from the declaration, never a list of spellings, so a kind
- *  added with `machine: true` joins it without an edit here; `query-language` re-exports it. */
+ *  added with `machine: true` joins it without an edit here; `query-language` re-exports it.
+ *  @type {readonly string[]} */
 export const MACHINE_READ_KINDS = Object.freeze(
-  Object.keys(STEP_KINDS).filter((k) => STEP_KINDS[k].machine === true));
+  Object.keys(STEP_KINDS).filter((k) => isStepName(k) && STEP_KINDS[k].machine === true));
 
 /** The BASES a per-region confidence number may have, and this enum IS the
  *  pseudo-confidence fence. `engine` means a classic decoder computed it from
@@ -264,11 +416,13 @@ export const MACHINE_READ_KINDS = Object.freeze(
  *  means the engine supplies none, STATED first-class rather than defaulted to
  *  a number. There is deliberately no third value: a model's self-report has
  *  no basis to name, which is the point — it is refused because it cannot say
- *  where its number came from. */
+ *  where its number came from.
+ *  @type {{engine: number, none: number}} */
 export const CONFIDENCE_BASES = { engine: 1, none: 1 };
 
 /** The extent kinds an attestation may be scoped to, narrowest first. Internal (N416): `checkAttestation` (R51) and
- *  `extentCovers` (R55) read it, and no other module does. */
+ *  `extentCovers` (R55) read it, and no other module does.
+ *  @type {{region: number, page: number, document: number}} */
 const EXTENT_KINDS = { region: 1, page: 1, document: 1 };
 
 /* ===================================================================== *
@@ -323,16 +477,19 @@ const EXTENT_KINDS = { region: 1, page: 1, document: 1 };
  * module now asks them separately. */
 
 /** What a derivation step covers: the string "all", the string "unreadable", or
- *  an array of 0-based page numbers. Never throws and never guesses. */
+ *  an array of 0-based page numbers. Never throws and never guesses.
+ *  @param {Members} step
+ *  @returns {StepExtent} */
 function extentOf(step) {
   const e = step.extent;
   if (e == null) return "all";
-  if (e && typeof e === "object" && !Array.isArray(e) && e.kind === "pages"
-      && Array.isArray(e.pages) && e.pages.length
-      && e.pages.every((p) => Number.isInteger(p) && p >= 0)
+  const o = Array.isArray(e) ? null : membersOf(e);
+  const pages = o && o.kind === "pages" ? listOf(o.pages) : null;
+  if (o && pages && pages.length
+      && pages.every((p) => typeof p === "number" && Number.isInteger(p) && p >= 0)
       /* D-723: a `part` that is present must be a readable index, or the extent is unreadable. */
-      && (e.part === undefined || (Number.isInteger(e.part) && e.part >= 0)))
-    return e.pages;
+      && (o.part === undefined || (typeof o.part === "number" && Number.isInteger(o.part) && o.part >= 0)))
+    return /** @type {readonly number[]} every entry a 0-based page, checked just above */ (pages);
   return "unreadable";
 }
 
@@ -340,17 +497,22 @@ function extentOf(step) {
    is named by its page list. Two parts may list the same page (a folio decoded from the layer and an
    OCR transcription over the same pages), and may even list the same pages exactly; `mergedChain`
    then stamps each part's index as `extent.part`, and a part is named by that index. A partitioned
-   chain carries no `part` and is named by its pages, as before. */
-function partKeyOf(step) {
-  const e = step.extent;
-  return Number.isInteger(e && e.part) ? `#${e.part}` : extentOf(step).join(",");
+   chain carries no `part` and is named by its pages, as before. `pages` is the step's own page list
+   (`extentOf(step)`, which its callers have already read and found a list). */
+/** @param {Members} step @param {readonly number[]} pages @returns {string} */
+function partKeyOf(step, pages) {
+  const e = readsOf(step.extent);
+  const part = e ? e.part : undefined;
+  return typeof part === "number" && Number.isInteger(part) ? `#${part}` : pages.join(",");
 }
 
 /** "page 4" / "pages 1-3" / "pages 1-2, 5" — contiguous runs collapsed, because
  *  a scanned exhibit is a RUN of pages and a chain sentence listing forty of
  *  them individually is one nobody reads. The stored numbers are 0-based; the
  *  SENTENCE spells them as a reader counts (R39, G141): stored 0 reads "page 1". */
+/** @param {readonly number[]} pages @returns {string} */
 function pageList(pages) {
+  /** @type {[number, number][]} */
   const runs = [];
   for (const p of pages) {
     const last = runs[runs.length - 1];
@@ -362,13 +524,17 @@ function pageList(pages) {
 
 /** Does this step cover this page? An unscoped step covers every page; an
  *  unreadable extent covers none. Exported because the wire and the suite both
- *  need to ask it, and a second implementation of it would be D-164's lesson. */
+ *  need to ask it, and a second implementation of it would be D-164's lesson.
+ *  @param {unknown} step
+ *  @param {unknown} page
+ *  @returns {boolean} */
 export function stepCovers(step, page) {
-  if (!step || typeof step !== "object") return false;
-  const ext = extentOf(step);
+  const s = membersOf(step);
+  if (!s) return false;
+  const ext = extentOf(s);
   if (ext === "all") return true;
   if (ext === "unreadable") return false;
-  return Number.isInteger(page) && ext.includes(page);
+  return typeof page === "number" && Number.isInteger(page) && ext.includes(page);
 }
 
 /** Build a document's chain from the chains of its PARTS.
@@ -394,32 +560,43 @@ export function stepCovers(step, page) {
  *                 one record exactly what they recorded before this rule existed.
  *
  *  A refusal from `checkChain` is returned as-is, so a malformed part cannot
- *  become half a chain. */
+ *  become half a chain.
+ *  @param {unknown} parts
+ *  @returns {Chain | Refusal | null} */
 export function mergedChain(parts) {
-  if (!Array.isArray(parts) || parts.length === 0) return null;
-  if (parts.length === 1) {
-    const bad = checkedChain(parts[0] && parts[0].chain);
-    return bad || remember(parts[0].chain);
+  const list = listOf(parts);
+  if (!list || list.length === 0) return null;
+  /* `part && part.chain`, as a part was always read. */
+  /** @param {unknown} part @returns {unknown} */
+  const chainOf = (part) => { const r = readsOf(part); return r ? r.chain : part; };
+  if (list.length === 1) {
+    const only = checkedChain(chainOf(list[0]));
+    return Array.isArray(only) ? remember(only) : only;
   }
+  /** @type {Chain} */
   const out = [];
-  const pagesOf = (part) => (part && Array.isArray(part.pages)
-    ? [...new Set(part.pages.filter((p) => Number.isInteger(p) && p >= 0))].sort((a, b) => a - b)
-    : []);
+  /** @param {unknown} part @returns {number[]} */
+  const pagesOf = (part) => {
+    const r = readsOf(part), pages = r ? listOf(r.pages) : null;
+    return pages
+      ? [...new Set(pages.flatMap((p) => (typeof p === "number" && Number.isInteger(p) && p >= 0 ? [p] : [])))].sort((a, b) => a - b)
+      : [];
+  };
   /* D-723: do any two parts share a page? Only then is each part's index stamped (`partKeyOf`). */
-  const seen = new Set();
+  const seen = new Set(/** @type {number[]} */ ([]));
   let overlap = false;
-  for (const part of parts)
+  for (const part of list)
     for (const p of pagesOf(part)) { if (seen.has(p)) overlap = true; seen.add(p); }
-  for (const [index, part] of parts.entries()) {
-    const bad = checkedChain(part && part.chain);
-    if (bad) return bad;
+  for (const [index, part] of list.entries()) {
+    const chain = checkedChain(chainOf(part));
+    if (!Array.isArray(chain)) return chain;
     const pages = pagesOf(part);
-    for (const step of part.chain) {
+    for (const step of chain) {
       /* A VERIFICATION step is copied through UNSCOPED. Attestation carries its
          own extent, checked by `extentCovers`, and stamping a second one on it
          would give one fact two homes that can disagree. */
       out.push(STEP_KINDS[step.step].role === "derivation"
-        ? { ...step, extent: overlap ? { kind: "pages", pages, part: index } : { kind: "pages", pages } }
+        ? stepWith(step, { extent: overlap ? { kind: "pages", pages, part: index } : { kind: "pages", pages } })
         : { ...step });
     }
   }
@@ -449,6 +626,7 @@ export function mergedChain(parts) {
  * because seven items collided on a hand-measured id in one day and every one
  * of them was right when it looked.
  * ========================================================================= */
+/** @type {TextChainChecks} */
 export const TEXT_CHAIN_CHECKS = {
   /* RULE 1. The condition this family exists for. `text_source: "ocr"` is what
      a careful author writes and it is still a loss: the engine is gone, and an
@@ -560,6 +738,7 @@ export const TEXT_CHAIN_CHECKS = {
  * STRING LITERAL at its site, so the guard can see it.
  * ------------------------------------------------------------------ */
 
+/** @param {CheckCode} key @param {string} detail @returns {Refusal} */
 function refusal(key, detail) {
   const row = TEXT_CHAIN_CHECKS[key];
   return { ok: false, code: key, check: row.check, translation: row.translation, detail };
@@ -568,15 +747,21 @@ function refusal(key, detail) {
 /* Rank helpers. A grade's STRENGTH is its position in BASIS_GRADES (A strongest
    at index 0), so "weaker" is a HIGHER index. Read from the imported array
    rather than written down, so the letters have exactly one home. */
+/** @param {unknown} letter @returns {number | null} */
 function rank(letter) {
-  const i = BASIS_GRADES.indexOf(letter);
+  /* `indexOf` compares strictly, so a value that is not a string is at no index. */
+  const i = typeof letter === "string" ? BASIS_GRADES.indexOf(letter) : -1;
   return i < 0 ? null : i;
 }
 /** The weaker of two grade letters, or null if either is unknown. Undetermined
- *  is first-class: an unknown letter does NOT silently become the other one. */
+ *  is first-class: an unknown letter does NOT silently become the other one.
+ *  @param {unknown} a
+ *  @param {unknown} b
+ *  @returns {string | null} */
 export function weaker(a, b) {
   const ra = rank(a), rb = rank(b);
-  if (ra == null || rb == null) return null;
+  /* A letter with a rank is a string: `typeof` restates what `rank` found. */
+  if (ra == null || rb == null || typeof a !== "string" || typeof b !== "string") return null;
   return ra >= rb ? a : b;
 }
 
@@ -587,7 +772,9 @@ export function weaker(a, b) {
 /** Is this a well-formed chain? An ARRAY of at least one step object, each
  *  naming a known kind. A STRING is the case rule 1 exists for and is called
  *  out by name in the refusal, because "text_source: 'ocr'" is exactly what a
- *  well-meaning caller writes. */
+ *  well-meaning caller writes.
+ *  @param {unknown} chain
+ *  @returns {Refusal | null} */
 export function checkChain(chain) {
   /* DEC-49 REGION is-text-chain-shape
      Rule 1. The order matters: the collapsed case is judged BEFORE the generic
@@ -596,13 +783,17 @@ export function checkChain(chain) {
   if (typeof chain === "string")
     return refusal("TEXT_CHAIN_COLLAPSED",
       localize("text-chain.textchain.text_source_is_chain_a", "text_source is '{chain}', a single label. A transcription's provenance is a CHAIN — each step naming what performed it — because 'ocr' does not say which engine, and an engine is what a re-run and a calibration are OF", { chain: String(chain) }));
-  if (!Array.isArray(chain) || chain.length === 0)
+  const steps = listOf(chain);
+  if (!steps || steps.length === 0)
     return refusal("TEXT_CHAIN_EMPTY",
       localize("text-chain.textchain.a_transcription_must_name_at", "a transcription must name at least one step that produced it; {v1} was given, and text with no stated provenance is indistinguishable from text a publisher typed", { v1: String(chain == null ? "nothing" : "an empty chain") }));
-  for (const [i, step] of chain.entries()) {
-    if (!step || typeof step !== "object" || Array.isArray(step))
+  for (const [i, given] of steps.entries()) {
+    const step = Array.isArray(given) ? null : membersOf(given);
+    if (!step)
       return refusal("TEXT_CHAIN_STEP_SHAPE", localize("text-chain.textchain.step_i_is_not_an", "step {i} is not an object", { i: String(i) }));
-    if (!Object.prototype.hasOwnProperty.call(STEP_KINDS, step.step))
+    /* An own key of `STEP_KINDS` is a string: `String` spells the key `hasOwnProperty` found. */
+    const name = hasOwnKey(STEP_KINDS, step.step) ? String(step.step) : null;
+    if (name === null || !isStepName(name))
       return refusal("TEXT_CHAIN_STEP_UNKNOWN",
         localize("text-chain.textchain.step_i_is_v1_which", "step {i} is '{v1}', which is not one of {keys}. A step nobody classified is neither a derivation nor a verification, and this record will not guess which", { i: String(i), v1: String(step.step == null ? "(absent)" : String(step.step)), keys: String(Object.keys(STEP_KINDS).join(", ")) }));
     /* An OCR or AI step that does not name what performed it is the collapse of
@@ -613,8 +804,9 @@ export function checkChain(chain) {
         localize("text-chain.textchain.the_step_step_names_no", "the {step} step names no engine. What performed a derivation is the fact the chain exists to carry — a calibration is OF an engine and a version, and neither can be recovered from the word '{step_2}'", { step: String(step.step), step_2: String(step.step) }));
     /* CAP-10 / IC-122: a kind that DECLARES the fields it must name. Read from
        `STEP_KINDS`, so the rule follows the kind rather than a spelling. */
-    const mustName = STEP_KINDS[step.step].names || [];
-    const unnamed = mustName.filter((f) => !(typeof step[f] === "string" && step[f].trim()));
+    const kind = STEP_KINDS[name];
+    const mustName = kind.names || [];
+    const unnamed = mustName.filter((f) => { const v = step[f]; return !(typeof v === "string" && v.trim()); });
     if (unnamed.length)
       return refusal("TEXT_CHAIN_STEP_UNNAMED",
         localize("text-chain.textchain.the_step_step_does_not", "the {step} step does not name its {unnamed}. Who performed a derivation, and what it produced, are the facts the chain exists to carry — a calibration is OF a named producer and format, and neither can be recovered from the word '{step_2}'", { step: String(step.step), unnamed: String(unnamed.join(" or ")), step_2: String(step.step) }));
@@ -635,7 +827,7 @@ export function checkChain(chain) {
        letter — the move Bob's 5.8 forbids is a letter now, lowered later under
        authored legs; the permitted one is undetermined now, raised later by a
        calibration row without a migration. */
-    if (STEP_KINDS[step.step].letter === "calibrated" && step.cap != null
+    if (kind.letter === "calibrated" && step.cap != null
         && !(typeof step.calibration === "string" && step.calibration.trim()))
       return refusal("TEXT_CHAIN_LETTER_UNCALIBRATED",
         localize("text-chain.textchain.the_step_step_claims_fidelity", "the {step} step claims fidelity {stringify} and names no calibration. A {step_2} step's cap is UNDETERMINED until a measurement of it exists, and a letter written here without one would be the record claiming a fidelity nobody measured", { step: String(step.step), stringify: String(JSON.stringify(step.cap)), step_2: String(step.step) }));
@@ -643,7 +835,7 @@ export function checkChain(chain) {
        A person's typing has no calibration, so a letter here could only be the
        transcriber grading their own act — the equality that costs nothing, one
        altitude below the attestation fence that refuses the same thing by name. */
-    if (STEP_KINDS[step.step].letter === "never" && step.cap != null)
+    if (kind.letter === "never" && step.cap != null)
       return refusal("TEXT_CHAIN_LETTER_ON_PERSON",
         localize("text-chain.textchain.the_step_step_claims_fidelity_2", "the {step} step claims fidelity {stringify}. What a member typed is UNDETERMINED until a SECOND member attests it against the page; a letter on the step itself would be the typist grading their own work", { step: String(step.step), stringify: String(JSON.stringify(step.cap)) }));
   }
@@ -659,18 +851,25 @@ export function checkChain(chain) {
    down a line of appends, each advancing it in place; a chain that is no longer the tip of its line (a second append
    to an older chain) finds `acc.len` differs from its own length and rebuilds, so a branch is answered exactly as a
    whole check would answer it. A chain built by hand is in no map and is checked whole, as before. */
-const KNOWN = new WeakMap();
+/** @typedef {{len: number, last: Step | undefined, acc: CapAcc | null}} Known what is remembered of a chain this module returned */
+const KNOWN = new WeakMap(/** @type {[object, Known][]} */ ([]));
+/** @param {unknown} chain @returns {Known | undefined} */
 function known(chain) {
-  const k = Array.isArray(chain) ? KNOWN.get(chain) : undefined;
-  return k && k.len === chain.length && k.last === chain[chain.length - 1] ? k : undefined;
+  const list = listOf(chain);
+  const k = list ? KNOWN.get(list) : undefined;
+  return list && k && k.len === list.length && k.last === list[list.length - 1] ? k : undefined;
 }
+/** @param {Chain} chain @param {CapAcc | null} [acc] @returns {Chain} */
 function remember(chain, acc = null) {
   KNOWN.set(chain, { len: chain.length, last: chain[chain.length - 1], acc });
   return chain;
 }
-/* `checkChain`, except that a chain this module returned is not walked again. */
+/* `checkChain`, except that a chain this module returned is not walked again. It answers the refusal, or else the
+   chain itself, now known well-formed. */
+/** @param {unknown} chain @returns {Refusal | Chain} */
 function checkedChain(chain) {
-  return known(chain) ? null : checkChain(chain);
+  const bad = known(chain) ? null : checkChain(chain);
+  return bad || /** @type {Chain} a chain this module returned, or one `checkChain` passed just above (R2: this module's own channel) */ (chain);
 }
 
 /** Append a step, enforcing rule 2. Returns the NEW chain, or a refusal.
@@ -680,16 +879,20 @@ function checkedChain(chain) {
  *  means a refused append leaves nothing half-extended.
  *
  *  LINEAR OVER A CHAIN'S LIFE (R106): see `KNOWN`. A chain this module returned is not re-checked and its cap
- *  is not re-derived from every earlier step; the refusals and results are the whole check's. */
+ *  is not re-derived from every earlier step; the refusals and results are the whole check's.
+ *  @param {unknown} chain
+ *  @param {unknown} step
+ *  @returns {Chain | Refusal} */
 export function appendStep(chain, step) {
-  const bad = checkedChain(chain);
-  if (bad) return bad;
+  const held = checkedChain(chain);
+  if (!Array.isArray(held)) return held;
   const one = checkChain([step]);
   if (one) return one;
-  const role = STEP_KINDS[step.step].role;
+  const next = /** @type {Step} `checkChain` passed it just above (R2: this module's own channel) */ (step);
+  const role = STEP_KINDS[next.step].role;
   const k = known(chain);
-  let acc = k && k.acc && k.acc.len === chain.length ? k.acc : null;
-  if (!acc) { acc = newCapAcc(); for (const s of chain) foldCap(acc, s); if (k) k.acc = acc; }
+  let acc = k && k.acc && k.acc.len === held.length ? k.acc : null;
+  if (!acc) { acc = newCapAcc(); for (const s of held) foldCap(acc, s); if (k) k.acc = acc; }
   if (role === "derivation") {
     /* DEC-49 REGION is-text-chain-monotone
        RULE 2, and it is computed rather than trusted. The incoming step's cap
@@ -699,24 +902,29 @@ export function appendStep(chain, step) {
        believes their clean-up improved the text. It did. It improved the
        READABILITY. Reliability is bounded by the worst thing that touched it. */
     const have = capOf(acc);
-    if (step.cap != null && have != null && rank(step.cap) != null && rank(step.cap) < rank(have))
+    /* Both ranks known, the step's the lower (a rank `have` lacks compares as `< null` did: never). */
+    const want = next.cap != null && have != null ? rank(next.cap) : null, hold = have != null ? rank(have) : null;
+    if (want != null && hold != null && want < hold)
       return refusal("TEXT_CHAIN_STRENGTHENS",
-        localize("text-chain.textchain.this_step_step_claims_fidelity", "this {step} step claims fidelity {cap}, stronger than the {have} the chain already carries. A derivation can only weaken what it received: text that was cleaned is more READABLE, not more RELIABLE, and the hazard of this whole capability is output that looks better than its input", { step: String(step.step), cap: String(step.cap), have: String(have) }));
+        localize("text-chain.textchain.this_step_step_claims_fidelity", "this {step} step claims fidelity {cap}, stronger than the {have} the chain already carries. A derivation can only weaken what it received: text that was cleaned is more READABLE, not more RELIABLE, and the hazard of this whole capability is output that looks better than its input", { step: String(next.step), cap: String(next.cap), have: String(have) }));
     /* END DEC-49 REGION is-text-chain-monotone */
   }
-  const copy = { ...step };
-  const out = [...chain, copy];
+  const copy = { ...next };
+  const out = [...held, copy];
   foldCap(acc, copy);
   return remember(out, acc);
 }
 
 /** The chain a document's OWN text layer produces (FW-15's case, restated as a
  *  chain). `cap` is the measured fidelity a text layer supports and arrives
- *  from the caller for the reason in the header — it is a measurement. */
+ *  from the caller for the reason in the header — it is a measurement.
+ *  @param {unknown} args
+ *  @returns {Chain} */
 export function layerChain(args) {
   /* Never throws (R83): a `null` or non-object argument is every default, not a TypeError. */
-  const { tier = null, container = null, cap = null, measured_by = null, calibration = null } =
-    args && typeof args === "object" ? args : {};
+  /** @type {Members} */
+  const given = membersOf(args) || {};
+  const { tier = null, container = null, cap = null, measured_by = null, calibration = null } = given;
   return remember([{ step: "layer", tier, container, cap, measured_by, calibration }]);
 }
 
@@ -738,18 +946,22 @@ export function layerChain(args) {
  *  The chain is returned WHOLE and UNSCOPED at the head: a conversion is of the
  *  whole document, and a mixed chain's parts (D-252) keep their own extents.
  *  Neither input is mutated. A refusal is returned as-is, so a caller never
- *  holds half a chain. */
+ *  holds half a chain.
+ *  @param {unknown} step
+ *  @param {unknown} chain
+ *  @returns {Chain | Refusal} */
 export function convertedChain(step, chain) {
   const one = checkChain([step]);
   if (one) return one;
-  const bad = checkedChain(chain);
-  if (bad) return bad;
-  for (const s of chain) {
+  const steps = checkedChain(chain);
+  if (!Array.isArray(steps)) return steps;
+  const head = /** @type {Step} `checkChain` passed it just above (R2: this module's own channel) */ (step);
+  for (const s of steps) {
     if (STEP_KINDS[s.step].role !== "derivation") continue;
     const r = appendStep([step], s);
     if (!Array.isArray(r)) return r;
   }
-  return remember([{ ...step }, ...chain.map((s) => ({ ...s }))]);
+  return remember([{ ...head }, ...steps.map((s) => ({ ...s }))]);
 }
 
 /* ------------------------------------------------------------------ *
@@ -774,11 +986,14 @@ export function convertedChain(step, chain) {
  *
  *  A MALFORMED CHAIN ANSWERS THE EMPTY SET rather than throwing, on
  *  `derivationCap`'s precedent — a reader asking what a broken chain rests on
- *  should get "nothing this record can name", which is true. */
+ *  should get "nothing this record can name", which is true.
+ *  @param {unknown} chain
+ *  @returns {string[]} */
 export function calibrationsOf(chain) {
   if (checkChain(chain)) return [];
+  /** @type {string[]} */
   const out = [];
-  for (const s of chain)
+  for (const s of /** @type {Chain} `checkChain` passed it just above (R2: this module's own channel) */ (chain))
     if (typeof s.calibration === "string" && s.calibration.trim() && !out.includes(s.calibration))
       out.push(s.calibration);
   return out;
@@ -788,16 +1003,28 @@ export function calibrationsOf(chain) {
  * Reading a chain
  * ------------------------------------------------------------------ */
 
-/* `derivationCap`'s measured letter of a step, or null. */
-const measuredCap = (s) => (s.cap != null && rank(s.cap) != null ? s.cap : null);
+/* `derivationCap`'s measured letter of a step, or null. (A letter with a rank is a string: `typeof` restates it.) */
+/** @param {Step} s @returns {string | null} */
+const measuredCap = (s) => (s.cap != null && rank(s.cap) != null && typeof s.cap === "string" ? s.cap : null);
 
 /* The whole-document question of `derivationCap`, as a running state a step is folded into once (R106). `cap` is
    the weakest measured letter of the unscoped steps; `parts` each scoped part's own weakest (null while it has
    none), `nullParts` the parts still at null and `weakest` the weakest letter over the parts; `unreadable` an extent
    nobody could read or an unmeasured head conversion; `len` the number of steps folded. */
+/**
+ * @typedef {object} CapAcc
+ * @property {string | null} cap
+ * @property {boolean} unreadable
+ * @property {Map<string, string | null>} parts
+ * @property {number} nullParts
+ * @property {string | null} weakest
+ * @property {number} len
+ */
+/** @returns {CapAcc} */
 function newCapAcc() {
-  return { cap: null, unreadable: false, parts: new Map(), nullParts: 0, weakest: null, len: 0 };
+  return { cap: null, unreadable: false, parts: new Map(/** @type {[string, string | null][]} */ ([])), nullParts: 0, weakest: null, len: 0 };
 }
+/** @param {CapAcc} acc @param {Step} step @returns {void} */
 function foldCap(acc, step) {
   acc.len++;
   if (STEP_KINDS[step.step].role !== "derivation") return;
@@ -810,7 +1037,7 @@ function foldCap(acc, step) {
     if (m) acc.cap = acc.cap == null ? m : weaker(acc.cap, m);
     return;
   }
-  const key = partKeyOf(step);
+  const key = partKeyOf(step, ext);
   if (!acc.parts.has(key)) { acc.parts.set(key, null); acc.nullParts++; }
   if (m) {
     const was = acc.parts.get(key);
@@ -821,6 +1048,7 @@ function foldCap(acc, step) {
   }
 }
 /* The answer for the whole document: an unreadable extent, or a part with no measured cap, is undetermined. */
+/** @param {CapAcc} acc @returns {string | null} */
 function capOf(acc) {
   if (acc.unreadable || acc.nullParts) return null;
   if (acc.weakest == null) return acc.cap;
@@ -832,10 +1060,15 @@ function capOf(acc) {
  *  measured cap — and null means UNDETERMINED, stated, never "fine".
  *
  *  A verification step is skipped deliberately and that is rule 2 holding: see
- *  the header. `gradeCeiling` is where an attestation is allowed to matter. */
+ *  the header. `gradeCeiling` is where an attestation is allowed to matter.
+ *  @param {unknown} chain
+ *  @param {unknown} [target]
+ *  @returns {string | null} */
 export function derivationCap(chain, target = null) {
-  if (checkedChain(chain)) return null;
-  const page = target && Number.isInteger(target.page) && target.page >= 0 ? target.page : null;
+  const steps = checkedChain(chain);
+  if (!Array.isArray(steps)) return null;
+  const t = readsOf(target);
+  const page = t && typeof t.page === "number" && Number.isInteger(t.page) && t.page >= 0 ? t.page : null;
   if (page == null) {
     /* THE WHOLE DOCUMENT: the weakest over the unscoped steps and the parts, and a part with NO measured cap
        makes the whole undetermined — a text layer's `null` is never resolved into an OCR pass's letter (see the
@@ -843,11 +1076,13 @@ export function derivationCap(chain, target = null) {
        nothing else measured; and CAP-10: an unmeasured head conversion, whose later steps measured only its
        output, bounds nothing — the flag is shared because the answer is the same sentence. */
     const acc = newCapAcc();
-    for (const step of chain) foldCap(acc, step);
+    for (const step of steps) foldCap(acc, step);
     return capOf(acc);
   }
-  let cap = null, unreadable = false;
-  for (const step of chain) {
+  /** @type {string | null} */
+  let cap = null;
+  let unreadable = false;
+  for (const step of steps) {
     if (STEP_KINDS[step.step].role !== "derivation") continue;
     const ext = extentOf(step);
     if (ext === "unreadable") { unreadable = true; continue; }
@@ -881,10 +1116,15 @@ export function derivationCap(chain, target = null) {
  *  this text a TRANSCRIPTION rather than something a publisher typed? True for
  *  a text layer too, and that is the point: `pdfstructure.mjs` decodes through
  *  the FILE'S OWN /ToUnicode map, so a text layer is somebody else's
- *  transcription that we have been reading as authored text. */
+ *  transcription that we have been reading as authored text.
+ *  @param {unknown} chain
+ *  @returns {boolean} */
 export function isTranscribed(chain) {
-  return !checkChain(chain) && chain.some((s) => STEP_KINDS[s.step].role === "derivation");
+  return !checkChain(chain)
+    && /** @type {Chain} `checkChain` passed it just above (R2: this module's own channel) */ (chain).some((s) => STEP_KINDS[s.step].role === "derivation");
 }
+
+/** @typedef {{tier: number | null, steps: StepName[], covers: StepExtent}} TierEvidence one tier a chain evidences (`tiersEvidenced`) */
 
 /** REC-94 — WHICH EXTRACTION TIERS DOES THIS CHAIN EVIDENCE, AND OVER WHAT?
  *
@@ -923,12 +1163,15 @@ export function isTranscribed(chain) {
  *  and the writer can say `partial` about each rather than PRESENT about the
  *  document. A malformed chain answers the empty set on `derivationCap`'s
  *  precedent, because a reader asking what a broken chain evidences should get
- *  "nothing this record can name", which is true. */
+ *  "nothing this record can name", which is true.
+ *  @param {unknown} chain
+ *  @returns {{tiers: TierEvidence[], unclassified: StepName[]}} */
 export function tiersEvidenced(chain) {
   if (checkChain(chain)) return { tiers: [], unclassified: [] };
-  const byTier = new Map();
+  const byTier = new Map(/** @type {[number | "unrecorded", TierEvidence][]} */ ([]));
+  /** @type {StepName[]} */
   const unclassified = [];
-  for (const s of chain) {
+  for (const s of /** @type {Chain} `checkChain` passed it just above (R2: this module's own channel) */ (chain)) {
     const kind = STEP_KINDS[s.step];
     /* The KEY's presence is the declaration; its VALUE is the answer. `null` is
        a declared answer and `undefined` is no answer at all, and collapsing the
@@ -940,7 +1183,7 @@ export function tiersEvidenced(chain) {
     }
     if (kind.tier === null) continue;
     const t = kind.tier === "step"
-      ? (Number.isInteger(s.tier) ? s.tier : null)
+      ? (typeof s.tier === "number" && Number.isInteger(s.tier) ? s.tier : null)
       : kind.tier;
     /* A `layer` step whose own `tier` is absent is a tier THIS RECORD DID NOT
        RECORD, and it is carried as `null` rather than dropped: the extraction
@@ -971,6 +1214,7 @@ export function tiersEvidenced(chain) {
    everything; `unreadable` absorbs a page list, because an extent this record
    cannot parse must never narrow to the part of it that happened to parse —
    `extentCovers`' default-to-not-covering rule pointed the other way. */
+/** @param {StepExtent} a @param {StepExtent} b @returns {StepExtent} */
 function unionExtent(a, b) {
   if (a === "all" || b === "all") return "all";
   if (a === "unreadable" || b === "unreadable") return "unreadable";
@@ -979,13 +1223,20 @@ function unionExtent(a, b) {
 
 /** Was a machine the last thing to touch this text? The question a projection
  *  asks to keep an OCR'd document distinguishable from a published text layer
- *  at a glance, without re-deriving the chain everywhere. */
+ *  at a glance, without re-deriving the chain everywhere.
+ *  @param {unknown} chain
+ *  @returns {StepName | null} */
 export function terminalStep(chain) {
-  return checkChain(chain) ? null : chain[chain.length - 1].step;
+  if (checkChain(chain)) return null;
+  const steps = /** @type {Chain} `checkChain` passed it just above (R2: this module's own channel) */ (chain);
+  /* A chain `checkChain` passed has a last step: the `if` restates that. */
+  const last = steps[steps.length - 1];
+  return last ? last.step : null;
 }
 
 /** The word a page read in MORE THAN ONE way answers (BOB #35 09:35Z, BOB #36 11:05Z, D-723). Not a
- *  step kind — no step is `mixed` — so it lives here beside the function that answers it. */
+ *  step kind — no step is `mixed` — so it lives here beside the function that answers it.
+ *  @type {"mixed"} */
 export const CHAIN_KIND_MIXED = "mixed";
 
 /** D-723 — HOW WAS THIS PAGE READ? `target` is `{page}` or a 0-based page number.
@@ -998,34 +1249,45 @@ export const CHAIN_KIND_MIXED = "mixed";
  *  parts came after and ends the walk. A verification step is not how the text was produced and is
  *  never the answer. UNDETERMINED (`null`), stated, for a malformed chain, a target with no page, a
  *  page no derivation step covers, or any step whose extent this module cannot read (R30's rule: it
- *  could be a part covering this page). `terminalStep` is unchanged and stays document-level. */
+ *  could be a part covering this page). `terminalStep` is unchanged and stays document-level.
+ *  @param {unknown} chain
+ *  @param {unknown} target
+ *  @returns {StepName | "mixed" | null} */
 export function chainKindFor(chain, target) {
   if (checkChain(chain)) return null;
-  const want = Number.isInteger(target) ? target : target && target.page;
-  if (!Number.isInteger(want) || want < 0) return null;
-  const derivations = chain.filter((s) => STEP_KINDS[s.step].role === "derivation");
+  /* `target && target.page`: a falsy target is not an integer either way. */
+  const t = readsOf(target);
+  const want = typeof target === "number" && Number.isInteger(target) ? target : t ? t.page : undefined;
+  if (typeof want !== "number" || !Number.isInteger(want) || want < 0) return null;
+  const derivations = /** @type {Chain} `checkChain` passed it just above (R2: this module's own channel) */ (chain)
+    .filter((s) => STEP_KINDS[s.step].role === "derivation");
   if (derivations.some((s) => extentOf(s) === "unreadable")) return null;
-  const byPart = new Map();
+  const byPart = new Map(/** @type {[string, StepName][]} */ ([]));
   for (let i = derivations.length - 1; i >= 0; i--) {
-    const ext = extentOf(derivations[i]);
+    const d = derivations[i];
+    if (!d) continue; /* every index walked holds a step: the `if` restates that */
+    const ext = extentOf(d);
     if (ext === "all") {
-      if (!byPart.size) return derivations[i].step;
+      if (!byPart.size) return d.step;
       break;
     }
-    const key = partKeyOf(derivations[i]);
-    if (ext.includes(want) && !byPart.has(key)) byPart.set(key, derivations[i].step);
+    if (ext === "unreadable") continue; /* none is: the `some` above returned */
+    const key = partKeyOf(d, ext);
+    if (ext.includes(want) && !byPart.has(key)) byPart.set(key, d.step);
   }
   if (!byPart.size) return null;
   const kinds = new Set(byPart.values());
-  return kinds.size === 1 ? [...kinds][0] : CHAIN_KIND_MIXED;
+  return kinds.size === 1 ? [...kinds][0] ?? null : CHAIN_KIND_MIXED;
 }
 
 /** A one-line human sentence for the whole chain. Composed FROM the chain, so
  *  it cannot describe a chain other than the one it was given — the drift that
- *  a hand-written summary beside a structured field always eventually has. */
+ *  a hand-written summary beside a structured field always eventually has.
+ *  @param {unknown} chain
+ *  @returns {string} */
 export function describeChain(chain) {
   if (checkChain(chain)) return word("textchain.text.text_provenance_recorded");
-  return chain.map((s) => {
+  return /** @type {Chain} `checkChain` passed it just above (R2: this module's own channel) */ (chain).map((s) => {
     const base = STEP_KINDS[s.step].label;
     /* CAP-10: a kind that declares a `format` says what it produced, beside who
        produced it — "(google-export to odt)". Every other kind's sentence is the
@@ -1058,14 +1320,17 @@ export function describeChain(chain) {
  *
  *  THE FENCE IS ON `basis`, NOT ON `value`, and that is the whole design: a
  *  self-reported 0.99 and a computed 0.99 are the same bytes. Only who
- *  produced it tells them apart, so only that is checked. */
-export function checkConfidence(confidence) {
+ *  produced it tells them apart, so only that is checked.
+ *  @param {unknown} given
+ *  @returns {Refusal | null} */
+export function checkConfidence(given) {
   /* DEC-49 REGION is-text-region-confidence */
-  if (confidence === "none") return null;
-  if (!confidence || typeof confidence !== "object")
+  if (given === "none") return null;
+  const confidence = membersOf(given);
+  if (!confidence)
     return refusal("TEXT_CONFIDENCE_SHAPE",
       localize("text-chain.textchain.a_region_confidence_is_either", "a region's confidence is either the stated string 'none' or {value, basis}; an absent confidence is not the same claim as a stated absent one"));
-  if (!Object.prototype.hasOwnProperty.call(CONFIDENCE_BASES, confidence.basis))
+  if (!hasOwnKey(CONFIDENCE_BASES, confidence.basis))
     return refusal("TEXT_CONFIDENCE_PSEUDO",
       localize("text-chain.textchain.confidence_basis_v1_is_not", "confidence basis '{v1}' is not {keys}. A number a model reported about itself is not a calibrated confidence and may not be thresholded as one — it costs nothing to produce, which is exactly what makes it worthless as evidence", { v1: String(confidence.basis == null ? "(absent)" : String(confidence.basis)), keys: String(Object.keys(CONFIDENCE_BASES).join(" or ")) }));
   if (confidence.basis === "engine"
@@ -1096,22 +1361,30 @@ export function checkConfidence(confidence) {
  *
  *  Returns { regions, floored, undetermined } — `floored` counted so a caller
  *  can state the shortfall on a reading's basis rather than implying a clean
- *  read (FW-15's partial-decode honesty rule, applied one layer up). */
+ *  read (FW-15's partial-decode honesty rule, applied one layer up).
+ *  @param {unknown} regions
+ *  @param {unknown} floor
+ *  @returns {{regions: Members[], floored: number, undetermined: number}} */
 export function applyConfidenceFloor(regions, floor) {
-  const out = [], list = Array.isArray(regions) ? regions : [];
+  /** @type {Members[]} */
+  const out = [];
+  const list = listOf(regions) || [];
   let floored = 0, undetermined = 0;
   for (const r of list) {
-    const region = r && typeof r === "object" ? r : {};
+    /** @type {Members} */
+    const region = membersOf(r) || {};
     const bad = checkConfidence(region.confidence);
     if (bad) {
       out.push(undeterminedRegion(region, bad.detail));
       floored++; undetermined++;
       continue;
     }
-    const c = region.confidence;
-    if (c !== "none" && typeof floor === "number" && c.value < floor) {
+    /* `checkConfidence` passed: the stated "none", or an object. */
+    const c = region.confidence, cm = c === "none" ? null : membersOf(c);
+    if (cm && typeof floor === "number"
+        && /** @type {number} compared as `<` compares any value: a `"none"` basis carries any `value` (R2: this module's own channel) */ (cm.value) < floor) {
       out.push(undeterminedRegion(region,
-        word("textchain.undetermined_region.region_decoded_against", { value: String(c.value), floor: String(floor) })));
+        word("textchain.undetermined_region.region_decoded_against", { value: String(cm.value), floor: String(floor) })));
       floored++; undetermined++;
       continue;
     }
@@ -1124,9 +1397,10 @@ export function applyConfidenceFloor(regions, floor) {
    KEPT, and keeping it is the useful half: a reader or an attester can still
    be pointed at the exact pixels nobody could read, which is what makes an
    undetermined region actionable rather than merely absent. */
+/** @param {Members} region @param {string} why @returns {Members} */
 function undeterminedRegion(region, why) {
   const { text, confidence, ...rest } = region;
-  return { ...rest, text: null, undetermined: true, why, confidence: "none" };
+  return copyWith(rest, { text: null, undetermined: true, why, confidence: "none" });
 }
 
 /* ------------------------------------------------------------------ *
@@ -1139,19 +1413,21 @@ function undeterminedRegion(region, why) {
  *  IMPORTED SHAPE, NOT A NEW ONE. I2 already carries `source` for exactly this
  *  — an element reference into a page — and D-164's lesson is that solving one
  *  problem twice produces two answers that disagree. So this validates I2's
- *  shape rather than defining a rival. */
-export function checkAnchor(source) {
+ *  shape rather than defining a rival.
+ *  @param {unknown} given
+ *  @returns {Refusal | null} */
+export function checkAnchor(given) {
   /* DEC-49 REGION is-text-anchor */
-  if (!source || typeof source !== "object")
+  const source = membersOf(given);
+  if (!source)
     return refusal("TEXT_ANCHOR_MISSING",
       localize("text-chain.textchain.a_machine_reading_carries_its_anchor", "text produced by a machine carries the image region a reader can check it against; without one, nothing in the record can be verified against the pixels it came from"));
   if (source.kind !== "pdf-page")
     return refusal("TEXT_ANCHOR_MISSING",
       localize("text-chain.textchain.the_anchor_names_kind_string", "the anchor names kind '{String}'; a transcription's anchor is a pdf-page reference (I2 IC-1), because that is the arm carrying page and rect", { String: String(String(source.kind)) }));
-  if (!Number.isInteger(source.page) || source.page < 0)
+  if (typeof source.page !== "number" || !Number.isInteger(source.page) || source.page < 0)
     return refusal("TEXT_ANCHOR_MISSING", localize("text-chain.textchain.the_anchor_names_no_page", "the anchor names no page (0-based integer required)"));
-  if (!Array.isArray(source.rect) || source.rect.length !== 4
-      || !source.rect.every((n) => typeof n === "number" && Number.isFinite(n)))
+  if (!rectOf(source.rect))
     return refusal("TEXT_ANCHOR_MISSING",
       localize("text-chain.textchain.the_anchor_names_no_rect", "the anchor names no rect; a page alone is not a region a reader can be pointed at"));
   /* END DEC-49 REGION is-text-anchor */
@@ -1176,9 +1452,12 @@ export function checkAnchor(source) {
  *  (b) IT IS SCOPED TO WHAT WAS ACTUALLY CHECKED. An extent is required and
  *      must be one this module can evaluate. An attestation with no extent
  *      would be read as covering the document — the generous direction, which
- *      this project treats as the worse one. */
+ *      this project treats as the worse one.
+ *  @param {unknown} att
+ *  @returns {Refusal | null} */
 export function checkAttestation(att) {
-  const a = att && typeof att === "object" ? att : {};
+  /** @type {Members} */
+  const a = membersOf(att) || {};
   /* DEC-49 REGION is-text-attestation
      (a) FIRST. Who is asking is judged before what they asked for, so a
      machine credential is refused for BEING a machine rather than for the
@@ -1191,11 +1470,11 @@ export function checkAttestation(att) {
       localize("text-chain.textchain.an_attestation_names_no_member", "an attestation names no member. Nobody said this, and unattributed is not the same as attested"));
   if (!(typeof a.at === "string" && a.at.trim()))
     return refusal("TEXT_ATTEST_EXTENT", localize("text-chain.textchain.an_attestation_carries_the_date", "an attestation carries the date it was made"));
-  const e = a.extent;
-  if (!e || typeof e !== "object" || !Object.prototype.hasOwnProperty.call(EXTENT_KINDS, e.kind))
+  const e = membersOf(a.extent);
+  if (!e || !hasOwnKey(EXTENT_KINDS, e.kind))
     return refusal("TEXT_ATTEST_EXTENT",
       localize("text-chain.textchain.an_attestation_is_scoped_to", "an attestation is scoped to what was actually checked — one of {keys}. An unscoped attestation would be read as covering the whole document, which is the generous reading of a claim nobody made", { keys: String(Object.keys(EXTENT_KINDS).join(", ")) }));
-  if (e.kind === "page" && !(Number.isInteger(e.page) && e.page >= 0))
+  if (e.kind === "page" && !(typeof e.page === "number" && Number.isInteger(e.page) && e.page >= 0))
     return refusal("TEXT_ATTEST_EXTENT", localize("text-chain.textchain.a_page_extent_names_which_page", "a page extent names which page (0-based)"));
   if (e.kind === "region") {
     const bad = checkAnchor(e.source);
@@ -1212,26 +1491,32 @@ export function checkAttestation(att) {
  *  it", and every unreadable, unparseable or unrecognised case answers FALSE —
  *  because the failure that matters is an extent nobody could evaluate quietly
  *  reading as "all of it", which is how a member's careful check of one
- *  paragraph would come to underwrite a whole scanned budget book. */
-export function extentCovers(extent, target) {
-  if (!extent || typeof extent !== "object") return false;
-  if (!target || typeof target !== "object") return false;
-  if (!Object.prototype.hasOwnProperty.call(EXTENT_KINDS, extent.kind)) return false;
+ *  paragraph would come to underwrite a whole scanned budget book.
+ *  @param {unknown} given
+ *  @param {unknown} at
+ *  @returns {boolean} */
+export function extentCovers(given, at) {
+  const extent = membersOf(given);
+  if (!extent) return false;
+  const target = membersOf(at);
+  if (!target) return false;
+  if (!hasOwnKey(EXTENT_KINDS, extent.kind)) return false;
   if (extent.kind === "document") return true;
-  if (!Number.isInteger(target.page) || target.page < 0) return false;
+  if (typeof target.page !== "number" || !Number.isInteger(target.page) || target.page < 0) return false;
   if (extent.kind === "page") return extent.page === target.page;
   /* region: the target must sit INSIDE the attested rect, on the same page.
      A target with no rect at all is not covered — "somewhere on that page" is
      not what the member checked. */
-  const src = extent.source;
+  const src = readsOf(extent.source);
   if (!src || src.page !== target.page) return false;
-  if (!Array.isArray(target.rect) || target.rect.length !== 4) return false;
+  const rect = listOf(target.rect);
+  if (!rect || rect.length !== 4) return false;
   /* D-670: A RECT IS FOUR NUMBERS IN A SPACE. An OCR anchor is in the pixels of the frame that was
      read (`space: "image-px"`) and a leg's rect in PDF user space; across two spaces "inside" is a
      numeric accident, so the answer is the default one — no. */
   if (!sameSpace(src, target)) return false;
   const [ax0, ay0, ax1, ay1] = normRect(src.rect);
-  const [bx0, by0, bx1, by1] = normRect(target.rect);
+  const [bx0, by0, bx1, by1] = normRect(rect);
   return bx0 >= ax0 && by0 >= ay0 && bx1 <= ax1 && by1 <= ay1;
 }
 
@@ -1240,37 +1525,53 @@ export function extentCovers(extent, target) {
    inside it. Normalising is not tidiness: an inverted attested rect would have
    made a member's real attestation cover nothing, which fails SAFE but fails
    silently, and a member would have had no way to tell. */
+/** @param {unknown} r @returns {[number, number, number, number]} */
 function normRect(r) {
-  const [x0, y0, x1, y1] = r;
+  /* Read as destructuring reads it, and each corner converted as `Math.min`/`Math.max` convert it. */
+  const [x0, y0, x1, y1] = /** @type {Rect} a rect, unchecked where `extentCovers` reads an attested one (R2: this module's own channel) */ (r);
   return [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)];
 }
 
 /** D-670 — the coordinate space a rect is stated in, and the one every rect written before D-670 was:
- *  PDF default user space (IC-203). `content`'s extent grammar addresses only this space. */
+ *  PDF default user space (IC-203). `content`'s extent grammar addresses only this space.
+ *  @type {"user"} */
 export const RECT_USER_SPACE = "user";
 
 /** The space of the rect on `holder` (`.space`): absent or `null` reads as `RECT_USER_SPACE`, a
  *  non-empty string is that space, and anything else is `null` — a space nobody can read, which is
- *  comparable to nothing, never read as user space. */
+ *  comparable to nothing, never read as user space.
+ *  @param {unknown} holder
+ *  @returns {string | null} */
 export function rectSpace(holder) {
-  const v = holder && typeof holder === "object" ? holder.space : undefined;
+  const h = membersOf(holder);
+  const v = h ? h.space : undefined;
   if (v === undefined || v === null) return RECT_USER_SPACE;
   return typeof v === "string" && v.trim() ? v : null;
 }
+/** @param {unknown} a @param {unknown} b @returns {boolean} */
 const sameSpace = (a, b) => { const x = rectSpace(a); return x !== null && x === rectSpace(b); };
+
+/** @typedef {{ceiling: string | null, determinant: "attestation" | "derivation", by: string[], why: string}} GradeCeiling what a leg may claim on the transcription axis (`gradeCeiling`) */
 
 /** What a leg citing `target` may claim on the TRANSCRIPTION axis.
  *
  *  The second half of "verification supersedes it as grade determinant, never
  *  as record": an attestation covering the target supersedes the derivation
  *  cap; nothing else does. The chain is unchanged either way — this function
- *  reads, and writes nothing. */
+ *  reads, and writes nothing.
+ *  @param {unknown} chain
+ *  @param {unknown} target
+ *  @param {unknown} [attestations]
+ *  @returns {GradeCeiling} */
 export function gradeCeiling(chain, target, attestations = []) {
-  const covering = (Array.isArray(attestations) ? attestations : [])
-    .filter((a) => !checkAttestation(a) && extentCovers(a.extent, target));
+  /* An attestation `checkAttestation` passed is an object whose `member` is a non-empty string. */
+  const covering = (listOf(attestations) || []).flatMap((a) => {
+    const m = membersOf(a);
+    return !checkAttestation(a) && m && extentCovers(m.extent, target) ? [m] : [];
+  });
   if (covering.length) {
     return { ceiling: EARNED_CAPTURE_CEILING, determinant: "attestation",
-             by: covering.map((a) => a.member),
+             by: covering.map((a) => (typeof a.member === "string" ? a.member : "")),
              why: word("textchain.why.member_checked_text") };
   }
   /* D-252: the cap is asked ABOUT THE TARGET, not about the document. On an
@@ -1280,9 +1581,10 @@ export function gradeCeiling(chain, target, attestations = []) {
      (undetermined) — and answering either one with the document's cap would
      hand one of them a ceiling nobody measured for it. */
   const cap = derivationCap(chain, target);
+  const t = readsOf(target);
   return { ceiling: cap, determinant: "derivation", by: [],
            why: cap == null
-             ? word("textchain.why.step_text_provenance", { page: String(target && Number.isInteger(target.page) ? ` for page ${target.page + 1}` : "") })
+             ? word("textchain.why.step_text_provenance", { page: String(t && typeof t.page === "number" && Number.isInteger(t.page) ? ` for page ${t.page + 1}` : "") })
              : word("textchain.why.bounded_weakest_step", { chain: String(describeChain(chain)) }) };
 }
 
@@ -1298,7 +1600,10 @@ export function gradeCeiling(chain, target, attestations = []) {
  *  `EARNED_CAPTURE_CEILING`. OCR NEVER RAISES A CAPTURE GRADE: there is no
  *  argument shape here that returns something stronger than the byte
  *  provenance it was handed, which is checked by the suite rather than left to
- *  reading. */
+ *  reading.
+ *  @param {unknown} chain
+ *  @param {string | null} [byteGrade]
+ *  @returns {string | null} */
 export function captureBound(chain, byteGrade = EARNED_CAPTURE_CEILING) {
   if (!isTranscribed(chain)) return byteGrade;
   const cap = derivationCap(chain);
@@ -1323,15 +1628,29 @@ export function captureBound(chain, byteGrade = EARNED_CAPTURE_CEILING) {
  *  plane's old `schema.mjs` (deleted in T19) stated about a nullable extent
  *  column with no writer, one level
  *  up at the vocabulary instead of at the column. When CONTENT-HTML produces
- *  it, the arm is added HERE and nowhere else. */
+ *  it, the arm is added HERE and nowhere else.
+ *  @type {{"pdf-page": number, "sheet-cell": number, "slide-shape": number, "doc-para": number}} */
 export const READING_POSITION_KINDS = { "pdf-page": 1, "sheet-cell": 1, "slide-shape": 1, "doc-para": 1 };
 
 /** The arm named in IC-1 that deliberately has no producer, kept as a constant
- *  so a refusal can NAME it rather than lumping it in with a typo. */
+ *  so a refusal can NAME it rather than lumping it in with a typo.
+ *  @type {"dom"} */
 export const READING_POSITION_UNPRODUCED = "dom";
 
+/** @typedef {"pdf-page" | "sheet-cell" | "slide-shape" | "doc-para"} ReadingKind a key of `READING_POSITION_KINDS` */
+/** @typedef {{kind: "pdf-page", ref: string, page: number, rect: number[] | null}} PdfPagePosition a page, and a rect in user space or none */
+/** @typedef {{kind: "pdf-page", ref: string, page: number, rect: number[], space: string}} PdfPageSpacedPosition a page, and a rect in another space */
+/** @typedef {{kind: "doc-para", ref: string, para: number, run: number | null}} DocParaPosition */
+/** @typedef {{kind: "sheet-cell", ref: string, sheet: string, cell: string}} SheetCellPosition */
+/** @typedef {{kind: "slide-shape", ref: string, slide: number, shape: number}} SlideShapePosition */
+/** @typedef {PdfPagePosition | PdfPageSpacedPosition | DocParaPosition | SheetCellPosition | SlideShapePosition} ReadingPosition a reading position in IC-1's canonical shape (`readingSource`) */
+
+/** @param {unknown} s @returns {boolean} */
 const isNonEmptyString = (s) => typeof s === "string" && s.trim().length > 0;
-const isIndex = (n) => Number.isInteger(n) && n >= 0;
+/** @param {unknown} n @returns {boolean} */
+const isIndex = (n) => typeof n === "number" && Number.isInteger(n) && n >= 0;
+/** @param {string} k @returns {k is ReadingKind} */
+const isReadingKind = (k) => Object.prototype.hasOwnProperty.call(READING_POSITION_KINDS, k);
 
 /** Normalise a reader's `source` to the canonical IC-1 shape, or null.
  *
@@ -1352,16 +1671,19 @@ const isIndex = (n) => Number.isInteger(n) && n >= 0;
  *  canonical: two readings of the same place produce byte-identical `pos`
  *  columns and compare equal without a parse. Spreading the caller's object
  *  would make the serialisation depend on the order the reader happened to
- *  write its literal in. */
-export function readingSource(source) {
-  if (!source || typeof source !== "object" || Array.isArray(source)) return null;
+ *  write its literal in.
+ *  @param {unknown} given
+ *  @returns {ReadingPosition | null} */
+export function readingSource(given) {
+  const source = Array.isArray(given) ? null : membersOf(given);
+  if (!source) return null;
   const kind = source.kind;
-  if (!isNonEmptyString(kind)) return null;
-  if (!Object.prototype.hasOwnProperty.call(READING_POSITION_KINDS, kind)) return null;
+  if (typeof kind !== "string" || !isNonEmptyString(kind)) return null;
+  if (!isReadingKind(kind)) return null;
   if (!isNonEmptyString(source.ref)) return null;
   const ref = String(source.ref).slice(0, 200);
   if (kind === "pdf-page") {
-    if (!isIndex(source.page)) return null;
+    if (typeof source.page !== "number" || !isIndex(source.page)) return null;
     /* rect is OPTIONAL and normally absent: Tier-1 and Tier-2 text is a flat
        per-page string with no geometry, so the page is the honest maximum a
        reading can carry. A malformed rect drops to null rather than refusing
@@ -1372,29 +1694,31 @@ export function readingSource(source) {
        and an explicit `space: "user"` is the unstated spelling. A space nobody can read drops the
        rect, as a malformed rect does: the page is still true, the rect is not placeable. */
     const space = rectSpace(source);
-    const rect = space !== null && Array.isArray(source.rect) && source.rect.length === 4
-      && source.rect.every((n) => typeof n === "number" && Number.isFinite(n))
-      ? source.rect.map(Number) : null;
-    return rect && space !== RECT_USER_SPACE
+    const valid = space !== null ? rectOf(source.rect) : null;
+    const rect = valid ? valid.map(Number) : null;
+    return rect && space !== null && space !== RECT_USER_SPACE
       ? { kind, ref, page: source.page, rect, space: space.slice(0, 40) }
       : { kind, ref, page: source.page, rect };
   }
   if (kind === "doc-para") {
-    if (!isIndex(source.para)) return null;
-    return { kind, ref, para: source.para, run: isIndex(source.run) ? source.run : null };
+    if (typeof source.para !== "number" || !isIndex(source.para)) return null;
+    return { kind, ref, para: source.para, run: typeof source.run === "number" && isIndex(source.run) ? source.run : null };
   }
   if (kind === "sheet-cell") {
     if (!isNonEmptyString(source.sheet) || !isNonEmptyString(source.cell)) return null;
     return { kind, ref, sheet: String(source.sheet).slice(0, 200), cell: String(source.cell).slice(0, 64) };
   }
   /* slide-shape */
-  if (!isIndex(source.slide) || !isIndex(source.shape)) return null;
+  if (typeof source.slide !== "number" || !isIndex(source.slide)
+      || typeof source.shape !== "number" || !isIndex(source.shape)) return null;
   return { kind, ref, slide: source.slide, shape: source.shape };
 }
 
 /** The canonical JSON for a reading position's per-arm fields — everything but
  *  kind and ref, which the projection stores in their own columns. Null in,
- *  null out. */
+ *  null out.
+ *  @param {unknown} source
+ *  @returns {string | null} */
 export function readingSourceJson(source) {
   const s = readingSource(source);
   if (!s) return null;
@@ -1410,19 +1734,27 @@ export function readingSourceJson(source) {
  *  already written (`pos_kind || ':' || pos`) and the two cannot disagree. The human form
  *  (`pos_ref`) is NOT part of it: two reads of one place are one place however it is
  *  spelled. Every unplaced read of a reference is ONE occurrence — the record cannot tell
- *  two reads it cannot place apart, and claiming it could would be inventing a distinction. */
+ *  two reads it cannot place apart, and claiming it could would be inventing a distinction.
+ *  @param {unknown} source
+ *  @returns {string} */
 export function readingOccurrenceKey(source) {
   const s = readingSource(source);
   return s ? `${s.kind}:${readingSourceJson(s)}` : "";
 }
 
 /** Rebuild a reading position from the three projected columns. The inverse of
- *  the writer, kept beside it so the two cannot drift. */
+ *  the writer, kept beside it so the two cannot drift.
+ *  @param {unknown} posKind
+ *  @param {unknown} pos
+ *  @param {unknown} posRef
+ *  @returns {ReadingPosition | null} */
 export function readingSourceFromColumns(posKind, pos, posRef) {
   if (!isNonEmptyString(posKind) || !isNonEmptyString(posRef) || typeof pos !== "string") return null;
-  let fields;
-  try { fields = JSON.parse(pos); } catch { return null; }
-  if (!fields || typeof fields !== "object") return null;
+  /** @type {unknown} */
+  let parsed;
+  try { parsed = JSON.parse(pos); } catch { return null; }
+  const fields = membersOf(parsed);
+  if (!fields) return null;
   return readingSource({ kind: posKind, ref: posRef, ...fields });
 }
 
@@ -1449,7 +1781,11 @@ export function readingSourceFromColumns(posKind, pos, posRef) {
  *  reading (rect null, which is every reading a text tier produces today) is
  *  NOT inside a region-grained extent: "somewhere on that page" is not "inside
  *  that rectangle", and answering true would let a member's careful citation of
- *  one paragraph earn from a reference read anywhere on the sheet. */
+ *  one paragraph earn from a reference read anywhere on the sheet.
+ *  @param {unknown} position
+ *  @param {unknown} extentKind
+ *  @param {unknown} extent
+ *  @returns {boolean} */
 export function readingPositionInExtent(position, extentKind, extent) {
   const p = readingSource(position);
   if (!p) return false;
@@ -1460,24 +1796,25 @@ export function readingPositionInExtent(position, extentKind, extent) {
      different kind: a range is a set of cells. Same sheet, and the cell within the range's bounds,
      both parsed; anything unparseable is the honest no. */
   if (extentKind === "sheet-range") {
-    const e = extent && typeof extent === "object" && !Array.isArray(extent) ? extent : null;
+    const e = Array.isArray(extent) ? null : membersOf(extent);
     if (p.kind !== "sheet-cell" || !e || !isNonEmptyString(e.sheet) || e.sheet !== p.sheet) return false;
     const cell = a1Cell(p.cell), box = a1Range(e.range);
     return !!(cell && box && cell.col >= box.c0 && cell.col <= box.c1 && cell.row >= box.r0 && cell.row <= box.r1);
   }
   if (extentKind !== p.kind) return false;
-  const e = extent && typeof extent === "object" && !Array.isArray(extent) ? extent : null;
+  const e = Array.isArray(extent) ? null : membersOf(extent);
   if (!e) return false;
   if (p.kind === "pdf-page") {
     if (!isIndex(e.page) || e.page !== p.page) return false;
     /* No rect on the extent: the whole page is the extent and the page matched. */
-    if (!Array.isArray(e.rect) || e.rect.length !== 4) return true;
+    const er = listOf(e.rect);
+    if (!er || er.length !== 4) return true;
     /* A rect on the extent and none on the reading: NOT established to be
        inside it. The honest no. */
     if (!Array.isArray(p.rect) || p.rect.length !== 4) return false;
     /* D-670: two rects in two spaces are not comparable — `extentCovers`' rule. */
     if (!sameSpace(p, e)) return false;
-    const [ax0, ay0, ax1, ay1] = normRect(e.rect);
+    const [ax0, ay0, ax1, ay1] = normRect(er);
     const [bx0, by0, bx1, by1] = normRect(p.rect);
     return bx0 >= ax0 && by0 >= ay0 && bx1 <= ax1 && by1 <= ay1;
   }
@@ -1499,14 +1836,20 @@ export function readingPositionInExtent(position, extentKind, extent) {
 /* A1 notation, read strictly: `B3` or `$B$3` as a cell; `A1:D20`, a single cell, a whole-column
    span `A:C` or a whole-row span `2:5` as a range (either corner order). Columns and rows are
    1-based. Anything else answers null, never a guess. */
+/** @typedef {{col: number, row: number}} CellAt a cell's 1-based column and row */
+/** @typedef {{c0: number, c1: number, r0: number, r1: number}} CellBox a range's 1-based bounds, each pair ordered */
+/** @param {string} letters @returns {number} */
 const A1_COL = (letters) => [...letters.toUpperCase()].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
 /* One cell is the extent algebra's cell (R93, R94), read after a trim. */
+/** @param {unknown} s @returns {CellAt | null} */
 function a1Cell(s) {
   return typeof s === "string" && CONTENT_EXTENT_A1_RE.test(s.trim()) ? a1ToRowCol(s.trim()) : null;
 }
+/** @param {unknown} s @returns {CellBox | null} */
 function a1Range(s) {
   if (typeof s !== "string" || !s.trim()) return null;
-  const [a, b, extra] = s.trim().split(":");
+  /* `split` answers at least one string: the default restates that. */
+  const [a = "", b, extra] = s.trim().split(":");
   if (extra !== undefined) return null;
   const end = b === undefined ? a : b;
   const ca = a1Cell(a), cb = a1Cell(end);
@@ -1515,7 +1858,8 @@ function a1Range(s) {
   if (b === undefined) return null;
   const col = /^\$?([A-Za-z]{1,3})$/, row = /^\$?([1-9][0-9]{0,6})$/;
   const [xa, xb] = [col.exec(a), col.exec(b)];
-  if (xa && xb) { const [p, q] = [A1_COL(xa[1]), A1_COL(xb[1])];
+  /* A match holds its one group: the defaults restate that. */
+  if (xa && xb) { const [p, q] = [A1_COL(xa[1] ?? ""), A1_COL(xb[1] ?? "")];
     return { c0: Math.min(p, q), c1: Math.max(p, q), r0: 1, r1: Infinity }; }
   const [ya, yb] = [row.exec(a), row.exec(b)];
   if (ya && yb) { const [p, q] = [Number(ya[1]), Number(yb[1])];
@@ -1539,11 +1883,20 @@ function a1Range(s) {
  * thing about this grammar: `para`, `shape`, `table` and `page` are 0-based, `slide` is 1-based, and a cell
  * is A1 notation in which both halves are 1-based. */
 
+/** @typedef {{landed: boolean, human: string}} ContentExtentKind one entry of `CONTENT_EXTENT_KINDS` */
+/**
+ * @typedef {{document: ContentExtentKind, "pdf-page": ContentExtentKind, "sheet-cell": ContentExtentKind,
+ *   "slide-shape": ContentExtentKind, "doc-para": ContentExtentKind, "sheet-range": ContentExtentKind,
+ *   "doc-table": ContentExtentKind, image: ContentExtentKind}} ContentExtentKinds the kinds a content row may be addressed in, by name
+ */
+/** @typedef {"document" | "pdf-page" | "sheet-cell" | "slide-shape" | "doc-para" | "sheet-range" | "doc-table" | "image"} ContentExtentName a key of `CONTENT_EXTENT_KINDS` */
+
 /** The kinds a content row may be addressed in (R92). `landed` is what this plane can evaluate today; the
  *  column is kept with every arm true because `dom` joins the day a producer emits one, unlanded for one
  *  item's width. `image` is a REFERENCE rather than an arm of IC-1's text union, and is here because a row's
  *  `extent_kind` is the one vocabulary a row is addressed in; what sets it apart is `cited_as`
- *  (`contentCitedAs`). */
+ *  (`contentCitedAs`).
+ *  @type {ContentExtentKinds} */
 export const CONTENT_EXTENT_KINDS = {
   document:      { landed: true,  human: word("content.why.whole_document") },
   "pdf-page":    { landed: true,  human: "a page of a PDF" },
@@ -1557,33 +1910,41 @@ export const CONTENT_EXTENT_KINDS = {
 
 /** A CELL IN A1 NOTATION (R93), as the container emits it and as a member may paste it. `$` markers and
  *  either case are admitted and normalised away by `canonicalExtent`: `B14`, `$B$14` and `b14` are one cell.
- *  Three letters and seven digits is a SHAPE bound, not one spreadsheet's ceiling. */
+ *  Three letters and seven digits is a SHAPE bound, not one spreadsheet's ceiling.
+ *  @type {RegExp} */
 export const CONTENT_EXTENT_A1_RE = /^\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6}$/;
 
-/** A RANGE IN A1:A1 NOTATION, or one cell standing for a one-cell range (R93). */
+/** A RANGE IN A1:A1 NOTATION, or one cell standing for a one-cell range (R93).
+ *  @type {RegExp} */
 export const CONTENT_EXTENT_RANGE_RE =
   /^\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6}(:\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6})?$/;
 
 /* `String(x == null ? "" : x)`, made total (R83): a value with no string form (an object with no prototype, a
    throwing `toString`) reads as "", which no pattern here matches. */
+/** @param {unknown} x @returns {string} */
 function asString(x) {
   if (x == null) return "";
   try { return String(x); } catch { return ""; }
 }
 
 /** A1 -> `{ col, row }`, both 1-BASED (R94). The column is bijective base 26 (A..Z, AA..AZ, ...), with no
- *  zero digit: getting that wrong puts AA at 26 and refuses the last column of every wide sheet. */
+ *  zero digit: getting that wrong puts AA at 26 and refuses the last column of every wide sheet.
+ *  @param {unknown} cell
+ *  @returns {CellAt | null} */
 export function a1ToRowCol(cell) {
   const t = asString(cell).replace(/\$/g, "").toUpperCase();
   const m = /^([A-Z]{1,3})([1-9][0-9]{0,6})$/.exec(t);
   if (!m) return null;
   let col = 0;
-  for (const ch of m[1]) col = col * 26 + (ch.charCodeAt(0) - 64);
-  return { col, row: parseInt(m[2], 10) };
+  /* A match holds both its groups: the defaults restate that. */
+  for (const ch of m[1] ?? "") col = col * 26 + (ch.charCodeAt(0) - 64);
+  return { col, row: parseInt(m[2] ?? "", 10) };
 }
 
 /** A range's two corners, ORDERED (top-left first), 1-based, or null (R95). A range spelled bottom-right
- *  first names the same cells, so it is reordered rather than refused — `normRect`'s rule, in a grid. */
+ *  first names the same cells, so it is reordered rather than refused — `normRect`'s rule, in a grid.
+ *  @param {unknown} range
+ *  @returns {CellBox | null} */
 export function rangeCorners(range) {
   const t = asString(range).trim();
   if (!CONTENT_EXTENT_RANGE_RE.test(t)) return null;
@@ -1595,6 +1956,7 @@ export function rangeCorners(range) {
 }
 
 /* 1-based column number -> A1 letters (bijective base 26: 27 -> AA). */
+/** @param {number} n @returns {string} */
 function a1Letters(n) {
   let out = "";
   for (let c = n; c > 0; c = Math.floor((c - 1) / 26)) out = String.fromCharCode(65 + ((c - 1) % 26)) + out;
@@ -1602,7 +1964,9 @@ function a1Letters(n) {
 }
 
 /** The canonical spelling of a range (R95): ordered corners, no `$`, upper case, and ALWAYS two corners —
- *  `B3` and `B3:B3` are one range. */
+ *  `B3` and `B3:B3` are one range.
+ *  @param {unknown} range
+ *  @returns {string | null} */
 export function canonicalRange(range) {
   const k = rangeCorners(range);
   if (!k) return null;
@@ -1612,24 +1976,33 @@ export function canonicalRange(range) {
 /** `cited_as`, THE FIELD THAT KEEPS TWO NULLS APART (R96; EXTRACTION-BREADTH §3.1). An image cited AS ITSELF
  *  is bytes, with no chain and no derivation cap, and that null is a fact about what is cited, not an
  *  undetermined transcription. The default is the kind's own meaning (`bytes` for an image, `text` for every
- *  other kind); anything stated is returned unchanged, for content's checker to refuse by name. */
+ *  other kind); anything stated is returned unchanged, for content's checker to refuse by name.
+ *  @param {unknown} extent
+ *  @returns {{}} "bytes" or "text", or the stated `cited_as` unchanged: never null or undefined */
 export function contentCitedAs(extent) {
-  const e = extent && typeof extent === "object" ? extent : {};
+  /** @type {Members} */
+  const e = membersOf(extent) || {};
   const v = e.cited_as;
   if (v === undefined || v === null || v === "") return e.kind === "image" ? "bytes" : "text";
   return v;
 }
 
-const isFourFinite = (r) => Array.isArray(r) && r.length === 4
-  && r.every((n) => typeof n === "number" && Number.isFinite(n));
+/** @param {Rect} r @returns {number[]} */
 const minMaxRect = (r) => [Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.max(r[0], r[2]), Math.max(r[1], r[3])];
+/* An array of four finite numbers, min/max-normalised; else null. */
+/** @param {unknown} r @returns {number[] | null} */
+const fourFiniteMinMax = (r) => { const four = rectOf(r); return four ? minMaxRect(four) : null; };
+/** @param {unknown} s @returns {string | null} */
 const trimmedOrNull = (s) => (typeof s === "string" && s.trim() ? s.trim() : null);
+/** @param {unknown} c @returns {string | null} */
 const canonicalCell = (c) => (typeof c === "string" && CONTENT_EXTENT_A1_RE.test(c.trim())
   ? c.trim().replace(/\$/g, "").toUpperCase() : null);
-const intOrNull = (n) => (Number.isInteger(n) ? n : null);
+/** @param {unknown} n @returns {number | null} */
+const intOrNull = (n) => (typeof n === "number" && Number.isInteger(n) ? n : null);
 /* A chunk's own address (R97, K4913): `run` joins a unit's address only when it is an integer, so an extent with none
    keeps the bytes it always had and every content id already minted stays. */
-const runOf = (e) => (Number.isInteger(e.run) ? { run: e.run } : {});
+/** @param {Members} e @returns {{run: number} | {}} */
+const runOf = (e) => (typeof e.run === "number" && Number.isInteger(e.run) ? { run: e.run } : {});
 
 /** The CANONICAL form of an extent — the bytes the content address is taken over (R97). Two members who mean
  *  the same passage must produce the same string, or dedup-by-construction is a claim rather than a
@@ -1637,12 +2010,15 @@ const runOf = (e) => (Number.isInteger(e.run) ? { run: e.run } : {});
  *  is A1-normalised, a range is reordered and given both corners, and the human `ref` is NOT part of it.
  *  The sheet NAME is kept as the container spelled it: this module has no warrant to decide two of a
  *  workbook's names are one. `cited_as` is in the IMAGE's address only, so every older arm's address is
- *  unchanged. An extent nobody can evaluate still gets a form (the function is total); nothing mints one. */
+ *  unchanged. An extent nobody can evaluate still gets a form (the function is total); nothing mints one.
+ *  @param {unknown} extent
+ *  @returns {string | undefined} */
 export function canonicalExtent(extent) {
-  const e = extent && typeof extent === "object" ? extent : {};
+  /** @type {Members} */
+  const e = membersOf(extent) || {};
   if (e.kind === "document") return canonicalJson({ kind: "document" });
   if (e.kind === "pdf-page")
-    return canonicalJson({ kind: "pdf-page", page: intOrNull(e.page), rect: isFourFinite(e.rect) ? minMaxRect(e.rect) : null, ...runOf(e) });
+    return canonicalJson({ kind: "pdf-page", page: intOrNull(e.page), rect: fourFiniteMinMax(e.rect), ...runOf(e) });
   if (e.kind === "sheet-cell")
     return canonicalJson({ kind: "sheet-cell", sheet: trimmedOrNull(e.sheet), cell: canonicalCell(e.cell) });
   if (e.kind === "slide-shape")
@@ -1657,7 +2033,7 @@ export function canonicalExtent(extent) {
   if (e.kind === "image")
     return canonicalJson({ kind: "image", cited_as: contentCitedAs(e),
       part: typeof e.part === "string" ? e.part.trim().toLowerCase() : null,
-      page: intOrNull(e.page), rect: isFourFinite(e.rect) ? minMaxRect(e.rect) : null });
+      page: intOrNull(e.page), rect: fourFiniteMinMax(e.rect) });
   /* A non-body part of a document (a footnote, a header, a comment; `reading-pipeline` R47): the package part and the
      element reference are its address, so every part has its own. */
   if (e.kind === "doc-part")
@@ -1669,9 +2045,12 @@ export function canonicalExtent(extent) {
  *  it cannot describe another one (`describeChain`'s rule). The derived form is the producer's own `ref`
  *  for the same address (`Sheet1!B14`, `¶12`, `slide 7`); pages, paragraphs and tables are shown 1-based.
  *  `run` and `shape` are in the address and not in the sentence: two rows citing two shapes of one slide
- *  describe alike and address apart — under-describing, never over-claiming. */
+ *  describe alike and address apart — under-describing, never over-claiming.
+ *  @param {unknown} extent
+ *  @returns {string} */
 export function describeExtent(extent) {
-  const e = extent && typeof extent === "object" ? extent : {};
+  /** @type {Members} */
+  const e = membersOf(extent) || {};
   /* A part's `ref` is its element reference, an address field and no authored sentence (R97), so it is read before the
      authored-`ref` rule. */
   if (e.kind === "doc-part") {
@@ -1681,36 +2060,42 @@ export function describeExtent(extent) {
   if (typeof e.ref === "string" && e.ref.trim()) return e.ref.trim();
   if (e.kind === "document") return word("content.why.whole_document");
   if (e.kind === "pdf-page") {
-    if (!Number.isInteger(e.page)) return word("textchain.text.page_document");
-    return Array.isArray(e.rect) && e.rect.length === 4 ? word("textchain.text.page_region", { page: String(e.page + 1) }) : `page ${e.page + 1}`;
+    if (typeof e.page !== "number" || !Number.isInteger(e.page)) return word("textchain.text.page_document");
+    const rect = listOf(e.rect);
+    return rect && rect.length === 4 ? word("textchain.text.page_region", { page: String(e.page + 1) }) : `page ${e.page + 1}`;
   }
   if (e.kind === "sheet-cell") {
     const sheet = trimmedOrNull(e.sheet), cell = trimmedOrNull(e.cell);
     return sheet && cell ? `${sheet}!${cell}` : word("textchain.text.cell_spreadsheet");
   }
   if (e.kind === "doc-para")
-    return Number.isInteger(e.para) ? `¶${e.para + 1}` : word("textchain.text.paragraph_document");
+    return typeof e.para === "number" && Number.isInteger(e.para) ? `¶${e.para + 1}` : word("textchain.text.paragraph_document");
   if (e.kind === "slide-shape")
-    return Number.isInteger(e.slide) ? `slide ${e.slide}` : word("textchain.text.shape_deck");
+    return typeof e.slide === "number" && Number.isInteger(e.slide) ? `slide ${e.slide}` : word("textchain.text.shape_deck");
   if (e.kind === "sheet-range") {
     const sheet = trimmedOrNull(e.sheet);
     const range = typeof e.range === "string" ? canonicalRange(e.range) : null;
     return sheet && range ? `${sheet}!${range}` : word("textchain.text.range_cells_spreadsheet");
   }
   if (e.kind === "doc-table") {
-    if (!Number.isInteger(e.table)) return word("textchain.text.table_document");
+    if (typeof e.table !== "number" || !Number.isInteger(e.table)) return word("textchain.text.table_document");
     const cell = typeof e.cell === "string" && e.cell.trim() ? e.cell.trim().replace(/\$/g, "").toUpperCase() : null;
     return `table ${e.table + 1}${cell ? `, ${cell}` : ""}`;
   }
   if (e.kind === "image") {
     if (typeof e.part === "string" && e.part.trim()) return `image ${e.part.trim().toLowerCase().slice(0, 12)}`;
-    if (Number.isInteger(e.page)) return word("pdfstructure.image_page", { page: String(e.page + 1) });
+    if (typeof e.page === "number" && Number.isInteger(e.page)) return word("pdfstructure.image_page", { page: String(e.page + 1) });
     return word("textchain.text.image_document");
   }
   /* Own keys only: a kind such as `constructor` is not a kind, and reads as one nobody can name. */
-  const row = typeof e.kind === "string" && Object.prototype.hasOwnProperty.call(CONTENT_EXTENT_KINDS, e.kind)
-    ? CONTENT_EXTENT_KINDS[e.kind] : null;
+  const kind = e.kind;
+  const row = typeof kind === "string" && isContentExtentName(kind) ? CONTENT_EXTENT_KINDS[kind] : null;
   return row ? row.human : word("textchain.text.part_document_record");
+}
+
+/** @param {string} k @returns {k is ContentExtentName} */
+function isContentExtentName(k) {
+  return Object.prototype.hasOwnProperty.call(CONTENT_EXTENT_KINDS, k);
 }
 
 /*__CPDF20_PER_PAGE_START__*/
@@ -1810,13 +2195,20 @@ export function describeExtent(extent) {
  * are extraction's: `pipeline.mjs` calls `mergeTier2Text` and `tier2Note`. */
 
 /** The rule in one sentence, so the probe, the suite and any report quote ONE
- *  spelling of it rather than three that drift. */
+ *  spelling of it rather than three that drift.
+ *  @type {string} */
 export const TIER_RULE = word("textchain.tier_rule");
 
-const undeterminedChars = (page) =>
-  (page && Array.isArray(page.undetermined))
-    ? page.undetermined.reduce((n, m) => n + (m && Number.isFinite(m.count) ? m.count : 0), 0)
+/** @param {unknown} page @returns {number} */
+const undeterminedChars = (page) => {
+  const p = readsOf(page), marks = p ? listOf(p.undetermined) : null;
+  return marks
+    ? marks.reduce((/** @type {number} */ n, m) => {
+      const mark = readsOf(m);
+      return n + (mark && typeof mark.count === "number" && Number.isFinite(mark.count) ? mark.count : 0);
+    }, 0)
     : 0;
+};
 
 /* D-501 — THE AWARD COUNTS GLYPHS, AND `text.length` IS NOT A COUNT OF GLYPHS.
  *
@@ -1884,6 +2276,7 @@ const undeterminedChars = (page) =>
  * fact, and the two disagree by exactly the whitespace. */
 /* The whitespace `\s` matches above U+00A0, spelled out so the count needs no per-character regexp (G48):
    U+00A0, 1680, 2000-200A, 2028, 2029, 202F, 205F, 3000, FEFF (R73). */
+/** @param {number} c @returns {boolean} */
 const isWideSpace = (c) =>
   c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a) || c === 0x2028 || c === 0x2029 ||
   c === 0x202f || c === 0x205f || c === 0x3000 || c === 0xfeff;
@@ -1898,7 +2291,7 @@ const isWideSpace = (c) =>
  * `tier-pagewise.probe.mjs`): a suite that shares its subject's helper has
  * stopped being able to disagree with it.
  *
- * @param {string} s
+ * @param {unknown} s
  * @returns {number}
  */
 export function glyphCount(s) {
@@ -1928,15 +2321,18 @@ export function glyphCount(s) {
    same counter; this wrapper keeps the page shape the award is written against,
    and keeps `decodedChars` unexported, which is what lets the suite spell the
    rule independently. */
-const decodedChars = (page) =>
-  (page && typeof page.text === "string") ? glyphCount(page.text) : 0;
+/** @param {unknown} page @returns {number} */
+const decodedChars = (page) => {
+  const p = readsOf(page);
+  return (p && typeof p.text === "string") ? glyphCount(p.text) : 0;
+};
 
 /**
  * Which tier wins ONE page. The whole rule, isolated so it can be driven
  * directly and inverted by a control without touching the merge around it.
  *
- * @param {object} p1  tier 1's page: {page, text, undetermined:[{count}]}
- * @param {object} p2  tier 2's page, same shape
+ * @param {unknown} p1  tier 1's page: {page, text, undetermined:[{count}]}
+ * @param {unknown} p2  tier 2's page, same shape
  * @returns {"tier1"|"tier2"}
  */
 export function perPageTierWinner(p1, p2) {
@@ -1949,6 +2345,28 @@ export function perPageTierWinner(p1, p2) {
   return (u2 < u1 && c2 > c1) ? "tier2" : "tier1";
 }
 
+/** @typedef {{readonly page: number, readonly [member: string]: unknown}} NumberedPage a page with an integer `page` */
+/**
+ * @param {unknown} p
+ * @returns {p is NumberedPage}
+ */
+function isNumberedPage(p) {
+  const r = readsOf(p);
+  return !!r && typeof r.page === "number" && Number.isInteger(r.page);
+}
+/**
+ * @typedef {{readonly [member: string]: unknown, document: string, pages: Members[], undetermined: unknown[],
+ *   counts: {chars: number, undetermined: number}}} MergedText the merged decode: `base`'s members, and these
+ */
+/**
+ * @typedef {{ok: false, replaced: (number | null)[], kept: (number | null)[], perPageTier: null, why: string}} MergeRefused
+ * @typedef {{ok: true, text: unknown, wholesale: true, perPageTier: null, replaced: (number | null)[], kept: (number | null)[]}} MergeWholesale
+ *   `text` is the caller's `t2`, adopted whole and unread
+ * @typedef {{ok: true, text: MergedText, wholesale: false, replaced: (number | null)[], kept: (number | null)[],
+ *   perPageTier: {tier1: (number | null)[], tier2: (number | null)[]}}} MergePaged
+ * @typedef {MergeRefused | MergeWholesale | MergePaged} MergeResult what `mergeTier2Text` answers
+ */
+
 /**
  * Merge tier 2's decode into tier 1's PAGE BY PAGE, and say which tier produced
  * each page. The D-283 answer, and the counterpart to `mergeTier3Text`.
@@ -1959,11 +2377,16 @@ export function perPageTierWinner(p1, p2) {
  * assignment would replace, and refusing costs an unread document while
  * accepting costs an overwritten one. Only the second makes the record claim
  * more than it can support.
+ *
+ * @param {unknown} base
+ * @param {unknown} t2
+ * @returns {MergeResult}
  */
 export function mergeTier2Text(base, t2) {
-  const basePages = (base && Array.isArray(base.pages)) ? base.pages : [];
-  const usable = basePages.filter((p) => p && Number.isInteger(p.page));
-  const t2Pages = (t2 && Array.isArray(t2.pages)) ? t2.pages : [];
+  const b0 = readsOf(base), t0 = readsOf(t2);
+  const basePages = (b0 && listOf(b0.pages)) || [];
+  const usable = basePages.filter(isNumberedPage);
+  const t2Pages = (t0 && listOf(t0.pages)) || [];
 
   if (!usable.length) {
     /* D-514 — WHAT THE BASE HOLDS IS COUNTED IN GLYPHS, AND READ OFF THE TEXT IN
@@ -1982,9 +2405,12 @@ export function mergeTier2Text(base, t2) {
        is not a licence to replace what it may be describing. No producer in this
        plane reaches that branch (`tier2-wire.test.mjs` §8 measured it), so it is
        a guard, named rather than dressed up as behaviour. */
-    const baseText = (typeof (base && base.document) === "string") ? base.document : null;
+    /* `base && base.document` of a falsy `base` is that value itself, a string only for "" — whose
+       `document` reads undefined, holding no glyph, as no string held here does either. */
+    const baseText = (b0 && typeof b0.document === "string") ? b0.document : null;
     const baseGlyphs = baseText === null ? null : glyphCount(baseText);
-    const reported = (base && base.counts && Number.isFinite(base.counts.chars)) ? base.counts.chars : 0;
+    const counts = b0 && readsOf(b0.counts);
+    const reported = (counts && typeof counts.chars === "number" && Number.isFinite(counts.chars)) ? counts.chars : 0;
     if (baseGlyphs === null ? reported > 0 : baseGlyphs > 0)
       return { ok: false, replaced: [], kept: [], perPageTier: null,
                why: word("textchain.why.document_tier_reading", { held: baseGlyphs === null
@@ -1993,19 +2419,28 @@ export function mergeTier2Text(base, t2) {
     /* Nothing to lose — the wholly-unread document. Tier 2 takes it whole, and
        the per-page statement says so honestly rather than inventing pages. */
     return { ok: true, text: t2, wholesale: true, perPageTier: null,
-             replaced: t2Pages.map((p) => p.page).filter(Number.isInteger), kept: [] };
+             replaced: t2Pages.map((p) => /** @type {Members} `p.page`, read as it always was, a null entry included (R2: this module's own channel) */ (p).page)
+               .flatMap((n) => (typeof n === "number" && Number.isInteger(n) ? [n] : [])), kept: [] };
   }
 
-  const byPage = new Map();
-  for (const p of t2Pages) if (p && Number.isInteger(p.page)) byPage.set(p.page, p);
+  const byPage = new Map(/** @type {[number, NumberedPage][]} */ ([]));
+  for (const p of t2Pages.filter(isNumberedPage)) byPage.set(p.page, p);
 
   /* D-633 / D-665 / D-697: what tier 2 says of a page it wins, and what is carried onto it. */
-  const isImage = (u) => u && typeof u.reason === "string" && u.reason.startsWith("image_content_");
-  const sameMark = (x, y) => x && y && x.reason === y.reason
-    && JSON.stringify(x.rect ?? null) === JSON.stringify(y.rect ?? null);
+  /** @param {unknown} u @returns {boolean} */
+  const isImage = (u) => { const r = readsOf(u); return !!r && typeof r.reason === "string" && r.reason.startsWith("image_content_"); };
+  /** @param {unknown} x @param {unknown} y @returns {boolean} */
+  const sameMark = (x, y) => { const a = readsOf(x), b = readsOf(y); return !!a && !!b && a.reason === b.reason
+    && JSON.stringify(a.rect ?? null) === JSON.stringify(b.rect ?? null); };
+  /** @param {Members} c @returns {string} */
   const textOf = (c) => (typeof c.text === "string" ? c.text : "");
 
-  const pages = [], replaced = [], kept = [];
+  /** @type {Members[]} */
+  const pages = [];
+  /** @type {(number | null)[]} */
+  const replaced = [];
+  /** @type {(number | null)[]} */
+  const kept = [];
   for (const b of usable) {
     const cand = byPage.get(b.page) || null;
     const winner = perPageTierWinner(b, cand);
@@ -2017,22 +2452,25 @@ export function mergeTier2Text(base, t2) {
          so a page tier 2 won routed nowhere. They are carried unchanged after tier 2's own markers,
          unless tier 2 already states one; they count 0 undetermined characters, so no award moves.
          A field so named on the page itself is carried too. */
-      const own = Array.isArray(cand.undetermined) ? cand.undetermined : [];
-      const had = Array.isArray(b.undetermined) ? b.undetermined : [];
+      const own = listOf(cand.undetermined) || [];
+      const had = listOf(b.undetermined) || [];
       /* D-665 / D-697 (N102) — AND WHAT IT SAID ABOUT EACH IMAGE IT COULD NOT READ. `image_unread`
          (one marker per painted image, `pdf-reader`) is as true after tier 2 as before, since tier 2
          reads no image. Each is carried after tier 2's own markers unless tier 2 states the same
          one (same reason and rect); it counts 0 undetermined characters, so no award moves. */
       const tier2Images = own.some(isImage);
       const images = had.filter((u) => (isImage(u) && !tier2Images)
-        || (u && u.reason === "image_unread" && !own.some((o) => sameMark(o, u))));
-      const fields = Object.fromEntries(Object.entries(b).filter(([k]) => k.startsWith("image_content_")));
-      pages.push({ ...fields, page: b.page, text: textOf(cand),
+        || (readsOf(u)?.reason === "image_unread" && !own.some((o) => sameMark(o, u))));
+      /* `Object.fromEntries` of the `image_content_` entries, written entry by entry (no such key is `__proto__`). */
+      /** @type {{[field: string]: unknown}} */
+      const fields = {};
+      for (const [k, v] of Object.entries(b)) if (k.startsWith("image_content_")) fields[k] = v;
+      pages.push(copyWith(fields, { page: b.page, text: textOf(cand),
                    undetermined: images.length ? [...own, ...images] : own,
-                   tier: 2 });
+                   tier: 2 }));
     } else {
       kept.push(b.page);
-      pages.push({ ...b, tier: 1 });
+      pages.push(copyWith(b, { tier: 1 }));
     }
   }
 
@@ -2042,25 +2480,32 @@ export function mergeTier2Text(base, t2) {
      (listed in `replaced`); tier 2 reads what tier 1 did not, so nothing is owed to compare it with. Of two
      tier-2 pages with one number the later is the page (the map above). A tier-2 page with no integer `page`
      is adopted after the numbered pages, in its own order, listed in `replaced` as `null`. */
-  const adopt = (c) => ({ page: c.page, text: textOf(c), undetermined: Array.isArray(c.undetermined) ? c.undetermined : [], tier: 2 });
+  /** @param {Members} c @returns {Members} */
+  const adopt = (c) => ({ page: c.page, text: textOf(c), undetermined: listOf(c.undetermined) || [], tier: 2 });
   const held = new Set(usable.map((b) => b.page));
   for (const [number, c] of [...byPage].sort((x, y) => x[0] - y[0])) {
     if (held.has(number)) continue;
-    const at = pages.findIndex((q) => q.page > number);
+    /* Every page placed so far has an integer `page` (a spread copy of an inherited one, none: never greater). */
+    const at = pages.findIndex((q) => typeof q.page === "number" && q.page > number);
     pages.splice(at < 0 ? pages.length : at, 0, adopt(c));
     replaced.push(number);
   }
-  for (const b of basePages) if (b && typeof b === "object" && !Number.isInteger(b.page)) {
-    pages.push({ ...b, tier: 1 }); kept.push(null);
+  for (const b of basePages) {
+    const m = membersOf(b);
+    if (m && !Number.isInteger(m.page)) { pages.push(copyWith(m, { tier: 1 })); kept.push(null); }
   }
-  for (const c of t2Pages) if (c && typeof c === "object" && !Number.isInteger(c.page)) {
-    pages.push(adopt(c)); replaced.push(null);
+  for (const c of t2Pages) {
+    const m = membersOf(c);
+    if (m && !Number.isInteger(m.page)) { pages.push(adopt(m)); replaced.push(null); }
   }
 
+  /** @type {unknown[]} */
   const undetermined = [];
-  for (const p of pages) for (const u of p.undetermined || []) undetermined.push(u);
+  /* Walked as `for…of` walks it: a page's own `undetermined` that is not iterable throws, as it always did. */
+  for (const p of pages) for (const u of /** @type {Iterable<unknown>} a page's markers (R2: this module's own channel) */ (p.undetermined) || []) undetermined.push(u);
   const document = pages.map((p) => p.text).filter((t) => typeof t === "string" && t.length).join("\n");
-  const text = { ...base, document, pages, undetermined,
+  /** @type {MergedText} */
+  const text = { ...b0, document, pages, undetermined,
                  counts: { chars: document.length, undetermined: undetermined.length } };
   return { ok: true, text, wholesale: false, replaced, kept,
            perPageTier: { tier1: kept, tier2: replaced } };
@@ -2071,10 +2516,14 @@ export function mergeTier2Text(base, t2) {
  * there is nothing to say, so a document no page moved on reads as it always
  * did — three findings kept apart because collapsing them loses the one a
  * reader needs (D-252's rule, applied here).
+ *
+ * @param {MergeResult | null | undefined} m
+ * @returns {string | null}
  */
 export function tier2Note(m) {
   if (!m || !m.ok) return m && m.why ? m.why : null;
   if (m.wholesale) return null;
+  /** @type {string[]} */
   const say = [];
   if (m.replaced.length)
     say.push(word("textchain.say.push.page_re_read", { replaced: String(m.replaced.length), kept: String(m.kept.length) }));

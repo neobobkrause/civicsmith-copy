@@ -11,16 +11,23 @@ const para = (x = {}) => ({ kind: "doc-para", ref: "¶1", para: 0, ...x });
 const cell = (x = {}) => ({ kind: "sheet-cell", ref: "S!B3", sheet: "S", cell: "B3", ...x });
 const shape = (x = {}) => ({ kind: "slide-shape", ref: "slide 1", slide: 1, shape: 0, ...x });
 const VALID = [pdf(), para(), cell(), shape()];
+/** readingSource's answer for a source the test knows is placed: null fails the test.
+ *  @param {unknown} v */
+const placed = (v) => {
+  const r = readingSource(v);
+  assert.ok(r, JSON.stringify(v));
+  return r;
+};
 
 test("R61: null unless a plain object of kind pdf-page|sheet-cell|slide-shape|doc-para with a non-empty ref (truncated to 200)", () => {
   for (const s of [null, undefined, "pdf-page", 3, [], [pdf()], { ...pdf(), kind: "dom" }, { ...pdf(), kind: "image" },
     { ...pdf(), kind: "" }, { ...pdf(), kind: undefined }, { ...pdf(), ref: "" }, { ...pdf(), ref: "  " }, { ...pdf(), ref: 5 }, { ...pdf(), ref: undefined }])
     assert.equal(readingSource(s), null, JSON.stringify(s));
-  for (const v of VALID) assert.equal(readingSource(v).kind, v.kind);
+  for (const v of VALID) assert.equal(placed(v).kind, v.kind);
   const long = "x".repeat(300);
-  for (const v of VALID) assert.equal(readingSource({ ...v, ref: long }).ref, long.slice(0, 200));
+  for (const v of VALID) assert.equal(placed({ ...v, ref: long }).ref, long.slice(0, 200));
   /* The result is key-ordered and rebuilt: extra caller fields are not carried. */
-  assert.deepEqual(Object.keys(readingSource({ zz: 1, ...pdf(), extra: 2 })), ["kind", "ref", "page", "rect"]);
+  assert.deepEqual(Object.keys(placed({ zz: 1, ...pdf(), extra: 2 })), ["kind", "ref", "page", "rect"]);
 });
 
 test("R62: pdf-page needs a non-negative integer page; a valid rect carries, else null", () => {
@@ -28,7 +35,11 @@ test("R62: pdf-page needs a non-negative integer page; a valid rect carries, els
   assert.deepEqual(readingSource(pdf({ page: 3 })), { kind: "pdf-page", ref: "p. 1", page: 3, rect: null });
   assert.deepEqual(readingSource(pdf({ rect: [1, 2, 3, 4] })), { kind: "pdf-page", ref: "p. 1", page: 0, rect: [1, 2, 3, 4] });
   for (const rect of [[1, 2, 3], [1, 2, 3, NaN], [1, 2, 3, "4"], "1 2 3 4", [1, 2, 3, 4, 5], [1, 2, 3, Infinity]])
-    assert.equal(readingSource(pdf({ rect })).rect, null);
+  {
+    const r = placed(pdf({ rect }));
+    if (!("rect" in r)) assert.fail("a pdf-page reading has a rect");
+    assert.equal(r.rect, null);
+  }
 });
 
 test("R63: doc-para needs a non-negative integer para; a valid run carries, else null", () => {
@@ -40,7 +51,8 @@ test("R63: doc-para needs a non-negative integer para; a valid run carries, else
 test("R64: sheet-cell needs non-empty string sheet and cell, truncated to 200/64", () => {
   for (const x of [{ sheet: "" }, { sheet: undefined }, { sheet: 3 }, { cell: "" }, { cell: "  " }, { cell: 5 }]) assert.equal(readingSource(cell(x)), null);
   assert.deepEqual(readingSource(cell()), { kind: "sheet-cell", ref: "S!B3", sheet: "S", cell: "B3" });
-  const r = readingSource(cell({ sheet: "s".repeat(250), cell: "c".repeat(80) }));
+  const r = placed(cell({ sheet: "s".repeat(250), cell: "c".repeat(80) }));
+  if (!("sheet" in r)) assert.fail("a sheet-cell reading has a sheet and a cell");
   assert.equal(r.sheet.length, 200);
   assert.equal(r.cell.length, 64);
 });
@@ -69,9 +81,10 @@ test("R67: readingOccurrenceKey is kind:json for a placed source, \"\" otherwise
 
 test("R68: readingSourceFromColumns inverts the three stored columns, null for anything malformed", () => {
   for (const v of VALID) {
-    const s = readingSource(v);
+    const s = placed(v);
     assert.deepEqual(readingSourceFromColumns(s.kind, readingSourceJson(s), s.ref), s);
   }
+  /** @type {[unknown, unknown, unknown][]} the three columns: kind, json, ref */
   const cases = [["", "{}", "r"], ["pdf-page", "{\"page\":0}", ""], [null, "{}", "r"], ["pdf-page", "{\"page\":0}", 3],
     ["pdf-page", "{bad json", "r"], ["pdf-page", "null", "r"], ["pdf-page", "3", "r"], ["pdf-page", { page: 0 }, "r"],
     ["pdf-page", "{\"page\":-1}", "r"], ["dom", "{}", "r"]];
@@ -123,6 +136,7 @@ test("R71: otherwise the extent kind must equal the position's, with each arm's 
 });
 
 test("R72: a sheet-cell position is inside a sheet-range extent of its sheet whose bounds hold its cell", () => {
+  /** @param {string} c @param {unknown} range @param {string} [sheet] */
   const inR = (c, range, sheet = "S") => readingPositionInExtent(cell({ cell: c }), "sheet-range", { sheet, range });
   /* Every cell of a 3x3 grid around the range B2:C3, exactly. */
   for (const col of ["A", "B", "C", "D"]) for (const row of [1, 2, 3, 4]) {

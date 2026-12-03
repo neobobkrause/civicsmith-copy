@@ -22,7 +22,9 @@ test("R87: readingSource carries a non-user space beside a valid rect, never bes
   const rect = [1, 2, 3, 4];
   assert.deepEqual(readingSource(pdf({ rect, space: "image-px" })), { kind: "pdf-page", ref: "p. 1", page: 0, rect, space: "image-px" });
   /* Key-ordered: space last, whatever the caller's order. */
-  assert.deepEqual(Object.keys(readingSource({ space: "image-px", rect, ...pdf() })), ["kind", "ref", "page", "rect", "space"]);
+  const ordered = readingSource({ space: "image-px", rect, ...pdf() });
+  assert.ok(ordered);
+  assert.deepEqual(Object.keys(ordered), ["kind", "ref", "page", "rect", "space"]);
   /* User space, stated or not, is the pre-D-670 shape byte for byte. */
   for (const x of [{}, { space: null }, { space: "user" }]) {
     assert.deepEqual(readingSource(pdf({ rect, ...x })), { kind: "pdf-page", ref: "p. 1", page: 0, rect });
@@ -35,7 +37,9 @@ test("R87: readingSource carries a non-user space beside a valid rect, never bes
   for (const space of UNREADABLE)
     assert.deepEqual(readingSource(pdf({ rect, space })), { kind: "pdf-page", ref: "p. 1", page: 0, rect: null }, JSON.stringify(space));
   /* Truncated to 40 characters. */
-  assert.equal(readingSource(pdf({ rect, space: "s".repeat(90) })).space, "s".repeat(40));
+  const long = readingSource(pdf({ rect, space: "s".repeat(90) }));
+  if (!long || !("space" in long)) assert.fail("a spaced reading with a valid rect carries its space");
+  assert.equal(long.space, "s".repeat(40));
   /* Other arms carry no space. */
   assert.deepEqual(readingSource({ kind: "doc-para", ref: "¶", para: 1, space: "image-px" }), { kind: "doc-para", ref: "¶", para: 1, run: null });
 });
@@ -49,6 +53,7 @@ test("R87: the space rides readingSourceJson, readingOccurrenceKey and readingSo
   assert.equal(readingOccurrenceKey(user), readingOccurrenceKey({ ...user, space: "user" }));
   for (const s of [px, user]) {
     const n = readingSource(s);
+    assert.ok(n);
     assert.deepEqual(readingSourceFromColumns(n.kind, readingSourceJson(n), n.ref), n);
   }
 });
