@@ -18,14 +18,13 @@ import { registerDoctypes } from "../../../../doctypes/index.mjs";
 import { promotionOver, registeredSteps } from "../promotion/fixtures.mjs";
 import { accountsServing } from "../ai-accounts/fixtures.mjs";
 import { registeredHomes, heldParts } from "../provenance/fixtures.mjs";
-/** @import { SQLOutputValue, SQLInputValue } from "node:sqlite" */
 /** @import { RecordCore, EvidenceBytes } from "../../../src/record-core/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 /** @import { Detection, EntrySlot } from "../../../src/formats.mjs" */
 /** @import { Refusal, ServedAccount } from "../../../src/ai-accounts/index.mjs" */
 /** @import { AcceptedStep } from "../promotion/fixtures.mjs" */
-/** @import { JobRegistrarStub } from "../../job-registrar-stub.mjs" */
-/** @import { read } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { JobRegistrarStub, JobRow } from "../../job-registrar-stub.mjs" */
+/** @import { DocumentReader, ReadHooks, ObjectHost, ProvenanceSeam, PromotionFacts, Answer, OpAnswer, Fields } from "../../../src/extraction/index.mjs" */
 
 /**
  * A value as JSON holds it: what the fixture's documents, chains, parts and scripted answers are made of.
@@ -46,7 +45,12 @@ export const sha = (b) => createHash("sha256").update(typeof b === "string" ? Bu
    LIKE or GLOB pattern over 50 bytes, and so does this, for a literal pattern or a bound one. */
 /** @type {number} */
 export const PATTERN_BYTES_MAX = 50;
-/** A row a statement answers, as node:sqlite hands it over. @typedef {{[column: string]: SQLOutputValue}} FixtureRow */
+/** A value node:sqlite binds to a statement's `?`: text, a number, an integer as a bigint, a blob's bytes, or null.
+ *  @typedef {null | number | bigint | string | Uint8Array} SqliteValue */
+/** A value in a row a statement answers: the tables here (record-core's, membership's, calibration's, this module's) declare
+ *  text and integer columns only (node:sqlite answers an integer as a bigint when asked to), or null — the stores' own rows, as
+ *  their modules' SQL handle (`ExtractionSql`) states them. @typedef {string | number | bigint | null} RowValue */
+/** A row a statement answers, as node:sqlite hands it over. @typedef {{[column: string]: RowValue}} FixtureRow */
 /**
  * workerd's cursor over a statement's rows: iterated, or read once with `toArray()` or `one()`.
  * @typedef {IterableIterator<FixtureRow, undefined, undefined> & {toArray: () => FixtureRow[], one: () => FixtureRow, readonly rowsRead: number}} FixtureCursor
@@ -106,7 +110,7 @@ export function storage() {
       const a = args.map((v) => (v === undefined ? null : v));
       checkPatterns(q, a);
       /* SQLite judges each binding itself, refusing one it cannot bind, as the plane's storage does */
-      return cursor(db.prepare(q).all(.../** @type {SQLInputValue[]} */ (a)));
+      return cursor(/** @type {FixtureRow[]} */ (db.prepare(q).all(.../** @type {SqliteValue[]} */ (a))));
     } },
     /** @template T @param {() => T} fn @returns {T} */
     transactionSync(fn) {
@@ -204,7 +208,7 @@ export function calibration({ live = [], worse = [], throws = false } = {}) {
 /**
  * @param {Map<string, HomeRow>} rows the register rows, by digest
  * @param {Map<string, HeldPart[]> | null} [parts] each multi-part capture's parts, by the whole's digest
- * @returns {object} provenance's real instance, as `fresh({provenance})` hands it to the module
+ * @returns {ProvenanceSeam} provenance's real instance, as `fresh({provenance})` hands it to the module
  */
 export function homesOver(rows, parts = null) {
   const homes = registeredHomes();
@@ -256,20 +260,23 @@ export function payingAccount({ key = "k", record = null, answer = null } = {}) 
 /* A fresh store with record-core, membership and this module (its figures registered, R67, as `extractionOf` does).
    `provenance` is handed to the module as `extractionOf` hands it (R65). */
 /** A fleet member's binding, as the reader calls it. @typedef {{fetch: (url: string, init: {body: string}) => Promise<Response>}} FleetBinding */
-/** The object's bindings handed to the module: texts (`INSTANCE_NAME`, limits) and fleet members (`PDF_WORKER`, `OCR_WORKER`). @typedef {{[binding: string]: string | FleetBinding | undefined}} FixtureEnv */
+/** The object's bindings handed to the module (index's `ExtractionEnv`): texts (`VERSION`, `INSTANCE_NAME`, limits) and fleet members (`PDF_WORKER`, `OCR_WORKER`).
+ *  @typedef {{VERSION?: string, [binding: string]: string | FleetBinding | undefined}} FixtureEnv */
 /** The Durable Object state stand-in: the storage under `storage`. @typedef {{storage: FixtureStorage}} FixtureContext */
-/** A function making provenance's services over the store. @typedef {(ctx: FixtureContext, core: RecordCore, membership: Membership) => object} ProvenanceMaker */
-/** promotion as the store reads it back: `p` the real registry (null when the test handed its own), `steps` what registered on it. @typedef {{p: object | null, readonly steps: AcceptedStep[]}} FixturePromotion */
+/** A function making provenance's services over the store. @typedef {(ctx: FixtureContext, core: RecordCore, membership: Membership) => ProvenanceSeam} ProvenanceMaker */
+/** promotion as the store reads it back: `p` the real registry (null when the test handed its own), `steps` what registered on it; a test's own,
+ *  handed to the module as its promotion, may carry the `registerStep` the module asks of promotion (index's `PromotionSeam`).
+ *  @typedef {{p: object | null, readonly steps: AcceptedStep[], registerStep?: (module: string, step: {project: (c: PromotionFacts) => unknown}) => Answer}} FixturePromotion */
 /**
  * @typedef {Object} FreshOptions
  * @property {FixtureBucket} [evidence] absent is a fresh `bucket()`
  * @property {FixtureEnv} [env]
  * @property {FixtureCalibration | "module"} [cal] absent is a fresh `calibration()`; `"module"` is calibration itself over this storage
  * @property {FixturePromotion | null} [prom] absent is promotion's real registry over this store
- * @property {object | ProvenanceMaker | null} [provenance] provenance's services, or a function making them over this store
- * @property {{afterRead: (facts: {[member: string]: unknown}) => unknown} | null} [readHooks]
- * @property {{waitUntil?: (run: Promise<unknown>) => void} | null} [host]
- * @property {typeof read | null} [reader] reading-pipeline's `read`, or a test's stand-in of it
+ * @property {ProvenanceSeam | ProvenanceMaker | null} [provenance] provenance's services, or a function making them over this store
+ * @property {ReadHooks | null} [readHooks]
+ * @property {ObjectHost | null} [host]
+ * @property {DocumentReader | null} [reader] reading-pipeline's `read`, or a test's stand-in of it
  */
 /**
  * A fresh store: its storage `s` (and `ctx`), record-core, membership, the module `x`, and `rows`/`one` reading its SQL.
@@ -437,10 +444,16 @@ export const pageUnits = (text) => (text && Array.isArray(text.pages) ? text.pag
    ledger's pass that job asks for (`readHeld({kind: "ocr", detail})`, as the plane's ledger calls it), which writes by R34's rule. The registrar is
    test-support's `jobRegistrarStub`, handed in as the `registerOwe` hook once per store. Answers `{press, job, pass, x}`, `x` the pass's `reextraction`. */
 /**
+ * The press's answer (`op=pdfstructure&ocr=1`'s `{status, body}`), the `ocr` job it raised (none when it owed nothing), the pass that job asked for
+ * (`readHeld`'s answer; null when there was no job), and that pass's `reextraction` (undefined when it carries none, null with no pass).
+ * @typedef {{press: OpAnswer, job: JobRow | undefined, pass: Fields | null, x: unknown}} PressAndPass
+ */
+/**
  * @param {FreshStore} w
  * @param {string} d the capture's digest
  * @param {FixtureEnv} env
  * @param {{author?: string, viewer?: string}} [options]
+ * @returns {Promise<PressAndPass>}
  */
 export async function pressThenPass(w, d, env, { author = "member:m1", viewer = "class:admin" } = {}) {
   if (!w.jobs) { w.jobs = jobRegistrarStub(); w.x.registerOwe(w.jobs.registerJob); }
@@ -480,7 +493,8 @@ export const folio = (page) => ({ page, reason: "image_content_unread", font: nu
 export const unreadImage = (page, rect = [0, 0, 100, 100]) => ({ page, reason: "image_unread", font: null, codes: "", count: 0, rect, area_share: 0.5 });
 
 /* An OCR member answer for `pages`, one region each. */
-/** @typedef {{text: string, source: {kind: "pdf-page", ref: string, page: number, rect: number[]}, confidence: string}} OcrRegion */
+/** An OCR region: its text, where it lies, and its confidence (a word, or a value and its basis).
+ *  @typedef {{text: string, source: {kind: "pdf-page", ref: string, page: number, rect: number[]}, confidence: string | {value: number, basis: string}}} OcrRegion */
 /**
  * @typedef {Object} OcrAnswer
  * @property {true} ok

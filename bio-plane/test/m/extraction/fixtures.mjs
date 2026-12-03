@@ -3,8 +3,10 @@
    extraction's own, `fixtures.test.mjs`, which checks the real answer. Each runs this module's real code over `fresh()` (its real record-core and membership
    over a real SQLite database) with a scripted evidence bucket, and the real reader (reading-pipeline's) where a read is made. */
 import { fresh, bundle, bucket, doc, sha, member, ocrAnswer, homesOver, hold, i2, noText, pageUnits, pressThenPass } from "./fixture.mjs";
-/** @import { FreshStore, FixtureBucket, FixtureEnv, FixtureRow, HomeRow, CaptureDoc } from "./fixture.mjs" */
-/** @import { read } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { FreshStore, FixtureBucket, FixtureEnv, FixtureRow, RowValue, HomeRow, CaptureDoc } from "./fixture.mjs" */
+/** @import { Extraction } from "../../../src/extraction/index.mjs" */
+/** @import { DocumentReader, HeldReading, UnitsPage, Fields, OpAnswer, Registered } from "../../../src/extraction/index.mjs" */
+/** @import { ListenerRefused } from "../../../src/member-roster/index.mjs" */
 
 /** @template T @param {number} n @param {(i: number) => T} f @returns {T[]} */
 const lines = (n, f) => Array.from({ length: n }, (_, i) => f(i));
@@ -25,7 +27,7 @@ const pagesAsked = (body) => /** @type {{pages: number[]}} */ (body).pages;
 /** A held capture: the store `w`, the digest `d`, the register's `rows`, the bucket and the capture's document. @typedef {{w: FreshStore, d: string, rows: Map<string, HomeRow>, evidence: FixtureBucket, document: CaptureDoc}} Held */
 /**
  * @param {string | Uint8Array} bytes
- * @param {{ct?: string, format?: string, fromText?: boolean, reader?: typeof read | null, env?: FixtureEnv, whole?: boolean}} [options] `whole`: the bucket holds the bytes
+ * @param {{ct?: string, format?: string, fromText?: boolean, reader?: DocumentReader | null, env?: FixtureEnv, whole?: boolean}} [options] `whole`: the bucket holds the bytes
  * @returns {Promise<Held>}
  */
 async function held(bytes, { ct = "text/plain", format = "undetermined", fromText = true, reader = null, env = {}, whole = true } = {}) {
@@ -48,6 +50,23 @@ async function held(bytes, { ct = "text/plain", format = "undetermined", fromTex
 /** The facts a notice carries, as the module hands them to its listeners. @typedef {{[member: string]: unknown}} NoticeFacts */
 /** A listener a module registers. @typedef {(facts: NoticeFacts) => unknown} NoticeFn */
 /** A registration that was accepted: its module and its listener. @typedef {{module: string, fn: NoticeFn}} NoticeListener */
+/** A registration's answer: taken, or refused (`LISTENER_DECLARED`, `LISTENER_MALFORMED`). @typedef {Registered | ListenerRefused} NoticeRegistration */
+/** A listener's answer to a fired notice, by its module. @typedef {{module: string, answer: unknown}} NoticeAnswer */
+/**
+ * @typedef {Object} ExtractionNotice
+ * @property {Extraction} extraction
+ * @property {FreshStore} world
+ * @property {NoticeListener[]} listeners
+ * @property {NoticeListener[]} indexListeners
+ * @property {(module: string, fn: NoticeFn) => NoticeRegistration} onReading
+ * @property {(module: string, fn: NoticeFn) => NoticeRegistration} onIndexed
+ * @property {(e: NoticeFacts) => NoticeAnswer[]} fire
+ * @property {(e: NoticeFacts) => NoticeAnswer[]} fireIndexed
+ * @property {(s: string) => HeldReading | null} readingOf
+ * @property {(s: string, o?: {after?: string | null, maxBytes?: number | null}) => UnitsPage} unitsOf
+ * @property {(b: string) => {capture_sha: string, at: string | null}[] & {limit: number, truncated: boolean}} capturesReadFor
+ */
+/** @returns {ExtractionNotice} */
 export function extractionNotice() {
   const w = fresh();
   /** @type {NoticeListener[]} */
@@ -80,6 +99,17 @@ export function extractionNotice() {
 /** `progressOf`: the real `progressOf(shas)` (R108) over a store holding three captures read by the real reader: `scan` (a 30-page scan, 24 of its pages read
  *  by a scripted OCR member, 6 owed: `partial`), `text` (a short text read to its end: `whole`) and `big` (a text read through its first piece, more to
  *  follow: `partial` with R90's figures); `unknown` is a digest nothing holds (`none`). `answer` is the answer for all four, as the module gives it. */
+/** `progressOf`'s answer (R108): each capture asked, by its digest. @typedef {{[sha: string]: {state: string, read_through: unknown, total: unknown, owed: number}}} Progress */
+/** @param {Progress[]} answers @returns {Progress} the answers' members in one object, a later answer's over an earlier's */
+const together = (answers) => {
+  /** @type {Progress} */
+  const out = {};
+  for (const a of answers) Object.assign(out, a);
+  return out;
+};
+/**
+ * @returns {Promise<{shas: {scan: string, text: string, big: string, unknown: string}, progressOf: (list: string[]) => Progress, answer: Progress}>}
+ */
 export async function progressOf() {
   const { generate } = await import("../../pdfgen.mjs");
   // fixtures-contract: store-assembly job-registrar
@@ -98,8 +128,8 @@ export async function progressOf() {
   return {
     shas: { scan: scan.d, text: text.d, big: big.d, unknown },
     /* each digest is asked of the instance that holds it: one store a capture, as the three were made */
-    progressOf: (/** @type {string[]} */ list) => Object.assign({}, ...list.map((s) => (stores[s] || scan.w.x).progressOf([s]))),
-    answer: Object.assign({}, scan.w.x.progressOf([scan.d]), text.w.x.progressOf([text.d]), big.w.x.progressOf([big.d]), scan.w.x.progressOf([unknown])),
+    progressOf: (/** @type {string[]} */ list) => together(list.map((s) => (stores[s] || scan.w.x).progressOf([s]))),
+    answer: together([scan.w.x.progressOf([scan.d]), text.w.x.progressOf([text.d]), big.w.x.progressOf([big.d]), scan.w.x.progressOf([unknown])]),
   };
 }
 
@@ -126,6 +156,24 @@ export async function progressOf() {
  *    `more: true` with a `stated` window `{at, why: "UNIT_KILLED_READER"}` beside it;
  *  - `finished()` `{answer, counters}`: the read of a text in pieces ended and read again: `READING_HELD` with `counters {written, skipped}`; `counters` are
  *    `unitsOf`'s `{written, skipped, owed, failed}`, `owed` and `failed` zero. */
+/**
+ * `readHeld`'s answers, each made when asked (`readHeld` answers `Fields`; `cursor` is the index state's, a column of its own row).
+ * @typedef {Object} ReadHeldAnswers
+ * @property {() => Promise<Fields>} noHome
+ * @property {() => Promise<Fields>} read
+ * @property {() => Promise<Fields>} piece
+ * @property {(n: number) => Promise<Fields[]>} pieces
+ * @property {() => Promise<Fields>} noWholeObject
+ * @property {() => Promise<Fields>} held
+ * @property {(why?: string) => Promise<Fields>} final
+ * @property {() => Promise<Fields>} failed
+ * @property {() => Promise<Fields>} killed
+ * @property {() => Promise<{answer: Fields, cursor: RowValue | undefined, units: UnitsPage}>} windowed
+ * @property {() => Promise<{answer: Fields, counters: unknown}>} scanOwed
+ * @property {() => Promise<{first: Fields, cursor: RowValue | undefined, answer: Fields}>} killedWindow
+ * @property {() => Promise<{answer: Fields, counters: unknown}>} finished
+ */
+/** @type {ReadHeldAnswers} */
 export const readHeldAnswer = {
   async noHome() { const { w } = await held("a text no register names"); return w.x.readHeld({ sha: "a".repeat(64) }); },
   async read() { const h = await held(textOf(20)); return h.w.x.readHeld({ sha: h.d, kind: "reading" }); },
@@ -134,6 +182,7 @@ export const readHeldAnswer = {
   async pieces(n) {
     if (!(Number.isInteger(n) && n >= 2 && n <= 5)) throw new Error("readHeldAnswer.pieces: n is from 2 to 5");
     const h = await held(textOf((n - 1) * 4096 + 1000));
+    /** @type {Fields[]} */
     const answers = [];
     do answers.push(await h.w.x.readHeld({ sha: h.d, kind: "reading" })); while (answers.at(-1)?.more === true && answers.length < n + 2);
     if (answers.length !== n) throw new Error(`readHeldAnswer.pieces: ${answers.length} pieces for ${n}`);
@@ -214,6 +263,7 @@ const stateOf = (h) => {
 /** `transcribeRefusal`: the whole real refusal of `op=pagetranscribe` when the transcriber is not deployable (R47's C-51.7): `{status: 501, body: {ok: false,
  *  reason: "TRANSCRIBE_NOT_DEPLOYED", code, check: "C-51.7", translation, op}}`, with its check, made by `pageTranscribe` over a stored scan and a registered
  *  transcriber whose `deployable()` answers false. */
+/** @returns {Promise<OpAnswer>} */
 export async function transcribeRefusal() {
   const h = await held("%PDF-1.7 a scan " + Math.random(), { ct: "application/pdf", format: "pdf", fromText: false });
   h.w.x.writeReading({ bundleId: "INFO-1", captureSha: h.d, reading: { content_type: "generic", reader_version: 1, found: false, entities: [], facts: {},
@@ -224,7 +274,7 @@ export async function transcribeRefusal() {
 
 /** `unheldStructure`: the real answer of `pdfStructure({sha})` for a digest the evidence store does not hold (R31, capture's `evidenceAbsent`): `{status: 404,
  *  body: {ok: false, reason: "EVIDENCE_NOT_HELD", ...}}`. */
-/** @param {{sha?: string, cls?: string, storeName?: string}} [options] */
+/** @param {{sha?: string, cls?: string, storeName?: string}} [options] @returns {Promise<OpAnswer>} */
 export async function unheldStructure({ sha: digest = "e".repeat(64), cls = "member", storeName = "bio" } = {}) {
   const { w } = await held("a held text");
   return w.x.pdfStructure({ sha: digest, cls, storeName });
@@ -235,6 +285,7 @@ export async function unheldStructure({ sha: digest = "e".repeat(64), cls = "mem
  *  (`pdfStructure`): it makes no OCR call and owes the page (`reextraction.performed: false`, `owed: true`, the candidate page `[1]`); `pass` is the ledger's pass
  *  that the press's job asks for (`readHeld({kind: "ocr"})`), whose `reextraction` is the performed one (`performed: true`, `written: true`, `pages: [1]`). Both are
  *  made by this module's real code over a stored two-page reading (page 1 has no text) and a scripted OCR member that reads page 1. */
+/** @returns {Promise<{press: OpAnswer, pass: Fields | null}>} */
 export async function reextraction() {
   const text = i2([{ page: 0, text: "Text" }, { page: 1, text: "", undetermined: [noText(1)] }]);
   const w = fresh();
