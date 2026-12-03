@@ -11,7 +11,13 @@ import { PER_ITEM_MAX } from "../../../src/record-core/index.mjs";
 import { DOORBELL_VIA } from "../../../src/provenance/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { holdsWorld } from "../provenance/fixtures.mjs";
-/** @import { Capture, CapturedForQuery } from "../../../src/capture/index.mjs" */
+/** @import { Capture, CapturedForQuery, UploadAnswer, UploadFiled } from "../../../src/capture/index.mjs" */
+
+/** @param {UploadAnswer} a @returns {a is UploadFiled} */
+const isFiled = (a) => a.ok === true;
+/* an upload the test expects filed, read for its success fields: any other answer fails the test */
+/** @param {UploadAnswer} a @returns {UploadFiled} */
+const filed = (a) => { if (!isFiled(a)) assert.fail(`the upload is filed, not ${JSON.stringify(a)}`); return a; };
 
 /** @param {(query: string) => ReadonlyArray<{readonly [column: string]: unknown}>} rows the fixture's reader of the store */
 const everything = (rows) => rows(`SELECT name FROM sqlite_master WHERE type='table'`).map((r) => r.name)
@@ -637,16 +643,16 @@ test("R84: an act on a document the viewer may not see is left out, unannounced 
 test("R76 (K2455): a capture whose every receipt is a received route (a pulled knock's doorbell, an upload, or both) answers note null; one with a fetched receipt beside it, or held with no receipt, answers the note", async () => {
   const f = fresh({ evidence: bucket(), env: { INSTANCE_NAME: "i" } });
   const te = new TextEncoder();
-  const up = await f.c.uploadCapture({ bytes: te.encode("uploaded only"), statement: "mine", by: "m1" });
+  const up = filed(await f.c.uploadCapture({ bytes: te.encode("uploaded only"), statement: "mine", by: "m1" }));
   /* a pulled knock's receipt, as provenance R13 records it (the pull is doorbell's, its R13; T42): route DOORBELL_VIA */
   /** @param {string} d @param {string} id */
   const doorbell = (d, id) => f.c.provenance.recordReceipt({ address: `knock:${id}`, addressNorm: `knock:${id}`, captureSha: d,
                                                              retrieved: "2026-10-10T00:00:00Z", via: DOORBELL_VIA, retrievalLocator: null });
   const knocked = sha("knocked only");
   assert.equal(doorbell(knocked, "KNOCK-1").recorded, true);
-  const twice = await f.c.uploadCapture({ bytes: te.encode("knocked, then uploaded"), statement: "mine", by: "m1" });
+  const twice = filed(await f.c.uploadCapture({ bytes: te.encode("knocked, then uploaded"), statement: "mine", by: "m1" }));
   doorbell(twice.capture.sha256, "KNOCK-2");
-  const both = await f.c.uploadCapture({ bytes: te.encode("uploaded, then fetched"), statement: "mine", by: "m1" });
+  const both = filed(await f.c.uploadCapture({ bytes: te.encode("uploaded, then fetched"), statement: "mine", by: "m1" }));
   receipt(f.s, { address: "https://a.example/later", capture: both.capture.sha256, first: "2026-10-10T00:00:00Z" });
   const knockedFetched = sha("knocked, then fetched");
   doorbell(knockedFetched, "KNOCK-3");

@@ -3,7 +3,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fresh, bucket, sha } from "./fixture.mjs";
-/** @import { Capture } from "../../../src/capture/index.mjs" */
+/** @import { Capture, UploadAnswer, UploadFiled, UploadedDocument } from "../../../src/capture/index.mjs" */
+
+/** @param {UploadAnswer} a @returns {a is UploadFiled} */
+const isFiled = (a) => a.ok === true;
+/* an upload the test expects filed, read for its success fields: any other answer fails the test */
+/** @param {UploadAnswer} a @returns {UploadFiled} */
+const filed = (a) => { if (!isFiled(a)) assert.fail(`the upload is filed, not ${JSON.stringify(a)}`); return a; };
+/* the document of an upload the test expects filed with one (reading through a missing one would throw) */
+/** @param {UploadAnswer} a @returns {UploadedDocument} */
+const documentOf = (a) => { const d = filed(a).document; if (!d) assert.fail("the upload answers its document"); return d; };
+/* the parts of a document the test expects held in parts (reading through missing ones would throw) */
+/** @param {UploadAnswer} a */
+const partsOf = (a) => { const p = documentOf(a).parts; if (!p) assert.fail("the document names its parts"); return p; };
 
 const MiB = 1024 * 1024;
 const te = new TextEncoder();
@@ -18,12 +30,12 @@ test("R86 (C5; acquisition R10): a file over 16 MiB (three parts) is kept whole 
   const big = varied(16 * MiB + 5);
   const r = await c.uploadCapture({ bytes: big, statement: STATEMENT, by: "m1", at: AT });
   assert.equal(r.ok, true);
-  assert.equal(r.document.parts.length, 3);
-  assert.equal(r.document.capture.sha256, sha(big));
+  assert.equal(partsOf(r).length, 3);
+  assert.equal(documentOf(r).capture.sha256, sha(big));
   const whole = b.held.get(`bio/captures/${sha(big)}`);
   assert.ok(whole, "an object is held under the document's own fingerprint");
   assert.equal(sha(whole), sha(big));
-  for (const p of r.document.parts) assert.ok(b.held.has(`bio/captures/${p.sha256}`), "the parts stay held");
+  for (const p of partsOf(r)) assert.ok(b.held.has(`bio/captures/${p.sha256}`), "the parts stay held");
   /* control: one part is one object */
   const one = setup();
   const small = te.encode("the budget memo");
@@ -36,7 +48,8 @@ test("R86 (C5; acquisition R10): a file over 16 MiB (three parts) is kept whole 
   assert.equal(miss.b.calls.filter((x) => x[0] === "get").length, 0);
   const before = JSON.stringify(miss.rows("SELECT * FROM captured_locators"));
   const rr = await miss.c.uploadCapture({ bytes: big, statement: STATEMENT, by: "m1", at: AT });
-  assert.deepEqual([rr.ok, rr.reason, rr.document], [false, "UPLOAD_NOT_STORED", undefined]);
+  if (!("reason" in rr)) assert.fail("the upload is refused with a reason");
+  assert.deepEqual([rr.ok, rr.reason, "document" in rr ? rr.document : undefined], [false, "UPLOAD_NOT_STORED", undefined]);
   assert.equal(JSON.stringify(miss.rows("SELECT * FROM captured_locators")), before, "no receipt");
   assert.equal(miss.rows("SELECT COUNT(*) AS n FROM capture_actors")[0]?.n, 0, "no actor");
 });
@@ -387,10 +400,10 @@ test("R86 (K4328; C10): bytes a receipt names but the register files under no do
   /* the first attempt: its receipt was written, the register names no home */
   c.provenance = heldProvenance(s, { acquired: [d] });
   let called = 0;
-  const r = await c.uploadCapture({ bytes, statement: STATEMENT, name: "scan.pdf", by: "m1", at: AT, within: () => { called++; return { ok: true }; } });
+  const r = filed(await c.uploadCapture({ bytes, statement: STATEMENT, name: "scan.pdf", by: "m1", at: AT, within: () => { called++; return { ok: true }; } }));
   assert.deepEqual([r.ok, r.existed, r.capture], [true, true, { sha256: d, bytes: bytes.length }]);
   assert.ok(r.document, "the document is answered");
-  assert.deepEqual([r.document.capture.sha256, r.document.capture.method, r.document.capture.actor, r.document.origin_statement.text, r.document.name_stated.text],
+  assert.deepEqual([r.document.capture.sha256, r.document.capture.method, r.document.capture.actor, r.document.origin_statement.text, r.document.name_stated?.text],
                    [d, "uploaded", "m1", STATEMENT, "scan.pdf"], "as a new upload's");
   assert.deepEqual([called, "within" in r], [0, false], "within is not called");
   assert.equal(rows(`SELECT COUNT(*) n FROM capture_actors`)[0]?.n, 0, "no actor recorded");
@@ -398,16 +411,17 @@ test("R86 (K4328; C10): bytes a receipt names but the register files under no do
   /* control: the register files the bytes under a home: existed, no document, as before */
   const h = setup();
   h.c.provenance = heldProvenance(h.s, { registered: [d] });
-  const again = await h.c.uploadCapture({ bytes, statement: STATEMENT, by: "m1", at: AT });
+  const again = filed(await h.c.uploadCapture({ bytes, statement: STATEMENT, by: "m1", at: AT }));
   assert.deepEqual([again.ok, again.existed, "document" in again], [true, true, false]);
   /* control: bytes nowhere held are a new upload */
   const n = setup();
-  const fresh1 = await n.c.uploadCapture({ bytes, statement: STATEMENT, by: "m1", at: AT });
+  const fresh1 = filed(await n.c.uploadCapture({ bytes, statement: STATEMENT, by: "m1", at: AT }));
   assert.deepEqual([fresh1.existed, !!fresh1.document], [false, true]);
   /* a receipt that cannot be written is still RECEIPT_NOT_WRITTEN, with no document */
   const broken = setup();
   broken.c.provenance = { ...heldProvenance(broken.s, { acquired: [d] }), recordReceipt() { throw new Error("down"); } };
   const x = await broken.c.uploadCapture({ bytes, statement: STATEMENT, by: "m1", at: AT });
+  if (!("reason" in x)) assert.fail("the upload is refused with a reason");
   assert.deepEqual([x.ok, x.reason, "document" in x], [false, "RECEIPT_NOT_WRITTEN", false]);
 });
 
