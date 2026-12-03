@@ -14,6 +14,7 @@ import { buildZip, members, pkg, withCd, TYPES, contentXml, enc, prng, sha256Hex
 
 const { odtEntry, odsEntry, odpEntry, odfEvidentiaryDigest } = M;
 const ENTRIES = { odt: odtEntry, ods: odsEntry, odp: odpEntry };
+const ENTRY_LIST = [odtEntry, odsEntry, odpEntry];
 /** @type {Flavour[]} */
 const FLAVOURS = ["odt", "ods", "odp"];
 /** @type {unknown[]} */
@@ -41,23 +42,24 @@ test("R1 detect(bytes, null): certain for a conforming package of the entry's ow
     const e = ENTRIES[f];
     const [m0, m1, m2] = members(f);
     assert.ok(m0 && m1 && m2);
-    const cases = {
-      "no ZIP magic": enc("not a zip at all, just text"),
-      "no central directory (a 1 KiB head)": bytes.subarray(0, Math.min(bytes.length - 23, 1024)),
-      "mimetype not first in the central directory": buildZip(members(f), { cdOrder: [1, 0, 2] }),
-      "mimetype first in the directory but not first in the file": buildZip([m1, m0, m2], { cdOrder: [1, 0, 2] }),
-      "mimetype compressed": buildZip(members(f).map((m) => (m.name === "mimetype" ? { ...m, method: 8 } : m))),
-      "mimetype with a trailing newline (never trimmed)": pkg(f, { mimetype: TYPES[f] + "\n" }),
-      "mimetype with a leading space": pkg(f, { mimetype: " " + TYPES[f] }),
-      "mimetype CRC-32 wrong in the directory": buildZip(withCd(members(f), "mimetype", { crc: 12345 })),
-      "mimetype length wrong in the directory": buildZip(withCd(members(f), "mimetype", { usize: TYPES[f].length + 1 })),
-      "mimetype over ODF_MIMETYPE_MAX_BYTES": pkg(f, { mimetype: TYPES[f] + " ".repeat(200) }),
-      "main part absent": pkg(f, { content: false }),
-      "no mimetype member": buildZip(members(f).slice(1)),
-    };
-    for (const [why, b] of Object.entries(cases)) assert.equal(e.detect(b, null), null, `${f}: ${why}`);
+    /** @type {[string, Uint8Array][]} */
+    const cases = [
+      ["no ZIP magic", enc("not a zip at all, just text")],
+      ["no central directory (a 1 KiB head)", bytes.subarray(0, Math.min(bytes.length - 23, 1024))],
+      ["mimetype not first in the central directory", buildZip(members(f), { cdOrder: [1, 0, 2] })],
+      ["mimetype first in the directory but not first in the file", buildZip([m1, m0, m2], { cdOrder: [1, 0, 2] })],
+      ["mimetype compressed", buildZip(members(f).map((m) => (m.name === "mimetype" ? { ...m, method: 8 } : m)))],
+      ["mimetype with a trailing newline (never trimmed)", pkg(f, { mimetype: TYPES[f] + "\n" })],
+      ["mimetype with a leading space", pkg(f, { mimetype: " " + TYPES[f] })],
+      ["mimetype CRC-32 wrong in the directory", buildZip(withCd(members(f), "mimetype", { crc: 12345 }))],
+      ["mimetype length wrong in the directory", buildZip(withCd(members(f), "mimetype", { usize: TYPES[f].length + 1 }))],
+      ["mimetype over ODF_MIMETYPE_MAX_BYTES", pkg(f, { mimetype: TYPES[f] + " ".repeat(200) })],
+      ["main part absent", pkg(f, { content: false })],
+      ["no mimetype member", buildZip(members(f).slice(1))],
+    ];
+    for (const [why, b] of cases) assert.equal(e.detect(b, null), null, `${f}: ${why}`);
     // "likely" is never returned from bytes
-    for (const b of Object.values(cases)) assert.notEqual(e.detect(b, TYPES[f])?.confidence, "likely");
+    for (const [, b] of cases) assert.notEqual(e.detect(b, TYPES[f])?.confidence, "likely");
   }
 });
 
@@ -148,7 +150,7 @@ test("R4 detect and parts never throw, on any bytes", async () => {
     inputs.push(b);
   }
   for (let k = 0; k < 50; k++) inputs.push(Uint8Array.from({ length: Math.floor(rnd() * 400) }, () => Math.floor(rnd() * 256)));
-  for (const e of Object.values(ENTRIES)) {
+  for (const e of ENTRY_LIST) {
     for (const x of inputs) {
       assert.doesNotThrow(() => e.detect(x, null));
       assert.doesNotThrow(() => e.detect(null, x));
@@ -181,11 +183,10 @@ test("R5 a failed parts() makes structure() and text() return {ok:false, contain
 /* ------------------------------------------------------------------ R31 */
 
 test("R31 the three media types and ODF_FORMATS are the partMap:\"odf\" rows' own values", () => {
-  const rows = CONTAINER_FLAVOURS.filter((r) => r.partMap === "odf");
-  assert.deepEqual(rows.map((r) => r.flavour), ["odt", "ods", "odp"]);
-  assert.equal(M.ODT_CONTENT_TYPE, rows[0].mimetype);
-  assert.equal(M.ODS_CONTENT_TYPE, rows[1].mimetype);
-  assert.equal(M.ODP_CONTENT_TYPE, rows[2].mimetype);
+  const rows = CONTAINER_FLAVOURS.filter((r) => r?.partMap === "odf");
+  assert.deepEqual(rows.map((r) => r?.flavour), ["odt", "ods", "odp"]);
+  assert.deepEqual([M.ODT_CONTENT_TYPE, M.ODS_CONTENT_TYPE, M.ODP_CONTENT_TYPE],
+    rows.map((r) => (r && "mimetype" in r ? r.mimetype : undefined)));
   assert.equal(M.ODT_CONTENT_TYPE, "application/vnd.oasis.opendocument.text");
   assert.equal(M.ODS_CONTENT_TYPE, "application/vnd.oasis.opendocument.spreadsheet");
   assert.equal(M.ODP_CONTENT_TYPE, "application/vnd.oasis.opendocument.presentation");
@@ -227,7 +228,7 @@ test("R38 no service throws on malformed, truncated or hostile bytes; every fail
     for (let n = 0; n <= base.length; n += 11) inputs.push(base.subarray(0, n));
   }
   for (const x of inputs) {
-    for (const e of Object.values(ENTRIES)) {
+    for (const e of ENTRY_LIST) {
       const s = await e.structure(x);
       const t = await e.text(x);
       for (const r of [s, t]) {
@@ -240,7 +241,7 @@ test("R38 no service throws on malformed, truncated or hostile bytes; every fail
     if (!d.determined) assert.equal(typeof d.basis, "string");
   }
   // structure()/text() given something that is neither bytes nor parts()
-  for (const e of Object.values(ENTRIES)) {
+  for (const e of ENTRY_LIST) {
     for (const x of ODD) {
       const s = await e.structure(x);
       const t = await e.text(x);

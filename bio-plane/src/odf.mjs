@@ -605,7 +605,7 @@ function odfRow(flavour) {
    * these entries project, the honest outcome is a loud failure at module
    * load rather than three entries silently detecting nothing. (Every
    * `partMap:"odf"` row carries its `mimetype`.) */
-  if (!row || row.partMap !== "odf" || typeof row.mimetype !== "string") throw new Error(`odf.mjs: no partMap:"odf" row for "${flavour}" in ooxml.mjs`);
+  if (!row || row.partMap !== "odf" || !("mimetype" in row) || typeof row.mimetype !== "string") throw new Error(`odf.mjs: no partMap:"odf" row for "${flavour}" in ooxml.mjs`);
   /** @type {OdfRow} the row, its `partMap` and `mimetype` as checked above */
   const checked = { ...row, partMap: row.partMap, mimetype: row.mimetype };
   return checked;

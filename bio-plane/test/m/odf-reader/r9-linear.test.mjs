@@ -13,30 +13,31 @@ import { cellOf, rowOf, tableOf, ods } from "./r9.mjs";
 /** @typedef {import("../../../src/odf.mjs").OdpText} OdpText */
 /** @typedef {import("../../../src/odf.mjs").OdfEntry<OdsStructure, OdsText> | import("../../../src/odf.mjs").OdfEntry<OdpStructure, OdpText>} SheetOrDeckEntry */
 
-const SHAPES = {
-  "an unterminated <a  (96 KB)": () => "<text:p>ok</text:p>" + "<a ".repeat(32768),
-  "40,000 copies of <a b=\"": () => "<text:p>ok</text:p>" + "<a b=\"".repeat(40000),
-  "20,000 unclosed comments": () => "<text:p>ok</text:p>" + "<!-- x ".repeat(20000),
-  "<!x> x 200,000": () => "<text:p>ok</text:p>" + "<!x>".repeat(200000),
-  "20,000 unclosed CDATA": () => "<text:p>ok</text:p>" + "<![CDATA[ x ".repeat(20000),
-  "deep repeated markup": () => "<text:span>".repeat(60000) + "x",
-};
+/** @type {[string, () => string][]} */
+const SHAPES = [
+  ["an unterminated <a  (96 KB)", () => "<text:p>ok</text:p>" + "<a ".repeat(32768)],
+  ["40,000 copies of <a b=\"", () => "<text:p>ok</text:p>" + "<a b=\"".repeat(40000)],
+  ["20,000 unclosed comments", () => "<text:p>ok</text:p>" + "<!-- x ".repeat(20000)],
+  ["<!x> x 200,000", () => "<text:p>ok</text:p>" + "<!x>".repeat(200000)],
+  ["20,000 unclosed CDATA", () => "<text:p>ok</text:p>" + "<![CDATA[ x ".repeat(20000)],
+  ["deep repeated markup", () => "<text:span>".repeat(60000) + "x"],
+];
 
-for (const [shape, make] of Object.entries(SHAPES)) {
-  test(`R52 ${shape}: scanned_bytes is at most 4 times the part and the read answers`, async () => {
+test("R52 every shape: scanned_bytes is at most 4 times the part and the read answers", async () => {
+  for (const [shape, make] of SHAPES) {
     const xml = contentXml("odt", make());
     const bytes = buildZip(members("odt", { content: xml }));
     const size = new TextEncoder().encode(xml).length;
     const t = await odtEntry.text(bytes);
-    assert.equal(t.ok, true);
+    assert.equal(t.ok, true, shape);
     assert.equal(typeof t.counts.scanned_bytes, "number", "scanned_bytes is stated");
-    assert.equal(t.counts.scanned_bytes <= 4 * size, true, `${t.counts.scanned_bytes} > 4 * ${size}`);
+    assert.equal(t.counts.scanned_bytes <= 4 * size, true, `${shape}: ${t.counts.scanned_bytes} > 4 * ${size}`);
     assert.equal(t.counts.scanned_bytes > 0, true);
     /** @type {"structure"[]} */
     const ops = ["structure"];
     for (const op of ops) assert.equal((await odtEntry[op](bytes)).ok, true);
-  });
-}
+  }
+});
 
 test("R52 the same shapes inside a cell and a slide", async () => {
   const junk = "<a b=\"".repeat(40000);

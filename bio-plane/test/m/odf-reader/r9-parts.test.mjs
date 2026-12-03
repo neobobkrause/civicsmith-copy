@@ -114,13 +114,13 @@ test("R53 a file with no further parts answers parts [] on all three entries, ne
 test("R53 an ODT text box's words are answered once, as a text_box naming its paragraphs (G166); a paragraph outside a box stays body", async () => {
   /** @param {string} words */
   const box = (words) => `<draw:frame text:anchor-type="page"><draw:text-box><text:p>${words}</text:p></draw:text-box></draw:frame>`;
-  /** @type {{ page_anchored: TextBoxCase, in_table_cell: TextBoxCase, in_paragraph: TextBoxCase }} */
-  const cases = {
-    page_anchored: { body: `<text:p>Before</text:p>${box("Boxed words.")}<text:p>After</text:p>`, document: "Before\nAfter", paras: [1], ref: "¶2" },
-    in_table_cell: { body: `<table:table table:name="T"><table:table-row><table:table-cell>${box("Boxed words.")}</table:table-cell></table:table-row></table:table><text:p>After</text:p>`, document: "After", paras: [0], ref: "¶1" },
-    in_paragraph: { body: `<text:p>Before <draw:frame><draw:text-box><text:p>Boxed words.</text:p></draw:text-box></draw:frame>after</text:p><text:p>After</text:p>`, document: "Before after\nAfter", paras: [], ref: "¶1" },
-  };
-  for (const [name, c] of Object.entries(cases)) {
+  /** @type {[string, TextBoxCase][]} */
+  const cases = [
+    ["page_anchored", { body: `<text:p>Before</text:p>${box("Boxed words.")}<text:p>After</text:p>`, document: "Before\nAfter", paras: [1], ref: "¶2" }],
+    ["in_table_cell", { body: `<table:table table:name="T"><table:table-row><table:table-cell>${box("Boxed words.")}</table:table-cell></table:table-row></table:table><text:p>After</text:p>`, document: "After", paras: [0], ref: "¶1" }],
+    ["in_paragraph", { body: `<text:p>Before <draw:frame><draw:text-box><text:p>Boxed words.</text:p></draw:text-box></draw:frame>after</text:p><text:p>After</text:p>`, document: "Before after\nAfter", paras: [], ref: "¶1" }],
+  ];
+  for (const [name, c] of cases) {
     const t = await odtEntry.text(buildZip(members("odt", { body: c.body })));
     assert.ok(t.ok);
     const parts = t.parts;

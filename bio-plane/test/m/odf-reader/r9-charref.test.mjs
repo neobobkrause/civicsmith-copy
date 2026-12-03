@@ -12,8 +12,8 @@ const BAD = ["&#x110000;", "&#99999999999;", "&#xD800;", "&#0;", "&#12ab;", "&#x
 /** @param {string} inner */
 const odtBody = (inner) => `<text:p>before</text:p><text:p>${inner}</text:p>`;
 
-for (const ref of BAD) {
-  test(`R51 ${ref} in content.xml: every operation answers, text() states content.xml unreadable and final, and it is the same twice`, async () => {
+test("R51 each bad reference in content.xml: every operation answers, text() states content.xml unreadable and final, and it is the same twice", async () => {
+  for (const ref of BAD) {
     const bytes = buildZip(members("odt", { body: odtBody(ref) }));
     const a = await odtEntry.text(bytes), b = await odtEntry.text(bytes);
     assert.equal(a.ok, true);
@@ -27,8 +27,8 @@ for (const ref of BAD) {
     const p = await odtEntry.parts(bytes);
     assert.equal(p.ok, true);
     assert.deepEqual(p.undetermined.find((u) => u.part === "content.xml"), { part: "content.xml", why: "char_ref_invalid", final: true });
-  });
-}
+  }
+});
 
 test("R51 a bad reference in meta.xml, the manifest or styles.xml states that part and reads the rest", async () => {
   const good = tableOf("T", rowOf(cellOf("fine")));

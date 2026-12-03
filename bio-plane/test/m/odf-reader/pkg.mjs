@@ -154,11 +154,13 @@ export function metaXml(fields = {}) {
  */
 export function members(flavour, { body = "", styles = "", fonts = "", content, meta = null,
   manifest, manifestEntries = [], extra = [], mimetype = TYPES[flavour] } = {}) {
+  /** @param {string} name @param {string | Uint8Array} data @returns {Member} */
+  const member = (name, data) => ({ name, data });
   return [
     { name: "mimetype", data: mimetype, method: 0 },
-    ...(manifest === false ? [] : [{ name: "META-INF/manifest.xml", data: manifest ?? manifestXml(manifestEntries, flavour) }]),
-    ...(content === false ? [] : [{ name: "content.xml", data: content ?? contentXml(flavour, body, { styles, fonts }) }]),
-    ...(meta == null ? [] : [{ name: "meta.xml", data: meta }]),
+    ...(manifest === false ? [] : [member("META-INF/manifest.xml", manifest ?? manifestXml(manifestEntries, flavour))]),
+    ...(content === false ? [] : [member("content.xml", content ?? contentXml(flavour, body, { styles, fonts }))]),
+    ...(meta == null ? [] : [member("meta.xml", meta)]),
     ...extra,
   ];
 }

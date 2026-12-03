@@ -57,7 +57,7 @@ test("R34 refused when content.xml is over the bound (not inflated) or cannot be
     const over = await D(buildZip(withCd(members(f), "content.xml", { usize: OVER_BOUND })));
     refused(over, f);
     assert.match(over.basis, /over the declared-uncompressed text bound \(over_size_bound\)/);
-    /** @type {[{ crc?: number, usize?: number, lhOffset?: number }, string][]} */
+    /** @type {[{ crc?: number, usize?: number, csize?: number, lhOffset?: number }, string][]} */
     const cases = [[{ crc: 1 }, "crc_mismatch"], [{ usize: 5 }, "size_mismatch"], [{ lhOffset: 1 }, "local_header_invalid"]];
     for (const [cd, why] of cases) {
       const d = await D(buildZip(withCd(members(f), "content.xml", cd)));
