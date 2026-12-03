@@ -113,6 +113,8 @@
  * @property {SizeGuard} [guard]
  * @property {number | null} [page]
  * @property {string} [part]
+ * @property {string | null} [font]
+ * @property {number[] | null} [codes]
  */
 /**
  * A size guard's answer inside a marker (R18): the size and the limit.
@@ -166,7 +168,25 @@
  * @property {SuppliedCounts | null} [counts]
  * @property {SuppliedSheet[]} [sheets]
  * @property {SuppliedImage[]} [images]
+ * @property {SuppliedOcr | null} [ocr]
+ * @property {SuppliedCell[]} [cells]
  * @property {string} [container]
+ */
+/**
+ * An OCR transcription a caller supplied (R37), handed to the reader unchanged: its pages and the engine that read them.
+ * @typedef {Object} SuppliedOcr
+ * @property {SuppliedPage[]} [pages]
+ * @property {string} [engine]
+ */
+/**
+ * A sheet's typed cell (R37; office-readers R30), handed to the reader unchanged.
+ * @typedef {Object} SuppliedCell
+ * @property {string} [sheet]
+ * @property {string} [ref]
+ * @property {string} [type]
+ * @property {string | null} [value]
+ * @property {string | null} [formula]
+ * @property {string | null} [cached]
  */
 /**
  * Which part of the text a content type's `detect` is handed (R40): characters `from` to `to` of a text of `of` characters.

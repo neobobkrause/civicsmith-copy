@@ -12,14 +12,21 @@ import { createHash } from "node:crypto";
 import * as dp from "../registry.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 
+/** @import { ContentType, DoctypeContext, Detection, TypeReading, ViewSections } from "../doctypes/index.mjs" */
+/** @import { Reading, ReadingDone } from "../readtext.mjs" */
+/** @import { MinutesDue } from "../../jurisdictions/types.mjs" */
+
 const { doctypeFor, doctypes, registerDoctype, readText, assess, NO_TYPE, CONFIDENCE, CONTRACT } = dp;
-const enc = (s) => new TextEncoder().encode(s);
-const sha256 = async (b) => createHash("sha256").update(b).digest("hex");
+const enc = /** @param {string} s @returns {Uint8Array} */ (s) => new TextEncoder().encode(s);
+const sha256 = /** @param {Uint8Array} b @returns {Promise<string>} */ async (b) => createHash("sha256").update(b).digest("hex");
+
+/* A determined reading, or the test fails here, as reading its doctype or parsed off a refused one would. */
+const done = /** @param {Reading} r @returns {ReadingDone} */ (r) => { assert.ok(r.determined, r.why); return r; };
 
 /* A stub type: `confidence` on its marker word (CERTAIN by default). */
-const stub = (key, marker, extra, confidence = CONFIDENCE.CERTAIN) => ({
+const stub = /** @param {string} key @param {string} marker @param {{ fallback?: boolean, parse?: (ctx: DoctypeContext) => TypeReading } | null} [extra] @param {string} [confidence] @returns {ContentType} */ (key, marker, extra, confidence = CONFIDENCE.CERTAIN) => ({
   key, label: `stub ${key}`, version: 1, contract: CONTRACT.SUBSTANCE,
-  detect: (ctx) => (String(ctx.text || "").includes(marker)
+  detect: /** @param {DoctypeContext} ctx @returns {Detection} */ (ctx) => (String(ctx.text || "").includes(marker)
     ? { match: true, confidence, signals: [marker] } : { match: false }),
   parse: () => ({ entities: [], facts: { read_by: key } }),
   assess: () => ({ meaningful: false, events: [], confirmed: null, why: "stub" }),
@@ -31,16 +38,18 @@ test("R36 R4 R13 R19 R35 nothing is registered by default: doctypeFor answers th
   assert.ok(Object.isFrozen(NO_TYPE));
   assert.deepEqual({ ...NO_TYPE }, { key: "unregistered", label: localize("docprofile.registry.no_content_type_is_registered", "no content type is registered"), version: 0,
                                      fallback: true, contract: CONTRACT.SUBSTANCE });
-  for (const ctx of [{ text: "a letter about nothing in particular" }, { text: "" }, {}]) {
+  /** @type {DoctypeContext[]} */
+  const ctxs = [{ text: "a letter about nothing in particular" }, { text: "" }, {}];
+  for (const ctx of ctxs) {
     const r = doctypeFor(ctx);
     assert.equal(r.type, NO_TYPE);
     assert.deepEqual([r.confidence, r.signals, r.considered, r.also], [CONFIDENCE.NONE, [], [], []]);
     assert.equal(r.why, localize("docprofile.registry.no_content_type_is_registered_to_recognise", "no content type is registered to recognise documents, so this one is not read as any type: nothing is read from it and what changes in it is not described"));
   }
   // readText: a determined reading with no reader, stated (R19)
-  const t = readText("a letter about nothing in particular", {});
+  const t = done(readText("a letter about nothing in particular", {}));
   assert.deepEqual([t.determined, t.doctype.type, t.parsed], [true, NO_TYPE, null]);
-  assert.match(t.parse_error, /unregistered content type declares no reader/);
+  assert.match(String(t.parse_error), /unregistered content type declares no reader/);
   // assess: the substance differs and nothing is claimed about it (R13)
   const a = await assess(enc("<p>one</p>"), enc("<p>two</p>"), { sha256 });
   assert.deepEqual([a.content_type, a.verdict, a.meaningful, a.events, a.stopped_at],
@@ -53,7 +62,10 @@ test("R36 R4 R13 R19 R35 nothing is registered by default: doctypeFor answers th
 test("R36 R4 R5 the seam: registerDoctype appends a new key, replaces a held key in its own slot, refuses a malformed member; the order decides", () => {
   assert.equal(typeof registerDoctype, "function");
   // a refused member: stated, never thrown, registry unchanged
-  for (const bad of [null, 3, {}, { key: "" }, { key: 7, detect() {} }, { key: "x" }, { key: "x", detect: 1 }]) {
+  /* malformed members, deliberately not content types */
+  /** @type {Array<ContentType | null>} */
+  const malformed = [null, 3, {}, { key: "" }, { key: 7, detect() {} }, { key: "x" }, { key: "x", detect: 1 }];
+  for (const bad of malformed) {
     const r = registerDoctype(bad);
     assert.equal(r.ok, false);
     assert.match(r.why, /./);
@@ -87,7 +99,7 @@ test("R36 R4 R5 the seam: registerDoctype appends a new key, replaces a held key
   assert.deepEqual(best.considered.map((c) => c.key), ["stub_possible", "stub_likely"]);
   assert.deepEqual(best.also.map((x) => x.key), ["stub_possible"]);
   // readText reads with the registered member
-  assert.deepEqual(readText("SECOND", {}).parsed.facts, { read_by: "stub_second" });
+  assert.deepEqual(done(readText("SECOND", {})).parsed?.facts, { read_by: "stub_second" });
   // the registered fallback answers what nothing recognises
   const none = doctypeFor({ text: "nothing at all" });
   assert.deepEqual([none.type, none.confidence], [fallback, CONFIDENCE.NONE]);
@@ -107,7 +119,10 @@ test("R4 R13 R19 R35 with the fallback replaced by a type that is not one, docty
 });
 
 test("R37 readText hands the reader the supplied structure as ctx.supplied, unchanged: pages (an empty one included), markers, images, ocr, typed cells; null for a bare string", () => {
+  /** @type {DoctypeContext | null} */
   let seen = null;
+  /* The context the reader was last handed; read through a function, since the reader sets it. */
+  const handed = /** @returns {DoctypeContext} */ () => { if (!seen) throw new Error("the reader was never called"); return seen; };
   assert.equal(registerDoctype(stub("stub_structure", "STRUCT-STUB", {
     parse: (ctx) => { seen = ctx; return { entities: [], facts: {} }; } })).ok, true);
   const supplied = {
@@ -121,29 +136,31 @@ test("R37 readText hands the reader the supplied structure as ctx.supplied, unch
     counts: { chars: 20, undetermined: 1 },
   };
   const frozen = JSON.stringify(supplied);
-  const r = readText(supplied, {});
+  const r = done(readText(supplied, {}));
   assert.equal(r.determined, true);
   assert.equal(r.doctype.type.key, "stub_structure");
-  assert.equal(seen.supplied, supplied, "the very object the caller gave");
-  assert.equal(JSON.stringify(seen.supplied), frozen, "unchanged");
-  assert.equal(seen.supplied.pages[1].text, "", "the page with no text layer is there");
-  for (const k of ["undetermined", "images", "ocr", "cells"]) assert.deepEqual(seen.supplied[k], JSON.parse(frozen)[k], k);
-  assert.equal(seen.text, "STRUCT-STUB page one");
-  assert.equal(typeof seen.locate, "function");
+  assert.equal(handed().supplied, supplied, "the very object the caller gave");
+  assert.equal(JSON.stringify(handed().supplied), frozen, "unchanged");
+  assert.equal(handed().supplied?.pages?.[1]?.text, "", "the page with no text layer is there");
+  /** @type {{ readonly [member: string]: unknown } | null | undefined} */
+  const members = handed().supplied;
+  for (const k of ["undetermined", "images", "ocr", "cells"]) assert.deepEqual(members?.[k], JSON.parse(frozen)[k], k);
+  assert.equal(handed().text, "STRUCT-STUB page one");
+  assert.equal(typeof handed().locate, "function");
   // a caller's own ctx.supplied never stands in for the text's structure
   readText(supplied, { supplied: { forged: true } });
-  assert.equal(seen.supplied, supplied);
+  assert.equal(handed().supplied, supplied);
   // a bare string carries no structure
   readText("STRUCT-STUB plain", { supplied: { forged: true } });
-  assert.equal(seen.supplied, null);
+  assert.equal(handed().supplied, null);
   // a sheet's paragraphs-only shape too
   const sheet = { paragraphs: [{ para: 0, text: "STRUCT-STUB" }], cells: supplied.cells };
   readText(sheet, {});
-  assert.equal(seen.supplied, sheet);
+  assert.equal(handed().supplied, sheet);
 });
 
 test("R36 R30 the shared helper practiceValue carries the unit a profile counts in, so no reader counts business days as calendar days", () => {
-  const view = (fact) => ({ practice: { minutes_due_days: fact } });
+  const view = /** @param {MinutesDue} fact @returns {ViewSections} */ (fact) => ({ practice: { minutes_due_days: fact } });
   assert.deepEqual(dp.practiceValue({ view: view({ value: 10, count: "business", basis: "OMC 2.20.160" }) }, "minutes_due_days"),
                    { value: 10, basis: "OMC 2.20.160", count: "business" });
   assert.deepEqual(dp.practiceValue({ view: view({ value: 21, basis: "m" }) }, "minutes_due_days"),
