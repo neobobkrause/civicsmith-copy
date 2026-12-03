@@ -1,4 +1,4 @@
-Length: 185 lines. Last section: "Formats a module reads by its own requirements".
+Length: 190 lines. Last section: "The test sandbox's temporary folder".
 
 # civicsmith: ARCH's technical decisions
 
@@ -183,3 +183,8 @@ Decided: 2 Dec 2026; the default fetch and the locale data added the same day.
 Decision: where a module's requirements make it the reader of a format its callers hand it, that format is the module's own channel under R2 and R16: the module owns it and is its reader, and other modules read it only through that module. Where the module gives such a value a shape (R2) or casts what it decoded (R16), the code stays as it is: the job states the input as `unknown`, keeps the guard or cast, and leaves the place listed, because the tool cannot see that the data is the module's own. No other module is named as the format's owner. First cases: `record-grammar` (`readJson` of a bundle's files, `sha256`'s chunk guard, the casts on parsed bundle and front-matter data) and `signatures` (`verifySshsig`'s allowed keys, `verifyReleaseNotice`'s notice and notes).
 Why: the requirements name these modules as the readers of these formats, so the data is their own channel in substance; removing a guard or a cast would change results for malformed input, which a conversion must not. The tool's inability to record a handed-in format as the module's own is reported to PROCESS. Raised by record-grammar #7 (PR 1860) and signatures #5 (PR 1869).
 Decided: 2 Dec 2026.
+
+## The test sandbox's temporary folder
+Decision: `test-support`'s `bio-plane/test/sandbox.mjs` redirects the process's temporary folder (`process.env.TMPDIR`) to its own sandbox when a test loads it, so a test that then asks the host for the temporary folder (`os.tmpdir()`, `mkdtemp` in it, a child process or miniflare that inherits it) reaches test-support by that redirection, not by an export. The tool lists each such place as a use of an unnamed item of `sandbox.mjs` that is not in its interface (S5). These places stay listed, as the decision "Host facilities that modules' tests use" keeps any test's use of the host. The module list does not change (the file is already among test-support's `public`), no job converts them, and no work is placed against `test-support`. A job may instead import the exported `SANDBOX` where it wants the folder by name.
+Why: the dependency is a setting the sandbox writes, not a value it exports, so no listing can carry it; the listed place tells the module of each change to test-support's files, which is the right notice for a module whose tests run inside its sandbox. Raised by ooxml #8 (PR 1875), csv-reader #10 (PR 1876) and office-readers #17 (PR 1887).
+Decided: 3 Dec 2026.

@@ -28,10 +28,58 @@
  * defect that left biosmoke7 with zero service bindings for a month.
  */
 
+/**
+ * The parsed `wrangler.jsonc` as this derivation reads it: each field is optional, and only the fields read here are
+ * stated. A binding class it does not carry is any value, refused by name when present (R14).
+ * @typedef {Object} WranglerConfig
+ * @property {{[name: string]: unknown}} [vars] plain values, each sent as text
+ * @property {Array<{binding: string, bucket_name: string}>} [r2_buckets]
+ * @property {Array<{binding: string, service: string}>} [services]
+ * @property {unknown} [durable_objects]
+ * @property {{binding?: unknown} | null | false} [browser]
+ * @property {{subrequests?: unknown, cpu_ms?: unknown, [key: string]: unknown} | null} [limits]
+ * @property {unknown} [triggers]
+ * @property {unknown} [observability]
+ * @property {unknown} [kv_namespaces]
+ * @property {unknown} [d1_databases]
+ * @property {unknown} [queues]
+ * @property {unknown} [analytics_engine_datasets]
+ * @property {unknown} [ai]
+ * @property {unknown} [vectorize]
+ * @property {unknown} [hyperdrive]
+ * @property {unknown} [dispatch_namespaces]
+ * @property {unknown} [mtls_certificates]
+ * @property {unknown} [send_email]
+ * @property {unknown} [wasm_modules]
+ * @property {unknown} [data_blobs]
+ * @property {unknown} [text_blobs]
+ */
+/** @typedef {{type: "plain_text" | "secret_text", name: string, text: string}} TextBinding */
+/** @typedef {{type: "r2_bucket", name: string, bucket_name: string}} BucketBinding */
+/** @typedef {{type: "service", name: string, service: string}} ServiceBinding */
+/** @typedef {{type: "browser", name: string}} BrowserBinding */
+/** One binding of the upload metadata deploy.mjs sends. @typedef {TextBinding | BucketBinding | ServiceBinding | BrowserBinding} Binding */
+/** @typedef {{slug?: string, version?: string | number, instanceAiToken?: string}} DeriveArgs */
+/** @typedef {{subrequests: number, cpu_ms?: unknown}} Limits */
+/** @typedef {{verdict: "MATCH" | "MISMATCH" | "UNDETERMINED", why: string}} LimitsVerdict */
+/** @typedef {{verdict: "MATCH" | "MISMATCH" | "UNREADABLE", why: string}} ReadBackVerdict */
+/** @typedef {{enabled: true}} Observability */
+/** @typedef {{location?: unknown, generation?: unknown}} StorePlaceFlags */
+/** @typedef {{bindings: TextBinding[], remove: string[]}} StorePlace */
+
+/** The items of a list, each of no stated kind, or null for anything else.
+ *  @param {unknown} x @returns {unknown[] | null} */
+const listOf = (x) => (Array.isArray(x) ? x : null);
+
+/* runtime-limits' name of the binding the instance reads (its `tokens.mjs`). A marked copy, not an import: the deploy
+   scripts run where only `scripts/` is present (release's fixture repository), and an import would load `src/`. */
+const copyOf_runtime_limits_INSTANCE_AI_BINDING = "INSTANCE_AI_TOKEN";
+
 const CARRIED = new Set(["vars", "r2_buckets", "services", "durable_objects", "browser"]);
 /* Binding-declaring wrangler keys this derivation would MISCARRY if present.
    Listed explicitly so a new class in the config fails the deploy loudly in
    the same turn it appears, instead of deploying a plane quietly missing it. */
+/** @type {ReadonlyArray<"kv_namespaces" | "d1_databases" | "queues" | "analytics_engine_datasets" | "ai" | "vectorize" | "hyperdrive" | "dispatch_namespaces" | "mtls_certificates" | "send_email" | "wasm_modules" | "data_blobs" | "text_blobs">} */
 const KNOWN_BINDING_KEYS = [
   "kv_namespaces", "d1_databases", "queues", "analytics_engine_datasets",
   "ai", "vectorize", "hyperdrive", "dispatch_namespaces",
@@ -48,13 +96,19 @@ const KNOWN_BINDING_KEYS = [
  * D-260's organisation `ai` credential (DIST-9), carried the same way and NEVER
  * generated here: a member mints it on the instance, so a deploy only carries
  * the value the operator's environment holds.
+ * @param {WranglerConfig} cfg
+ * @param {DeriveArgs} [args]
+ * @returns {Binding[]}
+ * @throws {Error} REFUSED [NO_SLUG], [NO_VERSION], [UNKNOWN_BINDING_CLASS], [BROWSER_BINDING_UNNAMED] or [PHANTOM_TARGET]
  */
 export function deriveBindings(cfg, { slug, version, instanceAiToken } = {}) {
   if (!slug) throw new Error("REFUSED [NO_SLUG]: the binding derivation needs the instance slug — a default would be the hardcoded name D-292 exists to forbid.");
   if (!version) throw new Error("REFUSED [NO_VERSION]: the binding derivation needs the version the rollout gate will wait for.");
 
-  const present = KNOWN_BINDING_KEYS.filter((k) =>
-    cfg[k] !== undefined && (Array.isArray(cfg[k]) ? cfg[k].length > 0 : true));
+  const present = KNOWN_BINDING_KEYS.filter((k) => {
+    const v = cfg[k], l = listOf(v);
+    return v !== undefined && (l ? l.length > 0 : true);
+  });
   if (present.length) {
     throw new Error(
       `REFUSED [UNKNOWN_BINDING_CLASS]: wrangler.jsonc declares ${present.join(", ")}, `
@@ -63,6 +117,7 @@ export function deriveBindings(cfg, { slug, version, instanceAiToken } = {}) {
       + "change that adds it to the config.");
   }
 
+  /** @type {Binding[]} */
   const bindings = [
     { type: "plain_text", name: "VERSION", text: String(version) },
     /* D-102: the instance name IS the worker name; bound from the slug because
@@ -84,18 +139,19 @@ export function deriveBindings(cfg, { slug, version, instanceAiToken } = {}) {
   /* DIST-11 (IC-252's owed act): the Browser Rendering binding D-64's render arm looks for (`render.mjs` `rendererFor`).
      A config that declares `browser` must NAME its binding; one that does not declare it derives none, and the plane
      answers `renderer: "none"` exactly as before. */
-  if (cfg.browser !== undefined) {
-    if (!cfg.browser || typeof cfg.browser.binding !== "string" || !cfg.browser.binding)
+  const browser = cfg.browser;
+  if (browser !== undefined) {
+    if (!browser || typeof browser.binding !== "string" || !browser.binding)
       throw new Error("REFUSED [BROWSER_BINDING_UNNAMED]: wrangler.jsonc declares `browser` without a `binding` name.");
-    bindings.push({ type: "browser", name: cfg.browser.binding });
+    bindings.push({ type: "browser", name: browser.binding });
   }
   if (instanceAiToken) {
-    bindings.push({ type: "secret_text", name: "INSTANCE_AI_TOKEN", text: instanceAiToken });
+    bindings.push({ type: "secret_text", name: copyOf_runtime_limits_INSTANCE_AI_BINDING, text: instanceAiToken });
   }
 
   /* The phantom must not survive derivation in any position. */
   for (const b of bindings) {
-    if (b.service === "bio-plane") {
+    if (b.type === "service" && b.service === "bio-plane") {
       throw new Error("REFUSED [PHANTOM_TARGET]: a derived binding still targets 'bio-plane', a name nothing is ever deployed under (D-292).");
     }
   }
@@ -106,10 +162,12 @@ export function deriveBindings(cfg, { slug, version, instanceAiToken } = {}) {
  *  refusal should be ours and name the missing worker, not Cloudflare's 10143).
  *  The instance's own slug is excluded — the PUT that carries the binding is
  *  the PUT that creates/updates that very worker (the installer's noSelf
- *  lesson: the self-reference is the one target that cannot pre-exist). */
+ *  lesson: the self-reference is the one target that cannot pre-exist).
+ *  @param {Binding[]} bindings
+ *  @param {string} slug
+ *  @returns {string[]} */
 export function serviceTargets(bindings, slug) {
-  return bindings.filter((b) => b.type === "service" && b.service !== slug)
-                 .map((b) => b.service);
+  return bindings.flatMap((b) => (b.type === "service" && b.service !== slug ? [b.service] : []));
 }
 
 /* ---- D-54: the subrequest ceiling is DECLARED, carried and read back ----
@@ -128,11 +186,15 @@ export function serviceTargets(bindings, slug) {
 const KNOWN_LIMIT_KEYS = new Set(["subrequests", "cpu_ms"]);
 
 /** The `limits` object deploy.mjs sends in the upload metadata (wrangler's own
- *  upload uses the same field, `limits: { cpu_ms, subrequests }`). */
+ *  upload uses the same field, `limits: { cpu_ms, subrequests }`).
+ *  @param {WranglerConfig | null | undefined} cfg
+ *  @returns {Limits}
+ *  @throws {Error} REFUSED [NO_SUBREQUEST_LIMIT] or [UNKNOWN_LIMIT_KEY]
+ *  @bound subrequests: a whole number of 1 or more */
 export function deriveLimits(cfg) {
   const lim = cfg && cfg.limits;
   const n = lim && lim.subrequests;
-  if (!Number.isInteger(n) || n <= 0) {
+  if (!lim || typeof n !== "number" || !Number.isInteger(n) || n <= 0) {
     throw new Error(
       "REFUSED [NO_SUBREQUEST_LIMIT]: wrangler.jsonc sets no explicit positive integer "
       + "`limits.subrequests`, so the deployed plane's ceiling would be whatever Cloudflare's "
@@ -144,6 +206,7 @@ export function deriveLimits(cfg) {
       `REFUSED [UNKNOWN_LIMIT_KEY]: wrangler.jsonc's limits declares ${unknown.join(", ")}, `
       + "which this derivation does not carry. Teach deriveLimits the key in the same change.");
   }
+  /** @type {Limits} */
   const out = { subrequests: n };
   if (lim.cpu_ms !== undefined) out.cpu_ms = lim.cpu_ms;
   return out;
@@ -152,7 +215,10 @@ export function deriveLimits(cfg) {
 /** Read the deployed script's settings back against what was sent. Three honest
  *  answers and no fourth: MATCH, MISMATCH (a value that is not ours — the deploy
  *  must not report success), or UNDETERMINED (the settings did not state the
- *  field, or could not be read — never read as a match). */
+ *  field, or could not be read — never read as a match).
+ *  @param {{limits?: {subrequests?: unknown} | null} | null | undefined} settings
+ *  @param {{subrequests: unknown}} want
+ *  @returns {LimitsVerdict} */
 export function limitsReadBack(settings, want) {
   if (!settings || typeof settings !== "object") {
     return { verdict: "UNDETERMINED", why: "the script settings could not be read" };
@@ -175,26 +241,41 @@ export function limitsReadBack(settings, want) {
 const CRON_FIELDS = 5;       /* minute hour day-of-month month day-of-week */
 const MAX_CRONS = 3;         /* the platform's limit per Worker */
 
-/** The cron strings deploy.mjs sets, as the config states them; none declared is the empty list (the script is set to none). */
+/** The cron strings deploy.mjs sets, as the config states them; none declared is the empty list (the script is set to none).
+ *  @param {WranglerConfig | null | undefined} cfg
+ *  @returns {string[]}
+ *  @throws {Error} REFUSED [INVALID_CRONS]
+ *  @bound at most 3 crons, each of 5 fields, none twice */
 export function deriveCrons(cfg) {
   const t = cfg && cfg.triggers;
   if (t === undefined || t === null) return [];
+  /** @param {string} why */
   const bad = (why) => new Error(`REFUSED [INVALID_CRONS]: wrangler.jsonc's triggers.crons ${why}.`);
   if (typeof t !== "object" || Array.isArray(t)) throw bad("is not under a `triggers` object");
-  if (t.crons === undefined) return [];
-  if (!Array.isArray(t.crons)) throw bad("is not a list of cron strings");
-  for (const c of t.crons)
+  const crons = "crons" in t ? t.crons : undefined;
+  if (crons === undefined) return [];
+  const items = listOf(crons);
+  if (!items) throw bad("is not a list of cron strings");
+  /** @type {string[]} */
+  const list = [];
+  for (const c of items) {
     if (typeof c !== "string" || c.trim().split(/\s+/).length !== CRON_FIELDS || c !== c.trim())
       throw bad(`holds ${JSON.stringify(c)}, which is not a cron of ${CRON_FIELDS} fields`);
-  if (new Set(t.crons).size !== t.crons.length) throw bad("names the same cron twice");
-  if (t.crons.length > MAX_CRONS) throw bad(`holds ${t.crons.length}; a Worker can have ${MAX_CRONS}`);
-  return [...t.crons];
+    list.push(c);
+  }
+  if (new Set(list).size !== list.length) throw bad("names the same cron twice");
+  if (list.length > MAX_CRONS) throw bad(`holds ${list.length}; a Worker can have ${MAX_CRONS}`);
+  return [...list];
 }
 
 /** The schedules read back against the crons sent. MATCH only when the script holds exactly those, as a set; anything
- *  else is a MISMATCH saying what it holds. `held` is the list of cron strings read, or null when it could not be. */
+ *  else is a MISMATCH saying what it holds. `held` is the list of cron strings read, or null when it could not be.
+ *  @param {string[] | null | undefined} held
+ *  @param {string[]} want
+ *  @returns {ReadBackVerdict} */
 export function schedulesReadBack(held, want) {
   if (!Array.isArray(held)) return { verdict: "UNREADABLE", why: "the script's schedules could not be read" };
+  /** @param {string[]} l */
   const show = (l) => (l.length ? l.join(" | ") : "none");
   const same = held.length === want.length && want.every((c) => held.includes(c));
   return same
@@ -214,10 +295,13 @@ export function schedulesReadBack(held, want) {
  * dropped, and never defaulted: nothing is sent that the config does not state. */
 const KNOWN_OBSERVABILITY_KEYS = new Set(["enabled"]);
 
-/** The `observability` object deploy.mjs sends in the upload metadata: `{ enabled: true }`. */
+/** The `observability` object deploy.mjs sends in the upload metadata: `{ enabled: true }`.
+ *  @param {WranglerConfig | null | undefined} cfg
+ *  @returns {Observability}
+ *  @throws {Error} REFUSED [NO_OBSERVABILITY] or [UNKNOWN_OBSERVABILITY_KEY] */
 export function deriveObservability(cfg) {
   const o = cfg && cfg.observability;
-  if (!o || typeof o !== "object" || Array.isArray(o) || o.enabled !== true) {
+  if (!o || typeof o !== "object" || Array.isArray(o) || !("enabled" in o) || o.enabled !== true) {
     throw new Error(
       "REFUSED [NO_OBSERVABILITY]: wrangler.jsonc does not state `observability: { enabled: true }`, and a script upload that "
       + "sends none turns the script's Workers Logs off (G54). Turn them on in the config; the deploy sends what it states.");
@@ -233,7 +317,10 @@ export function deriveObservability(cfg) {
 
 /** Read the deployed script's settings back against what was sent. Three honest answers: MATCH (the settings report Workers
  *  Logs enabled), MISMATCH (they report it off, or state none: the platform reports an off script without the key), or
- *  UNREADABLE (the settings could not be read: never read as a match). Only `enabled` was sent, so only it is compared. */
+ *  UNREADABLE (the settings could not be read: never read as a match). Only `enabled` was sent, so only it is compared.
+ *  @param {{observability?: {enabled?: unknown} | null} | null | undefined} settings
+ *  @param {{enabled: unknown}} want
+ *  @returns {ReadBackVerdict} */
 export function observabilityReadBack(settings, want) {
   if (!settings || typeof settings !== "object") return { verdict: "UNREADABLE", why: "the script settings could not be read" };
   const got = settings.observability;
@@ -249,12 +336,20 @@ export function observabilityReadBack(settings, want) {
  * room; `1` is the first room, so it sends no STORE_GENERATION and removes a held one (the rollback). The hint list is
  * runtime-limits' own (`STORE_HINTS`), passed in, so this file keeps no second copy. Nothing is defaulted: a flag that is
  * not given sends nothing and a held binding is kept by deploy.mjs's rule (R34). */
+/** @type {RegExp} */
 export const STORE_GENERATION_PATTERN = /^[1-9][0-9]*$/;
 
 /** `{ bindings, remove }` for the flags: `bindings` the plain_text bindings to send, `remove` the names a held binding of
- *  which must NOT be kept. A value that is not valid is refused by name before anything is uploaded. */
+ *  which must NOT be kept. A value that is not valid is refused by name before anything is uploaded.
+ *  @param {StorePlaceFlags} [flags]
+ *  @param {readonly string[]} [hints]
+ *  @returns {StorePlace}
+ *  @throws {Error} REFUSED [BAD_STORE_LOCATION] or [BAD_STORE_GENERATION] */
 export function deriveStorePlace({ location, generation } = {}, hints = []) {
-  const bindings = [], remove = [];
+  /** @type {TextBinding[]} */
+  const bindings = [];
+  /** @type {string[]} */
+  const remove = [];
   if (location !== undefined) {
     if (typeof location !== "string" || !hints.includes(location))
       throw new Error(`REFUSED [BAD_STORE_LOCATION]: ${JSON.stringify(location ?? null)} is not one of Cloudflare's location hints (${hints.join(", ")}).`);

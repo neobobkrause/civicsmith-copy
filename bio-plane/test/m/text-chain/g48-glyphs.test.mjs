@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { glyphCount } from "../../../src/textchain.mjs";
 
+/** @param {unknown} s @returns {number} */
 const spelled = (s) => {
   if (typeof s !== "string") return 0;
   let n = 0;
@@ -13,6 +14,7 @@ const spelled = (s) => {
   return n;
 };
 
+/** @param {number} len @returns {string} */
 const mixed = (len) => {
   const parts = ["a", "Z", "é", "ñ", "漢", "字", " ", "\t", " ", "\u{1F600}", "\u{10348}", "7", "\n", " "];
   let s = "";
@@ -23,9 +25,11 @@ const mixed = (len) => {
 test("R73 G48 (a): counting glyphs makes no regexp test or exec call", () => {
   const text = mixed(10000);
   const test0 = RegExp.prototype.test, exec0 = RegExp.prototype.exec;
-  let calls = 0, got;
-  RegExp.prototype.test = function (...a) { calls++; return test0.apply(this, a); };
-  RegExp.prototype.exec = function (...a) { calls++; return exec0.apply(this, a); };
+  let calls = 0;
+  /** @type {number | undefined} */
+  let got;
+  RegExp.prototype.test = /** @this {RegExp} @param {[string]} a */ function (...a) { calls++; return test0.apply(this, a); };
+  RegExp.prototype.exec = /** @this {RegExp} @param {[string]} a */ function (...a) { calls++; return exec0.apply(this, a); };
   try { got = glyphCount(text); } finally { RegExp.prototype.test = test0; RegExp.prototype.exec = exec0; }
   assert.equal(calls, 0);
   assert.equal(got, spelled(text));
