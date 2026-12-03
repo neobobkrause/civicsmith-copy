@@ -10,7 +10,12 @@ import { build } from "./pdf.mjs";
 const TYPE0 = "<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-H /DescendantFonts [13 0 R] /ToUnicode 11 0 R >>";
 const CID = "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /X /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 1000 >>";
 
-/** A one-page file whose only font is a Type0 font with the given CMap body; the page shows `shown` (a hex string). */
+/** @import { PdfStructureOk } from "../../../src/pdfstructure.mjs" */
+
+/** A one-page file whose only font is a Type0 font with the given CMap body; the page shows `shown` (a hex string).
+ * @param {string} cmap
+ * @param {string} shown
+ * @returns {Promise<{ text: string, marks: string[], r: PdfStructureOk }>} */
 async function read(cmap, shown) {
   const o = {
     1: "<< /Type /Catalog /Pages 2 0 R >>", 2: "<< /Type /Pages /Kids [100 0 R] /Count 1 >>", 10: TYPE0, 13: CID,
@@ -19,7 +24,10 @@ async function read(cmap, shown) {
     101: { data: `BT /F1 12 Tf 40 700 Td ${shown} Tj ET` },
   };
   const r = await extractPdfStructure(build(o));
-  return { text: r.text.pages[0].text, marks: r.text.undetermined.map((u) => `${u.reason}:${u.codes}`), r };
+  if (!r.ok) assert.fail(`the file was refused: ${r.reason}`);
+  const first = r.text.pages[0];
+  if (!first) assert.fail("the file read as no page");
+  return { text: first.text, marks: r.text.undetermined.map((u) => `${u.reason}:${u.codes}`), r };
 }
 
 const FOUR = "1 begincodespacerange <00000000> <FFFFFFFF> endcodespacerange";
@@ -53,6 +61,7 @@ test("R12: a code is unsigned whatever its width (a 4-byte code at or above 0x80
 
 test("R12: a bfrange of more codes than the bound is looked up arithmetically, and the text is exactly what expansion gives", async () => {
   const cap = boundOf("pdf", "bfrange_codes");
+  /** @param {number} n */
   const hexN = (n) => n.toString(16).padStart(8, "0").toUpperCase();
   const heap0 = process.memoryUsage().heapUsed;
   const big = await read(`${FOUR} 1 beginbfrange <00000000> <00FFFFFF> <0041> endbfrange`, "<00000000000000190000FFFF>");
@@ -71,6 +80,7 @@ test("R12: a bfrange of more codes than the bound is looked up arithmetically, a
 
 test("R12: sections apply in the order the CMap states them: a later range replaces an earlier entry, a later entry replaces a larger range", async () => {
   const cap = boundOf("pdf", "bfrange_codes");
+  /** @param {number} n */
   const hexN = (n) => n.toString(16).padStart(8, "0").toUpperCase();
   const last = hexN(cap + 100);
   /* bfchar sections are applied before bfrange sections (as full expansion has always done), so the range replaces the entry in it */
