@@ -80,7 +80,7 @@ export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./
 /** @import { ListenerRefused } from "../member-roster/index.mjs" */
 /** @import { Credentials, MovedServices } from "../credentials/index.mjs" */
 /** @import { Attestation } from "../attestation/index.mjs" */
-/** @import { Acquisition } from "../acquisition/index.mjs" */
+/** @import { Acquisition, SessionState, KeepLater as AcquisitionKeepLater } from "../acquisition/index.mjs" */
 /** @import { ResumableSha256Stream } from "../record-grammar/sha256.mjs" */
 
 /* ---- the kinds this module's code shares (its entries' own kinds are stated beside them) ---- */
@@ -672,7 +672,7 @@ const isWithinRefusal = (v) => !!v && typeof v === "object" && isFields(v) && v.
 /** R109: one job row an upload owes, as the registrar is handed it. @typedef {{kind: string, sha: string, carrier: string, parts?: string[]}} JobEntry */
 /** R109 (G126): the registrar of the job rows (the store's `registerJob`, else the call's); its answer is judged where it is read. @typedef {(entry: JobEntry) => unknown} JobRegistrar */
 /** R109: the arming of the jobs' alarm after the filing commits (the store's `armJobs`, else the call's). @typedef {() => unknown} JobArmer */
-/** R103: the plane's owed-work ledger taking a keep (`keepLater({sha, parts})`); its answer is judged where it is read. @typedef {(handover: {sha: string, parts: string[]}) => unknown} KeepLater */
+/** R103: the plane's owed-work ledger taking a keep (`keepLater({sha, parts})`); as acquisition states the keep it hands on (its R96, R116). @typedef {AcquisitionKeepLater} KeepLater */
 /** R113: the object key of a digest in the evidence bucket (the door's `key`, else the store's `evidenceKey`); its answer is handed to the bucket. @typedef {(digest: unknown) => unknown} EvidenceKeyOf */
 /** R111: the byte ledger as an upload counts on it (`runtime-limits`' `byteLedger`); its answers are not read. @typedef {{hold: (n: number, tag: string) => unknown, release: (n: number, tag: string) => unknown}} ByteLedger */
 /** Whether `v` has `hold` and `release` functions (as `typeof v.hold === "function" && …` reads it). @param {unknown} v @returns {v is ByteLedger} */
@@ -1253,7 +1253,7 @@ export class Capture {
    *  @property {unknown} type
    *  @property {unknown} at
    *  @property {unknown} within
-   *  @property {() => Promise<unknown>} judge the content type the bytes are profiled with
+   *  @property {() => Promise<string | null>} judge the content type the bytes are profiled with
    *  @property {Uint8Array | null} firstPart
    *  @property {Uint8Array | null | undefined} [held]
    *  @property {(() => void) | null} [settle] */
@@ -1373,7 +1373,7 @@ export class Capture {
     /** @type {{keep_pending?: true}} */
     const pending = keepPending ? { keep_pending: true } : {};
     const judge = async () => {
-      /** @type {unknown} */
+      /** @type {string | null} */
       let ct = null;
       if (!multipart) {
         try {
@@ -1449,7 +1449,7 @@ export class Capture {
       ...(reg ? {} : { jobs: { not_registered: [...(stated(profile) ? [] : [{ kind: "reading", reason: "NO_REGISTRAR" }]), ...(isZip(profile) ? [{ kind: "unpack", reason: "NO_REGISTRAR" }] : [])] } }),
     });
     /* the profile of the bytes: from the bytes the upload holds when it holds them, else as `profileOf` reads the store */
-    /** @param {unknown} ct */
+    /** @param {string | null} ct */
     const profileThe = async (ct) => {
       /* a declared text type over bytes the one rule judged not text (`ct` null) is no declaration of a format: the declaration never contradicts the bytes (R107) */
       /** @param {unknown} judged */
@@ -2174,14 +2174,17 @@ export class Capture {
     } catch (e) {
       out = { ok: false, attempts: [], reason: "ATTEST_FAILED", note: String(isFields(e) && e.message || e).slice(0, 200) };
     }
-    const attempts = Array.isArray(out && out.attempts) ? out.attempts.filter((/** @type {unknown} */ a) => a && typeof a === "object") : [];
+    /* the answer's own fields, read as a plain read reads them (a field the answer lacks reads undefined) */
+    /** @type {Fields} */
+    const seen = out ?? {};
+    const attempts = Array.isArray(seen.attempts) ? seen.attempts.filter((/** @type {unknown} */ a) => a && typeof a === "object") : [];
     if (!attempts.length && out && out.ok === false && out.reason !== "NO_ATTESTATION" && out.reason !== "ATTEST_FAILED")
       return { ...out, status: 409 };
     const outcomes = await this.#lateOutcomes(sha, attempts.length ? attempts
-      : [{ service: "attest", ok: false, note: String((out && (out.note || out.reason)) || say("acquisition.string.attempt_reported")) }]);
+      : [{ service: "attest", ok: false, note: String((seen.note || seen.reason) || say("acquisition.string.attempt_reported")) }]);
     this.#appendLate(sha, outcomes, by);
     return { ok: true, captureSha: sha, late_attestations: outcomes, attested: out && out.ok === true,
-             ...(out && out.attestation ? { attestation: out.attestation } : {}),
+             ...(seen.attestation ? { attestation: seen.attestation } : {}),
              note: say("capture.note.attempt_recorded_late") };
   }
 
@@ -4462,7 +4465,7 @@ export class Capture {
 
   /** R46: a live session as `liveCaptureSessions` lists it.
    *  @typedef {{session: string, locator: string, primarySha: string, primaryFile: string, base: string, created: string,
-   *             updated: string, expires: string, ticks: number, state: unknown}} LiveCaptureSession */
+   *             updated: string, expires: string, ticks: number, state: SessionState | null}} LiveCaptureSession */
 
   /** R46: every live session, for `queue`'s partial-capture condition. Writes nothing, never throws.
    *  @param {unknown} [now] an instant's text, or epoch milliseconds (none, or not a number, is this module's clock)
@@ -4471,8 +4474,9 @@ export class Capture {
     try {
       const at = typeof now === "string" ? now : stampSecond(now != null && Number.isFinite(Number(now)) ? Number(now) : this.#instant());
       return /** @type {CaptureSessionRow[]} */ (this.#rows(`SELECT * FROM capture_sessions WHERE expires > ? ORDER BY session`, at)).map((r) => {
-        /** @type {unknown} */
-        let state = null; try { state = JSON.parse(r.state); } catch { state = null; }
+        /* the state acquisition saved (R22), read back from this module's own table */
+        /** @type {SessionState | null} */
+        let state = null; try { state = /** @type {SessionState | null} */ (JSON.parse(r.state)); } catch { state = null; }
         return { session: r.session, locator: r.locator, primarySha: r.primary_sha, primaryFile: r.primary_file,
                  base: r.base, created: r.created, updated: r.updated, expires: r.expires, ticks: r.ticks, state };
       });
