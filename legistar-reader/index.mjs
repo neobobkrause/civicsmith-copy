@@ -23,7 +23,7 @@ import {
   event, isMeaningful, worstSignificance, bySeverity,
 } from "../docprofile/registry.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
-/** @import { CatalogueEvent, Confidence, EventType, Significance } from "../docprofile/registry.mjs" */
+/** @import { CatalogueEvent, Confidence, EventType, ReaderView, Significance } from "../docprofile/registry.mjs" */
 /** @import { Json, JsonObject, VocabularyEntry } from "../jurisdictions/types.mjs" */
 
 /**
@@ -48,7 +48,7 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * @property {unknown} [text] the capture's text; read before `bytes` when it is a string
  * @property {unknown} [bytes] the capture's bytes, read as UTF-8 when a `Uint8Array`
  * @property {unknown} [at] the capture's own date or instant; read only when a string
- * @property {unknown} [view] the jurisdiction view, as docprofile's `readerView` reads it
+ * @property {ReaderView | null | undefined} [view] the jurisdiction view, as docprofile's `readerView` reads it
  */
 /**
  * What an address names: a Legistar Web API address of an endpoint this module reads (R1, R11).
