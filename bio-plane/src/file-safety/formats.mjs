@@ -14,9 +14,10 @@ import { readDirectory, memberText, hasZipEnd } from "./zipdir.mjs";
 /** @import { ByteRange, ZipDirectory, ZipDirectoryResult } from "./zipdir.mjs" */
 /** @import { DocxEntry, ActiveItem as OfficeActiveItem } from "../docx.mjs" */
 /** @import { PptxEntry } from "../pptx.mjs" */
-/** @import { XlsxEntry, XlsxSheetText, XlsxPartsResult, TypedCell as XlsxCell } from "../formats-xlsx.mjs" */
-/** @import { CsvEntry, CsvSheet, CsvParts, PartsFailure as CsvPartsFailure, TypedCell as CsvCell } from "../csv.mjs" */
-/** @import { OdfEntry, OdtStructure, OdtText, OdsStructure, OdsText, OdpStructure, OdpText, CellsIn, ActiveItem as OdfActiveItem, OdsTextSheet, PartsResult as OdfPartsResult, TypedCell as OdsCell } from "../odf.mjs" */
+/** @import { XlsxEntry, XlsxSheetText, XlsxPartsResult, XlsxText, CellsInResult, TypedCell as XlsxCell } from "../formats-xlsx.mjs" */
+/** @import { ReadFailure } from "../docx.mjs" */
+/** @import { CsvEntry, CsvSheet, CsvParts, PartsFailure as CsvPartsFailure, TypedCell as CsvCell, CsvText, CsvFailure, CellsAnswer as CsvCellsAnswer, SizeMarker as CsvSizeMarker } from "../csv.mjs" */
+/** @import { OdfEntry, OdtStructure, OdtText, OdsStructure, OdsText, OdpStructure, OdpText, CellsIn, ActiveItem as OdfActiveItem, OdsTextSheet, PartsResult as OdfPartsResult, TypedCell as OdsCell, CellsInAnswer as OdsCellsAnswer, ProjectionFailure, ImagesPart } from "../odf.mjs" */
 /** @import { ActiveItem as PdfActiveItem } from "../pdfstructure.mjs" */
 
 /** @typedef {"pdf" | "office" | "data"} SafeViewRoute R11: how a format's safe view is drawn */
@@ -61,9 +62,12 @@ import { readDirectory, memberText, hasZipEnd } from "./zipdir.mjs";
  */
 /** @typedef {{ ran: true, flags: string[] }} StructureFlags R14: what the structure check flags, by name */
 /** @typedef {{ ok: true, text: string, truncated: boolean } | { ok: false }} TextView R45: the characters a safe view shows */
-/** @typedef {XlsxEntry | (OdfEntry<OdsStructure, OdsText> & { cellsIn: CellsIn }) | CsvEntry} SheetReader a reader of sheets */
-/** @typedef {Readonly<{ [format: string]: SheetReader }>} SheetReaders the readers of sheets, by format */
-/** @typedef {XlsxPartsResult | OdfPartsResult | CsvParts | CsvPartsFailure} SheetParts what a reader of sheets read once */
+/** @typedef {OdfEntry<OdsStructure, OdsText> & { cellsIn: CellsIn }} OdsSheetReader the OpenDocument reader of sheets */
+/** @typedef {Readonly<{ xlsx?: XlsxEntry, ods?: OdsSheetReader, csv?: CsvEntry }>} SheetReaders the readers of sheets, by format */
+/** @typedef {{ sheet: number | string, fromRow: number, toRow?: number, toCol: number, maxCells: number }} SheetQuery R11: the rows of one sheet a view asks its reader for */
+/** @typedef {CellsInResult | OdsCellsAnswer | CsvCellsAnswer | { ok: false, why: string } | CsvSizeMarker} SheetCells what a reader answers for a sheet's rows */
+/** @typedef {XlsxText | ReadFailure | (OdsText & { active: OdfActiveItem[] } & ImagesPart) | ProjectionFailure | CsvText | CsvFailure} SheetsText what a reader of sheets answers for its text */
+/** @typedef {((q: SheetQuery) => Promise<SheetCells>) | null} SheetCellsReader R11: a reader's `cellsIn` over the parts it read, or null where it has none */
 /** @typedef {XlsxSheetText | OdsTextSheet | CsvSheet} ReaderSheet one sheet as a reader's `text()` reads it */
 /** @typedef {{ ref: string | null, value: string | null, type: string | null }} ViewCell R11: one cell of a safe view, as the file holds it */
 /**
@@ -78,13 +82,13 @@ import { readDirectory, memberText, hasZipEnd } from "./zipdir.mjs";
  * @property {number | null} next_row
  * @property {string} [reason]
  */
-/** @typedef {{ ok: false, why: "PREVIEW_NOT_DRAWN", size: number, bound: number | null }} NotDrawn R51, R11: a spreadsheet above what a preview can show */
+/** @typedef {{ ok: false, why: "PREVIEW_NOT_DRAWN", size: number | undefined, bound: number | null }} NotDrawn R51, R11: a spreadsheet above what a preview can show; `size` is absent only where a reader's statement of its bound gives no finite size and no count */
 /**
  * R11's data view: the sheets shown, the workbook's count, and whether some are not shown; or why there is none.
  * @typedef {{ ok: true, sheets: SheetView[], sheets_total: number, sheets_truncated: boolean } | NotDrawn | { ok: false, why: string }} SheetsView
  */
 /** @typedef {{ cells: ViewCell[], next_row: number | null, cut: boolean }} FirstRows */
-/** @typedef {{ ok: true, entry: SheetReader, parts: SheetParts, t: { sheets: ReaderSheet[] } } | NotDrawn | { ok: false, why: string }} SheetsRead */
+/** @typedef {{ ok: true, cellsIn: SheetCellsReader, t: { sheets: ReaderSheet[] } } | NotDrawn | { ok: false, why: string }} SheetsRead */
 
 
 /** @type {TextDecoder} */
@@ -432,13 +436,13 @@ export async function readActive(format, bytes) {
     if (format === "pdf") {
       const s = await extractPdfStructure(bytes);
       return s && s.ok === true && Array.isArray(s.active) ? { ok: true, active: s.active, variant: null }
-        : { ok: false, why: (s && (s.reason || s.why)) || "reader_failed" };
+        : { ok: false, why: (s && "reason" in s && s.reason) || "reader_failed" };
     }
     const entry = ENTRY[format];
     if (!entry) return { ok: false, why: "no_reader" };
     const s = await entry.structure(bytes);
     return s && s.ok !== false && Array.isArray(s.active) ? { ok: true, active: s.active, variant: ("variant" in s ? s.variant : undefined) ?? null }
-      : { ok: false, why: (s && (s.why || s.reason || s.error)) || "reader_failed" };
+      : { ok: false, why: (s && "reason" in s && s.reason) || "reader_failed" };
   } catch (e) {
     return { ok: false, why: "reader_failed" };
   }
@@ -468,7 +472,7 @@ const cellOf = (c) => ({ ref: c.source && c.source.cell ? c.source.cell : null, 
 /** @type {(c: ViewCell | undefined) => number | null} */
 const rowOfCell = (c) => { const m = /(\d+)$/.exec(c?.ref ?? ""); return m ? Number(m[1]) : null; };
 /* R51 / R11: a spreadsheet above what a preview can show: its size and the bound, never an empty view (K4571). */
-/** @type {(size: number, bound: number | null) => NotDrawn} */
+/** @type {(size: number | undefined, bound: number | null) => NotDrawn} */
 const notDrawn = (size, bound) => ({ ok: false, why: "PREVIEW_NOT_DRAWN", size, bound });
 
 /* The first whole rows of `cells` (in row order) within `max` cells: the first row always, a later one only if it fits. A first row
@@ -498,12 +502,12 @@ const sheetAnswer = (s, cells, nextRow, cut = false) => ({ name: s.name, cells,
 /** @type {(s: ReaderSheet, reason: string) => SheetView} */
 const unreadable = (s, reason) => ({ name: s.name, cells: [], rows: null, total_rows: null, truncated: false, next_row: null, reason });
 
-/** @param {SheetReader} entry @param {SheetParts} parts @param {ReaderSheet} s @param {number} max @returns {Promise<SheetView>} */
-async function firstScreen(entry, parts, s, max) {
+/** @param {SheetCellsReader} cellsIn @param {ReaderSheet} s @param {number} max @returns {Promise<SheetView>} */
+async function firstScreen(cellsIn, s, max) {
   if (Array.isArray(s.cells)) { const f = firstRows(s.cells.map(cellOf), max); return sheetAnswer(s, f.cells, f.next_row, f.cut); }
-  if (!s.cells_held || typeof entry.cellsIn !== "function") return unreadable(s, "sheet_unreadable");
+  if (!s.cells_held || cellsIn === null) return unreadable(s, "sheet_unreadable");
   /* a row is shown to `SAFE_VIEW_CELLS_MAX` columns at most, so a row of a million fields is cut, and says so */
-  const r = await entry.cellsIn(parts, { sheet: s.sheet, fromRow: 1, ...((s.usedRows ?? 0) >= 1 ? { toRow: s.usedRows } : {}), toCol: SAFE_VIEW_CELLS_MAX, maxCells: max });
+  const r = await cellsIn({ sheet: s.sheet, fromRow: 1, ...(typeof s.usedRows === "number" && s.usedRows >= 1 ? { toRow: s.usedRows } : {}), toCol: SAFE_VIEW_CELLS_MAX, maxCells: max });
   if (!r || r.ok !== true || !Array.isArray(r.cells)) return unreadable(s, "cells_unreadable");
   return sheetAnswer(s, r.cells.map(cellOf), r.next_row, Number.isInteger(s.usedCols) && (s.usedCols ?? 0) > SAFE_VIEW_CELLS_MAX);
 }
@@ -521,13 +525,13 @@ export async function sheetsOf(format, bytes, entries = DATA_ENTRY) {
   try {
     const r = await readSheets(format, bytes, entries);
     if (!r.ok) return r;
-    const { entry, parts, t } = r;
+    const { cellsIn, t } = r;
     /** @type {SheetView[]} */
     const sheets = [];
     let budget = SAFE_VIEW_TOTAL_CELLS_MAX;
     for (const s of t.sheets.slice(0, SAFE_VIEW_SHEETS_MAX)) {
       if (sheets.length && budget <= 0) break;
-      const a = await firstScreen(entry, parts, s, Math.min(SAFE_VIEW_CELLS_MAX, Math.max(1, budget)));
+      const a = await firstScreen(cellsIn, s, Math.min(SAFE_VIEW_CELLS_MAX, Math.max(1, budget)));
       sheets.push(a);
       budget -= a.cells.length;
     }
@@ -536,26 +540,48 @@ export async function sheetsOf(format, bytes, entries = DATA_ENTRY) {
 }
 
 /* The reader's sheets, or the stated reason a preview is not drawn (the ground `sheetsOf` and `sheetWindow` share). */
+/* Each reader is asked with its own kinds: its parts read once, refused with the reason it states, or not drawn where it
+   states a bound (a size guard, a piecewise read); then its text, and its `cellsIn` over those parts. */
 /** @param {string} format @param {Uint8Array} bytes @param {SheetReaders} entries @returns {Promise<SheetsRead>} */
 async function readSheets(format, bytes, entries) {
-  const entry = entries[format];
-  if (!entry || safeViewRoute(format) !== "data") return { ok: false, why: "no_sheets" };
-  if (format === "ods") {
+  if (safeViewRoute(format) !== "data") return { ok: false, why: "no_sheets" };
+  const opts = { inlineCellsMax: SAFE_VIEW_INLINE_CELLS_MAX_BYTES };
+  if (format === "xlsx" && entries.xlsx) {
+    const entry = entries.xlsx;
+    const parts = await entry.parts(bytes);
+    if (!parts || parts.ok === false) return { ok: false, why: (parts && parts.why) || "reader_failed" };
+    if (parts.guard) return notDrawn(parts.guard.size, parts.guard.bound);
+    if ("piecewise" in parts && parts.piecewise) return notDrawn(parts.piecewise.declared, parts.piecewise.bound);
+    return textRead(await entry.text(parts, opts), bytes, typeof entry.cellsIn === "function" ? (q) => entry.cellsIn(parts, q) : null);
+  }
+  if (format === "ods" && entries.ods) {
+    const entry = entries.ods;
     const declared = declaredTextBytes(readContainer(bytes), /** @type {(n: string) => boolean} */ (n) => n === "content.xml").total;
     if (!(declared <= SAFE_VIEW_ODS_DECLARED_MAX)) return notDrawn(declared, SAFE_VIEW_ODS_DECLARED_MAX);
+    const parts = await entry.parts(bytes);
+    if (!parts || parts.ok === false) return { ok: false, why: (parts && parts.why) || "reader_failed" };
+    return textRead(await entry.text(parts, opts), bytes, typeof entry.cellsIn === "function" ? (q) => entry.cellsIn(parts, q) : null);
   }
-  const parts = await entry.parts(bytes);
-  if (!parts || parts.ok === false) return { ok: false, why: (parts && (parts.why || parts.reason)) || "reader_failed" };
-  if (parts.guard) return notDrawn(parts.guard.size, parts.guard.bound);
-  if ("piecewise" in parts && parts.piecewise) return notDrawn(parts.piecewise.declared, parts.piecewise.bound);
-  const t = await entry.text(parts, { inlineCellsMax: SAFE_VIEW_INLINE_CELLS_MAX_BYTES });
-  if (!t || t.ok === false || !Array.isArray(t.sheets)) return { ok: false, why: (t && (t.why || t.reason)) || "reader_failed" };
+  if (format === "csv" && entries.csv) {
+    const entry = entries.csv;
+    const parts = await entry.parts(bytes);
+    if (!parts || parts.ok === false) return { ok: false, why: (parts && parts.why) || "reader_failed" };
+    if (parts.guard) return notDrawn(parts.guard.size, parts.guard.bound);
+    return textRead(await entry.text(parts, opts), bytes, typeof entry.cellsIn === "function" ? (q) => entry.cellsIn(parts, q) : null);
+  }
+  return { ok: false, why: "no_sheets" };
+}
+
+/* A reader's text of the sheets, with its `cellsIn`; or the reason it states, or the bound a sheetless answer states. */
+/** @param {SheetsText} t @param {Uint8Array} bytes @param {SheetCellsReader} cellsIn @returns {SheetsRead} */
+function textRead(t, bytes, cellsIn) {
+  if (!t || t.ok === false || !Array.isArray(t.sheets)) return { ok: false, why: (t && "reason" in t && t.reason) || "reader_failed" };
   if (!t.sheets.length) {
     /* no sheet came back: the entry stated why (a size guard, a repeat bound), never an empty view */
-    const u = (Array.isArray(t.undetermined) ? t.undetermined : []).map((x) => (x && x.guard) || x).find((x) => x && Number.isFinite(x.bound));
-    return notDrawn(u ? (Number.isFinite(u.size) ? u.size : u.units) : bytes.length, u ? u.bound : null);
+    const u = (Array.isArray(t.undetermined) ? t.undetermined : []).map((x) => (x && "guard" in x && x.guard) || x).find((x) => x && "bound" in x && Number.isFinite(x.bound));
+    return notDrawn(u ? ("size" in u && Number.isFinite(u.size) ? u.size : "units" in u ? u.units : undefined) : bytes.length, u && "bound" in u ? u.bound : null);
   }
-  return { ok: true, entry, parts, t };
+  return { ok: true, cellsIn, t };
 }
 
 /** R11 (G137b): one sheet's window from `fromRow` (default 1), the sheet named by `sheet` (default the first; its name, or its 0-based
@@ -572,7 +598,7 @@ export async function sheetWindow(format, bytes, { sheet = null, fromRow = 1 } =
   try {
     const r = await readSheets(format, bytes, entries);
     if (!r.ok) return r;
-    const { entry, parts, t } = r;
+    const { cellsIn, t } = r;
     const start = Number.isInteger(fromRow) && fromRow >= 1 ? fromRow : 1;
     const named = sheet === null || sheet === undefined || sheet === "" ? -1 : t.sheets.findIndex((s) => s.name === String(sheet));
     const i = sheet === null || sheet === undefined || sheet === "" ? 0
@@ -586,9 +612,9 @@ export async function sheetWindow(format, bytes, { sheet = null, fromRow = 1 } =
       const later = s.cells.map(cellOf).filter((c) => (rowOfCell(c) ?? Infinity) >= start);
       const f = firstRows(later, SAFE_VIEW_CELLS_MAX);
       a = sheetAnswer(s, f.cells, f.next_row, f.cut);
-    } else if (!s.cells_held || typeof entry.cellsIn !== "function") a = unreadable(s, "sheet_unreadable");
+    } else if (!s.cells_held || cellsIn === null) a = unreadable(s, "sheet_unreadable");
     else {
-      const c = await entry.cellsIn(parts, { sheet: s.sheet, fromRow: start, toCol: SAFE_VIEW_CELLS_MAX, maxCells: SAFE_VIEW_CELLS_MAX });
+      const c = await cellsIn({ sheet: s.sheet, fromRow: start, toCol: SAFE_VIEW_CELLS_MAX, maxCells: SAFE_VIEW_CELLS_MAX });
       a = !c || c.ok !== true || !Array.isArray(c.cells) ? unreadable(s, "cells_unreadable")
         : sheetAnswer(s, c.cells.map(cellOf), c.next_row ?? null, false);
     }
