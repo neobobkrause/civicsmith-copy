@@ -101,11 +101,14 @@ const STREAM_CAPS = Object.freeze({
  * interpretation, a byte for a byte), so they are applied as the chain states them, first. A stage that is not
  * one of these, Flate, or the end of the chain (LZW, RunLength, CCITT, DCT, a name this reader does not know) is stated as
  * undecodable, never guessed. A malformed ASCII stream is the same: null. */
+/** @type {Set<string | null | undefined>} a filter chain's entry is a name, or null where it names none */
 const ASCII_FILTERS = new Set(["ASCII85Decode", "A85", "ASCIIHexDecode", "AHx"]);
 
 /** The bytes an ASCII85Decode stream states (ISO 32000-1 §7.4.3): groups of five characters `!`..`u` for four bytes, `z`
  *  for four zero bytes, white space ignored, an optional `<~` first and `~>` last, a final group of n characters (2 to 4)
- *  for n-1 bytes. Null for any other character, a group that overflows 32 bits, or a lone final character. */
+ *  for n-1 bytes. Null for any other character, a group that overflows 32 bits, or a lone final character.
+ *  @param {Uint8Array} src
+ *  @returns {Uint8Array | null} */
 function ascii85Decode(src) {
   let i = 0;
   while (i < src.length && isWhitespace(src[i])) i++;
@@ -115,7 +118,7 @@ function ascii85Decode(src) {
   const out = new Uint8Array(Math.ceil(src.length * 4 / 5) + 3 * zs + 4); // a `z` is one character for four bytes
   let o = 0, n = 0, acc = 0;
   for (; i < src.length; i++) {
-    const c = src[i];
+    const c = src[i] ?? 0; // i is below the length: never the 0
     if (isWhitespace(c)) continue;
     if (c === 0x7e) break; // "~>"
     if (c === 0x7a && n === 0) { o += 4; continue; } // z, the four zero bytes
@@ -132,18 +135,20 @@ function ascii85Decode(src) {
     for (let k = n; k < 5; k++) acc = acc * 85 + 84;
     if (acc > 0xffffffff) return null;
     const four = [acc >>> 24, (acc >>> 16) & 0xff, (acc >>> 8) & 0xff, acc & 0xff];
-    for (let k = 0; k < n - 1; k++) out[o++] = four[k];
+    for (let k = 0; k < n - 1; k++) out[o++] = four[k] ?? 0; // k is below 4: never the 0
   }
   return out.slice(0, o);
 }
 
 /** The bytes an ASCIIHexDecode stream states (§7.4.2): hexadecimal digits, white space ignored, `>` the end, an odd last
- *  digit read as followed by 0. Null for any other character. */
+ *  digit read as followed by 0. Null for any other character.
+ *  @param {Uint8Array} src
+ *  @returns {Uint8Array | null} */
 function asciiHexDecode(src) {
   const out = new Uint8Array((src.length >> 1) + 1);
   let o = 0, hi = -1;
   for (let i = 0; i < src.length; i++) {
-    const c = src[i];
+    const c = src[i] ?? 0; // i is below the length: never the 0
     if (isWhitespace(c)) continue;
     if (c === 0x3e) break;
     const d = c >= 0x30 && c <= 0x39 ? c - 0x30 : c >= 0x41 && c <= 0x46 ? c - 0x37 : c >= 0x61 && c <= 0x66 ? c - 0x57 : -1;
@@ -155,8 +160,12 @@ function asciiHexDecode(src) {
 }
 
 /** `raw` with the leading ASCII filters of `names` undone, and the names that remain: `{ data, rest }`, or null for a
- *  malformed ASCII stream. */
+ *  malformed ASCII stream.
+ *  @param {(string | null)[]} names the filter chain's names, null where an entry is not a name
+ *  @param {Uint8Array} raw
+ *  @returns {AsciiUndone | null} */
 function undoAscii(names, raw) {
+  /** @type {Uint8Array | null} */
   let data = raw, i = 0;
   for (; i < names.length && ASCII_FILTERS.has(names[i]); i++) {
     data = names[i] === "ASCIIHexDecode" || names[i] === "AHx" ? asciiHexDecode(data) : ascii85Decode(data);
@@ -164,6 +173,12 @@ function undoAscii(names, raw) {
   }
   return { data, rest: names.slice(i) };
 }
+
+/**
+ * @typedef {Object} AsciiUndone a stream's bytes with its leading ASCII filters undone
+ * @property {Uint8Array} data
+ * @property {(string | null)[]} rest the filter names that remain
+ */
 
 /* Partition vocabulary, mirrored from subresources.mjs and extended by the one
  * first-class value a byte-level reader needs that a DOM reader does not:
@@ -179,17 +194,24 @@ export const PDF_LINK_TYPES = [...LINK_TYPES, "undetermined"];
  *  (N813). Not `TextDecoder("latin1")`: that label is windows-1252, which
  *  reads 0x80-0x9F as other code points (0x80 as U+20AC), so a string's or a
  *  shown run's bytes in that range came back changed. Anything that is not a
- *  Uint8Array reads as no bytes. */
+ *  Uint8Array reads as no bytes.
+ *  @param {unknown} u8
+ *  @returns {string} */
 function binaryString(u8) {
   if (!(u8 instanceof Uint8Array)) return "";
   let out = "";
-  for (let i = 0; i < u8.length; i += 16384) out += String.fromCharCode.apply(null, u8.subarray(i, i + 16384));
+  /* `apply` takes any array-like; the checker's description of it says an array, so the bytes are stated as one */
+  for (let i = 0; i < u8.length; i += 16384) out += String.fromCharCode.apply(null, /** @type {number[]} */ (/** @type {ArrayLike<number>} */ (u8.subarray(i, i + 16384))));
   return out;
 }
 
+/** @param {number | undefined} c a byte, or undefined past the end (neither)
+ *  @returns {boolean} */
 function isWhitespace(c) {
   return c === 0x00 || c === 0x09 || c === 0x0a || c === 0x0c || c === 0x0d || c === 0x20;
 }
+/** @param {number | undefined} c a byte, or undefined past the end (neither)
+ *  @returns {boolean} */
 function isDelimiter(c) {
   return c === 0x28 || c === 0x29 || c === 0x3c || c === 0x3e || c === 0x5b ||
          c === 0x5d || c === 0x7b || c === 0x7d || c === 0x2f || c === 0x25;
@@ -199,7 +221,10 @@ function isDelimiter(c) {
  *  /FlateDecode is zlib-wrapped deflate, which is exactly what the "deflate"
  *  format decodes. Reads the output as it comes and stops at `cap` bytes (R22): `{ over }` (the bytes decoded when it
  *  stopped), `{ data, trailing }` (`trailing` the count of bytes after the compressed data's own end, D-591), or null on
- *  any other decode failure (leniency: an unreadable stream is an absence, never a throw that loses the whole doc). */
+ *  any other decode failure (leniency: an unreadable stream is an absence, never a throw that loses the whole doc).
+ *  @param {Uint8Array} u8
+ *  @param {number} cap
+ *  @returns {Promise<Inflated | null>} */
 async function inflate(u8, cap) {
   const first = await readInflated(u8, "deflate", cap);
   if (first.data) return { data: first.data, trailing: 0 };
@@ -213,9 +238,22 @@ async function inflate(u8, cap) {
   return null;
 }
 
+/** @typedef {{ data: Uint8Array, trailing: number, over?: undefined }} InflatedData a Flate stream's output, with the count
+ *  of bytes after the compressed data's own end */
+/** @typedef {InflatedData | { over: number, data?: undefined, trailing?: undefined }} Inflated a Flate stream's output, or
+ *  `over`, the bytes decoded when the output passed its cap */
+/** @typedef {{ data: Uint8Array, over?: undefined, chunks?: undefined, total?: undefined }
+ *    | { over: number, data?: undefined, chunks?: undefined, total?: undefined }
+ *    | { chunks: Uint8Array[], total: number, data?: undefined, over?: undefined }} InflateRead
+ *  one format's read: all its output; the bytes decoded when it passed its cap; or what was decoded before a refusal */
 /** One format's output, read chunk by chunk: `{ data }`; `{ over }` as soon as the output passes `cap` (nothing is kept);
- *  `{ chunks, total }` with what was decoded before the decoder refused the stream. */
+ *  `{ chunks, total }` with what was decoded before the decoder refused the stream.
+ *  @param {Uint8Array} u8
+ *  @param {"deflate" | "deflate-raw"} format
+ *  @param {number} cap
+ *  @returns {Promise<InflateRead>} */
 async function readInflated(u8, format, cap) {
+  /** @type {Uint8Array[]} */
   const chunks = [];
   let total = 0;
   const reader = new Blob([u8]).stream().pipeThrough(new DecompressionStream(format)).getReader();
@@ -247,8 +285,13 @@ async function readInflated(u8, format, cap) {
  * to the same bytes. A truncated or corrupt stream fails that proof and stays
  * undecodable. Raw deflate carries no checksum, so it gets no such recovery.
  * The test does not depend on the wording of any runtime's error message. */
+/** @param {Uint8Array} u8
+ *  @param {Uint8Array[]} chunks
+ *  @param {number} total
+ *  @returns {InflatedData | null} */
 function inflateWithTrailing(u8, chunks, total) {
-  if (u8.length < 6 || (u8[0] & 0x0f) !== 8 || ((u8[0] << 8) | u8[1]) % 31 !== 0) return null;
+  /* the length is checked first: u8[0] and u8[1] are never the 0 */
+  if (u8.length < 6 || ((u8[0] ?? 0) & 0x0f) !== 8 || (((u8[0] ?? 0) << 8) | (u8[1] ?? 0)) % 31 !== 0) return null;
   const data = new Uint8Array(total);
   let off = 0;
   for (const c of chunks) { data.set(c, off); off += c.length; }
@@ -263,20 +306,32 @@ function inflateWithTrailing(u8, chunks, total) {
   return null;
 }
 
+/** @param {Uint8Array} u8
+ *  @returns {number} */
 function adler32(u8) {
   let a = 1, b = 0;
   for (let i = 0; i < u8.length;) {
     /* 5552 bytes is the most that can be summed before the 32-bit sums can overflow */
     const end = Math.min(u8.length, i + 5552);
-    for (; i < end; i++) { a += u8[i]; b += a; }
+    for (; i < end; i++) { a += u8[i] ?? 0; b += a; } // i is below the length: never the 0
     a %= 65521; b %= 65521;
   }
   return ((b << 16) | a) >>> 0;
 }
 
+/**
+ * @typedef {Object} PredictorParms a stream's /DecodeParms for its predictor
+ * @property {number} [predictor] absent is 1
+ * @property {number} [colors] absent is 1
+ * @property {number} [columns] absent is 1
+ * @property {number} [bpc] bits per component; absent is 8
+ */
 /** Undo a PNG predictor (Predictor >= 10) applied before Flate. Xref and some
  *  object streams use it. Colors/BitsPerComponent default to 1/8; only the row
- *  filter byte and the Up/Sub/Average/Paeth cases are needed in practice. */
+ *  filter byte and the Up/Sub/Average/Paeth cases are needed in practice.
+ *  @param {Uint8Array} data
+ *  @param {PredictorParms} [parms]
+ *  @returns {Uint8Array} */
 function unpredict(data, { predictor = 1, colors = 1, columns = 1, bpc = 8 } = {}) {
   if (predictor < 10) return data; /* TIFF predictor 2 is vanishingly rare here */
   const bpp = Math.max(1, Math.ceil((colors * bpc) / 8));
@@ -290,10 +345,11 @@ function unpredict(data, { predictor = 1, colors = 1, columns = 1, bpc = 8 } = {
     const src = data.subarray(r * (rowLen + 1) + 1, r * (rowLen + 1) + 1 + rowLen);
     const cur = out.subarray(r * rowLen, r * rowLen + rowLen);
     for (let i = 0; i < rowLen; i++) {
-      const a = i >= bpp ? cur[i - bpp] : 0;
-      const b = prev[i];
-      const c = i >= bpp ? prev[i - bpp] : 0;
-      let v = src[i];
+      /* every index here is below its row's length (`rows` counts whole rows only): never the 0 */
+      const a = i >= bpp ? cur[i - bpp] ?? 0 : 0;
+      const b = prev[i] ?? 0;
+      const c = i >= bpp ? prev[i - bpp] ?? 0 : 0;
+      let v = src[i] ?? 0;
       switch (filter) {
         case 0: break;
         case 1: v = (v + a) & 0xff; break;
@@ -328,6 +384,12 @@ function unpredict(data, { predictor = 1, colors = 1, columns = 1, bpc = 8 } = {
  *   number / boolean / null are native
  * ------------------------------------------------------------------ */
 
+/** @typedef {{ value: PdfName, pos: number, streamPending?: never }} ParsedName a name read, and where reading stopped */
+
+/** @param {number} buf where `s` begins in the file (a stream's `start` is this plus its place in `s`)
+ *  @param {string} s one code unit per byte (`binaryString`)
+ *  @param {number} pos
+ *  @returns {Parsed | null} */
 function parseValue(buf, s, pos) {
   pos = skipWs(s, pos);
   if (pos >= s.length) return null;
@@ -354,6 +416,9 @@ function parseValue(buf, s, pos) {
   return null; // unknown token: caller treats as absent (lenient)
 }
 
+/** @param {string} s
+ *  @param {number} pos
+ *  @returns {number} */
 function skipWs(s, pos) {
   while (pos < s.length) {
     const c = s.charCodeAt(pos);
@@ -370,16 +435,25 @@ function skipWs(s, pos) {
  *  document of 135,000 annotations says `/Annot` and `/Text` 135,000 times, and a parsed tree of 135,000 objects is
  *  what a rewrite holds beside the file. The reader's values are never changed by a caller (doc-clean's own comment
  *  says so); a name past the table's size is a fresh object, as before. */
-const NAME_VALUES = new Map();
+/** @type {Map<string, PdfName>} */
+const NAME_VALUES = new Map(null);
 const NAME_VALUES_MAX = 4096;
+/** @param {string} v
+ *  @returns {PdfName} */
 function nameValue(v) {
   let n = NAME_VALUES.get(v);
   if (n) return n;
-  n = Object.freeze({ t: "name", v });
+  /** @type {PdfName} */
+  const fresh = { t: "name", v };
+  Object.freeze(fresh); // freezes `fresh` itself, and hands back the same object
+  n = fresh;
   if (NAME_VALUES.size < NAME_VALUES_MAX && v.length <= 64) NAME_VALUES.set(v, n);
   return n;
 }
 
+/** @param {string} s
+ *  @param {number} pos
+ *  @returns {ParsedName} */
 function parseName(s, pos) {
   pos++; // skip /
   let out = "";
@@ -396,6 +470,9 @@ function parseName(s, pos) {
   return { value: nameValue(out), pos };
 }
 
+/** @param {string} s
+ *  @param {number} pos
+ *  @returns {Parsed} a number */
 function parseNumber(s, pos) {
   const start = pos;
   if (s.charCodeAt(pos) === 0x2b || s.charCodeAt(pos) === 0x2d) pos++;
@@ -409,11 +486,15 @@ function parseNumber(s, pos) {
 }
 
 /** "N G R" is an indirect reference; "N G obj" is an object header. Only the
- *  former is a value. Everything else beginning with a digit is a number. */
+ *  former is a value. Everything else beginning with a digit is a number.
+ *  @param {string} s
+ *  @param {number} pos
+ *  @returns {Parsed | null} a reference, or null */
 function tryParseRef(s, pos) {
   const m = /^(\d+)\s+(\d+)\s+R(?![a-zA-Z0-9])/.exec(s.slice(pos, pos + 32));
   if (!m) return null;
-  return { value: { t: "ref", n: parseInt(m[1], 10), g: parseInt(m[2], 10) }, pos: pos + m[0].length };
+  /* both groups are in every match; `?? ""` would read as NaN, as a missing group does */
+  return { value: { t: "ref", n: parseInt(m[1] ?? "", 10), g: parseInt(m[2] ?? "", 10) }, pos: pos + m[0].length };
 }
 
 /* R38 (N813) — A STRING IS ITS BYTES, AND ITS TEXT BESIDE THEM.
@@ -424,33 +505,49 @@ function tryParseRef(s, pos) {
  * string (an /ID, an encryption /O or /U) or an odd-length UTF-16 one cannot
  * survive a trip through text, so a caller that writes a string back writes
  * `raw`, and no byte is lost or changed. */
+/** @param {string} s
+ *  @param {number} pos
+ *  @returns {Parsed} a string */
 function parseLiteralString(s, pos) {
   const r = readLiteralBytes(s, pos);
   return { value: strValue(r.bytes), pos: r.pos };
 }
 
+/** @param {string} s
+ *  @param {number} pos
+ *  @returns {Parsed} a string */
 function parseHexString(s, pos) {
   const r = readHexBytes(s, pos);
   return { value: strValue(r.bytes), pos: r.pos };
 }
 
+/** @param {Uint8Array} raw
+ *  @returns {PdfString} */
 function strValue(raw) {
   return { t: "str", v: decodePdfText(raw), raw };
 }
 
 /** A string's text (R38): UTF-16BE after the `FE FF` mark (a trailing odd byte
- *  has no unit and is left to `raw`), otherwise each byte as one code unit. */
+ *  has no unit and is left to `raw`), otherwise each byte as one code unit.
+ *  @param {Uint8Array} raw
+ *  @returns {string} */
 function decodePdfText(raw) {
   if (raw[0] === 0xfe && raw[1] === 0xff) {
     let out = "";
-    for (let i = 2; i + 1 < raw.length; i += 2) out += String.fromCharCode((raw[i] << 8) | raw[i + 1]);
+    /* i + 1 is below the length: never the 0 */
+    for (let i = 2; i + 1 < raw.length; i += 2) out += String.fromCharCode(((raw[i] ?? 0) << 8) | (raw[i + 1] ?? 0));
     return out;
   }
   return binaryString(raw);
 }
 
+/** @param {number} buf where `s` begins in the file
+ *  @param {string} s
+ *  @param {number} pos
+ *  @returns {Parsed} an array */
 function parseArray(buf, s, pos) {
   pos++; // skip [
+  /** @type {PdfValue[]} */
   const items = [];
   while (true) {
     pos = skipWs(s, pos);
@@ -467,12 +564,17 @@ function parseArray(buf, s, pos) {
 /** A dictionary's map: an object with no inherited key (a name like `constructor` or `__proto__` is an ordinary key),
  *  made by a constructor and not by `Object.create(null)`, whose objects V8 keeps as dictionaries of their own (about
  *  250 bytes for five keys) where these share their layout (E2). */
+/** @constructor */
 function Dict() {}
 Dict.prototype = Object.create(null);
 
+/** @param {number} buf where `s` begins in the file
+ *  @param {string} s
+ *  @param {number} pos
+ *  @returns {Parsed} */
 function parseDict(buf, s, pos) {
   pos += 2; // skip <<
-  const map = new Dict();
+  const map = /** @type {PdfMap} a Dict has no key until one is set */ (new Dict());
   while (true) {
     pos = skipWs(s, pos);
     if (pos >= s.length) break;
@@ -532,18 +634,37 @@ const SLICE_STREAMS = 16;
  *  walked is one, a font's code-map entries an eighth each, 64 characters counted one (about 20 ms of this module's own work on
  *  the machine the figure was taken on, never read as a time). */
 const SLICE_UNITS = 4096;
-/** `yieldNow` as a tick that never fails: a `yieldNow` that throws or rejects is ignored, and the answer does not depend on it. */
+/** `yieldNow` as a tick that never fails: a `yieldNow` that throws or rejects is ignored, and the answer does not depend on it.
+ *  @param {() => unknown} yieldNow what it hands back is awaited and never read
+ *  @returns {() => Promise<void>} */
 const tickOf = (yieldNow) => async () => { try { await yieldNow(); } catch { /* the answer does not depend on it */ } };
+/**
+ * @typedef {Object} Slicer the slicer a region's compute carries (R45)
+ * @property {number} n the work since the last yield
+ * @property {() => Promise<void>} go yield, and count from zero again
+ * @property {(k: number) => Promise<void>} add add `k` units, yielding once they reach SLICE_UNITS
+ */
 /** The slicer a region's compute carries (R45): `n` counts the work since the last yield; a loop adds its work and awaits `go()`
- *  once it reaches SLICE_UNITS (`if (sl && ++sl.n >= SLICE_UNITS) await sl.go()` for a token, `await sl.add(k)` for a lump). */
+ *  once it reaches SLICE_UNITS (`if (sl && ++sl.n >= SLICE_UNITS) await sl.go()` for a token, `await sl.add(k)` for a lump).
+ *  @param {() => unknown} yieldNow
+ *  @returns {Slicer} */
 function slicerOf(yieldNow) {
   const tick = tickOf(yieldNow);
+  /** @type {Slicer} */
   const sl = { n: 0,
     async go() { sl.n = 0; await tick(); },
     async add(k) { sl.n += k; if (sl.n >= SLICE_UNITS) await sl.go(); } };
   return sl;
 }
+/**
+ * @typedef {Object} PdfWork R44's counts
+ * @property {number} scans the times a document was scanned for its objects
+ * @property {number} objectStreamLoads the object streams an open decoded
+ * @property {number} innerDecodes the object streams decoded again on demand
+ */
+/** @type {PdfWork} */
 const WORK = { scans: 0, objectStreamLoads: 0, innerDecodes: 0 };
+/** @returns {PdfWork} a copy of the counts so far */
 export function pdfWork() { return { ...WORK }; }
 
 /** Parsed objects kept for reuse, counted by the bytes they came from (times
@@ -554,14 +675,21 @@ const INNER_CHECK_BYTES = 2 * 1024 * 1024;
 /** A Flate stream of at least this many compressed bytes is decoded by `inflateChecked` first (R41). */
 const LARGE_RAW_BYTES = 128 * 1024;
 
-/** JavaScript's `\s` for one byte read as one code unit (the first reader scanned a string with it). */
-const isJsSpaceByte = (c) => (c >= 0x09 && c <= 0x0d) || c === 0x20 || c === 0xa0;
-/** The `N G obj` that opens at `off` of `b` (white space first allowed): `{ num, gen, bodyStart }`, or null. */
+/** JavaScript's `\s` for one byte read as one code unit (the first reader scanned a string with it).
+ *  @param {number | undefined} c a byte, or undefined past the end (not a space)
+ *  @returns {boolean} */
+const isJsSpaceByte = (c) => c !== undefined && ((c >= 0x09 && c <= 0x0d) || c === 0x20 || c === 0xa0);
+/** @typedef {{ num: number, gen: number, bodyStart: number }} ObjHeader an `N G obj` header: its numbers, and where its body starts */
+/** The `N G obj` that opens at `off` of `b` (white space first allowed): `{ num, gen, bodyStart }`, or null.
+ *  @param {Uint8Array} b
+ *  @param {number} off
+ *  @returns {ObjHeader | null} */
 function objHeaderAt(b, off) {
   let p = off;
   if (!Number.isInteger(p) || p < 0 || p >= b.length) return null;
   while (p < b.length && isJsSpaceByte(b[p])) p++;
-  const digits = () => { const at = p; let v = 0; while (p < b.length && b[p] >= 0x30 && b[p] <= 0x39) { v = v * 10 + b[p] - 0x30; p++; } return p === at ? null : v; };
+  /* p is below the length where a byte is read: never the 0 */
+  const digits = () => { const at = p; let v = 0; while (p < b.length && (b[p] ?? 0) >= 0x30 && (b[p] ?? 0) <= 0x39) { v = v * 10 + (b[p] ?? 0) - 0x30; p++; } return p === at ? null : v; };
   const num = digits();
   if (num === null || !(p < b.length && isJsSpaceByte(b[p]))) return null;
   while (p < b.length && isJsSpaceByte(b[p])) p++;
@@ -571,11 +699,18 @@ function objHeaderAt(b, off) {
   if (!(b[p] === 0x6f && b[p + 1] === 0x62 && b[p + 2] === 0x6a) || isWordByte(b[p + 3])) return null;
   return { num, gen, bodyStart: p + 3 };
 }
-const isWordByte = (c) => (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) || c === 0x5f;
+/** @param {number | undefined} c a byte, or undefined past the end (not a word byte)
+ *  @returns {boolean} */
+const isWordByte = (c) => c !== undefined && ((c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) || c === 0x5f);
 
+/** @typedef {{ value: PdfValue, len: number }} WindowParsed a value parsed from a window, and the bytes it spans */
 /** One value parsed at `pos` of `bytes`, from a window that grows (eightfold) while the parse ends within 16 bytes of
  *  its end, so a value, a stream keyword or a reference cut by the window is never taken for what is left of it.
- *  `{ value, len }` (`len` the bytes it spans, a stream's `start` absolute), or null. `first` is the first window. */
+ *  `{ value, len }` (`len` the bytes it spans, a stream's `start` absolute), or null. `first` is the first window.
+ *  @param {Uint8Array} bytes
+ *  @param {number} pos
+ *  @param {number} [first]
+ *  @returns {WindowParsed | null} */
 function parseWindow(bytes, pos, first = 512) {
   parseWindow.over = false;
   if (!Number.isFinite(pos) || pos < 0 || pos >= bytes.length) return null;
@@ -596,6 +731,9 @@ function parseWindow(bytes, pos, first = 512) {
     return { value: r.value, len: r.pos };
   }
 }
+/** Whether the last `parseWindow` stopped at DIRECT_OBJECT_MAX (R47); every call sets it first, so it is read only after one.
+ *  @type {boolean} */
+parseWindow.over = false;
 
 /** Object number -> where its winning definition is, parsed on demand. An object is a row of typed arrays (E2: 135,000
  *  small objects as records of seven fields were 16 MB before anything was parsed): `p` the offset in the file (`stm` -1)
@@ -603,49 +741,85 @@ function parseWindow(bytes, pos, first = 512) {
  *  the loads ask of every object: dictionary (1), stream (2) or neither (0), its direct `/Type` name, and whether it
  *  could be the Standard security handler (a `/Filter /Standard` beside an `/R`). Rows are in first-definition order, as
  *  the first reader's map had it; a number is found through an open-addressing table of row numbers. */
+/** @typedef {{ v: PdfValue, c: number }} HotObject a recently parsed object's value and its cost (bytes times three, plus one) */
 class ObjectTable {
+  /** @param {PdfDoc} doc the document whose bytes and object streams the rows point into */
   constructor(doc) {
+    /** @type {PdfDoc} */
     this.doc = doc;
-    this.hot = new Map();   // recently parsed: num -> { v, c }
-    this.pins = new Map();  // parsed and kept: num -> v (an object whose identity a caller compares)
+    /** @type {Map<number, HotObject>} */
+    this.hot = new Map(null);   // recently parsed: num -> { v, c }
+    /** @type {Map<number, PdfValue>} */
+    this.pins = new Map(null);  // parsed and kept: num -> v (an object whose identity a caller compares)
+    /** @type {number} */
     this.cost = 0;
+    /** @type {number} */
     this.n = 0;
+    /** @type {Float64Array} */
     this.num = new Float64Array(256);
+    /** @type {Uint32Array} */
     this.p = new Uint32Array(256);
+    /** @type {Int32Array} */
     this.w = new Int32Array(256);
+    /** @type {Float64Array} */
     this.stm = new Float64Array(256);
+    /** @type {Float64Array} */
     this.g = new Float64Array(256);
+    /** @type {Uint8Array} */
     this.fl = new Uint8Array(256);   // bits 0-1 the kind, bit 2 the Standard-handler candidate
+    /** @type {Uint16Array} */
     this.ty = new Uint16Array(256);  // index into `types`; 0 none
+    /** @type {(string | null)[]} */
     this.types = [null];
-    this.typeIx = new Map();
+    /** @type {Map<string, number>} */
+    this.typeIx = new Map(null);
+    /** @type {Int32Array} */
     this.slots = new Int32Array(512); // row + 1; 0 empty
   }
+  /** @returns {number} */
   get size() { return this.n; }
+  /** @param {number} n
+   *  @returns {number} */
   static hash(n) { return Math.imul((n % 4294967296) | 0, 0x9e3779b1) >>> 0; }
+  /** @param {number} n
+   *  @returns {number} the row of `n`, or -1 */
   row(n) {
     const mask = this.slots.length - 1;
-    for (let i = ObjectTable.hash(n) & mask, s; (s = this.slots[i]); i = (i + 1) & mask) if (this.num[s - 1] === n) return s - 1;
+    for (let i = ObjectTable.hash(n) & mask, /** @type {number | undefined} */ s; (s = this.slots[i]); i = (i + 1) & mask) if (this.num[s - 1] === n) return s - 1;
     return -1;
   }
+  /** @param {number} n
+   *  @returns {boolean} */
   has(n) { return this.row(n) >= 0; }
-  *keys() { for (let i = 0; i < this.n; i++) yield this.num[i]; }
+  /** @returns {Generator<number, void, undefined>} */
+  *keys() { for (let i = 0; i < this.n; i++) yield this.num[i] ?? 0; } // i is below the count: never the 0
+  /** @param {number} n
+   *  @returns {number | undefined} */
   gen(n) { const r = this.row(n); return r < 0 ? undefined : this.g[r]; }
+  /** @returns {void} */
   grow() {
     const cap = this.num.length * 2;
-    for (const k of ["num", "p", "w", "stm", "g", "fl", "ty"]) { const a = new this[k].constructor(cap); a.set(this[k]); this[k] = a; }
+    for (const k of /** @type {const} */ (["num", "p", "w", "stm", "g", "fl", "ty"])) { const a = new this[k].constructor(cap); a.set(this[k]); this[k] = a; }
   }
+  /** @returns {void} */
   rehash() {
     this.slots = new Int32Array(this.slots.length * 2);
     const mask = this.slots.length - 1;
     for (let r = 0; r < this.n; r++) {
-      let i = ObjectTable.hash(this.num[r]) & mask;
+      let i = ObjectTable.hash(this.num[r] ?? 0) & mask; // r is below the count: never the 0
       while (this.slots[i]) i = (i + 1) & mask;
       this.slots[i] = r + 1;
     }
   }
   /** A definition of `n` whose value, parsed at `p` of the file (`stm` -1) or of object stream `stm`, is `v`: the later
-   *  one replaces an earlier one's, keeping the number's place in the order. */
+   *  one replaces an earlier one's, keeping the number's place in the order.
+   *  @param {number} n
+   *  @param {number} p
+   *  @param {number} w
+   *  @param {number} stm
+   *  @param {number} g
+   *  @param {PdfValue} v
+   *  @returns {void} */
   put(n, p, w, stm, g, v) {
     let r = this.row(n);
     if (r < 0) {
@@ -659,18 +833,23 @@ class ObjectTable {
       this.slots[i] = r + 1;
     }
     this.p[r] = p; this.w[r] = w; this.stm[r] = stm; this.g[r] = g;
-    const map = v && v.t === "dict" ? v.map : v && v.t === "stream" ? v.dict : null;
-    const ty = map && map.Type && map.Type.t === "name" ? map.Type.v : null;
+    /* `typeof … === "object"` beside a truthy value only states what reading `.t` already decided: a number or `true` has no
+       `t`, so it was never "dict", "stream" or "name" */
+    const map = v && typeof v === "object" && v.t === "dict" ? v.map : v && typeof v === "object" && v.t === "stream" ? v.dict : null;
+    const ty = map && map.Type && typeof map.Type === "object" && map.Type.t === "name" ? map.Type.v : null;
+    /** @type {number | undefined} */
     let t = 0;
     if (ty !== null) { t = this.typeIx.get(ty); if (t === undefined) { t = this.types.length; if (t > 0xffff) t = 0; else { this.types.push(ty); this.typeIx.set(ty, t); } } }
     this.ty[r] = t;
-    const sd = map && map.Filter && map.Filter.t === "name" && map.Filter.v === "Standard" && map.R != null;
-    this.fl[r] = (v && v.t === "dict" ? 1 : v && v.t === "stream" ? 2 : 0) | (sd ? 4 : 0);
+    const sd = map && map.Filter && typeof map.Filter === "object" && map.Filter.t === "name" && map.Filter.v === "Standard" && map.R != null;
+    this.fl[r] = (v && typeof v === "object" && v.t === "dict" ? 1 : v && typeof v === "object" && v.t === "stream" ? 2 : 0) | (sd ? 4 : 0);
     this.pins.delete(n);
     const h = this.hot.get(n);
     if (h) { this.cost -= h.c; this.hot.delete(n); }
   }
-  /** The parsed value of object `n`, or undefined; parsed objects are reused while they are recent. */
+  /** The parsed value of object `n`, or undefined; parsed objects are reused while they are recent.
+   *  @param {number} n
+   *  @returns {PdfValue | undefined} */
   get(n) {
     const r = this.row(n);
     if (r < 0) return undefined;
@@ -688,7 +867,9 @@ class ObjectTable {
     }
     return got.value;
   }
-  /** The parsed value of `n` without keeping it. */
+  /** The parsed value of `n` without keeping it.
+   *  @param {number} n
+   *  @returns {PdfValue | undefined} */
   peek(n) {
     const r = this.row(n);
     if (r < 0) return undefined;
@@ -698,7 +879,9 @@ class ObjectTable {
     const got = this.parse(r);
     return got ? got.value : undefined;
   }
-  /** Keep object `n`'s parsed value for good: a caller that compares the identity of what it resolved asks for this. */
+  /** Keep object `n`'s parsed value for good: a caller that compares the identity of what it resolved asks for this.
+   *  @param {number} n
+   *  @returns {void} */
   pin(n) {
     const v = this.get(n);
     if (v === undefined) return;
@@ -706,39 +889,52 @@ class ObjectTable {
     if (h) { this.cost -= h.c; this.hot.delete(n); }
     this.pins.set(n, v);
   }
+  /** Row `r`'s value parsed again, from the file or its object stream; null when it cannot be.
+   *  @param {number} r a row (`get` and `peek` pass `row(n)` once it is found)
+   *  @returns {WindowParsed | null} */
   parse(r) {
-    const stm = this.stm[r];
+    /* r is a row, below the count: none of the three is ever the 0 */
+    const stm = this.stm[r] ?? 0;
     const src = stm < 0 ? this.doc._b : this.doc._innerBytes(stm);
-    return src ? parseWindow(src, this.p[r], this.w[r]) : null;
+    return src ? parseWindow(src, this.p[r] ?? 0, this.w[r] ?? 0) : null;
   }
   /** Object numbers, in order, whose winning definition is of kind `kind` (1 dictionary, 2 stream, 3 either) and, when
-   *  given, has the `/Type` name `type`. */
+   *  given, has the `/Type` name `type`.
+   *  @param {number} kind
+   *  @param {string} [type]
+   *  @returns {number[]} */
   nums(kind, type) {
+    /** @type {number[]} */
     const out = [];
     const t = type === undefined ? -1 : this.typeIx.get(type);
     if (t === undefined) return out;
     for (let r = 0; r < this.n; r++) {
-      const k = this.fl[r] & 3;
+      const k = (this.fl[r] ?? 0) & 3; // r is below the count: never the 0
       if (!(kind === 3 ? k > 0 : k === kind) || (t >= 0 && this.ty[r] !== t)) continue;
-      out.push(this.num[r]);
+      out.push(this.num[r] ?? 0);
     }
     return out;
   }
-  /** Object numbers that could be the Standard security handler. */
+  /** Object numbers that could be the Standard security handler.
+   *  @returns {number[]} */
   standard() {
+    /** @type {number[]} */
     const out = [];
-    for (let r = 0; r < this.n; r++) if (this.fl[r] & 4) out.push(this.num[r]);
+    for (let r = 0; r < this.n; r++) if ((this.fl[r] ?? 0) & 4) out.push(this.num[r] ?? 0); // r is below the count: never the 0
     return out;
   }
 }
 
 /** A 64-bit fingerprint of `a`'s bytes (two FNV-1a runs with different primes), as a string: what the second decode of an
  *  object stream is compared with, so the first need not be held while it is made. */
+/** @param {Uint8Array} a
+ *  @returns {string} */
 function fingerprint(a) {
   let h1 = 0x811c9dc5, h2 = 0x01000193;
   for (let i = 0; i < a.length; i++) {
-    h1 = Math.imul(h1 ^ a[i], 0x01000193);
-    h2 = Math.imul(h2 ^ a[i], 0x85ebca6b) + 0x9e3779b9 | 0;
+    /* i is below the length: never the 0 */
+    h1 = Math.imul(h1 ^ (a[i] ?? 0), 0x01000193);
+    h2 = Math.imul(h2 ^ (a[i] ?? 0), 0x85ebca6b) + 0x9e3779b9 | 0;
   }
   return `${a.length}:${(h1 >>> 0).toString(16)}:${(h2 >>> 0).toString(16)}`;
 }
