@@ -5,7 +5,7 @@
    whose answers carry the words. Field and identifier names stay (the sweep's M rule). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, run, text } from "./fixture.mjs";
+import { world, run, text, answerOf } from "./fixture.mjs";
 import { ACQUISITION_CHECKS, keyedFetch } from "../../../src/acquisition/index.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 
@@ -72,7 +72,7 @@ test("R4 (DEC-149, index.mjs:878): an unreachable Drive export says the export a
 });
 
 test("R36 (DEC-149, keyed.mjs:65): an unknown keyed service's refusal says \"the keyed services your group's Civicsmith speaks to are\"", async () => {
-  const r = await keyedFetch({}, { service: "nowhere" });
+  const r = answerOf(await keyedFetch({}, { service: "nowhere" }));
   assert.equal(r.reason, "UNKNOWN_KEYED_SERVICE");
   assert.match(r.detail, /^the keyed services your team's Civicsmith speaks to are courtlistener; nothing was fetched$/);
   assert.doesNotMatch(r.detail, /this copy/);

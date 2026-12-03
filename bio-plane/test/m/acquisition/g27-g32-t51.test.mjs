@@ -9,6 +9,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { world, run, sha, network, HTML, page } from "./fixture.mjs";
 import { acquire } from "../../../src/acquisition/index.mjs";
+/** @import { AcquireOpts } from '../../../src/acquisition/index.mjs' */
 
 const SHELL = HTML("<div id=app></div>");
 const RENDERED = HTML("<p>rendered by a browser</p>");
@@ -183,7 +184,7 @@ test("R22 (G32) controls: with no digest handed in, or one that is not 64 hex, t
   const up = upstream();
   const first = await run(w, up.routes, { locator: FILE });
   const held = first.body.document.capture.sha256;
-  for (const [what, opts] of [["none", {}], ["short", { heldSha: "abc" }], ["not a string", { heldSha: 7 }]]) {
+  for (const [what, opts] of /** @type {Array<[string, AcquireOpts]>} each case and the digest it hands in, as the act asks it */ (/** @type {unknown} */ ([["none", {}], ["short", { heldSha: "abc" }], ["not a string", { heldSha: 7 }]]))) {
     const before = up.log.pulled;
     const again = await run(w, up.routes, { locator: FILE }, opts);
     assert.equal(again.status, 200, what);
