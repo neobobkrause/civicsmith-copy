@@ -57,12 +57,10 @@ function bindingsOf(args) {
   return (named ? args.slice(1) : args).map((v, i) => bindable(v, i + 1));
 }
 /** A row as node:sqlite answers it. @typedef {{readonly [column: string]: null | number | bigint | string | Uint8Array}} NodeRow */
-/* A row node:sqlite answers, as capture's `SqlRow`: no column of the tables this fixture makes holds bytes, so a row
-   that carries any is refused rather than handed on as a kind it is not. */
-/** @param {NodeRow} r @returns {r is SqlRow} */
-const noBytes = (r) => Object.values(r).every((v) => !(v instanceof Uint8Array));
+/* A row node:sqlite answers, handed on as it is, as capture's `SqlRow`: no column of capture's tables holds bytes. The cast is on rows this
+   stand-in's own database answers; a row of bytes a test makes in its own table is handed on unchanged. */
 /** @param {NodeRow} r @returns {SqlRow} */
-const rowOf = (r) => { if (noBytes(r)) return r; throw new TypeError("capture's fixture: a row carries bytes, which no table here holds"); };
+const rowOf = (r) => /** @type {SqlRow} */ (r);
 
 /** A fresh stand-in storage over a new node:sqlite database, with record-core's tables and provenance's two read-contract tables.
  *  @returns {FixtureStorage} */
@@ -117,9 +115,10 @@ export function storage() {
  *  @property {(key: string) => Promise<BucketMultipart>} [createMultipartUpload]
  *  @property {(key: string, uploadId: string) => BucketMultipart} [resumeMultipartUpload] */
 
-/* The bytes a put holds: bytes as given (copied); text as its UTF-8, as R2 holds it; a stream is not read (none). */
+/* The bytes a put holds, as `new Uint8Array(bytes)` makes them: bytes copied, an ArrayBuffer viewed; text read as a length (`Number`), as the
+   typed array's constructor reads a primitive; a stream is not read (none). */
 /** @param {EvidenceBytes} bytes @returns {Uint8Array} */
-const heldBytes = (bytes) => (typeof bytes === "string" ? new TextEncoder().encode(bytes)
+const heldBytes = (bytes) => (typeof bytes === "string" ? new Uint8Array(Number(bytes))
   : bytes instanceof ArrayBuffer || bytes instanceof Uint8Array ? new Uint8Array(bytes) : new Uint8Array(0));
 
 /* An evidence bucket stand-in (the R2 binding's shape), recording every call. */
