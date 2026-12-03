@@ -76,6 +76,188 @@ import conservative from "./handlers/conservative.mjs";
 import * as ooxml from "../bio-plane/src/ooxml.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
 
+/** @import { Confidence, Detection, Considered, Registry } from "./recogniser.mjs" */
+/** @import { Region } from "./region.mjs" */
+
+/* ---------------------------------------------------------------- the kinds this module takes and hands back (S4) */
+
+/** A fetch's response headers, by lower-case name.
+ *  @typedef {{ readonly [name: string]: string | undefined }} HeaderMap */
+
+/**
+ * What a caller knows about one fetch (R1): each part may be missing. `work`, when given, is
+ * the count each recogniser adds the characters it examined to (R20).
+ * @typedef {Object} StackCtx
+ * @property {HeaderMap | undefined} [headers]
+ * @property {string | undefined} [locator] the address
+ * @property {string | undefined} [content_type]
+ * @property {string | undefined} [text] the bytes decoded, when read as text
+ * @property {{ chars: number } | undefined} [work]
+ */
+
+/**
+ * What `digests` and `compare` take beside what `identify` takes (R6–R10, R22): the hash
+ * function `digests` needs, the encoding the caller knows, a name for a refusal, and the
+ * handler's confidence from `identify`.
+ * @typedef {Object} DigestParts
+ * @property {((bytes: Uint8Array) => string | Promise<string>) | undefined} [sha256]
+ * @property {string | undefined} [charset]
+ * @property {string | undefined} [name]
+ * @property {Confidence | undefined} [confidence]
+ * @typedef {StackCtx & DigestParts} DigestCtx
+ */
+
+/**
+ * One normalising rule of a handler (R8): the parts of the text its patterns match, each with
+ * three groups (what comes before, the part normalised, what comes after).
+ * @typedef {Object} Rule
+ * @property {string} key
+ * @property {Region} region
+ * @property {string} label words for a member
+ * @property {RegExp[]} patterns
+ */
+
+/** What one rule, or a boundary, normalised (R8).
+ *  @typedef {{ rule: string, region: Region, label: string, count: number, bytes: number }} Applied */
+
+/** One part a captured page names (R11); `ok` is whether it is held.
+ *  @typedef {{ ok?: boolean | undefined, reason?: string | undefined, kind?: string | undefined, url?: string | undefined }} Subresource */
+
+/**
+ * A stack handler: a recogniser of the stack axis (R1, R5) and what follows from it. The four
+ * built-in handlers are these.
+ * @typedef {Object} StackHandler
+ * @property {string} key
+ * @property {string} [label]
+ * @property {number} [version]
+ * @property {boolean} [textual] whether its documents are compared as text (R7)
+ * @property {boolean} [fallback]
+ * @property {boolean} [conservative] trusted to narrow without CERTAIN (R10, R18)
+ * @property {boolean} [shell] the handler of client-rendered shells (R2)
+ * @property {string} [warning]
+ * @property {(ctx: StackCtx) => Detection | null | undefined} detect
+ * @property {(ctx: StackCtx, confidence?: Confidence) => string | undefined} [kind] its classification of the address (R2)
+ * @property {(ctx: StackCtx) => Rule[]} [rules]
+ * @property {(ctx: StackCtx) => RegExp | null} [boundary] the document's own boundary, its first group the document (R8, R9)
+ * @property {(part: Subresource) => boolean} [renderCritical]
+ * @property {(part: Subresource) => boolean} [ignorable]
+ */
+
+/**
+ * One of the four built-in handlers (`aspnetWebforms`, `wordpress`, `clientRendered`,
+ * `conservative`): a `StackHandler` that gives every part but `boundary`.
+ * @typedef {Object} BuiltInHandler
+ * @property {string} key
+ * @property {string} label
+ * @property {number} version
+ * @property {boolean} textual
+ * @property {boolean} [fallback]
+ * @property {boolean} [conservative]
+ * @property {boolean} [shell]
+ * @property {string} [warning]
+ * @property {(ctx: StackCtx) => Detection} detect
+ * @property {(ctx: StackCtx, confidence?: Confidence) => string | undefined} kind
+ * @property {(ctx: StackCtx) => Rule[]} rules
+ * @property {(ctx: StackCtx) => RegExp | null} [boundary]
+ * @property {(part: Subresource) => boolean} renderCritical
+ * @property {(part: Subresource) => boolean} ignorable
+ */
+
+/**
+ * What `digests`, `compare` and `fidelity` read of a handler: any part may be missing, and a
+ * part that throws reads as none (R6–R11). A `StackHandler` is one.
+ * @typedef {{
+ *   readonly key?: string | null | undefined,
+ *   readonly textual?: boolean | undefined,
+ *   readonly conservative?: boolean | undefined,
+ *   readonly rules?: ((ctx: DigestCtx) => Array<Rule | null | undefined> | null | undefined) | undefined,
+ *   readonly boundary?: ((ctx: DigestCtx) => RegExp | null | undefined) | undefined,
+ *   readonly renderCritical?: ((part: Subresource, ctx: unknown) => boolean) | undefined,
+ *   readonly ignorable?: ((part: Subresource) => boolean) | undefined,
+ * }} HandlerParts
+ */
+
+/** How the decoded text was read (R22), as ooxml's `decodeText` answers.
+ *  @typedef {{ name: string, assumed: boolean, replaced: number, replaced_ratio: number, disagree: number[] }} EncodingRead */
+
+/**
+ * The three digests of one document (R6–R9, R22). `textual` false: `rendition` and
+ * `evidentiary` are `identity`, and `undecodable` and `why` say so when the declared encoding
+ * cannot be read. `textual` true: the counts, `boundary_missed` and `encoding` are given.
+ * @typedef {Object} Digests
+ * @property {string} identity
+ * @property {string} rendition
+ * @property {string} evidentiary
+ * @property {Applied[]} applied
+ * @property {boolean} textual
+ * @property {boolean} [boundary_missed]
+ * @property {number} [mechanical_bytes]
+ * @property {number} [presentational_bytes]
+ * @property {EncodingRead} [encoding]
+ * @property {{ why: "ENCODING_UNSUPPORTED", name: string | null }} [undecodable]
+ * @property {string} [why]
+ */
+
+/** `compare`'s verdict (R10).
+ *  @typedef {"identical" | "undetermined" | "changed" | "restyled" | "unchanged"} Verdict */
+
+/**
+ * `compare`'s answer (R10): `evidentiary_change` null only when `undetermined`.
+ * @typedef {Object} Comparison
+ * @property {Verdict} verdict
+ * @property {boolean | null} evidentiary_change
+ * @property {string} why
+ * @property {string | null} handler
+ * @property {Confidence} confidence
+ * @property {string[]} artifacts the labels of what was normalised
+ * @property {Applied[]} applied
+ * @property {{ before: Digests, after: Digests }} digests
+ */
+
+/** What `fidelity` reads of a capture's manifest (R11): its list of parts.
+ *  @typedef {{ readonly subresources?: Array<Subresource | null | undefined> | undefined }} Manifest */
+
+/**
+ * `fidelity`'s answer (R11).
+ * @typedef {Object} Fidelity
+ * @property {"faithful" | "degraded" | "insufficient"} level
+ * @property {Subresource[]} missing
+ * @property {Subresource[]} critical
+ * @property {string} [why]
+ */
+
+/**
+ * `identify`'s answer (R1–R3): `why` only when nothing matched; `kind` when the handler gives
+ * one; `shell` only on a client-rendered match at CERTAIN.
+ * @typedef {Object} Identification
+ * @property {StackHandler} handler
+ * @property {Confidence} confidence
+ * @property {string[]} signals
+ * @property {Considered[]} considered
+ * @property {string} [why]
+ * @property {string} [kind]
+ * @property {true} [shell]
+ */
+
+/**
+ * The profile kept on a capture (R12).
+ * @typedef {Object} ProfileRecord
+ * @property {string | null} handler
+ * @property {string | null} handler_label
+ * @property {number | null} handler_version
+ * @property {Confidence | null} confidence
+ * @property {string[]} signals
+ * @property {string} document_kind
+ * @property {Considered[]} considered
+ * @property {string} at
+ * @property {string | null} note
+ */
+
+/** What `profileRecord` reads of an answer of `identify`: any part may be missing (R12).
+ *  @typedef {{ readonly handler?: unknown, readonly confidence?: Confidence | null | undefined, readonly signals?: string[] | undefined, readonly kind?: string | undefined, readonly considered?: Considered[] | undefined, readonly why?: string | null | undefined }} ProfileInput */
+/** What `profileRecord` reads of a handler: any part may be missing (R12).
+ *  @typedef {{ readonly key?: string | null | undefined, readonly label?: string | null | undefined, readonly version?: number | null | undefined }} HandlerNames */
+
 /* The module's whole interface is reachable from this file: the ladder and the
    registry (recogniser.mjs), the event catalogue (events.mjs), the regions and the
    four built-in handlers. */
@@ -86,9 +268,11 @@ export { REGION, aspnetWebforms, wordpress, clientRendered, conservative };
 /** Entity-decode enough to make an href comparable. Deliberately minimal: this is
  *  used to READ keys out of markup, never to rewrite anything the record holds.
  *  One pass, so an escaped entity stays escaped once: `&amp;lt;` reads `&lt;`. */
-const ENTITY = { amp: "&", "#39": "'", quot: '"', lt: "<", gt: ">", nbsp: " " };
+const ENTITY = new Map([["amp", "&"], ["#39", "'"], ["quot", '"'], ["lt", "<"], ["gt", ">"], ["nbsp", " "]]);
+/** @param {unknown} s any value, read as `String(s)` (R15)
+ *  @returns {string} */
 export function unescapeHtml(s) {
-  return String(s).replace(/&(amp|#39|quot|lt|gt|nbsp);/g, (_, e) => ENTITY[e]);
+  return String(s).replace(/&(amp|#39|quot|lt|gt|nbsp);/g, (/** @type {string} */ _, /** @type {string} */ e) => ENTITY.get(e) ?? "");
 }
 
 const PLACEHOLDER = "\u0000BIO-NORMALISED\u0000";
@@ -96,15 +280,20 @@ const PLACEHOLDER = "\u0000BIO-NORMALISED\u0000";
 /** Apply a handler's rule set to a copy of the text, reporting what it touched.
  *  Never mutates anything the record holds: normalisation is always on a copy,
  *  so a misclassification is recoverable and can never destroy evidence. */
+/** @param {string} text
+ *  @param {Array<Rule | null | undefined> | null | undefined} rules a missing rule is passed over
+ *  @returns {{ text: string, found: Applied[], bytes: number }} */
 export function applyRules(text, rules) {
   let out = String(text);
+  /** @type {Applied[]} */
   const found = [];
   for (const rule of Array.isArray(rules) ? rules : []) {
     if (!rule || !Array.isArray(rule.patterns)) continue;
     let count = 0, bytes = 0;
     for (const re of rule.patterns) {
       if (!(re instanceof RegExp)) continue;
-      out = out.replace(re, (whole, pre, mid, post) => {
+      out = out.replace(re, (/** @type {string} */ whole, /** @type {string | undefined} */ pre,
+                             /** @type {string | undefined} */ mid, /** @type {string | undefined} */ post) => {
         if (!mid || !mid.length) return whole;
         count++; bytes += mid.length;
         return (pre || "") + PLACEHOLDER + (post || "");
@@ -133,6 +322,9 @@ export function applyRules(text, rules) {
  *  If the boundary does not match, NOTHING is normalised and the handler falls
  *  back to treating the whole document as substance, because a boundary that
  *  missed must never be read as a document with no content. */
+/** @param {string} text
+ *  @param {RegExp | null | undefined} boundary its first group is the document
+ *  @returns {{ text: string, found: Applied[], bytes: number, missed?: true }} */
 export function applyBoundary(text, boundary) {
   if (!(boundary instanceof RegExp)) return { text, found: [], bytes: 0 };
   const m = boundary.exec(String(text));
@@ -148,6 +340,7 @@ export function applyBoundary(text, boundary) {
 
 /* The encoding the caller knows: an explicit `ctx.charset`, else the `charset` of the content
    type the caller passed or of the response's `content-type` header. */
+/** @param {DigestCtx} ctx @returns {string | undefined} */
 function declaredCharset(ctx) {
   if (typeof ctx.charset === "string" && ctx.charset) return ctx.charset;
   const ct = String(ctx.content_type || (ctx.headers && ctx.headers["content-type"]) || "");
@@ -155,12 +348,18 @@ function declaredCharset(ctx) {
   return m ? m[1] : undefined;
 }
 
-/** The three digests for one document, under one handler. */
+/** The three digests for one document, under one handler.
+ *  @param {Uint8Array} bytes
+ *  @param {HandlerParts | null | undefined} handler
+ *  @param {DigestCtx | null | undefined} ctx
+ *  @returns {Promise<Digests>}
+ *  @throws {TypeError} when `ctx.sha256` is not a function */
 export async function digests(bytes, handler, ctx) {
-  const sha256 = ctx && ctx.sha256;
+  const sha256 = ctx ? ctx.sha256 : undefined;
   /* The one precondition, and the one throw: a digest with no hash function is a
      caller's mistake, not a document's property. */
-  if (typeof sha256 !== "function") throw new TypeError("site-profiles: digests() needs ctx.sha256, a hash function");
+  if (!ctx || typeof sha256 !== "function") throw new TypeError("site-profiles: digests() needs ctx.sha256, a hash function");
+  /** @type {HandlerParts} */
   const h = handler || {};
   const identity = await sha256(bytes);
   if (!h.textual) return { identity, rendition: identity, evidentiary: identity, applied: [], textual: false };
@@ -175,6 +374,7 @@ export async function digests(bytes, handler, ctx) {
              undecodable: { why: dec.why, name: dec.name },
              why: localize("site-profiles.index.the_document_is_written_in", "the document is written in an encoding this system cannot read, so it is compared byte for byte") };
   const text = dec.text;
+  /** @type {Array<Rule | null | undefined>} */
   let rules = [];
   try { rules = (typeof h.rules === "function" ? h.rules(ctx) : null) || []; } catch { rules = []; }
   if (!Array.isArray(rules)) rules = [];
@@ -184,6 +384,7 @@ export async function digests(bytes, handler, ctx) {
   /* Mechanical first, always: a security token can sit inside the document's own
      boundary as easily as outside it, and normalising the boundary first would
      hide the token rather than classify it. */
+  /** @type {RegExp | null | undefined} */
   let boundary = null;
   try { boundary = typeof h.boundary === "function" ? h.boundary(ctx) : null; } catch { boundary = null; }
   const b = applyBoundary(r1.text, boundary);
@@ -192,6 +393,7 @@ export async function digests(bytes, handler, ctx) {
      boundary is not there nothing can be called furniture. Falling back to the
      presentational rules would narrow on a guess the handler did not make. Only a
      handler that declares NO boundary uses its presentational rules. */
+  /** @type {{ text: string, found: Applied[], bytes: number }} */
   const r2 = b.found.length ? b : b.missed ? { text: r1.text, found: [], bytes: 0 } : applyRules(r1.text, pres);
   const enc = new TextEncoder();
   return {
@@ -222,11 +424,19 @@ export async function digests(bytes, handler, ctx) {
  *    unchanged      substance and appearance both the same; only machinery moved
  *    restyled       substance the same, appearance differs (furniture moved)
  *    changed        the substance itself differs
- *    undetermined   no handler could speak with enough confidence to say  */
+ *    undetermined   no handler could speak with enough confidence to say
+ *  @param {Uint8Array} before
+ *  @param {Uint8Array} after
+ *  @param {HandlerParts | null | undefined} handler
+ *  @param {DigestCtx} ctx
+ *  @returns {Promise<Comparison>}
+ *  @throws {TypeError} as `digests` */
 export async function compare(before, after, handler, ctx) {
   const a = await digests(before, handler, ctx);
   const b = await digests(after, handler, ctx);
+  /** @type {HandlerParts} */
   const h = handler || {};
+  /** @type {{ handler: string | null, confidence: Confidence, artifacts: string[], applied: Applied[], digests: { before: Digests, after: Digests } }} */
   const base = { handler: h.key == null ? null : h.key, confidence: ctx.confidence || CONFIDENCE.NONE,
                  artifacts: [...new Set(a.applied.concat(b.applied).map((x) => x.label))],
                  applied: a.applied, digests: { before: a, after: b } };
@@ -262,14 +472,21 @@ export async function compare(before, after, handler, ctx) {
  *    degraded      only non-critical parts are missing; the evidence renders and
  *                  the shortfall is NAMED on screen rather than hidden
  *    insufficient  something render-critical is missing; the render is refused,
- *                  because showing it would misrepresent the source  */
+ *                  because showing it would misrepresent the source
+ *  @param {Manifest | null | undefined} manifest
+ *  @param {HandlerParts | null | undefined} handler
+ *  @param {unknown} [ctx] handed to the handler's `renderCritical`
+ *  @returns {Fidelity} */
 export function fidelity(manifest, handler, ctx) {
   const all = manifest && Array.isArray(manifest.subresources) ? manifest.subresources : [];
-  const parts = all.filter((p) => p && typeof p === "object");
+  const parts = all.filter((p) => p !== null && p !== undefined && typeof p === "object");
+  /** @type {HandlerParts} */
   const h = handler || {};
   /* A handler that cannot say is answered in the safe direction: a part is not
      ignorable unless the handler says so, and it is critical unless it says not. */
+  /** @param {Subresource} p */
   const ignorable = (p) => { try { return typeof h.ignorable === "function" && !!h.ignorable(p); } catch { return false; } };
+  /** @param {Subresource} p */
   const critical_ = (p) => { try { return typeof h.renderCritical === "function" ? !!h.renderCritical(p, ctx) : true; } catch { return true; } };
   const missing = parts.filter((p) => !p.ok && !ignorable(p));
   if (!missing.length) return { level: "faithful", missing: [], critical: [] };
@@ -285,11 +502,17 @@ export function fidelity(manifest, handler, ctx) {
    The host-stack recognisers live on a `makeRegistry()` instance exactly like the
    content-type axis does, so there is no longer an `identify`-shaped loop written
    twice. The handlers themselves are the recognisers, registered below. */
+/** @type {Registry<StackCtx, StackHandler>} */
 const stacks = makeRegistry();
 
 /** Add a handler to the stack registry. Ordered most specific first; the conservative
-   handler carries `fallback: true` and is only ever reached by falling through. */
-export function register(handler) { return stacks.register(handler); }
+   handler carries `fallback: true` and is only ever reached by falling through.
+ *  @template {StackHandler} H
+ *  @param {H} handler
+ *  @returns {H} the same handler */
+export function register(handler) { stacks.register(handler); return handler; }
+/** The stack registry's handlers, in order, as a copy.
+ *  @returns {StackHandler[]} */
 export function handlers() { return stacks.all(); }
 
 /* The built-in handlers, in priority order: most specific first, and the conservative
@@ -304,25 +527,37 @@ register(aspnetWebforms);
 register(wordpress);
 register(conservative);
 
+/** The member a recognition answered, else the handler given.
+ *  @template {StackHandler} H
+ *  @param {StackHandler | undefined} member
+ *  @param {H} fallback
+ *  @returns {StackHandler} */
+function memberOr(member, fallback) { return member ?? fallback; }
+
 /** Identify the document's host stack. `ctx` carries whatever the caller knows: the
  *  response headers, the locator, the content type, and the decoded text.
  *
  *  A thin wrapper over the shared registry that adds the stack axis's own
  *  extra — the document `kind` its handler reads from the address. Always returns a
- *  handler: an unrecognised document gets the conservative one rather than an error. */
+ *  handler: an unrecognised document gets the conservative one rather than an error.
+ *  @param {unknown} [ctx] a `StackCtx`; any other value is an empty one
+ *  @returns {Identification} */
 export function identify(ctx) {
   /* A caller that knows nothing still gets an answer: no context is an empty one. */
-  if (!ctx || typeof ctx !== "object") ctx = {};
-  const r = stacks.recognise(ctx);
-  const handler = r.member;
+  /** @type {StackCtx} checks a StackCtx: any object is one, each part read by its kind where it is used */
+  const c = ctx && typeof ctx === "object" ? ctx : {};
+  const r = stacks.recognise(c);
+  /* The registry always holds the four built-in handlers, so `member` is never missing. */
+  const handler = memberOr(r.member, conservative);
   if (!r.matched)
     return { handler, confidence: CONFIDENCE.NONE, signals: [], considered: r.considered,
              why: localize("site-profiles.index.no_handler_recognised_this_document", "no handler recognised this document, so it is treated conservatively: nothing is assumed to be decoration and any difference is reported") };
+  /** @type {Identification} builds an Identification */
   const out = { handler, confidence: r.confidence, signals: r.signals, considered: r.considered };
   /* `kind` is the handler's own classification, given the confidence it matched at; a
      handler that defines none, or answers none, has none. */
   if (typeof handler.kind === "function") {
-    const kind = handler.kind(ctx, r.confidence);
+    const kind = handler.kind(c, r.confidence);
     if (kind !== undefined) out.kind = kind;
   }
   /* A shell is a `client_rendered` match at CERTAIN and nothing less (R2, G140): the
@@ -335,9 +570,14 @@ export function identify(ctx) {
 /** Everything the record should keep about how a document was profiled. Written
  *  onto the capture, because a later session must be able to see WHICH handler
  *  spoke and how sure it was: a verdict whose author is unnamed cannot be
- *  re-evaluated when the author turns out to have been wrong. */
+ *  re-evaluated when the author turns out to have been wrong.
+ *  @param {unknown} id an answer of `identify`; any other value names no handler
+ *  @param {{ readonly now?: string | undefined } | null} [ctx] `now`, else the current instant
+ *  @returns {ProfileRecord} */
 export function profileRecord(id, ctx) {
+  /** @type {ProfileInput} checks a ProfileInput: any object is one */
   const x = id && typeof id === "object" ? id : {};
+  /** @type {HandlerNames} checks HandlerNames: any object is one */
   const h = x.handler && typeof x.handler === "object" ? x.handler : {};
   return {
     handler: h.key == null ? null : h.key, handler_label: h.label == null ? null : h.label,
