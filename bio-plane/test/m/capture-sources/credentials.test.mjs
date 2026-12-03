@@ -21,22 +21,21 @@ import {
   CREDENTIALS_TABLE, CREDENTIAL_LIST_LIMIT, hostNameOf, principalMember,
 } from "../../../src/capture-sources/credentials.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
+import { storageOver, codeOf, must, supplied, refused, withdrawn } from "./world.mjs";
+/** @import { CredentialEntry, CredentialCode, SupplyAnswer, WithdrawAnswer, FetchAnswer, ListAnswer, Args } from "../../../src/capture-sources/credentials.mjs" */
+/** @import { WorldSql } from "./world.mjs" */
 
 const KEY = "test-instance-secret-not-a-real-one";
 const SECRET = "s3cret-Pa55word-for-the-source";
 const HOST = "records.example.gov";
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 
 /* A group: the founder, a second administrator, members `ann` (owner of P1), `bob` (joined P1), `cy` (invited to
    P1, not joined), `dee` (no project); projects P1 and P2 (owned by dee), both hidden (none set, R45's default), P3
    (owned by dee) set discoverable, and P4 (hidden, owned by the founder); inquiries Q1 in P1 and Q0 in none. */
+/** @param {{key?: string | null, clock?: (() => number) | null, ownHosts?: string[]}} [options] */
 async function world({ key = KEY, clock = null, ownHosts = undefined } = {}) {
   const db = new DatabaseSync(":memory:");
-  const sql = { exec(q, ...args) { const st = db.prepare(q);
-    return st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []); } };
-  let n = 0;
-  const storage = { sql, transactionSync(fn) { const sp = `sp${n++}`; db.exec(`SAVEPOINT ${sp}`);
-    try { const r = fn(); db.exec(`RELEASE ${sp}`); return r; } catch (e) { db.exec(`ROLLBACK TO ${sp}`); db.exec(`RELEASE ${sp}`); throw e; } } };
+  const storage = storageOver(db);
   for (const st of RECORD_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";")) if (st.trim()) db.exec(st);
   const ctx = { storage };
   const rc = recordOf(ctx);
@@ -49,12 +48,14 @@ async function world({ key = KEY, clock = null, ownHosts = undefined } = {}) {
   const now = clock || (() => (t += 1000));
   const c = credentialsOf(ctx, { key, now, ownHosts });
   await signIn.claim({ password: "founder-passphrase-1", tokenFp: "fp-1" });
+  /** @param {string} id @param {string} [role] */
   const enrol = async (id, role = "member") => {
     const a = await m.memberAdd({ memberId: id, cover: `cover of ${id}`, role, by: "admin" });
     await m.enroll({ invite: a.invite, handle: id, password: `${id}-passphrase-x` });
   };
   await enrol("second", "admin");
   for (const id of ["ann", "bob", "cy", "dee"]) await enrol(id);
+  /** @param {string} id @param {string} type @param {string | null} [project] */
   const bundle = (id, type, project = null) => rc.commit({ bundleId: id, type, title: id, project, snapKey: `s-${id}`,
     files: [{ path: "bundle.md", text: `# ${id}`, sha256: createHash("sha256").update(`# ${id}`).digest("hex") }], state: "forming", group: "g" });
   bundle("P1", "project"); m.projectCreated({ projectId: "P1", ownerId: "ann", by: "ann" });
@@ -68,18 +69,22 @@ async function world({ key = KEY, clock = null, ownHosts = undefined } = {}) {
   bundle("Q1", "inquiry", "P1");
   bundle("Q0", "inquiry");
   const raw = () => db.prepare(`SELECT * FROM ${CREDENTIALS_TABLE}`).all();
-  return { db, rc, m, c, raw, storage, ctx, supply: (o) => c.credentialSupply({ kind: "login", host: HOST, secret: SECRET, scope: "member", by: "ann", ...o }) };
+  return { db, rc, m, c, raw, storage, ctx, supply: /** @param {Args} [o] */ (o) => c.credentialSupply({ kind: "login", host: HOST, secret: SECRET, scope: "member", by: "ann", ...o }) };
 }
 
-const codeOf = (a) => a && a.code;
+
 /* R65: the group's own hosts, as the composition root hands them in: the Civicsmith's host and the fleet's suffix. */
 const OWN = ["plane.grp.example", ".acct.workers.dev"];
-const CODES = Object.keys(CAPTURE_CREDENTIAL_CHECKS);
+/* The family's rows, in their order, with their codes. */
+const ROWS = Object.entries(CAPTURE_CREDENTIAL_CHECKS);
+const CODES = ROWS.map(([c]) => c);
 const ENTRY_KEYS = ["credential", "host", "kind", "project", "scope", "supplied_at", "supplied_by", "withdrawn_at", "withdrawn_by"];
 
 /* Every form a secret could leak in: itself, its UTF-8 bytes as base64 and hex, its SHA-256. */
+/** @param {string} s */
 const leaks = (s) => { const b = Buffer.from(s, "utf8");
   return [s, b.toString("base64"), b.toString("hex"), createHash("sha256").update(b).digest("hex"), createHash("sha256").update(b).digest("base64")]; };
+/** @param {unknown} value @param {string} secret @param {string} where */
 const noLeak = (value, secret, where) => {
   const text = JSON.stringify(value);
   for (const f of leaks(secret)) assert.ok(!text.includes(f), `${where}: ${f.slice(0, 12)}…`);
@@ -89,27 +94,29 @@ test("R55: supply stores under the declared scope and answers the listing entry,
   const w = await world();
   const a = await w.supply({ host: "Records.Example.GOV" });
   assert.equal(a.ok, true);
-  assert.deepEqual(Object.keys(a.credential).sort(), ENTRY_KEYS);
-  assert.deepEqual({ ...a.credential, credential: typeof a.credential.credential, supplied_at: typeof a.credential.supplied_at },
+  const ac = supplied(a);
+  assert.deepEqual(Object.keys(ac).sort(), ENTRY_KEYS);
+  assert.deepEqual({ ...ac, credential: typeof ac.credential, supplied_at: typeof ac.supplied_at },
     { credential: "string", kind: "login", host: HOST, scope: "member", project: null, supplied_by: "ann", supplied_at: "string",
       withdrawn_at: null, withdrawn_by: null });
   noLeak(a, SECRET, "the supply's answer");
   const p = await w.supply({ scope: "project", project: "P1", kind: "user-agent", by: "bob" });
-  assert.deepEqual([p.ok, p.credential.scope, p.credential.project, p.credential.kind], [true, "project", "P1", "user-agent"]);
+  assert.deepEqual([p.ok, supplied(p).scope, supplied(p).project, supplied(p).kind], [true, "project", "P1", "user-agent"]);
   const g = await w.supply({ scope: "group", kind: "other", by: "dee" });
-  assert.deepEqual([g.ok, g.credential.scope, g.credential.project], [true, "group", null]);
+  assert.deepEqual([g.ok, supplied(g).scope, supplied(g).project], [true, "group", null]);
   assert.equal(w.raw().length, 3);
 });
 
 test("R55: each refusal, in order, writes nothing and carries its check and translation", async () => {
   const w = await world();
+  /** @type {Array<[Args, CredentialCode]>} */
   const cases = [
     [{ by: "nobody" }, "CAPTURE_CREDENTIAL_NOT_A_MEMBER"],
     [{ by: "nobody", kind: "bad", host: "x/y", scope: "bad", secret: "" }, "CAPTURE_CREDENTIAL_NOT_A_MEMBER"],
     [{ kind: "cookie" }, "CAPTURE_CREDENTIAL_BAD_KIND"],
     [{ kind: "cookie", host: "https://x" }, "CAPTURE_CREDENTIAL_BAD_KIND"],
     ...["https://records.example.gov", "records.example.gov/login", "records.example.gov:443", "user@records.example.gov",
-        "", " records.example.gov", null, 7, "-bad.example", "a..b"].map((host) => [{ host }, "CAPTURE_CREDENTIAL_BAD_HOST"]),
+        "", " records.example.gov", null, 7, "-bad.example", "a..b"].map(/** @returns {[Args, CredentialCode]} */ (host) => [{ host }, "CAPTURE_CREDENTIAL_BAD_HOST"]),
     [{ scope: "team" }, "CAPTURE_CREDENTIAL_BAD_SCOPE"],
     [{ scope: "member", project: "P1" }, "CAPTURE_CREDENTIAL_BAD_SCOPE"],
     [{ scope: "group", project: "P1" }, "CAPTURE_CREDENTIAL_BAD_SCOPE"],
@@ -127,14 +134,15 @@ test("R55: each refusal, in order, writes nothing and carries its check and tran
     const a = await w.supply(over);
     assert.equal(a.ok, false, JSON.stringify(over));
     assert.equal(codeOf(a), code, JSON.stringify(over));
-    assert.deepEqual([a.reason, a.check, a.translation], [code, CAPTURE_CREDENTIAL_CHECKS[code].check, CAPTURE_CREDENTIAL_CHECKS[code].translation]);
-    assert.equal(typeof a.detail, "string");
+    const r = refused(a);
+    assert.deepEqual([r.reason, r.check, r.translation], [code, CAPTURE_CREDENTIAL_CHECKS[code].check, CAPTURE_CREDENTIAL_CHECKS[code].translation]);
+    assert.equal(typeof r.detail, "string");
   }
   for (const v of [undefined, null, 5]) assert.equal(codeOf(await w.c.credentialSupply(v)), "CAPTURE_CREDENTIAL_NOT_A_MEMBER");
   assert.equal(w.raw().length, 0);
   /* the founder, once claimed, is an active member (member-roster R76): her own member credential is supplied */
   const own = await w.supply({ by: "admin" });
-  assert.deepEqual([own.ok, own.credential.scope, own.credential.supplied_by], [true, "member", "admin"]);
+  assert.deepEqual([own.ok, supplied(own).scope, supplied(own).supplied_by], [true, "member", "admin"]);
   assert.equal(w.raw().length, 1);
   /* No key bound: refused last, nothing stored in the clear or at all. */
   const k = await world({ key: null });
@@ -144,13 +152,12 @@ test("R55: each refusal, in order, writes nothing and carries its check and tran
   assert.equal(k.raw().length, 0);
   /* The catalogue rows: twelve, one family, each with its `where` in this module and a translation of a whole
      sentence or more (N189: one condition per code, K275). */
-  assert.deepEqual(CODES.map((c) => CAPTURE_CREDENTIAL_CHECKS[c].check), Array.from({ length: 12 }, (_, i) => `C-105.${i + 1}`));
-  for (const c of CODES) {
-    const row = CAPTURE_CREDENTIAL_CHECKS[c];
+  assert.deepEqual(ROWS.map(([, r]) => r.check), Array.from({ length: 12 }, (_, i) => `C-105.${i + 1}`));
+  for (const [c, row] of ROWS) {
     assert.match(row.where, /^src\/capture-sources\/credentials\.mjs [#\w]+ > is-[a-z-]+$/, c);
     assert.ok(typeof row.translation === "string" && row.translation.length > 40, c);
   }
-  assert.equal(new Set(CODES.map((c) => CAPTURE_CREDENTIAL_CHECKS[c].where)).size, CODES.length);   /* one site each */
+  assert.equal(new Set(ROWS.map(([, r]) => r.where)).size, CODES.length);   /* one site each */
   assert.deepEqual([...CREDENTIAL_KINDS], ["login", "user-agent", "other"]);
   assert.deepEqual([...CREDENTIAL_SCOPES], ["member", "project", "group"]);
 });
@@ -158,9 +165,10 @@ test("R55: each refusal, in order, writes nothing and carries its check and tran
 test("R55: a failure to encrypt or store, after every check passed, is SUPPLY_FAILED, never NO_KEY, and writes nothing", async () => {
   const w = await world();
   /* A store whose write fails: every check passes, the insert throws. */
+  /** @type {WorldSql} */
   const failing = { exec(q, ...a) { if (/^\s*INSERT/.test(q)) throw new Error(`disk full: ${a.join(",")}`); return w.storage.sql.exec(q, ...a); } };
   const c = new CaptureCredentials({ sql: failing, core: w.rc, members: w.m, key: KEY });
-  const a = await c.credentialSupply({ kind: "login", host: HOST, secret: SECRET, scope: "member", by: "ann" });
+  const a = refused(await c.credentialSupply({ kind: "login", host: HOST, secret: SECRET, scope: "member", by: "ann" }));
   assert.deepEqual([a.ok, a.code, a.reason, a.check, a.translation],
     [false, "CAPTURE_CREDENTIAL_SUPPLY_FAILED", "CAPTURE_CREDENTIAL_SUPPLY_FAILED", "C-105.10",
      CAPTURE_CREDENTIAL_CHECKS.CAPTURE_CREDENTIAL_SUPPLY_FAILED.translation]);
@@ -173,11 +181,13 @@ test("R55: a failure to encrypt or store, after every check passed, is SUPPLY_FA
 
 test("R56: one admitted credential per fetch: member for its supplier's requests, project for its project's, group for any; exact host", async () => {
   const w = await world();
-  const mem = (await w.supply({ scope: "member", by: "bob", secret: "bob-own" })).credential;
-  const prj = (await w.supply({ scope: "project", project: "P1", by: "bob", secret: "p1-shared" })).credential;
-  const grp = (await w.supply({ scope: "group", by: "dee", secret: "group-shared" })).credential;
+  const mem = supplied(await w.supply({ scope: "member", by: "bob", secret: "bob-own" }));
+  const prj = supplied(await w.supply({ scope: "project", project: "P1", by: "bob", secret: "p1-shared" }));
+  const grp = supplied(await w.supply({ scope: "group", by: "dee", secret: "group-shared" }));
+  /** @param {Args} [o] */
   const ask = (o) => w.c.credentialsForFetch({ host: HOST, principalPlane: "member:ann", target: "Q0", ...o });
-  const pick = async (o) => { const a = await ask(o); return a.credentials.length ? a.credentials[0].credential : null; };
+  /** @param {Args} [o] */
+  const pick = async (o) => { const a = await ask(o); const first = a.credentials[0]; return first ? first.credential : null; };
   /* member: admitted only for its supplier, and narrowest wins. */
   assert.equal(await pick({ principalPlane: "member:bob", target: "Q1" }), mem.credential);
   assert.equal(await pick({ principalPlane: "bob", target: "Q0" }), mem.credential);
@@ -204,25 +214,26 @@ test("R56: one admitted credential per fetch: member for its supplier's requests
 
 test("R56: narrowest scope, then the newest; none admitted, no key, or no decrypt answer [] with a reason naming no secret", async () => {
   const w = await world();
-  const g1 = (await w.supply({ scope: "group", by: "dee", secret: "g-old" })).credential;
-  const g2 = (await w.supply({ scope: "group", by: "ann", secret: "g-new" })).credential;
+  const g1 = supplied(await w.supply({ scope: "group", by: "dee", secret: "g-old" }));
+  const g2 = supplied(await w.supply({ scope: "group", by: "ann", secret: "g-new" }));
+  /** @param {Args} [o] */
   const ask = (o) => w.c.credentialsForFetch({ host: HOST, principalPlane: "member:cy", target: "Q1", ...o });
-  assert.equal((await ask()).credentials[0].credential, g2.credential);
-  const p = (await w.supply({ scope: "project", project: "P1", by: "ann", secret: "p-one" })).credential;
-  assert.equal((await ask()).credentials[0].credential, p.credential);
-  const m = (await w.supply({ scope: "member", by: "cy", secret: "cy-own" })).credential;
+  assert.equal((await ask()).credentials[0]?.credential, g2.credential);
+  const p = supplied(await w.supply({ scope: "project", project: "P1", by: "ann", secret: "p-one" }));
+  assert.equal((await ask()).credentials[0]?.credential, p.credential);
+  const m = supplied(await w.supply({ scope: "member", by: "cy", secret: "cy-own" }));
   const got = await ask();
-  assert.deepEqual([got.credentials.length, got.credentials[0].credential, got.reason], [1, m.credential, null]);
+  assert.deepEqual([got.credentials.length, got.credentials[0]?.credential, got.reason], [1, m.credential, null]);
   /* None admitted. */
   const none = await ask({ host: "other.example" });
   assert.deepEqual(none.credentials, []);
-  assert.match(none.reason, /no credential supplied for other\.example is admitted/);
+  assert.match(String(none.reason), /no credential supplied for other\.example is admitted/);
   /* A ciphertext that will not decrypt: the reason names the credential, never its secret, and no other is tried. */
   w.db.prepare(`UPDATE ${CREDENTIALS_TABLE} SET ciphertext=(SELECT ciphertext FROM ${CREDENTIALS_TABLE} WHERE credential_id=?) WHERE credential_id=?`)
     .run(g1.credential, m.credential);
   const bad = await ask();
   assert.deepEqual(bad.credentials, []);
-  assert.ok(bad.reason.includes(m.credential));
+  assert.ok(String(bad.reason).includes(m.credential));
   for (const s of ["cy-own", "g-old", "g-new", "p-one"]) noLeak(bad, s, "the reason");
   /* No key bound to the instance that reads them. */
   const k = await world({ key: null });
@@ -230,45 +241,46 @@ test("R56: narrowest scope, then the newest; none admitted, no key, or no decryp
              VALUES ('CRED-x','login','${HOST}','group',NULL,'dee','2026-09-28T00:00:00Z','AAAAAAAAAAAAAAAA','AAAA')`);
   const nk = await k.c.credentialsForFetch({ host: HOST, principalPlane: "member:dee", target: "Q0" });
   assert.deepEqual(nk.credentials, []);
-  assert.match(nk.reason, /CAPTURE_CREDENTIAL_NO_KEY/);
+  assert.match(String(nk.reason), /CAPTURE_CREDENTIAL_NO_KEY/);
   /* Never throws, whatever it is given. */
   for (const v of [undefined, null, {}, { host: 5 }]) assert.deepEqual((await w.c.credentialsForFetch(v)).credentials, []);
 });
 
 test("R57: withdrawal ends a credential for fetches, destroys its ciphertext, keeps its entry; twice is already", async () => {
   const w = await world();
-  const a = (await w.supply({ scope: "group", by: "dee" })).credential;
-  const r = await w.c.credentialWithdraw({ credential: a.credential, by: "dee" });
+  const a = supplied(await w.supply({ scope: "group", by: "dee" }));
+  const r = withdrawn(await w.c.credentialWithdraw({ credential: a.credential, by: "dee" }));
   assert.equal(r.ok, true);
   assert.equal(r.already, false);
   assert.deepEqual([r.withdrawn.credential, r.withdrawn.withdrawn_by, typeof r.withdrawn.withdrawn_at], [a.credential, "dee", "string"]);
-  const row = w.raw().find((x) => x.credential_id === a.credential);
+  const row = must(w.raw().find((x) => x.credential_id === a.credential));
   assert.deepEqual([row.ciphertext, row.iv], [null, null]);
   assert.deepEqual((await w.c.credentialsForFetch({ host: HOST, principalPlane: "member:dee", target: "Q0" })).credentials, []);
-  const listed = w.c.credentialList({ viewer: "member:dee" }).entries.find((e) => e.credential === a.credential);
+  const listed = must(w.c.credentialList({ viewer: "member:dee" }).entries.find((e) => e.credential === a.credential));
   assert.deepEqual([listed.withdrawn_by, listed.withdrawn_at], ["dee", r.withdrawn.withdrawn_at]);
   const before = JSON.stringify(w.raw());
-  const again = await w.c.credentialWithdraw({ credential: a.credential, by: "dee" });
+  const again = withdrawn(await w.c.credentialWithdraw({ credential: a.credential, by: "dee" }));
   assert.deepEqual([again.ok, again.already, again.withdrawn.withdrawn_at], [true, true, r.withdrawn.withdrawn_at]);
   assert.equal(JSON.stringify(w.raw()), before);
   /* Unknown, and one `by` may not see: the same answer. */
-  const mine = (await w.supply({ scope: "member", by: "ann" })).credential;
+  const mine = supplied(await w.supply({ scope: "member", by: "ann" }));
   const unknown = await w.c.credentialWithdraw({ credential: "CRED-nothere", by: "bob" });
   const unseen = await w.c.credentialWithdraw({ credential: mine.credential, by: "bob" });
-  assert.equal(unknown.code, "CAPTURE_CREDENTIAL_NO_SUCH");
+  assert.equal(codeOf(unknown), "CAPTURE_CREDENTIAL_NO_SUCH");
   assert.deepEqual(unseen, unknown);
-  for (const v of [undefined, null, {}, { credential: 5, by: "ann" }]) assert.equal((await w.c.credentialWithdraw(v)).code, "CAPTURE_CREDENTIAL_NO_SUCH");
+  for (const v of [undefined, null, {}, { credential: 5, by: "ann" }]) assert.equal(codeOf(await w.c.credentialWithdraw(v)), "CAPTURE_CREDENTIAL_NO_SUCH");
   /* A failure to read or write the withdrawal is its own condition, and changes nothing. */
+  /** @type {WorldSql} */
   const stuck = { exec(q, ...a) { if (/^\s*(SELECT|UPDATE)/.test(q)) throw new Error("storage unavailable"); return w.storage.sql.exec(q, ...a); } };
   const broken = new CaptureCredentials({ sql: stuck, core: w.rc, members: w.m, key: KEY });
-  const g0 = (await w.supply({ scope: "group", by: "dee" })).credential;
+  const g0 = supplied(await w.supply({ scope: "group", by: "dee" }));
   const beforeFail = JSON.stringify(w.raw());
-  const f = await broken.credentialWithdraw({ credential: g0.credential, by: "dee" });
+  const f = refused(await broken.credentialWithdraw({ credential: g0.credential, by: "dee" }));
   assert.deepEqual([f.ok, f.code, f.check], [false, "CAPTURE_CREDENTIAL_WITHDRAW_FAILED", "C-105.11"]);
   assert.equal(JSON.stringify(w.raw()), beforeFail);
   /* Seen but not permitted. */
-  const g = (await w.supply({ scope: "group", by: "ann" })).credential;
-  assert.equal((await w.c.credentialWithdraw({ credential: g.credential, by: "bob" })).code, "CAPTURE_CREDENTIAL_NOT_PERMITTED");
+  const g = supplied(await w.supply({ scope: "group", by: "ann" }));
+  assert.equal(codeOf(await w.c.credentialWithdraw({ credential: g.credential, by: "bob" })), "CAPTURE_CREDENTIAL_NOT_PERMITTED");
   /* No expiry of its own: a credential supplied long ago is still answered. */
   const old = await world({ clock: () => Date.parse("2020-01-01T00:00:00Z") });
   await old.supply({ scope: "group", by: "dee" });
@@ -277,13 +289,15 @@ test("R57: withdrawal ends a credential for fetches, destroys its ciphertext, ke
 
 test("R58: the listing shows each viewer what they may see, filtered, and never the secret", async () => {
   const w = await world();
-  const annOwn = (await w.supply({ scope: "member", by: "ann", secret: "ann-secret" })).credential;
-  const deeOwn = (await w.supply({ scope: "member", by: "dee", secret: "dee-secret" })).credential;
-  const p1 = (await w.supply({ scope: "project", project: "P1", by: "bob", secret: "p1-secret" })).credential;
-  const p2 = (await w.supply({ scope: "project", project: "P2", by: "dee", secret: "p2-secret" })).credential;
-  const p3 = (await w.supply({ scope: "project", project: "P3", by: "dee", secret: "p3-secret" })).credential;
-  const grp = (await w.supply({ scope: "group", by: "bob", secret: "grp-secret" })).credential;
+  const annOwn = supplied(await w.supply({ scope: "member", by: "ann", secret: "ann-secret" }));
+  const deeOwn = supplied(await w.supply({ scope: "member", by: "dee", secret: "dee-secret" }));
+  const p1 = supplied(await w.supply({ scope: "project", project: "P1", by: "bob", secret: "p1-secret" }));
+  const p2 = supplied(await w.supply({ scope: "project", project: "P2", by: "dee", secret: "p2-secret" }));
+  const p3 = supplied(await w.supply({ scope: "project", project: "P3", by: "dee", secret: "p3-secret" }));
+  const grp = supplied(await w.supply({ scope: "group", by: "bob", secret: "grp-secret" }));
+  /** @param {unknown} viewer @param {Args} [o] */
   const ids = (viewer, o = {}) => w.c.credentialList({ viewer, ...o }).entries.map((e) => e.credential).sort();
+  /** @param {...CredentialEntry} xs */
   const s = (...xs) => xs.map((x) => x.credential).sort();
   assert.deepEqual(ids("member:ann"), s(annOwn, p1, grp));          /* P3 discoverable: EXISTENCE only, not its credentials */
   assert.deepEqual(ids("member:bob"), s(p1, grp));
@@ -310,10 +324,10 @@ test("R58: the listing shows each viewer what they may see, filtered, and never 
   assert.deepEqual(ids("member:second"), s(annOwn, deeOwn, p1, p3, grp));
   assert.deepEqual(ids("admin"), s(annOwn, deeOwn, p3, grp));
   const p4 = (await w.c.credentialSupply({ kind: "login", host: HOST, secret: "p4-secret", scope: "project", project: "P4", by: "ann" }));
-  assert.equal(p4.code, "CAPTURE_CREDENTIAL_NOT_PERMITTED");     /* ann is not an editor of P4 */
+  assert.equal(codeOf(p4), "CAPTURE_CREDENTIAL_NOT_PERMITTED");     /* ann is not an editor of P4 */
   const p4row = { credential_id: "CRED-p4", kind: "login", host: HOST, scope: "project", project: "P4", supplied_by: "admin", supplied_at: "2026-09-28T00:00:00Z" };
   w.db.prepare(`INSERT INTO ${CREDENTIALS_TABLE} (credential_id, kind, host, scope, project, supplied_by, supplied_at) VALUES (?,?,?,?,?,?,?)`)
-    .run(...Object.values(p4row));
+    .run(p4row.credential_id, p4row.kind, p4row.host, p4row.scope, p4row.project, p4row.supplied_by, p4row.supplied_at);
   assert.deepEqual(ids("admin", { project: "P4" }), ["CRED-p4"]);
   assert.deepEqual(ids("member:admin", { project: "P4" }), ["CRED-p4"]);
   assert.deepEqual(ids("member:second", { project: "P4" }), []);
@@ -342,9 +356,11 @@ test("R58: bounded: the first `limit` entries the viewer sees, in supply order, 
   /* Rows dee cannot see come first, so a cut taken before visibility would starve dee's page. */
   for (let i = 0; i < 5; i++) await w.supply({ scope: "project", project: "P1", by: "ann", secret: `p1-${i}` });
   for (let i = 0; i < 4; i++) await w.supply({ scope: "member", by: "ann", secret: `ann-${i}` });
+  /** @type {string[]} */
   const mine = [];
-  for (let i = 0; i < 3; i++) mine.push((await w.supply({ scope: "member", by: "dee", secret: `dee-${i}` })).credential.credential);
-  const grp = (await w.supply({ scope: "group", by: "ann", secret: "g" })).credential.credential;
+  for (let i = 0; i < 3; i++) mine.push(supplied(await w.supply({ scope: "member", by: "dee", secret: `dee-${i}` })).credential);
+  const grp = supplied(await w.supply({ scope: "group", by: "ann", secret: "g" })).credential;
+  /** @param {Args} o */
   const L = (o) => w.c.credentialList({ viewer: "member:dee", ...o });
   assert.deepEqual([L({}).limit, L({}).truncated], [CREDENTIAL_LIST_LIMIT, false]);
   assert.deepEqual(L({}).entries.map((e) => e.credential), [...mine, grp]);
@@ -371,6 +387,7 @@ test("R59: a known secret is never found in the tables read raw", async () => {
   const secrets = ["Plain-Known-Secret-0001", "üñíçødé-sëcret-✓", "user-agent: Mozilla/5.0 (member browser)"];
   for (const [i, secret] of secrets.entries())
     await w.supply({ secret, scope: CREDENTIAL_SCOPES[i], project: i === 1 ? "P1" : undefined, by: "ann" });
+  /** @type {unknown[]} */
   const dump = [];
   for (const { name } of w.db.prepare(`SELECT name FROM sqlite_master WHERE type='table'`).all())
     dump.push(...w.db.prepare(`SELECT * FROM "${name}"`).all());
@@ -381,28 +398,35 @@ test("R59: a known secret is never found in the tables read raw", async () => {
 
 test("R60: no answer of the module shows a secret back, save R56's, even a secret given in the wrong field", async () => {
   const w = await world();
+  /** @type {unknown[]} */
   const answers = [];
-  answers.push(await w.supply({}));
+  const first = await w.supply({});
+  answers.push(first);
   answers.push(await w.supply({ scope: "project", project: "P1", by: "bob" }));
-  answers.push(await w.supply({ scope: "group", by: "dee" }));
+  const third = await w.supply({ scope: "group", by: "dee" });
+  answers.push(third);
   /* Refusals, the secret placed in every field a caller controls. */
-  for (const over of [{ by: SECRET }, { kind: SECRET }, { host: SECRET }, { scope: SECRET }, { scope: "member", project: SECRET },
-                      { scope: "project", project: SECRET }, { scope: "project", project: "P1", by: "dee" }])
+  /** @type {Args[]} */
+  const overs = [{ by: SECRET }, { kind: SECRET }, { host: SECRET }, { scope: SECRET }, { scope: "member", project: SECRET },
+                 { scope: "project", project: SECRET }, { scope: "project", project: "P1", by: "dee" }];
+  for (const over of overs)
     answers.push(await w.supply(over));
   answers.push(await (await world({ key: null })).supply({}));
   answers.push(w.c.credentialList({ viewer: "admin" }), w.c.credentialList({ viewer: "member:ann" }));
+  /** @type {WorldSql} */
   const failing = { exec(q, ...a) { if (/^\s*INSERT/.test(q)) throw new Error(`insert ${a.join(",")}`); return w.storage.sql.exec(q, ...a); } };
   answers.push(await new CaptureCredentials({ sql: failing, core: w.rc, members: w.m, key: KEY })
     .credentialSupply({ kind: "login", host: HOST, secret: SECRET, scope: "group", by: "ann" }));
   answers.push(await w.c.credentialWithdraw({ credential: SECRET, by: "ann" }));
-  answers.push(await w.c.credentialWithdraw({ credential: answers[0].credential.credential, by: "bob" }));
-  answers.push(await w.c.credentialWithdraw({ credential: answers[2].credential.credential, by: "bob" }));
-  answers.push(await w.c.credentialWithdraw({ credential: answers[0].credential.credential, by: "ann" }));
+  answers.push(await w.c.credentialWithdraw({ credential: supplied(first).credential, by: "bob" }));
+  answers.push(await w.c.credentialWithdraw({ credential: supplied(third).credential, by: "bob" }));
+  answers.push(await w.c.credentialWithdraw({ credential: supplied(first).credential, by: "ann" }));
   answers.push(await w.c.credentialsForFetch({ host: "other.example", principalPlane: "member:ann", target: "Q0" }));
-  answers.push(await w.c.credentialsForFetch({ host: HOST, principalPlane: "member:ann", target: "Q0" }));
+  const last = await w.c.credentialsForFetch({ host: HOST, principalPlane: "member:ann", target: "Q0" });
+  answers.push(last);
   noLeak(answers.slice(0, -1), SECRET, "every answer but R56's");
   /* R56 alone answers it. */
-  assert.equal(answers.at(-1).credentials[0].secret, SECRET);
+  assert.equal(last.credentials[0]?.secret, SECRET);
   /* R56 is not an op: the module exports no op map. */
   const mod = await import("../../../src/capture-sources/credentials.mjs");
   assert.ok(!Object.keys(mod).some((k) => /ops?$/i.test(k)));
@@ -420,13 +444,14 @@ test("R61: credentials never enter a bundle, a manifest, a snapshot or the recor
   }
   const bundleTables = ["files", "history", "manifest", "bundles"].flatMap((t) => w.db.prepare(`SELECT * FROM ${t}`).all());
   assert.ok(!JSON.stringify(bundleTables).includes("CRED-"));
-  assert.equal(w.rc.bundleInfo(w.raw()[0].credential_id), null);
+  assert.equal(w.rc.bundleInfo(String(must(w.raw()[0]).credential_id)), null);
   /* N577: the table is declared to record-core with its classes, never exported, so an export of the record
      (corpus-export, which reads `declaredTables()`) names it and carries none of its rows. */
   const decl = w.rc.declaredTables().filter((d) => d.name === CREDENTIALS_TABLE);
   assert.equal(decl.length, 1);
-  assert.deepEqual({ module: decl[0].module, purge: decl[0].purge, expunge: decl[0].expunge, export: decl[0].export,
-                     sight: decl[0].sight, derive: decl[0].derive, version_chain: decl[0].version_chain },
+  const d0 = must(decl[0]);
+  assert.deepEqual({ module: d0.module, purge: d0.purge, expunge: d0.expunge, export: d0.export,
+                     sight: d0.sight, derive: d0.derive, version_chain: d0.version_chain },
     { module: "capture-sources", purge: "clear", expunge: "none", export: "never", sight: "bundle", derive: "stored",
       version_chain: false });
 });
@@ -434,8 +459,8 @@ test("R61: credentials never enter a bundle, a manifest, a snapshot or the recor
 test("R62: host, scope and project are fixed at supply; the ciphertext is bound to its row, scope and project", async () => {
   const w = await world();
   await w.supply({ scope: "member", by: "bob", secret: "bob-own" });
-  const p = (await w.supply({ scope: "project", project: "P1", by: "bob", secret: "p1-shared" })).credential;
-  const g = (await w.supply({ scope: "group", by: "bob", secret: "group-shared" })).credential;
+  const p = supplied(await w.supply({ scope: "project", project: "P1", by: "bob", secret: "p1-shared" }));
+  const g = supplied(await w.supply({ scope: "group", by: "bob", secret: "group-shared" }));
   const fixed = () => w.raw().map((r) => [r.credential_id, r.host, r.scope, r.project]);
   const before = fixed();
   w.c.credentialList({ viewer: "admin" });
@@ -446,11 +471,11 @@ test("R62: host, scope and project are fixed at supply; the ciphertext is bound 
   w.db.prepare(`UPDATE ${CREDENTIALS_TABLE} SET scope='group', project=NULL WHERE credential_id=?`).run(p.credential);
   const moved = await w.c.credentialsForFetch({ host: HOST, principalPlane: "member:ann", target: "Q0" });
   assert.deepEqual(moved.credentials, []);
-  assert.ok(moved.reason.includes(p.credential));
+  assert.ok(String(moved.reason).includes(p.credential));
   /* R56 is the only read that answers one for use, and only within its scope: the listing and withdrawal never do. */
-  assert.ok(!("secret" in w.c.credentialList({ viewer: "admin" }).entries[0]));
+  assert.ok(!("secret" in must(w.c.credentialList({ viewer: "admin" }).entries[0])));
   const m = await w.c.credentialsForFetch({ host: HOST, principalPlane: "member:bob", target: "Q0" });
-  assert.equal(m.credentials[0].secret, "bob-own");
+  assert.equal(m.credentials[0]?.secret, "bob-own");
   assert.deepEqual((await w.c.credentialsForFetch({ host: HOST, principalPlane: "member:ann", target: "Q1" })).credentials, []);
 });
 
@@ -464,9 +489,11 @@ test("R63: who may supply and withdraw at each scope", async () => {
   assert.equal(codeOf(await w.supply({ scope: "project", project: "P1", by: "second" })), "CAPTURE_CREDENTIAL_NOT_PERMITTED");
   assert.equal((await w.supply({ scope: "group", by: "cy" })).ok, true);
   /* The supplier is always `by`. */
-  assert.ok(w.raw().every((r) => ["cy", "ann", "bob"].includes(r.supplied_by)));
+  assert.ok(w.raw().every((r) => typeof r.supplied_by === "string" && ["cy", "ann", "bob"].includes(r.supplied_by)));
+  /** @param {unknown} credential @param {string} by */
   const W = async (credential, by) => codeOf(await w.c.credentialWithdraw({ credential, by })) || "ok";
-  const fresh = async (o) => (await w.supply(o)).credential.credential;
+  /** @param {Args} o */
+  const fresh = async (o) => supplied(await w.supply(o)).credential;
   /* member: its supplier or an administrator; never another member. */
   assert.equal(await W(await fresh({ scope: "member", by: "bob" }), "bob"), "ok");
   assert.equal(await W(await fresh({ scope: "member", by: "bob" }), "second"), "ok");
@@ -491,20 +518,24 @@ test("R63: who may supply and withdraw at each scope", async () => {
 
 test("R63: a revocation withdraws the member's own credentials at once, through membership's notice, and keeps project and group ones", async () => {
   const w = await world();
-  const own = (await w.supply({ scope: "member", by: "bob", secret: "bob-own" })).credential;
-  const own2 = (await w.supply({ scope: "member", by: "bob", secret: "bob-own-2", host: "other.example" })).credential;
-  const annOwn = (await w.supply({ scope: "member", by: "ann", secret: "ann-own" })).credential;
-  const prj = (await w.supply({ scope: "project", project: "P1", by: "bob", secret: "bob-for-p1" })).credential;
-  const grp = (await w.supply({ scope: "group", by: "bob", secret: "bob-for-group" })).credential;
-  const byId = () => Object.fromEntries(w.raw().map((r) => [r.credential_id, r]));
+  const own = supplied(await w.supply({ scope: "member", by: "bob", secret: "bob-own" }));
+  const own2 = supplied(await w.supply({ scope: "member", by: "bob", secret: "bob-own-2", host: "other.example" }));
+  const annOwn = supplied(await w.supply({ scope: "member", by: "ann", secret: "ann-own" }));
+  const prj = supplied(await w.supply({ scope: "project", project: "P1", by: "bob", secret: "bob-for-p1" }));
+  const grp = supplied(await w.supply({ scope: "group", by: "bob", secret: "bob-for-group" }));
+  const byId = () => Object.fromEntries(w.raw().map((r) => [String(r.credential_id), r]));
   w.m.memberSet({ memberId: "bob", status: "revoked", by: "admin" });
   /* No read of this module has happened: the notice did it, inside the revoking act. */
   const rows = byId();
-  for (const id of [own.credential, own2.credential])
-    assert.deepEqual([rows[id].ciphertext, rows[id].iv, rows[id].withdrawn_by, typeof rows[id].withdrawn_at], [null, null, REVOCATION, "string"]);
-  for (const id of [annOwn.credential, prj.credential, grp.credential])
-    assert.deepEqual([rows[id].withdrawn_at, typeof rows[id].ciphertext], [null, "string"]);
-  assert.equal((await w.c.credentialsForFetch({ host: HOST, principalPlane: "member:bob", target: "Q1" })).credentials[0].credential, prj.credential);
+  for (const id of [own.credential, own2.credential]) {
+    const r = must(rows[id]);
+    assert.deepEqual([r.ciphertext, r.iv, r.withdrawn_by, typeof r.withdrawn_at], [null, null, REVOCATION, "string"]);
+  }
+  for (const id of [annOwn.credential, prj.credential, grp.credential]) {
+    const r = must(rows[id]);
+    assert.deepEqual([r.withdrawn_at, typeof r.ciphertext], [null, "string"]);
+  }
+  assert.equal((await w.c.credentialsForFetch({ host: HOST, principalPlane: "member:bob", target: "Q1" })).credentials[0]?.credential, prj.credential);
   /* A write that leaves the status revoked notifies nobody and changes nothing here. */
   const before = JSON.stringify(w.raw());
   w.m.memberSet({ memberId: "bob", status: "revoked", by: "admin" });
@@ -516,22 +547,22 @@ test("R63: a revocation withdraws the member's own credentials at once, through 
 test("R63: a supplier revoked before the notice was registered is withdrawn at the first read that meets them, and project and group ones kept", async () => {
   for (const firstRead of ["fetch", "list", "withdraw"]) {
     const w = await world();
-    const own = (await w.supply({ scope: "member", by: "bob", secret: "bob-own" })).credential;
-    const prj = (await w.supply({ scope: "project", project: "P1", by: "bob", secret: "bob-for-p1" })).credential;
-    const grp = (await w.supply({ scope: "group", by: "bob", secret: "bob-for-group" })).credential;
+    const own = supplied(await w.supply({ scope: "member", by: "bob", secret: "bob-own" }));
+    const prj = supplied(await w.supply({ scope: "project", project: "P1", by: "bob", secret: "bob-for-p1" }));
+    const grp = supplied(await w.supply({ scope: "group", by: "bob", secret: "bob-for-group" }));
     /* The revocation as it stood before the registration existed: the status written, no notice. */
     w.db.prepare(`UPDATE members SET status='revoked' WHERE member_id='bob'`).run();
-    assert.equal(w.raw().find((r) => r.credential_id === own.credential).withdrawn_at, null);
+    assert.equal(must(w.raw().find((r) => r.credential_id === own.credential)).withdrawn_at, null);
     if (firstRead === "fetch") {
       const a = await w.c.credentialsForFetch({ host: HOST, principalPlane: "member:bob", target: "Q1" });
-      assert.equal(a.credentials[0].credential, prj.credential, firstRead);   /* never the member's own */
+      assert.equal(a.credentials[0]?.credential, prj.credential, firstRead);   /* never the member's own */
     } else if (firstRead === "list") w.c.credentialList({ viewer: "admin" });
-    else assert.equal((await w.c.credentialWithdraw({ credential: own.credential, by: "admin" })).already, true);
-    const row = w.raw().find((r) => r.credential_id === own.credential);
+    else assert.equal(withdrawn(await w.c.credentialWithdraw({ credential: own.credential, by: "admin" })).already, true);
+    const row = must(w.raw().find((r) => r.credential_id === own.credential));
     assert.deepEqual([row.ciphertext, row.iv, row.withdrawn_by, typeof row.withdrawn_at], [null, null, REVOCATION, "string"], firstRead);
     const kept = w.raw().filter((r) => r.credential_id !== own.credential);
     assert.ok(kept.every((r) => r.withdrawn_at === null && typeof r.ciphertext === "string"), firstRead);
-    assert.equal((await w.c.credentialsForFetch({ host: HOST, principalPlane: "member:ann", target: "Q0" })).credentials[0].credential, grp.credential);
+    assert.equal((await w.c.credentialsForFetch({ host: HOST, principalPlane: "member:ann", target: "Q0" })).credentials[0]?.credential, grp.credential);
   }
   /* REVOCATION is a string no member id can be. */
   assert.equal(principalMember(REVOCATION), null);
@@ -539,10 +570,10 @@ test("R63: a supplier revoked before the notice was registered is withdrawn at t
 
 test("R63: purge clears project credentials with their project and never member or group ones", async () => {
   const w = await world();
-  const p1 = (await w.supply({ scope: "project", project: "P1", by: "ann" })).credential;
-  const p2 = (await w.supply({ scope: "project", project: "P2", by: "dee" })).credential;
-  const m = (await w.supply({ scope: "member", by: "ann" })).credential;
-  const g = (await w.supply({ scope: "group", by: "ann" })).credential;
+  const p1 = supplied(await w.supply({ scope: "project", project: "P1", by: "ann" }));
+  const p2 = supplied(await w.supply({ scope: "project", project: "P2", by: "dee" }));
+  const m = supplied(await w.supply({ scope: "member", by: "ann" }));
+  const g = supplied(await w.supply({ scope: "group", by: "ann" }));
   const held = () => w.raw().map((r) => r.credential_id).sort();
   const one = w.rc.purge({ bundleId: "P1" });
   assert.equal(one.removed[CREDENTIALS_TABLE], 1);
@@ -557,6 +588,7 @@ test("R47: the credentials are the one store this module has, declared to record
   const w = await world();
   /* A second declaration of the table by anyone is refused: capture-sources declared it. */
   const again = w.rc.declarePurge("someone-else", [CREDENTIALS_TABLE]);
+  if (again.ok) assert.fail("a second declaration was taken");
   assert.deepEqual([again.ok, again.reason, again.declaredBy], [false, "TABLE_DECLARED", "capture-sources"]);
   /* One store per storage: a second call answers the same instance, whatever it passes. */
   assert.equal(credentialsOf({ storage: w.storage }, { key: "another" }), w.c);
@@ -576,10 +608,11 @@ const PLANE = fileURLToPath(new URL("../../../", import.meta.url));
 
 test("R55, R57, R63: every C-105 row's `where` names a region inside its function, over its whole refusal, that mints its code", () => {
   const src = readFileSync(`${PLANE}src/capture-sources/credentials.mjs`, "utf8");
+  /** @param {string} s @param {string} sub */
   const count = (s, sub) => s.split(sub).length - 1;
-  for (const code of CODES) {
-    const row = CAPTURE_CREDENTIAL_CHECKS[code];
-    const [, file, fn, region] = /^(\S+) ([#\w$]+) > ([\w-]+)$/.exec(row.where);
+  for (const [code, row] of ROWS) {
+    const parts = must(/^(\S+) ([#\w$]+) > ([\w-]+)$/.exec(row.where), code);
+    const file = parts[1], fn = must(parts[2]), region = must(parts[3]);
     assert.equal(file, "src/capture-sources/credentials.mjs", code);
     /* The function: its declaration at the class's method indent to its closing brace at the same indent. */
     const decl = new RegExp(`\\n  (?:static\\s+)?(?:async\\s+)?${fn.replace(/[#$]/g, "\\$&")}\\s*\\(`).exec(src);
@@ -617,21 +650,25 @@ test("R55, R57, R63: the family's one home is CAPTURE_CREDENTIAL_CHECKS, and eve
   assert.ok(Object.isFrozen(CAPTURE_CREDENTIAL_CHECKS) && !Array.isArray(CAPTURE_CREDENTIAL_CHECKS));
   /* Every code is of the family's name, and no C-105 number is held twice. */
   for (const c of CODES) assert.match(c, /^CAPTURE_CREDENTIAL_[A-Z_]+$/, c);
-  const checks = CODES.map((c) => CAPTURE_CREDENTIAL_CHECKS[c].check);
+  const checks = ROWS.map(([, r]) => r.check);
   assert.ok(checks.every((n) => /^C-105\.\d+$/.test(n)), checks.join(", "));
   assert.equal(new Set(checks).size, checks.length, "a C-105 number held twice");
 
   /* Arm C: the governed sites. Every refusal path of the module, driven at its interface. */
   const w = await world({ ownHosts: OWN });
+  /** @type {Array<SupplyAnswer | WithdrawAnswer | FetchAnswer | ListAnswer>} */
   const answers = [];
-  const own = (await w.supply({ scope: "member", by: "ann" })).credential.credential;
-  const p1 = (await w.supply({ scope: "project", project: "P1", by: "ann" })).credential.credential;
-  const grp = (await w.supply({ scope: "group", by: "ann" })).credential.credential;
-  for (const over of [{ by: "nobody" }, { kind: "cookie" }, { host: "https://x" }, { scope: "team" }, { scope: "group", project: "P1" },
-                      { scope: "project", project: "P9" }, { secret: "" }, { scope: "project", project: "P1", by: "dee" },
-                      { host: "plane.grp.example" }, {}])
+  const own = supplied(await w.supply({ scope: "member", by: "ann" })).credential;
+  const p1 = supplied(await w.supply({ scope: "project", project: "P1", by: "ann" })).credential;
+  const grp = supplied(await w.supply({ scope: "group", by: "ann" })).credential;
+  /** @type {Args[]} */
+  const overs = [{ by: "nobody" }, { kind: "cookie" }, { host: "https://x" }, { scope: "team" }, { scope: "group", project: "P1" },
+                 { scope: "project", project: "P9" }, { secret: "" }, { scope: "project", project: "P1", by: "dee" },
+                 { host: "plane.grp.example" }, {}];
+  for (const over of overs)
     answers.push(await w.supply(over));
   answers.push(await (await world({ key: null })).supply({}));
+  /** @type {WorldSql} */
   const failingInsert = { exec(q, ...a) { if (/^\s*INSERT/.test(q)) throw new Error("disk full"); return w.storage.sql.exec(q, ...a); } };
   answers.push(await new CaptureCredentials({ sql: failingInsert, core: w.rc, members: w.m, key: KEY })
     .credentialSupply({ kind: "login", host: HOST, secret: SECRET, scope: "group", by: "ann" }));
@@ -639,6 +676,7 @@ test("R55, R57, R63: the family's one home is CAPTURE_CREDENTIAL_CHECKS, and eve
   answers.push(await w.c.credentialWithdraw({ credential: own, by: "bob" }));
   answers.push(await w.c.credentialWithdraw({ credential: p1, by: "bob" }));
   answers.push(await w.c.credentialWithdraw({ credential: grp, by: "bob" }));
+  /** @type {WorldSql} */
   const stuck = { exec(q, ...a) { if (/^\s*(SELECT|UPDATE)/.test(q)) throw new Error("storage unavailable"); return w.storage.sql.exec(q, ...a); } };
   answers.push(await new CaptureCredentials({ sql: stuck, core: w.rc, members: w.m, key: KEY }).credentialWithdraw({ credential: grp, by: "ann" }));
   answers.push(await w.c.credentialWithdraw({ credential: grp, by: "ann" }));
@@ -650,8 +688,8 @@ test("R55, R57, R63: the family's one home is CAPTURE_CREDENTIAL_CHECKS, and eve
   answers.push(await k.c.credentialsForFetch({ host: HOST, principalPlane: "member:dee", target: "Q0" }));
   answers.push(w.c.credentialList({ viewer: "admin" }), w.c.credentialList({ viewer: "member:nobody" }));
   /* Each refusal is a row of the family, with that row's own check and translation. */
-  const refused = answers.filter((a) => a && a.ok === false);
-  for (const a of refused) {
+  const refusals = answers.flatMap((a) => (a && "ok" in a && a.ok === false ? [a] : []));
+  for (const a of refusals) {
     assert.ok(Object.hasOwn(CAPTURE_CREDENTIAL_CHECKS, a.reason), `${a.reason} is not a row of the family`);
     assert.deepEqual([a.code, a.check, a.translation],
       [a.reason, CAPTURE_CREDENTIAL_CHECKS[a.reason].check, CAPTURE_CREDENTIAL_CHECKS[a.reason].translation], a.reason);
@@ -660,12 +698,13 @@ test("R55, R57, R63: the family's one home is CAPTURE_CREDENTIAL_CHECKS, and eve
   for (const name of new Set(JSON.stringify(answers).match(/CAPTURE_CREDENTIAL_[A-Z_]+/g)))
     assert.ok(Object.hasOwn(CAPTURE_CREDENTIAL_CHECKS, name), `${name} is named in an answer and is not a row`);
   /* And every row is answered by a site: no row of the family lacks a refusal path. */
-  assert.deepEqual([...new Set(refused.map((a) => a.reason))].sort(), [...CODES].sort());
+  assert.deepEqual([...new Set(refusals.map((a) => a.reason))].sort(), [...CODES].sort());
 });
 
 test("R55, R65: a credential for one of the group's own hosts is refused OWN_HOST, after BAD_HOST and before the scope, writing nothing", async () => {
   const w = await world({ ownHosts: OWN });
-  for (const [over, code] of [
+  /** @type {Array<[Args, CredentialCode]>} */
+  const cases = [
     [{ host: "plane.grp.example" }, "CAPTURE_CREDENTIAL_OWN_HOST"],
     [{ host: "PLANE.Grp.Example" }, "CAPTURE_CREDENTIAL_OWN_HOST"],
     [{ host: "agent.acct.workers.dev" }, "CAPTURE_CREDENTIAL_OWN_HOST"],
@@ -676,13 +715,15 @@ test("R55, R65: a credential for one of the group's own hosts is refused OWN_HOS
     [{ host: "https://plane.grp.example" }, "CAPTURE_CREDENTIAL_BAD_HOST"],                /* after BAD_HOST */
     [{ host: "plane.grp.example", kind: "cookie" }, "CAPTURE_CREDENTIAL_BAD_KIND"],
     [{ host: "plane.grp.example", by: "nobody" }, "CAPTURE_CREDENTIAL_NOT_A_MEMBER"],
-  ]) {
+  ];
+  for (const [over, code] of cases) {
     const a = await w.supply(over);
     assert.equal(codeOf(a), code, JSON.stringify(over));
-    assert.deepEqual([a.reason, a.check, a.translation], [code, CAPTURE_CREDENTIAL_CHECKS[code].check, CAPTURE_CREDENTIAL_CHECKS[code].translation]);
+    const r = refused(a);
+    assert.deepEqual([r.reason, r.check, r.translation], [code, CAPTURE_CREDENTIAL_CHECKS[code].check, CAPTURE_CREDENTIAL_CHECKS[code].translation]);
     noLeak(a, SECRET, JSON.stringify(over));
   }
-  const own = await w.supply({ host: "plane.grp.example" });
+  const own = refused(await w.supply({ host: "plane.grp.example" }));
   assert.equal(own.check, "C-105.12");
   assert.match(own.detail, /one of your team's own/);
   assert.equal(w.raw().length, 0);
@@ -700,21 +741,22 @@ test("R55, R65: a credential for one of the group's own hosts is refused OWN_HOS
 test("R56, R65: a credential for one of the group's own hosts is never answered for a fetch, one supplied before the refusal included", async () => {
   /* Supplied while no list was handed in, as before R55 refused them. */
   const w = await world();
-  const before = (await w.supply({ host: "plane.grp.example", scope: "group" })).credential;
-  const fleet = (await w.supply({ host: "agent.acct.workers.dev", scope: "group" })).credential;
-  const other = (await w.supply({ host: HOST, scope: "group" })).credential;
+  const before = supplied(await w.supply({ host: "plane.grp.example", scope: "group" }));
+  const fleet = supplied(await w.supply({ host: "agent.acct.workers.dev", scope: "group" }));
+  const other = supplied(await w.supply({ host: HOST, scope: "group" }));
+  /** @param {string} host */
   const ask = (host) => w.c.credentialsForFetch({ host, principalPlane: "member:ann", target: "Q0" });
-  assert.equal((await ask("plane.grp.example")).credentials[0].credential, before.credential);
-  assert.equal((await ask("agent.acct.workers.dev")).credentials[0].credential, fleet.credential);
+  assert.equal((await ask("plane.grp.example")).credentials[0]?.credential, before.credential);
+  assert.equal((await ask("agent.acct.workers.dev")).credentials[0]?.credential, fleet.credential);
   /* The composition root hands the list in on a later call: the same store takes it. */
   assert.equal(credentialsOf(w.ctx, { ownHosts: OWN }), w.c);
   for (const host of ["plane.grp.example", "PLANE.GRP.EXAMPLE", "agent.acct.workers.dev"]) {
     const a = await ask(host);
     assert.deepEqual(a.credentials, [], host);
-    assert.match(a.reason, /^CAPTURE_CREDENTIAL_OWN_HOST: \S+ is one of your team's own hosts, so no credential is used for it and the fetch goes without credentials$/, host);
+    assert.match(String(a.reason), /^CAPTURE_CREDENTIAL_OWN_HOST: \S+ is one of your team's own hosts, so no credential is used for it and the fetch goes without credentials$/, host);
     noLeak(a, SECRET, host);
   }
-  assert.equal((await ask(HOST)).credentials[0].credential, other.credential);
+  assert.equal((await ask(HOST)).credentials[0]?.credential, other.credential);
   /* A call without a list leaves the store's list as it is. */
   credentialsOf(w.ctx, {});
   assert.deepEqual((await ask("plane.grp.example")).credentials, []);
@@ -727,10 +769,10 @@ test("R55, R56 (DEC-149, credentials.mjs:60, :268, :302, :360, :368): the refusa
   assert.equal(row.translation, word("refusal.CAPTURE_CREDENTIAL_NO_KEY"));
   /* :268, the supplier who is not a member. */
   const w = await world();
-  assert.equal((await w.supply({ by: "nobody" })).detail, localize("capture-sources.credentials.the_supplier_named_is_not", "the supplier named is not an active member of your team"));
+  assert.equal(refused(await w.supply({ by: "nobody" })).detail, localize("capture-sources.credentials.the_supplier_named_is_not", "the supplier named is not an active member of your team"));
   /* :302, no key at supply. */
   const k = await world({ key: null });
-  assert.equal((await k.supply({})).detail, localize("capture-sources.credentials.no_encryption_key_is_set", "no encryption key is set for your team's Civicsmith, so nothing is stored in the clear"));
+  assert.equal(refused(await k.supply({})).detail, localize("capture-sources.credentials.no_encryption_key_is_set", "no encryption key is set for your team's Civicsmith, so nothing is stored in the clear"));
   /* :360, no key at a fetch. */
   k.db.exec(`INSERT INTO ${CREDENTIALS_TABLE} (credential_id, kind, host, scope, project, supplied_by, supplied_at, iv, ciphertext)
              VALUES ('CRED-x','login','${HOST}','group',NULL,'dee','2026-09-28T00:00:00Z','AAAAAAAAAAAAAAAA','AAAA')`);
@@ -741,5 +783,5 @@ test("R55, R56 (DEC-149, credentials.mjs:60, :268, :302, :360, :368): the refusa
              VALUES ('CRED-y','login','${HOST}','group',NULL,'dee','2026-09-28T00:00:00Z','AAAAAAAAAAAAAAAA','AAAA')`);
   assert.equal((await w.c.credentialsForFetch({ host: HOST, principalPlane: "member:dee", target: "Q0" })).reason,
     "credential CRED-y will not decrypt under the key of your team's Civicsmith, so the fetch goes without credentials and the source's refusal stands");
-  for (const c of Object.keys(CAPTURE_CREDENTIAL_CHECKS)) assert.doesNotMatch(CAPTURE_CREDENTIAL_CHECKS[c].translation, OLD, c);
+  for (const [c, r] of ROWS) assert.doesNotMatch(r.translation, OLD, c);
 });

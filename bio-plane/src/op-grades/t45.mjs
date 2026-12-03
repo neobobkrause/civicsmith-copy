@@ -22,10 +22,15 @@
 
 import { word } from "../setup-words/index.mjs";
 
+/** @type {(s: string) => string} */
 const R = (s) => `read: ${s}; writes nothing`;
+/** @type {(s: string) => string} */
 const PLAN = (s) => `plan-directed: ${s}; kept in the plan's history, never published; moves no bundle`;
+/** @type {(s: string) => string} */
 const SUCCESS = (s) => `success-directed: ${s}; never a consequence part; moves no bundle`;
+/** @type {(s: string) => string} */
 const RULE = (s) => `rule-directed: ${s}; the group's own rule beside the profiles, never a profile's; moves no bundle`;
+/** @type {(s: string) => string} */
 const WATCH = (s) => `watch-directed: ${s}; moves no bundle`;
 
 /* ---- the rungs (`affordances` R19's backing beside each) ---- */

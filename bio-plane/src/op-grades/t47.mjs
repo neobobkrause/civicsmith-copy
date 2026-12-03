@@ -20,9 +20,13 @@
 
 import { word } from "../setup-words/index.mjs";
 
+/** @type {(s: string) => string} */
 const R = (s) => `read: ${s}; writes nothing`;
+/** @type {(s: string) => string} */
 const GROUP_SETTING = (s) => `setting: ${s}; an administrator's act, a later one replacing it; moves no bundle`;
+/** @type {(s: string) => string} */
 const SESSION_OWN = (s) => `session-directed: ${s}; moves no bundle`;
+/** @type {(s: string) => string} */
 const RESET = (s) => `credential: ${s}; moves no bundle`;
 
 /* ---- the rungs (`affordances` R19's backing beside each) ---- */
