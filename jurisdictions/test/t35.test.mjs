@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { get, validate, combine, isLocale, SOURCE_KINDS, STANDARD_SOURCE_KINDS, SECTORS, LAW_LEVELS, VOCABULARY,
   POLICY_HEADER_FIELDS } from "../index.mjs";
-import { applyForm, walkFacts } from "./helpers.mjs";
+import { applyForm, walkFacts, loose } from "./helpers.mjs";
 import { FAMILIES, NOT_CITATIONS, NOT_HEADERS, READ } from "./fixtures/policies.mjs";
 
 const FIRST = "oakland-alameda";
@@ -331,7 +331,7 @@ test("R37 T35 isLocale(value) is true exactly when validate accepts it as locale
   const values = ["en", "en-US", "fr-CA", "zh-Hant-TW", "es-419", "en-GB", "", "en_US", "en-US,fr", "en US", "e", "en--US",
     "toolonglanguage", " en", "EN-us", 3, null, undefined, {}, [], ["en"], true, Symbol("en")];
   for (const v of values) {
-    const p = get(TEST); p.locale.value = v;
+    const p = loose(get(TEST)); p.locale.value = v;
     const accepted = !validate(p).errors.some((e) => e.path === "locale.value");
     assert.equal(isLocale(v), accepted, String(typeof v === "symbol" ? "symbol" : JSON.stringify(v)));
     assert.equal(typeof isLocale(v), "boolean");
@@ -340,5 +340,5 @@ test("R37 T35 isLocale(value) is true exactly when validate accepts it as locale
   assert.equal(isLocale("en_US"), false);
   const trap = new Proxy({}, { get() { throw new Error("boom"); } });
   assert.equal(isLocale(trap), false);
-  assert.equal(isLocale(), false);
+  assert.equal(isLocale(undefined), false);
 });

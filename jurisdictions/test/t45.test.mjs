@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { get, validate, combine, SECTIONS, STARTS, OWED_BY, LEGAL_FACT_TRIGGERS, VENUE_FACTS, PHRASING_KINDS, KIND_SHAPES,
   UNITS } from "../index.mjs";
-import { walkFacts } from "./helpers.mjs";
+import { walkFacts, loose } from "./helpers.mjs";
 import { FACTS, EXAMPLES, SOURCES } from "./fixtures/actions-law.mjs";
 
 const FIRST = "oakland-alameda";
@@ -24,7 +24,7 @@ const cpAt = (p, role) => ix(p.counterparties, (c) => c.role === role);
 const lawAt = (p, name) => ix(p.records_laws, (l) => l.name === name);
 const conflictsAt = (r) => r.conflicts.map((c) => c.at);
 /* the same profile twice under two ids, the second changed by fn: every conflict is fn's */
-const against = (fn) => combine([TEST, other(fn)]);
+const against = (fn) => loose(combine([TEST, other(fn)]));
 
 /* ============================================================================================== */
 
@@ -345,7 +345,7 @@ test("R84 the test profile supplies R74–R82 (and R86, R87), with values differ
 });
 
 test("R85 the first profile holds each sourced action fact, with its citation, or leaves it absent; never UNMEASURED", () => {
-  const f = get(FIRST);
+  const f = loose(get(FIRST));
   assert.deepEqual(validate(f), { ok: true, errors: [] });
   /* each fact of the measurement, where it is, with the citation its source supports */
   for (const x of FACTS) {

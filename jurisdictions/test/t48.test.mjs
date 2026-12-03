@@ -22,7 +22,7 @@ const pointer = (over = {}) => ({ kind: "legalaid", name: "Town Legal Aid", does
 const bare = (pointers, over = {}) => ({ id: "sample-town", name: "Sample Town", covers: ["Sample Town"], test: false, pointers, ...over });
 const breakP = (fn) => { const p = bare([pointer()]); fn(p.pointers[0], p); return validate(p); };
 /* the test profile with another id, for combine */
-const other = (fn = () => {}) => { const p = get(TEST); p.id = "test-other"; p.name = "Other (test)"; p.covers = ["Other"]; fn(p); return p; };
+const other = (fn = (_p) => {}) => { const p = get(TEST); p.id = "test-other"; p.name = "Other (test)"; p.covers = ["Other"]; fn(p); return p; };
 
 test("R89 POINTER_KINDS is exported: legalaid, selfhelp, service, agency, representative, tipline, in that order, frozen", async () => {
   assert.deepEqual([...POINTER_KINDS], ["legalaid", "selfhelp", "service", "agency", "representative", "tipline"]);

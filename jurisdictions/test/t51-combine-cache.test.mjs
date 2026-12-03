@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { list, get, combine } from "../index.mjs";
+import { loose } from "./helpers.mjs";
 
 const IDS = list().map((p) => p.id);
 const LISTS = [[IDS[0]], [IDS[1]], [IDS[0], IDS[1]], [IDS[1], IDS[0]], [IDS[0], IDS[0]]];
@@ -31,7 +32,7 @@ test("R18 the cached answer is deep-equal to the uncached one over the held prof
   for (const ids of LISTS) {
     /* profile objects are never cached: this is today's merge */
     const uncached = combine(ids.map((id) => get(id)));
-    const a = combine(ids);
+    const a = loose(combine(ids));
     const b = combine(ids);
     assert.deepEqual(a, uncached, ids.join("+"));
     assert.deepEqual(b, uncached, ids.join("+"));
@@ -41,7 +42,7 @@ test("R18 the cached answer is deep-equal to the uncached one over the held prof
 test("R18 every answer is the caller's own copy: changing one changes no later answer, and no two share an object", () => {
   const ids = [IDS[0]];
   const pristine = combine(get(IDS[0]) ? [get(IDS[0])] : ids);
-  const a = combine(ids);
+  const a = loose(combine(ids));
   const b = combine(ids);
   assert.notEqual(a, b);
   assert.notEqual(a.view, b.view);

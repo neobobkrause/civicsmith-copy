@@ -4,13 +4,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { get, validate, COUNTERPARTY_LEVELS, LAW_LEVELS } from "../index.mjs";
+import { loose } from "./helpers.mjs";
 
 const FIRST = "oakland-alameda";
 const TEST = "test-port-ellery";
 const hasError = (r, code, path) => r.errors.some((e) => e.code === code && (path == null || e.path === path));
 /* a held profile with its first counterparty's level changed (or removed, for undefined) */
 const withLevel = (id, level, i = 0) => {
-  const p = get(id);
+  const p = loose(get(id));
   if (level === undefined) delete p.counterparties[i].level; else p.counterparties[i].level = level;
   return validate(p);
 };
