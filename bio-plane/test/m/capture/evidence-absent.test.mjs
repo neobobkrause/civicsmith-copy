@@ -7,8 +7,21 @@ import { captureOps } from "../../../src/capture/index.mjs";
 import { evidenceAbsent, captureObjectOp, captureOp } from "../../../src/capture/ops.mjs";
 import { CAPTURE_CHECKS } from "../../../src/capture/checks.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { ReplyValue } from "../../../src/capture/ops.mjs" */
+/** @import { CaptureOps } from "../../../src/capture/index.mjs" */
+
+/** What `v.<path…>` reads, as a plain read gives it; reading through null or undefined fails the test, as the plain read throws.
+ *  @param {unknown} v @param {...string} path @returns {unknown} */
+const pick = (v, ...path) => path.reduce((/** @type {unknown} */ o, k) => {
+  if (o === null || o === undefined) return assert.fail(`cannot read ${k} of ${String(o)}`);
+  return Reflect.get(Object(o), k);
+}, v);
+/** The arm `name` of an ops map, run; a missing arm fails the test, as calling it would throw.
+ *  @param {CaptureOps} ops @param {string} name */
+const run = (ops, name) => { const arm = ops[name]; if (!arm) return assert.fail(`no ${name} arm`); return arm(); };
 
 const TRANSLATION = word("refusal.EVIDENCE_NOT_HELD");
+/** @param {ReplyValue} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 
 test("R63 (N347): evidenceAbsent answers 404 with ok false, reason and code EVIDENCE_NOT_HELD, its own row's check and translation, the digest and the store", () => {
@@ -58,7 +71,7 @@ test("R63: it never throws and writes nothing, whatever it is handed", () => {
 
 test("R63 R21: op=capture's get of an absent object answers through evidenceAbsent, exactly its body and status, with the caller class beside", async () => {
   const b = bucket();
-  const h = { json, storageAbsent: () => json({}, 503), requiredArgument: () => ({}), key: (s) => `bio/captures/${s}`,
+  const h = { json, storageAbsent: () => json({}, 503), requiredArgument: () => ({}), key: (/** @type {string} */ s) => `bio/captures/${s}`,
               storeName: "bio", cls: "member" };
   const d = sha("none");
   const r = await captureObjectOp(new Request(`https://p/?op=capture&sha256=${d}`), new URL(`https://p/?op=capture&sha256=${d}`),
@@ -74,8 +87,10 @@ test("R63 R21: op=capture's get of an absent object answers through evidenceAbse
    is tested at its own interface (`m/extraction`); no path answers under the generic `NOT_FOUND` word. */
 test("R63 R21 R68 (N347, N1062): every path of capture that finds no evidence object held answers evidenceAbsent's one body, EVIDENCE_NOT_HELD under C-118.1 with its translation, and none answers NOT_FOUND: op=capture's get (a range too), op=capture through captureOp, reattest as a service and as op=reattest, with an evidence store and with none", async () => {
   const d = sha("never stored"), b = bucket();
-  const h = { json, storageAbsent: () => json({}, 503), requiredArgument: () => ({}), key: (x) => `bio/captures/${x}`, storeName: "bio", cls: "member" };
+  const h = { json, storageAbsent: () => json({}, 503), requiredArgument: () => ({}), key: (/** @type {string} */ x) => `bio/captures/${x}`, storeName: "bio", cls: "member" };
+  /** @type {Array<[string, number, unknown, {tokenClass: string} | {status: number}]>} */
   const answers = [];
+  /** @param {{headers?: {[name: string]: string}}} [extra] */
   const get = (extra = {}) => new Request(`https://p/?op=capture&sha256=${d}`, extra);
   const url = new URL(`https://p/?op=capture&sha256=${d}`);
   const viaObject = await captureObjectOp(get(), url, { CAPTURES: b }, h);
@@ -83,24 +98,27 @@ test("R63 R21 R68 (N347, N1062): every path of capture that finds no evidence ob
   const ranged = await captureObjectOp(get({ headers: { range: "bytes=0-9" } }), url, { CAPTURES: b }, h);
   answers.push(["captureObjectOp ranged get", ranged.status, await ranged.json(), { tokenClass: "member" }]);
   const viaOp = await captureOp("capture", get(), url, { CAPTURES: b }, () => null, h);
+  assert.ok(viaOp, "op=capture is one of the module's ops");
   answers.push(["captureOp op=capture", viaOp.status, await viaOp.json(), { tokenClass: "member" }]);
   const withStore = fresh({ evidence: bucket() });
   const noStore = fresh({});
-  for (const [name, f] of [["reattest with a store", withStore], ["reattest with no store", noStore]]) {
+  /** @type {Array<[string, typeof withStore]>} */
+  const reattests = [["reattest with a store", withStore], ["reattest with no store", noStore]];
+  for (const [name, f] of reattests) {
     const r = await f.c.reattest({ captureSha: d });
     answers.push([name, 404, r, { status: 404 }]);
   }
-  const route = await captureOps(withStore.c, new URL(`http://x/reattest?by=m1`), { captureSha: d }, withStore.c.env).reattest();
+  const route = await run(captureOps(withStore.c, new URL(`http://x/reattest?by=m1`), { captureSha: d }, withStore.c.env), "reattest");
   answers.push(["op=reattest route", 404, route, { status: 404 }]);
   assert.equal(answers.length, 6);
   for (const [name, status, body, extra] of answers) {
     const want = evidenceAbsent(d, "bio", extra);
     assert.equal(status, 404, name);
-    assert.equal(body.reason, "EVIDENCE_NOT_HELD", name);
-    assert.deepEqual([body.ok, body.code, body.check, body.translation, body.sha256], [false, "EVIDENCE_NOT_HELD", "C-118.1", TRANSLATION, d], name);
+    assert.equal(pick(body, "reason"), "EVIDENCE_NOT_HELD", name);
+    assert.deepEqual([pick(body, "ok"), pick(body, "code"), pick(body, "check"), pick(body, "translation"), pick(body, "sha256")], [false, "EVIDENCE_NOT_HELD", "C-118.1", TRANSLATION, d], name);
     assert.deepEqual(body, want.body, `${name}: exactly evidenceAbsent's body, a caller's own fields beside it`);
-    assert.notEqual(body.reason, "NOT_FOUND", name);
-    assert.notEqual(body.code, "NOT_FOUND", name);
+    assert.notEqual(pick(body, "reason"), "NOT_FOUND", name);
+    assert.notEqual(pick(body, "code"), "NOT_FOUND", name);
   }
   /* controls: an object that is held is not refused, and a refusal of another kind keeps its own reason */
   const held = bucket();
