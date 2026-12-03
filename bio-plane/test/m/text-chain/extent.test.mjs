@@ -11,14 +11,20 @@ import {
 import { canonicalJson } from "../../../src/record-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
+/** @typedef {import("../../../src/textchain.mjs").ContentExtentName} ContentExtentName */
+/** @typedef {{readonly [member: string]: unknown}} Fields an input's members, read one by one */
+
+/** @type {readonly ContentExtentName[]} */
 const KINDS = ["document", "pdf-page", "sheet-cell", "slide-shape", "doc-para", "sheet-range", "doc-table", "image"];
-const JUNK = [undefined, null, 0, 1, -1, 1.5, NaN, "", " ", "x", true, [], {}, [1, 2], Symbol.for("s"), () => 1,
-  Object.create(null)];
-/* A message for any input, a prototype-less object and a symbol included. */
+/** @type {unknown[]} */
+const JUNK = [undefined, null, 0, 1, -1, 1.5, NaN, "", " ", "x", true, [], {}, [1, 2], Symbol("s"), () => 1,
+  { __proto__: null }];
+/** A message for any input, a prototype-less object and a symbol included.
+ *  @param {unknown} x @returns {string} */
 const label = (x) => { try { return typeof x === "symbol" ? "symbol" : JSON.stringify(x) ?? String(x); } catch { return "(no string form)"; } };
 
 test("R92: CONTENT_EXTENT_KINDS is the eight landed kinds, in order, each with its human phrase; dom is not one", () => {
-  assert.equal(Object.getPrototypeOf(CONTENT_EXTENT_KINDS), Object.prototype);
+  assert.equal(Reflect.getPrototypeOf(CONTENT_EXTENT_KINDS), Object.prototype);
   assert.deepEqual(Object.keys(CONTENT_EXTENT_KINDS), KINDS);
   assert.deepEqual(CONTENT_EXTENT_KINDS, {
     document: { landed: true, human: word("content.why.whole_document") },
@@ -47,13 +53,20 @@ test("R93: the A1 cell and range patterns match exactly the stated shapes", () =
 });
 
 test("R94: a1ToRowCol answers 1-based {col,row}, the column bijective base 26, $ dropped and case folded; null otherwise", () => {
+  /** @type {{readonly [cell: string]: readonly [number, number]}} */
   const want = { A1: [1, 1], Z1: [26, 1], AA1: [27, 1], AZ1: [52, 1], BA1: [53, 1], ZZ1: [702, 1], AAA1: [703, 1],
     XFD1048576: [16384, 1048576], ZZZ9999999: [18278, 9999999], b14: [2, 14], "$B$14": [2, 14] };
   for (const [cell, [col, row]] of Object.entries(want)) assert.deepEqual(a1ToRowCol(cell), { col, row }, cell);
   /* Every column of one and two letters, against an independent count. */
+  /** @param {string} cell @returns {number} the cell's column; a cell that does not read fails the test */
+  const colOf = (cell) => {
+    const at = a1ToRowCol(cell);
+    assert.ok(at, cell);
+    return at.col;
+  };
   let n = 0;
-  for (const b of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") assert.equal(a1ToRowCol(`${b}1`).col, ++n);
-  for (const a of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") for (const b of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") assert.equal(a1ToRowCol(`${a}${b}1`).col, ++n);
+  for (const b of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") assert.equal(colOf(`${b}1`), ++n);
+  for (const a of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") for (const b of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") assert.equal(colOf(`${a}${b}1`), ++n);
   for (const x of [...JUNK, "A0", "A01", "AAAA1", "1A", "A1:B2", " A1", "A 1"]) assert.equal(a1ToRowCol(x), null, label(x));
 });
 
@@ -85,6 +98,7 @@ test("R96: contentCitedAs is the stated value unchanged, else bytes for an image
 });
 
 test("R97: canonicalExtent is canonicalJson of each arm's fixed fields, absent as null, every spelling of one address one string", () => {
+  /** @param {unknown} o */
   const C = (o) => canonicalJson(o);
   assert.equal(canonicalExtent({ kind: "document", page: 3, ref: "x" }), C({ kind: "document" }));
   assert.equal(canonicalExtent({ kind: "pdf-page", page: 2, rect: [10, 20, 1, 2], ref: "a" }), C({ kind: "pdf-page", page: 2, rect: [1, 2, 10, 20] }));
@@ -112,7 +126,9 @@ test("R97: canonicalExtent is canonicalJson of each arm's fixed fields, absent a
   for (const kind of KINDS) assert.equal(canonicalExtent({ kind, page: 0, ref: "one" }), canonicalExtent({ kind, page: 0, ref: "two" }));
 });
 
-/* The inputs the R97 and R98 sweeps drive: every kind with each of its fields valid, missing and malformed. */
+/** @typedef {"page" | "rect" | "sheet" | "cell" | "slide" | "shape" | "para" | "run" | "range" | "table" | "part" | "cited_as" | "ref" | "fields"} Field a field the sweeps vary */
+/** The inputs the R97 and R98 sweeps drive: every kind with each of its fields valid, missing and malformed.
+ *  @returns {Generator<unknown, void, unknown>} */
 function* extents() {
   const vals = {
     page: [undefined, 0, 3, -1, 1.5, "2"], rect: [undefined, [0, 0, 10, 10], [10, 10, 0, 0], [1, 2, 3], [1, 2, 3, NaN]],
@@ -122,13 +138,20 @@ function* extents() {
     part: [undefined, "word/media/image1.png", " PPT/Media/X.JPEG ", "", 7, "word/footnotes.xml"], cited_as: [undefined, null, "", "text", "bytes", "x"],
     ref: [undefined, "", "  ", " authored ", 4], fields: [undefined, { a: 1 }],
   };
+  /** @type {{readonly [kind: string]: readonly Field[]}} */
   const arms = {
     document: [], "pdf-page": ["page", "rect", "run"], "sheet-cell": ["sheet", "cell"], "slide-shape": ["slide", "shape", "run"],
     "doc-para": ["para", "run"], "sheet-range": ["sheet", "range", "run"], "doc-part": ["part", "ref"], "doc-table": ["table", "cell"],
     image: ["part", "page", "rect", "cited_as"], dom: ["fields"], constructor: [], toString: [], "": [],
   };
   for (const [kind, fields] of Object.entries(arms)) {
-    const combos = fields.reduce((acc, f) => acc.flatMap((o) => vals[f].map((v) => (v === undefined ? o : { ...o, [f]: v }))), [{ kind }]);
+    /** @type {Fields[]} */
+    const start = [{ kind }];
+    const combos = fields.reduce((acc, f) => acc.flatMap((o) => {
+      /** @type {readonly unknown[]} */
+      const options = vals[f];
+      return options.map((v) => (v === undefined ? o : { ...o, [f]: v }));
+    }), start);
     for (const c of combos) { yield c; for (const ref of vals.ref.slice(1)) yield { ...c, ref }; }
   }
   yield* JUNK;
@@ -137,16 +160,33 @@ function* extents() {
 }
 
 /* R97, spelled from the requirement: each arm's fixed fields, absent ones null, `ref` never among them. */
-const isObj = (x) => x !== null && typeof x === "object";
-const int = (n) => (Number.isInteger(n) ? n : null);
-const rect4 = (r) => (Array.isArray(r) && r.length === 4 && r.every((n) => typeof n === "number" && Number.isFinite(n))
-  ? [Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.max(r[0], r[2]), Math.max(r[1], r[3])] : null);
+/** An object's members (a list's included), or null for anything else: `x !== null && typeof x === "object"`.
+ *  @param {unknown} x @returns {Fields | null} */
+const fieldsOf = (x) => (x !== null && typeof x === "object" ? /** @type {Fields} the spelled requirement reads any input member by member */ (x) : null);
+/** Stated `boolean`, so it narrows nothing. @param {unknown} x @returns {boolean} */
+const isList = (x) => Array.isArray(x);
+/** A list's entries, or null for anything that is not a list. @param {unknown} x @returns {readonly unknown[] | null} */
+const listOf = (x) => (isList(x) ? /** @type {readonly unknown[]} the spelled requirement reads any list entry by entry */ (x) : null);
+/** @param {unknown} n @returns {number | null} */
+const int = (n) => (typeof n === "number" && Number.isInteger(n) ? n : null);
+/** @param {unknown} x @returns {number[] | null} */
+const rect4 = (x) => {
+  const l = listOf(x);
+  if (!(l && l.length === 4 && l.every((n) => typeof n === "number" && Number.isFinite(n)))) return null;
+  const r = /** @type {readonly [number, number, number, number]} four entries, each a finite number, checked just above */ (l);
+  return [Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.max(r[0], r[2]), Math.max(r[1], r[3])];
+};
+/** @param {Fields} e */
 const run = (e) => (Number.isInteger(e.run) ? { run: e.run } : {});
+/** @param {unknown} s @returns {string | null} */
 const sheetOf = (s) => (typeof s === "string" && s.trim() !== "" ? s.trim() : null);
+/** @param {unknown} c @returns {string | null} */
 const cellOf = (c) => (typeof c === "string" && /^\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6}$/.test(c.trim())
   ? c.trim().split("$").join("").toUpperCase() : null);
+/** @param {unknown} x */
 function r97(x) {
-  const e = isObj(x) ? x : {};
+  /** @type {Fields} */
+  const e = fieldsOf(x) ?? {};
   switch (e.kind) {
     case "document": return { kind: "document" };
     case "pdf-page": return { kind: "pdf-page", page: int(e.page), rect: rect4(e.rect), ...run(e) };
@@ -166,19 +206,24 @@ test("R97: canonicalExtent answers R97's form over every kind, field and malform
   let n = 0;
   for (const e of extents()) {
     assert.equal(canonicalExtent(e), canonicalJson(r97(e)), label(e));
-    if (isObj(e) && Object.hasOwn(e, "ref") && e.kind !== "doc-part") {
-      const { ref, ...bare } = e;
+    const f = fieldsOf(e);
+    if (f && Object.hasOwn(f, "ref") && f.kind !== "doc-part") {
+      const { ref, ...bare } = f;
       assert.equal(canonicalExtent(e), canonicalExtent(bare), label(e));
     }
     n++;
   }
   assert.ok(n > 2000, `${n} inputs`);
   /* The address never depends on the order a caller wrote its fields in. */
-  for (const e of extents()) if (isObj(e) && !Array.isArray(e) && typeof e !== "function")
-    assert.equal(canonicalExtent(Object.fromEntries(Object.entries(e).reverse())), canonicalExtent(e), label(e));
+  for (const e of extents()) {
+    const f = fieldsOf(e);
+    if (f && !isList(f) && typeof f !== "function")
+      assert.equal(canonicalExtent(Object.fromEntries(Object.entries(f).reverse())), canonicalExtent(e), label(e));
+  }
 });
 
 test("R98: describeExtent is the authored ref, else the derived form per arm, else the kind's phrase or the unnamed sentence", () => {
+  /** @type {[unknown, string][]} each extent and the sentence R98 gives it */
   const cases = [
     [{ kind: "pdf-page", page: 3, ref: "  printed p. 4 " }, "printed p. 4"],
     [{ kind: "pdf-page", page: 3, ref: "   " }, "page 4"],
@@ -219,32 +264,39 @@ test("R98: describeExtent is the authored ref, else the derived form per arm, el
 
 /* R98, spelled from the requirement: the authored ref, else each arm's derived form or fallback phrase, else the
    kind's own phrase (own keys only), else the unnamed sentence. Pages, paragraphs and tables shown 1-based. */
+/** @param {unknown} x @returns {string} */
 function r98(x) {
-  const e = isObj(x) ? x : {};
+  /** @type {Fields} */
+  const e = fieldsOf(x) ?? {};
   if (e.kind !== "doc-part" && typeof e.ref === "string" && e.ref.trim() !== "") return e.ref.trim();
   const sheet = sheetOf(e.sheet);
   switch (e.kind) {
     case "doc-part": return sheetOf(e.ref) ? `part ${sheetOf(e.ref)}` : word("textchain.text.part_document_record");
     case "document": return word("content.why.whole_document");
-    case "pdf-page": return !Number.isInteger(e.page) ? word("textchain.text.page_document")
-      : `page ${e.page + 1}${Array.isArray(e.rect) && e.rect.length === 4 ? ", a region of it" : ""}`;
+    case "pdf-page": return typeof e.page !== "number" || !Number.isInteger(e.page) ? word("textchain.text.page_document")
+      : `page ${e.page + 1}${listOf(e.rect)?.length === 4 ? ", a region of it" : ""}`;
     case "sheet-cell": return sheet && sheetOf(e.cell) ? `${sheet}!${sheetOf(e.cell)}` : word("textchain.text.cell_spreadsheet");
-    case "doc-para": return Number.isInteger(e.para) ? `¶${e.para + 1}` : word("textchain.text.paragraph_document");
+    case "doc-para": return typeof e.para === "number" && Number.isInteger(e.para) ? `¶${e.para + 1}` : word("textchain.text.paragraph_document");
     case "slide-shape": return Number.isInteger(e.slide) ? `slide ${e.slide}` : word("textchain.text.shape_deck");
     case "sheet-range": {
       const range = typeof e.range === "string" ? canonicalRange(e.range) : null;
       return sheet && range ? `${sheet}!${range}` : word("textchain.text.range_cells_spreadsheet");
     }
     case "doc-table": {
-      if (!Number.isInteger(e.table)) return word("textchain.text.table_document");
+      if (typeof e.table !== "number" || !Number.isInteger(e.table)) return word("textchain.text.table_document");
       const cell = sheetOf(e.cell);
       return `table ${e.table + 1}${cell ? `, ${cell.split("$").join("").toUpperCase()}` : ""}`;
     }
-    case "image":
-      if (sheetOf(e.part)) return `image ${e.part.trim().toLowerCase().slice(0, 12)}`;
-      return Number.isInteger(e.page) ? `an image on page ${e.page + 1}` : word("textchain.text.image_document");
-    default: return typeof e.kind === "string" && Object.hasOwn(CONTENT_EXTENT_KINDS, e.kind)
-      ? CONTENT_EXTENT_KINDS[e.kind].human : word("textchain.text.part_document_record");
+    case "image": {
+      const part = sheetOf(e.part);
+      if (part) return `image ${part.toLowerCase().slice(0, 12)}`;
+      return typeof e.page === "number" && Number.isInteger(e.page) ? `an image on page ${e.page + 1}` : word("textchain.text.image_document");
+    }
+    default: {
+      /* An own key of CONTENT_EXTENT_KINDS is one of KINDS (R92 holds them equal): found there, it is a written-out name. */
+      const own = typeof e.kind === "string" && Object.hasOwn(CONTENT_EXTENT_KINDS, e.kind) ? KINDS.find((k) => k === e.kind) : undefined;
+      return own ? CONTENT_EXTENT_KINDS[own].human : word("textchain.text.part_document_record");
+    }
   }
 }
 
@@ -258,7 +310,8 @@ test("R97: each chunk of a unit has its own address (a run joins pdf-page, slide
     const seen = new Set([bare]);
     for (const run of [0, 1, 2, 17]) {
       const c = canonicalExtent({ ...a, run });
-      assert.equal(c, canonicalJson({ ...JSON.parse(bare), run }), `${a.kind} run ${run}`);
+      if (bare === undefined) assert.fail(`${a.kind} has an address`);
+      assert.equal(c, canonicalJson({ ...fieldsOf(JSON.parse(bare)), run }), `${a.kind} run ${run}`);
       assert.ok(!seen.has(c), `${a.kind} run ${run} collides`);
       seen.add(c);
     }

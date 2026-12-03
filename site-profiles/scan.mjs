@@ -15,10 +15,33 @@
  * (`slice`) of the text and no longer than it.
  */
 
+/** @import { StackCtx } from "./index.mjs" */
+
+/**
+ * The facts one bounded pass reads from a text (R20).
+ * @typedef {Object} Facts
+ * @property {number} chars the characters examined
+ * @property {number} anchors
+ * @property {number} paras
+ * @property {number} tags
+ * @property {boolean} htmlOrBody
+ * @property {number} bodyStart
+ * @property {number} bodyEnd
+ * @property {boolean} mount
+ * @property {boolean} viewstate
+ * @property {boolean} eventvalidation
+ * @property {string | null} generator
+ * @property {boolean} ogArticle
+ * @property {boolean} ogWebsite
+ * @property {Set<string>} marks
+ * @property {number} length the text's length
+ * @property {number} bodyLen
+ */
+
 const MOUNT_ID = /\bid="(?:root|app|__next|ember-basic-dropdown-wormhole)"/i;
 const MOUNT_CLOSE = /\s*<\/div>/iy;
 const INPUT_NAME = /\bname="(__VIEWSTATE|__EVENTVALIDATION)"/gi;
-const META_KEY = /\b(?:name="generator"|property="og:type")/gi;
+const META_KEY = /\b(?:name="generator"|property="og:type")/i;
 const CONTENT = /\bcontent="([^"]*)"/i;
 const HREF = /\bhref=/i;
 const NAME = /<(\/?)([a-z][a-z0-9:-]*)/iy;
@@ -32,6 +55,7 @@ const MARKERS = new RegExp([
   "window\\.__(?:NUXT|INITIAL_STATE|PRELOADED_STATE)__",
   "\\bid=\"aspnetForm\"", "\\bid=\"wp-block-", "\\bclass=\"[^\"]*wp-block-",
 ].join("|"), "gi");
+/** @type {[RegExp, string][]} */
 const MARKER_KEYS = [
   [/^\/wp-content\//i, "wp_content"], [/^\/wp-includes\//i, "wp_includes"],
   [/^\/wp-json\//i, "wp_json"], [/^__NEXT_DATA__$/, "next_data"],
@@ -43,17 +67,21 @@ const MARKER_KEYS = [
 ];
 
 /* A tag name is `base` when the name ends there as `\b` would end it: `p` and `p-x`, not `pre`. */
+/** @param {string} name @param {string} base @returns {boolean} */
 const isTag = (name, base) => name.length >= base.length && name.startsWith(base)
   && !/[a-z0-9_]/.test(name.slice(base.length, base.length + 1));
 
+/** @type {WeakMap<object, { text: string, facts: Facts }>} */
 const memo = new WeakMap();
 
+/** @param {string} text @returns {Facts} */
 function scan(text) {
   const n = text.length;
+  /** @type {Facts} */
   const f = {
     chars: 2 * n, anchors: 0, paras: 0, tags: 0, htmlOrBody: false, bodyStart: -1, bodyEnd: -1,
     mount: false, viewstate: false, eventvalidation: false, generator: null, ogArticle: false,
-    ogWebsite: false, marks: new Set(),
+    ogWebsite: false, marks: new Set(), length: 0, bodyLen: 0,
   };
 
   /* Pass 1: the tags. `i` only moves forward. A candidate tag runs to its `>`; a quote
@@ -84,7 +112,7 @@ function scan(text) {
     i = j;
     const closed = end !== -1;
     if (!nm) { if (closed && text[start + 1] === "!") f.tags++; continue; }
-    const closing = nm[1] === "/", name = nm[2].toLowerCase();
+    const closing = nm[1] === "/", name = (nm[2] ?? "").toLowerCase();
     if (closing) {
       if (closed) f.tags++;
       if (closed && isTag(name, "body")) f.bodyEnd = end + 1;
@@ -105,41 +133,41 @@ function scan(text) {
         if (c) { f.mount = true; f.chars += c[0].length; }
       }
     } else if (name === "input") {
-      INPUT_NAME.lastIndex = 0;
-      let t;
-      while ((t = INPUT_NAME.exec(tag))) {
-        if (t[1].toUpperCase() === "__VIEWSTATE") f.viewstate = true; else f.eventvalidation = true;
+      for (const t of tag.matchAll(INPUT_NAME)) {
+        if ((t[1] ?? "").toUpperCase() === "__VIEWSTATE") f.viewstate = true; else f.eventvalidation = true;
       }
     } else if (name === "meta" && (f.generator === null || !(f.ogArticle || f.ogWebsite))) {
       /* One test of the tag for either key, and one read of its content when it hits. */
-      META_KEY.lastIndex = 0;
       const hit = META_KEY.exec(tag);
       if (hit) {
         const c = CONTENT.exec(tag);
-        if (c && /^name=/i.test(hit[0]) && c[1].includes("WordPress")) f.generator ??= c[1];
+        const value = c ? c[1] ?? "" : "";
+        if (c && /^name=/i.test(hit[0]) && value.includes("WordPress")) f.generator ??= value;
         else if (c && /^property=/i.test(hit[0])) {
-          if (c[1].toLowerCase() === "article") f.ogArticle = true;
-          if (c[1].toLowerCase() === "website") f.ogWebsite = true;
+          if (value.toLowerCase() === "article") f.ogArticle = true;
+          if (value.toLowerCase() === "website") f.ogWebsite = true;
         }
       }
     }
   }
 
   /* Pass 2: every literal marker, in one pattern. */
-  MARKERS.lastIndex = 0;
-  let m;
-  while ((m = MARKERS.exec(text))) {
-    const hit = MARKER_KEYS.find(([re]) => re.test(m[0]));
+  for (const m of text.matchAll(MARKERS)) {
+    const marker = m[0];
+    const hit = MARKER_KEYS.find(([re]) => re.test(marker));
     if (hit) f.marks.add(hit[1]);
   }
   return f;
 }
 
 const SINGLE = /\bclass="[^"]*\bsingle(?:-post)?\b/i;
+/** @type {WeakMap<object, { text: string, value: boolean }>} */
 const late = new WeakMap();
 
 /** Whether any `class` attribute of `ctx.text` names a single post: asked only when the address and the
- *  page's own type did not decide (`wordpress.kind`), so it is a pass of its own, counted and kept. */
+ *  page's own type did not decide (`wordpress.kind`), so it is a pass of its own, counted and kept.
+ *  @param {StackCtx} ctx
+ *  @returns {boolean} */
 export function hasSingleClass(ctx) {
   const text = typeof ctx.text === "string" ? ctx.text : "";
   const hit = late.get(ctx);
@@ -150,7 +178,9 @@ export function hasSingleClass(ctx) {
   return value;
 }
 
-/** The facts about `ctx.text`, computed once per ctx and added to `ctx.work.chars`. */
+/** The facts about `ctx.text`, computed once per ctx and added to `ctx.work.chars`.
+ *  @param {StackCtx} ctx
+ *  @returns {Facts} */
 export function factsOf(ctx) {
   const text = typeof ctx.text === "string" ? ctx.text : "";
   const hit = memo.get(ctx);

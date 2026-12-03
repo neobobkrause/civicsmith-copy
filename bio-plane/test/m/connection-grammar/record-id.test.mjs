@@ -26,6 +26,7 @@ const wrongCores = (row) => {
 const reg = createRegistry();
 reg.registerOwner({ owner: "sample", kinds: KINDS, neighbours: () => ({ items: [] }) });
 /** Whether checkConnection reads `v` as a record id at both ends (R1, R21: the same test). */
+/** @param {string} v */
 const endsAccepted = (v) => {
   const res = reg.checkConnection(tie("c-1", v, v));
   return res.ok || !res.errors.some((e) => e.field === "from" || e.field === "to");
@@ -77,8 +78,8 @@ test("R21 isRecordId is false for a non-string and never throws, whatever it is 
 test("R21 R1 checkConnection reads `from` and `to` by isRecordId: it accepts exactly the ends isRecordId accepts", () => {
   const vs = [NODE];
   for (const row of ID_TABLE) {
-    const core = cores(row)[0];
-    vs.push(core, `${core}-a-slug`, `${core}-`, `${core}-A`, ...wrongCores(row).slice(0, 3));
+    for (const core of cores(row).slice(0, 1)) vs.push(core, `${core}-a-slug`, `${core}-`, `${core}-A`);
+    vs.push(...wrongCores(row).slice(0, 3));
   }
   vs.push("XYZ-2026-0001", "nobody", "");
   for (const v of vs) assert.equal(endsAccepted(v), isRecordId(v), v);

@@ -71,6 +71,80 @@ import { identify } from "../site-profiles/index.mjs";
 import { doctypeFor } from "./doctypes/registry.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
 import { segmentsOver, classifiedWhy } from "./classify-view.mjs";
+import { thrownText } from "./thrown.mjs";
+
+/** @import { SuppliedText, UndeterminedMarker, ReadingSource, PdfPageSource, DocParaSource, Locate, DoctypeContext, TypeReading } from "./doctypes/index.mjs" */
+/** @import { Segment, ClassifiedOver } from "./classify-view.mjs" */
+/** @import { DoctypeAnswer } from "./doctypes/registry.mjs" */
+/** @import { Identification } from "../site-profiles/index.mjs" */
+
+/**
+ * One stretch of the flat text and the container part it came from (R23, R25).
+ * @typedef {Segment<ReadingSource>} ReadingSegment
+ */
+/**
+ * Which shape of the supplied text gave the flat text (R19): a bare string, the document string, its pages or its
+ * paragraphs; null where none did.
+ * @typedef {"string" | "document" | "pages" | "paragraphs" | null} TextFrom
+ */
+/**
+ * A size refusal among a producer's markers (R18): the file's size and the limit, in bytes.
+ * @typedef {Object} SizeRefusal
+ * @property {number} size
+ * @property {number} bound
+ */
+/**
+ * A producer's text flattened to the one string the recognisers read (R21 to R24): which shape supplied it, its glyphs, what
+ * could not be decoded and why, a size refusal, the segment map, and why there is none.
+ * @typedef {Object} FlatText
+ * @property {string} text
+ * @property {TextFrom} source
+ * @property {number} chars
+ * @property {number} undetermined
+ * @property {string[]} reasons
+ * @property {SizeRefusal | null} size_refusal
+ * @property {ReadingSegment[]} segments
+ * @property {string | null} position_why
+ */
+/**
+ * What the caller knows about the text it hands `readText` (R19): the locator, the headers, the content type, when it was
+ * read, and the jurisdictions view for the doctype pass.
+ * @typedef {DoctypeContext} ReadContext
+ */
+/**
+ * What `readText` answers when no honest reading may be produced (R18): why, and the counts.
+ * @typedef {Object} ReadingRefused
+ * @property {false} determined
+ * @property {boolean} partial
+ * @property {number} chars
+ * @property {number} undetermined
+ * @property {string[]} reasons
+ * @property {string} why
+ */
+/**
+ * What `readText` answers when the recognisers ran (R19, R37 to R41): the counts, which shape supplied the text, whether
+ * position was available, the stack (site-profiles' `identify`'s answer) and the type (`doctypeFor`'s), the type's own reading
+ * or why there is none, the view the type was judged from where it was, and why.
+ * @typedef {Object} ReadingDone
+ * @property {true} determined
+ * @property {boolean} partial
+ * @property {number} chars
+ * @property {number} undetermined
+ * @property {string[]} reasons
+ * @property {TextFrom} text_from
+ * @property {number} position_parts
+ * @property {string | null} position_why
+ * @property {Identification} stack
+ * @property {DoctypeAnswer} doctype
+ * @property {TypeReading | null} parsed
+ * @property {string | null} parse_error
+ * @property {ClassifiedOver} [classified_over]
+ * @property {string} why
+ */
+/**
+ * What `readText` answers (R18, R19).
+ * @typedef {ReadingRefused | ReadingDone} Reading
+ */
 
 /* The classification view moved to `classify-view.mjs` so the registry's walk bounds every caller (R40); the names stay here. */
 export {
@@ -102,7 +176,9 @@ export {
    The PAGE is in the bytes the producer emitted. The RECTANGLE is not. */
 
 /** IC-1's `pdf-page` arm for a 0-based page index. `ref` is the 1-based human
- *  form IC-1 requires ("p.7" for page index 6). */
+ *  form IC-1 requires ("p.7" for page index 6).
+ *  @param {number} page
+ *  @returns {PdfPageSource} */
 function pdfPageSource(page) {
   return { kind: "pdf-page", ref: `p.${page + 1}`, page, rect: null };
 }
@@ -110,7 +186,10 @@ function pdfPageSource(page) {
 /** IC-1's `doc-para` arm. The human form is the PRODUCER'S OWN `ref` whenever it
  *  gave one — IC-1's rule is that the human form is produced by the container
  *  that knows it, so re-deriving it here would be the drift that rule prevents.
- *  Only when the producer emitted none is the documented form composed. */
+ *  Only when the producer emitted none is the documented form composed.
+ *  @param {number} para
+ *  @param {string | null | undefined} ref
+ *  @returns {DocParaSource} */
 function docParaSource(para, ref) {
   return { kind: "doc-para", ref: typeof ref === "string" && ref ? ref : `¶${para + 1}`,
            para, run: null };
@@ -121,17 +200,24 @@ function docParaSource(para, ref) {
  *  filter is what makes this worth doing rather than computing offsets by
  *  arithmetic: an empty page contributes NO separator, so an index computed
  *  from the page number rather than from the join would be silently wrong for
- *  every document with a blank page in it. */
+ *  every document with a blank page in it.
+ *  @template T
+ *  @param {T[]} items
+ *  @param {(item: T | undefined) => string} textOf
+ *  @param {(item: T | undefined, index: number) => ReadingSource | null} sourceOf
+ *  @returns {{ text: string, segments: ReadingSegment[] }} */
 function joinItemised(items, textOf, sourceOf) {
+  /** @type {ReadingSegment[]} */
   const segments = [];
   let text = "";
   for (let i = 0; i < items.length; i++) {
-    const t = textOf(items[i]);
+    const item = items[i];
+    const t = textOf(item);
     if (!t || !t.length) continue;
     if (text.length) text += "\n";
     const start = text.length;
     text += t;
-    const source = sourceOf(items[i], i);
+    const source = sourceOf(item, i);
     if (source) segments.push({ start, end: text.length, source });
   }
   return { text, segments };
@@ -141,8 +227,11 @@ function joinItemised(items, textOf, sourceOf) {
 /* R18 (fix round 9, G141; X27): a decoded character is a GLYPH, counted as `text-chain` R73 counts one. A code point that is
    white space (`\s`, Unicode), U+FFFD or NUL is not (a decode's failures and a page's blank are not text). One linear pass
    that builds no copy; a surrogate pair counts once. */
-const isSpace = (c) => c === 0x20 || (c >= 0x9 && c <= 0xd) || c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a)
+const isSpace = /** @param {number} c @returns {boolean} */ (c) => c === 0x20 || (c >= 0x9 && c <= 0xd) || c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a)
   || c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000 || c === 0xfeff;
+/** The glyphs of a text (R18): its characters that are not white space, U+FFFD or NUL, a surrogate pair counted once.
+ *  @param {string} text
+ *  @returns {number} */
 export function glyphs(text) {
   const len = text.length;
   let n = 0;
@@ -160,6 +249,7 @@ export function glyphs(text) {
 /* The size refusals among a producer's markers (G141; PLANE #56 J53): a marker saying `why: "over_size_bound"` (ooxml's
    `sizeGuard`, as the marker itself or inside its `guard`) states the file's size and the limit, and it is a size refusal,
    never an undecodable region. */
+/** @param {UndeterminedMarker[]} markers @returns {SizeRefusal | null} */
 function sizeRefusal(markers) {
   for (const m of markers) {
     if (!m || typeof m !== "object" || m.why !== "over_size_bound") continue;
@@ -170,7 +260,7 @@ function sizeRefusal(markers) {
   return null;
 }
 const MIB = 1024 * 1024;
-const mib = (b) => (b / MIB).toFixed(2);
+const mib = /** @param {number} b */ (b) => (b / MIB).toFixed(2);
 
 /** Flatten a producer's text field to the one string the recognisers read.
  *  Exported for the suite; callers use readText().
@@ -178,7 +268,9 @@ const mib = (b) => (b / MIB).toFixed(2);
  *  FW-17 adds `segments` (the map above) and `position_why` (why the map is
  *  empty, when it is). Both are ADDITIVE: every existing field is unchanged and
  *  a caller reading only `{text, source, chars, undetermined, reasons}` sees
- *  exactly what it saw before. */
+ *  exactly what it saw before.
+ *  @param {unknown} [supplied] a bare string or I2's text shape (`SuppliedText`); any other value is no text
+ *  @returns {FlatText} */
 export function flattenText(supplied) {
   if (typeof supplied === "string")
     return { text: supplied, source: "string", chars: glyphs(supplied), undetermined: 0, reasons: [], size_refusal: null,
@@ -187,9 +279,18 @@ export function flattenText(supplied) {
   if (!supplied || typeof supplied !== "object")
     return { text: "", source: null, chars: 0, undetermined: 0, reasons: [], size_refusal: null, segments: [],
              position_why: "no text was supplied" };
-  let text = "", source = null, segments = [], position_why = null;
-  if (typeof supplied.document === "string" && supplied.document.length) {
-    text = supplied.document; source = "document";
+  /* An object supplied is interface I2's text shape, which this module is the reader of (R21 to R24): each member is
+     checked below before it is read. */
+  const given = /** @type {SuppliedText} */ (supplied);
+  let text = "";
+  /** @type {TextFrom} */
+  let source = null;
+  /** @type {ReadingSegment[]} */
+  let segments = [];
+  /** @type {string | null} */
+  let position_why = null;
+  if (typeof given.document === "string" && given.document.length) {
+    text = given.document; source = "document";
     /* THE DOCUMENT STRING IS PREFERRED AND IT CARRIES NO POSITIONS, so the map
        has to be EARNED rather than assumed. A producer emits `document` as
        "all pages' non-empty text, newline-joined" (I2) — which is exactly the
@@ -203,29 +304,29 @@ export function flattenText(supplied) {
        below cost real bytes to satisfy and a producer that composes `document`
        any other way FAILS the comparison and gets no positions at all. The
        failure direction is the safe one: no map, and the absence stated. */
-    const pages = Array.isArray(supplied.pages) ? supplied.pages : null;
-    const paras = Array.isArray(supplied.paragraphs) ? supplied.paragraphs : null;
+    const pages = Array.isArray(given.pages) ? given.pages : null;
+    const paras = Array.isArray(given.paragraphs) ? given.paragraphs : null;
     if (pages && pages.length) {
       const found = segmentsOver(text, pages, (p) => (p && typeof p.text === "string" ? p.text : ""),
-                                 (p) => (p && Number.isInteger(p.page) ? pdfPageSource(p.page) : null));
+                                 (p) => (p && typeof p.page === "number" && Number.isInteger(p.page) ? pdfPageSource(p.page) : null));
       if (found) segments = found;
       else position_why = localize("docprofile.readtext.this_producers_document_text_is_not_its_pages", "this producer's document text is not its pages joined, so the page a reference was read on cannot be established from it and is not guessed");
     } else if (paras && paras.length) {
       const found = segmentsOver(text, paras, (p) => (p && typeof p.text === "string" ? p.text : ""),
-                                 (p, i) => docParaSource(Number.isInteger(p && p.para) ? p.para : i,
+                                 (p, i) => docParaSource(p && typeof p.para === "number" && Number.isInteger(p.para) ? p.para : i,
                                                          p && p.ref));
       if (found) segments = found;
       else position_why = localize("docprofile.readtext.this_producers_document_text_is_not_its_paragraphs", "this producer's document text is not its paragraphs joined, so the paragraph a reference was read in cannot be established from it and is not guessed");
     } else {
       position_why = localize("docprofile.readtext.this_producer_emitted_document_text", "this producer emitted document text with no itemised pages or paragraphs beside it, so where in the document a reference was read cannot be said");
     }
-  } else if (Array.isArray(supplied.pages) && supplied.pages.length) {
-    const j = joinItemised(supplied.pages, (p) => (p && typeof p.text === "string" ? p.text : ""),
-                           (p) => (p && Number.isInteger(p.page) ? pdfPageSource(p.page) : null));
+  } else if (Array.isArray(given.pages) && given.pages.length) {
+    const j = joinItemised(given.pages, (p) => (p && typeof p.text === "string" ? p.text : ""),
+                           (p) => (p && typeof p.page === "number" && Number.isInteger(p.page) ? pdfPageSource(p.page) : null));
     text = j.text; segments = j.segments; source = "pages";
-  } else if (Array.isArray(supplied.paragraphs) && supplied.paragraphs.length) {
-    const j = joinItemised(supplied.paragraphs, (p) => (p && typeof p.text === "string" ? p.text : ""),
-                           (p, i) => docParaSource(Number.isInteger(p && p.para) ? p.para : i, p && p.ref));
+  } else if (Array.isArray(given.paragraphs) && given.paragraphs.length) {
+    const j = joinItemised(given.paragraphs, (p) => (p && typeof p.text === "string" ? p.text : ""),
+                           (p, i) => docParaSource(p && typeof p.para === "number" && Number.isInteger(p.para) ? p.para : i, p && p.ref));
     text = j.text; segments = j.segments; source = "paragraphs";
   }
   /* A container that itemised but named no part per item (a pages[] with no
@@ -236,13 +337,19 @@ export function flattenText(supplied) {
   /* The producer's own count when it stated one; otherwise summed from the
      markers (a Marker carries `count` per region; a marker without one is one
      region). Never invented: no markers and no count is zero. */
-  const c = supplied.counts;
-  const markers = Array.isArray(supplied.undetermined) ? supplied.undetermined : [];
+  const c = given.counts;
+  const markers = Array.isArray(given.undetermined) ? given.undetermined : [];
   const undetermined = c && typeof c.undetermined === "number"
     ? c.undetermined
     : markers.reduce((n, m) => n + (m && typeof m.count === "number" ? m.count : 1), 0);
   /* A marker names its cause as `reason` (the PDF tiers) or as `why` (ooxml's, office-readers'): both are read. */
-  const reasons = [...new Set(markers.map((m) => m && (m.reason || m.why)).filter((r) => typeof r === "string" && r))];
+  /** @type {Set<string>} */
+  const named = new Set();
+  for (const m of markers) {
+    const r = m && (m.reason || m.why);
+    if (typeof r === "string" && r) named.add(r);
+  }
+  const reasons = [...named];
   return { text, source, chars: glyphs(text), undetermined, reasons, size_refusal: sizeRefusal(markers),
            segments, position_why: segments.length ? null : position_why };
 }
@@ -257,9 +364,12 @@ export function flattenText(supplied) {
  *  A READER MAY ONLY EMIT WHAT THIS GIVES IT, and that is the structural form of
  *  never-invent: the reader knows where in the TEXT it read something and only
  *  the producer knows what part of the CONTAINER that text was. Exported for the
- *  suite. */
+ *  suite.
+ *  @param {ReadingSegment[] | null} [segments]
+ *  @returns {Locate} */
 export function makeLocator(segments) {
   const segs = Array.isArray(segments) ? segments : [];
+  /** @type {Locate} */
   return function locate(offset) {
     if (!segs.length || typeof offset !== "number" || !Number.isFinite(offset) || offset < 0) return null;
     /* Binary search: the spans are non-overlapping and in ascending order by
@@ -268,9 +378,11 @@ export function makeLocator(segments) {
     let lo = 0, hi = segs.length - 1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
-      if (offset < segs[mid].start) hi = mid - 1;
-      else if (offset >= segs[mid].end) lo = mid + 1;
-      else return segs[mid].source;
+      /* `mid` lies between `lo` and `hi`, both within the map, so the segment is there. */
+      const seg = /** @type {ReadingSegment} */ (segs[mid]);
+      if (offset < seg.start) hi = mid - 1;
+      else if (offset >= seg.end) lo = mid + 1;
+      else return seg.source;
     }
     return null;
   };
@@ -290,7 +402,10 @@ export function makeLocator(segments) {
  *     when the recognisers ran — `parsed` is the doctype reader's own return
  *     (entities[] + document facts) or null with `parse_error` stating why,
  *     `stack`/`doctype` are identify()'s and doctypeFor()'s full results so the
- *     caller can record WHO read the text and how sure it was. */
+ *     caller can record WHO read the text and how sure it was.
+ *  @param {unknown} [supplied] a bare string or I2's text shape (`SuppliedText`); any other value is no text
+ *  @param {ReadContext} [ctx]
+ *  @returns {Reading} */
 export function readText(supplied, ctx = {}) {
   const flat = flattenText(supplied);
   const named = flat.reasons.length ? `: ${flat.reasons.join(", ")}` : "";
@@ -322,15 +437,21 @@ export function readText(supplied, ctx = {}) {
   /* R38: `pages` is the supplied pages, the very array the caller gave (as `ctx.supplied`
      hands the reader), beside `text`, so a type can scan a very large text a page at a
      time; `[]` where the supplied text carries none (a bare string, a paragraph shape). */
-  const pages = supplied && typeof supplied === "object" && Array.isArray(supplied.pages) ? supplied.pages : [];
+  /* The I2 shape this module reads (R37, R38), or null for a bare string or no text. */
+  const given = supplied && typeof supplied === "object" ? /** @type {SuppliedText} */ (supplied) : null;
+  const pages = given && Array.isArray(given.pages) ? given.pages : [];
   const dctx = { ...ctx, text: flat.text, pages };
   const stack = identify(dctx);
   /* R40 (G133f): `doctypeFor` bounds the classification of a text of any kind over `CLASSIFY_WHOLE_MAX_CHARS` to a stated view
      (the sheets' heads where the supplied text is a sheet container); the stack above and `parse` below keep the whole text. */
-  const sheets = supplied && typeof supplied === "object" && Array.isArray(supplied.sheets) ? supplied.sheets : null;
-  const doctype = doctypeFor({ ...dctx, ...(sheets ? { sheets } : {}), handler: stack.handler, kind: stack.kind });
+  const sheets = given && Array.isArray(given.sheets) ? given.sheets : null;
+  const doctype = doctypeFor(sheets ? { ...dctx, sheets, handler: stack.handler, kind: stack.kind }
+    : { ...dctx, handler: stack.handler, kind: stack.kind });
   const sampled = doctype.classified_over || null;
-  let parsed = null, parse_error = null;
+  /** @type {TypeReading | null} */
+  let parsed = null;
+  /** @type {string | null} */
+  let parse_error = null;
   /* FW-17 / IC-86 (2): the reader is GIVEN the locator, on the SAME ctx it
      already reads `text` off. It is on the doctype ctx only — `identify()` and
      `doctypeFor()` answer questions about the whole document and have no use
@@ -339,7 +460,7 @@ export function readText(supplied, ctx = {}) {
      map is empty, so a reader writes `ctx.locate(i)` with no guard and gets the
      honest null. */
   const locate = makeLocator(flat.segments);
-  if (typeof doctype.type.parse === "function") {
+  if ("parse" in doctype.type && typeof doctype.type.parse === "function") {
     try {
       /* FW-18 / M0-32 — WHAT ELSE THIS DOCUMENT IS, handed to the reader on the same
          ctx it already reads `text` and `locate` off. The census measured that 52 of
@@ -356,11 +477,11 @@ export function readText(supplied, ctx = {}) {
          sheet's typed `cells` — handed UNCHANGED, the very object the caller gave, so a
          reader that needs what the flatten drops reads it from the producer, never from
          a copy this module re-shaped. A bare string carries no structure (R21): null. */
-      const structure = supplied && typeof supplied === "object" ? supplied : null;
+      const structure = given;
       parsed = doctype.type.parse({ ...dctx, handler: stack.handler, at: ctx.at || null,
                                     locate, alsoSatisfies, supplied: structure }) || {};
     } catch (e) {
-      parse_error = String((e && e.message) || e);
+      parse_error = thrownText(e);
     }
   } else {
     parse_error = localize("docprofile.readtext.the_key_content_type_declares", "the {key} content type declares no reader", { key: String(doctype.type.key) });

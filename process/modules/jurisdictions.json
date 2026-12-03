@@ -8,7 +8,8 @@
   ],
   "public": [
     "jurisdictions/index.mjs",
-    "jurisdictions/types.mjs"
+    "jurisdictions/types.mjs",
+    "jurisdictions/test/helpers.mjs"
   ],
   "uses": [
     "record-grammar",

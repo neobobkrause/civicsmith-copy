@@ -11,7 +11,9 @@ const XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreads
 
 test("R1 the entry's format is csv, and it carries the registry's slots including dialect", () => {
   assert.equal(csvEntry.format, "csv");
-  for (const slot of ["detect", "parts", "structure", "text", "dialect"]) assert.equal(typeof csvEntry[slot], "function", `csv.${slot}`);
+  /** @type {Array<[string, unknown]>} */
+  const slots = [["detect", csvEntry.detect], ["parts", csvEntry.parts], ["structure", csvEntry.structure], ["text", csvEntry.text], ["dialect", csvEntry.dialect]];
+  for (const [slot, fn] of slots) assert.equal(typeof fn, "function", `csv.${slot}`);
 });
 
 /* ------------------------------------------------------------------ R2 */
@@ -29,9 +31,9 @@ test("R2 csv detect(null, contentType): likely for text/csv, its two older synon
   for (const ct of ["text/csv", "TEXT/CSV", "Text/Csv", "application/csv", "APPLICATION/CSV", "text/comma-separated-values", "Text/Comma-Separated-Values",
     "text/tab-separated-values", "TEXT/TAB-SEPARATED-VALUES"]) {
     const d = csvEntry.detect(null, ct);
-    assert.equal(d.format, "csv", ct);
-    assert.equal(d.confidence, "likely");
-    assert.ok(d.signals.length > 0);
+    assert.equal(d?.format, "csv", ct);
+    assert.equal(d?.confidence, "likely");
+    assert.ok((d?.signals.length ?? 0) > 0);
     assert.deepEqual(csvEntry.detect(undefined, ct), d);
   }
   for (const ct of ["text/plain", "application/vnd.ms-excel", "application/octet-stream", XLSX_CONTENT_TYPE, "text/csvx", "csv", "", null, undefined, 42, {}]) {
@@ -51,6 +53,7 @@ test("R3 csv parts: empty_body for zero-length bytes", async () => {
 test("R3 csv parts: decoder_unavailable:<encoding> when the BOM declares an encoding the runtime cannot decode", async () => {
   const Real = globalThis.TextDecoder;
   globalThis.TextDecoder = class extends Real {
+    /** @param {string} [label] @param {{fatal?: boolean, ignoreBOM?: boolean}} [o] */
     constructor(label, o) { if (/utf-16/i.test(String(label))) throw new RangeError("no decoder"); super(label, o); }
   };
   try {
@@ -58,7 +61,7 @@ test("R3 csv parts: decoder_unavailable:<encoding> when the BOM declares an enco
     assert.equal(le.ok, false);
     assert.equal(le.why, "decoder_unavailable:utf-16le");
     const be = await csvEntry.parts(new Uint8Array([0xfe, 0xff, 0x00, 0x61]));
-    assert.equal(be.why, "decoder_unavailable:utf-16be");
+    assert.equal(F.partsFailureOf(be).why, "decoder_unavailable:utf-16be");
   } finally { globalThis.TextDecoder = Real; }
 });
 
@@ -73,7 +76,7 @@ test("R3 csv parts: ok:true for every non-empty decodable body, whatever the dia
   const undetermined = await csvEntry.parts(new Uint8Array([0x61, 0x81, 0x2c, 0x62, 0x0a]));
   assert.equal(undetermined.ok, true);
   assert.equal(undetermined.encoding.encoding, null);
-  const assumed = await csvEntry.parts(new Uint8Array([0x61, 0x96, 0x2c, 0x62, 0x0a]));
+  const assumed = F.partsOf(await csvEntry.parts(new Uint8Array([0x61, 0x96, 0x2c, 0x62, 0x0a])));
   assert.equal(assumed.encoding.encoding, "windows-1252");
   assert.equal(assumed.encoding.assumed, true);
 });
