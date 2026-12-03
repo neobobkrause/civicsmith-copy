@@ -116,6 +116,11 @@ Rule now: tranche t3 holds module conversions only, no new features. ARCH names 
 - 27 Nov 2026: "Decision: this tranche is housekeeping: module conversions only, no new features. A conversion changes no behaviour, so ARCH names no walk area for it; a round in which no area is named has no walk and no deployment."
 Shown to the owner: not yet.
 
+## Correcting a converted module's description during the conversion purpose
+Rule now: while the purpose is converting every module, a module already converted may have a small follow-up job that corrects how its conversion described what it accepts or hands back, where later modules' conversions cannot finish without it; such corrections count as part of converting every module. It needs a change at PROCESS (proposed there, on the owner's approval); ARCH then schedules them. The owner chose option A of ARCH's question (3 Dec 2026, about 19:40 UTC).
+- 3 Dec 2026: "Decision: A, as recommended" (typed about 20:03 UTC, in the coordinator's session)
+Shown to the owner: not yet.
+
 ## Dropping tranche t3, and converting every module
 Rule now: tranche t3 is dropped. The first purpose is converting every module. ARCH carries it out. (The store import is no longer skipped: see "The development dashboard and the state store".)
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version, drop tranche t3, make the first purpose converting every module, and resume. Skip the store import."
