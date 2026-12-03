@@ -22,7 +22,7 @@ import { registeredHomes } from "../provenance/fixtures.mjs";
 /** @import { StoreContext, Membership } from '../../../src/membership/index.mjs' */
 /** @import { CaptureStore, CaptureEnv, CaptureProvenance, Reputation, SessionState, AnswerValue, AcquireBodyIn, AcquireOpts, AcquireAnswer, Answer, Acquisition, FiledLink, Attestation } from '../../../src/acquisition/index.mjs' */
 /** @import { UnpackProvenance, StoredPart } from '../../../src/acquisition/unpack.mjs' */
-/** @import { Attestation as AttestationInstance } from '../../../src/attestation/index.mjs' */
+/** @import { Attestation as AttestationInstance, ProvenanceSeam } from '../../../src/attestation/index.mjs' */
 /** @import { HeldPart } from '../../../src/acquisition/range.mjs' */
 /** @import { SiteKnown, SiteObservation } from '../../../src/subresources.mjs' */
 
@@ -580,7 +580,7 @@ export function world({ env = {}, gov = {}, provOpts = {}, prov = undefined, fai
   const g = governor(gov);
   const mem = membership({ admins });
   const p = prov === undefined ? provenance({ sql: s.sql, ...provOpts }) : prov;
-  const att = attestationOf(host, { record: core, provenance: p, signingKey, instanceName: "inst" });
+  const att = attestationOf(host, { record: core, provenance: /** @type {ProvenanceSeam} the stand-in register, as attestation asks it */ (/** @type {unknown} */ (p)), signingKey, instanceName: "inst" });
   const store = captureStore({ core, env: { INSTANCE_NAME: "inst", VERSION: "9.9.9", ...env }, gov: g, prov: /** @type {StoreProvenance} the stand-in register, or the one a test hands */ (p), failures });
   store.attestation = att;
   /* acquisition's own instance over the same storage (R38–R41, R43), handed in as `store.acquisition` (capture R73's form) */

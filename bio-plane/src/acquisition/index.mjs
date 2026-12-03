@@ -93,6 +93,10 @@ export { unpack, archiveList, memberOf, membersOf, openedAmong, notArchivesAmong
 /** @import { CaptureResult, ResumeState, QueueItem, FetchAnswer, SiteKnown, SiteObservation, LinkRecord, SubRecord, Rendition } from '../subresources.mjs' */
 /** @import { Identification, DigestCtx, ProfileRecord, HeaderMap } from '../../../docprofile/registry.mjs' */
 /** @import { Detection } from '../formats.mjs' */
+/** @import { RenderEnv, Renderer as BoundRenderer, RenderBlock as RenderedBlock, BlockRefusal, DigestEntry } from '../render.mjs' */
+/** @import { MementoAnswer, MementoRead, TimeMapMemento } from '../capture-sources/memento.mjs' */
+/** @import { CdxSelection, CdxChoice, CdxEntry, CdxRejection } from '../cdx.mjs' */
+/** @import { DriveExport } from '../drive.mjs' */
 /** @import { EvidentiaryDigest } from '../odf.mjs' */
 
 /** @import { BoundStatement } from '../read-bounds.mjs' */
@@ -120,12 +124,13 @@ export { unpack, archiveList, memberOf, membersOf, openedAmong, notArchivesAmong
 
 /**
  * The bindings and settings of the instance this act reads from the store's environment.
- * @typedef {Object} CaptureEnv
+ * @typedef {Object} CaptureEnvOwn
  * @property {unknown} [BIO_NOW_MS] K5205: the instant this copy reads as now, in milliseconds (a number or its text)
  * @property {string | undefined} [VERSION]
  * @property {string | undefined} [INSTANCE_NAME]
  * @property {ReputationScanner | null | undefined} [FILE_SCANNER] R44: the scanner's binding
  */
+/** The instance's settings this act reads: its own, and the renderer's (capture-sources' `RenderEnv`). @typedef {CaptureEnvOwn & RenderEnv} CaptureEnv */
 /**
  * R44: the scanner asked for an address's reputation (file-scanner R25), as a service binding answers.
  * @typedef {Object} ReputationScanner
@@ -184,10 +189,10 @@ export { unpack, archiveList, memberOf, membersOf, openedAmong, notArchivesAmong
  * @property {((r: Receipt) => unknown) | null | undefined} [recordReceipt]
  */
 /** attestation R4: the receipt's signature, or why it was not made. @typedef {AnswerRecord} ReceiptSignature */
-/** R4: a Google Drive link this act exports (capture-sources' `readDriveAddress`), as it reads it. @typedef {{host: string, shape: string, kind: string, fileId: string | undefined, format: string, exportAddress: string, address: string, harvestable: boolean}} DriveCapture */
-/** R5: the renderer bound to the instance (capture-sources' `rendererFor`). @typedef {{kind: string, render: ((req: {[field: string]: AnswerValue}) => Promise<RenderReply>) | null}} Renderer */
-/** R6: the `render` block a render records (capture-sources' `renderBlock`). @typedef {{[field: string]: AnswerValue, status?: number, engine?: string, subresources?: Array<RenderedPart | null> | null}} RenderRecord */
-/** R6: `renderBlock`'s answer: the block, or why the answer is not a render. @typedef {{ok: boolean, render?: RenderRecord, problem?: string, failure_class?: string}} RenderBlock */
+/** R4: a Google Drive link this act exports: capture-sources' harvestable verdict (`readDriveAddress`). @typedef {DriveExport} DriveCapture */
+/** R5: the renderer bound to the instance (capture-sources' `rendererFor`). @typedef {BoundRenderer} Renderer */
+/** R6: the `render` block a render records (capture-sources' `renderBlock`). @typedef {RenderedBlock} RenderRecord */
+/** R6: `renderBlock`'s answer: the block, or why the answer is not a render. @typedef {{ok: true, render: RenderedBlock} | BlockRefusal} RenderBlock */
 /**
  * capture R22: a capture session's queue entry this module parks: an owed fetch (R105) or a render (R5).
  * @typedef {{readonly fetch: true} | {readonly render: true}} QueueMark
@@ -297,7 +302,7 @@ export { unpack, archiveList, memberOf, membersOf, openedAmong, notArchivesAmong
 /** R108: what of a page's supporting files was kept. @typedef {{kept: number, skipped: number, total: number, reasons: SupportReason[], not_walked?: string, pictures_unread?: {count: number, bytes: number}}} Supporting */
 /** R108: one reason supporting files were not kept, and how many. @typedef {{reason: string, count: number, limit?: number, detail?: string}} SupportReason */
 /** R108: a supporting file the walk recorded. @typedef {{readonly ok?: boolean, readonly reason?: string | undefined, readonly cap?: number, readonly budgetBytes?: number, readonly bytes?: number | undefined, readonly kind?: string, readonly content_type?: string | null | undefined}} SupportRecord */
-/** R108: a file the render's page loaded. @typedef {{readonly sha256?: string, readonly type?: string, readonly digest_reason?: string, readonly bytes?: number}} RenderedPart */
+/** R108: a file the render's page loaded. @typedef {{readonly sha256?: string, readonly type?: string | null, readonly digest_reason?: string | undefined, readonly bytes?: number | undefined}} RenderedPart */
 
 /** R100, R105: what the plane's `deliver` answered: `ok`, else the refusal's code and the facts it carried. @typedef {{[field: string]: JsonValue | undefined, ok?: boolean}} DeliveryAnswer */
 /** R100, R105: an owed entry's outcome for the plane's ledger. @typedef {{ok: boolean, done?: boolean, final?: boolean, outstanding?: number | undefined, reason?: string | undefined, detail?: string | AnswerRecord}} OwedAnswer */
@@ -450,10 +455,10 @@ export { unpack, archiveList, memberOf, membersOf, openedAmong, notArchivesAmong
  * @typedef {Readonly<FetchedFields>} Fetched
  */
 /** R35: the instant asked about, as the lookup reads it. @typedef {{readonly at: null, readonly ms: null} | {readonly at: string, readonly ms: number}} Asked */
-/** R3, R32: one memento's row as `selectCapture` chose it. @typedef {{readonly archived_at: string | null, readonly [field: string]: AnswerValue}} ChosenRow */
-/** R3, R32: `selectCapture`'s answer as this act reads it: a refusal with every row considered, or the row chosen and those passed over. @typedef {{ok: false, reason: string, detail: string, considered: Considered[]} | {ok: true, chosen: ChosenRow, rejected: AnswerValue[], usable_count: number}} Selection */
-/** R3, R32: `selectCapture` (capture-sources), its answer stated. @param {readonly unknown[]} rows @returns {Selection} */
-const selectionOf = (rows) => /** @type {Selection} capture-sources' own answer */ (selectCapture(rows));
+/** R3, R32: one memento's row as `selectCapture` chose it. @typedef {CdxChoice} ChosenRow */
+/** R3, R32: `selectCapture`'s answer (capture-sources). @typedef {CdxSelection} Selection */
+/** R3, R32: `selectCapture` (capture-sources). @param {readonly CdxEntry[]} rows @returns {Selection} */
+const selectionOf = (rows) => selectCapture([...rows]);
 /** R35: the instant asked about beside the memento's own datetime. @typedef {{asked_at: string, memento_datetime: string | null, apart_seconds: number, asked_note: string}} AskedReading */
 /** R35: the instant asked about, read: none (now), an instant, or its refusal. @typedef {{ok: true, at: null, ms: null} | {ok: true, at: string, ms: number, timestamp: string} | {ok: false, status: number, payload: Body}} AskedInstant */
 
@@ -498,22 +503,9 @@ const selectionOf = (rows) => /** @type {Selection} capture-sources' own answer 
 /** An answer of a refusal before the act's own answer is made: its status and body. @typedef {{ok: false, status: number, payload: Body}} Refused */
 /** R9: a governed fetch's outcome: fetched (`res`, with the cool-off a refusing status set), or refused by the governor. @typedef {{res: Response, retry_in_ms?: number, refusedByGovernor?: undefined, reason?: undefined} | {refusedByGovernor: true, reason: string, retry_in_ms: number, res?: undefined}} GovernedAnswer */
 /** R32: a memento considered and why it was not used. @typedef {{uri?: string, refused?: string, reason?: string, timestamp?: string | null}} Considered */
-/**
- * R32: what the archive answered for a memento, as this act reads it (capture-sources' `readMementoAnswer`).
- * @typedef {Object} MementoAnswer
- * @property {boolean} ok
- * @property {string} [kind]
- * @property {number | null} [status]
- * @property {string} [location]
- * @property {string | null} [memento_uri]
- * @property {string} [original]
- * @property {string} [timestamp]
- * @property {string} [reason]
- * @property {string} [detail]
- */
-/** R32: what a lookup's caller made of a memento's body: the lookup's end (`fail`), a row refused over its bytes (`row`), else the memento taken, with what was read of it. @typedef {{fail?: Refused, row?: object | null, sha?: string | undefined, bytes?: number, res?: Fetched | undefined}} Taken */
+/** R32: what a lookup's caller made of a memento's body: the lookup's end (`fail`), a row refused over its bytes (`row`), else the memento taken, with what was read of it. @typedef {{fail?: Refused, row?: CdxEntry, sha?: string | undefined, bytes?: number, res?: Fetched | undefined}} Taken */
 /** R3: whether a document has been unreachable long enough for the archive fallback, and why. @typedef {{fallback_eligible?: boolean, basis?: string}} Reachability */
-/** R32: the memento a lookup found. @typedef {Taken & {ok: true, answer: MementoAnswer, locator: string, rows: object[], considered: Considered[]}} MementoFound */
+/** R32: the memento a lookup found. @typedef {Taken & {ok: true, answer: MementoAnswer, locator: string, rows: CdxEntry[], considered: Considered[]}} MementoFound */
 
 /** The `size` an object's metadata states, read as `head.size` reads it (a primitive states none).
  *  @param {unknown} head @returns {unknown} */
@@ -1292,7 +1284,7 @@ async function mementoLookup(cap, address, { indexPurpose = "archive-lookup", fe
   if (!ends) return { ok: false, status: 400, payload: { ok: false, reason: "BAD_ADDRESS", detail: localize("acquisition.index.the_archive_has_no_endpoint", "the archive has no endpoint for this address") } };
   /** @type {Considered[]} */
   const considered = [];
-  /** @type {object[]} */
+  /** @type {CdxEntry[]} */
   const rows = [];
   /** @type {Set<string>} */
   const tried = new Set();
@@ -1365,13 +1357,13 @@ async function mementoLookup(cap, address, { indexPurpose = "archive-lookup", fe
   /* A 404, or an empty TimeMap, is the archive saying it holds no memento of the address: nothing to try. */
   if (!tm.res.ok && tm.res.status !== 404) { cancelBody(tm.res); return archiveRefused(tm.res, "TimeMap"); }
   const mapText = tm.res.status === 404 ? (cancelBody(tm.res), "") : await tm.res.text();
-  const map = mapText.trim() ? parseTimeMap(mapText) : { ok: true, mementos: [], refused: [] };
+  const map = mapText.trim() ? parseTimeMap(mapText) : { ok: /** @type {true} */ (true), mementos: [], refused: [] };
   if (!map.ok) return { ok: false, status: 502, payload: { ok: false, reason: map.reason, detail: map.detail, considered, address } };
   const cands = timeMapCandidates(map);
   considered.push(...cands.considered);
   /* R35: nearest the instant asked about first, the earlier of two equally near first; each still chosen by
      selectCapture over the bytes received. With no instant, the TimeMap's own order, newest first. */
-  const near = (/** @type {{readonly archived_at: string}} */ m) => Math.abs(Date.parse(m.archived_at) - /** @type {number} read only where an instant was asked */ (asked && asked.ms));
+  const near = (/** @type {{readonly archived_at: string | null}} */ m) => Math.abs(Date.parse(String(m.archived_at)) - /** @type {number} read only where an instant was asked */ (asked && asked.ms));
   const ordered = !cands.ok ? [] : asked && asked.at
     ? [...cands.candidates].sort((a, b) => near(a) - near(b) || (a.timestamp < b.timestamp ? -1 : a.timestamp > b.timestamp ? 1 : 0))
     : cands.candidates;
@@ -1379,12 +1371,12 @@ async function mementoLookup(cap, address, { indexPurpose = "archive-lookup", fe
     const m = await tryMemento(cand.uri);
     if (!m.next) return m.fail || m;
   }
-  return nothingUsable(/** @type {{considered: Considered[], reason: string, detail: string}} no row stood */ (selectionOf(rows)), considered, address);
+  return nothingUsable(/** @type {{considered: CdxRejection[], reason: string, detail: string}} no row stood */ (selectionOf(rows)), considered, address);
 }
 
 /* No memento may stand in for the document. The first Memento refusal met is answered by name when no memento was
    even read as one; otherwise selectCapture's own refusal, with every memento it considered and why. */
-/** @param {{readonly considered: readonly Considered[], readonly reason?: string, readonly detail?: string}} sel @param {readonly Considered[]} considered @param {string | null} address @returns {Refused} */
+/** @param {{readonly considered: readonly (Considered | CdxRejection)[], readonly reason?: string, readonly detail?: string}} sel @param {readonly Considered[]} considered @param {string | null} address @returns {Refused} */
 function nothingUsable(sel, considered, address) {
   const named = sel.considered.length ? null : considered.find((c) => c.reason);
   return { ok: false, status: named ? 502 : 404, payload: { ok: false, reason: named ? named.reason : sel.reason,
@@ -1488,10 +1480,11 @@ async function coAttest(cap, { sha, locator, via, ev, coArchive = { on: true, by
     const out = await attest({ sha256: sha, archive: via !== "archive.org" && coArchive.on, locator },
       { head: (/** @type {string} */ s) => ev.head(s), put: (/** @type {string} */ s, /** @type {Uint8Array} */ b) => ev.put(s, b), fetch: governedCall(cap, "attest"),
         holds: async (/** @type {string} */ s) => (p && typeof p.registerHolds === "function" ? p.registerHolds({ sha: s }) : null) });
-    const attempts = Array.isArray(out && out.attempts) ? out.attempts.filter((/** @type {unknown} */ a) => a && typeof a === "object") : [];
+    const o = /** @type {{readonly attempts?: unknown, readonly reason?: unknown, readonly note?: unknown, readonly detail?: unknown} | null | undefined} attest's answer, whichever arm */ (out);
+    const attempts = o && Array.isArray(o.attempts) ? o.attempts.filter((/** @type {unknown} */ a) => a && typeof a === "object") : [];
 
     return [...(attempts.length ? attempts.map(recorded)
-      : notAsked(String((out && (out.reason || out.note || out.detail)) || word("acquisition.string.attempt_reported")))), ...coNotAsked];
+      : notAsked(String((o && (o.reason || o.note || o.detail)) || word("acquisition.string.attempt_reported")))), ...coNotAsked];
   } catch (e) {
     return [...notAsked(String(e && messageOf(e) || e).slice(0, 200)), ...coNotAsked];
   }
@@ -1697,17 +1690,18 @@ async function acquireRun(cap, body0, opts0, t) {
         detail: localize("acquisition.index.this_request_carried_map_the", "this request carried {map}. The export address, the export format and the producer are DERIVED by your team's Civicsmith from the file id and the kind in the address, at the moment it performs the fetch, and are never read from a request. A provenance hop a caller can hand us is a provenance hop a caller can invent (D-112), and the whole value of a disclosed chain is that the disclosure is ours. Send the Drive link alone.", { map: String(supplied.map((k) => `\`${k}\``).join(", ")) }) });
     const drive = readDriveAddress(body.locator);
     if (drive) {
+      const named = /** @type {{readonly why?: string, readonly fileId?: string}} a verdict not harvested states why, and a file its id */ (drive);
       /* NAMED, NEVER SILENTLY SKIPPED: a silent fall-through would file the application shell as the document. */
       if (drive.shape === "folder")
         return answer(422, { ok: false, reason: "DRIVE_FOLDER_NOT_A_DOCUMENT", ...driveRow("DRIVE_FOLDER_NOT_A_DOCUMENT"), op,
-          drive: { host: drive.host, shape: drive.shape, harvestable: false }, locator: drive.address, detail: drive.why });
+          drive: { host: drive.host, shape: drive.shape, harvestable: false }, locator: drive.address, detail: named.why });
       if (drive.shape === "file")
         return answer(422, { ok: false, reason: "DRIVE_KIND_UNDETERMINED", ...driveRow("DRIVE_KIND_UNDETERMINED"), op,
-          drive: { host: drive.host, shape: drive.shape, harvestable: false, ...(drive.fileId ? { file_id: drive.fileId } : {}) },
-          locator: drive.address, detail: drive.why });
+          drive: { host: drive.host, shape: drive.shape, harvestable: false, ...(named.fileId ? { file_id: named.fileId } : {}) },
+          locator: drive.address, detail: named.why });
       if (drive.shape === "unknown")
         return answer(422, { ok: false, reason: "DRIVE_SHAPE_UNRECOGNISED", ...driveRow("DRIVE_SHAPE_UNRECOGNISED"), op,
-          drive: { host: drive.host, shape: drive.shape, harvestable: false }, locator: drive.address, detail: drive.why });
+          drive: { host: drive.host, shape: drive.shape, harvestable: false }, locator: drive.address, detail: named.why });
       /* `published` is recognised IN ORDER TO BE LEFT ALONE: publish-to-web already serves an honest document. */
       if (drive.harvestable) { driveCapture = /** @type {DriveCapture} a harvestable address carries its export */ (drive); body.locator = driveCapture.exportAddress; }
     }
@@ -1848,7 +1842,7 @@ async function acquireRun(cap, body0, opts0, t) {
       return p.empty ? { row: mementoRow(answer, { sha256: EMPTY_SHA256, bytes: 0 }) } : { res: p.res };
     } }));
     if (!m.ok) return answer(m.status, m.payload);
-    archiveMemento = m; locator = m.locator; archiveAddress = m.answer.original;
+    archiveMemento = m; locator = m.locator; archiveAddress = /** @type {MementoRead} the memento found was read */ (m.answer).original;
   }
 
   /* capture R8, D-104 / D-96: every way this fetch can end is recorded against the DOCUMENT address (the CDX original, the
@@ -2294,7 +2288,7 @@ async function acquireRun(cap, body0, opts0, t) {
     /* D-529: every subresource the render LOADED is hashed BY THE PLANE over bytes it KEEPS. */
     const renderDigests = kept ? kept.digests : await keepRenderBodies(answerR, { sha256: sha256Hex,
       put: async (/** @type {string} */ s, /** @type {Uint8Array} */ b) => { if (!(await ev.head(s))) await ev.put(s, b); } });
-    rb = renderBlock(answerR, { pageUrl, shellSha: sha, asked, at: retrieved, digests: renderDigests });
+    rb = renderBlock(answerR, { pageUrl, shellSha: sha, asked, at: retrieved, digests: /** @type {(DigestEntry | null | undefined)[] | null | undefined} the digests a keep recorded, as keepRenderBodies answered them */ (renderDigests) });
     const rsha = kept ? kept.rsha : await sha256Hex(/** @type {Uint8Array} a render that passed is encoded above */ (rbytes));
     const renderedExisted = kept ? kept.existed : !!(await ev.head(rsha));
     if (!renderedExisted && !kept) await ev.put(rsha, /** @type {Uint8Array} a render that passed is encoded above */ (rbytes));
@@ -2302,7 +2296,7 @@ async function acquireRun(cap, body0, opts0, t) {
     stageEnd(t);
     shellRecorded = { file: `snapshots/${name}.shell.html`, sha256: sha, bytes: total,
                       method: localize("acquisition.index.bio_plane_acquire_hashed_at_receipt", "bio-plane acquire, https fetch, hashed at receipt"), ...(ct ? { content_type: ct } : {}), transport };
-    renderRecorded = rb.render;
+    renderRecorded = /** @type {{ok: true, render: RenderedBlock}} the reply passed above */ (rb).render;
     renderedAuth = renderedAuthority({ asserted: authorityAsserted, render: renderRecorded, at: retrieved });
     /* The render's own navigation, reported to the governor like any load. */
     if (typeof renderRecorded.status === "number" && cap.governor) {

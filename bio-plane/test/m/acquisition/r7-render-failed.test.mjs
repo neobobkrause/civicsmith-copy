@@ -15,7 +15,7 @@ const SHELL = HTML("<div id=app>the served shell, a page's own text</div>");
 const PG = "https://r.example/acadia";
 const member = { cls: "member", member: true, sessMember: "m1", storeName: "bio" };
 const FAILED = await renderFailure({ class: "no_session" });   /* the answer the real render driver gives (capture-sources) */
-const WHY = FAILED.error;
+const WHY = /** @type {{error?: string}} the driver's failure states its error */ (FAILED).error;
 const OK_ANSWER = (url) => ({ ok: true, html: HTML("<p>rendered</p>"), elapsed_ms: 12, engine: "Chrome", engine_version: "1", viewport: { width: 1280, height: 800 },
   dpr: 1, locale: "en-US", timezone: "UTC", navigated_to: url, status: 200, requests: [], scripts: [], wait: { asked: { until: "networkidle", timeout_ms: 15000 }, fired: "networkidle" } });
 
