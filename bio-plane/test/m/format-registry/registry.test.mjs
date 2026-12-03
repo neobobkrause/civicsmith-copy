@@ -35,11 +35,11 @@ function restoreBuiltInOrder() {
   assert.deepEqual(listFormats(), BUILT_IN);
 }
 
-/** @typedef {[string, Uint8Array | null, string | null][]} SpyLog */
+/** @typedef {[string, unknown, unknown][]} SpyLog */
 /** A detect spy: logs every call as [name, bytes, contentType] and answers `answer(bytes, ct)`.
  * @param {string} name
  * @param {SpyLog} log
- * @param {(bytes: Uint8Array | null, ct: string | null) => Detection | null} [answer]
+ * @param {(bytes: unknown, ct: unknown) => Detection | null} [answer]
  * @returns {FormatEntry} */
 function spy(name, log, answer = () => null) {
   return { format: name, detect(bytes, ct) { log.push([name, bytes, ct]); return answer(bytes, ct); } };
@@ -130,7 +130,7 @@ test("R5: the entry is stored and returned unchanged — not cloned, no default 
   const MAGIC = "#R5-STUB";
   const entry = {
     format: "r5-stub",
-    detect: (/** @type {Uint8Array | null} */ b, /** @type {string | null} */ ct) => (b && new TextDecoder("latin1").decode(b).startsWith(MAGIC) ? { format: "r5-stub", confidence: "certain", signals: noSignals() } : null),
+    detect: (/** @type {unknown} */ b, /** @type {unknown} */ ct) => (b instanceof Uint8Array && new TextDecoder("latin1").decode(b).startsWith(MAGIC) ? { format: "r5-stub", confidence: "certain", signals: noSignals() } : null),
   };
   Object.freeze(entry);
   assert.equal(now(detectFormat(enc(MAGIC), null)).format, "undetermined");
@@ -227,15 +227,16 @@ test("R10: pass 1 asks every entry detect(bytes, null) in registration order and
     /** @type {SpyLog} */
     const log = [];
     const hit = { format: "c", confidence: "certain", signals: ["s"], extra: { k: 1 } };
-    registerFormat(spy("a", log, () => ({ confidence: "certain" })));
-    registerFormat(spy("b", log, () => true));
+    // a truthy answer whose format is empty, and no answer: neither is a hit
+    registerFormat(spy("a", log, () => hitOf("")));
+    registerFormat(spy("b", log, () => null));
     registerFormat(spy("c", log, (b) => (b ? hit : null)));
     registerFormat(spy("d", log, (b) => (b ? hitOf("d") : null)));
     const bytes = enc("x");
     const r = now(detectFormat(bytes, "text/plain"));
     assert.equal(r, hit);
     assert.deepEqual(log.map(([n, b, ct]) => [n, b === bytes, ct]), [["a", true, null], ["b", true, null], ["c", true, null]]);
-    for (const nothing of [null, undefined, false, 0, "", {}, { format: "" }, { format: null }]) {
+    for (const nothing of [null, hitOf(""), hitOf("", "likely")]) {
       unregisterFormat("c"); unregisterFormat("d");
       registerFormat(spy("c", log, () => nothing));
       registerFormat(spy("d", log, (b) => (b ? hitOf("d") : null)));

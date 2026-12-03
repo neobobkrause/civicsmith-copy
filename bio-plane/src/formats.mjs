@@ -74,9 +74,10 @@ import { localize } from "./setup-words/index.mjs";
 
 /**
  * A container walk, a structure or a text read: an entry's own work, called by a
- * caller with bytes (or a `parts` answer) and the entry's own options, answering
- * the entry's own object at once or later.
- * @typedef {(input: unknown, opts?: unknown) => object | Promise<object>} EntrySlot
+ * caller with bytes (or a `parts` answer), answering the entry's own object at
+ * once or later. An entry's options are of its own kind, which the registry does
+ * not know; a caller that passes them reads the entry's own module.
+ * @typedef {(input: unknown, opts?: never) => object | Promise<object>} EntrySlot
  */
 
 /**
@@ -86,7 +87,7 @@ import { localize } from "./setup-words/index.mjs";
  * beside these.
  * @typedef {{
  *   readonly format: string,
- *   readonly detect: (bytes: Uint8Array | null, contentType: string | null) => Detection | null,
+ *   readonly detect: (bytes: unknown, contentType: unknown) => Detection | null,
  *   readonly parts?: EntrySlot | null | undefined,
  *   readonly structure?: EntrySlot | null | undefined,
  *   readonly text?: EntrySlot | null | undefined
@@ -406,12 +407,12 @@ registerFormat({
          with a doctype or an <html> tag, after a BOM, white space and any
          comments or XML declaration. A note, an e-mail or a code sample that
          merely MENTIONS `<html>` is text and is read as text. */
-      return startsAsHtml(bytes)
+      return startsAsHtml(/** @type {Uint8Array} the bytes a caller hands in, read here (R17) */ (bytes))
         ? { format: "html", confidence: "certain",
             signals: [localize("format-registry.formats.magic_doctype_root_tag", "magic: doctype/root tag in the first 1024 bytes")] }
         : null;
     }
-    if (contentType && HTML_CONTENT_TYPES.includes(contentType))
+    if (typeof contentType === "string" && contentType && HTML_CONTENT_TYPES.includes(contentType))
       return { format: "html", confidence: "likely",
                signals: [`content type "${contentType}"`] };
     return null;
@@ -435,7 +436,7 @@ registerFormat({
       /* Not a file that begins with the ZIP local-file magic (K4900; R20): a ZIP archive whose first
          member is a PDF stored uncompressed carries `%PDF-` inside that window and is the ZIP of
          R28 (or the office or ODF kind its entries make it), never a PDF. */
-      if (!ooxml.hasZipMagic(bytes) && LATIN1.decode(bytes.subarray(0, 1024)).includes("%PDF-"))
+      if (!ooxml.hasZipMagic(bytes) && LATIN1.decode(/** @type {Uint8Array} the bytes a caller hands in, read here (R20) */ (bytes).subarray(0, 1024)).includes("%PDF-"))
         return { format: "pdf", confidence: "certain",
                  signals: ["magic: %PDF- header in the first 1024 bytes"] };
       return null;
@@ -547,7 +548,7 @@ registerFormat({
                          `part: ${opcMap} absent`, `part: ${odfMime} absent`,
                          `entries: ${container.count}`] };
     }
-    if (contentType && ZIP_CONTENT_TYPES.includes(contentType))
+    if (typeof contentType === "string" && contentType && ZIP_CONTENT_TYPES.includes(contentType))
       return { format: "zip", confidence: "likely",
                signals: [`content type "${contentType}"`] };
     return null;
