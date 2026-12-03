@@ -10,47 +10,73 @@ import { fresh, bundle, bucket, doc, sha, homesOver } from "./fixture.mjs";
 import * as F from "../office-readers/fixtures.mjs";
 import { extractionOps, Extraction, READING_ROW_MAX_BYTES, PRIOR_READING_COPY_MAX_BYTES, CELLS_RANGE_MAX, SCREEN_WORDS } from "../../../src/extraction/index.mjs";
 import * as pipeline from "../../../src/reading-pipeline/index.mjs";
+/** @import { FreshStore, HomeRow } from "./fixture.mjs" */
+/** @import { Fields, ReadingFields, TextUnit } from "../../../src/extraction/index.mjs" */
+
+/** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
+/** @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v != null); return v; };
 
 const MiB = 1048576;
 const XLSX_CT = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const DOCX_CT = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+/** @type {(rows: Map<string, HomeRow>) => object} */
 const register = (rows) => homesOver(rows);
+/** @type {(s: string) => number} */
 const bytesOf = (s) => Buffer.byteLength(s);
+/** @param {FreshStore} w @param {string} d */
 const viaOp = (w, d) => extractionOps(w.x, new URL(`http://x/reading?sha256=${d}&viewer=class:admin`), null, {}).reading();
 
 /* the harness's CSV: header, rows, a last row carrying a marker */
+/** @param {number} bytes @returns {string[][]} */
 function csvRows(bytes) {
   const rows = [["id", "name", "amount", "note"]];
   for (let n = 20, i = 0; n < bytes; i++) { const r = [String(i), `name ${i}`, `${(i * 37) % 9973}.${i % 100}`, `council note ${i} budget line`]; rows.push(r); n += r.join(",").length + 8; }
   rows.push(["LASTROWMARK", "last name", "1.00", "the final row of the sheet"]);
   return rows;
 }
+/** @type {(rows: string[][]) => string} */
 const csvText = (rows) => rows.map((r) => r.map((v, c) => (c === 1 || c === 3 ? `"${v}"` : v)).join(",")).join("\n") + "\n";
 const COLS = "ABCDEFGHIJ";
+/** @type {(sheet: string, row: number, col: number, value: string | undefined) => {[member: string]: unknown}} */
 const cellOf = (sheet, row, col, value) => ({ source: { kind: "sheet-cell", ref: `${sheet}!${COLS[col]}${row}`, sheet, cell: `${COLS[col]}${row}` }, value, type: "text", declared: null, cached: null, formula: null });
 
 /* a held home: the bytes in the evidence store, the register naming it, the document in its bundle's provenance document */
+/**
+ * @param {string | Uint8Array} bytes
+ * @param {{ct: string, format: string, name?: string, readHooks?: {afterRead: (facts: {[member: string]: unknown}) => unknown} | null, fromText?: boolean}} [options]
+ */
 async function home(bytes, { ct, format, name = "t", readHooks = null, fromText = false } = {}) {
+  /** @type {Map<string, HomeRow>} */
   const rows = new Map(), evidence = bucket();
   const w = fresh({ evidence, readHooks, provenance: register(rows) });
   bundle(w.s, "INFO-1");
   const u8 = typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes;
   const d = sha(u8);
-  rows.set(d, { bundleId: "INFO-1", path: name, encoding: "binary", bytes: u8.length, registered: "t", authored: false });
+  const row = { bundleId: "INFO-1", path: name, encoding: "binary", bytes: u8.length, registered: "t", authored: false };
+  rows.set(d, row);
   await evidence.put(`bio/captures/${d}`, u8);
   const document = doc({ digest: d, bytes: u8.length, ct, format, fromText });
   w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
   return { w, d, bytes: u8 };
 }
+/** @type {(w: FreshStore, d: string) => Promise<Fields>} */
 const readAll = async (w, d) => { let a, n = 0; do { a = await w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {} }); } while (a.more && ++n < 200); return a; };
+/** @type {(w: FreshStore) => number} */
 const largestStored = (w) => Math.max(
   ...w.rows(`SELECT length(CAST(reading AS BLOB)) n FROM readings`).map((r) => r.n),
   ...w.rows(`SELECT length(CAST(reading AS BLOB)) n FROM reading_history`).map((r) => r.n),
   ...w.rows(`SELECT length(CAST(provenance AS BLOB)) n FROM reading_history WHERE provenance IS NOT NULL`).map((r) => r.n), 0);
+/** @type {(w: FreshStore, term: string) => boolean} */
 const found = (w, term) => w.rows(`SELECT 1 FROM capture_text_fts WHERE capture_text_fts MATCH ?`, term).length > 0;
+/** @type {(n: number, size: number, rest?: {[member: string]: unknown}) => {[member: string]: unknown}} */
 const keyed = (n, size, rest = {}) => ({ found: true, entities: [], content_type: "text/plain", text_source: null, basis: "t", at: "2026-10-22T00:00:00Z",
   ...Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${i}`, "x".repeat(size + (i === 7 ? 10_000 : 0))])), ...rest });
+/** @param {FreshStore} w @param {string} d @param {{[member: string]: unknown}} reading @param {{textUnits?: TextUnit[]}} [extra] */
 const write = (w, d, reading, extra = {}) => w.core.transact(() => w.x.writeReading({ bundleId: "INFO-1", captureSha: d, reading, composed: true, ...extra }));
+/* the module's own stored reading, decoded */
+/** @type {(w: FreshStore, d: string) => ReadingFields} */
+const readingOf = (w, d) => /** @type {ReadingFields} */ (JSON.parse(present(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading));
 
 /* ---------------------------------------------------------------------------------------------------- R96, R97: the row guard */
 
@@ -61,8 +87,9 @@ test("R96 R97 (G41): a reading of 12 keys of 200 KB is stored as a small stated 
   const size = bytesOf(JSON.stringify(reading));
   assert.ok(size > 2_400_000, "the reading is over the platform's single-value limit");
   const out = write(w, d, reading);
-  const row = w.one(`SELECT reading, found, entity_count FROM readings WHERE capture_sha=?`, d);
-  const stored = JSON.parse(row.reading);
+  const row = present(w.one(`SELECT reading, found, entity_count FROM readings WHERE capture_sha=?`, d));
+  /* the module's own stored reading, decoded */
+  const stored = /** @type {ReadingFields} */ (JSON.parse(row.reading));
   assert.ok(row.reading.length < 2_000, `the stored row is ${row.reading.length} characters`);
   assert.deepEqual([stored.found, stored.failure, row.found, row.entity_count], [false, "final", 0, 0]);
   assert.deepEqual(stored.too_large, { bytes: size, key: "k7", key_bytes: bytesOf(JSON.stringify(reading.k7)), limit: READING_ROW_MAX_BYTES });
@@ -71,8 +98,8 @@ test("R96 R97 (G41): a reading of 12 keys of 200 KB is stored as a small stated 
   assert.deepEqual(out.stated, stored.too_large, "the writer says it stated the reading");
   const hist = w.rows(`SELECT reading, reading_sha256 FROM reading_history WHERE capture_sha=?`, d);
   assert.equal(hist.length, 1);
-  assert.equal(hist[0].reading, row.reading, "the history keeps the statement, not the reading it stands for");
-  assert.equal(hist[0].reading_sha256, createHash("sha256").update(row.reading).digest("hex"));
+  assert.equal(hist[0]?.reading, row.reading, "the history keeps the statement, not the reading it stands for");
+  assert.equal(hist[0]?.reading_sha256, createHash("sha256").update(row.reading).digest("hex"));
   assert.ok(largestStored(w) < MiB);
 });
 
@@ -99,13 +126,13 @@ test("R96 (G41): the bound is on the UTF-8 bytes: a reading at exactly 1 MiB is 
   assert.equal(bytesOf(JSON.stringify(exact)), READING_ROW_MAX_BYTES);
   const d1 = sha("exactly 1 MiB"), d2 = sha("one byte over"), d3 = sha("two bytes a character");
   write(w, d1, exact);
-  assert.equal(JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d1).reading).pad.length, room, "stored as it is");
+  assert.equal(readingOf(w, d1).pad.length, room, "stored as it is");
   write(w, d2, { ...base, pad: "p".repeat(room + 1) });
-  assert.equal(JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d2).reading).failure, "final", "stated");
+  assert.equal(readingOf(w, d2).failure, "final", "stated");
   const wide = { ...base, pad: "é".repeat(600_000) };
   assert.ok(JSON.stringify(wide).length < READING_ROW_MAX_BYTES && bytesOf(JSON.stringify(wide)) > READING_ROW_MAX_BYTES);
   write(w, d3, wide);
-  assert.equal(JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d3).reading).failure, "final", "1.2 MB of bytes in 600,000 characters is stated");
+  assert.equal(readingOf(w, d3).failure, "final", "1.2 MB of bytes in 600,000 characters is stated");
   assert.ok(largestStored(w) <= READING_ROW_MAX_BYTES);
 });
 
@@ -116,7 +143,7 @@ test("R96 R97 (G41; fix round 9, G128e): a reading that is stated replaces the c
     { textUnits: [{ extent: { kind: "document" }, text: "ann was here", seq: 0 }] });
   assert.equal(w.rows(`SELECT 1 FROM capture_text WHERE capture_sha=?`, d).length, 1);
   write(w, d, keyed(12, 200_000, { at: "2026-10-02T00:00:00Z" }), { textUnits: [{ extent: { kind: "document" }, text: "still indexed", seq: 0 }] });
-  assert.equal(JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading).failure, "final");
+  assert.equal(readingOf(w, d).failure, "final");
   assert.equal(w.rows(`SELECT 1 FROM reading_refs WHERE capture_sha=?`, d).length, 0);
   assert.deepEqual(w.rows(`SELECT text FROM capture_text WHERE capture_sha=?`, d).map((r) => r.text), ["still indexed"], "the statement keeps the units it was read with");
   assert.equal(found(w, "still"), true);
@@ -125,23 +152,25 @@ test("R96 R97 (G41; fix round 9, G128e): a reading that is stated replaces the c
 });
 
 test("R97 (G41; fix round 9, K4863): through `readHeld`, a docx whose tables hold more than 1 MiB of cell text is read whole in pieces and stored whole: the entry keeps the cells out of the reading, so nothing passes the bound and nothing is stated", async () => {
+  /** @type {(r: number) => string} */
   const cellsRow = (r) => `<w:tr>${Array.from({ length: 6 }, (_, c) => `<w:tc>${F.wp(F.wr(`r${r}c${c} some words in a cell`))}</w:tc>`).join("")}</w:tr>`;
   const body = `<w:tbl><w:tblGrid>${"<w:gridCol/>".repeat(6)}</w:tblGrid>${Array.from({ length: 1500 }, (_, r) => cellsRow(r)).join("")}</w:tbl>`;
   const bytes = F.docx({ body });
   const { w, d } = await home(bytes, { ct: DOCX_CT, format: "docx" });
   const last = await readAll(w, d);
   assert.deepEqual([last.ok, last.read, last.more, last.stated], [true, true, undefined, undefined], JSON.stringify(last));
-  const stored = JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading);
+  const stored = readingOf(w, d);
   assert.equal(stored.failure, undefined, "stored whole, not stated");
   assert.equal(stored.too_large, undefined);
   assert.ok(largestStored(w) < MiB);
-  assert.equal(w.one(`SELECT count(*) c FROM capture_text WHERE capture_sha=?`, d).c, 9000, "every cell's paragraph is a unit");
+  assert.equal(present(w.one(`SELECT count(*) c FROM capture_text WHERE capture_sha=?`, d)).c, 9000, "every cell's paragraph is a unit");
   assert.ok(found(w, "r1499c5"), "the last cell is searchable");
   assert.equal((await w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {} })).why, "READING_HELD", "a second call reads nothing more");
   assert.equal(viaOp(w, d).completeness.state, "whole");
 });
 
 test("R97 (G41; fix round 9, K4863): an ods workbook whose cells pass 1 MiB is stored whole with its cells held (`cells: null` for the sheet, `cells_held` naming it), and `cellsOf` answers its rows through `cellsIn`, as the xlsx case (R96 b) is", async () => {
+  /** @type {(t: string) => string} */
   const cell = (t) => `<table:table-cell office:value-type="string"><text:p>${t}</text:p></table:table-cell>`;
   const rows = Array.from({ length: 1500 }, (_, r) => `<table:table-row>${Array.from({ length: 6 }, (_, c) => cell(`r${r}c${c} some words in a cell`)).join("")}</table:table-row>`).join("");
   const NS = 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"';
@@ -154,7 +183,7 @@ test("R97 (G41; fix round 9, K4863): an ods workbook whose cells pass 1 MiB is s
   const { w, d } = await home(bytes, { ct: "application/vnd.oasis.opendocument.spreadsheet", format: "ods" });
   const last = await readAll(w, d);
   assert.deepEqual([last.ok, last.read, last.more, last.stated], [true, true, undefined, undefined], JSON.stringify(last));
-  const stored = JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading);
+  const stored = readingOf(w, d);
   assert.equal(stored.failure, undefined, "stored whole, not stated");
   assert.ok(Array.isArray(stored.cells_held) && stored.cells_held.includes("Budget"), JSON.stringify(stored.cells_held));
   assert.ok(largestStored(w) < MiB);
@@ -168,7 +197,7 @@ test("R97 (G41; fix round 9, G128e): a pptx-shaped reading whose tables' cells p
   const { w, d } = await home(deck, { ct: "application/vnd.openxmlformats-officedocument.presentationml.presentation", format: "pptx" });
   const first = await w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {} });
   assert.deepEqual([first.ok, first.read, first.stated], [true, true, undefined], JSON.stringify(first));
-  assert.equal(JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading).failure, undefined, "a deck's reading is stored as it is");
+  assert.equal(readingOf(w, d).failure, undefined, "a deck's reading is stored as it is");
   /* a pptx-shaped reading whose tables' cells pass 1 MiB (no reader makes one today): the statement, through the writer the promotion and the re-read share */
   const cells = Object.fromEntries(Array.from({ length: 8 }, (_, t) => [`table ${t + 1}`, Array.from({ length: 1000 }, (_, i) => ({ source: { kind: "slide-shape", slide: t + 1, shape: i, cell: `A${i + 1}` }, value: `cell ${t} ${i} with some words`, type: "text", declared: null, cached: null, formula: null }))]));
   const reading = { found: true, entities: [], content_type: "text/plain", text_container: "pptx", text_source: null, basis: "t", at: "2026-10-22T00:00:00Z", cells };
@@ -176,10 +205,10 @@ test("R97 (G41; fix round 9, G128e): a pptx-shaped reading whose tables' cells p
   const d2 = sha("a pptx with tables");
   const out = write(w, d2, { ...reading, entities: [{ kind: "item", key: "7", label: "Item 7" }] }, { textUnits: [{ extent: { kind: "slide-shape", slide: 1, shape: null }, text: "TABLESLIDE words", seq: 0 }] });
   assert.equal(out.stated, undefined, "not stated: an optional part is omitted first");
-  assert.deepEqual(out.omitted.map((o) => [o.key, o.limit]), [["cells", READING_ROW_MAX_BYTES]]);
-  const kept = JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d2).reading);
+  assert.deepEqual(present(out.omitted).map((o) => [o.key, o.limit]), [["cells", READING_ROW_MAX_BYTES]]);
+  const kept = readingOf(w, d2);
   assert.deepEqual([kept.failure, kept.found, kept.entities.length, Object.values(kept.cells).every((v) => v === null)], [undefined, true, 1, true]);
-  assert.match(kept.omitted[0].why, new RegExp(`cells \\(${out.omitted[0].bytes} bytes\\)`), "the omission is stated with its size and the bound");
+  assert.match(kept.omitted[0].why, new RegExp(`cells \\(${present(present(out.omitted)[0]).bytes} bytes\\)`), "the omission is stated with its size and the bound");
   assert.equal(found(w, "TABLESLIDE"), true, "its units stay");
   assert.equal(w.rows(`SELECT 1 FROM reading_refs WHERE capture_sha=?`, d2).length, 1, "and its references");
   assert.ok(largestStored(w) < MiB);
@@ -195,20 +224,20 @@ test("R96 (G41): a reading of 1.5 MiB stored by the code before G41 is read agai
   assert.deepEqual([done.ok, done.read], [true, true], JSON.stringify(done));
   const hist = w.rows(`SELECT seq, length(CAST(reading AS BLOB)) n FROM reading_history WHERE capture_sha=? ORDER BY seq`, d);
   assert.deepEqual(hist.map((h) => h.seq), [1, 2]);
-  assert.equal(hist[0].n, bytesOf(old), "the old reading is kept as it was stored");
-  assert.ok(hist[1].n < MiB && found(w, "ann"));
+  assert.equal(present(hist[0]).n, bytesOf(old), "the old reading is kept as it was stored");
+  assert.ok(present(hist[1]).n < MiB && found(w, "ann"));
 });
 
 test("R96 (G41 control): a reading under 1 MiB is stored exactly as before: row, history, `reading_sha256`, `composed_readings`, `readingOf` (pinned from the code before G41)", async () => {
   const rows = csvRows(20_000);
   const { w, d } = await home(csvText(rows), { ct: "text/csv", format: "csv", fromText: true });
   assert.deepEqual([(await readAll(w, d)).ok, w.rows(`SELECT 1 FROM readings WHERE capture_sha=?`, d).length], [true, 1]);
-  const row = w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading;
+  const row = present(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading;
   const digest = createHash("sha256").update(row).digest("hex");
   const hist = w.rows(`SELECT reading_sha256, reading FROM reading_history WHERE capture_sha=?`, d);
   assert.deepEqual(hist.map((h) => [h.reading_sha256, h.reading === row]), [[digest, true]]);
   assert.deepEqual(w.rows(`SELECT reading_sha256 FROM composed_readings`).map((r) => r.reading_sha256), [digest]);
-  assert.equal(JSON.stringify(w.x.readingOf(d).reading), row, "readingOf answers the stored reading whole");
+  assert.equal(JSON.stringify(present(w.x.readingOf(d)).reading), row, "readingOf answers the stored reading whole");
   assert.deepEqual([row.length, digest], PINNED_SMALL_CSV, "the row's length and digest, taken on the code before G41");
 });
 /* re-taken in fix round 9: the CSV entry's `dialect` gained `assumed` and `disagree` (reading-pipeline R49, G131g; 29 bytes), the reading the pipeline composes */
@@ -220,8 +249,8 @@ test("R96 (G41 control): a second read of the same bytes adds no history row, an
   const before = w.rows(`SELECT seq FROM reading_history WHERE capture_sha=?`, d).length;
   const again = await w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {} });
   assert.deepEqual([again.ok, again.read, again.why], [true, false, "READING_HELD"]);
-  const row = w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading;
-  w.core.transact(() => w.x.writeReading({ bundleId: "INFO-1", captureSha: d, reading: JSON.parse(row), composed: true }));
+  const row = present(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading;
+  w.core.transact(() => w.x.writeReading({ bundleId: "INFO-1", captureSha: d, reading: /** @type {ReadingFields} the module's own stored reading, decoded */ (JSON.parse(row)), composed: true }));
   assert.equal(w.rows(`SELECT seq FROM reading_history WHERE capture_sha=?`, d).length, before, "the same reading is not kept again");
   const x2 = new Extraction(w.s, { record: w.core, membership: w.membership, env: {} });
   assert.deepEqual(x2.readingOf(d), w.x.readingOf(d));
@@ -234,10 +263,10 @@ test("R96 (G41 a): a 1 MB CSV read through `readHeld` until no `more` ends read,
   const { w, d } = await home(csvText(rows), { ct: "text/csv", format: "csv", fromText: true });
   const done = await readAll(w, d);
   assert.deepEqual([done.ok, done.read], [true, true], JSON.stringify(done));
-  assert.equal(done.stated, undefined, `the CSV is read, not stated: ${JSON.stringify(JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading).basis)}`);
+  assert.equal(done.stated, undefined, `the CSV is read, not stated: ${JSON.stringify(readingOf(w, d).basis)}`);
   assert.ok(found(w, "LASTROWMARK"), "the last row is searchable");
   assert.ok(largestStored(w) < MiB, `the largest stored value is ${largestStored(w)} B`);
-  const stored = JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading);
+  const stored = readingOf(w, d);
   assert.deepEqual(stored.cells_held, ["csv"], "its cells are held, to be made for a range");
 });
 
@@ -249,17 +278,18 @@ test("R96 (G41 b): an xlsx of 5,000 rows of 4 cells read through `readHeld` ends
   assert.deepEqual([done.ok, done.read, done.stated], [true, true, undefined], JSON.stringify(done));
   assert.ok(found(w, "LASTROWMARK"));
   assert.ok(largestStored(w) < MiB);
-  assert.deepEqual(JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading).cells_held, ["Budget"]);
+  assert.deepEqual(readingOf(w, d).cells_held, ["Budget"]);
 });
 
 test("R96 (G41 boundary): a workbook whose cells are just under INLINE_CELLS_MAX_BYTES (512 KiB) keeps them in the reading; one just over holds them", async () => {
   assert.equal(typeof pipeline.INLINE_CELLS_MAX_BYTES, "number", "reading-pipeline provides the constant the readers are given");
   assert.equal(pipeline.INLINE_CELLS_MAX_BYTES, 512 * 1024);
+  /** @param {number} n */
   const make = async (n) => {
     const bytes = F.xlsx({ sheets: [{ name: "Budget", data: { rows: Array.from({ length: n }, (_, i) => ({ r: i + 1, cells: [{ r: `A${i + 1}`, t: "inlineStr", is: `v${i}` }] })) } }] });
     const { w, d } = await home(bytes, { ct: XLSX_CT, format: "xlsx" });
     await readAll(w, d);
-    return JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading);
+    return readingOf(w, d);
   };
   /* one-cell rows "v<i>": 3,000 rows list 500,677 characters of cells (95% of the cap), 3,150 rows pass it (measured with the entry) */
   const under = await make(3000);
@@ -276,8 +306,9 @@ test("R98 (G41): `cellsOf` of the 1 MB CSV's last rows equals the generator's ce
   await readAll(w, d);
   const last = rows.length;
   const got = await w.x.cellsOf(d, "csv", { fromRow: last - 2, toRow: last });
+  /** @type {unknown[]} */
   const expected = [];
-  for (let r = last - 2; r <= last; r++) rows[r - 1].forEach((v, c) => expected.push(cellOf("csv", r, c, v)));
+  for (let r = last - 2; r <= last; r++) present(rows[r - 1]).forEach((v, c) => expected.push(cellOf("csv", r, c, v)));
   assert.deepEqual(got.cells, expected);
   assert.deepEqual(got.interpreted, { sheet: "csv", from_row: last - 2, to_row: last });
   assert.equal(got.next_row, null);
@@ -289,8 +320,9 @@ test("R98 (G41): the column box is honoured: `fromCol`/`toCol` answer only those
   await readAll(w, d);
   const last = rows.length;
   const got = await w.x.cellsOf(d, "csv", { fromRow: last - 1, toRow: last, fromCol: 2, toCol: 3 });
+  /** @type {unknown[]} */
   const expected = [];
-  for (let r = last - 1; r <= last; r++) for (const c of [1, 2]) expected.push(cellOf("csv", r, c, rows[r - 1][c]));
+  for (let r = last - 1; r <= last; r++) for (const c of [1, 2]) expected.push(cellOf("csv", r, c, present(rows[r - 1])[c]));
   assert.deepEqual(got.cells, expected);
 });
 
@@ -304,7 +336,7 @@ test("R98 (G41): a range over CELLS_RANGE_MAX cells in its extent answers the fi
   assert.deepEqual([first.next_row, first.interpreted.from_row, first.interpreted.to_row], [5001, 1, 5000]);
   const second = await w.x.cellsOf(d, "csv", { fromRow: first.next_row, toRow: rows.length });
   assert.equal(second.cells.length, CELLS_RANGE_MAX);
-  assert.deepEqual(second.cells[0], cellOf("csv", 5001, 0, rows[5000][0]));
+  assert.deepEqual(second.cells[0], cellOf("csv", 5001, 0, present(rows[5000])[0]));
   assert.equal(second.next_row, 10001);
 });
 
@@ -312,7 +344,7 @@ test("R98 (G41): a small sheet is answered from its reading: the cells of the ro
   const rows = csvRows(400);
   const { w, d } = await home(csvText(rows), { ct: "text/csv", format: "csv", fromText: true });
   await readAll(w, d);
-  const reading = JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading);
+  const reading = readingOf(w, d);
   assert.ok(Array.isArray(reading.cells.csv) && reading.cells_held === undefined, "a small sheet lists its cells");
   const got = await w.x.cellsOf(d, "csv", { fromRow: 2, toRow: 3 });
   assert.deepEqual(got.cells, reading.cells.csv.filter((c) => /^[A-D][23]$/.test(c.source.cell)).sort((a, b) => Number(a.source.cell.slice(1)) - Number(b.source.cell.slice(1)) || a.source.cell.localeCompare(b.source.cell)));
@@ -360,7 +392,7 @@ test("R98 (G41, K4647): rows and columns are 1-based and inclusive at both ends:
   assert.deepEqual(first.cells, [cellOf("csv", 1, 0, "id")], "row 1, column 1 is A1, the header's first cell");
   assert.deepEqual(first.interpreted, { sheet: "csv", from_row: 1, to_row: 1 });
   const last = await w.x.cellsOf(d, "csv", { fromRow: rows.length, toRow: rows.length, fromCol: 4, toCol: 4 });
-  assert.deepEqual(last.cells, [cellOf("csv", rows.length, 3, rows[rows.length - 1][3])], "the last row, column 4 is D");
+  assert.deepEqual(last.cells, [cellOf("csv", rows.length, 3, present(rows[rows.length - 1])[3])], "the last row, column 4 is D");
   const cut = await w.x.cellsOf(d, "csv", { fromRow: 1, toRow: rows.length });
   assert.equal(cut.next_row, cut.interpreted.to_row + 1, "next_row is the first row not returned");
 });

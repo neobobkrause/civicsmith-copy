@@ -5,28 +5,35 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fresh, bundle, bucket, doc, sha, homesOver } from "./fixture.mjs";
+/** @import { FreshStore, HomeRow } from "./fixture.mjs" */
 import { synthPdf } from "./bigpdf.mjs";
 import { wordsIn } from "../../../src/reading-pipeline/index.mjs";
 
+/** @type {(rows: Map<string, HomeRow>) => object} */
 const register = (rows) => homesOver(rows);
 
+/** @param {number} pages @returns {Promise<{w: FreshStore, d: string}>} */
 async function pdfHome(pages) {
   const bytes = synthPdf({ pages, linesPerPage: 4, targetBytes: 0 });
+  /** @type {Map<string, HomeRow>} */
   const rows = new Map(), evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows) });
   bundle(w.s, "INFO-1");
   const d = sha(bytes);
-  rows.set(d, { bundleId: "INFO-1", path: "a.pdf", encoding: "binary", bytes: bytes.length, registered: "t", authored: false });
+  const row = { bundleId: "INFO-1", path: "a.pdf", encoding: "binary", bytes: bytes.length, registered: "t", authored: false };
+  rows.set(d, row);
   await evidence.put(`bio/captures/${d}`, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" });
   w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
   return { w, d };
 }
+/** @type {(w: FreshStore, d: string) => Promise<number>} */
 const toEnd = async (w, d) => {
   let ticks = 0, a;
   do { a = await w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {} }); ticks++; assert.equal(a.ok, true, JSON.stringify(a)); } while (a.more === true && ticks < 20);
   return ticks;
 };
+/** @type {(w: FreshStore, d: string) => number} */
 const wordsHeld = (w, d) => w.rows(`SELECT text FROM capture_text WHERE capture_sha=?`, d).reduce((n, r) => n + wordsIn(r.text), 0);
 
 test("R90 R91 R27 (G71): a PDF read in several pieces states `words_read` as the sum of its pieces' words, beside completeness whole; not the first piece's", { timeout: 120_000 }, async () => {
@@ -61,7 +68,10 @@ test("R90 R91 R27 (G71 control): a 5-page PDF read in one piece states its words
   const got = w.x.readingFor(d, "class:admin");
   assert.equal(got.completeness.state, "whole");
   assert.equal(got.reading.words_read, wordsHeld(w, d));
-  const stored = JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading);
+  const storedRow = w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d);
+  assert.ok(storedRow);
+  /* the module's own stored reading, decoded */
+  const stored = /** @type {{words_read?: unknown}} */ (JSON.parse(storedRow.reading));
   w.s.sql.exec(`DELETE FROM capture_text_state WHERE capture_sha=?`, d);
   assert.equal(w.x.readingFor(d, "class:admin").reading.words_read, stored.words_read, "no piece state: the stored figure, untouched");
 });

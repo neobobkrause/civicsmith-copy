@@ -9,33 +9,54 @@ import { REEXTRACT_CHECKS, TRANSCRIBE_WORDS } from "../../../src/extraction/inde
 import { WORD } from "./words.mjs";
 import { crc32 as zlibCrc } from "node:zlib";
 import { noAccount } from "../ai-accounts/fixtures.mjs";
+/** @import { FreshStore, I2Text, TestEntry } from "./fixture.mjs" */
+/** @import { Transcriber, TextUnit, PageTranscribeCall, ReadingFields } from "../../../src/extraction/index.mjs" */
+/** @import { Refusal, ServedAccount } from "../../../src/ai-accounts/index.mjs" */
 
+/** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
+/** @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v != null); return v; };
+/** What the stand-in's `transcribe` is asked: the pages, and what else the module sends. @typedef {{pages: number[], [member: string]: unknown}} TranscribeAsk */
+
+/** @type {(key: string, f: {[name: string]: string}) => string} */
 const fillWords = (key, f) => Object.entries(f).reduce((t, [k, v]) => t.replace(`{${k}}`, v), WORD(key));
+/** @type {PageTranscribeCall} */
 const member1 = { cls: "member", session: true, caps: ["contribute"], viewer: "class:admin", by: "member:m1" };
 const ONE_MATTER = { id: "t-set", version: 2, matters: [{ id: "m1" }] };
 
 /* The composition root's transcriber (plane R36's shape), deployable, recording every call. */
+/**
+ * @param {{deployable?: boolean, account?: Refusal | ServedAccount | null, limit?: unknown, answer?: (pages: number[], q: TranscribeAsk) => unknown}} [options]
+ * @returns {{t: Transcriber, calls: {transcribe: TranscribeAsk[]}}}
+ */
 function transcriber({ deployable = true, account = null, limit = null,
                        answer = (pages) => ({ ok: true, engine: "claude-test", version: "2026-01", pages: pages.map((p) => ({ page: p, text: `AI text of page ${p}` })) }) } = {}) {
+  /** @type {{transcribe: TranscribeAsk[]}} */
   const calls = { transcribe: [] };
+  /** @type {Transcriber} */
   const t = {
     deployable: () => deployable && ONE_MATTER.matters.length > 0,
     keptAway: () => null,
     transcription: ({ member, project, at }) => ({ member, project, at, act: `transcribe:t43:${at}`,
       accounts: { accountFor: payingAccount({ answer: account }) },
       useCheck: async () => limit,
-      transcribe: async (q) => { calls.transcribe.push(q); return answer(q.pages, q); } }),
+      transcribe: async (/** @type {TranscribeAsk} */ q) => { calls.transcribe.push(q); return answer(q.pages, q); } }),
   };
   return { t, calls };
 }
+/** @type {(text: I2Text, pages: number) => TestEntry} */
 const pdfEntry = (text, pages) => ({ format: "pdf",
-  detect: (b) => (b && new TextDecoder().decode(b.slice(0, 5)) === "%PDF-" ? { format: "pdf", confidence: "certain", signals: [] } : null),
+  detect: (b) => (b && new TextDecoder().decode(b.slice(0, 5)) === "%PDF-" ? { format: "pdf", confidence: "certain", signals: /** @type {string[]} */ ([]) } : null),
   structure: async () => ({ ok: true, text: structuredClone(text), pages, notes: [] }) });
 const SCAN = i2([{ page: 0, text: "Minutes of the meeting" }, { page: 1, text: "", undetermined: [noText(1)] },
                  { page: 2, text: "", undetermined: [noText(2)] }]);
 /* A plain ZIP of one stored member (no OPC map, no ODF mimetype), which the zip entry detects; it has no structure. */
+/** @param {string} name @param {string} data @returns {Uint8Array} */
 function storedZip(name, data) {
-  const u16 = (v) => [v & 255, (v >> 8) & 255], u32 = (v) => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+  /** @type {(v: number) => number[]} */
+  const u16 = (v) => [v & 255, (v >> 8) & 255];
+  /** @type {(v: number) => number[]} */
+  const u32 = (v) => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
   const n = [...Buffer.from(name)], b = [...Buffer.from(data)], crc = zlibCrc(Buffer.from(data));
   const local = [...u32(0x04034b50), ...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(crc), ...u32(b.length), ...u32(b.length),
                  ...u16(n.length), ...u16(0), ...n, ...b];
@@ -44,8 +65,10 @@ function storedZip(name, data) {
   const end = [...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(1), ...u16(1), ...u32(central.length), ...u32(local.length), ...u16(0)];
   return new Uint8Array([...local, ...central, ...end]);
 }
+/** @type {(w: FreshStore) => string} */
 const writes = (w) => JSON.stringify([w.rows(`SELECT * FROM readings`), w.rows(`SELECT * FROM capture_text`), w.rows(`SELECT * FROM reading_history`)]);
 
+/** @param {I2Text} [text] */
 async function heldScan(text = SCAN) {
   const w = fresh();
   bundle(w.s, "B-1");
@@ -154,7 +177,7 @@ test("R73 R71 (T43, N853b): an uploaded JPEG promoted, then a stub transcriber a
     assert.deepEqual(tr.calls.transcribe.map((q) => q.pages), [[0]]);
     assert.deepEqual([out.body.transcription.written, out.body.transcription.pages], [true, [0]]);
     assert.equal(out.body.says, WORD("transcribe.done").replace("{pages}", "1"));
-    const stored = w.x.readingOf(d).reading;
+    const stored = present(present(w.x.readingOf(d)).reading);
     assert.equal(stored.text_container, "jpeg");
     assert.equal(stored.page_count, 1);
     assert.equal(stored.provenance.container, "jpeg");
@@ -162,7 +185,7 @@ test("R73 R71 (T43, N853b): an uploaded JPEG promoted, then a stub transcriber a
     assert.deepEqual([...new Set(stored.text_source.filter((s) => "container" in s).map((s) => s.container))].filter((c) => c !== "jpeg"), [],
                      "the chain's container");
     assert.ok(stored.text_source.some((s) => s.step === "ai_transcription"));
-    assert.equal(w.one(`SELECT text FROM capture_text WHERE capture_sha=?`, d).text, "AI text of page 0");
+    assert.equal(present(w.one(`SELECT text FROM capture_text WHERE capture_sha=?`, d)).text, "AI text of page 0");
   }
 });
 
@@ -183,14 +206,16 @@ test("R73 (T43, N853b): a detected format with no structure (a zip) answers perf
   const s = await heldScan();
   s.w.x.registerTranscriber("plane", transcriber().t);
   const p = await withEntry(pdfEntry(SCAN, 3), () => s.w.x.pageTranscribe({ captureSha: s.d, ...member1 }));
-  const stored = s.w.x.readingOf(s.d).reading;
+  const stored = present(present(s.w.x.readingOf(s.d)).reading);
   assert.deepEqual([p.status, p.body.transcription.written, stored.text_container, stored.provenance.container], [200, true, "pdf", "pdf"]);
 });
 
 test("R27 (T43, N862): readingFor carries unread_pages, the pages holding no glyph after every tier, ascending, and unread_says when any; [] with no says when none; absent with no pages; withheld with the bundle", async () => {
   const w = fresh();
   bundle(w.s, "PROJ-1", { type: "project" });
+  /** @type {(p: number, text: string) => TextUnit} */
   const unit = (p, text) => ({ extent: { kind: "pdf-page", page: p, rect: null }, text, seq: p });
+  /** @type {ReadingFields} */
   const r3 = { entities: [], at: "a", page_count: 3 };
   const S = { some: "1".repeat(64), all: "2".repeat(64), none: "3".repeat(64), nopages: "4".repeat(64) };
   w.x.writeReading({ bundleId: "PROJ-1", captureSha: S.some, reading: r3, textUnits: [unit(1, "words")] });

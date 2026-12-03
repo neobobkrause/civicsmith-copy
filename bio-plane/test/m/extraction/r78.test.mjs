@@ -4,9 +4,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fresh, bundle, hold, bucket } from "./fixture.mjs";
+/** @import { FreshStore } from "./fixture.mjs" */
+/** @import { ReadingFields } from "../../../src/extraction/index.mjs" */
 
+/** @type {ReadingFields} */
 const READING = { basis: "R78 capture", entities: [] };
 
+/**
+ * @param {{profileFormat?: string | null, provenance?: object | null}} [options]
+ * @returns {Promise<FreshStore & {digest: string}>}
+ */
 async function seeded({ profileFormat = "html", provenance = null } = {}) {
   const evidence = bucket();
   const f = fresh({ evidence, provenance });
@@ -18,13 +25,17 @@ async function seeded({ profileFormat = "html", provenance = null } = {}) {
 
 test("R78 R27: a reading written with a capture format answers `format` equal to the format-registry id it holds", async () => {
   const f = await seeded({ profileFormat: "html" });
-  assert.equal(f.one("SELECT capture_format FROM readings WHERE capture_sha=?", f.digest).capture_format, "html");
+  const row = f.one("SELECT capture_format FROM readings WHERE capture_sha=?", f.digest);
+  assert.ok(row);
+  assert.equal(row.capture_format, "html");
   assert.equal(f.x.readingFor(f.digest, "class:admin").format, "html");
 });
 
 test("R78 R27 (control): a reading that holds no capture format answers no `format` key", async () => {
   const f = await seeded({ profileFormat: null });
-  assert.equal(f.one("SELECT capture_format FROM readings WHERE capture_sha=?", f.digest).capture_format, null);
+  const row = f.one("SELECT capture_format FROM readings WHERE capture_sha=?", f.digest);
+  assert.ok(row);
+  assert.equal(row.capture_format, null);
   assert.equal("format" in f.x.readingFor(f.digest, "class:admin"), false);
 });
 

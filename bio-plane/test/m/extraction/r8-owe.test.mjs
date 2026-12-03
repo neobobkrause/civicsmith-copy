@@ -10,29 +10,44 @@ import { join } from "node:path";
 import { fresh, bundle, bucket, hold, member, withEntry, i2, noText, ocrAnswer, doc, homesOver } from "./fixture.mjs";
 // fixtures-contract: store-assembly job-registrar
 import { jobRegistrarStub } from "../../job-registrar-stub.mjs";
+/** @import { HomeRow, I2Text, TestEntry, FixtureEnv } from "./fixture.mjs" */
+/** @import { JobRegistrarStub, JobAnswer } from "../../job-registrar-stub.mjs" */
+/** @import { OweEntry, ReadingFields } from "../../../src/extraction/index.mjs" */
 
+/** @type {(text: I2Text) => TestEntry} */
 const pdf = (text) => ({ format: "pdf", structure: async () => ({ ok: true, text: structuredClone(text), pages: (text.pages || []).length, notes: [] }) });
+/** @type {(rows: Map<string, HomeRow>) => object} */
 const register = (rows) => homesOver(rows);
+/** @type {(n: number) => I2Text} */
 const SCAN = (n) => i2(Array.from({ length: n }, (_, p) => ({ page: p, text: "", undetermined: [noText(p)] })));
+/** @type {(n: number) => I2Text} */
 const TEXTPDF = (n) => i2(Array.from({ length: n }, (_, p) => ({ page: p, text: `words of page ${p}` })));
+/** @param {unknown[]} log the size of each call's page list */
 const perPage = (log) => member((b) => { log.push(b.pages.length); const [first, ...rest] = b.pages; return { ...ocrAnswer([first]), deferred: rest }; });
 
 /* a store whose register names INFO-1 the home of a PDF held whole, with no reading yet */
+/** @param {{env?: FixtureEnv}} [options] */
 async function held({ env = {} } = {}) {
+  /** @type {Map<string, HomeRow>} */
   const rows = new Map(), evidence = bucket();
   const w = fresh({ evidence, env, provenance: register(rows) });
   bundle(w.s, "INFO-1");
   const bytes = new TextEncoder().encode("%PDF-1.7 a scan " + Math.random());
   const d = await hold(evidence, bytes);
-  rows.set(d, { bundleId: "INFO-1", path: "a.pdf", encoding: "binary", bytes: bytes.length, registered: "t", authored: false });
+  const row = { bundleId: "INFO-1", path: "a.pdf", encoding: "binary", bytes: bytes.length, registered: "t", authored: false };
+  rows.set(d, row);
   const document = doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" });
   w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
   return { w, d, document };
 }
 /* the hook way: every call recorded */
-const hooked = (stub) => { const calls = []; return { calls, fn: (e) => { calls.push(structuredClone(e)); return stub.registerJob(e); } }; };
+/** @param {JobRegistrarStub} stub @returns {{calls: OweEntry[], fn: (e: OweEntry) => JobAnswer}} */
+const hooked = (stub) => {
+  /** @type {OweEntry[]} */
+  const calls = []; return { calls, fn: (e) => { calls.push(structuredClone(e)); return stub.registerJob(e); } }; };
 
 test("R102 R103 (G126a, G126b): `read` of a 30-page scan for a member's request makes no OCR call and registers one `ocr` job, `{kind, sha, cursor, pages_left}`, before it answers (the hook way)", async () => {
+  /** @type {unknown[]} */
   const log = [];
   const { w, d, document } = await held({ env: { OCR_WORKER: perPage(log) } });
   const stub = jobRegistrarStub(), h = hooked(stub);
@@ -45,6 +60,7 @@ test("R102 R103 (G126a, G126b): `read` of a 30-page scan for a member's request 
 });
 
 test("R102 (G126a): the ledger's `readHeld` hands `registerJob` in its call: the row is written with the reading and armed after; a second tick that leaves pages re-registers the one row (the call way)", async () => {
+  /** @type {unknown[]} */
   const log = [];
   const { w, d } = await held({ env: { OCR_WORKER: perPage(log) } });
   const stub = jobRegistrarStub();
@@ -85,7 +101,9 @@ test("R102 (G126c's rule for this module): a registrar answering `{ok: false}` i
 test("R102 (G126j): `owe` has no production-unreachable path: neither this module nor reading-pipeline writes an `owe` option (the hook only tests called is retired)", () => {
   const src = new URL("../../../src/", import.meta.url).pathname;
   const scanned = ["extraction", "reading-pipeline"];
+  /** @type {string[]} */
   const hits = [];
+  /** @param {string} dir */
   const walk = (dir) => {
     for (const n of readdirSync(dir)) {
       const p = join(dir, n);
@@ -101,13 +119,16 @@ test("R102 (G126j): `owe` has no production-unreachable path: neither this modul
 test("R105 (a), (c) (G126a, G133a): the start-up repair registers each stored reading that holds `ocr_left` or `tier3_candidate` as an `ocr` job and each ODS stated too large as a `reading` job, counted; a second run changes nothing; a refusing registrar stops it where it was", async () => {
   const { w, d } = await held();
   const scan = "a".repeat(64), candidate = "b".repeat(64), ods = "c".repeat(64), plain = "e".repeat(64);
+  /** @param {string} sha @param {ReadingFields} reading @param {string | null} [profileFormat] */
   const write = (sha, reading, profileFormat = null) => w.x.writeReading({ bundleId: "INFO-1", captureSha: sha, reading, profileFormat, composed: true });
   write(scan, { found: true, entities: [], text_source: null, page_count: 30, tier3_candidate: true, ocr_left: { cursor: 24, pages: 6 } });
   write(candidate, { found: false, entities: [], text_source: null, page_count: 4, tier3_candidate: true },);
   write(ods, { found: false, entities: [], failure: "final", text_container: "ods", too_large: { bytes: 2e6, key: "cells", key_bytes: 1.9e6, limit: 1048576 } }, "ods");
   write(plain, { found: true, entities: [], text_source: null });
   let down = true;
-  const stub = jobRegistrarStub(), calls = [];
+  const stub = jobRegistrarStub();
+  /** @type {OweEntry[]} */
+  const calls = [];
   w.x.registerOwe((e) => { calls.push(e); return down && e.sha === candidate ? { ok: false, reason: "PENDING_NOT_KEPT" } : stub.registerJob(e); });
   const stopped = await w.x.migrateRepairs();
   assert.equal(stopped.done, false, "a refusal stops it");

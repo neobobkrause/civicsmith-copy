@@ -7,18 +7,33 @@ import { wp, wr, wtbl, box, docx, bucket as _b } from "./fixture.mjs";
 import { textUnitsFor, layerChainFor, readingProvenance } from "../../../src/reading-pipeline/index.mjs";
 import { glyphCount } from "../../../src/textchain.mjs";
 import { memberRefusal } from "../../../../ocr-worker/test/fixtures.mjs";
+/** @import { FreshStore, HomeRow, I2Text, TestEntry, FixtureEnv } from "./fixture.mjs" */
+/** @import { ReadingFields, Extraction, ReadHeldCall } from "../../../src/extraction/index.mjs" */
+
+/** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
+/** @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v != null); return v; };
+/** A register row as the test writes it. @typedef {{bundleId: string, path: string, encoding: string, bytes: number, registered: string, authored: boolean}} RegisterRow */
 
 /* the real OCR member declining a page whose pixels it cannot read, a final decline (its published fixture, K5044) */
 const PIXELS_UNREADABLE = await memberRefusal("PIXELS_UNREADABLE");
 
+/** @param {I2Text} text @returns {TestEntry} */
 const pdf = (text) => ({ format: "pdf", structure: async () => ({ ok: true, text: structuredClone(text), pages: (text.pages || []).length, notes: [] }) });
+/** @type {(rows: Map<string, HomeRow>) => object} */
 const register = (rows) => homesOver(rows);
+/** @param {string} bundleId @param {number} [bytes] @returns {RegisterRow} */
 const row = (bundleId, bytes = 20) => ({ bundleId, path: "a.pdf", encoding: "binary", bytes, registered: "t", authored: false });
-const count = (w, table, d) => w.one(`SELECT count(*) c FROM ${table} WHERE capture_sha=?`, d).c;
-const readingOf = (w, d) => JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading);
+/** @type {(w: FreshStore, table: string, d: string) => number} */
+const count = (w, table, d) => present(w.one(`SELECT count(*) c FROM ${table} WHERE capture_sha=?`, d)).c;
+/* the module's own stored reading, decoded */
+/** @type {(w: FreshStore, d: string) => ReadingFields} */
+const readingOf = (w, d) => /** @type {ReadingFields} */ (JSON.parse(present(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading));
 
 /* A store whose register names INFO-1 the home of a PDF whose whole is held and which has no reading yet. */
+/** @param {{env?: FixtureEnv}} [options] */
 async function held({ env = {} } = {}) {
+  /** @type {Map<string, HomeRow>} */
   const rows = new Map(), evidence = bucket();
   const w = fresh({ evidence, env, provenance: register(rows) });
   bundle(w.s, "INFO-1");
@@ -43,7 +58,7 @@ test("R82 R22 seam (needs reading-pipeline R37's `budget` option) (F8): a 400-pa
   assert.equal(u.state, "whole", "every offered unit was written");
   assert.equal(u.units.length, PAGES);
   for (const p of [0, 199, 399])
-    assert.equal(w.one(`SELECT count(*) c FROM capture_text_fts WHERE capture_text_fts MATCH ?`, `pageword${p}x`).c, 1, `page ${p} is findable`);
+    assert.equal(present(w.one(`SELECT count(*) c FROM capture_text_fts WHERE capture_text_fts MATCH ?`, `pageword${p}x`)).c, 1, `page ${p} is findable`);
   assert.equal(w.x.readingFor(d, "class:admin").text_units.length, PAGES);
   const rd = readingOf(w, d);
   assert.equal(rd.words_read, rd.words_total, "the reading says it read every word");
@@ -65,6 +80,7 @@ test("R82 R22 seam (needs reading-pipeline R37's `budget` option) (F8): the re-r
 /* ---- F4: a transient failed reading is replaced ---- */
 
 /* The failed reading `read` made when the store failed once, stored with its mark (reading-pipeline R37 marks it). */
+/** @param {string | null} failure */
 async function failedWith(failure) {
   const f = await held();
   const failed = { content_type: null, reader_version: null, read_from_text: false, found: false, entities: [], facts: {}, at: "2026-09-27T00:00:00Z",
@@ -92,21 +108,22 @@ test("R82 R80 (F4): a failed reading marked transient is replaced by `readHeld` 
 test("R82 R80 R45 (F4 control): a failed reading marked final, one with no mark, and a reading with text are not replaced", async () => {
   for (const failure of ["final", null]) {
     const { w, d } = await failedWith(failure);
-    const stored = w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading;
+    const stored = present(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading;
     const r = await withEntry(pdf(TEXT), () => w.x.readHeld({ sha: d }));
     assert.deepEqual([r.read, r.why], [false, "READING_HELD"], `failure ${failure}`);
-    assert.equal(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading, stored);
+    assert.equal(present(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading, stored);
   }
   const { w, d } = await held();
   w.x.writeReading({ bundleId: "INFO-1", captureSha: d, reading: { found: true, failure: "transient", basis: "x", entities: [] }, composed: true });
-  const stored = w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading;
+  const stored = present(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading;
   assert.equal((await withEntry(pdf(TEXT), () => w.x.readHeld({ sha: d }))).read, false, "a reading that found text is never replaced, whatever it carries");
-  assert.equal(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading, stored);
+  assert.equal(present(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading, stored);
 });
 
 test("R82 R80 R101 (fix round 9, K4896; reading-pipeline R37, G133c): an entry that throws on the file's own bytes is a deterministic failure: the reading is `final` with its reason, not `transient`, so it is not owed and a later call does not replace it", async () => {
   const { w, d } = await failedWith("transient");
   let n = 0;
+  /** @type {TestEntry} */
   const flaky = { format: "pdf", structure: async () => { if (n++ === 0) throw new Error("bad xref in the file"); return { ok: true, text: structuredClone(TEXT), pages: 1, notes: [] }; } };
   const first = await withEntry(flaky, () => w.x.readHeld({ sha: d }));
   assert.equal(first.read, true);
@@ -134,17 +151,22 @@ test("R82 R80 seam (needs reading-pipeline R37): the store fails once during the
 /* ---- F9: the ocr entry continues from its cursor ---- */
 
 /* An OCR member as the real one: one page per call, the rest named in `deferred`. */
+/** @param {number[]} [log] the size of each call's page list */
 const perPage = (log = []) => member((b) => {
   const [first, ...rest] = b.pages;
   log.push(b.pages.length);
   return { ...ocrAnswer([first]), deferred: rest };
 });
+/** @type {(n: number) => I2Text} */
 const SCAN = (n) => i2(Array.from({ length: n }, (_, p) => ({ page: p, text: "", undetermined: [noText(p)] })));
+/** @type {(w: FreshStore, d: string) => unknown} */
 const unread = (w, d) => w.x.readingFor(d, "class:admin").unread_pages.length;
 
 test("R82 R35 R103 (F9; fix round 9, G126b): a 60-page scan read inside a member's request makes no OCR call and owes every page; `readHeld` with kind ocr (the ledger) then reads 24 pages a pass from the pages read until none are left", async () => {
+  /** @type {number[]} */
   const log = [];
   const { w, d } = await held({ env: { OCR_WORKER: perPage(log) } });
+  /** @param {ReadHeldCall} [opts] */
   const run = (opts = {}) => withEntry(pdf(SCAN(60)), () => w.x.readHeld({ sha: d, env: w.env, ...opts }));
   const first = await run();
   assert.deepEqual([first.read, first.owed], [true, true], "nothing OCR'd in the request, every page owed");
@@ -184,11 +206,11 @@ test("R82 R35 (F9): an OCR member that is down leaves the entry owed; one that d
 test("R82 R35 (F9 control): `kind: ocr` on a reading with no page left, or a digest with no home or no whole, writes nothing", async () => {
   const { w, d } = await held({ env: { OCR_WORKER: perPage() } });
   await withEntry(pdf(TEXT), () => w.x.readHeld({ sha: d, env: w.env }));
-  const stored = w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading;
+  const stored = present(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading;
   const hist = count(w, "reading_history", d);
   const r = await withEntry(pdf(TEXT), () => w.x.readHeld({ sha: d, env: w.env, kind: "ocr" }));
   assert.deepEqual([r.ok, r.read, r.owed === true], [true, false, false]);
-  assert.equal(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading, stored);
+  assert.equal(present(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading, stored);
   assert.equal(count(w, "reading_history", d), hist);
   const loose = await hold(w.evidence, "bytes nobody registered");
   assert.deepEqual((await w.x.readHeld({ sha: loose, kind: "ocr" })).why, "NO_HOME");
@@ -262,13 +284,15 @@ test("R82 R66 R68 (F12, R-OLD): a migration that finished before this requiremen
   assert.equal(x.readingFor(d).reading.migrated.n26 !== undefined, true, "the candidate passed by the old cursor is migrated");
   const again = await restartOver(f);
   assert.equal(again.readingFor(d).reading.migrated.n26 !== undefined, true);
-  assert.equal(f.one(`SELECT rescan FROM reading_migrations WHERE migration='n26-docx'`).rescan, 1, "scanned again once, and marked");
+  assert.equal(present(f.one(`SELECT rescan FROM reading_migrations WHERE migration='n26-docx'`)).rescan, 1, "scanned again once, and marked");
 });
 
 /* The object restarting over the same storage (n26.test.mjs's own helper): migrate() takes or keeps each migration's row. */
+/** @param {FreshStore} w @returns {Promise<Extraction>} */
 async function restartOver(w) {
   const { Extraction } = await import("../../../src/extraction/index.mjs");
-  const record = { evidenceStore: () => w.core.evidenceStore(), transact: (fn) => w.core.transact(fn), readFile: () => null };
+  const record = { evidenceStore: () => w.core.evidenceStore(), transact: (/** @type {() => unknown} */ fn) => w.core.transact(fn), readFile: () => null };
+  /** @type {Promise<unknown>[]} */
   const waited = [];
   const x = new Extraction(w.s, { record, membership: w.membership, env: {}, host: { waitUntil: (p) => waited.push(p) } });
   x.migrate();

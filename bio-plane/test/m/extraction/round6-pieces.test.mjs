@@ -7,24 +7,36 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fresh, bundle, bucket, doc, sha, docx, wp, wr, i2, withEntry, homesOver } from "./fixture.mjs";
 import { extractionOps } from "../../../src/extraction/index.mjs";
+/** @import { FreshStore, HomeRow, TestEntry } from "./fixture.mjs" */
+/** @import { Fields } from "../../../src/extraction/index.mjs" */
 
+/** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
+/** @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v != null); return v; };
+
+/** @type {(rows: Map<string, HomeRow>) => object} */
 const register = (rows) => homesOver(rows);
 const LINES = 120000;
+/** @type {(i: number) => string} */
 const lineOf = (i) => `line ${String(i).padStart(6, "0")} ` + "council-minutes ".repeat(5).padEnd(87, ".");
 const longLog = () => Array.from({ length: LINES }, (_, i) => lineOf(i)).concat(["ENDMARKER" + " ".repeat(51)]).join("\n");
 
+/** @param {string} text @param {{project?: string | null}} [options] */
 async function home(text, { project = null } = {}) {
+  /** @type {Map<string, HomeRow>} */
   const rows = new Map(), evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows) });
   bundle(w.s, "INFO-1", { project });
   const bytes = new TextEncoder().encode(text);
   const d = sha(bytes);
-  rows.set(d, { bundleId: "INFO-1", path: "log.txt", encoding: "binary", bytes: bytes.length, registered: "t", authored: false });
+  const row = { bundleId: "INFO-1", path: "log.txt", encoding: "binary", bytes: bytes.length, registered: "t", authored: false };
+  rows.set(d, row);
   await evidence.put(`bio/captures/${d}`, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct: "text/plain", format: "undetermined", fromText: true });
   w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
   return { w, d, bytes };
 }
+/** @type {(w: FreshStore, term: string) => number} */
 const fts = (w, term) => w.rows(`SELECT rowid FROM capture_text_fts WHERE capture_text_fts MATCH ?`, term).length;
 
 test("R90 (G13): the 12,000,060 B text is read to its last line by the ledger's ticks, a piece each: midway a search finds only what is read and the reading says it has more; at the end ENDMARKER is in the index, the state is whole, every word is read and the entry ends", { timeout: 300_000 }, async () => {
@@ -40,11 +52,11 @@ test("R90 (G13): the 12,000,060 B text is read to its last line by the ledger's 
   } while (answer.more === true && ticks < 100);
   assert.ok(ticks > 6 && ticks < 100, `read in ${ticks} ticks`);
   assert.equal(answer.read, true, "the last tick reads the last piece");
-  assert.equal(midway.reading.more, true, "midway the reading says it has more");
-  assert.ok(midway.reading.read_through > 0 && midway.reading.read_through < midway.reading.total, "and how far");
-  assert.equal(midway.end, 0, "midway a search finds only what is read: the last line is not found");
-  assert.ok(midway.some > 0);
-  assert.equal(midway.state, "partial", "never stated whole while more follows");
+  assert.equal(present(midway).reading.more, true, "midway the reading says it has more");
+  assert.ok(present(midway).reading.read_through > 0 && present(midway).reading.read_through < present(midway).reading.total, "and how far");
+  assert.equal(present(midway).end, 0, "midway a search finds only what is read: the last line is not found");
+  assert.ok(present(midway).some > 0);
+  assert.equal(present(midway).state, "partial", "never stated whole while more follows");
   const got = w.x.readingFor(d, "class:admin");
   assert.deepEqual([got.more, got.read_through, got.total], [false, 12000060, 12000060]);
   assert.equal(got.reading.words_read, got.reading.words_total, "every word is read");
@@ -52,9 +64,9 @@ test("R90 (G13): the 12,000,060 B text is read to its last line by the ledger's 
   const st = w.x.unitsOf(d);
   assert.deepEqual([st.state, st.counts.offered, st.counts.written, st.counts.over_bound], ["whole", LINES + 1, LINES + 1, 0]);
   const last = w.one(`SELECT seq, text FROM capture_text WHERE capture_sha=? ORDER BY seq DESC LIMIT 1`, d);
-  assert.deepEqual([last.seq, last.text], [LINES, "ENDMARKER"]);
+  assert.deepEqual([present(last).seq, present(last).text], [LINES, "ENDMARKER"]);
   assert.ok(w.one(`SELECT ref FROM capture_text WHERE capture_sha=? AND seq=?`, d, LINES - 5), "a passage near the end is in the index with its address");
-  assert.equal(w.one(`SELECT count(*) c FROM reading_history WHERE capture_sha=?`, d).c, 1, "the pieces change no reading");
+  assert.equal(present(w.one(`SELECT count(*) c FROM reading_history WHERE capture_sha=?`, d)).c, 1, "the pieces change no reading");
   const again = await w.x.readHeld({ sha: d, kind: "reading" });
   assert.deepEqual([again.read, again.why], [false, "READING_HELD"], "a finished text is held as any reading is");
 });
@@ -78,24 +90,32 @@ test("R90 (control): a viewer who may not see the text's bundle gets no tick of 
 });
 
 /* G14: every format is continued, not only text. */
+/** @param {Uint8Array} bytes @param {{ct: string, format: string, fromText?: boolean}} options */
 async function homeOf(bytes, { ct, format, fromText = false }) {
+  /** @type {Map<string, HomeRow>} */
   const rows = new Map(), evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows) });
   bundle(w.s, "INFO-1");
   const d = sha(bytes);
-  rows.set(d, { bundleId: "INFO-1", path: "a.bin", encoding: "binary", bytes: bytes.length, registered: "t", authored: false });
+  const row = { bundleId: "INFO-1", path: "a.bin", encoding: "binary", bytes: bytes.length, registered: "t", authored: false };
+  rows.set(d, row);
   await evidence.put(`bio/captures/${d}`, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct, format, fromText });
   w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
   return { w, d };
 }
+/** @param {FreshStore} w @param {string} d @param {(f: () => Promise<Fields>) => Promise<Fields>} [run] */
 const toEnd = async (w, d, run = (f) => f()) => {
   let ticks = 0, a;
   do { a = await run(() => w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {} })); ticks++; } while (a.more === true && ticks < 60);
   return ticks;
 };
+/** @param {FreshStore} w @param {string} d */
 const paged = (w, d) => {
-  const out = []; let after = null, guard = 0;
+  const out = [];
+  /** @type {unknown} */
+  let after = null;
+  let guard = 0;
   do {
     const q = new URLSearchParams({ sha256: d, store: "bio", viewer: "class:admin", ...(after === null ? {} : { after: String(after) }) });
     const page = extractionOps(w.x, new URL(`http://x/reading?${q}`), null, {}).reading();
@@ -126,7 +146,8 @@ test("R91 R90 (G14): a 300-page dense PDF (9 KB a page) is read to its last page
   const pages = Array.from({ length: 300 }, (_, page) => ({ page, text: `${page} ${line}${page === 299 ? " ENDMARKER" : ""}` }));
   const bytes = new TextEncoder().encode("%PDF-1.7 a dense packet " + Math.random());
   const { w, d } = await homeOf(bytes, { ct: "application/pdf", format: "pdf" });
-  const entry = { format: "pdf", detect: (b) => (b && String.fromCharCode(...b.subarray(0, 5)) === "%PDF-" ? { format: "pdf", confidence: "certain", signals: [] } : null),
+  /** @type {TestEntry} */
+  const entry = { format: "pdf", detect: (b) => (b && String.fromCharCode(...b.subarray(0, 5)) === "%PDF-" ? { format: "pdf", confidence: "certain", signals: /** @type {string[]} */ ([]) } : null),
     structure: async () => ({ ok: true, text: structuredClone(i2(pages)), pages: 300, notes: [] }) };
   const ticks = await toEnd(w, d, (f) => withEntry(entry, f));
   assert.ok(ticks >= 2, `${ticks} ticks`);

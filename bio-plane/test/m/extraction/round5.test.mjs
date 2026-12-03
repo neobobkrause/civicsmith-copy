@@ -8,21 +8,39 @@ import { localize } from "../../../src/setup-words/index.mjs";
 import { fresh, bundle, bucket, withEntry, i2, doc, sha, homesOver } from "./fixture.mjs";
 import { CAPTURE_TEXT_CAPTURE_BOUND, extractionOps } from "../../../src/extraction/index.mjs";
 import { WHOLE_READ_MAX } from "../../../src/reading-pipeline/index.mjs";
+/** @import { FreshStore, HomeRow, HeldPart, I2Text, TestEntry, CaptureDoc } from "./fixture.mjs" */
+/** @import { ReadingFields } from "../../../src/extraction/index.mjs" */
+
+/** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
+/** @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v != null); return v; };
+/** A register row as the test writes it. @typedef {{bundleId: string, path: string, encoding: string, bytes: number, registered: string, authored: boolean}} RegisterRow */
 
 const MIB = 1024 * 1024;
+/** @type {(rows: Map<string, HomeRow>) => object} */
 const register = (rows) => homesOver(rows);
+/** @param {string} bundleId @param {number} [bytes] @returns {RegisterRow} */
 const row = (bundleId, bytes = 20) => ({ bundleId, path: "a.pdf", encoding: "binary", bytes, registered: "t", authored: false });
-const count = (w, table, d) => w.one(`SELECT count(*) c FROM ${table} WHERE capture_sha=?`, d).c;
-const readingOf = (w, d) => JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading);
+/** @type {(w: FreshStore, table: string, d: string) => unknown} */
+const count = (w, table, d) => present(w.one(`SELECT count(*) c FROM ${table} WHERE capture_sha=?`, d)).c;
+/* the module's own stored reading, decoded */
+/** @type {(w: FreshStore, d: string) => ReadingFields} */
+const readingOf = (w, d) => /** @type {ReadingFields} */ (JSON.parse(present(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading));
+/** @type {(text: I2Text) => TestEntry} */
 const pdfEntry = (text) => ({ format: "pdf",
-  detect: (b) => (b && b.length >= 5 && String.fromCharCode(...b.subarray(0, 5)) === "%PDF-" ? { format: "pdf", confidence: "certain", signals: [] } : null),
+  detect: (b) => (b && b.length >= 5 && String.fromCharCode(...b.subarray(0, 5)) === "%PDF-" ? { format: "pdf", confidence: "certain", signals: /** @type {string[]} */ ([]) } : null),
   structure: async () => ({ ok: true, text: structuredClone(text), pages: (text.pages || []).length, notes: [] }) });
+/** @type {(total: number, n: number) => HeldPart[]} */
 const partsOf = (total, n) => Array.from({ length: n }, (_, i) =>
   ({ sha256: sha(`part ${i} ${total}`), bytes: i < n - 1 ? Math.floor(total / n) : total - Math.floor(total / n) * (n - 1) }));
 
 /* A store whose register names INFO-1 the home of a capture stored in `parts`, with the document the promotion kept and no reading yet
    (the walker's state: nothing reads a capture whose whole never became one). `whole` holds the bytes under the digest. */
+/**
+ * @param {{total: number, n?: number, whole?: boolean, fmt?: string, registerHome?: boolean, bundleOpts?: {type?: string, project?: string | null}}} [options]
+ */
 async function homeOfParts({ total, n = 5, whole = false, fmt = "undetermined", registerHome = true, bundleOpts = {} } = {}) {
+  /** @type {Map<string, HomeRow>} */
   const rows = new Map(), evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows) });
   bundle(w.s, "INFO-1", bundleOpts);
@@ -32,13 +50,14 @@ async function homeOfParts({ total, n = 5, whole = false, fmt = "undetermined", 
   const parts = partsOf(total, n);
   const document = doc({ digest: d, bytes: total, ct: "application/pdf", format: fmt, parts });
   const files = [{ path: "data/provenance.json", text: JSON.stringify({ documents: [document] }) }];
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: files[0].text } : null);
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: present(files[0]).text } : null);
   if (whole) await evidence.put(`bio/captures/${d}`, bytes);
   return { w, rows, evidence, bytes, d, document, files };
 }
+/** @param {FreshStore} w @param {CaptureDoc} document @param {unknown} reading @param {unknown[] | null} [units] */
 const promote = (w, document, reading, units) => {
   const files = [{ path: "data/provenance.json", text: JSON.stringify({ documents: [{ ...document, reading, text_units: units || null }] }) }];
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: files[0].text } : null);
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: present(files[0]).text } : null);
   w.x.projectPromotion({ bundleId: "INFO-1", author: "member:m1", files });
 };
 
@@ -93,6 +112,7 @@ test("R84 (control): a viewer who may not see the over-ceiling capture's home ge
 });
 
 test("R83 (E2): `readHeld` offers the index only what it keeps: a text past the index's 2 MiB leaves words_read below words_total and the index within its bound", async () => {
+  /** @type {Map<string, HomeRow>} */
   const rows = new Map(), evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows) });
   bundle(w.s, "INFO-1");
@@ -109,9 +129,9 @@ test("R83 (E2): `readHeld` offers the index only what it keeps: a text past the 
   assert.deepEqual([r.ok, r.read, r.more], [true, true, true]);
   const first = readingOf(w, d);
   assert.ok(first.words_total > first.words_read, `read ${first.words_read} of ${first.words_total}`);
-  const bytesIndexed = w.one(`SELECT sum(length(CAST(text AS BLOB))) n, count(*) c FROM capture_text WHERE capture_sha=?`, d);
+  const bytesIndexed = present(w.one(`SELECT sum(length(CAST(text AS BLOB))) n, count(*) c FROM capture_text WHERE capture_sha=?`, d));
   assert.ok(bytesIndexed.n <= CAPTURE_TEXT_CAPTURE_BOUND, `${bytesIndexed.n} bytes indexed`);
-  assert.equal(w.one(`SELECT state FROM capture_text_state WHERE capture_sha=?`, d).state, "partial");
+  assert.equal(present(w.one(`SELECT state FROM capture_text_state WHERE capture_sha=?`, d)).state, "partial");
   let more = true, ticks = 1;
   while (more && ticks < 20) { const t = await withEntry(pdfEntry(i2(pages)), () => w.x.readHeld({ sha: d, kind: "reading" })); more = t.more === true; ticks++; }
   const state = w.one(`SELECT state, offered, written, over_bound FROM capture_text_state WHERE capture_sha=?`, d);
@@ -120,6 +140,7 @@ test("R83 (E2): `readHeld` offers the index only what it keeps: a text past the 
 });
 
 test("R83 (control): a text within the index's bound is offered whole: words_read equals words_total", async () => {
+  /** @type {Map<string, HomeRow>} */
   const rows = new Map(), evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows) });
   bundle(w.s, "INFO-1");
@@ -164,12 +185,12 @@ test("R85 (E1): a final 'not read as text (multipart)' reading is replaced once 
 
 test("R85 (control): bytes that detect no format leave the final reading as it is, however often it is pressed", async () => {
   const { w, d } = await multipartNotRead();
-  const stored = w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading;
+  const stored = present(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading;
   for (let i = 0; i < 2; i++) {
     const r = await withEntry({ format: "pdf", detect: () => null, structure: null }, () => w.x.readHeld({ sha: d }));
     assert.deepEqual([r.ok, r.read, r.why], [true, false, "READING_HELD"]);
   }
-  assert.equal(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading, stored);
+  assert.equal(present(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading, stored);
   assert.equal(count(w, "reading_history", d), 1);
 });
 
@@ -178,15 +199,17 @@ test("R85 (control): a final reading that says it was over the ceiling is not th
   const out = await made.w.x.read(made.document, { storeName: "bio" });
   assert.equal(out.reading.failure, "final");
   promote(made.w, made.document, out.reading);
-  const stored = made.w.one(`SELECT reading FROM readings WHERE capture_sha=?`, made.d).reading;
+  const stored = present(made.w.one(`SELECT reading FROM readings WHERE capture_sha=?`, made.d)).reading;
   const r = await withEntry(pdfEntry(i2([{ page: 0, text: "alpha" }])), () => made.w.x.readHeld({ sha: made.d }));
   assert.deepEqual([r.read, r.why], [false, "READING_HELD"]);
-  assert.equal(made.w.one(`SELECT reading FROM readings WHERE capture_sha=?`, made.d).reading, stored);
+  assert.equal(present(made.w.one(`SELECT reading FROM readings WHERE capture_sha=?`, made.d)).reading, stored);
 });
 
 /* ---- R86 (B18): `defer=1`, the door's way to leave a read it cannot fit to the ledger ---- */
 
+/** @param {{type?: string, project?: string | null}} [bundleOpts] */
 async function unreadHome(bundleOpts = {}) {
+  /** @type {Map<string, HomeRow>} */
   const rows = new Map(), evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows) });
   bundle(w.s, "INFO-80", bundleOpts);
@@ -198,6 +221,7 @@ async function unreadHome(bundleOpts = {}) {
   w.core.readFile = (b, p) => (b === "INFO-80" && p === "data/provenance.json" ? { text: stored } : null);
   return { w, d };
 }
+/** @param {FreshStore} w @param {string} d @param {string} viewer @param {boolean} defer */
 const viaDoor = (w, d, viewer, defer) => {
   const q = new URLSearchParams({ sha: d, store: "bio", viewer, ...(defer ? { defer: "1" } : {}) });
   return extractionOps(w.x, new URL(`http://x/readheld?${q}`), { sha: d }, {}).readheld();

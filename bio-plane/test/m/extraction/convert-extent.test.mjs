@@ -11,25 +11,39 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deflateRawSync } from "node:zlib";
 import { fresh, bundle, hold, doc, sha } from "./fixture.mjs";
+/** @import { FreshStore, DocArgs } from "./fixture.mjs" */
+
+/** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
+/** @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v != null); return v; };
+/**
+ * A zip member: its name and bytes (a text is written as UTF-8); `store` writes it uncompressed, `declare` the size the central directory states.
+ * @typedef {{name: string, data: string | Buffer, store?: boolean, declare?: number | undefined}} ZipMember
+ */
 
 /* ---- independent crc32 and zip assembler (the old suites' own; nothing here imports the container reader) ---- */
+/** @param {Buffer} buf @returns {number} */
 function crc32(buf) {
   let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) { c ^= buf[i]; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; }
+  for (let i = 0; i < buf.length; i++) { c ^= buf[i] ?? 0; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; }
   return (c ^ 0xffffffff) >>> 0;
 }
+/** @type {(n: number) => Buffer} */
 const u16 = (n) => Buffer.from([n & 0xff, (n >> 8) & 0xff]);
+/** @type {(n: number) => Buffer} */
 const u32 = (n) => Buffer.from([n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff]);
 /* `store` writes a member uncompressed (ODF's mimetype); `declare` lies in the central directory only about the
    uncompressed size, so a small fixture reaches an entry's over-the-bound branch (capture-container-extent's device). */
+/** @param {ZipMember[]} files @returns {Uint8Array} */
 function zip(files) {
+  /** @type {Buffer[]} */
   const locals = [], centrals = [];
   let offset = 0;
   for (const f of files) {
     const name = Buffer.from(f.name, "utf-8");
     const data = Buffer.isBuffer(f.data) ? f.data : Buffer.from(f.data, "utf-8");
     const comp = f.store ? data : deflateRawSync(data), method = f.store ? 0 : 8, crc = crc32(data);
-    const declared = Number.isInteger(f.declare) ? f.declare : data.length;
+    const declared = typeof f.declare === "number" && Number.isInteger(f.declare) ? f.declare : data.length;
     const local = Buffer.concat([u32(0x04034b50), u16(20), u16(0x0800), u16(method), u16(0), u16(0x21),
       u32(crc), u32(comp.length), u32(data.length), u16(name.length), u16(0), name, comp]);
     centrals.push(Buffer.concat([u32(0x02014b50), u16(20), u16(20), u16(0x0800), u16(method), u16(0), u16(0x21),
@@ -40,15 +54,20 @@ function zip(files) {
   return new Uint8Array(Buffer.concat([...locals, cd,
     u32(0x06054b50), u16(0), u16(0), u16(files.length), u16(files.length), u32(cd.length), u32(offset), u16(0)]));
 }
+/** @type {(over: string) => string} */
 const TYPES = (over) => `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${over}</Types>`;
+/** @type {(inner?: string) => string} */
 const RELS = (inner = "") => `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${inner}</Relationships>`;
+/** @type {(id: string, type: string, target: string) => string} */
 const REL = (id, type, target) => `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="${target}"/>`;
 
 /* ---- workbooks (xlsx) ---- */
 const XLSX_CT = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+/** @type {(rows: string[][]) => string} */
 const sheetXml = (rows) => `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>`
   + rows.map((cells, i) => `<row r="${i + 1}">` + cells.map((v, j) => `<c r="${String.fromCharCode(65 + j)}${i + 1}" t="inlineStr"><is><t>${v}</t></is></c>`).join("") + `</row>`).join("")
   + `</sheetData></worksheet>`;
+/** @type {(sheets: [string, string[][]][]) => Uint8Array} */
 const workbook = (sheets) => zip([
   { name: "[Content_Types].xml", data: TYPES(`<Override PartName="/xl/workbook.xml" ContentType="${XLSX_CT}.main+xml"/>`) },
   { name: "_rels/.rels", data: RELS(REL("rId1", "officeDocument", "xl/workbook.xml")) },
@@ -58,6 +77,7 @@ const workbook = (sheets) => zip([
   ...sheets.map(([, rows], i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: sheetXml(rows) })),
 ]);
 /* capture-container-extent's workbook: three named sheets of known used ranges */
+/** @type {[string, string[][]][]} */
 const SHEETS = [["Summary", [["Department", "FY26 Adopted"], ["Police", "2200000"], ["Fire", "2000000"]]],
                 ["Detail", [["Fund 1010", "General Purpose Fund"]]], ["Reconciliation", [["Reconciliation notes"]]]];
 const XLSX = workbook(SHEETS);
@@ -65,7 +85,9 @@ const XLSX = workbook(SHEETS);
 /* ---- word-processing documents (docx) ---- */
 const DOCX_CT = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+/** @type {(s: string) => string} */
 const wp = (s) => `<w:p><w:r><w:t>${s}</w:t></w:r></w:p>`;
+/** @type {(body: string, media?: ZipMember[]) => Uint8Array} */
 const document = (body, media = []) => zip([
   { name: "[Content_Types].xml", data: TYPES(`<Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="${DOCX_CT}.main+xml"/>`) },
   { name: "_rels/.rels", data: RELS(REL("rId1", "officeDocument", "word/document.xml")) },
@@ -81,6 +103,7 @@ const DOCX = document(PARAS.map(wp).join(""));
 /* fw19-extent-arms' document: two top-level tables, one nested in the first (ordinal 0, 1 nested, 2), one image
    member and a non-image media member beside it */
 const PNG = Buffer.from("\x89PNG\r\n\x1a\nFW-19 fixture: the budget map of Council District 3", "latin1");
+/** @type {(inner: string) => string} */
 const tc = (inner) => `<w:tc>${inner}</w:tc>`;
 const NESTED = `<w:tbl><w:tblGrid><w:gridCol/></w:tblGrid><w:tr>${tc(wp("nested"))}</w:tr></w:tbl>`;
 const TABLE0 = `<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid>`
@@ -94,11 +117,13 @@ const TABLED = document(wp("AGENDA REPORT") + TABLE0 + wp("Between the tables.")
 /* ---- decks (pptx) ---- */
 const PPTX_CT = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 const NS = 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+/** @type {(title: string, n: number | null | undefined) => string} */
 const slideXml = (title, n) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<p:sld ${NS}><p:cSld><p:spTree>`
   + `<p:sp><p:txBody><a:p><a:r><a:t>${title}</a:t></a:r></a:p></p:txBody></p:sp>`
-  + Array.from({ length: n - 1 }, (_, k) => `<p:sp><p:txBody><a:p><a:r><a:t>Line ${k + 1}.</a:t></a:r></a:p></p:txBody></p:sp>`).join("")
+  + Array.from({ length: Number(n) - 1 }, (_, k) => `<p:sp><p:txBody><a:p><a:r><a:t>Line ${k + 1}.</a:t></a:r></a:p></p:txBody></p:sp>`).join("")
   + `</p:spTree></p:cSld></p:sld>`;
 /* `shapes[i]` shapes on slide i+1; the part for slide `missing` is left out of the zip (declared everywhere else) */
+/** @type {(titles: string[], shapes: (number | null)[], options?: {missing?: number, declare?: {[slide: number]: number}}) => Uint8Array} */
 const deck = (titles, shapes, { missing = 0, declare = {} } = {}) => zip([
   { name: "[Content_Types].xml", data: TYPES(`<Override PartName="/ppt/presentation.xml" ContentType="${PPTX_CT}.main+xml"/>`
       + titles.map((_, i) => `<Override PartName="/ppt/slides/slide${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`).join("")) },
@@ -116,7 +141,9 @@ const PPTX_GAPPED = deck(["MIDCYCLE OVERVIEW", "THE SLIDE THIS CAPTURE CANNOT RE
 /* ---- OpenDocument (ods) ---- */
 const ODF_NS = ['xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"', 'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"',
   'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"', 'xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"'].join(" ");
+/** @type {(ct: string) => string} */
 const manifest = (ct) => `<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:version="1.2" manifest:media-type="${ct}"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>`;
+/** @type {(ct: string, body: string, extra?: ZipMember[]) => Uint8Array} */
 const odf = (ct, body, extra = []) => zip([
   { name: "mimetype", data: ct, store: true },
   { name: "META-INF/manifest.xml", data: manifest(ct) },
@@ -125,12 +152,14 @@ const odf = (ct, body, extra = []) => zip([
   ...extra,
 ]);
 const ODS_CT = "application/vnd.oasis.opendocument.spreadsheet";
+/** @type {(v: string) => string} */
 const odsCell = (v) => `<table:table-cell office:value-type="string"><text:p>${v}</text:p></table:table-cell>`;
 /* capture-container-extent's .ods: one sheet, used range two rows of two cells */
 const ODS = odf(ODS_CT, `<office:spreadsheet><table:table table:name="Appropriations"><table:table-row>${odsCell("Department")}${odsCell("FY26 Adopted")}</table:table-row>`
   + `<table:table-row>${odsCell("Police")}${odsCell("2200000")}</table:table-row></table:table></office:spreadsheet>`);
 
 /* Holds the bytes and reads them through the registered entry for `format`, as capture's acquire answer names it. */
+/** @param {FreshStore} w @param {Uint8Array} bytes @param {string} format @param {string} ct @param {DocArgs} [extra] */
 async function readAs(w, bytes, format, ct, extra = {}) {
   const d = await hold(w.evidence, bytes);
   const out = await w.x.read(doc({ digest: d, bytes: bytes.length, ct, format, headers: [["content-type", ct]], ...extra }));
@@ -141,8 +170,10 @@ test("R19 R20 R27 R30 (capture-container-extent §2, fw19-extent-arms §1): a re
   const w = fresh();
   bundle(w.s, "B-1");
   const read = [];
-  for (const [bytes, format, ct] of [[XLSX, "xlsx", XLSX_CT], [DOCX, "docx", DOCX_CT], [PPTX, "pptx", PPTX_CT],
-                                     [TABLED, "docx", DOCX_CT], [PPTX_GAPPED, "pptx", PPTX_CT], [ODS, "ods", ODS_CT]]) {
+  /** @type {[Uint8Array, string, string][]} */
+  const cases = [[XLSX, "xlsx", XLSX_CT], [DOCX, "docx", DOCX_CT], [PPTX, "pptx", PPTX_CT],
+                 [TABLED, "docx", DOCX_CT], [PPTX_GAPPED, "pptx", PPTX_CT], [ODS, "ods", ODS_CT]];
+  for (const [bytes, format, ct] of cases) {
     const r = await readAs(w, bytes, format, ct);
     read.push({ ...r, format });
   }
@@ -150,7 +181,7 @@ test("R19 R20 R27 R30 (capture-container-extent §2, fw19-extent-arms §1): a re
     profile: { format: { format: r.format } }, text_units: r.text_units })) };
   w.prom.steps[0].project({ bundleId: "B-1", author: "member:m1", files: [{ path: "data/provenance.json", text: JSON.stringify(provenance) }] });
   for (const r of read) {
-    const of = w.x.readingOf(r.digest);
+    const of = present(w.x.readingOf(r.digest));
     assert.deepEqual(of.containerExtent, r.reading.container_extent, r.format);
     assert.equal(of.captureFormat, r.format);
     assert.equal(of.pageCount, null);
@@ -159,12 +190,12 @@ test("R19 R20 R27 R30 (capture-container-extent §2, fw19-extent-arms §1): a re
     assert.deepEqual(f.reading.container_extent, r.reading.container_extent);
   }
   /* the persisted figures are the fixtures' own */
-  assert.deepEqual(w.x.readingOf(read[0].digest).containerExtent.sheets.map((s) => s.name), SHEETS.map(([n]) => n));
-  assert.equal(w.x.readingOf(read[1].digest).containerExtent.paragraphs, PARAS.length);
-  assert.equal(w.x.readingOf(read[2].digest).containerExtent.slides.length, 3);
-  assert.deepEqual(w.x.readingOf(read[3].digest).containerExtent.tables, DOCX_TABLES);
-  assert.deepEqual(w.x.readingOf(read[4].digest).containerExtent.slides, [{ shapes: 2 }, { shapes: null }, { shapes: 4 }]);
-  assert.equal(w.x.readingOf(read[5].digest).containerExtent.sheets[0].rows, null);
+  assert.deepEqual(present(w.x.readingOf(present(read[0]).digest)).containerExtent.sheets.map((s) => s.name), SHEETS.map(([n]) => n));
+  assert.equal(present(w.x.readingOf(present(read[1]).digest)).containerExtent.paragraphs, PARAS.length);
+  assert.equal(present(w.x.readingOf(present(read[2]).digest)).containerExtent.slides.length, 3);
+  assert.deepEqual(present(w.x.readingOf(present(read[3]).digest)).containerExtent.tables, DOCX_TABLES);
+  assert.deepEqual(present(w.x.readingOf(present(read[4]).digest)).containerExtent.slides, [{ shapes: 2 }, { shapes: null }, { shapes: 4 }]);
+  assert.equal(present(w.x.readingOf(present(read[5]).digest)).containerExtent.sheets[0].rows, null);
 });
 
 test("R30 R45 (capture-container-extent §5): a capture whose reading never recorded a container extent reads it absent, never null or empty", async () => {

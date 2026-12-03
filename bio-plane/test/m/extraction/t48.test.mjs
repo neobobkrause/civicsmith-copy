@@ -9,7 +9,23 @@ import assert from "node:assert/strict";
 import { fresh, bundle, hold, withEntry, i2, noText, pageUnits, payingAccount } from "./fixture.mjs";
 import { WORD } from "./words.mjs";
 import { accountForResult, noAccount, keptAwayGroup, keptAwayProject, keptAwayUnreadable } from "../ai-accounts/fixtures.mjs";
+/** @import { FreshStore, AccountQuestion, I2Text, TestEntry } from "./fixture.mjs" */
+/** @import { Transcriber, PageTranscribeCall } from "../../../src/extraction/index.mjs" */
+/** @import { Refusal, ServedAccount } from "../../../src/ai-accounts/index.mjs" */
 
+/** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
+/** @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v != null); return v; };
+/** The account services a transcriber hands, by name. @typedef {{accounts?: Refusal | ServedAccount, credentials?: Refusal | ServedAccount}} Services */
+/** What the stand-in's `transcribe` is asked: the pages, and what else the module sends. @typedef {{pages: number[], [member: string]: unknown}} TranscribeAsk */
+/**
+ * What the stand-in recorded, by service.
+ * @typedef {{accounts: (AccountQuestion | null | undefined)[], credentials: (AccountQuestion | null | undefined)[], transcribe: TranscribeAsk[], keptAway: unknown[]}} TranscriberCalls
+ */
+/** @param {string} name @returns {name is "accounts" | "credentials"} */
+const isService = (name) => name === "accounts" || name === "credentials";
+
+/** @type {PageTranscribeCall} */
 const member1 = { cls: "member", session: true, caps: ["contribute"], viewer: "class:admin", by: "member:m1" };
 /* ai-accounts' real answers (its published fixtures, K5044): a member with no account, and one whose own key is served */
 const NO_ACCOUNT = await noAccount();
@@ -17,32 +33,43 @@ const ACCOUNT = await accountForResult({ key: "k" });
 
 /* The composition root's transcriber (plane R36's shape), deployable, handing each account service named in `services`
    (`accounts`, `credentials` or both), each recording what it was asked. */
+/**
+ * @param {Services} services
+ * @param {{away?: unknown}} [options]
+ * @returns {{t: Transcriber, calls: TranscriberCalls}}
+ */
 function transcriber(services, { away = null } = {}) {
+  /** @type {TranscriberCalls} */
   const calls = { accounts: [], credentials: [], transcribe: [], keptAway: [] };
-  const service = (name) => ({ accountFor: payingAccount({ record: calls[name], answer: services[name] }) });
+  /** @param {"accounts" | "credentials"} name */
+  const service = (name) => ({ accountFor: payingAccount({ record: calls[name], answer: services[name] ?? null }) });
+  /** @type {Transcriber} */
   const t = {
     deployable: () => true,
     keptAway: (q) => { calls.keptAway.push(q); return away; },
     transcription: ({ member, project, at }) => ({ member, project, at, act: `transcribe:t48:${at}`,
-      ...Object.fromEntries(Object.keys(services).map((name) => [name, service(name)])),
+      ...Object.fromEntries(Object.keys(services).filter(isService).map(/** @returns {[string, {accountFor: (q: AccountQuestion | null | undefined) => Promise<Refusal | ServedAccount>}]} */ (name) => [name, service(name)])),
       useCheck: async () => null,
       /* store-assembly's real answer (R106): agent-worker's, with the pages asked, those sent and those owed; `unread` only when a page was refused (none is here) */
       // fixtures-contract: store-assembly transcribe-answer
-      transcribe: async (q) => { calls.transcribe.push(q);
+      transcribe: async (/** @type {TranscribeAsk} */ q) => { calls.transcribe.push(q);
         return { ok: true, engine: "claude-test", version: "2026-01", pages: q.pages.map((p) => ({ page: p, text: `AI text of page ${p}` })),
                  asked: q.pages, sent: q.pages, owed: [] }; } }),
   };
   return { t, calls };
 }
+/** @type {(text: I2Text) => TestEntry} */
 const pdf = (text) => ({ format: "pdf",
-  detect: (b) => (b && new TextDecoder().decode(b.slice(0, 5)) === "%PDF-" ? { format: "pdf", confidence: "certain", signals: [] } : null),
+  detect: (b) => (b && new TextDecoder().decode(b.slice(0, 5)) === "%PDF-" ? { format: "pdf", confidence: "certain", signals: /** @type {string[]} */ ([]) } : null),
   structure: async () => ({ ok: true, text: structuredClone(text), pages: 3, notes: [] }) });
 const SCAN = i2([{ page: 0, text: "Minutes of the meeting" }, { page: 1, text: "", undetermined: [noText(1)] },
                  { page: 2, text: "", undetermined: [noText(2)] }]);
+/** @type {(w: FreshStore) => string} */
 const writes = (w) => JSON.stringify([w.rows(`SELECT * FROM readings`), w.rows(`SELECT * FROM capture_text`),
                                       w.rows(`SELECT * FROM reading_history`), w.rows(`SELECT * FROM reading_text_source`)]);
 
 /* A store holding a three-page scan's reading, with `services` registered as its transcriber; `run()` transcribes. */
+/** @param {Services} services @param {{away?: unknown}} [opts] */
 async function heldScan(services, opts = {}) {
   const w = fresh();
   bundle(w.s, "B-1");
@@ -76,7 +103,7 @@ test("R72 R71 (T48, N996): a transcriber whose `accounts` refuses NO_ACCOUNT mak
   assert.deepEqual(c.tr.calls.accounts, [ASKED]);
   assert.deepEqual(c.tr.calls.transcribe.map((q) => [q.pages, q.capture_sha, q.account]), [[[1, 2], c.d, ACCOUNT]],
                    "the account `accounts` answered is the one handed to the AI");
-  assert.equal(c.w.one(`SELECT text FROM capture_text WHERE capture_sha=? AND seq=2`, c.d).text, "AI text of page 2");
+  assert.equal(present(c.w.one(`SELECT text FROM capture_text WHERE capture_sha=? AND seq=2`, c.d)).text, "AI text of page 2");
 });
 
 test("R72 (T48, N996): through T48 a `transcription` handing `credentials` in place of `accounts` is still read: its refusal answered as given, nothing written; control: its account fills the asked pages", async () => {
@@ -121,9 +148,9 @@ test("R71 (T48; ai-accounts.aiKeptAway, its R7, R22, R34): each keep-away refusa
     const before = writes(w);
     const gets = () => w.evidence.calls.filter(([op]) => op === "get").length;
     const r = await run();
-    assert.equal(r.status, 403, k.code);
+    assert.equal(r.status, 403, present(k).code);
     assert.deepEqual({ ...r.body, says: undefined }, { ...k, says: undefined }, "relayed as given, every field");
-    assert.equal(r.body.says, WORD("transcribe.refused").replace("{reason}", k.translation));
+    assert.equal(r.body.says, WORD("transcribe.refused").replace("{reason}", present(k).translation));
     assert.deepEqual(tr.calls.keptAway, [{ project: null, use: "transcribe" }]);
     assert.deepEqual([gets(), tr.calls.accounts.length, tr.calls.transcribe.length], [0, 0, 0], "nothing read, asked or sent");
     assert.equal(writes(w), before);
