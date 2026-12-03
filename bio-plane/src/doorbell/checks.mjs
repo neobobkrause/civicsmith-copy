@@ -12,12 +12,34 @@
 
 import { word, localize } from '../setup-words/index.mjs';
 
+/**
+ * One of this module's catalogue rows: its number, the code in this module that raises it, and the member's translation.
+ * @typedef {Readonly<{check: string, where: string, translation: string}>} CheckRow
+ */
+/**
+ * C-118.2, C-118.3, C-118.4 and C-118.7 (R21), frozen.
+ * @typedef {Readonly<{NO_SUCH_KNOCK: CheckRow, KNOCKER_SECRET_WEAK: CheckRow, KNOCK_DISCARDED: CheckRow,
+ *   RESOLVE_NO_REASON: CheckRow}>} DoorbellChecks
+ */
+/**
+ * C-85.1–C-85.5 (R4–R9), not frozen: a row may be missing (R9), and is read at the moment of the refusal.
+ * @typedef {Object} KnockChecks
+ * @property {CheckRow} [RATE_IP]
+ * @property {CheckRow} [RATE_GLOBAL]
+ * @property {CheckRow} [KNOCK_ENVELOPE_TOO_LARGE]
+ * @property {CheckRow} [KNOCK_PAYLOAD_TOO_LARGE]
+ * @property {CheckRow} [KNOCK_EMPTY]
+ */
+
+/** @type {(fn: string, region: string) => string} */
 const inIndex = (fn, region) => `src/doorbell/index.mjs ${fn} > ${region}`;
+/** @type {(fn: string, region: string) => string} */
 const atDoor = (fn, region) => `src/doorbell/door.mjs ${fn} > ${region}`;
 
 /* C-118.2 `NO_SUCH_KNOCK` (R3, R13; K383, K275: its own condition, not capture R63's `EVIDENCE_NOT_HELD`), C-118.3
    `KNOCKER_SECRET_WEAK` (R14; N364), C-118.4 `KNOCK_DISCARDED` (R13; N364) and C-118.7 `RESOLVE_NO_REASON` (R3; DEC-88).
    C-118.3's last sentence is DEC-108's (R9; K1019). */
+/** @type {DoorbellChecks} */
 export const DOORBELL_CHECKS = Object.freeze({
   NO_SUCH_KNOCK: Object.freeze({
     check: 'C-118.2', where: inIndex("#noSuchKnock", "is-knock-held"),
@@ -64,6 +86,7 @@ export const DOORBELL_CHECKS = Object.freeze({
    NOT FROZEN, unlike `DOORBELL_CHECKS`: R9 holds that a code whose row is missing or has no translation fails as an
    internal error rather than reach a knocker bare, and its test removes a row to prove it. The helpers read the row
    at the moment of the refusal, never a copy. */
+/** @type {KnockChecks} */
 export const KNOCK_CHECKS = {
   RATE_IP: {
     check: 'C-85.1',
