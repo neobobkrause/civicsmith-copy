@@ -115,7 +115,7 @@ import { parse as acornParse, tokenizer as acornTokenizer, tokTypes as acornType
    statement of the rule. */
 import { readGitProvenance, reportProvenance, repoPath } from "./provenance.mjs";
 import { parseJsonc } from "./jsonc.mjs";   /* R11: the module's one reader */
-/** @import { Metafile, Plugin, BuildOptions } from "esbuild" */
+/** @import { Metafile, Plugin, BuildOptions, BuildResult } from "esbuild" */
 /** @import { Classified, Discovered } from "./provenance.mjs" */
 
 /** A JSON object's members, each of no stated kind. @typedef {{[key: string]: unknown}} Block */
@@ -187,9 +187,8 @@ const andMember = (x, key) => (x && typeof x === "object" ? /** @type {Block} re
 /** @typedef {{bindings: ObjectBinding[], migrations: Migration[]}} OwnObjects */
 /** @typedef {{binding: string, bucket: string}} BucketRole */
 /** @typedef {{r2_buckets: BucketRole[], crons: string[], durable_objects?: OwnObjects}} WorkerDescriptor */
-/** What a build's metafile says of one output. @typedef {{exports?: unknown, imports?: Array<{path: string, kind: string, external?: boolean}>}} OutputMeta */
 /** @typedef {{part: {descriptor: WorkerDescriptor, bytes: Buffer} | null, missing?: undefined} | {missing: string[], part?: undefined}} WorkerPart */
-/** One unit of a release: its name, its parsed `wrangler.jsonc` (null: none) and the names its bundle exports. @typedef {{name: string, config: unknown, exports: Iterable<unknown>}} BindingUnit */
+/** One unit of a release: its name, its parsed `wrangler.jsonc` (null: none) and the names its bundle exports. @typedef {{name: string, config: unknown, exports: Iterable<unknown, unknown, unknown>}} BindingUnit */
 /** @typedef {{member: string, binding: unknown, name: unknown, text: string}} BindingFinding */
 /** @typedef {{name: string, reason: string}} Unchecked */
 /**
@@ -901,7 +900,9 @@ export function workerPart(cfg) {
   if (missing.length || !crons) return { missing };
   if (!buckets.length && !crons.length && !objects) return { part: null };
   /** @type {WorkerDescriptor} */
-  const descriptor = objects ? { r2_buckets: buckets, crons: [...crons], durable_objects: objects } : { r2_buckets: buckets, crons: [...crons] };
+  let descriptor;
+  if (objects) descriptor = { r2_buckets: buckets, crons: [...crons], durable_objects: objects };
+  else descriptor = { r2_buckets: buckets, crons: [...crons] };
   return { part: { descriptor, bytes: Buffer.from(JSON.stringify(descriptor, null, 2) + "\n") } };
 }
 
@@ -916,9 +917,8 @@ export function workerPart(cfg) {
  *  artifact, else the build's only output. */
 /** @param {BundledMember} member @param {{metafile?: Metafile | null} | null | undefined} built @returns {Set<string>} */
 export function bundleExports(member, built) {
-  /** @type {{[path: string]: OutputMeta}} */
-  const outputs = (built && built.metafile && built.metafile.outputs) || {};
-  const out = outputs[member.bundle.outfile] || Object.values(outputs)[0];
+  const outputs = built && built.metafile && built.metafile.outputs;
+  const out = outputs ? outputs[member.bundle.outfile] || Object.values(outputs)[0] : undefined;   /* none: no output */
   const exported = out ? listOf(out.exports) : null;
   return new Set(exported ? exported.map(String) : []);
 }
@@ -1051,49 +1051,79 @@ export function fleetProvenance(members, { repoRoot = REPO_ROOT, log = (line) =>
  * Which builds: a fleet member and the plane. The standalone case checker (`case-checker/build-program.mjs`, DEC-112) is the
  * open, auditable program a person reads, so its descriptor, which is neither, keeps its form; `bundle.ascii` (a boolean)
  * overrides the rule either way. The options are recorded in the manifest's `recipe.ascii` and `verifyStatic` checks them. */
-export const ASCII_RECIPE = Object.freeze({ charset: "ascii", legalComments: "eof", minifyWhitespace: true, templateLiterals: "lowered" });
+/**
+ * R2's esbuild options, as the manifest's `recipe.ascii` records them.
+ * @typedef {{readonly charset: "ascii", readonly legalComments: "eof", readonly minifyWhitespace: true, readonly templateLiterals: "lowered"}} AsciiRecipe
+ */
+/** @type {AsciiRecipe} */
+export const ASCII_RECIPE = { charset: "ascii", legalComments: "eof", minifyWhitespace: true, templateLiterals: "lowered" };
+Object.freeze(ASCII_RECIPE);
 
+/**
+ * The esbuild options R2 adds to a build.
+ * @typedef {{charset: "ascii", legalComments: "eof", minifyWhitespace: true, supported: {"template-literal": false}}} AsciiOptions
+ */
 /** The esbuild options the recipe adds (for a caller that builds with its own esbuild call: pair them with `asciiOutput`). */
+/** @type {() => AsciiOptions} */
 export const asciiOptions = () => ({ charset: ASCII_RECIPE.charset, legalComments: ASCII_RECIPE.legalComments,
   minifyWhitespace: ASCII_RECIPE.minifyWhitespace, supported: { "template-literal": false } });
 
 /** Does this member's bundle get the pure-ASCII recipe? */
+/** @type {(member: FleetMember | null | undefined) => boolean} */
 export const asciiOf = (member) =>
   member && member.bundle && typeof member.bundle.ascii === "boolean" ? member.bundle.ascii : !!(member && (member.marker || member.wholeWordTable));
 
 const NON_ASCII = /[^\x00-\x7f]/gu;
 const HAS_NON_ASCII = /[^\x00-\x7f]/;
+/** @param {number} c @returns {string} */
 const hex4 = (c) => `\\u${c.toString(16).padStart(4, "0")}`;
-/** The ASCII spelling of `text`'s characters: surrogate pairs as two `\uXXXX`, or as one `\u{X}` when `braced`. */
+/** The ASCII spelling of `text`'s characters: surrogate pairs as two `\uXXXX`, or as one `\u{X}` when `braced`.
+ *  @param {string} text @param {boolean} braced @returns {string} */
 function escapeChars(text, braced) {
   return text.replace(NON_ASCII, (ch) => {
-    const cp = ch.codePointAt(0);
+    const cp = ch.codePointAt(0) ?? 0;   /* a matched character always has one */
     if (cp > 0xffff) return braced ? `\\u{${cp.toString(16)}}` : hex4(0xd800 + ((cp - 0x10000) >> 10)) + hex4(0xdc00 + ((cp - 0x10000) & 0x3ff));
     return hex4(cp);
   });
 }
 
+/**
+ * One token of the vendored parser's tokenizer, as this module reads it.
+ * @typedef {{type: {label: string}, start: number, end: number, value: unknown}} AcornToken
+ */
+/** @typedef {{ecmaVersion: "latest", sourceType: "module", allowHashBang: true,
+ *   onComment: (block: boolean, text: string, start: number, end: number) => void}} TokenizerOptions */
+/** The vendored parser's tokenizer (its tokens iterate), with the kinds this module reads stated: the parser states none. */
+const tokensOf = /** @type {(input: string, options: TokenizerOptions) => Iterable<AcornToken, unknown, unknown>} the vendored tokenizer */
+  (/** @type {unknown} */ (acornTokenizer));
+
 /** R2: the bytes with every character above 0x7F escaped as above; the same bytes when there is none. Throws
  *  `REFUSED [NON_ASCII_REMAINS]` naming the line and the token when a character is anywhere else. */
+/** @template {Uint8Array} B @param {B} bytes @returns {B | Buffer} */
 export function asciiOutput(bytes) {
   let any = false;
-  for (let i = 0; i < bytes.length; i++) if (bytes[i] > 0x7f) { any = true; break; }
+  for (let i = 0; i < bytes.length; i++) if (Number(bytes[i]) > 0x7f) { any = true; break; }
   if (!any) return bytes;
   const text = Buffer.from(bytes).toString("utf8");
+  /** @param {number} pos */
   const where = (pos) => `line ${text.slice(0, pos).split("\n").length}`;
+  /** @param {number} pos @param {string} what @returns {never} */
   const refuse = (pos, what) => { throw new Error(`REFUSED [NON_ASCII_REMAINS]: a character above U+007F is in ${what} at ${where(pos)}, which the ASCII pass will not edit (bundler R2)`); };
+  /** @type {Array<[number, number, string]>} */
   const edits = [];
+  /** @param {boolean} _block @param {string} _t @param {number} start @param {number} end */
   const comment = (_block, _t, start, end) => {
     const raw = text.slice(start, end);
     if (HAS_NON_ASCII.test(raw)) edits.push([start, end, escapeChars(raw, false)]);
   };
-  for (const tok of acornTokenizer(text, { ecmaVersion: "latest", sourceType: "module", allowHashBang: true, onComment: comment })) {
+  for (const tok of tokensOf(text, { ecmaVersion: "latest", sourceType: "module", allowHashBang: true, onComment: comment })) {
     const raw = text.slice(tok.start, tok.end);
     if (!HAS_NON_ASCII.test(raw)) continue;
     if (tok.type === acornTypes.string) edits.push([tok.start, tok.end, escapeChars(raw, false)]);
     else if (tok.type === acornTypes.regexp) {
-      const flags = tok.value && tok.value.flags ? tok.value.flags : "";
-      edits.push([tok.start, tok.end, escapeChars(raw, /[uv]/.test(flags))]);
+      const held = andMember(tok.value, "flags");
+      const flags = tok.value && held ? held : "";
+      edits.push([tok.start, tok.end, escapeChars(raw, /[uv]/.test(String(flags)))]);
     } else refuse(tok.start, tok.type === acornTypes.template ? "the raw text of a template literal" : `a ${tok.type.label} token`);
   }
   edits.sort((a, b) => a[0] - b[0]);
@@ -1107,9 +1137,17 @@ export function asciiOutput(bytes) {
 
 /** The esbuild options for one member. Exported so the build step and the gate
  *  cannot disagree about the recipe — there is one expression of it. */
+/**
+ * The esbuild options of one member's build: the recipe's, and R2's beside them where the member takes the ASCII recipe.
+ * @typedef {{absWorkingDir: string, preserveSymlinks: true, entryPoints: string[], outfile: string, bundle: true, format: "esm",
+ *   platform: "neutral", external: string[], metafile: true}} MemberOptions
+ */
+/** @typedef {MemberOptions | MemberOptions & AsciiOptions} RecipeOptions */
+/** @param {BundledMember} member @returns {RecipeOptions} */
 export function optionsFor(member) {
   const b = member.bundle;
-  return {
+  /** @type {MemberOptions} */
+  const options = {
     absWorkingDir: member.abs,          /* PINNED — see the header. */
     preserveSymlinks: true,             /* the install LAYOUT never reaches the bytes — see the header. */
     entryPoints: [b.entry],
@@ -1119,10 +1157,11 @@ export function optionsFor(member) {
     platform: RECIPE.platform,
     external: [...(b.external || DEFAULT_EXTERNAL)],
     metafile: true,
-    ...(asciiOf(member) ? asciiOptions() : {}),
   };
+  return asciiOf(member) ? { ...options, ...asciiOptions() } : options;
 }
 
+/** @param {string} p */
 const isVendored = (p) => p.split("/").includes("node_modules");
 
 /** The UPLOAD PARTS a member declares beside its bundle, member-relative.
@@ -1130,9 +1169,13 @@ const isVendored = (p) => p.split("/").includes("node_modules");
  *  members that existed before `ocr-worker`. Read through one function so the
  *  build step, the manifest and the gate cannot disagree about what an asset is
  *  — the same rule the recipe itself follows. */
+/** @param {FleetMember | null | undefined} member @returns {string[]} */
 export function assetsOf(member) {
   const a = member && member.bundle ? member.bundle.assets : null;
-  return Array.isArray(a) ? a.filter((p) => typeof p === "string" && p) : [];
+  /** @type {string[]} */
+  const named = [];
+  for (const p of listOf(a) || []) if (typeof p === "string" && p) named.push(p);   /* each named part, in order */
+  return named;
 }
 
 /* ---- THE WORD ROWS A MEMBER CARRIES (bundler R38; K3953) ----------------------------------------------------------
@@ -1158,11 +1201,29 @@ const WORD_ROWS_PATH = /(^|[\\/])setup-words[\\/]rows\.mjs$/;
 const WORD_INDEX_PATH = /(^|[\\/])setup-words[\\/]index\.mjs$/;
 const SCOPES = /^(Program|BlockStatement|StaticBlock|SwitchStatement|CatchClause|ForStatement|ForInStatement|ForOfStatement|FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
 
-/** The names a binding pattern declares. */
+/**
+ * A syntax node of the vendored parser, as this module reads it: each field it reads, with the kind every node type
+ * that has the field gives it (the parser states none). `body` and `consequent` are a list of statements on some node
+ * types and one node on others, and are read both ways.
+ * @typedef {{type: string, loc: {start: {line: number}}, name: string, value: unknown, kind: string, operator: string,
+ *   computed: boolean, shorthand: boolean, id: AstNode | null, declaration: AstNode | null, init: AstNode | null,
+ *   param: AstNode | null, left: AstNode, right: AstNode, argument: AstNode, alternate: AstNode, callee: AstNode,
+ *   property: AstNode, key: AstNode, source: AstNode, imported: AstNode, local: AstNode, body: AstBody, consequent: AstBody,
+ *   params: AstNode[], properties: AstNode[], elements: Array<AstNode | null>, declarations: AstNode[], cases: AstNode[],
+ *   arguments: AstNode[], expressions: AstNode[], specifiers: AstNode[], quasis: [TemplatePart, ...TemplatePart[]],
+ *   [field: string]: unknown}} AstNode
+ */
+/** @typedef {AstNode & AstNode[]} AstBody */
+/** @typedef {{value: {cooked: string}}} TemplatePart */
+/** A node of the parser's tree: an object with a `type` text. @param {unknown} x @returns {x is AstNode} */
+const isAstNode = (x) => typeof andMember(x, "type") === "string";
+/** @typedef {{text: string, whole: boolean}} KeyShape */
+
+/** The names a binding pattern declares. @param {AstNode | null | undefined} p @param {Set<string>} into @returns {void} */
 function patternNames(p, into) {
   if (!p) return;
   if (p.type === "Identifier") into.add(p.name);
-  else if (p.type === "ObjectPattern") p.properties.forEach((q) => patternNames(q.type === "RestElement" ? q.argument : q.value, into));
+  else if (p.type === "ObjectPattern") p.properties.forEach((q) => patternNames(q.type === "RestElement" ? q.argument : (isAstNode(q.value) ? q.value : null), into));   /* a property's value is a node */
   else if (p.type === "ArrayPattern") p.elements.forEach((q) => patternNames(q, into));
   else if (p.type === "AssignmentPattern") patternNames(p.left, into);
   else if (p.type === "RestElement") patternNames(p.argument, into);
@@ -1171,19 +1232,22 @@ function patternNames(p, into) {
 /** The names a scope-making node declares for its own body (parameters and function name, `var`s anywhere inside it
  *  but a nested function, the lets, consts, classes and functions of its statement lists, an exported one too). Import
  *  bindings are left out: `word` imported is the call this reads. The rule of setup-words' build, so both agree on
- *  what a call is. */
+ *  what a call is. @param {AstNode} node @returns {Set<string>} */
 function declaredNames(node) {
-  const into = new Set();
+  /** @type {Set<string>} */
+  const into = new Set([]);
+  /** @param {unknown} n @param {boolean} top @returns {void} */
   const hoist = (n, top) => {
-    if (!n || typeof n.type !== "string") return;
+    if (!isAstNode(n)) return;
     if ((n.type === "ExportNamedDeclaration" || n.type === "ExportDefaultDeclaration") && n.declaration) return hoist(n.declaration, top);
     if (n.type === "VariableDeclaration") for (const d of n.declarations) { if (n.kind === "var" || top) patternNames(d.id, into); }
     else if ((n.type === "FunctionDeclaration" || n.type === "ClassDeclaration") && n.id) { if (top) into.add(n.id.name); return; }
     if (/Function/.test(n.type) || n.type === "ClassBody") return;
     for (const k of Object.keys(n)) {
       const v = n[k];
-      if (Array.isArray(v)) v.forEach((c) => hoist(c, false));
-      else if (v && typeof v.type === "string") hoist(v, false);
+      const list = listOf(v);
+      if (list) list.forEach((c) => hoist(c, false));
+      else if (isAstNode(v)) hoist(v, false);
     }
   };
   if (/Function/.test(node.type)) {
@@ -1201,7 +1265,8 @@ function declaredNames(node) {
 }
 
 /** What a key expression starts with, as `[{text, whole}]` (`whole`: the text is the entire key), or null when some
- *  branch has no literal prefix: a string, a template, a `+` chain from its left, both arms of a `?:`, `||` or `??`. */
+ *  branch has no literal prefix: a string, a template, a `+` chain from its left, both arms of a `?:`, `||` or `??`.
+ *  @param {AstNode | null | undefined} node @returns {KeyShape[] | null} */
 function keyShapes(node) {
   if (!node) return null;
   if (node.type === "Literal") return typeof node.value === "string" ? [{ text: node.value, whole: true }] : null;
@@ -1233,17 +1298,26 @@ function keyShapes(node) {
 /** R38: what one source text asks of the word table: `{exact, prefixes, sites}` (sets of keys and of literal prefixes,
  *  and a `where:line: why` for each call whose key has no literal prefix, each use of `word` other than as a callee,
  *  and each read of the whole table). `index` is true for setup-words' own index, the one input that holds `WORD_ROWS`. */
+/** @typedef {{exact: Set<string>, prefixes: Set<string>, sites: string[]}} WordKeys */
+/** @param {string} source @param {string} where @param {{index?: boolean}} [options] @returns {WordKeys} */
 export function wordKeysOf(source, where, { index = false } = {}) {
   const options = { ecmaVersion: "latest", locations: true, allowHashBang: true, allowReturnOutsideFunction: true };
+  /** @type {unknown} the vendored parser's tree, which it states no kind for */
   let ast;
   try { ast = acornParse(source, { ...options, sourceType: "module" }); }
   catch { try { ast = acornParse(source, { ...options, sourceType: "script" }); }
-    catch (e) { throw new Error(`${where} cannot be parsed to find the word rows it reads: ${e.message}`); } }
-  const exact = new Set(), prefixes = new Set();
+    catch (e) { throw new Error(`${where} cannot be parsed to find the word rows it reads: ${messageOf(e)}`); } }
+  /** @type {Set<string>} */
+  const exact = new Set([]);
+  /** @type {Set<string>} */
+  const prefixes = new Set([]);
+  /** @type {string[]} */
   const sites = [];
+  /** @param {AstNode} node @param {string} why */
   const refuse = (node, why) => { sites.push(`${where}:${node.loc.start.line}: ${why}`); };
+  /** @param {unknown} node @param {AstNode | null} parent @param {Set<string>} shadowed @returns {void} */
   const visit = (node, parent, shadowed) => {
-    if (!node || typeof node.type !== "string") return;
+    if (!isAstNode(node)) return;
     if (SCOPES.test(node.type)) {
       const own = declaredNames(node);
       if ([...WORD_FUNCTIONS].some((f) => own.has(f))) shadowed = new Set([...shadowed, ...[...WORD_FUNCTIONS].filter((f) => own.has(f))]);
@@ -1276,37 +1350,50 @@ export function wordKeysOf(source, where, { index = false } = {}) {
       refuse(node, "imports a module by a dynamic address, which could read the whole word table (bundler R38)");
     for (const k of Object.keys(node)) {
       const v = node[k];
-      if (Array.isArray(v)) v.forEach((c) => visit(c, node, shadowed));
-      else if (v && typeof v.type === "string") visit(v, node, shadowed);
+      const list = listOf(v);
+      if (list) list.forEach((c) => visit(c, node, shadowed));
+      else if (isAstNode(v)) visit(v, node, shadowed);
     }
   };
-  visit(ast, null, new Set());
+  visit(ast, null, new Set([]));
   return { exact, prefixes, sites };
 }
 
 /** R38 trims the bundle of a fleet member (one a `fleet-member.json` enrols, which `discoverMembers` marks). The plane
  *  (`wholeWordTable`) and any other descriptor handed to `buildMember` (the standalone case checker's) carry the table whole. */
+/** @param {FleetMember} member */
 const trimsWords = (member) => !!member.marker && !member.wholeWordTable;
+/** @param {string} p */
 const isWordRows = (p) => WORD_ROWS_PATH.test(p);
 const SOURCE_EXT = /\.(mjs|js|cjs)$/;
 const WORD_STUB = "export const WORDS_COMMIT = \"\";\nexport const WORD_ROWS = Object.freeze([]);\n";
 
-/** An esbuild plugin that answers the `rows.mjs` import with `contents` (the stub, or the trimmed module). */
+/** An esbuild plugin that answers the `rows.mjs` import with `contents` (the stub, or the trimmed module).
+ *  @param {string} contents @returns {Plugin} */
 const wordRowsPlugin = (contents) => ({
   name: "bundler-r38-word-rows",
   setup(b) { b.onLoad({ filter: WORD_ROWS_PATH }, () => ({ contents, loader: "js" })); },
 });
+
+/** One row of the word table: its key first. @typedef {[string, ...unknown[]]} WordRow */
+/** The word table module, as this module reads it. @typedef {{WORD_ROWS: WordRow[], WORDS_COMMIT: unknown}} WordTable */
 
 /** R38: the word rows a member keeps, or null when its inputs do not reach the table (or it is the plane, which
  *  carries the whole table). `probe` is a build of the member with the table stubbed out. Returns `{rows, total,
  *  text, sha256}`: the kept rows' count, the table's size, the module that stands for the table in the bundle and the
  *  SHA-256 of the kept rows; or, when some site could read any row (K3958), `{rows: "all", total, sites, text: null}`
  *  and the table is left whole. */
+/** @param {FleetMember} member @param {BuildResult<{metafile: true}>} probe @returns {Promise<KeptWords | null>} */
 export async function keptWordRows(member, probe) {
   const paths = Object.keys(probe.metafile.inputs);
   const rowsInput = paths.find(isWordRows);
   if (!trimsWords(member) || !rowsInput) return null;
-  const exact = new Set(), prefixes = new Set(), sites = [];
+  /** @type {Set<string>} */
+  const exact = new Set([]);
+  /** @type {Set<string>} */
+  const prefixes = new Set([]);
+  /** @type {string[]} */
+  const sites = [];
   for (const p of paths) {
     if (isWordRows(p) || isVendored(p) || !SOURCE_EXT.test(p)) continue;
     const keys = wordKeysOf(readFileSync(join(member.abs, p), "utf8"), p, { index: WORD_INDEX_PATH.test(p) });
@@ -1314,10 +1401,11 @@ export async function keptWordRows(member, probe) {
     keys.prefixes.forEach((k) => prefixes.add(k));
     sites.push(...keys.sites);
   }
+  /** @type {WordTable} the table the member's own build reached, read as setup-words writes it */
   const table = await import(pathToFileURL(join(member.abs, rowsInput)).href);
   if (sites.length)
     return { rows: "all", total: table.WORD_ROWS.length, text: null, sha256: null,
-      sites: [...new Set(sites.map((x) => x.match(/^(.*?:\d+): /)[1]))].sort() };
+      sites: [...new Set(sites.map((x) => String((x.match(/^(.*?:\d+): /) ?? [])[1])))].sort() };
   const prefixList = [...prefixes];
   const kept = table.WORD_ROWS.filter((r) => exact.has(r[0]) || prefixList.some((pre) => r[0].startsWith(pre)));
   const body = kept.map((r) => `  ${JSON.stringify(r)},`).join("\n");
@@ -1331,19 +1419,26 @@ export async function keptWordRows(member, probe) {
 /** R38: the manifest's account of the word rows a build carries, as the fields to spread into it: `{words: {rows,
  *  sha256}}` for a trimmed table, `{words: "all", wordSites}` for the whole table kept for the sites named, `{}` for a
  *  member whose inputs do not reach the table or the plane. */
+/** The manifest's fields for R38: none, the whole table kept for the sites named, or the rows kept.
+ *  @typedef {{} | {words: "all", wordSites: string[]} | {words: {rows: number, sha256: string}}} WordsRecord */
+/** @type {(w: KeptWords | null | undefined) => WordsRecord} */
 export const wordsManifest = (w) => !w ? {} : w.rows === "all" ? { words: "all", wordSites: w.sites } : { words: { rows: w.rows, sha256: w.sha256 } };
 
 /** Build one member. `write: false` (the default) NEVER touches the tree. */
+/** @param {BundledMember} member @param {{write?: boolean, mutateEntry?: string | null}} [options] @returns {Promise<Built>} */
 export async function buildMember(member, { write = false, mutateEntry = null } = {}) {
-  /* Silent: a failure arrives as the thrown error, never as stray stderr. */
-  const opts = { ...optionsFor(member), write: false, logLevel: "silent" };   /* esbuild never writes: R2's pass runs on the bytes first */
   /* R38: which word rows this member's bundle carries (null: the whole table, or none reachable). */
+  /** @type {KeptWords | null} */
   let words = null;
   if (trimsWords(member)) {
     const probe = await build({ ...optionsFor(member), write: false, logLevel: "silent", plugins: [wordRowsPlugin(WORD_STUB)] });
     words = await keptWordRows(member, probe);
   }
-  opts.plugins = words && words.text ? [wordRowsPlugin(words.text)] : [];
+  /** @type {Plugin[]} */
+  const plugins = words && words.text ? [wordRowsPlugin(words.text)] : [];
+  /* Silent: a failure arrives as the thrown error, never as stray stderr. */
+  /** @type {RecipeOptions & {write: false, logLevel: "silent", plugins: Plugin[]}} */
+  const opts = { ...optionsFor(member), write: false, logLevel: "silent", plugins };   /* esbuild never writes: R2's pass runs on the bytes first */
   /* The independence proof's hook, and the ONLY way anything mutates a source
      here: an in-memory suffix on the ENTRY's contents. Nothing on disk moves.
      **A CALLER MUST PASS SOMETHING THAT SURVIVES THE BUILD.** esbuild STRIPS
@@ -1351,7 +1446,7 @@ export async function buildMember(member, { write = false, mutateEntry = null } 
      — measured 2026-09-10, and it is the reason the input-hash arm is not
      redundant with the byte-identity arm but STRICTER than it. */
   if (mutateEntry) {
-    opts.plugins.push({
+    plugins.push({
       name: "fl9-mutate-entry",
       setup(b) {
         const entryAbs = join(member.abs, member.bundle.entry);
@@ -1363,7 +1458,8 @@ export async function buildMember(member, { write = false, mutateEntry = null } 
     });
   }
   const res = await build(opts);
-  let bytes = Buffer.from(res.outputFiles[0].contents);
+  const output = res.outputFiles[0];
+  let bytes = Buffer.from(/** @type {NonNullable<typeof output>} esbuild hands back one output for one entry */ (output).contents);
   if (asciiOf(member)) bytes = asciiOutput(bytes);
   if (write) {
     mkdirSync(join(member.abs, dirname(member.bundle.outfile)), { recursive: true });
@@ -1375,19 +1471,41 @@ export async function buildMember(member, { write = false, mutateEntry = null } 
   return { bytes, sha256: sha256(bytes), inputs, metafile: res.metafile, words };
 }
 
+/** One recorded input: its path as esbuild names it, its size in the build and its SHA-256 now (null: unreadable).
+ *  @typedef {{path: string, bytes: number, sha256: string | null}} InputRecord */
+/** One recorded upload part (null: unreadable). @typedef {{path: string, bytes: number | null, sha256: string | null}} AssetRecord */
+/** @typedef {{entry: string, format: "esm", platform: "neutral", external: string[], absWorkingDir: string, esbuild: string,
+ *   ascii: AsciiRecipe | false}} RecipeRecord */
+/** @typedef {{path: string, sha256: string}} LockRecord */
+/**
+ * A member's manifest up to its lock.
+ * @typedef {{_comment: string, member: string, artifact: string, sha256: string, bytes: number, recipe: RecipeRecord,
+ *   inputs: InputRecord[], vendoredInputs: InputRecord[], assets?: AssetRecord[], words?: "all" | {rows: number, sha256: string},
+ *   wordSites?: string[]}} ManifestHead
+ */
+/**
+ * A member's manifest: what `manifestFrom` computes and `writeMember` writes, and what the checks read back from the
+ * committed file.
+ * @typedef {ManifestHead & {lock: LockRecord | null}} Manifest
+ */
+
 /** The committed manifest, computed from a build. */
+/** @param {BundledMember} member @param {Built} built @returns {Manifest} */
 export function manifestFrom(member, built) {
+  /** @param {string} rel */
   const hashOf = (rel) => {
     try { return sha256(readFileSync(join(member.abs, rel))); } catch { return null; }
   };
   const first = built.inputs.filter((i) => !isVendored(i.path));
   const vendored = built.inputs.filter((i) => isVendored(i.path));
   const assets = assetsOf(member);
+  /** @type {LockRecord | null} */
   let lock = null;
   try {
     lock = { path: "package-lock.json", sha256: sha256(readFileSync(join(member.abs, "package-lock.json"))) };
   } catch { /* a member with no dependencies has no lock, and that is legal */ }
-  return {
+  /** @type {ManifestHead} */
+  const head = {
     _comment: "GENERATED by bio-plane/scripts/fleet-bundle.mjs. Do not edit. "
       + "The gate bio-plane/test/system/fleetbundles.test.mjs asserts every figure here against the tree; "
       + "a stale artifact FAILS instead of shipping (FL-9, BOB 2026-09-10).",
@@ -1411,40 +1529,43 @@ export function manifestFrom(member, built) {
        written down nowhere (IC-68, finding 3). */
     inputs: first.map((i) => ({ path: i.path, bytes: i.bytes, sha256: hashOf(i.path) })),
     vendoredInputs: vendored.map((i) => ({ path: i.path, bytes: i.bytes, sha256: hashOf(i.path) })),
-    /* ---- CPDF-10: THE UPLOAD PARTS A BUNDLE CANNOT SWALLOW ------------------
-     *
-     * `ocr-worker` is the first member that is NOT a one-part upload, and it is
-     * not one for a PLATFORM reason rather than a build one: Workers FORBID
-     * runtime wasm compilation, so `tesseract-core.wasm` must arrive as a module
-     * the platform compiled at upload time. No bundler makes that one part.
-     * Its language model rides the same way so the exact bytes are hashed here
-     * rather than fetched at runtime from somewhere nothing pins.
-     *
-     * Those files are declared as `bundle.external`, which means ESBUILD NEVER
-     * SEES THEM and they appear in no `inputs` list — so without this arm the
-     * staleness guard would cover every line of the member's source and NONE of
-     * the 5.95 MB that actually decides what its output says. A guard with that
-     * shape is the FL-9 defect one directory over.
-     *
-     * THE KEY IS EMITTED ONLY FOR A MEMBER THAT DECLARES ASSETS, so
-     * `pdf-worker`'s and `agent-worker`'s committed manifests are byte-unchanged
-     * by this addition — asserted in `fleetbundles.test.mjs`, not assumed. An
-     * asset a member declares and does not HAVE is `sha256: null`, which
-     * `verifyStatic` treats as staleness rather than as an absence to tolerate:
-     * unlike a vendored dependency, an upload part is committed, so it is never
-     * legitimately missing. */
-    ...(assets.length ? { assets: assets.map((rel) => ({
+  };
+  /* ---- CPDF-10: THE UPLOAD PARTS A BUNDLE CANNOT SWALLOW ------------------
+   *
+   * `ocr-worker` is the first member that is NOT a one-part upload, and it is
+   * not one for a PLATFORM reason rather than a build one: Workers FORBID
+   * runtime wasm compilation, so `tesseract-core.wasm` must arrive as a module
+   * the platform compiled at upload time. No bundler makes that one part.
+   * Its language model rides the same way so the exact bytes are hashed here
+   * rather than fetched at runtime from somewhere nothing pins.
+   *
+   * Those files are declared as `bundle.external`, which means ESBUILD NEVER
+   * SEES THEM and they appear in no `inputs` list — so without this arm the
+   * staleness guard would cover every line of the member's source and NONE of
+   * the 5.95 MB that actually decides what its output says. A guard with that
+   * shape is the FL-9 defect one directory over.
+   *
+   * THE KEY IS EMITTED ONLY FOR A MEMBER THAT DECLARES ASSETS, so
+   * `pdf-worker`'s and `agent-worker`'s committed manifests are byte-unchanged
+   * by this addition — asserted in `fleetbundles.test.mjs`, not assumed. An
+   * asset a member declares and does not HAVE is `sha256: null`, which
+   * `verifyStatic` treats as staleness rather than as an absence to tolerate:
+   * unlike a vendored dependency, an upload part is committed, so it is never
+   * legitimately missing. */
+  if (assets.length) head.assets = assets.map((rel) => ({
       path: rel,
       bytes: (() => { try { return readFileSync(join(member.abs, rel)).length; } catch { return null; } })(),
       sha256: hashOf(rel),
-    })) } : {}),
-    /* R38: the word rows the bundle carries, only for a member whose inputs reach the table. */
-    ...wordsManifest(built.words),
-    lock,
-  };
+    }));
+  /* R38: the word rows the bundle carries, only for a member whose inputs reach the table. */
+  const words = wordsManifest(built.words);
+  if ("words" in words) head.words = words.words;
+  if ("wordSites" in words) head.wordSites = words.wordSites;
+  return { ...head, lock };   /* the lock last, as every manifest has it */
 }
 
 /** Write the artifact and its manifest. The ONLY writing path in this module. */
+/** @param {BundledMember} member @returns {Promise<{built: Built, manifest: Manifest}>} */
 export async function writeMember(member) {
   mkdirSync(join(member.abs, dirname(member.bundle.outfile)), { recursive: true });
   const built = await buildMember(member, { write: true });
@@ -1470,17 +1591,22 @@ export async function writeMember(member) {
  * `verifyFresh` from esbuild's own metafile, wherever a fresh build is runnable.
  * Two instruments, each honest about its reach. */
 /** Is `specifier` one of the `allowed` externals? A trailing `*` is a prefix. */
+/** @param {readonly string[]} allowed @param {string} specifier @returns {boolean} */
 const isAllowed = (allowed, specifier) =>
   allowed.some((a) => (a.endsWith("*") ? specifier.startsWith(a.slice(0, -1)) : specifier === a));
 
+/** @param {string} text @param {readonly string[]} [allowed] @returns {string[]} */
 export function unresolvableSpecifiers(text, allowed = DEFAULT_EXTERNAL) {
+  /** @param {string} s */
   const ok = (s) => isAllowed(allowed, s);
-  const found = new Set();
+  /** @type {Set<string>} */
+  const found = new Set([]);
   const re = /(?:^|[;}\n])\s*(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']/g;   /* `}`: a minified statement can follow one (R2) */
   const bare = /(?:^|[;}\n])\s*import\s*["']([^"']+)["']/g;
   for (const re2 of [re, bare]) {
+    /** @type {RegExpExecArray | null} */
     let m;
-    while ((m = re2.exec(text))) if (!ok(m[1])) found.add(m[1]);
+    while ((m = re2.exec(text))) { const spec = m[1] ?? ""; if (!ok(spec)) found.add(spec); }   /* the group always takes part */
   }
   return [...found].sort();
 }
@@ -1490,9 +1616,21 @@ export function unresolvableSpecifiers(text, allowed = DEFAULT_EXTERNAL) {
    pass — and every finding NAMES THE MEMBER, because the item's own acceptance
    says the gate must fail naming the member. */
 
+/**
+ * What the dependency-free half found: its findings, the committed manifest and artifact where they were read, and
+ * `guarded: false` for a member the guard does not cover (R24).
+ * @typedef {{findings: string[], manifest: Manifest | null, committed: Buffer | null, guarded?: false}} StaticResult
+ */
+/** The keys of a manifest's `recipe`, in the order the check names them. */
+/** @type {ReadonlyArray<"entry" | "format" | "platform" | "external" | "absWorkingDir" | "esbuild" | "ascii">} */
+const RECIPE_KEYS = Object.freeze(["entry", "format", "platform", "external", "absWorkingDir", "esbuild", "ascii"]);
+
 /** The dependency-free half. Runs on any checkout, with no install at all. */
+/** @param {FleetMember} member @returns {StaticResult} */
 export function verifyStatic(member) {
+  /** @type {string[]} */
   const findings = [];
+  /** @param {string} what */
   const add = (what) => findings.push(`${member.name}: ${what}`);
 
   /* R24: a container member with no Worker bundle has no artifact to be stale. It
@@ -1505,18 +1643,20 @@ export function verifyStatic(member) {
     return { findings, manifest: null, committed: null };
   }
 
+  /** @type {Manifest} */
   let manifest;
-  try { manifest = JSON.parse(readFileSync(join(member.abs, member.bundle.manifest), "utf8")); }
+  try { manifest = /** @type {Manifest} the member's committed manifest, which `writeMember` wrote */ (JSON.parse(readFileSync(join(member.abs, member.bundle.manifest), "utf8"))); }
   catch (e) {
-    add(`its committed manifest ${member.bundle.manifest} is missing or unreadable (${e.message}). `
+    add(`its committed manifest ${member.bundle.manifest} is missing or unreadable (${messageOf(e)}). `
       + `${REBUILD}.`);
     return { findings, manifest: null, committed: null };
   }
 
+  /** @type {Buffer} */
   let committed;
   try { committed = readFileSync(join(member.abs, member.bundle.outfile)); }
   catch (e) {
-    add(`its committed artifact ${member.bundle.outfile} is missing (${e.message}). `
+    add(`its committed artifact ${member.bundle.outfile} is missing (${messageOf(e)}). `
       + `${REBUILD}.`);
     return { findings, manifest, committed: null };
   }
@@ -1532,6 +1672,7 @@ export function verifyStatic(member) {
   /* (b) THE ARM THIS ITEM EXISTS FOR — a source moved and the artifact did not.
      Dependency-free, so it fires on every machine including a fresh checkout. */
   for (const inp of manifest.inputs || []) {
+    /** @type {Buffer} */
     let live;
     try { live = readFileSync(join(member.abs, inp.path)); }
     catch {
@@ -1555,6 +1696,7 @@ export function verifyStatic(member) {
      other input, and catching it here rather than only in the byte-identity arm
      means it is caught even when that arm is skipped for some other member. */
   for (const inp of manifest.vendoredInputs || []) {
+    /** @type {Buffer} */
     let live;
     try { live = readFileSync(join(member.abs, inp.path)); } catch { continue; }
     const liveSha = sha256(live);
@@ -1590,6 +1732,7 @@ export function verifyStatic(member) {
         + `so nothing would notice those bytes changing. ${REBUILD}.`);
       continue;
     }
+    /** @type {Buffer | null} */
     let live = null;
     try { live = readFileSync(join(member.abs, rel)); } catch { /* named below */ }
     if (!live) {
@@ -1614,6 +1757,7 @@ export function verifyStatic(member) {
         + `${REBUILD}.`);
 
   /* (c) the lock moved without a rebuild */
+  /** @type {string | null} */
   let liveLock = null;
   try { liveLock = sha256(readFileSync(join(member.abs, "package-lock.json"))); } catch { /* none */ }
   const recordedLock = manifest.lock ? manifest.lock.sha256 : null;
@@ -1625,6 +1769,7 @@ export function verifyStatic(member) {
   /* (d) the recipe the manifest records is the recipe the member declares, and
      the toolchain that built it is the toolchain in the tree. A bundle built by
      an esbuild no longer installed cannot be reproduced, which is staleness. */
+  /** @type {RecipeRecord} */
   const want = {
     entry: member.bundle.entry,
     format: RECIPE.format,
@@ -1634,7 +1779,7 @@ export function verifyStatic(member) {
     esbuild: ESBUILD_VERSION,
     ascii: asciiOf(member) ? { ...ASCII_RECIPE } : false,
   };
-  for (const k of Object.keys(want)) {
+  for (const k of RECIPE_KEYS) {   /* `want`'s own keys, in its order */
     const a = JSON.stringify(want[k]), b = JSON.stringify((manifest.recipe || {})[k]);
     if (a !== b)
       add(`the committed manifest's recipe.${k} is ${b}, the tree says ${a}. `
@@ -1657,6 +1802,7 @@ export function verifyStatic(member) {
 /** Is the fresh-build arm runnable here? A member with no vendored inputs is
  *  always runnable; one with them needs those bytes present. Named rather than
  *  guessed, so a SKIP says exactly what is absent and what to do. */
+/** @param {FleetMember} member @param {Manifest} manifest @returns {{runnable: true, reason: null} | {runnable: false, reason: string}} */
 export function freshBuildRunnable(member, manifest) {
   const missing = (manifest.vendoredInputs || [])
     .filter((i) => { try { readFileSync(join(member.abs, i.path)); return false; } catch { return true; } })
@@ -1674,30 +1820,41 @@ export function freshBuildRunnable(member, manifest) {
  *  manifest names vendored inputs that are not installed here or the source
  *  does not build here, `{ checked: false, reason, findings: null, built: null }`: it could not check,
  *  and there is no empty list of findings a caller could read as fresh. */
+/**
+ * What the full half found: `checked: true` with its findings and the build, or `checked: false` saying why it could not
+ * check (`guarded: false` for a member the guard does not cover, R24).
+ * @typedef {{checked: true, findings: string[], built: Built, reason?: undefined, guarded?: undefined}
+ *   | {checked: false, reason: string, findings: null, built: null, guarded?: false}} FreshResult
+ */
+/** @param {FleetMember} member @param {Buffer} committed @returns {Promise<FreshResult>} */
 export async function verifyFresh(member, committed) {
   /* R24: nothing to rebuild, and that is neither stale nor fresh. */
   if (!isGuarded(member))
     return { checked: false, guarded: false, findings: null, built: null,
       reason: `${member.name}: not checked — a container member with no Worker bundle is not bundle-guarded (bundler R24)` };
+  const guarded = /** @type {BundledMember} a guarded member is one with its bundle (R24) */ (member);
+  /** @type {Manifest | null} */
   let manifest = null;
-  try { manifest = JSON.parse(readFileSync(join(member.abs, member.bundle.manifest), "utf8")); }
+  try { manifest = /** @type {Manifest} the member's committed manifest, which `writeMember` wrote */ (JSON.parse(readFileSync(join(guarded.abs, guarded.bundle.manifest), "utf8"))); }
   catch { /* no manifest to read: the build itself is the test of what is installed */ }
   if (manifest) {
-    const { runnable, reason } = freshBuildRunnable(member, manifest);
+    const { runnable, reason } = freshBuildRunnable(guarded, manifest);
     if (!runnable) return { checked: false, reason: `${member.name}: not checked — ${reason}`, findings: null, built: null };
   }
+  /** @type {Built} */
   let built;
-  try { built = await buildMember(member, { write: false }); }
+  try { built = await buildMember(guarded, { write: false }); }
   catch (e) {
     /* A source that does not build here (a dependency not installed, with no
        manifest to say so first) is not a fresh artifact: say it was not checked. */
-    return { checked: false, reason: `${member.name}: not checked — a fresh build of ${member.bundle.entry} `
-      + `failed here: ${String(e.message).split("\n").slice(0, 2).join(" ")}`, findings: null, built: null };
+    return { checked: false, reason: `${member.name}: not checked — a fresh build of ${guarded.bundle.entry} `
+      + `failed here: ${String(andMember(e, "message")).split("\n").slice(0, 2).join(" ")}`, findings: null, built: null };
   }
+  /** @type {string[]} */
   const findings = [];
   if (Buffer.compare(built.bytes, committed) !== 0)
-    findings.push(`${member.name}: STALE BUNDLE — a fresh build of ${member.bundle.entry} is `
-      + `${built.bytes.length} B / sha256 ${built.sha256}, the committed ${member.bundle.outfile} is `
+    findings.push(`${member.name}: STALE BUNDLE — a fresh build of ${guarded.bundle.entry} is `
+      + `${built.bytes.length} B / sha256 ${built.sha256}, the committed ${guarded.bundle.outfile} is `
       + `${committed.length} B / sha256 ${sha256(committed)}. They must be byte-identical. `
       + `${REBUILD}, and commit the artifacts with the change.`);
 
@@ -1714,7 +1871,7 @@ export async function verifyFresh(member, committed) {
      half a lexical scan of the bytes cannot give honestly — it covers DYNAMIC
      imports too, and it cannot mistake a string for a statement. It is available
      only here, because it comes out of a build. */
-  const allowed = member.bundle.external || DEFAULT_EXTERNAL;
+  const allowed = guarded.bundle.external || DEFAULT_EXTERNAL;
   for (const out of Object.values(built.metafile.outputs || {}))
     for (const imp of out.imports || [])
       if (imp.external !== false && !isAllowed(allowed, imp.path))
@@ -1744,13 +1901,21 @@ export async function verifyFresh(member, committed) {
  * The hooks that do this are registered for the one import and removed after it, and reach only the artifact's own
  * imports. Node's and workerd's V8 differ in flags and machines differ in speed, so the figure is a measurement to
  * watch and warn on, never a failure. */
+/** @type {number} */
 export const MIB = 1024 * 1024;
+/** R31's budget: bytes past which a size warns and fails, and milliseconds past which a start-up warns.
+ *  @typedef {{sizeWarn: number, sizeFail: number, startWarnMs: number}} Budget */
+/** @type {Readonly<Budget>} */
 export const BUDGET = Object.freeze({ sizeWarn: 32 * MIB, sizeFail: 48 * MIB, startWarnMs: 500 });
 
+/** @param {number} n */
 const mib = (n) => `${(n / MIB).toFixed(1)} MiB`;
 
 /** R31, size: `{bytes, verdict, finding, warning}` for an artifact of `bytes`: `fail` past `sizeFail` (a finding),
  *  `warn` past `sizeWarn` (a warning), else `ok`. "Past" is strictly greater. */
+/** @typedef {{bytes: number, verdict: "fail", finding: string, warning: null} | {bytes: number, verdict: "warn", finding: null, warning: string}
+ *   | {bytes: number, verdict: "ok", finding: null, warning: null}} SizeVerdict */
+/** @param {FleetMember} member @param {number} bytes @param {Readonly<Budget>} [budget] @returns {SizeVerdict} */
 export function sizeVerdict(member, bytes, budget = BUDGET) {
   const at = `${member.name}: its built artifact ${member.bundle ? member.bundle.outfile : ""} is ${bytes} B (${mib(bytes)})`;
   if (bytes > budget.sizeFail)
@@ -1763,6 +1928,8 @@ export function sizeVerdict(member, bytes, budget = BUDGET) {
 }
 
 /** R31, start-up: `{ms, verdict, warning}`: `warn` past `startWarnMs`, else `ok`. Never a failure (see above). */
+/** @typedef {{ms: number, verdict: "warn", warning: string} | {ms: number, verdict: "ok", warning: null}} StartVerdict */
+/** @param {FleetMember} member @param {number} ms @param {Readonly<Budget>} [budget] @returns {StartVerdict} */
 export function startVerdict(member, ms, budget = BUDGET) {
   if (ms > budget.startWarnMs)
     return { ms, verdict: "warn",
@@ -1772,15 +1939,18 @@ export function startVerdict(member, ms, budget = BUDGET) {
 }
 
 /* The names an artifact imports statically from each `cloudflare:*` specifier, so its stub can export exactly them. */
+/** @param {string} text @returns {Map<string, Set<string>>} */
 function cloudflareImports(text) {
-  const out = new Map();
+  /** @type {Map<string, Set<string>>} */
+  const out = new Map([]);
   for (const m of text.matchAll(/(?:^|[;}\n])\s*import\s*\{([^}]*)\}\s*from\s*["'](cloudflare:[^"']+)["']/g)) {
-    const names = out.get(m[2]) || new Set();
-    for (const part of m[1].split(",")) {
-      const name = part.trim().split(/\s+as\s+/)[0].trim();
+    const spec = m[2] ?? "", list = m[1] ?? "";   /* both groups always take part */
+    const names = out.get(spec) || new Set([]);
+    for (const part of list.split(",")) {
+      const name = (part.trim().split(/\s+as\s+/)[0] ?? "").trim();   /* a split always has a first part */
       if (name) names.add(name);
     }
-    out.set(m[2], names);
+    out.set(spec, names);
   }
   return out;
 }
@@ -1790,21 +1960,29 @@ let freshImport = 0;
 /** R31: the time to evaluate a member's built artifact's global scope, by a fresh import in this process.
  *  `{measured: true, ms}`, or `{measured: false, reason}` when the artifact cannot be read or its import throws (the
  *  reason names it). `artifact` overrides the path (member-relative); nothing is written. */
+/** @typedef {{measured: true, ms: number} | {measured: false, reason: string}} StartMeasure */
+/** What Node's module hooks hand a resolve hook. @typedef {{parentURL?: string | undefined}} HookContext */
+/** @typedef {{url: string, shortCircuit?: boolean}} Resolved */
+/** @typedef {{format?: string, source?: string, shortCircuit?: boolean}} Loaded */
+/** @param {BundledMember} member @param {{artifact?: string}} [options] @returns {Promise<StartMeasure>} */
 export async function measureStart(member, { artifact = member.bundle && member.bundle.outfile } = {}) {
   const { registerHooks } = await import("node:module");
   const abs = join(member.abs, artifact);
+  /** @type {string} */
   let text;
   try { text = readFileSync(abs, "utf8"); }
-  catch (e) { return { measured: false, reason: `${member.name}: its built artifact ${artifact} cannot be read (${e.message})` }; }
+  catch (e) { return { measured: false, reason: `${member.name}: its built artifact ${artifact} cannot be read (${messageOf(e)})` }; }
   const artifactUrl = pathToFileURL(abs).href;
   const url = `${artifactUrl}?r31-fresh=${process.pid}-${++freshImport}-${Date.now()}`;
-  const stubs = new Map();
+  /** @type {Map<string, string>} */
+  const stubs = new Map([]);
   for (const [spec, names] of cloudflareImports(text)) {
     const body = [...names].map((n) => (n === "env" ? `export const env = {};` : `export class ${n} {}`)).join("\n");
     stubs.set(spec, `data:text/javascript,${encodeURIComponent(body || "export {};")}`);
   }
   /* The upload parts, compiled and read BEFORE the clock starts, as the platform has them before the global scope runs. */
-  const parts = new Map();
+  /** @type {Map<string, WebAssembly.Module | ArrayBuffer | SharedArrayBuffer>} */
+  const parts = new Map([]);
   const key = `__bundlerR31Parts${freshImport}`;
   try {
     for (const rel of assetsOf(member)) {
@@ -1813,19 +1991,24 @@ export async function measureStart(member, { artifact = member.bundle && member.
         rel.endsWith(".wasm") ? new WebAssembly.Module(bytes) : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
     }
   } catch (e) {
-    return { measured: false, reason: `${member.name}: an upload part cannot be read or compiled (${e.message})` };
+    return { measured: false, reason: `${member.name}: an upload part cannot be read or compiled (${messageOf(e)})` };
   }
-  globalThis[key] = Object.fromEntries(parts);
+  Reflect.set(globalThis, key, Object.fromEntries(parts));   /* read by the load hook's module below, and removed after */
+  /** @param {HookContext} ctx */
   const fromArtifact = (ctx) => typeof ctx.parentURL === "string" && ctx.parentURL.split("?")[0] === artifactUrl;
+  /** @type {{deregister: () => void}} */
   const hooks = registerHooks({
+    /** @param {string} spec @param {HookContext} ctx @param {(spec: string, ctx: HookContext) => Resolved} next @returns {Resolved} */
     resolve(spec, ctx, next) {
       if (fromArtifact(ctx)) {
-        if (stubs.has(spec)) return { url: stubs.get(spec), shortCircuit: true };
+        const stub = stubs.get(spec);   /* every stub held is a text, so held and found are one */
+        if (stub !== undefined) return { url: stub, shortCircuit: true };
         const target = new URL(spec, artifactUrl).href;
         if (parts.has(target)) return { url: `bundler-r31-part:${encodeURIComponent(target)}`, shortCircuit: true };
       }
       return next(spec, ctx);
     },
+    /** @param {string} u @param {object} ctx @param {(url: string, ctx: object) => Loaded} next @returns {Loaded} */
     load(u, ctx, next) {
       if (u.startsWith("bundler-r31-part:")) {
         const target = decodeURIComponent(u.slice("bundler-r31-part:".length));
@@ -1840,20 +2023,27 @@ export async function measureStart(member, { artifact = member.bundle && member.
     await import(url);
     return { measured: true, ms: performance.now() - t0 };
   } catch (e) {
-    return { measured: false, reason: `${member.name}: a fresh import of ${artifact} threw: ${String(e && e.message).split("\n")[0]}` };
+    return { measured: false, reason: `${member.name}: a fresh import of ${artifact} threw: ${String(e && andMember(e, "message")).split("\n")[0]}` };
   } finally {
     hooks.deregister();
-    delete globalThis[key];
+    Reflect.deleteProperty(globalThis, key);
   }
 }
 
 /** R31, the whole check for one member: its size and its start-up time against `budget`. `findings` are failures;
  *  `warnings` are printed, never failed; `line` is the one line the gate prints for the member. */
+/** @typedef {{name: string, bytes: number | null, size: "fail" | "warn" | "ok" | null, ms: number | null, start: "warn" | "ok" | null,
+ *   findings: string[], warnings: string[], line: string}} BudgetReport */
+/** @param {BundledMember} member @param {Readonly<Budget>} [budget] @returns {Promise<BudgetReport>} */
 export async function budgetReport(member, budget = BUDGET) {
-  const findings = [], warnings = [];
+  /** @type {string[]} */
+  const findings = [];
+  /** @type {string[]} */
+  const warnings = [];
+  /** @type {number | null} */
   let bytes = null;
   try { bytes = readFileSync(join(member.abs, member.bundle.outfile)).length; }
-  catch (e) { findings.push(`${member.name}: its built artifact ${member.bundle.outfile} cannot be read (${e.message}), so its size is unmeasured`); }
+  catch (e) { findings.push(`${member.name}: its built artifact ${member.bundle.outfile} cannot be read (${messageOf(e)}), so its size is unmeasured`); }
   const size = bytes === null ? null : sizeVerdict(member, bytes, budget);
   if (size && size.finding) findings.push(size.finding);
   if (size && size.warning) warnings.push(size.warning);
@@ -1861,7 +2051,7 @@ export async function budgetReport(member, budget = BUDGET) {
   const start = run.measured ? startVerdict(member, run.ms, budget) : null;
   if (!run.measured) findings.push(`${run.reason}, so its start-up time is unmeasured`);
   if (start && start.warning) warnings.push(start.warning);
-  const line = `${member.name}: ${bytes === null ? "size unmeasured" : `${bytes} B (${mib(bytes)}) ${size.verdict}`} · `
+  const line = `${member.name}: ${bytes === null || !size ? "size unmeasured" : `${bytes} B (${mib(bytes)}) ${size.verdict}`} · `
     + `${start ? `global scope ${start.ms.toFixed(0)} ms ${start.verdict}` : "start-up unmeasured"}`;
   return { name: member.name, bytes, size: size && size.verdict, ms: start ? start.ms : null, start: start && start.verdict,
     findings, warnings, line };
