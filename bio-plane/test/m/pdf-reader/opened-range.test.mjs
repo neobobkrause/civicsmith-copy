@@ -288,9 +288,11 @@ test("R45: the opening awaits yieldNow between its phases, and within them while
   /** @type {unknown[]} not functions: the open takes them as no `yieldNow` */
   const nones = [undefined, null, 5, "yes", {}];
   for (const none of nones) {
-    const w = await openPdfRange(bytes, none === undefined ? undefined : { yieldNow: none });
-    if (!w.ok) assert.fail(`the open refused the file: ${w.reason}`);
-    assert.equal(JSON.stringify(await w.range({ from: 0, count: 13 })), JSON.stringify(await extractPdfRange(bytes, { from: 0, count: 13 })));
+    await assert.doesNotReject(async () => {
+      const w = await openPdfRange(bytes, none === undefined ? undefined : { yieldNow: none });
+      if (!w.ok) assert.fail(`the open refused the file: ${w.reason}`);
+      assert.equal(JSON.stringify(await w.range({ from: 0, count: 13 })), JSON.stringify(await extractPdfRange(bytes, { from: 0, count: 13 })));
+    });
   }
 });
 

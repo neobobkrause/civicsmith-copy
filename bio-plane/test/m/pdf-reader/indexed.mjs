@@ -6,7 +6,7 @@
 import { deflateSync } from "node:zlib";
 import { bytesOf } from "./pdf.mjs";
 
-/** @typedef {{ dict?: string, data?: string }} IndexedStream a stream object: its dictionary's entries without `<< >>`, and its data */
+/** @typedef {{ dict?: string, data?: string | Uint8Array }} IndexedStream a stream object: its dictionary's entries without `<< >>`, and its data */
 /** @typedef {string | IndexedStream} IndexedBody one object: its value as text (a dictionary `<< ... >>` or any other), or a stream */
 /** @typedef {{ [num: number]: IndexedBody }} IndexedObjects the file's objects, by object number */
 /** @typedef {{ type: 1, off: number } | { type: 2, stm: number, idx: number }} IndexedEntry a cross-reference entry: at an offset, or inside an object stream */

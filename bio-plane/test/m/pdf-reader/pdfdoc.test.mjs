@@ -76,9 +76,9 @@ test("R20: resolve follows a reference chain; unresolvable or cyclic chains are 
   assert.equal(d.resolve(true), true);
   assert.equal(d.resolve(null), null);
   assert.equal(d.resolve(undefined), null);
-  /** @type {PdfValue} a string value as the test writes it, with no raw */
+  /** @type {unknown} a string value as the test writes it, with no raw: handed in on purpose */
   const v = { t: "str", v: "x" };
-  assert.equal(d.resolve(v), v);
+  assert.doesNotThrow(() => assert.equal(d.resolve(v), v));
 });
 
 test("R21: dictOf gives a dict's or a stream's map, else null", async () => {
@@ -537,10 +537,12 @@ test("R22: streamDecoded answers a Promise and never rejects; streamRawBytes nev
     { t: "stream", dict: {}, start: 1.5 }, { t: "stream", dict: {}, start: 1e12 }, { t: "stream", dict: { Filter: 5 }, start: 0 },
     { t: "stream", dict: { Length: { t: "ref", n: 1, g: 0 } }, start: "9" }];
   for (const v of bad) {
-    const p = d.streamDecoded(v);
-    assert.ok(p instanceof Promise, JSON.stringify(v));
-    assert.equal(await p, null, JSON.stringify(v) ?? String(v));
-    assert.doesNotThrow(() => d.streamRawBytes(v));
+    await assert.doesNotReject(async () => {
+      const p = d.streamDecoded(v);
+      assert.ok(p instanceof Promise, JSON.stringify(v));
+      assert.equal(await p, null, JSON.stringify(v) ?? String(v));
+      assert.doesNotThrow(() => d.streamRawBytes(v));
+    });
   }
   // parameters no row can satisfy still answer, never reject
   const extreme = d.streamDecoded(d.resolve(ref(5)));
