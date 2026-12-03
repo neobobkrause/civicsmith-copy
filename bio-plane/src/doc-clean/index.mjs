@@ -13,11 +13,57 @@ import { cleanPackage, tooManyEntries, CLEAN_MAX_PART_BYTES, CLEAN_MAX_ENTRIES }
 import { newScan } from "./xml.mjs";
 import { boundOf } from "../read-bounds.mjs";
 import { localize } from "../setup-words/index.mjs";
+/** @import { Scan, YieldNow } from "./xml.mjs" */
+/** @import { Cleaned, Family } from "./package.mjs" */
 
 export { CLEAN_MAX_PART_BYTES, CLEAN_MAX_ENTRIES };
 
+/** An office package's flavour, as `ooxml.discriminate` names it (a macro-enabled twin is named as its plain one).
+ *  @typedef {"docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp"} PackageFormat */
+/** The format of a document, judged from its bytes alone (R1). @typedef {"pdf" | PackageFormat | "html" | "text"} DocFormat */
+/**
+ * How many of the copy's embedded images were stripped of their metadata and how many were left as they were.
+ * @typedef {Object} CleanImages
+ * @property {number} stripped
+ * @property {number} unchanged
+ * @bound stripped, unchanged: whole numbers, zero or more
+ */
+/**
+ * The original carries nothing to remove and may travel whole.
+ * @typedef {Object} CleanOriginal
+ * @property {true} ok
+ * @property {true} clean
+ * @property {DocFormat} format
+ */
+/**
+ * The cleaned copy.
+ * @typedef {Object} CleanCopy
+ * @property {true} ok
+ * @property {false} clean
+ * @property {Uint8Array} bytes the copy
+ * @property {DocFormat} format
+ * @property {CleanImages} images
+ */
+/**
+ * A refusal by name (R3): `code` is a key of `CLEAN_REFUSALS`, `IMAGE_DATA_CORRUPT` (a PDF image whose coded data is
+ * no image file), or a strip refusal of `image-cover`'s relayed under its own code; `detail` says what was found.
+ * @typedef {Object} CleanRefused
+ * @property {false} ok
+ * @property {string} code
+ * @property {string} detail
+ */
+/** What `cleanDocument` answers. @typedef {CleanOriginal | CleanCopy | CleanRefused} CleanAnswer */
+/**
+ * `cleanDocument`'s options: `yieldNow` is awaited at least every 65,536 tokens of markup scanned (absent: a turn of
+ * the microtask queue); `scan`, when given, is the counters the clean fills (absent: fresh ones, awaiting `yieldNow`).
+ * @typedef {Object} CleanOptions
+ * @property {YieldNow | undefined} [yieldNow]
+ * @property {Scan | undefined} [scan]
+ */
+
 /** The largest document cleaned, in bytes; a larger one is refused before a byte of it is read (R3, R4). Quoted from
  *  `READ_BOUNDS` (R12). */
+/** @type {number} */
 export const CLEAN_MAX_BYTES = boundOf("document", "clean_bytes");
 
 /** Every refusal code of this module's own, with what it means (R3); `image-cover`'s strip refusals are relayed
@@ -35,19 +81,26 @@ export const CLEAN_REFUSALS = Object.freeze({
   TOO_MANY_ENTRIES: localize("doc-clean.index.the_package_holds_more_entries", "the package holds more entries than this module copies"),
 });
 
+/** @type {{ docx: Family, xlsx: Family, pptx: Family, odt: Family, ods: Family, odp: Family }} */
 const FAMILY = { docx: "ooxml", xlsx: "ooxml", pptx: "ooxml", odt: "odf", ods: "odf", odp: "odf" };
 
 /** Clean one document (R1–R12). Never throws. `options.yieldNow` is awaited at least every 65,536 tokens of markup
  *  scanned (R11; default: a turn of the microtask queue); `options.scan`, when given, is filled with the counts of the
  *  scan (`scanned` bytes, `tokens`, `yields`), so a caller can see that the work was bounded by count, not by time
- *  (R-CLOCK). Nothing is kept between calls (R7). */
+ *  (R-CLOCK). Nothing is kept between calls (R7).
+ *  @param {unknown} bytes the document: a Uint8Array or an ArrayBuffer; anything else is refused NOT_A_CLEANABLE_FORMAT
+ *  @param {CleanOptions} [options]
+ *  @returns {Promise<CleanAnswer>} */
 export async function cleanDocument(bytes, { yieldNow, scan = newScan(yieldNow) } = {}) {
   try {
     const d = bytes instanceof Uint8Array ? bytes : bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : null;
     if (!d) throw new CleanRefusal("NOT_A_CLEANABLE_FORMAT", localize("doc-clean.index.the_document_s_bytes_are_not", "the document's bytes are not a byte array"));
     if (d.length > CLEAN_MAX_BYTES)
       throw new CleanRefusal("DOCUMENT_TOO_LARGE", localize("doc-clean.index.the_document_is_length_bytes", "the document is {length} bytes, over the {CLEAN_MAX_BYTES} this module reads", { length: String(d.length), CLEAN_MAX_BYTES: String(CLEAN_MAX_BYTES) }));
-    let format, done;
+    /** @type {DocFormat} */
+    let format;
+    /** @type {Cleaned} */
+    let done;
     if (latin1(d, 0, Math.min(d.length, 1024)).includes("%PDF-")) {
       format = "pdf";
       done = await cleanPdf(d, CLEAN_MAX_PART_BYTES);
@@ -61,25 +114,37 @@ export async function cleanDocument(bytes, { yieldNow, scan = newScan(yieldNow) 
     return done.clean ? { ok: true, clean: true, format } : { ok: true, clean: false, bytes: done.bytes, format, images: done.images };
   } catch (e) {
     if (e instanceof CleanRefusal) return { ok: false, code: e.code, detail: e.detail };
-    return { ok: false, code: "DOCUMENT_UNREADABLE", detail: localize("doc-clean.index.the_document_could_not_be", "the document could not be read whole ({String})", { String: String(String(e?.message ?? e).slice(0, 120)) }) };
+    const said = e instanceof Error ? e.message ?? e : saidBy(e);
+    return { ok: false, code: "DOCUMENT_UNREADABLE", detail: localize("doc-clean.index.the_document_could_not_be", "the document could not be read whole ({String})", { String: String(String(said).slice(0, 120)) }) };
   }
 }
 
+/** What a thrown value that is not an `Error` says, as an `Error`'s would be read: its `message` where it has one
+ *  that is not null or undefined, else the value itself. @param {unknown} e @returns {unknown} */
+function saidBy(e) {
+  if ((typeof e !== "object" && typeof e !== "function") || e === null || !("message" in e)) return e;
+  return e.message ?? e;
+}
+
 /** The package flavour of a ZIP (`docx`, `xlsx`, `pptx` for their macro-enabled twins too, `odt`, `ods`, `odp`), or
- *  a refusal. */
+ *  a refusal. @param {Uint8Array} d @returns {Promise<PackageFormat>} @throws {CleanRefusal} */
 async function packageFormat(d) {
   const r = await discriminate(d);
   if (!r.ok && r.why === "OFFICE_ENTRIES_MAX") throw tooManyEntries(d);
   if (!r.ok) throw new CleanRefusal("DOCUMENT_UNREADABLE", localize("doc-clean.index.the_zip_directory_cannot_be", "the ZIP directory cannot be read ({why})", { why: String(r.why) }));
   if (r.format === "zip") throw new CleanRefusal("ARCHIVE", localize("doc-clean.index.a_zip_archive_that_is_neither", "a ZIP archive that is neither an OOXML nor an ODF package"));
-  if (FAMILY[r.format]) return r.format;
+  const format = r.format;
+  switch (format) {
+    case "docx": case "xlsx": case "pptx": case "odt": case "ods": case "odp": return format; // the keys of FAMILY
+  }
   if (/unreadable|unparseable/.test(r.why ?? "")) throw new CleanRefusal("DOCUMENT_UNREADABLE", localize("doc-clean.index.the_package_cannot_be_read", "the package cannot be read ({why})", { why: String(r.why) }));
   throw new CleanRefusal("NOT_A_CLEANABLE_FORMAT", localize("doc-clean.index.a_zip_package_of_no", "a ZIP package of no office format this module cleans ({why})", { why: String(r.why) }));
 }
 
 /** `html` or `text` for bytes that decode as text (UTF-8, UTF-16 by its byte-order mark, or single-byte text with
  *  no control byte but tab, line feed, form feed and carriage return), or a refusal. HTML is any text with an
- *  HTML tag, judged whatever the text's encoding, and is refused when it embeds an image. */
+ *  HTML tag, judged whatever the text's encoding, and is refused when it embeds an image.
+ *  @param {Uint8Array} d @returns {"html" | "text"} @throws {CleanRefusal} */
 function textFormat(d) {
   if (d.length >= 8 && d[0] === 0xd0 && d[1] === 0xcf && d[2] === 0x11 && d[3] === 0xe0 && d[4] === 0xa1 && d[5] === 0xb1 && d[6] === 0x1a && d[7] === 0xe1) {
     if (latin1(d).includes("E\0n\0c\0r\0y\0p\0t\0e\0d\0P\0a\0c\0k\0a\0g\0e\0"))
@@ -101,7 +166,10 @@ function textFormat(d) {
   return "html";
 }
 
+/** The text `d` decodes as, or `null` for UTF-16 (by its byte-order mark) that does not decode.
+ *  @param {Uint8Array} d @returns {string | null} */
 function decodeText(d) {
+  /** @param {string} enc @param {number} from @returns {string | null} */
   const tryDecode = (enc, from) => { try { return new TextDecoder(enc, { fatal: true }).decode(d.subarray(from)); } catch { return null; } };
   if (d[0] === 0xff && d[1] === 0xfe) return tryDecode("utf-16le", 2);
   if (d[0] === 0xfe && d[1] === 0xff) return tryDecode("utf-16be", 2);
