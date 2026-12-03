@@ -39,7 +39,7 @@ export { DOORBELL_SCHEMA, DOORBELL_EXEMPT_TABLES } from "./schema.mjs";
  * column as stored, read by this module only where it decodes its own tables.
  * - `exec`: SQLite judges each binding
  * @typedef {{
- *   readonly exec: (query: string, ...bindings: unknown[]) => Iterable<Record<string, unknown>, unknown, unknown>
+ *   exec: (query: string, ...bindings: unknown[]) => Iterable<Record<string, unknown>, unknown, unknown>
  * }} DoorbellSql
  */
 /**
@@ -47,7 +47,7 @@ export { DOORBELL_SCHEMA, DOORBELL_EXEMPT_TABLES } from "./schema.mjs";
  * record (R22).
  * - `storage`: a storage is not a Durable Object's state
  * @typedef {{
- *   readonly sql: DoorbellSql,
+ *   sql: DoorbellSql,
  *   readonly transactionSync: <T>(fn: () => T) => T,
  *   readonly storage?: undefined
  * }} DoorbellStorage
@@ -427,7 +427,7 @@ class WithinFault {}
 /** @param {unknown} v @returns {v is HoldReader} */
 function isHoldReader(v) { return typeof v === "function"; }
 /* Whether a value is a promise-like (its `then` a function), which a synchronous answer must not be. */
-/** @param {unknown} v @returns {v is PromiseLike<unknown>} */
+/** @param {unknown} v @returns {boolean} */
 function isThenable(v) {
   return (typeof v === "object" || typeof v === "function") && v !== null && "then" in v && typeof v.then === "function";
 }

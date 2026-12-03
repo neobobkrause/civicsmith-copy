@@ -278,7 +278,8 @@ async function tallyRefusal(store, doAnswer, country = null) {
  *  `capture`'s `capturePublicOp` dispatched it (K649 (7)), renamed for this module (the map's §2). Kept apart from the
  *  gated ops so that nothing but the doorbell is reachable before authentication. Answers `knockOp`'s Response, or null
  *  for another op.
- *  @param {string} op @param {Request} req @param {DoorEnv} env @param {StoreStub} store @param {KnockHooks} hooks
+ *  @param {string | null | undefined} op the op the request names; none is no op @param {Request} req @param {DoorEnv} env
+ *  @param {StoreStub} store @param {KnockHooks} hooks
  *  @returns {Promise<Response> | null} */
 export function doorbellPublicOp(op, req, env, store, hooks) {
   return op === "knock" ? knockOp(req, env, store, hooks) : null;
