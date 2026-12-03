@@ -37,7 +37,7 @@ import { registerDoctypes } from "../../../../doctypes/index.mjs";
 /** @typedef {{[column: string]: null | number | bigint | string | Uint8Array}} TestRow a row as the test's SQLite database answers it */
 /** @typedef {{acc: AiAccounts, m: Membership}} Group a group's ai-accounts and membership (`group()`) */
 /** @typedef {{member: unknown, act: {kind: string, member: string, project?: unknown}}} AccountAsk what the paying account's service is asked (R31) */
-/** @typedef {{member: string, project?: string}} Who whose act it is: the member, and the project it names */
+/** @typedef {Transcription & {member: string, project?: string}} Who whose act it is: the member, and the project it names */
 /** @typedef {[string, (w: Group) => Promise<Transcription>, RegExp]} StopCase a case: its label, what it sets up and hands in, and what the basis says */
 
 registerDoctypes(registerDoctype);
@@ -275,6 +275,7 @@ test("R29 R21: without a member's act `read` is tiers 1-3's exactly (no key adde
 });
 
 test("R29 R6 R9 R23: tier4Pages and tier4Extend: the pages selected are the unread ones (a scan marker still standing, or OCR read to no glyph), none when encrypted; an answer naming no model is refused; a page not asked, or one carrying text, is never merged and is named; a page the AI left out stays unread", async () => {
+  /** @type {PageAsk} */
   const floored = { page: 3, text: "", undetermined: [{ page: 3, reason: "ocr_below_floor", count: 1 }] };
   assert.deepEqual(tier4Pages(i2([...PAGES, floored])), [1, 2, 3]);
   assert.deepEqual(tier4Pages(i2([...PAGES, { page: 4, text: "", undetermined: [{ page: null, reason: "encrypted", count: 1 }] }])), []);
@@ -375,6 +376,7 @@ test("R29 (N853a): every refusal the real ai-accounts.accountFor answers for the
 
 test("R29 (N853a, control, K874): every other stop is aiNote alone, with no aiRefusal key: a declining AI, an unreachable AI, an answer naming no model, no text returned, no member's act, no accounts, an accountFor or useCheck that throws, no limits checked, no AI set up, no page left; and a filled reading carries none", async () => {
   const { acc } = await group();
+  /** @type {Transcription} */
   const base = { member: "ann", accounts: acc, useCheck: async () => null };
   // fixtures-generic: busy
   // fixtures-contract: store-assembly transcribe-answer

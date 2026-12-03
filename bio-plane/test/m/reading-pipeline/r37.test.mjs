@@ -9,7 +9,7 @@ import { read, tier2Escalate, WHOLE_READ_MAX, MULTIPART_READ_MAX } from "../../.
 import { synthPdf } from "./bigpdf.mjs";
 import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
-/** @import { Reading, ReadAnswer, ReadOptions, Evidence, Binding } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { Reading, ReadAnswer, ReadOptions, Evidence, Binding, I2Text } from "../../../src/reading-pipeline/index.mjs" */
 /** @import { MemberReply, EvidenceStore } from "./fixture.mjs" */
 
 /** @typedef {{num: number, body?: string, head?: string, stream?: Buffer}} PdfObj one object of a PDF: its number and its body, or its stream's head and bytes */
@@ -122,6 +122,7 @@ test("R37 (F4): a scanned PDF read while the OCR member answers 503 or is unreac
 });
 
 test("R37 (F4): tier 2 says `transient` when the PDF member answers 5xx or its binding throws, and not when it answers and cannot help", async () => {
+  /** @type {I2Text} */
   const text = { document: "x", pages: [{ page: 0, text: "x", undetermined: [] }], undetermined: [{ page: 0, reason: "undecoded_font", count: 9 }], counts: { chars: 1, undetermined: 9 } };
   /** @param {() => Promise<Response>} fetch */
   const ask = (fetch) => tier2Escalate({ PDF_WORKER: { fetch } }, { sha: "a".repeat(64), storeName: "bio", text });

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { read } from "../../../src/reading-pipeline/index.mjs";
 import { bucket, evidenceStore, hold, doc, withEntry, i2, folio } from "./fixture.mjs";
 /** @import { Doc, ReadAnswer, ReadOptions, Reading, TextUnit } from "../../../src/reading-pipeline/index.mjs" */
-/** @import { Bucket, PageAsk } from "./fixture.mjs" */
+/** @import { Bucket, PageAsk, TestEntry } from "./fixture.mjs" */
 /** @typedef {{num: number, body?: string, head?: string, stream?: Buffer}} PdfObject one object of a PDF written out: its number, and its body or its stream with the stream's head */
 
 /** @param {number} i @returns {string} */
@@ -75,7 +75,7 @@ test("R45 (K4904, item 8): a list cursor (a slide, a sheet block) is stepped to 
 test("R45 (K4904, item 9): a reading lists folio_pages, the pages whose only text is a folio over a picture; absent when there are none", async () => {
   const b = bucket();
   const d = await hold(b, "%PDF-stand-in");
-  /** @param {PageAsk[]} pages */
+  /** @param {PageAsk[]} pages @returns {TestEntry} */
   const pdf = (pages) => ({ format: "pdf", detect: () => null, structure: async () => ({ ok: true, pages: pages.length, text: i2(pages) }) });
   await withEntry(pdf([{ page: 0, text: "Real text of page zero" }, { page: 1, text: "12", undetermined: [folio(1)] }, { page: 2, text: "14", undetermined: [folio(2)] }]), async () => {
     const out = await readOf(b, doc({ digest: d, bytes: 13, ct: "application/pdf", format: "pdf" }));

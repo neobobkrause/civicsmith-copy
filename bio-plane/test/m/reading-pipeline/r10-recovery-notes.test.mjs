@@ -16,6 +16,7 @@ import { rangedNotesFiles } from "../pdf-reader/fixtures.mjs";
 /** @typedef {{seed: string, structure?: string, size: {pages: number, lines: number}, truncate?: number}} Recipe a generator's PDF recipe, its kind left out */
 /** @typedef {{get: (key: string) => Promise<{size: number, arrayBuffer: () => Promise<ArrayBuffer>} | null>}} Held the bucket the member reads */
 
+/** @type {{fetch: (request: Request, env: unknown) => Promise<Response>}} */
 const worker = (await import(pathToFileURL(BUNDLE).href)).default;
 /** @param {Recipe} recipe @returns {Promise<Uint8Array>} */
 const bytesOf = (recipe) => generate({ kind: "pdf", ...recipe }).bytes();
@@ -38,7 +39,8 @@ async function readOut(recipe, { cursor, withWorker = false } = {}) {
   const b = bucket();
   const d = await hold(b, bytes);
   /** @type {Env} */
-  const env = withWorker ? { PDF_WORKER: memberOver(b) } : {};
+  const env = {};
+  if (withWorker) env.PDF_WORKER = memberOver(b);
   /** @type {ReadOptions} */
   const opts = { evidence: evidenceStore(b), env, storeName: "bio" };
   if (cursor !== undefined) opts.cursor = cursor;
@@ -70,7 +72,7 @@ test("R62 (cause 9): a 30-page PDF whose cross-reference is damaged and eight of
   let n = 0;
   const text = Buffer.from(synthPdf({ pages: 30, linesPerPage: 3, targetBytes: 0 })).toString("latin1")
     .replace(/startxref\n\d+/, "startxref\n7")
-    .replace(/(\d+) 0 obj\n(<< \/Type \/Page \/Parent)/g, (m, num, rest) => (n++ < 8 ? `${num} 0 xxx\n${rest}` : m));
+    .replace(/(\d+) 0 obj\n(<< \/Type \/Page \/Parent)/g, /** @param {string} m @param {string} num @param {string} rest @returns {string} */ (m, num, rest) => (n++ < 8 ? `${num} 0 xxx\n${rest}` : m));
   const bytes = new Uint8Array(Buffer.from(text, "latin1"));
   const b = bucket();
   const d = await hold(b, bytes);

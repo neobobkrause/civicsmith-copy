@@ -49,7 +49,9 @@ const u32 = (n) => Buffer.from([n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (
 /** @param {ZipFile[]} files @returns {Uint8Array} */
 function zip(files) {
   /** @type {Buffer[]} */
-  const locals = [], centrals = [];
+  const locals = [];
+  /** @type {Buffer[]} */
+  const centrals = [];
   let offset = 0;
   for (const f of files) {
     const nameB = Buffer.from(f.name, "utf-8"), data = Buffer.from(f.data, "utf-8");

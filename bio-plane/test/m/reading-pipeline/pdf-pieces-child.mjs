@@ -20,10 +20,8 @@ const world = fresh();
 const digest = await hold(world.evidence, bytes);
 /** @param {CaptureDoc} document @param {ReadOptions} [extra] @returns {Promise<ReadAnswer>} */
 const call = (document, extra = {}) => {
-  const view = world.view();
-  /** @type {ReadOptions} */
-  const viewed = view === undefined ? {} : { view };   /* the view, where the combination gives one */
-  return read(document, { evidence: evidenceStore(world.evidence), env: {}, storeName: "bio", ...viewed, ...extra });
+  /* none, where the combination gives none: `read` reads a null view as none, as it reads an absent one */
+  return read(document, { evidence: evidenceStore(world.evidence), env: {}, storeName: "bio", view: world.view() ?? null, ...extra });
 };
 const document = doc({ digest, bytes: bytes.length, ct: "application/pdf", format: "pdf" });
 let peak = 0;
@@ -35,7 +33,11 @@ if (mode === "whole") {
   console.log(JSON.stringify({ ms: performance.now() - t0, units: (made.text_units || []).length, pages: "page_count" in made.reading ? made.reading.page_count : undefined, served: world.evidence.served }));
 } else {
   /** @type {number[]} */
-  const ms = [], gets = [], served = [];
+  const ms = [];
+  /** @type {number[]} */
+  const gets = [];
+  /** @type {number[]} */
+  const served = [];
   /** @type {Set<number | undefined>} */
   const pages = new Set();
   /** @type {(number | null)[]} */

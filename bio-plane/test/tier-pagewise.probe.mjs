@@ -74,10 +74,20 @@ import { extractPdfStructure } from "../src/pdfstructure.mjs";
 import { perPageTierWinner, mergeTier2Text, TIER_RULE } from "../src/textchain.mjs";
 import { civicsmithUserAgent } from "../src/acquisition/index.mjs";
 
+/** @typedef {{getDocumentProxy: (bytes: Uint8Array) => Promise<unknown>, extractText: (pdf: unknown, opts: {mergePages: boolean}) => Promise<{text: string | string[]}>}} Unpdf the two calls of unpdf this probe makes */
+/** @typedef {{count?: number | null}} ProbeMarker an undetermined marker, read for its count */
+/** @typedef {{page: number, text?: string | null, undetermined?: readonly ProbeMarker[] | null}} ProbePage one page of a decode, read for its text and markers */
+/** @typedef {{pages?: readonly ProbePage[], undetermined?: unknown, counts?: unknown, error?: string}} Decode a decode of a document as this probe reads it, or why tier 2 could not make one */
+/** @typedef {{id: string, bytes: Uint8Array, size: number, sha: string}} ProbeDoc a document measured: its id, bytes, size and digest */
+/** @typedef {{page: number, u1: number, u2: number, c1: number, c2: number}} Row one page's figures under both decodes */
+/** @typedef {{id: string, error?: string, sha?: string, size?: number, rows?: Row[], t1?: Decode, t2?: Decode}} Measured one document's measurement, or why it was skipped */
+/** @typedef {{[id: string]: Decode | undefined}} Recorded `tier2-recorded.json`: each document's recorded tier-2 decode */
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURES = join(HERE, "fixtures", "cpdf20");
 const RECORDED = join(FIXTURES, "tier2-recorded.json");
 const argv = new Set(process.argv.slice(2));
+/** @param {Uint8Array} b @returns {string} */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 
 /* THE FIXTURE FLOOR. A totality assertion over an empty corpus passes for free —
@@ -89,6 +99,7 @@ const FIXTURE_FLOOR = 4;
    plane's. Resolved through the member's own package the way `pdf-worker`'s suite
    resolves miniflare through the plane's — the mechanism COPIED, not a second one
    invented (CPDF-9). Absent install is NAMED, never silently skipped. */
+/** @returns {Promise<Unpdf | null>} */
 async function loadUnpdf() {
   try {
     const req = createRequire(join(HERE, "..", "..", "pdf-worker", "package.json"));
@@ -102,13 +113,18 @@ async function loadUnpdf() {
    deliberately rather than imported: importing the member's handler would drag
    its Workers runtime surface into a node probe, and the thing being measured is
    the TEXT SHAPE, which is I2's and is what both tiers agree on. */
+/** @param {Unpdf} unpdf @param {Uint8Array} bytes */
 async function tier2Text(unpdf, bytes) {
   const pdf = await unpdf.getDocumentProxy(bytes);
   const { text } = await unpdf.extractText(pdf, { mergePages: false });
   const perPage = Array.isArray(text) ? text : [text];
-  const pages = [], undetermined = [];
+  /** @type {{page: number, text: string, undetermined: ProbeMarker[]}[]} */
+  const pages = [];
+  /** @type {ProbeMarker[]} */
+  const undetermined = [];
   for (let i = 0; i < perPage.length; i++) {
     const pageText = perPage[i] || "";
+    /** @type {ProbeMarker[]} */
     const u = [];
     if (pageText.trim().length === 0) {
       const m = { page: i, reason: "no_text_layer", font: null, codes: "", count: 0 };
@@ -121,11 +137,14 @@ async function tier2Text(unpdf, bytes) {
            counts: { chars: document.length, undetermined: undetermined.length } };
 }
 
+/** @param {ProbePage} p @returns {number} */
 const undetChars = (p) => (p.undetermined || []).reduce((n, m) => n + (m.count || 0), 0);
 
 /* The two candidate rules, side by side, so the report is a comparison rather
    than an assertion. C1 is the design as written; C2 is what ships. */
+/** @param {number} u1 @param {number} u2 @returns {string} */
 const C1 = (u1, u2) => (u2 < u1 ? "tier2" : "tier1");
+/** @param {number} u1 @param {number} u2 @param {number} c1 @param {number} c2 @returns {string} */
 const C2 = (u1, u2, c1, c2) => (u2 < u1 && c2 > c1 ? "tier2" : "tier1");
 
 /* NAMED, NOT WALKED: a corpus defined as "whatever is in the directory" shrinks in
@@ -133,7 +152,12 @@ const C2 = (u1, u2, c1, c2) => (u2 < u1 && c2 > c1 ? "tier2" : "tier1");
    probe's own floor exists to catch. */
 const FIXTURE_MANIFEST = ["legistar-73450.pdf", "legistar-73545.pdf",
                           "legistar-73550.pdf", "legistar-73618.pdf"];
+/** A thrown value's message, read as before.
+ * @param {unknown} e @returns {string} */
+const messageOf = (e) => String(/** @type {{message?: unknown}} */ (e).message);   /* whatever was thrown, read for its message */
+/** @returns {ProbeDoc[]} */
 function fixtureDocs() {
+  /** @type {ProbeDoc[]} */
   const out = [];
   for (const f of FIXTURE_MANIFEST) {
     const path = join(FIXTURES, f);
@@ -144,19 +168,23 @@ function fixtureDocs() {
   return out;
 }
 
+/** @param {ProbeDoc[]} docs @param {Unpdf | null} unpdf @param {Recorded | null} recorded @returns {Promise<Measured[]>} */
 async function measure(docs, unpdf, recorded) {
+  /** @type {Measured[]} */
   const out = [];
   for (const d of docs) {
     let s;
-    try { s = await extractPdfStructure(d.bytes); } catch (e) { out.push({ id: d.id, error: String(e.message) }); continue; }
+    try { s = await extractPdfStructure(d.bytes); } catch (e) { out.push({ id: d.id, error: messageOf(e) }); continue; }
     if (!s.ok) { out.push({ id: d.id, error: s.reason }); continue; }
     const t1 = s.text;
+    /** @type {Decode | null | undefined} */
     let t2 = null;
-    if (unpdf) { try { t2 = await tier2Text(unpdf, d.bytes); } catch (e) { t2 = { error: String(e.message) }; } }
+    if (unpdf) { try { t2 = await tier2Text(unpdf, d.bytes); } catch (e) { t2 = { error: messageOf(e) }; } }
     else if (recorded && recorded[d.id]) t2 = recorded[d.id];
     if (!t2 || t2.error) { out.push({ id: d.id, error: `tier2: ${t2 ? t2.error : "unavailable"}` }); continue; }
     const p1 = t1.pages || [], p2 = t2.pages || [];
     const n = Math.max(p1.length, p2.length);
+    /** @type {Row[]} */
     const rows = [];
     for (let i = 0; i < n; i++) {
       const a = p1.find((p) => p.page === i) || { page: i, text: "", undetermined: [] };
@@ -169,12 +197,13 @@ async function measure(docs, unpdf, recorded) {
   return out;
 }
 
+/** @param {Measured[]} measured @param {string} label */
 function report(measured, label) {
   let pages = 0, c1t2 = 0, c2t2 = 0, degraded = 0, lost = 0, gained = 0, missed = 0;
   let t2ReportedUndetChars = 0;
   for (const m of measured) {
     if (m.error) { console.log(`  ${m.id.padEnd(22)} SKIP ${m.error}`); continue; }
-    for (const r of m.rows) {
+    for (const r of m.rows ?? []) {
       pages++;
       if (r.u2 > 0) t2ReportedUndetChars++;
       const a = C1(r.u1, r.u2), b = C2(r.u1, r.u2, r.c1, r.c2);
@@ -197,19 +226,25 @@ function report(measured, label) {
 /* The census's agent is composed by `acquisition`'s one composer (its R24), never a written copy (N542). */
 const UA = civicsmithUserAgent("0.58.0", "biosmoke7", "acquire");
 const CACHE = "/var/tmp/cpdf20-corpus/docs";
+/** @param {number} [limit] @returns {Promise<ProbeDoc[]>} */
 async function censusDocs(limit = 60) {
   mkdirSync(CACHE, { recursive: true });
-  const wanted = [], seen = new Set();
+  /** @type {{id: string, url: string}[]} */
+  const wanted = [];
+  /** @type {Set<unknown>} */
+  const seen = new Set();
   try {
-    const matters = await (await fetch(
+    const matters = /** @type {{MatterId: unknown}[]} */ (await (await fetch(   /* Legistar's matters listing, as its web API answers it */
       "https://webapi.legistar.com/v1/oakland/matters?%24top=60&%24orderby=MatterLastModifiedUtc%20desc",
-      { headers: { "user-agent": UA } })).json();
+      { headers: { "user-agent": UA } })).json());
     for (const m of matters) {
       if (wanted.length >= limit) break;
+      /** @type {{MatterAttachmentHyperlink?: string, MatterAttachmentId?: unknown}[]} */
       let atts = [];
       try {
-        atts = await (await fetch(`https://webapi.legistar.com/v1/oakland/matters/${m.MatterId}/attachments`,
-          { headers: { "user-agent": UA } })).json();
+        atts = /** @type {{MatterAttachmentHyperlink?: string, MatterAttachmentId?: unknown}[]} */ (await (await fetch(   /* a matter's attachments, as Legistar's web API answers them */
+          `https://webapi.legistar.com/v1/oakland/matters/${m.MatterId}/attachments`,
+          { headers: { "user-agent": UA } })).json());
       } catch { continue; }
       for (const a of atts) {
         if (wanted.length >= limit) break;
@@ -218,13 +253,15 @@ async function censusDocs(limit = 60) {
         wanted.push({ id: `legistar-${a.MatterAttachmentId}`, url: a.MatterAttachmentHyperlink });
       }
     }
-  } catch (e) { console.log(`  ! Legistar listing unavailable (${e.message})`); }
+  } catch (e) { console.log(`  ! Legistar listing unavailable (${messageOf(e)})`); }
+  /** @type {ProbeDoc[]} */
   const docs = [];
   for (const w of wanted) {
     const path = join(CACHE, `${w.id}.pdf`);
     try {
       if (!existsSync(path)) {
-        const r = await fetch(w.url, { headers: { "user-agent": UA }, redirect: "follow" });
+        const init = { headers: { "user-agent": UA }, redirect: "follow" };
+        const r = await fetch(w.url, init);
         if (!r.ok) continue;
         writeFileSync(path, new Uint8Array(await r.arrayBuffer()));
       }
@@ -252,7 +289,8 @@ if (docs.length < FIXTURE_FLOOR) {
   process.exit(2);
 }
 
-const recorded = existsSync(RECORDED) ? JSON.parse(readFileSync(RECORDED, "utf8")) : null;
+/** @type {Recorded | null} */
+const recorded = existsSync(RECORDED) ? /** @type {Recorded} */ (JSON.parse(readFileSync(RECORDED, "utf8"))) : null;   /* the decode this probe recorded */
 
 if (argv.has("--census")) {
   if (!unpdf) { console.error("--census needs unpdf: run `npm ci` in pdf-worker/."); process.exit(2); }
@@ -269,7 +307,7 @@ console.log(`\n── PER PAGE, BOTH DECODES ──`);
 console.log(`doc                  page   t1 chars  t1 undet   t2 chars  t2 undet   C1        C2`);
 for (const m of measured) {
   if (m.error) { console.log(`${m.id.padEnd(20)} SKIP ${m.error}`); continue; }
-  for (const r of m.rows) {
+  for (const r of m.rows ?? []) {
     const a = C1(r.u1, r.u2), b = C2(r.u1, r.u2, r.c1, r.c2);
     console.log(
       `${m.id.padEnd(20)}${String(r.page).padStart(5)}${String(r.c1).padStart(11)}${String(r.u1).padStart(10)}` +
@@ -287,7 +325,7 @@ const fig = report(measured, `── THE COMMITTED FIXTURE ──`);
   let awarded = 0;
   for (const m of measured) {
     if (m.error) continue;
-    for (const r of m.rows) if (C2(r.u1, r.u1, r.c1, r.c1) === "tier2") awarded++;
+    for (const r of m.rows ?? []) if (C2(r.u1, r.u1, r.c1, r.c1) === "tier2") awarded++;
   }
   console.log(`\n  BASELINE (tier 2's decode replaced by tier 1's own): ${awarded} page(s) awarded — MUST be 0`);
   if (awarded !== 0) { console.error("  BASELINE FAILED: the rule awards a page to a decode identical to tier 1."); process.exit(1); }
@@ -295,8 +333,9 @@ const fig = report(measured, `── THE COMMITTED FIXTURE ──`);
 
 if (argv.has("--record")) {
   if (!unpdf) { console.error("--record needs unpdf: run `npm ci` in pdf-worker/."); process.exit(2); }
+  /** @type {{[id: string]: unknown}} */
   const rec = {};
-  for (const m of measured) if (!m.error) rec[m.id] = { pages: m.t2.pages, undetermined: m.t2.undetermined, counts: m.t2.counts };
+  for (const m of measured) if (!m.error) rec[m.id] = { pages: m.t2?.pages, undetermined: m.t2?.undetermined, counts: m.t2?.counts };
   writeFileSync(RECORDED, JSON.stringify(rec, null, 1));
   console.log(`\nrecorded tier-2 decode for ${Object.keys(rec).length} document(s) -> ${RECORDED}`);
 }
@@ -309,7 +348,7 @@ if (argv.has("--verify")) {
     if (m.error) continue;
     const was = recorded[m.id];
     if (!was) { console.log(`  DRIFT ${m.id}: not in the recorded decode`); drift++; continue; }
-    for (const r of m.rows) {
+    for (const r of m.rows ?? []) {
       const p = (was.pages || []).find((x) => x.page === r.page);
       const cWas = p ? (p.text || "").length : 0;
       if (cWas !== r.c2) { console.log(`  DRIFT ${m.id} p${r.page}: recorded ${cWas} chars, live ${r.c2}`); drift++; }

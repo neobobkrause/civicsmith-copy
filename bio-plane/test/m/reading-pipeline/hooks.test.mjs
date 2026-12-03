@@ -9,6 +9,7 @@ import { fresh, hold, doc, member, withEntry, i2, noText, ocrAnswer } from "./fi
 import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
 /** @import { ReadAnswer, Reading } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { TestEntry } from "./fixture.mjs" */
 
 /* K1737: docprofile registers no content type of its own, so this suite registers doctypes' readers, as the plane's
    store does. */
@@ -18,8 +19,10 @@ const noop = () => {};
 /* The refusal membership's R81 answers for the same registration, so this module mints neither code itself. */
 /** @param {unknown} held @param {unknown} module @param {unknown} fn */
 const r81 = (held, module, fn) => listenerRefusal(held, module, fn, { slot: "onRead" });
-/** A registration's refusal code (none when it was recorded). @param {{ok: unknown, code?: unknown}} r @returns {unknown} */
-const codeOf = (r) => r.code;
+/** A registration's refusal code (none when it was recorded). @param {{ok: unknown}} r @returns {unknown} */
+const codeOf = (r) => ("code" in r ? r.code : undefined);
+/** A turn of the host's timers. @param {number} ms @returns {Promise<void>} */
+const pause = (ms) => new Promise((r) => setTimeout(() => r(), ms));
 /** The reading of a whole read (a later piece's facts have no `found`). @param {ReadAnswer} a @returns {Reading} */
 const readingOf = (a) => { if (!a.reading || !("found" in a.reading)) throw new Error("the answer has no reading"); return a.reading; };
 
@@ -106,7 +109,7 @@ test("R26: afterRead runs only after a commit (committed: true; any other value 
   const hook = (name, { fail = null, delay = 0 } = {}) => async (e) => {
     active++; if (active > 1) overlap = true;
     log.push([name, e]);
-    await new Promise((r) => setTimeout(r, delay));
+    await pause(delay);
     active--;
     if (fail === "throw") throw new Error(`${name} broke`);
     if (fail === "reject") return Promise.reject(new Error(`${name} rejected`));
@@ -139,7 +142,7 @@ test("R26: afterRead runs only after a commit (committed: true; any other value 
   assert.deepEqual(out.ran, [...MODULE_ORDER.filter((m) => m === "people"), "not-a-module"]);
   assert.ok(out.failed);
   assert.deepEqual(out.failed.map((f) => f.module), want.filter((m) => m !== "people"));
-  assert.deepEqual(Object.fromEntries(out.failed.map((f) => [f.module, f.error])),
+  assert.deepEqual(Object.fromEntries(out.failed.map(/** @param {{module: unknown, error: string}} f @returns {[string, string]} */ (f) => [String(f.module), f.error])),
                    { events: "events rejected", content: "content broke", duties: "sync" });
   assert.deepEqual(Object.keys(out).sort(), ["failed", "ran"]);
 
@@ -174,6 +177,7 @@ test("R27: a hook never runs inside read: read's answer, for a text capture, a P
       h.onRead(m, (/** @type {{reading: unknown}} */ e) => { calls.push(m); assert.ok(e.reading && typeof e.reading === "object" && "found" in e.reading); e.reading.found = "changed"; }, { captureClasses: ["minutes", "pdf", "html", "text/html", "application/pdf"] });
   };
   const pages = i2([{ page: 0, text: "Agenda of the council" }, { page: 1, text: "", undetermined: [noText(1)] }]);
+  /** @type {TestEntry} */
   const pdfEntry = { format: "pdf", structure: async () => ({ ok: true, text: structuredClone(pages), pages: 2, notes: [] }) };
 
   const readAll = async () => {

@@ -39,6 +39,7 @@ export default {
       const o = await env.CAPTURES.get(PREFIX + q("sha")); if (!o) throw new Error("the object is held"); const bytes = new Uint8Array(await o.arrayBuffer());
       const name = q("name");
       const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+      /** @type {number | boolean | string | undefined} */
       let r;
       if (name === "decode") r = new TextDecoder("utf-8", { fatal: false }).decode(bytes).length;
       else if (name === "blank") r = /\r?\n[ \t\f\v\u00a0 ]*(?:\r?\n[ \t\f\v\u00a0 ]*)+/.test(text);

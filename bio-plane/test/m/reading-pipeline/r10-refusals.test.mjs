@@ -8,10 +8,10 @@ import assert from "node:assert/strict";
 import { read, WHOLE_READ_MAX } from "../../../src/reading-pipeline/index.mjs";
 import { bucket, evidenceStore, hold, doc, member, withEntry, ocrAnswer } from "./fixture.mjs";
 import { pageNotRenderable } from "../../../../ocr-worker/test/fixtures.mjs";
-/** @import { Reading, ReadAnswer, ReadOptions, Doc, I2Text, Marker, Counts } from "../../../src/reading-pipeline/index.mjs" */
-/** @import { Bucket, Member } from "./fixture.mjs" */
+/** @import { Reading, ReadAnswer, ReadOptions, Doc, Env, Marker, Counts } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { Bucket } from "./fixture.mjs" */
 
-/** @param {Bucket} b @param {Doc} document @param {{cursor?: null, unitsBudget?: number, env?: {OCR_WORKER: Member}}} [extra] @returns {Promise<ReadAnswer>} */
+/** @param {Bucket} b @param {Doc} document @param {{cursor?: null, unitsBudget?: number, env?: Env}} [extra] @returns {Promise<ReadAnswer>} */
 const readOf = (b, document, extra = {}) => {
   /** @type {ReadOptions} */
   const opts = { evidence: evidenceStore(b), env: {}, storeName: "bio" };
@@ -75,7 +75,7 @@ test('R54 (G135a, G135e): heic (image/heic) is named, final, UNSUPPORTED_FORMAT,
 test('R54 (G135a, G135e): avif (image/avif) is named, final, UNSUPPORTED_FORMAT, and is no "non-textual or too large"', () =>
   namedKind("avif", pad(u8([0, 0, 0, 0x18], "ftypavif")), "image/avif", false, /AVIF/));
 test('R54 (G135a, G135e): bmp (image/bmp) is named, final, UNSUPPORTED_FORMAT, and is no "non-textual or too large"', () =>
-  namedKind("bmp", pad(u8("BM", new Array(12).fill(0), [40, 0, 0, 0])), "image/bmp", false, /BMP/));
+  namedKind("bmp", pad(u8("BM", Array.from({ length: 12 }, () => 0), [40, 0, 0, 0])), "image/bmp", false, /BMP/));
 
 test("R54 (G135e): the same kind in ranges and pieces is the same statement; a plain text that merely mentions RTF or From: is read as text", async () => {
   const b = bucket();

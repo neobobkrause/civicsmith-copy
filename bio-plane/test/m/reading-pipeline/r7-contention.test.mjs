@@ -35,7 +35,9 @@ const BAR_MS = 500, BURST = 12;
 const SPIN_QUIET_MS = 430;
 const spin = async () => { const t = performance.now(); await (await mf.dispatchFetch("http://x/spin")).json(); return performance.now() - t; };
 /** @param {number} n @returns {Promise<number>} */
-const spins = async (n) => { const a = []; for (let i = 0; i < n; i++) a.push(await spin()); return Math.max(...a); };
+const spins = async (n) => { /** @type {number[]} */ const a = []; for (let i = 0; i < n; i++) a.push(await spin()); return Math.max(...a); };
+/** A turn of the host's timers. @param {number} ms @returns {Promise<void>} */
+const pause = (ms) => new Promise((r) => setTimeout(() => r(), ms));
 /** @param {Measured} m @returns {number} */
 const barOf = (m) => BAR_MS * m.slow;
 /** @param {number[]} a @param {number} q @returns {number} */
@@ -57,7 +59,7 @@ async function measure(label, kind, bytes) {
   /** @type {number[]} */
   const ctl = [];
   { let d = false; const g = (async () => { for (let i = 0; i < 3; i++) await (await mf.dispatchFetch(`http://x/rawget?sha=${sha}`)).json(); d = true; })();
-    while (!d) { ctl.push(...await Promise.all(Array.from({ length: BURST }, cheap))); await new Promise((r) => setTimeout(r, 5)); } await g; }
+    while (!d) { ctl.push(...await Promise.all(Array.from({ length: BURST }, cheap))); await pause(5); } await g; }
   console.log(`# G82 L control ${label}: while the bucket stand-in alone reads the whole object three times: cheap read p95 ${pct(ctl, .95).toFixed(0)} max ${Math.max(...ctl).toFixed(0)} ms`);
   /** @type {number[]} */
   const waits = [];
@@ -81,7 +83,7 @@ async function measure(label, kind, bytes) {
     }
     done = true;
   })();
-  while (!done) { waits.push(...await Promise.all(Array.from({ length: BURST }, cheap))); await new Promise((r) => setTimeout(r, 10)); }
+  while (!done) { waits.push(...await Promise.all(Array.from({ length: BURST }, cheap))); await pause(10); }
   await reader;
   const slow = Math.max(1, Math.max(spinBefore, await spins(3)) / SPIN_QUIET_MS);
   console.log(`# G82 L ${label} machine: the control spin (a fixed stretch, ${SPIN_QUIET_MS} ms quiet) took at most ${(slow * SPIN_QUIET_MS).toFixed(0)} ms: slow x${slow.toFixed(2)}, the bar ${(BAR_MS * slow).toFixed(0)} ms`);

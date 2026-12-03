@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { read } from "../../../src/reading-pipeline/index.mjs";
 import { bucket, evidenceStore, hold, doc, withEntry } from "./fixture.mjs";
 import { synthPdf } from "./bigpdf.mjs";
-/** @import { ReadAnswer, ReadOptions, TextUnit } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { ReadAnswer, TextUnit } from "../../../src/reading-pipeline/index.mjs" */
 /** @import { Bucket, CaptureDoc, TestEntry } from "./fixture.mjs" */
 
 /**
@@ -146,11 +146,10 @@ export async function readCase(c) {
   const run = async () => {
     /** @type {string | null | undefined} */
     let cursor = null;
-    /** @type {ReadOptions} */
-    const units = c.maxUnits ? { maxUnits: c.maxUnits } : {};
     for (let g = 0; g < 500; g++) {
+      /* `maxUnits` only where the case states one: an undefined member is read as an absent one */
       const out = await read(document, { evidence: evidenceStore(b), env: {}, storeName: "bio", unitsBudget: c.budget,
-                                         cursor, ...units });
+                                         cursor, maxUnits: c.maxUnits || undefined });
       asks.push({ ask: cursor, record: recordOf(out, g === 0), out });
       if (out.more !== true) break;
       cursor = out.cursor;
@@ -165,9 +164,8 @@ export async function readCase(c) {
 export async function readAsk(c, cursor) {
   const b = bucket();
   const document = await c.make(b);
-  /** @type {ReadOptions} */
-  const units = c.maxUnits ? { maxUnits: c.maxUnits } : {};
+  /* `maxUnits` only where the case states one: an undefined member is read as an absent one */
   const go = () => read(document, { evidence: evidenceStore(b), env: {}, storeName: "bio", unitsBudget: c.budget,
-                                    cursor, ...units });
+                                    cursor, maxUnits: c.maxUnits || undefined });
   return c.entry ? withEntry(c.entry, go) : go();
 }

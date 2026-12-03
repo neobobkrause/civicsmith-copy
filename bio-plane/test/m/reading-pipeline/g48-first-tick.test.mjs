@@ -199,7 +199,7 @@ test("R41 (G48): the first tick builds the blocks of its own piece and counts th
   const reads = { n: 0 };
   /** @param {number} i @returns {number} */
   const rowOf = (i) => i + 1 + Math.floor(i / 50);
-  const lineRows = new Proxy(SHEET_LINES.map((_, i) => rowOf(i)), { get(target, key, recv) { if (typeof key === "string" && /^\d+$/.test(key)) reads.n++; return Reflect.get(target, key, recv); } });
+  const lineRows = new Proxy(SHEET_LINES.map((_, i) => rowOf(i)), { /** @param {number[]} target @param {string | symbol} key @param {unknown} recv */ get(target, key, recv) { if (typeof key === "string" && /^\d+$/.test(key)) reads.n++; return Reflect.get(target, key, recv); } });
   const entry = { format: "g48rows", text: async () => ({ ok: true, document: SHEET_TEXT,
     sheets: [{ name: "Budget", rows: null, cols: null, usedRows: rowOf(SHEET_LINES.length - 1), usedCols: 3,
               range: { kind: "sheet-range", sheet: "Budget", range: `A1:C${rowOf(SHEET_LINES.length - 1)}` }, text: SHEET_TEXT, cells: null, undetermined: [], lineRows }],

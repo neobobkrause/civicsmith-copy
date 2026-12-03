@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { read, CAPTURE_TEXT_UNIT_CAP, wordsIn } from "../../../src/reading-pipeline/index.mjs";
 import { bucket, evidenceStore, hold, doc, withEntry } from "./fixture.mjs";
 /** @import { Doc, ReadAnswer, ReadOptions, Reading, TextUnit } from "../../../src/reading-pipeline/index.mjs" */
-/** @import { Bucket } from "./fixture.mjs" */
+/** @import { Bucket, TestEntry } from "./fixture.mjs" */
 
 const BUDGET = 512 * 1024;
 /** @param {Bucket} b @param {Doc} document @param {ReadOptions} [opts] @returns {Promise<ReadAnswer>} */
@@ -86,7 +86,7 @@ test("R35: a 1 MB CSV read whole in pieces answers equal counts: the pieces' wor
 const rowOf = (i) => (i === 0 ? 1 : i + 1 + Math.floor(i / 50));
 const LINES = Array.from({ length: 9000 }, (_, i) => (i === 0 ? "Fund\tAmount\tNote" : `Fund ${i}\t${i * 100}\tnote about line ${i} ${"x".repeat(20)}`));
 const SHEET_WORDS = LINES.reduce((n, l) => n + wordsIn(l), 0);
-/** @param {boolean} lineRows */
+/** @param {boolean} lineRows @returns {TestEntry} */
 const sheetEntry = (lineRows) => ({ format: "t6xls", text: async () => ({ ok: true, document: LINES.join("\n"),
   sheets: [{ name: "Budget", rows: null, cols: null, usedRows: rowOf(8999), usedCols: 3,
              range: { kind: "sheet-range", sheet: "Budget", range: `A1:C${rowOf(8999)}` },

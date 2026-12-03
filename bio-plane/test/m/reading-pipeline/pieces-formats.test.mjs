@@ -7,7 +7,7 @@ import { read, CAPTURE_TEXT_UNIT_CAP, visibleTextOfHtml } from "../../../src/rea
 import { bucket, evidenceStore, hold, doc, withEntry } from "./fixture.mjs";
 import { synthPdf } from "./bigpdf.mjs";
 /** @import { Doc, ReadAnswer, ReadOptions, TextUnit } from "../../../src/reading-pipeline/index.mjs" */
-/** @import { Bucket } from "./fixture.mjs" */
+/** @import { Bucket, TestEntry } from "./fixture.mjs" */
 
 const BUDGET = 512 * 1024;
 /** @param {Bucket} b @param {Doc} document @param {ReadOptions} [opts] @returns {Promise<ReadAnswer>} */
@@ -37,6 +37,7 @@ async function allPieces(b, document, extra = {}) {
 /** @param {number} i @returns {string} */
 const paragraph = (i) => `Paragraph ${i}: ` + "the council received the staff report and public comment on the item. ".repeat(3).trim();
 const PARAS = Array.from({ length: 6000 }, (_, i) => ({ para: i, text: paragraph(i) }));
+/** @type {TestEntry} */
 const wordEntry = { format: "t6doc", text: async () => ({ ok: true, document: PARAS.map((p) => p.text).join("\n"), paragraphs: PARAS,
   counts: { chars: 1, undetermined: 0 }, undetermined: [], container: "docx" }) };
 
@@ -63,6 +64,7 @@ test("R40: a 6,000-paragraph document read at the wire's bound is cut with its t
     /* a cursor for a document that now yields another number of units is refused */
     const first = pieces[0];
     assert.ok(first);
+    /** @type {TestEntry} */
     const fewer = { ...wordEntry, text: async () => ({ ok: true, document: "x", paragraphs: PARAS.slice(0, 100), counts: { chars: 1, undetermined: 0 }, undetermined: [], container: "docx" }) };
     await withEntry(fewer, async () => {
       const out = await readOf(b, document, { unitsBudget: BUDGET, cursor: first.cursor });
@@ -89,7 +91,7 @@ test("R40: a dense PDF of 300 pages is read in pieces as a document is: every pa
 /** @param {number} i @returns {number} */
 const rowOf = (i) => (i === 0 ? 1 : i + 1 + Math.floor(i / 50));   /* a gap row every 50 lines */
 const LINES = Array.from({ length: 9000 }, (_, i) => (i === 0 ? "Fund\tAmount\tNote" : `Fund ${i}\t${i * 100}\tnote about line ${i} ${"x".repeat(20)}`));
-/** @param {boolean} lineRows */
+/** @param {boolean} lineRows @returns {TestEntry} */
 const sheetEntry = (lineRows) => ({ format: "t6xls", text: async () => ({ ok: true, document: LINES.join("\n"),
   sheets: [{ name: "Budget", rows: null, cols: null, usedRows: rowOf(8999), usedCols: 3,
              range: { kind: "sheet-range", sheet: "Budget", range: `A1:C${rowOf(8999)}` },
@@ -127,6 +129,7 @@ test("R41 (control): a sheet within the cap is one unit as before, and a text re
   const b = bucket();
   const d = await hold(b, "small sheet");
   const document = doc({ digest: d, bytes: 11, ct: "application/x-t6xls", format: "t6xls" });
+  /** @type {TestEntry} */
   const small = { format: "t6xls", text: async () => ({ ok: true, document: "a\tb\n1\t2",
     sheets: [{ name: "S", rows: null, cols: null, usedRows: 2, usedCols: 2, range: { kind: "sheet-range", sheet: "S", range: "A1:B2" },
               text: "a\tb\n1\t2", cells: null, undetermined: [] }], counts: { chars: 1, undetermined: 0 }, undetermined: [], container: "xlsx" }) };

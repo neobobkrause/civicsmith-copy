@@ -11,7 +11,7 @@ import * as rp from "../../../src/reading-pipeline/index.mjs";
 import { boundOf } from "../../../src/read-bounds.mjs";
 import { scanPdf, chunked } from "./scans.mjs";
 import { BUNDLE as PDF_WORKER_BUNDLE } from "../../../../pdf-worker/test/subject.mjs";
-/** @import { Reading, Emitted, ReadAnswer, TextUnit, Evidence, Binding } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { Reading, Emitted, ReadAnswer, ReadOptions, TextUnit, Evidence, Binding } from "../../../src/reading-pipeline/index.mjs" */
 /** @import { World, TestEntry } from "./fixture.mjs" */
 
 /* the module's names, read off its namespace so a name not yet exported fails its own test, not the file */
@@ -135,7 +135,9 @@ const pagesEntry = (pages) => ({ format: "x9pages", text: async () => ({ contain
 test("R47 R15 (G128d, red.mjs N15's shape): a page over CAPTURE_TEXT_UNIT_CAP is carried as consecutive chunks of its page, run 0, 1, ..., none truncated, their text the page's, read whole and in pieces alike; its last word is in the last chunk", async () => {
   await withEntry(pagesEntry(["small one", pageText, "small three"]), async () => {
     const { w, document } = await heldDoc("x", "x9pages");
-    for (const opts of [{ unitsBudget: Infinity }, { unitsBudget: 512 * 1024, cursor: null, maxUnits: 4096 }]) {
+    /** @type {ReadOptions[]} */
+    const asks = [{ unitsBudget: Infinity }, { unitsBudget: 512 * 1024, cursor: null, maxUnits: 4096 }];
+    for (const opts of asks) {
       const out = await read(document, { evidence: ev(w), env: {}, ...opts });
       const p1 = unitsIn(out).filter((u) => u.extent.page === 1);
       assert.ok(p1.length >= 3, `${p1.length} chunks`);

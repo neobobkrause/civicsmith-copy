@@ -71,8 +71,8 @@ function child(args, nodeArgs = []) {
   return new Promise((resolve) => {
     const p = spawn(process.execPath, [...nodeArgs, CHILD, ...args], { stdio: ["ignore", "pipe", "pipe"] });
     let out = "", err = "";
-    p.stdout.on("data", (d) => (out += d));
-    p.stderr.on("data", (d) => (err += d));
+    p.stdout.on("data", (/** @type {Buffer} */ d) => (out += d));
+    p.stderr.on("data", (/** @type {Buffer} */ d) => (err += d));
     p.on("close", (code, signal) => resolve({ code, signal, out, err }));
   });
 }

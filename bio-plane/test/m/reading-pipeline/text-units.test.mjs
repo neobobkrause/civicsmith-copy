@@ -18,6 +18,7 @@ registerDoctypes(registerDoctype);
 
 /** @import { Reading, ReadAnswer, TextCounts, TextUnit, I2Text, Page, Env } from "../../../src/reading-pipeline/index.mjs" */
 /** @import { World, TestEntry } from "./fixture.mjs" */
+/** @import { Chain } from "../../../src/textchain.mjs" */
 
 /* the reading an answer holds, with its text counts (R17) */
 /** @param {ReadAnswer} a @returns {Reading & TextCounts} */
@@ -543,13 +544,16 @@ async function outwardText() {
   /** @param {number} n */
   const t1 = (n) => i2([{ page: 0, text: "x", undetermined: Array.from({ length: n }, () => ({ page: 0, reason: "no_tounicode", count: 1 })) }]);
   const t2ok = member(() => ({ ok: true, text: i2([{ page: 0, text: "recovered words here" }]) }));
-  for (const env of [{}, { PDF_WORKER: member(() => ({ ok: false })) }, { PDF_WORKER: member(() => new Error("down")) }, { PDF_WORKER: t2ok }])
+  /** @type {Env[]} */
+  const t2Envs = [{}, { PDF_WORKER: member(() => ({ ok: false })) }, { PDF_WORKER: member(() => new Error("down")) }, { PDF_WORKER: t2ok }];
+  for (const env of t2Envs)
     say(await pdf(t1(20), env));
   say(await pdf(t1(20), { PDF_WORKER: member(() => ({ ok: true, text: { document: "", pages: [], undetermined: [], counts: { chars: 0, undetermined: 0 } } })) }));
   for (const o of ["unbound", "no_improvement", "unavailable", "merged"]) say(rp.tier2FailureNote(o) || "");
   /* tier 3 */
   // fixtures-generic: busy
   // fixtures-generic: no
+  /** @type {Env[]} */
   const ocrEnvs = [{}, { OCR_WORKER: member(() => ({ status: 500, body: {} })) }, { OCR_WORKER: member(() => new Error("down")) },
     { OCR_WORKER: member(() => ({ ok: false, reason: "busy" })) }, { OCR_WORKER: member(() => ({ ok: true })) },
     { OCR_WORKER: member(() => ocrAnswer([0, 2])) }, { OCR_WORKER: member(() => ocrAnswer([0, 1, 7])) },
@@ -568,6 +572,7 @@ async function outwardText() {
     say(rp.ocrTextFromMember(bad));
   say(rp.ocrTextFromMember(ocrAnswer([0], { floor: 0.9 })));
   /* tier 4: every stop and a success */
+  /** @type {{sha: string | null, storeName: string, i2text: I2Text | null, chain: Chain | null, wiredTier: number | null}} */
   const base = { sha: "d", storeName: "bio", i2text: scan(), wiredTier: 1, chain: rp.layerChainFor(scan(), { tier: 1, container: "pdf" }) };
   /* the paying account is ai-accounts' real one (its published `accountsServing`: a member's own key referenced), and a real group with no account for the refusal */
   const serving = (await accountsServing()).accounts;
@@ -602,6 +607,7 @@ async function outwardText() {
 }
 
 test("R22 (N1065): no place is named in this module's behaviour or outward text: its readings, notes, refusals and provenance sentences, over every branch the module has, name no place a jurisdiction profile covers (jurisdictions' full place list, read through its own `list`, never a two-name sample)", async () => {
+  /** @type {Set<string>} */
   const places = new Set();
   for (const p of listProfiles()) {
     for (const c of p.covers) {

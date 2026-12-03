@@ -12,7 +12,7 @@ import { EVIDENCE_PREFIX, fresh, bucket, evidenceStore, hold, doc, member, withE
 import { combine } from "../../../../jurisdictions/index.mjs";
 import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
-/** @import { Fields, Tier2Result, Reading, Emitted, TextCounts, HeldBytes } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { Fields, Tier2Result, Reading, Emitted, TextCounts, HeldBytes, DocTypeLike, Doc } from "../../../src/reading-pipeline/index.mjs" */
 
 /* K1737: docprofile registers no content type of its own, so this suite registers doctypes' readers, as the plane's
    store does. */
@@ -129,6 +129,7 @@ test("R23 R10 R11 R12 R13 R14 R15 R17: layerChainFor, readingFromWire, textCount
   const named = layerChainFor({ producer: { determination: "ocr", ocr: { engine: "ABBYY", field: "producer", marker: "abbyy" } } }, { tier: 1, container: "pdf" });
   assert.deepEqual(named.map((s) => [s.step, s.engine ?? null, s.cap]), [["layer", null, null], ["ocr", "ABBYY", null]]);
   /* readingFromWire: a determined wire answer and an undetermined one; no wire, no reading */
+  /** @type {DocTypeLike} */
   const docType = { type: { key: "generic", version: 1 } };
   const ok = readingFromWire({ wired: { determined: true, doctype: docType, parsed: { entities: [{ kind: "k", key: "1" }] }, why: "why",
                                         parse_error: null, position_why: null, position_parts: 0 },
@@ -182,7 +183,7 @@ test("R2 R23: bytesOf reads the whole object held under the document's fingerpri
   for (const p of parts) shas.push(await hold(b, p));
   const whole = new Uint8Array(third * 3);
   parts.forEach((p, i) => whole.set(p, i * third));
-  /** @param {string} digest */
+  /** @param {string} digest @returns {Doc} */
   const document = (digest) => ({ capture: { sha256: digest }, parts: parts.map((p, i) => ({ sha256: shas[i], bytes: p.length })) });
   /* control: parts only (no whole held), 21 MiB, over MULTIPART_READ_MAX: refused as before */
   const wholeSha = sha256Of(whole);

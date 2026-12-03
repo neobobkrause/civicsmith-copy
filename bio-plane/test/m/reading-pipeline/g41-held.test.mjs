@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { deflateRawSync } from "node:zlib";
 import { read, cellsInRange, emittedFieldsOf, INLINE_CELLS_MAX_BYTES, wordsIn } from "../../../src/reading-pipeline/index.mjs";
 import { bucket, evidenceStore, hold, doc, withEntry } from "./fixture.mjs";
-/** @import { Doc, Evidence, Fields, Reading, Emitted, ReadAnswer, ReadOptions, TextUnit, SheetItem } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { Doc, Evidence, Fields, Reading, Emitted, ReadAnswer, ReadOptions, TextUnit, SheetItem, I2Text } from "../../../src/reading-pipeline/index.mjs" */
 /** @import { Bucket, TestEntry } from "./fixture.mjs" */
 
 /** @typedef {{[member: string]: unknown, source?: string | {cell?: string, ref?: string} | null, value?: unknown}} Cell a typed cell an entry states: its source (a ref, or a place naming it) and value */
@@ -274,7 +274,7 @@ const held = (name, extra = {}) => ({ name, rows: null, cols: null, usedRows: 3,
 /** @param {string} name */
 const listed = (name) => ({ name, rows: null, cols: null, usedRows: 1, usedCols: 1, range: { kind: "sheet-range", sheet: name, range: "A1:A1" },
   text: "x", cells: [{ source: "A1", value: "x", type: "text", declared: null, cached: null, formula: null }], undetermined: [] });
-/** @param {SheetItem[]} sheets */
+/** @param {SheetItem[]} sheets @returns {I2Text} */
 const book = (sheets) => ({ ok: true, container: "xlsx", document: sheets.map((s) => s.text).join("\n"), sheets,
   counts: { chars: 10, undetermined: 0 }, undetermined: [] });
 
@@ -366,7 +366,7 @@ test("R44 (G41): `cellsInRange` answers `cells_not_interpretable` for an entry w
     const missing = doc({ digest: "e".repeat(64), bytes: 9, ct: "application/x-t41", format: "t41" });
     const gone = await cellsInRange(store(b), missing, { format: "t41", sheet: "Big" });
     assert.equal(gone.ok, false); assert.equal(gone.reason, "bytes_not_held"); assert.equal(gone.failure, "transient");
-    const noStore = await cellsInRange(/** @type {Evidence} */ (/** @type {unknown} */ (null)), document, { format: "t41", sheet: "Big" });
+    const noStore = await cellsInRange(null, document, { format: "t41", sheet: "Big" });
     assert.equal(noStore.ok, false); assert.equal(noStore.reason, "bytes_not_held");
     const thrown = await cellsInRange({ head: () => { throw new Error("store down"); }, get: () => { throw new Error("store down"); } }, document, { format: "t41", sheet: "Big" });
     assert.equal(thrown.ok, false); assert.equal(thrown.reason, "bytes_not_held"); assert.equal(thrown.failure, "transient");

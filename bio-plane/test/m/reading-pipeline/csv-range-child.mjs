@@ -9,7 +9,7 @@ import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
 import { read } from "../../../src/reading-pipeline/index.mjs";
 import { fresh, hold, doc, evidenceStore, sha } from "./fixture.mjs";
-/** @import { Fields, ReadOptions, Reading, PieceFacts } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { Fields, Reading, PieceFacts } from "../../../src/reading-pipeline/index.mjs" */
 
 /** @typedef {{FIRSTMARK: number, MIDMARK: number | null, LASTMARK: number | null, ROWS?: number}} Marks the row each mark is on, and the rows made */
 /** @typedef {{range: string | null | undefined, from: number | undefined, to: number | undefined}} Found a mark found: its unit's range and the unit's own rows */
@@ -76,9 +76,6 @@ const digest = all ? sha(all) : hash.digest("hex");
 if (all) { await hold(w.evidence, all); all = null; }
 const document = doc({ digest, bytes: size, ct: "text/csv", format: shape === "undetermined" ? "undetermined" : "csv", parts: parts.length ? parts : null });   /* null: no parts */
 const store = evidenceStore(w.evidence);
-/* the view, as a caller hands it (none when the combination gives none) */
-/** @returns {ReadOptions} */
-const viewed = () => { const view = w.view(); return view === undefined ? {} : { view }; };
 gc();
 const reads = []; const base = w.evidence.calls.length;
 let peak = 0; const timer = setInterval(() => { peak = Math.max(peak, process.memoryUsage().heapUsed); }, 5);
@@ -87,7 +84,7 @@ let peak = 0; const timer = setInterval(() => { peak = Math.max(peak, process.me
 const out = { shape, size, marks: MARKS, ticks: 0, units: 0, maxGets: 0, words: 0, rows: 0, dup: 0, found: {}, facts: null, notInPieces: null };
 /* a read that is not in pieces says it is read in pieces and reads none of it */
 {
-  const n = await read(document, { evidence: store, ...viewed(), env: {} });
+  const n = await read(document, { evidence: store, view: w.view() ?? null, env: {} });   /* none: `read` reads a null view as none */
   if (!n.reading) throw new Error("a read answers a reading");
   out.notInPieces = { failure: n.reading.failure, basis: n.reading.basis, units: (n.text_units || []).length };
 }
@@ -97,7 +94,7 @@ let cursor = null;
 const rowsSeen = new Uint8Array(MARKS.ROWS + 2);
 for (;;) {
   const g0 = w.evidence.calls.length;
-  const r = await read(document, { evidence: store, ...viewed(), env: {}, cursor, maxUnits: 4096, unitsBudget: 2 * 1024 * 1024 });
+  const r = await read(document, { evidence: store, view: w.view() ?? null, env: {}, cursor, maxUnits: 4096, unitsBudget: 2 * 1024 * 1024 });
   out.ticks++;
   out.maxGets = Math.max(out.maxGets, w.evidence.calls.slice(g0).filter((c) => c[0] === "get").length);
   if (out.ticks === 1) {

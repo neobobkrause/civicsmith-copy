@@ -18,6 +18,7 @@ const BUDGET = 2 * 1024 * 1024, MAX_UNITS = 4096;
 const LINES = 120000;
 /** @returns {string} */
 function longLog() {
+  /** @type {string[]} */
   const out = new Array(LINES + 1);
   for (let i = 0; i < LINES; i++) out[i] = `line ${String(i).padStart(6, "0")} ` + "council-minutes ".repeat(5).padEnd(87, ".");
   out[LINES] = "ENDMARKER" + " ".repeat(51);

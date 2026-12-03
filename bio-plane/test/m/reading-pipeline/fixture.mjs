@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { read } from "../../../src/reading-pipeline/index.mjs";
 import { registerFormat, unregisterFormat, getFormat } from "../../../src/formats.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
-/** @import { Doc, Env, Fields, Marker, I2Text, ReadAnswer, ReadOptions, TextProducer } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { Doc, Env, Fields, Marker, I2Text, ReadAnswer, TextProducer } from "../../../src/reading-pipeline/index.mjs" */
 /** @import { Detection, EntrySlot } from "../../../src/formats.mjs" */
 /** @import { View } from "../../../../jurisdictions/types.mjs" */
 
@@ -81,12 +81,12 @@ import { combine } from "../../../../jurisdictions/index.mjs";
  * I2 text with per-page grain, as `i2` builds it: the document, its pages, its markers and counts, and the members handed beside.
  * @typedef {I2Text & {document: string, pages: FixturePage[], undetermined: Marker[], counts: {chars: number, undetermined: number}}} FixtureI2
  */
-/** @typedef {{page: number, reason: string, font: null, codes: string | null, count: number, rect?: number[], area_share?: number}} FixtureMarker an undetermined marker in pdf-reader's shape */
+/** @typedef {Marker & {page: number, reason: string, font: null, codes: string | null, count: number, rect?: number[], area_share?: number}} FixtureMarker an undetermined marker in pdf-reader's shape */
 /** @typedef {{text: string, source: {kind: string, ref: string, page: number, rect: number[]}, confidence: string}} OcrRegion an OCR region */
 /**
  * An OCR member answer: the engine and its calibration, and its pages' regions.
- * @typedef {{ok: true, engine: string, version: string, cap: string, measured_by: string, confidence_floor: number | null,
- *            pages: {page: number, regions: OcrRegion[]}[]}} OcrReply
+ * @typedef {MemberReply & {ok: true, engine: string, version: string, cap: string, measured_by: string, confidence_floor: number | null,
+ *                         pages: {page: number, regions: OcrRegion[]}[]}} OcrReply
  */
 
 /** @param {string | Uint8Array} b @returns {string} */
@@ -98,8 +98,7 @@ export const EVIDENCE_PREFIX = "bio/captures/";
    bytes every `get` handed out (G68: what a tick transfers). */
 /** @returns {Bucket} */
 export function bucket() {
-  /** @type {Map<string, Uint8Array>} */
-  const held = new Map();
+  const held = new Map(/** @type {[string, Uint8Array][]} */ ([]));   /* none held yet */
   /** @type {BucketCall[]} */
   const calls = [];
   /** @param {string} k @param {ByteRange | null} range @param {Uint8Array} b @returns {BucketObject} */
@@ -130,7 +129,7 @@ export const evidenceStore = (b) => (b ? { head: (d) => b.head(`${EVIDENCE_PREFI
 
 /* calibration's R10 (`liveCalibration`) over an in-memory list, every question recorded. */
 /** @param {{live?: CalibrationRow[] | undefined, throws?: boolean | undefined}} [opts] @returns {Calibration} */
-export function calibration({ live = [], throws = false } = {}) {
+export function calibration({ live = /** @type {CalibrationRow[]} */ ([]), throws = false } = {}) {   /* none live */
   /** @type {CalibrationAsk[]} */
   const asked = [];
   return {
@@ -160,9 +159,8 @@ export function fresh({ evidence = /** @type {E} */ (bucket()), env = {}, cal = 
       /** @type {Env} */
       const en = e || w.env || {};
       const view = w.view();
-      /** @type {ReadOptions} */
-      const viewed = view === undefined ? {} : { view };   /* the view, where the combination gives one */
-      return read(document, { evidence: evidenceStore(w.evidence), env: en, storeName, ...viewed,
+      /* none, where the combination gives none: `read` reads a null view as none, as it reads an absent one */
+      return read(document, { evidence: evidenceStore(w.evidence), env: en, storeName, view: view ?? null,
                               planeVersion: en.VERSION || null,
                               liveCalibration: w.cal ? (q) => (w.cal ? w.cal.liveCalibration(q) : null) : null });
     } };

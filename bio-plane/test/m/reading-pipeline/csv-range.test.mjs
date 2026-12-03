@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { fresh, hold, doc, evidenceStore, sha } from "./fixture.mjs";
 import { read, cellsInRange, rangeSource, WHOLE_READ_MAX } from "../../../src/reading-pipeline/index.mjs";
 import { boundOf } from "../../../src/read-bounds.mjs";
-/** @import { Evidence, Reading, Emitted } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { Evidence, Reading, Emitted, ReadOptions } from "../../../src/reading-pipeline/index.mjs" */
 /** @import { World, CaptureDoc } from "./fixture.mjs" */
 
 /** @typedef {{range: string, from: number, to: number}} Found a mark's unit: its extent's range and the rows it holds */
@@ -118,7 +118,9 @@ test("R44 R45 (K4868): the typed cells of a row of a CSV past a whole read are m
   assert.equal(third.ok, true);
   assert.ok(Array.isArray(third.cells));
   assert.equal(third.cells[2].value, "a note, row 3 THIRDMARK");
-  const first = await read(document, { evidence: ev, env: {}, view: w.view(), cursor: null });
+  const view = w.view();
+  assert.ok(view);
+  const first = await read(document, { evidence: ev, env: {}, view, cursor: null });
   assert.ok(first.reading && "content_type" in first.reading);
   const emitted = /** @type {Reading & Emitted} */ (first.reading);   /* a reading carries what its entry emitted (R28), which Reading's typedef does not name */
   assert.equal(emitted.cells_held?.[0], "csv");
@@ -157,7 +159,10 @@ test("R37 R54 (K4868): a CSV past its own bound is refused at once, final, with 
   /** @type {Evidence} */
   const store = { head: async () => null, get: async (k) => { calls.push(k); return null; } };
   for (const cursor of [undefined, null]) {
-    const out = await read(doc({ digest: "b".repeat(64), bytes: bound + 1, ct: "text/csv", format: "csv" }), { evidence: store, env: {}, ...(cursor === undefined ? {} : { cursor }) });
+    /** @type {ReadOptions} */
+    const opts = { evidence: store, env: {} };
+    if (cursor !== undefined) opts.cursor = cursor;
+    const out = await read(doc({ digest: "b".repeat(64), bytes: bound + 1, ct: "text/csv", format: "csv" }), opts);
     assert.ok(out.reading && "content_type" in out.reading && "size" in out.reading && "bound" in out.reading && "key" in out.reading);
     assert.equal(out.reading.failure, "final");
     assert.equal(out.reading.reason, "TOO_LARGE");
@@ -175,7 +180,9 @@ test("R45 R40 (K4868): a CSV the windows cannot take (UTF-16) past a whole read 
   const u16 = new Uint8Array(2 + rowsText.length * 2); u16[0] = 0xff; u16[1] = 0xfe;
   for (let i = 0; i < rowsText.length; i++) { u16[2 + 2 * i] = rowsText.charCodeAt(i); }
   const small = doc({ digest: await hold(w.evidence, u16), bytes: u16.length, ct: "text/csv", format: "csv" });
-  const out = await read(small, { evidence: evidenceStore(w.evidence), env: {}, view: w.view(), cursor: null });
+  const view = w.view();
+  assert.ok(view);
+  const out = await read(small, { evidence: evidenceStore(w.evidence), env: {}, view, cursor: null });
   assert.ok(out.reading && "content_type" in out.reading && out.reading.provenance);
   assert.equal(out.reading.failure ?? null, null, "under a whole read, read whole as before");
   assert.equal(out.more, false);
@@ -188,7 +195,9 @@ test("R45 R40 (K4868): a CSV the windows cannot take (UTF-16) past a whole read 
   for (let at = 2; at + unit.length <= bigBytes.length; at += unit.length) bigBytes.set(unit, at);
   const bw = fresh();
   const bigDoc = doc({ digest: await hold(bw.evidence, bigBytes), bytes: bigBytes.length, ct: "text/csv", format: "csv" });
-  const refused = await read(bigDoc, { evidence: evidenceStore(bw.evidence), env: {}, view: bw.view(), cursor: null });
+  const bigView = bw.view();
+  assert.ok(bigView);
+  const refused = await read(bigDoc, { evidence: evidenceStore(bw.evidence), env: {}, view: bigView, cursor: null });
   assert.ok(refused.reading && "size" in refused.reading && "bound" in refused.reading);
   assert.equal(refused.reading.failure, "final");
   assert.equal(refused.reading.reason, "TOO_LARGE");

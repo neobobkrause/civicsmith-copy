@@ -213,6 +213,7 @@ test("R40 (G68): a text of with a BOM: the pieces read by windows are the one-pi
   textByWindows("with a BOM", "﻿" + lineLog(20000), { windowBytes: 7001 }));
 
 test("R41 (G68): a text whose runs are over the cap (a line of 300,000 characters among short ones) is carried whole as runs by windows", async () => {
+  /** @type {string[]} */
   const lines = [];
   for (let i = 0; i < 4000; i++) lines.push(`short line ${i}`);
   lines.push("L".repeat(300000));

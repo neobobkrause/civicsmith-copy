@@ -22,6 +22,8 @@ import { join } from "node:path";
  *            found: unknown, ms?: number}} ProbeAnswer
  */
 
+/** A turn of the host's timers. @param {number} ms @returns {Promise<void>} */
+const pause = (ms) => new Promise((r) => setTimeout(() => r(), ms));
 /** @param {string} p @returns {string} */
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const [dir, ...sizes] = process.argv.slice(2);
@@ -74,7 +76,7 @@ const w :Workerd.Worker = (modules = [(name = "worker", esModule = embed "worker
   const p = spawn(BIN + "workerd", ["serve", join(dir, "config.capnp")], { stdio: "ignore" });
   try {
     let up = false;
-    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await new Promise((r) => setTimeout(r, 200)); } }
+    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await pause(200); } }
     if (!up) return null;
     const t0 = Date.now();
     // the probe's own worker's answer, or none when the call failed
@@ -87,7 +89,7 @@ for (const mb of sizes) {
   const bytes = Math.round(Number(mb) * 1048576);
   const n = Math.floor(bytes / 100) - 1;               /* lines before ENDMARKER; the last line is ENDMARKER, padded to 100 */
   /** @type {string[]} */
-  const lines = new Array(n + 1);
+  const lines = [];
   for (let i = 0; i < n; i++) lines[i] = lineOf(i);
   lines[n] = "ENDMARKER".padEnd(bytes - n * 100 - (n ? 0 : 0), " ");
   const file = `t${mb}.txt`;

@@ -22,6 +22,8 @@ import { synthPdf } from "./bigpdf.mjs";
  *            refused?: unknown, units: number, words: number | null, sha?: number, through?: number | null, total?: number | null}} TickAnswer
  */
 
+/** A turn of the host's timers. @param {number} ms @returns {Promise<void>} */
+const pause = (ms) => new Promise((r) => setTimeout(() => r(), ms));
 /** @param {string} p @returns {string} */
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const [dir, kind, amount, mb = "112"] = process.argv.slice(2);
@@ -86,7 +88,7 @@ const w :Workerd.Worker = (modules = [(name = "worker", esModule = embed "worker
 const p = spawn(BIN + "workerd", ["serve", join(dir, "config.capnp")], { stdio: "ignore" });
 try {
   let up = false;
-  for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await new Promise((r) => setTimeout(r, 200)); } }
+  for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await pause(200); } }
   if (!up) throw new Error("workerd did not start");
   console.log(`${kind}: ${(bytes.length / 1048576).toFixed(2)} MiB object, old space ${mb} MB`);
   /** @type {string | null | undefined} */
