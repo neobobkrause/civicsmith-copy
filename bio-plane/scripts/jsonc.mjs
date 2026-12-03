@@ -16,6 +16,7 @@
  * (`$schema`, the observability docs link). It tracks quoting and escapes so a
  * `//` inside a string stays, and a `"` inside a comment is ignored.
  */
+/** @param {string} text @returns {string} */
 export function stripJsonc(text) {
   let out = "", inStr = false, quote = "", inLine = false, inBlock = false;
   for (let i = 0; i < text.length; i++) {
@@ -36,8 +37,19 @@ export function stripJsonc(text) {
   return out;
 }
 
-/** Parse a JSONC file's text, naming the file when it does not parse. */
+/** A value JSON can hold. @typedef {null | boolean | number | string | JsonArray | JsonObject} JsonValue */
+/** @typedef {JsonValue[]} JsonArray */
+/** @typedef {{[key: string]: JsonValue}} JsonObject */
+
+/** Parse a JSONC file's text, naming the file when it does not parse.
+ *  @param {string} text
+ *  @param {string} [what]
+ *  @returns {JsonValue}
+ *  @throws {Error} `<what> did not parse as JSONC: …` */
 export function parseJsonc(text, what = "config") {
-  try { return JSON.parse(stripJsonc(text)); }
-  catch (e) { throw new Error(`${what} did not parse as JSONC: ${e.message}`); }
+  /** @type {JsonValue} decodes this module's own reading of JSONC text */
+  let value;
+  try { value = /** @type {JsonValue} */ (JSON.parse(stripJsonc(text))); }
+  catch (e) { throw new Error(`${what} did not parse as JSONC: ${e instanceof Error ? e.message : undefined}`); }
+  return value;
 }
