@@ -88,14 +88,42 @@
 import { spawnSync } from "node:child_process";
 import { relative } from "node:path";
 
+/**
+ * What git says of the tree at one moment: each set `null` where git could not answer.
+ * @typedef {Object} Provenance
+ * @property {string} repoRoot
+ * @property {Set<string> | null} inHead the paths in the commit at HEAD
+ * @property {Set<string> | null} inIndex the paths in the index
+ * @property {Set<string> | null} changed the tracked paths whose content differs from HEAD
+ * @property {string} headSha HEAD's short SHA, or "" where git could not say
+ */
+/** @typedef {"UNVERIFIED" | "in the commit" | "index unreadable" | "staged, not yet committed" | "UNTRACKED"} PathState */
+/** @typedef {"UNVERIFIED" | "changed" | "unchanged" | null} ContentState */
+/** One item a walk counted: its repo-relative path, what it is and what counting it did. @typedef {{path: string, what: string, counted: string}} Discovered */
+/** @typedef {Discovered & {state: PathState, content: ContentState}} ClassifiedRow */
+/**
+ * @typedef {Object} Classified
+ * @property {boolean} verified
+ * @property {string} headSha
+ * @property {number} accounted the size of the corpus handed in
+ * @property {ClassifiedRow[]} rows
+ * @property {ClassifiedRow[]} off the rows not in the commit
+ * @property {ClassifiedRow[]} changed the rows changed since the commit
+ * @property {string[]} inCommit the paths in the commit
+ */
+/** A caller's total: how many it counted, and how many of them come from items in the commit. @typedef {{label: string, contaminated: number, reproducible: number, source?: string}} Total */
+
 /* The three questions, asked once. `null` from any of them means git could not
    answer, which is a THIRD state and never folded into "no". */
+/** @param {string} repoRoot @returns {Provenance} */
 export function readGitProvenance(repoRoot) {
+  /** @param {string[]} args @returns {string | null} */
   const git = (args) => {
     const r = spawnSync("git", args, { cwd: repoRoot, encoding: "utf8", timeout: 30_000,
       maxBuffer: 128 * 1024 * 1024 });
     return (r.error || r.status !== 0 || typeof r.stdout !== "string") ? null : r.stdout;
   };
+  /** @param {string | null} out */
   const setOf = (out) => out === null ? null : new Set(out.split("\0").filter(Boolean));
   return {
     repoRoot,
@@ -109,9 +137,11 @@ export function readGitProvenance(repoRoot) {
 }
 
 /* Repo-relative, POSIX-shaped, which is the spelling `ls-tree` answers in. */
+/** @type {(repoRoot: string, abs: string) => string} */
 export const repoPath = (repoRoot, abs) => relative(repoRoot, abs).split("\\").join("/");
 
 /* RULE 2 lives here: three states, not two. */
+/** @param {Provenance} prov @param {string} path @returns {PathState} */
 export function stateOf(prov, path) {
   if (prov.inHead === null) return "UNVERIFIED";
   if (prov.inHead.has(path)) return "in the commit";
@@ -122,6 +152,7 @@ export function stateOf(prov, path) {
 /* The modification question, for a path in the commit: is its content now the
    committed content? `null` for a path not in the commit; "UNVERIFIED" when git
    could not say (rule 4). */
+/** @param {Provenance} prov @param {string} path @returns {ContentState} */
 export function contentStateOf(prov, path) {
   if (prov.inHead === null || !prov.changed) return "UNVERIFIED";
   if (!prov.inHead.has(path)) return null;
@@ -132,8 +163,10 @@ export function contentStateOf(prov, path) {
    repo-relative. Returns the classification and, deliberately, the size of the
    corpus it was handed — a caller that prints `accounted` prints its own reach,
    and a walk that narrowed to nothing cannot hide behind a clean report. */
+/** @param {Provenance} prov @param {Discovered[]} items @returns {Classified} */
 export function classifyDiscovered(prov, items) {
   const verified = prov.inHead !== null;
+  /** @type {ClassifiedRow[]} */
   const rows = items.map((it) => ({ ...it, state: stateOf(prov, it.path), content: contentStateOf(prov, it.path) }));
   return {
     verified,
@@ -152,7 +185,12 @@ export function classifyDiscovered(prov, items) {
    suites for a corpus walk. Printing
    them here rather than at each site keeps the SENTENCE that explains them in
    one place, which is the same argument as the module itself. */
-export function reportProvenance({ prov, items, instrument, corpus = "", totals = [], log = console.log }) {
+/**
+ * @param {{prov: Provenance, items: Discovered[], instrument: string, corpus?: string, totals?: Total[],
+ *   log?: (line: string) => void}} args
+ * @returns {Classified}
+ */
+export function reportProvenance({ prov, items, instrument, corpus = "", totals = [], log = (line) => console.log(line) }) {
   const c = classifyDiscovered(prov, items);
   if (!c.verified) {
     log(`provenance: UNVERIFIED over all ${c.accounted} discovered item(s) — git could not`
