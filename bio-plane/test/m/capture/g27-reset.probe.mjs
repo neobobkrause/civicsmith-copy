@@ -14,12 +14,17 @@ import { tmpdir } from "node:os";
 import { Miniflare } from "miniflare";
 import { captureOp } from "../../../src/capture/ops.mjs";
 import { readerFor } from "./reader.mjs";
+/** @import { ReplyValue, StoreRead } from "../../../src/capture/ops.mjs" */
 
 const dir = process.argv[2];
 if (!dir) { console.error("usage: g27-reset.probe.mjs <dir>"); process.exit(2); }
 mkdirSync(dir, { recursive: true });
 const ENTRY = join(dir, "probe.mjs");
 const SHA = "ab".padEnd(64, "0");
+/* Whether `v` is a value JSON carries (what a reply's `json()` reads always is). */
+/** @param {unknown} v @returns {v is ReplyValue} */
+const isReply = (v) => v === null || v === undefined || typeof v === "string" || typeof v === "number" || typeof v === "boolean"
+  || (typeof v === "object" && Object.values(v).every(isReply));
 writeFileSync(ENTRY, `
 import { DurableObject } from "cloudflare:workers";
 const kept = { ok: true, existed: false, document: { file: "f", locator: "https://t.example/d", capture: { sha256: ${JSON.stringify(SHA)} } } };
@@ -49,24 +54,33 @@ try {
   const ns = await mf.getDurableObjectNamespace("PROBE");
   let stubs = 0;
   const store = () => { stubs++; return ns.get(ns.idFromName("p")); };
+  /** @param {ReplyValue} o @param {number} [status] */
   const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
-  const doAnswer = async (res) => { try { const r = await res; const out = await r.json(); return out.ok === true ? { answered: true, result: out.result, reply: { status: r.status, body: out } } : { answered: false }; } catch { return { answered: false }; } };
+  /** @param {Promise<Response>} res @returns {Promise<StoreRead>} */
+  const doAnswer = async (res) => { try { const r = await res; const out = await r.json(); return isReply(out) && typeof out === "object" && out !== null && "ok" in out && out.ok === true ? { answered: true, result: "result" in out ? out.result : undefined, reply: { status: r.status, body: out } } : { answered: false }; } catch { return { answered: false }; } };
   // fixtures-contract: answer-envelope door-helpers
-  const h = { json, storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502), doAnswer, storageAbsent: () => json({}, 503),
+  const h = { json, storeSilent: (/** @type {string} */ op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502), doAnswer, storageAbsent: () => json({}, 503),
     cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
-    readAcquired: readerFor({ doAnswer, storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502) }) };
+    readAcquired: readerFor({ doAnswer, storeSilent: (/** @type {string} */ op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502) }) };
   const quiet = console.error;
   console.error = () => {};
+  /** @type {Response | null | undefined} */
   let res;
   try {
     res = await captureOp("acquire", new Request("https://p/?op=acquire", { method: "POST", body: JSON.stringify({ locator: "https://t.example/d" }) }),
       new URL("https://p/?op=acquire"), { CAPTURES: { put() {}, get() {} } }, store, h);
   } finally { console.error = quiet; }
+  if (!res) throw new TypeError("Cannot read properties of null (reading 'json')");
+  /** @type {unknown} */
   const b = await res.json();
+  /* the door's reply is the acquire's answer: its document, and `reading_pending` when the reading was deferred */
+  const doc = typeof b === "object" && b !== null && "document" in b ? b.document : undefined;
+  if (typeof doc !== "object" || doc === null) throw new TypeError("Cannot read properties of undefined (reading 'reading')");
+  const pending = typeof b === "object" && b !== null && "reading_pending" in b ? b.reading_pending : undefined;
   /* The same stub after the reset: does it answer? (Cloudflare: reusing a stub after it throws is not to be relied on.) */
   await mf.dispatchFetch("http://probe/").catch(() => {});
   const ns2 = await mf.getDurableObjectNamespace("PROBE");
   const same = ns2.get(ns2.idFromName("p"));
-  console.log(JSON.stringify({ status: res.status, read: b.document.reading ?? null, reading_pending: b.reading_pending ?? false, stubs_made: stubs,
-    same_stub_after_reset_answers: await same.fetch("http://x/extractread").then((r) => r.ok, () => false) }));
+  console.log(JSON.stringify({ status: res.status, read: ("reading" in doc ? doc.reading : undefined) ?? null, reading_pending: pending ?? false, stubs_made: stubs,
+    same_stub_after_reset_answers: await same.fetch("http://x/extractread").then((/** @type {Response} */ r) => r.ok, () => false) }));
 } finally { await mf.dispose(); }

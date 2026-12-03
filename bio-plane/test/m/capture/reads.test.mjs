@@ -8,24 +8,53 @@ import { captureOf, captureOps, READ_LIMIT } from "../../../src/capture/index.mj
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { governorOf } from "../../../src/host-governor/index.mjs";
 import { attestationOf } from "../../../src/attestation/index.mjs";
+/** @import { Capture, Fields } from "../../../src/capture/index.mjs" */
+/** @import { StoreRead } from "../../../src/capture/ops.mjs" */
 /* The control plane's envelope reader (index.mjs `doAnswer`), as it is handed to the ops (N247). */
-const doAnswer = async (res) => { let out = null; try { out = await (await res).json(); } catch { out = null; }
-  return out && out.ok === true ? { answered: true, result: out.result } : { answered: false, result: undefined }; };
+/** @param {Promise<Response>} res @returns {Promise<StoreRead>} */
+const doAnswer = async (res) => { /** @type {unknown} */ let out = null; try { out = await (await res).json(); } catch { out = null; }
+  return typeof out === "object" && out !== null && "ok" in out && out.ok === true ? { answered: true, result: "result" in out ? out.result : undefined } : { answered: false, result: undefined }; };
 
+/* A route's answer, and its members, are stated as unknown (`CaptureOps`); each is read here as an object or a list, as reading
+   its members reads it: one that is neither fails. */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** @param {unknown} v @returns {Fields} */
+const fields = (v) => { if (isFields(v)) return v; assert.fail(`not an object: ${String(v)}`); };
+/** @param {unknown} v @returns {unknown[]} */
+const list = (v) => { if (Array.isArray(v)) return v; assert.fail(`not a list: ${String(v)}`); };
+/* An answer's `reason` or `truncated`, read as `answer.reason` reads it (undefined where it has none). */
+/** @param {object} a @returns {unknown} */
+const reasonOf = (a) => ("reason" in a ? a.reason : undefined);
+/** @param {object} a @returns {unknown} */
+const truncatedOf = (a) => ("truncated" in a ? a.truncated : undefined);
+
+/** @param {number} i */
 const hex = (i) => i.toString(16).padStart(64, "0");
-const route = (c, name, qs = "", body = null) => captureOps(c, new URL(`http://x/${name}?${qs}`), body, c.env)[name]();
+/** @param {Capture} c @param {string} name @param {string} [qs] @param {unknown} [body] */
+const route = (c, name, qs = "", body = null) => {
+  const arm = captureOps(c, new URL(`http://x/${name}?${qs}`), body, c.env)[name];
+  if (!arm) throw new TypeError(`captureOps(...)[name] is not a function`);
+  return arm();
+};
 
+/** What `pages` asks a read for: a page of at most `limit`, after the cursor. @typedef {{limit: number, after: string | null}} PageAsk */
 /* Every row once, in order, by following `next` from the first page; each page at most `limit` and flagged. */
+/** @template {{limit: unknown, truncated: unknown, next: unknown}} P
+ *  @param {(q: PageAsk) => P} read @param {number} limit @returns {P[]} */
 function pages(read, limit) {
+  /** @type {P[]} */
   const seen = [];
-  let after = null, n = 0;
+  /** @type {string | null} */
+  let after = null;
+  let n = 0;
   for (;;) {
     const p = read({ limit, after });
     assert.equal(p.limit, limit);
     n++;
     seen.push(p);
     if (!p.truncated) { assert.equal(p.next, null); break; }
-    assert.equal(typeof p.next, "string");
+    if (typeof p.next !== "string") assert.fail("a truncated page names the next");
     after = p.next;
     assert.ok(n < 1000, "paging terminates");
   }
@@ -39,16 +68,17 @@ test("R27 (N90): linksTo answers at most `limit` rows in (source, citation) orde
     c.recordLinks({ sourceCapture: hex(i), capturedAt: "2026-01-01T00:00:00Z",
                     links: [{ ref: "a", address: `${to}#s${i}`, address_norm: to, citation_norm: `${to}#s${i}`, fragment: `s${i}` },
                             { ref: "b", address: to, address_norm: to }] });
-  const all = pages((p) => c.linksTo({ address_norm: to, ...p }), 3);
+  const all = pages((/** @type {PageAsk} */ p) => { const r = c.linksTo({ address_norm: to, ...p }); if (!("sources" in r)) assert.fail("a page"); return r; }, 3);
   const rows = all.flatMap((p) => p.sources);
   assert.equal(rows.length, 14, "every row, once");
+  /** @param {{source_capture: string, citation_norm: string | null, link_ref: string}} r */
   const key = (r) => [r.source_capture, r.citation_norm, r.link_ref].join(" ");
   assert.deepEqual(rows.map(key), [...rows.map(key)].sort(), "in (source, citation) order");
   assert.equal(new Set(rows.map(key)).size, 14);
   assert.ok(all.every((p) => p.sources.length <= 3 && p.count === p.sources.length), "count is of the rows listed");
-  assert.deepEqual(all[0].elements, ["s0"], "elements are of the rows listed (the third row, s1's bare link, names none)");
-  assert.equal(c.linksTo({ address_norm: to, after: "garbage" }).reason, "BAD_CURSOR");
-  const r = route(c, "linksto", `address=${encodeURIComponent(to)}`);
+  assert.deepEqual(all[0]?.elements, ["s0"], "elements are of the rows listed (the third row, s1's bare link, names none)");
+  assert.equal(reasonOf(c.linksTo({ address_norm: to, after: "garbage" })), "BAD_CURSOR");
+  const r = fields(route(c, "linksto", `address=${encodeURIComponent(to)}`));
   assert.deepEqual([r.limit, r.truncated, r.count], [READ_LIMIT.default, false, 14], "the route bounds what the caller omits");
 });
 
@@ -57,17 +87,18 @@ test("R27 (N90): resolveLinks through the route answers at most `limit` links wi
   const links = Array.from({ length: 205 }, (_, i) => ({ ref: `r${i}`, address: `https://t.example/${i}`, address_norm: `https://t.example/${i}` }));
   c.recordLinks({ sourceCapture: H("a"), capturedAt: "2026-01-01T00:00:00Z", links });
   const whole = c.resolveLinks({ sourceCapture: H("a") });
+  if (!("resolved" in whole)) assert.fail("every link is resolved");
   assert.deepEqual([whole.resolved, whole.limit, whole.truncated, whole.next], [205, null, false, null], "every link, `limit: null`");
-  const r = route(c, "resolvelinks", `capture=${H("a")}`);
-  assert.deepEqual([r.resolved, r.limit, r.truncated, r.tally.offsite], [READ_LIMIT.default, READ_LIMIT.default, true, READ_LIMIT.default]);
-  const rest = route(c, "resolvelinks", `capture=${H("a")}&after=${encodeURIComponent(r.next)}`);
+  const r = fields(route(c, "resolvelinks", `capture=${H("a")}`));
+  assert.deepEqual([r.resolved, r.limit, r.truncated, fields(r.tally).offsite], [READ_LIMIT.default, READ_LIMIT.default, true, READ_LIMIT.default]);
+  const rest = fields(route(c, "resolvelinks", `capture=${H("a")}&after=${encodeURIComponent(String(r.next))}`));
   assert.deepEqual([rest.resolved, rest.truncated, rest.next], [5, false, null]);
-  const refs = [...r.links, ...rest.links].map((l) => l.link_ref);
+  const refs = [...list(r.links), ...list(rest.links)].map((l) => fields(l).link_ref);
   assert.equal(new Set(refs).size, 205, "the two pages are every link once");
-  const small = pages((p) => c.resolveLinks({ sourceCapture: H("a"), ...p }), 50);
+  const small = pages((/** @type {PageAsk} */ p) => { const r = c.resolveLinks({ sourceCapture: H("a"), ...p }); if (!("resolved" in r)) assert.fail("a page"); return r; }, 50);
   assert.deepEqual(small.map((p) => p.resolved), [50, 50, 50, 50, 5]);
-  assert.equal(c.resolveLinks({ sourceCapture: H("a"), limit: 5, after: "!" }).reason, "BAD_CURSOR");
-  assert.equal(route(c, "resolvelinks", `capture=${H("a")}&limit=5000`).limit, READ_LIMIT.max, "clamped to the maximum");
+  assert.equal(reasonOf(c.resolveLinks({ sourceCapture: H("a"), limit: 5, after: "!" })), "BAD_CURSOR");
+  assert.equal(fields(route(c, "resolvelinks", `capture=${H("a")}&limit=5000`)).limit, READ_LIMIT.max, "clamped to the maximum");
 });
 
 test("R27 (N90): recordLinkVerdict answers the newest `limit` verdicts oldest first, with total and truncated; changed is whether the total exceeds one", () => {
@@ -76,9 +107,10 @@ test("R27 (N90): recordLinkVerdict answers the newest `limit` verdicts oldest fi
   for (let i = 0; i < 6; i++)
     v = c.recordLinkVerdict({ sourceCapture: H("a"), addressNorm: "https://t.example/x", verdict: i % 2 ? "undetermined" : "contemporaneous",
                               basis: `b${i}`, at: `2026-05-1${i}T00:00:00Z`, limit: 4 });
+  if (!v) assert.fail("six verdicts recorded");
   assert.deepEqual([v.total, v.limit, v.truncated, v.changed, v.history.length], [6, 4, true, true, 4]);
   assert.deepEqual(v.history.map((h) => h.basis), ["b2", "b3", "b4", "b5"], "the newest four, oldest first");
-  assert.equal(v.current.basis, "b5");
+  assert.equal(v.current?.basis, "b5");
   const one = c.recordLinkVerdict({ sourceCapture: H("b"), addressNorm: "https://t.example/y", verdict: "undetermined", basis: "only" });
   assert.deepEqual([one.total, one.changed, one.truncated, one.limit], [1, false, false, READ_LIMIT.default]);
 });
@@ -89,12 +121,12 @@ test("R28 (N90): chromeOf answers a host's classified links in address order, at
   receipt(s, { address: "https://h.example/p", capture: H("a"), first: "2026-01-01T00:00:00Z" });
   c.recordLinks({ sourceCapture: H("a"), capturedAt: "2026-01-01T00:00:00Z",
                   links: addrs.map((a) => ({ ref: a, address: a, address_norm: a, chrome: true, chrome_basis: "<nav>" })) });
-  const all = pages((p) => c.chromeOf({ host: "h.example", ...p }), 4);
+  const all = pages((/** @type {PageAsk} */ p) => { const r = c.chromeOf({ host: "h.example", ...p }); if (!("links" in r)) assert.fail("a page"); return r; }, 4);
   assert.deepEqual(all.flatMap((p) => p.links.map((l) => l.address_norm)), [...addrs].sort());
   assert.deepEqual(all.map((p) => p.links.length), [4, 4, 1]);
-  assert.equal(c.chromeOf({ host: "h.example", after: "x" }).reason, "BAD_CURSOR");
-  const r = route(c, "chromeof", "host=h.example");
-  assert.deepEqual([r.limit, r.truncated, r.links.length], [READ_LIMIT.default, false, 9]);
+  assert.equal(reasonOf(c.chromeOf({ host: "h.example", after: "x" })), "BAD_CURSOR");
+  const r = fields(route(c, "chromeof", "host=h.example"));
+  assert.deepEqual([r.limit, r.truncated, list(r.links).length], [READ_LIMIT.default, false, 9]);
 });
 
 test("R24 (N90): siteChrome answers at most `limit` assets most-recurring first with the host's total, its documents being the host's; siteAssets through the route is paged, asked addresses are answered whole, and the walk's read is whole", () => {
@@ -106,37 +138,46 @@ test("R24 (N90): siteChrome answers at most `limit` assets most-recurring first 
     for (let p = 0; p <= Math.min(k, 3); p++)
       c.recordSiteAssets({ host, primarySha: hex(100 + p), observations: [{ address_norm: `https://x.example/a${k}.css`, sha256: H("1"), kind: "stylesheet" }] });
   const top = c.siteChrome({ host, limit: 3 });
+  if (!("total" in top)) assert.fail("the host's assets are answered");
   assert.deepEqual([top.documents, top.total, top.limit, top.truncated, top.assets.length], [4, 6, 3, true, 3]);
   assert.deepEqual(top.assets.map((a) => a.documents), [4, 4, 4], "most-recurring first");
-  assert.ok(top.assets[0].share >= top.assets[2].share);
+  const [first, , third] = top.assets;
+  if (!first || !third) assert.fail("three assets");
+  assert.ok(first.share >= third.share);
   assert.deepEqual(c.siteChrome({ host }).assets.map((a) => a.documents), [4, 4, 4, 3, 2, 1]);
-  assert.equal(route(c, "sitechrome", `host=${host}`).limit, READ_LIMIT.default);
+  assert.equal(fields(route(c, "sitechrome", `host=${host}`)).limit, READ_LIMIT.default);
   /* siteAssets: the route pages; asked addresses whole; no limit (the walk) whole */
-  const all = pages((p) => c.siteAssets({ host, ...p }), 4);
+  const all = pages((/** @type {PageAsk} */ p) => { const r = c.siteAssets({ host, ...p }); if (!("truncated" in r)) assert.fail("a page"); return r; }, 4);
   assert.deepEqual(all.flatMap((p) => Object.keys(p.assets)), Array.from({ length: 6 }, (_, k) => `https://x.example/a${k}.css`));
-  assert.equal(all[0].assets["https://x.example/a3.css"].documents, 4);
+  assert.equal(all[0]?.assets["https://x.example/a3.css"]?.documents, 4);
   const asked = c.siteAssets({ host, addresses: ["https://x.example/a5.css", "https://x.example/none"], limit: 1 });
+  if (!("truncated" in asked)) assert.fail("the asked addresses are answered");
   assert.deepEqual([Object.keys(asked.assets), asked.truncated, asked.limit], [["https://x.example/a5.css"], false, null]);
-  assert.equal(asked.assets["https://x.example/a5.css"].documents, 4);
-  assert.equal(Object.keys(c.siteAssets({ host }).assets).length, 6, "in process, no limit: the host whole");
-  const r = route(c, "siteassets", `host=${host}&limit=2`);
+  assert.equal(asked.assets["https://x.example/a5.css"]?.documents, 4);
+  const whole = c.siteAssets({ host });
+  if (!("assets" in whole)) assert.fail("the host is answered whole");
+  assert.equal(Object.keys(whole.assets).length, 6, "in process, no limit: the host whole");
+  const r = fields(route(c, "siteassets", `host=${host}&limit=2`));
   assert.deepEqual([r.limit, r.truncated, r.count], [2, true, 2]);
-  assert.equal(route(c, "siteassets", `host=${host}`).limit, READ_LIMIT.default, "the route bounds what the caller omits");
+  assert.equal(fields(route(c, "siteassets", `host=${host}`)).limit, READ_LIMIT.default, "the route bounds what the caller omits");
 });
 
 test("R25 (N90): recordSiteAssets counts every change and appends every posthoc verdict, listing at most `limit` changes each naming at most `limit` reusers, and says so", () => {
   const { c, rows } = fresh();
   const host = "x.example";
+  /** @param {number} k @param {string} sha256 @param {{reused?: boolean, reused_from?: string}} [extra] */
   const obs = (k, sha256, extra = {}) => ({ address_norm: `https://x.example/a${k}.css`, sha256, ...extra });
   for (let k = 0; k < 3; k++) c.recordSiteAssets({ host, primarySha: H("f"), observations: [obs(k, H("1"))] });
   for (let r = 0; r < 5; r++)
     c.recordSiteAssets({ host, primarySha: hex(r + 1), observations: [0, 1, 2].map((k) => obs(k, H("1"), { reused: true, reused_from: H("f") })) });
   const ch = c.recordSiteAssets({ host, primarySha: H("e"), observations: [0, 1, 2].map((k) => obs(k, H("2"))), limit: 2 });
+  if (!("changes" in ch)) assert.fail("the changes are answered");
   assert.deepEqual([ch.changed, ch.changes.length, ch.limit, ch.truncated], [3, 2, 2, true]);
   assert.ok(ch.changes.every((x) => x.reused_by.length === 2 && x.reused_by_count === 5));
-  assert.equal(rows(`SELECT count(*) n FROM reuse_verdicts WHERE phase = 'posthoc'`)[0].n, 15, "every posthoc verdict appended");
+  assert.equal(rows(`SELECT count(*) n FROM reuse_verdicts WHERE phase = 'posthoc'`)[0]?.n, 15, "every posthoc verdict appended");
   const whole = c.recordSiteAssets({ host, primarySha: H("d"), observations: [obs(0, H("3"))] });
-  assert.deepEqual([whole.changes.length, whole.truncated, whole.limit, whole.changes[0].reused_by_count], [1, false, READ_LIMIT.default, 5]);
+  if (!("changes" in whole)) assert.fail("the changes are answered");
+  assert.deepEqual([whole.changes.length, whole.truncated, whole.limit, whole.changes[0]?.reused_by_count], [1, false, READ_LIMIT.default, 5]);
 });
 
 test("R26 (N90): reuseVerdicts lists at most `limit`, newest first, with truncated, by bundle or by source capture; a route that names no limit is bounded", () => {
@@ -145,11 +186,12 @@ test("R26 (N90): reuseVerdicts lists at most `limit`, newest first, with truncat
                                                           verdict: "confirmed", reused_sha: H("1") }));
   for (let d = 1; d <= 3; d++) c.recordReuseVerdicts({ bundleId: "INFO-1", verdicts, at: `2026-01-0${d}T00:00:00Z` });
   const p = c.reuseVerdicts({ bundleId: "INFO-1", limit: 10 });
+  if (!("bundleId" in p)) assert.fail("the bundle's verdicts are listed");
   assert.deepEqual([p.verdicts.length, p.truncated, p.limit, p.bundleId], [10, true, 10, "INFO-1"]);
   assert.ok(p.verdicts.slice(0, 7).every((v) => v.at === "2026-01-03T00:00:00Z"), "newest first");
-  assert.deepEqual([c.reuseVerdicts({ sourceCapture: H("a"), limit: 21 }).truncated, c.reuseVerdicts({ sourceCapture: H("a") }).verdicts.length], [false, 21]);
-  const r = route(c, "reuseverdicts", "bundle=INFO-1");
-  assert.deepEqual([r.limit, r.verdicts.length, r.truncated], [READ_LIMIT.default, 21, false]);
+  assert.deepEqual([truncatedOf(c.reuseVerdicts({ sourceCapture: H("a"), limit: 21 })), c.reuseVerdicts({ sourceCapture: H("a") }).verdicts.length], [false, 21]);
+  const r = fields(route(c, "reuseverdicts", "bundle=INFO-1"));
+  assert.deepEqual([r.limit, list(r.verdicts).length, r.truncated], [READ_LIMIT.default, 21, false]);
   assert.deepEqual(c.reuseVerdicts({}), { verdicts: [] });
 });
 
@@ -244,14 +286,18 @@ test("R29 (N187): op=navchanges answers at most `limit` observations, the newest
     c.recordLinks({ sourceCapture: hex(1000 + i), capturedAt: when,
                     links: nav.map((a) => ({ ref: a, address: a, address_norm: a, chrome: true, chrome_basis: "<nav>" })) });
   }
-  const at = (r) => r.sequence.map((o) => o.first_observed);
+  /** @param {unknown} r */
+  const at = (r) => list(fields(r).sequence).map((o) => fields(o).first_observed);
+  /** @param {number} k */
   const newest = (k) => Array.from({ length: k }, (_, j) => new Date(Date.UTC(2026, 0, 1) + (N - k + j) * 60000).toISOString().replace(/\.\d+Z$/, "Z"));
-  for (const [qs, cap] of [["", 200], ["limit=abc", 200], ["limit=0", 200], ["limit=-5", 200], ["limit=37", 37], ["limit=37.9", 37],
-                           ["limit=500", 500], ["limit=501", 500], ["limit=100000", 500]]) {
-    const r = route(c, "navchanges", `host=${host}${qs ? `&${qs}` : ""}`);
-    assert.deepEqual([r.limit, r.observations, r.sequence.length, r.truncated], [cap, cap, cap, true], qs || "(no limit)");
+  /** @type {Array<[string, number]>} */
+  const asks = [["", 200], ["limit=abc", 200], ["limit=0", 200], ["limit=-5", 200], ["limit=37", 37], ["limit=37.9", 37],
+                ["limit=500", 500], ["limit=501", 500], ["limit=100000", 500]];
+  for (const [qs, cap] of asks) {
+    const r = fields(route(c, "navchanges", `host=${host}${qs ? `&${qs}` : ""}`));
+    assert.deepEqual([r.limit, r.observations, list(r.sequence).length, r.truncated], [cap, cap, cap, true], qs || "(no limit)");
     assert.deepEqual(at(r), newest(cap), `${qs || "(no limit)"}: the newest ${cap}, oldest first`);
-    assert.ok(r.changes.every((ch) => r.sequence.some((o) => o.source_capture === ch.from.source_capture)), "changes are of the observations listed");
+    assert.ok(list(r.changes).every((ch) => list(r.sequence).some((o) => fields(o).source_capture === fields(fields(ch).from).source_capture)), "changes are of the observations listed");
   }
   /* under the cap: every observation, not truncated */
   const small = fresh();
@@ -260,14 +306,18 @@ test("R29 (N187): op=navchanges answers at most `limit` observations, the newest
     small.c.recordLinks({ sourceCapture: hex(i), capturedAt: `2026-01-0${i + 1}T00:00:00Z`,
                           links: [{ ref: "n", address: "https://h.example/n", address_norm: "https://h.example/n", chrome: true, chrome_basis: "<nav>" }] });
   }
-  const whole = route(small.c, "navchanges", `host=${host}&limit=3`);
+  const whole = fields(route(small.c, "navchanges", `host=${host}&limit=3`));
   assert.deepEqual([whole.observations, whole.truncated], [3, false]);
   /* op=links carries the caller's limit to the route */
+  /** @param {unknown} o @param {number} [status] */
   const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
-  const stub = { async fetch(u) { const url = new URL(u); return json({ ok: true, result: captureOps(c, url, null, c.env)[url.pathname.slice(1)]() }); } };
+  const stub = { async fetch(/** @type {string} */ u) {
+    const url = new URL(u), arm = captureOps(c, url, null, c.env)[url.pathname.slice(1)];
+    if (!arm) throw new TypeError("captureOps(...)[name] is not a function");
+    return json({ ok: true, result: arm() }); } };
   const { linksOp } = await import("../../../src/capture/ops.mjs");
-  const via = await (await linksOp(new URL(`https://p/?op=links&host=${host}&limit=9000`), stub, { json, storeSilent: () => json({}, 502), doAnswer, viewer: "class:admin" })).json();
+  const via = fields(await (await linksOp(new URL(`https://p/?op=links&host=${host}&limit=9000`), stub, { json, storeSilent: () => json({}, 502), doAnswer, viewer: "class:admin" })).json());
   assert.deepEqual([via.limit, via.observations, via.truncated], [500, 500, true]);
-  const dflt = await (await linksOp(new URL(`https://p/?op=links&host=${host}`), stub, { json, storeSilent: () => json({}, 502), doAnswer, viewer: "class:admin" })).json();
+  const dflt = fields(await (await linksOp(new URL(`https://p/?op=links&host=${host}`), stub, { json, storeSilent: () => json({}, 502), doAnswer, viewer: "class:admin" })).json());
   assert.deepEqual([dflt.limit, dflt.observations], [200, 200]);
 });

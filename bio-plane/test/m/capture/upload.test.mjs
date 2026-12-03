@@ -11,20 +11,40 @@ import { INSTALLATION_CHECKS, firstHopWho, CAPTURE_MAX, textTypeOf } from "../..
 import { PLATFORM_FIGURES } from "../../../src/byte-ledger.mjs";
 import { holdsWorld } from "../provenance/fixtures.mjs";
 
+/** @import { SqlRow, Fields } from "../../../src/capture/index.mjs" */
+
 const te = new TextEncoder();
 const MiB = 1024 * 1024;
+/** Every table's rows, as JSON text, by table. @param {(q: string, ...a: unknown[]) => SqlRow[]} rows */
 const everything = (rows) => rows(`SELECT name FROM sqlite_master WHERE type='table'`).map((r) => r.name)
   .map((t) => [t, JSON.stringify(rows(`SELECT * FROM ${t}`))]);
+/** @param {{evidence?: boolean}} [options] */
 const setup = ({ evidence = true } = {}) => {
   const b = evidence ? bucket() : null;
   const f = fresh({ evidence: b, env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
   return { ...f, b, prov: f.c.provenance, state: () => [everything(f.rows), b ? [...b.held.keys()].sort() : null] };
 };
+/* An answer's `reason` and `status`, read as `answer.reason` and `answer.status` read them (undefined where it has none). */
+/** @param {object} a @returns {unknown} */
+const reasonOf = (a) => ("reason" in a ? a.reason : undefined);
+/** @param {object} a @returns {unknown} */
+const statusOf = (a) => ("status" in a ? a.status : undefined);
+/* The `capture` block of the document R86 hands `within` (its source states the document as unknown), read as `doc.capture` reads
+   it: a document without one throws as reading `doc.capture.sha256` does. */
+/** @param {unknown} doc @returns {{sha256: string, actor: unknown}} */
+const captureIn = (doc) => {
+  const cap = typeof doc === "object" && doc !== null && "capture" in doc ? doc.capture : undefined;
+  if (typeof cap !== "object" || cap === null || !("sha256" in cap) || typeof cap.sha256 !== "string" || !("actor" in cap))
+    throw new TypeError("Cannot read properties of undefined (reading 'sha256')");
+  return { get sha256() { return String(cap.sha256); }, get actor() { return cap.actor; }, set actor(v) { cap.actor = v; } };
+};
 const STATEMENT = "a printout the clerk handed me at the counter on 3 October";
 const AT = "2026-10-09T12:00:00Z";
 const ok = { bytes: te.encode("the budget memo"), statement: STATEMENT, by: "m1", at: AT };
 /* a stream of `n` chunks of one buffer, recording whether it was cancelled */
+/** @param {Uint8Array} chunk @param {number} n */
 const streamOf = (chunk, n) => {
+  /** @type {{cancelled: boolean, sent: number, stream?: ReadableStream<Uint8Array>}} */
   const s = { cancelled: false, sent: 0 };
   s.stream = new ReadableStream({ pull(ctl) { if (s.sent++ < n) ctl.enqueue(chunk); else ctl.close(); }, cancel() { s.cancelled = true; } }, { highWaterMark: 0 });
   return s;
@@ -36,6 +56,7 @@ test("R86 (its own member-session fence): a by that is not a signed-in member's 
   for (const by of [undefined, null, "", "  ", 7, {}, ["m1"], "member:", "member:  ", "class:ai", "class:admin", "class:probe", "daemon", "ai", "token:member"]) {
     /* first: with every other refusal tripped too */
     const r = await c.uploadCapture({ bytes: new Uint8Array(0), statement: "", name: 5, by });
+    if (!("reason" in r)) assert.fail(`refused: ${String(by)}`);
     assert.deepEqual([r.ok, r.reason, r.status], [false, "MEMBER_SESSION_REQUIRED", 403], String(by));
   }
   assert.deepEqual(state(), before, "nothing written");
@@ -50,6 +71,7 @@ test("R86 R37 (C-118.10): a statement absent, not a string, blank or over 2,000 
   const before = state();
   for (const statement of [undefined, null, 42, {}, "", " \n\t", "x".repeat(2001), "😀".repeat(2001)]) {
     const r = await c.uploadCapture({ bytes: new Uint8Array(0), statement, name: 5, by: "m1" });
+    if (!("maxChars" in r)) assert.fail(`refused with its row: ${JSON.stringify(statement)?.slice(0, 20)}`);
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation, r.status, r.maxChars],
                      [false, "UPLOAD_NO_STATEMENT", "UPLOAD_NO_STATEMENT", "C-118.10", row.translation, 400, 2000], JSON.stringify(statement)?.slice(0, 20));
   }
@@ -64,6 +86,7 @@ test("R86: a name given that is not a string or is over 300 characters is the re
   const before = state();
   for (const name of [5, {}, ["a"], true, "n".repeat(301)]) {
     const r = await c.uploadCapture({ bytes: new Uint8Array(0), statement: STATEMENT, name, by: "m1" });
+    if (!("argument" in r)) assert.fail(`refused naming the argument: ${JSON.stringify(name).slice(0, 20)}`);
     assert.deepEqual([r.ok, r.reason, r.argument, r.status], [false, "REQUIRED_ARGUMENT_MISSING", "name", 400], JSON.stringify(name).slice(0, 20));
   }
   assert.deepEqual(state(), before, "nothing written");
@@ -75,11 +98,12 @@ test("R86 (R21's storage): with no evidence store the upload is EVIDENCE_STORAGE
   const before = state();
   const s = streamOf(te.encode("x"), 3);
   const r = await c.uploadCapture({ ...ok, bytes: s.stream });
+  if (!("check" in r)) assert.fail("refused with its check");
   assert.deepEqual([r.ok, r.reason, r.check, r.translation, r.status],
                    [false, "EVIDENCE_STORAGE_NOT_CONFIGURED", INSTALLATION_CHECKS.EVIDENCE_STORAGE_NOT_CONFIGURED.check,
                     INSTALLATION_CHECKS.EVIDENCE_STORAGE_NOT_CONFIGURED.translation, 503]);
   assert.equal(s.sent, 0, "nothing read");
-  assert.equal((await c.uploadCapture({ ...ok, statement: "" })).reason, "UPLOAD_NO_STATEMENT", "the statement before the store");
+  assert.equal(reasonOf(await c.uploadCapture({ ...ok, statement: "" })), "UPLOAD_NO_STATEMENT", "the statement before the store");
   assert.deepEqual(state(), before, "nothing written");
   assert.equal((await setup().c.uploadCapture(ok)).ok, true, "negative control: with a store");
 });
@@ -88,9 +112,9 @@ test("R86 (acquisition R10): zero bytes is EMPTY and no bytes at all NO_BODY, ea
   const { c, state } = setup();
   const before = state();
   for (const bytes of [new Uint8Array(0), new ArrayBuffer(0), streamOf(new Uint8Array(0), 2).stream, (async function* () {})()])
-    assert.deepEqual([(await c.uploadCapture({ ...ok, bytes })).reason, (await c.uploadCapture({ ...ok, bytes: new Uint8Array(0) })).status], ["EMPTY", 400]);
+    assert.deepEqual([reasonOf(await c.uploadCapture({ ...ok, bytes })), statusOf(await c.uploadCapture({ ...ok, bytes: new Uint8Array(0) }))], ["EMPTY", 400]);
   for (const bytes of [undefined, null, "text is not bytes", 42])
-    assert.deepEqual([(await c.uploadCapture({ ...ok, bytes })).reason], ["NO_BODY"], String(bytes));
+    assert.deepEqual([reasonOf(await c.uploadCapture({ ...ok, bytes }))], ["NO_BODY"], String(bytes));
   assert.deepEqual(state(), before, "nothing written");
   const one = await c.uploadCapture({ ...ok, bytes: Uint8Array.of(7) });
   assert.deepEqual([one.ok, one.capture], [true, { sha256: sha(Uint8Array.of(7)), bytes: 1 }]);
@@ -104,20 +128,21 @@ test("R86 R111 (acquisition R10, R114): more than the lower of the capture ceili
   const big = setup();
   const s = streamOf(chunk, 14);
   const r = await big.c.uploadCapture({ ...ok, bytes: s.stream });
+  if (!("maxBytes" in r)) assert.fail("refused naming its size and the figure");
   assert.deepEqual([r.ok, r.reason, r.status, r.maxBytes, r.bytes, r.size, r.bound], [false, "TOO_LARGE", 413, ceiling, 13 * 8 * MiB, 13 * 8 * MiB, ceiling],
                    "refused at the first chunk past the figure");
   assert.equal(s.cancelled, true, "the stream cancelled");
   assert.deepEqual(big.prov.receipts, [], "no receipt");
-  assert.equal(big.rows(`SELECT count(*) n FROM capture_actors`)[0].n, 0, "no actor");
+  assert.equal(big.rows(`SELECT count(*) n FROM capture_actors`)[0]?.n, 0, "no actor");
   /* negative control: exactly the figure is filed, in 12 parts of 8 MiB and one of 4 MiB, each under its own digest */
   const fit = setup();
   const exact = new Uint8Array(ceiling).fill(0x61);
   const r2 = await fit.c.uploadCapture({ ...ok, bytes: streamOf(exact, 1).stream });
   assert.deepEqual([r2.ok, r2.existed, r2.capture.bytes], [true, false, ceiling]);
   assert.equal(r2.document.parts.length, 13);
-  assert.ok(r2.document.parts.every((p, i) => p.bytes === (i < 12 ? 8 * MiB : 4 * MiB)
+  assert.ok(r2.document.parts.every((/** @type {{bytes: number, file: string}} */ p, /** @type {number} */ i) => p.bytes === (i < 12 ? 8 * MiB : 4 * MiB)
     && p.file === `snapshots/upload-${r2.capture.sha256}.part${String(i).padStart(3, "0")}`));
-  assert.ok(fit.b.held.has(`bio/captures/${sha(chunk)}`), "the part held under its own digest");
+  assert.ok(fit.b?.held.has(`bio/captures/${sha(chunk)}`), "the part held under its own digest");
 });
 
 test("R86 (acquisition R16): an upload holds the bytes under their digest, writes one upload receipt at upload:<sha256> with by and her statement, records her as the capture's actor, and answers the document graded received, attributed to her, naming no member as its source; no bundle", async () => {
@@ -131,7 +156,9 @@ test("R86 (acquisition R16): an upload holds the bytes under their digest, write
   assert.deepEqual(r.receipt, { address: `upload:${d}`, via: "upload", retrieved: AT, observation: null });
   assert.deepEqual(prov.receipts, [{ address: `upload:${d}`, addressNorm: `upload:${d}`, captureSha: d, retrieved: AT, via: "upload",
                                      retrievalLocator: null, by: "m1", statement: STATEMENT }], "one receipt, with by and her statement");
-  assert.deepEqual(Buffer.from(b.held.get(`bio/captures/${d}`)).toString(), "minutes of the closed session");
+  const held = b?.held.get(`bio/captures/${d}`);
+  if (!held) assert.fail("the bytes are held under their digest");
+  assert.deepEqual(Buffer.from(held).toString(), "minutes of the closed session");
   assert.deepEqual(c.captureAccountsOf(d).actors.map((a) => [a.actor, a.at]), [["m1", AT]], "attributed to her (R69's actor)");
   const doc = r.document;
   assert.deepEqual([doc.file, doc.locator, doc.retrieved], [`snapshots/upload-${d}`, `upload:${d}`, AT], "named from the digest");
@@ -172,15 +199,15 @@ test("R86 (provenance R15): bytes the record already holds answer existed with t
   const first = await c.uploadCapture({ ...ok, by: "m1" });
   /* the first upload was filed: the register names a home for it (R86, T51 fix round 2: a receipt alone is not a home) */
   const holds = holdsWorld({ [sha(ok.bytes)]: { registered: true, acquired: true } });
-  prov.registerHolds = (a) => holds.registerHolds(a);
+  prov.registerHolds = (/** @type {{sha: string}} */ a) => holds.registerHolds(a);
   let called = 0;
   const again = await c.uploadCapture({ ...ok, statement: "forwarded to me by a colleague", by: "m2", at: "2026-10-10T08:00:00Z",
                                         within: () => { called++; return { ok: true }; } });
   assert.deepEqual([again.ok, again.existed, again.capture, "document" in again, "within" in again, called],
                    [true, true, first.capture, false, false, 0]);
-  assert.deepEqual(prov.receipts.map((x) => [x.via, x.by, x.statement, x.retrieved]),
+  assert.deepEqual(prov.receipts.map((/** @type {Fields} */ x) => [x.via, x.by, x.statement, x.retrieved]),
                    [["upload", "m1", STATEMENT, AT], ["upload", "m2", "forwarded to me by a colleague", "2026-10-10T08:00:00Z"]]);
-  assert.equal(rows(`SELECT observations n FROM captured_locators WHERE capture_sha = ?`, first.capture.sha256)[0].n, 2, "a second sighting of one receipt row");
+  assert.equal(rows(`SELECT observations n FROM captured_locators WHERE capture_sha = ?`, first.capture.sha256)[0]?.n, 2, "a second sighting of one receipt row");
   assert.deepEqual(c.captureAccountsOf(first.capture.sha256).actors.map((a) => a.actor), ["m1"], "no actor recorded for the second");
   /* held by the record's register or a receipt alone (a capture held in parts): existed, as the register answers */
   const h = setup();
@@ -197,7 +224,7 @@ test("R86 (provenance R15): bytes the record already holds answer existed with t
   const broken = setup();
   broken.c.provenance = { ...provenance(broken.s), recordReceipt() { throw new Error("down"); } };
   const before = everything(broken.rows);
-  assert.deepEqual([(await broken.c.uploadCapture(ok)).reason], ["RECEIPT_NOT_WRITTEN"]);
+  assert.deepEqual([reasonOf(await broken.c.uploadCapture(ok))], ["RECEIPT_NOT_WRITTEN"]);
   assert.deepEqual(everything(broken.rows), before);
 });
 
@@ -211,24 +238,25 @@ test("R86 (provenance R59, R62): a later fetch of the same bytes from a public a
   assert.equal(fetched.body.ok, true);
   assert.deepEqual(rows(`SELECT via, address FROM captured_locators WHERE capture_sha = ? ORDER BY via`, up.capture.sha256).map((x) => [x.via, x.address]),
                    [["direct", "https://city.example/agenda"], ["upload", `upload:${up.capture.sha256}`]]);
-  assert.deepEqual(c.provenance.receipts.filter((x) => x.via === "upload").map((x) => x.statement), [STATEMENT], "the upload's statement stays");
+  assert.deepEqual(c.provenance.receipts.filter((/** @type {Fields} */ x) => x.via === "upload").map((/** @type {Fields} */ x) => x.statement), [STATEMENT], "the upload's statement stays");
 });
 
 /* R86's own `within` (N380's seam; store-door R7): the upload and the control plane's promotion are one act. */
 test("R86 (its own within): within is called with the document inside the upload's own transaction after the receipt and the actor; its {ok: false} rolls the upload back and is the answer; a throw or an answer that is not synchronous rolls it back as UPLOAD_WITHIN_FAILED (500, one fixed sentence, never the thrown message); any other answer is carried as within", async () => {
   const { c, rows, s } = setup();
   s.db.exec(`CREATE TABLE promoted (sha TEXT)`);
+  /** @type {Array<{doc: unknown, receipts: unknown, actors: unknown}>} */
   const seen = [];
-  const r = await c.uploadCapture({ ...ok, within: (doc) => {
-    seen.push({ doc, receipts: rows(`SELECT count(*) n FROM captured_locators`)[0].n, actors: rows(`SELECT count(*) n FROM capture_actors`)[0].n });
-    s.sql.exec(`INSERT INTO promoted VALUES (?)`, doc.capture.sha256);
-    doc.capture.actor = "someone else";
+  const r = await c.uploadCapture({ ...ok, within: (/** @type {unknown} */ doc) => {
+    seen.push({ doc, receipts: rows(`SELECT count(*) n FROM captured_locators`)[0]?.n, actors: rows(`SELECT count(*) n FROM capture_actors`)[0]?.n });
+    s.sql.exec(`INSERT INTO promoted VALUES (?)`, captureIn(doc).sha256);
+    captureIn(doc).actor = "someone else";
     return { ok: true, bundleId: "INFO-2026-0001-upload" };
   } });
   assert.deepEqual([r.ok, r.existed, r.within], [true, false, { ok: true, bundleId: "INFO-2026-0001-upload" }]);
-  assert.deepEqual([seen.length, seen[0].receipts, seen[0].actors], [1, 1, 1]);
+  assert.deepEqual([seen.length, seen[0]?.receipts, seen[0]?.actors], [1, 1, 1]);
   assert.equal(r.document.capture.actor, "m1", "the caller's copy is its own");
-  assert.equal(rows(`SELECT count(*) n FROM promoted`)[0].n, 1);
+  assert.equal(rows(`SELECT count(*) n FROM promoted`)[0]?.n, 1);
   assert.equal("within" in (await setup().c.uploadCapture(ok)), false, "no within, no within key");
   /* rolled back */
   const t = setup();
@@ -236,6 +264,7 @@ test("R86 (its own within): within is called with the document inside the upload
   const write = () => t.s.sql.exec(`INSERT INTO promoted VALUES ('x')`);
   const before = everything(t.rows);
   const refused = await t.c.uploadCapture({ ...ok, within: () => { write(); return { ok: false, reason: "NO_GROUP_RECORDED", status: 409 }; } });
+  if (!("reason" in refused)) assert.fail("the within's refusal is the answer");
   assert.deepEqual([refused.ok, refused.reason, refused.status], [false, "NO_GROUP_RECORDED", 409]);
   assert.deepEqual(everything(t.rows), before, "nothing written");
   for (const within of [() => { write(); throw new Error("store fault at /srv/x.mjs"); }, async () => { write(); return { ok: true }; }]) {
@@ -263,11 +292,14 @@ test("R86 (its own within): within is called with the document inside the upload
 test("R86 R77: an upload, once promoted at collected, is held for review as any capture: listed with its upload receipt as its source, under the member who brought it in", async () => {
   const { c, s } = setup();
   s.sql.exec(`INSERT INTO members (member_id, cover, role, status, created, updated) VALUES ('m1', 'c', 'member', 'active', '2026-01-01', '2026-01-01')`);
-  const r = await c.uploadCapture({ ...ok, within: (doc) => { register(s, doc.capture.sha256, "INFO-2026-0001"); return { ok: true }; } });
+  const r = await c.uploadCapture({ ...ok, within: (/** @type {unknown} */ doc) => { register(s, captureIn(doc).sha256, "INFO-2026-0001"); return { ok: true }; } });
   const held = await c.heldCaptures({ viewer: "member:m1", member: "m1", now: "2026-10-10T00:00:00Z" });
+  if (!("held" in held)) assert.fail("the held captures are listed");
   assert.deepEqual(held.held.map((x) => [x.bundle_id, x.source]),
                    [["INFO-2026-0001", { address: `upload:${r.capture.sha256}`, via: "upload", retrieved: AT }]]);
-  assert.deepEqual((await c.heldCaptures({ viewer: "member:m1", member: "m2" })).held, [], "negative control: not under another member");
+  const other = await c.heldCaptures({ viewer: "member:m1", member: "m2" });
+  if (!("held" in other)) assert.fail("the held captures are listed");
+  assert.deepEqual(other.held, [], "negative control: not under another member");
 });
 
 /* Over provenance's own instance (its R5, R13, R60, R62, R63; K2449, K2457), not the fixture's stand-in. */
@@ -287,7 +319,7 @@ test("R86 R76 (provenance R63): over provenance itself, an upload grades receive
   assert.equal(p.fetchedByThisCopy(d).fetched, false);
   const again = await f.c.uploadCapture({ ...ok, bytes, statement: "from a colleague", by: "m2", at: "2026-10-10T08:00:00Z" });
   assert.equal(again.existed, true, "provenance's receipt names the digest");
-  assert.deepEqual(p.receiptsOfCapture({ captureSha: d }).rows[0].uploads.map((u) => [u.by, u.statement]),
+  assert.deepEqual(p.receiptsOfCapture({ captureSha: d }).rows[0].uploads.map((/** @type {Fields} */ u) => [u.by, u.statement]),
                    [["m1", STATEMENT], ["m2", "from a colleague"]], "each uploader's own statement kept");
   assert.equal((await f.c.gradeNoteOf({ captureSha: d })).note, null, "R76: received only, no acquire note");
   const net = network({ "https://city.example/budget": () => new Response("the council's draft budget", { headers: { "content-type": "text/plain" } }) });
@@ -296,7 +328,7 @@ test("R86 R76 (provenance R63): over provenance itself, an upload grades receive
   const later = p.captureGrade(d);
   assert.deepEqual([later.route, later.determined], ["direct", true], "the fetched receipt's answer governs (provenance R59)");
   assert.equal(p.fetchedByThisCopy(d).fetched, true);
-  assert.deepEqual(p.receiptsOfCapture({ captureSha: d }).rows.find((x) => x.via === "upload").uploads.length, 2, "the upload's receipt and statements stay");
+  assert.deepEqual(p.receiptsOfCapture({ captureSha: d }).rows.find((/** @type {Fields} */ x) => x.via === "upload").uploads.length, 2, "the upload's receipt and statements stay");
   assert.equal((await f.c.gradeNoteOf({ captureSha: d })).note !== null, true, "R76: a fetched receipt beside, the note again");
 });
 
@@ -342,6 +374,7 @@ test("R92: a type that is not a string or is over 255 characters is the required
   const before = state();
   for (const type of [5, {}, ["text/plain"], true, "t".repeat(256)]) {
     const r = await c.uploadCapture({ ...ok, type });
+    if (!("argument" in r)) assert.fail(`refused naming the argument: ${JSON.stringify(type).slice(0, 20)}`);
     assert.deepEqual([r.ok, r.reason, r.argument, r.status], [false, "REQUIRED_ARGUMENT_MISSING", "type", 400], JSON.stringify(type).slice(0, 20));
   }
   assert.deepEqual(state(), before, "nothing written");
