@@ -9,6 +9,12 @@ const {
   weaker, stepCovers, CONFIDENCE_BASES, checkConfidence, perPageTierWinner, mergeTier2Text, TIER_RULE,
   READING_POSITION_KINDS, READING_POSITION_UNPRODUCED, readingSource,
 } = tc;
+/** @typedef {import("../../../src/textchain.mjs").Refusal} Refusal */
+/** @param {Refusal | null} r @returns {Refusal} */
+const refused = (r) => {
+  if (!r) assert.fail("expected a refusal, got null");
+  return r;
+};
 const NOT_GRADES = [undefined, null, "", "a", "E", "Z", "AB", 0, 1, {}, ["A"]];
 
 test("R99: weaker answers the weaker of two grade letters, null when either is not a BASIS_GRADES letter", () => {
@@ -35,16 +41,16 @@ test("R100: stepCovers — an unscoped step covers every page, an unreadable ext
 });
 
 test("R101: CONFIDENCE_BASES is exactly engine and none, the bases checkConfidence admits", () => {
-  assert.equal(Object.getPrototypeOf(CONFIDENCE_BASES), Object.prototype);
+  assert.equal(Reflect.getPrototypeOf(CONFIDENCE_BASES), Object.prototype);
   assert.deepEqual(Object.keys(CONFIDENCE_BASES), ["engine", "none"]);
   for (const basis of Object.keys(CONFIDENCE_BASES))
     assert.notEqual(checkConfidence({ basis, value: 0.5 })?.code, "TEXT_CONFIDENCE_PSEUDO", basis);
   for (const basis of ["model", "self", "Engine", "", "toString", "__proto__"])
-    assert.equal(checkConfidence({ basis, value: 0.5 }).code, "TEXT_CONFIDENCE_PSEUDO", basis);
+    assert.equal(refused(checkConfidence({ basis, value: 0.5 })).code, "TEXT_CONFIDENCE_PSEUDO", basis);
 });
 
 test("R102: perPageTierWinner is R76's award for one page, and TIER_RULE states it", () => {
-  const pg = (text, count = 0) => ({ page: 0, text, undetermined: count ? [{ count }] : [] });
+  const pg = (/** @type {unknown} */ text, count = 0) => ({ page: 0, text, undetermined: count ? [{ count }] : [] });
   for (const p1 of [undefined, null, pg("a", 1)]) assert.equal(perPageTierWinner(p1, null), "tier1");
   assert.equal(perPageTierWinner(null, pg("")), "tier2");
   assert.equal(perPageTierWinner(undefined, pg("abc", 5)), "tier2");
@@ -65,12 +71,12 @@ test("R102: perPageTierWinner is R76's award for one page, and TIER_RULE states 
 });
 
 test("R103: READING_POSITION_KINDS is exactly R61's four arms; READING_POSITION_UNPRODUCED is dom, which readingSource refuses", () => {
-  assert.equal(Object.getPrototypeOf(READING_POSITION_KINDS), Object.prototype);
+  assert.equal(Reflect.getPrototypeOf(READING_POSITION_KINDS), Object.prototype);
   assert.deepEqual(Object.keys(READING_POSITION_KINDS), ["pdf-page", "sheet-cell", "slide-shape", "doc-para"]);
   assert.equal(READING_POSITION_UNPRODUCED, "dom");
   assert.equal(readingSource({ kind: READING_POSITION_UNPRODUCED, ref: "x" }), null);
   const full = { ref: "r", page: 0, sheet: "S", cell: "A1", slide: 1, shape: 0, para: 0 };
-  for (const kind of Object.keys(READING_POSITION_KINDS)) assert.equal(readingSource({ ...full, kind }).kind, kind);
+  for (const kind of Object.keys(READING_POSITION_KINDS)) assert.equal(readingSource({ ...full, kind })?.kind, kind);
 });
 
 test("N416: EXTENT_KINDS is internal, not exported", () => {
