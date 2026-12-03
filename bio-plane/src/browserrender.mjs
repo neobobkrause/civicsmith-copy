@@ -78,6 +78,219 @@ import { isPublicHttpsLocator } from "./record-grammar/index.mjs";
 import { isOwnHost } from "./capture-sources/own-hosts.mjs";
 import { word, localize } from "./setup-words/index.mjs";
 
+/**
+ * A viewport as asked and as answered: whole CSS pixels.
+ * @typedef {Object} Viewport
+ * @property {number} width
+ * @property {number} height
+ */
+/**
+ * The wait a render is asked for (R20, R23): the condition that ends it, and its bound.
+ * @typedef {Object} RenderWaitAsked
+ * @property {string} [until] "networkidle" or "load"; any other word waits to the deadline or the quiet window
+ * @property {number} [timeout_ms] absent or under 1,000 reads as R20 says
+ */
+/**
+ * What a render is asked (R18–R20, R64): the address and the environment. Every member is read as the caller sends it;
+ * a member that is absent or malformed is read as R20 and R21 say, never refused.
+ * @typedef {Object} RenderRequest
+ * @property {unknown} [url] the page's address
+ * @property {unknown} [navigation_timeout_ms] the navigation bound; absent or under 1,000 reads as R20 says
+ * @property {{width?: unknown, height?: unknown} | null} [viewport]
+ * @property {unknown} [dpr]
+ * @property {unknown} [locale] a language tag; not a non-empty text is not asked of the browser
+ * @property {unknown} [timezone] a time-zone name; not a non-empty text is not asked of the browser
+ * @property {RenderWaitAsked | null} [wait]
+ * @property {unknown} [own_hosts] the group's own hosts (R65's list); not a list refuses nothing on that arm
+ */
+/**
+ * One request of a render's ledger, as the answer gives it (R22, R25).
+ * @typedef {Object} RequestRecord
+ * @property {string} url
+ * @property {string} type lowercased; "other" when the browser gave none
+ * @property {string} outcome "completed", "failed", "blocked" or "pending"
+ * @property {number} [status]
+ * @property {string} [blocked_by] the browser's rule name, or R64's reason
+ * @property {string} [body_base64] the body's exact bytes
+ * @property {string} [body_text] the browser's decoding of a text body
+ * @property {string} [body_unavailable] why the body was not collected
+ */
+/**
+ * A script resource the engine parsed (R22).
+ * @typedef {Object} ScriptRecord
+ * @property {string} url
+ */
+/**
+ * R26: the requests the quiet window did not wait for.
+ * @typedef {Object} LongLivedReport
+ * @property {number} older_than_s N, in seconds
+ * @property {number} count
+ * @property {string[]} urls
+ */
+/**
+ * Which wait ended the render (R23, R26).
+ * @typedef {Object} AnswerWait
+ * @property {RenderWaitAsked | null} condition what was asked
+ * @property {string} fired "load", "networkidle", "quiet_excluding_long_lived" or "timeout"
+ * @property {LongLivedReport} [long_lived]
+ */
+/**
+ * R68: the whole milliseconds each phase took; `quiet` null when the load event never fired.
+ * @typedef {Object} PhasesMs
+ * @property {number} session
+ * @property {number} load
+ * @property {number | null} quiet
+ * @property {number} bodies
+ */
+/**
+ * A render that happened (R19): every field observed or `null`.
+ * @typedef {Object} RenderAnswer
+ * @property {true} ok
+ * @property {string} html the serialised document after the wait
+ * @property {string | null} engine
+ * @property {string | null} engine_version
+ * @property {Viewport | null} viewport null when the override was not accepted
+ * @property {number | null} dpr
+ * @property {string | null} locale
+ * @property {string | null} timezone
+ * @property {AnswerWait} wait
+ * @property {number} elapsed_ms
+ * @property {PhasesMs} phases_ms
+ * @property {string | null} navigated_to
+ * @property {number | null} status the main frame's document status
+ * @property {RequestRecord[] | null} requests null when the network domain did not record them
+ * @property {ScriptRecord[] | null} scripts null when the debugger domain would not enable
+ */
+/**
+ * A render that failed (R19, R69).
+ * @typedef {Object} RenderFailure
+ * @property {false} ok
+ * @property {string} error a sentence naming what failed
+ * @property {number} elapsed_ms whole milliseconds from the session's opening to its close
+ * @property {"transient" | "permanent"} failure_class
+ * @property {string} detail the error's words, at most 200 characters
+ */
+/** @typedef {"NOT_A_PUBLIC_LOCATOR" | "OWN_HOST"} BlockedReason R64's reasons for holding a request back */
+/**
+ * What the binding's fetch is asked: a method, and the upgrade's headers.
+ * @typedef {Object} BindingInit
+ * @property {string} [method]
+ * @property {{[name: string]: string}} [headers]
+ */
+/**
+ * The Browser Rendering binding's answer to one of its two calls.
+ * @typedef {Object} BindingAnswer
+ * @property {number} status
+ * @property {() => Promise<string>} text
+ * @property {() => Promise<unknown>} json
+ * @property {CdpSocket | null} [webSocket] present when the upgrade was made
+ */
+/** @typedef {(url: string, init: BindingInit) => Promise<BindingAnswer>} BindingFetch */
+/**
+ * A Browser Rendering binding: a Fetcher on a host it ignores.
+ * @typedef {Object} BrowserBinding
+ * @property {BindingFetch} fetch
+ */
+/**
+ * An event the CDP socket gives.
+ * @typedef {Object} SocketEvent
+ * @property {string | ArrayBuffer | ArrayBufferView} [data]
+ */
+/**
+ * The socket a session's upgrade hands over.
+ * @typedef {Object} CdpSocket
+ * @property {() => void} accept
+ * @property {(data: string) => void} send
+ * @property {() => void} close
+ * @property {(type: string, fn: (ev: SocketEvent) => void) => void} addEventListener
+ */
+/**
+ * A target the browser lists.
+ * @typedef {Object} TargetInfo
+ * @property {string} [type]
+ * @property {string} [targetId]
+ */
+/**
+ * The members of a CDP command's result that this driver reads, each as the protocol may send it or not.
+ * @typedef {Object} CdpResult
+ * @property {string} [product] Browser.getVersion
+ * @property {TargetInfo[]} [targetInfos] Target.getTargets
+ * @property {string} [targetId] Target.createTarget
+ * @property {string} [sessionId] Target.attachToTarget
+ * @property {string} [errorText] Page.navigate
+ * @property {string} [frameId] Page.navigate
+ * @property {{value?: unknown}} [result] Runtime.evaluate
+ * @property {string} [body] Network.getResponseBody
+ * @property {boolean} [base64Encoded] Network.getResponseBody
+ */
+/**
+ * The members of a CDP event's parameters that this driver reads.
+ * @typedef {Object} CdpParams
+ * @property {string} [requestId]
+ * @property {{url?: string}} [request]
+ * @property {string} [resourceType]
+ * @property {string} [frameId]
+ * @property {string} [networkId]
+ * @property {string} [sessionId]
+ * @property {string} [url]
+ * @property {{status?: number}} [redirectResponse]
+ * @property {string} [type]
+ * @property {{status?: number}} [response]
+ * @property {string} [blockedReason]
+ */
+/**
+ * One message the browser sends over the socket: a command's reply or an event.
+ * @typedef {Object} CdpMessage
+ * @property {number} [id]
+ * @property {{message?: string}} [error]
+ * @property {CdpResult} [result]
+ * @property {string} [method]
+ * @property {string} [sessionId]
+ * @property {CdpParams} [params]
+ */
+/**
+ * The CDP connection over one socket.
+ * @typedef {Object} CdpConnection
+ * @property {(method: string, params?: object, sessionId?: string, timeoutMs?: number) => Promise<CdpResult>} send
+ * @property {(fn: (m: CdpMessage) => void) => void} on
+ * @property {() => void} close
+ */
+/**
+ * One request in the driver's own ledger while the render runs.
+ * @typedef {Object} LedgerEntry
+ * @property {string} [rid] the browser's request id; none for a request the hold refused before the ledger met it
+ * @property {string} url
+ * @property {string} type
+ * @property {string} outcome
+ * @property {number | null} status
+ * @property {string | null} [blocked_by]
+ * @property {number} since when this hop started, by the render's clock
+ * @property {boolean} [redirect]
+ * @property {string} [body_base64]
+ * @property {string} [body_text]
+ * @property {string} [body_unavailable]
+ */
+/**
+ * The body collector of one render (R25, R68).
+ * @typedef {Object} BodyCollector
+ * @property {(e: LedgerEntry) => void} offer
+ * @property {(entries: LedgerEntry[]) => Promise<boolean>} finish
+ * @property {() => void} stop
+ */
+/**
+ * The renderer a binding gives, in `rendererFor`'s shape.
+ * @typedef {Object} BindingRenderer
+ * @property {"browser-binding"} kind
+ * @property {(req: RenderRequest | null | undefined) => Promise<RenderAnswer | RenderFailure>} render
+ */
+
+/** What an error says: its message, else the value itself, as `(e && e.message) || e` reads it.
+ * @param {unknown} e @returns {unknown} */
+const errorWords = (e) => ((e !== null && (typeof e === "object" || typeof e === "function") && "message" in e && e.message) || e);
+/** Whether an error carries R69's transient mark.
+ * @param {unknown} e @returns {boolean} */
+const isTransient = (e) => !!(e !== null && (typeof e === "object" || typeof e === "function") && "transient" in e && e.transient === true);
+
 /* The host the binding ignores; puppeteer's own constant, kept identical so the
    two clients are visibly speaking to the same endpoints. */
 const FAKE_HOST = "https://fake.host";
@@ -153,32 +366,39 @@ const FETCH_PATTERNS = Object.freeze([{ urlPattern: "*", requestStage: "Request"
 const SOCKET_PATTERNS = Object.freeze(["ws://*", "wss://*"]);
 const GUARD_CALL_MS = 5000;
 
-/* R64: null when the request may go, else the reason it is held back. */
+/** R64: null when the request may go, else the reason it is held back.
+ * @param {string} url @param {unknown} ownHosts @returns {BlockedReason | null} */
 function requestRefusal(url, ownHosts) {
   if (typeof url === "string" && /^(?:data|blob):/i.test(url)) return null;
   if (!isPublicHttpsLocator(url)) return "NOT_A_PUBLIC_LOCATOR";
+  /** @type {string | null} */
   let host = null;
   try { host = new URL(url).hostname; } catch { return "NOT_A_PUBLIC_LOCATOR"; }
   return isOwnHost(host, ownHosts) ? "OWN_HOST" : null;
 }
+/** @param {string} url @param {BlockedReason} reason */
 const refusedSentence = (url, reason) => word("browserrender.text.refused_sent", { url: String(url), reason: String(reason), render_blocked_reasons: String(RENDER_BLOCKED_REASONS[reason]) });
 
 /* R69 (fix round 9, G137c, X23): a failed render is `transient` (the render may be asked again) when no session could be had: the
    binding refused one, it was rate-limited (three new browsers a second), or the open bound was spent; every other failure is
    `permanent`. The mark rides on the error the opening throws. */
+/** @param {Error & {transient?: boolean}} e */
 const transientFailure = (e) => { e.transient = true; return e; };
 const DETAIL_CHARS = 200;
 
 /** Open a CDP socket on a fresh browser session. Throws with a sentence naming
- *  which of the two calls failed and what it answered — never a bare `undefined`. */
+ *  which of the two calls failed and what it answered — never a bare `undefined`.
+ * @param {BrowserBinding} binding @returns {Promise<{sessionId: string, ws: CdpSocket}>} */
 async function openSession(binding) {
   const acq = await binding.fetch(`${FAKE_HOST}/v1/devtools/browser`, { method: "POST" });
   if (acq.status !== 200) {
     const text = await acq.text().catch(() => "");
     throw transientFailure(new Error(`the Browser Rendering binding refused a session: HTTP ${acq.status} ${text.slice(0, 200)}`));
   }
+  /** @type {unknown} */
   let sessionId = null;
-  try { sessionId = (await acq.json()).sessionId; } catch { sessionId = null; }
+  /* The binding's answer is read as the protocol's (R19): a member it lacks is no session. */
+  try { sessionId = /** @type {{sessionId?: unknown}} */ (await acq.json()).sessionId; } catch { sessionId = null; }
   if (typeof sessionId !== "string" || !sessionId)
     throw new Error("the Browser Rendering binding acquired a session with no sessionId");
   const up = await binding.fetch(`${FAKE_HOST}/v1/devtools/browser/${sessionId}`, {
@@ -208,10 +428,21 @@ export const BODY_CONCURRENCY = 6;
  *  BODY_CONCURRENCY at a time, so the bodies are collected during the load and not one after another once the
  *  page is quiet. `finish` offers what was not offered (a redirect hop, which is closed as it is met), waits for
  *  the bodies still outstanding, and ends the phase at the least of BODY_PHASE_MS from the call and `until`, the
- *  render's own bound: a body not collected by then is `body_unavailable` saying so, and never filled later. */
+ *  render's own bound: a body not collected by then is `body_unavailable` saying so, and never filled later.
+ * @param {CdpConnection} conn @param {string} sessionId @param {{now: () => number, until: number}} opts
+ * @returns {BodyCollector} */
 function bodyCollector(conn, sessionId, { now, until }) {
-  const queue = [], seen = new Set(), active = new Set(), abandoned = new WeakSet();
-  let taken = 0, spent = 0, stopped = false, notify = null;
+  /** @type {LedgerEntry[]} */
+  const queue = [];
+  /** @type {Set<LedgerEntry>} */
+  const seen = new Set(/** @type {LedgerEntry[]} */ ([]));
+  /** @type {Set<LedgerEntry>} */
+  const active = new Set(/** @type {LedgerEntry[]} */ ([]));
+  /** @type {WeakSet<LedgerEntry>} */
+  const abandoned = new WeakSet(/** @type {LedgerEntry[]} */ ([]));
+  let taken = 0, spent = 0, stopped = false;
+  /** @type {(() => void) | null} */
+  let notify = null;
   const pump = () => {
     while (!stopped && queue.length && active.size < BODY_CONCURRENCY) {
       /* The ceilings are held in the order the loads completed: a slot is reserved for a body in flight, and a
@@ -227,6 +458,7 @@ function bodyCollector(conn, sessionId, { now, until }) {
       const left = until - now();
       if (left <= 0) break;
       const e = queue.shift();
+      if (!e) break;
       active.add(e);
       conn.send("Network.getResponseBody", { requestId: e.rid }, sessionId, Math.min(BODY_CALL_MS, left)).then((b) => {
         if (abandoned.has(e)) return;
@@ -238,14 +470,15 @@ function bodyCollector(conn, sessionId, { now, until }) {
         if (spent >= SUBRESOURCE_BUDGET) { e.body_unavailable = word("browserrender.body_unavailable.byte_body_budget", { subresource_budget: String(SUBRESOURCE_BUDGET) }); return; }
         if (b.base64Encoded) e.body_base64 = b.body; else e.body_text = b.body;
         taken++; spent += size;
-      }, (err) => {
+      }, /** @param {unknown} err */ (err) => {
         if (abandoned.has(e)) return;
         /* The browser REFUSES bodies it no longer holds (evicted, or a resource type it
            never buffers). Its own words are the reason, never ours. */
-        e.body_unavailable = word("browserrender.body_unavailable.browser_would_give", { err: String(String((err && err.message) || err).slice(0, 200)) });
+        e.body_unavailable = word("browserrender.body_unavailable.browser_would_give", { err: String(String(errorWords(err)).slice(0, 200)) });
       }).finally(() => { active.delete(e); pump(); if (notify) notify(); });
     }
   };
+  /** @param {LedgerEntry} e */
   const offer = (e) => {
     if (seen.has(e) || e.outcome !== "completed") return;
     seen.add(e);
@@ -257,14 +490,15 @@ function bodyCollector(conn, sessionId, { now, until }) {
   return {
     offer,
     /** Ends the phase; answers once every entry carries a body or the reason it has none.
-        Answers whether it had to wait at all: a phase that did no work is not timed (R68). */
+        Answers whether it had to wait at all: a phase that did no work is not timed (R68).
+        @param {LedgerEntry[]} entries @returns {Promise<boolean>} */
     async finish(entries) {
       for (const e of entries) offer(e);
       const phaseEnd = Math.min(now() + BODY_PHASE_MS, until);
       let waited = false;
       while ((queue.length || active.size) && now() < phaseEnd) {
         pump();
-        if (queue.length || active.size) { waited = true; await new Promise((r) => { notify = r; setTimeout(r, 25); }); }
+        if (queue.length || active.size) { waited = true; await new Promise(/** @param {(value?: unknown) => void} r */ (r) => { notify = () => r(); setTimeout(r, 25); }); }
       }
       stopped = true; notify = null;
       const sentence = phaseEnd === until
@@ -274,10 +508,14 @@ function bodyCollector(conn, sessionId, { now, until }) {
       for (const e of active) { abandoned.add(e); e.body_unavailable = sentence; }
       return waited;
     },
-    stop() { stopped = true; queue.length = 0; },
+    stop() { stopped = true; queue.splice(0); },
   };
 }
 
+/** D-529, R25, R68: collects the bodies of `entries` over `conn` within the bound, as `bodyCollector` says; exported for tests.
+ * @param {CdpConnection} conn @param {string} sessionId @param {LedgerEntry[]} entries
+ * @param {{now?: () => number, until?: number}} [opts] `now` the render's clock; `until` the render's own bound
+ * @returns {Promise<void>} */
 export async function collectBodies(conn, sessionId, entries, { now = () => Date.now(), until = Infinity } = {}) {
   /* CONDUCT #22 (c22-batch29), composing D-529 with D-520: D-520 makes the render honour its
      navigation bound, so the navigation half of the reservation is no longer slack this phase
@@ -288,11 +526,13 @@ export async function collectBodies(conn, sessionId, entries, { now = () => Date
 /* D-520: the session opening, inside the navigation bound. `binding.fetch` takes no
    timeout of its own, so the two calls race a timer; a binding that never answers fails
    the render by name instead of holding the isolate past what was reserved for it. */
+/** @param {BrowserBinding} binding @param {number} ms @returns {Promise<{sessionId: string, ws: CdpSocket}>} */
 async function boundedOpen(binding, ms) {
-  let timer = null;
-  const expire = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(transientFailure(new Error(`the Browser Rendering binding gave no session within the ${ms} ms navigation bound`))), ms);
-  });
+  /** @type {(e: Error) => void} */
+  let expireWith = () => {};
+  /** @type {Promise<never>} */
+  const expire = new Promise((_, reject) => { expireWith = (e) => reject(e); });
+  const timer = setTimeout(() => expireWith(transientFailure(new Error(`the Browser Rendering binding gave no session within the ${ms} ms navigation bound`))), ms);
   const opening = openSession(binding);
   try { return await Promise.race([opening, expire]); }
   catch (e) {
@@ -309,17 +549,26 @@ async function boundedOpen(binding, ms) {
  *  DELIBERATELY SMALL. It does the four things a capture needs — send a command
  *  and get its reply, subscribe to an event, notice the socket closing, and give
  *  up after a bound — and nothing else. Every wait in it is BOUNDED; a socket that
- *  goes quiet fails the render by name instead of holding the isolate. */
+ *  goes quiet fails the render by name instead of holding the isolate.
+ * @param {CdpSocket} ws @returns {CdpConnection} */
 export function cdpConnection(ws) {
-  let nextId = 1, closed = null;
-  const pending = new Map();
+  let nextId = 1;
+  /** @type {Error | null} */
+  let closed = null;
+  /** @typedef {{resolve: (r: CdpResult) => void, reject: (e: unknown) => void}} Waiter */
+  /** @type {Map<number, Waiter>} */
+  const pending = new Map(/** @type {Array<[number, Waiter]>} */ ([]));
+  /** @type {((m: CdpMessage) => void)[]} */
   const listeners = [];
   ws.addEventListener("message", (ev) => {
+    /** @type {CdpMessage | null} */
     let m = null;
-    try { m = JSON.parse(typeof ev.data === "string" ? ev.data : new TextDecoder().decode(ev.data)); }
+    /* The browser's message is read as the protocol's (R19–R25); every member is checked where it is read. */
+    try { m = /** @type {CdpMessage | null} */ (JSON.parse(typeof ev.data === "string" ? ev.data : new TextDecoder().decode(ev.data))); }
     catch { return; }
-    if (m && typeof m.id === "number" && pending.has(m.id)) {
-      const { resolve, reject } = pending.get(m.id);
+    const waiter = m && typeof m.id === "number" ? pending.get(m.id) : undefined;
+    if (m && typeof m.id === "number" && waiter) {
+      const { resolve, reject } = waiter;
       pending.delete(m.id);
       m.error ? reject(new Error(`CDP ${m.error.message || "error"}`)) : resolve(m.result || {});
       return;
@@ -333,7 +582,9 @@ export function cdpConnection(ws) {
   });
 
   return {
-    /** Send a command. `sessionId` is the FLAT session (a page); omitted for browser-level. */
+    /** Send a command. `sessionId` is the FLAT session (a page); omitted for browser-level.
+     * @param {string} method @param {object} [params] @param {string} [sessionId] @param {number} [timeoutMs]
+     * @returns {Promise<CdpResult>} */
     send(method, params = {}, sessionId = undefined, timeoutMs = 30000) {
       if (closed) return Promise.reject(closed);
       const id = nextId++;
@@ -348,6 +599,7 @@ export function cdpConnection(ws) {
         catch (e) { pending.delete(id); clearTimeout(timer); reject(e); }
       });
     },
+    /** @param {(m: CdpMessage) => void} fn */
     on(fn) { listeners.push(fn); },
     close() { try { ws.close(); } catch { /* closing a closed socket is not a failure */ } },
   };
@@ -357,6 +609,7 @@ export function cdpConnection(ws) {
    `render.mjs` lowercases before it asks NON_DATA_TYPES, and `render.data` records
    the string AS GIVEN, so this driver lowercases ONCE here and the record carries
    one spelling. A type CDP does not send is recorded as `other`, never guessed. */
+/** @param {unknown} t @returns {string} */
 const resourceType = (t) => (typeof t === "string" && t ? t.toLowerCase() : "other");
 
 /** Run one render and answer in `render.mjs`'s `RENDER_ANSWER` shape.
@@ -364,8 +617,12 @@ const resourceType = (t) => (typeof t === "string" && t ? t.toLowerCase() : "oth
  *  EVERY FIELD IS EITHER OBSERVED OR `null`. Nothing here fills a gap with a
  *  default that would read as measured: a renderer that could not record the
  *  requests answers `requests: null`, which `renderBlock` turns into a named
- *  `render.undetermined` entry rather than an empty list. */
+ *  `render.undetermined` entry rather than an empty list.
+ * @param {BrowserBinding} binding @param {RenderRequest | null | undefined} req
+ * @param {{now?: () => number}} [opts] `now` the render's clock, a test's to replace
+ * @returns {Promise<RenderAnswer | RenderFailure>} never rejects */
 export async function renderWithBinding(binding, req, { now = () => Date.now() } = {}) {
+  /** @type {RenderRequest} */
   const asked = req || {};
   const timeoutMs = Math.max(1000, Number(asked.wait?.timeout_ms) || 15000);
   /* D-520 — THE NAVIGATION BOUND IS HONOURED HERE, and until D-520 it was not read at all.
@@ -384,22 +641,39 @@ export async function renderWithBinding(binding, req, { now = () => Date.now() }
   const navMs = Math.max(1000, Number(asked.navigation_timeout_ms) || 30000);
   const until = typeof asked.wait?.until === "string" ? asked.wait.until : "networkidle";
   /* R64, R65: the group's own hosts, handed in by the caller; none refuses nothing on that arm (F16 low, K1940). */
-  const ownHosts = Array.isArray(asked.own_hosts) ? asked.own_hosts : [];
+  /* `isOwnHost` reads a list that is not one as no list, as the empty list reads. */
+  const ownHosts = asked.own_hosts;
+  /* The asked locale and time zone, each only when it is a non-empty text. */
+  const askedLocale = typeof asked.locale === "string" && asked.locale ? asked.locale : null;
+  const askedTimezone = typeof asked.timezone === "string" && asked.timezone ? asked.timezone : null;
   const started = now();
   /* R69: every failed answer states the whole milliseconds from the session's opening to its close (the close included), its
      class and the renderer's own words, so the caller charges what the render took and knows whether to ask again. */
+  /** @param {string} error @param {boolean} transient @returns {RenderFailure} */
   const failed = (error, transient) => ({ ok: false, error, elapsed_ms: Math.max(0, Math.round(now() - started)),
     failure_class: transient ? "transient" : "permanent", detail: String(error).slice(0, DETAIL_CHARS) });
   /* R64: an address the hold would refuse is refused before a browser is spent on it. */
   const refusedAddress = requestRefusal(String(asked.url || ""), ownHosts);
   if (refusedAddress) return failed(localize("capture-sources.browserrender.the_browser_could_not_navigate", "the browser could not navigate to {String}: {refusedSentence}", { String: String(String(asked.url || "")), refusedSentence: String(refusedSentence(String(asked.url || ""), refusedAddress)) }), false);
-  let sess = null, conn = null, targetId = null, collector = null;
-  let result = null, failure = null, threw = false;
+  /** @type {{sessionId: string, ws: CdpSocket} | null} */
+  let sess = null;
+  /** @type {CdpConnection | null} */
+  let conn = null;
+  /** @type {string | null | undefined} */
+  let targetId = null;
+  /** @type {BodyCollector | null} */
+  let collector = null;
+  /** @type {RenderAnswer | null} */
+  let result = null;
+  /** @type {unknown} */
+  let failure = null;
+  let threw = false;
   const navDeadline = started + navMs;
   /* The whole render ends inside this, the figure reserved (R20). */
   const overall = started + navMs + timeoutMs;
   /* What is left of a phase, for one command. A phase already spent fails the render BY
      NAME rather than sending a command with a zero or negative bound. */
+  /** @param {number} deadline @param {string} phase @returns {number} */
   const left = (deadline, phase) => {
     const ms = deadline - now();
     if (ms <= 0) throw new Error(`the render's ${phase} bound was spent before it finished`);
@@ -408,15 +682,19 @@ export async function renderWithBinding(binding, req, { now = () => Date.now() }
   const navLeft = () => left(navDeadline, `navigation (${navMs} ms)`);
   try {
     sess = await boundedOpen(binding, navMs);
-    conn = cdpConnection(sess.ws);
+    const cdp = cdpConnection(sess.ws);
+    conn = cdp;
 
     /* The engine names ITSELF. `Browser.getVersion`'s `product` is the string the
        browser reports (`HeadlessChrome/124.0.6367.207`); it is split rather than
        assumed, and a product that does not split is recorded whole with a null
        version rather than halved into a guess. */
-    let engine = null, engineVersion = null;
+    /** @type {string | null} */
+    let engine = null;
+    /** @type {string | null} */
+    let engineVersion = null;
     try {
-      const v = await conn.send("Browser.getVersion", {}, undefined, navLeft());
+      const v = await cdp.send("Browser.getVersion", {}, undefined, navLeft());
       const product = typeof v.product === "string" ? v.product : null;
       if (product) {
         const slash = product.lastIndexOf("/");
@@ -427,17 +705,18 @@ export async function renderWithBinding(binding, req, { now = () => Date.now() }
 
     /* The page target. An acquired session already has one; creating a second
        would render in a tab nobody navigated. Only if there is none do we make one. */
+    /** @type {TargetInfo | null} */
     let pageTarget = null;
     try {
-      const { targetInfos } = await conn.send("Target.getTargets", {}, undefined, navLeft());
+      const { targetInfos } = await cdp.send("Target.getTargets", {}, undefined, navLeft());
       pageTarget = (Array.isArray(targetInfos) ? targetInfos : []).find((t) => t && t.type === "page") || null;
     } catch { pageTarget = null; }
     if (!pageTarget) {
-      const made = await conn.send("Target.createTarget", { url: "about:blank" }, undefined, navLeft());
+      const made = await cdp.send("Target.createTarget", { url: "about:blank" }, undefined, navLeft());
       targetId = made.targetId;
     } else targetId = pageTarget.targetId;
     if (!targetId) throw new Error("the browser gave this render no page target");
-    const { sessionId } = await conn.send("Target.attachToTarget", { targetId, flatten: true }, undefined, navLeft());
+    const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true }, undefined, navLeft());
     if (!sessionId) throw new Error(`the browser did not attach a session to target ${targetId}`);
 
     /* THE ENVIRONMENT WE ASK FOR. Each is recorded as ASKED by `renderBlock`
@@ -445,42 +724,63 @@ export async function renderWithBinding(binding, req, { now = () => Date.now() }
        purpose: an emulation override the browser refuses makes the render's
        environment differ from what was asked, which the record already shows by
        carrying both — it does not make the render worthless. */
+    /** @type {{width?: unknown, height?: unknown}} */
     const vp = asked.viewport || {};
     const envOk = { viewport: false, dpr: false, locale: false, timezone: false };
     try {
-      await conn.send("Emulation.setDeviceMetricsOverride", {
+      await cdp.send("Emulation.setDeviceMetricsOverride", {
         width: Math.round(Number(vp.width) || 1280), height: Math.round(Number(vp.height) || 800),
         deviceScaleFactor: Number(asked.dpr) || 1, mobile: false }, sessionId, navLeft());
       envOk.viewport = true; envOk.dpr = true;
     } catch { /* recorded as not honoured, below */ }
-    if (typeof asked.locale === "string" && asked.locale)
-      try { await conn.send("Emulation.setLocaleOverride", { locale: asked.locale }, sessionId, navLeft()); envOk.locale = true; } catch { /* as above */ }
-    if (typeof asked.timezone === "string" && asked.timezone)
-      try { await conn.send("Emulation.setTimezoneOverride", { timezoneId: asked.timezone }, sessionId, navLeft()); envOk.timezone = true; } catch { /* as above */ }
+    if (askedLocale)
+      try { await cdp.send("Emulation.setLocaleOverride", { locale: askedLocale }, sessionId, navLeft()); envOk.locale = true; } catch { /* as above */ }
+    if (askedTimezone)
+      try { await cdp.send("Emulation.setTimezoneOverride", { timezoneId: askedTimezone }, sessionId, navLeft()); envOk.timezone = true; } catch { /* as above */ }
 
     /* THE TWO OBSERVATION DOMAINS, AND WHAT IT MEANS WHEN ONE WILL NOT ENABLE.
        `Network` gives the request ledger; `Debugger` gives the scripts the engine
        actually parsed. If either refuses, its half of the answer is `null` — the
        word `renderBlock` turns into "undetermined", which is the truthful record
        and is NOT the same as an empty list (BOB #31 rules exactly that). */
-    let requests = new Map(), scripts = [];
+    /* Keyed by the browser's request id as the event names it (an event without one looks up nothing). */
+    /** @type {Map<string | undefined, LedgerEntry>} */
+    let requests = new Map(/** @type {Array<[string | undefined, LedgerEntry]>} */ ([]));
+    /** @type {ScriptRecord[]} */
+    let scripts = [];
     let sawNetwork = false, sawDebugger = false;
     /* R64: the network domain is part of the hold (the socket refusal is applied only on an enabled domain), so a
        network domain that will not enable fails the render by name instead of answering `requests: null`. */
-    try { await conn.send("Network.enable", {}, sessionId, navLeft()); sawNetwork = true; }
-    catch (e) { throw new Error(`the browser would not hold this render's requests (its network domain would not enable: ${String((e && e.message) || e).slice(0, 200)}), so nothing was rendered`); }
-    try { await conn.send("Page.enable", {}, sessionId, navLeft()); } catch { /* the load event is one of two wait conditions; the other still works */ }
-    try { await conn.send("Debugger.enable", {}, sessionId, navLeft()); sawDebugger = true; } catch { /* scripts -> null */ }
+    try { await cdp.send("Network.enable", {}, sessionId, navLeft()); sawNetwork = true; }
+    catch (e) { throw new Error(`the browser would not hold this render's requests (its network domain would not enable: ${String(errorWords(e)).slice(0, 200)}), so nothing was rendered`); }
+    try { await cdp.send("Page.enable", {}, sessionId, navLeft()); } catch { /* the load event is one of two wait conditions; the other still works */ }
+    try { await cdp.send("Debugger.enable", {}, sessionId, navLeft()); sawDebugger = true; } catch { /* scripts -> null */ }
 
     /* R68: a body is taken as its load completes (`offer`, below), not after the page is quiet. */
-    collector = bodyCollector(conn, sessionId, { now, until: overall });
+    const bodies = bodyCollector(cdp, sessionId, { now, until: overall });
+    collector = bodies;
+    /** @type {number | null} */
     let loadAt = null;
-    let inflight = 0, lastQuietAt = null, loadFired = false, mainFrameId = null, mainStatus = null;
-    const documentStatus = new Map();
+    let inflight = 0;
+    /** @type {number | null} */
+    let lastQuietAt = null;
+    let loadFired = false;
+    /** @type {string | null} */
+    let mainFrameId = null;
+    /** @type {number | null} */
+    let mainStatus = null;
+    /** @type {Map<string, number | null>} */
+    const documentStatus = new Map(/** @type {Array<[string, number | null]>} */ ([]));
+    /** @type {number | null} */
     let quietYoungSince = null;
     /* R64: requests the hold refused before the network ledger met them, by network id; and the documents refused, so
        a refused navigation names the address that was refused. */
-    const heldBack = new Map(), refusedDocuments = [];
+    /** @typedef {{url: string, reason: BlockedReason}} HeldBack */
+    /** @type {Map<string, HeldBack>} */
+    const heldBack = new Map(/** @type {Array<[string, HeldBack]>} */ ([]));
+    /** @type {{url: string, reason: BlockedReason, frameId: string | null}[]} */
+    const refusedDocuments = [];
+    /** @param {LedgerEntry | null | undefined} r @param {string} outcome @param {string | null} [blockedBy] */
     const settle = (r, outcome, blockedBy = null) => {
       if (!r || r.outcome !== "pending") return;
       r.outcome = outcome;
@@ -489,28 +789,31 @@ export async function renderWithBinding(binding, req, { now = () => Date.now() }
     };
     /* R64: the hold on one target (the page, or a frame or worker it started): interception, the socket refusal, and
        the same for the targets it starts in turn. Throws when any part will not take. */
+    /** @param {string} sid @param {() => number} ms */
     const guard = async (sid, ms) => {
-      await conn.send("Fetch.enable", { patterns: FETCH_PATTERNS }, sid, ms());
-      await conn.send("Network.setBlockedURLs", { urls: SOCKET_PATTERNS }, sid, ms());
-      await conn.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, sid, ms());
+      await cdp.send("Fetch.enable", { patterns: FETCH_PATTERNS }, sid, ms());
+      await cdp.send("Network.setBlockedURLs", { urls: SOCKET_PATTERNS }, sid, ms());
+      await cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, sid, ms());
     };
     /* A frame or worker the page started waits, paused, until its hold is on; one whose hold will not take is never
        resumed, so it sends nothing. */
+    /** @param {string} sid */
     const guardChild = async (sid) => {
       try {
-        await conn.send("Network.enable", {}, sid, GUARD_CALL_MS);
+        await cdp.send("Network.enable", {}, sid, GUARD_CALL_MS);
         await guard(sid, () => GUARD_CALL_MS);
       } catch { return; }
-      try { await conn.send("Runtime.runIfWaitingForDebugger", {}, sid, GUARD_CALL_MS); } catch { /* it stays paused */ }
+      try { await cdp.send("Runtime.runIfWaitingForDebugger", {}, sid, GUARD_CALL_MS); } catch { /* it stays paused */ }
     };
-    conn.on((m) => {
+    cdp.on((m) => {
+      /** @type {CdpParams} */
       const p = m.params || {};
       switch (m.method) {
         case "Fetch.requestPaused": {
           const url = String(p.request?.url || "");
           const reason = requestRefusal(url, ownHosts);
-          if (!reason) { conn.send("Fetch.continueRequest", { requestId: p.requestId }, m.sessionId, GUARD_CALL_MS).catch(() => {}); break; }
-          conn.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }, m.sessionId, GUARD_CALL_MS).catch(() => {});
+          if (!reason) { cdp.send("Fetch.continueRequest", { requestId: p.requestId }, m.sessionId, GUARD_CALL_MS).catch(() => {}); break; }
+          cdp.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }, m.sessionId, GUARD_CALL_MS).catch(() => {});
           if (resourceType(p.resourceType) === "document") refusedDocuments.push({ url, reason, frameId: p.frameId || null });
           const id = p.networkId;
           const r = id ? requests.get(id) : null;
@@ -534,13 +837,14 @@ export async function renderWithBinding(binding, req, { now = () => Date.now() }
              double-count the hop; recording nothing would lose the redirect's own
              outcome. The redirected hop is CLOSED as completed and the new URL
              takes the id, which is what the page actually did. */
-          if (p.redirectResponse && requests.has(p.requestId)) {
-            const prev = requests.get(p.requestId);
+          const prev = requests.get(p.requestId);
+          if (p.redirectResponse && prev) {
             requests.set(`${p.requestId}#${requests.size}`, { ...prev, outcome: "completed",
               status: Number(p.redirectResponse.status) || prev.status, redirect: true });
           } else inflight++;
           /* `since` dates the request (this hop of it), for R26's age; any request starting
              restarts R26's quiet window, even one that ends before the next poll. */
+          /** @type {LedgerEntry} */
           const entry = { rid: p.requestId, url: String(p.request?.url || ""), type: resourceType(p.type),
                           outcome: "pending", status: null, blocked_by: null, since: now() };
           requests.set(p.requestId, entry);
@@ -569,7 +873,7 @@ export async function renderWithBinding(binding, req, { now = () => Date.now() }
         }
         case "Network.loadingFinished": {
           const r = requests.get(p.requestId);
-          if (r && r.outcome === "pending") { r.outcome = "completed"; inflight--; lastQuietAt = inflight === 0 ? now() : null; collector.offer(r); }
+          if (r && r.outcome === "pending") { r.outcome = "completed"; inflight--; lastQuietAt = inflight === 0 ? now() : null; bodies.offer(r); }
           break;
         }
         case "Network.loadingFailed": {
@@ -584,7 +888,7 @@ export async function renderWithBinding(binding, req, { now = () => Date.now() }
         /* A dialog the page opens (alert, confirm, prompt, beforeunload) stops the page until it is answered, and nobody is there
            to answer it: it is dismissed, so the render goes on to its wait and its document instead of to its bound (V6). */
         case "Page.javascriptDialogOpening":
-          conn.send("Page.handleJavaScriptDialog", { accept: false }, m.sessionId, GUARD_CALL_MS).catch(() => {});
+          cdp.send("Page.handleJavaScriptDialog", { accept: false }, m.sessionId, GUARD_CALL_MS).catch(() => {});
           break;
         case "Debugger.scriptParsed":
           /* An INLINE script has no url. It is the page's own bytes, already in
@@ -597,20 +901,21 @@ export async function renderWithBinding(binding, req, { now = () => Date.now() }
 
     /* R64: THE HOLD, on before the navigation; a part that will not take fails the render by name, unrendered. */
     try { await guard(sessionId, navLeft); }
-    catch (e) { throw new Error(`the browser would not hold this render's requests (request interception could not be enabled: ${String((e && e.message) || e).slice(0, 200)}), so nothing was rendered`); }
+    catch (e) { throw new Error(`the browser would not hold this render's requests (request interception could not be enabled: ${String(errorWords(e)).slice(0, 200)}), so nothing was rendered`); }
 
     /* NAVIGATE. A navigation the browser refuses outright (`errorText`) is a
        failed render and says which address and why — it is never a render of
        `about:blank` reported as the page. A navigation the hold refused (R64), at
        the address asked or a redirect hop of it, names the address refused. */
     const navigatedAt = now();
-    const nav = await conn.send("Page.navigate", { url: String(asked.url || "") }, sessionId, navLeft());
+    const nav = await cdp.send("Page.navigate", { url: String(asked.url || "") }, sessionId, navLeft());
     if (nav.errorText) {
       const doc = refusedDocuments.find((d) => d.frameId && d.frameId === nav.frameId) || refusedDocuments[0];
       throw new Error(`the browser could not navigate to ${asked.url}: ${nav.errorText}${doc ? `; ${refusedSentence(doc.url, doc.reason)}` : ""}`);
     }
     mainFrameId = nav.frameId || null;
-    if (mainFrameId && documentStatus.get(mainFrameId)) mainStatus = documentStatus.get(mainFrameId);
+    const mainDocumentStatus = mainFrameId ? documentStatus.get(mainFrameId) : undefined;
+    if (mainDocumentStatus) mainStatus = mainDocumentStatus;
 
     /* THE WAIT, BOUNDED, AND IT SAYS WHICH CONDITION FIRED (WORKER.md: a wait ends
        when the WORLD says done). Three outcomes and the record carries the one
@@ -624,9 +929,11 @@ export async function renderWithBinding(binding, req, { now = () => Date.now() }
        gives up to SERIALISE_MS of its end to the serialisation below only when the
        navigation used so much of its own bound that the two would not otherwise fit. */
     const deadline = Math.min(now() + timeoutMs, overall - SERIALISE_MS);
+    /** @type {string | null} */
     let fired = null;
     /* R26: the requests still open that are older than N, at a moment. */
     const pending = () => [...requests.values()].filter((r) => r.outcome === "pending");
+    /** @param {LedgerEntry} r */
     const isLongLived = (r) => LONG_LIVED_AFTER_MS !== null && now() - r.since >= LONG_LIVED_AFTER_MS;
     const longLived = () => pending().filter(isLongLived);
     while (now() < deadline) {
@@ -641,7 +948,7 @@ export async function renderWithBinding(binding, req, { now = () => Date.now() }
         if (quietYoungSince === null) quietYoungSince = now();
         else if (now() - quietYoungSince >= IDLE_QUIET_MS) { fired = "quiet_excluding_long_lived"; break; }
       } else quietYoungSince = null;
-      await new Promise((r) => setTimeout(r, 25));
+      await new Promise(/** @param {(value?: unknown) => void} r */ (r) => setTimeout(r, 25));
     }
     if (!fired) fired = "timeout";
     const waitEndedAt = now();
@@ -656,14 +963,18 @@ export async function renderWithBinding(binding, req, { now = () => Date.now() }
        in quirks mode has none and a capture claiming one would be claiming more
        than it saw. `location.href` comes from the SAME evaluation, so the address
        and the bytes are one observation and cannot disagree. */
-    const evaluated = await conn.send("Runtime.evaluate", {
+    const evaluated = await cdp.send("Runtime.evaluate", {
       expression: `JSON.stringify({`
         + `html: (document.doctype ? "<!DOCTYPE " + document.doctype.name + ">\\n" : "") + document.documentElement.outerHTML,`
         + `url: location.href })`,
       returnByValue: true, awaitPromise: false }, sessionId, left(overall, `render (${navMs + timeoutMs} ms)`));
-    let html = null, navigatedTo = null;
+    /** @type {string | null} */
+    let html = null;
+    /** @type {string | null} */
+    let navigatedTo = null;
     try {
-      const parsed = JSON.parse(evaluated.result?.value);
+      /* The page's own evaluation, read as R24 says: a member that is not a text is none. */
+      const parsed = /** @type {{html?: unknown, url?: unknown}} */ (JSON.parse(String(evaluated.result?.value)));
       html = typeof parsed.html === "string" ? parsed.html : null;
       navigatedTo = typeof parsed.url === "string" ? parsed.url : null;
     } catch { html = null; }
@@ -673,10 +984,13 @@ export async function renderWithBinding(binding, req, { now = () => Date.now() }
     /* D-529: AFTER the document is taken, so collecting bodies cannot change what the
        page showed, and before the session closes, which is when the browser drops them. */
     const bodiesFrom = now();
-    const waitedForBodies = sawNetwork ? await collector.finish([...requests.values()]) : false;
+    const waitedForBodies = sawNetwork ? await bodies.finish([...requests.values()]) : false;
     const bodiesMs = waitedForBodies ? now() - bodiesFrom : 0;
 
     const elapsed = now() - started;
+    /** @type {AnswerWait} */
+    const answerWait = { condition: asked.wait || null, fired };
+    if (longLivedReport) answerWait.long_lived = longLivedReport;
     result = {
       ok: true, html,
       engine, engine_version: engineVersion,
@@ -686,9 +1000,9 @@ export async function renderWithBinding(binding, req, { now = () => Date.now() }
          then rendered at whatever IT had and we do not know what that was. */
       viewport: envOk.viewport ? { width: Math.round(Number(vp.width) || 1280), height: Math.round(Number(vp.height) || 800) } : null,
       dpr: envOk.dpr ? (Number(asked.dpr) || 1) : null,
-      locale: envOk.locale ? asked.locale : null,
-      timezone: envOk.timezone ? asked.timezone : null,
-      wait: { condition: asked.wait || null, fired, ...(longLivedReport ? { long_lived: longLivedReport } : {}) },
+      locale: envOk.locale ? askedLocale : null,
+      timezone: envOk.timezone ? askedTimezone : null,
+      wait: answerWait,
       elapsed_ms: elapsed,
       /* R68: the whole milliseconds each phase took: the session (opening it and every setup command up to the
          navigation), the load (the navigation to the load event, or to the end of the wait when it never fired),
@@ -707,11 +1021,7 @@ export async function renderWithBinding(binding, req, { now = () => Date.now() }
          carries the BYTES (`collectBodies`) and the PLANE hashes and keeps them, so
          the digest is still never the renderer's word; a body the browser would not
          give reads `body_unavailable`, and its digest `undetermined` with that reason. */
-      requests: sawNetwork ? [...requests.values()].map((r) => ({ url: r.url, type: r.type, outcome: r.outcome,
-        ...(r.status !== null ? { status: r.status } : {}), ...(r.blocked_by ? { blocked_by: r.blocked_by } : {}),
-        ...(typeof r.body_base64 === "string" ? { body_base64: r.body_base64 } : {}),
-        ...(typeof r.body_text === "string" ? { body_text: r.body_text } : {}),
-        ...(r.body_unavailable ? { body_unavailable: r.body_unavailable } : {}) })) : null,
+      requests: sawNetwork ? [...requests.values()].map(requestRecord) : null,
       /* WHAT `scripts` CAN AND CANNOT SEE, because the count feeds an authority
          verdict: `Debugger.scriptParsed` fires for every script the ENGINE parsed,
          which is every script resource that reached execution. It OVER-reports in
@@ -735,10 +1045,24 @@ export async function renderWithBinding(binding, req, { now = () => Date.now() }
       conn.close();
     }
   }
-  return !threw ? result : failed(String((failure && failure.message) || failure), !!(failure && failure.transient === true));
+  return !threw && result ? result : failed(String(errorWords(failure)), isTransient(failure));
 }
 
-/** The renderer a Browser Rendering binding gives, in `rendererFor`'s shape. */
+/** One ledger entry as the answer gives it: the members it has, in this order, and none it lacks (R22, R25).
+ * @param {LedgerEntry} r @returns {RequestRecord} */
+function requestRecord(r) {
+  /** @type {RequestRecord} */
+  const out = { url: r.url, type: r.type, outcome: r.outcome };
+  if (r.status !== null) out.status = r.status;
+  if (r.blocked_by) out.blocked_by = r.blocked_by;
+  if (typeof r.body_base64 === "string") out.body_base64 = r.body_base64;
+  if (typeof r.body_text === "string") out.body_text = r.body_text;
+  if (r.body_unavailable) out.body_unavailable = r.body_unavailable;
+  return out;
+}
+
+/** The renderer a Browser Rendering binding gives, in `rendererFor`'s shape.
+ * @param {BrowserBinding} binding @returns {BindingRenderer} */
 export function browserBindingRenderer(binding) {
   return { kind: "browser-binding", render: (req) => renderWithBinding(binding, req) };
 }
