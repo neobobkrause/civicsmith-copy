@@ -3143,6 +3143,46 @@ const baselineOf = (tlm, ctm) => tlm[4] * ctm[1] + tlm[5] * ctm[3] + ctm[5];
  *  identical multiplies do not drift, and non-identical paths to one baseline do. */
 const BASELINE_EPS = 1e-6;
 
+/* The text walk's and the image walk's own kinds. A matrix is a PDF matrix `[a b c d e f]` as a `number[]` of six. */
+/** @typedef {{ t: "str", bytes: Uint8Array }} ContentStr a shown string: its raw bytes, the character codes a font maps */
+/** @typedef {{ t: "num", v: number }} ContentNum */
+/** @typedef {{ t: "name", v: string }} ContentName */
+/** @typedef {{ t: "op", v: string }} ContentOp */
+/** @typedef {{ t: "arr_open" } | { t: "arr_close" } | { t: "dict_open" } | { t: "dict_close" }} ContentDelim */
+/** @typedef {ContentStr | ContentNum | ContentName | ContentOp | ContentDelim} ContentToken a content-stream token as the walks read it */
+/** @typedef {{ widths: number[], list: { n: number, lo: number, hi: number }[] }} CodeSpaces a CMap's codespace ranges of several widths */
+/**
+ * @typedef {Object} TextFont a font as the text walk reads it (`loadFont`'s answer)
+ * @property {boolean} isType0
+ * @property {string | null} baseFont
+ * @property {ToUnicodeMap | null} toUni
+ * @property {number} width the code width in bytes
+ * @property {CodeSpaces | null} spaces
+ * @property {((code: number) => number) | null} widths a code's advance in text space, where the widths are read
+ */
+/** @typedef {{ f: TextFont | null, c: number }} FontCacheEntry a cached font and what it costs */
+/** @typedef {{ n: number, go: () => Promise<void>, add: (k: number) => Promise<void> }} WalkSlicer the slicer a walk carries (R45) */
+/** @typedef {{ data: Uint8Array, unread: string[], over?: { size: number, bound: number } | undefined }} PageContentRead a page's content bytes, as `pageContent` reads them */
+/** @typedef {{ c: [number, number] }} GlyphBox one shown code's ink: `c`, the point an anchor asks about (R35) */
+/**
+ * @typedef {Object} PlacedGlyphs a read page's placed glyphs (R35), a page a link sits on
+ * @property {string[]} pieces
+ * @property {(GlyphBox | null)[]} boxes
+ * @property {[number, number][]} undecodedCenters
+ * @property {number} unpositioned
+ */
+/**
+ * @typedef {Object} PagePlaced the placed glyphs a page's walk keeps: the arrays of `PlacedGlyphs` when asked for them, else a
+ *   `PieceList` and a sink that keeps no box (R41)
+ * @property {string[] | PieceList} pieces
+ * @property {(GlyphBox | null)[] | { push(): void, pop(): void }} boxes
+ * @property {[number, number][]} undecodedCenters
+ * @property {number} unpositioned
+ */
+/** @typedef {{ text: string, undetermined: Marker[], placed: PagePlaced }} PageText one page's Tier 1 text */
+/** @typedef {{ text: string | null, why: string | null, tier: number }} LinkAnchor a link's anchor text (R35) */
+/** @typedef {{ page: number | null, rect: number[] | null }} AnchorSource where a link sits: its page and its annotation /Rect */
+
 /* D-502 — THE WORD-GAP THRESHOLD, IN EMS, TAKEN FROM A MEASURED DISTRIBUTION
  * AND FROM A MEASURED SWEEP OF ITS OWN VALUE (M-141).
  *
@@ -3235,14 +3275,22 @@ const TJ_WORD_GAP_EM = 0.1;
  *  leaves behind, and a document of a thousand pages has a thousand subset fonts of its own. `max` is the code-map
  *  entries held (a font costs its entries and a constant); an evicted font is parsed again if a later page asks. */
 class FontCache {
-  constructor(max = 25_000) { this.max = max; this.map = new Map(); this.cost = 0; }
+  /** @param {number} [max] */
+  constructor(max = 25_000) {
+    /** @type {number} */ this.max = max;
+    /** @type {Map<string, FontCacheEntry>} */ this.map = new Map(null);
+    /** @type {number} */ this.cost = 0;
+  }
+  /** @param {string} k @returns {boolean} */
   has(k) { return this.map.has(k); }
+  /** @param {string} k @returns {TextFont | null | undefined} */
   get(k) {
     const e = this.map.get(k);
     if (!e) return undefined;
     this.map.delete(k); this.map.set(k, e);
     return e.f;
   }
+  /** @param {string} k @param {TextFont | null} f @returns {void} */
   set(k, f) {
     const old = this.map.get(k);
     if (old) this.cost -= old.c;
@@ -3264,8 +3312,14 @@ class FontCache {
  * takeable (the last two) and joins everything older into flat chunks, a byte or two a character. A page with a link
  * (R35) is asked for the glyph boxes, which pair with pieces one to one, and keeps the array. */
 class PieceList {
-  constructor() { this.chunks = []; this.block = []; this.count = 0; }
+  constructor() {
+    /** @type {string[]} */ this.chunks = [];
+    /** @type {string[]} */ this.block = [];
+    /** @type {number} */ this.count = 0;
+  }
+  /** @returns {number} */
   get length() { return this.count; }
+  /** @param {string} p @returns {void} */
   push(p) {
     this.block.push(p);
     this.count++;
@@ -3275,14 +3329,25 @@ class PieceList {
       this.block = keep;
     }
   }
+  /** @returns {string | undefined} */
   pop() { this.count--; return this.block.pop(); }
+  /** @param {number} i @returns {string | undefined} */
   at(i) { return i === -1 ? this.block[this.block.length - 1] : undefined; }
+  /** @returns {string} */
   join() { return this.chunks.join("") + this.block.join(""); }
 }
 
 /** Extract Tier 1 text from one page. Returns { text, undetermined:[markers] }.
  *  `fontCache` is keyed by font object so a font shared across pages is parsed
- *  once. Every undecodable region is recorded, never rendered. */
+ *  once. Every undecodable region is recorded, never rendered.
+ * @param {PdfDoc} doc
+ * @param {number} pageIdx
+ * @param {PdfMap} pageMap
+ * @param {FontCache} fontCache
+ * @param {boolean} [wantPlaced]
+ * @param {PageContentRead | null} [given]
+ * @param {WalkSlicer | null} [slice]
+ * @returns {Promise<PageText>} */
 async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = true, given = null, slice = null) {
   const resources = pageResources(doc, pageMap);
   const fontDict = resources ? doc.dictOf(resources.Font) : null;
@@ -3294,17 +3359,21 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
   }
   const toks = tokenizeContentBytes(content.data);
 
-  const pieces = wantPlaced ? [] : new PieceList();
+  /** @type {string[] | PieceList} */
+  const pieces = wantPlaced ? /** @type {string[]} */ ([]) : new PieceList();
   /* R35 (REC-206) — WHERE EACH PIECE'S INK IS, PARALLEL TO `pieces` (see
      `glyphBox`). A separator this reader inserts has no ink and holds null; a
      glyph shown while the pen was unknown holds null too and is COUNTED in
      `unpositioned`, so nothing downstream reads "no box" as "no glyph". */
   /* the glyph boxes only a page with a link is asked for (R35); no other page builds one per glyph (R41) */
-  const boxes = wantPlaced ? [] : { push() {}, pop() {} };
+  /** @type {(GlyphBox | null)[] | { push(): void, pop(): void }} */
+  const boxes = wantPlaced ? /** @type {(GlyphBox | null)[]} */ ([]) : { push() {}, pop() {} };
+  /** @type {[number, number][]} */
   const undecodedCenters = []; // ink points of shown codes that decode to nothing
   let unpositioned = 0;        // glyphs shown while the pen was unknown
   /* D-591 (R25): a page whose content could not be read says so on the PAGE,
      so it is never indistinguishable from a page that is actually blank. */
+  /** @type {Marker[]} */
   const undetermined = content.unread.map((reason) =>
     ({ page: pageIdx, reason, font: null, codes: "", count: 0 }));
   /* R41: a page that shows ten thousand codes its font does not map states ten
@@ -3312,19 +3381,24 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
      the same font, again). Identical markers are ONE frozen object, so the
      answer holds one object per distinct marker and a reference per place it
      was said; the answer read, counted or serialised is what it was. */
-  const markers = new Map(); // font -> reason -> codes (and count, when not 1) -> the marker
+  /** @type {Map<string | null, Map<string, Map<string, Marker>>>} */
+  const markers = new Map(null); // font -> reason -> codes (and count, when not 1) -> the marker
+  /** @param {string} reason @param {string | null} font @param {string} codes @param {number} count @returns {void} */
   const mark = (reason, font, codes, count) => {
     let byReason = markers.get(font);
-    if (!byReason) markers.set(font, (byReason = new Map()));
+    if (!byReason) markers.set(font, (byReason = new Map(null)));
     let byCodes = byReason.get(reason);
-    if (!byCodes) byReason.set(reason, (byCodes = new Map()));
+    if (!byCodes) byReason.set(reason, (byCodes = new Map(null)));
     const key = count === 1 ? codes : `${codes}\u0000${count}`;
     let m = byCodes.get(key);
-    if (!m) { m = Object.freeze({ page: pageIdx, reason, font, codes, count }); byCodes.set(key, m); }
+    if (!m) { m = Object.freeze(/** @type {Marker} */ ({ page: pageIdx, reason, font, codes, count })); byCodes.set(key, m); }
     undetermined.push(m);
   };
+  /** @type {TextFont | null | undefined} */
   let curFont = null;      // font info, or null
+  /** @type {string | null} */
   let curFontName = null;  // the resource name last selected by Tf
+  /** @type {ContentToken[]} */
   const stack = [];
 
   /* D-608: the font dictionary and resources IN SCOPE. A Form XObject names
@@ -3333,13 +3407,16 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
      written as a DIRECT dict in a form from sharing a cache slot with a
      same-named direct font on the page; the page's own tag is empty, so every
      key the walk made before D-608 is spelled as it was. */
+  /** @type {PdfMap | null} */
   let curResources = resources;
+  /** @type {PdfMap | null} */
   let curFontDict = fontDict;
   let scopeTag = "";
+  /** @param {string} name @returns {Promise<TextFont | null | undefined>} */
   const getFont = async (name) => {
     if (!curFontDict || !(name in curFontDict)) return null;
     const ref = curFontDict[name];
-    const key = ref && ref.t === "ref" ? "r" + ref.n : "n" + scopeTag + name;
+    const key = ref && typeof ref === "object" && ref.t === "ref" ? "r" + ref.n : "n" + scopeTag + name;
     if (fontCache.has(key)) return fontCache.get(key);
     const f = await loadFont(doc, ref);
     fontCache.set(key, f);
@@ -3347,6 +3424,7 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
     return f;
   };
 
+  /** @param {Uint8Array} bytes @returns {void} */
   const show = (bytes) => {
     if (!bytes || bytes.length === 0) return;
     if (!curFont) {
@@ -3373,7 +3451,7 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
     }
     const { codes, lens, leftover } = bytesToCodes(bytes, curFont.width, curFont.spaces);
     for (let ci = 0; ci < codes.length; ci++) {
-      const code = codes[ci];
+      const code = codes[ci] ?? 0;
       const before = wantPlaced && penKnown ? tmat.slice() : null;
       advanceOne(code);
       const box = before && penKnown ? glyphBox(before, tmat) : null;
@@ -3382,7 +3460,7 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
       if (u == null) {
         if (box) undecodedCenters.push(box.c);
         mark("unmapped_code", curFont.baseFont ?? curFontName ?? null,
-          code.toString(16).padStart(lens[ci] * 2, "0"), 1);
+          code.toString(16).padStart((lens[ci] ?? 0) * 2, "0"), 1);
       } else {
         /* D-502: withdraw an inserted separator the DOCUMENT then supplies
            itself. `softSpace` cannot see what is coming, so the symmetric half
@@ -3404,15 +3482,19 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
     }
   };
 
+  /** @param {string} type @returns {ContentToken | null | undefined} */
   const lastOfType = (type) => {
-    for (let i = stack.length - 1; i >= 0; i--) if (stack[i].t === type) return stack[i];
+    for (let i = stack.length - 1; i >= 0; i--) if (stack[i]?.t === type) return stack[i];
     return null;
   };
-  /** The last `n` numeric operands, in the order they were written, or null. */
+  /** The last `n` numeric operands, in the order they were written, or null.
+   * @param {number} n @returns {number[] | null} */
   const numArgs = (n) => {
+    /** @type {number[]} */
     const out = [];
     for (let i = stack.length - 1; i >= 0 && out.length < n; i--) {
-      if (stack[i].t === "num") out.unshift(stack[i].v);
+      const s = stack[i];
+      if (s && s.t === "num") out.unshift(s.v);
     }
     return out.length === n ? out : null;
   };
@@ -3451,10 +3533,14 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
    * an inline image's sample bytes can still be read as operators — including,
    * now, as `cm`. That is the same exposure the walk already had to a stray
    * `Td`, neither widened nor closed by this item. */
+  /** @type {number[]} */
   let ctm = IDENTITY_MATRIX.slice();   // the current transformation matrix
+  /** @type {number[][]} */
   const ctmStack = [];                 // q / Q
+  /** @type {number[]} */
   let tlm = IDENTITY_MATRIX.slice();   // the text LINE matrix; BT resets it
   let leading = 0;                     // TL, the leading T* moves by
+  /** @type {number | null} */
   let lineY = null;                    // the baseline of the line being written
   const breakLine = () => {
     /* D-502: a separator this reader inserted and then never separated
@@ -3490,6 +3576,7 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
    * back true at the next positioning operator, which STATES where the pen is.
    * So a document whose widths are unreadable reads exactly as D-481 left it,
    * rather than acquiring breaks derived from a width nobody read. */
+  /** @type {number[]} */
   let tmat = IDENTITY_MATRIX.slice(); // the TEXT matrix
   let penKnown = true;                // is tmat where the pen actually is?
   let tfs = 0;                        // Tf size
@@ -3516,17 +3603,20 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
    * FOLLOWS. */
   let softAt = -1;    // `pieces.length` just after the last separator inserted here
   let inkX = 0;       // device x where the last tracked run of ink ended
+  /** @type {number | null} */
   let inkEm = null;   // device length of one em of that run
   let inkValid = false;
 
-  /** Device-space x of a text-space origin under the current CTM. */
-  const deviceX = (m) => m[4] * ctm[0] + m[5] * ctm[2] + ctm[4];
+  /** Device-space x of a text-space origin under the current CTM.
+   * @param {number[]} m @returns {number} */
+  const deviceX = (m) => (m[4] ?? 0) * (ctm[0] ?? 0) + (m[5] ?? 0) * (ctm[2] ?? 0) + (ctm[4] ?? 0);
   /** The device-space length of ONE EM of the current text state. A gap is
    *  judged in ems and never in points, because 4 pt is a word gap at 8 pt and
-   *  a kern at 40 pt, and one document holds both. */
+   *  a kern at 40 pt, and one document holds both.
+   * @returns {number} */
   const emDevice = () => {
     const m = matMul(tmat, ctm);
-    return Math.abs(tfs) * th * Math.hypot(m[0], m[1]);
+    return Math.abs(tfs) * th * Math.hypot(m[0] ?? 0, m[1] ?? 0);
   };
   /* R35 — THE INK OF ONE SHOWN CODE, IN THE PAGE'S DEFAULT USER SPACE: the
    * same space and [x0,y0,x1,y1] order as an annotation's /Rect and an image's
@@ -3537,13 +3627,16 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
    * can place without inventing a figure. `c` is the point an anchor asks
    * about: mid-advance, 0.35 em up, inside the ink of any glyph of an ordinary
    * face. `m0`/`m1` are the text matrix before and after the advance. */
+  /** @param {number[]} m0 @param {number[]} m1 @returns {GlyphBox} */
   const glyphBox = (m0, m1) => {
     const a = matMul(m0, ctm), b = matMul(m1, ctm);
-    const pt = (m, x, y) => [x * m[0] + y * m[2] + m[4], x * m[1] + y * m[3] + m[5]];
+    /** @param {number[]} m @param {number} x @param {number} y @returns {[number, number]} */
+    const pt = (m, x, y) => [x * (m[0] ?? 0) + y * (m[2] ?? 0) + (m[4] ?? 0), x * (m[1] ?? 0) + y * (m[3] ?? 0) + (m[5] ?? 0)];
     const p0 = pt(a, 0, 0), p1 = pt(b, 0, 0), q0 = pt(a, 0, tfs);
     return { c: [(p0[0] + p1[0]) / 2 + 0.35 * (q0[0] - p0[0]), (p0[1] + p1[1]) / 2 + 0.35 * (q0[1] - p0[1])] };
   };
-  /** Push a separator unless one is already there. Never opens a line. */
+  /** Push a separator unless one is already there. Never opens a line.
+   * @returns {void} */
   const softSpace = () => {
     if (!pieces.length) return;
     const last = pieces.at(-1);
@@ -3552,7 +3645,8 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
     softAt = pieces.length;
   };
   /** A positioning operator landed on the CURRENT baseline: is the distance it
-   *  jumped a WORD GAP, or a continuation of the run just shown? */
+   *  jumped a WORD GAP, or a continuation of the run just shown?
+   * @param {number} toX @returns {void} */
   const judgeGap = (toX) => {
     if (!inkValid) return;
     const em = inkEm ?? emDevice();
@@ -3561,20 +3655,23 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
     if (Math.abs(gapEm) > WORD_GAP_EM) softSpace();
   };
   /** A shown run has ended: the ink is where the pen is, and one em of THAT
-   *  run is the yardstick the next jump is measured with. */
+   *  run is the yardstick the next jump is measured with.
+   * @returns {void} */
   const endRun = () => {
     markInk();
     if (penKnown) inkEm = emDevice();
   };
-  /** Advance the pen over one character code. */
+  /** Advance the pen over one character code.
+   * @param {number} code @returns {void} */
   const advanceOne = (code) => {
     if (!penKnown) return;
     const w0 = curFont && curFont.widths ? curFont.widths(code) : null;
     if (w0 == null || !Number.isFinite(w0)) { penKnown = false; return; }
-    const spacing = tc + (curFont.width === 1 && code === 32 ? tw : 0);
+    const spacing = tc + (curFont && curFont.width === 1 && code === 32 ? tw : 0);
     tmat = matMul([1, 0, 0, 1, (w0 * tfs + spacing) * th, 0], tmat);
   };
-  /** Advance the pen over a shown string whose text was not decoded. */
+  /** Advance the pen over a shown string whose text was not decoded.
+   * @param {Uint8Array} bytes @returns {void} */
   const advanceOver = (bytes) => {
     if (!penKnown) return;
     if (!curFont || !curFont.widths) { penKnown = false; return; }
@@ -3582,21 +3679,25 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
     for (const code of codes) advanceOne(code);
     if (leftover) penKnown = false;
   };
-  /** Advance the pen by a TJ displacement, in thousandths of text space. */
+  /** Advance the pen by a TJ displacement, in thousandths of text space.
+   * @param {number} adj @returns {void} */
   const advanceBy = (adj) => {
     if (!penKnown) return;
     tmat = matMul([1, 0, 0, 1, (-adj / 1000) * tfs * th, 0], tmat);
   };
-  /** The pen is where `tmat` says: record it in device space. */
+  /** The pen is where `tmat` says: record it in device space.
+   * @returns {void} */
   const markInk = () => {
     if (!penKnown) { inkValid = false; return; }
     inkX = deviceX(tmat);
     inkValid = true;
   };
   /** A positioning operator has set the line matrix: the pen is THERE, and it
-   *  is known again whatever went before. */
+   *  is known again whatever went before.
+   * @returns {void} */
   const penToLine = () => { tmat = tlm.slice(); penKnown = true; markInk(); };
 
+  /** @param {Iterable<ContentToken>} toks @param {number} depth @param {number[]} formChain @returns {Promise<void>} */
   const run = async (toks, depth, formChain) => {
   for (const tk of toks) {
     if (slice && ++slice.n >= SLICE_UNITS) await slice.go();   /* R45: a page's token walk gives the thread back on a bounded slice */
@@ -3614,20 +3715,20 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
            p38 shows 34 of its 40 text runs inside forms). */
         const nameTok = lastOfType("name");
         stack.length = 0;
-        await paintForm(nameTok ? nameTok.v : null, depth, formChain);
+        await paintForm(nameTok && nameTok.t === "name" ? nameTok.v : null, depth, formChain);
         break;
       }
       case "Tf": {
         const nameTok = lastOfType("name");
-        curFontName = nameTok ? nameTok.v : null;
+        curFontName = nameTok && nameTok.t === "name" ? nameTok.v : null;
         curFont = curFontName ? await getFont(curFontName) : null;
         const sz = numArgs(1); // D-502: `/F1 12 Tf` \u2014 the size is the operand
-        if (sz) tfs = sz[0];
+        if (sz) tfs = sz[0] ?? 0;
         break;
       }
       case "Tj": {
         const st = lastOfType("str");
-        if (st) show(st.bytes);
+        if (st && st.t === "str") show(st.bytes);
         break;
       }
       case "TJ": {
@@ -3664,20 +3765,20 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
         if (tk.v === '"') {
           // `aw ac (string) "` sets word then character spacing (\u00a79.4.3).
           const a = numArgs(2);
-          if (a) { tw = a[0]; tc = a[1]; }
+          if (a) { tw = a[0] ?? 0; tc = a[1] ?? 0; }
         }
         tlm = matMul([1, 0, 0, 1, 0, -leading], tlm);
         breakLine();
         penToLine();
         const st = lastOfType("str");
-        if (st) show(st.bytes);
+        if (st && st.t === "str") show(st.bytes);
         break;
       }
       case "q":
         ctmStack.push(ctm.slice());
         break;
       case "Q":
-        if (ctmStack.length) ctm = ctmStack.pop();
+        if (ctmStack.length) ctm = ctmStack.pop() ?? ctm;
         break;
       case "cm": {
         const m = numArgs(6);
@@ -3697,18 +3798,18 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
         break;
       case "TL": {
         const a = numArgs(1);
-        if (a) leading = a[0];
+        if (a) leading = a[0] ?? 0;
         break;
       }
       /* D-502: the three text-state parameters that enter a glyph's horizontal
          displacement beside the width itself. They change no character. */
-      case "Tc": { const a = numArgs(1); if (a) tc = a[0]; break; }
-      case "Tw": { const a = numArgs(1); if (a) tw = a[0]; break; }
-      case "Tz": { const a = numArgs(1); if (a) th = a[0] / 100; break; }
+      case "Tc": { const a = numArgs(1); if (a) tc = a[0] ?? 0; break; }
+      case "Tw": { const a = numArgs(1); if (a) tw = a[0] ?? 0; break; }
+      case "Tz": { const a = numArgs(1); if (a) th = (a[0] ?? 0) / 100; break; }
       case "Td": case "TD": {
         const a = numArgs(2);
         if (!a) break;
-        const [tx, ty] = a;
+        const [tx = 0, ty = 0] = a;
         if (tk.v === "TD") leading = -ty;
         tlm = matMul([1, 0, 0, 1, tx, ty], tlm);
         if (ty !== 0) breakLine();
@@ -3777,12 +3878,13 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
    * undetermined, and a figure for it would be invented. A `Do` naming nothing
    * this scope resolves, or naming an image, adds nothing: there is no text
    * there that any reader could have. */
+  /** @param {string | null} name @param {number} depth @param {number[]} formChain @returns {Promise<void>} */
   const paintForm = async (name, depth, formChain) => {
     const xobjects = curResources ? doc.dictOf(curResources.XObject) : null;
     const ref = name != null && xobjects ? xobjects[name] : null;
     const st = ref ? doc.resolve(ref) : null;
-    if (!st || st.t !== "stream" || nameOf(doc, st.dict.Subtype) !== "Form") return;
-    const key = ref.t === "ref" ? ref.n : null;
+    if (!st || typeof st !== "object" || st.t !== "stream" || nameOf(doc, st.dict.Subtype) !== "Form") return;
+    const key = ref && typeof ref === "object" && ref.t === "ref" ? ref.n : null;
     const data = await doc.streamDecoded(st);
     if (!data) {
       doc.note("form_stream_undecodable");
@@ -3886,7 +3988,9 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
  * "is a text object opened" — and a scan with an inherited font dictionary and
  * an empty `BT … ET` failed both, independently (M-157: 161 of `0201-cafr-2002`'s
  * 175 pages). One predicate is what keeps them from disagreeing again. */
+/** @type {readonly string[]} */
 export const TEXT_SHOWING_OPERATORS = Object.freeze(["Tj", "TJ", "'", '"']);
+/** @type {Set<string>} */
 const TEXT_SHOWING = new Set(TEXT_SHOWING_OPERATORS);
 
 /** Does this page SHOW text — run a text-showing operator — anywhere it paints:
@@ -3896,14 +4000,19 @@ const TEXT_SHOWING = new Set(TEXT_SHOWING_OPERATORS);
  *  resolved, a form nested past the limit or in a cycle. A caller must not read
  *  `null` as `false`: the part this reader could not see is exactly the part
  *  that might have held the text. The tokenizer skips inline-image data, so a
- *  sample byte run that happens to spell `Tj` is not an operator. */
+ *  sample byte run that happens to spell `Tj` is not an operator.
+ * @param {PdfDoc} doc a document from `openPdf` (R30)
+ * @param {PdfMap | null | undefined} pageMap one page's resolved dict (`pageDict`, R31)
+ * @returns {Promise<boolean | null>} */
 export async function pageShowsText(doc, pageMap) {
   if (!pageMap) return null;
   const top = await decodeContentStreams(doc, pageMap.Contents);
   if (top.text == null) return null;
   let unread = false;
+  /** @param {string} content @param {PdfMap | null} resources @param {number} depth @param {number[]} formChain @returns {Promise<boolean>} */
   const walk = async (content, resources, depth, formChain) => {
     const xobjects = resources ? doc.dictOf(resources.XObject) : null;
+    /** @type {string | null} */
     let lastName = null;
     for (const tk of tokenizeContent(content, { inlineImages: true })) {
       if (tk.t === "name") { lastName = tk.v; continue; }
@@ -3912,9 +4021,9 @@ export async function pageShowsText(doc, pageMap) {
       if (tk.v !== "Do") continue;
       const ref = lastName != null && xobjects ? xobjects[lastName] : null;
       const st = ref ? doc.resolve(ref) : null;
-      if (!st || st.t !== "stream") { unread = true; continue; }
+      if (!st || typeof st !== "object" || st.t !== "stream") { unread = true; continue; }
       if (nameOf(doc, st.dict.Subtype) !== "Form") continue;
-      const key = ref && ref.t === "ref" ? ref.n : null;
+      const key = ref && typeof ref === "object" && ref.t === "ref" ? ref.n : null;
       if (depth >= FORM_DEPTH_LIMIT || (key != null && formChain.includes(key))) { unread = true; continue; }
       const data = await doc.streamDecoded(st);
       if (!data) { unread = true; continue; }
@@ -3932,7 +4041,8 @@ export async function pageShowsText(doc, pageMap) {
  *  half of the image-only test above. Deliberately asks about DECLARED
  *  resources rather than interpreting the content stream: a page that lists an
  *  image and never paints it is vanishingly rare, while re-walking the content
- *  stream to find a `Do` would be a second interpreter for one boolean. */
+ *  stream to find a `Do` would be a second interpreter for one boolean.
+ * @param {PdfDoc} doc @param {PdfMap | null} resources @returns {boolean} */
 function pageDrawsImage(doc, resources) {
   const xo = resources ? doc.dictOf(resources.XObject) : null;
   if (!xo) return false;
@@ -3968,12 +4078,14 @@ function pageDrawsImage(doc, resources) {
  *   partly_undecodable — text found, and a code under the rect decoded to nothing.
  * `tier` is 1 always: when tier 2 later replaces a page's text, the anchor stays
  * tier 1's reading and says so. */
+/** @param {PlacedGlyphs | null} placed @param {AnchorSource | null | undefined} source @returns {LinkAnchor} */
 function anchorOf(placed, source) {
   if (!source || !Array.isArray(source.rect) || !Number.isInteger(source.page))
     return { text: null, why: "no_rect", tier: 1 };
   if (!placed) return { text: null, why: "text_not_read", tier: 1 };
   const [a, b, c, d] = source.rect;
   const x0 = Math.min(a, c), x1 = Math.max(a, c), y0 = Math.min(b, d), y1 = Math.max(b, d);
+  /** @param {[number, number]} pt @returns {boolean} */
   const inside = (pt) => pt[0] >= x0 && pt[0] <= x1 && pt[1] >= y0 && pt[1] <= y1;
   let out = "", gap = false;
   for (let i = 0; i < placed.pieces.length; i++) {
@@ -3997,7 +4109,10 @@ function anchorOf(placed, source) {
  *  `onPlaced(page, placed)` is handed the placed glyphs (R35), kept off the
  *  output, of each read page in `linkPages` the moment that page is read: only a
  *  page a link sits on is asked, and its glyphs are dropped when the call
- *  returns, so a long document never holds more than one page's at a time (R41). */
+ *  returns, so a long document never holds more than one page's at a time (R41).
+ * @param {PdfDoc} doc
+ * @param {(page: number, placed: PlacedGlyphs) => void} [onPlaced]
+ * @param {Set<number>} [linkPages] */
 async function extractText(doc, onPlaced = () => {}, linkPages = new Set()) {
   /* D-251: WHO MADE THIS LAYER. Read ONCE, from the file's own /Info, and
      carried on the text shape rather than on the document — because the claim
@@ -4017,17 +4132,21 @@ async function extractText(doc, onPlaced = () => {}, linkPages = new Set()) {
              counts: { chars: 0, undetermined: 1 }, producer };
   }
   const fontCache = new FontCache();
+  /** @type {{ page: number, text: string, undetermined: Marker[] }[]} */
   const pages = [];
+  /** @type {Marker[]} */
   const allUndetermined = [];
   for (let idx = 0; idx < doc.pageCount; idx++) {
     const pageMap = doc.pageDict(idx);
     if (!pageMap) {
       /* R27: a page object that does not resolve is UNREAD, not blank. */
+      /** @type {Marker} */
       const marker = { page: idx, reason: "page_unreadable", font: null, codes: "", count: 0 };
       pages.push({ page: idx, text: "", undetermined: [marker] });
       allUndetermined.push(marker);
       continue;
     }
+    /** @type {{ text: string, undetermined: Marker[], placed?: PagePlaced }} */
     let res;
     try {
       res = await extractPageText(doc, idx, pageMap, fontCache, linkPages.has(idx));
@@ -4036,7 +4155,7 @@ async function extractText(doc, onPlaced = () => {}, linkPages = new Set()) {
       res = { text: "", undetermined: [{ page: idx, reason: "text_extraction_error", font: null, codes: "", count: 0 }] };
     }
     pages.push({ page: idx, text: res.text, undetermined: res.undetermined });
-    if (res.placed && linkPages.has(idx)) onPlaced(idx, res.placed);
+    if (res.placed && linkPages.has(idx)) onPlaced(idx, /** @type {PlacedGlyphs} a page in `linkPages` was read with its glyphs placed, as arrays */ (res.placed));
     for (const u of res.undetermined) allUndetermined.push(u);
   }
   /* R41: the non-empty pages' text joined by "\n", as a rope: `join` would make a
@@ -4105,64 +4224,92 @@ async function extractText(doc, onPlaced = () => {}, linkPages = new Set()) {
  * The address is page + rect (the canonical extent `canonicalExtent` takes).
  */
 
+/**
+ * @typedef {Object} ImageFacts what a placement says of its image beside its address (R16)
+ * @property {string | null} mime
+ * @property {string | null} name
+ * @property {boolean} inline
+ * @property {number | null} width
+ * @property {number | null} height
+ * @property {string[]} filters
+ * @property {boolean} axis_aligned
+ */
+/** @typedef {{ kind: "image", ref: string, page: number, rect: number[] }} PdfImageAddress the IC-1 `image` reference's address part */
+/** @typedef {PdfImageAddress & ImageFacts} ImagePlacement one image a page paints (R16) */
+/** @typedef {{ stream: PdfStream | null, ctm: number[] }} PlacementSource a placement's stream (null for an inline image) and composed CTM (R32) */
+/** @typedef {{ images: ImagePlacement[], why: null } | { images: null, why: string }} PageImages a page's images, or null with the reason (R16, R17) */
+
+/** @type {Readonly<{ [filter: string]: string }>} */
 const IMAGE_FILE_MIME = Object.freeze({
   DCTDecode: "image/jpeg", DCT: "image/jpeg", JPXDecode: "image/jp2",
 });
 const FORM_DEPTH_LIMIT = 8;
 
 /** Round a coordinate to 1/1000 pt so float noise in a composed matrix does
- *  not give one placement two addresses. -0 is written 0. */
+ *  not give one placement two addresses. -0 is written 0.
+ * @param {number} v @returns {number} */
 const r3 = (v) => { const x = Math.round(v * 1000) / 1000; return x === 0 ? 0 : x; };
 
 /** The IC-1 `image` reference for a PDF page. Its `ref` is EXACTLY the human
  *  form `describeExtent` derives for the same address (IC-1's parity rule):
- *  R16 here and text-chain's R98 state the same `an image on page <n+1>`. */
+ *  R16 here and text-chain's R98 state the same `an image on page <n+1>`.
+ * @template {object} E
+ * @param {number} page 0-based
+ * @param {number[]} rect [x0,y0,x1,y1] in the page's default user space
+ * @param {E} [extra] members the reference carries beside its address
+ * @returns {PdfImageAddress & E} */
 export function pdfImageRef(page, rect, extra = {}) {
   return { kind: "image", ref: word("pdfstructure.image_page", { page: String(page + 1) }), page, rect, ...extra };
 }
 
-/** CTM composition: `cm` sets CTM' = M x CTM (row-vector convention). */
+/** CTM composition: `cm` sets CTM' = M x CTM (row-vector convention).
+ * @param {number[]} m @param {number[]} c @returns {number[]} */
 function mulMatrix(m, c) {
   return [
-    m[0] * c[0] + m[1] * c[2], m[0] * c[1] + m[1] * c[3],
-    m[2] * c[0] + m[3] * c[2], m[2] * c[1] + m[3] * c[3],
-    m[4] * c[0] + m[5] * c[2] + c[4], m[4] * c[1] + m[5] * c[3] + c[5],
+    (m[0] ?? 0) * (c[0] ?? 0) + (m[1] ?? 0) * (c[2] ?? 0), (m[0] ?? 0) * (c[1] ?? 0) + (m[1] ?? 0) * (c[3] ?? 0),
+    (m[2] ?? 0) * (c[0] ?? 0) + (m[3] ?? 0) * (c[2] ?? 0), (m[2] ?? 0) * (c[1] ?? 0) + (m[3] ?? 0) * (c[3] ?? 0),
+    (m[4] ?? 0) * (c[0] ?? 0) + (m[5] ?? 0) * (c[2] ?? 0) + (c[4] ?? 0), (m[4] ?? 0) * (c[1] ?? 0) + (m[5] ?? 0) * (c[3] ?? 0) + (c[5] ?? 0),
   ];
 }
 
-/** The unit square through `ctm`, as an axis-aligned [x0,y0,x1,y1]. */
+/** The unit square through `ctm`, as an axis-aligned [x0,y0,x1,y1].
+ * @param {number[]} ctm @returns {number[]} */
 function unitSquareRect(ctm) {
-  const pts = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) =>
-    [ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]]);
+  const pts = [[0, 0], [1, 0], [0, 1], [1, 1]].map(/** @returns {[number, number]} */ ([x = 0, y = 0]) =>
+    [(ctm[0] ?? 0) * x + (ctm[2] ?? 0) * y + (ctm[4] ?? 0), (ctm[1] ?? 0) * x + (ctm[3] ?? 0) * y + (ctm[5] ?? 0)]);
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   return [r3(Math.min(...xs)), r3(Math.min(...ys)), r3(Math.max(...xs)), r3(Math.max(...ys))];
 }
 
+/** @param {PdfDoc} doc @param {PdfValue | undefined} v @returns {number[] | null} */
 function matrixOf(doc, v) {
   const a = doc.resolve(v);
-  if (!a || a.t !== "arr" || a.items.length !== 6) return null;
+  if (!a || typeof a !== "object" || a.t !== "arr" || a.items.length !== 6) return null;
   const n = a.items.map((x) => doc.resolve(x));
   return n.every((x) => typeof x === "number" && Number.isFinite(x)) ? n : null;
 }
 
+/** @param {PdfDoc} doc @param {PdfMap} dict @returns {string[]} */
 function imageFilters(doc, dict) {
   const f = doc.resolve(dict.Filter);
   if (!f) return [];
-  if (f.t === "name") return [f.v];
-  if (f.t === "arr") return f.items.map((x) => nameOf(doc, x)).filter(Boolean);
+  if (typeof f === "object" && f.t === "name") return [f.v];
+  if (typeof f === "object" && f.t === "arr") return f.items.map((x) => nameOf(doc, x)).filter(Boolean);
   return [];
 }
 
-/** Decode a list of content streams, or say which one could not be. */
+/** Decode a list of content streams, or say which one could not be.
+ * @param {PdfDoc} doc @param {PdfValue | undefined} contents @returns {Promise<{ text: string | null, over?: boolean }>} */
 async function decodeContentStreams(doc, contents) {
   const c = doc.resolve(contents);
   if (!c) return { text: "" };
-  const streams = c.t === "arr" ? c.items.map((x) => doc.resolve(x)) : [c];
+  const streams = typeof c === "object" && c.t === "arr" ? c.items.map((x) => doc.resolve(x)) : [c];
+  /** @type {string[]} */
   const parts = [];
   const bound = STREAM_CAPS.page_content;
   let total = 0;
   for (const st of streams) {
-    if (!st || st.t !== "stream") continue;
+    if (!st || typeof st !== "object" || st.t !== "stream") continue;
     const got = await doc._decode(st, "page_content", bound - total);
     if (got.over) return { text: null, over: true };
     if (!got.data) return { text: null };
@@ -4177,11 +4324,14 @@ async function decodeContentStreams(doc, contents) {
  * placement so its enumerable shape (R16) is exactly the IC-1 reference and no
  * parser object can be read off it by a field name. `pdf-worker`'s crop asks
  * `imagePlacementSource` instead. A copy of a placement is not a key. */
+/** @type {WeakMap<object, PlacementSource>} */
 const PLACEMENT_SOURCE = new WeakMap();
 
 /** The stream and composed CTM behind one placement `pdfPageImages` returned:
  *  `{ stream, ctm }` (`stream` null for an inline image; `ctm` a fresh copy), or
- *  null for anything else (R32). Never throws. */
+ *  null for anything else (R32). Never throws.
+ * @param {unknown} placement a placement `pdfPageImages` returned, or anything else
+ * @returns {PlacementSource | null} */
 export function imagePlacementSource(placement) {
   if (!placement || typeof placement !== "object") return null;
   const src = PLACEMENT_SOURCE.get(placement);
@@ -4191,52 +4341,60 @@ export function imagePlacementSource(placement) {
 /**
  * Every image one page PAINTS, in painting order, with its rectangle.
  * Returns `{ images:[placement…], why:null }` or `{ images:null, why }`.
+ * @param {PdfDoc} doc
+ * @param {number} pageIdx 0-based
+ * @returns {Promise<PageImages>}
  */
 export async function pdfPageImages(doc, pageIdx) {
   return pageImagesOf(doc, pageIdx, null);
 }
 
-/** `pdfPageImages` whose walk gives the thread back on a bounded slice when it carries a slicer (R45). */
+/** `pdfPageImages` whose walk gives the thread back on a bounded slice when it carries a slicer (R45).
+ * @param {PdfDoc} doc @param {number} pageIdx @param {WalkSlicer | null} sl @returns {Promise<PageImages>} */
 async function pageImagesOf(doc, pageIdx, sl) {
   const pageMap = doc.pageDict(pageIdx);
   if (!pageMap) return { images: null, why: `page_unreadable:${pageIdx}` };
   const top = await decodeContentStreams(doc, pageMap.Contents);
   if (top.text == null) return { images: null, why: `${top.over ? "page_over_bound" : "content_stream_undecodable"}:page ${pageIdx}` };
 
+  /** @type {ImagePlacement[]} */
   const images = [];
+  /** @param {string} content @param {PdfMap | null} resources @param {number[]} ctm0 @param {number} depth @param {number[]} formChain @returns {Promise<void>} */
   const walk = async (content, resources, ctm0, depth, formChain) => {
     const xobjects = resources ? doc.dictOf(resources.XObject) : null;
     const toks = tokenizeContent(content, { inlineImages: true });
     let ctm = ctm0;
+    /** @type {number[][]} */
     const saved = [];
+    /** @type {ContentToken[]} */
     const operands = [];
     for (const tk of toks) {
       if (sl && ++sl.n >= SLICE_UNITS) await sl.go();
       if (tk.t !== "op") { operands.push(tk); continue; }
       switch (tk.v) {
         case "q": saved.push(ctm); break;
-        case "Q": if (saved.length) ctm = saved.pop(); break;
+        case "Q": if (saved.length) ctm = saved.pop() ?? ctm; break;
         case "cm": {
-          const nums = operands.filter((o) => o.t === "num").slice(-6).map((o) => o.v);
+          const nums = operands.filter((o) => o.t === "num").slice(-6).map((o) => (o.t === "num" ? o.v : 0));
           if (nums.length === 6) ctm = mulMatrix(nums, ctm);
           break;
         }
         case "Do": {
           const nameTok = [...operands].reverse().find((o) => o.t === "name");
-          const ref = nameTok && xobjects ? xobjects[nameTok.v] : null;
+          const ref = nameTok && nameTok.t === "name" && xobjects ? xobjects[nameTok.v] : null;
           const st = ref ? doc.resolve(ref) : null;
           /* A `Do` naming nothing this page can resolve may have painted an
              image; reporting the page without it would be the partial list the
              absence rule forbids, so the page is UNWALKABLE, by name. */
-          if (!st || st.t !== "stream")
-            throw new Error(`xobject_unresolvable:page ${pageIdx}:${nameTok ? nameTok.v : "?"}`);
+          if (!st || typeof st !== "object" || st.t !== "stream")
+            throw new Error(`xobject_unresolvable:page ${pageIdx}:${nameTok && nameTok.t === "name" ? nameTok.v : "?"}`);
           const sub = nameOf(doc, st.dict.Subtype);
           if (sub === "Image") {
             const filters = imageFilters(doc, st.dict);
             const last = filters[filters.length - 1] || null;
             const placement = pdfImageRef(pageIdx, unitSquareRect(ctm), {
-              mime: IMAGE_FILE_MIME[last] ?? null,
-              name: nameTok.v,
+              mime: IMAGE_FILE_MIME[String(last)] ?? null,
+              name: nameTok && nameTok.t === "name" ? nameTok.v : null,
               inline: false,
               width: typeof doc.resolve(st.dict.Width) === "number" ? doc.resolve(st.dict.Width) : null,
               height: typeof doc.resolve(st.dict.Height) === "number" ? doc.resolve(st.dict.Height) : null,
@@ -4246,7 +4404,7 @@ async function pageImagesOf(doc, pageIdx, sl) {
             PLACEMENT_SOURCE.set(placement, { stream: st, ctm });
             images.push(placement);
           } else if (sub === "Form") {
-            const key = ref && ref.t === "ref" ? ref.n : null;
+            const key = ref && typeof ref === "object" && ref.t === "ref" ? ref.n : null;
             if (depth >= FORM_DEPTH_LIMIT || (key != null && formChain.includes(key))) {
               throw new Error(`form_nesting_unwalkable:page ${pageIdx}`);
             }
