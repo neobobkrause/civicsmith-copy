@@ -23,6 +23,7 @@ import {
 } from "../registry.mjs";
 
 /** @import { ContentType, Entity, Connection } from "../doctypes/index.mjs" */
+/** @import { CatalogueEvent } from "../../site-profiles/index.mjs" */
 
 const ROW = /<tr><td><a href="MeetingDetail\.aspx\?ID=(\d+)[^"]*">([^<]*?)(?: - ([A-Z]+))?<\/a><\/td><td>([^<]*)<\/td><td>(?:<a href="View\.ashx\?M=A&amp;ID=(\d+)">)?[^<]*(?:<\/a>)?<\/td><td>(?:<a href="View\.ashx\?M=M&amp;ID=(\d+)">)?/g;
 /* A missing part reads as NaN, as `Date.UTC` reads an absent one. */
@@ -59,7 +60,7 @@ export const stubMeetings = /** @satisfies {ContentType} */ ({ // fixtures-own: 
       return { meaningful: null, events: [], confirmed: null,
                why: "one side's meetings could not be read: a reading that found nothing is a failed reader" };
     const d = diffEntities(was, now);
-    /** @type {object[]} */
+    /** @type {CatalogueEvent[]} */
     const events = [];
     for (const g of d.gone) events.push(event("delisted", { entity: g.key }));
     for (const n of d.appeared) events.push(event("scheduled", { entity: n.key }));

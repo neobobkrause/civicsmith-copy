@@ -18,7 +18,7 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 import { PORT_ALDER, LAKEMONT, view, EMPTY, HELD, PA_ITEMS, PA_ITEMS_PAGES, calendarHtml, shellHtml } from "./fixtures.mjs";
 import { registerStubs, stubMeetings, stubItems, stubFallback } from "./stubs.mjs";
 
-/** @import { DoctypeContext, ReaderView, TypeReading, TypeAssessment, Connection, ContentType, Entity, Locate, SuppliedText, ReadingSource } from "../doctypes/index.mjs" */
+/** @import { DoctypeContext, ReaderView, TypeReading, TypeAssessment, Connection, ContentType, Entity, Locate, SuppliedText, ReadingSource, TypeDetection as Detection } from "../doctypes/index.mjs" */
 /** @import { AssessContext } from "../pipeline.mjs" */
 /** @import { Reading } from "../readtext.mjs" */
 
@@ -112,7 +112,7 @@ test("R5 also names every other non-fallback type that matches, and a throwing d
   assert.deepEqual(t.also, [{ key: "stub_items", confidence: null, signals: [], error: "unreadable" }]);
   // the reader is handed the same list (readText's ctx.alsoSatisfies), and alsoSatisfies reads it
   assert.equal(registerDoctype({ ...stubItems, key: "stub_also_probe",
-    detect: /** @param {DoctypeContext} c */ (c) => (String(c.text).includes("ALSOSEE") ? { match: true, confidence: CONFIDENCE.CERTAIN } : { match: false }),
+    detect: /** @param {DoctypeContext} c @returns {Detection} */ (c) => (String(c.text).includes("ALSOSEE") ? { match: true, confidence: CONFIDENCE.CERTAIN } : { match: false }),
     parse: (c) => {
       if (!c.alsoSatisfies) throw new Error("the reader was handed no alsoSatisfies");
       return { entities: [], facts: { handed: c.alsoSatisfies(), read: dp.alsoSatisfies(c, "stub_also_probe") } };
@@ -185,10 +185,10 @@ test("R13 meaningful is true only for changed, false for the settled verdicts, n
   const r = await assess(enc(CAL), enc(calendarHtml([])), calCtx());
   assert.deepEqual([r.content_type, r.verdict, r.meaningful, r.events], ["stub_meetings", "changed", null, []]);
   // a type whose parse or assess throws, or that answers no judgment: caught, null, the reason stated
-  /** @typedef {{ parse?: ((ctx: DoctypeContext) => TypeReading | null | undefined),
+  /** @typedef {{ parse?: ((ctx: DoctypeContext) => TypeReading | null | undefined) | undefined,
    *    assess?: ((before: TypeReading | null | undefined, after: TypeReading | null | undefined, ctx: DoctypeContext) => TypeAssessment | null | undefined),
    *    connections?: ((before: TypeReading | null | undefined, after: TypeReading | null | undefined, ctx: DoctypeContext) => Connection[] | null | undefined) }} Override */
-  const broken = /** @param {Override} over */ (over) => ({ ...stubMeetings, key: "stub_broken", detect: /** @param {DoctypeContext} c */ (c) => (String(c.text).includes("BROKEN")
+  const broken = /** @param {Override} over */ (over) => ({ ...stubMeetings, key: "stub_broken", detect: /** @param {DoctypeContext} c @returns {Detection} */ (c) => (String(c.text).includes("BROKEN")
     ? { match: true, confidence: CONFIDENCE.CERTAIN } : { match: false }), ...over });
   /** @type {Array<[Override, RegExp]>} */
   const cases = [
@@ -202,7 +202,7 @@ test("R13 meaningful is true only for changed, false for the settled verdicts, n
     assert.equal(registerDoctype(broken(over)).ok, true);
     const b = await assess(enc("<p>BROKEN a</p>"), enc("<p>BROKEN b</p>"), { sha256 });
     assert.deepEqual([b.content_type, b.verdict, b.meaningful, b.events], ["stub_broken", "changed", null, []]);
-    assert.match(b.why, why);
+    assert.match(b.why ?? "", why);
   }
   // and a type whose connections throw: the meaning stands, no connection is stated
   assert.equal(registerDoctype(broken({ connections: () => { throw new Error("x"); },
@@ -295,7 +295,7 @@ test("R16 confirmation states what was verified unchanged, even beside events, n
   for (const [a, b] of sides) {
     const f = await assess(enc(calendarHtml(a)), enc(calendarHtml(b)), calCtx());
     assert.equal(f.meaningful, null);
-    assert.match(f.why, /could not be read/);
+    assert.match(f.why ?? "", /could not be read/);
     assert.deepEqual(f.events, []);
   }
 });
@@ -312,7 +312,7 @@ test("R17 the result carries the L1 profile always and the content type once L4 
   const bad = await assess(enc("<p>a</p>"), enc("<p>b</p>"), {});
   assert.equal(bad.meaningful, null);
   assert.ok(bad.profile);
-  await assess(null, undefined, { sha256 });
+  await assert.doesNotReject(assess(null, undefined, { sha256 }));
 });
 
 /* ------------------------------------------------------------------- readText */
@@ -353,7 +353,7 @@ test("R19 a determined reading carries partial, text_from, stack, doctype, parse
   assert.ok(pages.determined);
   assert.deepEqual([pages.text_from, pages.position_parts], ["pages", 3]);
   // a reader whose parse throws: no reading, the reason stated (never thrown)
-  assert.equal(registerDoctype({ ...stubItems, key: "stub_throws", detect: /** @param {DoctypeContext} c */ (c) => (String(c.text).includes("THROWS")
+  assert.equal(registerDoctype({ ...stubItems, key: "stub_throws", detect: /** @param {DoctypeContext} c @returns {Detection} */ (c) => (String(c.text).includes("THROWS")
     ? { match: true, confidence: CONFIDENCE.CERTAIN } : { match: false }), parse: () => { throw new Error("bad page"); } }).ok, true);
   const t = readText("THROWS here", {});
   assert.ok(t.determined);
@@ -368,7 +368,7 @@ test("R20 the reader is handed a total locate built from the supplied segment ma
     return handed(offset);
   };
   assert.equal(registerDoctype({ ...stubItems, key: "stub_locate_probe",
-    detect: /** @param {DoctypeContext} c */ (c) => (String(c.text).includes("PROBE") ? { match: true, confidence: CONFIDENCE.CERTAIN } : { match: false }),
+    detect: /** @param {DoctypeContext} c @returns {Detection} */ (c) => (String(c.text).includes("PROBE") ? { match: true, confidence: CONFIDENCE.CERTAIN } : { match: false }),
     parse: (c) => { handed = c.locate; return stubItems.parse(c); } }).ok, true);
   /** @type {SuppliedText} */
   const supplied = { pages: [{ page: 0, text: "PROBE PA-101" }, { page: 1, text: "" }, { page: 2, text: "PA-102 PA-101" }] };
@@ -387,7 +387,7 @@ test("R20 the reader is handed a total locate built from the supplied segment ma
   assert.equal(typeof handed, "function");
   assert.equal(locateHanded(0), null);
   // a caller's own locate never stands in for the text's
-  readText(supplied, { view: PA, locate: () => ({ forged: true }) });
+  assert.doesNotThrow(() => readText(supplied, { view: PA, locate: () => ({ forged: true }) }));
   assert.deepEqual(locateHanded(0), own(0));
 });
 
@@ -443,7 +443,7 @@ test("R25 locate is total: a non-number, a negative, or an offset in no segment 
   const locate = makeLocator(segs);
   for (const x of [undefined, null, "1", NaN, Infinity, -1, 2, 5, 99]) assert.equal(locate(x), null, String(x));
   assert.deepEqual([pageOf(locate(0)), pageOf(locate(1)), pageOf(locate(3)), pageOf(locate(4))], [0, 0, 1, 1]);
-  for (const bad of [null, undefined, "x", {}]) assert.equal(makeLocator(bad)(0), null);
+  for (const bad of [null, undefined, "x", {}]) assert.doesNotThrow(() => assert.equal(makeLocator(bad)(0), null));
 });
 
 test("R29 CONTRACT declares substance, membership and unmonitorable, and is the module's own export", () => {
@@ -490,7 +490,7 @@ test("R30 R36 the shared helpers take every local fact from the view they are gi
     return /PA-/.test(e.pattern.re);
   }), "a test profile is never the fallback");
   // a pattern a profile wrote that does not compile is skipped, never thrown
-  const broken = { vocabulary: { furniture: [{ pattern: { re: "(" } }, { pattern: { re: "^ok$" } }] } };
+  const broken = { vocabulary: { furniture: [{ pattern: { re: "(" }, basis: "TEST" }, { pattern: { re: "^ok$" }, basis: "TEST" }] } };
   assert.equal(vocabPatterns({ view: broken }, "furniture").length, 1);
 });
 
@@ -569,7 +569,7 @@ test("R34 a position is only what locate returned for the offset read, one entit
 });
 
 test("R35 every no says which no and why", async () => {
-  assert.match(identify({ text: "plain" }).why, /./);
+  assert.match(identify({ text: "plain" }).why ?? "", /./);
   assert.equal(doctypeFor({ text: "plain" }).why, localize("docprofile.registry.no_registered_content_type_recognised", "no registered content type recognised this document, so it is read as a document of no recognised type: any substantive difference is reported and not described"));
   assert.match(readText("").why, /./);
   assert.match(readText({ document: "x", counts: { undetermined: 9 } }).why, /./);
@@ -579,7 +579,7 @@ test("R35 every no says which no and why", async () => {
   assert.equal(u.verdict, "undetermined");
   assert.equal(u.why, localize("docprofile.pipeline.the_document_differs_and_this", "the document differs and this kind of document is not recognised well enough to say whether the difference matters"));
   const nohash = await assess(enc("<p>a</p>"), enc("<p>b</p>"), {});
-  assert.match(nohash.why, /could not be compared/);
+  assert.match(nohash.why ?? "", /could not be compared/);
   // a stub's connection with no practice in the view says why it set no date
   const p = stubMeetings.parse({ text: calendarHtml([["7", "Harbor Commission", "3/2/2026"]]) });
   const c = stubMeetings.connections(p, p, { now: NOW, view: EMPTY }).find((x) => x.relation === "minutes_not_yet_published");

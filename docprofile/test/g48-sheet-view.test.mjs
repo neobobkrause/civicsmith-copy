@@ -5,7 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as dp from "../registry.mjs";
-/** @import { DoctypeContext, ContentType, Detection, SuppliedText, SuppliedSheet } from "../doctypes/index.mjs" */
+/** @import { Confidence } from "../../site-profiles/index.mjs" */
+/** @import { DoctypeContext, ContentType, TypeDetection as Detection, SuppliedText, SuppliedSheet } from "../doctypes/index.mjs" */
 /** @import { ReadingDone, Reading } from "../readtext.mjs" */
 /** @import { ClassifiedOver, TextSpan, ViewLimits } from "../classify-view.mjs" */
 
@@ -31,7 +32,7 @@ const must = (x, what) => { if (x === undefined || x === null) throw new TypeErr
 const done = (r) => { if (!r.determined) throw new TypeError(`not read: ${r.why}`); return r; };
 /** @param {Reading} r @returns {ClassifiedOver} */
 const over = (r) => must(done(r).classified_over, "classified_over");
-/** @param {string} key @param {{ marker: string, confidence: string } | null} [match] @param {{ detect: (ctx: DoctypeContext) => Detection }} [extra] @returns {ContentType} */
+/** @param {string} key @param {{ marker: string, confidence: Confidence } | null} [match] @param {{ detect: (ctx: DoctypeContext) => Detection }} [extra] @returns {ContentType} */
 const spy = (key, match, extra) => ({
   key, label: `g48 ${key}`, version: 1, contract: CONTRACT.SUBSTANCE,
   detect(ctx) {

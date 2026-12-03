@@ -12,7 +12,8 @@ import { createHash } from "node:crypto";
 import * as dp from "../registry.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 
-/** @import { ContentType, DoctypeContext, Detection, TypeReading, ViewSections } from "../doctypes/index.mjs" */
+/** @import { Confidence } from "../../site-profiles/index.mjs" */
+/** @import { ContentType, DoctypeContext, TypeDetection as Detection, TypeReading, ViewSections } from "../doctypes/index.mjs" */
 /** @import { Reading, ReadingDone } from "../readtext.mjs" */
 /** @import { MinutesDue } from "../../jurisdictions/types.mjs" */
 
@@ -24,7 +25,7 @@ const sha256 = /** @param {Uint8Array} b @returns {Promise<string>} */ async (b)
 const done = /** @param {Reading} r @returns {ReadingDone} */ (r) => { assert.ok(r.determined, r.why); return r; };
 
 /* A stub type: `confidence` on its marker word (CERTAIN by default). */
-const stub = /** @param {string} key @param {string} marker @param {{ fallback?: boolean, parse?: (ctx: DoctypeContext) => TypeReading } | null} [extra] @param {string} [confidence] @returns {ContentType} */ (key, marker, extra, confidence = CONFIDENCE.CERTAIN) => ({
+const stub = /** @param {string} key @param {string} marker @param {{ fallback?: boolean, parse?: (ctx: DoctypeContext) => TypeReading } | null} [extra] @param {Confidence} [confidence] @returns {ContentType} */ (key, marker, extra, confidence = CONFIDENCE.CERTAIN) => ({
   key, label: `stub ${key}`, version: 1, contract: CONTRACT.SUBSTANCE,
   detect: /** @param {DoctypeContext} ctx @returns {Detection} */ (ctx) => (String(ctx.text || "").includes(marker)
     ? { match: true, confidence, signals: [marker] } : { match: false }),
@@ -54,7 +55,7 @@ test("R36 R4 R13 R19 R35 nothing is registered by default: doctypeFor answers th
   const a = await assess(enc("<p>one</p>"), enc("<p>two</p>"), { sha256 });
   assert.deepEqual([a.content_type, a.verdict, a.meaningful, a.events, a.stopped_at],
                    ["unregistered", "changed", null, [], "L5_meaning"]);
-  assert.match(a.why, /declares no reader/);
+  assert.match(a.why ?? "", /declares no reader/);
   // what does not reach L4 is unchanged by an empty registry
   assert.equal((await assess(enc("<p>one</p>"), enc("<p>one</p>"), { sha256 })).verdict, "identical");
 });
@@ -63,12 +64,13 @@ test("R36 R4 R5 the seam: registerDoctype appends a new key, replaces a held key
   assert.equal(typeof registerDoctype, "function");
   // a refused member: stated, never thrown, registry unchanged
   /* malformed members, deliberately not content types */
-  /** @type {Array<ContentType | null>} */
   const malformed = [null, 3, {}, { key: "" }, { key: 7, detect() {} }, { key: "x" }, { key: "x", detect: 1 }];
   for (const bad of malformed) {
-    const r = registerDoctype(bad);
-    assert.equal(r.ok, false);
-    assert.match(r.why, /./);
+    assert.doesNotThrow(() => {
+      const r = registerDoctype(bad);
+      assert.equal(r.ok, false);
+      assert.match(r.ok ? "" : r.why, /./);
+    });
   }
   assert.deepEqual(doctypes(), []);
   // three new keys, appended in the order given; the fallback last, as a composer registers it
@@ -148,10 +150,10 @@ test("R37 readText hands the reader the supplied structure as ctx.supplied, unch
   assert.equal(handed().text, "STRUCT-STUB page one");
   assert.equal(typeof handed().locate, "function");
   // a caller's own ctx.supplied never stands in for the text's structure
-  readText(supplied, { supplied: { forged: true } });
+  assert.doesNotThrow(() => readText(supplied, { supplied: { forged: true } }));
   assert.equal(handed().supplied, supplied);
   // a bare string carries no structure
-  readText("STRUCT-STUB plain", { supplied: { forged: true } });
+  assert.doesNotThrow(() => readText("STRUCT-STUB plain", { supplied: { forged: true } }));
   assert.equal(handed().supplied, null);
   // a sheet's paragraphs-only shape too
   const sheet = { paragraphs: [{ para: 0, text: "STRUCT-STUB" }], cells: supplied.cells };
@@ -166,6 +168,6 @@ test("R36 R30 the shared helper practiceValue carries the unit a profile counts 
   assert.deepEqual(dp.practiceValue({ view: view({ value: 21, basis: "m" }) }, "minutes_due_days"),
                    { value: 21, basis: "m", count: null }, "no stated unit is stated as none, never assumed");
   for (const bad of [{ value: 0 }, { value: 2.5 }, { value: "10" }, null])
-    assert.equal(dp.practiceValue({ view: view(bad) }, "minutes_due_days"), null);
+    assert.doesNotThrow(() => assert.equal(dp.practiceValue({ view: view(bad) }, "minutes_due_days"), null));
   assert.equal(dp.practiceValue({ view: {} }, "minutes_due_days"), null);
 });

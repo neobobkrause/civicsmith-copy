@@ -27,6 +27,7 @@
  * type owns.
  */
 
+/** @import { HeaderMap, StackHandler, Detection as RecogniserDetection, CatalogueEvent } from "../../site-profiles/index.mjs" */
 /** @import { View, Spaces, SpaceForm, System, MixedHost, Crosswalk, Vocabulary, VocabularyEntry, Practice, SearchTerm, RecordsLaw, StandardSource, Counterparty, ActionKind, Deadline, LegalOrganisation, HolidayYear, Locale, TimeZone, Weekend, Computation, FiscalYear, LawRank, InstrumentKey, ProceedingKind, ProceedingFlow, IdentifierScheme, ClassificationScheme, LawfulDemand, Recurrence, LocalName, LegalFact, ProcedureGuide, Phrasing, Pointer, RecordsHelp, Forum } from "../../jurisdictions/types.mjs" */
 
 /**
@@ -206,34 +207,14 @@
 /**
  * What a content type is handed (R19, R20, R37 to R40): what the caller knows about the document, with the text, and what this
  * module adds for the type (the locator, the other types the text satisfies, the supplied structure, the window and the work
- * budget). `handler` and `kind` are site-profiles' `identify`'s.
- * @typedef {Object} DoctypeContext
- * @property {string} [text]
- * @property {object | null} [headers]
- * @property {string | null} [locator]
- * @property {string | null} [content_type]
- * @property {string | null} [charset]
- * @property {object | null} [handler]
- * @property {string | null} [kind]
- * @property {ReaderView | null | undefined} [view]
- * @property {string | null | undefined} [at]
- * @property {string | null} [now]
- * @property {SuppliedPage[]} [pages]
- * @property {SuppliedSheet[]} [sheets]
- * @property {Locate} [locate]
- * @property {(selfKey?: string) => string[]} [alsoSatisfies]
- * @property {SuppliedText | null} [supplied]
- * @property {ClassifyWindow} [window]
- * @property {ClassifyWork} [work]
- * @property {object[]} [events]
+ * budget). `headers`, `locator`, `content_type` and `charset` are what site-profiles reads of a fetch; `handler` and `kind`
+ * are site-profiles' `identify`'s.
+ * @typedef {{ readonly text?: string, readonly headers?: HeaderMap | undefined, readonly locator?: string | undefined, readonly content_type?: string | undefined, readonly charset?: string | undefined, readonly handler?: StackHandler | undefined, readonly kind?: string | undefined, readonly view?: ReaderView | null | undefined, readonly at?: string | null | undefined, readonly now?: string | undefined, readonly pages?: SuppliedPage[], readonly sheets?: SuppliedSheet[], readonly locate?: Locate, readonly alsoSatisfies?: (selfKey?: string) => string[], readonly supplied?: SuppliedText | null, readonly window?: ClassifyWindow, readonly work?: ClassifyWork, readonly events?: CatalogueEvent[] }} DoctypeContext
  */
 /**
- * What a content type's `detect` answers (R4): whether the document is that kind, how sure on site-profiles' ladder, and on
- * what signals.
- * @typedef {Object} Detection
- * @property {boolean} match
- * @property {string} [confidence]
- * @property {string[]} [signals]
+ * What a content type's `detect` answers (R4): site-profiles' recogniser answer, so a content type is a recogniser of the
+ * content axis; a match carries its confidence on the one ladder.
+ * @typedef {RecogniserDetection} TypeDetection
  */
 /**
  * Plain JSON data: a fact of a document as a content type states it.
@@ -253,7 +234,7 @@
  * confirmed unchanged.
  * @typedef {Object} TypeAssessment
  * @property {boolean | null} [meaningful]
- * @property {object[]} [events]
+ * @property {CatalogueEvent[]} [events]
  * @property {string} [why]
  * @property {object | null} [confirmed]
  */
@@ -266,7 +247,7 @@
  * @property {number} [version]
  * @property {boolean} [fallback]
  * @property {string} [contract]
- * @property {(ctx: DoctypeContext) => Detection | null | undefined} detect
+ * @property {(ctx: DoctypeContext) => TypeDetection | null | undefined} detect
  * @property {((ctx: DoctypeContext) => TypeReading | null | undefined) | undefined} [parse]
  * @property {((before: TypeReading | null | undefined, after: TypeReading | null | undefined, ctx: DoctypeContext) => TypeAssessment | null | undefined) | undefined} [assess]
  * @property {((before: TypeReading | null | undefined, after: TypeReading | null | undefined, ctx: DoctypeContext) => Connection[] | null | undefined) | undefined} [connections]

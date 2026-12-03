@@ -76,6 +76,7 @@ import { thrownText } from "./thrown.mjs";
 /** @import { SuppliedText, UndeterminedMarker, ReadingSource, PdfPageSource, DocParaSource, Locate, DoctypeContext, TypeReading } from "./doctypes/index.mjs" */
 /** @import { Segment, ClassifiedOver } from "./classify-view.mjs" */
 /** @import { DoctypeAnswer } from "./doctypes/registry.mjs" */
+/** @import { Identification } from "../site-profiles/index.mjs" */
 
 /**
  * One stretch of the flat text and the container part it came from (R23, R25).
@@ -133,7 +134,7 @@ import { thrownText } from "./thrown.mjs";
  * @property {TextFrom} text_from
  * @property {number} position_parts
  * @property {string | null} position_why
- * @property {*} stack
+ * @property {Identification} stack
  * @property {DoctypeAnswer} doctype
  * @property {TypeReading | null} parsed
  * @property {string | null} parse_error
@@ -268,7 +269,7 @@ const mib = /** @param {number} b */ (b) => (b / MIB).toFixed(2);
  *  empty, when it is). Both are ADDITIVE: every existing field is unchanged and
  *  a caller reading only `{text, source, chars, undetermined, reasons}` sees
  *  exactly what it saw before.
- *  @param {string | SuppliedText | null} [supplied]
+ *  @param {unknown} [supplied] a bare string or I2's text shape (`SuppliedText`); any other value is no text
  *  @returns {FlatText} */
 export function flattenText(supplied) {
   if (typeof supplied === "string")
@@ -278,6 +279,9 @@ export function flattenText(supplied) {
   if (!supplied || typeof supplied !== "object")
     return { text: "", source: null, chars: 0, undetermined: 0, reasons: [], size_refusal: null, segments: [],
              position_why: "no text was supplied" };
+  /* An object supplied is interface I2's text shape, which this module is the reader of (R21 to R24): each member is
+     checked below before it is read. */
+  const given = /** @type {SuppliedText} */ (supplied);
   let text = "";
   /** @type {TextFrom} */
   let source = null;
@@ -285,8 +289,8 @@ export function flattenText(supplied) {
   let segments = [];
   /** @type {string | null} */
   let position_why = null;
-  if (typeof supplied.document === "string" && supplied.document.length) {
-    text = supplied.document; source = "document";
+  if (typeof given.document === "string" && given.document.length) {
+    text = given.document; source = "document";
     /* THE DOCUMENT STRING IS PREFERRED AND IT CARRIES NO POSITIONS, so the map
        has to be EARNED rather than assumed. A producer emits `document` as
        "all pages' non-empty text, newline-joined" (I2) — which is exactly the
@@ -300,8 +304,8 @@ export function flattenText(supplied) {
        below cost real bytes to satisfy and a producer that composes `document`
        any other way FAILS the comparison and gets no positions at all. The
        failure direction is the safe one: no map, and the absence stated. */
-    const pages = Array.isArray(supplied.pages) ? supplied.pages : null;
-    const paras = Array.isArray(supplied.paragraphs) ? supplied.paragraphs : null;
+    const pages = Array.isArray(given.pages) ? given.pages : null;
+    const paras = Array.isArray(given.paragraphs) ? given.paragraphs : null;
     if (pages && pages.length) {
       const found = segmentsOver(text, pages, (p) => (p && typeof p.text === "string" ? p.text : ""),
                                  (p) => (p && typeof p.page === "number" && Number.isInteger(p.page) ? pdfPageSource(p.page) : null));
@@ -316,12 +320,12 @@ export function flattenText(supplied) {
     } else {
       position_why = localize("docprofile.readtext.this_producer_emitted_document_text", "this producer emitted document text with no itemised pages or paragraphs beside it, so where in the document a reference was read cannot be said");
     }
-  } else if (Array.isArray(supplied.pages) && supplied.pages.length) {
-    const j = joinItemised(supplied.pages, (p) => (p && typeof p.text === "string" ? p.text : ""),
+  } else if (Array.isArray(given.pages) && given.pages.length) {
+    const j = joinItemised(given.pages, (p) => (p && typeof p.text === "string" ? p.text : ""),
                            (p) => (p && typeof p.page === "number" && Number.isInteger(p.page) ? pdfPageSource(p.page) : null));
     text = j.text; segments = j.segments; source = "pages";
-  } else if (Array.isArray(supplied.paragraphs) && supplied.paragraphs.length) {
-    const j = joinItemised(supplied.paragraphs, (p) => (p && typeof p.text === "string" ? p.text : ""),
+  } else if (Array.isArray(given.paragraphs) && given.paragraphs.length) {
+    const j = joinItemised(given.paragraphs, (p) => (p && typeof p.text === "string" ? p.text : ""),
                            (p, i) => docParaSource(p && typeof p.para === "number" && Number.isInteger(p.para) ? p.para : i, p && p.ref));
     text = j.text; segments = j.segments; source = "paragraphs";
   }
@@ -333,8 +337,8 @@ export function flattenText(supplied) {
   /* The producer's own count when it stated one; otherwise summed from the
      markers (a Marker carries `count` per region; a marker without one is one
      region). Never invented: no markers and no count is zero. */
-  const c = supplied.counts;
-  const markers = Array.isArray(supplied.undetermined) ? supplied.undetermined : [];
+  const c = given.counts;
+  const markers = Array.isArray(given.undetermined) ? given.undetermined : [];
   const undetermined = c && typeof c.undetermined === "number"
     ? c.undetermined
     : markers.reduce((n, m) => n + (m && typeof m.count === "number" ? m.count : 1), 0);
@@ -399,7 +403,7 @@ export function makeLocator(segments) {
  *     (entities[] + document facts) or null with `parse_error` stating why,
  *     `stack`/`doctype` are identify()'s and doctypeFor()'s full results so the
  *     caller can record WHO read the text and how sure it was.
- *  @param {string | SuppliedText | null} [supplied]
+ *  @param {unknown} [supplied] a bare string or I2's text shape (`SuppliedText`); any other value is no text
  *  @param {ReadContext} [ctx]
  *  @returns {Reading} */
 export function readText(supplied, ctx = {}) {
@@ -433,12 +437,14 @@ export function readText(supplied, ctx = {}) {
   /* R38: `pages` is the supplied pages, the very array the caller gave (as `ctx.supplied`
      hands the reader), beside `text`, so a type can scan a very large text a page at a
      time; `[]` where the supplied text carries none (a bare string, a paragraph shape). */
-  const pages = supplied && typeof supplied === "object" && Array.isArray(supplied.pages) ? supplied.pages : [];
+  /* The I2 shape this module reads (R37, R38), or null for a bare string or no text. */
+  const given = supplied && typeof supplied === "object" ? /** @type {SuppliedText} */ (supplied) : null;
+  const pages = given && Array.isArray(given.pages) ? given.pages : [];
   const dctx = { ...ctx, text: flat.text, pages };
   const stack = identify(dctx);
   /* R40 (G133f): `doctypeFor` bounds the classification of a text of any kind over `CLASSIFY_WHOLE_MAX_CHARS` to a stated view
      (the sheets' heads where the supplied text is a sheet container); the stack above and `parse` below keep the whole text. */
-  const sheets = supplied && typeof supplied === "object" && Array.isArray(supplied.sheets) ? supplied.sheets : null;
+  const sheets = given && Array.isArray(given.sheets) ? given.sheets : null;
   const doctype = doctypeFor(sheets ? { ...dctx, sheets, handler: stack.handler, kind: stack.kind }
     : { ...dctx, handler: stack.handler, kind: stack.kind });
   const sampled = doctype.classified_over || null;
@@ -471,7 +477,7 @@ export function readText(supplied, ctx = {}) {
          sheet's typed `cells` — handed UNCHANGED, the very object the caller gave, so a
          reader that needs what the flatten drops reads it from the producer, never from
          a copy this module re-shaped. A bare string carries no structure (R21): null. */
-      const structure = supplied && typeof supplied === "object" ? supplied : null;
+      const structure = given;
       parsed = doctype.type.parse({ ...dctx, handler: stack.handler, at: ctx.at || null,
                                     locate, alsoSatisfies, supplied: structure }) || {};
     } catch (e) {

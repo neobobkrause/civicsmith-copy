@@ -6,11 +6,12 @@ import { view, PORT_ALDER, LAKEMONT, EMPTY, PA_ITEMS, PA_ITEMS_PAGES, calendarHt
 import { stubMeetings, stubItems, stubFallback } from "./stubs.mjs";
 import * as dp from "../registry.mjs";
 
-/** @import { ContentType, DoctypeContext, SuppliedText } from "../doctypes/index.mjs" */
+/** @import { Confidence } from "../../site-profiles/index.mjs" */
+/** @import { ContentType, DoctypeContext, SuppliedText, TypeDetection as Detection } from "../doctypes/index.mjs" */
 
 const { CONFIDENCE, CONTRACT } = dp;
 const PA = view(PORT_ALDER), LK = view(LAKEMONT);
-/** @param {string} key @param {string} marker @param {string} confidence @param {{ detect: (ctx: DoctypeContext) => { match: boolean } }} [extra] @returns {ContentType} */
+/** @param {string} key @param {string} marker @param {Confidence} confidence @param {{ detect: (ctx: DoctypeContext) => Detection }} [extra] @returns {ContentType} */
 const probe = (key, marker, confidence, extra) => ({
   key, label: `g48 ${key}`, version: 1, contract: CONTRACT.SUBSTANCE,
   detect: (ctx) => (String(ctx.text || "").includes(marker) ? { match: true, confidence, signals: [marker] } : { match: false }),

@@ -24,8 +24,9 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 import { classificationView, CLASSIFY_WHOLE_MAX_CHARS } from "../classify-view.mjs";
 import { thrownText } from "../thrown.mjs";
 
-/** @import { ContentType, DoctypeContext, ClassifyWindow, ClassifyWork, Detection } from "./index.mjs" */
+/** @import { ContentType, DoctypeContext, ClassifyWindow, ClassifyWork, TypeDetection } from "./index.mjs" */
 /** @import { ClassifiedOver } from "../classify-view.mjs" */
+/** @import { Confidence } from "../../site-profiles/index.mjs" */
 
 /**
  * The answer when no registered type is a fallback (R4, R35): it detects, reads and judges nothing.
@@ -38,9 +39,9 @@ import { thrownText } from "../thrown.mjs";
  */
 /**
  * One type that matched, as the walk considered it (R4): its key, how sure and on what signals.
- * @typedef {Object} Considered
+ * @typedef {Object} ConsideredType
  * @property {string} key
- * @property {string | undefined} confidence
+ * @property {Confidence} confidence
  * @property {string[]} signals
  */
 /**
@@ -48,7 +49,7 @@ import { thrownText } from "../thrown.mjs";
  * (`confidence` null).
  * @typedef {Object} AlsoEntry
  * @property {string} key
- * @property {string | null | undefined} confidence
+ * @property {Confidence | null} confidence
  * @property {string[]} signals
  * @property {string} [error]
  */
@@ -64,9 +65,9 @@ import { thrownText } from "../thrown.mjs";
  * the document is, the view it was judged from where it was, the work spent, and why where nothing recognised it.
  * @typedef {Object} DoctypeAnswer
  * @property {ContentType | NoType} type
- * @property {string | undefined} confidence
+ * @property {Confidence} confidence
  * @property {string[]} signals
- * @property {Considered[]} considered
+ * @property {ConsideredType[]} considered
  * @property {AlsoEntry[]} also
  * @property {ClassifiedOver} [classified_over]
  * @property {WorkSpent} [work]
@@ -77,9 +78,9 @@ import { thrownText } from "../thrown.mjs";
  * type matched.
  * @typedef {Object} WalkResult
  * @property {ContentType | NoType} member
- * @property {string | undefined} confidence
+ * @property {Confidence} confidence
  * @property {string[]} signals
- * @property {Considered[]} considered
+ * @property {ConsideredType[]} considered
  * @property {boolean} matched
  */
 /**
@@ -238,16 +239,16 @@ function* walk(ctx) {
   /** @type {ContentType[]} */
   const all = types.all();
   const { dctx, work, classified_over } = bounded(ctx, all.length);
-  /** @type {Considered[]} */
+  /** @type {ConsideredType[]} */
   const considered = [];
-  /** @type {(Detection & { member: ContentType }) | null} */
+  /** @type {(TypeDetection & { member: ContentType }) | null} */
   let best = null;
   /** @type {string | null} */
   let stopped = null;
   for (const m of all) {
     if (work.chars > work.limit) { stopped = m.key; break; }
     yield m;
-    /** @type {Detection} */
+    /** @type {TypeDetection} */
     const d = m.detect(dctx) || { match: false };
     if (!d.match) continue;
     considered.push({ key: m.key, confidence: d.confidence, signals: d.signals || [] });
@@ -304,7 +305,7 @@ function* alsoWalk(ctx, r, all, work, stop) {
     if (m.key === r.member.key || m.fallback === true) continue;
     if (work.chars > work.limit) { stop(m.key); break; }
     yield m;
-    /** @type {Detection} */
+    /** @type {TypeDetection} */
     let d;
     try { d = m.detect(ctx) || { match: false }; }
     catch (e) { rest.push({ key: m.key, confidence: null, signals: [], error: thrownText(e) }); continue; }
@@ -326,7 +327,7 @@ function askAll(ctx, members, selfKey) {
   const out = [];
   for (const m of members) {
     if (m.key === selfKey || m.fallback === true) continue;
-    /** @type {Detection} */
+    /** @type {TypeDetection} */
     let d;
     try { d = m.detect(ctx) || { match: false }; }
     catch (e) { out.push({ key: m.key, confidence: null, signals: [], error: thrownText(e) }); continue; }

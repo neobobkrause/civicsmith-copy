@@ -10,7 +10,8 @@ import assert from "node:assert/strict";
 import * as dp from "../registry.mjs";
 import { registerCorpusTypes } from "./g48-readings.mjs";
 
-/** @import { ContentType, DoctypeContext, Detection } from "../doctypes/index.mjs" */
+/** @import { Confidence } from "../../site-profiles/index.mjs" */
+/** @import { ContentType, DoctypeContext, TypeDetection as Detection } from "../doctypes/index.mjs" */
 /** @import { DoctypeAnswer } from "../doctypes/registry.mjs" */
 /**
  * The sync answer and the twin's, each with what it threw and the events it logged.
@@ -34,7 +35,7 @@ const settle = /** @returns {Promise<void>} */ () => new Promise((r) => setImmed
 /** A yield that is a real turn of the loop, logged at its start and its end: a `detect` between the two would be a walk that did not wait. */
 const countingYield = async () => { log.push("yield"); await settle(); log.push("yield-end"); };
 const events = () => log.filter((e) => e !== "yield-end");
-const stub = /** @param {string} key @param {string} marker @param {string} confidence @param {{ fallback?: boolean }} [extra] @returns {ContentType} */ (key, marker, confidence, extra) => ({
+const stub = /** @param {string} key @param {string} marker @param {Confidence} confidence @param {{ fallback?: boolean }} [extra] @returns {ContentType} */ (key, marker, confidence, extra) => ({
   key, label: `g88 ${key}`, version: 1, contract: CONTRACT.SUBSTANCE,
   detect: /** @param {DoctypeContext} ctx @returns {Detection} */ (ctx) => (String(ctx.text || "").includes(marker) ? { match: true, confidence, signals: [marker] } : { match: false }),
   parse: () => ({ entities: [], facts: {} }),
@@ -216,7 +217,7 @@ test("R39 a yieldNow that is missing, not a function, throws or rejects gives th
       ["async throws", { yieldNow: async () => { throw new Error("no"); } }]];
   for (const [name, opts] of kinds) {
     log = [];
-    assert.deepEqual(await doctypeForYielding({ text }, opts), want, name);
+    await assert.doesNotReject(async () => assert.deepEqual(await doctypeForYielding({ text }, opts), want, name));
     assert.deepEqual(detects(log), detectsAlone, name);
   }
   // with no yieldNow function it never suspends: the whole walk has run when the call returns, before any turn of the loop
@@ -234,12 +235,13 @@ test("R39 a text at or under 256 KiB never suspends even with a yieldNow, and th
   let yields = 0;
   const yieldNow = async () => { yields++; };
   /* a text that is not a string at all is among them, deliberately */
-  /** @type {DoctypeContext[]} */
   const ctxs = [{ text: pad("MARKER-A", AT) }, { text: "short" }, {}, { text: 12345 }, { text: null }];
   for (const ctx of ctxs) {
     yields = 0;
-    const want = doctypeFor(ctx);
-    assert.deepEqual(await doctypeForYielding(ctx, { yieldNow }), want);
+    await assert.doesNotReject(async () => {
+      const want = doctypeFor(ctx);
+      assert.deepEqual(await doctypeForYielding(ctx, { yieldNow }), want);
+    });
     assert.equal(yields, 0);
   }
   yields = 0;

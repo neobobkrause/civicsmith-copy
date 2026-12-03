@@ -43,6 +43,8 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
 import { thrownText } from "./thrown.mjs";
 
 /** @import { DoctypeContext, Connection, TypeAssessment, TypeReading } from "./doctypes/index.mjs" */
+/** @import { Confidence, ProfileRecord, Significance, CatalogueEvent, Comparison } from "../site-profiles/index.mjs" */
+/** @import { DoctypeAnswer } from "./doctypes/registry.mjs" */
 
 /**
  * What `assess` is handed beside the two captures (R11): the hash function the byte layers need (site-profiles' `compare`),
@@ -60,12 +62,12 @@ import { thrownText } from "./thrown.mjs";
 /**
  * What one layer said, beside its name (R11): the layer's own details.
  * @typedef {Object} TrailDetail
- * @property {*} [handler]
- * @property {*} [confidence]
- * @property {*} [signals]
+ * @property {string} [handler]
+ * @property {Confidence} [confidence]
+ * @property {string[]} [signals]
  * @property {string} [before]
  * @property {string} [after]
- * @property {*} [normalised]
+ * @property {number | undefined} [normalised]
  * @property {string} [type]
  * @property {number} [events]
  * @property {boolean} [meaningful]
@@ -79,17 +81,17 @@ import { thrownText } from "./thrown.mjs";
  * @typedef {Object} LayerVerdict
  * @property {"unwatchable" | "identical" | "unchanged" | "restyled" | "undetermined" | "changed" | "routine"} verdict
  * @property {boolean | null} meaningful
- * @property {*} [significance]
- * @property {object[]} events
+ * @property {Significance | null} [significance]
+ * @property {CatalogueEvent[]} events
  * @property {Connection[]} connections
  * @property {string} [content_type]
  * @property {object | null} [confirmation]
- * @property {*} why
+ * @property {string | undefined} why
  */
 /**
  * What `assess` answers (R11 to R17): the verdict, the trail, the profile (site-profiles' `profileRecord`'s) and the last
  * layer reached.
- * @typedef {LayerVerdict & { trail: TrailEntry[], profile: *, stopped_at: string }} Assessment
+ * @typedef {LayerVerdict & { trail: TrailEntry[], profile: ProfileRecord, stopped_at: string }} Assessment
  */
 
 /* Decode bytes as the reader sees them; anything that is not bytes reads as no text. */
@@ -145,6 +147,7 @@ export async function assess(before, after, ctx) {
      the verdict AND the two digest objects, so the trail can still report how much was
      normalised and where reasoning stopped. */
   const dctx = { ...ctx, text, confidence: id.confidence };
+  /** @type {Comparison} */
   let cmp;
   try { cmp = await compare(before, after, id.handler, dctx); }
   catch (e) {
@@ -196,6 +199,7 @@ export async function assess(before, after, ctx) {
   note(LAYER.NOTEWORTHY, "the substance differs");
 
   /* ---- L4: what type of content ---- */
+  /** @type {DoctypeAnswer} */
   let dt;
   try { dt = doctypeFor({ ...ctx, text, handler: id.handler, kind: id.kind }); }
   catch (e) {

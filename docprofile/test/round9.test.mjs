@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import * as dp from "../registry.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 import { shellHtml } from "./fixtures.mjs";
+/** @import { Confidence } from "../../site-profiles/index.mjs" */
 /** @import { DoctypeContext, ContentType, ClassifyWindow, ClassifyWork, SuppliedText } from "../doctypes/index.mjs" */
 /** @import { DoctypeAnswer } from "../doctypes/registry.mjs" */
 /** @import { Reading, ReadingDone } from "../readtext.mjs" */
@@ -42,7 +43,7 @@ const workOf = (d) => must(d.work, "work");
 /* What each detect was handed and charged, in order. */
 /** @type {Array<{ key: string, len: number, text?: string, window?: ClassifyWindow | undefined, work: ClassifyWork | undefined }>} */
 let handed = [];
-/** @param {string} key @param {string} marker @param {string} confidence @returns {ContentType} */
+/** @param {string} key @param {string} marker @param {Confidence} confidence @returns {ContentType} */
 const SCAN = (key, marker, confidence) => ({
   key, label: `r9 ${key}`, version: 1, contract: CONTRACT.SUBSTANCE,
   detect(ctx) {
