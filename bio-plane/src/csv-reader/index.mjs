@@ -192,7 +192,7 @@ import { boundOf } from "../read-bounds.mjs";
  * @property {number | undefined} [windowBytes] an integer of at least 16 scales the read window
  * @property {string | undefined} [declared] a legacy charset the source declared
  * @property {number | undefined} [inlineCellsMax] bytes of the cells' JSON a sheet lists (R17)
- * @property {(() => unknown) | undefined} [yieldNow] awaited between windows (R20)
+ * @property {unknown} [yieldNow] awaited between windows when it is a function (R20)
  */
 /**
  * @typedef {Object} CellsQuery `cellsIn`'s query (R18), with `windowBytes` and `declared` as `ReadOptions`'
@@ -204,13 +204,13 @@ import { boundOf } from "../read-bounds.mjs";
  * @property {number | undefined} [maxCells]
  * @property {number | undefined} [windowBytes]
  * @property {string | undefined} [declared]
- * @property {(() => unknown) | undefined} [yieldNow] awaited between windows when the body is read afresh (R20)
+ * @property {unknown} [yieldNow] awaited between windows when the body is read afresh and it is a function (R20)
  */
 /**
  * @typedef {Object} PartsOptions what `parts` reads of its options (R3, R20)
  * @property {number | undefined} [windowBytes]
  * @property {string | undefined} [declared]
- * @property {(() => unknown) | undefined} [yieldNow]
+ * @property {unknown} [yieldNow]
  */
 /**
  * @typedef {Object} SizeMarker a body over a bound, refused whole (R6, R22)
@@ -486,11 +486,12 @@ export function columnLetters(n) {
  *  unit of a million blank rows is not what anybody means by the sheet. The
  *  bound a citation is REFUSED against stays the grid (`rows`/`cols`).
  *  @param {string} name
- *  @param {number} usedRows
- *  @param {number} usedCols
+ *  @param {unknown} usedRows a positive integer, else the answer is null
+ *  @param {unknown} usedCols a positive integer, else the answer is null
  *  @returns {SheetRangeRef | null} */
 export function usedSheetRange(name, usedRows, usedCols) {
-  if (!(Number.isInteger(usedRows) && usedRows > 0 && Number.isInteger(usedCols) && usedCols > 0)) return null;
+  if (!(typeof usedRows === "number" && Number.isInteger(usedRows) && usedRows > 0
+    && typeof usedCols === "number" && Number.isInteger(usedCols) && usedCols > 0)) return null;
   return sheetRangeRef(name, `A1:${columnLetters(usedCols)}${usedRows}`);
 }
 
@@ -1147,11 +1148,13 @@ export function encodingSignature(bytes) {
 
 /** R20: let the caller's turn pass. A `yieldNow` that is not a function is no yield; one that throws or rejects is
  *  ignored (R13: this module never throws), so the answer is the same with it or without.
- *  @param {(() => unknown) | undefined} yieldNow @returns {Promise<void>} */
+ *  @param {unknown} yieldNow @returns {Promise<void>} */
 async function letPass(yieldNow) {
-  if (typeof yieldNow !== "function") return;
+  if (!isCallable(yieldNow)) return;
   try { await yieldNow(); } catch { /* a yield that fails is no yield */ }
 }
+/** The caller's `yieldNow`, a function it hands this reader to be awaited (R20). @param {unknown} f @returns {f is () => unknown} */
+function isCallable(f) { return typeof f === "function"; }
 
 /** The marker a body over a bound is refused with (R6, R22): its size, the figure, the metric. */
 /** @param {string} metric @param {number} size @param {number} bound @param {string} boundName
@@ -1174,7 +1177,7 @@ function windowFor(ctx, k, sub, stream) {
 }
 
 /** Is this UTF-16 body valid, decided in windows so no decoded copy of the body is held?
- *  @param {CsvContext} ctx @param {(() => unknown) | undefined} yieldNow @returns {Promise<boolean>} */
+ *  @param {CsvContext} ctx @param {unknown} yieldNow @returns {Promise<boolean>} */
 async function validUtf16(ctx, yieldNow) {
   const decoder = new TextDecoder(ctx.utf16 ?? undefined, { fatal: true, ignoreBOM: true });
   try {
@@ -1267,7 +1270,7 @@ async function csvParts(bytes, opts) {
  *  @param {CsvParts} parts
  *  @param {(record: string[], info: RecordInfo | null, window: CsvWindow) => void} onRecord
  *  @param {() => boolean} [stopped]
- *  @param {(() => unknown) | undefined} [yieldNow]
+ *  @param {unknown} [yieldNow]
  *  @param {AccessPoint | null} [from]
  *  @returns {Promise<void>} */
 async function forEachRecord(parts, onRecord, stopped = () => false, yieldNow, from = null) {
