@@ -3,6 +3,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { acquireRefusal, storageNotConfigured, captureArm, heldActsUnreadable, heldSetAside, partRefusal, recordReuseVerdicts, uploadProvenance, UPLOAD_PNG, sha, reattest, captureAccount } from "./fixtures.mjs";
+/** @import { Fields } from "../../../src/capture/index.mjs" */
+
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/* a value the test reads fields of (acquisition's profile, stated unknown): one that is no object fails, as reading through it throws */
+/** @param {unknown} v @returns {Fields} */
+const fieldsOf = (v) => { if (!isFields(v)) assert.fail(`an object, not ${String(v)}`); return v; };
 
 test("fixture acquireRefusal: the real refusals of a render, by code: deferred (429, render state deferred), no renderer (501), host cooling off (429); nothing is fetched or filed", async () => {
   const d = await acquireRefusal({ code: "RENDER_DEFERRED" });
@@ -72,6 +79,7 @@ test("fixture partRefusal: the real refusals of a part: a wrong digest is a 400 
     assert.fail("each answer is the refusal it names");
   assert.deepEqual([wrong.ok, wrong.reason, wrong.status], [false, "PART_DIGEST_MISMATCH", 400]);
   assert.equal(wrong.expected, sha("another part"));
+  if (typeof wrong.got !== "string") assert.fail("a wrong digest names the digest got");
   assert.match(wrong.got, /^[0-9a-f]{64}$/);
   assert.deepEqual([conflict.reason, conflict.status], ["PART_CONFLICT", 409]);
   assert.deepEqual([ahead.reason, ahead.status, ahead.next], ["PART_OUT_OF_ORDER", 409, 1]);
@@ -93,6 +101,7 @@ test("fixture recordReuseVerdicts: reusedparts answers the seeded reused parts o
 
 test("fixture uploadProvenance: the document capture's real uploadCapture writes for a PNG brought with no declared type is the one upload.test.mjs pins (graded received, no content_type, file snapshots/upload-<sha>, the bytes profiled as a PNG); a text named notes.png is profiled by its bytes, not its name", async () => {
   const d = await uploadProvenance();
+  if (!d) assert.fail("the upload answers its document");
   const s = sha(UPLOAD_PNG), at = "2026-10-09T12:00:00Z";
   assert.deepEqual(d.capture, { method: "uploaded", grade: null, grade_basis: "CAPTURE_RECEIVED_NOT_FETCHED", actor_class: "member", actor: "m1", sha256: s, encoding: "binary", bytes: UPLOAD_PNG.length });
   assert.equal("content_type" in d.capture, false, "no declared type, so no content_type");
@@ -101,11 +110,13 @@ test("fixture uploadProvenance: the document capture's real uploadCapture writes
   assert.deepEqual([d.origin, d.authority_state], [{ kind: "upload" }, "undetermined"]);
   assert.deepEqual(d.origin_statement, { text: "a photo the clerk took at the counter", words_of: "m1", evidence_of_truth: false });
   assert.deepEqual([d.attestation_attempts, "parts" in d], [[], false]);
-  assert.deepEqual([d.provenance_chain.length, d.provenance_chain[0].via, d.provenance_chain[0].bound], [1, "upload", false]);
-  assert.deepEqual([d.profile.format.format, d.profile.source_content_type], ["png", null]);
-  assert.equal(d.name_stated.text, "street.png");
+  assert.deepEqual([d.provenance_chain.length, d.provenance_chain[0]?.via, d.provenance_chain[0]?.bound], [1, "upload", false]);
+  const profile = fieldsOf(d.profile);
+  assert.deepEqual([fieldsOf(profile.format).format, profile.source_content_type], ["png", null]);
+  assert.equal(d.name_stated?.text, "street.png");
   const t = await uploadProvenance({ bytes: new TextEncoder().encode("the minutes of the meeting"), name: "notes.png" });
-  assert.notEqual(t.profile.format.format, "png", "the bytes decide what the file is, not its name");
+  if (!t) assert.fail("the upload answers its document");
+  assert.notEqual(fieldsOf(fieldsOf(t.profile).format).format, "png", "the bytes decide what the file is, not its name");
   assert.equal("content_type" in t.capture, false);
 });
 

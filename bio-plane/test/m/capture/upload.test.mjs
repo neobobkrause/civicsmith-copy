@@ -11,7 +11,33 @@ import { INSTALLATION_CHECKS, firstHopWho, CAPTURE_MAX, textTypeOf } from "../..
 import { PLATFORM_FIGURES } from "../../../src/byte-ledger.mjs";
 import { holdsWorld } from "../provenance/fixtures.mjs";
 
-/** @import { SqlRow, Fields } from "../../../src/capture/index.mjs" */
+/** @import { SqlRow, Fields, UploadAnswer, UploadFiled, UploadedDocument } from "../../../src/capture/index.mjs" */
+
+/** @param {UploadAnswer} a @returns {a is UploadFiled} */
+const isFiled = (a) => a.ok === true;
+/** An upload the test expects filed, read for its success fields: any other answer fails the test.
+ *  @param {UploadAnswer} a @returns {UploadFiled} */
+const filed = (a) => {
+  if (!isFiled(a)) assert.fail(`the upload is filed, not ${JSON.stringify(a)}`);
+  return a;
+};
+/** The document of an upload the test expects filed with one (reading through a missing one would throw).
+ *  @param {UploadAnswer} a @returns {UploadedDocument} */
+const documentOf = (a) => {
+  const d = filed(a).document;
+  if (!d) assert.fail("the upload answers its document");
+  return d;
+};
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => typeof v === "object" && v !== null;
+/** A value the test reads fields of (acquisition's profile, stated unknown): one that is no object fails, as reading through it throws.
+ *  @param {unknown} v @returns {Fields} */
+const fieldsOf = (v) => {
+  if (!isFields(v)) assert.fail(`an object, not ${String(v)}`);
+  return v;
+};
+/** @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
 
 const te = new TextEncoder();
 const MiB = 1024 * 1024;
@@ -116,7 +142,7 @@ test("R86 (acquisition R10): zero bytes is EMPTY and no bytes at all NO_BODY, ea
   for (const bytes of [undefined, null, "text is not bytes", 42])
     assert.deepEqual([reasonOf(await c.uploadCapture({ ...ok, bytes }))], ["NO_BODY"], String(bytes));
   assert.deepEqual(state(), before, "nothing written");
-  const one = await c.uploadCapture({ ...ok, bytes: Uint8Array.of(7) });
+  const one = filed(await c.uploadCapture({ ...ok, bytes: Uint8Array.of(7) }));
   assert.deepEqual([one.ok, one.capture], [true, { sha256: sha(Uint8Array.of(7)), bytes: 1 }]);
 });
 
@@ -137,10 +163,12 @@ test("R86 R111 (acquisition R10, R114): more than the lower of the capture ceili
   /* negative control: exactly the figure is filed, in 12 parts of 8 MiB and one of 4 MiB, each under its own digest */
   const fit = setup();
   const exact = new Uint8Array(ceiling).fill(0x61);
-  const r2 = await fit.c.uploadCapture({ ...ok, bytes: streamOf(exact, 1).stream });
+  const r2 = filed(await fit.c.uploadCapture({ ...ok, bytes: streamOf(exact, 1).stream }));
   assert.deepEqual([r2.ok, r2.existed, r2.capture.bytes], [true, false, ceiling]);
-  assert.equal(r2.document.parts.length, 13);
-  assert.ok(r2.document.parts.every((/** @type {{bytes: number, file: string}} */ p, /** @type {number} */ i) => p.bytes === (i < 12 ? 8 * MiB : 4 * MiB)
+  const parts = documentOf(r2).parts;
+  if (!parts) assert.fail("held in parts");
+  assert.equal(parts.length, 13);
+  assert.ok(parts.every((/** @type {{bytes: number, file: string}} */ p, /** @type {number} */ i) => p.bytes === (i < 12 ? 8 * MiB : 4 * MiB)
     && p.file === `snapshots/upload-${r2.capture.sha256}.part${String(i).padStart(3, "0")}`));
   assert.ok(fit.b?.held.has(`bio/captures/${sha(chunk)}`), "the part held under its own digest");
 });
@@ -151,7 +179,7 @@ test("R86 (acquisition R16): an upload holds the bytes under their digest, write
   const d = sha(bytes);
   const tables = () => ({ ...rows(`SELECT (SELECT count(*) FROM bundles) b, (SELECT count(*) FROM register) r, (SELECT count(*) FROM files) f`)[0] });
   const before = tables();
-  const r = await c.uploadCapture({ bytes, statement: STATEMENT, name: "minutes.pdf", by: "m1", at: AT });
+  const r = filed(await c.uploadCapture({ bytes, statement: STATEMENT, name: "minutes.pdf", by: "m1", at: AT }));
   assert.deepEqual([r.ok, r.existed, r.capture], [true, false, { sha256: d, bytes: bytes.length }]);
   assert.deepEqual(r.receipt, { address: `upload:${d}`, via: "upload", retrieved: AT, observation: null });
   assert.deepEqual(prov.receipts, [{ address: `upload:${d}`, addressNorm: `upload:${d}`, captureSha: d, retrieved: AT, via: "upload",
@@ -160,7 +188,7 @@ test("R86 (acquisition R16): an upload holds the bytes under their digest, write
   if (!held) assert.fail("the bytes are held under their digest");
   assert.deepEqual(Buffer.from(held).toString(), "minutes of the closed session");
   assert.deepEqual(c.captureAccountsOf(d).actors.map((a) => [a.actor, a.at]), [["m1", AT]], "attributed to her (R69's actor)");
-  const doc = r.document;
+  const doc = documentOf(r);
   assert.deepEqual([doc.file, doc.locator, doc.retrieved], [`snapshots/upload-${d}`, `upload:${d}`, AT], "named from the digest");
   assert.deepEqual(doc.capture, { method: "uploaded", grade: null, grade_basis: "CAPTURE_RECEIVED_NOT_FETCHED", actor_class: "member",
                                   actor: "m1", sha256: d, encoding: "binary", bytes: bytes.length });
@@ -174,35 +202,36 @@ test("R86 (acquisition R16): an upload holds the bytes under their digest, write
   assert.equal("parts" in doc, false, "one part");
   assert.equal(doc.provenance_chain.length, 1);
   const hop = doc.provenance_chain[0];
+  if (!hop) assert.fail("the chain's one hop");
   assert.deepEqual([hop.who, hop.via, hop.bound], [firstHopWho("inst", "9.9.9"), "upload", false]);
   assert.match(hop.asserts, /received from the member, not fetched/);
   assert.equal(doc.authority_state, "undetermined");
   assert.equal(typeof doc.profile, "object");
-  assert.equal(doc.profile.source_content_type, null, "profiled from the bytes, no declared type");
+  assert.equal(fieldsOf(doc.profile).source_content_type, null, "profiled from the bytes, no declared type");
   /* acquisition.profileOf over the bytes with no response: no header and no transport, recorded or invented */
   assert.ok(!/"transport"|"headers"|"content_type"/.test(JSON.stringify(doc.capture)), "no transport or header in the capture");
   assert.ok(!("transport" in doc) && !("headers" in doc), "no transport or header on the document");
   assert.ok(!("knocker_note" in doc) && !("contact" in doc));
   assert.deepEqual(tables(), before, "no bundle, register or file row: it writes no bundle");
   /* no name given: no name_stated */
-  assert.equal("name_stated" in (await c.uploadCapture({ ...ok, bytes: te.encode("unnamed") })).document, false);
+  assert.equal("name_stated" in documentOf(await c.uploadCapture({ ...ok, bytes: te.encode("unnamed") })), false);
   /* the forms the bytes come in: a stream, an ArrayBuffer, an async iterable of chunks, one digest */
   const forms = [streamOf(te.encode("same"), 2).stream, te.encode("samesame").buffer, (async function* () { yield te.encode("sa"); yield te.encode("mesame"); })()];
   for (const form of forms) {
     const f = setup();
-    assert.deepEqual((await f.c.uploadCapture({ ...ok, bytes: form })).capture, { sha256: sha("samesame"), bytes: 8 });
+    assert.deepEqual(filed(await f.c.uploadCapture({ ...ok, bytes: form })).capture,{ sha256: sha("samesame"), bytes: 8 });
   }
 });
 
 test("R86 (provenance R15): bytes the record already holds answer existed with the held digest and no document; the receipt is written as a second sighting with this uploader's own statement; no actor and no within", async () => {
   const { c, rows, prov } = setup();
-  const first = await c.uploadCapture({ ...ok, by: "m1" });
+  const first = filed(await c.uploadCapture({ ...ok, by: "m1" }));
   /* the first upload was filed: the register names a home for it (R86, T51 fix round 2: a receipt alone is not a home) */
   const holds = holdsWorld({ [sha(ok.bytes)]: { registered: true, acquired: true } });
   prov.registerHolds = (/** @type {{sha: string}} */ a) => holds.registerHolds(a);
   let called = 0;
-  const again = await c.uploadCapture({ ...ok, statement: "forwarded to me by a colleague", by: "m2", at: "2026-10-10T08:00:00Z",
-                                        within: () => { called++; return { ok: true }; } });
+  const again = filed(await c.uploadCapture({ ...ok, statement: "forwarded to me by a colleague", by: "m2", at: "2026-10-10T08:00:00Z",
+                                              within: () => { called++; return { ok: true }; } }));
   assert.deepEqual([again.ok, again.existed, again.capture, "document" in again, "within" in again, called],
                    [true, true, first.capture, false, false, 0]);
   assert.deepEqual(prov.receipts.map((/** @type {Fields} */ x) => [x.via, x.by, x.statement, x.retrieved]),
@@ -213,13 +242,13 @@ test("R86 (provenance R15): bytes the record already holds answer existed with t
   const h = setup();
   const bytes = te.encode("held elsewhere");
   h.c.provenance = provenance(h.s, { registered: [sha(bytes)] });
-  assert.equal((await h.c.uploadCapture({ ...ok, bytes })).existed, true, "registered");
+  assert.equal(filed(await h.c.uploadCapture({ ...ok, bytes })).existed, true, "registered");
   const g = setup();
   g.c.provenance = provenance(g.s, { acquired: [sha(bytes)] });
-  const ga = await g.c.uploadCapture({ ...ok, bytes });
+  const ga = filed(await g.c.uploadCapture({ ...ok, bytes }));
   assert.deepEqual([ga.existed, ga.document?.capture?.sha256], [true, sha(bytes)], "acquired alone: existed, and the document as a new upload's (R86, T51 fix round 2)");
   /* negative control: bytes nowhere held are new */
-  assert.equal((await setup().c.uploadCapture({ ...ok, bytes })).existed, false);
+  assert.equal(filed(await setup().c.uploadCapture({ ...ok, bytes })).existed, false);
   /* a receipt that cannot be written: RECEIPT_NOT_WRITTEN, and nothing written */
   const broken = setup();
   broken.c.provenance = { ...provenance(broken.s), recordReceipt() { throw new Error("down"); } };
@@ -230,7 +259,7 @@ test("R86 (provenance R15): bytes the record already holds answer existed with t
 
 test("R86 (provenance R59, R62): a later fetch of the same bytes from a public address writes its own receipt beside the upload's; the upload's receipt and statement stay", async () => {
   const { c, rows } = setup();
-  const up = await c.uploadCapture({ ...ok, bytes: te.encode("the posted agenda") });
+  const up = filed(await c.uploadCapture({ ...ok, bytes: te.encode("the posted agenda") }));
   const net = network({ "https://city.example/agenda": () => new Response("the posted agenda", { headers: { "content-type": "text/plain" } }) });
   let fetched;
   try { fetched = await c.acquire({ locator: "https://city.example/agenda" }, { cls: "member", member: true, sessMember: "m2" }); }
@@ -247,15 +276,15 @@ test("R86 (its own within): within is called with the document inside the upload
   s.db.exec(`CREATE TABLE promoted (sha TEXT)`);
   /** @type {Array<{doc: unknown, receipts: unknown, actors: unknown}>} */
   const seen = [];
-  const r = await c.uploadCapture({ ...ok, within: (/** @type {unknown} */ doc) => {
+  const r = filed(await c.uploadCapture({ ...ok, within: (/** @type {unknown} */ doc) => {
     seen.push({ doc, receipts: rows(`SELECT count(*) n FROM captured_locators`)[0]?.n, actors: rows(`SELECT count(*) n FROM capture_actors`)[0]?.n });
     s.sql.exec(`INSERT INTO promoted VALUES (?)`, captureIn(doc).sha256);
     captureIn(doc).actor = "someone else";
     return { ok: true, bundleId: "INFO-2026-0001-upload" };
-  } });
+  } }));
   assert.deepEqual([r.ok, r.existed, r.within], [true, false, { ok: true, bundleId: "INFO-2026-0001-upload" }]);
   assert.deepEqual([seen.length, seen[0]?.receipts, seen[0]?.actors], [1, 1, 1]);
-  assert.equal(r.document.capture.actor, "m1", "the caller's copy is its own");
+  assert.equal(documentOf(r).capture.actor, "m1", "the caller's copy is its own");
   assert.equal(rows(`SELECT count(*) n FROM promoted`)[0]?.n, 1);
   assert.equal("within" in (await setup().c.uploadCapture(ok)), false, "no within, no within key");
   /* rolled back */
@@ -282,17 +311,17 @@ test("R86 (its own within): within is called with the document inside the upload
   /* any other answer is carried as `within` beside the upload's own, and the upload stands */
   const carried = [[7, 7], ["done", "done"], [null, null], [undefined, null], [{ ok: true, n: 1 }, { ok: true, n: 1 }], [[1, 2], [1, 2]]];
   for (const [i, [answer, want]] of carried.entries()) {
-    const u = await t.c.uploadCapture({ ...ok, bytes: te.encode(`carried ${i}`), within: () => answer });
+    const u = filed(await t.c.uploadCapture({ ...ok, bytes: te.encode(`carried ${i}`), within: () => answer }));
     assert.deepEqual([u.ok, u.existed, u.within], [true, false, want], JSON.stringify(answer));
   }
   /* then filed as ever */
-  assert.deepEqual([(await t.c.uploadCapture({ ...ok, within: () => ({ ok: true }) })).existed], [false]);
+  assert.deepEqual([filed(await t.c.uploadCapture({ ...ok, within: () => ({ ok: true }) })).existed], [false]);
 });
 
 test("R86 R77: an upload, once promoted at collected, is held for review as any capture: listed with its upload receipt as its source, under the member who brought it in", async () => {
   const { c, s } = setup();
   s.sql.exec(`INSERT INTO members (member_id, cover, role, status, created, updated) VALUES ('m1', 'c', 'member', 'active', '2026-01-01', '2026-01-01')`);
-  const r = await c.uploadCapture({ ...ok, within: (/** @type {unknown} */ doc) => { register(s, captureIn(doc).sha256, "INFO-2026-0001"); return { ok: true }; } });
+  const r = filed(await c.uploadCapture({ ...ok, within: (/** @type {unknown} */ doc) => { register(s, captureIn(doc).sha256, "INFO-2026-0001"); return { ok: true }; } }));
   const held = await c.heldCaptures({ viewer: "member:m1", member: "m1", now: "2026-10-10T00:00:00Z" });
   if (!("held" in held)) assert.fail("the held captures are listed");
   assert.deepEqual(held.held.map((x) => [x.bundle_id, x.source]),
@@ -311,13 +340,13 @@ test("R86 R76 (provenance R63): over provenance itself, an upload grades receive
   f.c.provenance = p;
   assert.equal(UPLOAD_VIA, "upload");
   const bytes = te.encode("the council's draft budget");
-  const r = await f.c.uploadCapture({ ...ok, bytes });
+  const r = filed(await f.c.uploadCapture({ ...ok, bytes }));
   const d = r.capture.sha256;
   const g = p.captureGrade(d);
   assert.deepEqual([g.grade, g.route, g.determined, g.basis], [null, "upload", false, "CAPTURE_RECEIVED_NOT_FETCHED"]);
-  assert.equal(r.document.capture.grade_basis, g.basis, "the document states the grade basis provenance answers");
+  assert.equal(documentOf(r).capture.grade_basis, g.basis, "the document states the grade basis provenance answers");
   assert.equal(p.fetchedByThisCopy(d).fetched, false);
-  const again = await f.c.uploadCapture({ ...ok, bytes, statement: "from a colleague", by: "m2", at: "2026-10-10T08:00:00Z" });
+  const again = filed(await f.c.uploadCapture({ ...ok, bytes, statement: "from a colleague", by: "m2", at: "2026-10-10T08:00:00Z" }));
   assert.equal(again.existed, true, "provenance's receipt names the digest");
   assert.deepEqual(p.receiptsOfCapture({ captureSha: d }).rows[0].uploads.map((/** @type {Fields} */ u) => [u.by, u.statement]),
                    [["m1", STATEMENT], ["m2", "from a colleague"]], "each uploader's own statement kept");
@@ -337,34 +366,36 @@ test("R92: a two-line plain-text file uploaded with text/plain is profiled from 
   const { c } = setup();
   const r = await c.uploadCapture({ ...ok, bytes: te.encode("first line\nsecond line\n"), type: "text/plain" });
   assert.equal(r.ok, true);
-  const p = r.document.profile;
+  const p = fieldsOf(documentOf(r).profile);
   assert.equal(p.profiled_from_text, true);
   /* the format registry has no plain-text entry (formats.mjs), so format is what it answers for text/plain: the same as a fetched .txt's */
-  assert.deepEqual(p.format.signals.at(-1), 'content type "text/plain" matched no registered format', "format judged from the declared type");
+  const signals = fieldsOf(p.format).signals;
+  if (!isList(signals)) assert.fail("the format's signals are a list");
+  assert.deepEqual(signals.at(-1), 'content type "text/plain" matched no registered format', "format judged from the declared type");
   assert.deepEqual([p.source_content_type, p.declared_by], ["text/plain", "uploader"]);
-  assert.ok(!/"transport"|"headers"/.test(JSON.stringify(r.document.capture)), "no header or transport recorded");
+  assert.ok(!/"transport"|"headers"/.test(JSON.stringify(documentOf(r).capture)), "no header or transport recorded");
 });
 
 test("R92 (controls): the same bytes with no type profile as before; text/plain over bytes holding a NUL is not profiled from text; a non-text type is recorded as declared and profiles as without", async () => {
   const text = te.encode("first line\nsecond line\n");
-  const none = (await setup().c.uploadCapture({ ...ok, bytes: text })).document.profile;
+  const none = fieldsOf(documentOf(await setup().c.uploadCapture({ ...ok, bytes: text })).profile);
   assert.equal(none.profiled_from_text, false);
   assert.equal(none.source_content_type, null);
   assert.equal("declared_by" in none, false, "without type, R86 unchanged");
-  const nul = (await setup().c.uploadCapture({ ...ok, bytes: new Uint8Array([97, 0, 98, 10]), type: "text/plain" })).document.profile;
+  const nul = fieldsOf(documentOf(await setup().c.uploadCapture({ ...ok, bytes: new Uint8Array([97, 0, 98, 10]), type: "text/plain" })).profile);
   assert.equal(nul.profiled_from_text, false);
   assert.deepEqual([nul.source_content_type, nul.declared_by], ["text/plain", "uploader"], "recorded as declared");
   /* G131g: the one decode (`acquisition` R102, R120): a UTF-16 byte order mark reads as text, as a fetched file's does, so the upload
      is profiled from text exactly when `textTypeOf` says the bytes are text, never by a UTF-8-only rule of this module's own */
   const bom = new Uint8Array([0xff, 0xfe, 0x41, 10]);
-  const viaBom = (await setup().c.uploadCapture({ ...ok, bytes: bom, type: "text/plain" })).document.profile;
+  const viaBom = fieldsOf(documentOf(await setup().c.uploadCapture({ ...ok, bytes: bom, type: "text/plain" })).profile);
   assert.equal(textTypeOf({ bytes: bom, type: "text/plain" }), "text/plain", "acquisition decodes a byte order mark as text");
   assert.equal(viaBom.profiled_from_text, true, "an upload reads it as text too");
   const binary = new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]);
-  const notText = (await setup().c.uploadCapture({ ...ok, bytes: binary, type: "text/plain" })).document.profile;
+  const notText = fieldsOf(documentOf(await setup().c.uploadCapture({ ...ok, bytes: binary, type: "text/plain" })).profile);
   assert.equal(textTypeOf({ bytes: binary, type: "text/plain" }), null);
   assert.equal(notText.profiled_from_text, false, "bytes acquisition does not decode as text are not profiled from text");
-  const other = (await setup().c.uploadCapture({ ...ok, bytes: text, type: "application/octet-stream" })).document.profile;
+  const other = fieldsOf(documentOf(await setup().c.uploadCapture({ ...ok, bytes: text, type: "application/octet-stream" })).profile);
   assert.equal(other.profiled_from_text, false);
   assert.deepEqual([other.source_content_type, other.declared_by], ["application/octet-stream", "uploader"]);
 });
@@ -386,7 +417,7 @@ test("R93: a two-line notes.md uploaded with no type is profiled from text, with
   const { c } = setup();
   const r = await c.uploadCapture({ ...ok, name: "notes.md", bytes: te.encode("first line\nsecond line\n") });
   assert.equal(r.ok, true);
-  const p = r.document.profile;
+  const p = fieldsOf(documentOf(r).profile);
   assert.equal(p.profiled_from_text, true);
   assert.equal(p.source_content_type, null, "the name stands for the read, not a declared type");
   assert.equal("declared_by" in p, false, "no uploader declaration");
@@ -394,13 +425,13 @@ test("R93: a two-line notes.md uploaded with no type is profiled from text, with
 
 test("R93 (controls): the same bytes named notes.bin are profiled as R86 does; notes.md holding a NUL is not profiled from text; a declared type still wins over the name", async () => {
   const text = te.encode("first line\nsecond line\n");
-  const bin = (await setup().c.uploadCapture({ ...ok, name: "notes.bin", bytes: text })).document.profile;
+  const bin = fieldsOf(documentOf(await setup().c.uploadCapture({ ...ok, name: "notes.bin", bytes: text })).profile);
   assert.equal(bin.profiled_from_text, false, "no text extension, no text read");
   assert.equal(bin.source_content_type, null);
   assert.equal("declared_by" in bin, false);
-  const nul = (await setup().c.uploadCapture({ ...ok, name: "notes.md", bytes: new Uint8Array([97, 0, 98, 10]) })).document.profile;
+  const nul = fieldsOf(documentOf(await setup().c.uploadCapture({ ...ok, name: "notes.md", bytes: new Uint8Array([97, 0, 98, 10]) })).profile);
   assert.equal(nul.profiled_from_text, false, "bytes holding a NUL are not text");
-  const declared = (await setup().c.uploadCapture({ ...ok, name: "notes.md", bytes: text, type: "application/octet-stream" })).document.profile;
+  const declared = fieldsOf(documentOf(await setup().c.uploadCapture({ ...ok, name: "notes.md", bytes: text, type: "application/octet-stream" })).profile);
   assert.equal(declared.profiled_from_text, false, "a declared non-text type is not overridden by the name");
   assert.deepEqual([declared.source_content_type, declared.declared_by], ["application/octet-stream", "uploader"]);
 });

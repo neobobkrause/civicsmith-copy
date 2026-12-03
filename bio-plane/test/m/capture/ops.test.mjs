@@ -68,7 +68,11 @@ test("R21: op=capture puts by digest, refuses a body hashing to anything else na
   assert.deepEqual([wrong.status, w.reason, w.expected, w.got], [400, "INTEGRITY", sha("other"), d]);
   const first = await bodyOf(await call("PUT", `sha256=${d}`, bytes));
   assert.deepEqual([first.ok, first.existed, first.bytes], [true, false, bytes.length]);
-  assert.ok(b.calls.find((c) => c[0] === "put" && c[1] === key(d))[2].sha256, "stored with its checksum");
+  const put = b.calls.find((c) => c[0] === "put" && c[1] === key(d));
+  if (!put) assert.fail("the put was made");
+  /* what the put was told (the bucket stand-in records it unknown), read as `given.sha256` reads it */
+  const given = put[2];
+  assert.ok(typeof given === "object" && given !== null && "sha256" in given && given.sha256, "stored with its checksum");
   const puts = b.calls.filter((c) => c[0] === "put").length;
   const again = await bodyOf(await call("POST", `sha256=${d}`, bytes));
   assert.deepEqual([again.existed, b.calls.filter((c) => c[0] === "put").length], [true, puts], "not rewritten");

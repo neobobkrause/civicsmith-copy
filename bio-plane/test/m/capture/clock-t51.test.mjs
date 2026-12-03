@@ -6,7 +6,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fresh, bucket } from "./fixture.mjs";
 import { captureOps } from "../../../src/capture/index.mjs";
-/** @import { Capture } from "../../../src/capture/index.mjs" */
+/** @import { Capture, UploadAnswer, UploadFiled } from "../../../src/capture/index.mjs" */
+
+/** @param {UploadAnswer} a @returns {a is UploadFiled} */
+const isFiled = (a) => a.ok === true;
+/* an upload the test expects filed, read for its success fields: any other answer fails the test */
+/** @param {UploadAnswer} a @returns {UploadFiled} */
+const filed = (a) => { if (!isFiled(a)) assert.fail(`the upload is filed, not ${JSON.stringify(a)}`); return a; };
 
 const te = new TextEncoder();
 const PIN = Date.parse("2031-03-04T05:06:07Z");
@@ -38,14 +44,15 @@ test("R115 R86: an upload's receipt instant and its document's `retrieved` follo
   const r = await f.c.uploadCapture({ bytes: te.encode("the budget memo"), statement: "handed to me", by: "m1" });
   assert.equal(r.ok, true);
   assert.equal(r.receipt.retrieved, PINNED);
+  if (!r.document) assert.fail("the upload answers its document");
   assert.equal(r.document.retrieved, PINNED);
   const w = fresh({ evidence: bucket() });
   const before = Date.now();
-  const r2 = await w.c.uploadCapture({ bytes: te.encode("another memo"), statement: "handed to me", by: "m1" });
+  const r2 = filed(await w.c.uploadCapture({ bytes: te.encode("another memo"), statement: "handed to me", by: "m1" }));
   assert.ok(near(r2.receipt.retrieved, before), "wall clock");
   assert.notEqual(r2.receipt.retrieved, PINNED);
   /* an `at` the caller hands wins */
-  const r3 = await f.c.uploadCapture({ bytes: te.encode("a third memo"), statement: "handed to me", by: "m1", at: "2030-01-01T00:00:00Z" });
+  const r3 = filed(await f.c.uploadCapture({ bytes: te.encode("a third memo"), statement: "handed to me", by: "m1", at: "2030-01-01T00:00:00Z" }));
   assert.equal(r3.receipt.retrieved, "2030-01-01T00:00:00Z");
 });
 

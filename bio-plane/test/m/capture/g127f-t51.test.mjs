@@ -14,7 +14,7 @@ import { byteLedger, PLATFORM_FIGURES } from "../../../src/byte-ledger.mjs";
 import { CAPTURE_MAX } from "../../../src/acquisition/index.mjs";
 import { Capture, PARTED_PART_BYTES, PARTED_UPLOAD_TTL_MS } from "../../../src/capture/index.mjs";
 import { createResumableSha256 } from "../../../src/record-grammar/index.mjs";
-/** @import { CaptureOps, CaptureStorage, PartedMultipart } from "../../../src/capture/index.mjs" */
+/** @import { CaptureOps, CaptureStorage, PartedMultipart, Fields, UploadAnswer, UploadFiled, UploadedDocument } from "../../../src/capture/index.mjs" */
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 /** @import { DatabaseSync } from "node:sqlite" */
 /** @import { OpFields } from "../../declared-ops.mjs" */
@@ -54,6 +54,17 @@ const text = (v) => { if (typeof v !== "string") assert.fail(`not a string: ${JS
 /* the row a query answers, which the test knows is there */
 /** @param {Record<string, unknown> | undefined} row */
 const rowOf = (row) => { if (!row) assert.fail("the query answers a row"); return row; };
+/** @param {UploadAnswer} a @returns {a is UploadFiled} */
+const isFiled = (a) => a.ok === true;
+/* an upload (or a completion) the test expects filed, read for its success fields: any other answer fails the test */
+/** @param {UploadAnswer} a @returns {UploadFiled} */
+const filed = (a) => { if (!isFiled(a)) assert.fail(`the upload is filed, not ${JSON.stringify(a).slice(0, 300)}`); return a; };
+/* the document of an upload the test expects filed with one (reading through a missing one would throw) */
+/** @param {UploadAnswer} a @returns {UploadedDocument} */
+const documentOf = (a) => { const d = filed(a).document; if (!d) assert.fail("the upload answers its document"); return d; };
+/* the bytes the bucket holds under a key the test expects held (hashing a missing object would throw) */
+/** @param {{held: Map<string, Uint8Array>}} b @param {string} key @returns {Uint8Array} */
+const heldAt = (b, key) => { const v = b.held.get(key); if (!v) assert.fail(`held at ${key}`); return v; };
 /** @type {Array<"captureuploadbegin" | "captureuploadpart" | "captureuploadcomplete" | "captureuploadabort">} the four parted ops */
 const PARTED_OPS = ["captureuploadbegin", "captureuploadpart", "captureuploadcomplete", "captureuploadabort"];
 
@@ -185,13 +196,13 @@ test("R113 (G127f): a file of three parts over the injected cap is begun, its pa
   assert.equal(done.ok, true, JSON.stringify(done).slice(0, 300));
   const whole = sha(file);
   /* ONE whole under the whole digest, made by R2's own multipart upload; no part is an object of its own */
-  assert.equal(sha(w.b.held.get(keyOf(whole))), whole);
+  assert.equal(sha(heldAt(w.b, keyOf(whole))), whole);
   assert.deepEqual([...w.b.held.keys()], [keyOf(whole)], "no part is stored as an object");
   assert.deepEqual([w.b.mp.created.length, w.b.mp.completed.length, w.b.mp.aborted.length], [1, 1, 0]);
   /* the identity is the whole's, never a part's (G127a, R108) */
-  assert.deepEqual([done.capture.sha256, done.document.capture.sha256, done.document.locator, done.receipt.address], [whole, whole, `upload:${whole}`, `upload:${whole}`]);
-  assert.equal("parts" in done.document, false, "the whole is one object, so the document names no parts");
-  assert.deepEqual(w.c.provenance.receipts.map((r) => r.captureSha), [whole], "one receipt, under the whole");
+  assert.deepEqual([done.capture.sha256, documentOf(done).capture.sha256, documentOf(done).locator, done.receipt.address], [whole, whole, `upload:${whole}`, `upload:${whole}`]);
+  assert.equal("parts" in documentOf(done), false, "the whole is one object, so the document names no parts");
+  assert.deepEqual(w.c.provenance.receipts.map((/** @type {Fields} */ r) => r.captureSha), [whole], "one receipt, under the whole");
   assert.deepEqual(w.c.captureAccountsOf(whole).actors.map((a) => a.actor), ["m1"]);
   for (const p of partsOf(file, 1000)) assert.equal(w.c.captureAccountsOf(sha(p)).actors.length, 0, "no actor under a part's digest");
   /* ONE job row, in the filing transaction, armed after the commit */
@@ -204,7 +215,7 @@ test("R113 (G127f): a file of three parts over the injected cap is begun, its pa
   assert.equal(t.ok, true);
   assert.deepEqual(Object.keys(done).sort(), Object.keys(t).sort());
   assert.deepEqual(done.receipt, t.receipt);
-  assert.deepEqual(done.document.profile, t.document.profile);
+  assert.deepEqual(documentOf(done).profile, documentOf(t).profile);
   assert.deepEqual(done.document, t.document);
   assert.deepEqual(done.capture, t.capture);
   /* the session is gone and holds nothing */
@@ -218,7 +229,7 @@ test("R113 (control): a file under the cap still goes in one request, unchanged:
   const r = await w.c.uploadCapture({ bytes: file, statement: STATEMENT, by: "m1", at: AT, bounds: SCALE });
   assert.equal(r.ok, true);
   assert.deepEqual([w.b.mp.created.length, w.b.mp.parts.length, w.c.captureAccountsOf(sha(file)).actors.length], [0, 0, 1]);
-  assert.equal(sha(w.b.held.get(keyOf(sha(file)))), sha(file));
+  assert.equal(sha(heldAt(w.b, keyOf(sha(file)))), sha(file));
 });
 
 test("R113 (the digest of all the bytes): the whole's digest is hashed in order across the parts, never a part's: a first part's digest declared as the whole is refused at the completion, the upload aborted and nothing held; two equal parts are two parts", async () => {
@@ -240,7 +251,7 @@ test("R113 (the digest of all the bytes): the whole's digest is hashed in order 
   const { done, puts } = await send(w, eq);
   if (!puts || !done) assert.fail("the upload was begun");
   assert.equal(puts.every((p) => p.ok && p.existed === false), true, "an equal part at another index is a part, not a repeat");
-  assert.deepEqual([done.ok, done.capture.sha256], [true, sha(eq)]);
+  assert.deepEqual([done.ok, filed(done).capture.sha256], [true, sha(eq)]);
 });
 
 test("R113 (a part's digest is checked as it arrives): a part that does not hash to its digest stores nothing; a part put twice is idempotent and stored once; other bytes under a held index are refused", async () => {
@@ -261,7 +272,7 @@ test("R113 (a part's digest is checked as it arrives): a part that does not hash
   assert.equal((await put(w.c, b.upload, 1, nth(ps, 1))).ok, true);
   assert.equal((await put(w.c, b.upload, 2, nth(ps, 2))).ok, true);
   const done = await w.c.completePartedUpload({ upload: b.upload, parts: ps.map((p) => sha(p)), by: "m1", at: AT });
-  assert.deepEqual([done.ok, done.capture.sha256], [true, sha(file)]);
+  assert.deepEqual([done.ok, filed(done).capture.sha256], [true, sha(file)]);
 });
 
 test("R113 (order): a part past the next is refused with the next one named and nothing stored; a completion with a part missing or out of order is refused and writes nothing, and the upload stays open to be finished", async () => {
@@ -283,7 +294,7 @@ test("R113 (order): a part past the next is refused with the next one named and 
   assert.deepEqual([notAList.ok, notAList.reason, notAList.argument], [false, "REQUIRED_ARGUMENT_MISSING", "parts"]);
   /* control: the upload is still open and completes with the right list */
   const done = await w.c.completePartedUpload({ upload: b.upload, parts: ps.map((p) => sha(p)), by: "m1", at: AT });
-  assert.deepEqual([done.ok, done.capture.sha256, j.rows().length], [true, sha(file), 1]);
+  assert.deepEqual([done.ok, filed(done).capture.sha256, j.rows().length], [true, sha(file), 1]);
 });
 
 test("R113 and R111 (the ceilings): the declared size is judged before any part: over `CAPTURE_MAX` is refused 413 with size and bound and no upload is begun; at the ceiling it is begun; a part of another size is refused with nothing kept, its body read and discarded (G176)", async () => {
@@ -342,7 +353,7 @@ test("R113 (the byte ledger): the ledger holds at most one part at a time across
   assert.equal(refused.ok, false);
   assert.equal(ledger.held(), 0);
   const done = await w.c.completePartedUpload({ upload: b.upload, parts: ps.map((p) => sha(p)), by: "m1", at: AT });
-  assert.deepEqual([done.ok, done.capture.bytes], [true, 4200]);
+  assert.deepEqual([done.ok, filed(done).capture.bytes], [true, 4200]);
 });
 
 test("R113 (the member's own): only the member who began an upload may put, complete or abort it (another reads as an unknown upload); the begin is refused as an upload is, writing nothing: no member session, no statement, a name or type that is not a string", async () => {
@@ -477,7 +488,7 @@ test("R114 (G180): a parted upload interrupted after its second part and resumed
   assert.equal(createResumableSha256(row.hash_state).length, 2000, "the snapshot holds the bytes of the two parts");
   assert.equal((await put(restarted(w), b.upload, 2, nth(ps, 2))).ok, true);
   const done = await restarted(w).completePartedUpload({ upload: b.upload, parts: ps.map((p) => sha(p)), by: "m1", at: AT });
-  assert.deepEqual([done.ok, done.capture?.sha256], [true, sha(file)], JSON.stringify(done).slice(0, 300));
+  assert.deepEqual([done.ok, filed(done).capture.sha256], [true, sha(file)], JSON.stringify(done).slice(0, 300));
 });
 
 test("R113 (G173, UPLOAD_LOST only when the digest cannot be told): an open upload whose row keeps no digest of its parts (begun before it was kept) or one that does not describe the parts held is aborted and answered UPLOAD_LOST, nothing held; a begin of the same file again by the same member abandons the first", async () => {
@@ -540,7 +551,7 @@ test("R113 and R109 (the filing): a refusing registrar rolls the whole filing ba
   /** @type {unknown[]} */
   const seen = [];
   const retried = await w.c.completePartedUpload({ upload: b.upload, parts: ps.map((p) => sha(p)), by: "m1", at: AT, within: (/** @type {unknown} */ doc) => { seen.push(record(record(doc).capture).sha256); return { promoted: true }; } });
-  assert.deepEqual([retried.ok, retried.existed, retried.within, seen, w.b.mp.completed.length], [true, false, { promoted: true }, [sha(file)], 1]);
+  assert.deepEqual([retried.ok, filed(retried).existed, filed(retried).within, seen, w.b.mp.completed.length], [true, false, { promoted: true }, [sha(file)], 1]);
   assert.equal(rowOf(w.s.db.prepare(`SELECT count(*) AS n FROM parted_uploads`).get()).n, 0);
   /* `within` refusing rolls the filing back, as it does for an upload in one request */
   const v = setup();
@@ -570,7 +581,7 @@ test("R113 and R110 (an archive): a ZIP sent in parts registers an `unpack` row 
   const r = await send(w, z, { size: 100 });
   if (!r.done) assert.fail(`the upload was begun: ${JSON.stringify(r.b)}`);
   assert.equal(r.done.ok, true, JSON.stringify(r.done).slice(0, 300));
-  assert.equal(r.done.document.profile.format.format, "zip");
+  assert.equal(record(record(documentOf(r.done).profile).format).format, "zip");
   assert.deepEqual(j.rows().map((x) => [x.kind, x.sha]).sort(), [["reading", sha(z)], ["unpack", sha(z)]]);
   const v = setup(); registrar(v);
   const csv = te.encode("a,b\n" + Array.from({ length: 300 }, (_, i) => `${i},row ${i}\n`).join(""));
@@ -580,8 +591,9 @@ test("R113 and R110 (an archive): a ZIP sent in parts registers an `unpack` row 
   assert.equal(t.done.ok, true);
   const twin = setup(); registrar(twin);
   const o = await twin.c.uploadCapture({ bytes: csv, statement: STATEMENT, by: "m1", at: AT, type: "text/csv", name: "rows.csv" });
-  assert.deepEqual([t.done.document.profile.declared_by, t.done.document.profile.source_content_type], [o.document.profile.declared_by, o.document.profile.source_content_type]);
-  assert.equal(t.done.document.name_stated.text, "rows.csv");
+  const parted = record(documentOf(t.done).profile), oneRequest = record(documentOf(o).profile);
+  assert.deepEqual([parted.declared_by, parted.source_content_type], [oneRequest.declared_by, oneRequest.source_content_type]);
+  assert.equal(documentOf(t.done).name_stated?.text, "rows.csv");
 });
 
 test("R113 (the same file again): bytes the evidence store already holds are begun as held with no part to send, and the completion files them as a second sighting; a different member's second upload leaves one job row", async () => {
@@ -596,9 +608,9 @@ test("R113 (the same file again): bytes the evidence store already holds are beg
   const b = await begin(w.c, file, { by: "m2" });
   assert.deepEqual([b.ok, b.held, b.parts], [true, true, 0]);
   const again = await w.c.completePartedUpload({ upload: b.upload, parts: [], by: "m2", at: AT });
-  assert.deepEqual([again.ok, again.existed, again.capture.sha256, w.b.mp.created.length], [true, true, sha(file), before]);
+  assert.deepEqual([again.ok, filed(again).existed, filed(again).capture.sha256, w.b.mp.created.length], [true, true, sha(file), before]);
   assert.deepEqual(j.rows().map((r) => [r.kind, r.sha]), [["reading", sha(file)]], "one row");
-  assert.deepEqual(w.c.provenance.receipts.map((r) => r.captureSha), [sha(file), sha(file)], "both receipts under the whole");
+  assert.deepEqual(w.c.provenance.receipts.map((/** @type {Fields} */ r) => r.captureSha), [sha(file), sha(file)], "both receipts under the whole");
   /* control: an object of the same digest and another size is not "held": a fresh multipart upload is begun */
   const v = setup();
   v.b.held.set(keyOf(sha(file)), new Uint8Array(3));
@@ -630,7 +642,7 @@ test("R113 (L: R2's own rules at the real part size): a 105 MiB file, past the r
   const done = await w.c.completePartedUpload({ upload: b.upload, parts: ps.map((p) => sha(p)), by: "m1", at: AT });
   assert.equal(done.ok, true, JSON.stringify(done).slice(0, 300));
   assert.deepEqual([done.capture.sha256, done.capture.bytes], [sum, total]);
-  assert.equal(sha(w.b.held.get(keyOf(sum))), sum);
+  assert.equal(sha(heldAt(w.b, keyOf(sum))), sum);
   assert.deepEqual([w.b.held.size, w.b.mp.created.length, w.b.mp.completed.length], [1, 1, 1]);
 });
 

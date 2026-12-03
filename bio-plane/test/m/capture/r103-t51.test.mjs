@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { fresh, bucket, sha } from "./fixture.mjs";
 import { MULTIPART_KEEP_MAX } from "../../../src/acquisition/index.mjs";
 import { evidencePartsRefusal } from "../record-core/fixtures.mjs";
-/** @import { Capture } from "../../../src/capture/index.mjs" */
+/** @import { Capture, UploadAnswer } from "../../../src/capture/index.mjs" */
 /** @import { RecordCore, MultipartUpload } from "../../../src/record-core/index.mjs" */
 
 const MiB = 1024 * 1024;
@@ -42,6 +42,17 @@ const storeOf = (core) => {
 };
 /** @param {Uint8Array} big @returns {string} */
 const wholeKey = (big) => `bio/captures/${sha(big)}`;
+/* the bytes the bucket holds under a key the test expects held (hashing a missing object would throw) */
+/** @param {{held: Map<string, Uint8Array>}} b @param {string} key @returns {Uint8Array} */
+const heldAt = (b, key) => { const v = b.held.get(key); if (!v) assert.fail(`held at ${key}`); return v; };
+/* the parts of an upload the test expects filed in parts (reading through missing ones would throw) */
+/** @param {UploadAnswer} a */
+const partsOf = (a) => {
+  if (a.ok !== true) assert.fail(`the upload is filed, not ${JSON.stringify(a)}`);
+  const p = a.document?.parts;
+  if (!p) assert.fail("the document names its parts");
+  return p;
+};
 /** @param {Capture} c @param {Uint8Array} bytes @param {{boundMs?: number, by?: string}} [extra] */
 const up = (c, bytes, extra = {}) => c.uploadCapture({ bytes, statement: STATEMENT, by: "m1", at: AT, ...extra });
 /* the plane's hand-off, recording what it is given (plane/pending.mjs keepLater) */
@@ -62,10 +73,10 @@ test("R103 (F2): with no ledger a 40 MiB upload in five parts is made whole unde
   assert.ok(big.length > MULTIPART_KEEP_MAX);
   const r = await up(c, big);
   assert.equal(r.ok, true);
-  assert.equal(r.document.parts.length, 5);
+  assert.equal(partsOf(r).length, 5);
   assert.equal(r.capture.sha256, sha(big));
   assert.ok(await storeOf(core).head(sha(big)), "the whole is held under its own digest");
-  assert.equal(sha(b.held.get(wholeKey(big))), sha(big), "and it is the bytes uploaded");
+  assert.equal(sha(heldAt(b, wholeKey(big))), sha(big), "and it is the bytes uploaded");
   assert.equal(r.keep_pending, undefined, "kept inside the bound: nothing owed");
   assert.deepEqual(given, [], "the plane is asked for nothing");
   assert.deepEqual(b.calls.filter((x) => x[0] === "put" && x[1] === wholeKey(big)), [], "this module did not assemble the whole in memory");
@@ -88,7 +99,7 @@ test("R103 (F2; G79): with the plane's ledger the keep of a file past MULTIPART_
   assert.equal(r.keep_pending, true);
   assert.deepEqual(asked, [], "the upload did not start the keep itself");
   assert.equal(given.length, 1);
-  assert.deepEqual(given[0], { sha: sha(big), parts: r.document.parts.map((p) => p.sha256) });
+  assert.deepEqual(given[0], { sha: sha(big), parts: partsOf(r).map((p) => p.sha256) });
   assert.equal(b.held.has(wholeKey(big)), false, "no whole yet");
   /* the plane's alarm: its entry put by the real putFromParts (plane/pending.mjs keep) */
   release();
@@ -96,7 +107,7 @@ test("R103 (F2; G79): with the plane's ledger the keep of a file past MULTIPART_
   if (!entry) assert.fail("the plane was handed the keep (asserted above)");
   const later = await real.putFromParts(entry.sha, entry.parts);
   assert.equal(later.ok, true);
-  assert.equal(sha(b.held.get(wholeKey(big))), sha(big), "the whole is held after the one alarm");
+  assert.equal(sha(heldAt(b, wholeKey(big))), sha(big), "the whole is held after the one alarm");
 });
 
 test("R103 (F2): with no ledger a keep that does not end inside the bound is answered kept in its parts, nothing claimed owed", async () => {
@@ -164,7 +175,7 @@ test("R103 controls: an upload within MULTIPART_KEEP_MAX is put whole by this mo
   const mid = varied(20 * MiB, 8);
   const r = await up(c, mid);
   assert.equal(r.ok, true);
-  assert.equal(sha(b.held.get(wholeKey(mid))), sha(mid));
+  assert.equal(sha(heldAt(b, wholeKey(mid))), sha(mid));
   const one = await up(c, varied(3 * MiB, 9), { by: "m2" });
   assert.equal(one.ok, true);
   assert.equal(asked, 0);
