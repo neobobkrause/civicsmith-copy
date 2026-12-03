@@ -49,12 +49,13 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * @property {RegExp} re
  */
 
+/** @import { ReaderView } from "../docprofile/doctypes/index.mjs" */
 /** @type {readonly Role[]} */
 export const ROLES = Object.freeze(["name", "title", "unit", "start", "end", "as_of", "employee_id", "contact"]);
 
 /** The roles of a header's columns. `header` is the list of the table's header cells as captured. */
 /** @param {unknown} header the table's header cells as captured, a list
- *  @param {unknown} [view] the reader view whose `roster_headers` name the roles
+ *  @param {ReaderView | null} [view] the reader view whose `roster_headers` name the roles
  *  @returns {RosterColumns} */
 export function rosterColumns(header, view) {
   if (!Array.isArray(header))
@@ -64,9 +65,9 @@ export function rosterColumns(header, view) {
   const entries = [];
   let skipped = 0;
   for (const e of vocabulary(ctx, "roster_headers")) {
-    /** @type {RegExp | null} */
-    const re = ROLES.includes(e.role) ? vocabRegex(e.pattern) : null;
-    if (re) entries.push({ role: e.role, re }); else skipped++;
+    const role = ROLES.find((r) => r === e.role);
+    const re = role !== undefined ? vocabRegex(e.pattern) : null;
+    if (re && role !== undefined) entries.push({ role, re }); else skipped++;
   }
   /** @type {readonly unknown[]} */
   const cells = header;

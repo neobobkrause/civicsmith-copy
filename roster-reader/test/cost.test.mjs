@@ -19,7 +19,7 @@ import crypto from "node:crypto";
 import { staffRoster, orgChart } from "../index.mjs";
 import { allDocs, ctxOf, FIRST } from "./fixtures.mjs";
 import { budgetVolumeText, budgetDocumentText, prefacedRoster } from "./shape-texts.mjs";
-/** @import { ReaderCtx } from "../lines.mjs" */
+/** @import { DoctypeContext } from "../../docprofile/doctypes/index.mjs" */
 
 /**
  * One detector's pinned verdict on one case: what `detect` answered, and the hash of what `parse` read where it matched.
@@ -94,7 +94,7 @@ test("R1 R3 staff_roster and org_chart detect a budget volume's 24 MiB text with
 });
 
 test("R1 R3 the detectors' verdicts are those they gave before the cost work: every fixture document, a budget document's text, a budget volume's text, and a roster and a chart behind a preface of 30, 400 and 6,000 lines", () => {
-  const cases = new Map(/** @type {Array<[string, ReaderCtx]>} */ ([]));
+  const cases = new Map(/** @type {Array<[string, DoctypeContext]>} */ ([]));
   for (const [k, d] of Object.entries(allDocs())) cases.set(`doc ${k}`, ctxOf(d, FIRST));
   cases.set("budget document", { text: budgetDocumentText(), view: FIRST, locate: () => null });
   cases.set("budget volume 1 MiB", { text: budgetVolumeText(1048576), view: FIRST, locate: () => null });

@@ -40,7 +40,8 @@ import { CONFIDENCE, CONTRACT, entity, diffEntities, alsoSatisfies,
 import { hasNameSpan, isName, leadingName, withoutContacts, titlePatterns, titleSpans, removeSpans,
          rosterWordPatterns, selfNamingLines, selfNamingLine, namedAs, eachLine, statedDate, datesIn, isUnitLine, UNIT_WORDS, EMAIL } from "./lines.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
-/** @import { ReaderCtx, Line, SelfLine, Bare, StatedDate, PlaceSource } from "./lines.mjs" */
+/** @import { Line, SelfLine, Bare, StatedDate } from "./lines.mjs" */
+/** @import { DoctypeContext, ReadingSource, Entity } from "../docprofile/doctypes/index.mjs" */
 /** @import { CatalogueEvent, Confidence } from "../site-profiles/index.mjs" */
 
 /**
@@ -106,7 +107,7 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  */
 /**
  * A row of a roster's reading (R2): as the line states it, placed where the locator says.
- * @typedef {LineRow & {source: PlaceSource | null}} RosterRow
+ * @typedef {LineRow & {source: ReadingSource | null}} RosterRow
  */
 /**
  * The document's own stated date, placed (R2).
@@ -114,13 +115,13 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * @property {string} text
  * @property {string | null} date
  * @property {string | null} precision
- * @property {PlaceSource | null} source
+ * @property {ReadingSource | null} source
  */
 /**
  * The organisation as the document's title names it, placed (R2).
  * @typedef {Object} Organisation
  * @property {string} text
- * @property {PlaceSource | null} source
+ * @property {ReadingSource | null} source
  */
 /**
  * The counts of a roster's reading.
@@ -142,21 +143,6 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * @property {string | null} at
  */
 /**
- * The facts of a roster's row or a chart's box, as `assess` compares them (R5).
- * @typedef {Object} RowFacts
- * @property {string | null} [title]
- * @property {string | null} [unit]
- * @property {string | null} [holders]
- */
-/**
- * A row or box as docprofile's `entity` makes it (R5).
- * @typedef {Object} RowEntity
- * @property {string} key
- * @property {string} kind
- * @property {string | undefined} label
- * @property {RowFacts} facts
- */
-/**
  * Two readings' rows or boxes compared (R5): the rows verified unchanged.
  * @typedef {Object} RowsConfirmed
  * @property {number} rows
@@ -172,8 +158,8 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * @property {string} why
  */
 /**
- * A reading `assess` reads the rows of: anything with `rows` (R5).
- * @typedef {{rows?: readonly LineRow[]} | null | undefined} RowsOf
+ * A reading `assess` reads the rows of: anything with `rows` (R5), docprofile's reading of a type among them.
+ * @typedef {{rows?: readonly LineRow[], entities?: unknown, facts?: unknown} | null | undefined} RowsOf
  */
 
 /* The fewest lines that carry a name with more beside it for the rows to be the body. MEASURED with the
@@ -264,7 +250,7 @@ export function readLine(lineText, titles, bare = withoutContacts(lineText)) {
 /** The rows of a text, each with the offset of its line, and the counts the floor reads. With `keep` false
  *  (`detect`), no line and no row is held: the counts and the document's self-naming lines are all it keeps, so
  *  the reading of a 20 MB text holds one line at a time (R1). */
-/** @param {string} raw @param {ReaderCtx | undefined} ctx @param {boolean} [keep] @returns {RowsRead} */
+/** @param {string} raw @param {DoctypeContext | undefined} ctx @param {boolean} [keep] @returns {RowsRead} */
 function readRows(raw, ctx, keep = true) {
   const titles = titlePatterns(ctx);
   const selfPatterns = keep ? [] : rosterWordPatterns(ctx);
@@ -307,7 +293,7 @@ const no = (why) => ({ match: false, confidence: CONFIDENCE.NONE, why });
 /** The organisation as the title names it: the heading just before the self-naming line; else the
  *  self-naming line itself, its roster words removed, when what remains names a unit; else the first line
  *  when it is a heading. A heading has no digit and no colon, is not a lone name and prints no staff title. */
-/** @param {readonly Line[]} lines @param {readonly SelfLine[]} selfLines @param {ReaderCtx | undefined} ctx @returns {OrganisationAt | null} */
+/** @param {readonly Line[]} lines @param {readonly SelfLine[]} selfLines @param {DoctypeContext | undefined} ctx @returns {OrganisationAt | null} */
 export function organisationOf(lines, selfLines, ctx) {
   const titles = titlePatterns(ctx);
   const selfAt = new Set(selfLines.map((x) => x.offset));
@@ -349,8 +335,8 @@ export function asOfOf(lines, selfLines) {
  * @property {string} label
  * @property {number} version
  * @property {string} contract
- * @property {(ctx: ReaderCtx) => RosterDetection} detect
- * @property {(ctx: ReaderCtx) => StaffRosterReading} parse
+ * @property {(ctx: DoctypeContext) => RosterDetection} detect
+ * @property {(ctx: DoctypeContext) => StaffRosterReading} parse
  * @property {(a: RowsOf, b: RowsOf) => RowsAssessment} assess
  */
 /** @type {StaffRosterType} */
@@ -361,7 +347,7 @@ export default {
   /* A roster is a LIST: which rows are present and whether each still says what it said. */
   contract: CONTRACT.MEMBERSHIP,
 
-  /** @param {ReaderCtx} ctx @returns {RosterDetection} */
+  /** @param {DoctypeContext} ctx @returns {RosterDetection} */
   detect(ctx) {
     const raw = String((ctx && ctx.text) || "");
     const { count, self: selfLines, paired, named, contactLines, boxes } = readRows(raw, ctx, false);
@@ -401,10 +387,10 @@ export default {
   },
 
   /** The rows as the lines state them (R2), each placed where `ctx.locate` says (`doctypes` R7).
-   *  @param {ReaderCtx} ctx @returns {StaffRosterReading} */
+   *  @param {DoctypeContext} ctx @returns {StaffRosterReading} */
   parse(ctx) {
     const raw = String((ctx && ctx.text) || "");
-    /** @type {(offset: number) => PlaceSource | null} */
+    /** @type {(offset: number) => ReadingSource | null} */
     const locate = ctx && typeof ctx.locate === "function" ? ctx.locate : () => null;
     const { lines, rows } = readRows(raw, ctx);
     const self = selfNamingLines(lines, rosterWordPatterns(ctx));
@@ -435,7 +421,7 @@ export default {
 
 /** A reading's rows as entities keyed by name (R5): one per name, its titles and units the facts. A
  *  row kept whole is keyed by its line. */
-/** @param {RowsOf} parsed @returns {RowEntity[]} */
+/** @param {RowsOf} parsed @returns {Entity[]} */
 export function rowEntities(parsed) {
   const by = new Map(/** @type {Array<[string, {key: string, label: string | undefined, titles: Set<string>, units: Set<string>}]>} */ ([]));
   for (const r of (parsed && parsed.rows) || []) {
@@ -446,17 +432,16 @@ export function rowEntities(parsed) {
     by.set(key, e);
   }
   return [...by.values()].map((e) =>
-    entity(e.key, "row", e.label, { title: [...e.titles].sort().join(" | ") || null, unit: [...e.units].sort().join(" | ") || null }));
+    entity(e.key, "row", e.label ?? "", { title: [...e.titles].sort().join(" | ") || null, unit: [...e.units].sort().join(" | ") || null }));
 }
 
 /** Two readings' rows compared (R5): gone `delisted`, added `item_added`, a title or unit moved
  *  `item_changed`, each from the catalogue. Nothing read on either side is a failed reader. */
-/** @param {readonly RowEntity[]} before @param {readonly RowEntity[]} after @param {string} what @returns {RowsAssessment} */
+/** @param {Entity[]} before @param {Entity[]} after @param {string} what @returns {RowsAssessment} */
 export function assessRows(before, after, what) {
   if (!before.length || !after.length)
     return { meaningful: null, significance: null, events: [], confirmed: null,
              why: localize("roster-reader.staff-roster.no_row_could_be_read", "no row could be read from this {what} {v1}, so nothing is claimed about who left or joined", { what: String(what), v1: String(!before.length && !after.length ? "either time" : !before.length ? "the first time" : "this time") }) };
-  /** @type {Readonly<{gone: readonly RowEntity[], appeared: readonly RowEntity[], altered: readonly Readonly<{entity: RowEntity, was: RowEntity, moved: readonly Readonly<{fact: string}>[]}>[]}>} */
   const d = diffEntities(before, after);
   /** @type {CatalogueEvent[]} */
   const events = [];

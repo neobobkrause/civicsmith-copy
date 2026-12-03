@@ -4,13 +4,13 @@
 import { staffRoster, orgChart } from "../index.mjs";
 import { FIRST } from "./fixtures.mjs";
 import { budgetVolumeText } from "./shape-texts.mjs";
-/** @import { ReaderCtx } from "../lines.mjs" */
+/** @import { DoctypeContext } from "../../docprofile/doctypes/index.mjs" */
 
 const text = budgetVolumeText(Number(process.argv[2]));
-/** @type {ReaderCtx} */
+/** @type {DoctypeContext} */
 const small = { text: budgetVolumeText(65536), view: FIRST, locate: () => null };
 for (const t of [staffRoster, orgChart]) t.detect(small);
-/** @type {ReaderCtx} */
+/** @type {DoctypeContext} */
 const ctx = { text, view: FIRST, locate: () => null };
 /** @type {{staff_roster?: {match: boolean, ms: number}, org_chart?: {match: boolean, ms: number}}} */
 const out = {};

@@ -13,7 +13,7 @@
 import { readerView } from "../docprofile/registry.mjs";
 import { nameSpans, withoutContacts, titlePatterns, titleSpans, removeSpans } from "./lines.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
-/** @import { ReaderCtx } from "./lines.mjs" */
+/** @import { DoctypeContext, ReaderView } from "../docprofile/doctypes/index.mjs" */
 
 /**
  * One contact entity of a `staff_directory` reading, as far as `directoryPersonRefs` reads it (R7): its kind, its key
@@ -37,10 +37,10 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
 export const NAME_GRADE = "C";
 
 /** @param {unknown} entities a `staff_directory` reading's contact entities, a list
- *  @param {unknown} [view] the reader view whose `staff_titles` are removed from a line
+ *  @param {ReaderView | null} [view] the reader view whose `staff_titles` are removed from a line
  *  @returns {PersonRef[]} */
 export function directoryPersonRefs(entities, view) {
-  /** @type {ReaderCtx} */
+  /** @type {DoctypeContext} */
   const ctx = { view: view && typeof view === "object" ? view : readerView({}) };
   const titles = titlePatterns(ctx);
   /** @type {PersonRef[]} */

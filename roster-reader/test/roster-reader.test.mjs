@@ -10,7 +10,7 @@ import { ROSTER_DOCS, FW20, FW18, FIRST, HARBOR, EMPTY, ctxOf, allDocs, freeze }
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { RosterType } from "../index.mjs" */
 /** @import { CapturedDoc } from "./fixtures.mjs" */
-/** @import { ReaderCtx, PlaceSource } from "../lines.mjs" */
+/** @import { DoctypeContext, ReadingSource, Entity } from "../../docprofile/doctypes/index.mjs" */
 /** @import { LineRow } from "../staff-roster.mjs" */
 /** @import { Registry } from "../../site-profiles/index.mjs" */
 /**
@@ -19,7 +19,7 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
  * @property {string} key
  * @property {boolean} fallback
  * @property {string} contract
- * @property {(ctx: ReaderCtx) => {match: false}} detect
+ * @property {(ctx: DoctypeContext) => {match: false}} detect
  */
 
 const D = ROSTER_DOCS.documents;
@@ -37,9 +37,9 @@ const text = (d) => {
   if (!d) throw new TypeError("text: no captured document");
   return typeof d.text === "string" ? d.text : d.text.document;
 };
-/** @param {string} s @param {object} [view] @returns {ReaderCtx} */
-const synth = (s, view = FIRST) => ({ text: s, view, locate: (o) => ({ kind: "doc-para", ref: `o${o}`, offset: o }) });
-/** The kind of place a locator answered. @param {PlaceSource | null | undefined} s @returns {unknown} */
+/** @param {string} s @param {object} [view] @returns {DoctypeContext} */
+const synth = (s, view = FIRST) => ({ text: s, view, locate: (o) => ({ kind: "doc-para", para: Number(o), ref: `o${o}`, run: null }) });
+/** The kind of place a locator answered. @param {ReadingSource | null | undefined} s @returns {unknown} */
 const kindOf = (s) => (s && "kind" in s ? s.kind : undefined);
 /** An event's key, a member the catalogue's event carries beside its type. @param {object} e @returns {unknown} */
 const keyOf = (e) => ("key" in e ? e.key : undefined);
@@ -48,9 +48,9 @@ const movedOf = (e) => ("moved" in e && Array.isArray(e.moved) ? e.moved : []);
 const CONTACT = /@|\b\d{3}[-.]\d{4}\b|\b\d{1,6}\s+\w+\s+(?:Street|St|Avenue|Ave|Blvd)\b/;
 
 /* A registry as the plane wires docprofile's: content types, then these, then a fallback. */
-/** @returns {Registry<ReaderCtx, RosterType | GenericMember>} */
+/** @returns {Registry<DoctypeContext, RosterType | GenericMember>} */
 function registry() {
-  /** @type {Registry<ReaderCtx, RosterType | GenericMember>} */
+  /** @type {Registry<DoctypeContext, RosterType | GenericMember>} */
   const r = makeRegistry();
   registerRosterTypes(r.register);
   r.register({ key: "generic", fallback: true, contract: CONTRACT.SUBSTANCE, detect: () => ({ match: false }) });
@@ -190,7 +190,7 @@ test("R3 org_chart parse: units and posts as read, a name beside a post only on 
   /* Every measured chart: no pair is read, because none states one in words. */
   for (const k of CHARTS) assert.deepEqual(orgChart.parse(ctxOf(D[k], FIRST)).reports_to, [], k);
   const s = orgChart.parse(synth("Director Jane Doe\nRecords Manager reports to the Deputy Director\nManager\nJohn Roe\nRecords Division"));
-  assert.deepEqual(s.posts.find((x) => x.name), { label: "Director", name: "Jane Doe", source: { kind: "doc-para", ref: "o0", offset: 0 } });
+  assert.deepEqual(s.posts.find((x) => x.name), { label: "Director", name: "Jane Doe", source: { kind: "doc-para", para: 0, ref: "o0", run: null } });
   assert.deepEqual(s.reports_to.map((x) => [x.from, x.to]), [["Records Manager", "Deputy Director"]]);
   /* A post and a name on adjacent lines are not paired: the layout is not the text. */
   assert.ok(!s.posts.some((x) => x.name === "John Roe"));
@@ -283,9 +283,9 @@ test("R6 rosterColumns names each column's role from the view's header words, co
 
 /* The staff directory's contact entries, in its own shape (one per address, keyed by it, its line the
    address's own line), built from its real fixtures so this test needs no other module's reader. */
-/** @param {string} t @returns {{key: string, kind: string, label: string, facts: {address: string, line: string, phone: null}}[]} */
+/** @param {string} t @returns {Entity[]} */
 function contactEntities(t) {
-  /** @type {{key: string, kind: string, label: string, facts: {address: string, line: string, phone: null}}[]} */
+  /** @type {Entity[]} */
   const out = [];
   const seen = new Set(/** @type {string[]} */ ([]));
   for (const m of t.matchAll(/\b[A-Za-z0-9][A-Za-z0-9._%+-]*@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})\b/g)) {

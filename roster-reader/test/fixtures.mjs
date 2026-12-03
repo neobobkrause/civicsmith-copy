@@ -18,7 +18,7 @@
  *   - EMPTY: a view with no vocabulary, which is a view (docprofile's reader view). */
 import fs from "node:fs";
 import { flattenText, makeLocator } from "../../docprofile/registry.mjs";
-/** @import { ReaderCtx, PlaceSource } from "../lines.mjs" */
+/** @import { DoctypeContext, Locate } from "../../docprofile/doctypes/index.mjs" */
 
 /**
  * A real document captured for these tests (R9): where it was fetched, its hash, what it is, and its text as the plane
@@ -114,13 +114,12 @@ export const EMPTY = Object.freeze({ vocabulary: {} });
 
 /** A reader's context for one captured document: its I2 text flattened as docprofile's `readText` does,
  *  with the locator built from its own segment map.
- *  @param {CapturedDoc | undefined} doc @param {object} view @returns {ReaderCtx & {text: string, locate: (offset: number) => PlaceSource | null}} */
+ *  @param {CapturedDoc | undefined} doc @param {object} view @returns {DoctypeContext & {text: string, locate: Locate}} */
 export function ctxOf(doc, view) {
   if (!doc) throw new TypeError("ctxOf: no captured document");
   const f = flattenText(doc.text);
   /** @type {string} */
   const text = f.text;
-  /** @type {(offset: number) => PlaceSource | null} */
   const locate = makeLocator(f.segments);
   return { text, view, locate };
 }

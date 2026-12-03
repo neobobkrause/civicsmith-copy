@@ -27,7 +27,7 @@ import orgChart from "./org-chart.mjs";
 import { rosterColumns } from "./columns.mjs";
 import { withoutContacts } from "./lines.mjs";
 import { word, localize } from "../bio-plane/src/setup-words/index.mjs";
-/** @import { PlaceSource } from "./lines.mjs" */
+/** @import { ReadingSource, ReaderView } from "../docprofile/doctypes/index.mjs" */
 /** @import { StaffRosterReading } from "./staff-roster.mjs" */
 /** @import { OrgChartReading } from "./org-chart.mjs" */
 /** @import { Role } from "./columns.mjs" */
@@ -60,7 +60,7 @@ import { word, localize } from "../bio-plane/src/setup-words/index.mjs";
  * @property {unknown} [reason]
  * @property {unknown} [items]
  * @property {unknown} [rosters]
- * @property {unknown} [view]
+ * @property {ReaderView | null} [view]
  */
 /**
  * One held item, as this module reads it (R12's own format): a table carries `header` and `rows` (each a list of cells
@@ -73,7 +73,7 @@ import { word, localize } from "../bio-plane/src/setup-words/index.mjs";
  * @property {unknown} [type]
  * @property {string | null} [at]
  * @property {unknown} [as_of]
- * @property {unknown} [view]
+ * @property {ReaderView | null} [view]
  */
 /**
  * Where a table's row stands: the held table's source and the row's place in it.
@@ -94,7 +94,7 @@ import { word, localize } from "../bio-plane/src/setup-words/index.mjs";
  * @property {string} [as_of]
  * @property {string} [line]
  * @property {string} [why]
- * @property {PlaceSource | TableRowSource | null} [source]
+ * @property {ReadingSource | TableRowSource | null} [source]
  */
 /**
  * A table's column as the answer names it.
@@ -216,10 +216,10 @@ export function rosterSource(reads) {
 
 /** @param {unknown} item @returns {{} | null} */
 const sourceOf = (item) => (item && typeof item === "object" && "source" in item ? item.source ?? null : null);
-/** @param {HeldItemShape} item @param {object | null} fallback @returns {object} */
+/** @param {HeldItemShape} item @param {ReaderView | null} fallback @returns {ReaderView} */
 const viewOf = (item, fallback) => readerView({ view: item.view && typeof item.view === "object" ? item.view : fallback });
 
-/** @param {unknown} value @param {object | null} fallbackView @returns {ItemRead} */
+/** @param {unknown} value @param {ReaderView | null} fallbackView @returns {ItemRead} */
 function readItem(value, fallbackView) {
   if (!value || typeof value !== "object") return { unread: { source: null, why: localize("roster-reader.source.the_item_is_not_a", "the item is not a held roster: it is not an object") } };
   const item = /** @type {HeldItemShape} */ (value);
@@ -229,7 +229,7 @@ function readItem(value, fallbackView) {
 
 /* A document, by R2 (or R3 for a chart): its rows as its lines state them, placed where its own text's segment
    map says, and its own stated date. */
-/** @param {HeldItemShape} item @param {object} view @returns {ItemRead} */
+/** @param {HeldItemShape} item @param {ReaderView} view @returns {ItemRead} */
 function readDocument(item, view) {
   const source = sourceOf(item);
   const supplied = item.text;
@@ -259,7 +259,7 @@ function readDocument(item, view) {
 
 /* A table, by R6: its columns' roles from its header, each row read through them in place; a column with no role
    or a contact column is never read. */
-/** @param {HeldItemShape} item @param {object} view @returns {ItemRead} */
+/** @param {HeldItemShape} item @param {ReaderView} view @returns {ItemRead} */
 function readTable(item, view) {
   const source = sourceOf(item);
   if (!Array.isArray(item.header)) return { unread: { source, why: localize("roster-reader.source.the_held_table_carries_no", "the held table carries no header, so its columns' roles cannot be named") } };

@@ -30,8 +30,9 @@ import { isName, leadingName, withoutContacts, titlePatterns, titleSpans, remove
          namedAs, eachLine, selfNamingLine, isUnitLine, UNIT_WORDS, wordCount } from "./lines.mjs";
 import { asOfOf, organisationOf, assessRows } from "./staff-roster.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
-/** @import { ReaderCtx, Line, SelfLine, PlaceSource } from "./lines.mjs" */
-/** @import { RosterDetection, AsOf, Organisation, RowEntity, RowsAssessment } from "./staff-roster.mjs" */
+/** @import { Line, SelfLine } from "./lines.mjs" */
+/** @import { DoctypeContext, ReadingSource, Entity } from "../docprofile/doctypes/index.mjs" */
+/** @import { RosterDetection, AsOf, Organisation, RowsAssessment } from "./staff-roster.mjs" */
 
 /**
  * A unit's box as read: its label and the offset where it stands.
@@ -72,21 +73,21 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * A unit as `org_chart`'s `parse` reads it (R3).
  * @typedef {Object} ChartUnit
  * @property {string} label
- * @property {PlaceSource | null} source
+ * @property {ReadingSource | null} source
  */
 /**
  * A post as `org_chart`'s `parse` reads it (R3), with the name beside it where the text places one on its line.
  * @typedef {Object} ChartPost
  * @property {string} label
  * @property {string} [name]
- * @property {PlaceSource | null} source
+ * @property {ReadingSource | null} source
  */
 /**
  * A reporting relation the text states in words (R3).
  * @typedef {Object} ChartPair
  * @property {string} from
  * @property {string} to
- * @property {PlaceSource | null} source
+ * @property {ReadingSource | null} source
  */
 /**
  * The counts of a chart's reading.
@@ -113,7 +114,7 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  */
 /**
  * A reading `assess` reads the boxes of: anything with `units` and `posts` (R5).
- * @typedef {{units?: readonly {label: string}[], posts?: readonly {label: string, name?: string}[]} | null | undefined} BoxesOf
+ * @typedef {{units?: readonly {label: string}[], posts?: readonly {label: string, name?: string}[], entities?: unknown, facts?: unknown} | null | undefined} BoxesOf
  */
 
 /* MEASURED with the first profile's proposed words: the charts carry 23 to 756 box lines (units, posts and
@@ -132,7 +133,7 @@ const REPORTS = /^(.+?)\s+(?:reports|report|reporting)\s+(?:directly\s+)?to\s+(?
 /* `keep` false (`detect`) holds no line, unit or post: the counts, the numbers of the lines that label a box, a
    histogram of the lines' word counts and the self-naming lines are all it keeps, so the reading of a 20 MB
    text holds one line at a time (R3). */
-/** @param {string} raw @param {ReaderCtx | undefined} ctx @param {boolean} [keep] @returns {BoxesRead} */
+/** @param {string} raw @param {DoctypeContext | undefined} ctx @param {boolean} [keep] @returns {BoxesRead} */
 function readBoxes(raw, ctx, keep = true) {
   const titles = titlePatterns(ctx);
   const selfPatterns = keep ? [] : rosterWordPatterns(ctx);
@@ -208,8 +209,8 @@ const no = (why) => ({ match: false, confidence: CONFIDENCE.NONE, why });
  * @property {string} label
  * @property {number} version
  * @property {string} contract
- * @property {(ctx: ReaderCtx) => RosterDetection} detect
- * @property {(ctx: ReaderCtx) => OrgChartReading} parse
+ * @property {(ctx: DoctypeContext) => RosterDetection} detect
+ * @property {(ctx: DoctypeContext) => OrgChartReading} parse
  * @property {(a: BoxesOf, b: BoxesOf) => RowsAssessment} assess
  */
 /** @type {OrgChartType} */
@@ -220,7 +221,7 @@ export default {
   /* A chart is watched as a list of its boxes: which units and posts are present, and who is named. */
   contract: CONTRACT.MEMBERSHIP,
 
-  /** @param {ReaderCtx} ctx @returns {RosterDetection} */
+  /** @param {DoctypeContext} ctx @returns {RosterDetection} */
   detect(ctx) {
     const raw = String((ctx && ctx.text) || "");
     const { count, unitLines: unitSet, postLines: postSet, named, wordHist, self: selfLines } = readBoxes(raw, ctx, false);
@@ -252,10 +253,10 @@ export default {
              why: localize("roster-reader.org-chart.no_short_line_names_it_a", "no short line names it a chart with the view's words, so it is read as a chart on its boxes alone") };
   },
 
-  /** @param {ReaderCtx} ctx @returns {OrgChartReading} */
+  /** @param {DoctypeContext} ctx @returns {OrgChartReading} */
   parse(ctx) {
     const raw = String((ctx && ctx.text) || "");
-    /** @type {(offset: number) => PlaceSource | null} */
+    /** @type {(offset: number) => ReadingSource | null} */
     const locate = ctx && typeof ctx.locate === "function" ? ctx.locate : () => null;
     const { lines, units, posts, pairs } = readBoxes(raw, ctx);
     const self = selfNamingLines(lines, rosterWordPatterns(ctx));
@@ -286,7 +287,7 @@ export default {
   },
 };
 
-/** @param {BoxesOf} parsed @returns {RowEntity[]} */
+/** @param {BoxesOf} parsed @returns {Entity[]} */
 function boxEntities(parsed) {
   const by = new Map(/** @type {Array<[string, {label: string, names: Set<string>}]>} */ ([]));
   for (const u of (parsed && parsed.units) || []) if (!by.has(`unit:${u.label}`)) by.set(`unit:${u.label}`, { label: u.label, names: new Set() });

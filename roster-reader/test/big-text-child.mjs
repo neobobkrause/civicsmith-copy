@@ -3,7 +3,7 @@
  * An out-of-memory abort is the failure; the answers are printed as JSON. */
 import { staffRoster, orgChart } from "../index.mjs";
 import { FIRST } from "./fixtures.mjs";
-/** @import { ReaderCtx } from "../lines.mjs" */
+/** @import { DoctypeContext } from "../../docprofile/doctypes/index.mjs" */
 
 const BLOCKS = 4000, PER = 40;
 /** @type {string[]} */
@@ -16,7 +16,7 @@ for (let n = 0; n < PER; n++) {
 }
 const text = (block.join("\n") + "\n").repeat(BLOCKS);
 const LINES = BLOCKS * PER;
-/** @type {ReaderCtx} */
+/** @type {DoctypeContext} */
 const ctx = { text, view: FIRST, locate: () => null };
 /** @type {boolean[]} */
 const answers = [];

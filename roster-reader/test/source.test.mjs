@@ -7,7 +7,7 @@ import { rosterSource, LEVEL_READ, LEVEL_NOT_READ, staffRoster } from "../index.
 import { ROSTER_DOCS, FIRST, ctxOf, freeze } from "./fixtures.mjs";
 import { word, localize } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { RosterReads, TableRowSource } from "../source.mjs" */
-/** @import { PlaceSource } from "../lines.mjs" */
+/** @import { ReadingSource } from "../../docprofile/doctypes/index.mjs" */
 
 const D = ROSTER_DOCS.documents;
 const Q = { organisation: "ENT-7", at: "2025-03-01", viewer: "MBR-1" };
@@ -25,7 +25,7 @@ const docItem = (k) => {
   if (!d) throw new TypeError(`docItem: no captured document ${k}`);
   return { source: { sha256: d.sha256 }, text: d.text, view: FIRST };
 };
-/** The kind of place a row's source names, where it names one. @param {PlaceSource | TableRowSource | null | undefined} s @returns {unknown} */
+/** The kind of place a row's source names, where it names one. @param {ReadingSource | TableRowSource | null | undefined} s @returns {unknown} */
 const kindOf = (s) => (s && "kind" in s ? s.kind : undefined);
 
 test("R12 a held roster document is read by R2 and answered as {source, as_of, rows}, its own date stated, at the level read by roster-reader", () => {

@@ -18,19 +18,7 @@
 import { vocabPatterns, vocabulary, vocabRegex, IN_PROSE } from "../docprofile/registry.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
 
-/**
- * Where a reader's source of a place in the text is: what docprofile's locator answers for an offset, handed on unread.
- * @typedef {object} PlaceSource
- */
-/**
- * What a content type of this module is handed by docprofile (R1, R3) and what its line readers read of it: the text,
- * the combined view of the active jurisdiction profiles, the locator of a place in the text, and the date asked.
- * @typedef {Object} ReaderCtx
- * @property {string} [text]
- * @property {object} [view] the combined view, read through docprofile's reader view
- * @property {(offset: number) => PlaceSource | null} [locate]
- * @property {string | null} [at]
- */
+/** @import { DoctypeContext } from "../docprofile/doctypes/index.mjs" */
 /**
  * One non-empty line of a text, its white space closed up, and the offset in the text where it starts.
  * @typedef {Object} Line
@@ -279,7 +267,7 @@ const tidy = (s) => TIDY_NEEDED.test(s)
 /* ---- the view's staff titles ---- */
 
 /** The staff-title recognisers of the view, each bounded by non-letters and global. */
-/** @param {ReaderCtx | undefined} ctx @returns {RegExp[]} */
+/** @param {DoctypeContext | undefined} ctx @returns {RegExp[]} */
 export function titlePatterns(ctx) {
   return vocabPatterns(ctx, "staff_titles", IN_PROSE, "g");
 }
@@ -323,7 +311,7 @@ export function removeSpans(s, spans) {
 
 /** The self-naming recognisers of the view (`roster_words`), bounded and case as the profile wrote, each
  *  with the kind of document it names: `roster`, `chart`, or both when the entry names no kind. */
-/** @param {ReaderCtx | undefined} ctx @returns {RosterWordPattern[]} */
+/** @param {DoctypeContext | undefined} ctx @returns {RosterWordPattern[]} */
 export function rosterWordPatterns(ctx) {
   /** @type {RosterWordPattern[]} */
   const out = [];

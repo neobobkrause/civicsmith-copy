@@ -26,17 +26,21 @@ test("R1 R3 through docprofile's seam: both types register, and readText recogni
   const roster = readText(rc.text, { view: FIRST });
   assert.equal(roster.determined, true);
   assert.ok("doctype" in roster && "parsed" in roster);
+  const rp = roster.parsed;
+  assert.ok(rp && "rows" in rp && Array.isArray(rp.rows));
   assert.equal(roster.doctype.type.key, "staff_roster");
   assert.equal(roster.doctype.confidence, CONFIDENCE.CERTAIN);
-  assert.ok(roster.parsed.rows.some(/** @param {LineRow} r */ (r) => r.name === "Zac Unger" && r.title === "Chair" && r.unit === "Public Works"));
-  for (const r of roster.parsed.rows) assert.equal(r.source.kind, "pdf-page");
+  assert.ok(rp.rows.some(/** @param {LineRow} r */ (r) => r.name === "Zac Unger" && r.title === "Chair" && r.unit === "Public Works"));
+  for (const r of rp.rows) assert.equal(r.source.kind, "pdf-page");
 
   const co = D.chart_opd;
   assert.ok(co);
   const chart = readText(co.text, { view: FIRST });
   assert.ok("doctype" in chart && "parsed" in chart);
   assert.equal(chart.doctype.type.key, "org_chart");
-  assert.ok(chart.parsed.units.length > 0);
+  const cp = chart.parsed;
+  assert.ok(cp && "units" in cp && Array.isArray(cp.units));
+  assert.ok(cp.units.length > 0);
 
   /* The substance documents keep their own types: registering these takes nothing from them. */
   for (const [k, d] of Object.entries(FW18.documents)) {
