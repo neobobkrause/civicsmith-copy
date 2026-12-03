@@ -9,6 +9,7 @@ import { DOORBELL_ORIGIN, UPLOAD_ORIGIN } from "../../../src/provenance/index.mj
 import { word, localize } from "../../../src/setup-words/index.mjs";
 /** @import { ChainAnswer, RebuildAnswer } from '../../../src/provenance-routes/index.mjs' */
 /** @import { InlineFile, BlobFile } from '../../../src/record-core/index.mjs' */
+/** @import { Capture } from './fixture.mjs' */
 /**
  * A register document as these tests read it back: each document's chain, each hop's reconstruction.
  * @typedef {{documents: Array<{provenance_chain: Array<{who: string, reconstructed?: {from?: string[]}}>}>}} RegisterRead
@@ -70,6 +71,7 @@ test("R1: a fetched route gives one hop by this instance, a custodian one by the
 });
 
 test("R1: a co-archive is never a hop, and every derived hop is stamped reconstructed, naming its fields", () => {
+  /** @type {Capture} */
   const cap = { path: "snapshots/a.txt", text: "bytes of a" };
   const archive = "https://web.archive.org/web/20260719192109/https://example.org/snapshots/a.txt";
   const r = chainFromEvidence(provDoc(cap, { co_archive: archive }), { instanceName: "civic", at: "2026-09-27T00:00:00Z" });

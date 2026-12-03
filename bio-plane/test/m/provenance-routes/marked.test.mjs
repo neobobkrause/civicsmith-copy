@@ -13,7 +13,7 @@ import { word } from "../../../src/setup-words/index.mjs";
  * What these tests use of a world: this module's instance, a capture and a promotion.
  * @typedef {Object} RouteWorld
  * @property {ProvenanceRoutes} routes
- * @property {(name: string) => Capture} cap
+ * @property {(name: string, text?: string) => Capture} cap
  * @property {(id: string, options: {captures: Capture[], docs?: unknown[]}) => {ok: boolean}} promoteInfo
  */
 

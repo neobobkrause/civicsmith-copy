@@ -24,7 +24,7 @@ import { localize } from "../setup-words/index.mjs";
  *  and `control-plane`'s, never this map's. `body` is taken for the map's common shape and read by no arm. */
 /**
  * @param {ProvenanceRoutes} routes this module's instance
- * @param {{searchParams: {get(name: string): string | null}}} url the request's address, whose query the arms read
+ * @param {URL} url the request's address, whose query the arms read
  * @param {unknown} body read by no arm
  * @returns {RouteOps}
  */

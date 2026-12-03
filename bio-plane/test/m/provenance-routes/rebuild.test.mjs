@@ -9,13 +9,13 @@ import { registerChecks, PROVENANCE_ACT_CHECKS } from "../../../src/provenance/i
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 
-/** @import { Fields, Hop, RebuildAnswer, AssessAnswer, DocumentOutcome } from '../../../src/provenance-routes/index.mjs' */
+/** @import { Hop, RebuildAnswer, AssessAnswer, DocumentOutcome } from '../../../src/provenance-routes/index.mjs' */
 /** @import { InlineFile, BlobFile } from '../../../src/record-core/index.mjs' */
 /** @import { Capture } from './fixture.mjs' */
 
 /**
  * What `twoDocs` uses of a world: its captures and its promotion of an information bundle.
- * @typedef {{cap: (name: string) => Capture,
+ * @typedef {{cap: (name: string, text?: string) => Capture,
  *            promoteInfo: (id: string, options: {captures: Capture[], docs: unknown[], state: string}) => {ok: unknown}}} DocsWorld
  */
 /**
@@ -25,23 +25,28 @@ import { word, localize } from "../../../src/setup-words/index.mjs";
  */
 /** A register as these tests read it back. @typedef {{documents: [RegisterDocument, ...RegisterDocument[]]}} Register */
 
-/** An answer read member by member, each member as it came, whichever branch of its union it is.
- *  @param {Fields} a @returns {Fields} */
-const fieldsOf = (a) => a;
+/** What the test reads of an answer, whichever branch of its union it is, each member as a plain read gives it (absent
+ *  is undefined). @param {object} a */
+const fieldsOf = (a) => ({
+  reason: "reason" in a ? a.reason : undefined, applied: "applied" in a ? a.applied : undefined,
+  changed: "changed" in a ? a.changed : undefined, sha: "sha" in a ? a.sha : undefined,
+  detail: "detail" in a ? a.detail : undefined, check: "check" in a ? a.check : undefined,
+  translation: "translation" in a ? a.translation : undefined, marker: "marker" in a ? a.marker : undefined,
+  bundleId: "bundleId" in a ? a.bundleId : undefined,
+});
 /** The documents an answer carries; one without them is no answer the test reads.
  *  @param {RebuildAnswer | AssessAnswer} a @returns {DocumentOutcome[]} */
 const documentsOf = (a) => {
   if ("documents" in a) return a.documents;
   throw new TypeError(`no documents: ${JSON.stringify(a)}`);
 };
-/** An object, read member by member. @param {unknown} v @returns {v is Fields} */
-const isFields = (v) => !!v && typeof v === "object";
-/** The route finding an answer carries (a `RouteFinding`), read member by member; one without it is no answer the test
- *  reads. @param {Fields} a @returns {Fields} */
+/** What the test reads of the route finding an answer carries (a `RouteFinding`), each member as a plain read gives it;
+ *  an answer without one is no answer the test reads. @param {RebuildAnswer | AssessAnswer} a */
 const routeOf = (a) => {
-  const route = a.route;
-  if (isFields(route)) return route;
-  throw new TypeError(`no route: ${JSON.stringify(a)}`);
+  const route = "route" in a ? a.route : undefined;
+  if (typeof route !== "object" || route === null) throw new TypeError(`no route: ${JSON.stringify(a)}`);
+  return { finding: "finding" in route ? route.finding : undefined, marked: "marked" in route ? route.marked : undefined,
+           note: "note" in route ? route.note : undefined };
 };
 /** A value the test reads as held; an absent one is no answer the test reads.
  *  @template T @param {T | null | undefined} v @returns {T} */
@@ -115,7 +120,7 @@ test("R2: the rebuild reports, refuses whole when any document is undetermined, 
   const again = w2.routes.provenanceChainRebuild({ bundleId: "INFO-2026-0002-y", apply: true, author: V("ruth"), viewer: V("ruth") });
   assert.deepEqual([fieldsOf(again).applied, fieldsOf(again).changed, documentsOf(again)[0]?.outcome], [false, 0, "already_recorded"]);
   /* Refusals. */
-  const r = (/** @type {{author?: string, bundleId?: string, viewer?: string}} */ args) =>
+  const r = (/** @type {{author?: string, bundleId?: string, viewer?: string, apply?: boolean}} */ args) =>
     fieldsOf(w2.routes.provenanceChainRebuild({ author: V("ruth"), viewer: V("ruth"), ...args })).reason;
   assert.equal(r({ author: "", bundleId: "INFO-2026-0002-y" }), "NO_AUTHOR");
   assert.equal(r({ bundleId: "" }), "NO_BUNDLE");

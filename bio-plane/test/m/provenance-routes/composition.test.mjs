@@ -6,12 +6,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V, provDoc } from "./fixture.mjs";
 
-/** @import { Fields, AssessAnswer, RouteFinding } from '../../../src/provenance-routes/index.mjs' */
+/** @import { AssessAnswer, RouteFinding } from '../../../src/provenance-routes/index.mjs' */
 /** @import { JsonValue, JsonRecord } from '../../../src/record-core/index.mjs' */
 
-/** An answer read member by member, each member as it came, whichever branch of its union it is.
- *  @param {Fields} a @returns {Fields} */
-const fieldsOf = (a) => a;
+/** What the test reads of a registration's answer, whichever branch of its union it is, each member as a plain read
+ *  gives it (absent is undefined). @param {object} a */
+const fieldsOf = (a) => ({
+  reason: "reason" in a ? a.reason : undefined, heldBy: "heldBy" in a ? a.heldBy : undefined,
+  declaredBy: "declaredBy" in a ? a.declaredBy : undefined,
+});
 /** The route finding an assessment carries; one without it is no answer the test reads.
  *  @param {AssessAnswer} a @returns {RouteFinding} */
 const routeOf = (a) => {

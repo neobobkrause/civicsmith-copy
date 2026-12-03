@@ -12,7 +12,7 @@ import { provenanceRouteOps, DECLARED_OPS } from "../../../src/provenance-routes
  * What these tests use of a world: this module's instance, a capture and a promotion.
  * @typedef {Object} RouteWorld
  * @property {ProvenanceRoutes} routes
- * @property {(name: string) => Capture} cap
+ * @property {(name: string, text?: string) => Capture} cap
  * @property {(id: string, options: {captures: Capture[], docs?: unknown[]}) => {ok: boolean}} promoteInfo
  */
 
@@ -125,7 +125,9 @@ test("R15: control: without a bundleId, or with an empty one, the paged roster i
   assess(w, "INFO-2026-0002-b");
   const want = w.routes.provenanceRoutesMarked({ after: "", limit: "5", viewer: V("ruth") });
   assert.deepEqual(want.documents.map((d) => d.bundleId), ["INFO-2026-0001-a"]);
-  for (const extra of [{}, { bundleId: "" }])
+  /** @type {Array<{[k: string]: string}>} */
+  const extras = [{}, { bundleId: "" }];
+  for (const extra of extras)
     assert.deepEqual(ops(w, { viewer: V("ruth"), limit: "5", after: "", ...extra }).provenanceroutes(), want, JSON.stringify(extra));
   const one = read(w, "INFO-2026-0002-b");
   assert.equal(documentsOf(one), undefined, "a bundleId answers the one document, not a page");
