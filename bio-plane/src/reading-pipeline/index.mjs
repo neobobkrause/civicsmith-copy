@@ -132,7 +132,12 @@ export { ReadHooks, readHooksOf } from "./hooks.mjs";
  *            classified_over?: unknown, tier3_candidate?: boolean, position_parts?: number, position_why?: string | null,
  *            provenance?: Provenance, metadata?: Fields | null, page_count?: number | null, page_boxes?: PageBoxes | null,
  *            container_extent?: ContainerExtent | null, words_total?: number | null, words_read?: number | undefined, encoding_replaced?: number,
- *            ai_transcription?: AiRead, recovery_notes?: RecoveryNote[], dialect?: unknown}} Reading
+ *            ai_transcription?: AiRead, recovery_notes?: RecoveryNote[], dialect?: unknown,
+ *            text_chars?: number | null, text_glyphs?: number | null, text_undetermined?: number | null,
+ *            encoding?: string, encoding_assumed?: boolean, encoding_disagree?: number[],
+ *            pages?: number, bytes?: number, need_mb?: number, limit_mb?: number, size?: number, bound?: number, n?: number,
+ *            key?: string, part?: string, metric?: string, parts?: number,
+ *            cells?: {[name: string]: readonly unknown[] | null} | null, cells_held?: string[], cells_omitted?: {size: number, bound: number}}} Reading
  */
 /** @typedef {{cursor: string, why: string, bytes?: number[]}} KilledWindow a window stepped past after it killed its reader three times (K4904) */
 /** @typedef {{written: number, skipped: number, owed: number, failed: number}} Counters the reader contract's counters (R45) */
@@ -3554,7 +3559,10 @@ async function skipWindow(evidence, doc, cursor, windowBytes) {
         const len = Math.min(take, c.n - c.ob);
         const got = src ? await src.readRange(c.ob, len) : (await rangeBytes(evidence, sha, c.ob, len))?.bytes;
         if (!(got instanceof Uint8Array)) return null;
-        bounds.length = 0; Object.assign(st, newScan(c.dl)); scanBoundaries(got, c.ob, st, bounds);
+        /* the scan begun again, member by member as `Object.assign` wrote `newScan`'s six members */
+        bounds.length = 0;
+        { const s0 = newScan(c.dl); st.inQ = s0.inQ; st.cr = s0.cr; st.crAt = s0.crAt; st.start = s0.start; st.closed = s0.closed; st.d = s0.d; }
+        scanBoundaries(got, c.ob, st, bounds);
         const hit = bounds.find((x) => x >= want);
         if (hit !== undefined) { ob = hit; break; }
         if (c.ob + len >= c.n) break;
