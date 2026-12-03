@@ -5,6 +5,7 @@ import { deflateSync, inflateRawSync } from "node:zlib";
 import { makeZip } from "../../make-zip.mjs";
 import { makePdf } from "../../../../pdf-worker/test/make-pdf.mjs";
 import { cleanDocument } from "../../../src/doc-clean/index.mjs";
+import { CONTENT_TYPES_PART, CORE_PROPERTIES_PART, ODF_MIMETYPE_PART, ODF_MANIFEST_PART } from "../../../src/ooxml.mjs";
 /** @import { ZipEntry } from "../../make-zip.mjs" */
 /** @import { CleanAnswer } from "../../../src/doc-clean/index.mjs" */
 /** @import { PdfBody, StreamBody } from "../../../../pdf-worker/test/make-pdf.mjs" */
@@ -285,13 +286,13 @@ export function docx({ extra = [], images = true, meta = true } = {}) {
   const custom = [];
   if (meta) custom.push({ name: "docProps/custom.xml", data: CUSTOM });
   return makeZip([
-    { name: "[Content_Types].xml", data: TYPES([["/word/document.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"], ["/word/comments.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"]]) },
+    { name: CONTENT_TYPES_PART, data: TYPES([["/word/document.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"], ["/word/comments.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"]]) },
     { name: "_rels/.rels", data: ROOT_RELS("word/document.xml", meta) },
     { name: "word/document.xml", data: meta ? body : unnamed(body) },
     { name: "word/_rels/document.xml.rels", data: docRels },
     { name: "word/comments.xml", data: meta ? comments : unnamed(comments) },
     ...media,
-    { name: "docProps/core.xml", data: meta ? CORE : CORE.replace(/<dc:creator>.*<\/dcterms:modified>/, "") },
+    { name: CORE_PROPERTIES_PART, data: meta ? CORE : CORE.replace(/<dc:creator>.*<\/dcterms:modified>/, "") },
     { name: "docProps/app.xml", data: meta ? APP("Word") : `${XML}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Pages>1</Pages></Properties>` },
     ...custom,
     ...extra,
@@ -304,7 +305,7 @@ export function docx({ extra = [], images = true, meta = true } = {}) {
 export function xlsx({ extra = [] } = {}) {
   const X = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
   return makeZip([
-    { name: "[Content_Types].xml", data: TYPES([["/xl/workbook.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"], ["/xl/worksheets/sheet1.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"], ["/xl/comments1.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"]]) },
+    { name: CONTENT_TYPES_PART, data: TYPES([["/xl/workbook.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"], ["/xl/worksheets/sheet1.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"], ["/xl/comments1.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"]]) },
     { name: "_rels/.rels", data: ROOT_RELS("xl/workbook.xml", true) },
     { name: "xl/workbook.xml", data: `${XML}<workbook ${X} xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x15ac="http://schemas.microsoft.com/office/spreadsheetml/2010/11/ac" mc:Ignorable="x15ac"><fileSharing userName="EDITORSECRET"/><mc:AlternateContent><mc:Choice Requires="x15"><x15ac:absPath url="C:\\Users\\PATHSECRET\\Documents\\"/></mc:Choice></mc:AlternateContent><sheets><sheet name="Budget" sheetId="1" r:id="rId1"/></sheets></workbook>` },
     { name: "xl/_rels/workbook.xml.rels", data: RELS([["rId1", "officeDocument/2006/relationships/worksheet", "worksheets/sheet1.xml"]]) },
@@ -312,7 +313,7 @@ export function xlsx({ extra = [] } = {}) {
     { name: "xl/worksheets/_rels/sheet1.xml.rels", data: RELS([["rId1", "officeDocument/2006/relationships/comments", "../comments1.xml"]]) },
     { name: "xl/comments1.xml", data: `${XML}<comments ${X}><authors><author>COMMENTERSECRET</author></authors><commentList><comment ref="A1" authorId="0"><text><r><rPr><b/><sz val="9"/></rPr><t>COMMENTERSECRET:</t></r><r><rPr><sz val="9"/></rPr><t xml:space="preserve">\nCheck the total</t></r></text></comment></commentList></comments>` },
     { name: "xl/media/image1.jpeg", data: jpeg() },
-    { name: "docProps/core.xml", data: CORE },
+    { name: CORE_PROPERTIES_PART, data: CORE },
     { name: "docProps/app.xml", data: APP("Excel") },
     { name: "docProps/custom.xml", data: CUSTOM },
     ...extra,
@@ -331,7 +332,7 @@ export function pptx() {
   /** @param {string} p @param {string} t @returns {PathType} */
   const ct = (p, t) => [p, `application/vnd.openxmlformats-officedocument.presentationml.${t}+xml`];
   return makeZip([
-    { name: "[Content_Types].xml", data: TYPES([ct("/ppt/presentation.xml", "presentation.main"), ct("/ppt/slides/slide1.xml", "slide"), ct("/ppt/slideLayouts/slideLayout1.xml", "slideLayout"), ct("/ppt/slideMasters/slideMaster1.xml", "slideMaster"), ["/ppt/theme/theme1.xml", "application/vnd.openxmlformats-officedocument.theme+xml"], ct("/ppt/commentAuthors.xml", "commentAuthors"), ct("/ppt/comments/comment1.xml", "comments")]) },
+    { name: CONTENT_TYPES_PART, data: TYPES([ct("/ppt/presentation.xml", "presentation.main"), ct("/ppt/slides/slide1.xml", "slide"), ct("/ppt/slideLayouts/slideLayout1.xml", "slideLayout"), ct("/ppt/slideMasters/slideMaster1.xml", "slideMaster"), ["/ppt/theme/theme1.xml", "application/vnd.openxmlformats-officedocument.theme+xml"], ct("/ppt/commentAuthors.xml", "commentAuthors"), ct("/ppt/comments/comment1.xml", "comments")]) },
     { name: "_rels/.rels", data: ROOT_RELS("ppt/presentation.xml", true) },
     { name: "ppt/presentation.xml", data: `${XML}<p:presentation ${P}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>` },
     { name: "ppt/_rels/presentation.xml.rels", data: RELS([["rId1", "officeDocument/2006/relationships/slideMaster", "slideMasters/slideMaster1.xml"], ["rId2", "officeDocument/2006/relationships/slide", "slides/slide1.xml"], ["rId3", "officeDocument/2006/relationships/theme", "theme/theme1.xml"], ["rId4", "officeDocument/2006/relationships/commentAuthors", "commentAuthors.xml"]]) },
@@ -345,7 +346,7 @@ export function pptx() {
     { name: "ppt/commentAuthors.xml", data: `${XML}<p:cmAuthorLst ${P}><p:cmAuthor id="1" name="COMMENTERSECRET" initials="CS" lastIdx="1" clrIdx="0"/></p:cmAuthorLst>` },
     { name: "ppt/comments/comment1.xml", data: `${XML}<p:cmLst ${P}><p:cm authorId="1" dt="2019-03-04T00:00:00.000" idx="1"><p:pos x="10" y="10"/><p:text>Check the slide</p:text></p:cm></p:cmLst>` },
     { name: "ppt/media/image1.jpeg", data: jpeg() },
-    { name: "docProps/core.xml", data: CORE },
+    { name: CORE_PROPERTIES_PART, data: CORE },
     { name: "docProps/app.xml", data: APP("PowerPoint") },
     { name: "docProps/custom.xml", data: CUSTOM },
   ]);
@@ -372,8 +373,8 @@ export function odf(flavour, { extra = [], manifest = "" } = {}) {
   /** @type {PathType[]} */
   const files = [["/", mime], ["content.xml", "text/xml"], ["styles.xml", "text/xml"], ["meta.xml", "text/xml"], ["Pictures/image1.jpg", "image/jpeg"], ["Thumbnails/thumbnail.png", "image/png"]];
   return makeZip([
-    { name: "mimetype", data: mime, method: 0 },
-    { name: "META-INF/manifest.xml", data: `${XML}<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3">${files.map(([p, t]) => `<manifest:file-entry manifest:full-path="${p}" manifest:media-type="${t}"/>`).join("")}${manifest}</manifest:manifest>` },
+    { name: ODF_MIMETYPE_PART, data: mime, method: 0 },
+    { name: ODF_MANIFEST_PART, data: `${XML}<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3">${files.map(([p, t]) => `<manifest:file-entry manifest:full-path="${p}" manifest:media-type="${t}"/>`).join("")}${manifest}</manifest:manifest>` },
     { name: "content.xml", data: `${XML}<office:document-content ${ODF_NS}><office:body>${ODF_BODY[flavour]}</office:body></office:document-content>` },
     { name: "styles.xml", data: `${XML}<office:document-styles ${ODF_NS}><office:styles/></office:document-styles>` },
     { name: "meta.xml", data: ODF_META },

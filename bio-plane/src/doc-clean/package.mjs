@@ -4,7 +4,7 @@
  * verified bytes (`ooxml.readPart`) with its original method, one fixed time (1980-01-01 00:00), no extra field and
  * no comment; only image parts and the parts holding R6's metadata change (`xml.mjs` edits them). Parts are read,
  * edited and compressed one at a time, so the working set is about one part's size twice (R4). */
-import { readContainer, readPart, crc32, normalizePartName, ODF_MANIFEST_PART, CORE_PROPERTIES_PART } from "../ooxml.mjs";
+import { readContainer, readPart, crc32, normalizePartName, ODF_MANIFEST_PART, CORE_PROPERTIES_PART, CONTENT_TYPES_PART } from "../ooxml.mjs";
 import { CleanRefusal, cleanImage, imageKind, mediaKind, latin1 } from "./images.mjs";
 import { editXml, newScan } from "./xml.mjs";
 import { boundOf } from "../read-bounds.mjs";
@@ -60,7 +60,7 @@ function ownRules(n, name, removed) {
   if (name === CORE_PROPERTIES_PART)
     return { remove: [["dc", "creator"], ["cp", "lastModifiedBy"], ["cp", "revision"], ["cp", "lastPrinted"], ["dcterms", "created"], ["dcterms", "modified"]] };
   if (name === "docProps/app.xml") return { remove: ["Application", "AppVersion", "Company", "Manager", "Template", "TotalTime"].map((l) => ["ep", l]) };
-  if (name === "[Content_Types].xml" && removed.size) return { drop: [{ el: ["ct", "Override"], when: (a) => removed.has(normalizePartName(a.PartName ?? "")) }] };
+  if (name === CONTENT_TYPES_PART && removed.size) return { drop: [{ el: ["ct", "Override"], when: (a) => removed.has(normalizePartName(a.PartName ?? "")) }] };
   if (n === "word/_rels/settings.xml.rels") return { drop: [{ el: ["rel", "Relationship"], when: (a) => /\/attachedTemplate$/.test(a.Type ?? "") }] };
   if (/^word\/.+\.xml$/.test(n)) {
     /** @type {XmlName[]} */
