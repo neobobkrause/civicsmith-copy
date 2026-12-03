@@ -56,7 +56,7 @@ import { boundOf } from "./read-bounds.mjs";
  * numbers. A stream's `end`, where it is set, is the byte after its data. */
 /** @typedef {{ t: "name", v: string }} PdfName */
 /** @typedef {{ t: "str", v: string, raw: Uint8Array }} PdfString a string's text `v` and its exact bytes `raw` (R38) */
-/** @typedef {{ t: "ref", n: number, g?: number }} PdfRef an indirect reference (no `g` where a caller names only the number) */
+/** @typedef {{ t: "ref", n: number, g?: number | undefined }} PdfRef an indirect reference (no `g`, or `g` undefined, where a caller names only the number) */
 /** @typedef {{ [key: string]: PdfValue }} PdfMap a dictionary's entries by key, with no inherited key */
 /** @typedef {{ t: "dict", map: PdfMap }} PdfDict */
 /** @typedef {{ t: "arr", items: PdfValue[] }} PdfArray */
@@ -87,7 +87,8 @@ const TREE_DEPTH_MAX = boundOf("pdf", "tree_depth");
 const OPERANDS_MAX = boundOf("pdf", "operands");
 const IMAGE_PIXELS_MAX = boundOf("image", "pixels");
 const IMAGE_ROW_STRIDE_MAX = boundOf("image", "row_stride");
-/* R22: a decoded stream is held to the cap of its kind */
+/* R22: a decoded stream is held to the cap of its kind; a kind of no row of its own (an image) takes a page's */
+/** @type {Readonly<{ page_content: number, object_stream: number, cmap: number, embedded_file: number, [kind: string]: number }>} */
 const STREAM_CAPS = Object.freeze({
   page_content: boundOf("pdf", "page_content"), object_stream: boundOf("pdf", "object_stream"),
   cmap: boundOf("pdf", "cmap"), embedded_file: boundOf("pdf", "embedded_file"),
@@ -1024,12 +1025,12 @@ export class PdfDoc {
       if (!(p >= 0 && isJsSpaceByte(b[p]))) continue;
       while (p >= 0 && isJsSpaceByte(b[p])) p--;
       const genEnd = p + 1;
-      while (p >= 0 && b[p] >= 0x30 && b[p] <= 0x39) p--;
+      while (p >= 0 && (b[p] ?? 0) >= 0x30 && (b[p] ?? 0) <= 0x39) p--; // p is in range: never the 0 (which is no digit either)
       const genStart = p + 1;
       if (genStart === genEnd || !(p >= 0 && isJsSpaceByte(b[p]))) continue;
       while (p >= 0 && isJsSpaceByte(b[p])) p--;
       const numEnd = p + 1;
-      while (p >= 0 && b[p] >= 0x30 && b[p] <= 0x39) p--;
+      while (p >= 0 && (b[p] ?? 0) >= 0x30 && (b[p] ?? 0) <= 0x39) p--; // p is in range: never the 0 (which is no digit either)
       const numStart = p + 1;
       if (numStart === numEnd) continue;
       const num = parseInt(binaryString(b.subarray(numStart, numEnd)), 10);
@@ -1070,6 +1071,7 @@ export class PdfDoc {
   *_xrefSteps() {
     const b = this._b;
     const xr = new XrefReader(b);
+    /** @type {XrefSection[]} */
     let secs;
     try { secs = xr.sections(); } catch { secs = []; }
     if (!(xr.complete && secs.some((sec) => sec.trailer && sec.trailer.Root))) { this._xrefLost(); return; }
@@ -1175,12 +1177,14 @@ export class PdfDoc {
    *  @param {number} start
    *  @returns {number | null} */
   _scanEndstream(start) {
-    const idx = firstAscii(this.bytes, "endstream", start);
+    const bytes = this.bytes;
+    if (!(bytes instanceof Uint8Array)) return null; // never: the one caller has checked it
+    const idx = firstAscii(bytes, "endstream", start);
     if (idx === -1) return null;
     let e = idx;
     // trailing EOL before endstream is not part of the data
-    if (this.bytes[e - 1] === 0x0a) e--;
-    if (this.bytes[e - 1] === 0x0d) e--;
+    if (bytes[e - 1] === 0x0a) e--;
+    if (bytes[e - 1] === 0x0d) e--;
     return e;
   }
 
@@ -1445,8 +1449,8 @@ export class PdfDoc {
    *  @returns {Promise<void>} */
   async _loadStreams(tick, only) {
     const streams = this._objs.nums(2, "ObjStm");
-    /** @param {number} n @returns {number | undefined} */
-    const at = (n) => this._objs.p[this._objs.row(n)];
+    /** @param {number} n @returns {number} */
+    const at = (n) => this._objs.p[this._objs.row(n)] ?? 0; // n is an object of the table: its row is in range, never the 0
     streams.sort((a, b) => at(a) - at(b));
     const xr = only ? null : this._xr;
     let sinceTick = 0;
@@ -1473,10 +1477,10 @@ export class PdfDoc {
         /* The next offset above each, so each object is first read from a window that ends where the next begins. */
         /** @type {number[]} */
         const offs = [];
-        for (let i = 0; i < n; i++) if (Number.isFinite(header[i * 2 + 1])) offs.push(first + header[i * 2 + 1]);
+        for (let i = 0; i < n; i++) if (Number.isFinite(header[i * 2 + 1])) offs.push(first + (header[i * 2 + 1] ?? 0)); // finite: never the 0
         offs.sort((a, b) => a - b);
         /** @param {number} at */
-        const nextAbove = (at) => { let lo = 0, hi = offs.length; while (lo < hi) { const m = (lo + hi) >> 1; if (offs[m] <= at) lo = m + 1; else hi = m; } return lo < offs.length ? offs[lo] : data.length; };
+        const nextAbove = (at) => { let lo = 0, hi = offs.length; while (lo < hi) { const m = (lo + hi) >> 1; if ((offs[m] ?? 0) <= at) lo = m + 1; else hi = m; } return lo < offs.length ? offs[lo] ?? 0 : data.length; }; // m and lo are below the length: never the 0
         let added = 0;
         for (let i = 0; i < n; i++) {
           if (tick && i && i % SLICE_OBJECTS === 0) await tick();
@@ -1488,7 +1492,7 @@ export class PdfDoc {
           const ent = xr ? xr.lookup(objNum) : null;
           /* the chain places the object, or nothing does and the file's own order decides: a top-level definition stands, and
              of two object streams' the later one's */
-          if (ent ? !(ent.type === 2 && ent.stm === stm) : row >= 0 && this._objs.stm[row] < 0) continue;
+          if (ent ? !(ent.type === 2 && ent.stm === stm) : row >= 0 && (this._objs.stm[row] ?? 0) < 0) continue; // row is in range: never the 0
           const at = first + off;
           const r = parseWindow(data, at, nextAbove(at) - at + 16);
           if (r) { this._objs.put(objNum, Math.trunc(at), r.len + 64, stm, 0, r.value); added++; }
@@ -1538,7 +1542,8 @@ export class PdfDoc {
     }
     if (!root) {
       const cat = this._objs.nums(1, "Catalog")[0];
-      if (cat !== undefined) { this._objs.pin(cat); root = this._objs.get(cat).map; }
+      /* a row of kind 1 is a dictionary the file states, parsed again from the same bytes */
+      if (cat !== undefined) { this._objs.pin(cat); root = /** @type {PdfDict} a Catalog row is a dictionary */ (this._objs.get(cat)).map; }
     }
     this.root = root;
     let visited = 0;
@@ -1717,7 +1722,9 @@ export class PdfDoc {
       };
       refsIn({ t: "dict", map: trailer });
       for (let i = 0; i < queue.length; i++) {
-        const { n, g } = queue[i];
+        const q = queue[i];
+        if (q === undefined) continue; // never: i is below the length
+        const { n, g } = q;
         const row = this._objs.row(n);
         if (row >= 0 ? done[row] : missing.has(n)) continue;
         const value = this.resolve({ t: "ref", n, g });
@@ -1842,16 +1849,8 @@ export const OCR_PRODUCER_MARKERS = Object.freeze([
 /**
  * @typedef {Object} OcrFinding the OCR marker that fired, and the product named from the document
  * @property {string} engine
- * @property {string | null | undefined} field which /Info entry named it ("producer" or "creator")
+ * @property {"producer" | "creator"} field which /Info entry named it
  * @property {string} marker
- */
-/**
- * @typedef {Object} ProducerReading a document's producer metadata, classified (D-251)
- * @property {string | null} producer
- * @property {string | null} creator
- * @property {"ocr" | "undetermined"} determination
- * @property {Readonly<OcrFinding> | null} ocr
- * @property {string | null} why
  */
 
 /** Classify a document's producer metadata. PURE — no PDF, no I/O — so the rule
@@ -1872,7 +1871,9 @@ export function classifyProducer({ producer = null, creator = null, unreadable =
   const p = clean(producer), c = clean(creator);
   /* /Producer first, then /Creator. The order decides only which field is NAMED
      when both carry a marker; either one firing is the same finding. */
-  for (const [field, value] of [["producer", p], ["creator", c]]) {
+  /** @type {Array<["producer" | "creator", string | null]>} */
+  const fields = [["producer", p], ["creator", c]];
+  for (const [field, value] of fields) {
     if (!value) continue;
     for (const m of OCR_PRODUCER_MARKERS) {
       if (!m.re.test(value)) continue;
@@ -1918,7 +1919,8 @@ export function readProducer(doc) {
  *  @returns {"deferred" | "refused"} */
 function classifyUri(uri) {
   const m = /^([a-zA-Z][a-zA-Z0-9+.\-]*):/.exec(uri || "");
-  const scheme = m ? m[1].toLowerCase() : null;
+  const scheme = m ? (m[1] ?? "").toLowerCase() : null; // the group is in every match: never the ""
+
   if (scheme === "http" || scheme === "https") return "deferred";
   // A bare relative reference with no scheme is still a web address in intent;
   // treat as deferred so it can be resolved against the record, never invented.
@@ -1929,17 +1931,18 @@ function classifyUri(uri) {
 /** An annotation's /Rect, its four numbers resolved, or null.
  *  @param {PdfDoc} doc
  *  @param {PdfMap} map
- *  @returns {number[] | null} */
+ *  @returns {PageRect | null} */
 function rectOf(doc, map) {
   const r = doc.resolve(map.Rect);
   if (r && typeof r === "object" && r.t === "arr" && r.items.length === 4) {
-    const nums = r.items.map((x) => doc.resolve(x));
-    if (nums.every((n) => typeof n === "number")) return nums;
+    /* the four entries resolved, then each checked: a fixed list written out */
+    const x0 = doc.resolve(r.items[0]), y0 = doc.resolve(r.items[1]), x1 = doc.resolve(r.items[2]), y1 = doc.resolve(r.items[3]);
+    if (typeof x0 === "number" && typeof y0 === "number" && typeof x1 === "number" && typeof y1 === "number") return [x0, y0, x1, y1];
   }
   return null;
 }
 
-/** @typedef {{ ok: true, page: number | undefined } | { ok: false, why: string, dest?: string }} DestResolution a destination's target page, or why there is none */
+/** @typedef {{ ok: true, page: number } | { ok: false, why: string, dest?: string }} DestResolution a destination's target page, or why there is none */
 
 /** Resolve a destination to a 0-based target page index. A destination is
  *  either an explicit array whose first element is a page (ref or, for remote
@@ -1963,8 +1966,9 @@ function resolveDestination(doc, dest) {
   if (dest.t === "arr") {
     const first = dest.items[0];
     if (first && typeof first === "object" && first.t === "ref") {
-      if (doc.pageIndexByObj.has(first.n))
-        return { ok: true, page: doc.pageIndexByObj.get(first.n) };
+      const page = doc.pageIndexByObj.get(first.n); // the map holds only numbers: undefined is exactly "not in the tree"
+      if (page !== undefined)
+        return { ok: true, page };
       return { ok: false, why: "dest_page_not_in_tree" };
     }
     if (typeof first === "number") {
@@ -2044,7 +2048,7 @@ const HEX = "0123456789abcdef";
 /** @param {Uint8Array} u8 @returns {string} */
 function toHex(u8) {
   let out = "";
-  for (let i = 0; i < u8.length; i++) out += HEX[u8[i] >> 4] + HEX[u8[i] & 15];
+  for (let i = 0; i < u8.length; i++) out += (HEX[(u8[i] ?? 0) >> 4] ?? "") + (HEX[(u8[i] ?? 0) & 15] ?? ""); // i is below the length, a digit below 16: never the 0 or the ""
   return out;
 }
 /** @param {Uint8Array} u8 @returns {Promise<string>} */
@@ -2079,23 +2083,24 @@ class Sha256 {
   /** @param {Uint8Array} b @param {number} at @returns {void} */
   _compress(b, at) {
     const w = this.w, h = this.h;
-    for (let i = 0; i < 16; i++) { const j = at + i * 4; w[i] = (b[j] << 24) | (b[j + 1] << 16) | (b[j + 2] << 8) | b[j + 3]; }
+    /* every index below is inside its fixed-size array (a block of 64 bytes, 64 words, 8 words): never the 0 */
+    for (let i = 0; i < 16; i++) { const j = at + i * 4; w[i] = ((b[j] ?? 0) << 24) | ((b[j + 1] ?? 0) << 16) | ((b[j + 2] ?? 0) << 8) | (b[j + 3] ?? 0); }
     for (let i = 16; i < 64; i++) {
-      const a = w[i - 15], c = w[i - 2];
+      const a = w[i - 15] ?? 0, c = w[i - 2] ?? 0;
       const s0 = ((a >>> 7) | (a << 25)) ^ ((a >>> 18) | (a << 14)) ^ (a >>> 3);
       const s1 = ((c >>> 17) | (c << 15)) ^ ((c >>> 19) | (c << 13)) ^ (c >>> 10);
-      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+      w[i] = ((w[i - 16] ?? 0) + s0 + (w[i - 7] ?? 0) + s1) | 0;
     }
-    let a = h[0], b1 = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+    let a = h[0] ?? 0, b1 = h[1] ?? 0, c = h[2] ?? 0, d = h[3] ?? 0, e = h[4] ?? 0, f = h[5] ?? 0, g = h[6] ?? 0, hh = h[7] ?? 0;
     for (let i = 0; i < 64; i++) {
       const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
-      const t1 = (hh + S1 + ((e & f) ^ (~e & g)) + SHA256_K[i] + w[i]) | 0;
+      const t1 = (hh + S1 + ((e & f) ^ (~e & g)) + (SHA256_K[i] ?? 0) + (w[i] ?? 0)) | 0;
       const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
       const t2 = (S0 + ((a & b1) ^ (a & c) ^ (b1 & c))) | 0;
       hh = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b1; b1 = a; a = (t1 + t2) | 0;
     }
-    h[0] = (h[0] + a) | 0; h[1] = (h[1] + b1) | 0; h[2] = (h[2] + c) | 0; h[3] = (h[3] + d) | 0;
-    h[4] = (h[4] + e) | 0; h[5] = (h[5] + f) | 0; h[6] = (h[6] + g) | 0; h[7] = (h[7] + hh) | 0;
+    h[0] = ((h[0] ?? 0) + a) | 0; h[1] = ((h[1] ?? 0) + b1) | 0; h[2] = ((h[2] ?? 0) + c) | 0; h[3] = ((h[3] ?? 0) + d) | 0;
+    h[4] = ((h[4] ?? 0) + e) | 0; h[5] = ((h[5] ?? 0) + f) | 0; h[6] = ((h[6] ?? 0) + g) | 0; h[7] = ((h[7] ?? 0) + hh) | 0;
   }
   /** @param {Uint8Array} u8 @returns {void} */
   update(u8) {
@@ -2159,9 +2164,9 @@ async function streamInflated(u8, cap, sink) {
  *  @param {PdfDoc} doc
  *  @param {PdfValue | undefined} filespec
  *  @param {number | null} sourcePage
- *  @param {number[] | null} rect
+ *  @param {PageRect | null} rect
  *  @param {string | null} name
- *  @returns {Promise<LinkRecord>} */
+ *  @returns {Promise<PdfLink>} */
 async function embeddedFileRecord(doc, filespec, sourcePage, rect, name) {
   const fs = doc.dictOf(filespec);
   if (!fs) return undeterminedRecord({ page: sourcePage, rect }, "embedded_filespec_unresolved", { name });
@@ -2219,29 +2224,21 @@ function embeddedName(doc, fs, given) {
  * Record builders
  * ------------------------------------------------------------------ */
 
-/** @typedef {{ page: number | null, rect: number[] | null }} LinkSource where a link stands: its page and its annotation's /Rect */
 /** @typedef {{ name?: string | null, dest?: string | undefined }} UndeterminedExtra what an undetermined link's target names beside why */
-/**
- * @typedef {{ partition: "intra", wrapper: string, target: { sha256: string, name: string | null, bytes: number }, source: LinkSource | null }
- *   | { partition: "deferred" | "refused", wrapper: string, target: { url: string }, source: LinkSource }
- *   | { partition: "anchor", wrapper: string, target: { page: number | undefined, fragment: string, dest: string | null }, source: LinkSource }
- *   | { partition: "undetermined", wrapper: null, target: { why: string, name?: string | null, dest?: string | undefined }, source: LinkSource }} LinkRecord
- *   one outbound link, in the partitions HTML uses
- */
 
-/** @param {string} uri @param {LinkSource} source @returns {LinkRecord} */
+/** @param {string} uri @param {LinkSource} source @returns {PdfLink} */
 function deferredOrRefusedRecord(uri, source) {
   const partition = classifyUri(uri);
   return {
     partition,
-    wrapper: partition === "deferred" ? linkWrapper.deferred(uri) : linkWrapper.refused(uri),
+    wrapper: partition === "deferred" ? linkWrapper.deferred(uri) : linkWrapper.refused(),
     target: { url: uri },
     source,
   };
 }
 
-/** @param {PdfDoc} doc @param {number | undefined} targetPage @param {LinkSource} source @param {string | null | undefined} destName
- *  @returns {LinkRecord} */
+/** @param {PdfDoc} doc @param {number} targetPage @param {LinkSource} source @param {string | null | undefined} destName
+ *  @returns {PdfLink} */
 function anchorRecord(doc, targetPage, source, destName) {
   const fragment = `#page=${targetPage + 1}`; // 1-based, PDF open-parameter form
   return {
@@ -2252,7 +2249,7 @@ function anchorRecord(doc, targetPage, source, destName) {
   };
 }
 
-/** @param {LinkSource} source @param {string} why @param {UndeterminedExtra} [extra] @returns {LinkRecord} */
+/** @param {LinkSource} source @param {string} why @param {UndeterminedExtra} [extra] @returns {PdfLink} */
 function undeterminedRecord(source, why, extra = {}) {
   return { partition: "undetermined", wrapper: null, target: { why, ...extra }, source };
 }
@@ -2271,10 +2268,6 @@ function undeterminedRecord(source, why, extra = {}) {
  * Tokens: { t:"str", bytes:[…0-255] } (raw shown bytes — NOT decoded as text,
  * because the bytes ARE the character codes the font maps), { t:"num", v },
  * { t:"name", v }, { t:"op", v }, and the array/dict delimiters. */
-/**
- * @typedef {{ t: "str", bytes: Uint8Array } | { t: "num", v: number } | { t: "name", v: string } | { t: "op", v: string }
- *   | { t: "dict_open" } | { t: "dict_close" } | { t: "arr_open" } | { t: "arr_close" }} ContentToken one token of a content stream
- */
 /** @typedef {{ inlineImages?: boolean }} TokenizeOptions `inlineImages`: skip an inline image's data (CPDF-18) */
 /** @typedef {{ bytes: Uint8Array, pos: number }} BytesRead a string's bytes, and where reading stopped */
 /** @typedef {{ v: string, pos: number }} NameRead a name's text, and where reading stopped */
@@ -2442,7 +2435,7 @@ function readHexBytes(s, pos) {
   pos++; // <
   let hex = "";
   while (pos < s.length && s.charCodeAt(pos) !== 0x3e) {
-    const ch = s[pos];
+    const ch = s[pos] ?? ""; // pos is below the length: never the ""
     if (/[0-9a-fA-F]/.test(ch)) hex += ch;
     pos++;
   }
@@ -2496,7 +2489,7 @@ function* tokenizeContentBytes(b, opts = {}) {
   let i = 0;
   const n = b.length;
   while (i < n) {
-    const c = /** @type {number} a byte of the file's own content, i < n */ (b[i]);
+    const c = b[i] ?? 0; // i < n: never the 0
     if (isWhitespace(c)) { i++; continue; }
     if (c === 0x25) { while (i < n && b[i] !== 0x0a && b[i] !== 0x0d) i++; continue; }
     if (c === 0x28) { const r = readLiteralBytesU8(b, i); yield { t: "str", bytes: r.bytes }; i = r.pos; continue; }
@@ -2519,7 +2512,7 @@ function* tokenizeContentBytes(b, opts = {}) {
     }
     if (i > start) {
       let op = "";
-      for (let k = start; k < i; k++) op += String.fromCharCode(b[k]);
+      for (let k = start; k < i; k++) op += String.fromCharCode(b[k] ?? 0); // k < i <= n: never the 0
       yield { t: "op", v: op };
       if (skipInline && op === "ID") {
         /* the first `EI` that stands alone after white space (as JavaScript reads `\s`) and before white space, a
@@ -2556,14 +2549,14 @@ function readLiteralBytesU8(b, pos) {
   const bytes = [];
   let depth = 1;
   while (pos < b.length) {
-    const c = b[pos];
+    const c = b[pos] ?? 0; // pos < b.length: never the 0
     if (c === 0x5c) {
       if (pos + 1 >= b.length) { pos++; break; }
-      const nc = /** @type {number} a byte of the file's own content, pos + 1 < b.length */ (b[pos + 1]);
+      const nc = b[pos + 1] ?? 0; // pos + 1 < b.length: never the 0
       if (nc >= 0x30 && nc <= 0x37) {
         let v = nc - 0x30, p = pos + 2;
         for (let k = 1; k < 3 && p < b.length; k++, p++) {
-          const d = /** @type {number} a byte of the file's own content, p < b.length */ (b[p]);
+          const d = b[p] ?? 0; // p < b.length: never the 0
           if (d < 0x30 || d > 0x37) break;
           v = v * 8 + d - 0x30;
         }
@@ -2599,7 +2592,7 @@ function readHexBytesU8(b, pos) {
   /** @type {number[]} */
   const digits = [];
   while (pos < b.length && b[pos] !== 0x3e) {
-    const c = b[pos];
+    const c = b[pos] ?? 0; // pos < b.length: never the 0
     const d = c >= 0x30 && c <= 0x39 ? c - 0x30 : c >= 0x41 && c <= 0x46 ? c - 0x37 : c >= 0x61 && c <= 0x66 ? c - 0x57 : -1;
     if (d >= 0) digits.push(d);
     pos++;
@@ -2607,7 +2600,7 @@ function readHexBytesU8(b, pos) {
   pos++; // >
   if (digits.length % 2) digits.push(0);
   const bytes = newBytes(digits.length / 2);
-  for (let k = 0; k < digits.length; k += 2) bytes[k / 2] = (digits[k] << 4) | digits[k + 1];
+  for (let k = 0; k < digits.length; k += 2) bytes[k / 2] = ((digits[k] ?? 0) << 4) | (digits[k + 1] ?? 0); // the count is even: never the 0
   return { bytes, pos };
 }
 
@@ -2616,10 +2609,10 @@ function readContentNameU8(b, pos) {
   pos++; // /
   let out = "";
   while (pos < b.length) {
-    const c = /** @type {number} a byte of the file's own content, pos < b.length */ (b[pos]);
+    const c = b[pos] ?? 0; // pos < b.length: never the 0
     if (isWhitespace(c) || isDelimiter(c)) break;
     if (c === 0x23 && pos + 2 < b.length) {
-      const h = parseInt(String.fromCharCode(b[pos + 1], b[pos + 2]), 16);
+      const h = parseInt(String.fromCharCode(b[pos + 1] ?? 0, b[pos + 2] ?? 0), 16); // pos + 2 < b.length: never the 0
       if (!Number.isNaN(h)) { out += String.fromCharCode(h); pos += 3; continue; }
     }
     out += String.fromCharCode(c); pos++;
@@ -2632,12 +2625,12 @@ function readContentNumberU8(b, pos) {
   const start = pos;
   if (b[pos] === 0x2b || b[pos] === 0x2d) pos++;
   while (pos < b.length) {
-    const c = b[pos];
+    const c = b[pos] ?? 0; // pos < b.length: never the 0
     if ((c >= 0x30 && c <= 0x39) || c === 0x2e) pos++;
     else break;
   }
   let t = "";
-  for (let k = start; k < pos; k++) t += String.fromCharCode(b[k]);
+  for (let k = start; k < pos; k++) t += String.fromCharCode(b[k] ?? 0); // k < pos <= b.length: never the 0
   const v = parseFloat(t);
   return { v: Number.isNaN(v) ? 0 : v, pos };
 }
@@ -2669,7 +2662,7 @@ function unicodeIncr(hex, off) {
   const units = [];
   for (let i = 0; i + 4 <= hex.length; i += 4) units.push(parseInt(hex.substr(i, 4), 16));
   if (units.length === 0) return String.fromCharCode((parseInt(hex || "0", 16) + off) & 0xffff);
-  units[units.length - 1] = (units[units.length - 1] + off) & 0xffff;
+  units[units.length - 1] = ((units[units.length - 1] ?? 0) + off) & 0xffff; // the list is not empty: never the 0
   return units.map((u) => String.fromCharCode(u)).join("");
 }
 
@@ -2680,7 +2673,7 @@ function unicodeIncr(hex, off) {
 class ToUnicodeMap {
   constructor() {
     /** @type {Map<number, string>} */
-    this.map = new Map();
+    this.map = new Map(undefined);
     /** @type {CodeRange[]} */
     this.ranges = [];
   }
@@ -2692,7 +2685,7 @@ class ToUnicodeMap {
     if (u !== undefined) return u;
     for (let i = this.ranges.length - 1; i >= 0; i--) {
       const r = this.ranges[i];
-      if (code >= r.lo && code <= r.hi) return unicodeIncr(r.dst, code - r.lo);
+      if (r !== undefined && code >= r.lo && code <= r.hi) return unicodeIncr(r.dst, code - r.lo); // i is in range: r is never undefined
     }
     return undefined;
   }
@@ -2716,20 +2709,22 @@ function parseToUnicodeCMap(text) {
   /** @type {CodeSpace[]} */
   const spaces = [];
   for (const blk of text.matchAll(/begincodespacerange([\s\S]*?)endcodespacerange/g)) {
-    const toks = blk[1].match(/<([0-9a-fA-F]+)>/g) || [];
+    /* the group is in every match, and i + 1 is below the count: never the "" */
+    const toks = (blk[1] ?? "").match(/<([0-9a-fA-F]+)>/g) || [];
     for (let i = 0; i + 1 < toks.length; i += 2) {
-      const lo = toks[i].slice(1, -1), hi = toks[i + 1].slice(1, -1);
+      const lo = (toks[i] ?? "").slice(1, -1), hi = (toks[i + 1] ?? "").slice(1, -1);
       const n = Math.max(1, Math.round(lo.length / 2)), l = parseInt(lo, 16), h = parseInt(hi, 16);
       if (Number.isFinite(l) && Number.isFinite(h)) spaces.push({ n, lo: l, hi: h });
     }
-    if (width == null && toks.length) width = Math.max(1, Math.round((toks[0].length - 2) / 2));
+    if (width == null && toks.length) width = Math.max(1, Math.round(((toks[0] ?? "").length - 2) / 2)); // not empty: never the ""
   }
 
   for (const m of text.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
-    const toks = m[1].match(/<([0-9a-fA-F]*)>/g) || [];
+    /* the group is in every match, and i + 1 is below the count: never the "" */
+    const toks = (m[1] ?? "").match(/<([0-9a-fA-F]*)>/g) || [];
     for (let i = 0; i + 1 < toks.length; i += 2) {
-      const src = toks[i].replace(/[<>]/g, "");
-      const dst = toks[i + 1].replace(/[<>]/g, "");
+      const src = (toks[i] ?? "").replace(/[<>]/g, "");
+      const dst = (toks[i + 1] ?? "").replace(/[<>]/g, "");
       if (!src) continue;
       map.map.set(parseInt(src, 16), hexToUnicode(dst));
       if (width == null) width = Math.max(1, Math.round(src.length / 2));
@@ -2737,7 +2732,7 @@ function parseToUnicodeCMap(text) {
   }
 
   for (const m of text.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
-    parseBfrange(m[1], map, (w) => { if (width == null) width = w; });
+    parseBfrange(m[1] ?? "", map, (w) => { if (width == null) width = w; }); // the group is in every match: never the ""
   }
 
   const widths = [...new Set(spaces.map((s) => s.n))].sort((a, b) => a - b);
@@ -2774,12 +2769,13 @@ function parseBfrange(blk, cmap, seenWidth) {
     } else i++;
   }
   for (let k = 0; k + 2 < tokens.length; k += 3) {
-    const lo = /** @type {CMapToken} k + 2 < tokens.length */ (tokens[k]), hi = /** @type {CMapToken} */ (tokens[k + 1]), dst = /** @type {CMapToken} */ (tokens[k + 2]);
+    const lo = tokens[k], hi = tokens[k + 1], dst = tokens[k + 2];
+    if (lo === undefined || hi === undefined || dst === undefined) break; // never: k + 2 < tokens.length
     if (lo.t !== "hex" || hi.t !== "hex") { k -= 2; k += 1; continue; }
     const loN = parseInt(lo.v, 16), hiN = parseInt(hi.v, 16);
     seenWidth(Math.max(1, Math.round(lo.v.length / 2)));
     if (dst.t === "arr") {
-      for (let code = loN, idx = 0; code <= hiN && idx < dst.v.length; code++, idx++) map.set(code, hexToUnicode(dst.v[idx]));
+      for (let code = loN, idx = 0; code <= hiN && idx < dst.v.length; code++, idx++) map.set(code, hexToUnicode(dst.v[idx] ?? "")); // idx < the length: never the ""
     } else if (hiN - loN >= BFRANGE_CODES_MAX) {
       /* R12 (G125f): a range of more codes than the bound is looked up arithmetically, never expanded */
       cmap.addRange(loN, hiN, dst.v);
@@ -2954,7 +2950,7 @@ function cidWidths(doc, map) {
   if (!cid) return { widths: null, why: "no_descendant_font" };
   const dw = numOf(doc, cid.DW) ?? 1000;
   /** @type {Map<number, number>} */
-  const table = new Map();
+  const table = new Map(undefined);
   const wArr = doc.resolve(cid.W);
   if (wArr && typeof wArr === "object" && wArr.t === "arr") {
     const items = wArr.items.map((x) => doc.resolve(x));
@@ -2966,12 +2962,13 @@ function cidWidths(doc, map) {
       if (next && typeof next === "object" && next.t === "arr") {
         // `c [w1 w2 …]`: consecutive CIDs starting at c.
         const list = next.items.map((x) => numOf(doc, x));
-        for (let k = 0; k < list.length; k++) if (list[k] != null) table.set(c + k, list[k]);
+        for (let k = 0; k < list.length; k++) if (list[k] != null) table.set(c + k, list[k] ?? 0); // not null, k in range: never the 0
         i += 2;
         continue;
       }
       const last = typeof next === "number" ? next : null;
-      const w = typeof items[i + 2] === "number" ? items[i + 2] : null;
+      const third = items[i + 2];
+      const w = typeof third === "number" ? third : null;
       // `cFirst cLast w`: one width for the whole range. The range is bounded
       // because a malformed pair could otherwise ask for millions of entries.
       if (last != null && w != null && last >= c && last - c <= 65535) {
@@ -2983,7 +2980,7 @@ function cidWidths(doc, map) {
     }
   }
   /** @type {WidthOf} */
-  const widths = (code) => (table.has(code) ? table.get(code) : dw) * 0.001;
+  const widths = (code) => (table.get(code) ?? dw) * 0.001; // the table holds only numbers: undefined is exactly "not in it"
   return { widths, why: null };
 }
 
@@ -2995,7 +2992,7 @@ const HEX_CAP = 64; // cap the bytes echoed into an undetermined marker
 function bytesToHex(bytes, cap = HEX_CAP) {
   const n = Math.min(bytes.length, cap);
   let out = "";
-  for (let i = 0; i < n; i++) out += HEX[bytes[i] >> 4] + HEX[bytes[i] & 15];
+  for (let i = 0; i < n; i++) out += (HEX[(bytes[i] ?? 0) >> 4] ?? "") + (HEX[(bytes[i] ?? 0) & 15] ?? ""); // i is below the length, a digit below 16: never the 0 or the ""
   if (bytes.length > cap) out += "…";
   return out;
 }
@@ -3018,7 +3015,7 @@ function bytesToCodes(bytes, width, spaces = null) {
     const w = Math.max(1, width);
     for (let i = 0; i + w <= bytes.length; i += w) {
       let code = 0;
-      for (let k = 0; k < w; k++) code = code * 256 + bytes[i + k];
+      for (let k = 0; k < w; k++) code = code * 256 + (bytes[i + k] ?? 0); // i + w <= the length: never the 0
       codes.push(code); lens.push(w);
     }
     return { codes, lens, leftover: bytes.length % w };
@@ -3029,19 +3026,19 @@ function bytesToCodes(bytes, width, spaces = null) {
     for (const n of spaces.widths) {
       if (i + n > bytes.length) break;
       code = 0;
-      for (let k = 0; k < n; k++) code = code * 256 + bytes[i + k];
+      for (let k = 0; k < n; k++) code = code * 256 + (bytes[i + k] ?? 0); // i + n <= the length: never the 0
       if (spaces.list.some((r) => r.n === n && code >= r.lo && code <= r.hi)) { took = n; break; }
     }
     if (!took) {
       /* the bytes left are the start of a longer code that does not fit: misaligned, as a short final code is */
       const rem = bytes.length - i;
       let prefix = 0;
-      for (let k = 0; k < rem; k++) prefix = prefix * 256 + bytes[i + k];
+      for (let k = 0; k < rem; k++) prefix = prefix * 256 + (bytes[i + k] ?? 0); // i + rem is the length: never the 0
       if (spaces.list.some((r) => r.n > rem && prefix >= Math.floor(r.lo / 256 ** (r.n - rem)) && prefix <= Math.floor(r.hi / 256 ** (r.n - rem)))) break;
-      const n = spaces.widths[0];
+      const n = spaces.widths[0] ?? 1; // `spaces` holds two widths or more: never the 1
       if (i + n > bytes.length) break;
       code = 0;
-      for (let k = 0; k < n; k++) code = code * 256 + bytes[i + k];
+      for (let k = 0; k < n; k++) code = code * 256 + (bytes[i + k] ?? 0); // i + n <= the length: never the 0
       took = n;
     }
     codes.push(code); lens.push(took); i += took;
@@ -3103,7 +3100,7 @@ async function pageContent(doc, pageMap) {
   }
   /* the streams are one content stream, a line feed between them; the bytes are lexed as bytes (a 60 MiB page is not made a
      60 MiB string beside them, R41) */
-  if (parts.length === 1) return { data: parts[0], unread };
+  if (parts.length === 1) return { data: parts[0] ?? new Uint8Array(0), unread }; // one part: never the empty bytes
   const data = new Uint8Array(total + Math.max(0, parts.length - 1));
   let at = 0;
   parts.forEach((part, i) => { if (i) data[at++] = 0x0a; data.set(part, at); at += part.length; });
@@ -3126,18 +3123,21 @@ async function pageContent(doc, pageMap) {
 const IDENTITY_MATRIX = Object.freeze([1, 0, 0, 1, 0, 0]);
 /** @param {Matrix} a @param {Matrix} b @returns {number[]} */
 function matMul(a, b) {
+  /* a matrix is six numbers: every index below is in range, never the 0 */
+  const a0 = a[0] ?? 0, a1 = a[1] ?? 0, a2 = a[2] ?? 0, a3 = a[3] ?? 0, a4 = a[4] ?? 0, a5 = a[5] ?? 0;
+  const b0 = b[0] ?? 0, b1 = b[1] ?? 0, b2 = b[2] ?? 0, b3 = b[3] ?? 0, b4 = b[4] ?? 0, b5 = b[5] ?? 0;
   return [
-    a[0] * b[0] + a[1] * b[2],
-    a[0] * b[1] + a[1] * b[3],
-    a[2] * b[0] + a[3] * b[2],
-    a[2] * b[1] + a[3] * b[3],
-    a[4] * b[0] + a[5] * b[2] + b[4],
-    a[4] * b[1] + a[5] * b[3] + b[5],
+    a0 * b0 + a1 * b2,
+    a0 * b1 + a1 * b3,
+    a2 * b0 + a3 * b2,
+    a2 * b1 + a3 * b3,
+    a4 * b0 + a5 * b2 + b4,
+    a4 * b1 + a5 * b3 + b5,
   ];
 }
 /** The device-space y of a text line matrix under a CTM — the baseline.
  *  @param {Matrix} tlm @param {Matrix} ctm @returns {number} */
-const baselineOf = (tlm, ctm) => tlm[4] * ctm[1] + tlm[5] * ctm[3] + ctm[5];
+const baselineOf = (tlm, ctm) => (tlm[4] ?? 0) * (ctm[1] ?? 0) + (tlm[5] ?? 0) * (ctm[3] ?? 0) + (ctm[5] ?? 0); // six numbers each: never the 0
 /** Float slack only. Any baseline move a document can SEE is orders above this,
  *  so "any y change breaks the line" survives it; identical inputs through
  *  identical multiplies do not drift, and non-identical paths to one baseline do. */
@@ -3150,7 +3150,6 @@ const BASELINE_EPS = 1e-6;
 /** @typedef {{ t: "op", v: string }} ContentOp */
 /** @typedef {{ t: "arr_open" } | { t: "arr_close" } | { t: "dict_open" } | { t: "dict_close" }} ContentDelim */
 /** @typedef {ContentStr | ContentNum | ContentName | ContentOp | ContentDelim} ContentToken a content-stream token as the walks read it */
-/** @typedef {{ widths: number[], list: { n: number, lo: number, hi: number }[] }} CodeSpaces a CMap's codespace ranges of several widths */
 /**
  * @typedef {Object} TextFont a font as the text walk reads it (`loadFont`'s answer)
  * @property {boolean} isType0
@@ -3180,8 +3179,6 @@ const BASELINE_EPS = 1e-6;
  * @property {number} unpositioned
  */
 /** @typedef {{ text: string, undetermined: Marker[], placed: PagePlaced }} PageText one page's Tier 1 text */
-/** @typedef {{ text: string | null, why: string | null, tier: number }} LinkAnchor a link's anchor text (R35) */
-/** @typedef {{ page: number | null, rect: number[] | null }} AnchorSource where a link sits: its page and its annotation /Rect */
 
 /* D-502 — THE WORD-GAP THRESHOLD, IN EMS, TAKEN FROM A MEASURED DISTRIBUTION
  * AND FROM A MEASURED SWEEP OF ITS OWN VALUE (M-141).
@@ -3391,7 +3388,12 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
     if (!byCodes) byReason.set(reason, (byCodes = new Map(null)));
     const key = count === 1 ? codes : `${codes}\u0000${count}`;
     let m = byCodes.get(key);
-    if (!m) { m = Object.freeze(/** @type {Marker} */ ({ page: pageIdx, reason, font, codes, count })); byCodes.set(key, m); }
+    if (!m) {
+      /** @type {Marker} */
+      const fresh = { page: pageIdx, reason, font, codes, count };
+      Object.freeze(fresh); // freezes `fresh` itself, and hands back the same object
+      m = fresh; byCodes.set(key, m);
+    }
     undetermined.push(m);
   };
   /** @type {TextFont | null | undefined} */
@@ -3639,7 +3641,7 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
    * @returns {void} */
   const softSpace = () => {
     if (!pieces.length) return;
-    const last = pieces.at(-1);
+    const last = pieces.at(-1) ?? ""; // the list is not empty: never the ""
     if (last.endsWith(" ") || last.endsWith("\n")) return;
     pieces.push(" "); boxes.push(null);
     softAt = pieces.length;
@@ -3697,7 +3699,7 @@ async function extractPageText(doc, pageIdx, pageMap, fontCache, wantPlaced = tr
    * @returns {void} */
   const penToLine = () => { tmat = tlm.slice(); penKnown = true; markInk(); };
 
-  /** @param {Iterable<ContentToken>} toks @param {number} depth @param {number[]} formChain @returns {Promise<void>} */
+  /** @param {Iterable<ContentToken, void, undefined>} toks @param {number} depth @param {number[]} formChain @returns {Promise<void>} */
   const run = async (toks, depth, formChain) => {
   for (const tk of toks) {
     if (slice && ++slice.n >= SLICE_UNITS) await slice.go();   /* R45: a page's token walk gives the thread back on a bounded slice */
@@ -4078,7 +4080,7 @@ function pageDrawsImage(doc, resources) {
  *   partly_undecodable — text found, and a code under the rect decoded to nothing.
  * `tier` is 1 always: when tier 2 later replaces a page's text, the anchor stays
  * tier 1's reading and says so. */
-/** @param {PlacedGlyphs | null} placed @param {AnchorSource | null | undefined} source @returns {LinkAnchor} */
+/** @param {PlacedGlyphs | null} placed @param {LinkSource | null | undefined} source @returns {LinkAnchor} */
 function anchorOf(placed, source) {
   if (!source || !Array.isArray(source.rect) || !Number.isInteger(source.page))
     return { text: null, why: "no_rect", tier: 1 };
@@ -4089,7 +4091,7 @@ function anchorOf(placed, source) {
   const inside = (pt) => pt[0] >= x0 && pt[0] <= x1 && pt[1] >= y0 && pt[1] <= y1;
   let out = "", gap = false;
   for (let i = 0; i < placed.pieces.length; i++) {
-    const p = placed.pieces[i], bx = placed.boxes[i];
+    const p = placed.pieces[i] ?? "", bx = placed.boxes[i]; // i is below the length: never the ""
     if (bx && !/^\s*$/.test(p) && inside(bx.c)) {
       if (gap && out.length) out += " ";
       out += p; gap = false;
@@ -4112,7 +4114,8 @@ function anchorOf(placed, source) {
  *  returns, so a long document never holds more than one page's at a time (R41).
  * @param {PdfDoc} doc
  * @param {(page: number, placed: PlacedGlyphs) => void} [onPlaced]
- * @param {Set<number>} [linkPages] */
+ * @param {Set<number | null>} [linkPages] the pages links sit on (null, a link on no page, is never a page read)
+ * @returns {Promise<PdfTextReading>} */
 async function extractText(doc, onPlaced = () => {}, linkPages = new Set()) {
   /* D-251: WHO MADE THIS LAYER. Read ONCE, from the file's own /Info, and
      carried on the text shape rather than on the document — because the claim
@@ -4127,6 +4130,7 @@ async function extractText(doc, onPlaced = () => {}, linkPages = new Set()) {
   // The plane escalates on this to the pdf-worker (I6), which decrypts it.
   if (doc.isEncrypted()) {
     doc.note("encrypted");
+    /** @type {Marker} */
     const marker = { page: null, reason: "encrypted", font: null, codes: "", count: 0 };
     return { document: "", pages: [], undetermined: [marker],
              counts: { chars: 0, undetermined: 1 }, producer };
@@ -4234,7 +4238,7 @@ async function extractText(doc, onPlaced = () => {}, linkPages = new Set()) {
  * @property {string[]} filters
  * @property {boolean} axis_aligned
  */
-/** @typedef {{ kind: "image", ref: string, page: number, rect: number[] }} PdfImageAddress the IC-1 `image` reference's address part */
+/** @typedef {{ kind: "image", ref: string, page: number, rect: PageRect }} PdfImageAddress the IC-1 `image` reference's address part */
 /** @typedef {PdfImageAddress & ImageFacts} ImagePlacement one image a page paints (R16) */
 /** @typedef {{ stream: PdfStream | null, ctm: number[] }} PlacementSource a placement's stream (null for an inline image) and composed CTM (R32) */
 /** @typedef {{ images: ImagePlacement[], why: null } | { images: null, why: string }} PageImages a page's images, or null with the reason (R16, R17) */
@@ -4255,10 +4259,10 @@ const r3 = (v) => { const x = Math.round(v * 1000) / 1000; return x === 0 ? 0 : 
  *  R16 here and text-chain's R98 state the same `an image on page <n+1>`.
  * @template {object} E
  * @param {number} page 0-based
- * @param {number[]} rect [x0,y0,x1,y1] in the page's default user space
- * @param {E} [extra] members the reference carries beside its address
+ * @param {PageRect} rect [x0,y0,x1,y1] in the page's default user space
+ * @param {E} extra members the reference carries beside its address
  * @returns {PdfImageAddress & E} */
-export function pdfImageRef(page, rect, extra = {}) {
+export function pdfImageRef(page, rect, extra) {
   return { kind: "image", ref: word("pdfstructure.image_page", { page: String(page + 1) }), page, rect, ...extra };
 }
 
@@ -4273,7 +4277,7 @@ function mulMatrix(m, c) {
 }
 
 /** The unit square through `ctm`, as an axis-aligned [x0,y0,x1,y1].
- * @param {number[]} ctm @returns {number[]} */
+ * @param {number[]} ctm @returns {PageRect} */
 function unitSquareRect(ctm) {
   const pts = [[0, 0], [1, 0], [0, 1], [1, 1]].map(/** @returns {[number, number]} */ ([x = 0, y = 0]) =>
     [(ctm[0] ?? 0) * x + (ctm[2] ?? 0) * y + (ctm[4] ?? 0), (ctm[1] ?? 0) * x + (ctm[3] ?? 0) * y + (ctm[5] ?? 0)]);
@@ -4285,8 +4289,12 @@ function unitSquareRect(ctm) {
 function matrixOf(doc, v) {
   const a = doc.resolve(v);
   if (!a || typeof a !== "object" || a.t !== "arr" || a.items.length !== 6) return null;
-  const n = a.items.map((x) => doc.resolve(x));
-  return n.every((x) => typeof x === "number" && Number.isFinite(x)) ? n : null;
+  /* the six entries resolved, then each checked: a fixed list written out */
+  const m0 = doc.resolve(a.items[0]), m1 = doc.resolve(a.items[1]), m2 = doc.resolve(a.items[2]);
+  const m3 = doc.resolve(a.items[3]), m4 = doc.resolve(a.items[4]), m5 = doc.resolve(a.items[5]);
+  return typeof m0 === "number" && Number.isFinite(m0) && typeof m1 === "number" && Number.isFinite(m1)
+    && typeof m2 === "number" && Number.isFinite(m2) && typeof m3 === "number" && Number.isFinite(m3)
+    && typeof m4 === "number" && Number.isFinite(m4) && typeof m5 === "number" && Number.isFinite(m5) ? [m0, m1, m2, m3, m4, m5] : null;
 }
 
 /** @param {PdfDoc} doc @param {PdfMap} dict @returns {string[]} */
@@ -4294,7 +4302,7 @@ function imageFilters(doc, dict) {
   const f = doc.resolve(dict.Filter);
   if (!f) return [];
   if (typeof f === "object" && f.t === "name") return [f.v];
-  if (typeof f === "object" && f.t === "arr") return f.items.map((x) => nameOf(doc, x)).filter(Boolean);
+  if (typeof f === "object" && f.t === "arr") return /** @type {string[]} the file's filter names: `Boolean` drops every null */ (f.items.map((x) => nameOf(doc, x)).filter(Boolean));
   return [];
 }
 
@@ -4392,12 +4400,13 @@ async function pageImagesOf(doc, pageIdx, sl) {
           if (sub === "Image") {
             const filters = imageFilters(doc, st.dict);
             const last = filters[filters.length - 1] || null;
+            const width = doc.resolve(st.dict.Width), height = doc.resolve(st.dict.Height);
             const placement = pdfImageRef(pageIdx, unitSquareRect(ctm), {
               mime: IMAGE_FILE_MIME[String(last)] ?? null,
               name: nameTok && nameTok.t === "name" ? nameTok.v : null,
               inline: false,
-              width: typeof doc.resolve(st.dict.Width) === "number" ? doc.resolve(st.dict.Width) : null,
-              height: typeof doc.resolve(st.dict.Height) === "number" ? doc.resolve(st.dict.Height) : null,
+              width: typeof width === "number" ? width : null,
+              height: typeof height === "number" ? height : null,
               filters,
               axis_aligned: ctm[1] === 0 && ctm[2] === 0,
             });
@@ -4439,7 +4448,8 @@ async function pageImagesOf(doc, pageIdx, sl) {
   try {
     await walk(top.text, pageResources(doc, pageMap), [1, 0, 0, 1, 0, 0], 0, []);
   } catch (e) {
-    return { images: null, why: String(e && e.message || e).slice(0, 120) };
+    /* everything the walk throws is an Error (its own, or the platform's) */
+    return { images: null, why: String((e instanceof Error && e.message) || e).slice(0, 120) };
   }
   return { images, why: null };
 }
@@ -4450,7 +4460,7 @@ async function pageImagesOf(doc, pageIdx, sl) {
  */
 async function extractImages(doc) {
   if (doc.isEncrypted()) return { images: null, why: "encrypted" };
-  /** @type {PaintedImage[]} */
+  /** @type {ImagePlacement[]} */
   const all = [];
   for (let idx = 0; idx < doc.pageCount; idx++) {
     const got = await pdfPageImages(doc, idx);
@@ -4466,7 +4476,7 @@ async function extractImages(doc) {
  * @property {number} page
  * @property {PageRect} rect
  */
-/** @typedef {{ images: PaintedImage[] | null, why: string | null }} DocImages every page's images, or null with the reason */
+/** @typedef {{ images: ImagePlacement[] | null, why: string | null }} DocImages every page's images, or null with the reason */
 /**
  * @typedef {Object} MarkablePage one page of tier 1's text, as the markers below read and extend it
  * @property {number} page
@@ -4550,12 +4560,11 @@ function inheritedAttr(doc, pageMap, key) {
 function inheritedBox(doc, pageMap, key) {
   const a = inheritedAttr(doc, pageMap, key);
   if (!a || typeof a !== "object" || a.t !== "arr" || a.items.length !== 4) return null;
-  /** @type {PdfValue[]} */
-  const v = a.items.map((x) => doc.resolve(x));
-  if (!v.every((x) => typeof x === "number" && Number.isFinite(x))) return null;
-  /* the file's own box array (its own bytes, decoded), just checked to be four finite numbers */
-  const n = /** @type {PageRect} */ (v);
-  return [Math.min(n[0], n[2]), Math.min(n[1], n[3]), Math.max(n[0], n[2]), Math.max(n[1], n[3])];
+  /* the four entries resolved, then each checked: a fixed list written out */
+  const n0 = doc.resolve(a.items[0]), n1 = doc.resolve(a.items[1]), n2 = doc.resolve(a.items[2]), n3 = doc.resolve(a.items[3]);
+  if (!(typeof n0 === "number" && Number.isFinite(n0) && typeof n1 === "number" && Number.isFinite(n1)
+    && typeof n2 === "number" && Number.isFinite(n2) && typeof n3 === "number" && Number.isFinite(n3))) return null;
+  return [Math.min(n0, n2), Math.min(n1, n3), Math.max(n0, n2), Math.max(n1, n3)];
 }
 
 /** A page's visible box, [x0,y0,x1,y1]: CropBox inside MediaBox, each inherited
@@ -4745,7 +4754,7 @@ function markImagesUnread(doc, text, images) {
 /**
  * @typedef {Object} PageBoxes every page's box, each distinct box once
  * @property {PageBox[]} boxes
- * @property {(number | null | undefined)[]} of_page `undefined` never occurs: an index is read only after it was set
+ * @property {(number | null)[]} of_page page i's box, by its index in `boxes`; null where it cannot be read
  */
 /**
  * @param {PdfDoc} doc
@@ -4784,8 +4793,8 @@ function* pageBoxSteps(doc) {
   /** @type {PageBox[]} */
   const boxes = [];
   /** @type {Map<string, number>} */
-  const key = new Map();
-  /** @type {(number | null | undefined)[]} */
+  const key = new Map(undefined);
+  /** @type {(number | null)[]} */
   const of_page = [];
   for (let idx = 0; idx < doc.pageCount; idx++) {
     if (idx && idx % SLICE_OBJECTS === 0) yield;
@@ -4793,7 +4802,7 @@ function* pageBoxSteps(doc) {
     if (!b) { of_page.push(null); continue; }
     const k = JSON.stringify(b);
     if (!key.has(k)) { key.set(k, boxes.length); boxes.push(b); }
-    of_page.push(key.get(k));
+    of_page.push(key.get(k) ?? null); // set just above: never the null
   }
   return { boxes, of_page };
 }
@@ -4828,11 +4837,11 @@ function* pageBoxSteps(doc) {
  * a clean one. `[]` is a measured nothing. */
 const ACTIVE_WALK_DEPTH = 64;
 
-/** @typedef {string | string[] | PdfValue} ActiveDetail what an item adds: an action's name, a list of keys, a target, or `/R` as resolved (a number) */
+/** @typedef {string | string[] | number | null} ActiveDetail what an item adds: an action's name, a list of keys, a target, `/R` as resolved (a number), or null */
 /**
  * @typedef {Object} ActiveWhere where an item sits
  * @property {number} object
- * @property {number | null | undefined} page `undefined` never occurs: a page is read only where one was set
+ * @property {number | null} page the page the object belongs to, or null
  * @property {string} key
  */
 /**
@@ -4851,9 +4860,10 @@ function extractActive(doc) {
   /* The page an object belongs to: a page itself, or an annotation one of
      them lists (the first page wins). */
   /** @type {Map<number, number>} */
-  const pageOf = new Map();
+  const pageOf = new Map(undefined);
   for (let idx = 0; idx < doc.pageCount; idx++) {
     const num = doc._pageOrder[idx];
+    if (num === undefined) continue; // never: idx is below the count; a key of undefined would match no object number
     if (!pageOf.has(num)) pageOf.set(num, idx);
   }
   for (let idx = 0; idx < doc.pageCount; idx++) {
@@ -4867,7 +4877,7 @@ function extractActive(doc) {
   /** @type {ActiveItem[]} */
   const items = [];
   for (const num of [...doc._objs.keys()].sort((a, b) => a - b)) {
-    const page = pageOf.has(num) ? pageOf.get(num) : null;
+    const page = pageOf.get(num) ?? null; // the map holds only numbers: undefined is exactly "no page"
     walkActive(doc, doc._objs.peek(num), efNodes, 0,
       (kind, key, detail) => items.push({ kind, where: { object: num, page, key }, detail }));
   }
@@ -4965,7 +4975,7 @@ function walkActive(doc, v, efNodes, depth, emit) {
         /* R23's own test: the Standard handler's dictionary, a bare name and a
            numeric /R, which the standard requires stay unencrypted. */
         if (val && typeof val === "object" && val.t === "name" && val.v === "Standard" && map.R != null && typeof doc.resolve(map.R) === "number")
-          once("encryption", key, doc.resolve(map.R));
+          once("encryption", key, /** @type {number} the file's /R: a number, checked just above */ (doc.resolve(map.R)));
         break;
       case "Names": {
         if (!efNodes.has(map)) break;
@@ -5032,11 +5042,6 @@ function launchTarget(doc, action) {
  * none, with the note `title_undecodable`; no character is replaced or guessed,
  * and nothing is invented from a file name or a heading. */
 
-/**
- * @typedef {Object} PdfMetadata R39's `metadata`
- * @property {string} [title] the decoded /Info /Title, where it is not blank
- * @property {string} [source] always "/Info" once built (absent only while it is being built)
- */
 
 /** PDFDocEncoding's code points above 0x17 that are not Latin-1 (ISO 32000-1
  *  Annex D.2): 0x18-0x1F and 0x80-0xA0. Codes 0x7F, 0x9F and 0xAD are undefined. */
@@ -5060,16 +5065,16 @@ function decodePdfTextStrict(raw) {
     if (raw.length % 2) return null;
     /** @type {number[]} */
     const units = [];
-    for (let i = 2; i < raw.length; i += 2) units.push((raw[i] << 8) | raw[i + 1]);
+    for (let i = 2; i < raw.length; i += 2) units.push(((raw[i] ?? 0) << 8) | (raw[i + 1] ?? 0)); // the length is even: never the 0
     let out = "";
     for (let i = 0; i < units.length; i++) {
-      const u = units[i];
+      const u = units[i] ?? 0; // i is below the count: never the 0
       if (u === 0x1b) { // language tag: ESC, code, ESC
         const close = units.indexOf(0x1b, i + 1);
         if (close === -1) return null;
         i = close;
       } else if (u >= 0xd800 && u <= 0xdbff) {
-        const lo = units[i + 1];
+        const lo = units[i + 1] ?? 0; // past the end, 0 is outside the range exactly as undefined was
         if (!(lo >= 0xdc00 && lo <= 0xdfff)) return null;
         out += String.fromCharCode(u, lo); i++;
       } else if (u >= 0xdc00 && u <= 0xdfff) {
@@ -5083,7 +5088,7 @@ function decodePdfTextStrict(raw) {
     if (b === 0x09 || b === 0x0a || b === 0x0d || (b >= 0x20 && b < 0x7f) || (b >= 0xa1 && b <= 0xff && b !== 0xad)) {
       out += String.fromCharCode(b);
     } else if (b in PDFDOC_HIGH) {
-      out += String.fromCharCode(PDFDOC_HIGH[b]);
+      out += String.fromCharCode(PDFDOC_HIGH[b] ?? 0); // `b in` the table: never the 0
     } else return null;
   }
   return out;
@@ -5166,34 +5171,36 @@ const CODE_LENGTH_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2
  */
 function huffman(lengths) {
   const count = new Int32Array(16);
-  for (const l of lengths) count[l]++;
+  /* a length past 15 reads and writes nothing in a typed array, with or without the 0 */
+  for (const l of lengths) count[l] = (count[l] ?? 0) + 1;
   let left = 1;
   for (let len = 1; len <= 15; len++) {
-    left = left * 2 - count[len];
+    left = left * 2 - (count[len] ?? 0); // len is below 16: never the 0
     if (left < 0) return null;
   }
   const offs = new Int32Array(16);
-  for (let len = 1; len < 15; len++) offs[len + 1] = offs[len] + count[len];
+  for (let len = 1; len < 15; len++) offs[len + 1] = (offs[len] ?? 0) + (count[len] ?? 0); // len is below 16: never the 0
   const symbol = new Int32Array(lengths.length);
-  lengths.forEach((l, s) => { if (l) symbol[offs[l]++] = s; });
+  lengths.forEach((l, s) => { if (l) { const at = offs[l] ?? 0; offs[l] = at + 1; symbol[at] = s; } }); // l is a length of 1 to 15: never the 0
   return { count, symbol };
 }
 
 /** @typedef {{ count: Int32Array, symbol: Int32Array }} Huffman a canonical Huffman table: codes of each length, symbols in code order */
 /** @typedef {{ lit: Huffman, dist: Huffman }} HuffmanPair the literal/length and distance tables of one block */
-/** @typedef {{ data: Uint8Array | null, len: number, full: boolean, end: number }} Inflated `data` null only when counting */
+/** @typedef {{ data: Uint8Array | null, len: number, full: boolean, end: number }} InflateOutput `data` null only when counting */
 
 /** @type {HuffmanPair | null} */
 let FIXED_TABLES = null;
 /** @returns {HuffmanPair} */
 function fixedTables() {
   if (!FIXED_TABLES) {
-    /** @type {number[]} */
-    const l = new Array(288).fill(8);
+    const l = Array.from({ length: 288 }, () => 8);
     for (let i = 144; i < 256; i++) l[i] = 9;
     for (let i = 256; i < 280; i++) l[i] = 7;
+    const lit = huffman(l), dist = huffman(Array.from({ length: 30 }, () => 5));
     /* the fixed lengths of RFC 1951 §3.2.6 fill the code space exactly: never null */
-    FIXED_TABLES = { lit: /** @type {Huffman} */ (huffman(l)), dist: /** @type {Huffman} */ (huffman(new Array(30).fill(5))) };
+    if (!lit || !dist) throw new Error("fixed tables");
+    FIXED_TABLES = { lit, dist };
   }
   return FIXED_TABLES;
 }
@@ -5208,10 +5215,11 @@ function fixedTables() {
  * @param {number} max
  * @param {number} [expect]
  * @param {boolean} [count]
- * @returns {Inflated | null}
+ * @returns {InflateOutput | null}
  */
 function inflateSync(src, max, expect, count = false) {
-  const zlibHead = src.length >= 2 && (src[0] & 0x0f) === 8 && ((src[0] << 8) | src[1]) % 31 === 0;
+  /* the length is checked first: never the 0 */
+  const zlibHead = src.length >= 2 && ((src[0] ?? 0) & 0x0f) === 8 && (((src[0] ?? 0) << 8) | (src[1] ?? 0)) % 31 === 0;
   let pos = zlibHead ? 2 : 0, bitBuf = 0, bitCnt = 0;
   /* `count`: no output is kept, only its length; a 64 KiB ring holds the last 32 KiB that a match can reach. */
   const M = count ? 0xffff : -1;
@@ -5224,7 +5232,7 @@ function inflateSync(src, max, expect, count = false) {
   const bits = (n) => {
     while (bitCnt < n) {
       if (pos >= src.length) throw new Error("eof");
-      bitBuf |= src[pos++] << bitCnt; bitCnt += 8;
+      bitBuf |= (src[pos++] ?? 0) << bitCnt; bitCnt += 8; // pos is below the length: never the 0
     }
     const v = bitBuf & ((1 << n) - 1);
     bitBuf >>>= n; bitCnt -= n;
@@ -5238,8 +5246,9 @@ function inflateSync(src, max, expect, count = false) {
     let code = 0, first = 0, index = 0;
     for (let len = 1; len <= 15; len++) {
       code |= bits(1);
-      const c = h.count[len];
-      if (code - c < first) return h.symbol[index + (code - first)];
+      /* len is below 16, and a canonical code's index is below the symbols' count: never the 0 */
+      const c = h.count[len] ?? 0;
+      if (code - c < first) return h.symbol[index + (code - first)] ?? 0;
       index += c; first = (first + c) << 1; code <<= 1;
     }
     throw new Error("bad code");
@@ -5265,13 +5274,14 @@ function inflateSync(src, max, expect, count = false) {
       if (type === 0) {
         bitBuf = 0; bitCnt = 0;
         if (pos + 4 > src.length) throw new Error("eof");
-        const len = src[pos] | (src[pos + 1] << 8);
-        if ((len ^ 0xffff) !== (src[pos + 2] | (src[pos + 3] << 8))) throw new Error("stored length");
+        /* pos + 4 is within the length: never the 0 */
+        const len = (src[pos] ?? 0) | ((src[pos + 1] ?? 0) << 8);
+        if ((len ^ 0xffff) !== ((src[pos + 2] ?? 0) | ((src[pos + 3] ?? 0) << 8))) throw new Error("stored length");
         pos += 4;
         if (pos + len > src.length) throw new Error("eof");
         const take = Math.min(len, max - o);
         room(take);
-        if (count) for (let i = 0; i < take; i++) out[(o + i) & M] = src[pos + i];
+        if (count) for (let i = 0; i < take; i++) out[(o + i) & M] = src[pos + i] ?? 0; // pos + len is within the length: never the 0
         else out.set(src.subarray(pos, pos + take), o);
         o += take; pos += len;
         if (take < len) throw STOP;
@@ -5286,9 +5296,8 @@ function inflateSync(src, max, expect, count = false) {
       else {
         const nlen = bits(5) + 257, ndist = bits(5) + 1, ncode = bits(4) + 4;
         if (nlen > 286 || ndist > 30) throw new Error("counts");
-        /** @type {number[]} */
-        const cl = new Array(19).fill(0);
-        for (let i = 0; i < ncode; i++) cl[CODE_LENGTH_ORDER[i]] = bits(3);
+        const cl = Array.from({ length: 19 }, () => 0);
+        for (let i = 0; i < ncode; i++) cl[CODE_LENGTH_ORDER[i] ?? 0] = bits(3); // ncode is at most 19: never the 0
         const clh = huffman(cl);
         if (!clh) throw new Error("code lengths");
         /** @type {number[]} */
@@ -5300,7 +5309,7 @@ function inflateSync(src, max, expect, count = false) {
             /** @type {number} */
             let rep;
             let val = 0;
-            if (sym === 16) { if (!lens.length) throw new Error("repeat"); val = lens[lens.length - 1]; rep = 3 + bits(2); }
+            if (sym === 16) { if (!lens.length) throw new Error("repeat"); val = lens[lens.length - 1] ?? 0; rep = 3 + bits(2); }
             else if (sym === 17) rep = 3 + bits(3);
             else rep = 11 + bits(7);
             if (lens.length + rep > nlen + ndist) throw new Error("repeat");
@@ -5317,14 +5326,14 @@ function inflateSync(src, max, expect, count = false) {
         if (sym === 256) break;
         const li = sym - 257;
         if (li >= 29) throw new Error("length symbol");
-        const len = LEN_BASE[li] + bits(LEN_EXTRA[li]);
+        const len = (LEN_BASE[li] ?? 0) + bits(LEN_EXTRA[li] ?? 0); // li is 0 to 28: never the 0
         const ds = decode(dist);
         if (ds >= 30) throw new Error("distance symbol");
-        const d = DIST_BASE[ds] + bits(DIST_EXTRA[ds]);
+        const d = (DIST_BASE[ds] ?? 0) + bits(DIST_EXTRA[ds] ?? 0); // ds is 0 to 29: never the 0
         if (d > o) throw new Error("distance");
         const take = Math.min(len, max - o);
         room(take);
-        for (let i = 0; i < take; i++, o++) out[o & M] = out[(o - d) & M];
+        for (let i = 0; i < take; i++, o++) out[o & M] = out[(o - d) & M] ?? 0; // d <= o, inside the output or the ring: never the 0
         if (take < len) throw STOP;
       }
     }
@@ -5360,7 +5369,8 @@ function inflateChecked(src, max, expect) {
  * @returns {{ data: Uint8Array, over?: undefined } | { over: number, data?: undefined } | null}
  */
 function inflateProved(src, max, expect) {
-  if (!(src.length >= 6 && (src[0] & 0x0f) === 8 && ((src[0] << 8) | src[1]) % 31 === 0 && !(src[1] & 0x20))) return null;
+  /* the length is checked first: never the 0 */
+  if (!(src.length >= 6 && ((src[0] ?? 0) & 0x0f) === 8 && (((src[0] ?? 0) << 8) | (src[1] ?? 0)) % 31 === 0 && !((src[1] ?? 0) & 0x20))) return null;
   let len = expect;
   if (len === undefined || !Number.isInteger(len) || len < 0) {
     const c = inflateSync(src, max, undefined, true);
@@ -5372,8 +5382,10 @@ function inflateProved(src, max, expect) {
   if (!r) return null;
   if (!r.full) return { over: r.len };
   if (!r.data || r.data.length !== len || r.end + 4 !== src.length) return null; // `!r.data` never decides: this call keeps its output
-  const want = ((src[r.end] << 24) | (src[r.end + 1] << 16) | (src[r.end + 2] << 8) | src[r.end + 3]) >>> 0;
-  return adler32(r.data) === want ? { data: r.data } : null;
+  /* r.end + 4 is the length: never the 0 */
+  const want = (((src[r.end] ?? 0) << 24) | ((src[r.end + 1] ?? 0) << 16) | ((src[r.end + 2] ?? 0) << 8) | (src[r.end + 3] ?? 0)) >>> 0;
+  if (adler32(r.data) !== want) return null;
+  return { data: r.data };
 }
 
 const OBJ_WINDOW = 4096;               // the first look at an object; grown only while its dictionary is unfinished
@@ -5447,7 +5459,11 @@ const startsAscii = (b, p, s) => { for (let k = 0; k < s.length; k++) if (b[p + 
  * @param {XrefEntry | null} b
  * @returns {boolean}
  */
-const sameEntry = (a, b) => !!a && !!b && a.type === b.type && a.off === b.off && a.stm === b.stm && a.idx === b.idx;
+const sameEntry = (a, b) => !!a && !!b && a.type === b.type
+  /* an entry holds no member but its kind's, so two of one kind agree where their own members do (a member it lacks is
+     undefined in both) */
+  && (a.type !== 1 || b.type !== 1 || a.off === b.off)
+  && (a.type !== 2 || b.type !== 2 || (a.stm === b.stm && a.idx === b.idx));
 
 /** One file read through its cross-reference sections. See the block above. */
 class XrefReader {
@@ -5456,9 +5472,9 @@ class XrefReader {
     /** @type {Uint8Array} */
     this.b = bytes;
     /** @type {Map<number, PdfValue>} */
-    this.objs = new Map();
+    this.objs = new Map(undefined);
     /** @type {Map<number, ObjStmPack>} */
-    this.packs = new Map();
+    this.packs = new Map(undefined);
     /** @type {Set<number>} */
     this.busy = new Set();
     /** @type {XrefSection[] | null} */
@@ -5631,8 +5647,11 @@ class XrefReader {
     const w = this.deref(dict.W);
     if (!w || typeof w !== "object" || w.t !== "arr" || w.items.length !== 3
       || !w.items.every((x) => typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= 8)) return null;
-    /* the file's own /W (its own bytes, decoded), just checked to be three whole numbers */
-    const widths = /** @type {[number, number, number]} */ (w.items);
+    /* the file's own /W, just checked to be three whole numbers: the check below never answers */
+    const w0 = w.items[0], w1 = w.items[1], w2 = w.items[2];
+    if (typeof w0 !== "number" || typeof w1 !== "number" || typeof w2 !== "number") return null;
+    /** @type {[number, number, number]} */
+    const widths = [w0, w1, w2];
     const cols = widths[0] + widths[1] + widths[2];
     if (!cols) return null;
     const size = this.num(dict.Size);
@@ -5641,9 +5660,10 @@ class XrefReader {
     const ranges = [];
     if (idx && typeof idx === "object" && idx.t === "arr") {
       for (let i = 0; i + 1 < idx.items.length; i += 2) {
-        /* the file's own /Index (its own bytes, decoded): each pair is checked to be whole numbers before it is used */
-        if (!Number.isInteger(idx.items[i]) || !Number.isInteger(idx.items[i + 1]) || /** @type {number} */ (idx.items[i + 1]) < 0) return null;
-        ranges.push(/** @type {[number, number]} */ ([idx.items[i], idx.items[i + 1]]));
+        /* the file's own /Index: each pair is checked to be whole numbers before it is used (a whole number is a number) */
+        const from = idx.items[i], n = idx.items[i + 1];
+        if (typeof from !== "number" || typeof n !== "number" || !Number.isInteger(from) || !Number.isInteger(n) || n < 0) return null;
+        ranges.push([from, n]);
       }
     } else if (size !== null && Number.isInteger(size)) ranges.push([0, size]);
     else return null;
@@ -5655,7 +5675,7 @@ class XrefReader {
      * @param {number} n
      * @returns {number}
      */
-    const field = (at, n) => { let v = 0; for (let k = 0; k < n; k++) v = v * 256 + data[at + k]; return v; };
+    const field = (at, n) => { let v = 0; for (let k = 0; k < n; k++) v = v * 256 + (data[at + k] ?? 0); return v; }; // a row is read only within the data: never the 0
     /**
      * @param {number} n
      * @returns {XrefEntry | null}
@@ -5790,9 +5810,8 @@ class XrefReader {
     if (pack.pairs[idx * 2] === n) at = idx * 2;
     else for (let i = 0; i + 1 < pack.pairs.length; i += 2) if (pack.pairs[i] === n) { at = i; break; }
     if (at < 0 || !Number.isFinite(pack.pairs[at + 1])) return null;
-    /* the object stream's own header (its own bytes, decoded): the offset was just checked to be a finite number */
     /** @type {Parsed | null} */
-    const r = parseValueSafe(pack.inner, pack.first + /** @type {number} */ (pack.pairs[at + 1]));
+    const r = parseValueSafe(pack.inner, pack.first + (pack.pairs[at + 1] ?? 0)); // just checked to be finite: never the 0
     return r ? r.value : null;
   }
 
@@ -5902,7 +5921,7 @@ function xmlText(raw) {
     /** @type {number} */
     let cp;
     if (ref[0] === "#") cp = ref[1] === "x" ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10);
-    else if (ref in XML_ENTITIES) return XML_ENTITIES[ref];
+    else if (ref in XML_ENTITIES) return XML_ENTITIES[ref] ?? ""; // `in` the table: never the ""
     else { bad = true; return ""; }
     if (!(cp >= 0x20 || cp === 0x09 || cp === 0x0a || cp === 0x0d) || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) { bad = true; return ""; }
     return String.fromCodePoint(cp);
@@ -5922,18 +5941,19 @@ function xmpTitle(packetBytes) {
     text = new TextDecoder(bom, { fatal: true }).decode(packetBytes);
   } catch { return null; }
   const ns = /xmlns:([A-Za-z_][\w.-]*)\s*=\s*["']http:\/\/purl\.org\/dc\/elements\/1\.1\/["']/.exec(text);
-  const p = ns ? ns[1] : "dc";
+  const p = ns ? ns[1] ?? "dc" : "dc"; // the group is in every match: never the "dc" of the `??`
   const block = new RegExp(`<${p}:title(?:\\s[^>]*)?>([\\s\\S]*?)</${p}:title\\s*>`).exec(text);
   if (!block) return null;
   /** @type {string | null} */
   let first = null;
-  for (const li of block[1].matchAll(/<[\w.-]+:li\b([^>]*)>([\s\S]*?)<\/[\w.-]+:li\s*>/g)) {
-    if (li[1].trim().endsWith("/")) continue;
-    const inner = li[2].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (/** @type {string} */ _, /** @type {string} */ c) => c.replace(/&/g, "&amp;").replace(/</g, "&lt;"));
+  /* every group below is in every match: never the "" */
+  for (const li of (block[1] ?? "").matchAll(/<[\w.-]+:li\b([^>]*)>([\s\S]*?)<\/[\w.-]+:li\s*>/g)) {
+    if ((li[1] ?? "").trim().endsWith("/")) continue;
+    const inner = (li[2] ?? "").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (/** @type {string} */ _, /** @type {string} */ c) => c.replace(/&/g, "&amp;").replace(/</g, "&lt;"));
     if (/</.test(inner)) continue;
     const t = xmlText(inner);
     if (t == null || !t.trim().length) continue;
-    if (/xml:lang\s*=\s*["']x-default["']/.test(li[1])) return t;
+    if (/xml:lang\s*=\s*["']x-default["']/.test(li[1] ?? "")) return t;
     if (first == null) first = t;
   }
   return first;
@@ -5952,10 +5972,10 @@ export function pdfTitle(bytes) {
     /* R10's choice: the newest trailer's /Info, an earlier one when it dangles. */
     for (const sec of f.sections()) {
       const ref = sec.trailer.Info;
-      const info = ref && ref.t === "ref" ? f.dict(ref) : null;
+      const info = ref && typeof ref === "object" && ref.t === "ref" ? f.dict(ref) : null;
       if (!info) continue;
       const t = f.deref(info.Title);
-      if (t && t.t === "str") {
+      if (t && typeof t === "object" && t.t === "str") {
         const text = decodePdfTextStrict(t.raw);
         if (text !== null && text.trim().length) return text;
       }
@@ -5963,7 +5983,7 @@ export function pdfTitle(bytes) {
     }
     const root = f.dict(f.trailerValue("Root"));
     const meta = root ? f.deref(root.Metadata) : null;
-    if (!meta || meta.t !== "stream") return null;
+    if (!meta || typeof meta !== "object" || meta.t !== "stream") return null;
     const got = f.streamData(meta, XMP_MAX);
     return got ? xmpTitle(got.data) : null;
   } catch {
@@ -5990,7 +6010,7 @@ export function pdfTitle(bytes) {
  * @property {number} limit_mb
  * @property {number} text_share
  */
-/** @typedef {{ page: number | null, rect: number[] | null }} LinkSource a link's element reference: its page (0-based) and its annotation's /Rect; null where it has none */
+/** @typedef {{ page: number | null, rect: PageRect | null }} LinkSource a link's element reference: its page (0-based) and its annotation's /Rect; null where it has none */
 /** @typedef {{ text: string | null, why: string | null, tier: 1 }} LinkAnchor R35: a link's anchor text as tier 1 read it, or why there is none */
 /**
  * @typedef {Object} IntraLink R5: an embedded file, content-addressed
@@ -6020,22 +6040,21 @@ export function pdfTitle(bytes) {
  * @typedef {Object} UndeterminedLink R6: a link that cannot be resolved, recorded with why
  * @property {"undetermined"} partition
  * @property {null} wrapper
- * @property {{ why: string, dest?: string, name?: string | null }} target
+ * @property {{ why: string, dest?: string | undefined, name?: string | null }} target `dest` is present (and may be undefined) where a destination was looked up
  * @property {LinkSource | null} source
  * @property {LinkAnchor} [anchor] set on every link an answer holds
  */
 /** @typedef {IntraLink | UrlLink | AnchorLink | UndeterminedLink} PdfLink one outbound link (R3-R6) */
 /** @typedef {{ anchor: number, intra: number, deferred: number, refused: number, undetermined: number }} LinkCounts R7: the links in each partition */
 /**
- * @typedef {Object} ProducerReading D-251: who made the text layer, from the trailer's /Info
+ * @typedef {Object} ProducerReading D-251: who made the text layer, from the trailer's /Info (`classifyProducer` freezes it)
  * @property {string | null} producer
  * @property {string | null} creator
  * @property {"ocr" | "undetermined"} determination
- * @property {{ engine: string, field: string, marker: string } | null} ocr
+ * @property {Readonly<OcrFinding> | null} ocr the OCR marker that fired, and the product named from the document
  * @property {string | null} why
  */
 /** @typedef {{ page: number, text: string, undetermined: Marker[] }} TextPage one page's Tier 1 text */
-/** @typedef {{ pieces: string[], boxes: ({ c: number[] } | null)[], undecodedCenters: number[][], unpositioned: number }} PlacedGlyphs R35: a page's placed glyphs, as the text reading hands them over */
 /** @typedef {{ chars: number, undetermined: number }} TextCounts */
 /**
  * @typedef {Object} PdfTextReading R11-R15: the document's Tier 1 text
@@ -6043,31 +6062,9 @@ export function pdfTitle(bytes) {
  * @property {TextPage[]} pages
  * @property {Marker[]} undetermined
  * @property {TextCounts} counts
- * @property {ProducerReading} producer
+ * @property {Readonly<ProducerReading>} producer `readProducer`'s answer, frozen
  */
-/**
- * @typedef {Object} ImagePlacement R16: an image a page paints, as IC-1's `image` reference
- * @property {"image"} kind
- * @property {string} ref
- * @property {number} page
- * @property {number[]} rect
- * @property {string | null} mime
- * @property {string | null} name
- * @property {boolean} inline
- * @property {number | null} width
- * @property {number | null} height
- * @property {string[]} filters
- * @property {boolean} axis_aligned
- */
-/** @typedef {{ media_box: number[], w: number, h: number, rotate: number | null }} PageBox R33: one distinct page box */
-/** @typedef {{ boxes: PageBox[], of_page: (number | null)[] }} PageBoxes R33: each page's box, by its index in `boxes` (null where it cannot be read) */
-/**
- * @typedef {Object} ActiveItem R36: a place the file can act when opened
- * @property {string} kind
- * @property {{ object: number, page: number | null, key: string } | null} where
- * @property {string | null} detail
- */
-/** @typedef {{ title?: string, source: "/Info" }} PdfMetadata R39 */
+/** @typedef {{ title?: string, source: "/Info" }} PdfMetadata R39: the decoded /Info /Title, where it is not blank, and where it came from */
 /**
  * @typedef {Object} PdfStructureOk R2: the structure of a PDF
  * @property {true} ok
@@ -6087,9 +6084,9 @@ export function pdfTitle(bytes) {
 /** @typedef {PdfRefusal | PdfTooLarge | PdfStructureOk} PdfStructure `extractPdfStructure`'s answer */
 /**
  * @typedef {Object} RangeArgs R43: the pages asked for; each member read as a number
- * @property {number} [from] the first page, 0-based; absent is 0
- * @property {number} [count] absent is every page left
- * @property {number} [maxBytes] G56: the decoded content the call may build
+ * @property {number | undefined} [from] the first page, 0-based; absent (or undefined) is 0
+ * @property {number | undefined} [count] absent (or undefined) is every page left
+ * @property {number | undefined} [maxBytes] G56: the decoded content the call may build; absent (or undefined) is no bound
  */
 /** @typedef {{ pages: TextPage[], undetermined: Marker[], counts: TextCounts }} RangeText */
 /**
@@ -6118,7 +6115,7 @@ export function pdfTitle(bytes) {
  * @property {RangeReader} range answers what `extractPdfRange` answers for the same bytes and arguments
  */
 /** @typedef {() => (void | Promise<void>)} YieldNow R45: gives the thread back */
-/** @typedef {{ yieldNow?: YieldNow }} OpenOptions R45 */
+/** @typedef {{ yieldNow?: YieldNow | undefined }} OpenOptions R45: a `yieldNow` that is not a function (undefined included) is none */
 /** @typedef {{ n: number, go: () => Promise<void>, add: (k: number) => Promise<void> }} RangeSlicer R45: the slicer `slicerOf` makes */
 /** @typedef {{ data: Uint8Array, unread: string[], over?: { size: number, bound: number } }} PeekedContent a page's decoded content, as `pageContent` gives it */
 /**
@@ -6317,7 +6314,7 @@ export async function extractPdfStructure(bytes) {
   }
   if (needMB > READ_LIMIT_MB) {
     return {
-      ok: false, container: "pdf", reason: "TOO_LARGE_TO_READ", failure: "final", version: /** @type {string} the header's version: the match always holds it */ (sig[1]),
+      ok: false, container: "pdf", reason: "TOO_LARGE_TO_READ", failure: "final", version: sig[1] ?? "", // the header's version: the match always holds it, never the ""
       pages: doc.pageCount, bytes: bytes.length, need_mb: Math.round(needMB), limit_mb: READ_LIMIT_MB,
       text_share: textShare,
     };
@@ -6330,7 +6327,7 @@ export async function extractPdfStructure(bytes) {
     const page = doc.pageDict(pageIdx);
     if (!page) continue;
     const annots = doc.resolve(page.Annots);
-    if (!annots || annots.t !== "arr") continue;
+    if (!annots || typeof annots !== "object" || annots.t !== "arr") continue; // a number or `true` has no `t`: the same continue
 
     for (const annotRef of annots.items) {
       const map = doc.dictOf(annotRef);
@@ -6340,18 +6337,19 @@ export async function extractPdfStructure(bytes) {
       const source = { page: pageIdx, rect: rectOf(doc, map) };
 
       // File attachment annotations are embedded files -> intra (or undetermined).
-      if (subtype && subtype.t === "name" && subtype.v === "FileAttachment") {
+      if (subtype && typeof subtype === "object" && subtype.t === "name" && subtype.v === "FileAttachment") {
         links.push(await embeddedFileRecord(doc, map.FS, pageIdx, source.rect, strOf(doc, map.Contents)));
         continue;
       }
 
-      if (!subtype || subtype.t !== "name" || subtype.v !== "Link") continue;
+      if (!subtype || typeof subtype !== "object" || subtype.t !== "name" || subtype.v !== "Link") continue;
 
       const action = doc.dictOf(map.A);
-      const sName = action && action.S && action.S.t === "name" ? action.S.v : null;
+      const s = action ? action.S : undefined;
+      const sName = s && typeof s === "object" && s.t === "name" ? s.v : null;
 
-      // /A /S /URI
-      if (sName === "URI") {
+      // /A /S /URI (an `sName` is read only from an `action`)
+      if (sName === "URI" && action) {
         const uri = strOf(doc, action.URI);
         if (uri != null) { links.push(deferredOrRefusedRecord(uri, source)); continue; }
         links.push(undeterminedRecord(source, "uri_action_without_uri"));
@@ -6360,7 +6358,7 @@ export async function extractPdfStructure(bytes) {
 
       // /A /S /GoTo, or a bare /Dest on the annotation
       if (sName === "GoTo" || map.Dest) {
-        const dest = sName === "GoTo" ? action.D : map.Dest;
+        const dest = sName === "GoTo" && action ? action.D : map.Dest;
         const res = resolveDestination(doc, dest);
         if (res.ok) {
           links.push(anchorRecord(doc, res.page, source, destNameOf(doc, dest)));
@@ -6396,11 +6394,11 @@ export async function extractPdfStructure(bytes) {
   for (const l of links) {
     if (!l.source) continue;
     if (!linksOf.has(l.source.page)) linksOf.set(l.source.page, []);
-    linksOf.get(l.source.page).push(l);
+    linksOf.get(l.source.page)?.push(l); // set just above: always there
   }
   /** @type {PdfTextReading} */
   const text = await extractText(doc, (/** @type {number} */ idx, /** @type {PlacedGlyphs} */ placed) => {
-    for (const l of linksOf.get(idx)) l.anchor = anchorOf(placed, l.source);
+    for (const l of linksOf.get(idx) ?? []) l.anchor = anchorOf(placed, l.source); // a page in `linkPages`: always there
   }, new Set(linksOf.keys()));
   /* a link whose page was not read (encrypted, unreadable), or that has no page */
   for (const l of links) if (!("anchor" in l)) l.anchor = anchorOf(null, l.source);
@@ -6423,7 +6421,7 @@ export async function extractPdfStructure(bytes) {
   return {
     ok: true,
     container: "pdf",
-    version: /** @type {string} the header's version: the match always holds it */ (sig[1]),
+    version: sig[1] ?? "", // the header's version: the match always holds it, never the ""
     pages: doc.pageCount,
     links,
     counts,
@@ -6463,6 +6461,7 @@ export async function extractPdfStructure(bytes) {
 export async function extractPdfRange(bytes, range) {
   const refused = refusalOf(bytes);
   if (refused) return refused;
+  if (!(bytes instanceof Uint8Array)) return { ok: false, container: "pdf", reason: "NOT_BYTES" }; // never: `refusalOf` answered for these
   return readRange(await loadPdf(bytes), bytes, range);
 }
 
@@ -6500,6 +6499,7 @@ function refusalOf(bytes) {
 export async function openPdfRange(bytes, opts) {
   const refused = refusalOf(bytes);
   if (refused) return refused;
+  if (!(bytes instanceof Uint8Array)) return { ok: false, container: "pdf", reason: "NOT_BYTES" }; // never: `refusalOf` answered for these
   const yieldNow = opts && typeof opts.yieldNow === "function" ? opts.yieldNow : null;
   const doc = yieldNow ? await loadPdfYielding(bytes, yieldNow) : await loadPdf(bytes);
   openedNotes(doc);
@@ -6507,7 +6507,7 @@ export async function openPdfRange(bytes, opts) {
 }
 
 /** The notes (and the streams already noted) the open left on `doc`, taken once, at the open.
- * @param {PdfDoc} doc
+ * @param {RangedDoc} doc
  * @returns {OpenedNotes} */
 function openedNotes(doc) {
   return doc._opened ||= { notes: doc.notes.slice(), noted: new Set(doc._trailingNoted) };
@@ -6515,9 +6515,16 @@ function openedNotes(doc) {
 
 /** @typedef {{ notes: string[], noted: Set<number> }} OpenedNotes the notes an open made, and the streams it noted (R50) */
 /** @typedef {{ metadata: PdfMetadata | null, pageBoxes: PageBoxes | null, notes?: string[] }} DocumentLevel R46: what a reading stores of the document, kept on it */
+/**
+ * @typedef {Object} RangeState what the ranged reading keeps on a document it opened: written here, and on no document until then
+ * @property {OpenedNotes} [_opened] the open's notes (R50)
+ * @property {{ idx: number, content: PeekedContent } | null} [_peek] a page's content read ahead by a `maxBytes` range, for the next
+ * @property {DocumentLevel} [_level] R46's document-level members, read once
+ */
+/** @typedef {PdfDoc & RangeState} RangedDoc a document as the ranged reading holds it */
 
 /** R43's reading of an opened document's pages; the one body of `extractPdfRange` and of an opened document's `range`.
- * @param {PdfDoc} doc
+ * @param {RangedDoc} doc
  * @param {Uint8Array} bytes
  * @param {RangeArgs | null | undefined} range
  * @param {RangeSlicer | null} [sl]
@@ -6568,10 +6575,12 @@ async function readRange(doc, bytes, range, sl = null) {
         /** @type {PeekedContent | null} */
         let given = null;
         if (limited) {
-          given = doc._peek && doc._peek.idx === idx ? doc._peek.content : await pageContent(doc, pageMap);
+          /** @type {PeekedContent} */
+          const content = doc._peek && doc._peek.idx === idx ? doc._peek.content : await pageContent(doc, pageMap);
+          given = content;
           doc._peek = null;
-          const size = given.over ? given.over.size : given.data.length;
-          if (pages.length > 0 && typeof maxBytes === "number" && spent + size > maxBytes) { doc._peek = { idx, content: given }; break; }
+          const size = content.over ? content.over.size : content.data.length;
+          if (pages.length > 0 && typeof maxBytes === "number" && spent + size > maxBytes) { doc._peek = { idx, content }; break; }
           spent += size;
         }
         res = await extractPageText(doc, idx, pageMap, fontCache, false, given, sl);
@@ -6611,7 +6620,7 @@ async function readRange(doc, bytes, range, sl = null) {
     doc._level.notes = doc.notes.slice(levelFrom);
   }
   const level = doc._level;
-  for (const n of level.notes) doc.note(n);   /* a title that cannot be decoded is the document's, in every range */
+  for (const n of level.notes ?? []) doc.note(n);   /* set with the level itself, just above: never the [] */   /* a title that cannot be decoded is the document's, in every range */
   result.notes = [...new Set(doc.notes)];
   result.metadata = level.metadata;
   result.pageBoxes = level.pageBoxes;
@@ -6659,15 +6668,16 @@ function collectNameTreePairs(doc, node, depth = 0, acc = []) {
   node = doc.resolve(node);
   const map = node && typeof node === "object" && node.t === "dict" ? node.map : null;
   if (!map || depth > 64) return acc;
+  /* a number or `true` has no `t`: the `typeof` checks decide nothing the `t` checks did not */
   const names = doc.resolve(map.Names);
-  if (names && names.t === "arr") {
+  if (names && typeof names === "object" && names.t === "arr") {
     for (let i = 0; i + 1 < names.items.length; i += 2) {
       const key = doc.resolve(names.items[i]);
-      acc.push([key && key.t === "str" ? key.v : null, names.items[i + 1]]);
+      acc.push([key && typeof key === "object" && key.t === "str" ? key.v : null, names.items[i + 1]]);
     }
   }
   const kids = doc.resolve(map.Kids);
-  if (kids && kids.t === "arr") for (const kid of kids.items) collectNameTreePairs(doc, kid, depth + 1, acc);
+  if (kids && typeof kids === "object" && kids.t === "arr") for (const kid of kids.items) collectNameTreePairs(doc, kid, depth + 1, acc);
   return acc;
 }
 
@@ -6701,9 +6711,8 @@ const need = (cond, why) => { if (!cond) throw new PageFallback(why); };
 const PAGE_DROPPED_KEYS = new Set(["Parent", "Annots", "B", "Thumb", "AA", "StructParents", "PieceInfo", "Metadata", "Tabs", "ID", "PZ"]);
 const PAGE_INHERITED_KEYS = ["MediaBox", "CropBox", "Rotate", "Resources"];
 
-/** @typedef {{ type: 0 } | { type: 1, off: number } | { type: 2, stm: number, idx: number }} XrefEntry an object's cross-reference entry: free, at an offset, or inside an object stream */
 /**
- * @typedef {Object} XrefSection one cross-reference section: its trailer, the sections it names, and its entries
+ * @typedef {Object} RangeXrefSection one cross-reference section as a range source reads it: its trailer, the sections it names, and its entries
  * @property {PdfMap} trailer
  * @property {number | null} prev
  * @property {number | null} xrefStm
@@ -6723,7 +6732,7 @@ class RangeXref {
     this.objs = new Map(/** @type {Array<[number, PdfValue | undefined]>} */ ([]));
     /** @type {Map<number, ObjectPack>} */
     this.inner = new Map(/** @type {Array<[number, ObjectPack]>} */ ([]));
-    /** @type {XrefSection[] | null} */
+    /** @type {RangeXrefSection[] | null} */
     this.secs = null;
     /** @type {number} */
     this.bytesRead = 0;
@@ -6764,7 +6773,7 @@ class RangeXref {
     }
   }
 
-  /** @returns {Promise<XrefSection[]>} */
+  /** @returns {Promise<RangeXrefSection[]>} */
   async sections() {
     if (this.secs) return this.secs;
     const tail = await this.read(Math.max(0, this.size - 2048), 2048);
@@ -6772,7 +6781,7 @@ class RangeXref {
     const at = ts.lastIndexOf("startxref");
     const m = at < 0 ? null : /^startxref\s+(\d+)/.exec(ts.slice(at, at + 40));
     need(m && Number(m[1]) < this.size, "no_startxref");
-    /** @type {XrefSection[]} */
+    /** @type {RangeXrefSection[]} */
     const secs = [];
     /** @type {Set<number>} */
     const seen = new Set();
@@ -6793,7 +6802,7 @@ class RangeXref {
     return (this.secs = secs);
   }
 
-  /** @param {number} off @returns {Promise<XrefSection>} */
+  /** @param {number} off @returns {Promise<RangeXrefSection>} */
   async readSection(off) {
     const head = binaryString(await this.read(off, 64));
     const lead = head.length - head.trimStart().length;
@@ -6802,7 +6811,7 @@ class RangeXref {
 
   /** A classic table: its subsection headers are read in turn, an entry only when asked for (20 bytes each).
    * @param {number} p
-   * @returns {Promise<XrefSection>} */
+   * @returns {Promise<RangeXrefSection>} */
   async readTable(p) {
     /** @type {{ start: number, count: number, at: number }[]} */
     const subs = [];
@@ -6842,7 +6851,7 @@ class RangeXref {
 
   /** A cross-reference stream: held whole (its rows are the file's objects, a few bytes each).
    * @param {number} p
-   * @returns {Promise<XrefSection>} */
+   * @returns {Promise<RangeXrefSection>} */
   async readXrefStream(p) {
     const o = await this.parseAt(p, null);
     need(typeof o.value === "object" && o.value.t === "stream", "xref_stream");
@@ -6850,7 +6859,11 @@ class RangeXref {
     need(dict.Type && typeof dict.Type === "object" && dict.Type.t === "name" && dict.Type.v === "XRef", "xref_stream");
     const w = await this.deref(dict.W);
     need(w && typeof w === "object" && w.t === "arr" && w.items.length === 3 && w.items.every((x) => typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= 8), "xref_stream");
-    const widths = /** @type {[number, number, number]} the file's own /W, checked above to be three whole numbers */ (w.items);
+    /* the file's own /W, checked above to be three whole numbers: the check below never throws */
+    const w0 = w.items[0], w1 = w.items[1], w2 = w.items[2];
+    need(typeof w0 === "number" && typeof w1 === "number" && typeof w2 === "number", "xref_stream");
+    /** @type {[number, number, number]} */
+    const widths = [w0, w1, w2];
     const cols = widths[0] + widths[1] + widths[2];
     need(cols > 0, "xref_stream");
     const size = await this.num(dict.Size);
@@ -6859,15 +6872,17 @@ class RangeXref {
     const ranges = [];
     if (idx && typeof idx === "object" && idx.t === "arr") {
       for (let i = 0; i + 1 < idx.items.length; i += 2) {
-        need(Number.isInteger(idx.items[i]) && Number.isInteger(idx.items[i + 1]) && /** @type {number} the file's own /Index, a whole number */ (idx.items[i + 1]) >= 0, "xref_stream");
-        ranges.push([/** @type {number} the file's own /Index, a whole number */ (idx.items[i]), /** @type {number} the file's own /Index, a whole number */ (idx.items[i + 1])]);
+        /* the file's own /Index: each pair whole numbers (a whole number is a number) */
+        const from = idx.items[i], n = idx.items[i + 1];
+        need(typeof from === "number" && typeof n === "number" && Number.isInteger(from) && Number.isInteger(n) && n >= 0, "xref_stream");
+        ranges.push([from, n]);
       }
     } else { need(size !== null && Number.isInteger(size), "xref_stream"); ranges.push([0, size]); }
     const got = await this.streamData(o.value, STREAM_MAX);
     need(got && got.full, "xref_stream_undecodable");
     const data = got.data;
     /** @type {(at: number, n: number) => number} */
-    const field = (at, n) => { let v = 0; for (let k = 0; k < n; k++) v = v * 256 + /** @type {number} the stream's own row, checked to be inside it */ (data[at + k]); return v; };
+    const field = (at, n) => { let v = 0; for (let k = 0; k < n; k++) v = v * 256 + (data[at + k] ?? 0); return v; }; // a row is read only within the data: never the 0
     /** @type {(n: number) => Promise<XrefEntry | null>} */
     const find = async (n) => {
       let row = 0;
@@ -6944,7 +6959,7 @@ class RangeXref {
     else for (let i = 0; i + 1 < pack.pairs.length; i += 2) if (pack.pairs[i] === n) { at = i; break; }
     need(at >= 0 && Number.isFinite(pack.pairs[at + 1]), "object_stream_entry");
     /** @type {Parsed | null} */
-    const r = parseValueSafe(pack.text, pack.first + /** @type {number} the stream's own offset, checked finite above */ (pack.pairs[at + 1]));
+    const r = parseValueSafe(pack.text, pack.first + (pack.pairs[at + 1] ?? 0)); // checked finite above: never the 0
     need(r && r.value !== undefined, "object_stream_entry");
     return r.value;
   }
@@ -6995,7 +7010,7 @@ class RangeXref {
     if (!names.length && raw.length > max) { data = raw.subarray(0, max); full = false; }
     for (let i = 0; i < un.rest.length; i++) {
       const r = inflateSync(data, max);
-      need(r, "stream_undecodable");
+      need(r && r.data, "stream_undecodable"); // `data` is null only when counting, which this call does not ask
       data = r.data; full = full && r.full;
     }
     let parms = await this.deref(st.dict.DecodeParms) || await this.deref(st.dict.DP);
@@ -7136,9 +7151,8 @@ async function pageOf(source, pageIndex) {
 
   /* the page's own dictionary, the inherited keys written into it, then the objects it points to */
   const own = page.map;
-  /** @type {PdfMap} */
-  const pageMap = new Dict();
-  for (const k in own) if (!PAGE_DROPPED_KEYS.has(k)) pageMap[k] = /** @type {PdfValue} the file's own entry, `k` being one of its keys */ (own[k]);
+  const pageMap = /** @type {PdfMap} a Dict has no key until one is set */ (new Dict());
+  for (const k in own) if (!PAGE_DROPPED_KEYS.has(k)) pageMap[k] = own[k] ?? null; // `k` is one of its keys: never the null
   for (const k of PAGE_INHERITED_KEYS) if (pageMap[k] === undefined && inherited[k] !== undefined) pageMap[k] = inherited[k];
   need(pageMap.MediaBox !== undefined, "no_media_box");
   need(pageMap.Contents !== undefined || pageMap.Resources !== undefined, "page_without_content");
@@ -7151,9 +7165,8 @@ async function pageOf(source, pageIndex) {
   const values = new Map(/** @type {Array<[number, PdfValue]>} */ ([]));
   const queue = refsIn({ t: "dict", map: pageMap }, []);
   for (let qi = 0; qi < queue.length; qi++) {
-    /** @type {number} */
     const n = queue[qi];
-    if (renum.has(n)) continue;
+    if (n === undefined || renum.has(n)) continue; // qi is below the length: n is never undefined
     const v = await x.get(n);
     if (v === undefined) continue;                                     // a reference to nothing reads as null
     const d = v && typeof v === "object" && v.t === "dict" ? v.map : v && typeof v === "object" && v.t === "stream" ? v.dict : null;
@@ -7183,7 +7196,7 @@ async function pageOf(source, pageIndex) {
   object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
   object(3, writeDict(pageMap, renum, new Set(["Type"]), " /Type /Page /Parent 2 0 R"));
   for (const n of order) {
-    const v = values.get(n), num = renum.get(n);
+    const v = values.get(n), num = renum.get(n) ?? 0; // every number in `order` was numbered: never the 0
     if (v && typeof v === "object" && v.t === "stream") {
       const raw = await x.rawStream(v);
       kept += raw.length;
