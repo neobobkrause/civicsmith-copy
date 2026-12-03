@@ -5,15 +5,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, createPublicKey, verify } from "node:crypto";
-import { world, sha, pkcs8 } from "./fixture.mjs";
+import { world, sha, pkcs8, signRead } from "./fixture.mjs";
 import { instanceStatement } from "../../../src/attestation/index.mjs";
 import { PROVENANCE_ACT_CHECKS } from "../../../src/provenance/index.mjs";
 
 /* Verifies a signature with node's own Ed25519 over the raw public key, independently of the module. */
+/** @param {string | undefined} publicKeyB64 @param {string} statement @param {string | undefined} signatureB64 @returns {boolean} */
 function verifies(publicKeyB64, statement, signatureB64) {
-  const spki = Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(publicKeyB64, "base64")]);
+  const spki = Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(publicKeyB64 ?? "", "base64")]);
   return verify(null, Buffer.from(statement, "utf8"), createPublicKey({ key: spki, format: "der", type: "spki" }),
-                Buffer.from(signatureB64, "base64"));
+                Buffer.from(signatureB64 ?? "", "base64"));
 }
 
 test("R5: instanceStatement returns exactly `${kind}\\nsha256: ${sha}\\n`, and throws on the receipt's kind or a malformed kind", () => {
@@ -34,22 +35,22 @@ test("R5: instanceSign signs with R4's key and records it in receipt_keys; RECEI
   const k = pkcs8();
   const w = world({ signingKey: k, now: "2026-10-02T07:00:00.000Z" });
   const st = instanceStatement("civicos-working-on-attestation/1", sha("attestation one"));
-  const r = await w.att.instanceSign(st);
+  const r = signRead(await w.att.instanceSign(st));
   assert.deepEqual(Object.keys(r).sort(), ["key_id", "ok", "public_key", "signature"]);
   assert.equal(r.ok, true);
   assert.equal(verifies(r.public_key, st, r.signature), true, "the signature verifies over the statement");
   assert.equal(verifies(r.public_key, st.replace("attestation/1", "attestation/2"), r.signature), false, "and over nothing else");
   assert.equal(r.key_id, sha(Buffer.from(r.public_key, "base64")), "key_id names the public key");
   /* R4's key: a receipt signed by the same instance names the same key. */
-  const rc = await w.att.signReceipt({ captureSha: sha("archived"), retrievalLocator: "https://web.archive.org/x",
-                                        retrieved: "2026-10-02T06:00:00Z" });
+  const rc = signRead(await w.att.signReceipt({ captureSha: sha("archived"), retrievalLocator: "https://web.archive.org/x",
+                                        retrieved: "2026-10-02T06:00:00Z" }));
   assert.equal(rc.key_id, r.key_id);
   assert.deepEqual(w.rows(`SELECT key_id, public_key, first_used FROM receipt_keys`),
                    [{ key_id: r.key_id, public_key: r.public_key, first_used: "2026-10-02T07:00:00.000Z" }]);
   assert.equal(w.count("signed_receipts"), 1, "an instance statement is not kept as a receipt");
   /* Negative control: no key bound — RECEIPT_NO_KEY, catalogue row and all, and nothing recorded. */
   const w0 = world();
-  const none = await w0.att.instanceSign(st);
+  const none = signRead(await w0.att.instanceSign(st));
   assert.deepEqual([none.ok, none.reason, none.check, none.translation],
                    [false, "RECEIPT_NO_KEY", "C-103.7", PROVENANCE_ACT_CHECKS.RECEIPT_NO_KEY.translation]);
   assert.equal(w0.count("receipt_keys"), 0);
@@ -66,12 +67,12 @@ test("R5: instanceKeys answers every key that has signed anything, each with its
   const k1 = pkcs8(), k2 = pkcs8();
   const w = world({ signingKey: k1, now: "2026-10-02T07:00:00.000Z" });
   assert.deepEqual(w.att.instanceKeys(), [], "no key has signed anything yet");
-  const a = await w.att.instanceSign(instanceStatement("civicos-working-on-attestation/1", sha("a")));
+  const a = signRead(await w.att.instanceSign(instanceStatement("civicos-working-on-attestation/1", sha("a"))));
   w.clock.now = "2026-10-03T07:00:00.000Z";
-  await w.att.instanceSign(instanceStatement("civicos-working-on-attestation/1", sha("b")));
+  signRead(await w.att.instanceSign(instanceStatement("civicos-working-on-attestation/1", sha("b"))));
   /* The operator replaces the key (a new instance over the same storage); the new key signs a receipt (R4). */
   const p2 = w.rekey(k2, "2026-11-01T00:00:00.000Z");
-  const b = await p2.signReceipt({ captureSha: sha("c"), retrievalLocator: "https://web.archive.org/c", retrieved: "t" });
+  const b = signRead(await p2.signReceipt({ captureSha: sha("c"), retrievalLocator: "https://web.archive.org/c", retrieved: "t" }));
   const keys = w.att.instanceKeys();
   assert.deepEqual(keys, [
     { key_id: a.key_id, public_key: a.public_key, first_used: "2026-10-02T07:00:00.000Z" },
@@ -108,7 +109,7 @@ test("R6: instanceKeyBound answers true when a key is bound, and instanceSign th
   assert.equal(w.count("receipt_keys"), 0);
   assert.deepEqual(w.att.instanceKeys(), []);
   /* "so instanceSign would sign": it does. */
-  const r = await w.att.instanceSign(instanceStatement("civicos-working-on-attestation/1", sha("bound")));
+  const r = signRead(await w.att.instanceSign(instanceStatement("civicos-working-on-attestation/1", sha("bound"))));
   assert.equal(r.ok, true);
 });
 
@@ -117,7 +118,7 @@ test("R6: instanceKeyBound leaves every key's first_used unchanged, asked before
   /* Asked first, at an earlier instant: the key's first use is still its first real statement, not this question. */
   assert.equal(await w.att.instanceKeyBound(), true);
   w.clock.now = "2026-10-05T09:00:00.000Z";
-  const r = await w.att.instanceSign(instanceStatement("civicos-working-on-attestation/1", sha("first")));
+  const r = signRead(await w.att.instanceSign(instanceStatement("civicos-working-on-attestation/1", sha("first"))));
   const keys = [{ key_id: r.key_id, public_key: r.public_key, first_used: "2026-10-05T09:00:00.000Z" }];
   assert.deepEqual(w.att.instanceKeys(), keys);
   /* Asked after, later still: nothing moves. */
@@ -134,7 +135,7 @@ test("R6: instanceKeyBound answers false when no key is bound, and instanceSign 
     const before = w.snapshot();
     assert.equal(await w.att.instanceKeyBound(), false, JSON.stringify(signingKey));
     assert.deepEqual(w.snapshot(), before);
-    const r = await w.att.instanceSign(instanceStatement("civicos-working-on-attestation/1", sha("unbound")));
+    const r = signRead(await w.att.instanceSign(instanceStatement("civicos-working-on-attestation/1", sha("unbound"))));
     assert.deepEqual([r.ok, r.reason], [false, "RECEIPT_NO_KEY"]);
   }
 });
@@ -148,10 +149,10 @@ test("R6: a key that cannot be read answers false, never throws, writes nothing;
     assert.equal(bound, false, signingKey.slice(0, 20));
     assert.deepEqual(w.snapshot(), before);
     /* Consistent with what instanceSign would do: an unreadable key is no key, refused by name, nothing recorded. */
-    const s = await w.att.instanceSign(instanceStatement("civicos-working-on-attestation/1", sha("unreadable")));
+    const s = signRead(await w.att.instanceSign(instanceStatement("civicos-working-on-attestation/1", sha("unreadable"))));
     assert.deepEqual([s.ok, s.reason, s.check], [false, "RECEIPT_NO_KEY", "C-103.7"]);
-    const rc = await w.att.signReceipt({ captureSha: sha("archived"), retrievalLocator: "https://web.archive.org/x",
-                                          retrieved: "2026-10-02T06:00:00Z" });
+    const rc = signRead(await w.att.signReceipt({ captureSha: sha("archived"), retrievalLocator: "https://web.archive.org/x",
+                                          retrieved: "2026-10-02T06:00:00Z" }));
     assert.deepEqual([rc.ok, rc.reason], [false, "RECEIPT_NO_KEY"]);
     assert.deepEqual(w.snapshot(), before);
   }
