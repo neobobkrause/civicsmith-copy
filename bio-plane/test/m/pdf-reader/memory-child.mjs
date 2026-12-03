@@ -8,9 +8,20 @@
  *   digest:  the reading's whole answer as digestOf() states it, with no limit set. */
 import { readFileSync } from "node:fs";
 import { digestOf } from "./digest.mjs";
+import { extractPdfStructure, extractPdfRange, openPdfRange, openPdf } from "../../../src/pdfstructure.mjs";
+/** @import { TextPage } from "../../../src/pdfstructure.mjs" */
 
-const [mode, file] = process.argv.slice(2);
-const { extractPdfStructure, extractPdfRange, openPdfRange, openPdf } = await import(process.env.BIO_PDFSTRUCTURE_SRC || "../../../src/pdfstructure.mjs");
+/* every mode but `idle` is given a file; "" for none, which no read finds */
+const [mode, file = ""] = process.argv.slice(2);
+/** The page at `i`; a reading that has none fails the child.
+ * @param {TextPage[]} pages
+ * @param {number} i
+ * @returns {TextPage} */
+const pageAt = (pages, i) => {
+  const p = pages[i];
+  if (!p) throw new Error(`the reading has no page ${i}`);
+  return p;
+};
 if (mode === "idle") {
   global.gc(); global.gc();
   console.log(JSON.stringify({ baseHeapMB: process.memoryUsage().heapUsed / 1048576 }));
@@ -25,17 +36,19 @@ if (mode === "idle") {
   const r = await extractPdfStructure(bytes);
   const ms = performance.now() - t0;
   clearInterval(timer);
-  console.log(JSON.stringify({ baseMB: base / 1048576, peakMB: peak / 1048576, ms, pages: r.pages, ok: r.ok, reason: r.reason ?? null }));
+  const pages = r.ok || r.reason === "TOO_LARGE_TO_READ" ? r.pages : undefined;
+  console.log(JSON.stringify({ baseMB: base / 1048576, peakMB: peak / 1048576, ms, pages, ok: r.ok, reason: r.ok ? null : r.reason }));
 } else if (mode === "bigpage") {
   /* R41: a file whose page 2 (index 1) is one very large content stream of text lines, read in whatever heap limit the process
      was started with: whether it completes, the first and last pages' text, and how many times page 2 says the sentence. */
   const bytes = new Uint8Array(readFileSync(file));
-  const sentence = process.argv[4];
+  const sentence = process.argv[4] ?? "";
   const r = await extractPdfStructure(bytes);
-  const t = r.text.pages[1].text;
+  if (!r.ok) throw new Error(`the reading refused the file: ${r.reason}`);
+  const t = pageAt(r.text.pages, 1).text;
   let n = 0;
   for (let at = t.indexOf(sentence); at !== -1; at = t.indexOf(sentence, at + sentence.length)) n++;
-  console.log(JSON.stringify({ ok: r.ok, pages: r.pages, first: r.text.pages[0].text, last: r.text.pages[2].text, said: n,
+  console.log(JSON.stringify({ ok: r.ok, pages: r.pages, first: pageAt(r.text.pages, 0).text, last: pageAt(r.text.pages, 2).text, said: n,
     marked: r.text.undetermined.map((u) => u.reason), notes: r.notes }));
 } else if (mode === "embedded") {
   /* R22: a file with an embedded file attached; the peak of LIVE heap + array buffers above the baseline (the file's bytes are
@@ -49,8 +62,9 @@ if (mode === "idle") {
   const timer = setInterval(() => { global.gc(); const v = used() - base; if (v > peak) peak = v; }, 20);
   const r = await extractPdfStructure(bytes);
   clearInterval(timer);
+  if (!r.ok) throw new Error(`the reading refused the file: ${r.reason}`);
   console.log(JSON.stringify({ baseMB: base / 1048576, peakMB: peak / 1048576, ok: r.ok, notes: r.notes,
-    intra: r.links.filter((l) => l.partition === "intra").map((l) => ({ sha: l.target.sha256, bytes: l.target.bytes })) }));
+    intra: r.links.flatMap((l) => (l.partition === "intra" ? [{ sha: l.target.sha256, bytes: l.target.bytes }] : [])) }));
 } else if (mode === "objects") {
   const used = () => { const m = process.memoryUsage(); return m.heapUsed + m.arrayBuffers; };
   global.gc(); global.gc();
@@ -60,6 +74,7 @@ if (mode === "idle") {
   const bytes = new Uint8Array(readFileSync(file));
   const t0 = performance.now();
   const doc = await openPdf(bytes);
+  if (!doc) throw new Error("openPdf refused the file");
   const r = doc.objects();
   const ms = performance.now() - t0;
   clearInterval(timer);
@@ -67,10 +82,14 @@ if (mode === "idle") {
 } else if (mode === "objdigest") {
   const { createHash } = await import("node:crypto");
   const doc = await openPdf(new Uint8Array(readFileSync(file)));
+  if (!doc) throw new Error("openPdf refused the file");
   const r = doc.objects();
+  if (!r) throw new Error("the file has no readable trailer");
+  /** @type {(k: string, v: unknown) => unknown} a string's bytes as a list of numbers */
+  const bytesAsList = (k, v) => (v instanceof Uint8Array ? Array.from(v) : v);
   const h = createHash("sha256");
-  h.update(JSON.stringify(r.trailer, (k, v) => (v instanceof Uint8Array ? Array.from(v) : v)));
-  for (const o of r.objects) h.update(JSON.stringify([o.num, o.gen, o.value], (k, v) => (v instanceof Uint8Array ? Array.from(v) : v)));
+  h.update(JSON.stringify(r.trailer, bytesAsList));
+  for (const o of r.objects) h.update(JSON.stringify([o.num, o.gen, o.value], bytesAsList));
   h.update(JSON.stringify(r.unresolved));
   console.log(JSON.stringify({ digest: h.digest("hex"), objects: r.objects.length }));
 } else if (mode === "range") {
@@ -89,6 +108,7 @@ if (mode === "idle") {
   for (let from = 0; ; from += count) {
     const t0 = performance.now();
     const r = await extractPdfRange(bytes, { from, count });
+    if (!r.ok) throw new Error(`the reading refused the file: ${r.reason}`);
     slowest = Math.max(slowest, performance.now() - t0);
     total = r.pages; calls++;
     for (const p of r.text.pages) h.update(JSON.stringify([p.page, p.text, p.undetermined]));
@@ -110,6 +130,7 @@ if (mode === "idle") {
   const h = createHash("sha256");
   const t0 = performance.now();
   const opened = await openPdfRange(bytes);
+  if (!opened.ok) throw new Error(`the reading refused the file: ${opened.reason}`);
   const openMs = performance.now() - t0;
   let slowest = 0, calls = 0;
   for (let from = 0; ; from += count) {

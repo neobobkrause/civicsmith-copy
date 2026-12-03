@@ -11,8 +11,13 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { densePdf } from "./dense.mjs";
 
+/** @typedef {{ ok: boolean, answered: boolean, pages: number | null, reason: string | null }} Answer the probe worker's answer for one file */
+
+/** @type {(p: string) => string} */
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const [dir, ...specs] = process.argv.slice(2);
+/** @type {(ms: number) => Promise<void>} */
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const [dir = "", ...specs] = process.argv.slice(2);
 if (!dir || !specs.length) { console.error("usage: workerd-ceiling.probe.mjs <dir> <pages>:<lines>:<padTo>..."); process.exit(2); }
 const BIN = here("../../../node_modules/.bin/");
 mkdirSync(join(dir, "pdfs"), { recursive: true });
@@ -29,6 +34,10 @@ export default { async fetch(req, env) {
 execFileSync(BIN + "esbuild", [join(dir, "worker.mjs"), "--bundle", "--format=esm", "--platform=neutral", "--main-fields=module,main",
   "--conditions=workerd,worker,import", "--external:node:*", `--outfile=${join(dir, "worker.bundle.mjs")}`, "--log-level=warning"]);
 
+/** Whether workerd, its V8 old space held to `oldSpaceMB`, reads `file` to an answer.
+ * @param {string} file
+ * @param {number} oldSpaceMB
+ * @returns {Promise<boolean>} */
 async function survives(file, oldSpaceMB) {
   const port = 19000 + Math.floor(Math.random() * 900);
   writeFileSync(join(dir, "config.capnp"), `using Workerd = import "/workerd/workerd.capnp";
@@ -42,9 +51,9 @@ const w :Workerd.Worker = (modules = [(name = "worker", esModule = embed "worker
   const p = spawn(BIN + "workerd", ["serve", join(dir, "config.capnp")], { stdio: "ignore" });
   try {
     let up = false;
-    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await new Promise((r) => setTimeout(r, 200)); } }
+    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await pause(200); } }
     if (!up) return false;
-    const r = await fetch(`http://127.0.0.1:${port}/?f=${file}`).then((x) => x.json()).catch(() => null);
+    const r = await fetch(`http://127.0.0.1:${port}/?f=${file}`).then((x) => /** @type {Promise<Answer>} */ (x.json())).catch(() => null);
     if (process.env.PROBE_DEBUG) console.error(oldSpaceMB, JSON.stringify(r));
     return !!(r && r.ok && r.answered !== undefined);
   } finally { p.kill("SIGKILL"); }
