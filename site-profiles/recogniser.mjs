@@ -28,11 +28,62 @@
    answer (framework invariant 5): a merely-likely recogniser declines to narrow and
    the conservative default applies. Content-type recognisers simply never use
    `possible`; the ladder is still one ladder. */
+
+/** One value of the one ladder (R3, R4).
+ *  @typedef {"certain" | "likely" | "possible" | "none"} Confidence */
+
+/** The ladder's four values, by name (R4).
+ *  @type {{ CERTAIN: "certain", LIKELY: "likely", POSSIBLE: "possible", NONE: "none" }} */
 export const CONFIDENCE = { CERTAIN: "certain", LIKELY: "likely", POSSIBLE: "possible", NONE: "none" };
 
-const RANK = { none: 0, possible: 1, likely: 2, certain: 3 };
-/** Where a confidence sits on the single ladder, for comparing two detections. */
-export function confidenceRank(c) { return typeof c === "string" && Object.hasOwn(RANK, c) ? RANK[c] : 0; }
+const RANK = new Map([["none", 0], ["possible", 1], ["likely", 2], ["certain", 3]]);
+/** Where a confidence sits on the single ladder, for comparing two detections (R4).
+ *  @param {unknown} c any value; one not on the ladder ranks with `none`
+ *  @returns {number} */
+export function confidenceRank(c) { return typeof c === "string" && RANK.has(c) ? RANK.get(c) ?? 0 : 0; }
+
+/** What a recogniser's `detect` answers: a match carries its confidence (R5).
+ *  @typedef {{ match: true, confidence: Confidence, signals?: string[] | undefined } | { match: false, confidence?: Confidence | undefined, signals?: string[] | undefined }} Detection */
+
+/** One member that matched, as `recognise` lists it (R5).
+ *  @typedef {Object} Considered
+ *  @property {string} key
+ *  @property {Confidence} confidence
+ *  @property {string[]} signals */
+
+/**
+ * A recogniser of one axis, its context of kind `C` (R5). An answer of `detect` that is
+ * no object reads as no match.
+ * @template C
+ * @typedef {Object} Recogniser
+ * @property {string} key machine name
+ * @property {string} [label] words for a member
+ * @property {number} [version] so a judgment can be found and revised
+ * @property {boolean} [fallback] the member answered when none matches
+ * @property {(ctx: C) => Detection | null | undefined} detect
+ */
+
+/**
+ * What `recognise` answers (R5). `member` is missing only from a registry with no members.
+ * @template M
+ * @typedef {Object} Recognition
+ * @property {M | undefined} member
+ * @property {Confidence} confidence
+ * @property {string[]} signals
+ * @property {Considered[]} considered
+ * @property {boolean} matched
+ */
+
+/**
+ * One axis's registry (R5).
+ * @template C
+ * @template {Recogniser<C>} M
+ * @typedef {Object} Registry
+ * @property {(m: M) => M} register appends `m` and answers it
+ * @property {() => M[]} all the members in order, as a copy
+ * @property {() => M | undefined} fallbackMember
+ * @property {(ctx: C) => Recognition<M>} recognise
+ */
 
 /** Build a recogniser registry for one axis.
  *
@@ -43,18 +94,28 @@ export function confidenceRank(c) { return typeof c === "string" && Object.hasOw
  *
  *  `recognise(ctx)` always returns a member: an unrecognised capture gets the
  *  fallback rather than an error, because refusing to profile would just move the
- *  special case back out into every caller. */
+ *  special case back out into every caller.
+ *  @template C
+ *  @template {Recogniser<C>} M
+ *  @param {{ isFallback?: ((m: M) => boolean) | undefined }} [opts]
+ *  @returns {Registry<C, M>}
+ *  @throws {Error} from `recognise`, whatever a member's `detect` throws */
 export function makeRegistry(opts = {}) {
   const isFallback = opts.isFallback || ((m) => m.fallback === true);
+  /** @type {M[]} */
   const members = [];
+  /** @type {Registry<C, M>} */
   const registry = {
     register(m) { members.push(m); return m; },
     all() { return members.slice(); },
     fallbackMember() { return members.find(isFallback) || members[members.length - 1]; },
     recognise(ctx) {
+      /** @type {Considered[]} */
       const considered = [];
+      /** @type {{ member: M, confidence: Confidence, signals?: string[] | undefined } | null} */
       let best = null;
       for (const m of members) {
+        /** @type {Detection} */
         const d = m.detect(ctx) || { match: false };
         if (!d.match) continue;
         considered.push({ key: m.key, confidence: d.confidence, signals: d.signals || [] });
