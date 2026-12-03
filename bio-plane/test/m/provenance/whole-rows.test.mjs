@@ -6,10 +6,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, sha, infoMd, provDoc } from "./fixture.mjs";
+/** @import { PromotionPort } from "../../../src/provenance/index.mjs" */
 
 const MIB = 1024 * 1024;
 const PARTS = [{ name: "p0", bytes: 8 * MIB }, { name: "p1", bytes: 8 * MIB }, { name: "p2", bytes: 4 * MIB + 17 }];
 
+/**
+ * A whole held in three parts: its digest, its parts, its register document and its label.
+ * @typedef {{whole: string, held: {file: string, sha256: string, bytes: number}[], doc: object, label: string}} Multipart
+ */
+/** @param {string} label @returns {Multipart} */
 function multipartDoc(label) {
   const held = PARTS.map((p, i) => ({ file: `snapshots/${label}.part${String(i).padStart(3, "0")}`, sha256: sha(`${label}:${p.name}`), bytes: p.bytes }));
   const whole = sha(`${label}:whole`);
@@ -19,6 +25,11 @@ function multipartDoc(label) {
     parts: held });
   return { whole, held, doc, label };
 }
+/**
+ * @param {{readonly promotion: PromotionPort}} w @param {string} id @param {Multipart} m
+ * @param {{base?: string | null, snapKey?: string, extraDocs?: object[], extraFiles?: {path: string, text: string}[],
+ *          extraRegister?: {sha256: string, path: string, encoding: string, bytes: number}[]}} [options]
+ */
 function promoteMultipart(w, id, m, { base = null, snapKey = `k${Math.random().toString(16).slice(2)}`, extraDocs = [], extraFiles = [], extraRegister = [] } = {}) {
   return w.promotion.promote({
     bundleId: id, base, snapKey, author: "member:alice", meta: { object_type: "information" },
@@ -32,7 +43,10 @@ function promoteMultipart(w, id, m, { base = null, snapKey = `k${Math.random().t
 /* Labels whose whole sorts before every part, and labels whose whole sorts after the first part: both orders, so the
    test cannot pass by the luck of a digest. */
 function labels() {
-  const first = [], notFirst = [];
+  /** @type {string[]} */
+  const first = [];
+  /** @type {string[]} */
+  const notFirst = [];
   for (let i = 0; first.length < 2 || notFirst.length < 2; i++) {
     const m = multipartDoc(`L${i}`);
     const wholeFirst = m.held.every((p) => m.whole < p.sha256);
@@ -60,7 +74,7 @@ test("R73: the whole is listed at the earliest instant its row or any receipt of
   const m = multipartDoc("early");
   assert.equal(promoteMultipart(w, "INFO-2026-0002-early", m).ok, true);
   /* a part is no capture: a receipt naming a part's digest is no receipt of the whole and moves nothing */
-  w.prov.recordReceipt({ address: "https://example.org/big", addressNorm: "https://example.org/big", captureSha: m.held[1].sha256,
+  w.prov.recordReceipt({ address: "https://example.org/big", addressNorm: "https://example.org/big", captureSha: m.held[1]?.sha256,
                          retrieved: "2026-10-21T08:00:00Z" });
   assert.deepEqual(w.prov.capturesOf("INFO-2026-0002-early"), [{ capture_sha: m.whole, held_at: "2026-10-22T01:00:00.000Z" }]);
   /* the whole's own receipt counts as it did */
@@ -93,12 +107,14 @@ test("R73: registeredFor answers the wholes only, the whole held in parts marked
   const rows = w.prov.registeredFor("INFO-2026-0004-marks");
   assert.equal(rows.length, 2, "the whole and the plain capture: a part is no row");
   const by = Object.fromEntries(rows.map((r) => [r.capture_sha, r]));
-  assert.equal(by[m.whole].whole, 1);
-  assert.deepEqual(by[m.whole].parts, m.held.map((p) => ({ sha256: p.sha256, path: p.file, bytes: p.bytes })));
+  const wholeRow = by[m.whole], plainRow = by[single.sha];
+  assert.ok(wholeRow && plainRow);
+  assert.equal(wholeRow.whole, 1);
+  assert.deepEqual(wholeRow.parts, m.held.map((p) => ({ sha256: p.sha256, path: p.file, bytes: p.bytes })));
   for (const p of m.held) assert.equal(by[p.sha256], undefined);
-  assert.equal(by[single.sha].whole, 0);
-  assert.equal("parts" in by[single.sha], false);
-  assert.equal("part_of" in by[m.whole], false, "part_of is retired");
+  assert.equal(plainRow.whole, 0);
+  assert.equal("parts" in plainRow, false);
+  assert.equal("part_of" in wholeRow, false, "part_of is retired");
   assert.deepEqual(rows.map((r) => r.capture_sha), [...rows.map((r) => r.capture_sha)].sort(), "still in capture_sha order");
 });
 
