@@ -6,16 +6,31 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fresh, bucket } from "./fixture.mjs";
 import { captureOps } from "../../../src/capture/index.mjs";
+/** @import { Capture } from "../../../src/capture/index.mjs" */
 
 const te = new TextEncoder();
 const PIN = Date.parse("2031-03-04T05:06:07Z");
 const PINNED = "2031-03-04T05:06:07Z";
 /* the ops map for the pinned environment, as the plane hands it */
+/** @param {Capture} c @param {number} [ms] */
 const pin = (c, ms = PIN) => captureOps(c, new URL("http://x/"), null, { BIO_NOW_MS: String(ms) });
-const op = (c, name, qs = "", body = null, env = { BIO_NOW_MS: String(PIN) }) => captureOps(c, new URL(`http://x/${name}?${qs}`), body, env)[name]();
+/** @param {Capture} c @param {string} name @param {string} [qs] @param {unknown} [body] @param {unknown} [env] @returns {unknown} */
+const op = (c, name, qs = "", body = null, env = { BIO_NOW_MS: String(PIN) }) => {
+  const arm = captureOps(c, new URL(`http://x/${name}?${qs}`), body, env)[name];
+  if (!arm) return assert.fail(`the ops map answers ${name}`);
+  return arm();
+};
 const STATE = { walk: 1 };
+/** @param {Capture} c @param {string} session @param {{ttlMs?: number, at?: string}} [extra] what the save is handed beyond the session */
 const save = (c, session, extra = {}) => c.saveCaptureSession({ session, locator: "https://a.example/p", primarySha: "a".repeat(64), primaryFile: "snapshots/p", base: "https://a.example/", state: STATE, ...extra });
+/** @param {string} iso @param {number} ms */
 const near = (iso, ms) => Math.abs(Date.parse(iso) - ms) < 5000;
+/** A session as `loadcapturesession` answers it: its `expired`, which the answer carries only when the session was found.
+ *  @param {unknown} v @returns {unknown} */
+const expiredOf = (v) => {
+  assert.ok(v && typeof v === "object" && "expired" in v, "a session found");
+  return v.expired;
+};
 
 test("R115 R86: an upload's receipt instant and its document's `retrieved` follow BIO_NOW_MS pinned through the ops map; control: with none pinned they read the wall clock", async () => {
   const f = fresh({ evidence: bucket() });
@@ -36,13 +51,19 @@ test("R115 R86: an upload's receipt instant and its document's `retrieved` follo
 
 test("R115 R22: a saved session's created, updated and expires follow the pinned clock; its expired judgement is made at it; control: the wall clock when none is pinned", () => {
   const { c } = fresh();
+  /** @param {string} name @param {string} [qs] @param {unknown} [body] */
   const out = (name, qs, body) => op(c, name, qs, body);
   out("savecapturesession", "", { session: "s1", locator: "l", primarySha: "a".repeat(64), primaryFile: "f", base: "b", state: STATE, ttlMs: 60000 });
-  const row = (s) => c.liveCaptureSessions(PIN - 1).find((x) => x.session === s);
+  /** @param {string} s */
+  const row = (s) => {
+    const x = c.liveCaptureSessions(PIN - 1).find((y) => y.session === s);
+    if (!x) return assert.fail(`session ${s} live`);
+    return x;
+  };
   assert.deepEqual([row("s1").created, row("s1").updated, row("s1").expires], [PINNED, PINNED, "2031-03-04T05:07:07Z"]);
-  assert.equal(out("loadcapturesession", "session=s1").expired, false);
+  assert.equal(expiredOf(out("loadcapturesession", "session=s1")), false);
   /* the clock moves past the expiry: the session is found, expired */
-  assert.equal(op(c, "loadcapturesession", "session=s1", null, { BIO_NOW_MS: String(PIN + 61000) }).expired, true);
+  assert.equal(expiredOf(op(c, "loadcapturesession", "session=s1", null, { BIO_NOW_MS: String(PIN + 61000) })), true);
   /* a second save updates at the clock */
   op(c, "savecapturesession", "", { session: "s1", locator: "l", primarySha: "a".repeat(64), primaryFile: "f", base: "b", state: STATE, ttlMs: 60000 }, { BIO_NOW_MS: String(PIN + 10000) });
   assert.deepEqual([row("s1").created, row("s1").updated, row("s1").expires], [PINNED, "2031-03-04T05:06:17Z", "2031-03-04T05:07:17Z"]);
@@ -51,6 +72,7 @@ test("R115 R22: a saved session's created, updated and expires follow the pinned
   const before = Date.now();
   save(w, "w1");
   const live = w.liveCaptureSessions(before - 1000)[0];
+  assert.ok(live, "a live session");
   assert.ok(near(live.created, before) && near(live.expires, before + 3600000), "wall clock");
 });
 
@@ -74,8 +96,12 @@ test("R115 R90: a clock handed as `now` answers before BIO_NOW_MS; a clock at fa
   c.clock = () => PIN + 5000;
   pin(c, PIN + 999999);
   save(c, "h");
-  assert.equal(c.liveCaptureSessions(0)[0].created, "2031-03-04T05:06:12Z");
+  const h = c.liveCaptureSessions(0)[0];
+  assert.ok(h, "session h live");
+  assert.equal(h.created, "2031-03-04T05:06:12Z");
   c.clock = () => NaN;
   save(c, "g");
-  assert.equal(c.liveCaptureSessions(0).find((x) => x.session === "g").created, "2031-03-04T05:22:46Z");
+  const g = c.liveCaptureSessions(0).find((x) => x.session === "g");
+  assert.ok(g, "session g live");
+  assert.equal(g.created, "2031-03-04T05:22:46Z");
 });
