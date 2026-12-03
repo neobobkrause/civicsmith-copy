@@ -153,7 +153,11 @@ test("R27 text() over the guard, or with no readable body: document null, lists 
   /* each answer stripped is compared with want()'s ok: true, so relies on the read succeeding */
   /** @param {(OdpText & { active: ActiveItem[] } & ImagesPart) | ProjectionFailure} a */
   const strip = (a) => { assert.ok(a.ok); const { images, imagesWhy, ...r } = a; return { ...r, counts: { ...r.counts, scanned_bytes: undefined } }; };
-  assert.deepEqual(strip(over), want([{ ...sizeGuard(OVER_BOUND), final: true }], [{ kind: "unread", part: "content.xml", why: "over_size_bound" }]));
+  const g = sizeGuard(OVER_BOUND);
+  assert.ok(!g.ok);
+  /** @type {TextUndetermined} ooxml's marker, with final */
+  const marker = { ok: g.ok, text: g.text, why: g.why, size: g.size, bound: g.bound, boundName: g.boundName, metric: g.metric, final: true };
+  assert.deepEqual(strip(over), want([marker], [{ kind: "unread", part: "content.xml", why: "over_size_bound" }]));
   assert.deepEqual(strip(await odpEntry.text(buildZip(withCd(members("odp"), "content.xml", { crc: 5 })))),
     want([{ reason: "main_part_unreadable", part: "content.xml", why: "crc_mismatch" }], [{ kind: "unread", part: "content.xml", why: "crc_mismatch" }]));
   assert.deepEqual(strip(await odpEntry.text(pkg("odp", { content: "<office:document-content><office:body><office:text/></office:body></office:document-content>" }))),

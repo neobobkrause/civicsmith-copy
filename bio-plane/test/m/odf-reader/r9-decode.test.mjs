@@ -91,6 +91,7 @@ test("R55 a caller sums ooxml's declaredTextBytes over an ODF container with it"
   const c = readContainer(bytes);
   assert.ok(c.ok);
   const d = declaredTextBytes(c, isOdfTextPart);
-  const sizes = Object.fromEntries(c.entries.map((e) => [e.name, e.uncompressedSize]));
-  assert.equal(d.total, sizes["content.xml"] + sizes["styles.xml"] + sizes["meta.xml"]);
+  /** @param {string} name */
+  const size = (name) => { const e = c.entries.find((x) => x.name === name); assert.ok(e, name); return e.uncompressedSize; };
+  assert.equal(d.total, size("content.xml") + size("styles.xml") + size("meta.xml"));
 });

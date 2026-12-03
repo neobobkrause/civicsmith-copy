@@ -201,10 +201,7 @@ import { word, localize } from "./setup-words/index.mjs";
  * The kinds this module takes and hands back
  * ------------------------------------------------------------------ */
 
-/**
- * @typedef {any} OoxmlContainer ooxml's `readContainer` answer (`{ok, entries, byName, why}`), read here and handed
- *   back to ooxml's own readers as ooxml hands it: ooxml states no kind for it yet.
- */
+/** @import { Container, ZipEntry } from "./ooxml.mjs" */
 /**
  * @typedef {Object} OdfRow one `partMap:"odf"` row of ooxml's CONTAINER_FLAVOURS
  * @property {string} partMap
@@ -355,7 +352,7 @@ import { word, localize } from "./setup-words/index.mjs";
  * @property {string} format
  * @property {OdfRow} row
  * @property {Uint8Array} bytes
- * @property {OoxmlContainer} container
+ * @property {Container} container
  * @property {string | null} contentXml
  * @property {string | null} stylesXml
  * @property {{ total: number, parts: { name: string, declared: number }[] }} declared
@@ -606,8 +603,8 @@ function odfRow(flavour) {
    * load rather than three entries silently detecting nothing. (Every
    * `partMap:"odf"` row carries its `mimetype`.) */
   if (!row || row.partMap !== "odf" || !("mimetype" in row) || typeof row.mimetype !== "string") throw new Error(`odf.mjs: no partMap:"odf" row for "${flavour}" in ooxml.mjs`);
-  /** @type {OdfRow} the row, its `partMap` and `mimetype` as checked above */
-  const checked = { ...row, partMap: row.partMap, mimetype: row.mimetype };
+  /** @type {OdfRow} the row's four fields, its `partMap` and `mimetype` as checked above */
+  const checked = { partMap: row.partMap, flavour: row.flavour, mimetype: row.mimetype, conventionalMainPart: row.conventionalMainPart };
   return checked;
 }
 
@@ -982,7 +979,7 @@ function hrefsIn(xml) {
  * Every other part in this module goes through `readPart`. */
 /**
  * @param {Uint8Array} bytes
- * @param {OoxmlContainer} container
+ * @param {Container} container
  * @param {string} name
  * @param {number} maxBytes
  * @returns {string | null}
@@ -990,7 +987,7 @@ function hrefsIn(xml) {
 function readStoredMemberSync(bytes, container, name, maxBytes) {
   const want = normalizePartName(name);
   const entry = container.byName.get(want)
-    ?? container.entries.find((/** @type {OoxmlContainer} */ e) => normalizePartName(e.name) === want);
+    ?? container.entries.find((/** @type {ZipEntry} */ e) => normalizePartName(e.name) === want);
   if (!entry) return null;
   if (entry.method !== 0) return null;                    // not stored: ODF's own rule, as an absence
   if (entry.uncompressedSize > maxBytes) return null;     // the COFF-9 bound
@@ -1194,12 +1191,12 @@ function detectOdfUnguarded(row, raw, contentType) {
      * what the container cannot support. */
     const first = container.entries[0];
     if (!first || normalizePartName(first.name) !== ODF_MIMETYPE_PART) return null;
-    if (container.entries.some((/** @type {OoxmlContainer} */ e) => e.localHeaderOffset < first.localHeaderOffset)) return null;
+    if (container.entries.some((/** @type {ZipEntry} */ e) => e.localHeaderOffset < first.localHeaderOffset)) return null;
     const declared = readStoredMemberSync(bytes, container, ODF_MIMETYPE_PART, ODF_MIMETYPE_MAX_BYTES);
     if (declared !== row.mimetype) return null;           // EXACT, never trimmed — COFF-9's rule
     const main = normalizePartName(row.conventionalMainPart);
     const present = container.byName.has(main)
-      || container.entries.some((/** @type {OoxmlContainer} */ e) => normalizePartName(e.name) === main);
+      || container.entries.some((/** @type {ZipEntry} */ e) => normalizePartName(e.name) === main);
     if (!present) return null;                            // both halves, or no claim
     /* CERTAIN, and this is the one place an office entry may say so. The OOXML
      * entries top out at "likely" because their discriminating declaration is
@@ -1475,7 +1472,7 @@ function eventBindingsIn(xml) {
 }
 
 /**
- * @param {OoxmlContainer} container
+ * @param {Container} container
  * @param {string | null} contentXml
  * @param {string | null} contentWhy
  * @param {string | null} stylesXml
@@ -1525,13 +1522,13 @@ function activeOf(container, contentXml, contentWhy, stylesXml, stylesWhy) {
  * ------------------------------------------------------------------ */
 
 /**
- * @param {OoxmlContainer} container
+ * @param {Container} container
  * @param {string} name
  * @returns {boolean}
  */
 function hasMember(container, name) {
   return container.byName.has(name)
-    || container.entries.some((/** @type {OoxmlContainer} */ e) => normalizePartName(e.name) === name);
+    || container.entries.some((/** @type {ZipEntry} */ e) => normalizePartName(e.name) === name);
 }
 
 const HEX = "0123456789abcdef";
@@ -1665,7 +1662,7 @@ const PACKAGE_OWN_DIRS = ["META-INF/", "Thumbnails/", "Configurations2/"];
  *  locating a member to the `draw:object` that references it is not built. */
 /**
  * @param {Uint8Array} bytes
- * @param {OoxmlContainer} container
+ * @param {Container} container
  * @param {string | null} contentXml
  * @param {PartStatement[]} undetermined
  * @param {(name: string) => Promise<XmlText>} readText
@@ -1727,7 +1724,7 @@ async function manifestIntraLinks(bytes, container, contentXml, undetermined, re
   let total = 0;
   for (const l of listed) {
     if (l.encrypted) continue;
-    const e = container.byName.get(l.name) ?? container.entries.find((/** @type {OoxmlContainer} */ x) => normalizePartName(x.name) === l.name);
+    const e = container.byName.get(l.name) ?? container.entries.find((/** @type {ZipEntry} */ x) => normalizePartName(x.name) === l.name);
     if (e) total += e.uncompressedSize;
   }
   const g = sizeGuard(total);
@@ -3748,12 +3745,12 @@ const ODF_EVIDENTIARY_UNMEASURED = Object.freeze({
 const PRESENTATIONAL_REF = new Set(["font-face-uri"]);
 /**
  * @param {string} contentXml
- * @param {OoxmlContainer} container
+ * @param {Container} container
  * @returns {string[]}
  */
 function referencedMembers(contentXml, container) {
   /** @type {string[]} */
-  const names = container.entries.map((/** @type {OoxmlContainer} */ e) => normalizePartName(e.name));
+  const names = container.entries.map((/** @type {ZipEntry} */ e) => normalizePartName(e.name));
   /** @type {Set<string>} */
   const hit = new Set();
   const RE = tokens();
