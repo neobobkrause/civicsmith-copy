@@ -3,15 +3,33 @@
    extraction's own, `fixtures.test.mjs`, which checks the real answer. Each runs this module's real code over `fresh()` (its real record-core and membership
    over a real SQLite database) with a scripted evidence bucket, and the real reader (reading-pipeline's) where a read is made. */
 import { fresh, bundle, bucket, doc, sha, member, ocrAnswer, homesOver, hold, i2, noText, pageUnits, pressThenPass } from "./fixture.mjs";
+/** @import { FreshStore, FixtureBucket, FixtureEnv, FixtureRow, HomeRow, CaptureDoc } from "./fixture.mjs" */
+/** @import { read } from "../../../src/reading-pipeline/index.mjs" */
 
+/** @template T @param {number} n @param {(i: number) => T} f @returns {T[]} */
 const lines = (n, f) => Array.from({ length: n }, (_, i) => f(i));
-/** A text of `n` lines (about 99 bytes each) ending in a mark, so a read of it goes on in pieces of 4,096 units. */
+/** A text of `n` lines (about 99 bytes each) ending in a mark, so a read of it goes on in pieces of 4,096 units.
+ *  @type {(n: number) => string} */
 const textOf = (n) => lines(n, (i) => `line ${String(i).padStart(6, "0")} ${"council-minutes ".repeat(5)}`.padEnd(99, ".")).concat(["ENDMARKER"]).join("\n");
 
 /* A store holding the bytes in its bucket, the register naming the bundle `INFO-1` the capture's home (the register is provenance's real instance over its
    own fixture), the bundle's provenance document naming the capture. `ct`, `format` and `fromText` are the capture's profile. */
+/**
+ * The pages reading-pipeline's OCR request asks for. The request is reading-pipeline's message, for which it states no
+ * kind yet; it always carries `pages`, a list of page numbers.
+ * @param {unknown} body
+ * @returns {number[]}
+ */
+const pagesAsked = (body) => /** @type {{pages: number[]}} */ (body).pages;
+
+/** A held capture: the store `w`, the digest `d`, the register's `rows`, the bucket and the capture's document. @typedef {{w: FreshStore, d: string, rows: Map<string, HomeRow>, evidence: FixtureBucket, document: CaptureDoc}} Held */
+/**
+ * @param {string | Uint8Array} bytes
+ * @param {{ct?: string, format?: string, fromText?: boolean, reader?: typeof read | null, env?: FixtureEnv, whole?: boolean}} [options] `whole`: the bucket holds the bytes
+ * @returns {Promise<Held>}
+ */
 async function held(bytes, { ct = "text/plain", format = "undetermined", fromText = true, reader = null, env = {}, whole = true } = {}) {
-  const rows = new Map(), evidence = bucket();
+  const rows = new Map(/** @type {[string, HomeRow][]} */ ([])), evidence = bucket();
   const w = fresh({ evidence, env, reader, provenance: homesOver(rows) });
   bundle(w.s, "INFO-1");
   const u8 = typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes;
@@ -27,9 +45,21 @@ async function held(bytes, { ct = "text/plain", format = "undetermined", fromTex
  *  are the real registrations (one listener a module; a second by the same module is `LISTENER_DECLARED`, a malformed one `LISTENER_MALFORMED`); each
  *  registration that was accepted is kept in `listeners` / `indexListeners`, and `fire(e)` / `fireIndexed(e)` run those in registration order, answering each
  *  `{module, answer}`. `readingOf`, `unitsOf` and `capturesReadFor` are the real reads over the instance's (empty) store; `extraction` is the instance. */
+/** The facts a notice carries, as the module hands them to its listeners. @typedef {{[member: string]: unknown}} NoticeFacts */
+/** A listener a module registers. @typedef {(facts: NoticeFacts) => unknown} NoticeFn */
+/** A registration that was accepted: its module and its listener. @typedef {{module: string, fn: NoticeFn}} NoticeListener */
 export function extractionNotice() {
   const w = fresh();
-  const listeners = [], indexListeners = [];
+  /** @type {NoticeListener[]} */
+  const listeners = [];
+  /** @type {NoticeListener[]} */
+  const indexListeners = [];
+  /**
+   * @template {{readonly ok?: unknown} | null | undefined} A
+   * @param {NoticeListener[]} list
+   * @param {(module: string, fn: NoticeFn) => A} register
+   * @returns {(module: string, fn: NoticeFn) => A}
+   */
   const taking = (list, register) => (module, fn) => {
     const answer = register(module, fn);
     if (answer && answer.ok === true) list.push({ module, fn });
@@ -39,9 +69,11 @@ export function extractionNotice() {
     extraction: w.x, world: w, listeners, indexListeners,
     onReading: taking(listeners, (module, fn) => w.x.onReading(module, fn)),
     onIndexed: taking(indexListeners, (module, fn) => w.x.onIndexed(module, fn)),
-    fire: (e) => listeners.map((l) => ({ module: l.module, answer: l.fn(e) })),
-    fireIndexed: (e) => indexListeners.map((l) => ({ module: l.module, answer: l.fn(e) })),
-    readingOf: (s) => w.x.readingOf(s), unitsOf: (s, o) => w.x.unitsOf(s, o), capturesReadFor: (b) => w.x.capturesReadFor(b),
+    fire: (/** @type {NoticeFacts} */ e) => listeners.map((l) => ({ module: l.module, answer: l.fn(e) })),
+    fireIndexed: (/** @type {NoticeFacts} */ e) => indexListeners.map((l) => ({ module: l.module, answer: l.fn(e) })),
+    readingOf: (/** @type {string} */ s) => w.x.readingOf(s),
+    unitsOf: (/** @type {string} */ s, /** @type {{after?: string | null, maxBytes?: number | null} | undefined} */ o) => w.x.unitsOf(s, o),
+    capturesReadFor: (/** @type {string} */ b) => w.x.capturesReadFor(b),
   };
 }
 
@@ -55,7 +87,7 @@ export async function progressOf() {
   const g = generate({ kind: "pdf", seed: "progress", fonts: ["type0"], size: { pages: 30, lines: 1 }, kinds: ["scan"] });
   const scan = await held(await g.bytes(), { ct: "application/pdf", format: "pdf", fromText: false });
   const jobs = jobRegistrarStub();
-  const ocr = member((body) => ocrAnswer((Array.isArray(body.pages) ? body.pages : []).slice(0, 24), { text: (p) => `ocr words of page ${p}` }));
+  const ocr = member((body) => { const pages = pagesAsked(body); return ocrAnswer((Array.isArray(pages) ? pages : []).slice(0, 24), { text: (p) => `ocr words of page ${p}` }); });
   await scan.w.x.readHeld({ sha: scan.d, kind: "reading", env: { OCR_WORKER: ocr }, registerJob: jobs.registerJob, armJobs: jobs.armJobs });
   const text = await held(textOf(20));
   await text.w.x.readHeld({ sha: text.d, kind: "reading" });
@@ -66,7 +98,7 @@ export async function progressOf() {
   return {
     shas: { scan: scan.d, text: text.d, big: big.d, unknown },
     /* each digest is asked of the instance that holds it: one store a capture, as the three were made */
-    progressOf: (list) => Object.assign({}, ...list.map((s) => (stores[s] || scan.w.x).progressOf([s]))),
+    progressOf: (/** @type {string[]} */ list) => Object.assign({}, ...list.map((s) => (stores[s] || scan.w.x).progressOf([s]))),
     answer: Object.assign({}, scan.w.x.progressOf([scan.d]), text.w.x.progressOf([text.d]), big.w.x.progressOf([big.d]), scan.w.x.progressOf([unknown])),
   };
 }
@@ -98,23 +130,25 @@ export const readHeldAnswer = {
   async noHome() { const { w } = await held("a text no register names"); return w.x.readHeld({ sha: "a".repeat(64) }); },
   async read() { const h = await held(textOf(20)); return h.w.x.readHeld({ sha: h.d, kind: "reading" }); },
   async piece() { const h = await held(textOf(9000)); return h.w.x.readHeld({ sha: h.d, kind: "reading" }); },
+  /** @param {number} n */
   async pieces(n) {
     if (!(Number.isInteger(n) && n >= 2 && n <= 5)) throw new Error("readHeldAnswer.pieces: n is from 2 to 5");
     const h = await held(textOf((n - 1) * 4096 + 1000));
     const answers = [];
-    do answers.push(await h.w.x.readHeld({ sha: h.d, kind: "reading" })); while (answers.at(-1).more === true && answers.length < n + 2);
+    do answers.push(await h.w.x.readHeld({ sha: h.d, kind: "reading" })); while (answers.at(-1)?.more === true && answers.length < n + 2);
     if (answers.length !== n) throw new Error(`readHeldAnswer.pieces: ${answers.length} pieces for ${n}`);
     return answers;
   },
   async noWholeObject() { const h = await held(textOf(20), { whole: false }); return h.w.x.readHeld({ sha: h.d, kind: "reading" }); },
   async held() { const h = await held(textOf(20)); await h.w.x.readHeld({ sha: h.d, kind: "reading" }); return h.w.x.readHeld({ sha: h.d, kind: "reading" }); },
+  /** @param {string} [why] */
   async final(why = "CURSOR_MISMATCH") {
     if (why === "NO_PROGRESS") {
       /* a scan whose OCR member answers every page it is asked with words that hold no glyph: the pass reads nothing, the entry ends (R101) */
       const { generate } = await import("../../pdfgen.mjs");
       const g = generate({ kind: "pdf", seed: "no-progress", fonts: ["type0"], size: { pages: 3, lines: 1 }, kinds: ["scan"] });
       const h = await held(await g.bytes(), { ct: "application/pdf", format: "pdf", fromText: false });
-      const blank = member((body) => ocrAnswer(body.pages, { text: () => "   " }));
+      const blank = member((body) => ocrAnswer(pagesAsked(body), { text: () => "   " }));
       await h.w.x.readHeld({ sha: h.d, kind: "reading", env: {} });
       return h.w.x.readHeld({ sha: h.d, kind: "ocr", env: { OCR_WORKER: blank } });
     }
@@ -127,6 +161,7 @@ export const readHeldAnswer = {
   async failed() {
     const h = await held(textOf(9000));
     await h.w.x.readHeld({ sha: h.d, kind: "reading" });
+    /** @returns {Promise<never>} */
     const fails = async () => { throw new Error("STORE_FAILED"); };
     Object.assign(h.evidence, { head: fails, get: fails, put: fails });
     return h.w.x.readHeld({ sha: h.d, kind: "reading" });
@@ -135,7 +170,7 @@ export const readHeldAnswer = {
     const { generate } = await import("../../pdfgen.mjs");
     const g = generate({ kind: "pdf", seed: "killed", fonts: ["type0"], size: { pages: 4, lines: 1 }, kinds: ["scan"] });
     const h = await held(await g.bytes(), { ct: "application/pdf", format: "pdf", fromText: false });
-    const dies = member((body) => { if ((body.pages || []).includes(1)) throw new Error("the member's isolate was reset"); return ocrAnswer(body.pages, { text: (p) => `ocr ${p}` }); });
+    const dies = member((body) => { if ((pagesAsked(body) || []).includes(1)) throw new Error("the member's isolate was reset"); return ocrAnswer(pagesAsked(body), { text: (p) => `ocr ${p}` }); });
     await h.w.x.readHeld({ sha: h.d, kind: "reading", env: {} });
     return h.w.x.readHeld({ sha: h.d, kind: "ocr", env: { OCR_WORKER: dies } });
   },
@@ -150,7 +185,7 @@ export const readHeldAnswer = {
     const g = generate({ kind: "pdf", seed: "scan-owed", fonts: ["type0"], size: { pages: 30, lines: 1 }, kinds: ["scan"] });
     const h = await held(await g.bytes(), { ct: "application/pdf", format: "pdf", fromText: false });
     const jobs = jobRegistrarStub();
-    const ocr = member((body) => ocrAnswer((Array.isArray(body.pages) ? body.pages : []).slice(0, 24), { text: (p) => `ocr words of page ${p}` }));
+    const ocr = member((body) => { const pages = pagesAsked(body); return ocrAnswer((Array.isArray(pages) ? pages : []).slice(0, 24), { text: (p) => `ocr words of page ${p}` }); });
     const answer = await h.w.x.readHeld({ sha: h.d, kind: "reading", env: { OCR_WORKER: ocr }, registerJob: jobs.registerJob, armJobs: jobs.armJobs });
     return { answer, counters: h.w.x.unitsOf(h.d).counters };
   },
@@ -162,13 +197,19 @@ export const readHeldAnswer = {
   },
   async finished() {
     const h = await held(textOf(4096 + 1000));
+    /** @type {boolean} */
     let more;
     do more = (await h.w.x.readHeld({ sha: h.d, kind: "reading" })).more === true; while (more);
     return { answer: await h.w.x.readHeld({ sha: h.d, kind: "reading" }), counters: h.w.x.unitsOf(h.d).counters };
   },
 };
 /* the index state of a held capture's text, as the ledger's next window reads it */
-const stateOf = (h) => h.w.rows(`SELECT cursor, read_through, total, more FROM capture_text_state WHERE capture_sha=?`, h.d)[0];
+/** @param {Held} h @returns {FixtureRow} @throws {Error} when the capture has no index state */
+const stateOf = (h) => {
+  const row = h.w.rows(`SELECT cursor, read_through, total, more FROM capture_text_state WHERE capture_sha=?`, h.d)[0];
+  if (row === undefined) throw new Error("stateOf: the capture has no index state");
+  return row;
+};
 
 /** `transcribeRefusal`: the whole real refusal of `op=pagetranscribe` when the transcriber is not deployable (R47's C-51.7): `{status: 501, body: {ok: false,
  *  reason: "TRANSCRIBE_NOT_DEPLOYED", code, check: "C-51.7", translation, op}}`, with its check, made by `pageTranscribe` over a stored scan and a registered
@@ -183,6 +224,7 @@ export async function transcribeRefusal() {
 
 /** `unheldStructure`: the real answer of `pdfStructure({sha})` for a digest the evidence store does not hold (R31, capture's `evidenceAbsent`): `{status: 404,
  *  body: {ok: false, reason: "EVIDENCE_NOT_HELD", ...}}`. */
+/** @param {{sha?: string, cls?: string, storeName?: string}} [options] */
 export async function unheldStructure({ sha: digest = "e".repeat(64), cls = "member", storeName = "bio" } = {}) {
   const { w } = await held("a held text");
   return w.x.pdfStructure({ sha: digest, cls, storeName });
