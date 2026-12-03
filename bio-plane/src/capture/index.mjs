@@ -2495,7 +2495,7 @@ export class Capture {
    *  and no files, with the sentence why.
    *  @typedef {{archive: HeldArchiveSummary, files: HeldFile[], files_total: number, files_truncated: boolean}
    *           | {archive: {sha256: string | null, grouping: null}, files: null, files_basis: string}} HeldGrouped */
-  /** R91: one row's answers. @typedef {{eligibility: HeldEligibility | HeldEligibilityAnswer, grouped: HeldGrouped | null}} HeldPageAnswer */
+  /** R91: one row's answers. @typedef {{eligibility: HeldEligibility, grouped: HeldGrouped | null}} HeldPageAnswer */
   /** @typedef {HeldEligibility | Promise<HeldEligibility>} HeldEligibilityAnswer */
   /** R77 (C14): the register's capture a row stands for (provenance R72's whole first), with the size the register holds.
    *  @typedef {{capture_sha: string, bytes: number | bigint | null, whole?: true}} HeldFirstCapture */
@@ -2569,21 +2569,23 @@ export class Capture {
    *  @typedef {{ok: true, held: HeldPickerRow[], state: HeldState, sort: HeldSort, dir: SortDir, limit: number, truncated: boolean, next: string | null}
    *           | {ok: true, held: HeldRow[], state: HeldState, sort: HeldSort, dir: SortDir, limit: number, truncated: boolean, next: string | null}
    *           | ArgumentRefusal | BadCursor} HeldCapturesAnswer */
+  /** R77 (DEC-167 (8)): a row of the page, with the archive it was cut out of, if any. @typedef {HeldWindowRow & {of_archive: string | null}} HeldPageRow */
+  /** R77 (DEC-167 (8)): whether a document is a row of this list, memoised for the page. @typedef {(bundleId: SqlValue) => boolean} HeldRowTest */
   /** @param {HeldCapturesArgs} [args] @returns {Promise<HeldCapturesAnswer>} */
   async heldCaptures({ member = null, project = null, bundle_id: bundleId = null, bundle_ids: bundleIds = null, sort = null, dir = null, limit = null, after = null,
                        viewer = undefined, now = null, state = null, fields = null } = {}) {
     const by = sort == null || sort === "" ? "age" : sort;
-    if (!HELD_SORTS.includes(by)) return Capture.#badArgument("heldcaptures", "sort", HELD_SORTS.join(" | "), by);
+    if (!oneOf(HELD_SORTS, by)) return Capture.#badArgument("heldcaptures", "sort", HELD_SORTS.join(" | "), by);
     const way = dir == null || dir === "" ? (by === "age" ? "desc" : "asc") : dir;
-    if (!SORT_DIRS.includes(way)) return Capture.#badArgument("heldcaptures", "dir", SORT_DIRS.join(" | "), way);
+    if (!oneOf(SORT_DIRS, way)) return Capture.#badArgument("heldcaptures", "dir", SORT_DIRS.join(" | "), way);
     /* R88: `held` (absent or empty) is R77's list, `set_aside` the documents set aside, by the same sight, filters, sorts,
        bound and fields, each row also carrying its latest set-aside. */
     const list = state == null || state === "" ? "held" : state;
-    if (!HELD_STATES.includes(list)) return Capture.#badArgument("heldcaptures", "state", HELD_STATES.join(" | "), list);
+    if (!oneOf(HELD_STATES, list)) return Capture.#badArgument("heldcaptures", "state", HELD_STATES.join(" | "), list);
     const aside = list === "set_aside", vouched = list === "held_and_vouched";
     /* R77 (T51; C14): `full` (absent or empty) is R77's rows; `picker` the cheap rows; any other is refused as an unknown `state` is. */
     const shape = fields == null || fields === "" ? "full" : fields;
-    if (!HELD_FIELDS.includes(shape)) return Capture.#badArgument("heldcaptures", "fields", HELD_FIELDS.join(" | "), shape);
+    if (!oneOf(HELD_FIELDS, shape)) return Capture.#badArgument("heldcaptures", "fields", HELD_FIELDS.join(" | "), shape);
     /* R77 (fix round 4; P10): `bundle_ids` names the documents a screen draws; only they are answered, in the page's order. */
     const picked = Capture.#idsOf(bundleIds);
     if (picked === null) return Capture.#badArgument("heldcaptures", "bundle_ids", localize("capture.index.bundle_ids_shape", "a list of at most {max} document ids", { max: HELD_IDS_MAX }), bundleIds);
@@ -2597,23 +2599,27 @@ export class Capture {
     const asc = by === "age" ? way === "desc" : way === "asc";
     const who = typeof member === "string" && member ? memberIdOf(member) : null;
     const where = this.#heldWhere({ viewer, who, project, bundleId, aside, vouched });
-    const window = (key, n) => this.#rows(
+    /** @param {CursorKey | null} key @param {number} n @returns {HeldWindowRow[]} */
+    const window = (key, n) => /** @type {HeldWindowRow[]} */ (this.#rows(
       `SELECT * FROM (SELECT bundle_id, title, project, since, standing, src_address, src_via, src_retrieved, ${k0} AS k0, ${k1} AS k1 FROM (
          SELECT b.bundle_id, b.title, b.project, b.current_state AS standing, ${Capture.#SINCE} AS since, ${Capture.#SOURCE("address")} AS src_address,
                 ${Capture.#SOURCE("via")} AS src_via, ${Capture.#SOURCE("first_retrieved")} AS src_retrieved
            FROM bundles b WHERE ${where.sql}${picked.length ? " AND b.bundle_id IN (SELECT value FROM json_each(?))" : ""})) q
         WHERE ${key ? `(k0 > ? OR (k0 = ? AND (k1 ${asc ? ">" : "<"} ? OR (k1 = ? AND bundle_id > ?))))` : "1=1"}
         ORDER BY k0 ASC, k1 ${asc ? "ASC" : "DESC"}, bundle_id ASC LIMIT ?`,
-      ...where.args, ...(picked.length ? [JSON.stringify(picked)] : []), ...(key ? [key[0], key[0], key[1], key[1], key[2]] : []), n);
+      ...where.args, ...(picked.length ? [JSON.stringify(picked)] : []), ...(key ? [key[0], key[0], key[1], key[1], key[2]] : []), n));
     /* R77 (DEC-167 (8)): whether a document is a row of this list (the same filters; `bundle_ids` selects what is answered, it does
        not shrink the list, so an archive asked by its id still groups the files beside it), memoised for the page. */
-    const isRow = new Map();
+    /** @type {Map<SqlValue, boolean>} */
+    const isRow = new Map(/** @type {Array<[SqlValue, boolean]>} */ ([]));
+    /** @type {HeldRowTest} */
     const rowOf = (bundleId) => {
       if (!bundleId) return false;
       if (!isRow.has(bundleId))
         isRow.set(bundleId, !!this.#one(`SELECT 1 AS x FROM bundles b WHERE b.bundle_id = ? AND ${where.sql}`, bundleId, ...where.args));
-      return isRow.get(bundleId);
+      return isRow.get(bundleId) === true;   /* always a boolean: set just above */
     };
+    /** @type {HeldPageRow[]} */
     const kept = [];
     let key = from, more = true;
     while (kept.length <= cap && more) {
@@ -2621,18 +2627,19 @@ export class Capture {
       more = found.length > cap;
       if (!found.length) break;
       const last = found[found.length - 1];
+      if (!last) break;   /* never taken: `found` is not empty */
       key = [String(last.k0), String(last.k1), last.bundle_id];
       const archives = this.#archivesOfDocuments(found.map((r) => r.bundle_id));
       for (const r of found) {
         const of = archives.get(r.bundle_id) || [];
         /* Beside an archive that is a row: not a row of its own. */
         if (of.some((a) => rowOf(a.bundle))) continue;
-        kept.push({ ...r, of_archive: of.length ? of[0].sha256 : null });
+        kept.push({ ...r, of_archive: of.length && of[0] ? of[0].sha256 : null });
         if (kept.length > cap) break;
       }
     }
     const page = kept.slice(0, cap), truncated = kept.length > cap, last = page[page.length - 1];
-    const at = now != null && Number.isFinite(Date.parse(now)) ? Date.parse(now) : this.#instant();
+    const at = now != null && Number.isFinite(Date.parse(`${now}`)) ? Date.parse(`${now}`) : this.#instant();
     /* R77 (T51; C14): what the page's rows need of the store is read for the whole page at once, never for each row in turn. */
     const facts = this.#pageFacts(page.map((r) => r.bundle_id), { aside, vouched, picker: shape === "picker" });
     /* R77 (T51 fix round 2; C10): whether the evidence store holds an object under each row's fingerprint. */
@@ -2642,9 +2649,11 @@ export class Capture {
        in one part (its own whole), and asks the store about the rest (no size recorded, or a capture held in parts, whose whole may be
        owed); with no evidence store it is undetermined, as before. */
     const store = this.core && typeof this.core.evidenceStore === "function" ? this.core.evidenceStore() : null;
-    const [wholes, answers] = shape === "picker" ? [new Map(), null] : await Promise.all([
-      this.#wholeOf(page.map((r) => facts.first.get(r.bundle_id)).filter((reg) => reg && Capture.#keptWholeBySize(reg, facts) !== true).map((reg) => reg.capture_sha)),
+    /** @type {[Map<string, boolean | null>, Map<string, HeldPageAnswer> | null]} */
+    const [wholes, answers] = shape === "picker" ? [new Map(/** @type {Array<[string, boolean | null]>} */ ([])), null] : await Promise.all([
+      this.#wholeOf(page.map((r) => facts.first.get(r.bundle_id)).filter((reg) => reg && Capture.#keptWholeBySize(reg, facts) !== true).map((reg) => reg?.capture_sha)),
       this.#pageAnswers(page, { viewer, rowOf, vouched, facts })]);
+    /** @type {(id: string) => boolean | null} */
     const wholeOf = shape === "picker"
       ? (id) => Capture.#wholeBySize(facts.first.get(id))
       : (id) => {
@@ -2653,28 +2662,37 @@ export class Capture {
         return store && Capture.#keptWholeBySize(reg, facts) === true ? true : wholes.get(reg.capture_sha) ?? null;
       };
     /* R77 (T51 fix round 3; C9): a document listed because it was seen in the asked project, not because it lives there. */
+    /** @param {HeldPageRow} r @returns {{also_here: {home: string | null}} | {}} */
     const alsoHere = (r) => (project != null && project !== "" && (r.project || "") !== String(project) ? { also_here: { home: r.project || null } } : {});
     if (shape === "picker") {
       /* R77 (T51 fix round 2): and the three a screen's to-do reads of a row: `source`, `collected_since` and `actor`, as the full row gives them. */
-      const rows = page.map((r) => ({ bundle_id: r.bundle_id, title: r.title ?? null, project: r.project || null,
-                                      source: r.src_address ? { address: r.src_address, via: r.src_via, retrieved: r.src_retrieved } : null,
-                                      collected_since: r.since,
-                                      capture: facts.first.has(r.bundle_id) ? { sha256: facts.first.get(r.bundle_id).capture_sha } : null,
-                                      actor: this.#captureFacts(facts.first.get(r.bundle_id) ?? null, facts).actor,
-                                      format: facts.first.has(r.bundle_id) ? facts.formats.get(facts.first.get(r.bundle_id).capture_sha) ?? null : null,
-                                      whole: wholeOf(r.bundle_id),
-                                      standing: r.standing === VOUCHED_STATE ? VOUCHED_STATE : "collected", ...alsoHere(r) }));
+      /** @type {HeldPickerRow[]} */
+      const rows = page.map((r) => {
+        const reg = facts.first.get(r.bundle_id);   /* present exactly when `facts.first` has the document: its values are objects */
+        return { bundle_id: r.bundle_id, title: r.title ?? null, project: r.project || null,
+                 source: r.src_address ? { address: r.src_address, via: r.src_via, retrieved: r.src_retrieved } : null,
+                 collected_since: r.since,
+                 capture: reg ? { sha256: reg.capture_sha } : null,
+                 actor: this.#captureFacts(reg ?? null, facts).actor,
+                 format: reg ? facts.formats.get(reg.capture_sha) ?? null : null,
+                 whole: wholeOf(r.bundle_id),
+                 standing: r.standing === VOUCHED_STATE ? VOUCHED_STATE : "collected", ...alsoHere(r) };
+      });
       return { ok: true, held: rows, state: list, sort: by, dir: way, limit: cap, truncated,
-               next: truncated ? cursorOf([String(last.k0), String(last.k1), last.bundle_id]) : null };
+               next: truncated && last ? cursorOf([String(last.k0), String(last.k1), last.bundle_id]) : null };
     }
     /* R77 (T51 fix round 2; C14): the page's captures are graded in one batch (provenance R71), never one read for each. */
     const grades = this.#gradesOf(page.map((r) => facts.first.get(r.bundle_id)?.capture_sha));
+    /** @param {string} sha @returns {object | null} */
     const gradeOf = (sha) => grades.get(sha) ?? null;
+    /** @type {HeldRow[]} */
     const rows = [];
     for (const r of page) {
       const since = Date.parse(r.since);
       const asked = this.#questionsOf(r.bundle_id, viewer, { captures: facts.captures.get(r.bundle_id) ?? [], asks: facts.asks.get(r.bundle_id) ?? [] });
-      const { eligibility, grouped } = answers.get(r.bundle_id);
+      const answered = answers?.get(r.bundle_id);
+      if (!answered) continue;   /* never taken: every row of the page is answered (`#pageAnswers`) */
+      const { eligibility, grouped } = answered;
       const reg = facts.first.get(r.bundle_id) ?? null;
       rows.push({ bundle_id: r.bundle_id, title: r.title ?? null, project: r.project || null,
                   source: r.src_address ? { address: r.src_address, via: r.src_via, retrieved: r.src_retrieved } : null,
@@ -2692,15 +2710,16 @@ export class Capture {
                   ...(vouched ? this.#standingOf(r.bundle_id, r.standing, facts.history.get(r.bundle_id) ?? null) : {}) });
     }
     return { ok: true, held: rows, state: list, sort: by, dir: way, limit: cap, truncated,
-             next: truncated ? cursorOf([String(last.k0), String(last.k1), last.bundle_id]) : null };
+             next: truncated && last ? cursorOf([String(last.k0), String(last.k1), last.bundle_id]) : null };
   }
 
   /* R77 (fix round 4; P10): the document ids `bundle_ids` names, as a list of at most `HELD_IDS_MAX` distinct non-blank strings: absent,
      null, blank or empty names none (`[]`); a comma-separated string (the op's query) is split; anything else is `null`, a refusal. */
+  /** @param {unknown} x @returns {string[] | null} */
   static #idsOf(x) {
     if (x == null || x === "") return [];
     const list = typeof x === "string" ? x.split(",").map((i) => i.trim()).filter(Boolean) : x;
-    if (!Array.isArray(list) || list.some((i) => typeof i !== "string" || !i.trim() || i.length > 300)) return null;
+    if (!isList(list) || !isTextList(list) || list.some((i) => !i.trim() || i.length > 300)) return null;
     const distinct = [...new Set(list)];
     return distinct.length > HELD_IDS_MAX ? null : distinct;
   }
@@ -2709,6 +2728,7 @@ export class Capture {
      (`reg` is the register's first capture of the document): true when that size is one the store keeps whole (up to
      `MULTIPART_KEEP_MAX`, `acquisition` R10), false past it, where the capture is held in its parts alone; null when the register
      records no capture or no size. No read of the evidence store. */
+  /** @param {HeldFirstCapture | null | undefined} reg @returns {boolean | null} */
   static #wholeBySize(reg) {
     const size = reg && (typeof reg.bytes === "number" || typeof reg.bytes === "bigint") ? Number(reg.bytes) : NaN;
     return Number.isSafeInteger(size) && size >= 0 ? size <= MULTIPART_KEEP_MAX : null;
@@ -2717,6 +2737,7 @@ export class Capture {
   /* R77 (fix round 5; E13; K4530, B20): true when the register recorded a size that fits one part (`UPLOAD_PART`, `acquisition`
      R10's form), for such a capture is its own whole; null when it recorded none or a larger one, a capture held in parts, whose
      whole object may be owed (its `keep` row unrun) or held (`keepPast`, R103), so only the store can say. */
+  /** @param {HeldFirstCapture | null | undefined} reg @param {HeldPageFacts | null} [facts] @returns {true | null} */
   static #keptWholeBySize(reg, facts = null) {
     if (reg && (reg.whole === true || (facts && facts.parts.has(reg.capture_sha)))) return null;
     const size = reg && (typeof reg.bytes === "number" || typeof reg.bytes === "bigint") ? Number(reg.bytes) : NaN;
@@ -2728,9 +2749,16 @@ export class Capture {
      whole was), which the screens withhold vouch and OCR from; null where it cannot be said (no evidence store, a head that
      fails, or the page's wait (`HELD_PAGE_WAIT_MS`) ran out first). Each distinct digest is asked once, `HELD_PAGE_LANES` at a
      time, and nothing is asked once the wait has run out. Never throws; an empty page asks nothing. */
+  /** R91: a page's one wait (`#pageWait`).
+   *  @typedef {Object} HeldPageWait
+   *  @property {() => boolean} over whether the wait has run out
+   *  @property {<T = unknown>(p: PromiseLike<T> | Thenable) => Promise<T | typeof TOO_LATE>} within what `p` answers, or `TOO_LATE` first
+   *  @property {() => void} stop clears the timer */
+  /** @param {ReadonlyArray<string | undefined>} shas @returns {Promise<Map<string, boolean | null>>} */
   async #wholeOf(shas) {
-    const out = new Map();
-    const distinct = [...new Set(shas.filter((s) => typeof s === "string" && s))];
+    /** @type {Map<string, boolean | null>} */
+    const out = new Map(/** @type {Array<[string, boolean | null]>} */ ([]));
+    const distinct = [...new Set(shas.filter(/** @param {string | undefined} s @returns {s is string} */ (s) => typeof s === "string" && s !== ""))];
     if (!distinct.length) return out;
     const ev = this.core && typeof this.core.evidenceStore === "function" ? this.core.evidenceStore() : null;
     for (const s of distinct) out.set(s, null);
@@ -2747,6 +2775,7 @@ export class Capture {
       const lane = async () => {
         while (next < ask.length && !wait.over()) {
           const s = ask[next++];
+          if (s === undefined) break;   /* never taken: `next` is within `ask` */
           heads++;
           const got = await wait.within((async () => { try { return !!(await ev.head(s)); } catch { return null; } })());
           out.set(s, got === TOO_LATE ? null : got);
@@ -2767,17 +2796,22 @@ export class Capture {
      answer whole, read in ONE batch (`provenance.captureGrades`, its R71), each distinct digest once; a digest nothing answers
      for, or an answer that is no object (a promise, a string), maps to null, as a throw of the whole batch does. A provenance
      that serves no batch is asked one digest at a time, as before. An empty page asks nothing. */
+  /** @param {ReadonlyArray<string | undefined>} shas @returns {Map<string, object | null>} */
   #gradesOf(shas) {
-    const out = new Map();
-    const distinct = [...new Set(shas.filter((s) => typeof s === "string" && s))];
+    /** @type {Map<string, object | null>} */
+    const out = new Map(/** @type {Array<[string, object | null]>} */ ([]));
+    const distinct = [...new Set(shas.filter(/** @param {string | undefined} s @returns {s is string} */ (s) => typeof s === "string" && s !== ""))];
     if (!distinct.length) return out;
-    const plain = (g) => (g && typeof g === "object" && typeof g.then !== "function" ? g : null);
+    /** @param {unknown} g @returns {object | null} */
+    const plain = (g) => (isFields(g) && typeof g === "object" && typeof g.then !== "function" ? g : null);
     try {
       if (typeof this.provenance?.captureGrades === "function") {
+        /** @type {unknown} provenance's answer, judged here */
         const got = this.provenance.captureGrades(distinct);
-        distinct.forEach((s, i) => out.set(s, Array.isArray(got) ? plain(got[i]) : null));
+        distinct.forEach((s, i) => out.set(s, isList(got) ? plain(got[i]) : null));
       } else {
         for (const s of distinct) {
+          /** @type {object | null} */
           let g = null;
           try { g = typeof this.provenance?.captureGrade === "function" ? plain(this.provenance.captureGrade(s)) : null; } catch { g = null; }
           out.set(s, g);
@@ -2790,22 +2824,27 @@ export class Capture {
   /* R88 (T51): a row's `standing`, `collected` or `verified`, and for a vouched one `vouched: {by, at}`, the author and
      instant of the release's entry in the document's own `state_history` (promotion R32; `content`, its `bundle.md`): its
      latest move to `verified`. A field the entry does not give, or a history that cannot be read, is null. */
+  /** @param {string} bundleId @param {string} state @param {string | null} [content] @returns {HeldStanding} */
   #standingOf(bundleId, state, content = undefined) {
     if (state !== VOUCHED_STATE) return { standing: "collected" };
+    /** @type {unknown} */
     let entry = null;
     try {
       const text = content !== undefined ? content : this.#one(`SELECT content FROM files WHERE bundle_id = ? AND path = 'bundle.md'`, bundleId)?.content;
       const hist = typeof text === "string" ? parseFrontmatter(text).data?.state_history : null;
-      if (Array.isArray(hist)) entry = [...hist].reverse().find((e) => e && typeof e === "object" && e.to_state === VOUCHED_STATE) ?? null;
+      if (Array.isArray(hist)) entry = [...hist].reverse().find((e) => e && typeof e === "object" && "to_state" in e && e.to_state === VOUCHED_STATE) ?? null;
     } catch { entry = null; }
+    /** @param {unknown} x @returns {string | null} */
     const given = (x) => (typeof x === "string" && x ? x : null);
-    return { standing: VOUCHED_STATE, vouched: { by: given(entry?.author), at: given(entry?.timestamp) } };
+    return { standing: VOUCHED_STATE, vouched: { by: given(isFields(entry) ? entry.author : undefined), at: given(isFields(entry) ? entry.timestamp : undefined) } };
   }
 
   /* R77 (T51; N1235; C14): the capture's own facts a held row answers, `actor` (`acquisition` R16; for an upload R86's `by`),
      `retrieved` (the whole-second UTC instant of the capture's first receipt) and `bytes` (the register's size of the
      whole capture, an archive row's the archive's): each null when the record cannot say. `reg` is the register's first
      capture of the document, `facts` what `#pageFacts` read for the page. */
+  /** @param {HeldFirstCapture | null} reg @param {HeldPageFacts} facts
+   *  @returns {{actor: string | null, retrieved: string | null, bytes: number | null}} */
   #captureFacts(reg, facts) {
     const none = { actor: null, retrieved: null, bytes: null };
     if (!reg || typeof reg.capture_sha !== "string") return none;
@@ -2831,67 +2870,96 @@ export class Capture {
                  listing, and a document whose profile cannot be read is;
        opened    the captures acquisition recorded opening as archives.
      `picker` reads only the captures and their actors. Each read that fails reads as nothing known, which the row states as it always has. */
+  /** @param {readonly string[]} bundleIds @param {{aside?: boolean, vouched?: boolean, picker?: boolean}} [options] @returns {HeldPageFacts} */
   #pageFacts(bundleIds, { aside = false, vouched = false, picker = false } = {}) {
-    const facts = { captures: new Map(), first: new Map(), actor: new Map(), retrieved: new Map(), asks: new Map(),
-                    setAside: new Map(), history: new Map(), formats: new Map(), opened: new Set(), parts: new Set(), notArchives: new Set() };
+    /** @type {HeldPageFacts} */
+    const facts = { captures: new Map(/** @type {Array<[string, string[]]>} */ ([])),
+                    first: new Map(/** @type {Array<[string, HeldFirstCapture]>} */ ([])),
+                    actor: new Map(/** @type {Array<[string, string]>} */ ([])),
+                    retrieved: new Map(/** @type {Array<[string, string]>} */ ([])),
+                    asks: new Map(/** @type {Array<[string, Array<{question: string, asker: string}>]>} */ ([])),
+                    setAside: new Map(/** @type {Array<[string, HeldActRecord]>} */ ([])),
+                    history: new Map(/** @type {Array<[string, string | null]>} */ ([])),
+                    formats: new Map(/** @type {Array<[string, string | null]>} */ ([])),
+                    opened: new Set(), parts: new Set(), notArchives: new Set() };
     if (!bundleIds.length) return facts;
     const ids = JSON.stringify(bundleIds);
+    /** @param {string} q @param {...SqlBinding} a @returns {SqlRow[]} */
     const read = (q, ...a) => { try { return this.#rows(q, ...a); } catch { return []; } };
     /* G6 (fix round 6): the capture a row stands for is the document's WHOLE, provenance R72's row (`whole` 1) first, then the
        earliest registered, ties by digest; a store whose register has no `whole` column (a test's stand-in) orders as before. */
     const wholeFirst = this.#registerHasWhole() ? "COALESCE(whole, 0) DESC, " : "";
-    const regs = read(`SELECT bundle_id, capture_sha, bytes, rn FROM (
+    const regs = /** @type {Array<{bundle_id: string, capture_sha: string, bytes: number | bigint | null, rn: number | bigint}>} */ (read(`SELECT bundle_id, capture_sha, bytes, rn FROM (
                          SELECT bundle_id, capture_sha, bytes, ROW_NUMBER() OVER (PARTITION BY bundle_id
                                   ORDER BY ${wholeFirst}julianday(registered), registered, capture_sha) AS rn
-                           FROM register WHERE bundle_id IN (SELECT value FROM json_each(?))) ORDER BY bundle_id, capture_sha`, ids);
+                           FROM register WHERE bundle_id IN (SELECT value FROM json_each(?))) ORDER BY bundle_id, capture_sha`, ids));
     /* what each document's own register document says: the format each capture is profiled as, and for a capture held in parts
        its whole (G6: a part is never the row's capture; a part is no archive, G12a) */
-    const wholeOfPart = new Map();
+    /** @type {Map<string, {sha: string, bytes: number | null}>} */
+    const wholeOfPart = new Map(/** @type {Array<[string, {sha: string, bytes: number | null}]>} */ ([]));
     for (const r of read(`SELECT bundle_id, content FROM files WHERE path = 'data/provenance.json' AND bundle_id IN (SELECT value FROM json_each(?))`, ids)) {
+      /** @type {unknown} */
       let docs = null;
-      try { docs = typeof r.content === "string" ? JSON.parse(r.content).documents : null; } catch { docs = null; }
-      if (!Array.isArray(docs)) continue;
+      try {
+        /** @type {unknown} the register document's JSON */
+        const parsed = typeof r.content === "string" ? JSON.parse(r.content) : null;
+        /* a document that parses to null throws on `.documents`, so it reads as no documents, as `null` does here */
+        docs = isFields(parsed) ? parsed.documents : null;
+      } catch { docs = null; }
+      if (!isList(docs)) continue;
       for (const d of docs) {
-        const sha = d && typeof d === "object" && d.capture ? d.capture.sha256 : null;
+        /* an entry that is no object has no digest, so it is passed over */
+        if (!isFields(d) || typeof d !== "object") continue;
+        const capture = d.capture;
+        const sha = isFields(capture) && capture ? capture.sha256 : null;
         if (typeof sha !== "string") continue;
+        const profile = d.profile, format = isFields(profile) && profile ? profile.format : null;
         if (!facts.formats.has(sha))
-          facts.formats.set(sha, d.profile && d.profile.format && typeof d.profile.format.format === "string" ? d.profile.format.format : null);
-        if (Array.isArray(d.parts) && d.parts.length) {
-          const size = Number.isSafeInteger(d.capture.bytes) ? d.capture.bytes : d.parts.reduce((n, p) => n + (Number.isSafeInteger(p && p.bytes) ? p.bytes : NaN), 0);
-          for (const p of d.parts) if (p && typeof p.sha256 === "string" && p.sha256 !== sha) { facts.parts.add(p.sha256); wholeOfPart.set(p.sha256, { sha, bytes: Number.isSafeInteger(size) ? size : null }); }
+          facts.formats.set(sha, isFields(format) && format && typeof format.format === "string" ? format.format : null);
+        const parts = d.parts;
+        if (isList(parts) && parts.length) {
+          const declared = isFields(capture) ? capture.bytes : undefined;   /* `capture` holds the digest, so it has fields */
+          const size = typeof declared === "number" && Number.isSafeInteger(declared) ? declared
+            : parts.reduce(/** @param {number} n @param {unknown} p */ (n, p) => {
+              const bytes = isFields(p) ? p.bytes : undefined;
+              return n + (typeof bytes === "number" && Number.isSafeInteger(bytes) ? bytes : NaN);
+            }, 0);
+          for (const p of parts) if (isFields(p) && typeof p.sha256 === "string" && p.sha256 !== sha) { facts.parts.add(p.sha256); wholeOfPart.set(p.sha256, { sha, bytes: Number.isSafeInteger(size) ? size : null }); }
         }
       }
     }
     for (const r of regs) {
-      if (!facts.captures.has(r.bundle_id)) facts.captures.set(r.bundle_id, []);
-      facts.captures.get(r.bundle_id).push(r.capture_sha);
+      let captures = facts.captures.get(r.bundle_id);
+      if (!captures) { captures = []; facts.captures.set(r.bundle_id, captures); }
+      captures.push(r.capture_sha);
       if (Number(r.rn) === 1) {
         const whole = wholeOfPart.get(r.capture_sha);
         facts.first.set(r.bundle_id, whole ? { capture_sha: whole.sha, bytes: whole.bytes, whole: true } : { capture_sha: r.capture_sha, bytes: r.bytes });
       }
     }
     const shas = JSON.stringify([...facts.first.values()].map((r) => r.capture_sha));
-    for (const r of read(`SELECT capture_sha, actor FROM (SELECT capture_sha, actor, ROW_NUMBER() OVER (PARTITION BY capture_sha ORDER BY at, actor) AS rn
-                             FROM capture_actors WHERE capture_sha IN (SELECT value FROM json_each(?))) WHERE rn = 1`, shas))
+    for (const r of /** @type {Array<{capture_sha: string, actor: string}>} */ (read(`SELECT capture_sha, actor FROM (SELECT capture_sha, actor, ROW_NUMBER() OVER (PARTITION BY capture_sha ORDER BY at, actor) AS rn
+                             FROM capture_actors WHERE capture_sha IN (SELECT value FROM json_each(?))) WHERE rn = 1`, shas)))
       facts.actor.set(r.capture_sha, r.actor);
     if (picker) return facts;
-    for (const r of read(`SELECT capture_sha, first_retrieved AS at FROM (SELECT capture_sha, first_retrieved, ROW_NUMBER() OVER (PARTITION BY capture_sha
+    for (const r of /** @type {Array<{capture_sha: string, at: string}>} */ (read(`SELECT capture_sha, first_retrieved AS at FROM (SELECT capture_sha, first_retrieved, ROW_NUMBER() OVER (PARTITION BY capture_sha
                              ORDER BY julianday(first_retrieved), first_retrieved) AS rn FROM captured_locators
-                            WHERE capture_sha IN (SELECT value FROM json_each(?))) WHERE rn = 1`, shas))
+                            WHERE capture_sha IN (SELECT value FROM json_each(?))) WHERE rn = 1`, shas)))
       facts.retrieved.set(r.capture_sha, r.at);
-    for (const r of read(`SELECT DISTINCT g.bundle_id AS bundle_id, f.question AS question, f.asker AS asker FROM register g
+    for (const r of /** @type {Array<{bundle_id: string, question: string, asker: string}>} */ (read(`SELECT DISTINCT g.bundle_id AS bundle_id, f.question AS question, f.asker AS asker FROM register g
                             JOIN captured_for f ON f.capture_sha = g.capture_sha WHERE g.bundle_id IN (SELECT value FROM json_each(?))
-                           ORDER BY g.bundle_id, f.question, f.asker`, ids)) {
-      if (!facts.asks.has(r.bundle_id)) facts.asks.set(r.bundle_id, []);
-      facts.asks.get(r.bundle_id).push({ question: r.question, asker: r.asker });
+                           ORDER BY g.bundle_id, f.question, f.asker`, ids))) {
+      let asks = facts.asks.get(r.bundle_id);
+      if (!asks) { asks = []; facts.asks.set(r.bundle_id, asks); }
+      asks.push({ question: r.question, asker: r.asker });
     }
     if (aside)
-      for (const r of read(`SELECT bundle_id, reason, author, at FROM held_acts WHERE act = 'set_aside' AND bundle_id IN (SELECT value FROM json_each(?))
-                             ORDER BY bundle_id, seq`, ids))
+      for (const r of /** @type {Array<{bundle_id: string, reason: string, author: string, at: string}>} */ (read(`SELECT bundle_id, reason, author, at FROM held_acts WHERE act = 'set_aside' AND bundle_id IN (SELECT value FROM json_each(?))
+                             ORDER BY bundle_id, seq`, ids)))
         facts.setAside.set(r.bundle_id, { reason: r.reason, author: r.author, at: r.at });
     if (vouched)
-      for (const r of read(`SELECT f.bundle_id AS bundle_id, f.content AS content FROM files f JOIN bundles b ON b.bundle_id = f.bundle_id
-                             WHERE f.path = 'bundle.md' AND b.current_state = '${VOUCHED_STATE}' AND f.bundle_id IN (SELECT value FROM json_each(?))`, ids))
+      for (const r of /** @type {Array<{bundle_id: string, content: string | null}>} */ (read(`SELECT f.bundle_id AS bundle_id, f.content AS content FROM files f JOIN bundles b ON b.bundle_id = f.bundle_id
+                             WHERE f.path = 'bundle.md' AND b.current_state = '${VOUCHED_STATE}' AND f.bundle_id IN (SELECT value FROM json_each(?))`, ids)))
         facts.history.set(r.bundle_id, r.content);
     facts.opened = openedAmong(this, regs.map((r) => r.capture_sha));
     /* G12a (fix round 6): the digests acquisition holds as no archive (it remembers what it decided, so it is asked once), so
@@ -2916,13 +2984,18 @@ export class Capture {
      archive is filed in (the register's home of the archive's digest), in `memberOf`'s order. Asked once per window, one
      capture at a time; a document with no archive is absent. A `memberOf` that fails reads as no archive: the document
      stands as a row of its own, never hidden. */
+  /** R77 (DEC-167 (8)): an archive a document's capture is in, and the document the archive is filed in (null when none).
+   *  @typedef {{sha256: string, bundle: string | null}} HeldArchiveOf */
+  /** @param {readonly string[]} bundleIds @returns {Map<string, HeldArchiveOf[]>} */
   #archivesOfDocuments(bundleIds) {
-    const out = new Map();
+    /** @type {Map<string, HeldArchiveOf[]>} */
+    const out = new Map(/** @type {Array<[string, HeldArchiveOf[]]>} */ ([]));
     if (!bundleIds.length) return out;
+    /** @type {Array<{capture_sha: string, bundle_id: string}>} */
     let regs = [];
     try {
-      regs = this.#rows(`SELECT capture_sha, bundle_id FROM register WHERE bundle_id IN (SELECT value FROM json_each(?))
-                          ORDER BY bundle_id, capture_sha`, JSON.stringify(bundleIds));
+      regs = /** @type {Array<{capture_sha: string, bundle_id: string}>} */ (this.#rows(`SELECT capture_sha, bundle_id FROM register WHERE bundle_id IN (SELECT value FROM json_each(?))
+                          ORDER BY bundle_id, capture_sha`, JSON.stringify(bundleIds)));
     } catch { regs = []; }
     /* C14: one read says which of the captures are in an archive at all; only those are asked `memberOf` */
     const members = membersOf(this, regs.map((r) => r.capture_sha));
@@ -2935,7 +3008,7 @@ export class Capture {
         if (!archiveSha || !HEX64.test(archiveSha) || archiveSha === capture_sha) continue;
         const list = out.get(bundle_id) || [];
         if (list.some((a) => a.sha256 === archiveSha)) continue;
-        const home = this.#one(`SELECT bundle_id FROM register WHERE capture_sha = ?`, archiveSha);
+        const home = /** @type {{bundle_id: string} | null | undefined} */ (this.#one(`SELECT bundle_id FROM register WHERE capture_sha = ?`, archiveSha));
         list.push({ sha256: archiveSha, bundle: home ? home.bundle_id : null });
         out.set(bundle_id, list);
       }
@@ -2946,9 +3019,13 @@ export class Capture {
   /* R91: a page's one wait. `within(p)` answers what `p` answers, or `TOO_LATE` when the wait ran out first; `over()` says
      whether it has (also by the clock, for an examination that blocks the thread so no timer could fire); `stop()`
      clears the timer. */
+  /** @param {number} ms @returns {HeldPageWait} */
   static #pageWait(ms) {
     const began = performance.now();
-    let timer, ran = false;
+    /** @type {NodeTimer | undefined} */
+    let timer;
+    let ran = false;
+    /** @type {Promise<typeof TOO_LATE>} */
     const late = new Promise((resolve) => { timer = setTimeout(() => { ran = true; resolve(TOO_LATE); }, ms); });
     return { over: () => ran || performance.now() - began >= ms, within: (p) => Promise.race([p, late]), stop: () => clearTimeout(timer) };
   }
@@ -2962,28 +3039,44 @@ export class Capture {
      without being named nor counted as listed. A thread-blocking examination cannot be interrupted: the wait then ends
      after the one in progress. Answers a map of the page's rows to `{eligibility, grouped}` (`grouped` null for a document
      that holds no archive). */
+  /** R77 (DEC-167 (8)): an archive's row additions as `#archiveGroup` reads them: its summary, its grade as `acquisition.archiveList`
+   *  answers it (waits on acquisition: its archive's kinds), and its held files.
+   *  @typedef {{archive: HeldArchiveSummary, grade: unknown, files: HeldArchiveEntry[]}} HeldArchiveGroup */
+  /** @param {readonly HeldPageRow[]} page
+   *  @param {{viewer: Viewer, rowOf: HeldRowTest, vouched?: boolean, facts: HeldPageFacts}} options
+   *  @returns {Promise<Map<string, HeldPageAnswer>>} */
   async #pageAnswers(page, { viewer, rowOf, vouched = false, facts }) {
-    const answers = new Map();
+    /** @type {Map<string, HeldPageAnswer>} */
+    const answers = new Map(/** @type {Array<[string, HeldPageAnswer]>} */ ([]));
     if (!page.length) return answers;
     const wait = Capture.#pageWait(HELD_PAGE_WAIT_MS);
-    const examined = new Map();
+    /** @type {Map<string, HeldEligibilityAnswer>} */
+    const examined = new Map(/** @type {Array<[string, HeldEligibilityAnswer]>} */ ([]));
     /* R88 (T51): a vouched document (`held_and_vouched`) is not asked of the examination, and the wait is not spent on it. A page row's
        standing is already read; a file beside an archive, which is no row of the page, is asked. */
     const standing = new Map(page.map((r) => [r.bundle_id, r.standing]));
+    /** @param {string} bundleId @returns {boolean} */
     const isVouched = (bundleId) => vouched && (standing.has(bundleId) ? standing.get(bundleId)
       : this.#one(`SELECT current_state AS s FROM bundles WHERE bundle_id = ?`, bundleId)?.s) === VOUCHED_STATE;
+    /** @param {string} bundleId @returns {HeldEligibilityAnswer} */
     const examine = (bundleId) => {
-      if (!examined.has(bundleId))
-        examined.set(bundleId, isVouched(bundleId) ? { eligible: null, eligibility_basis: VOUCHED_BASIS } : this.#eligibility(bundleId, wait));
-      return examined.get(bundleId);
+      let asked = examined.get(bundleId);   /* each answer is an object or a promise, so present exactly when `examined` has it */
+      if (!asked) {
+        asked = isVouched(bundleId) ? { eligible: null, eligibility_basis: VOUCHED_BASIS } : this.#eligibility(bundleId, wait);
+        examined.set(bundleId, asked);
+      }
+      return asked;
     };
+    /** @param {HeldPageRow} r @returns {Promise<HeldPageAnswer>} */
     const answer = async (r) => {
       const shas = facts.captures.get(r.bundle_id) ?? [];
       /* C14: only a capture that may be an archive is asked of the archive's listing: one acquisition recorded opening, or one its
          own document profiles `zip` or does not profile (a document whose profile cannot be read is asked, as it always was). */
       const maybe = shas.filter((x) => !facts.parts.has(x) && !facts.notArchives.has(x)
         && (facts.opened.has(x) || !facts.formats.has(x) || facts.formats.get(x) === null || facts.formats.get(x) === "zip"));
+      /** @type {{sha: string | null}} */
       const progress = { sha: shas[0] ?? null };
+      /** @type {[HeldEligibility, HeldArchiveGroup | typeof TOO_LATE | null]} */
       const [eligibility, group] = await Promise.all([
         examine(r.bundle_id),
         maybe.length === 0 ? null : wait.over() ? TOO_LATE : (() => {
@@ -3009,7 +3102,13 @@ export class Capture {
       /* The examinations of the page's rows are all asked at once, so one that never settles holds up no other row. */
       for (const r of page) examine(r.bundle_id);
       let next = 0;
-      const lane = async () => { while (next < page.length) { const r = page[next++]; answers.set(r.bundle_id, await answer(r)); } };
+      const lane = async () => {
+        while (next < page.length) {
+          const r = page[next++];
+          if (!r) break;   /* never taken: `next` is within the page */
+          answers.set(r.bundle_id, await answer(r));
+        }
+      };
       await Promise.all(Array.from({ length: Math.min(HELD_PAGE_LANES, page.length) }, lane));
     } finally { wait.stop(); }
     return answers;
@@ -3022,27 +3121,37 @@ export class Capture {
      caller shows at most `HELD_FILES_IN_ROW`, each with its grade and R78's eligibility. Null for a document that holds
      no archive, `TOO_LATE` when the page's wait ran out before it was done. `progress.sha` names the capture being asked. The entries are read through `archiveList`, a page of at
      most 1000 at a time, never by this module's own SQL over acquisition's tables. */
+  /** @param {readonly string[]} shas @param {string} bundleId
+   *  @param {{viewer: Viewer, rowOf: HeldRowTest, progress: {sha: string | null}, wait: HeldPageWait}} options
+   *  @returns {Promise<HeldArchiveGroup | typeof TOO_LATE | null>} */
   async #archiveGroup(shas, bundleId, { viewer, rowOf, progress, wait }) {
     for (const sha of shas) {
       if (wait.over()) return TOO_LATE;
       progress.sha = sha;
+      /** @type {unknown} acquisition's answer, judged here */
       let first;
       try { first = await this.archiveList({ archiveSha: sha, viewer, limit: 1 }); } catch { first = null; }
       /* An archive is one acquisition recorded opening (`opened`), or a held one whose listing reads entries; a capture
          whose bytes list as no archive (any other file, which `archiveList` answers as a listing refused whole) is not. */
-      if (!first || first.ok !== true || !first.archive || (first.archive.opened !== true && !(Number(first.archive.entries) > 0))) continue;
+      if (!isFields(first) || first.ok !== true || !isFields(first.archive) || !first.archive
+          || (first.archive.opened !== true && !(Number(first.archive.entries) > 0))) continue;
+      /** @type {HeldArchiveEntry[]} */
       const files = [];
       for (const state of ["filed", "already_held"]) {
+        /** @type {unknown} */
         let after = null;
         for (;;) {
           if (wait.over()) return TOO_LATE;
+          /** @type {unknown} acquisition's answer, judged here */
           let page;
           try { page = await this.archiveList({ archiveSha: sha, viewer, state, limit: READ_LIMIT.max, after }); } catch { page = null; }
-          if (!page || page.ok !== true || !Array.isArray(page.entries)) break;
+          if (!isFields(page) || page.ok !== true || !isList(page.entries)) break;
           for (const e of page.entries) {
+            /* an entry that is null or undefined has no digest, so it is passed over */
+            if (!isFields(e)) continue;
             const fileSha = e && typeof e.sha256 === "string" ? e.sha256.toLowerCase() : null;
             if (!fileSha || fileSha === sha) continue;
-            const home = this.#one(`SELECT bundle_id FROM register WHERE capture_sha = ?`, fileSha);
+            const home = /** @type {{bundle_id: string} | null | undefined} */ (this.#one(`SELECT bundle_id FROM register WHERE capture_sha = ?`, fileSha));
             if (!home || home.bundle_id === bundleId || !rowOf(home.bundle_id)) continue;
             files.push({ document: home.bundle_id, sha256: fileSha, index: Number(e.index), name: e.name ?? null });
           }
@@ -3051,8 +3160,10 @@ export class Capture {
         }
       }
       files.sort((a, b) => a.index - b.index || (a.document < b.document ? -1 : a.document > b.document ? 1 : 0));
-      const seen = new Set(), unique = files.filter((f) => (seen.has(f.document) ? false : (seen.add(f.document), true)));
-      const sum = first.summary || {};
+      /** @type {Set<string>} */
+      const seen = new Set();
+      const unique = files.filter((f) => (seen.has(f.document) ? false : (seen.add(f.document), true)));
+      const summary = first.summary || {}, sum = isFields(summary) ? summary : {};   /* always `summary`: it is not null or undefined */
       return { archive: { sha256: sha, entries: first.archive.entries ?? null, filed: sum.filed ?? null,
                           already_held: sum.already_held ?? null, not_filed: sum.not_filed ?? null, waiting: sum.waiting ?? null },
                grade: first.archive.grade ?? null, files: unique };
@@ -3064,8 +3175,10 @@ export class Capture {
      false with the class it fails first and that class's reason; with none registered, or one that fails, answers
      neither, or does not answer within the page's wait (`wait`), `eligible: null`, stated undetermined with a basis
      saying which. Once the wait has run out the examination is not asked. */
+  /** @param {string} bundleId @param {HeldPageWait} wait @returns {Promise<HeldEligibility>} */
   async #eligibility(bundleId, wait) {
     const reader = this.#readers.get("batch-examination");
+    /** @param {string} basis @returns {HeldEligibility} */
     const undetermined = (basis) => ({ eligible: null, eligibility_basis: basis });
     if (!reader) return undetermined(say("capture.undetermined.batch_release_examination"));
     const tooLate = () => {
@@ -3074,17 +3187,18 @@ export class Capture {
       return a;
     };
     if (wait.over()) return tooLate();
+    /** @type {unknown} the examination's answer, judged here */
     let v;
     try {
       const asked = reader.fn(bundleId);
-      if (asked && typeof asked.then === "function") {
+      if (isThenable(asked)) {
         Promise.resolve(asked).catch(() => {});
         v = await wait.within(asked);
         if (v === TOO_LATE) return tooLate();
       } else v = asked;
     } catch { v = null; }
-    if (v && v.eligible === true) return { eligible: true };
-    if (v && v.eligible === false && typeof v.class === "string" && v.class)
+    if (isFields(v) && v.eligible === true) return { eligible: true };
+    if (isFields(v) && v.eligible === false && typeof v.class === "string" && v.class)
       return { eligible: false, class: v.class, reason: typeof v.reason === "string" ? v.reason : null };
     return undetermined(say("capture.undetermined.examination_did_answer_document", { module: reader.module }));
   }
@@ -3095,35 +3209,50 @@ export class Capture {
      none is registered or it does not answer. It is handed the document (its bundle id) and `captures`, the digests the
      register files under it (provenance R48), so the reader can match its own rows without a join of its own. Anything
      but `{questions: [...]}` with every entry well formed is no answer, never a partial list (`capture-requests` R48). */
+  /** R83: a question as the reader answered it, well formed: its text, whether the viewer may see it and whether it waits on the
+   *  document, each checked; its asker and title as the reader gave them, judged where they are read.
+   *  @typedef {Fields & {question: string, visible: boolean, waiting: boolean}} HeldReaderQuestion */
+  /** @param {string} bundleId @param {Viewer} viewer
+   *  @param {{captures: string[], asks: Array<{question: string, asker: string}>} | null} [pre] what a page read for the document
+   *  @returns {HeldQuestions} */
   #questionsOf(bundleId, viewer, pre = null) {
     const reader = this.#readers.get("captured-for");
     if (!reader) return { questions: null, basis: say("capture.basis.reader_questions_document") };
     const silent = { questions: null, basis: say("capture.basis.did_answer_questions", { module: reader.module }) };
     /* C14: a page of rows hands in `pre`, the captures and asks it read for the whole page; one document reads its own. */
+    /** @type {string[]} */
     let captures = [];
     if (pre) captures = pre.captures;
     else {
-      try { captures = this.#rows(`SELECT capture_sha FROM register WHERE bundle_id = ? ORDER BY capture_sha`, bundleId).map((r) => r.capture_sha); }
+      try { captures = /** @type {Array<{capture_sha: string}>} */ (this.#rows(`SELECT capture_sha FROM register WHERE bundle_id = ? ORDER BY capture_sha`, bundleId)).map((r) => r.capture_sha); }
       catch { captures = []; }
     }
     /* R83, R94 (T50): the asks `acquire`'s `for` recorded for those captures, handed on for the reader to answer; this
        module names no question from them itself. */
+    /** @type {Array<{question: string, asker: string}>} */
     let asks = [];
     if (pre) asks = pre.asks;
     else {
       try {
-        asks = captures.length ? this.#rows(`SELECT DISTINCT question, asker FROM captured_for WHERE capture_sha IN (SELECT value FROM json_each(?))
-                                               ORDER BY question, asker`, JSON.stringify(captures)).map((r) => ({ question: r.question, asker: r.asker })) : [];
+        asks = captures.length ? /** @type {Array<{question: string, asker: string}>} */ (this.#rows(`SELECT DISTINCT question, asker FROM captured_for WHERE capture_sha IN (SELECT value FROM json_each(?))
+                                               ORDER BY question, asker`, JSON.stringify(captures))).map((r) => ({ question: r.question, asker: r.asker })) : [];
       } catch { asks = []; }
     }
+    /** @type {unknown} the reader's answer, judged here */
     let v;
     try { v = reader.fn({ document: bundleId, viewer, captures, asks }); } catch { return silent; }
-    if (v && typeof v.then === "function") { Promise.resolve(v).catch(() => {}); return silent; }
-    const list = v && typeof v === "object" ? v.questions : null;
+    if (isThenable(v)) { Promise.resolve(v).catch(() => {}); return silent; }
+    const list = isFields(v) && typeof v === "object" ? v.questions : null;
+    /** @param {unknown} x @returns {string | null} */
     const str = (x) => (typeof x === "string" && x ? x : null);
-    if (!Array.isArray(list) || !list.every((q) => q && typeof q === "object" && str(q.question)
-                                             && typeof q.visible === "boolean" && typeof q.waiting === "boolean")) return silent;
-    const seen = new Set(), questions = [];
+    /** @param {unknown} q @returns {q is HeldReaderQuestion} */
+    const wellFormed = (q) => !!(isFields(q) && typeof q === "object" && str(q.question)
+                                 && typeof q.visible === "boolean" && typeof q.waiting === "boolean");
+    if (!isList(list) || !list.every(wellFormed)) return silent;
+    /** @type {Set<string>} */
+    const seen = new Set();
+    /** @type {HeldQuestion[]} */
+    const questions = [];
     for (const q of list) {
       const asker = q.visible ? str(q.asker) : null;
       const key = JSON.stringify([q.question, asker, q.visible]);
@@ -3137,6 +3266,7 @@ export class Capture {
   /* R77, R79 (DEC-141 (1)): what a viewer is shown of a list of questions: each it may see, `{question, title, asker}`, and
      R77's one sentence when any it may not see is among them, else null. A question not seen leaves no id, title, asker
      or count. */
+  /** @param {readonly HeldQuestion[]} questions @returns {ShownQuestions} */
   static #shown(questions) {
     return { questions: questions.filter((q) => q.visible).map((q) => ({ question: q.question, title: q.title, asker: q.asker })),
              withheld: questions.some((q) => !q.visible) ? WITHHELD_QUESTION : null };
@@ -3144,6 +3274,12 @@ export class Capture {
 
   /* R79, R81: the refusals the two held acts share, in order: a member's own act (C-118.8), with a reason (C-118.9),
      over one to PER_ITEM_MAX ids. */
+  /** R79, R81: a held act refused before any document is read.
+   *  @typedef {{ok: false, reason: "MACHINE_CANNOT_SET_ASIDE", code: "MACHINE_CANNOT_SET_ASIDE", check: string, translation: string, status: 403}
+   *    | {ok: false, reason: "SET_ASIDE_NO_REASON", code: "SET_ASIDE_NO_REASON", check: string, translation: string, status: 400, maxChars: number}
+   *    | {ok: false, reason: "NO_IDS", status: 400, detail: string}
+   *    | {ok: false, reason: "TOO_MANY_IDS", status: 400, max: number, count: number, detail: string}} HeldActRefusal */
+  /** @param {unknown} ids @param {unknown} reason @param {unknown} author @returns {HeldActRefusal | null} */
   #heldActRefusal(ids, reason, author) {
     /* DEC-49 REGION is-held-act-by-member */
     /* A machine: record-grammar's whole question, and the bare founder's viewer `admin`, which names no member
@@ -3161,7 +3297,7 @@ export class Capture {
                translation: row.translation, status: 400, maxChars: REASON_MAX };
     }
     /* END DEC-49 REGION is-held-act-reasoned */
-    if (!Array.isArray(ids) || ids.length === 0)
+    if (!isList(ids) || ids.length === 0)
       return { ok: false, reason: "NO_IDS", status: 400, detail: localize("capture.index.names_no_document", "name at least one document; nothing was written") };
     if (ids.length > PER_ITEM_MAX)
       return { ok: false, reason: "TOO_MANY_IDS", status: 400, max: PER_ITEM_MAX, count: ids.length,
@@ -3171,24 +3307,30 @@ export class Capture {
 
   /* R79, R81: each id's document as the viewer may see it, with whether it is set aside now; an id absent or unseen
      answers alike (null). */
+  /** R79, R81: a document as a held act reads it: `standing` 1 while it is not set aside, else 0.
+   *  @typedef {{bundle_id: string, object_type: string, current_state: string, standing: number}} HeldStandingRow */
+  /** @param {readonly unknown[]} ids @param {Viewer} viewer @returns {Map<string, HeldStandingRow | null | undefined>} */
   #heldStanding(ids, viewer) {
     const sight = this.#sightOf(viewer);
-    const out = new Map();
+    /** @type {Map<string, HeldStandingRow | null | undefined>} */
+    const out = new Map(/** @type {Array<[string, HeldStandingRow | null | undefined]>} */ ([]));
     for (const id of new Set(ids.map((x) => (typeof x === "string" ? x : "")))) {
-      out.set(id, id ? this.#one(
+      out.set(id, id ? /** @type {HeldStandingRow | null | undefined} */ (this.#one(
         `SELECT b.bundle_id, b.object_type, b.current_state, ${Capture.#NOT_SET_ASIDE} AS standing FROM bundles b
-          WHERE b.bundle_id = ? AND (${sight.sql})`, id, ...sight.args) : null);
+          WHERE b.bundle_id = ? AND (${sight.sql})`, id, ...sight.args)) : null);
     }
     return out;
   }
 
   /* R79, R81, R84: append one act per document, in one transaction, each recorded with the questions `questionsOf(id)`
      names (R79's waiting questions; R81's, those of the set-aside it undoes), one row per (act, question). */
+  /** @param {readonly string[]} ids @param {"set_aside" | "restore"} act @param {unknown} reason @param {unknown} author
+   *  @param {(id: string) => readonly string[] | undefined} [questionsOf] @returns {string} the act's instant */
   #appendHeld(ids, act, reason, author, questionsOf = () => []) {
     const at = stampSecond(this.#instant());
     this.#tx(() => {
       for (const id of new Set(ids)) {
-        const n = Number(this.#one(`SELECT COALESCE(MAX(seq), 0) AS n FROM held_acts WHERE bundle_id = ?`, id).n) + 1;
+        const n = Number(/** @type {CaptureCountRow} */ (this.#one(`SELECT COALESCE(MAX(seq), 0) AS n FROM held_acts WHERE bundle_id = ?`, id)).n) + 1;
         this.#sql.exec(`INSERT INTO held_acts (bundle_id, seq, act, reason, author, at) VALUES (?, ?, ?, ?, ?, ?)`,
                        id, n, act, reason, author, at);
         for (const q of new Set(questionsOf(id)))
@@ -3206,27 +3348,42 @@ export class Capture {
    *  shows it and `waiting`, the waiting questions as the viewer is shown them; with no reader, or one that does not
    *  answer, the set-aside is still made, with no question recorded, and both read null with the sentence why. The
    *  document is unchanged and stays at `collected`; append-only. */
+  /** R79, R81: a held act's body, each member as the caller gave it, judged by the act.
+   *  @typedef {{ids?: unknown, reason?: unknown, author?: unknown, viewer?: Viewer}} HeldActArgs */
+  /** @typedef {"NO_SUCH_DOCUMENT" | "NOT_INFORMATION" | "NOT_COLLECTED" | "ALREADY_SET_ASIDE" | "NOT_SET_ASIDE"} HeldActNamedReason */
+  /** R79, R81: a held act refused for the documents it names.
+   *  @typedef {{ok: false, reason: HeldActNamedReason, ids: string[], status: 404 | 409, detail: string}} HeldActNamed */
+  /** R79: a document's questions as a set-aside answers them, or none with the sentences why.
+   *  @typedef {{document: string, captured_for: ShownQuestions, waiting: ShownQuestions}
+   *    | {document: string, captured_for: null, captured_for_basis: string, waiting: null, waiting_basis: string}} SetAsideDocument */
+  /** R79: `setAside`'s answer.
+   *  @typedef {{ok: true, act: "set_aside", ids: string[], reason: string, author: string, at: string, documents: SetAsideDocument[]}
+   *    | HeldActRefusal | HeldActNamed} SetAsideAnswer */
+  /** @param {HeldActArgs} [args] @returns {SetAsideAnswer} */
   setAside({ ids, reason, author, viewer = undefined } = {}) {
     const refused = this.#heldActRefusal(ids, reason, author);
     if (refused) return refused;
-    const standing = this.#heldStanding(ids, viewer);
+    /* Past the refusal `ids` is a list and `reason` and `author` are text: `isList` and `String` hand each back as it is. */
+    const standing = this.#heldStanding(isList(ids) ? ids : [], viewer);
+    /** @param {HeldActNamedReason} code @param {(r: HeldStandingRow | null | undefined) => boolean} test @param {string} detail
+     *  @returns {HeldActNamed | null} */
     const named = (code, test, detail) => {
       const hit = [...standing].filter(([, r]) => test(r)).map(([id]) => id);
       return hit.length ? { ok: false, reason: code, ids: hit, status: code === "NO_SUCH_DOCUMENT" ? 404 : 409, detail } : null;
     };
     const no = named("NO_SUCH_DOCUMENT", (r) => !r, "no document you may see answers to these ids; nothing was written")
-      || named("NOT_INFORMATION", (r) => r.object_type !== "information", "only Information documents are held; nothing was written")
-      || named("NOT_COLLECTED", (r) => r.current_state !== "collected", "only documents at collected are held; nothing was written")
-      || named("ALREADY_SET_ASIDE", (r) => !r.standing, "these documents are already set aside; nothing was written");
+      || named("NOT_INFORMATION", (r) => r?.object_type !== "information", "only Information documents are held; nothing was written")
+      || named("NOT_COLLECTED", (r) => r?.current_state !== "collected", "only documents at collected are held; nothing was written")
+      || named("ALREADY_SET_ASIDE", (r) => !r?.standing, "these documents are already set aside; nothing was written");
     if (no) return no;
     const asked = new Map([...standing.keys()].map((id) => [id, this.#questionsOf(id, viewer)]));
     const at = this.#appendHeld([...standing.keys()], "set_aside", reason, author,
-                                (id) => (asked.get(id).questions || []).filter((q) => q.waiting).map((q) => q.question));
+                                (id) => (asked.get(id)?.questions || []).filter((q) => q.waiting).map((q) => q.question));
     const documents = [...asked].map(([document, a]) => (a.questions
       ? { document, captured_for: Capture.#shown(a.questions), waiting: Capture.#shown(a.questions.filter((q) => q.waiting)) }
       : { document, captured_for: null, captured_for_basis: a.basis, waiting: null,
           waiting_basis: say("capture.waiting_basis") }));
-    return { ok: true, act: "set_aside", ids: [...standing.keys()], reason, author, at, documents };
+    return { ok: true, act: "set_aside", ids: [...standing.keys()], reason: String(reason), author: String(author), at, documents };
   }
 
   /** R81 (DEC-97 (2); DEC-141 (4)): undo a set-aside by a reasoned act, for several documents with one reason. Refused
@@ -3234,23 +3391,27 @@ export class Capture {
    *  appended beside the set-aside, which is never rewritten or removed; a document's latest act decides. It is recorded
    *  with every question that set-aside was recorded with, so it stands in the same history (R84). Any member who may
    *  see the document may restore it: no consent, vote or count is asked (K1618). */
+  /** R81: `restoreHeld`'s answer.
+   *  @typedef {{ok: true, act: "restore", ids: string[], reason: string, author: string, at: string} | HeldActRefusal | HeldActNamed} RestoreHeldAnswer */
+  /** @param {HeldActArgs} [args] @returns {RestoreHeldAnswer} */
   restoreHeld({ ids, reason, author, viewer = undefined } = {}) {
     const refused = this.#heldActRefusal(ids, reason, author);
     if (refused) return refused;
-    const standing = this.#heldStanding(ids, viewer);
+    /* Past the refusal `ids` is a list and `reason` and `author` are text: `isList` and `String` hand each back as it is. */
+    const standing = this.#heldStanding(isList(ids) ? ids : [], viewer);
     const absent = [...standing].filter(([, r]) => !r).map(([id]) => id);
     if (absent.length) return { ok: false, reason: "NO_SUCH_DOCUMENT", ids: absent, status: 404,
                                 detail: "no document you may see answers to these ids; nothing was written" };
-    const notAside = [...standing].filter(([, r]) => r.standing).map(([id]) => id);
+    const notAside = [...standing].filter(([, r]) => r?.standing).map(([id]) => id);   /* every row is present: the absent were refused above */
     if (notAside.length) return { ok: false, reason: "NOT_SET_ASIDE", ids: notAside, status: 409,
                                   detail: localize("capture.index.not_set_aside", "these documents are not set aside; nothing was written") };
     /* The set-aside each restore undoes is the document's latest act (it is set aside now); its questions carry over. */
-    const undone = new Map([...standing.keys()].map((id) => [id, this.#rows(
+    const undone = new Map([...standing.keys()].map((id) => [id, /** @type {Array<{question: string}>} */ (this.#rows(
       `SELECT q.question FROM held_act_questions q
-        WHERE q.bundle_id = ? AND q.seq = (SELECT MAX(seq) FROM held_acts WHERE bundle_id = ?) ORDER BY q.question`, id, id)
+        WHERE q.bundle_id = ? AND q.seq = (SELECT MAX(seq) FROM held_acts WHERE bundle_id = ?) ORDER BY q.question`, id, id))
       .map((r) => r.question)]));
     const at = this.#appendHeld([...standing.keys()], "restore", reason, author, (id) => undone.get(id));
-    return { ok: true, act: "restore", ids: [...standing.keys()], reason, author, at };
+    return { ok: true, act: "restore", ids: [...standing.keys()], reason: String(reason), author: String(author), at };
   }
 
   /** R84 (DEC-141 (3), (4)): the history of the documents R79 recorded `question` as waiting on: every set-aside and
@@ -3259,6 +3420,14 @@ export class Capture {
    *  (membership R43) is left out, unannounced and uncounted; the question is taken as given (its caller, `inquiry`,
    *  gates it). At most `limit` acts (N90), with `truncated` and `next`. Writes nothing, notifies nothing and makes no
    *  queue item (DEC-94); never throws: a store that cannot be read answers `ok: false` with no list. */
+  /** R84: `heldActsOf`' body, each member as the caller gave it.
+   *  @typedef {{question?: unknown, viewer?: Viewer, limit?: unknown, after?: unknown}} HeldActsOfArgs */
+  /** R84: one act recorded with a question. @typedef {{document: string, act: string, reason: string, author: string, at: string}} HeldActEntry */
+  /** R84: `heldActsOf`' answer.
+   *  @typedef {{ok: true, question: string | null, acts: HeldActEntry[], documents: Array<{document: string, set_aside: boolean}>, limit: number,
+   *             truncated: boolean, next: string | null}
+   *    | {ok: false, reason: "HELD_ACTS_UNREADABLE", question: string | null, acts: null, detail: string} | BadCursor} HeldActsOfAnswer */
+  /** @param {HeldActsOfArgs} [args] @returns {HeldActsOfAnswer} */
   heldActsOf({ question, viewer = undefined, limit = null, after = null } = {}) {
     try {
       const cap = limitOf(limit);
@@ -3267,20 +3436,20 @@ export class Capture {
       if (typeof question !== "string" || !question)
         return { ok: true, question: typeof question === "string" ? question : null, acts: [], documents: [], limit: cap, truncated: false, next: null };
       const sight = this.#sightOf(viewer);
-      const found = this.#rows(
+      const found = /** @type {Array<{bundle_id: string, seq: number, act: string, reason: string, author: string, at: string}>} */ (this.#rows(
         `SELECT h.bundle_id, h.seq, h.act, h.reason, h.author, h.at FROM held_act_questions q
            JOIN held_acts h ON h.bundle_id = q.bundle_id AND h.seq = q.seq
            JOIN bundles b ON b.bundle_id = h.bundle_id
           WHERE q.question = ? AND (${sight.sql})
             AND ${from ? "(h.at > ? OR (h.at = ? AND (h.bundle_id > ? OR (h.bundle_id = ? AND h.seq > CAST(? AS INTEGER)))))" : "1=1"}
           ORDER BY h.at, h.bundle_id, h.seq LIMIT ?`,
-        question, ...sight.args, ...(from ? [from[0], from[0], from[1], from[1], from[2]] : []), cap + 1);
+        question, ...sight.args, ...(from ? [from[0], from[0], from[1], from[1], from[2]] : []), cap + 1));
       const page = found.slice(0, cap), truncated = found.length > cap, last = page[page.length - 1];
       const documents = [...new Set(page.map((r) => r.bundle_id))].map((document) => ({ document,
         set_aside: this.#one(`SELECT act FROM held_acts WHERE bundle_id = ? ORDER BY seq DESC LIMIT 1`, document)?.act === "set_aside" }));
       return { ok: true, question,
                acts: page.map((r) => ({ document: r.bundle_id, act: r.act, reason: r.reason, author: r.author, at: r.at })),
-               documents, limit: cap, truncated, next: truncated ? cursorOf([last.at, last.bundle_id, String(last.seq)]) : null };
+               documents, limit: cap, truncated, next: truncated && last ? cursorOf([last.at, last.bundle_id, String(last.seq)]) : null };
     } catch {
       return { ok: false, reason: "HELD_ACTS_UNREADABLE", question: typeof question === "string" ? question : null, acts: null,
                detail: localize("capture.index.held_acts_unreadable", "the set-asides recorded with this question could not be read") };
@@ -3295,8 +3464,9 @@ export class Capture {
    *  throws; an unknown sweep, or one that is not a non-empty string, answers 0. K1129: a store that cannot be read
    *  answers null (not known), never 0, so the hold fails closed. A register document held only as a blob
    *  (`files.content` NULL) is not counted. */
+  /** @param {unknown} args `{sweep}` @returns {number | null} */
   heldCount(args) {
-    const sweep = args && typeof args === "object" ? args.sweep : null;
+    const sweep = isFields(args) && typeof args === "object" ? args.sweep : null;
     if (typeof sweep !== "string" || !sweep) return 0;
     try {
       const r = this.#one(
