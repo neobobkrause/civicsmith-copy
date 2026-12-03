@@ -8,6 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, run, network, HTML, page } from "./fixture.mjs";
 import { acquire, owedRun, openCaptures } from "../../../src/acquisition/index.mjs";
+/** @import { JobEntry } from '../../../src/acquisition/index.mjs' */
 import { renderFailure } from "../capture-sources/fixtures.mjs";
 
 const SHELL = HTML("<div id=app>the served shell, a page's own text</div>");
@@ -24,7 +25,7 @@ function pending(answer) {
   const w = world({ env: { RENDERER: { fetch: async (u, init) => { await gate; return new Response(JSON.stringify(typeof answer === "function" ? answer(JSON.parse(init.body).url) : answer)); } } } });
   const entries = new Map();
   // fixtures-contract: plane owed-ledger
-  w.store.owedLater = async (e) => { entries.set(e.session, e); return { ok: true }; };
+  w.store.owedLater = async (e) => { entries.set(/** @type {JobEntry} an owed run's entry, which names its session */ (e).session, e); return { ok: true }; };
   return { w, entries, open };
 }
 const begin = async (p) => {

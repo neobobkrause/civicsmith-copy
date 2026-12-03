@@ -47,7 +47,7 @@ test("R5 (G79): a fetch of 600 ms and a render that never ends: `acquire` answer
     assert.ok(wall >= FETCH, `the fetch was waited (${wall} ms)`);
     assert.ok(wall <= BAR - ROOM + 200, `answered inside the bar less the room: ${wall} ms of ${BAR - ROOM} ms`);
     assert.ok(r.body.timings.stages.render <= BAR - ROOM - FETCH + 200, `the render was waited what was left: ${r.body.timings.stages.render} ms`);
-  } finally { open(); await r.settled(); }
+  } finally { open(); await /** @type {() => Promise<void>} the answer carries it, settle being false */ (r.settled)(); }
 });
 
 test("R5 (G79) control: a quick page whose render ends inside the wait files the pair, as before", async () => {
