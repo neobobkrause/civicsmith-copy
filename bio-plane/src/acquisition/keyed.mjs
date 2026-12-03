@@ -341,7 +341,7 @@ export const CITATION_LOOKUP_LABEL = word("acquisition.citation_lookup_label");
 /** @param {unknown} v @returns {string | null} */
 const str = (v) => (typeof v === "string" && v.trim() ? v : null);
 /** @param {unknown} v @returns {number | null} */
-const int = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
+const int = (v) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null);
 /* The service's own address for a match: its path on the service's site, kept only when it is a public locator there. */
 /** @param {unknown} u @returns {string | null} */
 function serviceAddress(u) {

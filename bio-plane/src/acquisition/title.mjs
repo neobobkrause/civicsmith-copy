@@ -1,5 +1,7 @@
 import { decodeText } from "../ooxml.mjs";
 /** @import { DecodeResult } from '../ooxml.mjs' */
+import { detectFormat } from "../formats.mjs";
+/** @import { Detection } from '../formats.mjs' */
 /* acquisition — a document's own title (R98; fix round 3, C25). A fact read from the fetched bytes so that every screen names
  * the document by the record's one rule, not a reading: `acquire` still answers no `reading` or `text_units` (R8). The
  * rule is `reading-pipeline` R34's: for an HTML page, the text of its first `<title>` element, else of its first heading
@@ -105,3 +107,13 @@ export function titleOfBytes(bytes, declaredContentType = null) {
     return d.ok ? titleOfHtml(d.text) : null;
   } catch { return null; }
 }
+
+/** R17, R98, R120: the text a decode gave, or none where the bytes could not be decoded (`ENCODING_UNSUPPORTED` carries no text).
+ *  @param {DecodeResult} d @returns {string | undefined} */
+export const decodedText = (d) => (d.ok ? d.text : undefined);
+
+/** R17, R101: `format-registry.detectFormat` over bytes held in memory (or none), which it answers at once: only a range source is
+ *  answered later, and this module hands it one only where it awaits the answer.
+ *  @param {Uint8Array | null | undefined} bytes @param {string | null | undefined} [contentType] @param {string | null | undefined} [name]
+ *  @returns {Detection} */
+export const detectHeld = (bytes, contentType, name) => /** @type {Detection} */ (detectFormat(bytes, contentType, name));

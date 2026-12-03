@@ -21,13 +21,13 @@ import { createSha256, isMachineIdentity } from "../record-grammar/index.mjs";
 import { partsHeld, UNPACKED_VIA, provenanceOf } from "../provenance/index.mjs";
 import { viewerPredicate, notAnAdmin, membershipOf } from "../membership/index.mjs";
 import { recordOf } from "../record-core/index.mjs";
-import { detectFormat } from "../formats.mjs";
+import { detectHeld } from "./title.mjs";
 import { ARCHIVE_CHECKS, firstHopWho } from "./checks.mjs";
 import { profileOf, profileView, evidenceStorageAbsent, textTypeOf } from "./index.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 /** @import { ArchiveListing, ArchiveRow, CutResult, Chunks } from '../ooxml.mjs' */
-/** @import { RecordCore, EvidenceBytes } from '../record-core/index.mjs' */
-/** @import { Membership, StoreContext, SqlHandle } from '../membership/index.mjs' */
+/** @import { RecordCore, EvidenceBytes, JsonValue, EvidenceStore } from '../record-core/index.mjs' */
+/** @import { Membership, StoreContext, SqlHandle, RecordServices } from '../membership/index.mjs' */
 /** @import { NotAnAdmin } from '../member-roster/index.mjs' */
 /** @import { Refusal } from '../record-core/index.mjs' */
 /** @import { ProfileViewOf, CaptureProfile, AnswerRecord } from './index.mjs' */
@@ -161,7 +161,7 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {readonly StoredPart[] | null} [parts]
  * @property {string | null} [address]
  * @property {string | null} [addressNorm]
- * @property {object | null} [origin]
+ * @property {JsonValue | null} [origin]
  * @property {((e: OwedUnpack) => unknown) | null} [owedLater]
  */
 /**
@@ -172,7 +172,7 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {number | undefined} [limit]
  * @property {number | null} [declared_total]
  * @property {string} [archive]
- * @property {unknown} [cls]
+ * @property {JsonValue} [cls]
  * @property {string | null} [on]
  * @property {string | null} [format]
  * @property {string} [part]
@@ -234,7 +234,7 @@ export function readThrough(ev) {
     /* a write goes straight through, and what was asked about the key before it is asked again */
     async put(key, bytes, opts) { heads.delete(key); return ev.put(key, bytes, opts); },
     /* R121: the store's own way to make a whole from stored parts, when it offers one */
-    ...(typeof ev.putFromParts === "function" ? { putFromParts: (/** @type {[key: unknown, partDigests: unknown]} */ ...a) => { heads.delete(a[0]); return ev.putFromParts(...a); } } : {}),
+    ...(typeof ev.putFromParts === "function" ? { putFromParts: (/** @type {[key: unknown, partDigests: unknown]} */ ...a) => { heads.delete(a[0]); return /** @type {{putFromParts: (key: unknown, partDigests: unknown) => Promise<PartsMade>}} the member found a function */ (ev).putFromParts(...a); } } : {}),
   };
 }
 
@@ -451,7 +451,7 @@ const byRecord = new WeakMap();    // record-core instance → Acquisition, so a
  * @property {string} root
  * @property {unknown} address as the archive's own receipt recorded it (provenance's `captured_locators`)
  * @property {unknown} addressNorm
- * @property {object | null | undefined} origin
+ * @property {JsonValue | null | undefined} origin
  * @property {readonly StoredPart[]} parts
  * @property {number} bytes
  * @property {string} at
@@ -529,7 +529,7 @@ export class Acquisition {
                         entries, declared_total, bytes, tree_entries, tree_bytes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,0,0)`,
                      archiveSha, -1, "opened", at, depth, root, address, addressNorm, JSON.stringify(origin ?? null),
                      JSON.stringify(parts), listing.count, listing.declared_total, bytes);
-      for (const e of listing.entries)
+      for (const e of /** @type {ArchiveRow[]} a listing opened was not refused, so it lists its entries */ (listing.entries))
         this.#sql.exec(`INSERT INTO archive_entries (archive_sha, idx, name, name_raw, name_encoding, name_shared, path_unsafe, kind,
                           dos_time, uncompressed, verdict, state) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
                        archiveSha, e.index, e.name, e.name_raw, e.name_encoding, e.name_shared, e.path_unsafe ? 1 : 0, e.kind,
@@ -756,7 +756,7 @@ export function acquisitionOf(host, deps = {}) {
   let a = instances.get(storage);
   if (!a) {
     const record = deps.record || recordOf(host);
-    const membership = deps.membership || membershipOf(host, { record });
+    const membership = deps.membership || membershipOf(host, { record: /** @type {RecordServices} the record's services as membership reads them (its bundleInfo is asked a bundle's id) */ (record) });
     const provenance = deps.provenance || provenanceOf(host, { record, membership });
     a = new Acquisition({ storage, record, provenance, membership });
     a.migrate();
@@ -805,7 +805,7 @@ const instanceOf = (store) => (store && store.acquisition instanceof Acquisition
  * @typedef {Object} CutCapture
  * @property {string} method
  * @property {string} [grade]
- * @property {unknown} [grade_basis] provenance's basis, as it states it
+ * @property {JsonValue} [grade_basis] provenance's basis, as it states it
  * @property {"member" | "session" | "daemon"} actor_class
  * @property {string | null} actor
  * @property {string} sha256
@@ -843,7 +843,7 @@ const instanceOf = (store) => (store && store.acquisition instanceof Acquisition
  * @property {CutCapture} capture
  * @property {CutContainer} container
  * @property {{file: string, sha256: string, bytes: number}[]} [parts]
- * @property {object} origin
+ * @property {JsonValue} origin
  * @property {[]} attestation_attempts
  */
 /**
@@ -862,7 +862,7 @@ const instanceOf = (store) => (store && store.acquisition instanceof Acquisition
  * @property {Acquisition} inst
  * @property {ThroughStore} ev
  * @property {string} sha
- * @property {HeaderRow | null} h
+ * @property {HeaderRow} h
  * @property {string} at
  * @property {UnpackMode} mode
  * @property {unknown} by
@@ -960,18 +960,19 @@ function listingRefusal(listing) {
 /* R39's `origin`: the archive document's, from the capture that brought it in, this module's record, or the document
    its home's `data/provenance.json` holds for it. */
 /** @typedef {{readonly documents?: unknown}} ProvenanceFile */
-/** @param {Acquisition} inst @param {string} archiveSha @param {unknown} given @returns {object} */
+/** @param {Acquisition} inst @param {string} archiveSha @param {unknown} given @returns {JsonValue} */
 function originOf(inst, archiveSha, given) {
-  if (given && typeof given === "object") return given;
+  if (given && typeof given === "object") return /** @type {JsonValue} the origin as the capture handed it */ (given);
   const h = inst.header(archiveSha);
   const kept = h ? json(h.origin) : null;
-  if (kept && typeof kept === "object") return kept;
+  if (kept && typeof kept === "object") return /** @type {JsonValue} as this module recorded it */ (kept);
   try {
     const home = inst.provenance && typeof inst.provenance.homeOf === "function" ? inst.provenance.homeOf(archiveSha) : null;
     const f = home && inst.record && typeof inst.record.readFile === "function" ? inst.record.readFile(home.bundleId, "data/provenance.json") : null;
-    const docs = f && typeof f.text === "string" ? json(f.text)?.documents : null;
+    const text = f ? /** @type {{readonly text?: unknown}} a file held inline carries its text */ (f).text : undefined;
+    const docs = typeof text === "string" ? /** @type {ProvenanceFile | null} the home's provenance file */ (json(text))?.documents : null;
     const d = Array.isArray(docs) ? docs.find((x) => x && x.capture && x.capture.sha256 === archiveSha) : null;
-    if (d && d.origin && typeof d.origin === "object") return d.origin;
+    if (d && d.origin && typeof d.origin === "object") return /** @type {JsonValue} as the home's document states it */ (d.origin);
   } catch { /* stated below */ }
   return { kind: "named_request" };
 }
@@ -991,7 +992,7 @@ export async function unpack(store, { archiveSha = null, by = null, cls = null, 
   if (!sha) return { ok: false, reason: "BAD_SHA", code: "BAD_SHA", detail: "archiveSha names an archive by its SHA-256, 64 hex; nothing was opened" };
   const mode = modeOf({ by, cls, member }, !!(internal && internal.automatic));
   /* DEC-49 REGION is-unpack-caller */
-  if (!mode) return refuse("UNPACK_NOT_PERMITTED", { cls: cls ?? null,
+  if (!mode) return refuse("UNPACK_NOT_PERMITTED", { cls: /** @type {JsonValue} the caller's class, echoed as handed */ (cls ?? null),
     detail: localize("acquisition.unpack.an_archive_is_opened", "an archive is opened by a member's own request, by the daemon continuing an automatic run, or by the capture that brought it in; nothing was opened") });
   /* END DEC-49 REGION is-unpack-caller */
   const inst = instanceOf(st);
@@ -1040,11 +1041,11 @@ export async function unpack(store, { archiveSha = null, by = null, cls = null, 
       addressNorm: addr ? addr.addressNorm : null, origin: originOf(inst, sha, internal && internal.origin), parts: held.parts,
       bytes: source.size, at });
     if (opened && opened.ok === false) return opened;
-    h = inst.header(sha);
+    h = /** @type {HeaderRow} an archive just opened has its header */ (inst.header(sha));
   }
   /** @type {UnpackOut} */
   const out = { documents: [], already_held: [], not_filed: [], nested: [], not_promoted: [] };
-  const rowsByIndex = new Map(listing.entries.map((e) => [e.index, e]));
+  const rowsByIndex = new Map(/** @type {ArchiveRow[]} a listing not refused lists its entries */ (listing.entries).map((e) => [e.index, e]));
   const waitingRows = inst.entryRows(sha).filter((r) => r.state === "waiting");
   /* R40 (N998): the day the cuts count towards is the day of the instant they record, from the one clock read above */
   const day = at.slice(0, 10);
@@ -1090,7 +1091,7 @@ export async function unpack(store, { archiveSha = null, by = null, cls = null, 
     if (row.verdict === "symlink") { inst.settle(sha, row.index, { state: "link", target: await linkTarget(source, row), at }); continue; }
     if (NOT_CUT.includes(row.verdict)) {
       inst.settle(sha, row.index, { state: "not_filed", code: row.verdict, at });
-      out.not_filed.push({ index: row.index, ...rowed(row.verdict) });
+      out.not_filed.push({ index: row.index, ...rowed(/** @type {string} an entry not ok names its verdict */ (row.verdict)) });
       continue;
     }
     /* END DEC-49 REGION is-entry-verdict */
@@ -1125,7 +1126,7 @@ export async function unpack(store, { archiveSha = null, by = null, cls = null, 
      (R40), and the archive's page states it (R41). */
   if (mode === "automatic") {
     const more = [...(left && stoppedForCall && !stoppedOn ? [sha] : []), ...(h.depth < ARCHIVE_DEPTH_MAX ? out.nested : [])];
-    const given = internal && typeof internal.owedLater === "function" ? internal.owedLater : typeof st.owedLater === "function" ? (/** @type {OwedUnpack} */ e) => st.owedLater(e) : null;
+    const given = internal && typeof internal.owedLater === "function" ? internal.owedLater : typeof st.owedLater === "function" ? (/** @type {OwedUnpack} */ e) => /** @type {{owedLater: (e: OwedUnpack) => unknown}} the member found a function */ (st).owedLater(e) : null;
     if (given) {
       const owed = [...more, ...(left && (stoppedOn === "UNPACK_DAILY_ENTRIES" || stoppedOn === "UNPACK_DAILY_BYTES") ? [sha] : [])];
       for (const s of owed) {
@@ -1205,7 +1206,7 @@ async function cutOne(ctx, row, cost) {
       : NOT_CUT.includes(verdict.why) ? verdict.why : "ARCHIVE_UNREADABLE";
     const detail = verdict.ok ? word("acquisition.text.evidence_store_hold") : (verdict.detail ?? verdict.why ?? null);
     inst.settle(sha, row.index, { state: "not_filed", code, detail, at, ...counted });
-    out.not_filed.push({ index: row.index, ...rowed(code, { detail }) });
+    out.not_filed.push({ index: row.index, ...rowed(/** @type {string} a refusal names its code */ (code), { detail }) });
     return;
   }
   /* END DEC-49 REGION is-entry-cut */
@@ -1245,13 +1246,13 @@ async function fileDocument(ctx, row, stored, receipt) {
   try {
     const o = await ev.get(stored.parts[0].sha256);
     const head = o ? new Uint8Array(await o.arrayBuffer()) : null;
-    const f = head ? detectFormat(head, null) : null;
+    const f = head ? detectHeld(head, null) : null;
     ct = f && FORMAT_MEDIA_TYPES[f.format] ? FORMAT_MEDIA_TYPES[f.format] : null;
     /* R39, R102 (G163): bytes with no magic are typed by the one rule for a file as text, from the entry's decoded name; only a member held in one part is read whole */
     if (!ct && head && !multipart) ct = textTypeOf({ bytes: head, name: typeof row.name === "string" ? row.name : null });
   } catch { ct = null; }
   const name = `zip-${sha}-${row.index}`;
-  const profile = await profileOf({ ev, sha: stored.sha256, ct, total: stored.bytes, multipart, headers: {},
+  const profile = await profileOf({ ev: /** @type {EvidenceStore} the store read through, which answers each read as the record's does */ (ev), sha: stored.sha256, ct, total: stored.bytes, multipart, headers: {},
     locator: receipt.address, view: ctx.pv, retrieved: at, origin: "fetch", parts: stored.parts });
   const p = st.provenance || inst.provenance;
   /** @type {CaptureGrade | null} */
@@ -1276,7 +1277,7 @@ async function fileDocument(ctx, row, stored, receipt) {
       method: UNPACKED_VIA,
       ...(g && g.grade ? { grade: g.grade }
         /* R39 (G161): with no letter the basis stated is the ARCHIVE's (provenance C-18.1: the basis of the route that decided it), never the member's own */
-        : (() => { const basis = g && g.archive && typeof g.archive === "object" && g.archive.basis ? g.archive.basis : g && g.basis; return basis ? { grade_basis: basis } : {}; })()),
+        : (() => { const basis = g && g.archive && typeof g.archive === "object" && g.archive.basis ? g.archive.basis : g && g.basis; return basis ? { grade_basis: /** @type {JsonValue} provenance's basis, words */ (basis) } : {}; })()),
       actor_class: isMember ? "member" : (cls === "probe" ? "session" : "daemon"),
       actor,
       sha256: stored.sha256, encoding: "binary", bytes: stored.bytes,
@@ -1291,7 +1292,7 @@ async function fileDocument(ctx, row, stored, receipt) {
       name_shared: row.name_shared, path_unsafe: !!row.path_unsafe,
     },
     ...(multipart ? { parts: stored.parts.map((x, i) => ({ file: `snapshots/${name}.part${String(i).padStart(3, "0")}`, sha256: x.sha256, bytes: x.bytes })) } : {}),
-    origin: json(h.origin) || { kind: "named_request" },
+    origin: /** @type {JsonValue} the origin this module recorded */ (json(h.origin) || { kind: "named_request" }),
     attestation_attempts: [],
   };
 }
@@ -1403,7 +1404,7 @@ function entryOf(r, { limit, refused, sees, heldOf }) {
   if (state === "link") return { ...base, state, target: r.target ?? null };
   if (state === "not_filed") {
     const code = r.code || verdict;
-    return { ...base, state, ...rowed(code), ...(r.detail ? { detail: r.detail } : {}) };
+    return { ...base, state, ...rowed(/** @type {string} an entry not filed names its code */ (code)), ...(r.detail ? { detail: r.detail } : {}) };
   }
   const waitsOn = r.limit_name || limit || null;
   return { ...base, state: "waiting", ...(waitsOn ? { waiting_on: waitsOn, limit: FIGURES[waitsOn] ?? null } : { waiting_on: null }) };
@@ -1431,7 +1432,7 @@ async function archiveProfile(inst, ev, sha, parts) {
     const head = first ? new Uint8Array(await first.arrayBuffer()).subarray(0, 1024) : null;
     archiveHead = head;   // R101: the profile that follows is served this head for the reads it makes inside it
     if (head && !hasZipMagic(head.subarray(0, 4))) {
-      const f = detectFormat(head, null);
+      const f = detectHeld(head, null);
       return remembered(inst, sha, { format: f && f.format !== "zip" ? f.format : null });
     }
   } catch { /* an unreadable head is profiled as before */ }
@@ -1442,7 +1443,7 @@ async function archiveProfile(inst, ev, sha, parts) {
   try {
     /** @type {{reason?: string}} */
     const unread = {};
-    const prof = await profileOf({ ev, sha, ct: null, total, multipart: parts.length > 1, headers: {}, locator: null,
+    const prof = await profileOf({ ev: /** @type {EvidenceStore} the store read through, which answers each read as the record's does */ (ev), sha, ct: null, total, multipart: /** @type {readonly StoredPart[]} an archive never opened is held in parts */ (parts).length > 1, headers: {}, locator: null,
       view: undefined, retrieved: stampSecond(), origin: null, parts, unread, firstPart: archiveHead });
     fmt = prof && prof.format ? prof.format.format : null;
     decided = !unread.reason;   // R101, R121: a store that could not be read is no decision
@@ -1529,7 +1530,7 @@ export async function archiveList(instOrStore, { archiveSha = null, viewer = nul
     if (h.depth > ARCHIVE_DEPTH_MAX) waitLimit = "ARCHIVE_DEPTH_MAX";
   } else {
     /* held, never opened: read as it lists now */
-    const source = partsSource(ev, held.parts);
+    const source = partsSource(/** @type {ThroughStore} held parts were read through it */ (ev), held.parts);
     const listing = await listArchive(source);
     bytes = source.size;
     refused = listingRefusal(listing);

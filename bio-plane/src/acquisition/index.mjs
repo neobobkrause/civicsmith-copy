@@ -61,7 +61,7 @@ import { isOwnHost } from "../capture-sources/own-hosts.mjs";
 import { ARCHIVE_CHECKS } from "./checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 import { unpack, coArchiveStateOf } from "./unpack.mjs";
-import { titleOfBytes, cleanedTitle, decodeAs, charsetOf } from "./title.mjs";
+import { titleOfBytes, cleanedTitle, decodeAs, charsetOf, decodedText, detectHeld } from "./title.mjs";
 import * as pdfReader from "../pdfstructure.mjs";
 import { baseViewer, viewerMember } from "../member-roster/index.mjs";
 import { boundOf, statement } from "../read-bounds.mjs";
@@ -86,7 +86,7 @@ export { unpack, archiveList, memberOf, membersOf, openedAmong, notArchivesAmong
 /** @import { UnpackStore, UnpackAnswer } from './unpack.mjs' */
 /** @import { KeyedStore } from './keyed.mjs' */
 /** @import { RangeStore, HeldPart } from './range.mjs' */
-/** @import { EvidenceStore } from '../record-core/index.mjs' */
+/** @import { EvidenceStore, Refusal } from '../record-core/index.mjs' */
 /** @import { AdmitAnswer, ReportAnswer, GovernedFetchOptions } from '../host-governor/index.mjs' */
 
 
@@ -103,7 +103,8 @@ export { unpack, archiveList, memberOf, membersOf, openedAmong, notArchivesAmong
 /* ---------------------------------------------------------------- the kinds this module takes and hands back (S4) */
 
 /** A response's headers as this act reads them, by lower-case name. @typedef {{[name: string]: string | undefined}} HeaderFields */
-/** R17: what the stack is identified from (docprofile's `identify`): the headers, the address, the content type and the text. @typedef {{headers: HeaderFields, locator: string | null, content_type: string | null, text: string, view?: View}} ProfileCtx */
+/** R17: what the stack is identified from (docprofile's `identify`): the headers, the address, the content type and the text. @typedef {{headers: HeaderFields, locator: string | undefined, content_type: string | undefined, text: string, view?: View}} ProfileCtx */
+/* An address or a content type not known is handed to the recognisers as absent (`undefined`); they read each by its truth, so absent and null were read alike. */
 /**
  * R17: a document's normalised digests, or why they are not determined.
  * @typedef {Object} SubstanceDigests
@@ -448,8 +449,12 @@ export { unpack, archiveList, memberOf, membersOf, openedAmong, notArchivesAmong
  * @property {{readonly getReader?: () => BodyReader, readonly cancel?: (why?: unknown) => Promise<void>} | null} body
  * @typedef {Readonly<FetchedFields>} Fetched
  */
-/** R35: the instant asked about, as the lookup reads it. @typedef {{readonly at: string | null, readonly ms: number | null}} Asked */
-/** R35: the instant asked about beside the memento's own datetime. @typedef {{asked_at: string, memento_datetime: string, apart_seconds: number, asked_note: string}} AskedReading */
+/** R35: the instant asked about, as the lookup reads it. @typedef {{readonly at: null, readonly ms: null} | {readonly at: string, readonly ms: number}} Asked */
+/** R3, R32: one memento's row as `selectCapture` chose it. @typedef {{readonly archived_at: string | null, readonly [field: string]: AnswerValue}} ChosenRow */
+/** R3, R32: `selectCapture`'s answer as this act reads it: a refusal with every row considered, or the row chosen and those passed over. @typedef {{ok: false, reason: string, detail: string, considered: Considered[]} | {ok: true, chosen: ChosenRow, rejected: AnswerValue[], usable_count: number}} Selection */
+/** R3, R32: `selectCapture` (capture-sources), its answer stated. @param {readonly unknown[]} rows @returns {Selection} */
+const selectionOf = (rows) => /** @type {Selection} capture-sources' own answer */ (selectCapture(rows));
+/** R35: the instant asked about beside the memento's own datetime. @typedef {{asked_at: string, memento_datetime: string | null, apart_seconds: number, asked_note: string}} AskedReading */
 /** R35: the instant asked about, read: none (now), an instant, or its refusal. @typedef {{ok: true, at: null, ms: null} | {ok: true, at: string, ms: number, timestamp: string} | {ok: false, status: number, payload: Body}} AskedInstant */
 
 /** A value as an answer carries it: JSON, a member that is undefined being left out when it is written. @typedef {string | number | boolean | null | undefined | AnswerList | AnswerRecord} AnswerValue */
@@ -708,8 +713,9 @@ export async function servedSubstance({ bytes, headers = {}, locator = null, con
     if (!(bytes instanceof Uint8Array)) return undetermined(word("acquisition.basis.document_read_text", { large: "non-textual" }));
     const sha = await sha256Hex(bytes);
     const asText = profilesAsText(contentType, bytes.length, false);
-    const profCtx = { headers, locator, content_type: contentType || null,
-                      text: asText ? (decodeAs(bytes, contentType).text ?? "") : "", ...(view ? { view } : {}) };
+    /** @type {ProfileCtx} */
+    const profCtx = { headers, locator: locator ?? undefined, content_type: contentType || undefined,
+                      text: asText ? (decodedText(decodeAs(bytes, contentType)) ?? "") : "", ...(view ? { view } : {}) };
     const stackId = identify(profCtx);
     const digests = await substanceDigests(asText ? bytes : null, stackId, profCtx, sha, false,
                                            asText || bytes.length > ODF_DIGEST_MAX ? null : bytes);
@@ -887,7 +893,7 @@ export const OWED_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
    in's, else `opts.registerJob`, else none; acquisition imports nothing of a later module. A registrar that answers `{ok: false}` is stated in the answer
    (`jobs`), never swallowed; with no registrar the older hooks (`owedLater`, `keepLater`) serve as before and a piece of work owed to no one is stated too. */
 /** @param {CaptureStore | null | undefined} cap @param {AcquireOpts | null | undefined} opts @returns {Registrar | null} */
-const registrarOf = (cap, opts) => (cap && typeof cap.registerJob === "function" ? (e) => cap.registerJob(e)
+const registrarOf = (cap, opts) => (cap && typeof cap.registerJob === "function" ? (e) => /** @type {{registerJob: Registrar}} the member just found a function */ (cap).registerJob(e)
   : opts && typeof opts.registerJob === "function" ? opts.registerJob : null);
 /* what a call could not register, for the answer: `[{kind, reason}]`, one per kind */
 /** @param {AcquireOpts | null | undefined} opts @param {string} kind @param {unknown} reason @returns {void} */
@@ -895,7 +901,7 @@ const noteJob = (opts, kind, reason) => { const n = opts && opts.jobNotes; if (A
 /* R116 (fix round 9, G175; K5005): a row the registrar accepts is followed, once it is written, by the plane's `armJobs` (the store handed in's, else `opts.armJobs`), as capture
    and extraction arm theirs, so owed work is due at once and not at an alarm set for later. An alarm not armed is the backstop's, never a failed capture. */
 /** @param {CaptureStore | null | undefined} cap @param {AcquireOpts | null | undefined} opts @returns {(() => unknown) | null} */
-const armerOf = (cap, opts) => (cap && typeof cap.armJobs === "function" ? () => cap.armJobs() : opts && typeof opts.armJobs === "function" ? opts.armJobs : null);
+const armerOf = (cap, opts) => (cap && typeof cap.armJobs === "function" ? () => /** @type {{armJobs: () => unknown}} the member just found a function */ (cap).armJobs() : opts && typeof opts.armJobs === "function" ? opts.armJobs : null);
 /** @param {CaptureStore | null | undefined} cap @param {AcquireOpts | null | undefined} opts @returns {Promise<void>} */
 const armAfter = async (cap, opts) => { const f = armerOf(cap, opts); if (f) { try { await f(); } catch { /* the next alarm arms it */ } } };
 /** @param {CaptureStore | null | undefined} cap @param {AcquireOpts | null | undefined} opts @returns {Owe | null} */
@@ -909,7 +915,7 @@ const oweOf = (cap, opts) => {
     noteJob(opts, entry && entry.kind, (r && r.reason) || "REGISTRAR_REFUSED");
     return false;
   };
-  const f = opts && typeof opts.owedLater === "function" ? opts.owedLater : cap && typeof cap.owedLater === "function" ? (/** @type {JobEntry} */ e) => cap.owedLater(e) : null;
+  const f = opts && typeof opts.owedLater === "function" ? opts.owedLater : cap && typeof cap.owedLater === "function" ? (/** @type {JobEntry} */ e) => /** @type {{owedLater: OwedLater}} the member just found a function */ (cap).owedLater(e) : null;
   if (!f) return null;
   return async (entry) => { try { const r = await f(entry); return !!(r && r.ok === true); } catch { return false; } };
 };
@@ -954,7 +960,7 @@ function keepFromParts(ev, { sha, parts }) {
   if (going) return going;
   const mine = (/** @returns {Promise<KeepAnswer>} */ async () => {
     try {
-      const r = await ev.putFromParts(sha, parts.map((p) => p.sha256));
+      const r = await /** @type {{putFromParts: (digest: unknown, partDigests: unknown) => Promise<{ok: true, size: number} | {ok: true, already: true} | Refusal>}} the member found a function above */ (ev).putFromParts(sha, parts.map((p) => p.sha256));
       return r && r.ok === true ? { ok: true, kept: true } : { ok: false, why: String(r && (r.reason || r.detail) || "refused").slice(0, 120) };
     } catch (e) { return { ok: false, why: String(e && messageOf(e) || e).slice(0, 120) }; }
   })().finally(() => { if (KEEPING.get(sha) === mine) KEEPING.delete(sha); });
@@ -980,7 +986,7 @@ export async function keepPast(cap, ev, { sha, parts, boundMs = ACQUIRE_BOUND_MS
   /* R96, R100 (fix round 7, G79): `defer` hands the keep to the ledger AT ONCE: the answer does not wait for it and this call does not start it, the plane's
      alarm makes the whole (the ledger keeps it alive, so the reason holds). A ledger that is not handed in, or refuses the entry, leaves the keep
      to be made here and awaited within the bound, as without `defer`. */
-  const laterOf = typeof keepLater === "function" ? keepLater : cap && typeof cap.keepLater === "function" ? (/** @type {{sha: string | undefined, parts: string[]}} */ k) => cap.keepLater(k) : null;
+  const laterOf = typeof keepLater === "function" ? keepLater : cap && typeof cap.keepLater === "function" ? (/** @type {{sha: string | undefined, parts: string[]}} */ k) => /** @type {{keepLater: KeepLater}} the member just found a function */ (cap).keepLater(k) : null;
   if (defer && laterOf) {
     try { const r = await laterOf({ sha, parts: digests }); if (r && r.ok === true) return { started: true, kept: false, keep_pending: true }; }
     catch { /* a ledger that threw took nothing: the keep is made here */ }
@@ -1038,7 +1044,7 @@ export async function keepWhole(ev, { sha, parts, total, bytes = null, compose =
       for (const [i, p] of parts.entries()) {
         /** @type {Uint8Array | null | undefined} */
         let b;
-        if (held) { b = held[i]; held[i] = null; }
+        if (held) { b = /** @type {Uint8Array} each part held is read once, then let go */ (held[i]); held[i] = null; }
         else {
           const o = await ev.get(p.sha256);
           if (!o) return fail(localize("acquisition.index.keep_part_missing", "part {n} of {parts} was not there when it was read back", { n: String(i + 1), parts: String(parts.length) }));
@@ -1194,14 +1200,14 @@ function askedInstant(at) {
 
 /** R35: what a lookup for a past instant states beside the memento it chose, so a memento from another moment is never
  *  presented as the page at `at`: the instant asked for, the memento's own datetime, and how far apart they are. */
-/** @param {Asked | null} asked @param {{readonly archived_at: string}} chosen @returns {AskedReading | null} */
+/** @param {Asked | null} asked @param {{readonly archived_at: string | null}} chosen @returns {AskedReading | null} */
 function askedReading(asked, chosen) {
   if (!asked || !asked.at) return null;
-  const apart = Math.round(Math.abs(Date.parse(chosen.archived_at) - asked.ms) / 1000);
+  const apart = Math.round(Math.abs(Date.parse(String(chosen.archived_at)) - asked.ms) / 1000);
   return { asked_at: asked.at, memento_datetime: chosen.archived_at, apart_seconds: apart,
            asked_note: apart === 0 ? word("acquisition.asked_note.memento_instant_asked", { archived_at: chosen.archived_at })
              : word("acquisition.asked_note.memento_seconds_instant", { archived_at: chosen.archived_at, apart,
-                 after: Date.parse(chosen.archived_at) < asked.ms ? "before" : "after", at: asked.at }) };
+                 after: Date.parse(String(chosen.archived_at)) < asked.ms ? "before" : "after", at: asked.at }) };
 }
 
 /* A body not read is released, never awaited: a cancellation the source does not acknowledge must not hold the act. */
@@ -1258,7 +1264,7 @@ async function peekBody(res) {
 /** @param {Fetched} res @param {Uint8Array[]} ahead @param {BodyReader} reader @returns {Fetched} */
 function replayed(res, ahead, reader) {
   /** @returns {Promise<{done: false, value: Uint8Array} | {done: true, value?: Uint8Array}>} */
-  const read = async () => (ahead.length ? { done: false, value: ahead.shift() } : reader.read());
+  const read = async () => (ahead.length ? { done: false, value: /** @type {Uint8Array} the list is not empty */ (ahead.shift()) } : reader.read());
   /** @param {unknown} [why] */
   const cancel = async (why) => {
  ahead.length = 0; try { await reader.cancel(why); } catch { /* the source may already be gone */ } };
@@ -1327,7 +1333,7 @@ async function mementoLookup(cap, address, { indexPurpose = "archive-lookup", fe
         return { next: true };
       }
       if (ans.status === 200) {
-        const t = await take({ res, answer: ans, locator: url });
+        const t = await /** @type {(m: {res: Fetched, answer: MementoAnswer, locator: string}) => Promise<Taken>} every caller hands one */ (take)({ res, answer: ans, locator: url });
         if (t.fail) return { fail: t.fail };
         if (!t.row) return { ...t, ok: true, answer: ans, locator: url, rows, considered };
         /* N510: refused over the bytes received; an older candidate may still stand in for the document. */
@@ -1343,13 +1349,13 @@ async function mementoLookup(cap, address, { indexPurpose = "archive-lookup", fe
     }
   };
   /* The TimeGate. */
-  const tg = await call(ends.timegate, indexPurpose, { "accept-datetime": acceptDatetime(asked && asked.at ? asked.ms : instantOf(cap)) });
+  const tg = await call(ends.timegate, indexPurpose, { "accept-datetime": /** @type {string} an instant always reads as a date */ (acceptDatetime(asked && asked.at ? asked.ms : instantOf(cap))) });
   if (tg.fail) return tg.fail;
   if (tg.res.status === 429 || tg.res.status >= 500) { cancelBody(tg.res); return archiveRefused(tg.res, "TimeGate"); }
   const ga = readMementoAnswer({ url: ends.timegate, status: tg.res.status, headers: tg.res.headers });
   cancelBody(tg.res);
   if (ga.ok) {
-    const m = await tryMemento(ga.kind === "redirect" ? ga.location : ga.memento_uri);
+    const m = await tryMemento(/** @type {string} a negotiated answer names where it leads */ (ga.kind === "redirect" ? ga.location : ga.memento_uri));
     if (!m.next) return m.fail || m;
   } else if (tg.res.status === 404) considered.push({ uri: ends.timegate, refused: word("acquisition.refused.timegate_holds_memento") });
   else considered.push({ uri: ends.timegate, reason: ga.reason, refused: ga.detail });
@@ -1365,7 +1371,7 @@ async function mementoLookup(cap, address, { indexPurpose = "archive-lookup", fe
   considered.push(...cands.considered);
   /* R35: nearest the instant asked about first, the earlier of two equally near first; each still chosen by
      selectCapture over the bytes received. With no instant, the TimeMap's own order, newest first. */
-  const near = (/** @type {{readonly archived_at: string}} */ m) => Math.abs(Date.parse(m.archived_at) - asked.ms);
+  const near = (/** @type {{readonly archived_at: string}} */ m) => Math.abs(Date.parse(m.archived_at) - /** @type {number} read only where an instant was asked */ (asked && asked.ms));
   const ordered = !cands.ok ? [] : asked && asked.at
     ? [...cands.candidates].sort((a, b) => near(a) - near(b) || (a.timestamp < b.timestamp ? -1 : a.timestamp > b.timestamp ? 1 : 0))
     : cands.candidates;
@@ -1373,7 +1379,7 @@ async function mementoLookup(cap, address, { indexPurpose = "archive-lookup", fe
     const m = await tryMemento(cand.uri);
     if (!m.next) return m.fail || m;
   }
-  return nothingUsable(selectCapture(rows), considered, address);
+  return nothingUsable(/** @type {{considered: Considered[], reason: string, detail: string}} no row stood */ (selectionOf(rows)), considered, address);
 }
 
 /* No memento may stand in for the document. The first Memento refusal met is answered by name when no memento was
@@ -1392,7 +1398,7 @@ function nothingUsable(sel, considered, address) {
  *  @returns {Refused | {ok: true, chosen: AnswerValue, rejected: AnswerValue[], usable_count: number | undefined, reading: AskedReading | null, hop: AnswerRecord}} */
 function chooseMemento(m, sha, bytes, address, asked = null) {
 
-  const sel = selectCapture([mementoRow(m.answer, { sha256: sha, bytes }), ...m.rows]);
+  const sel = selectionOf([mementoRow(m.answer, { sha256: sha, bytes }), ...m.rows]);
   if (!sel.ok) return nothingUsable(sel, m.considered, address);
   /* R35: the hop states the instant asked about beside the memento's own datetime */
   const reading = askedReading(asked, sel.chosen);
@@ -1419,7 +1425,7 @@ export async function archiveLookup(cap, { address, at } = {}) {
       return { fail: { ok: false, status: 413, payload: { ok: false, reason: "TOO_LARGE", bytes: h.bytes, maxBytes: CAPTURE_MAX, ...statement("archive", "uploaded_bytes", h.bytes),
         retrieval_locator: locator, detail: localize("acquisition.index.the_memento_exceeds_what_this", "the memento exceeds what this surface will capture even in parts") } } };
     const row = mementoRow(answer, { sha256: h.sha, bytes: h.bytes });
-    return selectCapture([row]).ok ? { sha: h.sha, bytes: h.bytes } : { row };
+    return selectionOf([row]).ok ? { sha: h.sha, bytes: h.bytes } : { row };
   } });
   if (!m.ok) return { status: m.status, body: m.payload };
   const c = chooseMemento(m, m.sha, m.bytes, address, asked);
@@ -1653,7 +1659,7 @@ async function acquireRun(cap, body0, opts0, t) {
     /* R31 (K1126): a SWEEP origin is one the in-process caller declares `kind: "sweep"` (link-sweep R5's shape), and
        it carries its scope on this arm, never a body; the drain's R38 origin (no `kind`) is not one. Refused before
        anything is fetched. */
-    if (crOrigin && o.kind === "sweep") {
+    if (crOrigin && /** @type {{readonly kind?: unknown}} an origin, read above */ (o).kind === "sweep") {
       const sc = captureRequest.scope;
       /* DEC-49 REGION is-sweep-scope */
       if (!Array.isArray(sc) || !sc.length || !sc.every((p) => typeof p === "string" && p !== "")) {
@@ -1703,7 +1709,7 @@ async function acquireRun(cap, body0, opts0, t) {
         return answer(422, { ok: false, reason: "DRIVE_SHAPE_UNRECOGNISED", ...driveRow("DRIVE_SHAPE_UNRECOGNISED"), op,
           drive: { host: drive.host, shape: drive.shape, harvestable: false }, locator: drive.address, detail: drive.why });
       /* `published` is recognised IN ORDER TO BE LEFT ALONE: publish-to-web already serves an honest document. */
-      if (drive.harvestable) { driveCapture = drive; body.locator = drive.exportAddress; }
+      if (drive.harvestable) { driveCapture = /** @type {DriveCapture} a harvestable address carries its export */ (drive); body.locator = driveCapture.exportAddress; }
     }
   }
   /* END DEC-49 REGION is-drive-capture */
@@ -1726,7 +1732,7 @@ async function acquireRun(cap, body0, opts0, t) {
     return answer(404, { ok: false, reason: "NO_SUCH_SESSION", op, session: String(body.continue).slice(0, 80),
       detail: localize("acquisition.index.no_such_session", "no capture session of that name is held: it was finished, closed or has expired; nothing was fetched") });
   /** @type {string} */
-  let locator = session ? session.locator : body.locator;
+  let locator = /** @type {string} the check below refuses any other but the archive arm's */ (session ? session.locator : body.locator);
   if (!(archiveAsked && !session) && (typeof locator !== "string" || !isPublicHttpsLocator(locator)))
     return answer(400, { ok: false, reason: "BAD_LOCATOR",
       detail: localize("acquisition.index.a_locator_must_be_https", "a locator must be https on a public host: no bare IP address, no localhost, no credentials in the address") });
@@ -1904,14 +1910,14 @@ async function acquireRun(cap, body0, opts0, t) {
         const row = SWEEP_SCOPE_CHECKS.SWEEP_REDIRECT_OUT_OF_SCOPE;
         return answer(422, { ok: false, reason: "SWEEP_REDIRECT_OUT_OF_SCOPE", code: "SWEEP_REDIRECT_OUT_OF_SCOPE", check: row.check,
           translation: row.translation, op, target: next || loc, locator, redirected_from: url, status: res.status,
-          matched_sweep: crOrigin.matched_sweep,
+          matched_sweep: /** @type {{matched_sweep: JsonValue}} a sweep origin carries its scope */ (crOrigin).matched_sweep,
           detail: localize("acquisition.index.url_redirected_status_to_v1", "{url} redirected ({status}) to {v1}, which is outside the sweep's scope; the redirect was not followed, nothing at its target was fetched, and nothing was filed", { url: String(url), status: String(res.status), v1: String(next || loc) }) });
       }
       /* END DEC-49 REGION is-sweep-redirect */
       /* In scope but not a public locator: R28's fence; the redirect itself is the answer (SOURCE_REFUSED). */
       if (!isPublicHttpsLocator(next)) break;
       cancelBody(res);
-      url = next;
+      url = /** @type {string} a public locator, read just above */ (next);
       resolvedUrl = next;
     }
   } catch (e) {
@@ -1929,7 +1935,7 @@ async function acquireRun(cap, body0, opts0, t) {
     await noteOutcome("success", 304);
     try { await res.body?.cancel?.(); } catch { /* nothing to read */ }
     return answer(200, { ok: true, existed: true, unchanged: true, capture: { sha256: crHeldSha },
-      basis: word("acquisition.basis.source_answered_modified", { cr_held_sha: crHeldSha.slice(0, 12), conditional: Object.keys(conditional).join(", ") }),
+      basis: word("acquisition.basis.source_answered_modified", { cr_held_sha: /** @type {string} the held capture asked about */ (crHeldSha).slice(0, 12), conditional: Object.keys(conditional).join(", ") }),
       store: storeName, tokenClass: cls, note: ACQUIRE_GRADE_NOTE });
   }
   /* DEC-49 REGION is-drive-export — there is NO FALLBACK: a 403, a 404 or an HTML answer ends the capture with the
@@ -1986,7 +1992,7 @@ async function acquireRun(cap, body0, opts0, t) {
           state: { queue: [{ fetch: true }], opened_by: askingMember, ...(project ? { project } : {}), cls, store: storeName,
                    fetch_pending: { since: fp.since, declared_bytes: fp.declared_bytes, why: fp.why }, body: carried },
           ttlMs: OWED_SESSION_TTL_MS, at: instantOf(cap) });
-        if (!(saved && saved.saved !== false) || !(await fetchOwe({ kind: "fetch", session: fp.session }))) {
+        if (!(saved && saved.saved !== false) || !(await /** @type {Owe} a fetch parks only where the ledger was handed in */ (fetchOwe)({ kind: "fetch", session: fp.session }))) {
           try { cap.dropCaptureSession({ session: fp.session }); } catch { /* harmless */ }
           return null;
         }
@@ -2124,7 +2130,7 @@ async function acquireRun(cap, body0, opts0, t) {
   /* DEC-49 REGION is-drive-bytes — C-48.7: Google said it was a document and it was a web page. Detection is
      bytes-first and certain; a non-HTML export of another flavour is FILED with the disagreement on the hop. */
   if (driveCapture && driveHeadBytes > 0) {
-    const sniff = detectFormat(driveHead.subarray(0, driveHeadBytes), null);
+    const sniff = detectHeld(driveHead.subarray(0, driveHeadBytes), null);
     const declared = String((res.headers.get("content-type") || "").split(";")[0]).trim().toLowerCase();
     if (sniff.format === "html") {
       try { await reader.cancel(); } catch { /* the source may already be gone */ }
@@ -2210,7 +2216,7 @@ async function acquireRun(cap, body0, opts0, t) {
     let answerR = null;
     let rbytes = null, rb = null;
     /* DEC-49 REGION is-render-result */
-    if (multipart || detectFormat(null, ct || null).format !== "html") {
+    if (multipart || detectHeld(null, ct || null).format !== "html") {
       /* D-492: NO RENDERER WAS ASKED, so the reservation is released WITHOUT CHARGE. */
       try { cap.renderSpend({ ms: 0, releaseMs: renderReserved, slot: renderSlot, at: retrieved }); }
       catch { /* an unreleased reservation under-uses the allowance; it never fails the refusal */ }
@@ -2236,7 +2242,7 @@ async function acquireRun(cap, body0, opts0, t) {
         let spent = 0;
         for (let attempt = 1; ; attempt++) {
           const began = clockNow();
-          try { a = await renderer.render({ url: pageUrl, ...RENDER_DEFAULTS, locale: renderLocale(pv.view), ...(own ? { own_hosts: own } : {}) }); }
+          try { a = await /** @type {{render: (req: {[field: string]: AnswerValue}) => Promise<RenderReply>}} a renderer is bound on this arm */ (renderer).render({ url: pageUrl, ...RENDER_DEFAULTS, locale: renderLocale(pv.view), ...(own ? { own_hosts: own } : {}) }); }
           catch (e) { a = { ok: false, error: String(e && messageOf(e) || e), failure_class: "transient" }; }
           spent += a && Number.isFinite(a.elapsed_ms) ? a.elapsed_ms : Math.max(0, Math.round(clockNow() - began));
           if (!(a && a.ok === false && a.failure_class === "transient") || attempt >= RENDER_TRIES) break;
@@ -2271,14 +2277,14 @@ async function acquireRun(cap, body0, opts0, t) {
     /* R5 (G27): a render that returned after its request had ended was kept in the record at once (`keepReply`); its page is read back, its
        bodies are the digests it recorded, and it is filed as a render waited for is. */
     const kept = answerR && answerR.kept === true ? answerR : keptNow;
-    if (kept && answerR.kept === true) answerR = await replyOfKept(ev, kept);   // R112: a keep made in this call leaves the page in memory, not read back
+    if (kept && /** @type {RenderReply} the reply this call holds */ (answerR).kept === true) answerR = await replyOfKept(ev, kept);   // R112: a keep made in this call leaves the page in memory, not read back
     rb = renderBlock(answerR, { pageUrl, shellSha: sha, asked, at: retrieved, domBound: domBoundOf(answerR) });
     if (rb.ok) rbytes = new TextEncoder().encode(answerR.html);
     if (!rb.ok || rbytes.length > MAX) {
       /* R100 (fix round 7, G72): why a render fails is named on the log, one structured line with the problem (the renderer's own words, never the page) and the
          milliseconds the render stage had run; the ledger row keeps it as the entry's `detail` (`owedRun`) */
       try { console.log(JSON.stringify({ event: "render_failed", problem: String(rb.ok ? "RENDERED_DOCUMENT_OVER_BOUND" : rb.problem).slice(0, 200),
-                                         ms: stageTimes(t).stages.render ?? 0, ...(Number.isFinite(answerR && answerR.elapsed_ms) ? { renderer_ms: answerR.elapsed_ms } : {}) })); }
+                                         ms: stageTimes(t).stages.render ?? 0, ...(Number.isFinite(answerR && answerR.elapsed_ms) ? { renderer_ms: /** @type {RenderReply} the reply this call holds */ (answerR).elapsed_ms } : {}) })); }
       catch { /* a line that cannot be written never changes the answer */ }
       return answer(502, { ok: false, reason: "RENDER_FAILED", ...renderRow("RENDER_FAILED"), op, shell_sha256: sha, filed: false,
         failure_class: rb.ok ? "permanent" : rb.failure_class === "transient" ? "transient" : "permanent",
@@ -2289,9 +2295,9 @@ async function acquireRun(cap, body0, opts0, t) {
     const renderDigests = kept ? kept.digests : await keepRenderBodies(answerR, { sha256: sha256Hex,
       put: async (/** @type {string} */ s, /** @type {Uint8Array} */ b) => { if (!(await ev.head(s))) await ev.put(s, b); } });
     rb = renderBlock(answerR, { pageUrl, shellSha: sha, asked, at: retrieved, digests: renderDigests });
-    const rsha = kept ? kept.rsha : await sha256Hex(rbytes);
+    const rsha = kept ? kept.rsha : await sha256Hex(/** @type {Uint8Array} a render that passed is encoded above */ (rbytes));
     const renderedExisted = kept ? kept.existed : !!(await ev.head(rsha));
-    if (!renderedExisted && !kept) await ev.put(rsha, rbytes);
+    if (!renderedExisted && !kept) await ev.put(rsha, /** @type {Uint8Array} a render that passed is encoded above */ (rbytes));
     renderedBytes = rbytes;
     stageEnd(t);
     shellRecorded = { file: `snapshots/${name}.shell.html`, sha256: sha, bytes: total,
@@ -2303,7 +2309,7 @@ async function acquireRun(cap, body0, opts0, t) {
       try { await cap.governor.governorReport({ host: new URL(pageUrl).host, status: renderRecorded.status, retry_after_ms: null }); }
       catch { /* an unrecorded outcome is not a failed render */ }
     }
-    sha = rsha; total = rbytes.length; ct = "text/html"; existed = renderedExisted;
+    sha = /** @type {string} the rendered document's digest */ (rsha); total = /** @type {Uint8Array} a render that passed is encoded above */ (rbytes).length; ct = "text/html"; existed = renderedExisted;
     }
   }
 
@@ -2311,7 +2317,7 @@ async function acquireRun(cap, body0, opts0, t) {
      render, else the single part of a page; none for a capture of several parts (past what a title is read from) or one that is
      not HTML. A fact read from the bytes, not a reading (R8): nothing is invented from a file name, a heading elsewhere or the host. */
   const titleBytes = renderRecorded ? renderedBytes : !multipart && keptParts && keptParts.length === 1 ? keptParts[0] : null;
-  const htmlTitle = titleBytes && detectFormat(titleBytes, ct || null).format === "html"
+  const htmlTitle = titleBytes && detectHeld(titleBytes, ct || null).format === "html"
     ? titleOfBytes(titleBytes, renderRecorded ? null : res.headers.get("content-type")) : null;
   /* R98 (fix round 4, C25; pdf-reader R40): a PDF's title is `pdfTitle`'s (its Info `Title`, else its XMP `dc:title`), read from the bytes this
      call holds without reading any page, cleaned as a page's is; a PDF with neither, or one past what is held in memory, answers null. */
@@ -2321,7 +2327,7 @@ async function acquireRun(cap, body0, opts0, t) {
     /* R115: the title is read where the whole is held in ONE buffer (a single part, or the buffer a declared length was received into); a capture
        of several parts received otherwise is not joined in memory to read it, and answers null here, to be named by its reading (R98). */
     const whole0 = keptParts.length === 1 ? keptParts[0] : keptWhole && keptSize <= keptWhole.length && keptSize === total ? keptWhole.subarray(0, keptSize) : null;
-    if (whole0 && detectFormat(whole0.subarray(0, 1024), ct || null).format === "pdf") {
+    if (whole0 && detectHeld(whole0.subarray(0, 1024), ct || null).format === "pdf") {
       try { pdfTitled = cleanedTitle(await pdfReader.pdfTitle(whole0)); } catch { pdfTitled = null; }
     }
   }
@@ -2334,7 +2340,7 @@ async function acquireRun(cap, body0, opts0, t) {
   if (multipart && !renderRecorded && total <= MULTIPART_KEEP_MAX) {
     const inOne = !!keptWhole && keptSize === total && keptWhole.length >= total;   // a body shorter than its declared length fills the front of the buffer
     /* R115: the one buffer it was received into, else nothing held: they are read back one at a time into the one buffer of the whole */
-    const kept = await timed(t, "keep", () => keepWhole(ev, { sha, parts, total, bytes: inOne ? keptParts : null, whole: inOne ? keptWhole.subarray(0, total) : null, ledger }));
+    const kept = await timed(t, "keep", () => keepWhole(ev, { sha, parts, total, bytes: inOne ? keptParts : null, whole: inOne ? /** @type {Uint8Array} one buffer was received into */ (keptWhole).subarray(0, total) : null, ledger }));
     if (!kept.ok) return answer(502, notKept(parts.length, kept.why));
   }
 
@@ -2406,7 +2412,7 @@ async function acquireRun(cap, body0, opts0, t) {
     const w = await timed(t, "subresources", () => walkSubresources(cap, { ev, sha, total, multipart, ct, name, locator, base: resolvedUrl || locator,
                                              retrieved, resume: null, sessionId: null, own, openedBy: actor, owe: oweOf(cap, opts) }));
     subs = w.subs; subsSkipped = w.skipped; sessionId = w.sessionId;
-  } else if (!subsSkipped && !renderDeferred && !multipart && detectFormat(null, ct || null).format === "html") {
+  } else if (!subsSkipped && !renderDeferred && !multipart && detectHeld(null, ct || null).format === "html") {
     /* R123: the page's own links are filed whether or not supporting files are asked; nothing is fetched for them */
     await timed(t, "subresources", () => walkSubresources(cap, { ev, sha, total, multipart, ct, name, locator, base: resolvedUrl || locator,
                                                           retrieved, resume: null, sessionId: null, linksOnly: true }));
@@ -2462,7 +2468,7 @@ async function acquireRun(cap, body0, opts0, t) {
     if (!multipart && total > 0 && total <= ODF_DIGEST_MAX) {
       try {
         const o = await ev.get(sha);
-        if (o) { const d = detectFormat(new Uint8Array(await o.arrayBuffer()), null); if (d && d.format !== "undetermined") detected = d; }
+        if (o) { const d = detectHeld(new Uint8Array(await o.arrayBuffer()), null); if (d && d.format !== "undetermined") detected = d; }
       } catch { detected = null; }
     }
     driveHopRecorded = driveHop(driveCapture, { retrieved, resolved: resolvedUrl, detected });
@@ -2543,7 +2549,7 @@ async function acquireRun(cap, body0, opts0, t) {
     },
     ...(renderRecorded ? {
       pair: { primary: "rendered", rendered: { file: `snapshots/${name}`, sha256: sha },
-              shell: { file: shellRecorded.file, sha256: shellRecorded.sha256 } },
+              shell: { file: /** @type {ShellRecorded} a render keeps its served page */ (shellRecorded).file, sha256: /** @type {ShellRecorded} */ (shellRecorded).sha256 } },
       render: renderRecorded, shell: shellRecorded,
     } : {}),
     ...(multipart ? { parts: parts.map((p, i) => ({ file: `snapshots/${name}.part${String(i).padStart(3, "0")}`, sha256: p.sha256, bytes: p.bytes })) } : {}),
@@ -2625,7 +2631,8 @@ function persistRender(cap, sid, a, owed) {
     const ld = cap.loadCaptureSession({ session: sid });
     const st = ld && ld.found && ld.state && typeof ld.state === "object" ? ld.state : null;
     if (!st || !st.render_pending || st.render_pending.answer) return;
-    cap.saveCaptureSession({ session: sid, locator: ld.locator, primarySha: ld.primarySha, primaryFile: ld.primaryFile, base: ld.base,
+    const held = /** @type {LoadedSession} a session found, read above */ (ld);
+    cap.saveCaptureSession({ session: sid, locator: held.locator, primarySha: held.primarySha, primaryFile: held.primaryFile, base: held.base,
       state: { ...st, render_pending: { ...st.render_pending, answer } }, ...(owed ? { ttlMs: OWED_SESSION_TTL_MS } : {}), at: instantOf(cap) });
   } catch { /* the render is begun afresh when it is finished */ }
 }
@@ -2684,11 +2691,11 @@ const reputationToolOf = (cap, given) => (given !== undefined ? given : cap && c
 const fileScannerOf = (cap, given) => given || (cap && cap.fileScanner) || (cap && cap.env && cap.env.FILE_SCANNER) || null;
 /* A spec as a reader may answer it: an object (the scanner judges its fields, R21); anything else is unreadable. */
 /** @param {unknown} t @returns {boolean} */
-const isToolSpec = (t) => !!t && typeof t === "object" && !Array.isArray(t) && typeof t.then !== "function";
+const isToolSpec = (t) => !!t && typeof t === "object" && !Array.isArray(t) && typeof /** @type {{readonly then?: unknown}} */ (t).then !== "function";
 /** @param {string} address @param {ReputationTool | undefined} given @param {ReputationScanner | null} scanner @param {number} [at] @returns {Promise<Reputation>} */
 async function addressReputation(address, given, scanner, at = Date.now()) {
   /** @param {unknown} t @returns {string | null} */
-  const toolIdOf = (t) => (t && typeof t === "object" && typeof t.tool_id === "string" ? t.tool_id : null);
+  const toolIdOf = (t) => { const o = /** @type {{readonly tool_id?: unknown}} an object, or nothing read */ (t && typeof t === "object" ? t : {}); return t && typeof t === "object" && typeof o.tool_id === "string" ? o.tool_id : null; };
   /** @param {string} code @param {unknown} [t] @returns {Reputation} */
   const unanswered = (code, t = null) => ({ tool: toolIdOf(t), listed: null, categories: [], checked_at: stampSecond(at), unanswered: code });
   /* One bound over the reader and the lookup; whatever arrives after it is not read. */
@@ -2742,7 +2749,7 @@ function fetchedName(address) {
  *  needs a member's own capture does not match. `firstPart` (R96), the first bytes of the first part when the caller holds them, is
  *  what the ZIP magic is read from, so a capture of several parts reads none back for it. */
 /** @param {{ev: EvidenceStore, sha: string, ct?: string | null, total?: number, multipart?: boolean, headers?: HeaderFields, locator?: string | null,
- *           view?: ProfileViewOf | {view: View | undefined, ids: null} | null | undefined, retrieved: string, origin?: string | null, parts?: HeldPart[] | null,
+ *           view?: ProfileViewOf | {view: View | undefined, ids: null} | null | undefined, retrieved: string, origin?: string | null, parts?: readonly HeldPart[] | null,
  *           firstPart?: Uint8Array | null, unread?: {reason?: string} | null, name?: string | null, declaredType?: string | null}} capture
  *  @returns {Promise<CaptureProfile>} */
 export async function profileOf({ ev, sha, ct = null, total = 0, multipart = false, headers = {}, locator = null, view, retrieved,
@@ -2788,7 +2795,8 @@ export async function profileOf({ ev, sha, ct = null, total = 0, multipart = fal
     try { const fobj = await ev.get(sha); if (fobj) formatBytes = readWhole = new Uint8Array(await fobj.arrayBuffer()); }
     catch { /* detection falls back to the declared content type */ }
   }
-  const profCtx = { headers, locator, content_type: ct || null, text: profileText };
+  /** @type {ProfileCtx} */
+  const profCtx = { headers, locator: locator ?? undefined, content_type: ct || undefined, text: profileText };
   const stackId = identify(profCtx);
   const docType = doctypeFor({ ...profCtx, handler: stackId.handler, kind: stackId.kind, ...(pv.view ? { view: pv.view } : {}),
                                ...(origin ? { origin } : {}) });
@@ -2804,7 +2812,7 @@ export async function profileOf({ ev, sha, ct = null, total = 0, multipart = fal
     ...(textEncoding ? { text_encoding: textEncoding } : {}),
     /* R17 (N3, N10): which jurisdiction view the content type was judged under. */
     jurisdiction_view: pv.ids,
-    format: detectFormat(formatBytes, declared0, fileName),
+    format: detectHeld(formatBytes, declared0, fileName),
   };
   /* R101 (fix round 9, G130c; amends R17): a capture held in several parts, or whole past the bytes read back, is judged from RANGE READS of its head and of its
      tail, never from a 1 KiB prefix alone: `format-registry.detectFormat` over a range source reads the head for the signatures (an image before a PDF or a web
@@ -2829,7 +2837,7 @@ export async function profileOf({ ev, sha, ct = null, total = 0, multipart = fal
     else {
       /* no signature in the bytes: the declared type, as before, from the head that was read (a ZIP is never made by a declared type) */
       let declared = null;
-      try { const head = await src.readRange(0, FORMAT_HEAD); declared = detectFormat(head.length ? head : null, declared0, fileName); } catch { declared = null; }
+      try { const head = await src.readRange(0, FORMAT_HEAD); declared = detectHeld(head.length ? head : null, declared0, fileName); } catch { declared = null; }
       profile.format = declared && declared.format === "zip"
         ? { format: "undetermined", confidence: "none",
             signals: [...(declared.signals || []), "the stored bytes were not read as a ZIP archive, so the declared type does not make one"] }
@@ -2937,7 +2945,7 @@ async function walkSubresources(cap, { ev, sha, total, multipart, ct, name, loca
   if (multipart || total > SUB_PARSE_MAX)
     return { subs: null, skipped: { reason: "TOO_LARGE_TO_PARSE", detail:
       localize("acquisition.index.subresource_capture_reads_the_primary", "subresource capture reads the primary back into memory to parse it, so it is bounded to {SUB_PARSE_MAX} bytes; this document is {total}", { SUB_PARSE_MAX: String(SUB_PARSE_MAX), total: String(total) }) } };
-  if (detectFormat(null, ct || null).format !== "html")
+  if (detectHeld(null, ct || null).format !== "html")
     return { subs: null, skipped: { reason: "NOT_HTML", content_type: ct || null, detail:
       "only an HTML page has subresources; the capture is unaffected and complete" } };
   /** @type {{arrayBuffer: () => Promise<ArrayBuffer>} | null} */
@@ -2950,7 +2958,7 @@ async function walkSubresources(cap, { ev, sha, total, multipart, ct, name, loca
   if (linksOnly) {
     try {
       const only = await captureSubresources({
-        cap: 0, html: (decodeAs(primaryBytes, ct, { kind: "html" }).text ?? ""), base, primarySha: sha, primaryFile: `snapshots/${name}`,
+        cap: 0, html: (decodedText(decodeAs(primaryBytes, ct, { kind: "html" })) ?? ""), base, primarySha: sha, primaryFile: `snapshots/${name}`,
         isPublic: isPublicHttpsLocator, sha256: sha256Hex,
         put: async () => ({ existed: true }),
         fetchOne: async () => { throw new Error("links alone fetch nothing"); },
@@ -2975,10 +2983,10 @@ async function walkSubresources(cap, { ev, sha, total, multipart, ct, name, loca
   const env = cap.env || {};
   /** @type {SubsResult} */
   const subs = await captureSubresources({
-    platformCeiling: useCeiling, resume,
+    platformCeiling: useCeiling, resume: /** @type {ResumeState | null} a walk's session holds the walk's own queue */ (resume),
     siteLookup: baseHost ? async (norm) => siteKnown[norm] || null : null,
     readBack: async (sh) => { const o = await ev.get(sh); return o ? new TextDecoder("utf-8", { fatal: false }).decode(new Uint8Array(await o.arrayBuffer())) : null; },
-    html: (decodeAs(primaryBytes, ct, { kind: "html" }).text ?? ""),
+    html: (decodedText(decodeAs(primaryBytes, ct, { kind: "html" })) ?? ""),
     base, primarySha: sha, primaryFile: `snapshots/${name}`,
     isPublic: isPublicHttpsLocator, sha256: sha256Hex,
     put: async (s, b) => { if (await ev.head(s)) return { existed: true }; await ev.put(s, b); return { existed: false }; },

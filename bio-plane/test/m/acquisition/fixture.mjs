@@ -590,9 +590,23 @@ export function world({ env = {}, gov = {}, provOpts = {}, prov = undefined, fai
 /* A scripted network: `routes` maps a URL (or a function of it) to a Response or a thrower; every fetch is recorded.
    Co-attestation's requests (R20: the timestamp authorities and the co-archive, sent under the agent naming the
    purpose `attest`, R9) are recorded in `attest`, apart from the act's own fetches in `seen`. */
+/** One fetch the scripted network saw: its address and what it was handed. @typedef {{url: string, init: RequestInit}} SeenFetch */
+/** The scripted network: the act's own fetches, co-attestation's, and the restore of the platform's fetch. @typedef {{seen: SeenFetch[], attest: SeenFetch[], restore: () => void}} FixtureNetwork */
+/** A route's answer: a response, a thrower, or a function of the request answering a response. @typedef {Response | Error | ((url: string, init: RequestInit) => Response | Promise<Response>) | null | undefined} RouteAnswer */
+/** The routes a test scripts: an address's answer by name, or a function of the request. @typedef {{[url: string]: RouteAnswer} | ((url: string, init: RequestInit) => RouteAnswer)} Routes */
+/**
+ * An act's answer as a test reads it: the status, and the body read as JSON with no shape assumed, each test asserting the members it names (the
+ * act states its answer's kind; a test reads the members its requirement names, whichever arm answered).
+ * @typedef {{status: number, body: any, net: FixtureNetwork, settled?: () => Promise<void>}} TestAnswer
+ */
+/** @param {RequestInit | undefined} init @returns {boolean} */
 const attestPurpose = (init) => /; attest\)$/.test(String((init && init.headers && init.headers["user-agent"]) || ""));
+/** @param {Routes} routes @returns {FixtureNetwork} */
 export function network(routes) {
-  const seen = [], attest = [];
+  /** @type {SeenFetch[]} */
+  const seen = [];
+  /** @type {SeenFetch[]} */
+  const attest = [];
   const orig = globalThis.fetch;
   globalThis.fetch = async (u, init = {}) => {
     const url = String(u && u.url ? u.url : u);
@@ -609,6 +623,7 @@ export function network(routes) {
    not wait for co-attestation, which goes on after it, so the scripted network stays up until the attempt a pending answer names
    has been recorded against the capture (capture R68), unless `o.settle` is false: then the answer carries `settled()`, which a
    test that times the answer awaits when it is done. The other keys of `o` are `acquire`'s. */
+/** @param {World<StoreProvenance | FixtureProvenance>} w @param {Routes} routes @param {AcquireBodyIn} body @param {AcquireOpts & {settle?: boolean}} [o] @returns {Promise<TestAnswer>} */
 export async function run(w, routes, body, o = {}) {
   const { settle = true, ...opts } = o;
   const net = network(routes);
@@ -625,6 +640,7 @@ export async function run(w, routes, body, o = {}) {
     return { ...r, net, settled };
   } catch (e) { net.restore(); throw e; }
 }
+/** @param {World<StoreProvenance | FixtureProvenance>} w @param {Routes} routes @param {{readonly address?: unknown, readonly at?: unknown}} args @returns {Promise<TestAnswer>} */
 export async function lookup(w, routes, args) {
   const net = network(routes);
   try { return { ...(await archiveLookup(w.store, args)), net }; }
