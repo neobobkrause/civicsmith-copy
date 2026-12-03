@@ -2109,7 +2109,61 @@ export class Capture {
    *  decides `unchanged` (a 304, or bytes hashing to the copy's digest) or `changed`; nothing is filed, and the one write is
    *  R8's outcome. A refusal, a failure, a governed refusal, or a copy that is no plain fetch reads `undetermined`. Never
    *  throws: a store that cannot be read answers `held: null`. */
+  /** R96: `heldAt`'s body (`op=heldat`), each member as the caller gave it, judged by `heldAt`.
+   *  @typedef {Object} HeldAtArgs
+   *  @property {unknown} [address] a public https address
+   *  @property {unknown} [sha256] 64 lowercase hex characters
+   *  @property {unknown} [check] `true` looks at the source
+   *  @property {Viewer} [viewer]
+   *  @property {unknown} [member] the looking member's stamp */
+  /** R96: the compared copy.
+   *  @typedef {Object} HeldAtCopy
+   *  @property {string} sha256
+   *  @property {string} document its home document
+   *  @property {string | null} project
+   *  @property {string | null} title
+   *  @property {string | null} retrieved the whole-second instant of its first receipt
+   *  @property {string | null} actor
+   *  @property {object | null} grade `provenance.captureGrade`'s answer whole (waits on provenance: its grade's kind)
+   *  @property {string | null} address */
+  /** R96: `changed`, relative to the compared copy alone.
+   *  @typedef {Object} HeldAtChange
+   *  @property {"undetermined" | "unchanged" | "changed"} state
+   *  @property {string} basis
+   *  @property {string | null} as_of
+   *  @property {string} [looked_at]
+   *  @property {string} [served_sha256]
+   *  @property {true} [large]
+   *  @property {boolean} earlier_differs */
+  /** @typedef {{ok: true, held: true, copy: HeldAtCopy, versions: number, truncated: boolean, changed: HeldAtChange}} HeldAtHeld */
+  /** R96: `heldAt`'s answer: held (`HeldAtHeld`), not held as the viewer may see it, a record that cannot be read
+   *  (`held: null`), or a refusal.
+   *  @typedef {HeldAtHeld
+   *           | {ok: true, held: false, copy: null, versions: 0, truncated: false, changed: HeldAtChange}
+   *           | {ok: true, held: null, copy: null, versions: null, truncated: false, changed: HeldAtChange}
+   *           | {ok: false, reason: "MEMBER_SESSION_REQUIRED", status: 403, detail: string}
+   *           | ArgumentRefusal} HeldAtAnswer */
+  /** R96: the receipt `#heldAtRead` answers beside the copy: the newest receipt's columns, or none (`via: null`).
+   *  @typedef {Object} HeldAtReceipt
+   *  @property {string} [address_norm]
+   *  @property {string} [address]
+   *  @property {string | null} via
+   *  @property {string | null} [retrieval_locator]
+   *  @property {string} [last_retrieved]
+   *  @property {boolean} plain_address */
+  /** @typedef {{address_norm: string, address: string, via: string, retrieval_locator: string | null, last_retrieved: string}} HeldAtReceiptRow */
+  /** @typedef {{sha: string, last: number | null}} SeenAtRow */
+  /** R96: what `#heldAtRead` finds. @typedef {Object} HeldAtFound
+   *  @property {HeldAtCopy & {as_of?: string | null}} copy
+   *  @property {HeldAtReceipt} receipt
+   *  @property {"rendered" | "plain" | null} kind how it was captured, null when the record cannot say
+   *  @property {{digests: unknown, handler: unknown, handler_version: unknown}} baseline what the copy recorded of its substance
+   *  @property {number} versions
+   *  @property {boolean} truncated
+   *  @property {boolean} differs */
+  /** @param {HeldAtArgs} [args] @returns {Promise<HeldAtAnswer>} */
   async heldAt({ address = null, sha256 = null, check = false, viewer = undefined, member = null } = {}) {
+    /** @param {unknown} x @returns {boolean} */
     const given = (x) => x != null && x !== "";
     if (given(address) === given(sha256))
       return Capture.#readArgument(given(address) ? "sha256" : "address",
@@ -2122,10 +2176,12 @@ export class Capture {
     if (looking && (typeof member !== "string" || !memberIdOf(member).trim() || isMachineIdentity(member)))
       return { ok: false, reason: "MEMBER_SESSION_REQUIRED", status: 403,
                detail: localize("capture.index.heldat_member_act", "looking at the source is a signed-in member's act, whose stamp names them; nothing was fetched") };
+    /** @param {string} basis @param {string | null} [asOf] @param {boolean} [differs] @returns {HeldAtChange} */
     const undetermined = (basis, asOf = null, differs = false) =>
       ({ state: "undetermined", basis, as_of: asOf, earlier_differs: differs });
+    /** @type {HeldAtFound | null} */
     let found;
-    try { found = this.#heldAtRead({ address, sha256, viewer }); }
+    try { found = this.#heldAtRead({ address: typeof address === "string" ? address : null, sha256: typeof sha256 === "string" ? sha256 : null, viewer }); }
     catch {
       return { ok: true, held: null, copy: null, versions: null, truncated: false,
                changed: undetermined(localize("capture.index.heldat_record_unreadable", "the record could not be read, so whether it holds this, and whether the source has changed, is not known")) };
@@ -2136,10 +2192,12 @@ export class Capture {
     const { copy, receipt, kind, baseline, versions, truncated, differs } = found;
     const asOf = copy.as_of;
     delete copy.as_of;
+    /** @type {{held: true, copy: HeldAtCopy, versions: number, truncated: boolean}} */
     const base = { held: true, copy, versions, truncated };
     if (!looking)
       return { ok: true, ...base, changed: undetermined(
         localize("capture.index.the_record_holds_this_copy", "the record holds this copy as retrieved at {asOf} and has no later look at the source; a copy's age is not a look, so whether the site has changed since is not known from the record alone", { asOf: String(asOf) }), asOf, differs) };
+    /** @param {string} basis @returns {HeldAtHeld} */
     const no = (basis) => ({ ok: true, ...base, changed: undetermined(basis, asOf, differs) });
     if (!receipt.address) return no(localize("capture.index.heldat_no_address", "this copy has no address to look at"));
     if (receipt.via !== "direct" || kind === null || kind === "rendered" || !receipt.plain_address)
@@ -2154,18 +2212,22 @@ export class Capture {
     const conditional = validators ? { ...(validators.etag ? { "if-none-match": validators.etag } : {}),
                                        ...(validators.lastModified ? { "if-modified-since": validators.lastModified } : {}) } : null;
     const looked = stampSecond(this.#instant());
+    /** @param {SourceOutcome} kindOf @param {number | null} [status] @returns {Promise<void>} */
     const outcome = async (kindOf, status = null) => {
       try { await this.recordSourceOutcome({ addressNorm: receipt.address_norm, outcome: kindOf, status, at: looked }); } catch { /* an unrecorded outcome is no answer */ }
     };
     let g;
     try { g = await governedFetch(this, receipt.address, "heldat", null, { headers: conditional }); }
     catch { await outcome("fetch_failed"); return no(localize("capture.index.heldat_request_incomplete", "the request for the address did not complete, so the source was not looked at")); }
-    if (g.refusedByGovernor) {
+    if ("refusedByGovernor" in g) {
       await outcome("governed");
       return no(localize("capture.index.heldat_host_paced", "the host is being given time between requests, so the source was not looked at"));
     }
     const res = g.res;
+    /** @returns {Promise<void>} */
     const drop = async () => { try { await res.body?.cancel?.(); } catch { /* gone */ } };
+    /** @param {"undetermined" | "unchanged" | "changed"} state @param {{served_sha256?: string}} [extra] @param {string | null} [basis]
+     *  @returns {HeldAtHeld} */
     const looks = (state, extra = {}, basis = null) => ({ ok: true, ...base, changed: { state, basis: basis ?? (state === "unchanged"
       ? localize("capture.index.heldat_same_document", "the site still gives the same document as this copy") : localize("capture.index.heldat_changed_document", "the site now gives a different document from this copy")),
       as_of: asOf, looked_at: looked, ...extra, earlier_differs: differs } });
@@ -2176,6 +2238,7 @@ export class Capture {
     }
     /* R105 (G2): a source that declares more than the bound is not read; neither is one that goes past it while being read */
     const declared = Number(res.headers.get("content-length"));
+    /** @returns {Promise<HeldAtHeld>} */
     const tooLarge = async () => {
       await drop(); await outcome("success", res.status);
       return { ok: true, ...base, changed: { ...undetermined(localize("capture.index.heldat_over_check_bound", "the document at the address is larger than this look reads, so whether it has changed was not looked at"), asOf, differs),
@@ -2185,6 +2248,7 @@ export class Capture {
     const h = createSha256(), reader = res.body.getReader();
     let total = 0;
     /* C26: the bytes are kept as they arrive, up to the bound a substance digest is taken within, to be judged by substance */
+    /** @type {Uint8Array[]} */
     const kept = [];
     let keeping = true;
     try {
@@ -2204,13 +2268,15 @@ export class Capture {
        is judged on the determined (substance) digest: both sides must have earned one, over the same member of the package and
        under the same handler; with no determined digest on the copy, or on what the site serves, the answer is that it cannot be
        told, never `changed`. */
+    /** @param {string} basis @returns {HeldAtHeld} */
     const cannot = (basis) => looks("undetermined", {}, basis);
     const bd = baseline && baseline.digests;
-    if (!bd || bd.determined !== true || typeof bd.evidentiary !== "string" || !bd.evidentiary)
+    if (!bd || !isFields(bd) || bd.determined !== true || typeof bd.evidentiary !== "string" || !bd.evidentiary)
       return cannot(localize("capture.index.heldat_baseline_no_digest", "the bytes the site gives differ from this copy's, but this copy recorded no determined digest of its substance, so whether the page itself has changed cannot be told"));
     if (!keeping) return cannot(localize("capture.index.heldat_served_too_large", "the bytes the site gives differ from this copy's, and are larger than this surface takes a digest of the substance within, so whether the page itself has changed cannot be told"));
     const whole = new Uint8Array(total);
     { let at = 0; for (const c of kept) { whole.set(c, at); at += c.length; } }
+    /** @type {{[header: string]: string}} */
     const hdrs = {};
     for (const [hk, hv] of res.headers) hdrs[hk.toLowerCase()] = hv;
     const fresh = await servedSubstance({ bytes: whole, headers: hdrs, locator: receipt.address, contentType: res.headers.get("content-type") || null,
@@ -2228,34 +2294,44 @@ export class Capture {
   /* R96: what the record holds for an address or a digest, as the viewer may see it: the compared copy with its newest
      receipt, how it was captured, the distinct visible captures at its address and whether another of them differs.
      Null when nothing the viewer may see is held. A read that cannot be made throws, and `heldAt` answers it `held: null`. */
+  /** @param {{address: string | null, sha256: string | null, viewer: Viewer}} asked @returns {HeldAtFound | null} */
   #heldAtRead({ address, sha256, viewer }) {
     const sight = this.#sightOf(viewer);
-    const seenAt = (norm) => this.#rows(
+    /** @param {string | null} norm @returns {SeenAtRow[]} */
+    const seenAt = (norm) => /** @type {SeenAtRow[]} */ (this.#rows(
       `SELECT cl.capture_sha AS sha, MAX(julianday(cl.last_retrieved)) AS last FROM captured_locators cl
          JOIN register r ON r.capture_sha = cl.capture_sha JOIN bundles b ON b.bundle_id = r.bundle_id
         WHERE cl.address_norm = ? AND (${sight.sql}) GROUP BY cl.capture_sha
-        ORDER BY last DESC, cl.capture_sha DESC LIMIT ?`, norm, ...sight.args, HELD_AT_VERSIONS_MAX + 1);
+        ORDER BY last DESC, cl.capture_sha DESC LIMIT ?`, norm, ...sight.args, HELD_AT_VERSIONS_MAX + 1));
     const addressNorm = address ? normalizeAddress(address) : null;
-    let sha, atNorm = addressNorm;
+    /** @type {string} */
+    let sha;
+    let atNorm = addressNorm;
     if (address) {
       const seen = seenAt(addressNorm);
-      if (!seen.length) return null;
-      sha = seen[0].sha;
+      const top = seen[0];
+      if (!top) return null;
+      sha = top.sha;
     } else {
       const home = this.#one(`SELECT 1 AS x FROM register r JOIN bundles b ON b.bundle_id = r.bundle_id WHERE r.capture_sha = ? AND (${sight.sql})`,
                              sha256, ...sight.args);
-      if (!home) return null;
+      /* a null digest matches no register row, so it is not held */
+      if (!home || sha256 === null) return null;
       sha = sha256;
     }
-    const receipt = this.#one(
+    const receipt = /** @type {HeldAtReceiptRow | null | undefined} */ (this.#one(
       `SELECT address_norm, address, via, retrieval_locator, last_retrieved FROM captured_locators
         WHERE capture_sha = ? ${address ? "AND address_norm = ?" : ""}
-        ORDER BY julianday(last_retrieved) DESC, via, address_norm LIMIT 1`, sha, ...(address ? [addressNorm] : []));
-    const home = this.#one(`SELECT r.bundle_id, b.project, b.title FROM register r JOIN bundles b ON b.bundle_id = r.bundle_id WHERE r.capture_sha = ?`, sha);
+        ORDER BY julianday(last_retrieved) DESC, via, address_norm LIMIT 1`, sha, ...(address ? [addressNorm] : [])));
+    const home = /** @type {{bundle_id: string, project: string | null, title: string | null} | null | undefined} */ (this.#one(
+      `SELECT r.bundle_id, b.project, b.title FROM register r JOIN bundles b ON b.bundle_id = r.bundle_id WHERE r.capture_sha = ?`, sha));
+    /* a capture the register no longer files is a read that cannot be made */
+    if (!home) throw new TypeError("capture: the register files no document under this capture");
     const regDoc = this.#registerDocOf(home.bundle_id, sha);
-    const first = this.#one(`SELECT first_retrieved AS at FROM captured_locators WHERE capture_sha = ?
-                              ORDER BY julianday(first_retrieved), first_retrieved LIMIT 1`, sha)?.at;
-    const actor = this.#one(`SELECT actor FROM capture_actors WHERE capture_sha = ? ORDER BY at, actor LIMIT 1`, sha)?.actor;
+    const first = /** @type {{at: string} | null | undefined} */ (this.#one(`SELECT first_retrieved AS at FROM captured_locators WHERE capture_sha = ?
+                              ORDER BY julianday(first_retrieved), first_retrieved LIMIT 1`, sha))?.at;
+    const actor = /** @type {{actor: string} | null | undefined} */ (this.#one(`SELECT actor FROM capture_actors WHERE capture_sha = ? ORDER BY at, actor LIMIT 1`, sha))?.actor;
+    /** @type {object | null} */
     let grade = null;
     try {
       const g = typeof this.provenance?.captureGrade === "function" ? this.provenance.captureGrade(sha) : null;
@@ -2263,13 +2339,16 @@ export class Capture {
     } catch { grade = null; }
     if (!address && receipt) atNorm = receipt.address_norm;
     /* The address's visible captures: for a digest, those at its own address when that is public, else only itself. */
-    let versions, truncated = false, differs = false;
-    if (atNorm && (address || isPublicHttpsLocator(receipt.address))) {
+    /** @type {number} */
+    let versions;
+    let truncated = false, differs = false;
+    if (atNorm && (address || (receipt && isPublicHttpsLocator(receipt.address)))) {
       const seen = seenAt(atNorm);
       truncated = seen.length > HELD_AT_VERSIONS_MAX;
       versions = Math.min(seen.length, HELD_AT_VERSIONS_MAX);
       differs = seen.some((x) => x.sha !== sha);
     } else versions = 1;
+    /** @param {unknown} x @returns {string | null} */
     const at = (x) => { const t = typeof x === "string" ? Date.parse(x) : NaN; return Number.isFinite(t) ? stampSecond(t) : null; };
     let plain = false;
     if (receipt) {
@@ -2299,9 +2378,11 @@ export class Capture {
   static #SINCE = `CASE WHEN b.prior_state IS NULL THEN b.created ELSE b.last_updated END`;
   /* R77: its source as provenance records it: the earliest acquisition receipt (provenance R48) of a capture the
      document's register rows name. */
+  /** @type {(col: string) => string} */
   static #SOURCE = (col) => `(SELECT cl.${col} FROM register r JOIN captured_locators cl ON cl.capture_sha = r.capture_sha
                                WHERE r.bundle_id = b.bundle_id ORDER BY cl.first_retrieved, cl.address, cl.via LIMIT 1)`;
 
+  /** @param {Viewer} viewer @returns {GateTerm} */
   #sightOf(viewer) {
     if (viewer === undefined) return { sql: "1=1", args: [] };
     const g = viewerPredicate(viewer);
@@ -2311,6 +2392,8 @@ export class Capture {
   /* R77: the WHERE terms of a held document: an Information document at `collected`, not set aside (R88: set aside, for
      the `set_aside` list), seen by the viewer, and passing the `member` and `project` filters; with their arguments. One
      builder for the list and for asking whether one document (an archive's, R77's grouping) is a row of it. */
+  /** @param {{viewer: Viewer, who: string | null, project: unknown, bundleId?: unknown, aside?: boolean, vouched?: boolean}} filters
+   *  @returns {GateTerm} */
   #heldWhere({ viewer, who, project, bundleId = null, aside = false, vouched = false }) {
     const sight = this.#sightOf(viewer);
     const hasProject = project != null && project !== "";
@@ -2352,6 +2435,141 @@ export class Capture {
    *  P10 (fix round 4; K4429): a screen reads the page as `picker` rows, and `bundle_ids` (at most `HELD_IDS_MAX`) for the heavy
    *  fields of the documents it draws; only those rows are answered, the list and its order are the page's, and the
    *  store's reads overlap the examinations and groupings of the same page. */
+  /** R77, R88: `heldCaptures`' body (`op=heldcaptures`), each member as the caller gave it, judged by `heldCaptures`.
+   *  @typedef {Object} HeldCapturesArgs
+   *  @property {unknown} [member] keeps the documents that member captured
+   *  @property {unknown} [project] keeps that project's documents
+   *  @property {unknown} [bundle_id] one document
+   *  @property {unknown} [bundle_ids] the documents a screen draws: a list, or a comma-separated string
+   *  @property {unknown} [sort] one of `HELD_SORTS`
+   *  @property {unknown} [dir] one of `SORT_DIRS`
+   *  @property {unknown} [limit]
+   *  @property {unknown} [after] a `next` this read answered
+   *  @property {Viewer} [viewer]
+   *  @property {unknown} [now] the instant ages are counted to, read as `Date.parse` reads it
+   *  @property {unknown} [state] one of `HELD_STATES`
+   *  @property {unknown} [fields] one of `HELD_FIELDS` */
+  /** R77: a held document's source, its earliest acquisition receipt.
+   *  @typedef {{address: string, via: string | null, retrieved: string | null}} HeldSource */
+  /** R79: a set-aside as recorded. @typedef {{reason: string, author: string, at: string}} HeldActRecord */
+  /** R88: a vouched document's release: its author and instant, each null where its history does not give it.
+   *  @typedef {{by: string | null, at: string | null}} HeldVouched */
+  /** R88: a row's standing. @typedef {{standing: "collected"} | {standing: "verified", vouched: HeldVouched}} HeldStanding */
+  /** R78, R91: a document's batch eligibility: `true`, `false` with the class it fails first and that class's reason, or `null`
+   *  (undetermined) with its basis.
+   *  @typedef {Object} HeldEligibility
+   *  @property {boolean | null} eligible
+   *  @property {string} [class]
+   *  @property {string | null} [reason]
+   *  @property {string} [eligibility_basis] */
+  /** R83: one question a document was captured for, as the reader answered it for the viewer.
+   *  @typedef {{question: string, asker: string | null, title: string | null, visible: boolean, waiting: boolean}} HeldQuestion */
+  /** R83: the reader's questions for one document, or none with the sentence why.
+   *  @typedef {{questions: HeldQuestion[]} | {questions: null, basis: string}} HeldQuestions */
+  /** R77, R79 (DEC-141 (1)): what a viewer is shown of a list of questions.
+   *  @typedef {{questions: Array<{question: string, title: string | null, asker: string | null}>, withheld: string | null}} ShownQuestions */
+  /** R77 (DEC-167 (8)): an archive's summary in its row, each count as `acquisition.archiveList` answers it (waits on acquisition:
+   *  its archive's kinds).
+   *  @typedef {Object} HeldArchiveSummary
+   *  @property {string} sha256
+   *  @property {unknown} entries
+   *  @property {unknown} filed
+   *  @property {unknown} already_held
+   *  @property {unknown} not_filed
+   *  @property {unknown} waiting */
+  /** R77: a held file listed beside its archive: its document, digest, index and name in the archive.
+   *  @typedef {{document: string, sha256: string, index: number, name: unknown}} HeldArchiveEntry */
+  /** R77, R78: a held file beside its archive as the row shows it: `name` and `grade` as `acquisition.archiveList` answers
+   *  them (waits on acquisition: its archive's kinds).
+   *  @typedef {Object} HeldFile
+   *  @property {string} document
+   *  @property {string} sha256
+   *  @property {number} index
+   *  @property {unknown} name
+   *  @property {unknown} grade
+   *  @property {boolean | null} eligible
+   *  @property {string} [eligibility_basis]
+   *  @property {"collected" | "verified"} [standing]
+   *  @property {HeldVouched} [vouched] */
+  /** R77, R91: an archive row's additions: its summary and files, or, when the page's wait ran out, the archive being asked
+   *  and no files, with the sentence why.
+   *  @typedef {{archive: HeldArchiveSummary, files: HeldFile[], files_total: number, files_truncated: boolean}
+   *           | {archive: {sha256: string | null, grouping: null}, files: null, files_basis: string}} HeldGrouped */
+  /** R91: one row's answers. @typedef {{eligibility: HeldEligibility | HeldEligibilityAnswer, grouped: HeldGrouped | null}} HeldPageAnswer */
+  /** @typedef {HeldEligibility | Promise<HeldEligibility>} HeldEligibilityAnswer */
+  /** R77 (C14): the register's capture a row stands for (provenance R72's whole first), with the size the register holds.
+   *  @typedef {{capture_sha: string, bytes: number | bigint | null, whole?: true}} HeldFirstCapture */
+  /** R77, R88 (C14): what `#pageFacts` reads for a page, each by document or by capture digest.
+   *  @typedef {Object} HeldPageFacts
+   *  @property {Map<string, string[]>} captures
+   *  @property {Map<string, HeldFirstCapture>} first
+   *  @property {Map<string, string>} actor
+   *  @property {Map<string, string>} retrieved
+   *  @property {Map<string, Array<{question: string, asker: string}>>} asks
+   *  @property {Map<string, HeldActRecord>} setAside
+   *  @property {Map<string, string | null>} history
+   *  @property {Map<string, string | null>} formats
+   *  @property {Set<string>} opened the captures acquisition recorded opening (waits on acquisition: its set's kind)
+   *  @property {Set<string>} parts
+   *  @property {Set<string>} notArchives */
+  /** R77: a row of a window of the list, as read. @typedef {Object} HeldWindowRow
+   *  @property {string} bundle_id
+   *  @property {string | null} title
+   *  @property {string | null} project
+   *  @property {string} since
+   *  @property {string} standing
+   *  @property {string | null} src_address
+   *  @property {string | null} src_via
+   *  @property {string | null} src_retrieved
+   *  @property {string} k0
+   *  @property {string} k1 */
+  /** R77 (T51; C14): a `picker` row.
+   *  @typedef {Object} HeldPickerRow
+   *  @property {string} bundle_id
+   *  @property {string | null} title
+   *  @property {string | null} project
+   *  @property {HeldSource | null} source
+   *  @property {string} collected_since
+   *  @property {{sha256: string} | null} capture
+   *  @property {string | null} actor
+   *  @property {string | null} format
+   *  @property {boolean | null} whole
+   *  @property {"collected" | "verified"} standing
+   *  @property {{home: string | null}} [also_here] */
+  /** R77, R78, R83, R88: a `full` row.
+   *  @typedef {Object} HeldRow
+   *  @property {string} bundle_id
+   *  @property {string | null} title
+   *  @property {string | null} project
+   *  @property {HeldSource | null} source
+   *  @property {string} collected_since
+   *  @property {number | null} age_days
+   *  @property {boolean | null} eligible
+   *  @property {string} [class]
+   *  @property {string | null} [reason]
+   *  @property {string} [eligibility_basis]
+   *  @property {ShownQuestions | null} captured_for
+   *  @property {string} [captured_for_basis]
+   *  @property {HeldArchiveSummary | {sha256: string | null, grouping: null} | {sha256: string}} [archive]
+   *  @property {HeldFile[] | null} [files]
+   *  @property {number} [files_total]
+   *  @property {boolean} [files_truncated]
+   *  @property {string} [files_basis]
+   *  @property {{sha256: string, grade: object | null} | null} capture `grade` as `heldAt`'s copy's
+   *  @property {string | null} actor
+   *  @property {string | null} retrieved
+   *  @property {number | null} bytes
+   *  @property {string | null} format
+   *  @property {boolean | null} whole
+   *  @property {{home: string | null}} [also_here]
+   *  @property {HeldActRecord | null} [set_aside]
+   *  @property {"collected" | "verified"} [standing]
+   *  @property {HeldVouched} [vouched] */
+  /** R77, R88: `heldCaptures`' answer: a page of `picker` rows or of `full` rows, or a refusal.
+   *  @typedef {{ok: true, held: HeldPickerRow[], state: HeldState, sort: HeldSort, dir: SortDir, limit: number, truncated: boolean, next: string | null}
+   *           | {ok: true, held: HeldRow[], state: HeldState, sort: HeldSort, dir: SortDir, limit: number, truncated: boolean, next: string | null}
+   *           | ArgumentRefusal | BadCursor} HeldCapturesAnswer */
+  /** @param {HeldCapturesArgs} [args] @returns {Promise<HeldCapturesAnswer>} */
   async heldCaptures({ member = null, project = null, bundle_id: bundleId = null, bundle_ids: bundleIds = null, sort = null, dir = null, limit = null, after = null,
                        viewer = undefined, now = null, state = null, fields = null } = {}) {
     const by = sort == null || sort === "" ? "age" : sort;
