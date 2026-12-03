@@ -16,6 +16,7 @@ test("R13: no place is named in the module's behaviour or outward text", async (
   w.promoteInfo("INFO-2026-0001-a", { captures: [a, b], docs: [provDoc(a), { ...provDoc(b), locator: "in hand" }] });
   w.promoteInfo("INFO-2026-0002-b", { captures: [w.cap("c")] });
   w.inquiry("INQ-2026-0003-q");
+  /** @type {unknown[]} */
   const texts = [ROUTE_MARK_CHECKS, ROUTE_MARK_NOTE, ROUTE_TALLY_NOTE, ROUTE_MARKED_CAUSES, OBSERVATION_MEANS];
   texts.push(chainFromEvidence({}), chainFromEvidence(null), chainFromEvidence(provDoc(a)), routeFinding("information", null),
              routeFinding("inquiry", null));

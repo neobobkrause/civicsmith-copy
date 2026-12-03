@@ -7,12 +7,26 @@ import { world, V, provDoc } from "./fixture.mjs";
 import { routeFinding, ROUTE_MARK_NOTE, ROUTE_MARKED_LIMIT_DEFAULT, ROUTE_MARKED_LIMIT_MAX, ROUTE_MARKED_CAUSES,
          FINDING_MEANS, OBSERVATION_MEANS } from "../../../src/provenance-routes/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { ProvenanceRoutes, AssessAnswer } from '../../../src/provenance-routes/index.mjs' */
+/** @import { Capture } from './fixture.mjs' */
+/**
+ * What these tests use of a world: this module's instance, a capture and a promotion.
+ * @typedef {Object} RouteWorld
+ * @property {ProvenanceRoutes} routes
+ * @property {(name: string) => Capture} cap
+ * @property {(id: string, options: {captures: Capture[], docs?: unknown[]}) => {ok: boolean}} promoteInfo
+ */
 
+/** The route an assessment answers, where it gives one. @param {AssessAnswer} a */
+const routeIn = (a) => "route" in a ? a.route : undefined;
+
+/** @param {RouteWorld} w @param {string} id @param {{secondRouted?: boolean}} [options] */
 function twoDocs(w, id, { secondRouted = false } = {}) {
   const a = w.cap(`${id}-a`), b = w.cap(`${id}-b`);
   const docs = [provDoc(a), { ...provDoc(b), ...(secondRouted ? {} : { locator: "in hand" }) }];
   assert.equal(w.promoteInfo(id, { captures: [a, b], docs }).ok, true);
 }
+/** @param {{routes: ProvenanceRoutes}} w @param {string} id */
 const assess = (w, id) => w.routes.provenanceRouteAssess({ bundleId: id, author: V("r"), viewer: V("r") });
 
 test("R5: routeFinding states never-looked as the question never asked, not applicable to a bundle that is not information", () => {
@@ -48,9 +62,9 @@ test("R5: routeOf reads the standing mark of a bundle; a mark at verified record
   assert.deepEqual(w.routes.routeOf(id, "information"), routeFinding("information", null));
   const head0 = w.head(id);
   const m = w.routes.provenanceRouteAssess({ bundleId: id, author: V("riley"), viewer: V("riley") });
-  assert.deepEqual([m.route.finding, m.route.marked, m.route.stateAt, m.route.by], ["LOOKED_INDETERMINATE", true, "verified", V("riley")]);
+  assert.deepEqual([routeIn(m)?.finding, routeIn(m)?.marked, routeIn(m)?.stateAt, routeIn(m)?.by], ["LOOKED_INDETERMINATE", true, "verified", V("riley")]);
   assert.deepEqual(w.head(id), head0);
-  assert.deepEqual(w.routes.routeOf(id, "information"), m.route);
+  assert.deepEqual(w.routes.routeOf(id, "information"), routeIn(m));
   assert.equal(w.routes.routeOf(id, "inquiry").applies, false, "the type asked decides applicability");
 });
 

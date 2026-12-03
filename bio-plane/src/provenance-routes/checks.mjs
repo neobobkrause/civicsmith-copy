@@ -42,6 +42,12 @@
  * ========================================================================= */
 import { word, localize } from '../setup-words/index.mjs';
 
+/**
+ * One row of the family: its check id, where it is raised, and the member's translation (DEC-49).
+ * @typedef {{readonly check: string, readonly where: string, readonly translation: string}} RouteCheckRow
+ */
+/** @type {{readonly ROUTE_MARK_NO_AUTHOR: RouteCheckRow, readonly ROUTE_MARK_NO_BUNDLE: RouteCheckRow,
+ *          readonly ROUTE_MARK_NO_SUCH_BUNDLE: RouteCheckRow, readonly ROUTE_MARK_NOT_A_DOCUMENT: RouteCheckRow}} */
 export const ROUTE_MARK_CHECKS = {
   /* Marking is a NAMED ACT: a standing statement in the record with nobody's
      name on it is not a statement. It refuses an act with NO principal, and,

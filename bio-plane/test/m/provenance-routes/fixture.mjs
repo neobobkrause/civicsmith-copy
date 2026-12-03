@@ -15,19 +15,36 @@ import { promotionOf } from "../../../src/promotion/index.mjs";
 import { provenanceOf } from "../../../src/provenance/index.mjs";
 import { provenanceRoutesOf } from "../../../src/provenance-routes/index.mjs";
 
+/** @import { SqlHandle, SqlRow } from '../../../src/membership/index.mjs' */
+
+/** A value the double binds. @typedef {string | number | bigint | null | Uint8Array} Binding */
+/**
+ * The double's storage: the database itself, its `sql` handle, and `transactionSync`.
+ * @typedef {Object} TestStorage
+ * @property {DatabaseSync} db
+ * @property {SqlHandle} sql
+ * @property {<T>(fn: () => T) => T} transactionSync
+ */
+/** A capture as `cap` makes it. @typedef {{path: string, text: string, sha?: string}} Capture */
+
+/** @param {string | Uint8Array} s @returns {string} */
 export const sha = (s) => createHash("sha256").update(typeof s === "string" ? Buffer.from(s, "utf8") : s).digest("hex");
 
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** A value bound as the double binds it: undefined is null, a boolean 1 or 0.
+ *  @param {unknown} v @returns {Binding} */
+const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : /** @type {Binding} */ (v));
 
 /* A cursor as workerd's `sql.exec` answers one (K316): an iterator over the rows, read once, with `toArray()` and
    `one()`; never an array, so `[0]` or `.length` on it is undefined, as in a Durable Object. */
+/** @param {SqlRow[]} rows @returns {Iterable<SqlRow, undefined, undefined>} */
 function cursor(rows) {
   let i = 0;
   const c = {
-    columnNames: rows.length ? Object.keys(rows[0]) : [],
+    columnNames: rows[0] ? Object.keys(rows[0]) : [],
     rowsRead: rows.length,
     rowsWritten: 0,
-    next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; },
+    /** @returns {IteratorResult<SqlRow, undefined>} */
+    next() { return i < rows.length ? { done: false, value: /** @type {SqlRow} */ (rows[i++]) } : { done: true, value: undefined }; },
     [Symbol.iterator]() { return c; },
     toArray() { const out = rows.slice(i); i = rows.length; return out; },
     one() {
@@ -40,17 +57,22 @@ function cursor(rows) {
   return c;
 }
 
+/** @returns {TestStorage} */
 export function storage() {
   const db = new DatabaseSync(":memory:");
   let n = 0;
+  /** @type {SqlHandle} */
   const sql = {
     exec(q, ...args) {
       const st = db.prepare(q);
-      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
+      return cursor(st.columns().length
+        ? st.all(...args.map(bind)).map((r) => /** @type {SqlRow} */ ({ ...r }))
+        : (st.run(...args.map(bind)), []));
     },
   };
   return {
     db, sql,
+    /** @template T @param {() => T} fn @returns {T} */
     transactionSync(fn) {
       const sp = `sp${n++}`;
       db.exec(`SAVEPOINT ${sp}`);
@@ -64,6 +86,9 @@ export function storage() {
  *  and a clock the test controls. Credentials is built after membership, as the composition root builds it (K789).
  *  With `withProvenance`, provenance is built before this module, as the composition root builds them (layer 3's
  *  order: provenance, attestation, provenance-routes). */
+/**
+ * @param {{group?: string, now?: string, instanceName?: string, withProvenance?: boolean}} [options]
+ */
 export function world({ group = "test-group", now = "2026-09-27T03:00:00.000Z", instanceName = "test-instance",
                         withProvenance = false } = {}) {
   const st = storage();
@@ -91,19 +116,30 @@ export function world({ group = "test-group", now = "2026-09-27T03:00:00.000Z", 
   routes.migrate();
   const w = {
     st, host, record, membership, credentials, promotion, prov, routes, clock, facts,
+    /** @param {string} q @param {...unknown} a @returns {SqlRow | null} */
     row: (q, ...a) => [...st.sql.exec(q, ...a)][0] ?? null,
+    /** @param {string} q @param {...unknown} a @returns {SqlRow[]} */
     rows: (q, ...a) => [...st.sql.exec(q, ...a)],
-    count: (t) => [...st.sql.exec(`SELECT COUNT(*) AS n FROM ${t}`)][0].n,
+    /** @param {string} t @returns {number} */
+    count: (t) => Number([...st.sql.exec(`SELECT COUNT(*) AS n FROM ${t}`)][0]?.n),
     /** Every row of every table, for "nothing was written". */
+    /** @returns {{[table: string]: string}} */
     snapshot() {
+      /** @type {{[table: string]: string}} */
       const out = {};
       for (const { name } of st.sql.exec(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`))
-        out[name] = JSON.stringify([...st.sql.exec(`SELECT * FROM ${name}`)]);
+        out[String(name)] = JSON.stringify([...st.sql.exec(`SELECT * FROM ${name}`)]);
       return out;
     },
     /** Promote an information bundle with a register document for each capture. */
+    /**
+     * @param {string} id
+     * @param {{captures?: Capture[], base?: string | null, state?: string, docs?: unknown[] | null,
+     *          pkg?: {readonly [field: string]: unknown}, criticality?: string, title?: string}} [options]
+     */
     promoteInfo(id, { captures = [], base = null, state = "collected", docs = null, pkg = {}, criticality = "supporting",
                       title = `Document ${id}` } = {}) {
+      /** @type {Array<{path: string, text: string}>} */
       const files = [];
       const documents = docs ?? captures.map((c) => provDoc(c));
       for (const c of captures) files.push({ path: c.path, text: c.text });
@@ -117,6 +153,7 @@ export function world({ group = "test-group", now = "2026-09-27T03:00:00.000Z", 
       });
     },
     /** A bundle that is not information, held through record-core's one write path. */
+    /** @param {string} id */
     inquiry(id) {
       const md = `---\nid: ${id}\n---\n`;
       return record.transact(() => record.commit({ bundleId: id, type: "inquiry", title: "Q", project: null,
@@ -126,6 +163,7 @@ export function world({ group = "test-group", now = "2026-09-27T03:00:00.000Z", 
     },
     /** A project bundle, held through record-core's one write path, created as promotion creates one (membership
      *  R71): `owner` its sole owner, `visibility` its first setting (none recorded is `hidden`, membership R45). */
+    /** @param {string} id @param {{owner?: string, visibility?: string | null}} [options] @returns {string} */
     project(id, { owner = "olive", visibility = null } = {}) {
       const md = `---\nid: ${id}\nobject_type: project\n---\n`;
       record.transact(() => record.commit({ bundleId: id, type: "project", title: `Project ${id}`, project: null,
@@ -139,9 +177,12 @@ export function world({ group = "test-group", now = "2026-09-27T03:00:00.000Z", 
     /** Fence a bundle inside a project (record-core R34's `project`, which membership R43 fences by). A project no
      *  bundle holds has no participant and no setting, so it is hidden: since D54 (K2408) no viewer but a machine sees
      *  the bundle, the founder's included. Name a `project` made above to fence it where its owner sees it. */
+    /** @param {string} id @param {string} [projectId] */
     fence: (id, projectId = "PROJ-2026-0001-fenced") => st.sql.exec(`UPDATE bundles SET project = ? WHERE bundle_id = ?`, projectId, id),
+    /** @param {string} id */
     head: (id) => record.head(id),
     /** A capture, held as a file of an information bundle. */
+    /** @param {string} name @param {string} [text] @returns {Capture & {sha: string}} */
     cap: (name, text = `bytes of ${name}`) => ({ path: `snapshots/${name}.txt`, text, sha: sha(text) }),
   };
   return w;
@@ -149,6 +190,7 @@ export function world({ group = "test-group", now = "2026-09-27T03:00:00.000Z", 
 
 const T = "2026-09-27T00:00:00Z";
 
+/** @param {string} id @param {{state?: string, criticality?: string, title?: string}} [options] @returns {string} */
 export function infoMd(id, { state = "collected", criticality = "supporting", title = `Document ${id}` } = {}) {
   return ["---", `id: ${id}`, "object_type: information", "schema: information@1", `title: ${JSON.stringify(title)}`,
           `current_state: ${state}`, "prior_state: null", `created: "2026-09-27T00:00:00Z"`,
@@ -158,6 +200,7 @@ export function infoMd(id, { state = "collected", criticality = "supporting", ti
 
 /** A C-18.1-conformant register document for one capture, its route recorded (a fetched address, an instant, a
  *  method). */
+/** @param {Capture} c @param {{readonly [field: string]: unknown}} [extra] */
 export function provDoc(c, extra = {}) {
   return {
     file: c.path, locator: `https://example.org/${c.path}`, retrieved: "2026-09-27T00:00:00Z",
@@ -169,4 +212,5 @@ export function provDoc(c, extra = {}) {
   };
 }
 
+/** @param {string} id @returns {string} */
 export const V = (id) => `member:${id}`;
