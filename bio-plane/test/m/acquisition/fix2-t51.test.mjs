@@ -5,6 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, run, sha } from "./fixture.mjs";
 import { MULTIPART_KEEP_MAX } from "../../../src/acquisition/index.mjs";
+/** @import { EvidenceStore } from '../../../src/record-core/index.mjs' */
+/** @import { HeldSession } from './fixture.mjs' */
 
 const MIB = 1024 * 1024;
 const bin = (n, fill = 7) => new Uint8Array(n).fill(fill);
@@ -19,7 +21,7 @@ test("R10 R11 (C5): a capture over 16 MiB (three parts) is kept and served under
   assert.equal(first.body.parts, 3);
   assert.equal(first.body.document.capture.sha256, sha(big));
   /* the bytes read back whole under the document's own fingerprint, by the evidence store every reader reaches them by */
-  const back = await w.core.evidenceStore().get(sha(big));
+  const back = await /** @type {EvidenceStore} the world binds an evidence bucket */ (w.core.evidenceStore()).get(sha(big));
   assert.ok(back, "an object is held under the whole document's fingerprint");
   assert.equal(sha(new Uint8Array(await back.arrayBuffer())), sha(big));
   assert.ok(w.b.calls.filter((c) => c[0] === "put" && c[1].endsWith(sha(big))).every((c) => c[2] && c[2].sha256), "stored with its checksum");
@@ -125,7 +127,7 @@ test("R5 R6 (C13) controls: a fast render files the pair at once; a render whose
   const f = await run(lost, { [PAGE]: () => page(SHELL_HTML) }, { locator: PAGE, render: true }, { renderWaitMs: 20 });
   const sid = f.body.document.render_pending.session;
   const restarted = world({ env: slowRenderer(5) });
-  restarted.store.state.sessions.set(sid, lost.store.state.sessions.get(sid));
+  restarted.store.state.sessions.set(sid, /** @type {HeldSession} the session saved */ (lost.store.state.sessions.get(sid)));
   const done = await run(restarted, { [PAGE]: () => page(SHELL_HTML) }, { continue: sid }, { renderWaitMs: 2000 });
   assert.equal(done.status, 200);
   assert.equal(done.body.document.capture.sha256, sha(RENDERED));

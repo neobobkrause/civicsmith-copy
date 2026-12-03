@@ -10,6 +10,9 @@ import { world, run, text, page, HTML, rendererEnv, wayback, eligible, WB } from
 import { REPUTATION_TIMEOUT_MS } from "../../../src/acquisition/index.mjs";
 import { EARNED_CAPTURE_CEILING } from "../../../src/record-grammar/index.mjs";
 import { ARCHIVE_CAPTURE_GRADE } from "../../../src/provenance/index.mjs";
+/** @import { AcquireOpts, AcquireBodyIn, ReputationScanner, ReputationTool, Reputation } from '../../../src/acquisition/index.mjs' */
+/** @import { World, FixtureProvenance, FixtureReceipt, HeldSession, Routes } from './fixture.mjs' */
+/** A scanner binding as this file scripts it, with the requests it was sent and the shared order. @typedef {ReputationScanner & {calls: any[], order: unknown[][]}} ScriptedScanner */
 
 const SECOND = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
 /* a url_reputation spec as the plane sends it (file-scanner R21), its credential a sentinel that must travel nowhere else */
@@ -18,16 +21,17 @@ const TOOL = Object.freeze({ provider_id: "cloudflare-intel", tool_id: "cf-intel
 
 /* A scanner binding: `answer` is R25's body (or a function of the request, or an Error to throw); `order` is shared with
    the network so a test reads what came first. */
+/** @param {any} answer the scripted answer @param {unknown[][]} [order] @returns {ScriptedScanner} */
 function scanner(answer, order = []) {
   const calls = [];
-  return { calls, order, fetch: async (u, init) => {
+  return /** @type {ScriptedScanner} a stand-in binding, as the act asks it */ (/** @type {unknown} */ ({ calls, order, fetch: async (/** @type {unknown} */ u, /** @type {any} */ init) => {
     const req = { url: String(u), method: init && init.method, body: JSON.parse(init.body) };
     calls.push(req); order.push(["scanner", req.body.address]);
     const a = typeof answer === "function" ? answer(req) : answer;
     if (a instanceof Error) throw a;
     if (a instanceof Response) return a;
     return new Response(JSON.stringify(a), { status: a && a.ok === false ? 400 : 200, headers: { "content-type": "application/json" } });
-  } };
+  } }));
 }
 const LISTED = { ok: true, listed: true, categories: ["phishing", "malware"], risk: "high", source: "cloudflare-intel", lookup_privacy: "cloudflare_account" };
 const CLEAN = { ok: true, listed: false, categories: [], risk: null, source: "cloudflare-intel", lookup_privacy: "cloudflare_account" };
@@ -43,6 +47,7 @@ test("R44: on every arm that fetches a document (direct, Drive, archive, render,
   const link = "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOp/edit";
   const exp = "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOp/export?format=odt";
   const env = rendererEnv({ ok: true, html: HTML("<p>rendered</p>"), elapsed_ms: 5, status: 200, final_url: "https://r.example/p" });
+  /** @type {Array<[string, () => World<FixtureProvenance> | Promise<World<FixtureProvenance>>, Routes, AcquireBodyIn, AcquireOpts, string]>} each arm: its name, its world, its routes, the body, the options and the address asked about */
   const arms = [
     ["direct", () => world(), { "https://a.example/x": text("x") }, { locator: "https://a.example/x" }, {}, "https://a.example/x"],
     ["Drive", () => world(), { [exp]: new Response(new Uint8Array([0x50, 0x4b, 3, 4])) }, { locator: link }, {}, link],
@@ -67,8 +72,8 @@ test("R44: on every arm that fetches a document (direct, Drive, archive, render,
   const w = world();
   const html = HTML('<img src="https://p.example/a.png">');
   const first = await run(w, { "https://p.example/page": page(html) }, { locator: "https://p.example/page", subresources: true });
-  w.store.state.sessions.set("cs_x", { session: "cs_x", locator: "https://p.example/page", primarySha: first.body.document.capture.sha256,
-                                       primaryFile: "snapshots/page", base: "https://p.example/page", state: null, ticks: 1 });
+  w.store.state.sessions.set("cs_x", /** @type {HeldSession} a session parked by hand with no state, as the continuation reads it */ (/** @type {unknown} */ ({ session: "cs_x", locator: "https://p.example/page", primarySha: first.body.document.capture.sha256,
+                                       primaryFile: "snapshots/page", base: "https://p.example/page", state: null, ticks: 1 })));
   const sc = scanner(CLEAN);
   const cont = await run(w, {}, { continue: "cs_x" }, { reputation: TOOL, fileScanner: sc });
   assert.deepEqual([cont.status, sc.calls.length, "reputation" in cont.body], [200, 0, false]);
@@ -96,16 +101,17 @@ test("R44: a listed address is recorded on the receipt as {tool, listed, categor
   await eligible(w);
   const a = await run(w, wayback([{ ts: "20240101000000" }]), { via: "archive.org", address: "https://gone.example/doc" },
                       { cls: "admin", member: false, reputation: TOOL, fileScanner: scanner(LISTED) });
-  assert.deepEqual([a.status, a.body.document.capture.grade, a.body.reputation.listed, w.prov.receipts[0].reputation.listed], [200, ARCHIVE_CAPTURE_GRADE, true, true]);
+  assert.deepEqual([a.status, a.body.document.capture.grade, a.body.reputation.listed, /** @type {Reputation} the reputation the one receipt records */ (/** @type {FixtureReceipt} the one receipt the act wrote */ (w.prov.receipts[0]).reputation).listed], [200, ARCHIVE_CAPTURE_GRADE, true, true]);
 });
 
 test("R44: no answer is recorded so, never as listed: false: NO_TOOL (tool null) when none was handed in, the scanner's refusal code, or SCANNER_UNREACHABLE (no binding, a thrown call, an answer that is not R25's, or none within the bound); the capture files each time", async () => {
   const none = (tool, unanswered) => ({ tool, listed: null, categories: [], unanswered });
+  /** @type {Array<[string, AcquireOpts & {fileScanner?: ScriptedScanner}, {tool: string | null, listed: null, categories: never[], unanswered: string}, number]>} each case: its name, the options, the answer wanted and the scanner's calls */
   const cases = [
     ["no tool", {}, none(null, "NO_TOOL"), 0],
     ["a null tool", { reputation: null, fileScanner: scanner(LISTED) }, none(null, "NO_TOOL"), 0],
     ["a refusal", { reputation: TOOL, fileScanner: scanner({ ok: false, code: "REPUTATION_LIST_STALE" }) }, none("cf-intel-1", "REPUTATION_LIST_STALE"), 1],
-    ["a malformed spec", { reputation: { provider_id: "cloudflare-intel" }, fileScanner: scanner({ ok: false, code: "TOOL_SPEC_MALFORMED" }) }, none(null, "TOOL_SPEC_MALFORMED"), 1],
+    ["a malformed spec", { reputation: /** @type {ReputationTool} a malformed spec, as a caller could hand it */ (/** @type {unknown} */ ({ provider_id: "cloudflare-intel" })), fileScanner: scanner({ ok: false, code: "TOOL_SPEC_MALFORMED" }) }, none(null, "TOOL_SPEC_MALFORMED"), 1],
     ["no binding", { reputation: TOOL }, none("cf-intel-1", "SCANNER_UNREACHABLE"), 0],
     ["a thrown call", { reputation: TOOL, fileScanner: scanner(new Error("no such service")) }, none("cf-intel-1", "SCANNER_UNREACHABLE"), 1],
     ["not JSON", { reputation: TOOL, fileScanner: scanner(new Response("<html>", { status: 500 })) }, none("cf-intel-1", "SCANNER_UNREACHABLE"), 1],
@@ -137,7 +143,7 @@ test("R44: the tool and the binding come from the caller (opts) or the store han
   w.store.reputation = TOOL;
   const r = await run(w, { "https://a.example/x": text("x") }, { locator: "https://a.example/x" });
   assert.equal(r.body.reputation.listed, true);
-  assert.equal(w.store.env.FILE_SCANNER.calls.length, 1, "the env's FILE_SCANNER binding");
+  assert.equal(/** @type {ScriptedScanner} the scripted binding handed in */ (w.store.env.FILE_SCANNER).calls.length, 1, "the env's FILE_SCANNER binding");
   const w2 = world();
   const sc2 = scanner(CLEAN);
   w2.store.reputation = TOOL; w2.store.fileScanner = sc2;
@@ -149,7 +155,7 @@ test("R44: the tool and the binding come from the caller (opts) or the store han
   assert.deepEqual([o.body.reputation.unanswered, sc3.calls.length], ["NO_TOOL", 0], "the caller's null is the caller's choice");
   /* a body cannot supply either */
   const sc4 = scanner(LISTED);
-  const b = await run(world(), { "https://a.example/x": text("x") }, { locator: "https://a.example/x", reputation: TOOL, fileScanner: sc4, FILE_SCANNER: sc4 });
+  const b = await run(world(), { "https://a.example/x": text("x") }, /** @type {AcquireBodyIn} a body carrying what it may not supply */ (/** @type {unknown} */ ({ locator: "https://a.example/x", reputation: TOOL, fileScanner: sc4, FILE_SCANNER: sc4 })));
   assert.deepEqual([b.body.reputation.unanswered, sc4.calls.length], ["NO_TOOL", 0]);
   /* nothing of the spec but its tool_id is recorded or answered */
   const w5 = world();
@@ -183,6 +189,7 @@ test("R44 (T37): a reader of the tool (a function answering a spec, null, or a p
     let calls = 0;
     const reader = () => { calls++; order.push(["reader"]); return mk(); };
     if (from === "store") { w.store.reputation = reader; w.store.fileScanner = sc; }
+    /** @type {AcquireOpts} */
     const o = from === "opts" ? { reputation: reader, fileScanner: sc } : {};
     for (const [i, u] of ["https://a.example/1", "https://a.example/2"].entries()) {
       const r = await run(w, logged(order, { [u]: text(u) }), { locator: u }, o);
@@ -217,6 +224,7 @@ test("R44 (T37): a reader of the tool (a function answering a spec, null, or a p
   }
   /* every unreadable reader: no answer, TOOL_UNREADABLE, the scanner never asked, the capture filed */
   const none = { tool: null, listed: null, categories: [], unanswered: "TOOL_UNREADABLE" };
+  /** @type {Array<[string, () => unknown]>} each unreadable reader, by name */
   const unreadable = [
     ["throws", () => { throw new Error("tool store unreadable"); }],
     ["rejects", async () => { throw new Error("tool store unreadable"); }],
@@ -263,8 +271,8 @@ test("R44 (T37): a reader of the tool (a function answering a spec, null, or a p
   {
     const w = world();
     const first = await run(w, { "https://p.example/page": page(HTML('<img src="https://p.example/a.png">')) }, { locator: "https://p.example/page", subresources: true });
-    w.store.state.sessions.set("cs_x", { session: "cs_x", locator: "https://p.example/page", primarySha: first.body.document.capture.sha256,
-                                         primaryFile: "snapshots/page", base: "https://p.example/page", state: null, ticks: 1 });
+    w.store.state.sessions.set("cs_x", /** @type {HeldSession} a session parked by hand with no state, as the continuation reads it */ (/** @type {unknown} */ ({ session: "cs_x", locator: "https://p.example/page", primarySha: first.body.document.capture.sha256,
+                                         primaryFile: "snapshots/page", base: "https://p.example/page", state: null, ticks: 1 })));
     let calls = 0;
     const cont = await run(w, {}, { continue: "cs_x" }, { reputation: () => { calls++; return TOOL; }, fileScanner: scanner(CLEAN) });
     assert.deepEqual([cont.status, calls], [200, 0]);

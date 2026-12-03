@@ -8,6 +8,8 @@ import { world, run, sha, HTML } from "./fixture.mjs";
 import { makeZip } from "../../make-zip.mjs";
 // fixtures-contract: plane job-registrar
 import { jobRegistrarStub } from "../../job-registrar-stub.mjs";
+/** @import { JobValueList } from '../../job-registrar-stub.mjs' */
+/** @import { MultipartUpload } from '../../../src/record-core/index.mjs' */
 
 const MIB = 1024 * 1024;
 const member = { cls: "member", member: true, sessMember: "m1", storeName: "bio", settle: false };
@@ -29,8 +31,8 @@ test("R116 (fetch): a large web page parked by a member's press leaves one `fetc
 
 test("R116 (keep): a capture whose keep passes the bound leaves one `keep` row keyed by its whole digest, with its parts", async () => {
   const w = world(); const j = stubbed(w);
-  w.b.createMultipartUpload = async (key) => { const ps = []; return { uploadPart: async (n, b) => { await new Promise((r) => setTimeout(r, 400)); ps[n - 1] = new Uint8Array(b); return { partNumber: n }; },
-    complete: async () => { w.b.held.set(key, new Uint8Array(Buffer.concat(ps))); }, abort: async () => {} }; };
+  w.b.createMultipartUpload = async (key) => { const ps = []; return /** @type {MultipartUpload} a stand-in, as the act asks it */ (/** @type {unknown} */ ({ uploadPart: async (/** @type {number} */ n, /** @type {Uint8Array} */ b) => { await new Promise((r) => setTimeout(r, 400)); ps[n - 1] = new Uint8Array(b); return { partNumber: n }; },
+    complete: async () => { w.b.held.set(key, new Uint8Array(Buffer.concat(ps))); }, abort: async () => {} })); };
   const big = bytes(40 * MIB, 3);
   const r = await run(w, { "https://a.example/forty.bin": () => new Response(big, { headers: { "content-type": "application/octet-stream" } }) }, { locator: "https://a.example/forty.bin" }, { ...member, boundMs: 0, inlineFetch: true });
   assert.equal(r.status, 200);
@@ -38,7 +40,7 @@ test("R116 (keep): a capture whose keep passes the bound leaves one `keep` row k
   const keeps = j.rows().filter((x) => x.kind === "keep");
   assert.equal(keeps.length, 1);
   assert.equal(keeps[0].sha, sha(big));
-  assert.equal(keeps[0].parts.length, 5);
+  assert.equal(/** @type {JobValueList} the keep's parts */ (keeps[0].parts).length, 5);
 });
 
 test("R116 (subresources): a page with outstanding supporting files leaves one `subresources` row keyed by its capture session", async () => {
@@ -104,8 +106,8 @@ test("R116 (G175, fetch): right after `acquire` answers `fetch_pending` the row 
 
 test("R116 (G175, keep): the `keep` row, the `subresources` row and the `unpack` row are each armed after they are written", async () => {
   const wk = world(); const jk = armed(wk);
-  wk.b.createMultipartUpload = async (key) => { const ps = []; return { uploadPart: async (n, b) => { await new Promise((r) => setTimeout(r, 400)); ps[n - 1] = new Uint8Array(b); return { partNumber: n }; },
-    complete: async () => { wk.b.held.set(key, new Uint8Array(Buffer.concat(ps))); }, abort: async () => {} }; };
+  wk.b.createMultipartUpload = async (key) => { const ps = []; return /** @type {MultipartUpload} a stand-in, as the act asks it */ (/** @type {unknown} */ ({ uploadPart: async (/** @type {number} */ n, /** @type {Uint8Array} */ b) => { await new Promise((r) => setTimeout(r, 400)); ps[n - 1] = new Uint8Array(b); return { partNumber: n }; },
+    complete: async () => { wk.b.held.set(key, new Uint8Array(Buffer.concat(ps))); }, abort: async () => {} })); };
   const big = bytes(40 * MIB, 3);
   const k = await run(wk, { "https://a.example/forty.bin": () => new Response(big, { headers: { "content-type": "application/octet-stream" } }) }, { locator: "https://a.example/forty.bin" }, { ...member, boundMs: 0, inlineFetch: true });
   assert.equal(k.body.keep_pending, true);
