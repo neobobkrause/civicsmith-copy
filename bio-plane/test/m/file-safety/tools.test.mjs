@@ -103,15 +103,23 @@ test("R27: `securityToolCatalogue` (administrators) answers {offered, refused, h
 
 test("R28: `securityToolAdd`, an active administrator's act, refuses (writing nothing) NOT_AN_ADMIN (a machine credential too), PROVIDER_REFUSED or PROVIDER_HELD with the reason, PROVIDER_UNKNOWN, a generic template's descriptor refusal, CONFIG_MISSING and CONFIG_UNKNOWN naming the field (host and region excepted, the spec's own), HANDLING_NOT_SHOWN, RETENTION_NOT_CONFIRMED, CREDENTIALS_MISSING, USE_NOT_ALLOWED and LIMIT_INVALID; success holds the credentials through credentials (service security:<tool_id>), writes the tool added (off) with its handling and added_by, and answers {ok, tool_id, state}", async () => {
   const w = world();
+  /** @type {AddAsked} */
   const ok = { providerId: "scanii", config: { region: "eu1" }, credentials: { api_key: "k", api_secret: "s" }, handlingDigest: digestOf("scanii"), by: "boss" };
+  /** @param {AddAsked} over */
   const add = (over) => w.fs.securityToolAdd({ ...ok, ...over });
   const snap = () => JSON.stringify([w.tables(), keyed(w)]);
   const before = snap();
+  /** The refusal an ask answers, and the extra members it names; it writes nothing.
+   *  @param {AddAsked} over @param {CheckCode | "NOT_AN_ADMIN"} code
+   *  @param {{provider_reason?: string, field?: string, handling_digest?: string}} [extra] */
   const expect = async (over, code, extra = {}) => {
     const r = await add(over);
-    assert.equal(r.code, code, JSON.stringify(over));
-    if (FILE_SAFETY_CHECKS[code]) assert.deepEqual({ check: r.check, translation: r.translation }, row(code));
-    for (const [k, v] of Object.entries(extra)) assert.equal(r[k], v, `${code}.${k}`);
+    assert.equal(member(r, "code"), code, JSON.stringify(over));
+    if (code !== "NOT_AN_ADMIN" && FILE_SAFETY_CHECKS[code]) assert.deepEqual({ check: member(r, "check"), translation: member(r, "translation") }, row(code));
+    /* the extra members, each by its written-out name (an ask names at most one) */
+    if ("provider_reason" in extra) assert.equal(member(r, "provider_reason"), extra.provider_reason, `${code}.provider_reason`);
+    if ("field" in extra) assert.equal(member(r, "field"), extra.field, `${code}.field`);
+    if ("handling_digest" in extra) assert.equal(member(r, "handling_digest"), extra.handling_digest, `${code}.handling_digest`);
     assert.equal(snap(), before, `${code} wrote nothing`);
   };
   await expect({ by: "m1" }, "NOT_AN_ADMIN");
@@ -124,13 +132,16 @@ test("R28: `securityToolAdd`, an active administrator's act, refuses (writing no
   await expect({ providerId: "icap", template: { host: "icap.example.org:1344" }, config: { engine_family: ["sophos"], handling: { sample_sharing: "public" } } }, "PROVIDER_SHARES_SAMPLES");
   await expect({ providerId: "icap", template: { host: "icap.example.org:1344" }, config: { engine_family: ["sophos"], handling: { sample_sharing: "not stated" } } }, "HANDLING_NOT_STATED");
   /* the settings, by the entry's config list: a required one absent or empty, or one the list does not name */
+  /** @type {AddAsked} */
   const cf = { providerId: "cloudflare-intel", credentials: { api_token: "t" }, handlingDigest: digestOf("cloudflare-intel") };
   for (const v of [undefined, null, "", "  ", [], {}]) await expect({ ...cf, config: v === undefined ? {} : { account_id: v } }, "CONFIG_MISSING", { field: "account_id" });
   await expect({ ...cf, config: null }, "CONFIG_MISSING", { field: "account_id" });
   await expect({ ...cf, config: { account_id: "a", zone: "z" } }, "CONFIG_UNKNOWN", { field: "zone" });
   await expect({ config: { region: "eu1", api_key: "in the wrong place" } }, "CONFIG_UNKNOWN", { field: "api_key" });
+  /** @type {AddAsked} */
   const ds = { providerId: "defender-storage", credentials: { client_id: "a", client_secret: "b" }, handlingDigest: digestOf("defender-storage") };
   await expect({ ...ds, config: { tenant_id: "t", storage_account: "s" } }, "CONFIG_MISSING", { field: "container" });
+  /** @type {AddAsked} */
   const tpl = { providerId: "syslog-tls", template: { host: "logs.example.org:6514" }, handlingDigest: null };
   await expect({ ...tpl, config: { engine_family: ["syslog"] } }, "CONFIG_MISSING", { field: "handling" });
   await expect({ ...tpl, config: { engine_family: ["syslog"], handling: { recipient: "the organization" }, port: 1 } }, "CONFIG_UNKNOWN", { field: "port" });
@@ -144,117 +155,137 @@ test("R28: `securityToolAdd`, an active administrator's act, refuses (writing no
   for (const monthlyLimit of [0, 100_001, 1.5, "5", -1]) await expect({ monthlyLimit }, "LIMIT_INVALID");
   /* success */
   const r = await add({ monthlyLimit: 100_000 });
-  assert.deepEqual(r, { ok: true, tool_id: r.tool_id, state: "added" });
-  assert.match(r.tool_id, /^scanii-\d+$/);
-  const k = keyed(w).find((s) => s.service === `security:${r.tool_id}`);
+  const rid = member(r, "tool_id");
+  assert.deepEqual(r, { ok: true, tool_id: rid, state: "added" });
+  assert.ok(typeof rid === "string", "a tool id is text");
+  assert.match(rid, /^scanii-\d+$/);
+  const k = keyed(w).find((s) => s.service === `security:${rid}`);
+  assert.ok(k);
   assert.deepEqual([k.held, k.on], [true, true]);
-  assert.deepEqual((await w.credentials.keyedServiceFor({ service: `security:${r.tool_id}` })).key, { api_key: "k", api_secret: "s" });
-  const t = w.fs.securityTools({ viewer: "member:boss" }).tools[0];
-  assert.deepEqual([t.state, t.added_by, t.monthly_limit, t.handling_digest, t.handling], ["added", "boss", 100_000, digestOf("scanii"), PROVIDERS.find((d) => d.provider_id === "scanii").handling]);
+  assert.deepEqual((await w.credentials.keyedServiceFor({ service: `security:${rid}` })).key, { api_key: "k", api_secret: "s" });
+  const t = toolsOf(w)[0];
+  assert.ok(t);
+  assert.deepEqual([t.state, t.added_by, t.monthly_limit, t.handling_digest, t.handling], ["added", "boss", 100_000, digestOf("scanii"), provider("scanii").handling]);
   /* the vendor that keeps samples, confirmed; the default allowance */
   const s = await add({ providerId: "sophos-intelix", credentials: { client_id: "a", client_secret: "b" }, handlingDigest: digestOf("sophos-intelix"), confirmRetention: true, monthlyLimit: undefined });
-  assert.equal(s.ok, true);
-  assert.equal(w.fs.securityTools({ viewer: "member:boss" }).tools.find((x) => x.tool_id === s.tool_id).monthly_limit, DEEPER_CHECKS_PER_MONTH);
+  assert.equal(member(s, "ok"), true);
+  assert.equal(toolsOf(w).find((x) => x.tool_id === member(s, "tool_id"))?.monthly_limit, DEEPER_CHECKS_PER_MONTH);
   /* a generic template, completed by the administrator's statement (its digest that of the statement) */
   const g = await w.tool("icap", { template: { host: "icap.example.org:1344" }, config: { engine_family: ["sophos"], handling: { recipient: "the organization" } }, use: "routine" });
   assert.ok(g);
   /* host and region are the spec's own fields, never config's: accepted beside the named settings, and held apart */
   const h = await add({ providerId: "cloudflare-intel", credentials: { api_token: "t" }, handlingDigest: digestOf("cloudflare-intel"), config: { account_id: "acc", region: "eu", host: "h.example.org" } });
-  assert.equal(h.ok, true, JSON.stringify(h));
-  const row1 = w.row("SELECT config, region, host FROM fs_tools WHERE tool_id = ?", h.tool_id);
-  assert.deepEqual([JSON.parse(row1.config), row1.region, row1.host], [{ account_id: "acc" }, "eu", "h.example.org"]);
-  assert.equal((await add({ config: { region: "eu1" } })).ok, true, "a tool that reads no setting takes its region");
+  assert.equal(member(h, "ok"), true, JSON.stringify(h));
+  const row1 = w.row("SELECT config, region, host FROM fs_tools WHERE tool_id = ?", member(h, "tool_id"));
+  assert.ok(row1);
+  /* JSON.parse reads its argument as text: String() states that, and changes nothing */
+  assert.deepEqual([JSON.parse(String(row1.config)), row1.region, row1.host], [{ account_id: "acc" }, "eu", "h.example.org"]);
+  assert.equal(member(await add({ config: { region: "eu1" } }), "ok"), true, "a tool that reads no setting takes its region");
 });
 
 test("R28 (T38): a generic template (icap) added with its host and its handling stated in config: host and region where the entry's config list names them are the spec's own fields and count as given, a required one absent answers CONFIG_MISSING naming it; HANDLING_NOT_SHOWN compares handlingDigest with the template entry's catalogue handling_digest, and the tool's own handling_digest is computed by this module from the handling so stated", async () => {
   const w = world();
-  const cat = w.fs.securityToolCatalogue({ viewer: "member:boss" });
-  const entry = cat.offered.find((d) => d.provider_id === "icap");
+  const cat = catalogueOf(w);
+  const entry = entryOf(cat, "icap");
   assert.deepEqual(entry.config.filter((f) => f.required).map((f) => f.name), ["host", "engine_family", "handling"]);
   const stated = { recipient: "the organization", region: "our own rack", file_retention: "none kept", result_retention: "30 days" };
   const config = { engine_family: ["sophos"], handling: stated };
+  /** @type {AddAsked} */
   const ok = { providerId: "icap", template: { host: "icap.example.org:1344" }, config, handlingDigest: entry.handling_digest, use: "routine", by: "boss" };
   const snap = () => JSON.stringify(w.tables());
   const before = snap();
   /* the digest of the stated handling is the tool's, not what the administrator was shown */
-  const resolvedDigest = sha256HexSync(canonicalJson({ ...PROVIDERS.find((d) => d.provider_id === "icap").handling, ...stated }));
+  const resolvedDigest = sha256HexSync(canonicalJson({ ...provider("icap").handling, ...stated }));
   assert.notEqual(resolvedDigest, entry.handling_digest);
   const wrong = await w.fs.securityToolAdd({ ...ok, handlingDigest: resolvedDigest });
-  assert.deepEqual([wrong.code, wrong.handling_digest], ["HANDLING_NOT_SHOWN", entry.handling_digest]);
+  assert.deepEqual([member(wrong, "code"), member(wrong, "handling_digest")], ["HANDLING_NOT_SHOWN", entry.handling_digest]);
   assert.equal(snap(), before, "HANDLING_NOT_SHOWN wrote nothing");
   /* the template's host given in template.host, or in config: never CONFIG_MISSING */
-  for (const over of [{}, { template: null, config: { ...config, host: "icap.example.org:1344" } }, { template: {}, config: { ...config, host: "icap.example.org" } }]) {
+  /** @type {AddAsked[]} */
+  const overs = [{}, { template: null, config: { ...config, host: "icap.example.org:1344" } }, { template: {}, config: { ...config, host: "icap.example.org" } }];
+  for (const over of overs) {
     const r = await w.fs.securityToolAdd({ ...ok, ...over });
-    assert.equal(r.ok, true, JSON.stringify([over, r]));
-    const t = w.fs.securityTools({ viewer: "member:boss" }).tools.find((x) => x.tool_id === r.tool_id);
+    assert.equal(member(r, "ok"), true, JSON.stringify([over, r]));
+    const t = toolsOf(w).find((x) => x.tool_id === member(r, "tool_id"));
+    assert.ok(t);
     assert.deepEqual([t.state, t.use, t.handling_digest], ["added", "routine", resolvedDigest]);
-    assert.deepEqual(t.handling, { ...PROVIDERS.find((d) => d.provider_id === "icap").handling, ...stated });
-    const row = w.row("SELECT config, host FROM fs_tools WHERE tool_id = ?", r.tool_id);
-    assert.deepEqual(JSON.parse(row.config), config, "host is held apart from config");
+    assert.deepEqual(t.handling, { ...provider("icap").handling, ...stated });
+    const row = w.row("SELECT config, host FROM fs_tools WHERE tool_id = ?", member(r, "tool_id"));
+    assert.ok(row);
+    assert.deepEqual(JSON.parse(String(row.config)), config, "host is held apart from config");
+    assert.ok(typeof row.host === "string", "the host is text");
     assert.match(row.host, /^icap\.example\.org/);
   }
   /* the tool works under its host: the spec carries it */
   const id = await w.tool("icap", { template: { host: "icap.example.org:1344" }, config });
-  const spec = w.calls("/provider/test").at(-1).body.tool;
+  const spec = bodyOf(w.calls("/provider/test").at(-1)).tool;
+  assert.ok(spec);
   assert.deepEqual([spec.tool_id, spec.host, spec.config], [id, "icap.example.org:1344", config]);
 });
 
 test("R28 (T38): an entry that needs an address (splunk-hec) added with its host, and a region-keyed one (scanii) with its region, each read as the spec's own field and counted as given; absent, CONFIG_MISSING names host or region; an entry whose host is not required (opswat-deep-cdr) is added without one", async () => {
   const w = world();
-  const cat = w.fs.securityToolCatalogue({ viewer: "member:boss" });
-  const digest = (id) => cat.offered.find((d) => d.provider_id === id).handling_digest;
-  const required = (id) => cat.offered.find((d) => d.provider_id === id).config.filter((f) => f.required).map((f) => f.name);
+  const cat = catalogueOf(w);
+  /** @param {string} id */
+  const digest = (id) => entryOf(cat, id).handling_digest;
+  /** @param {string} id */
+  const required = (id) => entryOf(cat, id).config.filter((f) => f.required).map((f) => f.name);
   assert.deepEqual(required("splunk-hec"), ["host"]);
   assert.deepEqual(required("scanii"), ["region"]);
   assert.deepEqual(required("opswat-deep-cdr"), ["region"]);
+  /** @type {AddAsked} */
   const splunk = { providerId: "splunk-hec", credentials: { hec_token: "t" }, handlingDigest: digest("splunk-hec"), by: "boss" };
   const before = JSON.stringify(w.tables());
   for (const config of [{}, { host: "" }, { host: "  " }, null]) {
     const r = await w.fs.securityToolAdd({ ...splunk, config });
-    assert.deepEqual([r.code, r.field], ["CONFIG_MISSING", "host"], JSON.stringify(config));
+    assert.deepEqual([member(r, "code"), member(r, "field")], ["CONFIG_MISSING", "host"], JSON.stringify(config));
   }
+  /** @type {AddAsked} */
   const scanii = { providerId: "scanii", credentials: { api_key: "k", api_secret: "s" }, handlingDigest: digest("scanii"), by: "boss" };
   const nr = await w.fs.securityToolAdd({ ...scanii, config: {} });
-  assert.deepEqual([nr.code, nr.field], ["CONFIG_MISSING", "region"]);
+  assert.deepEqual([member(nr, "code"), member(nr, "field")], ["CONFIG_MISSING", "region"]);
   assert.equal(JSON.stringify(w.tables()), before, "each refusal wrote nothing");
   const s = await w.fs.securityToolAdd({ ...splunk, config: { host: "splunk.example.org:8088" } });
-  assert.deepEqual(s, { ok: true, tool_id: s.tool_id, state: "added" });
-  const sr = w.row("SELECT config, host, region FROM fs_tools WHERE tool_id = ?", s.tool_id);
-  assert.deepEqual([JSON.parse(sr.config), sr.host, sr.region], [{}, "splunk.example.org:8088", null]);
+  assert.deepEqual(s, { ok: true, tool_id: member(s, "tool_id"), state: "added" });
+  const sr = w.row("SELECT config, host, region FROM fs_tools WHERE tool_id = ?", member(s, "tool_id"));
+  assert.ok(sr);
+  assert.deepEqual([JSON.parse(String(sr.config)), sr.host, sr.region], [{}, "splunk.example.org:8088", null]);
   const c = await w.fs.securityToolAdd({ ...scanii, config: { region: "eu1" } });
-  assert.equal(c.ok, true);
-  const cr = w.row("SELECT config, host, region FROM fs_tools WHERE tool_id = ?", c.tool_id);
-  assert.deepEqual([JSON.parse(cr.config), cr.host, cr.region], [{}, null, "eu1"]);
+  assert.equal(member(c, "ok"), true);
+  const cr = w.row("SELECT config, host, region FROM fs_tools WHERE tool_id = ?", member(c, "tool_id"));
+  assert.ok(cr);
+  assert.deepEqual([JSON.parse(String(cr.config)), cr.host, cr.region], [{}, null, "eu1"]);
   /* the spec carries them as its own fields */
-  await w.fs.securityToolTest({ toolId: s.tool_id, by: "boss" });
-  await w.fs.securityToolTest({ toolId: c.tool_id, by: "boss" });
-  const specs = w.calls("/provider/test").map((x) => x.body.tool);
-  assert.deepEqual([specs[0].host, specs[0].config], ["splunk.example.org:8088", {}]);
-  assert.deepEqual([specs[1].region, specs[1].config], ["eu1", {}]);
+  await w.fs.securityToolTest({ toolId: member(s, "tool_id"), by: "boss" });
+  await w.fs.securityToolTest({ toolId: member(c, "tool_id"), by: "boss" });
+  const specs = w.calls("/provider/test").map((x) => bodyOf(x).tool);
+  assert.deepEqual([specs[0]?.host, specs[0]?.config], ["splunk.example.org:8088", {}]);
+  assert.deepEqual([specs[1]?.region, specs[1]?.config], ["eu1", {}]);
   const o = await w.fs.securityToolAdd({ providerId: "opswat-deep-cdr", credentials: { api_key: "k" }, handlingDigest: digest("opswat-deep-cdr"), config: { region: "cloud" }, by: "boss" });
-  assert.equal(o.ok, true, JSON.stringify(o));
+  assert.equal(member(o, "ok"), true, JSON.stringify(o));
 });
 
 test("R29: `securityToolTest` runs file-scanner's /provider/test with the tool's spec; passed sets on and tested_at, otherwise test_failed with the detail and the tool stays off; a tool is used only while on", async () => {
   const w = world({ scan: { test: { "joe-sandbox": { passed: false, detail: EICAR_NOT_FOUND } } } });
+  /** @param {string} id @param {{readonly [name: string]: string}} creds */
   const add = async (id, creds) => w.fs.securityToolAdd({ providerId: id, credentials: creds, handlingDigest: digestOf(id), by: "boss",
                                                            config: id === "scanii" ? { region: "eu1" } : {} });
   const a = await add("scanii", { api_key: "k", api_secret: "s" });
   const b = await add("joe-sandbox", { api_key: "k" });
-  assert.equal((await w.fs.securityToolTest({ toolId: a.tool_id, by: "m1" })).code, "NOT_AN_ADMIN");
-  assert.equal((await w.fs.securityToolTest({ toolId: "nope", by: "boss" })).code, "NO_SUCH_TOOL");
+  assert.equal(member(await w.fs.securityToolTest({ toolId: member(a, "tool_id"), by: "m1" }), "code"), "NOT_AN_ADMIN");
+  assert.equal(member(await w.fs.securityToolTest({ toolId: "nope", by: "boss" }), "code"), "NO_SUCH_TOOL");
   /* added, not yet tested: never used */
   const s = await w.capture(pdf(true, "t"));
-  assert.equal(w.fs.requestDeeperCheck({ captureSha: s, viewer: "member:m1" }).code, "NO_OUTSIDE_TOOL");
-  const ta = await w.fs.securityToolTest({ toolId: a.tool_id, by: "boss" });
+  assert.equal(member(w.fs.requestDeeperCheck({ captureSha: s, viewer: "member:m1" }), "code"), "NO_OUTSIDE_TOOL");
+  const ta = await w.fs.securityToolTest({ toolId: member(a, "tool_id"), by: "boss" });
   assert.deepEqual([ta.ok, ta.state, ta.passed, ta.detail], [true, "on", true, EICAR_FOUND]);
-  assert.equal(w.calls("/provider/test")[0].body.tool.tool_id, a.tool_id);
-  assert.deepEqual(Object.keys(w.calls("/provider/test")[0].body), ["tool"]);
-  const tb = await w.fs.securityToolTest({ toolId: b.tool_id, by: "boss" });
+  assert.equal(bodyOf(w.calls("/provider/test")[0]).tool?.tool_id, member(a, "tool_id"));
+  assert.deepEqual(Object.keys(bodyOf(w.calls("/provider/test")[0])), ["tool"]);
+  const tb = await w.fs.securityToolTest({ toolId: member(b, "tool_id"), by: "boss" });
   assert.deepEqual([tb.state, tb.passed, tb.detail], ["test_failed", false, EICAR_NOT_FOUND]);
-  const tools = w.fs.securityTools({ viewer: "member:boss" }).tools;
-  assert.ok(tools.find((t) => t.tool_id === a.tool_id).tested_at);
-  assert.equal(tools.find((t) => t.tool_id === b.tool_id).state, "test_failed");
+  const tools = toolsOf(w);
+  assert.ok(tools.find((t) => t.tool_id === member(a, "tool_id"))?.tested_at);
+  assert.equal(tools.find((t) => t.tool_id === member(b, "tool_id"))?.state, "test_failed");
   /* only the tool that is on runs in a deeper check */
   w.fs.requestDeeperCheck({ captureSha: s, viewer: "member:m1" });
   await w.fs.deeperBatch({});
@@ -263,7 +294,7 @@ test("R29: `securityToolTest` runs file-scanner's /provider/test with the tool's
   /* no scanner bound: nothing can be tested */
   const n = world({ bound: false });
   const na = await n.fs.securityToolAdd({ providerId: "scanii", config: { region: "eu1" }, credentials: { api_key: "k", api_secret: "s" }, handlingDigest: digestOf("scanii"), by: "boss" });
-  assert.equal((await n.fs.securityToolTest({ toolId: na.tool_id, by: "boss" })).code, "SCANNER_ABSENT");
+  assert.equal(member(await n.fs.securityToolTest({ toolId: member(na, "tool_id"), by: "boss" }), "code"), "SCANNER_ABSENT");
 });
 
 test("R30: `securityToolRemove` sets the tool removed, removes its credentials (credentials' set with no key) and keeps its notes; a removed tool is never called again; unknown ids answer NO_SUCH_TOOL", async () => {
@@ -271,19 +302,19 @@ test("R30: `securityToolRemove` sets the tool removed, removes its credentials (
   const id = await w.tool("metadefender-core", { use: "routine", config: { host: "md.example.org" } });
   const s = await w.capture(pdf(false, "x"));
   await w.fs.scanBatch({});
-  const notes = w.fs.verdictNotes({ captureSha: s }).notes.filter((n) => n.tool === "metadefender-core");
+  const notes = notesOf(w, s).filter((n) => n.tool === "metadefender-core");
   assert.equal(notes.length, 1);
-  assert.equal((await w.fs.securityToolRemove({ toolId: id, by: "m1" })).code, "NOT_AN_ADMIN");
+  assert.equal(member(await w.fs.securityToolRemove({ toolId: id, by: "m1" }), "code"), "NOT_AN_ADMIN");
   assert.deepEqual(await w.fs.securityToolRemove({ toolId: id, by: "boss" }), { ok: true, tool_id: id, state: "removed" });
   assert.equal(keyed(w).some((k) => k.service === `security:${id}`), false, "its credentials are removed");
-  assert.deepEqual(w.fs.verdictNotes({ captureSha: s }).notes.filter((n) => n.tool === "metadefender-core"), notes, "its notes are kept");
+  assert.deepEqual(notesOf(w, s).filter((n) => n.tool === "metadefender-core"), notes, "its notes are kept");
   await w.capture(pdf(false, "y"));
   w.tick(8 * 86_400_000);
   await w.fs.scanBatch({});
   assert.equal(w.calls("/provider/scan").length, 1, "never called again");
-  assert.equal((await w.fs.securityToolTest({ toolId: id, by: "boss" })).code, "NO_SUCH_TOOL");
-  assert.equal((await w.fs.securityToolRemove({ toolId: id, by: "boss" })).code, "NO_SUCH_TOOL");
-  assert.equal((await w.fs.securityToolRemove({ toolId: "nope", by: "boss" })).code, "NO_SUCH_TOOL");
+  assert.equal(member(await w.fs.securityToolTest({ toolId: id, by: "boss" }), "code"), "NO_SUCH_TOOL");
+  assert.equal(member(await w.fs.securityToolRemove({ toolId: id, by: "boss" }), "code"), "NO_SUCH_TOOL");
+  assert.equal(member(await w.fs.securityToolRemove({ toolId: "nope", by: "boss" }), "code"), "NO_SUCH_TOOL");
 });
 
 test("R31: a tool answering PRIVATE_MODE_NOT_HONOURED is set off with off_reason; `securityToolEvents({after, limit, viewer})` (administrators) answers {ok, events: [{tool_id, event, at, reason}], cursor, truncated}, one per switch off, test, add and removal, in order, after `after`, at most `limit` (default 200, clamped to 1–1,000); `reason` the off_reason for a switch off, else null; `cursor` the last event answered when more follow, else null; no file is named in an event", async () => {
@@ -292,21 +323,29 @@ test("R31: a tool answering PRIVATE_MODE_NOT_HONOURED is set off with off_reason
   const other = await w.tool("scanii");
   const s = await w.capture(pdf(false, "pm"));
   await w.fs.scanBatch({});
-  const t = w.fs.securityTools({ viewer: "member:boss" }).tools.find((x) => x.tool_id === id);
+  const t = toolsOf(w).find((x) => x.tool_id === id);
+  assert.ok(t);
   assert.deepEqual([t.state, t.off_reason], ["off", "PRIVATE_MODE_NOT_HONOURED"]);
   await w.fs.securityToolRemove({ toolId: other, by: "boss" });
-  assert.equal(w.fs.securityToolEvents({ viewer: "member:m1" }).code, "NOT_AN_ADMIN");
+  assert.equal(member(w.fs.securityToolEvents({ viewer: "member:m1" }), "code"), "NOT_AN_ADMIN");
   const e = w.fs.securityToolEvents({ viewer: "member:boss" });
+  if (!e.ok) assert.fail(`no events: ${e.code}`);
   assert.deepEqual(e.events.map((x) => [x.tool_id, x.event]), [[id, "added"], [id, "test_passed"], [other, "added"], [other, "test_passed"], [id, "switched_off"], [other, "removed"]]);
   for (const x of e.events) assert.deepEqual(Object.keys(x).sort(), ["at", "event", "reason", "tool_id"]);
   assert.deepEqual(e.events.map((x) => x.reason), [null, null, null, null, "PRIVATE_MODE_NOT_HONOURED", null]);
   assert.deepEqual([e.ok, e.cursor, e.truncated], [true, null, false], "nothing follows: the cursor is null");
   assert.doesNotMatch(JSON.stringify(e), new RegExp(s.slice(0, 12)));
   const p = w.fs.securityToolEvents({ viewer: "member:boss", limit: 4 });
-  assert.deepEqual([p.events.length, p.truncated, p.cursor], [4, true, String(w.rows("SELECT seq FROM fs_tool_events ORDER BY seq")[3].seq)]);
+  if (!p.ok) assert.fail(`no events: ${p.code}`);
+  assert.deepEqual([p.events.length, p.truncated, p.cursor], [4, true, String(w.rows("SELECT seq FROM fs_tool_events ORDER BY seq")[3]?.seq)]);
   const p2 = w.fs.securityToolEvents({ viewer: "member:boss", after: p.cursor });
+  if (!p2.ok) assert.fail(`no events: ${p2.code}`);
   assert.deepEqual([p2.events.length, p2.cursor, p2.truncated], [2, null, false]);
-  for (const [limit, n] of [[0, 1], [-3, 1], [1, 1], ["x", 6], [null, 6], [5000, 6]]) assert.equal(w.fs.securityToolEvents({ viewer: "member:boss", limit }).events.length, n, String(limit));
+  for (const [limit, n] of [[0, 1], [-3, 1], [1, 1], ["x", 6], [null, 6], [5000, 6]]) {
+    const l = w.fs.securityToolEvents({ viewer: "member:boss", limit });
+    if (!l.ok) assert.fail(`no events: ${l.code}`);
+    assert.equal(l.events.length, n, String(limit));
+  }
   /* off, it is not used again until tested on */
   await w.capture(pdf(false, "pm2"));
   const before = w.calls("/provider/scan").length;
@@ -314,7 +353,10 @@ test("R31: a tool answering PRIVATE_MODE_NOT_HONOURED is set off with off_reason
   assert.equal(w.calls("/provider/scan").length, before);
   /* a test after a switch off: an event with no reason, and the tool's off_reason cleared */
   await w.fs.securityToolTest({ toolId: id, by: "boss" });
-  const last = w.fs.securityToolEvents({ viewer: "member:boss" }).events.at(-1);
+  const all = w.fs.securityToolEvents({ viewer: "member:boss" });
+  if (!all.ok) assert.fail(`no events: ${all.code}`);
+  const last = all.events.at(-1);
+  assert.ok(last);
   assert.deepEqual([last.tool_id, last.event, last.reason], [id, "test_passed", null]);
 });
 
