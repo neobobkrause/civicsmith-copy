@@ -10,7 +10,18 @@ import { fixture } from "./answers.mjs";
 const STRIDE = boundOf("image", "row_stride"), CHUNKS = boundOf("image", "chunks");
 const MB = 1048576;
 
+/** @typedef {import("../../../src/image-cover/index.mjs").Covered} Covered */
+/** @typedef {import("../../../src/image-cover/index.mjs").Stripped} Stripped */
+/** @typedef {import("../../../src/image-cover/index.mjs").Refused} Refused */
+/** @typedef {Covered | Stripped | Refused} Answer */
+
+/** A refusal's code; an answer has none. @param {Answer} r @returns {string | undefined} */
+const codeOf = (r) => (r.ok ? undefined : r.code);
+/** A refusal's detail; an answer has none. @param {Answer} r @returns {string | undefined} */
+const detailOf = (r) => (r.ok ? undefined : r.detail);
+
 /* the memory a call asked for and kept: the allocation R10 refuses must not be made */
+/** @param {() => Answer | Promise<Answer>} run @returns {Promise<{ r: Answer, peak: number }>} */
 async function lean(run) {
   const before = process.memoryUsage().arrayBuffers;
   let peak = 0;
@@ -20,11 +31,12 @@ async function lean(run) {
   peak = Math.max(peak, process.memoryUsage().arrayBuffers - before);
   return { r, peak };
 }
-const refused = (r, why) => {
+/** @param {Answer} r @param {string} why @returns {asserts r is Refused} */
+function refused(r, why) {
   assert.deepEqual(Object.keys(r).sort(), ["code", "detail", "ok"], why);
   assert.equal(r.ok, false, why);
   assert.equal(r.code, "IMAGE_TOO_LARGE", `${why}: ${r.code} ${r.detail}`);
-};
+}
 
 test("R10 a 70-byte PNG declaring 30,000,000 x 1 RGBA is refused IMAGE_TOO_LARGE, by cover and by strip, naming the declared row and the bound, without the buffers it asked for", async () => {
   const png = pngDeclaring(30_000_000, 1);
@@ -42,11 +54,13 @@ test("R10 a 70-byte PNG declaring 30,000,000 x 1 RGBA is refused IMAGE_TOO_LARGE
 });
 
 test("R10 a PNG row stride at the bound is judged as before, one byte over is IMAGE_TOO_LARGE (cover and strip), for each colour type", async () => {
-  for (const [ct, bpp] of [[0, 1], [2, 3], [3, 1], [4, 2], [6, 4]]) {
+  /** @type {readonly (readonly [number, number])[]} */
+  const TYPES = [[0, 1], [2, 3], [3, 1], [4, 2], [6, 4]];
+  for (const [ct, bpp] of TYPES) {
     const at = pngDeclaring(Math.floor(STRIDE / bpp), 1, ct), over = pngDeclaring(Math.floor(STRIDE / bpp) + 1, 1, ct);
     const c = await coverAreas(at, { areas: [] });
-    assert.notEqual(c.code, "IMAGE_TOO_LARGE", `colour type ${ct} at the bound: ${c.detail}`);
-    assert.notEqual(stripMetadata(at).code, "IMAGE_TOO_LARGE", `strip, colour type ${ct} at the bound`);
+    assert.notEqual(codeOf(c), "IMAGE_TOO_LARGE", `colour type ${ct} at the bound: ${detailOf(c)}`);
+    assert.notEqual(codeOf(stripMetadata(at)), "IMAGE_TOO_LARGE", `strip, colour type ${ct} at the bound`);
     refused(await coverAreas(over, { areas: [] }), `cover, colour type ${ct}`);
     refused(stripMetadata(over), `strip, colour type ${ct}`);
   }
@@ -66,9 +80,9 @@ test("R10 a PNG of 1,000,000 empty IDAT chunks is refused IMAGE_TOO_LARGE by cov
   assert.match(s.r.detail, new RegExp(String(CHUNKS)));
   const at = pngOfChunks(CHUNKS), over = pngOfChunks(CHUNKS + 1);
   const ok = stripMetadata(at);
-  assert.equal(ok.ok, true, ok.detail);
+  assert.equal(ok.ok, true, detailOf(ok));
   assert.equal(ok.changed, false);
-  assert.notEqual((await coverAreas(at, { areas: [] })).code, "IMAGE_TOO_LARGE");
+  assert.notEqual(codeOf(await coverAreas(at, { areas: [] })), "IMAGE_TOO_LARGE");
   refused(stripMetadata(over), "strip one over");
   refused(await coverAreas(over, { areas: [] }), "cover one over");
 });
@@ -83,7 +97,7 @@ test("R10 a JPEG of 2,000,000 two-byte markers is refused IMAGE_TOO_LARGE by cov
   assert.ok(s.peak < 32 * MB);
   assert.match(s.r.detail, new RegExp(String(CHUNKS)));
   /* the markers of the bound (and the closing EOI, one more) are walked; there is no scan, so the refusal is another */
-  assert.notEqual(stripMetadata(jpegOfMarkers(CHUNKS - 1)).code, "IMAGE_TOO_LARGE");
+  assert.notEqual(codeOf(stripMetadata(jpegOfMarkers(CHUNKS - 1))), "IMAGE_TOO_LARGE");
   refused(stripMetadata(jpegOfMarkers(CHUNKS)), "one over");
   /* a photo with its tables, EXIF and scan is far under the bound */
   assert.equal(stripMetadata(fixture("444-o3.jpg")).ok, true);
@@ -92,8 +106,8 @@ test("R10 a JPEG of 2,000,000 two-byte markers is refused IMAGE_TOO_LARGE by cov
 test("R10 a JP2 of more boxes than the bound, and a J2K codestream of more markers, are refused IMAGE_TOO_LARGE by strip", () => {
   refused(stripMetadata(jp2OfBoxes(CHUNKS + 1)), "JP2 boxes");
   refused(stripMetadata(j2kOfMarkers(CHUNKS + 1)), "J2K markers");
-  assert.notEqual(stripMetadata(jp2OfBoxes(CHUNKS - 1)).code, "IMAGE_TOO_LARGE", "JP2 within the bound");
-  assert.notEqual(stripMetadata(j2kOfMarkers(CHUNKS - 10)).code, "IMAGE_TOO_LARGE", "J2K within the bound");
+  assert.notEqual(codeOf(stripMetadata(jp2OfBoxes(CHUNKS - 1))), "IMAGE_TOO_LARGE", "JP2 within the bound");
+  assert.notEqual(codeOf(stripMetadata(j2kOfMarkers(CHUNKS - 10))), "IMAGE_TOO_LARGE", "J2K within the bound");
 });
 
 test("R10 the refusal is final: the same bytes answer the same refusal, and the code is declared with the others", async () => {
@@ -110,6 +124,7 @@ test("R11 no numeric literal in the module's code is a ceiling it keeps: each ce
   assert.equal(COVER_MAX_PIXELS, boundOf("image", "pixels"));
   const dir = new URL("../../../src/image-cover/", import.meta.url);
   const figures = [COVER_MAX_BYTES, COVER_MAX_PIXELS, STRIDE, CHUNKS];
+  /** @param {number} n @returns {string[]} */
   const spelled = (n) => [String(n), n.toLocaleString("en-US").replace(/,/g, "_"), n.toLocaleString("en-US")];
   const shapes = [/\b1024\s*\*\s*1024\b/, /\b1_?048_?576\b/, /\b0x100000\b/, /\b0x1?0000\b/, /\b2\s*\*\*\s*(16|20|23|25)\b/, /\b(8|32)\s*\*\s*1024\b/, /\b(8|32)\s*<<\s*20\b/];
   for (const name of readdirSync(dir)) {
