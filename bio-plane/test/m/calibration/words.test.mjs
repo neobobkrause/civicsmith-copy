@@ -36,6 +36,7 @@ test("R2: a better measurement's why names your group's Civicsmith as the one th
 test("R12 R4: with no listener, calibrationRecord's why says no module derives obligations in your group's Civicsmith (DEC-149; T35-23, calibration/index.mjs:269)", () => {
   const { c } = fresh();
   const r = c.calibrationRecord(probe(), WHO);
+  assert.ok(r.ok);
   assert.equal(r.why, word("calibration.why.records_probe_measured", { id: "CAL-1", probe_id: "P-1", engine: "pdfjs",
     version: "4.0", at: "2026-09-01T00:00:00Z", cap: "B", why: drifted(DRIFT.SAME).why,
     value: word("calibration.why.module_derives_obligations") }));
@@ -62,11 +63,13 @@ test("R6 R9: calibrations' why with no engine registered names your group's Civi
 test("R8: a registered subject's why says it is registered in your group's Civicsmith (DEC-149; T35-23, calibration/index.mjs:391)", async () => {
   const { c, clock } = fresh();
   const never = await c.calibrationSubjectRegister({ engine: "pdfjs", probe_id: "P-1" });
+  assert.ok(never.ok);
   assert.equal(never.why, word("calibration.why.registered_calibration_group", { engine: "pdfjs",
     last_probe_ms: subjectProbeState(null), cadence_sentence: CADENCE }));
   c.calibrationRecord(probe(), WHO);
   clock.t = T0 + DAY;
   const probed = await c.calibrationSubjectRegister({ engine: "pdfjs", probe_id: "P-2" });
+  assert.ok(probed.ok);
   assert.equal(probed.why, word("calibration.why.registered_calibration_group", { engine: "pdfjs",
     last_probe_ms: subjectProbeState(T0), cadence_sentence: CADENCE }));
   for (const r of [never, probed]) assert.doesNotMatch(r.why, RETIRED);
@@ -82,7 +85,9 @@ test("R9: the tick's why says your group's Civicsmith runs no derivation engine 
 });
 
 test("R2 R3 R4 R6 R7 R8 R9 R12 R14: no text this module answers calls the group's Civicsmith an instance, plane, copy or server (DEC-149; T35-23)", async () => {
+  /** @type {string[]} */
   const texts = [];
+  /** @type {(v: unknown) => void} */
   const walk = (v) => { if (typeof v === "string") texts.push(v); else if (v && typeof v === "object") Object.values(v).forEach(walk); };
   const { c, clock } = fresh();
   walk(CALIBRATION_CHECKS);
