@@ -12,6 +12,7 @@ import { crc32 as zcrc32 } from "node:zlib";
 import * as M from "../../../src/ooxml.mjs";
 import { makeZip } from "../../make-zip.mjs";
 import { makeVbaProject } from "./cfb.mjs";
+import { BUDGET } from "../../../scripts/fleet-bundle.mjs";
 
 const MODULE_URL = new URL("../../../src/ooxml.mjs", import.meta.url).href;
 /** @typedef {import("../../../src/ooxml.mjs").Flavour} Flavour */
@@ -35,9 +36,9 @@ const jsonHash = (v) => createHash("sha256").update(JSON.stringify(v)).digest("h
 /** @param {Uint8Array} b @returns {number} */
 const zlibCrc32 = (b) => zcrc32(b);
 
-/* bundler R31's warning budget for a whole global scope (`BUDGET.startWarnMs`;
- * the platform allows 1 s). One helper module has no business near it. */
-const START_WARN_MS = 500;
+/* bundler R31's warning budget for a whole global scope, taken from bundler
+ * itself (the platform allows 1 s). One helper module has no business near it. */
+const START_WARN_MS = BUDGET.startWarnMs;
 
 /* Counts, while `run` is awaited, every typed array and RegExp constructed
  * and every array map, filter, find, flatMap, forEach, reduce, from and
