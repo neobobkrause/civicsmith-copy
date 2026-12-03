@@ -5,7 +5,8 @@
   ],
   "tests": [],
   "public": [
-    "jurisdictions/profiles/oakland-alameda.mjs"
+    "jurisdictions/profiles/oakland-alameda.mjs",
+    "jurisdictions/profiles/test-port-ellery.mjs"
   ],
   "uses": []
 }
