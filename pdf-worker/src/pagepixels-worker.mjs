@@ -13,17 +13,21 @@
  */
 import { renderPageToPixels } from "./pagepixels.mjs";
 
+/** @import { PageRendered, Refusal } from "./pagepixels.mjs" */
+
 export default {
+  /** @param {Request} request @returns {Promise<Response>} */
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname !== "/render") return new Response("not found", { status: 404 });
     const page = Number(url.searchParams.get("page") ?? "0");
     const bytes = new Uint8Array(await request.arrayBuffer());
+    /** @type {PageRendered | Refusal} */
     let r;
     try {
       r = await renderPageToPixels(bytes, page);
     } catch (e) {
-      return Response.json({ ok: false, reason: "THREW", message: String(e && e.message || e) }, { status: 500 });
+      return Response.json({ ok: false, reason: "THREW", message: String(e && typeof e === "object" && "message" in e ? e.message || e : e) }, { status: 500 });
     }
     if (!r.ok) return Response.json(r);
     if (url.searchParams.get("raw") === "1") {

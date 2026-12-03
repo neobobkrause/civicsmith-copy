@@ -40,6 +40,9 @@ import { localize } from "../setup-words/index.mjs";
 
 export const MARKS_KIT_COMMIT = "0310c4953d";
 
+/** @typedef {"kit" | "default" | "dec300" | "read"} SourceKey */
+
+/** @type {Readonly<Record<SourceKey, string>>} */
 const SOURCES = {
   kit: `mock-kit.js WEIGHT at ${MARKS_KIT_COMMIT}`,
   default: `kit default at ${MARKS_KIT_COMMIT}: an op WEIGHT does not name is Reasoned`,
@@ -50,6 +53,7 @@ const SOURCES = {
 };
 
 /* [op, weight name, source key], in the op's name order */
+/** @type {ReadonlyArray<readonly [string, string, SourceKey]>} */
 const ROWS = [
   ["accountdrafts", "Reversible", "read"],
   ["accountreferenceremove", "Terminal", "kit"],
@@ -236,5 +240,7 @@ const ROWS = [
   ["writinghelp", "Reversible", "read"],
 ];
 
+/** @type {Readonly<Record<string, string>>} an op to its weight name */
 export const MARKS = Object.freeze(Object.fromEntries(ROWS.map(([op, weight]) => [op, weight])));
+/** @type {Readonly<Record<string, string>>} an op to the source of its weight */
 export const MARK_SOURCES = Object.freeze(Object.fromEntries(ROWS.map(([op, , source]) => [op, SOURCES[source]])));

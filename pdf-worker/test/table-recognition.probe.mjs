@@ -40,12 +40,15 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
+/** @import { RecognisedTable } from "./table-candidate.mjs" */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIX = join(HERE, "../../bio-plane/test/fixtures/cpdf20");
 const RUNS = Number((process.argv.find((a, i) => process.argv[i - 1] === "--runs")) ?? 5);
+/** @param {string} v */
 const sha = (v) => createHash("sha256").update(v).digest("hex");
 
+/** @type {Record<string, { what: string, cells: string[][] }[]>} */
 const GT_TABLES = {
   "legistar-73450.pdf#2": [{
     what: "Table 1: P.R.I.M.E. Alliance Grant Funding — UNRULED, 2 columns",
@@ -68,20 +71,26 @@ const GT_NONE = ["legistar-73450.pdf#0", "legistar-73450.pdf#1",
   "legistar-73550.pdf#0", "legistar-73550.pdf#2", "legistar-73618.pdf#0", "legistar-73618.pdf#1"];
 const PAGES = [...Object.keys(GT_TABLES), ...GT_NONE];
 
+/** @param {string} s */
 const n = (s) => s.replace(/\s+/g, " ").trim();
+/** @param {RecognisedTable[]} tables */
 const digest = (tables) => sha(JSON.stringify(tables));
 
 /* ── node arm ── */
-if (typeof Math.sumPrecise !== "function") Math.sumPrecise = (v) => { let s = 0; for (const x of v) s += x; return s; };
+if (!("sumPrecise" in Math && typeof Math.sumPrecise === "function")) Object.assign(Math, { sumPrecise: (/** @type {number[]} */ v) => { let s = 0; for (const x of v) s += x; return s; } });
 const { tablesOnPage } = await import("./table-recognition-worker.mjs");
 const { CANDIDATE } = await import("./table-candidate.mjs");
-const bytesOf = (key) => new Uint8Array(readFileSync(join(FIX, key.split("#")[0])));
+/** @param {string} key */
+const bytesOf = (key) => new Uint8Array(readFileSync(join(FIX, key.split("#")[0] ?? "")));
+/** @type {Record<string, { items: number, tables: RecognisedTable[] }>} */
 const nodeRes = {};
 for (const key of PAGES) nodeRes[key] = await tablesOnPage(bytesOf(key), Number(key.split("#")[1]));
 
 /* ── workerd arm ── */
+/** @type {{ Miniflare: typeof import("miniflare").Miniflare }} */
 const { Miniflare } = await import("miniflare").catch(() =>
   import(join(HERE, "../../bio-plane/node_modules/miniflare/dist/src/index.js")));
+/** @type {{ build: typeof import("esbuild").build }} */
 const { build } = await import("esbuild").catch(() =>
   import(join(HERE, "../../bio-plane/node_modules/esbuild/lib/main.js")));
 const WORK = mkdtempSync(join(tmpdir(), "cpdf18-tables-"));
@@ -91,19 +100,29 @@ await build({ entryPoints: [join(HERE, "table-recognition-worker.mjs")], bundle:
 const mf = new Miniflare({ modules: true, modulesRoot: "/", scriptPath: bundle,
   script: readFileSync(bundle, "utf8"), compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"] });
 
+/** @typedef {{ ok: boolean, message?: string, items: number, tables: RecognisedTable[] }} TablesReply the worker's own JSON */
+/** @typedef {{ digests: Set<string>, wall: number[], last: TablesReply | null }} Arm */
+/** @type {Record<string, Arm>} */
 const wd = {};
 for (const key of PAGES) {
-  wd[key] = { digests: new Set(), wall: [], last: null };
+  /** @type {Arm} */
+  const arm = { digests: new Set(), wall: [], last: null };
+  wd[key] = arm;
   for (let r = 0; r < RUNS; r++) {
     const t0 = performance.now();
     const res = await mf.dispatchFetch(`http://x/tables?page=${key.split("#")[1]}`, { method: "POST", body: bytesOf(key) });
-    const j = await res.json();
-    wd[key].wall.push(performance.now() - t0);
-    if (!j.ok) { wd[key].digests.add(`THREW:${j.message}`); continue; }
-    wd[key].digests.add(digest(j.tables));
-    wd[key].last = j;
+    const j = /** @type {TablesReply} the worker's own JSON */ (await res.json());
+    arm.wall.push(performance.now() - t0);
+    if (!j.ok) { arm.digests.add(`THREW:${j.message}`); continue; }
+    arm.digests.add(digest(j.tables));
+    arm.last = j;
   }
 }
+/** @template T
+ *  @param {T | undefined} v
+ *  @param {string} what
+ *  @returns {T} */
+const present = (v, what) => { if (v === undefined) throw new TypeError(`${what} is undefined`); return v; };
 await mf.dispose();
 rmSync(WORK, { recursive: true, force: true });
 
@@ -112,27 +131,30 @@ console.log(`CANDIDATE ${CANDIDATE.name} ${CANDIDATE.version} ${JSON.stringify(C
 console.log(`RUNS ${RUNS} workerd runs per page + 1 node run; ${PAGES.length} pages ` +
   `(${Object.keys(GT_TABLES).length} with a ground-truth table, ${GT_NONE.length} without)\n`);
 let R = true, A = true, F = true;
+/** @type {number[]} */
 const walls = [];
 for (const key of PAGES) {
-  const w = wd[key];
-  const nd = digest(nodeRes[key].tables);
+  const w = present(wd[key], key);
+  const nr = present(nodeRes[key], key);
+  const nd = digest(nr.tables);
   const reproducible = w.digests.size === 1 && w.digests.has(nd);
   if (!reproducible) R = false;
   walls.push(...w.wall);
-  const got = w.last ? w.last.tables : nodeRes[key].tables;
-  const med = [...w.wall].sort((a, b) => a - b)[Math.floor(w.wall.length / 2)];
-  console.log(`${key.padEnd(22)} items ${String(nodeRes[key].items).padStart(4)}  workerd digests ${w.digests.size}` +
+  const got = w.last ? w.last.tables : nr.tables;
+  const med = present([...w.wall].sort((a, b) => a - b)[Math.floor(w.wall.length / 2)], "the median");
+  console.log(`${key.padEnd(22)} items ${String(nr.items).padStart(4)}  workerd digests ${w.digests.size}` +
     `  = node ${w.digests.has(nd) ? "yes" : "NO"}  tables ${got.length}  wall median ${med.toFixed(0)} ms`);
   for (const t of got) console.log(`      found ${t.rows}x${t.cols} at [${t.rect.join(", ")}]  ${JSON.stringify(t.cells).slice(0, 220)}`);
   if (GT_NONE.includes(key) && got.length) { F = false; console.log(`      FALSE TABLE(S): ${got.length} on a page whose ground truth has none`); }
   for (const gt of GT_TABLES[key] || []) {
-    const rows = gt.cells.length, cols = gt.cells[0].length;
+    const rows = gt.cells.length, cols = present(gt.cells[0], "the header row").length;
     const all = gt.cells.flat().map(n);
+    /** @type {{ t: RecognisedTable, exact: number } | null} */
     let best = null;
     for (const t of got) {
       let exact = 0;
       for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++)
-        if (t.cells[r] && t.cells[r][c] != null && n(t.cells[r][c]) === n(gt.cells[r][c])) exact++;
+        { const row = t.cells[r], cell = row?.[c]; if (row && cell != null && n(cell) === n(present(gt.cells[r]?.[c], "a ground-truth cell"))) exact++; }
       if (!best || exact > best.exact) best = { t, exact };
     }
     const dims = best ? `${best.t.rows}x${best.t.cols}` : "none";
@@ -144,8 +166,8 @@ for (const key of PAGES) {
   }
 }
 walls.sort((a, b) => a - b);
-console.log(`\nCOST  harness wall per page per run: median ${walls[Math.floor(walls.length / 2)].toFixed(0)} ms, ` +
-  `max ${walls[walls.length - 1].toFixed(0)} ms over ${walls.length} calls — WALL in the miniflare harness, ` +
+console.log(`\nCOST  harness wall per page per run: median ${present(walls[Math.floor(walls.length / 2)], "the median").toFixed(0)} ms, ` +
+  `max ${present(walls[walls.length - 1], "the max").toFixed(0)} ms over ${walls.length} calls — WALL in the miniflare harness, ` +
   `whole document parsed per call, NOT a Worker CPU figure (a Worker cannot time itself, D-56)`);
 console.log(`\n(R) reproducible across ${RUNS} workerd runs and node: ${R ? "YES" : "NO"}`);
 console.log(`(A) every ground-truth table exact in shape and >=95% of cells: ${A ? "YES" : "NO"}`);

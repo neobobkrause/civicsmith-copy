@@ -17,45 +17,100 @@ import { generate } from "../../bio-plane/test/pdfgen.mjs";
 import worker, { tier2Work } from "../src/index.mjs";
 import { runner, hex } from "./make-pdf.mjs";
 import { BUNDLE } from "./subject.mjs";
+/** @import { PdfRecipe, PdfTruth } from "../../bio-plane/test/pdfgen.mjs" */
+/** @import { PdfWorkerEnv, CaptureObject } from "../src/index.mjs" */
 
+/**
+ * @typedef {Object} Reply the member's JSON answer, as these tests read it (R6-R10, R42)
+ * @property {boolean} ok
+ * @property {string} reason
+ * @property {1 | 2} tier
+ * @property {number} pages
+ * @property {number} from
+ * @property {number} count
+ * @property {string} failure
+ * @property {string[]} notes
+ * @property {{ document: string, pages: { page: number, text: string }[], undetermined: { reason: string, limit?: number }[] }} text
+ * @property {{ size: number, bound: number, key: string, detail: unknown }} refusal
+ */
+/** @param {string} body a response's body
+ *  @returns {Reply} */
+const replyOf = (body) => /** @type {Reply} the member's own answer */ (JSON.parse(body));
+
+/** @type {{ Miniflare: typeof import("miniflare").Miniflare }} */
 const { Miniflare } = await (async () => {
   try { return await import("miniflare"); } catch { /* fall through */ }
   const planePkg = fileURLToPath(new URL("../../bio-plane/package.json", import.meta.url));
   return await import(pathToFileURL(createRequire(planePkg).resolve("miniflare")).href);
 })();
-const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const { t, finish } = runner("range");
 
-const make = async (recipe) => { const g = generate({ kind: "pdf", seed: "rg", ...recipe }); return { bytes: await g.bytes(), truth: g.truth }; };
-const delta = (a, b) => Object.fromEntries(Object.keys(b).map((k) => [k, b[k] - a[k]]));
+/** @param {PdfRecipe} recipe kind "pdf", seed "rg"
+ *  @returns {Promise<{ bytes: Uint8Array, truth: PdfTruth }>} */
+const make = async (recipe) => { const g = generate(recipe); return { bytes: await g.bytes(), truth: g.truth }; };
+/** @template {Record<string, number>} T
+ *  @param {T} a
+ *  @param {T} b
+ *  @returns {Record<string, number>} */
+const delta = (a, b) => Object.fromEntries(Object.keys(b).map((k) => {
+  const after = b[k], before = a[k];
+  return [k, after === undefined || before === undefined ? NaN : after - before];
+}));
 
 /* A node env over a map of objects: `stated` gives the object a `size` (as R2's has), and every body read is counted. */
-function envOf(objects, { stated = true, ...extra } = {}) {
+/** @typedef {{ length: number, slice: () => never }} Unreadable a stored object whose body must not be read (R8) */
+/** @typedef {{ capture_sha?: unknown, store?: unknown, from?: unknown, count?: unknown }} Ask a body for `POST /structure` */
+/** @param {Record<string, Uint8Array | Unreadable>} objects
+ *  @param {{ stated?: boolean, MAX_PDF_BYTES?: string }} [opts]
+ *  @returns {{ env: PdfWorkerEnv, log: { gets: string[], reads: number } }} */
+function envOf(objects, { stated = true, MAX_PDF_BYTES } = {}) {
+  /** @type {{ gets: string[], reads: number }} */
   const log = { gets: [], reads: 0 };
   const CAPTURES = {
+    /** @param {string} key
+     *  @returns {Promise<CaptureObject | null>} */
     get: async (key) => {
       log.gets.push(key);
       const b = objects[key];
-      return b ? { ...(stated ? { size: b.length } : {}), arrayBuffer: async () => { log.reads++; return b.slice().buffer; } } : null;
+      if (!b) return null;
+      const arrayBuffer = async () => { log.reads++; return b.slice().buffer; };
+      return { size: stated ? b.length : undefined, arrayBuffer };
     },
   };
-  return { env: { CAPTURES, ...extra }, log };
+  return { env: { CAPTURES, MAX_PDF_BYTES, VERSION: undefined }, log };
 }
+/** @param {PdfWorkerEnv} env
+ *  @param {Ask} body
+ *  @returns {Promise<[number, Reply]>} */
 const call = async (env, body) => {
   const res = await worker.fetch(new Request("http://pdf-worker/structure", { method: "POST", body: JSON.stringify(body) }), env);
-  return [res.status, await res.json()];
+  return [res.status, replyOf(await res.text())];
 };
+/** @template R
+ *  @param {() => Promise<R>} fn
+ *  @returns {Promise<{ out: R, pdf: Record<string, number>, tier2: Record<string, number> }>} */
 const counted = async (fn) => {
   const p0 = pdfWork(), w0 = tier2Work();
   const out = await fn();
   return { out, pdf: delta(p0, pdfWork()), tier2: delta(w0, tier2Work()) };
 };
 
-const TEN = await make({ size: { pages: 10, lines: 4 } });
+const TEN = await make({ kind: "pdf", seed: "rg", size: { pages: 10, lines: 4 } });
 const TEN_SHA = hex(TEN.bytes);
-const line = (truth, p, l) => truth.page(p).lines[l - 1];
+/** @param {PdfTruth} truth
+ *  @param {number} p
+ *  @param {number} l
+ *  @returns {string} */
+const line = (truth, p, l) => {
+  const words = truth.page(p)?.lines[l - 1];
+  if (words === undefined) throw new Error(`pdfgen's truth has no line ${l} on page ${p}`);
+  return words;
+};
+/** @param {number} p */
 const mark = (p) => `rg-p${p}-l1`;
 const objects = { [`bio/captures/${TEN_SHA}`]: TEN.bytes };
+/** @param {Ask} [extra]
+ *  @returns {Ask} */
 const ask = (extra = {}) => ({ capture_sha: TEN_SHA, store: "bio", ...extra });
 
 console.log("\n--- R42: the range asked ---");
@@ -89,11 +144,13 @@ console.log("\n--- R42: the range asked ---");
   const zero = await counted(() => call(env, ask({ from: 2, count: 0 })));
   t("R42 count 0 is a valid range of no pages", [zero.out[0], zero.out[1].count, zero.tier2.pagesDecoded], [200, 0, 0]);
 
-  for (const [label, extra] of [
+  /** @type {[string, Ask][]} */
+  const bad = [
     ["from -1", { from: -1 }], ["from 1.5", { from: 1.5 }], ["from a string", { from: "2" }], ["from null", { from: null }],
     ["count -1", { count: -1 }], ["count 2.5", { count: 2.5 }], ["count a string", { count: "3" }], ["count null", { count: null }],
     ["count true", { count: true }], ["count an array", { count: [1] }],
-  ]) {
+  ];
+  for (const [label, extra] of bad) {
     const e = envOf(objects);
     const [bst, bout] = await call(e.env, ask(extra));
     t(`R42 ${label}: 400 BAD_RANGE, before the capture is read`, [bst, bout.ok, bout.reason, e.log.gets], [400, false, "BAD_RANGE", []]);
@@ -117,11 +174,11 @@ console.log("\n--- R42 under workerd: the same range through the built member --
   });
   await (await mf.getR2Bucket("CAPTURES")).put(`bio/captures/${TEN_SHA}`, TEN.bytes);
   const res = await mf.dispatchFetch("http://pdf-worker/structure", { method: "POST", body: JSON.stringify(ask({ from: 3, count: 3 })) });
-  const out = await res.json();
+  const out = replyOf(await res.text());
   t("R42 workerd: 3 pages [3, 4, 5] of 10 at tier 2, with their words",
     [res.status, out.tier, out.pages, out.text.pages.map((p) => p.page), out.text.document.includes(line(TEN.truth, 5, 2))], [200, 2, 10, [3, 4, 5], true]);
-  const bad = await mf.dispatchFetch("http://pdf-worker/structure", { method: "POST", body: JSON.stringify(ask({ from: -1 })) });
-  t("R42 workerd: BAD_RANGE", [bad.status, (await bad.json()).reason], [400, "BAD_RANGE"]);
+  const badRes = await mf.dispatchFetch("http://pdf-worker/structure", { method: "POST", body: JSON.stringify(ask({ from: -1 })) });
+  t("R42 workerd: BAD_RANGE", [badRes.status, replyOf(await badRes.text()).reason], [400, "BAD_RANGE"]);
   await mf.dispose();
 }
 
@@ -145,7 +202,7 @@ console.log("\n--- R6 and R8: the envelope is judged before any parse ---");
   const NOT_PDF = new TextEncoder().encode("this is not a pdf at all, and it is over the envelope");
   const np = envOf({ [`bio/captures/${hex(NOT_PDF)}`]: NOT_PDF }, { MAX_PDF_BYTES: "10" });
   const [nst, nout] = await call(np.env, { capture_sha: hex(NOT_PDF), store: "bio" });
-  t("R6 (a file over the envelope is answered by R8 without being opened, even if it is not a PDF)", [nst, nout.tier, nout.text.undetermined[0].reason], [200, 1, "over_envelope"]);
+  t("R6 (a file over the envelope is answered by R8 without being opened, even if it is not a PDF)", [nst, nout.tier, nout.text.undetermined[0]?.reason], [200, 1, "over_envelope"]);
 
   const at = envOf(objects, { MAX_PDF_BYTES: String(TEN.bytes.length) });
   t("R8 exactly the envelope is within it", (await call(at.env, ask()))[1].tier, 2);
@@ -161,13 +218,13 @@ console.log("\n--- R8 and R44: the default envelope is the table's ---");
   const r = await counted(() => call(env, { capture_sha: sha, store: "bio" }));
   const [st, out] = r.out;
   t("R8 one byte over boundOf('pdf', 'worker_bytes'): declined with the size and that figure",
-    [st, out.tier, out.refusal.size, out.refusal.bound, out.refusal.key, out.text.undetermined[0].limit], [200, 1, bound + 1, bound, "limit.pdf.worker_bytes", bound]);
+    [st, out.tier, out.refusal.size, out.refusal.bound, out.refusal.key, out.text.undetermined[0]?.limit], [200, 1, bound + 1, bound, "limit.pdf.worker_bytes", bound]);
   t("R8 (nothing was read or parsed)", [log.reads, r.pdf.scans, r.tier2.opens], [0, 0, 0]);
   t("R8 the figure is 64 MiB, the alpha column's", bound, 64 * 1024 * 1024);
 
   /* R44: no numeric literal of the module's own is a ceiling it keeps */
-  const code = readFileSync(here("../src/index.mjs"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
-  const literals = [...code.matchAll(/(?<![\w.$"'-])(\d[\d_]*(?:\.\d+)?(?:e\d+)?)(?![\w"'])/gi)].map((m) => Number(m[1].replace(/_/g, ""))).filter((n) => n >= 1000);
+  const code = readFileSync(fileURLToPath(new URL("../src/index.mjs", import.meta.url)), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+  const literals = [...code.matchAll(/(?<![\w.$"'-])(\d[\d_]*(?:\.\d+)?(?:e\d+)?)(?![\w"'])/gi)].map((m) => Number((m[1] ?? "").replace(/_/g, ""))).filter((n) => n >= 1000);
   t("R44 no numeric literal of 1,000 or more in src/index.mjs", literals, []);
   t("R44 the envelope constant is read from the table by its row", /DEFAULT_MAX_PDF_BYTES\s*=\s*boundOf\(\s*"pdf"\s*,\s*"worker_bytes"\s*\)/.test(code), true);
   t("R44 the member imports the table from runtime-limits' file", /from\s+"\.\.\/\.\.\/bio-plane\/src\/read-bounds\.mjs"/.test(code), true);
@@ -175,7 +232,7 @@ console.log("\n--- R8 and R44: the default envelope is the table's ---");
 
 console.log("\n--- R9: the range at tier 2, in fonts tier 1 cannot decode, and encrypted documents ---");
 {
-  const FONTS = await make({ size: { pages: 6, lines: 5 }, fonts: ["winansi", "macroman"] });
+  const FONTS = await make({ kind: "pdf", seed: "rg", size: { pages: 6, lines: 5 }, fonts: ["winansi", "macroman"] });
   const sha = hex(FONTS.bytes);
   const { env } = envOf({ [`bio/captures/${sha}`]: FONTS.bytes });
   const r = await counted(() => call(env, { capture_sha: sha, store: "bio", from: 2, count: 3 }));
@@ -183,17 +240,17 @@ console.log("\n--- R9: the range at tier 2, in fonts tier 1 cannot decode, and e
   t("R9 WinAnsi and MacRoman pages with no ToUnicode: the 3 pages of the range, tier 2", [st, out.tier, out.text.pages.map((p) => p.page)], [200, 2, [2, 3, 4]]);
   /* (pdf.js reads the ligature letters `ﬁ` and `ﬂ` as the two letters they stand for) */
   t("R9 every line of those pages is read, none of the others'",
-    [[3, 4, 5].every((p) => FONTS.truth.page(p).lines.every((l) => out.text.document.includes(l.normalize("NFKC")))), [1, 2, 6].some((p) => out.text.document.includes(`rg-p${p}-l`))], [true, false]);
+    [[3, 4, 5].every((p) => FONTS.truth.page(p)?.lines.every((l) => out.text.document.includes(l.normalize("NFKC")))), [1, 2, 6].some((p) => out.text.document.includes(`rg-p${p}-l`))], [true, false]);
   t("R9 only those 3 pages were decoded", r.tier2.pagesDecoded, 3);
 
   for (const method of ["rc4", "aes"]) {
-    const OPEN = await make({ size: { pages: 3, lines: 4 }, encryption: { method, user: "" } });
+    const OPEN = await make({ kind: "pdf", seed: "rg", size: { pages: 3, lines: 4 }, encryption: { method, user: "" } });
     const s1 = hex(OPEN.bytes);
     const o = await call(envOf({ [`bio/captures/${s1}`]: OPEN.bytes }).env, { capture_sha: s1, store: "bio" });
     t(`R9 ${method}: a document whose password is empty is decrypted and its pages read`,
-      [o[0], o[1].tier, o[1].text.pages.length, [1, 2, 3].every((p) => OPEN.truth.page(p).lines.every((l) => o[1].text.document.includes(l)))], [200, 2, 3, true]);
+      [o[0], o[1].tier, o[1].text.pages.length, [1, 2, 3].every((p) => OPEN.truth.page(p)?.lines.every((l) => o[1].text.document.includes(l)))], [200, 2, 3, true]);
 
-    const LOCKED = await make({ size: { pages: 3, lines: 4 }, encryption: { method, user: "secret" } });
+    const LOCKED = await make({ kind: "pdf", seed: "rg", size: { pages: 3, lines: 4 }, encryption: { method, user: "secret" } });
     const s2 = hex(LOCKED.bytes);
     const l = await call(envOf({ [`bio/captures/${s2}`]: LOCKED.bytes }).env, { capture_sha: s2, store: "bio" });
     t(`R9 ${method}: a document that needs a user password is stated, tier 1, nothing invented`,

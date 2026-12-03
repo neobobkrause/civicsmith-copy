@@ -87,6 +87,149 @@ import { ccittDecode } from "./ccittdecode.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 import { boundOf } from "../../bio-plane/src/read-bounds.mjs";
 
+/** @import { PdfDoc, PdfValue, PdfMap, PdfStream, ImagePlacement } from "../../bio-plane/src/pdfstructure.mjs" */
+/** @import { JpegSource, DecodedJpeg } from "./dctdecode.mjs" */
+/** @import { JpxInfo, JpxImage } from "./jpxdecode.mjs" */
+/** @import { Jbig2Image } from "./jbig2decode.mjs" */
+
+/**
+ * A source of a document's bytes read by range, in place of the bytes (R47).
+ * @typedef {Object} PageSource
+ * @property {number} size the document's length in bytes
+ * @property {(offset: number, length: number) => Promise<Uint8Array>} readRange
+ * @bound size: whole number, zero or more
+ */
+
+/**
+ * A stated refusal: a key of `REFUSALS` (R39), that key's own text, and the
+ * evidence for it.
+ * @typedef {{ ok: false, reason: RefusalReason, why: string } & { readonly [key: string]: unknown }} Refusal
+ */
+
+/** @typedef {keyof typeof REFUSALS} RefusalReason */
+
+/**
+ * What a caller of `renderPageToPixels` may ask (R16, R21, R22, R48).
+ * @typedef {Object} RenderOptions
+ * @property {boolean} [allowTextPage] render a page that shows text (R16)
+ * @property {boolean} [decodeDct] decode a DCT image rather than pass it through (R22)
+ * @property {number} [turn] degrees clockwise, after the page's /Rotate (R48)
+ * @property {unknown} [rotate] ignored: the page's own /Rotate always wins (R21)
+ * @bound turn: 0, 90, 180 or 270; any other value is taken as 0
+ */
+
+/**
+ * What `decodeImage` is asked: the turn already folded into `rotate`.
+ * @typedef {Object} DecodeOptions
+ * @property {boolean} [decodeDct] decode a DCT image rather than pass it through (R22)
+ * @property {number} [turn] the caller's turn (R48); a DCT image is then decoded
+ * @property {number} [rotate] degrees clockwise the pixels are turned by; absent is 0
+ * @bound rotate: 0, 90, 180 or 270
+ */
+
+/**
+ * One painted image, as the decoder reads it (`imageOf`).
+ * @typedef {Object} ImageRead
+ * @property {string | null} name the XObject's resource name; null for an inline image
+ * @property {boolean} inline
+ * @property {PdfStream | null} obj the image's stream; null for an inline image
+ * @property {number | null} width the image dictionary's /Width, null when it is not a number
+ * @property {number | null} height the image dictionary's /Height, null when it is not a number
+ * @property {number | null} bpc
+ * @property {string | null} colorSpace a name, `«indirect»`, or null when absent
+ * @property {boolean} isMask
+ * @property {string[]} filters the filter chain's names, in application order
+ */
+
+/**
+ * A page's analysis (`analyzePage`): what is ON the page, each part told apart.
+ * @typedef {Object} PageAnalysis
+ * @property {number} page
+ * @property {number} contentBytes
+ * @property {boolean} contentReadable
+ * @property {boolean} hasTextOps
+ * @property {boolean | null} textShown null when pdf-reader could not tell
+ * @property {boolean} hasVectorOps
+ * @property {boolean} hasInlineImage
+ * @property {ImageSummary[]} images
+ * @property {ImageRead[]} _images
+ * @property {string | null} imagesWhy why the page's paint order could not be walked; null when it was
+ * @property {(string | null)[]} drawnImageNames
+ * @property {number} imageCount
+ * @property {{ w: number, h: number } | null} mediaBox in points
+ * @property {number | null} rotate 0, 90, 180 or 270; null when /Rotate is not a multiple of 90
+ */
+
+/**
+ * An `ImageRead` without its stream.
+ * @typedef {Object} ImageSummary
+ * @property {string | null} name
+ * @property {boolean} inline
+ * @property {number | null} width
+ * @property {number | null} height
+ * @property {number | null} bpc
+ * @property {string | null} colorSpace
+ * @property {boolean} isMask
+ * @property {string[]} filters
+ */
+
+/**
+ * A decoded or passed-through image (`decodeImage`).
+ * @typedef {Object} Decoded
+ * @property {true} ok
+ * @property {string} route
+ * @property {string} mediaType
+ * @property {Uint8Array} bytes
+ * @property {number} [width]
+ * @property {number} [height]
+ * @property {boolean} upright
+ * @property {string} [pixelsSha256] over the decoded samples; absent on the pass-through
+ * @property {CcittInfo} [ccitt]
+ * @property {DctInfo} [dct]
+ * @property {Jbig2Info} [jbig2]
+ * @property {JpxStated} [jpx]
+ */
+
+/**
+ * What the CCITT route read (R23).
+ * @typedef {Object} CcittInfo
+ * @property {number} K @property {number} columns @property {number} rows
+ * @property {boolean} blackIs1 @property {boolean} byteAlign @property {number} rowsDecoded
+ */
+/** What the decoded-DCT route read (R22): the JPEG's own description, its components and the stream's length.
+ *  @typedef {JpegSource & { comps: number, stream_bytes: number }} DctInfo */
+/**
+ * What the JBIG2 route decoded (R25).
+ * @typedef {Object} Jbig2Info
+ * @property {number} segments @property {number} global_segments @property {string[]} decoded
+ * @property {number} globals_bytes @property {number} stream_bytes
+ */
+/** What the JPX route decoded (R25): the codestream's description, its components and the stream's length.
+ *  @typedef {JpxInfo & { comps: number, stream_bytes: number }} JpxStated */
+
+/**
+ * A page rendered (R20).
+ * @typedef {Object} PageRendered
+ * @property {true} ok
+ * @property {number} page
+ * @property {string} route
+ * @property {string} mediaType
+ * @property {Uint8Array} bytes
+ * @property {number | null} width
+ * @property {number | null} height
+ * @property {boolean} upright
+ * @property {number} rotate_deg
+ * @property {number} turned_deg
+ * @property {{ filters: string[], colorSpace: string | null, bitsPerComponent: number | null, imageMask: boolean }} source
+ * @property {{ mediaBoxPt: { w: number, h: number } | null, rotate: number, dpi: { x: number, y: number } | null }} page_geometry
+ * @property {{ hasTextOps: boolean, hasVectorOps: boolean }} page_marks
+ * @property {CcittInfo} [ccitt]
+ * @property {DctInfo} [dct]
+ * @property {Jbig2Info} [jbig2]
+ * @property {JpxStated} [jpx]
+ * @property {string} [pixels_sha256]
+ */
+
 const LATIN1 = new TextDecoder("latin1");
 
 /* R46, R49: the ceilings this module keeps, read from READ_BOUNDS (runtime-limits). */
@@ -94,9 +237,12 @@ const PIXELS_MAX = boundOf("image", "pixels");
 const EDGE_MAX = boundOf("image", "edge");
 const TREE_DEPTH_MAX = boundOf("pdf", "tree_depth");
 
-/** A source `{size, readRange(offset, length)}` and not bytes (R47). */
+/** A source `{size, readRange(offset, length)}` and not bytes (R47).
+ *  @param {unknown} x
+ *  @returns {x is PageSource} */
 export const isSource = (x) => x != null && typeof x === "object" && !(x instanceof Uint8Array) && !(x instanceof ArrayBuffer)
-  && Number.isInteger(x.size) && x.size >= 0 && typeof x.readRange === "function";
+  && "size" in x && "readRange" in x
+  && typeof x.size === "number" && Number.isInteger(x.size) && x.size >= 0 && typeof x.readRange === "function";
 
 /** Every reason this module can refuse with. Exported so a caller can branch on
  *  the set rather than on a string it guessed, and so the suite can assert that
@@ -125,57 +271,85 @@ export const REFUSALS = {
  * total over JBIG2_REFUSES and JPX_REFUSES (and, for `picturepixels.mjs`, R42,
  * PNG_REFUSES) by construction: every key the codec declares is
  * UNSUPPORTED_FILTER unless named here (K116). */
+/** @param {object} declared a codec's refusal set, keyed by feature
+ *  @param {Readonly<Record<string, RefusalReason>>} named the features answered other than UNSUPPORTED_FILTER
+ *  @returns {Readonly<Record<string, RefusalReason>>} */
 export const featureReasons = (declared, named) =>
-  Object.freeze(Object.fromEntries(Object.keys(declared).map((k) => [k, named[k] ?? "UNSUPPORTED_FILTER"])));
+  Object.freeze(Object.fromEntries(Object.keys(declared).map((k) => {
+    /** @type {[string, RefusalReason]} */
+    const entry = [k, named[k] ?? "UNSUPPORTED_FILTER"];
+    return entry;
+  })));
 const JBIG2_FEATURE_REASONS = featureReasons(JBIG2_REFUSES, {});
 const JPX_FEATURE_REASONS = featureReasons(JPX_REFUSES, {});
 
+/** The `REFUSALS` reason for each code a codec refuses with other than UNSUPPORTED (R25).
+ *  @type {Readonly<Record<string, RefusalReason>>} */
+const JBIG2_CODE_REASONS = { TRUNCATED: "TRUNCATED_IMAGE_DATA", IMAGE_TOO_LARGE: "IMAGE_TOO_LARGE" };
+/** @type {Readonly<Record<string, RefusalReason>>} */
+const JPX_CODE_REASONS = { UNSUPPORTED_SAMPLES: "UNSUPPORTED_SAMPLES", TRUNCATED: "TRUNCATED_IMAGE_DATA", IMAGE_TOO_LARGE: "IMAGE_TOO_LARGE" };
+
+/** @param {RefusalReason} reason
+ *  @param {object} [detail] the evidence, its members copied into the refusal
+ *  @returns {Refusal} */
 const refuse = (reason, detail = {}) => {
   if (!(reason in REFUSALS)) throw new Error(`undeclared refusal: ${reason}`);
   return { ok: false, reason, why: REFUSALS[reason], ...detail };
 };
+
+/** What a caught error says: its message, or the value itself.
+ *  @param {unknown} e @returns {string} */
+const errText = (e) => String(e && typeof e === "object" && "message" in e ? e.message || e : e);
 
 /* ── the document ─────────────────────────────────────────────────────────── */
 
 /** Open a PDF with `pdf-reader`'s own `openPdf` — the one reader, never re-derived.
  *  Everything below uses its named services only (N9): `pageCount`, `pageDict`,
  *  `imagePlacementSource`, never a private field. */
+/** @param {Uint8Array | ArrayBuffer} bytes
+ *  @returns {Promise<PdfDoc | null>} null when the bytes carry no %PDF- header */
 export async function loadPdf(bytes) {
   return openPdf(bytes);
 }
 
+/** @param {PdfDoc} doc @param {PdfValue | undefined} v @returns {string | null} */
 const nameOf = (doc, v) => {
   v = doc.resolve(v);
-  return v && v.t === "name" ? v.v : null;
+  return v && typeof v === "object" && v.t === "name" ? v.v : null;
 };
+/** @param {PdfDoc} doc @param {PdfValue | undefined} v @returns {number | null} */
 const numOf = (doc, v) => {
   v = doc.resolve(v);
   return typeof v === "number" ? v : null;
 };
 
-/** Filter chain as a plain array of names, in application order. */
+/** Filter chain as a plain array of names, in application order.
+ *  @param {PdfDoc} doc @param {PdfMap} dict @returns {string[]} */
 function filterNames(doc, dict) {
   const f = doc.resolve(dict.Filter);
-  if (!f) return [];
+  if (!f || typeof f !== "object") return [];
   if (f.t === "name") return [f.v];
-  if (f.t === "arr") return f.items.map((x) => nameOf(doc, x)).filter(Boolean);
+  if (f.t === "arr") return f.items.flatMap((x) => { const n = nameOf(doc, x); return n ? [n] : []; });
   return [];
 }
 
 /** /DecodeParms for the LAST filter in the chain (the one that matters for an
  *  image: an image is `[FlateDecode, CCITTFaxDecode]` at most, never the other
- *  way round). */
+ *  way round).
+ *  @param {PdfDoc} doc @param {PdfMap} dict @param {number} idx @returns {PdfMap | null} */
 function decodeParms(doc, dict, idx) {
   let p = doc.resolve(dict.DecodeParms) ?? doc.resolve(dict.DP);
-  if (p && p.t === "arr") p = doc.resolve(p.items[idx] ?? p.items[p.items.length - 1]);
-  return p && p.t === "dict" ? p.map : null;
+  if (p && typeof p === "object" && p.t === "arr") p = doc.resolve(p.items[idx] ?? p.items[p.items.length - 1]);
+  return p && typeof p === "object" && p.t === "dict" ? p.map : null;
 }
 
 /** An inheritable page attribute (/MediaBox, /Rotate): the leaf's own value, else
  *  the nearest ancestor's, walking /Parent. `undefined` when no node carries it.
  *  D-671: /Rotate was read from the leaf only, so a page inheriting its rotation
- *  from /Pages rendered un-turned. */
+ *  from /Pages rendered un-turned.
+ *  @param {PdfDoc} doc @param {PdfMap} pageMap @param {string} key @returns {PdfValue | undefined} */
 function inheritedAttr(doc, pageMap, key) {
+  /** @type {PdfMap | null} */
   let p = pageMap;
   for (let d = 0; p && d <= TREE_DEPTH_MAX; d++) {
     if (p[key] !== undefined) return doc.resolve(p[key]);
@@ -185,25 +359,29 @@ function inheritedAttr(doc, pageMap, key) {
 }
 
 /** The page's /Rotate, normalised to 0/90/180/270. Absent is 0; a value that is
- *  not a multiple of 90 is `null` — unreadable, never guessed. */
+ *  not a multiple of 90 is `null` — unreadable, never guessed.
+ *  @param {PdfDoc} doc @param {PdfMap} pageMap @returns {number | null} */
 function pageRotate(doc, pageMap) {
   const r = inheritedAttr(doc, pageMap, "Rotate");
   if (r === undefined) return 0;
-  if (!Number.isInteger(r) || r % 90 !== 0) return null;
+  if (typeof r !== "number" || !Number.isInteger(r) || r % 90 !== 0) return null;
   return ((r % 360) + 360) % 360;
 }
 
-/** The page's content stream bytes, concatenated when /Contents is an array. */
+/** The page's content stream bytes, concatenated when /Contents is an array.
+ *  @param {PdfDoc} doc @param {PdfMap} pageMap @returns {Promise<string>} */
 async function pageContentText(doc, pageMap) {
   const c = doc.resolve(pageMap.Contents);
+  /** @type {string[]} */
   const parts = [];
+  /** @param {PdfValue | undefined} v */
   const one = async (v) => {
     const st = doc.resolve(v);
-    if (!st || st.t !== "stream") return;
+    if (!st || typeof st !== "object" || st.t !== "stream") return;
     const data = await doc.streamDecoded(st);
     if (data) parts.push(LATIN1.decode(data));
   };
-  if (c && c.t === "arr") { for (const it of c.items) await one(it); }
+  if (c && typeof c === "object" && c.t === "arr") { for (const it of c.items) await one(it); }
   else await one(pageMap.Contents);
   return parts.join("\n");
 }
@@ -213,6 +391,7 @@ async function pageContentText(doc, pageMap) {
  * inside `(...)` strings and inside BI/ID/EI inline-image binary, which is how a
  * page of pure scan reads as "carrying text" — the generous direction, and the
  * one this project treats as the worse one. */
+/** @param {string} s @returns {string} */
 function maskedContent(s) {
   let out = "";
   let i = 0;
@@ -276,10 +455,14 @@ const VECTOR_OPS = /(^|\s)(f\*?|F|B\*?|b\*?|S|s|sh)(\s|$)/;
 
 /** One painted image, as the decoder reads it: the placement's own width,
  *  height, filters and name, and its stream's sample layout. An inline image has
- *  no stream (`obj` null). */
+ *  no stream (`obj` null).
+ *  @param {PdfDoc} doc
+ *  @param {ImagePlacement} placement one of `pdfPageImages`' placements
+ *  @returns {ImageRead} */
 export function imageOf(doc, placement) {
   const src = imagePlacementSource(placement);
   const st = src ? src.stream : null;
+  /** @type {PdfMap} */
   const d = st ? st.dict : {};
   return {
     name: placement.name,
@@ -297,7 +480,10 @@ export function imageOf(doc, placement) {
 /** What is actually ON this page: images, text, vector marks. The three are
  *  reported separately and NONE of them is inferred from another — "no fonts"
  *  is not "no text" (a Type3 or a broken resource dict), and "has an image" is
- *  not "is a scan". */
+ *  not "is a scan".
+ *  @param {PdfDoc} doc
+ *  @param {number} pageIndex
+ *  @returns {Promise<PageAnalysis | null>} null when the page is outside the document or its object cannot be read */
 export async function analyzePage(doc, pageIndex) {
   if (!Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= doc.pageCount) return null;
   const pageMap = doc.pageDict(pageIndex);
@@ -312,16 +498,18 @@ export async function analyzePage(doc, pageIndex) {
   let content = "";
   try { content = await pageContentText(doc, pageMap); } catch { content = ""; }
   const masked = maskedContent(content);
+  /** @type {boolean | null} */
   let textShown = null;
   try { textShown = await pageShowsText(doc, pageMap); } catch { textShown = null; }
 
 
   const mediaBox = (() => {
     const m = inheritedAttr(doc, pageMap, "MediaBox");
-    if (!m || m.t !== "arr" || m.items.length < 4) return null;
+    if (!m || typeof m !== "object" || m.t !== "arr" || m.items.length < 4) return null;
     const v = m.items.map((x) => numOf(doc, x));
-    if (v.some((x) => x == null)) return null;
-    return { w: Math.abs(v[2] - v[0]), h: Math.abs(v[3] - v[1]) };
+    const [x0, y0, x1, y1] = v;
+    if (v.some((/** @type {number | null} */ x) => x == null) || x0 == null || y0 == null || x1 == null || y1 == null) return null;
+    return { w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) };
   })();
 
   return {
@@ -353,6 +541,11 @@ export async function analyzePage(doc, pageIndex) {
  * CPDF-10 records has to say it: `passthrough-dct` means the publisher's own
  * JPEG bytes were handed on untouched; `decoded-ccitt-g4` means this module's
  * decoder produced them and a calibration therefore applies to it too.
+ *
+ * @param {Uint8Array | ArrayBuffer | PageSource} bytes the document, or a source of it by range (R47)
+ * @param {number} pageIndex zero-based
+ * @param {RenderOptions} [opts]
+ * @returns {Promise<PageRendered | Refusal>}
  */
 export async function renderPageToPixels(bytes, pageIndex, opts = {}) {
   if (isSource(bytes)) {
@@ -398,11 +591,12 @@ export async function renderPageToPixels(bytes, pageIndex, opts = {}) {
   }
 
   const im = a._images[0];
-  if (!im.obj) {
-    return refuse("IMAGE_UNREADABLE", { page: pageIndex, filters: im.filters, note: localize("pdf-pixels.pagepixels.an_inline_image_reading_inline", "an inline image; reading inline images is not built") });
+  if (!im || !im.obj) {
+    return refuse("IMAGE_UNREADABLE", { page: pageIndex, filters: im ? im.filters : [], note: localize("pdf-pixels.pagepixels.an_inline_image_reading_inline", "an inline image; reading inline images is not built") });
   }
   /* R48: a turn the caller found necessary, applied after the page's own /Rotate. */
-  const turn = [90, 180, 270].includes(opts.turn) ? opts.turn : 0;
+  const asked = opts.turn;
+  const turn = asked === 90 || asked === 180 || asked === 270 ? asked : 0;
   const out = await decodeImage(doc, im, { ...opts, turn, rotate: (a.rotate + turn) % 360 });
   if (!out.ok) return { ...out, page: pageIndex };
 
@@ -453,11 +647,17 @@ export async function renderPageToPixels(bytes, pageIndex, opts = {}) {
   };
 }
 
-/* CPDF-18 exports this ONE function so `imagecrop.mjs` decodes a cited image
+/** CPDF-18 exports this ONE function so `imagecrop.mjs` decodes a cited image
  * through the same decoder rather than growing a second one (CPDF-12's `PdfDoc`
- * precedent, D-164's lesson). Its contract is unchanged. */
+ * precedent, D-164's lesson). Its contract is unchanged.
+ * @param {PdfDoc} doc
+ * @param {ImageRead} im an image with its stream (`obj` not null)
+ * @param {DecodeOptions} opts
+ * @returns {Promise<Decoded | Refusal>} */
 export async function decodeImage(doc, im, opts) {
-  const dict = im.obj.dict;
+  const st = im.obj;
+  if (!st) throw new TypeError("decodeImage: the image has no stream");
+  const dict = st.dict;
   const filters = im.filters;
   const last = filters[filters.length - 1] || null;
 
@@ -470,13 +670,13 @@ export async function decodeImage(doc, im, opts) {
    * when the caller asked for pixels it can read, decode them (D-320). */
   if (last === "DCTDecode" || last === "DCT") {
     if (filters.length > 1) return refuse("UNSUPPORTED_FILTER", { filters, note: "DCT behind another filter" });
-    const raw = doc.streamRawBytes(im.obj);
+    const raw = doc.streamRawBytes(st);
     if (!raw || raw.length < 4) return refuse("IMAGE_UNREADABLE", { filters });
     if (!(raw[0] === 0xff && raw[1] === 0xd8)) {
       return refuse("DECODE_FAILED", { filters, note: "DCT stream does not start with SOI" });
     }
     /* A turn cannot be made on the publisher's bytes: it needs the pixels (R48). */
-    if (opts.decodeDct || opts.turn) return decodeDct(doc, im, raw, opts.rotate || 0);
+    if (opts.decodeDct || opts.turn) return decodeDct(doc, im, dict, raw, opts.rotate || 0);
     /* R22, R45: the pass-through is examined, not trusted: the JPEG's own header
      * must agree with the image dictionary. */
     const frame = jpegFrame(raw);
@@ -501,15 +701,19 @@ export async function decodeImage(doc, im, opts) {
 
   /* CCITTFaxDecode: decode here. */
   if (last === "CCITTFaxDecode" || last === "CCF") {
-    let data = doc.streamRawBytes(im.obj);
+    let data = doc.streamRawBytes(st);
     if (filters.length > 1) {
       if (filters.slice(0, -1).every((f) => f === "FlateDecode" || f === "Fl")) {
-        const st = { ...im.obj, dict: { ...dict, Filter: { t: "name", v: "FlateDecode" } } };
-        data = await doc.streamDecoded(st);
+        /** @type {PdfMap} */
+        const flateDict = { ...dict, Filter: { t: "name", v: "FlateDecode" } };
+        /** @type {PdfStream} */
+        const flate = { ...st, dict: flateDict };
+        data = await doc.streamDecoded(flate);
       } else return refuse("UNSUPPORTED_FILTER", { filters });
     }
     if (!data) return refuse("IMAGE_UNREADABLE", { filters });
 
+    /** @type {PdfMap} */
     const p = decodeParms(doc, dict, filters.length - 1) || {};
     const K = numOf(doc, p.K) ?? 0;
     const columns = numOf(doc, p.Columns) ?? 1728;
@@ -523,11 +727,12 @@ export async function decodeImage(doc, im, opts) {
     const blackIs1 = doc.resolve(p.BlackIs1) === true;
     const byteAlign = doc.resolve(p.EncodedByteAlign) === true;
 
+    /** @type {{ packed: Uint8Array, rowsDecoded: number }} */
     let bits;
     try {
       bits = ccittDecode(data, { K, columns, rows, byteAlign });
     } catch (e) {
-      return refuse("DECODE_FAILED", { filters, note: String(e && e.message || e) });
+      return refuse("DECODE_FAILED", { filters, note: errText(e) });
     }
     if (bits.rowsDecoded < im.height) {
       return refuse("TRUNCATED_IMAGE_DATA", {
@@ -539,7 +744,7 @@ export async function decodeImage(doc, im, opts) {
      * CCITT "white" is white unless BlackIs1 flips it; /Decode [1 0] flips again.
      * Both flips are applied here explicitly rather than assumed away. */
     const dec = doc.resolve(dict.Decode);
-    const decodeInverts = dec && dec.t === "arr" && numOf(doc, dec.items[0]) === 1;
+    const decodeInverts = dec && typeof dec === "object" && dec.t === "arr" && numOf(doc, dec.items[0]) === 1;
     let invert = false;
     if (blackIs1) invert = !invert;
     if (decodeInverts) invert = !invert;
@@ -558,27 +763,34 @@ export async function decodeImage(doc, im, opts) {
   /* JBIG2Decode: decode here (D-622). Only FlateDecode may come before it, as
    * for CCITT; the /JBIG2Globals stream holds the segments pages share. */
   if (last === "JBIG2Decode") {
-    let data = doc.streamRawBytes(im.obj);
+    let data = doc.streamRawBytes(st);
     if (filters.length > 1) {
       if (!filters.slice(0, -1).every((f) => f === "FlateDecode" || f === "Fl")) return refuse("UNSUPPORTED_FILTER", { filter: last, filters });
-      data = await doc.streamDecoded({ ...im.obj, dict: { ...dict, Filter: { t: "name", v: "FlateDecode" }, DecodeParms: null } });
+      /** @type {PdfMap} */
+      const flateDict = { ...dict, Filter: { t: "name", v: "FlateDecode" }, DecodeParms: null };
+      /** @type {PdfStream} */
+      const flate = { ...st, dict: flateDict };
+      data = await doc.streamDecoded(flate);
     }
     if (!data) return refuse("IMAGE_UNREADABLE", { filters });
     const p = decodeParms(doc, dict, filters.length - 1);
+    /** @type {Uint8Array | null} */
     let globals = null;
     if (p && p.JBIG2Globals !== undefined) {
       const g = doc.resolve(p.JBIG2Globals);
-      globals = g && g.t === "stream" ? await doc.streamDecoded(g) : null;
+      globals = g && typeof g === "object" && g.t === "stream" ? await doc.streamDecoded(g) : null;
       if (!globals) return refuse("IMAGE_UNREADABLE", { filters, note: localize("pdf-pixels.pagepixels.the_jbig2globals_stream_could_not", "the /JBIG2Globals stream could not be read") });
     }
     if (!im.isMask && (im.bpc ?? 1) !== 1) return refuse("UNSUPPORTED_SAMPLES", { filters, bpc: im.bpc, note: localize("pdf-pixels.pagepixels.a_jbig2_image_is_1", "a JBIG2 image is 1 bit per sample") });
+    /** @type {Jbig2Image} */
     let out;
     try {
       out = decodeJbig2(data, globals);
     } catch (e) {
-      if (!(e instanceof Jbig2Refusal)) return refuse("DECODE_FAILED", { filters, note: String(e && e.message || e) });
-      const reason = e.code === "UNSUPPORTED" ? JBIG2_FEATURE_REASONS[e.detail.feature] ?? "UNSUPPORTED_FILTER"
-        : { TRUNCATED: "TRUNCATED_IMAGE_DATA", IMAGE_TOO_LARGE: "IMAGE_TOO_LARGE" }[e.code] || "DECODE_FAILED";
+      if (!(e instanceof Jbig2Refusal)) return refuse("DECODE_FAILED", { filters, note: errText(e) });
+      const feature = e.detail.feature;
+      const reason = e.code === "UNSUPPORTED" ? (feature === undefined ? undefined : JBIG2_FEATURE_REASONS[feature]) ?? "UNSUPPORTED_FILTER"
+        : JBIG2_CODE_REASONS[e.code] || "DECODE_FAILED";
       return refuse(reason, { filter: last, filters, jbig2: e.code, ...e.detail });
     }
     if (out.width !== im.width || out.height > im.height) {
@@ -592,8 +804,10 @@ export async function decodeImage(doc, im, opts) {
      * are the complement of the decoded page. */
     const samples = out.packed.map((b) => ~b & 0xff);
     const bi = await bilevelPng(doc, dict, samples, im.width, im.height, opts.rotate || 0);
-    return { ok: true, route: "decoded-jbig2", mediaType: "image/png", ...bi, upright: true,
-             jbig2: { ...out.detail, globals_bytes: globals ? globals.length : 0, stream_bytes: data.length } };
+    return { ok: true, route: "decoded-jbig2", mediaType: "image/png",
+             width: bi.width, height: bi.height, pixelsSha256: bi.pixelsSha256, bytes: bi.bytes, upright: true,
+             jbig2: { segments: out.detail.segments, global_segments: out.detail.global_segments, decoded: out.detail.decoded,
+                      globals_bytes: globals ? globals.length : 0, stream_bytes: data.length } };
   }
 
   /* JPXDecode: decode here (D-622). The stream IS a JPEG 2000 file (JP2 or a
@@ -603,23 +817,29 @@ export async function decodeImage(doc, im, opts) {
    * make the PNG a picture no independent decoder of these bytes produces, so
    * each is refused rather than applied or ignored. */
   if (last === "JPXDecode") {
-    let data = doc.streamRawBytes(im.obj);
+    let data = doc.streamRawBytes(st);
     if (filters.length > 1) {
       if (!filters.slice(0, -1).every((f) => f === "FlateDecode" || f === "Fl")) return refuse("UNSUPPORTED_FILTER", { filter: last, filters });
-      data = await doc.streamDecoded({ ...im.obj, dict: { ...dict, Filter: { t: "name", v: "FlateDecode" }, DecodeParms: null } });
+      /** @type {PdfMap} */
+      const flateDict = { ...dict, Filter: { t: "name", v: "FlateDecode" }, DecodeParms: null };
+      /** @type {PdfStream} */
+      const flate = { ...st, dict: flateDict };
+      data = await doc.streamDecoded(flate);
     }
     if (!data) return refuse("IMAGE_UNREADABLE", { filters });
     if (doc.resolve(dict.Decode)) return refuse("UNSUPPORTED_SAMPLES", { filters, note: "a /Decode array on a JPX image is not applied here" });
     if (im.isMask) return refuse("UNSUPPORTED_SAMPLES", { filters, note: "a JPX image mask" });
     const pdfComps = jpxColourComponents(doc, dict.ColorSpace);
     if (pdfComps === false) return refuse("UNSUPPORTED_SAMPLES", { filters, colorSpace: im.colorSpace, note: localize("pdf-pixels.pagepixels.a_colour_space_other_than", "a colour space other than DeviceGray, DeviceRGB or a 1- or 3-component ICCBased") });
+    /** @type {JpxImage | undefined} */
     let out;
     try {
       out = decodeJpx(data);
     } catch (e) {
-      if (!(e instanceof JpxRefusal)) return refuse("DECODE_FAILED", { filters, note: String(e && e.message || e) });
-      const reason = e.code === "UNSUPPORTED" ? JPX_FEATURE_REASONS[e.detail.feature] ?? "UNSUPPORTED_FILTER"
-        : { UNSUPPORTED_SAMPLES: "UNSUPPORTED_SAMPLES", TRUNCATED: "TRUNCATED_IMAGE_DATA", IMAGE_TOO_LARGE: "IMAGE_TOO_LARGE" }[e.code] || "DECODE_FAILED";
+      if (!(e instanceof JpxRefusal)) return refuse("DECODE_FAILED", { filters, note: errText(e) });
+      const feature = e.detail.feature;
+      const reason = e.code === "UNSUPPORTED" ? (feature === undefined ? undefined : JPX_FEATURE_REASONS[feature]) ?? "UNSUPPORTED_FILTER"
+        : JPX_CODE_REASONS[e.code] || "DECODE_FAILED";
       return refuse(reason, { filter: last, filters, jpx: e.code, ...e.detail });
     }
     if (pdfComps !== null && pdfComps !== out.comps) {
@@ -629,11 +849,12 @@ export async function decodeImage(doc, im, opts) {
       return refuse("DECODE_FAILED", { filters, note: localize("pdf-pixels.pagepixels.the_jpeg_2000_image_is", "the JPEG 2000 image is {width}x{height}; the PDF declares {width_2}x{height_2}", { width: String(out.width), height: String(out.height), width_2: String(im.width), height_2: String(im.height) }) });
     }
     const rot = rotate8(out.samples, out.width, out.height, out.comps, opts.rotate || 0);
-    out.samples = null;
+    const { comps, detail } = out;
+    out = undefined;   /* the decoder's samples are released before the PNG is built */
     return { ok: true, route: "decoded-jpx", mediaType: "image/png", upright: true, width: rot.width, height: rot.height,
              pixelsSha256: await sha256Hex(rot.samples),
-             bytes: await encodePng8(rot.samples, rot.width, rot.height, out.comps),
-             jpx: { ...out.detail, comps: out.comps, stream_bytes: data.length } };
+             bytes: await encodePng8(rot.samples, rot.width, rot.height, comps),
+             jpx: { ...detail, comps, stream_bytes: data.length } };
   }
 
   /* FlateDecode or unfiltered raw samples. */
@@ -657,7 +878,8 @@ export async function decodeImage(doc, im, opts) {
     }
     if (bpc === 1 && comps === 1) {
       const bi = await bilevelPng(doc, dict, data.subarray(0, need), im.width, im.height, opts.rotate || 0);
-      return { ok: true, route: "raw-samples-1bit", mediaType: "image/png", upright: true, ...bi };
+      return { ok: true, route: "raw-samples-1bit", mediaType: "image/png", upright: true,
+               width: bi.width, height: bi.height, pixelsSha256: bi.pixelsSha256, bytes: bi.bytes };
     }
     if (bpc === 8) {
       /* 8-bit rotation, BUILT BY D-320 (it was named and not built while this
@@ -676,12 +898,13 @@ export async function decodeImage(doc, im, opts) {
   return refuse("UNSUPPORTED_FILTER", { filters });
 }
 
-/* R46: width, height and pixel count as the image dictionary declares them,
+/** R46: width, height and pixel count as the image dictionary declares them,
  * against READ_BOUNDS; null when within them (or not declared: the route's own
- * refusal says so). */
+ * refusal says so).
+ * @param {ImageRead} im @returns {Refusal | null} */
 function declaredTooLarge(im) {
   const { width, height } = im;
-  if (!(width > 0 && height > 0)) return null;
+  if (width === null || height === null || !(width > 0 && height > 0)) return null;
   const pixels = width * height;
   if (width <= EDGE_MAX && height <= EDGE_MAX && pixels <= PIXELS_MAX) return null;
   return refuse("IMAGE_TOO_LARGE", {
@@ -690,15 +913,18 @@ function declaredTooLarge(im) {
   });
 }
 
-/* R45: what a raw route cannot show truly. */
+/** R45: what a raw route cannot show truly.
+ *  @param {PdfDoc} doc @param {PdfMap} dict @param {number} comps @param {string[]} filters
+ *  @returns {Refusal | null} */
 function rawUndetermined(doc, dict, comps, filters) {
+  /** @param {string} detail @param {object} [more] */
   const why = (detail, more = {}) => refuse("PIXELS_UNDETERMINED", { detail, filters, ...more });
   const p = decodeParms(doc, dict, filters.length - 1);
   if (p && numOf(doc, p.Predictor) === 2) return why("tiff_predictor");
   if (dict.SMask !== undefined && doc.resolve(dict.SMask) != null) return why("smask");
   if (dict.Mask !== undefined && doc.resolve(dict.Mask) != null) return why("mask");
   const dec = doc.resolve(dict.Decode);
-  if (dec && dec.t === "arr") {
+  if (dec && typeof dec === "object" && dec.t === "arr") {
     const v = dec.items.map((x) => numOf(doc, x));
     const dflt = v.length === 2 * comps && v.every((x, i) => x === i % 2);
     if (!dflt) return why("decode_array", { decode: v });
@@ -706,30 +932,38 @@ function rawUndetermined(doc, dict, comps, filters) {
   return null;
 }
 
-/** The frame a JPEG states (any process: pass-through never decodes), or null. */
+/** The frame a JPEG states (any process: pass-through never decodes), or null.
+ *  @param {Uint8Array} d @returns {{ height: number, width: number, comps: number } | null} */
 function jpegFrame(d) {
   let p = 2;
+  /** @param {number} i @returns {number} a byte within `d`; the reads below stay within it */
+  const at = (i) => d[i] ?? NaN;
   while (p + 4 <= d.length) {
-    if (d[p] !== 0xff) { p++; continue; }
-    const m = d[p + 1];
+    if (at(p) !== 0xff) { p++; continue; }
+    const m = at(p + 1);
     if (m === 0xff) { p++; continue; }
     if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { p += 2; continue; }
     if (m === 0xd9 || m === 0xda) return null;
-    const len = (d[p + 2] << 8) | d[p + 3];
+    const len = (at(p + 2) << 8) | at(p + 3);
     if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
       if (p + 10 > d.length) return null;
-      return { height: (d[p + 5] << 8) | d[p + 6], width: (d[p + 7] << 8) | d[p + 8], comps: d[p + 9] };
+      return { height: (at(p + 5) << 8) | at(p + 6), width: (at(p + 7) << 8) | at(p + 8), comps: at(p + 9) };
     }
     p += 2 + len;
   }
   return null;
 }
 
-/** An image's PDF colour space as a component count, null when it cannot be told. */
+/** The component count of each colour space named alone.
+ *  @type {Readonly<Record<string, number>>} */
+const NAMED_COMPONENTS = { DeviceGray: 1, DeviceRGB: 3, DeviceCMYK: 4, CalGray: 1, CalRGB: 3 };
+
+/** An image's PDF colour space as a component count, null when it cannot be told.
+ *  @param {PdfDoc} doc @param {PdfValue | undefined} csv @returns {number | null} */
 function colourComponents(doc, csv) {
   const cs = doc.resolve(csv);
-  if (cs == null) return null;
-  if (cs.t === "name") return { DeviceGray: 1, DeviceRGB: 3, DeviceCMYK: 4, CalGray: 1, CalRGB: 3 }[cs.v] ?? null;
+  if (cs == null || typeof cs !== "object") return null;
+  if (cs.t === "name") return NAMED_COMPONENTS[cs.v] ?? null;
   if (cs.t === "arr") {
     const head = nameOf(doc, cs.items[0]);
     if (head === "ICCBased") return numOf(doc, doc.dictOf(cs.items[1])?.N);
@@ -743,10 +977,13 @@ function colourComponents(doc, csv) {
  *  PAINTS under the default /Decode [0 1] (PDF 32000-1 8.9.6.2; MuPDF renders
  *  it so). PNG grey-1's 0 is black too, so the samples are copied as they are,
  *  and /Decode [1 0] inverts them. D-622 found the mask case the other way
- *  round: an /ImageMask came out as its negative. */
+ *  round: an /ImageMask came out as its negative.
+ *  @param {PdfDoc} doc @param {PdfMap} dict @param {Uint8Array} samples
+ *  @param {number} width @param {number} height @param {number} rotate
+ *  @returns {Promise<{ width: number, height: number, pixelsSha256: string, bytes: Uint8Array }>} */
 async function bilevelPng(doc, dict, samples, width, height, rotate) {
   const dec = doc.resolve(dict.Decode);
-  const invert = !!(dec && dec.t === "arr" && numOf(doc, dec.items[0]) === 1);
+  const invert = !!(dec && typeof dec === "object" && dec.t === "arr" && numOf(doc, dec.items[0]) === 1);
   const packed0 = invert ? Uint8Array.from(samples, (b) => ~b & 0xff) : Uint8Array.from(samples);
   const rot = rotateBilevel(normalisePacked(packed0, width, height), width, height, rotate);
   return { width: rot.width, height: rot.height,
@@ -756,10 +993,12 @@ async function bilevelPng(doc, dict, samples, width, height, rotate) {
 
 /** A JPX image's PDF colour space, as the number of components it implies:
  *  null when absent (the JPEG 2000 file's own colour decides), 1 or 3 for
- *  DeviceGray, DeviceRGB or an ICCBased profile of that /N, false otherwise. */
+ *  DeviceGray, DeviceRGB or an ICCBased profile of that /N, false otherwise.
+ *  @param {PdfDoc} doc @param {PdfValue | undefined} csv @returns {number | null | false} */
 function jpxColourComponents(doc, csv) {
   const cs = doc.resolve(csv);
   if (cs == null) return null;
+  if (typeof cs !== "object") return false;
   if (cs.t === "name") return cs.v === "DeviceGray" ? 1 : cs.v === "DeviceRGB" ? 3 : false;
   if (cs.t === "arr" && nameOf(doc, cs.items[0]) === "ICCBased") {
     const n = numOf(doc, doc.dictOf(cs.items[1])?.N);
@@ -775,6 +1014,8 @@ function jpxColourComponents(doc, csv) {
  * the page is REFUSED, because an independent decoder fed these bytes would
  * produce a different picture from the one the PDF means, and `pixels_sha256`
  * would then certify something nobody can check. */
+/** The `REFUSALS` reason for each code the JPEG decoder refuses with.
+ *  @type {Readonly<Record<string, RefusalReason>>} */
 export const DCT_TO_REFUSAL = {
   UNSUPPORTED_PROCESS: "UNSUPPORTED_JPEG_PROCESS",
   UNSUPPORTED_PRECISION: "UNSUPPORTED_JPEG_PROCESS",
@@ -790,19 +1031,22 @@ export const DCT_TO_REFUSAL = {
   IMAGE_TOO_LARGE: "IMAGE_TOO_LARGE",
 };
 
-async function decodeDct(doc, im, raw, rotate) {
+/** @param {PdfDoc} doc @param {ImageRead} im @param {PdfMap} dict the image's stream dictionary
+ *  @param {Uint8Array} raw @param {number} rotate
+ *  @returns {Promise<Decoded | Refusal>} */
+async function decodeDct(doc, im, dict, raw, rotate) {
   const filters = im.filters;
-  const dict = im.obj.dict;
   if (doc.resolve(dict.Decode)) return refuse("UNSUPPORTED_SAMPLES", { filters, note: "a /Decode array on a DCT image is not applied here" });
   const cs = im.colorSpace;
   const expectComps = cs === "DeviceGray" ? 1 : cs === "DeviceRGB" ? 3 : cs === "DeviceCMYK" ? 4 : null;
   const p = decodeParms(doc, dict, filters.length - 1);
   const colorTransform = p ? numOf(doc, p.ColorTransform) : null;
+  /** @type {DecodedJpeg} */
   let out;
   try {
     out = decodeBaselineJpeg(raw, { rotate, expectComps, colorTransform });
   } catch (e) {
-    if (!(e instanceof DctRefusal)) return refuse("DECODE_FAILED", { filters, note: String(e && e.message || e) });
+    if (!(e instanceof DctRefusal)) return refuse("DECODE_FAILED", { filters, note: errText(e) });
     return refuse(DCT_TO_REFUSAL[e.code] || "DECODE_FAILED", { filters, jpeg: e.code, ...e.detail });
   }
   const bytes = await encodePng8(out.samples, out.width, out.height, out.comps);
@@ -824,16 +1068,24 @@ async function decodeDct(doc, im, raw, rotate) {
  * one layer below where anyone was looking for it, and it is why `upright` is a
  * first-class field of the result rather than a detail of the caller's.
  */
+/** @param {Uint8Array} packed @param {number} rowBytes @param {number} x @param {number} y @returns {number} */
 function getBit(packed, rowBytes, x, y) {
-  return (packed[y * rowBytes + (x >> 3)] >> (7 - (x & 7))) & 1;
+  return ((packed[y * rowBytes + (x >> 3)] ?? NaN) >> (7 - (x & 7))) & 1;
 }
+/** @param {Uint8Array} packed @param {number} rowBytes @param {number} x @param {number} y @param {number} v */
 function setBit(packed, rowBytes, x, y, v) {
   const i = y * rowBytes + (x >> 3), m = 0x80 >> (x & 7);
-  if (v) packed[i] |= m; else packed[i] &= ~m;
+  const b = packed[i] ?? NaN;
+  if (v) packed[i] = b | m; else packed[i] = b & ~m;
 }
 
 /** Rotate interleaved 8-bit samples (`comps` per pixel) CLOCKWISE by 90/180/
- *  270 — `rotateBilevel`'s mapping, a sample landing on a sample. D-320. */
+ *  270 — `rotateBilevel`'s mapping, a sample landing on a sample. D-320.
+ *  @param {Uint8Array} samples @param {number} width @param {number} height @param {number} comps
+ *  @param {number} deg
+ *  @returns {{ samples: Uint8Array, width: number, height: number }}
+ *  @throws {Error} when `deg` is not a multiple of 90
+ *  @bound deg: a multiple of 90 */
 export function rotate8(samples, width, height, comps, deg) {
   const d = ((deg % 360) + 360) % 360;
   if (d === 0) return { samples, width, height };
@@ -842,19 +1094,23 @@ export function rotate8(samples, width, height, comps, deg) {
   const out = new Uint8Array(samples.length);
   for (let Y = 0; Y < h2; Y++) {
     for (let X = 0; X < w2; X++) {
-      let sx, sy;
+      let sx = 0, sy = 0;
       if (d === 90) { sx = Y; sy = height - 1 - X; }
       else if (d === 180) { sx = width - 1 - X; sy = height - 1 - Y; }
       else { sx = width - 1 - Y; sy = X; }
       const o = (Y * w2 + X) * comps, i = (sy * width + sx) * comps;
-      for (let c = 0; c < comps; c++) out[o + c] = samples[i + c];
+      for (let c = 0; c < comps; c++) out[o + c] = samples[i + c] ?? NaN;
     }
   }
   return { samples: out, width: w2, height: h2 };
 }
 
 /** Rotate a packed 1-bit image CLOCKWISE by 90/180/270. Exact and lossless: a
- *  bit lands on a bit. Returns { packed, width, height }. */
+ *  bit lands on a bit. Returns { packed, width, height }.
+ *  @param {Uint8Array} packed @param {number} width @param {number} height @param {number} deg
+ *  @returns {{ packed: Uint8Array, width: number, height: number }}
+ *  @throws {Error} when `deg` is not a multiple of 90
+ *  @bound deg: a multiple of 90 */
 export function rotateBilevel(packed, width, height, deg) {
   const d = ((deg % 360) + 360) % 360;
   if (d === 0) return { packed, width, height };
@@ -865,7 +1121,7 @@ export function rotateBilevel(packed, width, height, deg) {
   const out = new Uint8Array(dstRow * h2);
   for (let Y = 0; Y < h2; Y++) {
     for (let X = 0; X < w2; X++) {
-      let sx, sy;
+      let sx = 0, sy = 0;
       if (d === 90) { sx = Y; sy = height - 1 - X; }
       else if (d === 180) { sx = width - 1 - X; sy = height - 1 - Y; }
       else { sx = width - 1 - Y; sy = X; }
@@ -875,6 +1131,7 @@ export function rotateBilevel(packed, width, height, deg) {
   return { packed: out, width: w2, height: h2 };
 }
 
+/** @param {Uint8Array} u8 @returns {Promise<string>} */
 async function sha256Hex(u8) {
   const d = await crypto.subtle.digest("SHA-256", u8);
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -890,16 +1147,19 @@ const CRC_TABLE = (() => {
   return t;
 })();
 
+/** @param {Uint8Array} buf @returns {number} */
 function crc32(buf) {
   let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  for (let i = 0; i < buf.length; i++) c = (CRC_TABLE[(c ^ (buf[i] ?? NaN)) & 0xff] ?? NaN) ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
 
+/** @param {Uint8Array} bytes @returns {Promise<Uint8Array>} */
 async function deflateZlib(bytes) {
   const cs = new CompressionStream("deflate");         // zlib-wrapped: what IDAT holds
   const w = cs.writable.getWriter();
   w.write(bytes); w.close();
+  /** @type {Uint8Array[]} */
   const chunks = [];
   const rd = cs.readable.getReader();
   for (;;) { const { done, value } = await rd.read(); if (done) break; chunks.push(value); }
@@ -910,6 +1170,7 @@ async function deflateZlib(bytes) {
   return out;
 }
 
+/** @param {string} type @param {Uint8Array} data @returns {Uint8Array} */
 function chunk(type, data) {
   const out = new Uint8Array(12 + data.length);
   const dv = new DataView(out.buffer);
@@ -920,10 +1181,14 @@ function chunk(type, data) {
   return out;
 }
 
+/** @param {Uint8Array} raw @param {number} width @param {number} height @param {number} bitDepth
+ *  @param {number} colorType @returns {Promise<Uint8Array>} */
 async function buildPng(raw, width, height, bitDepth, colorType) {
   return buildPngFromIdat(await deflateZlib(raw), width, height, bitDepth, colorType);
 }
 
+/** @param {Uint8Array} idat @param {number} width @param {number} height @param {number} bitDepth
+ *  @param {number} colorType @returns {Uint8Array} */
 function buildPngFromIdat(idat, width, height, bitDepth, colorType) {
   const ihdr = new Uint8Array(13);
   const dv = new DataView(ihdr.buffer);
@@ -951,7 +1216,8 @@ function buildPngFromIdat(idat, width, height, bitDepth, colorType) {
  *  the packed bytes against the independent decoder's byte for byte is what
  *  surfaced it: 10,200 bits (4 per row x 2550 rows) differed while every visible
  *  figure agreed. They are zeroed so the two representations are identical and
- *  there is one fewer difference that has to be explained away. */
+ *  there is one fewer difference that has to be explained away.
+ *  @param {Uint8Array} packed @param {number} width @param {number} height @returns {Promise<Uint8Array>} */
 async function encodePng1(packed, width, height) {
   const rowBytes = Math.ceil(width / 8);
   const pad = rowBytes * 8 - width;
@@ -960,7 +1226,8 @@ async function encodePng1(packed, width, height) {
   for (let y = 0; y < height; y++) {
     raw[y * (rowBytes + 1)] = 0;
     raw.set(packed.subarray(y * rowBytes, (y + 1) * rowBytes), y * (rowBytes + 1) + 1);
-    if (pad) raw[(y + 1) * (rowBytes + 1) - 1] &= mask;
+    const last = (y + 1) * (rowBytes + 1) - 1;
+    if (pad) raw[last] = (raw[last] ?? NaN) & mask;
   }
   return buildPng(raw, width, height, 1, 0);
 }
@@ -969,28 +1236,36 @@ async function encodePng1(packed, width, height) {
  *  representation an independent decoder produces, so a digest of it is
  *  comparable. Exported because the suite pins that digest and the expected
  *  value has INDEPENDENT provenance; a digest of our own convention would only
- *  prove we were self-consistent. */
+ *  prove we were self-consistent.
+ *  @param {ArrayLike<number>} packed rows of `ceil(width / 8)` bytes
+ *  @param {number} width @param {number} height
+ *  @returns {Uint8Array} */
 export function normalisePacked(packed, width, height) {
   const rowBytes = Math.ceil(width / 8);
   const pad = rowBytes * 8 - width;
   const out = Uint8Array.from(packed);
   if (!pad) return out;
   const mask = (0xff << pad) & 0xff;
-  for (let y = 0; y < height; y++) out[(y + 1) * rowBytes - 1] &= mask;
+  for (let y = 0; y < height; y++) { const last = (y + 1) * rowBytes - 1; out[last] = (out[last] ?? NaN) & mask; }
   return out;
 }
 
-/* An 8-bit page is 8x (grey) or 24x (RGB) the bytes of a bilevel one — a
+/** An 8-bit page is 8x (grey) or 24x (RGB) the bytes of a bilevel one — a
  * 3300x2550 RGB scan is 25.2 MB of samples — so the filtered raster is fed to
  * the compressor in BANDS rather than built whole beside the samples, which
  * would be a second 25 MB copy in a 128 MB isolate (D-320). `picturepixels.mjs`
- * writes its PNG with it too (R42). */
+ * writes its PNG with it too (R42).
+ * @param {Uint8Array} samples interleaved 8-bit samples, `comps` per pixel, rows top to bottom
+ * @param {number} width @param {number} height
+ * @param {number} comps 3 for RGB; any other count is written as grey
+ * @returns {Promise<Uint8Array>} the PNG file */
 export async function encodePng8(samples, width, height, comps) {
   const rowBytes = width * comps;
   const band = Math.max(1, Math.floor((1 << 20) / (rowBytes + 1)));
   const cs = new CompressionStream("deflate");
   const w = cs.writable.getWriter();
   const reading = (async () => {
+    /** @type {Uint8Array[]} */
     const chunks = [];
     const rd = cs.readable.getReader();
     for (;;) { const { done, value } = await rd.read(); if (done) break; chunks.push(value); }
