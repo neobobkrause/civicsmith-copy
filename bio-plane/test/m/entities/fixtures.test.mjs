@@ -5,41 +5,52 @@ import assert from "node:assert/strict";
 import { entitiesWorld, namingInRefused, unreadable, entitieskind } from "./fixtures.mjs";
 import { NAMING_IN_CAPTURES_MAX, ENTITY_KINDS } from "../../../src/entities/index.mjs";
 
+/* Each reads one member of an answer as a plain read does: its value, or undefined where this variant of the answer
+   has none (only some variants of a refusal-or-success answer carry it). */
+/** @param {object} r */
+const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
+
 test("R1 R43 entitiesWorld: the real createEntity refusals UNKNOWN_KIND, ENTITY_NO_LABEL, ENTITY_NO_NOTE, and the real addIdentifier refusals in their order", () => {
   const w = entitiesWorld();
-  assert.equal(w.e.createEntity({ note: "n", kind: "nope", label: "L" }).reason, "UNKNOWN_KIND");
-  assert.equal(w.e.createEntity({ note: "n", kind: "office", label: " " }).reason, "ENTITY_NO_LABEL");
-  assert.equal(w.e.createEntity({ note: " ", kind: "office", label: "L" }).reason, "ENTITY_NO_NOTE");
-  assert.equal(w.e.addIdentifier({ ...w.ok, entityId: "ENT-2026-0404" }).reason, "NO_SUCH_ENTITY");
-  assert.equal(w.e.addIdentifier({ ...w.ok, scheme: "nope" }).reason, "UNKNOWN_SCHEME");
-  assert.equal(w.e.addIdentifier({ ...w.ok, entityId: w.office, id: "?" }).reason, "SCHEME_NOT_FOR_KIND");
-  assert.equal(w.e.addIdentifier({ ...w.ok, basis: "" }).reason, "NO_BASIS");
+  assert.equal(reasonOf(w.e.createEntity({ note: "n", kind: "nope", label: "L" })), "UNKNOWN_KIND");
+  assert.equal(reasonOf(w.e.createEntity({ note: "n", kind: "office", label: " " })), "ENTITY_NO_LABEL");
+  assert.equal(reasonOf(w.e.createEntity({ note: " ", kind: "office", label: "L" })), "ENTITY_NO_NOTE");
+  assert.equal(reasonOf(w.e.addIdentifier({ ...w.ok, entityId: "ENT-2026-0404" })), "NO_SUCH_ENTITY");
+  assert.equal(reasonOf(w.e.addIdentifier({ ...w.ok, scheme: "nope" })), "UNKNOWN_SCHEME");
+  assert.equal(reasonOf(w.e.addIdentifier({ ...w.ok, entityId: w.office, id: "?" })), "SCHEME_NOT_FOR_KIND");
+  assert.equal(reasonOf(w.e.addIdentifier({ ...w.ok, basis: "" })), "NO_BASIS");
   assert.equal(w.e.addIdentifier(w.ok).ok, true);
-  assert.equal(w.e.addIdentifier({ ...w.ok, entityId: w.lee }).reason, "IDENTIFIER_TAKEN");
+  assert.equal(reasonOf(w.e.addIdentifier({ ...w.ok, entityId: w.lee })), "IDENTIFIER_TAKEN");
 });
 
 test("R52 namingInRefused: namingIn's own NO_KIND, UNKNOWN_KIND, NO_SHA and TOO_MANY_CAPTURES, nothing read", () => {
   for (const code of ["NO_KIND", "UNKNOWN_KIND", "NO_SHA", "TOO_MANY_CAPTURES"]) {
     const r = namingInRefused({ code });
-    assert.deepEqual([r.ok, r.reason], [false, code], code);
+    assert.deepEqual([r.ok, reasonOf(r)], [false, code], code);
     assert.equal(typeof r.detail, "string", code);
   }
   const many = namingInRefused({ code: "TOO_MANY_CAPTURES" });
-  assert.deepEqual([many.count, many.max], [NAMING_IN_CAPTURES_MAX + 1, NAMING_IN_CAPTURES_MAX]);
-  assert.deepEqual(namingInRefused().kinds, [...ENTITY_KINDS]);
+  assert.deepEqual([("count" in many ? many.count : undefined), ("max" in many ? many.max : undefined)], [NAMING_IN_CAPTURES_MAX + 1, NAMING_IN_CAPTURES_MAX]);
+  const unknownKind = namingInRefused();
+  assert.deepEqual(("kinds" in unknownKind ? unknownKind.kinds : undefined), [...ENTITY_KINDS]);
   assert.throws(() => namingInRefused({ code: "OTHER" }), /no refusal OTHER/);
 });
 
 test("R51 unreadable: entitiesOfKind over a registry whose read throws answers UNREADABLE with a detail, never a list", () => {
   const r = unreadable();
-  assert.deepEqual([r.ok, r.reason], [false, "UNREADABLE"]);
-  assert.match(r.detail, /the registry could not be read/);
-  assert.equal(r.entities, undefined);
+  assert.deepEqual([r.ok, reasonOf(r)], [false, "UNREADABLE"]);
+  const detail = "detail" in r ? r.detail : undefined;
+  assert.equal(typeof detail, "string");
+  if (typeof detail !== "string") return;
+  assert.match(detail, /the registry could not be read/);
+  assert.equal(("entities" in r ? r.entities : undefined), undefined);
 });
 
 test("R51 entitieskind: the real body listing holds the two bodies the fixture registers, in entity id order, nothing truncated", () => {
   const r = entitieskind();
-  assert.deepEqual([r.ok, r.kind, r.count, r.truncated, r.next], [true, "body", 2, false, null]);
+  assert.deepEqual([r.ok, ("kind" in r ? r.kind : undefined), ("count" in r ? r.count : undefined), ("truncated" in r ? r.truncated : undefined),
+                    ("next" in r ? r.next : undefined)], [true, "body", 2, false, null]);
+  if (!r.ok) return;
   assert.equal(r.bodies.length, 2);
   assert.deepEqual(r.entities.map((e) => e.entity_id), r.bodies);
   for (const e of r.entities) {

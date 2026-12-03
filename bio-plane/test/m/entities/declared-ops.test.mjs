@@ -7,26 +7,54 @@ import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, entitiesOps } from "../../../src/entities/index.mjs";
 import { world, sha } from "./fixture.mjs";
 import { RELATION_KINDS } from "../../../src/entities/index.mjs";
+/** @import { Entities, EntitiesOps } from "../../../src/entities/index.mjs" */
+/**
+ * An op's answer as these helpers read it: an object whose `ok`, `code`, `reason`, `error` and `detail` are read when
+ * present.
+ * @typedef {{readonly ok?: unknown, readonly code?: unknown, readonly reason?: unknown, readonly error?: unknown,
+ *            readonly detail?: unknown}} OpAnswer
+ */
+/** the world the calls run in: the registry and its two subjects @typedef {{e: Entities, a: string | undefined, b: string | undefined}} Env */
+/** an answer's members as these helpers read them; a value that is no object has none @param {unknown} v @returns {OpAnswer} */
+const asAnswer = (v) => (v && typeof v === "object" ? v : {});
 /* a registry holding two subjects, the first with one alias */
+/** @returns {Promise<Env>} */
 const mkWorld = async () => {
   const w = world();
   const a = w.e.createEntity({ note: "a subject the test registers", kind: "office", label: "Harbour Office", aliases: ["ho:1"], declaredBy: "member:ann" });
   const b = w.e.createEntity({ note: "a subject the test registers", kind: "body", label: "Port Board", declaredBy: "member:ann" });
   assert.equal(a.ok && b.ok, true, JSON.stringify([a, b]));
+  if (!a.ok || !b.ok) throw new Error("unreachable: asserted above");
   return { ...w, a: a.entity_id, b: b.entity_id };
 };
-const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+/** @param {unknown} x @param {unknown} y */
+const sameCode = (x, y) => { const p = asAnswer(x), r = asAnswer(y); return x && y && p.ok === r.ok && (p.code ?? p.reason) === (r.code ?? r.reason); };
+/** @param {Record<string, unknown>} fields @param {Env} env */
 const seeded = (fields, env) => { const f = { ...fields }; for (const k of ["entityId", "fromEntity"]) if (k in f) f[k] = env.a; if ("toEntity" in f) f.toEntity = env.b; return f; };
 
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
+/** @param {unknown} v */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
-const named = (codes, strict = false) => (answer, field) => {
-  if (!answer || typeof answer !== "object") return false;
+/** @param {Record<string, string[]>} codes @param {boolean} [strict] */
+const named = (codes, strict = false) =>
+  /** @param {unknown} given @param {string} field */
+  (given, field) => {
+  if (!given || typeof given !== "object") return false;
+  const answer = asAnswer(given);
   if ((codes[field] || []).some((c) => answer.code === c || answer.reason === c || answer.error === c)) return true;
   return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
-const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
+/**
+ * @param {keyof EntitiesOps} op
+ * @param {Record<string, string>} [stamps]
+ * @param {(() => Promise<Env>) | null} [setup]
+ * @param {((url: URL, fields: Record<string, unknown>, env: Env, op: string) => unknown) | null} [invoke]
+ * @param {((given: Record<string, unknown>, env: Env) => Record<string, unknown>) | null} [adapt]
+ */
+const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) =>
+  /** @param {Record<string, unknown>} given */
+  async (given) => {
   const env = setup ? await setup() : await (mkWorld());
   const fields = adapt ? adapt(given, env) : given;
   const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
