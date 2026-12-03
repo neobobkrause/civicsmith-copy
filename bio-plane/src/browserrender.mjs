@@ -88,7 +88,7 @@ import { word, localize } from "./setup-words/index.mjs";
  * The wait a render is asked for (R20, R23): the condition that ends it, and its bound.
  * @typedef {Object} RenderWaitAsked
  * @property {string} [until] "networkidle" or "load"; any other word waits to the deadline or the quiet window
- * @property {number} [timeout_ms] absent or under 1,000 reads as R20 says
+ * @property {number | undefined} [timeout_ms] absent or under 1,000 reads as R20 says
  */
 /**
  * What a render is asked (R18–R20, R64): the address and the environment. Every member is read as the caller sends it;

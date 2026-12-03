@@ -47,7 +47,7 @@ import { word, localize } from "./setup-words/index.mjs";
  * @property {unknown} [RENDER_DAILY_ALLOWANCE_MS] a number, or a text of one
  * @property {unknown} [RENDER_CONCURRENCY_CAP] a positive whole number, or a text of one
  * @property {RendererService | NotAFetcher | null} [RENDERER]
- * @property {BrowserBinding | NotAFetcher | null} [BROWSER]
+ * @property {BrowserBinding | NotAFetcher | string | number | boolean | null} [BROWSER] anything else names no driver
  */
 /**
  * A renderer service binding: `POST /render` answers a renderer's answer as JSON (R18).
@@ -85,53 +85,29 @@ import { word, localize } from "./setup-words/index.mjs";
  */
 /**
  * One request of a renderer's answer as this module reads it: every member as the renderer may send it.
- * @typedef {Object} ReadRequest
- * @property {unknown} [url]
- * @property {unknown} [type]
- * @property {unknown} [outcome]
- * @property {unknown} [blocked_by]
- * @property {string | null} [sha256] a digest the renderer reported, its claim
- * @property {unknown} [body_base64]
- * @property {unknown} [body_text]
- * @property {unknown} [body_unavailable]
+ * `sha256` is a digest the renderer reported, its claim.
+ * @typedef {Readonly<{url?: unknown, type?: unknown, outcome?: unknown, blocked_by?: unknown, sha256?: string | null,
+ *   body_base64?: unknown, body_text?: unknown, body_unavailable?: unknown}>} ReadRequest
  */
 /**
  * A script of a renderer's answer as this module reads it.
- * @typedef {Object} ReadScript
- * @property {unknown} [url]
+ * @typedef {Readonly<{url?: unknown}>} ReadScript
  */
 /**
  * R26's report of the requests not waited for, as this module reads it.
- * @typedef {Object} ReadLongLived
- * @property {unknown} [older_than_s]
- * @property {unknown} [count]
- * @property {unknown[] | null} [urls]
+ * @typedef {Readonly<{older_than_s?: unknown, count?: unknown, urls?: unknown[] | null}>} ReadLongLived
  */
 /**
  * The wait of a renderer's answer as this module reads it.
- * @typedef {Object} ReadWait
- * @property {unknown} [fired]
- * @property {ReadLongLived | null} [long_lived]
+ * @typedef {Readonly<{fired?: unknown, long_lived?: ReadLongLived | null}>} ReadWait
  */
 /**
  * A renderer's answer as `renderBlock` reads it (R11–R15): a member absent or malformed is recorded as R15 says.
- * @typedef {Object} ReadAnswer
- * @property {unknown} [ok]
- * @property {unknown} [error]
- * @property {unknown} [failure_class]
- * @property {unknown} [html]
- * @property {unknown} [status]
- * @property {unknown} [navigated_to]
- * @property {unknown} [engine]
- * @property {unknown} [engine_version]
- * @property {{width?: unknown, height?: unknown} | null} [viewport]
- * @property {unknown} [dpr]
- * @property {unknown} [locale]
- * @property {unknown} [timezone]
- * @property {ReadWait | null} [wait]
- * @property {unknown} [elapsed_ms]
- * @property {(ReadRequest | null)[] | null} [requests]
- * @property {(ReadScript | null)[] | null} [scripts]
+ * @typedef {Readonly<{ok?: unknown, error?: unknown, failure_class?: unknown, html?: unknown, status?: unknown,
+ *   navigated_to?: unknown, engine?: unknown, engine_version?: unknown,
+ *   viewport?: Readonly<{width?: unknown, height?: unknown}> | null, dpr?: unknown, locale?: unknown, timezone?: unknown,
+ *   wait?: ReadWait | null, elapsed_ms?: unknown, requests?: (ReadRequest | null)[] | null,
+ *   scripts?: (ReadScript | null)[] | null}>} ReadAnswer
  */
 /**
  * A subresource body's digest (R8, R9): the plane's over bytes it kept, or `undetermined` with its reason.
@@ -237,9 +213,9 @@ import { word, localize } from "./setup-words/index.mjs";
  * @property {unknown} [pageUrl] the address asked
  * @property {string | null} [shellSha] the shell's digest
  * @property {RenderAsked} [asked]
- * @property {string | null} [at]
+ * @property {string | null | undefined} [at]
  * @property {(DigestEntry | null | undefined)[] | null} [digests] `keepRenderBodies`' answer
- * @property {{size: number, bound: number} | null} [domBound] R71: the document's size and the render-DOM bound, in bytes
+ * @property {{size?: unknown, bound?: unknown} | null | undefined} [domBound] R71: the document's size and the render-DOM bound, in bytes
  */
 /**
  * What `completenessReading` reads of a render block.
@@ -384,9 +360,10 @@ function settledReading(count) {
 
 /** The reading, derived from a built render block. `null` when the wait met the
  *  condition that was asked, which is the only case that says nothing.
- * @param {CompletenessOf | null | undefined} render @returns {string | null} */
+ * @param {CompletenessOf | string | number | boolean | null | undefined} render anything but a block reads as none
+ * @returns {string | null} */
 export function completenessReading(render) {
-  if (!render) return null;
+  if (!render || typeof render !== "object") return null;
   if (render.completeness === "settled_with_open_requests")
     return settledReading(render.wait && render.wait.long_lived ? render.wait.long_lived.count : null);
   if (render.completeness !== "undetermined") return null;
@@ -727,7 +704,7 @@ export function renderBlock(answer, { pageUrl, shellSha, asked = RENDER_DEFAULTS
              failure_class: answer && typeof answer === "object" && answer.failure_class === "transient" ? "transient" : "permanent" };
   if (typeof answer.html !== "string" || answer.html.length === 0)
     return didNotRender(word("render.renderer_answered_rendered"));
-  if (domBound && Number.isFinite(domBound.size) && Number.isFinite(domBound.bound) && domBound.size > domBound.bound)
+  if (domBound && typeof domBound.size === "number" && Number.isFinite(domBound.size) && typeof domBound.bound === "number" && Number.isFinite(domBound.bound) && domBound.size > domBound.bound)
     return didNotRender(localize("capture-sources.render.the_page_did_not_render_over_bound",
       "the page did not render: its document is {size} bytes, over the {bound}-byte bound for a rendered page", { size: String(domBound.size), bound: String(domBound.bound) }));
   if (typeof answer.status === "number" && Number.isFinite(answer.status) && answer.status >= 400)
@@ -1010,8 +987,9 @@ export function rendererFor(env) {
       /* The service's answer is a renderer's answer, read as this module reads one (R18). */
       return /** @type {Promise<RenderAnswer | RenderFailure | ServiceFailure>} */ (r.json().catch(() => ({ ok: false, error: localize("capture-sources.render.the_renderer_answered_http_status", "the renderer answered HTTP {status} with no JSON", { status: String(r.status) }) })));
     } };
-  if (env && env.BROWSER && typeof env.BROWSER.fetch === "function")
-    return browserBindingRenderer(env.BROWSER);
+  const browser = env && env.BROWSER;
+  if (browser && (typeof browser === "object" || typeof browser === "function") && typeof browser.fetch === "function")
+    return browserBindingRenderer(browser);
   if (env && env.BROWSER)
     return { kind: "browser-binding-without-driver", render: null };
   return { kind: "none", render: null };
