@@ -1,6 +1,7 @@
 /* events' tables (T33-26; `build/requirements/events.md`), created by `migrate` (index.mjs) at every boot, idempotently.
    Two objects, held apart (ladders §2 EVENTS): a DATED FACT is a document's own stated date; an EVENT is a happening
    one or more records attest. Nothing here holds an amount, an absence, a sequence or the group's own acts (R39, R41). */
+/** @type {string} */
 export const EVENTS_SCHEMA = `
 -- R1-R5: A DOCUMENT'S OWN DATE. Keyed by its digest over (capture, extent, source row, kind, value), so a repeat writes
 -- nothing. bundle_id is the capture's home when it was held (the sight of the row, R40). grade is the capture's own
@@ -194,5 +195,7 @@ CREATE TABLE IF NOT EXISTS event_read_optin (
 );
 `;
 
-/* Columns added after a table's first release, added at boot to a store that predates them (R48, T35). */
+/** Columns added after a table's first release, added at boot to a store that predates them (R48, T35): table, column,
+ *  declaration.
+ * @type {ReadonlyArray<readonly [string, string, string]>} */
 export const EVENTS_ADDED_COLUMNS = Object.freeze([["dated_facts", "question", "TEXT"]]);

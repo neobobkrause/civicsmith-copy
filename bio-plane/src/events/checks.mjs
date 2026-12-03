@@ -4,6 +4,9 @@
    T34's), so `check` is null until then. The sentences name no act, so they read true wherever they are answered. */
 import { word } from "../setup-words/index.mjs";
 
+/** @typedef {Readonly<{ check: null, where: string, translation: string }>} EventCheck a condition's row: its catalogue
+ *  number (null until promotion stamps it), the one site that mints it, and its sentence */
+/** @type {Readonly<{ NO_SUCH_EVENT: EventCheck, NO_SUCH_DATED_FACT: EventCheck }>} */
 export const EVENT_CHECKS = Object.freeze({
   NO_SUCH_EVENT: Object.freeze({
     check: null,
