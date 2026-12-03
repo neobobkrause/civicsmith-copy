@@ -49,7 +49,7 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * @property {RegExp} re
  */
 
-/** @import { ReaderView } from "../docprofile/doctypes/index.mjs" */
+/** @import { ReaderView, ViewContext } from "../docprofile/doctypes/index.mjs" */
 /** @type {readonly Role[]} */
 export const ROLES = Object.freeze(["name", "title", "unit", "start", "end", "as_of", "employee_id", "contact"]);
 
@@ -60,6 +60,7 @@ export const ROLES = Object.freeze(["name", "title", "unit", "start", "end", "as
 export function rosterColumns(header, view) {
   if (!Array.isArray(header))
     return { roster: false, roles: [], why: localize("roster-reader.columns.no_header_was_given", "no header was given: a table's roles are named from its header cells, a list") };
+  /** @type {ViewContext} */
   const ctx = { view: view && typeof view === "object" ? view : undefined };
   /** @type {HeaderWord[]} */
   const entries = [];

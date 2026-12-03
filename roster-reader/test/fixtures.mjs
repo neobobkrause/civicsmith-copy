@@ -18,7 +18,8 @@
  *   - EMPTY: a view with no vocabulary, which is a view (docprofile's reader view). */
 import fs from "node:fs";
 import { flattenText, makeLocator } from "../../docprofile/registry.mjs";
-/** @import { DoctypeContext, Locate } from "../../docprofile/doctypes/index.mjs" */
+/** @import { DoctypeContext, Locate, ReaderView } from "../../docprofile/doctypes/index.mjs" */
+/** @import { VocabularyEntry, Pattern } from "../../jurisdictions/types.mjs" */
 
 /**
  * A real document captured for these tests (R9): where it was fetched, its hash, what it is, and its text as the plane
@@ -53,15 +54,6 @@ import { flattenText, makeLocator } from "../../docprofile/registry.mjs";
  * @property {{[key: string]: RosterDoc}} documents
  */
 /**
- * One fact of a view, in the combined view's shape (`jurisdictions.combine`).
- * @typedef {Object} ViewFact
- * @property {{re: string, flags?: string}} pattern
- * @property {string} basis
- * @property {string} profile
- * @property {string} [kind]
- * @property {string} [role]
- */
-/**
  * What a fact adds beside its pattern: the kind a self-naming word names, or the role a header word names.
  * @typedef {Object} FactExtra
  * @property {string} [kind]
@@ -75,22 +67,26 @@ export const FW20 = /** @type {CapturedDocs} */ (JSON.parse(fs.readFileSync(new 
 /** @type {CapturedDocs} */
 export const FW18 = /** @type {CapturedDocs} */ (JSON.parse(fs.readFileSync(new URL("./fixtures/fw18-doctypes.json", import.meta.url), "utf8")));
 
-/** @param {string} profile @param {string} re @param {string} [flags] @param {FactExtra} [extra] @returns {ViewFact} */
+/** @param {string} profile @param {string} re @param {string} [flags] @param {FactExtra} [extra] @returns {VocabularyEntry} */
 const fact = (profile, re, flags, extra) => {
-  /** @type {ViewFact} */
-  /** @type {{re: string, flags?: string}} */
+  /** @type {VocabularyEntry} */
+  /** @type {Pattern} */
   const pattern = { re };
   if (flags) pattern.flags = flags;
-  /** @type {ViewFact} */
+  /** @type {VocabularyEntry} */
   const f = { pattern, basis: "TEST", profile };
   if (extra && extra.kind !== undefined) f.kind = extra.kind;
   if (extra && extra.role !== undefined) f.role = extra.role;
   return f;
 };
 
-/** @param {string} re @param {string} [flags] @param {FactExtra} [extra] @returns {ViewFact} */
+/** @param {string} re @param {string} [flags] @param {FactExtra} [extra] @returns {VocabularyEntry} */
 const F = (re, flags, extra) => fact("first-proposed", re, flags, extra);
-export const FIRST = Object.freeze({ vocabulary: {
+/** Object.freeze, the view handed back as the reader view it is. @template T @param {T} o @returns {T} */
+const frozen = (o) => { Object.freeze(o); return o; };
+
+/** @type {ReaderView} */
+const firstView = { vocabulary: {
   roster_words: [F("\\brosters?\\b", "i", { kind: "roster" }),
                  F("\\borgani[sz]ational\\s+chart\\b|\\borg\\.?\\s+chart\\b", "i", { kind: "chart" })],
   staff_titles: [F("(?:(?:Assistant|Deputy|Executive|Acting)\\s+)?(?:City Administrator|City Attorney|City Clerk(?: Staff)?|Director|Manager|Chief|Co-Chair|Vice Chair|Chair|Supervisor(?: I{1,3})?|Coordinator|Analyst(?: I{1,3})?|Inspector|Engineer|Custodian|Leader|Officer|Parliamentarian(?:\\(s\\))?|Accountant(?: I{1,3})?|Intern)")],
@@ -99,18 +95,23 @@ export const FIRST = Object.freeze({ vocabulary: {
                    F("^End(?:\\s+Date)?$", "i", { role: "end" }), F("^As\\s+of$", "i", { role: "as_of" }),
                    F("^Employee\\s+(?:ID|No\\.?|Number)$", "i", { role: "employee_id" }),
                    F("^(?:Phone|E-?mail|Address|Home\\s+Address)$", "i", { role: "contact" })],
-} });
+} };
+export const FIRST = frozen(firstView);
 
-/** @param {string} re @param {string} [flags] @param {FactExtra} [extra] @returns {ViewFact} */
+/** @param {string} re @param {string} [flags] @param {FactExtra} [extra] @returns {VocabularyEntry} */
 const H = (re, flags, extra) => fact("harbor-test", re, flags, extra);
-export const HARBOR = Object.freeze({ vocabulary: {
+/** @type {ReaderView} */
+const harborView = { vocabulary: {
   roster_words: [H("\\bregister of officers\\b", "i", { kind: "roster" }), H("\\btable of organisation\\b", "i", { kind: "chart" })],
   staff_titles: [H("Harbourmaster|Selectperson|Warden|Clerk of Works")],
   roster_headers: [H("^Officer$", "i", { role: "name" }), H("^Rank$", "i", { role: "title" }), H("^Payroll No\\.?$", "i", { role: "employee_id" }),
                    H("^Telephone$", "i", { role: "contact" })],
-} });
+} };
+export const HARBOR = frozen(harborView);
 
-export const EMPTY = Object.freeze({ vocabulary: {} });
+/** @type {ReaderView} */
+const emptyView = { vocabulary: {} };
+export const EMPTY = frozen(emptyView);
 
 /** A reader's context for one captured document: its I2 text flattened as docprofile's `readText` does,
  *  with the locator built from its own segment map.

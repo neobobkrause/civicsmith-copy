@@ -114,7 +114,7 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  */
 /**
  * A reading `assess` reads the boxes of: anything with `units` and `posts` (R5).
- * @typedef {{units?: readonly {label: string}[], posts?: readonly {label: string, name?: string}[], entities?: unknown, facts?: unknown} | null | undefined} BoxesOf
+ * @typedef {{units?: readonly {label: string}[], posts?: readonly {label: string, name?: string}[]} | null | undefined} BoxesOf
  */
 
 /* MEASURED with the first profile's proposed words: the charts carry 23 to 756 box lines (units, posts and
@@ -297,5 +297,6 @@ function boxEntities(parsed) {
     if (p.name) e.names.add(p.name);
     by.set(k, e);
   }
-  return [...by].map(([k, e]) => entity(k, "box", e.label, k.startsWith("post:") ? { holders: [...e.names].sort().join(" | ") || null } : {}));
+  return [...by].map(([k, e]) => (k.startsWith("post:") ? entity(k, "box", e.label, { holders: [...e.names].sort().join(" | ") || null })
+                                                         : entity(k, "box", e.label, {})));
 }

@@ -158,8 +158,8 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * @property {string} why
  */
 /**
- * A reading `assess` reads the rows of: anything with `rows` (R5), docprofile's reading of a type among them.
- * @typedef {{rows?: readonly LineRow[], entities?: unknown, facts?: unknown} | null | undefined} RowsOf
+ * A reading `assess` reads the rows of: anything with `rows` (R5).
+ * @typedef {{rows?: readonly LineRow[]} | null | undefined} RowsOf
  */
 
 /* The fewest lines that carry a name with more beside it for the rows to be the body. MEASURED with the

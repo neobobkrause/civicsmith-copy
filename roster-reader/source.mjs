@@ -27,7 +27,7 @@ import orgChart from "./org-chart.mjs";
 import { rosterColumns } from "./columns.mjs";
 import { withoutContacts } from "./lines.mjs";
 import { word, localize } from "../bio-plane/src/setup-words/index.mjs";
-/** @import { ReadingSource, ReaderView } from "../docprofile/doctypes/index.mjs" */
+/** @import { ReadingSource, ReaderView, DoctypeContext } from "../docprofile/doctypes/index.mjs" */
 /** @import { StaffRosterReading } from "./staff-roster.mjs" */
 /** @import { OrgChartReading } from "./org-chart.mjs" */
 /** @import { Role } from "./columns.mjs" */
@@ -237,6 +237,7 @@ function readDocument(item, view) {
     return { unread: { source, why: localize("roster-reader.source.the_held_document_carries_no", "the held document carries no text to read its rows from") } };
   const f = flattenText(supplied);
   if (!f.text || !f.text.trim()) return { unread: { source, why: localize("roster-reader.source.no_text_was_read_from", "no text was read from the held document, so it has no rows to read") } };
+  /** @type {DoctypeContext} */
   const ctx = { text: f.text, view, locate: makeLocator(f.segments), at: item.at ?? null };
   const chart = item.type === "org_chart";
   /** @type {StaffRosterReading | OrgChartReading} */
