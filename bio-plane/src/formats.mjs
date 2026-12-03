@@ -62,16 +62,72 @@ import * as csv from "./csv.mjs";
 import * as ooxml from "./ooxml.mjs";
 import { localize } from "./setup-words/index.mjs";
 
+/**
+ * What an entry's `detect` answers on a hit, and what `detectFormat` hands back:
+ * the format, how sure, and why. An entry's own answer is handed back verbatim,
+ * with whatever other keys it carries.
+ * @typedef {Object} Detection
+ * @property {string} format the registry key, or "undetermined"
+ * @property {string} confidence "certain", "likely" or, for undetermined, "none"
+ * @property {string[]} signals why, in words
+ */
+
+/**
+ * A container walk, a structure or a text read: an entry's own work, called by a
+ * caller with bytes (or a `parts` answer) and the entry's own options, answering
+ * the entry's own object at once or later.
+ * @typedef {(input: unknown, opts?: unknown) => object | Promise<object>} EntrySlot
+ */
+
+/**
+ * One format's entry (I7): its key, its detect, and its container walk, structure
+ * and text, each of which may be absent, null or undefined (R3). The registry holds it as it was
+ * handed in and writes none of its members; an entry may carry members of its own
+ * beside these.
+ * @typedef {{
+ *   readonly format: string,
+ *   readonly detect: (bytes: Uint8Array | null, contentType: string | null) => Detection | null,
+ *   readonly parts?: EntrySlot | null | undefined,
+ *   readonly structure?: EntrySlot | null | undefined,
+ *   readonly text?: EntrySlot | null | undefined
+ * }} FormatEntry
+ */
+
+/**
+ * A document read by ranges in place of whole bytes (R32).
+ * @typedef {Object} RangeSource
+ * @property {number} size
+ * @property {(offset: number, length: number) => Promise<Uint8Array>} readRange
+ */
+
+/**
+ * The dialect as the record keeps it (REC-218): a projection of named keys only.
+ * @typedef {Object} ReadingDialect
+ * @property {string | null} delimiter
+ * @property {string | null} encoding
+ * @property {{delimiter: string | null, encoding: string | null}} confidence
+ * @property {{delimiter: string[], encoding: string[]}} signals
+ * @property {string[]} undetermined
+ * @property {boolean | null} assumed
+ * @property {number[]} disagree
+ */
+
 /* Registration order is dispatch order within a pass: the first entry whose
    detect() answers wins that pass. Kept insertion-ordered by Map. */
-const REGISTRY = new Map();
+/** @type {Map<string, FormatEntry>} */
+const REGISTRY = new Map(/** @type {[string, FormatEntry][]} */ ([]));
 
+/**
+ * @param {FormatEntry} entry
+ * @returns {FormatEntry} the same object, unchanged
+ * @throws {Error} when the entry names no format, has no detect, or a slot is not a function or null, or the format is held
+ */
 export function registerFormat(entry) {
   if (!entry || typeof entry.format !== "string" || !entry.format)
     throw new Error("a format entry must name its format");
   if (typeof entry.detect !== "function")
     throw new Error(`format "${entry.format}": detect(bytes, contentType) is required`);
-  for (const slot of ["parts", "structure", "text"]) {
+  for (const slot of /** @type {const} */ (["parts", "structure", "text"])) {
     if (entry[slot] != null && typeof entry[slot] !== "function")
       throw new Error(`format "${entry.format}": ${slot} must be a function or null`);
   }
@@ -85,16 +141,26 @@ export function registerFormat(entry) {
    half of the negative control). It touches only in-memory dispatch; the
    record holds no registry state to corrupt. Returns the removed entry so a
    test can restore exactly what it took out. */
+/**
+ * @param {unknown} format any key; the registry holds string keys only
+ * @returns {FormatEntry | null}
+ */
 export function unregisterFormat(format) {
+  if (typeof format !== "string") return null;
   const entry = REGISTRY.get(format) || null;
   REGISTRY.delete(format);
   return entry;
 }
 
+/**
+ * @param {unknown} format any key; the registry holds string keys only
+ * @returns {FormatEntry | null}
+ */
 export function getFormat(format) {
-  return REGISTRY.get(format) || null;
+  return (typeof format === "string" && REGISTRY.get(format)) || null;
 }
 
+/** @returns {string[]} the registered keys, in registration order */
 export function listFormats() {
   return [...REGISTRY.keys()];
 }
@@ -127,9 +193,16 @@ export function listFormats() {
 const HEAD_MAX = 1 << 20;
 /* The confidence the entries give the same bytes whole: an OpenDocument file is `certain` (its stored mimetype is read
    from the directory), an OPC package or a plain ZIP `likely` (the content-type map is deflated). */
-const ODF_FORMATS = new Set(["odt", "ods", "odp"]);
-const CONTAINER_FORMATS = new Set(["docx", "xlsx", "pptx", "odt", "ods", "odp", "zip"]);
+/** @type {Set<string>} the OpenDocument entries' own keys */
+const ODF_FORMATS = new Set([odtEntry.format, odsEntry.format, odpEntry.format]);
+/** @type {Set<string>} the container entries' own keys, and this module's zip */
+const CONTAINER_FORMATS = new Set([docxEntry.format, xlsxEntry.format, pptxEntry.format, ...ODF_FORMATS, "zip"]);
 
+/**
+ * @param {Uint8Array | null} b
+ * @param {string | null} ct
+ * @returns {Detection}
+ */
 function undetermined(b, ct) {
   return {
     format: "undetermined",
@@ -143,6 +216,12 @@ function undetermined(b, ct) {
 
 /* Passes 2 and 3 and the stated undetermined, once pass 1 has missed. `b` is the
    bytes (or, for a range source, its head) or null. */
+/**
+ * @param {Uint8Array | null} b
+ * @param {string | null} ct
+ * @param {string | null} nm
+ * @returns {Detection}
+ */
 function afterBytes(b, ct, nm) {
   if (ct) {
     for (const entry of REGISTRY.values()) {
@@ -157,13 +236,25 @@ function afterBytes(b, ct, nm) {
   return undetermined(b, ct);
 }
 
+/**
+ * @param {unknown} x
+ * @returns {x is RangeSource}
+ */
 function isRangeSource(x) {
   try {
-    return !!x && typeof x === "object" && !(x instanceof Uint8Array) && typeof x.readRange === "function"
-      && Number.isFinite(x.size);
+    if (!x || typeof x !== "object" || x instanceof Uint8Array) return false;
+    /** @type {{readRange?: unknown, size?: unknown}} the range source a caller hands in, read here (R32) */
+    const s = /** @type {{readRange?: unknown, size?: unknown}} */ (x);
+    return typeof s.readRange === "function" && Number.isFinite(s.size);
   } catch { return false; }
 }
 
+/**
+ * @param {RangeSource} src
+ * @param {string | null} ct
+ * @param {string | null} nm
+ * @returns {Promise<Detection>}
+ */
 async function detectRange(src, ct, nm) {
   const size = src.size;
   if (size <= 0) return afterBytes(null, ct, nm);
@@ -171,11 +262,13 @@ async function detectRange(src, ct, nm) {
   const head = got instanceof Uint8Array && got.length ? got : null;
   if (!head) return afterBytes(null, ct, nm);
   if (size <= HEAD_MAX) return detectFormat(head, ct, nm);
+  /** @type {{ok: boolean, format?: string, signals: string[]} | null} ooxml's discriminate answer, the parts read here */
   let container = null;
   for (const entry of REGISTRY.values()) {
+    /** @type {Detection | null} */
     let r;
     if (CONTAINER_FORMATS.has(entry.format)) {
-      container ??= await ooxml.discriminate({ size, read: (o, n) => src.readRange(o, n) }, null);
+      container ??= await ooxml.discriminate({ size, read: (/** @type {number} */ o, /** @type {number} */ n) => src.readRange(o, n) }, null);
       r = container && container.ok === true && container.format === entry.format
         ? { format: entry.format, confidence: ODF_FORMATS.has(entry.format) ? "certain" : "likely",
             signals: [localize("format-registry.formats.container_judged_from_end", "judged from the end record and the central directory of {size} bytes", { size: String(size) }),
@@ -187,6 +280,14 @@ async function detectRange(src, ct, nm) {
   return afterBytes(head, ct, nm);
 }
 
+/**
+ * Which format a document is (R9 to R13, R31, R32). Each argument counts only in
+ * its own form; anything else counts as not provided.
+ * @param {unknown} [bytes] a `Uint8Array`, or a `RangeSource` (then the answer is a Promise)
+ * @param {unknown} [contentType] a non-empty string
+ * @param {unknown} [name] a non-empty string
+ * @returns {Detection | Promise<Detection>}
+ */
 export function detectFormat(bytes, contentType, name) {
   if (isRangeSource(bytes)) {
     const ct = typeof contentType === "string" && contentType ? contentType : null;
@@ -224,7 +325,15 @@ export function detectFormat(bytes, contentType, name) {
    those two entries would otherwise find in them. No other entry's signature
    can begin with either of theirs. HEIC and TIFF are not registered (N853b §2
    (a)): they stay `undetermined`. */
+/**
+ * @param {string} format
+ * @param {number[]} signature
+ * @param {string} contentType
+ * @param {string} refusal
+ * @returns {FormatEntry}
+ */
 function pictureEntry(format, signature, contentType, refusal) {
+  /** @param {unknown} bytes @returns {boolean} */
   const signed = (bytes) => bytes instanceof Uint8Array && bytes.length >= signature.length
     && signature.every((b, i) => bytes[i] === b);
   const hex = signature.map((b) => b.toString(16).toUpperCase().padStart(2, "0")).join(" ");
@@ -269,6 +378,7 @@ const HTML_CONTENT_TYPES = ["text/html", "application/xhtml+xml"];
    legacy charset. Leading comments and an XML declaration are skipped; one
    that does not end inside the KiB leaves the root unseen, so the answer is no. */
 const HTML_HEAD_BYTES = 1024;
+/** @param {Uint8Array} bytes @returns {boolean} */
 function startsAsHtml(bytes) {
   const d = ooxml.decodeText(bytes.subarray(0, HTML_HEAD_BYTES), { kind: "html" });
   if (!d || d.ok !== true || typeof d.text !== "string") return false;
@@ -469,6 +579,10 @@ registerFormat({
    the key is then PRESENT AND NULL on the reading (an entry answered and this
    record cannot state what), which is a different fact from ABSENT (no entry
    with a decoding choice ever read this document). */
+/**
+ * @param {unknown} emitted what an entry's `dialect` answered
+ * @returns {ReadingDialect | null}
+ */
 export function readingDialect(emitted) {
   /* NEVER THROWS (R16), even on an object whose key read throws (a getter, a
      revoked Proxy): a key that cannot be read is a key that holds no value of
@@ -476,8 +590,13 @@ export function readingDialect(emitted) {
   try {
     if (!emitted || typeof emitted !== "object" || Array.isArray(emitted)) return null;
   } catch { return null; }
-  const get = (k) => { try { return emitted[k]; } catch { return undefined; } };
+  /** @type {{[k: string]: unknown}} the dialect object an entry emitted, read here by its named keys (R15) */
+  const rec = /** @type {{[k: string]: unknown}} */ (emitted);
+  /** @param {string} k @returns {unknown} */
+  const get = (k) => { try { return rec[k]; } catch { return undefined; } };
+  /** @param {string} k @returns {string | null} */
   const str = (k) => { const v = get(k); return typeof v === "string" && v ? v : null; };
+  /** @param {string} k @returns {string[]} */
   const strs = (k) => {
     try {
       const v = get(k);
@@ -487,6 +606,7 @@ export function readingDialect(emitted) {
   /* G131c, G131g: whether the encoding was assumed (a boolean or null) and the offsets of
      the windows whose encoding or delimiter differ from the file's (finite numbers only). */
   const assumed = get("assumed");
+  /** @returns {number[]} */
   const nums = () => {
     try {
       const v = get("disagree");
