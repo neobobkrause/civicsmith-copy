@@ -4357,6 +4357,10 @@ export async function pdfPageImages(doc, pageIdx) {
   return pageImagesOf(doc, pageIdx, null);
 }
 
+/** A resolved value that is a number, else null.
+ * @param {PdfValue} v @returns {number | null} */
+const numberOrNull = (v) => (typeof v === "number" ? v : null);
+
 /** `pdfPageImages` whose walk gives the thread back on a bounded slice when it carries a slicer (R45).
  * @param {PdfDoc} doc @param {number} pageIdx @param {WalkSlicer | null} sl @returns {Promise<PageImages>} */
 async function pageImagesOf(doc, pageIdx, sl) {
@@ -4400,13 +4404,13 @@ async function pageImagesOf(doc, pageIdx, sl) {
           if (sub === "Image") {
             const filters = imageFilters(doc, st.dict);
             const last = filters[filters.length - 1] || null;
-            const width = doc.resolve(st.dict.Width), height = doc.resolve(st.dict.Height);
             const placement = pdfImageRef(pageIdx, unitSquareRect(ctm), {
               mime: IMAGE_FILE_MIME[String(last)] ?? null,
               name: nameTok && nameTok.t === "name" ? nameTok.v : null,
               inline: false,
-              width: typeof width === "number" ? width : null,
-              height: typeof height === "number" ? height : null,
+              /* each resolved twice, as the reader always has: the second answer is the first's */
+              width: typeof doc.resolve(st.dict.Width) === "number" ? numberOrNull(doc.resolve(st.dict.Width)) : null,
+              height: typeof doc.resolve(st.dict.Height) === "number" ? numberOrNull(doc.resolve(st.dict.Height)) : null,
               filters,
               axis_aligned: ctm[1] === 0 && ctm[2] === 0,
             });
