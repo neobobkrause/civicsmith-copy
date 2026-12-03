@@ -83,17 +83,455 @@ export { unpack, archiveList, memberOf, membersOf, openedAmong, notArchivesAmong
          ARCHIVE_CHECK_READS } from "./unpack.mjs";
 
 
+/** @import { UnpackStore, UnpackAnswer } from './unpack.mjs' */
+/** @import { KeyedStore } from './keyed.mjs' */
+/** @import { RangeStore, HeldPart } from './range.mjs' */
+/** @import { EvidenceStore } from '../record-core/index.mjs' */
+/** @import { AdmitAnswer, ReportAnswer, GovernedFetchOptions } from '../host-governor/index.mjs' */
+
+
+/** @import { CaptureResult, ResumeState, QueueItem, FetchAnswer, SiteKnown, SiteObservation, LinkRecord, SubRecord, Rendition } from '../subresources.mjs' */
+/** @import { Identification, DigestCtx, ProfileRecord, HeaderMap } from '../../../docprofile/registry.mjs' */
+/** @import { Detection } from '../formats.mjs' */
+/** @import { EvidentiaryDigest } from '../odf.mjs' */
+
+/** @import { BoundStatement } from '../read-bounds.mjs' */
+/** @import { View } from '../../../jurisdictions/types.mjs' */
+/** @import { JsonValue, JsonList, JsonRecord } from '../record-core/index.mjs' */
+
+
+/* ---------------------------------------------------------------- the kinds this module takes and hands back (S4) */
+
+/** A response's headers as this act reads them, by lower-case name. @typedef {{[name: string]: string | undefined}} HeaderFields */
+/** R17: what the stack is identified from (docprofile's `identify`): the headers, the address, the content type and the text. @typedef {{headers: HeaderFields, locator: string | null, content_type: string | null, text: string, view?: View}} ProfileCtx */
+/**
+ * R17: a document's normalised digests, or why they are not determined.
+ * @typedef {Object} SubstanceDigests
+ * @property {boolean} determined
+ * @property {string | null} rendition
+ * @property {string | null} evidentiary
+ * @property {string} basis
+ * @property {string} [over]
+ * @property {string | null} [container]
+ * @property {boolean} [boundary_missed]
+ */
+/** R17: the active jurisdiction profiles' combined view, the ids it was combined from, and why. @typedef {{view: View | undefined, ids: JsonList | null, basis: string}} ProfileViewOf */
+
+/**
+ * The bindings and settings of the instance this act reads from the store's environment.
+ * @typedef {Object} CaptureEnv
+ * @property {unknown} [BIO_NOW_MS] K5205: the instant this copy reads as now, in milliseconds (a number or its text)
+ * @property {string | undefined} [VERSION]
+ * @property {string | undefined} [INSTANCE_NAME]
+ * @property {ReputationScanner | null | undefined} [FILE_SCANNER] R44: the scanner's binding
+ */
+/**
+ * R44: the scanner asked for an address's reputation (file-scanner R25), as a service binding answers.
+ * @typedef {Object} ReputationScanner
+ * @property {(url: string, init: {method: string, headers: {[name: string]: string}, body: string}) => Promise<{json: () => Promise<ReputationReply | null>}>} fetch
+ */
+/**
+ * R44: what the scanner's reputation answer is read for.
+ * @typedef {Object} ReputationReply
+ * @property {unknown} [ok]
+ * @property {unknown} [listed]
+ * @property {unknown[] | string | number | boolean | null | undefined} [categories]
+ * @property {unknown} [code]
+ */
+/** R44: a `url_reputation` spec (file-scanner R21), judged by the scanner. @typedef {{readonly tool_id?: unknown}} ToolSpec */
+/** R44: the tool as the caller hands it: a spec, null, or a reader answering either (or a promise of either). @typedef {ToolSpec | null | (() => unknown)} ReputationTool */
+/**
+ * R44: what the scanner said of the address, as the receipt records it.
+ * @typedef {Object} Reputation
+ * @property {string | null} tool
+ * @property {boolean | null} listed
+ * @property {string[]} categories
+ * @property {string} checked_at
+ * @property {string} [unanswered]
+ */
+/**
+ * R9, R28: the per-host governor the store hands in (host-governor's R1–R10, in process or over its stub).
+ * @typedef {Object} CaptureGovernor
+ * @property {(q: {readonly host: string, readonly peek?: boolean, readonly maxWaitMs?: number}) => AdmitAnswer | null | Promise<AdmitAnswer | null>} governorAdmit
+ * @property {(q: {readonly host: string, readonly status: number, readonly retry_after_ms: number | null}) => ReportAnswer | null | Promise<ReportAnswer | null>} governorReport
+ * @property {(q: {readonly host: string, readonly appetite_per_min: number}) => unknown} governorConfig
+ * @property {(host: string, at: number) => unknown} isHeld
+ */
+/** What this act reads of a governor's admission. @typedef {{readonly admitted?: boolean, readonly reason?: string, readonly wait_ms?: number, readonly retry_in_ms?: number}} Admission */
+/**
+ * The record's parts this act reads: its evidence store and its settings.
+ * @typedef {Object} CaptureCore
+ * @property {(() => EvidenceStore | null) | null | undefined} [evidenceStore]
+ * @property {((name: string) => JsonValue | Readonly<{unreadable: true}>) | null | undefined} [getSetting]
+ */
+/** provenance R5: whether the register holds a digest. @typedef {{readonly registered?: boolean}} RegisterHolds */
+/**
+ * R13: the acquisition receipt, as `provenance`'s register files it.
+ * @typedef {Object} Receipt
+ * @property {string} address
+ * @property {string} addressNorm
+ * @property {string} captureSha
+ * @property {string} retrieved
+ * @property {string} via
+ * @property {string} retrievalLocator
+ * @property {Reputation} reputation
+ */
+/**
+ * The register handed in: whether it holds a digest (R11, R20) and the receipt it files (R13).
+ * @typedef {Object} CaptureProvenance
+ * @property {((q: {sha: string}) => RegisterHolds | null | Promise<RegisterHolds | null>) | null | undefined} [registerHolds]
+ * @property {((r: Receipt) => unknown) | null | undefined} [recordReceipt]
+ */
+/** attestation R4: the receipt's signature, or why it was not made. @typedef {AnswerRecord} ReceiptSignature */
+/** R4: a Google Drive link this act exports (capture-sources' `readDriveAddress`), as it reads it. @typedef {{host: string, shape: string, kind: string, fileId: string | undefined, format: string, exportAddress: string, address: string, harvestable: boolean}} DriveCapture */
+/** R5: the renderer bound to the instance (capture-sources' `rendererFor`). @typedef {{kind: string, render: ((req: {[field: string]: AnswerValue}) => Promise<RenderReply>) | null}} Renderer */
+/** R6: the `render` block a render records (capture-sources' `renderBlock`). @typedef {{[field: string]: AnswerValue, status?: number, engine?: string, subresources?: Array<RenderedPart | null> | null}} RenderRecord */
+/** R6: `renderBlock`'s answer: the block, or why the answer is not a render. @typedef {{ok: boolean, render?: RenderRecord, problem?: string, failure_class?: string}} RenderBlock */
+/**
+ * capture R22: a capture session's queue entry this module parks: an owed fetch (R105) or a render (R5).
+ * @typedef {{readonly fetch: true} | {readonly render: true}} QueueMark
+ */
+/**
+ * R105: a parked fetch, as its session states it.
+ * @typedef {Object} FetchPending
+ * @property {string | undefined} [since]
+ * @property {number | null | undefined} [declared_bytes]
+ * @property {string | null | undefined} [why]
+ * @property {string} [failed]
+ * @property {string} [failed_at]
+ * @property {string} [session]
+ * @property {boolean} [delivering]
+ */
+/**
+ * The state a capture session holds (capture R22): the walk's own resume state (R19), and what this act parks beside it.
+ * @typedef {Object} SessionMarks
+ * @property {Array<QueueItem | QueueMark>} [queue]
+ * @property {string | null} [opened_by]
+ * @property {string} [project]
+ * @property {string | null | undefined} [cls]
+ * @property {string | undefined} [store]
+ * @property {FetchPending} [fetch_pending]
+ * @property {{sha256: string, since: string, answer: AcquireBody}} [fetch_done]
+
+ * @property {{since: string, body: AcquireBodyIn, answer?: RenderReply}} [render_pending]
+ * @property {{sha256: string, since: string, document: CaptureDocument | undefined}} [render_done]
+ * @property {AcquireBodyIn} [body]
+ * @property {string} [when0] R19: the walk's own resume state (subresources' `ResumeState`), beside its queue
+ * @property {number} [discovered]
+ * @property {number} [spent]
+ * @property {SubRecord[]} [records]
+ * @property {LinkRecord[]} [links]
+ * @property {SiteObservation[]} [siteObservations]
+ * @property {{[ref: string]: string | null}} [refToUrl]
+ * @typedef {SessionMarks} SessionState
+ */
+/**
+ * capture R22: a capture session as the store loads it.
+ * @typedef {Object} LoadedSession
+ * @property {boolean} [found]
+ * @property {string} [note]
+ * @property {string} session
+ * @property {string} locator
+ * @property {string} primarySha
+ * @property {string} primaryFile
+ * @property {string} base
+ * @property {SessionState} state
+ */
+/**
+ * capture R22: a capture session as the store lists it.
+ * @typedef {Object} LiveSession
+ * @property {string} session
+ * @property {string} [locator]
+ * @property {string} [primarySha]
+ * @property {string} [created]
+ * @property {string} [updated]
+ * @property {string} expires
+ * @property {SessionState | null} [state]
+ */
+/**
+ * capture R22: a capture session as this act saves it.
+ * @typedef {Object} SessionSave
+ * @property {string} session
+ * @property {string} locator
+ * @property {string} primarySha
+ * @property {string} primaryFile
+ * @property {string} base
+ * @property {AnswerRecord} state
+ * @property {number} [ttlMs]
+ * @property {number} at
+ */
+/** capture R22: what a save answers. @typedef {{readonly saved?: boolean, readonly ticks?: number}} SessionSaved */
+/**
+ * D-492, D-520: the render allowance's admission, as the store answers it.
+ * @typedef {Object} RenderAdmission
+ * @property {string} state
+ * @property {AnswerValue} [slot]
+ * @property {number} [running]
+ * @property {number} [cap]
+ * @property {number} [allowance_ms]
+ * @property {string} [day]
+ * @property {number} [spent_ms]
+ * @property {number} [reserved_ms]
+ * @property {number} [reserve_ms]
+ * @property {number} [deferred]
+ */
+/**
+ * R116: one row of the plane's job table, as this act registers it.
+ * @typedef {Object} JobEntry
+ * @property {string} kind
+ * @property {string | undefined} [sha]
+ * @property {string} [session]
+ * @property {readonly string[]} [parts]
+
+ */
+/** R116: the registrar's answer. @typedef {{readonly ok?: boolean, readonly reason?: string, readonly existed?: boolean, readonly state?: unknown}} JobAnswer */
+/** R96, R116: the keep owed to the plane, `{sha, parts}`, and its answer. @typedef {(k: {sha: string | undefined, parts: string[]}) => {readonly ok?: boolean} | null | Promise<{readonly ok?: boolean} | null>} KeepLater */
+/** R100: the plane's owed-work hook. @typedef {(entry: JobEntry) => {readonly ok?: boolean} | null | Promise<{readonly ok?: boolean} | null>} OwedLater */
+/** capture R23: the platform's ceiling, as last observed. @typedef {{readonly observed?: number | null, readonly probeDue?: boolean}} CaptureLimit */
+/** capture R27: one link of a page, as the store files it. @typedef {{ref: string, address: string | null, address_norm: string, citation_norm: string, fragment: string | null, type: string, origin: string | undefined, chrome: boolean, chrome_basis: string | null}} FiledLink */
+/** R19: the walk's answer, with what the store answered of it (`session`, `siteRecord`, `limitRecord`). @typedef {CaptureResult & {session?: SessionSaved | null, siteRecord?: JsonValue | undefined, limitRecord?: JsonValue | undefined}} SubsResult */
+/** R19: the walk's outcome: the walk, or why it was not made, and the session it parked. @typedef {{subs: SubsResult | null, skipped: Skipped | null, sessionId?: string | null}} Walked */
+/** R6: the served page beside its render. @typedef {{file: string, sha256: string, bytes: number, method: string, content_type?: string, transport: Transport}} ShellRecorded */
+/** R14: the transport record of a fetch. @typedef {{requested: string, resolved: string, redirected: boolean, status: number, http_headers: string[][], peer_address: null, peer_address_unavailable: string}} Transport */
+/** R108: what of a page's supporting files was kept. @typedef {{kept: number, skipped: number, total: number, reasons: SupportReason[], not_walked?: string, pictures_unread?: {count: number, bytes: number}}} Supporting */
+/** R108: one reason supporting files were not kept, and how many. @typedef {{reason: string, count: number, limit?: number, detail?: string}} SupportReason */
+/** R108: a supporting file the walk recorded. @typedef {{readonly ok?: boolean, readonly reason?: string | undefined, readonly cap?: number, readonly budgetBytes?: number, readonly bytes?: number | undefined, readonly kind?: string, readonly content_type?: string | null | undefined}} SupportRecord */
+/** R108: a file the render's page loaded. @typedef {{readonly sha256?: string, readonly type?: string, readonly digest_reason?: string, readonly bytes?: number}} RenderedPart */
+
+/** R100, R105: what the plane's `deliver` answered: `ok`, else the refusal's code and the facts it carried. @typedef {{[field: string]: JsonValue | undefined, ok?: boolean}} DeliveryAnswer */
+/** R100, R105: an owed entry's outcome for the plane's ledger. @typedef {{ok: boolean, done?: boolean, final?: boolean, outstanding?: number | undefined, reason?: string | undefined, detail?: string | AnswerRecord}} OwedAnswer */
+/** R46: one of a member's open captures. @typedef {{session: string, locator: string | null, primary_sha: string | null, started: string | null, updated: string | null, expires: string, outstanding: number, fetch_pending?: FetchPending}} OpenCapture */
+/**
+ * What `index.mjs` itself reads of the capture store handed in (capture's own, K72 (11)).
+ * @typedef {Object} IndexStore
+ * @property {CaptureEnv | null} [env]
+ * @property {CaptureCore | null} [core]
+ * @property {CaptureGovernor | null} [governor]
+ * @property {CaptureProvenance | null} [provenance]
+ * @property {{signReceipt?: ((q: {captureSha: string, retrievalLocator: string, retrieved: string}) => ReceiptSignature | null | undefined | Promise<ReceiptSignature | null | undefined>) | null | undefined} | null} [attestation]
+ * @property {string[] | null} [ownHosts] R42
+ * @property {ReputationTool | undefined} [reputation] R44
+ * @property {ReputationScanner | null} [fileScanner] R44
+ * @property {(q: {addressNorm: string}) => Reachability} sourceReachability R3
+ * @property {(q: {addressNorm: string, outcome: string, status: number | null, at: string}) => unknown} recordSourceOutcome
+ * @property {(q: {addressNorm: string, captureSha: string}) => {etag?: string | null, lastModified?: string | null} | null} validatorsOf R22
+ * @property {(q: {addressNorm: string, captureSha: string, etag: string | null, lastModified: string | null, at: string}) => unknown} recordValidators R22
+ * @property {(q: {session: string}) => LoadedSession | {found?: false, note?: string} | null} loadCaptureSession
+ * @property {(q: SessionSave) => SessionSaved | null} saveCaptureSession
+ * @property {(q: {session: string}) => unknown} dropCaptureSession
+ * @property {((at: number) => LiveSession[] | null) | null} [liveCaptureSessions] R46
+ * @property {(q: {allowanceMs: number, reserveMs: number, cap: number, at: string}) => RenderAdmission | null} renderAdmit D-492
+ * @property {(q: {ms: number, releaseMs: number, slot: AnswerValue, at: string}) => unknown} renderSpend D-492
+ * @property {(q: {captureSha: string, actor: string, at: string}) => unknown} recordCaptureActor R16
+ * @property {((q: {captureSha: string, question: string, by: string | null, at: string}) => {recorded?: boolean} | null | Promise<{recorded?: boolean} | null>) | null} [recordCapturedFor] R47
+ * @property {((q: {captureSha: string, attempts: Attestation[], by: string | null}) => unknown) | null} [recordLateAttestations] R20
+ * @property {(q: {kind: string, captureSha: string, subject: string, locator: string, title?: string, at: string}) => unknown} taskEnqueue R15
+ * @property {(runtime: string) => CaptureLimit | null} captureLimit capture R23
+ * @property {(q: {runtime: string, observed: number | null}) => JsonValue | undefined} recordCaptureLimit capture R23
+ * @property {(q: {host: string}) => {assets?: {[norm: string]: SiteKnown} | null}} siteAssets
+ * @property {(q: {host: string, primarySha: string, observations: SiteObservation[]}) => JsonValue | undefined} recordSiteAssets
+ * @property {() => number} subresourceStaggerMs D-95
+ * @property {(q: {sourceCapture: string, capturedAt: string, links: FiledLink[]}) => unknown} recordLinks capture R27
+ * @property {(event: string, m: {metric: string, value: number, detail: string}) => unknown} emit capture R55
+ * @property {((e: JobEntry) => JobAnswer | null) | null} [registerJob] R116
+ * @property {(() => unknown) | null} [armJobs] R116
+ * @property {OwedLater | null} [owedLater] R100
+ * @property {KeepLater | null} [keepLater] R96
+ */
+/** Every act takes the capture store as its first argument: what each file of this module reads of it. @typedef {UnpackStore & KeyedStore & RangeStore & IndexStore} CaptureStore */
+/**
+ * R23: the one credential admitted for a capture request's scope (capture-sources R56): how it rides, its secret, and whose it is.
+ * @typedef {Object} Credential
+ * @property {string} kind `login`, `user-agent` or `other`
+ * @property {string} secret
+ * @property {string | null} [credential]
+ * @property {string | null} [supplied_by]
+ * @property {string | null} [scope]
+ * @property {string | null} [project]
+ */
+/** R22: request headers by name. @typedef {{[name: string]: string}} RequestHeaders */
+/** What the governed fetch hands the fetch: the redirect mode and the request headers. @typedef {{readonly redirect?: string, readonly headers?: {readonly [name: string]: string}}} OutboundInit */
+/**
+ * R95: the milliseconds each stage of an `acquire` took, kept current as the stages run; the caller may hand its own object in.
+ * @typedef {Object} Timings
+ * @property {number} start
+ * @property {number | null} end
+ * @property {{[stage: string]: number}} stages
+ * @property {{name: string, since: number} | null} running
+ * @property {{download: number, hash: number, store: number} | null} split
+ */
+/** R95, R103: the stages' milliseconds as an answer states them. @typedef {{total_ms: number, stages: {[stage: string]: number}, read_split?: {download: number, hash: number, store: number}, running?: string}} StageTimes */
+/** R115: the byte ledger an act counts what it holds by (runtime-limits' `byteLedger`), as this act calls it. @typedef {{readonly hold: (n: number, tag: string) => void, readonly release: (n: number, tag: string) => void}} LedgerLike */
+/** R116: work a call owed and could not register. @typedef {{kind: string, reason: string}} JobNote */
+/** A value as a caller hands it, its kind not stated: read only where a check below tells what it is. @typedef {unknown[] | string | number | boolean | null | undefined | {readonly [field: string]: unknown}} Loose */
+/**
+ * The body a caller hands `acquire` (the door's JSON, the drain's row, a session's carried body): `file` (R16, the name the document is
+ * filed under) and every other member as JSON carries it: `via`, `request`, `for`, `address`, `at`, `locator`, `render`, `continue`,
+ * `authority`, `subresources`, `coArchive`, `project`.
+ * @typedef {{[field: string]: JsonValue | undefined, file?: string | null}} AcquireBodyIn
+ */
+
+/**
+ * K58: the row the in-process drain hands `acquire` (never a request's): everything that decides what leaves this instance.
+ * @typedef {Object} CaptureRequest
+ * @property {string} locator
+ * @property {string | null} [purpose]
+ * @property {string | null} [agent]
+ * @property {unknown} [render]
+ * @property {{readonly kind?: unknown, readonly matched_sweep?: JsonValue, readonly deeming_actor?: JsonValue} | null} [origin] R21, R31
+ * @property {Loose} [scope] R31: the sweep's in-scope prefixes
+ * @property {unknown} [heldSha] R22
+ * @property {Credential | null} [credential] R23
+ * @property {unknown} [coArchive] R43
+ */
+/**
+ * R5: a renderer's reply as this act reads it (capture-sources' renderer), or what `keepReply` kept in its place (`kept`).
+ * @typedef {Object} RenderReply
+ * @property {boolean} [ok]
+ * @property {string} [html]
+ * @property {string} [error]
+ * @property {string} [failure_class]
+ * @property {number} [elapsed_ms]
+ * @property {Array<{readonly body_base64?: AnswerValue, readonly body_text?: AnswerValue, readonly [field: string]: AnswerValue} | null> | null} [requests]
+ * @property {boolean} [kept]
+ * @property {string} [rsha]
+ * @property {boolean} [existed]
+ * @property {AnswerValue[] | null} [digests]
+ * @property {RenderReply} [reply]
+ */
+/**
+ * The options a caller hands `acquire` (and the acts that run it: `owedRun`, `owedFetch`): who calls, what the plane hands in, and the bounds.
+ * @typedef {Object} AcquireOpts
+ * @property {Timings | null} [timings] R95
+ * @property {string | null} [cls] the control plane's caller class
+ * @property {boolean} [member] whether the caller is a member session
+ * @property {string | null} [sessMember] that member
+ * @property {string} [storeName]
+ * @property {CaptureRequest | null} [captureRequest] K58: only from the in-process drain
+ * @property {string[] | null} [ownHosts] R42
+ * @property {ReputationTool | undefined} [reputation] R44
+ * @property {ReputationScanner | null} [fileScanner] R44
+ * @property {number} [renderWaitMs] R5
+ * @property {{answer: RenderReply | null | undefined} | null} [renderResume] R5: the render being finished
+ * @property {string | null} [heldSha] R22
+ * @property {number} [acquireBarMs] R5
+ * @property {number} [promoteReserveMs] R5
+ * @property {JobNote[]} [jobNotes] R116
+ * @property {Registrar | null} [registerJob] R116
+ * @property {(() => unknown) | null} [armJobs] R116
+ * @property {OwedLater | null} [owedLater] R100
+ * @property {KeepLater | null} [keepLater] R96
+ * @property {boolean} [inlineFetch] R105: the alarm's own fetch, read whole
+ * @property {LedgerLike | null} [ledger] R115
+ * @property {number} [fetchWaitMs] R105
+ * @property {number[]} [renderBackoffMs] R118
+ * @property {boolean} [renderFinal] R99
+ * @property {number} [postKeepMs] R112
+ * @property {number} [boundMs] R96
+ * @property {number} [renderStaleMs] R99
+ * @property {boolean} [keepSession] R100
+ * @property {((d: {answer: DeliveredAnswer, session: string}) => DeliveryAnswer | null | undefined | Promise<DeliveryAnswer | null | undefined>) | null} [deliver] R100, R105: the plane's promotion of a finished document
+ */
+
+/** R116: the registrar. @typedef {(e: JobEntry) => JobAnswer | null} Registrar */
+/** R100, R116: the hand-off of owed work, answering whether it was taken. @typedef {(entry: JobEntry) => Promise<boolean>} Owe */
+/** A response's headers as this act asks them for one value. @typedef {{readonly get?: (name: string) => string | null} | null | undefined} HeaderGetter */
+/** R96: a keep's outcome. @typedef {{ok: true, kept: boolean} | {ok: false, why: string}} KeepAnswer */
+/** A body's reader as this act reads it. @typedef {{read: () => Promise<{done: false, value: Uint8Array} | {done: true, value?: Uint8Array}>, cancel: (why?: unknown) => Promise<void>}} BodyReader */
+/**
+ * A response as this act reads it: the host's, or the one `replayed` answers for a memento read ahead (R32).
+ * @typedef {Object} FetchedFields
+ * @property {number} status
+ * @property {boolean} ok
+ * @property {string} url
+ * @property {Headers} headers
+ * @property {{readonly getReader?: () => BodyReader, readonly cancel?: (why?: unknown) => Promise<void>} | null} body
+ * @typedef {Readonly<FetchedFields>} Fetched
+ */
+/** R35: the instant asked about, as the lookup reads it. @typedef {{readonly at: string | null, readonly ms: number | null}} Asked */
+/** R35: the instant asked about beside the memento's own datetime. @typedef {{asked_at: string, memento_datetime: string, apart_seconds: number, asked_note: string}} AskedReading */
+/** R35: the instant asked about, read: none (now), an instant, or its refusal. @typedef {{ok: true, at: null, ms: null} | {ok: true, at: string, ms: number, timestamp: string} | {ok: false, status: number, payload: Body}} AskedInstant */
+
+/** A value as an answer carries it: JSON, a member that is undefined being left out when it is written. @typedef {string | number | boolean | null | undefined | AnswerList | AnswerRecord} AnswerValue */
+/** A list as an answer carries it. @typedef {AnswerValue[]} AnswerList */
+/** An object as an answer carries it. @typedef {{[field: string]: AnswerValue}} AnswerRecord */
+/** A body an act answers. @typedef {AnswerRecord} Body */
+/** An act's answer: its status and body. @typedef {{status: number, body: Body}} Answer */
+/**
+ * R1–R23: the document `acquire` answers for the caller to promote (it writes no bundle, R25): JSON throughout, its file and its capture's
+ * digest named.
+ * @typedef {{[field: string]: AnswerValue, file: string, capture: {[field: string]: AnswerValue, sha256: string}}} CaptureDocument
+ */
+/** R19: why the supporting files were not walked. @typedef {{[field: string]: AnswerValue, reason: string}} Skipped */
+/**
+ * `acquire`'s answer body: JSON throughout; the members its own acts read of it named.
+ * @typedef {{[field: string]: AnswerValue, reason?: string, status?: number, document?: CaptureDocument | undefined, subresources_skipped?: Skipped, snapshot?: {[field: string]: AnswerValue, outstanding?: number}}} AcquireBody
+ */
+/** `acquire`'s answer. @typedef {{status: number, body: AcquireBody}} AcquireAnswer */
+/** R100, R104, R105: what the plane's `deliver` is handed to promote. @typedef {AcquireBody} DeliveredAnswer */
+/**
+ * R17: the profile of a capture: docprofile's record, the content type judged under the view, the normalisation, the format and the digests.
+ * @typedef {Object} ProfileFields
+ * @property {string} content_type
+ * @property {string | undefined} content_type_label
+ * @property {number | undefined} content_type_version
+ * @property {string} content_type_confidence
+ * @property {string[]} content_type_signals
+ * @property {string | null} contract
+ * @property {{region: string, label: string}[]} normalised
+ * @property {boolean} boundary
+ * @property {string | null} source_content_type
+ * @property {boolean} profiled_from_text
+ * @property {TextEncodingRead} [text_encoding]
+ * @property {JsonList | null} jurisdiction_view
+ * @property {Detection} format
+ * @property {SubstanceDigests} [digests]
+ * @typedef {ProfileRecord & ProfileFields} CaptureProfile
+ */
+/** R120: how a profile's text was decoded, or why it was not. @typedef {{encoding: string, assumed: boolean, replaced: number, replaced_ratio: number} | {failure: string, name: string | null}} TextEncodingRead */
+/** R20 (C-18.1): one co-attestation attempt as the register records it, attestation's own words beside it. @typedef {{[field: string]: AnswerValue, service: string, attempted: boolean, ok: boolean}} Attestation */
+/** An answer of a refusal before the act's own answer is made: its status and body. @typedef {{ok: false, status: number, payload: Body}} Refused */
+/** R9: a governed fetch's outcome: fetched (`res`, with the cool-off a refusing status set), or refused by the governor. @typedef {{res: Response, retry_in_ms?: number, refusedByGovernor?: undefined, reason?: undefined} | {refusedByGovernor: true, reason: string, retry_in_ms: number, res?: undefined}} GovernedAnswer */
+/** R32: a memento considered and why it was not used. @typedef {{uri?: string, refused?: string, reason?: string, timestamp?: string | null}} Considered */
+/**
+ * R32: what the archive answered for a memento, as this act reads it (capture-sources' `readMementoAnswer`).
+ * @typedef {Object} MementoAnswer
+ * @property {boolean} ok
+ * @property {string} [kind]
+ * @property {number | null} [status]
+ * @property {string} [location]
+ * @property {string | null} [memento_uri]
+ * @property {string} [original]
+ * @property {string} [timestamp]
+ * @property {string} [reason]
+ * @property {string} [detail]
+ */
+/** R32: what a lookup's caller made of a memento's body: the lookup's end (`fail`), a row refused over its bytes (`row`), else the memento taken, with what was read of it. @typedef {{fail?: Refused, row?: object | null, sha?: string | undefined, bytes?: number, res?: Fetched | undefined}} Taken */
+/** R3: whether a document has been unreachable long enough for the archive fallback, and why. @typedef {{fallback_eligible?: boolean, basis?: string}} Reachability */
+/** R32: the memento a lookup found. @typedef {Taken & {ok: true, answer: MementoAnswer, locator: string, rows: object[], considered: Considered[]}} MementoFound */
+
+/** The `size` an object's metadata states, read as `head.size` reads it (a primitive states none).
+ *  @param {unknown} head @returns {unknown} */
+const sizeOf = (head) => (typeof head === "object" || typeof head === "function") && head !== null && "size" in head ? head.size : undefined;
+/** A thrown value's `message`, read as `e.message` reads it (a primitive states none).
+ *  @param {unknown} e @returns {unknown} */
+const messageOf = (e) => (typeof e === "object" || typeof e === "function") && e !== null && "message" in e ? e.message : undefined;
+
+/** @param {ArrayBuffer} b @returns {string} */
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+/** @param {number} [when] @returns {string} */
 const stampSecond = (when = Date.now()) => new Date(when).toISOString().replace(/\.\d+Z$/, "Z");
 /* K5132's rule for the capture sessions this act reads and saves (K5205): a handed instant (milliseconds) answers first, then the store's
    environment (`BIO_NOW_MS`), else the wall clock. Capture's sessions expire and list on the instant they are given. */
+/** @param {{readonly env?: CaptureEnv | null | undefined} | null | undefined} cap @param {unknown} [at] @returns {number} */
 const instantOf = (cap, at = null) => {
   const handed = at ?? (cap && cap.env ? cap.env.BIO_NOW_MS : undefined);
   return handed !== undefined && handed !== null && handed !== "" && Number.isFinite(Number(handed)) ? Number(handed) : Date.now();
 };
 
-/* Full 64-hex SHA-256 of a string or a byte view: what docprofile's `digests()` calls to name each normalised
-   variant, over the SAME raw bytes for `identity`, which must equal the capture sha. */
+/** Full 64-hex SHA-256 of a string or a byte view: what docprofile's `digests()` calls to name each normalised
+   variant, over the SAME raw bytes for `identity`, which must equal the capture sha.
+   @param {string | ArrayBuffer | ArrayBufferView} v @returns {Promise<string>} */
 export async function sha256Hex(v) {
   return hex(await crypto.subtle.digest("SHA-256", typeof v === "string" ? new TextEncoder().encode(v) : v));
 }
@@ -102,12 +540,14 @@ export async function sha256Hex(v) {
    code is a STRING LITERAL at each site so the DEC-49 guard can compare it; a code with no sentence throws. N228:
    `driveRow` is no longer exported: monitoring answers its tick's C-48.8 and C-48.9 from `DRIVE_CAPTURE_CHECKS`
    itself, so no module reads capture's. */
+/** @param {keyof typeof DRIVE_CAPTURE_CHECKS} code @returns {{code: string, check: string, translation: string}} */
 const driveRow = (code) => {
   const row = DRIVE_CAPTURE_CHECKS[code];
   if (!row || typeof row.translation !== "string" || !row.translation)
     throw new Error(`driveRow: ${code} has no DRIVE_CAPTURE_CHECKS row with a canned translation (DEC-49).`);
   return { code, check: row.check, translation: row.translation };
 };
+/** @param {keyof typeof RENDER_CAPTURE_CHECKS} code @returns {{code: string, check: string, translation: string}} */
 const renderRow = (code) => {
   const row = RENDER_CAPTURE_CHECKS[code];
   if (!row || typeof row.translation !== "string" || !row.translation)
@@ -122,6 +562,8 @@ const renderRow = (code) => {
    the letter one rank above it in the same grade array, never typed, so a change of doctrine moves the sentence
    with it. It REFUSES TO COMPOSE a sentence it cannot make true: with no letter above the ceiling it throws at
    load, which stops the plane, rather than shipping "Grade null needs a chain-of-custody web archive". */
+/** @param {string | null | undefined} ceiling @param {string | null | undefined} unreachable @returns {string}
+ *  @throws {Error} when there is no grade above the ceiling */
 export const acquireGradeNote = (ceiling, unreachable) => {
   if (!ceiling || !unreachable)
     throw new Error("op=acquire's note states what this surface earns AND the grade above it; "
@@ -134,7 +576,8 @@ export const ACQUIRE_GRADE_NOTE = acquireGradeNote(EARNED_CAPTURE_CEILING, UNREA
  *  not disguise its requests; a bare token matches no browser and no known-good crawler pattern, and a great many WAF
  *  rulesets refuse exactly that shape. The STRING is composed by this module's `civicsmithUserAgent` (R24) so the drain's
  *  conduct check reads the bytes that will be sent. A DELEGATED member-browser agent is returned verbatim: it reaches
- *  here only from the capture-request arm, read from a row the conduct check already judged (PL-4, BOB-3). */
+ *  here only from the capture-request arm, read from a row the conduct check already judged (PL-4, BOB-3).
+ *  @param {CaptureEnv | null | undefined} env @param {string} [purpose] @param {unknown} [delegated] @returns {string} */
 export function userAgent(env, purpose = "acquire", delegated = null) {
   if (typeof delegated === "string" && delegated.trim() !== "") return delegated.trim();
   return civicsmithUserAgent((env && env.VERSION) || "0.0.0", (env && env.INSTANCE_NAME) || "unnamed", purpose);
@@ -147,6 +590,7 @@ export const PROFILE_TEXT_MAX = boundOf("capture", "profile_text_bytes");
 export const FORMAT_HEAD = 1024;
 /* D-351: the bound on reading an OpenDocument capture back whole for its container digest. Chosen, not measured. */
 export const ODF_DIGEST_MAX = boundOf("acquisition", "odf_digest_bytes");   // R122: quoted from READ_BOUNDS
+/** @param {string | null | undefined} ct @param {number} total @param {boolean} multipart @returns {boolean} */
 export function profilesAsText(ct, total, multipart) {
   return !multipart && total <= PROFILE_TEXT_MAX
     && /^(?:text\/|application\/(?:xhtml\+xml|xml|json)|application\/[a-z0-9.+-]*\+xml)/i.test(ct || "");
@@ -157,12 +601,14 @@ export function profilesAsText(ct, total, multipart) {
  *  declared `type` when it is a text type (`profilesAsText`), or, when none is declared, the type a `.txt`, `.md`, `.csv`, `.tsv` or `.tab` name
  *  stands for (csv-reader's delimited names); and only for bytes that are text, valid UTF-8 with no NUL, within what a profile reads as text (`PROFILE_TEXT_MAX`).
  *  A declared type that is not text is never overridden by a name. Pure; never throws. */
-const NAME_TEXT_TYPES = Object.freeze({ txt: "text/plain", md: "text/markdown", csv: "text/csv", tsv: "text/tab-separated-values", tab: "text/tab-separated-values" });
+const NAME_TEXT_TYPES = Object.freeze(/** @type {{readonly [ext: string]: string | undefined}} */ ({ txt: "text/plain", md: "text/markdown", csv: "text/csv", tsv: "text/tab-separated-values", tab: "text/tab-separated-values" }));
+/** @param {{readonly bytes?: unknown, readonly type?: unknown, readonly name?: unknown}} [args] @returns {string | null} */
 export function textTypeOf({ bytes = null, type = null, name = null } = {}) {
   try {
     if (!(bytes instanceof Uint8Array) || bytes.length > PROFILE_TEXT_MAX) return null;
     const named = typeof type !== "string" || type === "" ? /\.(txt|md|csv|tsv|tab)$/i.exec(typeof name === "string" ? name : "") : null;
-    const readAs = named ? NAME_TEXT_TYPES[named[1].toLowerCase()] : type;
+    const readAs = named ? NAME_TEXT_TYPES[String(named[1]).toLowerCase()] : type;
+
     if (typeof readAs !== "string" || readAs === "" || !profilesAsText(readAs, bytes.length, false)) return null;
     /* R120: the one decode; UTF-16 carries NULs by its nature, any other NUL is a binary file; replacement over 0.5 % is not text */
     const d = decodeText(bytes, { declared: charsetOf(readAs) ?? undefined, kind: /html|xml/i.test(readAs) ? (/html/i.test(readAs) ? "html" : "xml") : undefined, name: charsetOf(readAs) ?? undefined });
@@ -175,14 +621,17 @@ export function textTypeOf({ bytes = null, type = null, name = null } = {}) {
 /** R17's `digests`: THE ONE FUNCTION that decides whether a document's normalised digests can be trusted to assert
  *  sameness, and computes them when they can (FW-4; op=monitor asks the same question, D-60). `determined` only
  *  under a CERTAIN textual handler whose read-back bytes hash to `sha`; D-351's container arm for an OpenDocument
- *  package whose content.xml can speak for the substance. Null digests otherwise, never invented. */
+ *  package whose content.xml can speak for the substance. Null digests otherwise, never invented.
+ *  @param {Uint8Array | null} profileBytes @param {Identification} stackId @param {ProfileCtx} profCtx @param {string} sha
+ *  @param {boolean} multipart @param {Uint8Array | null} [containerBytes] @returns {Promise<SubstanceDigests>} */
 export async function substanceDigests(profileBytes, stackId, profCtx, sha, multipart, containerBytes = null) {
   const digestCertain = !!profileBytes && stackId.handler.textual === true && stackId.confidence === CONFIDENCE.CERTAIN;
   if (!digestCertain && !profileBytes && containerBytes && !multipart) {
+    /** @type {EvidentiaryDigest | {determined: false, flavour: string, basis: string}} */
     let od;
     try { od = await odfEvidentiaryDigest(containerBytes, sha256Hex); }
     catch (e) { od = { determined: false, flavour: "unread",
-      basis: word("acquisition.basis.container_digest_taken", { e: String(e && e.message || e).slice(0, 90) }) }; }
+      basis: word("acquisition.basis.container_digest_taken", { e: String(e && messageOf(e) || e).slice(0, 90) }) }; }
     if (od.determined) {
       if (await sha256Hex(containerBytes) !== sha)
         return { determined: false, rendition: null, evidentiary: null,
@@ -211,27 +660,30 @@ export async function substanceDigests(profileBytes, stackId, profCtx, sha, mult
  *  off it, white space trimmed, at most 200 characters; null when the source gives none, never made up from the host or the date.
  *  Pure; never throws. */
 export const FILE_NAME_MAX = 200;
+/** @param {{readonly get?: (name: string) => string | null} | null | undefined} headers @param {unknown} address @returns {string | null} */
 export function fileNameOf(headers, address) {
+  /** @param {unknown} v @returns {string | null} */
   const clean = (v) => {
     if (typeof v !== "string") return null;
-    const last = v.replace(/\\/g, "/").split("/").pop().replace(/[\u0000-\u001f\u007f]/g, "").trim();
+    const last = String(v.replace(/\\/g, "/").split("/").pop()).replace(/[\u0000-\u001f\u007f]/g, "").trim();
     return last && last.length <= FILE_NAME_MAX && last !== "." && last !== ".." ? last : null;
   };
+  /** @param {string} v @returns {string | null} */
   const decode = (v) => { try { return decodeURIComponent(v); } catch { return null; } };
   try {
     const cd = headers && typeof headers.get === "function" ? headers.get("content-disposition") : null;
     if (typeof cd === "string") {
       const ext = /filename\*\s*=\s*([^;]*)/i.exec(cd);
       if (ext) {
-        const m = /^\s*([A-Za-z0-9._-]+)'[^']*'(.*)$/.exec(ext[1].trim());
-        const got = m ? (/^utf-?8$/i.test(m[1]) ? decode(m[2]) : null) : null;
+        const m = /^\s*([A-Za-z0-9._-]+)'[^']*'(.*)$/.exec(String(ext[1]).trim());
+        const got = m ? (/^utf-?8$/i.test(String(m[1])) ? decode(String(m[2])) : null) : null;
         const c = clean(got); if (c) return c;
       }
       const plain = /(?:^|;)\s*filename\s*=\s*("((?:[^"\\]|\\.)*)"|[^;]*)/i.exec(cd);
-      if (plain) { const c = clean(plain[2] !== undefined ? plain[2].replace(/\\(.)/g, "$1") : plain[1].trim()); if (c) return c; }
+      if (plain) { const c = clean(plain[2] !== undefined ? plain[2].replace(/\\(.)/g, "$1") : String(plain[1]).trim()); if (c) return c; }
     }
     if (typeof address === "string") {
-      const seg = new URL(address).pathname.split("/").pop();
+      const seg = String(new URL(address).pathname.split("/").pop());
       const c = clean(decode(seg));
       if (c && /\.[A-Za-z0-9]{1,8}$/.test(c)) return c;
     }
@@ -246,7 +698,10 @@ export function fileNameOf(headers, address) {
  *  `{sha256, handler, handler_version, digests}`, `digests` as R17 states them (`determined` only under a certain stack whose
  *  normalised bytes hash to the capture's identity). The bytes are bounded as R17's are (`PROFILE_TEXT_MAX`, `ODF_DIGEST_MAX`);
  *  past them the digests are undetermined. Never throws. */
+/** @param {{readonly bytes?: unknown, readonly headers?: HeaderFields, readonly locator?: string | null, readonly contentType?: string | null, readonly view?: View | undefined}} [args]
+ *  @returns {Promise<{sha256: string | null, handler: string | null, handler_version: number | null | undefined, digests: SubstanceDigests}>} */
 export async function servedSubstance({ bytes, headers = {}, locator = null, contentType = null, view = undefined } = {}) {
+  /** @param {string} basis @param {string | null} [sha] */
   const undetermined = (basis, sha = null) => ({ sha256: sha, handler: null, handler_version: null,
     digests: { determined: false, rendition: null, evidentiary: null, basis } });
   try {
@@ -259,13 +714,14 @@ export async function servedSubstance({ bytes, headers = {}, locator = null, con
     const digests = await substanceDigests(asText ? bytes : null, stackId, profCtx, sha, false,
                                            asText || bytes.length > ODF_DIGEST_MAX ? null : bytes);
     return { sha256: sha, handler: stackId.handler.key, handler_version: stackId.handler.version, digests };
-  } catch (e) { return undetermined(String(e && e.message || e).slice(0, 120)); }
+  } catch (e) { return undetermined(String(e && messageOf(e) || e).slice(0, 120)); }
 }
 
 /** R17: the combined view of the instance's active jurisdiction profiles (record-core's `jurisdiction_profiles`,
  *  jurisdictions.combine). An instance that has never set the setting passes no view, which is docprofile's own
  *  legacy fallback (its R6, K39), so an instance keeps recognising what it recognised; a setting that does not
  *  combine passes no view either, and says so in `basis`. */
+/** @param {CaptureCore | null | undefined} core @returns {ProfileViewOf} */
 export function profileView(core) {
   const ids = core && typeof core.getSetting === "function" ? core.getSetting("jurisdiction_profiles") : null;
   if (!Array.isArray(ids)) return { view: undefined, ids: null, basis: word("acquisition.basis.active_jurisdiction_profiles") };
@@ -276,26 +732,36 @@ export function profileView(core) {
 
 /* The locale a render asks for (R7): capture-sources' `renderLocaleFor` over R17's view (K119), the default only as
    its own fallback. */
+/** @param {View | undefined} view @returns {string} */
 const renderLocale = (view) => renderLocaleFor(view);
+
 
 /* R9, R28: every outbound fetch through the host governor (host-governor R15–R17), under the agent this module
    composes. The governor is reached in process (K72 (2)). `headers` are R22's conditional request headers;
    `credential` is R23's (capture-sources R56's entry), sent by `scopedFetch` to its own host only. */
+/** @param {CaptureStore} cap @param {string} target @param {string} purpose @param {string | null} [delegated]
+ *  @param {{readonly headers?: RequestHeaders | null, readonly credential?: Credential | null, readonly manual?: boolean}} [options]
+ *  @returns {Promise<GovernedAnswer>} */
 export async function governedFetch(cap, target, purpose, delegated = null, { headers = null, credential = null, manual = false } = {}) {
   const g = cap.governor;
-  const doFetch = headers || credential ? scopedFetch(target, { headers, credential, env: cap.env, purpose, follow: !manual }) : (u, i) => fetch(u, i);
+  const doFetch = headers || credential ? scopedFetch(target, { headers, credential, env: cap.env, purpose, follow: !manual }) : (/** @type {string} */ u, /** @type {OutboundInit} */ i) => fetch(u, i);
+
   /* `manual`: the redirect is the answer, not followed (R32 reads a TimeGate's redirect and a memento's own status; R31
      judges each hop of a sweep against its scope). */
-  return hostGovernedFetch(target, { userAgent: userAgent(cap.env, purpose, delegated),
+  /** @type {GovernedFetchOptions<Response>} */
+  const options = { userAgent: userAgent(cap.env, purpose, delegated),
     fetch: manual ? (u, i) => doFetch(u, { ...i, redirect: "manual" }) : doFetch,
-    governor: g ? { admit: (q) => g.governorAdmit(q), report: (q) => g.governorReport(q) } : null });
+    governor: g ? { admit: (q) => g.governorAdmit(q), report: (q) => g.governorReport(q) } : null };
+  return hostGovernedFetch(target, options);
 }
 
 /* R23: the kinds of credential a member may supply (capture-sources R55), and how each rides a request. */
 const CREDENTIAL_KINDS = Object.freeze(["login", "user-agent", "other"]);
 const REDIRECT_MAX = 20;
+/** @param {string} text @returns {string} */
 const base64Of = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 /* A supplied agent is a DELEGATED one, so it is sent through R9's one function, which returns it verbatim. */
+/** @param {{readonly [name: string]: string}} headers @param {Credential} credential @param {CaptureEnv | null | undefined} env @param {string} purpose */
 function withCredential(headers, credential, env, purpose) {
   if (credential.kind === "user-agent") return { ...headers, "user-agent": userAgent(env, purpose, credential.secret) };
   if (credential.kind === "login") return { ...headers, authorization: `Basic ${base64Of(credential.secret)}` };
@@ -307,7 +773,11 @@ function withCredential(headers, credential, env, purpose) {
    without it (capture-sources R56's caller obligation): the runtime's own following would carry the header on. A
    redirect this call follows by hand is held to R28's fence: a hop to an address that is not a public locator (or one
    that does not parse) is not followed, and the redirect itself is the answer, so the source is refused by name. */
+/** @param {string} target
+ *  @param {{headers: RequestHeaders | null, credential: Credential | null, env: CaptureEnv | null | undefined, purpose: string, follow?: boolean}} options
+ *  @returns {(u: string, init?: OutboundInit) => Promise<Response>} */
 function scopedFetch(target, { headers, credential, env, purpose, follow = true }) {
+  /** @type {string | null} */
   let home = null;
   try { home = new URL(target).hostname.toLowerCase(); } catch { home = null; }
   return async (u, init = {}) => {
@@ -315,11 +785,13 @@ function scopedFetch(target, { headers, credential, env, purpose, follow = true 
     if (!credential) return fetch(u, { ...init, headers: plain });
     let url = String(u);
     for (let hop = 0; ; hop++) {
+      /** @type {string | null} */
       let host = null;
       try { host = new URL(url).hostname.toLowerCase(); } catch { host = null; }
       const res = await fetch(url, { ...init, redirect: "manual", headers: host && host === home ? withCredential(plain, credential, env, purpose) : plain });
       const loc = res.status >= 300 && res.status < 400 && res.status !== 304 ? res.headers.get("location") : null;
       if (!loc || hop >= REDIRECT_MAX || !follow) return res;
+      /** @type {string | null} */
       let next = null;
       try { next = new URL(loc, url).href; } catch { next = null; }
       if (!next || !isPublicHttpsLocator(next)) return res;
@@ -334,34 +806,44 @@ function scopedFetch(target, { headers, credential, env, purpose, follow = true 
    control-plane R105) reads what had run and what was running when it stopped, through `stageTimes`. Stages never nest;
    `receipt`, `fetch`, `read` and the others add up over the hops or parts that repeat them. */
 const clockNow = () => performance.now();
+/** @param {Timings | null | undefined} given @returns {Timings} */
 function openTimings(given) {
-  const t = given && typeof given === "object" && !Array.isArray(given) ? given : {};
+  const t = given && typeof given === "object" && !Array.isArray(given) ? given : { start: 0, end: null, stages: {}, running: null, split: null };
   t.start = clockNow(); t.end = null; t.stages = {}; t.running = null; t.split = null;
   return t;
 }
+/** @param {Timings} t @param {string} name @returns {void} */
 function stageBegin(t, name) { stageEnd(t); t.running = { name, since: clockNow() }; }
+/** @param {Timings} t @param {number} [at] @returns {void} */
 function stageEnd(t, at = clockNow()) {
   if (!t.running) return;
   t.stages[t.running.name] = (t.stages[t.running.name] || 0) + (at - t.running.since);
   t.running = null;
 }
+/** @template T @param {Timings} t @param {string} name @param {() => T | Promise<T>} work @returns {Promise<T>} */
 async function timed(t, name, work) {
   stageBegin(t, name);
   try { return await work(); } finally { stageEnd(t); }
 }
 /* R103 (fix round 5, E10): inside `read`, the milliseconds the source's download (`download`), the hash (`hash`) and the store's
    writes (`store`) took; each is measured where it runs and never nests with another. */
+/** @param {Timings} t @returns {void} */
 function splitOpen(t) { t.split = { download: 0, hash: 0, store: 0 }; }
+/** @template T @param {Timings} t @param {"download" | "hash" | "store"} part @param {() => T | Promise<T>} work @returns {Promise<T>} */
 async function splitTimed(t, part, work) {
   const since = clockNow();
   try { return await work(); } finally { if (t.split) t.split[part] += clockNow() - since; }
 }
 /** R95: `{total_ms, stages: {<stage>: ms}}` of an `acquire`, read at any moment: whole milliseconds, every stage floored and
  *  the total ceiled, so the stages sum to no more than the whole; a stage still running names itself as `running`. R103: once the
- *  body is being read, `read_split` states, within `read`, the milliseconds of `download`, `hash` and `store`. */
+ *  body is being read, `read_split` states, within `read`, the milliseconds of `download`, `hash` and `store`.
+ *  @param {Timings | null | undefined} t @param {number} [at] @returns {StageTimes} */
 export function stageTimes(t, at = undefined) {
   if (!t || typeof t !== "object" || !t.stages) return { total_ms: 0, stages: {} };
-  const now = at ?? clockNow(), stages = {};
+  const now = at ?? clockNow();
+  /** @type {{[stage: string]: number}} */
+  const stages = {};
+
   for (const [k, v] of Object.entries(t.stages)) stages[k] = Math.floor(v);
   if (t.running) stages[t.running.name] = Math.floor((t.stages[t.running.name] || 0) + (now - t.running.since));
   const split = t.split ? { download: Math.floor(t.split.download), hash: Math.floor(t.split.hash), store: Math.floor(t.split.store) } : null;
@@ -390,7 +872,8 @@ const KEEP_RESERVE_MS = 5000;
 
 /* R96: the keeps under way, by the whole's digest, so a second press of the same capture while the first is under way waits
    for it and finds the object kept, never writing it twice. */
-const KEEPING = new Map();
+/** @type {Map<string | undefined, Promise<KeepAnswer>>} */
+const KEEPING = new Map(/** @type {Array<[string | undefined, Promise<KeepAnswer>]>} */ ([]));
 
 /* R100 (fix round 4b, F5, F11): OWED CAPTURE WORK IS NEVER DROPPED. A web capture's outstanding supporting files and its pending
    render are parked as a capture session (capture R22), which capture prunes an hour after its last save; the session is
@@ -403,31 +886,38 @@ export const OWED_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
    `unpack`) is one job row, registered by `registerJob(entry) -> {ok, existed, state}` (synchronous, never throws), read as `keepLater` is: the store handed
    in's, else `opts.registerJob`, else none; acquisition imports nothing of a later module. A registrar that answers `{ok: false}` is stated in the answer
    (`jobs`), never swallowed; with no registrar the older hooks (`owedLater`, `keepLater`) serve as before and a piece of work owed to no one is stated too. */
+/** @param {CaptureStore | null | undefined} cap @param {AcquireOpts | null | undefined} opts @returns {Registrar | null} */
 const registrarOf = (cap, opts) => (cap && typeof cap.registerJob === "function" ? (e) => cap.registerJob(e)
   : opts && typeof opts.registerJob === "function" ? opts.registerJob : null);
 /* what a call could not register, for the answer: `[{kind, reason}]`, one per kind */
+/** @param {AcquireOpts | null | undefined} opts @param {string} kind @param {unknown} reason @returns {void} */
 const noteJob = (opts, kind, reason) => { const n = opts && opts.jobNotes; if (Array.isArray(n) && !n.some((x) => x.kind === kind)) n.push({ kind, reason: String(reason).slice(0, 80) }); };
 /* R116 (fix round 9, G175; K5005): a row the registrar accepts is followed, once it is written, by the plane's `armJobs` (the store handed in's, else `opts.armJobs`), as capture
    and extraction arm theirs, so owed work is due at once and not at an alarm set for later. An alarm not armed is the backstop's, never a failed capture. */
+/** @param {CaptureStore | null | undefined} cap @param {AcquireOpts | null | undefined} opts @returns {(() => unknown) | null} */
 const armerOf = (cap, opts) => (cap && typeof cap.armJobs === "function" ? () => cap.armJobs() : opts && typeof opts.armJobs === "function" ? opts.armJobs : null);
+/** @param {CaptureStore | null | undefined} cap @param {AcquireOpts | null | undefined} opts @returns {Promise<void>} */
 const armAfter = async (cap, opts) => { const f = armerOf(cap, opts); if (f) { try { await f(); } catch { /* the next alarm arms it */ } } };
+/** @param {CaptureStore | null | undefined} cap @param {AcquireOpts | null | undefined} opts @returns {Owe | null} */
 const oweOf = (cap, opts) => {
   const reg = registrarOf(cap, opts);
   if (reg) return async (entry) => {
+    /** @type {JobAnswer | null} */
     let r;
     try { r = reg(entry); } catch (e) { r = { ok: false, reason: "REGISTRAR_THREW" }; }
     if (r && r.ok === true) { await armAfter(cap, opts); return true; }
     noteJob(opts, entry && entry.kind, (r && r.reason) || "REGISTRAR_REFUSED");
     return false;
   };
-  const f = opts && typeof opts.owedLater === "function" ? opts.owedLater : cap && typeof cap.owedLater === "function" ? (e) => cap.owedLater(e) : null;
+  const f = opts && typeof opts.owedLater === "function" ? opts.owedLater : cap && typeof cap.owedLater === "function" ? (/** @type {JobEntry} */ e) => cap.owedLater(e) : null;
   if (!f) return null;
   return async (entry) => { try { const r = await f(entry); return !!(r && r.ok === true); } catch { return false; } };
 };
 /* R116: the `keep` hand-off, `keepLater({sha, parts}) -> {ok}`: the registrar's row of kind `keep` keyed by the whole's digest, else the older hook */
+/** @param {CaptureStore | null | undefined} cap @param {AcquireOpts | null | undefined} opts @returns {KeepLater | undefined} */
 const keepLaterOf = (cap, opts) => {
   const reg = registrarOf(cap, opts);
-  if (reg) return async (k) => { let r; try { r = reg({ kind: "keep", sha: k.sha, parts: k.parts }); } catch { r = { ok: false, reason: "REGISTRAR_THREW" }; }
+  if (reg) return async (k) => { /** @type {JobAnswer | null} */ let r; try { r = reg({ kind: "keep", sha: k.sha, parts: k.parts }); } catch { r = { ok: false, reason: "REGISTRAR_THREW" }; }
     if (!(r && r.ok === true)) noteJob(opts, "keep", (r && r.reason) || "REGISTRAR_REFUSED"); else await armAfter(cap, opts); return { ok: !!(r && r.ok === true) }; };
   return opts && typeof opts.keepLater === "function" ? opts.keepLater : undefined;
 };
@@ -444,6 +934,7 @@ export const FETCH_WAIT_MS = 10000;
 /* the digest a parked fetch's session names as its primary: there is none yet, and the column is not null */
 const NO_PRIMARY = "0".repeat(64);
 /* the `Content-Length` a response declares, whole bytes, else null (absent, malformed, or not a number) */
+/** @param {HeaderGetter} headers @returns {number | null} */
 const declaredLength = (headers) => {
   const v = headers && typeof headers.get === "function" ? headers.get("content-length") : null;
   return typeof v === "string" && /^\d{1,15}$/.test(v.trim()) ? Number(v.trim()) : null;
@@ -456,15 +947,16 @@ const declaredLength = (headers) => {
  *  and its refusal or failure never fails the capture, whose parts stay held and named. A store that offers no such call
  *  (feature-detected) leaves the capture in its parts alone, as before. Answers the promise of `{ok, kept}`, or null when the
  *  store offers no call. Never rejects. */
+/** @param {EvidenceStore | null | undefined} ev @param {{sha: string | undefined, parts: readonly {readonly sha256: string}[]}} keep @returns {Promise<KeepAnswer> | null} */
 function keepFromParts(ev, { sha, parts }) {
   if (!ev || typeof ev.putFromParts !== "function") return null;
   const going = KEEPING.get(sha);
   if (going) return going;
-  const mine = (async () => {
+  const mine = (/** @returns {Promise<KeepAnswer>} */ async () => {
     try {
       const r = await ev.putFromParts(sha, parts.map((p) => p.sha256));
       return r && r.ok === true ? { ok: true, kept: true } : { ok: false, why: String(r && (r.reason || r.detail) || "refused").slice(0, 120) };
-    } catch (e) { return { ok: false, why: String(e && e.message || e).slice(0, 120) }; }
+    } catch (e) { return { ok: false, why: String(e && messageOf(e) || e).slice(0, 120) }; }
   })().finally(() => { if (KEEPING.get(sha) === mine) KEEPING.delete(sha); });
   KEEPING.set(sha, mine);
   return mine;
@@ -477,14 +969,18 @@ function keepFromParts(ev, { sha, parts }) {
  *  owed-work ledger, finished by its alarm): no keep relies on a promise nothing keeps alive after the answer. `parts` are the
  *  part digests in order, or `{sha256}` objects. Answers `{started, kept, keep_pending}`: `started` false when the store offers
  *  no such call (the capture stays in its parts); `kept` true when the whole was put in time; `keep_pending` true when the
- *  ledger took it. Never throws. */
+ *  ledger took it. Never throws.
+ *  @param {{readonly keepLater?: KeepLater | null} | null | undefined} cap
+ *  @param {EvidenceStore | null | undefined} ev
+ *  @param {{readonly sha?: string, readonly parts?: (string | {readonly sha256: string})[] | null, readonly boundMs?: number, readonly elapsedMs?: number, readonly keepLater?: KeepLater | null | undefined, readonly defer?: boolean}} [keep]
+ *  @returns {Promise<{started: boolean, kept: boolean, keep_pending: boolean}>} */
 export async function keepPast(cap, ev, { sha, parts, boundMs = ACQUIRE_BOUND_MS, elapsedMs = 0, keepLater = null, defer = false } = {}) {
   const digests = (Array.isArray(parts) ? parts : []).map((p) => (typeof p === "string" ? p : p && p.sha256));
   if (!digests.length || !ev || typeof ev.putFromParts !== "function") return { started: false, kept: false, keep_pending: false };
   /* R96, R100 (fix round 7, G79): `defer` hands the keep to the ledger AT ONCE: the answer does not wait for it and this call does not start it, the plane's
      alarm makes the whole (the ledger keeps it alive, so the reason holds). A ledger that is not handed in, or refuses the entry, leaves the keep
      to be made here and awaited within the bound, as without `defer`. */
-  const laterOf = typeof keepLater === "function" ? keepLater : cap && typeof cap.keepLater === "function" ? (k) => cap.keepLater(k) : null;
+  const laterOf = typeof keepLater === "function" ? keepLater : cap && typeof cap.keepLater === "function" ? (/** @type {{sha: string | undefined, parts: string[]}} */ k) => cap.keepLater(k) : null;
   if (defer && laterOf) {
     try { const r = await laterOf({ sha, parts: digests }); if (r && r.ok === true) return { started: true, kept: false, keep_pending: true }; }
     catch { /* a ledger that threw took nothing: the keep is made here */ }
@@ -509,10 +1005,16 @@ export async function keepPast(cap, ev, { sha, parts, boundMs = ACQUIRE_BOUND_MS
  *  digest given; with `compose: true` the store is asked to make the whole from its parts first (see below). Answers `{ok: true, kept}` (`kept` false for one part or past `MULTIPART_KEEP_MAX`, where nothing is done)
  *  or `{ok: false, why}`, a sentence for the member: a part gone, a part that is not what was stored, bytes that do not add
  *  up to the digest, or a store that will not take the whole. Never throws. */
+/** @param {EvidenceStore} ev
+ *  @param {{readonly sha: string, readonly parts: HeldPart[] | null | undefined, readonly total: number, readonly bytes?: (Uint8Array | null)[] | null, readonly compose?: boolean, readonly whole?: Uint8Array | null, readonly ledger?: LedgerLike | null}} keep
+ *  @returns {Promise<KeepAnswer>} */
 export async function keepWhole(ev, { sha, parts, total, bytes = null, compose = false, whole: given = null, ledger = null }) {
   if (!Array.isArray(parts) || parts.length < 2 || total > MULTIPART_KEEP_MAX) return { ok: true, kept: false };
+  /** @param {string} why @returns {{ok: false, why: string}} */
   const fail = (why) => ({ ok: false, why });
+  /** @type {(Uint8Array | null)[] | null} */
   const held = Array.isArray(bytes) && bytes.length === parts.length && bytes.every((b) => b instanceof Uint8Array) ? bytes : null;
+  /** @returns {Promise<KeepAnswer>} */
   const work = async () => {
     try {
       if (await ev.head(sha)) return { ok: true, kept: true };
@@ -520,6 +1022,7 @@ export async function keepWhole(ev, { sha, parts, total, bytes = null, compose =
          (`putFromParts`, record-core R87), and this module reads no part back, hashes nothing again and puts no whole; the store verifies the whole against
          its digest. A store that offers none, or refuses, is read back, as without `compose`. */
       if (!held && compose === true && typeof ev.putFromParts === "function") {
+        /** @type {{readonly ok?: boolean} | null} */
         let r = null;
         try { r = await ev.putFromParts(sha, parts.map((p) => p.sha256)); } catch { r = null; }
         if (r && r.ok === true) return { ok: true, kept: true };
@@ -533,6 +1036,7 @@ export async function keepWhole(ev, { sha, parts, total, bytes = null, compose =
       const whole = new Uint8Array(total);
       let at = 0;
       for (const [i, p] of parts.entries()) {
+        /** @type {Uint8Array | null | undefined} */
         let b;
         if (held) { b = held[i]; held[i] = null; }
         else {
@@ -552,7 +1056,7 @@ export async function keepWhole(ev, { sha, parts, total, bytes = null, compose =
       return { ok: true, kept: true };
       } finally { if (counted) counted.release(total, "kept"); }
     } catch (e) {
-      return fail(localize("acquisition.index.keep_store_refused", "the store would not take it ({detail})", { detail: String(e && e.message || e).slice(0, 120) }));
+      return fail(localize("acquisition.index.keep_store_refused", "the store would not take it ({detail})", { detail: String(e && messageOf(e) || e).slice(0, 120) }));
     }
   };
   const going = KEEPING.get(sha);
@@ -566,7 +1070,9 @@ export async function keepWhole(ev, { sha, parts, total, bytes = null, compose =
 }
 /* R10 (C5): the refusal when a multipart capture cannot be kept whole; nothing is filed and the parts already stored are named by no
    document, as TOO_LARGE's are. */
-const notKept = (parts, why) => { const row = CAPTURE_KEEP_CHECKS.CAPTURE_NOT_KEPT; return { ok: false, reason: "CAPTURE_NOT_KEPT", code: "CAPTURE_NOT_KEPT",
+/** @param {number} parts @param {unknown} why */
+const notKept = (parts, why) => {
+ const row = CAPTURE_KEEP_CHECKS.CAPTURE_NOT_KEPT; return { ok: false, reason: "CAPTURE_NOT_KEPT", code: "CAPTURE_NOT_KEPT",
   check: row.check, translation: row.translation,
   detail: localize("acquisition.index.capture_not_kept", "the document arrived in {parts} parts, but your team's Civicsmith could not keep it whole under its own fingerprint ({why}), so nothing was filed; capture it again", { parts: String(parts), why: String(why) }) }; };
 
@@ -595,6 +1101,7 @@ export const RENDER_BACKOFF_MS = Object.freeze([1000, 3000]);
 /** R112: the milliseconds the keep of the bodies a render loaded is awaited, `elapsedMs` into the call: what the bar leaves for the render (`renderWaitFor`) less the room the
  *  stages after the keep need, `followingMs` else `KEEP_FOLLOWING_MS` at most a quarter of the share (so a smaller bar is a proportionally smaller room); 0 with nothing left,
  *  never negative. Pure; never throws. */
+/** @param {number} elapsedMs @param {{readonly barMs?: number | undefined, readonly reserveMs?: number | undefined, readonly followingMs?: number | undefined}} [bounds] @returns {number} */
 export function keepWaitFor(elapsedMs, { barMs = ACQUIRE_BAR_MS, reserveMs = PROMOTE_RESERVE_MS, followingMs = undefined } = {}) {
   const bar = Number.isFinite(barMs) ? barMs : ACQUIRE_BAR_MS, room = Number.isFinite(reserveMs) ? reserveMs : PROMOTE_RESERVE_MS;
   const following = Number.isFinite(followingMs) ? followingMs : Math.min(KEEP_FOLLOWING_MS, Math.floor(Math.max(0, bar - room) / 4));
@@ -602,6 +1109,7 @@ export function keepWaitFor(elapsedMs, { barMs = ACQUIRE_BAR_MS, reserveMs = PRO
 }
 /** R5 (G79): the milliseconds the render is waited, `elapsedMs` into the call: `RENDER_WAIT_MS` at most, less what the bar leaves after the room for
  *  promotion; 0 with nothing left, never negative; an elapsed time that is not a number leaves the full wait. Pure; never throws. */
+/** @param {number} elapsedMs @param {{readonly barMs?: number | undefined, readonly reserveMs?: number | undefined}} [bounds] @returns {number} */
 export function renderWaitFor(elapsedMs, { barMs = ACQUIRE_BAR_MS, reserveMs = PROMOTE_RESERVE_MS } = {}) {
   if (!Number.isFinite(elapsedMs)) return RENDER_WAIT_MS;
   const bar = Number.isFinite(barMs) ? barMs : ACQUIRE_BAR_MS, room = Number.isFinite(reserveMs) ? reserveMs : PROMOTE_RESERVE_MS;
@@ -609,6 +1117,7 @@ export function renderWaitFor(elapsedMs, { barMs = ACQUIRE_BAR_MS, reserveMs = P
 }
 /** R118: the size of the page a render answered against the render-DOM bound (`READ_BOUNDS`, `render.dom_bytes`), as capture-sources' `renderBlock`
  *  takes it; null (no judgement) when the page is not text or the row is not in the table. Never throws. */
+/** @param {RenderReply | null | undefined} a @returns {{size: number, bound: number} | null} */
 function domBoundOf(a) {
   try {
     if (!a || typeof a.html !== "string") return null;
@@ -617,20 +1126,25 @@ function domBoundOf(a) {
 }
 const LATE = Symbol("late");
 /** `{done: true, value}` when `p` settled within `ms`, else `{done: false}`; no wait at all for a non-finite `ms`. */
+/** @template T @param {Promise<T> | T} p @param {number} ms @returns {Promise<{done: true, value: T} | {done: false}>} */
 async function within(p, ms) {
   if (!Number.isFinite(ms)) return { done: true, value: await p };
+  /** @type {NodeTimer | undefined} */
   let timer;
+  /** @type {Promise<typeof LATE>} */
   const late = new Promise((resolve) => { timer = setTimeout(() => resolve(LATE), Math.max(0, ms)); });
   try { const v = await Promise.race([p, late]); return v === LATE ? { done: false } : { done: true, value: v }; }
   finally { clearTimeout(timer); }
 }
 /* R5 (C13): the renders still running, by the capture session that will finish them. A render the object lost (restarted)
    has no entry, and is rendered again when the member finishes the capture. */
-const PENDING_RENDERS = new Map();
+/** @type {Map<string, {run: Promise<RenderReply | null | undefined>, since: number}>} */
+const PENDING_RENDERS = new Map(/** @type {Array<[string, {run: Promise<RenderReply | null | undefined>, since: number}]>} */ ([]));
 const PENDING_RENDER_TTL_MS = 3600000;
 
 /** R31: whether `address` is in a sweep's scope, as link-sweep R1 defines it: its normalised form equals a prefix, or
  *  continues one at a `/`. */
+/** @param {unknown} address @param {unknown[] | null} scope @returns {boolean} */
 function inSweepScope(address, scope) {
   if (typeof address !== "string" || !Array.isArray(scope)) return false;
   const a = normalizeAddress(address);
@@ -642,6 +1156,7 @@ function inSweepScope(address, scope) {
 }
 
 /** R3's fence, in ONE place so the lookup and the capture cannot disagree about when the fallback may fire. */
+/** @param {CaptureStore} cap @param {string} address @returns {Promise<Refused | {ok: true, reach: Reachability}>} */
 async function archiveEligibility(cap, address) {
   const reach = cap.sourceReachability({ addressNorm: normalizeAddress(address) });
   if (!reach.fallback_eligible)
@@ -667,6 +1182,7 @@ const MEMENTO_HOPS = 5;
 /** R35: the instant a caller asks the archive about. Absent, the lookup asks for now, as before (`{ok, at: null}`); an
  *  instant (record-grammar's `ISO_TS_RE`, to the second, a real moment) is `{ok, at, ms, timestamp}`; anything else is
  *  `MEMENTO_BAD_ASKED_DATE`, refused before anything is fetched. */
+/** @param {unknown} at @returns {AskedInstant} */
 function askedInstant(at) {
   if (at === undefined || at === null) return { ok: true, at: null, ms: null };
   const ms = typeof at === "string" && ISO_TS_RE.test(at) ? Date.parse(at) : NaN;
@@ -678,6 +1194,7 @@ function askedInstant(at) {
 
 /** R35: what a lookup for a past instant states beside the memento it chose, so a memento from another moment is never
  *  presented as the page at `at`: the instant asked for, the memento's own datetime, and how far apart they are. */
+/** @param {Asked | null} asked @param {{readonly archived_at: string}} chosen @returns {AskedReading | null} */
 function askedReading(asked, chosen) {
   if (!asked || !asked.at) return null;
   const apart = Math.round(Math.abs(Date.parse(chosen.archived_at) - asked.ms) / 1000);
@@ -688,11 +1205,14 @@ function askedReading(asked, chosen) {
 }
 
 /* A body not read is released, never awaited: a cancellation the source does not acknowledge must not hold the act. */
+/** @param {Fetched | null | undefined} res @returns {void} */
 const cancelBody = (res) => { try { res?.body?.cancel?.()?.catch?.(() => {}); } catch { /* the source may already be gone */ } };
+/** @param {string} u @returns {string} */
 const hostOf = (u) => { try { return new URL(u).host; } catch { return String(u); } };
 
 /* The bytes of a response hashed as they arrive and kept nowhere (the lookup decides, it does not file):
    `{sha, bytes}`, `{oversize}` past `max`, or `{failed}` when the stream breaks (an answer, never a throw). */
+/** @param {Fetched} res @param {number} [max] @returns {Promise<{sha: string, bytes: number, oversize?: undefined, failed?: undefined} | {oversize: true, bytes: number, sha?: undefined, failed?: undefined} | {failed: string, bytes: number, sha?: undefined, oversize?: undefined}>} */
 async function hashBody(res, max = CAPTURE_MAX) {
   const h = createSha256();
   let bytes = 0;
@@ -705,10 +1225,11 @@ async function hashBody(res, max = CAPTURE_MAX) {
       if (bytes > max) { try { await reader.cancel(); } catch { /* gone */ } return { oversize: true, bytes }; }
       h.update(value);
     }
-  } catch (e) { return { failed: String(e && e.message || e), bytes }; }
+  } catch (e) { return { failed: String(e && messageOf(e) || e), bytes }; }
   return { sha: h.hex(), bytes };
 }
 /* A memento whose body broke off while it was read: the archive could not be read, not a memento of anything. */
+/** @param {unknown} detail @returns {Refused} */
 const archiveBroke = (detail) => ({ ok: false, status: 502, payload: { ok: false, reason: "ARCHIVE_UNREACHABLE",
   detail: localize("acquisition.index.the_mementos_body_broke_off", "the memento's body broke off while it was read ({detail})", { detail: String(detail) }) } });
 
@@ -720,9 +1241,11 @@ const EMPTY_SHA256 = createSha256().hex();
  *  hashes and stores the very bytes the choice is made over. `{empty: true}` when the body ends with no byte (it is
  *  released); otherwise `{res}`, a response that yields the bytes read ahead and then the rest; `{failed}` when the
  *  stream breaks. A body that is not a stream is handed on as it came, for the capture to name. */
+/** @param {Fetched} res @returns {Promise<{res: Fetched, empty?: undefined, failed?: undefined} | {empty: true, res?: undefined, failed?: undefined} | {failed: string, res?: undefined, empty?: undefined}>} */
 async function peekBody(res) {
   const reader = res && res.body && res.body.getReader ? res.body.getReader() : null;
   if (!reader) return { res };
+  /** @type {Uint8Array[]} */
   const ahead = [];
   try {
     for (;;) {
@@ -730,11 +1253,15 @@ async function peekBody(res) {
       if (done) return { empty: true };
       if (value && value.length) { ahead.push(value); return { res: replayed(res, ahead, reader) }; }
     }
-  } catch (e) { return { failed: String(e && e.message || e) }; }
+  } catch (e) { return { failed: String(e && messageOf(e) || e) }; }
 }
+/** @param {Fetched} res @param {Uint8Array[]} ahead @param {BodyReader} reader @returns {Fetched} */
 function replayed(res, ahead, reader) {
+  /** @returns {Promise<{done: false, value: Uint8Array} | {done: true, value?: Uint8Array}>} */
   const read = async () => (ahead.length ? { done: false, value: ahead.shift() } : reader.read());
-  const cancel = async (why) => { ahead.length = 0; try { await reader.cancel(why); } catch { /* the source may already be gone */ } };
+  /** @param {unknown} [why] */
+  const cancel = async (why) => {
+ ahead.length = 0; try { await reader.cancel(why); } catch { /* the source may already be gone */ } };
   return { status: res.status, ok: res.ok, url: res.url, headers: res.headers, body: { getReader: () => ({ read, cancel }), cancel } };
 }
 
@@ -750,23 +1277,36 @@ function replayed(res, ahead, reader) {
  *  to end the lookup with that answer; anything else is the memento taken, answered with its answer and the rows
  *  refused before it, so the caller hashes (and, capturing, stores) the very bytes the choice is made over
  *  (`chooseMemento`). Every refusal is an answer `{ok: false, status, payload}`. */
+/** @param {CaptureStore} cap @param {string} address
+ *  @param {{readonly indexPurpose?: string, readonly fetchPurpose?: string, readonly asked?: Asked | null, readonly take?: (m: {res: Fetched, answer: MementoAnswer, locator: string}) => Promise<Taken>}} [lookup]
+ *  @returns {Promise<Refused | MementoFound>} */
 async function mementoLookup(cap, address, { indexPurpose = "archive-lookup", fetchPurpose = "archive-lookup", asked = null, take } = {}) {
+
   const ends = mementoEndpoints(ARCHIVE, address);
   if (!ends) return { ok: false, status: 400, payload: { ok: false, reason: "BAD_ADDRESS", detail: localize("acquisition.index.the_archive_has_no_endpoint", "the archive has no endpoint for this address") } };
-  const considered = [], rows = [], tried = new Set();
+  /** @type {Considered[]} */
+  const considered = [];
+  /** @type {object[]} */
+  const rows = [];
+  /** @type {Set<string>} */
+  const tried = new Set();
+  /** @param {string} url @param {string} purpose @param {RequestHeaders | null} [headers] @returns {Promise<{fail: Refused, res?: undefined} | {res: Response, fail?: undefined}>} */
   const call = async (url, purpose, headers = null) => {
+    /** @type {GovernedAnswer} */
     let g;
     try { g = await governedFetch(cap, url, purpose, null, { headers, manual: true }); }
-    catch (e) { return { fail: { ok: false, status: 502, payload: { ok: false, reason: "ARCHIVE_UNREACHABLE", detail: String(e && e.message || e) } } }; }
+    catch (e) { return { fail: { ok: false, status: 502, payload: { ok: false, reason: "ARCHIVE_UNREACHABLE", detail: String(e && messageOf(e) || e) } } }; }
     if (g.refusedByGovernor)
       return { fail: { ok: false, status: 429, payload: { ok: false, reason: "HOST_COOLING_OFF",
         detail: localize("acquisition.index.the_governor_is_holding_requests", "the governor is holding requests to {hostOf} ({reason})", { hostOf: String(hostOf(url)), reason: String(g.reason) }), retry_in_ms: g.retry_in_ms || 0 } } };
     return { res: g.res };
   };
+  /** @param {Fetched} res @param {string} what @returns {Refused} */
   const archiveRefused = (res, what) => ({ ok: false, status: 502, payload: { ok: false, reason: "ARCHIVE_REFUSED", status: res.status,
     detail: res.status === 429 ? localize("acquisition.index.the_archive_is_rate_limiting", "the archive is rate-limiting us; the governor will hold this host")
                                : localize("acquisition.index.the_archives_what_answered_status", "the archive's {what} answered {status}", { what: String(what), status: String(res.status) }), considered } });
   /* One memento, raw, its redirects followed by hand within the archive's public addresses. */
+  /** @param {string} uri @returns {Promise<{next: true, fail?: undefined} | {fail: Refused, next?: undefined} | (MementoFound & {next?: undefined})>} */
   const tryMemento = async (uri) => {
     let url = typeof ARCHIVE.raw === "function" ? ARCHIVE.raw(uri) : uri;
     if (tried.has(url)) return { next: true };
@@ -825,7 +1365,7 @@ async function mementoLookup(cap, address, { indexPurpose = "archive-lookup", fe
   considered.push(...cands.considered);
   /* R35: nearest the instant asked about first, the earlier of two equally near first; each still chosen by
      selectCapture over the bytes received. With no instant, the TimeMap's own order, newest first. */
-  const near = (m) => Math.abs(Date.parse(m.archived_at) - asked.ms);
+  const near = (/** @type {{readonly archived_at: string}} */ m) => Math.abs(Date.parse(m.archived_at) - asked.ms);
   const ordered = !cands.ok ? [] : asked && asked.at
     ? [...cands.candidates].sort((a, b) => near(a) - near(b) || (a.timestamp < b.timestamp ? -1 : a.timestamp > b.timestamp ? 1 : 0))
     : cands.candidates;
@@ -838,6 +1378,7 @@ async function mementoLookup(cap, address, { indexPurpose = "archive-lookup", fe
 
 /* No memento may stand in for the document. The first Memento refusal met is answered by name when no memento was
    even read as one; otherwise selectCapture's own refusal, with every memento it considered and why. */
+/** @param {{readonly considered: readonly Considered[], readonly reason?: string, readonly detail?: string}} sel @param {readonly Considered[]} considered @param {string | null} address @returns {Refused} */
 function nothingUsable(sel, considered, address) {
   const named = sel.considered.length ? null : considered.find((c) => c.reason);
   return { ok: false, status: named ? 502 : 404, payload: { ok: false, reason: named ? named.reason : sel.reason,
@@ -847,7 +1388,10 @@ function nothingUsable(sel, considered, address) {
 /** R32: the choice over the bytes received. The memento's row is `mementoRow` over this call's digest of them, the
  *  choice `selectCapture`'s (R29–R31 as written, an empty body refused by its own reason), the hop `mementoHop`'s,
  *  every fact from what the archive answered and the bytes received, never from a caller (D-112). */
+/** @param {MementoFound} m @param {string | undefined} sha @param {number | undefined} bytes @param {string | null} address @param {Asked | null} [asked]
+ *  @returns {Refused | {ok: true, chosen: AnswerValue, rejected: AnswerValue[], usable_count: number | undefined, reading: AskedReading | null, hop: AnswerRecord}} */
 function chooseMemento(m, sha, bytes, address, asked = null) {
+
   const sel = selectCapture([mementoRow(m.answer, { sha256: sha, bytes }), ...m.rows]);
   if (!sel.ok) return nothingUsable(sel, m.considered, address);
   /* R35: the hop states the instant asked about beside the memento's own datetime */
@@ -859,6 +1403,7 @@ function chooseMemento(m, sha, bytes, address, asked = null) {
 /** R3, R32, R35: `archiveLookup({address, at})` decides and reports what the archive arm would do, without capturing:
  *  the chosen memento's bytes are fetched and hashed, and kept nowhere. With `at`, the memento is sought for that
  *  instant and the answer states it beside the memento's own datetime. */
+/** @param {CaptureStore} cap @param {{readonly address?: unknown, readonly at?: unknown}} [ask] @returns {Promise<Answer>} */
 export async function archiveLookup(cap, { address, at } = {}) {
   if (typeof address !== "string" || !isPublicHttpsLocator(address))
     return { status: 400, body: { ok: false, reason: "BAD_ADDRESS", detail: localize("acquisition.index.the_document_address_must_be", "the document address must be https on a public host") } };
@@ -890,12 +1435,16 @@ export async function archiveLookup(cap, { address, at } = {}) {
 
 /* R28: an outbound request that is not a plain GET of a document (the timestamp authorities' POSTs, the co-archive)
    still asks the host governor for admission and reports its outcome, under this instance's agent. */
+/** @param {CaptureStore} cap @param {string} purpose
+ *  @returns {(u: string, init?: {readonly method?: string, readonly headers?: {readonly [name: string]: string}, readonly body?: NodeBodyInit}) => Promise<Response>} */
 export function governedCall(cap, purpose) {
   const g = cap.governor;
   return async (u, init = {}) => {
+    /** @type {string | null} */
     let host = null;
     try { host = new URL(String(u)).host; } catch { host = null; }
     if (host && g) {
+      /** @type {AdmitAnswer | null} */
       let a = null;
       try { a = await g.governorAdmit({ host }); } catch { a = null; }
       if (a && a.admitted === false) throw new Error(`the per-host governor is holding requests to ${host} (${a.reason || "governed"})`);
@@ -913,27 +1462,32 @@ export function governedCall(cap, purpose) {
  *  capture. The archive arm's locator is itself an archive replay, so no co-archive is asked of it. A co-archive R43
  *  does not ask for is recorded as not asked, with who decided (`group` or `member`), never as a failed attempt.
  *  `holds` asks `provenance`'s register (its R5) through the store handed in. */
+/** @param {CaptureStore} cap @param {{sha: string, locator: string, via: string, ev: EvidenceStore, coArchive?: {on: boolean, by: string}}} attempt @returns {Promise<Attestation[]>} */
 async function coAttest(cap, { sha, locator, via, ev, coArchive = { on: true, by: "group" } }) {
   const p = cap.provenance;
   /* The register's shape (C-18.1): each attempt `{service, attempted, ok}`, `attempted` whether the service was
      asked, `ok` whether it answered; attestation's instant and words are kept beside them. */
+  /** @param {{readonly [field: string]: AnswerValue}} a @returns {Attestation} */
   const recorded = (a) => ({ ...a, service: String(a.service || a.kind || "attest"), attempted: true, ok: a.ok === true,
                              ...(typeof a.attempted === "string" ? { at: a.attempted } : {}) });
+  /** @param {string} why @returns {Attestation[]} */
   const notAsked = (why) => [{ service: "attest", attempted: false, ok: false, at: stampSecond(instantOf(cap)), note: why }];
   /* R20, R43: the C-18.1 shape (`service`, `attempted`, `ok`) with `attempted: false`, so it reads as no attempt */
+  /** @type {Attestation[]} */
   const coNotAsked = via !== "archive.org" && !coArchive.on
     ? [{ service: "co_archive", kind: "co_archive", attempted: false, ok: false, asked: false, by: coArchive.by,
          note: coArchive.by === "member" ? word("acquisition.note.capturing_member_chose")
                                          : word("acquisition.note.group_setting_asks") }] : [];
   try {
     const out = await attest({ sha256: sha, archive: via !== "archive.org" && coArchive.on, locator },
-      { head: (s) => ev.head(s), put: (s, b) => ev.put(s, b), fetch: governedCall(cap, "attest"),
-        holds: async (s) => (p && typeof p.registerHolds === "function" ? p.registerHolds({ sha: s }) : null) });
-    const attempts = Array.isArray(out && out.attempts) ? out.attempts.filter((a) => a && typeof a === "object") : [];
+      { head: (/** @type {string} */ s) => ev.head(s), put: (/** @type {string} */ s, /** @type {Uint8Array} */ b) => ev.put(s, b), fetch: governedCall(cap, "attest"),
+        holds: async (/** @type {string} */ s) => (p && typeof p.registerHolds === "function" ? p.registerHolds({ sha: s }) : null) });
+    const attempts = Array.isArray(out && out.attempts) ? out.attempts.filter((/** @type {unknown} */ a) => a && typeof a === "object") : [];
+
     return [...(attempts.length ? attempts.map(recorded)
       : notAsked(String((out && (out.reason || out.note || out.detail)) || word("acquisition.string.attempt_reported")))), ...coNotAsked];
   } catch (e) {
-    return [...notAsked(String(e && e.message || e).slice(0, 200)), ...coNotAsked];
+    return [...notAsked(String(e && messageOf(e) || e).slice(0, 200)), ...coNotAsked];
   }
 }
 
@@ -944,6 +1498,7 @@ async function coAttest(cap, { sha, locator, via, ev, coArchive = { on: true, by
  *  door's carries `code` (`{ok, reason, code, check, translation, error, op}`), and `acquire`'s, asked with
  *  `{code: false}`, does not (`{ok, reason, check, translation, op, error}`). The row is read from `INSTALLATION_CHECKS`,
  *  never copied. Pure; never throws. */
+/** @param {string} op @param {string} error @param {{readonly code?: boolean}} [options] @returns {Answer} */
 export function evidenceStorageAbsent(op, error, { code = true } = {}) {
   const row = INSTALLATION_CHECKS.EVIDENCE_STORAGE_NOT_CONFIGURED;
   /* DEC-49 REGION is-storage-absent */
@@ -956,10 +1511,14 @@ export function evidenceStorageAbsent(op, error, { code = true } = {}) {
 
 /* R42 (F16, K1881): the group's own hosts this act refuses, handed in by its caller (`opts.ownHosts`, else the store's
    `ownHosts`), capture-sources' one rule (its R65) deciding each. With none given, nothing is refused on this ground. */
+/** @param {CaptureStore | null | undefined} cap @param {string[] | null | undefined} given @returns {string[] | null} */
 const ownHostsOf = (cap, given) => (Array.isArray(given) ? given : cap && Array.isArray(cap.ownHosts) ? cap.ownHosts : null);
+/** @param {string} u @returns {string | null} */
 const hostnameOf = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch { return null; } };
+/** @param {string} u @param {string[] | null} ownHosts @returns {boolean} */
 const onOwnHost = (u, ownHosts) => !!ownHosts && isOwnHost(hostnameOf(u), ownHosts);
 /* R42, C-139.18: the refusal, naming the host; nothing was fetched or filed. */
+/** @param {string} locator @param {Body} [extra] @returns {Body} */
 function ownHostRefused(locator, extra = {}) {
   const row = ARCHIVE_CHECKS.OWN_HOST_REFUSED;
   return { ok: false, reason: "OWN_HOST_REFUSED", code: "OWN_HOST_REFUSED", check: row.check, translation: row.translation,
@@ -970,9 +1529,11 @@ function ownHostRefused(locator, extra = {}) {
 /** R1–R23, R31, R32, R35, R40, R42–R44. The one act that fetches and files. `opts`: `cls` (the control plane's caller class), `member`
  *  (whether the caller is a member session), `sessMember` (that member), `storeName`, `ownHosts` (R42), `reputation` (a spec, null or a reader) and
  *  `fileScanner` (R44), and — only from the in-process drain, never from a request — `captureRequest` (the draining
- *  row's address, purpose, agent, render flag and the member's co-archive choice, K58). Answers `{status, body}`. */
+ *  row's address, purpose, agent, render flag and the member's co-archive choice, K58). Answers `{status, body}`.
+ *  @param {CaptureStore} cap @param {AcquireBodyIn | null | undefined} body0 @param {AcquireOpts | null} [opts] @returns {Promise<AcquireAnswer>} */
 export async function acquire(cap, body0, opts = {}) {
   const t = openTimings(opts && opts.timings);
+  /** @type {AcquireAnswer} */
   let out;
   try { out = await acquireRun(cap, body0, opts || {}, t); }
   catch (e) {
@@ -982,20 +1543,25 @@ export async function acquire(cap, body0, opts = {}) {
     const cut = stageTimes(t, at);
     stageEnd(t, at); t.end = at;
     return { status: 500, body: { ok: false, reason: "ACQUIRE_FAILED", op: "acquire", timings: cut,
-      detail: localize("acquisition.index.acquire_failed", "the capture stopped on an error ({detail}); nothing is known to have been filed", { detail: String(e && e.message || e).slice(0, 200) }) } };
+      detail: localize("acquisition.index.acquire_failed", "the capture stopped on an error ({detail}); nothing is known to have been filed", { detail: String(e && messageOf(e) || e).slice(0, 200) }) } };
   }
   finally { const at = clockNow(); stageEnd(t, at); t.end = t.end ?? at; }
   /* R95: on every outcome, a refusal included, the answer carries the times of the stages that ran. */
   return out && out.body && typeof out.body === "object" && !Array.isArray(out.body)
     ? { ...out, body: { ...out.body, timings: stageTimes(t) } } : out;
 }
+/** @param {CaptureStore} cap @param {AcquireBodyIn | null | undefined} body0 @param {AcquireOpts} opts0 @param {Timings} t @returns {Promise<AcquireAnswer>} */
 async function acquireRun(cap, body0, opts0, t) {
+  /** @type {AcquireOpts & {jobNotes: JobNote[]}} */
   const opts = { ...opts0, jobNotes: [] };
   const { cls = null, member = false, sessMember = null, storeName = "bio", captureRequest = null, ownHosts = null,
           reputation: reputationTool = undefined, fileScanner = null, renderWaitMs = undefined,
           renderResume = null, heldSha: givenHeldSha = null, acquireBarMs = undefined, promoteReserveMs = undefined } = opts || {};
+  /** @type {AcquireBodyIn} */
   const body = body0 && typeof body0 === "object" ? { ...body0 } : {};
+  /** @param {number} status @param {AnswerRecord} b @returns {AcquireAnswer} */
   const answer = (status, b) => ({ status, body: b });
+
   const op = "acquire";
   const own = ownHostsOf(cap, ownHosts);
   const ev = cap.core && typeof cap.core.evidenceStore === "function" ? cap.core.evidenceStore() : null;
@@ -1021,6 +1587,7 @@ async function acquireRun(cap, body0, opts0, t) {
      before any fetch, nothing written or filed. From any other caller the key is ignored, so the answer is the one
      without it. */
   const askingMember = member && typeof sessMember === "string" && sessMember ? sessMember : null;
+  /** @type {string | null} */
   let askedFor = null;
   if (askingMember && body.for !== undefined && body.for !== null) {
     /* DEC-49 REGION is-for */
@@ -1035,7 +1602,14 @@ async function acquireRun(cap, body0, opts0, t) {
   /* R3, R32, D-112: the archive arm names the DOCUMENT and lets the plane find the memento, inside the same call that
      files the bytes, so the eligibility fence cannot be walked around and the hop is built from what the archive
      answered this call. A monitoring path: admin, probe and daemon only. */
-  let archiveHopRecorded = null, archiveAddress = null, archiveAsked = null, archiveAt = null;
+  /** @type {AnswerRecord | null} */
+  let archiveHopRecorded = null;
+  /** @type {string | null | undefined} */
+  let archiveAddress = null;
+  /** @type {string | null} */
+  let archiveAsked = null;
+  /** @type {AskedInstant | null} */
+  let archiveAt = null;
   if (body.via === "archive.org") {
     if (cls !== "admin" && cls !== "probe" && cls !== "daemon")
       return answer(403, { ok: false, reason: "NOT_PERMITTED", op, via: "archive.org",
@@ -1055,7 +1629,18 @@ async function acquireRun(cap, body0, opts0, t) {
   }
   /* K58: EVERYTHING THAT DECIDES WHAT LEAVES THIS INSTANCE COMES FROM THE ROW the drain's conduct check judged: the
      address, the purpose, the agent, and whether to render. */
-  let crPurpose = null, crAgent = null, crOrigin = null, crHeldSha = null, crCredential = null, sweepScope = null;
+  /** @type {string | null} */
+  let crPurpose = null;
+  /** @type {string | null} */
+  let crAgent = null;
+  /** @type {{kind: string, matched_sweep: JsonValue, deeming_actor: JsonValue} | null} */
+  let crOrigin = null;
+  /** @type {string | null} */
+  let crHeldSha = null;
+  /** @type {Credential | null} */
+  let crCredential = null;
+  /** @type {unknown[] | null} */
+  let sweepScope = null;
   if (captureRequest) {
     body.locator = captureRequest.locator;
     crPurpose = captureRequest.purpose || null;
@@ -1092,7 +1677,10 @@ async function acquireRun(cap, body0, opts0, t) {
   if (!crHeldSha && typeof givenHeldSha === "string" && /^[0-9a-f]{64}$/.test(givenHeldSha)) crHeldSha = givenHeldSha;
   /* R4, CAP-8 — THE GOOGLE DRIVE HOST STACK (Bob, 2026-09-14: keep the link, export an OpenDocument version). The
      recognition, the composition and the fetch all happen inside the ONE call that files the bytes. */
-  let driveCapture = null, driveHopRecorded = null;
+  /** @type {DriveCapture | null} */
+  let driveCapture = null;
+  /** @type {AnswerRecord | null} */
+  let driveHopRecorded = null;
   /* DEC-49 REGION is-drive-capture */
   {
     /* D-112 FIRST, before the address is even looked at: a caller inventing an export format for a document on any
@@ -1122,7 +1710,10 @@ async function acquireRun(cap, body0, opts0, t) {
 
   /* R12: A CONTINUATION RESUMES THE SESSION'S OWN PRIMARY and never fetches it again. A session that cannot be read
      is named and the capture proceeds as an ordinary one. */
-  let session = null, sessionSkip = null;
+  /** @type {LoadedSession | null} */
+  let session = null;
+  /** @type {Skipped | null} */
+  let sessionSkip = null;
   if (body.continue && !body.render) {
     const ld = cap.loadCaptureSession({ session: String(body.continue) });
     if (ld && ld.found) session = ld;
@@ -1134,6 +1725,7 @@ async function acquireRun(cap, body0, opts0, t) {
   if (sessionSkip && (typeof body.locator !== "string" || !body.locator))
     return answer(404, { ok: false, reason: "NO_SUCH_SESSION", op, session: String(body.continue).slice(0, 80),
       detail: localize("acquisition.index.no_such_session", "no capture session of that name is held: it was finished, closed or has expired; nothing was fetched") });
+  /** @type {string} */
   let locator = session ? session.locator : body.locator;
   if (!(archiveAsked && !session) && (typeof locator !== "string" || !isPublicHttpsLocator(locator)))
     return answer(400, { ok: false, reason: "BAD_LOCATOR",
@@ -1172,7 +1764,11 @@ async function acquireRun(cap, body0, opts0, t) {
      fetched, so the shell can never be filed as the content by falling through. `render: false` is the plain
      capture, as an absent key is. */
   const renderAsked = Object.prototype.hasOwnProperty.call(body, "render") && body.render !== false;
-  let renderer = null, renderReserved = 0, renderSlot = null;
+  /** @type {Renderer | null} */
+  let renderer = null;
+  let renderReserved = 0;
+  /** @type {AnswerValue} */
+  let renderSlot = null;
   /* DEC-49 REGION is-render-admit */
   if (renderAsked && renderResume) renderer = rendererFor(cap.env);   // R5 (C13): the render being finished was admitted, and paid for, when it began
   if (renderAsked && !renderResume) {
@@ -1194,9 +1790,11 @@ async function acquireRun(cap, body0, opts0, t) {
           : localize("acquisition.index.no_renderer_is_bound_to", "no renderer is bound to this instance (no RENDERER service binding and no BROWSER binding). Nothing was fetched.") });
     /* THROUGH THE HOST GOVERNOR: the render is a second load of the page. R97: this admission is only ASKED (host-governor R29's
        peek, which writes nothing); the fetch the visit then makes books the governor once, so one visit is one grant. */
+    /** @type {string | null} */
     let rHost = null;
     try { rHost = new URL(locator).host; } catch { rHost = null; }
     if (rHost && cap.governor) {
+      /** @type {Admission | null} */
       let g = null;
       try { g = await cap.governor.governorAdmit({ host: rHost, peek: true }); } catch { g = null; }
       if (g && g.admitted === false)
@@ -1206,6 +1804,7 @@ async function acquireRun(cap, body0, opts0, t) {
     }
     /* D-492: the admission RESERVES this render's maximum cost, read ONCE so the release names the same figure. */
     renderReserved = renderReserveMs(RENDER_DEFAULTS);
+    /** @type {RenderAdmission | null} */
     let adm = null;
     try { adm = cap.renderAdmit({ allowanceMs: renderAllowanceMs(cap.env), reserveMs: renderReserved,
                                   cap: renderConcurrencyCap(cap.env), at: retrieved }); } catch { adm = null; }
@@ -1231,6 +1830,7 @@ async function acquireRun(cap, body0, opts0, t) {
 
   /* R3, R32: the memento, found through the archive's TimeGate or TimeMap; its raw bytes are answered unread, so the
      bytes this call files are the bytes the choice is made over (`chooseMemento`, below). */
+  /** @type {MementoFound | null} */
   let archiveMemento = null;
   if (archiveAsked) {
     /* N510: the body's first bytes are read ahead, unconsumed; a memento with none is refused by selectCapture's own
@@ -1251,6 +1851,7 @@ async function acquireRun(cap, body0, opts0, t) {
   const documentAddress = via === "archive.org" && archiveAddress ? archiveAddress : (driveCapture ? driveCapture.address : locator);
   const addressIsDerived = (via === "archive.org" && !!archiveAddress) || !!driveCapture;
   const addrNorm = normalizeAddress(documentAddress);
+  /** @param {string} outcome @param {number | null} status */
   const noteOutcome = async (outcome, status) => {
     try { await cap.recordSourceOutcome({ addressNorm: addrNorm, outcome, status: status ?? null, at: retrieved }); }
     catch { /* an unrecorded outcome must not turn a fetch into an error */ }
@@ -1260,7 +1861,12 @@ async function acquireRun(cap, body0, opts0, t) {
   const validators = crHeldSha && !renderAsked ? cap.validatorsOf({ addressNorm: addrNorm, captureSha: crHeldSha }) : null;
   const conditional = validators ? { ...(validators.etag ? { "if-none-match": validators.etag } : {}),
                                      ...(validators.lastModified ? { "if-modified-since": validators.lastModified } : {}) } : null;
-  let res = archiveMemento ? archiveMemento.res : null, resolvedUrl = null, governedRetryMs = null;
+  /** @type {Fetched | null | undefined} */
+  let res = archiveMemento ? archiveMemento.res : null;
+  /** @type {string | null} */
+  let resolvedUrl = null;
+  /** @type {number | null | undefined} */
+  let governedRetryMs = null;
   if (!res) try {
     /* R31, R42: a sweep's redirects, and every redirect when the group's own hosts are named, are followed BY HAND,
        one governed fetch per hop, each target judged (against the scope, against the group's own hosts) before
@@ -1282,6 +1888,7 @@ async function acquireRun(cap, body0, opts0, t) {
       if (!byHand) break;
       const loc = res.status >= 300 && res.status < 400 && res.status !== 304 ? res.headers.get("location") : null;
       if (!loc || hop >= REDIRECT_MAX) break;
+      /** @type {string | null} */
       let next = null;
       try { next = new URL(loc, url).href; } catch { next = null; }
       /* DEC-49 REGION is-own-host
@@ -1312,7 +1919,7 @@ async function acquireRun(cap, body0, opts0, t) {
     /* R23: a thrown fetch's message can carry what rode the request, so none is carried when a credential did. */
     return answer(502, { ok: false, reason: "FETCH_FAILED", locator,
       detail: crCredential ? localize("acquisition.index.the_fetch_did_not_complete", "the fetch did not complete; its error is not carried because a supplied credential rode it")
-                           : String(e && e.message || e) });
+                           : String(e && messageOf(e) || e) });
   }
   /* The address the bytes came from: the last hop this call followed, else the runtime's post-redirect URL. */
   resolvedUrl = resolvedUrl || res.url || null;
@@ -1336,7 +1943,7 @@ async function acquireRun(cap, body0, opts0, t) {
       detail: localize("acquisition.index.google_answered_status_at_the", "Google answered {status} at the OpenDocument export address {exportAddress}, which your team's Civicsmith composed from the {kind} id in {address}. Nothing was captured, and the application page at the document's own address was NOT captured in its place — a fallback to the shell would record a success holding no document. A 404 usually means the id is wrong; a 403 usually means the file is not shared with anyone who has the link.", { status: String(res.status), exportAddress: String(driveCapture.exportAddress), kind: String(driveCapture.kind), address: String(driveCapture.address) }) });
   }
   if (driveCapture) {
-    const ect = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    const ect = String((res.headers.get("content-type") || "").split(";")[0]).trim().toLowerCase();
     if (ect === "text/html" || ect === "application/xhtml+xml") {
       await noteOutcome("source_refused", res.status);
       try { await res.body?.cancel?.(); } catch { /* the source may already be gone */ }
@@ -1363,6 +1970,7 @@ async function acquireRun(cap, body0, opts0, t) {
      not park (the ledger refuses, the session cannot be saved): the body is then read here, as it always was. */
   const fetchOwe = oweOf(cap, opts);
   let mayPark = !!fetchOwe && !!askingMember && !captureRequest && !archiveMemento && !renderAsked && opts.inlineFetch !== true;
+  /** @param {{declared: number | null, why: string}} park @returns {Promise<AcquireAnswer | null>} */
   const parkFetch = async ({ declared, why }) => {
     try {
       const live = typeof cap.liveCaptureSessions === "function" ? cap.liveCaptureSessions(instantOf(cap)) : [];
@@ -1370,6 +1978,7 @@ async function acquireRun(cap, body0, opts0, t) {
       const fp = twin ? { session: twin.session, ...twin.state.fetch_pending }
         : { session: `fp_${(await sha256Hex(`${documentAddress}\n${askingMember}`)).slice(0, 16)}_${Date.now().toString(36)}`, since: stampSecond(instantOf(cap)), declared_bytes: declared, why };
       if (!twin) {
+        /** @type {AcquireBodyIn} */
         const carried = {};
         for (const k of ["locator", "subresources", "authority", "file", "coArchive", "for", "project"]) if (body0 && body0[k] !== undefined) carried[k] = body0[k];
         const project = typeof body0?.project === "string" && body0.project.length <= 200 ? body0.project : null;
@@ -1402,25 +2011,36 @@ async function acquireRun(cap, body0, opts0, t) {
   const PART = 8 * 1024 * 1024;
   const MAX = CAPTURE_MAX;
   const whole = createSha256();
+  /** @type {{sha256: string, bytes: number}[]} */
   const parts = [];
   /* D-469: whether the store held each part BEFORE this call wrote it (asked after the put, it finds this call's
      own write). */
+  /** @type {boolean[]} */
   const partHeldBefore = [];
-  let total = 0, held = [], heldBytes = 0, oversize = false;
+  let total = 0;
+  /** @type {Uint8Array[]} */
+  let held = [];
+  let heldBytes = 0, oversize = false;
   /* R96: each part's bytes are kept in memory while the capture stays within `MULTIPART_KEEP_MAX`, so the whole is put once when
      the stream ends with no part read back; past it they are let go and the capture is held in its parts alone. */
-  let keptParts = [], keptSize = 0, firstHead = null;
+  /** @type {Uint8Array[] | null} */
+  let keptParts = [];
+  let keptSize = 0;
+  /** @type {Uint8Array | null} */
+  let firstHead = null;
   /* R115 (fix round 9, G124b): THE WHOLE IS NEVER HELD TWICE. A body whose declared length is a multipart capture within `MULTIPART_KEEP_MAX` is
      received straight into ONE buffer of that length (`keptWhole`), each part copied in as it is stored and its own buffer let go, so the
      call holds the kept bytes once plus the one part being read, and the whole is put from that buffer with no second copy made. Every byte
      held is counted by the byte ledger (`opts.ledger`, runtime-limits). A body that declares no length, or overruns the one it declared, holds no
      bytes once a second part shows it is several: the parts are already stored, and the whole is made from them (read back one part at a time into the one buffer of the whole), never joined from held parts. */
   const ledger = opts && opts.ledger && typeof opts.ledger.hold === "function" ? opts.ledger : { hold() {}, release() {} };
+  /** @type {Uint8Array | null} */
   let keptWhole = declared !== null && declared > PART && declared <= MULTIPART_KEEP_MAX && !renderAsked ? new Uint8Array(declared) : null;
   let keptHeld = 0;   // the bytes held under the ledger's tag "kept": the one buffer of the whole, or the parts held singly
   if (keptWhole) { ledger.hold(keptWhole.length, "kept"); keptHeld = keptWhole.length; }
   const dropKept = () => { if (keptHeld) ledger.release(keptHeld, "kept"); keptHeld = 0; keptWhole = null; keptParts = null; };
   /* R10: a part is exactly 8 MiB (the last one the remainder), whatever sizes the stream's chunks arrive in. */
+  /** @param {Uint8Array} buf @param {boolean} [inPlace] */
   const part = async (buf, inPlace = false) => {
     const psha = await splitTimed(t, "hash", async () => hex(await crypto.subtle.digest("SHA-256", buf)));
     const heldBefore = await splitTimed(t, "store", async () => {
@@ -1471,14 +2091,15 @@ async function acquireRun(cap, body0, opts0, t) {
   for (;;) {
     /* R10: a body that breaks off mid-stream is a fetch that did not complete, answered by name, never a throw; the
        parts already stored are content-addressed and named by no document, as TOO_LARGE's are. */
+    /** @type {{done: false, value: Uint8Array} | {done: true, value?: Uint8Array}} */
     let chunk;
     try { chunk = await splitTimed(t, "download", () => reader.read()); }
     catch (e) {
-      if (archiveMemento) return answer(502, archiveBroke(String(e && e.message || e)).payload);
+      if (archiveMemento) return answer(502, archiveBroke(String(e && messageOf(e) || e)).payload);
       await noteOutcome("fetch_failed", null);
       return answer(502, { ok: false, reason: "FETCH_FAILED", locator,
         detail: crCredential ? localize("acquisition.index.the_body_broke_off_credential", "the body broke off while it was read; its error is not carried because a supplied credential rode it")
-                             : localize("acquisition.index.the_body_broke_off_while", "the body broke off while it was read ({String})", { String: String(String(e && e.message || e)) }) });
+                             : localize("acquisition.index.the_body_broke_off_while", "the body broke off while it was read ({String})", { String: String(String(e && messageOf(e) || e)) }) });
     }
     const { done, value } = chunk;
     if (done) break;
@@ -1504,7 +2125,7 @@ async function acquireRun(cap, body0, opts0, t) {
      bytes-first and certain; a non-HTML export of another flavour is FILED with the disagreement on the hop. */
   if (driveCapture && driveHeadBytes > 0) {
     const sniff = detectFormat(driveHead.subarray(0, driveHeadBytes), null);
-    const declared = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    const declared = String((res.headers.get("content-type") || "").split(";")[0]).trim().toLowerCase();
     if (sniff.format === "html") {
       try { await reader.cancel(); } catch { /* the source may already be gone */ }
       await noteOutcome("source_refused", res.status);
@@ -1534,13 +2155,17 @@ async function acquireRun(cap, body0, opts0, t) {
 
   /* R11. One part: whether that object was held before this call wrote it. Several: the whole is never stored under
      its own hash, so the REGISTER is asked (provenance R5) and a miss is stated, never scored false (D-476). */
-  let existed = false, existedUndetermined = null;
+  /** @type {boolean | null | undefined} */
+  let existed = false;
+  /** @type {string | null} */
+  let existedUndetermined = null;
   const multipart = parts.length > 1;
   if (!multipart) {
     if (parts[0].sha256 !== sha)
       return answer(500, { ok: false, reason: "HASH_DISAGREEMENT", detail: localize("acquisition.index.the_incremental_hash_and_the", "the incremental hash and the block hash of the same bytes differ") });
     existed = partHeldBefore[0];
   } else {
+    /** @type {{readonly registered?: unknown} | null} */
     let reg = null;
     try { reg = cap.provenance && typeof cap.provenance.registerHolds === "function" ? await cap.provenance.registerHolds({ sha }) : null; }
     catch { reg = null; }
@@ -1553,10 +2178,11 @@ async function acquireRun(cap, body0, opts0, t) {
     }
   }
 
-  let ct = (res.headers.get("content-type") || "").split(";")[0].trim();
+  let ct = String((res.headers.get("content-type") || "").split(";")[0]).trim();
   /* R14. Every header the source sent, in order, duplicates kept: a header nobody thought to name is exactly the
      one a later question needs. `resolvedUrl` is the post-redirect URL; the runtime does not expose the hop chain or the
      peer address, and the record says so rather than leaving a field a reader would misread. */
+  /** @type {string[][]} */
   const responseHeaders = [];
   for (const [k, v] of res.headers) responseHeaders.push([k, v]);
   const transport = { requested: locator, resolved: resolvedUrl || locator, redirected: !!(resolvedUrl && resolvedUrl !== locator),
@@ -1566,10 +2192,23 @@ async function acquireRun(cap, body0, opts0, t) {
 
   /* R6, D-64 — THE RENDER ARM, THE PAIR. From here on `sha`, `total` and `ct` name the RENDERED document, the
      bundle's primary; the shell survives as `shell` and `render.of`. */
-  let renderRecorded = null, shellRecorded = null, renderedAuth = null, renderDeferred = null, renderedBytes = null, keptNow = null;
+  /** @type {RenderRecord | null} */
+  let renderRecorded = null;
+  /** @type {ShellRecorded | null} */
+  let shellRecorded = null;
+  /** @type {AnswerRecord | null} */
+  let renderedAuth = null;
+  /** @type {{run: Promise<RenderReply | null | undefined>, pageUrl: string} | null} */
+  let renderDeferred = null;
+  /** @type {Uint8Array | null} */
+  let renderedBytes = null;
+  /** @type {RenderReply | null} */
+  let keptNow = null;
   if (renderAsked) {
     const pageUrl = resolvedUrl || locator;
-    let answerR = null, rbytes = null, rb = null;
+    /** @type {RenderReply | null | undefined} */
+    let answerR = null;
+    let rbytes = null, rb = null;
     /* DEC-49 REGION is-render-result */
     if (multipart || detectFormat(null, ct || null).format !== "html") {
       /* D-492: NO RENDERER WAS ASKED, so the reservation is released WITHOUT CHARGE. */
@@ -1592,11 +2231,13 @@ async function acquireRun(cap, body0, opts0, t) {
          attempt added, and is retried by its class: `transient` (a session refused, three a second, the open bound) up to `RENDER_TRIES`
          times with back-off, `permanent` once and final. The reservation is released once, with the sum. */
       const run = (async () => {
-        let a, spent = 0;
+        /** @type {RenderReply | undefined} */
+        let a;
+        let spent = 0;
         for (let attempt = 1; ; attempt++) {
           const began = clockNow();
           try { a = await renderer.render({ url: pageUrl, ...RENDER_DEFAULTS, locale: renderLocale(pv.view), ...(own ? { own_hosts: own } : {}) }); }
-          catch (e) { a = { ok: false, error: String(e && e.message || e), failure_class: "transient" }; }
+          catch (e) { a = { ok: false, error: String(e && messageOf(e) || e), failure_class: "transient" }; }
           spent += a && Number.isFinite(a.elapsed_ms) ? a.elapsed_ms : Math.max(0, Math.round(clockNow() - began));
           if (!(a && a.ok === false && a.failure_class === "transient") || attempt >= RENDER_TRIES) break;
           const back = Array.isArray(opts.renderBackoffMs) ? opts.renderBackoffMs[attempt - 1] ?? 0 : RENDER_BACKOFF_MS[attempt - 1] ?? 0;
@@ -1646,7 +2287,7 @@ async function acquireRun(cap, body0, opts0, t) {
     /* END DEC-49 REGION is-render-result */
     /* D-529: every subresource the render LOADED is hashed BY THE PLANE over bytes it KEEPS. */
     const renderDigests = kept ? kept.digests : await keepRenderBodies(answerR, { sha256: sha256Hex,
-      put: async (s, b) => { if (!(await ev.head(s))) await ev.put(s, b); } });
+      put: async (/** @type {string} */ s, /** @type {Uint8Array} */ b) => { if (!(await ev.head(s))) await ev.put(s, b); } });
     rb = renderBlock(answerR, { pageUrl, shellSha: sha, asked, at: retrieved, digests: renderDigests });
     const rsha = kept ? kept.rsha : await sha256Hex(rbytes);
     const renderedExisted = kept ? kept.existed : !!(await ev.head(rsha));
@@ -1674,6 +2315,7 @@ async function acquireRun(cap, body0, opts0, t) {
     ? titleOfBytes(titleBytes, renderRecorded ? null : res.headers.get("content-type")) : null;
   /* R98 (fix round 4, C25; pdf-reader R40): a PDF's title is `pdfTitle`'s (its Info `Title`, else its XMP `dc:title`), read from the bytes this
      call holds without reading any page, cleaned as a page's is; a PDF with neither, or one past what is held in memory, answers null. */
+  /** @type {string | null} */
   let pdfTitled = null;
   if (!renderRecorded && keptParts && keptParts.length && typeof pdfReader.pdfTitle === "function") {
     /* R115: the title is read where the whole is held in ONE buffer (a single part, or the buffer a declared length was received into); a capture
@@ -1717,6 +2359,7 @@ async function acquireRun(cap, body0, opts0, t) {
   }
   /* R47 (N1117; capture R94): a member's `for`, recorded once the capture is filed or found already held, through the store
      handed in: the digest, the question, the member, the instant. A failed or absent record never fails the capture. */
+  /** @type {{question: string, recorded: boolean} | null} */
   let forRecorded = null;
   if (askedFor !== null) {
     let rec = false;
@@ -1735,10 +2378,11 @@ async function acquireRun(cap, body0, opts0, t) {
   /* attestation R4 (K59): an archive-sourced capture's receipt is signed with the instance's own key, by the
      attestation instance the composition hands in (`cap.attestation`). A signing that cannot be made (no key bound,
      or no instance) is stated on the answer, never a failed capture. */
+  /** @type {ReceiptSignature | null} */
   let receiptSignature = null;
   if (via === "archive.org") {
     try { receiptSignature = await cap.attestation?.signReceipt?.({ captureSha: sha, retrievalLocator: locator, retrieved }) ?? null; }
-    catch (e) { receiptSignature = { ok: false, reason: "RECEIPT_NOT_SIGNED", detail: String(e && e.message || e).slice(0, 200) }; }
+    catch (e) { receiptSignature = { ok: false, reason: "RECEIPT_NOT_SIGNED", detail: String(e && messageOf(e) || e).slice(0, 200) }; }
   }
 
   /* R15, D-98: an undetermined capture enqueues ONE event; that is the entire extent of what the capture path may do
@@ -1751,7 +2395,11 @@ async function acquireRun(cap, body0, opts0, t) {
 
   /* R19: supporting files, on request. A page whose render is still pending is walked when the render is finished, over the
      rendered document. */
-  let subs = null, subsSkipped = sessionSkip, sessionId = null;
+  /** @type {SubsResult | null} */
+  let subs = null;
+  let subsSkipped = sessionSkip;
+  /** @type {string | null | undefined} */
+  let sessionId = null;
   if (renderDeferred && body.subresources === true && !subsSkipped)
     subsSkipped = { reason: "RENDER_PENDING", detail: localize("acquisition.index.render_pending_files", "the page as a visitor saw it is still being made, and its supporting files are captured with it when you finish this capture") };
   if (body.subresources === true && !subsSkipped) {
@@ -1768,9 +2416,11 @@ async function acquireRun(cap, body0, opts0, t) {
   const supporting = supportingOf({ subs, render: renderRecorded, notWalked: body.subresources === true ? subsSkipped : null });
   /* R5 (T51; C13): the render still running is parked as a capture session, which the member finishes (`continue`, R12); the
      run is kept beside it so finishing it waits for the very render begun here. */
+  /** @type {{session: string, since: string, note: string} | null} */
   let renderPending = null;
   if (renderDeferred) {
     const sid = `rs_${sha.slice(0, 16)}_${Date.now().toString(36)}`;
+    /** @type {AcquireBodyIn} */
     const carried = {};
     for (const k of ["subresources", "authority", "file", "coArchive"]) if (body[k] !== undefined) carried[k] = body[k];
     let owedRow = false;
@@ -1792,6 +2442,7 @@ async function acquireRun(cap, body0, opts0, t) {
   }
 
   /* R17, CONSTRUCTS Step 1 (FW-3): THE PROFILE, docprofile read and never copied, over the bytes the record holds. */
+  /** @type {HeaderFields} */
   const profHeaders = {};
   for (const [hk, hv] of res.headers) profHeaders[hk.toLowerCase()] = hv;
   /* N615 (K1683, K1773): `doctypeFor` is handed the capture's origin. Every arm of this act is a fetch the copy makes,
@@ -1806,6 +2457,7 @@ async function acquireRun(cap, body0, opts0, t) {
      which lies past the first KiB `profile.format` reads for any export of real size): a detection that fell back to
      Google's declared type is Google's label, never a confirmation, so the hop then says the bytes were not sniffed. */
   if (driveCapture) {
+    /** @type {Detection | null} */
     let detected = null;
     if (!multipart && total > 0 && total <= ODF_DIGEST_MAX) {
       try {
@@ -1828,6 +2480,7 @@ async function acquireRun(cap, body0, opts0, t) {
      under no door's bound, waits for the attempt to end, so the document it files records it. */
   const attestAsked = coAttest(cap, { sha, locator: documentAddress, via, ev, coArchive });
   const attested = await timed(t, "attest", () => within(attestAsked, captureRequest ? Infinity : 0));
+  /** @type {Attestation[]} */
   let attestations;
   if (attested.done) attestations = attested.value;
   else {
@@ -1905,6 +2558,7 @@ async function acquireRun(cap, body0, opts0, t) {
   /* R40 (K1852 (2)): an archive opens on capture, in the same call, `by` its caller and within every budget; the files it
      files are answered beside the document for the caller to promote after it. A refusal is stated there and never
      fails the capture. */
+  /** @type {UnpackAnswer | AnswerRecord | null} */
   let unpacked = null;
   if (profile && profile.format && profile.format.format === "zip") {
     /* R116: the open of an archive is one job row, registered with the archive's whole digest BEFORE the answer (an `acquire` of a continuation returned long before) */
@@ -1918,7 +2572,7 @@ async function acquireRun(cap, body0, opts0, t) {
     } catch (e) {
       const row = ARCHIVE_CHECKS.ARCHIVE_UNREADABLE;
       unpacked = { ok: false, reason: "ARCHIVE_UNREADABLE", code: "ARCHIVE_UNREADABLE", check: row.check, translation: row.translation,
-                   why: "source_unreadable", detail: String(e && e.message || e).slice(0, 200) };
+                   why: "source_unreadable", detail: String(e && messageOf(e) || e).slice(0, 200) };
     }
   }
   /* R96 (C5 e; fix round 4, C5c): past what memory holds, the whole is made from the stored parts by the store itself, and this
@@ -1961,6 +2615,7 @@ async function acquireRun(cap, body0, opts0, t) {
    second render, reservation or charge. A reply over `RENDER_ANSWER_MAX` bytes of JSON is not written (the render is then begun afresh, R99), and a session that is gone
    or no longer pending is not written back. Never throws. */
 export const RENDER_ANSWER_MAX = 2 * 1024 * 1024;
+/** @param {CaptureStore} cap @param {string} sid @param {RenderReply | null | undefined} a @param {boolean} owed @returns {void} */
 function persistRender(cap, sid, a, owed) {
   try {
     if (!a || typeof a !== "object" || !(a.kept === true || a.ok === false)) return;
@@ -1982,10 +2637,12 @@ function persistRender(cap, sid, a, owed) {
  *  place is `{kept: true, rsha, existed, digests, reply}`: the reply without its page or bodies, the page's digest, whether the record held the
  *  page already, and the bodies' digests. `replyOfKept` reads the page back when the render is filed. A failed or empty render is small and is
  *  passed on as it came; a record that will not take a piece leaves the reply as it came too, held as before, so no render is lost. Never throws. */
+/** @param {EvidenceStore} ev @param {RenderReply | null | undefined} a @returns {Promise<RenderReply | null | undefined>} */
 async function keepReply(ev, a) {
   try {
     if (!a || a.ok !== true || typeof a.html !== "string" || a.html.length === 0) return a;
     let refused = false;
+    /** @param {string} s @param {Uint8Array} b */
     const put = async (s, b) => { try { if (!(await ev.head(s))) await ev.put(s, b); } catch (e) { refused = true; throw e; } };
     const digests = await keepRenderBodies(a, { sha256: sha256Hex, put });
     const page = new TextEncoder().encode(a.html);
@@ -2000,6 +2657,7 @@ async function keepReply(ev, a) {
 }
 /** R5 (G27): the renderer's reply of a render `keepReply` kept, its page read back from the record; a page that cannot be read back is a failed
  *  render, in words. Never throws. */
+/** @param {EvidenceStore} ev @param {RenderReply} kept @returns {Promise<RenderReply>} */
 async function replyOfKept(ev, kept) {
   try {
     const o = await ev.get(kept.rsha);
@@ -2020,19 +2678,29 @@ async function replyOfKept(ev, kept) {
    fetch past `REPUTATION_TIMEOUT_MS` (chosen, not measured); never throws. */
 export const REPUTATION_TIMEOUT_MS = 5000;
 const REPUTATION_URL = "https://file-scanner/provider/reputation";
+/** @param {CaptureStore | null | undefined} cap @param {ReputationTool | undefined} given @returns {ReputationTool | undefined} */
 const reputationToolOf = (cap, given) => (given !== undefined ? given : cap && cap.reputation !== undefined ? cap.reputation : null);
+/** @param {CaptureStore | null | undefined} cap @param {ReputationScanner | null | undefined} given @returns {ReputationScanner | null} */
 const fileScannerOf = (cap, given) => given || (cap && cap.fileScanner) || (cap && cap.env && cap.env.FILE_SCANNER) || null;
 /* A spec as a reader may answer it: an object (the scanner judges its fields, R21); anything else is unreadable. */
+/** @param {unknown} t @returns {boolean} */
 const isToolSpec = (t) => !!t && typeof t === "object" && !Array.isArray(t) && typeof t.then !== "function";
+/** @param {string} address @param {ReputationTool | undefined} given @param {ReputationScanner | null} scanner @param {number} [at] @returns {Promise<Reputation>} */
 async function addressReputation(address, given, scanner, at = Date.now()) {
+  /** @param {unknown} t @returns {string | null} */
   const toolIdOf = (t) => (t && typeof t === "object" && typeof t.tool_id === "string" ? t.tool_id : null);
+  /** @param {string} code @param {unknown} [t] @returns {Reputation} */
   const unanswered = (code, t = null) => ({ tool: toolIdOf(t), listed: null, categories: [], checked_at: stampSecond(at), unanswered: code });
   /* One bound over the reader and the lookup; whatever arrives after it is not read. */
   const LATE = Symbol("late");
+  /** @type {NodeTimer | null} */
   let timer = null;
+  /** @type {Promise<typeof LATE>} */
   const late = new Promise((r) => { timer = setTimeout(() => r(LATE), REPUTATION_TIMEOUT_MS); });
+  /** @template T @param {Promise<T>} p @returns {Promise<T | typeof LATE>} */
   const within = (p) => { Promise.resolve(p).catch(() => { /* an answer arriving after the bound is not read */ }); return Promise.race([p, late]); };
   try {
+    /** @type {unknown} */
     let tool = given;
     if (typeof given === "function") {
       try { tool = await within((async () => given())()); } catch { return unanswered("TOOL_UNREADABLE"); }
@@ -2056,6 +2724,7 @@ async function addressReputation(address, given, scanner, at = Date.now()) {
 }
 
 /** R17 (G170): the name a fetched address ends in, its last path segment decoded, else null. */
+/** @param {string} address @returns {string | null} */
 function fetchedName(address) {
   try {
     const seg = new URL(String(address)).pathname.split("/").pop();
@@ -2072,6 +2741,10 @@ function fetchedName(address) {
  *  `"fetch"` for a fetch the copy made, reaches `doctypeFor` as `ctx.origin`; absent, none is stated and a type that
  *  needs a member's own capture does not match. `firstPart` (R96), the first bytes of the first part when the caller holds them, is
  *  what the ZIP magic is read from, so a capture of several parts reads none back for it. */
+/** @param {{ev: EvidenceStore, sha: string, ct?: string | null, total?: number, multipart?: boolean, headers?: HeaderFields, locator?: string | null,
+ *           view?: ProfileViewOf | {view: View | undefined, ids: null} | null | undefined, retrieved: string, origin?: string | null, parts?: HeldPart[] | null,
+ *           firstPart?: Uint8Array | null, unread?: {reason?: string} | null, name?: string | null, declaredType?: string | null}} capture
+ *  @returns {Promise<CaptureProfile>} */
 export async function profileOf({ ev, sha, ct = null, total = 0, multipart = false, headers = {}, locator = null, view, retrieved,
                                   origin = null, parts = null, firstPart = null, unread = null, name = null, declaredType = null }) {
   /* R17 (G170): the file's name and the type its sender declared go to `detectFormat` beside the bytes (format-registry R31's name pass) */
@@ -2079,7 +2752,11 @@ export async function profileOf({ ev, sha, ct = null, total = 0, multipart = fal
   const sourceCt = ct;
   let declared0 = (typeof declaredType === "string" && declaredType ? declaredType : null) || ct || null;
   const pv = view || { view: undefined, ids: null };
-  let profileText = "", profileBytes = null, textEncoding = null;
+  let profileText = "";
+  /** @type {Uint8Array | null} */
+  let profileBytes = null;
+  /** @type {TextEncodingRead | null} */
+  let textEncoding = null;
   if (profilesAsText(ct, total, multipart)) {
     try {
       const pobj = await ev.get(sha);
@@ -2104,7 +2781,9 @@ export async function profileOf({ ev, sha, ct = null, total = 0, multipart = fal
      read, so an office package (whose central directory lies at its end) is judged from its bytes, and the same bytes
      serve its container digest below; the declared type only for a multipart, oversized or unreadable primary, with
      the absence stated. */
-  let formatBytes = profileBytes, readWhole = null;
+  let formatBytes = profileBytes;
+  /** @type {Uint8Array | null} */
+  let readWhole = null;
   if (!formatBytes && !multipart && total > 0 && total <= ODF_DIGEST_MAX) {
     try { const fobj = await ev.get(sha); if (fobj) formatBytes = readWhole = new Uint8Array(await fobj.arrayBuffer()); }
     catch { /* detection falls back to the declared content type */ }
@@ -2113,6 +2792,7 @@ export async function profileOf({ ev, sha, ct = null, total = 0, multipart = fal
   const stackId = identify(profCtx);
   const docType = doctypeFor({ ...profCtx, handler: stackId.handler, kind: stackId.kind, ...(pv.view ? { view: pv.view } : {}),
                                ...(origin ? { origin } : {}) });
+  /** @type {CaptureProfile} */
   const profile = {
     ...profileRecord(stackId, { now: retrieved }),
     content_type: docType.type.key, content_type_label: docType.type.label, content_type_version: docType.type.version,
@@ -2135,7 +2815,7 @@ export async function profileOf({ ev, sha, ct = null, total = 0, multipart = fal
   if (!formatBytes && total > 0 && (multipart || total > ODF_DIGEST_MAX || (Array.isArray(parts) && parts.length))) {
     let held = firstPart instanceof Uint8Array && firstPart.length ? firstPart : null;
     const reader = rangeReaderOf(ev, sha, Array.isArray(parts) && parts.length ? parts : null);
-    const src = { size: total, readRange: async (o, n) => {
+    const src = { size: total, readRange: async (/** @type {number} */ o, /** @type {number} */ n) => {
       if (held && o + n <= held.length) return held.subarray(o, o + n);   // a read inside the head already held is not asked of the store again
       const r = await reader(o, n);
       if (r instanceof Uint8Array && o === 0 && r.length > (held ? held.length : 0)) held = r;
@@ -2170,16 +2850,21 @@ export async function profileOf({ ev, sha, ct = null, total = 0, multipart = fal
  *  words. A walk that was asked for and not made (`notWalked`: the page over 8 MiB or in parts, the primary unreadable, the session gone, the render
  *  still pending) adds `not_walked` with its reason. Absent (null) when no walk or render was asked for or recorded, and for a page that has no
  *  supporting files to speak of (`NOT_HTML`). Pure; never throws. */
+/** @param {{readonly subs?: {readonly subresources?: Array<SupportRecord | null> | null} | null, readonly render?: {readonly subresources?: Array<RenderedPart | null> | null} | null, readonly notWalked?: {readonly reason?: JsonValue} | null}} [walked]
+ *  @returns {Supporting | null} */
 export function supportingOf({ subs = null, render = null, notWalked = null } = {}) {
   try {
     let kept = 0, total = 0, pictures = 0, pictureBytes = 0;
-    const why = new Map();
+    /** @type {Map<string, SupportReason>} */
+    const why = new Map(/** @type {Array<[string, SupportReason]>} */ ([]));
     /* R119 (G138, S15): a picture kept as bytes is never read; the count and size are stated so the document says "N pictures kept, not read" */
+    /** @param {{readonly bytes?: number | undefined} | null} r @param {unknown} type @param {unknown} ct @returns {void} */
     const picture = (r, type, ct) => {
       if (!(/^image$/i.test(String(type || "")) || /^image\//i.test(String(ct || "")))) return;
       if (!Number.isFinite(r && r.bytes)) return;
       pictures++; pictureBytes += r.bytes;
     };
+    /** @param {string} reason @param {{limit?: number, detail?: string}} [extra] @returns {void} */
     const note = (reason, extra = {}) => { const g = why.get(reason) || { reason, count: 0, ...extra }; g.count++; why.set(reason, g); };
     if (subs && Array.isArray(subs.subresources))
       for (const r of subs.subresources) {
@@ -2204,6 +2889,7 @@ export function supportingOf({ subs = null, render = null, notWalked = null } = 
 }
 
 /* The answer's `subresources`, `snapshot` and `files` (R19). */
+/** @param {SubsResult | null} subs @param {string | null | undefined} sessionId @param {string} name @param {ShellRecorded | null} shellRecorded @returns {AnswerRecord} */
 function snapshotOf(subs, sessionId, name, shellRecorded) {
   if (!subs) return shellRecorded ? { files: { [shellRecorded.file]: shellRecorded.sha256 } } : {};
   return {
@@ -2229,6 +2915,7 @@ function snapshotOf(subs, sessionId, name, shellRecorded) {
 }
 
 /** The page's links, handed to the store under the capture they were read from (capture R27). */
+/** @param {CaptureStore} cap @param {{sha: string, retrieved: string, links: LinkRecord[] | null | undefined}} filed @returns {void} */
 function fileLinks(cap, { sha, retrieved, links }) {
   if (!links || !links.length) return;
   cap.recordLinks({ sourceCapture: sha, capturedAt: retrieved,
@@ -2241,6 +2928,10 @@ function fileLinks(cap, { sha, retrieved, links }) {
 /** R19: the walk of a page's supporting files, over the primary READ BACK from the store (the parser sees the bytes
  *  the record holds, never a copy in flight beside them). Every bookkeeping write after it is stated or ignored,
  *  never a failed capture. */
+/** @param {CaptureStore} cap
+ *  @param {{ev: EvidenceStore, sha: string, total: number, multipart: boolean, ct: string | null, name: string, locator: string, base: string, retrieved: string,
+ *           resume: SessionState | null, sessionId: string | null, own?: string[] | null, openedBy?: string | null, owe?: Owe | null, linksOnly?: boolean}} walk
+ *  @returns {Promise<Walked>} */
 async function walkSubresources(cap, { ev, sha, total, multipart, ct, name, locator, base, retrieved, resume, sessionId, own = null, openedBy = null, owe = null, linksOnly = false }) {
   const SUB_PARSE_MAX = 8 * 1024 * 1024;
   if (multipart || total > SUB_PARSE_MAX)
@@ -2249,6 +2940,7 @@ async function walkSubresources(cap, { ev, sha, total, multipart, ct, name, loca
   if (detectFormat(null, ct || null).format !== "html")
     return { subs: null, skipped: { reason: "NOT_HTML", content_type: ct || null, detail:
       "only an HTML page has subresources; the capture is unaffected and complete" } };
+  /** @type {{arrayBuffer: () => Promise<ArrayBuffer>} | null} */
   let obj = null;
   try { obj = await ev.get(sha); } catch { obj = null; }
   if (!obj) return { subs: null, skipped: { reason: "PRIMARY_UNREADABLE", detail: localize("acquisition.index.the_primary_capture_did_not", "the primary capture did not read back") } };
@@ -2268,16 +2960,20 @@ async function walkSubresources(cap, { ev, sha, total, multipart, ct, name, loca
     return { subs: null, skipped: null, sessionId: null };
   }
   /* capture R23: the platform's ceiling as last OBSERVED, discarded every so often (probeDue) to run to refusal again. */
+  /** @type {CaptureLimit | null} */
   let limit = null;
   try { limit = cap.captureLimit("subrequests"); } catch { limit = null; }
   const useCeiling = limit && limit.observed && !limit.probeDue ? limit.observed : null;
   /* What this host has served before: a furniture asset seen SERVED within the freshness window on at least two
      distinct PAGES is reused at zero fetch cost, and every reuse is recorded as one. */
+  /** @type {string | null} */
   let baseHost = null;
   try { baseHost = new URL(base).hostname.toLowerCase(); } catch { baseHost = null; }
+  /** @type {{[norm: string]: SiteKnown}} */
   let siteKnown = {};
   if (baseHost) { try { siteKnown = cap.siteAssets({ host: baseHost }).assets || {}; } catch { siteKnown = {}; } }
   const env = cap.env || {};
+  /** @type {SubsResult} */
   const subs = await captureSubresources({
     platformCeiling: useCeiling, resume,
     siteLookup: baseHost ? async (norm) => siteKnown[norm] || null : null,
@@ -2289,6 +2985,7 @@ async function walkSubresources(cap, { ev, sha, total, multipart, ct, name, loca
     fetchOne: async (u) => {
       /* D-95, the subresource case: a PERSON'S browser bursts a page's assets, so they ride the primary's admission,
          take a small jittered stagger, and REPORT every outcome; a host cooling off stops the rest. */
+      /** @type {string | null} */
       let subHost = null;
       try { subHost = new URL(u).host; } catch { /* refused below by the fetch itself */ }
       /* R42: a supporting file on one of the group's own hosts is that file's outcome; the capture goes on. */
@@ -2302,6 +2999,7 @@ async function walkSubresources(cap, { ev, sha, total, multipart, ct, name, loca
       /* R42: with the group's own hosts named, a redirect is followed by hand and never to one of them. */
       let r = await fetch(u, { redirect: own ? "manual" : "follow", headers: { "user-agent": userAgent(env, "acquire") } });
       for (let hop = 0, at = u; own && r.status >= 300 && r.status < 400 && hop < REDIRECT_MAX; hop++) {
+        /** @type {string | null} */
         let next = null;
         try { next = new URL(r.headers.get("location") || "", at).href; } catch { next = null; }
         if (!next || !isPublicHttpsLocator(next)) break;
@@ -2359,6 +3057,7 @@ async function walkSubresources(cap, { ev, sha, total, multipart, ct, name, loca
  *  the primary, the page as it was served beside it) without a second render, a second reservation or a second charge. A render
  *  the object lost is rendered again, admitted and paid for as any render. The session is dropped once the pair is answered or
  *  the render has failed (`RENDER_FAILED`, the page filed first standing). */
+/** @param {CaptureStore} cap @param {{session: LoadedSession, opts: AcquireOpts, t: Timings, inRequest?: boolean}} finish @returns {Promise<AcquireAnswer>} */
 async function finishRender(cap, { session, opts, t, inRequest = false }) {
   const { cls = null, storeName = "bio", renderWaitMs = undefined } = opts || {};
   const rp = session.state.render_pending;
@@ -2390,7 +3089,9 @@ async function finishRender(cap, { session, opts, t, inRequest = false }) {
      admission, plus the wait): one not settled after that was begun by a request that has ended, and is lost. */
   const staleMs = opts && Number.isFinite(opts.renderStaleMs) ? opts.renderStaleMs : renderReserveMs(RENDER_DEFAULTS) + RENDER_WAIT_MS;
   const stale = !!held && instantOf(cap) - held.since >= staleMs;
-  let resume = null, lost = !held && !persisted;
+  /** @type {{answer: RenderReply | null | undefined} | null} */
+  let resume = null;
+  let lost = !held && !persisted;
   if (held || persisted) {
     const got = held ? await timed(t, "render", () => within(held.run, stale ? 0 : (renderWaitMs ?? RENDER_WAIT_MS))) : { done: true, value: persisted };
     if (got.done) {
@@ -2435,11 +3136,15 @@ async function finishRender(cap, { session, opts, t, inRequest = false }) {
 /** R12: a continuation resumes the session's outstanding supporting files against the session's OWN primary, read
  *  back from the store by its digest; the primary is not fetched again, and nothing new is filed about it, so the
  *  answer carries no document: the first tick answered it. */
+/** @param {CaptureStore} cap
+ *  @param {{body: AcquireBodyIn, session: LoadedSession, cls: string | null, storeName: string, ev: EvidenceStore, own?: string[] | null, t: Timings, owe?: Owe | null}} cont
+ *  @returns {Promise<AcquireAnswer>} */
 async function continueCapture(cap, { body, session, cls, storeName, ev, own = null, t, owe = null }) {
   const name = String(session.primaryFile || "snapshots/capture").replace(/^snapshots\//, "");
+  /** @type {unknown} */
   let obj = null;
   try { obj = await ev.head(session.primarySha); } catch { obj = null; }
-  const size = obj && Number.isFinite(Number(obj.size)) ? Number(obj.size) : 0;
+  const size = obj && Number.isFinite(Number(sizeOf(obj))) ? Number(sizeOf(obj)) : 0;
   const w = await timed(t, "subresources", () => walkSubresources(cap, { ev, sha: session.primarySha, total: size, multipart: false, ct: "text/html",
     name, locator: session.locator, base: session.base, retrieved: stampSecond(instantOf(cap)), resume: session.state, sessionId: session.session, own,
     /* R19: a session parked again keeps the member who began it, whoever continues it */
@@ -2464,6 +3169,7 @@ async function continueCapture(cap, { body, session, cls, storeName, ev, own = n
  *  `NO_SUCH_SESSION`, there being nothing left to do); `done: false` is more to do, run again after the ledger's back-off;
  *  `final: true` with a `reason` ends it with a stated reason (`RENDER_FAILED`, `NOT_A_PAGE`). A throw is `{ok: false, reason}`:
  *  the entry stays. The session is dropped when its work is done. */
+/** @param {CaptureStore} cap @param {{readonly kind?: unknown, readonly session?: unknown} | null | undefined} entry @param {AcquireOpts} [opts] @returns {Promise<OwedAnswer>} */
 export async function owedRun(cap, entry, opts = {}) {
   try {
     if (!entry || entry.kind !== "subresources" || typeof entry.session !== "string" || !entry.session)
@@ -2534,7 +3240,7 @@ export async function owedRun(cap, entry, opts = {}) {
       try { cap.dropCaptureSession({ session: entry.session }); } catch { /* harmless */ }
       return { ok: true, done: true };
     } finally { stageEnd(t); }
-  } catch (e) { return { ok: false, reason: "OWED_RUN_FAILED", detail: String(e && e.message || e).slice(0, 200) }; }
+  } catch (e) { return { ok: false, reason: "OWED_RUN_FAILED", detail: String(e && messageOf(e) || e).slice(0, 200) }; }
 }
 
 /** R105 (fix round 6, G2; K4562; plane R77's `fetch` kind): the plane's alarm runs a `fetch` entry of its owed-work ledger,
@@ -2556,21 +3262,26 @@ export async function owedRun(cap, entry, opts = {}) {
    ledger's back-off. The set is BOB's to amend (a requirement, R111); CHOSEN from the refusals the record's promotion answers, not measured. */
 export const DELIVERY_FINAL = Object.freeze(["CAPTURE_HELD_BY_ANOTHER_BUNDLE", "OVERSIZE_INLINE", "TOO_LARGE", "PROMOTE_NOT_A_PARTICIPANT"]);
 /* R111: the code a refused delivery carried (`reason`, else `code`), at most 80 characters; "DELIVERY_REFUSED" when it named none. Pure; never throws. */
+/** @param {DeliveryAnswer | null | undefined} given @returns {string} */
 const refusalOf = (given) => {
   const c = given && typeof given === "object" ? given.reason ?? given.code : null;
   return typeof c === "string" && c !== "" ? c.slice(0, 80) : "DELIVERY_REFUSED";
 };
 /* R116 (G160): the facts a refusal carried (`kind`, `capture_sha`, `holder`), as the refusing module gave them: from its `detail` when that is a plain object, else from its top level
    (provenance's own shape). `{}` when it named none, and then no `detail` is added. Pure; never throws. */
+/** @param {DeliveryAnswer | null | undefined} given @returns {AnswerRecord} */
 const refusalFacts = (given) => {
+  /** @type {AnswerRecord} */
   const out = {};
   if (!given || typeof given !== "object") return out;
   const src = given.detail && typeof given.detail === "object" && !Array.isArray(given.detail) ? given.detail : given;
   for (const k of ["kind", "capture_sha", "holder"]) if (k in src) out[k] = src[k];
   return out;
 };
+/** @param {OwedAnswer} answer @param {DeliveryAnswer | null | undefined} given @returns {OwedAnswer} */
 const withFacts = (answer, given) => { const f = refusalFacts(given); return Object.keys(f).length ? { ...answer, detail: f } : answer; };
 const FETCH_RETRY = Object.freeze(["HOST_COOLING_OFF", "FETCH_FAILED", "ACQUIRE_FAILED", "CAPTURE_NOT_KEPT", "ARCHIVE_UNREACHABLE", "EVIDENCE_STORAGE_NOT_CONFIGURED"]);
+/** @param {CaptureStore} cap @param {{readonly kind?: unknown, readonly session?: unknown} | null | undefined} entry @param {AcquireOpts} [opts] @returns {Promise<OwedAnswer>} */
 export async function owedFetch(cap, entry, opts = {}) {
   try {
     if (!entry || entry.kind !== "fetch" || typeof entry.session !== "string" || !entry.session) return { ok: false, reason: "OWED_MALFORMED" };
@@ -2579,6 +3290,7 @@ export async function owedFetch(cap, entry, opts = {}) {
     const st = ld.state && typeof ld.state === "object" ? ld.state : {};
     if (typeof opts.deliver !== "function") return { ok: true, done: false, outstanding: 1, reason: "DELIVERY_NOT_HANDED" };
     const opener = typeof st.opened_by === "string" ? st.opened_by : "";
+    /** @param {string} reason @param {DeliveryAnswer | null | undefined} [given] @returns {OwedAnswer} */
     const final = (reason, given = null) => withFacts({ ok: true, done: true, final: true, reason }, given);
     if (!opener) return final("NO_OPENER");
     let made = st.fetch_done && typeof st.fetch_done === "object" ? st.fetch_done : null;
@@ -2628,7 +3340,7 @@ export async function owedFetch(cap, entry, opts = {}) {
     }
     try { cap.dropCaptureSession({ session: entry.session }); } catch { /* harmless */ }
     return { ok: true, done: true };
-  } catch (e) { return { ok: false, reason: "OWED_FETCH_FAILED", detail: String(e && e.message || e).slice(0, 200) }; }
+  } catch (e) { return { ok: false, reason: "OWED_FETCH_FAILED", detail: String(e && messageOf(e) || e).slice(0, 200) }; }
 }
 
 /* R46 (T50; N1094; DEC-240 (D3); K3317): A MEMBER'S OPEN CAPTURES, for Add's "Unfinished". */
@@ -2648,19 +3360,25 @@ export const FAILED_LISTED_MS = 24 * 60 * 60 * 1000;
    viewer's form (`member:<id>`; the founder's is `admin`), while a session stores the id the `acquire` was made for (`opened_by: "<id>"`); both name one member, so
    each is read through member-roster's one viewer predicate (`viewerMember`, the carried project dropped by `baseViewer`) and compared as the member. A spelling it
    does not read as a viewer (the bare id; the founder's bare `admin`) is the member as it stands. Pure; never throws. */
+/** @param {unknown} v @returns {string | null} */
 const memberOfSpelling = (v) => {
   if (typeof v !== "string") return null;
   const base = baseViewer(v);
   return viewerMember(base) ?? base;
 };
 
+/** @param {{readonly liveCaptureSessions?: ((at: number) => LiveSession[] | null) | null, readonly env?: CaptureEnv | null} | null | undefined} store
+ *  @param {{readonly by?: unknown, readonly now?: unknown}} [ask]
+ *  @returns {{ok: true, captures: OpenCapture[], truncated: boolean}} */
 export function openCaptures(store, { by = null, now = undefined } = {}) {
+  /** @type {{ok: true, captures: OpenCapture[], truncated: boolean}} */
   const none = { ok: true, captures: [], truncated: false };
   try {
     if (typeof by !== "string" || !by.trim() || isMachineIdentity(by) || !store || typeof store.liveCaptureSessions !== "function") return none;
     const nowMs = typeof now === "string" && ISO_TS_RE.test(now) ? Date.parse(now) : Number.isFinite(Number(now)) && now !== null && now !== undefined ? Number(now) : instantOf(store);
     const live = store.liveCaptureSessions(nowMs);
     if (!Array.isArray(live)) return none;
+    /** @type {OpenCapture[]} */
     const mine = [];
     const asking = memberOfSpelling(by);
     for (const s of live) {
