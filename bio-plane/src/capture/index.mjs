@@ -4007,8 +4007,8 @@ export class Capture {
     const pagesOf = new Map();
     for (const r of /** @type {Array<{page: string, fingerprint: string}>} */ (this.#rows(`SELECT page, fingerprint FROM site_chrome_refs WHERE host = ?`, host))) {
       const rec = /** @type {{links: string} | null} */ (this.#one(`SELECT links FROM site_chrome WHERE host = ? AND fingerprint = ?`, host, r.fingerprint));
-      /** @type {string[]} the chrome addresses this module wrote, as JSON */
-      const addresses = JSON.parse((rec && rec.links) || "[]");
+      /* the chrome addresses this module wrote, as JSON */
+      const addresses = /** @type {string[]} */ (JSON.parse((rec && rec.links) || "[]"));
       for (const a of addresses) {
         if (!pagesOf.has(a)) pagesOf.set(a, new Set());
         pagesOf.get(a)?.add(r.page);
@@ -4024,22 +4024,38 @@ export class Capture {
     }
   }
 
+  /** R28: a row of `link_chrome`, a host's contained link as judged.
+   *  @typedef {{address_norm: string, state: string, pages: number, basis: string, at: string}} LinkChromeRow */
+  /** R28, N90: what `chromeOf` is handed: the host (read as text) and the page (`limit` as `limitOf` reads it; `after`, a cursor it
+   *  answered). @typedef {{host?: unknown, limit?: unknown, after?: unknown}} ChromeOfArgs */
+  /** R28: a host's contained links, a page of them.
+   *  @typedef {{host: string, links: LinkChromeRow[], limit: number, truncated: boolean, next: string | null}} ChromeOfPage */
+
   /** R28, N90. The standing classification of a host's contained links, with basis and date: at most `limit` in
-   *  address order, paged by `after`. */
+   *  address order, paged by `after`.
+   *  @param {ChromeOfArgs} [args] @returns {ChromeOfPage | BadCursor} */
   chromeOf({ host, limit = null, after = null } = {}) {
     const h = String(host || "").trim().toLowerCase();
     const cap = limitOf(limit);
     const from = after ? keyOf(after, 1) : [""];
     if (!from) return badCursor();
-    const found = this.#rows(`SELECT address_norm, state, pages, basis, at FROM link_chrome WHERE host = ? AND address_norm > ?
-                                ORDER BY address_norm LIMIT ?`, h, from[0], cap + 1);
+    const found = /** @type {LinkChromeRow[]} */ (this.#rows(`SELECT address_norm, state, pages, basis, at FROM link_chrome WHERE host = ? AND address_norm > ?
+                                ORDER BY address_norm LIMIT ?`, h, from[0], cap + 1));
     const links = found.slice(0, cap), truncated = found.length > cap;
-    return { host: h, links, limit: cap, truncated, next: truncated ? cursorOf([links[links.length - 1].address_norm]) : null };
+    return { host: h, links, limit: cap, truncated,
+             next: truncated ? cursorOf([/** @type {LinkChromeRow} */ (links[links.length - 1]).address_norm]) : null };
   }
+
+  /** R29: what `deriveSiteChrome` is handed: the host (read as text), `limit` read as a number, and `after` the last capture of
+   *  the page before (read as text). @typedef {{host?: unknown, limit?: unknown, after?: unknown}} DeriveSiteChromeArgs */
+  /** R29: the page of a host's captures re-derived, `partial` while more remain; none for no host.
+   *  @typedef {{host: null, captures: 0, derived: string[], limit: number, truncated: false, next: null}
+   *    | {host: string, captures: number, derived: string[], limit: number, truncated: boolean, next: string | null, partial?: string}} SiteChromeDerived */
 
   /** R29. Regenerate a host's chrome by SCAN, which is what makes it derived: everything recomputed from `links`
    *  and the receipts. Bounded and paged: the first page (no `after`) clears the host's derived rows; each page
-   *  re-derives up to `limit` captures in capture-sha order and says whether more remain. */
+   *  re-derives up to `limit` captures in capture-sha order and says whether more remain.
+   *  @param {DeriveSiteChromeArgs} [args] @returns {SiteChromeDerived} */
   deriveSiteChrome({ host, limit = null, after = null } = {}) {
     return this.#tx(() => {
       const h = String(host || "").trim().toLowerCase();
@@ -4048,50 +4064,78 @@ export class Capture {
       if (!h) return { host: null, captures: 0, derived: [], limit: cap, truncated: false, next: null };
       const from = String(after || "");
       if (!from) for (const t of ["site_chrome_refs", "site_chrome", "link_chrome"]) this.#sql.exec(`DELETE FROM ${t} WHERE host = ?`, h);
-      const found = this.#rows(
+      const found = /** @type {Array<{capture_sha: string}>} */ (this.#rows(
         `SELECT DISTINCT capture_sha FROM captured_locators
           WHERE via = 'direct' AND capture_sha > ? AND (substr(address_norm, 1, ?) = ? OR substr(address_norm, 1, ?) = ?)
           ORDER BY capture_sha LIMIT ?`,
-        from, `https://${h}/`.length, `https://${h}/`, `http://${h}/`.length, `http://${h}/`, cap + 1);
+        from, `https://${h}/`.length, `https://${h}/`, `http://${h}/`.length, `http://${h}/`, cap + 1));
       const page = found.slice(0, cap);
       const at = stampSecond(this.#instant());
       for (const r of page) this.#chromeDeriveCapture(r.capture_sha, at);
       const truncated = found.length > cap;
       return { host: h, captures: page.length, derived: page.map((r) => r.capture_sha), limit: cap, truncated,
-               next: truncated ? page[page.length - 1].capture_sha : null,
+               next: truncated ? /** @type {{capture_sha: string}} */ (page[page.length - 1]).capture_sha : null,
                ...(truncated ? { partial: "more captures of this host remain: its chrome is PARTIAL until the page naming `next` is derived" } : {}) };
     });
   }
+
+  /** R29: what `navChanges` is handed: the host (read as text), `limit` read as a number, and the viewer.
+   *  @typedef {{host?: unknown, limit?: unknown, viewer?: Viewer}} NavChangesArgs */
+  /** R28: a row of `site_chrome_refs`, one page of a host a capture carried a navigation on.
+   *  @typedef {{source_capture: string, page: string, first_observed: string, last_observed: string, fingerprint: string, basis: string}} ChromeRefRow */
+  /** R29: one observation as a change names it.
+   *  @typedef {{source_capture: string, page: string, first_observed: string, last_observed: string, fingerprint: string}} NavObservation */
+  /** R29: one navigation (fingerprint) and the observations that carried it.
+   *  @typedef {{fingerprint: string, links: string[] | undefined, captures: number, first_observed: string | undefined,
+   *             last_observed: string | undefined}} NavRecord */
+  /** R29: one adjacent pair of observations whose navigation differs.
+   *  @typedef {{from: NavObservation, to: NavObservation, lost: string[], gained: string[], same_page: boolean}} NavChange */
+  /** R29: a chrome link a later observation no longer carried.
+   *  @typedef {{address_norm: string, recurred_on: number, last_carried: NavObservation, first_missing: NavObservation,
+   *             same_page: boolean, seen_again_at: string | null}} NavLost */
+  /** R29: a contained link carried on one page only, gone from a later observation.
+   *  @typedef {{address_norm: string, recurred_on: number, last_carried: NavObservation, first_missing: NavObservation,
+   *             chrome: "undetermined", why: string}} NavUndetermined */
+  /** R29: how a host's navigation changed between the observations the viewer may see.
+   *  @typedef {{host: string, observations: number, limit: number, truncated: boolean, records: NavRecord[],
+   *             sequence: Array<NavObservation & {basis: string}>, changes: NavChange[], lost: NavLost[],
+   *             undetermined: NavUndetermined[], note: string}} NavChanges */
 
   /** R29, D-701. THE PER-HOST READ: how a host's navigation changed between captures. Observations (only those the
    *  viewer may see, before anything is ordered, cut or counted) are ordered by when each was first seen; each
    *  adjacent pair is compared. A contained link the earlier carried and the later did not is LOST only when it is
    *  the site's chrome (R28: it recurred on two or more distinct pages among the visible observations); one carried
-   *  on one page only is `undetermined`, with its reason, never lost. */
+   *  on one page only is `undetermined`, with its reason, never lost.
+   *  @param {NavChangesArgs} [args] @returns {NavChanges} */
   navChanges({ host, limit = null, viewer = undefined } = {}) {
     const h = String(host || "").trim().toLowerCase();
     const asked = Number(limit);
     const cap = Number.isFinite(asked) && asked > 0 ? Math.min(500, Math.floor(asked)) : 200;
     const seen = this.#captureGate("s.source_capture", viewer);
-    const found = this.#rows(
+    const found = /** @type {ChromeRefRow[]} */ (this.#rows(
       `SELECT s.source_capture, s.page, s.first_observed, s.last_observed, s.fingerprint, s.basis
          FROM site_chrome_refs s WHERE s.host = ? AND (${seen.sql})
-        ORDER BY s.first_observed DESC, s.source_capture DESC LIMIT ?`, h, ...seen.args, cap + 1);
+        ORDER BY s.first_observed DESC, s.source_capture DESC LIMIT ?`, h, ...seen.args, cap + 1));
     const seq = found.slice(0, cap).reverse();
     const fps = [...new Set(seq.map((o) => o.fingerprint))];
-    const linksOf = new Map(fps.map((f) => [f, JSON.parse(this.#one(`SELECT links FROM site_chrome WHERE host = ? AND fingerprint = ?`, h, f)?.links || "[]")]));
+    /** @type {Map<string, string[]>} each navigation's chrome addresses, as this module wrote them (JSON) */
+    const linksOf = new Map(fps.map((f) => [f, /** @type {string[]} */ (JSON.parse(/** @type {{links: string} | null | undefined} */ (
+      this.#one(`SELECT links FROM site_chrome WHERE host = ? AND fingerprint = ?`, h, f))?.links || "[]"))]));
     const records = fps.map((f) => {
       const mine = seq.filter((o) => o.fingerprint === f);
       return { fingerprint: f, links: linksOf.get(f), captures: mine.length,
                first_observed: mine.map((o) => o.first_observed).sort()[0],
                last_observed: mine.map((o) => o.last_observed).sort().pop() };
     });
-    const pagesCarrying = (a) => new Set(seq.filter((o) => linksOf.get(o.fingerprint).includes(a)).map((o) => o.page));
+    /* Every observation's fingerprint is one of `fps`, so each has its navigation in `linksOf`. */
+    /** @param {string} a @returns {Set<string>} */
+    const pagesCarrying = (a) => new Set(seq.filter((o) => /** @type {string[]} */ (linksOf.get(o.fingerprint)).includes(a)).map((o) => o.page));
+    /** @param {ChromeRefRow} o @returns {NavObservation} */
     const obs = (o) => ({ source_capture: o.source_capture, page: o.page, first_observed: o.first_observed,
                           last_observed: o.last_observed, fingerprint: o.fingerprint });
-    const changes = [], lost = [], undetermined = [];
+    const changes = /** @type {NavChange[]} */ ([]), lost = /** @type {NavLost[]} */ ([]), undetermined = /** @type {NavUndetermined[]} */ ([]);
     for (let i = 1; i < seq.length; i++) {
-      const a = seq[i - 1], b = seq[i];
+      const a = /** @type {ChromeRefRow} */ (seq[i - 1]), b = /** @type {ChromeRefRow} */ (seq[i]);
       if (a.fingerprint === b.fingerprint) continue;
       const A = new Set(linksOf.get(a.fingerprint)), B = new Set(linksOf.get(b.fingerprint));
       const gone = [...A].filter((x) => !B.has(x)).sort();
@@ -4100,7 +4144,7 @@ export class Capture {
       for (const address_norm of gone) {
         const pages = pagesCarrying(address_norm);
         if (pages.size >= 2) {
-          const again = seq.filter((o) => o.last_observed > b.first_observed && linksOf.get(o.fingerprint).includes(address_norm))
+          const again = seq.filter((o) => o.last_observed > b.first_observed && /** @type {string[]} */ (linksOf.get(o.fingerprint)).includes(address_norm))
                            .map((o) => o.last_observed).sort().pop() || null;
           lost.push({ address_norm, recurred_on: pages.size, last_carried: obs(a), first_missing: obs(b),
                       same_page: a.page === b.page, seen_again_at: again });
@@ -4121,16 +4165,28 @@ export class Capture {
    * Capture sessions (R22, R46): a capture that needs another tick
    * ==================================================================== */
 
+  /** R22, R46: a row of `capture_sessions`.
+   *  @typedef {{session: string, locator: string, primary_sha: string, primary_file: string, base: string, created: string,
+   *             updated: string, expires: string, ticks: number, state: string}} CaptureSessionRow */
+  /** R22: what `saveCaptureSession` is handed: the session and what it resumes, each stored as given; `state` written as JSON;
+   *  `ttlMs` read as a number; `at` an instant's text (none is now).
+   *  @typedef {{session?: SqlBinding, locator?: SqlBinding, primarySha?: SqlBinding, primaryFile?: SqlBinding, base?: SqlBinding,
+   *             state?: unknown, ttlMs?: unknown, at?: string | null}} SaveCaptureSessionArgs */
+  /** R22: the session saved, with its ticks and the size of its state, or nothing saved for no session or no state.
+   *  @typedef {{session: null, saved: false} | {session: SqlBinding, saved: true, ticks: number, bytes: number}} CaptureSessionSaved */
+
   /** SCRATCH, not record. R103 (fix round 4b, F5): a session is the resume state of work still owed (the supporting files or the
    *  render a capture has not finished), so the clock never prunes it: `expires` says only when it stops being live (R46, the
    *  member's "Finish it" window), and the row goes when its work ends, by `dropCaptureSession`. The primary is never stored
-   *  here: it is in the store under its own digest. */
+   *  here: it is in the store under its own digest.
+   *  @param {SaveCaptureSessionArgs} [args] @returns {CaptureSessionSaved} */
   saveCaptureSession({ session, locator, primarySha, primaryFile, base, state, ttlMs = 3600000, at = null } = {}) {
     return this.#tx(() => {
       const now = at ? new Date(at) : new Date(this.#instant());
+      /** @param {Date} d @returns {string} */
       const iso = (d) => stampSecond(d.getTime());
       if (!session || !state) return { session: null, saved: false };
-      const cur = this.#one(`SELECT ticks FROM capture_sessions WHERE session = ?`, session);
+      const cur = /** @type {{ticks: number} | null | undefined} */ (this.#one(`SELECT ticks FROM capture_sessions WHERE session = ?`, session));
       const body = JSON.stringify(state);
       const expires = iso(new Date(now.getTime() + (Number(ttlMs) || 3600000)));
       if (cur) {
@@ -4145,11 +4201,20 @@ export class Capture {
     });
   }
 
+  /** R22: what `loadCaptureSession` is handed: the session, and the instant it is judged at (none is now).
+   *  @typedef {{session?: SqlBinding, at?: string | null}} LoadCaptureSessionArgs */
+  /** R22: a session's resume state, or none found (or its state unreadable).
+   *  @typedef {{session: SqlBinding, found: false, note: string}
+   *    | {session: SqlBinding, found: true, expired: boolean, locator: string, primarySha: string, primaryFile: string, base: string,
+   *       ticks: number, created: string, state: unknown}} CaptureSessionLoaded */
+
+  /** @param {LoadCaptureSessionArgs} [args] @returns {CaptureSessionLoaded} */
   loadCaptureSession({ session, at = null } = {}) {
     return this.#tx(() => {
       const now = at ? new Date(at) : new Date(this.#instant());
-      const r = this.#one(`SELECT * FROM capture_sessions WHERE session = ?`, session);
+      const r = /** @type {CaptureSessionRow | null | undefined} */ (this.#one(`SELECT * FROM capture_sessions WHERE session = ?`, session));
       if (!r) return { session, found: false, note: say("capture.note.capture_session_either") };
+      /** @type {unknown} the state as this module wrote it (JSON) */
       let state = null;
       try { state = JSON.parse(r.state); } catch { return { session, found: false, note: "session state did not parse" }; }
       return { session, found: true, expired: r.expires < stampSecond(now.getTime()), locator: r.locator, primarySha: r.primary_sha,
@@ -4157,6 +4222,7 @@ export class Capture {
     });
   }
 
+  /** @param {{session?: SqlBinding}} [args] @returns {{session: SqlBinding, dropped: true}} */
   dropCaptureSession({ session } = {}) {
     return this.#tx(() => {
       this.#sql.exec(`DELETE FROM capture_sessions WHERE session = ?`, session);
@@ -4164,11 +4230,18 @@ export class Capture {
     });
   }
 
-  /** R46: every live session, for `queue`'s partial-capture condition. Writes nothing, never throws. */
+  /** R46: a live session as `liveCaptureSessions` lists it.
+   *  @typedef {{session: string, locator: string, primarySha: string, primaryFile: string, base: string, created: string,
+   *             updated: string, expires: string, ticks: number, state: unknown}} LiveCaptureSession */
+
+  /** R46: every live session, for `queue`'s partial-capture condition. Writes nothing, never throws.
+   *  @param {unknown} now an instant's text, or epoch milliseconds (none, or not a number, is this module's clock)
+   *  @returns {LiveCaptureSession[]} */
   liveCaptureSessions(now) {
     try {
       const at = typeof now === "string" ? now : stampSecond(now != null && Number.isFinite(Number(now)) ? Number(now) : this.#instant());
-      return this.#rows(`SELECT * FROM capture_sessions WHERE expires > ? ORDER BY session`, at).map((r) => {
+      return /** @type {CaptureSessionRow[]} */ (this.#rows(`SELECT * FROM capture_sessions WHERE expires > ? ORDER BY session`, at)).map((r) => {
+        /** @type {unknown} */
         let state = null; try { state = JSON.parse(r.state); } catch { state = null; }
         return { session: r.session, locator: r.locator, primarySha: r.primary_sha, primaryFile: r.primary_file,
                  base: r.base, created: r.created, updated: r.updated, expires: r.expires, ticks: r.ticks, state };
@@ -4180,14 +4253,31 @@ export class Capture {
    * What a host has served (R24, R25, R26)
    * ==================================================================== */
 
+  /** R24: a row of `site_assets`.
+   *  @typedef {{host: string, address_norm: string, address: string, sha256: string, content_type: string | null, bytes: number,
+   *             kind: string | null, first_seen: string, last_seen: string, last_fetched: string, stable_since: string, changes: number,
+   *             last_fetched_by: string | null}} SiteAssetRow */
+  /** R24: an asset with the pages (documents) that carried it, and those whose page is not on record.
+   *  @typedef {SiteAssetRow & {documents: number, documents_undetermined: number}} SiteAsset */
+  /** R24: an asset's page counts. @typedef {{address_norm: string, pages: number, unlocated: number}} SiteAssetCount */
+  /** R24, N90: what `siteAssets` is handed: the host, the addresses asked (each read as text), and the page (`limit` as `limitOf`
+   *  reads it, none for the whole host; `after`, a cursor it answered).
+   *  @typedef {{host?: SqlBinding, addresses?: readonly unknown[] | null, limit?: unknown, after?: unknown}} SiteAssetsArgs */
+  /** R24: a host's assets by address, or none for no host.
+   *  @typedef {{host: null, assets: {[address: string]: SiteAsset}}
+   *    | {host: SqlBinding, assets: {[address: string]: SiteAsset}, count: number, limit: number | null, truncated: boolean,
+   *       next: string | null}} SiteAssets */
+
   /** R24. Assets this host has served, by normalised address. `documents` counts distinct PAGES, a page being the
    *  primary's DOCUMENT ADDRESS in the receipts (CAP-13): a primary sha is a content hash, so one page whose bytes
    *  changed would otherwise read as two documents. A primary with NO receipt cannot say which page it was: it is
    *  counted apart as `documents_undetermined`, never guessed into `documents`. N90: `limit` (the op always passes
    *  one) answers at most that many in address order, paged by `after`, unless `addresses` names the assets asked;
-   *  the in-process walk (`acquisition` R19) passes none and reads the host whole. */
+   *  the in-process walk (`acquisition` R19) passes none and reads the host whole.
+   *  @param {SiteAssetsArgs} [args] @returns {SiteAssets | BadCursor} */
   siteAssets({ host, addresses = [], limit = null, after = null } = {}) {
     if (!host) return { host: null, assets: {} };
+    /** @type {{[address: string]: SiteAsset}} */
     const out = {};
     const want = addresses && addresses.length ? [...new Set(addresses.map(String))] : null;
     const cap = limit == null || want ? null : limitOf(limit);
@@ -4197,27 +4287,43 @@ export class Capture {
     const from = after && cap !== null ? keyOf(after, 1) : [""];
     if (!from) return badCursor();
     /* The assets asked, or the page of the host's assets: the counts are then read for exactly those addresses. */
+    /** @type {SiteAssetRow[]} */
     let found;
-    if (want) found = this.#rows(`SELECT * FROM site_assets WHERE host = ? AND address_norm IN (SELECT value FROM json_each(?))
-                                  ORDER BY address_norm LIMIT ?`, host, JSON.stringify(want), window);
-    else found = this.#rows(`SELECT * FROM site_assets WHERE host = ? AND address_norm > ? ORDER BY address_norm LIMIT ?`,
-                            host, from[0], window);
+    if (want) found = /** @type {SiteAssetRow[]} */ (this.#rows(`SELECT * FROM site_assets WHERE host = ? AND address_norm IN (SELECT value FROM json_each(?))
+                                  ORDER BY address_norm LIMIT ?`, host, JSON.stringify(want), window));
+    else found = /** @type {SiteAssetRow[]} */ (this.#rows(`SELECT * FROM site_assets WHERE host = ? AND address_norm > ? ORDER BY address_norm LIMIT ?`,
+                            host, from[0], window));
     const page = found.slice(0, bound);
+    /** @type {Map<string, SiteAssetCount>} */
     const counts = new Map();
     if (page.length)
-      for (const c of this.#rows(
+      for (const c of /** @type {SiteAssetCount[]} */ (this.#rows(
         `SELECT r.address_norm AS address_norm, COUNT(DISTINCT cl.address_norm) AS pages,
                 COUNT(DISTINCT CASE WHEN cl.capture_sha IS NULL THEN r.primary_sha END) AS unlocated
            FROM site_asset_refs r LEFT JOIN captured_locators cl ON cl.capture_sha = r.primary_sha
           WHERE r.host = ? AND r.address_norm IN (SELECT value FROM json_each(?)) GROUP BY r.address_norm LIMIT ?`,
-        host, JSON.stringify(page.map((r) => r.address_norm)), page.length)) counts.set(c.address_norm, c);
+        host, JSON.stringify(page.map((r) => r.address_norm)), page.length))) counts.set(c.address_norm, c);
     for (const r of page) {
       const c = counts.get(r.address_norm);
       out[r.address_norm] = { ...r, documents: (c && c.pages) || 0, documents_undetermined: (c && c.unlocated) || 0 };
     }
     return { host, assets: out, count: page.length, limit: cap, truncated: found.length > bound,
-             next: found.length > bound ? cursorOf([page[page.length - 1].address_norm]) : null };
+             next: found.length > bound ? cursorOf([/** @type {SiteAssetRow} */ (page[page.length - 1]).address_norm]) : null };
   }
+
+  /** R25: one asset a capture saw, each value stored as given (`reused` read as a flag; `reused_from` kept only when it is a digest).
+   *  @typedef {{address_norm?: SqlBinding, address?: SqlBinding, sha256?: SqlBinding, content_type?: SqlBinding, bytes?: SqlBinding,
+   *             kind?: SqlBinding, reused?: unknown, reused_from?: unknown}} SiteAssetObservation */
+  /** R25: what `recordSiteAssets` is handed: the host, the capture, what it saw (an entry that is none, or names no address or
+   *  digest, is skipped), `at` an instant's text (none is now), `limit` as `limitOf` reads it.
+   *  @typedef {{host?: SqlBinding, primarySha?: SqlBinding, observations?: ReadonlyArray<SiteAssetObservation | null | undefined>,
+   *             at?: string | null, limit?: unknown}} RecordSiteAssetsArgs */
+  /** R25: an asset whose bytes changed, and the captures that reused the old ones (at most `limit`).
+   *  @typedef {{address_norm: SqlBinding, was: string, now: SqlBinding, reused_by: string[], reused_by_count: number}} SiteAssetChange */
+  /** R25: what was filed, or nothing for no host or capture.
+   *  @typedef {{host: null, recorded: 0}
+   *    | {host: SqlBinding, recorded: number, added: number, changed: number, changes: SiteAssetChange[], limit: number,
+   *       truncated: boolean}} SiteAssetsRecorded */
 
   /** R25. File what a capture saw of a host. When an address comes back with different bytes, that is a dated fact
    *  about the site AND it puts every document that REUSED the old bytes into question: the asset moves, the
@@ -4225,7 +4331,8 @@ export class Capture {
    *  cost). A fetched asset's `last_fetched_by` names the capture whose fetch it was; a reuse never moves it
    *  (CAP-14), and a reused part's source is the reusing capture's own record. N90: every change is counted and
    *  every posthoc verdict appended, but the answer lists at most `limit` changes, each naming at most `limit`
-   *  reusers, and says when either was cut. */
+   *  reusers, and says when either was cut.
+   *  @param {RecordSiteAssetsArgs} [args] @returns {SiteAssetsRecorded} */
   recordSiteAssets({ host, primarySha, observations = [], at = null, limit = null } = {}) {
     return this.#tx(() => {
       if (!host || !primarySha) return { host: null, recorded: 0 };
@@ -4233,11 +4340,13 @@ export class Capture {
       const cap = limitOf(limit);
       let truncated = false;
       let added = 0, changedCount = 0;
+      /** @type {SiteAssetChange[]} */
       const changed = [];
+      /** @param {SiteAssetObservation} o @returns {string | null} */
       const fromObs = (o) => (typeof o.reused_from === "string" && HEX64.test(o.reused_from)) ? o.reused_from : null;
       for (const o of observations) {
         if (!o || !o.address_norm || !o.sha256) continue;
-        const cur = this.#one(`SELECT * FROM site_assets WHERE host = ? AND address_norm = ?`, host, o.address_norm);
+        const cur = /** @type {SiteAssetRow | null | undefined} */ (this.#one(`SELECT * FROM site_assets WHERE host = ? AND address_norm = ?`, host, o.address_norm));
         if (!cur) {
           this.#sql.exec(
             `INSERT INTO site_assets (host, address_norm, address, sha256, content_type, bytes, kind,
@@ -4263,10 +4372,10 @@ export class Capture {
             o.sha256, o.content_type || cur.content_type, o.bytes || 0, now, now, primarySha, now, host, o.address_norm);
           changedCount++;
           if (changed.length < cap) {
-            const reusedBy = this.#rows(`SELECT primary_sha FROM site_asset_refs WHERE host = ? AND address_norm = ? AND reused = 1
-                                          ORDER BY primary_sha LIMIT ?`, host, o.address_norm, cap + 1);
-            const count = Number(this.#one(`SELECT COUNT(*) AS n FROM site_asset_refs WHERE host = ? AND address_norm = ? AND reused = 1`,
-                                           host, o.address_norm).n);
+            const reusedBy = /** @type {Array<{primary_sha: string}>} */ (this.#rows(`SELECT primary_sha FROM site_asset_refs WHERE host = ? AND address_norm = ? AND reused = 1
+                                          ORDER BY primary_sha LIMIT ?`, host, o.address_norm, cap + 1));
+            const count = Number(/** @type {CaptureCountRow} */ (this.#one(`SELECT COUNT(*) AS n FROM site_asset_refs WHERE host = ? AND address_norm = ? AND reused = 1`,
+                                           host, o.address_norm)).n);
             if (reusedBy.length > cap) truncated = true;
             changed.push({ address_norm: o.address_norm, was: cur.sha256, now: o.sha256,
                            reused_by: reusedBy.slice(0, cap).map((a) => a.primary_sha), reused_by_count: count });
@@ -4289,30 +4398,48 @@ export class Capture {
     });
   }
 
+  /** CAP-4: one reused part of a bundle, as its ref row and its asset name it.
+   *  @typedef {{host: string, address_norm: string, primary_sha: string, reused_sha: string, reused_from: string | null,
+   *             address: string | null, content_type: string | null}} ReusedPartRow */
+  /** CAP-4: a bundle's reused parts, or none for no bundle.
+   *  @typedef {{bundleId: null, parts: never[]}
+   *    | {bundleId: SqlBinding, parts: Array<ReusedPartRow & {reused_from_state: "recorded" | "undetermined"}>, count: number}} ReusedParts */
+
   /** CAP-4: the reused subresource PARTS of a bundle, so ratification can re-fetch each. Scoped to THIS bundle by
    *  the register (provenance R48's read contract). `reused_from` is read from the reusing capture's own ref row;
-   *  NULL is stated as `reused_from_state: "undetermined"`, never inferred. */
+   *  NULL is stated as `reused_from_state: "undetermined"`, never inferred.
+   *  @param {SqlBinding} bundleId @returns {ReusedParts} */
   reusedParts(bundleId) {
     if (!bundleId) return { bundleId: null, parts: [] };
-    const parts = this.#rows(
+    const parts = /** @type {ReusedPartRow[]} */ (this.#rows(
       `SELECT ar.host AS host, ar.address_norm AS address_norm, ar.primary_sha AS primary_sha,
               ar.sha256 AS reused_sha, ar.reused_from AS reused_from, sa.address AS address, sa.content_type AS content_type
          FROM site_asset_refs ar JOIN register r ON r.capture_sha = ar.primary_sha
          LEFT JOIN site_assets sa ON sa.host = ar.host AND sa.address_norm = ar.address_norm
-        WHERE r.bundle_id = ? AND ar.reused = 1 ORDER BY ar.host, ar.address_norm`, bundleId)
-      .map((p) => ({ ...p, reused_from_state: p.reused_from ? "recorded" : "undetermined" }));
+        WHERE r.bundle_id = ? AND ar.reused = 1 ORDER BY ar.host, ar.address_norm`, bundleId))
+      .map((p) => ({ ...p, reused_from_state: p.reused_from ? /** @type {const} */ ("recorded") : /** @type {const} */ ("undetermined") }));
     return { bundleId, parts, count: parts.length };
   }
+
+  /** R26: one re-fetch's outcome (an entry that is none, or names no capture, address or verdict, is skipped).
+   *  @typedef {{source_capture?: string, address_norm?: string, verdict?: string, host?: string, reused_sha?: string,
+   *             observed_sha?: string | null, basis?: string}} ReuseVerdictInput */
+  /** R26: what `recordReuseVerdicts` is handed: the bundle ratified, the outcomes, `at` an instant's text (none is now).
+   *  @typedef {{bundleId?: string | null, verdicts?: ReadonlyArray<ReuseVerdictInput | null | undefined>, at?: string | null}} RecordReuseVerdictsArgs */
+  /** R26: the outcomes appended, and what the `observation` listeners refused.
+   *  @typedef {{ok: true, bundleId: string | null, recorded: number, at: string, observation_refusals: unknown[]}} ReuseVerdictsRecorded */
 
   /** R26. Append the outcome of a ratification's re-fetch of the reused parts, dated, never overwritten. The
    *  document-level observation each maps to (OBSERVATION-LOG-DESIGN §4.1 row 3; no new words: confirmed →
    *  PRESENT unchanged, changed → PRESENT changed, unreachable → LOOKED_INDETERMINATE, not_attempted → NO ROW,
    *  because a look not taken is NEVER_LOOKED, the absence of a row) is handed to the `observation` listener;
-   *  refusals are collected and reported, never thrown. */
+   *  refusals are collected and reported, never thrown.
+   *  @param {RecordReuseVerdictsArgs} [args] @returns {ReuseVerdictsRecorded} */
   recordReuseVerdicts({ bundleId = null, verdicts = [], at = null } = {}) {
     return this.#tx(() => {
       const now = at || stampSecond(this.#instant());
       let recorded = 0;
+      /** @type {unknown[]} */
       const refusals = [];
       for (const v of verdicts) {
         if (!v || !v.source_capture || !v.address_norm || !v.verdict) continue;
@@ -4339,35 +4466,56 @@ export class Capture {
     });
   }
 
+  /** R26: a row of `reuse_verdicts`.
+   *  @typedef {{source_capture: string, bundle_id: string | null, host: string, address_norm: string, phase: string, verdict: string,
+   *             reused_sha: string, observed_sha: string | null, basis: string, at: string}} ReuseVerdictRow */
+  /** R26, N90: what `reuseVerdicts` is handed: the bundle, else the source capture, and `limit` as `limitOf` reads it.
+   *  @typedef {{bundleId?: SqlBinding, sourceCapture?: SqlBinding, limit?: unknown}} ReuseVerdictsArgs */
+  /** R26: the verdicts, by the bundle or the capture asked; none for neither.
+   *  @typedef {{verdicts: never[]}
+   *    | {bundleId: SqlBinding, verdicts: ReuseVerdictRow[], limit: number, truncated: boolean}
+   *    | {sourceCapture: SqlBinding, verdicts: ReuseVerdictRow[], limit: number, truncated: boolean}} ReuseVerdicts */
+
   /** R26, N90. The reuse verdicts, newest first, by bundle (ratify) or by source capture (which also surfaces the free
-   *  posthoc verdicts), at most `limit`. */
+   *  posthoc verdicts), at most `limit`.
+   *  @param {ReuseVerdictsArgs} [args] @returns {ReuseVerdicts} */
   reuseVerdicts({ bundleId = null, sourceCapture = null, limit = null } = {}) {
     const cols = "source_capture, bundle_id, host, address_norm, phase, verdict, reused_sha, observed_sha, basis, at";
     const cap = limitOf(limit);
     const [key, value] = bundleId ? ["bundle_id", bundleId] : ["source_capture", sourceCapture];
     if (!value) return { verdicts: [] };
-    const found = this.#rows(`SELECT ${cols} FROM reuse_verdicts WHERE ${key} = ? ORDER BY at DESC, address_norm LIMIT ?`, value, cap + 1);
+    const found = /** @type {ReuseVerdictRow[]} */ (this.#rows(`SELECT ${cols} FROM reuse_verdicts WHERE ${key} = ? ORDER BY at DESC, address_norm LIMIT ?`, value, cap + 1));
     return { ...(bundleId ? { bundleId } : { sourceCapture }), verdicts: found.slice(0, cap), limit: cap, truncated: found.length > cap };
   }
 
+  /** R24: what `siteChrome` is handed: the host, the share at which an asset is chrome, and `limit` as `limitOf` reads it.
+   *  @typedef {{host?: SqlBinding, threshold?: number, limit?: unknown}} SiteChromeArgs */
+  /** R24: one asset's recurrence across the host's pages.
+   *  @typedef {{address_norm: string, documents: number, documents_undetermined: number, share: number, chrome: boolean}} SiteChromeAsset */
+  /** R24: a host's asset chrome, or none for no host.
+   *  @typedef {{host: null, documents: 0, documents_undetermined: 0, assets: never[]}
+   *    | {host: SqlBinding, documents: number, documents_undetermined: number, threshold: number, assets: SiteChromeAsset[], total: number,
+   *       limit: number, truncated: boolean, note: string}} SiteChrome */
+
   /** R24. Asset chrome by RECURRENCE across a host's pages (CAP-13: a page is its document address), a ratio, not a
    *  boolean: the threshold is the caller's. Primaries with no page on record enter neither side. N90: at most
-   *  `limit` assets, most-recurring first, with the host's `total`; `documents` are the host's, never the page's. */
+   *  `limit` assets, most-recurring first, with the host's `total`; `documents` are the host's, never the page's.
+   *  @param {SiteChromeArgs} [args] @returns {SiteChrome} */
   siteChrome({ host, threshold = 0.6, limit = null } = {}) {
     if (!host) return { host: null, documents: 0, documents_undetermined: 0, assets: [] };
     const cap = limitOf(limit);
-    const d = this.#one(
+    const d = /** @type {{pages: number, unlocated: number} | null | undefined} */ (this.#one(
       `SELECT COUNT(DISTINCT cl.address_norm) AS pages, COUNT(DISTINCT CASE WHEN cl.capture_sha IS NULL THEN r.primary_sha END) AS unlocated
-         FROM site_asset_refs r LEFT JOIN captured_locators cl ON cl.capture_sha = r.primary_sha WHERE r.host = ?`, host);
+         FROM site_asset_refs r LEFT JOIN captured_locators cl ON cl.capture_sha = r.primary_sha WHERE r.host = ?`, host));
     const documents = (d && d.pages) || 0;
     const undetermined = (d && d.unlocated) || 0;
-    const total = Number(this.#one(`SELECT COUNT(DISTINCT address_norm) AS n FROM site_asset_refs WHERE host = ?`, host).n);
+    const total = Number(/** @type {CaptureCountRow} */ (this.#one(`SELECT COUNT(DISTINCT address_norm) AS n FROM site_asset_refs WHERE host = ?`, host)).n);
     /* Most-recurring first: `share` is `pages / documents` over one host, so ordering by pages IS ordering by share. */
-    const found = this.#rows(
+    const found = /** @type {SiteAssetCount[]} */ (this.#rows(
       `SELECT r.address_norm AS address_norm, COUNT(DISTINCT cl.address_norm) AS pages,
               COUNT(DISTINCT CASE WHEN cl.capture_sha IS NULL THEN r.primary_sha END) AS unlocated
          FROM site_asset_refs r LEFT JOIN captured_locators cl ON cl.capture_sha = r.primary_sha
-        WHERE r.host = ? GROUP BY r.address_norm ORDER BY pages DESC, r.address_norm LIMIT ?`, host, cap + 1);
+        WHERE r.host = ? GROUP BY r.address_norm ORDER BY pages DESC, r.address_norm LIMIT ?`, host, cap + 1));
     const assets = found.slice(0, cap).map((r) => {
       const share = documents ? r.pages / documents : 0;
       return { address_norm: r.address_norm, documents: r.pages, documents_undetermined: r.unlocated || 0, share,
@@ -4382,20 +4530,37 @@ export class Capture {
    * The platform's ceiling (R23)
    * ==================================================================== */
 
+  /** R23: a row of `capture_limits`.
+   *  @typedef {{runtime: string, observed: number, observed_at: string, first_seen: string, samples: number, since_probe: number,
+   *             previous: number | null, moved_at: string | null}} CaptureLimitRow */
+  /** R23: a runtime's ceiling as learned, and whether a probe is due; none learned yet.
+   *  @typedef {(CaptureLimitRow & {probeDue: boolean, probeEvery: number})
+   *    | {runtime: SqlBinding, observed: null, probeDue: true, probeEvery: number}} CaptureLimit */
+
   /** R23. The ceiling is learned by being refused, never declared; `probeDue` deliberately discards it every so
-   *  often and runs to refusal again. */
+   *  often and runs to refusal again.
+   *  @param {SqlBinding} [runtime] @returns {CaptureLimit} */
   captureLimit(runtime = "subrequests") {
-    const r = this.#one(`SELECT * FROM capture_limits WHERE runtime = ?`, runtime);
+    const r = /** @type {CaptureLimitRow | null | undefined} */ (this.#one(`SELECT * FROM capture_limits WHERE runtime = ?`, runtime));
     return r ? { ...r, probeDue: r.since_probe >= PROBE_EVERY, probeEvery: PROBE_EVERY }
              : { runtime, observed: null, probeDue: true, probeEvery: PROBE_EVERY };
   }
 
+  /** R23: what `recordCaptureLimit` is handed: the runtime, the ceiling a refusal showed (none for a run never refused), stored as
+   *  given, and `at` an instant's text (none is now).
+   *  @typedef {{runtime?: SqlBinding, observed?: SqlBinding, at?: string | null}} RecordCaptureLimitArgs */
+  /** R23: the ceiling after the run: unchanged (not refused), first learned, seen again, or moved.
+   *  @typedef {{runtime: SqlBinding, observed: number | null, recorded: false, note: string}
+   *    | {runtime: SqlBinding, observed: SqlBinding, recorded: true, moved: false, samples: number}
+   *    | {runtime: SqlBinding, observed: SqlBinding, previous: number, moved: true, moved_at: string, recorded: true, samples: 1}} CaptureLimitRecorded */
+
   /** R23. A run never refused is NOT evidence about where the ceiling is: it only advances the counter. A ceiling
-   *  that MOVED keeps the old value and the date ("51 until Tuesday, now 1000" is the fact worth acting on). */
+   *  that MOVED keeps the old value and the date ("51 until Tuesday, now 1000" is the fact worth acting on).
+   *  @param {RecordCaptureLimitArgs} [args] @returns {CaptureLimitRecorded} */
   recordCaptureLimit({ runtime = "subrequests", observed = null, at = null } = {}) {
     return this.#tx(() => {
       const now = at || stampSecond(this.#instant());
-      const cur = this.#one(`SELECT * FROM capture_limits WHERE runtime = ?`, runtime);
+      const cur = /** @type {CaptureLimitRow | null | undefined} */ (this.#one(`SELECT * FROM capture_limits WHERE runtime = ?`, runtime));
       if (observed == null) {
         if (cur) this.#sql.exec(`UPDATE capture_limits SET since_probe = since_probe + 1 WHERE runtime = ?`, runtime);
         return { runtime, observed: cur ? cur.observed : null, recorded: false,
@@ -4426,10 +4591,23 @@ export class Capture {
    * drains this through R45.
    * ==================================================================== */
 
+  /** R15: what `taskEnqueue` is handed: the kind (one of `TASK_KINDS`), the capture's digest, the subject (bounded), the locator
+   *  (kept when it is text of at most 2000 characters) and `at` (an instant's text; anything else is now).
+   *  @typedef {{kind?: unknown, captureSha?: unknown, subject?: unknown, locator?: unknown, at?: string | null}} TaskEnqueueArgs */
+  /** R15: the event queued, or found queued (`deduped`), with the instant a `task` listener armed its drain at (its own
+   *  answer, null for none); or refused by name.
+   *  @typedef {{ok: false, reason: "BAD_KIND", detail: string} | {ok: false, reason: "BAD_CAPTURE_SHA", detail: string}
+   *    | {ok: true, queued: false, deduped: true, kind: TaskKind, captureSha: string, armedAt: unknown}
+   *    | {ok: true, queued: true, deduped: false, kind: TaskKind, captureSha: string, enqueued: string, armedAt: unknown}} TaskEnqueued */
+
+  /** Whether `v` is one of `TASK_KINDS`. @param {unknown} v @returns {v is TaskKind} */
+  static #isTaskKind(v) { return /** @type {readonly unknown[]} */ (TASK_KINDS).includes(v); }
+
   /** R15. Bounds what it accepts, records no decision, idempotent on (kind, capture_sha); every enqueue (a dedupe
-   *  included, since the consumer still owes it a drain) calls the `task` listeners (R44), which arm the drain. */
+   *  included, since the consumer still owes it a drain) calls the `task` listeners (R44), which arm the drain.
+   *  @param {TaskEnqueueArgs} [args] @returns {Promise<TaskEnqueued>} */
   async taskEnqueue({ kind = "authority-undetermined", captureSha = null, subject = "", locator = null, at = null } = {}) {
-    if (!TASK_KINDS.includes(kind)) return { ok: false, reason: "BAD_KIND", detail: localize("capture.index.kind_must_be_one_of", "kind must be one of: {TASK_KINDS}", { TASK_KINDS: String(TASK_KINDS.join(", ")) }) };
+    if (!Capture.#isTaskKind(kind)) return { ok: false, reason: "BAD_KIND", detail: localize("capture.index.kind_must_be_one_of", "kind must be one of: {TASK_KINDS}", { TASK_KINDS: String(TASK_KINDS.join(", ")) }) };
     if (typeof captureSha !== "string" || !HEX64.test(captureSha))
       return { ok: false, reason: "BAD_CAPTURE_SHA", detail: localize("capture.index.sha_identifies_event", "a capture sha256 identifies the event; a record does not exist yet at capture time") };
     const text = boundedSubject(subject) || say("capture.text.capture_whose_authority");
@@ -4443,16 +4621,26 @@ export class Capture {
       return held;
     });
     const heard = await this.#emit("task", { kind, captureSha, subject: text, locator: loc, enqueued: now, deduped: !!existing });
-    const armedAt = heard.map((h) => h.ok && h.result && h.result.armedAt).find((x) => x != null) ?? null;
+    const armedAt = heard.map((h) => h.ok && h.result && isFields(h.result) && h.result.armedAt).find((x) => x != null) ?? null;
     return existing ? { ok: true, queued: false, deduped: true, kind, captureSha, armedAt }
                     : { ok: true, queued: true, deduped: false, kind, captureSha, enqueued: now, armedAt };
   }
+
+  /** R45: a row of `task_queue` as the queue's reads take it.
+   *  @typedef {{kind: string, capture_sha: string, subject: string, locator: string | null, enqueued: string, attempts: number,
+   *             last_try: string | null}} TaskQueueRow */
+  /** R45: what `taskEvents` is handed: `limit` read as a number (0 to 1000), `kind` when it is text, `after` a cursor it answered.
+   *  @typedef {{limit?: unknown, kind?: unknown, after?: unknown}} TaskEventsArgs */
+  /** R45: one queued event, with its place in the queue's order.
+   *  @typedef {{kind: string, captureSha: string, subject: string, locator: string | null, enqueued: string, attempts: number,
+   *             lastTry: string | null, cursor: string}} TaskEventEntry */
 
   /** R45: the queued events, oldest first (by `enqueued`, then digest), at most `limit`; with `kind`, only that kind's,
    *  so each drainer reads its own (T35: `tasks` drains `authority-undetermined`, the daemon `archive-unpack`).
    *  (T36-41, N740) Each event carries `cursor`, its place in that order (`kind` breaks a tie of the same instant and
    *  digest); with `after`, only the events past that place, whether or not its event is still queued, so a drainer that
-   *  leaves `limit` events at the head reaches the ones behind them. An `after` that is not such a cursor reads from the head. */
+   *  leaves `limit` events at the head reaches the ones behind them. An `after` that is not such a cursor reads from the head.
+   *  @param {TaskEventsArgs} [args] @returns {TaskEventEntry[]} */
   taskEvents({ limit = 50, kind = null, after = null } = {}) {
     try {
       const n = Math.max(0, Math.min(1000, Math.trunc(Number(limit)) || 0));
@@ -4461,23 +4649,27 @@ export class Capture {
       const where = [one ? "kind = ?" : "1=1",
                      at ? "(enqueued > ? OR (enqueued = ? AND (capture_sha > ? OR (capture_sha = ? AND kind > ?))))" : "1=1"];
       const args = [...(one ? [kind] : []), ...(at ? [at.enqueued, at.enqueued, at.captureSha, at.captureSha, at.kind] : [])];
-      return this.#rows(`SELECT kind, capture_sha, subject, locator, enqueued, attempts, last_try FROM task_queue
-                          WHERE ${where.join(" AND ")} ORDER BY enqueued, capture_sha, kind LIMIT ?`, ...args, n)
+      return /** @type {TaskQueueRow[]} */ (this.#rows(`SELECT kind, capture_sha, subject, locator, enqueued, attempts, last_try FROM task_queue
+                          WHERE ${where.join(" AND ")} ORDER BY enqueued, capture_sha, kind LIMIT ?`, ...args, n))
         .map((r) => ({ kind: r.kind, captureSha: r.capture_sha, subject: r.subject, locator: r.locator,
                        enqueued: r.enqueued, attempts: r.attempts, lastTry: r.last_try,
                        cursor: taskCursorOf(r.enqueued, r.capture_sha, r.kind) }));
     } catch { return []; }
   }
 
-  /** R45; with `kind`, that kind's count only. */
+  /** R45; with `kind`, that kind's count only.
+   *  @param {{kind?: unknown}} [args] `kind` counted when it is text @returns {number} */
   taskEventCount({ kind = null } = {}) {
     try {
       const one = typeof kind === "string" && kind;
-      return Number(this.#one(`SELECT COUNT(*) AS n FROM task_queue WHERE ${one ? "kind = ?" : "1=1"}`, ...(one ? [kind] : [])).n);
+      return Number(/** @type {CaptureCountRow} */ (this.#one(`SELECT COUNT(*) AS n FROM task_queue WHERE ${one ? "kind = ?" : "1=1"}`, ...(one ? [kind] : []))).n);
     } catch { return 0; }
   }
 
-  /** R45 */
+  /** R45: an event's kind and digest, as the queue's reads name it. @typedef {{kind?: SqlBinding, captureSha?: SqlBinding}} TaskEventKey */
+
+  /** R45
+   *  @param {TaskEventKey & {at?: SqlBinding}} [args] `at` none is now @returns {{found: boolean}} */
   taskEventAttempt({ kind, captureSha, at } = {}) {
     try {
       return this.#tx(() => {
@@ -4489,7 +4681,8 @@ export class Capture {
     } catch { return { found: false }; }
   }
 
-  /** R45 */
+  /** R45
+   *  @param {TaskEventKey} [args] @returns {{found: boolean}} */
   taskEventRemove({ kind, captureSha } = {}) {
     try {
       return this.#tx(() => {
@@ -4504,9 +4697,14 @@ export class Capture {
    * R73 (`acquisition` R22; N140, K287): the validators a filed direct capture was served with
    * ==================================================================== */
 
+  /** R73: what `recordValidators` is handed: the document address and the capture's digest (refused unless text and a digest), the
+   *  validators the source sent (stored as given, none as null), and `at` (an instant's text; anything else is now).
+   *  @typedef {{addressNorm?: unknown, captureSha?: unknown, etag?: SqlBinding, lastModified?: SqlBinding, at?: string | null}} RecordValidatorsArgs */
+
   /** R73 (`acquisition` R22): what the source sent about the bytes of the capture this fetch filed (`ETag`, `Last-Modified`), under the
    *  document address. Written by the acquisition act on every filed direct capture; a later write for the same pair
-   *  replaces it. Never throws. */
+   *  replaces it. Never throws.
+   *  @param {RecordValidatorsArgs} [args] @returns {{recorded: boolean}} */
   recordValidators({ addressNorm, captureSha, etag = null, lastModified = null, at = null } = {}) {
     try {
       if (typeof addressNorm !== "string" || !addressNorm || typeof captureSha !== "string" || !HEX64.test(captureSha))
@@ -4520,11 +4718,12 @@ export class Capture {
   }
 
   /** R73 (`acquisition` R22): the validators recorded for one capture at one document address, or null when none was sent or none is
-   *  recorded. Never throws. */
+   *  recorded. Never throws.
+   *  @param {{addressNorm?: SqlBinding, captureSha?: SqlBinding}} [args] @returns {{etag: string | null, lastModified: string | null} | null} */
   validatorsOf({ addressNorm, captureSha } = {}) {
     try {
-      const r = this.#one(`SELECT etag, last_modified FROM capture_validators WHERE address_norm = ? AND capture_sha = ?`,
-                          addressNorm, captureSha);
+      const r = /** @type {{etag: string | null, last_modified: string | null} | null | undefined} */ (this.#one(`SELECT etag, last_modified FROM capture_validators WHERE address_norm = ? AND capture_sha = ?`,
+                          addressNorm, captureSha));
       return r && (r.etag || r.last_modified) ? { etag: r.etag || null, lastModified: r.last_modified || null } : null;
     } catch { return null; }
   }
@@ -4533,10 +4732,16 @@ export class Capture {
    * D-104: source reachability (R8, R43)
    * ==================================================================== */
 
+  /** R43, R8: the figures that make an address eligible for the archive fallback.
+   *  @typedef {{failures: number, days: number, minForAge: number}} ReachabilityThresholds */
+
   /** R43, R8 (K120 (3)): the three figures as they stand, instance settings in record-core (`getSetting`), a
-   *  setting not set answering its default. A value that is not a number at or above its floor is never obeyed. */
+   *  setting not set answering its default. A value that is not a number at or above its floor is never obeyed.
+   *  @returns {ReachabilityThresholds} */
   reachabilityThresholds() {
+    /** @param {string} name @returns {unknown} the setting as record-core answers it, null when it cannot be asked */
     const get = (name) => { try { return this.core && typeof this.core.getSetting === "function" ? this.core.getSetting(name) : null; } catch { return null; } };
+    /** @param {unknown} v @param {number} dflt @param {number} min @returns {number} */
     const pick = (v, dflt, min) => { const n = Number(v); return v != null && v !== "" && Number.isFinite(n) && n >= min ? n : dflt; };
     return { failures: pick(get(REACHABILITY_SETTINGS.failures), REACHABILITY_DEFAULTS.failures, 1),
              days: pick(get(REACHABILITY_SETTINGS.days), REACHABILITY_DEFAULTS.days, 0),
@@ -4544,23 +4749,36 @@ export class Capture {
   }
 
   /** `acquisition` R19 (K120 (3)): the subresource stagger, an instance setting in record-core in milliseconds; not set, a jittered
-   *  50–250 ms. */
+   *  50–250 ms.
+   *  @returns {number} */
   subresourceStaggerMs() {
+    /** @type {unknown} the setting as record-core answers it */
     let v = null;
     try { v = this.core && typeof this.core.getSetting === "function" ? this.core.getSetting(SUBRESOURCE_STAGGER_SETTING) : null; } catch { v = null; }
     const n = Number(v);
     return v != null && v !== "" && Number.isFinite(n) && n >= 0 ? n : 50 + Math.floor(Math.random() * 200);
   }
 
+  /** R8: what `recordSourceOutcome` is handed: the document address (text), the outcome (one of `SOURCE_OUTCOMES`), the HTTP status
+   *  (kept when an integer) and `at` (an instant's text; anything else is now).
+   *  @typedef {{addressNorm?: unknown, outcome?: unknown, status?: unknown, at?: string | null}} RecordSourceOutcomeArgs */
+  /** R8: the outcome recorded, with the address's reachability after it; or refused by name.
+   *  @typedef {{ok: false, reason: "NO_ADDRESS"} | {ok: false, reason: "BAD_OUTCOME", detail: string}
+   *    | ({ok: true, counted: boolean} & SourceReachability)} SourceOutcomeRecorded */
+
+  /** Whether `v` is one of `SOURCE_OUTCOMES`. @param {unknown} v @returns {v is SourceOutcome} */
+  static #isSourceOutcome(v) { return /** @type {readonly unknown[]} */ (SOURCE_OUTCOMES).includes(v); }
+
   /** R8. One attempt at one document address. A governed refusal is counted in its own column and never as a
    *  failure: the silence is ours. Every recorded outcome is then handed to the `source-outcome` listeners (R44),
-   *  which is how monitoring's alarm is armed on a counted failure. */
+   *  which is how monitoring's alarm is armed on a counted failure.
+   *  @param {RecordSourceOutcomeArgs} [args] @returns {Promise<SourceOutcomeRecorded>} */
   async recordSourceOutcome({ addressNorm = null, outcome = null, status = null, at = null } = {}) {
     if (typeof addressNorm !== "string" || addressNorm === "") return { ok: false, reason: "NO_ADDRESS" };
-    if (!SOURCE_OUTCOMES.includes(outcome))
+    if (!Capture.#isSourceOutcome(outcome))
       return { ok: false, reason: "BAD_OUTCOME", detail: localize("capture.index.outcome_must_be_one_of", "outcome must be one of: {SOURCE_OUTCOMES}", { SOURCE_OUTCOMES: String(SOURCE_OUTCOMES.join(", ")) }) };
     const now = at && ISO_INSTANT.test(at) ? at : stampSecond(this.#instant());
-    const st = Number.isInteger(status) ? status : null;
+    const st = typeof status === "number" && Number.isInteger(status) ? status : null;
     this.#tx(() => {
       this.#sql.exec(`INSERT INTO source_reachability (address_norm, updated_at) VALUES (?, ?) ON CONFLICT(address_norm) DO NOTHING`, addressNorm, now);
       if (outcome === "governed")
@@ -4580,12 +4798,26 @@ export class Capture {
     return { ok: true, counted: outcome !== "governed", ...this.sourceReachability({ addressNorm, now }) };
   }
 
+  /** R8: a row of `source_reachability`.
+   *  @typedef {{address_norm: string, consecutive_failures: number, attempts: number, failures_total: number, governed_refusals: number,
+   *             last_success: string | null, last_failure: string | null, last_outcome: string | null, last_status: number | null,
+   *             first_failure_since: string | null, updated_at: string | null}} SourceReachabilityRow */
+  /** R8: an address's reachability: never attempted, or its figures and whether the fallback threshold is met.
+   *  @typedef {{address_norm: SqlBinding, known: false, consecutive_failures: 0, governed_refusals: 0, fallback_eligible: false,
+   *             thresholds: ReachabilityThresholds, basis: string}
+   *    | {address_norm: string, known: true, consecutive_failures: number, attempts: number, failures_total: number,
+   *       governed_refusals: number, last_success: string | null, last_failure: string | null, last_outcome: string | null,
+   *       last_status: number | null, first_failure_since: string | null, failing_days: number, fallback_eligible: boolean,
+   *       thresholds: ReachabilityThresholds, basis: string}} SourceReachability */
+
   /** R8. The reachability of one address and whether the fallback threshold is met, with the facts it is computed
    *  from. Staleness runs from the FIRST failure of the current run, and the age arm needs corroboration. R90 (N983): an
    *  in-plane caller (`monitoring`'s archive tick) may pass its own `now`; with none (the route never passes one, its
-   *  answer may gate an archive fallback) it is judged at this module's clock (`captureOf`'s `now`). */
+   *  answer may gate an archive fallback) it is judged at this module's clock (`captureOf`'s `now`).
+   *  @param {{addressNorm?: SqlBinding, now?: string | null}} [args] `now` an instant's text (anything else is this module's clock)
+   *  @returns {SourceReachability} */
   sourceReachability({ addressNorm = null, now = null } = {}) {
-    const row = this.#one(`SELECT * FROM source_reachability WHERE address_norm=?`, addressNorm);
+    const row = /** @type {SourceReachabilityRow | null | undefined} */ (this.#one(`SELECT * FROM source_reachability WHERE address_norm=?`, addressNorm));
     const TH = this.reachabilityThresholds();
     if (!row)
       return { address_norm: addressNorm, known: false, consecutive_failures: 0, governed_refusals: 0,
@@ -4629,20 +4861,23 @@ export class Capture {
   /** R75: `taskQueue` (the `task_queue` rows) and `sourceReachability` (the `source_reachability` rows), as the legacy
    *  store's `#counts` took them. Neither table names a bundle, so `hid` (the bundles the caller may not see) leaves
    *  no row out and each figure counts every row. A figure that cannot be read is null, never zero. Synchronous;
-   *  writes nothing; never throws. */
+   *  writes nothing; never throws.
+   *  @param {unknown} [hid] @returns {{taskQueue: number | null, sourceReachability: number | null}} */
   counts(hid = null) {
+    /** @param {string} table @returns {number | null} */
     const n = (table) => {
-      try { const v = Number(this.#one(`SELECT count(*) AS c FROM ${table}`).c); return Number.isFinite(v) ? v : null; }
+      try { const v = Number(/** @type {{c: number}} */ (this.#one(`SELECT count(*) AS c FROM ${table}`)).c); return Number.isFinite(v) ? v : null; }
       catch { return null; }
     };
     return { taskQueue: n("task_queue"), sourceReachability: n("source_reachability") };
   }
 }
 
-/** Whether a purge declaration names one of this module's tables (record-core R21: each owner declares its own). */
+/** Whether a purge declaration names one of this module's tables (record-core R21: each owner declares its own).
+ *  @param {unknown} t a table's name, or a declaration naming it (`name`) @returns {boolean} */
 export function captureOwns(t) {
-  const name = typeof t === "string" ? t : t && t.name;
-  return CAPTURE_PURGED_TABLES.includes(name) || CAPTURE_EXEMPT_TABLES.includes(name);
+  const name = typeof t === "string" ? t : t && isFields(t) && t.name;
+  return /** @type {readonly unknown[]} */ (CAPTURE_PURGED_TABLES).includes(name) || /** @type {readonly unknown[]} */ (CAPTURE_EXEMPT_TABLES).includes(name);
 }
 
 /* The Durable Object routes this module answers, as entries of the plane's one route map (plane R5: `routes` spreads
@@ -4650,85 +4885,100 @@ export function captureOwns(t) {
    stamps; `body` the parsed body; `h` the handler's in-process parts (R73; K4226), of which `timings` is forwarded to
    `acquire` as its `opts.timings` when given. N90: every read a route answers is bounded here, whatever the caller omits (`limit`
    defaults to READ_LIMIT's), and pages by `after`. */
+/** The handler's in-process parts (R73; K4226), each handed on as given: `timings` to `acquire`, the rest to the parted upload's acts.
+ *  @typedef {{bounds?: unknown, key?: unknown, ledger?: unknown, timings?: unknown}} CaptureHandlerParts */
+/** The routes' arms, each answering its op with what its method answers, keyed by the op's name.
+ *  @typedef {{readonly [op: string]: () => unknown}} CaptureOps */
+/**
+ * @param {Capture} c the store's instance
+ * @param {URL} url the store request's address, carrying the control plane's stamps in its query
+ * @param {unknown} body the parsed body (`captureuploadpart`'s, the part's raw bytes)
+ * @param {unknown} env the store's environment; an object is kept as the clock's source (`clockEnv`)
+ * @param {CaptureHandlerParts} [h]
+ * @returns {CaptureOps}
+ */
 export function captureOps(c, url, body, env, h = {}) {
   /* R115: the store's environment is the instance clock's source (`BIO_NOW_MS`), so every op this map answers reads it */
-  if (env && typeof env === "object") c.clockEnv = env;
+  if (env && typeof env === "object" && isFields(env)) c.clockEnv = env;
+  /* The body, its fields read by name: `given` is `body` itself (null stays null, undefined undefined), stated as fields. */
+  const given = isFields(body) ? body : body === null ? null : undefined;
+  /** @param {string} k @returns {string | null} */
   const q = (k) => url.searchParams.get(k);
   const viewerOf = () => (url.searchParams.has("viewer") ? q("viewer") : undefined);
   const page = { limit: q("limit") || READ_LIMIT.default, after: q("after") || null };
   return {
     capturelimit: () => c.captureLimit(q("runtime") || "subrequests"),
-    siteassets: () => { const a = body || { host: q("host") }; return c.siteAssets({ after: page.after, ...a, limit: a.limit ?? page.limit }); },
-    recordsiteassets: () => c.recordSiteAssets(body || {}),
+    siteassets: () => { const a = given || { host: q("host") }; return c.siteAssets({ after: page.after, ...a, limit: a.limit ?? page.limit }); },
+    recordsiteassets: () => c.recordSiteAssets(given || {}),
     reusedparts: () => c.reusedParts(q("id")),
-    recordreuseverdicts: () => c.recordReuseVerdicts(body || {}),
+    recordreuseverdicts: () => c.recordReuseVerdicts(given || {}),
     reuseverdicts: () => c.reuseVerdicts({ bundleId: q("bundle"), sourceCapture: q("capture"), limit: page.limit }),
-    renderadmit: () => c.renderAdmit(body || {}),
-    renderspend: () => c.renderSpend(body || {}),
-    recordlinks: () => c.recordLinks(body || {}),
+    renderadmit: () => c.renderAdmit(given || {}),
+    renderspend: () => c.renderSpend(given || {}),
+    recordlinks: () => c.recordLinks(given || {}),
     resolvelinks: () => c.resolveLinks({ sourceCapture: q("capture"), viewer: viewerOf(), ...page }),
     linksto: () => c.linksTo({ address_norm: q("address"), viewer: viewerOf(), ...page }),
-    recordlinkverdict: () => c.recordLinkVerdict(body || {}),
+    recordlinkverdict: () => c.recordLinkVerdict(given || {}),
     navchanges: () => c.navChanges({ host: q("host"), limit: q("limit"), viewer: viewerOf() }),
     derivesitechrome: () => c.deriveSiteChrome({ host: q("host"), limit: q("limit"), after: q("after") }),
     chromeof: () => c.chromeOf({ host: q("host"), ...page }),
-    recordsourceoutcome: () => c.recordSourceOutcome(body || {}),
+    recordsourceoutcome: () => c.recordSourceOutcome(given || {}),
     /* R90 (N983, K3027): judged at the server's instant, this module's clock: a `now` in the query or body is never read. */
     sourcereach: () => c.sourceReachability({ addressNorm: q("address") }),
-    taskenqueue: () => c.taskEnqueue(body || {}),
-    savecapturesession: () => c.saveCaptureSession(body || {}),
+    taskenqueue: () => c.taskEnqueue(given || {}),
+    savecapturesession: () => c.saveCaptureSession(given || {}),
     loadcapturesession: () => c.loadCaptureSession({ session: q("session") }),
     dropcapturesession: () => c.dropCaptureSession({ session: q("session") }),
     sitechrome: () => c.siteChrome({ host: q("host"), threshold: Number(q("threshold")) || 0.6, limit: page.limit }),
-    recordcapturelimit: () => c.recordCaptureLimit(body || {}),
+    recordcapturelimit: () => c.recordCaptureLimit(given || {}),
     /* R76, R77, R79, R81: by the caller's stamped viewer; an unstamped call sees nothing. The author is the stamp. */
-    gradenote: () => c.gradeNoteOf({ captureSha: q("capture") ?? (body && body.captureSha), viewer: q("viewer") ?? "" }),
+    gradenote: () => c.gradeNoteOf({ captureSha: q("capture") ?? (given && given.captureSha), viewer: q("viewer") ?? "" }),
     /* R95 (T50): one capture's grade, by the caller's stamped viewer as `gradenote` is. */
-    capturegrade: () => c.captureGradeOf({ captureSha: q("capture") ?? (body && body.captureSha), viewer: q("viewer") ?? "" }),
+    capturegrade: () => c.captureGradeOf({ captureSha: q("capture") ?? (given && given.captureSha), viewer: q("viewer") ?? "" }),
     /* R96 (T51): `check` is the only act that reaches outside, and only from a member session (the stamp `by`). */
     heldat: () => c.heldAt({ address: q("address"), sha256: q("sha256"), check: q("check") === "1" || q("check") === "true",
                               viewer: q("viewer") ?? "", member: q("by") }),
     /* R101 (fix round 3, C9): a mutating member act; `by` and the viewer are the control plane's stamps, never the body's, and the
        instant is this instance's clock. */
-    captureseenin: () => c.fileSeenIn({ captureSha: (body && body.captureSha) ?? q("captureSha"), project: (body && body.project) ?? q("project"),
+    captureseenin: () => c.fileSeenIn({ captureSha: (given && given.captureSha) ?? q("captureSha"), project: (given && given.project) ?? q("project"),
                                         by: q("by"), viewer: q("viewer") ?? "" }),
     heldcaptures: () => c.heldCaptures({ member: q("member"), project: q("project"), bundle_id: q("bundle_id"), bundle_ids: q("bundle_ids"), sort: q("sort"), dir: q("dir"), ...page,
                                          state: q("state"), fields: q("fields"), viewer: q("viewer") ?? "" }),
-    heldsetaside: () => c.setAside({ ids: body && body.ids, reason: body && body.reason, author: q("by") ?? q("author"),
+    heldsetaside: () => c.setAside({ ids: given && given.ids, reason: given && given.reason, author: q("by") ?? q("author"),
                                      viewer: q("viewer") ?? "" }),
-    heldrestore: () => c.restoreHeld({ ids: body && body.ids, reason: body && body.reason, author: q("by") ?? q("author"),
+    heldrestore: () => c.restoreHeld({ ids: given && given.ids, reason: given && given.reason, author: q("by") ?? q("author"),
                                        viewer: q("viewer") ?? "" }),
-    reattest: () => c.reattest({ ...(body || {}), by: q("by") ?? (body && body.by) ?? null }),
-    lateattestations: () => c.lateAttestationsOf(q("capture") ?? (body && body.captureSha)),
+    reattest: () => c.reattest({ ...(given || {}), by: q("by") ?? (given && given.by) ?? null }),
+    lateattestations: () => c.lateAttestationsOf(q("capture") ?? (given && given.captureSha)),
     /* R98 (K4206): the account's instant is this instance's clock, as `op=sourcereach` takes its own (R90): a body's `at` is
        not read, so a member cannot date an account the signature does not cover. In-process callers may still pass `at`. */
-    captureaccount: () => c.recordCaptureAccount({ ...(body || {}), at: undefined, by: q("by") ?? (body && body.by) }),
+    captureaccount: () => c.recordCaptureAccount({ ...(given || {}), at: undefined, by: q("by") ?? (given && given.by) }),
     /* N388: the accounts answer by the caller's sight; an unstamped call sees nothing (REC-30's fail-closed posture). */
-    captureaccounts: () => c.captureAccountsOf(q("capture") ?? (body && body.captureSha), { viewer: q("viewer") ?? "" }),
+    captureaccounts: () => c.captureAccountsOf(q("capture") ?? (given && given.captureSha), { viewer: q("viewer") ?? "" }),
     /* R113 (fix round 9; G127f): a file past the request-body ceiling sent in parts. `by` is the control plane's stamp, never the body's; `captureuploadpart`'s body is the
        part's raw bytes (as `captureupload`'s is the file's), its fields in the address; the whole's digest, the size and the member's words travel in the begin alone. */
-    captureuploadbegin: () => c.beginPartedUpload({ sha256: body && body.sha256, bytes: body && body.bytes, statement: body && body.statement, name: body && body.name,
-                                                    type: body && body.type, by: q("by") ?? undefined, bounds: h.bounds ?? null, key: h.key ?? null }),
+    captureuploadbegin: () => c.beginPartedUpload({ sha256: given && given.sha256, bytes: given && given.bytes, statement: given && given.statement, name: given && given.name,
+                                                    type: given && given.type, by: q("by") ?? undefined, bounds: h.bounds ?? null, key: h.key ?? null }),
     captureuploadpart: () => c.putUploadPart({ upload: q("upload"), index: q("index") === null || q("index") === "" ? null : Number(q("index")), sha256: q("sha256"), bytes: body,
                                               by: q("by") ?? undefined, declared: q("declared") ? Number(q("declared")) : null, ledger: h.ledger ?? null, key: h.key ?? null }),
-    captureuploadcomplete: () => c.completePartedUpload({ upload: body && body.upload, parts: body && body.parts, by: q("by") ?? undefined, key: h.key ?? null }),
-    captureuploadabort: () => c.abortPartedUpload({ upload: (body && body.upload) ?? q("upload"), by: q("by") ?? undefined, key: h.key ?? null }),
+    captureuploadcomplete: () => c.completePartedUpload({ upload: given && given.upload, parts: given && given.parts, by: q("by") ?? undefined, key: h.key ?? null }),
+    captureuploadabort: () => c.abortPartedUpload({ upload: (given && given.upload) ?? q("upload"), by: q("by") ?? undefined, key: h.key ?? null }),
     /* K72 (11): the Worker's op forwards here with the control plane's stamps in the query. */
     /* R106 (fix round 6, G32): a fetch of an address the record already holds from a plain fetch is made conditional on that copy (the
        digest handed to `acquisition` as `heldSha`), so an unchanged source is not downloaded again; the caller's sight decides which copy. */
     acquire: () => {
-      const heldSha = c.heldCopyToCompare(body || {}, q("viewer") ?? "");
-      return c.acquire(body || {}, { cls: q("cls"), member: q("member") === "1", sessMember: q("sessMember") || null,
+      const heldSha = c.heldCopyToCompare(given || {}, q("viewer") ?? "");
+      return c.acquire(given || {}, { cls: q("cls"), member: q("member") === "1", sessMember: q("sessMember") || null,
                                     storeName: q("store") || "bio", ...(heldSha ? { heldSha } : {}), ...(h.timings ? { timings: h.timings } : {}) });
     },
-    archivelookup: () => c.archiveLookup({ address: (body && body.address) || q("address") }),
+    archivelookup: () => c.archiveLookup({ address: (given && given.address) || q("address") }),
     /* R73 (T35; `acquisition` R38, R41): the archive, through this store; `by`, `cls` and the viewer are the control
        plane's stamps, never the body's, and the body names only the archive. */
-    unpack: () => c.unpack({ archiveSha: (body && body.archiveSha) || q("archive"), by: q("by"), cls: q("cls"), member: q("member") === "1" }),
+    unpack: () => c.unpack({ archiveSha: (given && given.archiveSha) || q("archive"), by: q("by"), cls: q("cls"), member: q("member") === "1" }),
     /* R73 (T50; `acquisition` R46): a member's open captures; `by` is the control plane's stamp, never the body's, and the
        instant is this instance's clock, never the request's. */
     opencaptures: () => c.openCaptures({ by: q("by") }),
-    archivelist: () => c.archiveList({ archiveSha: q("archive") ?? (body && body.archiveSha), viewer: q("viewer") ?? "",
+    archivelist: () => c.archiveList({ archiveSha: q("archive") ?? (given && given.archiveSha), viewer: q("viewer") ?? "",
                                        state: q("state"), ...page }),
   };
 }
