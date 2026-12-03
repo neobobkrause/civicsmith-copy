@@ -8,15 +8,36 @@ import {
 } from "../../../src/textchain.mjs";
 import { BASIS_GRADES, EARNED_CAPTURE_CEILING } from "../../../src/record-grammar/index.mjs";
 
-const isRefusal = (r, code) => {
+/** @typedef {import("../../../src/textchain.mjs").Refusal} Refusal */
+/** @typedef {import("../../../src/textchain.mjs").CheckCode} CheckCode */
+/** @typedef {import("../../../src/textchain.mjs").Chain} Chain */
+
+/** @param {Refusal | null} r @param {CheckCode} code @returns {asserts r is Refusal} */
+function isRefusal(r, code) {
   assert.equal(r && r.ok, false, `expected ${code}, got ${JSON.stringify(r)}`);
+  if (!r) assert.fail(`expected ${code}, got null`);
   assert.equal(r.code, code);
   assert.equal(r.check, TEXT_CHAIN_CHECKS[code].check);
   assert.equal(r.translation, TEXT_CHAIN_CHECKS[code].translation);
   assert.ok(typeof r.detail === "string" && r.detail.length > 0);
+}
+/** The refusal `r` is expected to be, failing the test where it is null.
+ *  @param {Refusal | null} r @returns {Refusal} */
+const refusalOf = (r) => {
+  if (!r) assert.fail("expected a refusal, got null");
+  return r;
+};
+/** The entry at `i`, failing the test where there is none.
+ *  @template T @param {readonly T[]} xs @param {number} i @returns {T} */
+const entryAt = (xs, i) => {
+  const x = xs[i];
+  if (x === undefined) assert.fail(`no entry ${i}`);
+  return x;
 };
 const anchor = (page = 0, rect = [0, 0, 100, 100]) => ({ kind: "pdf-page", ref: "p", page, rect });
+/** @param {unknown} extent @param {unknown} [member] @param {unknown} [at] */
 const att = (extent, member = "alice", at = "2026-09-01") => ({ member, at, extent });
+/** @param {string | null} cap @param {unknown} [extent] */
 const O = (cap, extent) => ({ step: "ocr", engine: "eng", cap, ...(extent ? { extent } : {}) });
 
 test("R40: the literal string \"none\" is a valid confidence", () => {
@@ -51,17 +72,20 @@ test("R44: a refused or below-floor region is replaced by an undetermined one ke
   const before = JSON.stringify(regions);
   const r = applyConfidenceFloor(regions, 0.5);
   assert.equal(JSON.stringify(regions), before);
+  /** @param {{readonly [k: string]: unknown}} x */
   const und = (x) => ({ text: null, undetermined: true, confidence: "none" , ...x });
   assert.deepEqual({ ...r.regions[0], why: undefined }, { ...und({ source: src, id: 1 }), why: undefined });
-  assert.match(r.regions[0].why, /0\.4/);
-  assert.match(r.regions[0].why, /0\.5/);
-  assert.equal(r.regions[1].why, checkConfidence(regions[1].confidence).detail);
+  const why0 = entryAt(r.regions, 0).why;
+  if (typeof why0 !== "string") assert.fail("region 0 says why");
+  assert.match(why0, /0\.4/);
+  assert.match(why0, /0\.5/);
+  assert.equal(entryAt(r.regions, 1).why, refusalOf(checkConfidence(entryAt(regions, 1).confidence)).detail);
   assert.deepEqual({ ...r.regions[1], why: undefined }, { ...und({ source: src, id: 2 }), why: undefined });
   assert.deepEqual(r.regions[2], regions[2]);
   assert.notEqual(r.regions[2], regions[2]);
   assert.deepEqual(r.regions[3], regions[3]);
-  assert.equal(r.regions[4].why, checkConfidence(undefined).detail);
-  assert.equal(r.regions[4].text, null);
+  assert.equal(entryAt(r.regions, 4).why, refusalOf(checkConfidence(undefined)).detail);
+  assert.equal(entryAt(r.regions, 4).text, null);
   /* A floor that is not a number floors nothing on value. */
   for (const floor of [undefined, null, "0.9"]) assert.equal(applyConfidenceFloor([regions[0]], floor).floored, 0);
   /* Regions default to [] when not an array; each output region is a new object. */
@@ -119,7 +143,7 @@ test("R51: the extent must be region, page or document; page needs a page; regio
   for (const source of [undefined, { ...anchor(), rect: [0] }, { ...anchor(), kind: "doc-para" }]) {
     const r = checkAttestation(att({ kind: "region", source }));
     isRefusal(r, "TEXT_ATTEST_EXTENT");
-    assert.ok(r.detail.includes(checkAnchor(source).detail), "the anchor's refusal is wrapped in the detail");
+    assert.ok(r.detail.includes(refusalOf(checkAnchor(source)).detail), "the anchor's refusal is wrapped in the detail");
   }
 });
 
@@ -200,6 +224,7 @@ test("R59: a host's conversion ahead of a text layer (convert then layer) bounds
   for (const layerCap of [null, ...BASIS_GRADES]) {
     const measuredLayer = layerChain({ ...layer, cap: layerCap, calibration: layerCap ? "CAL-9001" : null });
     const chain = convertedChain(convert, measuredLayer);
+    if (!Array.isArray(chain)) assert.fail(`expected a chain, got ${JSON.stringify(chain)}`);
     assert.deepEqual(chain.map((s) => s.step), ["convert", "layer"]);
     /* R29: the unmeasured head makes the cap undetermined; R59: so the capture axis is bounded to null, for every byte grade. */
     assert.equal(derivationCap(chain), null);
