@@ -230,6 +230,7 @@ test("R41: NOT_AN_ARCHIVE, with its row, for a capture held and visible that R17
     w.prov.named[sha(bytes)] = c.body.document.parts.map((x) => ({ sha256: x.sha256, bytes: x.bytes }));
     return c;
   };
+  /** @type {Array<[string, Uint8Array, (bytes: Uint8Array) => Promise<unknown>]>} each case: what it is, its bytes, and how it is held */
   const cases = [["a plain text file", new TextEncoder().encode("just words, no archive"), hold], ["an office (OPC) file", docxOf(), hold],
                  ["an OpenDocument file", odtOf(), hold], ["an office file past the bound", docxOf(big), holdInParts],
                  ["an OpenDocument file past the bound", odtOf(big), holdInParts]];

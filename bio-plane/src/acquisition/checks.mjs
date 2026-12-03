@@ -45,7 +45,7 @@ export function civicsmithUserAgent(version, instance, purpose) {
  *  or blank instance is `unnamed` and a missing version `0.0.0`, R24's defaults. Pure; never throws. */
 /**
  * @param {unknown} instanceName
- * @param {unknown} version
+ * @param {unknown} [version] absent reads as 0.0.0 (R24's default)
  * @returns {string}
  */
 export function firstHopWho(instanceName, version) {

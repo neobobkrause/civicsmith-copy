@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { world, run, network, HTML, page } from "./fixture.mjs";
+import { world, run, network, HTML, page, answerOf } from "./fixture.mjs";
 import { acquire, owedRun, ACQUIRE_BAR_MS, PROMOTE_RESERVE_MS } from "../../../src/acquisition/index.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -33,7 +33,7 @@ function world90(n, trip) {
     return new Response(JSON.stringify(reply(q.url, n))); } } } });
   const entries = new Map();
   // fixtures-contract: plane owed-ledger
-  w.store.owedLater = async (e) => { entries.set(e.session, e); return { ok: true }; };
+  w.store.owedLater = async (/** @type {any} the entry the act hands, a test-scripted stand-in's loose input */ e) => { entries.set(e.session, e); return { ok: true }; };
   if (trip) slowStore(w, trip);
   return { w, calls, entries };
 }
@@ -57,7 +57,7 @@ test("R112 (G107): a renderer back at ~1.8 s with 90 loaded bodies over a store 
   for (let i = 0; i < 90; i++) assert.equal(x.w.held(sha(bodyOf(i))), true, `body ${i} is held`);
   const net = network({ [PG]: () => page(SHELL) });
   try {
-    const done = await acquire(x.w.store, { continue: sid }, { cls: "member", member: true, sessMember: "m1", storeName: "bio" });
+    const done = answerOf(await acquire(x.w.store, { continue: sid }, { cls: "member", member: true, sessMember: "m1", storeName: "bio" }));
     assert.equal(done.status, 200);
     assert.equal(done.body.document.capture.method, "rendered");
     assert.equal(done.body.document.render.subresources.filter((s) => s.sha256 && s.sha256 !== "undetermined").length, 90);

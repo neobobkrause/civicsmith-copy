@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { world, sha, answerOf } from "./fixture.mjs";
 import { readRange } from "../../../src/acquisition/index.mjs";
 import { heldParts, homeOfEmpty } from "../provenance/fixtures.mjs";
+/** @import { EvidenceStore } from '../../../src/record-core/index.mjs' */
 
 const MIB = 1024 * 1024;
 const PART = 8 * MIB;
@@ -14,7 +15,7 @@ const wholeSha = sha(data);
 /* held in parts only: two parts stored under their own digests, the whole under none */
 async function inParts() {
   const w = world();
-  const ev = w.core.evidenceStore();
+  const ev = /** @type {EvidenceStore} the world binds an evidence bucket */ (w.core.evidenceStore());
   const a = data.subarray(0, PART), b = data.subarray(PART);
   await ev.put(sha(a), a); await ev.put(sha(b), b);
   w.store.provenance = heldParts(wholeSha, [{ sha256: sha(a), bytes: a.length }, { sha256: sha(b), bytes: b.length }]);
@@ -22,7 +23,7 @@ async function inParts() {
 }
 async function whole() {
   const w = world();
-  await w.core.evidenceStore().put(wholeSha, data);
+  await /** @type {EvidenceStore} the world binds an evidence bucket */ (w.core.evidenceStore()).put(wholeSha, data);
   w.store.provenance = homeOfEmpty();   /* the real provenance, nothing registered: partsOf answers null */
   return w;
 }
