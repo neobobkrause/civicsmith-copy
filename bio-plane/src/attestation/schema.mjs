@@ -28,10 +28,15 @@ CREATE TABLE IF NOT EXISTS signed_receipts (
 /** The tables this module owns (R10), as record-core's purge takes them (its R21, R46): `signed_receipts` keyed to no
  *  bundle, so only the whole-store purge clears it; `receipt_keys` exempt, so a purge never makes a kept receipt
  *  unverifiable by deleting the public key it was signed with. */
+/** @type {{name: string, keys: string[]}[]} */
 export const ATTESTATION_TABLES = [{ name: "signed_receipts", keys: [] }];
+/** @type {string[]} */
 export const ATTESTATION_EXEMPT = ["receipt_keys"];
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
 /* Creates this module's tables on `sql` (the Durable Object's storage). Idempotent, run at every boot. */
+/** @param {SqlHandle} sql @returns {void} */
 export function migrateAttestation(sql) {
   const bare = ATTESTATION_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";")) { const t = s.trim(); if (t) sql.exec(t); }
