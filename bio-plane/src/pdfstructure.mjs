@@ -799,7 +799,14 @@ class ObjectTable {
   /** @returns {void} */
   grow() {
     const cap = this.num.length * 2;
-    for (const k of /** @type {const} */ (["num", "p", "w", "stm", "g", "fl", "ty"])) { const a = new this[k].constructor(cap); a.set(this[k]); this[k] = a; }
+    /* each column grown in turn, its kind kept: num, p, w, stm, g, fl, ty */
+    { const a = new Float64Array(cap); a.set(this.num); this.num = a; }
+    { const a = new Uint32Array(cap); a.set(this.p); this.p = a; }
+    { const a = new Int32Array(cap); a.set(this.w); this.w = a; }
+    { const a = new Float64Array(cap); a.set(this.stm); this.stm = a; }
+    { const a = new Float64Array(cap); a.set(this.g); this.g = a; }
+    { const a = new Uint8Array(cap); a.set(this.fl); this.fl = a; }
+    { const a = new Uint16Array(cap); a.set(this.ty); this.ty = a; }
   }
   /** @returns {void} */
   rehash() {
