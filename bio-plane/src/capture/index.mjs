@@ -614,6 +614,53 @@ const isThenable = (v) => isFields(v) && typeof v.then === "function";
 /** R86 (N380): the caller's act run with an upload, handed its own copy of the document; its answer is its own. @typedef {(document: unknown) => unknown} WithinAct */
 /** @param {unknown} v @returns {v is WithinAct} */
 const isWithinAct = (v) => typeof v === "function";
+/** R86: the uploader's words as the document carries them: her statement, never evidence of its truth.
+ *  @typedef {{text: unknown, words_of: unknown, evidence_of_truth: false}} UploaderWords */
+/** R86: an upload's provenance document (`#uploadedDocument`), graded received.
+ *  @typedef {Object} UploadedDocument
+ *  @property {{kind: string}} origin
+ *  @property {never[]} attestation_attempts
+ *  @property {UploaderWords} [name_stated]
+ *  @property {{kind: string, receipt: {sha256: string, bytes: number, received: unknown}}} source
+ *  @property {UploaderWords} origin_statement
+ *  @property {Array<{file: string, sha256: string, bytes: number}>} [parts]
+ *  @property {string} file
+ *  @property {string} locator
+ *  @property {unknown} retrieved
+ *  @property {unknown} profile
+ *  @property {string} authority_state
+ *  @property {string} authority_basis
+ *  @property {Array<{who: string, asserts: string, evidence: string, bound: boolean, via: string}>} provenance_chain
+ *  @property {{method: string, grade: null, grade_basis: string, actor_class: string, actor: unknown, sha256: string, encoding: string, bytes: number}} capture */
+/** R86, R108, R109, R113: a filed upload (`uploadCapture`, a parted upload's completion): the bytes held, the receipt, and the document unless the
+ *  register already files them.
+ *  @typedef {Object} UploadFiled
+ *  @property {true} ok
+ *  @property {boolean} existed
+ *  @property {{sha256: string, bytes: number}} capture
+ *  @property {{address: string, via: string, retrieved: string, observation: unknown}} receipt
+ *  @property {UploadedDocument} [document]
+ *  @property {unknown} [within] `within`'s own answer, when one was handed
+ *  @property {boolean} [reading_stated]
+ *  @property {true} [keep_pending]
+ *  @property {{not_registered: Array<{kind: string, reason: string}>}} [jobs] */
+/** R86, R111, R113: an upload refused, writing nothing: its reason and status, with the fields its refusal names.
+ *  @typedef {Object} UploadRefused
+ *  @property {false} ok
+ *  @property {string} reason
+ *  @property {number} status
+ *  @property {string} [detail]
+ *  @property {string} [code]
+ *  @property {string} [check]
+ *  @property {string} [translation]
+ *  @property {number} [maxChars]
+ *  @property {string} [key]
+ *  @property {boolean} [in_parts]
+ *  @property {number} [bytes]
+ *  @property {number} [maxBytes]
+ *  @property {number} [size]
+ *  @property {number} [bound] */
+/** @typedef {UploadFiled | UploadRefused | ArgumentRefusal | JobNotRegistered | WithinRefusal} UploadAnswer */
 /** R86: an answer of `within` that refuses (`{ok: false, …}`), which rolls the upload back and is the answer. @typedef {{readonly ok: false, readonly [field: string]: unknown}} WithinRefusal */
 /** Whether `v` is an object whose `ok` is false (as `w && typeof w === "object" && w.ok === false` reads it). @param {unknown} v @returns {v is WithinRefusal} */
 const isWithinRefusal = (v) => !!v && typeof v === "object" && isFields(v) && v.ok === false;
@@ -1096,7 +1143,7 @@ export class Capture {
    *  upload) answer `existed: true` the same way, with the document as a new upload's (T51 fix round 2). `within` (N380's seam, `store-door` R7): called inside the upload's own
    *  transaction after the receipt and the actor; its `{ok: false}` rolls the upload back and is the answer; a throw or a promise rolls it back as
    *  `UPLOAD_WITHIN_FAILED`. It writes no bundle.
-   *  @param {UploadArgs | null} [args] */
+   *  @param {UploadArgs | null} [args] @returns {Promise<UploadAnswer>} */
   async uploadCapture(args = {}) {
     const tally = Capture.#tally(args && args.ledger);
     try { return await this.#upload(args ?? {}, tally); } finally { tally.end(); }
@@ -1104,7 +1151,8 @@ export class Capture {
 
   /* R86, R113: the refusals that come before any byte is looked at, in their order: the member-session fence, the statement of origin (C-118.10), the name
      and the declared type. The one place they are made, for the upload in one request and the upload in parts. Null when none applies. */
-  /** @param {{by: unknown, statement: unknown, name: unknown, type: unknown, op: string}} asked each as the caller gave it, and the op refusing */
+  /** @param {{by: unknown, statement: unknown, name: unknown, type: unknown, op: string}} asked each as the caller gave it, and the op refusing
+   *  @returns {UploadRefused | ArgumentRefusal | null} */
   static #fence({ by, statement, name, type, op }) {
     if (typeof by !== "string" || !memberIdOf(by).trim() || isMachineIdentity(by))
       return { ok: false, reason: "MEMBER_SESSION_REQUIRED", status: 403,
@@ -1125,6 +1173,7 @@ export class Capture {
   }
 
   /* R86: no evidence store is bound (the installation's storage-absent refusal, `acquisition`'s C-68.1). */
+  /** @returns {UploadRefused} */
   static #storageAbsent() {
     const row = INSTALLATION_CHECKS.EVIDENCE_STORAGE_NOT_CONFIGURED;
     return { ok: false, reason: "EVIDENCE_STORAGE_NOT_CONFIGURED", code: "EVIDENCE_STORAGE_NOT_CONFIGURED", check: row.check,
@@ -1168,7 +1217,8 @@ export class Capture {
 
   /* R111: the 413 an over-large body is refused with: its size and the figure it was judged against (`size`, `bound`; `bytes`, `maxBytes` as R86 always
      said them) and the key of the sentence. The capture ceiling is the archive row of `READ_BOUNDS`; the request ceiling is the platform's. */
-  /** @param {number} size @param {string} which "request" or "capture" @param {number} bound @param {number | null} [keepable] the capture ceiling */
+  /** @param {number} size @param {string} which "request" or "capture" @param {number} bound @param {number | null} [keepable] the capture ceiling
+   *  @returns {UploadRefused} */
   static #tooLarge(size, which, bound, keepable = null) {
     const request = which === "request";
     /* R113: a file refused for the request-body ceiling that the capture ceiling still admits is to be sent in parts (`in_parts`), the screen's cue to begin one */
@@ -1202,7 +1252,7 @@ export class Capture {
    *  @property {Uint8Array | null} firstPart
    *  @property {Uint8Array | null | undefined} [held]
    *  @property {(() => void) | null} [settle] */
-  /** @param {UploadArgs} args @param {UploadTally} tally */
+  /** @param {UploadArgs} args @param {UploadTally} tally @returns {Promise<UploadAnswer>} */
   async #upload({ bytes, statement, name = null, type = null, by, at = null, within = null, boundMs = null, keepLater = null,
                   registerJob = null, armJobs = null, declared = null, bounds = null } = {}, tally) {
     const startedAt = Date.now();
@@ -1359,7 +1409,7 @@ export class Capture {
   /** R109: the refusal of a filing whose job rows the registrar would not register.
    *  @typedef {{ok: false, reason: "JOB_NOT_REGISTERED", status: 502, job: {kind: string, reason: string}, detail: string}} JobNotRegistered */
   /** R86: the refusal of a filing whose acquisition receipt was not written. @typedef {{ok: false, reason: "RECEIPT_NOT_WRITTEN", status: 502, detail: string}} ReceiptNotWritten */
-  /** @param {UploadFiling} filing */
+  /** @param {UploadFiling} filing @returns {Promise<UploadAnswer>} */
   async #file({ ev, sha, total, parts, multipart, partsOwed, keepRow, pending, reg, arm, by, statement, name, type, at, within, judge, firstPart, held = null, settle = null }) {
     /* R109: the rows this upload owes: `reading` always, `unpack` when the profile names `zip` (R110), `keep` when the handover is the row. Called inside the
        filing transaction; a refusal (or a throw) of the registrar rolls the upload back and is answered, never swallowed. */
@@ -1417,6 +1467,7 @@ export class Capture {
     const existed = registered || !!(holds && holds.acquired === true);
     const when = typeof at === "string" && ISO_INSTANT.test(at) ? at : stampSecond(this.#instant());
     const address = `upload:${sha}`;
+    /** @returns {Fields | null} provenance's receipt, when it says it recorded one */
     const writeReceipt = () => {
       let r;
       try { r = this.provenance?.recordReceipt?.({ address, addressNorm: address, captureSha: sha, retrieved: when,
@@ -1430,7 +1481,7 @@ export class Capture {
     /** @param {Fields} r provenance's receipt */
     const receiptOf = (r) => ({ address, via: UPLOAD_VIA, retrieved: when, observation: r.observation ?? null });
     /* a second sighting: the receipt and the rows it owes (one each, by the whole sha, so a second upload leaves the one), in one transaction */
-    /** @param {Fields | null} profile */
+    /** @param {Fields | null} profile @returns {ReceiptNotWritten | JobNotRegistered | {ok: true, receipt: Fields}} */
     const sighting = (profile) => this.#tx(() => { const r = writeReceipt(); if (!r) return notWritten; const j = register(profile); return j.ok === false ? j : { ok: true, receipt: r }; });
     if (registered) {
       /* a second sighting of bytes the record holds: the receipt only, no document, no actor, `within` not called. Its kind is asked of the bytes only when the
@@ -1455,6 +1506,7 @@ export class Capture {
       await arm();
       return { ok: true, existed: true, capture: { sha256: sha, bytes: total }, receipt: receiptOf(r.receipt), document, ...pending, ...jobsNote(profile) };
     }
+    /** @type {ReceiptNotWritten | JobNotRegistered | WithinRefusal | {ok: true, receipt: Fields, within?: unknown}} */
     let done;
     try {
       done = this.#tx(() => {
@@ -1835,7 +1887,8 @@ export class Capture {
      it, travel as her statements, never as evidence of their truth. The file is named from the digest. */
   /** @param {{sha: string, total: number, parts: ReadonlyArray<{sha256: string, bytes: number}>, by: unknown, at: unknown, statement: unknown, name: unknown,
    *           profile: unknown}} upload the digest, the size and the stored parts, the uploader, the instant, her words, the name she gave it and the profile
-   *  (waits on acquisition: the profile's kind) */
+   *  (waits on acquisition: the profile's kind)
+   *  @returns {UploadedDocument} */
   #uploadedDocument({ sha, total, parts, by, at, statement, name, profile }) {
     const file = `snapshots/upload-${sha}`;
     /** @param {unknown} text @returns {{text: unknown, words_of: unknown, evidence_of_truth: false}} */
@@ -4405,7 +4458,7 @@ export class Capture {
    *             updated: string, expires: string, ticks: number, state: unknown}} LiveCaptureSession */
 
   /** R46: every live session, for `queue`'s partial-capture condition. Writes nothing, never throws.
-   *  @param {unknown} now an instant's text, or epoch milliseconds (none, or not a number, is this module's clock)
+   *  @param {unknown} [now] an instant's text, or epoch milliseconds (none, or not a number, is this module's clock)
    *  @returns {LiveCaptureSession[]} */
   liveCaptureSessions(now) {
     try {
