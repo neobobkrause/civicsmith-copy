@@ -15,9 +15,42 @@ import {
   KEY, BASIS, PUBLISHED_LABEL, CONTACT_FIELDS, isContactField, ENDPOINTS,
 } from "../index.mjs";
 import { CONTRACT, CONFIDENCE, makeRegistry, EVENTS } from "../../docprofile/registry.mjs";
+/** @import { LegistarCtx, LegistarAssessment } from "../index.mjs" */
+/** @import { Json, JsonObject } from "../../jurisdictions/types.mjs" */
+
+/**
+ * A captured fixture: the address read, when, and the response with its contact fields dropped (R16).
+ * @template T
+ * @typedef {Object} Fixture
+ * @property {string} locator
+ * @property {string} captured_at
+ * @property {T[]} body
+ */
+/** @typedef {JsonObject & { PersonFullName: string, PersonActiveFlag: number }} PersonObject */
+/** @typedef {JsonObject & { BodyName: string }} BodyObject */
+/** @typedef {JsonObject & { OfficeRecordStartDate: string, OfficeRecordEndDate: string | null }} SeatObject */
+/** @typedef {JsonObject & { EventDate: string, EventBodyName: string }} EventObject */
+/** @typedef {JsonObject & { MatterIntroDate: string | null, MatterPassedDate: string | null, MatterEnactmentDate: string | null }} MatterObject */
+/**
+ * One of legistar-events §5's 50 gold events.
+ * @typedef {Object} GoldEvent
+ * @property {number} EventId
+ * @property {string} start
+ * @property {string} kind
+ */
+/** @typedef {{ events: GoldEvent[] }} Gold */
 
 const FIX = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
-const load = (name) => JSON.parse(readFileSync(join(FIX, name + ".json"), "utf8"));
+/** @param {string} name @returns {unknown} */
+const readJson = (name) => JSON.parse(readFileSync(join(FIX, name + ".json"), "utf8"));
+/** @template T @param {string} name @returns {Fixture<T>} */
+const load = (name) => /** @type {Fixture<T>} reads this module's own captured fixture */ (readJson(name));
+/** A captured fixture's rows as plain JSON. @param {string} name @returns {Fixture<JsonObject>} */
+const loadRows = (name) => load(name);
+/** @returns {Gold} */
+const loadGold = () => /** @type {Gold} reads this module's own gold set */ (readJson("gold"));
+/** The entry at `i`, which the test reads as present. @template T @param {readonly T[]} xs @param {number} i @returns {T} */
+const at = (xs, i) => { const x = xs[i]; assert.ok(x !== undefined, `no entry ${i}`); return x; };
 
 /* The test profile's view: Port Ellery's clerk writes "CALLED OFF" for a cancelled meeting,
    "Extraordinary" for a special one and "Joint" for a concurrent one, and its harbour board
@@ -39,8 +72,10 @@ const PORT = {
 const CAPTURED = { vocabulary: { meeting_markers: [{ marker: "cancelled", pattern: { re: "CANCELL(?:ED|ATION)", flags: "i" }, basis: "TEST" }] } };
 
 const PE = "https://webapi.legistar.com/v1/portellery";
+/** @param {string} locator @param {unknown} body @param {LegistarCtx} [extra] @returns {LegistarCtx} */
 const ctxOf = (locator, body, extra = {}) => ({ locator, text: JSON.stringify(body), view: PORT, ...extra });
-const fixCtx = (name, extra = {}) => { const f = load(name); return { locator: f.locator, text: JSON.stringify(f.body), view: CAPTURED, at: f.captured_at, ...extra }; };
+/** @param {string} name @param {LegistarCtx} [extra] @returns {LegistarCtx} */
+const fixCtx = (name, extra = {}) => { const f = loadRows(name); return { locator: f.locator, text: JSON.stringify(f.body), view: CAPTURED, at: f.captured_at, ...extra }; };
 const CAPTURES = ["bodies", "persons", "officerecords-0", "officerecords-1", "events-3y", "eventitems-9451",
   "votes-232591", "votes-232594", "votes-232608", "matters-2025-06"];
 
@@ -52,7 +87,7 @@ test("R1 detect matches every captured endpoint at CERTAIN, and a single record 
     assert.equal(d.match, true, name);
     assert.equal(d.confidence, CONFIDENCE.CERTAIN, name);
   }
-  for (const id of load("gold").events.map((e) => e.EventId)) {
+  for (const id of loadGold().events.map((e) => e.EventId)) {
     const d = detect(fixCtx(`gold/${id}`));
     assert.equal(d.match, true, String(id));
     assert.equal(d.confidence, CONFIDENCE.CERTAIN);
@@ -64,7 +99,8 @@ test("R1 detect matches every captured endpoint at CERTAIN, and a single record 
 });
 
 test("R1 anything else does not match, and malformed JSON says why", () => {
-  const no = (ctx, re) => { const d = detect(ctx); assert.equal(d.match, false); assert.equal(d.confidence, CONFIDENCE.NONE); assert.match(d.why, re); };
+  /** @param {LegistarCtx} ctx @param {RegExp} re */
+  const no = (ctx, re) => { const d = detect(ctx); assert.equal(d.match, false); assert.equal(d.confidence, CONFIDENCE.NONE); assert.match(d.why ?? "", re); };
   no(ctxOf("https://example.org/v1/portellery/events", [{ EventId: 1 }]), /not a Legistar Web API address/);
   no(ctxOf("https://portellery.legistar.com/Calendar.aspx", [{ EventId: 1 }]), /not a Legistar Web API address/);
   no(ctxOf(`${PE}/actions`, [{ ActionId: 1 }]), /does not read/);
@@ -91,7 +127,7 @@ test("R1 the type is registered through the registry seam, once, under its key, 
   registerLegistar(reg.register);
   assert.equal(reg.all().length, 1);
   const r = reg.recognise(fixCtx("events-3y"));
-  assert.equal(r.member.key, KEY);
+  assert.equal(r.member?.key, KEY);
   assert.equal(r.confidence, CONFIDENCE.CERTAIN);
   assert.throws(() => registerLegistar(null), TypeError);
 });
@@ -100,9 +136,11 @@ test("R1 the type is registered through the registry seam, once, under its key, 
 
 test("R2 parse gives endpoint, client, rows, page and facts; every row its kind, key, the source's ids, facts, index and system assertion", () => {
   for (const name of CAPTURES) {
+    /** @type {Fixture<JsonObject>} */
     const f = load(name);
     const p = parse(fixCtx(name));
     const addr = readAddress(f.locator);
+    if (addr.why !== undefined) assert.fail(addr.why);
     const spec = ENDPOINTS[addr.endpoint];
     assert.equal(p.endpoint, addr.endpoint);
     assert.equal(p.client, "oakland");
@@ -112,7 +150,7 @@ test("R2 parse gives endpoint, client, rows, page and facts; every row its kind,
     assert.equal(p.facts.basis, BASIS);
     assert.ok(p.page && Number.isInteger(p.page.skip));
     p.rows.forEach((r, i) => {
-      const o = f.body[i];
+      const o = at(f.body, i);
       assert.equal(r.kind, spec.kind);
       assert.equal(r.key, `legistar:${spec.kind}:${o[spec.id]}`);
       assert.equal(r.source, i);
@@ -122,8 +160,10 @@ test("R2 parse gives endpoint, client, rows, page and facts; every row its kind,
       assert.ok(r.facts && typeof r.facts === "object");
     });
   }
-  const seat = parse(fixCtx("officerecords-1")).rows[0];
-  const o = load("officerecords-1").body[0];
+  const seat = at(parse(fixCtx("officerecords-1")).rows, 0);
+  /** @type {Fixture<JsonObject>} */
+  const seats = load("officerecords-1");
+  const o = at(seats.body, 0);
   assert.deepEqual(seat.ids, { OfficeRecordId: o.OfficeRecordId, PersonId: o.OfficeRecordPersonId, BodyId: o.OfficeRecordBodyId });
   const one = parse(fixCtx("gold/9016"));
   assert.equal(one.rows.length, 1);
@@ -134,9 +174,11 @@ test("R2 parse gives endpoint, client, rows, page and facts; every row its kind,
 /* ---------------------------------------------------------------- R3 */
 
 test("R3 no row carries a contact field: every named field and any field naming an e-mail, phone, fax, street or web address", () => {
-  const values = new Map();
+  const values = new Map(/** @type {[string, string][]} */ ([]));
   let n = 0;
+  /** @param {string} field */
   const v = (field) => { const s = `contact-${field}-${++n}-zz9@example.invalid`; values.set(field, s); return s; };
+  /** @type {JsonObject} */
   const person = { PersonId: 1, PersonFullName: "Ada Quill", PersonActiveFlag: 1 };
   for (const k of CONTACT_FIELDS.filter((k) => k.startsWith("Person"))) person[k] = v(k);
   for (const k of ["PersonHomeAddress", "PersonMobilePhone", "PersonWebsite", "PersonStreet", "PersonFaxNumber", "PersonEMail3"]) person[k] = v(k);
@@ -152,12 +194,13 @@ test("R3 no row carries a contact field: every named field and any field naming 
   for (const [field, s] of values) assert.equal(out.includes(s), false, `${field}'s value reached the output`);
   for (const f of CONTACT_FIELDS) assert.equal(isContactField(f), true, f);
   /* and no key of any row of any capture names a contact field */
+  /** @param {Json} x @param {string} path @returns {void} */
   const walk = (x, path) => {
     if (Array.isArray(x)) return x.forEach((y, i) => walk(y, path + "." + i));
     if (!x || typeof x !== "object") return;
     for (const [k, y] of Object.entries(x)) { assert.equal(isContactField(k), false, path + "." + k); walk(y, path + "." + k); }
   };
-  for (const name of CAPTURES) walk(parse(fixCtx(name)).rows, name);
+  for (const name of CAPTURES) parse(fixCtx(name)).rows.forEach((row, i) => walk(row, name + "." + i));
 });
 
 /* ---------------------------------------------------------------- R4 */
@@ -170,32 +213,38 @@ test("R4 bodies: {BodyId, name, type}; markers from the view give the base body,
     { BodyId: 13, BodyName: "Joint Meeting of the Town Council and the Harbour Board", BodyTypeName: "Council" },
     { BodyId: 14, BodyName: "Town Council", BodyTypeName: "Council" },
   ])).rows;
-  const f = (i) => rows[i].facts;
+  /** @param {number} i */
+  const f = (i) => at(rows, i).facts;
   assert.deepEqual([f(0).BodyId, f(0).name, f(0).type], [10, "Harbour Board", "Board"]);
   assert.deepEqual([f(0).status, f(0).meeting_kind, f(0).organisation, f(0).base], [null, null, "port-ellery-harbour-board", "Harbour Board"]);
   assert.deepEqual([f(1).BodyId, f(1).status, f(1).base, f(1).organisation], [11, "cancelled", "Harbour Board", "port-ellery-harbour-board"]);
-  assert.deepEqual(rows[1].markers, ["cancelled"]);
+  assert.deepEqual(at(rows, 1).markers, ["cancelled"]);
   assert.deepEqual([f(2).BodyId, f(2).meeting_kind, f(2).status, f(2).base], [12, "special", null, "Meeting of the Harbour Commission"]);
   assert.deepEqual([f(3).meeting_kind, f(3).base], ["concurrent", "Meeting of the Town Council and the Harbour Board"]);
   assert.deepEqual([f(4).organisation, f(4).meeting_kind, f(4).status], [null, null, null]);
   /* every captured body: a name carrying the view's cancellation word is cancelled, no other is */
-  const captured = load("bodies").body;
+  /** @type {Fixture<BodyObject>} */
+  const bodies = load("bodies");
+  const captured = bodies.body;
   parse(fixCtx("bodies")).rows.forEach((r, i) => {
-    assert.equal(r.facts.BodyId, captured[i].BodyId);
-    assert.equal(r.facts.name, captured[i].BodyName);
-    assert.equal(r.facts.type, captured[i].BodyTypeName);
-    assert.equal(r.facts.status, /CANCELL(?:ED|ATION)/i.test(captured[i].BodyName) ? "cancelled" : null);
+    const c = at(captured, i);
+    assert.equal(r.facts.BodyId, c.BodyId);
+    assert.equal(r.facts.name, c.BodyName);
+    assert.equal(r.facts.type, c.BodyTypeName);
+    assert.equal(r.facts.status, /CANCELL(?:ED|ATION)/i.test(c.BodyName) ? "cancelled" : null);
   });
 });
 
 /* ---------------------------------------------------------------- R5 */
 
 test("R5 persons: {PersonId, name, name_normal, active}; one folded name under two ids gives two rows naming each other", () => {
-  const captured = load("persons").body;
+  /** @type {Fixture<PersonObject>} */
+  const persons = load("persons");
+  const captured = persons.body;
   const rows = parse(fixCtx("persons")).rows;
-  const folded = new Map();
+  const folded = new Map(/** @type {[Json | undefined, (Json | undefined)[]][]} */ ([]));
   rows.forEach((r, i) => {
-    const o = captured[i];
+    const o = at(captured, i);
     assert.deepEqual(Object.keys(r.facts).sort(), ["PersonId", "active", "name", "name_normal"]);
     assert.equal(r.facts.name, o.PersonFullName);
     assert.equal(r.facts.name_normal, o.PersonFullName.replace(/\s+/g, " ").trim());
@@ -204,44 +253,50 @@ test("R5 persons: {PersonId, name, name_normal, active}; one folded name under t
   });
   let pairs = 0;
   for (const r of rows) {
-    const same = folded.get(r.facts.name_normal).filter((id) => id !== r.facts.PersonId);
+    const ids = folded.get(r.facts.name_normal);
+    assert.ok(ids);
+    const same = ids.filter((id) => id !== r.facts.PersonId);
     if (same.length) { pairs++; assert.deepEqual(r.same_name_as, same); } else assert.equal(r.same_name_as, undefined);
   }
   assert.ok(pairs >= 2, "the measured double-spaced duplicate is among the captured persons");
   const two = parse(ctxOf(`${PE}/persons`, [
     { PersonId: 5, PersonFullName: "Mara  Okafor", PersonActiveFlag: 1 }, { PersonId: 6, PersonFullName: "Mara Okafor", PersonActiveFlag: 0 }])).rows;
   assert.equal(two.length, 2);
-  assert.deepEqual(two[0].same_name_as, [6]);
-  assert.deepEqual(two[1].same_name_as, [5]);
-  assert.equal(two[0].facts.name, "Mara  Okafor");
+  assert.deepEqual(at(two, 0).same_name_as, [6]);
+  assert.deepEqual(at(two, 1).same_name_as, [5]);
+  assert.equal(at(two, 0).facts.name, "Mara  Okafor");
 });
 
 /* ---------------------------------------------------------------- R6 */
 
 test("R6 officerecords: seats only, {OfficeRecordId, PersonId, BodyId, role, start, end}; end null when absent, end_planned past the capture's date", () => {
   for (const name of ["officerecords-0", "officerecords-1"]) {
+    /** @type {Fixture<SeatObject>} */
     const f = load(name);
     const day = f.captured_at.slice(0, 10);
     parse(fixCtx(name)).rows.forEach((r, i) => {
-      const o = f.body[i];
+      const o = at(f.body, i);
       assert.deepEqual(Object.keys(r.facts).sort(), ["BodyId", "OfficeRecordId", "PersonId", "end", "role", "start"]);
       assert.equal(r.facts.role, o.OfficeRecordMemberType);
       assert.equal(r.facts.start, o.OfficeRecordStartDate.slice(0, 10));
       assert.equal(r.facts.end, o.OfficeRecordEndDate ? o.OfficeRecordEndDate.slice(0, 10) : null);
-      assert.equal(r.end_planned, r.facts.end !== null && r.facts.end > day);
+      const end = r.facts.end;
+      assert.equal(r.end_planned, end !== null && typeof end === "string" && end > day);
     });
   }
   const seat = { OfficeRecordId: 1, OfficeRecordPersonId: 2, OfficeRecordBodyId: 3, OfficeRecordMemberType: "Chair",
     OfficeRecordTitle: "Vice Mayor", OfficeRecordDistrict: "District 4", OfficeRecordFullName: "Ada Quill",
     OfficeRecordStartDate: "2025-01-06T00:00:00", OfficeRecordEndDate: "2029-01-01T00:00:00" };
-  const r = parse(ctxOf(`${PE}/officerecords`, [seat], { at: "2026-10-05T12:00:00Z" })).rows[0];
+  const r = at(parse(ctxOf(`${PE}/officerecords`, [seat], { at: "2026-10-05T12:00:00Z" })).rows, 0);
   assert.equal(r.facts.end, "2029-01-01");
   assert.equal(r.end_planned, true);
   assert.equal(JSON.stringify(r).includes("Vice Mayor") || JSON.stringify(r).includes("District 4"), false);
-  const u = parse(ctxOf(`${PE}/officerecords`, [seat])).rows[0];
+  const u = at(parse(ctxOf(`${PE}/officerecords`, [seat])).rows, 0);
   assert.equal(u.end_planned, null);
-  assert.match(u.end_planned_why, /date was not given/);
-  const open = parse(ctxOf(`${PE}/officerecords`, [{ ...seat, OfficeRecordEndDate: undefined }], { at: "2026-10-05" })).rows[0];
+  const why = u.end_planned_why;
+  assert.ok(typeof why === "string");
+  assert.match(why, /date was not given/);
+  const open = at(parse(ctxOf(`${PE}/officerecords`, [{ ...seat, OfficeRecordEndDate: undefined }], { at: "2026-10-05" })).rows, 0);
   assert.equal(open.facts.end, null);
   assert.equal(open.end_planned, false);
 });
@@ -252,12 +307,13 @@ const EVENT_FACTS = ["BodyId", "EventId", "agenda_file", "agenda_last_published"
   "meeting_kind", "minutes_file", "minutes_last_published", "minutes_status", "organisation", "status", "time"].sort();
 
 test("R7 events: each field as given, date the EventDate's day and time EventTime as written, never joined; a cancelled body gives one cancelled event", () => {
+  /** @type {Fixture<EventObject>} */
   const f = load("events-3y");
   const rows = parse(fixCtx("events-3y")).rows;
   assert.equal(rows.length, f.body.length);
   let cancelled = 0;
   rows.forEach((r, i) => {
-    const o = f.body[i];
+    const o = at(f.body, i);
     assert.deepEqual(Object.keys(r.facts).sort(), EVENT_FACTS);
     assert.equal(r.facts.EventId, o.EventId);
     assert.equal(r.facts.BodyId, o.EventBodyId);
@@ -277,20 +333,26 @@ test("R7 events: each field as given, date the EventDate's day and time EventTim
   const one = parse(ctxOf(`${PE}/events`, [{ EventId: 1, EventBodyId: 11, EventBodyName: "Harbour Board - CALLED OFF",
     EventDate: "2026-02-03T00:00:00", EventTime: "6:00 PM" }])).rows;
   assert.equal(one.length, 1);
-  assert.deepEqual([one[0].facts.status, one[0].facts.date, one[0].facts.time, one[0].facts.organisation],
+  const first = at(one, 0);
+  assert.deepEqual([first.facts.status, first.facts.date, first.facts.time, first.facts.organisation],
     ["cancelled", "2026-02-03", "6:00 PM", "port-ellery-harbour-board"]);
 });
 
 /* ---------------------------------------------------------------- R8 */
 
+/** @type {[string, string][]} */
+const PUBLISHED_FIELDS = [["agenda_last_published", "EventAgendaLastPublishedUTC"], ["minutes_last_published", "EventMinutesLastPublishedUTC"]];
+
 test("R8 the last-published times are UTC instants, each with its label", () => {
+  /** @type {Fixture<EventObject>} */
   const f = load("events-3y");
   parse(fixCtx("events-3y")).rows.forEach((r, i) => {
-    const o = f.body[i];
-    for (const [k, src] of [["agenda_last_published", "EventAgendaLastPublishedUTC"], ["minutes_last_published", "EventMinutesLastPublishedUTC"]]) {
-      if (o[src] == null) { assert.equal(r.facts[k], null); continue; }
-      assert.equal(r.facts[k], o[src] + "Z");
-      assert.ok(!Number.isNaN(Date.parse(r.facts[k])));
+    const o = at(f.body, i);
+    for (const [k, src] of PUBLISHED_FIELDS) {
+      const given = o[src];
+      if (given == null) { assert.equal(r.facts[k], null); continue; }
+      assert.equal(r.facts[k], given + "Z");
+      assert.ok(!Number.isNaN(Date.parse(String(r.facts[k]))));
     }
     assert.deepEqual(r.labels, { agenda_last_published: PUBLISHED_LABEL, minutes_last_published: PUBLISHED_LABEL });
   });
@@ -299,28 +361,41 @@ test("R8 the last-published times are UTC instants, each with its label", () => 
 
 /* ---------------------------------------------------------------- R9 */
 
+/** @type {[string, string, string][]} */
+const PEOPLE_FIELDS = [["mover", "EventItemMoverId", "EventItemMover"], ["seconder", "EventItemSeconderId", "EventItemSeconder"]];
+
 test("R9 eventitems and votes as the source names them", () => {
-  const items = load("eventitems-9451").body;
+  /** @type {Fixture<JsonObject>} */
+  const fixture = load("eventitems-9451");
+  const items = fixture.body;
   parse(fixCtx("eventitems-9451")).rows.forEach((r, i) => {
-    const o = items[i];
+    const o = at(items, i);
     assert.deepEqual(Object.keys(r.facts).sort(),
       ["EventId", "EventItemId", "MatterFile", "MatterId", "action", "agenda_number", "mover", "passed", "seconder", "title"]);
     assert.deepEqual([r.facts.EventItemId, r.facts.EventId, r.facts.agenda_number, r.facts.MatterId, r.facts.MatterFile, r.facts.title, r.facts.action],
       [o.EventItemId, o.EventItemEventId, o.EventItemAgendaNumber, o.EventItemMatterId, o.EventItemMatterFile, o.EventItemTitle, o.EventItemActionName]);
     assert.equal(r.facts.passed, o.EventItemPassedFlag === null ? null : o.EventItemPassedFlag === 1);
-    for (const [k, id, nm] of [["mover", "EventItemMoverId", "EventItemMover"], ["seconder", "EventItemSeconderId", "EventItemSeconder"]])
-      assert.deepEqual(r.facts[k], o[id] != null ? { PersonId: o[id] } : o[nm] ? { name: o[nm] } : null);
+    for (const [k, id, nm] of PEOPLE_FIELDS) {
+      const pid = o[id], pname = o[nm];
+      /** @type {JsonObject | null} */
+      let expected = null;
+      if (pid != null) expected = { PersonId: pid };
+      else if (pname) expected = { name: pname };
+      assert.deepEqual(r.facts[k], expected);
+    }
   });
-  const named = parse(ctxOf(`${PE}/eventitems`, [{ EventItemId: 9, EventItemEventId: 1, EventItemMoverId: null,
-    EventItemMover: "Councilmember Quill", EventItemSeconderId: 44, EventItemSeconder: "Okafor", EventItemPassedFlag: 0 }])).rows[0];
+  const named = at(parse(ctxOf(`${PE}/eventitems`, [{ EventItemId: 9, EventItemEventId: 1, EventItemMoverId: null,
+    EventItemMover: "Councilmember Quill", EventItemSeconderId: 44, EventItemSeconder: "Okafor", EventItemPassedFlag: 0 }])).rows, 0);
   assert.deepEqual(named.facts.mover, { name: "Councilmember Quill" });
   assert.deepEqual(named.facts.seconder, { PersonId: 44 });
   assert.equal(named.facts.passed, false);
   for (const name of ["votes-232594", "votes-232608"]) {
-    const votes = load(name).body;
+    /** @type {Fixture<JsonObject>} */
+    const fv = load(name);
+    const votes = fv.body;
     assert.ok(votes.length > 0);
     parse(fixCtx(name)).rows.forEach((r, i) => {
-      const o = votes[i];
+      const o = at(votes, i);
       assert.deepEqual(r.facts, { VoteId: o.VoteId, EventItemId: o.VoteEventItemId, PersonId: o.VotePersonId, value: o.VoteValueName, result: o.VoteResult });
     });
   }
@@ -329,10 +404,13 @@ test("R9 eventitems and votes as the source names them", () => {
 /* ---------------------------------------------------------------- R10 */
 
 test("R10 matters' enactment fields; a null enactment date stays null, never filled from the passed date", () => {
-  const ms = load("matters-2025-06").body;
+  /** @type {Fixture<MatterObject>} */
+  const fm = load("matters-2025-06");
+  const ms = fm.body;
   let unfilled = 0;
   parse(fixCtx("matters-2025-06")).rows.forEach((r, i) => {
-    const o = ms[i];
+    const o = at(ms, i);
+    /** @param {string | null | undefined} v */
     const day = (v) => (v == null ? null : v.slice(0, 10));
     assert.deepEqual(r.facts, { MatterId: o.MatterId, MatterFile: o.MatterFile, type: o.MatterTypeName, status: o.MatterStatusName,
       intro_date: day(o.MatterIntroDate), passed_date: day(o.MatterPassedDate), enactment_number: o.MatterEnactmentNumber,
@@ -348,13 +426,14 @@ test("R11 a full page may continue and names the next; a short page does not; pa
   const p0 = parse(fixCtx("officerecords-0"));
   const p1 = parse(fixCtx("officerecords-1"));
   assert.equal(p0.rows.length, 1000);
+  assert.ok(p0.page && p1.page);
   assert.deepEqual([p0.page.skip, p0.page.top, p0.page.may_continue], [0, 1000, true]);
   assert.equal(p0.page.next, "https://webapi.legistar.com/v1/oakland/officerecords?$top=1000&$skip=1000");
-  assert.equal(nextPage(load("officerecords-0").locator, p0.page), p0.page.next);
+  assert.equal(nextPage(loadRows("officerecords-0").locator, p0.page), p0.page.next);
   assert.deepEqual([p1.page.skip, p1.page.top, p1.page.may_continue, p1.page.next], [1000, 1000, false, null]);
-  assert.equal(nextPage(load("officerecords-1").locator, p1.page), null);
+  assert.equal(nextPage(loadRows("officerecords-1").locator, p1.page), null);
   assert.equal(nextPage(`${PE}/persons`), `${PE}/persons?$skip=1000`);
-  const ev = load("events-3y").locator;
+  const ev = loadRows("events-3y").locator;
   assert.equal(nextPage(ev), ev + "&$skip=1000");
   assert.equal(nextPage(`${PE}/events?$skip=2000&$filter=x`), `${PE}/events?$skip=3000&$filter=x`);
   assert.equal(nextPage(`${PE}/events/12`), null);
@@ -365,14 +444,14 @@ test("R11 a full page may continue and names the next; a short page does not; pa
   assert.deepEqual([all.pages, all.complete, all.conflicts.length], [2, true, 0]);
   const partial = readPages([p0]);
   assert.equal(partial.complete, false);
-  assert.match(partial.why, /further page/);
+  assert.match(partial.why ?? "", /further page/);
   const a = parse(ctxOf(`${PE}/persons`, [{ PersonId: 1, PersonFullName: "Ada Quill" }, { PersonId: 2, PersonFullName: "B" }]));
   const b = parse(ctxOf(`${PE}/persons?$skip=1000`, [{ PersonId: 1, PersonFullName: "Ada Quill-Okafor" }, { PersonId: 2, PersonFullName: "B" }]));
   const j = readPages([a, b]);
   assert.equal(j.rows.length, 2);
   assert.equal(j.conflicts.length, 1);
-  assert.equal(j.conflicts[0].key, "legistar:person:1");
-  assert.equal(j.rows[0].facts.name, "Ada Quill");
+  assert.equal(at(j.conflicts, 0).key, "legistar:person:1");
+  assert.equal(at(j.rows, 0).facts.name, "Ada Quill");
   const other = readPages([a, parse(ctxOf(`${PE}/bodies`, [{ BodyId: 1, BodyName: "X" }]))]);
   assert.equal(other.rows.length, 2);
   assert.equal(other.refused.length, 1);
@@ -380,10 +459,13 @@ test("R11 a full page may continue and names the next; a short page does not; pa
 
 /* ---------------------------------------------------------------- R12 */
 
+/** @param {JsonObject} [o] */
 const ev = (o) => ({ EventId: 1, EventBodyId: 10, EventBodyName: "Harbour Board", EventDate: "2026-02-03T00:00:00", EventTime: "6:00 PM",
   EventAgendaStatusName: "FINAL", EventMinutesStatusName: null, EventAgendaFile: null, EventMinutesFile: null,
   EventAgendaLastPublishedUTC: null, EventMinutesLastPublishedUTC: null, EventInSiteURL: "https://portellery.legistar.com/M.aspx?ID=1", ...o });
+/** @param {string} endpoint @param {unknown} before @param {unknown} after */
 const two = (endpoint, before, after) => assess(parse(ctxOf(`${PE}/${endpoint}`, before)), parse(ctxOf(`${PE}/${endpoint}`, after)));
+/** @param {LegistarAssessment} r */
 const types = (r) => r.events.map((e) => e.type).sort();
 
 test("R12 assess grades each kind of change from the catalogue, and key order and white space give nothing", () => {
@@ -395,8 +477,10 @@ test("R12 assess grades each kind of change from the catalogue, and key order an
   assert.deepEqual(types(two("events", [ev()], [ev({ EventTime: "5:00 PM" })])), ["rescheduled"]);
   assert.deepEqual(types(two("events", [ev()], [ev({ EventAgendaLastPublishedUTC: "2026-01-30T19:00:00" })])), ["agenda_published"]);
   assert.deepEqual(types(two("events", [ev({ EventMinutesLastPublishedUTC: "2026-02-10T19:00:00" })], [ev({ EventMinutesLastPublishedUTC: "2026-02-12T19:00:00" })])), ["minutes_published"]);
+  /** @param {string} v */
   const vote = (v) => [{ VoteId: 1, VoteEventItemId: 2, VotePersonId: 3, VoteValueName: v, VoteResult: 1 }];
   assert.deepEqual(types(two("votes", vote("Aye"), vote("No"))), ["outcome_changed"]);
+  /** @param {number} p */
   const item = (p) => [{ EventItemId: 1, EventItemEventId: 1, EventItemPassedFlag: p, EventItemTitle: "T" }];
   assert.deepEqual(types(two("eventitems", item(1), item(0))), ["outcome_changed"]);
   assert.deepEqual(types(two("bodies", [{ BodyId: 1, BodyName: "Harbour Board" }], [{ BodyId: 1, BodyName: "Harbour Commission" }])).filter((t) => t === "renamed"), ["renamed"]);
@@ -409,12 +493,14 @@ test("R12 assess grades each kind of change from the catalogue, and key order an
   assert.equal(r.meaningful, true);
   assert.ok(r.confirmed === null || Number.isInteger(r.confirmed.intact));
   /* key order and white space in the JSON give nothing */
+  /** @type {Fixture<JsonObject>} */
   const f = load("events-3y");
   const reordered = f.body.map((o) => Object.fromEntries(Object.entries(o).reverse()));
   const same = assess(parse(fixCtx("events-3y")),
     parse({ locator: f.locator, text: JSON.stringify(reordered, null, 3), view: CAPTURED, at: f.captured_at }));
   assert.deepEqual(same.events, []);
   assert.equal(same.meaningful, false);
+  assert.ok(same.confirmed);
   assert.equal(same.confirmed.intact, f.body.length);
   /* a reading that holds nothing is a failed read, never a mass delisting */
   const empty = two("events", [ev()], []);
@@ -448,11 +534,11 @@ test("R14 no place in code: any client is read from the address, and every marke
     assert.equal(p.client, client);
   }
   const called = [ev({ EventBodyName: "Harbour Board - CALLED OFF" })];
-  const none = parse({ locator: `${PE}/events`, text: JSON.stringify(called), view: { vocabulary: {} } }).rows[0];
+  const none = at(parse({ locator: `${PE}/events`, text: JSON.stringify(called), view: { vocabulary: {} } }).rows, 0);
   assert.deepEqual([none.facts.status, none.facts.organisation], [null, null]);
-  assert.equal(parse(ctxOf(`${PE}/events`, called)).rows[0].facts.status, "cancelled");
+  assert.equal(at(parse(ctxOf(`${PE}/events`, called)).rows, 0).facts.status, "cancelled");
   /* the first profile's words mean nothing under the test profile's view */
-  const oak = parse(ctxOf(`${PE}/events`, [ev({ EventBodyName: "*Public Safety Committee - CANCELLED" })])).rows[0];
+  const oak = at(parse(ctxOf(`${PE}/events`, [ev({ EventBodyName: "*Public Safety Committee - CANCELLED" })])).rows, 0);
   assert.equal(oak.facts.status, null);
 });
 
@@ -460,29 +546,31 @@ test("R14 no place in code: any client is read from the address, and every marke
 
 test("R15 every row is what the source states: nothing inferred, completed or corrected, and no row is never no meeting", () => {
   const p = parse(ctxOf(`${PE}/events`, [{ EventId: 4, EventBodyId: null, EventBodyName: null, EventDate: null, EventTime: null }]));
-  assert.deepEqual([p.rows[0].facts.date, p.rows[0].facts.time, p.rows[0].facts.BodyId, p.rows[0].facts.status], [null, null, null, null]);
-  const odd = parse(ctxOf(`${PE}/events`, [ev({ EventDate: "2026-02-03T19:30:00", EventTime: "7:30PM ish" })])).rows[0];
+  const p0 = at(p.rows, 0);
+  assert.deepEqual([p0.facts.date, p0.facts.time, p0.facts.BodyId, p0.facts.status], [null, null, null, null]);
+  const odd = at(parse(ctxOf(`${PE}/events`, [ev({ EventDate: "2026-02-03T19:30:00", EventTime: "7:30PM ish" })])).rows, 0);
   assert.deepEqual([odd.facts.date, odd.facts.time], ["2026-02-03", "7:30PM ish"]);
-  const seat = parse(ctxOf(`${PE}/officerecords`, [{ OfficeRecordId: 1, OfficeRecordStartDate: "1999", OfficeRecordEndDate: "" }])).rows[0];
+  const seat = at(parse(ctxOf(`${PE}/officerecords`, [{ OfficeRecordId: 1, OfficeRecordStartDate: "1999", OfficeRecordEndDate: "" }])).rows, 0);
   assert.deepEqual([seat.facts.start, seat.facts.end, seat.facts.PersonId, seat.facts.role], ["1999", null, null, null]);
-  const v = parse(ctxOf(`${PE}/votes`, [{ VoteId: 1 }])).rows[0];
+  const v = at(parse(ctxOf(`${PE}/votes`, [{ VoteId: 1 }])).rows, 0);
   assert.deepEqual(v.facts, { VoteId: 1, EventItemId: null, PersonId: null, value: null, result: null });
-  const items = parse(ctxOf(`${PE}/eventitems`, [{ EventItemId: 1 }])).rows[0];
+  const items = at(parse(ctxOf(`${PE}/eventitems`, [{ EventItemId: 1 }])).rows, 0);
   assert.deepEqual([items.facts.mover, items.facts.seconder, items.facts.passed], [null, null, null]);
-  for (const name of CAPTURES) assert.equal(parse(fixCtx(name)).rows.length, load(name).body.length);
+  for (const name of CAPTURES) assert.equal(parse(fixCtx(name)).rows.length, loadRows(name).body.length);
   assert.deepEqual(parse(ctxOf(`${PE}/votes`, [])).rows, []);
 });
 
 /* ---------------------------------------------------------------- R16 */
 
-const to24 = (t) => { const m = /^(\d{1,2}):(\d{2})\s*([AP])M$/i.exec(t.trim()); let h = Number(m[1]) % 12; if (m[3].toUpperCase() === "P") h += 12; return `${String(h).padStart(2, "0")}:${m[2]}`; };
+/** @param {Json | undefined} t */
+const to24 = (t) => { const m = /^(\d{1,2}):(\d{2})\s*([AP])M$/i.exec(String(t).trim()); assert.ok(m); let h = Number(m[1]) % 12; if ((m[3] ?? "").toUpperCase() === "P") h += 12; return `${String(h).padStart(2, "0")}:${m[2]}`; };
 
 test("R16 tested on captured fixtures with contact fields stripped; the 50 gold events' date and time agree with the gold set", () => {
-  const gold = load("gold").events;
+  const gold = loadGold().events;
   assert.equal(gold.length, 50);
   let cancelled = 0;
   for (const g of gold) {
-    const r = parse(fixCtx(`gold/${g.EventId}`)).rows[0];
+    const r = at(parse(fixCtx(`gold/${g.EventId}`)).rows, 0);
     assert.equal(r.facts.EventId, g.EventId);
     assert.equal(r.facts.date, g.start.slice(0, 10), String(g.EventId));
     assert.equal(to24(r.facts.time), g.start.slice(11, 16), String(g.EventId));
@@ -491,18 +579,20 @@ test("R16 tested on captured fixtures with contact fields stripped; the 50 gold 
   }
   assert.equal(cancelled, 14);
   /* what R16 names is all here: bodies, persons, both office-record pages, three years of events */
-  assert.equal(parse(fixCtx("bodies")).rows.length, load("bodies").body.length);
-  assert.ok(load("persons").body.length > 0);
+  assert.equal(parse(fixCtx("bodies")).rows.length, loadRows("bodies").body.length);
+  assert.ok(loadRows("persons").body.length > 0);
   assert.equal(parse(fixCtx("officerecords-0")).rows.length + parse(fixCtx("officerecords-1")).rows.length, 1262);
-  const days = parse(fixCtx("events-3y")).rows.map((r) => r.facts.date).sort();
-  assert.ok(days[0] >= "2023-10-01" && days[days.length - 1] < "2026-10-06" && days[0] < "2023-11-01" && days[days.length - 1] > "2026-09-01");
+  const days = parse(fixCtx("events-3y")).rows.map((r) => String(r.facts.date)).sort();
+  const lo = days[0], hi = days[days.length - 1];
+  assert.ok(lo !== undefined && hi !== undefined && lo >= "2023-10-01" && hi < "2026-10-06" && lo < "2023-11-01" && hi > "2026-09-01");
   /* no fixture holds a contact field */
   const files = readdirSync(FIX).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, ""))
     .concat(readdirSync(join(FIX, "gold")).map((f) => "gold/" + f.replace(/\.json$/, "")));
+  /** @param {Json} x @param {string} where @returns {void} */
   const walk = (x, where) => {
     if (Array.isArray(x)) return x.forEach((y) => walk(y, where));
     if (!x || typeof x !== "object") return;
     for (const [k, y] of Object.entries(x)) { assert.equal(isContactField(k), false, `${where}: ${k}`); walk(y, where); }
   };
-  for (const f of files) walk(load(f), f);
+  for (const f of files) walk(/** @type {Json} reads this module's own fixture */ (readJson(f)), f);
 });
