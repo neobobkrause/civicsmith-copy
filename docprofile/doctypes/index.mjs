@@ -27,6 +27,356 @@
  * type owns.
  */
 
+/** @import { View, Spaces, SpaceForm, System, MixedHost, Crosswalk, Vocabulary, VocabularyEntry, Practice, SearchTerm, RecordsLaw, StandardSource, Counterparty, ActionKind, Deadline, LegalOrganisation, HolidayYear, Locale, TimeZone, Weekend, Computation, FiscalYear, LawRank, InstrumentKey, ProceedingKind, ProceedingFlow, IdentifierScheme, ClassificationScheme, LawfulDemand, Recurrence, LocalName, LegalFact, ProcedureGuide, Phrasing, Pointer, RecordsHelp, Forum } from "../../jurisdictions/types.mjs" */
+
+/**
+ * The sections of a jurisdictions view a reader reads, each optional (R30; jurisdictions R13): what a caller's view supplies,
+ * or none of them, the empty view a reader falls back to where no profile combines.
+ * @typedef {Object} ViewSections
+ * @property {Spaces} [spaces]
+ * @property {System[]} [systems]
+ * @property {MixedHost[]} [mixed_hosts]
+ * @property {Crosswalk[]} [crosswalks]
+ * @property {Vocabulary} [vocabulary]
+ * @property {Practice} [practice]
+ * @property {SearchTerm[]} [search_terms]
+ * @property {RecordsLaw[]} [records_laws]
+ * @property {StandardSource[]} [standard_sources]
+ * @property {Counterparty[]} [counterparties]
+ * @property {ActionKind[]} [action_kinds]
+ * @property {Deadline[]} [deadlines]
+ * @property {LegalOrganisation[]} [legal_organisations]
+ * @property {HolidayYear[]} [holidays]
+ * @property {Locale} [locale]
+ * @property {TimeZone} [time_zone]
+ * @property {Weekend} [weekend]
+ * @property {Computation[]} [computation]
+ * @property {FiscalYear[]} [fiscal_year]
+ * @property {LawRank[]} [law_ranks]
+ * @property {InstrumentKey} [instrument_key]
+ * @property {ProceedingKind[]} [proceeding_kinds]
+ * @property {ProceedingFlow[]} [proceeding_flows]
+ * @property {IdentifierScheme[]} [identifier_schemes]
+ * @property {ClassificationScheme[]} [classification_schemes]
+ * @property {LawfulDemand[]} [lawful_demands]
+ * @property {Recurrence[]} [recurrences]
+ * @property {LocalName[]} [local_names]
+ * @property {LegalFact[]} [legal_facts]
+ * @property {ProcedureGuide[]} [procedure_guides]
+ * @property {Phrasing[]} [phrasings]
+ * @property {Pointer[]} [pointers]
+ * @property {RecordsHelp} [records_help]
+ * @property {Forum[]} [forums]
+ */
+/**
+ * The view a reader reads (R30): `jurisdictions.combine`'s view, or a view of only the sections it supplies.
+ * @typedef {View | ViewSections} ReaderView
+ */
+/**
+ * What a reader's view is read from: the context a content type is handed, of which only `view` is read here.
+ * @typedef {Object} ViewContext
+ * @property {ReaderView | null | undefined} [view]
+ */
+/**
+ * IC-1's `pdf-page` arm (R23, R34): the 0-based page index, its 1-based human form, and no rectangle.
+ * @typedef {Object} PdfPageSource
+ * @property {"pdf-page"} kind
+ * @property {string} ref
+ * @property {number} page
+ * @property {null} rect
+ */
+/**
+ * IC-1's `doc-para` arm (R23, R34): the 0-based paragraph index, the producer's own human form, and no run.
+ * @typedef {Object} DocParaSource
+ * @property {"doc-para"} kind
+ * @property {string} ref
+ * @property {number} para
+ * @property {null} run
+ */
+/**
+ * Where in the container a stretch of the flat text came from (R23, R25, R34): one IC-1 arm.
+ * @typedef {PdfPageSource | DocParaSource} ReadingSource
+ */
+/**
+ * The total locator a reader is handed (R20, R25): the source of the part `offset` falls in, else null.
+ * @typedef {(offset: unknown) => ReadingSource | null} Locate
+ */
+/**
+ * A marker naming what a producer could not decode (R18, R24): how many regions, and why. A size refusal names
+ * `over_size_bound` with the size and the limit, on itself or in its `guard`.
+ * @typedef {Object} UndeterminedMarker
+ * @property {number} [count]
+ * @property {string} [reason]
+ * @property {string} [why]
+ * @property {number} [size]
+ * @property {number} [bound]
+ * @property {SizeGuard} [guard]
+ * @property {number | null} [page]
+ */
+/**
+ * A size guard's answer inside a marker (R18): the size and the limit.
+ * @typedef {Object} SizeGuard
+ * @property {number} [size]
+ * @property {number} [bound]
+ */
+/**
+ * One page of interface I2's text shape (R23, R37, R38): its 0-based index, its text and what on it could not be decoded.
+ * @typedef {Object} SuppliedPage
+ * @property {number | null} [page]
+ * @property {string | null} [text]
+ * @property {UndeterminedMarker[]} [undetermined]
+ */
+/**
+ * One paragraph of interface I2's pageless text shape (R23): its 0-based index, the producer's own reference and its text.
+ * @typedef {Object} SuppliedParagraph
+ * @property {number | null} [para]
+ * @property {string | null} [ref]
+ * @property {string | null} [text]
+ */
+/**
+ * One sheet of a sheet container's text (R39): its name and its text.
+ * @typedef {Object} SuppliedSheet
+ * @property {string} [name]
+ * @property {string | null} [text]
+ */
+/**
+ * An image a producer found on a page (R37), handed to the reader unchanged.
+ * @typedef {Object} SuppliedImage
+ * @property {number} [page]
+ * @property {number} [width]
+ * @property {number} [height]
+ */
+/**
+ * A producer's stated counts (R24).
+ * @typedef {Object} SuppliedCounts
+ * @property {number} [chars]
+ * @property {number} [undetermined]
+ */
+/**
+ * Interface I2's text shape as a producer emits it (R21 to R24, R37, R39): the document's text, its pages or paragraphs, what
+ * could not be decoded, the counts, and a sheet container's sheets. The reader is handed the very object the caller gave
+ * (R37), with whatever else it carries.
+ * @typedef {Object} SuppliedText
+ * @property {string | null} [document]
+ * @property {SuppliedPage[]} [pages]
+ * @property {SuppliedParagraph[]} [paragraphs]
+ * @property {UndeterminedMarker[]} [undetermined]
+ * @property {SuppliedCounts | null} [counts]
+ * @property {SuppliedSheet[]} [sheets]
+ * @property {SuppliedImage[]} [images]
+ * @property {string} [container]
+ */
+/**
+ * Which part of the text a content type's `detect` is handed (R40): characters `from` to `to` of a text of `of` characters.
+ * @typedef {Object} ClassifyWindow
+ * @property {number} from
+ * @property {number} to
+ * @property {number} of
+ */
+/**
+ * The work budget one classification's detects share (R40): the characters they have examined, and the limit past which no
+ * further type is asked. A `detect` adds to `chars`.
+ * @typedef {Object} ClassifyWork
+ * @property {number} chars
+ * @property {number} limit
+ */
+/**
+ * What a content type is handed (R19, R20, R37 to R40): what the caller knows about the document, with the text, and what this
+ * module adds for the type (the locator, the other types the text satisfies, the supplied structure, the window and the work
+ * budget). `handler` and `kind` are site-profiles' `identify`'s.
+ * @typedef {Object} DoctypeContext
+ * @property {string} [text]
+ * @property {object | null} [headers]
+ * @property {string | null} [locator]
+ * @property {string | null} [content_type]
+ * @property {string | null} [charset]
+ * @property {object | null} [handler]
+ * @property {string | null} [kind]
+ * @property {ReaderView | null | undefined} [view]
+ * @property {string | null | undefined} [at]
+ * @property {string | null} [now]
+ * @property {SuppliedPage[]} [pages]
+ * @property {SuppliedSheet[]} [sheets]
+ * @property {Locate} [locate]
+ * @property {(selfKey?: string) => string[]} [alsoSatisfies]
+ * @property {SuppliedText | null} [supplied]
+ * @property {ClassifyWindow} [window]
+ * @property {ClassifyWork} [work]
+ * @property {object[]} [events]
+ */
+/**
+ * What a content type's `detect` answers (R4): whether the document is that kind, how sure on site-profiles' ladder, and on
+ * what signals.
+ * @typedef {Object} Detection
+ * @property {boolean} match
+ * @property {string} [confidence]
+ * @property {string[]} [signals]
+ */
+/**
+ * Plain JSON data: a fact of a document as a content type states it.
+ * @typedef {null | boolean | number | string | JsonList | JsonObject} JsonValue
+ */
+/** @typedef {ReadonlyArray<JsonValue>} JsonList */
+/** @typedef {{ readonly [key: string]: JsonValue }} JsonObject */
+/**
+ * What a content type's `parse` reads from a document (R19, R34): the entities it found, and the document's own facts.
+ * `assess` and `connections` are handed two of these, as that type's `parse` gave them.
+ * @typedef {Object} TypeReading
+ * @property {Entity[]} [entities]
+ * @property {JsonObject} [facts]
+ */
+/**
+ * A content type's judgement of two readings (R13 to R16): the graded events, whether it could say, why, and what it
+ * confirmed unchanged.
+ * @typedef {Object} TypeAssessment
+ * @property {boolean | null} [meaningful]
+ * @property {object[]} [events]
+ * @property {string} [why]
+ * @property {object | null} [confirmed]
+ */
+/**
+ * A content type registered through the seam (R4, R36; doctypes R1): its key, label and version, whether it is the fallback,
+ * its watching contract (R29), and its four answers. A type's reading is its own.
+ * @typedef {Object} ContentType
+ * @property {string} key
+ * @property {string} [label]
+ * @property {number} [version]
+ * @property {boolean} [fallback]
+ * @property {string} [contract]
+ * @property {(ctx: DoctypeContext) => Detection | null | undefined} detect
+ * @property {(ctx: DoctypeContext) => TypeReading | null | undefined} [parse]
+ * @property {(before: TypeReading | null | undefined, after: TypeReading | null | undefined, ctx: DoctypeContext) => TypeAssessment | null | undefined} [assess]
+ * @property {(before: TypeReading | null | undefined, after: TypeReading | null | undefined, ctx: DoctypeContext) => Connection[] | null | undefined} [connections]
+ */
+/**
+ * A record of counts by label, as a fact of an entity: an item's vote tally as the clerk recorded it (`{ aye: 3, excused: 1 }`).
+ * @typedef {{ readonly [label: string]: number }} FactCounts
+ */
+/**
+ * One fact of an entity: a text, a number, a yes or no, a record of counts (a vote tally), or null.
+ * @typedef {string | number | boolean | null | FactCounts} EntityFact
+ */
+/**
+ * The facts of an entity whose change might mean something, by name.
+ * @typedef {{ readonly [fact: string]: EntityFact }} EntityFacts
+ */
+/**
+ * An entity a content type found in a document (R34): a stable key, its kind, its label, its facts, where it was first read
+ * and, once read again, every place it was read.
+ * @typedef {Object} Entity
+ * @property {string} key
+ * @property {string} kind
+ * @property {string} label
+ * @property {EntityFacts} facts
+ * @property {ReadingSource} [source]
+ * @property {Array<ReadingSource | null>} [occurrences]
+ */
+/**
+ * A referential connection (R15): two documents about each other.
+ * @typedef {Object} ReferentialConnection
+ * @property {string} connection
+ * @property {string} from
+ * @property {string} to
+ * @property {string} relation
+ * @property {string} why
+ */
+/**
+ * A temporal connection (R15): one thing after another, `expected_by` dating an absence.
+ * @typedef {Object} TemporalConnection
+ * @property {string} connection
+ * @property {string} from
+ * @property {string | null} to
+ * @property {string} relation
+ * @property {string | null} at
+ * @property {string | null} expected_by
+ * @property {string | undefined} why
+ */
+/**
+ * A connection, referential or temporal, never collapsed into one shape (R15).
+ * @typedef {ReferentialConnection | TemporalConnection} Connection
+ */
+/**
+ * A temporal connection's time, due date and reason.
+ * @typedef {Object} TemporalWhen
+ * @property {string | null} [at]
+ * @property {string | null} [expected_by]
+ * @property {string} [why]
+ */
+/**
+ * One fact that moved between two readings of one entity.
+ * @typedef {Object} MovedFact
+ * @property {string} fact
+ * @property {EntityFact | undefined} was
+ * @property {EntityFact | undefined} now
+ */
+/**
+ * An entity whose facts moved, with its reading before.
+ * @typedef {Object} AlteredEntity
+ * @property {Entity} entity
+ * @property {Entity} was
+ * @property {MovedFact[]} moved
+ */
+/**
+ * Two entity sets diffed by key.
+ * @typedef {Object} EntityDiff
+ * @property {Entity[]} gone
+ * @property {Entity[]} appeared
+ * @property {AlteredEntity[]} altered
+ * @property {number} before_count
+ * @property {number} after_count
+ */
+/**
+ * A compiled pattern with what its entry says about it, for `allMatches`.
+ * @template T
+ * @typedef {Object} TaggedPattern
+ * @property {RegExp | null} re
+ * @property {T} tag
+ */
+/**
+ * A match of `allMatches`: the match and its pattern's tag.
+ * @template T
+ * @typedef {Object} TaggedMatch
+ * @property {RegExpExecArray} m
+ * @property {T} tag
+ */
+/**
+ * An enactment kind's recogniser tag: the kind in lower case, and the space's forms its number is normalised by.
+ * @typedef {Object} EnactmentTag
+ * @property {string} kind
+ * @property {SpaceForm[]} forms
+ */
+/**
+ * An enactment recogniser (`enactmentPatterns`), the number in its named group `num`.
+ * @typedef {Object} EnactmentPattern
+ * @property {RegExp} re
+ * @property {EnactmentTag} tag
+ */
+/**
+ * A code of law's citation recogniser's tag: the code's key and label.
+ * @typedef {Object} CodeTag
+ * @property {string} key
+ * @property {string} label
+ */
+/**
+ * A code citation recogniser (`codePatterns`), the part cited in its named group `sec`.
+ * @typedef {Object} CodePattern
+ * @property {RegExp} re
+ * @property {CodeTag} tag
+ */
+/**
+ * A pattern as a profile writes it (jurisdictions R2), or as a reader composes one: its source and flags.
+ * @typedef {Object} PatternSource
+ * @property {string} [re]
+ * @property {string | undefined} [flags]
+ */
+/**
+ * A practice value of the view (`practiceValue`): the value, its basis and the unit it is counted in.
+ * @typedef {Object} PracticeValue
+ * @property {number} value
+ * @property {string | null} basis
+ * @property {string | null} count
+ */
+
 /* The content-type axis uses the ONE confidence ladder, re-exported here so content
    types can pull it alongside entity/connection. TYPE_CONFIDENCE is gone: it was
    CONFIDENCE duplicated because this axis was split off after the stack axis already
@@ -64,7 +414,9 @@ export const CONTRACT = { SUBSTANCE: "substance", MEMBERSHIP: "membership", UNMO
  *  matcher that cannot see one.
  *
  *  So: PHRASES are matched over this normalisation, and LINE ANCHORING is kept
- *  only where the principle is genuinely about a line (see `selfNaming`). */
+ *  only where the principle is genuinely about a line (see `selfNaming`).
+ *  @param {unknown} text the document's text; absent or empty is no text
+ *  @returns {string} */
 export function flatten(text) {
   return String(text || "").replace(/\s+/g, " ");
 }
@@ -102,7 +454,10 @@ export function flatten(text) {
  *  ONE-PAGE document of any of these kinds names itself ONCE and is
  *  indistinguishable by this test from a one-line reference. Every type here
  *  therefore keeps a path that reaches `likely` on other evidence alone, and none
- *  of them refuses a document for naming itself only once. */
+ *  of them refuses a document for naming itself only once.
+ *  @param {unknown} text the document's text; absent or empty is no text
+ *  @param {RegExp} re what a line naming the kind is, tested against each trimmed line
+ *  @returns {number} */
 export function selfNaming(text, re) {
   let n = 0;
   for (const line of String(text || "").split(/\r?\n/)) if (re.test(line.trim())) n++;
@@ -133,7 +488,10 @@ export const FURNITURE_RECURS = 3;
  *  `alsoSatisfies(ctx, self)` returns the keys of the other registered types whose
  *  own `detect` matches this same text, so a reader's facts can carry it. It is
  *  wired by the registry, which is the only place that knows every type; a reader
- *  called directly gets an honest empty list rather than a TypeError. */
+ *  called directly gets an honest empty list rather than a TypeError.
+ *  @param {DoctypeContext | null | undefined} ctx
+ *  @param {string} [selfKey]
+ *  @returns {string[]} */
 export function alsoSatisfies(ctx, selfKey) {
   const f = ctx && typeof ctx.alsoSatisfies === "function" ? ctx.alsoSatisfies : null;
   if (!f) return [];
@@ -171,9 +529,12 @@ import { combine as jurisdictionsCombine, list as jurisdictionsList } from "../.
  * such a profile upstream, and a reader must not fail on one that slipped through.
  * ------------------------------------------------------------------------- */
 
+/** @type {ReaderView | null} */
 let LEGACY_VIEW = null;
 /** The view a reader uses: the caller's, or for a caller that gives none (K39), the
- *  combination of every non-test held profile, computed once. */
+ *  combination of every non-test held profile, computed once.
+ *  @param {ViewContext | null | undefined} ctx
+ *  @returns {ReaderView} */
 export function readerView(ctx) {
   const v = ctx && ctx.view;
   if (v && typeof v === "object") return v;
@@ -191,34 +552,51 @@ export function readerView(ctx) {
   return LEGACY_VIEW;
 }
 
-const VOCAB_REGEX_CACHE = new Map();
+/** @type {Map<string, RegExp | null>} */
+const VOCAB_REGEX_CACHE = new Map(/** @type {Array<[string, RegExp | null]>} */ ([]));
 
 /** Compile one profile pattern `{re, flags}`, `wrap` turning its source into the
  *  expression a reader needs (anchored to a line, bounded by words) and `extra`
  *  adding reader-side flags (`g`, `m`). The profile's own flags are kept and only
- *  `i`/`u` are honoured (jurisdictions R2). Returns null when it cannot compile. */
+ *  `i`/`u` are honoured (jurisdictions R2). Returns null when it cannot compile.
+ *  @param {PatternSource | null | undefined} p
+ *  @param {((source: string) => string) | null} [wrap]
+ *  @param {string} [extra]
+ *  @returns {RegExp | null} */
 export function vocabRegex(p, wrap, extra) {
   if (!p || typeof p.re !== "string" || !p.re.length) return null;
   const own = String(p.flags || "").replace(/[^iu]/g, "");
   const flags = [...new Set((own + (extra || "")).split(""))].join("");
   const src = typeof wrap === "function" ? wrap(p.re) : p.re;
   const k = src + "\u0000" + flags;
-  if (VOCAB_REGEX_CACHE.has(k)) return VOCAB_REGEX_CACHE.get(k);
+  /* The cache holds a RegExp or null for each key it has, never undefined. */
+  const held = VOCAB_REGEX_CACHE.get(k);
+  if (held !== undefined) return held;
+  /** @type {RegExp | null} */
   let re = null;
   try { re = new RegExp(src, flags); } catch { re = null; }
   VOCAB_REGEX_CACHE.set(k, re);
   return re;
 }
 
-/** The entries of one `vocabulary` key in the view, or an empty list. */
+/** The entries of one `vocabulary` key in the view, or an empty list.
+ *  @param {ViewContext | null | undefined} ctx
+ *  @param {keyof Vocabulary} key
+ *  @returns {VocabularyEntry[]} */
 export function vocabulary(ctx, key) {
   const v = readerView(ctx).vocabulary;
   const list = v && typeof v === "object" ? v[key] : null;
   return Array.isArray(list) ? list.filter((e) => e && typeof e === "object") : [];
 }
 
-/** The compiled patterns of one vocabulary key, each wrapped the same way. */
+/** The compiled patterns of one vocabulary key, each wrapped the same way.
+ *  @param {ViewContext | null | undefined} ctx
+ *  @param {keyof Vocabulary} key
+ *  @param {((source: string) => string) | null} [wrap]
+ *  @param {string} [extra]
+ *  @returns {RegExp[]} */
 export function vocabPatterns(ctx, key, wrap, extra) {
+  /** @type {RegExp[]} */
   const out = [];
   for (const e of vocabulary(ctx, key)) {
     const re = vocabRegex(e.pattern, wrap, extra);
@@ -229,10 +607,13 @@ export function vocabPatterns(ctx, key, wrap, extra) {
 
 /** Wrappers for the positions a reader supplies: a body's name ending a line, or a
  *  reference bounded by non-letters inside prose. */
-export const LINE_END = (re) => `(?:${re})\\s*$`;
-export const IN_PROSE = (re) => `(?<![A-Za-z0-9])(${re})(?![A-Za-z0-9])`;
+export const LINE_END = /** @param {string} re @returns {string} */ (re) => `(?:${re})\\s*$`;
+export const IN_PROSE = /** @param {string} re @returns {string} */ (re) => `(?<![A-Za-z0-9])(${re})(?![A-Za-z0-9])`;
 
-/** Does any of these compiled patterns match this string? */
+/** Does any of these compiled patterns match this string?
+ *  @param {RegExp[]} patterns
+ *  @param {string} s
+ *  @returns {boolean} */
 export function anyMatch(patterns, s) {
   for (const re of patterns) { re.lastIndex = 0; if (re.test(s)) return true; }
   return false;
@@ -240,8 +621,13 @@ export function anyMatch(patterns, s) {
 
 /** Every match of several global patterns over one string, merged in reading
  *  order, overlaps dropped (the earlier, then longer, match is kept). `tag` is
- *  carried from the pattern's own entry so a reader knows WHICH fact matched. */
+ *  carried from the pattern's own entry so a reader knows WHICH fact matched.
+ *  @template T
+ *  @param {TaggedPattern<T>[]} tagged
+ *  @param {string} s
+ *  @returns {TaggedMatch<T>[]} */
 export function allMatches(tagged, s) {
+  /** @type {TaggedMatch<T>[]} */
   const hits = [];
   for (const { re, tag } of tagged) {
     if (!re || !re.global) continue;
@@ -249,6 +635,7 @@ export function allMatches(tagged, s) {
     for (const m of s.matchAll(re)) if (m[0].length) hits.push({ m, tag });
   }
   hits.sort((a, b) => a.m.index - b.m.index || b.m[0].length - a.m[0].length);
+  /** @type {TaggedMatch<T>[]} */
   const out = [];
   let end = -1;
   for (const h of hits) {
@@ -260,7 +647,9 @@ export function allMatches(tagged, s) {
 }
 
 /** A pattern's source as a piece of a larger expression: its own `^`/`$` anchors
- *  removed, since a form written to match a whole value is embedded here in prose. */
+ *  removed, since a form written to match a whole value is embedded here in prose.
+ *  @param {string} re
+ *  @returns {string} */
 function vocabPiece(re) {
   return String(re).replace(/^\^/, "").replace(/(?<!\\)\$$/, "");
 }
@@ -270,7 +659,10 @@ function vocabPiece(re) {
  *  number in one of the space's forms, followed by any series marker the view's
  *  `enactment_markers` hold. `number` is optional when `blankNumber` is set, for a
  *  proposed instrument's own caption (`ORDINANCE NO. ____`). Each result is
- *  `{re, tag: {kind}}` with the number in the named group `num`. */
+ *  `{re, tag: {kind}}` with the number in the named group `num`.
+ *  @param {ViewContext | null | undefined} ctx
+ *  @param {{ blankNumber?: boolean }} [opts]
+ *  @returns {EnactmentPattern[]} */
 export function enactmentPatterns(ctx, { blankNumber = false } = {}) {
   const v = readerView(ctx);
   const sp = v.spaces && v.spaces.enactment;
@@ -284,6 +676,7 @@ export function enactmentPatterns(ctx, { blankNumber = false } = {}) {
   if (!forms.length && !blankNumber) return [];
   const num = forms.length ? `(?<num>${forms.map((s) => `(?:${s})`).join("|")})` : "(?<num>(?!))";
   const tail = markers.length ? `(?:\\s*(?:${markers.map((s) => `(?:${s})`).join("|")}))?` : "";
+  /** @type {EnactmentPattern[]} */
   const out = [];
   for (const k of Array.isArray(sp.kinds) ? sp.kinds : []) {
     if (!k || typeof k.kind !== "string" || !k.prefix || typeof k.prefix.re !== "string") continue;
@@ -303,7 +696,10 @@ export function enactmentPatterns(ctx, { blankNumber = false } = {}) {
 /** An instrument's number as the space's own form normalises it (jurisdictions R3):
  *  the matched text is cleaned as the form says, matched by the form AS WRITTEN, and
  *  composed from its `normal` parts. A form never changes a digit; a text no form
- *  recognises gives null, and the reference is not read rather than read wrongly. */
+ *  recognises gives null, and the reference is not read rather than read wrongly.
+ *  @param {SpaceForm[] | null | undefined} forms
+ *  @param {unknown} text
+ *  @returns {string | null} */
 export function enactmentNumber(forms, text) {
   if (typeof text !== "string" || !text.trim()) return null;
   for (const f of forms || []) {
@@ -338,8 +734,11 @@ export function enactmentNumber(forms, text) {
  *  for a citation of one of its parts: the code's name or abbreviation, then the
  *  words any code is cited by (`Section`, `Chapter`), then the part's number in
  *  the named group `sec`. The tag carries the code's own `key` and `label`, which
- *  prefix the reference's key and show it. */
+ *  prefix the reference's key and show it.
+ *  @param {ViewContext | null | undefined} ctx
+ *  @returns {CodePattern[]} */
 export function codePatterns(ctx) {
+  /** @type {CodePattern[]} */
   const out = [];
   for (const c of vocabulary(ctx, "codes")) {
     if (typeof c.key !== "string" || !c.key) continue;
@@ -353,7 +752,10 @@ export function codePatterns(ctx) {
 /** The view's `practice` value for `name`, or null when no profile supplies it (or
  *  profiles disagreed and it was withheld, jurisdictions R15). `count` is the unit the
  *  profile counts it in (`business`, `calendar`) when it states one, else null: a reader
- *  must never count business days as calendar days (OMC 2.20.160; K1519). */
+ *  must never count business days as calendar days (OMC 2.20.160; K1519).
+ *  @param {ViewContext | null | undefined} ctx
+ *  @param {keyof Practice} name
+ *  @returns {PracticeValue | null} */
 export function practiceValue(ctx, name) {
   const p = readerView(ctx).practice;
   const v = p && p[name];
@@ -384,8 +786,15 @@ export function practiceValue(ctx, name) {
  *  ruling of 2026-09-14 (5.3) is that a citation naming no part means the whole
  *  document, and that is a MEMBER'S act of citation; it is not a reader's
  *  silence. Collapsing the two would let a reader's shortcoming read as a
- *  member's choice, which is the record claiming more than it holds. */
+ *  member's choice, which is the record claiming more than it holds.
+ *  @param {unknown} key
+ *  @param {string} kind
+ *  @param {string} label
+ *  @param {EntityFacts | null} [facts]
+ *  @param {ReadingSource | null} [source]
+ *  @returns {Entity} */
 export function entity(key, kind, label, facts, source) {
+  /** @type {Entity} */
   const e = { key: String(key), kind, label, facts: facts || {} };
   /* Carried only when the locator actually answered — an explicit `source: null`
      and an absent `source` mean the same thing and the shape says so once. */
@@ -402,7 +811,11 @@ export function entity(key, kind, label, facts, source) {
  *  is null where the locator could not say. It is carried only once a second sighting
  *  exists, so a reference read once has the shape it always had. `source` stays the first
  *  sighting's, unchanged. The same rule as `source` binds each entry: only `ctx.locate`
- *  may produce it. */
+ *  may produce it.
+ *  @template {Entity | null | undefined} E
+ *  @param {E} e
+ *  @param {ReadingSource | null} [source]
+ *  @returns {E} */
 export function readAgain(e, source) {
   if (!e) return e;
   if (!Array.isArray(e.occurrences)) e.occurrences = [e.source || null];
@@ -430,10 +843,16 @@ export function readAgain(e, source) {
  *  emitted as different kinds and the UI shows them apart. */
 export const CONNECTION = { REFERENTIAL: "referential", TEMPORAL: "temporal" };
 
+/** @param {string} from @param {string} to @param {string} relation @param {string} why @returns {ReferentialConnection} */
 export function referential(from, to, relation, why) {
   return { connection: CONNECTION.REFERENTIAL, from, to, relation, why };
 }
-/** `expected_by` turns an absence into a fact with a date on it. */
+/** `expected_by` turns an absence into a fact with a date on it.
+ *  @param {string} from
+ *  @param {string | null} to
+ *  @param {string} relation
+ *  @param {TemporalWhen} [when]
+ *  @returns {TemporalConnection} */
 export function temporal(from, to, relation, { at, expected_by, why } = {}) {
   return { connection: CONNECTION.TEMPORAL, from, to, relation, at: at || null,
            expected_by: expected_by || null, why };
@@ -441,14 +860,25 @@ export function temporal(from, to, relation, { at, expected_by, why } = {}) {
 
 /** Diff two entity sets by key, reporting which FACTS moved rather than that the
  *  entity differs. A content type decides what each moved fact means; this only
- *  finds them. */
+ *  finds them.
+ *  @param {Entity[]} before
+ *  @param {Entity[]} after
+ *  @returns {EntityDiff} */
 export function diffEntities(before, after) {
-  const b = new Map(before.map((e) => [e.key, e]));
-  const a = new Map(after.map((e) => [e.key, e]));
-  const gone = [], appeared = [], altered = [];
+  /** @type {Map<string, Entity>} */
+  const b = new Map(before.map(/** @param {Entity} e @returns {[string, Entity]} */ (e) => [e.key, e]));
+  /** @type {Map<string, Entity>} */
+  const a = new Map(after.map(/** @param {Entity} e @returns {[string, Entity]} */ (e) => [e.key, e]));
+  /** @type {Entity[]} */
+  const gone = [];
+  /** @type {Entity[]} */
+  const appeared = [];
+  /** @type {AlteredEntity[]} */
+  const altered = [];
   for (const [k, was] of b) {
     const now = a.get(k);
     if (!now) { gone.push(was); continue; }
+    /** @type {MovedFact[]} */
     const moved = [];
     for (const f of new Set([...Object.keys(was.facts), ...Object.keys(now.facts)]))
       if (String(was.facts[f]) !== String(now.facts[f]))

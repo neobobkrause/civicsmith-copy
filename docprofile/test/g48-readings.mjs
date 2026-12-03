@@ -6,8 +6,11 @@ import { view, PORT_ALDER, LAKEMONT, EMPTY, PA_ITEMS, PA_ITEMS_PAGES, calendarHt
 import { stubMeetings, stubItems, stubFallback } from "./stubs.mjs";
 import * as dp from "../registry.mjs";
 
+/** @import { ContentType, DoctypeContext, SuppliedText } from "../doctypes/index.mjs" */
+
 const { CONFIDENCE, CONTRACT } = dp;
 const PA = view(PORT_ALDER), LK = view(LAKEMONT);
+/** @param {string} key @param {string} marker @param {string} confidence @param {{ detect: (ctx: DoctypeContext) => { match: boolean } }} [extra] @returns {ContentType} */
 const probe = (key, marker, confidence, extra) => ({
   key, label: `g48 ${key}`, version: 1, contract: CONTRACT.SUBSTANCE,
   detect: (ctx) => (String(ctx.text || "").includes(marker) ? { match: true, confidence, signals: [marker] } : { match: false }),
@@ -23,7 +26,8 @@ export const PROBES = [
   probe("g48_throws", "BOOM", CONFIDENCE.CERTAIN, { detect: (ctx) => { if (String(ctx.text || "").includes("BOOM")) throw new Error("g48 boom"); return { match: false }; } }),
 ];
 
-/** Register the readers, the probes, then the fallback, through the seam `register`. */
+/** Register the readers, the probes, then the fallback, through the seam `register`.
+ *  @param {(type: ContentType) => { ok: boolean }} [register] */
 export function registerCorpusTypes(register = dp.registerDoctype) {
   for (const t of [stubMeetings, stubItems, ...PROBES, stubFallback]) if (!register(t).ok) throw new Error(`${t.key} was refused`);
 }
@@ -34,11 +38,12 @@ const PAGES = [
   { page: 1, text: "MEMO TO THE BOARD\nSubject:\nDock Fee Schedule\nFrom:\nHarbor Master\n3.1\nPA-910" },
   { page: 2, text: "MEMO TO THE BOARD\nPage 3\n2\nPA-844" },
 ];
-const sheetText = (rows) => Array.from({ length: rows }, (_, i) => `row ${i}\tvalue ${i * 7}\tPA-${100 + (i % 50)}`).join("\n");
+const sheetText = /** @param {number} rows */ (rows) => Array.from({ length: rows }, (_, i) => `row ${i}\tvalue ${i * 7}\tPA-${100 + (i % 50)}`).join("\n");
 const small = sheetText(200);
 const book = [{ name: "One", text: sheetText(30) }, { name: "Two", text: "" }, { name: "Three", text: `ITEMS\n${sheetText(10)}` }];
 
-/** [id, supplied, ctx] */
+/** [id, supplied, ctx]; `not-text` hands `readText` a number, which it reads as no text.
+ *  @type {Array<[string, string | number | SuppliedText, DoctypeContext]>} */
 export const READINGS = [
   ["calendar", calendar, { view: PA, at: "2026-03-03T00:00:00Z" }],
   ["calendar-empty-view", calendar, { view: EMPTY }],
