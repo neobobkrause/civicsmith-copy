@@ -1,5 +1,6 @@
 /* entities' tables (K4, layers.md ruling 3), moved from `schema.mjs` with their reasons. Created by `migrate`
    (index.mjs) at every boot, idempotently; the withdrawal columns (R8, K106) are added to a store written before them. */
+/** @type {string} */
 export const ENTITIES_SCHEMA = `
 -- THE SUBJECT REGISTRY, which IS the framework's entity axis (FW-6). Built ONCE (D-83): the bias doctrine's
 -- subject registry (BIO_Declared_Bias_v0_1.md safeguard 4) and the framework's entity axis
@@ -176,34 +177,43 @@ CREATE INDEX IF NOT EXISTS resolution_defects_bundle ON resolution_defects(bundl
 /* R39 (N351): a machine resolution's matched string, folded (extraction's term fold), so the resolutions resting on
    one withdrawn name are read by an index at a stated bound rather than folded row by row. Added by `migrate` after
    the schema, with its index, and filled once for the rows a store held before it; NULL for testimony (R8). */
+/** @type {readonly [table: string, column: string]} */
 export const BASIS_NORM_COLUMN = Object.freeze(["resolutions", "basis_norm"]);
+/** @type {string} */
 export const BASIS_NORM_INDEX = "CREATE INDEX IF NOT EXISTS resolutions_entity_basis ON resolutions(entity_id, basis_norm)";
 
 /* R58 (T51; N1207, DEC-330 A31): how a resolution's grade was reached (`identifier`, `reference`, `reference_key`, `label` or
    `testimony`), NULL for one held before T51 whose method sentence does not say (migrate fills it from the sentence's
    tier once, when it adds the column). Added to a store written before it. */
+/** @type {readonly [table: string, column: string]} */
 export const MATCHED_BY_COLUMN = Object.freeze(["resolutions", "matched_by"]);
+/** @type {readonly string[]} */
 export const MATCHED_BY = Object.freeze(["identifier", "reference", "reference_key", "label", "testimony"]);
 
 /* R42 (T33-25): the sector column a store written before T33 lacks; its organisations read 'undetermined'. */
+/** @type {readonly [table: string, column: string]} */
 export const SECTOR_COLUMN = Object.freeze(["entities", "sector"]);
 
 /* R54 (T50; N1190): the forum kind a `body` or `institution` may carry, NULL for every entity that carries none; a store
    written before T50 lacks the column and its entities read none. */
+/** @type {readonly [table: string, column: string]} */
 export const FORUM_KIND_COLUMN = Object.freeze(["entities", "forum_kind"]);
 
 /* R63, R64 (T51 fix round 3; C64; DEC-401, DEC-402): an office a member named from a request is marked `named_by_member`
    (1) until an administrator confirms it, who confirming it and when are kept; NULL for every other entity and for an
    office registered before the mark (it reads unmarked). A store written before it lacks the columns. */
+/** @type {readonly (readonly [table: string, column: string, declaration: string])[]} */
 export const OFFICE_MARK_COLUMNS = Object.freeze([
   ["entities", "named_by_member", "INTEGER"], ["entities", "confirmed_by", "TEXT"], ["entities", "confirmed_at", "TEXT"],
   /* R63 (K4364; DEC-402): where requests to an office go and the law they go under, NULL when not stated. */
   ["entities", "contact_kind", "TEXT"], ["entities", "contact_value", "TEXT"], ["entities", "law", "TEXT"],
 ]);
 /* R63 (K4364): the three ways an office's contact is stated. */
+/** @type {readonly string[]} */
 export const CONTACT_KINDS = Object.freeze(["address", "email", "portal"]);
 
 /* R8: the columns a store written before K106 lacks. */
+/** @type {readonly (readonly [table: string, column: string])[]} */
 export const WITHDRAWAL_COLUMNS = Object.freeze([
   ["entity_aliases", "withdrawn_by"], ["entity_aliases", "withdrawn_at"], ["entity_aliases", "withdrawn_reason"],
   ["entity_relations", "withdrawn_by"], ["entity_relations", "withdrawn_at"], ["entity_relations", "withdrawn_reason"],
