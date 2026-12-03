@@ -12,15 +12,50 @@
  * store, no network, no clock. */
 import { canonicalJson, ISO_TS_RE } from "../record-grammar/index.mjs";
 import { localize } from '../setup-words/index.mjs';
+/** @import { BundleContext } from '../record-grammar/bundle.mjs' */
+/** @import { Finding, FrontValue, FrontList, FrontMap } from '../record-grammar/frontmatter.mjs' */
 
 /* The catalogue's finding shape (`f`), so a finding from this arm is the one the built-in arm made. */
+/**
+ * @param {string} check
+ * @param {'error'|'warn'|'info'} severity
+ * @param {string} message
+ * @param {string[]} [repairs]
+ * @returns {Finding}
+ */
 const f = (check, severity, message, repairs) => {
+  /** @type {Finding} */
   const out = { check, severity, message };
   if (repairs) { out.repairable = true; out.repairs = repairs; }
   return out;
 };
+/** @param {Uint8Array|string} v @returns {string} */
 const asText = (v) => (typeof v === "string" ? v : new TextDecoder().decode(v));
 
+/* A block of the front matter (`source`, `monitoring`), read by a name no array carries: a map's member, `undefined`
+   from a list, as the language reads `v[k]` for these names. */
+/** @param {FrontList|FrontMap} v @param {string} k @returns {FrontValue|undefined} */
+const blockMember = (v, k) => (Array.isArray(v) ? undefined : v[k]);
+
+/* What `changes.json` decodes to, read as the language reads it: a list (`Array.isArray`), any other object's members by
+   name, and `undefined` for a name read from any other value (each name read through `memberOf` is one no string,
+   number or boolean carries). */
+/** @typedef {ReadonlyArray<unknown>} List a list whose items are unknown until read */
+/** @typedef {{[key: string]: unknown}} Members an object's members, unknown until read */
+/** @param {unknown} x @returns {x is List} */
+const isList = (x) => Array.isArray(x);
+/** @param {unknown} x @returns {x is Members} */
+const isMembers = (x) => x !== null && typeof x === 'object';
+/** @param {unknown} v @param {string} k @returns {unknown} */
+const memberOf = (v, k) => (isMembers(v) ? v[k] : undefined);
+
+/** `list.includes(v)`, for a value of any kind.
+ * @param {readonly unknown[]} list
+ * @param {unknown} v
+ * @returns {boolean} */
+const includes = (list, v) => list.includes(v);
+
+/** @type {{[field: string]: string[]}} */
 const INFO_ENUMS = {
   criticality: ['crucial', 'supporting'],
   source_status: ['unchanged', 'modified', 'removed']
@@ -28,28 +63,32 @@ const INFO_ENUMS = {
 /** The monitoring cadences an information item may name (C-2.7). `monitoring` keys its interval table off THIS array
  *  rather than a local copy of the words, so a frequency the grammar gains cannot silently fall through to a default
  *  interval (REC-26's map rule). */
+/** @type {readonly string[]} */
 export const MONITOR_FREQ = Object.freeze(['hourly', 'daily', 'weekly', 'monthly', 'per_meeting', 'none']);
 const CONTENT_HASH_RE = /^sha256:[0-9a-f]{64}$/;
 
-/** C-2.7: the information grammar, `arm(ctx, findings)` over `checkBundle`'s context. */
+/** C-2.7: the information grammar, `arm(ctx, findings)` over `checkBundle`'s context.
+ * @param {BundleContext} ctx `checkBundle`'s context, as record-grammar hands it to an arm
+ * @param {Finding[]} findings the list the arm adds its findings to
+ * @returns {Promise<void>} */
 export async function checkInformationExtension(ctx, findings) {
   if (ctx.fm?.object_type !== 'information') return;
   const fm = ctx.fm;
   for (const [field, legal] of Object.entries(INFO_ENUMS)) {
-    if (!legal.includes(fm[field])) {
+    if (!includes(legal, fm[field])) {
       findings.push(f('C-2.7', 'error', localize('capture.grammar.field_v1_is_not_one', '{field} \'{v1}\' is not one of: {legal}', { field: String(field), v1: String(fm[field]), legal: String(legal.join(', ')) })));
     }
   }
   const src = fm.source;
   if (!src || typeof src !== 'object') findings.push(f('C-2.7', 'error', 'source block is missing'));
   else for (const k of ['locator', 'authority', 'retrieved']) {
-    if (!src[k]) findings.push(f('C-2.7', 'error', `source.${k} is missing`));
+    if (!blockMember(src, k)) findings.push(f('C-2.7', 'error', `source.${k} is missing`));
   }
   const mon = fm.monitoring;
   if (!mon || typeof mon !== 'object') findings.push(f('C-2.7', 'error', 'monitoring block is missing'));
   else {
-    if (typeof mon.enabled !== 'boolean') findings.push(f('C-2.7', 'error', localize('capture.grammar.monitoring_enabled_enabled_is_not', 'monitoring.enabled \'{enabled}\' is not boolean', { enabled: String(mon.enabled) })));
-    if (!MONITOR_FREQ.includes(mon.frequency)) findings.push(f('C-2.7', 'error', localize('capture.grammar.monitoring_frequency_frequency_is_not', 'monitoring.frequency \'{frequency}\' is not one of: {MONITOR_FREQ}', { frequency: String(mon.frequency), MONITOR_FREQ: String(MONITOR_FREQ.join(', ')) })));
+    if (typeof blockMember(mon, 'enabled') !== 'boolean') findings.push(f('C-2.7', 'error', localize('capture.grammar.monitoring_enabled_enabled_is_not', 'monitoring.enabled \'{enabled}\' is not boolean', { enabled: String(blockMember(mon, 'enabled')) })));
+    if (!includes(MONITOR_FREQ, blockMember(mon, 'frequency'))) findings.push(f('C-2.7', 'error', localize('capture.grammar.monitoring_frequency_frequency_is_not', 'monitoring.frequency \'{frequency}\' is not one of: {MONITOR_FREQ}', { frequency: String(blockMember(mon, 'frequency')), MONITOR_FREQ: String(MONITOR_FREQ.join(', ')) })));
   }
   const ch = fm.content_hash;
   const chOk = typeof ch === 'string' && CONTENT_HASH_RE.test(ch);
@@ -60,8 +99,11 @@ export async function checkInformationExtension(ctx, findings) {
   const dsRaw = ctx.files.get('data/dataset.json');
   if (dsRaw && chOk) {
     try {
-      const canon = canonicalJson(JSON.parse(asText(dsRaw)));
-      const actual = 'sha256:' + await ctx.sha256(canon);
+      /** @type {unknown} */
+      const parsed = JSON.parse(asText(dsRaw));
+      const canon = canonicalJson(parsed);
+      /* `JSON.parse` answers only values JSON holds, whose canonical text is always a string */
+      const actual = typeof canon === 'string' ? 'sha256:' + await ctx.sha256(canon) : ch;
       if (actual !== ch) {
         findings.push(f('C-2.7', 'error', `content_hash does not match the canonicalized data/dataset.json (declared ${ch.slice(7, 19)}…, actual ${actual.slice(7, 19)}…)`,
           ['refresh content_hash and append a change record', 'restore data/dataset.json from history']));
@@ -80,12 +122,14 @@ export async function checkInformationExtension(ctx, findings) {
   const chRaw = ctx.files.get('data/changes.json');
   if (chRaw) {
     try {
+      /** @type {unknown} */
       const recs = JSON.parse(asText(chRaw));
-      const arr = recs && Array.isArray(recs.records) ? recs.records : null;
+      const records = recs ? memberOf(recs, 'records') : undefined;
+      const arr = recs && isList(records) ? records : null;
       if (!arr) findings.push(f('C-2.7', 'error', 'data/changes.json must be {"records": [...]}'));
       else for (let i = 0; i < arr.length; i++) {
         const r = arr[i];
-        if (!r || !ISO_TS_RE.test(r.detected || '') || !['modified', 'removed', 'corrected'].includes(r.kind) || !r.summary) {
+        if (!r || !ISO_TS_RE.test(String(memberOf(r, 'detected') || '')) || !includes(['modified', 'removed', 'corrected'], memberOf(r, 'kind')) || !memberOf(r, 'summary')) {
           findings.push(f('C-2.7', 'error', `changes.json records[${i}] lacks detected/kind/summary in the required shape`));
         }
       }
@@ -93,5 +137,6 @@ export async function checkInformationExtension(ctx, findings) {
   }
 }
 
-/** What `captureOf` registers with record-core (its R67): the arm claims C-2.7 whole. */
+/** What `captureOf` registers with record-core (its R67): the arm claims C-2.7 whole.
+ * @type {Readonly<{ids: readonly string[], arm: (ctx: BundleContext, findings: Finding[]) => Promise<void>}>} */
 export const INFORMATION_GRAMMAR = Object.freeze({ ids: Object.freeze(['C-2.7']), arm: checkInformationExtension });

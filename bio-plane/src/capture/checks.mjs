@@ -26,9 +26,33 @@
 import { rowWord } from "./words.mjs";
 import { localize } from "../setup-words/index.mjs";
 
+/**
+ * One refusal row (DEC-49): its check id in the catalogue, its one site in this module, and the member's translation.
+ * @typedef {Readonly<{check: string, where: string, translation: string}>} CheckRow
+ */
+
+/** A row's `where` in `ops.mjs`.
+ * @param {string} fn the function
+ * @param {string} region the named region within it
+ * @returns {string} */
 const at = (fn, region) => `src/capture/ops.mjs ${fn} > ${region}`;
+/** A row's `where` in `index.mjs`.
+ * @param {string} fn the function, or `#name` for a private method
+ * @param {string} region the named region within it
+ * @returns {string} */
 const inIndex = (fn, region) => `src/capture/index.mjs ${fn} > ${region}`;
 
+/** This module's refusal rows, a frozen map from each code to its frozen row; any other code holds none.
+ * @type {Readonly<{
+ *   [code: string]: CheckRow,
+ *   EVIDENCE_NOT_HELD: CheckRow,
+ *   NOT_THE_CAPTURING_ACTOR: CheckRow,
+ *   ACCOUNT_NO_TEXT: CheckRow,
+ *   MACHINE_CANNOT_SET_ASIDE: CheckRow,
+ *   SET_ASIDE_NO_REASON: CheckRow,
+ *   UPLOAD_NO_STATEMENT: CheckRow,
+ *   CAPTURE_NOT_HELD: CheckRow
+ * }>} */
 export const CAPTURE_CHECKS = Object.freeze({
   EVIDENCE_NOT_HELD: Object.freeze({
     check: 'C-118.1', where: at("evidenceAbsent", "is-evidence-held"),
