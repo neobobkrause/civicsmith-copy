@@ -53,6 +53,7 @@ import { localize, WORD_ROWS } from "../setup-words/index.mjs";
 /** @import { RecordCore, EvidenceStore as Evidence } from "../record-core/index.mjs" */
 /** @import { NotAnAdmin, ListenerRefused } from "../member-roster/index.mjs" */
 /** @import { CheckRow } from "./checks.mjs" */
+/** @import { FindingKindAnswer } from "./kinds.mjs" */
 /** @import { TableRow } from "./schema.mjs" */
 /** @import { Description, ActiveRead, SheetsView, SheetView } from "./formats.mjs" */
 /** @import { ByteRange } from "./zipdir.mjs" */
@@ -207,6 +208,17 @@ import { localize, WORD_ROWS } from "../setup-words/index.mjs";
 /**
  * A spreadsheet's safe view (R11).
  * @typedef {{ok: true, kind: "data", derived: true, of: string, sheets: SheetView[], sheets_total: number, sheets_truncated: boolean, original: OriginalState}} SafeViewData
+ */
+/**
+ * A rendered safe view's description (R11), sent as JSON in the `x-file-safety` header beside the PDF's bytes.
+ * @typedef {{kind: "pdf", derived: true, of: string, sha256: string, pages: number | null, source_pages: number | null, truncated: boolean,
+ *   original: OriginalState, statement: {key: string, words: string, pages?: number, source_pages?: number}}} SafeViewDescription
+ */
+/**
+ * A safe copy's description (R33), sent as JSON in the `x-file-safety` header beside the copy's bytes. `removed` is what the tool
+ * stated it removed, as it stated it.
+ * @typedef {{kind: "copy", derived: true, of: string, sha256: string | null, content_type: string | null, removed: unknown,
+ *   tool: string | null, original: OriginalState}} SafeCopyDescription
  */
 /** A deeper check done (R14). @typedef {{check_id: string, captureSha: string, result: string, note_id: string, releases: EngineRelease[]}} DeeperDone */
 /** A counts record for the log tools (R35). @typedef {{period: {from: string, to: string}, counts: {[kind: string]: number}}} CountsRecord */
@@ -1557,6 +1569,7 @@ export class FileSafety {
       const bytesOut = bucket ? await FileSafety.#bytesOf(await bucket.get(derivedKey(this.store, row.render_sha))) : null;
       if (!bytesOut) return refusal("SAFE_VIEW_PENDING", "The safe view's bytes are not held; it is made again.", { captureSha: sha });
       this.#count("safe_views");
+      /** @type {SafeViewDescription} */
       const description = { kind: "pdf", derived: true, of: sha, sha256: row.render_sha, pages: row.render_pages,
                             source_pages: row.render_source_pages, truncated: row.render_truncated === 1, original,
                             statement: FileSafety.#viewStatement(row.render_pages, row.render_source_pages, row.render_truncated === 1) };
@@ -2694,6 +2707,7 @@ export class FileSafety {
       const bytes = bucket ? await FileSafety.#bytesOf(await bucket.get(derivedKey(this.store, String(row.copy_sha)))) : null;
       if (!bytes) return refusal("SAFE_COPY_PENDING", "The safe copy's bytes are not held.", { captureSha: sha });
       const tool = this.#toolRow(row.tool_id);
+      /** @type {SafeCopyDescription} */
       const description = { kind: "copy", derived: true, of: sha, sha256: row.copy_sha, content_type: row.content_type,
                             removed: parse(row.removed, []), tool: tool ? tool.provider_id : row.tool_id, original: await this.#stateOf(sha) };
       return new Response(bytes, { status: 200, headers: { "content-type": row.content_type || "application/octet-stream",
@@ -2978,6 +2992,35 @@ export function fileSafetyOf(ctx, { record = null, membership = null, credential
   return fs;
 }
 
+/**
+ * The route map's ops, each named, with the answer of the method it calls.
+ * @typedef {{
+ *   verdictnotes: () => FileSafetyRefusal | {ok: true, captureSha: string, notes: Note[]},
+ *   threatof: () => Promise<FileSafetyRefusal | (Grade & {ok: true, captureSha: string, reading: {gated: false, key: string}})>,
+ *   originalstate: () => Promise<FileSafetyRefusal | (OriginalState & {ok: true, captureSha: string | null})>,
+ *   openoriginal: () => Promise<FileSafetyRefusal | Response>,
+ *   openwithwarning: () => Promise<FileSafetyRefusal | Response>,
+ *   safeview: () => Promise<FileSafetyRefusal | Response | SafeViewText | SafeViewData>,
+ *   safecopyrequest: () => Promise<FileSafetyRefusal | {ok: true, captureSha: string, state: string}>,
+ *   safecopy: () => Promise<FileSafetyRefusal | Response>,
+ *   scanbatch: () => Promise<FileSafetyRefusal | (ScanCounts & {ok: true, remaining: number, in_flight?: number})>,
+ *   scanstatus: () => Promise<FileSafetyRefusal | NotAnAdmin | ScanStatus>,
+ *   scanmirror: () => Promise<FileSafetyRefusal | NotAnAdmin | {ok: true, state: "started"}>,
+ *   renderbatch: () => Promise<FileSafetyRefusal | RenderBatch>,
+ *   deepercheck: () => FileSafetyRefusal | {ok: true, captureSha: string, state: string, check_id: string, note?: Note},
+ *   deeperbatch: () => Promise<FileSafetyRefusal | {ok: true, started: number, polled: number, done: DeeperDone[], running: number, queued: number}>,
+ *   scanfindings: () => {ok: true, findings: Finding[], cursor: string | null, truncated: boolean, since_invalid?: true, note?: string},
+ *   releasescanhold: () => FileSafetyRefusal | Released,
+ *   findingkind: () => {ok: true} & FindingKindAnswer,
+ *   securitytoolcatalogue: () => NotAnAdmin | Catalogue,
+ *   securitytools: () => NotAnAdmin | {ok: true, tools: Tool[]},
+ *   securitytooladd: () => Promise<FileSafetyRefusal | NotAnAdmin | {readonly ok?: unknown} | null | {ok: true, tool_id: string, state: "added"}>,
+ *   securitytooltest: () => Promise<FileSafetyRefusal | NotAnAdmin | {ok: true, tool_id: string, state: string, passed: boolean, detail: unknown, tested_at: string}>,
+ *   securitytoolremove: () => Promise<FileSafetyRefusal | NotAnAdmin | {readonly ok?: unknown} | {ok: true, tool_id: string, state: "removed"}>,
+ *   securitytoolevents: () => NotAnAdmin | {ok: true, events: {tool_id: string, event: string, at: string, reason: string | null}[], cursor: string | null, truncated: boolean},
+ *   securityforward: () => Promise<FileSafetyRefusal | {ok: true, sent: string[], failed: {tool_id: string, code: string}[], record: CountsRecord | null}>,
+ * }} FileSafetyOps
+ */
 /** The route map. The viewer and `by` are the control plane's stamps in the query, never the body's. The byte answers
  *  (`openoriginal`, `openwithwarning`, `safeview`, `safecopy`) are Responses; every other op answers an object.
  *  `reputationTool` and the listener are reached by no route. */
@@ -2986,7 +3029,7 @@ export function fileSafetyOf(ctx, { record = null, membership = null, credential
  * @param {URL} url the request's address, with the control plane's stamps
  * @param {unknown} body the request's parsed body
  * @param {unknown} [env]
- * @returns {{[op: string]: () => unknown}}
+ * @returns {FileSafetyOps}
  */
 export function fileSafetyOps(fs, url, body, env) {
   /** @type {(k: string) => string | null} */

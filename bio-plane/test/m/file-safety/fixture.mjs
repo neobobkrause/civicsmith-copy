@@ -49,7 +49,10 @@ import { EICAR_FOUND } from "../../../../file-scanner/src/providers/routes.mjs";
  * @property {never} [createMultipartUpload] this stand-in has no multipart upload
  */
 
-/** A target as this module sends it. @typedef {{capture_sha: string, parts?: unknown, area?: string}} SentTarget */
+/** A part of a whole as this module sends it: provenance's `sha256` and `bytes`, as it gave them (a member it gave as undefined is
+ *  absent once sent). @typedef {{sha256?: unknown, bytes?: unknown}} SentPart */
+/** A target as this module sends it: `parts` null for a capture held whole, else its parts in order.
+ *  @typedef {{capture_sha: string, parts: SentPart[] | null, area?: string}} SentTarget */
 /**
  * The JSON body this module sends `file-scanner` (its `ScannerRequest`, with the counts record it forwards), as the
  * scripted scanner reads it.
@@ -86,7 +89,7 @@ import { EICAR_FOUND } from "../../../../file-scanner/src/providers/routes.mjs";
  * @property {(params: URLSearchParams) => Response | Promise<Response>} [mirror]
  * @property {boolean} [runTrace]
  * @property {unknown} [bounds]
- * @property {string | (() => string)} [rendererVersion]
+ * @property {string | (() => string | undefined)} [rendererVersion] a function may give undefined: /version then states no `renderer_version`
  * @property {ScriptSignatures | null} [signatures]
  * @property {unknown[]} [lists] the `reputation_lists` /version answers
  * @property {(sha: string, route: string | undefined) => Uint8Array | ScriptRendered | ScriptRenderRefusal} [render]
@@ -211,6 +214,7 @@ const need = (v, what) => {
 };
 /** Whether a value is a target as this module sends one. @param {unknown} v @returns {v is SentTarget} */
 const isTarget = (v) => typeof v === "object" && v !== null && "capture_sha" in v && typeof v.capture_sha === "string"
+  && "parts" in v && (v.parts === null || (isList(v.parts) && v.parts.every(isFields)))
   && (!("area" in v) || typeof v.area === "string");
 /** Whether a value is a tool spec as this module sends one (file-scanner R21). @param {unknown} v @returns {v is ToolSpec} */
 const isToolSpec = (v) => typeof v === "object" && v !== null && "provider_id" in v && typeof v.provider_id === "string"
