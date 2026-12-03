@@ -35,6 +35,92 @@ import { CONTENT_EXTENT_CHECKS } from "./checks.mjs";
 import { canonicalJson } from "../record-grammar/json.mjs";
 import { sha256HexSync } from "../record-grammar/sha256.mjs";
 import { word, localize } from "../setup-words/index.mjs";
+/** @import { ContentExtentKinds, Chain, StepName, CellBox } from "../textchain.mjs" */
+/** @import { Members, LegExtent, ExtentRelation, ExtentContextGiven, Undetermined, UndeterminedLevel } from "./extent-core.mjs" */
+/** @import { ContentExtentCode, RefusalRow } from "./checks.mjs" */
+/** @import { Searched } from "./notice.mjs" */
+
+/* ======================================================================= *
+ * THE KINDS THIS FACE STATES (R1–R10, R33, R42).
+ * ======================================================================= */
+
+/** Four numbers `[x0, y0, x1, y1]`, in PDF default user space unless the extent states another (R9, R10). @typedef {number[]} Rect */
+/** A rect's four numbers, as a tuple. @typedef {[number, number, number, number]} Rect4 */
+/** R1: the whole document. @typedef {{kind: "document", ref?: string}} DocumentExtent */
+/** R1, R9, R10: a page of a PDF (0-based) and optionally a rect on it; `run` a chunk's number (R46). @typedef {{kind: "pdf-page", page: number, rect?: Rect | null, space?: string, run?: number, ref?: string}} PdfPageExtent */
+/** R1: one cell of a named sheet, in A1 notation. @typedef {{kind: "sheet-cell", sheet: string, cell: string, ref?: string}} SheetCellExtent */
+/** R1: a slide (1-based) and optionally a shape on it (0-based). @typedef {{kind: "slide-shape", slide: number, shape?: number | null, run?: number, ref?: string}} SlideShapeExtent */
+/** R1: a paragraph (0-based) and optionally a run of it. @typedef {{kind: "doc-para", para: number, run?: number | null, ref?: string}} DocParaExtent */
+/** R1: a range of a named sheet, in A1:A1 notation. @typedef {{kind: "sheet-range", sheet: string, range: string, run?: number, ref?: string}} SheetRangeExtent */
+/** R1: a table (0-based) and optionally one cell of it. @typedef {{kind: "doc-table", table: number, cell?: string | null, ref?: string}} DocTableExtent */
+/** R1, R4: an image, by its part's content hash in a container or by page (and rect) in a PDF; cited as its bytes unless it says `text`. @typedef {{kind: "image", cited_as?: string, part?: string | null, page?: number | null, rect?: Rect | null, space?: string, ref?: string}} ImageExtent */
+/** R1 (K4910): a non-body part of a document, the package part and the element reference the reader names. @typedef {{kind: "doc-part", part?: string | null, ref?: string | null}} DocPartExtent */
+/** R33: an item of the document's envelope, by its kind, the part its bytes sit in, its anchor and its ordinal. @typedef {{kind: "envelope", cited_as?: string, item: EnvelopeItem, part: string, at?: DocParaExtent | SlideShapeExtent | null, name?: string | null, n: number, ref?: string}} EnvelopeExtent */
+/**
+ * R1: an extent, `{kind, …}`, of one of the ten kinds, as `checkContentExtent` admits it, and as a row stores its canonical
+ * form (R2, R45: a field the canonical form holds as null where the extent named none).
+ * @typedef {DocumentExtent | PdfPageExtent | SheetCellExtent | SlideShapeExtent | DocParaExtent | SheetRangeExtent
+ *   | DocTableExtent | ImageExtent | DocPartExtent | EnvelopeExtent} Extent
+ */
+/** R1: a kind this face adds to text-chain's eight, landed. @typedef {{landed: true, human: string}} AddedKind */
+/** R1: the kinds an extent may be, by name: text-chain's eight with `doc-part` and `envelope`. @typedef {ContentExtentKinds & {"doc-part": AddedKind, envelope: AddedKind}} ExtentKinds */
+/** R33: the item kinds an envelope extent names. @typedef {"tracked-change" | "comment" | "core-property" | "speaker-note"} EnvelopeItem */
+/** R33: the member's word for each envelope item kind. @typedef {{"tracked-change": string, comment: string, "core-property": string, "speaker-note": string}} EnvelopeItemKinds */
+/** R33: the element kinds an envelope item may be anchored at. @typedef {"doc-para" | "slide-shape"} EnvelopeAnchorKind */
+/** R10 (D-670): C-45.13, this face's own row. @typedef {{CONTENT_EXTENT_NOT_USER_SPACE: RefusalRow}} ExtentOwnChecks */
+/** The codes this face refuses with: C-45's and C-45.13. @typedef {ContentExtentCode | "CONTENT_EXTENT_NOT_USER_SPACE"} GrammarCode */
+/** R7, R10, R48: a refusal of the extent grammar, in C-45's shape (`ExtentRefusal`) or C-45.13's. @typedef {{ok: false, code: GrammarCode, check: string, translation: string, detail: string}} GrammarRefusal */
+/** R5: the extent a citation means: the core's reading of its flattened fields with D-670's `space`. @typedef {LegExtent & {space?: {}}} CitedLegExtent */
+/** R5: the extent a citation means: a copy of a structured `extent` it carries, as given, or its flattened fields read (`CitedLegExtent`). @typedef {CitedLegExtent | object} CitationExtent */
+/** R9 (D-374): one page box as the reading holds it: the MediaBox, its width and height, and the page's /Rotate. @typedef {{media_box: Rect4, w: number, h: number, rotate: number | null}} PageBox */
+/** R9 (D-374): the reading's page boxes, read whole (`pageBoxesOf`): the boxes, and each page's box by index (null where the file states none readable). @typedef {{boxes: PageBox[], of_page: (number | null)[]}} PageBoxes */
+/** R12, R14: the target a unit presents to `text-chain`: its page and its rect, or none. @typedef {{page: number, rect: Rect | null}} UnitTarget */
+/** R42: one sheet as the reading holds it: its name and its grid (null where not held). @typedef {{name: string, rows?: number | null, cols?: number | null}} ContainerSheet */
+/** R42: one slide as the reading holds it: its shape count (null where not held). @typedef {{shapes?: number | null}} ContainerSlide */
+/** R42: one table as the reading holds it: its grid. @typedef {{rows?: number | null, cols?: number | null}} ContainerTable */
+/** R42: one image as the reading holds it: an office container's embedded part `{part, mime}`, or a PDF page's painted image `{page, rect}`. @typedef {{part?: string, mime?: string, page?: number, rect?: Rect}} ContainerImage */
+/**
+ * R42: the container's own extent as the record holds it (`./index.mjs`' `contentContextFor`), each level null where not
+ * held; `tables` and `images` an empty list for a measured zero.
+ * @typedef {object} ContainerExtent
+ * @property {ContainerSheet[] | null} sheets
+ * @property {number | null} paragraphs
+ * @property {ContainerSlide[] | null} slides
+ * @property {ContainerTable[] | null} tables
+ * @property {ContainerImage[] | null} images
+ * @property {string | null} container_name
+ * @property {string | null} page_images_why the sentence stated beside an image by page admitted without the painted-image list
+ * @property {boolean} held
+ * @property {string | null} empty_level every level the container itemises and the reading does not hold
+ * @property {string} why
+ * @property {string | null} format the capture's format, as the profile or the reading names it
+ * @property {boolean | null} office whether the format walks parts; null where not held or not registered
+ * @property {string} kind_why
+ */
+/**
+ * R42: a capture's context, `contentContextFor`'s answer: the reading's chain, its page set's size, its page boxes as
+ * stored, the container's own extent, and how far a reading not held whole was searched (R60).
+ * @typedef {object} CaptureContext
+ * @property {Chain | null} chain
+ * @property {number | null} pageCount
+ * @property {PageBoxes | null} pageBoxes
+ * @property {ContainerExtent} container
+ * @property {Searched} [searched]
+ */
+
+/** The members of `v` when it is a truthy object, a list included (`v && typeof v === "object"`), else null.
+ *  @param {unknown} v @returns {Members | null} */
+const membersOf = (v) => (v && typeof v === "object" ? /** @type {Members} an object read member by member, each member as given (R1, R7: judged here) */ (v) : null);
+/** Whether `v` is a list. Stated `boolean`, so it narrows nothing: `listOf` gives the list its kind. @param {unknown} v @returns {boolean} */
+const isList = (v) => Array.isArray(v);
+/** A list's entries, or null for anything that is not a list (`Array.isArray`). @param {unknown} v @returns {readonly unknown[] | null} */
+const listOf = (v) => (isList(v) ? /** @type {readonly unknown[]} a list read entry by entry, each entry as given */ (v) : null);
+/** The members of a plain object (truthy, an object, not a list), else null. @param {unknown} v @returns {Members | null} */
+const objOf = (v) => (isList(v) ? null : membersOf(v));
+/** Whether `k` is an own kind of `CONTENT_EXTENT_KINDS` (`hasOwnProperty`, the key converted as `String` converts it). @param {unknown} k @returns {boolean} */
+const isKnownKind = (k) => { const key = String(k); return Object.keys(CONTENT_EXTENT_KINDS).some((name) => name === key); };
+/** Whether `k` is one of `ENVELOPE_ANCHOR_KINDS`. @param {unknown} k @returns {boolean} */
+const isAnchorKind = (k) => ENVELOPE_ANCHOR_KINDS.some((a) => a === k);
 
 export { CONTENT_EXTENT_CHECKS, CONTENT_EXTENT_KIND_NO_PRODUCER, CONTENT_ID_RE, CONTENT_EXTENT_A1_RE,
          CONTENT_EXTENT_DOCUMENT_ONLY, imagePartUndetermined, legExtent, legHasAuthoredExtent, CHAIN_KIND_MIXED };
@@ -47,14 +133,16 @@ export { CONTENT_EXTENT_CHECKS, CONTENT_EXTENT_KIND_NO_PRODUCER, CONTENT_ID_RE, 
  *  change, a comment, a core property or a slide's speaker notes, addressed by the PART of the container its bytes sit
  *  in, the element it is anchored at, and the item's own kind. The human form says ENVELOPE on purpose and is never
  *  the body's: a reviewer's comment and an editor's name are the document's own bytes, and still not what the
- *  document SAYS. `cited_as` keeps them apart on every row. */
+ *  document SAYS. `cited_as` keeps them apart on every row.
+ *  @type {Readonly<ExtentKinds>} */
 export const CONTENT_EXTENT_KINDS = Object.freeze({
   ...ALGEBRA_KINDS,
   "doc-part": { landed: true, human: localize("content.extent.part_human", "a part of the document outside its body text (a footnote, endnote, header, footer, comment, tracked deletion, text box, speaker note, master text or cell note)") },
   envelope: { landed: true, human: localize("content.extent.envelope_item_human", "an item of the document's envelope (a tracked change, comment, core property or speaker notes), not its body") },
 });
 
-/** REC-204 — the item kinds an `envelope` extent names, and the member's word for each: the design's four exactly. */
+/** REC-204 — the item kinds an `envelope` extent names, and the member's word for each: the design's four exactly.
+ *  @type {Readonly<EnvelopeItemKinds>} */
 export const ENVELOPE_ITEM_KINDS = Object.freeze({
   "tracked-change": word("content.tracked_change"),
   comment:          "a comment",
@@ -62,10 +150,12 @@ export const ENVELOPE_ITEM_KINDS = Object.freeze({
   "speaker-note":   word("content.speaker_note"),
 });
 
-/** `cited_as` on an envelope item: neither the body's `text` nor an image's `bytes`, and never presented as either. */
+/** `cited_as` on an envelope item: neither the body's `text` nor an image's `bytes`, and never presented as either.
+ *  @type {"envelope"} */
 export const CONTENT_CITED_AS_ENVELOPE = "envelope";
 
-/** The element kinds an envelope item may be anchored at; a core property is anchored at nothing (`at: null`). */
+/** The element kinds an envelope item may be anchored at; a core property is anchored at nothing (`at: null`).
+ *  @type {readonly EnvelopeAnchorKind[]} */
 export const ENVELOPE_ANCHOR_KINDS = Object.freeze(["doc-para", "slide-shape"]);
 
 /* D-670 — the one coordinate space the grammar addresses is PDF default user space (IC-203), and a rect's space is
@@ -74,7 +164,8 @@ export const ENVELOPE_ANCHOR_KINDS = Object.freeze(["doc-para", "slide-shape"]);
    space but user space is refused BY NAME (C-45.13) and is `unreadable` to `extentRelation`. */
 
 /** C-45.13 (D-670): a rect stated in a space other than user space. The catalogue never carried it; its shape is C-45's
- *  rows', so a surface reads it like any other. */
+ *  rows', so a surface reads it like any other.
+ *  @type {Readonly<ExtentOwnChecks>} */
 export const CONTENT_EXTENT_OWN_CHECKS = Object.freeze({
   CONTENT_EXTENT_NOT_USER_SPACE: {
     check: "C-45.13",
@@ -83,13 +174,22 @@ export const CONTENT_EXTENT_OWN_CHECKS = Object.freeze({
   },
 });
 
-const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-const isRect = (r) => Array.isArray(r) && r.length === 4 && r.every((n) => typeof n === "number" && Number.isFinite(n));
+/** A list of four finite numbers, as a fresh tuple of them; else null. @param {unknown} r @returns {Rect4 | null} */
+const rectOf = (r) => {
+  const l = listOf(r);
+  if (!l || l.length !== 4) return null;
+  const [a, b, c, d] = l;
+  return typeof a === "number" && Number.isFinite(a) && typeof b === "number" && Number.isFinite(b)
+    && typeof c === "number" && Number.isFinite(c) && typeof d === "number" && Number.isFinite(d) ? [a, b, c, d] : null;
+};
+/** @param {Rect4} r @returns {Rect4} */
 const normRect = (r) => [Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.max(r[0], r[2]), Math.max(r[1], r[3])];
 
-/** A refusal in C-45's shape, from this module's own C-45 rows (R48) or its C-45.13. */
+/** A refusal in C-45's shape, from this module's own C-45 rows (R48) or its C-45.13.
+ *  @param {GrammarCode} code @param {string} detail @returns {GrammarRefusal} */
 function refusal(code, detail) {
-  const row = CONTENT_EXTENT_CHECKS[code] || CONTENT_EXTENT_OWN_CHECKS[code];
+  /* C-45.13 is this face's own row; every other code is C-45's */
+  const row = code === "CONTENT_EXTENT_NOT_USER_SPACE" ? CONTENT_EXTENT_OWN_CHECKS[code] : CONTENT_EXTENT_CHECKS[code];
   return { ok: false, code, check: row.check, translation: row.translation, detail };
 }
 
@@ -98,9 +198,12 @@ function refusal(code, detail) {
  * ======================================================================= */
 
 /** R4: `bytes` for an image (cited as itself), `envelope` for an envelope item, `text` otherwise; a stated value is
- *  returned as stated, for the checker to refuse by name when it is not one of the three. */
+ *  returned as stated, for the checker to refuse by name when it is not one of the three.
+ *  @param {unknown} extent
+ *  @returns {{}} `text`, `bytes` or `envelope`, or the stated `cited_as` unchanged: never null or undefined */
 export function contentCitedAs(extent) {
-  const e = isObj(extent) ? extent : {};
+  /** @type {Members} */
+  const e = objOf(extent) || {};
   const v = e.cited_as;
   if ((v === undefined || v === null || v === "") && e.kind === "envelope") return CONTENT_CITED_AS_ENVELOPE;
   return algebraCitedAs(e);
@@ -110,40 +213,52 @@ export function contentCitedAs(extent) {
  *  envelope item, `cited_as` IS in the address (an envelope item and a body passage never share one), `at` is the
  *  anchoring element's own canonical form, `name` the core property's name, `n` the item's ordinal among items of its
  *  kind sharing that part, anchor and name. A rect's `space` is not in the address: only user space is admitted
- *  (R10), so an unstated space and `space: "user"` are one address. */
+ *  (R10), so an unstated space and `space: "user"` are one address.
+ *  @param {unknown} extent
+ *  @returns {string | undefined} the canonical JSON (text-chain's `canonicalJson`, which answers a text for every object) */
 export function canonicalExtent(extent) {
-  const e = isObj(extent) ? extent : {};
+  /** @type {Members} */
+  const e = objOf(extent) || {};
   if (e.kind === "envelope") {
-    const at = isObj(e.at) && ENVELOPE_ANCHOR_KINDS.includes(e.at.kind) ? JSON.parse(algebraCanonical(e.at)) : null;
+    /* the anchor's canonical form is a text (`String` restates that), held parsed */
+    const at = isAnchorKind(objOf(e.at)?.kind) ? JSON.parse(String(algebraCanonical(e.at))) : null;
     return canonicalJson({ kind: "envelope", cited_as: contentCitedAs(e),
       item: typeof e.item === "string" ? e.item.trim() : null,
       part: typeof e.part === "string" && e.part.trim() ? e.part.trim() : null,
       at,
       name: typeof e.name === "string" && e.name.trim() ? e.name.trim() : null,
-      n: Number.isInteger(e.n) ? e.n : null });
+      n: typeof e.n === "number" && Number.isInteger(e.n) ? e.n : null });
   }
   return algebraCanonical(e);   /* a `doc-part` is text-chain's (its R97): {kind, part, ref} */
 }
 
 /** R2: the human form (IC-1's required `ref`), a caller's non-empty `ref` kept. An envelope item's form LEADS with the
- *  word `envelope`, so a surface showing nothing but this sentence still cannot present a comment as the body. */
+ *  word `envelope`, so a surface showing nothing but this sentence still cannot present a comment as the body.
+ *  @param {unknown} extent
+ *  @returns {string} */
 export function describeExtent(extent) {
-  const e = isObj(extent) ? extent : {};
+  /** @type {Members} */
+  const e = objOf(extent) || {};
   /* a `doc-part`'s `ref` is the reader's element reference and part of its address, not a human form a caller authored (R1) */
   if (e.kind === "doc-part") return describePart(e);
   if (typeof e.ref === "string" && e.ref.trim()) return e.ref.trim();
   if (e.kind === "envelope") {
-    const what = ENVELOPE_ITEM_KINDS[typeof e.item === "string" ? e.item.trim() : ""] || "an item";
+    const what = ITEM_WORDS[typeof e.item === "string" ? e.item.trim() : ""] || "an item";
     const name = typeof e.name === "string" && e.name.trim() ? ` '${e.name.trim()}'` : "";
-    const at = isObj(e.at) && ENVELOPE_ANCHOR_KINDS.includes(e.at.kind)
-      ? ` at ${algebraDescribe({ ...e.at, ref: undefined })}` : "";
+    const anchor = objOf(e.at);
+    const at = anchor && isAnchorKind(anchor.kind)
+      ? ` at ${algebraDescribe({ ...anchor, ref: undefined })}` : "";
     return `envelope: ${what}${name}${at}`;
   }
   return algebraDescribe(e);
 }
 
 /** R3: THE CONTENT ADDRESS, `hash(capture_sha, canonical extent, chain)`: SHA-256 over `{v: 1, capture_sha, canonical
- *  extent, canonical chain or null}`. A null chain hashes as `null`, never as an empty array. */
+ *  extent, canonical chain or null}`. A null chain hashes as `null`, never as an empty array.
+ *  @param {unknown} captureSha
+ *  @param {unknown} extent
+ *  @param {unknown} chain
+ *  @returns {string} 64 lowercase hex */
 export function contentIdFor(captureSha, extent, chain) {
   return sha256HexSync(canonicalJson({
     v: 1,
@@ -160,10 +275,15 @@ export function contentIdFor(captureSha, extent, chain) {
 /** R5: the extent a citation `{target, extent?, extent_kind…?, content_id?}` means. A structured `extent` object is
  *  taken as given; the flattened leg fields (`extent_kind`, `extent_page`, …) are read by the core's one reader
  *  (`legExtent`), plus D-670's `extent_space`, which that reader does not carry. A citation naming no part is `document` (there is
- *  no `unstated` extent, Bob's 5.3). */
+ *  no `unstated` extent, Bob's 5.3).
+ *  @param {unknown} citation
+ *  @returns {CitationExtent} */
 export function citationExtent(citation) {
-  const c = isObj(citation) ? citation : {};
-  if (isObj(c.extent)) return { ...c.extent };
+  /** @type {Members} */
+  const c = objOf(citation) || {};
+  const given = objOf(c.extent);
+  if (given) return { ...given };
+  /** @type {CitedLegExtent} */
   const out = legExtent(c);
   if ((out.kind === "pdf-page" || out.kind === "image")
       && c.extent_space !== undefined && c.extent_space !== null && c.extent_space !== "")
@@ -171,9 +291,10 @@ export function citationExtent(citation) {
   return out;
 }
 
-/** R5: the 64-hex content id a citation names, else null. */
+/** R5: the 64-hex content id a citation names, else null.
+ *  @param {unknown} citation @returns {string | null} */
 export function citationContentId(citation) {
-  const v = isObj(citation) ? citation.content_id : undefined;
+  const v = objOf(citation)?.content_id;
   if (typeof v !== "string") return null;
   const t = v.trim();
   return CONTENT_ID_RE.test(t) ? t : null;
@@ -181,18 +302,21 @@ export function citationContentId(citation) {
 
 /** The content id a leg NAMES, or null where it names none: trimmed, and otherwise as written (the leg grammar's C-2.8,
  *  the catalogue's until T19 and `inquiry-grammar`'s since, refuses a malformed one; C-45.5 answers one this record
- *  does not hold). Moved from the catalogue (REC-84). */
+ *  does not hold). Moved from the catalogue (REC-84).
+ *  @param {unknown} leg @returns {string | null} */
 export function legContentId(leg) {
-  const v = isObj(leg) ? leg.content_id : undefined;
+  const v = objOf(leg)?.content_id;
   if (typeof v !== "string") return null;
   const t = v.trim();
   return t === "" ? null : t;
 }
 
-/** Did the citation author an extent at all (the leg grammar's question), including a structured `extent`. */
+/** Did the citation author an extent at all (the leg grammar's question), including a structured `extent`.
+ *  @param {unknown} citation @returns {boolean} */
 export function citationHasAuthoredExtent(citation) {
-  const c = isObj(citation) ? citation : {};
-  return isObj(c.extent) || legHasAuthoredExtent(c)
+  /** @type {Members} */
+  const c = objOf(citation) || {};
+  return !!objOf(c.extent) || legHasAuthoredExtent(c)
     || (c.extent_space !== undefined && c.extent_space !== null && c.extent_space !== "");
 }
 
@@ -215,13 +339,18 @@ export function citationHasAuthoredExtent(citation) {
  * sheet or table is `disjoint`; a missing sheet or table, or a cell or range present and unreadable, is `unreadable`,
  * never read as the whole.
  * ======================================================================= */
+/**
+ * @param {unknown} outer
+ * @param {unknown} inner
+ * @returns {ExtentRelation}
+ */
 export function extentRelation(outer, inner) {
-  const a = isObj(outer) ? outer : null;
-  const b = isObj(inner) ? inner : null;
+  const a = objOf(outer);
+  const b = objOf(inner);
   if (!a || !b) return "unreadable";
   if (rectSpace(a) !== RECT_USER_SPACE || rectSpace(b) !== RECT_USER_SPACE) return "unreadable";
   if (a.kind === "envelope" || b.kind === "envelope" || a.kind === "doc-part" || b.kind === "doc-part") {
-    const known = (k) => Object.prototype.hasOwnProperty.call(CONTENT_EXTENT_KINDS, k);
+    const known = isKnownKind;
     if (!known(a.kind) || !known(b.kind)) return "unreadable";
     if (canonicalExtent(a) === canonicalExtent(b)) return "same";
     if (a.kind === "document") return "narrower";
@@ -233,11 +362,16 @@ export function extentRelation(outer, inner) {
   return coreRelation(a, b);
 }
 
+/** @type {readonly unknown[]} the two sheet kinds, asked of any kind */
 const SHEET_KINDS = Object.freeze(["sheet-cell", "sheet-range"]);
+/** @param {unknown} v @returns {boolean} */
 const present = (v) => v !== undefined && v !== null && v !== "";
 
+/** The cells a grid extent names: a sheet's or a table's, and the box of them. @typedef {{readonly grid: string | number, readonly at: CellBox | null}} GridCells */
+
 /** The cells a grid extent names: `{grid, at}`, `at` the ordered corners (`rangeCorners`' shape) or null for the whole
- *  grid; null when the grid is not named or a cell or range is present and unreadable. */
+ *  grid; null when the grid is not named or a cell or range is present and unreadable.
+ *  @param {string | number | null} grid @param {unknown} cell @param {unknown} range @returns {GridCells | null} */
 function gridCells(grid, cell, range) {
   if (grid === null) return null;
   if (present(range)) {
@@ -251,16 +385,19 @@ function gridCells(grid, cell, range) {
   return { grid, at: null };
 }
 
+/** @param {Members} e @returns {GridCells | null} */
 function sheetCells(e) {
   const sheet = typeof e.sheet === "string" && e.sheet.trim() ? e.sheet.trim() : null;
   if (e.kind === "sheet-range" && !present(e.range)) return null;
   return gridCells(sheet, e.kind === "sheet-cell" ? e.cell : null, e.kind === "sheet-range" ? e.range : null);
 }
 
+/** @param {Members} e @returns {GridCells | null} */
 function tableCells(e) {
-  return gridCells(Number.isInteger(e.table) && e.table >= 0 ? e.table : null, e.cell, null);
+  return gridCells(typeof e.table === "number" && Number.isInteger(e.table) && e.table >= 0 ? e.table : null, e.cell, null);
 }
 
+/** @param {GridCells | null} x @param {GridCells | null} y @returns {ExtentRelation} */
 function cellsRelation(x, y) {
   if (!x || !y) return "unreadable";
   if (x.grid !== y.grid) return "disjoint";
@@ -268,6 +405,7 @@ function cellsRelation(x, y) {
   if (!o && !i) return "same";
   if (!o) return "narrower";
   if (!i) return "wider";
+  /** @param {CellBox} p @param {CellBox} q @returns {boolean} */
   const inside = (p, q) => q.r0 >= p.r0 && q.c0 >= p.c0 && q.r1 <= p.r1 && q.c1 <= p.c1;
   const nIn = inside(o, i), oIn = inside(i, o);
   if (nIn && oIn) return "same";
@@ -287,41 +425,57 @@ function cellsRelation(x, y) {
  * step the crop matches within, so a rect the record reported flush with the edge is never refused for rounding; a
  * rect that merely overlaps the page is refused too (clipping it would record a region nobody chose).
  * ======================================================================= */
+/**
+ * @param {unknown} v the page boxes as the reading stores them
+ * @returns {PageBoxes | null}
+ */
 export function pageBoxesOf(v) {
-  if (!isObj(v) || !Array.isArray(v.boxes) || !Array.isArray(v.of_page)) return null;
-  const fin = (n) => typeof n === "number" && Number.isFinite(n);
+  const held = objOf(v);
+  const listed = held ? listOf(held.boxes) : null, pages = held ? listOf(held.of_page) : null;
+  if (!listed || !pages) return null;
+  /** @type {PageBox[]} */
   const boxes = [];
-  for (const b of v.boxes) {
-    const m = b && Array.isArray(b.media_box) && b.media_box.length === 4 && b.media_box.every(fin) ? b.media_box : null;
-    if (!m || !(m[2] > m[0] && m[3] > m[1])) return null;
-    boxes.push({ media_box: m.slice(), w: m[2] - m[0], h: m[3] - m[1],
-                 rotate: [0, 90, 180, 270].includes(b.rotate) ? b.rotate : null });
+  for (const given of listed) {
+    const b = membersOf(given);
+    /* four finite numbers, copied (`rectOf` answers a fresh list of them) */
+    const m = b ? rectOf(b.media_box) : null;
+    if (!b || !m || !(m[2] > m[0] && m[3] > m[1])) return null;
+    boxes.push({ media_box: m, w: m[2] - m[0], h: m[3] - m[1],
+                 rotate: typeof b.rotate === "number" && [0, 90, 180, 270].includes(b.rotate) ? b.rotate : null });
   }
+  /** @type {(number | null)[]} */
   const of_page = [];
-  for (const i of v.of_page) {
+  for (const i of pages) {
     if (i === null) { of_page.push(null); continue; }
-    if (!(Number.isInteger(i) && i >= 0 && i < boxes.length)) return null;
+    if (!(typeof i === "number" && Number.isInteger(i) && i >= 0 && i < boxes.length)) return null;
     of_page.push(i);
   }
   return { boxes, of_page };
 }
 
+/** @param {Members} e @param {unknown} pageBoxes @returns {string | null} */
 function rectOffPage(e, pageBoxes) {
-  if (!isRect(e.rect)) return null;
+  const rect = rectOf(e.rect);
+  if (!rect) return null;
   const held = pageBoxesOf(pageBoxes);
-  const i = held && Number.isInteger(e.page) && e.page < held.of_page.length ? held.of_page[e.page] : null;
-  if (i === null || i === undefined) return null;
-  const b = held.boxes[i], m = b.media_box, TOL = 0.001 + 1e-9;
-  const r = normRect(e.rect);
+  const i = held && typeof e.page === "number" && Number.isInteger(e.page) && e.page < held.of_page.length ? held.of_page[e.page] : null;
+  if (!held || i === null || i === undefined) return null;
+  const b = held.boxes[i];
+  if (!b) return null;   /* `pageBoxesOf` holds a box at every index a page names */
+  const m = b.media_box, TOL = 0.001 + 1e-9;
+  const r = normRect(rect);
   if (r[0] >= m[0] - TOL && r[1] >= m[1] - TOL && r[2] <= m[2] + TOL && r[3] <= m[3] + TOL) return null;
   return word("content.text.page_capture_pt", { page: String(e.page), width: String(b.w), height: String(b.h), media_box: String(m.join(", ")), rect: String(r.join(", ")), rotated_clause: String(b.rotate ? localize("content.extent.page_rotated_clause", ". The page is shown rotated {rotate} degrees; a rect is measured on the unrotated page, from its MediaBox corners, not from the turned view", { rotate: String(b.rotate) }) : "") });
 }
 
 /** R8 / R9: a `pdf-page` rect admitted without its page's box, stated as `{level: "page_box", why}` naming which
- *  absence; null when the rect was checked against a box, when there is no rect, or for a document-only pass. */
+ *  absence; null when the rect was checked against a box, when there is no rect, or for a document-only pass.
+ *  @param {unknown} extent
+ *  @param {ExtentContextGiven | null} [ctx]
+ *  @returns {Undetermined | null} */
 export function pdfPageBoxUndetermined(extent, ctx = {}) {
-  const e = isObj(extent) ? extent : null;
-  if (!e || e.kind !== "pdf-page" || !Number.isInteger(e.page) || !isRect(e.rect)) return null;
+  const e = objOf(extent);
+  if (!e || e.kind !== "pdf-page" || typeof e.page !== "number" || !Number.isInteger(e.page) || !rectOf(e.rect)) return null;
   if (!ctx || ctx.known === false) return null;
   const held = pageBoxesOf(ctx.pageBoxes);
   if (!held)
@@ -338,7 +492,10 @@ export function pdfPageBoxUndetermined(extent, ctx = {}) {
  *  or image list not held), an image `{page}` (painted-image list not held), then every other container bound
  *  (`containerBoundUndetermined`: the page set, the sheets and their grid, the paragraph count, the slides and their
  *  shapes, the tables, an envelope item), then a `pdf-page` rect (page box not held). One answer, the first unheld
- *  bound in that order. Moved from the catalogue with its page-image arm. */
+ *  bound in that order. Moved from the catalogue with its page-image arm.
+ *  @param {unknown} extent
+ *  @param {ExtentContextGiven | null} [ctx]
+ *  @returns {Undetermined | null} */
 export function mintUndetermined(extent, ctx = {}) {
   return imagePartUndetermined(extent, ctx) || imagePageUndetermined(extent, ctx) || containerBoundUndetermined(extent, ctx)
     || pdfPageBoxUndetermined(extent, ctx);
@@ -351,20 +508,26 @@ export function mintUndetermined(extent, ctx = {}) {
  *  shape on a slide whose shape count is not held (`shape_count`); a table with no table list (`table_list`) or a
  *  table cell whose grid is not held (`table_grid`); an envelope item, whose anchor is asked first and whose own
  *  existence the record holds no list to bound (`envelope_items`). Null for a document, for a bound held, and for the
- *  leg grammar's document-only pass. The image forms and a rect's page box are the arms above and below. */
+ *  leg grammar's document-only pass. The image forms and a rect's page box are the arms above and below.
+ *  @param {unknown} extent
+ *  @param {ExtentContextGiven | null} [ctx]
+ *  @returns {Undetermined | null} */
 export function containerBoundUndetermined(extent, ctx = {}) {
-  const e = isObj(extent) ? extent : null;
+  const e = objOf(extent);
   if (!e || !ctx || ctx.known === false) return null;
-  const c = isObj(ctx.container) ? ctx.container : {};
+  /** @type {Members} */
+  const c = objOf(ctx.container) || {};
+  /** @param {UndeterminedLevel} level @param {string} why @returns {Undetermined} */
   const u = (level, why) => ({ level, why: word("content.why.lies_inside_document", { why: String(why), ref: String(describeExtent({ ...e, ref: undefined })) }) });
-  const pages = Number.isInteger(ctx.pageCount) && ctx.pageCount > 0;
+  const pages = typeof ctx.pageCount === "number" && Number.isInteger(ctx.pageCount) && ctx.pageCount > 0;
   switch (e.kind) {
     case "pdf-page":
       return pages ? null : u("page_set", localize("content.extent.no_page_set", "this record holds no page set for this capture"));
     case "image":
       return Number.isInteger(e.page) && !pages ? u("page_set", localize("content.extent.no_page_set_2", "this record holds no page set for this capture")) : null;
     case "sheet-cell": case "sheet-range": {
-      const sheets = Array.isArray(c.sheets) && c.sheets.length ? c.sheets : null;
+      const list = listOf(c.sheets);
+      const sheets = list && list.length ? list.map(membersOf) : null;
       if (!sheets) return u("sheet_list", localize("content.extent.no_sheet_list", "this record holds no sheet list for this capture's workbook"));
       const want = typeof e.sheet === "string" ? e.sheet.trim() : "";
       const sheet = sheets.find((x) => x && x.name === want);
@@ -373,19 +536,21 @@ export function containerBoundUndetermined(extent, ctx = {}) {
       return null;
     }
     case "doc-para":
-      return Number.isInteger(c.paragraphs) && c.paragraphs > 0 ? null
+      return typeof c.paragraphs === "number" && Number.isInteger(c.paragraphs) && c.paragraphs > 0 ? null
         : u("paragraph_count", localize("content.extent.no_paragraph_count", "this record holds no paragraph count for this capture"));
     case "slide-shape": {
-      const slides = Array.isArray(c.slides) && c.slides.length ? c.slides : null;
+      const list = listOf(c.slides);
+      const slides = list && list.length ? list : null;
       if (!slides) return u("slide_list", localize("content.extent.no_slide_list", "this record holds no slide list for this capture's deck"));
-      const slide = Number.isInteger(e.slide) ? slides[e.slide - 1] : null;
+      const slide = typeof e.slide === "number" && Number.isInteger(e.slide) ? membersOf(slides[e.slide - 1]) : null;
       if (Number.isInteger(e.shape) && !(slide && Number.isInteger(slide.shapes)))
         return u("shape_count", localize("content.extent.this_record_holds_no_shape", "this record holds no shape count for slide {slide}", { slide: String(e.slide) }));
       return null;
     }
     case "doc-table": {
-      if (!Array.isArray(c.tables)) return u("table_list", localize("content.extent.no_table_list", "this record holds no table list for this capture"));
-      const t = c.tables[e.table];
+      const tables = listOf(c.tables);
+      if (!tables) return u("table_list", localize("content.extent.no_table_list", "this record holds no table list for this capture"));
+      const t = membersOf(entryAt(tables, e.table));
       if (typeof e.cell === "string" && e.cell.trim() && !(t && Number.isInteger(t.rows) && Number.isInteger(t.cols)))
         return u("table_grid", localize("content.extent.this_record_holds_no_row_2", "this record holds no row and column grid for table {table}", { table: String(e.table) }));
       return null;
@@ -394,7 +559,7 @@ export function containerBoundUndetermined(extent, ctx = {}) {
       return { level: "part_list",
         why: localize("content.extent.part_list_not_held", "this record persists no list of a capture's parts to bound one against (they arrive as text units), so whether this part exists rests on the index that found it: UNDETERMINED, admitted and stated") };
     case "envelope": {
-      const at = isObj(e.at) && ENVELOPE_ANCHOR_KINDS.includes(e.at.kind) ? containerBoundUndetermined(e.at, ctx) : null;
+      const at = isAnchorKind(objOf(e.at)?.kind) ? containerBoundUndetermined(e.at, ctx) : null;
       return at || { level: "envelope_items",
         why: localize("content.extent.envelope_items_no_list", "this record persists no list of a capture's envelope items to bound one against (they arrive as text units), so whether this item exists rests on the index that found it: UNDETERMINED, admitted and stated") };
     }
@@ -404,11 +569,14 @@ export function containerBoundUndetermined(extent, ctx = {}) {
 }
 
 /** CPDF-22 — D-420's page form: an image `{page}` admitted because the record holds no list of the images this
- *  capture's pages paint, stated with the context's own sentence (`page_images_why`). */
+ *  capture's pages paint, stated with the context's own sentence (`page_images_why`).
+ *  @param {unknown} extent
+ *  @param {ExtentContextGiven | null} [ctx]
+ *  @returns {Undetermined | null} */
 export function imagePageUndetermined(extent, ctx = {}) {
-  const e = isObj(extent) ? extent : null;
+  const e = objOf(extent);
   if (!e || e.kind !== "image" || !Number.isInteger(e.page)) return null;
-  const c = ctx && isObj(ctx.container) ? ctx.container : null;
+  const c = ctx ? objOf(ctx.container) : null;
   if (!c || typeof c.page_images_why !== "string" || !c.page_images_why) return null;
   return { level: "page_images", why: c.page_images_why };
 }
@@ -421,10 +589,13 @@ export function imagePageUndetermined(extent, ctx = {}) {
  *  context `{chain, pageCount, container, pageBoxes?}` (`contentContextFor`), or `CONTENT_EXTENT_DOCUMENT_ONLY`, whose
  *  record arms are skipped. Order: the core's kind arms (`dom`, an unknown kind); then this module's space arm
  *  (C-45.13) before any number is read; then the envelope item's shape and its anchor; then every core arm; then
- *  the MediaBox bound (C-45.1). A bound the context does not hold is never a refusal (R8). */
+ *  the MediaBox bound (C-45.1). A bound the context does not hold is never a refusal (R8).
+ *  @param {unknown} extent
+ *  @param {ExtentContextGiven} [ctx]
+ *  @returns {GrammarRefusal | null} */
 export function checkContentExtent(extent, ctx = {}) {
-  const e = isObj(extent) ? extent : null;
-  if (!e || e.kind === CONTENT_EXTENT_KIND_NO_PRODUCER || !Object.prototype.hasOwnProperty.call(CONTENT_EXTENT_KINDS, e.kind))
+  const e = objOf(extent);
+  if (!e || e.kind === CONTENT_EXTENT_KIND_NO_PRODUCER || !isKnownKind(e.kind))
     return coreCheck(extent, ctx);
   /* DEC-49 REGION is-content-extent-space */
   if ((e.kind === "pdf-page" || e.kind === "image") && rectSpace(e) !== RECT_USER_SPACE)
@@ -453,6 +624,7 @@ export function checkContentExtent(extent, ctx = {}) {
    function, so a paragraph past the document's count is refused here exactly as a doc-para citation of it would be.
    The chain arm is the body's: an envelope item is text the capture's reading read, so a capture nobody read holds
    none to address (C-45.2). */
+/** @param {Members} e @param {ExtentContextGiven} ctx @returns {GrammarRefusal | null} */
 function checkEnvelope(e, ctx) {
   const item = typeof e.item === "string" ? e.item.trim() : "";
   if (!Object.prototype.hasOwnProperty.call(ENVELOPE_ITEM_KINDS, item))
@@ -461,20 +633,21 @@ function checkEnvelope(e, ctx) {
   if (typeof e.part !== "string" || !e.part.trim())
     return refusal("CONTENT_EXTENT_UNREADABLE",
       localize("content.extent.an_envelope_extent_names_the", "an envelope extent names the part of the container the item's bytes sit in (word/comments.xml, docProps/core.xml). This one names '{String}'", { String: String(String(e.part).slice(0, 40)) }));
-  if (!Number.isInteger(e.n) || e.n < 0)
+  if (typeof e.n !== "number" || !Number.isInteger(e.n) || e.n < 0)
     return refusal("CONTENT_EXTENT_UNREADABLE",
       localize("content.extent.an_envelope_extent_names_which_2", "an envelope extent names which item, as a 0-based ordinal among items of its kind at the same part and anchor. This one names '{String}'", { String: String(String(e.n).slice(0, 40)) }));
   if (item === "core-property" && !(typeof e.name === "string" && e.name.trim()))
     return refusal("CONTENT_EXTENT_UNREADABLE",
       localize("content.extent.core_property_names_which", "a core-property envelope item names which property (creator, lastModifiedBy, title), and this one names none"));
   if (e.at !== undefined && e.at !== null) {
-    if (!(isObj(e.at) && ENVELOPE_ANCHOR_KINDS.includes(e.at.kind)))
+    const at = objOf(e.at);
+    if (!(at && isAnchorKind(at.kind)))
       return refusal("CONTENT_EXTENT_UNREADABLE",
-        localize("content.extent.an_envelope_item_is_anchored", "an envelope item is anchored at a paragraph or a slide ({ENVELOPE_ANCHOR_KINDS}) or at nothing. This one is anchored at '{String}'", { ENVELOPE_ANCHOR_KINDS: String(ENVELOPE_ANCHOR_KINDS.join(", ")), String: String(String(isObj(e.at) ? e.at.kind : e.at).slice(0, 40)) }));
+        localize("content.extent.an_envelope_item_is_anchored", "an envelope item is anchored at a paragraph or a slide ({ENVELOPE_ANCHOR_KINDS}) or at nothing. This one is anchored at '{String}'", { ENVELOPE_ANCHOR_KINDS: String(ENVELOPE_ANCHOR_KINDS.join(", ")), String: String(String(at ? at.kind : e.at).slice(0, 40)) }));
     const anchor = coreCheck(e.at, ctx);
     if (anchor) return anchor;
   }
-  if (ctx && ctx.known !== false && !(Array.isArray(ctx.chain) && ctx.chain.length))
+  if (ctx && ctx.known !== false && !listOf(ctx.chain)?.length)
     return refusal("CONTENT_EXTENT_NO_CHAIN",
       localize("content.extent.this_record_holds_no_extraction", "this record holds no extraction chain for the capture this citation names, so there is no transcription over {describeExtent} for the citation to point at", { describeExtent: String(describeExtent(e)) }));
   return null;
@@ -486,9 +659,14 @@ function checkEnvelope(e, ctx) {
 
 /** The target a content unit presents to `text-chain`: its page (and rect) when it has one (a `pdf-page`, or an
  *  `image` on a PDF page), else null (the whole chain). ONE answer, read for the derivation cap and the chain kind, so
- *  a unit's cap and its kind are asked of the same page. */
+ *  a unit's cap and its kind are asked of the same page.
+ *  @param {Extent | null | undefined} extent an admitted extent, or a row's stored canonical form (R2, R45)
+ *  @returns {UnitTarget | null} */
 export function unitTargetOf(extent) {
-  return isObj(extent) && (extent.kind === "pdf-page" || (extent.kind === "image" && Number.isInteger(extent.page)))
+  /* one answer for both arms, written per arm so each reads its own page */
+  if (!extent || !objOf(extent)) return null;
+  if (extent.kind === "pdf-page") return { page: extent.page, rect: extent.rect ?? null };
+  return extent.kind === "image" && typeof extent.page === "number" && Number.isInteger(extent.page)
     ? { page: extent.page, rect: extent.rect ?? null } : null;
 }
 
@@ -496,26 +674,53 @@ export function unitTargetOf(extent) {
  *  last derivation step covering it, `mixed` where covering parts disagree). A unit with no page covers every page
  *  the chain names: their one kind, or `mixed` when they differ; a chain whose derivation steps are all unscoped
  *  answers its last derivation step. Null for no chain, a malformed chain, or a page no step covers; `mixed` is read
- *  as CONTAINING machine-read text by every reader that labels it (DEC-4). */
+ *  as CONTAINING machine-read text by every reader that labels it (DEC-4).
+ *  @param {unknown} chain
+ *  @param {{readonly page?: unknown} | null} [target] `unitTargetOf`'s answer
+ *  @returns {StepName | "mixed" | null} */
 export function unitChainKind(chain, target) {
-  if (chain == null || checkChain(chain)) return null;
+  /* a chain `checkChain` admits is a list of steps (the `isList` arm restates that) */
+  const steps = chain == null || checkChain(chain) ? null : listOf(chain);
+  if (!steps) return null;
   if (target && Number.isInteger(target.page)) return chainKindFor(chain, target.page);
-  const derivations = chain.filter((s) => STEP_KINDS[s.step] && STEP_KINDS[s.step].role === "derivation");
+  /* each step names a kind `STEP_KINDS` holds (`checkChain`): its role read from its own entry */
+  const derivations = steps.flatMap((s) => { const m = membersOf(s); return m && isDerivationStep(m.step) ? [m] : []; });
   if (!derivations.length) return null;
-  const pages = new Set();
+  const pages = new Set(/** @type {number[]} */ ([]));
   let unscoped = false;
   for (const s of derivations) {
     const ext = s.extent;
     if (ext === undefined || ext === null) { unscoped = true; continue; }
-    if (!isObj(ext) || ext.kind !== "pages" || !Array.isArray(ext.pages) || !ext.pages.length) return null;
-    for (const p of ext.pages) if (Number.isInteger(p) && p >= 0) pages.add(p);
+    const scope = objOf(ext);
+    const listed = scope && scope.kind === "pages" ? listOf(scope.pages) : null;
+    if (!listed || !listed.length) return null;
+    for (const p of listed) if (typeof p === "number" && Number.isInteger(p) && p >= 0) pages.add(p);
   }
   if (!pages.size) return unscoped ? chainKindFor(chain, 0) : null;
-  const kinds = new Set();
+  const kinds = new Set(/** @type {(StepName | "mixed")[]} */ ([]));
   for (const p of pages) {
     const k = chainKindFor(chain, p);
     if (k == null) return null;
     kinds.add(k);
   }
-  return kinds.size === 1 ? [...kinds][0] : CHAIN_KIND_MIXED;
+  return kinds.size === 1 ? [...kinds][0] ?? null : CHAIN_KIND_MIXED;   /* one kind held: the default restates that */
 }
+
+/** Whether `name` is a step kind whose role is derivation (`STEP_KINDS[name].role`, an own kind).
+ *  @param {unknown} name @returns {boolean} */
+function isDerivationStep(name) {
+  return Object.entries(STEP_KINDS).some(([kind, row]) => kind === name && row.role === "derivation");
+}
+
+/** The entry `list[at]` reads, `at` converted to a key as a member access converts it: an own entry of the list, else
+ *  undefined (a list's own members past its entries, `length` and the inherited ones, are no entry).
+ *  @param {readonly unknown[]} list @param {unknown} at @returns {unknown} */
+function entryAt(list, at) {
+  const key = String(at);
+  const own = Object.entries(list).find(([k]) => k === key);
+  return own ? own[1] : undefined;
+}
+
+/** The member's word for an envelope item kind, read by any name (`describeExtent`): the four's own words, and what
+ *  the map reads for any other name. @type {Readonly<{[item: string]: string}>} */
+const ITEM_WORDS = ENVELOPE_ITEM_KINDS;

@@ -42,6 +42,53 @@
  * ===================================================================== */
 import { word } from '../setup-words/index.mjs';
 
+/** One refusal row of this module's own (R38; DEC-49): the catalogue number, the site that answers it, and the
+ *  member's sentence. @typedef {{check: string, where: string, translation: string}} RefusalRow */
+/**
+ * C-52's codes, the transcription's refusals and the attestor's note (R23, R25, R26, R43).
+ * @typedef {"TRANSCRIBE_NOT_A_MEMBER" | "TRANSCRIBE_NO_DOCUMENT" | "TRANSCRIBE_NO_BYTES" | "TRANSCRIBE_NO_PORTION"
+ *   | "TRANSCRIBE_PORTION_UNREADABLE" | "TRANSCRIBE_NO_TEXT" | "TRANSCRIBE_TEXT_TOO_LONG" | "TRANSCRIPTION_NOT_FOUND"
+ *   | "TRANSCRIPTION_SELF_ATTEST" | "ATTEST_NO_NOTE"} TranscribeCode
+ */
+/**
+ * C-52's rows, by code (R38: C-52.1–C-52.10).
+ * @typedef {object} TranscribeChecks
+ * @property {RefusalRow} TRANSCRIBE_NOT_A_MEMBER
+ * @property {RefusalRow} TRANSCRIBE_NO_DOCUMENT
+ * @property {RefusalRow} TRANSCRIBE_NO_BYTES
+ * @property {RefusalRow} TRANSCRIBE_NO_PORTION
+ * @property {RefusalRow} TRANSCRIBE_PORTION_UNREADABLE
+ * @property {RefusalRow} TRANSCRIBE_NO_TEXT
+ * @property {RefusalRow} TRANSCRIBE_TEXT_TOO_LONG
+ * @property {RefusalRow} TRANSCRIPTION_NOT_FOUND
+ * @property {RefusalRow} TRANSCRIPTION_SELF_ATTEST
+ * @property {RefusalRow} ATTEST_NO_NOTE
+ */
+/**
+ * C-80.3's one row, the passage notice's refusal (R29, R38).
+ * @typedef {object} VersionNoticeChecks
+ * @property {RefusalRow} VERSION_NOTICE_NO_CONTENT
+ */
+/**
+ * C-45's codes, the extent grammar's refusals (R7, R38, R48).
+ * @typedef {"CONTENT_EXTENT_OUT_OF_RANGE" | "CONTENT_EXTENT_NO_CHAIN" | "CONTENT_EXTENT_UNREADABLE"
+ *   | "CONTENT_EXTENT_NO_PRODUCER" | "CONTENT_EXTENT_NOT_A_CONTAINER" | "CONTENT_ROW_UNKNOWN"
+ *   | "CONTENT_ROW_NOT_THIS_TARGET" | "CONTENT_EXTENT_NO_IMAGE_PAINTED"} ContentExtentCode
+ */
+/**
+ * C-45's rows, by code (R38: C-45.1–C-45.6, C-45.11, C-45.12; R48).
+ * @typedef {object} ContentExtentChecks
+ * @property {RefusalRow} CONTENT_EXTENT_OUT_OF_RANGE
+ * @property {RefusalRow} CONTENT_EXTENT_NO_CHAIN
+ * @property {RefusalRow} CONTENT_EXTENT_UNREADABLE
+ * @property {RefusalRow} CONTENT_EXTENT_NO_PRODUCER
+ * @property {RefusalRow} CONTENT_EXTENT_NOT_A_CONTAINER
+ * @property {RefusalRow} CONTENT_ROW_UNKNOWN
+ * @property {RefusalRow} CONTENT_ROW_NOT_THIS_TARGET
+ * @property {RefusalRow} CONTENT_EXTENT_NO_IMAGE_PAINTED
+ */
+
+/** C-52, the transcription's refusals and the attestor's note (R23, R25, R26, R43). @type {TranscribeChecks} */
 export const TRANSCRIBE_CHECKS = {
   TRANSCRIBE_NOT_A_MEMBER: {
     check: 'C-52.1',
@@ -111,6 +158,7 @@ export const TRANSCRIBE_CHECKS = {
  * this plane (`op=content`'s NO_SUCH_CONTENT, `op=narrowcandidates`'
  * NARROW_NO_INQUIRY): a question or a passage in a project the caller was never
  * invited to refuses byte-identically to one that does not exist. */
+/** C-80.3, the passage notice's one refusal (R29). @type {VersionNoticeChecks} */
 export const VERSION_NOTICE_CHECKS = {
   /* The passage named is not a content row this caller may read. Its `where` names content's `passageNotice`
      (content R29–R31, T5; N97, T6): the passage arm is content's. The legacy store's `versionNotice` answered the
@@ -126,6 +174,7 @@ export const VERSION_NOTICE_CHECKS = {
 /* =====================================================================
  * REC-82 / IC-83 — C-45, THE EXTENT GRAMMAR'S ROWS (R48), copied from the catalogue unchanged but for each `where`.
  * ===================================================================== */
+/** C-45's rows (R7, R48). @type {ContentExtentChecks} */
 export const CONTENT_EXTENT_CHECKS = {
   CONTENT_EXTENT_OUT_OF_RANGE: {
     check: 'C-45.1',

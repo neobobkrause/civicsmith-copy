@@ -6,7 +6,18 @@
  * generated column, replaced by D-686's written one). */
 
 import { unitChainKind, unitTargetOf } from "./extent.mjs";
+/** @import { Extent } from "./extent.mjs" */
 
+/**
+ * The storage's SQL as `migrateContent` uses it (R39): `exec` runs one statement with its bindings and answers the rows
+ * it read, each read here only as this module's own table or its PRAGMA states it.
+ * @typedef {{exec: (query: string, ...bindings: (string | null)[]) => Iterable<{readonly [column: string]: unknown}, void, undefined>}} ContentSql
+ */
+/** A column of `content` as `PRAGMA table_xinfo` states it: its name, and `hidden` (2 or 3 for a generated column, 0 for a plain one). @typedef {{name: string, hidden: number}} ContentColumn */
+/** A row of `content` as the recompute reads it (R45): its key, its chain and its extent as stored, canonical JSON. @typedef {{content_id: string, chain: string | null, extent: string}} ChainKindRow */
+
+/** R39: this module's tables and indexes, as SQL statements separated by `;`; lines beginning `--` are comments.
+ *  @type {string} */
 export const CONTENT_SCHEMA = `
 -- CPDF-10: TEXT ATTESTATIONS. A member says they compared a document's text
 -- against the image of the page and it matches, OVER A STATED EXTENT.
@@ -236,9 +247,11 @@ CREATE TABLE IF NOT EXISTS transcription_attestations (
 CREATE INDEX IF NOT EXISTS transcription_attestations_bundle ON transcription_attestations(bundle_id);
 `;
 
-/** The tables this module owns (R39), each keyed to a bundle by its `bundle_id`. */
+/** The tables this module owns (R39), each keyed to a bundle by its `bundle_id`.
+ *  @type {string[]} */
 export const CONTENT_TABLES = ["content", "transcriptions", "transcription_attestations", "text_attestations"];
 
+/** @param {string | null} s a JSON column @returns {unknown} */
 const safeJson = (s) => { try { return s == null ? null : JSON.parse(s); } catch { return null; } };
 
 /** Brings a store created under an earlier shape to this one, then runs the schema. THREE THINGS ARE LOAD-BEARING.
@@ -250,30 +263,33 @@ const safeJson = (s) => { try { return s == null ? null : JSON.parse(s); } catch
  *      SQLite rewrites the stored CREATE TABLE text to drop the table's LAST column through the closing paren, which
  *      then sits inside that line's trailing `--` comment, and the schema no longer parses. So the table as declared
  *      here, every row copied by the columns both shapes hold, the old one dropped and the new one renamed into place;
- *      then every row's kind is recomputed ONCE by the mint's own function. */
+ *      then every row's kind is recomputed ONCE by the mint's own function.
+ *  @param {ContentSql} sql
+ *  @returns {void} */
 export function migrateContent(sql) {
   const bare = CONTENT_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   const stmts = bare.split(";").map((x) => x.trim()).filter(Boolean);
-  const info = [...sql.exec(`PRAGMA table_xinfo(content)`)];
+  const info = /** @type {ContentColumn[]} its columns, as the PRAGMA states them (R2: this module's own table) */ ([...sql.exec(`PRAGMA table_xinfo(content)`)]);
   if (info.length) {
     if (!info.some((r) => r.name === "cited_as"))
       sql.exec(`ALTER TABLE content ADD COLUMN cited_as TEXT NOT NULL DEFAULT 'text'`);
     const had = info.find((r) => r.name === "chain_kind");
     if (!had || had.hidden) {
       if (had) {
-        const now = [...sql.exec(`PRAGMA table_xinfo(content)`)];
+        const now = /** @type {ContentColumn[]} its columns, as the PRAGMA states them (R2: this module's own table) */ ([...sql.exec(`PRAGMA table_xinfo(content)`)]);
         const cols = now.filter((r) => !r.hidden && r.name !== "chain_kind").map((r) => r.name).join(",");
         const stmt = stmts.find((x) => x.startsWith("CREATE TABLE IF NOT EXISTS content ("));
-        sql.exec(stmt.replace("CREATE TABLE IF NOT EXISTS content (", "CREATE TABLE content__d686 ("));
+        /* the schema holds the table's statement (`String` restates that) */
+        sql.exec(String(stmt).replace("CREATE TABLE IF NOT EXISTS content (", "CREATE TABLE content__d686 ("));
         sql.exec(`INSERT INTO content__d686 (${cols}) SELECT ${cols} FROM content`);
         sql.exec(`DROP TABLE content`);
         sql.exec(`ALTER TABLE content__d686 RENAME TO content`);
       } else {
         sql.exec(`ALTER TABLE content ADD COLUMN chain_kind TEXT`);
       }
-      for (const r of [...sql.exec(`SELECT content_id, chain, extent FROM content`)])
+      for (const r of /** @type {ChainKindRow[]} its rows, as R45 states the columns (R2: this module's own table) */ ([...sql.exec(`SELECT content_id, chain, extent FROM content`)]))
         sql.exec(`UPDATE content SET chain_kind=? WHERE content_id=?`,
-          unitChainKind(safeJson(r.chain), unitTargetOf(safeJson(r.extent))), r.content_id);
+          unitChainKind(safeJson(r.chain), unitTargetOf(/** @type {Extent | null} a stored canonical extent (R2, R45: this module's own column) */ (safeJson(r.extent)))), r.content_id);
     }
   }
   for (const s of stmts) sql.exec(s);
