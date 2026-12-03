@@ -105,17 +105,25 @@ import { translate, Untranslatable } from "./translate.mjs";
 /** @typedef {{ source: string, python: string }} Pattern */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-/** @type {Pins} decodes the module's own pins file */
-const PINS = /** @type {Pins} */ (JSON.parse(readFileSync(join(HERE, "pins.json"), "utf8")));
+/** @type {Pins | null} */
+let pinsRead = null;
+/** @returns {Pins} the module's own pins file, read on first use */
+function ownPins() {
+  /** @type {Pins} decodes the module's own pins file */
+  const p = pinsRead ?? /** @type {Pins} */ (JSON.parse(readFileSync(join(HERE, "pins.json"), "utf8")));
+  pinsRead = p;
+  return p;
+}
 /** @type {(name: string) => string} the folder of a pinned package under `vendor/` */
 const pinDir = (name) => {
-  const dir = PINS.packages.find((p) => p.package === name)?.dir;
+  const dir = ownPins().packages.find((p) => p.package === name)?.dir;
   if (dir === undefined) throw new TypeError(`pins.json names no folder for ${name}`);
   return dir;
 };
 /** The committed data module. @type {string} */
 export const DATA_FILE = join(HERE, "court-data.mjs");
-const DEFAULTS = { reportersDir: join(HERE, "vendor", pinDir("reporters-db")), courtsDir: join(HERE, "vendor", pinDir("courts-db")) };
+/** @type {(name: string) => string} the default folder of a pinned package */
+const defaultDir = (name) => join(HERE, "vendor", pinDir(name));
 const FLAGS = { reporters: "u", courts: "iu" };
 
 /* ---- Python's string.Template and str helpers, as the packages' loaders use them ---- */
@@ -421,7 +429,7 @@ export const DATA = "${literal}";
  * @param {BuildOptions} [options]
  * @returns {BuildResult}
  */
-export function buildCourtCitations({ reportersDir = DEFAULTS.reportersDir, courtsDir = DEFAULTS.courtsDir, out = DATA_FILE, write = true, pins = PINS } = {}) {
+export function buildCourtCitations({ reportersDir = defaultDir("reporters-db"), courtsDir = defaultDir("courts-db"), out = DATA_FILE, write = true, pins = ownPins() } = {}) {
   const rp = readPackage(pins, "reporters-db", reportersDir), cp = readPackage(pins, "courts-db", courtsDir);
   if (!("pin" in rp)) return unread(rp);
   if (!("pin" in cp)) return unread(cp);
