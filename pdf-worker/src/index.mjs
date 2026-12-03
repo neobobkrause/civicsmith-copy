@@ -44,11 +44,12 @@
 // node. Guarded so it only defines the function where the runtime lacks it; on
 // workerd (where this Worker actually runs) the native one is used. This
 // neutralises the runtime artifact the CPDF-5 heed named, in either runtime.
-if (typeof Math.sumPrecise !== "function") {
-  Math.sumPrecise = (values) => { let s = 0; for (const v of values) s += v; return s; };
+if (!("sumPrecise" in Math && typeof Math.sumPrecise === "function")) {
+  Object.assign(Math, { sumPrecise: (/** @type {number[]} */ values) => { let s = 0; for (const v of values) s += v; return s; } });
 }
 
 import { getDocumentProxy, extractText } from "unpdf";
+/** @import { Marker, OpenedRange, PdfRefusal, RangeAnswer, RangeArgs } from "../../bio-plane/src/pdfstructure.mjs" */
 import { openPdfRange } from "../../bio-plane/src/pdfstructure.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 import { boundOf, statement } from "../../bio-plane/src/read-bounds.mjs";
@@ -61,6 +62,8 @@ import { boundOf, statement } from "../../bio-plane/src/read-bounds.mjs";
  *
  * `mutating` is FALSE on every row (fleet rule 2: a member ASSERTS nothing).
  * `version` is a GET that reads one env var, so it could not be anything else. */
+/** @typedef {{ method: "POST" | "GET", mutating: false }} SurfaceRoute one route of the member's surface */
+/** @type {{ structure: SurfaceRoute, version: SurfaceRoute }} */
 export const SURFACE = {
   structure: { method: "POST", mutating: false },
   version:   { method: "GET",  mutating: false },
@@ -102,27 +105,68 @@ const DEFAULT_MAX_PDF_BYTES = boundOf("pdf", "worker_bytes");
  * NAMESPACE_UNKNOWN with the rest, which is the same line `agent-worker` draws. */
 const NAMESPACES = Object.freeze(["bio", "scratch"]);
 
+/** @param {unknown} obj
+ *  @param {number} [status]
+ *  @returns {Response} */
 const json = (obj, status = 200) =>
   new Response(JSON.stringify(obj), {
     status,
     headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
   });
 
+/**
+ * @typedef {Object} EnvelopeMarker R8: the one marker of a file over the envelope
+ * @property {null} page
+ * @property {"over_envelope"} reason
+ * @property {null} font
+ * @property {""} codes
+ * @property {0} count
+ * @property {number} bytes the file's size
+ * @property {number} limit the envelope
+ */
+/**
+ * @typedef {Object} Tier2Text R7, R9, R10: the text this member reads, in the record's own terms
+ * @property {string} document the non-empty pages' text joined by a newline
+ * @property {{ page: number, text: string, undetermined: Marker[] }[]} pages
+ * @property {Marker[]} undetermined
+ * @property {{ chars: number, undetermined: number }} counts
+ */
+/**
+ * @typedef {Object} EnvelopeText R8: the text of a file over the envelope
+ * @property {""} document
+ * @property {never[]} pages
+ * @property {[EnvelopeMarker]} undetermined
+ * @property {{ chars: 0, undetermined: 1 }} counts
+ */
+/** @param {number} bytes
+ *  @param {number} limit
+ *  @returns {EnvelopeText} */
 function overEnvelopeText(bytes, limit) {
+  /** @type {EnvelopeMarker} */
   const marker = { page: null, reason: "over_envelope", font: null, codes: "", count: 0, bytes, limit };
   return { document: "", pages: [], undetermined: [marker], counts: { chars: 0, undetermined: 1 } };
 }
 
 /* What tier 2 has done, as counts (R-CLOCK): documents opened by pdf.js and pages decoded. The answer never depends on it. */
+/** @typedef {{ opens: number, pagesDecoded: number }} Tier2Work */
+/** @type {Tier2Work} */
 const WORK = { opens: 0, pagesDecoded: 0 };
+/** @returns {Tier2Work} a copy of the counts so far */
 export function tier2Work() { return { ...WORK }; }
 
 /* R10 (fix round 10, cause 8): a file cut before its trailer. pdf.js throws `InvalidPDFException` on it (no trailer names
  * the catalog, so the objects it indexed have no root), and tier 1 cannot decode a font with no ToUnicode, so the whole file
  * answered nothing. The repaired view is the bytes up to the last complete object, with a trailer naming the last catalog
  * found: the objects that are there, without the cross-reference that is not. */
+/** @param {string} s
+ *  @returns {Uint8Array} */
 const bytesOf = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 const ENDOBJ = bytesOf("endobj"), CATALOG = bytesOf("/Catalog"), STARTXREF = bytesOf("startxref"), PAGES = bytesOf("/Pages");
+/** @param {Uint8Array} bytes
+ *  @param {Uint8Array} pat
+ *  @param {number} [from]
+ *  @param {number} [to]
+ *  @returns {number} */
 function indexOfBytes(bytes, pat, from = 0, to = bytes.length) {
   for (let i = from, last = Math.min(to, bytes.length) - pat.length; i <= last; i++) {
     let k = 0;
@@ -131,6 +175,9 @@ function indexOfBytes(bytes, pat, from = 0, to = bytes.length) {
   }
   return -1;
 }
+/** @param {Uint8Array} bytes
+ *  @param {Uint8Array} pat
+ *  @returns {number} */
 function lastIndexOfBytes(bytes, pat) {
   for (let i = bytes.length - pat.length; i >= 0; i--) {
     let k = 0;
@@ -139,18 +186,27 @@ function lastIndexOfBytes(bytes, pat) {
   }
   return -1;
 }
+/** @param {Uint8Array} bytes
+ *  @param {number} from
+ *  @param {number} to
+ *  @returns {string} */
 function latin1(bytes, from, to) {
   let out = "";
   for (let i = Math.max(0, from); i < Math.min(to, bytes.length); i += 512) out += String.fromCharCode(...bytes.subarray(i, Math.min(i + 512, to, bytes.length)));
   return out;
 }
 /* A file with a trailer ends with `startxref` and its offset, within pdf.js's own search of the file's last two blocks of 512. */
+/** @param {Uint8Array} bytes
+ *  @returns {boolean} */
 const lacksStartxref = (bytes) => indexOfBytes(bytes, STARTXREF, Math.max(0, bytes.length - 2 * 512)) < 0;
 
+/** @param {Uint8Array} bytes
+ *  @returns {{ view: Uint8Array, cutAt: number } | null} */
 function repairedView(bytes) {
   const end = lastIndexOfBytes(bytes, ENDOBJ);
   if (end < 0) return null;
   const cutAt = end + ENDOBJ.length;
+  /** @type {string | null} */
   let root = null;
   for (let at = indexOfBytes(bytes, CATALOG, 0, cutAt); at >= 0; at = indexOfBytes(bytes, CATALOG, at + 1, cutAt)) {
     const m = /(\d+)\s+(\d+)\s+obj\s*<<(?:(?!\bobj\b)[^])*$/.exec(latin1(bytes, at - 256, at));
@@ -166,7 +222,10 @@ function repairedView(bytes) {
 
 /* The page count the page tree's root declares (its `/Count`), which a cut file may no longer hold the pages of; null when
  * no root states one in the bytes that are there. */
+/** @param {Uint8Array} view
+ *  @returns {number | null} */
 function declaredPages(view) {
+  /** @type {number | null} */
   let best = null;
   for (let at = indexOfBytes(view, PAGES, 0); at >= 0; at = indexOfBytes(view, PAGES, at + 1)) {
     const from = lastIndexOfBytes(view.subarray(0, at), bytesOf(" obj"));
@@ -180,13 +239,21 @@ function declaredPages(view) {
 }
 
 /* pdf.js opens the bytes it is handed and detaches them, so a file that may be cut keeps a copy for the repaired view. */
+/** @param {unknown} e a value caught
+ *  @returns {unknown} its `name`, as `e.name` reads it; undefined where it has none */
+const nameOf = (e) => (e instanceof Error ? e.name : undefined);
+/** @param {unknown} e a value caught
+ *  @returns {unknown} its `message`, as `e.message` reads it; undefined where it has none */
+const messageOf = (e) => (e instanceof Error ? e.message : undefined);
+
+/** @param {Uint8Array} bytes */
 async function openDocument(bytes) {
   const mayBeCut = lacksStartxref(bytes);
   const spare = mayBeCut ? bytes.slice() : null;
   try {
     return { pdf: await getDocumentProxy(bytes), repaired: null };
   } catch (e) {
-    if (!spare || !e || e.name !== "InvalidPDFException") throw e;
+    if (!spare || !e || nameOf(e) !== "InvalidPDFException") throw e;
     const r = repairedView(spare);
     if (!r) throw e;
     const declared = declaredPages(r.view);
@@ -203,8 +270,15 @@ async function openDocument(bytes) {
  * [from, from + count) are decoded (R9, R42); pdf.js opens the document lazily,
  * so the bytes it decodes are the range's. `open` is false for a range with no page in it.
  * On a file cut before its trailer (R10) the pages that cannot be read are named `truncated`, and `partial` is true. */
+/** @param {Uint8Array} bytes
+ *  @param {number} from
+ *  @param {number} count
+ *  @param {boolean} open
+ *  @returns {Promise<{ text: Tier2Text, partial: boolean }>} */
 async function tier2Text(bytes, from, count, open) {
+  /** @type {{ page: number, text: string, undetermined: Marker[] }[]} */
   const pages = [];
+  /** @type {Marker[]} */
   const undetermined = [];
   let partial = false;
   if (open) {
@@ -214,22 +288,23 @@ async function tier2Text(bytes, from, count, open) {
     const last = Math.min(repaired ? total : pdf.numPages, from + count);
     for (let i = from; i < last; i++) {
       WORK.pagesDecoded++;
-      let content = null;
-      try {
-        content = await (await pdf.getPage(i + 1)).getTextContent();
-      } catch (e) {
+      const content = await (async () => (await pdf.getPage(i + 1)).getTextContent())().catch((/** @type {unknown} */ e) => {
         if (!repaired) throw e;
-      }
+        return null;
+      });
       if (!content) {
+        /** @type {Marker} */
         const marker = { page: i, reason: "truncated", font: null, codes: "", count: 0 };
         undetermined.push(marker);
         pages.push({ page: i, text: "", undetermined: [marker] });
         partial = true;
         continue;
       }
-      const pageText = content.items.filter((item) => item.str != null).map((item) => item.str + (item.hasEOL ? "\n" : "")).join("");
+      const pageText = content.items.map((item) => ("str" in item && item.str != null ? item.str + (item.hasEOL ? "\n" : "") : "")).join("");
+      /** @type {Marker[]} */
       const u = [];
       if (pageText.trim().length === 0) {
+        /** @type {Marker} */
         const marker = { page: i, reason: "no_text_layer", font: null, codes: "", count: 0 };
         u.push(marker);
         undetermined.push(marker);
@@ -244,6 +319,9 @@ async function tier2Text(bytes, from, count, open) {
 
 /* R8 (G124a): the answer for a file over the envelope, made before any parse: tier 1, no text, the size and the limit
  * stated, and final (a retry reads the same file). The sentence is a stand-in keyed through `localize`; its row is owed. */
+/** @param {number} size
+ *  @param {number} max
+ *  @returns {Response} */
 function overEnvelopeAnswer(size, max) {
   const { key } = statement("pdf", "worker_bytes", size);
   return json({
@@ -258,18 +336,48 @@ function overEnvelopeAnswer(size, max) {
 }
 
 /* R42: `from` and `count`, when named, are non-negative integers. */
-const wholeNumber = (v) => Number.isSafeInteger(v) && v >= 0;
+/** @param {unknown} v
+ *  @returns {boolean} */
+const wholeNumber = (v) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 
+/** @typedef {{ size?: number | undefined, arrayBuffer: () => Promise<ArrayBufferLike> }} CaptureObject an R2 object, as this member reads it */
+/** @typedef {{ get: (key: string) => Promise<CaptureObject | null> }} CapturesBucket the `CAPTURES` binding, read by `.get` only (R5, R37) */
+/**
+ * @typedef {Object} PdfWorkerEnv the Worker's bindings and vars (wrangler.jsonc)
+ * @property {CapturesBucket | undefined} [CAPTURES] the captures bucket; one without a `get` function is not configured (R1)
+ * @property {string | undefined} [MAX_PDF_BYTES] R8's override of the envelope
+ * @property {string | undefined} [VERSION] the build serving (R11)
+ */
+
+/** @typedef {{ capture_sha: unknown, store: unknown, from: unknown, count: unknown }} StructureBody `POST /structure`'s body, each member as read */
+/** @param {unknown} body the parsed body; null where it did not parse
+ *  @returns {StructureBody} */
+function bodyOf(body) {
+  if ((typeof body !== "object" && typeof body !== "function") || body === null) return { capture_sha: undefined, store: undefined, from: undefined, count: undefined };
+  return {
+    capture_sha: "capture_sha" in body ? body.capture_sha : undefined,
+    store: "store" in body ? body.store : undefined,
+    from: "from" in body ? body.from : undefined,
+    count: "count" in body ? body.count : undefined,
+  };
+}
+
+/** @param {Request} req
+ *  @param {PdfWorkerEnv} env
+ *  @returns {Promise<Response>} */
 async function handleStructure(req, env) {
-  if (typeof env.CAPTURES?.get !== "function")
+  const captures = env.CAPTURES;
+  if (typeof captures?.get !== "function")
     return json({ ok: false, reason: "R2_NOT_CONFIGURED" }, 503);
 
-  const body = await req.json().catch(() => null);
-  const sha = typeof body?.capture_sha === "string" ? body.capture_sha.toLowerCase() : "";
-  const store = typeof body?.store === "string" ? body.store : "";
+  /** @type {unknown} the body as JSON, or null where it does not parse */
+  const parsed = await req.text().then((t) => JSON.parse(t)).catch(() => null);
+  const body = bodyOf(parsed);
+  const sha = typeof body.capture_sha === "string" ? body.capture_sha.toLowerCase() : "";
+  const store = typeof body.store === "string" ? body.store : "";
   if (!/^[0-9a-f]{64}$/.test(sha))
     return json({ ok: false, reason: "BAD_SHA", detail: "capture_sha must be 64 lowercase hex" }, 400);
-  if (typeof body?.store !== "string")
+  if (typeof body.store !== "string")
     return json({ ok: false, reason: "BAD_STORE",
                   detail: localize("pdf-worker.index.a_capture_lives_inside_one", "a capture lives inside one namespace and this member guesses none: the caller must say which. A default namespace here would read the real record for a caller who believed it was reading a scratch one.") }, 400);
   /* D-478: a NAMED namespace that is not exactly one of NAMESPACES — `biosmoke`, `Scratch`, the empty string — is
@@ -282,60 +390,60 @@ async function handleStructure(req, env) {
                   asked: store.slice(0, 80), namespaces: [...NAMESPACES] }, 400);
 
   /* R42: the range asked, checked after R4 and before R5. */
-  if ((body.from !== undefined && !wholeNumber(body.from)) || (body.count !== undefined && !wholeNumber(body.count)))
+  const fromAsked = body.from, countAsked = body.count;
+  if ((fromAsked !== undefined && !wholeNumber(fromAsked)) || (countAsked !== undefined && !wholeNumber(countAsked)))
     return json({ ok: false, reason: "BAD_RANGE", detail: localize("pdf-worker.index.from_and_count_are_whole", "the range asked is two whole numbers, the page to start at and how many pages, neither below zero.") }, 400);
-  const from = body.from ?? 0;
+  const from = typeof fromAsked === "number" ? fromAsked : 0;
 
   // I1 §2: the R2 key shape, promoted here from documentation to a load-bearing
   // dependency with a second consumer. READ ONLY — never head/put/delete.
-  const obj = await env.CAPTURES.get(`${store}/captures/${sha}`);
+  const obj = await captures.get(`${store}/captures/${sha}`);
   if (!obj) return json({ ok: false, reason: "NOT_FOUND", capture_sha: sha, store }, 404);
 
   /* R6, R8: the size is judged before any parse, and before the body is read when the object states its size. */
   const max = Number(env.MAX_PDF_BYTES) || DEFAULT_MAX_PDF_BYTES;
-  if (Number.isFinite(obj.size) && obj.size > max) return overEnvelopeAnswer(obj.size, max);
+  const size = obj.size;
+  if (typeof size === "number" && Number.isFinite(size) && size > max) return overEnvelopeAnswer(size, max);
   const bytes = new Uint8Array(await obj.arrayBuffer());
   if (bytes.length > max) return overEnvelopeAnswer(bytes.length, max);
 
   /* R6: pdf-reader opens the file once and reads the range asked: no whole-file tier-1 parse beside the tier-2 pass. */
   const opened = await openPdfRange(bytes);
   if (!opened.ok) return json(opened, 422); // NOT_A_PDF / NOT_BYTES — stated, not faked.
-  const structure = await opened.range({ from, ...(body.count !== undefined ? { count: body.count } : {}) });
-  structure.notes = [...(structure.notes ?? [])]; // pdf-reader's own notes for the range, kept; this member's are appended
-  const asked = body.count ?? Infinity;
+  /** @type {RangeArgs} */
+  const rangeArgs = { from, count: typeof countAsked === "number" ? countAsked : undefined, maxBytes: undefined }; // pdf-reader reads an undefined member as absent
+  const range = await opened.range(rangeArgs);
+  const notes = [...(range.notes ?? [])]; // pdf-reader's own notes for the range, kept; this member's are appended
+  const asked = typeof countAsked === "number" ? countAsked : Infinity;
   /* a range with no page in it opens nothing; a document tier 1 found no page in is still opened, for pdf.js may find them */
   const open = opened.pages === 0 || Math.min(asked, opened.pages - from) > 0;
 
+  /* The range's answer with this member's text and tier in place of pdf-reader's (R7): its members keep their order, and
+     `tier` and `partial` come after them. */
+  /** @type {{ notes: string[], text: Tier2Text, tier: 1 | 2 } | { notes: string[], text: Tier2Text, tier: 2, partial: true }} */
+  let mine;
   try {
     const read = await tier2Text(bytes, from, asked, open);
-    structure.text = read.text;
-    structure.tier = 2;
-    if (read.partial) {
-      structure.partial = true;
-      structure.notes = [...structure.notes, "pdf_truncated"];
-    }
+    if (read.partial) mine = { notes: [...notes, "pdf_truncated"], text: read.text, tier: 2, partial: true };
+    else mine = { notes, text: read.text, tier: 2 };
   } catch (e) {
-    if (e && e.name === "PasswordException") {
+    if (e && nameOf(e) === "PasswordException") {
       /* R9: a document that needs a user password is not a tier-2 failure; nothing is invented. */
-      structure.text = {
+      return json({ ...range, notes, text: {
         document: "", pages: [],
         undetermined: [{ page: null, reason: "password_required", font: null, codes: "", count: 0 }],
         counts: { chars: 0, undetermined: 1 },
-      };
-      structure.tier = 1;
-      return json(structure);
+      }, tier: 1 });
     }
     // Tier 2 itself failed (corruption, a runtime artifact): SAY so, keep the
     // structure, do not crash and do not invent text.
-    structure.text = {
+    mine = { notes: [...notes, `tier2_error:${String(e && messageOf(e) || e).slice(0, 80)}`], text: {
       document: "", pages: [],
       undetermined: [{ page: null, reason: "tier2_extraction_error", font: null, codes: "", count: 0 }],
       counts: { chars: 0, undetermined: 1 },
-    };
-    structure.tier = 1;
-    structure.notes = [...structure.notes, `tier2_error:${String(e && e.message || e).slice(0, 80)}`];
+    }, tier: 1 };
   }
-  return json(structure);
+  return json({ ...range, ...mine });
 }
 
 /* Fleet rule 4: each member versions and rolls out on its own, so "a deploy
@@ -347,10 +455,14 @@ async function handleStructure(req, env) {
    is how a rollout gate learns to special-case its fleet.
    The value comes from `env.VERSION` (wrangler.jsonc `vars`), so what it reports
    is the build that is RUNNING and never a constant compiled in beside it. */
+/** @param {PdfWorkerEnv} env
+ *  @returns {Response} */
 function handleVersion(env) {
   return json({ ok: true, name: "pdf-worker", version: env.VERSION || "0.0.0" });
 }
 
+/** @typedef {{ fetch: (req: Request, env: PdfWorkerEnv) => Promise<Response> }} PdfWorker the Worker: `POST /structure`, `GET /version`, and a 404 for any other request (R12) */
+/** @type {PdfWorker} */
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
