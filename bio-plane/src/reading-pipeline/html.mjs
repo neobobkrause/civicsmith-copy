@@ -11,15 +11,33 @@
    link bar (a block of only links that is no list and holds none) being furniture. Pure. */
 import { glyphCount } from "../textchain.mjs";
 
+/** @typedef {{tick(n: number): void, due(): boolean, close(): void}} Guard counts the tokens walked and says when the turn is given back */
+/** @typedef {{longest?: number, total?: number}} HtmlStats the most tokens walked between two yields, and the tokens walked in all */
+/**
+ * @typedef {{n: number, k: Uint8Array, nm: Int32Array, sc: Uint8Array, names: string[], nameId: Map<string, number>, isVoid: boolean[],
+ *   block: boolean[], cell: boolean[], intern: (name: string) => number, HR: number, text: (id: number) => string, attr: (id: number) => string}} Doc
+ *   the page's tokens, as every stage reads them
+ */
+/** @typedef {Doc & {html: string, s: Int32Array, e: Int32Array, as: Int32Array}} PageDoc the tokens of a page held whole (slices of it) */
+/** @typedef {Doc & {tx: string[], at: string[]}} StreamDoc the tokens of a page read in windows (their text and attributes kept as strings) */
+/** @typedef {Generator<undefined, Int32Array, unknown>} StageRun a walk over the tokens: it yields when the turn is due, and returns the stage's token list */
+/** @typedef {{i: number, mask: number, fl: number, said: string, len: number, pl: number, pc: number}} Frame a closed element being walked */
+/** @typedef {{mask: Uint16Array, fl: Uint8Array, said: (string | null)[], done: Uint8Array}} Summary each closed element's summary, by position */
+
+/** @type {{readonly [name: string]: string}} */
 export const HTML_ENTITIES = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " ", copy: "©", reg: "®",
   trade: "™", mdash: "—", ndash: "–", hellip: "…", lsquo: "‘", rsquo: "’", ldquo: "“",
   rdquo: "”", bull: "•", middot: "·", sect: "§", para: "¶", deg: "°", times: "×",
   laquo: "«", raquo: "»", eacute: "é", egrave: "è", aacute: "á", iacute: "í",
   oacute: "ó", uacute: "ú", ntilde: "ñ", uuml: "ü", ouml: "ö", auml: "ä", ccedil: "ç" };
+/** @type {(s: string) => string} the text with its character references decoded */
 export const decodeReferences = (s) => s.replace(/&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z][A-Za-z0-9]{1,8}));/g,
+  /** @param {string} whole @param {string | undefined} dec @param {string | undefined} hex @param {string | undefined} name @returns {string} */
   (whole, dec, hex, name) => {
-    if (name) return Object.prototype.hasOwnProperty.call(HTML_ENTITIES, name) ? HTML_ENTITIES[name] : whole;
-    const cp = dec !== undefined ? Number(dec) : parseInt(hex, 16);
+    /* an own member is always a string, so `?? whole` never answers */
+    if (name) return Object.prototype.hasOwnProperty.call(HTML_ENTITIES, name) ? (HTML_ENTITIES[name] ?? whole) : whole;
+    /* with no `dec` and no `name` the `hex` group matched; `parseInt("", 16)` and `parseInt(undefined, 16)` are both NaN in any case */
+    const cp = dec !== undefined ? Number(dec) : parseInt(hex ?? "", 16);
     if (!(cp > 0 && cp <= 0x10ffff) || (cp >= 0xd800 && cp <= 0xdfff)) return whole;
     const ch = String.fromCodePoint(cp);
     return /^\s$/.test(ch) ? " " : ch;   /* a referenced space or newline is a space, never a paragraph break */
@@ -50,24 +68,36 @@ const TEMPLATE_TOKEN = /\{[0-9]+\}|\{[A-Za-z_][A-Za-z0-9_]*\}|##LOC\[[^\]]*\]##/
 const HEAD_CONTENT = new Set(["title", "meta", "link", "base", "style", "script", "noscript", "template"]);
 
 /* ---- attributes (read from a tag's own text, only when the tag could hold the one asked) ---- */
+/** @type {Map<string, RegExp>} */
 const ATTR_RE = new Map();
+/** @type {(attrs: string, name: string) => string | null} */
 const attrOf = (attrs, name) => {
   let re = ATTR_RE.get(name);
   if (!re) ATTR_RE.set(name, re = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"));
   const m = re.exec(attrs);
-  return m ? (m[1] ?? m[2] ?? m[3]) : null;
+  return m ? (m[1] ?? m[2] ?? m[3] ?? "") : null;   /* one of the three groups always takes part, so `?? ""` never answers */
 };
-const roleOf = (attrs) => (attrs.length > 4 && /role/i.test(attrs) ? (attrOf(attrs, "role") ?? "").trim().split(/\s+/)[0].toLowerCase() : "");
+/* a split always has a first piece, so its `?? ""` never answers */
+/** @type {(attrs: string) => string} */
+const roleOf = (attrs) => (attrs.length > 4 && /role/i.test(attrs) ? ((attrOf(attrs, "role") ?? "").trim().split(/\s+/)[0] ?? "").toLowerCase() : "");
+/** @type {(t: string) => string[]} */
 const wordsOfToken = (t) => t.toLowerCase().split(/[-_]+/).filter(Boolean);
+/** @type {(attrs: string) => string[]} */
 const classTokens = (attrs) => (attrOf(attrs, "class") ?? "").split(/\s+/).filter(Boolean).concat(attrOf(attrs, "id") ?? []);
+/** @type {(t: string) => boolean} */
 const isDialogToken = (t) => /^(?:modal|modal-dialog|dialog)$/i.test(t);
+/** @type {(t: string) => boolean} */
 const isBannerToken = (t) => /(?:usa|gov|government|govt|official)[-_]?banner/i.test(t)
   || wordsOfToken(t).some((w) => w === "cookie" || w === "cookies" || w === "consent" || w === "gdpr" || w === "ccpa");
+/** @type {(t: string) => boolean} */
 const isShareToken = (t) => wordsOfToken(t).some((w) => w === "share" || w === "shares" || w === "sharing" || w === "sharer")
   || /^(?:addthis|sharethis|a2a)/i.test(t)
   || /^social(?:[-_](?:share|sharing|links|media|icons|buttons|bar|nav|follow|networks|menu))?$/i.test(t);
+/** @type {(t: string) => string[]} */
 const nameWords = (t) => t.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[\s_-]+/).filter(Boolean);
+/** @type {(attrs: string) => boolean} */
 const isNamedFurniture = (attrs) => attrs.length > 3 && /class|id/i.test(attrs) && classTokens(attrs).some((t) => nameWords(t).some((w) => NAME_WORDS.has(w)));
+/** @type {(name: string, attrs: string) => boolean} */
 const isFurnitureByAttribute = (name, attrs) => {
   if (NEVER_BY_ATTRIBUTE.has(name)) return false;
   if (name === "dialog") return true;
@@ -84,6 +114,7 @@ const PROSE_SCAN_MAX = 1 << 20;   /* characters of one block's prose looked at: 
 const QUOTE_OR_GT = /[>"']/g;
 const NAME_RE = /[A-Za-z][A-Za-z0-9:-]*/y;
 /* the index of the `>` that ends the tag whose attributes begin at `from`, or -1 (a quote that never closes, or no `>`) */
+/** @param {string} html @param {number} from @returns {number} */
 function tagEnd(html, from) {
   let p = from;
   for (;;) {
@@ -101,13 +132,14 @@ const GAP = -1, HR = -2;   /* the ids a stage's output uses for a space where an
 
 /* G14: `<head>` may be left unclosed (HTML ends it at the first thing that cannot be in a head): what the head holds up to there goes, the
    rest is the body's. A closed head holds only head content in the usual page, and goes whole. */
+/** @param {string} html @returns {string} */
 function dropHead(html) {
   const open = /<head\b(?:"[^"]*"|'[^']*'|[^'">])*>/i.exec(html);
   if (!open) return html;
   const tag = /<(\/?)([A-Za-z][A-Za-z0-9:-]*)(?:"[^"]*"|'[^']*'|[^'">])*>/y;
   let at = open.index + open[0].length;
   for (;;) {
-    const ws = /^\s*/.exec(html.slice(at, at + 1024))[0].length;
+    const ws = (/^\s*/.exec(html.slice(at, at + 1024)) ?? [""])[0].length;   /* `^\s*` always matches: `?? [""]` never answers */
     at += ws;
     if (at >= html.length) break;
     if (html.startsWith("<!--", at)) { const e = html.indexOf("-->", at + 4); at = e < 0 ? html.length : e + 3; continue; }
@@ -115,7 +147,7 @@ function dropHead(html) {
     tag.lastIndex = at;
     const m = tag.exec(html);
     if (!m) break;
-    const name = m[2].toLowerCase();
+    const name = (m[2] ?? "").toLowerCase();   /* the name group always takes part */
     if (m[1] && name === "head") { at = tag.lastIndex; break; }
     if (m[1] || !HEAD_CONTENT.has(name)) break;
     at = tag.lastIndex;
@@ -129,25 +161,31 @@ function dropHead(html) {
   return html.slice(0, open.index) + " " + html.slice(at);
 }
 
+/** @param {string} html @param {Guard} G @returns {Generator<undefined, PageDoc, unknown>} */
 function* tokenize(html, G) {
   const n = html.length;
   let lt = 0;
   for (let i = html.indexOf("<"); i >= 0; i = html.indexOf("<", i + 1)) lt++;
   const cap = 2 * lt + 4;
-  const D = { html, n: 0, k: new Uint8Array(cap), s: new Int32Array(cap), e: new Int32Array(cap), nm: new Int32Array(cap), as: new Int32Array(cap),
-              sc: new Uint8Array(cap), names: [], nameId: new Map(), isVoid: [], block: [], cell: [] };
+  /** @type {(name: string) => number} */
   const intern = (name) => {
     let id = D.nameId.get(name);
     if (id === undefined) {
       id = D.names.length; D.names.push(name); D.nameId.set(name, id);
-      const stem = /^[A-Za-z0-9_]*/.exec(name)[0];   /* `\b` after the name: `p-x` is a `p` */
+      const stem = (/^[A-Za-z0-9_]*/.exec(name) ?? [""])[0];   /* `\b` after the name: `p-x` is a `p` (the pattern always matches: `?? [""]` never answers) */
       D.isVoid.push(VOID.has(name)); D.block.push(BLOCK.has(stem)); D.cell.push(CELL.has(stem));
     }
     return id;
   };
-  D.intern = intern; D.HR = intern("hr");
-  D.text = (id) => html.slice(D.s[id], D.e[id]);
-  D.attr = (id) => (D.e[id] - 1 > D.as[id] ? html.slice(D.as[id], D.e[id] - 1) : "");
+  /* the reader functions are members from the start (and `HR` is set just below), so the object has its whole shape when made */
+  /** @type {PageDoc} */
+  const D = { html, n: 0, k: new Uint8Array(cap), s: new Int32Array(cap), e: new Int32Array(cap), nm: new Int32Array(cap), as: new Int32Array(cap),
+              sc: new Uint8Array(cap), names: [], nameId: new Map(), isVoid: [], block: [], cell: [], intern, HR: 0,
+              text: (id) => html.slice(D.s[id], D.e[id]),
+              /* `id` is a token's (below `D.n`), so the `?? 0`s never answer */
+              attr: (id) => ((D.e[id] ?? 0) - 1 > (D.as[id] ?? 0) ? html.slice(D.as[id], (D.e[id] ?? 0) - 1) : "") };
+  D.HR = intern("hr");
+  /** @type {(k: number, s: number, e: number, nm?: number, as?: number, sc?: number) => void} */
   const push = (k, s, e, nm = 0, as = 0, sc = 0) => { const i = D.n++; D.k[i] = k; D.s[i] = s; D.e[i] = e; D.nm[i] = nm; D.as[i] = as; D.sc[i] = sc; };
   let i = 0;
   while (i < n) {
@@ -191,38 +229,48 @@ function* tokenize(html, G) {
 }
 
 /* ---- a stage's token list: ids into the page's tokens (>= 0), GAP and HR ---- */
+/** @type {(D: Doc, id: number) => number | undefined} */
 const kindOf = (D, id) => (id >= 0 ? D.k[id] : id === GAP ? K_GAP : K_START);
+/** @type {(D: Doc, id: number) => number | undefined} */
 const nameOf = (D, id) => (id >= 0 ? D.nm[id] : D.HR);
+/** @type {(D: Doc, id: number) => string} */
 const attrsOf = (D, id) => (id >= 0 && D.k[id] === K_START ? D.attr(id) : "");
-const isClosable = (D, id) => id >= 0 && D.k[id] === K_START && !D.sc[id] && !D.isVoid[D.nm[id]];
+/* a start tag's `id` is a token's, so its `?? 0` never answers */
+/** @type {(D: Doc, id: number) => boolean} */
+const isClosable = (D, id) => id >= 0 && D.k[id] === K_START && !D.sc[id] && !D.isVoid[D.nm[id] ?? 0];
 
 /* the pairing of the start and end tags of a name, by a stack per name: `match[i]` is the position of the end tag of a start tag (and the
    reverse), or -1 (a void or self-closing tag, an element never closed, an end tag with nothing to close) */
+/** @param {Doc} D @param {Int32Array} ord @param {number} m @returns {Int32Array} */
 function pair(D, ord, m) {
   const match = new Int32Array(m).fill(-1), up = new Int32Array(m), top = new Int32Array(D.names.length).fill(-1);
+  /* every index below is within its array (`m` is `ord.length`, a token's id is below `D.n`, a name's id below `D.names.length`, `j` a
+     position below `m`), so the `?? 0`s and `?? -1`s never answer */
   for (let i = 0; i < m; i++) {
-    const id = ord[i];
+    const id = ord[i] ?? 0;
     if (id < 0) continue;
-    const k = D.k[id];
-    if (k === K_START) { if (!D.sc[id] && !D.isVoid[D.nm[id]]) { up[i] = top[D.nm[id]]; top[D.nm[id]] = i; } }
+    const k = D.k[id], nm = D.nm[id] ?? 0;
+    if (k === K_START) { if (!D.sc[id] && !D.isVoid[nm]) { up[i] = top[nm] ?? -1; top[nm] = i; } }
     else if (k === K_END) {
-      const j = top[D.nm[id]];
-      if (j >= 0) { top[D.nm[id]] = up[j]; match[i] = j; match[j] = i; }
+      const j = top[nm] ?? -1;
+      if (j >= 0) { top[nm] = up[j] ?? -1; match[i] = j; match[j] = i; }
     }
   }
   return match;
 }
 
 /* one walk: every start tag `drop(i)` says yes to goes with its extent, a space left in its place (an element never closed, or void, goes alone) */
+/** @param {Doc} D @param {Int32Array} ord @param {number} m @param {Int32Array} match @param {(i: number) => boolean} drop @param {Guard} G @returns {StageRun} */
 function* dropStage(D, ord, m, match, drop, G) {
   const out = new Int32Array(m);
   let o = 0;
   for (let i = 0; i < m; i++) {
     G.tick(1); if (G.due()) yield;
-    const id = ord[i];
+    const id = ord[i] ?? 0;   /* `i` is below `m`, `ord.length` and `match.length`: the `?? 0` and `?? -1` never answer */
     if (id >= 0 && D.k[id] === K_START && drop(i)) {
       out[o++] = GAP;
-      if (match[i] > i) i = match[i];
+      const end = match[i] ?? -1;
+      if (end > i) i = end;
       continue;
     }
     out[o++] = id;
@@ -231,23 +279,28 @@ function* dropStage(D, ord, m, match, drop, G) {
 }
 
 /* the inner tokens of every outermost closed element of a name, a break between them; null when the page has none */
+/** @param {Doc} D @param {Int32Array} ord @param {number} m @param {Int32Array} match @param {number} nameId @param {Guard} G @returns {Generator<undefined, Int32Array | null, unknown>} */
 function* contentsOf(D, ord, m, match, nameId, G) {
+  /** @type {number[]} */
   const out = []; let found = false;
   for (let i = 0; i < m; i++) {
     G.tick(1); if (G.due()) yield;
-    const id = ord[i];
-    if (id < 0 || D.k[id] !== K_START || D.nm[id] !== nameId || D.sc[id] || match[i] <= i) continue;
+    /* `i` and `j` are below `m`, `ord.length` and `match.length`: the `?? 0` and `?? -1` never answer */
+    const id = ord[i] ?? 0, end = match[i] ?? -1;
+    if (id < 0 || D.k[id] !== K_START || D.nm[id] !== nameId || D.sc[id] || end <= i) continue;
     if (found) out.push(HR);
     found = true;
-    for (let j = i + 1; j < match[i]; j++) out.push(ord[j]);
-    i = match[i];
+    for (let j = i + 1; j < end; j++) out.push(ord[j] ?? 0);
+    i = end;
   }
   return found ? Int32Array.from(out) : null;
 }
 
 /* ---- the summary of a block (R32's probeBlock and holdsProse), bottom up ---- */
 const PAIRS = 16;   /* the (links open, controls open) a text sits under inside a block, each capped at 3, as a 16-bit mask */
+/** @type {(l: number, c: number) => number} */
 const bit = (l, c) => 1 << (Math.min(l, 3) * 4 + Math.min(c, 3));
+/** @type {(mask: number, dl: number, dc: number) => number} */
 const shiftMask = (mask, dl, dc) => {
   if (!mask || (!dl && !dc)) return mask;
   let out = 0;
@@ -256,16 +309,25 @@ const shiftMask = (mask, dl, dc) => {
 };
 const F_GLYPH = 1, F_SEEN_LINK = 2, F_SEEN_CTL = 4, F_LISTING = 8, F_CARD_SEG = 16, F_CARD_INNER = 32, F_LONG = 64;
 
+/** @param {Doc} D @param {Int32Array} ord @param {number} m @param {Int32Array} match @param {Guard} G @returns {Generator<undefined, Summary, unknown>} */
 function* summarize(D, ord, m, match, G) {
-  const mask = new Uint16Array(m), fl = new Uint8Array(m), said = new Array(m).fill(null), done = new Uint8Array(m);
+  /** @type {(string | null)[]} */
+  const said = new Array(m).fill(null);
+  const mask = new Uint16Array(m), fl = new Uint8Array(m), done = new Uint8Array(m);
+  /** @type {Frame[]} */
   const stack = [];   /* frames of the closed elements being walked: {i, mask, fl, said, len, pl, pc} */
+  /** @type {(i: number) => Frame} */
   const fresh = (i) => ({ i, mask: 0, fl: 0, said: "", len: 0, pl: 0, pc: 0 });
-  stack.push(fresh(-1));
+  /* the bottom frame is never popped (a pop needs two frames), so the stack's last frame is always there and its `?? base` never answers */
+  const base = fresh(-1);
+  stack.push(base);
+  /** @type {(f: Frame, seg: string) => void} */
   const addText = (f, seg) => {
     f.fl |= F_GLYPH; f.mask |= bit(f.pl, f.pc);
     f.len += seg.length;
     if (f.len > NOTICE_TEXT_MAX) { f.fl |= F_LONG; f.said = ""; } else if (!(f.fl & F_LONG)) f.said += seg;
   };
+  /** @type {(p: Frame, c: Frame, name: string, nameStem: string) => void} */
   const merge = (p, c, name, nameStem) => {
     const isLink = name === "a", isCtl = CONTROL_TAG.has(name);
     const dl = p.pl + (isLink ? 1 : 0), dc = p.pc + (isCtl ? 1 : 0);
@@ -286,34 +348,40 @@ function* summarize(D, ord, m, match, G) {
   };
   for (let i = 0; i < m; i++) {
     G.tick(1); if (G.due()) yield;
-    const id = ord[i], top = stack[stack.length - 1];
+    /* `i` and `j` are below `m`, `ord.length` and `match.length`, and a token's name id is below `D.names.length`: the `?? 0`s, `?? -1`s and
+       `?? ""`s below never answer */
+    const id = ord[i] ?? 0, top = stack[stack.length - 1] ?? base;
     if (id === HR) continue;
     if (id === GAP || D.k[id] === K_TEXT || D.k[id] === K_GAP) {   /* a run of text, the gaps in it spaces: one segment between two tags */
       let j = i, raw = "";
-      while (j < m && (ord[j] === GAP || (ord[j] >= 0 && (D.k[ord[j]] === K_TEXT || D.k[ord[j]] === K_GAP)))) { raw += ord[j] >= 0 && D.k[ord[j]] === K_TEXT ? D.text(ord[j]) : " "; j++; }
+      while (j < m) {
+        const t = ord[j] ?? 0;
+        if (!(t === GAP || (t >= 0 && (D.k[t] === K_TEXT || D.k[t] === K_GAP)))) break;
+        raw += t >= 0 && D.k[t] === K_TEXT ? D.text(t) : " "; j++;
+      }
       const seg = decodeReferences(raw.replace(/\s+/g, " "));
       if (glyphCount(seg) > 0) addText(top, seg);
       i = j - 1; continue;
     }
     const k = D.k[id];
-    const name = D.names[D.nm[id]];
+    const name = D.names[D.nm[id] ?? 0] ?? "";
     if (k === K_START) {
-      if (match[i] > i) { stack.push(fresh(i)); continue; }
+      if ((match[i] ?? -1) > i) { stack.push(fresh(i)); continue; }
       /* a start tag never closed (or void): its effect holds to the end of the element it stands in */
       if (name === "a") { top.pl++; top.fl |= F_SEEN_LINK; }
       else if (name === "input") top.fl |= F_SEEN_CTL;
       else if (CONTROL_TAG.has(name)) { top.pc++; if (name !== "label") top.fl |= F_SEEN_CTL; }
       continue;
     }
-    if (k === K_END && match[i] >= 0) {
-      const st = match[i];
-      let f = stack[stack.length - 1];
-      while (stack.length > 1 && f.i !== st) { stack.pop(); f = stack[stack.length - 1]; }   /* crossed elements: the ones inside are folded away */
+    const st = match[i] ?? -1;
+    if (k === K_END && st >= 0) {
+      let f = stack[stack.length - 1] ?? base;
+      while (stack.length > 1 && f.i !== st) { stack.pop(); f = stack[stack.length - 1] ?? base; }   /* crossed elements: the ones inside are folded away */
       if (stack.length > 1 && f.i === st) {
         stack.pop();
         mask[st] = f.mask; fl[st] = f.fl; said[st] = f.fl & F_LONG ? null : f.said; done[st] = 1;
-        const sid = ord[st];
-        merge(stack[stack.length - 1], f, D.names[D.nm[sid]], /^[A-Za-z0-9_]*/.exec(D.names[D.nm[sid]])[0]);
+        const sid = ord[st] ?? 0, sname = D.names[D.nm[sid] ?? 0] ?? "";
+        merge(stack[stack.length - 1] ?? base, f, sname, (/^[A-Za-z0-9_]*/.exec(sname) ?? [""])[0]);
       }
     }
   }
@@ -321,28 +389,36 @@ function* summarize(D, ord, m, match, G) {
 }
 
 /* ---- the whole pass ---- */
+/** @param {string} html0 @param {Guard} G @returns {Generator<undefined, string, unknown>} */
 function* pass(html0, G) {
   const html = dropHead(html0);
   const D = yield* tokenize(html, G);
   return yield* stages(D, G);
 }
+/* In the stages below every position `i`, `j` is below `m`, which is `ord.length` and `match.length`, a token's name id is below
+   `D.names.length`, and `sum`'s arrays are `m` long: each `?? 0`, `?? -1`, `?? ""` and `?? null` on such a read never answers. */
+/** @param {Doc} D @param {Guard} G @returns {Generator<undefined, string, unknown>} */
 function* stages(D, G) {
+  /** @type {(n: number) => Int32Array} */
   const ordAll = (n) => { const o = new Int32Array(n); for (let i = 0; i < n; i++) o[i] = i; return o; };
   let ord = ordAll(D.n), m = D.n;
   /* navigation goes with its contents */
   let match = pair(D, ord, m);
-  const isNav = (i) => { const id = ord[i]; const name = D.names[D.nm[id]]; return name === "nav" || roleOf(attrsOf(D, id)) === "navigation"; };
+  /** @type {(i: number) => boolean} */
+  const isNav = (i) => { const id = ord[i] ?? 0; const name = D.names[D.nm[id] ?? 0]; return name === "nav" || roleOf(attrsOf(D, id)) === "navigation"; };
   ord = yield* dropStage(D, ord, m, match, isNav, G); m = ord.length;
   /* the page's region: its main, else its article, else its landmark furniture is taken out */
   match = pair(D, ord, m);
   const mainId = D.nameId.get("main"), articleId = D.nameId.get("article");
-  const roleMain = (() => { for (let i = 0; i < m; i++) { const id = ord[i]; if (id >= 0 && D.k[id] === K_START) { const a = attrsOf(D, id); if (a.length > 4 && /\srole\s*=\s*["']?main\b/i.test(a)) return true; } } return false; })();
+  const roleMain = (() => { for (let i = 0; i < m; i++) { const id = ord[i] ?? 0; if (id >= 0 && D.k[id] === K_START) { const a = attrsOf(D, id); if (a.length > 4 && /\srole\s*=\s*["']?main\b/i.test(a)) return true; } } return false; })();
+  /** @type {Int32Array | null} */
   let region = null;
   if (mainId !== undefined) region = yield* contentsOf(D, ord, m, match, mainId, G);
   if (!region && articleId !== undefined) region = yield* contentsOf(D, ord, m, match, articleId, G);
   const hasRegion = region !== null || roleMain;
   if (!region) {
-    const isFurn = (i) => { const id = ord[i]; const name = D.names[D.nm[id]]; return FURNITURE_NAME.has(name) || FURNITURE_ROLE.has(roleOf(attrsOf(D, id))); };
+    /** @type {(i: number) => boolean} */
+    const isFurn = (i) => { const id = ord[i] ?? 0; const name = D.names[D.nm[id] ?? 0] ?? ""; return FURNITURE_NAME.has(name) || FURNITURE_ROLE.has(roleOf(attrsOf(D, id))); };
     region = yield* dropStage(D, ord, m, match, isFurn, G);
   }
   ord = region; m = ord.length;
@@ -351,34 +427,38 @@ function* stages(D, G) {
   const sum = yield* summarize(D, ord, m, match, G);
   const needProse = hasRegion;
   const holds = needProse ? makeHolds(D, ord, match, 16 * m + 4096) : null;
+  /** @type {(i: number) => boolean} */
   const kept = (i) => {
-    const id = ord[i], name = D.names[D.nm[id]], attrs = attrsOf(D, id);
+    const id = ord[i] ?? 0, name = D.names[D.nm[id] ?? 0] ?? "", attrs = attrsOf(D, id), end = match[i] ?? -1;
     if (isFurnitureByAttribute(name, attrs)) return true;
-    if (NOTICE_CANDIDATE.has(name) && !D.sc[id] && match[i] > i && sum.done[i]) {
-      const f = sum.fl[i], loose = (sum.mask[i] & 1) !== 0 || (f & F_CARD_SEG) !== 0, long = (f & F_LONG) !== 0;
+    if (NOTICE_CANDIDATE.has(name) && !D.sc[id] && end > i && sum.done[i]) {
+      const f = sum.fl[i] ?? 0, loose = ((sum.mask[i] ?? 0) & 1) !== 0 || (f & F_CARD_SEG) !== 0, long = (f & F_LONG) !== 0;
       if (!(loose && long)) {
         const listed = LISTING.has(name) || (f & F_LISTING) !== 0;
         const linksOnly = (f & F_SEEN_LINK) !== 0 && (f & F_SEEN_CTL) === 0;
         if (!loose && (f & (F_SEEN_LINK | F_SEEN_CTL)) !== 0 && BLOCK_CANDIDATE.has(name) && !(linksOnly && listed)) return true;
-        const text = sum.said[i] === null ? null : sum.said[i].replace(/\s+/g, " ").trim();
+        const said = sum.said[i] ?? null;
+        const text = said === null ? null : said.replace(/\s+/g, " ").trim();
         if (!long && text && NOTICE_TEXT.some((re) => re.test(text))) return true;
       }
     }
-    if (hasRegion && !NEVER_BY_ATTRIBUTE.has(name) && roleOf(attrs) !== "main" && !D.isVoid[D.nm[id]] && !D.sc[id] && isNamedFurniture(attrs)
-        && match[i] > i && !holds(i)) return true;
+    /* `holds` is made exactly when `hasRegion` (`needProse`), so `holds !== null` is `hasRegion` */
+    if (holds !== null && !NEVER_BY_ATTRIBUTE.has(name) && roleOf(attrs) !== "main" && !D.isVoid[D.nm[id] ?? 0] && !D.sc[id] && isNamedFurniture(attrs)
+        && end > i && !holds(i)) return true;
     return false;
   };
   ord = yield* dropStage(D, ord, m, match, kept, G); m = ord.length;
   /* a skip link goes */
   match = pair(D, ord, m);
+  /** @type {(i: number) => boolean} */
   const isSkip = (i) => {
-    const id = ord[i];
-    if (D.names[D.nm[id]] !== "a" || match[i] <= i) return false;
+    const id = ord[i] ?? 0, end = match[i] ?? -1;
+    if (D.names[D.nm[id] ?? 0] !== "a" || end <= i) return false;
     const href = attrOf(attrsOf(D, id), "href");
     if (href === null || !href.trim().startsWith("#")) return false;
     let said = "";
-    for (let j = i + 1; j < match[i] && j < i + 64 && said.length < 24; j++) {
-      const t = ord[j];
+    for (let j = i + 1; j < end && j < i + 64 && said.length < 24; j++) {
+      const t = ord[j] ?? 0;
       if (t === GAP) said += " ";
       else if (t >= 0 && (D.k[t] === K_TEXT)) said += D.text(t);
     }
@@ -387,18 +467,19 @@ function* stages(D, G) {
   ord = yield* dropStage(D, ord, m, match, isSkip, G); m = ord.length;
   /* the text: a block tag ends a paragraph, a break a line, a row's cells are told apart by a tab. R51 (fix round 10, cause 18b): a block inside a
      table cell (a `p`, a `div`, a list item) does not end the row; it is a gap between the cell's words, so a row stays one paragraph. */
+  /** @type {string[]} */
   const out = [];
   let run = "", cells = 0, inCell = 0, cellWords = false;
   const flush = () => { if (run) { out.push(run.replace(/\s+/g, " ")); run = ""; } };
   for (let i = 0; i < m; i++) {
     G.tick(1); if (G.due()) yield;
-    const id = ord[i];
+    const id = ord[i] ?? 0;
     if (id === GAP) { run += " "; continue; }
     if (id === HR) { flush(); out.push("\n\n"); continue; }
     const k = D.k[id];
     if (k === K_TEXT) { const chunk = D.text(id); if (inCell > 0 && !cellWords && /\S/.test(chunk)) cellWords = true; run += chunk; continue; }
     if (k === K_GAP) { run += " "; continue; }
-    const nm = D.nm[id], name = D.names[nm];
+    const nm = D.nm[id] ?? 0, name = D.names[nm];
     const rowPart = name === "table" || name === "tr" || name === "thead" || name === "tbody" || name === "tfoot";
     if (inCell > 0 && D.block[nm] && !rowPart) { if (cellWords && run && !/\s$/.test(run)) run += " "; else if (cellWords && !run) run = " "; continue; }
     if (D.cell[nm]) run = run.replace(/\s+$/, "");
@@ -413,20 +494,23 @@ function* stages(D, G) {
 
 /* holdsProse for a block: the text of its own contents (its non-prose descendants out, its own tag no part of it) holds a sentence. A block costs its
    own tokens; the work of all the blocks asked is held to a count (a nesting of named blocks cannot make it quadratic), past which a block is kept. */
+/** @param {Doc} D @param {Int32Array} ord @param {Int32Array} match @param {number} budget @returns {(i: number) => boolean} */
 function makeHolds(D, ord, match, budget) {
   let spent = 0;
+  /* `i`, `q` are positions below `ord.length` and `match.length`, and a token's name id is below `D.names.length`: the `?? -1`, `?? 0`,
+     `?? ""` and `?? q` never answer */
   return (i) => {
-    const j = match[i];
+    const j = match[i] ?? -1;
     if (j <= i) return false;
     if (spent > budget) return true;
     let text = "";
     for (let q = i + 1; q < j; q++) {
       spent++;
-      const id = ord[q];
+      const id = ord[q] ?? 0;
       if (id < 0) { text += " "; continue; }
       const k = D.k[id];
       if (k === K_TEXT) text += D.text(id);
-      else if (k === K_START && match[q] > q && NON_PROSE.has(D.names[D.nm[id]])) { q = match[q]; text += " "; }
+      else if (k === K_START && (match[q] ?? -1) > q && NON_PROSE.has(D.names[D.nm[id] ?? 0] ?? "")) { q = match[q] ?? q; text += " "; }
       else text += " ";
       if (text.length > PROSE_SCAN_MAX) return true;
     }
@@ -445,6 +529,7 @@ function makeHolds(D, ord, match, budget) {
      text and attributes as strings (`D.text`, `D.attr`), since the page is not there to slice. */
 const NEED = Symbol("NEED_MORE");
 
+/** @param {string} html @param {boolean} final @returns {string | typeof NEED} the page with its head cut, or NEED while more of the page could change where it ends */
 function dropHeadStep(html, final) {
   const open = /<head\b(?:"[^"]*"|'[^']*'|[^'">])*>/i.exec(html);
   /* the text starts at the first candidate: a match elsewhere means the first did not (yet) match, and more of the page may make it */
@@ -453,7 +538,7 @@ function dropHeadStep(html, final) {
   let at = open.index + open[0].length;
   const tag = /<(\/?)([A-Za-z][A-Za-z0-9:-]*)(?:"[^"]*"|'[^']*'|[^'">])*>/y;
   for (;;) {
-    const ws = /^\s*/.exec(html.slice(at, at + 1024))[0].length;
+    const ws = (/^\s*/.exec(html.slice(at, at + 1024)) ?? [""])[0].length;   /* `^\s*` always matches: `?? [""]` never answers */
     at += ws;
     if (at >= html.length) { if (!final) return NEED; break; }
     if (!final && html.length - at < 4 && "<!--".startsWith(html.slice(at))) return NEED;
@@ -467,13 +552,13 @@ function dropHeadStep(html, final) {
     const m = tag.exec(html);
     if (!m) {
       if (!final) {
-        const c = html.charCodeAt(at + 1), letter = (x) => (x >= 65 && x <= 90) || (x >= 97 && x <= 122);
+        const c = html.charCodeAt(at + 1), letter = /** @param {number} x @returns {boolean} */ (x) => (x >= 65 && x <= 90) || (x >= 97 && x <= 122);
         const definite = at + 1 < html.length && !(c === 47 || letter(c)) || (c === 47 && at + 2 < html.length && !letter(html.charCodeAt(at + 2)));
         if (!definite) return NEED;
       }
       break;
     }
-    const name = m[2].toLowerCase();
+    const name = (m[2] ?? "").toLowerCase();   /* the name group always takes part */
     if (m[1] && name === "head") { at = tag.lastIndex; break; }
     if (m[1] || !HEAD_CONTENT.has(name)) break;
     at = tag.lastIndex;
@@ -488,6 +573,7 @@ function dropHeadStep(html, final) {
   return html.slice(0, open.index) + " " + html.slice(at);
 }
 
+/** @param {AsyncIterable<string>} chunks @returns {AsyncGenerator<string, void, unknown>} */
 async function* dropHeadStream(chunks) {
   let state = "scan", carry = "", h = "";
   for await (const chunk of chunks) {
@@ -515,25 +601,31 @@ async function* dropHeadStream(chunks) {
     if (r !== NEED) { yield r; state = "pass"; h = ""; }
   }
   if (state === "scan" && carry) yield carry;
-  else if (state === "head") yield dropHeadStep(h, true);
+  /* cast: with `final` true `dropHeadStep` never answers NEED (each NEED it returns is under `!final`) */
+  else if (state === "head") yield /** @type {string} */ (dropHeadStep(h, true));
 }
 
+/** @typedef {{end: string, tail: string, raw?: never} | {raw: RegExp, tail: string, end?: never}} OpenGap a comment, CDATA or raw-text element still open */
+/** @returns {{feed: (chunk: string, final: boolean) => void, doc: () => StreamDoc}} */
 function streamTokenizer() {
   let cap = 4096;
-  const D = { n: 0, k: new Uint8Array(cap), nm: new Int32Array(cap), sc: new Uint8Array(cap), names: [], nameId: new Map(), isVoid: [], block: [], cell: [],
-              tx: [], at: [] };
+  /** @type {(name: string) => number} */
   const intern = (name) => {
     let id = D.nameId.get(name);
     if (id === undefined) {
       id = D.names.length; D.names.push(name); D.nameId.set(name, id);
-      const stem = /^[A-Za-z0-9_]*/.exec(name)[0];
+      const stem = (/^[A-Za-z0-9_]*/.exec(name) ?? [""])[0];   /* the pattern always matches: `?? [""]` never answers */
       D.isVoid.push(VOID.has(name)); D.block.push(BLOCK.has(stem)); D.cell.push(CELL.has(stem));
     }
     return id;
   };
-  D.intern = intern; D.HR = intern("hr");
-  D.text = (id) => D.tx[id];
-  D.attr = (id) => D.at[id] ?? "";
+  /* the reader functions are members from the start (and `HR` is set just below), so the object has its whole shape when made; `text` is asked
+     only of a text token, whose text is always kept, so its `?? ""` never answers */
+  /** @type {StreamDoc} */
+  const D = { n: 0, k: new Uint8Array(cap), nm: new Int32Array(cap), sc: new Uint8Array(cap), names: [], nameId: new Map(), isVoid: [], block: [], cell: [],
+              tx: [], at: [], intern, HR: 0, text: (id) => D.tx[id] ?? "", attr: (id) => D.at[id] ?? "" };
+  D.HR = intern("hr");
+  /** @type {(k: number, nm?: number, sc?: number, text?: string | null, attrs?: string | null) => void} */
   const push = (k, nm = 0, sc = 0, text = null, attrs = null) => {
     if (D.n === cap) {
       cap *= 2;
@@ -545,9 +637,13 @@ function streamTokenizer() {
     if (text !== null) D.tx[i] = text;
     if (attrs) D.at[i] = attrs;
   };
-  let carry = "", gap = null;
+  let carry = "";
+  /** @type {OpenGap | null} */
+  let gap = null;
   const pushGap = () => push(K_GAP);
+  /** @type {(t: string) => void} */
   const pushText = (t) => push(K_TEXT, 0, 0, t);
+  /** @param {string} chunk @param {boolean} final @returns {void} */
   function feed(chunk, final) {
     let buf;
     if (gap) {
@@ -619,6 +715,11 @@ function streamTokenizer() {
 }
 
 /* the visible text of a page that arrives as decoded windows (an async iterable of strings), the same text `visibleTextOfHtml` makes of the whole */
+/**
+ * @param {AsyncIterable<string>} chunks
+ * @param {{yieldNow?: () => (Promise<void> | void), stretch?: number, stats?: HtmlStats | null}} [options]
+ * @returns {Promise<string>}
+ */
 export async function visibleTextOfHtmlStream(chunks, { yieldNow, stretch = HTML_STRETCH, stats = null } = {}) {
   const T = streamTokenizer();
   for await (const c of dropHeadStream(chunks)) {
@@ -635,13 +736,16 @@ export async function visibleTextOfHtmlStream(chunks, { yieldNow, stretch = HTML
 }
 
 /* ---- runners ---- */
+/** @type {(stretch: number, stats: HtmlStats | null) => Guard} */
 const guard = (stretch, stats) => {
   let since = 0, total = 0;
   return { tick(n) { since += n; total += n; }, due() { if (since < stretch) return false; if (stats) stats.longest = Math.max(stats.longest || 0, since); since = 0; return true; },
            close() { if (stats) { stats.longest = Math.max(stats.longest || 0, since); stats.total = total; } } };
 };
+/** @type {number} */
 export const HTML_STRETCH = 65536;
 /* the visible text of an HTML page, synchronously */
+/** @param {string} html @param {{stats?: HtmlStats | null}} [options] @returns {string} */
 export function visibleTextOfHtml(html, { stats = null } = {}) {
   const G = guard(Infinity, stats);
   const it = pass(String(html), G);
@@ -651,6 +755,11 @@ export function visibleTextOfHtml(html, { stats = null } = {}) {
   return r.value;
 }
 /* the same, the turn given back (`yieldNow`) after every `stretch` tokens walked; `stats.longest` is the most tokens walked between two yields */
+/**
+ * @param {string} html
+ * @param {{yieldNow?: () => (Promise<void> | void), stretch?: number, stats?: HtmlStats | null}} [options]
+ * @returns {Promise<string>}
+ */
 export async function visibleTextOfHtmlYielding(html, { yieldNow, stretch = HTML_STRETCH, stats = null } = {}) {
   const G = guard(stretch, stats);
   const it = pass(String(html), G);
