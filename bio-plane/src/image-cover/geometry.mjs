@@ -22,45 +22,74 @@ export const COVER_MAX_PIXELS = boundOf("image", "pixels");
 export const COVER_MAX_STRIDE = boundOf("image", "row_stride");
 export const COVER_MAX_CHUNKS = boundOf("image", "chunks");
 
+/**
+ * Every refusal code of `coverAreas` and `stripMetadata` (R3, R8, R10).
+ * @typedef {"NOT_A_COVERABLE_FORMAT" | "UNSUPPORTED_JPEG_PROCESS" | "PNG_INTERLACED" | "AREA_MALFORMED" | "AREA_OUTSIDE" | "PHOTO_TOO_LARGE" | "TRUNCATED_IMAGE_DATA" | "IMAGE_DATA_CORRUPT" | "IMAGE_TOO_LARGE" | "NOT_A_STRIPPABLE_FORMAT" | "ANIMATED_IMAGE"} RefusalCode
+ */
+/**
+ * A half-open rectangle `[x0, y0, x1, y1]` of pixels, `x0 < x1` and `y0 < y1`, each a safe integer.
+ * @typedef {[number, number, number, number]} Rect
+ */
+/** A half-open span `[c0, c1)` of cells in one row. @typedef {[number, number]} Span */
+
 export class CoverRefusal extends Error {
+  /** @param {RefusalCode} code @param {string} detail */
   constructor(code, detail) {
     super(`${code}: ${detail}`);
+    /** @type {RefusalCode} */
     this.code = code;
+    /** @type {string} */
     this.detail = detail;
   }
 }
 
+/** A list, read element by element as values of no known kind. @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+
+/** Four safe integers with `x0 < x1` and `y0 < y1`. @param {unknown} a @returns {a is Rect} */
+function isRect(a) {
+  if (!isList(a) || a.length !== 4) return false;
+  const [x0, y0, x1, y1] = a;
+  return typeof x0 === "number" && typeof y0 === "number" && typeof x1 === "number" && typeof y1 === "number" &&
+    Number.isSafeInteger(x0) && Number.isSafeInteger(y0) && Number.isSafeInteger(x1) && Number.isSafeInteger(y1) &&
+    x0 < x1 && y0 < y1;
+}
+
 /** Check the areas' shape before any byte is read (R3 `AREA_MALFORMED`). */
+/** @param {unknown} areas @returns {asserts areas is readonly Rect[]} @throws {CoverRefusal} AREA_MALFORMED */
 export function checkAreas(areas) {
-  if (!Array.isArray(areas)) throw new CoverRefusal("AREA_MALFORMED", "areas must be a list of [x0, y0, x1, y1] rectangles");
+  if (!isList(areas)) throw new CoverRefusal("AREA_MALFORMED", "areas must be a list of [x0, y0, x1, y1] rectangles");
   areas.forEach((a, i) => {
-    const ok = Array.isArray(a) && a.length === 4 && a.every((v) => Number.isSafeInteger(v)) && a[0] < a[2] && a[1] < a[3];
-    if (!ok) throw new CoverRefusal("AREA_MALFORMED", `area ${i} is not four integers [x0, y0, x1, y1] with x0 < x1 and y0 < y1`);
+    if (!isRect(a)) throw new CoverRefusal("AREA_MALFORMED", `area ${i} is not four integers [x0, y0, x1, y1] with x0 < x1 and y0 < y1`);
   });
 }
 
-/** Refuse a photo declaring more than `max` pixels (R3 `PHOTO_TOO_LARGE`), from its header alone. */
+/** Refuse a photo declaring more than `max` pixels (R3 `PHOTO_TOO_LARGE`), from its header alone.
+ *  @param {number} w @param {number} h @param {number} max @returns {void} @throws {CoverRefusal} */
 export function checkPixels(w, h, max) {
   if (w * h > max) throw new CoverRefusal("PHOTO_TOO_LARGE", localize("image-cover.geometry.the_photo_declares_w_x", "the photo declares {w} x {h} pixels, over the {max} this module covers", { w: String(w), h: String(h), max: String(max) }));
 }
 
-/** Refuse a PNG whose declared row (`stride` bytes) is over the bound (R10 `IMAGE_TOO_LARGE`), before a buffer is sized. */
+/** Refuse a PNG whose declared row (`stride` bytes) is over the bound (R10 `IMAGE_TOO_LARGE`), before a buffer is sized.
+ *  @param {number} stride @returns {void} @throws {CoverRefusal} */
 export function checkStride(stride) {
   if (stride > COVER_MAX_STRIDE)
     throw new CoverRefusal("IMAGE_TOO_LARGE", localize("limit.image.row_stride", "the image declares rows of {size} bytes, over the {bound} this module reads", { size: String(stride), bound: String(COVER_MAX_STRIDE) }));
 }
 
 /** Refuse an image holding more than the bound of `unit` (chunks, markers or boxes; R10 `IMAGE_TOO_LARGE`); `count` is
- *  the number reached when the walk stopped. */
+ *  the number reached when the walk stopped. @param {number} count @param {string} unit @returns {void} @throws {CoverRefusal} */
 export function checkCount(count, unit) {
   if (count > COVER_MAX_CHUNKS)
     throw new CoverRefusal("IMAGE_TOO_LARGE", localize("limit.image.chunks", "the image holds at least {size} {unit}, over the {bound} this module reads", { size: String(count), unit: String(unit), bound: String(COVER_MAX_CHUNKS) }));
 }
 
-/** The displayed size of a stored `w` x `h` raster under EXIF orientation `o`. */
+/** The displayed size of a stored `w` x `h` raster under EXIF orientation `o`.
+ *  @type {(w: number, h: number, o: number) => [number, number]} */
 export const displayedSize = (w, h, o) => (o >= 5 ? [h, w] : [w, h]);
 
 /* A displayed pixel (dx, dy) back to its stored pixel, for a stored raster W x H (EXIF 2.32 §4.6.5, Orientation). */
+/** @param {number} dx @param {number} dy @param {number} W @param {number} H @param {number} o @returns {[number, number]} */
 function toStored(dx, dy, W, H, o) {
   switch (o) {
     case 2: return [W - 1 - dx, dy];
@@ -75,7 +104,8 @@ function toStored(dx, dy, W, H, o) {
 }
 
 /** Each area as a half-open rectangle `[x0, y0, x1, y1]` of the stored raster, clipped to it. An area wholly
- *  outside the displayed picture is refused `AREA_OUTSIDE` (R3). */
+ *  outside the displayed picture is refused `AREA_OUTSIDE` (R3).
+ *  @param {readonly Rect[]} areas @param {number} W @param {number} H @param {number} o @returns {Rect[]} @throws {CoverRefusal} */
 export function storedRects(areas, W, H, o) {
   const [DW, DH] = displayedSize(W, H, o);
   return areas.map((a, i) => {
@@ -84,34 +114,47 @@ export function storedRects(areas, W, H, o) {
       throw new CoverRefusal("AREA_OUTSIDE", localize("image-cover.geometry.area_i_lies_wholly_outside", "area {i} lies wholly outside the {DW} x {DH} picture", { i: String(i), DW: String(DW), DH: String(DH) }));
     const cx0 = Math.max(0, x0), cy0 = Math.max(0, y0), cx1 = Math.min(DW, x1), cy1 = Math.min(DH, y1);
     const [ax, ay] = toStored(cx0, cy0, W, H, o), [bx, by] = toStored(cx1 - 1, cy1 - 1, W, H, o);
-    return [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx) + 1, Math.max(ay, by) + 1];
+    /** @type {Rect} */
+    const r = [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx) + 1, Math.max(ay, by) + 1];
+    return r;
   });
 }
 
-/** The union of the spans `[c0, c1)` in one row of cells, given each rectangle's cell range; sorted, merged. */
+/** The union of the spans `[c0, c1)` in one row of cells, given each rectangle's cell range; sorted, merged.
+ *  @param {Span[]} spans sorted in place @returns {Span[]} */
 export function mergeSpans(spans) {
   if (spans.length < 2) return spans;
   spans.sort((p, q) => p[0] - q[0]);
-  const out = [spans[0].slice()];
+  const first = spans[0];
+  if (!first) return spans;
+  /** @type {Span} */
+  let last = [first[0], first[1]];
+  const out = [last];
   for (let i = 1; i < spans.length; i++) {
-    const last = out[out.length - 1], s = spans[i];
+    const s = spans[i];
+    if (!s) continue;
     if (s[0] <= last[1]) last[1] = Math.max(last[1], s[1]);
-    else out.push(s.slice());
+    else { last = [s[0], s[1]]; out.push(last); }
   }
   return out;
 }
 
 /* ── EXIF: Orientation in, Orientation alone out ──────────────────────────── */
 
-/** The Orientation (1–8) in a TIFF-structured EXIF block (IFD0, tag 0x0112); 1 when absent or unreadable. */
+/** The Orientation (1–8) in a TIFF-structured EXIF block (IFD0, tag 0x0112); 1 when absent or unreadable.
+ *  @param {Uint8Array | null | undefined} t @returns {number} */
 export function orientationOf(t) {
   if (!t || t.length < 8) return 1;
   const le = t[0] === 0x49 && t[1] === 0x49;
   if (!le && !(t[0] === 0x4d && t[1] === 0x4d)) return 1;
-  const u16 = (p) => (p + 2 > t.length ? -1 : le ? t[p] | (t[p + 1] << 8) : (t[p] << 8) | t[p + 1]);
+  /** @param {number} p @returns {number} */
+  const at = (p) => t[p] ?? 0;
+  /** @param {number} p @returns {number} */
+  const u16 = (p) => (p + 2 > t.length ? -1 : le ? at(p) | (at(p + 1) << 8) : (at(p) << 8) | at(p + 1));
+  /** @param {number} p @returns {number} */
   const u32 = (p) => (p + 4 > t.length ? -1 : le
-    ? (t[p] | (t[p + 1] << 8) | (t[p + 2] << 16)) + t[p + 3] * 0x1000000
-    : t[p] * 0x1000000 + ((t[p + 1] << 16) | (t[p + 2] << 8) | t[p + 3]));
+    ? (at(p) | (at(p + 1) << 8) | (at(p + 2) << 16)) + at(p + 3) * 0x1000000
+    : at(p) * 0x1000000 + ((at(p + 1) << 16) | (at(p + 2) << 8) | at(p + 3)));
   if (u16(2) !== 42) return 1;
   const ifd = u32(4);
   const n = u16(ifd);
@@ -127,7 +170,8 @@ export function orientationOf(t) {
   return 1;
 }
 
-/** A TIFF structure holding one IFD with Orientation alone, and no next IFD (so no thumbnail): 26 bytes. */
+/** A TIFF structure holding one IFD with Orientation alone, and no next IFD (so no thumbnail): 26 bytes.
+ *  @param {number} o @returns {Uint8Array} */
 export function orientationTiff(o) {
   return Uint8Array.from([0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, o, 0, 0, 0, 0, 0, 0]);
 }

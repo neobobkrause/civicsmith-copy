@@ -7,8 +7,13 @@ import { mkdirSync, writeFileSync, statSync, copyFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, basename } from "node:path";
 
+/** @typedef {{ ok: boolean, pages: number, chars: number, calls: number, slowest: number }} Answer the probe worker's answer for the file read by ranges */
+
+/** @type {(p: string) => string} */
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const [dir, path, n = "100"] = process.argv.slice(2);
+/** @type {(ms: number) => Promise<void>} */
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const [dir = "", path = "", n = "100"] = process.argv.slice(2);
 if (!dir || !path) { console.error("usage: workerd-range.probe.mjs <dir> <pdf> [pages per call]"); process.exit(2); }
 const BIN = here("../../../node_modules/.bin/");
 mkdirSync(join(dir, "pdfs"), { recursive: true });
@@ -34,6 +39,9 @@ execFileSync(BIN + "esbuild", [join(dir, "worker.mjs"), "--bundle", "--format=es
   "--conditions=workerd,worker,import", "--external:node:*", `--outfile=${join(dir, "worker.bundle.mjs")}`, "--log-level=warning"]);
 const file = basename(path);
 copyFileSync(path, join(dir, "pdfs", file));
+/** workerd, its V8 old space held to `oldSpaceMB`, reading the file by ranges: its answer, or null where it gave none.
+ * @param {number} oldSpaceMB
+ * @returns {Promise<Answer | null>} */
 async function run(oldSpaceMB) {
   const port = 19000 + Math.floor(Math.random() * 900);
   writeFileSync(join(dir, "config.capnp"), `using Workerd = import "/workerd/workerd.capnp";
@@ -47,9 +55,9 @@ const w :Workerd.Worker = (modules = [(name = "worker", esModule = embed "worker
   const p = spawn(BIN + "workerd", ["serve", join(dir, "config.capnp")], { stdio: "ignore" });
   try {
     let up = false;
-    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await new Promise((r) => setTimeout(r, 200)); } }
+    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await pause(200); } }
     if (!up) return null;
-    return await fetch(`http://127.0.0.1:${port}/?f=${file}&n=${n}`).then((x) => x.json()).catch(() => null);
+    return await fetch(`http://127.0.0.1:${port}/?f=${file}&n=${n}`).then((x) => /** @type {Promise<Answer>} */ (x.json())).catch(() => null);
   } finally { p.kill("SIGKILL"); }
 }
 let lo = 16, hi = Number(process.env.PROBE_HI || 320);

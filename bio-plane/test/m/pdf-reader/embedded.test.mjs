@@ -11,25 +11,55 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { extractPdfStructure } from "../../../src/pdfstructure.mjs";
-import { build, FONT_OBJS, FONTS, bytesOf } from "./pdf.mjs";
+import { build, FONT_OBJS, FONTS, bytesOf, merged } from "./pdf.mjs";
+/** @import { StreamBody } from "./pdf.mjs" */
+/** @import { PdfStructure, PdfLink } from "../../../src/pdfstructure.mjs" */
+
+/** @typedef {{ code: number | null, signal: string | null, out: string, err: string }} ChildRun how a child process ended and what it wrote */
+/** @typedef {{ ok: boolean, intra: unknown, peakMB: number }} EmbeddedAnswer what memory-child.mjs writes in its `embedded` mode */
 
 const CHILD = fileURLToPath(new URL("./memory-child.mjs", import.meta.url));
+/**
+ * @param {Uint8Array} b
+ * @returns {string} its SHA-256, hex
+ */
 const sha256 = (b) => createHash("sha256").update(b).digest("hex");
-/** `n` bytes that do not compress to nothing and are not the same at any two lengths (a seeded linear congruence). */
+/**
+ * `n` bytes that do not compress to nothing and are not the same at any two lengths (a seeded linear congruence).
+ * @param {number} n
+ * @param {number} [seed]
+ * @returns {Uint8Array}
+ */
 const noise = (n, seed = 1) => { const b = new Uint8Array(n); let x = seed >>> 0; for (let i = 0; i < n; i++) { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; b[i] = x >>> 24; } return b; };
+/**
+ * @param {Uint8Array} b
+ * @returns {string} its ASCIIHex form, with the end mark
+ */
 const hexOf = (b) => Buffer.from(b).toString("hex").toUpperCase() + ">";
 
-/** A one-page file with `data` attached by a FileAttachment annotation, the stream's dictionary entries `dict`. */
+/**
+ * A one-page file with `data` attached by a FileAttachment annotation, the stream's dictionary entries `dict`.
+ * @param {StreamBody} stream
+ * @param {string} [trailing]
+ * @returns {Uint8Array}
+ */
 function withFile(stream, trailing = "") {
-  return build({
-    1: "<< /Type /Catalog /Pages 2 0 R >>", 2: "<< /Type /Pages /Kids [100 0 R] /Count 1 >>", ...FONT_OBJS,
+  return build(merged({
+    1: "<< /Type /Catalog /Pages 2 0 R >>", 2: "<< /Type /Pages /Kids [100 0 R] /Count 1 >>" }, FONT_OBJS, {
     100: `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << ${FONTS} >> /Contents 101 0 R /Annots [402 0 R] >>`,
     101: { data: "BT /F1 12 Tf 40 700 Td (page) Tj ET" },
     400: stream, 401: "<< /Type /Filespec /F (a.bin) /EF << /F 400 0 R >> >>",
     402: "<< /Type /Annot /Subtype /FileAttachment /Rect [0 0 1 1] /Contents (a.bin) /FS 401 0 R >>",
-  }, { trailer: trailing });
+  }), { trailer: trailing });
 }
-const intra = (r) => r.links.filter((l) => l.partition === "intra" || l.target.why === "embedded_stream_undecodable");
+/**
+ * @param {PdfStructure} r
+ * @returns {PdfLink[]} the embedded file's records
+ */
+const intra = (r) => {
+  if (!r.ok) assert.fail(r.reason);
+  return r.links.filter((l) => l.partition === "intra" || ("why" in l.target && l.target.why === "embedded_stream_undecodable"));
+};
 
 const SIZES = [0, 1, 55, 56, 57, 63, 64, 65, 119, 120, 127, 128, 129, 1000, 4096, 100_003];
 
@@ -37,19 +67,23 @@ test("R22: an embedded file's sha256 and length are exact at every block boundar
   for (const n of SIZES) {
     const data = noise(n, n + 7);
     const want = sha256(data);
-    for (const [label, stream] of [
+    /** @type {Array<[string, StreamBody]>} */
+    const streams = [
       ["unfiltered", { dict: "/Type /EmbeddedFile", data }],
       ["Flate", { dict: "/Type /EmbeddedFile /Filter /FlateDecode", data: new Uint8Array(deflateSync(data)) }],
       ["Fl", { dict: "/Type /EmbeddedFile /Filter /Fl", data: new Uint8Array(deflateSync(data, { level: 0 })) }],
       ["[Flate]", { dict: "/Type /EmbeddedFile /Filter [/FlateDecode]", data: new Uint8Array(deflateSync(data, { level: 9 })) }],
-    ]) {
+    ];
+    for (const [label, stream] of streams) {
       const r = await extractPdfStructure(withFile(stream));
       const got = intra(r);
       assert.equal(got.length, 1, `${n} ${label}`);
-      assert.equal(got[0].partition, "intra", `${n} ${label}: ${JSON.stringify(got[0].target)}`);
-      assert.equal(got[0].target.sha256, want, `${n} ${label}`);
-      assert.equal(got[0].target.bytes, n, `${n} ${label}`);
-      assert.equal(got[0].target.name, "a.bin");
+      const [g] = got;
+      assert.ok(g);
+      assert.equal(g.partition, "intra", `${n} ${label}: ${JSON.stringify(g.target)}`);
+      assert.equal(g.target.sha256, want, `${n} ${label}`);
+      assert.equal(g.target.bytes, n, `${n} ${label}`);
+      assert.equal(g.target.name, "a.bin");
     }
   }
 });
@@ -58,6 +92,7 @@ test("R22: the streams the streaming hash does not take are decoded whole as bef
   const data = noise(5000, 3);
   const want = sha256(data);
   const z = new Uint8Array(deflateSync(data));
+  /** @type {Array<[string, StreamBody, boolean]>} */
   const cases = [
     ["ASCIIHex", { dict: "/Filter /ASCIIHexDecode", data: bytesOf(hexOf(data)) }, true],
     ["ASCIIHex then Flate", { dict: "/Filter [/ASCIIHexDecode /FlateDecode]", data: bytesOf(hexOf(z)) }, true],
@@ -69,12 +104,14 @@ test("R22: the streams the streaming hash does not take are decoded whole as bef
     const r = await extractPdfStructure(withFile(stream));
     const got = intra(r);
     assert.equal(got.length, 1, label);
+    const [g] = got;
+    assert.ok(g);
     if (ok) {
-      assert.equal(got[0].partition, "intra", label);
-      assert.equal(got[0].target.sha256, want, label);
-      assert.equal(got[0].target.bytes, data.length, label);
+      assert.equal(g.partition, "intra", label);
+      assert.equal(g.target.sha256, want, label);
+      assert.equal(g.target.bytes, data.length, label);
     } else {
-      assert.equal(got[0].target.why, "embedded_stream_undecodable", label);
+      assert.equal("why" in g.target ? g.target.why : undefined, "embedded_stream_undecodable", label);
     }
   }
   /* a PNG predictor is undone, as it was: the record is the hash of what the predictor leaves */
@@ -82,16 +119,21 @@ test("R22: the streams the streaming hash does not take are decoded whole as bef
   const framed = new Uint8Array(rows.length + 6);
   for (let r = 0; r < 6; r++) { framed[r * (cols + 1)] = 0; framed.set(rows.subarray(r * cols, r * cols + cols), r * (cols + 1) + 1); }
   const pred = await extractPdfStructure(withFile({ dict: `/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns ${cols} >>`, data: new Uint8Array(deflateSync(framed)) }));
-  assert.equal(intra(pred)[0].target.sha256, sha256(rows));
+  const p0 = intra(pred)[0];
+  assert.equal(p0 && "sha256" in p0.target ? p0.target.sha256 : undefined, sha256(rows));
 });
 
+/**
+ * @param {string} file
+ * @returns {Promise<ChildRun>}
+ */
 function child(file) {
   return new Promise((resolve) => {
     const p = spawn(process.execPath, ["--expose-gc", CHILD, "embedded", file], { stdio: ["ignore", "pipe", "pipe"] });
     let out = "", err = "";
-    p.stdout.on("data", (d) => (out += d));
-    p.stderr.on("data", (d) => (err += d));
-    p.on("close", (code, signal) => resolve({ code, signal, out, err }));
+    p.stdout.on("data", (/** @type {Uint8Array} */ d) => (out += d));
+    p.stderr.on("data", (/** @type {Uint8Array} */ d) => (err += d));
+    p.on("close", (/** @type {number | null} */ code, /** @type {string | null} */ signal) => resolve({ code, signal, out, err }));
   });
 }
 
@@ -107,7 +149,7 @@ test("R22: a 60 MiB embedded file is hashed without being held: heap + array buf
     writeFileSync(file, withFile({ dict: "/Type /EmbeddedFile /Filter /FlateDecode", data: new Uint8Array(deflateSync(big, { level: 9 })) }));
     const r = await child(file);
     assert.equal(r.code, 0, r.err.slice(-400));
-    const m = JSON.parse(r.out);
+    const m = /** @type {EmbeddedAnswer} decodes this test's own child's answer */ (JSON.parse(r.out));
     assert.equal(m.ok, true);
     assert.deepEqual(m.intra, [{ sha: want, bytes: big.length }]);
     assert.ok(m.peakMB < 24, `peak ${m.peakMB.toFixed(1)} MB above the baseline for a 60 MiB embedded file`);
