@@ -13,8 +13,8 @@ const SOURCE = readFileSync(new URL("../../../src/csv-reader/index.mjs", import.
 
 test("R6 the bytes ceiling is the csv bytes row of READ_BOUNDS at its active figure: the standard's, since the light kinds take it (K4834)", () => {
   assert.equal(MEASURED_CSV_TEXT_BOUND_BYTES, boundOf("csv", "bytes"));
-  assert.equal(MEASURED_CSV_TEXT_BOUND_BYTES, READ_BOUNDS.csv.bytes.standard);
-  assert.ok(MEASURED_CSV_TEXT_BOUND_BYTES > READ_BOUNDS.csv.bytes.alpha, "no longer the alpha figure of 17 MiB");
+  assert.equal(MEASURED_CSV_TEXT_BOUND_BYTES, READ_BOUNDS.csv?.bytes?.standard);
+  assert.ok(MEASURED_CSV_TEXT_BOUND_BYTES > (READ_BOUNDS.csv?.bytes?.alpha ?? Infinity), "no longer the alpha figure of 17 MiB");
 });
 
 test("R6 R22 the module declares its ceilings through boundOf and holds no numeric literal for one", () => {
