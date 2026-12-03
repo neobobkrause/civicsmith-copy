@@ -14,6 +14,7 @@ import { DRIVE_CAPTURE_CHECKS, RENDER_CAPTURE_CHECKS, CAPTURE_REQUEST_ARM_CHECKS
          civicsmithUserAgent, CAPTURE_MAX, MULTIPART_KEEP_MAX } from "../../../src/acquisition/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 import { renderFailure } from "../capture-sources/fixtures.mjs";
+/** @import { FixtureProvenance, Routes, TestAnswer } from './fixture.mjs' */
 
 const ROW = (table, code) => [table[code].check, table[code].translation];
 
@@ -346,14 +347,14 @@ test("R10: hashed as it arrives, stored in parts of 8 MiB; each refusal named; e
   assert.equal(mp.status, 200);
   assert.equal(mp.body.document.capture.sha256, sha(big));
   assert.equal(mp.body.parts, 2);
-  for (const p of mp.body.document.parts) { assert.ok(w.held(p.sha256)); assert.equal(sha(w.bytesOf(p.sha256)), p.sha256); }
+  for (const p of mp.body.document.parts) { assert.ok(w.held(p.sha256)); assert.equal(sha(/** @type {Uint8Array} the bytes held */ (w.bytesOf(p.sha256))), p.sha256); }
   assert.deepEqual(mp.body.document.parts.map((p) => p.bytes), [8 * 1024 * 1024, 10], "parts of 8 MiB, whatever the chunking");
   assert.deepEqual(mp.body.document.parts.map((p) => p.file), ["snapshots/big.part000", "snapshots/big.part001"]);
   assert.ok(w.b.calls.filter((c) => c[0] === "put").every((c) => c[2] && c[2].sha256), "each part stored with its checksum");
   /* T51 (C5): a multipart capture is also kept whole, under its own digest, so every reader finds it as it finds a single part;
      the parts stay named and held (provenance R7 reads a capture past MULTIPART_KEEP_MAX by them). */
   assert.equal(w.held(sha(big)), true, "the whole is kept under its own hash (fix2-t51.test.mjs holds the rest of it)");
-  assert.equal(sha(w.bytesOf(sha(big))), sha(big));
+  assert.equal(sha(/** @type {Uint8Array} the bytes held */ (w.bytesOf(sha(big)))), sha(big));
   assert.deepEqual(outcome("https://a.example/big"), ["success"]);
   /* over 256 MiB: TOO_LARGE, the stream cancelled */
   let cancelled = false, sent = 0;
@@ -393,7 +394,7 @@ test("R11: existed for one part is whether it was held before this call; for sev
   const reg = world({ provOpts: { registered: [sha(big)] } });
   const rr = await run(reg, mr, { locator: "https://a.example/big" });
   assert.deepEqual([rr.body.existed, rr.body.existed_undetermined], [true, undefined]);
-  const silent = world({ prov: { recordReceipt() {}, registerHolds() { throw new Error("down"); } } });
+  const silent = world({ prov: /** @type {FixtureProvenance} a stand-in, as the act asks it */ (/** @type {unknown} */ ({ recordReceipt() {}, registerHolds() { throw new Error("down"); } })) });
   const s = await run(silent, mr, { locator: "https://a.example/big" });
   assert.equal(s.body.existed, null); assert.match(s.body.existed_undetermined, /could not be consulted/);
   /* over-strictness: the document a capture files does not depend on what existed, byte for byte */
@@ -438,7 +439,7 @@ test("R13: one receipt per filed capture under the document address (the resolve
   await run(w, { "https://s.example/p": page(HTML()) }, { locator: "https://s.example/p", subresources: true });
   assert.equal(w.prov.receipts.at(-1).address, "https://s.example/p");
   /* a failed receipt write does not fail the capture, and the capture is the same */
-  const failing = world({ prov: { recordReceipt() { throw new Error("down"); }, registerHolds: () => ({}) } });
+  const failing = world({ prov: /** @type {FixtureProvenance} a stand-in, as the act asks it */ (/** @type {unknown} */ ({ recordReceipt() { throw new Error("down"); }, registerHolds: () => ({}) })) });
   /* N998: the clock pinned for both captures (as in R2's), so the comparison is exact, with nothing normalised */
   mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-03-04T05:06:07.500Z") });
   let f, plain;
@@ -575,8 +576,8 @@ test("R18 (N80): every success answer carries the note composed from the enforce
   assert.equal(first.body.note, ACQUIRE_GRADE_NOTE);
   const cont = await run(w, routes, { locator: "https://s.example/p", subresources: true, continue: first.body.snapshot.continuation.session });
   assert.deepEqual([cont.status, cont.body.continued ? "continued" : null, cont.body.note], [200, "continued", ACQUIRE_GRADE_NOTE]);
-  for (const [routesR, body] of [[{}, { locator: "http://a.example/x" }], [{ "https://a.example/r": new Response("no", { status: 410 }) }, { locator: "https://a.example/r" }],
-                                 [{}, { locator: "https://drive.google.com/drive/folders/1AbCdEfGhIjK" }]]) {
+  for (const [routesR, body] of /** @type {Array<[Routes, {locator: string}]>} each refusal's routes and body */ ([[{}, { locator: "http://a.example/x" }], [{ "https://a.example/r": new Response("no", { status: 410 }) }, { locator: "https://a.example/r" }],
+                                 [{}, { locator: "https://drive.google.com/drive/folders/1AbCdEfGhIjK" }]])) {
     const r = await run(w, routesR, body);
     assert.equal(r.body.ok, false); assert.equal("note" in r.body, false, r.body.reason);
   }
@@ -722,7 +723,7 @@ test("R20 R28: every capture asks attestation's attest for a timestamp and, wher
   assert.deepEqual([m.status, mp.prov.holds.includes(sha(big))], [200, true]);
   assert.ok(m.body.document.attestation_attempts.every((x) => x.attempted === true), "asked, on the receipt's strength");
   /* the register cannot be asked: attest names what it could not do, recorded as an attempt not made; the capture stands */
-  const silent = world({ prov: { recordReceipt() {}, registerHolds() { throw new Error("down"); } } });
+  const silent = world({ prov: /** @type {FixtureProvenance} a stand-in, as the act asks it */ (/** @type {unknown} */ ({ recordReceipt() {}, registerHolds() { throw new Error("down"); } })) });
   const s = await run(silent, { "https://a.example/big": () => new Response(big) }, { locator: "https://a.example/big" });
   assert.equal(s.status, 200);
   assert.deepEqual(s.body.document.attestation_attempts.map((x) => [x.service, x.attempted, x.ok, x.note]), [["attest", false, false, "NO_SUCH_CAPTURE"]]);
@@ -743,7 +744,7 @@ test("R8 R25 R26: acquire writes no bundle or register row, keeps the raw bytes 
   assert.deepEqual({ ...count() }, before, "no bundle, file, history, manifest or register row");
   const d = r.body.document;
   assert.ok(w.held(d.capture.sha256));
-  assert.equal(sha(w.bytesOf(d.capture.sha256)), d.capture.sha256, "the raw bytes as served");
+  assert.equal(sha(/** @type {Uint8Array} the bytes held */ (w.bytesOf(d.capture.sha256))), d.capture.sha256, "the raw bytes as served");
   assert.equal(Buffer.from(w.bytesOf(d.capture.sha256)).toString(), SITE(), "never rewritten");
   assert.notEqual(r.body.snapshot.render_sha256, d.capture.sha256, "the companion is separate");
   assert.ok(d.renditions && d.renditions.length === 2);
@@ -923,7 +924,7 @@ test("R9 R16 (DEC-124): on every arm each outbound request names Civicsmith, the
   const r = await run(world({ env: rendererEnv(renderAnswer) }), { "https://r.example/page": page(HTML("<div id=app></div>")) }, { locator: "https://r.example/page", render: true });
   /* the capture-request arm with no delegated agent */
   const c = await arm(world(), { "https://a.example/doc": () => text("d") }, {});
-  for (const [what, x] of [["direct", d], ["archive", arch], ["render", r], ["capture-request", c]]) {
+  for (const [what, x] of /** @type {Array<[string, TestAnswer]>} each arm's answer */ ([["direct", d], ["archive", arch], ["render", r], ["capture-request", c]])) {
     assert.equal(x.status, 200, what);
     const sent = [...x.net.seen, ...x.net.attest];
     assert.ok(sent.length >= 1, what);

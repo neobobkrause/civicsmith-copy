@@ -116,7 +116,7 @@ test("R24 R9: civicsmithUserAgent is the one spelling of the Civicsmith agent, w
   assert.equal(civicsmithUserAgent(undefined, undefined, "monitor"), `Civicsmith/0.0.0 (+${CIVICSMITH_CONTACT_URL}; instance unnamed; monitor)`);
   assert.equal(civicsmithUserAgent("", "", "x"), `Civicsmith/0.0.0 (+${CIVICSMITH_CONTACT_URL}; instance unnamed; x)`);
   assert.equal(CIVICSMITH_CONTACT_URL, "https://github.com/believeinoakland/bio", "the project's public address, unchanged by the rename");
-  for (const args of [[], [null, null, null], [{}, [], 7], [Symbol.iterator.description, 1, 2]]) {
+  for (const args of /** @type {Array<[unknown?, unknown?, unknown?]>} any arguments at all */ ([[], [null, null, null], [{}, [], 7], [Symbol.iterator.description, 1, 2]])) {
     assert.doesNotThrow(() => civicsmithUserAgent(...args));
     assert.match(civicsmithUserAgent(...args), /^Civicsmith\/.* \(\+https:\/\/github\.com\/believeinoakland\/bio; instance /s);
   }
@@ -147,7 +147,7 @@ test("R33 R16 (N541): firstHopWho answers `instance <name> (Civicsmith/<version>
     assert.equal(firstHopWho(n, v), "instance unnamed (Civicsmith/0.0.0)", JSON.stringify([n, v]));
   assert.equal(firstHopWho("inst"), "instance inst (Civicsmith/0.0.0)");
   assert.equal(firstHopWho(undefined, "2.0.0"), "instance unnamed (Civicsmith/2.0.0)");
-  for (const args of [[], [{}, []], [7, 8], [Symbol("s"), Symbol("v")], [{ toString() { throw new Error("x"); } }, 1]]) {
+  for (const args of /** @type {Array<[unknown?, unknown?]>} any arguments at all */ ([[], [{}, []], [7, 8], [Symbol("s"), Symbol("v")], [{ toString() { throw new Error("x"); } }, 1]])) {
     assert.doesNotThrow(() => firstHopWho(...args));
     assert.match(firstHopWho(...args), /^instance .+ \(Civicsmith\/.+\)$/);
   }
@@ -199,7 +199,7 @@ test("R29 (C-68.1, K850): the exported raiser answers the door's body for the op
     assert.equal("code" in b.body, false);
   }
   /* the op and error are the caller's, passed through unchanged, whatever they are; each call answers a fresh body */
-  for (const [op, error] of [[undefined, undefined], [null, ""], ["x", { not: "a string" }]]) {
+  for (const [op, error] of /** @type {Array<[any, any]>} the caller's op and error, whatever they are */ ([[undefined, undefined], [null, ""], ["x", { not: "a string" }]])) {
     const a = evidenceStorageAbsent(op, error);
     assert.deepEqual([a.status, a.body.op, a.body.error, a.body.check], [503, op, error, "C-68.1"]);
   }

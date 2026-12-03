@@ -25,6 +25,7 @@ Rule now: civicsmith moves to the latest Process4 version (the move is ARCH's to
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version. Lift the stop only for ARCH to make that move, then stop development again." (the seventeenth move, onto a54a19e; typed about 15:20 UTC, while stopped; the stop was cleared 15:20 UTC, ARCH merged the move only, PR 1879, and the stop was written again 15:26 UTC)
 - 3 Dec 2026: "Instruction: update civicsmith to the latest process4 version." (the eighteenth move; typed about 02:31 UTC in the coordinator's session, while stopped; it does not lift the stop)
 - 3 Dec 2026: "Instruction: update civicsmith to the latest process4 version" (the nineteenth move; typed about 17:21 UTC in the coordinator's session, while stopped; it does not lift the stop)
+- 3 Dec 2026: "Instruction: move civicsmith to the latest Process4 version" (the twentieth move; typed about 21:01 UTC in the coordinator's session, while development ran; it does not change his stop at the end of round 1)
 Shown to the owner: not yet.
 
 ## Slots
@@ -104,16 +105,22 @@ Rule now: once civicsmith is using the latest Process4 version, ARCH opens a tra
 Shown to the owner: not yet.
 
 ## Stopping for an account switch
-Rule now: the stop for the account switch is lifted; the stop record is cleared.
+Rule now: a second account switch is coming (the account is at 93 percent of its weekly quota). The jobs running now finish; no new job starts (the slot number is held at 0). When every running job has completed, the coordinator writes the stop for the account switch, naming this account, and tells ARCH; development then starts under the other account.
 - 26 Nov 2026: "Instruction: stop all civicsmith work for an account switch"
 - 26 Nov 2026: "Instruction: lift the stop"
 - 26 Nov 2026: "Instruction: continue the halt" (typed moments later, interrupting the lift)
 - 26 Nov 2026: "Instruction: lift the stop" (typed in the new Claude account, after the switch)
+- 3 Dec 2026: "Instruction: We're at 93% of weekly quota on this account. So we're going to be switching to a different account soon. We need to let the current jobs finish (so don't ask me whether to let running jobs finish), but no new jobs started. Once all current jobs are completed we'll stop development under this account and start it under another." (typed about 22:15 UTC, in the coordinator's session)
 Shown to the owner: not yet.
 
 ## Tranche t3 is housekeeping
 Rule now: tranche t3 holds module conversions only, no new features. ARCH names no walk area for a conversion; a round in which no area is named has no walk and no deployment.
 - 27 Nov 2026: "Decision: this tranche is housekeeping: module conversions only, no new features. A conversion changes no behaviour, so ARCH names no walk area for it; a round in which no area is named has no walk and no deployment."
+Shown to the owner: not yet.
+
+## Correcting a converted module's description during the conversion purpose
+Rule now: while the purpose is converting every module, a module already converted may have a small follow-up job that corrects how its conversion described what it accepts or hands back, where later modules' conversions cannot finish without it; such corrections count as part of converting every module. It needs a change at PROCESS (proposed there, on the owner's approval); ARCH then schedules them. The owner chose option A of ARCH's question (3 Dec 2026, about 19:40 UTC).
+- 3 Dec 2026: "Decision: A, as recommended" (typed about 20:03 UTC, in the coordinator's session)
 Shown to the owner: not yet.
 
 ## Dropping tranche t3, and converting every module

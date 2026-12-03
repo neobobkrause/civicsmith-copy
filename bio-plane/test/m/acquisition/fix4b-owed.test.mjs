@@ -5,11 +5,13 @@
    half is plane R77's. Each test has its control. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, run, sha, page, HTML, promoteFiled } from "./fixture.mjs";
+import { world, run, sha, page, HTML, promoteFiled, answerOf } from "./fixture.mjs";
 import { makeZip } from "../../make-zip.mjs";
 import { ARCHIVE_TREE_ENTRIES_MAX } from "../../../src/ooxml.mjs";
 import { acquire, owedRun, keepPast, OWED_SESSION_TTL_MS, unpack, UNPACK_DAILY_ENTRIES, UNPACK_CALL_ENTRIES } from "../../../src/acquisition/index.mjs";
 import { RENDER_DEFAULTS } from "../../../src/render.mjs";
+/** @import { EvidenceStore } from '../../../src/record-core/index.mjs' */
+/** @import { CaptureStore } from '../../../src/acquisition/index.mjs' */
 
 const O = "https://big.example";
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 1, 2, 3, 4]);
@@ -226,7 +228,7 @@ test("R100 (F11): an automatic unpack that stops on a daily budget, or for the c
   assert.deepEqual(oneRow(L4.log), [{ kind: "unpack", sha: sha(tz) }], "the share's stop of the first run");
   w4.rows("UPDATE archive_entries SET tree_entries=? WHERE archive_sha=? AND idx=-1", ARCHIVE_TREE_ENTRIES_MAX - 1, sha(tz));
   promoteFiled(w4);
-  const d4 = await unpack(w4.store, { archiveSha: sha(tz), cls: "daemon" });
+  const d4 = answerOf(await unpack(w4.store, { archiveSha: sha(tz), cls: "daemon" }));
   assert.equal(d4.waiting_on.code, "ARCHIVE_TREE_ENTRIES_MAX");
   assert.equal(oneRow(L4.log).length, 1, "nothing new is owed for the tree's stop");
   /* controls: no ledger, the event as before; a complete unpack owes nothing */
@@ -250,25 +252,25 @@ test("R100 (F11): an automatic unpack that stops on a daily budget, or for the c
 test("R96 R100 (F2): keepPast awaits the store's putFromParts within the bound and answers kept; one that outlasts the bound is handed to keepLater with the part digests and answers keep_pending; a store with no such call starts nothing", async () => {
   const parts = ["a", "b", "c"].map((c) => c.repeat(64).replace(/[^0-9a-f]/g, "a").slice(0, 64));
   const whole = "f".repeat(64);
-  const evFast = { putFromParts: async () => ({ ok: true }) };
+  const evFast = /** @type {EvidenceStore} a stand-in evidence store, as keepPast asks it */ (/** @type {unknown} */ ({ putFromParts: async () => ({ ok: true }) }));
   const later = [];
   // fixtures-contract: plane keep-later
-  const kept = await keepPast({}, evFast, { sha: whole, parts, boundMs: 25000, elapsedMs: 0, keepLater: async (k) => { later.push(k); return { ok: true }; } });
+  const kept = answerOf(await keepPast({}, evFast, { sha: whole, parts, boundMs: 25000, elapsedMs: 0, keepLater: async (k) => { later.push(k); return { ok: true }; } }));
   assert.deepEqual([kept.started, kept.kept, kept.keep_pending], [true, true, false]);
   assert.deepEqual(later, []);
-  const evSlow = { putFromParts: async () => { await sleep(300); return { ok: true }; } };
-  const slow = await keepPast({}, evSlow, { sha: "e".repeat(64), parts: parts.map((p) => ({ sha256: p })), boundMs: 5100, elapsedMs: 0,
+  const evSlow = /** @type {EvidenceStore} a stand-in evidence store, as keepPast asks it */ (/** @type {unknown} */ ({ putFromParts: async () => { await sleep(300); return { ok: true }; } }));
+  const slow = answerOf(await keepPast({}, evSlow, { sha: "e".repeat(64), parts: parts.map((p) => ({ sha256: p })), boundMs: 5100, elapsedMs: 0,
                                            // fixtures-contract: plane keep-later
-                                           keepLater: async (k) => { later.push(k); return { ok: true }; } });
+                                           keepLater: async (k) => { later.push(k); return { ok: true }; } }));
   assert.deepEqual([slow.started, slow.kept, slow.keep_pending], [true, false, true]);
   assert.deepEqual(later, [{ sha: "e".repeat(64), parts }]);
-  const none = await keepPast({}, {}, { sha: whole, parts });
+  const none = answerOf(await keepPast({}, /** @type {EvidenceStore} a stand-in evidence store, as keepPast asks it */ (/** @type {unknown} */ ({})), { sha: whole, parts }));
   assert.deepEqual([none.started, none.kept, none.keep_pending], [false, false, false]);
   /* a keepLater the store carries is used when none is handed */
   const stored = [];
   // fixtures-contract: plane keep-later
-  const viaStore = await keepPast({ keepLater: async (k) => { stored.push(k); return { ok: true }; } }, { putFromParts: async () => { await sleep(300); return { ok: true }; } },
-                                  { sha: "d".repeat(64), parts, boundMs: 5100 });
+  const viaStore = answerOf(await keepPast({ keepLater: async (k) => { stored.push(k); return { ok: true }; } }, /** @type {EvidenceStore} a stand-in evidence store, as keepPast asks it */ (/** @type {unknown} */ ({ putFromParts: async () => { await sleep(300); return { ok: true }; } })),
+                                  { sha: "d".repeat(64), parts, boundMs: 5100 }));
   assert.equal(viaStore.keep_pending, true);
   assert.equal(stored.length, 1);
 });
@@ -280,6 +282,6 @@ test("R100: acquire is exported with owedRun; owedRun refuses a malformed entry 
     const r = await owedRun(w.store, bad, {});
     assert.deepEqual([r.ok, r.reason], [false, "OWED_MALFORMED"]);
   }
-  const broken = await owedRun({ loadCaptureSession() { throw new Error("boom"); } }, { kind: "subresources", session: "cs_x" }, {});
+  const broken = await owedRun(/** @type {CaptureStore} a stand-in store whose load throws */ (/** @type {unknown} */ ({ loadCaptureSession() { throw new Error("boom"); } })), { kind: "subresources", session: "cs_x" }, {});
   assert.deepEqual([broken.ok, broken.reason], [false, "OWED_RUN_FAILED"]);
 });

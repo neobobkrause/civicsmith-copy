@@ -6,12 +6,14 @@ import { BASIS_GRADES } from "../../../src/record-grammar/index.mjs";
 import { checkCalibration, checkSignal, compare, drifted, nextProbeDue, cadenceSentence, DRIFT, PROBE_REQUIRED,
          CALIBRATION_CADENCE_MS, CALIBRATION_CHECKS } from "../../../src/calibration/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { CalibrationRefusal, CalibrationCode } from "../../../src/calibration.mjs" */
 
 const DAY = 24 * 60 * 60 * 1000;
 const cal = (over = {}) => ({ calibration_id: "CAL-1", engine: "pdfjs", version: "4.0", at: "2026-09-01T00:00:00Z",
   cap: "B", probe_id: "P-1", probe_inputs: { corpus: "c1" }, scores: { cer: 0.02 }, measured_by: "member:m1", ...over });
 
 /* A refusal carries its catalogue row whole (R14). */
+/** @param {CalibrationRefusal | null} r @param {CalibrationCode} code */
 function refused(r, code) {
   assert.ok(r && r.ok === false, `refused ${code}`);
   assert.equal(r.code, code);
@@ -81,11 +83,13 @@ test("R2: compare is incomparable for a malformed calibration on either side, or
 
 test("R2 R13: drifted raises an obligation only for worse, and regrades is false on every branch", () => {
   assert.deepEqual(Object.values(DRIFT).sort(), ["better", "incomparable", "same", "worse"]);
+  /** @type {readonly unknown[]} */
+  const verdicts = Object.values(DRIFT);
   for (const v of [...Object.values(DRIFT), "sideways", null, undefined, 0]) {
     const d = drifted(v);
     assert.equal(d.raises_obligation, v === DRIFT.WORSE, String(v));
     assert.equal(d.regrades, false, String(v));
-    assert.equal(d.verdict, Object.values(DRIFT).includes(v) ? v : DRIFT.INCOMPARABLE);
+    assert.equal(d.verdict, verdicts.includes(v) ? v : DRIFT.INCOMPARABLE);
     assert.ok(d.why.length > 0);
   }
 });
@@ -101,8 +105,8 @@ test("R3: nextProbeDue is at once for a never-probed engine, else never later th
   const L = Date.UTC(2026, 8, 1);
   const plain = nextProbeDue({ lastAt: L });
   assert.equal(plain.at, L + CALIBRATION_CADENCE_MS);
-  assert.equal(plain.cadence_at, L + CALIBRATION_CADENCE_MS);
   assert.equal(plain.from, "cadence");
+  assert.equal(plain.cadence_at, L + CALIBRATION_CADENCE_MS);
   assert.equal(nextProbeDue({ lastAt: L, cadenceMs: 7 * DAY }).at, L + 7 * DAY);
   assert.match(cadenceSentence(), /every 30 day/);
 });
