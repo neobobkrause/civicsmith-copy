@@ -187,6 +187,10 @@ import { word, localize } from "./setup-words/index.mjs";
  */
 /** @typedef {(url: string, init: BindingInit) => Promise<BindingAnswer>} BindingFetch */
 /**
+ * What is handed as a binding and is none: no `fetch` to speak to. A render over it fails by name (R19).
+ * @typedef {{fetch?: undefined}} NotABinding
+ */
+/**
  * A Browser Rendering binding: a Fetcher on a host it ignores.
  * @typedef {Object} BrowserBinding
  * @property {BindingFetch} fetch
@@ -388,8 +392,11 @@ const DETAIL_CHARS = 200;
 
 /** Open a CDP socket on a fresh browser session. Throws with a sentence naming
  *  which of the two calls failed and what it answered — never a bare `undefined`.
- * @param {BrowserBinding} binding @returns {Promise<{sessionId: string, ws: CdpSocket}>} */
+ * @param {BrowserBinding | NotABinding | null | undefined} binding @returns {Promise<{sessionId: string, ws: CdpSocket}>} */
 async function openSession(binding) {
+  /* What is not a binding fails here with the language's own words, as calling its `fetch` would. */
+  if (binding === null || binding === undefined) throw new TypeError(`Cannot read properties of ${binding} (reading 'fetch')`);
+  if (typeof binding.fetch !== "function") throw new TypeError("binding.fetch is not a function");
   const acq = await binding.fetch(`${FAKE_HOST}/v1/devtools/browser`, { method: "POST" });
   if (acq.status !== 200) {
     const text = await acq.text().catch(() => "");
@@ -526,7 +533,7 @@ export async function collectBodies(conn, sessionId, entries, { now = () => Date
 /* D-520: the session opening, inside the navigation bound. `binding.fetch` takes no
    timeout of its own, so the two calls race a timer; a binding that never answers fails
    the render by name instead of holding the isolate past what was reserved for it. */
-/** @param {BrowserBinding} binding @param {number} ms @returns {Promise<{sessionId: string, ws: CdpSocket}>} */
+/** @param {BrowserBinding | NotABinding | null | undefined} binding @param {number} ms @returns {Promise<{sessionId: string, ws: CdpSocket}>} */
 async function boundedOpen(binding, ms) {
   /** @type {(e: Error) => void} */
   let expireWith = () => {};
@@ -618,7 +625,8 @@ const resourceType = (t) => (typeof t === "string" && t ? t.toLowerCase() : "oth
  *  default that would read as measured: a renderer that could not record the
  *  requests answers `requests: null`, which `renderBlock` turns into a named
  *  `render.undetermined` entry rather than an empty list.
- * @param {BrowserBinding} binding @param {RenderRequest | null | undefined} req
+ * @param {BrowserBinding | NotABinding | null | undefined} binding anything else fails the render by name (R19)
+ * @param {RenderRequest | null | undefined} req
  * @param {{now?: () => number}} [opts] `now` the render's clock, a test's to replace
  * @returns {Promise<RenderAnswer | RenderFailure>} never rejects */
 export async function renderWithBinding(binding, req, { now = () => Date.now() } = {}) {
@@ -1062,7 +1070,7 @@ function requestRecord(r) {
 }
 
 /** The renderer a Browser Rendering binding gives, in `rendererFor`'s shape.
- * @param {BrowserBinding} binding @returns {BindingRenderer} */
+ * @param {BrowserBinding | NotABinding | null | undefined} binding @returns {BindingRenderer} */
 export function browserBindingRenderer(binding) {
   return { kind: "browser-binding", render: (req) => renderWithBinding(binding, req) };
 }
