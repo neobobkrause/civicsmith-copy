@@ -1,11 +1,11 @@
 /* acquisition: archives opened on capture, each file at its archive's grade (R17, R20, R25–R27, R38, R39; N688, K1844,
    K1852, K1940), at the module's interface: `acquire(store, body, opts)` over a scripted network (fixture.mjs `run`),
-   and `unpack(store, {archiveSha, by, cls})`, over test-support's ZIP writer (`make-zip.mjs`) for every hostile shape.
+   and `answerOf(unpack(store, {archiveSha, by, cls}))`, over test-support's ZIP writer (`make-zip.mjs`) for every hostile shape.
    R40's budgets are budgets.test.mjs's, R41's read archivelist.test.mjs's. */
 import { test } from "node:test";
 import { localize } from "../../../src/setup-words/index.mjs";
 import assert from "node:assert/strict";
-import { world, run, sha, text } from "./fixture.mjs";
+import { world, run, sha, text, answerOf } from "./fixture.mjs";
 import { makeZip } from "../../make-zip.mjs";
 import { unpack, ARCHIVE_CHECKS, firstHopWho } from "../../../src/acquisition/index.mjs";
 import { EARNED_CAPTURE_CEILING } from "../../../src/record-grammar/index.mjs";
@@ -139,7 +139,7 @@ test("R39: a file of an archive captured from a web archive carries that archive
   /* the archive's receipt says archive.org: the letter one rank below the ceiling */
   w.prov.recordReceipt({ address: URL1, addressNorm: URL1, captureSha: sha(z), retrieved: "2026-01-01T00:00:00Z", via: "archive.org", retrievalLocator: "https://web.archive.org/x" });
   await w.b.put(`bio/captures/${sha(z)}`, z);
-  const u = await unpack(w.store, { archiveSha: sha(z), by: "m1", cls: "member" });
+  const u = answerOf(await unpack(w.store, { archiveSha: sha(z), by: "m1", cls: "member" }));
   assert.equal(u.documents[0].capture.grade, ARCHIVE_CAPTURE_GRADE);
   assert.notEqual(ARCHIVE_CAPTURE_GRADE, EARNED_CAPTURE_CEILING);
 });
@@ -219,18 +219,18 @@ test("R38: refusals, each writing nothing: BAD_SHA, ARCHIVE_NOT_HELD (no receipt
   const none = (w) => { assert.equal(w.rows("SELECT COUNT(*) AS n FROM archive_entries")[0].n, 0, "no outcome recorded");
                         assert.equal(w.prov.receipts.filter((x) => x.via === "unpacked").length, 0, "no receipt written"); };
   let w = world();
-  for (const bad of [null, "abc", "g".repeat(64), 42]) assert.equal((await unpack(w.store, { archiveSha: bad, ...M })).reason, "BAD_SHA");
+  for (const bad of [null, "abc", "g".repeat(64), 42]) assert.equal((answerOf(await unpack(w.store, { archiveSha: bad, ...M }))).reason, "BAD_SHA");
   none(w);
   /* not named by any receipt or register row */
   const z = makeZip([{ name: "a", data: "a" }]);
   await w.b.put(`bio/captures/${sha(z)}`, z);
-  let u = await unpack(w.store, { archiveSha: sha(z), ...M });
+  let u = answerOf(await unpack(w.store, { archiveSha: sha(z), ...M }));
   assert.deepEqual([u.ok, u.reason, u.check, u.translation], [false, "ARCHIVE_NOT_HELD", ...row("ARCHIVE_NOT_HELD")]);
   none(w);
   /* receipted, but its bytes are not held */
   w = world();
   w.prov.recordReceipt({ address: URL1, addressNorm: URL1, captureSha: sha(z), retrieved: "2026-01-01T00:00:00Z", via: "direct" });
-  u = await unpack(w.store, { archiveSha: sha(z), ...M });
+  u = answerOf(await unpack(w.store, { archiveSha: sha(z), ...M }));
   assert.equal(u.reason, "ARCHIVE_NOT_HELD");
   assert.match(u.detail, /not held/);
   none(w);
@@ -238,21 +238,21 @@ test("R38: refusals, each writing nothing: BAD_SHA, ARCHIVE_NOT_HELD (no receipt
   w = world();
   w.prov.recordReceipt({ address: URL1, addressNorm: URL1, captureSha: sha(z), retrieved: "2026-01-01T00:00:00Z", via: "direct" });
   await w.b.put(`bio/captures/${sha(z)}`, makeZip([{ name: "a", data: "b" }]));
-  assert.equal((await unpack(w.store, { archiveSha: sha(z), ...M })).reason, "ARCHIVE_NOT_HELD");
+  assert.equal((answerOf(await unpack(w.store, { archiveSha: sha(z), ...M }))).reason, "ARCHIVE_NOT_HELD");
   /* unreadable: an archive of more entries than ARCHIVE_ENTRIES_MAX (R17 profiles it zip; its listing refuses it whole). A
      capture that is not an archive at all, or whose end record only claims that many entries, is not profiled zip and is
      NOT_AN_ARCHIVE since T36 (K2100: below) */
   const many = makeZip(Array.from({ length: ARCHIVE_LIMITS.ARCHIVE_ENTRIES_MAX + 1 }, (_, i) => ({ name: `f${i}`, data: "x", method: 0 })));
   for (const [bytes, why, limit] of [[many, "ARCHIVE_ENTRIES_MAX", ARCHIVE_LIMITS.ARCHIVE_ENTRIES_MAX]]) {
     w = world(); await hold(w, bytes);
-    u = await unpack(w.store, { archiveSha: sha(bytes), ...M });
+    u = answerOf(await unpack(w.store, { archiveSha: sha(bytes), ...M }));
     assert.deepEqual([u.reason, u.why, u.limit, u.check], ["ARCHIVE_UNREADABLE", why, limit, row("ARCHIVE_UNREADABLE")[0]], why);
     none(w);
   }
   /* ambiguous: a second end-record candidate in the comment */
   const amb = makeZip([{ name: "a", data: "a" }], { secondEocd: true });
   w = world(); await hold(w, amb);
-  u = await unpack(w.store, { archiveSha: sha(amb), ...M });
+  u = answerOf(await unpack(w.store, { archiveSha: sha(amb), ...M }));
   assert.deepEqual([u.reason, u.detail, u.check, u.translation], ["ARCHIVE_AMBIGUOUS", "several_eocd_candidates", ...row("ARCHIVE_AMBIGUOUS")]);
   none(w);
   /* the declared total over ARCHIVE_TOTAL_MAX: listed, nothing cut */
@@ -260,13 +260,13 @@ test("R38: refusals, each writing nothing: BAD_SHA, ARCHIVE_NOT_HELD (no receipt
   const tot = makeZip([{ name: "a", data: "a", local: { uncompressedSize: over }, central: { uncompressedSize: over } },
                        { name: "b", data: "b", local: { uncompressedSize: 9 }, central: { uncompressedSize: 9 } }]);
   w = world(); await hold(w, tot);
-  u = await unpack(w.store, { archiveSha: sha(tot), ...M });
+  u = answerOf(await unpack(w.store, { archiveSha: sha(tot), ...M }));
   assert.deepEqual([u.reason, u.limit, u.check], ["ARCHIVE_TOTAL_MAX", over, row("ARCHIVE_TOTAL_MAX")[0]]);
   none(w);
   /* negative control: the same act over a sound archive the record holds files it */
   const ok = makeZip([{ name: "a", data: "a" }]);
   w = world(); await hold(w, ok);
-  u = await unpack(w.store, { archiveSha: sha(ok), ...M });
+  u = answerOf(await unpack(w.store, { archiveSha: sha(ok), ...M }));
   assert.deepEqual([u.ok, u.documents.length], [true, 1]);
 });
 
@@ -277,16 +277,16 @@ test("R40 R38: only a member session, the daemon, or the capture itself opens an
   w.prov.recordReceipt({ address: URL1, addressNorm: URL1, captureSha: sha(z), retrieved: "2026-01-01T00:00:00Z", via: "direct" });
   for (const o of [{ cls: "admin", by: "admin" }, { cls: "probe", by: "p" }, { cls: null, by: "m1" }, { cls: "ai", by: "m1" },
                    { cls: "member", by: null }, { cls: "member", by: "class:daemon" }, { cls: "member", by: "  " }]) {
-    const u = await unpack(w.store, { archiveSha: sha(z), ...o });
+    const u = answerOf(await unpack(w.store, { archiveSha: sha(z), ...o }));
     assert.deepEqual([u.ok, u.reason, u.check, u.translation], [false, "UNPACK_NOT_PERMITTED", ...row("UNPACK_NOT_PERMITTED")], JSON.stringify(o));
   }
   assert.equal(w.rows("SELECT COUNT(*) AS n FROM archive_entries")[0].n, 0);
   /* negative controls: a member session, and the daemon */
-  assert.equal((await unpack(w.store, { archiveSha: sha(z), cls: "member", by: "m1" })).ok, true);
+  assert.equal((answerOf(await unpack(w.store, { archiveSha: sha(z), cls: "member", by: "m1" }))).ok, true);
   const w2 = world();
   await w2.b.put(`bio/captures/${sha(z)}`, z);
   w2.prov.recordReceipt({ address: URL1, addressNorm: URL1, captureSha: sha(z), retrieved: "2026-01-01T00:00:00Z", via: "direct" });
-  const d = await unpack(w2.store, { archiveSha: sha(z), cls: "daemon" });
+  const d = answerOf(await unpack(w2.store, { archiveSha: sha(z), cls: "daemon" }));
   assert.equal(d.ok, true);
   assert.deepEqual([d.documents[0].capture.actor_class, d.documents[0].capture.actor], ["daemon", null]);
 });
@@ -297,8 +297,8 @@ test("R38 R27: calling unpack again resumes from the first entry with no outcome
   const r = await capture(w, z);
   assert.equal(r.body.unpack.complete, true);
   const before = w.prov.receipts.length;
-  const again = await unpack(w.store, { archiveSha: sha(z), by: "m1", cls: "member", index: 0, name: "evil", grade: "A",
-                                        sha256: "f".repeat(64), container: { archive_sha256: "e".repeat(64) } });
+  const again = answerOf(await unpack(w.store, { archiveSha: sha(z), by: "m1", cls: "member", index: 0, name: "evil", grade: "A",
+                                        sha256: "f".repeat(64), container: { archive_sha256: "e".repeat(64) } }));
   assert.deepEqual([again.ok, again.documents.length, again.already_held.length, again.waiting, again.complete], [true, 0, 0, 0, true]);
   assert.equal(w.prov.receipts.length, before, "nothing cut twice, nothing receipted twice");
   assert.ok(!JSON.stringify(again).includes("evil") && !JSON.stringify(again).includes("e".repeat(64)));
@@ -344,22 +344,22 @@ test("R38 (K2100): a held capture R17's rule does not profile as zip (a plain fi
                                ["an end record claiming entries it does not hold", claims]]) {
     /* not held comes first: the same bytes unreceipted answer ARCHIVE_NOT_HELD */
     const w0 = world();
-    assert.equal((await unpack(w0.store, { archiveSha: sha(bytes), ...M })).reason, "ARCHIVE_NOT_HELD", what);
+    assert.equal((answerOf(await unpack(w0.store, { archiveSha: sha(bytes), ...M }))).reason, "ARCHIVE_NOT_HELD", what);
     const w = world();
     await hold(w, bytes);
     const receipts = w.prov.receipts.length;
-    const u = await unpack(w.store, { archiveSha: sha(bytes), ...M });
+    const u = answerOf(await unpack(w.store, { archiveSha: sha(bytes), ...M }));
     assert.deepEqual([u.ok, u.reason, u.code, u.check, u.translation, u.archive], [false, "NOT_AN_ARCHIVE", "NOT_AN_ARCHIVE", ...row("NOT_AN_ARCHIVE"), sha(bytes)], what);
     assert.notEqual(u.format, "zip", what);
     assert.deepEqual([w.rows("SELECT COUNT(*) AS n FROM archive_entries")[0].n, w.prov.receipts.length], [0, receipts], `${what}: nothing recorded or filed`);
     /* exactly as R41 refuses it */
-    const l = await w.acq.archiveList({ archiveSha: sha(bytes), viewer: "class:admin" });
+    const l = answerOf(await w.acq.archiveList({ archiveSha: sha(bytes), viewer: "class:admin" }));
     assert.deepEqual([l.reason, l.check, l.translation, l.format], [u.reason, u.check, u.translation, u.format], what);
   }
   /* negative control: a plain ZIP held the same way opens */
   const w = world();
   const z = makeZip([{ name: "a", data: "a" }]);
   await hold(w, z);
-  const u = await unpack(w.store, { archiveSha: sha(z), ...M });
+  const u = answerOf(await unpack(w.store, { archiveSha: sha(z), ...M }));
   assert.deepEqual([u.ok, u.documents.length], [true, 1]);
 });

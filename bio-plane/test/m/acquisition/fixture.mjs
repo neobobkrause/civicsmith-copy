@@ -18,7 +18,8 @@ import { EARNED_CAPTURE_CEILING } from "../../../src/record-grammar/index.mjs";
 import { ARCHIVE_CAPTURE_GRADE } from "../../../src/provenance/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { registeredHomes } from "../provenance/fixtures.mjs";
-/** @import { RecordCore, MultipartUpload } from '../../../src/record-core/index.mjs' */
+/** @import { RecordCore, MultipartUpload, EvidenceBucket } from '../../../src/record-core/index.mjs' */
+/** @import { StoreContext, Membership } from '../../../src/membership/index.mjs' */
 /** @import { CaptureStore, CaptureEnv, CaptureProvenance, Reputation, SessionState, AnswerValue, AcquireBodyIn, AcquireOpts, AcquireAnswer, Answer, Acquisition, FiledLink, Attestation } from '../../../src/acquisition/index.mjs' */
 /** @import { UnpackProvenance, StoredPart } from '../../../src/acquisition/unpack.mjs' */
 /** @import { Attestation as AttestationInstance } from '../../../src/attestation/index.mjs' */
@@ -102,7 +103,7 @@ export function bucket() {
   /** @type {BucketCall[]} */
   const calls = [];
   /** @param {string} k @param {{readonly checksums?: unknown}} b the bucket, whose `checksums` is read @returns {BucketObject} */
-  const obj = (k, b) => { const sum = b.checksums !== false && sums.get(k); return { key: k, size: held.get(k).length, body: held.get(k),
+  const obj = (k, b) => { const sum = b.checksums !== false && sums.get(k); const bytes = /** @type {Uint8Array} asked only of a key held */ (held.get(k)); return { key: k, size: bytes.length, body: bytes,
     ...(sum && b.checksums !== false ? { checksums: { sha256: sum } } : {}),
     arrayBuffer: async () => held.get(k).buffer.slice(held.get(k).byteOffset, held.get(k).byteOffset + held.get(k).length) }; };
   return {
@@ -417,7 +418,9 @@ export function captureStore({ core, env = {}, gov = null, prov = null, failures
   const today = (at) => (at || stamp()).slice(0, 10);
   /** @type {(at?: string | null) => RenderDay} */
   const dayOf = (at) => { const d = today(at); if (state.day !== d) { state.day = d; state.render = { spent_ms: 0, reserved_ms: 0, renders: 0, deferred: 0 }; } return state.render; };
-  return {
+  /* the stand-in answers each act as capture's store does, read as capture's kind (`CaptureStore`) beside its own */
+  /** @type {StandInStore} */
+  const standIn = {
     core, env, governor: gov, provenance: prov, state, staggerMs: 0,
     /* capture R8 */
     async recordSourceOutcome({ addressNorm, outcome, status = null, at = null }) {
@@ -520,6 +523,7 @@ export function captureStore({ core, env = {}, gov = null, prov = null, failures
     /* capture R55 */
     emit(event, payload) { state.emitted.push([event, payload]); return []; },
   };
+  return /** @type {FixtureStore} */ (/** @type {unknown} */ (standIn));
 }
 
 /* A fresh world: record-core over a fresh store, an evidence bucket, the governor, provenance, attestation's real
@@ -552,7 +556,7 @@ export function captureStore({ core, env = {}, gov = null, prov = null, failures
  * @property {P | FixtureProvenance} prov the test's own, else the stand-in
  * @property {AttestationInstance} att
  * @property {FixtureStore} store
- * @property {Acquisition | null} acq
+ * @property {Acquisition} acq acquisition's own instance (none only where a test asks for none, `acquisition: false`, and then reads none)
  * @property {FixtureMembership} mem
  * @property {{storage: FixtureStorage}} host
  * @property {(q: string, ...a: unknown[]) => SqlRows} rows
@@ -570,19 +574,19 @@ export function world({ env = {}, gov = {}, provOpts = {}, prov = undefined, fai
   const s = storage();
   const host = { storage: s };
   const b = bucket();
-  const core = recordOf(host, { evidence: evidence ? b : null, evidencePrefix: "bio/captures/" });
+  const core = recordOf(host, { evidence: evidence ? /** @type {EvidenceBucket} the stand-in bucket, R2's shape */ (b) : null, evidencePrefix: "bio/captures/" });
   core.migrate();
   for (const t of PROVENANCE_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";")) if (t.trim()) s.db.exec(t);
   const g = governor(gov);
   const mem = membership({ admins });
   const p = prov === undefined ? provenance({ sql: s.sql, ...provOpts }) : prov;
   const att = attestationOf(host, { record: core, provenance: p, signingKey, instanceName: "inst" });
-  const store = captureStore({ core, env: { INSTANCE_NAME: "inst", VERSION: "9.9.9", ...env }, gov: g, prov: p, failures });
+  const store = captureStore({ core, env: { INSTANCE_NAME: "inst", VERSION: "9.9.9", ...env }, gov: g, prov: /** @type {StoreProvenance} the stand-in register, or the one a test hands */ (p), failures });
   store.attestation = att;
   /* acquisition's own instance over the same storage (R38–R41, R43), handed in as `store.acquisition` (capture R73's form) */
-  const acq = acquisition ? acquisitionOf(host, { record: core, provenance: p, membership: mem }) : null;
+  const acq = acquisition ? acquisitionOf(/** @type {StoreContext} the stand-in storage */ (host), { record: core, provenance: p, membership: /** @type {Membership} the stand-in, membership's R64 as acquisition asks it */ (/** @type {unknown} */ (mem)) }) : null;
   if (acq) store.acquisition = acq;
-  return { s, b, core, gov: g, prov: p, att, store, acq, mem, host, rows: (q, ...a) => s.sql.exec(q, ...a),
+  return { s, b, core, gov: g, prov: p, att, store, acq: /** @type {Acquisition} none only where the test asked for none */ (acq), mem, host, rows: (q, ...a) => s.sql.exec(q, ...a),
            signed: () => s.sql.exec("SELECT * FROM signed_receipts"),
            held: (digest) => b.held.has(`bio/captures/${digest}`), bytesOf: (digest) => b.held.get(`bio/captures/${digest}`) };
 }
@@ -590,16 +594,18 @@ export function world({ env = {}, gov = {}, provOpts = {}, prov = undefined, fai
 /* A scripted network: `routes` maps a URL (or a function of it) to a Response or a thrower; every fetch is recorded.
    Co-attestation's requests (R20: the timestamp authorities and the co-archive, sent under the agent naming the
    purpose `attest`, R9) are recorded in `attest`, apart from the act's own fetches in `seen`. */
-/** One fetch the scripted network saw: its address and what it was handed. @typedef {{url: string, init: RequestInit}} SeenFetch */
+/** One fetch the scripted network saw: its address and what it was handed (the platform's fetch's own init, read as a test reads it). @typedef {{url: string, init: any}} SeenFetch */
 /** The scripted network: the act's own fetches, co-attestation's, and the restore of the platform's fetch. @typedef {{seen: SeenFetch[], attest: SeenFetch[], restore: () => void}} FixtureNetwork */
-/** A route's answer: a response, a thrower, or a function of the request answering a response. @typedef {Response | Error | ((url: string, init: RequestInit) => Response | Promise<Response>) | null | undefined} RouteAnswer */
-/** The routes a test scripts: an address's answer by name, or a function of the request. @typedef {{[url: string]: RouteAnswer} | ((url: string, init: RequestInit) => RouteAnswer)} Routes */
+/** The routes a test scripts, as it scripts them: an address's answer by name (a response, a thrower, or a function of the request), or a function of the request; anything else answers 404. @typedef {any} Routes */
 /**
  * An act's answer as a test reads it: the status, and the body read as JSON with no shape assumed, each test asserting the members it names (the
  * act states its answer's kind; a test reads the members its requirement names, whichever arm answered).
  * @typedef {{status: number, body: any, net: FixtureNetwork, settled?: () => Promise<void>}} TestAnswer
  */
-/** @param {RequestInit | undefined} init @returns {boolean} */
+/** An act's answer as a test reads it: JSON, each test asserting the members its requirement names whichever arm answered (the act states
+ *  its answer's kind; a test's reading is by example). @param {unknown} v @returns {any} */
+export const answerOf = (v) => v;
+/** @param {any} init the platform fetch's init, as handed @returns {boolean} */
 const attestPurpose = (init) => /; attest\)$/.test(String((init && init.headers && init.headers["user-agent"]) || ""));
 /** @param {Routes} routes @returns {FixtureNetwork} */
 export function network(routes) {
@@ -630,8 +636,9 @@ export async function run(w, routes, body, o = {}) {
   const had = w.store.state.late.length;
   try {
     const r = await acquire(w.store, body, { cls: "member", member: true, sessMember: "m1", storeName: "bio", ...opts });
-    const pending = !!(r.body && r.body.document && Array.isArray(r.body.document.attestation_attempts)
-      && r.body.document.attestation_attempts.some((a) => a && a.pending === true));
+    const b = answerOf(r.body);
+    const pending = !!(b && b.document && Array.isArray(b.document.attestation_attempts)
+      && b.document.attestation_attempts.some((/** @type {any} */ a) => a && a.pending === true));
     const settled = async () => {
       for (let i = 0; pending && i < 3000 && w.store.state.late.length === had; i++) await new Promise((x) => setTimeout(x, 10));
       net.restore();

@@ -5,7 +5,7 @@
    acquire.test.mjs's. */
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { world, run, sha, HTML, page, text, network } from "./fixture.mjs";
+import { world, run, sha, HTML, page, text, network, answerOf } from "./fixture.mjs";
 import { makeZip } from "../../make-zip.mjs";
 import { acquire, openCaptures, unpack, keyedFetch, ARCHIVE_CHECKS, ARCHIVE_CHECK_READS, OPEN_CAPTURES_MAX, FOR_MAX,
          evidenceStorageAbsent, INSTALLATION_CHECKS, ACQUISITION_CHECKS } from "../../../src/acquisition/index.mjs";
@@ -285,7 +285,7 @@ test("R48: a held capture never opened is decided (ARCHIVE_NOT_HELD, then NOT_AN
     const w = world();
     await hold(w, bytes);
     w.b.calls.length = 0;
-    const r = await w.acq.archiveList({ archiveSha: sha(bytes), viewer: ADMIN });
+    const r = answerOf(await w.acq.archiveList({ archiveSha: sha(bytes), viewer: ADMIN }));
     const n = reads(w);
     assert.ok(n <= ARCHIVE_CHECK_READS, `${what}: ${n} reads (the bound is ${ARCHIVE_CHECK_READS}; it was 4 for a plain or an office file, 5 for an archive)`);
     assert.equal(n, 2, `${what}: a head and one read of the bytes`);
@@ -319,7 +319,7 @@ test("R48: the same decision on a capture held in parts reads each part once (on
     w.prov.named[sha(bytes)] = c.body.document.parts.map((x) => ({ sha256: x.sha256, bytes: x.bytes }));
     w.rows("DELETE FROM archive_entries");   // an archive acquire opened is read as never opened
     w.b.calls.length = 0;
-    const r = await w.acq.archiveList({ archiveSha: sha(bytes), viewer: ADMIN });
+    const r = answerOf(await w.acq.archiveList({ archiveSha: sha(bytes), viewer: ADMIN }));
     assert.ok(reads(w) <= 1 + 2 * n, `${what}: held to R48's bound for a capture in parts, one head of the whole key and at most two reads per part (${reads(w)} of ${1 + 2 * n})`);
     const perKey = {};
     for (const x of w.b.calls) perKey[`${x[0]} ${x[1]}`] = (perKey[`${x[0]} ${x[1]}`] || 0) + 1;
@@ -338,7 +338,7 @@ test("R48: the same decision on a capture held in parts reads each part once (on
     assert.equal(w.held(sha(bytes)), true, `${what}: and is held whole`);
     w.rows("DELETE FROM archive_entries");
     w.b.calls.length = 0;
-    const r = await w.acq.archiveList({ archiveSha: sha(bytes), viewer: ADMIN });
+    const r = answerOf(await w.acq.archiveList({ archiveSha: sha(bytes), viewer: ADMIN }));
     /* R101 (G130c): a capture past the bytes read back is judged from range reads of its head and its tail (the head, the end record, the central directory),
        which the one-KiB look at the head and the listing's own read come to in addition to the key's head: six at most, none of them a part read whole */
     assert.ok(reads(w) <= 6, `${what}: ${reads(w)} reads`);
@@ -353,24 +353,24 @@ test("R48 (controls): a capture already opened costs no read; a file whose bytes
   const url = "https://f.example/set.zip";
   await run(w, { [url]: () => new Response(z, { headers: { "content-type": "application/zip" } }) }, { locator: url });
   w.b.calls.length = 0;
-  const opened = await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN });
+  const opened = answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN }));
   assert.deepEqual([opened.ok, opened.archive.opened, reads(w)], [true, true, 0], "an opened archive is answered from its record");
   /* a receipt, but no bytes */
   const nb = world();
   nb.prov.recordReceipt({ address: url, addressNorm: url, captureSha: sha(z), retrieved: "2026-01-01T00:00:00Z", via: "direct" });
-  const r = await nb.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN });
+  const r = answerOf(await nb.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN }));
   assert.deepEqual([r.ok, r.reason, r.check], [false, "ARCHIVE_NOT_HELD", ARCHIVE_CHECKS.ARCHIVE_NOT_HELD.check]);
   assert.ok(reads(nb) <= ARCHIVE_CHECK_READS, "a missing object is decided by a head");
   /* a stored object that disagrees with its digest is not held either */
   const bad = world();
   bad.prov.recordReceipt({ address: url, addressNorm: url, captureSha: sha(z), retrieved: "2026-01-01T00:00:00Z", via: "direct" });
   await bad.b.put(`bio/captures/${sha(z)}`, makeZip([{ name: "a", data: "b" }]));
-  assert.equal((await bad.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN })).reason, "ARCHIVE_NOT_HELD");
+  assert.equal((answerOf(await bad.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN }))).reason, "ARCHIVE_NOT_HELD");
   assert.ok(reads(bad) <= ARCHIVE_CHECK_READS);
   /* unpack on a held archive: filed as before, and the objects it reads are read through once */
   const u = world();
   await hold(u, z);
-  const un = await unpack(u.store, { archiveSha: sha(z), by: "m1", cls: "member" });
+  const un = answerOf(await unpack(u.store, { archiveSha: sha(z), by: "m1", cls: "member" }));
   assert.deepEqual([un.ok, un.documents.length, un.complete], [true, 1, true]);
 });
 
@@ -392,20 +392,20 @@ test("R29 (C-68.1, K850; T50, N1064): every path that answers EVIDENCE_STORAGE_N
   }
   /* unpack: the door's body for op `unpack`, with the code */
   const w = world({ evidence: false });
-  const u = await unpack(w.store, { archiveSha: "a".repeat(64), by: "m1", cls: "member" });
+  const u = answerOf(await unpack(w.store, { archiveSha: "a".repeat(64), by: "m1", cls: "member" }));
   assert.equal(JSON.stringify(u), JSON.stringify(evidenceStorageAbsent("unpack", error).body));
   assert.equal(u.reason, "EVIDENCE_STORAGE_NOT_CONFIGURED");
   /* archiveList reads the record first and answers an archive it cannot read as one not held (R41) */
-  const l = await w.acq.archiveList({ archiveSha: "a".repeat(64), viewer: ADMIN });
+  const l = answerOf(await w.acq.archiveList({ archiveSha: "a".repeat(64), viewer: ADMIN }));
   assert.equal(l.reason, "ARCHIVE_NOT_HELD");
   /* keyedFetch holds nothing in the evidence store: with none bound it answers its own refusals, never this code */
-  const k = await keyedFetch(w.store, { service: "courtlistener", request: { url: "https://www.courtlistener.com/api/rest/v4/citation-lookup/", method: "POST", form: { text: "x" } } });
+  const k = answerOf(await keyedFetch(w.store, { service: "courtlistener", request: { url: "https://www.courtlistener.com/api/rest/v4/citation-lookup/", method: "POST", form: { text: "x" } } }));
   assert.notEqual(k.reason, "EVIDENCE_STORAGE_NOT_CONFIGURED");
   assert.equal(k.reason, "KEYED_SERVICE_OFF");
   /* negative control: with storage the same acts answer neither */
   const ok = world();
   assert.equal((await run(ok, { [URL1]: () => text("d") }, { locator: URL1 })).body.ok, true);
-  assert.notEqual((await unpack(ok.store, { archiveSha: "a".repeat(64), by: "m1", cls: "member" })).reason, "EVIDENCE_STORAGE_NOT_CONFIGURED");
+  assert.notEqual((answerOf(await unpack(ok.store, { archiveSha: "a".repeat(64), by: "m1", cls: "member" }))).reason, "EVIDENCE_STORAGE_NOT_CONFIGURED");
 });
 
 test("R30 (T50, N1064): no place name any jurisdiction profile states (read from jurisdictions, whichever profiles it holds) is in any answer this module composes or in any row's translation, under each profile and under none", async () => {
@@ -433,9 +433,9 @@ test("R30 (T50, N1064): no place name any jurisdiction profile states (read from
       answers.push((await run(w, routes, body, o)).body);
     const z = makeZip([{ name: "a", data: "a" }]);
     await hold(w, z, "https://a.example/z.zip");
-    answers.push(await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN }), await w.acq.archiveList({ archiveSha: "b".repeat(64), viewer: ADMIN }),
-                 await unpack(w.store, { archiveSha: sha(z), by: "m1", cls: "member" }), await unpack(w.store, { archiveSha: sha(z), by: "m1", cls: "member" }));
-    answers.push(await w.acq.archiveList({ archiveSha: sha("plain"), viewer: ADMIN }));
+    answers.push(answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN })), answerOf(await w.acq.archiveList({ archiveSha: "b".repeat(64), viewer: ADMIN })),
+                 answerOf(await unpack(w.store, { archiveSha: sha(z), by: "m1", cls: "member" })), answerOf(await unpack(w.store, { archiveSha: sha(z), by: "m1", cls: "member" })));
+    answers.push(answerOf(await w.acq.archiveList({ archiveSha: sha("plain"), viewer: ADMIN })));
     /* the profile's own identifier is data the view names (`jurisdiction_view`), not composed text */
     const text0 = JSON.stringify(answers, (k, v) => (k === "jurisdiction_view" ? undefined : v)).toLowerCase();
     for (const pl of places) assert.ok(!text0.includes(pl), `${active ?? "no profile"}: an answer names ${pl}`);
@@ -450,10 +450,10 @@ test("R38 (T50, N1064): MEMBER_MAX equals ARCHIVE_TOTAL_MAX, so a member declare
   const z = makeZip([{ name: "huge.bin", data: "h", method: 0, local: { uncompressedSize: over }, central: { uncompressedSize: over } }, { name: "small.txt", data: "s" }]);
   const w = world();
   await hold(w, z, "https://a.example/z.zip");
-  const u = await unpack(w.store, { archiveSha: sha(z), by: "m1", cls: "member" });
+  const u = answerOf(await unpack(w.store, { archiveSha: sha(z), by: "m1", cls: "member" }));
   assert.deepEqual([u.ok, u.reason, u.code, u.limit, u.check], [false, "ARCHIVE_TOTAL_MAX", "ARCHIVE_TOTAL_MAX", ARCHIVE_LIMITS.ARCHIVE_TOTAL_MAX, ARCHIVE_CHECKS.ARCHIVE_TOTAL_MAX.check]);
   assert.equal(w.rows("SELECT COUNT(*) AS n FROM archive_entries")[0].n, 0, "nothing is cut or recorded");
-  const l = await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN });
+  const l = answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN }));
   assert.equal(l.archive.refused.code, "ARCHIVE_TOTAL_MAX");
   assert.deepEqual(l.entries.map((e) => [e.state, e.code, e.limit]), [["not_filed", "ARCHIVE_TOTAL_MAX", ARCHIVE_LIMITS.ARCHIVE_TOTAL_MAX], ["not_filed", "ARCHIVE_TOTAL_MAX", ARCHIVE_LIMITS.ARCHIVE_TOTAL_MAX]],
                    "for every entry the listing read");
@@ -464,7 +464,7 @@ test("R38 (T50, N1064): MEMBER_MAX equals ARCHIVE_TOTAL_MAX, so a member declare
   const under = makeZip([{ name: "big.bin", data: "h", method: 0, local: { uncompressedSize: ARCHIVE_LIMITS.MEMBER_MAX }, central: { uncompressedSize: ARCHIVE_LIMITS.MEMBER_MAX } }]);
   const w2 = world();
   await hold(w2, under, "https://a.example/y.zip");
-  const u2 = await unpack(w2.store, { archiveSha: sha(under), by: "m1", cls: "member" });
+  const u2 = answerOf(await unpack(w2.store, { archiveSha: sha(under), by: "m1", cls: "member" }));
   assert.notEqual(u2.reason, "ARCHIVE_TOTAL_MAX");
 });
 
@@ -479,7 +479,7 @@ test("R48 (P10 c): a 4 MB held capture that does not begin with the ZIP magic an
     await w.b.put(`bio/captures/${sha(text4)}`, text4, { sha256: sha(text4) });   // as R2 holds it: with its checksum, so provenance R7 hashes nothing
     w.prov.recordReceipt({ address: "https://f.example/x", addressNorm: "https://f.example/x", captureSha: sha(text4), retrieved: "2026-01-01T00:00:00Z", via: "direct" });
     w.b.calls.length = 0; whole = 0;
-    const r = await w.acq.archiveList({ archiveSha: sha(text4), viewer: ADMIN });
+    const r = answerOf(await w.acq.archiveList({ archiveSha: sha(text4), viewer: ADMIN }));
     assert.deepEqual([r.ok, r.reason, r.code], [false, "NOT_AN_ARCHIVE", "NOT_AN_ARCHIVE"]);
     assert.equal(whole, 0, "the whole bytes were not hashed or profiled");
     assert.ok(reads(w) <= ARCHIVE_CHECK_READS);
@@ -489,7 +489,7 @@ test("R48 (P10 c): a 4 MB held capture that does not begin with the ZIP magic an
     const zip = makeZip([{ name: "a", data: "a" }, { name: "b", data: "b" }]);
     const z = world();
     await hold(z, zip);
-    const lr = await z.acq.archiveList({ archiveSha: sha(zip), viewer: ADMIN });
+    const lr = answerOf(await z.acq.archiveList({ archiveSha: sha(zip), viewer: ADMIN }));
     assert.deepEqual([lr.ok, lr.archive.entries], [true, 2]);
   } finally { crypto.subtle.digest = orig; }
 });

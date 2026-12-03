@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { world, run, sha } from "./fixture.mjs";
+import { world, run, sha, answerOf } from "./fixture.mjs";
 import { makeZip } from "../../make-zip.mjs";
 import { unpack, archiveList, ODF_DIGEST_MAX, LARGE_FETCH_BYTES } from "../../../src/acquisition/index.mjs";
 import { ARCHIVE_LIMITS } from "../../../src/ooxml.mjs";
@@ -29,12 +29,12 @@ test("R122 (1): an archive refused ARCHIVE_TOTAL_MAX names the total its listing
                        { name: "b", data: "b", local: { uncompressedSize: 9 }, central: { uncompressedSize: 9 } }]);
   const w = world();
   await run(w, { [URL1]: zipRes(tot) }, { locator: URL1 }, { settle: false, sessMember: "m1", cls: "member" });
-  const u = await unpack(w.store, { archiveSha: sha(tot), by: "m1", cls: "member" });
+  const u = answerOf(await unpack(w.store, { archiveSha: sha(tot), by: "m1", cls: "member" }));
   assert.equal(u.reason, "ARCHIVE_TOTAL_MAX");
   assert.equal(u.limit, over);
   assert.equal(u.declared_total, over + 9);
   const sound = await filed();
-  const ok = await unpack(sound.w.store, { archiveSha: sound.archive, ...daemon });
+  const ok = answerOf(await unpack(sound.w.store, { archiveSha: sound.archive, ...daemon }));
   assert.equal(ok.declared_total, undefined, "control: only the refusal carries it at the top");
 });
 
@@ -42,14 +42,14 @@ test("R122 (2): the daemon's run offers again an entry filed with no home, and n
   const { w, archive, docs } = await filed();
   w.prov.homes[docs[0].capture.sha256] = "INFO-1";
   w.prov.homes[docs[2].capture.sha256] = "INFO-3";
-  const again = await unpack(w.store, { archiveSha: archive, ...daemon });
+  const again = answerOf(await unpack(w.store, { archiveSha: archive, ...daemon }));
   assert.equal(again.ok, true);
   assert.deepEqual(again.documents.map((d) => d.container.index), [1], "only the entry with no home is offered again");
   assert.equal(again.documents[0].capture.sha256, docs[1].capture.sha256);
   assert.equal(again.complete, false, "the run is not complete until the offered entry is seen to have a home");
   assert.equal(again.waiting, 1);
   w.prov.homes[docs[1].capture.sha256] = "INFO-2";
-  const done = await unpack(w.store, { archiveSha: archive, ...daemon });
+  const done = answerOf(await unpack(w.store, { archiveSha: archive, ...daemon }));
   assert.deepEqual([done.documents.length, done.waiting, done.complete, done.not_promoted], [0, 0, true, []]);
   assert.deepEqual(states(w, archive).map((x) => x.state), ["filed", "filed", "filed"]);
 });
@@ -58,11 +58,11 @@ test("R122 (2): an entry whose document finds no home in three offers is stated 
   const { w, archive, docs } = await filed();
   w.prov.homes[docs[0].capture.sha256] = "INFO-1";
   w.prov.homes[docs[1].capture.sha256] = "INFO-2";
-  const second = await unpack(w.store, { archiveSha: archive, ...daemon });
+  const second = answerOf(await unpack(w.store, { archiveSha: archive, ...daemon }));
   assert.deepEqual([second.documents.length, second.complete, second.not_promoted.length], [1, false, 0]);
-  const third = await unpack(w.store, { archiveSha: archive, ...daemon });
+  const third = answerOf(await unpack(w.store, { archiveSha: archive, ...daemon }));
   assert.deepEqual([third.documents.length, third.complete, third.not_promoted.length], [1, false, 0]);
-  const last = await unpack(w.store, { archiveSha: archive, ...daemon });
+  const last = answerOf(await unpack(w.store, { archiveSha: archive, ...daemon }));
   assert.deepEqual([last.documents.length, last.waiting, last.complete], [0, 0, true]);
   assert.equal(last.not_promoted.length, 1);
   assert.equal(last.not_promoted[0].index, 2);
@@ -71,19 +71,19 @@ test("R122 (2): an entry whose document finds no home in three offers is stated 
   assert.equal(typeof last.not_promoted[0].detail, "string");
   const row = states(w, archive)[2];
   assert.deepEqual([row.state, row.code], ["filed", "NOT_PROMOTED"], "the reason is on the entry");
-  const list = await archiveList(w.store, { archiveSha: archive, viewer: "class:admin" });
+  const list = answerOf(await archiveList(w.store, { archiveSha: archive, viewer: "class:admin" }));
   assert.equal(list.entries[2].not_promoted.code, "NOT_PROMOTED");
   assert.equal(list.entries[0].not_promoted, undefined);
-  const after = await unpack(w.store, { archiveSha: archive, ...daemon });
+  const after = answerOf(await unpack(w.store, { archiveSha: archive, ...daemon }));
   assert.deepEqual([after.documents.length, after.complete, after.not_promoted.length], [0, true, 0], "a final entry is not stated again");
 });
 
 test("R122 (control): a member's own run does not offer again, and a daemon run over an archive whose entries all have homes offers nothing", async () => {
   const { w, archive, docs } = await filed();
-  const mine = await unpack(w.store, { archiveSha: archive, by: "m1", cls: "member", member: true });
+  const mine = answerOf(await unpack(w.store, { archiveSha: archive, by: "m1", cls: "member", member: true }));
   assert.deepEqual([mine.documents.length, mine.complete], [0, true]);
   for (const d of docs) w.prov.homes[d.capture.sha256] = `INFO-${d.container.index}`;
-  const all = await unpack(w.store, { archiveSha: archive, ...daemon });
+  const all = answerOf(await unpack(w.store, { archiveSha: archive, ...daemon }));
   assert.deepEqual([all.documents.length, all.complete], [0, true]);
 });
 

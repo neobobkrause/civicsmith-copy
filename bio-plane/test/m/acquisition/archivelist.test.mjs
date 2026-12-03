@@ -7,7 +7,7 @@
    participant; a project `project_sight` does not hold reads hidden. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, run, sha, promoteFiled } from "./fixture.mjs";
+import { world, run, sha, promoteFiled, answerOf } from "./fixture.mjs";
 import { makeZip } from "../../make-zip.mjs";
 import { unpack, archiveList, memberOf, ARCHIVE_CHECKS } from "../../../src/acquisition/index.mjs";
 import { ARCHIVE_DEPTH_MAX, ARCHIVE_LIMITS } from "../../../src/ooxml.mjs";
@@ -59,7 +59,7 @@ test("R41: an opened archive's entries in index order, each as the listing state
   w.prov.homes[sha(z)] = "INFO-2026-0001-zip"; w.prov.homes[sha("same")] = "INFO-2026-0002-a";
   const count = () => w.rows("SELECT COUNT(*) AS n FROM archive_entries")[0].n + w.prov.receipts.length;
   const before = count();
-  const l = await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN });
+  const l = answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN }));
   assert.equal(count(), before, "it writes nothing");
   assert.equal(l.ok, true);
   /* the declared total is over "file" entries (ooxml R27): the link is not one */
@@ -83,17 +83,17 @@ test("R41: `state` filters to one state (`not_filed`, the screen's \"only those 
   const w = world();
   const z = makeZip(Array.from({ length: 7 }, (_, i) => ({ name: `f${i}`, data: `d${i}`, ...(i % 3 === 0 ? { encrypted: "traditional" } : {}) })));
   await capture(w, z);
-  const only = await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN, state: "not_filed" });
+  const only = answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN, state: "not_filed" }));
   assert.deepEqual(only.entries.map((e) => e.index), [0, 3, 6]);
   assert.equal(only.summary.not_filed, 3, "the summary counts the whole archive");
-  const p1 = await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN, limit: 3 });
+  const p1 = answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN, limit: 3 }));
   assert.deepEqual([p1.entries.map((e) => e.index), p1.truncated, p1.next], [[0, 1, 2], true, 2]);
-  const p2 = await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN, limit: 3, after: p1.next });
+  const p2 = answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN, limit: 3, after: p1.next }));
   assert.deepEqual([p2.entries.map((e) => e.index), p2.truncated, p2.next], [[3, 4, 5], true, 5]);
-  const p3 = await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN, limit: 3, after: p2.next });
+  const p3 = answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN, limit: 3, after: p2.next }));
   assert.deepEqual([p3.entries.map((e) => e.index), p3.truncated, p3.next], [[6], false, null]);
   for (const [asked, got] of [[0, 1], [-5, 1], [5000, 1000], ["x", 200], [undefined, 200]])
-    assert.equal((await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN, limit: asked })).limit, got, String(asked));
+    assert.equal((answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN, limit: asked }))).limit, got, String(asked));
 });
 
 test("R41: an archive held but never opened is answered from its listing now, `opened` false and each `ok` entry waiting; an archive refused whole answers its refusal with its row, for every entry the listing read", async () => {
@@ -102,21 +102,21 @@ test("R41: an archive held but never opened is answered from its listing now, `o
     w.prov.recordReceipt({ address: URL1, addressNorm: URL1, captureSha: sha(bytes), retrieved: "2026-01-01T00:00:00Z", via: "direct" }); };
   const z = makeZip([{ name: "d/", data: "", method: 0 }, { name: "a", data: "a" }, { name: "b", data: "b", encrypted: "aes" }]);
   await hold(z);
-  const l = await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN });
+  const l = answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN }));
   assert.deepEqual([l.archive.opened, l.archive.refused, l.archive.entries], [false, null, 3]);
   assert.deepEqual(l.entries.map((e) => [e.state, e.waiting_on ?? null, e.code ?? null]), [["folder", null, null], ["waiting", null, null], ["not_filed", null, "MEMBER_ENCRYPTED"]]);
   assert.equal(w.rows("SELECT COUNT(*) AS n FROM archive_entries")[0].n, 0, "reading it opened nothing");
   /* refused whole: overlapping entries (ambiguous), listed with their rows */
   const amb = makeZip([{ name: "a", data: "aaaa" }, { name: "b", sameDataAs: 0 }]);
   await hold(amb);
-  const r = await w.acq.archiveList({ archiveSha: sha(amb), viewer: ADMIN });
+  const r = answerOf(await w.acq.archiveList({ archiveSha: sha(amb), viewer: ADMIN }));
   assert.deepEqual([r.archive.refused.code, r.archive.refused.detail, r.archive.refused.check], ["ARCHIVE_AMBIGUOUS", "entries_overlap", row("ARCHIVE_AMBIGUOUS").check]);
   assert.deepEqual(r.entries.map((e) => [e.index, e.state, e.code]), [[0, "not_filed", "ARCHIVE_AMBIGUOUS"], [1, "not_filed", "ARCHIVE_AMBIGUOUS"]]);
   /* over ARCHIVE_TOTAL_MAX: listed, refused, with its limit */
   const over = ARCHIVE_LIMITS.ARCHIVE_TOTAL_MAX;
   const tot = makeZip([{ name: "a", data: "a", local: { uncompressedSize: over }, central: { uncompressedSize: over } }, { name: "b", data: "b" }]);
   await hold(tot);
-  const t = await w.acq.archiveList({ archiveSha: sha(tot), viewer: ADMIN });
+  const t = answerOf(await w.acq.archiveList({ archiveSha: sha(tot), viewer: ADMIN }));
   assert.deepEqual([t.archive.refused.code, t.archive.refused.limit, t.entries.map((e) => e.code)], ["ARCHIVE_TOTAL_MAX", over, ["ARCHIVE_TOTAL_MAX", "ARCHIVE_TOTAL_MAX"]]);
 });
 
@@ -127,12 +127,12 @@ test("R41: a waiting entry names the limit or budget it waits on with its figure
   const w = world();
   const z = makeZip(Array.from({ length: 103 }, (_, i) => ({ name: `f${i}`, data: `d${i}` })));
   await capture(w, z);
-  let l = await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN, state: "waiting" });
+  let l = answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN, state: "waiting" }));
   assert.deepEqual(l.entries.map((e) => [e.index, e.waiting_on, e.limit]), [[100, null, undefined], [101, null, undefined], [102, null, undefined]]);
   w.rows("INSERT INTO unpack_days (day, entries, bytes) VALUES (?, 40000, 0) ON CONFLICT(day) DO UPDATE SET entries=40000", new Date().toISOString().slice(0, 10));
   promoteFiled(w);
-  await unpack(w.store, { archiveSha: sha(z), cls: "daemon" });
-  l = await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN, state: "waiting" });
+  answerOf(await unpack(w.store, { archiveSha: sha(z), cls: "daemon" }));
+  l = answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN, state: "waiting" }));
   assert.deepEqual(l.entries.map((e) => [e.waiting_on, e.limit]), Array(3).fill(["UNPACK_DAILY_ENTRIES", 40000]));
   /* depth */
   const leaf = makeZip([{ name: "leaf", data: "l" }]);
@@ -140,9 +140,9 @@ test("R41: a waiting entry names the limit or budget it waits on with its figure
   for (let i = 0; i < ARCHIVE_DEPTH_MAX; i++) nest = makeZip([{ name: `n${i}.zip`, data: nest }]);
   const w2 = world();
   let u = (await capture(w2, nest)).body.unpack;
-  while (u.nested.length && (await w2.acq.archiveList({ archiveSha: u.nested[0], viewer: ADMIN })).entries.every((e) => e.waiting_on !== "ARCHIVE_DEPTH_MAX"))
-    u = await unpack(w2.store, { archiveSha: u.nested[0], cls: "daemon" });
-  const deep = await w2.acq.archiveList({ archiveSha: u.nested[0], viewer: ADMIN });
+  while (u.nested.length && (answerOf(await w2.acq.archiveList({ archiveSha: u.nested[0], viewer: ADMIN }))).entries.every((e) => e.waiting_on !== "ARCHIVE_DEPTH_MAX"))
+    u = answerOf(await unpack(w2.store, { archiveSha: u.nested[0], cls: "daemon" }));
+  const deep = answerOf(await w2.acq.archiveList({ archiveSha: u.nested[0], viewer: ADMIN }));
   assert.equal(u.nested[0], sha(leaf), "the archive at depth ARCHIVE_DEPTH_MAX + 1");
   assert.deepEqual([deep.archive.opened, deep.entries.map((e) => [e.state, e.waiting_on, e.limit])], [false, [["waiting", "ARCHIVE_DEPTH_MAX", ARCHIVE_DEPTH_MAX]]]);
 });
@@ -157,33 +157,33 @@ test("R41: refusals: BAD_SHA; ARCHIVE_NOT_HELD, the same answer for an archive n
   w.prov.homes[sha("fenced")] = "INFO-3"; w.prov.homes[sha("open")] = "INFO-2";
   s.join("PROJ-1", "insider");
   s.admin("boss"); s.admin("joiner"); s.join("PROJ-1", "joiner");
-  for (const bad of [null, "", "z".repeat(64), 1]) assert.equal((await w.acq.archiveList({ archiveSha: bad, viewer: ADMIN })).reason, "BAD_SHA");
-  const unheld = await w.acq.archiveList({ archiveSha: "a".repeat(64), viewer: ADMIN });
+  for (const bad of [null, "", "z".repeat(64), 1]) assert.equal((answerOf(await w.acq.archiveList({ archiveSha: bad, viewer: ADMIN }))).reason, "BAD_SHA");
+  const unheld = answerOf(await w.acq.archiveList({ archiveSha: "a".repeat(64), viewer: ADMIN }));
   assert.deepEqual([unheld.ok, unheld.reason, unheld.check, unheld.translation], [false, "ARCHIVE_NOT_HELD", row("ARCHIVE_NOT_HELD").check, row("ARCHIVE_NOT_HELD").translation]);
   /* the archive's home belongs to a hidden project: an outsider, an active administrator and the founder (either
      spelling) neither invited nor joined to it are answered exactly as for an archive not held (D54) */
   w.prov.homes[sha(z)] = "INFO-1";
   const norm = (x) => JSON.stringify({ ...x, archive: undefined });
   for (const viewer of ["member:outsider", "member:boss", "admin", "member:admin"])
-    assert.equal(norm(await w.acq.archiveList({ archiveSha: sha(z), viewer })), norm(unheld), `${viewer}: the same answer, so the two cannot be told apart`);
-  assert.equal((await w.acq.archiveList({ archiveSha: sha(z), viewer: "nobody-recognised" })).reason, "ARCHIVE_NOT_HELD");
+    assert.equal(norm(answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer }))), norm(unheld), `${viewer}: the same answer, so the two cannot be told apart`);
+  assert.equal((answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: "nobody-recognised" }))).reason, "ARCHIVE_NOT_HELD");
   /* negative controls: a participant, an administrator who joined, and a machine credential see it, each entry's bundle
      answered; a project the sight index does not hold reads hidden, as membership R43 states */
   for (const viewer of ["member:insider", "member:joiner", ADMIN])
-    assert.deepEqual((await w.acq.archiveList({ archiveSha: sha(z), viewer })).entries.map((e) => e.bundle), ["INFO-3", "INFO-2"], viewer);
+    assert.deepEqual((answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer }))).entries.map((e) => e.bundle), ["INFO-3", "INFO-2"], viewer);
   w.rows("DELETE FROM project_sight WHERE project_id = 'PROJ-1'");
-  assert.equal((await w.acq.archiveList({ archiveSha: sha(z), viewer: "member:boss" })).reason, "ARCHIVE_NOT_HELD", "unindexed reads hidden");
+  assert.equal((answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: "member:boss" }))).reason, "ARCHIVE_NOT_HELD", "unindexed reads hidden");
   /* a discoverable project stays seen whole by administrators, the founder included, and never by an outsider */
   s.set("PROJ-1", "discoverable");
   for (const viewer of ["member:boss", "admin", "member:admin"])
-    assert.deepEqual((await w.acq.archiveList({ archiveSha: sha(z), viewer })).entries.map((e) => e.bundle), ["INFO-3", "INFO-2"], viewer);
-  assert.equal((await w.acq.archiveList({ archiveSha: sha(z), viewer: "member:outsider" })).reason, "ARCHIVE_NOT_HELD");
+    assert.deepEqual((answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer }))).entries.map((e) => e.bundle), ["INFO-3", "INFO-2"], viewer);
+  assert.equal((answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: "member:outsider" }))).reason, "ARCHIVE_NOT_HELD");
   /* an entry's bundle: answered only where the viewer may see it */
   s.set("PROJ-1", "hidden");
   w.prov.homes[sha(z)] = "INFO-2";
   for (const viewer of ["member:outsider", "member:boss", "admin"])
-    assert.deepEqual((await w.acq.archiveList({ archiveSha: sha(z), viewer })).entries.map((e) => e.bundle), [null, "INFO-2"], `${viewer}: the fenced file's bundle is null`);
-  assert.deepEqual((await w.acq.archiveList({ archiveSha: sha(z), viewer: "member:insider" })).entries.map((e) => e.bundle), ["INFO-3", "INFO-2"],
+    assert.deepEqual((answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer }))).entries.map((e) => e.bundle), [null, "INFO-2"], `${viewer}: the fenced file's bundle is null`);
+  assert.deepEqual((answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: "member:insider" }))).entries.map((e) => e.bundle), ["INFO-3", "INFO-2"],
                    "negative control: a participant is answered it");
 });
 
@@ -201,7 +201,7 @@ test("R41: memberOf answers every archive a capture was filed from or found in, 
   for (const x of [sha("never"), null, undefined, 7, {}, "short"]) assert.deepEqual(w.acq.memberOf(x), [], String(x));
   assert.deepEqual(memberOf(null, sha("only1")), []);
   /* the module-level archiveList through the store reaches the same instance */
-  assert.equal((await archiveList(w.store, { archiveSha: sha(z1), viewer: ADMIN })).archive.sha256, sha(z1));
+  assert.equal((answerOf(await archiveList(w.store, { archiveSha: sha(z1), viewer: ADMIN }))).archive.sha256, sha(z1));
 });
 
 /* R41 (N720, K1955): a capture held and visible that R17's rule does not profile as `zip` is NOT_AN_ARCHIVE, with its row
@@ -236,7 +236,7 @@ test("R41: NOT_AN_ARCHIVE, with its row, for a capture held and visible that R17
   for (const [what, bytes, put] of cases) {
     await put(bytes);
     const before = w.rows("SELECT COUNT(*) AS n FROM archive_entries")[0].n + w.prov.receipts.length;
-    const r = await w.acq.archiveList({ archiveSha: sha(bytes), viewer: ADMIN });
+    const r = answerOf(await w.acq.archiveList({ archiveSha: sha(bytes), viewer: ADMIN }));
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation, r.archive], [false, "NOT_AN_ARCHIVE", "NOT_AN_ARCHIVE", NOT_AN_ARCHIVE.check, NOT_AN_ARCHIVE.translation, sha(bytes)], what);
     assert.notEqual(r.format, "zip", what);
     assert.equal("entries" in r || "summary" in r, false, `${what}: no listing is answered`);
@@ -247,16 +247,16 @@ test("R41: NOT_AN_ARCHIVE, with its row, for a capture held and visible that R17
   const c = await run(w, { "https://files.example/report.docx": () => new Response(docx, { headers: { "content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } }) },
                       { locator: "https://files.example/report.docx" });
   assert.deepEqual([c.status, c.body.unpack], [200, undefined], "an office file is not opened on capture (R40)");
-  assert.equal((await w.acq.archiveList({ archiveSha: sha(docx), viewer: ADMIN })).reason, "NOT_AN_ARCHIVE");
+  assert.equal((answerOf(await w.acq.archiveList({ archiveSha: sha(docx), viewer: ADMIN }))).reason, "NOT_AN_ARCHIVE");
   /* negative controls: a plain ZIP archive, within and past the bound, held and never opened, is listed */
   const small = makeZip([{ name: "a", data: "a" }]);
   await hold(small);
-  const l = await w.acq.archiveList({ archiveSha: sha(small), viewer: ADMIN });
+  const l = answerOf(await w.acq.archiveList({ archiveSha: sha(small), viewer: ADMIN }));
   assert.deepEqual([l.ok, l.archive.opened, l.archive.refused], [true, false, null]);
   const bigZip = makeZip([{ name: "big", data: big, method: 0 }, { name: "b", data: "b" }]);
   const cz = await holdInParts(bigZip);
   assert.equal(cz.body.document.profile.format.format, "zip", "R17 profiles it zip past the bound");
-  const lb = await w.acq.archiveList({ archiveSha: sha(bigZip), viewer: ADMIN });
+  const lb = answerOf(await w.acq.archiveList({ archiveSha: sha(bigZip), viewer: ADMIN }));
   assert.deepEqual([lb.ok, lb.archive.refused], [true, null]);
 });
 
@@ -267,10 +267,10 @@ test("R41: an office file opened before T36 (R38 now refuses one, K2100) is stil
     await w.b.put(`bio/captures/${sha(bytes)}`, bytes);
     w.prov.recordReceipt({ address: URL1, addressNorm: URL1, captureSha: sha(bytes), retrieved: "2026-01-01T00:00:00Z", via: "direct" });
     /* opened as R38 opened any held ZIP container before T36: acquire's internal call, which asks no profile again */
-    const u = await unpack(w.store, { archiveSha: sha(bytes), by: "member:m1", cls: "member", member: true },
-                           { automatic: true, parts: [{ sha256: sha(bytes), bytes: bytes.length }] });
+    const u = answerOf(await unpack(w.store, { archiveSha: sha(bytes), by: "member:m1", cls: "member", member: true },
+                           { automatic: true, parts: [{ sha256: sha(bytes), bytes: bytes.length }] }));
     assert.equal(u.ok, true, "opened, with its listing recorded");
-    const r = await w.acq.archiveList({ archiveSha: sha(bytes), viewer: ADMIN });
+    const r = answerOf(await w.acq.archiveList({ archiveSha: sha(bytes), viewer: ADMIN }));
     assert.deepEqual([r.reason, r.check, r.translation], ["NOT_AN_ARCHIVE", NOT_AN_ARCHIVE.check, NOT_AN_ARCHIVE.translation]);
     assert.match(r.part, /^(\[Content_Types\]\.xml|mimetype)$/);
   }
@@ -283,16 +283,16 @@ test("R41: an office file opened before T36 (R38 now refuses one, K2100) is stil
   s.admin("boss");
   /* an outsider, and (D54) an administrator and the founder neither invited nor joined to the hidden project */
   for (const viewer of ["member:outsider", "member:boss", "admin", "member:admin"]) {
-    const r = await w.acq.archiveList({ archiveSha: sha(hidden), viewer });
+    const r = answerOf(await w.acq.archiveList({ archiveSha: sha(hidden), viewer }));
     assert.deepEqual([r.reason, r.check, "format" in r, "part" in r], ["ARCHIVE_NOT_HELD", row("ARCHIVE_NOT_HELD").check, false, false], viewer);
   }
   /* negative controls: a project participant is told what it is; so is an administrator once the project is discoverable */
   s.join("PROJ-9", "insider");
-  assert.equal((await w.acq.archiveList({ archiveSha: sha(hidden), viewer: "member:insider" })).reason, "NOT_AN_ARCHIVE");
+  assert.equal((answerOf(await w.acq.archiveList({ archiveSha: sha(hidden), viewer: "member:insider" }))).reason, "NOT_AN_ARCHIVE");
   s.set("PROJ-9", "discoverable");
   for (const viewer of ["member:boss", "admin"])
-    assert.equal((await w.acq.archiveList({ archiveSha: sha(hidden), viewer })).reason, "NOT_AN_ARCHIVE", viewer);
-  assert.equal((await w.acq.archiveList({ archiveSha: sha(hidden), viewer: "member:outsider" })).reason, "ARCHIVE_NOT_HELD");
+    assert.equal((answerOf(await w.acq.archiveList({ archiveSha: sha(hidden), viewer }))).reason, "NOT_AN_ARCHIVE", viewer);
+  assert.equal((answerOf(await w.acq.archiveList({ archiveSha: sha(hidden), viewer: "member:outsider" }))).reason, "ARCHIVE_NOT_HELD");
 });
 
 test("R41 (T50, N1126): an `already_held` entry also carries `held_at` (provenance R12's, the instant the record first held the bytes) and `held_name` (that document's title); both null when the viewer may not see the earlier holding or it has no document yet; an entry in any other state carries neither key", async () => {
@@ -309,7 +309,7 @@ test("R41 (T50, N1126): an `already_held` entry also carries `held_at` (provenan
   w.prov.homes[sha("same")] = "INFO-SAME"; w.prov.heldAt[sha("same")] = "2026-02-03T04:05:06Z";
   w.prov.homes[sha("fenced")] = "INFO-FENCED"; w.prov.heldAt[sha("fenced")] = "2026-03-04T05:06:07Z";
   w.prov.homes[sha("plain")] = "INFO-UNTITLED"; w.prov.heldAt[sha("plain")] = "2026-04-05T06:07:08Z";
-  const l = await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN });
+  const l = answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN }));
   const by = (name) => l.entries.find((e) => e.name === name);
   /* the earlier holding is a capture the viewer may see: its instant and its title */
   assert.deepEqual([by("b.txt").state, by("b.txt").bundle, by("b.txt").held_at, by("b.txt").held_name], ["already_held", "INFO-SAME", "2026-02-03T04:05:06Z", "Annual report"]);
@@ -322,7 +322,7 @@ test("R41 (T50, N1126): an `already_held` entry also carries `held_at` (provenan
   assert.deepEqual([by("d.txt").state, by("d.txt").bundle, by("d.txt").held_at, by("d.txt").held_name], ["already_held", "INFO-FENCED", "2026-03-04T05:06:07Z", "Closed-session memo"],
                    "negative control: a machine credential sees the hidden project's holding whole");
   w.prov.homes[sha(z)] = "INFO-SAME";
-  const fenced = await w.acq.archiveList({ archiveSha: sha(z), viewer: "member:outsider" });
+  const fenced = answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: "member:outsider" }));
   assert.equal(fenced.ok, true, "the archive's own home is one the outsider sees");
   const d = fenced.entries.find((e) => e.name === "d.txt");
   assert.deepEqual([d.state, d.bundle, d.held_at, d.held_name], ["already_held", null, null, null], "withheld whole");
