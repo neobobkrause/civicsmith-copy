@@ -2092,7 +2092,7 @@ class Provenance {
     /** @param {keyof typeof VERSION_CHAIN_CHECKS} key @param {string} detail */
     const refuse = (key, detail) => {
       const row = VERSION_CHAIN_CHECKS[key];
-      return { ok: false, reason: key, check: row.check, translation: row.translation, detail };
+      return { ok: /** @type {false} */ (false), reason: key, check: row.check, translation: row.translation, detail };
     };
     const addr = addressNorm == null ? "" : String(addressNorm).trim();
     if (!addr)
@@ -2183,7 +2183,7 @@ class Provenance {
     }
 
     return {
-      ok: true,
+      ok: /** @type {true} */ (true),
       address_norm: addr,
       /* The count of DOCUMENTS is one, always, and saying so is the point of the
          op: sixty rows here are sixty versions of ONE document, and a consumer
@@ -2524,7 +2524,7 @@ class Provenance {
           [TESTIMONY_PATH]: payload,
         });
       if (!promoted.ok) return promoted;
-      return { ok: true, id, sha, file, fileBytes, promoted };
+      return { ok: /** @type {true} */ (true), id, sha, file, fileBytes, promoted };
     });
     /* DEC-49 REGION is-testify-bytes
        The canonical bytes are already registered: refused, naming no bundle (D-15). The id they carried is spent. */

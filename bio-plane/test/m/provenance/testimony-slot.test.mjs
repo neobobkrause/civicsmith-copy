@@ -8,17 +8,24 @@ import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { TESTIMONY_PATH } from "../../../src/provenance/index.mjs";
 import { listenerRefusal, MODULE_ORDER } from "../../../src/membership/index.mjs";
+/** @import { TestimonyFields } from "../../../src/provenance/index.mjs" */
+/** @import { StepContext } from "../../../src/promotion/index.mjs" */
+
+/** @typedef {ReturnType<typeof world>} World */
 
 /* A world whose promotion runs the slot from a step at the legacy store's old rank (after every step of layers 1–9),
    as the composition root holds it, under the name it is registered with today, control-plane's (its R42; N497). */
+/** @param {{group?: string | null, now?: string, order?: readonly string[] | null}} [opts] */
 function slotted(opts) {
   const w = world(opts);
   const slot = w.prov.testimonySlot();
+  /** @type {string[]} */
   const ran = [];
   w.promotion.registerStep("control-plane", { check: (c) => { ran.push("check"); return slot.check(c); },
                                              project: (c) => { ran.push("project"); return slot.project(c); } });
   return { w, slot, ran };
 }
+/** @param {World} w @param {string} [words] */
 const observe = (w, words = "The clerk read the item twice.") =>
   w.prov.testify({ words, observedAt: "2026-09-20", title: "Read twice", author: V("ruth") });
 
@@ -30,7 +37,9 @@ test("R52: a registration is refused through membership's listenerRefusal, the o
   assert.deepEqual(w.prov.onTestimony("observation-log", { check: fn, project: fn }), { ok: true, module: "observation-log" });
   const held = [{ module: "extraction" }, { module: "content" }, { module: "observation-log" }];
   /* A second registration by a module, whatever it carries. */
-  for (const [m, spec] of [["extraction", { project: fn }], ["content", { check: fn, project: fn }]]) {
+  /** @type {[string, unknown][]} */
+  const again = [["extraction", { project: fn }], ["content", { check: fn, project: fn }]];
+  for (const [m, spec] of again) {
     const r = w.prov.onTestimony(m, spec);
     assert.deepEqual(r, listenerRefusal(held, m, fn));
     assert.deepEqual([r.ok, r.reason, r.code, r.module], [false, "LISTENER_DECLARED", "LISTENER_DECLARED", m]);
@@ -50,10 +59,12 @@ test("R52: a registration is refused through membership's listenerRefusal, the o
 
 test("R52: on the testimony path the slot runs every check, then every projection, each once, in the modules' total order, with the path's fields and what ran before", () => {
   const { w, ran } = slotted();
+  /** @type {[string, string, TestimonyFields][]} */
   const calls = [];
+  /** @param {string} module @param {unknown} answer */
   const reg = (module, answer) => w.prov.onTestimony(module, {
-    check: (x) => { calls.push(["check", module, x]); return null; },
-    project: (x) => { calls.push(["project", module, x]); return answer; } });
+    check: (/** @type {TestimonyFields} */ x) => { calls.push(["check", module, x]); return null; },
+    project: (/** @type {TestimonyFields} */ x) => { calls.push(["project", module, x]); return answer; } });
   /* Registered out of order; they run in MODULE_ORDER: extraction, then content, then observation-log. */
   reg("observation-log", { looked: true });
   reg("content", { content_id: "CNT-0001" });
@@ -61,6 +72,7 @@ test("R52: on the testimony path the slot runs every check, then every projectio
   assert.deepEqual(["extraction", "content", "observation-log"].map((m) => MODULE_ORDER.indexOf(m) > 0), [true, true, true]);
   const t = observe(w);
   assert.equal(t.ok, true, JSON.stringify(t));
+  assert.ok("bundle_id" in t);
   assert.deepEqual(ran, ["check", "project"], "the slot ran once at each of the step's two places");
   assert.deepEqual(calls.map(([k, m]) => `${k}:${m}`), ["check:extraction", "check:content", "check:observation-log",
     "project:extraction", "project:content", "project:observation-log"], "every check before any projection, each once, in order");
@@ -80,9 +92,12 @@ test("R52: on the testimony path the slot runs every check, then every projectio
 test("R52: the projections' answers are joined, in order, into the slot's answer as `testimony`, present only on the testimony path", () => {
   const w = world();
   const slot = w.prov.testimonySlot();
-  const c = (pkg) => ({ bundleId: "INFO-2026-0001-observation", pkg });
-  const path = { [TESTIMONY_PATH]: { captureSha: "a".repeat(64), author: V("ruth"), observedAt: "2026-09-20",
-                                     recordedAt: "2026-09-27T03:00:00Z", words: "w" } };
+  /* A step context as the slot reads it: the bundle and the package; the rest of promotion's context is not read. */
+  /** @param {unknown} pkg */
+  const c = (pkg) => /** @type {StepContext} */ ({ bundleId: "INFO-2026-0001-observation", pkg });
+  const payload = { captureSha: "a".repeat(64), author: V("ruth"), observedAt: "2026-09-20",
+                    recordedAt: "2026-09-27T03:00:00Z", words: "w" };
+  const path = { [TESTIMONY_PATH]: payload };
   /* With nothing registered the path answers an empty `testimony`, and a check nothing. */
   assert.deepEqual([slot.check(c(path)), slot.project(c(path))], [null, { testimony: {} }]);
   w.prov.onTestimony("extraction", { project: () => ({ indexed: 1, says: "extraction" }) });
@@ -93,11 +108,13 @@ test("R52: the projections' answers are joined, in order, into the slot's answer
   /* A promotion without the testimony path: both answer nothing and nothing registered runs. */
   let asked = 0;
   w.prov.onTestimony("capture", { check: () => { asked++; return null; }, project: () => { asked++; return {}; } });
-  for (const pkg of [{}, { testimony: true, "mk1-testimony-path": path[TESTIMONY_PATH] }, null])
+  for (const pkg of [{}, { testimony: true, "mk1-testimony-path": payload }, null])
     assert.deepEqual([slot.check(c(pkg)), slot.project(c(pkg))], [null, null], JSON.stringify(pkg));
   assert.equal(asked, 0);
   /* The slot is this instance's: a second slot object answers the same registrations. */
-  assert.deepEqual(w.prov.testimonySlot().project(c(path)).testimony.content_id, "CNT-0007");
+  const second = w.prov.testimonySlot().project(c(path));
+  assert.ok(second && !("ok" in second), "the joined answer, not a refusal");
+  assert.deepEqual(second.testimony.content_id, "CNT-0007");
 });
 
 test("R52: the first check that refuses refuses the promotion with its refusal as it came, before anything is written; later checks are not asked", () => {
@@ -105,6 +122,7 @@ test("R52: the first check that refuses refuses the promotion with its refusal a
   // fixtures-generic: CONTENT_EXTENT_REFUSED
   const refusal = { ok: false, reason: "CONTENT_EXTENT_REFUSED", code: "CONTENT_EXTENT_REFUSED", check: "C-45.1",
                     translation: "a stand-in row", detail: "the extent is not the document's" };
+  /** @type {string[]} */
   const asked = [];
   w.prov.onTestimony("content", { check: () => { asked.push("content"); return refusal; }, project: () => { asked.push("content:p"); return {}; } });
   w.prov.onTestimony("observation-log", { check: () => { asked.push("observation-log"); return null; } });
@@ -118,8 +136,9 @@ test("R52: the first check that refuses refuses the promotion with its refusal a
 
 test("R52: a projection that throws rolls the whole promotion back; nothing of it is written", () => {
   const { w } = slotted();
+  /** @type {number[]} */
   const wrote = [];
-  w.prov.onTestimony("extraction", { project: (x) => { w.st.sql.exec(`INSERT INTO settings (name, value, set_by, set_at) VALUES (?, ?, ?, ?)`,
+  w.prov.onTestimony("extraction", { project: (/** @type {TestimonyFields} */ x) => { w.st.sql.exec(`INSERT INTO settings (name, value, set_by, set_at) VALUES (?, ?, ?, ?)`,
                                                                        `indexed:${x.captureSha}`, "1", "test", "t"); wrote.push(1); return { indexed: 1 }; } });
   w.prov.onTestimony("content", { project: () => { throw new Error("the content row was refused"); } });
   const before = w.snapshot();
@@ -138,12 +157,15 @@ test("R52, R28: this module runs the slot in no step of its own; without the com
   w.prov.onTestimony("content", { project: () => { asked++; return { content_id: "CNT-0001" }; } });
   const t = observe(w);
   assert.equal(t.ok, true, JSON.stringify(t));
+  assert.ok("bundle_id" in t);
   assert.equal(asked, 0, "provenance's own promotion step calls none of them");
   assert.equal(t.content_id, null, "no slot named a content row");
   /* The path writes the register row and the bundle only. */
-  assert.equal(w.row(`SELECT authored FROM register WHERE capture_sha=?`, t.capture_sha).authored, 1);
+  assert.equal(w.row(`SELECT authored FROM register WHERE capture_sha=?`, t.capture_sha)?.authored, 1);
   assert.ok(w.head(t.bundle_id));
   /* With the slot run and nothing registered, the same: content_id null. */
   const { w: w2 } = slotted();
-  assert.equal(observe(w2).content_id, null);
+  const t2 = observe(w2);
+  assert.ok("content_id" in t2);
+  assert.equal(t2.content_id, null);
 });
