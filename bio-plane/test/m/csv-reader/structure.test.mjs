@@ -14,7 +14,10 @@ test("R4 csv structure: the I2 shape, no links, every count zero, an empty evide
   assert.ok(Array.isArray(s.links) && Array.isArray(s.notes));
   assert.deepEqual(s.links, []);
   assert.deepEqual(Object.keys(s.counts).sort(), [...PARTITIONS].sort());
-  for (const p of PARTITIONS) assert.equal(s.counts[p], 0, `counts.${p}`);
+  /** @type {Array<[string, number]>} */
+  const byPartition = [["anchor", s.counts.anchor], ["intra", s.counts.intra], ["deferred", s.counts.deferred], ["refused", s.counts.refused],
+    ["undetermined", s.counts.undetermined]];
+  for (const [p, n] of byPartition) assert.equal(n, 0, `counts.${p}`);
   assert.deepEqual(s.evidentiary, { container: "csv", kinds: [], items: [], undetermined: [], counts: {} });
   assert.deepEqual(s.active, []);
   assert.ok(s.notes.some((n) => /format/.test(n)));
@@ -25,10 +28,10 @@ test("R4 csv structure: ok:false with the parts failure when parts failed; the g
   assert.deepEqual(await csvEntry.structure(F.enc("")), { ok: false, container: "csv", reason: "empty_body" });
   assert.deepEqual(await csvEntry.structure(undefined), { ok: false, container: "csv", reason: "PARTS_ABSENT" });
   const big = F.overBytes();
-  const o = await csvEntry.structure(big);
+  const o = F.structureOf(await csvEntry.structure(big));
   assert.equal(o.evidentiary.undetermined.length, 1);
-  assert.equal(o.evidentiary.undetermined[0].guard.boundName, "MEASURED_CSV_TEXT_BOUND_BYTES");
-  assert.equal(o.evidentiary.undetermined[0].guard.bound, F.BYTES_BOUND);
+  assert.equal(o.evidentiary.undetermined[0]?.guard.boundName, "MEASURED_CSV_TEXT_BOUND_BYTES");
+  assert.equal(o.evidentiary.undetermined[0]?.guard.bound, F.BYTES_BOUND);
   assert.deepEqual(o.evidentiary.items, []);
   assert.deepEqual(o.evidentiary.kinds, []);
   assert.deepEqual(o.links, []);
