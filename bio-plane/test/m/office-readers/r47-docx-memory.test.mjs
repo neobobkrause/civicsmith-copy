@@ -46,7 +46,7 @@ const MARGIN = 0.85 * CAP;
 /**
  * The least memory above its start that two reads of the package held, in a child whose old space is its idle heap
  * plus `capFor(128)`: a docx made from `recipe`, or the pptx bytes `recipe` is.
- * @param {NodeTestContext} t the case's context
+ * @param {import("node:test").TestContext} t the case's context
  * @param {DocRecipe | Uint8Array} recipe
  * @param {"docx" | "pptx"} [kind]
  * @returns {Promise<R47Read>}
