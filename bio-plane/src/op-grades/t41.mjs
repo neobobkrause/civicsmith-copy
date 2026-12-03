@@ -17,15 +17,23 @@
 import { word } from "../setup-words/index.mjs";
 
 /* the sentence an owner declared, a code-held word the design has not taken into its list: its id is composed, as the words check judges a literal one */
+/** @type {(module: string, op: string) => string} */
 const declared = (module, op) => word(`${module}.declared.${op}`);
 
+/** @type {(s: string) => string} */
 const R = (s) => `read: ${s}; writes nothing`;
+/** @type {(s: string) => string} */
 const STEP = (s) => `step-directed: ${s}; never evidence and writes no leg; moves no bundle`;
+/** @type {(s: string) => string} */
 const PROJECT_ACCOUNT = (s) => `credential governance: ${s}; the subject is who pays for the assistant, not a bundle`;
+/** @type {(s: string) => string} */
 const ACCOUNT_SETTING = (s) => `the account's configuration: ${s}; moves no document, claim or grade`;
+/** @type {(s: string) => string} */
 const MILESTONE = (s) => `milestone-directed: ${s}; the group's own date, never a duty or finding, never published; `
   + "moves no bundle";
+/** @type {(s: string) => string} */
 const WORKING = (s) => `project-directed: ${s}; working material, never published and never evidence; moves no bundle`;
+/** @type {(s: string) => string} */
 const GUIDE = (s) => `guide-directed: ${s}; a reading guide carries no conduct and loosens no rule; moves no bundle`;
 
 /* ---- the rungs (`affordances` R19's backing beside each) ---- */

@@ -62,16 +62,23 @@ import { createHash } from "node:crypto";
 import * as require_fs from "node:fs";
 import { loadPdf, analyzePage } from "../src/pagepixels.mjs";
 
+/** @typedef {{ sha: string | null, kind: string, path: string | undefined, bytes: Uint8Array }} Hit a blob or file whose first bytes name a document kind */
+/** @typedef {{ scanned: number, trees: number, hits: Hit[], label?: string }} Population what the census reads */
+
 const ROOT = new URL("../../", import.meta.url).pathname;
 const KNOWN_SCAN_SHA = "591b1615b674"; /* sha256 prefix of scan-ccitt-g4-page.pdf, the positive control */
+/** @param {string[]} args @returns {string} */
 const git = (args) => execFileSync("git", args, { cwd: ROOT, maxBuffer: 1 << 30 }).toString();
 
 const DIR = process.argv.includes("--dir") ? process.argv[process.argv.indexOf("--dir") + 1] : null;
+/** @type {[string, string][]} */
 const MAGIC = [["%PDF", "pdf"], ["\x89PNG", "png"], ["\xff\xd8\xff", "jpeg"], ["II*\0", "tiff"], ["MM\0*", "tiff"]];
 const blobs = DIR ? dirPopulation(DIR) : await gitPopulation();
 
+/** @param {string} dir @returns {Population} */
 function dirPopulation(dir) {
   const { readdirSync, readFileSync } = require_fs;
+  /** @type {Population} */
   const out = { scanned: 0, trees: 0, hits: [], label: `directory ${dir}` };
   const files = readdirSync(dir).map((f) => ({ path: f, bytes: readFileSync(`${dir}/${f}`) }));
   files.push({ path: "(positive control) pdf-worker/test/fixtures/scan-ccitt-g4-page.pdf",
@@ -85,8 +92,10 @@ function dirPopulation(dir) {
   return out;
 }
 
+/** @returns {Promise<Population>} */
 async function gitPopulation() {
 /* ---- the population: every reachable blob, with a path it was reached by ---- */
+/** @type {Map<string, string>} */
 const pathOf = new Map();
 for (const line of git(["rev-list", "--all", "--objects"]).split("\n")) {
   const sp = line.indexOf(" ");
@@ -99,16 +108,19 @@ return await new Promise((resolve, reject) => {
   const p = spawn("git", ["cat-file", "--batch"], { cwd: ROOT });
   /* STREAMED, holding one object at a time: the whole store does not fit in memory
      (measured — the first version of this probe was killed buffering it). */
+  /** @type {Population} */
   const out = { scanned: 0, trees: 0, hits: [] };
-  let pend = Buffer.alloc(0), cur = null;
-  p.stdout.on("data", (d) => {
+  let pend = Buffer.alloc(0);
+  /** @type {{ sha: string, type: string | undefined, n: number } | null} */
+  let cur = null;
+  p.stdout.on("data", (/** @type {Buffer} */ d) => {
     pend = pend.length ? Buffer.concat([pend, d]) : d;
     for (;;) {
       if (!cur) {
         const nl = pend.indexOf(10);
         if (nl < 0) return;
-        const [sha, type, size] = pend.subarray(0, nl).toString().split(" ");
-        cur = { sha, type, n: +size };
+        const [sha = "", type, size] = pend.subarray(0, nl).toString().split(" ");
+        cur = { sha, type, n: Number(size) };
         pend = pend.subarray(nl + 1);
       }
       if (pend.length < cur.n + 1) return;
@@ -124,7 +136,7 @@ return await new Promise((resolve, reject) => {
     }
   });
   p.on("error", reject);
-  p.on("close", (code) => (code !== 0 ? reject(new Error(`git cat-file exited ${code}`)) : resolve(out)));
+  p.on("close", (/** @type {number | null} */ code) => (code !== 0 ? reject(new Error(`git cat-file exited ${code}`)) : resolve(out)));
   out.label = `${refs} refs`;
   p.stdin.end(ids.join("\n") + "\n");
 });
@@ -133,13 +145,20 @@ return await new Promise((resolve, reject) => {
 console.log(`D-321 census · ${new Date().toISOString()} · HEAD ${git(["rev-parse", "--short", "HEAD"]).trim()}`);
 console.log(`population: ${blobs.label} · ${blobs.scanned} ${DIR ? "files" : "reachable blobs"} (${blobs.trees} trees/commits skipped)`);
 
-let pages = 0, imageOnly = [], rasters = [], pdfs = 0, unreadable = [], encrypted = [];
+let pages = 0, pdfs = 0;
+/** @type {{ path: string | undefined, sha256: string, page: number }[]} */
+const imageOnly = [];
+/** @type {Hit[]} */
+const rasters = [];
+/** @type {(string | undefined)[]} */
+const unreadable = [], encrypted = [];
 for (const h of blobs.hits) {
   const sha256 = createHash("sha256").update(h.bytes).digest("hex");
   if (h.kind !== "pdf") { rasters.push(h); console.log(`  RASTER ${h.kind.padEnd(4)} ${h.path}  ${h.bytes.length} B  (judge by reading it)`); continue; }
   pdfs++;
   let doc;
-  try { doc = await loadPdf(h.bytes); } catch (e) { unreadable.push(h.path); console.log(`  PDF UNREADABLE ${h.path}: ${e.message}`); continue; }
+  try { doc = await loadPdf(h.bytes); } catch (e) { unreadable.push(h.path); console.log(`  PDF UNREADABLE ${h.path}: ${e && typeof e === "object" && "message" in e ? e.message : undefined}`); continue; }
+  if (!doc) throw new TypeError(`${h.path} begins %PDF and opened as no document`);
   /* AN ENCRYPTED FILE IS NOT CENSUSED (D-321 part 2, measured): its content streams are
      ciphertext to `analyzePage`, which then sees no text operator and calls a page with a
      full text layer image-only — the EBMUD agenda report's p0/p3 read that way (2,226
@@ -151,6 +170,7 @@ for (const h of blobs.hits) {
   for (let i = 0; i < n; i++) {
     pages++;
     const a = await analyzePage(doc, i);
+    if (!a) throw new TypeError(`${h.path} page ${i} could not be analysed`);
     if (a.images.length > 0 && !a.hasTextOps) { io++; imageOnly.push({ path: h.path, sha256, page: i }); }
   }
   console.log(`  PDF  ${h.path}  sha256 ${sha256.slice(0, 12)}  pages ${n}  image-only ${io}`);
