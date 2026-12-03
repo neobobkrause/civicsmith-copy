@@ -4,12 +4,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fresh, bundle, hold, bucket, homesOver } from "./fixture.mjs";
+/** @import { HomeRow } from "./fixture.mjs" */
+/** @import { ReadingFields } from "../../../src/extraction/index.mjs" */
 
+/** @type {ReadingFields} */
 const READING = { basis: "R77 capture", entities: [] };
 
 /* provenance's R4 register: a row per capture digest, answered by provenance's real instance (its published fixture). */
-const register = (rows) => homesOver(rows);
+const register = (/** @type {Map<string, HomeRow>} */ rows) => homesOver(rows);
 
+/** @param {object | null} provenance provenance's services, or none */
 async function seeded(provenance) {
   const evidence = bucket();
   const f = fresh({ evidence, provenance });
@@ -21,9 +25,9 @@ async function seeded(provenance) {
 
 test("R77 R27: a capture whose register row holds its size answers `bytes` equal to the stored size; every other field of R27's answer is what it is without provenance", async () => {
   const bare = await seeded(null);
-  const rows = new Map();
+  const rows = new Map(/** @type {[string, HomeRow][]} */ ([]));
   const f = await seeded(register(rows));
-  rows.set(f.digest, { bundleId: "INFO-1", path: "a.html", encoding: "utf8", bytes: 4321, registered: "t", authored: false });
+  rows.set(f.digest, /** @type {HomeRow} */ ({ bundleId: "INFO-1", path: "a.html", encoding: "utf8", bytes: 4321, registered: "t", authored: false }));
   const got = f.x.readingFor(f.digest, "class:admin");
   assert.equal(got.bytes, 4321);
   /* each history row's `kept_at` is its own write's second, so two stores written a second apart differ there alone: compared without it */
@@ -33,7 +37,7 @@ test("R77 R27: a capture whose register row holds its size answers `bytes` equal
 });
 
 test("R77 R27 (control): a capture the register holds no row for answers no `bytes` key at all, never a guessed size", async () => {
-  const f = await seeded(register(new Map()));
+  const f = await seeded(register(new Map(/** @type {[string, HomeRow][]} */ ([]))));
   const got = f.x.readingFor(f.digest, "class:admin");
   assert.equal(got.found, true);
   assert.equal("bytes" in got, false);
@@ -45,9 +49,9 @@ test("R77 R27 (control): with no provenance joined at all the answer carries no 
 });
 
 test("R77 (control): a viewer the bundle is withheld from receives no `bytes`, as no `text_units` either", async () => {
-  const rows = new Map();
+  const rows = new Map(/** @type {[string, HomeRow][]} */ ([]));
   const f = await seeded(register(rows));
-  rows.set(f.digest, { bundleId: "INFO-1", path: "a.html", encoding: "utf8", bytes: 4321, registered: "t", authored: false });
+  rows.set(f.digest, /** @type {HomeRow} */ ({ bundleId: "INFO-1", path: "a.html", encoding: "utf8", bytes: 4321, registered: "t", authored: false }));
   const got = f.x.readingFor(f.digest, "stranger");
   assert.equal("bytes" in got, false);
   assert.equal("text_units" in got, false);

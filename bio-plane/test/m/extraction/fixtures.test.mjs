@@ -5,9 +5,11 @@ import assert from "node:assert/strict";
 import { extractionNotice, progressOf, readHeldAnswer, transcribeRefusal, unheldStructure, reextraction } from "./fixtures.mjs";
 import { REEXTRACT_CHECKS } from "../../../src/extraction/index.mjs";
 import { evidenceAbsent } from "../../../src/capture/ops.mjs";
+/** @import { NoticeFacts } from "./fixtures.mjs" */
 
 test("R24 R62 (fixture `extractionNotice`): the registry is extraction's own: one listener a module, LISTENER_DECLARED on a repeat, LISTENER_MALFORMED on a malformed one; `fire` runs the accepted listeners in registration order and `fireIndexed` the index's", () => {
   const n = extractionNotice();
+  /** @type {[string, NoticeFacts][]} */
   const seen = [];
   assert.deepEqual(n.onReading("content", (e) => { seen.push(["content", e]); return { staled: 1 }; }), { ok: true, module: "content" });
   assert.deepEqual(n.onReading("observation-log", (e) => { seen.push(["observation-log", e]); return { observed: 1 }; }), { ok: true, module: "observation-log" });

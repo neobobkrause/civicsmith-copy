@@ -9,53 +9,74 @@ import assert from "node:assert/strict";
 import { fresh, bundle, bucket, doc, sha, homesOver } from "./fixture.mjs";
 import * as F from "../office-readers/fixtures.mjs";
 import { getFormat, detectFormat } from "../../../src/formats.mjs";
+/** @import { FreshStore, HomeRow } from "./fixture.mjs" */
+/** @import { ReadingFields } from "../../../src/extraction/index.mjs" */
 
+/** A cell as `cellOf` builds it. @typedef {{source: {kind: string, ref: string, sheet: string, cell: string}, value: string, type: string, declared: null, cached: null, formula: null}} ReturnedCell */
 const XLSX_CT = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-const register = (rows) => homesOver(rows);
+const register = (/** @type {Map<string, HomeRow>} */ rows) => homesOver(rows);
 const COLS = "ABCDEFGHIJ";
+/** @param {string} sheet @param {number} row @param {number} col @param {string} value */
 const cellOf = (sheet, row, col, value) => ({ source: { kind: "sheet-cell", ref: `${sheet}!${COLS[col]}${row}`, sheet, cell: `${COLS[col]}${row}` }, value, type: "text", declared: null, cached: null, formula: null });
 
+/** @param {number} bytes */
 function csvRows(bytes) {
   const rows = [["id", "name", "amount", "note"]];
   for (let n = 20, i = 0; n < bytes; i++) { const r = [String(i), `name ${i}`, `${(i * 37) % 9973}.${i % 100}`, `council note ${i} budget line`]; rows.push(r); n += r.join(",").length + 8; }
   rows.push(["LASTROWMARK", "last name", "1.00", "the final row of the sheet"]);
   return rows;
 }
+/** @param {string[][]} rows */
 const csvText = (rows) => rows.map((r) => r.map((v, c) => (c === 1 || c === 3 ? `"${v}"` : v)).join(",")).join("\n") + "\n";
 const xlsxRows = 5000;
 const xlsxBytes = () => F.xlsx({ sheets: [{ name: "Budget", data: { rows: Array.from({ length: xlsxRows }, (_, i) => ({ r: i + 1,
   cells: ["A", "B", "C", "D"].map((c, k) => ({ r: `${c}${i + 1}`, t: "inlineStr", is: i === xlsxRows - 1 && k === 0 ? "LASTROWMARK" : `value ${i} ${k}` })) })) } }] });
 
 /* a held home whose capture was profiled `undetermined`, as an upload over one part is stored (g40.test.mjs reads the 1 MB CSV so) */
-async function home(bytes, { ct, name = "t" } = {}) {
-  const rows = new Map(), evidence = bucket();
+/** @param {string | Uint8Array} bytes @param {{ct: string, name?: string}} options */
+async function home(bytes, { ct, name = "t" }) {
+  const rows = new Map(/** @type {[string, HomeRow][]} */ ([])), evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows) });
   bundle(w.s, "INFO-1");
   const u8 = typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes;
   const d = sha(u8);
-  rows.set(d, { bundleId: "INFO-1", path: name, encoding: "binary", bytes: u8.length, registered: "t", authored: false });
+  rows.set(d, /** @type {HomeRow} */ ({ bundleId: "INFO-1", path: name, encoding: "binary", bytes: u8.length, registered: "t", authored: false }));
   await evidence.put(`bio/captures/${d}`, u8);
   const document = doc({ digest: d, bytes: u8.length, ct, format: "undetermined", fromText: typeof bytes === "string" });
   w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
   return { w, d, bytes: u8 };
 }
 /* the document as the bundle states it, served again with a declared type that names no format, so detection over the held head has nothing to go by */
+/** @param {FreshStore} w @param {string} d @param {Uint8Array} bytes @param {string} ct */
 const serveAs = (w, d, bytes, ct) => {
   const document = doc({ digest: d, bytes: bytes.length, ct, format: "undetermined" });
   w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
 };
+/** @param {FreshStore} w @param {string} d */
 const readAll = async (w, d) => { let a, n = 0; do { a = await w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {} }); } while (a.more && ++n < 200); return a; };
-const readingOf = (w, d) => JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading);
+/**
+ * The capture's stored reading, this module's own row, decoded.
+ * @param {FreshStore} w @param {string} d
+ * @returns {ReadingFields & {cells_held?: unknown}}
+ */
+const readingOf = (w, d) => /** @type {ReadingFields & {cells_held?: unknown}} */ (JSON.parse(String(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)?.reading)));
+/** @param {FreshStore} w @param {string} d @param {string} container */
 const setContainer = (w, d, container) => w.s.sql.exec(`UPDATE readings SET reading=json_set(reading, '$.text_container', ?) WHERE capture_sha=?`, container, d);
+/** @param {FreshStore} w @param {string} d @param {string | null} format */
 const setFormat = (w, d, format) => w.s.sql.exec(`UPDATE readings SET capture_format=? WHERE capture_sha=?`, format, d);
-const lastCells = (rows) => { const r = rows.length, out = []; for (let k = r - 1; k <= r; k++) rows[k - 1].forEach((v, c) => out.push(cellOf("csv", k, c, v))); return out; };
+/** @param {string[][]} rows */
+const lastCells = (rows) => {
+  const r = rows.length;
+  /** @type {ReturnedCell[]} */
+  const out = [];
+  for (let k = r - 1; k <= r; k++) rows[k - 1]?.forEach((v, c) => out.push(cellOf("csv", k, c, v))); return out; };
 
 test("R98 (G41 follow-up): a 1 MB CSV stored `undetermined` has its last rows' cells made from the reading's own container: the bytes detect no format, so only the container can have named it", async () => {
   const rows = csvRows(1_048_576);
   const { w, d, bytes } = await home(csvText(rows), { ct: "text/csv" });
   await readAll(w, d);
   /* what is true before the call: stored undetermined, a held sheet, a container the registry has an entry with the slot for, and bytes that detect no such format */
-  assert.equal(w.one(`SELECT capture_format FROM readings WHERE capture_sha=?`, d).capture_format, "undetermined");
+  assert.equal(w.one(`SELECT capture_format FROM readings WHERE capture_sha=?`, d)?.capture_format, "undetermined");
   const stored = readingOf(w, d);
   assert.deepEqual(stored.cells_held, ["csv"]);
   assert.equal(stored.text_container, "csv");
@@ -77,7 +98,7 @@ test("R98 (G41 follow-up): a workbook stored `undetermined` whose container name
   /* the container is one the registry has no cell-making entry for, so the container cannot name the format */
   setContainer(w, d, "text");
   assert.ok(!getFormat("text") || typeof getFormat("text").cellsIn !== "function");
-  assert.equal(w.one(`SELECT capture_format FROM readings WHERE capture_sha=?`, d).capture_format, "undetermined");
+  assert.equal(w.one(`SELECT capture_format FROM readings WHERE capture_sha=?`, d)?.capture_format, "undetermined");
   /* a workbook is recognised by its central directory, which a first KiB does not hold: the declared type names it, as the pipeline's own detection does */
   assert.equal(detectFormat(bytes.subarray(0, 1024), null).format, "undetermined");
   assert.equal(detectFormat(bytes.subarray(0, 1024), XLSX_CT).format, "xlsx");

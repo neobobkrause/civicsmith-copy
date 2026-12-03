@@ -8,12 +8,16 @@ import { fresh, hold, doc } from "./fixture.mjs";
 import { identify, doctypeFor } from "../../../../docprofile/registry.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
 import { acquireReadingOp } from "../../../src/extraction/ops.mjs";
+/** @import { StoreStub } from "../../../src/extraction/ops.mjs" */
 
+/** @param {string} id @param {string} name @param {string} date */
 const ROW = (id, name, date) => `<tr><td><a href="MeetingDetail.aspx?ID=${id}&GUID=X">${name}</a></td><td>${date}</td><td><a href="View.ashx?M=A&ID=5${id}">Agenda</a></td></tr>`;
+/** @param {string} rows */
 const CAL = (rows) => ['<!DOCTYPE html><html><head><title>Council Calendar</title></head><body><form id="aspnetForm" method="post">',
   '<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="STATE" />', '<main id="mainContent" role="main">',
   '<select id="lstYears_Input" name="lstYears" value="This Month"><option>This Month</option></select>',
   '<table><tr><th>Name</th><th>Date</th><th>Agenda</th></tr>', rows, '</table></main></form></body></html>'].join("");
+/** @type {[string, string][]} */
 const ASPNET = [["content-type", "text/html; charset=utf-8"], ["x-powered-by", "ASP.NET"], ["server", "Microsoft-IIS/10.0"]];
 
 test("R1 R45: the bytes come from the evidence store under the digest; no store, no digest or no object is a failed reading saying so, and no caller field supplies text", async () => {
@@ -38,9 +42,11 @@ test("R1 R45: the bytes come from the evidence store under the digest; no store,
 
 test("R1: op=acquire's wire answer still carries the reading and its text units on the document", async () => {
   const answer = { ok: true, document: { file: "snapshots/x", locator: "l", retrieved: "r", profile: {}, capture: { sha256: "a" } } };
+  /** @type {StoreStub} */
   const store = { fetch: async (path, init) => {
     assert.match(String(path), /\/extractread\?store=bio/);
-    assert.deepEqual(JSON.parse(init.body).document, answer.document);
+    assert.ok(init);
+    assert.deepEqual(/** @type {{document?: unknown}} */ (JSON.parse(init.body)).document, answer.document);
     return new Response(JSON.stringify({ ok: true, result: { reading: { found: true }, text_units: [{ seq: 0 }], text_units_over_bound: 2,
                                                              text_units_skipped: [{ units: 2 }] } }));
   } };

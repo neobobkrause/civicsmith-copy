@@ -8,24 +8,28 @@ import { fresh, bundle, bucket, doc, sha, member, ocrAnswer, homesOver } from ".
 import { generate } from "../../pdfgen.mjs";
 // fixtures-contract: store-assembly job-registrar
 import { jobRegistrarStub } from "../../job-registrar-stub.mjs";
+/** @import { HomeRow, FreshStore } from "./fixture.mjs" */
+/** @import { OweEntry } from "../../../src/extraction/index.mjs" */
 
-const register = (rows) => homesOver(rows);
+const register = (/** @type {Map<string, HomeRow>} */ rows) => homesOver(rows);
+/** @param {Uint8Array} bytes */
 async function home(bytes) {
-  const rows = new Map(), evidence = bucket();
+  const rows = new Map(/** @type {[string, HomeRow][]} */ ([])), evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows) });
   bundle(w.s, "INFO-1");
   const d = sha(bytes);
-  rows.set(d, { bundleId: "INFO-1", path: "f", encoding: "binary", bytes: bytes.length, registered: "t", authored: false });
+  rows.set(d, /** @type {HomeRow} */ ({ bundleId: "INFO-1", path: "f", encoding: "binary", bytes: bytes.length, registered: "t", authored: false }));
   await evidence.put(`bio/captures/${d}`, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" });
   w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
   return { w, d };
 }
-const scan = async (pages) => generate({ kind: "pdf", seed: "r10", fonts: ["type0"], size: { pages, lines: 3 }, kinds: ["scan"] }).bytes();
+const scan = async (/** @type {number} */ pages) => generate({ kind: "pdf", seed: "r10", fonts: ["type0"], size: { pages, lines: 3 }, kinds: ["scan"] }).bytes();
 /* the unread pages the index holds no glyph of: the figure the press states */
+/** @param {FreshStore} w @param {string} d @param {number} n */
 const unreadIn = (w, d, n) => {
   const read = new Set(w.rows(`SELECT extent, text FROM capture_text WHERE capture_sha=? AND extent_kind='pdf-page'`, d)
-    .filter((u) => /\S/.test(u.text)).map((u) => JSON.parse(u.extent).page));
+    .filter((u) => /\S/.test(String(u.text))).map((u) => /** @type {{page: number}} */ (JSON.parse(String(u.extent))).page));
   return n - read.size;
 };
 /* the OCR member answers one page a call and defers the rest, as the deployed member does within its budget */
@@ -34,8 +38,10 @@ const ocrFew = () => member((body) => { const [first, ...rest] = Array.isArray(b
 test("R102 R10 (fix round 10, cause 10; A10 N5): a 300-page scan read in pieces states, after each piece, `pages_left` equal to the document's unread pages (the registered row and the answer), and the press states the same figure", { timeout: 300_000 }, async () => {
   const bytes = await scan(300);
   const { w, d } = await home(bytes);
-  const jobs = jobRegistrarStub(), entries = [];
-  const registerJob = (e) => { entries.push(structuredClone(e)); return jobs.registerJob(e); };
+  /** @type {OweEntry[]} */
+  const entries = [];
+  const jobs = jobRegistrarStub();
+  const registerJob = (/** @type {OweEntry} */ e) => { entries.push(structuredClone(e)); return jobs.registerJob(e); };
   const env = { OCR_WORKER: ocrFew() };
   let ticks = 0, checked = 0, more = true;
   for (let a; ticks < 60; ticks++) {
@@ -46,11 +52,11 @@ test("R102 R10 (fix round 10, cause 10; A10 N5): a 300-page scan read in pieces 
     const unread = unreadIn(w, d, 300);
     if (unread === 0 && !more) break;
     if (!row) { if (!more) assert.equal(unread, 0, `tick ${ticks}: no row only when nothing is unread`); if (!more) break; continue; }
-    assert.equal(entries.at(-1).pages_left, unread, `tick ${ticks}: the registered entry states the document's unread pages`);
+    assert.equal(entries.at(-1)?.pages_left, unread, `tick ${ticks}: the registered entry states the document's unread pages`);
     if (reg) assert.equal(reg.pages_left, unread, `tick ${ticks}: the answer states the same`);
     const press = await w.x.pdfStructure({ ocr: "1", sha: d, viewer: "class:admin", author: "member:m1", env });
     const candidate = press.body.reextraction.candidate;
-    if (Array.isArray(candidate) && candidate.length) assert.equal(entries.at(-1).pages_left, candidate.length, `tick ${ticks}: the press states the same figure`);
+    if (Array.isArray(candidate) && candidate.length) assert.equal(entries.at(-1)?.pages_left, candidate.length, `tick ${ticks}: the press states the same figure`);
     checked++;
   }
   assert.ok(checked > 1, "the scan registered its remainder after several pieces");

@@ -11,6 +11,19 @@ import { textUnitsFor, layerChainFor, readingProvenance } from "../../../src/rea
 import { localize } from "../../../src/setup-words/index.mjs";
 import { docxRenumbering } from "../../../src/docx.mjs";
 import { glyphCount } from "../../../src/textchain.mjs";
+/** @import { FreshStore, FixtureBucket } from "./fixture.mjs" */
+/** @import { ReadingFields, Fields } from "../../../src/extraction/index.mjs" */
+
+/**
+ * The reading `readingOf` answers for a capture the test wrote (R30).
+ * @param {FreshStore} w
+ * @param {string} d
+ */
+const heldReading = (w, d) => {
+  const of = w.x.readingOf(d);
+  assert.ok(of && of.reading);
+  return of.reading;
+};
 
 /* The document: a paragraph holding a text box (Choice and its Fallback copy), a plain paragraph, a paragraph holding
    a boxed table (Choice) whose Fallback holds a second copy, and a table after. Under N26: six paragraphs, two tables;
@@ -19,7 +32,9 @@ const BODY = wp(wr("before "), box([wp(wr("boxed"))]), wr("after")) + wp(wr("nex
   + wp(box([wtbl("t in box")])) + wtbl("after table");
 const OLD_PARAS = ["before after", "boxed", "boxed", "next", "", "t in box", "t in box", "after table"];
 const NEW_PARAS = ["before after", "boxed", "next", "", "t in box", "after table"];
+/** @param {number} para @param {number} [run] */
 const P = (para, run) => ({ kind: "doc-para", ref: `¶${para + 1}`, para, run: run ?? null });
+/** @param {number} table @param {string} [cell] */
 const T = (table, cell) => ({ kind: "doc-table", ref: `table ${table + 1}${cell ? `, ${cell}` : ""}`, table, ...(cell ? { cell } : {}) });
 const AT = "2026-09-01T00:00:00Z";
 
@@ -55,12 +70,14 @@ async function oldReading() {
 }
 
 /* A store holding the document's bytes and its old reading in bundle INFO-1. */
+/** @param {{body?: string, reading?: ReadingFields | null, evidence?: FixtureBucket, origin?: string, author?: string | null}} [options] */
 async function seeded({ body = BODY, reading = null, evidence = bucket(), origin = "composed", author = null } = {}) {
   const f = fresh({ evidence });
   const digest = await hold(evidence, docx(body));
   bundle(f.s, "INFO-1");
   const r = reading || await oldReading();
   const u = textUnitsFor(oldText());
+  /** @type {Fields[]} */
   const notices = [];
   f.x.onReading("observation-log", (e) => { notices.push(e); return null; });
   f.x.writeReading({ bundleId: "INFO-1", captureSha: digest, reading: r, textUnits: u.textUnits, profileFormat: "docx",
@@ -70,9 +87,10 @@ async function seeded({ body = BODY, reading = null, evidence = bucket(), origin
 }
 
 test("R66 R28: renumbering's map over the stored document.xml moves paragraphs, runs and tables, and a document with no mc:AlternateContent moves nothing", async () => {
-  const xml = (b) => `<w:document><w:body>${b}</w:body></w:document>`;
+  const xml = (/** @type {string} */ b) => `<w:document><w:body>${b}</w:body></w:document>`;
   const map = docxRenumbering(xml(BODY));
   assert.equal(renumberingMoves(map), true);
+  assert.ok(map);
   assert.deepEqual(map.paragraphs.map((p) => p.new), [0, 1, null, 2, 3, 4, null, 5]);
   assert.equal(renumberingMoves(docxRenumbering(xml(wp(wr("a")) + wtbl("b")))), false);
   assert.equal(renumberingMoves(null), false);
@@ -107,7 +125,9 @@ test("R66: a pre-N26 docx reading is migrated once: re-read from its bytes, ever
   assert.equal(n26Marked(got), true);
   assert.equal(n26Marked(f.old), false);
   assert.deepEqual(got.migrated.n26.moved, { paragraphs: 4, runs: 2, tables: 2, unplaced: 1 });
-  for (const k of ["content_type", "reader_version", "at", "basis", "found", "text_tier", "text_container"])
+  /** @type {("content_type" | "reader_version" | "at" | "basis" | "found" | "text_tier" | "text_container")[]} */
+  const unchanged = ["content_type", "reader_version", "at", "basis", "found", "text_tier", "text_container"];
+  for (const k of unchanged)
     assert.deepEqual(got[k], f.old[k], k);
   assert.notEqual(got.provenance.text_sha256, f.old.provenance.text_sha256);
   /* R23: the reading it replaces is kept, then the new one. */
@@ -117,9 +137,9 @@ test("R66: a pre-N26 docx reading is migrated once: re-read from its bytes, ever
   /* (fix round 9, K4896) the text box's text is also its own `doc-part` unit (reading-pipeline R47, G134d: every part marked with its kind), beside
      the paragraph units, which are N26's numbering */
   const units = f.rows(`SELECT extent_kind, extent, text FROM capture_text WHERE capture_sha=? ORDER BY seq`, f.digest);
-  assert.deepEqual(units.filter((u) => u.extent_kind === "doc-para").map((u) => [JSON.parse(u.extent).para, u.text]),
+  assert.deepEqual(units.filter((u) => u.extent_kind === "doc-para").map((u) => [/** @type {{para?: unknown}} */ (JSON.parse(String(u.extent))).para, u.text]),
                    /* (K4985, G166) a text box's paragraphs (1 and 4) are its `doc-part` unit only, never also a body paragraph */
-                   NEW_PARAS.map((t, i) => [i, t]).filter(([i, t]) => t.length && i !== 1 && i !== 4));
+                   NEW_PARAS.map(/** @returns {[number, string]} */ (t, i) => [i, t]).filter(([i, t]) => t.length && i !== 1 && i !== 4));
   assert.deepEqual(units.filter((u) => u.extent_kind !== "doc-para").map((u) => [u.extent_kind, u.text]), [["doc-part", "boxed"], ["doc-part", "t in box"]]);
   /* K4929: both text boxes are their own units since office-readers R38 gives each its own `ref` (before, the second shared `ref: null` and was dropped as already written) */
   assert.deepEqual(f.rows(`SELECT occurrence FROM reading_refs WHERE ref='item:1' ORDER BY seq`).map((r) => r.occurrence),
@@ -127,6 +147,7 @@ test("R66: a pre-N26 docx reading is migrated once: re-read from its bytes, ever
   /* R19's listeners ran once, the plane's act, with the chain before and after differing (content R22 stales on it). */
   assert.equal(f.notices.length, 1);
   const e = f.notices[0];
+  assert.ok(e);
   assert.equal(e.author, null);
   assert.notDeepEqual(e.chainAfter, e.chainBefore);
   assert.deepEqual(e.unitsBefore.map((u) => u.text), OLD_PARAS.filter((t) => t.length));
@@ -149,7 +170,7 @@ test("R66: a docx reading whose renumbering moves nothing gets no mark and no re
   const out = await f.x.migrateDocxReadings();
   assert.deepEqual([out.done, out.examined, out.unmoved, out.migrated], [true, 1, 1, []]);
   assert.deepEqual(f.rows(`SELECT * FROM readings ORDER BY capture_sha`), before);
-  assert.equal(f.one(`SELECT count(*) c FROM reading_history WHERE capture_sha=?`, f.digest).c, 1);
+  assert.equal(f.one(`SELECT count(*) c FROM reading_history WHERE capture_sha=?`, f.digest)?.c, 1);
   assert.equal(n26Marked(f.x.readingFor(f.digest).reading), false);
   assert.equal(f.notices.length, 0);
 });
@@ -168,7 +189,7 @@ test("R66: a reading already marked moves nothing; one written after the migrati
   const c = await seeded({ reading: fresh26 });
   const oc = await c.x.migrateDocxReadings();
   assert.equal(oc.migrated.length, 0);
-  assert.match(oc.skipped[0].why, /paragraph count/);
+  assert.match(String(oc.skipped[0]?.why), /paragraph count/);
   assert.deepEqual(c.x.readingFor(c.digest).reading, fresh26);
   /* After the cutoff: two old readings; the first run takes one; the other is then written again (a promotion after
      the migration started, so N26's), and the second run leaves it as it is. */
@@ -179,11 +200,12 @@ test("R66: a reading already marked moves nothing; one written after the migrati
   const first = await d.x.migrateDocxReadings({ limit: 1 });
   assert.deepEqual([first.done, first.examined], [false, 1]);
   const [, late] = [d.digest, other].sort();
+  assert.ok(late);
   const rewritten = { ...(await oldReading()), basis: "written again after the migration started" };
   d.x.writeReading({ bundleId: "INFO-1", captureSha: late, reading: rewritten, profileFormat: "docx", composed: true });
   const rest = await d.x.migrateDocxReadings();
   assert.deepEqual([rest.done, rest.examined, rest.migrated.length], [true, 1, 0]);
-  assert.match(rest.skipped[0].why, /after the migration's cutoff/);
+  assert.match(String(rest.skipped[0]?.why), /after the migration's cutoff/);
   assert.deepEqual(d.x.readingFor(late).reading, rewritten);
 });
 
@@ -193,7 +215,7 @@ test("R66: bytes not held, or a stored reading that changed while the bytes were
   const a = await seeded({ evidence: ev1 });
   ev1.held.clear();
   const oa = await a.x.migrateDocxReadings();
-  assert.match(oa.skipped[0].why, /not held/);
+  assert.match(String(oa.skipped[0]?.why), /not held/);
   assert.deepEqual(a.x.readingFor(a.digest).reading, a.old);
   /* a newer reading lands while the bytes are being read: it stands */
   const ev2 = bucket();
@@ -202,7 +224,7 @@ test("R66: bytes not held, or a stored reading that changed while the bytes were
   const get = ev2.get.bind(ev2);
   ev2.get = async (k) => { b.x.writeReading({ bundleId: "INFO-1", captureSha: b.digest, reading: newer, composed: true }); return get(k); };
   const ob = await b.x.migrateDocxReadings();
-  assert.match(ob.skipped[0].why, /changed while/);
+  assert.match(String(ob.skipped[0]?.why), /changed while/);
   assert.deepEqual(b.x.readingFor(b.digest).reading, newer);
 });
 
@@ -243,7 +265,7 @@ test("R20 R66: a promotion re-submitting the pre-N26 reading with the same `at` 
   const f = await seeded();
   await f.x.migrateDocxReadings();
   const migrated = f.x.readingFor(f.digest).reading;
-  const files = (reading) => [{ path: "data/provenance.json",
+  const files = (/** @type {unknown} */ reading) => [{ path: "data/provenance.json",
     text: JSON.stringify({ documents: [{ capture: { sha256: f.digest }, reading, profile: { format: { format: "docx" } } }] }) }];
   f.x.projectPromotion({ bundleId: "INFO-1", files: files(f.old), author: null });
   assert.deepEqual(f.x.readingFor(f.digest).reading, migrated);
@@ -256,7 +278,8 @@ test("R66: on a Durable Object the migration is started by migrate() and carried
   const f = await seeded();
   const { Extraction } = await import("../../../src/extraction/index.mjs");
   /* The object restarting over the same storage: record-core's seams as the object hands them (purge already declared). */
-  const record = { evidenceStore: () => f.core.evidenceStore(), transact: (fn) => f.core.transact(fn), readFile: () => null };
+  const record = { evidenceStore: () => f.core.evidenceStore(), transact: (/** @type {() => unknown} */ fn) => f.core.transact(fn), readFile: () => null };
+  /** @type {Promise<unknown>[]} */
   const waited = [];
   const x2 = new Extraction(f.s, { record, membership: f.membership, env: {}, host: { waitUntil: (p) => waited.push(p) } });
   x2.migrate();
@@ -279,6 +302,7 @@ const AFTER_N26 = "read after N26 (its reading was written after the migration's
 const RUN_BODY = wp(wr("head")) + `<w:tbl><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc>${wp(alt(wr("choice"), wr("fallback")))}</w:tc></w:tr></w:tbl>`;
 
 /* N26's own reading of `body` (`read`, R1): its cells carry `paras`, as every reading since T37-4 does. */
+/** @param {FreshStore} w @param {string} body */
 async function readNow(w, body) {
   const bytes = docx(body);
   const d = await hold(w.evidence, bytes);
@@ -289,10 +313,13 @@ async function readNow(w, body) {
                "the document holds a branch N26 does not read");
   return { d, r };
 }
+/** @param {FreshStore} w @param {string} d */
 const lastKept = (w, d) => w.one(`SELECT rowid AS n, reading FROM reading_history WHERE capture_sha=? ORDER BY seq DESC LIMIT 1`, d);
 /* The object restarting over the same storage, as n26's own restart test builds it: migrate() takes or keeps the cutoff. */
+/** @param {FreshStore} w */
 async function restart(w) {
-  const record = { evidenceStore: () => w.core.evidenceStore(), transact: (fn) => w.core.transact(fn), readFile: () => null };
+  const record = { evidenceStore: () => w.core.evidenceStore(), transact: (/** @type {() => unknown} */ fn) => w.core.transact(fn), readFile: () => null };
+  /** @type {Promise<unknown>[]} */
   const waited = [];
   const x = new Extraction(w.s, { record, membership: w.membership, env: {}, host: { waitUntil: (p) => waited.push(p) } });
   x.migrate();
@@ -317,16 +344,17 @@ test("R66 (T38, N786): a stored reading carrying a .docx cell's `paras`, its las
     /* the paras reading, written after the cutoff (a promotion after the migration started) */
     const { d, r } = await readNow(w, body);
     w.x.writeReading({ bundleId: "INFO-1", captureSha: d, reading: r.reading, textUnits: r.text_units, profileFormat: "docx" });
+    /** @type {Fields[]} */
     const notices = [];
     w.x.onReading("observation-log", (e) => { notices.push(e); return null; });
-    assert.ok(Number(lastKept(w, d).n) > Number(first.cutoff), "its last kept row is after the cutoff");
+    assert.ok(Number(lastKept(w, d)?.n) > Number(first.cutoff), "its last kept row is after the cutoff");
     const rowsBefore = ["readings", "reading_history", "reading_refs", "capture_text", "reading_text_source"]
       .map((t) => w.rows(`SELECT * FROM ${t} WHERE capture_sha=?`, d));
     const rest = await w.x.migrateDocxReadings();
     assert.equal(rest.done, true);
     assert.deepEqual(rest.migrated, []);
     assert.deepEqual(rest.skipped.filter((s) => s.capture_sha === d).map((s) => s.why), [AFTER_N26]);
-    const got = w.x.readingOf(d).reading;
+    const got = heldReading(w, d);
     assert.deepEqual(got, r.reading);
     assert.deepEqual(got.cells, r.reading.cells, "`paras` unchanged");
     assert.equal(n26Marked(got), false);
@@ -343,11 +371,12 @@ test("R66 (T38, N786): a reading carrying `paras` is never migrated on a store w
     /* the boot took the cutoff over the empty store; its run finds nothing and is done */
     assert.equal((await w.x.migrateDocxReadings()).done, true);
     const kept = w.one(`SELECT * FROM reading_migrations WHERE migration='n26-docx'`);
+    assert.ok(kept);
     assert.deepEqual([kept.cutoff, kept.done], [0, 1]);
     /* the whole-store purge empties the record, the history's rowids restart, and a reading is written again */
     const purged = w.core.purge();
     assert.equal(purged.removed.reading_migrations, undefined, "the migrations' row is exempt from the purge");
-    assert.equal(w.one(`SELECT count(*) c FROM reading_history`).c, 0);
+    assert.equal(w.one(`SELECT count(*) c FROM reading_history`)?.c, 0);
     bundle(w.s, "INFO-1");
     const { d, r } = await readNow(w, body);
     w.x.writeReading({ bundleId: "INFO-1", captureSha: d, reading: r.reading, textUnits: r.text_units, profileFormat: "docx" });
@@ -356,10 +385,10 @@ test("R66 (T38, N786): a reading carrying `paras` is never migrated on a store w
     assert.deepEqual(w.one(`SELECT * FROM reading_migrations WHERE migration='n26-docx'`), kept);
     const again = await x2.migrateDocxReadings();
     assert.deepEqual([again.done, again.examined, again.migrated], [true, 0, []]);
-    const got = w.x.readingOf(d).reading;
+    const got = heldReading(w, d);
     assert.deepEqual(got, r.reading);
     assert.equal(n26Marked(got), false);
-    assert.equal(w.one(`SELECT count(*) c FROM reading_history WHERE capture_sha=?`, d).c, 1);
+    assert.equal(w.one(`SELECT count(*) c FROM reading_history WHERE capture_sha=?`, d)?.c, 1);
   }
 });
 
@@ -370,13 +399,13 @@ test("R66 R23 (T38, N786): every write of a reading carrying `paras` leaves its 
   const files = [{ path: "data/provenance.json", text: JSON.stringify({ documents: [{ capture: { sha256: d }, reading: r.reading,
     text_units: r.text_units, profile: { format: { format: "docx" } } }] }) }];
   w.x.projectPromotion({ bundleId: "INFO-1", files, author: null });
-  const stored = () => w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading;
-  assert.equal(lastKept(w, d).reading, stored());
+  const stored = () => w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)?.reading;
+  assert.equal(lastKept(w, d)?.reading, stored());
   w.x.writeReading({ bundleId: "INFO-2", captureSha: d, reading: r.reading, textUnits: r.text_units, profileFormat: "docx" });
-  assert.equal(lastKept(w, d).reading, stored());
-  assert.equal(w.one(`SELECT count(*) c FROM reading_history WHERE capture_sha=?`, d).c, 1, "the same reading is not kept again");
+  assert.equal(lastKept(w, d)?.reading, stored());
+  assert.equal(w.one(`SELECT count(*) c FROM reading_history WHERE capture_sha=?`, d)?.c, 1, "the same reading is not kept again");
   const changed = { ...r.reading, basis: "read again" };
   w.x.writeReading({ bundleId: "INFO-2", captureSha: d, reading: changed, textUnits: r.text_units, profileFormat: "docx" });
-  assert.equal(lastKept(w, d).reading, stored());
-  assert.deepEqual(JSON.parse(stored()).cells, r.reading.cells);
+  assert.equal(lastKept(w, d)?.reading, stored());
+  assert.deepEqual(/** @type {{cells?: unknown}} */ (JSON.parse(String(stored()))).cells, r.reading.cells);
 });

@@ -8,20 +8,28 @@ import { compareProvenance, readingProvenance } from "../../../src/reading-pipel
 import { canonicalExtent } from "../../../src/textchain.mjs";
 import { CAPTURE_TEXT_UNIT_CAP, CAPTURE_TEXT_CAPTURE_UNIT_BOUND, CAPTURE_TEXT_CAPTURE_BOUND, OCCURRENCES_PER_REF,
          TEXT_SOURCE_LIMIT_MAX, labelTerms, extractionOps, noSha, LAND_BATCH_BYTES } from "../../../src/extraction/index.mjs";
+/** @import { ReadingFields, ReadingEntity, TextUnit } from "../../../src/extraction/index.mjs" */
 
 const S1 = "1".repeat(64), S2 = "2".repeat(64), S3 = "3".repeat(64);
+/** @param {number} [tier] @param {object} [extra] */
 const layer = (tier = 1, extra = {}) => [{ step: "layer", tier, container: "pdf", cap: null, measured_by: "unmeasured", ...extra }];
+/** @param {string | null} [cal] */
 const ocrChain = (cal = null) => [{ step: "pixels", cap: "C", measured_by: "M-1", calibration: cal },
                                   { step: "ocr", engine: "tess", version: "5.3", cap: "C", measured_by: "M-1", calibration: cal }];
+/** @param {ReadingEntity[]} [entities] @param {ReadingFields} [extra] */
 async function reading(entities = [], extra = {}) {
+  /** @type {ReadingFields} */
   const r = { content_type: "t", reader_version: 1, read_from_text: true, found: entities.length > 0, entities, facts: {},
               at: "2026-09-27T00:00:00Z", basis: "b", text_source: layer(), text_tier: 1, text_container: "pdf", ...extra };
   if (!("provenance" in r)) r.provenance = await readingProvenance({ text: "some text", chain: r.text_source, tier: r.text_tier, container: "pdf" });
   return r;
 }
+/** @param {string} kind @param {string} key @param {string | null} [label] @param {object | null} [source] @param {object[]} [occurrences] @returns {ReadingEntity} */
 const E = (kind, key, label = null, source = null, occurrences = undefined) =>
   ({ kind, key, label, facts: {}, ref: `${kind}:${key}`, source, ...(occurrences ? { occurrences } : {}) });
+/** @param {number} p */
 const page = (p) => ({ kind: "pdf-page", ref: `p${p}`, page: p, rect: null });
+/** @param {object[]} docs */
 const provFile = (docs) => ({ path: "data/provenance.json", text: JSON.stringify({ documents: docs }) });
 
 test("R19 R46: one writer replaces the reading row, one reference row per distinct place (source first, occurrences, capped, the rest one unplaced row), raw and unresolved, the name terms per source, the text-source row", async () => {
@@ -32,28 +40,31 @@ test("R19 R46: one writer replaces the reading row, one reference row per distin
                           { text_source: ocrChain("CAL-1"), text_tier: 3 });
   const out = w.x.writeReading({ bundleId: "B-1", captureSha: S1, reading: r, profileFormat: "pdf", author: "member:m1" });
   const row = w.one(`SELECT * FROM readings WHERE capture_sha=?`, S1);
+  assert.ok(row);
   assert.deepEqual([row.bundle_id, row.content_type, row.reader_version, row.found, row.entity_count, row.at, row.capture_format],
                    ["B-1", "t", 1, 1, 2, "2026-09-27T00:00:00Z", "pdf"]);
-  assert.deepEqual(JSON.parse(row.reading), r);
+  assert.deepEqual(JSON.parse(String(row.reading)), r);
   const refs = w.rows(`SELECT * FROM reading_refs WHERE capture_sha=? AND ref='meeting:2101' ORDER BY seq`, S1);
   assert.equal(refs.length, OCCURRENCES_PER_REF + 2, "source, then every listed occurrence, then one unplaced row");
-  assert.equal(refs[0].pos_ref, "p0");
-  assert.equal(refs[refs.length - 1].occurrence, "");
-  assert.deepEqual([refs[0].ref_kind, refs[0].ref_key], ["meeting", "2101"]);
+  assert.equal(refs[0]?.pos_ref, "p0");
+  assert.equal(refs[refs.length - 1]?.occurrence, "");
+  assert.deepEqual([refs[0]?.ref_kind, refs[0]?.ref_key], ["meeting", "2101"]);
   const bogus = w.one(`SELECT * FROM reading_refs WHERE capture_sha=? AND ref='person:X-1'`, S1);
+  assert.ok(bogus);
   assert.equal(bogus.pos_kind, null, "a position that does not normalise is stored as none");
   const terms = w.rows(`SELECT src, term FROM reading_ref_terms WHERE capture_sha=? AND ref='meeting:2101' ORDER BY src, term`, S1);
   assert.deepEqual(terms.filter((t) => t.src === "label").map((t) => t.term), labelTerms("City Council Meeting").sort());
   assert.ok(terms.some((t) => t.src === "ref") && terms.some((t) => t.src === "key"));
   const ts = w.one(`SELECT * FROM reading_text_source WHERE capture_sha=?`, S1);
-  assert.deepEqual([ts.transcribed, ts.terminal_step, JSON.parse(ts.engines), ts.derivation_cap, ts.steps, JSON.parse(ts.calibrations)],
+  assert.ok(ts);
+  assert.deepEqual([ts.transcribed, ts.terminal_step, JSON.parse(String(ts.engines)), ts.derivation_cap, ts.steps, JSON.parse(String(ts.calibrations))],
                    [1, "ocr", ["tess"], "C", 2, ["CAL-1"]]);
   assert.ok(out.indexed && out.kept);
   /* a replacement: no orphan references, a malformed chain writes no text-source row, the capture format kept when none is given */
   w.x.writeReading({ bundleId: "B-1", captureSha: S1, reading: await reading([E("meeting", "9")], { text_source: [{ step: "nonsense" }] }) });
   assert.deepEqual(w.rows(`SELECT ref FROM reading_refs WHERE capture_sha=?`, S1).map((x) => x.ref), ["meeting:9"]);
   assert.equal(w.one(`SELECT * FROM reading_text_source WHERE capture_sha=?`, S1), null);
-  assert.equal(w.one(`SELECT capture_format FROM readings WHERE capture_sha=?`, S1).capture_format, "pdf");
+  assert.equal(w.one(`SELECT capture_format FROM readings WHERE capture_sha=?`, S1)?.capture_format, "pdf");
 });
 
 test("R19 R24: the writer runs inside one record-core transaction and a listener that throws fails the whole write", async () => {
@@ -100,7 +111,7 @@ test("R24: a later module registers once (a second is LISTENER_DECLARED); listen
 test("R20: registered with promotion, the projection writes each provenance document's reading; a stored re-read is not replaced by a non-re-read carrying the same `at`", async () => {
   const w = fresh();
   assert.equal(w.prom.steps.length, 1);
-  assert.equal(w.prom.steps[0].module, "extraction");
+  assert.equal(w.prom.steps[0]?.module, "extraction");
   const project = w.prom.steps[0].project;
   bundle(w.s, "B-1");
   const r = await reading([E("meeting", "1")]);
@@ -111,7 +122,7 @@ test("R20: registered with promotion, the projection writes each provenance docu
     { capture: {}, reading: r },                          // no digest: skipped
   ])] });
   assert.equal(w.rows(`SELECT * FROM readings`).length, 1);
-  assert.equal(w.one(`SELECT capture_format FROM readings`).capture_format, "pdf");
+  assert.equal(w.one(`SELECT capture_format FROM readings`)?.capture_format, "pdf");
   assert.equal(w.rows(`SELECT * FROM capture_text`).length, 1);
   /* a re-read stored; an ordinary revision re-submitting the acquire-time reading (same `at`) does not undo it */
   const reread = await reading([E("meeting", "2")], { reextracted: { at: "later", pages: [0] } });
@@ -143,24 +154,27 @@ test("R21: a reading this instance did not compose is recorded as the caller's a
   w.prom.steps[0].project({ bundleId: "B-1", author: "member:m1", files: [provFile([{ capture: { sha256: S3 }, reading: composed }])] });
   const c = w.x.readingFor(S3);
   assert.equal(c.origin.state, "composed");
-  assert.equal(w.one(`SELECT asserted_by FROM readings WHERE capture_sha=?`, S3).asserted_by, null);
+  assert.equal(w.one(`SELECT asserted_by FROM readings WHERE capture_sha=?`, S3)?.asserted_by, null);
 });
 
 test("R22 R45 R48 R99 (fix round 9, G128d, G128f): the text index deletes the capture's rows first even with no unit; blank units dropped; ordered by seq; every unit stored whole (none cut, none dropped by a bound of units or bytes), in batches of at most LAND_BATCH_BYTES; unaddressable counted; the wire's skipped units named; the answer states each", async () => {
   const w = fresh();
   bundle(w.s, "B-1");
+  /** @param {number} p @param {string} text @param {number} [seq] @param {TextUnit} [extra] @returns {TextUnit} */
   const u = (p, text, seq = p, extra = {}) => ({ extent: { kind: "pdf-page", page: p, rect: null }, text, seq, ...extra });
   const x = w.x.indexUnits("B-1", S1, [u(2, "two", 2), u(0, "zero", 0), u(1, "   ", 1), u(0, "dup", 5), { text: "no extent", seq: 6 },
                                        u(3, "c".repeat(CAPTURE_TEXT_UNIT_CAP + 5), 3), u(4, "wire cut", 4, { truncated: true })], layer(1));
+  assert.ok(x);
   assert.deepEqual(w.rows(`SELECT seq FROM capture_text WHERE capture_sha=? ORDER BY seq`, S1).map((r) => r.seq), [0, 2, 3, 4]);
   assert.deepEqual([x.offered, x.written, x.truncated, x.over_bound, x.unaddressable], [6, 4, 1, 0, 2]);
   assert.equal(x.unaddressed.length, 2);
   assert.deepEqual({ ...w.one(`SELECT length(text) n, truncated FROM capture_text WHERE seq=3`) }, { n: CAPTURE_TEXT_UNIT_CAP + 5, truncated: 0 }, "a unit over the cap is stored whole, never cut here");
-  assert.equal(w.one(`SELECT truncated FROM capture_text WHERE seq=4`).truncated, 1, "the wire's cut is kept");
-  assert.equal(w.one(`SELECT extent FROM capture_text WHERE seq=0`).extent, canonicalExtent({ kind: "pdf-page", page: 0, rect: null }));
+  assert.equal(w.one(`SELECT truncated FROM capture_text WHERE seq=4`)?.truncated, 1, "the wire's cut is kept");
+  assert.equal(w.one(`SELECT extent FROM capture_text WHERE seq=0`)?.extent, canonicalExtent({ kind: "pdf-page", page: 0, rect: null }));
   assert.equal(w.rows(`SELECT rowid FROM capture_text_fts WHERE capture_text_fts MATCH 'zero'`).length, 1);
   /* the delete even when nothing is offered */
   const none = w.x.indexUnits("B-1", S1, null, layer(1));
+  assert.ok(none);
   assert.equal(w.rows(`SELECT * FROM capture_text WHERE capture_sha=?`, S1).length, 0);
   assert.equal(w.rows(`SELECT rowid FROM capture_text_fts WHERE capture_text_fts MATCH 'zero'`).length, 0, "the index follows the delete");
   assert.equal(none.state, "none");
@@ -168,6 +182,7 @@ test("R22 R45 R48 R99 (fix round 9, G128d, G128f): the text index deletes the ca
   const many = Array.from({ length: CAPTURE_TEXT_CAPTURE_UNIT_BOUND + 3 }, (_, i) => u(i, `t${i}`));
   const wireRun = { first: { kind: "pdf-page", page: 9000, rect: null }, first_seq: 9000, last: { kind: "pdf-page", page: 9001, rect: null }, last_seq: 9001, units: 2 };
   const b = w.x.indexUnits("B-1", S1, many, layer(1), { wireOverBound: 2, wireSkipped: [wireRun, { first: null }] });
+  assert.ok(b);
   assert.deepEqual([b.written, b.over_bound, b.wire_over_bound, b.offered], [CAPTURE_TEXT_CAPTURE_UNIT_BOUND + 3, 2, 2, CAPTURE_TEXT_CAPTURE_UNIT_BOUND + 5]);
   assert.deepEqual(b.skipped.map((s) => [s.side, s.units, s.first.seq, s.last.seq]), [["wire", 2, 9000, 9001]]);
   assert.equal(b.skipped_named, 2);
@@ -176,9 +191,10 @@ test("R22 R45 R48 R99 (fix round 9, G128d, G128f): the text index deletes the ca
   /* no byte bound: 2.5 MiB of units, all written, in batches of at most LAND_BATCH_BYTES (8 units of 128 KiB each), one job_batches row a batch */
   const fat = Array.from({ length: 20 }, (_, i) => u(i, "y".repeat(CAPTURE_TEXT_UNIT_CAP)));
   const f = w.x.indexUnits("B-1", S1, fat, layer(1));
+  assert.ok(f);
   assert.deepEqual([f.written, f.over_bound, f.state], [20, 0, "whole"]);
   assert.equal(LAND_BATCH_BYTES, 1048576);
-  assert.deepEqual([f.batches.landed, f.batches.already], [Math.ceil(20 * CAPTURE_TEXT_UNIT_CAP / LAND_BATCH_BYTES), 0]);
+  assert.deepEqual([f.batches?.landed, f.batches?.already], [Math.ceil(20 * CAPTURE_TEXT_UNIT_CAP / LAND_BATCH_BYTES), 0]);
   assert.equal(w.rows(`SELECT batch FROM job_batches WHERE sha=? AND kind='reading'`, S1).length, 3);
   void CAPTURE_TEXT_CAPTURE_BOUND;
 });
@@ -191,12 +207,13 @@ test("R22: the chain kind is text-chain's chainKindFor per page, the document's 
                  { step: "ocr", engine: "tess", version: "5", cap: "C", measured_by: "M", calibration: null, extent: { kind: "pages", pages: [1] } }];
   const r = w.x.indexUnits("B-1", S1, [{ extent: { kind: "pdf-page", page: 0, rect: null }, text: "a", seq: 0 },
                                        { extent: { kind: "pdf-page", page: 1, rect: null }, text: "b", seq: 1 }], mixed);
+  assert.ok(r);
   assert.deepEqual(w.rows(`SELECT chain_kind FROM capture_text ORDER BY seq`).map((x) => x.chain_kind), ["layer", "ocr"]);
   assert.equal(r.chain_kind, "mixed");
   w.x.indexUnits("B-1", S2, [{ extent: { kind: "doc-para", para: 0, run: null }, text: "p", seq: 0 }], layer(1));
-  assert.equal(w.one(`SELECT chain_kind FROM capture_text WHERE capture_sha=?`, S2).chain_kind, "layer");
+  assert.equal(w.one(`SELECT chain_kind FROM capture_text WHERE capture_sha=?`, S2)?.chain_kind, "layer");
   w.x.indexUnits("B-1", S3, [{ extent: { kind: "document" }, text: "words", seq: 0 }], null);
-  assert.equal(w.one(`SELECT chain_kind FROM capture_text WHERE capture_sha=?`, S3).chain_kind, "undetermined");
+  assert.equal(w.one(`SELECT chain_kind FROM capture_text WHERE capture_sha=?`, S3)?.chain_kind, "undetermined");
 });
 
 test("R23 (reading-pipeline R19): every distinct reading is kept in arrival order before the row is replaced; an equal one is not kept again; a pre-history reading is kept first; each stores compareProvenance against the one before", async () => {
@@ -211,9 +228,9 @@ test("R23 (reading-pipeline R19): every distinct reading is kept in arrival orde
   const out = w.x.writeReading({ bundleId: "B-1", captureSha: S1, reading: r2 });
   const h = w.rows(`SELECT seq, reading_sha256, compared FROM reading_history WHERE capture_sha=? ORDER BY seq`, S1);
   assert.equal(h.length, 3);
-  assert.equal(h[0].reading_sha256, sha(JSON.stringify(legacy)));
-  assert.equal(JSON.parse(h[1].compared).state, "undetermined");
-  assert.deepEqual(JSON.parse(h[2].compared), compareProvenance(r1.provenance, r2.provenance));
+  assert.equal(h[0]?.reading_sha256, sha(JSON.stringify(legacy)));
+  assert.equal(/** @type {{state?: unknown}} */ (JSON.parse(String(h[1]?.compared))).state, "undetermined");
+  assert.deepEqual(JSON.parse(String(h[2]?.compared)), compareProvenance(r1.provenance, r2.provenance));
   assert.equal(out.kept.compared.state, "differs");
 });
 
@@ -246,9 +263,10 @@ test("R28 R48: documentsByReference answers every document whose reading carries
   const all = w.x.documentsByReference("m:1", "member:outsider");
   assert.equal(all.count, 2);
   const one = all.documents.find((d) => d.capture_sha === S1);
+  assert.ok(one);
   assert.equal(one.position.page, 0);
   assert.deepEqual(one.occurrences.map((o) => o.page), [0, 2, 4]);
-  assert.equal(all.documents.find((d) => d.capture_sha === S2).bundle_id, null);
+  assert.equal(all.documents.find((d) => d.capture_sha === S2)?.bundle_id, null);
   assert.equal(all.documents.find((d) => d.capture_sha === S2).occurrences, undefined);
   const cut = w.x.documentsByReference("m:1", "class:admin", 1);
   assert.deepEqual([cut.count, cut.limit, cut.truncated], [1, 1, true]);
@@ -275,10 +293,12 @@ test("R30 R45: readingOf answers the persisted reading's facts: page count posit
   assert.equal(w.x.readingOf(S1), null);
   w.x.writeReading({ bundleId: "B-1", captureSha: S1, reading: await reading([], { page_count: 0, container_extent: null }), profileFormat: "pdf" });
   const a = w.x.readingOf(S1);
+  assert.ok(a);
   assert.deepEqual([a.pageCount, a.containerExtent, a.captureFormat, a.textContainer], [null, null, "pdf", "pdf"]);
   assert.deepEqual(a.chain, layer());
   w.x.writeReading({ bundleId: "B-1", captureSha: S2, reading: await reading([], { page_count: 4 }) });
   const b = w.x.readingOf(S2);
+  assert.ok(b);
   assert.equal(b.pageCount, 4);
   assert.equal("containerExtent" in b, false, "absent when never stored");
 });
@@ -340,8 +360,9 @@ test("R44 R46: nothing here raises a grade or resolves a reference: a written re
   const w = fresh();
   bundle(w.s, "B-1");
   w.x.writeReading({ bundleId: "B-1", captureSha: S1, reading: await reading([E("meeting", "2101", "Council")], { text_source: layer() }) });
-  assert.equal(w.one(`SELECT derivation_cap FROM reading_text_source`).derivation_cap, null, "an unmeasured layer stays undetermined");
+  assert.equal(w.one(`SELECT derivation_cap FROM reading_text_source`)?.derivation_cap, null, "an unmeasured layer stays undetermined");
   const ref = w.one(`SELECT ref, ref_kind, ref_key FROM reading_refs`);
+  assert.ok(ref);
   assert.deepEqual([ref.ref, ref.ref_kind, ref.ref_key], ["meeting:2101", "meeting", "2101"]);
   const tables = w.rows(`SELECT name FROM sqlite_master WHERE type='table'`).map((t) => t.name);
   assert.ok(!tables.some((t) => /grade/.test(t)));
@@ -369,8 +390,9 @@ test("R24 (N202): registration refuses through membership's listenerRefusal, the
   const { listenerRefusal, MODULE_ORDER } = await import("../../../src/membership/index.mjs");
   const w = fresh();
   bundle(w.s, "B-1");
+  /** @type {string[]} */
   const ran = [];
-  const f = (m) => () => { ran.push(m); return null; };
+  const f = (/** @type {string} */ m) => () => { ran.push(m); return null; };
   assert.equal(w.x.onReading("retrieval", f("retrieval")).ok, true);
   assert.equal(w.x.onReading("observation-log", f("observation-log")).ok, true);
   assert.equal(w.x.onReading("content", f("content")).ok, true);
@@ -379,7 +401,7 @@ test("R24 (N202): registration refuses through membership's listenerRefusal, the
     assert.deepEqual(w.x.onReading(m, fn), listenerRefusal([], m, fn), "malformed: membership's own answer");
   const again = w.x.onReading("content", f("again"));
   assert.deepEqual(again, listenerRefusal([{ module: "content" }], "content", f("again")));
-  assert.deepEqual([again.reason, again.code, again.module], ["LISTENER_DECLARED", "LISTENER_DECLARED", "content"]);
+  assert.deepEqual([again?.reason, again?.code, again?.module], ["LISTENER_DECLARED", "LISTENER_DECLARED", "content"]);
   w.x.writeReading({ bundleId: "B-1", captureSha: S1, reading: await reading([]) });
   const known = ["content", "observation-log", "retrieval"].sort((a, b) => MODULE_ORDER.indexOf(a) - MODULE_ORDER.indexOf(b));
   assert.deepEqual(ran, [...known, "zz-unlisted"]);
@@ -392,8 +414,8 @@ test("R30 R45 (N100): readingOf answers pageBoxes as the reading stored them: ab
   w.x.writeReading({ bundleId: "B-1", captureSha: S1, reading: await reading([], { page_count: 2, page_boxes: pb }) });
   w.x.writeReading({ bundleId: "B-1", captureSha: S2, reading: await reading([], { page_count: null, page_boxes: null }) });
   w.x.writeReading({ bundleId: "B-1", captureSha: S3, reading: await reading([]) });
-  assert.deepEqual(w.x.readingOf(S1).pageBoxes, pb);
-  assert.equal(w.x.readingOf(S2).pageBoxes, null);
+  assert.deepEqual(w.x.readingOf(S1)?.pageBoxes, pb);
+  assert.equal(w.x.readingOf(S2)?.pageBoxes, null);
   assert.equal("pageBoxes" in w.x.readingOf(S2), true);
   assert.equal("pageBoxes" in w.x.readingOf(S3), false);
 });
@@ -401,6 +423,7 @@ test("R30 R45 (N100): readingOf answers pageBoxes as the reading stored them: ab
 test("R76 R27 R36 (T49; K3387): op=reading answers text_units, the capture's units as unitsOf answers them (extent, reference, text, truncated, in seq order); [] for a capture read and never indexed; withheld from a viewer refused the bundle; absent for a capture not read", async () => {
   const w = fresh();
   bundle(w.s, "PROJ-1", { type: "project" });
+  /** @param {number} i @param {string} text @param {TextUnit} [extra] @returns {TextUnit} */
   const html = (i, text, extra = {}) => ({ extent: { kind: "doc-para", para: i, run: null }, reference: `¶${i + 1}`, text, seq: i, ...extra });
   const units = [html(1, "second", { truncated: true }), html(0, "first")];
   w.x.writeReading({ bundleId: "PROJ-1", captureSha: S1, reading: await reading([]), textUnits: units });

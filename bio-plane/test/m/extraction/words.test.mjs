@@ -20,7 +20,9 @@ test("R47 R71 R75 (plan rule 6): the module's keys are the owner's declared list
 });
 
 test("R47 R63 (plan rule 6): every refusal row's translation is the word of its key, read through setup-words, C-51.7's by transcribe.refused.notdeployed", () => {
-  for (const code of ["REEXTRACT_FLAG_MALFORMED", "REEXTRACT_AGENT_REFUSED", "REEXTRACT_NOT_CAPABLE", "REEXTRACT_NO_OCR_MEMBER", "REEXTRACT_NOT_READ"])
+  /** @type {("REEXTRACT_FLAG_MALFORMED" | "REEXTRACT_AGENT_REFUSED" | "REEXTRACT_NOT_CAPABLE" | "REEXTRACT_NO_OCR_MEMBER" | "REEXTRACT_NOT_READ")[]} */
+  const codes = ["REEXTRACT_FLAG_MALFORMED", "REEXTRACT_AGENT_REFUSED", "REEXTRACT_NOT_CAPABLE", "REEXTRACT_NO_OCR_MEMBER", "REEXTRACT_NOT_READ"];
+  for (const code of codes)
     assert.equal(REEXTRACT_CHECKS[code].translation, WORD(`refusal.${code}`), code);
   assert.equal(REEXTRACT_CHECKS.TRANSCRIBE_NOT_DEPLOYED.translation, WORD("transcribe.refused.notdeployed"));
   assert.equal(EXTRACTION_CHECKS.NO_SHA.translation, WORD("refusal.NO_SHA"));
