@@ -4,11 +4,15 @@
 import { staffRoster, orgChart } from "../index.mjs";
 import { FIRST } from "./fixtures.mjs";
 import { budgetVolumeText } from "./shape-texts.mjs";
+/** @import { ReaderCtx } from "../lines.mjs" */
 
 const text = budgetVolumeText(Number(process.argv[2]));
+/** @type {ReaderCtx} */
 const small = { text: budgetVolumeText(65536), view: FIRST, locate: () => null };
 for (const t of [staffRoster, orgChart]) t.detect(small);
+/** @type {ReaderCtx} */
 const ctx = { text, view: FIRST, locate: () => null };
+/** @type {{staff_roster?: {match: boolean, ms: number}, org_chart?: {match: boolean, ms: number}}} */
 const out = {};
 for (const t of [staffRoster, orgChart]) {
   console.log(`BEGIN ${t.key}`);

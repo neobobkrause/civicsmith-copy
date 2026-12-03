@@ -18,14 +18,77 @@
  *   - EMPTY: a view with no vocabulary, which is a view (docprofile's reader view). */
 import fs from "node:fs";
 import { flattenText, makeLocator } from "../../docprofile/registry.mjs";
+/** @import { ReaderCtx, PlaceSource } from "../lines.mjs" */
 
-const load = (f) => JSON.parse(fs.readFileSync(new URL(`./fixtures/${f}`, import.meta.url), "utf8"));
-export const ROSTER_DOCS = load("roster-documents.json");
-export const FW20 = load("fw20-staff-directory.json");
-export const FW18 = load("fw18-doctypes.json");
+/**
+ * A real document captured for these tests (R9): where it was fetched, its hash, what it is, and its text as the plane
+ * answered it (interface I2's text shape, read as docprofile's `readText` reads it).
+ * @typedef {Object} CapturedDoc
+ * @property {string} source
+ * @property {string} sha256
+ * @property {string} what
+ * @property {string | CapturedText} text
+ */
+/**
+ * A captured document's text as the plane answered it (I2): the whole text, and its pages.
+ * @typedef {Object} CapturedText
+ * @property {string} document
+ * @property {object[]} pages
+ */
+/**
+ * A document captured for this module (R9), with how many bytes it had, the tier the plane read it at, its pages and its
+ * characters.
+ * @typedef {CapturedDoc & {text: CapturedText, bytes: number, tier: number, pages: number, chars: number}} RosterDoc
+ */
+/**
+ * A file of captured documents: its note, and the documents by key.
+ * @typedef {Object} CapturedDocs
+ * @property {string} note
+ * @property {{[key: string]: CapturedDoc}} documents
+ */
+/**
+ * This module's file of captured documents (R9).
+ * @typedef {Object} RosterDocs
+ * @property {string} note
+ * @property {{[key: string]: RosterDoc}} documents
+ */
+/**
+ * One fact of a view, in the combined view's shape (`jurisdictions.combine`).
+ * @typedef {Object} ViewFact
+ * @property {{re: string, flags?: string}} pattern
+ * @property {string} basis
+ * @property {string} profile
+ * @property {string} [kind]
+ * @property {string} [role]
+ */
+/**
+ * What a fact adds beside its pattern: the kind a self-naming word names, or the role a header word names.
+ * @typedef {Object} FactExtra
+ * @property {string} [kind]
+ * @property {string} [role]
+ */
 
-const fact = (profile, re, flags, extra) => ({ pattern: flags ? { re, flags } : { re }, basis: "TEST", profile, ...(extra || {}) });
+/** @type {RosterDocs} */
+export const ROSTER_DOCS = /** @type {RosterDocs} */ (JSON.parse(fs.readFileSync(new URL("./fixtures/roster-documents.json", import.meta.url), "utf8")));
+/** @type {CapturedDocs} */
+export const FW20 = /** @type {CapturedDocs} */ (JSON.parse(fs.readFileSync(new URL("./fixtures/fw20-staff-directory.json", import.meta.url), "utf8")));
+/** @type {CapturedDocs} */
+export const FW18 = /** @type {CapturedDocs} */ (JSON.parse(fs.readFileSync(new URL("./fixtures/fw18-doctypes.json", import.meta.url), "utf8")));
 
+/** @param {string} profile @param {string} re @param {string} [flags] @param {FactExtra} [extra] @returns {ViewFact} */
+const fact = (profile, re, flags, extra) => {
+  /** @type {ViewFact} */
+  /** @type {{re: string, flags?: string}} */
+  const pattern = { re };
+  if (flags) pattern.flags = flags;
+  /** @type {ViewFact} */
+  const f = { pattern, basis: "TEST", profile };
+  if (extra && extra.kind !== undefined) f.kind = extra.kind;
+  if (extra && extra.role !== undefined) f.role = extra.role;
+  return f;
+};
+
+/** @param {string} re @param {string} [flags] @param {FactExtra} [extra] @returns {ViewFact} */
 const F = (re, flags, extra) => fact("first-proposed", re, flags, extra);
 export const FIRST = Object.freeze({ vocabulary: {
   roster_words: [F("\\brosters?\\b", "i", { kind: "roster" }),
@@ -38,6 +101,7 @@ export const FIRST = Object.freeze({ vocabulary: {
                    F("^(?:Phone|E-?mail|Address|Home\\s+Address)$", "i", { role: "contact" })],
 } });
 
+/** @param {string} re @param {string} [flags] @param {FactExtra} [extra] @returns {ViewFact} */
 const H = (re, flags, extra) => fact("harbor-test", re, flags, extra);
 export const HARBOR = Object.freeze({ vocabulary: {
   roster_words: [H("\\bregister of officers\\b", "i", { kind: "roster" }), H("\\btable of organisation\\b", "i", { kind: "chart" })],
@@ -49,14 +113,22 @@ export const HARBOR = Object.freeze({ vocabulary: {
 export const EMPTY = Object.freeze({ vocabulary: {} });
 
 /** A reader's context for one captured document: its I2 text flattened as docprofile's `readText` does,
- *  with the locator built from its own segment map. */
+ *  with the locator built from its own segment map.
+ *  @param {CapturedDoc | undefined} doc @param {object} view @returns {ReaderCtx & {text: string, locate: (offset: number) => PlaceSource | null}} */
 export function ctxOf(doc, view) {
+  if (!doc) throw new TypeError("ctxOf: no captured document");
   const f = flattenText(doc.text);
-  return { text: f.text, view, locate: makeLocator(f.segments) };
+  /** @type {string} */
+  const text = f.text;
+  /** @type {(offset: number) => PlaceSource | null} */
+  const locate = makeLocator(f.segments);
+  return { text, view, locate };
 }
 
-/** Every document the suite reads, by a prefixed key: `r:` this module's, `d:` fw20's, `s:` fw18's. */
+/** Every document the suite reads, by a prefixed key: `r:` this module's, `d:` fw20's, `s:` fw18's.
+ *  @returns {{[key: string]: CapturedDoc}} */
 export function allDocs() {
+  /** @type {{[key: string]: CapturedDoc}} */
   const out = {};
   for (const [k, v] of Object.entries(ROSTER_DOCS.documents)) out[`r:${k}`] = v;
   for (const [k, v] of Object.entries(FW20.documents)) out[`d:${k}`] = v;
@@ -64,7 +136,8 @@ export function allDocs() {
   return out;
 }
 
-/** Deep-freeze, so a test can show a function writes nothing into what it was given. */
+/** Deep-freeze, so a test can show a function writes nothing into what it was given.
+ *  @template T @param {T} o @returns {T} */
 export function freeze(o) {
   if (o && typeof o === "object" && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) freeze(v); }
   return o;

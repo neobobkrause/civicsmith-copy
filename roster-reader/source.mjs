@@ -135,8 +135,9 @@ import { word, localize } from "../bio-plane/src/setup-words/index.mjs";
  * @property {string} [why]
  */
 /**
- * A roster source (`people` R19): asked for an organisation and a date, it answers at once and never throws.
- * @typedef {(q?: RosterQuery | null) => RosterAnswer} RosterSourceFn
+ * A roster source (`people` R19): asked for an organisation and a date (a `RosterQuery`), it answers at once and never
+ * throws, whatever it is asked.
+ * @typedef {(q?: unknown) => RosterAnswer} RosterSourceFn
  */
 /**
  * One item read: a roster, or why it could not be read.
@@ -168,10 +169,10 @@ const msg = (e) => String(((typeof e === "object" || typeof e === "function") &&
 /** @param {RosterReads | null | undefined} reads the store's read the composition root hands in
  *  @returns {RosterSourceFn} */
 export function rosterSource(reads) {
-  /** @param {RosterQuery | null} [q] @returns {RosterAnswer} */
+  /** @param {unknown} [q] a `RosterQuery` @returns {RosterAnswer} */
   return function source(q) {
     /** @type {RosterQuery} */
-    const query = q && typeof q === "object" ? q : {};
+    const query = q && typeof q === "object" ? /** @type {RosterQuery} */ (q) : {};
     const { organisation = null, at = null, viewer = null } = query;
     const base = { organisation, at };
     if (typeof reads !== "function")

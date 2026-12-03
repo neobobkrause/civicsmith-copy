@@ -16,7 +16,8 @@ test("R1 R3 staff_roster and org_chart detect the text of a 20 MB, 160,000-line 
   for (let run = 1; run <= 5; run++) {
     const r = spawnSync(process.execPath, ["--max-old-space-size=80", CHILD], { encoding: "utf8", timeout: 240000 });
     assert.equal(r.status, 0, `run ${run}: ${String(r.stderr).split("\n").slice(0, 6).join(" | ")}`);
-    const out = JSON.parse(r.stdout);
+    /** The child's answer on its stdout: the text's size, and each detector's match. */
+    const out = /** @type {{chars: number, lines: number, answers: boolean[]}} */ (JSON.parse(r.stdout));
     assert.ok(out.chars > 19e6 && out.lines === 160000, `run ${run}: the text is the size of a budget volume`);
     assert.deepEqual(out.answers, [false, false], `run ${run}: a budget volume is neither type`);
   }

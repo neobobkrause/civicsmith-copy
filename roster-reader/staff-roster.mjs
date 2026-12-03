@@ -84,13 +84,25 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * @property {number} offset
  */
 /**
- * What a roster's or a chart's `detect` answers (R1, R3, R11): whether it matches, how sure, the signals that fired,
- * and why where it is no match or only LIKELY.
- * @typedef {Object} RosterDetection
- * @property {boolean} match
+ * What a roster's or a chart's `detect` answers (R1, R3, R11): a match, how sure and the signals that fired, with why
+ * where it is only LIKELY; or no match and why.
+ * @typedef {RosterMatch | RosterNoMatch} RosterDetection
+ */
+/**
+ * A match: how sure, the signals that fired, and why where it is only LIKELY.
+ * @typedef {Object} RosterMatch
+ * @property {true} match
+ * @property {Confidence} confidence
+ * @property {string[]} signals
+ * @property {string} [why]
+ */
+/**
+ * No match, and why (R11).
+ * @typedef {Object} RosterNoMatch
+ * @property {false} match
  * @property {Confidence} confidence
  * @property {string[]} [signals]
- * @property {string} [why]
+ * @property {string} why
  */
 /**
  * A row of a roster's reading (R2): as the line states it, placed where the locator says.
