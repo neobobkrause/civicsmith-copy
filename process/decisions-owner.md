@@ -25,6 +25,7 @@ Rule now: civicsmith moves to the latest Process4 version (the move is ARCH's to
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version. Lift the stop only for ARCH to make that move, then stop development again." (the seventeenth move, onto a54a19e; typed about 15:20 UTC, while stopped; the stop was cleared 15:20 UTC, ARCH merged the move only, PR 1879, and the stop was written again 15:26 UTC)
 - 3 Dec 2026: "Instruction: update civicsmith to the latest process4 version." (the eighteenth move; typed about 02:31 UTC in the coordinator's session, while stopped; it does not lift the stop)
 - 3 Dec 2026: "Instruction: update civicsmith to the latest process4 version" (the nineteenth move; typed about 17:21 UTC in the coordinator's session, while stopped; it does not lift the stop)
+- 3 Dec 2026: "Instruction: move civicsmith to the latest Process4 version" (the twentieth move; typed about 21:01 UTC in the coordinator's session, while development ran; it does not change his stop at the end of round 1)
 Shown to the owner: not yet.
 
 ## Slots
