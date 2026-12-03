@@ -6,7 +6,9 @@
 
 import { word } from "../setup-words/index.mjs";
 
+/** @type {(s: string) => string} */
 const R = (s) => `read: ${s}; writes nothing`;
+/** @type {(s: string) => string} */
 const ROSTER_DOOR = (s) => `roster governance: ${s}; the subject is who may join, not a bundle`;
 
 /* ---- the rungs (R19's backing beside each) ---- */
@@ -89,6 +91,11 @@ export const OP_ALIASES = Object.freeze({
   declare: "dutydeclare", filingrecordsent: "filingsent",
 });
 
-/** The alias entries of one table: each alias whose op the table holds, with that op's very value. */
+/**
+ * The alias entries of one table: each alias whose op the table holds, with that op's very value.
+ * @template T
+ * @param {Readonly<Record<string, T>>} table an op's name to its value
+ * @returns {Record<string, T | undefined>} each alias of an op the table holds, to that op's value
+ */
 export const aliased = (table) =>
   Object.fromEntries(Object.entries(OP_ALIASES).filter(([, op]) => Object.hasOwn(table, op)).map(([a, op]) => [a, table[op]]));
