@@ -5,14 +5,27 @@ import { createHash } from "node:crypto";
 import { read } from "../../../src/reading-pipeline/index.mjs";
 import { bucket, evidenceStore, hold, doc, withEntry } from "./fixture.mjs";
 import { synthPdf } from "./bigpdf.mjs";
+/** @import { ReadAnswer, ReadOptions, TextUnit } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { Bucket, CaptureDoc, TestEntry } from "./fixture.mjs" */
+
+/**
+ * A control case: its name, the characters of its text, the pieces' budget and units, the format entry it is read with, and
+ * how its document is built in a bucket.
+ * @typedef {{name: string, chars: number, budget: number, maxUnits?: number, entry?: TestEntry, make: (b: Bucket) => Promise<CaptureDoc>}} Case
+ */
+/** @typedef {{[member: string]: unknown, reading?: {[member: string]: unknown} | undefined, units: {n: number, sha: string}}} AnswerRecord one answer as the record keeps it: its reading (on the first tick), its other members, and its units' count and digest */
+/** @typedef {{chars: number, budget: number, maxUnits?: number, pieces: {ask: string | null | undefined, answer: AnswerRecord}[]}} CaseRecord one case as `fixtures/g48-answers.json` keeps it: its size, its asks and every piece's answer */
+/** @typedef {{recorded_on: string, whole_bound: number, cases: {[name: string]: CaseRecord}, rerecorded?: string}} G48Record `fixtures/g48-answers.json`: when it was recorded, the bound, and each case */
+/** @typedef {{ask: string | null | undefined, record: AnswerRecord, out: ReadAnswer}} CaseAsk one piece of a case: the cursor it was asked by, its record and the answer */
 
 export const WHOLE_BOUND = 2 * 1024 * 1024;   /* docprofile's candidate `CLASSIFY_WHOLE_MAX_CHARS` when the case record was made */
 export const BUDGET = 512 * 1024;
 
 /* A budget table of about `chars` characters, exactly `chars` long when `exact`: a header, then rows, the last row padded. */
+/** @param {number} chars @param {{exact?: boolean, header?: string}} [opts] @returns {string} */
 export function csvText(chars, { exact = true, header = "id,department,amount,note" } = {}) {
   const rows = [header];
-  let n = rows[0].length + 1, i = 0;
+  let n = header.length + 1, i = 0;
   while (n < chars - 120) {
     const r = `${i},Dept ${i % 17},${(i * 37) % 9973}.${String(i % 100).padStart(2, "0")},note ${i} on the council item`;
     rows.push(r); n += r.length + 1; i++;
@@ -23,10 +36,13 @@ export function csvText(chars, { exact = true, header = "id,department,amount,no
 }
 const textBody = () => Array.from({ length: 400 }, (_, i) => `Paragraph ${i}: the council received the staff report on item ${i}.`).join("\n\n");
 
+/** @param {number} n @param {string} tag @returns {string[]} */
 const wbLines = (n, tag) => Array.from({ length: n }, (_, i) => (i === 0 ? `${tag}\tAmount\tNote` : `${tag} ${i}\t${i * 100}\tnote about line ${i}`));
 const WB_A = wbLines(9000, "Fund");
 const WB_B = wbLines(30, "Grant");
+/** @param {number} i @returns {number} */
 const wbRow = (i) => (i === 0 ? 1 : i + 1 + Math.floor(i / 50));
+/** @type {TestEntry} */
 export const workbookEntry = { format: "g48wb", text: async () => ({ ok: true, document: `${WB_A.join("\n")}\n${WB_B.join("\n")}`,
   sheets: [
     { name: "Fund", rows: null, cols: null, usedRows: wbRow(8999), usedCols: 3, range: { kind: "sheet-range", sheet: "Fund", range: `A1:C${wbRow(8999)}` },
@@ -36,6 +52,7 @@ export const workbookEntry = { format: "g48wb", text: async () => ({ ok: true, d
   counts: { chars: 1, undetermined: 0 }, undetermined: [], container: "xlsx" }) };
 
 /* name, how the document is built, the asks. */
+/** @type {Case[]} */
 export const CASES = [
   { name: "csv-100k", chars: 100_000, budget: BUDGET,
     make: async (b) => { const t = csvText(100_000); return doc({ digest: await hold(b, t), bytes: t.length, ct: "text/csv", format: "csv", fromText: true }); } },
@@ -57,6 +74,7 @@ export const CASES = [
 
 /* Edge sheets (recorded on the tip with the rest): a row over the cap with an astral pair at the cut, blank lines and a
    trailing newline, a header the cut leaves little room beside, with and without `lineRows`. */
+/** @param {string} format @param {string} name @param {string} text @param {{lineRows?: boolean}} [opts] @returns {TestEntry} */
 const sheetEntry = (format, name, text, { lineRows = false } = {}) => ({ format, text: async () => {
   const lines = text.split("\n");
   return { ok: true, document: text,
@@ -87,6 +105,7 @@ const bigHeadText = () => {
   return rows.join("\n");
 };
 const hugeHeadText = () => ["H".repeat(130_000) + "\tAmount", ...Array.from({ length: 1500 }, (_, i) => `Row ${i + 1}\t${i}\tnote about the line ${i}`)].join("\n");
+/** @param {string} name @param {string} format @param {string} text @param {{lineRows?: boolean}} [opts] @returns {Case} */
 const edge = (name, format, text, opts) => ({ name, chars: 0, budget: 150 * 1024, entry: sheetEntry(format, "Edge", text, opts),
   make: async (b) => doc({ digest: await hold(b, `${name} bytes`), bytes: 10, ct: `application/x-${format}`, format }) });
 CASES.push(edge("sheet-long-rows", "g48long", longRowText()),
@@ -95,6 +114,7 @@ CASES.push(edge("sheet-long-rows", "g48long", longRowText()),
            edge("sheet-big-header", "g48bighead", bigHeadText()),
            edge("sheet-huge-header", "g48hugehead", hugeHeadText()));
 
+/** @param {string} s @returns {string} */
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 
 /* Fix round 9 (K4837) adds to every answer what the record, made before it, cannot hold: the reader contract's `counters`, `next`
@@ -103,26 +123,34 @@ const sha = (s) => createHash("sha256").update(s).digest("hex");
    kind, or any other key, still differs. Each is tested where it is made (`r9-reader.test.mjs`). */
 const ROUND9_ANSWER = ["counters", "next", "final"];
 const ROUND9_READING = ["encoding", "encoding_assumed", "encoding_disagree", "encoding_replaced"];
+/** @param {TextUnit} u */
 const withoutRound9Unit = (u) => { if (u.kind !== "body") return u; const { kind, lineRows, ...rest } = u; return rest; };
 /* One answer as the record keeps it: everything but the units, which are kept as a count and a digest of their JSON. */
+/** @param {ReadAnswer} out @param {boolean} first @returns {AnswerRecord} */
 export function recordOf(out, first) {
   const { text_units, reading, ...rest0 } = out;
   const rest = Object.fromEntries(Object.entries(rest0).filter(([k]) => !ROUND9_ANSWER.includes(k)));
-  const r = reading ? (({ provenance, at, ...more }) => Object.fromEntries(Object.entries(more).filter(([k]) => !ROUND9_READING.includes(k))))(reading) : undefined;
+  /* the reading less `provenance` and `at` (as a rest of the two would leave it) and less round 9's keys */
+  const r = reading ? Object.fromEntries(Object.entries(reading).filter(([k]) => k !== "provenance" && k !== "at" && !ROUND9_READING.includes(k))) : undefined;
   return { ...(first ? { reading: r } : {}), ...rest,
            units: { n: text_units ? text_units.length : 0, sha: sha(JSON.stringify((text_units || []).map(withoutRound9Unit))) } };
 }
 
 /* A case read to the end: the first tick, then every later piece by the cursor of the one before. */
+/** @param {Case} c @returns {Promise<{b: Bucket, document: CaptureDoc, asks: CaseAsk[]}>} */
 export async function readCase(c) {
   const b = bucket();
   const document = await c.make(b);
+  /** @type {CaseAsk[]} */
   const asks = [];
   const run = async () => {
+    /** @type {string | null | undefined} */
     let cursor = null;
+    /** @type {ReadOptions} */
+    const units = c.maxUnits ? { maxUnits: c.maxUnits } : {};
     for (let g = 0; g < 500; g++) {
       const out = await read(document, { evidence: evidenceStore(b), env: {}, storeName: "bio", unitsBudget: c.budget,
-                                         cursor, ...(c.maxUnits ? { maxUnits: c.maxUnits } : {}) });
+                                         cursor, ...units });
       asks.push({ ask: cursor, record: recordOf(out, g === 0), out });
       if (out.more !== true) break;
       cursor = out.cursor;
@@ -133,10 +161,13 @@ export async function readCase(c) {
 }
 
 /* The same ask of one piece, by a cursor given (a cursor the old code made). */
+/** @param {Case} c @param {string | null | undefined} cursor @returns {Promise<ReadAnswer>} */
 export async function readAsk(c, cursor) {
   const b = bucket();
   const document = await c.make(b);
+  /** @type {ReadOptions} */
+  const units = c.maxUnits ? { maxUnits: c.maxUnits } : {};
   const go = () => read(document, { evidence: evidenceStore(b), env: {}, storeName: "bio", unitsBudget: c.budget,
-                                    cursor, ...(c.maxUnits ? { maxUnits: c.maxUnits } : {}) });
+                                    cursor, ...units });
   return c.entry ? withEntry(c.entry, go) : go();
 }

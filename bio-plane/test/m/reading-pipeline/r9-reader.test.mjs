@@ -11,22 +11,39 @@ import * as rp from "../../../src/reading-pipeline/index.mjs";
 import { boundOf } from "../../../src/read-bounds.mjs";
 import { scanPdf, chunked } from "./scans.mjs";
 import { BUNDLE as PDF_WORKER_BUNDLE } from "../../../../pdf-worker/test/subject.mjs";
+/** @import { Reading, Emitted, ReadAnswer, TextUnit, Evidence, Binding } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { World, TestEntry } from "./fixture.mjs" */
 
 /* the module's names, read off its namespace so a name not yet exported fails its own test, not the file */
 const { read, WHOLE_READ_MAX, MULTIPART_READ_MAX, CAPTURE_TEXT_UNIT_CAP } = rp;
-const completenessOf = (...a) => rp.completenessOf(...a), chunkUnits = (...a) => rp.chunkUnits(...a), plan = (...a) => rp.plan(...a),
-      rangeSource = (...a) => rp.rangeSource(...a), windowCursor = (...a) => rp.windowCursor(...a);
+const { completenessOf, chunkUnits, plan, rangeSource, windowCursor } = rp;
 const UNIT_KINDS = rp.UNIT_KINDS || ["body", "footnote", "endnote", "header", "footer", "comment", "tracked_deletion", "text_box", "speaker_note", "master_text", "cell_note"];
 
 const SRC = new URL("../../../src/reading-pipeline/", import.meta.url);
+/** @returns {string} */
 const source = () => readdirSync(SRC).filter((f) => f.endsWith(".mjs")).map((f) => readFileSync(new URL(f, SRC), "utf8")).join("\n");
+/**
+ * @param {string} d @param {number} bytes @param {string} format @param {string} [ct]
+ * @param {{headers?: readonly (readonly [string, string])[]}} [extra]
+ */
 const docOf = (d, bytes, format, ct = "application/octet-stream", extra = {}) => doc({ digest: d, bytes, ct, format, ...extra });
+/** @param {World} w */
 const ev = (w) => evidenceStore(w.evidence);
+/** @param {string | Uint8Array} bytes @param {string} format @param {string} [ct] @param {{headers?: readonly (readonly [string, string])[]}} [extra] */
 async function heldDoc(bytes, format, ct, extra) {
   const w = fresh();
   const d = await hold(w.evidence, bytes);
   return { w, d, document: docOf(d, typeof bytes === "string" ? Buffer.byteLength(bytes) : bytes.length, format, ct, extra) };
 }
+/* the reading an answer holds, with what its entry emitted beside its text (R28) */
+/** @param {ReadAnswer} a @returns {Reading & Emitted} */
+const readingOf = (a) => {
+  assert.ok(a.reading && "content_type" in a.reading, "the answer holds a reading");
+  return /** @type {Reading & Emitted} */ (a.reading);   /* a reading carries what its entry emitted (R28), which Reading's typedef does not name */
+};
+/* the text units an answer holds */
+/** @param {ReadAnswer} a @returns {TextUnit[]} */
+const unitsIn = (a) => { assert.ok(a.text_units, "the answer holds text units"); return a.text_units; };
 
 /* ---- G124 (R37): the ceilings this module keeps are the table's ---- */
 
@@ -37,15 +54,18 @@ test("R37 (G124): WHOLE_READ_MAX and MULTIPART_READ_MAX are READ_BOUNDS' rows (p
   for (const name of ["WHOLE_READ_MAX", "MULTIPART_READ_MAX"]) {
     const m = new RegExp(`export const ${name}\\s*=\\s*([^;]+);`).exec(src);
     assert.ok(m, name);
-    assert.match(m[1], /^boundOf\(/, `${name} is quoted from the table: ${m[1]}`);
+    assert.match(m[1] ?? "", /^boundOf\(/, `${name} is quoted from the table: ${m[1]}`);
   }
 });
 
 test("R37 R54 (G124a, PDF A3): a PDF of the bound plus one is stated at once, final, with its size and the limit, nothing loaded; the bound itself is read (A2's ceiling)", async () => {
   const w = fresh();
+  /** @type {string[]} */
   const calls = [];
+  /** @type {Evidence} */
   const store = { head: async () => null, get: async (k) => { calls.push(k); return null; } };
   const over = await read(docOf("a".repeat(64), WHOLE_READ_MAX + 1, "pdf", "application/pdf"), { evidence: store, env: {} });
+  assert.ok(over.reading && "size" in over.reading && "bound" in over.reading && "key" in over.reading);
   assert.equal(over.reading.failure, "final");
   assert.equal(over.reading.reason, "TOO_LARGE");
   assert.equal(over.reading.size, WHOLE_READ_MAX + 1);
@@ -55,7 +75,7 @@ test("R37 R54 (G124a, PDF A3): a PDF of the bound plus one is stated at once, fi
   assert.equal(over.final, true);
   assert.equal(completenessOf(over.counters, over), "stated");
   const at = await read(docOf("a".repeat(64), WHOLE_READ_MAX, "pdf", "application/pdf"), { evidence: store, env: {} });
-  assert.notEqual(at.reading.reason, "TOO_LARGE", "the bound itself is not over the bound");
+  assert.notEqual(readingOf(at).reason, "TOO_LARGE", "the bound itself is not over the bound");
   void w;
 });
 
@@ -65,8 +85,9 @@ test("R37 (G133c): an entry that throws on the file's own bytes is final with it
   await withEntry({ format: "x9throw", text: async () => { throw new RangeError("Invalid code point 1114112"); } }, async () => {
     const { w, document } = await heldDoc("some bytes of a hostile file", "x9throw");
     const out = await read(document, { evidence: ev(w), env: {} });
-    assert.equal(out.reading.failure, "final", out.reading.basis);
-    assert.match(out.reading.basis, /Invalid code point/);
+    const r = readingOf(out);
+    assert.equal(r.failure, "final", r.basis);
+    assert.match(r.basis, /Invalid code point/);
     assert.equal(out.final, true);
   });
 });
@@ -76,9 +97,13 @@ test("R53 (G129b, DOCS F1 shape): a store failure at tick 2 comes back transient
   const { w, d, document } = await heldDoc(text, "undetermined", "text/plain", {});
   document.profile.profiled_from_text = true;
   const store = ev(w);
+  assert.ok(store);
   let failAt = 2, tick = 0;
+  /** @type {Evidence} */
   const flaky = { head: store.head, get: async (k, o) => { if (tick === failAt) throw new Error("R2 hiccup"); return store.get(k, o); } };
+  /** @type {TextUnit[]} */
   const units = [];
+  /** @type {string | null | undefined} */
   let cursor = null, failures = 0;
   for (let i = 0; i < 40; i++) {
     tick++;
@@ -87,7 +112,7 @@ test("R53 (G129b, DOCS F1 shape): a store failure at tick 2 comes back transient
       failures++;
       assert.equal(out.more, true, "a transient failure is never the end of the read");
       assert.equal(out.cursor, cursor, "the cursor is kept for the retry");
-      assert.equal(out.counters.failed, 1);
+      assert.equal(out.counters?.failed, 1);
       failAt = -1;
       continue;
     }
@@ -103,6 +128,7 @@ test("R53 (G129b, DOCS F1 shape): a store failure at tick 2 comes back transient
 /* ---- G128d, G134d (R47): chunked, never cut; every unit names its kind ---- */
 
 const pageText = Array.from({ length: 1000 }, (_, i) => `${"alpha beta gamma delta ".repeat(12).slice(0, 299)}${String(i).padStart(4, "0")}`).join("\n");
+/** @param {string[]} pages @returns {TestEntry} */
 const pagesEntry = (pages) => ({ format: "x9pages", text: async () => ({ container: "pdf", document: pages.join("\n"),
   pages: pages.map((t, page) => ({ page, text: t, undetermined: [] })), undetermined: [], counts: { chars: pages.join("\n").length, undetermined: 0 } }) });
 
@@ -111,13 +137,15 @@ test("R47 R15 (G128d, red.mjs N15's shape): a page over CAPTURE_TEXT_UNIT_CAP is
     const { w, document } = await heldDoc("x", "x9pages");
     for (const opts of [{ unitsBudget: Infinity }, { unitsBudget: 512 * 1024, cursor: null, maxUnits: 4096 }]) {
       const out = await read(document, { evidence: ev(w), env: {}, ...opts });
-      const p1 = out.text_units.filter((u) => u.extent.page === 1);
+      const p1 = unitsIn(out).filter((u) => u.extent.page === 1);
       assert.ok(p1.length >= 3, `${p1.length} chunks`);
       assert.deepEqual(p1.map((u) => u.extent.run), p1.map((_, k) => k));
-      assert.ok(out.text_units.every((u) => !u.truncated && u.text.length <= CAPTURE_TEXT_UNIT_CAP));
+      assert.ok(unitsIn(out).every((u) => !u.truncated && u.text.length <= CAPTURE_TEXT_UNIT_CAP));
       assert.equal(p1.map((u) => u.text).join(""), pageText);
-      assert.ok(p1[p1.length - 1].text.endsWith("0999"));
-      assert.equal(out.text_units.find((u) => u.extent.page === 0).extent.run, undefined, "a page under the cap is one unit as before");
+      assert.ok(p1[p1.length - 1]?.text.endsWith("0999"));
+      const p0 = unitsIn(out).find((u) => u.extent.page === 0);
+      assert.ok(p0);
+      assert.equal(p0.extent.run, undefined, "a page under the cap is one unit as before");
     }
   });
 });
@@ -127,9 +155,11 @@ test("R47 (G128d, DOCS T14): chunkUnits breaks at a space, never inside a word, 
   const chunks = chunkUnits(words);
   assert.ok(chunks.length > 2);
   for (let k = 1; k < chunks.length; k++) {
-    assert.ok(chunks[k - 1].text.endsWith(" "), "a chunk ends at a space");
-    const tail = chunks[k - 1].text.trimEnd().split(" ").slice(-2).join(" ");
-    assert.ok(chunks[k].overlap.startsWith(tail), "the last two words before a seam open the next chunk's overlap");
+    const prev = chunks[k - 1], next = chunks[k];
+    assert.ok(prev && next);
+    assert.ok(prev.text.endsWith(" "), "a chunk ends at a space");
+    const tail = prev.text.trimEnd().split(" ").slice(-2).join(" ");
+    assert.ok(next.overlap.startsWith(tail), "the last two words before a seam open the next chunk's overlap");
   }
   assert.equal(chunks.map((c) => c.text).join(""), words);
   const noSpace = "x".repeat(3 * 1024 * 1024);
@@ -137,6 +167,7 @@ test("R47 (G128d, DOCS T14): chunkUnits breaks at a space, never inside a word, 
 });
 
 test("R47 (G134d, DOCS O4 at the interface): every part an entry emits is a unit with its kind; the body's units are body; a footnote's figure is found in a footnote unit; allUnitsOf accepts every kind of the closed list", async () => {
+  /** @type {TestEntry} */
   const entry = { format: "x9parts", text: async () => ({ container: "docx", document: "Body para one\n\nBody para two",
     paragraphs: [{ para: 0, text: "Body para one" }, { para: 1, text: "Body para two" }],
     parts: UNIT_KINDS.filter((k) => k !== "body").map((kind, i) => ({ kind, ref: `${kind} ${i + 1}`, part: "word/x.xml", text: `${kind} says $${1000 + i}` })),
@@ -144,31 +175,29 @@ test("R47 (G134d, DOCS O4 at the interface): every part an entry emits is a unit
   await withEntry(entry, async () => {
     const { w, document } = await heldDoc("x", "x9parts");
     const out = await read(document, { evidence: ev(w), env: {}, unitsBudget: Infinity });
-    assert.deepEqual(out.text_units.filter((u) => u.kind === "body").map((u) => u.text), ["Body para one", "Body para two"]);
+    assert.deepEqual(unitsIn(out).filter((u) => u.kind === "body").map((u) => u.text), ["Body para one", "Body para two"]);
     for (const kind of UNIT_KINDS.filter((k) => k !== "body")) {
-      const u = out.text_units.find((x) => x.kind === kind);
+      const u = unitsIn(out).find((x) => x.kind === kind);
       assert.ok(u, kind);
       assert.match(u.text, /\$\d{4}/);
       assert.equal(u.extent.kind, "doc-part");
     }
-    assert.ok(out.text_units.every((u) => UNIT_KINDS.includes(u.kind)));
-    assert.equal(new Set(out.text_units.map((u) => u.seq)).size, out.text_units.length);
+    assert.ok(unitsIn(out).every((u) => UNIT_KINDS.includes(u.kind)));
+    assert.equal(new Set(unitsIn(out).map((u) => u.seq)).size, unitsIn(out).length);
   });
 });
 
 test("R47 (G166): a paragraph a text_box part names in paras is no body unit, so the box's words are one unit of kind text_box; without paras every paragraph stays a body unit", async () => {
   const paragraphs = [0, 1, 2, 3, 4].map((para) => ({ para, text: para === 3 ? "words inside the box" : `Body paragraph ${para}` }));
+  /** @param {unknown[] | null} paras @returns {TestEntry} */
   const reading = (paras) => ({ format: "x9box", text: async () => ({ container: "docx", document: paragraphs.map((p) => p.text).join("\n\n"), paragraphs,
     parts: [{ kind: "text_box", ref: "\u00b64", part: "word/document.xml", text: "words inside the box", ...(paras ? { paras } : {}) }],
     counts: { chars: 100, undetermined: 0 } }) });
-  const unitsOf = async (paras) => {
-    let units;
-    await withEntry(reading(paras), async () => {
-      const { w, document } = await heldDoc("x", "x9box");
-      units = (await read(document, { evidence: ev(w), env: {}, unitsBudget: Infinity })).text_units;
-    });
-    return units;
-  };
+  /** @param {unknown[] | null} paras */
+  const unitsOf = async (paras) => withEntry(reading(paras), async () => {
+    const { w, document } = await heldDoc("x", "x9box");
+    return unitsIn(await read(document, { evidence: ev(w), env: {}, unitsBudget: Infinity }));
+  });
   const named = await unitsOf([3]);
   assert.deepEqual(named.filter((u) => u.kind === "body").map((u) => u.extent.para), [0, 1, 2, 4], "paragraph 3 is no body unit");
   assert.deepEqual(named.filter((u) => u.text === "words inside the box").map((u) => u.kind), ["text_box"], "the words are one unit, of one kind");
@@ -182,6 +211,7 @@ test("R47 (G166): a paragraph a text_box part names in paras is no body unit, so
 
 test("R47 (G166, pptx): a slide's body unit is its bodyText when it states one, so a text box's words are one unit of kind text_box; a box-only slide has no body unit; without bodyText the slide's text stays", async () => {
   const slides = [{ slide: 0, text: "Title\nbox words", bodyText: "Title" }, { slide: 1, text: "only box words", bodyText: "" }, { slide: 2, text: "plain slide" }];
+  /** @type {TestEntry} */
   const entry = { format: "x9pptx", text: async () => ({ container: "pptx", document: slides.map((s) => s.text).join("\n\n"), slides,
     parts: [{ kind: "text_box", ref: "slide 1 shape 2", part: "ppt/slides/slide1.xml", text: "box words", shapes: [1] },
             { kind: "text_box", ref: "slide 2 shape 1", part: "ppt/slides/slide2.xml", text: "only box words", shapes: [0] }],
@@ -189,21 +219,23 @@ test("R47 (G166, pptx): a slide's body unit is its bodyText when it states one, 
   await withEntry(entry, async () => {
     const { w, document } = await heldDoc("x", "x9pptx");
     const out = await read(document, { evidence: ev(w), env: {}, unitsBudget: Infinity });
-    assert.deepEqual(out.text_units.filter((u) => u.kind === "body").map((u) => [u.extent.slide, u.text]), [[0, "Title"], [2, "plain slide"]]);
-    assert.deepEqual(out.text_units.filter((u) => u.kind === "text_box").map((u) => u.text), ["box words", "only box words"]);
+    assert.deepEqual(unitsIn(out).filter((u) => u.kind === "body").map((u) => [u.extent.slide, u.text]), [[0, "Title"], [2, "plain slide"]]);
+    assert.deepEqual(unitsIn(out).filter((u) => u.kind === "text_box").map((u) => u.text), ["box words", "only box words"]);
   });
 });
 
 test("R47 R41 (G128g, G128h): a sheet's units carry lineRows, every block naming its rows, the repeated header line naming row 1, so a join that drops a repeated first line gives each row once", async () => {
   const lines = ["payer,payee,amount", ...Array.from({ length: 9000 }, (_, i) => `PBs${String(i).padStart(6, "0")},P002,${i + 1}`)];
+  /** @type {TestEntry} */
   const entry = { format: "x9sheet", text: async () => ({ container: "csv", document: lines.join("\n"),
     sheets: [{ name: "s", text: lines.join("\n"), range: { kind: "sheet-range", sheet: "s", range: `A1:C${lines.length}` },
                lineRows: lines.map((_, i) => i + 1) }], counts: { chars: 1, undetermined: 0 } }) };
   await withEntry(entry, async () => {
     const { w, document } = await heldDoc("x", "x9sheet");
     const out = await read(document, { evidence: ev(w), env: {}, unitsBudget: Infinity, cursor: null, maxUnits: 4096 });
-    const blocks = out.text_units;
+    const blocks = unitsIn(out);
     assert.ok(blocks.length > 1);
+    /** @type {string[]} */
     const rows = [];
     for (const [k, b] of blocks.entries()) {
       assert.ok(Array.isArray(b.lineRows), `block ${k} states lineRows`);
@@ -219,6 +251,7 @@ test("R47 R41 (G128g, G128h): a sheet's units carry lineRows, every block naming
 /* ---- G128a, G128b (R48): completeness from the counters ---- */
 
 test("R48: completenessOf is whole exactly when nothing more follows and nothing is skipped, owed or failed; stated for a refusal; none when nothing was offered", () => {
+  /** @param {{written?: number, skipped?: number, owed?: number, failed?: number}} o */
   const c = (o) => ({ written: 0, skipped: 0, owed: 0, failed: 0, ...o });
   assert.equal(completenessOf(c({ written: 3 }), { more: false, final: true }), "whole");
   assert.equal(completenessOf(c({ written: 3 }), { more: true }), "partial");
@@ -234,10 +267,10 @@ test("R48 (G128a, SCAN C1 shape): a 30-page scan with 24 OCR'd is partial, owed 
   const w = fresh({ env: { OCR_WORKER: chunked() } });
   const d = await hold(w.evidence, bytes);
   const out = await read(docOf(d, bytes.length, "pdf", "application/pdf"), { evidence: ev(w), env: w.env });
-  assert.equal(out.counters.owed, 6);
+  assert.equal(out.counters?.owed, 6);
   assert.equal(completenessOf(out.counters, out), "partial");
   const all = await read(docOf(d, bytes.length, "pdf", "application/pdf"), { evidence: ev(w), env: { OCR_WORKER: chunked() }, ocrInvocations: 30 });
-  assert.equal(all.counters.owed, 0);
+  assert.equal(all.counters?.owed, 0);
   assert.equal(completenessOf(all.counters, all), "whole");
 });
 
@@ -245,11 +278,12 @@ test("R48 (G128b, SCAN C11 shape): a text page with one large unread picture cou
   const pages = [{ page: 0, text: "A table of payments", undetermined: [{ page: 0, reason: "image_content_undetermined", font: null, codes: null, count: 0 },
                                                                       { page: 0, reason: "image_unread", font: null, codes: "", count: 0, rect: [0, 0, 500, 600], area_share: 0.8 }] },
                  { page: 1, text: "Plain text page", undetermined: [] }];
+  /** @type {TestEntry} */
   const entry = { format: "x9pic", text: async () => ({ container: "pdf", document: "x", pages, undetermined: pages.flatMap((p) => p.undetermined), counts: { chars: 1, undetermined: 2 } }) };
   await withEntry(entry, async () => {
     const { w, document } = await heldDoc("x", "x9pic");
     const out = await read(document, { evidence: ev(w), env: {}, unitsBudget: Infinity });
-    assert.equal(out.counters.owed, 1, "the picture on page 1, once");
+    assert.equal(out.counters?.owed, 1, "the picture on page 1, once");
     assert.equal(completenessOf(out.counters, out), "partial");
   });
   await withEntry({ ...entry, text: async () => ({ container: "pdf", document: "x", pages: [pages[1]], undetermined: [], counts: { chars: 1, undetermined: 0 } }) }, async () => {
@@ -296,6 +330,7 @@ test("R45 (G132): every answer carries counters {written, skipped, owed, failed}
   const { w, document } = await heldDoc("one\n\ntwo\n\nthree", "undetermined", "text/plain");
   document.profile.profiled_from_text = true;
   const out = await read(document, { evidence: ev(w), env: {} });
+  assert.ok(out.counters);
   assert.deepEqual(Object.keys(out.counters).sort(), ["failed", "owed", "skipped", "written"]);
   assert.equal(out.counters.written, 3);
 });
@@ -305,14 +340,18 @@ test("R45 (G132): every answer carries counters {written, skipped, owed, failed}
 test("R49 (G131g, DOCS T7 at the interface): a windows-1252 text and a UTF-16LE text with BOM are decoded by ooxml's rule, the encoding stated, never U+FFFD with failure null; control: UTF-8 as before", async () => {
   const cp1252 = new Uint8Array([...Buffer.from("Caf", "latin1"), 0xe9, ...Buffer.from(" r", "latin1"), 0xe9, ...Buffer.from("sum", "latin1"), 0xe9, 0x0a, ...Buffer.from("second line", "latin1")]);
   const utf16 = new Uint8Array([0xff, 0xfe, ...Buffer.from("Hello UTF-16\nsecond line", "utf16le")]);
-  for (const [bytes, want, enc] of [[cp1252, "Café résumé", "windows-1252"], [utf16, "Hello UTF-16", "utf-16le"], [new TextEncoder().encode("Plain UTF-8 ü\nsecond line"), "Plain UTF-8 ü", "utf-8"]]) {
+  /** @type {[Uint8Array, string, string][]} */
+  const cases = [[cp1252, "Café résumé", "windows-1252"], [utf16, "Hello UTF-16", "utf-16le"], [new TextEncoder().encode("Plain UTF-8 ü\nsecond line"), "Plain UTF-8 ü", "utf-8"]];
+  for (const [bytes, want, enc] of cases) {
     const { w, document } = await heldDoc(bytes, "undetermined", "text/plain");
     document.profile.profiled_from_text = true;
     const out = await read(document, { evidence: ev(w), env: {} });
-    assert.equal(out.text_units[0].text, want);
-    assert.equal(out.reading.encoding, enc);
-    assert.equal(typeof out.reading.encoding_assumed, "boolean");
-    assert.ok(!out.text_units.some((u) => u.text.includes("�")));
+    assert.equal(unitsIn(out)[0]?.text, want);
+    const r = readingOf(out);
+    assert.ok("encoding" in r && "encoding_assumed" in r);
+    assert.equal(r.encoding, enc);
+    assert.equal(typeof r.encoding_assumed, "boolean");
+    assert.ok(!unitsIn(out).some((u) => u.text.includes("�")));
   }
 });
 
@@ -321,8 +360,8 @@ test("R49: a text whose replacement passes 0.5 % of its characters is partial wi
   const { w, document } = await heldDoc(bad, "undetermined", "text/plain; charset=utf-8", { headers: [["content-type", "text/plain; charset=utf-8"]] });
   document.profile.profiled_from_text = true;
   const out = await read(document, { evidence: ev(w), env: {} });
-  assert.ok(out.reading.encoding_replaced > 0);
-  assert.ok(out.counters.skipped >= 1, "a replacement over the tolerance makes the reading partial");
+  assert.ok((readingOf(out).encoding_replaced ?? 0) > 0);
+  assert.ok((out.counters?.skipped ?? 0) >= 1, "a replacement over the tolerance makes the reading partial");
   assert.equal(completenessOf(out.counters, out), "partial");
 });
 
@@ -332,15 +371,16 @@ test("R54 (G125a): a page the OCR member refuses from its header (IMAGE_TOO_LARG
   const bytes = scanPdf(2);
   const m = member((body) => {
     const p = [...new Set(body.pages)].sort((a, b) => a - b)[0];
+    assert.ok(p !== undefined);
     if (p === 1) return { ok: false, reason: "IMAGE_TOO_LARGE", page: 1, deferred: [], notes: [], refusal: { render: { reason: "IMAGE_TOO_LARGE" } } };
     return { ...ocrAnswer([p]), deferred: [...new Set(body.pages)].filter((x) => x !== p) };
   });
   const w = fresh({ env: { OCR_WORKER: m } });
   const d = await hold(w.evidence, bytes);
   const out = await read(docOf(d, bytes.length, "pdf", "application/pdf"), { evidence: ev(w), env: w.env });
-  assert.deepEqual(out.reading.ocr_refused, [{ page: 1, reason: "IMAGE_TOO_LARGE" }]);
-  assert.equal(out.reading.ocr_left, undefined, "not owed");
-  assert.equal(out.counters.skipped, 1);
+  assert.deepEqual(readingOf(out).ocr_refused, [{ page: 1, reason: "IMAGE_TOO_LARGE" }]);
+  assert.equal(readingOf(out).ocr_left, undefined, "not owed");
+  assert.equal(out.counters?.skipped, 1);
 });
 
 test("R54 (G129c): a page the caller states killed its reader three times is not asked again and is stated PAGE_KILLED_READER; the rest is read", async () => {
@@ -350,9 +390,9 @@ test("R54 (G129c): a page the caller states killed its reader three times is not
   const d = await hold(w.evidence, bytes);
   const out = await read(docOf(d, bytes.length, "pdf", "application/pdf"), { evidence: ev(w), env: w.env, killedPages: [2] });
   assert.ok(m.calls.every((c) => !c.body.pages.includes(2)), "page 2 never asked");
-  assert.ok(out.reading.ocr_refused.some((r) => r.page === 2 && r.reason === "PAGE_KILLED_READER"));
-  assert.deepEqual(out.text_units.map((u) => u.extent.page), [0, 1, 3]);
-  assert.equal(out.counters.skipped, 1);
+  assert.ok(readingOf(out).ocr_refused?.some((r) => r.page === 2 && r.reason === "PAGE_KILLED_READER"));
+  assert.deepEqual(unitsIn(out).map((u) => u.extent.page), [0, 1, 3]);
+  assert.equal(out.counters?.skipped, 1);
 });
 
 test("R54 (G125a): a page whose OCR call answered 5xx is named killed on the reading, so the ledger can count the attempt against that page", async () => {
@@ -360,29 +400,32 @@ test("R54 (G125a): a page whose OCR call answered 5xx is named killed on the rea
   const w = fresh({ env: { OCR_WORKER: member((body) => {
     const clean = [...new Set(body.pages)].sort((a, b) => a - b);
     if (clean[0] === 1) return { status: 500, body: { ok: false } };
+    assert.ok(clean[0] !== undefined);
     return { ...ocrAnswer([clean[0]]), deferred: clean.slice(1) };
   }) } });
   const d = await hold(w.evidence, bytes);
   const out = await read(docOf(d, bytes.length, "pdf", "application/pdf"), { evidence: ev(w), env: w.env });
-  assert.deepEqual(out.reading.ocr_killed, [1]);
-  assert.deepEqual(out.reading.ocr_left, { cursor: 1, pages: 1 });
+  assert.deepEqual(readingOf(out).ocr_killed, [1]);
+  assert.deepEqual(readingOf(out).ocr_left, { cursor: 1, pages: 1 });
 });
 
 test("R56 (G137d): legibility is stored beside a page's text; a page under four fifths is kept and marked partly legible; a page the member refused under one fifth stores no text and is stated; the same for a picture and a PDF page", async () => {
   const bytes = scanPdf(3);
+  /** @type {{[page: number]: {words: number, confident_words: number, share: number}}} */
   const leg = { 0: { words: 10, confident_words: 10, share: 1 }, 1: { words: 10, confident_words: 5, share: 0.5 }, 2: { words: 10, confident_words: 1, share: 0.1 } };
   const m = member((body) => {
     const clean = [...new Set(body.pages)].sort((a, b) => a - b), p = clean[0];
+    assert.ok(p !== undefined);
     if (p === 2) return { ok: false, reason: "PAGE_NOT_LEGIBLE", page: 2, legibility: leg[2], deferred: clean.slice(1), notes: [] };
     return { ...ocrAnswer([p]), legibility: leg[p], deferred: clean.slice(1) };
   });
   const w = fresh({ env: { OCR_WORKER: m } });
   const d = await hold(w.evidence, bytes);
   const out = await read(docOf(d, bytes.length, "pdf", "application/pdf"), { evidence: ev(w), env: w.env });
-  assert.deepEqual(out.reading.legibility, [{ page: 0, ...leg[0], partly: false }, { page: 1, ...leg[1], partly: true }, { page: 2, ...leg[2], partly: true, stored: false }]);
-  assert.deepEqual(out.text_units.map((u) => u.extent.page), [0, 1], "no text stored for the illegible page");
-  assert.ok(out.reading.ocr_refused.some((r) => r.page === 2 && r.reason === "PAGE_NOT_LEGIBLE"));
-  assert.equal(out.counters.skipped, 1);
+  assert.deepEqual(readingOf(out).legibility, [{ page: 0, ...leg[0], partly: false }, { page: 1, ...leg[1], partly: true }, { page: 2, ...leg[2], partly: true, stored: false }]);
+  assert.deepEqual(unitsIn(out).map((u) => u.extent.page), [0, 1], "no text stored for the illegible page");
+  assert.ok(readingOf(out).ocr_refused?.some((r) => r.page === 2 && r.reason === "PAGE_NOT_LEGIBLE"));
+  assert.equal(out.counters?.skipped, 1);
 });
 
 /* ---- R58: a reading waits for no scan ---- */
@@ -399,19 +442,23 @@ test("R3 R40 (K4861, R-PATH): every piece of a PDF read in ranges that escalates
   const { generate } = await import("../../../test/pdfgen.mjs");
   const f = generate({ kind: "pdf", seed: "K4861", size: { pages: 5, lines: 3 } });   /* winansi with no ToUnicode: tier 1 reads nothing, so it escalates */
   const bytes = await f.bytes();
+  /** @type {{from: number | undefined, count: number | undefined}[]} */
   const asked = [];
   /* the member is the real pdf-worker (a fresh build of its source, `pdf-worker/test/subject.mjs`), answering from the bucket `read` reads; the front only records the range asked */
   const { pathToFileURL } = await import("node:url");
+  /** @type {{fetch: (request: Request, env: unknown) => Promise<Response>}} */
   const realWorker = (await import(pathToFileURL(PDF_WORKER_BUNDLE).href)).default;
   const evidence = bucket();
+  /** @type {Binding} */
   const pdfWorker = { async fetch(url, init) {
-    const body = JSON.parse(init.body);
+    const body = /** @type {{from?: number, count?: number}} */ (JSON.parse(init.body));   /* the ask `read` itself wrote (R16) */
     asked.push({ from: body.from, count: body.count });
-    return realWorker.fetch(new Request(url, init), { CAPTURES: { get: async (key) => { const o = await evidence.get(key); return o ? { size: o.size, arrayBuffer: o.arrayBuffer } : null; } } });
+    return realWorker.fetch(new Request(url, init), { CAPTURES: { get: async (/** @type {string} */ key) => { const o = await evidence.get(key); return o ? { size: o.size, arrayBuffer: o.arrayBuffer } : null; } } });
   } };
   const w = fresh({ evidence, env: { PDF_WORKER: pdfWorker } });
   const d = await hold(w.evidence, bytes);
   const document = docOf(d, bytes.length, "pdf", "application/pdf");
+  /** @type {string | null | undefined} */
   let cursor = null;
   for (let i = 0; i < 5; i++) {
     const out = await read(document, { evidence: ev(w), env: w.env, cursor, rangePages: 2 });
@@ -431,8 +478,11 @@ test("R41 R40 (G131b, SHEET C14 scaled): a CSV with a stray `12\" pipe` at row 1
   const text = rows.join("\n") + "\n";
   const { w, document } = await heldDoc(text, "csv", "text/csv", {});
   document.profile.profiled_from_text = true;
+  /** @type {string[]} */
   const seen = [];
+  /** @type {string | null | undefined} */
   let cursor = null;
+  /** @type {number[]} */
   const served = [];
   for (let i = 0; i < 400; i++) {
     const before = w.evidence.served;
@@ -452,6 +502,7 @@ test("R41 R40 (G131b, SHEET C14 scaled): a CSV with a stray `12\" pipe` at row 1
 /* ---- G128e (DOCS O3 at the interface): an optional part past the stored bound is omitted with a statement; the units stay ---- */
 
 test("R47 R28 (G128e, DOCS O3 shape): a .docx whose table cells weigh over INLINE_CELLS_MAX_BYTES keeps every text unit (the ENDMARKER found) and omits the cells with a statement of their size and the bound; control: a small table keeps its cells", async () => {
+  /** @param {number} rows @returns {TestEntry} */
   const mk = (rows) => ({ format: "x9docx", text: async () => {
     const cells = Array.from({ length: rows * 4 }, (_, i) => ({ row: Math.floor(i / 4), col: i % 4, text: `cell ${i} with a little text` }));
     const paragraphs = [{ para: 0, text: "INTRO" }, ...Array.from({ length: rows }, (_, r) => ({ para: r + 1, text: `row ${r} a b c d` })), { para: rows + 1, text: "ENDMARKER" }];
@@ -461,17 +512,20 @@ test("R47 R28 (G128e, DOCS O3 shape): a .docx whose table cells weigh over INLIN
   await withEntry(mk(3200), async () => {
     const { w, document } = await heldDoc("x", "x9docx");
     const out = await read(document, { evidence: ev(w), env: {}, unitsBudget: Infinity });
-    assert.ok(out.text_units.some((u) => u.text === "ENDMARKER"));
-    assert.ok(out.reading.cells === null, "the cells are omitted");
-    assert.equal(out.reading.cells_omitted.bound, rp.INLINE_CELLS_MAX_BYTES);
-    assert.ok(out.reading.cells_omitted.size > rp.INLINE_CELLS_MAX_BYTES);
+    assert.ok(unitsIn(out).some((u) => u.text === "ENDMARKER"));
+    const r = readingOf(out);
+    assert.ok(r.cells === null, "the cells are omitted");
+    assert.ok(r.cells_omitted);
+    assert.equal(r.cells_omitted.bound, rp.INLINE_CELLS_MAX_BYTES);
+    assert.ok(r.cells_omitted.size > rp.INLINE_CELLS_MAX_BYTES);
     assert.ok(JSON.stringify(out.reading).length < 1024 * 1024, "the reading stays under the stored bound");
   });
   await withEntry(mk(5), async () => {
     const { w, document } = await heldDoc("y", "x9docx");
     const out = await read(document, { evidence: ev(w), env: {}, unitsBudget: Infinity });
-    assert.equal(out.reading.cells["table 1"].length, 20);
-    assert.equal(out.reading.cells_omitted, undefined);
+    const r = readingOf(out);
+    assert.equal(r.cells?.["table 1"]?.length, 20);
+    assert.equal(r.cells_omitted, undefined);
   });
 });
 

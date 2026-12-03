@@ -8,18 +8,36 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { read, WHOLE_READ_MAX, MULTIPART_READ_MAX } from "../../../src/reading-pipeline/index.mjs";
 import { bucket, evidenceStore, hold, doc, sha } from "./fixture.mjs";
+/** @import { Reading, ReadAnswer, ReadOptions, TextCounts } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { Bucket, CaptureDoc } from "./fixture.mjs" */
+
+/** @typedef {{b: Bucket, document: CaptureDoc}} Held a capture held in a bucket, and its document */
+/** @typedef {(bytes: Uint8Array, ct: string) => Promise<Held>} Shape how a capture arrives: an upload or a fetch */
+/**
+ * What a reading states beside Reading's typedef: its decode (R49) and a refusal's figures (R54).
+ * @typedef {{encoding?: string, encoding_assumed?: boolean, encoding_disagree?: number[], size?: number, bound?: number}} Stated
+ */
+/**
+ * An encoding of the matrix: its name and declared type, its line, the bytes a text of it takes, the encoding the reading states
+ * and whether it is assumed (and, past a whole read, the bytes a line takes).
+ * @typedef {{name: string, ct: string, line: (i: number) => string, bytes: (s: string) => Uint8Array, want: string, assumed: boolean, perLine?: number}} Encoding
+ */
 
 const MiB = 1048576, KB = 1000;
 const enc = new TextEncoder();
+/** @param {number} i */
 const lineOf = (i) => `ligne ${String(i).padStart(6, "0")} café déjà vu naïve œuvre`;
+/** @param {number} n @param {(i: number) => string} [f] */
 const rowsOf = (n, f = lineOf) => Array.from({ length: n }, (_, i) => f(i));
 
 /* a charset's bytes for a string, built from the platform's own decoder for the charset (every byte decoded once, then the table reversed) */
+/** @param {string} label @returns {(s: string) => Uint8Array} */
 function encoderFor(label) {
   const td = new TextDecoder(label), back = new Map();
   for (let b = 0; b < 256; b++) { const ch = td.decode(new Uint8Array([b])); if (ch !== "�" && !back.has(ch)) back.set(ch, b); }
-  return (s) => { const out = new Uint8Array([...s].length); let i = 0; for (const ch of s) { if (!back.has(ch)) throw new Error(`${label} cannot hold ${ch}`); out[i++] = back.get(ch); } return out; };
+  return (s) => { const out = new Uint8Array([...s].length); let i = 0; for (const ch of s) { const code = back.get(ch); if (code === undefined) throw new Error(`${label} cannot hold ${ch}`); out[i++] = code; } return out; };
 }
+/** @param {string} s @param {{le?: boolean, bom?: boolean}} [opts] */
 const utf16 = (s, { le = true, bom = true } = {}) => {
   const b = Buffer.from(s, "utf16le");
   if (!le) b.swap16();
@@ -28,20 +46,36 @@ const utf16 = (s, { le = true, bom = true } = {}) => {
 };
 
 /* an upload: one object under the capture's digest. A fetch: the parts the fetch streamed, each held under its own digest */
+/** @param {Uint8Array} bytes @param {string} ct @returns {Promise<Held>} */
 async function upload(bytes, ct) {
   const b = bucket(), d = await hold(b, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct, format: "undetermined", fromText: true });
   return { b, document };
 }
+/** @param {Uint8Array} bytes @param {string} ct @param {number} [size] @returns {Promise<Held>} */
 async function fetched(bytes, ct, size = Math.min(8 * MiB, Math.ceil(bytes.length / 2))) {
-  const b = bucket(), parts = [];
+  const b = bucket();
+  /** @type {{sha256: string, bytes: number}[]} */
+  const parts = [];
   for (let at = 0; at < bytes.length; at += size) { const p = bytes.subarray(at, at + size); parts.push({ sha256: await hold(b, p), bytes: p.length }); }
   const document = doc({ digest: sha(bytes), bytes: bytes.length, ct, format: "undetermined", fromText: false, parts });
   document.profile.source_content_type = ct;
   return { b, document };
 }
+/** @param {Held} held @param {ReadOptions} [extra] */
 const readAll = ({ b, document }, extra = {}) => read(document, { evidence: evidenceStore(b), env: {}, unitsBudget: Infinity, ...extra });
+/** @param {ReadAnswer} out */
 const texts = (out) => (out.text_units || []).map((u) => u.text);
+/* the reading an answer holds, with its counts (R17) and what it states of its decode and a refusal */
+/** @param {ReadAnswer | undefined} a @returns {Reading & TextCounts & Stated} */
+const readingOf = (a) => {
+  const r = a?.reading;
+  assert.ok(r && "content_type" in r, "the answer holds a reading");
+  return /** @type {Reading & TextCounts & Stated} */ (r);   /* a reading carries its counts (R17), its decode (R49) and a refusal's figures (R54), which Reading's typedef does not name */
+};
+
+/** @type {Shape[]} */
+const SHAPES = [upload, fetched];
 
 /* ---- the windows whose detection differs from the file's ---- */
 
@@ -51,49 +85,50 @@ test("R49 (encoding_disagree): a text read as UTF-8 with a window that is not UT
   const stray = Buffer.from("caf\xe9 d\xe9j\xe0 vu\n", "latin1");
   const mixed = new Uint8Array([...a.subarray(0, 70000), ...stray, ...a.subarray(70000)]);
   const m = await readAll(await upload(mixed, "text/plain"));
-  assert.equal(m.reading.encoding, "utf-8");
-  assert.equal(m.reading.encoding_assumed, true);
-  assert.deepEqual(m.reading.encoding_disagree, [65536], "the window that is not UTF-8, by its byte offset");
-  assert.equal(m.reading.encoding_replaced, 3, "the stray bytes are counted");
+  assert.equal(readingOf(m).encoding, "utf-8");
+  assert.equal(readingOf(m).encoding_assumed, true);
+  assert.deepEqual(readingOf(m).encoding_disagree, [65536], "the window that is not UTF-8, by its byte offset");
+  assert.equal(readingOf(m).encoding_replaced, 3, "the stray bytes are counted");
   assert.equal(texts(m).filter((t) => t.includes("café déjà vu")).length >= 2399, true, "every other line is true");
   /* a legacy text with a window that is UTF-8 */
   const latin = enc.encode("x") && new Uint8Array(Buffer.from(rowsOf(4000).join("\n"), "latin1"));
   const u8win = enc.encode("café déjà vu œuvre ".repeat(4000));
   const swapped = new Uint8Array([...latin.subarray(0, 65536), ...u8win.subarray(0, 65536), ...latin.subarray(65536)]);
   const s = await readAll(await upload(swapped, "text/plain"));
-  assert.equal(s.reading.encoding, "windows-1252");
-  assert.deepEqual(s.reading.encoding_disagree, [65536]);
+  assert.equal(readingOf(s).encoding, "windows-1252");
+  assert.deepEqual(readingOf(s).encoding_disagree, [65536]);
   /* control: a clean text, and one held in parts, state no window */
   const clean = enc.encode(rowsOf(5000).join("\n"));
-  for (const shape of [upload, fetched]) {
+  for (const shape of SHAPES) {
     const c = await readAll(await shape(clean, "text/plain"));
-    assert.equal(c.reading.encoding, "utf-8");
-    assert.equal("encoding_disagree" in c.reading, false);
+    assert.equal(readingOf(c).encoding, "utf-8");
+    assert.equal("encoding_disagree" in readingOf(c), false);
   }
   /* a text held in parts states the same window as the upload does */
   const p = await readAll(await fetched(mixed, "text/plain"));
-  assert.deepEqual(p.reading.encoding_disagree, [65536]);
+  assert.deepEqual(readingOf(p).encoding_disagree, [65536]);
 });
 
 /* ---- an encoding it cannot decode ---- */
 
 test("R49 R54 (ENCODING_UNSUPPORTED {name}): an encoding the rule cannot decode is stated by its name, final, with no text and no replacement characters: declared by the header, by the page's own meta, by the XML prolog, and in the parts a fetch streams", async () => {
   const body = enc.encode("hello world\nsecond line here\n");
+  /** @param {Shape} shape @param {Uint8Array} bytes @param {string} ct @param {string | null} format @param {string} name */
   const named = async (shape, bytes, ct, format, name) => {
     const w = await shape(bytes, ct);
     if (format) w.document.profile.format = { format, confidence: "certain", signals: [] };
     const out = await readAll(w);
-    assert.equal(out.reading.failure, "final", `${shape.name} ${name}`);
-    assert.equal(out.reading.reason, "ENCODING_UNSUPPORTED", `${shape.name} ${name}`);
-    assert.equal(out.reading.name, name, `${shape.name}: the refusal names the encoding`);
-    assert.ok(out.reading.basis.includes(name), `${shape.name}: the sentence names it: ${out.reading.basis}`);
-    assert.equal(out.reading.found, false);
+    assert.equal(readingOf(out).failure, "final", `${shape.name} ${name}`);
+    assert.equal(readingOf(out).reason, "ENCODING_UNSUPPORTED", `${shape.name} ${name}`);
+    assert.equal(readingOf(out).name, name, `${shape.name}: the refusal names the encoding`);
+    assert.ok(readingOf(out).basis.includes(name), `${shape.name}: the sentence names it: ${readingOf(out).basis}`);
+    assert.equal(readingOf(out).found, false);
     assert.equal(out.text_units, undefined, "no text is made of it");
-    assert.equal("encoding" in out.reading, false, "no encoding is claimed");
+    assert.equal("encoding" in readingOf(out), false, "no encoding is claimed");
     assert.equal(out.final, true);
     return out;
   };
-  for (const shape of [upload, fetched]) {
+  for (const shape of SHAPES) {
     await named(shape, body, "text/plain; charset=shift_jis", null, "shift_jis");
     await named(shape, body, "text/plain; charset=big5", null, "big5");
   }
@@ -103,10 +138,10 @@ test("R49 R54 (ENCODING_UNSUPPORTED {name}): an encoding the rule cannot decode 
   await named(upload, enc.encode('<?xml version="1.0" encoding="EBCDIC-US"?><note>hello</note>'), "application/xml", "xml", "EBCDIC-US");
   /* controls: the header's supported charset wins over the page's own unsupported one; UTF-8 is read as before */
   const win = await readAll(await upload(enc.encode('<meta charset="gb2312"><p>hello</p>'), "text/html; charset=utf-8"));
-  assert.equal(win.reading.reason, undefined);
+  assert.equal(readingOf(win).reason, undefined);
   const ok = await readAll(await upload(body, "text/plain; charset=utf-8"));
   assert.deepEqual(texts(ok), ["hello world", "second line here"]);
-  assert.equal(ok.reading.encoding, "utf-8");
+  assert.equal(readingOf(ok).encoding, "utf-8");
 });
 
 /* ---- UTF-16 without a BOM ---- */
@@ -116,22 +151,22 @@ test("R49 (UTF-16 without a BOM): little- and big-endian UTF-16 with no byte-ord
   const truth = lines.join("\n");
   for (const le of [true, false]) {
     const want = le ? "utf-16le" : "utf-16be";
-    for (const shape of [upload, fetched]) {
+    for (const shape of SHAPES) {
       const out = await readAll(await shape(utf16(truth, { le, bom: false }), "text/plain"));
       assert.deepEqual(texts(out), lines, `${want} ${shape.name}`);
-      assert.equal(out.reading.encoding, want);
-      assert.equal(out.reading.encoding_assumed, true, "no mark and no declaration decided it");
-      assert.equal(out.counters.skipped, 0);
+      assert.equal(readingOf(out).encoding, want);
+      assert.equal(readingOf(out).encoding_assumed, true, "no mark and no declaration decided it");
+      assert.equal(out.counters?.skipped, 0);
       const marked = await readAll(await shape(utf16(truth, { le, bom: true }), "text/plain"));
       assert.deepEqual(texts(marked), lines);
-      assert.equal(marked.reading.encoding, want);
-      assert.equal(marked.reading.encoding_assumed, false, "the mark decided it");
+      assert.equal(readingOf(marked).encoding, want);
+      assert.equal(readingOf(marked).encoding_assumed, false, "the mark decided it");
     }
   }
   /* JSON in UTF-16 without a mark is read the same way */
   const json = await readAll(await upload(utf16('{"a":"café"}\n{"b":2}', { bom: false }), "application/json"));
   assert.deepEqual(texts(json), ['{"a":"café"}', '{"b":2}']);
-  assert.equal(json.reading.encoding, "utf-16le");
+  assert.equal(readingOf(json).encoding, "utf-16le");
 });
 
 /* ---- ISO-8859-x ---- */
@@ -149,11 +184,11 @@ test("R49 (ISO-8859-x): a text declared ISO-8859-1, -2, -7, -9 and -15 is decode
     const want = new TextDecoder(label).encoding;
     const lines = [line, `second line of ${label}`];
     const bytes = encoderFor(label)(lines.join("\n"));
-    for (const shape of [upload, fetched]) {
+    for (const shape of SHAPES) {
       const out = await readAll(await shape(bytes, `text/plain; charset=${label}`));
       assert.deepEqual(texts(out), lines, `${label} ${shape.name}`);
-      assert.equal(out.reading.encoding, want);
-      assert.equal(out.reading.encoding_assumed, false, "the header declared it");
+      assert.equal(readingOf(out).encoding, want);
+      assert.equal(readingOf(out).encoding_assumed, false, "the header declared it");
       assert.ok(!texts(out).some((t) => t.includes("�")));
     }
     /* declared by the page itself */
@@ -162,45 +197,48 @@ test("R49 (ISO-8859-x): a text declared ISO-8859-1, -2, -7, -9 and -15 is decode
     w.document.profile.format = { format: "html", confidence: "certain", signals: [] };
     const html = await readAll(w);
     assert.deepEqual(texts(html), [line], `${label} meta`);
-    assert.equal(html.reading.encoding, want);
+    assert.equal(readingOf(html).encoding, want);
   }
   const latin1 = await readAll(await upload(encoderFor("windows-1252")("café déjà vu\nsecond"), "text/plain; charset=latin1"));
-  assert.equal(latin1.reading.encoding, "windows-1252");
+  assert.equal(readingOf(latin1).encoding, "windows-1252");
   assert.deepEqual(texts(latin1), ["café déjà vu", "second"]);
   /* control: bytes that are not UTF-8 and declare nothing are read as windows-1252 and said to be assumed */
   const undeclared = await readAll(await upload(encoderFor("windows-1252")("café déjà vu\nsecond"), "text/plain"));
-  assert.equal(undeclared.reading.encoding, "windows-1252");
-  assert.equal(undeclared.reading.encoding_assumed, true);
+  assert.equal(readingOf(undeclared).encoding, "windows-1252");
+  assert.equal(readingOf(undeclared).encoding_assumed, true);
 });
 
 /* ---- a decode's failures are no glyphs (text-chain R73) ---- */
 
 test("R49 (text-chain R73): U+FFFD and NUL in a text are counted as no glyph in the reading's glyphs, whatever the encoding; a replacement over 0.5 % of the characters leaves the reading partial with the count, as an upload and as a fetch", async () => {
   /* a NUL in the text of a capture held in parts makes it no text (R2 R32's control), so NUL is told on the upload and U+FFFD on both */
-  for (const [shape, body, glyphs] of [[upload, "ab\u0000\u0000 cd\u{fffd}\u{fffd}\nsecond line", 4 + 10], [fetched, "ab cd\u{fffd}\u{fffd}\nsecond line", 4 + 10]]) {
+  /** @type {[Shape, string, number][]} */
+  const cases = [[upload, "ab\u0000\u0000 cd\u{fffd}\u{fffd}\nsecond line", 4 + 10], [fetched, "ab cd\u{fffd}\u{fffd}\nsecond line", 4 + 10]];
+  for (const [shape, body, glyphs] of cases) {
     const out = await readAll(await shape(enc.encode(body), "text/plain; charset=utf-8"));
-    assert.equal(out.reading.text_glyphs, glyphs, `${shape.name}: ab, cd and 'secondline' are glyphs; NUL and U+FFFD are not`);
-    assert.equal(out.reading.encoding_replaced, 2, "the replacement characters the text holds are counted");
-    assert.ok(out.counters.skipped >= 1, "over 0.5 % of its characters, so the reading is partial");
+    assert.equal(readingOf(out).text_glyphs, glyphs, `${shape.name}: ab, cd and 'secondline' are glyphs; NUL and U+FFFD are not`);
+    assert.equal(readingOf(out).encoding_replaced, 2, "the replacement characters the text holds are counted");
+    assert.ok((out.counters?.skipped ?? 0) >= 1, "over 0.5 % of its characters, so the reading is partial");
     assert.equal(out.final, true);
     /* bytes that are not UTF-8, declared UTF-8, are replaced and counted, never read as whole */
     const bad = new Uint8Array([...enc.encode("abc ".repeat(20)), ...new Uint8Array(40).fill(0xff), 0x0a, ...enc.encode("tail line")]);
     const r = await readAll(await shape(bad, "text/plain; charset=utf-8"));
-    assert.ok(r.reading.encoding_replaced > 0, `${shape.name}: counted`);
-    assert.ok(r.counters.skipped >= 1, `${shape.name}: partial`);
-    assert.equal(r.reading.failure, undefined, "a text, not a refusal");
+    assert.ok((readingOf(r).encoding_replaced ?? 0) > 0, `${shape.name}: counted`);
+    assert.ok((r.counters?.skipped ?? 0) >= 1, `${shape.name}: partial`);
+    assert.equal(readingOf(r).failure, undefined, "a text, not a refusal");
     /* control: a text with one stray byte in a long text is under the tolerance, so nothing is skipped */
     const longText = enc.encode(rowsOf(2000).join("\n"));
     const one = new Uint8Array([...longText.subarray(0, 5000), 0xff, ...longText.subarray(5000)]);
     const c = await readAll(await shape(one, "text/plain; charset=utf-8"));
-    assert.equal(c.reading.encoding_replaced, 1);
-    assert.equal(c.counters.skipped, 0, `${shape.name}: one replacement is under 0.5 %`);
+    assert.equal(readingOf(c).encoding_replaced, 1);
+    assert.equal(c.counters?.skipped, 0, `${shape.name}: one replacement is under 0.5 %`);
   }
 });
 
 /* ---- the encoding matrix at 100 KB, 3 MiB and 9 MiB, as an upload and as a fetch ---- */
 
 /* each encoding, with the characters it can hold and the bytes a text of it takes */
+/** @type {Encoding[]} */
 const ENCODINGS = [
   { name: "utf-8", ct: "text/plain; charset=utf-8", line: lineOf, bytes: (s) => enc.encode(s), want: "utf-8", assumed: false },
   { name: "utf-8 with a BOM", ct: "text/plain", line: lineOf, bytes: (s) => new Uint8Array([0xef, 0xbb, 0xbf, ...enc.encode(s)]), want: "utf-8", assumed: false },
@@ -215,23 +253,26 @@ const ENCODINGS = [
   { name: "ISO-8859-15", ct: "text/plain; charset=iso-8859-15", line: (i) => `${lineOf(i)} €5 Šuma`, bytes: (s) => encoderFor("iso-8859-15")(s), want: "iso-8859-15", assumed: false },
 ];
 /* the first and last lines of a text of about `target` bytes once encoded */
+/** @param {Encoding} e @param {number} target */
 function textOf(e, target) {
   const per = e.bytes(`${e.line(0)}\n`).length;
   const n = Math.max(3, Math.floor(target / per));
   return rowsOf(n, e.line);
 }
-for (const [label, target] of [["100 KB", 100 * KB], ["3 MiB", 3 * MiB], ["9 MiB", 9 * MiB]]) {
+/** @type {[string, number][]} */
+const SIZES = [["100 KB", 100 * KB], ["3 MiB", 3 * MiB], ["9 MiB", 9 * MiB]];
+for (const [label, target] of SIZES) {
   for (const e of ENCODINGS) {
-    for (const shape of [upload, fetched]) {
+    for (const shape of SHAPES) {
       test(`R49 (${label} ${shape === upload ? "upload" : "fetch"}, ${e.name}): the text equals the truth and the reading states the encoding`, async () => {
         const lines = textOf(e, target);
         const bytes = e.bytes(lines.join("\n"));
         assert.ok(bytes.length <= (shape === upload ? WHOLE_READ_MAX : MULTIPART_READ_MAX), `${bytes.length}`);
         const out = await readAll(await shape(bytes, e.ct));
-        assert.equal(out.reading.failure, undefined, out.reading.basis);
-        assert.equal(out.reading.encoding, e.want);
-        assert.equal(out.reading.encoding_assumed, e.assumed);
-        assert.equal(out.counters.skipped, 0, "nothing replaced, nothing skipped");
+        assert.equal(readingOf(out).failure, undefined, readingOf(out).basis);
+        assert.equal(readingOf(out).encoding, e.want);
+        assert.equal(readingOf(out).encoding_assumed, e.assumed);
+        assert.equal(out.counters?.skipped, 0, "nothing replaced, nothing skipped");
         assert.equal(out.text_units_over_bound, undefined);
         const got = texts(out);
         assert.equal(got.length, lines.length, "every line once");
@@ -259,7 +300,7 @@ for (const e of BIG) {
     assert.ok(bytes.length > WHOLE_READ_MAX && bytes.length < 52428800, `${bytes.length}`);
     const { b, document } = await upload(bytes, e.ct);
     const whole = await read(document, { evidence: evidenceStore(b), env: {} });
-    assert.equal(whole.reading.failure, "transient", "a read not in pieces says it is read in pieces");
+    assert.equal(readingOf(whole).failure, "transient", "a read not in pieces says it is read in pieces");
     b.served = 0;
     const pieces = [];
     let cursor = null;
@@ -284,9 +325,9 @@ test("R49 R50 R54 (ENCODING_UNSUPPORTED past a whole read): a text of about 26 M
   assert.ok(text.length > WHOLE_READ_MAX && text.length < 52428800, `${text.length}`);
   const { b, document } = await upload(text, "text/plain; charset=shift_jis");
   const out = await read(document, { evidence: evidenceStore(b), env: {} });
-  assert.equal(out.reading.failure, "final");
-  assert.equal(out.reading.reason, "TOO_LARGE");
-  assert.equal(out.reading.size, text.length);
-  assert.equal(out.reading.bound, WHOLE_READ_MAX);
+  assert.equal(readingOf(out).failure, "final");
+  assert.equal(readingOf(out).reason, "TOO_LARGE");
+  assert.equal(readingOf(out).size, text.length);
+  assert.equal(readingOf(out).bound, WHOLE_READ_MAX);
   assert.equal(out.text_units, undefined);
 });

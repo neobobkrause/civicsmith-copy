@@ -2,12 +2,16 @@
    (the lowest page taken, the rest in `deferred`), shared by the round-9 tests. */
 import { deflateSync } from "node:zlib";
 import { member } from "./fixture.mjs";
+/** @import { Member } from "./fixture.mjs" */
 
+/** @typedef {{num: number, body: string} | {num: number, head: string, stream: Buffer}} PdfObject a PDF object: its number and body, or its stream's head and bytes */
+
+/** @param {readonly PdfObject[]} objs @returns {Uint8Array} */
 function pdf(objs) {
   const chunks = [Buffer.from("%PDF-1.7\n", "latin1")];
   for (const o of objs) {
     chunks.push(Buffer.from(`${o.num} 0 obj\n`, "latin1"));
-    if (o.stream) chunks.push(Buffer.from(o.head + "\nstream\n", "latin1"), o.stream, Buffer.from("\nendstream\n", "latin1"));
+    if ("stream" in o) chunks.push(Buffer.from(o.head + "\nstream\n", "latin1"), o.stream, Buffer.from("\nendstream\n", "latin1"));
     else chunks.push(Buffer.from(o.body + "\n", "latin1"));
     chunks.push(Buffer.from("endobj\n", "latin1"));
   }
@@ -15,7 +19,9 @@ function pdf(objs) {
   return new Uint8Array(Buffer.concat(chunks));
 }
 /* a scan of `n` image-only pages */
+/** @param {number} n @returns {Uint8Array} */
 export function scanPdf(n) {
+  /** @type {PdfObject[]} */
   const objs = [{ num: 1, body: "<< /Type /Catalog /Pages 2 0 R >>" },
     { num: 2, body: `<< /Type /Pages /Kids [${Array.from({ length: n }, (_, i) => `${3 + i * 3} 0 R`).join(" ")}] /Count ${n} >>` }];
   const img = deflateSync(Buffer.alloc(256, 0x80));
@@ -29,8 +35,10 @@ export function scanPdf(n) {
   return pdf(objs);
 }
 const ENV0 = { ok: true, engine: "tesseract-wasm", version: "0.11.0", cap: "C", measured_by: "CPDF-15", confidence_floor: null };
+/** @param {number | undefined} p the page (none when the ask named none) */
 const region = (p) => ({ text: "SCANNED PAGE " + p, confidence: { value: 0.97, basis: "engine" },
                          source: { kind: "pdf-page", ref: "p" + p, page: p, rect: [72, 700, 540, 712] } });
+/** @returns {Member} */
 export const chunked = () => member((body) => {
   const clean = [...new Set(body.pages)].sort((a, b) => a - b);
   return { ...ENV0, pages: [{ page: clean[0], regions: [region(clean[0])] }], deferred: clean.slice(1), notes: [] };

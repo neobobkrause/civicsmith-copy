@@ -15,6 +15,14 @@ import { mkdirSync, writeFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
+/**
+ * What the probe's worker answers of a call, and the wall time the probe adds: whether it read, a refusal, the units, the first and
+ * last unit's text, whether more follows, and whether the answer carries the reading and what it found.
+ * @typedef {{ok: boolean, refused: unknown, units: number, first?: string, lastText: string | null, more?: boolean, hasReading: boolean,
+ *            found: unknown, ms?: number}} ProbeAnswer
+ */
+
+/** @param {string} p @returns {string} */
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const [dir, ...sizes] = process.argv.slice(2);
 if (!dir || !sizes.length) { console.error("usage: text-pieces.probe.mjs <dir> <megabytes>..."); process.exit(2); }
@@ -49,9 +57,11 @@ export default { async fetch(req, env) {
 execFileSync(BIN + "esbuild", [join(dir, "worker.mjs"), "--bundle", "--format=esm", "--platform=neutral", "--main-fields=module,main",
   "--conditions=workerd,worker,import", "--external:node:*", `--outfile=${join(dir, "worker.bundle.mjs")}`, "--log-level=warning"]);
 
+/** @param {number} i @returns {string} */
 const lineOf = (i) => `line ${String(i).padStart(6, "0")} ` + "council-minutes ".repeat(5).padEnd(87, ".");
 
-async function call(file, size, at, oldSpaceMB) {
+/** @param {string} file @param {number} size @param {number} at @param {number} oldSpaceMB @returns {Promise<ProbeAnswer | null>} */
+const call = async (file, size, at, oldSpaceMB) => {
   const port = 19000 + Math.floor(Math.random() * 900);
   writeFileSync(join(dir, "config.capnp"), `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
@@ -67,14 +77,16 @@ const w :Workerd.Worker = (modules = [(name = "worker", esModule = embed "worker
     for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await new Promise((r) => setTimeout(r, 200)); } }
     if (!up) return null;
     const t0 = Date.now();
-    const r = await fetch(`http://127.0.0.1:${port}/?f=${file}&size=${size}&at=${at}`).then((x) => x.json()).catch(() => null);
+    // the probe's own worker's answer, or none when the call failed
+    const r = /** @type {ProbeAnswer | null} */ (await fetch(`http://127.0.0.1:${port}/?f=${file}&size=${size}&at=${at}`).then((x) => x.json()).catch(() => null));
     return r ? { ...r, ms: Date.now() - t0 } : null;
   } finally { p.kill("SIGKILL"); }
-}
+};
 
 for (const mb of sizes) {
   const bytes = Math.round(Number(mb) * 1048576);
   const n = Math.floor(bytes / 100) - 1;               /* lines before ENDMARKER; the last line is ENDMARKER, padded to 100 */
+  /** @type {string[]} */
   const lines = new Array(n + 1);
   for (let i = 0; i < n; i++) lines[i] = lineOf(i);
   lines[n] = "ENDMARKER".padEnd(bytes - n * 100 - (n ? 0 : 0), " ");
@@ -82,16 +94,20 @@ for (const mb of sizes) {
   writeFileSync(join(dir, "texts", file), lines.join("\n"));
   const size = statSync(join(dir, "texts", file)).size;
   const lastAt = Math.floor(n / MAX_UNITS) * MAX_UNITS;
-  for (const [what, at, right] of [
+  /** @type {[string, number, (r: ProbeAnswer) => boolean][]} */
+  const calls = [
     ["first piece (the reading, with its totals)", -1, (r) => r.hasReading && r.units === MAX_UNITS && r.first === lineOf(0) && r.more === true],
     ["a piece in the middle (continuation)", Math.floor(n / 2 / MAX_UNITS) * MAX_UNITS, (r) => !r.hasReading && r.units === MAX_UNITS && r.more === true],
-    ["the last piece (continuation)", lastAt, (r) => !r.hasReading && r.lastText === "ENDMARKER" && r.more === false]]) {
+    ["the last piece (continuation)", lastAt, (r) => !r.hasReading && r.lastText === "ENDMARKER" && r.more === false]];
+  for (const [what, at, right] of calls) {
+    /** @param {ProbeAnswer | null} r @returns {boolean} */
     const good = (r) => !!(r && r.ok && right(r));
     let lo = 16, hi = Number(process.env.PROBE_HI || 320);
     const top = await call(file, size, at, hi);
     if (!good(top)) { console.log(`${mb} MB ${what}: does not complete even with ${hi} MB of old space (${JSON.stringify(top)})`); continue; }
     while (hi - lo > 4) { const mid = (lo + hi) >> 1; if (good(await call(file, size, at, mid))) hi = mid; else lo = mid; }
     const t = await call(file, size, at, 320);
+    if (!t) throw new Error("the timed call did not complete");
     console.log(`${mb} MB (${size} B) ${what}: completes from ${hi} MB of old space; heap + bytes ~ ${(hi + size / 1048576).toFixed(0)} MB (object limit 128); ${t.ms} ms wall incl. workerd start`);
   }
 }

@@ -7,10 +7,13 @@
  *                           `readAnswer` of the job ledger is `extraction`'s own shape over it, which `extraction` publishes. */
 import { read } from "../../../src/reading-pipeline/index.mjs";
 import { sha, doc } from "./fixture.mjs";
+/** @import { ReadAnswer } from "../../../src/reading-pipeline/index.mjs" */
 
+/** @returns {Promise<ReadAnswer>} */
 export async function storeFailedTransient() {
   const text = "A line of words for the reading to find.\n".repeat(30);
   const fails = async () => { throw new Error("STORE_FAILED"); };
   const document = doc({ digest: sha(text), bytes: text.length, ct: "text/plain", format: "undetermined", fromText: true });
-  return read(document, { evidence: { head: fails, get: fails, put: fails }, env: {}, storeName: "bio" });
+  const evidence = { head: fails, get: fails, put: fails };
+  return read(document, { evidence, env: {}, storeName: "bio" });
 }

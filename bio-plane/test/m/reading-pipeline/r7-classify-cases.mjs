@@ -7,6 +7,7 @@ import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
 import { bucket, evidenceStore, hold, doc } from "./fixture.mjs";
 import { plainText, minutesText } from "./r7-texts.mjs";
+/** @import { ReadAnswer } from "../../../src/reading-pipeline/index.mjs" */
 
 export const WINNER_MARK = "R7-CLASSIFY-WINNER-MARK";
 registerDoctype({
@@ -21,6 +22,7 @@ export const CASES = {
   minutes: () => minutesText(),                               /* matched by a real type, its parse included */
 };
 
+/** @param {string} text @returns {Promise<ReadAnswer>} */
 export async function firstTick(text) {
   const b = bucket();
   const bytes = Buffer.from(text);

@@ -20,6 +20,12 @@ import { archiveHop } from "../../../src/cdx.mjs";
 import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Reading, ReadAnswer, Env, Fields } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { Chain } from "../../../src/textchain.mjs" */
+/** @import { World } from "./fixture.mjs" */
+/** @typedef {"odt" | "ods" | "odp"} Flavour an OpenDocument kind this suite builds */
+/** @typedef {{name: string, data: string, store?: boolean}} ZipFile a member `zip` writes: its name and text, and whether it is stored */
+/** @typedef {{num: number, body?: string, head?: string, stream?: Buffer}} PdfObj one object `pdf` writes: its number, and its body or its stream's head and bytes */
 
 /* K1737: docprofile registers no content type of its own, so this suite registers doctypes' readers, as the plane's
    store does. */
@@ -30,14 +36,19 @@ const ODS_CONTENT_TYPE = "application/vnd.oasis.opendocument.spreadsheet";
 const ODP_CONTENT_TYPE = "application/vnd.oasis.opendocument.presentation";
 
 /* ---- a zip assembler and ODF packages (converted from drive-convert.test.mjs) ---- */
+/** @param {Uint8Array} buf @returns {number} */
 function crc32(buf) {
   let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) { c ^= buf[i]; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; }
+  for (let i = 0; i < buf.length; i++) { c ^= Number(buf[i]); for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; }
   return (c ^ 0xffffffff) >>> 0;
 }
+/** @param {number} n @returns {Buffer} */
 const u16 = (n) => Buffer.from([n & 0xff, (n >> 8) & 0xff]);
+/** @param {number} n @returns {Buffer} */
 const u32 = (n) => Buffer.from([n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff]);
+/** @param {ZipFile[]} files @returns {Uint8Array} */
 function zip(files) {
+  /** @type {Buffer[]} */
   const locals = [], centrals = [];
   let offset = 0;
   for (const f of files) {
@@ -55,6 +66,7 @@ function zip(files) {
 }
 const NS = ["office", "text", "table", "drawing", "presentation"]
   .map((n) => `xmlns:${n === "drawing" ? "draw" : n}="urn:oasis:names:tc:opendocument:xmlns:${n}:1.0"`).join(" ");
+/** @type {{odt: string, ods: string, odp: string}} */
 const BODY = {
   odt: `<office:text><text:p>Oakland Police Commission, agenda of 14 September 2026.</text:p></office:text>`,
   ods: `<office:spreadsheet><table:table table:name="Budget"><table:table-row>`
@@ -63,7 +75,9 @@ const BODY = {
   odp: `<office:presentation><draw:page draw:name="page1"><draw:frame><draw:text-box>`
      + `<text:p>Capital plan</text:p></draw:text-box></draw:frame></draw:page></office:presentation>`,
 };
+/** @type {{odt: string, ods: string, odp: string}} */
 const MIME = { odt: ODT_CONTENT_TYPE, ods: ODS_CONTENT_TYPE, odp: ODP_CONTENT_TYPE };
+/** @param {Flavour} flavour @param {string} [body] @returns {Uint8Array} */
 const odf = (flavour, body = BODY[flavour]) => zip([
   { name: "mimetype", data: MIME[flavour], store: true },
   { name: "META-INF/manifest.xml", data: `<?xml version="1.0" encoding="UTF-8"?>`
@@ -74,6 +88,7 @@ const odf = (flavour, body = BODY[flavour]) => zip([
 ]);
 
 /* ---- a PDF assembler (the old suites'): an ASCII identity ToUnicode, so the decoded text is known ---- */
+/** @param {PdfObj[]} objs @param {string} [trailer] @returns {Uint8Array} */
 function pdf(objs, trailer = "") {
   const chunks = [Buffer.from("%PDF-1.7\n", "latin1")];
   for (const o of objs) {
@@ -94,10 +109,13 @@ endcodespacerange
 <20> <7e> <0020>
 endbfrange
 endcmap CMapName currentdict /CMap defineresource pop end end`, "latin1");
+/** @param {string[]} lines @returns {Buffer} */
 const content = (lines) => Buffer.from("BT /F1 10 Tf " + lines.map((l, j) => (j ? "0 -12 Td " : "") + `(${l}) Tj `).join("") + "ET", "latin1");
 /* producer-provenance's and reading-wire's one-page PDF, with an optional /Info */
+/** @param {string[]} lines @param {string | null} [infoBody] @returns {Uint8Array} */
 function onePage(lines, infoBody = null) {
   const cbuf = content(lines);
+  /** @type {PdfObj[]} */
   const objs = [
     { num: 1, body: "<< /Type /Catalog /Pages 2 0 R >>" },
     { num: 2, body: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" },
@@ -110,8 +128,11 @@ function onePage(lines, infoBody = null) {
   return pdf(objs, infoBody ? `trailer\n<< /Root 1 0 R /Info 7 0 R >>\n` : "");
 }
 /* drive-convert's two-page city PDF */
+/** @param {string[][]} list @returns {Uint8Array} */
 function pages(list) {
+  /** @param {number} i @returns {number} */
   const kid = (i) => 5 + 2 * i;
+  /** @type {PdfObj[]} */
   const objs = [
     { num: 1, body: "<< /Type /Catalog /Pages 2 0 R >>" },
     { num: 2, body: `<< /Type /Pages /Kids [${list.map((_, i) => `${kid(i)} 0 R`).join(" ")}] /Count ${list.length} >>` },
@@ -127,6 +148,7 @@ function pages(list) {
   return pdf(objs);
 }
 /* the measured Legistar agenda text shape (producer-provenance's and reading-wire's) */
+/** @param {string} subject @param {string} n1 @param {string} n2 @param {string} n3 @returns {string[]} */
 const agendaLines = (subject, n1, n2, n3) => ["Thursday, July 16, 2026", "City of Oakland", "Office of the City Clerk",
   "*Rules & Legislation Committee", " Agenda - SUPPLEMENTAL", "Roll Call /  Call To Order", "Subject: ", subject, "From: ",
   "Office Of The City Clerk", "Recommendation: Adopt A Resolution On Consent", "3.1", n1, "Subject: ",
@@ -136,21 +158,38 @@ const ENCRYPT = "<< /Filter /Standard /V 2 /R 3 /O (0000000000000000) /U (000000
 
 /* ---- reading a capture ---- */
 const RETRIEVED = "2026-09-18T00:00:00Z";
+/** @param {string} name @returns {string} */
 const LEGISTAR = (name) => `https://oakland.legistar.com/${name}`;
 /* R24: the view handed in names the profile whose file-number shape the agenda fixtures carry. */
 const instance = () => fresh({ profiles: ["oakland-alameda"] });
+/** The first read's reading of an answer.
+ * @param {ReadAnswer} out @returns {Reading} */
+function readingOf(out) {
+  const r = out.reading;
+  assert.ok(r && "content_type" in r, "a first read answers a reading");
+  return r;
+}
+/**
+ * @param {World} w @param {Uint8Array} bytes
+ * @param {{format: string, ct: string, locator: string, chain?: readonly Fields[] | null, env?: Env}} opts
+ * @returns {Promise<{d: string, out: ReadAnswer, r: Reading}>}
+ */
 async function readBytes(w, bytes, { format, ct, locator, chain = null, env = {} }) {
   const d = await hold(w.evidence, bytes);
   const out = await w.read(doc({ digest: d, bytes: bytes.length, ct, format, locator, retrieved: RETRIEVED, chain,
                                    headers: [["content-type", ct]] }), { env });
-  return { d, out, r: out.reading };
+  return { d, out, r: readingOf(out) };
 }
+/** @param {World} w @param {Uint8Array} bytes @param {string} locator @param {Env} [env] */
 const readPdf = (w, bytes, locator, env = {}) => readBytes(w, bytes, { format: "pdf", ct: "application/pdf", locator, env });
+/** @param {Chain | null | undefined} c @returns {unknown} */
 const steps = (c) => (Array.isArray(c) ? c.map((s) => s.step) : c);
+/** @param {unknown} c @returns {string} */
 const digest = (c) => sha(JSON.stringify(c ?? null));
 
 /* The layer step as the old suites' op-level answers carried it (drive-convert's pins were measured there, D-535). */
 const LAYER_MEASURED_BY = "unmeasured: a text layer is itself an unverified transcription (CPDF-9, the MEASUREMENTS ledger 2026-08-03)";
+/** @param {string} container */
 const layerStep = (container) => ({ step: "layer", tier: 1, container, cap: null, measured_by: LAYER_MEASURED_BY, calibration: null });
 /* The PRISTINE pins, converted from drive-convert.test.mjs, measured on the tree before the conversion existed (and re-measured by
    D-535): every non-Drive chain, and the Drive chain behind its conversion, is byte-identical to them. */
@@ -162,32 +201,41 @@ const PRISTINE = {
 };
 
 /* ---- the Drive captures: capture's hop builders over the three kinds ---- */
+/** @type {{odt: string, ods: string, odp: string}} */
 const DRIVE = {
   odt: "https://docs.google.com/document/d/1AaBbCcDdEeFfGgHhIiJjKkLlMmNnOoPpQqRrSsTt/edit",
   ods: "https://docs.google.com/spreadsheets/d/1BbCcDdEeFfGgHhIiJjKkLlMmNnOoPpQqRrSsTtUu/edit#gid=0",
   odp: "https://docs.google.com/presentation/d/1CcDdEeFfGgHhIiJjKkLlMmNnOoPpQqRrSsTtUuVv/edit",
 };
+/** @type {Flavour[]} */
+const FLAVOURS = ["odt", "ods", "odp"];
 const directHop = { who: "instance t", asserts: "served", via: "direct", bound: false };
+/** @param {Flavour} fmt @returns {Fields[]} */
 function driveChain(fmt) {
   const drive = readDriveAddress(DRIVE[fmt]);
+  assert.ok(drive && drive.harvestable, "a Drive export address");
   assert.equal(drive.format, fmt, "the recogniser names the export format");
   return [directHop, driveHop(drive, { retrieved: RETRIEVED })];
 }
+/** @param {World} w @param {Flavour} fmt */
 async function readDrive(w, fmt) {
   const drive = readDriveAddress(DRIVE[fmt]);
+  assert.ok(drive && drive.harvestable, "a Drive export address");
   return readBytes(w, odf(fmt), { format: fmt, ct: MIME[fmt], locator: drive.exportAddress, chain: driveChain(fmt) });
 }
 
 test("R10 R11 (drive-convert): a Drive export (odt, ods, odp) read through its real entry carries exactly [convert(google-export, <format>), layer]: the conversion at the head, cap undetermined and stated with CAP-11 named, no calibration; the layer behind it the pre-conversion chain; the reading determined and nothing refused", async () => {
   const w = instance();
-  for (const fmt of ["odt", "ods", "odp"]) {
+  for (const fmt of FLAVOURS) {
     const { r } = await readDrive(w, fmt);
     const c = r.text_source;
     assert.deepEqual(steps(c), ["convert", "layer"], fmt);
     assert.deepEqual(c, [driveConvertStep({ format: fmt }), layerStep(fmt)], `${fmt}: the whole chain`);
-    const head = c[0];
+    const head = r.text_source?.[0];
+    assert.ok(head);
     assert.deepEqual([head.engine, head.format], ["google-export", fmt]);
     assert.ok(Object.prototype.hasOwnProperty.call(head, "cap") && head.cap === null, `${fmt}: cap present and null`);
+    assert.ok(typeof head.measured_by === "string");
     assert.match(head.measured_by, /unmeasured/);
     assert.match(head.measured_by, /CAP-11/);
     assert.equal(head.calibration, null);
@@ -196,11 +244,11 @@ test("R10 R11 (drive-convert): a Drive export (odt, ods, odp) read through its r
     assert.doesNotMatch(r.basis, /could not be stated honestly/);
     assert.deepEqual([r.read_from_text, r.text_tier, r.text_container], [true, 1, fmt], `${fmt}: R11 determined`);
     /* R14: the reading's provenance is over the chain the reading carries */
-    assert.equal(r.provenance.text_tier, 1);
+    assert.equal(r.provenance?.text_tier, 1);
   }
   /* the layer step behind the conversion is byte-identical to the pre-conversion Drive chain */
   const { r } = await readDrive(w, "odt");
-  assert.equal(digest(r.text_source.slice(1)), PRISTINE.driveOdtPre);
+  assert.equal(digest(r.text_source?.slice(1)), PRISTINE.driveOdtPre);
 });
 
 test("R10 (drive-convert, over-strictness): a city OpenDocument file (the same container, not a Drive export), an archive replay of one (two archive.org hops) and a city PDF gain no conversion; each chain is exactly the layer step, byte-identical to the pre-conversion pins", async () => {
@@ -227,6 +275,7 @@ test("R10 (drive-convert, over-strictness): a city OpenDocument file (the same c
 
 /* ---- producer-provenance's fixtures: the measured ABBYY string (CPDF-9), its other field, UTF-16BE, and no marker ---- */
 const ABBYY = "ABBYY FineReader Engine 11";
+/** @type {{[name: string]: Uint8Array}} */
 const P = {
   abbyyCreator: onePage(agendaLines("Certified Enacted Resolution", "26-9501", "26-9502", "26-9503"), `<< /Producer (PDFWriter) /Creator (${ABBYY}) >>`),
   tesseractProducer: onePage(agendaLines("Certified Enacted Resolution", "26-9511", "26-9512", "26-9513"), "<< /Producer (Tesseract 5.3.4) >>"),
@@ -241,15 +290,21 @@ const NAMED_BY_INFO = /NAMED by the document's own \/Info/;
 
 test("R10 R11 (producer-provenance): through the real pdf entry, a text layer whose /Info names OCR software reads exactly [layer, ocr(<product>)]: the product as the file spelled it, the field and marker row that said so, no version, cap null with measured_by naming /Info; the basis names the product as a derivation sequence; the reading still determined at tier 1", async () => {
   const w = instance();
-  for (const [key, engine, field, marker] of [["abbyyCreator", ABBYY, "creator", "abbyy"],
+  /** @type {[string, string, string, string][]} */
+  const marked = [["abbyyCreator", ABBYY, "creator", "abbyy"],
                                               ["tesseractProducer", "Tesseract 5.3.4", "producer", "tesseract"],
-                                              ["abbyyUtf16", "ABBYY FineReader", "producer", "abbyy"]]) {
-    const { r } = await readPdf(w, P[key], LEGISTAR(`${key}.pdf`));
+                                              ["abbyyUtf16", "ABBYY FineReader", "producer", "abbyy"]];
+  for (const [key, engine, field, marker] of marked) {
+    const bytes = P[key];
+    assert.ok(bytes, key);
+    const { r } = await readPdf(w, bytes, LEGISTAR(`${key}.pdf`));
     assert.deepEqual(steps(r.text_source), ["layer", "ocr"], key);
-    assert.deepEqual(r.text_source[0], layerStep("pdf"), `${key}: the layer step survived, the classification appended`);
-    const ocr = r.text_source[1];
+    assert.deepEqual(r.text_source?.[0], layerStep("pdf"), `${key}: the layer step survived, the classification appended`);
+    const ocr = r.text_source?.[1];
+    assert.ok(ocr, key);
     assert.deepEqual(Object.keys(ocr).sort(), ["cap", "engine", "field", "marker", "measured_by", "step", "version"], key);
     assert.deepEqual([ocr.engine, ocr.field, ocr.marker, ocr.version, ocr.cap], [engine, field, marker, null, null], key);
+    assert.ok(typeof ocr.measured_by === "string", key);
     assert.match(ocr.measured_by, NAMED_BY_INFO);
     assert.ok(r.basis.includes(engine), `${key}: the basis names the product`);
     assert.match(r.basis, /text layer -> optical character recognition/);
@@ -260,7 +315,9 @@ test("R10 R11 (producer-provenance): through the real pdf entry, a text layer wh
 test("R10 (producer-provenance): a layer with no OCR marker (no /Info, authoring software, an unanticipated spelling, malformed metadata) stays exactly [layer], and \"authored\" appears nowhere in its chain", async () => {
   const w = instance();
   for (const key of ["noInfo", "word", "unanticipated", "malformed"]) {
-    const { r } = await readPdf(w, P[key], LEGISTAR(`${key}.pdf`));
+    const bytes = P[key];
+    assert.ok(bytes, key);
+    const { r } = await readPdf(w, bytes, LEGISTAR(`${key}.pdf`));
     assert.deepEqual(r.text_source, [layerStep("pdf")], key);
     assert.doesNotMatch(JSON.stringify(r.text_source), /authored/i, key);
     assert.equal(r.found, true, `${key}: read, as the marked ones are`);
@@ -277,8 +334,10 @@ const ENC = pdf([
   { num: 3, body: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>" },
   { num: 4, body: ENCRYPT },
 ], "trailer\n<< /Root 1 0 R /Encrypt 4 0 R >>\n");
+/** @param {string[]} bodies @returns {Uint8Array} */
 function xrefPdf(bodies) {
   let p = "%PDF-1.7\n%\xe2\xe3\xcf\xd3\n";
+  /** @type {number[]} */
   const offsets = [];
   bodies.forEach((body, i) => { offsets[i] = p.length; p += `${i + 1} 0 obj\n${body}\nendobj\n`; });
   const xrefStart = p.length, n = bodies.length + 1;
@@ -297,6 +356,7 @@ const CID = xrefPdf([
 
 /* A one-page agenda with a second font that has no Unicode map (no /ToUnicode, no /Encoding): tier 1 decodes the
    agenda and marks the three codes it cannot, so the text is read over a partial decode (R11's statement). */
+/** @param {string[]} lines @returns {Uint8Array} */
 function partialPage(lines) {
   const cbuf = Buffer.from("BT /F1 10 Tf " + lines.map((l, j) => (j ? "0 -12 Td " : "") + `(${l}) Tj `).join("")
                            + "/F2 10 Tf 0 -12 Td (xyz) Tj ET", "latin1");
@@ -325,12 +385,12 @@ test("R2 R10 R11 (reading-wire): the real Legistar packet read through the real 
   assert.match(r.basis, /^read by the meeting_agenda reader v1 over pdf the document's own text layer \(tier 1\)/, "the reader, the chain and the tier");
   assert.match(r.basis, /read over a full decode \(51105 characters\)/);
   assert.doesNotMatch(r.basis, /PARTIAL/);
-  assert.deepEqual([r.text_chars, r.text_undetermined], [60842, 0], "R17: the counts agree with the statement");
+  assert.deepEqual(["text_chars" in r ? r.text_chars : undefined, "text_undetermined" in r ? r.text_undetermined : undefined], [60842, 0], "R17: the counts agree with the statement");
   assert.match(r.basis, /every reference carries where it was read \(41 of 41\)/, "where references were read");
   const partial = (await readPdf(w, PARTIAL, LEGISTAR("partial.pdf"))).r;
   assert.deepEqual([partial.read_from_text, partial.found, partial.text_tier], [true, true, 1]);
   assert.match(partial.basis, /read over a PARTIAL decode, stated: 1 undetermined region\(s\)\/code point\(s\): no_tounicode beside \d+ decoded characters/);
-  assert.equal(partial.text_undetermined, 1);
+  assert.equal("text_undetermined" in partial ? partial.text_undetermined : undefined, 1);
   const three = await readPdf(w, THREE, LEGISTAR("three.pdf"));
   assert.deepEqual([three.r.found, three.r.text_tier], [true, 1]);
   assert.doesNotMatch(three.r.basis, /PARTIAL/);

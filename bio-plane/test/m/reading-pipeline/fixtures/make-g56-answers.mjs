@@ -5,9 +5,14 @@
    Run from `bio-plane/`: node test/m/reading-pipeline/fixtures/make-g56-answers.mjs */
 import { writeFileSync } from "node:fs";
 import { LIGHT, HEAVY, worldOf, inPieces, summary } from "../g56-cases.mjs";
+/** @import { Synth, Summary } from "../g56-cases.mjs" */
 
+/** @typedef {Summary & {synth: Synth, file_bytes: number, bytes_per_page: number}} SynthRecord one synthetic PDF as the record keeps it: how it was made, its size, and its summary */
+/** @type {{recorded_on: string, range_pages_asked: number, cases: {[name: string]: SynthRecord}}} */
 const out = { recorded_on: process.argv[2] || "the tip before G56", range_pages_asked: 200, cases: {} };
-for (const [name, synth] of [["light", LIGHT], ["heavy", HEAVY]]) {
+/** @type {[string, Synth][]} */
+const SYNTHS = [["light", LIGHT], ["heavy", HEAVY]];
+for (const [name, synth] of SYNTHS) {
   const w = await worldOf(synth);
   const s = summary(await inPieces(w, { rangePages: 200 }));
   out.cases[name] = { synth, file_bytes: w.bytes.length, bytes_per_page: w.bytes.length / synth.pages, ...s };

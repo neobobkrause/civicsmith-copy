@@ -4,7 +4,9 @@
    Run from `bio-plane/`: node test/m/reading-pipeline/fixtures/make-g48-answers.mjs */
 import { writeFileSync } from "node:fs";
 import { CASES, readCase, WHOLE_BOUND } from "../g48-cases.mjs";
+/** @import { G48Record } from "../g48-cases.mjs" */
 
+/** @type {G48Record} */
 const out = { recorded_on: process.argv[2] || "the tip before G48", whole_bound: WHOLE_BOUND, cases: {} };
 for (const c of CASES) {
   const { asks } = await readCase(c);

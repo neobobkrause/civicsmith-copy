@@ -16,10 +16,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+/** @typedef {{code: number | null, signal: string | null, out: string, err: string}} ChildRun how a child process ended and what it wrote */
+/** @typedef {{ms: number, units: number, pages?: number | null, served: number}} WholeRun what pdf-pieces-child.mjs answers of a whole read */
+/**
+ * What pdf-pieces-child.mjs answers of a read in pieces: a refusal, or each piece's time, store reads, bytes served and pages, the
+ * total time, the units, the distinct pages, the page count and the peak.
+ * @typedef {{refused?: string, ms: number[], gets: number[], served: number[], perPiece: number[], totalMs: number, units: number,
+ *            distinctPages: number, pageCount?: number | null, peakMB: number}} PiecesRun
+ */
+
 const CHILD = fileURLToPath(new URL("./pdf-pieces-child.mjs", import.meta.url));
 const CACHE = process.env.BIO_FIXTURE_CACHE || join(tmpdir(), "bio-test-fixtures");
 const NAME = "BUDGET-2024-APP", SHA = "6e0b3dc5f2f3f5bbab8ae5032bbc29207a8dbb290ba25ebafe3feb20dfe13c1e", PAGES = 1354;
+/** @param {Buffer} b @returns {string} */
 const sha256 = (b) => createHash("sha256").update(b).digest("hex");
+/** @returns {Promise<string>} */
 async function fixture() {
   const path = join(CACHE, `${NAME}.pdf`);
   if (existsSync(path) && sha256(readFileSync(path)) === SHA) return path;
@@ -32,6 +43,7 @@ async function fixture() {
   renameSync(`${path}.part`, path);
   return path;
 }
+/** @param {string[]} args @param {string[]} [nodeArgs] @returns {Promise<ChildRun>} */
 function child(args, nodeArgs = []) {
   return new Promise((resolve) => {
     const p = spawn(process.execPath, [...nodeArgs, CHILD, ...args], { stdio: ["ignore", "pipe", "pipe"] });
@@ -48,10 +60,12 @@ test("R40 R36 (G26, K4847): BUDGET-2024-APP read in pieces by page ranges in 128
   const capMB = Math.floor(128 - fileBytes / 1048576);
   const whole = await child(["whole", path], ["--expose-gc"]);
   assert.equal(whole.code, 0, whole.err.slice(0, 300));
-  const w = JSON.parse(whole.out);
+  // pdf-pieces-child.mjs's own answer to "whole"
+  const w = /** @type {WholeRun} */ (JSON.parse(whole.out));
   const run = await child(["pieces", path], ["--expose-gc", `--max-old-space-size=${capMB}`, "--max-semi-space-size=2"]);
   assert.equal(run.code, 0, `the reading did not complete in a ${capMB} MB heap (${run.signal ?? "exit " + run.code}): ${run.err.split("\n").slice(0, 3).join(" | ")}`);
-  const r = JSON.parse(run.out);
+  // pdf-pieces-child.mjs's own answer to "pieces"
+  const r = /** @type {PiecesRun} */ (JSON.parse(run.out));
   assert.equal(r.refused, undefined, `a piece was refused: ${r.refused}`);
   console.log(`pieces ${NAME}: ${r.ms.length} pieces, slowest ${Math.round(Math.max(...r.ms))} ms, total ${Math.round(r.totalMs)} ms against one parse ${Math.round(w.ms)} ms (times reported only), store reads per piece [${r.gets}], bytes served ${r.served.reduce((a, b) => a + b, 0)} of ${fileBytes}, peak ${r.peakMB.toFixed(1)} MB`);
   assert.equal(r.pageCount, PAGES);
@@ -63,7 +77,7 @@ test("R40 R36 (G26, K4847): BUDGET-2024-APP read in pieces by page ranges in 128
   assert.ok(r.perPiece.length >= Math.ceil(PAGES / 100), `${r.perPiece.length} pieces`);
   /* the work is counted: the file is read from the store in the first piece only (G68: the open document is kept between pieces), and the bytes served are the
      file's, not a multiple of it. A piece that parsed the file again would read it again and serve it again. */
-  assert.ok(r.gets[0] >= 1 && r.gets[0] <= 2, `the first piece read the store ${r.gets[0]} times`);
+  assert.ok((r.gets[0] ?? 0) >= 1 && (r.gets[0] ?? 0) <= 2, `the first piece read the store ${r.gets[0]} times`);
   assert.deepEqual(r.gets.slice(1).filter((n) => n > 0), [], "no piece after the first read the store");
   assert.ok(r.served.reduce((a, b) => a + b, 0) <= fileBytes + 65536, `the pieces served ${r.served.reduce((a, b) => a + b, 0)} bytes of a ${fileBytes} byte file`);
   assert.ok(w.served <= fileBytes + 65536, "one whole read serves the file once");

@@ -15,9 +15,17 @@ import { join } from "node:path";
 import { csvText } from "./g48-cases.mjs";
 import { synthPdf } from "./bigpdf.mjs";
 
+/**
+ * What the probe's worker answers of a tick (or the fetch's failure): whether it answered, the cursor and its kind, the bytes the store
+ * handed out, a failure or refusal, the units and words, and how far through the total the read is.
+ * @typedef {{ok?: boolean, error?: string, more?: boolean | null, cursor?: string | null, k?: unknown, served: number, failure?: unknown,
+ *            refused?: unknown, units: number, words: number | null, sha?: number, through?: number | null, total?: number | null}} TickAnswer
+ */
+
+/** @param {string} p @returns {string} */
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const [dir, kind, amount, mb = "112"] = process.argv.slice(2);
-if (!dir || !["csv", "text", "pdf"].includes(kind) || !amount) { console.error("usage: tick-work.probe.mjs <dir> csv|text|pdf <bytes|pages> [oldSpaceMB]"); process.exit(2); }
+if (!dir || !kind || !["csv", "text", "pdf"].includes(kind) || !amount) { console.error("usage: tick-work.probe.mjs <dir> csv|text|pdf <bytes|pages> [oldSpaceMB]"); process.exit(2); }
 const BIN = here("../../../node_modules/.bin/");
 mkdirSync(join(dir, "objects"), { recursive: true });
 
@@ -81,10 +89,13 @@ try {
   for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await new Promise((r) => setTimeout(r, 200)); } }
   if (!up) throw new Error("workerd did not start");
   console.log(`${kind}: ${(bytes.length / 1048576).toFixed(2)} MiB object, old space ${mb} MB`);
-  let cursor = null, n = 0, totalMs = 0, totalServed = 0, units = 0, words = 0, worst = 0;
+  /** @type {string | null | undefined} */
+  let cursor = null;
+  let n = 0, totalMs = 0, totalServed = 0, units = 0, words = 0, worst = 0;
   for (; n < 2000; n++) {
     const t0 = Date.now();
-    const r = await fetch(`http://127.0.0.1:${port}/?${cursor ? "cursor=" + encodeURIComponent(cursor) : ""}`).then((x) => x.json()).catch((e) => ({ error: String(e) }));
+    // the probe's own worker's answer, or the fetch's failure
+    const r = /** @type {TickAnswer} */ (await fetch(`http://127.0.0.1:${port}/?${cursor ? "cursor=" + encodeURIComponent(cursor) : ""}`).then((x) => x.json()).catch((/** @type {unknown} */ e) => ({ error: String(e) })));
     const ms = Date.now() - t0;
     if (!r.ok) { console.log(`tick ${n}: FAILED (${r.error || JSON.stringify(r)})`); process.exitCode = 1; break; }
     if (r.refused || r.failure) { console.log(`tick ${n}: refused/failed ${JSON.stringify(r)}`); process.exitCode = 1; break; }
@@ -93,7 +104,8 @@ try {
     if (r.more !== true) break;
     cursor = r.cursor;
   }
-  const one = await fetch(`http://127.0.0.1:${port}/?all=1`).then((x) => x.json());
+  // the probe's own worker's answer to the one-piece read
+  const one = /** @type {TickAnswer} */ (await fetch(`http://127.0.0.1:${port}/?all=1`).then((x) => x.json()));
   console.log(`${n + 1} ticks: ${totalMs} ms in all, the slowest ${worst} ms, store ${(totalServed / 1048576).toFixed(1)} MiB in all (the object is ${(bytes.length / 1048576).toFixed(1)}), ${units} units, ${words} words; the one-piece read: ${one.units} units, ${one.words} words`);
   if (one.units !== units || one.words !== words) { console.log("MISMATCH with the one-piece read"); process.exitCode = 1; }
 } finally { p.kill("SIGKILL"); }

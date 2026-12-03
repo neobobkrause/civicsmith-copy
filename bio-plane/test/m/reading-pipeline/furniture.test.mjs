@@ -6,13 +6,29 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fresh, hold, doc } from "./fixture.mjs";
+/** @import { Reading, ReadAnswer, TextUnit, Fields } from "../../../src/reading-pipeline/index.mjs" */
 
+/** @param {string} body @param {string} [locator] @returns {Promise<ReadAnswer>} */
 const readAs = async (body, locator = "https://a.example/x") => {
   const w = fresh(), d = await hold(w.evidence, body);
   return w.read(doc({ digest: d, bytes: Buffer.byteLength(body), ct: "text/html", format: "html", fromText: true, locator }));
 };
+/** The first read's reading of an answer.
+ * @param {ReadAnswer} out @returns {Reading} */
+function readingOf(out) {
+  const r = out.reading;
+  assert.ok(r && "content_type" in r, "a first read answers a reading");
+  return r;
+}
+/** The text units of an answer.
+ * @param {ReadAnswer} out @returns {TextUnit[]} */
+function unitsOf(out) {
+  assert.ok(out.text_units, "the answer holds text units");
+  return out.text_units;
+}
+/** @param {string} markup @returns {Promise<string[]>} */
 const words = async (markup) => ((await readAs(markup)).text_units || []).map((u) => u.text);
-const saved = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
+/** @param {string} inner @returns {string} */
 const around = (inner) => `<!DOCTYPE html><html><head><title>Site</title></head><body><main><h1>Notice 2026-118</h1>
 <p>The council adopted the shelter repair standard on 3 March 2025.</p>${inner}<p>Repairs follow within 30 days.</p></main></body></html>`;
 const NOTICE = ["Notice 2026-118", "The council adopted the shelter repair standard on 3 March 2025.", "Repairs follow within 30 days."];
@@ -106,64 +122,72 @@ test("R32 (T51 fix round 3, C19; K4356) (control): a page with none of this furn
 test("R32 (T51 fix round 3, C19; K4356) (control): the reader still gets the whole decoded text, so the counts and the provenance are those of the whole page, furniture included", async () => {
   const page = around('<div class="usa-banner"><p>Official websites use .gov</p></div>');
   const out = await readAs(page);
-  assert.equal(out.reading.text_chars, page.length);
-  assert.ok(out.reading.words_total >= out.reading.words_read, "the counts speak of the units drawn");
-  assert.deepEqual(out.text_units.map((u) => u.text), NOTICE);
+  const r = readingOf(out);
+  assert.ok("text_chars" in r, "the reading states the characters it was handed");
+  assert.equal(r.text_chars, page.length);
+  assert.ok(Number(r.words_total) >= Number(r.words_read), "the counts speak of the units drawn");
+  assert.deepEqual(unitsOf(out).map((u) => u.text), NOTICE);
 });
 
-const FIXTURES = [
-  ["nps.gov", "nps-gov-yose-index.htm", ["Official websites use .gov", "Secure .gov websites use HTTPS", "Exiting nps.gov", "Cancel"],
-    ["What is there to do in Yosemite? A lot!", "Camping is extremely popular in Yosemite", "Wilderness permits are required for all overnight hikes"]],
-  ["justice.gov", "justice-gov-home.html", ["Official websites use .gov", "Secure .gov websites use HTTPS"],
-    ["Our Mission", "Our Values", "By the Numbers"]],
-  ["acgov.org", "acgov-org-home.html", ["Translate", "Cancel", "Close", "Skip to"],
-    ["Digital Counties Award Winner", "Vision 2036", "ACGOV Cares"]],
-];
-for (const [site, file, furniture, content] of FIXTURES)
-  test(`R32 (T51 fix round 3, C19; K4194, K4356): the saved ${site} page yields units without the walker's furniture (${furniture.join(", ")}) and still yields its content; the same page read twice gives the same units`, async () => {
-    const page = saved(file);
-    for (const f of furniture) assert.ok(page.includes(f), `the saved page holds ${f}`);
-    const out = await readAs(page), a = out.text_units.map((u) => u.text);
-    for (const f of furniture) assert.ok(!a.some((t) => t.includes(f)), `no unit holds ${f}`);
-    for (const c of content) assert.ok(a.some((t) => t.includes(c)), `a unit still holds ${c}`);
-    assert.deepEqual(a, (await readAs(page)).text_units.map((u) => u.text));
-    assert.deepEqual(out.text_units.map((u) => u.seq), a.map((_, i) => i), "seq and para count the passages kept, from 0");
-    assert.deepEqual(out.text_units.map((u) => u.extent.para), a.map((_, i) => i));
-  });
+/** A saved page, read twice: no unit holds its furniture, its content is kept, and the units are the same each time.
+ * @param {string} page the saved page's markup @param {string[]} furniture @param {string[]} content @returns {Promise<void>} */
+async function savedPage(page, furniture, content) {
+  for (const f of furniture) assert.ok(page.includes(f), `the saved page holds ${f}`);
+  const out = await readAs(page), a = unitsOf(out).map((u) => u.text);
+  for (const f of furniture) assert.ok(!a.some((t) => t.includes(f)), `no unit holds ${f}`);
+  for (const c of content) assert.ok(a.some((t) => t.includes(c)), `a unit still holds ${c}`);
+  assert.deepEqual(a, unitsOf(await readAs(page)).map((u) => u.text));
+  assert.deepEqual(unitsOf(out).map((u) => u.seq), a.map((_, i) => i), "seq and para count the passages kept, from 0");
+  assert.deepEqual(unitsOf(out).map((u) => u.extent.para), a.map((_, i) => i));
+}
+test("R32 (T51 fix round 3, C19; K4194, K4356): the saved nps.gov page yields units without the walker's furniture (Official websites use .gov, Secure .gov websites use HTTPS, Exiting nps.gov, Cancel) and still yields its content; the same page read twice gives the same units", () =>
+  savedPage(readFileSync(new URL("./fixtures/nps-gov-yose-index.htm", import.meta.url), "utf8"),
+    ["Official websites use .gov", "Secure .gov websites use HTTPS", "Exiting nps.gov", "Cancel"],
+    ["What is there to do in Yosemite? A lot!", "Camping is extremely popular in Yosemite", "Wilderness permits are required for all overnight hikes"]));
+test("R32 (T51 fix round 3, C19; K4194, K4356): the saved justice.gov page yields units without the walker's furniture (Official websites use .gov, Secure .gov websites use HTTPS) and still yields its content; the same page read twice gives the same units", () =>
+  savedPage(readFileSync(new URL("./fixtures/justice-gov-home.html", import.meta.url), "utf8"),
+    ["Official websites use .gov", "Secure .gov websites use HTTPS"],
+    ["Our Mission", "Our Values", "By the Numbers"]));
+test("R32 (T51 fix round 3, C19; K4194, K4356): the saved acgov.org page yields units without the walker's furniture (Translate, Cancel, Close, Skip to) and still yields its content; the same page read twice gives the same units", () =>
+  savedPage(readFileSync(new URL("./fixtures/acgov-org-home.html", import.meta.url), "utf8"),
+    ["Translate", "Cancel", "Close", "Skip to"],
+    ["Digital Counties Award Winner", "Vision 2036", "ACGOV Cares"]));
 
 test("R32 (T51 fix round 3, C19; K4194, K4303): a passage already cited keeps resolving to the same words: a page with none of the new furniture reads unit for unit as it did, and the furniture's removal leaves the page's other units in their order", async () => {
   const old = [["Notice 2026-118", 0], ["The council adopted the shelter repair standard on 3 March 2025.", 1], ["Repairs follow within 30 days.", 2]];
-  const plain = (await readAs(around(""))).text_units.map((u) => [u.text, u.extent.para]);
+  const plain = unitsOf(await readAs(around(""))).map((u) => [u.text, u.extent.para]);
   assert.deepEqual(plain, old);
-  const furnished = (await readAs(around('<div class="cookie-banner"><p>Cookies.</p></div><dialog><p>Dialog.</p></dialog>'))).text_units;
+  const furnished = unitsOf(await readAs(around('<div class="cookie-banner"><p>Cookies.</p></div><dialog><p>Dialog.</p></dialog>')));
   assert.deepEqual(furnished.map((u) => u.text), old.map(([t]) => t), "the units are those of the page read without the furniture");
   assert.deepEqual(furnished, (await readAs(around(""))).text_units);
 });
 
 test("R34 C25 (T51 fix round 3; the walker's page): a captured page whose address names a file (index.htm) reads its own <title>, else its first heading, never the file name; a page with neither carries none; the passages and extents are identical with and without the title", async () => {
   const at = "https://www.nps.gov/yose/index.htm";
-  const titled = await readAs(saved("nps-gov-yose-index.htm"), at);
-  assert.equal(titled.reading.title, "Yosemite National Park (U.S. National Park Service)");
+  const titled = await readAs(readFileSync(new URL("./fixtures/nps-gov-yose-index.htm", import.meta.url), "utf8"), at);
+  assert.equal(readingOf(titled).title, "Yosemite National Park (U.S. National Park Service)");
   const body = "<p>Housing words one.</p><p>Housing words two.</p>";
   const withTitle = await readAs(`<html><head><title>Notice 2026-118</title></head><body>${body}</body></html>`, "https://a.example/docs/index.htm");
   const withHeading = await readAs(`<html><body><h1>Notice 2026-118</h1>${body}</body></html>`, "https://a.example/docs/index.html");
   const neither = await readAs(`<html><body>${body}</body></html>`, "https://a.example/docs/index.htm");
-  assert.equal(withTitle.reading.title, "Notice 2026-118");
-  assert.equal(withHeading.reading.title, "Notice 2026-118");
-  assert.equal(neither.reading.title, null);
+  assert.equal(readingOf(withTitle).title, "Notice 2026-118");
+  assert.equal(readingOf(withHeading).title, "Notice 2026-118");
+  assert.equal(readingOf(neither).title, null);
   assert.ok(Object.prototype.hasOwnProperty.call(neither.reading, "title"), "the key is present and null");
-  const strip = (u) => u.text_units.filter((x) => x.text !== "Notice 2026-118").map((x) => x.text);
+  /** @param {ReadAnswer} u @returns {string[]} */
+  const strip = (u) => unitsOf(u).filter((x) => x.text !== "Notice 2026-118").map((x) => x.text);
   assert.deepEqual(strip(withTitle), strip(neither));
-  assert.deepEqual(neither.text_units.map((u) => u.text), strip(neither));
-  assert.deepEqual(withTitle.text_units.map((u) => u.extent), neither.text_units.map((u) => u.extent));
+  assert.deepEqual(unitsOf(neither).map((u) => u.text), strip(neither));
+  assert.deepEqual(unitsOf(withTitle).map((u) => u.extent), unitsOf(neither).map((u) => u.extent));
 });
 
 test("R34 (K4363): a PDF reads the Title its structure reader states beside its text (the /Info Title), cleaned as a title; one with none, a blank one or a non-string reads null", async () => {
   const { withEntry, i2 } = await import("./fixture.mjs");
   const w = fresh();
+  /** @param {Fields | null | undefined} metadata @returns {Promise<Reading>} */
   const run = (metadata) => withEntry({ format: "pdf", structure: async () => ({ ok: true, pages: 1, notes: [], text: i2([{ page: 0, text: "alpha words" }]),
       ...(metadata === undefined ? {} : { metadata }) }) },
-    async () => { const d = await hold(w.evidence, `%PDF-1.7 ${Math.random()}`); return (await w.read(doc({ digest: d, ct: "application/pdf", format: "pdf" }))).reading; });
+    async () => { const d = await hold(w.evidence, `%PDF-1.7 ${Math.random()}`); return readingOf(await w.read(doc({ digest: d, ct: "application/pdf", format: "pdf" }))); });
   assert.equal((await run({ title: "  Notice\n 2026-118 ", source: "/Info" })).title, "Notice 2026-118");
   assert.equal((await run({ source: "/Info" })).title, null);
   assert.equal((await run({ title: "   " })).title, null);
@@ -175,11 +199,13 @@ test("R34 (K4363): a PDF reads the Title its structure reader states beside its 
 });
 
 /* R32 (fix round 4, C19; K4429; RC-R11): furniture by name, over the walker's page (nps.gov's Grand Canyon, saved as served). */
-const grca = () => saved("nps-gov-grca-index.htm");
+/** @returns {string} */
+const grca = () => readFileSync(new URL("./fixtures/nps-gov-grca-index.htm", import.meta.url), "utf8");
+/** @param {string} inner @returns {string} */
 const withMain = (inner) => `<html><body><main><h1>Notice 2026-118</h1><p>The council adopted the shelter repair standard on 3 March 2025.</p>${inner}</main></body></html>`;
 
 test("R32 (fix round 4, C19; K4429): the saved nps.gov Grand Canyon page yields no unit for 'Explore Grand Canyon', 'Park footer', 'Contact Info', 'Mailing Address:' or 'Search', its body passages are unchanged, and two readings are identical", async () => {
-  const page = grca(), out = await readAs(page), a = out.text_units.map((u) => u.text);
+  const page = grca(), out = await readAs(page), a = unitsOf(out).map((u) => u.text);
   for (const f of ["Explore Grand Canyon", "Park footer", "Contact Info", "Mailing Address:", "Search"]) {
     assert.ok(page.includes(f), `the saved page holds ${f}`);
     assert.ok(!a.includes(f), `no unit is ${f}`);
@@ -187,8 +213,8 @@ test("R32 (fix round 4, C19; K4429): the saved nps.gov Grand Canyon page yields 
   assert.ok(!a.some((t) => t.includes("Explore subjects")), "the subject gallery goes");
   for (const c of ["What pass should you pick?", "Know before you go!", "A special use permit is required for certain filming"])
     assert.ok(a.some((t) => t.includes(c)), `a unit still holds ${c}`);
-  assert.deepEqual(a, (await readAs(page)).text_units.map((u) => u.text));
-  assert.deepEqual(out.text_units.map((u) => u.extent.para), a.map((_, i) => i));
+  assert.deepEqual(a, unitsOf(await readAs(page)).map((u) => u.text));
+  assert.deepEqual(unitsOf(out).map((u) => u.extent.para), a.map((_, i) => i));
 });
 
 test("R32 (fix round 4, C19; K4429): a block named furniture by a token of its class or id (split at - _ and camel humps) and holding no prose goes, beside a main, an article or a role=main region", async () => {

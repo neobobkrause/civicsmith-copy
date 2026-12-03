@@ -9,14 +9,27 @@ import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
 import { read } from "../../../src/reading-pipeline/index.mjs";
 import { fresh, hold, doc, evidenceStore, sha } from "./fixture.mjs";
+/** @import { Fields, ReadOptions, Reading, PieceFacts } from "../../../src/reading-pipeline/index.mjs" */
+
+/** @typedef {{FIRSTMARK: number, MIDMARK: number | null, LASTMARK: number | null, ROWS?: number}} Marks the row each mark is on, and the rows made */
+/** @typedef {{range: string | null | undefined, from: number | undefined, to: number | undefined}} Found a mark found: its unit's range and the unit's own rows */
+/**
+ * What the child prints: the shape and size, the marks, the ticks, units, most gets, words, rows and duplicates, the marks found,
+ * a piece's facts, the answer of a read not in pieces, the first answer's facts, whether a cursor stuck, the peak and the rows made.
+ * @typedef {{shape: string | undefined, size: number, marks: Marks, ticks: number, units: number, maxGets: number, words: number, rows: number,
+ *            dup: number, found: {[mark: string]: Found}, facts: Reading | PieceFacts | null, notInPieces: {failure: string | undefined, basis: string | undefined, units: number} | null,
+ *            first?: Fields, stuck?: boolean, peakMB?: number, expectedRows?: number | undefined}} Out
+ */
 
 registerDoctypes(registerDoctype);
 const [shape, mibArg] = process.argv.slice(2);
 const MIB = Number(mibArg);
 const gc = () => { global.gc(); global.gc(); };
+/** @type {Marks} */
 const MARKS = { FIRSTMARK: 2, MIDMARK: null, LASTMARK: null };
 
 /* the CSV, as 1 MiB byte chunks (never one string), with three marks; its rows counted as they are made */
+/** @returns {Generator<Uint8Array, void, undefined>} */
 function* csvChunks() {
   const enc = new TextEncoder();
   let rows = 1, bytes = 0, buf = ["id,name,amount,note\n"];
@@ -34,8 +47,11 @@ function* csvChunks() {
 }
 const w = fresh();
 const hash = createHash("sha256");
+/** @type {Fields[]} */
 const parts = [];
-let all = null, size = 0;
+/** @type {Uint8Array | null} */
+let all = null;
+let size = 0;
 if (shape === "whole") {
   const chunks = [...csvChunks()];
   size = chunks.reduce((n, c) => n + c.length, 0);
@@ -43,7 +59,9 @@ if (shape === "whole") {
   let at = 0; for (const c of chunks) { all.set(c, at); at += c.length; }
   chunks.length = 0;
 } else {
-  let pending = [], held = 0;
+  /** @type {Uint8Array[]} */
+  let pending = [];
+  let held = 0;
   const flush = async () => {
     if (!held) return;
     const part = new Uint8Array(held); let at = 0; for (const c of pending) { part.set(c, at); at += c.length; }
@@ -56,34 +74,51 @@ if (shape === "whole") {
 }
 const digest = all ? sha(all) : hash.digest("hex");
 if (all) { await hold(w.evidence, all); all = null; }
-const document = doc({ digest, bytes: size, ct: "text/csv", format: shape === "undetermined" ? "undetermined" : "csv", ...(parts.length ? { parts } : {}) });
+const document = doc({ digest, bytes: size, ct: "text/csv", format: shape === "undetermined" ? "undetermined" : "csv", parts: parts.length ? parts : null });   /* null: no parts */
 const store = evidenceStore(w.evidence);
+/* the view, as a caller hands it (none when the combination gives none) */
+/** @returns {ReadOptions} */
+const viewed = () => { const view = w.view(); return view === undefined ? {} : { view }; };
 gc();
 const reads = []; const base = w.evidence.calls.length;
 let peak = 0; const timer = setInterval(() => { peak = Math.max(peak, process.memoryUsage().heapUsed); }, 5);
 
+/** @type {Out} */
 const out = { shape, size, marks: MARKS, ticks: 0, units: 0, maxGets: 0, words: 0, rows: 0, dup: 0, found: {}, facts: null, notInPieces: null };
 /* a read that is not in pieces says it is read in pieces and reads none of it */
 {
-  const n = await read(document, { evidence: store, view: w.view(), env: {} });
+  const n = await read(document, { evidence: store, ...viewed(), env: {} });
+  if (!n.reading) throw new Error("a read answers a reading");
   out.notInPieces = { failure: n.reading.failure, basis: n.reading.basis, units: (n.text_units || []).length };
 }
-let cursor = null, rowsSeen = new Uint8Array(MARKS.ROWS + 2);
+if (MARKS.ROWS === undefined) throw new Error("the CSV was made, its rows counted");
+/** @type {string | null | undefined} */
+let cursor = null;
+const rowsSeen = new Uint8Array(MARKS.ROWS + 2);
 for (;;) {
   const g0 = w.evidence.calls.length;
-  const r = await read(document, { evidence: store, view: w.view(), env: {}, cursor, maxUnits: 4096, unitsBudget: 2 * 1024 * 1024 });
+  const r = await read(document, { evidence: store, ...viewed(), env: {}, cursor, maxUnits: 4096, unitsBudget: 2 * 1024 * 1024 });
   out.ticks++;
   out.maxGets = Math.max(out.maxGets, w.evidence.calls.slice(g0).filter((c) => c[0] === "get").length);
   if (out.ticks === 1) {
     const rd = r.reading;
-    out.first = { failure: rd.failure ?? null, words_total: rd.words_total, words_read: rd.words_read, cells: rd.cells, cells_held: rd.cells_held, dialect: rd.dialect && rd.dialect.delimiter,
-                  scope: rd.provenance && rd.provenance.text_scope, extent: rd.container_extent && rd.container_extent.sheets, more: r.more, total: r.total, first_unit_range: (r.text_units || [])[0] && r.text_units[0].extent.range,
-                  first_lines: (r.text_units || [])[0] && r.text_units[0].text.split("\n").slice(0, 2) };
+    if (!rd) throw new Error("the first tick answers a reading");
+    /* a reading's members, read as the reading states them (a later piece's facts state none of these; `cells` and `cells_held` are
+       what the entry emitted, R28) */
+    const dialect = "dialect" in rd ? rd.dialect : undefined, provenance = "provenance" in rd ? rd.provenance : undefined;
+    const extent = "container_extent" in rd ? rd.container_extent : undefined, u0 = (r.text_units || [])[0];
+    out.first = { failure: rd.failure ?? null, words_total: rd.words_total, words_read: "words_read" in rd ? rd.words_read : undefined,
+                  cells: "cells" in rd ? rd.cells : undefined, cells_held: "cells_held" in rd ? rd.cells_held : undefined,
+                  dialect: dialect && (typeof dialect === "object" && "delimiter" in dialect ? dialect.delimiter : undefined),
+                  scope: provenance && provenance.text_scope, extent: extent && extent.sheets, more: r.more, total: r.total, first_unit_range: u0 && u0.extent.range,
+                  first_lines: u0 && u0.text.split("\n").slice(0, 2) };
   }
-  if (r.reading && !r.reading.content_type) out.facts = r.reading;
+  if (r.reading && !("content_type" in r.reading ? r.reading.content_type : undefined)) out.facts = r.reading;
   for (const u of r.text_units || []) {
     out.units++;
-    const own = u.seq > 0 && u.lineRows[0] === 1 && u.lineRows.length > 1 ? u.lineRows.slice(1) : u.lineRows;
+    const lineRows = u.lineRows;
+    if (!lineRows) throw new Error("a CSV unit states the rows of its lines");
+    const own = u.seq > 0 && lineRows[0] === 1 && lineRows.length > 1 ? lineRows.slice(1) : lineRows;
     for (const row of own) { if (rowsSeen[row]) out.dup++; else { rowsSeen[row] = 1; out.rows++; } }
     for (const m of Object.keys(MARKS)) if (m !== "ROWS" && u.text.includes(m)) out.found[m] = { range: u.extent.range, from: own[0], to: own[own.length - 1] };
   }
