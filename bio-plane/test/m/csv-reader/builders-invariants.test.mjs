@@ -6,7 +6,7 @@ import { csvEntry, sheetCellRef, usedSheetRange, sheetRangeRef, columnLetters } 
 import * as F from "./fixtures.mjs";
 
 const ODD = [undefined, null, 0, -1, 1.5, NaN, "", "PK\x03\x04", {}, [], true, new ArrayBuffer(3), new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0, 0])];
-const letters = (n) => { let s = ""; for (let c = n; c > 0; c = Math.floor((c - 1) / 26)) s = String.fromCharCode(65 + ((c - 1) % 26)) + s; return s; };
+const letters = /** @param {number} n @returns {string} */ (n) => { let s = ""; for (let c = n; c > 0; c = Math.floor((c - 1) / 26)) s = String.fromCharCode(65 + ((c - 1) % 26)) + s; return s; };
 
 /* ------------------------------------------------------------------ R10, R11 */
 
@@ -22,11 +22,11 @@ test("R11 usedSheetRange(name, rows, cols): A1 to the used corner in bijective c
     assert.deepEqual(usedSheetRange("S", r, c), { kind: "sheet-range", ref: `S!A1:${letters(c)}${r}`, sheet: "S", range: `A1:${letters(c)}${r}` });
     assert.equal(columnLetters(c), letters(c));
   }
-  assert.equal(usedSheetRange("S", 1, 16384).range, "A1:XFD1");
-  assert.equal(usedSheetRange("S", 1, 26).range, "A1:Z1");
-  assert.equal(usedSheetRange("S", 1, 27).range, "A1:AA1");
-  assert.equal(usedSheetRange("S", 1, 702).range, "A1:ZZ1");
-  assert.equal(usedSheetRange("S", 1, 703).range, "A1:AAA1");
+  assert.equal(usedSheetRange("S", 1, 16384)?.range, "A1:XFD1");
+  assert.equal(usedSheetRange("S", 1, 26)?.range, "A1:Z1");
+  assert.equal(usedSheetRange("S", 1, 27)?.range, "A1:AA1");
+  assert.equal(usedSheetRange("S", 1, 702)?.range, "A1:ZZ1");
+  assert.equal(usedSheetRange("S", 1, 703)?.range, "A1:AAA1");
   assert.deepEqual(sheetRangeRef("S", "A1:B2"), { kind: "sheet-range", ref: "S!A1:B2", sheet: "S", range: "A1:B2" });
   for (const bad of [0, -1, 1.5, NaN, null, undefined, "3", Infinity]) {
     assert.equal(usedSheetRange("S", bad, 3), null, String(bad));
@@ -43,7 +43,7 @@ test("R12 pure: the same bytes always give the same answer, whatever the clock, 
   const first = await run();
   globalThis.fetch = () => { throw new Error("network reached"); };
   Date.now = () => 0;
-  globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [0])); } static now() { return 0; } };
+  globalThis.Date = class extends RealDate { constructor(/** @type {Array<number | string | Date>} */ ...a) { super(...(a.length ? a : [0])); } static now() { return 0; } };
   try {
     assert.deepEqual(await run(), first);
     Date.now = () => 9e12;
@@ -85,24 +85,25 @@ test("R13 never throws: randomly corrupted bodies, and every failure is a return
 
 test("R13 never invents: a dialect, character or cell it cannot establish is stated undetermined, never dropped or guessed", async () => {
   const d = csvEntry.dialect(new Uint8Array([0x61, 0x81, 0x0a]));
-  assert.equal(d.encoding, null);
-  assert.ok(d.undetermined.includes("encoding_undetermined"));
-  assert.equal(csvEntry.dialect(F.enc("a,b;c\n1,2;3\n")).delimiter, null);
-  const t = await csvEntry.text(Uint8Array.from([0x78, 0x2c, 0x63, 0x61, 0x66, 0x81, 0x0a, 0x79, 0x2c, 0x7a, 0x0a]));
+  assert.equal(d?.encoding, null);
+  assert.ok(d?.undetermined.includes("encoding_undetermined"));
+  assert.equal(csvEntry.dialect(F.enc("a,b;c\n1,2;3\n"))?.delimiter, null);
+  const t = F.textOf(await csvEntry.text(Uint8Array.from([0x78, 0x2c, 0x63, 0x61, 0x66, 0x81, 0x0a, 0x79, 0x2c, 0x7a, 0x0a])));
   assert.deepEqual(t.undetermined, [{ sheet: 0, cell: "B1", reason: "encoding_undetermined" }]);
   assert.ok(!t.document.includes("�") && !t.document.includes("é"));
   /* a legacy charset the bytes only suggest is ASSUMED and stated as such, never silent */
-  const l = await csvEntry.text(Uint8Array.from([0x78, 0x2c, 0x63, 0x61, 0x66, 0xe9, 0x0a, 0x79, 0x2c, 0x7a, 0x0a]));
+  const l = F.textOf(await csvEntry.text(Uint8Array.from([0x78, 0x2c, 0x63, 0x61, 0x66, 0xe9, 0x0a, 0x79, 0x2c, 0x7a, 0x0a])));
   assert.equal(l.dialect.encoding, "windows-1252");
   assert.equal(l.dialect.assumed, true);
   assert.deepEqual(l.undetermined, []);
-  const g = await csvEntry.text(new Uint8Array(51 * 1024 * 1024).fill(0x61));
+  const g = F.overOf(await csvEntry.text(new Uint8Array(51 * 1024 * 1024).fill(0x61)));
   assert.equal(g.undetermined.length, 1, "over the ceiling the refusal is a marker, not a silent truncation");
 });
 
 /* ------------------------------------------------------------------ R14 */
 
-function keysDeep(v, out = new Set()) {
+/** @param {unknown} v @param {Set<string>} [out] @returns {Set<string>} */
+function keysDeep(v, out = new Set(/** @type {string[]} */ ([]))) {
   if (v && typeof v === "object" && !(v instanceof Uint8Array)) {
     for (const [k, x] of Object.entries(v)) { out.add(k); keysDeep(x, out); }
   }
@@ -112,19 +113,20 @@ function keysDeep(v, out = new Set()) {
 test("R14 asserts nothing about meaning and writes nothing: no grade or judgment in any output, a URL in a cell is text, the input bytes are untouched", async () => {
   const b = F.enc("a,b\nhttp://example.org/x,2\n");
   const before = b.slice();
-  const outs = [await csvEntry.parts(b), await csvEntry.structure(b), await csvEntry.text(b)];
+  const parts = await csvEntry.parts(b), structure = await csvEntry.structure(b), text = await csvEntry.text(b);
+  const outs = [parts, structure, text];
   assert.deepEqual(b, before, "left its input unchanged");
   const keys = keysDeep(outs);
   for (const k of ["grade", "meaning", "entity", "entities", "finding", "claim", "record", "store"]) assert.ok(!keys.has(k), `output has no ${k}`);
-  assert.deepEqual(outs[1].links, [], "a URL in a cell is not a link");
-  assert.equal(outs[2].sheets[0].cells.find((c) => c.source.cell === "A2").value, "http://example.org/x");
+  assert.deepEqual(F.structureOf(structure).links, [], "a URL in a cell is not a link");
+  assert.equal(F.cellsOf(text).find((c) => c.source.cell === "A2")?.value, "http://example.org/x");
 });
 
 /* ------------------------------------------------------------------ R15 */
 
 test("R15 no place is named: a body naming one jurisdiction reads exactly as the same body naming another", async () => {
-  const swap = (v) => JSON.parse(JSON.stringify(v).replaceAll("Oakland", "Fairfax"));
-  const build = (n) => F.enc(`city,county\n${n},Alameda\n`);
+  const swap = /** @param {unknown} v @returns {unknown} */ (v) => JSON.parse(JSON.stringify(v).replaceAll("Oakland", "Fairfax"));
+  const build = /** @param {string} n */ (n) => F.enc(`city,county\n${n},Alameda\n`);
   const a = build("Oakland"), b = build("Fairfax");
   assert.deepEqual(swap(await csvEntry.structure(a)), await csvEntry.structure(b));
   assert.deepEqual(swap(await csvEntry.text(a)), await csvEntry.text(b));
