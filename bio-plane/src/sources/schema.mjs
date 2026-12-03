@@ -92,8 +92,14 @@ CREATE INDEX IF NOT EXISTS source_keyed_marks_capture ON source_keyed_marks(capt
  *  (R13) and never expunged. What names or describes a person (a source's digest, its disclosures and stored values,
  *  who may read them, the reads, the consents' evidence, the keyed marks) is never exported (K1489); the knock
  *  receipts, which hold no value (R15), go to administrators only. A table that only appends is a version chain. */
+/**
+ * R19: one table's classes, as record-core's `declareTable` takes them (its R21).
+ * @typedef {{name: string, purge: string, expunge: string, export: string, sight: string, derive: string, version_chain: boolean}} SourcesTableClasses
+ */
+/** @param {string} exportClass @param {string} sight @param {boolean} versionChain */
 const CLASSES = (exportClass, sight, versionChain) =>
   ({ purge: "exempt", expunge: "none", export: exportClass, sight, derive: "stored", version_chain: versionChain });
+/** @type {ReadonlyArray<Readonly<SourcesTableClasses>>} */
 export const SOURCES_TABLE_CLASSES = Object.freeze([
   { name: "sources", ...CLASSES("never", "group", false) },
   { name: "source_knocks", ...CLASSES("admin-only", "group", false) },
@@ -105,6 +111,8 @@ export const SOURCES_TABLE_CLASSES = Object.freeze([
 ].map((e) => Object.freeze(e)));
 export const SOURCES_TABLES = Object.freeze(SOURCES_TABLE_CLASSES.map((e) => e.name));
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+/** Creates every table and index here that is not yet held. @param {SqlHandle} sql @returns {void} */
 export function migrateSources(sql) {
   const bare = SOURCES_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);

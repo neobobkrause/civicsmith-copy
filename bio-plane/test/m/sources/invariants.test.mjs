@@ -2,7 +2,7 @@
    and its rows its own (R14); the ops it answers; every table declared with its classes (R19). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { seeded, V, SECRET } from "./fixture.mjs";
+import { seeded, V, SECRET, answer, refusal, recorded } from "./fixture.mjs";
 import { SOURCES_CHECKS, SOURCES_TABLES, SOURCES_TABLE_CLASSES, SOURCES_OP_NAMES, CONSENT_STATEMENT, WITHDRAWAL_STATEMENT, NOT_RECORDED,
          claimSentence, sourcesOps } from "../../../src/sources/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
@@ -33,6 +33,7 @@ test("R13 every table here is exempt from purge: a whole-store and a one-bundle 
   for (const t of SOURCES_TABLES) assert.deepEqual(after[t], before[t], `${t} is unchanged by purge`);
   for (const t of SOURCES_TABLES) {
     const r = w.record.declarePurge("someone-else", [t]);
+    if (r.ok !== false) assert.fail(`${t}: another module's declaration was not refused`);
     assert.equal(r.reason, "TABLE_DECLARED", `${t} is declared`);
     assert.equal(r.declaredBy, "sources");
   }
@@ -105,24 +106,24 @@ test("R14 the ops: sourcedisclose, sourcelink, sourceconsent, sourceconsentwithd
   assert.deepEqual(Object.keys(ops({}, {})).sort(), [...SOURCES_OP_NAMES].sort(), "the ops the module declares, and no others");
   const d = ops({ by: "carol" }, { source: sourceId, revealed: { kind: "name", value: "Pat" }, how: "self", knownTo: "group",
                                    evidence: "e", sight: ["carol"], by: "bob" }).sourcedisclose();
-  assert.equal(d.by, "carol", "the stamp wins over the body's by");
-  assert.equal(ops({ by: "mallory" }, { source: sourceId, revealed: { kind: "name", value: "P" }, how: "self", knownTo: "group", evidence: "e", sight: ["bob"], by: "bob" })
-    .sourcedisclose().reason, "NO_SUCH_SOURCE", "a body's by never stands in for a missing stamp");
-  assert.equal(ops({ capture: row.sha256, viewer: V("carol") }, null).sourceof().history[0].value, "Pat");
-  assert.equal(ops({ source_id: sourceId, viewer: V("carol") }, null).sourcerung().rung, "known_to_group");
+  assert.equal(answer(d).by, "carol", "the stamp wins over the body's by");
+  assert.equal(refusal(ops({ by: "mallory" }, { source: sourceId, revealed: { kind: "name", value: "P" }, how: "self", knownTo: "group", evidence: "e", sight: ["bob"], by: "bob" })
+    .sourcedisclose()).reason, "NO_SUCH_SOURCE", "a body's by never stands in for a missing stamp");
+  assert.equal(answer(ops({ capture: row.sha256, viewer: V("carol") }, null).sourceof()).history[0]?.value, "Pat");
+  assert.equal(answer(ops({ source_id: sourceId, viewer: V("carol") }, null).sourcerung()).rung, "known_to_group");
   assert.equal(ops({ source_id: sourceId, viewer: V("alice") }, null).sourcereadlog().ok, true);
   w.tick();
   assert.equal(ops({ by: "bob" }, { source: sourceId, entry: d.entry, audience: "group", evidence: "e" }).sourceconsent().ok, true);
-  assert.equal(ops({ source_id: sourceId, audience: "group" }, null).sourcepublishable().entries.length, 1);
+  assert.equal(answer(ops({ source_id: sourceId, audience: "group" }, null).sourcepublishable()).entries.length, 1);
   w.tick();
-  assert.equal(ops({ by: "bob" }, { source: sourceId, entry: d.entry, audience: "group" }).sourceconsentwithdraw().act, "withdraw");
+  assert.equal(recorded(ops({ by: "bob" }, { source: sourceId, entry: d.entry, audience: "group" }).sourceconsentwithdraw()).act, "withdraw");
   const other = (await w.pulled()).sourceId;
   assert.equal((await ops({ by: "bob" }, { source: sourceId, to: other, evidence: "e" }).sourcelink()).ok, true);
   w.tick();
   const n = w.spy.attempts.length;
   assert.equal((await ops({ source: "192.0.2.44", now: String(w.clock.now) }, { knockerSecret: SECRET, entry: d.entry, audience: "group",
                                                                               sourceAddress: "forged" }).knockerconsent()).ok, true);
-  assert.equal(w.spy.attempts[n].sourceAddress, "192.0.2.44", "the connecting address is the control plane's, never the body's");
+  assert.equal(w.spy.attempts[n]?.sourceAddress, "192.0.2.44", "the connecting address is the control plane's, never the body's");
 });
 
 test("R19 every table is declared explicitly through record-core's declareTable with its classes, exempt from purge (R13); the disclosures, stored values, read log and keyed marks are never exported", async () => {

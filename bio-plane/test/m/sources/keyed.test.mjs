@@ -4,7 +4,8 @@
    classes (R19). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { seeded, V, MACHINE, SECRET, sha } from "./fixture.mjs";
+import { seeded, V, MACHINE, SECRET, sha, answer, refusal } from "./fixture.mjs";
+/** @import { GradeAnswer } from "./fixture.mjs" */
 import { SOURCES_CHECKS, SOURCES_TABLES, SOURCES_OP_NAMES, SERVICE_MAX, TERMS_MAX, sourcesOps } from "../../../src/sources/index.mjs";
 import { BASIS_GRADES } from "../../../src/record-grammar/index.mjs";
 
@@ -23,7 +24,7 @@ test("R16 markKeyedResult records that a capture is a member-keyed result, by th
                    [{ capture_sha: c.sha, service: "PeopleFinder Pro", terms: "Personal use only; no resale.", by: "bob", at: m.at }]);
   /* the stamp's spellings name the same member; the capture's actor may be stamped `member:<id>` */
   const c2 = w.captured({ actor: "member:carol" });
-  assert.equal(w.s.markKeyedResult({ captureSha: c2.sha.toUpperCase(), service: "CourtSearch", by: V("carol") }).by, "carol",
+  assert.equal(answer(w.s.markKeyedResult({ captureSha: c2.sha.toUpperCase(), service: "CourtSearch", by: V("carol") })).by, "carol",
                "a digest in either case names the capture; terms may be left unstated");
   assert.equal(w.rows(`SELECT terms FROM source_keyed_marks WHERE capture_sha = ?`, c2.sha)[0].terms, null);
   /* the founder marks their own capture */
@@ -32,16 +33,18 @@ test("R16 markKeyedResult records that a capture is a member-keyed result, by th
   /* the same mark again writes nothing; a different one is appended and is the one read; the earlier row is unchanged */
   const before = w.rows(`SELECT * FROM source_keyed_marks ORDER BY seq`);
   w.tick();
-  const again = w.s.markKeyedResult({ captureSha: c.sha, service: "PeopleFinder Pro", terms: "Personal use only; no resale.", by: "bob" });
+  const again = answer(w.s.markKeyedResult({ captureSha: c.sha, service: "PeopleFinder Pro", terms: "Personal use only; no resale.", by: "bob" }));
   assert.equal(again.existed, true);
-  assert.equal(again.at, m.at, "the mark that stands is the first one");
+  assert.equal(again.at, m.ok === true ? m.at : undefined, "the mark that stands is the first one");
   assert.deepEqual(w.rows(`SELECT * FROM source_keyed_marks ORDER BY seq`), before, "the same mark again writes nothing");
   w.tick();
-  const changed = w.s.markKeyedResult({ captureSha: c.sha, service: "PeopleFinder Pro", terms: "Terms of 2026-09", by: "bob" });
-  assert.equal(changed.ok, true); assert.equal(changed.existed, undefined);
+  const changedAnswer = w.s.markKeyedResult({ captureSha: c.sha, service: "PeopleFinder Pro", terms: "Terms of 2026-09", by: "bob" });
+  assert.equal(changedAnswer.ok, true);
+  const changed = answer(changedAnswer);
+  assert.equal(changed.existed, undefined);
   assert.deepEqual(w.rows(`SELECT * FROM source_keyed_marks ORDER BY seq`).slice(0, before.length), before, "never edited or removed");
   assert.equal(w.count("source_keyed_marks"), before.length + 1, "appended");
-  assert.equal(w.s.keyedResultOf(c.sha).at, changed.at, "the latest mark is read");
+  assert.equal(w.s.keyedResultOf(c.sha)?.at, changed.at, "the latest mark is read");
   /* no op of this module removes or edits a mark */
   const ops = sourcesOps(w.s, new URL("http://do/x?by=bob"), {});
   assert.deepEqual(Object.keys(ops).filter((k) => /keyed/.test(k)), ["sourcekeyed"]);
@@ -68,9 +71,9 @@ test("R16 refusals, in order, each with its row and a negative control, writing 
     ...[carols, daemons, daves].map((c) => [{ captureSha: c.sha }, "NOT_YOUR_CAPTURE", `the capture of ${c.bundleId}`]),
   ];
   for (const [bad, code, why, field] of cases) {
-    const r = w.s.markKeyedResult({ ...good, ...bad });
+    const r = w.s.markKeyedResult(Object.assign({}, good, bad));
     assert.equal(codeOf(r), code, why); rowOf(r, code);
-    if (field) assert.equal(r.field, field, why);
+    if (field) assert.equal(refusal(r).field, field, why);
     assert.ok(!JSON.stringify(r).includes("personal use") && !JSON.stringify(r).includes("PeopleFinder"), `${why}: no field of the call echoed`);
   }
   /* the order: a call wrong everywhere answers the earliest */
@@ -91,11 +94,11 @@ test("R16 the op sourcekeyed reaches markKeyedResult with the control plane's st
   const w = seeded();
   const c = w.captured({ actor: "carol" });
   const op = (q, body) => sourcesOps(w.s, new URL(`http://do/x?${new URLSearchParams(q)}`), body).sourcekeyed();
-  assert.equal(op({}, { captureSha: c.sha, service: "S", by: "carol" }).reason, "MACHINE_CANNOT_MARK", "a body's by never stands in");
-  assert.equal(op({ by: "bob" }, { captureSha: c.sha, service: "S", by: "carol" }).reason, "NOT_YOUR_CAPTURE", "the stamp wins over the body's by");
+  assert.equal(refusal(op({}, { captureSha: c.sha, service: "S", by: "carol" })).reason, "MACHINE_CANNOT_MARK", "a body's by never stands in");
+  assert.equal(refusal(op({ by: "bob" }, { captureSha: c.sha, service: "S", by: "carol" })).reason, "NOT_YOUR_CAPTURE", "the stamp wins over the body's by");
   const m = op({ by: "carol" }, { captureSha: c.sha, service: "S", terms: "t", query: SEARCH });
-  assert.equal(m.ok, true); assert.equal(m.by, "carol");
-  assert.equal(op({ by: "carol" }, null).reason, "NO_SERVICE");
+  assert.equal(m.ok, true); assert.equal(answer(m).by, "carol");
+  assert.equal(refusal(op({ by: "carol" }, null)).reason, "NO_SERVICE");
 });
 
 test("R17 keyedResultOf answers a marked capture's {member_keyed: true, service, by, at, reproducible_by_public: false, grade_cap}, else null, and never throws; grade_cap is one rank below the capture's own letter in BASIS_GRADES' order, D staying D", () => {
@@ -106,7 +109,7 @@ test("R17 keyedResultOf answers a marked capture's {member_keyed: true, service,
     const c = w.captured({ via });
     assert.equal(w.prov.captureGrade(c.sha).grade, letter, `${via}: the capture's own letter`);
     w.tick();
-    const m = w.s.markKeyedResult({ captureSha: c.sha, service: "PeopleFinder", terms: "t", by: "bob" });
+    const m = answer(w.s.markKeyedResult({ captureSha: c.sha, service: "PeopleFinder", terms: "t", by: "bob" }));
     assert.deepEqual(w.s.keyedResultOf(c.sha), { member_keyed: true, service: "PeopleFinder", by: "bob", at: m.at,
                                                  reproducible_by_public: false, grade_cap: cap }, `${via}`);
     assert.ok(BASIS_GRADES.indexOf(cap) > BASIS_GRADES.indexOf(letter ?? w.prov.captureGrade(c.sha).ceiling),
@@ -121,12 +124,14 @@ test("R17 keyedResultOf answers a marked capture's {member_keyed: true, service,
   /* every letter captureGrade can answer, and none (an authored observation: no letter and no ceiling) */
   const expected = { A: "B", B: "C", C: "D", D: "D" };
   assert.deepEqual(Object.keys(expected), [...BASIS_GRADES], "every letter, in BASIS_GRADES' order");
-  for (const [answer, cap] of [...Object.entries(expected).map(([g, c]) => [{ grade: g, determined: true }, c]),
-                                [{ grade: null, route: "authored", determined: false, basis: "CAPTURE_AXIS_AUTHORED", testimony: "D" }, "D"]]) {
-    const v = seeded({ gradeAs: answer });
+  /** @type {[GradeAnswer, string][]} */
+  const grades = [...Object.entries(expected).map(/** @returns {[GradeAnswer, string]} */ ([g, c]) => [{ grade: g, determined: true }, c]),
+                  [{ grade: null, route: "authored", determined: false, basis: "CAPTURE_AXIS_AUTHORED", testimony: "D" }, "D"]];
+  for (const [graded, cap] of grades) {
+    const v = seeded({ gradeAs: graded });
     const c = v.captured();
     assert.equal(v.s.markKeyedResult({ captureSha: c.sha, service: "S", by: "bob" }).ok, true);
-    assert.equal(v.s.keyedResultOf(c.sha).grade_cap, cap, JSON.stringify(answer));
+    assert.equal(v.s.keyedResultOf(c.sha)?.grade_cap, cap, JSON.stringify(graded));
   }
   /* null for a capture not marked, and never a throw */
   const unmarked = w.captured();

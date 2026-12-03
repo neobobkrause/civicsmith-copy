@@ -1,8 +1,14 @@
 /* sources: consent by the knocker's own secret, with no account (R11). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { seeded, V, SECRET, OTHER_SECRET, T0 } from "./fixture.mjs";
+import { seeded, V, SECRET, OTHER_SECRET, T0, answer } from "./fixture.mjs";
 import { SOURCES_CHECKS, SECRET_NOT_RECOGNISED_ANSWER, CONSENT_STATEMENT, WITHDRAWAL_STATEMENT } from "../../../src/sources/index.mjs";
+/** @import { SecretConsentAnswer, KnockRateRefusal } from "../../../src/sources/index.mjs" */
+/** @import { SourcesRefusal } from "../../../src/sources/checks.mjs" */
+
+/** What a consent by secret refused with, or null for an answer (R11).
+ *  @param {SecretConsentAnswer | Readonly<SourcesRefusal> | KnockRateRefusal} r @returns {string | null} */
+const reasonOf = (r) => (r.ok === false ? r.reason : null);
 
 const KNOCK_WINDOW = 10 * 60 * 1000;
 /* A ceiling on guesses, far above any bound the doorbell's rate could state; reaching it means the rate never refused. */
@@ -32,19 +38,19 @@ test("R11 a source proves who they are by presenting their knocker secret and co
   assert.equal(row.via, "secret");
   assert.equal(row.entry_id, e.entry);
   assert.equal(row.audience, "public");
-  assert.equal(w.s.publishableAt({ source: sourceId, audience: "public" }).entries.find((x) => x.entry === e.entry).basis, "consent",
+  assert.equal(answer(w.s.publishableAt({ source: sourceId, audience: "public" })).entries.find((x) => x.entry === e.entry)?.basis, "consent",
                "recorded as R7 records a consent");
   assert.ok(!JSON.stringify(w.snapshot()).includes(SECRET), "the secret is held nowhere");
   assert.ok(!JSON.stringify(c).includes(SECRET));
   /* the same consent again writes nothing; a withdrawal binds later publications */
   const n = w.count("source_consents");
-  assert.equal((await w.s.consentBySecret({ knockerSecret: SECRET, entry: e.entry, audience: "public", sourceAddress: "x" })).existed, true);
+  assert.equal(answer(await w.s.consentBySecret({ knockerSecret: SECRET, entry: e.entry, audience: "public", sourceAddress: "x" })).existed, true);
   assert.equal(w.count("source_consents"), n);
   w.tick();
   const wd = await w.s.consentBySecret({ knockerSecret: SECRET, entry: e.entry, audience: "public", withdraw: true, sourceAddress: "x" });
   assert.equal(wd.ok, true); assert.equal(wd.act, "withdraw"); assert.equal(wd.statement, WITHDRAWAL_STATEMENT);
   w.tick();
-  assert.equal(w.s.publishableAt({ source: sourceId, audience: "public" }).entries.some((x) => x.entry === e.entry), false);
+  assert.equal(answer(w.s.publishableAt({ source: sourceId, audience: "public" })).entries.some((x) => x.entry === e.entry), false);
 });
 
 test("R11 SECRET_NOT_RECOGNISED is answered identically for every failure: a wrong secret, a short one, none, another source's entry, an unknown entry, a bad audience, a lower audience than stands, a malformed call", async () => {
@@ -56,7 +62,8 @@ test("R11 SECRET_NOT_RECOGNISED is answered identically for every failure: a wro
   const before = w.snapshot();
   const good = { knockerSecret: SECRET, entry: e.entry, audience: "group", sourceAddress: "s1" };
   const answers = [];
-  for (const [bad, why] of [
+  /** @type {[{[field: string]: unknown}, string][]} */
+  const failures = [
     [{ knockerSecret: "a wrong secret of enough length" }, "a wrong secret"],
     [{ knockerSecret: SECRET.slice(0, 19) }, "a secret under 20 characters"],
     [{ knockerSecret: undefined }, "no secret"], [{ knockerSecret: 12345678901234567890 }, "a number"],
@@ -65,10 +72,11 @@ test("R11 SECRET_NOT_RECOGNISED is answered identically for every failure: a wro
     [{ audience: "world" }, "a bad audience"], [{ audience: undefined }, "no audience"],
     [{ audience: "member" }, "lower than the public consent that stands"],
     [{ withdraw: "yes" }, "a malformed withdraw flag"],
-  ]) {
+  ];
+  for (const [bad, why] of failures) {
     w.tick(KNOCK_WINDOW);   // one attempt per window: the doorbell's instance limit (its R2) never answers in its place
     const r = await w.s.consentBySecret({ ...good, ...bad, sourceAddress: `s-${answers.length}` });
-    assert.equal(r.reason, "SECRET_NOT_RECOGNISED", why);
+    assert.equal(reasonOf(r), "SECRET_NOT_RECOGNISED", why);
     answers.push(JSON.stringify(r));
   }
   for (const args of [undefined, null, {}, "text"]) { w.tick(KNOCK_WINDOW); answers.push(JSON.stringify(await w.s.consentBySecret(args))); }
@@ -103,7 +111,7 @@ test("R11 the act is rate-bound as a knock is, in the same windows as knocks: a 
   /* once refused, even the right secret from that source is refused by the rate, and nothing is recorded */
   const n = w.count("source_consents");
   const r = await w.s.consentBySecret({ knockerSecret: SECRET, entry: e.entry, audience: "public", sourceAddress: "192.0.2.1" });
-  assert.equal(r.reason, "RATE_IP", "the right secret past the source's bound is refused by the rate");
+  assert.equal(reasonOf(r), "RATE_IP", "the right secret past the source's bound is refused by the rate");
   assert.equal(w.count("source_consents"), n, "a rate refusal records nothing");
   /* another source is not bound by that one's count */
   assert.equal((await w.s.consentBySecret({ knockerSecret: SECRET, entry: e.entry, audience: "public", sourceAddress: "192.0.2.2" })).ok, true);
@@ -112,7 +120,7 @@ test("R11 the act is rate-bound as a knock is, in the same windows as knocks: a 
   const s2 = await w2.pulled({ secret: SECRET });
   const e2 = w2.disclose(s2.sourceId);
   w2.bell.knockAttempt = async () => { throw new Error("store silent"); };
-  assert.equal((await w2.s.consentBySecret({ knockerSecret: SECRET, entry: e2.entry, audience: "group", sourceAddress: "z" })).reason,
+  assert.equal(reasonOf(await w2.s.consentBySecret({ knockerSecret: SECRET, entry: e2.entry, audience: "group", sourceAddress: "z" })),
                "SECRET_NOT_RECOGNISED");
   assert.equal(w2.count("source_consents"), 0);
 });
@@ -145,7 +153,7 @@ test("R11 the rate is counted on one clock: an attempt the control plane sends n
     const refused = await guessUntilRefused(w, e.entry, "x1");
     assert.equal(refused.reason, "RATE_IP", `offset ${offset}: the first refusal from one source is the knock's per-source rate`);
     assert.equal(refused.admitted, baseline.admitted - 2, `offset ${offset}: the attempts counted before stand in the window`);
-    assert.equal((await w.s.consentBySecret({ knockerSecret: SECRET, entry: e.entry, audience: "public", sourceAddress: "x1" })).reason, "RATE_IP",
+    assert.equal(reasonOf(await w.s.consentBySecret({ knockerSecret: SECRET, entry: e.entry, audience: "public", sourceAddress: "x1" })), "RATE_IP",
                  `offset ${offset}: the right secret from that source, past its bound, is refused by the rate`);
   }
 });
