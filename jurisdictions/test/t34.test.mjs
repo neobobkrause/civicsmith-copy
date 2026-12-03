@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { get, validate, combine, SPACES, VOCABULARY } from "../index.mjs";
-import { applyForm, walkFacts } from "./helpers.mjs";
+import { applyForm, walkFacts, loose } from "./helpers.mjs";
 /** @import { Profile, View, Combination, Validation, Vocabulary, VocabularyEntry, Counterparty, Within, SchemeId, Space, SpaceForm, IdentifierScheme } from "../types.mjs" */
 /** @typedef {"vote_values" | "response_statuses" | "member_types" | "body_variants"} VocabKey */
 /** @typedef {"body" | "office" | "institution"} SpaceName */
@@ -81,7 +81,7 @@ test("R3 T34 spaces: body and office are known spaces, judged with R3's forms, c
     assert.ok(hasError(breakT((p) => { formAt(p, sp, 0).normal = [{ group: 3 }]; }), "NORMAL_INVALID", `spaces.${sp}.forms[0].normal[0]`), sp);
     assert.ok(hasError(breakT((p) => { spaceOf(p, sp).forms.push({ ...formAt(p, sp, 0) }); }), "DUPLICATE_FORM", `spaces.${sp}.forms[1].form`), sp);
     assert.ok(hasError(breakT((p) => { spaceOf(p, sp).kinds = []; }), "UNKNOWN_SECTION", `spaces.${sp}.kinds`), `${sp}: kinds are enactment's only`);
-    assert.ok(hasError(breakT((p) => { delete formAt(p, sp, 0).basis; }), "BASIS_MISSING", `spaces.${sp}.forms[0].basis`), sp);
+    assert.ok(hasError(breakT((p) => { delete loose(formAt(p, sp, 0)).basis; }), "BASIS_MISSING", `spaces.${sp}.forms[0].basis`), sp);
     assert.ok(spaceOf(viewOf(combine([FIRST])), sp).forms.every((f) => f.profile === FIRST), sp);
   }
   /* a crosswalk may join two forms of one of them, as of any space */
@@ -112,14 +112,14 @@ test("R58 vote_values {value, label, citation, basis} and response_statuses {sta
     assert.ok(!hasError(validate(held(TEST)), "UNKNOWN_VOCABULARY"), key);
     for (const good of ["aye", "no_vote", "a1"]) assert.ok(breakT((p) => { entryAt(p, key, 0)[name] = good; }).ok, `${key} ${good}`);
     for (const bad of ["Aye", "1st", "no vote", "", 3, null, undefined])
-      assert.ok(hasError(breakT((p) => { entryAt(p, key, 0)[name] = bad; }), "VALUE_INVALID", `${at}.${name}`), `${key} ${String(bad)}`);
+      assert.ok(hasError(breakT((p) => { loose(entryAt(p, key, 0))[name] = bad; }), "VALUE_INVALID", `${at}.${name}`), `${key} ${String(bad)}`);
     assert.ok(hasError(breakT((p) => { entryAt(p, key, 1)[name] = must(entryAt(p, key, 0)[name]); }), "VALUE_INVALID", `vocabulary.${key}[1].${name}`), `${key}: twice`);
     for (const f of TEXTS) for (const bad of ["", "  ", 3, undefined])
-      assert.ok(hasError(breakT((p) => { entryAt(p, key, 0)[f] = bad; }), "VALUE_INVALID", `${at}.${f}`), `${key} ${f} ${String(bad)}`);
-    assert.ok(hasError(breakT((p) => { delete entryAt(p, key, 0).basis; }), "BASIS_MISSING", `${at}.basis`), key);
+      assert.ok(hasError(breakT((p) => { loose(entryAt(p, key, 0))[f] = bad; }), "VALUE_INVALID", `${at}.${f}`), `${key} ${f} ${String(bad)}`);
+    assert.ok(hasError(breakT((p) => { delete loose(entryAt(p, key, 0)).basis; }), "BASIS_MISSING", `${at}.basis`), key);
     assert.ok(hasError(breakT((p) => { entryAt(p, key, 0).pattern = { re: "x" }; }), "UNKNOWN_SECTION", `${at}.pattern`), `${key}: data, not a pattern`);
-    assert.ok(hasError(breakT((p) => { entries(p, key)[0] = "aye"; }), "VALUE_INVALID", at), key);
-    assert.ok(hasError(breakT((p) => { vocabOf(p)[key] = {}; }), "VALUE_INVALID", `vocabulary.${key}`), key);
+    assert.ok(hasError(breakT((p) => { loose(entries(p, key))[0] = "aye"; }), "VALUE_INVALID", at), key);
+    assert.ok(hasError(breakT((p) => { loose(vocabOf(p))[key] = {}; }), "VALUE_INVALID", `vocabulary.${key}`), key);
     assert.ok(hasError(breakF((p) => { vocabOf(p)[key] = [{ [name]: "x", label: "X", citation: "C", basis: "TEST" }]; }), "BASIS_INVALID", `${at}.basis`), `${key}: TEST only in a test profile`);
     assert.ok(breakF((p) => { vocabOf(p)[key] = [{ [name]: "x", label: "X", citation: "C", basis: "M-1" }]; }).ok, `${key} in a real profile`);
     /* unioned in combine (R14, R55): order kept, an equal entry kept once with both bases, a new one added */
@@ -170,30 +170,30 @@ test("R59 a counterparty's ids {office?, body?}, within {label, kind, ids} and o
     const wrongKind = kind === "office" ? "ellery_body" : "ellery_seat";
     assert.ok(hasError(breakT((p) => { idOf(p, field).scheme = wrongKind; }), "SCHEME_INVALID", `${at}.scheme`), `${field} scheme of another kind`);
     assert.ok(hasError(breakT((p) => { idOf(p, field).scheme = "ellery_person"; }), "SCHEME_INVALID", `${at}.scheme`), `${field} a person scheme`);
-    for (const bad of ["", "  ", 1, null, undefined]) assert.ok(hasError(breakT((p) => { idOf(p, field).id = bad; }), "SCHEME_INVALID", `${at}.id`), `${field} id ${String(bad)}`);
-    for (const bad of ["B-01", null, [], 3]) assert.ok(hasError(breakT((p) => { must(c(p).ids)[field] = bad; }), "SCHEME_INVALID", at), `${field} ${JSON.stringify(bad)}`);
-    assert.ok(hasError(breakT((p) => { idOf(p, field).valid = "2026"; }), "UNKNOWN_SECTION", `${at}.valid`));
+    for (const bad of ["", "  ", 1, null, undefined]) assert.ok(hasError(breakT((p) => { loose(idOf(p, field)).id = bad; }), "SCHEME_INVALID", `${at}.id`), `${field} id ${String(bad)}`);
+    for (const bad of ["B-01", null, [], 3]) assert.ok(hasError(breakT((p) => { loose(must(c(p).ids))[field] = bad; }), "SCHEME_INVALID", at), `${field} ${JSON.stringify(bad)}`);
+    assert.ok(hasError(breakT((p) => { loose(idOf(p, field)).valid = "2026"; }), "UNKNOWN_SECTION", `${at}.valid`));
     assert.ok(breakT((p) => { delete must(c(p).ids)[field]; }).ok, `${field} alone is optional`);
   }
   /* a scheme naming several kinds serves each */
   assert.ok(breakT((p) => { must(must(p.identifier_schemes).find((x) => x.scheme === "ellery_body")).entity_kinds = ["office", "body"]; idOf(p, "office").scheme = "ellery_body"; }).ok);
   /* the scheme is the profile's, wherever it is listed */
   assert.ok(hasError(breakT((p) => { p.identifier_schemes = must(p.identifier_schemes).filter((x) => x.scheme !== "ellery_seat"); }), "SCHEME_INVALID", `${C}.ids.office.scheme`));
-  for (const bad of [{}, "B-01", [], null]) assert.ok(hasError(breakT((p) => { c(p).ids = bad; }), "VALUE_INVALID", `${C}.ids`), JSON.stringify(bad));
-  assert.ok(hasError(breakT((p) => { must(c(p).ids).seat = { scheme: "ellery_seat", id: "SEAT-001" }; }), "UNKNOWN_SECTION", `${C}.ids.seat`));
+  for (const bad of [{}, "B-01", [], null]) assert.ok(hasError(breakT((p) => { loose(c(p)).ids = bad; }), "VALUE_INVALID", `${C}.ids`), JSON.stringify(bad));
+  assert.ok(hasError(breakT((p) => { loose(must(c(p).ids)).seat = { scheme: "ellery_seat", id: "SEAT-001" }; }), "UNKNOWN_SECTION", `${C}.ids.seat`));
   /* within: its label, its entity kind, and identifiers in schemes for that kind */
   const W = `${C}.within`;
-  for (const bad of ["", 3, undefined]) assert.ok(hasError(breakT((p) => { within(p).label = bad; }), "VALUE_INVALID", `${W}.label`), String(bad));
-  for (const bad of ["Institution", "", undefined, 3]) assert.ok(hasError(breakT((p) => { within(p).kind = bad; }), "VALUE_INVALID", `${W}.kind`), String(bad));
+  for (const bad of ["", 3, undefined]) assert.ok(hasError(breakT((p) => { loose(within(p)).label = bad; }), "VALUE_INVALID", `${W}.label`), String(bad));
+  for (const bad of ["Institution", "", undefined, 3]) assert.ok(hasError(breakT((p) => { loose(within(p)).kind = bad; }), "VALUE_INVALID", `${W}.kind`), String(bad));
   assert.ok(hasError(breakT((p) => { within(p).kind = "body"; }), "SCHEME_INVALID", `${W}.ids[0].scheme`), "the institution scheme identifies no body");
   assert.ok(hasError(breakT((p) => { must(within(p).ids[0]).scheme = "nowhere"; }), "SCHEME_INVALID", `${W}.ids[0].scheme`));
   assert.ok(hasError(breakT((p) => { must(within(p).ids[0]).id = ""; }), "SCHEME_INVALID", `${W}.ids[0].id`));
-  assert.ok(hasError(breakT((p) => { within(p).ids = { scheme: "marlow_registry", id: "MR0001" }; }), "VALUE_INVALID", `${W}.ids`));
+  assert.ok(hasError(breakT((p) => { loose(within(p)).ids = { scheme: "marlow_registry", id: "MR0001" }; }), "VALUE_INVALID", `${W}.ids`));
   assert.ok(breakT((p) => { within(p).ids = []; }).ok, "named with no identifier held");
-  for (const bad of ["City of Port Ellery", null, []]) assert.ok(hasError(breakT((p) => { c(p).within = bad; }), "VALUE_INVALID", W), JSON.stringify(bad));
-  assert.ok(hasError(breakT((p) => { within(p).sector = "government"; }), "UNKNOWN_SECTION", `${W}.sector`));
+  for (const bad of ["City of Port Ellery", null, []]) assert.ok(hasError(breakT((p) => { loose(c(p)).within = bad; }), "VALUE_INVALID", W), JSON.stringify(bad));
+  assert.ok(hasError(breakT((p) => { loose(within(p)).sector = "government"; }), "UNKNOWN_SECTION", `${W}.sector`));
   /* organisation: a key the body-variant map names */
-  for (const bad of ["Selectboard", "", 3, "1x"]) assert.ok(hasError(breakT((p) => { c(p).organisation = bad; }), "VALUE_INVALID", `${C}.organisation`), String(bad));
+  for (const bad of ["Selectboard", "", 3, "1x"]) assert.ok(hasError(breakT((p) => { loose(c(p)).organisation = bad; }), "VALUE_INVALID", `${C}.organisation`), String(bad));
   assert.ok(hasError(breakT((p) => { c(p).organisation = "town_meeting"; }), "VALUE_INVALID", `${C}.organisation`), "a key no body variant names");
   assert.ok(breakT((p) => { c(p).organisation = "harbour_commission"; }).ok);
   assert.ok(breakT((p) => { delete c(p).ids; delete c(p).within; delete c(p).organisation; }).ok, "all three optional");
@@ -249,14 +249,14 @@ test("R60 member_types [{member_type, capacity, organisation?, basis}]: as writt
   assert.ok(VOCABULARY.includes("member_types"));
   for (const capacity of ["elected", "appointed"]) assert.ok(breakT((p) => { entryAt(p, "member_types", 0).capacity = capacity; }).ok, capacity);
   for (const bad of ["undetermined", "Elected", "", null, undefined])
-    assert.ok(hasError(breakT((p) => { entryAt(p, "member_types", 0).capacity = bad; }), "VALUE_INVALID", `${at}.capacity`), String(bad));
+    assert.ok(hasError(breakT((p) => { loose(entryAt(p, "member_types", 0)).capacity = bad; }), "VALUE_INVALID", `${at}.capacity`), String(bad));
   for (const good of ["Member", "Vice Chair", "Ex-Officio (non-voting)"]) assert.ok(breakT((p) => { entryAt(p, "member_types", 0).member_type = good; }).ok, good);
   for (const bad of ["", "  ", 3, null, undefined])
-    assert.ok(hasError(breakT((p) => { entryAt(p, "member_types", 0).member_type = bad; }), "VALUE_INVALID", `${at}.member_type`), String(bad));
+    assert.ok(hasError(breakT((p) => { loose(entryAt(p, "member_types", 0)).member_type = bad; }), "VALUE_INVALID", `${at}.member_type`), String(bad));
   assert.ok(hasError(breakT((p) => { entryAt(p, "member_types", 1).member_type = must(entryAt(p, "member_types", 0).member_type); }), "VALUE_INVALID",
     "vocabulary.member_types[1].member_type"), "a type twice");
   assert.ok(hasError(breakT((p) => { entryAt(p, "member_types", 0).label = "x"; }), "UNKNOWN_SECTION", `${at}.label`));
-  assert.ok(hasError(breakT((p) => { delete entryAt(p, "member_types", 0).basis; }), "BASIS_MISSING", `${at}.basis`));
+  assert.ok(hasError(breakT((p) => { delete loose(entryAt(p, "member_types", 0)).basis; }), "BASIS_MISSING", `${at}.basis`));
   /* a type the profile does not list maps to no capacity: the view holds only what is given */
   const v = entries(viewOf(combine([TEST])), "member_types");
   assert.deepEqual(v.map((e) => [e.member_type, e.capacity]), entries(held(TEST), "member_types").map((e) => [e.member_type, e.capacity]));
@@ -279,7 +279,7 @@ test("R60 member_types [{member_type, capacity, organisation?, basis}]: as writt
   assert.ok(oi >= 0, "the test profile maps a type for one body");
   assert.ok(breakT((p) => { entryAt(p, "member_types", oi).organisation = "selectboard"; }).ok);
   for (const bad of ["Harbour Commission", "town_meeting", "", 3, null])
-    assert.ok(hasError(breakT((p) => { entryAt(p, "member_types", oi).organisation = bad; }), "VALUE_INVALID", `vocabulary.member_types[${oi}].organisation`), String(bad));
+    assert.ok(hasError(breakT((p) => { loose(entryAt(p, "member_types", oi)).organisation = bad; }), "VALUE_INVALID", `vocabulary.member_types[${oi}].organisation`), String(bad));
   assert.ok(hasError(breakT((p) => { entries(p, "member_types").push({ ...entryAt(p, "member_types", oi), capacity: "appointed" }); }), "VALUE_INVALID",
     `vocabulary.member_types[${entries(held(TEST), "member_types").length}].member_type`), "a type twice for one body");
   const tt = entryAt(held(TEST), "member_types", oi).member_type;
