@@ -659,7 +659,12 @@ const isWithinAct = (v) => typeof v === "function";
  *  @property {number} [bytes]
  *  @property {number} [maxBytes]
  *  @property {number} [size]
- *  @property {number} [bound] */
+ *  @property {number} [bound]
+ *  @property {number[]} [missing] R113: the parts a completion lacks
+ *  @property {number} [next] R113: the part expected next
+ *  @property {number} [index] R113: the part refused
+ *  @property {string} [expected] R113: the digest declared
+ *  @property {string} [got] R113: the digest found */
 /** @typedef {UploadFiled | UploadRefused | ArgumentRefusal | JobNotRegistered | WithinRefusal} UploadAnswer */
 /** R86: an answer of `within` that refuses (`{ok: false, …}`), which rolls the upload back and is the answer. @typedef {{readonly ok: false, readonly [field: string]: unknown}} WithinRefusal */
 /** Whether `v` is an object whose `ok` is false (as `w && typeof w === "object" && w.ok === false` reads it). @param {unknown} v @returns {v is WithinRefusal} */
@@ -1558,7 +1563,8 @@ export class Capture {
 
   /* R113: the session a member may use: refused when unknown to this instance or another member's (an unseen session and an unknown one read alike), or past
      its expiry (then aborted here, its row removed). Answers `{row}` or `{refusal}`. */
-  /** @param {unknown} upload @param {unknown} by @param {PartedBucket | null} bucket @param {EvidenceKeyOf | null} key */
+  /** @param {unknown} upload @param {unknown} by @param {PartedBucket | null} bucket @param {EvidenceKeyOf | null} key
+   *  @returns {Promise<{row: PartedRow, refusal?: never} | {refusal: UploadRefused | ArgumentRefusal, row?: never}>} */
   async #partedRow(upload, by, bucket, key) {
     const fenced = Capture.#fence({ by, statement: "-", name: null, type: null, op: "captureupload" });
     if (fenced) return { refusal: fenced };
@@ -1799,7 +1805,8 @@ export class Capture {
    *  in one transaction, and the same answer, the document carrying no `parts` (the whole is one object). A retry after a refusal in the filing files the
    *  object already complete.
    *  @param {{upload?: unknown, parts?: unknown, by?: unknown, within?: unknown, at?: unknown, registerJob?: unknown, armJobs?: unknown, key?: unknown}} [args]
-   *   the completion, each member as the caller gave it (`within`, `registerJob` and `armJobs` as `uploadCapture` takes them, `key` as `#partedKey` takes it) */
+   *   the completion, each member as the caller gave it (`within`, `registerJob` and `armJobs` as `uploadCapture` takes them, `key` as `#partedKey` takes it)
+   *  @returns {Promise<UploadAnswer>} */
   async completePartedUpload({ upload = null, parts = null, by, within = null, at = null, registerJob = null, armJobs = null, key = null } = {}) {
     const fenced = Capture.#fence({ by, statement: "-", name: null, type: null, op: "captureuploadcomplete" });
     if (fenced) return fenced;
