@@ -9,13 +9,32 @@ import assert from "node:assert/strict";
 import { fresh, bundle, hold, withEntry, i2, noText, pageUnits, payingAccount } from "./fixture.mjs";
 import { WORD } from "./words.mjs";
 import { noAccount, keptAwayProject } from "../ai-accounts/fixtures.mjs";
+/** @import { FreshStore, I2Text, TestEntry } from "./fixture.mjs" */
+/** @import { Transcriber, PageTranscribeCall, OpAnswer } from "../../../src/extraction/index.mjs" */
+/** @import { Refusal, ServedAccount } from "../../../src/ai-accounts/index.mjs" */
+/** What the stand-in's `transcribe` is asked (reading-pipeline R29), the member these tests read. @typedef {{pages: number[]}} TranscribeAsk */
+/** An answer of the AI path: a test's refusal or answer, in plane R36's shapes. @typedef {{ok: boolean, reason?: string, [member: string]: unknown}} AiAnswer */
+/**
+ * What the stand-in transcriber answers at each step: its AI path (an answer, or a function of what was asked), the paying account, the limit, the keep-away check.
+ * @typedef {{answer?: AiAnswer | ((q: TranscribeAsk) => unknown) | null, account?: Refusal | ServedAccount | null, limit?: unknown, away?: unknown}} TranscriberOptions
+ */
+/** A page a renderer refused (plane R36). @typedef {{page: number, reason: string, process?: string}} RefusedPage */
 
+/** @type {PageTranscribeCall} */
 const member1 = { cls: "member", session: true, caps: ["contribute"], viewer: "class:admin", by: "member:m1" };
+/** @type {(w: FreshStore) => string} */
 const writes = (w) => JSON.stringify([w.rows(`SELECT * FROM readings`), w.rows(`SELECT * FROM capture_text`), w.rows(`SELECT * FROM reading_history`)]);
+/** @type {(key: string, f?: {[placeholder: string]: string}) => string} */
 const fill = (key, f = {}) => Object.entries(f).reduce((s, [k, v]) => s.replace(`{${k}}`, v), WORD(key));
 
 /* R27: a reading of `pages` pages written with `format`, its page units the `read` pages. */
+/**
+ * @param {FreshStore} w
+ * @param {string} captureSha
+ * @param {{format: string, container?: string, pages?: number, read?: number[]}} options
+ */
 function readingWith(w, captureSha, { format, container = format, pages = 1, read = [] }) {
+  /** @param {number} p */
   const unit = (p) => ({ extent: { kind: "pdf-page", page: p, rect: null }, text: `words of page ${p}`, seq: p });
   w.x.writeReading({ bundleId: "PROJ-1", captureSha, profileFormat: format, textUnits: read.map(unit),
     reading: { entities: [], at: "a", page_count: pages, text_container: container } });
@@ -47,20 +66,24 @@ test("R27 (T44; N869, N876; DEC-191 (5), DEC-192 (6)): a jpeg or png reading wit
 /* ---- R71: `says` by key when nothing was filled ---- */
 
 /* The composition root's transcriber, deployable, its AI path answering `answer` (plane R36's shapes). */
+/** @param {TranscriberOptions} options @returns {{t: Transcriber, calls: {transcribe: TranscribeAsk[]}}} */
 function transcriber({ answer, account = null, limit = null, away = null }) {
+  /** @type {{transcribe: TranscribeAsk[]}} */
   const calls = { transcribe: [] };
+  /** @type {Transcriber} */
   const t = {
     deployable: () => true,
     keptAway: () => away,
     transcription: ({ member, project, at }) => ({ member, project, at, act: `transcribe:t44:${at}`,
       accounts: { accountFor: payingAccount({ answer: account }) },
       useCheck: async () => limit,
-      transcribe: async (q) => { calls.transcribe.push(q); return typeof answer === "function" ? answer(q) : answer; } }),
+      transcribe: async (/** @type {TranscribeAsk} */ q) => { calls.transcribe.push(q); return typeof answer === "function" ? answer(q) : answer; } }),
   };
   return { t, calls };
 }
+/** @type {(text: I2Text, pages: number) => TestEntry} */
 const pdfEntry = (text, pages) => ({ format: "pdf",
-  detect: (b) => (b && new TextDecoder().decode(b.slice(0, 5)) === "%PDF-" ? { format: "pdf", confidence: "certain", signals: [] } : null),
+  detect: (b) => (b instanceof Uint8Array && new TextDecoder().decode(b.slice(0, 5)) === "%PDF-" ? { format: "pdf", confidence: "certain", signals: /** @type {string[]} */ ([]) } : null),
   structure: async () => ({ ok: true, text: structuredClone(text), pages, notes: [] }) });
 const SCAN = i2([{ page: 0, text: "Minutes of the meeting" }, { page: 1, text: "", undetermined: [noText(1)] },
                  { page: 2, text: "", undetermined: [noText(2)] }]);
@@ -70,6 +93,7 @@ const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x4
 
 /* Runs one act over a stored three-page scan (or, with `photo`, an uploaded JPEG's one page) and answers what came back,
    whether anything was written, and what the AI path was asked. */
+/** @param {TranscriberOptions} opts @param {{photo?: boolean}} [more] */
 async function act(opts, { photo = false } = {}) {
   const w = fresh();
   bundle(w.s, "B-1");
@@ -84,11 +108,14 @@ async function act(opts, { photo = false } = {}) {
   const r = photo ? await run() : await withEntry(pdfEntry(SCAN, 3), run);
   return { r, written: writes(w) !== before, asked: tr.calls.transcribe.map((q) => q.pages) };
 }
+/** @param {OpAnswer} r */
 const unfilled = (r) => [r.status, r.body.ok, r.body.transcription.performed, r.body.transcription.written];
 
 test("R71 (T44; N869; DEC-191 (4)): nothing sent (AGENT_WORKER_UNBOUND, EVIDENCE_ABSENT, NO_PAGE_RENDERED) stays 200 performed false, nothing written, and says transcribe.notsent with {why} from transcribe.why.*, by key; control: a post agent-worker answered ok filling nothing says transcribe.none", async () => {
-  for (const [reason, why] of [["AGENT_WORKER_UNBOUND", "transcribe.why.unbound"], ["EVIDENCE_ABSENT", "transcribe.why.evidenceabsent"],
-                               ["NO_PAGE_RENDERED", "transcribe.why.norender"]]) {
+  /** @type {[string, string][]} */
+  const notSent = [["AGENT_WORKER_UNBOUND", "transcribe.why.unbound"], ["EVIDENCE_ABSENT", "transcribe.why.evidenceabsent"],
+                               ["NO_PAGE_RENDERED", "transcribe.why.norender"]];
+  for (const [reason, why] of notSent) {
     // fixtures-contract: store-assembly transcribe-not-sent
     const { r, written, asked } = await act({ answer: { ok: false, reason } });
     assert.deepEqual(asked, [[1, 2]], reason);
@@ -103,10 +130,13 @@ test("R71 (T44; N869; DEC-191 (4)): nothing sent (AGENT_WORKER_UNBOUND, EVIDENCE
 });
 
 test("R71 (T44; N869; DEC-191 (5)): a photo whose page plane R36's refused names IMAGE_TOO_LARGE, or UNSUPPORTED_JPEG_PROCESS in a progressive process, says transcribe.picture.unprepared with its transcribe.picture.why.*; any other refusal of a picture's page, NO_PAGE_RENDERED without refused, and a PDF's page too large say transcribe.notsent with transcribe.why.norender", async () => {
+  /** @type {(...refused: RefusedPage[]) => TranscriberOptions} */
   const refusedAs = (...refused) => ({ answer: { ok: false, reason: "NO_PAGE_RENDERED", ...(refused.length ? { refused } : {}) } });
+  /** @param {string} why */
   const unprepared = (why) => fill("transcribe.picture.unprepared", { why: WORD(why) });
   const norender = fill("transcribe.notsent", { why: WORD("transcribe.why.norender") });
-  for (const [opts, says] of [
+  /** @type {[TranscriberOptions, string][]} */
+  const photoCases = [
     [refusedAs({ page: 0, reason: "IMAGE_TOO_LARGE" }), unprepared("transcribe.picture.why.toolarge")],
     [refusedAs({ page: 0, reason: "UNSUPPORTED_JPEG_PROCESS", process: "progressive-huffman" }), unprepared("transcribe.picture.why.progressive")],
     [refusedAs({ page: 0, reason: "UNSUPPORTED_JPEG_PROCESS", process: "differential-progressive-arithmetic" }), unprepared("transcribe.picture.why.progressive")],
@@ -115,7 +145,8 @@ test("R71 (T44; N869; DEC-191 (5)): a photo whose page plane R36's refused names
     [refusedAs({ page: 0, reason: "UNSUPPORTED_JPEG_PROCESS", process: "lossless-huffman" }), norender],
     [refusedAs({ page: 0, reason: "UNSUPPORTED_JPEG_PROCESS" }), norender],
     [refusedAs(), norender],
-  ]) {
+  ];
+  for (const [opts, says] of photoCases) {
     const { r, written, asked } = await act(opts, { photo: true });
     assert.deepEqual(asked, [[0]]);
     assert.deepEqual(unfilled(r), [200, true, false, false]);
@@ -128,12 +159,14 @@ test("R71 (T44; N869; DEC-191 (5)): a photo whose page plane R36's refused names
 });
 
 test("R71 (T44; N876; DEC-192 (2)): sent and nothing back: AGENT_WORKER_SILENT says transcribe.failed with transcribe.why.silent; agent-worker R74's ending (MODEL_SILENT, MODEL_REFUSED) transcribe.failed with transcribe.why.ended; 200 performed false, nothing written; never transcribe.none", async () => {
-  for (const [answer, why] of [
+  /** @type {[AiAnswer, string][]} */
+  const ended = [
     [{ ok: false, reason: "AGENT_WORKER_SILENT" }, "transcribe.why.silent"],
     [{ ok: false, reason: "MODEL_SILENT", code: "MODEL_SILENT", ending: "silent", detail: "d", worker: "agent-worker", status: 502, usage: {} }, "transcribe.why.ended"],
     [{ ok: false, reason: "MODEL_REFUSED", code: "MODEL_REFUSED", ending: "refused", detail: "d", worker: "agent-worker", status: 502,
        model_error: "overloaded_error", model_status: 529 }, "transcribe.why.ended"],
-  ]) {
+  ];
+  for (const [answer, why] of ended) {
     const { r, written } = await act({ answer });
     assert.deepEqual(unfilled(r), [200, true, false, false], answer.reason);
     assert.equal(r.body.says, fill("transcribe.failed", { why: WORD(why) }), answer.reason);
@@ -146,9 +179,12 @@ test("R71 (T44; N869, N876; DEC-192 (1); K2713): a refusal (tier 4's aiRefusal, 
   const NO_ACCOUNT = await noAccount();
   const KEPT = (await keptAwayProject({ project: "P", use: "transcribe" })).aiKeptAway;
   /* agent-worker's refusal after the post, one of its five codes carrying its own row's translation (R72, R75) */
+  /** @type {{ok: false, reason: string, code: string, check: string, translation: string, worker: string}} */
   const WORKER = { ok: false, reason: "BAD_PAGES", code: "BAD_PAGES", check: "C-1.1", translation: "A refusal of {who}.", worker: "agent-worker" };
-  for (const [opts, refusal, sent] of [[{ account: NO_ACCOUNT, answer: null }, NO_ACCOUNT, false], [{ away: KEPT, answer: null }, KEPT, false],
-                                       [{ answer: WORKER }, WORKER, true]]) {
+  /** @type {[TranscriberOptions, Refusal | {ok: false, reason: string, code: string, check: string, translation: string, worker: string} | null, boolean][]} */
+  const refusals = [[{ account: NO_ACCOUNT, answer: null }, NO_ACCOUNT, false], [{ away: KEPT, answer: null }, KEPT, false],
+                                       [{ answer: WORKER }, WORKER, true]];
+  for (const [opts, refusal, sent] of refusals) {
     const { r, written, asked } = await act(opts);
     assert.equal(r.body.ok, false, refusal.code);
     assert.equal(r.status, 403, "a refusal that states no status is 403, never 200 (R71)");
@@ -162,7 +198,9 @@ test("R71 (T44; N869, N876; DEC-192 (1); K2713): a refusal (tier 4's aiRefusal, 
   /* a code outside the five, made up on purpose: it names no row of agent-worker's, and the answer for it is not this module's own sentence */
   // fixtures-generic: SOME_OTHER_CODE (invented: tests this module's handling of a code no row and none of agent-worker's five names)
   // fixtures-generic: busy (invented: an answer of no worker at all, a bare reason)
-  for (const answer of [{ ok: false, reason: "SOME_OTHER_CODE", code: "SOME_OTHER_CODE", detail: "d", worker: "agent-worker" }, { ok: false, reason: "busy" }]) {
+  /** @type {AiAnswer[]} */
+  const noRow = [{ ok: false, reason: "SOME_OTHER_CODE", code: "SOME_OTHER_CODE", detail: "d", worker: "agent-worker" }, { ok: false, reason: "busy" }];
+  for (const answer of noRow) {
     const { r, written } = await act({ answer });
     assert.deepEqual(unfilled(r), [200, true, false, false], answer.reason);
     assert.equal("says" in r.body, false, `${answer.reason}: no row, no sentence`);

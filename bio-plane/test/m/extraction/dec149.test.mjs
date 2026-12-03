@@ -11,13 +11,16 @@ import { deriveMembership } from "../../../src/extraction/filemembership.mjs";
 import { WORD } from "./words.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { notAPdf } from "../pdf-reader/fixtures.mjs";
+/** @import { FreshStore, I2Text, TestEntry } from "./fixture.mjs" */
 
 const OLD = /\b(this|the) (instance|plane)\b|\binstance's\b|\bplane's\b/i;
 
-const pdf = (text, pages) => ({ format: "pdf", structure: async (b) => (new TextDecoder().decode(b).startsWith("%PDF")
+/** @type {(text: I2Text, pages?: number) => TestEntry} */
+const pdf = (text, pages) => ({ format: "pdf", structure: async (b) => (b instanceof Uint8Array && new TextDecoder().decode(b).startsWith("%PDF")
   ? { ok: true, text: structuredClone(text), pages: pages ?? (text.pages || []).length, notes: [] }
   : await notAPdf()) });
 
+/** @param {I2Text | null} text @returns {Promise<{w: FreshStore, d: string}>} */
 async function held(text) {
   const w = fresh();
   bundle(w.s, "B-1");
@@ -51,6 +54,7 @@ test("R32 R47 (DEC-149, C-51.4): with no OCR member, your team's Civicsmith has 
 test("R52 (DEC-149): the membership's basis calls the pairing an inference from position, to be confirmed", () => {
   const view = { systems: [{ origin: "t.clerk", hosts: ["records.t.example"],
     links: { item: { re: "^/item\\?id=\\d+", flags: "i" }, file: { re: "^/file\\?id=\\w+", flags: "i" } } }] };
+  /** @param {string} url @param {number} y */
   const L = (url, y) => ({ partition: "deferred", target: { url }, source: { page: 0, rect: [10, y - 10, 100, y] } });
   const { membership: m } = deriveMembership({ links: [L("https://records.t.example/item?id=1", 700),
                                                        L("https://records.t.example/file?id=a", 600)] }, view);

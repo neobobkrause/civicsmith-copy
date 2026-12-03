@@ -8,13 +8,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fresh, bundle, bucket, doc, sha, hold, member, i2, noText, ocrAnswer, pageUnits, homesOver } from "./fixture.mjs";
 import { HALF_OCR_INVOCATIONS } from "../../../src/extraction/index.mjs";
+/** @import { FreshStore, HomeRow, FixtureBucket, CaptureDoc } from "./fixture.mjs" */
+/** @import { ReadHeldCall } from "../../../src/extraction/index.mjs" */
+/** A register row as these tests keep it: the fixture's row and when and how it was registered. @typedef {HomeRow & {registered: string, authored: boolean}} HeldRow */
+/** What the reader stand-ins read of the options this module hands the reader (reading-pipeline R40, R54, R59). @typedef {{cursor?: string | null, skipKilled?: boolean, stampUnit?: unknown, [option: string]: unknown}} ReadOptions */
+/** A reader, or a stand-in of its contract. @typedef {(doc: CaptureDoc, o?: ReadOptions) => Promise<unknown>} Reader */
 
+/** @type {(rows: Map<string, HeldRow>) => object} */
 const register = (rows) => homesOver(rows);
 const LINES = 12000;
 const text = () => Array.from({ length: LINES }, (_, i) => `line ${String(i).padStart(5, "0")} ` + "council-minutes ".repeat(5).padEnd(88, ".")).concat(["ENDMARKER"]).join("\n");
 
+/** @param {string} body @returns {Promise<{w: FreshStore, d: string, evidence: FixtureBucket}>} */
 async function home(body) {
-  const rows = new Map(), evidence = bucket();
+  const rows = new Map(/** @type {[string, HeldRow][]} */ ([])), evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows) });
   bundle(w.s, "INFO-1");
   const bytes = new TextEncoder().encode(body);
@@ -25,7 +32,9 @@ async function home(body) {
   w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
   return { w, d, evidence };
 }
+/** @type {(w: FreshStore, term: string) => number} */
 const fts = (w, term) => w.rows(`SELECT rowid FROM capture_text_fts WHERE capture_text_fts MATCH ?`, term).length;
+/** @type {(w: FreshStore, d: string, extra?: ReadHeldCall) => Promise<{[member: string]: unknown}>} */
 const tick = (w, d, extra = {}) => w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {}, ...extra });
 
 test("R101 (G129b; PDF E7, SCAN E2, DOCS F1): the store failing at tick 2 of a text read in pieces is transient: the tick reads nothing, keeps the cursor and stays owed; the next tick goes on, and the text is read whole to its last line", async () => {
@@ -62,6 +71,7 @@ test("R101 (G129b): a read in pieces whose next piece is refused ends stated, wi
 });
 
 /* a scan whose stored reading leaves `n` pages to OCR */
+/** @param {number} n @returns {Promise<{w: FreshStore, d: string}>} */
 async function scan(n) {
   const w = fresh();
   bundle(w.s, "B-1");
@@ -119,9 +129,10 @@ test("R101 R109 (G129c, G165): the one retry after two kills runs at half the bu
 
 test("R109 (G165): the plane's `stampUnit` reaches the reader: it is stamped with each page, before the OCR member is asked for it, in the order the pages are asked", async () => {
   const { w, d } = await scan(4);
+  /** @type {string[]} */
   const order = [];
   const ocr = member((b) => { order.push(`ask${b.pages[0]}`); return { ...ocrAnswer([b.pages[0]]), deferred: b.pages.slice(1) }; });
-  await w.x.readHeld({ sha: d, kind: "ocr", env: { OCR_WORKER: ocr }, stampUnit: (u) => order.push(`stamp:${u}`) });
+  await w.x.readHeld({ sha: d, kind: "ocr", env: { OCR_WORKER: ocr }, stampUnit: (/** @type {string} */ u) => order.push(`stamp:${u}`) });
   assert.deepEqual(order.slice(0, 4), ["stamp:p0", "ask0", "stamp:p1", "ask1"], JSON.stringify(order));
   const bare = await scan(2);
   const r = await bare.w.x.readHeld({ sha: bare.d, kind: "ocr", env: { OCR_WORKER: allPages() } });
@@ -133,6 +144,7 @@ test("R109 (G165): the plane's `stampUnit` reaches the reader: it is stamped wit
    else is the real read. */
 import { read as realRead } from "../../../src/reading-pipeline/index.mjs";
 const WINDOWS = 4;
+/** @type {(asked: [unknown, boolean][]) => Reader} */
 const windowed = (asked) => async (doc, o = {}) => {
   if (o.cursor === undefined) return realRead(doc, o);
   asked.push([o.cursor, o.skipKilled === true]);
@@ -146,8 +158,9 @@ const windowed = (asked) => async (doc, o = {}) => {
 };
 
 test("R101 (G129c; K4904 (1); DOCS killAt): the window at the cursor the ledger states killed its reader three times (`killedCursor`) is stepped past with `skipKilled`, stated (`completeness.stated_units`, counted skipped) and the read goes on to the last window", async () => {
+  /** @type {[unknown, boolean][]} */
   const asked = [];
-  const rows = new Map(), evidence = bucket();
+  const rows = new Map(/** @type {[string, HeldRow][]} */ ([])), evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows), reader: windowed(asked) });
   bundle(w.s, "INFO-1");
   const bytes = new TextEncoder().encode("a document read in windows " + Math.random());
@@ -172,8 +185,10 @@ test("R101 (G129c; K4904 (1); DOCS killAt): the window at the cursor the ledger 
 });
 
 test("R109 (G165): the plane's `stampUnit` reaches the reader of a text read in pieces as the same function, on the first piece and on a continuation; a tick given none hands none", async () => {
+  /** @type {unknown[]} */
   const seen = [];
-  const rows = new Map(), evidence = bucket();
+  const rows = new Map(/** @type {[string, HeldRow][]} */ ([])), evidence = bucket();
+  /** @type {(rd: Reader) => Reader} */
   const spy = (rd) => async (doc, o = {}) => { seen.push(o.stampUnit); return rd(doc, o); };
   const inner = windowed([]);
   const w2 = fresh({ evidence, provenance: register(rows), reader: spy(inner) });

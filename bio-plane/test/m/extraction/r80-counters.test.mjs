@@ -3,12 +3,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fresh, bundle, hold, bucket, withEntry, i2, doc, homesOver } from "./fixture.mjs";
+/** @import { HomeRow, I2Text, TestEntry } from "./fixture.mjs" */
+/** A register row as these tests keep it: the fixture's row and when and how it was registered. @typedef {HomeRow & {registered: string, authored: boolean}} HeldRow */
 
+/** @type {(text: I2Text) => TestEntry} */
 const pdf = (text) => ({ format: "pdf", structure: async () => ({ ok: true, text: structuredClone(text), pages: (text.pages || []).length, notes: [] }) });
+/** @type {(rows: Map<string, HeldRow>) => object} */
 const register = (rows) => homesOver(rows);
 
+/** @param {number} pages */
 async function held(pages) {
-  const rows = new Map(), evidence = bucket();
+  const rows = new Map(/** @type {[string, HeldRow][]} */ ([])), evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows) });
   bundle(w.s, "INFO-1");
   const bytes = new TextEncoder().encode("%PDF-1.7 a packet " + Math.random());

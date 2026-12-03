@@ -4,15 +4,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fresh, bundle, hold, bucket, member, withEntry, i2, noText, ocrAnswer, sha, doc, pressThenPass, homesOver } from "./fixture.mjs";
+/** @import { FreshStore, HomeRow, I2Text, TestEntry } from "./fixture.mjs" */
+/** A register row as these tests keep it: the fixture's row and when and how it was registered. @typedef {HomeRow & {registered: string, authored: boolean}} HeldRow */
 
+/** @type {(text: I2Text) => TestEntry} */
 const pdf = (text) => ({ format: "pdf", structure: async () => ({ ok: true, text: structuredClone(text), pages: (text.pages || []).length, notes: [] }) });
 
 /* provenance's R4 `homeOf` stand-in over a map of register rows. */
+/** @type {(rows: Map<string, HeldRow>) => object} */
 const register = (rows) => homesOver(rows);
+/** @type {(bundleId: string, bytes?: number) => HeldRow} */
 const row = (bundleId, bytes = 20) => ({ bundleId, path: "a.pdf", encoding: "binary", bytes, registered: "t", authored: false });
 
 /* A store whose register names `INFO-1` as the home of a capture whose whole object is not yet held (a parts-only home). */
 function partsOnly() {
+  /** @type {Map<string, HeldRow>} */
   const rows = new Map();
   const evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows) });
@@ -26,6 +32,7 @@ function partsOnly() {
   w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: stored } : null);
   return { w, rows, evidence, bytes, d };
 }
+/** @param {FreshStore} w @param {string} table @param {string} d */
 const count = (w, table, d) => w.one(`SELECT count(*) c FROM ${table} WHERE capture_sha=?`, d).c;
 
 test("R80 R20: a registered home whose bytes arrive whole gets its reading; `op=reading` by the digest answers found", async () => {
@@ -136,6 +143,7 @@ test("R80 R45: bytes that find nothing are recorded as a failed reading, once", 
 test("R80 R24: the reading's listeners run in the write, as a promotion's reading's do", async () => {
   const { w, evidence, bytes, d } = partsOnly();
   await evidence.put(`bio/captures/${d}`, bytes);
+  /** @type {unknown[][]} */
   const seen = [];
   w.x.onReading("content", (e) => { seen.push([e.bundleId, e.captureSha, e.chainBefore]); return {}; });
   await w.x.readHeld({ sha: d });

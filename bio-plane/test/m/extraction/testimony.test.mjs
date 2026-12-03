@@ -7,10 +7,13 @@ import { fresh, bundle } from "./fixture.mjs";
 import { listenerRefusal, MODULE_ORDER } from "../../../src/membership/index.mjs";
 import { CAPTURE_TEXT_UNIT_CAP } from "../../../src/extraction/index.mjs";
 import { readingProvenance } from "../../../src/reading-pipeline/index.mjs";
+/** @import { FreshStore } from "./fixture.mjs" */
+/** @import { Fields, ReadingFields } from "../../../src/extraction/index.mjs" */
 
 const S1 = "1".repeat(64), S2 = "2".repeat(64);
 const WORDS = "I asked the clerk for the minutes and was told they were not kept.";
 const layer = [{ step: "layer", tier: 1, container: "pdf", cap: null, measured_by: "unmeasured" }];
+/** @returns {Promise<ReadingFields>} */
 async function reading() {
   return { content_type: "t", reader_version: 1, read_from_text: true, found: true, at: "2026-09-27T00:00:00Z", basis: "b",
            entities: [{ kind: "meeting", key: "7", label: "Council", facts: {}, ref: "meeting:7", source: null }], facts: {},
@@ -18,6 +21,7 @@ async function reading() {
            provenance: await readingProvenance({ text: "t", chain: layer, tier: 1, container: "pdf" }) };
 }
 const READING_TABLES = ["readings", "reading_history", "reading_refs", "reading_ref_terms", "reading_text_source"];
+/** @param {FreshStore} w */
 const counts = (w) => Object.fromEntries(READING_TABLES.map((t) => [t, w.one(`SELECT count(*) AS c FROM ${t}`).c]));
 const ANSWER_KEYS = ["offered", "written", "truncated", "over_bound", "unaddressable", "chain_kind", "skipped"];
 
@@ -68,6 +72,7 @@ test("R61: words that are not a string holding a glyph index nothing and answer 
 test("R61 R24: indexTestimony writes no reading, reading history, reference, name term or text-source row, touches a stored reading not at all, and calls no R24 listener", async () => {
   const w = fresh();
   bundle(w.s, "B-1");
+  /** @type {Fields[]} */
   const heard = [];
   assert.equal(w.x.onReading("observation-log", (e) => { heard.push(e); return null; }).ok, true);
   w.x.indexTestimony({ bundleId: "B-1", captureSha: S1, words: WORDS, author: "member:m1" });
@@ -121,7 +126,9 @@ test("R62: onIndexed registers once per module; a malformed or repeated registra
 test("R62: after each R61 write every listener runs in the same transaction, in MODULE_ORDER whatever order they registered in, with {bundleId, captureSha, indexed, author, container: document}; R19's writer raises no index notice", async () => {
   const w = fresh();
   bundle(w.s, "B-1");
+  /** @type {[string, Fields, unknown][]} */
   const ran = [];
+  /** @type {(m: string) => (e: Fields) => null} */
   const listen = (m) => (e) => {
     ran.push([m, e, w.one(`SELECT count(*) AS c FROM capture_text WHERE capture_sha=?`, e.captureSha).c]);
     return null;

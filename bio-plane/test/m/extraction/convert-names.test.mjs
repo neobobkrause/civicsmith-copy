@@ -11,12 +11,17 @@ import { labelTerms, refTermSources } from "../../../src/extraction/index.mjs";
 import { EXTRACT_RUN_MODE, PROPOSED_READING_CEILING, proposedReadingGrade, checkProposedRef, proposalChain, mintRatio }
   from "../../../src/extractrun.mjs";
 import { appendStep, derivationCap, layerChain } from "../../../src/textchain.mjs";
+/** @import { FreshStore } from "./fixture.mjs" */
+/** A `pdf-page` place. @typedef {{kind: string, ref: string, page: number, rect: null}} PagePlace */
+/** A row, its columns by name. @typedef {{[column: string]: unknown}} Row */
 
 const S1 = "1".repeat(64), S2 = "2".repeat(64), S3 = "3".repeat(64);
 
 /* ---- converted from calibration.test.mjs ---- */
+/** @param {{[member: string]: unknown}} [over] */
 const probe = (over) => ({ engine: "pdfjs", version: "4.2.67", at: "2026-09-01T00:00:00Z", cap: "C", probe_id: "P-1",
                            probe_inputs: { corpus: "synthetic" }, scores: { cer: 0.02 }, measured_by: "m", ...over });
+/** @param {string} engine @param {string} version @param {string | null} cal */
 const ocr = (engine, version, cal) => [{ step: "pixels", cap: "C", measured_by: "m", ...(cal ? { calibration: cal } : {}) },
                                        { step: "ocr", engine, version, cap: "C", measured_by: "m", ...(cal ? { calibration: cal } : {}) }];
 
@@ -51,9 +56,15 @@ test("R39 R38 R40 R44 (from calibration.test.mjs clause (d)): with calibration i
 });
 
 /* ---- converted from readingname.test.mjs, the backfill ---- */
+/**
+ * @param {string | null} kind @param {string} key @param {string | null} label @param {string} [ref] @param {PagePlace | null} [source]
+ * @param {PagePlace[]} [occurrences]
+ */
 const E = (kind, key, label, ref = `${kind}:${key}`, source = null, occurrences) =>
   ({ kind, key, label, facts: {}, ref, source, ...(occurrences ? { occurrences } : {}) });
+/** @type {(p: number) => PagePlace} */
 const page = (p) => ({ kind: "pdf-page", ref: `p${p}`, page: p, rect: null });
+/** @type {(w: FreshStore, t: string, order: string) => Row[]} */
 const all = (w, t, order) => w.rows(`SELECT * FROM ${t} ORDER BY ${order}`);
 const TERMS_ORDER = "capture_sha, ref, src, term";
 
@@ -67,10 +78,12 @@ test("R37 R19 R59 (from readingname.test.mjs, the backfill): cleared name terms 
   w.x.writeReading({ bundleId: "B-2", captureSha: S2, reading: { entities: [
     E("legislation", "26-0817", "Construction Resource Center Grant Agreement For Mentor-Protégé Program") ], at: "a" } });
   /* what the writer wrote is exactly labelTerms of each source (R59) */
+  /** @type {Row[]} */
   const expected = [];
   for (const r of w.rows(`SELECT capture_sha, bundle_id, ref, ref_key, label FROM reading_refs WHERE seq = 0`))
     for (const [src, text] of refTermSources(r))
       for (const term of labelTerms(text)) expected.push({ capture_sha: r.capture_sha, bundle_id: r.bundle_id, ref: r.ref, src, term });
+  /** @param {Row} x */
   const key = (x) => [x.capture_sha, x.ref, x.src, x.term].join("\u0000");
   expected.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
   const written = all(w, "reading_ref_terms", TERMS_ORDER);

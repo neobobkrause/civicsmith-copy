@@ -7,19 +7,28 @@ import assert from "node:assert/strict";
 import { localize } from "../../../src/setup-words/index.mjs";
 import { fresh, bundle, bucket, withEntry, i2, doc, sha, homesOver } from "./fixture.mjs";
 import { extractionOps } from "../../../src/extraction/index.mjs";
+/** @import { FreshStore, FixtureEnv, HomeRow, HeldPart, I2Text, TestEntry } from "./fixture.mjs" */
+/** @import { OweEntry, ReadingFields } from "../../../src/extraction/index.mjs" */
+/** A register row as these tests keep it: the fixture's row and when and how it was registered. @typedef {HomeRow & {registered: string, authored: boolean}} HeldRow */
+/** What the scripted reader was asked: the cursor and the units budget. @typedef {{cursor: unknown, budget: unknown}} Asked */
 
+/** @type {(text: I2Text) => TestEntry} */
 const pdfEntry = (text) => ({ format: "pdf",
-  detect: (b) => (b && b.length >= 5 && String.fromCharCode(...b.subarray(0, 5)) === "%PDF-" ? { format: "pdf", confidence: "certain", signals: [] } : null),
+  detect: (b) => (b instanceof Uint8Array && b.length >= 5 && String.fromCharCode(...b.subarray(0, 5)) === "%PDF-" ? { format: "pdf", confidence: "certain", signals: /** @type {string[]} */ ([]) } : null),
   structure: async () => ({ ok: true, text: structuredClone(text), pages: (text.pages || []).length, notes: [] }) });
+/** @type {(rows: Map<string, HeldRow>, parts?: Map<string, HeldPart[]> | null) => object} */
 const register = (rows, parts = null) => homesOver(rows, parts);
+/** @type {(bundleId: string, bytes?: number) => HeldRow} */
 const row = (bundleId, bytes = 20) => ({ bundleId, path: "a.pdf", encoding: "binary", bytes, registered: "t", authored: false });
+/** @param {FreshStore} w @param {string} table @param {string} d */
 const count = (w, table, d) => w.one(`SELECT count(*) c FROM ${table} WHERE capture_sha=?`, d).c;
 const TEXT = i2([{ page: 0, text: "alpha beta gamma delta" }]);
 
 /* A capture kept in parts as the register holds it now (provenance R74, fix round 9, K4880): the whole is its one row and `partsOf` names its parts;
    the bundle's `data/provenance.json` names the whole and its parts. `held: false` leaves the whole's bytes unheld. */
+/** @param {{n?: number, held?: boolean, bundleId?: string}} [options] */
 async function nParts({ n = 5, held = true, bundleId = "INFO-1" } = {}) {
-  const rows = new Map(), wholes = new Map(), evidence = bucket();
+  const rows = new Map(/** @type {[string, HeldRow][]} */ ([])), wholes = new Map(/** @type {[string, HeldPart[]][]} */ ([])), evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows, wholes) });
   bundle(w.s, bundleId);
   const bytes = new TextEncoder().encode("%PDF-1.7 a packet kept in parts " + Math.random());
@@ -100,11 +109,13 @@ test("R88 R104 (control): the whole of a bundle the viewer may not see is answer
 /* ---- R89 (G8): the old "not read as text" readings are owed, with no press ---- */
 
 /* The walker's 0125: two parts of a PDF kept, the whole held, `final` "not read as text (multipart)" as the old chain wrote it. */
+/** @type {() => ReadingFields} */
 const notRead = () => ({ found: false, entities: [], failure: "final", content_type: null, text_source: null,
   basis: localize("reading-pipeline.index.document_not_read_text", "the document was not read as text ({why}), so no reading was attempted",
     { why: localize("reading-pipeline.index.multipart", "multipart") }) });
+/** @param {{n?: number, bundleId?: string, env?: FixtureEnv, host?: {waitUntil?: (run: Promise<unknown>) => void, blockConcurrencyWhile?: (f: () => unknown) => unknown} | null}} [options] */
 async function oldMultipart({ n = 2, bundleId = "INFO-1", env = {}, host = null } = {}) {
-  const rows = new Map(), evidence = bucket();
+  const rows = new Map(/** @type {[string, HeldRow][]} */ ([])), evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows), env, host });
   bundle(w.s, bundleId);
   const bytes = new TextEncoder().encode("%PDF-1.7 an old budget kept in parts " + Math.random());
@@ -120,8 +131,10 @@ async function oldMultipart({ n = 2, bundleId = "INFO-1", env = {}, host = null 
   w.x.writeReading({ bundleId, captureSha: d, reading: notRead(), composed: true });
   return { w, d, bytes, parts, rows };
 }
-const ledger = () => { const owed = []; return { owed, owe: async (e) => { owed.push(e); return { ok: true }; } }; };
+/** @type {() => {owed: OweEntry[], owe: (e: OweEntry) => Promise<{ok: true}>}} */
+const ledger = () => { const owed = /** @type {OweEntry[]} */ ([]); return { owed, owe: async (e) => { owed.push(e); return { ok: true }; } }; };
 /* what the plane's tick does with a `reading` entry (plane/pending.mjs `readNow`) */
+/** @param {FreshStore} w @param {string} d @param {string} [kind] */
 const tick = (w, d, kind = "reading") => w.x.readHeld({ sha: d, kind, storeName: "bio", env: {} });
 
 test("R89 (G8): the start-up repair owes the ledger a `reading` entry for each held 'not read as text' reading, once; the tick then reads it and it has its text", async () => {
@@ -143,6 +156,7 @@ test("R89 (G8): the start-up repair owes the ledger a `reading` entry for each h
 });
 
 test("R89 (G8): a repair with no ledger handed in owes nothing and stays undone; once the ledger is handed in on an object it runs", async () => {
+  /** @type {unknown[]} */
   const pending = [];
   const { w, d } = await oldMultipart({ host: { waitUntil: (p) => pending.push(p), blockConcurrencyWhile: (f) => f() } });
   const none = await w.x.migrateRepairs();
@@ -158,7 +172,7 @@ test("R89 (G8): a repair with no ledger handed in owes nothing and stays undone;
 
 test("R89 (G8): a ledger that refuses stops the repair where it was and the next run owes the same entry again", async () => {
   const { w, d } = await oldMultipart();
-  let down = true; const owed = [];
+  let down = true; const owed = /** @type {OweEntry[]} */ ([]);
   w.x.registerOwe(async (e) => { if (down) return { ok: false, reason: "PENDING_NOT_KEPT" }; owed.push(e); return { ok: true }; });
   const first = await w.x.migrateRepairs();
   assert.deepEqual([first.done, first.examined, owed.length], [false, 0, 0]);
@@ -169,6 +183,7 @@ test("R89 (G8): a ledger that refuses stops the repair where it was and the next
 
 test("R89 (control): only a held 'not read as text' reading is owed: not one with text, not an over-ceiling statement, not a failure that is not final, and none a read has tried", async () => {
   const { w, d } = await oldMultipart();
+  /** @param {ReadingFields} reading */
   const other = (reading) => { const b = sha("another capture " + Math.random()); w.x.writeReading({ bundleId: "INFO-1", captureSha: b, reading, composed: true }); return b; };
   other({ found: true, entities: [{ kind: "meeting", key: "1" }], basis: "read" });
   other({ found: false, entities: [], failure: "final", basis: "the capture is 41502904 bytes in 5 parts, over the 25165824 B a format entry is handed here, so it was not read" });
@@ -207,8 +222,9 @@ test("R89 R49: the tried marks are purged with their bundle", async () => {
    `piece`, a later one its units alone, a cursor reading-pipeline's own object; each unit one block of `perUnit` bytes at a `doc-para`
    extent numbered from the whole text (global `seq`). The provider is scripted here, so this checks extraction's half alone; the whole
    path with the real reader is `round6-plane.test.mjs`. */
+/** @param {{pieceUnits?: number[], perUnit?: number, order?: ((i: number, w: FreshStore) => unknown) | null}} [options] */
 async function pieces({ pieceUnits = [3, 3, 3], perUnit = 40, order = null } = {}) {
-  const rows = new Map(), evidence = bucket();
+  const rows = new Map(/** @type {[string, HeldRow][]} */ ([])), evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows) });
   bundle(w.s, "INFO-1");
   const bytes = new TextEncoder().encode("a long plain text held whole " + Math.random());
@@ -217,7 +233,7 @@ async function pieces({ pieceUnits = [3, 3, 3], perUnit = 40, order = null } = {
   await evidence.put(`bio/captures/${d}`, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct: "text/plain", format: "text" });
   w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
-  const all = pieceUnits.reduce((a, b) => a + b, 0), total = all * perUnit, asked = [];
+  const all = pieceUnits.reduce((a, b) => a + b, 0), total = all * perUnit, asked = /** @type {Asked[]} */ ([]);
   const starts = pieceUnits.map((_, i) => pieceUnits.slice(0, i).reduce((a, b) => a + b, 0));
   w.x.read = async (docm, opts) => {
     const c = opts.pieces ? opts.pieces.cursor : undefined;
@@ -310,7 +326,7 @@ test("R90 (control): a cursor the reader refuses is stated and ends the entry, t
   assert.match(r.why, /not the ones this cursor was made from/);
   assert.equal(bad.w.x.unitsOf(bad.d).units.length, 2, "what was read stays");
   /* the state moves while a piece is being read: the stale piece is dropped */
-  const race = await pieces({ pieceUnits: [2, 2, 2], order: (i, w) => { if (i === 1) w.s.sql.exec(`UPDATE capture_text_state SET cursor='9'`); } });
+  const race = await pieces({ pieceUnits: [2, 2, 2], order: (/** @type {number} */ i, /** @type {FreshStore} */ w) => { if (i === 1) w.s.sql.exec(`UPDATE capture_text_state SET cursor='9'`); } });
   await race.w.x.readHeld({ sha: race.d, kind: "reading" });
   const lost = await race.w.x.readHeld({ sha: race.d, kind: "reading" });
   assert.deepEqual([lost.read, lost.why], [false, "READING_HELD"]);
@@ -330,9 +346,11 @@ test("R90 (control): a reading of a viewer's hidden bundle states no progress", 
 /* ---- R90: a text the index holds only in part, written without pieces, is read again in pieces ---- */
 
 /* The acquire wire's partial text, as a promotion stores it: the first units, the rest counted over the wire's bound. */
+/** @param {{container?: string}} [options] */
 async function wirePartial({ container = "text" } = {}) {
   const made = await pieces({ pieceUnits: [3, 3], perUnit: 40 });
   const { w, d } = made;
+  /** @type {ReadingFields} */
   const wireReading = { found: true, entities: [], text_source: null, basis: "read", text_container: container, words_total: 18, words_read: 6 };
   const units = [0, 1].map((k) => ({ extent: { kind: "doc-para", para: k, run: null }, seq: k, text: `wire unit ${k} ${"x".repeat(30)}` }));
   return { ...made, wireReading, units, write: () => w.x.writeReading({ bundleId: "INFO-1", captureSha: d, reading: wireReading, textUnits: units,
@@ -341,6 +359,7 @@ async function wirePartial({ container = "text" } = {}) {
 
 test("R90 (G13): a text promoted with its units over the acquire wire's bound is read again in pieces from its start: the wire's units are replaced, the ledger is owed once the write commits, and the text ends whole", async () => {
   const { w, d, write, asked } = await wirePartial();
+  /** @type {OweEntry[]} */
   const owed = [];
   w.x.registerOwe(async (e) => { owed.push(e); return { ok: true }; });
   write();
@@ -364,6 +383,7 @@ test("R90 (G13): a text promoted with its units over the acquire wire's bound is
 test("R90 R91 (G13, G14): a reading of any format whose index is over its bound is read again in pieces; one the reader cannot continue by a cursor ends as stated partial, once; a piece state given or a reading within the bound is not touched", async () => {
   for (const container of ["pdf", "docx"]) {
     const { w, d, write } = await wirePartial({ container });
+    /** @type {OweEntry[]} */
     const owed = [];
     w.x.registerOwe(async (e) => { owed.push(e); return { ok: true }; });
     write();
@@ -382,6 +402,7 @@ test("R90 R91 (G13, G14): a reading of any format whose index is over its bound 
     assert.equal((await w.x.readHeld({ sha: d, kind: "reading" })).why, "READING_HELD", "once");
   }
   const { w, d, wireReading, units } = await wirePartial();
+  /** @type {OweEntry[]} */
   const owed = [];
   w.x.registerOwe(async (e) => { owed.push(e); return { ok: true }; });
   w.x.writeReading({ bundleId: "INFO-1", captureSha: d, reading: wireReading, textUnits: units, textUnitsOverBound: 4, composed: true,
@@ -389,6 +410,7 @@ test("R90 R91 (G13, G14): a reading of any format whose index is over its bound 
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(owed, [], "a read in pieces is the ledger's already");
   const fit = await pieces({ pieceUnits: [2] });
+  /** @type {OweEntry[]} */
   const fitOwed = [];
   fit.w.x.registerOwe(async (e) => { fitOwed.push(e); return { ok: true }; });
   fit.w.x.writeReading({ bundleId: "INFO-1", captureSha: fit.d, reading: { found: true, entities: [], text_container: "text" }, textUnits: [{ extent: { kind: "doc-para", para: 0, run: null }, seq: 0, text: "short" }], composed: true });
@@ -424,6 +446,7 @@ test("R91 (G14): the pages a skipped run covers are unread, not read: a PDF read
   const w = fresh();
   bundle(w.s, "B-1", { type: "information" });
   const d = sha("a pdf over the bound");
+  /** @param {number} page */
   const pg = (page) => ({ extent: { kind: "pdf-page", page }, seq: page, text: `page ${page} words` });
   w.x.writeReading({ bundleId: "B-1", captureSha: d, composed: true,
     reading: { found: false, entities: [], basis: "b", page_count: 5, text_source: null },
@@ -438,7 +461,7 @@ test("R90 R89 (G13, R-OLD): the start-up repair owes the ledger each text the in
   old.write();
   const mid = await pieces({ pieceUnits: [2, 2, 2] });
   await mid.w.x.readHeld({ sha: mid.d, kind: "reading" });   /* mid-way: more to read */
-  const owedOld = [], owedMid = [];
+  const owedOld = /** @type {string[]} */ ([]), owedMid = /** @type {string[]} */ ([]);
   old.w.x.registerOwe(async (e) => { owedOld.push(e.sha); return { ok: true }; });
   mid.w.x.registerOwe(async (e) => { owedMid.push(e.sha); return { ok: true }; });
   const a = await old.w.x.migrateRepairs();
@@ -458,6 +481,7 @@ test("R90 R89 (G13, R-OLD): the start-up repair owes the ledger each text the in
 
 /* ---- R76 amended (K4577): every unit of a capture read whole is reachable through op=reading, a page at a time ---- */
 
+/** @param {FreshStore} w @param {string} d @param {string} viewer @param {unknown} [after] */
 const viaDoor = (w, d, viewer, after = null) => {
   const q = new URLSearchParams({ sha256: d, store: "bio", viewer, ...(after === null ? {} : { after: String(after) }) });
   return extractionOps(w.x, new URL(`http://x/reading?${q}`), null, {}).reading();
@@ -521,6 +545,7 @@ test("R22 (G15): a sheet read in row blocks is indexed block by block: units of 
   const w = fresh();
   bundle(w.s, "B-1", { type: "information" });
   const d = sha("a long sheet");
+  /** @param {number} from @param {number} to @param {string} [extra] */
   const block = (from, to, extra = "") => ({ extent: { kind: "sheet-range", sheet: "Sheet1", range: `A${from}:C${to}` }, seq: from,
     text: `name,place,amount\nrow ${from} council${extra}` });
   const r = w.x.writeReading({ bundleId: "B-1", captureSha: d, composed: true, reading: { found: false, entities: [], basis: "b" },

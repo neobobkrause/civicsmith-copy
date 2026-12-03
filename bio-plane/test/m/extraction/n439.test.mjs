@@ -11,16 +11,32 @@ import { n439MigratedReading, n439Marked, pptxRenumberingMoves, n26Marked, N439_
 import { textUnitsFor, layerChainFor, readingProvenance } from "../../../src/reading-pipeline/index.mjs";
 import { pptxRenumbering, pptxEntry } from "../../../src/pptx.mjs";
 import { glyphCount } from "../../../src/textchain.mjs";
+/** @import { FixtureBucket } from "./fixture.mjs" */
+/** @import { Fields, ReadingFields } from "../../../src/extraction/index.mjs" */
+/** A slide's shape count and text, as a walk read it. @typedef {{shapes: number, text: string}} SlideRead */
+/** A `slide-shape` reference: the slide, and the shape when it names one. @typedef {{kind: string, ref: string, slide: number, shape?: number}} SlideShape */
+/** An entity of the old reading. @typedef {{key: string, kind: string, label: string | null, facts: {[member: string]: unknown}, ref: string, source: SlideShape, occurrences?: SlideShape[]}} OldEntity */
+/** The old reading's container extent. @typedef {{container: string, levels: string[], sheets?: null, paragraphs?: null, slides: {shapes: number | null}[], deckLength: number}} OldExtent */
+/**
+ * A pptx reading as these tests write it (the pre-N439 read's, or one made from it); the measures a test may drop are optional.
+ * @typedef {ReadingFields & {entities: OldEntity[], container_extent?: OldExtent, provenance: {text_sha256?: unknown, [member: string]: unknown},
+ *            text_chars?: number, text_glyphs?: number, text_undetermined?: number, [member: string]: unknown}} OldReading
+ */
 
 /* The deck: slide 1 holds a title, a p14 graphic frame written as an mc:Choice (one shape) and its mc:Fallback copy
    (the same shape and a picture of it), then a shape after; slide 2 one shape. Under N439 slide 1 has three shapes
    (0 title, 1 eq, 2 after); the old walk numbered five (0 title, 1 eq, 2 eq copy, 3 picture, 4 after). */
+/** @type {string[]} */
 const SLIDES = [psp("title") + palt(psp("eq"), psp("eq") + psp("eq pic")) + psp("after"), psp("two")];
+/** @type {SlideRead[]} */
 const OLD = [{ shapes: 5, text: "title\neq\neq\neq pic\nafter" }, { shapes: 1, text: "two" }];
+/** @type {SlideRead[]} */
 const NEW = [{ shapes: 3, text: "title\neq\nafter" }, { shapes: 1, text: "two" }];
+/** @type {(slide: number, shape?: number) => SlideShape} */
 const S = (slide, shape) => ({ kind: "slide-shape", ref: `slide ${slide}`, slide, ...(shape === undefined ? {} : { shape }) });
 const AT = "2026-09-01T00:00:00Z";
 
+/** @param {SlideRead[]} slides */
 const textOf = (slides) => {
   const document = slides.map((s) => s.text).join("\n");
   return { ok: true, container: "pptx", document, deckLength: slides.length, speakerNotes: [],
@@ -30,6 +46,7 @@ const textOf = (slides) => {
 };
 
 /* The reading as the pre-N439 read composed it: references at the old shape numbers, the old shape counts. */
+/** @returns {Promise<OldReading>} */
 async function oldReading() {
   const text = textOf(OLD);
   const chain = layerChainFor(text, { tier: 1, container: "pptx" });
@@ -51,12 +68,14 @@ async function oldReading() {
 }
 
 /* A store holding the deck's bytes and its old reading in bundle INFO-1. */
+/** @param {{slides?: string[], reading?: OldReading | null, evidence?: FixtureBucket, origin?: string, author?: string | null}} [options] */
 async function seeded({ slides = SLIDES, reading = null, evidence = bucket(), origin = "composed", author = null } = {}) {
   const f = fresh({ evidence });
   const digest = await hold(evidence, pptx(slides));
   bundle(f.s, "INFO-1");
   const r = reading || await oldReading();
   const u = textUnitsFor(textOf(OLD));
+  /** @type {Fields[]} */
   const notices = [];
   f.x.onReading("observation-log", (e) => { notices.push(e); return null; });
   f.x.writeReading({ bundleId: "INFO-1", captureSha: digest, reading: r, textUnits: u.textUnits, profileFormat: "pptx",
@@ -129,6 +148,7 @@ test("R68: a pptx reading whose renumbering moves nothing gets no mark and no re
   const plain = [psp("one") + psp("two"), psp("three")];
   const evidence = bucket();
   const flat = [{ shapes: 2, text: "one\ntwo" }, { shapes: 1, text: "three" }];
+  /** @type {OldReading} */
   const plainReading = { ...(await oldReading()), container_extent: { container: "pptx", levels: ["slides"],
     slides: flat.map((s) => ({ shapes: s.shapes })), deckLength: 2 }, entities: [] };
   const f = await seeded({ slides: plain, reading: plainReading, evidence });
@@ -159,6 +179,7 @@ test("R68: a reading already marked moves nothing; one written after the migrati
   assert.deepEqual(ob.skipped.map((s) => s.why), ["already migrated"]);
   assert.deepEqual(b.x.readingFor(b.digest).reading, marked);
   /* N439's shape counts: a reading the new walk made. */
+  /** @type {OldReading} */
   const fresh439 = { ...(await oldReading()), container_extent: { container: "pptx", levels: ["slides"],
     slides: NEW.map((s) => ({ shapes: s.shapes })), deckLength: 2 } };
   const c = await seeded({ reading: fresh439 });
@@ -167,6 +188,7 @@ test("R68: a reading already marked moves nothing; one written after the migrati
   assert.match(oc.skipped[0].why, /shape counts/);
   assert.deepEqual(c.x.readingFor(c.digest).reading, fresh439);
   /* No pptx layer step to mark. */
+  /** @type {OldReading} */
   const unchained = { ...(await oldReading()), text_source: null };
   const u = await seeded({ reading: unchained });
   assert.match((await u.x.migratePptxReadings()).skipped[0].why, /no pptx text layer/);
@@ -179,6 +201,7 @@ test("R68: a reading already marked moves nothing; one written after the migrati
   const first = await d.x.migratePptxReadings({ limit: 1 });
   assert.deepEqual([first.done, first.examined], [false, 1]);
   const [, late] = [d.digest, other].sort();
+  /** @type {OldReading} */
   const rewritten = { ...(await oldReading()), basis: "written again after the migration started" };
   d.x.writeReading({ bundleId: "INFO-1", captureSha: late, reading: rewritten, profileFormat: "pptx", composed: true });
   const rest = await d.x.migratePptxReadings();
@@ -196,9 +219,10 @@ test("R68: bytes not held, or a stored reading that changed while the bytes were
   assert.deepEqual(a.x.readingFor(a.digest).reading, a.old);
   const ev2 = bucket();
   const b = await seeded({ evidence: ev2 });
+  /** @type {OldReading} */
   const newer = { ...(await oldReading()), basis: "a promotion that landed meanwhile" };
   const get = ev2.get.bind(ev2);
-  ev2.get = async (k) => { b.x.writeReading({ bundleId: "INFO-1", captureSha: b.digest, reading: newer, composed: true }); return get(k); };
+  ev2.get = async (/** @type {string} */ k) => { b.x.writeReading({ bundleId: "INFO-1", captureSha: b.digest, reading: newer, composed: true }); return get(k); };
   const ob = await b.x.migratePptxReadings();
   assert.match(ob.skipped[0].why, /changed while/);
   assert.deepEqual(b.x.readingFor(b.digest).reading, newer);
@@ -223,6 +247,7 @@ test("R68 R44 R46: the pure migration re-grades and resolves nothing, changes th
   assert.deepEqual(next.entities.map((e) => [e.ref, e.kind, e.key, e.label, e.facts]),
                    old.entities.map((e) => [e.ref, e.kind, e.key, e.label, e.facts]));
   assert.equal(next.migrated.n439.at, "2026-10-01T00:00:00Z");
+  /** @type {OldReading} */
   const bare = { ...old }; delete bare.text_chars; delete bare.text_glyphs; delete bare.text_undetermined; delete bare.container_extent;
   const n2 = n439MigratedReading(bare, map, textOf(NEW));
   for (const k of ["text_chars", "text_glyphs", "text_undetermined", "container_extent"]) assert.equal(k in n2, false, k);
@@ -236,10 +261,12 @@ test("R20 R68: a promotion re-submitting the pre-N439 reading with the same `at`
   const f = await seeded();
   await f.x.migratePptxReadings();
   const migrated = f.x.readingFor(f.digest).reading;
+  /** @param {unknown} reading */
   const files = (reading) => [{ path: "data/provenance.json",
     text: JSON.stringify({ documents: [{ capture: { sha256: f.digest }, reading, profile: { format: { format: "pptx" } } }] }) }];
   f.x.projectPromotion({ bundleId: "INFO-1", files: files(f.old), author: null });
   assert.deepEqual(f.x.readingFor(f.digest).reading, migrated);
+  /** @type {OldReading} */
   const later = { ...f.old, at: "2026-09-30T00:00:00Z" };
   f.x.projectPromotion({ bundleId: "INFO-1", files: files(later), author: null });
   assert.deepEqual(f.x.readingFor(f.digest).reading, later);
@@ -249,13 +276,15 @@ test("R68 R66: on a Durable Object both migrations are started by migrate(), the
   const evidence = bucket();
   const f = await seeded({ evidence });
   const word = await hold(evidence, docx(wp(wr("a"), box([wp(wr("b"))])) + wp(wr("c"))));
+  /** @param {number} para */
   const P = (para) => ({ kind: "doc-para", ref: `¶${para + 1}`, para, run: null });
   f.x.writeReading({ bundleId: "INFO-1", captureSha: word, profileFormat: "docx", composed: true,
     reading: { content_type: "doc", found: true, at: AT, text_container: "docx",
                entities: [{ key: "c", kind: "c", label: null, facts: {}, ref: "c:c", source: P(3) }],
                text_source: layerChainFor(null, { tier: 1, container: "docx" }) } });
   const { Extraction } = await import("../../../src/extraction/index.mjs");
-  const record = { evidenceStore: () => f.core.evidenceStore(), transact: (fn) => f.core.transact(fn), readFile: () => null };
+  const record = { evidenceStore: () => f.core.evidenceStore(), transact: (/** @type {() => unknown} */ fn) => f.core.transact(fn), readFile: () => null };
+  /** @type {unknown[]} */
   const waited = [];
   const x2 = new Extraction(f.s, { record, membership: f.membership, env: {}, host: { waitUntil: (p) => waited.push(p) } });
   x2.migrate();
@@ -292,7 +321,8 @@ test("R68 (T38, N786; K2296): after a whole-store purge a .pptx reading written 
   assert.equal(pptxRenumberingMoves(pptxRenumbering(await pptxEntry.parts(bytes))), true, "the deck holds a branch N439 does not read");
   w.x.writeReading({ bundleId: "INFO-1", captureSha: d, reading: r.reading, textUnits: r.text_units, profileFormat: "pptx" });
   /* the object restarts over the same storage: the row stands, done, its cutoff the boot's */
-  const record = { evidenceStore: () => w.core.evidenceStore(), transact: (fn) => w.core.transact(fn), readFile: () => null };
+  const record = { evidenceStore: () => w.core.evidenceStore(), transact: (/** @type {() => unknown} */ fn) => w.core.transact(fn), readFile: () => null };
+  /** @type {unknown[]} */
   const waited = [];
   const x2 = new Extraction(w.s, { record, membership: w.membership, env: {}, host: { waitUntil: (p) => waited.push(p) } });
   x2.migrate();
