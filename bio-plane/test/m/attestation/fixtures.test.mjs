@@ -3,14 +3,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { attestationsOfBadSha, noKeyInstanceSign, keylessAttestation } from "./fixtures.mjs";
+import { attestationsRead, signRead } from "./fixture.mjs";
 
 test("R7: the attestationsOfBadSha fixture is attestationsOf's real refusal for a text that is no digest, with no attestations read", () => {
-  const a = attestationsOfBadSha();
+  const a = attestationsRead(attestationsOfBadSha());
   assert.deepEqual([a.ok, a.reason, a.attestations], [false, "BAD_SHA", undefined]);
 });
 
 test("R5: the noKeyInstanceSign fixture is instanceSign's real RECEIPT_NO_KEY on the keyless object", async () => {
-  const a = await noKeyInstanceSign();
+  const a = signRead(await noKeyInstanceSign());
   assert.deepEqual([a.ok, a.reason, a.code], [false, "RECEIPT_NO_KEY", "RECEIPT_NO_KEY"]);
   assert.equal(a.check, "C-103.7");
 });

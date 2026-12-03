@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, run, network, text } from "./fixture.mjs";
 import { acquire, stageTimes } from "../../../src/acquisition/index.mjs";
+/** @import { Timings } from '../../../src/acquisition/index.mjs' */
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /* a 75 KB PDF: the header, filler to size, the trailer */
@@ -57,7 +58,7 @@ test("R95: a refusal carries the times of the stages that ran, and only those", 
 test("R95: a caller that stops waiting reads the stage under way and the stages done from the timings it handed in", async () => {
   const w = world();
   const url = "https://slow.example/page.pdf";
-  const live = {};
+  const live = /** @type {Timings} an empty object the act fills in as its stages run */ (/** @type {unknown} */ ({}));
   const net = network({ [url]: async () => { await sleep(500); return pdf(); } });
   try {
     const call = acquire(w.store, { locator: url }, { cls: "member", member: true, sessMember: "m1", storeName: "bio", timings: live });
@@ -90,7 +91,7 @@ test("R95 (fix round 4, C5a): a call that throws in `read` answers a refusal wit
   const w = world();
   w.b.put = async () => { throw new Error("bucket exploded"); };
   const url = "https://oakland.example/throws.pdf";
-  const handed = {};
+  const handed = /** @type {Timings} an empty object the act fills in as its stages run */ (/** @type {unknown} */ ({}));
   const r = await run(w, { [url]: pdf }, { locator: url }, { timings: handed });
   assert.equal(r.status, 500);
   assert.equal(r.body.ok, false);
@@ -118,7 +119,7 @@ test("R95 (fix round 9, G177): a clock that moves 1.5 ms between reads leaves a 
   let drift = 0;
   performance.now = () => { if (moving) drift += 1.5; return real() + drift; };
   try {
-    const handed = {};
+    const handed = /** @type {Timings} an empty object the act fills in as its stages run */ (/** @type {unknown} */ ({}));
     const r = await run(w, { [url]: pdf }, { locator: url }, { timings: handed });
     assert.equal(r.body.reason, "ACQUIRE_FAILED");
     const later = stageTimes(handed);

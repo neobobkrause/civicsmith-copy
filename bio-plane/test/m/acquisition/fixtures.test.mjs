@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { acquireRefusals, archiveAnswer, archiveNotHeld, keyedServiceOff, notHeldRange, owedFetchAnswer, owedRunAnswer } from "./fixtures.mjs";
 import { DELIVERY_FINAL } from "../../../src/acquisition/index.mjs";
+import { answerOf } from "./fixture.mjs";
 
 test("fixtures acquireRefusals: the real acquire answers 502 SOURCE_REFUSED with the source's status, 502 FETCH_FAILED, and 409 NOT_ELIGIBLE for the archive arm; an unknown kind throws", async () => {
   const sr = await acquireRefusals({ kind: "source_refused" });
@@ -24,14 +25,14 @@ test("fixtures archiveAnswer R39 R41: the real acquire over a generated archive 
 });
 
 test("fixtures archiveNotHeld R38: unpack of an archive this capture does not hold is ARCHIVE_NOT_HELD with its row", async () => {
-  const r = await archiveNotHeld();
+  const r = answerOf(await archiveNotHeld());
   assert.deepEqual([r.ok, r.reason, r.code, r.check], [false, "ARCHIVE_NOT_HELD", "ARCHIVE_NOT_HELD", "C-139.1"]);
   assert.equal(r.archive.length, 64);
-  assert.notEqual((await archiveNotHeld({ archiveSha: "b".repeat(64) })).archive, r.archive);
+  assert.notEqual(answerOf(await archiveNotHeld({ archiveSha: "b".repeat(64) })).archive, r.archive);
 });
 
 test("fixtures keyedServiceOff R36 R37: a citation lookup for a team that holds no key is KEYED_SERVICE_OFF for courtlistener, credentials' own row", async () => {
-  const r = await keyedServiceOff();
+  const r = answerOf(await keyedServiceOff());
   assert.deepEqual([r.ok, r.reason, r.code, r.service, r.check], [false, "KEYED_SERVICE_OFF", "KEYED_SERVICE_OFF", "courtlistener", "C-96.21"]);
 });
 
@@ -43,7 +44,7 @@ test("fixtures owedFetchAnswer R105 R111 R116: a parked fetch run by the alarm e
   assert.deepEqual(await owedFetchAnswer({ kind: "done" }), { ok: true, done: true });
   assert.deepEqual(await owedFetchAnswer({ kind: "outstanding" }), { ok: true, done: false, outstanding: 1, reason: "DELIVERY_FAILED" });
   assert.deepEqual(await owedFetchAnswer({ kind: "gone" }), { ok: true, done: true, reason: "NO_SUCH_SESSION" });
-  const held = await owedFetchAnswer({ kind: "final" });
+  const held = answerOf(await owedFetchAnswer({ kind: "final" }));
   assert.deepEqual([held.ok, held.done, held.final, held.reason], [true, true, true, "CAPTURE_HELD_BY_ANOTHER_BUNDLE"]);
   assert.deepEqual(Object.keys(held.detail).sort(), ["capture_sha", "holder", "kind"]);
   for (const reason of DELIVERY_FINAL.filter((r) => r !== "CAPTURE_HELD_BY_ANOTHER_BUNDLE")) {
@@ -63,7 +64,7 @@ test("fixtures owedRunAnswer R100 R104 R111 R118: a pending render run by the al
   assert.deepEqual([failed.done, failed.final, failed.reason, typeof failed.detail], [true, true, "RENDER_FAILED", "string"]);
   const nap = await owedRunAnswer({ kind: "final", reason: "RENDER_NOT_A_PAGE" });
   assert.deepEqual([nap.done, nap.final, nap.reason], [true, true, "RENDER_NOT_A_PAGE"]);
-  const held = await owedRunAnswer({ kind: "final", reason: "CAPTURE_HELD_BY_ANOTHER_BUNDLE" });
+  const held = answerOf(await owedRunAnswer({ kind: "final", reason: "CAPTURE_HELD_BY_ANOTHER_BUNDLE" }));
   assert.deepEqual([held.done, held.final, held.reason, Object.keys(held.detail).sort()], [true, true, "CAPTURE_HELD_BY_ANOTHER_BUNDLE", ["capture_sha", "holder", "kind"]]);
   const big = await owedRunAnswer({ kind: "final", reason: "TOO_LARGE" });
   assert.deepEqual([big.final, big.reason], [true, "TOO_LARGE"]);
