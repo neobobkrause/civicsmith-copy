@@ -109,6 +109,56 @@ import { CALIBRATION_CHECKS } from "./calibration/checks.mjs";
 import { word, localize } from "./setup-words/index.mjs";
 
 /* ------------------------------------------------------------------ *
+ * The kinds this module states (coding standard S4)
+ * ------------------------------------------------------------------ */
+
+/** A refusal code of the family (C-42), one of `CALIBRATION_CHECKS`' keys.
+ *  @typedef {keyof typeof CALIBRATION_CHECKS} CalibrationCode */
+/**
+ * A refusal of the construct's rules (R1, R3), carrying its catalogue row (R14).
+ * @typedef {Object} CalibrationRefusal
+ * @property {false} ok
+ * @property {CalibrationCode} code
+ * @property {string} check the row's id, `C-42.<n>`
+ * @property {string} translation the row's words
+ * @property {string} detail why this value was refused
+ */
+/** A verdict `compare` answers (R2). @typedef {"worse" | "better" | "same" | "incomparable"} DriftVerdict */
+/**
+ * What a drift verdict is allowed to cause (R2, R13): an obligation only for `worse`, and never a re-grade.
+ * @typedef {Object} Drift
+ * @property {DriftVerdict} verdict
+ * @property {boolean} raises_obligation
+ * @property {false} regrades
+ * @property {string} why
+ */
+/**
+ * When an engine's next probe is due (R3): at once for a never-probed engine, else never later than the cadence's
+ * own instant, `cadence_at`; `from` says what set it.
+ * @typedef {{at: number, from: "never-probed", why: string}
+ *   | {at: number, from: "cadence" | "signal", cadence_at: number, why: string}} ProbeDue
+ */
+/**
+ * What `nextProbeDue` reads: the instant the last probe ran (anything but a finite number is never probed), the
+ * announcement signals (each read only for a finite `probe_by`; anything but a list is none), and the cadence.
+ * @typedef {Object} ProbeHistory
+ * @property {unknown} [lastAt]
+ * @property {unknown} [signals]
+ * @property {number} [cadenceMs] absent is `CALIBRATION_CADENCE_MS`
+ */
+/** A value's own fields, read only after it is known to be an object. @typedef {{[key: string]: unknown}} Fields */
+
+/* A value handed in, as its fields when it is an object and not a list, else null. */
+/** @param {unknown} v @returns {Fields | null} */
+const fieldsOf = (v) => (v && typeof v === "object" && !Array.isArray(v) ? /** @type {Fields} */ (v) : null);
+/* A value's field as reading it does: undefined for a value that holds none. */
+/** @param {unknown} v @param {string} k @returns {unknown} */
+const fieldOf = (v, k) => (v != null && (typeof v === "object" || typeof v === "function")
+  ? /** @type {Fields} */ (v)[k] : undefined);
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+
+/* ------------------------------------------------------------------ *
  * The declared constants
  * ------------------------------------------------------------------ */
 
@@ -116,11 +166,13 @@ import { word, localize } from "./setup-words/index.mjs";
  *  One home: the store's consumer reads this, the suite reads this, and
  *  SCHEDULER.md quotes it by name rather than re-typing the number — the
  *  hand-carried-number failure is this project's most-repeated finding. */
+/** @type {number} */
 export const CALIBRATION_CADENCE_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** The human name for the cadence, composed FROM the constant so it cannot
  *  drift from it. A sentence that disagrees with the number beside it is the
  *  same defect one altitude up. */
+/** @param {number} [ms] absent is `CALIBRATION_CADENCE_MS` @returns {string} */
 export function cadenceSentence(ms = CALIBRATION_CADENCE_MS) {
   const days = ms / (24 * 60 * 60 * 1000);
   return word("calibration.probe_per_calibratable", { days: String(Number.isInteger(days) ? days : days.toFixed(2)) });
@@ -129,12 +181,14 @@ export function cadenceSentence(ms = CALIBRATION_CADENCE_MS) {
 /** The verdicts `compare` can return. Named rather than spelled, because every
  *  rule below asks which one it got and a literal in three places is three
  *  places to get it wrong. */
+/** @type {{WORSE: "worse", BETTER: "better", SAME: "same", INCOMPARABLE: "incomparable"}} */
 export const DRIFT = { WORSE: "worse", BETTER: "better", SAME: "same", INCOMPARABLE: "incomparable" };
 
 /** What a probe must name about itself. A probe id and a corpus digest: the id
  *  says WHICH probe, the digest says WHICH INPUTS — because "we ran the probe"
  *  against a quietly changed corpus is two measurements wearing one name, and
  *  the whole point of storing the inputs is that a later reader can tell. */
+/** @type {string[]} */
 export const PROBE_REQUIRED = ["probe_id", "probe_inputs", "scores"];
 
 /* ------------------------------------------------------------------ *
@@ -142,6 +196,7 @@ export const PROBE_REQUIRED = ["probe_id", "probe_inputs", "scores"];
  * STRING LITERAL at its site, so the guard can see it.
  * ------------------------------------------------------------------ */
 
+/** @param {CalibrationCode} key @param {string} detail @returns {CalibrationRefusal} */
 function refusal(key, detail) {
   const row = CALIBRATION_CHECKS[key];
   return { ok: false, code: key, check: row.check, translation: row.translation, detail };
@@ -151,8 +206,10 @@ function refusal(key, detail) {
    so WEAKER is a HIGHER index. Read from the imported array rather than written
    down, so the letters have exactly one home — `textchain.mjs`'s own reasoning,
    and the reason a fifth letter would need no edit here either. */
+/** @param {unknown} letter @returns {number | null} */
 function rank(letter) {
-  const i = BASIS_GRADES.indexOf(letter);
+  /* The scale holds letters only, so a value that is not text is in no place on it. */
+  const i = typeof letter === "string" ? BASIS_GRADES.indexOf(letter) : -1;
   return i < 0 ? null : i;
 }
 
@@ -177,10 +234,12 @@ function rank(letter) {
  *  establish a fidelity letter measured something real — that the engine's
  *  fidelity is UNDETERMINED — and recording it is strictly better than
  *  recording nothing, because it is DATED: a later reader knows somebody looked
- *  and when. What is refused is a calibration with no probe behind it at all. */
+ *  and when. What is refused is a calibration with no probe behind it at all.
+ *  @param {unknown} cal
+ *  @returns {CalibrationRefusal | null} */
 export function checkCalibration(cal) {
   /* DEC-49 REGION is-calibration-shape */
-  const c = cal && typeof cal === "object" && !Array.isArray(cal) ? cal : null;
+  const c = fieldsOf(cal);
   if (!c)
     return refusal("CAL_SHAPE", localize("calibration.calibration.a_calibration_is_an_object", "a calibration is an object; got {v1}", { v1: String(cal === null ? "null" : typeof cal) }));
   if (!(typeof c.engine === "string" && c.engine.trim()) || !(typeof c.version === "string" && c.version.trim()))
@@ -233,18 +292,24 @@ export function checkCalibration(cal) {
  *  and the direction from `null` to a letter is BETTER for the mirror-image
  *  reason. Two nulls are the SAME: nothing was bounded before and nothing is
  *  now, and raising an obligation for that would be raising one every cadence
- *  for ever on an engine nobody has managed to measure. */
+ *  for ever on an engine nobody has managed to measure.
+ *  @param {unknown} next
+ *  @param {unknown} prev
+ *  @returns {DriftVerdict} */
 export function compare(next, prev) {
   if (checkCalibration(next)) return DRIFT.INCOMPARABLE;
   if (prev == null) return DRIFT.SAME;          /* the FIRST calibration drifts from nothing */
   if (checkCalibration(prev)) return DRIFT.INCOMPARABLE;
+  /* Both passed `checkCalibration`, so both are objects with their fields. */
+  const n = fieldsOf(next), p = fieldsOf(prev);
+  if (!n || !p) return DRIFT.INCOMPARABLE;
   /* A calibration of a DIFFERENT engine is not a supersession of this one. The
      caller is expected to have matched them; this refuses to compare anyway,
      because an accidental cross-engine comparison would raise an obligation
      naming transcriptions that have nothing to do with the measurement. */
-  if (next.engine !== prev.engine) return DRIFT.INCOMPARABLE;
-  const rn = next.cap == null ? null : rank(next.cap);
-  const rp = prev.cap == null ? null : rank(prev.cap);
+  if (n.engine !== p.engine) return DRIFT.INCOMPARABLE;
+  const rn = n.cap == null ? null : rank(n.cap);
+  const rp = p.cap == null ? null : rank(p.cap);
   if (rn == null && rp == null) return DRIFT.SAME;
   if (rn == null) return DRIFT.WORSE;           /* a bound was lost */
   if (rp == null) return DRIFT.BETTER;          /* a bound was gained */
@@ -261,17 +326,19 @@ export function compare(next, prev) {
  *  making the drift handler re-grade, and a boolean that could be flipped by an
  *  argument is a boolean a caller can flip by accident. The field exists so the
  *  suite can assert on it by name rather than by inferring it from a store
- *  read — an absence proves nothing about whether the rule is enforced. */
+ *  read — an absence proves nothing about whether the rule is enforced.
+ *  @param {unknown} verdict a `compare` verdict; anything else is `incomparable`
+ *  @returns {Drift} */
 export function drifted(verdict) {
   switch (verdict) {
     case DRIFT.WORSE:
-      return { verdict, raises_obligation: true, regrades: false,
+      return { verdict: DRIFT.WORSE, raises_obligation: true, regrades: false,
                why: localize("calibration.calibration.this_engine_now_measures_worse", "this engine now measures WORSE than the calibration these transcriptions were graded under, so legs resting on the old cap OVERCLAIM. The record names exactly which transcriptions those are and changes none of them: what a worse measurement establishes is a reason for a member to look, not a new letter to stamp (DEC-4, no machine mints a grade)") };
     case DRIFT.BETTER:
-      return { verdict, raises_obligation: false, regrades: false,
+      return { verdict: DRIFT.BETTER, raises_obligation: false, regrades: false,
                why: localize("calibration.calibration.this_engine_now_measures_better", "this engine now measures BETTER. Nothing is raised and nothing moves: a grade rises only by an authored act, so an automatic upgrade here would be your team's Civicsmith making a claim nobody authored (DEC-4)") };
     case DRIFT.SAME:
-      return { verdict, raises_obligation: false, regrades: false,
+      return { verdict: DRIFT.SAME, raises_obligation: false, regrades: false,
                why: word("calibration.why.measurement_agrees_supersedes") };
     default:
       return { verdict: DRIFT.INCOMPARABLE, raises_obligation: false, regrades: false,
@@ -300,14 +367,19 @@ export function drifted(verdict) {
  *  A NEVER-PROBED ENGINE IS DUE NOW, not one cadence from now. An engine whose
  *  fidelity nothing has ever measured is the case with the LEAST standing to
  *  wait, and defaulting it to a cadence away would mean a newly registered
- *  engine sits unmeasured for a month while the record grades against it. */
+ *  engine sits unmeasured for a month while the record grades against it.
+ *  @param {ProbeHistory} [history]
+ *  @returns {ProbeDue} */
 export function nextProbeDue({ lastAt = null, signals = [], cadenceMs = CALIBRATION_CADENCE_MS } = {}) {
-  if (!Number.isFinite(lastAt)) return { at: 0, from: "never-probed",
+  if (typeof lastAt !== "number" || !Number.isFinite(lastAt)) return { at: 0, from: "never-probed",
     why: word("calibration.why.nothing_probed_engine") };
   const cadenceAt = lastAt + cadenceMs;
-  let at = cadenceAt, from = "cadence";
-  for (const s of (Array.isArray(signals) ? signals : [])) {
-    const by = s && Number.isFinite(s.probe_by) ? s.probe_by : null;
+  let at = cadenceAt;
+  /** @type {"cadence" | "signal"} */
+  let from = "cadence";
+  for (const s of (isList(signals) ? signals : [])) {
+    const probeBy = s ? fieldOf(s, "probe_by") : undefined;
+    const by = typeof probeBy === "number" && Number.isFinite(probeBy) ? probeBy : null;
     if (by == null) continue;
     /* ONLY EARLIER. The comparison is written as a strict "is this sooner",
        rather than as an assignment guarded by a later check, so the only way a
@@ -326,10 +398,12 @@ export function nextProbeDue({ lastAt = null, signals = [], cadenceMs = CALIBRAT
 
 /** Is this announcement signal well-formed, and is it asking for something a
  *  watch is allowed to ask for? The ONE refusal here is the one that matters:
- *  a signal that claims to BE a measurement. */
+ *  a signal that claims to BE a measurement.
+ *  @param {unknown} sig
+ *  @returns {CalibrationRefusal | null} */
 export function checkSignal(sig) {
   /* DEC-49 REGION is-calibration-signal */
-  const s = sig && typeof sig === "object" && !Array.isArray(sig) ? sig : null;
+  const s = fieldsOf(sig);
   if (!s) return refusal("CAL_SIGNAL_SHAPE", localize("calibration.calibration.an_announcement_signal_is_an", "an announcement signal is an object"));
   if (!(typeof s.engine === "string" && s.engine.trim()))
     return refusal("CAL_SIGNAL_SHAPE", localize("calibration.calibration.an_announcement_signal_names_the", "an announcement signal names the engine it is about"));

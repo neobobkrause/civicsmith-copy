@@ -7,23 +7,36 @@ import { DatabaseSync } from "node:sqlite";
 import { RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { CALIBRATION_SCHEMA } from "../../../src/calibration/index.mjs";
 
+/** @import { Row, RecordStorage } from "../../../src/record-core/index.mjs" */
+/** A value node:sqlite binds. @typedef {string | number | bigint | null | Uint8Array} Binding */
+/**
+ * The stand-in, a storage as record-core reads one: the database, a switch that makes every statement fail, and the
+ * storage's SQL; its transactions are record-core's `transactionSync`.
+ * @typedef {RecordStorage & {db: DatabaseSync, broken: boolean, sql: {exec: (q: string, ...args: unknown[]) => readonly Row[]}}} TestStorage
+ */
+
+/** @param {DatabaseSync} db @param {string} text */
 const run = (db, text) => {
   const bare = text.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const t of bare.split(";")) if (t.trim()) db.exec(t);
 };
 
+/** @param {{calibration?: boolean}} [options] @returns {TestStorage} */
 export function storage({ calibration = true } = {}) {
   const db = new DatabaseSync(":memory:");
   let n = 0;
+  /** @type {TestStorage} */
   const s = {
     db,
     broken: false,
     sql: {
       exec(q, ...args) {
         if (s.broken) throw new Error("storage unavailable");
-        return db.prepare(q).all(...args.map((a) => (a === undefined ? null : a)));
+        /* A test binds only values SQLite takes, and undefined, which it binds as null. */
+        return db.prepare(q).all(...args.map((a) => (a === undefined ? null : /** @type {Binding} */ (a))));
       },
     },
+    /** @template T @param {() => T} fn @returns {T} */
     transactionSync(fn) {
       const sp = `sp${n++}`;
       db.exec(`SAVEPOINT ${sp}`);
@@ -39,7 +52,8 @@ export function storage({ calibration = true } = {}) {
 }
 
 /* Every row of every table, for "nothing changed" comparisons. */
+/** @param {TestStorage} s @param {string[] | null} [only] */
 export const dump = (s, only = null) => Object.fromEntries(
   s.db.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all()
-    .map((r) => r.name).filter((t) => (only ? only.includes(t) : true))
+    .map((r) => String(r.name)).filter((t) => (only ? only.includes(t) : true))
     .map((t) => [t, JSON.stringify(s.db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all())]));
