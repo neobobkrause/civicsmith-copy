@@ -266,9 +266,9 @@
  * @property {boolean} [fallback]
  * @property {string} [contract]
  * @property {(ctx: DoctypeContext) => Detection | null | undefined} detect
- * @property {(ctx: DoctypeContext) => TypeReading | null | undefined} [parse]
- * @property {(before: TypeReading | null | undefined, after: TypeReading | null | undefined, ctx: DoctypeContext) => TypeAssessment | null | undefined} [assess]
- * @property {(before: TypeReading | null | undefined, after: TypeReading | null | undefined, ctx: DoctypeContext) => Connection[] | null | undefined} [connections]
+ * @property {((ctx: DoctypeContext) => TypeReading | null | undefined) | undefined} [parse]
+ * @property {((before: TypeReading | null | undefined, after: TypeReading | null | undefined, ctx: DoctypeContext) => TypeAssessment | null | undefined) | undefined} [assess]
+ * @property {((before: TypeReading | null | undefined, after: TypeReading | null | undefined, ctx: DoctypeContext) => Connection[] | null | undefined) | undefined} [connections]
  */
 /**
  * A record of counts by label, as a fact of an entity: an item's vote tally as the clerk recorded it (`{ aye: 3, excused: 1 }`).
