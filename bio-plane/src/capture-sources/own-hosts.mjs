@@ -20,6 +20,9 @@ function hostKey(host) {
   return h;
 }
 
+/** A list, read element by element as values of no known kind. @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+
 /** `true` exactly when `host` (lower-cased, port and trailing dot removed) equals an entry of `ownHosts` or ends with
  *  one of its suffix entries (`.example.workers.dev`); `false` for anything else, a bad host or list included.
  * @param {unknown} host any value; only a non-empty string can be an own host
@@ -27,7 +30,7 @@ function hostKey(host) {
  * @returns {boolean} */
 export function isOwnHost(host, ownHosts) {
   try {
-    if (!Array.isArray(ownHosts) || ownHosts.length === 0) return false;
+    if (!isList(ownHosts) || ownHosts.length === 0) return false;
     const h = hostKey(host);
     if (h === "") return false;
     for (const entry of ownHosts) {

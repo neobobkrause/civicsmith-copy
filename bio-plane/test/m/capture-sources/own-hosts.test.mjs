@@ -27,7 +27,7 @@ test("R65: false for a host that is not a non-empty string and for an absent, em
   /* Entries that are not strings, or empty, stand for nothing; a bare "." is not every host. */
   assert.equal(isOwnHost("plane.grp.example", [null, 5, "", "  ", "."]), false);
   assert.equal(isOwnHost("plane.grp.example", [null, "plane.grp.example"]), true);
-  const hostile = new Proxy([], { get() { throw new Error("boom"); } });
+  const hostile = new Proxy(/** @type {string[]} */ ([]), { get() { throw new Error("boom"); } });
   assert.equal(isOwnHost("plane.grp.example", hostile), false);
   /* Pure: the same answer for the same inputs, and the list is not changed. */
   const list = [...OWN];
