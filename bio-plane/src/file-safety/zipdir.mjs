@@ -6,22 +6,59 @@
  * relationship parts `memberText` is asked for, and runs nothing. */
 import { ARCHIVE_DIRECTORY_MAX, ARCHIVE_ENTRIES_MAX, ARCHIVE_NAME_MAX, STRUCTURAL_PART_MAX } from "../ooxml.mjs";
 
+/**
+ * A range source: the file's size, and a reader of `length` bytes at `offset` (or a promise of them).
+ * @typedef {Object} ByteRange
+ * @property {number} size
+ * @property {(offset: number, length: number) => Promise<Uint8Array> | Uint8Array} read
+ */
+/**
+ * One central-directory record: its name, general-purpose flags, method, sizes, local header's offset, and whether it is encrypted.
+ * @typedef {Object} DirEntry
+ * @property {string} name
+ * @property {number} flags
+ * @property {number} method
+ * @property {number} compressed
+ * @property {number} uncompressed
+ * @property {number} offset
+ * @property {boolean} encrypted
+ */
+/**
+ * A ZIP's central directory read from its end: every record in file order, and whether any is encrypted.
+ * @typedef {Object} ZipDirectory
+ * @property {true} ok
+ * @property {DirEntry[]} entries
+ * @property {boolean} encrypted
+ */
+/** @typedef {{ ok: false, why: string }} ZipRefusal a named reason, never a throw */
+/** @typedef {ZipDirectory | ZipRefusal} ZipDirectoryResult */
+/** @typedef {{ ok: true, text: string } | ZipRefusal} MemberTextResult */
+
 const SIG_EOCD = 0x06054b50, SIG_LOC64 = 0x07064b50, SIG_REC64 = 0x06064b50, SIG_CENTRAL = 0x02014b50, SIG_LOCAL = 0x04034b50;
-const u16 = (b, o) => b[o] | (b[o + 1] << 8);
-const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+/** @type {(b: Uint8Array, o: number) => number} */
+const u16 = (b, o) => (b[o] ?? 0) | ((b[o + 1] ?? 0) << 8);
+/** @type {(b: Uint8Array, o: number) => number} */
+const u32 = (b, o) => ((b[o] ?? 0) | ((b[o + 1] ?? 0) << 8) | ((b[o + 2] ?? 0) << 16) | ((b[o + 3] ?? 0) << 24)) >>> 0;
+/** @type {(b: Uint8Array, o: number) => number} */
 const u64 = (b, o) => u32(b, o) + u32(b, o + 4) * 4294967296;
 const LATIN1 = new TextDecoder("latin1");
 const UTF8 = new TextDecoder("utf-8");
 
 /** Whether the tail of a file holds a ZIP end record whose directory lies inside the file (a ZIP a PDF, an image or a text
- *  was joined to), from the last `window` bytes alone. */
+ *  was joined to), from the last `window` bytes alone.
+ * @param {unknown} tail the file's last bytes; anything else holds no end record
+ * @returns {boolean}
+ */
 export function hasZipEnd(tail) {
   if (!(tail instanceof Uint8Array)) return false;
   for (let p = tail.length - 22; p >= 0; p--) if (u32(tail, p) === SIG_EOCD && p + 22 + u16(tail, p + 20) === tail.length) return true;
   return false;
 }
 
-/** `{ok:true, entries:[{name, flags, method, compressed, uncompressed, offset, encrypted}], encrypted}` or `{ok:false, why}`. */
+/** `{ok:true, entries:[{name, flags, method, compressed, uncompressed, offset, encrypted}], encrypted}` or `{ok:false, why}`.
+ * @param {ByteRange} src
+ * @returns {Promise<ZipDirectoryResult>}
+ */
 export async function readDirectory(src) {
   try {
     const size = src.size;
@@ -45,6 +82,7 @@ export async function readDirectory(src) {
     if (cdSize > ARCHIVE_DIRECTORY_MAX) return { ok: false, why: "ARCHIVE_DIRECTORY_MAX" };
     if (cdOffset + cdSize > size) return { ok: false, why: "central_directory_truncated" };
     const cd = await src.read(cdOffset, cdSize);
+    /** @type {DirEntry[]} */
     const entries = [];
     let p = 0, encrypted = false;
     for (let i = 0; i < total; i++) {
@@ -77,7 +115,12 @@ export async function readDirectory(src) {
   } catch { return { ok: false, why: "source_unreadable" }; }
 }
 
-/** One small member's text (a relationships part), at most `max` bytes inflated (ooxml's structural-part ceiling by default); `{ok:true, text}` or `{ok:false, why}`. */
+/** One small member's text (a relationships part), at most `max` bytes inflated (ooxml's structural-part ceiling by default); `{ok:true, text}` or `{ok:false, why}`.
+ * @param {ByteRange} src
+ * @param {DirEntry} entry
+ * @param {number} [max]
+ * @returns {Promise<MemberTextResult>}
+ */
 export async function memberText(src, entry, max = STRUCTURAL_PART_MAX) {
   try {
     if (entry.encrypted) return { ok: false, why: "MEMBER_ENCRYPTED" };
@@ -87,10 +130,12 @@ export async function memberText(src, entry, max = STRUCTURAL_PART_MAX) {
     const start = entry.offset + 30 + u16(lh, 26) + u16(lh, 28);
     if (start + entry.compressed > src.size) return { ok: false, why: "member_truncated" };
     const raw = await src.read(start, entry.compressed);
+    /** @type {Uint8Array} */
     let bytes;
     if (entry.method === 0) bytes = raw;
     else if (entry.method === 8) {
       const reader = new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+      /** @type {Uint8Array[]} */
       const chunks = []; let n = 0;
       for (;;) {
         const { done, value } = await reader.read();

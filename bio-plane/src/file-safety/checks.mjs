@@ -14,7 +14,11 @@
 import { rowWord, REASON_KEYS, PROVIDER_REASON_KEYS } from "./words.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
+/** @typedef {Readonly<{check: string, where: string, translation: string}>} CheckRow a refusal's row: its number, its one site and its words */
+/** @typedef {Readonly<{translation: string}>} ReasonWords a reason's words */
+/** @type {(fn: string, region: string) => string} */
 const at = (fn, region) => `src/file-safety/index.mjs ${fn} > ${region}`;
+/** @type {(check: string, where: string, translation: string) => CheckRow} */
 const row = (check, where, translation) => Object.freeze({ check, where, translation });
 
 /* ===========================================================================
@@ -102,9 +106,14 @@ export const FILE_SAFETY_CHECKS = Object.freeze({
 /* R6 (DEC-169 (1)): each reason a file is high risk, in the words "Opening a file" shows beside the mark, each the words of
    its key (`words.mjs`). `active` is the words of a kind of active content no row below names (a reader's newer kind), so
    no reason is ever shown blank. */
+/** @type {(key: string) => ReasonWords} */
 const reason = (key) => Object.freeze({ translation: word(key) });
+/** @type {{[code: string]: ReasonWords}} */
+const REASONS_BY_KEY = {};
+for (const [code, key] of Object.entries(REASON_KEYS)) REASONS_BY_KEY[code] = reason(key);
+/** @type {Readonly<{[code: string]: ReasonWords}>} */
 export const THREAT_REASONS = Object.freeze({
-  ...Object.fromEntries(Object.entries(REASON_KEYS).map(([code, key]) => [code, reason(key)])),
+  ...REASONS_BY_KEY,
   /* R54 (fix round 9, G136a, G136d): a file the file scanner could not read to its end (a limit, or a kind it cannot open) counts as not
      checked, never as clean; the limit or kind travels in the reason's own field. A stand-in owed to the design stream
      (`file-safety.checks.the_file_scanner_could_not_read`); the sentence is read by key. */

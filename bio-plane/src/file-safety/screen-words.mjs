@@ -4,7 +4,10 @@
    `notDrawn` takes the size and the bound in MB, one decimal. Stand-ins owed to the design stream (B491), the final sentences
    its to write. */
 import { localize } from "../setup-words/index.mjs";
+/** @import { WordVars } from "../setup-words/index.mjs" */
+/** @typedef {(vars: WordVars) => string} ScreenWord a sentence filled from its variables */
 
+/** @type {Readonly<{cut: ScreenWord, cutMore: ScreenWord, sheetsCut: ScreenWord, notDrawn: ScreenWord, sheetUnreadable: ScreenWord}>} */
 export const SCREEN_WORDS = Object.freeze({
   cut: (vars) => localize("screen.open-file.safe.cut", "Showing rows {from} to {to} of {total}. The original file holds the rest.", vars),
   cutMore: (vars) => localize("screen.open-file.safe.cut.more", "Showing rows {from} to {to}; the sheet goes on. The original file holds the rest.", vars),
