@@ -51,7 +51,7 @@ const sheetAt = (v, i) => { const sheet = v.sheets[i]; assert.ok(sheet, `sheet $
 /** @type {string[]} */
 const seen = [];
 /** The safe view of `bytes` asked in a child at the platform object's old space: the answer as the child wrote it.
- *  @param {NodeTestContext} t @param {string} name @param {Uint8Array} bytes @returns {Promise<unknown>} */
+ *  @param {{ after: (fn: () => void) => void, diagnostic: (message: string) => void }} t the test's context, of which only `after` and `diagnostic` are used @param {string} name @param {Uint8Array} bytes @returns {Promise<unknown>} */
 async function inChild(t, name, bytes) {
   const dir = mkdtempSync(join(tmpdir(), "g44-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
