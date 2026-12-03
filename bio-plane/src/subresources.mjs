@@ -38,17 +38,19 @@ import { localize } from "./setup-words/index.mjs";
 /** @import { Meter } from "./cpu.mjs" */
 
 /**
- * One reference a page makes to something it needs to render (R1): what it is, where it was found, and its region (R8).
- * @typedef {Object} HtmlRef
- * @property {string} ref the reference as written, trimmed
- * @property {string} kind stylesheet, css-asset, font, icon, image, media or script
- * @property {string} where the element and attribute it was found in
- * @property {string} region body or furniture
- * @property {string} region_basis the element or role that decided the region, or default
- * @property {string} [family] srcset, for a member of a responsive family (R2)
+ * What a reference found in a page carries when it belongs to a responsive family (R2).
+ * @typedef {Object} FamilyFields
+ * @property {string} [family] srcset, for a member of a responsive family
  * @property {number} [family_size]
  * @property {string} [evidentiary_prior]
  * @property {boolean} [collapsed] a member of a family that is not fetched
+ */
+/**
+ * One reference a page makes to something it needs to render (R1): what it is, where it was found, and its region (R8).
+ * @typedef {FamilyFields & {ref: string, kind: string, where: string, region: string, region_basis: string}} HtmlRef
+ * `ref` is the reference as written, trimmed; `kind` stylesheet, css-asset, font, icon, image, media or script;
+ * `where` the element and attribute it was found in; `region` body or furniture; `region_basis` the element or role
+ * that decided the region, or default.
  */
 /**
  * An item of the work list: a reference with the address it resolves against and its depth.
@@ -59,8 +61,8 @@ import { localize } from "./setup-words/index.mjs";
  * @property {number} depth the primary is 0; what it names directly is 1
  * @property {string} from the file it was found in
  * @property {string} against the address it resolves against
- * @property {string} [region]
- * @property {string} [region_basis]
+ * @property {string | undefined} [region]
+ * @property {string | undefined} [region_basis]
  * @property {string} [family]
  * @property {number} [family_size]
  * @property {string} [evidentiary_prior]
@@ -76,28 +78,25 @@ import { localize } from "./setup-words/index.mjs";
  * @property {string | null | undefined} sha256 null when its bytes are not held
  */
 /**
- * One reference's record (R16): fetched (`ok`), or not, with the reason from the closed set.
- * @typedef {Object} SubRecord
- * @property {string} url the resolved address, or the reference as written when it does not resolve
- * @property {string} kind
- * @property {boolean} ok
- * @property {string} [via]
- * @property {string} [from]
+ * The members a reference's record may carry beside its address, its kind and its outcome (R16, R17, R32).
+ * @typedef {Object} RecordFields
+ * @property {string} [via] the element and attribute it was found in
+ * @property {string} [from] the file it was found in
  * @property {number} [depth]
  * @property {string} [region]
  * @property {string} [region_basis]
- * @property {string} [origin]
+ * @property {string} [origin] same_host, same_site, third_party or unknown
  * @property {string | null} [host]
  * @property {boolean} [approximate]
- * @property {string} [family]
- * @property {number} [family_size]
+ * @property {string | undefined} [family]
+ * @property {number | undefined} [family_size]
  * @property {string} [evidentiary_prior]
  * @property {string} [considered_at] when this run decided about it
  * @property {number | null} [status]
- * @property {string} [reason]
+ * @property {string | undefined} [reason]
  * @property {boolean} [final]
  * @property {string} [scheme]
- * @property {string} [detail]
+ * @property {string | undefined} [detail]
  * @property {boolean} [fetched]
  * @property {number} [cap]
  * @property {number} [budgetBytes]
@@ -117,33 +116,32 @@ import { localize } from "./setup-words/index.mjs";
  * @property {RewriteEntry[]} [rewrite]
  */
 /**
- * One outbound link (R15, R34).
- * @typedef {Object} LinkRecord
- * @property {string} ref
- * @property {string} type anchor, intra, deferred or refused
- * @property {string | null} address
- * @property {string} as_of
+ * What every record of a reference holds before its outcome: the resolved address (or the reference as written
+ * when it does not resolve) and its kind.
+ * @typedef {RecordFields & {url: string, kind: string}} RecordStem
+ */
+/**
+ * One reference's record (R16): fetched (`ok`), or not, with the reason from the closed set.
+ * @typedef {RecordStem & {ok: boolean}} SubRecord
+ */
+/**
+ * The members a link's record may carry beside its reference, partition, address and date (R15, R34).
+ * @typedef {Object} LinkFields
  * @property {string} [origin]
  * @property {string | null} [host]
  * @property {boolean} [approximate]
  * @property {string | null} [fragment]
  * @property {string} [citation]
  * @property {string} [sha256]
- * @property {string} [reason]
+ * @property {string | undefined} [reason]
  * @property {string} [scheme]
  * @property {boolean} [held_at_capture]
  * @property {boolean} [chrome]
  * @property {string | null} [chrome_basis]
  */
 /**
- * What the extra fields of a link record may hold.
- * @typedef {Object} LinkExtra
- * @property {string | null} [fragment]
- * @property {string} [citation]
- * @property {string} [sha256]
- * @property {string} [reason]
- * @property {string} [scheme]
- * @property {boolean} [held_at_capture]
+ * One outbound link (R15, R34).
+ * @typedef {LinkFields & {ref: string, type: string, address: string | null, as_of: string}} LinkRecord
  */
 /**
  * One resource this run saw of the host, for the caller to file (R16).
@@ -216,6 +214,83 @@ import { localize } from "./setup-words/index.mjs";
  * @property {((sha: string) => string | null | undefined | Promise<string | null | undefined>) | null} [readBack]
  * @property {ResumeState | null} [resume]
  * @property {Meter} [meter] absent is a new `makeMeter()`
+ */
+/** @import { MeterReport } from "./cpu.mjs" */
+/**
+ * The manifest (R16): what the render companion's placeholders resolve to, and why anything was not fetched.
+ * @typedef {Object} Manifest
+ * @property {number} version
+ * @property {boolean} derived
+ * @property {string} of
+ * @property {string} of_sha256
+ * @property {string} base
+ * @property {string} generated
+ * @property {string} render
+ * @property {string} render_sha256
+ * @property {string} placeholder_scheme
+ * @property {string} unavailable
+ * @property {{cap: number, per_max_bytes: number, budget_bytes: number, css_max_depth: number}} limits
+ * @property {number} discovered
+ * @property {number} attempted
+ * @property {boolean} truncated
+ * @property {boolean} budget_exhausted
+ * @property {boolean} complete true only when nothing was cut short
+ * @property {MeterReport} compute
+ * @property {{reused: number, fetched: number, not_reused: Array<{url: string, kind: string, why: string | undefined}>, fresh_window_ms: number, min_documents: number, note: string}} reuse
+ * @property {PartFetchSpread} part_fetch_spread
+ * @property {number} outstanding
+ * @property {{limited: boolean, observed_ceiling: number | null, ceiling_used: number | null, spent_this_invocation: number, note: string}} platform
+ * @property {ManifestCounts} counts
+ * @property {SubRecord[]} subresources
+ * @property {LinkRecord[]} links
+ * @property {string} link_note
+ * @property {string} note
+ */
+/**
+ * @typedef {Object} ManifestCounts
+ * @property {number} fetched
+ * @property {number} failed
+ * @property {number} platform_limited
+ * @property {number} deferred
+ * @property {number} refused
+ * @property {number} skipped
+ * @property {number} scripts_held_unreferenced
+ * @property {number} bytes
+ * @property {{outside_the_document: number, third_party: number, collapsed_srcset: number}} not_fetched
+ * @property {{same_host: number, same_site: number, third_party: number}} by_origin
+ * @property {{anchor: number, intra: number, deferred: number, refused: number}} links
+ */
+/**
+ * One derived file `captureSubresources` names (R16).
+ * @typedef {Object} Rendition
+ * @property {string} file
+ * @property {string} kind
+ * @property {string} from_file
+ * @property {string} sha256
+ * @property {number} bytes
+ * @property {string} content_type
+ * @property {string} transform
+ * @property {string} reason
+ */
+/**
+ * What `captureSubresources` hands back (R16).
+ * @typedef {Object} CaptureResult
+ * @property {SubRecord[]} subresources
+ * @property {LinkRecord[]} links
+ * @property {SiteObservation[]} siteObservations
+ * @property {number} reused
+ * @property {Meter} meter
+ * @property {ResumeState | null} resumeState non-null exactly when something was deferred (R13)
+ * @property {Manifest} manifest
+ * @property {string} manifestSha
+ * @property {Uint8Array} manifestBytes
+ * @property {string} companionText
+ * @property {string} companionSha
+ * @property {Uint8Array} companionBytes
+ * @property {boolean} truncated
+ * @property {number} discovered
+ * @property {number} attempted
+ * @property {Rendition[]} renditions
  */
 
 /** OUR policy ceiling: how many fetches this instance is willing to spend on a
@@ -372,7 +447,9 @@ function tagScanner(src) {
 function mapTags(src, fn) {
   const tags = tagScanner(src);
   let out = "", last = 0;
-  for (let t; (t = tags.next(last)); last = t.end) {
+  /** @type {Tag | null} */
+  let t;
+  for (; (t = tags.next(last)); last = t.end) {
     const whole = src.slice(t.start, t.end);
     const r = fn(whole, t);
     out += src.slice(last, t.start) + (r === null ? whole : r);
@@ -386,7 +463,9 @@ function mapTags(src, fn) {
 function mapElements(s, name, fn) {
   const open = new RegExp(`<${name}\\b`, "gi"), close = new RegExp(`<\\/${name}\\s*>`, "gi");
   let out = "", last = 0;
-  for (let m; (m = open.exec(s)); ) {
+  /** @type {RegExpExecArray | null} */
+  let m;
+  for (; (m = open.exec(s)); ) {
     const gt = s.indexOf(">", m.index + m[0].length);
     if (gt === -1) break;
     close.lastIndex = gt + 1;
@@ -405,7 +484,9 @@ function mapElements(s, name, fn) {
 function dropOpenTags(s, name, drop = () => true) {
   const open = new RegExp(`<${name}\\b`, "gi");
   let out = "", last = 0;
-  for (let m; (m = open.exec(s)); ) {
+  /** @type {RegExpExecArray | null} */
+  let m;
+  for (; (m = open.exec(s)); ) {
     const gt = s.indexOf(">", m.index + m[0].length);
     if (gt === -1) break;
     if (drop(s.slice(m.index, gt + 1))) { out += s.slice(last, m.index); last = gt + 1; }
@@ -437,7 +518,8 @@ function cssUrlBody(t, i) {
     j++;
   }
   const k = skipWs(t, j);
-  return t.charCodeAt(k) === 41 ? { end: k + 1, g: [undefined, undefined, t.slice(i, j)] } : { skip: j };
+  if (t.charCodeAt(k) === 41) return { end: k + 1, g: [undefined, undefined, t.slice(i, j)] };
+  return { skip: j };
 }
 
 /** @typedef {{index: number, end: number, g: Array<string | undefined>}} CssMatch */
@@ -448,7 +530,9 @@ function cssUrls(t) {
   /** @type {CssMatch[]} */
   const out = [];
   const re = /url\(/gi;
-  for (let m; (m = re.exec(t)); ) {
+  /** @type {RegExpExecArray | null} */
+  let m;
+  for (; (m = re.exec(t)); ) {
     const b = cssUrlBody(t, m.index + 4);
     /* A `url(` ending inside the run that failed fails alike; one ending at its delimiter may not. */
     if (b.end === undefined) { re.lastIndex = Math.max(m.index + 1, b.skip - 4); continue; }
@@ -465,7 +549,9 @@ function cssImports(t) {
   /** @type {CssMatch[]} */
   const out = [];
   const re = /@import\s+/gi;
-  for (let m; (m = re.exec(t)); ) {
+  /** @type {RegExpExecArray | null} */
+  let m;
+  for (; (m = re.exec(t)); ) {
     const i = m.index + m[0].length, c = t.charCodeAt(i);
     /** @type {{end: number, g: Array<string | undefined>} | null} */
     let hit = null;
@@ -508,11 +594,12 @@ function attrsOf(blob) {
   /** @type {Attr[]} */
   const out = [];
   ATTR_RE.lastIndex = 0;
+  /** @type {RegExpExecArray | null} */
   let m;
   while ((m = ATTR_RE.exec(blob))) {
     if (!m[0].trim()) { if (ATTR_RE.lastIndex <= m.index) ATTR_RE.lastIndex = m.index + 1; continue; }
     out.push({
-      name: m[1].toLowerCase(),
+      name: (m[1] ?? "").toLowerCase(),
       raw: m[0],
       value: m[3] !== undefined ? m[3] : m[4] !== undefined ? m[4] : m[5] !== undefined ? m[5] : null,
       quote: m[3] !== undefined ? '"' : m[4] !== undefined ? "'" : "",
@@ -583,7 +670,7 @@ export function srcsetCandidates(v) {
 /* A commented-out rule was not served to the renderer as a rule, so its url()
    is not a request the browser would make. */
 
-/** A stylesheet's own references, each `{url, kind}`: an @import target is a
+/** A stylesheet's own references, each `{url, kind}`: an import rule's target is a
  *  stylesheet (it ranks, and is read, as one); a url() is a css-asset. */
 /** @param {unknown} css @returns {Array<{url: string, kind: string}>} */
 function cssRefList(css) {
@@ -678,7 +765,7 @@ function regionStack() {
     /** @param {string} tag @param {Attr[]} as @param {boolean} selfClosing */
     open(tag, as, selfClosing) {
       if (VOID_ELEMENTS.has(tag) || selfClosing) return;
-      const role = (attr(as, "role") || "").toLowerCase().trim().split(/\s+/)[0];
+      const role = (attr(as, "role") || "").toLowerCase().trim().split(/\s+/)[0] ?? "";
       /** @type {Region & {tag: string} | null} */
       let entry = null;
       if (FURNITURE_ROLES.has(role)) entry = { tag, region: "furniture", basis: `role=${role}` };
@@ -711,27 +798,29 @@ export function parseHtmlRefs(html) {
  *  the site's navigation carried is contained even when the body links it too:
  *  that is the fact capture's R28 counts across pages. A classification, never a
  *  filter: the link is recorded either way. */
-/** @typedef {{family: string, family_size: number, evidentiary_prior: string, collapsed?: boolean}} FamilyMeta */
 /** @param {unknown} html @returns {{refs: HtmlRef[], linkChrome: Map<string, string>}} */
 function scanHtml(html) {
   const src = dropSpans(String(html), "<!--", "-->");
   /** @type {HtmlRef[]} */
   const refs = [];
   /** @type {Map<string, string>} */
-  const linkChrome = new Map();
+  const linkChrome = new Map(/** @type {Array<[string, string]>} */ ([]));
   const region = regionStack();
-  /** @param {string | null | undefined} ref @param {string} kind @param {string} where @param {FamilyMeta} [extra] */
+  /** @param {string | null | undefined} ref @param {string} kind @param {string} where @param {FamilyFields} [extra] */
   const add = (ref, kind, where, extra) => {
     if (!ref || !ref.trim()) return;
     /* A bare #fragment names a part of this same document (an SVG <use>, a
        url(#gradient)), not a resource: resolving it would re-fetch the page. */
     if (ref.trim().startsWith("#")) return;
     const r = region.here();
-    refs.push({ ref: ref.trim(), kind, where, region: r.region, region_basis: r.basis, ...(extra || {}) });
+    /** @type {FamilyFields} */
+    const fam = extra || {};
+    refs.push({ ref: ref.trim(), kind, where, region: r.region, region_basis: r.basis, ...fam });
   };
   /** @param {SrcsetCandidate[]} cands @param {string} kind @param {string} where */
   const addFamily = (cands, kind, where) => {
     const { pick, rest } = pickSrcsetCandidate(cands);
+    /** @type {FamilyFields} */
     const meta = { family: "srcset", family_size: cands.length, evidentiary_prior: "weak_against" };
     if (pick) add(pick.url, kind, where, meta);
     for (const r of rest) add(r.url, kind, where, { ...meta, collapsed: true });
@@ -748,7 +837,9 @@ function scanHtml(html) {
 
   const tags = tagScanner(src);
   let pos = 0;
-  for (let m; (m = tags.next(pos)); ) {
+  /** @type {Tag | null} */
+  let m;
+  for (; (m = tags.next(pos)); ) {
     pos = m.end;
     const raw = m.name;
     const closing = raw.startsWith("/");
@@ -847,11 +938,12 @@ export function classifyRef(ref, base, isPublic) {
   for (const s of REFUSED_SCHEMES) {
     if (lower.startsWith(s)) return { ok: false, reason: "REFUSED_SCHEME", scheme: s, url: ref };
   }
+  /** @type {string} */
   let abs;
   try { abs = new URL(ref, base).toString(); }
   /* R36: the same bytes fail the same way on every call, so the record says it is final. */
   catch { return { ok: false, reason: "UNRESOLVABLE", final: true, url: ref }; }
-  const clean = abs.split("#")[0];
+  const clean = abs.split("#")[0] ?? "";
   if (!isPublic(clean)) return { ok: false, reason: "REFUSED_LOCATOR", url: clean };
   return { ok: true, url: clean };
 }
@@ -926,6 +1018,7 @@ export function renderCompanion(html, { resolve, classifyLink, primarySha, when 
     const tag = name.toLowerCase();
     const as = attrsOf(blob);
     if (!as.length) return whole;
+    /** @type {string[]} */
     const kept = [];
     for (const a of as) {
       /* Event handlers are executable and go, whatever else happens. */
@@ -956,8 +1049,9 @@ export function renderCompanion(html, { resolve, classifyLink, primarySha, when 
           if (t === PLACEHOLDER_MISSING) { anyDead = true; continue; }
           live.push({ url: t === null ? cand.url : t, descriptor: cand.descriptor });
         }
+        const only = live.length === 1 && anyDead ? live[0] : undefined;
         if (!live.length) { put(PLACEHOLDER_MISSING); continue; }
-        put(live.length === 1 && anyDead ? live[0].url
+        put(only ? only.url
           : live.map((c) => (c.descriptor ? `${c.url} ${c.descriptor}` : c.url)).join(", "));
         continue;
       }
@@ -1006,8 +1100,9 @@ export function renderCompanion(html, { resolve, classifyLink, primarySha, when 
 /** @typedef {{origin: string, host: string | null, approximate?: boolean}} Origin */
 /** @param {unknown} url @param {unknown} baseHost @returns {Origin} */
 export function originOf(url, baseHost) {
+  /** @type {string} */
   let h;
-  try { h = new URL(url).hostname.toLowerCase(); } catch { return { origin: "unknown", host: null }; }
+  try { h = new URL(String(url)).hostname.toLowerCase(); } catch { return { origin: "unknown", host: null }; }
   const b = String(baseHost || "").toLowerCase();
   if (h === b) return { origin: "same_host", host: h };
   /** @param {string} x */
@@ -1057,16 +1152,20 @@ export const priorityOf = (ref) =>
  *  value, in the order the items were added. One list per value, so taking the
  *  next item does not read the whole list (a page naming sixty thousand
  *  references would otherwise make taking them quadratic). */
-/** @param {QueueItem[]} items @returns {{push(item: QueueItem): void, readonly length: number, shift(): QueueItem | undefined}} */
+/** @param {readonly QueueItem[]} items @returns {{push(item: QueueItem): void, readonly length: number, shift(): QueueItem | undefined}} */
 function makeQueue(items) {
   /** @type {Map<number, {items: Array<QueueItem | undefined>, head: number}>} */
-  const lists = new Map();
+  const lists = new Map(/** @type {Array<[number, {items: Array<QueueItem | undefined>, head: number}]>} */ ([]));
   let size = 0;
   /** @param {QueueItem} item */
   const push = (item) => {
     const p = priorityOf(item);
     let l = lists.get(p);
-    if (!l) lists.set(p, l = { items: [], head: 0 });
+    if (!l) {
+      /** @type {{items: Array<QueueItem | undefined>, head: number}} */
+      const made = { items: [], head: 0 };
+      lists.set(p, l = made);
+    }
     l.items.push(item);
     size++;
   };
@@ -1108,8 +1207,9 @@ function makeQueue(items) {
  *  arrives in and parameter order there carries no meaning. */
 /** @param {unknown} url @returns {string} */
 export function normalizeAddress(url) {
+  /** @type {URL} */
   let u;
-  try { u = new URL(url); } catch { return String(url).trim(); }
+  try { u = new URL(String(url)); } catch { return String(url).trim(); }
   u.hash = "";
   u.protocol = u.protocol.toLowerCase();
   u.hostname = u.hostname.toLowerCase();
@@ -1422,6 +1522,32 @@ export function readLinkWrapper(v) {
 
 
 
+/** A record's members `part` holds when `on`, and none otherwise: the members a
+ *  record carries only in some cases, kept in the order they are written.
+ * @param {boolean} on @param {RecordFields} part @returns {RecordFields} */
+function fieldsIf(on, part) {
+  if (on) return part;
+  return {};
+}
+/** As `fieldsIf`, for a link's record.
+ * @param {boolean} on @param {LinkFields} part @returns {LinkFields} */
+function linkFieldsIf(on, part) {
+  if (on) return part;
+  return {};
+}
+/** An origin's members (`originOf`) as a reference's record holds them.
+ * @param {Origin} o @returns {RecordFields} */
+function originFields(o) {
+  if (o.approximate !== undefined) return { origin: o.origin, host: o.host, approximate: o.approximate };
+  return { origin: o.origin, host: o.host };
+}
+/** An origin's members as a link's record holds them.
+ * @param {Origin} o @returns {LinkFields} */
+function linkOriginFields(o) {
+  if (o.approximate !== undefined) return { origin: o.origin, host: o.host, approximate: o.approximate };
+  return { origin: o.origin, host: o.host };
+}
+
 /** Fetch, hash, and store every subresource of one captured HTML page, then
  *  build the companion and the manifest.
  *
@@ -1479,11 +1605,11 @@ export async function captureSubresources({
   /** @type {SubRecord[]} */
   const records = [];            // every reference, in the order discovered
   /** @type {Map<string, SubRecord>} */
-  const bySha = new Map();       // sha -> record, for the manifest
+  const bySha = new Map(/** @type {Array<[string, SubRecord]>} */ ([]));       // sha -> record, for the manifest
   /** @type {Map<string, SubRecord>} */
-  const byUrl = new Map();       // absolute url -> record, for dedup
+  const byUrl = new Map(/** @type {Array<[string, SubRecord]>} */ ([]));       // absolute url -> record, for dedup
   /** @type {Map<string, string | null>} */
-  const refToUrl = new Map();    // raw ref text -> absolute url or null
+  const refToUrl = new Map(/** @type {Array<[string, string | null]>} */ ([]));    // raw ref text -> absolute url or null
   let attempted = 0, discovered = 0, spent = 0, truncated = false, budgetHit = false, platformHit = false;
   /* Two different stopping conditions that must not be confused. `cap` is what
      we are willing to spend. `ceilingBudget` is what the runtime will let us
@@ -1551,11 +1677,14 @@ export async function captureSubresources({
        "deferred" row beside the real outcome. */
     const retry = new Set(queued.map((q) => q.retryUrl).filter(Boolean));
     for (let i = records.length - 1; i >= 0; i--)
-      if ((records[i].reason === "DEFERRED" || records[i].reason === "PLATFORM_LIMIT") && retry.has(records[i].url)) {
-        byUrl.delete(records[i].url);
+    {
+      const ri = records[i];
+      if (ri && (ri.reason === "DEFERRED" || ri.reason === "PLATFORM_LIMIT") && retry.has(ri.url)) {
+        byUrl.delete(ri.url);
         records.splice(i, 1);
         discovered--;
       }
+    }
   } else {
     const scan = meter.sync("parse_html", () => scanHtml(html), html.length);
     linkChrome = scan.linkChrome;
@@ -1567,7 +1696,7 @@ export async function captureSubresources({
      it. The first version of this had the bookkeeping on the success path only
      and a 404 background image silently kept its live URL in the CSS. */
   /** @type {Map<SubRecord, number>} */
-  const recIdx = new Map();
+  const recIdx = new Map(/** @type {Array<[SubRecord, number]>} */ ([]));
   records.forEach((r, i) => { if (!recIdx.has(r)) recIdx.set(r, i); });
   /** @param {QueueItem} item @param {SubRecord} rec */
   const settle = (item, rec) => {
@@ -1592,19 +1721,21 @@ export async function captureSubresources({
        added only where a fetch was actually issued, below; a reused, skipped,
        deferred, capped or refused record never claims a fetch instant. */
     const at = stamp();
+    /** @type {Origin} */
     const org = cls.ok ? originOf(cls.url, baseHost) : { origin: "unknown", host: null };
+    /** @type {RecordStem} */
     const stem = { url: cls.ok ? cls.url : item.ref, kind: item.kind, via: item.where,
                    from: item.from, depth: item.depth,
                    region: item.region || "body", region_basis: item.region_basis || "default",
-                   ...org,
-                   ...(item.family ? { family: item.family, family_size: item.family_size } : {}),
-                   ...(item.evidentiary_prior ? { evidentiary_prior: item.evidentiary_prior } : {}),
+                   ...originFields(org),
+                   ...fieldsIf(!!item.family, { family: item.family, family_size: item.family_size }),
+                   ...fieldsIf(!!item.evidentiary_prior, { evidentiary_prior: item.evidentiary_prior ?? "" }),
                    considered_at: at };
 
     if (!cls.ok) {
       settle(item, { ...stem, ok: false, status: null, reason: cls.reason,
-        ...(cls.final ? { final: true } : {}),
-        ...(cls.scheme ? { scheme: cls.scheme } : {}),
+        ...fieldsIf(!!cls.final, { final: true }),
+        ...fieldsIf(!!cls.scheme, { scheme: cls.scheme ?? "" }),
         detail: cls.reason === "REFUSED_SCHEME"
           ? localize("subresources.subresources.a_scheme_reference_is_not", "a {scheme} reference is not something this surface fetches", { scheme: String(cls.scheme) })
           : localize("subresources.subresources.the_address_is_not_public_https", "the address is not public https, and the fence that guards the primary locator guards this one") });
@@ -1628,7 +1759,7 @@ export async function captureSubresources({
        first one already stored. */
     if (already) {
       if (item.cssOwner)
-        item.cssOwner.rewrite.push({ ref: item.ref, sha256: already.ok ? already.sha256 : null });
+        item.cssOwner.rewrite?.push({ ref: item.ref, sha256: already.ok ? already.sha256 : null });
       continue;
     }
     /* Once the runtime has refused, every further attempt is another refusal.
@@ -1666,10 +1797,13 @@ export async function captureSubresources({
     if (siteLookup) {
       const known = await siteLookup(normalizeAddress(cls.url));
       const dec = reuseDecision(item, known, { now: now().getTime(), freshWindowMs: reuseFreshWindowMs, minDocuments: reuseMinDocuments });
-      if (dec.reuse) {
+      /* A reuse decision is made only on a record that names its bytes. */
+      const knownSha = known && known.sha256;
+      if (dec.reuse && known && knownSha) {
         reused++;
-        const rec = { ...stem, ok: true, status: null, sha256: known.sha256, bytes: known.bytes,
-          ...(known.content_type ? { content_type: known.content_type } : {}),
+        /** @type {SubRecord} */
+        const rec = { ...stem, ok: true, status: null, sha256: knownSha, bytes: known.bytes,
+          ...fieldsIf(!!known.content_type, { content_type: known.content_type ?? "" }),
           existed: true,
           /* The honesty fields. A reader must never be led to believe a byte was
              verified against the source during THIS capture when it was not. */
@@ -1691,14 +1825,14 @@ export async function captureSubresources({
                       : localize("subresources.subresources.and_earlier_captures_undetermined", " (and {count} earlier captures whose page the record does not name, counted as undetermined)", { count: String(known.documents_undetermined) }))
                     : "" }) };
         byUrl.set(cls.url, rec);
-        if (!bySha.has(known.sha256)) bySha.set(known.sha256, rec);
+        if (!bySha.has(knownSha)) bySha.set(knownSha, rec);
         siteObservations.push({ address: cls.url, address_norm: normalizeAddress(cls.url),
-                                sha256: known.sha256, kind: item.kind, reused: true,
+                                sha256: knownSha, kind: item.kind, reused: true,
                                 reused_from: known.last_fetched_by || null });
         /* A reused stylesheet still needs its own url() targets resolved, so the
            bytes are read back and followed exactly as a fetched one would be. */
         if ((item.kind === "stylesheet" || known.content_type === "text/css") && item.depth < CSS_MAX_DEPTH && readBack) {
-          const text = await readBack(known.sha256);
+          const text = await readBack(knownSha);
           if (text != null) {
             rec.css = true; rec.rewrite = [];
             for (const c of cssRefList(text))
@@ -1719,10 +1853,15 @@ export async function captureSubresources({
        it was issued: nothing between the two reads a clock or waits on the net
        except siteLookup, and a reused record never carries it. */
     const fetchedAt = at;
-    let r, limited = false;
+    /** @type {FetchAnswer | null | undefined} */
+    let r;
+    let limited = false;
     try { r = await fetchOne(cls.url); }
     catch (e) {
-      const msg = String((e && e.message) || e);
+      /* An Error's message, or the message an object thrown in its place carries, or the thrown value itself. */
+      const said = e instanceof Error ? e.message
+        : typeof e === "object" && e !== null && "message" in e ? e.message : undefined;
+      const msg = String(said || e);
       /* "we ran out of budget" and "the source did not serve it" are different
          facts and the record must not confuse them. Reporting a platform
          subrequest limit as FETCH_FAILED would put a false statement about the
@@ -1751,7 +1890,8 @@ export async function captureSubresources({
       outstanding.push({ ...({ ...item, cssOwner: undefined }),
         cssOwnerIdx: item.cssOwner ? (recIdx.get(item.cssOwner) ?? -1) : null,
         retryUrl: cls.url });
-      const rec = { ...stem, ok: false, status: 0, reason: "PLATFORM_LIMIT", detail: r.detail };
+      /** @type {SubRecord} */
+      const rec = { ...stem, ok: false, status: 0, reason: "PLATFORM_LIMIT", detail: r?.detail };
       byUrl.set(cls.url, rec); settle(item, rec);
       continue;
     }
@@ -1763,15 +1903,17 @@ export async function captureSubresources({
       const named = r?.reason;
       const reason = named === "SOURCE_REFUSED" || named === "FETCH_FAILED" ? named
         : named ? "FETCH_FAILED" : "SOURCE_REFUSED";
+      /** @type {SubRecord} */
       const rec = { ...stem, ok: false, status: r ? (r.status ?? null) : null, reason,
-                    ...(named && named !== reason ? { fetch_reason: named } : {}),
+                    ...fieldsIf(!!named && named !== reason, { fetch_reason: named ?? "" }),
                     fetched_at: fetchedAt,
-                    ...(r?.detail ? { detail: r.detail } : {}) };
+                    ...fieldsIf(!!r?.detail, { detail: r?.detail }) };
       byUrl.set(cls.url, rec); settle(item, rec);
       continue;
     }
     const bytes = r.bytes || new Uint8Array(0);
     if (bytes.length > perMax) {
+      /** @type {SubRecord} */
       const rec = { ...stem, ok: false, status: r.status ?? 200, reason: "TOO_LARGE",
                     bytes: bytes.length, maxBytes: perMax, fetched_at: fetchedAt };
       byUrl.set(cls.url, rec); settle(item, rec);
@@ -1780,9 +1922,10 @@ export async function captureSubresources({
     spent += bytes.length;
     const sha = await meter.cpuAwait("hash_subresource", () => sha256(bytes), bytes.length);
     const { existed } = await put(sha, bytes);
-    const ct = (r.contentType || "").split(";")[0].trim();
+    const ct = (r.contentType || "").split(";")[0]?.trim() ?? "";
+    /** @type {SubRecord} */
     const rec = { ...stem, ok: true, status: r.status ?? 200, sha256: sha, bytes: bytes.length,
-                  ...(ct ? { content_type: ct } : {}), existed: !!existed, fetched_at: fetchedAt };
+                  ...fieldsIf(!!ct, { content_type: ct }), existed: !!existed, fetched_at: fetchedAt };
     rec.fetched_this_capture = true;
     byUrl.set(cls.url, rec);
     if (!bySha.has(sha)) bySha.set(sha, rec);
@@ -1813,6 +1956,7 @@ export async function captureSubresources({
      raw text -> absolute url -> record. Scripts resolve to the dead
      placeholder even though their bytes are held, which is the whole point of
      capturing them without referencing them. */
+  /** @param {string} ref @param {string} kind @returns {string | null} */
   const resolve = (ref, kind) => {
     const trimmed = String(ref || "").trim();
     if (!trimmed) return null;
@@ -1821,13 +1965,22 @@ export async function captureSubresources({
       const c = classifyRef(trimmed, base, isPublic);
       return c.ok ? c.url : null;
     })();
-    if (abs === null) return PLACEHOLDER_MISSING;
+    if (abs === null || abs === undefined) return PLACEHOLDER_MISSING;
     const rec = byUrl.get(abs);
     if (!rec) return PLACEHOLDER_MISSING;
     if (rec.kind === "script") return PLACEHOLDER_MISSING;
-    return rec.ok ? placeholderFor(rec.sha256) : PLACEHOLDER_MISSING;
+    return rec.ok ? placeholderFor(String(rec.sha256)) : PLACEHOLDER_MISSING;
   };
 
+  /** The page's own references and what each resolved to, as plain data for the next tick: each defined as an
+   *  own member, as `Object.fromEntries` defines it, so a reference written `__proto__` is kept like any other.
+   * @returns {{[ref: string]: string | null}} */
+  const refToUrlRecord = () => {
+    /** @type {{[ref: string]: string | null}} */
+    const out = {};
+    for (const [k, v] of refToUrl) Object.defineProperty(out, k, { value: v, writable: true, enumerable: true, configurable: true });
+    return out;
+  };
   const when0 = resume && resume.when0 ? resume.when0 : stamp();
   /* Links. Every <a href> the page carries is characterised into a partition
      and recorded, because a connection the source itself asserted is material
@@ -1840,29 +1993,40 @@ export async function captureSubresources({
      basis, and says so explicitly when it did not, so the field is never read as
      absent. Whether it IS the site's chrome (it recurs across the host's pages)
      is capture's to decide (its R28), never this page's. */
+  /** @param {LinkRecord} l @param {string | null} basis */
   const contain = (l, basis) => {
     if (basis) { if (l.chrome !== true) { l.chrome = true; l.chrome_basis = basis; } }
     else if (l.chrome !== true) { l.chrome = false; l.chrome_basis = null; }
   };
   /* A link restored from an earlier tick that predates the field. */
   for (const l of links) contain(l, linkChrome.get(String(l.ref || "").trim()) || null);
+  /** The origin members of a link to `address`, none for a link with no address.
+   * @param {string | null} address @returns {LinkFields} */
+  const linkOriginAt = (address) => {
+    if (!address) return {};
+    return linkOriginFields(originOf(address, baseHost));
+  };
+  /** @param {string} ref @returns {LinkClass} */
   const classifyLink = (ref) => {
     const raw = String(ref || "").trim();
     const basis = linkChrome.get(raw) || null;
+    /** @param {string} type @param {string | null} address @param {LinkFields} [extra] */
     const note = (type, address, extra = {}) => {
       /* Keyed on the CITATION, so a link to #findings and a link to
          #methodology in the same report are two records rather than one. */
       const key = `${type}\u0000${extra.citation || address || raw}`;
       if (!seenLink.has(key)) {
+        /** @type {LinkRecord} */
         const l = { ref: raw, type, address: address || null, as_of: when0,
-                    ...(address ? originOf(address, baseHost) : {}), ...extra };
+                    ...linkOriginAt(address), ...extra };
         contain(l, basis);
         seenLink.set(key, l);
         links.push(l);
       } else {
         /* The same citation written a second way ("/x" in the body, the absolute
            address in the nav) is still one link, and the nav carried it. */
-        contain(seenLink.get(key), basis);
+        const seen = seenLink.get(key);
+        if (seen) contain(seen, basis);
       }
       return { type, address, ...extra };
     };
@@ -1879,7 +2043,7 @@ export async function captureSubresources({
     }
     const cls = classifyRef(raw, base, isPublic);
     if (!cls.ok) {
-      note("refused", cls.url, { reason: cls.reason, ...(cls.scheme ? { scheme: cls.scheme } : {}) });
+      note("refused", cls.url, { reason: cls.reason, ...linkFieldsIf(!!cls.scheme, { scheme: cls.scheme ?? "" }) });
       return { type: "refused", wrapper: linkWrapper.refused(), address: null };
     }
     /* Intra-record: the link's address is one this capture already holds bytes
@@ -1887,9 +2051,9 @@ export async function captureSubresources({
        else. */
     const held = byUrl.get(cls.url);
     if (held && held.ok) {
-      note("intra", cls.url, { sha256: held.sha256, fragment: fragmentOf(raw),
+      note("intra", cls.url, { sha256: String(held.sha256), fragment: fragmentOf(raw),
                                citation: normalizeCitation(new URL(raw, base).toString()) });
-      return { type: "intra", wrapper: linkWrapper.intra(held.sha256), address: cls.url };
+      return { type: "intra", wrapper: linkWrapper.intra(String(held.sha256)), address: cls.url };
     }
     /* Everything else is deferred: whether the store holds a capture of this
        address is a question about the store, and the store changes. */
@@ -1905,6 +2069,7 @@ export async function captureSubresources({
   await put(companionSha, companionBytes);
 
   const fetched = records.filter((r) => r.ok);
+  /** @type {Manifest} */
   const manifest = {
     version: 1,
     derived: true,
@@ -1988,7 +2153,7 @@ export async function captureSubresources({
     resumeState: outstanding.length ? {
       when0, discovered, spent, queue: outstanding,
       records, links, siteObservations,
-      refToUrl: Object.fromEntries(refToUrl),
+      refToUrl: refToUrlRecord(),
     } : null,
     manifest, manifestSha, manifestBytes,
     companionText, companionSha, companionBytes,
