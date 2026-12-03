@@ -4,7 +4,8 @@ import { world, MEMBER, OUTSIDER, MACHINE } from "./fixture.mjs";
 
 const doc = { kind: "document" };
 
-/** events.recordedBy over a capture with an extent that is no extent of a known kind: EXTENT_MALFORMED, whole. */
+/** events.recordedBy over a capture with an extent that is no extent of a known kind: EXTENT_MALFORMED, whole.
+ *  @param {unknown} [malformed] the extent asked about, absent is "page 1" */
 export function recordedByMalformedExtent(malformed = "page 1") {
   const w = world();
   const s = w.capture("malformed-extent");
@@ -45,14 +46,15 @@ export function usesOf() {
   const w = world();
   const s = w.capture("decision", { pages: 3, units: [0, 1, 2].map((i) => ({ seq: i, extent: { kind: "pdf-page", page: i }, text: `Page ${i} of the decision.` })) });
   const decider = w.entity("Dana Director"), subject = w.entity("Owen Owner");
+  /** @param {number} n */
   const page = (n) => ({ captureSha: s, extent: { kind: "pdf-page", page: n } });
   const fact = w.ev.recordDatedFact({ captureSha: s, extent: { kind: "pdf-page", page: 0 }, kind: "signed", value: "2026-03-04", method: "read by a member", by: MEMBER }).dated_fact.dated_fact_id;
   const common = { provision: { standard: "STD-2026-0001", portion: "§4.2" }, statedReason: page(1), attestations: [{ datedFactId: fact }],
     participants: [{ entityId: decider, role: "decider", attestation: 0 }, { entityId: subject, role: "subject", attestation: 0 }], by: MEMBER };
-  const made = {};
-  made.discretion = w.ev.recordDiscretion({ ...common, kind: "discretion", outcome: { value: "granted", extent: page(0) } });
-  made.waiver = w.ev.recordDiscretion({ ...common, kind: "waiver", outcome: { value: "granted", extent: page(0) }, scope: page(2) });
-  made.assessment = w.ev.recordAssessment({ ...common, unmet: [] });
+  const made = {
+    discretion: w.ev.recordDiscretion({ ...common, kind: "discretion", outcome: { value: "granted", extent: page(0) } }),
+    waiver: w.ev.recordDiscretion({ ...common, kind: "waiver", outcome: { value: "granted", extent: page(0) }, scope: page(2) }),
+    assessment: w.ev.recordAssessment({ ...common, unmet: [] }) };
   return { w, decider, subject, made, all: w.ev.usesOf({ viewer: MEMBER }), refused: w.ev.usesOf({ viewer: MEMBER, kinds: ["x"] }) };
 }
 

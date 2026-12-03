@@ -38,7 +38,9 @@ test("R28 timelineRefusal: NO_SET for an empty set and BAD_DATE for a date that 
 
 test("R46 usesOf: a world seeded with a discretion, a waiver and an assessment through the real acts; kinds [\"x\"] is KIND_NOT_DISCRETION", () => {
   const u = usesOf();
-  for (const k of ["discretion", "waiver", "assessment"]) assert.equal(u.made[k].ok, true, `${k}: ${JSON.stringify(u.made[k])}`);
+  /** @type {("discretion" | "waiver" | "assessment")[]} */
+  const kinds = ["discretion", "waiver", "assessment"];
+  for (const k of kinds) assert.equal(u.made[k].ok, true, `${k}: ${JSON.stringify(u.made[k])}`);
   assert.equal(u.all.count, 3);
   assert.deepEqual(u.all.items.map((e) => e.use.kind).sort(), ["assessment", "discretion", "waiver"]);
   assert.equal(u.refused.ok, false);

@@ -18,15 +18,79 @@ import { layerChainFor } from "../../../src/reading-pipeline/index.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
 import { eventsOf } from "../../../src/events/index.mjs";
 import { promotionOver } from "../promotion/fixtures.mjs";
+/** @import { SqlBinding, SqlValue, SqlRow } from "../../../src/membership/index.mjs" */
+/** @import { View, SpaceForm, VocabularyEntry } from "../../../../jurisdictions/types.mjs" */
 
+/**
+ * The rows a statement answers, as the double hands them back: walked by `next` or iteration, or taken whole by `toArray`.
+ * @typedef {{next(): IteratorResult<SqlRow, undefined>, [Symbol.iterator](): Cursor, toArray(): SqlRow[]}} Cursor
+ */
+/**
+ * The double's SQL handle: `exec` runs one statement with its bound values (a boolean binds as 1 or 0, an absent value as
+ * null) and answers a cursor over the rows it reads (none for a write).
+ * @typedef {{exec: (query: string, ...bindings: (SqlBinding | boolean)[]) => Cursor}} FixtureSql
+ */
+/**
+ * A Durable Object storage stand-in over node:sqlite: the database itself, its SQL handle, and `transactionSync`, which
+ * nests as savepoints.
+ * @typedef {Object} FixtureStorage
+ * @property {DatabaseSync} db
+ * @property {FixtureSql} sql
+ * @property {<T>(fn: () => T) => T} transactionSync
+ */
+/**
+ * `world`'s options: the jurisdiction view events and entities read (or a function answering it), events' clock, and
+ * whether the store names the test profile as its active jurisdiction profile.
+ * @typedef {Object} WorldOptions
+ * @property {View | (() => View)} [view] absent is `testView()`
+ * @property {(() => string) | null} [now] absent or null is a clock one second on at each reading from 2026-10-01
+ * @property {boolean} [profiles] absent is true
+ */
+/**
+ * `world.capture`'s options.
+ * @typedef {Object} CaptureOptions
+ * @property {string} [bundleId] the register's bundle, absent is INFO-2026-0001-a
+ * @property {string} [project] the bundle's project, absent is none ("")
+ * @property {string} [contentType] the reading's content type, absent is text/html
+ * @property {object} [facts] the reading's facts, absent is none
+ * @property {boolean} [fetched] false holds no direct-fetch receipt; absent is true
+ * @property {number | null} [pages] the PDF's page count, absent or null is no pages
+ * @property {object} [extra] more members of the reading
+ * @property {{seq: number, extent: object, text: string}[] | null} [units] the text units extraction's writer indexes
+ */
+/**
+ * One participant of `world.event`'s event, naming the attestation that states it by its index.
+ * @typedef {{entityId: string, role: string, attestation: number, voteValue?: string}} EventParticipant
+ */
+/**
+ * `world.event`'s options: the event's kind, the dated fact's value (absent or null attests the event by the capture's
+ * extent), the member recording it, the capture cited (absent is a fresh one), the dated fact's kind, and the rest of
+ * events' `createEvent` arguments.
+ * @typedef {Object} EventOptions
+ * @property {string} [kind]
+ * @property {string | null} [value]
+ * @property {string} [by]
+ * @property {string | null} [capture]
+ * @property {string} [dkind]
+ * @property {string} [status]
+ * @property {string | null} [where]
+ * @property {string[]} [concerns]
+ * @property {EventParticipant[]} [participants]
+ */
+
+/** @param {unknown} s @returns {string} the SHA-256 of `s` as text, in hex */
 export const sha = (s) => createHash("sha256").update(String(s)).digest("hex");
+/** @param {SqlBinding | boolean} v @returns {SqlValue} */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** @param {SqlRow[]} rows @returns {Cursor} */
 function cursor(rows) {
   let i = 0;
-  const c = { next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; },
+  /** @type {Cursor} */
+  const c = { next() { const r = rows[i]; if (r === undefined) return { done: true, value: undefined }; i++; return { done: false, value: r }; },
               [Symbol.iterator]() { return c; }, toArray() { const o = rows.slice(i); i = rows.length; return o; } };
   return c;
 }
+/** @returns {FixtureStorage} */
 export function storage() {
   const db = new DatabaseSync(":memory:");
   const bare = RECORD_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
@@ -38,6 +102,7 @@ export function storage() {
       const st = db.prepare(q);
       return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
     } },
+    /** @template T @param {() => T} fn @returns {T} */
     transactionSync(fn) {
       const sp = `sp${n++}`;
       db.exec(`SAVEPOINT ${sp}`);
@@ -56,35 +121,54 @@ export const ZONE = "America/Halifax";
    and `body` spaces (R22, `jurisdictions` R3), as test data, never in product code. Its vote values are the profile's own
    (`vocabulary.vote_values`, `jurisdictions` R58, R62); `votes` replaces them as test data, `votes: "none"` removes them
    (a profile that holds none, as the first profile today, R11). */
+/**
+ * @param {{legistar?: boolean, votes?: VocabularyEntry[] | "none" | null}} [options]
+ * @returns {View}
+ * @throws {Error} when the test profile gives no view, or, as asked, no person or body space or no vocabulary
+ */
 export function testView({ legistar = false, votes = null } = {}) {
   const c = combine(["test-port-ellery"]);
   const view = structuredClone(c.view);
+  if (!view) throw new Error("fixture: the test profile gives no view");
   if (legistar) {
+    /** @param {string} form @returns {SpaceForm} */
     const numeric = (form) => ({ form, pattern: { re: "^(\\d+)$" }, normal: [{ group: 1 }], basis: "TEST" });
-    view.spaces = { ...view.spaces,
-      person: { ...view.spaces.person, forms: [...view.spaces.person.forms, numeric("legistar-person")] },
-      body: { ...view.spaces.body, forms: [...view.spaces.body.forms, numeric("legistar-body")] } };
+    const spaces = view.spaces, person = spaces && spaces.person, body = spaces && spaces.body;
+    if (!person || !body) throw new Error("fixture: the test profile names no person or body space");
+    view.spaces = { ...spaces,
+      person: { ...person, forms: [...person.forms, numeric("legistar-person")] },
+      body: { ...body, forms: [...body.forms, numeric("legistar-body")] } };
     view.identifier_schemes = [...(view.identifier_schemes || []),
       { scheme: "legistar_person", label: "Legistar PersonId", entity_kinds: ["person"], space: "person", form: "legistar-person", basis: "TEST" },
       { scheme: "legistar_body", label: "Legistar BodyId", entity_kinds: ["body"], space: "body", form: "legistar-body", basis: "TEST" }];
   }
-  if (votes === "none") delete view.vocabulary.vote_values;
-  else if (votes) view.vocabulary = { ...view.vocabulary, vote_values: votes };
+  if (votes === "none") {
+    if (!view.vocabulary) throw new Error("fixture: the test profile has no vocabulary");
+    delete view.vocabulary.vote_values;
+  } else if (votes) view.vocabulary = { ...view.vocabulary, vote_values: votes };
   return view;
 }
 
 /** The work a call does in the store, as statements run and rows read (N1063): a measure of cost that, unlike a clock,
  *  does not change with the machine's load, so a bound on it proves the same at any load. */
+/**
+ * @template T
+ * @param {{st: FixtureStorage}} w a world, whose store is measured
+ * @param {() => T} fn
+ * @returns {{value: T, statements: number, rows: number}}
+ */
 export function metered(w, fn) {
   const sql = w.st.sql, exec = sql.exec;
   let statements = 0, rows = 0;
   sql.exec = (...a) => { statements++; const c = exec.apply(sql, a); const all = c.toArray(); rows += all.length; return cursorOf(all); };
   try { const value = fn(); return { value, statements, rows }; } finally { sql.exec = exec; }
 }
+/** @param {SqlRow[]} rows @returns {Cursor} */
 const cursorOf = (rows) => cursor(rows);
 
 let clock = 0;
-/** A fresh record with the modules above and events over it. */
+/** A fresh record with the modules above and events over it.
+ *  @param {WorldOptions} [options] */
 export function world({ view = testView(), now = null, profiles = true } = {}) {
   const st = storage();
   const host = { storage: st };
@@ -113,13 +197,18 @@ export function world({ view = testView(), now = null, profiles = true } = {}) {
     st.sql.exec(`INSERT OR IGNORE INTO members (member_id, cover, role, status, created, updated) VALUES (?, 'c', ?, 'active', '2026-01-01', '2026-01-01')`, m, role);
   const w = {
     st, host, record, membership, x, prov, content, ents, ev, hooks,
-    rows: (q, ...a) => [...st.sql.exec(q, ...a)], one: (q, ...a) => [...st.sql.exec(q, ...a)][0] || null,
+    /** @param {string} q @param {...(SqlBinding | boolean)} a @returns {SqlRow[]} */
+    rows: (q, ...a) => [...st.sql.exec(q, ...a)],
+    /** @param {string} q @param {...(SqlBinding | boolean)} a @returns {SqlRow | null} */
+    one: (q, ...a) => [...st.sql.exec(q, ...a)][0] || null,
+    /** @param {string} id @param {{type?: string, project?: string}} [options] @returns {string} */
     bundle(id, { type = "information", project = "" } = {}) {
       st.sql.exec(`INSERT OR IGNORE INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version, project)
                    VALUES (?, ?, 'g', 't', 'collected', '2026-01-01', '2026-01-01', 'x', 1, ?)`, id, type, project);
       return id;
     },
     /* A project with one participant (membership R43 fences what belongs to it). */
+    /** @param {string} id @param {string} [participant] @returns {string} */
     project(id, participant = "alice") {
       w.bundle(id, { type: "project" });
       st.sql.exec(`INSERT INTO project_participants (project_id, member_id, state, owner, created, updated)
@@ -128,6 +217,7 @@ export function world({ view = testView(), now = null, profiles = true } = {}) {
     },
     /* A capture held in the register of `bundleId`, fetched direct (capture grade B), with a reading of `contentType`
        whose facts are `facts`, through extraction's writer; `units`, its text units, indexed by that writer. */
+    /** @param {string} name @param {CaptureOptions} [options] @returns {string} the capture's sha */
     capture(name, { bundleId = "INFO-2026-0001-a", project = "", contentType = "text/html", facts = {}, fetched = true, pages = null, extra = {}, units = null } = {}) {
       const s = sha(name);
       w.bundle(bundleId, { project });
@@ -139,16 +229,19 @@ export function world({ view = testView(), now = null, profiles = true } = {}) {
                    facts, ...extra, ...(pages ? { page_count: pages, text_source: layerChainFor(null, { tier: 1, container: "pdf" }) } : {}) } });
       return s;
     },
+    /** @param {string} label @param {string} [kind] */
     entity(label, kind = "person") {
       return ents.createEntity({ kind, label, note: "a subject the test registers", declaredBy: MEMBER }).entity_id;
     },
     /* A scheme identifier held on an entity by entities' own act (its R43), on a member's cited source. */
+    /** @param {string} entityId @param {string} scheme @param {string | number} id */
     identify(entityId, scheme, id) {
       const r = ents.addIdentifier({ entityId, scheme, id: String(id), basis: "the test's cited source", by: MEMBER });
       if (!r.ok) throw new Error(`fixture: addIdentifier refused ${r.reason}: ${r.detail}`);
       return r;
     },
     /* A proceeding registered with its facet {forum, kind, number} by entities (its R45). */
+    /** @param {string} label @param {string} [kind] */
     proceeding(label, kind = "commitment_suit") {
       const forum = w.entity(`${label}, its forum`, "institution");
       const r = ents.createEntity({ kind: "proceeding", label, note: "a proceeding the test registers", declaredBy: MEMBER,
@@ -157,6 +250,7 @@ export function world({ view = testView(), now = null, profiles = true } = {}) {
       return r.entity_id;
     },
     /* An event attested by one dated fact of a fresh capture (`value` its date) or, with no value, by its extent. */
+    /** @param {EventOptions} [options] */
     event({ kind = "meeting", value = null, by = MEMBER, capture = null, dkind = "meeting", ...rest } = {}) {
       const s = capture || w.capture(`c-${Math.random()}`);
       const att = value === null ? { captureSha: s, extent: { kind: "document" } }

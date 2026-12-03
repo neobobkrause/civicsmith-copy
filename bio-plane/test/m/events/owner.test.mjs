@@ -17,7 +17,7 @@ test("R35 R51 registered once as owner events with took part (one per role), con
                       "signatory", "decider", "author", "implementer", "party", "subject"]) assert.ok(kinds.includes(`event_${role}`), role);
   for (const k of ["concerns", "within", "authorises", "answers", "amends", "reverses", "stated_cause", "precedes"]) assert.ok(kinds.includes(`event_${k}`), k);
   assert.equal(kinds.length, 24);
-  assert.equal(kindOf("event_mover").owner, "events");
+  const mover = kindOf("event_mover"); assert.ok(mover, "event_mover is a kind"); assert.equal(mover.owner, "events");
   assert.ok(mine.kinds.every((k) => k.class === "evidentiary" && k.word));
 
   const p = w.entity("Moe");
@@ -56,10 +56,10 @@ test("R35 the registry's read takes an optional host it passes through, else the
   const p = w1.entity("Ned");
   w1.event({ value: "2026-03-10", participants: [{ entityId: p, role: "actor", attestation: 0 }] });
   const ask = (x) => registryRead({ owner: "events", node: p, kinds: ["event_actor"], at: AT, viewer: MEMBER, scope: null, ...x });
-  assert.equal(ask({ host: w1.host }).items.length, 1);
-  assert.equal(ask({ host: w2.host }).items.length, 0);
-  assert.equal(ask({}).refused, "OWNER_HOST_AMBIGUOUS", "this isolate holds several instances");
-  assert.equal(ask({ viewer: undefined, host: w1.host }).refused, "VIEWER_MISSING");
+  const a1 = ask({ host: w1.host }); assert.ok("items" in a1, JSON.stringify(a1)); assert.equal(a1.items.length, 1);
+  const a2 = ask({ host: w2.host }); assert.ok("items" in a2, JSON.stringify(a2)); assert.equal(a2.items.length, 0);
+  const a3 = ask({}); assert.ok("refused" in a3, "this isolate holds several instances"); assert.equal(a3.refused, "OWNER_HOST_AMBIGUOUS", "this isolate holds several instances");
+  const a4 = ask({ viewer: undefined, host: w1.host }); assert.ok("refused" in a4, JSON.stringify(a4)); assert.equal(a4.refused, "VIEWER_MISSING");
 });
 
 test("R35 a node with more than the hub bound of connections is answered hub with no items; pages of at most the fan-out", () => {
@@ -102,8 +102,8 @@ test("R35 a hub is judged per kind with connection-grammar's hubBoundOf (T36-14,
   assert.ok([...p1.items, ...p2.items].every((i) => i.kind === "event_voted"));
   /* through the registry, which judges each kind against its own bound (connection-grammar R19), it passes whole */
   const viaRegistry = registryRead({ owner: "events", node: voter, kinds: ["event_voted"], at: AT, viewer: MEMBER, scope: null, host: w.host });
-  assert.equal(viaRegistry.refused, undefined);
-  assert.equal(viaRegistry.items.length, BOUNDS.fanout);
+  assert.equal("refused" in viaRegistry ? viaRegistry.refused : undefined, undefined);
+  assert.ok("items" in viaRegistry, JSON.stringify(viaRegistry)); assert.equal(viaRegistry.items.length, BOUNDS.fanout);
   /* another kind over its bound of 1,000 is a hub, named with its set size and no items */
   const h = ask(attendee);
   assert.deepEqual(h.items, []);
