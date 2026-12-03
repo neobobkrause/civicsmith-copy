@@ -8,7 +8,10 @@ import { storage, provenance } from "./fixture.mjs";
 import { captureOf } from "../../../src/capture/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
 
-const tablesOf = (s) => s.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`).map((r) => r.name);
+/** A store as this test reads it: its SQL, answering rows. @typedef {{sql: {exec(q: string, ...a: unknown[]): Iterable<{readonly [column: string]: unknown}>}}} RowStore */
+
+/** @param {RowStore} s */
+const tablesOf = (s) => [...s.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`)].map((r) => r.name);
 const ACQUISITION_TABLES = ["archive_entries", "unpack_days"];
 
 /* A host whose capture was made through captureOf and whose acquisition was never reached. */

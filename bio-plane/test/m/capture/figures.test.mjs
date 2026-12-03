@@ -20,13 +20,19 @@ function world() {
   c.migrate();
   return { ctx, record, c, s: ctx.storage };
 }
+/** What `v.<path…>` reads, as a plain read gives it; reading through null or undefined fails the test, as the plain read throws.
+ *  @param {unknown} v @param {...string} path @returns {unknown} */
+const pick = (v, ...path) => path.reduce((/** @type {unknown} */ o, k) => {
+  if (o === null || o === undefined) return assert.fail(`cannot read ${k} of ${String(o)}`);
+  return Reflect.get(Object(o), k);
+}, v);
 const hidAll = { sql: "(SELECT bundle_id FROM bundles)", args: [] };
 
 test("R75: captureOf registers taskQueue and sourceReachability with record-core's registerCounts once per storage, each counting every row of its table whatever the caller may not see", async () => {
   const { ctx, record, c } = world();
   assert.deepEqual([...Capture.COUNT_KEYS], ["taskQueue", "sourceReachability"]);
   assert.deepEqual(record.counts(), { taskQueue: 0, sourceReachability: 0 }, "registered, in order, and counted on an empty store");
-  for (let i = 1; i <= 3; i++) assert.equal((await c.taskEnqueue({ captureSha: H(String(i)), subject: "s" })).queued, true);
+  for (let i = 1; i <= 3; i++) assert.equal(pick(await c.taskEnqueue({ captureSha: H(String(i)), subject: "s" }), "queued"), true);
   await c.taskEnqueue({ captureSha: H("1"), subject: "s" });
   for (const [a, o] of [["https://a.example/1", "success"], ["https://a.example/2", "fetch_failed"], ["https://a.example/2", "governed"]])
     await c.recordSourceOutcome({ addressNorm: a, outcome: o });
@@ -55,20 +61,20 @@ test("R75: a figure that cannot be read is null, never zero; counts writes nothi
 });
 
 test("R75: a record on which another module already reports one of these figures, or capture registered already, is a wiring defect and loud; a record with no seam is left alone", () => {
-  const taken = { ctx: { storage: storage() } };
-  taken.record = recordOf(taken.ctx);
+  const takenCtx = { storage: storage() };
+  const taken = { ctx: takenCtx, record: recordOf(takenCtx) };
   taken.record.migrate();
   assert.equal(taken.record.registerCounts("elsewhere", ["sourceReachability"], () => ({ sourceReachability: 7 })).ok, true);
   assert.throws(() => captureOf(taken.ctx, { record: taken.record, governor: {}, provenance: provenance(taken.ctx.storage) }),
                 /refused its figures: COUNTS_DECLARED \(held by elsewhere\)/);
-  const twice = { ctx: { storage: storage() } };
-  twice.record = recordOf(twice.ctx);
+  const twiceCtx = { storage: storage() };
+  const twice = { ctx: twiceCtx, record: recordOf(twiceCtx) };
   twice.record.migrate();
   assert.equal(twice.record.registerCounts("capture", ["other"], () => ({ other: 1 })).ok, true);
   assert.throws(() => captureOf(twice.ctx, { record: twice.record, governor: {}, provenance: provenance(twice.ctx.storage) }),
                 /refused its figures: COUNTS_DECLARED \(held by capture\)/);
   const bare = { storage: storage() };
-  assert.ok(captureOf(bare, { record: { declarePurge() {}, transact: (fn) => fn() }, governor: {}, provenance: provenance(bare.storage) }));
+  assert.ok(captureOf(bare, { record: { declarePurge() {}, transact: (/** @type {() => unknown} */ fn) => fn() }, governor: {}, provenance: provenance(bare.storage) }));
 });
 
 test("R69 (credentials R11): with no credentials handed in, the account is verified against credentials' attesting keys on the instance's own storage", async () => {

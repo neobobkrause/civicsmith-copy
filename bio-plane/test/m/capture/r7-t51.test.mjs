@@ -10,13 +10,18 @@ import { Capture } from "../../../src/capture/index.mjs";
 
 const ADMIN = "class:admin";
 const NOW = "2026-10-23T00:00:00Z";
+/** @param {string} d */
 const keyOf = (d) => `bio/captures/${d}`;
 
+/** The world as these tests reach it: the capture, the store's SQL, the evidence store's objects and head, and each key asked for by a head.
+ *  @typedef {{c: Capture, s: {sql: {exec(q: string, ...a: unknown[]): unknown}}, b: {held: Map<string, Uint8Array>, head: (k: string) => Promise<unknown>}, heads: string[]}} World */
+/** @returns {World} */
 function world() {
   const b = bucket();
+  /** @type {string[]} */
   const heads = [];
   const head = b.head.bind(b);
-  b.head = async (k) => { heads.push(k); return head(k); };
+  b.head = async (/** @type {string} */ k) => { heads.push(k); return head(k); };
   const f = fresh({ evidence: b, env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
   /* provenance's register, with the `whole` column its R72 adds: a multipart capture is a `whole` row beside its parts' rows */
   f.s.db.exec(`ALTER TABLE register ADD COLUMN whole INTEGER`);
@@ -25,6 +30,7 @@ function world() {
 /* a capture held in parts: the register's whole row (the digest of the whole, `bytes` its size) and part rows; `inStore` says whether the evidence store holds
    an object under the whole's digest (a keep that ran), as against only the parts (a keep owed, or never made) */
 let n = 0;
+/** @param {World} w @param {{size: number, inStore: boolean}} held */
 function inParts(w, { size, inStore }) {
   const i = n++;
   const whole = sha(`whole ${i}`);
@@ -40,7 +46,13 @@ function inParts(w, { size, inStore }) {
   if (inStore) w.b.held.set(keyOf(whole), new Uint8Array([1, 2, 3]));
   return { id, whole };
 }
-const draw = (w, extra = {}) => w.c.heldCaptures({ viewer: ADMIN, project: "PRJ-1", limit: 500, now: NOW, ...extra });
+/** A page of the list; a refusal fails the test, as reading its rows would.
+ *  @param {World} w @param {{fields?: string, limit?: number, after?: string, sort?: string}} [extra] */
+const draw = async (w, extra = {}) => {
+  const r = await w.c.heldCaptures({ viewer: ADMIN, project: "PRJ-1", limit: 500, now: NOW, ...extra });
+  if (!("held" in r)) return assert.fail(`a page, not ${r.reason}`);
+  return r;
+};
 const MiB = 1024 * 1024;
 
 test("R77 (G78): sixteen captures held in parts: the second draw makes no `head` for a digest whose `head` answered positive, and the answer is the first draw's byte for byte", async () => {
@@ -60,6 +72,7 @@ test("R77 (G78): an answer that was negative is asked at every draw, and a whole
   const w = world();
   const gone = inParts(w, { size: MULTIPART_KEEP_MAX + 5 * MiB, inStore: false });
   const kept = inParts(w, { size: 20 * MiB, inStore: true });
+  /** @param {{held: Array<{bundle_id: string, whole: boolean | null}>}} r */
   const rowsOf = (r) => new Map(r.held.map((x) => [x.bundle_id, x.whole]));
   let r = await draw(w);
   assert.equal(rowsOf(r).get(gone.id), false, "the register says whole, the store holds none: not whole");
@@ -84,15 +97,15 @@ test("R77 (G78 controls): an unknown answer (a head that fails) is not remembere
   let fail = true;
   w.b.head = async (k) => { w.heads.push(k); if (fail) throw new Error("store down"); return head(k); };
   let r = await draw(w);
-  assert.equal(r.held[0].whole, null, "a head that fails is unknown");
+  assert.equal(r.held[0]?.whole, null, "a head that fails is unknown");
   fail = false; w.heads.length = 0;
   r = await draw(w);
-  assert.equal(r.held[0].whole, true);
+  assert.equal(r.held[0]?.whole, true);
   assert.ok(w.heads.includes(keyOf(d.whole)), "the unknown was asked again");
   w.heads.length = 0;
   const picker = await draw(w, { fields: "picker" });
   assert.equal(w.heads.length, 0);
-  assert.ok(picker.held.length === 1 && d.id === picker.held[0].bundle_id);
+  assert.ok(picker.held.length === 1 && d.id === picker.held[0]?.bundle_id);
 });
 
 test("R77 (G78): the memory of held objects is bounded: past HELD_PROVEN_MAX it is emptied and fills again, and every draw is still right", async () => {

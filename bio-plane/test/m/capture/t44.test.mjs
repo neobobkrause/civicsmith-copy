@@ -11,13 +11,21 @@ import { recordOf } from "../../../src/record-core/index.mjs";
 
 /* doorbell R25: the tables doorbell creates and declares. */
 const DOORBELL_TABLES = ["inbox", "knock_rate", "knock_key", "knocker_key", "doorbell_tally", "doorbell_limit_last"];
-const tablesOf = (s) => s.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table'`).map((r) => r.name);
+/** A store as this test reads it: its SQL, answering rows. @typedef {{sql: {exec(q: string, ...a: unknown[]): Iterable<{readonly [column: string]: unknown}>}}} RowStore */
+/** @param {RowStore} s */
+const tablesOf = (s) => [...s.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table'`)].map((r) => r.name);
 /* Every method of the instance whose name speaks of a fingerprint or a knock, called as the door window would call one. */
+/** @param {Capture} c */
 const askEveryFingerprint = async (c) => {
-  for (let o = c; o && o !== Object.prototype; o = Object.getPrototypeOf(o))
-    for (const k of Object.getOwnPropertyNames(o))
-      if (/fingerprint|knock/i.test(k) && typeof c[k] === "function") await c[k]("198.51.100.4");
+  for (let /** @type {object | null} */ o = c; o && o !== Object.prototype; o = Object.getPrototypeOf(o))
+    for (const k of Object.getOwnPropertyNames(o)) {
+      if (!/fingerprint|knock/i.test(k)) continue;
+      /** @type {unknown} */
+      const m = Reflect.get(c, k);
+      if (typeof m === "function") await m.call(c, "198.51.100.4");
+    }
 };
+/** @param {string} text */
 const doorbells = (text) => DOORBELL_TABLES.filter((t) => new RegExp(`\\b${t}\\b`, "i").test(text));
 
 test("R87 (T44, N870): capture answers no source fingerprint: neither the instance captureOf answers, nor any Capture, nor its routes carry one", () => {
@@ -27,10 +35,11 @@ test("R87 (T44, N870): capture answers no source fingerprint: neither the instan
   record.migrate();
   const c = captureOf(ctx, { record, governor: {}, provenance: provenance(s), env: { KNOCK_FINGERPRINT_KEY: "bound" } });
   c.migrate();
-  assert.equal(c.sourceFingerprint, undefined, "captureOf(ctx).sourceFingerprint is undefined");
+  assert.equal(Reflect.get(c, "sourceFingerprint"), undefined, "captureOf(ctx).sourceFingerprint is undefined");
   assert.equal("sourceFingerprint" in c, false);
-  assert.equal(captureOf(ctx).sourceFingerprint, undefined, "the one instance, reached again");
-  assert.equal(Capture.prototype.sourceFingerprint, undefined);
+  assert.equal(Reflect.get(captureOf(ctx), "sourceFingerprint"), undefined, "the one instance, reached again");
+  assert.equal(Reflect.get(Capture.prototype, "sourceFingerprint"), undefined);
+  /** @param {object} o */
   const named = (o) => Object.getOwnPropertyNames(o).filter((k) => /fingerprint|knock/i.test(k));
   assert.deepEqual([...named(Capture.prototype), ...named(c)], [], "no fingerprint or knock key under any name");
   const routes = Object.keys(captureOps(c, new URL("http://x/"), null, c.env));
@@ -58,9 +67,10 @@ test("R87 (T44, N870): capture's acts read and write no table of doorbell's, eve
   const { s, c } = fresh({ evidence: b, env: { INSTANCE_NAME: "i" } });
   for (const t of DOORBELL_TABLES) s.db.exec(`CREATE TABLE ${t} (id INTEGER PRIMARY KEY, v TEXT)`);
   s.db.exec(`INSERT INTO knock_key (id, v) VALUES (1, 'held')`);
+  /** @type {string[]} */
   const seen = [];
   const exec = s.sql.exec;
-  s.sql.exec = (q, ...a) => { seen.push(String(q)); return exec.call(s.sql, q, ...a); };
+  s.sql.exec = (/** @type {string} */ q, /** @type {unknown[]} */ ...a) => { seen.push(String(q)); return exec.call(s.sql, q, ...a); };
   try {
     c.migrate();
     c.declareTables();

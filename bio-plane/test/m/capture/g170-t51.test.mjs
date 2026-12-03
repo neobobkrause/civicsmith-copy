@@ -13,19 +13,28 @@ const TSV = te.encode("id\tname\tamount\n1\talpha\t3.14\n2\tbeta\t2.72\n3\tgamma
 /* an empty ZIP: the end-of-central-directory record alone, so the bytes name the format whatever the name and declaration say */
 const ZIP = Uint8Array.from([0x50, 0x4b, 0x05, 0x06, ...new Array(18).fill(0)]);
 
+/** @param {Uint8Array} bytes @param {{name?: string, type?: string}} [extra] */
 const upload = async (bytes, extra = {}) => {
   const f = fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
   const r = await f.c.uploadCapture({ bytes, statement: STATEMENT, by: "m1", at: AT, ...extra });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
+  if (!("document" in r)) return assert.fail("the upload answers a document");
   return r.document;
 };
-const formatOf = (d) => d.profile.format.format;
+/** What `v.<path…>` reads, as a plain read gives it; reading through null or undefined fails the test, as the plain read throws.
+ *  @param {unknown} v @param {...string} path @returns {unknown} */
+const pick = (v, ...path) => path.reduce((/** @type {unknown} */ o, k) => {
+  if (o === null || o === undefined) return assert.fail(`cannot read ${k} of ${String(o)}`);
+  return Reflect.get(Object(o), k);
+}, v);
+/** @param {unknown} d */
+const formatOf = (d) => pick(d, "profile", "format", "format");
 
 test("R107 G170: a CSV named c.csv, declared application/vnd.ms-excel, is profiled csv; the declaration is the uploader's", async () => {
   const d = await upload(CSV, { name: "c.csv", type: "application/vnd.ms-excel" });
   assert.equal(formatOf(d), "csv");
-  assert.equal(d.profile.source_content_type, "application/vnd.ms-excel");
-  assert.equal(d.profile.declared_by, "uploader");
+  assert.equal(pick(d, "profile", "source_content_type"), "application/vnd.ms-excel");
+  assert.equal(pick(d, "profile", "declared_by"), "uploader");
 });
 
 test("R107 G170: a CSV named c.csv, declared application/octet-stream, is profiled csv", async () => {

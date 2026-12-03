@@ -7,12 +7,23 @@ import { storage, provenance, fresh } from "./fixture.mjs";
 import { Capture, captureOf } from "../../../src/capture/index.mjs";
 import { CAPTURE_PURGED_TABLES, CAPTURE_EXEMPT_TABLES } from "../../../src/capture/schema.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 
 const MINE = [...CAPTURE_PURGED_TABLES, ...CAPTURE_EXEMPT_TABLES];
+/** @param {RecordCore} core */
 const capturesOf = (core) => core.declaredTables().filter((d) => d.module === "capture");
 const DECLARED = { ok: true, module: "capture", declared: true };
 const NOT_YET = { ok: true, module: "capture", declared: false };
-const tablesOf = (s) => s.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table'`).map((r) => r.name);
+/** A store as this test reads it: its SQL, answering rows. @typedef {{sql: {exec(q: string, ...a: unknown[]): Iterable<{readonly [column: string]: unknown}>}}} RowStore */
+/** @param {RowStore} s */
+const tablesOf = (s) => [...s.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table'`)].map((r) => r.name);
+/** The statement that made a table, as the first row of `q` answers it; none fails the test, as reading it would.
+ *  @param {RowStore} s @param {string} q @param {...unknown} a @returns {string} */
+const madeBy = (s, q, ...a) => {
+  const [row] = s.sql.exec(q, ...a);
+  if (!row || typeof row.sql !== "string") return assert.fail(`no statement: ${q}`);
+  return row.sql;
+};
 /* A host with record-core migrated and a capture made through captureOf, capture's own tables not yet created. */
 function host() {
   const s = storage();
@@ -56,10 +67,10 @@ test("R87 (T43, N864): with one of its tables missing it declares none, answerin
   core2.migrate();
   const c2 = new Capture(s2, { record: core2, governor: {}, provenance: provenance(s2) });
   for (const t of MINE.filter((t) => t !== "task_queue"))
-    s2.db.exec(s.sql.exec(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, t)[0].sql);
+    s2.db.exec(madeBy(s, `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, t));
   assert.deepEqual(c2.declareTables(), NOT_YET, "task_queue absent");
   assert.deepEqual(capturesOf(core2), []);
-  s2.db.exec(s.sql.exec(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'task_queue'`)[0].sql);
+  s2.db.exec(madeBy(s, `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'task_queue'`));
   assert.deepEqual(c2.declareTables(), DECLARED, "every table there: declared");
   assert.deepEqual(capturesOf(core2).map((d) => d.name).sort(), [...MINE].sort());
   assert.ok(core.declaredTables().length > 0);

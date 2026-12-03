@@ -7,8 +7,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fresh, bucket, network } from "./fixture.mjs";
 import { captureOf, SUBRESOURCE_STAGGER_SETTING } from "../../../src/capture/index.mjs";
+/** @import { CaptureOptions } from "../../../src/capture/index.mjs" */
+
+/** What `v.<path…>` reads, as a plain read gives it; reading through null or undefined fails the test, as the plain read throws.
+ *  @param {unknown} v @param {...string} path @returns {unknown} */
+const pick = (v, ...path) => path.reduce((/** @type {unknown} */ o, k) => {
+  if (o === null || o === undefined) return assert.fail(`cannot read ${k} of ${String(o)}`);
+  return Reflect.get(Object(o), k);
+}, v);
 
 /* A Capture made through `captureOf` over a fresh fixture's storage (its tables migrated, its stand-ins handed in). */
+/** @param {CaptureOptions} [opts] */
 function world(opts = {}) {
   const f = fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
   f.core.setSetting(SUBRESOURCE_STAGGER_SETTING, 0, "member:admin");
@@ -17,11 +26,15 @@ function world(opts = {}) {
   return { ...f, ctx, c };
 }
 /* A stand-in for the `FILE_SCANNER` binding: answers `POST /provider/reputation` (file-scanner R25), recording each ask. */
+/** @param {{ok: boolean, listed: boolean, categories: string[]}} [answer] */
 function scanner(answer = { ok: true, listed: true, categories: ["phishing"] }) {
+  /** @type {Array<{url: string, body: unknown}>} */
   const asked = [];
-  return { asked, fetch: async (url, init) => { asked.push({ url: String(url), body: JSON.parse(init.body) }); return Response.json(answer); } };
+  return { asked, fetch: async (/** @type {string | URL} */ url, /** @type {{body: string}} */ init) => { asked.push({ url: String(url), body: JSON.parse(init.body) }); return Response.json(answer); } };
 }
+/** @param {number | string} n */
 const spec = (n) => ({ tool_id: `urlhaus-${n}`, kind: "url_reputation", handling: "local" });
+/** @param {string} body */
 const page = (body) => new Response(`<!doctype html><html><head><title>t</title></head><body>${body}</body></html>`,
                                     { headers: { "content-type": "text/html; charset=utf-8" } });
 const opts = { cls: "member", member: true, sessMember: "m1", storeName: "bio" };
@@ -107,7 +120,7 @@ test("R73 (T37; acquisition R44, plane R29): the reader handed to captureOf reac
     const b = await w.c.acquire({ locator: "https://s.example/b" }, opts);
     assert.deepEqual([a.status, b.status], [200, 200]);
     assert.equal(calls, 2, "the reader was read once at each acquisition, never once at start");
-    assert.deepEqual(fs.asked.map((x) => [x.url, x.body.address, x.body.tool]),
+    assert.deepEqual(fs.asked.map((x) => [x.url, pick(x.body, "address"), pick(x.body, "tool")]),
                      [["https://file-scanner/provider/reputation", "https://s.example/a", spec(1)],
                       ["https://file-scanner/provider/reputation", "https://s.example/b", spec(2)]],
                      "each lookup carries that acquisition's spec, through the binding handed in");
