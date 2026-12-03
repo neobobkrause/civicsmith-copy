@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { fresh, bucket } from "./fixture.mjs";
 import { doorbellOps } from "../../../src/doorbell/index.mjs";
 import { knockOp } from "../../../src/doorbell/door.mjs";
+import { accepted } from "./answers.mjs";
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 const requiredArgument = (op, argument, shape, error) => ({ reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error });
@@ -38,7 +39,7 @@ test("R27: a knock that states a file name and a media type is recorded with bot
   const row = listed(c, a.knockId);
   assert.equal(row.file_name, "memo-2026.pdf");
   assert.equal(row.media_type, "application/pdf");
-  const got = c.inboxGet(a.knockId);
+  const got = accepted(c.inboxGet(a.knockId));
   assert.equal(got.item.file_name, "memo-2026.pdf");
   assert.equal(got.item.media_type, "application/pdf");
 });
@@ -51,7 +52,7 @@ test("R27 control: a knock that states neither answers both absent (null), and s
     const row = listed(c, a.knockId);
     assert.equal(row.file_name, null, JSON.stringify(extra));
     assert.equal(row.media_type, null, JSON.stringify(extra));
-    const got = c.inboxGet(a.knockId).item;
+    const got = accepted(c.inboxGet(a.knockId)).item;
     assert.equal(got.file_name, null);
     assert.equal(got.media_type, null);
   }
@@ -70,7 +71,7 @@ test("R27: the stated name and type are bounded (255 and 127 characters) and a n
   const lie = await (await send({ contentText: "plain words", fileName: "x.png", mediaType: "image/png" })).json();
   assert.equal(lie.ok, true);
   assert.equal(listed(c, lie.knockId).media_type, "image/png");
-  assert.equal(c.inboxGet(lie.knockId).item.sha256, lie.sha256);
+  assert.equal(accepted(c.inboxGet(lie.knockId)).item.sha256, lie.sha256);
 });
 
 test("R27: the name and type are never in the knock's answer to the sender and are not the bytes' digest's business; a knock sent straight to the store side records them the same", async () => {
@@ -93,7 +94,7 @@ test("R27 R15: knocksof answers the file name and media type a knock stated, and
   const row = knocksOfRow(c, a.pseudonym, a.knockId);
   assert.equal(row.file_name, "memo-2026.pdf");
   assert.equal(row.media_type, "application/pdf");
-  const got = c.inboxGet(a.knockId).item;
+  const got = accepted(c.inboxGet(a.knockId)).item;
   assert.deepEqual([got.file_name, got.media_type], [row.file_name, row.media_type]);
   /* each read answers the sender's pair as the list does, bounded the same way */
   assert.deepEqual([listed(c, a.knockId).file_name, listed(c, a.knockId).media_type], [row.file_name, row.media_type]);
@@ -107,6 +108,6 @@ test("R27 R15 control: a knock that stated neither answers both absent (null) th
   assert.equal("file_name" in row && "media_type" in row, true);
   assert.equal(row.file_name, null);
   assert.equal(row.media_type, null);
-  assert.equal(c.inboxGet(a.knockId).item.file_name, null);
-  assert.equal(c.inboxGet(a.knockId).item.media_type, null);
+  assert.equal(accepted(c.inboxGet(a.knockId)).item.file_name, null);
+  assert.equal(accepted(c.inboxGet(a.knockId)).item.media_type, null);
 });

@@ -16,6 +16,26 @@ import { NS_RATIFY } from "../../../src/sshsig.mjs";
 import { DOORBELL_VIA } from "../../../src/provenance/index.mjs";
 import { INSTALLATION_CHECKS, firstHopWho } from "../../../src/acquisition/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
+import { refused, accepted, refusedAs } from "./answers.mjs";
+/** @import { PullAnswer, Pulled, AlreadyPulled, HeldPull, PulledDocument, BadStatus, ResolveNoReason, Resolved, InboxPage, BadArgument, BadCursor, NoSuchKnock, KnockDiscarded, EvidenceNotConfigured, CaptureAbsence } from "../../../src/doorbell/index.mjs" */
+
+/* Readers of the pull's answer by its kind (as answers.mjs reads acceptance and refusal); each fails the test when the
+   answer is another kind. A resolve to `pulled` answers as the pull does. */
+/** The knock brought in, or found already pulled. @param {PullAnswer | BadStatus | ResolveNoReason | Resolved} a @returns {Pulled | AlreadyPulled | HeldPull} */
+const brought = (a) => ("existed" in a ? a : assert.fail("expected the knock brought in"));
+/** The document a pull answers. @param {PullAnswer | BadStatus | ResolveNoReason | Resolved} a @returns {PulledDocument} */
+const documentOf = (a) => ("document" in a && a.document ? a.document : assert.fail("expected the pull's document"));
+/** A refusal carrying its row (code, check, translation). @param {PullAnswer} a @returns {NoSuchKnock | KnockDiscarded | EvidenceNotConfigured | CaptureAbsence} */
+const withRow = (a) => ("check" in a ? a : assert.fail("expected a refusal with its row"));
+/** capture R63's absence, naming the bytes' digest. @param {PullAnswer} a @returns {CaptureAbsence} */
+const absenceOf = (a) => ("sha256" in a ? a : assert.fail("expected capture's absence"));
+/** The installation's storage-absent refusal (C-68.1). @param {PullAnswer} a @returns {EvidenceNotConfigured} */
+const storageAbsent = (a) => ("code" in a && "detail" in a ? a : assert.fail("expected the storage-absent refusal"));
+/** `within`'s own refusal, carried with the knock named: its fields are the caller's.
+ *  @param {PullAnswer} a @returns {{ok: false, reason: unknown, check: unknown, status: unknown, knockId: unknown}} */
+const withinRefusal = (a) => (a.ok === false && "reason" in a && "check" in a && "status" in a ? a : assert.fail("expected within's refusal"));
+/** The inbox's page. @param {InboxPage | BadArgument | BadCursor} a @returns {InboxPage} */
+const pageOf = (a) => ("inbox" in a ? a : assert.fail("expected the inbox's page"));
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 const requiredArgument = (op, argument, shape, error) => ({ reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error });
@@ -39,7 +59,7 @@ function setup({ evidence = true, env = {} } = {}) {
   const b = evidence ? bucket() : null;
   const f = fresh({ evidence: b, env: { INSTANCE_NAME: "inst", VERSION: "9.9.9", ...env } });
   const st = stubOf(f.c);
-  return { ...f, b, st, prov: f.c.provenance,
+  return { ...f, b, st, prov: f.cap.provenance,
            send: async (payload, o) => { const r = await knockOp(knockReq(payload, o), f.c.env, st, helpers); return { status: r.status, body: await r.json() }; } };
 }
 const everything = (rows) => rows(`SELECT name FROM sqlite_master WHERE type='table'`).map((r) => r.name)
@@ -77,7 +97,7 @@ test("R14 R10 R21 (C-118.3): a knocker secret under 20 characters, or not a stri
   assert.deepEqual([inboxRows(t.rows), rateRows(t.rows)], [n, counted]);
   /* the store side refuses the same, before its rate, writing nothing but the tally */
   const before = untallied(rows), was = tallied(rows);
-  const s = await c.knock({ content: "x", knockerSecret: "short", sourceAddress: "9.9.9.9" });
+  const s = refusedAs(refused(await c.knock({ content: "x", knockerSecret: "short", sourceAddress: "9.9.9.9" })), "KNOCKER_SECRET_WEAK");
   assert.deepEqual([s.reason, s.check], ["KNOCKER_SECRET_WEAK", "C-118.3"]);
   assert.deepEqual(untallied(rows), before, "nothing stored or counted");
   assert.equal(tallied(rows), was + 1, "but R19's tally");
@@ -127,9 +147,9 @@ test("R14 R11 R3: a supplied secret gives a pseudonym, the same one for the same
   const both = await g.send({ contentText: "both", knockerSecret: SECRET, generateSecret: true });
   assert.deepEqual([both.body.secret, both.body.pseudonym], [undefined, (await g.c.knockerDigestOf(SECRET)).pseudonym]);
   /* R3: the member reads carry the pseudonym and the digest */
-  const item = c.inboxGet(a.body.knockId).item;
+  const item = accepted(c.inboxGet(a.body.knockId)).item;
   assert.deepEqual([item.pseudonym, item.knocker_digest], [row.pseudonym, row.knocker_digest]);
-  assert.ok(c.inboxList(null).inbox.every((k) => "pseudonym" in k && "knocker_digest" in k));
+  assert.ok(pageOf(c.inboxList(null)).inbox.every((k) => "pseudonym" in k && "knocker_digest" in k));
 });
 
 test("R14: knockerDigestOf writes nothing and never throws: no secret, or no knocker key yet, answers nulls with the basis", async () => {
@@ -151,32 +171,33 @@ test("R15 R16: knocksOf answers the knocks sharing a pseudonym, oldest first, wi
   const W = KNOCK.windowMs;
   const ids = [];
   for (let i = 0; i < 7; i++)
-    ids.push((await c.knock({ content: `k${i}`, note: `note ${i}`, contact: `me${i}@example.org`, knockerSecret: SECRET,
+    ids.push(accepted(await c.knock({ content: `k${i}`, note: `note ${i}`, contact: `me${i}@example.org`, knockerSecret: SECRET,
                                sourceAddress: `s${i}`, now: W * 10 + i * 1000 })).knockId);
   await c.knock({ content: "other", contact: "other@example.org", knockerSecret: `${SECRET}?`, sourceAddress: "o", now: W * 10 + 500 });
   await c.knock({ content: "anon", sourceAddress: "a", now: W * 10 + 600 });
   const p = (await c.knockerDigestOf(SECRET)).pseudonym;
-  const all = c.knocksOf({ pseudonym: p });
+  const all = accepted(c.knocksOf({ pseudonym: p }));
   assert.deepEqual([all.ok, all.continuity, all.count, all.limit, all.truncated, all.next], [true, word("doorbell.continuity"), 7, READ_LIMIT.default, false, null]);
   assert.deepEqual(all.knocks.map((k) => k.knock_id), ids, "oldest first, and only this pseudonym's");
   assert.ok(!JSON.stringify(all).includes("@example.org"), "no contact");
   assert.ok(all.knocks.every((k) => !("contact" in k)));
   const pages = [];
+  /** @type {string | null} */
   let after = null;
-  for (;;) { const pg = c.knocksOf({ pseudonym: p, limit: 3, after }); pages.push(pg); if (!pg.truncated) break; after = pg.next; }
+  for (;;) { const pg = accepted(c.knocksOf({ pseudonym: p, limit: 3, after })); pages.push(pg); if (!pg.truncated) break; after = pg.next; }
   assert.deepEqual(pages.map((x) => x.knocks.length), [3, 3, 1]);
   assert.deepEqual(pages.flatMap((x) => x.knocks.map((k) => k.knock_id)), ids);
-  assert.equal(c.knocksOf({ pseudonym: p, after: "garbage" }).reason, "BAD_CURSOR");
-  assert.equal(c.knocksOf({ pseudonym: p, limit: 5000 }).limit, READ_LIMIT.max);
-  assert.deepEqual(c.knocksOf({ pseudonym: "knocker-0000-0000-0000-0000" }).knocks, []);
-  assert.equal(c.knocksOf({}).reason, "NO_PSEUDONYM");
+  assert.equal(refusedAs(c.knocksOf({ pseudonym: p, after: "garbage" }), "BAD_CURSOR").reason, "BAD_CURSOR");
+  assert.equal(accepted(c.knocksOf({ pseudonym: p, limit: 5000 })).limit, READ_LIMIT.max);
+  assert.deepEqual(accepted(c.knocksOf({ pseudonym: "knocker-0000-0000-0000-0000" })).knocks, []);
+  assert.equal(refusedAs(c.knocksOf({}), "NO_PSEUDONYM").reason, "NO_PSEUDONYM");
   const route = doorbellOps(c, new URL(`http://x/knocksof?pseudonym=${encodeURIComponent(p)}&limit=2`), null).knocksof();
   assert.deepEqual([route.count, route.truncated], [2, true]);
 });
 
 test("R13 capture R69 R16 R3: a pull holds the bytes under their own digest, writes one doorbell receipt at knock:<id>, marks the knock pulled with the capture, by and instant, and answers the document with the knocker as its unnamed source and never the contact", async () => {
   const { c, cap, rows, b, prov } = setup();
-  const k = await c.knock({ content: "leaked memo", note: "the budget office has this", contact: "tipster@example.org",
+  const k = accepted(await c.knock( { content: "leaked memo", note: "the budget office has this", contact: "tipster@example.org",
                             knockerSecret: SECRET, sourceAddress: "5.5.5.5" });
   const tables = () => rows(`SELECT (SELECT count(*) FROM bundles) b, (SELECT count(*) FROM register) r, (SELECT count(*) FROM files) f`)[0];
   const before = { ...tables() };
@@ -221,7 +242,7 @@ test("R13 capture R69 R16 R3: a pull holds the bytes under their own digest, wri
   assert.deepEqual(everything(rows), snap);
   assert.equal(prov.receipts.length, 1);
   /* R3: inboxResolve to `pulled` is R13's act and answers as it does */
-  const k2 = await c.knock({ content: "second memo", sourceAddress: "5.5.5.6" });
+  const k2 = accepted(await c.knock( { content: "second memo", sourceAddress: "5.5.5.6" });
   const viaResolve = await c.inboxResolve({ knockId: k2.knockId, status: "pulled", by: "m1", reason: "a memo worth keeping" });
   assert.deepEqual([viaResolve.ok, viaResolve.existed, viaResolve.capture.sha256, viaResolve.document.source.pseudonym],
                    [true, false, sha("second memo"), null]);
@@ -231,18 +252,18 @@ test("R13 capture R69 R16 R3: a pull holds the bytes under their own digest, wri
 
 test("R13 (acquisition R16, R33, DEC-124; N541): a pull names the instance by acquisition's firstHopWho: the instance, Civicsmith and the version in its first hop, an unnamed instance and no version read as such; a knock pulled before T31 answers its document again with its who as written", async () => {
   const { c, rows } = setup();
-  const k = await c.knock({ content: "renamed", sourceAddress: "5.5.5.9" });
+  const k = accepted(await c.knock( { content: "renamed", sourceAddress: "5.5.5.9" });
   const r = await c.pullKnock({ knockId: k.knockId, by: "m1" });
   assert.equal(r.document.provenance_chain[0].who, "instance inst (Civicsmith/9.9.9)");
   assert.ok(!JSON.stringify(r.document).includes("CivicOS"), "the old name nowhere in a new pull's document");
   const bare = setup({ env: { INSTANCE_NAME: undefined, VERSION: undefined } });
-  const kb = await bare.c.knock({ content: "unnamed", sourceAddress: "5.5.5.8" });
+  const kb = accepted(await bare.c.knock( { content: "unnamed", sourceAddress: "5.5.5.8" });
   assert.equal((await bare.c.pullKnock({ knockId: kb.knockId, by: "m1" })).document.provenance_chain[0].who, "instance unnamed (Civicsmith/0.0.0)");
   /* N541: the who is acquisition's one spelling (its R33), the same as its own first hop's, for a named and an unnamed instance */
   assert.equal(r.document.provenance_chain[0].who, firstHopWho("inst", "9.9.9"));
   assert.equal(firstHopWho(undefined, undefined), "instance unnamed (Civicsmith/0.0.0)");
   /* a pull made before T31: its stored document names CivicOS, and a repeat answers it as written, never re-worded */
-  const k2 = await c.knock({ content: "pulled long ago", sourceAddress: "5.5.5.7" });
+  const k2 = accepted(await c.knock( { content: "pulled long ago", sourceAddress: "5.5.5.7" });
   const first = await c.pullKnock({ knockId: k2.knockId, by: "m1" });
   const old = structuredClone(first.document);
   old.provenance_chain[0].who = "instance inst (CivicOS/0.9.0)";
@@ -254,7 +275,7 @@ test("R13 (acquisition R16, R33, DEC-124; N541): a pull names the instance by ac
 
 test("R13 R21 (C-118.2, C-118.4, capture R63): refusals in order, NO_SUCH_KNOCK, KNOCK_DISCARDED, then the bytes gone; a refused pull writes nothing, and a discarded knock moved back to new is pulled", async () => {
   const { c, rows, b } = setup();
-  const k = await c.knock({ content: "memo", sourceAddress: "1.1.1.1" });
+  const k = accepted(await c.knock( { content: "memo", sourceAddress: "1.1.1.1" });
   const snap = () => everything(rows);
   let before = snap();
   const none = await c.pullKnock({ knockId: "KNOCK-none", by: "m1" });
@@ -283,7 +304,7 @@ test("R13 R21 (C-118.2, C-118.4, capture R63): refusals in order, NO_SUCH_KNOCK,
   assert.deepEqual([ok.ok, ok.existed], [true, false], "moved back to new, it is brought in");
   /* a pull whose receipt cannot be written leaves the knock as it was: one act */
   const f = setup();
-  const k3 = await f.c.knock({ content: "receipt fails", sourceAddress: "2.2.2.2" });
+  const k3 = accepted(await f.c.knock( { content: "receipt fails", sourceAddress: "2.2.2.2" });
   f.c.provenance.recordReceipt = () => { throw new Error("down"); };
   const before3 = everything(f.rows).filter(([t]) => t !== "capture_actors");
   const r3 = await f.c.pullKnock({ knockId: k3.knockId, by: "m1" });
@@ -293,7 +314,7 @@ test("R13 R21 (C-118.2, C-118.4, capture R63): refusals in order, NO_SUCH_KNOCK,
   assert.deepEqual(everything(f.rows).filter(([t]) => t !== "capture_actors"), before3);
   /* with no evidence store the bytes cannot be held under their own digest: the storage-absent refusal */
   const bare = setup({ evidence: false });
-  const k4 = await bare.c.knock({ content: "inline", sourceAddress: "3.3.3.3" });
+  const k4 = accepted(await bare.c.knock( { content: "inline", sourceAddress: "3.3.3.3" });
   const r4 = await bare.c.pullKnock({ knockId: k4.knockId, by: "m1" });
   assert.deepEqual([r4.ok, r4.reason], [false, "EVIDENCE_STORAGE_NOT_CONFIGURED"]);
   const c681 = INSTALLATION_CHECKS.EVIDENCE_STORAGE_NOT_CONFIGURED;
@@ -308,7 +329,7 @@ test("R13: a knock held inline (no evidence bucket when it arrived) is brought i
   const env = f.cap.env;
   f.cap.env = {};
   const bytes = new Uint8Array([0, 255, 128, 10, 13, 200, 7]);
-  const k = await f.c.knock({ contentB64: Buffer.from(bytes).toString("base64"), sourceAddress: "4.4.4.4" });
+  const k = accepted(await f.c.knock( { contentB64: Buffer.from(bytes).toString("base64"), sourceAddress: "4.4.4.4" });
   assert.equal(f.rows(`SELECT in_r2 FROM inbox`)[0].in_r2, 0);
   f.cap.env = env;
   const r = await f.c.pullKnock({ knockId: k.knockId, by: "m1" });
@@ -319,7 +340,7 @@ test("R13: a knock held inline (no evidence bucket when it arrived) is brought i
 
 test("R13 R15: the routes: inboxpull and knocksof answer through the module's ops, the stamp in the query winning over a body's copy", async () => {
   const { c, st } = setup();
-  const k = await c.knock({ content: "via route", knockerSecret: SECRET, sourceAddress: "7.7.7.7" });
+  const k = accepted(await c.knock( { content: "via route", knockerSecret: SECRET, sourceAddress: "7.7.7.7" });
   const r = await (await st.fetch(new Request(`http://do/inboxpull?by=m1`, { method: "POST", body: JSON.stringify({ knockId: k.knockId, by: "forged" }) }))).json();
   assert.deepEqual([r.result.ok, r.result.pulled_by, r.result.document.capture.actor], [true, "m1", "m1"]);
   const list = await (await st.fetch(new Request(`http://do/knocksof?pseudonym=${encodeURIComponent(k.pseudonym)}`))).json();
@@ -329,7 +350,7 @@ test("R13 R15: the routes: inboxpull and knocksof answer through the module's op
 
 test("R13 capture R69: the puller of a knock is its capture's actor and may give a signed account of receiving it", async () => {
   const { c, cap, s } = setup();
-  const k = await c.knock({ content: "handed over", sourceAddress: "8.8.8.8" });
+  const k = accepted(await c.knock( { content: "handed over", sourceAddress: "8.8.8.8" });
   const r = await c.pullKnock({ knockId: k.knockId, by: "m7" });
   const key = await newKey();
   signer(s, "m7", key.keyB64);
@@ -370,9 +391,9 @@ test("R17 R2: knockAttempt asks the knock's two windows exactly as a knock does:
 test("R18 R16: pulledKnocksOf answers every knock pulled into a capture, oldest received first, with its pseudonym and digest and never its contact; [] for none", async () => {
   const { c } = setup();
   const W = KNOCK.windowMs;
-  const a = await c.knock({ content: "same memo", contact: "a@example.org", knockerSecret: SECRET, sourceAddress: "1", now: W * 20 + 2000 });
-  const b2 = await c.knock({ content: "same memo", contact: "b@example.org", sourceAddress: "2", now: W * 20 + 1000 });
-  const other = await c.knock({ content: "other memo", sourceAddress: "3", now: W * 20 + 3000 });
+  const a = accepted(await c.knock( { content: "same memo", contact: "a@example.org", knockerSecret: SECRET, sourceAddress: "1", now: W * 20 + 2000 });
+  const b2 = accepted(await c.knock( { content: "same memo", contact: "b@example.org", sourceAddress: "2", now: W * 20 + 1000 });
+  const other = accepted(await c.knock( { content: "other memo", sourceAddress: "3", now: W * 20 + 3000 });
   for (const k of [a, b2, other]) assert.equal((await c.pullKnock({ knockId: k.knockId, by: "m1" })).ok, true);
   const got = c.pulledKnocksOf(sha("same memo"));
   assert.deepEqual(got.map((k) => k.knock_id), [b2.knockId, a.knockId], "oldest received first");
@@ -384,7 +405,7 @@ test("R18 R16: pulledKnocksOf answers every knock pulled into a capture, oldest 
   assert.deepEqual(c.pulledKnocksOf(H("f")), []);
   assert.deepEqual(c.pulledKnocksOf(sha("same memo").toUpperCase()).length, 2);
   for (const bad of [undefined, null, "x", 42]) assert.deepEqual(c.pulledKnocksOf(bad), []);
-  const k4 = await c.knock({ content: "not pulled", sourceAddress: "4" });
+  const k4 = accepted(await c.knock( { content: "not pulled", sourceAddress: "4" });
   assert.deepEqual(c.pulledKnocksOf(k4.sha256), [], "a knock not pulled is in no capture");
   assert.equal(doorbellOps(c, new URL(`http://x/pulledknocks?capture=${sha("same memo")}`), null).pulledknocks().length, 2);
 });
@@ -394,7 +415,7 @@ test("R18 R16: pulledKnocksOf answers every knock pulled into a capture, oldest 
 test("R13 (N380): within is called with the pulled document inside the pull's own transaction; its answer rides beside the pull's, and what it writes lands with the pull", async () => {
   const { c, rows, s } = setup();
   s.db.exec(`CREATE TABLE promoted (knock TEXT, sha TEXT)`);
-  const k = await c.knock({ content: "one act", note: "n", contact: "who@example.org", sourceAddress: "9.1.1.1" });
+  const k = accepted(await c.knock( { content: "one act", note: "n", contact: "who@example.org", sourceAddress: "9.1.1.1" });
   const seen = [];
   const r = await c.pullKnock({ knockId: k.knockId, by: "m1", at: "2026-09-30T12:00:00Z", within: (doc) => {
     /* inside the transaction: the pull's own writes are already visible to the caller's act */
@@ -410,12 +431,12 @@ test("R13 (N380): within is called with the pulled document inside the pull's ow
   assert.ok(!JSON.stringify(seen[0].doc).includes("who@example.org"), "never the contact (R16)");
   assert.deepEqual(rows(`SELECT * FROM promoted`).map((x) => ({ ...x })), [{ knock: k.knockId, sha: sha("one act") }]);
   /* the caller's copy is its own: changing it changes neither the answer nor the stored document */
-  const k2 = await c.knock({ content: "second", sourceAddress: "9.1.1.2" });
+  const k2 = accepted(await c.knock( { content: "second", sourceAddress: "9.1.1.2" });
   const r2 = await c.pullKnock({ knockId: k2.knockId, by: "m1", within: (doc) => { doc.capture.actor = "someone else"; return { ok: true }; } });
   assert.equal(r2.document.capture.actor, "m1");
   assert.equal((await c.pullKnock({ knockId: k2.knockId, by: "m1" })).document.capture.actor, "m1");
   /* without within, the answer is as it was: no `within` key */
-  const k3 = await c.knock({ content: "third", sourceAddress: "9.1.1.3" });
+  const k3 = accepted(await c.knock( { content: "third", sourceAddress: "9.1.1.3" });
   assert.equal("within" in (await c.pullKnock({ knockId: k3.knockId, by: "m1" })), false);
   /* a knock already pulled does not call it: its pull is not being made */
   let called = 0;
@@ -426,7 +447,7 @@ test("R13 (N380): within is called with the pulled document inside the pull's ow
 test("R13 (N380): within's refusal, its throw, or an answer that is not synchronous rolls the whole pull back: no receipt, the knock unchanged, no actor, nothing of the caller's; the knock is then pulled as ever", async () => {
   const { c, rows, s } = setup();
   s.db.exec(`CREATE TABLE promoted (knock TEXT)`);
-  const k = await c.knock({ content: "rolled back", sourceAddress: "9.2.2.2" });
+  const k = accepted(await c.knock( { content: "rolled back", sourceAddress: "9.2.2.2" });
   const state = () => everything(rows);
   const before = state();
   const write = () => s.sql.exec(`INSERT INTO promoted VALUES (?)`, k.knockId);
@@ -448,7 +469,7 @@ test("R13 (N380): within's refusal, its throw, or an answer that is not synchron
   assert.equal(c.inboxGet(k.knockId).item.status, "new");
   /* a fault of the pull's own is not the caller's: it still throws, and nothing lands */
   const broken = setup();
-  const kb = await broken.c.knock({ content: "own fault", sourceAddress: "9.2.2.3" });
+  const kb = accepted(await broken.c.knock( { content: "own fault", sourceAddress: "9.2.2.3" });
   broken.s.db.exec(`CREATE TRIGGER no_actor BEFORE INSERT ON capture_actors BEGIN SELECT RAISE(ABORT, 'actor table down'); END`);
   await assert.rejects(broken.c.pullKnock({ knockId: kb.knockId, by: "m1", within: () => ({ ok: true }) }), /actor table down/);
   assert.equal(broken.c.inboxGet(kb.knockId).item.status, "new");

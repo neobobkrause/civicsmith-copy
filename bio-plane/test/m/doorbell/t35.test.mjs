@@ -12,6 +12,7 @@ import { knockOp, KNOCK } from "../../../src/doorbell/door.mjs";
 import { KNOCK_CHECKS } from "../../../src/doorbell/checks.mjs";
 import { localize, word } from "../../../src/setup-words/index.mjs";
 import { EXPECT } from "./expect.mjs";
+import { accepted } from "./answers.mjs";
 
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
@@ -72,7 +73,7 @@ test("R5 DEC-149 P (door.mjs:25; R5's stated): RATE_GLOBAL's published bound is 
   const now = Date.parse("2026-10-07T12:00:00Z");
   for (let i = 0; i < KNOCK.global; i++) assert.equal((await c.knock({ content: `k${i}`, sourceAddress: `198.51.100.${i}`, now })).ok, true);
   const r = await c.knockAttempt({ sourceAddress: "198.51.100.200", now });
-  assert.deepEqual([r.reason, r.stated], ["RATE_GLOBAL", word("doorbell.stated_global", { global: "10", window_ms: "10" })]);
+  assert.deepEqual([r?.reason, r?.stated], ["RATE_GLOBAL", word("doorbell.stated_global", { global: "10", window_ms: "10" })]);
   assert.equal(KNOCK.statedGlobal, r.stated);
 });
 
@@ -85,19 +86,19 @@ test("R14 DEC-149 M (index.mjs:264): knockerDigestOf with no knocker key says \"
 
 test("R13 DEC-149 P (index.mjs:602): a pull with no evidence storage says \"this group's Civicsmith has no evidence storage configured, so the knock's bytes cannot be held under their own digest; nothing was written\"", async () => {
   const f = fresh({ env: { INSTANCE_NAME: "inst" } });
-  const k = await f.c.knock({ content: "inline tip", sourceAddress: "203.0.113.5" });
+  const k = accepted(await f.c.knock({ content: "inline tip", sourceAddress: "203.0.113.5" }));
   const r = await f.c.pullKnock({ knockId: k.knockId, by: "member:m1" });
-  assert.equal(r.reason, "EVIDENCE_STORAGE_NOT_CONFIGURED");
-  assert.equal(r.detail, localize("doorbell.index.no_evidence_storage_knock", "this team's Civicsmith has no evidence storage configured, so the knock's bytes cannot be held under their own digest; nothing was written"));
+  assert.equal("reason" in r ? r.reason : undefined, "EVIDENCE_STORAGE_NOT_CONFIGURED");
+  assert.equal("detail" in r ? r.detail : undefined, localize("doorbell.index.no_evidence_storage_knock", "this team's Civicsmith has no evidence storage configured, so the knock's bytes cannot be held under their own digest; nothing was written"));
 });
 
 test("R13 DEC-149 M (index.mjs:695): a pulled knock's first hop asserts \"these bytes were received at the doorbell of your group's Civicsmith as knock <id>\"", async () => {
   const f = fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
-  const k = await f.c.knock({ content: "a tip", sourceAddress: "203.0.113.5" });
+  const k = accepted(await f.c.knock({ content: "a tip", sourceAddress: "203.0.113.5" }));
   const r = await f.c.pullKnock({ knockId: k.knockId, by: "member:m1", at: "2026-10-07T12:00:00Z" });
   assert.equal(r.ok, true);
-  const asserts = r.document.provenance_chain[0].asserts;
-  const { received } = f.c.inboxGet(k.knockId).item;
+  const asserts = "document" in r && r.document ? r.document.provenance_chain[0].asserts : undefined;
+  const { received } = accepted(f.c.inboxGet(k.knockId)).item;
   assert.equal(asserts, localize("doorbell.index.these_bytes_were_received_at", "these bytes were received at the doorbell of your team's Civicsmith as knock {knock_id} at {received}, and brought into the record by {by} at {at}; they were received, not fetched from any address", { knock_id: k.knockId, received, by: "member:m1", at: "2026-10-07T12:00:00Z" }));
   assert.doesNotMatch(asserts, OLD);
 });
@@ -139,7 +140,8 @@ test("R20 R4 R5 R17: the rate refusals are handovers too, at knock and at knockA
   const now = Date.parse("2026-10-07T12:00:00Z");
   for (let i = 0; i < KNOCK.perIp; i++) assert.equal((await c.knock({ content: `p${i}`, sourceAddress: "198.51.100.1", now, country: "FR" })).ok, true);
   assert.equal(handovers(rows), 0, "accepted knocks are never counted");
-  assert.equal((await c.knock({ content: "over", sourceAddress: "198.51.100.1", now, country: "FR" })).reason, "RATE_IP");
+  const over = await c.knock({ content: "over", sourceAddress: "198.51.100.1", now, country: "FR" });
+  assert.equal("reason" in over ? over.reason : undefined, "RATE_IP");
   assert.equal((await c.knockAttempt({ sourceAddress: "198.51.100.1", now, country: "DE" })).reason, "RATE_IP");
   assert.deepEqual(counts(rows), [{ kind: "handover", country: "DE", n: 1 }, { kind: "handover", country: "FR", n: 1 }]);
   /* through the route: the query's stamp, never the body's `country` */
@@ -156,7 +158,7 @@ test("R20 R4 R5 R17: the rate refusals are handovers too, at knock and at knockA
 test("R20: nothing of the knock reaches the count (no address, fingerprint, digest, pseudonym, note, contact, time within the hour or content), and a count that cannot be written is dropped without changing the refusal, R10's order or R80's tally", async () => {
   const { c, rows } = setup();
   const r = await c.knock({ content: "x", note: "my note", contact: "me@example.org", knockerSecret: "short", sourceAddress: "198.51.100.7", country: "CA" });
-  assert.equal(r.reason, "KNOCKER_SECRET_WEAK");
+  assert.equal("reason" in r ? r.reason : undefined, "KNOCKER_SECRET_WEAK");
   const held = JSON.stringify(rows(`SELECT * FROM security_counts`)) + JSON.stringify(rows(`SELECT * FROM security_pending`));
   for (const s of ["198.51.100.7", "my note", "me@example.org", "short", await c.sourceFingerprint("198.51.100.7")])
     assert.ok(!held.includes(s), s);
