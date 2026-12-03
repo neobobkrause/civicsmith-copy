@@ -32,12 +32,46 @@
 import { flattenText } from "../../../docprofile/readtext.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
+/** @typedef {{readonly [member: string]: unknown}} Fields a caller's value, read member by member */
+/** @typedef {{tier: number | null, engine: string | null}} ChainTier what the chain says of one page: its tier and engine */
+/**
+ * One producer of a reading's text: the tier, the member that produced it (and the plane's version), the engine, and the
+ * pages it is credited with, or null for text with no page grain (R18).
+ * @typedef {{tier: number | null, member: string | null, version?: string, engine?: string, pages: number[] | null}} Producer
+ */
+/** @typedef {{tier: number | null, member: string | null}} PageProducer one of a page's several producers (D-635) */
+/**
+ * One page of a reading's provenance: its tier and member, its characters and digest, and, where two parts made it, both
+ * producers (R18).
+ * @typedef {{page: number, tier: number | null, member: string | null, chars: number, text_sha256: string | null,
+ *            producers?: PageProducer[]}} PageProvenance
+ */
+/**
+ * A reading's provenance (R18): the scheme, the document's tier and container, the digest and length of the text classified,
+ * which shape gave it, the producers, the pages or why there are none, why the digest is null where it is, and, for a
+ * reading read in ranges, what the digest covers (R40, `text_scope`).
+ * @typedef {{scheme: string, text_tier: number | null, container: string | null, text_sha256: string | null, text_chars: number,
+ *            text_from: unknown, producers: Producer[], pages: PageProvenance[] | null, pages_why: string | null, why?: string,
+ *            text_scope?: {pages: number[]} | {bytes: number[], of: number}}} Provenance
+ */
+/** @typedef {{tier: number | null, member: string | null, producers?: PageProducer[]}} ChangedSide one side of a changed group */
+/** @typedef {{before: ChangedSide | null, now: ChangedSide | null, pages: number[]}} ChangedGroup pages grouped by who read them before and now */
+/**
+ * What `compareProvenance` answers (R19).
+ * @typedef {{state: "undetermined" | "no_text" | "agrees", says: string} | {state: "differs", says: string, changed: ChangedGroup[]}} Comparison
+ */
+
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => !!v && typeof v === "object";
+
+/** @type {string} the scheme every reading's provenance names (R18) */
 export const PROVENANCE_SCHEME = "reading-provenance/1";
 
 /* WHICH MEMBER PRODUCES EACH TIER, as the plane wires it (§16's three-tier table). A table and not a
    guess: tier 2 is reached only through the `PDF_WORKER` binding and tier 3 only through `OCR_WORKER`,
    and tier 1 runs inside the plane. A tier this table does not name reads member NULL: tier 4 (R29), the AI's
    reading, is reached through no member of the fleet, and is named by its model (`engine`) instead. */
+/** @type {{readonly [tier: number]: string}} */
 export const TIER_MEMBERS = Object.freeze({ 1: "plane", 2: "pdf-worker", 3: "ocr-worker" });
 
 /* A whole book's text is hashed in slices through an incremental SHA-256, so the hash never holds a second copy of it
@@ -52,36 +86,44 @@ const K = new Uint32Array([
   0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]);
 /* G82 (fix round 7): the object's one thread is given back between the slices of a big digest, so a cheap read waits for a slice, not for
    the book. A real macrotask turn (a timer), not a resolved promise, which gives nothing back. */
+/** @returns {Promise<void>} */
 export const yieldNow = () => new Promise((r) => setTimeout(r, 0));
+/** @returns {{feed: (bytes: Uint8Array) => void, end: () => string}} */
 function sha256Core() {
   const h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
   const w = new Uint32Array(64), block = new Uint8Array(64);
   let fill = 0, total = 0;
+  /** @param {number} x @param {number} n @returns {number} */
   const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+  /** @param {Uint8Array} b */
   const compress = (b) => {
-    for (let i = 0; i < 16; i++) w[i] = (b[4 * i] << 24) | (b[4 * i + 1] << 16) | (b[4 * i + 2] << 8) | b[4 * i + 3];
+    /* Every index below is within its array, so `?? 0` never answers: it only says so to the checker. */
+    for (let i = 0; i < 16; i++) w[i] = ((b[4 * i] ?? 0) << 24) | ((b[4 * i + 1] ?? 0) << 16) | ((b[4 * i + 2] ?? 0) << 8) | (b[4 * i + 3] ?? 0);
     for (let i = 16; i < 64; i++) {
-      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
-      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
-      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+      const w15 = w[i - 15] ?? 0, w2 = w[i - 2] ?? 0;
+      const s0 = rotr(w15, 7) ^ rotr(w15, 18) ^ (w15 >>> 3);
+      const s1 = rotr(w2, 17) ^ rotr(w2, 19) ^ (w2 >>> 10);
+      w[i] = ((w[i - 16] ?? 0) + s0 + (w[i - 7] ?? 0) + s1) | 0;
     }
-    let [a, b2, c, d, e, f, g, hh] = h;
+    let a = h[0] ?? 0, b2 = h[1] ?? 0, c = h[2] ?? 0, d = h[3] ?? 0, e = h[4] ?? 0, f = h[5] ?? 0, g = h[6] ?? 0, hh = h[7] ?? 0;
     for (let i = 0; i < 64; i++) {
-      const t1 = (hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0;
+      const t1 = (hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + (K[i] ?? 0) + (w[i] ?? 0)) | 0;
       const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b2) ^ (a & c) ^ (b2 & c))) | 0;
       hh = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b2; b2 = a; a = (t1 + t2) | 0;
     }
-    h[0] += a; h[1] += b2; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+    h[0] = (h[0] ?? 0) + a; h[1] = (h[1] ?? 0) + b2; h[2] = (h[2] ?? 0) + c; h[3] = (h[3] ?? 0) + d;
+    h[4] = (h[4] ?? 0) + e; h[5] = (h[5] ?? 0) + f; h[6] = (h[6] ?? 0) + g; h[7] = (h[7] ?? 0) + hh;
   };
+  /** @param {Uint8Array} bytes */
   const feed = (bytes) => {
     total += bytes.length;
     let i = 0;
     if (fill) {
-      while (i < bytes.length && fill < 64) block[fill++] = bytes[i++];
+      while (i < bytes.length && fill < 64) block[fill++] = bytes[i++] ?? 0;
       if (fill === 64) { compress(block); fill = 0; }
     }
     for (; i + 64 <= bytes.length; i += 64) compress(bytes.subarray(i, i + 64));
-    while (i < bytes.length) block[fill++] = bytes[i++];
+    while (i < bytes.length) block[fill++] = bytes[i++] ?? 0;
   };
   const end = () => {
     block[fill++] = 0x80;
@@ -95,17 +137,20 @@ function sha256Core() {
   };
   return { feed, end };
 }
+/** @param {Iterable<Uint8Array>} chunks @returns {string} */
 function sha256Stream(chunks) {
   const core = sha256Core();
   for (const c of chunks) core.feed(c);
   return core.end();
 }
+/** @param {Iterable<Uint8Array>} chunks @returns {Promise<string>} */
 async function sha256StreamYielding(chunks) {
   const core = sha256Core();
   for (const c of chunks) { core.feed(c); await yieldNow(); }
   return core.end();
 }
 const SLICE = 256 * 1024;
+/** @param {string} s @returns {Generator<Uint8Array, void, void>} */
 function* utf8Slices(s) {
   const enc = new TextEncoder();
   for (let at = 0; at < s.length;) {
@@ -116,28 +161,38 @@ function* utf8Slices(s) {
     at = end;
   }
 }
+/**
+ * The SHA-256 of the UTF-8 of `s`, in hex; a text over 4 MiB is hashed in slices, given back between them when `yielding`.
+ * @param {string} s
+ * @param {boolean} [yielding]
+ * @returns {Promise<string>}
+ */
 export async function sha256Hex(s, yielding = false) {
   if (s.length > 4 * 1024 * 1024) return yielding ? sha256StreamYielding(utf8Slices(s)) : sha256Stream(utf8Slices(s));
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+/** @param {string} s @returns {string} the SHA-256 of the UTF-8 of `s`, in hex, hashed in slices */
 export const sha256HexStreamed = (s) => sha256Stream(utf8Slices(s));
 
 /* A step's pages, or "all" for an unscoped step (mergedChain's own shape: a derivation step of a MIXED
    document carries `extent: {kind:"pages", pages}`; one of an unmixed document carries none). */
+/** @param {Fields} s @returns {Set<number> | "all"} */
 function stepPages(s) {
-  const e = s && s.extent;
-  if (e && e.kind === "pages" && Array.isArray(e.pages)) return new Set(e.pages.filter(Number.isInteger));
+  const e = s.extent;
+  if (isFields(e) && e.kind === "pages" && Array.isArray(e.pages)) return new Set(e.pages.filter(Number.isInteger));
   return "all";
 }
+/** @param {Set<number> | "all"} pages @param {number} p @returns {boolean} */
 const covers = (pages, p) => pages === "all" || pages.has(p);
 
 /* D-635: the part a step belongs to. `mergedChain` stamps `extent.part` when two parts share a page;
    otherwise the parts partition the pages and a part is named by its page list. */
+/** @param {Fields} s @returns {string} */
 function partOf(s) {
-  const e = s && s.extent;
-  if (e && Number.isInteger(e.part)) return `#${e.part}`;
-  return e && Array.isArray(e.pages) ? e.pages.join(",") : "all";
+  const e = s.extent;
+  if (isFields(e) && Number.isInteger(e.part)) return `#${e.part}`;
+  return isFields(e) && Array.isArray(e.pages) ? e.pages.join(",") : "all";
 }
 
 /* The chain's answers for one page, one per PART that covers it, in chain order: `[{tier, engine}]`, empty
@@ -145,12 +200,14 @@ function partOf(s) {
    `layer` step before it. D-635 (BOB #35, 06:25Z): a page whose folio decoded is listed in the layer part
    AND the engine's part, because its text is the folio followed by the transcription. It then has TWO
    producers, and both are named. Before D-635 the parts partitioned the pages, and this answered one. */
+/** @param {unknown} chain @param {number} page @returns {ChainTier[]} */
 function chainTiersOf(chain, page) {
   if (!Array.isArray(chain)) return [];
+  /** @type {Map<string, {layer: ChainTier | null, pixels: ChainTier | null, ai: ChainTier | null}>} */
   const byPart = new Map();
   for (let i = 0; i < chain.length; i++) {
     const s = chain[i];
-    if (!s || typeof s !== "object") continue;
+    if (!isFields(s)) continue;
     const pages = stepPages(s);
     if (!covers(pages, page)) continue;
     const key = partOf(s);
@@ -164,39 +221,43 @@ function chainTiersOf(chain, page) {
     } else if (s.step === "pixels") {
       /* The engine is the `ocr` step that READ these pixels — the next step in the same part. */
       const next = chain[i + 1];
-      had.pixels = { tier: 3, engine: next && next.step === "ocr" && typeof next.engine === "string"
+      had.pixels = { tier: 3, engine: isFields(next) && next.step === "ocr" && typeof next.engine === "string"
         ? `${next.engine}${next.version ? ` ${next.version}` : ""}` : null };
     } else if (s.step === "layer") {
-      had.layer = { tier: Number.isInteger(s.tier) ? s.tier : null, engine: null };
+      had.layer = { tier: typeof s.tier === "number" && Number.isInteger(s.tier) ? s.tier : null, engine: null };
     }
     byPart.set(key, had);
   }
-  return [...byPart.values()].map((h) => h.ai || h.pixels || h.layer).filter(Boolean);
+  return [...byPart.values()].flatMap((h) => { const t = h.ai || h.pixels || h.layer; return t ? [t] : []; });
 }
 /* The chain's answer for one page: `{tier, engine}` or null when no step speaks for it. A page with two
    producers (D-635) answers the LAST, the tier its text was last extended by; `chainTiersOf` names both. */
+/** @param {unknown} chain @param {number} page @returns {ChainTier | null} */
 function chainTierOf(chain, page) {
   const all = chainTiersOf(chain, page);
-  return all.length ? all[all.length - 1] : null;
+  return all[all.length - 1] ?? null;
 }
 
 /**
  * The provenance of ONE reading.
  *
- * @param {object} a
- * @param {object|string|null} a.text   the I2 text the content-type reader was handed (or null: none)
- * @param {Array|null}         a.chain  the reading's `text_source` chain
- * @param {number|null}        a.tier   the reading's document-level `text_tier`
- * @param {string|null}        a.container  the format key
- * @param {string|null}        a.planeVersion  the plane's VERSION binding, which names tier 1's producer
- * @param {string|null}        a.member  the producer to name when the text is on NO tier of the ladder —
- *                                       an HTML page's text, read at intake in the plane
- * @param {boolean}            a.yielding  a big text's digest gives the turn back between its slices (G82: a read in pieces); false keeps
- *                                         it one stretch and the caller's memory as R36 holds it
+ * @param {object} [a]
+ * @param {unknown} [a.text]   the I2 text the content-type reader was handed (or null: none)
+ * @param {unknown} [a.chain]  the reading's `text_source` chain
+ * @param {unknown} [a.tier]   the reading's document-level `text_tier`
+ * @param {unknown} [a.container]  the format key
+ * @param {unknown} [a.planeVersion]  the plane's VERSION binding, which names tier 1's producer
+ * @param {unknown} [a.member]  the producer to name when the text is on NO tier of the ladder —
+ *                              an HTML page's text, read at intake in the plane
+ * @param {unknown} [a.textFrom]  the shape to name when the text was handed without its joined `document`
+ * @param {boolean} [a.yielding]  a big text's digest gives the turn back between its slices (G82: a read in pieces); false keeps
+ *                                it one stretch and the caller's memory as R36 holds it
+ * @returns {Promise<Provenance>}
  */
 export async function readingProvenance({ text = null, chain = null, tier = null, container = null,
                                           planeVersion = null, member: offLadder = null, textFrom = null, yielding = false } = {}) {
-  const out = { scheme: PROVENANCE_SCHEME, text_tier: Number.isInteger(tier) ? tier : null,
+  /** @type {Provenance} */
+  const out = { scheme: PROVENANCE_SCHEME, text_tier: typeof tier === "number" && Number.isInteger(tier) ? tier : null,
                 container: typeof container === "string" ? container : null,
                 text_sha256: null, text_chars: 0, text_from: null,
                 producers: [], pages: null, pages_why: null };
@@ -214,30 +275,39 @@ export async function readingProvenance({ text = null, chain = null, tier = null
   out.text_sha256 = flat.text.length ? await sha256Hex(flat.text, yielding) : null;
   /* R18: null for empty text says why, as it does for absent text. */
   if (!flat.text.length) out.why = word("reading-pipeline.why.text_document_yielded");
+  /** @type {Map<string, Producer>} */
   const byKey = new Map();
+  /** @param {number | null} t @param {string | null} engine @param {number | null} page @param {string | null} [fallback] */
   const credit = (t, engine, page, fallback = null) => {
     const member = t == null ? fallback : (TIER_MEMBERS[t] ?? null);
     const key = `${t}|${member}|${engine || ""}`;
-    if (!byKey.has(key))
-      byKey.set(key, { tier: t, member,
-                       ...(member === "plane" && planeVersion ? { version: String(planeVersion) } : {}),
-                       ...(engine ? { engine } : {}), pages: page == null ? null : [] });
-    if (page != null) byKey.get(key).pages.push(page);
+    let held = byKey.get(key);
+    if (!held) {
+      held = { tier: t, member,
+               ...(member === "plane" && planeVersion ? { version: String(planeVersion) } : {}),
+               ...(engine ? { engine } : {}), pages: page == null ? null : [] };
+      byKey.set(key, held);
+    }
+    if (page != null && held.pages) held.pages.push(page);
   };
-  const pages = (text && typeof text === "object" && Array.isArray(text.pages)) ? text.pages : null;
-  if (pages && pages.some((p) => p && Number.isInteger(p.page))) {
+  /** @type {unknown[] | null} */
+  const pages = (isFields(text) && Array.isArray(text.pages)) ? text.pages : null;
+  /** @param {unknown} p @returns {p is Fields & {page: number}} */
+  const numbered = (p) => isFields(p) && typeof p.page === "number" && Number.isInteger(p.page);
+  if (pages && pages.some(numbered)) {
     out.pages = [];
     for (const p of pages) {
-      if (!p || !Number.isInteger(p.page)) continue;
+      if (!numbered(p)) continue;
       const fromChain = chainTierOf(chain, p.page);
       const t = fromChain && fromChain.tier != null ? fromChain.tier
-        : Number.isInteger(p.tier) ? p.tier
+        : typeof p.tier === "number" && Number.isInteger(p.tier) ? p.tier
         : out.text_tier;
       const pt = typeof p.text === "string" ? p.text : "";
       /* D-635: every producer of a page listed in two parts, in chain order. `tier` and `member` stay the
          last one's, so a page with one producer reads exactly as before; `producers` is added only when
          there are two or more. */
-      const several = chainTiersOf(chain, p.page).filter((c) => c.tier != null);
+      const several = chainTiersOf(chain, p.page).flatMap((c) => (c.tier != null ? [{ tier: c.tier, engine: c.engine }] : []));
+      /** @type {PageProvenance} */
       const entry = { page: p.page, tier: t, member: t == null ? null : (TIER_MEMBERS[t] ?? null),
                       chars: pt.length, text_sha256: pt.length ? await sha256Hex(pt, yielding) : null };
       if (several.length > 1)
@@ -247,7 +317,7 @@ export async function readingProvenance({ text = null, chain = null, tier = null
          `pages` with its tier and no digest, and is not credited to a producer as transcribed. */
       if (pt.length) {
         if (several.length > 1) for (const c of several) credit(c.tier, c.engine, p.page);
-        else credit(t, fromChain && fromChain.engine, p.page);
+        else credit(t, fromChain ? fromChain.engine : null, p.page);
       }
     }
   } else {
@@ -255,7 +325,7 @@ export async function readingProvenance({ text = null, chain = null, tier = null
        part of it changed on a re-read is not said, rather than guessed. */
     out.pages_why = word("reading-pipeline.text_carries_per");
     const c = chainTierOf(chain, -1);
-    if (flat.text.length) credit(c && c.tier != null ? c.tier : out.text_tier, c && c.engine, null,
+    if (flat.text.length) credit(c && c.tier != null ? c.tier : out.text_tier, c ? c.engine : null, null,
            typeof offLadder === "string" && offLadder ? offLadder : null);
   }
   out.producers = [...byKey.values()];
@@ -263,9 +333,13 @@ export async function readingProvenance({ text = null, chain = null, tier = null
 }
 
 /* "page 3", "pages 3-4", "pages 1, 3-4" — 1-based, as a reader counts, from I2's 0-based indices. */
+/** @param {readonly unknown[]} list 0-based page indices; anything not an integer is skipped @returns {string} */
 export function describePages(list) {
-  const ps = [...new Set(list.filter(Number.isInteger))].sort((a, b) => a - b).map((p) => p + 1);
+  /** @type {(v: unknown) => v is number} */
+  const isInt = (v) => typeof v === "number" && Number.isInteger(v);
+  const ps = [...new Set(list.filter(isInt))].sort((a, b) => a - b).map((p) => p + 1);
   if (!ps.length) return "no page";
+  /** @type {[number, number][]} */
   const runs = [];
   for (const p of ps) {
     const r = runs[runs.length - 1];
@@ -274,11 +348,14 @@ export function describePages(list) {
   return `${ps.length === 1 ? "page" : "pages"} ${runs.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(", ")}`;
 }
 
+/** @param {number | null} t @param {string | null} m @returns {string} */
 const who = (t, m) => (t == null ? word("reading-pipeline.undetermined_tier") : `tier ${t} on ${m || "an unnamed member"}`);
 /* D-635: a page with two producers is named by both, so a changed page is never attributed to one of them. */
+/** @param {ChangedSide} p @returns {string} */
 const whoOf = (p) => (Array.isArray(p.producers) && p.producers.length > 1
   ? p.producers.map((q) => who(q.tier, q.member)).join(" and ") : who(p.tier, p.member));
-const isProv = (p) => !!(p && typeof p === "object" && p.scheme === PROVENANCE_SCHEME);
+/** @param {unknown} p @returns {p is Provenance} */
+const isProv = (p) => isFields(p) && p.scheme === PROVENANCE_SCHEME;
 
 /**
  * Compare a re-read with the reading before it and ATTRIBUTE any difference.
@@ -289,6 +366,9 @@ const isProv = (p) => !!(p && typeof p === "object" && p.scheme === PROVENANCE_S
  *   `undetermined`  — one side carries no provenance (a reading from before D-536), so which tier's text
  *                     changed CANNOT be said, and is not inferred from `text_tier` or from the chain;
  *   `no_text`       — neither reading classified any text, so there is nothing to compare.
+ * @param {unknown} prior the earlier reading's provenance
+ * @param {unknown} next this reading's provenance
+ * @returns {Comparison}
  */
 export function compareProvenance(prior, next) {
   if (!isProv(prior) || !isProv(next)) {
@@ -310,16 +390,18 @@ export function compareProvenance(prior, next) {
   const before = new Map(prior.pages.map((p) => [p.page, p]));
   const after = new Map(next.pages.map((p) => [p.page, p]));
   const all = [...new Set([...before.keys(), ...after.keys()])].sort((a, b) => a - b);
+  /** @type {Map<string, ChangedGroup>} */
   const groups = new Map();
   for (const pg of all) {
     const a = before.get(pg) || null, b = after.get(pg) || null;
     if (a && b && a.text_sha256 === b.text_sha256) continue;
     const key = `${a ? whoOf(a) : "-"}|${b ? whoOf(b) : "-"}`;
+    /** @param {PageProvenance} x @returns {ChangedSide} */
     const side = (x) => ({ tier: x.tier, member: x.member,
                            ...(Array.isArray(x.producers) && x.producers.length > 1 ? { producers: x.producers } : {}) });
-    if (!groups.has(key))
-      groups.set(key, { before: a ? side(a) : null, now: b ? side(b) : null, pages: [] });
-    groups.get(key).pages.push(pg);
+    let g = groups.get(key);
+    if (!g) { g = { before: a ? side(a) : null, now: b ? side(b) : null, pages: [] }; groups.set(key, g); }
+    g.pages.push(pg);
   }
   const changed = [...groups.values()];
   if (!changed.length)
@@ -327,11 +409,13 @@ export function compareProvenance(prior, next) {
              says: word("reading-pipeline.says.read_classified_different_text") };
   const says = changed.map((g) => {
     const pgs = describePages(g.pages);
-    if (!g.before) return word("reading-pipeline.returned_earlier_reading", { now: String(whoOf(g.now)), pgs: String(pgs) });
-    if (!g.now) return word("reading-pipeline.earlier_reading_reading", { pgs: String(pgs), before: String(whoOf(g.before)) });
-    if (whoOf(g.before) === whoOf(g.now))
-      return word("reading-pipeline.returned_different_text", { now: String(whoOf(g.now)), pgs: String(pgs) });
-    return word("reading-pipeline.read_text_differs", { pgs: String(pgs), pages: String(g.pages.length === 1 ? "was" : "were"), before: String(whoOf(g.before)), now: String(whoOf(g.now)) });
+    /* A group has a page read before, or now, or both: it is made only for a page one side holds. */
+    const { before, now } = g;
+    if (!before) return now ? word("reading-pipeline.returned_earlier_reading", { now: String(whoOf(now)), pgs: String(pgs) }) : "";
+    if (!now) return word("reading-pipeline.earlier_reading_reading", { pgs: String(pgs), before: String(whoOf(before)) });
+    if (whoOf(before) === whoOf(now))
+      return word("reading-pipeline.returned_different_text", { now: String(whoOf(now)), pgs: String(pgs) });
+    return word("reading-pipeline.read_text_differs", { pgs: String(pgs), pages: String(g.pages.length === 1 ? "was" : "were"), before: String(whoOf(before)), now: String(whoOf(now)) });
   }).join("; ");
   return { state: "differs", changed, says };
 }
