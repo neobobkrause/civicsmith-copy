@@ -18,17 +18,40 @@ import { EARNED_CAPTURE_CEILING } from "../../../src/record-grammar/index.mjs";
 import { ARCHIVE_CAPTURE_GRADE } from "../../../src/provenance/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { registeredHomes } from "../provenance/fixtures.mjs";
+/** @import { RecordCore, MultipartUpload } from '../../../src/record-core/index.mjs' */
+/** @import { CaptureStore, CaptureEnv, CaptureProvenance, Reputation, SessionState, AnswerValue, AcquireBodyIn, AcquireOpts, AcquireAnswer, Answer, Acquisition, FiledLink, Attestation } from '../../../src/acquisition/index.mjs' */
+/** @import { UnpackProvenance, StoredPart } from '../../../src/acquisition/unpack.mjs' */
+/** @import { Attestation as AttestationInstance } from '../../../src/attestation/index.mjs' */
+/** @import { HeldPart } from '../../../src/acquisition/range.mjs' */
+/** @import { SiteKnown, SiteObservation } from '../../../src/subresources.mjs' */
 
+/** A value node:sqlite stores or reads back. @typedef {string | number | bigint | Uint8Array | null} SqlCell */
+/** The stand-in storage's SQL: one statement run, its rows answered; `undefined` is bound as null, and SQLite judges each other binding
+ *  itself, refusing one it cannot store. @typedef {{exec: (q: string, ...args: unknown[]) => Array<{[column: string]: SqlCell}>}} FixtureSql */
+/**
+ * The node:sqlite stand-in for Durable Object storage.
+ * @typedef {Object} FixtureStorage
+ * @property {DatabaseSync} db the database itself
+ * @property {FixtureSql} sql
+ * @property {<T>(fn: () => T) => T} transactionSync runs `fn` inside a savepoint, rolled back when it throws
+ */
+
+/** @type {(b: string | Uint8Array | ArrayBuffer) => string} the SHA-256 of text (its UTF-8) or bytes, lowercase hex */
 export const sha = (b) => createHash("sha256").update(typeof b === "string" ? Buffer.from(b) : Buffer.from(b)).digest("hex");
+/** @type {(hex: string) => string} `hex` padded with zeros (or cut) to 64 characters */
 export const H = (hex) => hex.padEnd(64, "0").slice(0, 64);
+/** @type {(ms?: number | string | Date) => string} the instant as ISO 8601 to the second, `Z` */
 export const stamp = (ms = Date.now()) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
 
+/** @returns {FixtureStorage} a fresh in-memory storage holding record-core's schema */
 export function storage() {
   const db = new DatabaseSync(":memory:");
   let n = 0;
+  /** @type {FixtureStorage} */
   const s = {
     db,
     sql: { exec(q, ...args) { return db.prepare(q).all(...args.map((a) => (a === undefined ? null : a))); } },
+    /** @template T @param {() => T} fn @returns {T} */
     transactionSync(fn) {
       const sp = `sp${n++}`;
       db.exec(`SAVEPOINT ${sp}`);
@@ -44,8 +67,41 @@ export function storage() {
 /* An evidence bucket stand-in (the R2 binding's shape), recording every call. As R2 does, an object put with a `sha256` is
    reported by `head` and `get` with the checksum it was verified by (`checksums.sha256`, bytes), unless a test sets
    `checksums = false` to stand for a store that gives none. */
+/** @typedef {{readonly offset: number, readonly length: number}} ByteRange */
+/** What a `get` or `put` was handed beside its key, as `calls` records it. @typedef {{readonly range?: ByteRange | null | undefined, readonly sha256?: unknown}} BucketCallOptions */
+/** One call of the bucket: its name, its key and what it was handed beside it. @typedef {[op: string, key: string, options?: BucketCallOptions | null | undefined]} BucketCall */
+/** What `head` answers of an object held. @typedef {{key: string, size: number, checksums?: {sha256: ArrayBuffer}}} BucketHead */
+/**
+ * An object the bucket holds, as `get` answers it.
+ * @typedef {Object} BucketObject
+ * @property {string} key
+ * @property {number} size
+ * @property {Uint8Array} body
+ * @property {{sha256: ArrayBuffer}} [checksums]
+ * @property {() => Promise<ArrayBufferLike>} arrayBuffer
+ */
+/**
+ * The evidence bucket stand-in: what it holds, every call, and the switches a test sets.
+ * @typedef {Object} FixtureBucket
+ * @property {BucketCall[]} calls
+ * @property {Map<string, Uint8Array>} held by key
+ * @property {boolean} failPut a test sets it to make every `put` throw
+ * @property {boolean} checksums a test sets it false for a store that reports no checksum
+ * @property {(k: string) => Promise<BucketHead | null>} head
+ * @property {(k: string, o?: {readonly range?: ByteRange | null | undefined} | null) => Promise<BucketObject | null>} get
+ * @property {(k: string, bytes: ArrayLike<number> | ArrayBufferLike, opts?: {readonly sha256?: unknown} | null) => Promise<{key: string}>} put
+ * @property {(k: string) => Promise<void>} delete
+ * @property {((key: string) => Promise<MultipartUpload>) | undefined} [createMultipartUpload] R2's multipart upload, where a test gives the bucket one
+ */
+/** @returns {FixtureBucket} an empty bucket */
 export function bucket() {
-  const held = new Map(), sums = new Map(), calls = [];
+  /** @type {Map<string, Uint8Array>} */
+  const held = new Map();
+  /** @type {Map<string, ArrayBuffer>} */
+  const sums = new Map();
+  /** @type {BucketCall[]} */
+  const calls = [];
+  /** @param {string} k @param {{readonly checksums?: unknown}} b the bucket, whose `checksums` is read @returns {BucketObject} */
   const obj = (k, b) => { const sum = b.checksums !== false && sums.get(k); return { key: k, size: held.get(k).length, body: held.get(k),
     ...(sum && b.checksums !== false ? { checksums: { sha256: sum } } : {}),
     arrayBuffer: async () => held.get(k).buffer.slice(held.get(k).byteOffset, held.get(k).byteOffset + held.get(k).length) }; };
@@ -65,8 +121,27 @@ export function bucket() {
 
 /* host-governor's R1–R14 as the store reaches them, each call recorded; `refuse` names hosts to refuse and `held`
    hosts cooling off. */
+/** One call of the governor: its name, the host, and a report's status and cool-off. @typedef {[op: string, host: string, status?: number, retry_after_ms?: number | null | undefined]} GovernorCall */
+/** What the governor stand-in answers an admission: refused while the host cools off, else admitted at once. @typedef {{admitted: false, reason: "cooling_off", retry_in_ms: number} | {admitted: true, wait_ms: number, appetite_per_min: number}} GovernorAdmission */
+/** An appetite set for a host (host-governor R12). @typedef {{readonly host: string, readonly appetite_per_min: number}} GovernorConfigAsk */
+/**
+ * The governor stand-in: its calls, the grants it booked by host, and the appetites set.
+ * @typedef {Object} FixtureGovernor
+ * @property {GovernorCall[]} calls
+ * @property {{[host: string]: number}} granted
+ * @property {GovernorConfigAsk[]} configured
+ * @property {(q: {readonly host: string, readonly peek?: boolean | undefined}) => GovernorAdmission} governorAdmit
+ * @property {(r: {readonly host: string, readonly status: number, readonly retry_after_ms?: number | null | undefined}) => {recorded: true}} governorReport
+ * @property {(c: GovernorConfigAsk) => GovernorConfigAsk & {configured: true}} governorConfig
+ * @property {(host: string) => boolean} isHeld
+ */
+/** What a test sets of the governor: the hosts it refuses, and those it holds cooling off. @typedef {{readonly refuse?: readonly string[] | undefined, readonly held?: readonly string[] | undefined}} GovernorOptions */
+/** @param {GovernorOptions} [options] @returns {FixtureGovernor} */
 export function governor({ refuse = [], held = [] } = {}) {
-  const calls = [], granted = {};
+  /** @type {GovernorCall[]} */
+  const calls = [];
+  /** @type {{[host: string]: number}} */
+  const granted = {};
   return {
     calls, granted, configured: [],
     /* R29: a `peek` answers as the admission would and writes nothing; any other admission that is granted books one grant */
@@ -84,20 +159,89 @@ export function governor({ refuse = [], held = [] } = {}) {
    asks, R1). With `sql`, each receipt is also written to `captured_locators` (R48's read contract, which acquisition R39
    reads for an archive's document address). `homes` maps a capture to its home bundle (R4); `named` maps a capture to the
    parts its home's document names (R6). `captureGrade` answers as R24, R25, R26 and R59 state for the vias recorded. */
+/**
+ * A receipt as the stand-in records it: each member as the act hands it (acquisition's `Receipt`, R39's `ArchiveReceipt`).
+ * @typedef {Object} FixtureReceipt
+ * @property {string | null} [address]
+ * @property {string | null} [addressNorm]
+ * @property {string} [captureSha]
+ * @property {string} [retrieved]
+ * @property {string} [via]
+ * @property {string | null} [retrievalLocator]
+ * @property {Reputation} [reputation]
+ */
+/**
+ * What the stand-in's `captureGrade` answers (R24–R26, R59): the grade, or the basis stated when it has none; an unpacked capture's
+ * archive beside it.
+ * @typedef {Object} FixtureGrade
+ * @property {string | null} grade
+ * @property {string} route
+ * @property {boolean} determined
+ * @property {string} basis
+ * @property {{sha256: string | undefined, through: number[], route: string, basis: string}} [archive]
+ */
+/** provenance R4: a capture's home, as provenance's `homeOf` answers it (its bundle named back where this fixture renamed it), or null. @typedef {{bundleId: string, path?: string, encoding?: string, bytes?: number, registered?: string, authored?: boolean} | null} FixtureHome */
+/**
+ * provenance R5, R6: whether the register holds a digest (provenance's own `registerHolds`), and, when a bundle is named, the parts
+ * this fixture's `named` gives it.
+ * @typedef {Object} FixtureHolds
+ * @property {boolean} [ok]
+ * @property {string | null} [sha]
+ * @property {boolean} [asked]
+ * @property {boolean | null} [registered]
+ * @property {boolean | null} [acquired]
+ * @property {{state: "named", parts: readonly StoredPart[]} | {state: "none"}} [parts]
+ */
+/** R12: one capture of a bundle, and when it was first held. @typedef {{capture_sha: string, held_at: string | null}} FixtureBundleCapture */
+/**
+ * What a test sets of the provenance stand-in.
+ * @typedef {Object} ProvenanceOptions
+ * @property {readonly string[] | undefined} [registered] captures registered, each in a bundle of its own
+ * @property {readonly string[] | undefined} [acquired] not read
+ * @property {FixtureSql | null | undefined} [sql] where each receipt is also written to `captured_locators`
+ * @property {{[sha: string]: string} | undefined} [homes] a capture's home bundle; handed back as `homes`, which a test may add to
+ * @property {{[sha: string]: readonly StoredPart[]} | undefined} [named] the parts a capture's home names
+ * @property {{[sha: string]: string} | undefined} [heldAt] when a bundle first held a capture
+ */
+/**
+ * The provenance stand-in: the receipts and holds it was handed, the maps a test set, and provenance's acts as the store reaches them.
+ * @typedef {Object} FixtureProvenance
+ * @property {FixtureReceipt[]} receipts
+ * @property {string[]} holds
+ * @property {{[sha: string]: string}} homes
+ * @property {{[sha: string]: readonly StoredPart[]}} named
+ * @property {{[sha: string]: string}} heldAt
+ * @property {(r: FixtureReceipt) => {recorded: true}} recordReceipt
+ * @property {(a: {readonly sha: string, readonly bundle?: string | undefined}) => FixtureHolds} registerHolds
+ * @property {(bundleId: string) => FixtureBundleCapture[]} capturesOf
+ * @property {(s: unknown) => FixtureHome} homeOf
+ * @property {(s: unknown, depth?: number) => FixtureGrade} captureGrade
+ */
+/** @param {ProvenanceOptions} [options] @returns {FixtureProvenance} */
 export function provenance({ registered = [], acquired = [], sql = null, homes = {}, named = {}, heldAt = {} } = {}) {
-  const receipts = [], holds = [];
+  /** @type {FixtureReceipt[]} */
+  const receipts = [];
+  /** @type {string[]} */
+  const holds = [];
   /* `homeOf` and `registerHolds` are provenance's own (R4, R6) over provenance's own real world (its `registeredHomes` fixture): a home the
      test names in `homes` (or `registered`) is registered when the chain is next asked, by really promoting a bundle that carries a register
      document; a receipt is recorded with the real provenance too */
   let real = registeredHomes();
-  let synced = new Map(), created = new Set(), alias = {};
+  /** @type {Map<string, string | null>} */
+  let synced = new Map();
+  /** @type {Set<string>} */
+  let created = new Set();
+  /** @type {{[id: string]: string}} */
+  let alias = {};
   const sync = () => {
-    const want = [...Object.entries(homes), ...registered.filter((r) => !homes[r]).map((r) => [r, null])];
+    /** @type {Array<[string, string | null]>} */
+    const want = [...Object.entries(homes), ...registered.filter((r) => !homes[r]).map(/** @returns {[string, null]} */ (r) => [r, null])];
     /* a capture named in `homes` again under another bundle starts the real world over, with the receipts recorded so far */
     if (want.some(([s, b]) => synced.has(s) && synced.get(s) !== b)) {
       real = registeredHomes(); synced = new Map(); created = new Set(); alias = {};
       for (const r of receipts) if (r.addressNorm && r.captureSha) real.provenance.recordReceipt(r);
     }
+    /** @type {Map<string, Array<{sha: string, declared: string | null}>>} */
     const groups = new Map();
     for (const [s, bundleId] of want) {
       if (synced.has(s)) continue;
@@ -114,8 +258,11 @@ export function provenance({ registered = [], acquired = [], sql = null, homes =
       for (const c of captures) synced.set(c.sha, c.declared);
     }
   };
-  const named_ = (h) => (h && alias[h.bundleId] ? { ...h, bundleId: alias[h.bundleId] } : h);
+  /** @type {(h: FixtureHome) => FixtureHome} */
+  const named_ = (h) => { const renamed = h && alias[h.bundleId]; return renamed ? { ...h, bundleId: renamed } : h; };
+  /** @type {(s: unknown) => string[]} */
   const vias = (s) => [...new Set(receipts.filter((r) => r.captureSha === s).map((r) => r.via || "direct"))];
+  /** @type {FixtureProvenance} */
   const p = {
     receipts, holds, homes, named, heldAt,
     recordReceipt(r) {
@@ -155,6 +302,8 @@ export function provenance({ registered = [], acquired = [], sql = null, homes =
 }
 
 /* membership's R64 as acquisition R43 reaches it: the administrators named. */
+/** membership R64 as the stand-in answers it. @typedef {{admins: readonly string[], isAdministrator: (id: string) => boolean}} FixtureMembership */
+/** @param {{readonly admins?: readonly string[] | undefined}} [options] @returns {FixtureMembership} */
 export function membership({ admins = ["boss"] } = {}) {
   return { admins, isAdministrator: (id) => admins.includes(id) };
 }
@@ -164,12 +313,109 @@ export const pkcs8 = () => generateKeyPairSync("ed25519").privateKey.export({ ty
 
 /* The capture store handed in: each service as capture's Provides state it, in memory, every call recorded in `state`.
    `failures` is capture R8's consecutive-failure threshold for the fallback. */
+/** The instance's bindings and settings: those the act reads (`CaptureEnv`) and any other a test binds (a renderer, a browser). @typedef {CaptureEnv & {[binding: string]: unknown}} FixtureEnv */
+/** The register as the store hands it in: what each file of the act asks of it. @typedef {CaptureProvenance & UnpackProvenance & {readonly partsOf?: ((sha: string) => readonly HeldPart[] | null) | null | undefined}} StoreProvenance */
+/** capture R8: what the store knows of an address's reachability. @typedef {{consecutive_failures: number, governed_refusals: number, last_outcome: string | null, last_status: number | null}} FixtureReach */
+/** capture R3: an address's reachability as `sourceReachability` answers it. @typedef {{address_norm: string, known: boolean, consecutive_failures: number, governed_refusals: number, fallback_eligible: boolean, basis: string, last_outcome?: string | null, last_status?: number | null}} FixtureReachability */
+/**
+ * capture R22: a session as a save hands it in.
+ * @typedef {Object} FixtureSessionSave
+ * @property {string} session
+ * @property {string} locator
+ * @property {string} primarySha
+ * @property {string} primaryFile
+ * @property {string} base
+ * @property {SessionState} state
+ * @property {number | string | null | undefined} [ttlMs] absent (or not a positive number) is an hour
+ * @property {number | string | null | undefined} [at] the instant it is saved at, in milliseconds; absent is the store's clock
+ */
+/** capture R22: a session as the store holds it: what was saved, and its ticks and instants. @typedef {FixtureSessionSave & {ticks: number, created: string, updated: string, expires: string}} HeldSession */
+/** capture R46: a live session as the store lists it. @typedef {{session: string, locator: string, primarySha: string, primaryFile: string, base: string, created: string, updated: string, expires: string, ticks: number, state: SessionState}} FixtureLiveSession */
+/** capture R22: a session loaded, or not found. @typedef {{session: string, found: true, locator: string, primarySha: string, primaryFile: string, base: string, ticks: number, state: SessionState} | {session: string, found: false, note: string}} FixtureLoaded */
+/** capture R39–R40: a day's render account. @typedef {{spent_ms: number, reserved_ms: number, renders: number, deferred: number}} RenderDay */
+/**
+ * capture R39–R40: a render admission: waiting at the cap, deferred by the day's account, or admitted with a slot.
+ * @typedef {{state: "waiting", cap: number | null, running: number, reserve_ms: number}
+ *   | {state: "deferred", day: string, spent_ms: number, reserved_ms: number, reserve_ms: number, allowance_ms: number, deferred: number}
+ *   | {state: "admitted", slot: string, cap: number | null, reserve_ms: number, allowance_ms: number}} FixtureRenderAdmission
+ */
+/** capture R39–R40: an admission asked. @typedef {{readonly allowanceMs: number, readonly reserveMs?: number | undefined, readonly cap?: number | null | undefined, readonly at?: string | null | undefined}} RenderAdmitAsk */
+/** capture R39–R40: a render's spend reported. @typedef {{readonly ms: AnswerValue, readonly releaseMs?: number | undefined, readonly slot?: AnswerValue, readonly at?: string | null | undefined}} RenderSpendAsk */
+/** capture R15: a task enqueued. @typedef {{readonly kind: string, readonly captureSha: string, readonly subject?: string, readonly locator?: string, readonly title?: string, readonly at?: string}} TaskEvent */
+/** capture R69: the actor of a capture. @typedef {{readonly captureSha: string, readonly actor: string, readonly at: string}} ActorRecord */
+/** capture R68: co-attestations that ended after the answer. @typedef {{readonly captureSha: string, readonly attempts: readonly Attestation[], readonly by: string | null}} LateAttestations */
+/** capture R24–R25: what a capture saw of a host's assets. @typedef {{readonly host: string, readonly primarySha: string, readonly observations: readonly SiteObservation[]}} SiteRecord */
+/** capture R27: a page's links filed. @typedef {{readonly sourceCapture: string, readonly capturedAt: string, readonly links: readonly FiledLink[]}} LinksRecord */
+/** capture R55: a measurement emitted. @typedef {{readonly metric: string, readonly value: number, readonly detail: string}} Measurement */
+/**
+ * Every call the store stand-in was handed, and what it holds; a test sets `clockMs` (the store's clock) and `recordFails`.
+ * @typedef {Object} FixtureState
+ * @property {Array<{addressNorm: string, outcome: string, status: number | null, at: string | null}>} outcomes
+ * @property {Map<string, FixtureReach>} reach by address
+ * @property {Map<string, HeldSession>} sessions by session
+ * @property {string | null} day
+ * @property {RenderDay} render
+ * @property {Map<AnswerValue, number>} slots
+ * @property {Array<{allowanceMs: number, reserveMs: number, cap: number | null, at: string | null}>} admits
+ * @property {Array<{ms: AnswerValue, releaseMs: number, slot: AnswerValue, at: string | null}>} spends
+ * @property {Map<string, {etag: string | null, lastModified: string | null, at: string | null}>} validators
+ * @property {ActorRecord[]} actors
+ * @property {TaskEvent[]} events
+ * @property {Map<string, number>} limits by runtime
+ * @property {Map<string, Iterable<readonly [string, SiteKnown]>>} assets by host, as a test seeds them
+ * @property {SiteRecord[]} siteRecords
+ * @property {LinksRecord[]} links
+ * @property {Array<[string, Measurement]>} emitted
+ * @property {FixtureSessionSave[]} sessionSaves
+ * @property {string[]} sessionDrops
+ * @property {Array<{captureSha: string | null | undefined, question: string, by: string, at: string | null}>} captured
+ * @property {Array<LateAttestations & {recordedAt: number}>} late
+ * @property {number | null} clockMs
+ * @property {boolean} recordFails
+ */
+/**
+ * The store stand-in's own members, and its services as capture states them (each accepting what the stand-in handles).
+ * @typedef {Object} StandInStore
+ * @property {RecordCore | null | undefined} core
+ * @property {FixtureEnv} env
+ * @property {FixtureGovernor | null} governor
+ * @property {StoreProvenance | null} provenance
+ * @property {FixtureState} state
+ * @property {number} staggerMs capture R19's stagger
+ * @property {(q: {readonly addressNorm: string, readonly outcome: string, readonly status?: number | null | undefined, readonly at?: string | null | undefined}) => Promise<{ok: true}>} recordSourceOutcome
+ * @property {(q: {readonly addressNorm: string}) => FixtureReachability} sourceReachability
+ * @property {(s: FixtureSessionSave) => {session: string, saved: true, ticks: number}} saveCaptureSession
+ * @property {(now: string | number | null) => FixtureLiveSession[]} liveCaptureSessions
+ * @property {(q: {readonly captureSha?: string | null | undefined, readonly question?: unknown, readonly by?: unknown, readonly at?: string | null | undefined}) => {recorded: boolean}} recordCapturedFor
+ * @property {(q: {readonly session: string}) => FixtureLoaded} loadCaptureSession
+ * @property {(q: {readonly session: string}) => {session: string, dropped: true}} dropCaptureSession
+ * @property {(q: RenderAdmitAsk) => FixtureRenderAdmission} renderAdmit
+ * @property {(q: RenderSpendAsk) => {released_ms: number}} renderSpend
+ * @property {(q: {readonly addressNorm: string, readonly captureSha: string, readonly etag?: string | null | undefined, readonly lastModified?: string | null | undefined, readonly at?: string | null | undefined}) => {recorded: true}} recordValidators
+ * @property {(q: {readonly addressNorm: string, readonly captureSha: string}) => {etag: string | null, lastModified: string | null} | null} validatorsOf
+ * @property {(a: ActorRecord) => {recorded: true}} recordCaptureActor
+ * @property {(a: LateAttestations) => {recorded: true}} recordLateAttestations
+ * @property {(e: TaskEvent) => Promise<{ok: true}>} taskEnqueue
+ * @property {(runtime?: string) => {runtime: string, observed: number, probeDue: false} | {runtime: string, observed: null, probeDue: true}} captureLimit
+ * @property {(q: {readonly runtime?: string | undefined, readonly observed?: number | null | undefined}) => {runtime: string, observed: number | null, recorded: boolean}} recordCaptureLimit
+ * @property {(q: {readonly host: string}) => {host: string, assets: {[norm: string]: SiteKnown}}} siteAssets
+ * @property {(r: SiteRecord) => {host: string, recorded: number}} recordSiteAssets
+ * @property {(r: LinksRecord) => {recorded: number}} recordLinks
+ * @property {() => number} subresourceStaggerMs
+ * @property {(event: string, payload: Measurement) => []} emit
+ */
+/** The capture store a test hands the act: the stand-in, as capture's kind (`CaptureStore`) the act reads; a test may set its optional members. @typedef {StandInStore & CaptureStore} FixtureStore */
+/** What `captureStore` is built over. @typedef {{readonly core?: RecordCore | null | undefined, readonly env?: FixtureEnv | undefined, readonly gov?: FixtureGovernor | null | undefined, readonly prov?: StoreProvenance | null | undefined, readonly failures?: number | undefined}} CaptureStoreOptions */
+/** @param {CaptureStoreOptions} [options] @returns {FixtureStore} */
 export function captureStore({ core, env = {}, gov = null, prov = null, failures = 3 } = {}) {
+  /** @type {FixtureState} */
   const state = { outcomes: [], reach: new Map(), sessions: new Map(), day: null, render: { spent_ms: 0, reserved_ms: 0, renders: 0, deferred: 0 },
                   slots: new Map(), admits: [], spends: [], validators: new Map(), actors: [], events: [], limits: new Map(),
                   assets: new Map(), siteRecords: [], links: [], emitted: [], sessionSaves: [], sessionDrops: [],
                   captured: [], late: [], clockMs: null, recordFails: false };
+  /** @type {(at?: string | null) => string} */
   const today = (at) => (at || stamp()).slice(0, 10);
+  /** @type {(at?: string | null) => RenderDay} */
   const dayOf = (at) => { const d = today(at); if (state.day !== d) { state.day = d; state.render = { spent_ms: 0, reserved_ms: 0, renders: 0, deferred: 0 }; } return state.render; };
   return {
     core, env, governor: gov, provenance: prov, state, staggerMs: 0,
@@ -279,6 +525,46 @@ export function captureStore({ core, env = {}, gov = null, prov = null, failures
 /* A fresh world: record-core over a fresh store, an evidence bucket, the governor, provenance, attestation's real
    instance (its instance key `signingKey`, a fresh one unless a test binds none with `null`) and the capture store
    carrying it as `attestation`, as capture R73 hands it in. */
+/**
+ * What a test sets of a world; `prov`, a provenance of the test's own in place of the stand-in.
+ * @template P
+ * @typedef {Object} WorldOptions
+ * @property {FixtureEnv | undefined} [env] bindings and settings beside the instance's name and version
+ * @property {GovernorOptions | undefined} [gov]
+ * @property {ProvenanceOptions | undefined} [provOpts] the provenance stand-in's options (its `sql` is the world's)
+ * @property {P | undefined} [prov]
+ * @property {number | undefined} [failures] capture R8's threshold
+ * @property {boolean | undefined} [evidence] false: record-core holds no evidence bucket
+ * @property {string | null | undefined} [signingKey] attestation's instance key; null binds none
+ * @property {readonly string[] | undefined} [admins]
+ * @property {boolean | undefined} [acquisition] false: no instance of acquisition's own is made
+ */
+/** A statement's rows read back. @typedef {Array<{[column: string]: SqlCell}>} SqlRows */
+/**
+ * A world: its storage, bucket, record, governor, provenance, attestation, capture store, acquisition's instance (null when the test asked for
+ * none) and membership, with readers over them.
+ * @template P
+ * @typedef {Object} World
+ * @property {FixtureStorage} s
+ * @property {FixtureBucket} b
+ * @property {RecordCore} core
+ * @property {FixtureGovernor} gov
+ * @property {P | FixtureProvenance} prov the test's own, else the stand-in
+ * @property {AttestationInstance} att
+ * @property {FixtureStore} store
+ * @property {Acquisition | null} acq
+ * @property {FixtureMembership} mem
+ * @property {{storage: FixtureStorage}} host
+ * @property {(q: string, ...a: unknown[]) => SqlRows} rows
+ * @property {() => SqlRows} signed attestation's signed receipts
+ * @property {(digest: string) => boolean} held whether the bucket holds the capture
+ * @property {(digest: string) => Uint8Array | undefined} bytesOf the capture's bytes the bucket holds
+ */
+/**
+ * @template {StoreProvenance | FixtureProvenance} [P=FixtureProvenance]
+ * @param {WorldOptions<P>} [options]
+ * @returns {World<P>}
+ */
 export function world({ env = {}, gov = {}, provOpts = {}, prov = undefined, failures = 3, evidence = true, signingKey = pkcs8(),
                         admins = ["boss"], acquisition = true } = {}) {
   const s = storage();
