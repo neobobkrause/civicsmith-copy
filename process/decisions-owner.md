@@ -105,11 +105,12 @@ Rule now: once civicsmith is using the latest Process4 version, ARCH opens a tra
 Shown to the owner: not yet.
 
 ## Stopping for an account switch
-Rule now: the stop for the account switch is lifted; the stop record is cleared.
+Rule now: a second account switch is coming (the account is at 93 percent of its weekly quota). The jobs running now finish; no new job starts (the slot number is held at 0). When every running job has completed, the coordinator writes the stop for the account switch, naming this account, and tells ARCH; development then starts under the other account.
 - 26 Nov 2026: "Instruction: stop all civicsmith work for an account switch"
 - 26 Nov 2026: "Instruction: lift the stop"
 - 26 Nov 2026: "Instruction: continue the halt" (typed moments later, interrupting the lift)
 - 26 Nov 2026: "Instruction: lift the stop" (typed in the new Claude account, after the switch)
+- 3 Dec 2026: "Instruction: We're at 93% of weekly quota on this account. So we're going to be switching to a different account soon. We need to let the current jobs finish (so don't ask me whether to let running jobs finish), but no new jobs started. Once all current jobs are completed we'll stop development under this account and start it under another." (typed about 22:15 UTC, in the coordinator's session)
 Shown to the owner: not yet.
 
 ## Tranche t3 is housekeeping
