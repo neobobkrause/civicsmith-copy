@@ -7,6 +7,8 @@ import { test, after } from "node:test";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { Miniflare } from "miniflare";
+/** @param {number} ms @returns {Promise<void>} */
+const sleep = (ms) => new Promise((r) => { setTimeout(() => r(), ms); });
 const ENTRY = "/home/user/bio/bio-plane/test/m/reading-pipeline/r7-contention-entry.mjs";
 const mf = new Miniflare({ modules: true, modulesRoot: "/", scriptPath: ENTRY, script: readFileSync(ENTRY, "utf8"), modulesRules: [{ type: "ESModule", include: ["**/*.mjs"] }],
   compatibilityDate: "2026-07-01", compatibilityFlags: ["nodejs_compat"], r2Buckets: ["CAPTURES"] });
@@ -17,9 +19,11 @@ test("phases", { timeout: 300000 }, async () => {
   const sha = createHash("sha256").update(text).digest("hex");
   await mf.dispatchFetch(`http://x/put?sha=${sha}`, { method: "POST", body: text });
   for (const name of ["decode", "blank", "glyph", "classify", "flatten"]) {
-    let d = false; const w = [];
+    let d = false;
+    /** @type {number[]} */
+    const w = [];
     const g = (async () => { for (let i = 0; i < 2; i++) await (await mf.dispatchFetch(`http://x/phase?sha=${sha}&name=${name}`)).json(); d = true; })();
-    while (!d) { w.push(...await Promise.all(Array.from({ length: 6 }, cheap))); await new Promise((r) => setTimeout(r, 2)); }
+    while (!d) { w.push(...await Promise.all(Array.from({ length: 6 }, cheap))); await sleep(2); }
     await g; console.log("phase", name, "max cheap wait", Math.round(Math.max(...w)));
   }
 });

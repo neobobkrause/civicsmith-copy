@@ -7,10 +7,15 @@ import assert from "node:assert/strict";
 import { generate } from "../../../test/pdfgen.mjs";
 import { fresh, hold, doc, member, evidenceStore } from "./fixture.mjs";
 import { read } from "../../../src/reading-pipeline/index.mjs";
+/** @import { Doc, Env, Marker, Page, ReadAnswer } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { Member } from "./fixture.mjs" */
+/** @import { PdfTruth } from "../../../test/pdfgen.mjs" */
 
+/** @param {string} digest @param {number} bytes @returns {Doc} */
 const pdfDoc = (digest, bytes) => doc({ digest, bytes, ct: "application/pdf", format: "pdf" });
 
 /* pdf-worker's answer for [from, from + count) of a generated file, by its truth */
+/** @param {PdfTruth} truth @param {{locked?: boolean}} [opts] @returns {Member} */
 function worker(truth, { locked = false } = {}) {
   return member((body) => {
     if (locked) {
@@ -18,10 +23,15 @@ function worker(truth, { locked = false } = {}) {
       return { ok: true, tier: 1, text: { document: "", pages: [], undetermined: [marker], counts: { chars: 0, undetermined: 1 } } };
     }
     const from = body.from ?? 0, last = Math.min(truth.pages, from + (body.count ?? truth.pages));
-    const pages = [], undetermined = [];
+    /** @type {Page[]} */
+    const pages = [];
+    /** @type {Marker[]} */
+    const undetermined = [];
     for (let i = from; i < last; i++) {
       const t = truth.page(i + 1);
+      if (!t) throw new Error(`the truth has no page ${i + 1}`);
       const text = t.lines.join("\n");
+      /** @type {Marker[]} */
       const u = text ? [] : [{ page: i, reason: "no_text_layer", font: null, codes: "", count: 0 }];
       pages.push({ page: i, text, undetermined: u }); undetermined.push(...u);
     }
@@ -30,10 +40,15 @@ function worker(truth, { locked = false } = {}) {
   });
 }
 
+/** @param {Uint8Array} bytes @param {Env} env @param {{rangePages?: number, max?: number}} [opts] @returns {Promise<ReadAnswer[]>} */
 async function ticks(bytes, env, { rangePages = 2, max = 20 } = {}) {
   const w = fresh({ env });
   const d = await hold(w.evidence, bytes);
-  const seen = [], answers = [];
+  /** @type {(string | null | undefined)[]} */
+  const seen = [];
+  /** @type {ReadAnswer[]} */
+  const answers = [];
+  /** @type {string | null | undefined} */
   let cursor = null;
   for (let i = 0; i < max; i++) {
     const out = await read(pdfDoc(d, bytes.length), { evidence: evidenceStore(w.evidence), env, cursor, rangePages });
@@ -52,9 +67,11 @@ test("R46 (G129a, PDF C14): an AES-128 file under a user password ends in one ti
   const answers = await ticks(bytes, { PDF_WORKER: worker(f.truth, { locked: true }) });
   assert.equal(answers.length, 1, "one tick");
   const [a] = answers;
+  assert.ok(a);
   assert.equal(a.more, false);
   assert.equal(a.cursor, null);
   assert.equal(a.final, true);
+  assert.ok(a.reading);
   assert.equal(a.reading.failure, "final");
   assert.equal(a.reading.reason, "PASSWORD_REQUIRED");
 });
@@ -63,9 +80,12 @@ test("R46 (G129a): with no tier-2 member an encrypted file's piece advances noth
   const f = generate({ kind: "pdf", seed: "C14b", encryption: { method: "aes", user: "pw" }, size: { pages: 6, lines: 3 } });
   const answers = await ticks(await f.bytes(), {});
   assert.equal(answers.length, 1);
-  assert.equal(answers[0].more, false);
-  assert.equal(answers[0].reading.failure, "final");
-  assert.equal(answers[0].reading.reason, "ENCRYPTED");
+  const [a] = answers;
+  assert.ok(a);
+  assert.equal(a.more, false);
+  assert.ok(a.reading);
+  assert.equal(a.reading.failure, "final");
+  assert.equal(a.reading.reason, "ENCRYPTED");
 });
 
 test("R46 (G129a, PDF C11): an RC4-128 empty-password file of 5 text pages and 2 scans: its text pages read by tier 2, its scans stated unread, the ticks never the same cursor twice and ending", async () => {
@@ -74,11 +94,15 @@ test("R46 (G129a, PDF C11): an RC4-128 empty-password file of 5 text pages and 2
   const answers = await ticks(bytes, { PDF_WORKER: worker(f.truth) });
   assert.ok(answers.length <= 7 + 2, `${answers.length} ticks`);
   const last = answers[answers.length - 1];
-  assert.equal(last.more, false);
+  assert.equal(last?.more, false);
   const units = answers.flatMap((a) => a.text_units || []);
-  const pages = [...new Set(units.map((u) => u.extent.page))].sort((a, b) => a - b);
+  /* sort hands its comparator no undefined (those go last), so Number() changes no comparison */
+  const pages = [...new Set(units.map((u) => u.extent.page))].sort((a, b) => Number(a) - Number(b));
   assert.deepEqual(pages, [0, 1, 3, 4, 6], "the text pages, each once");
-  for (const p of pages) assert.ok(units.find((u) => u.extent.page === p).text.includes(f.truth.page(p + 1).lines[0]));
+  for (const p of pages) {
+    const line = p === undefined ? undefined : f.truth.page(p + 1)?.lines[0];
+    assert.ok(line !== undefined && units.find((u) => u.extent.page === p)?.text.includes(line));
+  }
   const skipped = answers.reduce((n, a) => n + (a.counters ? a.counters.skipped : 0), 0);
   assert.equal(skipped, 2, "the two scans stated unread");
 });
@@ -88,5 +112,5 @@ test("R46 control: a file whose every piece advances is read to its end, each pa
   const answers = await ticks(await f.bytes(), {});
   const units = answers.flatMap((a) => a.text_units || []);
   assert.deepEqual(units.map((u) => u.extent.page), [0, 1, 2, 3, 4]);
-  assert.equal(answers[answers.length - 1].more, false);
+  assert.equal(answers[answers.length - 1]?.more, false);
 });

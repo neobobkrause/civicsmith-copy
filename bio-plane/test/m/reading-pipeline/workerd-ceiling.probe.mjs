@@ -10,9 +10,12 @@ import { spawn, execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+/** @param {number} ms @returns {Promise<void>} */
+const sleep = (ms) => new Promise((r) => { setTimeout(() => r(), ms); });
 
+/** @param {string} p @returns {string} */
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const [dir, ...files] = process.argv.slice(2);
+const [dir = "", ...files] = process.argv.slice(2);
 if (!dir || !files.length) { console.error("usage: workerd-ceiling.probe.mjs <dir> <pdf file in <dir>/pdfs>..."); process.exit(2); }
 const BIN = here("../../../node_modules/.bin/");
 mkdirSync(dir, { recursive: true });
@@ -37,6 +40,8 @@ export default { async fetch(req, env) {
 execFileSync(BIN + "esbuild", [join(dir, "worker.mjs"), "--bundle", "--format=esm", "--platform=neutral", "--main-fields=module,main",
   "--conditions=workerd,worker,import", "--external:node:*", `--outfile=${join(dir, "worker.bundle.mjs")}`, "--log-level=warning"]);
 
+/** @typedef {{ok: boolean, found?: boolean, failure?: string | null, pages?: number | null, units?: number}} ProbeAnswer what the probe's own worker answers */
+/** @param {string} file @param {number} oldSpaceMB @returns {Promise<boolean>} */
 async function survives(file, oldSpaceMB) {
   const port = 19000 + Math.floor(Math.random() * 900);
   writeFileSync(join(dir, "config.capnp"), `using Workerd = import "/workerd/workerd.capnp";
@@ -50,10 +55,11 @@ const w :Workerd.Worker = (modules = [(name = "worker", esModule = embed "worker
   const p = spawn(BIN + "workerd", ["serve", join(dir, "config.capnp")], { stdio: "ignore" });
   try {
     let up = false;
-    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await new Promise((r) => setTimeout(r, 200)); } }
+    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await sleep(200); } }
     if (!up) return false;
     const size = statSync(join(dir, "pdfs", file)).size;
-    const r = await fetch(`http://127.0.0.1:${port}/?f=${file}&size=${size}`).then((x) => x.json()).catch(() => null);
+    // the worker this probe wrote answers a ProbeAnswer
+    const r = await fetch(`http://127.0.0.1:${port}/?f=${file}&size=${size}`).then((x) => /** @type {Promise<ProbeAnswer>} */ (x.json())).catch(() => null);
     if (process.env.PROBE_DEBUG) console.error(oldSpaceMB, JSON.stringify(r)); return !!(r && r.ok && r.pages);
   } finally { p.kill("SIGKILL"); }
 }

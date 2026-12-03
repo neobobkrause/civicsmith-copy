@@ -12,9 +12,12 @@ import { spawn, execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync, statSync, copyFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, basename } from "node:path";
+/** @param {number} ms @returns {Promise<void>} */
+const sleep = (ms) => new Promise((r) => { setTimeout(() => r(), ms); });
 
+/** @param {string} p @returns {string} */
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const [dir, file, ...ballasts] = process.argv.slice(2);
+const [dir = "", file = "", ...ballasts] = process.argv.slice(2);
 if (!dir || !file) { console.error("usage: pdf-pieces.probe.mjs <dir> <file.pdf> [ballast_mb...]"); process.exit(2); }
 const BIN = here("../../../node_modules/.bin/");
 mkdirSync(join(dir, "pdfs"), { recursive: true });
@@ -51,6 +54,12 @@ export default { async fetch(req, env) {
 execFileSync(BIN + "esbuild", [join(dir, "worker.mjs"), "--bundle", "--format=esm", "--platform=neutral", "--main-fields=module,main",
   "--conditions=workerd,worker,import", "--external:node:*", `--outfile=${join(dir, "worker.bundle.mjs")}`, "--log-level=warning"]);
 
+/** @typedef {{ok: boolean, refused?: string, pieces?: number, units?: number, pages?: number | null, ballast?: number}} ProbeAnswer what the probe's own worker answers */
+/**
+ * @param {number} oldSpaceMB
+ * @param {number} ballast
+ * @returns {Promise<(ProbeAnswer & {ms: number}) | null>}
+ */
 async function run(oldSpaceMB, ballast) {
   const port = 19000 + Math.floor(Math.random() * 900);
   writeFileSync(join(dir, "config.capnp"), `using Workerd = import "/workerd/workerd.capnp";
@@ -64,10 +73,11 @@ const w :Workerd.Worker = (modules = [(name = "worker", esModule = embed "worker
   const p = spawn(BIN + "workerd", ["serve", join(dir, "config.capnp")], { stdio: "ignore" });
   try {
     let up = false;
-    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await new Promise((r) => setTimeout(r, 200)); } }
+    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await sleep(200); } }
     if (!up) return null;
     const t0 = Date.now();
-    const r = await fetch(`http://127.0.0.1:${port}/?f=${name}&ballast=${ballast}`).then((x) => x.json()).catch(() => null);
+    // the worker this probe wrote answers a ProbeAnswer
+    const r = await fetch(`http://127.0.0.1:${port}/?f=${name}&ballast=${ballast}`).then((x) => /** @type {Promise<ProbeAnswer>} */ (x.json())).catch(() => null);
     return r && r.ok && r.pages ? { ...r, ms: Date.now() - t0 } : null;
   } finally { p.kill("SIGKILL"); }
 }

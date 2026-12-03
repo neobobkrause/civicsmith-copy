@@ -8,6 +8,7 @@ import { readingProvenance, compareProvenance, describePages, PROVENANCE_SCHEME 
 import { mergedChain, layerChain } from "../../../src/textchain.mjs";
 import { flattenText } from "../../../../docprofile/registry.mjs";
 
+/** @param {string} s @returns {string} */
 const hex = (s) => createHash("sha256").update(s).digest("hex");
 
 test("R18: readingProvenance digests docprofile's flattened text, credits pages by the chain first, the page's stamp, then the document's tier, names the member per tier, and lists empty pages undigested", async () => {
@@ -18,7 +19,7 @@ test("R18: readingProvenance digests docprofile's flattened text, credits pages 
   const p = await readingProvenance({ text, chain, tier: 3, container: "pdf", planeVersion: "9" });
   assert.equal(p.scheme, PROVENANCE_SCHEME);
   assert.equal(p.text_sha256, hex(flattenText(text).text));
-  assert.deepEqual(p.pages.map((x) => [x.page, x.tier, x.member, x.text_sha256 ? "d" : null]),
+  assert.deepEqual(p.pages?.map((x) => [x.page, x.tier, x.member, x.text_sha256 ? "d" : null]),
                    [[0, 1, "plane", "d"], [1, 3, "ocr-worker", "d"], [2, 2, "pdf-worker", null]]);
   assert.ok(p.producers.some((x) => x.member === "ocr-worker" && x.engine === "tess 5"));
   assert.ok(p.producers.some((x) => x.member === "plane" && x.version === "9"));
@@ -26,20 +27,22 @@ test("R18: readingProvenance digests docprofile's flattened text, credits pages 
   assert.equal(none.text_sha256, null);
   assert.ok(none.why);
   const flat = await readingProvenance({ text: "a bare string", tier: null, member: "plane" });
-  assert.equal(flat.producers[0].member, "plane");
-  assert.match(flat.pages_why, /no per-page grain/);
+  assert.equal(flat.producers[0]?.member, "plane");
+  assert.match(String(flat.pages_why), /no per-page grain/);
   const empty = await readingProvenance({ text: "" });
   assert.equal(empty.text_sha256, null);
 });
 
 test("R19: compareProvenance answers agrees, differs with the pages grouped by tier and member and its sentence, undetermined when either side carries none, no_text when neither digested; describePages numbers from 1 and folds runs", async () => {
+  /* its answer is the module's `Provenance`, which no interface file of the module states, so it is left to be inferred */
+  /** @param {{page: number, text: string, tier: number}[]} pages */
   const mk = (pages) => readingProvenance({ text: { document: pages.map((p) => p.text).join("\n"), pages }, tier: 3, container: "pdf" });
   const a = await mk([{ page: 0, text: "a", tier: 3 }, { page: 1, text: "b", tier: 3 }]);
   const b = await mk([{ page: 0, text: "a", tier: 3 }, { page: 1, text: "B", tier: 3 }]);
   assert.equal(compareProvenance(a, a).state, "agrees");
   const d = compareProvenance(a, b);
   assert.equal(d.state, "differs");
-  assert.deepEqual(d.changed[0].pages, [1]);
+  assert.deepEqual(d.changed[0]?.pages, [1]);
   assert.equal(d.says, "tier 3 on ocr-worker returned different text for page 2");
   assert.equal(compareProvenance(null, b).state, "undetermined");
   assert.equal(compareProvenance(await readingProvenance({ text: null }), await readingProvenance({ text: null })).state, "no_text");

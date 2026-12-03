@@ -10,9 +10,12 @@ import { fileURLToPath } from "node:url";
 import { join, basename } from "node:path";
 import { densePdf } from "./dense.mjs";
 import { smallObjectsPdf } from "./smallobjects.mjs";
+/** @param {number} ms @returns {Promise<void>} */
+const sleep = (ms) => new Promise((r) => { setTimeout(() => r(), ms); });
 
+/** @param {string} p @returns {string} */
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const [dir, ...specs] = process.argv.slice(2);
+const [dir = "", ...specs] = process.argv.slice(2);
 if (!dir || !specs.length) { console.error("usage: workerd-index.probe.mjs <dir> dense:<pages>:<lines> | small:<shape> | file:<path>..."); process.exit(2); }
 const BUDGET = process.env.PROBE_BUDGET ?? String(2 * 1024 * 1024);
 const BIN = here("../../../node_modules/.bin/");
@@ -38,6 +41,12 @@ export default { async fetch(req, env) {
 execFileSync(BIN + "esbuild", [join(dir, "worker.mjs"), "--bundle", "--format=esm", "--platform=neutral", "--main-fields=module,main",
   "--conditions=workerd,worker,import", "--external:node:*", `--outfile=${join(dir, "worker.bundle.mjs")}`, "--log-level=warning"]);
 
+/** @typedef {{ok: boolean, found?: boolean, failure?: string | null, pages?: number | null, units?: number}} ProbeAnswer what the probe's own worker answers */
+/**
+ * @param {string} file
+ * @param {number} oldSpaceMB
+ * @returns {Promise<ProbeAnswer | null>}
+ */
 async function run(file, oldSpaceMB) {
   const port = 19000 + Math.floor(Math.random() * 900);
   writeFileSync(join(dir, "config.capnp"), `using Workerd = import "/workerd/workerd.capnp";
@@ -51,16 +60,18 @@ const w :Workerd.Worker = (modules = [(name = "worker", esModule = embed "worker
   const p = spawn(BIN + "workerd", ["serve", join(dir, "config.capnp")], { stdio: "ignore" });
   try {
     let up = false;
-    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await new Promise((r) => setTimeout(r, 200)); } }
+    for (let i = 0; i < 60 && !up; i++) { try { up = (await fetch(`http://127.0.0.1:${port}/idle`)).ok; } catch { await sleep(200); } }
     if (!up) return null;
-    return await fetch(`http://127.0.0.1:${port}/?f=${file}`).then((x) => x.json()).catch(() => null);
+    // the worker this probe wrote answers a ProbeAnswer
+    return await fetch(`http://127.0.0.1:${port}/?f=${file}`).then((x) => /** @type {Promise<ProbeAnswer>} */ (x.json())).catch(() => null);
   } finally { p.kill("SIGKILL"); }
 }
 for (const spec of specs) {
   const [kind, a, b] = spec.split(":");
+  /** @type {string} */
   let file;
   if (kind === "dense") { file = `d${a}-${b}.pdf`; writeFileSync(join(dir, "pdfs", file), densePdf({ pages: Number(a), linesPerPage: Number(b) })); }
-  else if (kind === "small") { file = `s-${a}.pdf`; writeFileSync(join(dir, "pdfs", file), smallObjectsPdf(a)); }
+  else if (kind === "small") { file = `s-${a}.pdf`; writeFileSync(join(dir, "pdfs", file), smallObjectsPdf(/** @type {"annots" | "tagged" | undefined} */ (a)) /* the command line names the shape */); }
   else { file = basename(spec.slice(5)); copyFileSync(spec.slice(5), join(dir, "pdfs", file)); }
   let lo = 16, hi = Number(process.env.PROBE_HI || 320);
   const top = await run(file, hi);

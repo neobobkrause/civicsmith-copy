@@ -7,9 +7,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { visibleTextOfHtml, visibleTextOfHtmlStream } from "../../../src/reading-pipeline/html.mjs";
 
+/** @param {string} s @param {number} w @returns {AsyncGenerator<string, void, undefined>} */
 async function* windows(s, w) { for (let at = 0; at < s.length; at += w) yield s.slice(at, at + w); }
+/** @param {string} s @param {number} w @returns {Promise<string>} */
 const streamed = (s, w) => visibleTextOfHtmlStream(windows(s, w));
 
+/** @type {{[name: string]: string}} each shape's name and page */
 const SHAPES = {
   plain: "<!doctype html><html><head><title>T</title></head><body><main><p>First paragraph, with words.</p><p>Second &amp; third &#233; paragraph.</p></main></body></html>",
   nav: "<html><body><nav><a href='/a'>Home</a><nav><a>Nested</a></nav></nav><div role=\"navigation\"><a>Menu</a></div><article><p>The article text is here.</p></article><footer>Contact</footer></body></html>",
@@ -44,8 +47,10 @@ const SHAPES = {
   textEndsLt: "text then <",
   cdataEdge: "<p>a</p><![CDATA[]]><p>b</p><![CDATA[x]]]><p>c</p><![CDATA[",
 };
-for (const f of ["acgov-org-home.html", "justice-gov-home.html", "nps-gov-grca-index.htm", "nps-gov-yose-index.htm"])
-  SHAPES[f] = readFileSync(new URL(`./fixtures/${f}`, import.meta.url), "utf8");
+SHAPES["acgov-org-home.html"] = readFileSync(new URL("./fixtures/acgov-org-home.html", import.meta.url), "utf8");
+SHAPES["justice-gov-home.html"] = readFileSync(new URL("./fixtures/justice-gov-home.html", import.meta.url), "utf8");
+SHAPES["nps-gov-grca-index.htm"] = readFileSync(new URL("./fixtures/nps-gov-grca-index.htm", import.meta.url), "utf8");
+SHAPES["nps-gov-yose-index.htm"] = readFileSync(new URL("./fixtures/nps-gov-yose-index.htm", import.meta.url), "utf8");
 
 test("R51: the visible text of a page that arrives in windows of any size is the text of the page read whole: every shape that straddles a window's end, at every window size from one character", async () => {
   for (const [name, page] of Object.entries(SHAPES)) {
@@ -58,9 +63,11 @@ test("R51: the visible text of a page that arrives in windows of any size is the
 test("R51: every cut of a page into two windows, at every position, reads as the whole (the straddled token is the carry)", async () => {
   for (const name of ["plain", "nav", "comment", "commentEdge", "declaration", "scripts", "scriptEndWhitespace", "unclosedTag", "unclosedQuote", "strayLt", "entities", "head", "headUnclosed",
                       "headCandidateFails", "headWordBoundary", "headAtEnd", "headCommentOpen", "cdataEdge", "unclosedScript", "textEndsLt"]) {
-    const page = SHAPES[name], whole = visibleTextOfHtml(page);
+    const page = SHAPES[name];
+    if (page === undefined) throw new Error(`no shape ${name}`);
+    const whole = visibleTextOfHtml(page);
     for (let cut = 0; cut <= page.length; cut++) {
-      async function* two() { yield page.slice(0, cut); yield page.slice(cut); }
+      const two = async function* () { yield page.slice(0, cut); yield page.slice(cut); };
       assert.equal(await visibleTextOfHtmlStream(two()), whole, `${name}, cut at ${cut}`);
     }
   }
@@ -71,6 +78,7 @@ test("R51: pseudo-random pages of markup read in windows as they read whole: 400
     "<script>", "</script>", "<style>", "</style>", "<head>", "</head>", "<title>", "</title>", "<nav>", "</nav>", "<main>", "</main>", "<table>", "<tr>", "<td>", "</td>", "</tr>", "</table>",
     "<ul>", "<li>", "</li>", "</ul>", "&amp;", "&#233;", "{1}", "<", ">", "\"", "'", "<br/>", "<img src=x>", " ", "\n\n", "<header>", "</header>", "<footer>", "</footer>", "<div role=\"dialog\">", "<span id=share>"];
   let seed = 12345;
+  /** @param {number} n @returns {number} */
   const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
   for (let t = 0; t < 400; t++) {
     let page = "";

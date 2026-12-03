@@ -8,14 +8,17 @@ import assert from "node:assert/strict";
 import { tier3Extend, tier2Escalate, tier2FailureNote } from "../../../src/reading-pipeline/index.mjs";
 import { fresh, hold, doc, withEntry, i2, noText } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { Marker, ReadAnswer, Reading } from "../../../src/reading-pipeline/index.mjs" */
 
+/** The reading of a whole read. @param {ReadAnswer} a @returns {Reading} */
+const readingOf = (a) => { if (!a.reading || !("found" in a.reading)) throw new Error("the answer has no reading"); return a.reading; };
 const OLD_NAMES = /\binstance\b|\bthe plane\b/i;
 const NO_OCR = word("reading-pipeline.document_text_layer");
 const NO_TIER2 = word("reading-pipeline.tier_read_essentially");
 const NO_STORE = word("reading-pipeline.no_evidence_store");
 
 test("R24 R21 (DEC-149): with no evidence store handed in, the failed reading's basis is exactly the word row \"reading-pipeline.no_evidence_store\", never \"this instance\"", async () => {
-  const { reading } = await fresh({ evidence: null }).read(doc({ digest: "a".repeat(64), fromText: true }));
+  const reading = readingOf(await fresh({ evidence: null }).read(doc({ digest: "a".repeat(64), fromText: true })));
   assert.equal(reading.found, false);
   assert.equal(reading.basis, NO_STORE);
   assert.doesNotMatch(reading.basis, OLD_NAMES);
@@ -29,8 +32,8 @@ test("R4 R9 R11 (DEC-149): with no OCR member bound, the tier-3 note is exactly 
   /* through `read`: a scan with no member is a failed reading whose basis carries the note, then the entry's reason */
   const w = fresh();
   const d = await hold(w.evidence, "%PDF dec149");
-  const { reading } = await withEntry({ format: "pdf", structure: async () => ({ ok: true, text: structuredClone(scan), pages: 1, notes: [] }) },
-    () => w.read(doc({ digest: d, ct: "application/pdf", format: "pdf" })));
+  const reading = readingOf(await withEntry({ format: "pdf", structure: async () => ({ ok: true, text: structuredClone(scan), pages: 1, notes: [] }) },
+    () => w.read(doc({ digest: d, ct: "application/pdf", format: "pdf" }))));
   assert.equal(reading.found, false);
   assert.equal(reading.tier3_candidate, true);
   assert.ok(reading.basis.startsWith(`${NO_OCR} (`), reading.basis);
@@ -38,14 +41,15 @@ test("R4 R9 R11 (DEC-149): with no OCR member bound, the tier-3 note is exactly 
 });
 
 test("R3 R11 (DEC-149, K1960): with no pdf-worker member bound, the tier-2 note is exactly \"tier 1 read essentially nothing of this document and no pdf-worker member is set up in your group's Civicsmith, so tier 1's reading stands\", on the reading's basis, never \"this instance\"", async () => {
+  /** @type {Marker} */
   const bad = { page: 0, reason: "no_tounicode", count: 1 };
   const t1 = i2([{ page: 0, text: "", undetermined: [bad, bad, bad] }]);
   assert.equal((await tier2Escalate({}, { sha: "d", storeName: "bio", text: t1 })).outcome, "unbound");
   assert.equal(tier2FailureNote("unbound"), NO_TIER2);
   const w = fresh();
   const d = await hold(w.evidence, "%PDF dec149 tier2");
-  const { reading } = await withEntry({ format: "pdf", structure: async () => ({ ok: true, text: structuredClone(t1), pages: 1, notes: [] }) },
-    () => w.read(doc({ digest: d, ct: "application/pdf", format: "pdf" })));
+  const reading = readingOf(await withEntry({ format: "pdf", structure: async () => ({ ok: true, text: structuredClone(t1), pages: 1, notes: [] }) },
+    () => w.read(doc({ digest: d, ct: "application/pdf", format: "pdf" }))));
   assert.equal(reading.text_tier, 1);
   assert.ok(reading.basis.startsWith(`${NO_TIER2} — `), reading.basis);
   assert.doesNotMatch(reading.basis, OLD_NAMES);

@@ -10,7 +10,11 @@ import assert from "node:assert/strict";
 import { fresh, hold, doc, withEntry } from "./fixture.mjs";
 import { synthPdf } from "./bigpdf.mjs";
 import { registerDoctype } from "../../../../docprofile/registry.mjs";
+/** @import { DoctypeContext, TypeDetection } from "../../../../docprofile/doctypes/index.mjs" */
+/** @import { ReadAnswer, Reading } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { CaptureDoc, World } from "./fixture.mjs" */
 
+/** @type {number[]} */
 let seen = [];
 registerDoctype({
   key: "probe-count", label: "probe", version: 1,
@@ -19,10 +23,14 @@ registerDoctype({
 });
 registerDoctype({
   key: "probe-marked", label: "marked", version: 1,
-  detect: (ctx) => (typeof ctx.text === "string" && ctx.text.includes("MARKERWORD") ? { match: true, confidence: "certain", signals: ["marker"] } : { match: false, confidence: "none", signals: [] }),
+  /** @param {DoctypeContext} ctx @returns {TypeDetection} */
+  detect(ctx) { return typeof ctx.text === "string" && ctx.text.includes("MARKERWORD") ? { match: true, confidence: "certain", signals: ["marker"] } : { match: false, confidence: "none", signals: [] }; },
   parse: () => ({ entities: [] }),
 });
 
+/** The reading of a whole read. @param {ReadAnswer} a @returns {Reading} */
+const readingOf = (a) => { if (!a.reading || !("found" in a.reading)) throw new Error("the answer has no reading"); return a.reading; };
+/** @param {(w: World) => Promise<CaptureDoc>} make @returns {Promise<{out: ReadAnswer, calls: number}>} */
 const countOf = async (make) => {
   const w = fresh();
   const document = await make(w);
@@ -30,10 +38,13 @@ const countOf = async (make) => {
   const out = await w.read(document);
   return { out, calls: seen.length };
 };
+/** @param {World} w @returns {Promise<CaptureDoc>} */
 const textDoc = (w) => hold(w.evidence, "Budget line one is here.\nBudget line two follows.\nBudget line three ends it.").then((d) =>
   doc({ digest: d, bytes: 80, ct: "text/plain", format: "text", fromText: true }));
+/** @param {World} w @returns {Promise<CaptureDoc>} */
 const csvDoc = (w) => hold(w.evidence, "dept,amount\nParks,100\nLibrary,200\nStreets,300\n").then((d) =>
   doc({ digest: d, bytes: 50, ct: "text/csv", format: "csv", fromText: true }));
+/** @param {World} w @returns {Promise<CaptureDoc>} */
 const pdfDoc = async (w) => {
   const bytes = synthPdf({ pages: 3, linesPerPage: 10, targetBytes: 0 });
   return doc({ digest: await hold(w.evidence, bytes), bytes: bytes.length, ct: "application/pdf", format: "pdf" });
@@ -41,6 +52,7 @@ const pdfDoc = async (w) => {
 
 test("R42 (G37): a text capture is classified once: the cost of one classification is measured and is not zero", async () => {
   const { out, calls } = await countOf(textDoc);
+  assert.ok(out.reading);
   assert.equal(out.reading.failure, undefined, out.reading.basis);
   assert.ok(calls >= 1, `${calls} detect calls`);
   assert.ok(seen.every((n) => n > 0));
@@ -49,16 +61,18 @@ test("R42 (G37): a text capture is classified once: the cost of one classificati
 test("R42 (G37): a CSV read classifies once, as a text capture does (it was twice: the intake's decode, then the entry's text)", async () => {
   const one = (await countOf(textDoc)).calls;
   const { out, calls } = await countOf(csvDoc);
-  assert.equal(out.reading.failure, undefined, out.reading.basis);
-  assert.equal(out.reading.text_container, "csv");
+  const reading = readingOf(out);
+  assert.equal(reading.failure, undefined, reading.basis);
+  assert.equal(reading.text_container, "csv");
   assert.equal(calls, one, `one classification is ${one} detect calls over text, a CSV read made ${calls}`);
 });
 
 test("R42 (G37): a PDF read classifies once, over its extracted text", async () => {
   const one = (await countOf(textDoc)).calls;
   const { out, calls } = await countOf(pdfDoc);
-  assert.equal(out.reading.failure, undefined, out.reading.basis);
-  assert.equal(out.reading.text_container, "pdf");
+  const reading = readingOf(out);
+  assert.equal(reading.failure, undefined, reading.basis);
+  assert.equal(reading.text_container, "pdf");
   assert.equal(calls, one, `a PDF read made ${calls} detect calls, one classification is ${one}`);
 });
 
@@ -68,9 +82,9 @@ test("R42 (G37) control: a failed reading is still told its content type from th
   const document = doc({ digest: d, bytes: 44, ct: "text/x-t42", format: "t42doc", fromText: true });
   // fixtures-own: synthetic a plug-in format entry registered through this module's own seam (`withEntry`), made up to refuse once; it is no other module's answer
   await withEntry({ format: "t42doc", text: async () => ({ ok: false, reason: "REFUSED" }) }, async () => {
-    const out = await w.read(document);
-    assert.equal(out.reading.found, false);
-    assert.equal(out.reading.content_type, "probe-marked", out.reading.basis);
+    const reading = readingOf(await w.read(document));
+    assert.equal(reading.found, false);
+    assert.equal(reading.content_type, "probe-marked", reading.basis);
   });
 });
 
@@ -78,7 +92,8 @@ test("R42 (G37) control: the reading of a text capture is as it was, its content
   const w = fresh();
   const d = await hold(w.evidence, "MARKERWORD opens this note.\nSecond line.\n");
   const out = await w.read(doc({ digest: d, bytes: 40, ct: "text/plain", format: "text", fromText: true }));
-  assert.equal(out.reading.content_type, "probe-marked");
-  assert.equal(out.reading.read_from_text, true);
+  const reading = readingOf(out);
+  assert.equal(reading.content_type, "probe-marked");
+  assert.equal(reading.read_from_text, true);
   assert.ok(out.text_units && out.text_units.length >= 1);
 });

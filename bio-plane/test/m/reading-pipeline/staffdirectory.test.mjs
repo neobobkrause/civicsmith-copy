@@ -13,30 +13,37 @@ import { fresh, hold, doc, sha } from "./fixture.mjs";
 import pdfWorker from "../../../../pdf-worker/src/index.mjs";
 import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
+/** @import { Binding, Env, ReadAnswer, Reading } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { World } from "./fixture.mjs" */
+/** @typedef {Binding & {calls: {url: string, body: unknown}[]}} RealMember the member bound as the fleet binds it, every call's body recorded */
 
 /* K1737: docprofile registers no content type of its own, so this suite registers doctypes' readers, as the plane's
    store does. */
 registerDoctypes(registerDoctype);
 
-const FX = (f) => new Uint8Array(readFileSync(new URL(`./fixtures/${f}`, import.meta.url)));
-const DIR = FX("nss-staff-directory-2022-06-14.pdf");
-const SCHED = FX("ncpc-zoom-meeting-dates.pdf");
+const DIR = new Uint8Array(readFileSync(new URL("./fixtures/nss-staff-directory-2022-06-14.pdf", import.meta.url)));
+const SCHED = new Uint8Array(readFileSync(new URL("./fixtures/ncpc-zoom-meeting-dates.pdf", import.meta.url)));
 
 /* The member bound as the fleet binds it: its `fetch` over its own CAPTURES read binding (the evidence bucket), every
    call's body recorded. */
+/** @param {World} w @returns {RealMember} */
 function realMember(w) {
+  /** @type {{url: string, body: unknown}[]} */
   const calls = [];
   return { calls, async fetch(url, init) {
     calls.push({ url, body: JSON.parse(init.body) });
     return pdfWorker.fetch(new Request(url, init), { CAPTURES: w.evidence, VERSION: "test" });
   } };
 }
+/** The reading of a whole read. @param {ReadAnswer} a @returns {Reading} */
+const readingOf = (a) => { if (!a.reading || !("found" in a.reading)) throw new Error("the answer has no reading"); return a.reading; };
+/** @param {World} w @param {Uint8Array} bytes @param {string} name @param {Env} env @returns {Promise<{d: string, out: ReadAnswer, r: Reading}>} */
 async function readReal(w, bytes, name, env) {
   const d = await hold(w.evidence, bytes);
   const out = await w.read(doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf",
                                    locator: `https://cao-94612.s3.amazonaws.com/documents/${name}`,
                                    headers: [["content-type", "application/pdf"]] }), { env, storeName: "bio" });
-  return { d, out, r: out.reading };
+  return { d, out, r: readingOf(out) };
 }
 
 test("R3 R10 R11 R16 (N391): a staff directory tier 1 cannot map is sent to the bound pdf-worker, its page replaced at tier 2, and read by the staff_directory type: twelve entries, each keyed by its address and placed on its pdf page", async () => {
@@ -46,21 +53,25 @@ test("R3 R10 R11 R16 (N391): a staff directory tier 1 cannot map is sent to the 
   const { d, r } = await readReal(w, DIR, "Neighborhood-Services-Section-Directory-Rev-06-14-22.pdf", { PDF_WORKER: pdf });
   /* R16: the member is reached once, through its binding, with the capture's digest and store only */
   assert.equal(pdf.calls.length, 1);
-  assert.deepEqual(pdf.calls[0].body, { capture_sha: d, store: "bio" });
+  assert.deepEqual(pdf.calls[0]?.body, { capture_sha: d, store: "bio" });
   /* R3: the page was replaced, so the wired tier is 2; one tier throughout, so one layer part (R10) */
   assert.equal(r.read_from_text, true);
   assert.equal(r.text_tier, 2);
   assert.equal(r.text_container, "pdf");
+  assert.ok(r.text_source);
   assert.deepEqual(r.text_source.map((s) => [s.step, s.tier]), [["layer", 2]]);
-  assert.equal(r.text_source[0].cap, null);
+  assert.equal(r.text_source[0]?.cap, null);
+  assert.ok(r.provenance?.pages);
   assert.ok(r.provenance.pages.length > 0 && r.provenance.pages.every((p) => p.tier === 2 && p.member === "pdf-worker"));
   /* the content type docprofile chose, and what it read */
   assert.equal(r.content_type, "staff_directory");
   assert.equal(r.found, true);
   assert.equal(r.entities.length, 12);
   for (const e of r.entities) {
-    assert.match(e.facts.address, /^[^@\s]+@oaklandca\.gov$/, "every entry names its address");
-    assert.ok(e.key.endsWith(e.facts.address), "keyed by its address");
+    const address = e.facts.address;
+    assert.ok(typeof address === "string", "every entry names its address");
+    assert.match(address, /^[^@\s]+@oaklandca\.gov$/, "every entry names its address");
+    assert.ok(e.key?.endsWith(address), "keyed by its address");
     assert.equal(e.ref, `${e.kind}:${e.key}`, "the reference as it appears");
     assert.equal(e.source && e.source.kind, "pdf-page", "placed on its pdf page");
   }
