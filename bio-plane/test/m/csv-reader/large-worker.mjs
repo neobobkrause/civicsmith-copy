@@ -3,7 +3,7 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { csvEntry } from "../../../src/csv-reader/index.mjs";
 
-const { bytes } = workerData;
-const t = await csvEntry.text(new Uint8Array(bytes));
-parentPort.postMessage({ ok: t.ok, documentLength: t.document == null ? null : t.document.length,
+const t = await csvEntry.text(new Uint8Array(workerData.bytes));
+if (!t.ok) throw new Error(`expected a text, got ${t.reason}`);
+parentPort?.postMessage({ ok: t.ok, documentLength: t.document == null ? null : t.document.length,
   sheetCells: t.sheets?.[0]?.cells ?? null, undetermined: t.undetermined.length });
