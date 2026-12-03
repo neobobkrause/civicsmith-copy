@@ -1305,9 +1305,9 @@ export class Capture {
     if (multipart && total > MULTIPART_KEEP_MAX) {
       if (reg && typeof ev.putFromParts === "function") { keepPending = true; keepRow = true; }
       else {
-        /* the store's `keepLater` is called through `?.`: one taken away since is answered as one that threw (no keep taken) */
+        /* the store's `keepLater` is read at each call, and a TypeError when it is no longer a function, as `this.keepLater(k)` throws */
         /** @type {KeepLater | null} */
-        const later = isKeepLater(keepLater) ? keepLater : typeof this.keepLater === "function" ? (k) => this.keepLater?.(k) : null;
+        const later = isKeepLater(keepLater) ? keepLater : typeof this.keepLater === "function" ? (k) => { if (typeof this.keepLater !== "function") throw new TypeError("this.keepLater is not a function"); return this.keepLater(k); } : null;
         if (later && typeof ev.putFromParts === "function") {
           try { const r = await later({ sha, parts: parts.map((p) => p.sha256) }); keepPending = !!(r && isFields(r) && r.ok === true); } catch { keepPending = false; }
         }
@@ -1341,10 +1341,10 @@ export class Capture {
   /** @param {unknown} registerJob the call's @param {unknown} armJobs the call's @returns {{reg: JobRegistrar | null, arm: () => Promise<void>}} */
   #registrar(registerJob, armJobs) {
     /** @type {JobRegistrar | null} */
-    const reg = typeof this.registerJob === "function" ? (e) => this.registerJob?.(e) : isJobRegistrar(registerJob) ? registerJob : null;
+    const reg = typeof this.registerJob === "function" ? (e) => { if (typeof this.registerJob !== "function") throw new TypeError("this.registerJob is not a function"); return this.registerJob(e); } : isJobRegistrar(registerJob) ? registerJob : null;
     const arm = async () => {
       /** @type {JobArmer | null} */
-      const f = typeof this.armJobs === "function" ? () => this.armJobs?.() : isJobArmer(armJobs) ? armJobs : null;
+      const f = typeof this.armJobs === "function" ? () => { if (typeof this.armJobs !== "function") throw new TypeError("this.armJobs is not a function"); return this.armJobs(); } : isJobArmer(armJobs) ? armJobs : null;
       if (reg && f) { try { await f(); } catch { /* an alarm not armed is the backstop's, never the upload's */ } }
     };
     return { reg, arm };
