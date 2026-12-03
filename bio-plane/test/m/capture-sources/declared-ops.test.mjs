@@ -5,20 +5,25 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { captureSourcesOps, DECLARED_OPS } from "../../../src/capture-sources/ops.mjs";
-import { world, SECRET, HOST } from "./world.mjs";
+import { world, SECRET, HOST, supplied } from "./world.mjs";
+/** @import { OpFields } from "../../declared-ops.mjs" */
+/** @import { CaptureSourcesOps } from "../../../src/capture-sources/ops.mjs" */
 
 const stampsFor = { viewer: "member:ann", by: "ann" };
 /* a refusal names a field by a whole word of its detail, the default of the helper; the codes below are the ones that name theirs in the code alone */
-const withoutIds = (a) => JSON.parse(JSON.stringify(a, (k, v) => (k === "credential" && typeof v === "string" ? "(id)" : k === "supplied_at" || k === "withdrawn_at" ? "(at)" : v)));
+/** @param {unknown} a @returns {unknown} */
+const withoutIds = (a) => JSON.parse(JSON.stringify(a, /** @param {string} k @param {unknown} v */ (k, v) => (k === "credential" && typeof v === "string" ? "(id)" : k === "supplied_at" || k === "withdrawn_at" ? "(at)" : v)));
+/** @param {unknown} x @param {unknown} y */
 const sameShape = (x, y) => JSON.stringify(withoutIds(x)) === JSON.stringify(withoutIds(y));
 
 /* the call as the door runs it: a fresh world each time, ann's credential already held where the op needs one */
-const mk = (op) => async (given) => {
+/** @param {keyof CaptureSourcesOps} op */
+const mk = (op) => /** @param {OpFields} given */ async (given) => {
   const w = await world();
   let fields = given;
   if (op === "capturecredentialwithdraw") {
     const made = await w.c.credentialSupply({ kind: "login", host: HOST, secret: SECRET, scope: "member", by: "ann" });
-    if ("credential" in fields) fields = { ...fields, credential: made.credential.credential };
+    if ("credential" in fields) fields = { ...fields, credential: supplied(made).credential };
   }
   const read = op === "capturecredentiallist";
   const q = new URLSearchParams({ op, ...stampsFor, ...(read ? Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, String(v)])) : {}) });
