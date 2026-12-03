@@ -16,10 +16,20 @@ const {
   unescapeHtml, REGION, register, handlers, aspnetWebforms, wordpress, clientRendered, conservative,
 } = sp;
 
+/** @import { StackCtx, StackHandler, HandlerParts, DigestCtx, Subresource, Manifest, Comparison, Verdict, BuiltInHandler } from "../index.mjs" */
+/** @import { Confidence, Registry, Recogniser, Detection } from "../recogniser.mjs" */
+/** @import { EventType } from "../events.mjs" */
+
+/** @param {string} s */
 const enc = (s) => new TextEncoder().encode(s);
+/** @param {Uint8Array} b */
 const sha256 = async (b) => createHash("sha256").update(b).digest("hex");
-const LADDER = new Set(Object.values(CONFIDENCE));
+const LADDER = new Set([CONFIDENCE.CERTAIN, CONFIDENCE.LIKELY, CONFIDENCE.POSSIBLE, CONFIDENCE.NONE]);
 const NOW = "2026-03-20T12:00:00Z";
+/** A recogniser's answer that matched nothing. @type {Detection} */
+const NO_MATCH = { match: false };
+/** @param {string} k @returns {k is EventType} */
+const inCatalogue = (k) => Object.hasOwn(EVENTS, k);
 const CAL = "https://r.test/Calendar.aspx";
 
 /* A stack handler that no built-in handler resembles, defining no `kind`: the only
@@ -28,11 +38,12 @@ const CAL = "https://r.test/Calendar.aspx";
 const KINDLESS = register({
   key: "test_kindless", label: "a test stack with no kind", version: 1, textual: true,
   detect: (ctx) => /X-KINDLESS-STACK/.test(ctx.text || "")
-    ? { match: true, confidence: CONFIDENCE.CERTAIN, signals: ["kindless marker"] } : { match: false },
+    ? { match: true, confidence: CONFIDENCE.CERTAIN, signals: ["kindless marker"] } : NO_MATCH,
   rules: () => [], renderCritical: () => false, ignorable: () => false,
 });
 
 /* Every input the stack tests below use, for the properties that hold over all of them. */
+/** @type {StackCtx[]} */
 const CTXS = [
   { text: shellHtml() + '<link href="/wp-content/a.css"><link href="/wp-includes/b.js">' },
   { text: '<div id="app"></div><p>x</p>', headers: { "x-powered-by": "ASP.NET" } },
@@ -58,7 +69,7 @@ test("R1 identify returns the first CERTAIN stack, else the highest match, else 
   const a = identify(CTXS[0]);
   assert.equal(a.handler, clientRendered);
   assert.equal(a.confidence, CONFIDENCE.CERTAIN);
-  assert.equal(wordpress.detect(CTXS[0]).confidence, CONFIDENCE.CERTAIN, "the later one was CERTAIN too");
+  assert.equal(wordpress.detect(CTXS[0] ?? {}).confidence, CONFIDENCE.CERTAIN, "the later one was CERTAIN too");
   // nothing CERTAIN: the highest confidence wins (aspnet LIKELY from a header over a POSSIBLE shell hint)
   const b = identify(CTXS[1]);
   assert.equal(b.handler, aspnetWebforms);
@@ -115,8 +126,9 @@ test("R3 every confidence identify or a registry returns is one of the ONE ladde
     for (const c of id.considered) assert.ok(LADDER.has(c.confidence));
   }
   // another axis built on the same registry speaks the same ladder
+  /** @type {Registry<{ want?: string }, Recogniser<{ want?: string }>>} */
   const axis = makeRegistry();
-  for (const conf of Object.values(CONFIDENCE).filter((x) => x !== CONFIDENCE.NONE))
+  for (const conf of [CONFIDENCE.CERTAIN, CONFIDENCE.LIKELY, CONFIDENCE.POSSIBLE])
     axis.register({ key: conf, detect: (ctx) => ({ match: ctx.want === conf, confidence: conf }) });
   axis.register({ key: "floor", fallback: true, detect: () => ({ match: false }) });
   for (const want of ["certain", "likely", "possible", "nothing"]) {
@@ -137,8 +149,21 @@ test("R4 CONFIDENCE is one ladder, ranked CERTAIN, LIKELY, POSSIBLE, NONE; an un
 /* ------------------------------------------------------------------ registry */
 
 test("R5 makeRegistry: register appends and returns, all in order, recognise always answers a member", () => {
-  const m = (key, conf, extra) => ({ key, label: key, version: 1, ...extra,
-    detect: (ctx) => (ctx.hits || []).includes(key) ? { match: true, confidence: conf, signals: [key + "!"] } : { match: false } });
+  /** @typedef {{ hits?: string[] }} HitCtx */
+  /** @param {string} key @param {Confidence} conf @param {{ fallback?: boolean }} [extra] @returns {Recogniser<HitCtx>} */
+  const m = (key, conf, extra) => {
+    /** @param {HitCtx} ctx @returns {Detection} */
+    const detect = (ctx) => (ctx.hits || []).includes(key) ? { match: true, confidence: conf, signals: [key + "!"] } : NO_MATCH;
+    if (extra && extra.fallback) {
+      /** @type {Recogniser<HitCtx>} */
+      const fallback = { key, label: key, version: 1, fallback: true, detect };
+      return fallback;
+    }
+    /** @type {Recogniser<HitCtx>} */
+    const member = { key, label: key, version: 1, detect };
+    return member;
+  };
+  /** @type {Registry<HitCtx, Recogniser<HitCtx>>} */
   const reg = makeRegistry();
   const A = m("a", CONFIDENCE.LIKELY), B = m("b", CONFIDENCE.CERTAIN), C = m("c", CONFIDENCE.LIKELY),
         D = m("d", CONFIDENCE.CERTAIN), F = m("f", CONFIDENCE.CERTAIN, { fallback: true }), Z = m("z", CONFIDENCE.POSSIBLE);
@@ -160,6 +185,7 @@ test("R5 makeRegistry: register appends and returns, all in order, recognise alw
   assert.equal(r2.confidence, CONFIDENCE.LIKELY);
   assert.deepEqual(r2.considered.map((c) => c.key), ["a", "c", "z"]);
   // a member that matched with no signals lists [] for them
+  /** @type {Registry<HitCtx, Recogniser<HitCtx>>} */
   const reg2 = makeRegistry();
   reg2.register({ key: "q", detect: () => ({ match: true, confidence: CONFIDENCE.POSSIBLE }) });
   assert.deepEqual(reg2.recognise({}).considered, [{ key: "q", confidence: "possible", signals: [] }]);
@@ -168,16 +194,19 @@ test("R5 makeRegistry: register appends and returns, all in order, recognise alw
   const r3 = reg.recognise({ hits: [] });
   assert.deepEqual(r3, { member: F, confidence: CONFIDENCE.NONE, signals: [], considered: [], matched: false });
   // opts.isFallback names it instead
+  /** @type {Registry<HitCtx, Recogniser<HitCtx>>} */
   const named = makeRegistry({ isFallback: (x) => x.key === "c" });
   for (const x of [A, B, C, F]) named.register(x);
   assert.equal(named.fallbackMember(), C);
   assert.equal(named.recognise({}).member, C);
   // no member carries fallback: the last
+  /** @type {Registry<HitCtx, Recogniser<HitCtx>>} */
   const last = makeRegistry();
   for (const x of [A, B, C]) last.register(x);
   assert.equal(last.fallbackMember(), C);
   assert.equal(last.recognise({}).member, C);
   // a member's detect throwing propagates
+  /** @type {Registry<HitCtx, Recogniser<HitCtx>>} */
   const bad = makeRegistry();
   bad.register({ key: "boom", detect() { throw new RangeError("boom"); } });
   assert.throws(() => bad.recognise({}), RangeError);
@@ -186,10 +215,12 @@ test("R5 makeRegistry: register appends and returns, all in order, recognise alw
 /* ------------------------------------------------------------------- digests */
 
 test("R6 identity is always sha256 of the bytes", async () => {
-  for (const [bytes, h] of [[enc(calendarHtml([["1", "B", "3/3/2026"]])), aspnetWebforms],
+  /** @type {[Uint8Array, HandlerParts | null | undefined][]} */
+  const cases = [[enc(calendarHtml([["1", "B", "3/3/2026"]])), aspnetWebforms],
                             [enc("plain"), conservative], [new Uint8Array([0, 255, 1]), { textual: false }],
                             [enc(shellHtml()), clientRendered], [enc(wordpressArticle()), wordpress],
-                            [new Uint8Array([]), conservative], [enc("x"), null], [enc("x"), undefined]]) {
+                            [new Uint8Array([]), conservative], [enc("x"), null], [enc("x"), undefined]];
+  for (const [bytes, h] of cases) {
     const d = await digests(bytes, h, { sha256 });
     assert.equal(d.identity, await sha256(bytes));
   }
@@ -197,8 +228,10 @@ test("R6 identity is always sha256 of the bytes", async () => {
 
 test("R7 a non-textual handler gives rendition and evidentiary equal to identity and textual false", async () => {
   const bytes = new Uint8Array([37, 80, 68, 70, 0, 1, 2]);
-  for (const h of [{ key: "binary", textual: false }, {}, null,
-                   { textual: false, rules: () => [{ key: "x", region: "mechanical", label: "x", patterns: [/()(.)()/g] }] }]) {
+  /** @type {Array<HandlerParts | null>} */
+  const nonTextual = [{ key: "binary", textual: false }, {}, null,
+                      { textual: false, rules: () => [{ key: "x", region: "mechanical", label: "x", patterns: [/()(.)()/g] }] }];
+  for (const h of nonTextual) {
     const d = await digests(bytes, h, { sha256 });
     assert.equal(d.rendition, d.identity);
     assert.equal(d.evidentiary, d.identity);
@@ -208,6 +241,7 @@ test("R7 a non-textual handler gives rendition and evidentiary equal to identity
 
 test("R8 textual digests: rendition after mechanical rules, evidentiary after the boundary or presentational rules, three region labels", async () => {
   assert.deepEqual(REGION, { EVIDENTIARY: "evidentiary", PRESENTATIONAL: "presentational", MECHANICAL: "mechanical" });
+  /** @type {[string, string, string][]} */
   const row = [["1", "B", "3/3/2026"]];
   // mechanical only moves: rendition and evidentiary both unmoved
   const a = await digests(enc(calendarHtml(row, { state: "AAA" })), aspnetWebforms, { sha256 });
@@ -216,7 +250,7 @@ test("R8 textual digests: rendition after mechanical rules, evidentiary after th
   assert.equal(a.rendition, b.rendition);
   assert.equal(a.evidentiary, b.evidentiary);
   assert.equal(a.textual, true);
-  assert.ok(a.mechanical_bytes > 0);
+  assert.ok((a.mechanical_bytes ?? 0) > 0);
   assert.ok(a.applied.some((x) => x.rule === "webforms_page_state" && x.region === "mechanical"));
   // outside the boundary is presentational: evidentiary unmoved, rendition moved
   const c = await digests(enc(calendarHtml(row, { header: "one" })), aspnetWebforms, { sha256 });
@@ -229,6 +263,7 @@ test("R8 textual digests: rendition after mechanical rules, evidentiary after th
   const e0 = await digests(enc(calendarHtml([["1", "C", "3/3/2026"]])), aspnetWebforms, { sha256 });
   assert.notEqual(e0.evidentiary, c.evidentiary);
   // no boundary declared: the presentational rules decide
+  /** @type {HandlerParts} */
   const nb = { key: "nb", textual: true,
     rules: () => [{ key: "chrome", region: "presentational", label: "chrome", patterns: [/(<nav>)([\s\S]*?)(<\/nav>)/g] }] };
   const e = await digests(enc("<nav>one</nav><p>body</p>"), nb, { sha256 });
@@ -237,21 +272,24 @@ test("R8 textual digests: rendition after mechanical rules, evidentiary after th
   assert.equal(e.evidentiary, f.evidentiary);
   assert.notEqual(f.evidentiary, g.evidentiary);
   assert.notEqual(e.rendition, f.rendition, "presentational rules do not touch the rendition");
-  assert.ok(e.presentational_bytes > 0);
+  assert.ok((e.presentational_bytes ?? 0) > 0);
   assert.equal(e.rendition, await sha256(enc("<nav>one</nav><p>body</p>")), "no mechanical rule: rendition is the decoded text");
   // a WordPress article: furniture via its <article> boundary
+  /** @type {DigestCtx} */
   const ctx = { sha256, locator: "https://news.test/2026/03/harbor/" };
   const w1 = await digests(enc(wordpressArticle({ nav: "Home" })), wordpress, ctx);
   const w2 = await digests(enc(wordpressArticle({ nav: "Home | Sports" })), wordpress, ctx);
   assert.equal(w1.evidentiary, w2.evidentiary);
   // every label reported is one of the three
   for (const x of [...a.applied, ...c.applied, ...e.applied, ...w1.applied])
-    assert.ok(Object.values(REGION).includes(x.region));
+    assert.ok([REGION.EVIDENTIARY, REGION.PRESENTATIONAL, REGION.MECHANICAL].includes(x.region));
 });
 
 test("R9 a declared boundary that misses normalises nothing beyond mechanical and says boundary_missed", async () => {
+  /** @param {string} nav */
   const noArticle = (nav) => `<html><head><meta name="generator" content="WordPress 6.5"></head>`
     + `<body><nav>${nav}</nav><div>The harbor reopened.</div><footer>f</footer></body></html>`;
+  /** @type {DigestCtx} */
   const ctx = { sha256, locator: "https://news.test/2026/03/harbor/" };
   const a = await digests(enc(noArticle("Home")), wordpress, ctx);
   const b = await digests(enc(noArticle("Home | Sports")), wordpress, ctx);
@@ -260,6 +298,7 @@ test("R9 a declared boundary that misses normalises nothing beyond mechanical an
   assert.notEqual(a.evidentiary, b.evidentiary, "a change outside the missed boundary is still substance");
   assert.equal(a.evidentiary, a.rendition);
   // the same for a declared boundary with presentational rules beside it: they are not used
+  /** @type {HandlerParts} */
   const both = { textual: true, boundary: () => /<main>([\s\S]*)<\/main>/,
     rules: () => [{ key: "chrome", region: "presentational", label: "chrome", patterns: [/(<nav>)([\s\S]*?)(<\/nav>)/g] }] };
   const m1 = await digests(enc("<nav>one</nav><p>x</p>"), both, { sha256 });
@@ -273,15 +312,18 @@ test("R9 a declared boundary that misses normalises nothing beyond mechanical an
   for (const h of [{ textual: true }, { textual: true, rules() { throw new Error("bad"); } },
                    { textual: true, rules: () => "nope" }, { textual: true, rules: () => [null, { region: "mechanical" }, { region: "mechanical", patterns: ["x", null] }] },
                    { textual: true, boundary() { throw new Error("bad"); } }, { textual: true, boundary: () => "<main>" }])
-    await digests(enc("x"), h, { sha256 });
+    await assert.doesNotReject(() => digests(enc("x"), h, { sha256 }));
 });
 
 /* ------------------------------------------------------------------- compare */
 
 test("R10 compare: identical, undetermined, changed, restyled, unchanged, each as defined", async () => {
+  /** @type {[string, string, string][]} */
   const row = [["1", "B", "3/3/2026"]];
+  /** @type {DigestCtx} */
   const cert = { sha256, confidence: CONFIDENCE.CERTAIN, locator: CAL };
   const base = enc(calendarHtml(row));
+  /** @param {Comparison} r @param {Verdict} verdict @param {boolean | null} change */
   const check = (r, verdict, change) => {
     assert.equal(r.verdict, verdict);
     assert.equal(r.evidentiary_change, change);
@@ -321,9 +363,13 @@ test("R10 compare: identical, undetermined, changed, restyled, unchanged, each a
 /* ------------------------------------------------------------------ fidelity */
 
 test("R11 fidelity is faithful, degraded or insufficient by what is missing and whether it is critical", () => {
+  /** @type {Subresource} */
   const css = { ok: false, kind: "stylesheet", url: "/a.css" };
+  /** @type {Subresource} */
   const icon = { ok: false, kind: "image", url: "/i.png" };
+  /** @type {Subresource} */
   const ad = { ok: false, kind: "script", reason: "THIRD_PARTY" };
+  /** @type {Subresource} */
   const held = { ok: true, kind: "stylesheet" };
   for (const h of [aspnetWebforms, wordpress, conservative])
     assert.deepEqual(fidelity({ subresources: [held, ad] }, h), { level: "faithful", missing: [], critical: [] });
@@ -338,8 +384,9 @@ test("R11 fidelity is faithful, degraded or insufficient by what is missing and 
   assert.equal(fidelity({ subresources: [ad] }, clientRendered).level, "insufficient", "a shell ignores nothing");
   // never throws, and a handler that cannot say is answered in the safe direction
   assert.equal(fidelity(null, conservative).level, "faithful");
-  assert.equal(fidelity({ subresources: "x" }, null).level, "faithful");
+  assert.doesNotThrow(() => assert.equal(fidelity({ subresources: "x" }, null).level, "faithful"));
   assert.equal(fidelity({ subresources: [icon, null] }, {}).level, "insufficient");
+  /** @type {HandlerParts} */
   const thrower = { ignorable() { throw new Error("x"); }, renderCritical() { throw new Error("x"); } };
   assert.equal(fidelity({ subresources: [ad] }, thrower).level, "insufficient");
 });
@@ -369,9 +416,10 @@ test("R12 profileRecord names the handler, its version, the confidence, signals,
 
 test("R13 every event kind is named once in EVENTS with its fixed significance; event() draws it and throws on an unknown type", () => {
   assert.deepEqual(SIGNIFICANCE, { EVENT: "event", NOTICE: "notice", ROUTINE: "routine" });
-  const grades = new Set(Object.values(SIGNIFICANCE));
+  const grades = new Set([SIGNIFICANCE.EVENT, SIGNIFICANCE.NOTICE, SIGNIFICANCE.ROUTINE]);
   assert.ok(Object.keys(EVENTS).length > 0);
-  for (const [type, spec] of Object.entries(EVENTS)) {
+  for (const type of Object.keys(EVENTS).filter(inCatalogue)) {
+    const spec = EVENTS[type];
     assert.ok(grades.has(spec.significance), type);
     assert.deepEqual(event(type), { type, significance: spec.significance });
     const e = event(type, { key: "k1", significance: "routine", type: "other" });
@@ -389,13 +437,13 @@ test("R14 worstSignificance, isMeaningful and bySeverity", () => {
   const lists = [[r], [n], [e], [r, n], [n, r], [r, e, n], [n, n], [r, r, e], [e, e]];
   for (const list of lists) {
     const ranks = list.map((x) => significanceRank(x.significance));
-    const worst = list.find((x) => significanceRank(x.significance) === Math.max(...ranks)).significance;
+    const worst = list.find((x) => significanceRank(x.significance) === Math.max(...ranks))?.significance;
     assert.equal(worstSignificance(list), worst);
     assert.equal(isMeaningful(list), worstSignificance(list) === "event");
     const copy = list.slice();
     assert.equal(bySeverity(copy), copy, "in place");
     for (let i = 1; i < copy.length; i++)
-      assert.ok(significanceRank(copy[i - 1].significance) >= significanceRank(copy[i].significance));
+      assert.ok(significanceRank(copy[i - 1]?.significance) >= significanceRank(copy[i]?.significance));
   }
   assert.ok(significanceRank("event") > significanceRank("notice") && significanceRank("notice") > significanceRank("routine"));
   // none throws on a list of events, and nothing outside the catalogue is ever the worst
@@ -419,40 +467,59 @@ test("R15 unescapeHtml decodes the six entities and nothing else, once", () => {
 /* ----------------------------------------------------------------- invariants */
 
 /* Every string the module answers or holds at its interface: the handlers' words,
-   their rules' labels, every why, every signal, the event catalogue. */
+   their rules' labels, every why, every signal, the event catalogue, and the names of
+   the members of each answer. */
 async function outwardText() {
+  /** @type {string[]} */
   const out = [];
-  const walk = (v, seen = new Set()) => {
-    if (typeof v === "string") out.push(v);
-    else if (v && typeof v === "object" && !seen.has(v)) {
-      seen.add(v);
-      for (const [k, x] of Object.entries(v)) { out.push(k); walk(x, seen); }
-    }
-  };
+  /** @param {...(string | null | undefined)} xs */
+  const add = (...xs) => { for (const x of xs) if (typeof x === "string") out.push(x); };
+  /** @param {object} o */
+  const names = (o) => { out.push(...Object.keys(o)); };
   for (const h of handlers()) {
-    walk({ key: h.key, label: h.label, warning: h.warning });
+    add(h.key, h.label, h.warning);
     for (const ctx of CTXS) {
-      for (const r of (typeof h.rules === "function" ? h.rules(ctx) : []))
-        walk({ key: r.key, label: r.label, region: r.region });
-      walk(h.detect(ctx));
-      if (typeof h.kind === "function") walk(h.kind(ctx));
+      for (const r of (typeof h.rules === "function" ? h.rules(ctx) : [])) add(r.key, r.label, r.region);
+      const d = h.detect(ctx);
+      if (d) { names(d); add(d.confidence, ...(d.signals || [])); }
+      if (typeof h.kind === "function") add(h.kind(ctx));
     }
   }
-  for (const ctx of CTXS) walk(profileRecord(identify(ctx), { now: NOW }));
-  walk({ EVENTS, SIGNIFICANCE, CONFIDENCE, REGION });
+  for (const ctx of CTXS) {
+    const p = profileRecord(identify(ctx), { now: NOW });
+    names(p);
+    add(p.handler, p.handler_label, p.confidence, p.document_kind, p.at, p.note, ...p.signals);
+    for (const c of p.considered) { names(c); add(c.key, c.confidence, ...c.signals); }
+  }
+  out.push(...Object.keys(EVENTS));
+  for (const type of Object.keys(EVENTS)) { const e = event(type); names(e); add(e.significance); }
+  for (const o of [SIGNIFICANCE, CONFIDENCE, REGION]) names(o);
+  add(SIGNIFICANCE.EVENT, SIGNIFICANCE.NOTICE, SIGNIFICANCE.ROUTINE,
+    CONFIDENCE.CERTAIN, CONFIDENCE.LIKELY, CONFIDENCE.POSSIBLE, CONFIDENCE.NONE,
+    REGION.EVIDENTIARY, REGION.PRESENTATIONAL, REGION.MECHANICAL);
+  /** @type {[string, string, string][]} */
   const row = [["1", "B", "3/3/2026"]];
-  for (const [a, b, h, conf] of [[calendarHtml(row), calendarHtml(row), aspnetWebforms, "certain"],
+  /** @type {[string, string, BuiltInHandler, Confidence][]} */
+  const pairs = [[calendarHtml(row), calendarHtml(row), aspnetWebforms, "certain"],
     [calendarHtml(row), calendarHtml(row, { state: "q" }), aspnetWebforms, "likely"],
     [calendarHtml(row), calendarHtml([["2", "B", "3/3/2026"]]), aspnetWebforms, "certain"],
     [calendarHtml(row), calendarHtml(row, { header: "h" }), aspnetWebforms, "certain"],
-    [calendarHtml(row), calendarHtml(row, { state: "q" }), aspnetWebforms, "certain"]]) {
+    [calendarHtml(row), calendarHtml(row, { state: "q" }), aspnetWebforms, "certain"]];
+  for (const [a, b, h, conf] of pairs) {
     const r = await compare(enc(a), enc(b), h, { sha256, confidence: conf });
-    walk({ why: r.why, artifacts: r.artifacts, applied: r.applied });
+    add(r.why, ...r.artifacts);
+    for (const x of r.applied) { names(x); add(x.rule, x.region, x.label); }
   }
-  for (const subs of [[{ ok: false, kind: "stylesheet" }], [{ ok: false, kind: "image" }]])
-    walk(fidelity({ subresources: subs }, aspnetWebforms));
-  try { event("nope"); } catch (err) { out.push(err.message); }
-  try { await digests(enc("x"), conservative, {}); } catch (err) { out.push(err.message); }
+  /** @type {Subresource[][]} */
+  const shortfalls = [[{ ok: false, kind: "stylesheet" }], [{ ok: false, kind: "image" }]];
+  for (const subs of shortfalls) {
+    const f = fidelity({ subresources: subs }, aspnetWebforms);
+    names(f);
+    add(f.level, f.why);
+    for (const x of [...f.missing, ...f.critical]) { names(x); add(x.kind, x.url, x.reason); }
+  }
+  try { event("nope"); } catch (err) { if (err instanceof Error) out.push(err.message); }
+  try { await digests(enc("x"), conservative, {}); } catch (err) { if (err instanceof Error) out.push(err.message); }
   return out;
 }
 
@@ -471,8 +538,10 @@ test("R17 deterministic over its inputs, reading no store and no network", async
   const saved = globalThis.fetch;
   globalThis.fetch = () => { throw new Error("site-profiles must not reach the network"); };
   try {
-    const row = [["1", "B", "3/3/2026"]];
+    /** @type {[string, string, string][]} */
+  const row = [["1", "B", "3/3/2026"]];
     const a = enc(calendarHtml(row)), b = enc(calendarHtml(row, { header: "h", state: "s" }));
+    /** @type {DigestCtx} */
     const ctx = { sha256, confidence: CONFIDENCE.CERTAIN, locator: CAL };
     for (const c of CTXS) {
       assert.deepEqual(identify(c), identify(c));
@@ -481,14 +550,17 @@ test("R17 deterministic over its inputs, reading no store and no network", async
     for (const h of [aspnetWebforms, wordpress, clientRendered, conservative]) {
       assert.deepEqual(await digests(b, h, ctx), await digests(b, h, ctx));
       assert.deepEqual(await compare(a, b, h, ctx), await compare(a, b, h, ctx));
+      /** @type {Manifest} */
       const subs = { subresources: [{ ok: false, kind: "stylesheet" }, { ok: false, kind: "image" }, { ok: true }] };
       assert.deepEqual(fidelity(subs, h), fidelity(subs, h));
     }
     // a fresh registry built the same way answers the same way
-    const build = () => { const r = makeRegistry(); for (const h of handlers()) r.register(h); return r; };
+    const build = () => {
+      /** @type {Registry<StackCtx, StackHandler>} */
+      const r = makeRegistry(); for (const h of handlers()) r.register(h); return r; };
     for (const c of CTXS.filter((x) => x.text)) {
       const [x, y] = [build().recognise(c), build().recognise(c)];
-      assert.deepEqual({ ...x, member: x.member.key }, { ...y, member: y.member.key });
+      assert.deepEqual({ ...x, member: x.member?.key }, { ...y, member: y.member?.key });
     }
     assert.deepEqual(event("moved", { k: 1 }), event("moved", { k: 1 }));
   } finally { globalThis.fetch = saved; }
@@ -498,7 +570,7 @@ test("R18 an unrecognised document is never assumed decorated, and a handler wit
   // conservative: nothing is furniture, almost nothing is machinery
   assert.equal(conservative.conservative, true);
   assert.equal(conservative.detect({ text: plainHtml() }).match, false);
-  assert.deepEqual(conservative.rules().map((r) => r.region), ["mechanical"]);
+  assert.deepEqual(conservative.rules({}).map((r) => r.region), ["mechanical"]);
   assert.equal(typeof conservative.boundary, "undefined");
   // so any byte difference outside a nonce is reported, even in what looks like navigation
   const r = await compare(enc(plainHtml({ nav: "Home" })), enc(plainHtml({ nav: "Home | News" })),
@@ -507,7 +579,9 @@ test("R18 an unrecognised document is never assumed decorated, and a handler wit
   assert.equal(r.verdict, "changed");
   assert.equal((await compare(enc(plainHtml()), enc(plainHtml({ nonce: "z" })), conservative, { sha256 })).verdict, "unchanged");
   // every other handler, at every confidence short of CERTAIN, never says unchanged or restyled
+  /** @type {[string, string, string][]} */
   const row = [["1", "B", "3/3/2026"]];
+  /** @type {[string, string][]} */
   const pairs = [[calendarHtml(row), calendarHtml(row, { state: "q" })], [calendarHtml(row), calendarHtml(row, { header: "h" })],
                  [wordpressArticle(), wordpressArticle({ nav: "x" })], [shellHtml("1"), shellHtml("2")]];
   for (const h of [aspnetWebforms, wordpress, clientRendered])
@@ -537,8 +611,11 @@ test("R19 every no says which no and why", async () => {
   assert.equal(u.why, localize("site-profiles.index.the_document_differs_and_this_kind",
     "the document differs and this kind of document is not recognised well enough to say whether the difference matters"));
   // no meaningful change: each settled no says which
+  /** @type {[string, string, string][]} */
   const row = [["1", "B", "3/3/2026"]];
+  /** @type {DigestCtx} */
   const cert = { sha256, confidence: CONFIDENCE.CERTAIN };
+  /** @type {Set<string>} */
   const whys = new Set();
   for (const b of [calendarHtml(row), calendarHtml(row, { state: "q" }), calendarHtml(row, { header: "h" })]) {
     const r = await compare(enc(calendarHtml(row)), enc(b), aspnetWebforms, cert);
@@ -551,10 +628,12 @@ test("R19 every no says which no and why", async () => {
   assert.equal(missed.boundary_missed, true);
   assert.equal(missed.evidentiary, await sha256(enc("<p>a</p>")));
   // not faithful: says which level and why
-  for (const subs of [[{ ok: false, kind: "image" }], [{ ok: false, kind: "stylesheet" }]]) {
+  /** @type {Subresource[][]} */
+  const shortfalls = [[{ ok: false, kind: "image" }], [{ ok: false, kind: "stylesheet" }]];
+  for (const subs of shortfalls) {
     const f = fidelity({ subresources: subs }, aspnetWebforms);
     assert.notEqual(f.level, "faithful");
-    assert.match(f.why, /./);
+    assert.match(f.why ?? "", /./);
   }
   // no significance: null, not "routine"
   assert.equal(worstSignificance([]), null);

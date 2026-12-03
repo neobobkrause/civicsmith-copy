@@ -15,14 +15,28 @@
 
 /* How much a member should be troubled, ordered so a report leads with the worst
    thing rather than the first thing. */
+
+/** One grade of the catalogue (R13).
+ *  @typedef {"event" | "notice" | "routine"} Significance */
+
+/** The three grades, by name (R13).
+ *  @type {{ EVENT: "event", NOTICE: "notice", ROUTINE: "routine" }} */
 export const SIGNIFICANCE = { EVENT: "event", NOTICE: "notice", ROUTINE: "routine" };
-const SIG_RANK = { routine: 0, notice: 1, event: 2 };
-/** Where a significance sits, for ordering and for deriving `meaningful`. */
-export function significanceRank(s) { return typeof s === "string" && Object.hasOwn(SIG_RANK, s) ? SIG_RANK[s] : -1; }
+const SIG_RANK = new Map([["routine", 0], ["notice", 1], ["event", 2]]);
+/** Where a significance sits, for ordering and for deriving `meaningful` (R14).
+ *  @param {unknown} s any value; one outside the catalogue ranks -1, below routine
+ *  @returns {number} */
+export function significanceRank(s) { return typeof s === "string" && SIG_RANK.has(s) ? SIG_RANK.get(s) ?? -1 : -1; }
+/** @type {Map<string, Significance>} */
+const GRADES = new Map([["routine", "routine"], ["notice", "notice"], ["event", "event"]]);
+/** The grade a value names, or null when it names none.
+ *  @param {unknown} s @returns {Significance | null} */
+const gradeOf = (s) => typeof s === "string" ? GRADES.get(s) ?? null : null;
 
 /* The catalogue. Each entry names the fixed significance of that kind of event.
    Document events come in agenda/ and minutes/ pairs because the two are the same
    shape of thing arriving on the same clock. */
+/** The catalogue: every event kind, with its fixed grade (R13). */
 export const EVENTS = {
   /* a public record removed from a public list, or one that cannot be told apart
      from that because the window could not be read — close to the reason BIO exists */
@@ -74,39 +88,63 @@ export const EVENTS = {
   substance_changed:      { significance: SIGNIFICANCE.EVENT },
 };
 
+/** One kind of event the catalogue holds (R13).
+ *  @typedef {keyof typeof EVENTS} EventType */
+/** An event as `event()` builds it: its kind and its grade first, then the detail's own members (R13).
+ *  @typedef {{ type: EventType, significance: Significance }} CatalogueEvent */
+/** What the grading functions read of an event: its `significance`, of any value; a list may hold entries that are no event (R14).
+ *  @typedef {{ readonly significance?: unknown } | null | undefined} Graded */
+
+/** @param {string} t @returns {t is EventType} */
+const isEventType = (t) => Object.hasOwn(EVENTS, t);
+
 /** Build an event, drawing its significance from the catalogue so the grade lives in
  *  ONE place. An unknown type throws rather than defaulting: a silently-routine typo
  *  is exactly the miscarriage the catalogue exists to prevent, and a new event type
- *  is a deliberate addition to the catalogue above, not an inline string. */
+ *  is a deliberate addition to the catalogue above, not an inline string.
+ *  @param {string} type a kind the catalogue holds
+ *  @param {unknown} [detail] its members follow `type` and `significance` and never replace them; anything but an object adds none
+ *  @returns {CatalogueEvent}
+ *  @throws {Error} when the catalogue holds no `type` */
 export function event(type, detail) {
-  const spec = typeof type === "string" && Object.hasOwn(EVENTS, type) ? EVENTS[type] : null;
-  if (!spec) throw new Error(`site-profiles: unknown event type "${type}" — add it to the catalogue in events.mjs`);
+  const known = typeof type === "string" && isEventType(type) ? type : null;
+  const spec = known === null ? null : EVENTS[known];
+  if (known === null || !spec) throw new Error(`site-profiles: unknown event type "${type}" — add it to the catalogue in events.mjs`);
   /* The detail never regrades: type and significance are the catalogue's, whatever
      the detail carries, and keep their place first. */
-  const out = { type, significance: spec.significance, ...(detail && typeof detail === "object" ? detail : {}) };
-  out.type = type; out.significance = spec.significance;
+  /** @type {CatalogueEvent} builds a CatalogueEvent */
+  const out = { type: known, significance: spec.significance, ...(detail && typeof detail === "object" ? detail : {}) };
+  out.type = known; out.significance = spec.significance;
   return out;
 }
 
-/** The worst significance among a set of events, or null when there are none. */
+/** The worst significance among a set of events, or null when there are none.
+ *  @param {readonly Graded[]} events
+ *  @returns {Significance | null} */
 export function worstSignificance(events) {
   /* A significance outside the catalogue ranks below routine and is never the worst:
      only `event()` grades, so such an entry was not built from the catalogue. */
+  /** @type {Significance | null} */
   let worst = null;
   for (const e of events) {
-    const s = e && e.significance;
-    if (significanceRank(s) >= 0 && (worst === null || significanceRank(s) > significanceRank(worst))) worst = s;
+    const s = gradeOf(e && e.significance);
+    if (s !== null && (worst === null || significanceRank(s) > significanceRank(worst))) worst = s;
   }
   return worst;
 }
 
 /** `meaningful` is DERIVED, never a second fact carried beside the grade: a change is
- *  meaningful exactly when its worst event rises to EVENT. (CONSTRUCTS Step 0 #6) */
+ *  meaningful exactly when its worst event rises to EVENT. (CONSTRUCTS Step 0 #6)
+ *  @param {readonly Graded[]} events
+ *  @returns {boolean} */
 export function isMeaningful(events) {
   return worstSignificance(events) === SIGNIFICANCE.EVENT;
 }
 
-/** Sort events worst-first, in place, so a report leads with the heaviest thing. */
+/** Sort events worst-first, in place, so a report leads with the heaviest thing.
+ *  @template {Graded} E
+ *  @param {E[]} events
+ *  @returns {E[]} the same list */
 export function bySeverity(events) {
   return events.sort((a, b) => significanceRank(b && b.significance) - significanceRank(a && a.significance));
 }
