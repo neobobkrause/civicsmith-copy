@@ -140,7 +140,7 @@ test("R37: a name that is an Object.prototype key is an ordinary key of a dictio
   const map = mapOf(d.resolve({ t: "ref", n: 80 }));
   assert.ok(map);
   assert.deepEqual(Object.keys(map), ["constructor", "__proto__", "toString", "hasOwnProperty", "Type", "Alt"]);
-  assert.equal(map.constructor, 1);
+  assert.equal(map["constructor"], 1);
   assert.equal(map["__proto__"], 2);
   assert.equal(map.toString, 3);
   assert.equal("valueOf" in map, false, "no inherited key");

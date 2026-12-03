@@ -11,7 +11,7 @@ import { deflateSync, deflateRawSync } from "node:zlib";
  * @property {boolean | undefined} [noEnd] leave out `endstream` and `endobj`
  */
 /** @typedef {string | StreamBody} ObjBody an object's body: its text, or a stream */
-/** @typedef {Record<number, ObjBody>} Objs objects by number */
+/** @typedef {{ [num: number]: ObjBody }} Objs objects by number */
 /**
  * @typedef {Object} BuildOptions
  * @property {string | undefined} [header] the file's first bytes; absent is `%PDF-1.7`

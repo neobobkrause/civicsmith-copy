@@ -18,6 +18,7 @@ import { doc, bytesOf } from "./pdf.mjs";
 import { indexed } from "./indexed.mjs";
 import { digestOf } from "./digest.mjs";
 /** @import { PdfValue, PdfMap, PdfLink, PdfStructureOk, Marker } from "../../../src/pdfstructure.mjs" */
+/** @import { PageSpec } from "./pdf.mjs" */
 
 /** @typedef {string | { dict?: string, data?: string | Uint8Array }} ObjBody an object's text, or a stream's dictionary and data */
 /** @typedef {{ [num: number]: ObjBody }} Objs a test file's objects by number */
@@ -258,6 +259,7 @@ test("R41: a large Flate content stream is read the same whether it is proved by
 
 test("R41: the same marker said many times is one frozen marker; two pages do not share one; the document's list is the pages' own", async () => {
   const bare = "<< /Type /Font /Subtype /TrueType /BaseFont /Bare >>";
+  /** @type {PageSpec} */
   const page = { resources: "/Font << /F3 13 0 R >>", content: "BT /F3 12 Tf (abc) Tj (abc) Tj (zz) Tj (abc) Tj ET" };
   const r = await extractPdfStructure(doc([page, page], { objs: { 13: bare } }));
   if (!r.ok) assert.fail(`the reading refused the file: ${r.reason}`);

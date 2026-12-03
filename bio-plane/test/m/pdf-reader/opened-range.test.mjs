@@ -19,8 +19,7 @@ import { indexed } from "./indexed.mjs";
 import { densePdf } from "./dense.mjs";
 /** @import { PdfWork, RangeArgs, RangeAnswer, TextPage, YieldNow } from "../../../src/pdfstructure.mjs" */
 
-/** @typedef {string | { dict?: string, data?: string | Uint8Array }} ObjBody an object's text, or a stream's dictionary and data */
-/** @typedef {{ [num: number]: ObjBody }} Objs a test file's objects by number */
+/** @import { Objs } from "./pdf.mjs" */
 /** @typedef {{ code: number | null, signal: string | null, out: string, err: string }} ChildRun how a child process ended, and what it printed */
 /** @typedef {{ baseMB: number, peakMB: number, slowestMs: number, pages: number, calls: number, digest: string }} RangeOut memory-child's `range` answer */
 /** @typedef {{ baseMB: number, peakMB: number, openMs: number, slowestMs: number, pages: number, calls: number, digest: string, held: boolean }} OpenedOut memory-child's `opened` answer */

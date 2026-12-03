@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { deflateSync } from "node:zlib";
 import { extractPdfStructure, extractPdfRange, openPdfRange } from "../../../src/pdfstructure.mjs";
 import { doc, flate } from "./pdf.mjs";
+/** @import { PageSpec } from "./pdf.mjs" */
 /** @import { PdfStructure, PdfStructureOk, PdfRefusal, RangeAnswer, OpenedRange, ImagePlacement } from "../../../src/pdfstructure.mjs" */
 
 /** A reading that is not refused; a test reading a refusal's members fails, as reading them would.
@@ -29,7 +30,7 @@ function openOk(r) {
 /** @param {string} s @returns {string} */
 const T = (s) => `BT /F1 12 Tf 40 700 Td (${s}) Tj ET`;
 const IMG = "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8";
-/** @param {string} text @param {number[]} rect @returns {{ content: string, resources: string }} */
+/** @param {string} text @param {number[]} rect @returns {PageSpec} */
 const withImage = (text, rect) => ({
   content: `${T(text)} q ${rect.join(" ")} cm /Im1 Do Q`,
   resources: "/Font << /F1 10 0 R /F2 12 0 R >> /XObject << /Im1 300 0 R >>",

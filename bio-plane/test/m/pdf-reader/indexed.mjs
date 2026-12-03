@@ -6,9 +6,8 @@
 import { deflateSync } from "node:zlib";
 import { bytesOf } from "./pdf.mjs";
 
-/** @typedef {{ dict?: string, data?: string | Uint8Array }} IndexedStream a stream object: its dictionary's entries without `<< >>`, and its data */
-/** @typedef {string | IndexedStream} IndexedBody one object: its value as text (a dictionary `<< ... >>` or any other), or a stream */
-/** @typedef {{ [num: number]: IndexedBody }} IndexedObjects the file's objects, by object number */
+/** @import { Objs, ObjBody, StreamBody } from "./pdf.mjs" */
+/** @typedef {Objs} IndexedObjects the file's objects, by object number: the same kind `build` takes (a stream's `length` and `noEnd` are not read here) */
 /** @typedef {{ type: 1, off: number } | { type: 2, stm: number, idx: number }} IndexedEntry a cross-reference entry: at an offset, or inside an object stream */
 /**
  * @typedef {Object} IndexedOptions how `indexed` writes the file
@@ -46,7 +45,7 @@ function predictUp(rows, cols) {
   return Uint8Array.from(out);
 }
 
-/** @param {IndexedBody} b @returns {IndexedStream | { text: string }} */
+/** @param {ObjBody} b @returns {StreamBody | { text: string }} */
 const body = (b) => (typeof b === "string" ? { text: b } : b);
 
 /** The numbers of each object stream `packed` names: one stream's numbers, or a list of lists for several.

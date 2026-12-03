@@ -3,9 +3,10 @@
  * arrays by element, strings by their characters (in chunks), numbers and booleans by value. */
 import { createHash } from "node:crypto";
 
+/** @typedef {readonly unknown[]} AnswerList a list in an answer, read as a list of values of no stated kind */
 /** Whether a value is a list, read as a list of values of no stated kind.
  * @param {unknown} v
- * @returns {v is readonly unknown[]} */
+ * @returns {v is AnswerList} */
 const isList = (v) => Array.isArray(v);
 
 /** The digest of a whole answer, in hex.

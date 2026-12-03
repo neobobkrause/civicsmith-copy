@@ -6,9 +6,8 @@ import { extractPdfStructure, pageShowsText, openPdf } from "../../../src/pdfstr
 import { build, doc, flate, hex } from "./pdf.mjs";
 /** @import { PdfStructure, PdfStructureOk, PdfTextReading, TextPage, Marker, PdfDoc } from "../../../src/pdfstructure.mjs" */
 
-/** @typedef {{ dict?: string, data?: string }} StreamObject a stream: its dictionary's entries without `<< >>`, and its data */
-/** @typedef {{ [num: number]: string | StreamObject }} Objects objects beside the document's own, by number */
-/** @typedef {{ resources?: string, objs?: Objects }} PageOptions the page's /Resources entries, and objects beside it */
+/** @import { StreamBody, Objs, PageSpec, DocOptions } from "./pdf.mjs" */
+/** @typedef {PageSpec & DocOptions} PageOptions the page's /Resources entries, and objects beside it: given to the page and to `doc` alike */
 
 /** Item `i` of `list`; a test reading an item that is not there fails, as reading a member of it would.
  * @template T @param {readonly T[]} list @param {number} i @returns {T} */
@@ -38,8 +37,9 @@ const r14 = (p) => p.undetermined.filter((m) => !m.reason.startsWith("image_cont
 /** @param {string} content @param {PageOptions} [o] @returns {Promise<TextPage>} */
 const page1 = async (content, o = {}) => nth((await text(doc([{ content, ...o }], o))).pages, 0);
 const ENC = "<< /Filter /Standard /V 1 /R 2 /O (owner) /U (user) /P -4 >>";
+/** @type {StreamBody} */
 const IMG = { dict: "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", data: "\x80" };
-/** @param {string} content @param {string} [res] @param {string} [extra] @returns {StreamObject} */
+/** @param {string} content @param {string} [res] @param {string} [extra] @returns {StreamBody} */
 const form = (content, res = "", extra = "") => ({ dict: `/Type /XObject /Subtype /Form /BBox [0 0 600 800] ${res ? `/Resources << ${res} >>` : ""} ${extra}`, data: content });
 
 test("R9: an encrypted document yields one document-level marker, no page walked, producer undetermined 'encrypted'", async () => {
@@ -110,7 +110,7 @@ test("R11: a Form XObject's text is read with its own /Resources; text state is 
 
 test("R11: a form nested past depth 8 or in a cycle is counted form_text_unread; an undecodable form is form_stream_undecodable", async () => {
   const chain = /** @param {number} n @returns {Uint8Array} */ (n) => {
-    /** @type {Objects} */
+    /** @type {Objs} */
     const objs = {};
     for (let k = 1; k <= n; k++) {
       objs[19 + k] = form(k < n ? "/Fm Do" : "BT /F1 10 Tf (deep) Tj ET", `/Font << /F1 10 0 R >> ${k < n ? `/XObject << /Fm ${20 + k} 0 R >>` : ""}`);
@@ -220,7 +220,7 @@ test("R14: no no_text_layer when the page shows text, declares no image, or its 
 });
 
 test("R15: pageShowsText is true, false, or null (undetermined) — never false for what it could not read", async () => {
-  /** @param {string} content @param {string} resources @param {Objects} [objs] @returns {Promise<boolean | null>} */
+  /** @param {string} content @param {string} resources @param {Objs} [objs] @returns {Promise<boolean | null>} */
   const ask = async (content, resources, objs = {}) => {
     const d = docOk(await openPdf(doc([{ content, resources }], { objs })));
     return pageShowsText(d, d.pageDict(0));

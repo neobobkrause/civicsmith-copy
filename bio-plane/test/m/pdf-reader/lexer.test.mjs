@@ -5,11 +5,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { extractPdfStructure, extractPdfRange } from "../../../src/pdfstructure.mjs";
 import { doc } from "./pdf.mjs";
+/** @import { PageSpec } from "./pdf.mjs" */
 
-/** @typedef {{ content: string | null, contents?: string }} TestPage a page of `doc`: its one content stream, or a /Contents value */
-/** @param {string | null} content @param {{ contents?: string }} [extra] @returns {TestPage} */
+/** A page of `doc`: its one content stream, or a /Contents value.
+ * @param {string | null} content @param {PageSpec} [extra] @returns {PageSpec} */
 const page = (content, extra = {}) => ({ content, ...extra });
-/** @param {TestPage[]} pages @returns {Promise<string[]>} */
+/** @param {PageSpec[]} pages @returns {Promise<string[]>} */
 const textOf = async (pages) => {
   const r = await extractPdfStructure(doc(pages));
   if (!r.ok) assert.fail(`the file was refused: ${r.reason}`);

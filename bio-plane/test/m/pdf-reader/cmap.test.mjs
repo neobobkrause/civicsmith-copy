@@ -11,12 +11,14 @@ const TYPE0 = "<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-H
 const CID = "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /X /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 1000 >>";
 
 /** @import { PdfStructureOk } from "../../../src/pdfstructure.mjs" */
+/** @import { Objs } from "./pdf.mjs" */
 
 /** A one-page file whose only font is a Type0 font with the given CMap body; the page shows `shown` (a hex string).
  * @param {string} cmap
  * @param {string} shown
  * @returns {Promise<{ text: string, marks: string[], r: PdfStructureOk }>} */
 async function read(cmap, shown) {
+  /** @type {Objs} */
   const o = {
     1: "<< /Type /Catalog /Pages 2 0 R >>", 2: "<< /Type /Pages /Kids [100 0 R] /Count 1 >>", 10: TYPE0, 13: CID,
     11: { data: `/CIDInit /ProcSet findresource begin ${cmap} end` },

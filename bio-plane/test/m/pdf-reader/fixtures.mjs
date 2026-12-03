@@ -1,7 +1,7 @@
 /* pdf-reader's published fixtures: the answers its users read, made by this module's real code when a test calls them,
  * never stored. Each export is named for the answer it gives, so a user's test says which answer it means. */
 import { extractPdfStructure, extractPdfRange, openPdfRange } from "../../../src/pdfstructure.mjs";
-import { FONT_OBJS, FONTS } from "./pdf.mjs";
+import { FONT_OBJS, FONTS, merged } from "./pdf.mjs";
 import { indexed } from "./indexed.mjs";
 
 /** @import { PdfStructure } from "../../../src/pdfstructure.mjs" */
@@ -16,8 +16,7 @@ export async function notAPdf() {
 const PAGES_OF_FILE = 30;
 /** @returns {Uint8Array} */
 function pagesOfFile() {
-  /** @type {Record<number, string | { data: string }>} */
-  const objs = { 1: "<< /Type /Catalog /Pages 2 0 R >>", ...FONT_OBJS };
+  const objs = merged({ 1: "<< /Type /Catalog /Pages 2 0 R >>" }, FONT_OBJS);
   /** @type {string[]} */
   const kids = [];
   for (let i = 0; i < PAGES_OF_FILE; i++) {

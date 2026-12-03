@@ -6,9 +6,10 @@ import assert from "node:assert/strict";
 import {
   PdfDoc, openPdf, extractPdfStructure, pdfPageImages, pageShowsText, PRODUCER_DETERMINATIONS,
 } from "../../../src/pdfstructure.mjs";
-import { build, doc, flate, flateRaw, bytesOf } from "./pdf.mjs";
+import { build, doc, merged, flate, flateRaw, bytesOf } from "./pdf.mjs";
 
 /** @import { PdfValue, PdfMap, PdfRef, PdfString, PdfRevisionObject } from "../../../src/pdfstructure.mjs" */
+/** @import { Objs, StreamBody } from "./pdf.mjs" */
 
 /** @param {number} n @returns {PdfRef} */
 const ref = (n) => ({ t: "ref", n, g: 0 });
@@ -39,6 +40,7 @@ const present = (u8) => {
   if (!u8) assert.fail("no bytes");
   return u8;
 };
+/** @type {StreamBody} */
 const IMG = { dict: "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", data: "\x80" };
 
 test("R18: new PdfDoc holds the bytes; scanTopLevel, loadObjectStreams and buildPageIndex are R8's three steps", async () => {
@@ -142,9 +144,9 @@ test("R23: isEncrypted is true exactly when a /Filter /Standard dict carries a n
   const enc = await opened(build({ 5: "<< /Filter /Standard /V 1 /R 3 /O (o) /U (u) /P -4 >>" }));
   assert.equal(enc.isEncrypted(), true);
   assert.equal(enc.isEncrypted(), true);
-  for (const objs of [{ 5: "<< /Filter /Standard /V 1 >>" }, { 5: "<< /Filter /Standard /R (3) >>" },
-                      { 5: "<< /Filter [/FlateDecode] /R 3 >>" }, { 5: "<< /Filter /FlateDecode /R 3 >>" }]) {
-    assert.equal((await opened(build(objs))).isEncrypted(), false, objs[5]);
+  for (const five of ["<< /Filter /Standard /V 1 >>", "<< /Filter /Standard /R (3) >>",
+                      "<< /Filter [/FlateDecode] /R 3 >>", "<< /Filter /FlateDecode /R 3 >>"]) {
+    assert.equal((await opened(build({ 5: five }))).isEncrypted(), false, five);
   }
 });
 
@@ -327,6 +329,7 @@ test("R37: an xref stream's own dict is the trailer when it is last; objects in 
   /** @type {[string, string]} */
   const inner = ["<< /Producer (packed) >>", "[62 0 R]"];
   const header = `60 0 61 ${inner[0].length + 1} `;
+  /** @type {Objs} */
   const objs = {
     1: "<< /Type /Catalog /Pages 2 0 R /Meta 61 0 R >>",
     2: "<< /Type /Pages /Kids [] >>",
@@ -356,6 +359,7 @@ test("R37: an xref stream's own dict is the trailer when it is last; objects in 
 });
 
 test("R37: every reference on those chains that cannot be resolved is listed once as {num, gen}", async () => {
+  /** @type {StreamBody} */
   const bad = { dict: "/Type /ObjStm /N 1 /First 5 /Filter /FlateDecode", data: "not deflate" };  // would hold 61
   const d = await opened(build({
     1: "<< /Type /Catalog /Pages 2 0 R /A [99 3 R 99 3 R 61 0 R 80 0 R 82 0 R] /B << /C 83 0 R >> >>",
@@ -377,7 +381,7 @@ test("R37: every reference on those chains that cannot be resolved is listed onc
 test("R37: null when no trailer can be read; a long chain is walked whole; never throws", async () => {
   assert.equal((await opened(build({ 1: "<< /Type /Catalog >>" }, { trailer: "" }))).objects(), null);
   assert.equal((await opened(build({ 1: "<< /Type /Catalog >>" }, { trailer: "trailer\n[1 0 R]\n" }))).objects(), null);
-  /** @type {Record<number, string>} */
+  /** @type {Objs} */
   const chain = {};
   for (let k = 1; k <= 5000; k++) chain[k] = k < 5000 ? `<< /Next ${k + 1} 0 R >>` : "<< /End true >>";
   const long = (await opened(build(chain, { trailer: "trailer\n<< /Root 1 0 R >>\n" }))).objects();
@@ -403,8 +407,8 @@ test("R37: null when no trailer can be read; a long chain is walked whole; never
 
 /* R38: a string value is {t:"str", v, raw}. `strOf` reads object 5's string; `again` writes `raw` back as a hex
    string into a fresh file and reads it, the trip a rewrite makes. */
-/** @param {string} body @param {Record<number, string>} [objs] @returns {Promise<PdfString>} */
-const strOf = async (body, objs = {}) => strValue((await opened(build({ 5: body, ...objs }))).resolve(ref(5)));
+/** @param {string} body @param {Objs} [objs] @returns {Promise<PdfString>} */
+const strOf = async (body, objs = {}) => strValue((await opened(build(merged({ 5: body }, objs)))).resolve(ref(5)));
 /** @param {Uint8Array} u8 */
 const hexOf = (u8) => "<" + Buffer.from(u8).toString("hex") + ">";
 /** @param {PdfString} s */

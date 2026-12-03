@@ -8,9 +8,9 @@ import { pdfTitle, extractPdfStructure } from "../../../src/pdfstructure.mjs";
 import { bytesOf, doc, hex } from "./pdf.mjs";
 import { indexed, utf16hex } from "./indexed.mjs";
 
-/** @typedef {{ xref?: string, packed?: number[], level?: number, predictor?: boolean }} Kind how a test file is indexed */
-/** @typedef {string | { dict?: string, data?: string | Uint8Array }} ObjBody an object's text, or a stream's dictionary and data */
-/** @typedef {{ [num: number]: ObjBody }} Objs a test file's objects by number */
+/** @import { Objs } from "./pdf.mjs" */
+/** @import { IndexedOptions } from "./indexed.mjs" */
+/** @typedef {IndexedOptions} Kind how a test file is indexed: `indexed`'s own options (the tests set xref, packed, level and predictor) */
 /**
  * @typedef {{ flush?: number, finishFlush?: number, chunkSize?: number, windowBits?: number, level?: number, memLevel?: number,
  *   strategy?: number, dictionary?: ArrayBuffer | ArrayBufferView, info?: boolean, maxOutputLength?: number }} ZlibOptions
@@ -45,9 +45,8 @@ function file(info, { xmp = null, catalog = null, kind = {}, flate = false, zopt
   if (info != null) objs[91] = info;
   if (xmp != null) {
     const raw = bytesOf(xmp);
-    objs[92] = flate
-      ? { dict: "/Type /Metadata /Subtype /XML /Filter /FlateDecode", data: new Uint8Array(deflateSync(raw, zopts)) }
-      : { dict: "/Type /Metadata /Subtype /XML", data: raw };
+    if (flate) objs[92] = { dict: "/Type /Metadata /Subtype /XML /Filter /FlateDecode", data: new Uint8Array(deflateSync(raw, zopts)) };
+    else objs[92] = { dict: "/Type /Metadata /Subtype /XML", data: raw };
   }
   const trailer = `/Root 1 0 R${info != null ? " /Info 91 0 R" : ""}`;
   return indexed(objs, { trailer, ...kind });
