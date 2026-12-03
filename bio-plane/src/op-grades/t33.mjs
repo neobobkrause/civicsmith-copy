@@ -16,6 +16,7 @@
 
 import { localize } from "../setup-words/index.mjs";
 
+/** @type {(s: string) => string} */
 const R = (s) => `read: ${s}; writes nothing`;
 
 /* ---- the rungs, each with the backing it names (`affordances` R19) ---- */
