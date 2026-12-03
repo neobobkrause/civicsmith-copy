@@ -12,11 +12,15 @@ import { rowKey } from "../../../src/file-safety/words.mjs";
 const CHILD = fileURLToPath(new URL("./r52-child.mjs", import.meta.url));
 
 test("R52 importing file-safety passes over WORD_ROWS at most once (counted in a child process that loads the module with the passes wrapped)", () => {
-  const { passes } = JSON.parse(execFileSync(process.execPath, [CHILD], { encoding: "utf8" }));
+  const out = JSON.parse(execFileSync(process.execPath, [CHILD], { encoding: "utf8" }));
+  // The child writes `{ passes: <number> }`; this narrows the parsed value to that shape before reading it.
+  assert.ok(typeof out === "object" && out !== null && "passes" in out && typeof out.passes === "number", "the child writes { passes: number }");
+  const passes = out.passes;
   assert.ok(passes <= 1, `${passes} passes over WORD_ROWS while file-safety loaded; at most one is allowed`);
 });
 
 test("R52 WORD_KEYS keeps the old computation's content and order over the real word table (the reference is the per-key recipe)", () => {
+  /** @param {string} key @returns {boolean} */
   const designRow = (key) => WORD_ROWS.some((r) => r[0] === key && r[5] === "design");
   const reference = [...Object.keys(FILE_SAFETY_CHECKS).map(rowKey).filter(designRow), ...SENTENCE_KEYS];
   assert.ok(reference.length > 0);
