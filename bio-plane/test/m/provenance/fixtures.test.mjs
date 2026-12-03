@@ -145,6 +145,7 @@ test("fixtures homeOfOver: the real homeOf over a caller's own storage and regis
   /* a store whose register already has the real schema (a fresh world) is left as it is */
   const w = world();
   const before2 = JSON.stringify([...w.st.sql.exec(`PRAGMA table_info(register)`)]);
-  assert.equal(homeOfOver({ host: { storage: w.st, other: true }, record: w.record }).homeOf(S), null);
+  const host = { storage: w.st, other: true };
+  assert.equal(homeOfOver({ host, record: w.record }).homeOf(S), null);
   assert.equal(JSON.stringify([...w.st.sql.exec(`PRAGMA table_info(register)`)]), before2);
 });

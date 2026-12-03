@@ -12,12 +12,13 @@ import { promotionOf } from "../../../src/promotion/index.mjs";
 import { provenanceOf } from "../../../src/provenance/index.mjs";
 
 /** A value node:sqlite binds or answers. @typedef {null | number | bigint | string | Uint8Array} SqlValue */
-/** A row node:sqlite answers, column to value. @typedef {{[column: string]: SqlValue}} Row */
+/** A value of the test's tables, none of which holds a blob. @typedef {null | number | bigint | string} ColumnValue */
+/** A row node:sqlite answers, column to value. @typedef {{readonly [column: string]: ColumnValue}} Row */
 /**
  * A cursor as workerd's `sql.exec` answers one.
  * @typedef {{columnNames: string[], rowsRead: number, rowsWritten: number, next: () => IteratorResult<Row, undefined>,
  *            [Symbol.iterator]: () => Cursor, toArray: () => Row[], one: () => Row | undefined,
- *            raw: () => IterableIterator<SqlValue[]>}} Cursor
+ *            raw: () => IterableIterator<ColumnValue[]>}} Cursor
  */
 /**
  * The storage stand-in: the database, its SQL and its transactions.
@@ -63,7 +64,7 @@ export function storage() {
     /** @param {string} q @param {...unknown} args @returns {Cursor} */
     exec(q, ...args) {
       const st = db.prepare(q);
-      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
+      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => /** @type {Row} */ ({ ...r })) : (st.run(...args.map(bind)), []));
     },
   };
   return {

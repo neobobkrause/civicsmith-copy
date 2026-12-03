@@ -31,16 +31,13 @@ import { localize } from "../setup-words/index.mjs";
  * @typedef {{head: (key: string) => Promise<unknown>, get: (key: string) => Promise<EvidenceObject | null>}} CapturesBucket
  */
 /**
- * R8, R9: what the store's answer to `op=registeraudit` is, read through the control plane's envelope.
- * @typedef {{refused?: unknown, answered?: unknown, result?: unknown, correlation?: unknown}} StoreAnswer
- */
-/**
- * R8, R9: the control plane's envelope helpers and stamps, handed to the arm.
+ * R8, R9: the control plane's envelope helpers and stamps, handed to the arm; the arm answers what they answer.
+ * @template J, S, F
  * @typedef {Object} AuditOpHelpers
- * @property {(body: object, status: number) => Response} json
- * @property {(answer: Promise<unknown>) => Promise<StoreAnswer>} doAnswer
- * @property {(op: string, correlation?: unknown) => Response} storeSilent
- * @property {(answer: StoreAnswer) => Response} storeRefusal
+ * @property {(body: object, status: number) => J} json
+ * @property {(answer: Promise<unknown>) => Promise<unknown>} doAnswer the store's answer read through the envelope: `refused`, `answered`, `result`, `correlation`
+ * @property {(op: string, correlation?: unknown) => S} storeSilent
+ * @property {(answer: object) => F} storeRefusal
  * @property {(store: string, sha: string) => string} captureKey
  * @property {string} storeName
  * @property {unknown} cls
@@ -120,10 +117,11 @@ export function provenanceOps(provenance, url, body, { observer = null } = {}) {
 /** op=registeraudit (R8, R9): the store's classification of every register row, finished here by probing each
  *  unresolved row in the working bucket (D-533's parts included). */
 /**
+ * @template J, S, F
  * @param {{CAPTURES?: CapturesBucket | null}} env the Worker's environment
  * @param {{fetch: (url: string) => Promise<unknown>}} store the store's stub
- * @param {AuditOpHelpers} helpers
- * @returns {Promise<Response>}
+ * @param {AuditOpHelpers<J, S, F>} helpers
+ * @returns {Promise<J | S | F>}
  */
 export async function registerAuditOp(env, store, { json, doAnswer, storeSilent, storeRefusal, captureKey, storeName, cls }) {
   /* REC-52: this one CRASHED rather than lied — `r.unresolved` on an absent
@@ -132,7 +130,8 @@ export async function registerAuditOp(env, store, { json, doAnswer, storeSilent,
      the answer below is a SOUNDNESS VERDICT about the register ("sound:
      true") and an audit that reports on a register it could not read is the
      worst possible place to be one line away from a false clean bill. */
-  const aOut = await doAnswer(store.fetch("http://do/registeraudit"));
+  const answer = await doAnswer(store.fetch("http://do/registeraudit"));
+  const aOut = isObj(answer) ? answer : {};
   if (aOut.refused) return storeRefusal(aOut);
   if (!aOut.answered) return storeSilent("registeraudit", aOut.correlation);
   if (!aOut.result) return storeSilent("registeraudit");

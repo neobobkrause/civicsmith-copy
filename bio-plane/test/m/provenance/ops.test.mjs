@@ -44,6 +44,7 @@ test("R8, R9: op=registeraudit probes each unresolved row in the working bucket 
   const seen = [];
   const out = await registerAuditOp({ CAPTURES: bucket }, storeAnswering(() => ({ answered: true, result: rows }), seen), helpers());
   assert.deepEqual(seen, ["http://do/registeraudit"]);
+  assert.ok("status" in out, "the arm answers the envelope's json");
   assert.equal(out.status, 200);
   assert.deepEqual([out.body.ok, out.body.store, out.body.tokenClass], [true, "bio", "admin"]);
   assert.deepEqual([out.body.result.captured, out.body.result.unbacked, out.body.result.sound, out.body.result.probed],
@@ -52,6 +53,7 @@ test("R8, R9: op=registeraudit probes each unresolved row in the working bucket 
                    [`bio/captures/${held}`, `bio/captures/${sha("absent")}`], "the bucket is asked under the store's key");
   /* No bucket bound: every unresolved row unbacked, and the report says it could not probe (R9). */
   const bare = await registerAuditOp({}, storeAnswering(() => ({ answered: true, result: rows })), helpers());
+  assert.ok("body" in bare, "the arm answers the envelope's json");
   assert.deepEqual([bare.body.result.probed, bare.body.result.sound, bare.body.result.unbacked], [false, false, 2]);
   /* The store refused, was silent, or answered nothing: relayed, never a verdict. */
   /** @type {unknown[][]} */
