@@ -6,18 +6,51 @@ import { createHash } from "node:crypto";
 import { extractPdfStructure, PDF_LINK_TYPES } from "../../../src/pdfstructure.mjs";
 import { linkWrapper, LINK_TYPES } from "../../../src/subresources.mjs";
 import { build, doc, bytesOf, flate } from "./pdf.mjs";
+/** @import { Objs, PageSpec, StreamBody } from "./pdf.mjs" */
+/** @import { PdfLink } from "../../../src/pdfstructure.mjs" */
 
+/**
+ * @param {Uint8Array} u8
+ * @returns {string} its SHA-256, hex
+ */
 const sha = (u8) => createHash("sha256").update(u8).digest("hex");
+/** @type {Array<"anchor" | "intra" | "deferred" | "refused" | "undetermined">} */
 const PARTITIONS = ["anchor", "intra", "deferred", "refused", "undetermined"];
 
-/** A one-page document whose page carries the given annotation dicts (objects 30+). */
+/**
+ * A one-page document whose page carries the given annotation dicts (objects 30+).
+ * @param {string[]} annots
+ * @param {{ objs?: Objs, catalog?: string, pages?: number }} [options]
+ * @returns {Uint8Array}
+ */
 function annotated(annots, { objs = {}, catalog = "", pages = 1 } = {}) {
   const refs = annots.map((_, i) => `${30 + i} 0 R`).join(" ");
+  /** @type {Objs} */
   const all = { ...objs };
   annots.forEach((a, i) => { all[30 + i] = a; });
-  const ps = Array.from({ length: pages }, (_, i) => (i === 0 ? { content: "", extra: `/Annots [${refs}]` } : { content: "" }));
+  /** @type {PageSpec[]} */
+  const ps = [];
+  for (let i = 0; i < pages; i++) {
+    if (i === 0) ps.push({ content: "", extra: `/Annots [${refs}]` });
+    else ps.push({ content: "" });
+  }
   return doc(ps, { objs: all, catalog });
 }
+/**
+ * @param {PdfLink | undefined} l
+ * @returns {string | undefined} the target's `why`, where it has one
+ */
+const targetWhy = (l) => (l && "why" in l.target ? l.target.why : undefined);
+/**
+ * @param {PdfLink | undefined} l
+ * @returns {string | null | undefined} the target's `name`, where it has one
+ */
+const targetName = (l) => (l && "name" in l.target ? l.target.name : undefined);
+/**
+ * @param {string} inner
+ * @param {string} [rect]
+ * @returns {string}
+ */
 const link = (inner, rect = "/Rect [10 20 110 40]") => `<< /Type /Annot /Subtype /Link ${rect} ${inner} >>`;
 
 test("R1: not bytes -> NOT_BYTES; no %PDF- signature in the first 1024 bytes -> NOT_A_PDF", async () => {
@@ -47,6 +80,7 @@ test("R2: the ok shape — version, pages, links, counts, text, images at the to
   assert.ok(Array.isArray(r.notes));
   // imagesWhy appears exactly when images is null
   const bad = await extractPdfStructure(doc([{ content: "/Missing Do" }]));
+  if (!bad.ok) assert.fail(bad.reason);
   assert.equal(bad.images, null);
   assert.equal(typeof bad.imagesWhy, "string");
 });
@@ -73,13 +107,14 @@ test("R3: a URI link is deferred (http, https, bare relative) or refused (any ot
   const uris = ["http://example.org/a", "https://example.org/b?x=1", "docs/page.html",
                 "mailto:clerk@example.org", "javascript:alert(1)", "tel:+15550100", "file:///etc/passwd", "ftp://example.org/f"];
   const r = await extractPdfStructure(annotated(uris.map((u) => link(`/A << /S /URI /URI (${u}) >>`))));
+  if (!r.ok) assert.fail(r.reason);
   assert.equal(r.links.length, uris.length);
   uris.forEach((u, i) => {
     const l = r.links[i];
     const deferred = i < 3;
     assert.deepEqual(l, {
       partition: deferred ? "deferred" : "refused",
-      wrapper: deferred ? linkWrapper.deferred(u) : linkWrapper.refused(u),
+      wrapper: deferred ? linkWrapper.deferred(u) : linkWrapper.refused(),
       target: { url: u },
       source: { page: 0, rect: [10, 20, 110, 40] },
       anchor: { text: null, why: "no_text_in_rect", tier: 1 },
@@ -93,9 +128,10 @@ test("R3: a URI action with no /URI string is undetermined uri_action_without_ur
     link("/A << /S /URI /URI 5 >>", "/Rect [1 2 3]"),
     link("/A << /S /URI /URI (https://example.org/) >>", ""),
   ]));
+  if (!r.ok) assert.fail(r.reason);
   assert.deepEqual(r.links[0], { partition: "undetermined", wrapper: null, target: { why: "uri_action_without_uri" }, source: { page: 0, rect: [10, 20, 110, 40] }, anchor: { text: null, why: "no_text_in_rect", tier: 1 } });
   assert.deepEqual(r.links[1], { partition: "undetermined", wrapper: null, target: { why: "uri_action_without_uri" }, source: { page: 0, rect: null }, anchor: { text: null, why: "no_rect", tier: 1 } });
-  assert.equal(r.links[2].source.rect, null);
+  assert.equal(r.links[2]?.source?.rect, null);
 });
 
 test("R4: GoTo and /Dest resolve through an explicit array, /Root /Dests, and the /Names /Dests tree to an anchor", async () => {
@@ -113,9 +149,13 @@ test("R4: GoTo and /Dest resolve through an explicit array, /Root /Dests, and th
     link("/Dest (other)"),
     link("/A << /S /GoTo /D [1 /Fit] >>"),
   ], { objs, catalog: "/Dests 43 0 R /Names << /Dests 40 0 R >>", pages: 2 }));
+  if (!r.ok) assert.fail(r.reason);
+  /** @type {Array<[number, string | null]>} */
   const want = [[1, null], [0, null], [0, "intro"], [1, "chapter"], [1, "other"], [1, null]];
   r.links.forEach((l, i) => {
-    const [page, dest] = want[i];
+    const w = want[i];
+    if (!w) assert.fail(`link ${i}: no expected target`);
+    const [page, dest] = w;
     const fragment = `#page=${page + 1}`;
     assert.deepEqual(l, { partition: "anchor", wrapper: linkWrapper.anchor(fragment),
       target: { page, fragment, dest }, source: { page: 0, rect: [10, 20, 110, 40] }, anchor: { text: null, why: "no_text_in_rect", tier: 1 } }, `link ${i}`);
@@ -131,10 +171,12 @@ test("R4: an unresolved destination is undetermined, naming which step failed", 
     link("/Dest [/Fit 0]"),
     link("/Dest 12.5"),
   ], { catalog: "" }));
-  const whys = r.links.map((l) => l.target.why);
+  if (!r.ok) assert.fail(r.reason);
+  const whys = r.links.map(targetWhy);
   assert.deepEqual(whys, ["dest_absent", "named_dest_unresolved", "dest_page_not_in_tree",
     "dest_page_out_of_range", "dest_first_not_page", "dest_shape_unknown"]);
-  assert.equal(r.links[1].target.dest, "nowhere");
+  const l1 = r.links[1];
+  assert.equal(l1 && "dest" in l1.target ? l1.target.dest : undefined, "nowhere");
   for (const l of r.links) { assert.equal(l.partition, "undetermined"); assert.equal(l.wrapper, null); }
 });
 
@@ -151,10 +193,11 @@ test("R5: an attached or embedded file with decodable bytes is intra, content-ad
     [`<< /Type /Annot /Subtype /FileAttachment /Rect [0 0 10 10] /Contents (the data) /FS 50 0 R >>`,
      `<< /Type /Annot /Subtype /FileAttachment /Rect [0 0 10 10] /FS 50 0 R >>`],
     { objs, catalog: "/Names << /EmbeddedFiles 54 0 R >>" }));
+  if (!r.ok) assert.fail(r.reason);
   const s1 = sha(bytesOf(body)), s2 = sha(bytesOf("plain"));
   assert.deepEqual(r.links[0], { partition: "intra", wrapper: linkWrapper.intra(s1),
     target: { sha256: s1, name: "the data", bytes: body.length }, source: { page: 0, rect: [0, 0, 10, 10] }, anchor: { text: null, why: "no_text_in_rect", tier: 1 } });
-  assert.equal(r.links[1].target.name, "data.csv");
+  assert.equal(targetName(r.links[1]), "data.csv");
   assert.deepEqual(r.links[2], { partition: "intra", wrapper: linkWrapper.intra(s2),
     target: { sha256: s2, name: "key-name", bytes: 5 }, source: null, anchor: { text: null, why: "no_rect", tier: 1 } });
 });
@@ -170,7 +213,8 @@ test("R5: an embedded file that cannot be resolved is undetermined, naming the s
     `<< /Subtype /FileAttachment /Rect [0 0 1 1] /FS 50 0 R >>`,
     `<< /Subtype /FileAttachment /Rect [0 0 1 1] /FS 51 0 R >>`,
   ], { objs }));
-  assert.deepEqual(r.links.map((l) => [l.partition, l.target.why, l.target.name]), [
+  if (!r.ok) assert.fail(r.reason);
+  assert.deepEqual(r.links.map((l) => [l.partition, targetWhy(l), targetName(l)]), [
     ["undetermined", "embedded_filespec_unresolved", null],
     ["undetermined", "embedded_stream_absent", "nobytes.pdf"],
     ["undetermined", "embedded_stream_undecodable", "opaque.jpg"],
@@ -185,18 +229,21 @@ test("R6: GoToR, Launch and other actions, or a Link with neither action nor /De
     link(""),
     link("/A << /Type /Action >>"),
   ]));
-  assert.deepEqual(r.links.map((l) => l.target.why), ["unsupported_action_GoToR", "unsupported_action_Launch",
+  if (!r.ok) assert.fail(r.reason);
+  assert.deepEqual(r.links.map(targetWhy), ["unsupported_action_GoToR", "unsupported_action_Launch",
     "unsupported_action_JavaScript", "link_without_action_or_dest", "link_without_action_or_dest"]);
   for (const l of r.links) assert.equal(l.partition, "undetermined");
 });
 
 test("R7: counts carries all five partitions, each the number of links of that partition", async () => {
   const empty = await extractPdfStructure(doc([{ content: "" }]));
+  if (!empty.ok) assert.fail(empty.reason);
   assert.deepEqual(empty.counts, { anchor: 0, intra: 0, deferred: 0, refused: 0, undetermined: 0 });
   const r = await extractPdfStructure(annotated([
     link("/A << /S /URI /URI (https://a.example/) >>"), link("/A << /S /URI /URI (https://b.example/) >>"),
     link("/A << /S /URI /URI (mailto:x@example.org) >>"), link("/Dest [100 0 R /Fit]"), link(""),
   ]));
+  if (!r.ok) assert.fail(r.reason);
   assert.deepEqual(r.counts, { anchor: 1, intra: 0, deferred: 2, refused: 1, undetermined: 1 });
   assert.deepEqual(PDF_LINK_TYPES, [...LINK_TYPES, "undetermined"]);
   for (const k of PARTITIONS) assert.equal(r.counts[k], r.links.filter((l) => l.partition === k).length);
@@ -209,6 +256,7 @@ test("R8: a later definition of an object wins; object streams fold in without o
   const inner1 = "<< /Type /Font /Subtype /TrueType /BaseFont /FromObjStm >>";
   const inner2 = "<< /Type /Font /Subtype /TrueType /BaseFont /Compressed /ToUnicode 11 0 R >>";
   const header = `60 0 61 ${inner1.length + 1} `;
+  /** @type {StreamBody} */
   const objstm = { dict: `/Type /ObjStm /N 2 /First ${header.length} /Filter /FlateDecode`, data: flate(header + inner1 + " " + inner2) };
   const bytes = build({
     1: "<< /Type /Catalog /Pages 2 0 R >>",
@@ -222,10 +270,12 @@ test("R8: a later definition of an object wins; object streams fold in without o
     102: { data: "BT /F1 10 Tf (late) Tj /F9 10 Tf (x) Tj ET" },
   }, { tail: `100 0 obj\n${late}\nendobj\n` });
   const r = await extractPdfStructure(bytes);
+  if (!r.ok) assert.fail(r.reason);
   assert.equal(r.text.document, "late");
   // object 61 exists only in the object stream and resolves; 60 keeps its top-level definition
   const r2 = await extractPdfStructure(doc([{ content: "BT /A 10 Tf (ok) Tj /B 10 Tf (no) Tj ET", resources: "/Font << /A 61 0 R /B 60 0 R >>" }],
     { objs: { 60: "<< /Type /Font /Subtype /TrueType /BaseFont /TopLevel60 >>", 70: objstm } }));
+  if (!r2.ok) assert.fail(r2.reason);
   assert.equal(r2.text.document, "ok");
   assert.deepEqual(r2.text.undetermined.map((m) => [m.reason, m.font]), [["no_tounicode", "TopLevel60"]]);
 });
@@ -243,6 +293,7 @@ test("R8: pages follow /Root /Pages /Kids; with no walkable tree, every /Type /P
     18: { data: "BT /F1 1 Tf (B) Tj ET" }, 19: { data: "BT /F1 1 Tf (C) Tj ET" }, 30: { data: "BT /F1 1 Tf (A) Tj ET" },
   });
   const r = await extractPdfStructure(kidsOrder);
+  if (!r.ok) assert.fail(r.reason);
   assert.deepEqual(r.text.pages.map((p) => p.text), ["A", "B", "C"]);
   assert.ok(!r.notes.includes("page_order_by_object_number_fallback"));
   const noRoot = build({
@@ -253,6 +304,7 @@ test("R8: pages follow /Root /Pages /Kids; with no walkable tree, every /Type /P
     18: { data: "BT /F1 1 Tf (eight) Tj ET" }, 19: { data: "BT /F1 1 Tf (five) Tj ET" },
   }, { order: [8, 5, 10, 11, 18, 19], trailer: "" });
   const f = await extractPdfStructure(noRoot);
+  if (!f.ok) assert.fail(f.reason);
   assert.equal(f.pages, 2);
   assert.deepEqual(f.text.pages.map((p) => p.text), ["five", "eight"]);
   assert.ok(f.notes.includes("page_order_by_object_number_fallback"));
