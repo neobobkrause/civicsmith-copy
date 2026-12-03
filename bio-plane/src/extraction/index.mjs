@@ -606,7 +606,8 @@ const MIGRATIONS = Object.freeze({ [N26_MIGRATION]: N26_MIGRATING, [N439_MIGRATI
 
 /** @import { RecordCore } from "../record-core/index.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
-/** @import { SqlHandle, ListenerRefused } from "../membership/index.mjs" */
+/** @import { SqlHandle } from "../membership/index.mjs" */
+/** @import { ListenerRefused } from "../member-roster/index.mjs" */
 /** A registration taken (R24, R62, R72). @typedef {{ok: true, module: string}} Registered */
 /** The storage's SQL, as this module runs it: `exec` runs one statement with its bindings and answers the rows it read. @typedef {SqlHandle} ExtractionSql */
 /** The object's storage (or a test's stand-in), whose SQL holds this module's tables. @typedef {{sql: ExtractionSql}} ExtractionStorage */
@@ -653,7 +654,7 @@ const MIGRATIONS = Object.freeze({ [N26_MIGRATION]: N26_MIGRATING, [N439_MIGRATI
  */
 /** @import { Hid } from "../record-core/index.mjs" */
 /** @import { NoShaRefusal } from "./checks.mjs" */
-/** @import { EvidenceStore } from "../record-core/index.mjs" */
+/** @import { EvidenceStore, EvidenceObject } from "../record-core/index.mjs" */
 /** What a held read answers when it reads nothing (R80): `{ok, read: false, why, ...}`. @typedef {(why: string, more?: Fields) => Fields} Left */
 /**
  * What the index is told beside the units (R22, R90, R111).
@@ -711,6 +712,12 @@ const MIGRATIONS = Object.freeze({ [N26_MIGRATION]: N26_MIGRATING, [N439_MIGRATI
 /**
  * What tier 3 answered of a pass (reading-pipeline's `tier3Extend`), as the composed re-read reads it: the pages it filled, those refused and those left.
  * @typedef {{filled: unknown[], refused?: unknown, left?: {cursor?: number | null, pages: unknown[]} | null}} Tier3Pass
+ */
+/**
+ * What tier 4 answered (reading-pipeline's `tier4Extend`, its R29), as the transcription reads it: the text, chain and tier, its note, the pages the AI
+ * filled and its engine (named whenever a page was filled), and an account or limit refusal relayed as given.
+ * @typedef {{i2text: unknown, chain: unknown, wiredTier: unknown, aiNote: string | null, filled: unknown[], engine: {engine: string, version: string | null} | null,
+ *            aiRefusal?: TranscriberAnswer}} Tier4Outcome
  */
 /**
  * A re-read's write (R82, R71).
@@ -943,7 +950,7 @@ const instances = new WeakMap();
  * @typedef {Object} ReadingFields
  * @property {unknown} [found]
  * @property {unknown} [failure]
- * @property {(ReadingEntity | null | undefined)[]} [entities]
+ * @property {(ReadingEntity | null | undefined)[] | undefined} [entities]
  * @property {unknown} [basis]
  * @property {{pages?: number, cursor?: number | null | undefined} | null} [ocr_left]
  * @property {unknown} [tier3_candidate]
@@ -1001,7 +1008,7 @@ const instances = new WeakMap();
 /** The history's answer of a write (R23). @typedef {{seq: number, added: boolean, compared: unknown}} KeptReading */
 /** The after-read hooks' outcome (R69). @typedef {{ran: unknown[], failed: unknown[]}} AfterReadOutcome */
 /** A text unit (reading-pipeline R15, or a `capture_text` row decoded), as this module reads it.
- *  @typedef {{extent?: UnitExtent | null, text?: string | null, ref?: unknown, truncated?: unknown, seq?: unknown, kind?: unknown, [member: string]: unknown}} TextUnit */
+ *  @typedef {{extent?: UnitExtent | null, text?: unknown, ref?: unknown, truncated?: unknown, seq?: unknown, kind?: unknown, [member: string]: unknown}} TextUnit */
 /** A unit's extent (`textchain`'s), as this module reads it. @typedef {{kind?: unknown, page?: number, [member: string]: unknown}} UnitExtent */
 /** reading-pipeline's R40 answer of a piece, as `pieceOf` reads it.
  *  @typedef {{more?: unknown, cursor?: unknown, next?: unknown, read_through?: unknown, total?: unknown, piece?: {words?: unknown} | null}} PieceAnswer */
@@ -1101,6 +1108,11 @@ export class Extraction {
   #rows(q, ...a) { return /** @type {StoredRow[]} */ ([...this.#sql.exec(q, ...a)]); }
   /** @param {string} q @param {...unknown} a @returns {StoredRow | null} */
   #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] ?? null : null; }
+  /** The row a statement is known to answer: an aggregate with no GROUP BY (SQL answers it one row, always), or the row of a capture the caller
+   *  has just read in the same synchronous step. So the throw is never reached; a missing row threw a TypeError reading a member of null before,
+   *  and throws one here.
+   *  @param {string} q @param {...unknown} a @returns {StoredRow} */
+  #rowOf(q, ...a) { const r = this.#one(q, ...a); if (!r) throw new TypeError("the statement answered no row"); return r; }
   /** @param {string} t @returns {string[]} */
   #cols(t) { return this.#rows(`PRAGMA table_info(${t})`).map((r) => r.name); }
 
@@ -1908,28 +1920,38 @@ export class Extraction {
     const store = this.#rangeStore();
     /** @param {Uint8Array} bytes @param {number} size */
     const object = (bytes, size) => ({ size, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) });
+    /* the store as the wrapper calls it: each call passes on whatever further arguments it was given, which a store taking fewer ignores */
+    /** @type {{head: (key: unknown, ...a: unknown[]) => Promise<unknown>, get: (key: unknown, opts?: {range?: unknown} | null, ...a: unknown[]) => Promise<EvidenceObject | null>}} */
+    const evCalled = ev;
     const own = {
       /** @param {unknown} key @param {...unknown} a */
       head: async (key, ...a) => {
-        const h = await ev.head(key, ...a);
+        const h = await evCalled.head(key, ...a);
         if (h || key !== digest) return h;
         const size = total(parts());
         return size === null ? h : { key, size };
       },
       /** @param {unknown} key @param {{range?: unknown} | null} [opts] @param {...unknown} a */
       get: async (key, opts, ...a) => {
-        const o = await ev.get(key, opts, ...a);
+        const o = await evCalled.get(key, opts, ...a);
         if (o || key !== digest) return o;
         const size = total(parts());
         if (size === null) return o;
         const r = opts && opts.range && typeof opts.range === "object" ? opts.range : null;
-        const offset = r && Number.isSafeInteger(r.offset) ? r.offset : 0;
-        const length = r && Number.isSafeInteger(r.length) ? r.length : size - offset;
+        const offset = r && "offset" in r && typeof r.offset === "number" && Number.isSafeInteger(r.offset) ? r.offset : 0;
+        const length = r && "length" in r && typeof r.length === "number" && Number.isSafeInteger(r.length) ? r.length : size - offset;
         const b = await readRange(store, digest, offset, Math.max(0, length));
         return b instanceof Uint8Array ? object(b, size) : null;
       },
     };
-    return new Proxy(ev, { get: (t, k) => (Object.hasOwn(own, k) ? own[k] : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
+    /* `own`'s keys are `head` and `get`, so `Object.hasOwn(own, k)` is `k === "head" || k === "get"`; every other key is the store's own, read once */
+    return new Proxy(ev, { get: (t, k) => {
+      if (k === "head" || k === "get") return own[k];
+      /** @type {{[k: PropertyKey]: unknown}} */
+      const byKey = t;
+      const v = byKey[k];
+      return typeof v === "function" ? v.bind(t) : v;
+    } });
   }
 
   /** (fix round 6, G41 follow-up; R98; K4664, K4669) The format key `cellsOf` hands `reading-pipeline.cellsInRange` for a held sheet. A named
@@ -1966,7 +1988,8 @@ export class Extraction {
     if (f && f.format && f.format !== "undetermined") return f;
     const declared = document && document.profile && typeof document.profile.source_content_type === "string"
       ? document.profile.source_content_type.toLowerCase() : "";
-    if (!declared.startsWith("text/") || head.includes(0)) return null;
+    /* a declared type was read from `document.profile`, so `!document || !document.profile` adds no case */
+    if (!declared.startsWith("text/") || head.includes(0) || !document || !document.profile) return null;
     try { new TextDecoder("utf-8", { fatal: true }).decode(head, { stream: true }); } catch { return null; }
     return document.profile.format ?? { format: "undetermined", confidence: "none", signals: [] };
   }
@@ -1974,17 +1997,19 @@ export class Extraction {
   /** R92 (fix round 6, G33; R-OLD, a repair only): the whole a reading the old press stored against a part's digest stands for, in the bundle
    *  `bundleId`: the digest of the document in that bundle's own provenance document whose `parts` name `part`; null when none does. Read by the R92
    *  repair alone, over readings stored before the whole digest was the only key (R104): no read or lookup of a capture resolves a part. */
-  /** @param {string} bundleId @param {string} part */
+  /** @param {string} bundleId @param {string} part @returns {string | null} */
   #oldPartOwner(bundleId, part) {
     let docText = null;
     try {
       const f = this.core && typeof this.core.readFile === "function" ? this.core.readFile(bundleId, "data/provenance.json") : null;
-      docText = f && typeof f === "object" ? (f.text ?? f.content ?? null) : (typeof f === "string" ? f : null);
+      docText = f && typeof f === "object" ? (("text" in f ? f.text : undefined) ?? ("content" in f ? f.content : undefined) ?? null) : (typeof f === "string" ? f : null);
     } catch { docText = null; }
-    const docs = (safeJson(docText) || {}).documents;
-    const hit = Array.isArray(docs) ? docs.find((d) => d && d.capture && typeof d.capture.sha256 === "string" && d.capture.sha256 !== part
+    const parsed = safeJson(docText);
+    const docs = parsed && typeof parsed === "object" && "documents" in parsed ? parsed.documents : undefined;
+    const hit = isDocumentList(docs) ? docs.find((d) => d && d.capture && typeof d.capture.sha256 === "string" && d.capture.sha256 !== part
       && Array.isArray(d.parts) && d.parts.some((p) => p && p.sha256 === part)) : null;
-    return hit ? hit.capture.sha256 : null;
+    /* the document found names its capture by a string digest (the `find` above asks it), so `hit.capture` and `typeof` add no case */
+    return hit && hit.capture && typeof hit.capture.sha256 === "string" ? hit.capture.sha256 : null;
   }
 
   /** (fix round 6, G40; R95) The facts of a stored reading that `readHeld` asks (`found`, `failure`, `basis`, `tier3_candidate`, and `entities` as a
@@ -2002,7 +2027,8 @@ export class Extraction {
     if (!r) return null;
     return { found: r.ft === "true" ? true : r.ft === "false" ? false : undefined,
              failure: r.ut === "text" ? r.failure : undefined, basis: r.bt === "text" ? r.basis : undefined,
-             entities: r.et === "array" ? new Array(r.en) : undefined,
+             /* `json_array_length` of an array is a whole number, so `typeof r.en === "number"` adds no case */
+             entities: r.et === "array" && typeof r.en === "number" ? new Array(r.en) : undefined,
              tier3_candidate: r.tt === "true" ? true : r.tt === "false" ? false : undefined,
              /* (fix round 9, R105 (c)) an ODS reading stated too large for its cells, which odf-reader R49 now holds: read again once */
              ...(r.tlk === "cells" && (r.cf === "ods" || r.tc === "ods") ? { odsTooLarge: true } : {}) };
@@ -2128,7 +2154,10 @@ export class Extraction {
             .map((u) => ({ extent: /** @type {UnitExtent | null} */ (safeJson(u.extent)), ref: u.ref, text: u.text, truncated: !!u.truncated, seq: u.seq }));
           if (page.length) pages.push(page);
           if (page.length < CAPTURE_TEXT_CAPTURE_UNIT_BOUND) break;
-          at = page[page.length - 1].seq;
+          /* a full page holds its last unit, so `!last` adds no case */
+          const last = page[page.length - 1];
+          if (!last) break;
+          at = last.seq;
         }
         unitsBefore = pages.flat();
         Object.defineProperties(unitsBefore, { pages: { value: pages }, units: { value: unitsBefore }, state: { value: stBefore.state } });
@@ -2234,7 +2263,7 @@ export class Extraction {
     const ce = out.container_extent;
     if (ce && typeof ce === "object" && "images" in ce && Array.isArray(ce.images)) {
       note("container_extent.images", sizeOf(ce.images));
-      out.container_extent = { ...ce, images: null, images_why: omitted[omitted.length - 1].why };
+      out.container_extent = { ...ce, images: null, images_why: omitted[omitted.length - 1]?.why };
     }
     return omitted.length ? { reading: out, omitted } : null;
   }
@@ -2339,7 +2368,7 @@ export class Extraction {
       `INSERT INTO reading_history (capture_sha,seq,bundle_id,reading_sha256,reading,provenance,text_sha256,compared,kept_at)
        VALUES (?,?,?,?,?,?,?,?,?)`,
       sha, seq, bundleId, digest, json, np ? JSON.stringify(np) : null, textShaOf(np),
-      overBytes(comparedJson, READING_ROW_MAX_BYTES) ? JSON.stringify({ omitted: "too large", bytes: utf8Bytes(comparedJson) }) : comparedJson, now);
+      overBytes(comparedJson, READING_ROW_MAX_BYTES) ? JSON.stringify({ omitted: "too large", bytes: utf8Bytes(String(comparedJson)) }) : comparedJson, now);
     return { seq, added: true, compared };
   }
 
@@ -2348,7 +2377,7 @@ export class Extraction {
     const page = this.#rows(
       `SELECT seq, reading_sha256, provenance, text_sha256, compared, kept_at FROM reading_history
         WHERE capture_sha=? ORDER BY seq DESC LIMIT ?`, captureSha, cap + 1);
-    const n = this.#one(`SELECT count(*) c FROM reading_history WHERE capture_sha=?`, captureSha).c;
+    const n = this.#rowOf(`SELECT count(*) c FROM reading_history WHERE capture_sha=?`, captureSha).c;
     return { kept: n, limit: cap, truncated: page.length > cap,
              readings: page.slice(0, cap).map((r) => ({
                seq: r.seq, kept_at: r.kept_at, reading_sha256: r.reading_sha256, text_sha256: r.text_sha256,
@@ -2459,6 +2488,8 @@ export class Extraction {
     const held = new Set();
     for (let k = 0; k < batches.length && !stopped; k++) {
       const b = batches[k], id = `${batchKey}:${k}`;
+      /* a batch below the length is there, so `!b` adds no case */
+      if (!b) break;
       this.core.transact(() => {
         /* a piece read while the state moved lands nothing more (the caller's guard, asked in each batch) */
         if (typeof guard === "function" && guard() === false) { stopped = true; return; }
@@ -2595,7 +2626,7 @@ export class Extraction {
     /* (G14; K4579) what the capture's text index holds of it, stated: never "full" for a text the bounds cut, never "none" for one
        refused whole. `units_total` is the units indexed so far. */
     const completeness = withheld ? undefined : this.#completenessOf(row.capture_sha);
-    const unitsTotal = withheld ? undefined : this.#one(`SELECT count(*) c FROM capture_text WHERE capture_sha=?`, row.capture_sha).c;
+    const unitsTotal = withheld ? undefined : this.#rowOf(`SELECT count(*) c FROM capture_text WHERE capture_sha=?`, row.capture_sha).c;
     /* R77 (T51; K4103; amends R27): `bytes` is the stored size of the capture's original as the register holds it, absent
        when the register holds no row for it, and withheld with the bundle as `text_units` is (a bundle a viewer may not
        see names no size of its own). */
@@ -2647,7 +2678,7 @@ export class Extraction {
    *  `stated` (the document was not read whole and the reading says why: `failure`, `why`) or `none`; `counters` `{written, skipped, owed, failed}`;
    *  `owed` names what is owed (`pages`: the OCR pages left, `cursor` the first; `pictures`: unread pictures inside text pages); the runs skipped named.
    *  `unitsOf` answers the same `state` (R36 as R100 amends it). Null for a capture never indexed and not stated. */
-  /** @param {string} sha @returns {Completeness} */
+  /** @param {unknown} sha @returns {Completeness} */
   #completenessOf(sha) {
     const st = this.#one(`SELECT * FROM capture_text_state WHERE capture_sha=?`, sha);
     const f = this.#completenessFacts(sha);
@@ -2679,7 +2710,7 @@ export class Extraction {
   /** (R100) The stored reading's facts completeness reads, by SQL (a large reading is never parsed for them): `found`, `failure`, `basis`, whether it
    *  holds entities, `tooLarge` (R97's statement), `ocr_left`, `tier3_candidate`, `pictures_unread`, the OCR pages refused or killed (`refusedPages`) and the
    *  page count. Null for a capture with no reading. */
-  /** @param {string} sha @returns {CompletenessFacts | null} */
+  /** @param {unknown} sha @returns {CompletenessFacts | null} */
   #completenessFacts(sha) {
     const r = this.#one(
       `SELECT json_type(reading, '$.found') AS ft, json_extract(reading, '$.failure') AS failure, json_extract(reading, '$.basis') AS basis,
@@ -2696,7 +2727,7 @@ export class Extraction {
 
   /** (R100; G128a, G128b; reading-pipeline R48) What a capture still owes: the OCR pages `ocr_left` names (its count and cursor), else, for a reading still
    *  wanting OCR (`tier3_candidate`), the pages its index holds no glyph of less the pages refused; and each unread picture inside a text page. */
-  /** @param {string} sha @param {CompletenessFacts | null} f @returns {Owed} */
+  /** @param {unknown} sha @param {CompletenessFacts | null} f @returns {Owed} */
   #owedOf(sha, f) {
     if (!f) return { count: 0 };
     let pages = 0, cursor = null;
@@ -2721,7 +2752,8 @@ export class Extraction {
    *  @returns {{unread_pages?: number[], unread_says?: string}} */
   #unreadOf(captureSha, reading, viewer, bundleId, captureFormat = null) {
     const n = reading && reading.page_count;
-    if (!(isWhole(n) && n > 0)) return {};
+    /* a page count was read from `reading`, so `!reading` adds no case */
+    if (!reading || !(isWhole(n) && n > 0)) return {};
     if (bundleId && this.#redactor(viewer)(bundleId) === null) return {};
     /** @type {Set<number | undefined>} */
     const read = new Set();
@@ -2735,7 +2767,9 @@ export class Extraction {
         if (e && Number.isInteger(e.page) && glyphCount(u.text) > 0) read.add(e.page);
       }
       more = chunk.length === 32;
-      if (chunk.length) at = chunk[chunk.length - 1].seq;
+      /* a chunk with units holds its last, so `last` is `chunk.length` */
+      const last = chunk[chunk.length - 1];
+      if (last) at = last.seq;
     }
     const pages = Array.from({ length: n }, (_, p) => p).filter((p) => !read.has(p));
     const picture = PICTURE_FORMATS.includes(captureFormat) || PICTURE_FORMATS.includes(reading.text_container);
@@ -2899,7 +2933,7 @@ export class Extraction {
   /** @param {string} captureSha @returns {{reading: ReadingFields | null, omitted: {key: string, bytes: number}[]}} */
   #readingBounded(captureSha) {
     /** @returns {{reading: ReadingFields | null, omitted: {key: string, bytes: number}[]}} */
-    const whole = () => ({ reading: /** @type {ReadingFields | null} */ (safeJson(this.#one(`SELECT reading FROM readings WHERE capture_sha=?`, captureSha).reading)), omitted: [] });
+    const whole = () => ({ reading: /** @type {ReadingFields | null} */ (safeJson(this.#rowOf(`SELECT reading FROM readings WHERE capture_sha=?`, captureSha).reading)), omitted: [] });
     /** @type {StoredRow[]} */
     let big = [];
     try {
@@ -2910,7 +2944,7 @@ export class Extraction {
         .filter((k) => typeof k.key === "string" && !k.key.includes('"'));
     } catch { return whole(); }
     if (!big.length) return whole();
-    const cut = this.#one(
+    const cut = this.#rowOf(
       `SELECT json_remove(reading, ${big.map(() => "?").join(", ")}) AS reading FROM readings WHERE capture_sha=?`,
       ...big.map((k) => `$."${k.key}"`), captureSha);
     return { reading: /** @type {ReadingFields | null} */ (safeJson(cut.reading)), omitted: big.map((k) => ({ key: k.key, bytes: k.n })) };
@@ -2940,7 +2974,7 @@ export class Extraction {
       more = sizes.length > kept;
       page = kept === 0 ? [] : this.#rows(
         `SELECT extent, ref, text, truncated, seq, chain_kind, kind, line_rows, undetermined FROM capture_text WHERE capture_sha=? AND seq > ? AND seq <= ? ORDER BY seq`,
-        captureSha, from, sizes[kept - 1].seq);
+        captureSha, from, sizes[kept - 1]?.seq);
     } else {
       page = this.#rows(
         `SELECT extent, ref, text, truncated, seq, chain_kind, kind, line_rows, undetermined FROM capture_text WHERE capture_sha=? AND seq > ? ORDER BY seq LIMIT ?`,
@@ -2960,8 +2994,10 @@ export class Extraction {
                      last: { extent: safeJson(k.last_extent), seq: k.last_seq } })) : [];
     /* (fix round 9, R100) the state is the capture's completeness, the one fact `op=reading` answers too; null for a capture never indexed */
     const completeness = st ? this.#completenessOf(captureSha) : null;
+    /* more units follow only a page that holds some, so `lastUnit` is there whenever `more` is */
+    const lastUnit = units[units.length - 1];
     return { capture_sha: captureSha, units,
-             ...(more ? { next: units[units.length - 1].seq } : {}),
+             ...(more && lastUnit ? { next: lastUnit.seq } : {}),
              state: completeness ? completeness.state : null,
              ...(completeness ? { counters: completeness.counters, ...(completeness.owed ? { owed: completeness.owed } : {}) } : {}),
              /* (R107, K4914) how far a text read in pieces has been read (R90's figures) while more follows */
@@ -2990,7 +3026,7 @@ export class Extraction {
         if (f.ocrLeft && isWhole(f.ocrLeft.pages) && f.ocrLeft.pages > 0) owed = f.ocrLeft.pages;
         else if (f.tier3 && f.pageCount) {
           /* the pages holding a glyph, counted by SQL over the units' lengths, never their text */
-          const read = this.#one(`SELECT count(DISTINCT json_extract(extent, '$.page')) n FROM capture_text WHERE capture_sha=? AND extent_kind='pdf-page' AND length(trim(text)) > 0`, sha).n;
+          const read = this.#rowOf(`SELECT count(DISTINCT json_extract(extent, '$.page')) n FROM capture_text WHERE capture_sha=? AND extent_kind='pdf-page' AND length(trim(text)) > 0`, sha).n;
           owed = Math.max(0, f.pageCount - read - f.refusedPages);
         }
         owed += f.pictures;
@@ -3069,7 +3105,7 @@ export class Extraction {
       if (wrote) n++;
     }
     return { indexed: n, examined: stale.length, limit,
-             remaining: this.#one(
+             remaining: this.#rowOf(
                `SELECT count(*) c FROM reading_refs rr WHERE rr.seq = 0 AND NOT EXISTS (SELECT 1 FROM reading_ref_terms t
                   WHERE t.capture_sha = rr.capture_sha AND t.ref = rr.ref)`).c };
   }
@@ -3080,13 +3116,13 @@ export class Extraction {
   readingTermsClear({ captureSha = null } = {}) {
     if (captureSha) this.#sql.exec(`DELETE FROM reading_ref_terms WHERE capture_sha=?`, captureSha);
     else this.#sql.exec(`DELETE FROM reading_ref_terms`);
-    return { ok: true, cleared: captureSha || "ALL", remaining: this.#one(`SELECT count(*) c FROM reading_ref_terms`).c };
+    return { ok: true, cleared: captureSha || "ALL", remaining: this.#rowOf(`SELECT count(*) c FROM reading_ref_terms`).c };
   }
   /** @param {{captureSha?: string | null}} [opts] @returns {{ok: true, cleared: string, remaining: number}} */
   readingHistoryClear({ captureSha = null } = {}) {
     if (captureSha) this.#sql.exec(`DELETE FROM reading_history WHERE capture_sha=?`, captureSha);
     else this.#sql.exec(`DELETE FROM reading_history`);
-    return { ok: true, cleared: captureSha || "ALL", remaining: this.#one(`SELECT count(*) c FROM reading_history`).c };
+    return { ok: true, cleared: captureSha || "ALL", remaining: this.#rowOf(`SELECT count(*) c FROM reading_history`).c };
   }
 
   /* ---- N26 and N439: moving stored references after a reader fix (R66: ¶ and tables, office-readers R11, R16, R28;
@@ -3122,8 +3158,10 @@ export class Extraction {
     if (!add.length) return;
     const row = this.#one(`SELECT counts FROM reading_migrations WHERE migration=?`, name);
     const had = row ? safeJson(row.counts) : null;
+    /** @type {{[key: string]: unknown}} */
     const counts = had && typeof had === "object" && !Array.isArray(had) ? { ...had } : {};
-    for (const [k, n] of add) counts[k] = (Number.isFinite(counts[k]) ? counts[k] : 0) + n;
+    /* each count read once; `typeof was === "number"` adds no case to `Number.isFinite` */
+    for (const [k, n] of add) { const was = counts[k]; counts[k] = (typeof was === "number" && Number.isFinite(was) ? was : 0) + n; }
     this.#sql.exec(`UPDATE reading_migrations SET counts=? WHERE migration=?`, JSON.stringify(counts), name);
   }
 
@@ -3376,7 +3414,7 @@ export class Extraction {
               EXISTS (SELECT 1 FROM capture_text t WHERE t.capture_sha = r.capture_sha) AS units,
               EXISTS (SELECT 1 FROM capture_text t WHERE t.capture_sha = r.capture_sha AND t.truncated = 1) AS cut
          FROM readings r WHERE capture_sha=? AND json_valid(reading) AND json_type(reading)='object'`, sha);
-    if (!r || (Number.isInteger(r.v) && r.v >= READING_SHAPE)) return null;
+    if (!r || (isWhole(r.v) && r.v >= READING_SHAPE)) return null;
     if (r.tl === "object" && !r.units) return "stated_bare";
     if (r.cut) return "cut_units";
     if (r.t3 === "true" || r.ol === "object") return "pages_unread";
@@ -3407,8 +3445,10 @@ export class Extraction {
       /** @type {OweEntry | null} */
       let entry = null;
       const left = /** @type {{pages?: number, cursor?: number | null} | null} */ (safeJson(r.ol));
-      if (left && Number.isInteger(left.pages) && left.pages > 0) entry = this.#ocrEntry(r.capture_sha, { ocr_left: left, page_count: r.pc });
-      else if (r.t3 === 1 || r.t3 === true) {
+      if (left && isWhole(left.pages) && left.pages > 0) {
+        /* a page count that is no whole number is read as none, as `#documentUnread` reads one (it then asks this same row's, which is `r.pc`) */
+        entry = this.#ocrEntry(r.capture_sha, { ocr_left: left, page_count: isWhole(r.pc) ? r.pc : null });
+      } else if (r.t3 === 1 || r.t3 === true) {
         const unread = this.#unreadPagesOf(r.capture_sha, isWhole(r.pc) && r.pc > 0 ? r.pc : 1);
         if (unread.length) entry = { kind: "ocr", sha: r.capture_sha, cursor: unread[0], pages_left: unread.length };
       } else if (r.tlk === "cells" && (r.capture_format === "ods" || r.tc === "ods")) entry = { kind: "reading", sha: r.capture_sha };
@@ -3432,7 +3472,7 @@ export class Extraction {
 
   /** The pages `[0, pageCount)` the capture's index holds no glyph of (a page read is a `pdf-page` unit with a glyph), ascending, read a few units at a
    *  time so a large capture's text is never held whole. */
-  /** @param {string} sha @param {number} pageCount @returns {number[]} */
+  /** @param {unknown} sha @param {number} pageCount @returns {number[]} */
   #unreadPagesOf(sha, pageCount) {
     /** @type {Set<number | undefined>} */
     const read = new Set();
@@ -3440,7 +3480,9 @@ export class Extraction {
       const chunk = this.#rows(`SELECT seq, extent, text FROM capture_text WHERE capture_sha=? AND extent_kind='pdf-page' AND seq > ? ORDER BY seq LIMIT 32`, sha, at);
       for (const u of chunk) { const e = /** @type {UnitExtent | null} */ (safeJson(u.extent)); if (e && Number.isInteger(e.page) && glyphCount(u.text) > 0) read.add(e.page); }
       more = chunk.length === 32;
-      if (chunk.length) at = chunk[chunk.length - 1].seq;
+      /* a chunk with units holds its last, so `last` is `chunk.length` */
+      const last = chunk[chunk.length - 1];
+      if (last) at = last.seq;
     }
     return Array.from({ length: pageCount }, (_, p) => p).filter((p) => !read.has(p));
   }
@@ -3490,7 +3532,8 @@ export class Extraction {
   /** @param {string} sha @returns {void} */
   #oweAfterCommit(sha) {
     if (!this.#owe || !this.core || typeof this.core.afterCommit !== "function") return;
-    this.core.afterCommit(() => { try { Promise.resolve(this.#owe({ kind: "reading", sha })).catch(() => {}); } catch { /* the repair finds it */ } });
+    /* a registrar gone by the commit threw here, caught, and owed nothing; `!this.#owe` returns the same nothing */
+    this.core.afterCommit(() => { try { if (!this.#owe) return; Promise.resolve(this.#owe({ kind: "reading", sha })).catch(() => {}); } catch { /* the repair finds it */ } });
   }
 
   /* R89: whether a read has looked at this capture's held bytes under this release and found nothing to read them by. */
@@ -3634,7 +3677,9 @@ export class Extraction {
     }
     /* END DEC-49 REGION is-reextract */
     /* (fix round 9, G126b, G126e; R103) the press makes no OCR call and loads nothing in the request: it owes the pages left, "Read it" */
-    if (ocrAsked) {
+    /* with `ocr` asked, the refusals above have returned unless `reBasis` holds the reading, which `reextractBasis` finds only for a string digest, so
+       `reBasis && reBasis.held && typeof sha === "string"` adds no case */
+    if (ocrAsked && reBasis && reBasis.held && typeof sha === "string") {
       /* R31 (N285): an absent object is capture's one answer for it, asked of the store's `head` (no byte is read) */
       if (!(await this.#heldByWhole(sha))) return evidenceAbsent(sha, storeName, { tokenClass: cls });
       return this.#pressOwes({ sha, basis: reBasis, op, author });
@@ -3685,10 +3730,15 @@ export class Extraction {
 
   /** (fix round 9, G126e; R103) The bytes of a capture a member's request may load whole: read by its whole digest through `readRange` when it is at most
    *  REQUEST_READ_MAX; `{absent}` when nothing is held under it, `{over, size}` past the bound (nothing read). */
-  /** @param {string} sha @returns {Promise<RequestBytes>} */
+  /** @param {unknown} sha @returns {Promise<RequestBytes>} */
   async #requestBytes(sha) {
     let size = null;
-    try { const h = await this.#evidenceOf(sha).head(sha); size = h && typeof h === "object" && "size" in h && typeof h.size === "number" && Number.isFinite(h.size) ? h.size : (h ? null : -1); } catch { size = -1; }
+    try {
+      /* no store: `.head` of null threw, and the catch made it -1; it is made -1 here */
+      const store = this.#evidenceOf(sha);
+      if (!store) size = -1;
+      else { const h = await store.head(sha); size = h && typeof h === "object" && "size" in h && typeof h.size === "number" && Number.isFinite(h.size) ? h.size : (h ? null : -1); }
+    } catch { size = -1; }
     if (size === -1) return { absent: true };
     if (size !== null && size > REQUEST_READ_MAX) return { over: true, size };
     const b = await readRange(this.#rangeStore(), sha, 0, size ?? REQUEST_READ_MAX + 1);
@@ -3824,7 +3874,7 @@ export class Extraction {
         detail: localize("extraction.index.a_transcription_replaces_this_captures", "a transcription replaces this capture's reading, its text units and the standing of content rows cited under the old one, which is a write to the record and asks the capability a promotion asks.") } };
     let deployable = false;
     try { deployable = !!reg && reg.t.deployable() === true; } catch { deployable = false; }
-    if (!deployable)
+    if (!deployable || !reg)
       return { status: 501, body: { ok: false, reason: "TRANSCRIBE_NOT_DEPLOYED", ...reextractRow("TRANSCRIBE_NOT_DEPLOYED"),
         op, sha256: sha,
         detail: localize("extraction.index.the_ais_part_for_transcribing", "the AI's part for transcribing pages has not passed its test bar here (run-rules R19), so it is not switched on. Nothing was read, rendered, sent or written, and no account was looked at.") } };
@@ -3847,7 +3897,7 @@ export class Extraction {
        format with no `structure`, or whose entry cannot read these bytes, is no refusal: nothing is read or written. */
     const fmt = detectFormat(head, null).format;
     const entry = getFormat(fmt);
-    const unread = (why) => ({ status: 200, body: { ok: true, op, sha256: sha, format: fmt,
+    const unread = (/** @type {string} */ why) => ({ status: 200, body: { ok: true, op, sha256: sha, format: fmt,
       transcription: { performed: false, written: false, why } } });
     if (!entry || typeof entry.structure !== "function")
       return unread(say("extraction.unread.stored_bytes_read", {
@@ -3855,11 +3905,13 @@ export class Extraction {
     const built = this.#storedPages(basis, fmt);
     if (!built) return unread(say("extraction.unread.stored_bytes_read_reader", { format: fmt, reason: " (NO_PAGES)" }));
     const stored = basis.reading || {};
-    const tier = Extraction.#layerTier(stored), t2Note = null, notes = [];
+    const tier = Extraction.#layerTier(stored), t2Note = null;
+    /** @type {unknown[]} */
+    const notes = [];
     /* R71, R35 (reading-pipeline R30): tier 3 seeded with the pages the stored reading holds, OCR's and the AI's, so none is asked of the AI again; no
        OCR call in the request (R103, reading-pipeline R55): the pages OCR has not read are left, and owed below */
     const t3 = await tier3Extend(e, { sha, storeName, i2text: built.i2text, wiredTier: tier, tier2PerPage: null, fmt,
-      seed: built.seed, invocations: 0, liveCalibration: (q) => this.#liveCalibration(q) });
+      seed: built.seed, invocations: 0, liveCalibration: (/** @type {unknown} */ q) => this.#liveCalibration(q) });
     const chain3 = (t3.chainSet ? t3.chain : null) || layerChainFor(t3.i2text, { tier: t3.wiredTier, container: fmt });
     const at = stampInstant("second");
     /* R72 (T50; N1082): the door's `trace` and `memberRef`, handed on only when each is a non-empty string, so a call
@@ -3871,19 +3923,23 @@ export class Extraction {
     try { tx = reg.t.transcription({ member: by, project, at, ...door }); } catch { tx = null; }
     /* R71 (N862, K2689): whether the AI path was asked, for which pages, and what it answered, so `transcribe.none`
        is said only when agent-worker was asked and filled nothing. */
+    /** @type {{pages: unknown[] | null, answer: unknown}} */
     const asked = { pages: null, answer: null };
-    const handed = tx && typeof tx === "object" && typeof tx.transcribe === "function"
-      ? { ...tx, transcribe: async (q) => {
-          asked.pages = Array.isArray(q && q.pages) ? [...q.pages] : [];
+    const handed = transcribes(tx)
+      ? { ...tx, transcribe: async (/** @type {{pages?: unknown} | null | undefined} */ q) => {
+          const p = q && q.pages;
+          asked.pages = Array.isArray(p) ? [...p] : [];
           asked.answer = await tx.transcribe(q);
           return asked.answer; } }
       : tx;
+    /** @type {Tier4Outcome} */
     const t4 = await tier4Extend(handed, { sha, storeName, i2text: t3.i2text, chain: chain3, wiredTier: t3.wiredTier });
     /* R71 (N853a, K2713): an account or limit refusal relayed by tier 4 is answered as that refusal, nothing written;
        (T44; N869, N876) it also says `transcribe.refused`. */
     const refusal = t4.aiRefusal && typeof t4.aiRefusal === "object" ? t4.aiRefusal : null;
     if (refusal && !t4.filled.length) return { status: refusalStatus(refusal), body: withRefusedSays(refusal) };
-    if (!t4.filled.length) {
+    /* tier 4 names its engine whenever it filled a page, so `!t4.engine` adds no case */
+    if (!t4.filled.length || !t4.engine) {
       const why = t4.aiNote || say("extraction.text.ai_asked_transcribe");
       const outcome = asked.pages === null ? null : unfilledOutcome(asked.answer, fmt);
       /* (T44) a refusal agent-worker answered after the post, carrying its row's translation, is that refusal too. */
@@ -3906,7 +3962,7 @@ export class Extraction {
        a label already stored stays, whatever this act was admitted by. */
     const untested = untestedOf(tx);
     if (!reading.untested) keepUntested(reading, stored, untested);
-    const act = tx && typeof tx.act === "string" && tx.act ? tx.act : null;
+    const act = tx && (typeof tx === "object" || typeof tx === "function") && "act" in tx && typeof tx.act === "string" && tx.act ? tx.act : null;
     reading.reextracted = {
       at, by, engine: t3.engine ? t3.engine.engine : null, version: t3.engine ? t3.engine.version : null,
       calibration: t3.engine ? t3.engine.calibration ?? null : null, pages: t3.filled, via: "op=pagetranscribe",
@@ -3985,8 +4041,9 @@ export class Extraction {
   /** @param {CalibrationEvent} e @returns {{obligations: (BoundDrift & DriftObligation)[], truncated: boolean}} */
   obligationsFor(e) {
     const verdict = e && e.drift && typeof e.drift === "object" ? e.drift.verdict ?? e.drift.drift : e && e.drift;
-    const worse = verdict === "worse" || (e && e.drift && e.drift.raises_obligation === true);
-    if (!worse || !e.supersedes) return { obligations: [], truncated: false };
+    const worse = verdict === "worse" || (e && e.drift && typeof e.drift === "object" && e.drift.raises_obligation === true);
+    /* `worse` holds only for an event, so `!e` adds no case */
+    if (!worse || !e || !e.supersedes) return { obligations: [], truncated: false };
     const out = this.driftFor(e.supersedes);
     return { obligations: [...out], truncated: !!out.truncated };
   }
@@ -4091,12 +4148,21 @@ function unwrittenWhy(w, act) {
 
 /* R71 (T44; N869, N876; DEC-191 (4), (5), DEC-192 (1), (2); K2689, K2713): the transcriber's reasons that posted
    nothing to agent-worker (plane R36), each with its `transcribe.why.*` key. */
+/** @type {Readonly<{[reason: string]: string}>} */
 const NOT_SENT_WHY = Object.freeze({ AGENT_WORKER_UNBOUND: "transcribe.why.unbound",
   EVIDENCE_ABSENT: "transcribe.why.evidenceabsent", NO_PAGE_RENDERED: "transcribe.why.norender" });
 /* agent-worker R74's ending (R59's, spelled `MODEL_SILENT` or `MODEL_REFUSED` with `ending`): every page ended silent
    or refused at the provider. */
 /** @type {readonly unknown[]} */
 const ENDINGS = Object.freeze(["silent", "refused"]);
+/** What the AI path answered when nothing was filled (R71): `{none}`, `{key, why}` or `{refusal}`, each member absent in the others.
+ *  @typedef {{none: true, key?: undefined, why?: undefined, refusal?: undefined} | {key: string, why: string, none?: undefined, refusal?: undefined}
+ *          | {refusal: TranscriberAnswer, none?: undefined, key?: undefined, why?: undefined}} UnfilledOutcome */
+/** An answer to read member by member: any object, as `!a || typeof a !== "object"` admits it. @type {(a: unknown) => a is TranscriberAnswer} */
+const isAnswer = (a) => !!a && typeof a === "object";
+/** Whether a transcription carries a `transcribe` to call, read as `tx && typeof tx === "object" && typeof tx.transcribe === "function"` reads it.
+ *  @type {(tx: unknown) => tx is {transcribe: (q: unknown) => unknown}} */
+const transcribes = (tx) => !!tx && typeof tx === "object" && "transcribe" in tx && typeof tx.transcribe === "function";
 /** @type {readonly unknown[]} */
 const ENDING_CODES = Object.freeze(["MODEL_SILENT", "MODEL_REFUSED"]);
 
@@ -4121,13 +4187,15 @@ function pictureWhy(refused) {
    the post with its row's translation, or with no row one of R72's six codes (R75, its DEC-193 reason), or null when no
    key says it (the transcriber threw, or another refusal with no row to translate it, which is reported, never given a
    sentence of this module's own). `fmt` is R73's detected format. */
-/** @param {TranscriberAnswer | null | undefined} a @param {string} fmt @returns {{none: true} | {key: string, why: string} | {refusal: TranscriberAnswer} | null} */
+/** @param {unknown} a @param {string} fmt @returns {UnfilledOutcome | null} */
 function unfilledOutcome(a, fmt) {
-  if (!a || typeof a !== "object") return null;
+  if (!isAnswer(a)) return null;
   if (a.ok === true) return { none: true };
-  if (NOT_SENT_WHY[a.reason]) {
+  /* a reason read as a key, as indexing reads it (`String`) */
+  const notSent = NOT_SENT_WHY[String(a.reason)];
+  if (notSent) {
     const picture = a.reason === "NO_PAGE_RENDERED" && PICTURE_FORMATS.includes(fmt) ? pictureWhy(a.refused) : null;
-    return picture ? { key: "transcribe.picture.unprepared", why: picture } : { key: "transcribe.notsent", why: NOT_SENT_WHY[a.reason] };
+    return picture ? { key: "transcribe.picture.unprepared", why: picture } : { key: "transcribe.notsent", why: notSent };
   }
   if (a.reason === "AGENT_WORKER_SILENT") return { key: "transcribe.failed", why: "transcribe.why.silent" };
   if (ENDINGS.includes(a.ending) || ENDING_CODES.includes(a.code) || ENDING_CODES.includes(a.reason))
@@ -4136,14 +4204,15 @@ function unfilledOutcome(a, fmt) {
   /* R75 (T46; N886; DEC-193): one of agent-worker R72's six codes, which carry no row, is that refusal with DEC-193's
      reason as its translation, read by key; its code and status as answered, no check of this module's own. */
   const code = typeof a.code === "string" && a.code ? a.code : a.reason;
-  if (Object.prototype.hasOwnProperty.call(AGENT_WORKER_REASONS, code))
-    return { refusal: { ...a, code, translation: fillWords(AGENT_WORKER_REASONS[code]) } };
+  const reasonKey = String(code), reasonWords = AGENT_WORKER_REASONS[reasonKey];
+  if (Object.prototype.hasOwnProperty.call(AGENT_WORKER_REASONS, reasonKey) && reasonWords !== undefined)
+    return { refusal: { ...a, code, translation: fillWords(reasonWords) } };
   return null;
 }
 
 /* R71 (T44; DEC-192 (1)): a refusal as relayed, with `says` `transcribe.refused`, `{reason}` its translation exactly as
    relayed (its own placeholders left for the screen, its fields beside it); one with no translation says nothing. */
-/** @param {TranscriberAnswer | null | undefined} r @returns {TranscriberAnswer | null | undefined} */
+/** @template {{translation?: unknown}} R @param {R} r @returns {R | (R & {says: string})} */
 function withRefusedSays(r) {
   const t = r && typeof r.translation === "string" && r.translation ? r.translation : null;
   return t ? { ...r, says: fillWords("transcribe.refused", { reason: t }) } : r;
@@ -4161,9 +4230,9 @@ const refusalStatus = (r) => (typeof r.status === "number" && Number.isInteger(r
 /* R74 (T46; N897 (2); K2872): the label the plane hands in when the part `transcribe` runs on the test-instance
    exception (run-rules' `untestedLabel`, reached only as data through R72's registration), exactly as handed; null when
    the act carries none. */
-/** @param {{untested?: unknown} | null | undefined} tx @returns {object | null} */
+/** @param {unknown} tx @returns {object | null} */
 function untestedOf(tx) {
-  const u = tx && typeof tx === "object" ? tx.untested : null;
+  const u = tx && typeof tx === "object" && "untested" in tx ? tx.untested : null;
   return u && typeof u === "object" && !Array.isArray(u) ? u : null;
 }
 
