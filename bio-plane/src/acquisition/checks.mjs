@@ -12,6 +12,14 @@
 
 import { word, localize } from "../setup-words/index.mjs";
 
+/**
+ * One row of a refusal this module answers: its check number, where in this module it is refused, and the member's
+ * translation (DEC-49).
+ * @template {string} C
+ * @typedef {Readonly<{check: C, where: string, translation: string}>} CheckRow
+ */
+
+/** @param {string} region @returns {string} */
 const at = (region) => `src/acquisition/index.mjs acquire > ${region}`;
 
 /** R24. THE ONE COMPOSER FOR THE HONEST CIVICSMITH AGENT. SOURCE-ACCESS.md records that this string replaced "two bare
@@ -22,6 +30,12 @@ const at = (region) => `src/acquisition/index.mjs acquire > ${region}`;
  *  The components are D-94's, and the contact URL is the LOAD-BEARING one: removing it flips admission 200 -> 403
  *  uniformly (MEASURED 2026-07-30, nine rungs, second path confirmed). */
 export const CIVICSMITH_CONTACT_URL = 'https://github.com/believeinoakland/bio';
+/**
+ * @param {unknown} version a missing or empty version reads as `0.0.0`
+ * @param {unknown} instance a missing or empty instance reads as `unnamed`
+ * @param {unknown} purpose
+ * @returns {string}
+ */
 export function civicsmithUserAgent(version, instance, purpose) {
   return `Civicsmith/${version || '0.0.0'} (+${CIVICSMITH_CONTACT_URL}; instance ${instance || 'unnamed'}; ${purpose})`;
 }
@@ -29,6 +43,11 @@ export function civicsmithUserAgent(version, instance, purpose) {
  *  knock's bytes), named with Civicsmith and its version (DEC-124). It sits beside the agent because both are the
  *  instance naming itself, and a rename that reached one and not the other is the drift R24 exists to end. A missing
  *  or blank instance is `unnamed` and a missing version `0.0.0`, R24's defaults. Pure; never throws. */
+/**
+ * @param {unknown} instanceName
+ * @param {unknown} version
+ * @returns {string}
+ */
 export function firstHopWho(instanceName, version) {
   const name = typeof instanceName === 'string' && instanceName.trim() ? instanceName : 'unnamed';
   const ver = typeof version === 'string' && version.trim() ? version : '0.0.0';
@@ -40,6 +59,13 @@ export function firstHopWho(instanceName, version) {
    a caller holding a real request id still cannot make the plane fetch for it. This is the AI-does-not-capture gate
    expressed as a SHAPE rather than as a class list, which is what makes it hold for a credential class that does not
    exist yet (PL-11). */
+/**
+ * R29: this table's rows, by code.
+ * @typedef {Readonly<{
+ *   CAPTURE_NOT_DRAINING: CheckRow<'C-28.13'>
+ * }>} CaptureRequestArmChecks
+ */
+/** @type {CaptureRequestArmChecks} */
 export const CAPTURE_REQUEST_ARM_CHECKS = Object.freeze({
   CAPTURE_NOT_DRAINING: Object.freeze({
     check: 'C-28.13',
@@ -57,6 +83,20 @@ export const CAPTURE_REQUEST_ARM_CHECKS = Object.freeze({
    render. Rows are checked BEFORE the shell is fetched where they can be (no renderer; the allowance spent; the
    concurrency cap), so nothing is fetched for a render that cannot happen.
    =========================================================================== */
+/**
+ * R29: this table's rows, by code.
+ * @typedef {Readonly<{
+ *   RENDER_FLAG_MALFORMED: CheckRow<'C-83.1'>,
+ *   RENDER_ARM_CONFLICT: CheckRow<'C-83.2'>,
+ *   RENDER_NO_RENDERER: CheckRow<'C-83.3'>,
+ *   RENDER_DEFERRED: CheckRow<'C-83.4'>,
+ *   RENDER_HOST_COOLING_OFF: CheckRow<'C-83.5'>,
+ *   RENDER_NOT_A_PAGE: CheckRow<'C-83.6'>,
+ *   RENDER_FAILED: CheckRow<'C-83.7'>,
+ *   RENDER_AT_CAPACITY: CheckRow<'C-83.8'>
+ * }>} RenderCaptureChecks
+ */
+/** @type {RenderCaptureChecks} */
 export const RENDER_CAPTURE_CHECKS = Object.freeze({
   /* `render` present and not `true`. Refused rather than read as absent: a `render: "yes"` answered with the plain
      capture would file the shell as the content, which is the outcome this family exists to prevent. */
@@ -127,6 +167,19 @@ export const RENDER_CAPTURE_CHECKS = Object.freeze({
    the same absence in the store and completely different knowledge in the operator. The recogniser these rows sit
    over is `capture-sources`' `drive.mjs`, which is pure: the REFUSALS are here, the SHAPES are there.
    =========================================================================== */
+/**
+ * R29: this table's rows, by code.
+ * @typedef {Readonly<{
+ *   DRIVE_HOP_FACT_SUPPLIED: CheckRow<'C-48.1'>,
+ *   DRIVE_FOLDER_NOT_A_DOCUMENT: CheckRow<'C-48.2'>,
+ *   DRIVE_KIND_UNDETERMINED: CheckRow<'C-48.3'>,
+ *   DRIVE_SHAPE_UNRECOGNISED: CheckRow<'C-48.4'>,
+ *   DRIVE_EXPORT_IS_THE_SHELL: CheckRow<'C-48.5'>,
+ *   DRIVE_EXPORT_UNREACHABLE: CheckRow<'C-48.6'>,
+ *   DRIVE_EXPORT_BYTES_ARE_THE_SHELL: CheckRow<'C-48.7'>
+ * }>} DriveCaptureChecks
+ */
+/** @type {DriveCaptureChecks} */
 export const DRIVE_CAPTURE_CHECKS = Object.freeze({
   /* D-112, AND IT IS THE SPINE OF THE ITEM. The three facts this capture's hop carries — the export address, the
      export format, the producer — are derived by the plane from the file id and the kind in the address. A body
@@ -185,6 +238,13 @@ export const DRIVE_CAPTURE_CHECKS = Object.freeze({
    unchanged (the catalogue is deleted, K855). It is minted at ONE region, inside the raiser this module exports,
    `evidenceStorageAbsent`, which `acquire` and the door both call (K850); its `where` names that region (T20 layer 3,
    stamped by 1.51.0). Its sentence is addressed to WHOEVER INSTALLED THE COPY, the only person who can act on it. */
+/**
+ * R29: this table's rows, by code.
+ * @typedef {Readonly<{
+ *   EVIDENCE_STORAGE_NOT_CONFIGURED: CheckRow<'C-68.1'>
+ * }>} InstallationChecks
+ */
+/** @type {InstallationChecks} */
 export const INSTALLATION_CHECKS = Object.freeze({
   EVIDENCE_STORAGE_NOT_CONFIGURED: Object.freeze({
     check: 'C-68.1',
@@ -197,6 +257,14 @@ export const INSTALLATION_CHECKS = Object.freeze({
    not a document, so the one fence on what it may reach is the scope members ratified up front; a source's redirect is
    the one way a sweep could be led out of it, and so a redirect is followed only to an address in scope (Intake
    Doctrine §4, "Constraints as security controls"). Both rows arrived at T23, stamped by 1.54.0. */
+/**
+ * R29: this table's rows, by code.
+ * @typedef {Readonly<{
+ *   SWEEP_SCOPE_MISSING: CheckRow<'C-128.1'>,
+ *   SWEEP_REDIRECT_OUT_OF_SCOPE: CheckRow<'C-128.2'>
+ * }>} SweepScopeChecks
+ */
+/** @type {SweepScopeChecks} */
 export const SWEEP_SCOPE_CHECKS = Object.freeze({
   /* A sweep-origin acquire that names no scope: refused before anything is fetched, never run unfenced. */
   SWEEP_SCOPE_MISSING: Object.freeze({
@@ -222,8 +290,37 @@ export const SWEEP_SCOPE_CHECKS = Object.freeze({
    C-137.19, renumbered C-139 in the same order at T36 (N738, K2027), each code, translation, reason and `where`
    unchanged; C-139.20 (R41's NOT_AN_ARCHIVE, N720, K1955) new at T36, and C-139.21 (R47's BAD_FOR, N1117) new at T50. Each awaits promotion's stamp (T37; C-139.21: T51's). Since T50 (plan rule 6) each translation is read by key from setup-words (`refusal.<CODE>`), never typed here.
    =========================================================================== */
+/** @param {string} region @returns {string} */
 const un = (region) => `src/acquisition/unpack.mjs unpack > ${region}`;
+/** @param {string} region @returns {string} */
 const ls = (region) => `src/acquisition/unpack.mjs archiveList > ${region}`;
+/**
+ * R29: this table's rows, by code.
+ * @typedef {Readonly<{
+ *   ARCHIVE_NOT_HELD: CheckRow<'C-139.1'>,
+ *   ARCHIVE_UNREADABLE: CheckRow<'C-139.2'>,
+ *   ARCHIVE_AMBIGUOUS: CheckRow<'C-139.3'>,
+ *   UNPACK_NOT_PERMITTED: CheckRow<'C-139.4'>,
+ *   MEMBER_ENCRYPTED: CheckRow<'C-139.5'>,
+ *   MEMBER_METHOD_UNSUPPORTED: CheckRow<'C-139.6'>,
+ *   MEMBER_AMBIGUOUS: CheckRow<'C-139.7'>,
+ *   MEMBER_CORRUPT: CheckRow<'C-139.8'>,
+ *   MEMBER_MAX: CheckRow<'C-139.9'>,
+ *   ARCHIVE_RATIO_MAX: CheckRow<'C-139.10'>,
+ *   ARCHIVE_ENTRIES_MAX: CheckRow<'C-139.11'>,
+ *   ARCHIVE_TOTAL_MAX: CheckRow<'C-139.12'>,
+ *   ARCHIVE_DEPTH_MAX: CheckRow<'C-139.13'>,
+ *   ARCHIVE_TREE_TOTAL_MAX: CheckRow<'C-139.14'>,
+ *   ARCHIVE_TREE_ENTRIES_MAX: CheckRow<'C-139.15'>,
+ *   UNPACK_DAILY_BYTES: CheckRow<'C-139.16'>,
+ *   UNPACK_DAILY_ENTRIES: CheckRow<'C-139.17'>,
+ *   OWN_HOST_REFUSED: CheckRow<'C-139.18'>,
+ *   CO_ARCHIVE_SETTING_INVALID: CheckRow<'C-139.19'>,
+ *   NOT_AN_ARCHIVE: CheckRow<'C-139.20'>,
+ *   BAD_FOR: CheckRow<'C-139.21'>
+ * }>} ArchiveChecks
+ */
+/** @type {ArchiveChecks} */
 export const ARCHIVE_CHECKS = Object.freeze({
   /* R38: no receipt or register row names the archive, or its bytes are not all held and verified. R41 answers the
      same for an archive whose home the viewer may not see, so the two cannot be told apart. */
@@ -358,6 +455,13 @@ export const ARCHIVE_CHECKS = Object.freeze({
    no document. The sentence is the design's (`refusal.CAPTURE_NOT_KEPT`), read by key. `check` is the next free number in the
    catalogue's series (C-154, unused at T51; BOB confirms it at the close). The detail the answer carries is unchanged
    (index.mjs `notKept`). */
+/**
+ * R29: this table's rows, by code.
+ * @typedef {Readonly<{
+ *   CAPTURE_NOT_KEPT: CheckRow<'C-154.1'>
+ * }>} CaptureKeepChecks
+ */
+/** @type {CaptureKeepChecks} */
 export const CAPTURE_KEEP_CHECKS = Object.freeze({
   CAPTURE_NOT_KEPT: Object.freeze({
     check: 'C-154.1',
@@ -366,6 +470,7 @@ export const CAPTURE_KEEP_CHECKS = Object.freeze({
   }),
 });
 
-/** R29: every row this module holds, keyed by code, for a reader that looks one up by the code an answer carries. */
+/** R29: every row this module holds, keyed by code, for a reader that looks one up by the code an answer carries.
+ *  @type {Readonly<CaptureRequestArmChecks & RenderCaptureChecks & DriveCaptureChecks & InstallationChecks & SweepScopeChecks & ArchiveChecks & CaptureKeepChecks>} */
 export const ACQUISITION_CHECKS = Object.freeze({ ...CAPTURE_REQUEST_ARM_CHECKS, ...RENDER_CAPTURE_CHECKS, ...DRIVE_CAPTURE_CHECKS,
                                                   ...INSTALLATION_CHECKS, ...SWEEP_SCOPE_CHECKS, ...ARCHIVE_CHECKS, ...CAPTURE_KEEP_CHECKS });

@@ -1,4 +1,5 @@
 import { decodeText } from "../ooxml.mjs";
+/** @import { DecodeResult } from '../ooxml.mjs' */
 /* acquisition — a document's own title (R98; fix round 3, C25). A fact read from the fetched bytes so that every screen names
  * the document by the record's one rule, not a reading: `acquire` still answers no `reading` or `text_units` (R8). The
  * rule is `reading-pipeline` R34's: for an HTML page, the text of its first `<title>` element, else of its first heading
@@ -8,23 +9,28 @@ import { decodeText } from "../ooxml.mjs";
 
 export const TITLE_MAX_CHARS = 200;
 
+/** @type {{readonly [name: string]: string}} */
 const HTML_ENTITIES = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " ", copy: "©", reg: "®",
   trade: "™", mdash: "—", ndash: "–", hellip: "…", lsquo: "‘", rsquo: "’", ldquo: "“",
   rdquo: "”", bull: "•", middot: "·", sect: "§", para: "¶", deg: "°", times: "×",
   laquo: "«", raquo: "»", eacute: "é", egrave: "è", aacute: "á", iacute: "í",
   oacute: "ó", uacute: "ú", ntilde: "ñ", uuml: "ü", ouml: "ö", auml: "ä", ccedil: "ç" };
+/** @param {string} s @returns {string} */
 const decodeReferences = (s) => s.replace(/&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z][A-Za-z0-9]{1,8}));/g,
+  /** @param {string} whole @param {string | undefined} dec @param {string | undefined} hex @param {string | undefined} name */
   (whole, dec, hex, name) => {
-    if (name) return Object.prototype.hasOwnProperty.call(HTML_ENTITIES, name) ? HTML_ENTITIES[name] : whole;
-    const cp = dec !== undefined ? Number(dec) : parseInt(hex, 16);
+    if (name) return Object.prototype.hasOwnProperty.call(HTML_ENTITIES, name) ? HTML_ENTITIES[name] ?? whole : whole;
+    const cp = dec !== undefined ? Number(dec) : parseInt(hex ?? "", 16);   /* `hex` takes part whenever `dec` does not */
     if (!(cp > 0 && cp <= 0x10ffff) || (cp >= 0xd800 && cp <= 0xdfff)) return whole;
     const ch = String.fromCodePoint(cp);
     return /^\s$/u.test(ch) ? " " : ch;
   });
 
 /* A title with no glyph (only white space) is none. */
+/** @param {string} s @returns {boolean} */
 const hasGlyph = (s) => { for (const ch of s) if (!/\s/u.test(ch)) return true; return false; };
 
+/** @param {unknown} s @returns {string | null} */
 function cleanTitle(s) {
   if (typeof s !== "string") return null;
   const bare = decodeReferences(s.replace(/<\/?[A-Za-z][^\s>/]*(?:"[^"]*"|'[^']*'|[^'">])*>/g, "")).replace(/\s+/g, " ").trim();
@@ -34,10 +40,11 @@ function cleanTitle(s) {
 
 /* The inner markup of the first element named `names` (a regex alternation) that has an end tag; a self-closing tag and a
    start tag with no end tag are no element. */
+/** @param {string} markup @param {string} names @returns {string | null} */
 function firstElementInner(markup, names) {
   const open = new RegExp(`<(${names})(?=[\\s>/])((?:"[^"]*"|'[^']*'|[^'">])*)>`, "gi");
   for (let m = open.exec(markup); m; m = open.exec(markup)) {
-    if (m[2].endsWith("/")) continue;
+    if ((m[2] ?? "").endsWith("/")) continue;   /* the group always takes part in a match */
     const end = new RegExp(`</${m[1]}\\s*>`, "i").exec(markup.slice(open.lastIndex));
     if (end) return markup.slice(open.lastIndex, open.lastIndex + end.index);
   }
@@ -45,10 +52,14 @@ function firstElementInner(markup, names) {
 }
 
 /** R98 (fix round 4, C25): a title some other reader found (a PDF's Info or XMP title), cleaned as an HTML page's is: markup removed,
- *  whitespace collapsed, at most 200 characters; null for none. Pure; never throws. */
+ *  whitespace collapsed, at most 200 characters; null for none. Pure; never throws.
+ *  @param {unknown} s
+ *  @returns {string | null} */
 export function cleanedTitle(s) { try { return cleanTitle(s); } catch { return null; } }
 
-/** R98: the title of an HTML page, or null when it states none. Pure; never throws. */
+/** R98: the title of an HTML page, or null when it states none. Pure; never throws.
+ *  @param {unknown} html
+ *  @returns {string | null} */
 export function titleOfHtml(html) {
   try {
     if (typeof html !== "string" || !html) return null;
@@ -64,20 +75,29 @@ export function titleOfHtml(html) {
   } catch { return null; }
 }
 
-/** R120 (fix round 9, G131g): the `charset` a content type declares, else null. Pure; never throws. */
+/** R120 (fix round 9, G131g): the `charset` a content type declares, else null. Pure; never throws.
+ *  @param {unknown} contentType
+ *  @returns {string | null} */
 export function charsetOf(contentType) {
   const m = /charset\s*=\s*"?([A-Za-z0-9._:-]+)/i.exec(typeof contentType === "string" ? contentType : "");
-  return m ? m[1] : null;
+  return m ? m[1] ?? null : null;   /* the group always takes part in a match */
 }
 
 /** R120: THE ONE DECODE of a capture's bytes as text here: `ooxml.decodeText` with the `charset` of the content type as the declaration
- *  (a header wins over a meta tag; a byte-order mark over both). Answers decodeText's own answer. Never throws. */
+ *  (a header wins over a meta tag; a byte-order mark over both). Answers decodeText's own answer. Never throws.
+ *  @param {unknown} bytes
+ *  @param {unknown} [contentType]
+ *  @param {{readonly kind?: string | null | undefined, readonly name?: string | null | undefined}} [options]
+ *  @returns {DecodeResult} */
 export function decodeAs(bytes, contentType = null, { kind = undefined, name = undefined } = {}) {
   return decodeText(bytes, { declared: charsetOf(contentType) ?? undefined, kind, name: name ?? charsetOf(contentType) });
 }
 
 /** R98, R120: the title of HTML bytes, decoded by `decodeText` (the content type's `charset`, else a meta declaration, else the
- *  bytes); null when the bytes cannot be decoded (`ENCODING_UNSUPPORTED`) or state no title. Pure; never throws. */
+ *  bytes); null when the bytes cannot be decoded (`ENCODING_UNSUPPORTED`) or state no title. Pure; never throws.
+ *  @param {unknown} bytes
+ *  @param {unknown} [declaredContentType]
+ *  @returns {string | null} */
 export function titleOfBytes(bytes, declaredContentType = null) {
   try {
     if (!(bytes instanceof Uint8Array)) return null;
