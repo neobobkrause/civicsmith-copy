@@ -6,8 +6,9 @@
    The parked session below is made by the member's own `acquire` (the real entry path), never written by hand, and listed as the door asks. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, run, network } from "./fixture.mjs";
+import { world, run, network, answerOf } from "./fixture.mjs";
 import { acquire, openCaptures, owedFetch } from "../../../src/acquisition/index.mjs";
+/** @import { FixtureSessionSave } from './fixture.mjs' */
 
 const MIB = 1024 * 1024;
 const BIG = "https://www.oaklandca.gov/files/BIG.pdf";
@@ -55,8 +56,8 @@ test("R110 (G103): the founder's session is listed for `admin` as before (and `m
 
 test("R110 (G103): a session a hand-written state stores in the viewer's form is listed for the same member under either spelling (the match reads the member, not the spelling)", async () => {
   const w = world();
-  w.store.saveCaptureSession({ session: "cs_a", locator: BIG, primarySha: "a".repeat(64), primaryFile: "snapshots/x", base: BIG,
-    state: { queue: [{ n: 1 }], opened_by: "member:m1" } });
+  w.store.saveCaptureSession(/** @type {FixtureSessionSave} a hand-written session, as the store saves it */ (/** @type {unknown} */ ({ session: "cs_a", locator: BIG, primarySha: "a".repeat(64), primaryFile: "snapshots/x", base: BIG,
+    state: { queue: [{ n: 1 }], opened_by: "member:m1" } })));
   assert.equal(openCaptures(w.store, { by: "m1" }).captures.length, 1);
   assert.equal(openCaptures(w.store, { by: "member:m1" }).captures.length, 1);
   assert.equal(openCaptures(w.store, { by: "member:m2" }).captures.length, 0);
@@ -96,12 +97,12 @@ test("R110 (G104): the state between made and delivered is listed: queue empty, 
 
 test("R110 (G104) controls: a session with an empty queue and no `fetch_done` (a finished visitor copy), and an expired made one, are listed for no one", async () => {
   const w = world();
-  w.store.saveCaptureSession({ session: "cs_done", locator: BIG, primarySha: "a".repeat(64), primaryFile: "snapshots/x", base: BIG,
-    state: { queue: [], opened_by: "m1", render_done: { sha256: "b".repeat(64), since: "2026-10-23T00:00:00Z" } } });
+  w.store.saveCaptureSession(/** @type {FixtureSessionSave} a hand-written session, as the store saves it */ (/** @type {unknown} */ ({ session: "cs_done", locator: BIG, primarySha: "a".repeat(64), primaryFile: "snapshots/x", base: BIG,
+    state: { queue: [], opened_by: "m1", render_done: { sha256: "b".repeat(64), since: "2026-10-23T00:00:00Z" } } })));
   assert.deepEqual(openCaptures(w.store, { by: "member:m1" }).captures, []);
-  w.store.saveCaptureSession({ session: "cs_made", locator: BIG, primarySha: "c".repeat(64), primaryFile: "snapshots/y", base: BIG,
+  w.store.saveCaptureSession(/** @type {FixtureSessionSave} a hand-written session, as the store saves it */ (/** @type {unknown} */ ({ session: "cs_made", locator: BIG, primarySha: "c".repeat(64), primaryFile: "snapshots/y", base: BIG,
     state: { queue: [], opened_by: "m1", fetch_pending: { since: "2026-10-23T00:00:00Z", declared_bytes: 9, why: "LARGE_DECLARED" }, fetch_done: { sha256: "c".repeat(64), since: "2026-10-23T00:00:01Z" } },
-    ttlMs: 1000 });
+    ttlMs: 1000 })));
   assert.equal(openCaptures(w.store, { by: "member:m1" }).captures.length, 1, "the made state is listed while it lives");
   assert.deepEqual(openCaptures(w.store, { by: "member:m1", now: Date.now() + 60_000 }).captures, [], "past its expiry it is not");
 });
@@ -117,7 +118,7 @@ test("R110 (G103) over the real entry path: `acquire` parks, and the door's form
   /* a continuation of the parked session answers its state and fetches nothing (R12) */
   const net = network({});
   try {
-    const again = await acquire(w.store, { continue: session }, { cls: "member", member: true, sessMember: "m7", storeName: "bio" });
+    const again = answerOf(await acquire(w.store, { continue: session }, { cls: "member", member: true, sessMember: "m7", storeName: "bio" }));
     assert.equal(again.status, 200);
     assert.equal(again.body.fetch_pending.session, session);
     assert.equal(net.seen.length, 0);

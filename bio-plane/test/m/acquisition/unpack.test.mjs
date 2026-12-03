@@ -11,6 +11,8 @@ import { unpack, ARCHIVE_CHECKS, firstHopWho } from "../../../src/acquisition/in
 import { EARNED_CAPTURE_CEILING } from "../../../src/record-grammar/index.mjs";
 import { ARCHIVE_CAPTURE_GRADE } from "../../../src/provenance/index.mjs";
 import { ARCHIVE_LIMITS } from "../../../src/ooxml.mjs";
+/** @import { ZipEntry } from '../../make-zip.mjs' */
+/** @import { UnpackArgs } from '../../../src/acquisition/unpack.mjs' */
 
 const URL1 = "https://files.example/bundle.zip";
 const zipRes = (bytes, ct = "application/zip") => () => new Response(bytes, { headers: { "content-type": ct } });
@@ -45,11 +47,11 @@ test("R17 R40: an acquired plain ZIP is profiled `zip` and opened in the same ca
   assert.deepEqual(r.body.unpack.documents.map((d) => d.container.path), ["a.txt", "b.pdf"]);
   assert.equal(r.body.unpack.complete, true);
   /* negative controls: OPC and ODF containers carry their declarations, so they are never `zip` and never opened */
-  for (const [label, entries] of [
+  for (const [label, entries] of /** @type {Array<[string, ZipEntry[]]>} each container named with its entries */ ([
     ["docx", [{ name: "[Content_Types].xml", data: '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>' },
               { name: "word/document.xml", data: "<w:document/>" }]],
     ["odt", [{ name: "mimetype", data: "application/vnd.oasis.opendocument.text", method: 0 }, { name: "content.xml", data: "<office:document-content/>" },
-             { name: "META-INF/manifest.xml", data: "<manifest/>" }]]]) {
+             { name: "META-INF/manifest.xml", data: "<manifest/>" }]]])) {
     const o = await capture(world(), makeZip(entries));
     assert.notEqual(o.body.document.profile.format.format, "zip", label);
     assert.equal("unpack" in o.body, false, label);
@@ -243,7 +245,7 @@ test("R38: refusals, each writing nothing: BAD_SHA, ARCHIVE_NOT_HELD (no receipt
      capture that is not an archive at all, or whose end record only claims that many entries, is not profiled zip and is
      NOT_AN_ARCHIVE since T36 (K2100: below) */
   const many = makeZip(Array.from({ length: ARCHIVE_LIMITS.ARCHIVE_ENTRIES_MAX + 1 }, (_, i) => ({ name: `f${i}`, data: "x", method: 0 })));
-  for (const [bytes, why, limit] of [[many, "ARCHIVE_ENTRIES_MAX", ARCHIVE_LIMITS.ARCHIVE_ENTRIES_MAX]]) {
+  for (const [bytes, why, limit] of /** @type {Array<[Uint8Array, string, number]>} each archive with its limit */ ([[many, "ARCHIVE_ENTRIES_MAX", ARCHIVE_LIMITS.ARCHIVE_ENTRIES_MAX]])) {
     w = world(); await hold(w, bytes);
     u = answerOf(await unpack(w.store, { archiveSha: sha(bytes), ...M }));
     assert.deepEqual([u.reason, u.why, u.limit, u.check], ["ARCHIVE_UNREADABLE", why, limit, row("ARCHIVE_UNREADABLE")[0]], why);
@@ -297,8 +299,8 @@ test("R38 R27: calling unpack again resumes from the first entry with no outcome
   const r = await capture(w, z);
   assert.equal(r.body.unpack.complete, true);
   const before = w.prov.receipts.length;
-  const again = answerOf(await unpack(w.store, { archiveSha: sha(z), by: "m1", cls: "member", index: 0, name: "evil", grade: "A",
-                                        sha256: "f".repeat(64), container: { archive_sha256: "e".repeat(64) } }));
+  const again = answerOf(await unpack(w.store, /** @type {UnpackArgs} a caller's extra fields, which unpack takes none of */ (/** @type {unknown} */ ({ archiveSha: sha(z), by: "m1", cls: "member", index: 0, name: "evil", grade: "A",
+                                        sha256: "f".repeat(64), container: { archive_sha256: "e".repeat(64) } }))));
   assert.deepEqual([again.ok, again.documents.length, again.already_held.length, again.waiting, again.complete], [true, 0, 0, 0, true]);
   assert.equal(w.prov.receipts.length, before, "nothing cut twice, nothing receipted twice");
   assert.ok(!JSON.stringify(again).includes("evil") && !JSON.stringify(again).includes("e".repeat(64)));

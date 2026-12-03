@@ -12,6 +12,10 @@ import { acquire, openCaptures, unpack, keyedFetch, ARCHIVE_CHECKS, ARCHIVE_CHEC
 import { ARCHIVE_LIMITS } from "../../../src/ooxml.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
+/** @import { FixtureSessionSave } from './fixture.mjs' */
+/** @import { AcquireBodyIn, AcquireOpts, CaptureStore } from '../../../src/acquisition/index.mjs' */
+/** @import { JsonValue } from '../../../src/record-core/index.mjs' */
+/** @import { Profile } from '../../../../jurisdictions/types.mjs' */
 
 const URL1 = "https://a.example/doc";
 const Q = "QUESTION-2026-0007";
@@ -66,11 +70,11 @@ test("R47: `for` null, absent or from a caller that is not a member session answ
   /* R95: the one key `acquire` adds to any answer, its times, is set aside by name */
   const strip = (r) => { const { timings, ...bare } = r.body; return JSON.stringify(bare); };
   const base = strip(await run(world(), { [URL1]: () => text("d") }, { locator: URL1 }));
-  for (const [what, body, o] of [["null", { locator: URL1, for: null }, {}], ["undefined", { locator: URL1, for: undefined }, {}],
+  for (const [what, body, o] of /** @type {Array<[string, AcquireBodyIn, AcquireOpts]>} each case: its name, the body, the caller */ ([["null", { locator: URL1, for: null }, {}], ["undefined", { locator: URL1, for: undefined }, {}],
                                  ["a daemon, valid", { locator: URL1, for: Q }, { cls: "daemon", member: false, sessMember: null, captureRequest: { locator: URL1 } }],
                                  ["a daemon, 5", { locator: URL1, for: 5 }, { cls: "daemon", member: false, sessMember: null, captureRequest: { locator: URL1 } }],
                                  ["not a member session, 5", { locator: URL1, for: 5 }, { cls: "admin", member: false, sessMember: "m1" }],
-                                 ["a member flag with no member", { locator: URL1, for: 5 }, { cls: "member", member: true, sessMember: null }]]) {
+                                 ["a member flag with no member", { locator: URL1, for: 5 }, { cls: "member", member: true, sessMember: null }]])) {
     const w = world();
     const calls = [];
     w.store.recordCapturedFor = (a) => { calls.push(a); return { recorded: true }; };
@@ -95,7 +99,7 @@ test("R47, R29 (C-139.21): a `for` that is not a non-blank string of at most 200
   assert.equal(row.check, "C-139.21");
   assert.equal(row.translation, word("refusal.BAD_FOR"));
   assert.ok(hasWord("refusal.BAD_FOR"));
-  for (const bad of [5, true, 0, "", "   ", "\n\t", "x".repeat(201), "x".repeat(5000), {}, ["Q"], { id: Q }]) {
+  for (const bad of /** @type {JsonValue[]} each `for` refused */ ([5, true, 0, "", "   ", "\n\t", "x".repeat(201), "x".repeat(5000), {}, ["Q"], { id: Q }])) {
     const w = world();
     const calls = [];
     w.store.recordCapturedFor = (a) => { calls.push(a); return { recorded: true }; };
@@ -217,8 +221,8 @@ test("R46 R19 (controls): a session parked by the daemon, by another caller or b
   for (const s of w.store.state.sessions.values()) assert.equal("opened_by" in s.state, false, "no member recorded for a caller that is no member session");
   for (const by of ["m1", "daemon", "class:admin", "admin", "bio-monitor"]) assert.deepEqual(openCaptures(w.store, { by, now }).captures, [], by);
   /* a session saved before R19 (no member in its state), and one whose state is unreadable */
-  w.store.saveCaptureSession({ session: "cs_old", locator: "https://w.example/old", primarySha: "a".repeat(64), primaryFile: "snapshots/old", base: "https://w.example/old", state: { queue: [{}] } });
-  w.store.saveCaptureSession({ session: "cs_bad", locator: "https://w.example/bad", primarySha: "b".repeat(64), primaryFile: "snapshots/bad", base: "https://w.example/bad", state: "not an object" });
+  w.store.saveCaptureSession(/** @type {FixtureSessionSave} a hand-written session, as the store saves it */ (/** @type {unknown} */ ({ session: "cs_old", locator: "https://w.example/old", primarySha: "a".repeat(64), primaryFile: "snapshots/old", base: "https://w.example/old", state: { queue: [{}] } })));
+  w.store.saveCaptureSession(/** @type {FixtureSessionSave} a hand-written session, as the store saves it */ (/** @type {unknown} */ ({ session: "cs_bad", locator: "https://w.example/bad", primarySha: "b".repeat(64), primaryFile: "snapshots/bad", base: "https://w.example/bad", state: "not an object" })));
   w.store.saveCaptureSession({ session: "cs_noq", locator: "https://w.example/noq", primarySha: "c".repeat(64), primaryFile: "snapshots/noq", base: "https://w.example/noq", state: { opened_by: "m1" } });
   assert.deepEqual(openCaptures(w.store, { by: "m1", now }).captures, [], "no member, unreadable state, nothing outstanding: none is listed");
   /* negative control: a member's own session beside them is listed alone */
@@ -232,7 +236,7 @@ test("R46 R19 (controls): a session parked by the daemon, by another caller or b
   assert.deepEqual(openCaptures(w.store), { ok: true, captures: [], truncated: false });
   /* a store that cannot answer, or throws, gives an empty list and never throws */
   for (const bad of [null, undefined, {}, { liveCaptureSessions: () => { throw new Error("down"); } }, { liveCaptureSessions: () => "no" }, { liveCaptureSessions: () => [null, 5, {}] }])
-    assert.deepEqual(openCaptures(bad, { by: "m1", now }), { ok: true, captures: [], truncated: false });
+    assert.deepEqual(openCaptures(/** @type {CaptureStore | null | undefined} a store that cannot answer, as the test scripts it */ (/** @type {unknown} */ (bad)), { by: "m1", now }), { ok: true, captures: [], truncated: false });
 });
 
 test("R46: newest started first, at most OPEN_CAPTURES_MAX with `truncated`", async () => {
@@ -241,8 +245,8 @@ test("R46: newest started first, at most OPEN_CAPTURES_MAX with `truncated`", as
   const base = Date.parse("2026-05-06T00:00:00Z");
   for (let i = 0; i < 52; i++) {
     pinClock(w.store, base + i * 60000);
-    w.store.saveCaptureSession({ session: `cs_${String(i).padStart(2, "0")}`, locator: `https://w.example/${i}`, primarySha: sha(`p${i}`), primaryFile: `snapshots/p${i}`, base: `https://w.example/${i}`,
-                                 state: { queue: Array.from({ length: i + 1 }, () => ({})), opened_by: i % 13 === 0 ? "m2" : "m1" }, ttlMs: 24 * 3600000 });
+    w.store.saveCaptureSession(/** @type {FixtureSessionSave} a hand-written session, as the store saves it */ (/** @type {unknown} */ ({ session: `cs_${String(i).padStart(2, "0")}`, locator: `https://w.example/${i}`, primarySha: sha(`p${i}`), primaryFile: `snapshots/p${i}`, base: `https://w.example/${i}`,
+                                 state: { queue: Array.from({ length: i + 1 }, () => ({})), opened_by: i % 13 === 0 ? "m2" : "m1" }, ttlMs: 24 * 3600000 })));
   }
   const now = "2026-05-06T02:00:00Z";
   const got = openCaptures(w.store, { by: "m1", now });
@@ -255,8 +259,8 @@ test("R46: newest started first, at most OPEN_CAPTURES_MAX with `truncated`", as
   /* over the bound */
   for (let i = 52; i < 60; i++) {
     pinClock(w.store, base + i * 60000);
-    w.store.saveCaptureSession({ session: `cs_${i}`, locator: `https://w.example/${i}`, primarySha: sha(`p${i}`), primaryFile: `snapshots/p${i}`, base: `https://w.example/${i}`,
-                                 state: { queue: [{}], opened_by: "m1" }, ttlMs: 24 * 3600000 });
+    w.store.saveCaptureSession(/** @type {FixtureSessionSave} a hand-written session, as the store saves it */ (/** @type {unknown} */ ({ session: `cs_${i}`, locator: `https://w.example/${i}`, primarySha: sha(`p${i}`), primaryFile: `snapshots/p${i}`, base: `https://w.example/${i}`,
+                                 state: { queue: [{}], opened_by: "m1" }, ttlMs: 24 * 3600000 })));
   }
   const over = openCaptures(w.store, { by: "m1", now: "2026-05-06T03:00:00Z" });
   assert.deepEqual([over.captures.length, over.truncated], [50, true]);
@@ -279,8 +283,8 @@ const hold = async (w, bytes, url = "https://f.example/x") => {
 
 test("R48: a held capture never opened is decided (ARCHIVE_NOT_HELD, then NOT_AN_ARCHIVE by R17's rule, before any listing) in at most ARCHIVE_CHECK_READS reads of the evidence store: a plain file, an office file and a ZIP archive; the answers are what they were", async () => {
   assert.equal(ARCHIVE_CHECK_READS, 2);
-  const cases = [["a plain file", new TextEncoder().encode("just words, no archive"), "NOT_AN_ARCHIVE"], ["an office file", docx(), "NOT_AN_ARCHIVE"],
-                 ["a ZIP archive", makeZip([{ name: "a", data: "a" }, { name: "b", data: "b" }]), null]];
+  const cases = /** @type {Array<[string, Uint8Array, "NOT_AN_ARCHIVE" | null]>} each capture with the refusal it is answered */ ([["a plain file", new TextEncoder().encode("just words, no archive"), "NOT_AN_ARCHIVE"], ["an office file", docx(), "NOT_AN_ARCHIVE"],
+                 ["a ZIP archive", makeZip([{ name: "a", data: "a" }, { name: "b", data: "b" }]), null]]);
   for (const [what, bytes, refusal] of cases) {
     const w = world();
     await hold(w, bytes);
@@ -304,8 +308,8 @@ test("R48: a held capture never opened is decided (ARCHIVE_NOT_HELD, then NOT_AN
 test("R48: the same decision on a capture held in parts reads each part once (one head of the whole key, then a head and, for a store with no stored checksum, a read of each part): at most 1 + 2 a part, never a part twice; its answer is what it was. A capture within MULTIPART_KEEP_MAX is held whole too (C5) and costs what a whole one costs", async () => {
   /* varied bytes, so the parts are distinct objects (identical parts share one digest and one object) */
   const big = Buffer.from(Array.from({ length: 33 * 1024 }, (_, i) => String.fromCharCode(33 + (i * 7919) % 90).repeat(1024)).join(""));
-  const cases = [["a ZIP archive in parts", makeZip([{ name: "big", data: big, method: 0 }, { name: "b", data: "b" }]), true],
-                 ["an office file in parts", docx(big), false]];
+  const cases = /** @type {Array<[string, Uint8Array, boolean]>} each capture, and whether it is an archive */ ([["a ZIP archive in parts", makeZip([{ name: "big", data: big, method: 0 }, { name: "b", data: "b" }]), true],
+                 ["an office file in parts", docx(big), false]]);
   for (const [what, bytes, isZip] of cases) {
     const w = world();
     w.b.checksums = false;   // a store that gives no stored checksum: each part is read to be verified
@@ -329,8 +333,8 @@ test("R48: the same decision on a capture held in parts reads each part once (on
   }
   /* within the bound the capture is held whole as well (C5), and its decision costs what a whole one costs: a head, and a read of the bytes */
   const small = "x".repeat(9 * 1024 * 1024);
-  for (const [what, bytes, isZip] of [["a ZIP archive kept whole", makeZip([{ name: "big", data: small, method: 0 }, { name: "b", data: "b" }]), true],
-                                      ["an office file kept whole", docx(small), false]]) {
+  for (const [what, bytes, isZip] of /** @type {Array<[string, Uint8Array, boolean]>} each capture, and whether it is an archive */ ([["a ZIP archive kept whole", makeZip([{ name: "big", data: small, method: 0 }, { name: "b", data: "b" }]), true],
+                                      ["an office file kept whole", docx(small), false]])) {
     const w = world();
     const url = "https://f.example/mid";
     const c = await run(w, { [url]: () => new Response(bytes, { headers: { "content-type": "application/octet-stream" } }) }, { locator: url });
@@ -413,7 +417,7 @@ test("R30 (T50, N1064): no place name any jurisdiction profile states (read from
   const places = new Set();
   const generic = /^(?:city|town|county|village|state)\s+of\s+|\s+county$|\s*\(test\)$/gi;
   for (const l of jurisdictions.list()) {
-    const p = jurisdictions.get(l.id);
+    const p = /** @type {Profile} a profile the list names is held */ (jurisdictions.get(l.id));
     for (const c of [...l.covers, ...((p.local_names || []).filter((n) => n.kind === "place").map((n) => n.name))]) {
       places.add(c.toLowerCase());
       const stem = c.replace(generic, "").trim().toLowerCase();
