@@ -6,12 +6,35 @@ import { filedWorld as world, pdf, sha, enc, T0 } from "./fixture.mjs";
 import { makeZip } from "../../make-zip.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { FILE_SAFETY_CHECKS, FILE_SAFETY_POLL_MS, derivedKey, fileSafetyOps, readingStatement } from "../../../src/file-safety/index.mjs";
+/** @import { CheckCode, FileSafetyRefusal } from "../../../src/file-safety/index.mjs" */
+/** @import { BucketCall, ScriptVerdict } from "./fixture.mjs" */
 
+/** An answer of this module's acts (its refusal, a served file, or what it did), or null. @typedef {{readonly ok?: unknown} | null} Answer */
+
+/** @param {CheckCode} code */
 const row = (code) => ({ check: FILE_SAFETY_CHECKS[code].check, translation: FILE_SAFETY_CHECKS[code].translation });
-const refused = (r, code) => {
+/** The members of an answer as reading them gives them: undefined when the answer holds none (or is null).
+ *  @param {Answer} r @returns {{ok: unknown, code: unknown, check: unknown, translation: unknown, detail: unknown, status: unknown}} */
+const said = (r) => (r === null ? { ok: undefined, code: undefined, check: undefined, translation: undefined, detail: undefined, status: undefined }
+  : { ok: "ok" in r ? r.ok : undefined, code: "code" in r ? r.code : undefined, check: "check" in r ? r.check : undefined,
+      translation: "translation" in r ? r.translation : undefined, detail: "detail" in r ? r.detail : undefined,
+      status: "status" in r ? r.status : undefined });
+/** @param {Answer} r @param {CheckCode} code @returns {asserts r is FileSafetyRefusal} */
+function refused(r, code) {
   assert.ok(!(r instanceof Response), `${code}: it served`);
-  assert.deepEqual({ code: r.code, check: r.check, translation: r.translation }, { code, ...row(code) });
+  const a = said(r);
+  assert.deepEqual({ code: a.code, check: a.check, translation: a.translation }, { code, ...row(code) });
+}
+/** The metadata a recorded `put` was handed (asserting the call is one), or undefined when it was handed none.
+ *  @param {BucketCall | undefined} c @returns {unknown} */
+const metaOf = (c) => {
+  assert.ok(c && c[0] === "put");
+  const o = c[2];
+  assert.ok(o !== undefined);
+  return "customMetadata" in o ? o.customMetadata : undefined;
 };
+/** A row of this module's checks by a code an answer gave, or undefined when no row has that code. @param {unknown} code */
+const rowOf = (code) => Object.entries(FILE_SAFETY_CHECKS).find(([k]) => k === code)?.[1];
 const XCT = `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>`;
 const WB = `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Budget" sheetId="1" r:id="rId1"/></sheets></workbook>`;
 const RELS = `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLink" Target="https://evil.example/x" TargetMode="External"/></Relationships>`;
@@ -30,30 +53,35 @@ test("R11: `safeView` by route: PDFs and office documents answer the image-only 
   const body = new Uint8Array(await r.arrayBuffer());
   assert.deepEqual(body, enc(`%PDF-1.4 image-only view of ${p}`));
   assert.equal(r.headers.get("content-type"), "application/pdf");
-  const d = JSON.parse(r.headers.get("x-file-safety"));
+  /* `?? "null"`: as JSON.parse reads a missing header */
+  const d = JSON.parse(r.headers.get("x-file-safety") ?? "null");
+  assert.ok(typeof d === "object" && d !== null && "statement" in d && typeof d.statement === "object" && d.statement !== null
+            && "words" in d.statement, "the header states the view");
   assert.deepEqual(d, { kind: "pdf", derived: true, of: p, sha256: sha(body), pages: 2, source_pages: 3, truncated: true,
                         statement: { key: "file-safety.index.safe_view_first_pages", pages: 2, source_pages: 3, words: d.statement.words },
                         original: { may_open: true, path: "warned", why: null, reading: readingStatement() } });
   assert.deepEqual(d.original, (({ ok, captureSha, ...x }) => x)(await w.fs.originalState({ captureSha: p, viewer: "member:m1" })));
-  assert.deepEqual(w.calls("/render").map((c) => c.body.route), ["pdf"]);
+  assert.deepEqual(w.calls("/render").map((c) => c.body?.route), ["pdf"]);
   /* an office document renders by the office route; the renderer's refusal is stated */
   const o = await w.capture(docx());
   await w.fs.renderBatch({});
-  assert.deepEqual(w.calls("/render").map((c) => c.body.route), ["pdf", "office"]);
+  assert.deepEqual(w.calls("/render").map((c) => c.body?.route), ["pdf", "office"]);
   const f = await w.fs.safeView({ captureSha: o, viewer: "member:m1" });
   refused(f, "SAFE_VIEW_FAILED");
   assert.deepEqual([f.renderer_reason, f.renderer_detail], ["RENDER_FAILED", "soffice exited 1"]);
   /* a spreadsheet: its cells as the file holds them */
   const x = await w.capture(xlsx());
   const v = await w.fs.safeView({ captureSha: x, viewer: "member:m1" });
+  if (v instanceof Response || !v.ok || v.kind !== "data") assert.fail("expected the data view");
   assert.deepEqual([v.ok, v.kind, v.derived, v.of], [true, "data", true, x]);
   assert.deepEqual(v.sheets, [{ name: "Budget", cells: [{ ref: "A1", value: "0.1", type: "number" }, { ref: "B1", value: "99", type: "number" }, { ref: "C1", value: "label", type: "text" }],
                                 rows: { from: 1, to: 1 }, total_rows: 1, truncated: false, next_row: null }]);
   assert.deepEqual([v.sheets_total, v.sheets_truncated], [1, false]);
   assert.deepEqual(v.original, { may_open: true, path: "warned", why: null, reading: readingStatement() }, "the external link makes it high; nothing was followed");
-  assert.equal(w.calls("/render").filter((c) => c.body.target.capture_sha === x).length, 0, "no render is asked for data");
+  assert.equal(w.calls("/render").filter((c) => { assert.ok(c.body?.target); return c.body.target.capture_sha === x; }).length, 0, "no render is asked for data");
   const c = await w.capture(enc("year,amount\n2025,310000\n"));
-  assert.deepEqual((await w.fs.safeView({ captureSha: c, viewer: "member:m1" })).sheets, [{ name: "csv", cells: [
+  const cv = await w.fs.safeView({ captureSha: c, viewer: "member:m1" });
+  assert.deepEqual("sheets" in cv ? cv.sheets : undefined, [{ name: "csv", cells: [
     { ref: "A1", value: "year", type: "text" }, { ref: "B1", value: "amount", type: "text" }, { ref: "A2", value: "2025", type: "text" }, { ref: "B2", value: "310000", type: "text" }],
     rows: { from: 1, to: 2 }, total_rows: 2, truncated: false, next_row: null }]);
   /* no safe view for another format */
@@ -62,7 +90,7 @@ test("R11: `safeView` by route: PDFs and office documents answer the image-only 
   /* R8's first two */
   refused(await w.fs.safeView({ captureSha: sha("nothing"), viewer: "member:m1" }), "FILE_NOT_HELD");
   w.project("PROJ-1", "m1"); w.home(p, "INFO-P", { project: "PROJ-1" });
-  assert.equal((await w.fs.safeView({ captureSha: p, viewer: "member:m2" })).code, "FILE_NOT_HELD");
+  assert.equal(said(await w.fs.safeView({ captureSha: p, viewer: "member:m2" })).code, "FILE_NOT_HELD");
   /* no renderer bound */
   const n = world({ bound: false });
   refused(await n.fs.safeView({ captureSha: await n.capture(pdf(false, "n")), viewer: "member:m1" }), "RENDERER_ABSENT");
@@ -81,12 +109,12 @@ test("R12: `renderBatch` renders queued files after their capture, never inside 
   const put = w.bucket.calls.find((c) => c[0] === "put" && c[1] === derivedKey("bio", view));
   assert.ok(put, "stored under its own digest outside captures/");
   assert.equal(put[1], `bio/derived/${view}`);
-  assert.deepEqual(put[2].customMetadata, { derived: "true", of: s, kind: "safe-view" });
+  assert.deepEqual(metaOf(put), { derived: "true", of: s, kind: "safe-view" });
   assert.equal(w.bucket.held.has(`bio/captures/${view}`), false);
-  assert.equal((await w.fs.safeView({ captureSha: s, viewer: "member:m1" })).status, 200, "served under the hold");
-  assert.equal(w.row("SELECT COUNT(*) AS n FROM captured_locators WHERE capture_sha = ?", view).n, 0);
-  assert.equal(w.row("SELECT COUNT(*) AS n FROM register WHERE capture_sha = ?", view).n, 0);
-  assert.equal(w.row("SELECT COUNT(*) AS n FROM fs_files WHERE capture_sha = ?", view).n, 0, "not queued as a capture");
+  assert.equal(said(await w.fs.safeView({ captureSha: s, viewer: "member:m1" })).status, 200, "served under the hold");
+  assert.equal(w.row("SELECT COUNT(*) AS n FROM captured_locators WHERE capture_sha = ?", view)?.n, 0);
+  assert.equal(w.row("SELECT COUNT(*) AS n FROM register WHERE capture_sha = ?", view)?.n, 0);
+  assert.equal(w.row("SELECT COUNT(*) AS n FROM fs_files WHERE capture_sha = ?", view)?.n, 0, "not queued as a capture");
   assert.equal(w.prov.captureGrade(view).route, "unrecorded", "never graded by a route");
   /* rendered once: a second batch asks nothing */
   await w.fs.renderBatch({});
@@ -113,7 +141,9 @@ test("R12: `renderBatch` renders queued files after their capture, never inside 
 });
 
 test("R33 (K1929 (4); N753): `requestSafeCopy` asks the first on CDR tool for a rebuilt file, stored under its own digest outside captures/ naming its original and the tool, never registered, a capture, graded or chained; then scanned by ClamAV with a copy note; `safeCopy` answers {kind: copy, derived: true, of, sha256, content_type, removed, tool, original} and its bytes, or NO_SAFE_COPY, SAFE_COPY_PENDING, SAFE_COPY_FAILED with the tool's reason, SAFE_COPY_WITHHELD when its ClamAV note is not clean, and R8's first two; it opens for a high file without a deeper check and under a scan hold; a routine CDR tool queues every file; the copy's scan reads it where it is stored (file-scanner R2's area derived), a clean verdict releasing it and a found, unknown or not_scanned one withholding it", async () => {
+  /** @type {ScriptVerdict} */
   let copyScan = { result: "clean" };
+  /** @type {string | null} */
   let holdThis = null;
   const w = world({ scan: { clamav: (x) => (x === holdThis ? { result: "found", findings: ["Pdf.Exploit.H"] } : { result: "clean" }), copyScan: () => copyScan, cdr: (s) => (s === sha(pdf(true, "unsupported")) ? { code: "CDR_UNSUPPORTED_TYPE" } : { bytes: enc(`rebuilt ${s}`), removed: ["javascript", "open-action"] }) } });
   const s = await w.capture(pdf(true, "copy"));
@@ -126,24 +156,26 @@ test("R33 (K1929 (4); N753): `requestSafeCopy` asks the first on CDR tool for a 
   assert.ok(r instanceof Response);
   const bytes = new Uint8Array(await r.arrayBuffer());
   assert.deepEqual(bytes, enc(`rebuilt ${s}`));
-  const d = JSON.parse(r.headers.get("x-file-safety"));
+  const d = JSON.parse(r.headers.get("x-file-safety") ?? "null");
   assert.deepEqual(d, { kind: "copy", derived: true, of: s, sha256: sha(bytes), content_type: "application/pdf", removed: ["javascript", "open-action"],
                         tool: "glasswall-halo", original: { may_open: true, path: "warned", why: null, reading: readingStatement() } });
   const put = w.bucket.calls.find((c) => c[0] === "put" && c[1] === derivedKey("bio", sha(bytes)));
-  assert.deepEqual(put[2].customMetadata, { derived: "true", of: s, kind: "safe-copy", tool: "glasswall-halo" });
+  assert.deepEqual(metaOf(put), { derived: "true", of: s, kind: "safe-copy", tool: "glasswall-halo" });
   /* scanned by ClamAV where it is stored, the derived area (file-scanner R2): the copy note, beside the original's notes */
-  const scan = w.calls("/scan").find((c) => c.body.targets.some((t) => t.area === "derived"));
-  assert.deepEqual(scan.body, { store: "bio", targets: [{ capture_sha: sha(bytes), parts: null, area: "derived" }] });
-  assert.deepEqual(w.fs.verdictNotes({ captureSha: s }).notes.filter((n) => n.kind === "copy").map((n) => [n.tool, n.result]), [["clamav", "clean"]]);
+  const scan = w.calls("/scan").find((c) => { assert.ok(c.body?.targets); return c.body.targets.some((t) => t.area === "derived"); });
+  assert.deepEqual(scan?.body, { store: "bio", targets: [{ capture_sha: sha(bytes), parts: null, area: "derived" }] });
+  const notes = w.fs.verdictNotes({ captureSha: s });
+  if (!notes.ok) assert.fail(JSON.stringify(notes));
+  assert.deepEqual(notes.notes.filter((n) => n.kind === "copy").map((n) => [n.tool, n.result]), [["clamav", "clean"]]);
   /* never a capture, never graded */
-  assert.equal(w.row("SELECT COUNT(*) AS n FROM captured_locators WHERE capture_sha = ?", sha(bytes)).n, 0);
+  assert.equal(w.row("SELECT COUNT(*) AS n FROM captured_locators WHERE capture_sha = ?", sha(bytes))?.n, 0);
   assert.equal(w.prov.homeOf(sha(bytes)), null);
-  assert.equal(w.row("SELECT COUNT(*) AS n FROM fs_files WHERE capture_sha = ?", sha(bytes)).n, 0);
+  assert.equal(w.row("SELECT COUNT(*) AS n FROM fs_files WHERE capture_sha = ?", sha(bytes))?.n, 0);
   /* under a scan hold it stays available */
   holdThis = s;
   await w.fs.scanBatch({});
   assert.ok((await w.fs.threatOf({ captureSha: s })).scan_hold);
-  assert.equal((await w.fs.safeCopy({ captureSha: s, viewer: "member:m1" })).status, 200);
+  assert.equal(said(await w.fs.safeCopy({ captureSha: s, viewer: "member:m1" })).status, 200);
   /* the tool's refusal is stated */
   const u = await w.capture(pdf(true, "unsupported"));
   assert.equal((await w.fs.requestSafeCopy({ captureSha: u, viewer: "member:m1" })).state, "failed");
@@ -151,7 +183,9 @@ test("R33 (K1929 (4); N753): `requestSafeCopy` asks the first on CDR tool for a 
   refused(f, "SAFE_COPY_FAILED");
   assert.equal(f.tool_reason, "CDR_UNSUPPORTED_TYPE");
   /* (N753) withheld while its ClamAV note is not clean: a not_scanned or unknown verdict, and a found one */
-  for (const [tag, v] of [["ns", { result: "not_scanned", reason: "SIGNATURES_STALE" }], ["unk", { result: "unknown", detail: "LIMIT:x" }]]) {
+  /** @type {[string, ScriptVerdict][]} */
+  const withheld = [["ns", { result: "not_scanned", reason: "SIGNATURES_STALE" }], ["unk", { result: "unknown", detail: "LIMIT:x" }]];
+  for (const [tag, v] of withheld) {
     copyScan = v;
     const h = await w.capture(pdf(true, `withheld ${tag}`));
     assert.equal((await w.fs.requestSafeCopy({ captureSha: h, viewer: "member:m1" })).state, "withheld", tag);
@@ -166,7 +200,7 @@ test("R33 (K1929 (4); N753): `requestSafeCopy` asks the first on CDR tool for a 
   refused(await w.fs.safeCopy({ captureSha: sha("x"), viewer: "member:m1" }), "FILE_NOT_HELD");
   refused(await w.fs.requestSafeCopy({ captureSha: sha("x"), viewer: "member:m1" }), "FILE_NOT_HELD");
   w.project("PROJ-1", "m1"); w.home(s, "INFO-P", { project: "PROJ-1" });
-  assert.equal((await w.fs.safeCopy({ captureSha: s, viewer: "member:m2" })).code, "FILE_NOT_HELD");
+  assert.equal(said(await w.fs.safeCopy({ captureSha: s, viewer: "member:m2" })).code, "FILE_NOT_HELD");
   assert.ok(tool);
   /* a routine CDR tool queues every captured file, made at the render wake (R32). No catalogued CDR descriptor states
      the organization's own servers as its recipient today (reported to BOB), so the tool's use is set as R28 would
@@ -179,7 +213,7 @@ test("R33 (K1929 (4); N753): `requestSafeCopy` asks the first on CDR tool for a 
                    [[q1, "queued"], [q2, "queued"]].sort());
   const rb = await k.fs.renderBatch({});
   assert.deepEqual(rb.copies, { made: 2, failed: 0, queued: 0 });
-  assert.equal((await k.fs.safeCopy({ captureSha: q1, viewer: "member:m1" })).status, 200);
+  assert.equal(said(await k.fs.safeCopy({ captureSha: q1, viewer: "member:m1" })).status, 200);
 });
 
 test("R37: a safe view and a safe copy are never a capture: provenance holds no register row, receipt or chain naming their digests, so nothing can cite them", async () => {
@@ -189,9 +223,10 @@ test("R37: a safe view and a safe copy are never a capture: provenance holds no 
   await w.tool("glasswall-halo", { config: { host: "halo.example.org" } });
   await w.fs.renderBatch({});
   await w.fs.requestSafeCopy({ captureSha: s, viewer: "member:m1" });
-  const view = w.row("SELECT render_sha FROM fs_files WHERE capture_sha = ?", s).render_sha;
-  const copy = w.row("SELECT copy_sha FROM fs_copies WHERE capture_sha = ?", s).copy_sha;
+  const view = w.row("SELECT render_sha FROM fs_files WHERE capture_sha = ?", s)?.render_sha;
+  const copy = w.row("SELECT copy_sha FROM fs_copies WHERE capture_sha = ?", s)?.copy_sha;
   assert.ok(view && copy && view !== copy);
+  assert.ok(typeof view === "string" && typeof copy === "string", "digests");
   const prov = JSON.stringify([w.rows("SELECT * FROM register"), w.rows("SELECT * FROM captured_locators"), w.prov.receipts({}).rows]);
   for (const d of [view, copy]) {
     assert.doesNotMatch(prov, new RegExp(d), "no register row or receipt names it");
@@ -212,12 +247,19 @@ test("R43 (T47; N941, K231): with a renderer bound, a render queue that cannot b
   const ct = await w.tool("glasswall-halo", { config: { host: "halo.example.org" } });
   w.exec("UPDATE fs_tools SET use = 'routine' WHERE tool_id = ?", ct);
   const s = await w.capture(pdf(false, "queued"));
+  /** @param {unknown} r @param {string} what */
   const unreadable = (r, what) => {
     assert.ok(!(r instanceof Response), what);
-    assert.deepEqual({ ok: r.ok, code: r.code, check: r.check, translation: r.translation },
+    /* the route answers unknown (fileSafetyOps); a primitive's members read undefined, which the comparison below refuses */
+    if (typeof r !== "object") assert.fail(what);
+    const a = said(r);
+    assert.deepEqual({ ok: a.ok, code: a.code, check: a.check, translation: a.translation },
                      { ok: false, code: "RENDER_QUEUE_UNREADABLE", ...row("RENDER_QUEUE_UNREADABLE") }, what);
-    assert.match(r.detail, /^Your team's Civicsmith /, what);
-    assert.doesNotMatch(r.detail, /copy|instance|plane|server/i, `${what}: ${r.detail}`);
+    /* assert.match refuses a detail that is not a string */
+    const detail = a.detail;
+    if (typeof detail !== "string") assert.fail(what);
+    assert.match(detail, /^Your team's Civicsmith /, what);
+    assert.doesNotMatch(detail, /copy|instance|plane|server/i, `${what}: ${detail}`);
   };
   /* the files queued to render cannot be read */
   w.exec("ALTER TABLE fs_files RENAME TO fs_files_away");
@@ -225,7 +267,7 @@ test("R43 (T47; N941, K231): with a renderer bound, a render queue that cannot b
   unreadable(a, "views");
   for (const k of COUNTS) assert.equal(k in a, false, `no count: ${k}`);
   assert.deepEqual([w.calls("/render").length, w.calls("/provider/cdr").length], [0, 0], "nothing rendered or copied");
-  assert.equal(w.row("SELECT state FROM fs_copies WHERE capture_sha = ?", s).state, "queued", "the copy still waits");
+  assert.equal(w.row("SELECT state FROM fs_copies WHERE capture_sha = ?", s)?.state, "queued", "the copy still waits");
   /* the next round: the wake a poll after the batch, never null while it waits */
   const last = w.clock.now;
   assert.equal(w.fs.renderWake(last), last + FILE_SAFETY_POLL_MS);
@@ -236,13 +278,16 @@ test("R43 (T47; N941, K231): with a renderer bound, a render queue that cannot b
   unreadable(b, "copies");
   for (const k of COUNTS) assert.equal(k in b, false, `no count: ${k}`);
   assert.equal(w.calls("/render").length, 0, "nothing rendered");
-  assert.equal(w.row("SELECT render_state FROM fs_files WHERE capture_sha = ?", s).render_state, "queued");
+  assert.equal(w.row("SELECT render_state FROM fs_files WHERE capture_sha = ?", s)?.render_state, "queued");
   /* through its route too */
-  unreadable(await fileSafetyOps(w.fs, new URL("http://x/renderbatch"), {}, w.env).renderbatch(), "route");
+  const renderbatch = fileSafetyOps(w.fs, new URL("http://x/renderbatch"), {}, w.env).renderbatch;
+  assert.ok(renderbatch, "the route");
+  unreadable(await renderbatch(), "route");
   /* read again on the next round: readable once more, the batch renders and copies */
   w.exec("ALTER TABLE fs_copies_away RENAME TO fs_copies");
   w.tick(FILE_SAFETY_POLL_MS);
   const c = await w.fs.renderBatch({});
+  if (!c.ok) assert.fail(JSON.stringify(c));
   assert.deepEqual([c.ok, c.rendered, c.copies.made, c.remaining], [true, 1, 1, 0]);
   assert.equal(w.fs.renderWake(w.clock.now), null, "nothing left: no wake");
   /* a fault once rendering began: the same code, with what was done as numbers, never null */
@@ -256,14 +301,14 @@ test("R43 (T47; N941, K231): with a renderer bound, a render queue that cannot b
   const g = await f.fs.renderBatch({});
   unreadable(g, "after some were rendered");
   assert.deepEqual([g.rendered, g.copies_made], [0, 0]);
-  assert.equal(f.row("SELECT render_state FROM fs_files WHERE capture_sha = ?", one).render_state, "done");
-  assert.equal(f.row("SELECT COUNT(*) AS n FROM fs_files WHERE render_state = 'queued'").n, 1, "the rest wait for the next round");
+  assert.equal(f.row("SELECT render_state FROM fs_files WHERE capture_sha = ?", one)?.render_state, "done");
+  assert.equal(f.row("SELECT COUNT(*) AS n FROM fs_files WHERE render_state = 'queued'")?.n, 1, "the rest wait for the next round");
   /* control: with no renderer bound, RENDERER_ABSENT as before, its row unmoved */
   const n = world({ bound: false });
   await n.capture(pdf(false, "unbound"));
   n.exec("DROP TABLE fs_files");
   const r = await n.fs.renderBatch({});
-  assert.deepEqual({ code: r.code, check: r.check, where: FILE_SAFETY_CHECKS[r.code].where },
+  assert.deepEqual({ code: r.code, check: r.check, where: rowOf(r.code)?.where },
                    { code: "RENDERER_ABSENT", check: "C-140.13", where: "src/file-safety/index.mjs renderBatch > is-renderer-bound" });
   assert.equal(n.fs.renderWake(T0), null, "no renderer bound: no wake");
 });

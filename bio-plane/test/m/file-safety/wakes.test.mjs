@@ -6,18 +6,31 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { filedWorld as world, pdf, sha, T0, DAY } from "./fixture.mjs";
 import { FileSafety, FILE_SAFETY_POLL_MS, REPUTATION_REFRESH_MS, RESCAN_INTERVAL_MS, FILE_WORK_BATCHES, WAITING_RECHECK_MS } from "../../../src/file-safety/index.mjs";
+/** @import { World, ScriptVerdict, ScriptRefresh } from "./fixture.mjs" */
+/** @import { Fields } from "../../../src/file-safety/index.mjs" */
 
 const HOUR = 3_600_000;
 const POLL = FILE_SAFETY_POLL_MS;
 /* A second instance on the same storage: a restart. */
+/** @param {World} w @returns {FileSafety} */
 const restarted = (w) => new FileSafety({ sql: w.st.sql, record: w.record, membership: w.membership, credentials: w.credentials,
   provenance: w.prov, acquisition: w.acq, env: w.env, now: () => w.clock.now });
+/** @returns {Promise<void>} */
 const settle = () => new Promise((r) => setImmediate(r));
+/** Whether a value has members to read. @param {unknown} x @returns {x is Fields} */
+const isFields = (x) => typeof x === "object" && x !== null;
+/** A listener's event, its members read as reading them off the value does (null and undefined have none to read).
+ *  @param {unknown} e @returns {Fields} */
+const membersOf = (e) => {
+  if (e === null || e === undefined) throw new TypeError(`Cannot read properties of ${e}`);
+  return isFields(e) ? e : {};
+};
 
 test("R39: scanWake answers null with no scanner bound or no file held; now while the last scanBatch answered remaining above 0; else the earliest instant a file falls due (R4), a newly queued file at once (never before now), a file the last batch could not resolve no sooner than a poll after it; kept across a restart; it writes nothing and never throws", async () => {
   const none = world({ bound: false });
   await none.capture(pdf(false, "n"));
   assert.equal(none.fs.scanWake(T0), null, "no scanner bound");
+  /** @type {(s: string) => ScriptVerdict | "hang" | "fail"} */
   let verdict = () => ({ result: "clean" });
   const w = world({ scan: { clamav: (s) => verdict(s) } });
   assert.equal(w.fs.scanWake(T0), null, "no file held");
@@ -107,6 +120,7 @@ test("R39: renderWake answers null while no file's view and no safe copy is queu
   w.tick(1000);
   w.exec("UPDATE fs_deeper SET pending = 'x' WHERE state = 'running'");
   const u = await w.fs.deeperBatch({});
+  if (u.ok) assert.fail("the batch is refused");
   assert.equal(u.code, "DEEPER_CHECKS_UNREADABLE");
   assert.equal(w.fs.deeperWake(w.clock.now), w.clock.now + POLL);
   w.exec("DROP TABLE fs_deeper");
@@ -134,6 +148,7 @@ test("R39 (T38): renderWake answers null with no renderer bound (the scanner bin
 });
 
 test("R39: forwardWake answers null while no log tool is on, else the start of the first whole UTC hour after the end of the last period forwarded with ok (at the first, the start of the current hour); reputationWake null while no url_reputation tool with a local list is on, else its last refresh that answered ok plus REPUTATION_REFRESH_MS, or now when none has (a failed try retried no sooner than a poll after it); each kept across a restart, writes nothing and never throws", async () => {
+  /** @type {() => ScriptRefresh} */
   let gwr = () => ({ ok: true, list_version: "v", fetched_at: "x" });
   const w = world({ scan: { refresh: { "google-web-risk": () => gwr(), "cloudflare-intel": () => ({ ok: false, code: "NO_LOCAL_LIST" }) } } });
   w.clock.now = T0 + 20 * 60_000;   /* 12:20 */
@@ -184,17 +199,22 @@ test("R40: onFileWork(module, fn) registers once (a second by one module LISTENE
   const w = world();
   for (const [m, fn, code] of [["", () => {}, "LISTENER_MALFORMED"], ["scheduler", "not a function", "LISTENER_MALFORMED"]]) {
     const r = w.fs.onFileWork(m, fn);
+    if (r.ok) assert.fail("the registration is refused");
     assert.deepEqual([r.ok, r.code], [false, code]);
   }
+  /** @type {unknown[]} */
   const heard = [];
-  assert.deepEqual(w.fs.onFileWork("scheduler", (e) => heard.push(e)), { ok: true, module: "scheduler" });
+  assert.deepEqual(w.fs.onFileWork("scheduler", (/** @type {unknown} */ e) => heard.push(e)), { ok: true, module: "scheduler" });
   const again = w.fs.onFileWork("scheduler", () => {});
+  if (again.ok) assert.fail("the second registration is refused");
   assert.deepEqual([again.ok, again.code, again.module], [false, "LISTENER_DECLARED", "scheduler"]);
+  /** @type {unknown[]} */
   const other = [];
   w.fs.onFileWork("thrower", () => { throw new Error("boom"); });
   w.fs.onFileWork("rejecter", async () => { throw new Error("later boom"); });
-  w.fs.onFileWork("notices", (e) => other.push(e));
+  w.fs.onFileWork("notices", (/** @type {unknown} */ e) => other.push(e));
   /* a receipt: after the commit, not inside it; scan at once and render at its instant */
+  /** @type {number | null} */
   let inside = null;
   const r = w.record.transact(() => {
     const x = w.prov.recordReceipt({ address: "https://files.example/a", addressNorm: "https://files.example/a", captureSha: sha("bytes a"),
@@ -207,7 +227,7 @@ test("R40: onFileWork(module, fn) registers once (a second by one module LISTENE
   assert.equal(inside, 0, "nothing is called inside the act");
   assert.deepEqual(heard, [{ batch: "scan", at: T0 }, { batch: "render", at: T0 }]);
   assert.deepEqual(other, heard, "every listener, the throwing ones notwithstanding");
-  for (const e of heard) assert.deepEqual(Object.keys(e), ["batch", "at"], "no member, file or viewer");
+  for (const e of heard) assert.deepEqual(Object.keys(membersOf(e)), ["batch", "at"], "no member, file or viewer");
   /* a rolled-back act calls no one */
   w.record.transact(() => { w.prov.recordReceipt({ address: "https://files.example/b", addressNorm: "https://files.example/b", captureSha: sha("bytes b"),
                                                    retrieved: "2026-10-08T12:00:00Z", via: "direct" }); return { ok: false }; });
@@ -219,14 +239,15 @@ test("R40: onFileWork(module, fn) registers once (a second by one module LISTENE
   assert.equal(heard.length, 2);
   /* after a batch moves the answer later, a new receipt is sooner again */
   await w.fs.scanBatch({}); await w.fs.renderBatch({});
-  assert.equal(w.fs.scanWake(w.clock.now) > w.clock.now, true, "as the scheduler asks after a tick");
+  const next = w.fs.scanWake(w.clock.now);
+  assert.equal(next !== null && next > w.clock.now, true, "as the scheduler asks after a tick");
   /* the two receipts above named bytes the store never held: their views wait for them (R51), looked at again in an hour */
   assert.equal(w.fs.renderWake(w.clock.now), w.clock.now + WAITING_RECHECK_MS);
   w.tick(1000);
   await w.capture(pdf(false, "c3"));
   await settle();
-  assert.deepEqual(heard.slice(2).map((e) => e.batch), ["scan", "render"]);
-  assert.deepEqual(heard.slice(2).map((e) => e.at), [w.clock.now, w.fs.renderWake(w.clock.now)]);
+  assert.deepEqual(heard.slice(2).map((e) => membersOf(e).batch), ["scan", "render"]);
+  assert.deepEqual(heard.slice(2).map((e) => membersOf(e).at), [w.clock.now, w.fs.renderWake(w.clock.now)]);
   /* a tool switched on: a log tool's forward, a reputation tool's refresh */
   heard.length = 0;
   await w.tool("splunk-hec", { config: { host: "splunk.example.org" } });
@@ -247,12 +268,14 @@ test("R40: onFileWork(module, fn) registers once (a second by one module LISTENE
   w.exec("UPDATE fs_tools SET use = 'routine' WHERE tool_id = ?", ct);
   for (let i = 0; i < 6; i++) await w.fs.renderBatch({});   /* one render is begun per tick (R12) */
   /* nothing is queued: only the views waiting for bytes the store never held (R51) are left, at their own instant */
-  assert.equal(w.fs.renderWake(w.clock.now), Date.parse(w.row("SELECT MIN(render_wait_at) AS t FROM fs_files WHERE render_state = 'waiting'").t), "as the scheduler asks after a tick");
+  const waiting = w.row("SELECT MIN(render_wait_at) AS t FROM fs_files WHERE render_state = 'waiting'");
+  assert.ok(waiting, "the earliest wait is read");
+  assert.equal(w.fs.renderWake(w.clock.now), Date.parse(String(waiting.t)), "as the scheduler asks after a tick");
   w.tick(POLL + 1);
   const q = await w.capture(pdf(false, "copied"));
   await settle();
   assert.ok(w.row("SELECT 1 AS x FROM fs_copies WHERE capture_sha = ? AND state = 'queued'", q));
-  assert.ok(heard.some((e) => e.batch === "render"));
+  assert.ok(heard.some((e) => membersOf(e).batch === "render"));
   assert.ok(FILE_WORK_BATCHES.includes("render") && FILE_WORK_BATCHES.length === 5);
   assert.doesNotMatch(JSON.stringify([...heard, ...other]), /m1|boss|member|[0-9a-f]{64}/, "no member, file or viewer");
 });

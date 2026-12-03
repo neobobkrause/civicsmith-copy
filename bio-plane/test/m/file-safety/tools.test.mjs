@@ -11,20 +11,74 @@ import { PROVIDERS, REFUSED_PROVIDERS, HELD_PROVIDERS } from "../../../../file-s
 import { EICAR_FOUND, EICAR_NOT_FOUND } from "../../../../file-scanner/src/providers/routes.mjs";
 import { canonicalJson, sha256HexSync } from "../../../src/record-grammar/index.mjs";
 
+/** @import { CheckCode, Catalogue, Tool, Note, CountsRecord } from "../../../src/file-safety/index.mjs" */
+/** @import { World, ScannerCall, SentBody } from "./fixture.mjs" */
+/**
+ * What `securityToolAdd` is asked: every member optional, as its parameter states.
+ * @typedef {{providerId?: unknown, template?: unknown, config?: unknown, credentials?: unknown, handlingDigest?: unknown,
+ *   confirmRetention?: unknown, use?: unknown, monthlyLimit?: unknown, by?: unknown}} AddAsked
+ */
+/** The members of an answer these tests read by name. @typedef {"ok" | "code" | "check" | "translation" | "field" | "provider_reason" | "handling_digest" | "tool_id"} AnswerMember */
+
+/** @param {CheckCode} code @returns {{check: string, translation: string}} */
 const row = (code) => ({ check: FILE_SAFETY_CHECKS[code].check, translation: FILE_SAFETY_CHECKS[code].translation });
-const digestOf = (id) => sha256HexSync(canonicalJson(PROVIDERS.find((d) => d.provider_id === id).handling));
+/** The catalogue's descriptor of a provider; the test fails when the catalogue has none. @param {string} id */
+const provider = (id) => { const d = PROVIDERS.find((x) => x.provider_id === id); assert.ok(d, id); return d; };
+/** @param {string} id @returns {string} */
+const digestOf = (id) => sha256HexSync(canonicalJson(provider(id).handling));
+/** @param {World} w */
 const keyed = (w) => w.credentials.keyedServices().services.filter((s) => s.service.startsWith("security:"));
+/** A member of an answer by its name; undefined when the answer is not an object or has no such member.
+ *  @param {unknown} a @param {AnswerMember} k @returns {unknown} */
+const member = (a, k) => {
+  if (typeof a !== "object" || a === null) return undefined;
+  switch (k) {
+    case "ok": return "ok" in a ? a.ok : undefined;
+    case "code": return "code" in a ? a.code : undefined;
+    case "check": return "check" in a ? a.check : undefined;
+    case "translation": return "translation" in a ? a.translation : undefined;
+    case "field": return "field" in a ? a.field : undefined;
+    case "provider_reason": return "provider_reason" in a ? a.provider_reason : undefined;
+    case "handling_digest": return "handling_digest" in a ? a.handling_digest : undefined;
+    case "tool_id": return "tool_id" in a ? a.tool_id : undefined;
+  }
+};
+/** The catalogue as an administrator reads it; the test fails on any other answer. @param {World} w @returns {Catalogue} */
+const catalogueOf = (w) => {
+  const c = w.fs.securityToolCatalogue({ viewer: "member:boss" });
+  if (!c.ok) assert.fail(`no catalogue: ${c.code}`);
+  return c;
+};
+/** An offered entry of the catalogue; the test fails when it offers none of that id. @param {Catalogue} c @param {string} id */
+const entryOf = (c, id) => { const e = c.offered.find((d) => d.provider_id === id); assert.ok(e, id); return e; };
+/** The group's tools as an administrator reads them; the test fails on any other answer. @param {World} w @returns {Tool[]} */
+const toolsOf = (w) => {
+  const t = w.fs.securityTools({ viewer: "member:boss" });
+  if (!t.ok) assert.fail(`no tools: ${t.code}`);
+  return t.tools;
+};
+/** A capture's notes; the test fails on a refusal. @param {World} w @param {string} captureSha @returns {Note[]} */
+const notesOf = (w, captureSha) => {
+  const v = w.fs.verdictNotes({ captureSha });
+  if (!v.ok) assert.fail(`no notes: ${v.code}`);
+  return v.notes;
+};
+/** A call's body; the test fails when there is no call or it has no body. @param {ScannerCall | undefined} c @returns {SentBody} */
+const bodyOf = (c) => { assert.ok(c && c.body); return c.body; };
+/** The counts record last forwarded; the test fails when none was. @param {World} w @returns {CountsRecord} */
+const lastRecord = (w) => { const r = bodyOf(w.calls("/provider/forward").at(-1)).record; assert.ok(r); return r; };
 
 test("R27: `securityToolCatalogue` (administrators) answers {offered, refused, held} from file-scanner's catalogue, each offered entry with its handling and handling_digest (SHA-256 of its canonical JSON) and its config list as file-scanner R29 answers it ([{name, label, required}], empty when the tool reads none; a generic template's naming engine_family and handling), each refused or held one with its reason in member words; `securityTools` the group's tools without credentials; anyone else NOT_AN_ADMIN", async () => {
   const w = world();
   for (const v of ["member:m1", "class:admin", "", undefined]) {
-    assert.equal(w.fs.securityToolCatalogue({ viewer: v }).code, "NOT_AN_ADMIN", String(v));
-    assert.equal(w.fs.securityTools({ viewer: v }).code, "NOT_AN_ADMIN", String(v));
+    assert.equal(member(w.fs.securityToolCatalogue({ viewer: v }), "code"), "NOT_AN_ADMIN", String(v));
+    assert.equal(member(w.fs.securityTools({ viewer: v }), "code"), "NOT_AN_ADMIN", String(v));
   }
-  const c = w.fs.securityToolCatalogue({ viewer: "member:boss" });
+  const c = catalogueOf(w);
   assert.deepEqual(c.offered.map((d) => d.provider_id), PROVIDERS.map((d) => d.provider_id));
   for (const d of c.offered) {
     const src = PROVIDERS.find((x) => x.provider_id === d.provider_id);
+    assert.ok(src, d.provider_id);
     assert.deepEqual(d.handling, src.handling);
     assert.equal(d.handling_digest, sha256HexSync(canonicalJson(src.handling)));
     assert.deepEqual(d.config, src.config.map((f) => ({ name: f.name, label: f.label, required: f.required })), d.provider_id);
@@ -32,14 +86,17 @@ test("R27: `securityToolCatalogue` (administrators) answers {offered, refused, h
     if (d.template) for (const n of ["engine_family", "handling"]) assert.equal(d.config.find((f) => f.name === n)?.required, true, `${d.provider_id}: ${n}`);
   }
   assert.ok(c.offered.some((d) => d.config.length === 0) && c.offered.some((d) => d.config.length > 0), "both kinds are read");
-  assert.deepEqual(c.offered.find((d) => d.provider_id === "cloudflare-intel").config, [{ name: "account_id", label: PROVIDERS.find((d) => d.provider_id === "cloudflare-intel").config.find((f) => f.name === "account_id").label, required: true }]);
+  assert.deepEqual(entryOf(c, "cloudflare-intel").config, [{ name: "account_id", label: provider("cloudflare-intel").config.find((f) => f.name === "account_id")?.label, required: true }]);
   assert.deepEqual(c.refused.map((r) => [r.provider_id, r.reason]), REFUSED_PROVIDERS.map((r) => [r.provider_id, r.reason]));
   for (const r of c.refused) assert.equal(r.words, PROVIDER_REASON_WORDS[r.reason]);
   assert.deepEqual(c.held.map((h) => [h.provider_id, h.reason, h.words]), HELD_PROVIDERS.map((h) => [h.provider_id, h.missing, PROVIDER_REASON_WORDS.HANDLING_NOT_STATED]));
   const id = await w.tool("scanii", { credentials: { api_key: "K-very-secret", api_secret: "S-very-secret" } });
   const t = w.fs.securityTools({ viewer: "member:boss" });
-  assert.deepEqual(Object.keys(t.tools[0]).sort(), ["added_at", "added_by", "handling", "handling_digest", "kinds", "monthly_limit", "off_reason", "provider_id", "state", "tested_at", "tool_id", "use"]);
-  assert.deepEqual([t.tools[0].tool_id, t.tools[0].state, t.tools[0].added_by, t.tools[0].use], [id, "on", "boss", "on_request"]);
+  if (!t.ok) assert.fail(`no tools: ${t.code}`);
+  const t0 = t.tools[0];
+  assert.ok(t0);
+  assert.deepEqual(Object.keys(t0).sort(), ["added_at", "added_by", "handling", "handling_digest", "kinds", "monthly_limit", "off_reason", "provider_id", "state", "tested_at", "tool_id", "use"]);
+  assert.deepEqual([t0.tool_id, t0.state, t0.added_by, t0.use], [id, "on", "boss", "on_request"]);
   assert.doesNotMatch(JSON.stringify(t), /very-secret/, "no credentials");
   assert.doesNotMatch(JSON.stringify(w.tables()), /very-secret/, "this module holds none");
 });

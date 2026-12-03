@@ -7,11 +7,22 @@ import { world, pdf, enc, sha } from "./fixture.mjs";
 // fixtures-contract: plane job-registrar
 import { jobRegistrarStub } from "../../job-registrar-stub.mjs";
 import { PNG } from "./r9-kit.mjs";
+/** @import { World } from "./fixture.mjs" */
+/** @import { Fields } from "../../../src/file-safety/index.mjs" */
 
+/** Whether a value has members to read. @param {unknown} x @returns {x is Fields} */
+const isFields = (x) => typeof x === "object" && x !== null;
+
+/** This module's answer to a receipt of `s`, as provenance hands it back. @param {World} w @param {string} s @returns {Fields} */
 const answer = (w, s) => {
   const r = w.prov.recordReceipt({ address: `https://files.example/${s.slice(0, 8)}.bin`, addressNorm: `https://files.example/${s.slice(0, 8)}.bin`, captureSha: s,
     retrieved: "2026-10-08T12:00:00Z", via: "direct" });
-  return r.listeners.find((l) => l.module === "file-safety").answer;
+  if (!r.recorded) assert.fail("the receipt is recorded");
+  const l = r.listeners.find((x) => x.module === "file-safety");
+  assert.ok(l, "file-safety heard the receipt");
+  const a = l.answer;
+  assert.ok(isFields(a), "file-safety's answer has members");
+  return a;
 };
 
 test("R1: a receipt registers scan, grade and safe_view by the whole digest in the same act; a name that says it is no document registers no safe_view; a second receipt of the same bytes registers nothing new; the receipt, the queues and the answer are as before", async () => {
@@ -36,10 +47,20 @@ test("R1: a receipt registers scan, grade and safe_view by the whole digest in t
 });
 
 test("R1: a registration that answers {ok:false} (or throws) is stated in this module's answer and its log, never swallowed; the receipt stands and the file is queued; with no registrar given the module keeps its own queues and says so", async () => {
+  /** @type {unknown[]} */
   const lines = [];
   const log = console.log;
-  console.log = (x) => { try { lines.push(JSON.parse(x)); } catch { /* not ours */ } };
-  let w, ans, ans2, s, s2;
+  console.log = (/** @type {unknown} */ x) => { try { lines.push(JSON.parse(String(x))); } catch { /* not ours */ } };
+  /** @type {World} */
+  let w;
+  /** @type {Fields} */
+  let ans;
+  /** @type {Fields} */
+  let ans2;
+  /** @type {string} */
+  let s;
+  /** @type {string} */
+  let s2;
   try {
     // fixtures-contract: plane job-registrar
     w = world({ registerJob: (e) => (e.kind === "grade" ? { ok: false, reason: "JOB_KIND_UNKNOWN" } : e.kind === "safe_view" ? (() => { throw new Error("down"); })() : { ok: true, existed: false, state: "queued" }) });
@@ -52,7 +73,14 @@ test("R1: a registration that answers {ok:false} (or throws) is stated in this m
   assert.equal(ans.queued, true, "the file is queued all the same");
   assert.deepEqual(ans.jobs, ["scan"]);
   assert.deepEqual(ans.jobs_refused, [{ kind: "grade", reason: "JOB_KIND_UNKNOWN" }, { kind: "safe_view", reason: "REGISTRAR_THREW" }]);
-  assert.ok(lines.some((l) => l.file_safety === "job_not_registered" && l.sha === s.slice(0, 12) && l.refused.length === 2), "it is logged by name");
+  assert.ok(lines.some((l) => {
+    if (l === null) assert.fail("a log line is not null");
+    if (!isFields(l)) return false;
+    if (l.file_safety !== "job_not_registered" || l.sha !== s.slice(0, 12)) return false;
+    assert.ok(isFields(l.refused), "the refused are listed");
+    return l.refused.length === 2;
+  }), "it is logged by name");
+  assert.ok(isFields(ans2.jobs_refused), "the refused are listed");
   assert.ok(ans2.jobs_refused.length === 2);
   assert.ok(w.row("SELECT 1 AS x FROM fs_files WHERE capture_sha = ?", s));
   /* none given */

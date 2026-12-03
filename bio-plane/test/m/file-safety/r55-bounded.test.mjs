@@ -6,9 +6,40 @@ import assert from "node:assert/strict";
 import { filedWorld as world, pdf } from "./fixture.mjs";
 import { SCANNER_CALL_BOUND_MS } from "../../../src/file-safety/index.mjs";
 
-const gate = () => { let open; const p = new Promise((r) => { open = r; }); return { p, open }; };
-const until = async (f, what) => { for (let i = 0; i < 400; i++) { if (f()) return; await new Promise((r) => setTimeout(r, 5)); } assert.fail(`never: ${what}`); };
-const notesOf = (w, s) => w.fs.verdictNotes({ captureSha: s }).notes.map((n) => [n.kind, n.result]);
+/** @import { World } from "./fixture.mjs" */
+/** @import { FileSafetyRefusal, Note, SafeViewText, SafeViewData, ScanCounts } from "../../../src/file-safety/index.mjs" */
+
+/* `open` is set by the promise's executor, which runs at once; the no-op it starts as is never called */
+/** @returns {{p: Promise<void>, open: () => void}} */
+const gate = () => {
+  /** @type {(value?: void) => void} */
+  let open = () => {};
+  /** @type {Promise<void>} */
+  const p = new Promise((r) => { open = r; });
+  return { p, open };
+};
+/** @returns {Promise<void>} */
+const pause = () => new Promise((r) => setTimeout(r, 5));
+/** @param {() => unknown} f @param {string} what @returns {Promise<void>} */
+const until = async (f, what) => { for (let i = 0; i < 400; i++) { if (f()) return; await pause(); } assert.fail(`never: ${what}`); };
+/* a refusal has no notes: the test that reads them fails, as it did when it read `notes` of the refusal */
+/** @param {World} w @param {string} s @returns {Note[]} */
+const notes = (w, s) => {
+  const r = w.fs.verdictNotes({ captureSha: s });
+  if (!r.ok) return assert.fail(`${s}: no notes (${r.code})`);
+  return r.notes;
+};
+/** @param {World} w @param {string} s @returns {[string, string][]} */
+const notesOf = (w, s) => notes(w, s).map((n) => [n.kind, n.result]);
+/* what an answer's `code` and `status` read: the member where the answer has one, else undefined */
+/** @typedef {FileSafetyRefusal | Response | SafeViewText | SafeViewData} ViewAnswer */
+/** @param {ViewAnswer} a @returns {unknown} */
+const codeOf = (a) => ("code" in a ? a.code : undefined);
+/** @param {ViewAnswer} a @returns {unknown} */
+const statusOf = (a) => ("status" in a ? a.status : undefined);
+/** One line the module logs, as these tests read it. @typedef {{file_safety?: unknown, phase?: unknown, call?: unknown, sha?: unknown}} LogLine */
+/** @param {unknown} v @returns {v is LogLine} */
+const isLine = (v) => typeof v === "object" && v !== null;
 
 test("R55 R21: the bound is exported (8,000 ms) and injectable; a test's bound of 50 ms is the one used", async () => {
   assert.equal(SCANNER_CALL_BOUND_MS, 8_000);
@@ -21,22 +52,27 @@ test("R55 R4: scanBatch of two queued files returns at the bound with both still
   const g = gate();
   const w = world({ callBoundMs: 50, scan: { gate: { scan: g.p } } });
   const a = await w.capture(pdf(false, "a")), b = await w.capture(pdf(false, "b"));
+  /** @type {unknown[]} */
   const lines = [];
   const log = console.log;
-  console.log = (x) => { try { lines.push(JSON.parse(x)); } catch { /* not ours */ } };
-  let r;
+  /* JSON.parse reads its argument as a string */
+  console.log = /** @param {unknown} x */ (x) => { try { /** @type {unknown} */ const line = JSON.parse(String(x)); lines.push(line); } catch { /* not ours */ } };
+  /** @type {FileSafetyRefusal | (ScanCounts & {ok: true, remaining: number, in_flight?: number}) | null} */
+  let r = null;
   try { r = await w.fs.scanBatch({}); } finally { console.log = log; }
+  if (!r?.ok) return assert.fail(`the batch was refused: ${r?.code}`);
   assert.deepEqual([r.ok, r.scanned, r.found, r.not_scanned, r.in_flight, r.remaining], [true, 0, 0, 0, 2, 2]);
   assert.equal(w.calls("/scan").length, 1, "one batched call");
   assert.deepEqual([notesOf(w, a), notesOf(w, b)], [[], []], "both still queued: no note, nothing shown scanned");
-  const start = lines.find((l) => l.file_safety === "scanner_call" && l.phase === "start" && l.call === "/scan");
+  const start = lines.filter(isLine).find((l) => l.file_safety === "scanner_call" && l.phase === "start" && l.call === "/scan");
   assert.ok(start && [a, b].some((x) => x.slice(0, 12) === start.sha), "the call's start is logged, by name and digest prefix, before the await");
-  assert.equal(lines.some((l) => l.file_safety === "scanner_call" && l.phase === "end" && l.call === "/scan"), false, "its end is not yet");
+  assert.equal(lines.filter(isLine).some((l) => l.file_safety === "scanner_call" && l.phase === "end" && l.call === "/scan"), false, "its end is not yet");
   /* while it is in flight: another batch sends neither file again, an opening is pending and never opens */
   const again = await w.fs.scanBatch({});
+  if (!again.ok) return assert.fail(`the batch was refused: ${again.code}`);
   assert.deepEqual([again.ok, again.in_flight], [true, 2]);
   assert.equal(w.calls("/scan").length, 1, "no second call for the same files");
-  assert.equal((await w.fs.openOriginal({ captureSha: a, viewer: "member:m1" })).code, "SCAN_PENDING");
+  assert.equal(codeOf(await w.fs.openOriginal({ captureSha: a, viewer: "member:m1" })), "SCAN_PENDING");
   assert.equal(w.calls("/scan").length, 1, "an opening shares the call in flight");
   /* the result is recorded when it arrives (a 40 s scan is not starved) */
   g.open();
@@ -58,7 +94,7 @@ test("R55: a routine outside scan tool is waited for at the bound too: one call 
   assert.equal(r.in_flight, 1);
   assert.equal(w.calls("/provider/scan").length, 1, "one file after another, never two in one wait");
   g.open();
-  await until(() => w.fs.verdictNotes({ captureSha: a }).notes.some((n) => n.tool === "scanii") || w.fs.verdictNotes({ captureSha: b }).notes.some((n) => n.tool === "scanii"), "the outside note");
+  await until(() => notes(w, a).some((n) => n.tool === "scanii") || notes(w, b).some((n) => n.tool === "scanii"), "the outside note");
   assert.equal(w.calls("/provider/scan").length, 1);
 });
 
@@ -68,20 +104,23 @@ test("R55 R12: renderBatch begins one render per tick and returns at the bound w
   const a = await w.capture(pdf(false, "r1")); w.tick(1000);
   const b = await w.capture(pdf(false, "r2"));
   const r = await w.fs.renderBatch({});
+  if (!r.ok) return assert.fail(`the batch was refused: ${r.code}`);
   assert.deepEqual([r.ok, r.rendered, r.in_flight, r.remaining], [true, 0, 1, 1]);
   assert.equal(w.calls("/render").length, 1, "the second is not begun");
+  /** @param {string} s */
   const state = (s) => w.row("SELECT render_state, render_started_at FROM fs_files WHERE capture_sha = ?", s);
-  assert.equal(state(a).render_state, "rendering", "the in-flight mark");
-  assert.ok(state(a).render_started_at);
-  assert.equal(state(b).render_state, "queued", "untouched");
+  assert.equal(state(a)?.render_state, "rendering", "the in-flight mark");
+  assert.ok(state(a)?.render_started_at);
+  assert.equal(state(b)?.render_state, "queued", "untouched");
   /* nothing is shown made, and no second render of the same file is begun while it is in flight */
-  assert.equal((await w.fs.safeView({ captureSha: a, viewer: "member:m1" })).code, "SAFE_VIEW_PENDING");
+  assert.equal(codeOf(await w.fs.safeView({ captureSha: a, viewer: "member:m1" })), "SAFE_VIEW_PENDING");
   const again = await w.fs.renderBatch({});
   assert.equal(w.calls("/render").length, 2, "the next tick begins the next file, not the file in flight");
+  if (!again.ok) return assert.fail(`the batch was refused: ${again.code}`);
   assert.equal(again.in_flight, 1);
   g.open();
-  await until(() => state(a).render_state === "done" && state(b).render_state === "done", "both rendered");
-  assert.equal((await w.fs.safeView({ captureSha: a, viewer: "member:m1" })).status, 200);
+  await until(() => state(a)?.render_state === "done" && state(b)?.render_state === "done", "both rendered");
+  assert.equal(statusOf(await w.fs.safeView({ captureSha: a, viewer: "member:m1" })), 200);
 });
 
 test("R55: a render marked in flight by a firing that stopped is queued again once its mark is stale; one still running is left alone", async () => {
@@ -92,8 +131,9 @@ test("R55: a render marked in flight by a firing that stopped is queued again on
   assert.equal(w.calls("/render").length, 0, "a fresh mark is a render in flight");
   w.tick(1_300_000);
   const r = await w.fs.renderBatch({});
+  if (!r.ok) return assert.fail(`the batch was refused: ${r.code}`);
   assert.equal(r.rendered, 1, "its mark is stale, so it is rendered again");
-  assert.equal(w.row("SELECT render_state FROM fs_files WHERE capture_sha = ?", s).render_state, "done");
+  assert.equal(w.row("SELECT render_state FROM fs_files WHERE capture_sha = ?", s)?.render_state, "done");
 });
 
 test("R55 R33: the safe-copy maker is waited for at the bound: renderBatch makes one copy, the second waits, the first's result is recorded when it arrives", async () => {
@@ -105,9 +145,10 @@ test("R55 R33: the safe-copy maker is waited for at the bound: renderBatch makes
   await w.capture(pdf(false, "c2"));
   const r = await w.fs.renderBatch({});
   assert.equal(r.ok, true);
-  assert.equal(r.in_flight >= 1, true);
+  /* an answer without in_flight reads as false here, as `undefined >= 1` does */
+  assert.equal((r.in_flight ?? 0) >= 1, true);
   assert.equal(w.calls("/provider/cdr").length, 1, "one file after another, never two in one wait");
-  assert.equal(w.row("SELECT state FROM fs_copies WHERE capture_sha = ?", a).state, "pending", "marked while it runs");
+  assert.equal(w.row("SELECT state FROM fs_copies WHERE capture_sha = ?", a)?.state, "pending", "marked while it runs");
   g.open();
-  await until(() => w.row("SELECT state FROM fs_copies WHERE capture_sha = ?", a).state === "done", "the copy");
+  await until(() => w.row("SELECT state FROM fs_copies WHERE capture_sha = ?", a)?.state === "done", "the copy");
 });

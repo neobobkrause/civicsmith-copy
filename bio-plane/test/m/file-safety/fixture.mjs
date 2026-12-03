@@ -64,7 +64,7 @@ import { EICAR_FOUND } from "../../../../file-scanner/src/providers/routes.mjs";
 /** A render's bytes with its page counts. @typedef {{bytes: Uint8Array, pages?: number, sourcePages?: number, truncated?: boolean}} ScriptRendered */
 /** A render's refusal (`status` the HTTP status, 422 when none). @typedef {{code?: string, class?: string, detail?: string, status?: number}} ScriptRenderRefusal */
 /** A CDR's rebuilt copy. @typedef {{bytes: Uint8Array, removed: string[]}} ScriptCopy */
-/** A reputation list refresh's answer. @typedef {{ok?: boolean, code?: string, list_version?: string, fetched_at?: string, detail?: string}} ScriptRefresh */
+/** A reputation list refresh's answer. @typedef {{ok?: boolean, code?: string, list_version?: string | null, fetched_at?: string | null, error?: string, detail?: string}} ScriptRefresh */
 /** A tool test's answer. @typedef {{passed: boolean, detail: string}} ScriptTest */
 /**
  * The signature state `/version` answers (file-scanner R6, R34); `binding.stage` and `binding.end` write into it.

@@ -7,11 +7,57 @@ import { filedWorld as world, pdf, sha, enc } from "./fixture.mjs";
 import { makeZip } from "../../make-zip.mjs";
 import { docxOf, DOCM_MAIN, PNG, jpeg, TIFF, HEIC, BMP } from "./r9-kit.mjs";
 import { GRADE_READ_MAX } from "../../../src/file-safety/index.mjs";
+/** @import { FileSafetyRefusal, Reason, Fields } from "../../../src/file-safety/index.mjs" */
+/** @import { World, CaptureOptions, ScannerCall, SentBody, SentTarget } from "./fixture.mjs" */
+/** @import { ZipEntry } from "../../make-zip.mjs" */
 
 const MIB = 1024 * 1024;
+/** The viewer spread into a call's arguments; it names no other member of them. */
+/** @type {{viewer: string, captureSha?: never, sheet?: never, fromRow?: never}} */
 const V = { viewer: "member:m1" };
-const codes = (g) => g.reasons.map((r) => r.code).sort();
-const grade = async (w, bytes, opts) => { const s = await w.capture(bytes, opts); return w.fs.threatOf({ captureSha: s }); };
+/** A grade's reason codes, sorted (reading `.reasons` of a refusal failed the test before as now).
+ *  @param {FileSafetyRefusal | {ok: true, reasons: ReadonlyArray<Reason>}} g @returns {string[]} */
+const codes = (g) => {
+  if (!g.ok) assert.fail(`expected a grade, not ${g.code}`);
+  return g.reasons.map((r) => r.code).sort();
+};
+/** Captures the bytes and answers their grade (every test reads a grade's members of it, which a refusal failed before as now).
+ *  @param {World} w @param {Uint8Array} bytes @param {CaptureOptions} [opts] */
+const grade = async (w, bytes, opts) => {
+  const s = await w.capture(bytes, opts);
+  const g = await w.fs.threatOf({ captureSha: s });
+  if (!g.ok) assert.fail(`expected a grade, not ${g.code}`);
+  return g;
+};
+/** Whether a value is a list. @param {unknown} x @returns {x is ReadonlyArray<unknown>} */
+const isList = (x) => Array.isArray(x);
+/** Whether a value has members to read. @param {unknown} x @returns {x is Fields} */
+const isFields = (x) => typeof x === "object" && x !== null;
+/** `r.code` as the language reads it: the member when the answer has one, else undefined. @param {object} r @returns {unknown} */
+const codeOf = (r) => ("code" in r ? r.code : undefined);
+/** The last call sent to a path (a member of none failed the test before as now). @param {World} w @param {string} path @returns {ScannerCall} */
+const lastCall = (w, path) => {
+  const c = w.calls(path).at(-1);
+  assert.ok(c, `a call to ${path}`);
+  return c;
+};
+/** A call's JSON body. @param {ScannerCall} c @returns {SentBody} */
+const bodyOf = (c) => {
+  assert.ok(c.body, `${c.path} was sent a body`);
+  return c.body;
+};
+/** The one target a call sent. @param {ScannerCall} c @returns {SentTarget} */
+const targetOf = (c) => {
+  const t = bodyOf(c).target;
+  assert.ok(t, `${c.path} was sent a target`);
+  return t;
+};
+/** A target's parts, each read by its members (the fixture states `parts` as `unknown`). @param {SentTarget} t @returns {ReadonlyArray<Fields>} */
+const partsOf = (t) => {
+  const p = t.parts;
+  assert.ok(isList(p) && p.every(isFields), "the target's parts are a list of records");
+  return p;
+};
 
 test("R56: a PDF header in the first KiB of a macro-enabled office package does not make it a PDF: its kind is the package's and its macros are seen; a JPEG, a PNG or an HTML page quoting a PDF or HTML header is what its structure says", async () => {
   const w = world();
@@ -37,6 +83,7 @@ test("R56: an RTF with an embedded object and an e-mail with an attachment are h
   assert.deepEqual([rtfObj.format, rtfObj.threat, codes(rtfObj)], ["rtf", "high", ["active:ole-object"]]);
   const rtfPlain = await grade(w, enc("{\\rtf1\\ansi plain words}"));
   assert.deepEqual([rtfPlain.format, rtfPlain.threat], ["rtf", "low"]);
+  /** @param {string[]} extra @returns {Uint8Array} */
   const eml = (extra) => enc(["From: a@example.org", "To: b@example.org", "Subject: hi", "Date: Mon, 5 Oct 2026 10:00:00 +0000", "Message-ID: <1@example.org>", "MIME-Version: 1.0",
     'Content-Type: multipart/mixed; boundary="B"', "", "--B", "Content-Type: text/plain", "", "words", ...extra, "--B--", ""].join("\r\n"));
   const withExe = await grade(w, eml(["--B", 'Content-Type: application/octet-stream; name="run.exe"', 'Content-Disposition: attachment; filename="run.exe"', "Content-Transfer-Encoding: base64", "", "TVqQAAMAAAAEAAAA"]));
@@ -47,7 +94,9 @@ test("R56: an RTF with an embedded object and an e-mail with an attachment are h
   const u16 = new Uint8Array([0xff, 0xfe, ...[..."hello there\n"].flatMap((c) => [c.charCodeAt(0), 0])]);
   const u16be = new Uint8Array([...[..."hello there, a second line\n"].flatMap((c) => [0, c.charCodeAt(0)])]);
   const lat = new Uint8Array([...enc("caf"), 0xe9, ...enc(" au lait\n")]);
-  for (const [name, bytes] of [["utf-16 with a mark", u16], ["utf-16 without", u16be], ["latin-1", lat]]) {
+  /** @type {Array<[string, Uint8Array]>} */
+  const texts = [["utf-16 with a mark", u16], ["utf-16 without", u16be], ["latin-1", lat]];
+  for (const [name, bytes] of texts) {
     const g = await grade(w, bytes);
     assert.deepEqual([g.format, g.threat], ["text", "low"], name);
   }
@@ -62,7 +111,9 @@ test("R56 R6: an image is graded by its source and not its size: JPEGs of 1 MiB 
     const g = await grade(w, jpeg("c", n));
     assert.deepEqual([g.format, g.threat, codes(g)], ["image", "low", []], `${n} B`);
   }
-  for (const [name, bytes] of [["tiff", TIFF], ["heic", HEIC], ["bmp", BMP]]) {
+  /** @type {Array<[string, Uint8Array]>} */
+  const unread = [["tiff", TIFF], ["heic", HEIC], ["bmp", BMP]];
+  for (const [name, bytes] of unread) {
     const g = await grade(w, bytes);
     assert.deepEqual([g.format, g.threat, g.image], ["image", "low", { type: name, read: false }], name);
   }
@@ -77,8 +128,21 @@ test("R56 R6: an image is graded by its source and not its size: JPEGs of 1 MiB 
   const j = await w.capture(PNG);
   for (const s of [t, j]) w.fs.requestDeeperCheck({ captureSha: s, ...V });
   const d = await w.fs.deeperBatch({});
+  if (!d.ok) assert.fail(`deeperBatch refused: ${d.code}`);
   assert.equal(d.done.length, 2);
-  const structure = (s) => w.fs.verdictNotes({ captureSha: s }).notes.find((n) => n.kind === "deeper").checks.find((c) => c.check === "structure");
+  /** The structure check of the capture's deeper note (a member of a refusal, or of none, failed the test before as now).
+   *  @param {string} s @returns {Fields} */
+  const structure = (s) => {
+    const r = w.fs.verdictNotes({ captureSha: s });
+    if (!r.ok) assert.fail(`verdictNotes refused: ${r.code}`);
+    const note = r.notes.find((n) => n.kind === "deeper");
+    assert.ok(note, "a deeper note");
+    const checks = note.checks;
+    assert.ok(isList(checks) && checks.every(isFields), "a deeper note's checks are a list of records");
+    const c = checks.find((c) => c.check === "structure");
+    assert.ok(c, "a structure check");
+    return c;
+  };
   assert.deepEqual([structure(t).result, structure(t).detail], ["not_examined", "UNREAD_IMAGE_TYPE:tiff"]);
   assert.deepEqual([structure(j).result, structure(j).detail], ["not_examined", "IMAGE"]);
   for (const x of d.done) assert.equal(x.result, "clean", "an unexamined image does not leave the check incomplete for ever, and the outside engine's clean stands");
@@ -94,10 +158,12 @@ test("R56 R6: a PDF with a ZIP end joined to it is a polyglot, high; a PDF heade
 });
 
 /* A DOCX of the size named, its bulk a stored member of zeros, so its directory is at the end and its parts small. */
+/** @param {number} bytes @param {ZipEntry[]} [extra] @returns {Uint8Array} */
 const bigDocx = (bytes, extra = []) => docxOf([{ name: "word/media/pad.bin", data: new Uint8Array(bytes), method: 0 }, ...extra]);
 
 test("R56 R51 G130c: a DOCX of 20 MiB + 1 and one of 24 MiB + 1 are graded from the directory, read by range and never loaded, are low when fetched and have no active content, and are rendered; macros and external targets in the directory are seen", async () => {
   const w = world();
+  /** @type {string[]} */
   const loads = [];
   const get = w.bucket.get.bind(w.bucket);
   w.bucket.get = async (k, opts) => {
@@ -110,14 +176,15 @@ test("R56 R51 G130c: a DOCX of 20 MiB + 1 and one of 24 MiB + 1 are graded from 
     assert.ok(bytes.length > GRADE_READ_MAX);
     const s = await w.capture(bytes);
     const g = await w.fs.threatOf({ captureSha: s, ...V });
+    if (!g.ok) assert.fail(`expected a grade, not ${g.code}`);
     assert.deepEqual([g.format, g.threat, codes(g)], ["docx", "low", []], `${n}`);
     assert.deepEqual(loads, [], "the whole was never loaded");
     const st = await w.fs.originalState({ captureSha: s, ...V });
     assert.deepEqual([st.may_open, st.path], [true, "plain"]);
-    assert.equal((await w.fs.safeView({ captureSha: s, ...V })).code, "SAFE_VIEW_PENDING", "it is queued to render, not refused for its size");
+    assert.equal(codeOf(await w.fs.safeView({ captureSha: s, ...V })), "SAFE_VIEW_PENDING", "it is queued to render, not refused for its size");
     await w.fs.renderBatch({});
-    assert.equal(w.calls("/render").at(-1).body.target.capture_sha, s);
-    assert.equal(w.calls("/render").at(-1).body.route, "office");
+    assert.equal(targetOf(lastCall(w, "/render")).capture_sha, s);
+    assert.equal(bodyOf(lastCall(w, "/render")).route, "office");
   }
   /* the directory shows a macro project and a relationship to a target outside the file */
   const macro = await w.capture(bigDocx(21 * MIB, [{ name: "word/vbaProject.bin", data: "x" }]));
@@ -142,6 +209,7 @@ test("R56 G127d: a DOCX held in parts with no whole is graded from range reads a
   const w = world();
   const whole = bigDocx(24 * MIB + 1);
   const PART = 8 * MIB;
+  /** @type {{sha256: string, bytes: number, chunk: Uint8Array}[]} */
   const parts = [];
   for (let o = 0, i = 0; o < whole.length; o += PART, i++) {
     const c = whole.subarray(o, o + PART);
@@ -156,22 +224,29 @@ test("R56 G127d: a DOCX held in parts with no whole is graded from range reads a
     retrieved: new Date(w.clock.now).toISOString().replace(/\.\d+Z$/, "Z"), via: "direct", retrievalLocator: "https://files.example/big.docx" });
   w.project("PROJ-1", "m1");
   const g = await w.fs.threatOf({ captureSha: ws });
+  if (!g.ok) assert.fail(`expected a grade, not ${g.code}`);
   assert.deepEqual([g.format, g.threat, codes(g)], ["docx", "low", []]);
-  assert.equal((await w.fs.threatOf({ captureSha: parts[0].sha256 })).code, "FILE_NOT_HELD", "a part's digest names no file");
+  const part0 = parts[0];
+  assert.ok(part0, "a first part");
+  assert.equal(codeOf(await w.fs.threatOf({ captureSha: part0.sha256 })), "FILE_NOT_HELD", "a part's digest names no file");
   await w.fs.renderBatch({});
-  assert.deepEqual(w.calls("/render").at(-1).body.target.parts.map((p) => p.sha256), parts.map((p) => p.sha256), "the scanner is told the parts of the whole");
+  assert.deepEqual(partsOf(targetOf(lastCall(w, "/render"))).map((p) => p.sha256), parts.map((p) => p.sha256), "the scanner is told the parts of the whole");
 });
 
 test("R6 R56 G136b (X19): threatOf of an archive holds one member's bytes at a time, not every member's until the call returns (the byte ledger's peak)", async () => {
   const { byteLedger } = await import("../../../src/byte-ledger.mjs");
   const ledger = byteLedger();
   const w = world({ ledger });
+  /** @param {number} i @returns {Uint8Array} */
   const member = (i) => new Uint8Array([...pdf(false, `member ${i}`), ...enc(`\n%${"x".repeat(2 * MIB)}\n`)]);
-  const entries = Array.from({ length: 6 }, (_, i) => ({ name: `m${i}.pdf`, data: member(i), method: 0 }));
+  /** @type {ZipEntry[]} */
+  const entries = Array.from({ length: 6 }, (/** @type {unknown} */ _, /** @type {number} */ i) => ({ name: `m${i}.pdf`, data: member(i), method: 0 }));
   const zipped = makeZip(entries);
   const z = await w.capture(zipped);
   w.home(z, "INFO-Z");
+  /** @type {unknown} acquisition's `unpack` states no answer type */
   const u = await w.acq.unpack({ core: w.record, provenance: w.prov }, { archiveSha: z, by: "m1", member: true });
+  assert.ok(isFields(u), "unpack answers a record");
   assert.equal(u.ok, true, JSON.stringify(u).slice(0, 200));
   w.homeAll();
   const g = await w.fs.threatOf({ captureSha: z });

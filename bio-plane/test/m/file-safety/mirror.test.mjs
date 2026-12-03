@@ -5,12 +5,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { filedWorld as world, pdf, DAY, T0 } from "./fixture.mjs";
+/** @import { World, ScriptSignatures, ScannerCall } from "./fixture.mjs" */
+/** @import { Fields } from "../../../src/file-safety/index.mjs" */
 
 const HOUR = 3_600_000;
 const boss = "member:boss";
+/** @param {number} ms @returns {string} */
 const at = (ms) => new Date(ms).toISOString();
+/** @param {ScriptSignatures} [extra] @returns {ScriptSignatures} */
 const NO_SET = (extra = {}) => ({ versions: null, published: null, mirrored_at: null, last_attempt: null, last_error: null, ...extra });
-const started = (w) => w.scanner.calls.filter((c) => c.path === "/mirror");
+/** The runs the scanner was asked to start (the world is a bound one: reading an unbound world's scanner throws, as it did).
+ *  @param {World} w @returns {ScannerCall[]} */
+const started = (w) => {
+  const scanner = w.scanner;
+  if (!scanner) throw new TypeError("Cannot read properties of null (reading 'calls')");
+  return scanner.calls.filter((c) => c.path === "/mirror");
+};
 
 test("R49: `scanMirror` (an administrator's act) asks the scanner to start a run once, with ?async=1, and answers started at once; it refuses a member, no scanner bound, and an attempt under 15 minutes old, saying when it was made", async () => {
   /* the scanner leaves its run's start in its state (file-scanner R6, fix round 4): a second press reads that, not a note of ours */
@@ -19,7 +29,9 @@ test("R49: `scanMirror` (an administrator's act) asks the scanner to start a run
   const r = await w.fs.scanMirror({ viewer: boss });
   assert.deepEqual([r.ok, r.state], [true, "started"]);
   assert.equal(started(w).length, 1, "the scanner is asked once");
-  assert.deepEqual([started(w)[0].method, started(w)[0].search], ["POST", "?async=1"], "the run is started without waiting for it");
+  const call = started(w)[0];
+  if (!call) throw new TypeError("Cannot read properties of undefined (reading 'method')");
+  assert.deepEqual([call.method, call.search], ["POST", "?async=1"], "the run is started without waiting for it");
 
   /* the scanner's own last attempt: 14 minutes ago is refused and the scanner is not asked; the refusal is a row of this module's table */
   sig.last_attempt = at(T0 - 14 * 60_000);
@@ -54,7 +66,9 @@ test("R49: `scanMirror` (an administrator's act) asks the scanner to start a run
   assert.equal(started(w4).length, 0);
   /* no scanner bound: SCANNER_ABSENT, asks nothing */
   const unbound = world({ bound: false });
-  assert.equal((await unbound.fs.scanMirror({ viewer: boss })).code, "SCANNER_ABSENT");
+  const absent = await unbound.fs.scanMirror({ viewer: boss });
+  if (absent.ok) assert.fail("expected SCANNER_ABSENT");
+  assert.equal(absent.code, "SCANNER_ABSENT");
   /* a scanner that did not accept the start is not claimed to have started one */
   const down = world({ scan: { signatures: NO_SET(), mirror: () => new Response("{}", { status: 503, headers: { "content-type": "application/json" } }) } });
   const failed = await down.fs.scanMirror({ viewer: boss });
@@ -68,7 +82,9 @@ test("R50: a scan batch that finds no signatures and no attempt in six hours sta
   const r = await w.fs.scanBatch({});
   assert.deepEqual([r.ok, r.scanned, r.not_scanned], [true, 0, 3], "answers as R4 does: the files stay not_scanned");
   assert.equal(started(w).length, 1, "one run is started");
-  assert.equal(started(w)[0].search, "?async=1");
+  const call = started(w)[0];
+  if (!call) throw new TypeError("Cannot read properties of undefined (reading 'search')");
+  assert.equal(call.search, "?async=1");
   assert.equal((await w.fs.scanStatus({ viewer: boss })).queued, 3, "and due");
 
   w.tick(HOUR);
@@ -104,7 +120,9 @@ test("R50 (controls): with a published set, with no scanner bound, with no file 
   assert.equal(started(set).length, 0, "a published set");
 
   const unbound = world({ bound: false });
-  assert.equal((await unbound.fs.scanBatch({})).code, "SCANNER_ABSENT");
+  const absent = await unbound.fs.scanBatch({});
+  if (absent.ok) assert.fail("expected SCANNER_ABSENT");
+  assert.equal(absent.code, "SCANNER_ABSENT");
 
   const status = world({ scan: { signatures: NO_SET() } });
   await status.capture(pdf(false, "b"));
@@ -113,8 +131,12 @@ test("R50 (controls): with a published set, with no scanner bound, with no file 
 
   const blind = world({ scan: { signatures: NO_SET() } });
   await blind.capture(pdf(false, "c"));
-  const real = blind.scanner.fetch.bind(blind.scanner);
-  blind.env.FILE_SCANNER.fetch = async (req) => {
+  const scanner = blind.scanner;
+  const binding = blind.env.FILE_SCANNER;
+  if (!scanner || !binding) throw new TypeError("the world is a bound one");
+  const real = scanner.fetch.bind(scanner);
+  /** @param {Request} req */
+  binding.fetch = async (req) => {
     if (new URL(req.url).pathname === "/version") throw new Error("down");
     return real(req);
   };
@@ -128,23 +150,38 @@ import { fileSafetyOps } from "../../../src/file-safety/index.mjs";
 const MIN = 60_000;
 /* the walker's row (A S-01, 2026-10-21): the stored state from the 04:17 cron, a refusal 15 hours old, then the administrator's press */
 const STALE = () => ({ versions: null, published: null, mirrored_at: null, last_attempt: at(T0 - 15 * HOUR), last_error: "REFUSED:main.cvd:403" });
+/** An answer read as data: the route map answers `unknown`, and an answer is an object (reading a member of anything else
+ *  throws or reads nothing, which every assertion below rejects). @param {unknown} x @returns {x is Fields} */
+const isFields = (x) => typeof x === "object" && x !== null;
+/** @param {unknown} x @returns {Fields} */
+const fields = (x) => {
+  if (!isFields(x)) throw new TypeError(`not an answer: ${String(x)}`);
+  return x;
+};
 /* the acts as the member makes them: through the route map, never by calling the service */
-const press = (w, name, search = "") => fileSafetyOps(w.fs, new URL(`http://x/${name}?viewer=member%3Aboss${search}`), {}, w.env)[name]();
+/** @param {World} w @param {"scanstatus" | "scanmirror"} name @param {string} [search] @returns {Promise<Fields>} */
+const press = async (w, name, search = "") => {
+  const op = fileSafetyOps(w.fs, new URL(`http://x/${name}?viewer=member%3Aboss${search}`), {}, w.env)[name];
+  if (!op) throw new TypeError(`${name} is not a function`);
+  return fields(await op());
+};
+/** The no-signatures words of a `scanstatus` answer. @param {Fields} status @returns {Fields} */
+const noSignatures = (status) => fields(status.no_signatures);
 
 test("R46, R50 (C84, the walker's row): Settings > Security's button, pressed; the scanner's run is cancelled after the response; `scanstatus` words an unfinished run, a second press 5 minutes later is refused as under way (never as 'checked a few minutes ago'), and a press after the run stopped (16 minutes with no later stage) starts the next", async () => {
   const w = world({ scan: { signatures: STALE(), runTrace: true } });
   const before = await press(w, "scanstatus");
-  assert.equal(before.no_signatures.reason_key, "file-safety.index.signatures_refused", "the stale refusal is what is stored before the press");
+  assert.equal(noSignatures(before).reason_key, "file-safety.index.signatures_refused", "the stale refusal is what is stored before the press");
 
   const first = await press(w, "scanmirror");
   assert.deepEqual([first.ok, first.state], [true, "started"]);
   assert.equal(started(w).length, 1);
 
   /* the invocation was cancelled after the response: the scanner's state holds the start and its stage, nothing else follows */
-  const under = (await press(w, "scanstatus")).no_signatures;
+  const under = noSignatures(await press(w, "scanstatus"));
   assert.equal(under.reason, "RUN_STARTED");
   assert.equal(under.reason_key, "file-safety.index.signatures_run_seed", "an unfinished run, at its stage, not a refusal");
-  assert.ok(!/403|refused/i.test(under.reason_words), "the stale refusal is not drawn as this run's outcome");
+  assert.ok(!/403|refused/i.test(String(under.reason_words)), "the stale refusal is not drawn as this run's outcome");
 
   w.tick(5 * MIN);
   const again = await press(w, "scanmirror");
@@ -157,17 +194,19 @@ test("R46, R50 (C84, the walker's row): Settings > Security's button, pressed; t
 
   /* a later stage keeps the run alive: 14 minutes after the start but 4 after its stage, still under way, with the stage worded */
   w.tick(9 * MIN);
-  w.scanner.stage("download");
+  const scanner = w.scanner;
+  if (!scanner) throw new TypeError("the world is a bound one");
+  scanner.stage("download");
   w.tick(4 * MIN);
   assert.equal((await press(w, "scanmirror")).code, "SIGNATURES_RUN_UNDER_WAY");
-  assert.equal((await press(w, "scanstatus")).no_signatures.reason_key, "file-safety.index.signatures_run_download");
+  assert.equal(noSignatures(await press(w, "scanstatus")).reason_key, "file-safety.index.signatures_run_download");
   assert.equal(started(w).length, 1);
 
   /* 16 minutes after the latest stage, no later one: the run stopped; it is worded so, and does not block the next press */
   w.tick(12 * MIN);
-  const stopped = (await press(w, "scanstatus")).no_signatures;
+  const stopped = noSignatures(await press(w, "scanstatus"));
   assert.equal(stopped.reason_key, "file-safety.index.signatures_run_stopped");
-  assert.ok(!/403|refused/i.test(stopped.reason_words));
+  assert.ok(!/403|refused/i.test(String(stopped.reason_words)));
   const next = await press(w, "scanmirror");
   assert.deepEqual([next.ok, next.state], [true, "started"], "a dead run does not block the next press");
   assert.equal(started(w).length, 2);
@@ -184,10 +223,14 @@ test("R50 (C84): a press 14 minutes into a run that shows RUN_STARTED and no lat
 });
 
 test("R46, R50 (C84, controls): a run that ended is as before: a refusal is worded by its text (`REFUSED:main.cvd:403`, `MIRROR_REFUSED:exit 1: … 403`), a press 14 minutes after it ended is refused as R49 says and one 16 minutes after starts a run; the scanner's own note, when it shows nothing, blocks nothing", async () => {
-  for (const [error, key] of [["REFUSED:main.cvd:403", "file-safety.index.signatures_refused"], ["MIRROR_REFUSED:exit 1: Downloading failed: status 403", "file-safety.index.signatures_refused"]]) {
+  /** @type {[string, string][]} */
+  const cases = [["REFUSED:main.cvd:403", "file-safety.index.signatures_refused"], ["MIRROR_REFUSED:exit 1: Downloading failed: status 403", "file-safety.index.signatures_refused"]];
+  for (const [error, key] of cases) {
     const w = world({ scan: { signatures: NO_SET({ last_attempt: at(T0 - 14 * MIN), last_error: error }) } });
-    const s = (await press(w, "scanstatus")).no_signatures;
-    assert.deepEqual([s.reason_key, s.reason_words.includes("403")], [key, true], error);
+    const s = noSignatures(await press(w, "scanstatus"));
+    const words = s.reason_words;
+    if (typeof words !== "string") throw new TypeError("reason_words is not a string");
+    assert.deepEqual([s.reason_key, words.includes("403")], [key, true], error);
     const no = await press(w, "scanmirror");
     assert.deepEqual([no.code, no.attempted_at], ["SIGNATURES_RUN_RECENT", at(T0 - 14 * MIN)], "refused as R49 says");
     assert.equal(started(w).length, 0);
@@ -197,8 +240,10 @@ test("R46, R50 (C84, controls): a run that ended is as before: a refusal is word
   /* a run the scanner's own end cleared: its outcome is read as before */
   const w = world({ scan: { signatures: NO_SET(), runTrace: true } });
   await press(w, "scanmirror");
-  w.scanner.end("MIRROR_REFUSED:exit 1: status 403");
-  assert.equal((await press(w, "scanstatus")).no_signatures.reason_key, "file-safety.index.signatures_refused");
+  const scanner = w.scanner;
+  if (!scanner) throw new TypeError("the world is a bound one");
+  scanner.end("MIRROR_REFUSED:exit 1: status 403");
+  assert.equal(noSignatures(await press(w, "scanstatus")).reason_key, "file-safety.index.signatures_refused");
   /* this module keeps no note of when it asked: a scanner that shows nothing blocks nothing, however recently it was asked */
   const quiet = world({ scan: { signatures: NO_SET() } });
   await press(quiet, "scanmirror");
