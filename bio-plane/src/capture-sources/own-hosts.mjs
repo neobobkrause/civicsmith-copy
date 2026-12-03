@@ -8,7 +8,8 @@
  * With no list (absent, empty, not a list) nothing is one of the group's own: the own-host refusals refuse nothing
  * until the composition hands one in (fail-open, F16 low; K1940). Pure; never throws. */
 
-/* A host as compared: lower-cased, a port and one trailing dot removed. A bracketed IPv6 literal keeps its brackets. */
+/** A host as compared: lower-cased, a port and one trailing dot removed. A bracketed IPv6 literal keeps its brackets.
+ * @param {unknown} host @returns {string} "" for anything but a string */
 function hostKey(host) {
   if (typeof host !== "string") return "";
   let h = host.trim().toLowerCase();
@@ -20,7 +21,10 @@ function hostKey(host) {
 }
 
 /** `true` exactly when `host` (lower-cased, port and trailing dot removed) equals an entry of `ownHosts` or ends with
- *  one of its suffix entries (`.example.workers.dev`); `false` for anything else, a bad host or list included. */
+ *  one of its suffix entries (`.example.workers.dev`); `false` for anything else, a bad host or list included.
+ * @param {unknown} host any value; only a non-empty string can be an own host
+ * @param {unknown} ownHosts the group's own hosts, a list of host names and `.suffix` entries; any other value is no list
+ * @returns {boolean} */
 export function isOwnHost(host, ownHosts) {
   try {
     if (!Array.isArray(ownHosts) || ownHosts.length === 0) return false;
