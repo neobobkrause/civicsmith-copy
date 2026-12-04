@@ -418,7 +418,8 @@ export class Events {
     return !!b && viewer != null && this.#sees(b.bundle_id, viewer);
   }
 
-  /** R4 (K1505 (9)): the capture classes whose readings' stated dates are held after read, an administrator's act. */
+  /** R4 (K1505 (9)): the capture classes whose readings' stated dates are held after read, an administrator's act.
+   *  @param {{ captureClasses?: unknown, by?: unknown }} [args] */
   setReadOptIn({ captureClasses, by = null } = {}) {
     const m = this.#membership;
     const member = typeof by === "string" ? by.replace(/^member:/, "") : null;
@@ -440,7 +441,8 @@ export class Events {
   }
 
   /** R4: the hook reading-pipeline calls after a reading commits. For a class in the opt-in set it holds each date the
-   *  reader states, with the reader's method, as the machine's dated facts; any other class gets nothing (R3). */
+   *  reader states, with the reader's method, as the machine's dated facts; any other class gets nothing (R3).
+   *  @param {{ captureSha?: unknown, captureClass?: unknown, reading?: unknown }} [args] */
   afterRead({ captureSha, captureClass, reading } = {}) {
     const set = this.readOptIn().captureClasses;
     if (!set.includes(captureClass)) return { ok: true, held: 0, why: word("events.why.capture_class_opt") };
@@ -459,7 +461,8 @@ export class Events {
   }
 
   /** R5: edit acts from office metadata, on request: the created and modified values a captured office file states
-   *  about itself, held as dated facts `issued` and `edited`, the method naming the field (and the author as written). */
+   *  about itself, held as dated facts `issued` and `edited`, the method naming the field (and the author as written).
+   *  @param {{ captureSha?: unknown, by?: unknown }} [args] */
   recordEditActs({ captureSha, by = null } = {}) {
     if (!said(captureSha)) return noSha(localize("events.index.edit_acts_are_read_from", "edit acts are read from a captured office document, named by its capture sha256"));
     const held = this.#heldCapture(captureSha, by);
@@ -483,7 +486,8 @@ export class Events {
     });
   }
 
-  /** R27: a capture's dated facts in extent order, answered only to a viewer who may see the capture (R40). */
+  /** R27: a capture's dated facts in extent order, answered only to a viewer who may see the capture (R40).
+   *  @param {{ captureSha?: unknown, viewer?: unknown }} [args] */
   datedFactsFor({ captureSha, viewer = null } = {}) {
     if (!said(captureSha)) return noSha(localize("events.index.dated_facts_are_read_for", "dated facts are read for a captured document, by its capture sha256"));
     const rows = this.#rows(`SELECT * FROM dated_facts WHERE capture_sha=? ORDER BY extent, source_row, kind, value`, captureSha.trim().toLowerCase());
@@ -1186,7 +1190,7 @@ export class Events {
     return use ? { ...view, use } : view;
   }
 
-  /** R26: one event, by its id or an alias of it. */
+  /** R26: one event, by its id or an alias of it. @param {{ eventId?: unknown, viewer?: unknown }} [args] */
   readEvent({ eventId, viewer = null } = {}) {
     if (!said(eventId)) return refuse("NO_EVENT", localize("events.index.an_event_is_read_by", "an event is read by its id (op=event&id=EVT-…)"));
     const id = this.#resolve(eventId);
@@ -1245,7 +1249,8 @@ export class Events {
              truncated: truncated || o.nowhere.length > cap };
   }
 
-  /** R27: the events an entity takes part in or that concern it, ordered by R31, bounded. */
+  /** R27: the events an entity takes part in or that concern it, ordered by R31, bounded.
+   *  @param {{ entity?: unknown, kinds?: unknown, from?: unknown, to?: unknown, limit?: unknown, viewer?: unknown }} [args] */
   eventsFor({ entity, kinds = null, from = null, to = null, limit = null, viewer = null } = {}) {
     if (!said(entity)) return noEntity(localize("events.index.events_are_read_for_one", "events are read for one registered subject, named by its id"));
     const ks = Array.isArray(kinds) && kinds.length ? kinds : typeof kinds === "string" && kinds ? kinds.split(",") : null;
@@ -1420,7 +1425,8 @@ export class Events {
 
   /** R31, R51: before, after or undetermined with why; computed on each read, never stored. Where the dates leave the
    *  order undetermined, a standing cited `precedes` relation between the two answers it, `basis: "cited"`; where the
-   *  dates settle it, they govern and each such relation is answered beside, agreeing or not. */
+   *  dates settle it, they govern and each such relation is answered beside, agreeing or not.
+   *  @param {{ a?: unknown, b?: unknown, viewer?: unknown }} [args] */
   sequence({ a, b, viewer = "class:admin" } = {}) {
     const ia = this.#resolve(a), ib = this.#resolve(b);
     if (!ia || !ib) return noSuchEvent(!ia ? a ?? null : b ?? null);
@@ -1439,7 +1445,8 @@ export class Events {
              dates_why: d.why, says: word("events.says.cited_relation_states") };
   }
 
-  /** R32: who a communication, issuance or meeting was sent to, copied to, or who was present: never who knew or saw. */
+  /** R32: who a communication, issuance or meeting was sent to, copied to, or who was present: never who knew or saw.
+   *  @param {{ eventId?: unknown, viewer?: unknown }} [args] */
   whoWasSent({ eventId, viewer = null } = {}) {
     const r = this.readEvent({ eventId, viewer });
     if (!r.ok || !r.found) return r;
@@ -1452,7 +1459,8 @@ export class Events {
              detail: word("events.sent.detail") };
   }
 
-  /** R33: an entity's statements and communications in R31's order. */
+  /** R33: an entity's statements and communications in R31's order.
+   *  @param {{ entity?: unknown, from?: unknown, to?: unknown, limit?: unknown, viewer?: unknown }} [args] */
   statementsOf({ entity, from = null, to = null, limit = null, viewer = null } = {}) {
     if (!said(entity)) return noEntity(localize("events.index.statements_are_read_for_one", "statements are read for one registered subject, named by its id"));
     const items = this.#eventsOfEntity(entity, viewer, { kinds: ["statement", "communication"], roles: ["speaker", "sender", "author", "actor"] });
@@ -1462,7 +1470,8 @@ export class Events {
     return { ok: true, entity, count: b.items.length + b.placed_nowhere.length, statements: b.items, placed_nowhere: b.placed_nowhere, limit: b.limit, truncated: b.truncated };
   }
 
-  /** R34: the stage of the profile's flow the proceeding's held events reach on `at`, or undetermined with why. */
+  /** R34: the stage of the profile's flow the proceeding's held events reach on `at`, or undetermined with why.
+   *  @param {{ proceeding?: unknown, at?: unknown, viewer?: unknown }} [args] */
   proceedingStatusAt({ proceeding, at, viewer = null } = {}) {
     if (!said(proceeding)) return noEntity(localize("events.index.a_proceeding_s_status_is", "a proceeding's status is read by its entity id"));
     const ents = this.#ents;
@@ -1497,19 +1506,20 @@ export class Events {
              rests_on: rests.filter((x) => x.stage === reached.stage.stage), citation: flow.citation ?? null };
   }
 
-  /** R43: an act of discretion or a waiver, held as an event with its facet (`uses.mjs`). */
+  /** R43: an act of discretion or a waiver, held as an event with its facet (`uses.mjs`). @param {Record<string, unknown>} [args] */
   recordDiscretion(args = {}) { return recordDiscretion(this.#kernel(), args); }
-  /** R44: an accreditation or certification assessment, with the standards it found unmet. */
+  /** R44: an accreditation or certification assessment, with the standards it found unmet. @param {Record<string, unknown>} [args] */
   recordAssessment(args = {}) { return recordAssessment(this.#kernel(), args); }
-  /** R45: a use recorded wrongly, withdrawn and still readable. */
+  /** R45: a use recorded wrongly, withdrawn and still readable. @param {Record<string, unknown>} [args] */
   withdrawUse(args = {}) { return withdrawUse(this.#kernel(), args); }
-  /** R46: the held uses a viewer may see, filtered, in R31's order: a population, never a census. */
+  /** R46: the held uses a viewer may see, filtered, in R31's order: a population, never a census. @param {Record<string, unknown>} [args] */
   usesOf(args = {}) { return usesOf(this.#kernel(), args); }
 
-  /** R49: who recorded each row this module holds that cites an extent of a capture; an in-process read, no arm of R36. */
+  /** R49: who recorded each row this module holds that cites an extent of a capture; an in-process read, no arm of R36. @param {Record<string, unknown>} [args] */
   recordedBy(args = {}) { return recordedBy(this.#kernel(), args); }
 
   /* R45: an entity's label as the reader may read it, else its id. */
+  /** @param {unknown} entityId @param {unknown} viewer */
   #entityLabel(entityId, viewer) {
     try {
       const e = this.#ents.readEntity({ entityId, viewer });
@@ -1517,7 +1527,7 @@ export class Events {
     } catch { return entityId; }
   }
 
-  /** R35: this owner's connections at a node (connection-grammar's contract). */
+  /** R35: this owner's connections at a node (connection-grammar's contract). @param {unknown} args */
   neighbours(args) { return neighboursOf(this.#kernel(), args); }
 
   /* R35 (T37-11): what the owner's read may keep between calls, or null when nothing may be kept: inside a transaction
@@ -1536,9 +1546,9 @@ export class Events {
     return c;
   }
 
-  /** R22–R25: the machine's writes from a followed body's Legistar capture (`follow.mjs`). */
+  /** R22–R25: the machine's writes from a followed body's Legistar capture (`follow.mjs`). @param {Record<string, unknown>} [args] */
   followedImport(args = {}) { return followedImport(this.#kernel(), args); }
-  /** R38: a followed proceeding's register rows as filing and order events (`follow.mjs`). */
+  /** R38: a followed proceeding's register rows as filing and order events (`follow.mjs`). @param {Record<string, unknown>} [args] */
   followedRegister(args = {}) { return followedRegister(this.#kernel(), args); }
 
   /* What the following and owner files reach, and nothing else. */
