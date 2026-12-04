@@ -75,12 +75,11 @@ export { CAPTURE_SCHEMA } from "./schema.mjs";
 export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./grammar.mjs";
 
 /** @import { RecordCore, DeclaredTable, EvidenceStore } from "../record-core/index.mjs" */
-/** @import { HostGovernor } from "../host-governor/index.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
 /** @import { ListenerRefused } from "../member-roster/index.mjs" */
 /** @import { Credentials, MovedServices } from "../credentials/index.mjs" */
-/** @import { Attestation } from "../attestation/index.mjs" */
-/** @import { Acquisition, SessionState, KeepLater as AcquisitionKeepLater } from "../acquisition/index.mjs" */
+/** @import { Attestation, AttestationHost } from "../attestation/index.mjs" */
+/** @import { Acquisition, SessionState, KeepLater as AcquisitionKeepLater, CaptureGovernor, ReputationScanner, JobEntry as AcquisitionJobEntry } from "../acquisition/index.mjs" */
 /** @import { ResumableSha256Stream } from "../record-grammar/sha256.mjs" */
 
 /* ---- the kinds this module's code shares (its entries' own kinds are stated beside them) ---- */
@@ -485,7 +484,7 @@ const sameEnv = (a, b) => {
 /** R58: what `captureOf` is handed beside the storage, each read as its doc above says; a member left out is taken by default.
  *  @typedef {Object} CaptureOptions
  *  @property {CaptureEnv | null} [env] the object's bindings
- *  @property {HostGovernor | null} [governor] host-governor's, `governorOf(ctx)` by default
+ *  @property {CaptureGovernor | null} [governor] host-governor's, `governorOf(ctx)` by default; the part of it capture hands on to acquisition (its `CaptureGovernor`)
  *  @property {RecordCore | null} [record] record-core's, `recordOf(ctx)` by default
  *  @property {ProvenanceInstance} [provenance] provenance's, `provenanceOf(ctx)` by default
  *  @property {Attestation | null} [attestation] attestation's, `attestationOf(ctx)` by default
@@ -493,7 +492,7 @@ const sameEnv = (a, b) => {
  *  @property {CredentialsInstance | null} [credentials] credentials', `credentialsOf` when first needed by default
  *  @property {unknown} [ownHosts] a list of host names; anything else reads as none
  *  @property {unknown} [reputation] the reputation reader (a function, called at each call) or a reader handed as a value
- *  @property {unknown} [fileScanner] the `FILE_SCANNER` binding
+ *  @property {ReputationScanner | null} [fileScanner] the `FILE_SCANNER` binding, as acquisition (its R44) reads it
  *  @property {(() => number) | null} [now] this module's clock, epoch milliseconds; anything but a function is none
  */
 /** What the constructor is handed: `captureOf`'s options, and the host acquisition's instance is made over when first
@@ -529,7 +528,7 @@ export function captureOf(ctx, opts = {}) {
     c = new Capture(storage, { ...opts, record, provenance,
                                governor: opts.governor ?? governorOf(ctx, { env: opts.env ?? null }),
                                /* attestation's own instance for this host, over the record and provenance capture holds */
-                               attestation: opts.attestation ?? attestationOf(ctx, { record, provenance }),
+                               attestation: opts.attestation ?? attestationOf(/** @type {AttestationHost} a Durable Object's state; a bare storage is refused there, as before */ (ctx), { record, provenance }),
                                /* acquisition's own instance for this host (its archive records, R38–R41; B3, K1953),
                                   made when first reached */
                                acquisition: opts.acquisition ?? null, acquisitionHost: opts.acquisition ? null : ctx });
@@ -670,7 +669,8 @@ const isWithinAct = (v) => typeof v === "function";
 /** Whether `v` is an object whose `ok` is false (as `w && typeof w === "object" && w.ok === false` reads it). @param {unknown} v @returns {v is WithinRefusal} */
 const isWithinRefusal = (v) => !!v && typeof v === "object" && isFields(v) && v.ok === false;
 /** R109: one job row an upload owes, as the registrar is handed it. @typedef {{kind: string, sha: string, carrier: string, parts?: string[]}} JobEntry */
-/** R109 (G126): the registrar of the job rows (the store's `registerJob`, else the call's); its answer is judged where it is read. @typedef {(entry: JobEntry) => unknown} JobRegistrar */
+/** R109 (G126): the registrar of the job rows (the store's `registerJob`, else the call's): handed this module's rows and acquisition's (its R116, through
+ *  the store); its answer is judged where it is read. @typedef {(entry: JobEntry | AcquisitionJobEntry) => unknown} JobRegistrar */
 /** R109: the arming of the jobs' alarm after the filing commits (the store's `armJobs`, else the call's). @typedef {() => unknown} JobArmer */
 /** R103: the plane's owed-work ledger taking a keep (`keepLater({sha, parts})`); as acquisition states the keep it hands on (its R96, R116). @typedef {AcquisitionKeepLater} KeepLater */
 /** R113: the object key of a digest in the evidence bucket (the door's `key`, else the store's `evidenceKey`); its answer is handed to the bucket. @typedef {(digest: unknown) => unknown} EvidenceKeyOf */
@@ -726,7 +726,7 @@ export class Capture {
   /** @type {Acquisition | null} */ #acquisition = null;
   /** @type {CaptureContext | null} the host acquisition's instance is made over when first reached */ #acquisitionHost = null;
   /** @type {unknown} R73: the reputation reader as handed in (a function, or a reader handed as a value) */ #reputationReader = null;
-  /** @type {unknown} R73: the `FILE_SCANNER` binding as handed in */ #fileScanner = null;
+  /** @type {ReputationScanner | null} R73: the `FILE_SCANNER` binding as handed in */ #fileScanner = null;
   /** @type {boolean | null} whether `register` has its `whole` column, once asked */ #hasWhole = null;
   /** @type {Set<string>} R77 (G78): the digests proven held */ #provenHeld = new Set(/** @type {string[]} */ ([]));
   /* R113: the live state of the uploads sent in parts that this instance is receiving: the hasher of the bytes so far, in order, and the part it expects next.
@@ -744,7 +744,7 @@ export class Capture {
     this.core = record;
     /** @type {CaptureEnv} the object's bindings */
     this.env = env || {};
-    /** @type {HostGovernor | null} */
+    /** @type {CaptureGovernor | null} */
     this.governor = governor;
     /* R90 (N983): this module's clock, a function answering epoch milliseconds, `Date.now` by default; `captureOf` adopts a
        later caller's (R58). An act that must be judged at the server's instant (`op=sourcereach`) reads it, never a
@@ -798,14 +798,14 @@ export class Capture {
   /** R73 (T37; N774, K2155): the reputation reader and the `FILE_SCANNER` binding, each adopted from the first caller
    *  that supplies it; a later one is ignored, never compared (a function has no value to compare) and never refused,
    *  so R58 stays as it is for `env`.
-   *  @param {{reputation?: unknown, fileScanner?: unknown}} [sources] @returns {void} */
+   *  @param {{reputation?: unknown, fileScanner?: ReputationScanner | null}} [sources] @returns {void} */
   adoptReputation({ reputation = null, fileScanner = null } = {}) {
     if (reputation != null && this.#reputationReader == null) this.#reputationReader = reputation;
     if (fileScanner != null && this.#fileScanner == null) this.#fileScanner = fileScanner;
   }
 
   /** R73: the `FILE_SCANNER` binding handed in, which acquisition (its R44) reaches the scanner through; null with none. */
-  /** @returns {unknown} the binding as it was handed in (a host binding: waits on acquisition, its scanner's kind) */
+  /** @returns {ReputationScanner | null} the binding as it was handed in, as acquisition (its R44) reads it */
   get fileScanner() { return this.#fileScanner; }
 
 
@@ -963,11 +963,11 @@ export class Capture {
     return { ok: true, event, module };
   }
 
-  /** @param {CaptureEvent} event @param {CapturePayload} payload @returns {Promise<ListenerOutcome[]>} */
+  /** @param {CaptureEvent | null} event none for a name no listener holds @param {CapturePayload} payload @returns {Promise<ListenerOutcome[]>} */
   async #emit(event, payload) {
     /** @type {ListenerOutcome[]} */
     const out = [];
-    for (const { module, fn } of this.#listeners.get(event) || []) {
+    for (const { module, fn } of (event === null ? null : this.#listeners.get(event)) || []) {
       try { out.push({ module, ok: true, result: await fn(payload) }); }
       catch (e) { out.push({ module, ok: false, error: String(isFields(e) && e.message || e).slice(0, 200) }); }
     }
@@ -975,8 +975,9 @@ export class Capture {
   }
 
   /** Hands `payload` to the listeners of `event` (the acquisition act calls it for R55's measurement).
-   *  @param {CaptureEvent} event @param {CapturePayload} payload @returns {Promise<ListenerOutcome[]>} each listener's outcome, in order */
-  emit(event, payload) { return this.#emit(event, payload); }
+   *  @param {string} event any name; one that is no `CaptureEvent` has no listeners, so none is called
+   *  @param {CapturePayload} payload @returns {Promise<ListenerOutcome[]>} each listener's outcome, in order */
+  emit(event, payload) { return this.#emit(oneOf(CAPTURE_EVENTS, event) ? event : null, payload); }
 
   /** R78, R83: a later module registers, once at start, the reader of one of `CAPTURE_READERS`. Each slot takes one
    *  registration whoever makes it; a second, or a malformed one, is membership's `listenerRefusal` (its R81).
@@ -1367,7 +1368,7 @@ export class Capture {
           try { const r = await later({ sha, parts: parts.map((p) => p.sha256) }); keepPending = !!(r && isFields(r) && r.ok === true); } catch { keepPending = false; }
         }
         if (!keepPending)
-          keepPending = (await keepPast(this, ev, { sha, parts, boundMs: boundMs ?? undefined, elapsedMs: Date.now() - startedAt, keepLater })).keep_pending;
+          keepPending = (await keepPast(this, ev, { sha, parts, boundMs: /** @type {number | undefined} handed on as given, as before */ (boundMs ?? undefined), elapsedMs: Date.now() - startedAt, keepLater: isKeepLater(keepLater) ? keepLater : null })).keep_pending;
       }
     }
     /** @type {{keep_pending?: true}} */
@@ -4404,7 +4405,7 @@ export class Capture {
   /** R22: what `saveCaptureSession` is handed: the session and what it resumes, each stored as given; `state` written as JSON;
    *  `ttlMs` read as a number; `at` an instant's text (none is now).
    *  @typedef {{session?: SqlBinding, locator?: SqlBinding, primarySha?: SqlBinding, primaryFile?: SqlBinding, base?: SqlBinding,
-   *             state?: unknown, ttlMs?: unknown, at?: string | null}} SaveCaptureSessionArgs */
+   *             state?: unknown, ttlMs?: unknown, at?: string | number | null}} SaveCaptureSessionArgs */
   /** R22: the session saved, with its ticks and the size of its state, or nothing saved for no session or no state.
    *  @typedef {{session: null, saved: false} | {session: SqlBinding, saved: true, ticks: number, bytes: number}} CaptureSessionSaved */
 
@@ -4435,11 +4436,11 @@ export class Capture {
   }
 
   /** R22: what `loadCaptureSession` is handed: the session, and the instant it is judged at (none is now).
-   *  @typedef {{session?: SqlBinding, at?: string | null}} LoadCaptureSessionArgs */
+   *  @typedef {{session?: SqlBinding, at?: string | number | null}} LoadCaptureSessionArgs */
   /** R22: a session's resume state, or none found (or its state unreadable).
    *  @typedef {{session: SqlBinding, found: false, note: string}
-   *    | {session: SqlBinding, found: true, expired: boolean, locator: string, primarySha: string, primaryFile: string, base: string,
-   *       ticks: number, created: string, state: unknown}} CaptureSessionLoaded */
+   *    | {session: string, found: true, expired: boolean, locator: string, primarySha: string, primaryFile: string, base: string,
+   *       ticks: number, created: string, state: SessionState}} CaptureSessionLoaded */
 
   /** @param {LoadCaptureSessionArgs} [args] @returns {CaptureSessionLoaded} */
   loadCaptureSession({ session, at = null } = {}) {
@@ -4447,10 +4448,10 @@ export class Capture {
       const now = at ? new Date(at) : new Date(this.#instant());
       const r = /** @type {CaptureSessionRow | null | undefined} */ (this.#one(`SELECT * FROM capture_sessions WHERE session = ?`, session));
       if (!r) return { session, found: false, note: say("capture.note.capture_session_either") };
-      /** @type {unknown} the state as this module wrote it (JSON) */
-      let state = null;
-      try { state = JSON.parse(r.state); } catch { return { session, found: false, note: "session state did not parse" }; }
-      return { session, found: true, expired: r.expires < stampSecond(now.getTime()), locator: r.locator, primarySha: r.primary_sha,
+      /** @type {SessionState} the state as this module wrote it (JSON), acquisition's walk state (its own channel, R2) */
+      let state;
+      try { state = /** @type {SessionState} as `saveCaptureSession` wrote it */ (JSON.parse(r.state)); } catch { return { session, found: false, note: "session state did not parse" }; }
+      return { session: /** @type {string} the row it names matched it */ (session), found: true, expired: r.expires < stampSecond(now.getTime()), locator: r.locator, primarySha: r.primary_sha,
                primaryFile: r.primary_file, base: r.base, ticks: r.ticks, created: r.created, state };
     });
   }
