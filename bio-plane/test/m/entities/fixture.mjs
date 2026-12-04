@@ -22,7 +22,7 @@ import { makePromotion } from "../promotion/fixtures.mjs";
  */
 /**
  * The storage stand-in: the database, its SQL (`exec` answering a `Cursor`), and its transaction, nesting as savepoints.
- * @typedef {{db: DatabaseSync, sql: {exec(q: string, ...args: unknown[]): Cursor}, transactionSync<T>(fn: () => T): T}} TestStorage
+ * @typedef {{db: DatabaseSync, sql: {exec(q: string, ...args: unknown[]): Cursor}, transactionSync<T>(fn: () => T): T, storage?: undefined}} TestStorage
  */
 
 /** @param {unknown} s @returns {string} */
@@ -127,6 +127,7 @@ export function world({ profiles = null, now = null } = {}) {
      * @param {string} bundleId @param {string} captureSha
      * @param {{readonly [field: string]: unknown}[]} refs each reference as the reading carries it
      * @param {{contentType?: string}} [options]
+     * @returns {unknown} what extraction's writer answers
      */
     read(bundleId, captureSha, refs, { contentType = "text/html" } = {}) {
       w.bundle(bundleId);
