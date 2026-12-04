@@ -348,7 +348,8 @@ export class Events {
    * DATED FACTS (R1–R5).
    * ===================================================================== */
 
-  /** R1, R2: a document's own date, cited at its extent. */
+  /** R1, R2: a document's own date, cited at its extent.
+   *  @param {{ captureSha?: unknown, extent?: unknown, kind?: unknown, value?: unknown, method?: unknown, question?: unknown, by?: unknown }} [args] */
   recordDatedFact({ captureSha, extent, kind, value, method, question = null, by = null } = {}) {
     if (!said(captureSha)) return noSha(localize("events.index.a_dated_fact_is_a", "a dated fact is a captured document's own statement, named by its capture sha256"));
     const held = this.#heldCapture(captureSha, by);
@@ -356,14 +357,14 @@ export class Events {
     if (!isObj(extent)) return refuse("NO_EXTENT", localize("events.index.a_dated_fact_names_the", "a dated fact names the extent of the capture that states it"));
     const bad = this.#extentRefusal(held.sha, extent);
     if (bad) return bad;
-    if (!DATED_KINDS.includes(kind)) return refuse("UNKNOWN_DATED_KIND", localize("events.index.a_dated_fact_is_one", "a dated fact is one of {DATED_KINDS}", { DATED_KINDS: String(DATED_KINDS.join(", ")) }), { kinds: [...DATED_KINDS] });
+    if (!(typeof kind === "string" && DATED_KINDS.includes(kind))) return refuse("UNKNOWN_DATED_KIND", localize("events.index.a_dated_fact_is_one", "a dated fact is one of {DATED_KINDS}", { DATED_KINDS: String(DATED_KINDS.join(", ")) }), { kinds: [...DATED_KINDS] });
     const d = readDate(value, this.zone());
     if ("bad" in d) return refuse("BAD_DATE", d.bad);
     if (!said(method)) return refuse("NO_METHOD", localize("events.index.a_dated_fact_says_how", "a dated fact says how its date was read (a member's reading, a reader, OCR, office metadata)"));
     if (question !== null && question !== undefined && !(said(question) && this.#questionSeen(question.trim(), by)))
       return refuse("QUESTION_NOT_HELD", localize("events.index.no_question_with_that_id", "no question with that id is held where you can see it; a question is an inquiry the record holds"));
     return this.#record.transact(() => this.#holdFact({ sha: held.sha, bundleId: held.bundleId, extent, kind, date: d,
-      method: method.trim().slice(0, 400), by, question: question == null ? null : question.trim() }));
+      method: method.trim().slice(0, 400), by, question: said(question) ? question.trim() : null }));
   }
 
   /* R1, R2: the extent within the capture, by content's own check over the capture's context. */
@@ -491,6 +492,7 @@ export class Events {
    * ===================================================================== */
 
   /* An event id resolved through a merge alias to the event it lives on, or null. */
+  /** @param {unknown} eventId @returns {string | null} */
   #resolve(eventId) {
     if (!said(eventId)) return null;
     let id = eventId.trim();
@@ -502,9 +504,11 @@ export class Events {
     }
     return null;
   }
+  /** @param {unknown} eventId @returns {boolean} */
   has(eventId) { return this.#resolve(eventId) !== null; }
 
   /* R7: an attestation as given, read into its row, or a refusal. `by` is the stamp whose sight a capture is asked in. */
+  /** @param {unknown} a @param {unknown} by */
   #attestationFrom(a, by) {
     if (!isObj(a)) return refuse("NO_ATTESTATION", localize("events.index.an_attestation_is_a_held", "an attestation is a held dated fact, a passage of a captured document, or a member's testimony"));
     if (a.datedFactId !== undefined) {
@@ -549,6 +553,7 @@ export class Events {
 
   /* A relation's citation (R17) is held as `relation:<from>`, so it is never one of the event's own attestations (R9, the
      R37 contract: each capture an attestation OF the event cites). */
+  /** @param {Record<string, unknown>} row @param {unknown} by @param {string} [serves] @returns {number} */
   #addAttestation(eventId, row, by, serves = "event") {
     const { upper_bound, ...rest } = row;
     return this.#insert("event_attestations", { ...rest, event_id: serves === "relation" ? `relation:${eventId}` : eventId, serves,
@@ -556,6 +561,7 @@ export class Events {
   }
 
   /* R6: a concerns end, an entity or another event; a hypothesis id is never held (R39). */
+  /** @param {unknown} end */
   #concernRefusal(end) {
     if (!said(end)) return noEntity(localize("events.index.an_event_concerns_a_registered", "an event concerns a registered subject or another event, named by its id"));
     if (isHypothesisId(end)) return refuse("HYPOTHESIS_ID", localize("events.index.a_hypothesis_is_never_what", "a hypothesis is never what an event concerns (K1467)"));
@@ -565,12 +571,13 @@ export class Events {
   }
 
   /* R11: a participant's refusals after its event: the entity, the role, the attestation, the vote. */
+  /** @param {{ entityId?: unknown, role?: unknown, attestation?: unknown, voteValue?: unknown }} p @param {{ attestationGiven?: boolean }} [opts] */
   #participantRefusal({ entityId, role, attestation, voteValue }, { attestationGiven = true } = {}) {
     if (!said(entityId)) return noEntity(localize("events.index.a_participant_is_a_registered", "a participant is a registered subject, named by its id"));
     if (isHypothesisId(entityId)) return refuse("HYPOTHESIS_ID", localize("events.index.a_hypothesis_is_never_a", "a hypothesis is never a participant (K1467)"));
     const e = this.#ents;
     if (!e || !e.has(entityId)) return noSuchEntity(entityId);
-    if (!ROLES.includes(role))
+    if (!(typeof role === "string" && ROLES.includes(role)))
       return refuse("UNKNOWN_ROLE", localize("events.index.a_role_is_one_of", "a role is one of {ROLES}; a payer or payee lives on the money fact, never on an event", { ROLES: String(ROLES.join(", ")) }),
                     { roles: [...ROLES] });
     if (!attestationGiven || attestation === undefined || attestation === null)
@@ -590,6 +597,7 @@ export class Events {
   /* R11: the value held for a vote, or a refusal. A member's value is matched on `value`; a value an import reads from a
      source (`fromSource`, R22) that is no entry's `value` is matched exactly on an entry's `label`, and that entry's
      `value` is held (K1788). With none held, the value is kept as written, unchecked. */
+  /** @param {unknown} voteValue @param {{ fromSource?: boolean }} [opts] */
   #voteMatch(voteValue, { fromSource = false } = {}) {
     if (!said(voteValue)) return refuse("NO_VOTE_VALUE", localize("events.index.a_vote_is_held_with", "a vote is held with the value the record states"));
     const v = voteValue.trim(), entries = this.#voteEntries();
@@ -599,20 +607,23 @@ export class Events {
     const values = entries.map((x) => x.value);
     return refuse("UNKNOWN_VOTE_VALUE", localize("events.index.a_vote_value_is_one", "a vote value is one of the profile's: {values}", { values: String(values.join(", ")) }), { values });
   }
+  /** @param {unknown} voteValue */
   #voteRefusal(voteValue) { const m = this.#voteMatch(voteValue); return m.ok ? null : m; }
 
   /** R6: an event held with at least one attestation, its concerns and its participants, in one transaction. An event
    *  of a use's kind (R43, R44) is held only with its facet, through its own act. */
+  /** @param {Record<string, unknown>} [args] */
   createEvent(args = {}) {
-    if (USE_KINDS.includes(args && args.kind))
+    if (args && typeof args.kind === "string" && USE_KINDS.includes(args.kind))
       return refuse("USE_NEEDS_ITS_ACT", localize("events.index.an_event_of_kind_kind", "an event of kind {kind} is held only with its provision, reason and outcome: it is recorded with op={v1}", { kind: String(args.kind), v1: String(args.kind === "assessment" ? "assessmentrecord" : "discretionrecord") }), { kind: args.kind });
     const c = this.#checkCreate(args || {});
     return c.ok ? this.#writeEvent(c) : c;
   }
   /* R6's refusals, in order, writing nothing: the kind, the status, the attestations, the concerns, the participants. */
+  /** @param {Record<string, unknown>} [args] */
   #checkCreate({ kind, status = "EventScheduled", where = null, concerns = [], attestations, participants = [], by = null } = {}) {
-    if (!EVENT_KINDS.includes(kind)) return refuse("UNKNOWN_EVENT_KIND", localize("events.index.an_event_is_one_of", "an event is one of {EVENT_KINDS}", { EVENT_KINDS: String(EVENT_KINDS.join(", ")) }), { kinds: [...EVENT_KINDS] });
-    if (!STATUSES.includes(status)) return refuse("UNKNOWN_STATUS", localize("events.index.a_status_is_one_of", "a status is one of {STATUSES}", { STATUSES: String(STATUSES.join(", ")) }), { statuses: [...STATUSES] });
+    if (!(typeof kind === "string" && EVENT_KINDS.includes(kind))) return refuse("UNKNOWN_EVENT_KIND", localize("events.index.an_event_is_one_of", "an event is one of {EVENT_KINDS}", { EVENT_KINDS: String(EVENT_KINDS.join(", ")) }), { kinds: [...EVENT_KINDS] });
+    if (!(typeof status === "string" && STATUSES.includes(status))) return refuse("UNKNOWN_STATUS", localize("events.index.a_status_is_one_of", "a status is one of {STATUSES}", { STATUSES: String(STATUSES.join(", ")) }), { statuses: [...STATUSES] });
     if (!Array.isArray(attestations) || !attestations.length)
       return refuse("NO_ATTESTATION", localize("events.index.an_event_is_held_only", "an event is held only with at least one attestation"));
     const rows = [];
@@ -667,7 +678,8 @@ export class Events {
     } finally { if (outer) this.#actAt = null; }
   }
 
-  /** R7: one more attestation of a held event. */
+  /** R7: one more attestation of a held event.
+   *  @param {{ eventId?: unknown, attestation?: unknown, by?: unknown }} [args] */
   attest({ eventId, attestation, by = null } = {}) {
     const id = this.#resolve(eventId);
     if (!id) return noSuchEvent(eventId ?? null);
@@ -681,6 +693,7 @@ export class Events {
       return { ok: true, event_id: id, attestation_id: aid };
     });
   }
+  /** @param {string} eventId @param {Record<string, SqlValue>} row @param {string} [serves] @returns {number | null} */
   #sameAttestation(eventId, row, serves = "event") {
     const r = this.#one(`SELECT attestation_id FROM event_attestations WHERE event_id=? AND serves=? AND form=?
                           AND dated_fact_id IS ? AND capture_sha IS ? AND extent IS ? AND source_row IS ? AND statement IS ?
