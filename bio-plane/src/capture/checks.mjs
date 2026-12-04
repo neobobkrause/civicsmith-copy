@@ -26,7 +26,9 @@
 import { rowWord } from "./words.mjs";
 import { localize } from "../setup-words/index.mjs";
 
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/capture/ops.mjs ${fn} > ${region}`;
+/** @param {string} fn @param {string} region @returns {string} */
 const inIndex = (fn, region) => `src/capture/index.mjs ${fn} > ${region}`;
 
 export const CAPTURE_CHECKS = Object.freeze({
