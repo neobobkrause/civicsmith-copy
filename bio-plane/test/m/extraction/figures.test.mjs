@@ -7,7 +7,10 @@ import { fresh, storage, bundle } from "./fixture.mjs";
 import { extractionOf, Extraction } from "../../../src/extraction/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
+/** @import { FreshStore } from "./fixture.mjs" */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 
+/** @param {number} n @param {string} tag */
 const units = (n, tag) => Array.from({ length: n }, (_, i) => ({ extent: { kind: "doc-para", para: i, run: null }, seq: i, text: `${tag} ${i}` }));
 function seeded() {
   const f = fresh();
@@ -16,6 +19,7 @@ function seeded() {
   f.x.indexUnits("B", "b".repeat(64), units(2, "b"), null);
   return f;
 }
+/** @param {FreshStore} f */
 const snapshot = (f) => Object.fromEntries(f.rows(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'capture_text_fts%'`)
   .map(({ name }) => [name, JSON.stringify(f.rows(`SELECT * FROM ${name}`))]));
 
@@ -33,13 +37,14 @@ test("R67: synchronous and writes nothing; a second registration is refused by r
   const f = seeded();
   const before = snapshot(f);
   const n = f.x.counts({ sql: "(?)", args: ["A"] });
-  assert.equal(typeof n.then, "undefined");
+  assert.equal(typeof /** @type {{textUnits: number | null, then?: unknown}} */ (n).then, "undefined");
   assert.equal(f.x.textIndexOk(), true);
   assert.deepEqual(snapshot(f), before);
   assert.equal(f.x.registerFigures(), false);
   const other = new Extraction(f.s, { record: f.core, membership: f.membership });
   assert.throws(() => other.registerFigures(), /COUNTS_DECLARED/);
-  assert.equal(new Extraction(f.s, { record: {} }).registerFigures(), false);
+  /* a record that offers no `registerCounts` on purpose: registering nothing is what is proved */
+  assert.equal(new Extraction(f.s, { record: /** @type {RecordCore} */ ({}) }).registerFigures(), false);
 });
 
 test("R67: extractionOf registers the figures once per storage, when the instance is first made", () => {
@@ -51,7 +56,8 @@ test("R67: extractionOf registers the figures once per storage, when the instanc
   x.migrate();
   assert.equal(record.counts(null).textUnits, 0);
   assert.equal(extractionOf(host), x);
-  assert.equal(record.registerCounts("someone", ["textUnits"], () => ({})).reason, "COUNTS_DECLARED");
+  const again = record.registerCounts("someone", ["textUnits"], () => ({}));
+  assert.equal("reason" in again ? again.reason : undefined, "COUNTS_DECLARED");
 });
 
 test("R67: textIndexOk is true exactly when FTS5's integrity-check at rank 1 agrees with the content table, false when it throws; it is not one of R63's numbers", () => {

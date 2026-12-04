@@ -3,6 +3,7 @@
    reading_history; and the five this module added: capture_text_skipped (D-724), capture_text_state (R36),
    composed_readings (R21, K104), reading_migrations (R66). `capture_text_fts` and its triggers are created by
    `migrate()` (index.mjs): a trigger carries `;` inside BEGIN/END, and this text is split on `;` before it runs. */
+/** @type {string} the tables' DDL, statements separated by `;` */
 export const EXTRACTION_SCHEMA = `
 -- 2026-09-14, REC-81: every citation into the content framework in this file names a
 -- SECTION rather than a line. The line numbers they carried went stale the moment the

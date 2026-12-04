@@ -14,7 +14,9 @@
 import { rowWord, REASON_KEYS, PROVIDER_REASON_KEYS } from "./words.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/file-safety/index.mjs ${fn} > ${region}`;
+/** @param {string} check @param {string} where @param {string} translation */
 const row = (check, where, translation) => Object.freeze({ check, where, translation });
 
 /* ===========================================================================
@@ -102,6 +104,7 @@ export const FILE_SAFETY_CHECKS = Object.freeze({
 /* R6 (DEC-169 (1)): each reason a file is high risk, in the words "Opening a file" shows beside the mark, each the words of
    its key (`words.mjs`). `active` is the words of a kind of active content no row below names (a reader's newer kind), so
    no reason is ever shown blank. */
+/** @param {string} key */
 const reason = (key) => Object.freeze({ translation: word(key) });
 export const THREAT_REASONS = Object.freeze({
   ...Object.fromEntries(Object.entries(REASON_KEYS).map(([code, key]) => [code, reason(key)])),

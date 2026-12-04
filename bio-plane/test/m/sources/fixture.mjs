@@ -17,6 +17,7 @@ import { doorbellOf } from "../../../src/doorbell/index.mjs";
 import { provenanceOf } from "../../../src/provenance/index.mjs";
 import { sourcesOf } from "../../../src/sources/index.mjs";
 
+/** @type {(s: string) => string} */
 export const sha = (s) => createHash("sha256").update(s, "utf8").digest("hex");
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 
@@ -66,6 +67,7 @@ function bucket() {
   };
 }
 
+/** @type {(id: string) => string} */
 export const V = (id) => `member:${id}`;
 export const MACHINE = "class:ai";
 export const T0 = Date.parse("2026-09-30T10:00:00.000Z");
@@ -88,7 +90,7 @@ export function world({ gradeAs = null } = {}) {
   const provenance = { recordReceipt(r) { receipts.push(r); return { recorded: true, observation: receipts.length }; } };
   const cap = new Capture(st, { record, env: { INSTANCE_NAME: "test", VERSION: "0.0.0" }, governor: null, provenance });
   cap.migrate();
-  const bell = doorbellOf(host, { capture: cap });
+  const bell = doorbellOf(host, { capture: /** @type {any} */ (cap) });
   /* the doorbell's one keyed read, counted, so a test can show R1 asks it once (the instance's own method, wrapped) */
   const spy = { reads: 0, attempts: [] };
   const pulledKnocksOf = bell.pulledKnocksOf.bind(bell), knockAttempt = bell.knockAttempt.bind(bell);
@@ -173,7 +175,8 @@ export function world({ gradeAs = null } = {}) {
   return w;
 }
 
-/** alice an administrator, bob and carol members, dave a revoked member. */
+/** alice an administrator, bob and carol members, dave a revoked member.
+ *  @param {{gradeAs?: unknown}} [opts] */
 export function seeded(opts) {
   const w = world(opts);
   w.member("alice", { role: "admin" });
