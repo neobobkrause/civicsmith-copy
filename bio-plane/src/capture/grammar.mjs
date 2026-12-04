@@ -16,7 +16,7 @@ import { localize } from '../setup-words/index.mjs';
 /** @import { BundleContext } from "../record-grammar/bundle.mjs" */
 /** @import { Finding, FrontValue } from "../record-grammar/frontmatter.mjs" */
 
-/* The catalogue's finding shape (`f`), so a finding from this arm is the one the built-in arm made.
+/** The catalogue's finding shape (`f`), so a finding from this arm is the one the built-in arm made.
    @param {string} check @param {'error'|'warn'|'info'} severity @param {string} message @param {string[]} [repairs]
    @returns {Finding} */
 const f = (check, severity, message, repairs) => {
@@ -28,11 +28,11 @@ const f = (check, severity, message, repairs) => {
 /** @param {Uint8Array|string} v @returns {string} */
 const asText = (v) => (typeof v === "string" ? v : new TextDecoder().decode(v));
 
-/* `list.includes(v)`, for a value of any kind (record-grammar's own pattern, its `bundle.mjs`).
+/** `list.includes(v)`, for a value of any kind (record-grammar's own pattern, its `bundle.mjs`).
    @param {readonly unknown[]} list @param {unknown} v @returns {boolean} */
 const includes = (list, v) => list.includes(v);
 
-/* One member of a front-matter value, read by key as the arm reads `fm.source[k]` and `fm.monitoring.enabled`: a map's
+/** One member of a front-matter value, read by key as the arm reads `fm.source[k]` and `fm.monitoring.enabled`: a map's
    member, else undefined (an array, or a scalar, answers undefined, as the member read did before).
    @param {FrontValue|undefined} v @param {string} k @returns {FrontValue|undefined} */
 const member = (v, k) => (v !== null && typeof v === "object" && !Array.isArray(v)) ? v[k] : undefined;
@@ -41,6 +41,9 @@ const INFO_ENUMS = {
   criticality: ['crucial', 'supporting'],
   source_status: ['unchanged', 'modified', 'removed']
 };
+/** The two enumerated fields of an information item (C-2.7), in the order they are checked.
+ *  @type {ReadonlyArray<'criticality'|'source_status'>} */
+const INFO_FIELDS = ['criticality', 'source_status'];
 /** The monitoring cadences an information item may name (C-2.7). `monitoring` keys its interval table off THIS array
  *  rather than a local copy of the words, so a frequency the grammar gains cannot silently fall through to a default
  *  interval (REC-26's map rule). */
@@ -55,7 +58,8 @@ export async function checkInformationExtension(ctx, findings) {
   if (ctx.fm?.object_type !== 'information') return;
   const fm = ctx.fm;
   const out = /** @type {Finding[]} the finding list checkBundle and record-core hand this arm */ (findings);
-  for (const [field, legal] of Object.entries(INFO_ENUMS)) {
+  for (const field of INFO_FIELDS) {
+    const legal = INFO_ENUMS[field];
     if (!includes(legal, fm[field])) {
       out.push(f('C-2.7', 'error', localize('capture.grammar.field_v1_is_not_one', '{field} \'{v1}\' is not one of: {legal}', { field: String(field), v1: String(fm[field]), legal: String(legal.join(', ')) })));
     }
@@ -81,10 +85,12 @@ export async function checkInformationExtension(ctx, findings) {
   if (dsRaw && chOk) {
     try {
       const canon = canonicalJson(JSON.parse(asText(dsRaw)));
-      const actual = 'sha256:' + await ctx.sha256(/** @type {string} canonicalJson of a parsed object answers a string */ (canon));
-      if (actual !== ch) {
-        out.push(f('C-2.7', 'error', `content_hash does not match the canonicalized data/dataset.json (declared ${String(ch).slice(7, 19)}…, actual ${actual.slice(7, 19)}…)`,
-          ['refresh content_hash and append a change record', 'restore data/dataset.json from history']));
+      if (typeof canon === 'string') {
+        const actual = 'sha256:' + await ctx.sha256(canon);
+        if (actual !== ch) {
+          out.push(f('C-2.7', 'error', `content_hash does not match the canonicalized data/dataset.json (declared ${String(ch).slice(7, 19)}…, actual ${actual.slice(7, 19)}…)`,
+            ['refresh content_hash and append a change record', 'restore data/dataset.json from history']));
+        }
       }
     } catch { /* C-14.3 already reports unparsable JSON */ }
   }
