@@ -67,6 +67,8 @@ export { contentOps } from "./ops.mjs";
 /** @import { Extraction } from "../extraction/index.mjs" */
 /** @import { Extent, Undetermined, Refusal } from "./extent-core.mjs" */
 /** @import { Grade } from "./notice.mjs" */
+/** @import { Chain } from "../textchain.mjs" */
+/** A reading object or any caller value, read defensively member by member (R2: this module's own channel). @typedef {{readonly [k: string]: unknown} | null | undefined} ReadingObj */
 /** One version at an address, as `versionChain` lists them. @typedef {{capture_sha: string, bundle_id: string, first_retrieved: unknown}} ChainVersion */
 /** `versionChain`'s answer (provenance's R29 read contract; its instance type is not in provenance's interface files,
  *  so this is the structural shape content reads). @typedef {{ok: false, reason?: unknown} | {ok: true, total: number, at_index: number, versions: ChainVersion[]}} VersionChainAnswer */
@@ -209,7 +211,8 @@ export class Content {
     this.now = typeof now === "function" ? now : () => new Date().toISOString();
     /* R59: `acquisition.readRange` (its R113), handed in as `deps.readRange` (a test's own, or acquisition's): a capture's bytes by its whole digest */
     this.readRange = typeof readRange === "function" ? readRange : acquisitionReadRange;
-    this.staleListeners = /** @type {unknown[]} */ ([]);
+    /** @type {Array<{module: string, fn: (notice: unknown) => void, seq: number}>} */
+    this.staleListeners = [];
   }
 
   /** @param {string} q @param {...unknown} a @returns {Row[]} */
@@ -344,6 +347,7 @@ export class Content {
    * persisted reading (extraction R30), so the write path and every later caller ask the same question the same way.
    * ===================================================================== */
 
+  /** @param {string} captureSha @param {{searched?: boolean}} [opts] */
   contentContextFor(captureSha, { searched: withSearched = true } = {}) {
     const r = this.extraction.readingOf(captureSha);
     const held = !!r;
@@ -370,15 +374,16 @@ export class Content {
    *  pages any attestation covers (aggregated in SQL, never walked: attestations per capture are unbounded), as the
    *  highest page seen plus one. None is NULL: undetermined and stated, never a refusal (a fence tighter than its rule
    *  would push a member toward citing the whole document, which claims MORE). */
+  /** @param {string} captureSha @param {ReadingObj} reading @returns {number | null} */
   #pageSetFor(captureSha, reading) {
     const stored = reading && typeof reading === "object" ? reading.page_count : undefined;
-    if (Number.isInteger(stored) && stored > 0) return stored;
+    if (Number.isInteger(stored) && /** @type {number} */ (stored) > 0) return /** @type {number} */ (stored);
     let max = -1;
     const chain = chainOfReading(reading);
     for (const step of Array.isArray(chain) ? chain : []) {
-      const e = step && typeof step === "object" ? step.extent : null;
+      const e = /** @type {{kind?: unknown, pages?: unknown[]} | null} */ (step && typeof step === "object" ? step.extent : null);
       if (!e || e.kind !== "pages" || !Array.isArray(e.pages)) continue;
-      for (const p of e.pages) if (Number.isInteger(p) && p > max) max = p;
+      for (const p of e.pages) if (Number.isInteger(p) && /** @type {number} */ (p) > max) max = /** @type {number} */ (p);
     }
     const m = this.#one(`SELECT max(extent_page) AS hi FROM text_attestations WHERE capture_sha=? AND extent_page IS NOT NULL`,
                         captureSha);
@@ -391,11 +396,12 @@ export class Content {
    *  sheet, paragraph or shape except a member's own citation, and deriving a container from what was cited would let
    *  the first citation define the workbook. EVERY ABSENCE IS STATED WITH THE EMPTY LEVEL NAMED, and a level the
    *  container has no notion of is not reported as a gap. An empty `tables` or `images` list is a MEASURED ZERO. */
+  /** @param {string} captureSha @param {ReadingObj} reading */
   #containerExtentFor(captureSha, reading) {
-    const held = reading && typeof reading === "object" && reading.container_extent
-      && typeof reading.container_extent === "object" ? reading.container_extent : null;
+    const held = /** @type {{sheets?: Array<{readonly name?: string, readonly rows?: number, readonly cols?: number}>, paragraphs?: number, slides?: Array<{readonly shapes?: number}>, tables?: Array<{readonly rows?: number, readonly cols?: number}>, images?: Array<{readonly part?: string, readonly page?: number, readonly rect?: number[]}>, levels?: unknown[], container?: unknown, images_why?: unknown} | null} */ (reading && typeof reading === "object" && reading.container_extent
+      && typeof reading.container_extent === "object" ? reading.container_extent : null);
     const sheets = held && Array.isArray(held.sheets) && held.sheets.length ? held.sheets : null;
-    const paragraphs = held && Number.isInteger(held.paragraphs) && held.paragraphs > 0 ? held.paragraphs : null;
+    const paragraphs = held && Number.isInteger(held.paragraphs) && /** @type {number} */ (held.paragraphs) > 0 ? /** @type {number} */ (held.paragraphs) : null;
     const slides = held && Array.isArray(held.slides) && held.slides.length ? held.slides : null;
     const tables = held && Array.isArray(held.tables) ? held.tables : null;
     const images = held && Array.isArray(held.images) ? held.images : null;
@@ -682,8 +688,9 @@ export class Content {
   /** R28: the row a citation resolves to. A named content id is used as it is; otherwise the plane mints R5's extent
    *  over R11's capture. The two legitimate nulls come back as themselves, never collapsed (IC-83 AMENDMENT 2): a
    *  non-document target (`INQUIRY_TARGET`) and no capture held (`NO_BYTES_HELD`), each with its reason. */
+  /** @param {unknown} citation */
   resolveCitation(citation) {
-    const cit = isObj(citation) ? citation : {};
+    const cit = /** @type {{readonly [k: string]: unknown}} */ (isObj(citation) ? citation : {});
     const target = typeof cit.target === "string" ? cit.target : "";
     const named = citationContentId(cit);
     if (named) return { content_id: named, minted: false };
@@ -711,14 +718,16 @@ export class Content {
 
   /** R49, the check: the `document` extent over the path's capture, against the context the mint will see (R7, R42).
    *  A refusal refuses the promotion as it came; nothing is written. */
+  /** @param {{captureSha?: string}} [arg] */
   testimonyCheck({ captureSha } = {}) {
-    return checkContentExtent({ kind: "document" }, this.contentContextFor(captureSha, { searched: false }));
+    return checkContentExtent({ kind: "document" }, this.contentContextFor(/** @type {string} */ (captureSha), { searched: false }));
   }
 
   /** R49, the projection: the row at the `document` extent over the path's capture, under the same (null) chain as the
    *  words' passage index, so a `passage:` hit and a citation address one passage under one id; minted by the path's
    *  author at its recording instant (R12, R13). A refused mint throws, naming its code, so the whole promotion rolls
    *  back rather than leave an authored bundle without its content row. */
+  /** @param {{bundleId?: unknown, captureSha?: string, author?: unknown, recordedAt?: unknown}} [arg] */
   testimonyProject({ bundleId, captureSha, author, recordedAt } = {}) {
     const m = this.mint({ bundleId, captureSha, extent: { kind: "document" }, mintedBy: author, at: recordedAt });
     if (!m.ok) throw new Error(`MK-1: the observation's content row was refused after the extent was checked: ${m.code || m.reason}`);
@@ -732,6 +741,7 @@ export class Content {
   /** R51: `content` (every row) and `contentStale` (the rows marked stale), each keyed on `bundle_id`, as the legacy
    *  store's `#counts` took them: with `hid` (`{sql, args}`, the bundles the caller may not see) a row whose bundle is
    *  in it is left out, and a row naming no bundle is counted; with none, every row. Synchronous; writes nothing. */
+  /** @param {{sql?: string, args?: unknown[]} | null} [hid] */
   counts(hid = null) {
     const hidden = isObj(hid) && typeof hid.sql === "string";
     const args = hidden && Array.isArray(hid.args) ? hid.args : [];
@@ -749,10 +759,11 @@ export class Content {
 
   /** R16: the row behind an id, with its mint label and the one sentence a reader needs about its standing, or null.
    *  What makes "a stale row still resolves, saying so" a behaviour rather than a claim. */
+  /** @param {unknown} contentId */
   contentRow(contentId) {
     const r = this.#one(`SELECT ${ROW_COLS} FROM content WHERE content_id=?`, contentId);
     if (!r) return null;
-    const ext = { kind: r.extent_kind, ...(safeJson(r.extent) || {}) };
+    const ext = { kind: r.extent_kind, ...(/** @type {Record<string, unknown>} */ (safeJson(r.extent) || {})) };
     return { ...r, extent: safeJson(r.extent), chain: safeJson(r.chain), stale: !!r.stale, resolves: true,
              mint: mintLabel(r.minted_by),
              says: r.stale ? staleSays(ext) : word("content.says.record_holds", { ext: String(describeExtent(ext)) }) };
@@ -931,11 +942,12 @@ export class Content {
    *  N202: a malformed or repeated registration is refused by membership's `listenerRefusal` (its R81), the one site
    *  of LISTENER_MALFORMED and LISTENER_DECLARED; the listeners run in the modules' total order (`MODULE_ORDER`, its
    *  R83; an unknown module last, in the order it registered). */
+  /** @param {string} module @param {(notice: unknown) => void} fn */
   onStale(module, fn) {
     const refused = listenerRefusal(this.staleListeners, module, fn);
     if (refused) return refused;
     this.staleListeners.push({ module, fn, seq: this.staleListeners.length });
-    const rank = (m) => { const i = MODULE_ORDER.indexOf(m); return i === -1 ? Infinity : i; };
+    const rank = (/** @type {string} */ m) => { const i = MODULE_ORDER.indexOf(m); return i === -1 ? Infinity : i; };
     this.staleListeners.sort((a, b) => (rank(a.module) - rank(b.module)) || (a.seq - b.seq));
     return { ok: true };
   }
@@ -1002,6 +1014,7 @@ export class Content {
    * is a content row minted through `mint` under the chain `[typed(member)]`; the text lives in `transcriptions`.
    * ===================================================================== */
 
+  /** @param {keyof typeof TRANSCRIBE_CHECKS} code @param {unknown} detail @param {Record<string, unknown>} [extra] */
   #transcribeRefusal(code, detail, extra) {
     const row = TRANSCRIBE_CHECKS[code];
     return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };
@@ -1599,6 +1612,7 @@ export class Content {
  * ======================================================================= */
 
 /** Standard base64 of a byte array, in chunks (a crop can be megabytes; one spread would overflow the call stack). */
+/** @param {Uint8Array | ArrayLike<number> | null | undefined} bytes @returns {string} */
 function base64Of(bytes) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
   let bin = "";
@@ -1606,15 +1620,18 @@ function base64Of(bytes) {
   return btoa(bin);
 }
 
+/** @param {ReadingObj} reading @returns {Chain | null} the reading's own chain (R2: own channel) */
 function chainOfReading(reading) {
   const chain = reading && typeof reading === "object" ? reading.text_source ?? null : null;
-  return Array.isArray(chain) ? chain : null;
+  return Array.isArray(chain) ? /** @type {Chain} */ (chain) : null;
 }
 
 /** D-440 — IS THIS CAPTURE AN OFFICE CONTAINER, whose own bytes can hold an embedded media part? THREE-VALUED: `true`
  *  (the format registry's entry for the capture's format walks parts), `false` (a registered format with no parts
  *  walk), `null` (the record does not hold which format, STATED in `kind_why`). A property of the registry, never a
  *  list of slugs. The format comes from the capture's provenance profile, else the reading's own `text_container`. */
+/** @param {ReadingObj} reading @param {string | null | undefined} captureFormat @param {boolean} held
+ *  @returns {{format: string | null, office: boolean | null, kind_why: string}} */
 function containerKindOf(reading, captureFormat, held) {
   const fromReading = reading && typeof reading === "object" && typeof reading.text_container === "string"
     && reading.text_container.trim() ? reading.text_container.trim() : null;
@@ -1630,8 +1647,8 @@ function containerKindOf(reading, captureFormat, held) {
     return { format, office: null,
              kind_why: word("content.kind_why.records_capture_format_build", { source: String(source), format: String(format.slice(0, 40)) }) };
   }
-  const ext = reading && typeof reading === "object" && reading.container_extent
-    && typeof reading.container_extent === "object" ? reading.container_extent : null;
+  const ext = /** @type {{readonly [k: string]: unknown} | null} */ (reading && typeof reading === "object" && reading.container_extent
+    && typeof reading.container_extent === "object" ? reading.container_extent : null);
   if (ext && Array.isArray(ext.levels) && ext.levels.length)
     return { format: null, office: true,
              kind_why: localize("content.index.reading_carries_container_extent", "the capture's reading carries a container extent an office entry itemised, so it is an office container, though no format key was recorded") };
@@ -1647,8 +1664,9 @@ function containerKindOf(reading, captureFormat, held) {
  *  `connectionByBundle`), until `connections` takes a portion's connection grade (R20, the Suggestions). A `document`
  *  row earns exactly what the document earns; a portion is undetermined and stated, never borrowed from the document
  *  (Bob, 2026-09-14, 5.1). */
+/** @param {Row} r @param {unknown} extent @param {{readonly [k: string]: unknown} | null | undefined} connectionByBundle */
 function legacyConnectionAxis(r, extent, connectionByBundle) {
-  const doc = connectionByBundle && connectionByBundle[r.bundle_id] ? connectionByBundle[r.bundle_id] : null;
+  const doc = /** @type {{readonly [k: string]: unknown} | null} */ (connectionByBundle && connectionByBundle[/** @type {string} */ (r.bundle_id)] ? connectionByBundle[/** @type {string} */ (r.bundle_id)] : null);
   if (r.extent_kind === "document")
     return doc ? { determined: true, grain: "document", ...doc }
       : { determined: false, grain: "document", grade: null, undetermined_because: "NO_RESOLUTION",
