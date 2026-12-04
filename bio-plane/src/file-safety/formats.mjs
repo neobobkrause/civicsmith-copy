@@ -22,6 +22,8 @@ export const HEAD_MAX = 4 * SAFE_VIEW_TEXT_MAX;
 const TAIL_READ = 65_536 + 22;
 
 /* The office and OpenDocument entries in the order a container is asked to name itself. */
+/** @typedef {typeof docxEntry | typeof xlsxEntry | typeof pptxEntry | typeof odtEntry | typeof odsEntry | typeof odpEntry} ContainerEntry */
+/** @type {ReadonlyArray<readonly [string, ContainerEntry]>} */
 const CONTAINERS = Object.freeze([["docx", docxEntry], ["xlsx", xlsxEntry], ["pptx", pptxEntry],
                                   ["odt", odtEntry], ["ods", odsEntry], ["odp", odpEntry]]);
 const CONTAINER_NAMES = Object.freeze(CONTAINERS.map(([f]) => f));
@@ -301,7 +303,7 @@ export async function readActive(format, bytes) {
     if (format === "pdf") {
       const s = await extractPdfStructure(bytes);
       return s && s.ok === true && Array.isArray(s.active) ? { ok: true, active: s.active, variant: null }
-        : { ok: false, why: (s && (s.reason || s.why)) || "reader_failed" };
+        : { ok: false, why: (s && s.ok === false ? s.reason : null) || "reader_failed" };
     }
     const entry = ENTRY[format];
     if (!entry) return { ok: false, why: "no_reader" };

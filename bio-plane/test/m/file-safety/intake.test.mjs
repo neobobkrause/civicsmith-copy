@@ -118,7 +118,9 @@ test("R2: `verdictNotes` answers the capture's notes oldest first, each {note_id
   assert.equal(w.fs.verdictNotes({ captureSha: s, viewer: "admin" }).code, "FILE_NOT_HELD", "the founder, not joined, still does not");
   w.exec(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version)
           VALUES ('PROJ-2', 'project', 'g', 'p', 'active', '2026-01-01', '2026-01-01', 'x', 1)`);
-  assert.equal(w.membership.projectCreated({ projectId: "PROJ-2", ownerId: "m1", visibility: "discoverable", by: "m1" }).setting, "discoverable");
+  const created = w.membership.projectCreated({ projectId: "PROJ-2", ownerId: "m1", visibility: "discoverable", by: "m1" });
+  assert.ok("setting" in created);
+  assert.equal(created.setting, "discoverable");
   w.home(t, "INFO-Q", { project: "PROJ-2" });
   for (const admin of ["member:boss", "admin"])
     assert.equal(w.fs.verdictNotes({ captureSha: t, viewer: admin }).ok, true, `${admin} sees a capture in a discoverable project`);
