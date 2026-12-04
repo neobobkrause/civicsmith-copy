@@ -12,7 +12,7 @@ import { eventsOps } from "../../../src/events/index.mjs";
 /** @import { RecordedAnswer, RecordedRefused, RecordedUnreadable, NoShaAnswer, RecordedItem } from "../../../src/events/recorded.mjs" */
 /** @import { SqlRow } from "../../../src/membership/index.mjs" */
 /** @import { JsonValue } from "../../../src/record-core/index.mjs" */
-/** A test's world. @typedef {ReturnType<typeof world>} World */
+/** A test's world, as `paged` uses it. @typedef {{capture: (name: string, options?: CaptureOptions) => string}} World */
 /** What recordedBy answers. @typedef {RecordedAnswer | RecordedRefused | RecordedUnreadable | NoShaAnswer} Recorded */
 
 const doc = { kind: "document" };
