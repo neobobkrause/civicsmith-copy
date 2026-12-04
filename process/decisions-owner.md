@@ -60,7 +60,7 @@ Rule now: a lane is opened for the plane module's scope, for the owner to unders
 Shown to the owner: not yet.
 
 ## Halting development
-Rule now: the stop is lifted; development resumes in the conversions-only round (round 1 of tranche t4). The coordinator cleared the stop record (3 Dec 2026, 17:47 UTC) and told ARCH, which resumes each stopped job. Development stops at the end of round 1: the coordinator wrote a stop-after-round note for round 1 (3 Dec 2026, 18:03 UTC), which the tool turns into the stop when round 1 ends, and told ARCH.
+Rule now: the stop is lifted; development resumes (tranche t4, round 1, conversions only). After the account-switch stop of 3 Dec 2026 (22:34 UTC; see "Stopping for an account switch"), the coordinator (#26) cleared the stop record on the new Claude account (4 Dec 2026, 00:13 UTC) and told ARCH to wake or replace each stopped job from its branch. Two notes still stand: the slot number is 0 (set for the account switch), so resumed jobs continue and merge but no new job starts until the owner sets a higher number (see "Slots"); and the stop-after-round note for round 1 (3 Dec 2026, 18:03 UTC), which the tool turns into the stop when round 1 ends.
 - 23 Nov 2026: "Instruction: halt civicsmith development"
 - 24 Nov 2026: "Decision: left the half" (the coordinator asked what he meant; the next line is his answer)
 - 24 Nov 2026: "Instruction: lift the halt once ARCH has opened the refactoring tranche with its scope"
@@ -72,6 +72,8 @@ Rule now: the stop is lifted; development resumes in the conversions-only round 
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version. Lift the stop only for ARCH to make that move, then stop development again." (typed about 15:20 UTC; the stop was lifted 15:20 to 15:26 UTC for the move alone, and stands again)
 - 3 Dec 2026: "Instruction: lift the stop on civicsmith development." (his own comment on the control panel, about 17:40 UTC)
 - 3 Dec 2026: "Instruction: stop civicsmith development at the end of round 1." (typed about 18:03 UTC, in the coordinator's session)
+- 4 Dec 2026: "Instruction: lift the stop on civicsmith development." (typed in the coordinator's session)
+- 4 Dec 2026: "Instruction: lift the stop on civicsmith development before restarting development." (typed moments later in the coordinator's session; his latest, the operative instruction)
 Shown to the owner: not yet.
 
 ## Dropping tranche t1
@@ -107,7 +109,7 @@ Rule now: once civicsmith is using the latest Process4 version, ARCH opens a tra
 Shown to the owner: not yet.
 
 ## Stopping for an account switch
-Rule now: civicsmith development is stopped for a second account switch (the account reached 99 percent of its weekly quota). The running jobs save their work and close; no job starts (the slot number is 0). The coordinator wrote the stop record naming the current account (3 Dec 2026, 22:34 UTC) and told ARCH. Development starts under the other account only when the owner lifts the stop there.
+Rule now: the second account switch is complete; development has resumed under the new Claude account. The owner lifted the stop, and the coordinator (#26) cleared the stop record (4 Dec 2026, 00:13 UTC) and told ARCH to resume each stopped job. The slot number remains 0 from the switch until the owner sets a higher number (see "Slots" and "Halting development").
 - 26 Nov 2026: "Instruction: stop all civicsmith work for an account switch"
 - 26 Nov 2026: "Instruction: lift the stop"
 - 26 Nov 2026: "Instruction: continue the halt" (typed moments later, interrupting the lift)
