@@ -109,7 +109,7 @@ export function world({ group = "test-group", now = "2026-09-27T03:00:00.000Z", 
   promotion.registerFact("caseMember", "publication", () => false);
   let prov = null;
   if (withProvenance) {
-    prov = provenanceOf(host, { record, membership, promotion, now: () => clock.now, instanceName });
+    prov = provenanceOf(host, { record, membership, promotion, now: () => clock.now });
     prov.migrate();
   }
   const routes = provenanceRoutesOf(host, { record, membership, promotion, now: () => clock.now, instanceName });

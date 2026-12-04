@@ -75,16 +75,17 @@ export { ROUTE_MARK_CHECKS } from "./checks.mjs";
  * @property {string | null} [at] the reconstruction instant; absent or null is the wall clock, to the second
  */
 /**
- * R4, R5, R8: a route mark as `routeFinding` reads it: a row of `provenance_route_marks`, or any part of one.
+ * R4, R5, R8: a route mark as `routeFinding` reads it: the `provenance_route_marks` columns it reads, each a value
+ * the row holds (a `RouteMarkRow` is one, with more columns beside).
  * @typedef {Object} RouteMark
- * @property {SqlValue | undefined} [finding]
- * @property {SqlValue | undefined} [at]
- * @property {SqlValue | undefined} [by]
- * @property {SqlValue | undefined} [state_at]
- * @property {SqlValue | undefined} [seq]
- * @property {SqlValue | undefined} [register_state]
- * @property {SqlValue | undefined} [undetermined]
- * @property {SqlValue | undefined} [documents_n]
+ * @property {SqlValue} finding
+ * @property {SqlValue} at
+ * @property {SqlValue} by
+ * @property {SqlValue} state_at
+ * @property {SqlValue} seq
+ * @property {SqlValue} register_state
+ * @property {SqlValue} undetermined
+ * @property {SqlValue} documents_n
  */
 /**
  * R5: a finding as a read publishes it. `applies` false for a bundle that is not information (then `finding` and
@@ -93,15 +94,15 @@ export { ROUTE_MARK_CHECKS } from "./checks.mjs";
  * @property {boolean} applies
  * @property {boolean} assessed
  * @property {boolean} marked
- * @property {SqlValue | undefined} finding
+ * @property {SqlValue} finding
  * @property {string | null} means
- * @property {SqlValue | undefined} [at]
- * @property {SqlValue | undefined} [by]
- * @property {SqlValue | undefined} [stateAt]
- * @property {SqlValue | undefined} [seq]
- * @property {SqlValue | undefined} [register]
- * @property {SqlValue | undefined} [undetermined]
- * @property {SqlValue | undefined} [documents]
+ * @property {SqlValue} [at]
+ * @property {SqlValue} [by]
+ * @property {SqlValue} [stateAt]
+ * @property {SqlValue} [seq]
+ * @property {SqlValue} [register]
+ * @property {SqlValue} [undetermined]
+ * @property {SqlValue} [documents]
  * @property {string} note
  */
 /**

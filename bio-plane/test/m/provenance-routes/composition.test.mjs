@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { world, V, provDoc } from "./fixture.mjs";
 
 /** @import { AssessAnswer, RouteFinding } from '../../../src/provenance-routes/index.mjs' */
-/** @import { JsonValue, JsonRecord } from '../../../src/record-core/index.mjs' */
+/** @import { FindingValue, FindingRecord } from '../../../src/record-core/index.mjs' */
 
 /** What the test reads of a registration's answer, whichever branch of its union it is, each member as a plain read
  *  gives it (absent is undefined). @param {object} a */
@@ -22,9 +22,9 @@ const routeOf = (a) => {
   throw new TypeError(`no route: ${JSON.stringify(a)}`);
 };
 /** A finding's answer as the door carries it, read as the object it is; anything else is no answer the test reads.
- *  @param {JsonValue | undefined} v @returns {JsonRecord} */
+ *  @param {FindingValue | undefined} v @returns {FindingRecord} */
 const jsonRecord = (v) => {
-  if (v && typeof v === "object" && !Array.isArray(v)) return v;
+  if (v && typeof v === "object" && !Array.isArray(v) && !ArrayBuffer.isView(v) && !(v instanceof ArrayBuffer)) return v;
   throw new TypeError(`not an object: ${JSON.stringify(v)}`);
 };
 

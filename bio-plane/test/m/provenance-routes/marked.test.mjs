@@ -31,7 +31,8 @@ const assess = (w, id) => w.routes.provenanceRouteAssess({ bundleId: id, author:
 
 test("R5: routeFinding states never-looked as the question never asked, not applicable to a bundle that is not information", () => {
   for (const t of ["inquiry", "project", "action", undefined, null]) {
-    const na = routeFinding(t, { finding: "LOOKED_INDETERMINATE" });
+    const na = routeFinding(t, { finding: "LOOKED_INDETERMINATE", at: "t", by: "r", state_at: "verified",
+                                 seq: 1, register_state: "readable", undetermined: 0, documents_n: 0 });
     assert.deepEqual([na.applies, na.assessed, na.marked, na.finding, na.means], [false, false, false, null, null], String(t));
     assert.equal(na.note, word("provenance-routes.note.route_fact_captured"));
   }
