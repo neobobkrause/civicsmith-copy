@@ -2,7 +2,7 @@ Length: 36 lines. Last section: "4. Searched and not found".
 
 # UX research 07: publishing a case while cited passages have no grade (the lane's Q1)
 
-UX lane research, 26 Nov 2026, by a worker for civicsmith ux lane #5, on the owner's instruction of 26 Nov 2026 (`process/decisions-owner.md`, "Lanes and the canon"): "Instruction: lanes use a worker to search the canon for the answer on ungraded passages, and always searches the canon for the answers it needs before bringing questions to me." The lane checked the quotations in section 2 against the files. Ranks as `process/ranking.md` gives them.
+UX lane research, 26 Nov 2026, by a worker for civicsmith ux lane #5, on the owner's instruction of 26 Nov 2026 (`process/decisions/owner.md`, "Lanes and the canon"): "Instruction: lanes use a worker to search the canon for the answer on ungraded passages, and always searches the canon for the answers it needs before bringing questions to me." The lane checked the quotations in section 2 against the files. Ranks as `process/ranking.md` gives them.
 
 ## 1. The answer
 
@@ -20,7 +20,7 @@ The canon answers Q1 through the owner's DEC-18 (2 Aug 2026). An ungraded leg (a
 
 ## 3. Later rulings
 
-Nothing reverses DEC-18. DEC-32 (`docs/development/DECISIONS.md:563`, `:710`) applies the same pattern to branches: a finding suspends "only when every branch is — DEC-18's pattern". DEC-70 (`DECISIONS.md:353-355`): "a severed leg still contributes nothing to strength, gates nothing, and counts toward no bar." The owner's 22 and 23 Nov 2026 words on Q1 (`process/decisions-owner.md:33-36`) leave DEC-18 standing, as the lane read them.
+Nothing reverses DEC-18. DEC-32 (`docs/development/DECISIONS.md:563`, `:710`) applies the same pattern to branches: a finding suspends "only when every branch is — DEC-18's pattern". DEC-70 (`DECISIONS.md:353-355`): "a severed leg still contributes nothing to strength, gates nothing, and counts toward no bar." The owner's 22 and 23 Nov 2026 words on Q1 (`process/decisions/owner.md`) leave DEC-18 standing, as the lane read them.
 
 Two cases that look alike and are not: a leg graded only from a hunch is inert too, but hunch debt still refuses publication (`process/modules/strength.md:24` R5; `process/modules/case-disclosures.md:118` R16, `UNCLEARED_HUNCH`).
 

@@ -1,0 +1,8 @@
+{
+  "note": "The discipline gate's budgets (Process4 build text 7 section 7; process/research/discipline-gate-04dec.md, N1): role -> the most bytes that role's whole start read may hold, its reading files in this repository plus its Process4 process set, as `p4 sizes` adds them. Set at the prepared commit (the canon-preparation pull request). `p4 sizes --strict` refuses a role over its budget; only the owner raises one. This file is the owner's alone to change, merged only by him, like CLAUDE.md and .claude/settings.json (the sentence the canon-preparation session drafted for his approvals).",
+  "arch": 144487,
+  "coordinator": 151653,
+  "root": 87446,
+  "watcher": 85149,
+  "lane": 127860
+}
