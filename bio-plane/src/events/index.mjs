@@ -52,7 +52,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @typedef {{ seq: number, classes: string, by_actor: string, at: string }} ReadOptInRow */
 /** @typedef {{ alias: string, event_id: string, by_actor: string | null, at: string }} AliasRow */
 /** A registered listener or event source (R15, R16, R30): the module that registered it and its callback. */
-/** @typedef {{ module: string, fn: Function, seq: number }} Listener */
+/** @typedef {{ module: string, fn: (...args: unknown[]) => unknown, seq: number }} Listener */
 
 export { EVENTS_SCHEMA, EVENT_CHECKS, USE_KINDS, OUTCOMES };
 
@@ -970,7 +970,7 @@ export class Events {
    * LISTENERS (R15, R16) AND EVENT SOURCES (R30).
    * ===================================================================== */
 
-  /** @param {Listener[]} list @param {string} module @param {Function} fn @param {{ slot: string }} extra */
+  /** @param {Listener[]} list @param {string} module @param {(...args: unknown[]) => unknown} fn @param {{ slot: string }} extra */
   #listen(list, module, fn, extra) {
     const refused = listenerRefusal(list, module, fn, extra);
     if (refused) return refused;
@@ -981,13 +981,13 @@ export class Events {
     return { ok: true };
   }
   /** R15: run inside the transaction that changes an event's when_cache, with `{eventId, before, after}`.
-   *  @param {string} module @param {Function} fn */
+   *  @param {string} module @param {(...args: unknown[]) => unknown} fn */
   onWhenChanged(module, fn) { return this.#listen(this.#onWhen, module, fn, { slot: "onWhenChanged" }); }
   /** R16: run after commit, for `when_moved` and `participant_re_resolved` (and merges and splits), with `at`.
-   *  @param {string} module @param {Function} fn */
+   *  @param {string} module @param {(...args: unknown[]) => unknown} fn */
   onEventChanged(module, fn) { return this.#listen(this.#onChanged, module, fn, { slot: "onEventChanged" }); }
   /** R30: a later module's own acts, read into the timeline's "what we did" lane.
-   *  @param {string} module @param {Function} fn */
+   *  @param {string} module @param {(...args: unknown[]) => unknown} fn */
   registerEventSource(module, fn) { return this.#listen(this.#sources, module, fn, { slot: "registerEventSource" }); }
 
   /* ===================================================================== *
@@ -1304,7 +1304,7 @@ export class Events {
              the reader may see; its lane is truncated when it says so or when the limit cuts its items. Every source is
              told the same audience, "public" or no key at all, and what it answers for it is its own (T45) */
           const got = s.fn({ set: ids, from, to, limit: cap, viewer, ...told });
-          const list = Array.isArray(got) ? got : got && Array.isArray(got.items) ? got.items : [];
+          const list = Array.isArray(got) ? got : isObj(got) && Array.isArray(got.items) ? got.items : [];
           /* a source's own public mark is carried as it gave it, never added or dropped here (R28, R30; T45) */
           /* a source's items are its own data, read as unknown here (R30: each source owns what it answers) */
           /** @type {Array<{ at: unknown, label: unknown, ref: unknown, kind: unknown, public?: true }>} */
