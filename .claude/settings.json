@@ -1,20 +1,7 @@
 {
   "permissions": {
     "allow": [
-      "Bash(P4_ROLE=root node /root/process4/*/tool/p4.mjs:*)",
-      "Bash(P4_ROLE=root node $HOME/process4/*/tool/p4.mjs:*)",
-      "Bash(P4_ROLE=watcher node /root/process4/*/tool/p4.mjs:*)",
-      "Bash(P4_ROLE=watcher node $HOME/process4/*/tool/p4.mjs:*)",
-      "Bash(P4_ROLE=arch node /root/process4/*/tool/p4.mjs:*)",
-      "Bash(P4_ROLE=arch node $HOME/process4/*/tool/p4.mjs:*)",
-      "Bash(P4_ROLE=coordinator node /root/process4/*/tool/p4.mjs:*)",
-      "Bash(P4_ROLE=coordinator node $HOME/process4/*/tool/p4.mjs:*)",
-      "Bash(P4_ROLE=job node /root/process4/*/tool/p4.mjs:*)",
-      "Bash(P4_ROLE=job node $HOME/process4/*/tool/p4.mjs:*)",
-      "Bash(P4_ROLE=walker node /root/process4/*/tool/p4.mjs:*)",
-      "Bash(P4_ROLE=walker node $HOME/process4/*/tool/p4.mjs:*)",
-      "Bash(P4_ROLE=lane node /root/process4/*/tool/p4.mjs:*)",
-      "Bash(P4_ROLE=lane node $HOME/process4/*/tool/p4.mjs:*)"
+      "Bash(node /root/process4/current/tool/p4.mjs *)"
     ],
     "deny": [
       "mcp__github__merge_pull_request",
