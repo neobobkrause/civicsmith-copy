@@ -12,6 +12,7 @@ import { recordOf } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { credentialsOf } from "../../../src/credentials/index.mjs";
 import { tableDeclarationRefusals } from "../record-core/fixtures.mjs";
+import { accepted, refused, refusedAs, paged } from "./answers.mjs";
 
 const SIX = ["inbox", "knock_rate", "knock_key", "knocker_key", "doorbell_tally", "doorbell_limit_last"];
 
@@ -20,7 +21,8 @@ function host({ migrateCapture = true, env = null } = {}) {
   const ctx = { storage: storage() };
   const record = recordOf(ctx);
   record.migrate();
-  membershipOf(ctx, { record }).migrate();
+  /* membership over the same record: record-core's one instance for the storage (K61) */
+  membershipOf(ctx).migrate();
   credentialsOf(ctx, { record }).migrate();
   const cap = captureOf(ctx, { record, governor: {}, provenance: provenance(ctx.storage), env });
   if (migrateCapture) cap.migrate();
@@ -77,9 +79,9 @@ test("R25: any other refusal of the declaration throws, naming the table, before
   /* record-core's own refusals, as its published fixture makes them (K5044) */
   const refusals = tableDeclarationRefusals("inbox", { by: "capture" });
   const refusing = { declarePurge: () => refusals.invalidName, transact: (fn) => fn() };
-  assert.throws(() => new Doorbell(s, { capture: { env: {} }, record: refusing }).migrate(), new RegExp(`${refusals.invalidName.reason} \\(${refusals.invalidName.table}\\)`));
+  assert.throws(() => new Doorbell(s, { capture: { env: {} }, record: refusing }).migrate(), new RegExp(`${refused(refusals.invalidName).reason} \\(${refused(refusals.invalidName).table}\\)`));
   /* T43 (N864): no held arm: a TABLE_DECLARED naming capture throws alike */
-  assert.equal(refusals.declaredAgainByPurge.declaredBy, "capture");
+  assert.equal(refused(refusals.declaredAgainByPurge).declaredBy, "capture");
   const held = { declarePurge: () => refusals.declaredAgainByPurge, transact: (fn) => fn() };
   assert.throws(() => new Doorbell(storage(), { capture: { env: {} }, record: held }).migrate(), /TABLE_DECLARED \(inbox\)/);
   /* negative control: an admitted declaration makes the instance */
@@ -121,10 +123,10 @@ test("R25: a running store's inbox, keys and tally are kept as they are, with no
   const d = doorbellOf(h.ctx);
   assert.notEqual(d, first);
   assert.deepEqual(rows(), held, "creation moved, cleared or re-wrote nothing");
-  assert.equal(d.inboxGet(before.knockId).item.sha256, before.sha256, "the same row, read by the doorbell");
+  assert.equal(accepted(d.inboxGet(before.knockId)).item.sha256, before.sha256, "the same row, read by the doorbell");
   assert.equal(await d.sourceFingerprint("198.51.100.1"), fp, "the same instance key");
   assert.equal((await d.knockerDigestOf(SECRET)).pseudonym, before.pseudonym, "the same knocker key");
-  assert.equal(d.doorbellTally({ viewer: "member:m1" }).days[0].refused, 1, "the same tally");
+  assert.equal(accepted(d.doorbellTally({ viewer: "member:m1" })).days[0].refused, 1, "the same tally");
   /* an older store whose inbox lacks the additive columns gains them, keeping its rows */
   const old = storage();
   old.db.exec(`CREATE TABLE inbox (knock_id TEXT PRIMARY KEY, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL, content TEXT,
@@ -209,11 +211,11 @@ test("R3 (N90): inboxList lists at most `limit` knocks newest first, paged by `a
   assert.equal(new Set(ids).size, 205, "every knock once");
   const received = [...first.inbox, ...rest.inbox].map((k) => k.received);
   assert.deepEqual(received, [...received].sort().reverse(), "newest first");
-  const k0 = c.inboxList(null, { limit: 205 }).inbox.at(-1);
+  const k0 = paged(c.inboxList(null, { limit: 205 })).inbox.at(-1);
   await c.inboxResolve({ knockId: k0.knock_id, status: "pulled", by: "member:m", reason: "brought in" });
   const pulled = pages((p) => c.inboxList("pulled", p), 1);
   assert.deepEqual(pulled.flatMap((p) => p.inbox.map((k) => k.knock_id)), [k0.knock_id]);
-  assert.equal(c.inboxList("new", { limit: 1000 }).inbox.length, 204);
-  assert.equal(c.inboxList(null, { limit: 5000 }).limit, READ_LIMIT.max, "a limit past the bound is clamped");
-  assert.equal(c.inboxList(null, { after: "nope" }).reason, "BAD_CURSOR");
+  assert.equal(paged(c.inboxList("new", { limit: 1000 })).inbox.length, 204);
+  assert.equal(paged(c.inboxList(null, { limit: 5000 })).limit, READ_LIMIT.max, "a limit past the bound is clamped");
+  assert.equal(refusedAs(c.inboxList(null, { after: "nope" }), "BAD_CURSOR").reason, "BAD_CURSOR");
 });

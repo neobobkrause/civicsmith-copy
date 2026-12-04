@@ -2,6 +2,7 @@
  * running store's inbox, keys and tally are kept as they are, with no data move (`build/extraction/capture-split.md`
  * §2). `Doorbell#migrate` runs it at the instance's creation. SQL comments are `--` lines, dropped before the
  * statements run. */
+/** @type {string} */
 export const DOORBELL_SCHEMA = `
 -- The knock: quarantined public intake. Payload bytes live in R2 under
 -- <store>/inbox/<sha256> when R2 is configured, else inline here (small
@@ -81,6 +82,7 @@ CREATE TABLE IF NOT EXISTS knock_key (
 
 /* The columns an older store's `inbox` gained after it was first written, added before the schema runs (never
    back-filled; each reason is where the column is read), as `capture` added them. */
+/** @type {ReadonlyArray<readonly [table: string, column: string, decl: string]>} */
 export const DOORBELL_ADDITIVE_COLUMNS = [
   ["inbox", "knocker_digest", "TEXT"],               // R14: the knocker's keyed digest
   ["inbox", "pseudonym", "TEXT"],                    // R14
@@ -96,5 +98,6 @@ export const DOORBELL_ADDITIVE_COLUMNS = [
 
 /* R25 (record-core R21): the six tables, every one exempt from purge: operational facts about this instance (the inbox,
    the rate, the tally (R19) and the two keys, R12, R14), not corpus-derived. None is cleared by the whole-store purge. */
+/** @type {ReadonlyArray<string>} */
 export const DOORBELL_EXEMPT_TABLES = Object.freeze(["inbox", "knock_rate", "knock_key", "knocker_key", "doorbell_tally",
   "doorbell_limit_last"]);
