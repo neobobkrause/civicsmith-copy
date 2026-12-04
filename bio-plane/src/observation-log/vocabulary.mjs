@@ -12,6 +12,49 @@
 import { OBSERVATION_CHECKS } from "./checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
+/** @import { StepName, TierEvidence, StepExtent } from "../textchain.mjs" */
+
+/** The fields this module reads off extraction's reading notice (extraction R24, R60, R62; reading-pipeline R17),
+ *  stated here because extraction states no interface yet (a conversion describes what it reads). Each is read
+ *  defensively; only the shapes the code actually touches are named.
+ *  @typedef {{
+ *    readonly text_source?: ReadonlyArray<{ readonly step?: string }>,
+ *    readonly text_chars?: number | null,
+ *    readonly read_from_text?: unknown,
+ *    readonly tier3_candidate?: unknown,
+ *    readonly page_count?: number | null,
+ *    readonly text_container?: unknown,
+ *    readonly entities?: ReadonlyArray<unknown>,
+ *    readonly content_type?: unknown,
+ *    readonly reader_version?: number | null,
+ *    readonly found?: unknown
+ *  }} Reading */
+
+/** One judged observation row a writer produces (the shape `observe` stores).
+ *  @typedef {{ state: string, condition: string | null, resultKind: string | null, resultRef: string | null, detail: string }} ObservationRow */
+/** A content-level judged row: an {@link ObservationRow} with the tier it is of.
+ *  @typedef {ObservationRow & { tier: number | null }} ContentObservationRow */
+
+/** An observation entry as it reaches a judgement (the table's shape; every field read defensively).
+ *  @typedef {{
+ *    readonly bundle?: unknown, readonly actor_class?: unknown, readonly actor?: unknown,
+ *    readonly authority_kind?: unknown, readonly authority?: unknown, readonly level?: unknown,
+ *    readonly subject_kind?: unknown, readonly subject?: unknown, readonly state?: unknown,
+ *    readonly governed?: unknown, readonly condition?: unknown, readonly bound?: unknown,
+ *    readonly terminal?: unknown, readonly result_kind?: unknown, readonly result_ref?: unknown,
+ *    readonly detail?: unknown
+ *  }} ObservationEntry */
+
+/** The store's resolution of an `observation` referent, handed to the pure check (C-22.10's arm).
+ *  @typedef {{ readonly found?: unknown, readonly seq?: unknown, readonly next_seq?: unknown, readonly authority_kind?: unknown, readonly authority?: unknown, readonly state?: unknown } | null} ObservationReferent */
+
+/** One registry match a resolution attempt carries (entities' event).
+ *  @typedef {{ readonly entity_id?: unknown, readonly grade?: unknown }} ResolutionMatch */
+
+/** A refusal this module mints (DEC-49): its C-number, wire code and canned translation, plus the composed detail and
+ *  any extra fields the site names.
+ *  @typedef {{ ok: false, code: string, check: string, translation: string, detail: string, readonly [field: string]: unknown }} Refusal */
+
 /* THE FOUR LEVELS a run searches, from CLAUDE.md's own standing section: when
    anything goes looking it "may need to search meaning, content, documents, AND
    the open internet, in any order". A log entry names which level it is about,
@@ -140,7 +183,9 @@ export const OBSERVATION_COVERAGE_UNDETERMINED = "undetermined";
  *  rather than each holding a copy. Pure, total over its inputs, and it decides
  *  from the ROW ALONE -- never from a sibling row, which `accepts-when` forbids
  *  by name and which would be the agreement-is-not-evidence failure arriving
- *  inside a single answer. */
+ *  inside a single answer.
+ *  @param {{ state?: unknown, resultRef?: unknown }} [arg]
+ *  @returns {string} */
 export function observationCoverage({ state, resultRef } = {}) {
   const named = resultRef != null && String(resultRef) !== "";
   /* A ROLLUP'S `observation` referent (REC-100, IC-130) reads `backed` BY THIS
@@ -355,6 +400,11 @@ export const MISSING_ROW_CAUSES = {
  *  bound* and *indexed* are ONE VOCABULARY IN ONE PLACE, and is why a count here
  *  would be a second opinion that could not see the bound at all. `null` is its
  *  own answer and is handled below. */
+/**
+ * @param {{ observed?: string | null, unitIndex?: boolean, unitsComplete?: boolean | null, reason?: string | null,
+ *           missingCause?: string | null, indexObserved?: string | null, indexReason?: string | null }} [arg]
+ * @returns {{ state: string, determined: boolean, why: string, missing_cause?: string }}
+ */
 export function contentAxisFor({ observed = null, unitIndex = false,
                                  unitsComplete = null, reason = null,
                                  missingCause = null,
@@ -370,8 +420,11 @@ export function contentAxisFor({ observed = null, unitIndex = false,
        established (3), and defaulting to it would let a later reader reach the
        positive statement by FORGETTING TO ASK -- the same shape one argument
        over from the one being corrected here. */
-    const cause = Object.prototype.hasOwnProperty.call(MISSING_ROW_CAUSES, missingCause)
-      ? missingCause : "purged";
+    /** @type {keyof typeof MISSING_ROW_CAUSES} */
+    let cause = "purged";
+    if (missingCause === "pre_log" || missingCause === "purged"
+        || missingCause === "never_looked" || missingCause === WATERMARK_BAND_CAUSE)
+      cause = missingCause;
     if (cause === "never_looked")
       return { state: "not_extracted", determined: true, missing_cause: cause,
                why: `${CONTENT_AXIS_STATES.not_extracted} -- ${MISSING_ROW_CAUSES.never_looked}` };
@@ -457,14 +510,18 @@ export function contentAxisFor({ observed = null, unitIndex = false,
  *
  *  `found: false` THEREFORE PRODUCES `PRESENT` AT THIS LEVEL, and that is the
  *  content axis meaning what it says: text was extracted. What the text SAYS is
- *  the next level up. */
+ *  the next level up.
+ *  @param {Reading | null | undefined} reading
+ *  @param {unknown} captureSha
+ *  @param {typeof import("../textchain.mjs").tiersEvidenced} tiersOf
+ *  @returns {{ rows: ContentObservationRow[], unclassified: StepName[], why: string | null }} */
 export function contentObservationsFor(reading, captureSha, tiersOf) {
   if (!reading || typeof reading !== "object")
     return { rows: [], unclassified: [], why: word("observation-log.why.reading_persisted_capture") };
   const sha = typeof captureSha === "string" && captureSha ? captureSha : null;
   const chain = Array.isArray(reading.text_source) ? reading.text_source : null;
   const { tiers, unclassified } = tiersOf(chain);
-  const terminal = chain && chain.length ? chain[chain.length - 1].step : null;
+  const terminal = chain && chain.length ? chain[chain.length - 1]?.step ?? null : null;
   /* D-252's mixed document: pages this reading could not read at all. It is the
      one flag on the reading that says *there is more text in here than we got*,
      and it is what turns an otherwise whole-document PRESENT into `partial`. */
@@ -475,7 +532,7 @@ export function contentObservationsFor(reading, captureSha, tiersOf) {
      handed over and held nothing. ONE row, on the last tier the chain evidences. PAGES LEFT UNREAD (`tier3_candidate`)
      are not a page with no text, so a zero count there stays row 3, *no text possible*: the weaker claim. */
   if (reading.text_chars === 0 && !shortfall) {
-    const last = tiers.length ? tiers[tiers.length - 1] : null;
+    const last = tiers.length ? (tiers[tiers.length - 1] ?? null) : null;
     return { rows: [{ tier: last ? last.tier : null, state: "LOOKED_ABSENT", condition: null,
                       resultKind: null, resultRef: null,
                       detail: detailFor(last, terminal, reading,
@@ -489,7 +546,7 @@ export function contentObservationsFor(reading, captureSha, tiersOf) {
        word for it and no new vocabulary is coined: `text-undetermined` is
        `CONDITION_KINDS`' *"no text layer, CID fonts, or over the envelope"*,
        which is exactly this branch's three causes plus the office bound. */
-    return { rows: [{ tier: tiers.length ? tiers[tiers.length - 1].tier : null,
+    return { rows: [{ tier: tiers.length ? (tiers[tiers.length - 1]?.tier ?? null) : null,
                       state: "LOOKED_INDETERMINATE", condition: "text-undetermined",
                       resultKind: null, resultRef: null,
                       detail: detailFor(null, terminal, reading, localize("observation-log.vocabulary.content_no_text_produced", "no text could be produced")) }],
@@ -514,8 +571,11 @@ export function contentObservationsFor(reading, captureSha, tiersOf) {
      Both facts are kept, the log reads as a genuine append-only history -- this
      is what we had after tier 1; this is what we had after tier 3 -- and the
      latest row is true of the capture. */
+  /** @type {StepExtent | null} */
   let so_far = null;
-  const rows = (tiers.length ? tiers : [{ tier: null, covers: "all", steps: [] }]).map((t) => {
+  /** @type {TierEvidence[]} */
+  const toCover = tiers.length ? tiers : [{ tier: null, covers: "all", steps: [] }];
+  const rows = toCover.map((t) => {
     so_far = so_far == null ? t.covers : unionCovers(so_far, t.covers);
     const whole = coversWholeDocument(so_far, reading) && !shortfall;
     return { tier: t.tier, state: whole ? "PRESENT" : "partial",
@@ -552,11 +612,12 @@ export function contentObservationsFor(reading, captureSha, tiersOf) {
    until somebody counts its pages, which costs a member one look at a list and
    costs the record nothing. `page_count: null` is CAP-9's own STATED
    undetermined and is treated as absent rather than as zero. */
+/** @param {StepExtent} covers @param {Reading} reading @returns {boolean} */
 function coversWholeDocument(covers, reading) {
   if (covers === "all") return true;
   if (!Array.isArray(covers) || !covers.length) return false;
   const n = reading.page_count;
-  if (!Number.isInteger(n) || n <= 0) return false;
+  if (typeof n !== "number" || !Number.isInteger(n) || n <= 0) return false;
   const seen = new Set(covers);
   for (let i = 0; i < n; i++) if (!seen.has(i)) return false;
   return true;
@@ -570,6 +631,7 @@ function coversWholeDocument(covers, reading) {
    an extent this record cannot read never NARROWS the union to the part that
    parsed, because a coverage claim resting on an unreadable extent is the
    false-coverage hazard the whole log exists to refuse. */
+/** @param {StepExtent} a @param {StepExtent} b @returns {StepExtent} */
 function unionCovers(a, b) {
   if (a === "all" || b === "all") return "all";
   if (a === "unreadable" || b === "unreadable") return "unreadable";
@@ -581,6 +643,7 @@ function unionCovers(a, b) {
    §4.2 asks for *the tier and the chain's last step*, and the shortfall sentence
    is added where the reading carries one because *we got some of it* and *we got
    all of it* are the two facts this level exists to keep apart. */
+/** @param {TierEvidence | null} tier @param {string | null} terminal @param {Reading} reading @param {string} outcome @returns {string} */
 function detailFor(tier, terminal, reading, outcome) {
   const parts = [outcome];
   parts.push(tier && tier.tier != null ? `tier ${tier.tier}`
@@ -807,6 +870,7 @@ export const INTERNET_FRONTIER_EMPTY_CAUSES = {
  *  forgetting to declare a kind. */
 export const ALL_MISSING_ROW_CAUSES = Object.freeze(["pre_log", "purged", "never_looked"]);
 
+/** @param {string} missingCause @param {{ evidenceOneSided?: boolean }} [arg] @returns {string[]} */
 export function causesNotRuledOut(missingCause, { evidenceOneSided = undefined } = {}) {
   /* CAUSE (1) IS ALWAYS A SET OF ONE, AND CAUSE (3) IS ONE ON TWO-SIDED EVIDENCE.
      `pre_log` was reached because the evidence table HAS a row: an artifact exists,
@@ -937,7 +1001,8 @@ export const WATERMARK_SECOND_MS = 1000;
 const WATERMARK_HAS_FRACTION = /\.\d+Z?$/;
 
 /** The width of the interval a watermark value actually denotes: zero for an exact
- *  instant, one second for the cut form `#observe` writes. */
+ *  instant, one second for the cut form `#observe` writes.
+ *  @param {unknown} firstAt @returns {number} */
 export function watermarkUncertaintyMs(firstAt) {
   return WATERMARK_HAS_FRACTION.test(String(firstAt ?? "")) ? 0 : WATERMARK_SECOND_MS;
 }
@@ -1010,6 +1075,7 @@ export const WATERMARK_AFTER = "after";
 export const WATERMARK_BEFORE = "before";
 export const WATERMARK_WITHIN_BAND = "within_band";
 
+/** @param {unknown} enteredAt @param {unknown} firstAt @returns {string} */
 export function enteredAfterFirstRow(enteredAt, firstAt) {
   const entered = Date.parse(String(enteredAt ?? ""));
   const first = Date.parse(String(firstAt ?? ""));
@@ -1062,7 +1128,10 @@ export function enteredAfterFirstRow(enteredAt, firstAt) {
  *  nothing could read. R6's tests in `test/m/observation-log/writers.test.mjs` pin
  *  the mirror image at the content level — `found: false` must not be read as *no
  *  text* — and the two refusals
- *  point in opposite directions on purpose. */
+ *  point in opposite directions on purpose.
+ *  @param {Reading | null | undefined} reading @param {unknown} captureSha
+ *  @param {{ readerRegistered?: boolean | null }} [arg]
+ *  @returns {{ row: ObservationRow | null, why: string | null }} */
 export function readerRunObservation(reading, captureSha, { readerRegistered = null } = {}) {
   if (!reading || typeof reading !== "object")
     return { row: null, why: word("observation-log.why.reading_persisted_capture_reader") };
@@ -1134,6 +1203,8 @@ export function readerRunObservation(reading, captureSha, { readerRegistered = n
  *  The state says a look found something; the grade says how much that is worth,
  *  exactly as `resolutions` already does, and one vocabulary is not re-decided
  *  in a second place. */
+/** @param {{ ref?: unknown, matches?: ReadonlyArray<ResolutionMatch> | null, tier?: { considered?: unknown } | null }} [arg]
+ *  @returns {{ row: ObservationRow | null, why: string | null }} */
 export function resolutionObservation({ ref = null, matches = null, tier = null } = {}) {
   const r = typeof ref === "string" && ref ? ref : null;
   if (!r) return { row: null, why: word("observation-log.why.resolution_attempt_over") };
@@ -1156,6 +1227,7 @@ export function resolutionObservation({ ref = null, matches = null, tier = null 
      A genuinely ambiguous alias is something the registry keeps rather than
      pretending away (`op=entitybyalias` returns every match), and a writer that
      picked a winner would be making a judgement no one authorised. */
+  /** @type {ResolutionMatch} */
   const first = hits[0] || {};
   const eid = typeof first.entity_id === "string" && first.entity_id ? first.entity_id : null;
   const grades = [...new Set(hits.map((m) => m && m.grade).filter((g) => typeof g === "string"))].sort();
@@ -1184,12 +1256,14 @@ export function resolutionObservation({ ref = null, matches = null, tier = null 
  *  `LOOKED_ABSENT` on a cut scan that happened to write nothing would be worse,
  *  because pairs that were never formed are not pairs that do not exist. So a
  *  cut derivation is `partial` whatever it produced, and the bound is named. */
+/** @param {{ entityId?: unknown, count?: number | null, documents?: number | null, truncated?: boolean, entityKnown?: boolean | null }} [arg]
+ *  @returns {{ row: ObservationRow | null, why: string | null }} */
 export function derivationObservation({ entityId = null, count = null, documents = null,
                                         truncated = false, entityKnown = null } = {}) {
   const id = typeof entityId === "string" && entityId ? entityId : null;
   if (!id) return { row: null, why: word("observation-log.why.derivation_over_entity") };
-  const n = Number.isInteger(count) ? count : 0;
-  const docs = Number.isInteger(documents) ? documents : null;
+  const n = typeof count === "number" && Number.isInteger(count) ? count : 0;
+  const docs = typeof documents === "number" && Number.isInteger(documents) ? documents : null;
   const ends = docs == null ? word("observation-log.text.unrecorded_number") : String(docs);
   /* AN UNREGISTERED SUBJECT IS STATED, NOT HIDDEN. `deriveConnections` proceeds
      over an entity id the registry does not describe — the resolutions naming it
@@ -1248,11 +1322,14 @@ export function derivationObservation({ entityId = null, count = null, documents
  *  above are the only spellings; one the pattern does not match reads `null`
  *  (unrecorded), never a guessed figure. */
 const DERIVATION_DOCUMENTS = /^the derivation (?:over|read|ran over) (\d+) document\(s\)/;
+/** @param {unknown} detail @returns {number | null} */
 export function derivationDocumentsFrom(detail) {
   const m = typeof detail === "string" ? DERIVATION_DOCUMENTS.exec(detail) : null;
   return m ? Number(m[1]) : null;
 }
 
+/** @param {{ state?: unknown, detail?: unknown, at?: unknown } | null} [row] @param {string | null} [missingCause]
+ *  @returns {{ state: string | null, cut: boolean | null, at: string | null, documents: number | null, derived: string, says: string }} */
 export function derivationStatement(row = null, missingCause = null) {
   if (row && typeof row.state === "string") {
     const documents = derivationDocumentsFrom(row.detail);
@@ -1342,6 +1419,7 @@ export const CONDITION_KINDS = Object.freeze({
    dies early hides the arms behind it, and a refusal function that throws
    cannot NAME what it broke. */
 
+/** @param {keyof typeof OBSERVATION_CHECKS} key @param {string} detail @param {Record<string, unknown> | null} [extra] @returns {Refusal} */
 function refusal(key, detail, extra = null) {
   const row = OBSERVATION_CHECKS[key];
   return { ok: false, code: key, check: row.check, translation: row.translation, detail,
@@ -1383,8 +1461,11 @@ export const OBSERVATION_REFERENT_FAULTS = {
  *  the log and a store-side judgement would be a second copy of the rule.
  *  `referent` is `{ found, seq, next_seq, authority_kind, authority, state }`
  *  or absent; ABSENT FAILS CLOSED as `unresolved`, so a caller that forgot to
- *  resolve is refused rather than waved through. Returns the fault key or null. */
+ *  resolve is refused rather than waved through. Returns the fault key or null.
+ *  @param {ObservationEntry | null | undefined} entry @param {ObservationReferent} [referent]
+ *  @returns {keyof typeof OBSERVATION_REFERENT_FAULTS | null} */
 export function observationReferentFault(entry, referent) {
+  /** @type {ObservationEntry} */
   const e = entry && typeof entry === "object" ? entry : {};
   const ref = e.result_ref == null ? "" : String(e.result_ref);
   const r = referent && typeof referent === "object" ? referent : null;
@@ -1418,7 +1499,10 @@ export function observationReferentFault(entry, referent) {
  *  under D-366's ruling. `referent` is the third argument that ruling needed: the
  *  store's resolution of an `observation` referent (see
  *  `observationReferentFault`), absent for every other kind. */
+/** @param {ObservationEntry | null | undefined} entry @param {Record<string, unknown>} [conditionKinds]
+ *  @param {ObservationReferent} [referent] @returns {Refusal | null} */
 export function checkObservation(entry, conditionKinds = CONDITION_KINDS, referent = null) {
+  /** @type {ObservationEntry} */
   const e = entry && typeof entry === "object" ? entry : {};
 
   /* C-22.6 first, because it is about WHERE the entry is going and the others
@@ -1540,7 +1624,8 @@ export function checkObservation(entry, conditionKinds = CONDITION_KINDS, refere
 }
 
 /** C-22.4 — a condition, checked against the LIVE vocabulary. THE ONLY
- *  implementation of that rule in this file; `checkObservation` calls it. */
+ *  implementation of that rule in this file; `checkObservation` calls it.
+ *  @param {unknown} condition @param {Record<string, unknown>} [conditionKinds] @returns {Refusal | null} */
 export function checkCondition(condition, conditionKinds = CONDITION_KINDS) {
   if (condition == null || condition === "") return null;   // no condition is a supported state
   if (!Object.prototype.hasOwnProperty.call(conditionKinds || {}, String(condition)))

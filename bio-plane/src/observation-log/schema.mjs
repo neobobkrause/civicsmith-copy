@@ -4,6 +4,8 @@
  * `bundle_id` and clear only with the whole store; `lead_shares` carries the project as `bundle_id` and clears in both
  * forms (R23). */
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
 export const OBSERVATION_LOG_SCHEMA = `
 -- =========================================================================
 -- REC-93 / IC-92 -- THE OBSERVATION LOG (OBSERVATION-LOG-DESIGN.md section 3).
@@ -144,6 +146,8 @@ CREATE INDEX IF NOT EXISTS lead_shares_bundle ON lead_shares(bundle_id);
  *  lead's or an objective's row on top of it), a lead's and a share's its author's (`owner`; R15's reach through a
  *  share is this module's read, `leadReach`). The other classes are `declarePurge`'s default form: no expunge, export
  *  to administrators only, stored. */
+/** @typedef {{ readonly purge: string, readonly expunge: string, readonly export: string, readonly derive: string }} DefaultClasses */
+/** @type {DefaultClasses} */
 const DEFAULT_CLASSES = Object.freeze({ purge: "clear", expunge: "none", export: "admin-only", derive: "stored" });
 export const OBSERVATION_LOG_TABLES = Object.freeze([
   /* No `keys`: record-core reads the share's keying off the table's own `bundle_id` column (its R46), which is how it
@@ -155,14 +159,18 @@ export const OBSERVATION_LOG_TABLES = Object.freeze([
   Object.freeze({ name: "leads", keys: Object.freeze([]), ...DEFAULT_CLASSES, sight: "owner", version_chain: false }),
 ]);
 
-/** Which of the legacy declarations this module now owns (the legacy store filters them out of its own list). */
+/** Which of the legacy declarations this module now owns (the legacy store filters them out of its own list).
+ *  @param {string | { readonly name?: unknown } | null | undefined} t
+ *  @returns {boolean} */
 export function observationLogOwns(t) {
   const name = typeof t === "string" ? t : t && t.name;
   return name === "observation_log" || name === "leads" || name === "lead_shares";
 }
 
 /** The module's tables, created where absent. The statements are the schema text above, run one by one; then a
- *  `lead_shares` made before DEC-88 gains its `reason` column (R16), migrated forward and never rewritten. */
+ *  `lead_shares` made before DEC-88 gains its `reason` column (R16), migrated forward and never rewritten.
+ *  @param {SqlHandle} sql
+ *  @returns {void} */
 export function migrateObservationLog(sql) {
   const bare = OBSERVATION_LOG_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const stmt of bare.split(";")) if (stmt.trim()) sql.exec(stmt);
