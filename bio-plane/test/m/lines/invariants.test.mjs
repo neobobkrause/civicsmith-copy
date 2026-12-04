@@ -16,13 +16,13 @@ test("R18 one home per fact at the store's gate: a line row holds no amount and 
   const o = w.ent("office", "Harbour Master"), b = w.ent("body", "Port Board");
   const good = { kind: "funds", from_entity: o, to_entity: b, basis_json: JSON.stringify({ statement: "x" }) };
   assert.equal(w.record.storeGate("lines", "lines", good, "insert"), null);
-  assert.equal(w.record.storeGate("lines", "lines", { ...good, amount: "1,000,000.00" }, "insert").code, "LINE_HOLDS_NO_AMOUNT");
-  assert.equal(w.record.storeGate("lines", "lines", { ...good, currency: "USD" }, "insert").code, "LINE_HOLDS_NO_AMOUNT");
-  assert.equal(w.record.storeGate("lines", "lines", { ...good, to_entity: "HYP-2026-0001" }, "insert").code, "LINE_NO_HYPOTHESIS");
-  assert.equal(w.record.storeGate("lines", "lines", { ...good, from_entity: "HYP-2026-0004" }, "insert").code, "LINE_NO_HYPOTHESIS");
-  assert.equal(w.record.storeGate("lines", "lines", { ...good, basis_json: JSON.stringify({ captureSha: "HYP-2026-0005", extent: { kind: "document" } }) }, "insert").code,
+  assert.equal(w.record.storeGate("lines", "lines", { ...good, amount: "1,000,000.00" }, "insert")?.code, "LINE_HOLDS_NO_AMOUNT");
+  assert.equal(w.record.storeGate("lines", "lines", { ...good, currency: "USD" }, "insert")?.code, "LINE_HOLDS_NO_AMOUNT");
+  assert.equal(w.record.storeGate("lines", "lines", { ...good, to_entity: "HYP-2026-0001" }, "insert")?.code, "LINE_NO_HYPOTHESIS");
+  assert.equal(w.record.storeGate("lines", "lines", { ...good, from_entity: "HYP-2026-0004" }, "insert")?.code, "LINE_NO_HYPOTHESIS");
+  assert.equal(w.record.storeGate("lines", "lines", { ...good, basis_json: JSON.stringify({ captureSha: "HYP-2026-0005", extent: { kind: "document" } }) }, "insert")?.code,
                "LINE_NO_HYPOTHESIS");
-  assert.equal(w.record.storeGate("lines", "lines", { ...good, basis_json: JSON.stringify({ rule: "r", source: "HYP-2026-0002" }) }, "insert").code,
+  assert.equal(w.record.storeGate("lines", "lines", { ...good, basis_json: JSON.stringify({ rule: "r", source: "HYP-2026-0002" }) }, "insert")?.code,
                "LINE_NO_HYPOTHESIS");
   const r = w.l.recordLine({ kind: "funds", from: o, to: b, basis: { statement: "HYP-2026-0003" }, by: ANN });
   assert.deepEqual([r.ok, r.reason], [false, "LINE_NO_HYPOTHESIS"], "recordLine asks the gate before it writes");

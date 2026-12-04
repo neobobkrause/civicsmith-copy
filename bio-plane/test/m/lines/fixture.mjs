@@ -18,6 +18,25 @@ import { combine } from "../../../../jurisdictions/index.mjs";
 import { Lines } from "../../../src/lines/index.mjs";
 import { makePromotion } from "../promotion/fixtures.mjs";
 
+/** A read-loose view of a `Lines` instance for the tests: each act and read answers a record the test reads fields off
+ *  without narrowing the precise union the module states at its interface (`index.mjs`). The arguments are the caller's
+ *  own, as the ops door hands them.
+ *  @typedef {{
+ *   recordLine(args?: Record<string, unknown>): Record<string, unknown>,
+ *   withdrawLine(args?: Record<string, unknown>): Record<string, unknown>,
+ *   recordCurrentThrough(args?: Record<string, unknown>): Record<string, unknown>,
+ *   readLine(args?: Record<string, unknown>): Record<string, unknown>,
+ *   linesOf(args?: Record<string, unknown>): Record<string, unknown>,
+ *   structureAt(args?: Record<string, unknown>): Record<string, unknown>,
+ *   holderAt(args?: Record<string, unknown>): Record<string, unknown>,
+ *   partiesOf(args?: Record<string, unknown>): Record<string, unknown>,
+ *   proceedingLinks(args?: Record<string, unknown>): Record<string, unknown>,
+ *   neighbours(args?: Record<string, unknown>): Record<string, unknown>,
+ *   kinds(): readonly string[], capacities(): readonly string[], roles(kind?: unknown): readonly string[] | null,
+ *   migrate(): Record<string, unknown>
+ * }} LinesView
+ */
+
 export const sha = (s) => createHash("sha256").update(String(s)).digest("hex");
 export const MACHINE = "class:admin";
 export const ANN = "member:ann";
@@ -74,7 +93,7 @@ export function world({ profiles = ["test-port-ellery"] } = {}) {
   const record = recordOf(host);
   record.migrate();
   if (profiles) record.setSetting("jurisdiction_profiles", profiles, "test");
-  const membership = membershipOf(host, { record });
+  const membership = membershipOf(host);
   membership.migrate();
   const promotion = makePromotion().p;
   const prov = provenanceOf(host, { record, membership, promotion, now: () => "2026-09-27T00:00:00Z" });
@@ -91,13 +110,13 @@ export function world({ profiles = ["test-port-ellery"] } = {}) {
                               now: clock, view: () => view });
   ev.migrate();
   const registry = createRegistry();
-  const l = new Lines(st, { record, provenance: prov, content, entities: ents, events: ev, registry, now: clock });
+  const l = new Lines(st, { record, provenance: prov, content, entities: /** @type {import("../../../src/lines/index.mjs").EntitiesServices} */ (/** @type {unknown} */ (ents)), events: ev, registry, now: clock });
   l.migrate();
   for (const m of ["ann", "outsider"])
     st.sql.exec(`INSERT OR IGNORE INTO members (member_id, cover, role, status) VALUES (?, 'c', 'member', 'active')`, m);
   let n = 0;
   const w = {
-    st, host, record, membership, prov, content, ents, ev, registry, l,
+    st, host, record, membership, prov, content, ents, ev, registry, l: /** @type {LinesView} */ (/** @type {unknown} */ (l)),
     rows: (q, ...a) => [...st.sql.exec(q, ...a)], one: (q, ...a) => [...st.sql.exec(q, ...a)][0] || null,
     bundle(id, { type = "information", project = "" } = {}) {
       st.sql.exec(`INSERT OR IGNORE INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version, project)
