@@ -4,6 +4,9 @@ import assert from "node:assert/strict";
 import { contentContextFor } from "./fixtures.mjs";
 import { world, LAYER } from "./fixture.mjs";
 
+/** @import { Chain } from "../../../src/textchain.mjs" */
+
+/** @type {Chain} */
 const CHAIN = [{ step: "layer", tier: 1, container: "pdf", cap: null, measured_by: null, calibration: null }];
 
 test("R11, R42 (fixture contentContextFor): captureFor and contentContextFor answer the seeded captures as the real module does", () => {

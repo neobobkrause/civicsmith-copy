@@ -6,8 +6,15 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, contentOps } from "../../../src/content/ops.mjs";
 import { world, V } from "./fixture.mjs";
+/** @import { OpFields } from "../../declared-ops.mjs" */
+/** @import { ContentOpsArms } from "../../../src/content/ops.mjs" */
+/** The world a call runs over, with the typing `mkTyped` made where it made one. @typedef {ReturnType<typeof world> & {typedId?: string}} Env */
 const DOC = "INFO-2026-0001-a";
-const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+/** An answer's members as `sameCode` reads them (none, for an answer that is not an object).
+ *  @param {unknown} v @returns {{readonly ok?: unknown, readonly code?: unknown, readonly reason?: unknown}} */
+const membersOf = (v) => (v !== null && typeof v === "object" ? v : {});
+/** @param {unknown} x @param {unknown} y */
+const sameCode = (x, y) => { const a = membersOf(x), b = membersOf(y); return x && y && a.ok === b.ok && (a.code ?? a.reason) === (b.code ?? b.reason); };
 /* a document with one captured copy of three pages, read; ty has typed page 1 where the call asks for it */
 const mkDoc = async () => {
   const w = world();
@@ -19,19 +26,25 @@ const mkTyped = async () => {
   const w = await mkDoc();
   const r = w.content.transcribe({ bundleId: DOC, extent: { kind: "pdf-page", page: 1 }, text: "In the year 1921", transcriber: V("ty"), viewer: V("ty") });
   assert.equal(r.ok, true, JSON.stringify(r));
-  w.typedId = r.content_id;
-  return w;
+  return Object.assign(w, { typedId: r.content_id });
 };
 
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
+/** @param {unknown} v */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
-const named = (codes, strict = false) => (answer, field) => {
-  if (!answer || typeof answer !== "object") return false;
+/** @param {{[field: string]: string[]}} codes @param {boolean} [strict] */
+const named = (codes, strict = false) => (/** @type {unknown} */ given, /** @type {string} */ field) => {
+  if (!given || typeof given !== "object") return false;
+  /** @type {{readonly code?: unknown, readonly reason?: unknown, readonly error?: unknown, readonly detail?: unknown}} every object has these, perhaps undefined */
+  const answer = given;
   if ((codes[field] || []).some((c) => answer.code === c || answer.reason === c || answer.error === c)) return true;
   return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
-const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
+/** @param {keyof ContentOpsArms} op @param {{[stamp: string]: string}} [stamps] @param {(() => Promise<Env>) | null} [setup]
+ *  @param {((url: URL, fields: OpFields, env: Env, op: keyof ContentOpsArms) => unknown) | null} [invoke]
+ *  @param {((given: OpFields, env: Env) => OpFields) | null} [adapt] */
+const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (/** @type {OpFields} */ given) => {
   const env = setup ? await setup() : await (mkDoc());
   const fields = adapt ? adapt(given, env) : given;
   const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });

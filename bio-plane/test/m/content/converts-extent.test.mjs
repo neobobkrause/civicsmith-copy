@@ -700,7 +700,7 @@ test("R7, R42 (K5161; reading-pipeline R63): over a three-paragraph text the rea
   const bytes = "The council met on Tuesday.\n\nThe budget was adopted.\n\nThe meeting adjourned at nine.";
   const fmt = { format: "txt", ct: "text/plain; charset=utf-8", fromText: true };
   const out = await readReal(bytes, fmt);
-  assert.equal(out.reading.container_extent.paragraphs, 3, "the reading states the count (the pipeline's, not stated here)");
+  assert.equal(must(out.reading.container_extent).paragraphs, 3, "the reading states the count (the pipeline's, not stated here)");
   const w = world();
   const cap = w.cap("minutes", bytes); w.doc(TEXT, [cap]);
   w.read(cap.sha, readingFacts(out.reading, fmt.format));

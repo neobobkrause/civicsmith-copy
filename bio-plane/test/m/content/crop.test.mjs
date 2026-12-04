@@ -5,21 +5,33 @@ import assert from "node:assert/strict";
 import { inflateSync } from "node:zlib";
 import { world, bucket, V, sha, onePagePdf } from "./fixture.mjs";
 
+/** @import { Extent, CropRefused, CropServed } from "../../../src/content/index.mjs" */
+
 const DOC = "INFO-2026-0001-a";
 
+/** A row's id from a mint that must have minted. @param {{ok: true, content_id: string} | {ok: false}} m */
+const idOf = (m) => { assert.ok(m.ok, JSON.stringify(m)); return m.content_id; };
+/** A crop that must have been refused. @param {CropRefused | CropServed} r @returns {CropRefused} */
+const refused = (r) => { assert.ok(!r.ok, "a crop was served"); return r; };
+
+/** @param {{held?: boolean, bytes?: Uint8Array}} [opts] */
 function setup({ held = true, bytes = onePagePdf() } = {}) {
   const pdfSha = sha(Buffer.from(bytes));
   const w = world({ evidence: bucket(held ? { [`bio/captures/${pdfSha}`]: bytes } : {}) });
   w.doc(DOC, [w.cap("a")]);
   w.read(pdfSha, { pageCount: 1, containerExtent: { container: "pdf", levels: [], images: [{ page: 0, rect: [0, 0, 3, 2] }] } });
-  const mint = (e) => w.content.mint({ bundleId: DOC, captureSha: pdfSha, extent: e, mintedBy: V("bo") }).content_id;
+  /** @param {Extent} e */
+  const mint = (e) => idOf(w.content.mint({ bundleId: DOC, captureSha: pdfSha, extent: e, mintedBy: V("bo") }));
   return { w, pdfSha, mint };
 }
 
 /** The 8-bit grey samples of a PNG, read back with node's own zlib. */
+/** @param {Uint8Array} png */
 function greySamples(png) {
   const b = Buffer.from(png);
-  let off = 8, idat = [], w = 0, h = 0;
+  /** @type {Buffer[]} */
+  const idat = [];
+  let off = 8, w = 0, h = 0;
   while (off < b.length) {
     const len = b.readUInt32BE(off), type = b.toString("latin1", off + 4, off + 8), data = b.subarray(off + 8, off + 8 + len);
     if (type === "IHDR") { w = data.readUInt32BE(0); h = data.readUInt32BE(4); }
@@ -56,17 +68,18 @@ test("R32: the crop of a cited PDF image by page and rectangle, through pdf-pixe
 test("R32: an absent or invisible row is NO_SUCH_CONTENT; a row that is not a page image, and every way no crop can be made, is refused by name", async () => {
   const { w, mint } = setup();
   const id = mint({ kind: "image", page: 0, rect: [0, 0, 3, 2] });
-  const hidden = await w.content.cropOf({ contentId: id, viewer: "nobody" });
-  const absent = await w.content.cropOf({ contentId: "0".repeat(64), viewer: V("bo") });
+  const hidden = refused(await w.content.cropOf({ contentId: id, viewer: "nobody" }));
+  const absent = refused(await w.content.cropOf({ contentId: "0".repeat(64), viewer: V("bo") }));
   assert.deepEqual([hidden.reason, absent.reason], ["NO_SUCH_CONTENT", "NO_SUCH_CONTENT"]);
   assert.equal(hidden.detail, absent.detail);
-  assert.equal((await w.content.cropOf({ contentId: mint({ kind: "pdf-page", page: 0 }), viewer: V("bo") })).reason, "CROP_NOT_A_PAGE_IMAGE");
-  assert.equal((await w.content.cropOf({ contentId: mint({ kind: "document" }), viewer: V("bo") })).reason, "CROP_NOT_A_PAGE_IMAGE");
-  const wrong = await w.content.cropOf({ contentId: mint({ kind: "image", page: 0 }), viewer: V("bo") });
+  assert.equal(refused(await w.content.cropOf({ contentId: mint({ kind: "pdf-page", page: 0 }), viewer: V("bo") })).reason, "CROP_NOT_A_PAGE_IMAGE");
+  assert.equal(refused(await w.content.cropOf({ contentId: mint({ kind: "document" }), viewer: V("bo") })).reason, "CROP_NOT_A_PAGE_IMAGE");
+  const wrong = refused(await w.content.cropOf({ contentId: mint({ kind: "image", page: 0 }), viewer: V("bo") }));
+  assert.ok("pdf_pixels_reason" in wrong, JSON.stringify(wrong));
   assert.deepEqual([wrong.reason, wrong.pdf_pixels_reason, wrong.derived], ["CROP_NOT_DERIVABLE", "RECT_REQUIRED", true]);
   {
     const s = setup({ held: false });
-    const r = await s.w.content.cropOf({ contentId: s.mint({ kind: "image", page: 0, rect: [0, 0, 3, 2] }), viewer: V("bo") });
+    const r = refused(await s.w.content.cropOf({ contentId: s.mint({ kind: "image", page: 0, rect: [0, 0, 3, 2] }), viewer: V("bo") }));
     assert.equal(r.reason, "CROP_CAPTURE_NOT_HELD");
   }
   {
@@ -76,15 +89,15 @@ test("R32: an absent or invisible row is NO_SUCH_CONTENT; a row that is not a pa
     const w2 = world({ evidence: bucket({ [`bio/captures/${fake}`]: other }) });
     w2.doc(DOC, [w2.cap("a")]);
     w2.read(fake, { pageCount: 1 });
-    const cid = w2.content.mint({ bundleId: DOC, captureSha: fake, extent: { kind: "image", page: 0, rect: [0, 0, 3, 2] }, mintedBy: V("bo") }).content_id;
-    const r = await w2.content.cropOf({ contentId: cid, viewer: V("bo") });
+    const cid = idOf(w2.content.mint({ bundleId: DOC, captureSha: fake, extent: { kind: "image", page: 0, rect: [0, 0, 3, 2] }, mintedBy: V("bo") }));
+    const r = refused(await w2.content.cropOf({ contentId: cid, viewer: V("bo") }));
     assert.equal(r.reason, "CROP_CAPTURE_MISMATCH");
   }
   {
     const w3 = world();
     w3.doc(DOC, [w3.cap("a")]);
     w3.read("e".repeat(64), { pageCount: 1 });
-    const cid = w3.content.mint({ bundleId: DOC, captureSha: "e".repeat(64), extent: { kind: "image", page: 0, rect: [0, 0, 3, 2] }, mintedBy: V("bo") }).content_id;
-    assert.equal((await w3.content.cropOf({ contentId: cid, viewer: V("bo") })).reason, "CROP_NO_EVIDENCE_STORE");
+    const cid = idOf(w3.content.mint({ bundleId: DOC, captureSha: "e".repeat(64), extent: { kind: "image", page: 0, rect: [0, 0, 3, 2] }, mintedBy: V("bo") }));
+    assert.equal(refused(await w3.content.cropOf({ contentId: cid, viewer: V("bo") })).reason, "CROP_NO_EVIDENCE_STORE");
   }
 });
