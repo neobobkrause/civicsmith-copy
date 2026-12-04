@@ -505,6 +505,15 @@ function fieldsOf(entries) {
   return fields;
 }
 
+/* extraction's one answer to a request that names no capture digest (its R63), as this module hands it on: the same
+   fields, in the same order, its `ok` the `false` extraction always answers. */
+/** @param {string} detail the caller's sentence naming what the digest was for @returns {NoShaRefusal} */
+function noShaRefusal(detail) {
+  const r = noSha(detail);
+  return { ...r, ok: false, reason: String(r.reason), code: String(r.code), check: String(r.check),
+           translation: String(r.translation), detail: String(r.detail) };
+}
+
 /* A value's elements when it is a list (`Array.isArray`), the list itself; null for anything else. */
 /** @param {unknown} v @returns {unknown[] | null} */
 function listOf(v) { return Array.isArray(v) ? v : null; }
@@ -1993,7 +2002,7 @@ export class Entities {
    */
   registerProceeding({ captureSha, extent, forum, number, kind, caption = null, declaredBy = null, viewer = null } = {}) {
     if (typeof captureSha !== "string" || !captureSha)
-      return noSha("a proceeding is registered from a captured document, named by its capture sha256");
+      return noShaRefusal("a proceeding is registered from a captured document, named by its capture sha256");
     const bad = checkContentExtent(extent, CONTENT_EXTENT_DOCUMENT_ONLY);
     if (bad) return { reason: bad.code, ...bad };
     /** @type {{forum: unknown, kind: unknown, number: unknown}} */
@@ -2303,7 +2312,7 @@ export class Entities {
   /** @param {ResolveOneArgs} [args] @returns {ResolveAnswer} */
   #resolveOne({ captureSha, ref = null, resolvedBy = null } = {}) {
     if (typeof captureSha !== "string" || !captureSha)
-      return noSha("a resolution is over a captured document, named by its capture sha256");
+      return noShaRefusal("a resolution is over a captured document, named by its capture sha256");
     /** @type {ReadingRef[]} */
     let refs;
     if (ref != null) {
@@ -2385,7 +2394,7 @@ export class Entities {
    */
   testify({ captureSha, ref, entityId, basis, resolvedBy = null } = {}) {
     if (typeof captureSha !== "string" || !captureSha)
-      return noSha("testimony is about a captured document, named by its capture sha256");
+      return noShaRefusal("testimony is about a captured document, named by its capture sha256");
     if (ref != null && (typeof ref !== "string" || !ref))
       return { ok: false, reason: "NO_REF", detail: localize("entities.index.testimony_names_the_raw", "testimony names the raw reference (kind:key) the document carries") };
     if (typeof entityId !== "string" || !entityId)
@@ -2445,7 +2454,7 @@ export class Entities {
    */
   reportResolutionDefect({ captureSha, ref, entityId, reason, source = null, by = null } = {}) {
     if (typeof captureSha !== "string" || !captureSha)
-      return noSha("a defect report names the resolution's captured document, by its capture sha256");
+      return noShaRefusal("a defect report names the resolution's captured document, by its capture sha256");
     if (typeof ref !== "string" || !ref)
       return { ok: false, reason: "NO_REF", detail: localize("entities.index.a_defect_report_names", "a defect report names the resolution's raw reference (kind:key)") };
     if (typeof entityId !== "string" || !entityId)
@@ -2559,7 +2568,7 @@ export class Entities {
    */
   resolutionsFor({ captureSha, limit = null, viewer = null } = {}) {
     if (typeof captureSha !== "string" || !captureSha)
-      return noSha("resolutions are read for a captured document, by its capture sha256");
+      return noShaRefusal("resolutions are read for a captured document, by its capture sha256");
     const cap = this.#clamp(limit);
     const scan = `SELECT capture_sha, bundle_id, ref, entity_id, grade, method, basis, established, raised_from, resolved_by, at, matched_by
                     FROM resolutions WHERE capture_sha=? ORDER BY ref, entity_id LIMIT ?`;
@@ -2847,7 +2856,7 @@ export class Entities {
     const named = listOf(captureShas) ?? [];
     const shas = [...new Set(named
       .map((x) => (typeof x === "string" ? x.trim().toLowerCase() : "")).filter(Boolean))];
-    if (!shas.length) return noSha("the name lookup is over named captured documents, each by its capture sha256");
+    if (!shas.length) return noShaRefusal("the name lookup is over named captured documents, each by its capture sha256");
     if (shas.length > NAMING_IN_CAPTURES_MAX)
       return { ok: false, reason: "TOO_MANY_CAPTURES", count: shas.length, max: NAMING_IN_CAPTURES_MAX,
                detail: localize("entities.index.at_most_naming_in_captures", "at most {NAMING_IN_CAPTURES_MAX} captured documents are looked in at once; {length} were named. Nothing was read.", { NAMING_IN_CAPTURES_MAX: String(NAMING_IN_CAPTURES_MAX), length: String(shas.length) }) };
