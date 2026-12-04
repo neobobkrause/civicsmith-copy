@@ -37,7 +37,7 @@ import { word, localize } from "../setup-words/index.mjs";
 export { PROVENANCE_ROUTES_SCHEMA } from "./schema.mjs";
 export { ROUTE_MARK_CHECKS } from "./checks.mjs";
 
-/** @import { RecordCore, SqlValue, Hid, CountsAnswer, AuditPageBundle } from '../record-core/index.mjs' */
+/** @import { RecordCore, SqlValue, Hid, CountsAnswer, AuditPageBundle, FindingRecord } from '../record-core/index.mjs' */
 /** @import { Membership, SqlHandle, SqlRow } from '../membership/index.mjs' */
 /** @import { PromoteAnswer, Refusal as PromotionRefusal, StepRefusal } from '../promotion/index.mjs' */
 
@@ -595,6 +595,19 @@ export const ROUTE_TALLY_MARKED_MAX = 20;
 /** The fixed sentence the finding carries (R6), word for word as `op=audit` has always answered it. */
 export const ROUTE_TALLY_NOTE =
   localize("provenance-routes.index.these_are_stated_doubts_not", "these are STATED DOUBTS, not conformance errors, and they are deliberately not counted in `tally` or `withErrors`: each names a document whose route cannot be shown, standing where the team put it (DEC-56/DEC-19). `NEVER_LOOKED` is a different fact again — it means no assessment has run, not that anything is wrong.");
+
+/** R6: the tally as the audit finding carries it (record-core R68 wants a `FindingValue`). A marked bundle's columns
+ *  are always present — they are read from `provenance_route_marks` for a bundle that has a mark (`routeFinding`) — so a
+ *  value `RouteFinding` states as possibly absent is read here as the column it is, by this module's own data, leaving
+ *  `RouteFinding`'s stated type as broad as it is (a decision of ARCH's, 27 Nov 2026). No value changes.
+ *  @param {RouteTally} t @returns {FindingRecord} */
+const routeFindingValue = (t) => ({
+  ...t,
+  marked: t.marked.map((m) => ({
+    ...m, finding: m.finding ?? null, at: m.at ?? null, by: m.by ?? null, stateAt: m.stateAt ?? null,
+    seq: m.seq ?? null, register: m.register ?? null, undetermined: m.undetermined ?? null, documents: m.documents ?? null,
+  })),
+});
 
 /* The route-mark read's constants (R5). In the legacy store they were declared after the method that used them, so
    that the suites walking `store.mjs` by method segment read them as that method's; here they are module constants. */
@@ -1329,7 +1342,7 @@ export function provenanceRoutesOf(host, deps) {
     instances.set(host, made);
     record.declarePurge(PROVENANCE_ROUTES_MODULE, [...PROVENANCE_ROUTES_TABLES]);
     /* R6, record-core R68: the route-marker tally beside every audit page, under `route`. */
-    record.registerAuditFinding(PROVENANCE_ROUTES_MODULE, ROUTE_FINDING_KEY, (page) => made.routeTally(page));
+    record.registerAuditFinding(PROVENANCE_ROUTES_MODULE, ROUTE_FINDING_KEY, (page) => routeFindingValue(made.routeTally(page)));
     /* R10, record-core R63: this module's figure for `op=stats` and purge's proof. */
     record.registerCounts(PROVENANCE_ROUTES_MODULE, ["routeMarks"], (hid) => made.counts(hid));
   }
