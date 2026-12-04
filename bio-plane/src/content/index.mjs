@@ -73,7 +73,8 @@ export { contentOps } from "./ops.mjs";
 /** `versionChain`'s answer (provenance's R29 read contract; its instance type is not in provenance's interface files,
  *  so this is the structural shape content reads). @typedef {{ok: false, reason?: unknown} | {ok: true, total: number, at_index: number, versions: ChainVersion[]}} VersionChainAnswer */
 /** The part of provenance this module uses (R11, R29): `capturesOf` by bundle, `versionChain` for the notice.
- *  @typedef {{capturesOf: (bundleId: string) => ReadonlyArray<{capture_sha: string}>, versionChain: (args: {readonly [k: string]: unknown}) => VersionChainAnswer}} ProvenanceService */
+ *  @typedef {{capturesOf: (bundleId: string) => ReadonlyArray<{capture_sha: string}>, versionChain: (args: {readonly [k: string]: unknown}) => VersionChainAnswer, onTestimony?: (module: string, hooks: {check: (t: unknown) => unknown, project: (t: unknown) => unknown}) => {ok?: boolean, code?: unknown, reason?: unknown} | null | undefined}} ProvenanceService */
+/** @typedef {{storage?: RecordStorage, record?: RecordCore, membership?: Membership, provenance?: ProvenanceService, extraction?: Extraction | null, now?: (() => string) | null, readRange?: (typeof acquisitionReadRange) | null}} ContentDepsInput deps as a caller may hand them, each optional (the factory fills the rest) */
 /** @typedef {{storage: RecordStorage, record: RecordCore, membership: Membership, provenance: ProvenanceService, extraction?: Extraction | null, now?: (() => string) | null, readRange?: (typeof acquisitionReadRange) | null}} ContentDeps */
 /** `mint`'s answer: a found/minted row id, or an extent refusal (R12, R13). @typedef {(Refusal & {reason?: string}) | {ok: true, content_id: string, minted: boolean, undetermined?: Undetermined}} MintAnswer */
 
@@ -757,8 +758,8 @@ export class Content {
     const args = hidden && Array.isArray(hid.args) ? hid.args : [];
     const n = (where) => {
       const conds = [...(where ? [where] : []), ...(hidden ? [`COALESCE(bundle_id, '') NOT IN ${hid.sql}`] : [])];
-      return (/** @type {Row} */ (this.#one(`SELECT count(*) AS c FROM content${conds.length ? ` WHERE ${conds.join(" AND ")}` : ""}`,
-                       ...(hidden ? args : [])))).c;
+      return /** @type {number} */ ((/** @type {Row} */ (this.#one(`SELECT count(*) AS c FROM content${conds.length ? ` WHERE ${conds.join(" AND ")}` : ""}`,
+                       ...(hidden ? args : [])))).c);
     };
     return { content: n(null), contentStale: n("stale=1") };
   }
@@ -980,6 +981,7 @@ export class Content {
    *  units the grade is UNDETERMINED and says so. Every listener is then called ONCE for the re-read, never per row,
    *  with the rows whose grade is affected or undetermined, and the rows past the bound counted as ungraded, which is
    *  undetermined and told as such. */
+  /** @returns {number} (params read their own channel; the units path waits on extraction's unitsOf option types) */
   markStale(captureSha, chain, { unitsBefore = null, unitsAfter = null } = {}) {
     const live = Array.isArray(chain) ? JSON.stringify(chain) : null;
     if (live == null) return 0;
@@ -1695,14 +1697,15 @@ function legacyConnectionAxis(r, extent, connectionByBundle) {
            why: localize("content.index.this_leg_cites_describeextent_and", "this leg cites {describeExtent} and refers only to that portion (Bob, 2026-09-14). Whether any resolution of this document to the subject was established inside it is undetermined and stated, never borrowed from the whole document. The document-grain answer is under earned.connection for {bundle_id}, and it is the DOCUMENT's, not this portion's", { describeExtent: String(describeExtent(extent)), bundle_id: String(r.bundle_id) }) };
 }
 
-const instances = new WeakMap();
+const instances = new WeakMap(/** @type {[object, Content][]} */ ([]));
 
 /** The one content instance for `host` (the Durable Object's `ctx`, with its `storage`); `deps` are read on the first
  *  call only. At creation it declares its tables explicitly (R54, R39; record-core R21). */
+/** @param {ContentDepsInput} [deps] @returns {Content} */
 export function contentOf(host, deps) {
   let c = instances.get(host);
   if (!c) {
-    const d = deps || {};
+    const d = /** @type {ContentDepsInput} */ (deps || {});
     const record = d.record || recordOf(host);
     const membership = d.membership || membershipOf(host, { record });
     const provenance = d.provenance || provenanceOf(host);
@@ -1713,7 +1716,7 @@ export function contentOf(host, deps) {
     /* R22 (REC-82): the stale mark on every replaced reading, registered with extraction (its R24; K31's pattern). */
     /* R41: the capture's units as they stood before the write (extraction R24's `unitsBefore`, K141) are graded against
        the units the write left, which the index holds at this call (the listener runs after the write). */
-    c.extraction.onReading("content", (e) => ({ staled: c.markStale(e.captureSha, e.chainAfter, { unitsBefore: e.unitsBefore ?? null }) }));
+    c.extraction.onReading("content", (/** @type {{captureSha: string, chainAfter: unknown, unitsBefore?: unknown}} */ e) => ({ staled: c.markStale(e.captureSha, e.chainAfter, { unitsBefore: e.unitsBefore ?? null }) }));
     joinTestimony(c);
     registerFigures(c);
   }
@@ -1727,6 +1730,7 @@ export function contentOf(host, deps) {
 export const CONTENT_TABLE_CLASSES = Object.freeze({
   purge: "clear", expunge: "none", export: "admin-only", sight: "bundle", derive: "stored", version_chain: false,
 });
+/** @param {RecordCore} record @returns {void} */
 function declareTables(record) {
   const answer = record.declareTable("content", CONTENT_TABLES.map((name) => ({ name, ...CONTENT_TABLE_CLASSES })));
   if (answer && answer.ok === false)
@@ -1737,16 +1741,18 @@ function declareTables(record) {
  *  control-plane's promotion step runs (its R42, `src/control-plane/step.mjs`) where the retired legacy store's step
  *  ran them. A provenance with no slot (a test's
  *  stand-in) is left alone; a refusal (content registering twice) is a defect of the wiring and throws. */
+/** @param {Content} c @returns {void} */
 function joinTestimony(c) {
   const p = c.provenance;
   if (!p || typeof p.onTestimony !== "function") return;
-  const answer = p.onTestimony("content", { check: (t) => c.testimonyCheck(t), project: (t) => c.testimonyProject(t) });
+  const answer = p.onTestimony("content", { check: (t) => c.testimonyCheck(/** @type {{captureSha?: string}} */ (t)), project: (t) => c.testimonyProject(/** @type {{bundleId?: unknown, captureSha?: string, author?: unknown, recordedAt?: unknown}} */ (t)) });
   if (answer && answer.ok === false) throw new Error(`content: provenance refused its testimony registration: ${answer.code || answer.reason}`);
 }
 
 /** R51: this module's figures, registered with record-core's `registerCounts` (its R63) once per storage, when the
  *  instance is first made. A record with no seam (a test's stand-in) is left alone; a refusal (another module reporting
  *  one of these figures, or content registering twice) is a defect of the wiring and throws. */
+/** @param {Content} c @returns {void} */
 function registerFigures(c) {
   const record = c.record;
   if (!record || typeof record.registerCounts !== "function") return;
