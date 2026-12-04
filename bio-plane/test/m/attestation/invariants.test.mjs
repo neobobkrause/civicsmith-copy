@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, sha, evidence, pkcs8, net, plane, storeAnswering } from "./fixture.mjs";
-import { attest, attestOp, instanceStatement, ATTEST_CHECKS, ATTESTATION_MODULE } from "../../../src/attestation/index.mjs";
+import { attest, attestOp, attestationOf, instanceStatement, ATTEST_CHECKS, ATTESTATION_MODULE } from "../../../src/attestation/index.mjs";
 
 /* The text an answer carries, for R9's probe: every string in it, at any depth, except key material. A signature and a
    public key are fresh base64 bytes, not text: one like `…+ca/…` would read as the place probe's `ca` about once in a
@@ -74,6 +74,24 @@ test("R10: attestation creates receipt_keys and signed_receipts and declares the
   w.st.sql.exec(`INSERT INTO receipt_keys (key_id, public_key, first_used) VALUES ('k', 'p', 't')`);
   w.att.migrate();
   assert.equal(w.count("receipt_keys"), 1);
+});
+
+test("R10: the host may be the storage itself (as record-core takes it and capture hands it on), yielding a working instance over the same tables", async () => {
+  const key = pkcs8();
+  const w = world({ signingKey: key });
+  const a = w.cap("a");
+  w.promoteInfo("INFO-2026-0001-a", { captures: [a] });
+  /* A caller (capture) hands attestationOf its ctx, which may be the Durable Object's storage itself rather than a
+     `{storage}` wrapper, exactly as record-core's `recordOf` takes it. The factory accepts it and makes an instance
+     over the same SqlStorage, so its own tables (R10) are the ones the context-built instance reads. */
+  const bare = attestationOf(w.st, { record: w.record, provenance: w.prov, signingKey: key, instanceName: "test-instance",
+                                     now: () => w.clock.now });
+  assert.equal(await bare.instanceKeyBound(), true);
+  const r = await bare.signReceipt({ captureSha: a.sha, retrievalLocator: "https://web.archive.org/a", retrieved: "2026-09-27T00:00:00Z" });
+  assert.equal(r.ok, true);
+  assert.equal(w.count("signed_receipts"), 1);
+  const kept = await w.att.signedReceipts(a.sha);
+  assert.equal(kept.length, 1);
 });
 
 test("R10: purge clears signed_receipts only with the whole store, and never receipt_keys", async () => {
