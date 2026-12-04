@@ -1192,6 +1192,7 @@ export class Events {
     return this.#rows(`SELECT * FROM event_attestations WHERE event_id=? AND serves=? ORDER BY attestation_id`, eventId, serves)
       .filter((a) => sees(a.bundle_id));
   }
+  /** @param {Row} a @param {unknown} viewer */
   #attestationView(a, viewer) {
     const hidden = a.bundle_id != null && !this.#sees(a.bundle_id, viewer);
     return { attestation_id: Number(a.attestation_id), form: a.form, dated_fact_id: a.dated_fact_id, capture_sha: a.capture_sha,
@@ -1231,6 +1232,7 @@ export class Events {
   }
 
   /* The one event view R26 answers, or null when the viewer may see none of its attestations (R40). */
+  /** @param {string} id @param {unknown} viewer */
   #eventView(id, viewer) {
     const ev = this.#one(`SELECT * FROM events WHERE event_id=?`, id);
     if (!ev) return null;

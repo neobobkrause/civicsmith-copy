@@ -35,8 +35,10 @@ import { word, hasWord, localize } from "../setup-words/index.mjs";
 /** The per-store read cache a walk shares (index.mjs `#kept`).
  * @typedef {{ zone?: string | null, answers: Map<string, OwnerAnswer>, sets: Map<string, Candidate[]>,
  *   pending: Map<string, { asked: string, nodes: string[] }> }} KeptState */
-/** @typedef {{ items: Connection[], next?: number, hub?: { set_size: number, why: string } }} OwnerAnswer */
-/** @typedef {{ id: string, from: string, to: string, kind: string, evidence: unknown[], grade: { assertion: string, ends: string[] } }} Connection */
+/** @typedef {{ items: OwnerConnection[], next?: number, hub?: { set_size: number, why: string } }} OwnerAnswer */
+/** @typedef {{ id: string, from: string, to: string, kind: string, evidence: { source: string, extent?: unknown }[], grade: { assertion: string, ends: string[] } }} Connection */
+/** A connection as this owner answers it (R35): connection-grammar's shape with this owner's own fields — who owns it, its
+ *  validity at the asked time, its derivation, and, for a use of a power (R45), the use's facet. @typedef {Connection & { owner: string, valid: unknown, derived: null, use?: unknown, undetermined?: { why: unknown } }} OwnerConnection */
 /** The validity of a connection (civil-time). @typedef {{ from: string | null, to: string | null, precision: string, zone: string }} Validity */
 /** One candidate connection gathered for a node before grades and evidence are built.
  * @typedef {{ type: "part" | "concerns" | "link", kind: string, eventId: string, row: Row, att?: Row, valid?: Validity, v?: unknown }} Candidate */
@@ -279,7 +281,7 @@ function liveSets(k, nodes, ctx) {
 }
 
 /* The connection each candidate of the pages asked makes: grades, evidence and facets read for those rows only, in bulk. */
-/** @param {OwnerKernel} k @param {Candidate[]} rows @param {OwnerCtx} ctx @returns {(c: Candidate) => Connection & Record<string, unknown>} */
+/** @param {OwnerKernel} k @param {Candidate[]} rows @param {OwnerCtx} ctx @returns {(c: Candidate) => OwnerConnection} */
 function builder(k, rows, ctx) {
   const { viewer } = ctx;
   const attIds = [...new Set(rows.filter((c) => c.type !== "concerns").map((c) => Number(c.row.attestation_id)))];

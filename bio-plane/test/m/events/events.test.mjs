@@ -2,7 +2,7 @@
    the one-home checks (R39), at the interface. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, sha, MEMBER, MACHINE } from "./fixture.mjs";
+import { world, sha, refusalReason, notAFunction, MEMBER, MACHINE } from "./fixture.mjs";
 import { EVENT_KINDS, STATUSES } from "../../../src/events/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { idPattern } from "../../../src/record-grammar/index.mjs";
@@ -135,9 +135,9 @@ test("R15 onWhenChanged: registered once, refused through listenerRefusal; run i
     seen.push(["lines", x]);
     assert.ok(w.one(`SELECT 1 AS x FROM event_when_cache WHERE event_id=? AND value=?`, x.eventId, x.after ? x.after.value : null) || !x.after, "inside the transaction, the cache already moved");
   }).ok, true);
-  assert.equal(w.ev.onWhenChanged("lines", () => {}).reason, "LISTENER_DECLARED");
-  assert.equal(w.ev.onWhenChanged("", () => {}).reason, "LISTENER_MALFORMED");
-  assert.equal(w.ev.onWhenChanged("duties", "no").reason, "LISTENER_MALFORMED");
+  assert.equal(refusalReason(w.ev.onWhenChanged("lines", () => {})), "LISTENER_DECLARED");
+  assert.equal(refusalReason(w.ev.onWhenChanged("", () => {})), "LISTENER_MALFORMED");
+  assert.equal(refusalReason(w.ev.onWhenChanged("duties", notAFunction)), "LISTENER_MALFORMED");
   const e = w.event({ value: "2026-07-01" }).event_id;
   assert.deepEqual(seen.map((x) => x[0]), ["lines", "money"], "MODULE_ORDER, not registration order");
   assert.equal(seen[0][1].eventId, e);
@@ -160,7 +160,7 @@ test("R16 onEventChanged runs after commit for when_moved and participant_re_res
   const w = world();
   const got = [];
   assert.equal(w.ev.onEventChanged("reevaluation", (x) => got.push({ ...x, committed: !!w.one(`SELECT 1 AS x FROM events WHERE event_id=?`, x.eventId) })).ok, true);
-  assert.equal(w.ev.onEventChanged("reevaluation", () => {}).reason, "LISTENER_DECLARED");
+  assert.equal(refusalReason(w.ev.onEventChanged("reevaluation", () => {})), "LISTENER_DECLARED");
   const s = w.capture("r16");
   const p = w.entity("Q"), p2 = w.entity("R");
   const e = w.ev.createEvent({ kind: "meeting", attestations: [{ datedFactId: fact(w, s, "2026-08-01") }], participants: [{ entityId: p, role: "present", attestation: 0 }], by: MEMBER });
