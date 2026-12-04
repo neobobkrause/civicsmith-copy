@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import * as ct from "../../../src/civil-time/index.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
-import { firstView, testView, ruleOf, day, minute, single, refusal, open, coded, answered } from "./helpers.mjs";
+import { firstView, testView, ruleOf, day, minute, single, refusal, open, coded, answered, need } from "./helpers.mjs";
 /** @import { View, Rule, Reason } from "../../../src/civil-time/kinds.mjs" */
 
 const LA = "America/Los_Angeles", HFX = "America/Halifax";
@@ -83,7 +83,7 @@ test("R27 no place in code: the test profile's answers come from its facts alone
 
 test("R27, R28 with no active profile every service that needs a local fact is undetermined, never a default; absence is never an open day, a closed day or a zero", () => {
   /** @type {View} */
-  const empty = combine([]).view;
+  const empty = need(combine([]).view, "combine([]) view");
   /** @type {Rule} */
   const rule = { rule: "x", units: "days", amount: 3, count: "business", starts: "act", citation: "c", status: "researched", basis: "2026-10-05" };
   const b = coded(ct.evaluateRule({ rule, anchor: day("2026-10-07", LA), view: empty }));
