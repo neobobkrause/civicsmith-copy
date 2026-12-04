@@ -1013,9 +1013,9 @@
       "path": "process/decisions/owner.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 2171,
+      "bytes": 2308,
       "header": null,
-      "lines": 23,
+      "lines": 24,
       "last_section": null,
       "homes": [
         {
@@ -1117,6 +1117,11 @@
           "subject": "The development dashboard and the state store —",
           "line": 23,
           "key": "process/decisions/owner.md§the development dashboard and the state store owner"
+        },
+        {
+          "subject": "Cleaning up the mis-started law-relations and standards jobs",
+          "line": 24,
+          "key": "process/decisions/owner.md§cleaning up the mis started law relations and"
         }
       ]
     },
@@ -1133,6 +1138,22 @@
           "subject": "A lane for the plane module's scope",
           "line": 1,
           "key": "A lane for the plane module's scope"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/cleaning-up-the-mis-started-law-relations-and-standards-jobs.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 997,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Cleaning up the mis-started law-relations and standards jobs",
+          "line": 1,
+          "key": "Cleaning up the mis-started law-relations and standards jobs"
         }
       ]
     },
