@@ -835,7 +835,7 @@ export function entitiesOf(ctx, opts = {}) {
   if (!e) {
     const record = opts.record ?? recordOf(ctx);
     e = new Entities(storage, { record, membership: opts.membership ?? membershipOf(ctx, { record }),
-                                provenance: opts.provenance ?? (() => provenanceOf(ctx)), now: opts.now });
+                                provenance: opts.provenance ?? (ctx && ctx.storage ? () => provenanceOf(ctx) : null), now: opts.now });
     instances.set(storage, e);
     registerFigures(e, record);
     opened = opened === null ? e : AMBIGUOUS;
