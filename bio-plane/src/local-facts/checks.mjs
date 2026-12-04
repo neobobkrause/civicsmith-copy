@@ -5,7 +5,36 @@
 
 import { word } from "../setup-words/index.mjs";
 
+/** @import { ValidationError } from "../../../jurisdictions/types.mjs" */
+
+/** R8: the code of one of this module's C-126 refusals.
+ *  @typedef {"MACHINE_CANNOT_CONFIRM" | "NO_SUCH_FACT" | "FACT_ACT_REFUSED" | "FACT_HOW_REFUSED" | "FACT_VALUE_REFUSED"
+ *    | "MACHINE_CANNOT_DRAFT_RULE" | "RULE_SECTION_UNKNOWN" | "RULE_ENTRY_INVALID" | "RULE_NO_SOURCE" | "RULE_IN_PROFILE"
+ *    | "RULE_NO_REASON" | "NO_SUCH_GROUP_RULE" | "RULE_SELF_CONFIRM" | "RULE_NOT_DRAFTED" | "RULE_NEEDS_QUALIFICATION"
+ *    | "RULE_NOT_CONFIRMED"} Code */
+/** R8: a C-126 row: its check number, where it is minted, and the member's translation.
+ *  @typedef {{ check: string, where: string, translation: string }} CheckRow */
+/** The `held` a RULE_IN_PROFILE refusal names (R10). @typedef {{ section: string, rule?: string, applies_to?: string, key?: string, profile: string | null }} RuleHeld */
+/** The fields a refusal carries beside its row (R1, R10–R13). Each is given only by the sites that name it.
+ *  @typedef {Object} RefusalExtra
+ *  @property {string | null} [act]
+ *  @property {string[]} [acts]
+ *  @property {number} [max]
+ *  @property {ValidationError[] | undefined} [errors]
+ *  @property {string | null} [path]
+ *  @property {string} [source_code]
+ *  @property {RuleHeld} [held]
+ *  @property {string | null} [section]
+ *  @property {string[]} [sections]
+ *  @property {string | null} [rule]
+ *  @property {string} [state]
+ *  @property {number | null} [tier] */
+/** R8, DEC-49: a refusal carrying its C-126 row, its code and the member's translation.
+ *  @typedef {{ ok: false, reason: string, code: string, check: string, translation: string, detail: string } & RefusalExtra} Refusal */
+
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/local-facts/index.mjs ${fn} > ${region}`;
+/** @param {string} fn @param {string} region @returns {string} */
 const atRule = (fn, region) => `src/local-facts/rules.mjs ${fn} > ${region}`;
 
 /* R16 (T46; DEC-194; N913; T50-40): the refusal words of `words.json` (`docs/development/ux-substrate/screens/words.json`),
@@ -101,6 +130,7 @@ export const LOCAL_FACTS_CHECKS = Object.freeze({
 
 /** A refusal carrying its row. Called with the code as a literal at each site, so the DEC-49 guard reads which code a
  *  marked region mints. */
+/** @param {Code} code @param {string} detail @param {RefusalExtra} [extra] @returns {Refusal} */
 export function refusal(code, detail, extra) {
   const row = LOCAL_FACTS_CHECKS[code];
   return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };
