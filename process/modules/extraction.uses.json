@@ -1,6 +1,6 @@
 {
   "module": "extraction",
-  "written": {"commit":"396a11b34e16dac0d27ca9e8a502e334871411a5","tool":"a029eab57acae910b7625301344e77da14ce9afb"},
+  "written": {"commit":"33faebb4b697fb07de701968ec7a5b9aba9eb438","tool":"ab130be8def23a2cebe9f564f15178c9eaf4f71c"},
   "providers": ["setup-words","record-grammar","jurisdictions","test-support","runtime-limits","office-readers","pdf-reader","format-registry","text-chain","site-profiles","docprofile","doctypes","pdf-worker","ocr-worker","member-roster","record-core-tables","record-core","membership","ai-accounts","promotion","provenance","capture-sources","acquisition","capture","calibration","reading-pipeline"],
   "uses": [
     {"provider":"setup-words","item":"WORD_ROWS","itemKind":"value","type":"import","route":"direct","standard":true,"where":[{"file":"bio-plane/test/m/extraction/words.mjs","side":"test","line":4,"in":"(top level)"}]},
@@ -2325,7 +2325,6 @@
     {"rule":"R2","file":"bio-plane/test/m/extraction/c17.test.mjs","side":"test","line":89,"mayRefer":["^"],"waitsOn":"the owner of the data: its reader","tests":["R71 R35 (reading-pipeline R35, C17): a transcription states, stores and answers the words of the text it wrote, as a re-read does"]},
     {"rule":"S12","file":"bio-plane/test/m/extraction/c5b-memory.test.mjs","side":"test","line":62,"mayRefer":[],"waitsOn":"this module: a written-out name","tests":["<name not written out, line 62>"]},
     {"rule":"R14","file":"bio-plane/test/m/extraction/c5b-memory.test.mjs","side":"test","line":63,"mayRefer":[],"waitsOn":"ARCH: a boundary module for it","tests":["<name not written out, line 62>"]},
-    {"rule":"S4","file":"bio-plane/test/m/extraction/c5b-memory.test.mjs","side":"test","line":63,"mayRefer":["^"],"waitsOn":"this module: code the checker accepts under the standard's settings","tests":["<name not written out, line 62>"]},
     {"rule":"S5","file":"bio-plane/test/m/extraction/c5b-memory.test.mjs","side":"test","line":63,"mayRefer":["test-support"],"waitsOn":"test-support: the item in its interface files","tests":["<name not written out, line 62>"]},
     {"rule":"R1","file":"bio-plane/test/m/extraction/c5b-memory.test.mjs","side":"test","line":66,"mayRefer":["^"],"waitsOn":"this module","tests":["<name not written out, line 62>"]},
     {"rule":"R2","file":"bio-plane/test/m/extraction/c5b-memory.test.mjs","side":"test","line":66,"mayRefer":["^"],"waitsOn":"the owner of the data: its reader","tests":["<name not written out, line 62>"]},
@@ -4980,7 +4979,7 @@
     {"package":"node","facility":"node:sqlite.DatabaseSync.prepare"},
     {"package":"node","facility":"node:test.test"},
     {"package":"node","facility":"node:url.fileURLToPath"},
-    {"package":"node","facility":"node:util.promisify"},
+    {"package":"node","facility":"node:util"},
     {"package":"node","facility":"node:zlib.deflateRawSync"},
     {"package":"node","facility":"node:zlib.deflateSync"},
     {"package":"node","facility":"NodeAssert.deepEqual"},
