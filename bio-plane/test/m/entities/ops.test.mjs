@@ -5,15 +5,23 @@ import assert from "node:assert/strict";
 import { world, sha, MACHINE } from "./fixture.mjs";
 import { entitiesOf, entitiesOps, Entities } from "../../../src/entities/index.mjs";
 import { hiddenBundles } from "../../../src/membership/index.mjs";
-/** @import { EntitiesOps } from "../../../src/entities/index.mjs" */
+/** @import { EntitiesOps, OpsUrl, SqlRow } from "../../../src/entities/index.mjs" */
 /** the subjects and relation a seeded world holds, as its acts answered their ids @typedef {{a: unknown, b: unknown, rel: unknown}} Seeds */
 /**
  * one arm driven: its op, the query and body it is sent, and the named service's call it must answer as
  * @typedef {[keyof EntitiesOps, (s: Seeds) => [Record<string, unknown>, unknown], (e: Entities, s: Seeds) => unknown]} Case
  */
 
+/** The request's URL as the arms read it: its query, each value as text.
+ *  @param {Record<string, unknown>} q @returns {OpsUrl} */
+const url = (q) => {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) params.set(k, String(v));
+  return { searchParams: { get: (name) => params.get(name) } };
+};
+
 /* The ops this module's map holds (R40), read from that map, its own declaration (K3268): no hand-list of them is kept. */
-const OPS = Object.keys(entitiesOps(world().e, new URL("https://do.invalid/"), {}));
+const OPS = Object.keys(entitiesOps(world().e, url({}), {}));
 
 /* A world with a registry, a reading, resolutions, a relation and a defect report, the same every time it is built. */
 function seeded() {
@@ -29,12 +37,10 @@ function seeded() {
   w.held("INFO-2", sha("held"), ["https://minutes.port-ellery.example/a/1"]);
   return { ...w, a, b, rel };
 }
-/** @param {{rows: (q: string) => unknown}} w */
+/** @param {{rows: (q: string, ...a: unknown[]) => SqlRow[]}} w */
 const dump = (w) => ["entities", "entity_aliases", "entity_relations", "resolutions", "resolution_defects", "entity_identifiers",
                      "entity_sectors", "entity_proceedings"]
   .map((t) => w.rows(`SELECT * FROM ${t}`));
-/** @param {Record<string, unknown>} q */
-const url = (q) => new URL(`https://do.invalid/?${new URLSearchParams(Object.entries(q).map(([k, v]) => [k, String(v)]))}`);
 
 test("R40 R43 R51 R57 R59 R60 entitiesOps holds exactly the ops it holds, resolve and resolvetestify, R43's entityidentify, R51's entitieskind and T51's entityidonly, subjectsnamed and entitysimilar, each a function of no arguments", () => {
   const { e } = seeded();
@@ -139,6 +145,7 @@ test("R41 the four figures are registered once at start through record-core's re
   const e = entitiesOf(host, { record: s.record, membership: s.membership, provenance: s.prov });
   assert.equal(entitiesOf(host), e, "one instance per storage, so one registration");
   assert.deepEqual(Entities.COUNT_KEYS, ["entities", "entityAliases", "entityRelations", "resolutions"]);
+  /** @type {{[figure: string]: number}} */
   const want = { entities: 3, entityAliases: 4, entityRelations: 1, resolutions: 1 };
   const all = s.record.counts(null);
   for (const [k, v] of Object.entries(want)) assert.equal(all[k], v, k);

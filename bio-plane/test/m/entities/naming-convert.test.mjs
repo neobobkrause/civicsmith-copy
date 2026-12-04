@@ -104,16 +104,18 @@ test("R17 R9 (readingname.test.mjs) grade_if_resolved equals what resolve mints,
     /* its name is D_REF's whole label (a C), but another subject's identifier matches that reference at A first */
     e.createEntity({ note: "a subject the test registers", kind: "contract", label: "Fifth Amendment To Lease Agreement" }),
   ].map((x) => x.entity_id);
-  /** @type {Map<string, string | null>} */
-  const predicted = new Map();
+  /** @type {[string, string | null][]} */
+  const offered = [];
+  const predicted = new Map(offered);
   for (const id of ids)
     for (const d of naming(e.namingDocuments({ entityId: id, viewer: MACHINE })).documents)
       predicted.set(`${d.capture_sha}|${d.ref}|${id}`, d.grade_if_resolved);
   assert.deepEqual([...predicted.values()].sort(), ["A", "B", "C", "C", null, null].sort());
   e.resolve({ captureSha: sha("p1"), resolvedBy: MACHINE });
   e.resolve({ captureSha: sha("p2"), resolvedBy: MACHINE });
-  /** @type {Map<string, string>} */
-  const minted = new Map();
+  /** @type {[string, string][]} */
+  const held = [];
+  const minted = new Map(held);
   for (const s of [sha("p1"), sha("p2")])
     for (const r of resolutions(e.resolutionsFor({ captureSha: s, viewer: MACHINE })).resolutions)
       minted.set(`${s}|${r.ref}|${r.entity_id}`, r.grade);

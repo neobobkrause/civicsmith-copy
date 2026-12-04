@@ -11,6 +11,14 @@ import { noSha, NO_SHA_DETAIL, EXTRACTION_CHECKS } from "../../../src/extraction
 const entityOf = (r) => { assert.ok(r.ok && r.found); return r.entity; };
 /** A refusal the test asked for: narrowed before its members are read. @param {AddAliasAnswer | ReadEntityAnswer | TestifyAnswer | ConcernsAnswer | NamingAnswer | WithdrawAliasAnswer | ResolveSetAnswer | ResolutionsAnswer} r */
 const refusal = (r) => { assert.equal(r.ok, false); return r; };
+/** A set's first item, as it reads (none: an empty object). @param {ResolveSetAnswer} r @returns {object} */
+const itemOf = (r) => {
+  const items = "items" in r ? r.items : undefined;
+  const first = typeof items === "object" && items !== null && 0 in items ? items[0] : undefined;
+  return typeof first === "object" && first !== null ? first : {};
+};
+/** An answer's `check`, read as it is (none on an answer that carries none). @param {object} r */
+const checkOf = (r) => ("check" in r ? r.check : undefined);
 /** An answer's `reason`, read as it is (none on an answer that carries none). @param {object} r */
 const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
 
@@ -175,7 +183,8 @@ test("R11 R12 R14 a request naming no capture digest answers through extraction'
   }
   /* R11's set form answers each item the single form's way */
   const set = e.resolve({ items: [{ captureSha: "" }] });
-  assert.deepEqual(set.items[0].reason, "NO_SHA");
-  assert.equal(set.items[0].check, EXTRACTION_CHECKS.NO_SHA.check);
+  const item = itemOf(set);
+  assert.deepEqual(reasonOf(item), "NO_SHA");
+  assert.equal(checkOf(item), EXTRACTION_CHECKS.NO_SHA.check);
   assert.ok(!Object.values(ENTITY_CHECKS).some((r) => /NO_SHA/.test(r.where)), "no row of this module's is NO_SHA's");
 });

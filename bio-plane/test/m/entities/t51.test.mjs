@@ -6,10 +6,9 @@ import assert from "node:assert/strict";
 import { world, sha, MACHINE } from "./fixture.mjs";
 import { entitiesOps, MATCHED_BY, ONLY_BY_IDENTIFIER_IDS_MAX, SUBJECTS_LIMIT_DEFAULT, SUBJECTS_LIMIT_MAX,
          SIMILAR_LIMIT_DEFAULT, SIMILAR_LIMIT_MAX } from "../../../src/entities/index.mjs";
-/** @import { Entities, EntitiesOps, OpsUrl } from "../../../src/entities/index.mjs" */
-/** @import { Row } from "../../../src/record-core/index.mjs" */
+/** @import { Entities, EntitiesOps, OpsUrl, SqlRow, SqlValue } from "../../../src/entities/index.mjs" */
 /** @import { Refused, Unreadable, NoShaRefusal, NoEntityRefusal, NoSuchEntityRefusal, NoAliasRefusal, ActShapeRefusal, ResolveSetAnswer } from "../../../src/entities/index.mjs" */
-/** The parts of the fixture's world these helpers use. @typedef {{e: Entities, rows: (q: string, ...a: unknown[]) => Row[]}} World */
+/** The parts of the fixture's world these helpers use. @typedef {{e: Entities, rows: (q: string, ...a: unknown[]) => SqlRow[]}} World */
 
 /**
  * The answer of a read or act that succeeded, for reading its members: it asserts the answer is no refusal.
@@ -41,6 +40,13 @@ const PE = ["test-port-ellery"];
 const VIEWER = "member:ann";
 /** @param {number} n */
 const pg = (n) => ({ kind: "pdf-page", ref: `p.${n}`, page: n - 1, rect: null });
+/** Each resolution's `matched_by`, by its reference, as the table holds it. @param {World} w */
+const matchedBy = (w) => {
+  /** @type {{[ref: string]: SqlValue | undefined}} */
+  const by = {};
+  for (const r of w.rows(`SELECT ref, matched_by FROM resolutions`)) by[String(r.ref)] = r.matched_by;
+  return by;
+};
 /** @param {World} w */
 const dump = (w) => ["entities", "entity_aliases", "entity_relations", "resolutions", "resolution_defects", "entity_identifiers"]
   .map((t) => w.rows(`SELECT * FROM ${t}`));
@@ -62,8 +68,13 @@ function people() {
   assert.equal(w.e.addIdentifier({ entityId: pat, scheme: "marlow_bar", id: "BAR12345", basis: "the roll", by: "member:ann" }).ok, true);
   return { ...w, pat };
 }
-/** @param {string} key @param {string} [label] @param {{[field: string]: unknown}} [extra] */
-const byId = (key, label = "x", extra = {}) => ({ kind: "person", key, label, ...extra });
+/** @param {string} key @param {string} [label] @param {{[field: string]: unknown}} [extra] @returns {{readonly [field: string]: unknown}} */
+const byId = (key, label = "x", extra = {}) => {
+  /** @type {{[field: string]: unknown}} */
+  const ref = { kind: "person", key, label };
+  for (const [k, v] of Object.entries(extra)) ref[k] = v;
+  return ref;
+};
 
 /* ---------------------------------------------------------------- R58 */
 
@@ -121,11 +132,11 @@ test("R58 a store written before matched_by gets the column once, filled from th
   w.e.resolve({ captureSha: sha("bf") });
   w.e.testify({ captureSha: sha("bf"), ref: "doc:10", entityId: off, basis: "b" });
   w.rows(`UPDATE resolutions SET method='something an older version wrote' WHERE entity_id=?`, ord);
-  const want = Object.fromEntries(w.rows(`SELECT ref, matched_by FROM resolutions`).map((r) => [r.ref, r.matched_by]));
+  const want = matchedBy(w);
   w.st.db.exec(`ALTER TABLE resolutions DROP COLUMN matched_by`);
   w.e.migrate();
-  const got = Object.fromEntries(w.rows(`SELECT ref, matched_by FROM resolutions`).map((r) => [r.ref, r.matched_by]));
-  assert.deepEqual(got, { ...want, "ord:26-1": null });
+  const got = matchedBy(w);
+  assert.deepEqual({ ...got }, { ...want, "ord:26-1": null });
   assert.deepEqual([got["person:bar 12345"], got["ord:26-2"], got["doc:9"], got["doc:10"]], ["identifier", "reference_key", "label", "testimony"]);
   const read = found(okay(w.e.resolutionsFor({ captureSha: sha("bf"), viewer: MACHINE })).resolutions.find((x) => x.ref === "ord:26-1"));
   assert.equal(read.matched_by, null, "read back as null");
@@ -323,14 +334,19 @@ test("R59 subjectsNamed kinds narrow it, a withdrawn alias matches nothing, the 
   /* paging: five subjects, label order, two to a page */
   const p = world();
   const ids = ["Sewer Fund E", "Sewer Fund B", "Sewer Fund D", "Sewer Fund A", "Sewer Fund C"].map((label) => p.e.createEntity({ note: NOTE, kind: "fund", label }).entity_id);
+  /** @param {string | null} after */
+  const page = (after) => okay(p.e.subjectsNamed({ q: "sewer fund", limit: 2, after, viewer: VIEWER }));
+  /** @type {string[]} */
   const seen = [];
-  let after = null, pages = 0, last;
-  do {
-    last = okay(p.e.subjectsNamed({ q: "sewer fund", limit: 2, after, viewer: VIEWER }));
+  let pages = 0;
+  let last = page(null);
+  for (;;) {
     assert.equal(last.count, 5, "count is the whole number matching, not the page's");
     seen.push(...last.subjects.map((s) => s.label));
-    after = last.next; pages++;
-  } while (last.truncated);
+    pages++;
+    if (!last.truncated) break;
+    last = page(last.next);
+  }
   assert.deepEqual([pages, seen, last.next], [3, ["Sewer Fund A", "Sewer Fund B", "Sewer Fund C", "Sewer Fund D", "Sewer Fund E"], null]);
   assert.deepEqual(ids.length, 5);
   assert.ok(seen.every((_, i, a) => i === 0 || found(a[i - 1]) < found(a[i])));

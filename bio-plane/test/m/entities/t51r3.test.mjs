@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { world, sha, MACHINE } from "./fixture.mjs";
 import { entitiesOps, DECLARED_OPS, ENTITY_CHECKS } from "../../../src/entities/index.mjs";
 import { declaredOpHolds } from "../../declared-ops.mjs";
-/** @import { Entities, EntityView, ReadEntityAnswer } from "../../../src/entities/index.mjs" */
+/** @import { Entities, EntityView, ReadEntityAnswer, OpsUrl, SqlRow } from "../../../src/entities/index.mjs" */
 /**
  * An op's answer as these helpers read it: an object whose `ok`, `code` and `reason` are read when present.
  * @typedef {{readonly ok?: unknown, readonly code?: unknown, readonly reason?: unknown}} OpAnswer
@@ -26,10 +26,15 @@ function team() {
 /* the ops map as the door builds it for one request: the query in the address, the body as given; the test asks one arm of it */
 /** @param {{e: Entities}} w @param {{query?: Record<string, unknown>, body?: unknown}} [request] */
 const arms = (w, { query = {}, body = null } = {}) => {
-  const url = new URL("https://x.example/");
-  for (const [k, v] of Object.entries(query)) url.searchParams.set(k, String(v));
-  return entitiesOps(w.e, url, body);
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) params.set(k, String(v));
+  /** @type {OpsUrl} */
+  const asked = { searchParams: { get: (name) => params.get(name) } };
+  return entitiesOps(w.e, asked, body);
 };
+/** A list as the test reads it. @typedef {readonly unknown[]} List */
+/** Whether a value is a list. @param {unknown} v @returns {v is List} */
+const isList = (v) => Array.isArray(v);
 /* the value the test reads next, which it requires to be there */
 /** @template T @param {T | undefined} v @returns {T} */
 const present = (v) => { assert.ok(v !== undefined, "the value read is there"); return v; };
@@ -47,11 +52,16 @@ const nameOffice = (w, by, label = "Office of Information Policy") =>
   arms(w, { body: { kind: "office", label, note: "the office that holds the department's records", declaredBy: by } }).entitycreate();
 /* the confirm as the door runs it: `by` and `viewer` stamped in the address, the office in the body */
 /** @param {{e: Entities}} w @param {unknown} entityId @param {string | null | undefined} by @param {Record<string, unknown>} [extraBody] */
-const confirm = (w, entityId, by, extraBody = {}) => arms(w, { query: { ...(by == null ? {} : { by }), viewer: by == null ? "" : `member:${by}` }, body: { entityId, ...extraBody } }).officeconfirm();
+const confirm = (w, entityId, by, extraBody = {}) => {
+  /** @type {{[name: string]: unknown}} */
+  const query = { viewer: by == null ? "" : `member:${by}` };
+  if (by != null) query.by = by;
+  return arms(w, { query, body: { entityId, ...extraBody } }).officeconfirm();
+};
 /* the page of one kind's entities, which the test requires answered */
 /** @param {{e: Entities}} w @param {string} [kind] */
 const listed = (w, kind = "office") => { const r = arms(w, { query: { kind, viewer: VIEWER } }).entitieskind(); assert.ok(r.ok, JSON.stringify(r)); return r; };
-/** @param {{rows: (q: string) => unknown}} w */
+/** @param {{rows: (q: string, ...a: unknown[]) => SqlRow[]}} w */
 const snapshot = (w) => ["entities", "entity_aliases"].map((t) => w.rows(`SELECT * FROM ${t} ORDER BY 1, 2`));
 
 /* ---------------------------------------------------------------- R63 */
@@ -115,7 +125,7 @@ test("R63 (K4364, DEC-402) an office also holds where requests go (contact: addr
   const unknown = make({ law: "No Such Act" }, "Fourth Office");
   assert.ok(!unknown.ok, JSON.stringify(unknown));
   assert.deepEqual([unknown.ok, unknown.reason], [false, "UNKNOWN_LAW"]);
-  assert.ok(Array.isArray(unknown.laws) && unknown.laws.includes(LAW) && typeof unknown.detail === "string");
+  assert.ok(isList(unknown.laws) && unknown.laws.includes(LAW) && typeof unknown.detail === "string");
   for (const bad of [{ kind: "carrier-pigeon", value: "x" }, { kind: "email", value: "  " }, { kind: "email" }, "a@b.c", []]) {
     const r = make({ contact: bad }, "Fifth Office");
     assert.ok(!r.ok, JSON.stringify(bad));
@@ -246,7 +256,9 @@ test("R62 entities declares officeconfirm: its requires alone raise no refusal n
     const office = nameOffice(w, "bea").entity_id;
     const fields = { ...given, ...("entityId" in given ? { entityId: office } : {}) };
     const q = new URLSearchParams({ op: "officeconfirm", by: "ada", viewer: "member:ada", ...Object.fromEntries(Object.entries(given).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
-    return entitiesOps(w.e, new URL("http://x/?" + q), fields).officeconfirm();
+    /** @type {OpsUrl} */
+    const asked = { searchParams: { get: (name) => q.get(name) } };
+    return entitiesOps(w.e, asked, fields).officeconfirm();
   };
   /** @param {unknown} answer @param {string} field */
   const named = (answer, field) => { const a = asAnswer(answer); return !!answer && a.ok === false && a.code === "NO_ENTITY" && field === "entityId"; };
@@ -254,7 +266,7 @@ test("R62 entities declares officeconfirm: its requires alone raise no refusal n
   assert.deepEqual([d.mutating, d.fields.accepts, d.fields.requires], [true, ["entityId"], ["entityId"]]);
   assert.ok(d.classes.includes("admin") && d.classes.includes("member"), "the module itself refuses a member (NOT_AN_ADMIN)");
   assert.deepEqual([d.stamps, d.needs, d.machineClasses], [["viewer", "by"], null, []], "the stamps are the address's; an administrator's act needs no capability; no machine");
-  await declaredOpHolds({ op: "officeconfirm", declaration: d, call, refusedNaming: named, values: {}, same: sameCode });
+  await declaredOpHolds({ op: "officeconfirm", declaration: { fields: { accepts: d.fields.accepts, requires: d.fields.requires } }, call, refusedNaming: named, values: {}, same: sameCode });
 });
 
 /* ---------------------------------------------------------------- C60 (fault half) */

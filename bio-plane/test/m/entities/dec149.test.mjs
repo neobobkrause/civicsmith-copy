@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, sha, MACHINE } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-import { IDSPACE_CHECKS, Entities } from "../../../src/entities/index.mjs";
+import { IDSPACE_CHECKS } from "../../../src/entities/index.mjs";
 /** @import { IdMatchAnswer } from "../../../src/entities/index.mjs" */
 
 const PE = ["test-port-ellery"];
@@ -13,26 +13,24 @@ const NOTE = "a subject the test registers";
 /* A test profile that names proceeding kinds and no `proceeding` space, so a proceeding's number has no form to be in. */
 const NO_FORMS = { id: "test-no-forms", name: "A test profile with no spaces", covers: ["Nowhere"], test: true,
                    proceeding_kinds: [{ kind: "suit", label: "suit", forum_kind: "court", basis: "TEST" }] };
-/* No held profile names proceeding kinds without a `proceeding` space, and record-core's setting holds ids only, so the
-   record entities is given (its injected `record`) answers the active profiles as that profile; every other act is the
-   real record's. */
+/* No held profile names proceeding kinds without a `proceeding` space, and record-core's setter takes profile ids only,
+   so the world's settings row (record-core's `settings`, which its getSetting reads back) is written as that profile:
+   the record entities is given answers the active profiles as that profile; every other act is as it was. */
 function noForms() {
   const w = world();
-  const record = new Proxy(w.record, { get(t, k) {
-    if (k === "getSetting") return /** @param {string} n */ (n) => (n === "jurisdiction_profiles" ? [NO_FORMS] : t.getSetting(n));
-    const v = t[k];
-    return typeof v === "function" ? v.bind(t) : v;
-  } });
-  return new Entities(w.st, { record, membership: w.membership, provenance: w.prov });
+  w.st.sql.exec(`INSERT INTO settings (name, value, set_by, set_at) VALUES ('jurisdiction_profiles', ?, 'test', '2026-01-01')`,
+                JSON.stringify([NO_FORMS]));
+  return w.e;
 }
 const NAMED = /\b(?:this|the) instance\b|\binstance's\b|\bcopy\b|\bplane\b|\bserver\b/i;
 /** The C-91 refusal the test asks for. @param {IdMatchAnswer} r */
 const refused = (r) => { if (r.ok) assert.fail("expected a C-91 refusal"); return r; };
 /** A member the test reads as text: a string, or the test fails here. @param {unknown} v @returns {string} */
 const str = (v) => { if (typeof v !== "string") assert.fail(`not a string: ${typeof v}`); return v; };
-/** Whether a value is a list. @param {unknown} v @returns {v is readonly unknown[]} */
+/** A list as the test reads it. @typedef {readonly unknown[]} List */
+/** Whether a value is a list. @param {unknown} v @returns {v is List} */
 const isList = (v) => Array.isArray(v);
-/** A value's elements when it is a list; an empty list for anything else. @param {unknown} v @returns {readonly unknown[]} */
+/** A value's elements when it is a list; an empty list for anything else. @param {unknown} v @returns {List} */
 const listOf = (v) => (isList(v) ? v : []);
 
 test("R20 R25 (DEC-149) C-91.1 IDSPACE_UNKNOWN's translation names your group's jurisdiction profiles, never this instance's", () => {

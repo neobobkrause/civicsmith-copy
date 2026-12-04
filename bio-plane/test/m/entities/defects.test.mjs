@@ -29,6 +29,9 @@ const alreadyOf = (r) => ("already" in r ? r.already : undefined);
 /** @param {object} r */
 const defectCountOf = (r) => ("defect_count" in r ? r.defect_count : undefined);
 
+/* a report as reportResolutionDefect takes it, every member it reads named */
+/** @typedef {{captureSha?: unknown, ref?: unknown, entityId?: unknown, reason?: unknown, source?: unknown, by?: unknown}} DefectAsk */
+
 /* One C resolution of `ref` ("doc:1" in capture "d1") to Alpha, and a second entity with none. */
 function resolved() {
   const w = world();
@@ -37,11 +40,14 @@ function resolved() {
   w.read("INFO-1", sha("d1"), [{ kind: "doc", key: "1", label: "Alpha" }]);
   w.e.resolve({ captureSha: sha("d1"), resolvedBy: MACHINE });
   const count = () => present(w.rows(`SELECT COUNT(*) AS n FROM resolution_defects`)[0]).n;
-  return { ...w, ent, other, count, key: { captureSha: sha("d1"), ref: "doc:1", entityId: ent } };
+  /** @type {DefectAsk} */
+  const key = { captureSha: sha("d1"), ref: "doc:1", entityId: ent };
+  return { ...w, ent, other, count, key };
 }
 
 test("R38 reportResolutionDefect refuses, in order, NO_SHA (extraction's noSha), NO_REF, NO_ENTITY (R37), NO_REASON, then NO_SUCH_RESOLUTION; each refusal writes nothing, and a report of a held resolution passes every one", () => {
   const { e, key, other, count } = resolved();
+  /** @type {DefectAsk} */
   const good = { ...key, reason: "a different office", by: "member:ann" };
   for (const s of [undefined, null, "", 7]) {
     const r = e.reportResolutionDefect({ ...good, captureSha: s, ref: "", entityId: "", reason: "" });
@@ -56,7 +62,9 @@ test("R38 reportResolutionDefect refuses, in order, NO_SHA (extraction's noSha),
   for (const reason of [undefined, null, "", "   ", 7])
     assert.equal(reasonOf(e.reportResolutionDefect({ ...good, reason, captureSha: sha("absent") })), "NO_REASON");
   const row = ENTITY_CHECKS.NO_SUCH_RESOLUTION;
-  for (const miss of [{ captureSha: sha("absent") }, { ref: "doc:2" }, { entityId: other }, { entityId: "ENT-2026-0404" }]) {
+  /** @type {DefectAsk[]} */
+  const misses = [{ captureSha: sha("absent") }, { ref: "doc:2" }, { entityId: other }, { entityId: "ENT-2026-0404" }];
+  for (const miss of misses) {
     const r = e.reportResolutionDefect({ ...good, ...miss });
     assert.ok(!r.ok && "capture_sha" in r, JSON.stringify(r));
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation], [false, "NO_SUCH_RESOLUTION", "NO_SUCH_RESOLUTION", row.check, row.translation], JSON.stringify(miss));

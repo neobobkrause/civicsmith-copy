@@ -4,9 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world } from "./fixture.mjs";
 import { entitiesOps } from "../../../src/entities/index.mjs";
-/** @import { Entities, EntitiesOps, OpsUrl, CreateAnswer } from "../../../src/entities/index.mjs" */
-/** @import { Row } from "../../../src/record-core/index.mjs" */
-/** The parts of the fixture's world these helpers use. @typedef {{e: Entities, rows: (q: string, ...a: unknown[]) => Row[]}} World */
+/** @import { Entities, EntitiesOps, OpsUrl, CreateAnswer, SqlRow } from "../../../src/entities/index.mjs" */
+/** The parts of the fixture's world these helpers use. @typedef {{e: Entities, rows: (q: string, ...a: unknown[]) => SqlRow[]}} World */
 
 const NOTE = "the office that holds the department's records";
 const LAW = "Test Stat. § 1.100";

@@ -4,8 +4,7 @@ import assert from "node:assert/strict";
 import { world, sha, MACHINE } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { ENTITY_KINDS, RELATION_KINDS, ENTITY_CHECKS } from "../../../src/entities/index.mjs";
-/** @import { CreateAnswer, ReadEntityAnswer, ResolveSetAnswer } from "../../../src/entities/index.mjs" */
-/** @import { Row } from "../../../src/record-core/index.mjs" */
+/** @import { CreateAnswer, ReadEntityAnswer, ResolveSetAnswer, SqlRow } from "../../../src/entities/index.mjs" */
 
 /** A refusal's reason; none for an answer that is not refused. @param {{ok: true} | {ok: false, reason: string}} r */
 const reasonOf = (r) => (r.ok ? undefined : r.reason);
@@ -17,7 +16,7 @@ const entityOf = (r) => { if (!r.ok || !r.found) assert.fail("expected the entit
 const resolvedOf = (r) => { if (!r.ok || !("resolved" in r)) assert.fail("expected the capture resolved"); return r; };
 /** A member the test reads as text: a string, or the test fails here. @param {unknown} v @returns {string} */
 const str = (v) => { if (typeof v !== "string") assert.fail(`not a string: ${typeof v}`); return v; };
-/** The first row a statement answers; the test fails where there is none. @param {Row[]} rows */
+/** The first row a statement answers; the test fails where there is none. @param {SqlRow[]} rows */
 const first = (rows) => { const r = rows[0]; if (!r) assert.fail("expected a row"); return r; };
 
 test("R1 createEntity refuses NO_KIND, UNKNOWN_KIND naming the closed list, then ENTITY_NO_LABEL with its own row (C-91.6) (ENTITY_NO_NOTE's arm follows); otherwise ENT-<year>-NNNN with the canonical and each distinct folded alias once, in one transaction", () => {
@@ -159,6 +158,7 @@ test("R3 declareRelation refuses in order UNKNOWN_RELATION, NO_ENDS, SELF_RELATI
   if (nt.ok) assert.fail("expected NO_SUCH_ENTITY");
   assert.deepEqual([nt.reason, nt.end], ["NO_SUCH_ENTITY", "to"]);
   /* a grade the request names is no part of a relation: it is dropped */
+  /** @type {{fromEntity?: unknown, toEntity?: unknown, relation?: unknown, justification?: unknown, citation?: unknown, declaredBy?: unknown, grade: string}} */
   const graded = { relation: " Member_Of ", fromEntity: a, toEntity: b, justification: "j".repeat(5000),
                    citation: "c".repeat(3000), grade: "A" };
   const r = e.declareRelation(graded);
