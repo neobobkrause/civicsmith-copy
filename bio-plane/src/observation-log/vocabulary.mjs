@@ -1130,7 +1130,7 @@ export function enteredAfterFirstRow(enteredAt, firstAt) {
  *  text* — and the two refusals
  *  point in opposite directions on purpose.
  *  @param {Reading | null | undefined} reading @param {unknown} captureSha
- *  @param {{ readerRegistered?: boolean | null }} [arg]
+ *  @param {{ readerRegistered?: unknown }} [arg]
  *  @returns {{ row: ObservationRow | null, why: string | null }} */
 export function readerRunObservation(reading, captureSha, { readerRegistered = null } = {}) {
   if (!reading || typeof reading !== "object")

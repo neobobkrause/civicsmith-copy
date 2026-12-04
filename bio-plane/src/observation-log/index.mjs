@@ -553,7 +553,7 @@ export class ObservationLog {
    *  fallback does not reach this module (the fallback emits what a reader that found nobody emits), so the third
    *  outcome is reachable only when a caller states it. */
   /** @param {unknown} bundleId @param {unknown} captureSha @param {Reading | null | undefined} reading
-   *  @param {{ author?: unknown, readerRegistered?: boolean | null }} [opts] */
+   *  @param {{ author?: unknown, readerRegistered?: unknown }} [opts] */
   observeReaderRun(bundleId, captureSha, reading, { author = null, readerRegistered = null } = {}) {
     const { actorClass, actor } = actorOf(author);
     const { row } = readerRunObservation(reading, captureSha, { readerRegistered });

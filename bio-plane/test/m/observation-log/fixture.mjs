@@ -104,9 +104,9 @@ export function world({ now = "2026-09-27T03:00:00Z", extraction = "notice" } = 
   obs.migrate();
   const w = {
     st, host, record, membership, prov, content, obs, clock, ex,
-    /** @param {string} q @param {...(null | number | bigint | string | boolean | Uint8Array | undefined)} a */
+    /** @param {string} q @param {...unknown} a */
     row: (q, ...a) => st.sql.exec(q, ...a).toArray()[0] ?? null,
-    /** @param {string} q @param {...(null | number | bigint | string | boolean | Uint8Array | undefined)} a */
+    /** @param {string} q @param {...unknown} a */
     rows: (q, ...a) => st.sql.exec(q, ...a).toArray(),
     /** @param {string} t */
     count: (t) => st.sql.exec(`SELECT COUNT(*) AS n FROM ${t}`).one().n,
