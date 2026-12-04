@@ -33,14 +33,15 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @typedef {import("./time.mjs").DateValue} DateValue */
 /** @typedef {import("./time.mjs").BadDate} BadDate */
 /** @typedef {import("./reasons.mjs").Reason} Reason */
-/* The jurisdiction view this module reads (civil-time models it); owner.mjs names it the same, a civil-time wait. */
-/** @typedef {import("../civil-time/kinds.mjs").View} View */
+/* The jurisdiction view this module reads, as its owner `jurisdictions` states it (`combine`'s answer). */
+/** @typedef {import("../../../jurisdictions/types.mjs").View} View */
 
 /* This module's own tables (R2: it decodes its own channel). Each `@type` of a `SELECT` row below is a use of this. */
 /** @typedef {{ event_id: string, kind: string, status: string, where_text: string | null, by_actor: string | null, at: string, alias_of: string | null }} EventRow */
 /** @typedef {{ dated_fact_id: string, capture_sha: string, bundle_id: string | null, extent: string, source_row: number | null, kind: string, value: string, precision: string, zone: string | null, method: string, grade: string | null, upper_bound: number, by_actor: string | null, at: string, question: string | null }} DatedFactRow */
 /** @typedef {{ attestation_id: number, event_id: string, form: string, serves: string, dated_fact_id: string | null, capture_sha: string | null, extent: string | null, source_row: number | null, statement: string | null, value: string | null, precision: string | null, zone: string | null, bundle_id: string | null, grade: string | null, by_actor: string | null, at: string }} AttestationRow */
 /** A governing attestation: a dated event attestation read where `value IS NOT NULL`, so its value and precision are set. @typedef {AttestationRow & { value: string, precision: string }} GoverningRow */
+/** R10: an event's when as read — the held cache's when, or "undetermined" with why when it is stale (failing closed). @typedef {{ when: When | "undetermined" | null, why?: Reason, governing: unknown }} WhenRead */
 /** @typedef {{ event_id: string, end_id: string, by_actor: string | null, at: string }} ConcernRow */
 /** @typedef {{ participant_id: number, event_id: string, entity_id: string, role: string, vote_value: string | null, attestation_id: number, by_actor: string | null, at: string, superseded_by: number | null, superseded_actor: string | null, superseded_at: string | null, superseded_why: string | null }} ParticipantRow */
 /** @typedef {{ relation_id: number, from_event: string, to_event: string, kind: string, attestation_id: number, by_actor: string | null, at: string, withdrawn_actor: string | null, withdrawn_at: string | null, withdrawn_why: string | null }} RelationRow */
@@ -832,8 +833,9 @@ export class Events {
     return ids.filter((id) => this.#one(`SELECT 1 AS x FROM events WHERE event_id=? AND alias_of IS NULL`, id)).map((id) => this.#whenRow(id));
   }
   /** @param {WhenCacheRow | null | undefined} r @returns {{ start: string | null, end: string | null, precision: string | null, zone: string | null, value: string | null } | null} */
+  /** @param {WhenCacheRow | null | undefined} r @returns {When | null} */
   static #whenOfRow(r) {
-    return r && r.value != null ? { start: r.start, end: r.end, precision: r.precision, zone: r.zone, value: r.value } : null;
+    return r && r.value != null && r.precision != null ? { start: r.start, end: r.end, precision: r.precision, zone: r.zone, value: r.value } : null;
   }
 
   /* R9, R15, R16: rebuild an event's when_cache in the caller's transaction; when it moved, the onWhenChanged
@@ -868,11 +870,12 @@ export class Events {
 
   /* R10: an event's when as read: the held cache, failing closed when it differs from its rebuild. Read for many events
      at once (R35's pages), each answer the same as one event's alone. */
-  /** @param {readonly string[]} eventIds */
+  /** @param {readonly string[]} eventIds @returns {Map<string, WhenRead>} */
   #whensRead(eventIds) {
     const ids = [...new Set(eventIds)];
     /** @type {Map<string, WhenCacheRow>} */
     const held = new Map();
+    /** @type {Map<string, WhenRead>} */
     const out = new Map();
     for (let i = 0; i < ids.length; i += SLICE) {
       const part = ids.slice(i, i + SLICE);
@@ -888,7 +891,8 @@ export class Events {
     }
     return out;
   }
-  #whenRead(eventId) { return this.#whensRead([eventId]).get(eventId); }
+  /** @param {string} eventId @returns {WhenRead} */
+  #whenRead(eventId) { return this.#whensRead([eventId]).get(eventId) ?? { when: null, governing: null }; }
 
   /* ===================================================================== *
    * PARTICIPANTS (R11–R13).
