@@ -43,6 +43,13 @@ import { MEMBER_ROSTER_ROWS } from "../member-roster/checks.mjs";
  */
 
 /**
+ * A value bound to a statement's `?` at run time, as `#rows`/`#one` spread it into the store's `exec`: a `SqlBinding`,
+ * and record-core's own `StoreValue` where a subquery's `hid.args` carry it (R88, R114; the store judges each binding,
+ * refusing one it cannot store). Wider than `SqlBinding` only to admit record-core's own kind unchanged.
+ * @typedef {StoreValue | undefined} BindValue
+ */
+
+/**
  * One row the store's SQL reads, column name to value.
  * @typedef {Readonly<Record<string, SqlValue>>} SqlRow
  */
@@ -55,6 +62,10 @@ import { MEMBER_ROSTER_ROWS } from "../member-roster/checks.mjs";
 
 /** @import { CheckRow } from "./checks.mjs" */
 
+/** The kind a value in a bound subquery is stated as: record-core's own, the one kind `record-core` R63's `counts`
+ *  takes for `hid.args` (ARCH's decision "membership states record-core's own kinds", 2 Dec 2026). */
+/** @import { SqlValue as StoreValue, JsonValue } from "../record-core/index.mjs" */
+
 /**
  * A sight level (REC-149): `Membership.SIGHT_NONE`, `SIGHT_EXISTENCE` or `SIGHT_FULL`.
  * @typedef {"none" | "existence" | "full"} SightLevel
@@ -64,13 +75,15 @@ import { MEMBER_ROSTER_ROWS } from "../member-roster/checks.mjs";
  * R43's compiled gate for a viewer (`viewerPredicate`): a SQL condition over the alias `b` with its bound values, the
  * viewer as read (null for one R43 refuses), its scope (`DENY` admits nothing, `member` everything, `participant` the
  * rule's arms), the member it names (null for none), and, for a viewer carrying a project (R149), that project.
- * @typedef {{sql: string, args: SqlBinding[], viewer: string | null, scope: "DENY" | "member" | "participant",
+ * @typedef {{sql: string, args: SqlValue[], viewer: string | null, scope: "DENY" | "member" | "participant",
  *            member: string | null, project?: string | undefined}} ViewerGate
  */
 
 /**
- * A parenthesised subquery and its bound values (R88's `hiddenBundles`, R63's `hid`).
- * @typedef {{sql: string, args: SqlBinding[]}} Subquery
+ * A parenthesised subquery and its bound values (R88's `hiddenBundles`, R63's `hid`). The bound values are stated as
+ * record-core's own kind (`StoreValue`), the one kind `record-core` R63's `counts` takes for `hid.args`, so the subquery
+ * this module hands back and the `hid` record-core takes state one kind for those values (ARCH's decision, 2 Dec 2026).
+ * @typedef {{sql: string, args: StoreValue[]}} Subquery
  */
 
 /**
@@ -145,12 +158,13 @@ import { MEMBER_ROSTER_ROWS } from "../member-roster/checks.mjs";
 /**
  * The record-core services this module asks of the instance it is handed (R34, R115, R131; record-core R21, R68): a
  * bundle's facts (its `title` is read), the purge and table declarations, and the audit's finding seam. A test's
- * stand-in may leave out each but `declarePurge`; each other is asked only when present.
+ * stand-in may leave out each but `declarePurge`; each other is asked only when present. `bundleInfo` takes a `string`,
+ * record-core's own `RecordCore.bundleInfo` parameter kind, so a real record-core meets this (ARCH's decision, 2 Dec 2026).
  * @typedef {{
- *   bundleInfo?: (bundleId: SqlBinding) => ({readonly title?: unknown} | null),
+ *   bundleInfo?: (bundleId: string) => ({readonly title?: unknown} | null),
  *   declarePurge: (module: string, tables: {name: string, keys: string[]}[], opts: {exempt: string[]}) => DeclareAnswer,
- *   declareTable?: (module: string, entries: object[]) => DeclareAnswer,
- *   registerAuditFinding?: (module: string, key: string, finding: () => unknown) => unknown
+ *   declareTable?: (module: string, entries: {name: unknown}[]) => DeclareAnswer,
+ *   registerAuditFinding?: (module: string, key: string, finding: (page: unknown) => JsonValue) => unknown
  * }} RecordServices
  */
 
@@ -323,7 +337,7 @@ export function projectViewer(viewer, project) {
    the reach: the reach narrows, never widens. */
 /**
  * @param {string} v
- * @param {string | undefined} project
+ * @param {string} project the carried project (`viewerPredicate` calls this only when a project is carried, so never undefined)
  * @param {unknown} reach
  * @returns {ViewerGate}
  */
@@ -480,16 +494,30 @@ const isThenable = (v) => (typeof v === "object" || typeof v === "function") && 
   && typeof v.then === "function";
 /** @param {unknown} v @returns {v is Readonly<Record<string, unknown>>} */
 const isRecord = (v) => isObj(v);
+/** Whether a value is a usable SQL handle (it has an `exec` to call), as record-core's own `sqlHandleOf` reads one.
+ *  @param {unknown} v @returns {v is SqlHandle} */
+const isSqlHandle = (v) => !!v && (typeof v === "object" || typeof v === "function") && "exec" in v && typeof v.exec === "function";
+/** The store's SQL handle as this instance keeps it (K61): `null` or `undefined` unchanged, so `#db` throws where its
+ *  read did, before the call's arguments are worked out; a value with an `exec` to call used as it is (a Durable Object's
+ *  `ctx.storage.sql`, or a test's stand-in; record-core describes the same handle, so one storage serves both); any other
+ *  value a handle whose every statement fails as calling that value's `exec` does. Widening the door to `unknown` lets a
+ *  caller hand the store as record-core states it, without a cast (ARCH's decision, 2 Dec 2026).
+ *  @param {unknown} sql @returns {SqlHandle | null | undefined} */
+function asStore(sql) {
+  if (sql === null || sql === undefined) return sql;
+  if (isSqlHandle(sql)) return sql;
+  return { exec() { throw new TypeError("this.sql.exec is not a function"); } };
+}
 /** @param {unknown} v @returns {v is GuardRefusal} */
 const isGuardRefusal = (v) => isRecord(v) && v.ok === false && typeof v.reason === "string" && !!v.reason;
 
 export class Membership {
   /**
-   * @param {{sql?: SqlHandle | null, core?: RecordServices | null, members?: Members | null, now?: unknown}} [options]
+   * @param {{sql?: unknown, core?: RecordServices | null, members?: Members | null, now?: unknown}} [options]
    */
   constructor({ sql, core = null, members = null, now = null } = {}) {
     /** @type {SqlHandle | null | undefined} the store's SQL; absent for an instance that never touches its tables */
-    this.sql = sql;
+    this.sql = asStore(sql);
     /** @type {RecordServices | null} */
     this.core = core;
     this.now = typeof now === "function" ? now : null;   /* R156: the clock handed in, else the store's environment, else the wall clock */
@@ -498,10 +526,10 @@ export class Membership {
     /* R154: the members half, `member-roster`'s `Members` over the same storage. R156 (K5202): it reads this instance's clock,
        so member-roster's instants follow the store's environment as membership's own do; a `members` handed in is left as handed. */
     /** @type {Members} */
-    this.members = members ?? new Members({ sql, now: () => this.#nowMs() });
+    this.members = members ?? new Members({ sql: this.sql, now: () => this.#nowMs() });
   }
 
-  /** @param {string} q @param {...SqlBinding} a @returns {SqlRow[]} */
+  /** @param {string} q @param {...BindValue} a @returns {SqlRow[]} */
   /** The store's SQL handle, read where `this.sql.exec` read it: with none it throws the TypeError that read threw,
    *  before the call's arguments are worked out, as before.
    *  @returns {SqlHandle} */
@@ -519,7 +547,7 @@ export class Membership {
     if (c === null || c === undefined) throw new TypeError(`Cannot read properties of ${c} (reading '${name}')`);
     return c;
   }
-  /** @param {string} q @param {...SqlBinding} a @returns {SqlRow | null | undefined} */
+  /** @param {string} q @param {...BindValue} a @returns {SqlRow | null | undefined} */
   #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
 
   /* R156 (T51 fix round 10; MEMBER-ROSTER #6 J9; K5132's rule, `credentials`' `#nowMs`): the instance clock. A clock handed in
@@ -543,10 +571,13 @@ export class Membership {
   /** @returns {string} */
   #nowIso() { return new Date(this.#nowMs()).toISOString(); }
 
-  /* A project's title, asked of record-core (R34): membership's SQL reads no bundle column but the R37 contract. */
+  /* A project's title, asked of record-core (R34): membership's SQL reads no bundle column but the R37 contract. The id
+     is handed to `bundleInfo` only when it is a string, record-core's own parameter kind; a project id is always a
+     string (a non-string names no held bundle, so the title is null as before). */
   /** @param {SqlBinding} bundleId @returns {string | null} */
   #titleOf(bundleId) {
-    const info = this.core && typeof this.core.bundleInfo === "function" ? this.core.bundleInfo(bundleId) : null;
+    const info = typeof bundleId === "string" && this.core && typeof this.core.bundleInfo === "function"
+      ? this.core.bundleInfo(bundleId) : null;
     return info && typeof info.title === "string" ? info.title : null;
   }
 
@@ -616,13 +647,18 @@ export class Membership {
 
   /**
    * @param {Subquery | null} [hid]
-   * @returns {{projectParticipants: SqlValue | undefined}}
+   * @returns {{projectParticipants: number | undefined}}
    */
   counts(hid = null) {
-    /** @param {string} table @returns {SqlValue | undefined} */
-    const n = (table) => (hid
-      ? this.#one(`SELECT count(*) c FROM ${table} WHERE COALESCE(project_id, '') NOT IN ${hid.sql}`, ...hid.args)
-      : this.#one(`SELECT count(*) c FROM ${table}`)).c;
+    /** The count of one table's rows, a whole number, as record-core R63's `CountsAnswer` states a figure (a row read
+     *  back from `count(*)` holds a number; anything else, which `count(*)` never gives, reads as absent).
+     *  @param {string} table @returns {number | undefined} */
+    const n = (table) => {
+      const c = (hid
+        ? this.#one(`SELECT count(*) c FROM ${table} WHERE COALESCE(project_id, '') NOT IN ${hid.sql}`, ...hid.args)
+        : this.#one(`SELECT count(*) c FROM ${table}`)).c;
+      return typeof c === "number" ? c : undefined;
+    };
     return { projectParticipants: n("project_participants") };
   }
 
@@ -2016,7 +2052,9 @@ export class Membership {
    reads. `record` (a test's own record-core) is read on the first call only. */
 /**
  * What `membershipOf` is handed: a Durable Object's state, whose `storage` holds the SQL handle, or the storage itself.
- * @typedef {{storage: {sql: SqlHandle}} | {sql: SqlHandle, storage?: undefined}} StoreContext
+ * The handle is `unknown` here and coerced by `asStore`, so a caller may hand the store as record-core states it (one
+ * `ctx` serving `membershipOf` and `recordOf` both) without a cast (ARCH's decision, 2 Dec 2026).
+ * @typedef {{storage: {sql: unknown}} | {sql: unknown, storage?: undefined}} StoreContext
  */
 /** @type {WeakMap<object, Membership>} */
 const OF = new WeakMap();

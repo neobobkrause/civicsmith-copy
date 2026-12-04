@@ -20,7 +20,7 @@ const HELD = [...WORD_KEYS, ...MEMBER_WORD_KEYS];
 const TABLES = Object.fromEntries(Object.entries(membership).filter(([name]) => /_CHECKS$/.test(name)));
 /* a key's words as the list gives them, placeholders in place */
 /** @param {string} key */
-const raw = (key) => WORD_ROWS.find((r) => r[0] === key)[1];
+const raw = (key) => { const r = WORD_ROWS.find((r) => r[0] === key); if (!r) throw new Error(`no word row: ${key}`); return r[1]; };
 /* the same words where a string method is called on them: a value that is not a string throws a TypeError there, as
    the method call on it would */
 /** @param {string} key @param {string} method @returns {string} */

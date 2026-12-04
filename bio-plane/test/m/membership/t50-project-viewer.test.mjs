@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { Membership, MODULE_ORDER, projectViewer, viewerPredicate, hiddenBundles } from "../../../src/membership/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
-/** @import { SqlBinding, SqlRow, ReachReader } from '../../../src/membership/index.mjs' */
+/** @import { SqlBinding, BindValue, SqlRow, ReachReader } from '../../../src/membership/index.mjs' */
 
 /* A, B discoverable and H hidden, each with a record that belongs to it; two shared records, one A cites (SHARED-A) and one
    it does not (SHARED-X); a record belonging to no project (LOOSE). ann owns A, B and H; `second` is an active
@@ -28,16 +28,16 @@ async function reachWorld() {
   return w;
 }
 /* the bundles a viewer's compiled gate passes, through the module-level function (no reader consulted) */
-/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[]}} w @param {unknown} viewer */
+/** @param {{rows(q: string, ...a: BindValue[]): SqlRow[]}} w @param {unknown} viewer */
 const gate = (w, viewer) => {
   const g = viewerPredicate(viewer);
   return w.rows(`SELECT b.bundle_id FROM bundles b WHERE ${g.sql} ORDER BY b.bundle_id`, ...g.args).map((r) => r.bundle_id);
 };
 /* the bundles an instance's sight passes, readers consulted */
-/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[], m: Membership}} w @param {unknown} viewer */
+/** @param {{rows(q: string, ...a: BindValue[]): SqlRow[], m: Membership}} w @param {unknown} viewer */
 const seen = (w, viewer) => w.rows(`SELECT bundle_id FROM bundles ORDER BY bundle_id`).map((r) => r.bundle_id)
   .filter((id) => w.m.inSight(id, viewer));
-/** @param {{rows(q: string, ...a: SqlBinding[]): SqlRow[], m: Membership}} w @param {unknown} viewer */
+/** @param {{rows(q: string, ...a: BindValue[]): SqlRow[], m: Membership}} w @param {unknown} viewer */
 const hidden = (w, viewer) => {
   const h = w.m.hiddenBundlesFor(viewer);
   return h === null ? [] : w.rows(`SELECT bundle_id FROM bundles WHERE bundle_id IN ${h.sql} ORDER BY bundle_id`, ...h.args)
