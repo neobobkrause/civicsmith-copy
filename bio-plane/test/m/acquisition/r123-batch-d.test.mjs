@@ -1,10 +1,10 @@
 /* acquisition fix round 9, job 86 (G160, G161, G163; K4980): a member cut from an archive with no letter carries the ARCHIVE's grade basis (R39,
    provenance C-18.1) and is typed as text by R102's one rule when its bytes carry no magic (R39, R102); `owedFetch`'s final answers carry the
-   refusal's facts as the refusing module gave them (R116). At the module's interface: `unpack(store, {archiveSha, by, cls})` over a held archive
+   refusal's facts as the refusing module gave them (R116). At the module's interface: `answerOf(unpack(store, {archiveSha, by, cls}))` over a held archive
    (fixture.mjs), and `owedFetch(store, entry, {deliver})` over a parked large capture. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, run, sha, network } from "./fixture.mjs";
+import { world, run, sha, network, answerOf } from "./fixture.mjs";
 import { makeZip } from "../../make-zip.mjs";
 import { unpack, owedFetch } from "../../../src/acquisition/index.mjs";
 import { EARNED_CAPTURE_CEILING } from "../../../src/record-grammar/index.mjs";
@@ -20,7 +20,7 @@ test("R39 (G161): the members of an uploaded archive (a receipt, no letter) carr
   const w = world();
   const z = makeZip(MEMBERS);
   await hold(w, z, "doorbell");
-  const u = await unpack(w.store, { archiveSha: sha(z), cls: "daemon" });
+  const u = answerOf(await unpack(w.store, { archiveSha: sha(z), cls: "daemon" }));
   assert.equal(u.ok, true);
   assert.equal(u.documents.length, 3);
   for (const d of u.documents) {
@@ -51,7 +51,7 @@ test("R39 R102 (G163): a .txt, .md and .csv member is typed by R102's rule from 
     { name: "x.bin", data: "plain words too" },
   ]);
   await hold(w, z, "direct");
-  const u = await unpack(w.store, { archiveSha: sha(z), cls: "daemon" });
+  const u = answerOf(await unpack(w.store, { archiveSha: sha(z), cls: "daemon" }));
   const by = Object.fromEntries(u.documents.map((d) => [d.container.path, d.capture.content_type]));
   assert.deepEqual([by["a.txt"], by["b.md"], by["c.csv"]], ["text/plain", "text/markdown", "text/csv"]);
   assert.equal(by["nul.txt"], undefined, "a NUL byte makes it binary");

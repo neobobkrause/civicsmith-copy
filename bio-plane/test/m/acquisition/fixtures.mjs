@@ -108,7 +108,7 @@ export async function owedRunAnswer({ kind, reason } = {}) {
   const w = world({ env: { RENDERER: { fetch: async (u, init) => { await gate; return new Response(JSON.stringify(failed ?? RENDERED(JSON.parse(init.body).url))); } } } });
   const entries = new Map();
   // fixtures-contract: plane owed-ledger
-  w.store.owedLater = async (e) => { entries.set(e.session, e); return { ok: true }; };
+  w.store.owedLater = async (e) => { entries.set(/** @type {{session?: string}} a render's entry names its session */ (e).session, e); return { ok: true }; };
   const notAPage = kind === "final" && reason === "RENDER_NOT_A_PAGE";
   const net = network({ [PG]: () => (notAPage ? new Response("%PDF-1.4", { headers: { "content-type": "application/pdf" } }) : page(SHELL)) });
   const log = console.log;

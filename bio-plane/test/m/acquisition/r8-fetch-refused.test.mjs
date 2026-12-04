@@ -7,8 +7,9 @@
    The parked session is the member's own press (the real `acquire`), the document is the one the real alarm run made. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, run, network, HTML, page } from "./fixture.mjs";
+import { world, run, network, HTML, page, answerOf } from "./fixture.mjs";
 import { acquire, owedFetch, owedRun, openCaptures, DELIVERY_FINAL } from "../../../src/acquisition/index.mjs";
+/** @import { JobEntry } from '../../../src/acquisition/index.mjs' */
 
 const MIB = 1024 * 1024;
 const BIG = "https://www.oaklandca.gov/files/BIG.pdf";
@@ -61,7 +62,7 @@ test("R111 (G105) site 1, owedFetch: `code` carries the refusal as well as `reas
     const { w, session } = await parked();
     const a = await alarm(w, session, { ok: false, code });
     assert.deepEqual([a.out.done, a.out.final, a.out.reason], [true, true, code], code);
-    assert.equal(w.store.loadCaptureSession({ session }).state.fetch_pending.failed, code);
+    assert.equal(answerOf(w.store.loadCaptureSession({ session })).state.fetch_pending.failed, code);
   }
   for (const [refusal, why] of [[{ ok: false, reason: "DELIVERY_FAILED" }, "DELIVERY_FAILED"], [{ ok: false }, "DELIVERY_REFUSED"], [null, "DELIVERY_REFUSED"],
                                 [{ ok: false, reason: "NO_SUCH_SESSION" }, "NO_SUCH_SESSION"]]) {
@@ -97,7 +98,7 @@ function pending() {
   const w = world({ env: { RENDERER: { fetch: async (u, init) => { await gate; return new Response(JSON.stringify(R_ANSWER(JSON.parse(init.body).url))); } } } });
   const entries = new Map();
   // fixtures-contract: plane owed-ledger
-  w.store.owedLater = async (e) => { entries.set(e.session, e); return { ok: true }; };
+  w.store.owedLater = async (e) => { entries.set(/** @type {JobEntry} an owed run's entry, which names its session */ (e).session, e); return { ok: true }; };
   return { w, entries, open };
 }
 const begin = async (p) => {
