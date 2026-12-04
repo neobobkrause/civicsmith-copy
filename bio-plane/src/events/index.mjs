@@ -35,6 +35,9 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @typedef {import("./reasons.mjs").Reason} Reason */
 /* The jurisdiction view this module reads, as its owner `jurisdictions` states it (`combine`'s answer). */
 /** @typedef {import("../../../jurisdictions/types.mjs").View} View */
+/** The merged provenance instance this module reads (R12, R24). */
+/** @typedef {import("../provenance/index.mjs").ProvenanceService} Provenance */
+/** A lazily-resolved provider instance: the instance, a thunk that makes it on first use, or null. @template T @typedef {T | (() => T) | null} Lazy */
 
 /* This module's own tables (R2: it decodes its own channel). Each `@type` of a `SELECT` row below is a use of this. */
 /** @typedef {{ event_id: string, kind: string, status: string, where_text: string | null, by_actor: string | null, at: string, alias_of: string | null }} EventRow */
@@ -243,6 +246,7 @@ export class Events {
   /** @type {() => string} */ #now;
   /* the view option is the jurisdiction view (a civil-time wait: its interface surfaces only part), read as unknown */
   #viewOpt;
+  /** @type {{ provenance: Lazy<Provenance>, extraction: any, content: any, entities: any }} */
   #deps;
   /** @type {Listener[]} */ #onWhen = [];
   /** @type {Listener[]} */ #onChanged = [];
@@ -250,6 +254,9 @@ export class Events {
   #started = false; #migrated = false; #actAt = null;
   #kept = { stamp: null, zone: undefined, answers: new Map(), sets: new Map(), pending: new Map() };
 
+  /** @param {{ sql: SqlHandle }} storage
+   *  @param {{ record?: any, membership?: any, provenance?: Lazy<Provenance>, extraction?: any, content?: any,
+   *            entities?: any, now?: any, view?: any }} [opts] */
   constructor(storage, { record, membership = null, provenance = null, extraction = null, content = null,
                          entities = null, now = null, view = null } = {}) {
     this.#sql = storage.sql;
@@ -267,12 +274,11 @@ export class Events {
   #instant() { return this.#actAt ?? this.#now(); }
   /** @param {string} q @param {...unknown} a @returns {Row | null} */
   #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
-  /** @param {string} name */
-  #dep(name) { const d = this.#deps[name]; return typeof d === "function" ? (this.#deps[name] = d()) : d; }
-  get #prov() { return this.#dep("provenance"); }
-  get #ents() { return this.#dep("entities"); }
-  get #content() { return this.#dep("content"); }
-  get #extraction() { return this.#dep("extraction"); }
+  /** @returns {Provenance | null} */
+  get #prov() { const d = this.#deps.provenance; return typeof d === "function" ? (this.#deps.provenance = d()) : d; }
+  get #ents() { const d = this.#deps.entities; return typeof d === "function" ? (this.#deps.entities = d()) : d; }
+  get #content() { const d = this.#deps.content; return typeof d === "function" ? (this.#deps.content = d()) : d; }
+  get #extraction() { const d = this.#deps.extraction; return typeof d === "function" ? (this.#deps.extraction = d()) : d; }
 
   /* ---- boot ---- */
 
