@@ -30,6 +30,74 @@ import { reason, asReason, reasonText } from "./reasons.mjs";
 export { reasonText, LINE_KINDS, STRUCTURE_KINDS, PEOPLE_KINDS, PROCEEDING_KINDS, CAPACITIES, ROLES, PARTY_ROLES, OCDS_PARTY_ROLES,
          CONNECTION_KINDS, LINES_SCHEMA, LINES_TABLES };
 
+/* ---- the kinds this module's interface states (S4) ---- */
+
+/** @import { RecordCore } from "../record-core/index.mjs" */
+/** @import { Reason } from "./reasons.mjs" */
+
+/** A value in one of this module's own SQL rows, as `node:sqlite` hands it over. @typedef {string | number | bigint | null} SqlValue */
+/** A value bound to a statement's `?`, or none. @typedef {SqlValue | undefined} SqlBinding */
+/** One row the store's SQL reads, column name to value. @typedef {Readonly<Record<string, SqlValue>>} SqlRow */
+/** The store's SQL handle this module uses (`ctx.storage.sql`, or a test's stand-in).
+ *  @typedef {{ exec(query: string, ...bindings: unknown[]): Iterable<SqlRow, undefined, undefined> }} SqlHandle */
+/** The storage a Durable Object hands in: its SQL handle. `storage` reads undefined on it, telling it from a state.
+ *  @typedef {{ sql: SqlHandle, storage?: undefined }} Storage */
+/** A Durable Object state. @typedef {{ storage: Storage }} DoState */
+/** What a caller reaches this module over: a storage, or the state that holds one (K61). @typedef {Storage | DoState} Ctx */
+
+/** A grade on either axis. @typedef {"A" | "B" | "C" | "D"} Grade */
+/** A validity's precision. @typedef {"day" | "minute" | "second" | "edtf"} Precision */
+/** An event bound's edge. @typedef {"start" | "end"} Edge */
+
+/** The extra fields a refusal may carry beyond its code, detail and check (`refuse`). The free-form data fields carry
+ *  the caller's own values, read as `unknown`.
+ *  @typedef {{ check?: string, translation?: string, side?: string, event?: unknown,
+ *    kinds?: readonly string[], roles?: readonly string[], capacities?: readonly string[],
+ *    from_kind?: string | null, to_kind?: string | null, line_id?: unknown, extent_refusal?: unknown }} RefusalExtra */
+/** A refusal this module answers: a false `ok`, its code (`reason` and `code` alike), a detail sentence, and the extras.
+ *  @typedef {{ ok: false, reason: string, code: string, detail: string } & RefusalExtra} Refusal */
+
+/** The provenance services this module reads a capture's home and grade through (unconverted provider).
+ *  @typedef {{ homeOf(sha: string): ({ bundleId: string } | null | undefined),
+ *    captureGrade(sha: string): ({ grade?: unknown } | null | undefined) }} ProvenanceServices */
+/** The content services this module reads a capture's reading context through (unconverted provider).
+ *  @typedef {{ contentContextFor?: (sha: string) => unknown }} ContentServices */
+/** The entities services this module resolves its ends through (unconverted provider).
+ *  @typedef {{ has(id: string): boolean,
+ *    readEntity(args: { entityId: string, viewer: string }): ({ found?: unknown, entity?: { kind?: unknown } } | null | undefined),
+ *    entityByIdentifier?: (args: { scheme: string, id: string }) => ({ undetermined?: unknown, entity_id?: unknown } | null | undefined),
+ *    resolutionsFor(args: { captureSha: string, limit: number, viewer: string }): ({ resolutions?: ReadonlyArray<{ entity_id?: unknown, grade?: unknown }> } | null | undefined) }} EntitiesServices */
+/** The events services this module reads event bounds through (unconverted provider).
+ *  @typedef {{ readEvent?: (args: { eventId: string, viewer: string }) => ({ ok?: unknown, found?: unknown, event?: unknown, when?: unknown } | null | undefined),
+ *    onWhenChanged?: (owner: string, fn: (change: unknown) => void) => unknown }} EventsServices */
+/** A connection registry (`connection-grammar`): this module registers its owner and reads the owners.
+ *  @typedef {{ registerOwner(arg: object): unknown, owners(): ReadonlyArray<{ owner?: unknown }> }} Registry */
+/** The arguments a `neighbours` read takes (R14; `connection-grammar`'s battery). Each is read loosely, as the door hands it.
+ *  @typedef {{ node?: unknown, kinds?: unknown, at?: unknown, page?: unknown, viewer?: unknown, scope?: unknown }} NeighboursArgs */
+/** A gate over `lines l` for a viewer (`membership.viewerPredicate`), compiled to SQL and its bound values (R19).
+ *  @typedef {{ sql: string, args: ReadonlyArray<SqlBinding> }} Gate */
+/** The state `#judge` answers for a line at a date (R10, R21): held, out, or undetermined with why.
+ *  @typedef {{ state: "in", current_through?: string } | { state: "out" } | { state: "undetermined", why: Reason }} Judged */
+
+/** A validity bound as stored/normalised: an instant or date-time string, an event bound, or null ("not stated").
+ *  @typedef {string | { event: string, edge: Edge } | null} StoredBound */
+/** A validity as this module stores it in `valid_json`. @typedef {{ from: StoredBound, to: StoredBound, precision: string, zone: string }} Valid */
+/** A `line_bound_cache` row this module writes. @typedef {{ line_id: string, from_instant: string | null, to_instant: string | null,
+ *    precision: string, zone: string, from_precision: string | null, to_precision: string | null,
+ *    from_zone: string | null, to_zone: string | null }} CacheRow */
+/** The held cache for a line and whether it is stale (R7). @typedef {{ held: SqlRow | null, stale: boolean }} CacheState */
+/** A line row, as its `lines` table hands it back (own channel). @typedef {Readonly<Record<string, SqlValue>>} LineRow */
+
+/** What `#basis` reads a caller's basis into, or a refusal (R1, R4, R5). @typedef {{ form: string,
+ *    basis: Record<string, unknown>, captureSha: string | null, sight: string | null, assertion: string,
+ *    recordedAt?: string | null } | { refusal: Refusal }} BasisRead */
+/** A resolved bound's instant and its precision and zone (R6). @typedef {{ v: string | null, p: string | null, z: string | null }} Resolved */
+/** An override standing in for one event's `when` while it changes (R6). @typedef {{ eventId: string, after: Record<string, unknown> | null } | null} WhenOverride */
+
+/** The options `linesOf` and the constructor read on the first call (K61, K1563 (1)). @typedef {{ record?: RecordCore | null,
+ *    provenance?: ProvenanceServices | null, content?: ContentServices | null, entities?: EntitiesServices | null,
+ *    events?: EventsServices | null, registry?: Registry, now?: (() => string) | null }} LinesOpts */
+
 /* R9: `linesOf`'s bound. */
 export const LINES_LIMIT_DEFAULT = 100;
 export const LINES_LIMIT_MAX = 500;
@@ -49,40 +117,57 @@ const PRECISIONS = ["day", "minute", "second", "edtf"];
 const EDGES = ["start", "end"];
 const PROCEEDING_LINKS = ["appeal_of", "consolidated_with", "remanded_to", "arises_from"];
 
+/** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} v @returns {v is string} */
 const filled = (v) => typeof v === "string" && v.trim() !== "";
+/** @param {string} reason @param {string} detail @param {RefusalExtra} [extra] @returns {Refusal} */
 const refuse = (reason, detail, extra = {}) => ({ ok: false, reason, code: reason, detail, ...extra });
 /* R22 (K2610; record-grammar R29; K231): a basis refusal answers with record-grammar's one shared row C-33.40, its check,
    number and translation, never a bare code; the detail carries this site's particular. */
+/** @param {string} detail @returns {Refusal} */
 const noBasis = (detail) => {
   const row = SHARED_ACT_CHECKS.NO_BASIS;
   return refuse("NO_BASIS", detail, { check: row.check, translation: row.translation });
 };
+/** @param {unknown} v @returns {string} */
 const json = (v) => JSON.stringify(v);
-const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
+/** @param {SqlValue} s @returns {unknown} */
+const parse = (s) => { try { return JSON.parse(/** @type {string} */ (s)); } catch { return null; } };
+/* R2: `valid_json` and `basis_json` are this module's own columns; decoding them is a read of its own channel. */
+/** @param {SqlValue} s @returns {Valid} */
+const parseValid = (s) => /** @type {Valid} */ (parse(s));
+/** @param {SqlValue} s @returns {Record<string, unknown>} */
+const parseBasis = (s) => /** @type {Record<string, unknown>} */ (parse(s) ?? {});
 
 /* ---- the vocabularies (R15) ---- */
 
-/** R15: the closed kind list, frozen. */
+/** R15: the closed kind list, frozen. @returns {readonly string[]} */
 export const kinds = () => LINE_KINDS;
-/** R15: the closed capacity list (`holds` only), frozen. */
+/** R15: the closed capacity list (`holds` only), frozen. @returns {readonly string[]} */
 export const capacities = () => CAPACITIES;
-/** R15: the closed role list of a kind, frozen; an empty list for a kind that takes none, null for no kind. */
-export const roles = (kind) => (LINE_KINDS.includes(kind) ? ROLES[kind] ?? Object.freeze([]) : null);
+/** R15: the closed role list of a kind, frozen; an empty list for a kind that takes none, null for no kind.
+ *  @param {unknown} kind @returns {readonly string[] | null} */
+export const roles = (kind) => (typeof kind === "string" && LINE_KINDS.includes(kind) ? ROLES[kind] ?? Object.freeze([]) : null);
 
+/** @type {WeakMap<object, Lines>} */
 const instances = new WeakMap();
 /* K1563 (1): every instance made in this isolate, so the owner registered at load finds the one there is. */
+/** @type {Set<Lines>} */
 const live = new Set();
-const storageOf = (host) => (host && host.storage ? host.storage : host);
+/** @param {unknown} host @returns {object} */
+const storageOf = (host) => /** @type {object} */ (isObj(host) && host.storage ? host.storage : host);
 
 /** R14, K1563 (1): the `neighbours` the owner registers at load. The registry passes `host` through unchanged: with a
- *  host, that host's instance answers; without one, the isolate's one instance; otherwise `OWNER_HOST_AMBIGUOUS`. */
+ *  host, that host's instance answers; without one, the isolate's one instance; otherwise `OWNER_HOST_AMBIGUOUS`.
+ *  @param {unknown} args @returns {unknown} */
 export function ownerNeighbours(args) {
   const a = isObj(args) ? args : {};
   const { host, ...rest } = a;
+  /** @type {Lines | null} */
   let l = null;
   if (host !== undefined && host !== null) l = instances.get(storageOf(host)) ?? null;
-  else if (live.size === 1) l = [...live][0];
+  else if (live.size === 1) l = [...live][0] ?? null;
   if (!l) return { refused: "OWNER_HOST_AMBIGUOUS",
                    why: host ? localize("lines.index.no_lines_instance_is_made", "no lines instance is made over that host")
                         : localize("lines.index.lines_instances_are_made", "{n} lines instances are made in this isolate and the read names no host", { n: live.size }) };
@@ -95,32 +180,43 @@ defaultRegistry.registerOwner({ owner: OWNER, kinds: [...CONNECTION_KINDS], neig
  *  `provenance`, `content`, `entities` and `events` (each its module's instance for `ctx` when not given: the services
  *  lines reads its passages, ends and event bounds through), `registry` (a connection registry other than the default,
  *  for a test) and `now` (a clock). */
+/** @param {Ctx} ctx @param {LinesOpts} [opts] @returns {Lines} */
 export function linesOf(ctx, opts = {}) {
   const storage = ctx && ctx.storage ? ctx.storage : ctx;
   let l = instances.get(storage);
   if (!l) {
     const record = opts.record ?? recordOf(ctx);
     l = new Lines(storage, { ...opts, record,
-                             provenance: opts.provenance ?? provenanceOf(ctx),
-                             content: opts.content ?? contentOf(ctx),
-                             entities: opts.entities ?? entitiesOf(ctx),
-                             events: opts.events ?? eventsOf(ctx) });
+                             provenance: opts.provenance ?? /** @type {ProvenanceServices} */ (provenanceOf(ctx)),
+                             content: opts.content ?? /** @type {ContentServices} */ (contentOf(ctx)),
+                             entities: opts.entities ?? /** @type {EntitiesServices} */ (entitiesOf(ctx)),
+                             events: opts.events ?? /** @type {EventsServices} */ (eventsOf(ctx)) });
     instances.set(storage, l);
   }
   return l;
 }
 
 export class Lines {
-  #sql; #record; #provenance; #content; #entities; #events; #registry; #now;
+  /** @type {SqlHandle} */ #sql;
+  /** @type {RecordCore} */ #record;
+  /** @type {ProvenanceServices} */ #provenance;
+  /** @type {ContentServices | null} */ #content;
+  /** @type {EntitiesServices} */ #entities;
+  /** @type {EventsServices | null} */ #events;
+  /** @type {Registry} */ #registry;
+  /** @type {() => string} */ #now;
   #migrated = false;
 
+  /** @param {Storage} storage @param {{ record?: RecordCore, provenance?: ProvenanceServices | null,
+   *    content?: ContentServices | null, entities?: EntitiesServices | null, events?: EventsServices | null,
+   *    registry?: Registry, now?: (() => string) | null }} [opts] */
   constructor(storage, { record, provenance = null, content = null, entities = null, events = null,
                          registry = defaultRegistry, now = null } = {}) {
     this.#sql = storage.sql;
-    this.#record = record;
-    this.#provenance = provenance;
+    this.#record = /** @type {RecordCore} */ (record);
+    this.#provenance = /** @type {ProvenanceServices} */ (provenance);
     this.#content = content;
-    this.#entities = entities;
+    this.#entities = /** @type {EntitiesServices} */ (entities);
     this.#events = events;
     this.#registry = registry;
     this.#now = typeof now === "function" ? now : () => new Date().toISOString();
@@ -128,8 +224,10 @@ export class Lines {
     live.add(this);
   }
 
+  /** @param {string} q @param {...unknown} a @returns {SqlRow[]} */
   #rows(q, ...a) { return [...this.#sql.exec(q, ...a)]; }
-  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
+  /** @param {string} q @param {...unknown} a @returns {SqlRow | null} */
+  #one(q, ...a) { const r = this.#rows(q, ...a); return r[0] ?? null; }
 
   /* ---- boot (R6, R14, R18, R19) ---- */
 
@@ -142,8 +240,9 @@ export class Lines {
     for (const [table, column, decl] of LINES_ADDITIVE_COLUMNS)
       if (!this.#rows(`PRAGMA table_info(${table})`).some((c) => c.name === column)) this.#sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
     if (this.#migrated) return { ok: true, already: true };
+    /** @param {string} what @param {unknown} r */
     const must = (what, r) => {
-      if (r && (r.ok === false || r.refused)) throw new Error(`lines: ${what} refused: ${r.reason || r.refused} ${r.detail || r.why || ""}`);
+      if (isObj(r) && (r.ok === false || r.refused)) throw new Error(`lines: ${what} refused: ${String(r.reason || r.refused)} ${String(r.detail || r.why || "")}`);
     };
     must("declareTable", this.declareTables());
     must("registerStoreGate", this.#record.registerStoreGate(OWNER, "lines", (row) => Lines.gateCheck(row)));
@@ -152,7 +251,7 @@ export class Lines {
     /* A registry other than the default (a test's own) is registered here, bound to this instance. */
     if (this.#registry && this.#registry !== defaultRegistry && !(this.#registry.owners().some((o) => o.owner === OWNER)))
       must("registerOwner", this.#registry.registerOwner({ owner: OWNER, kinds: [...CONNECTION_KINDS],
-                                                           neighbours: (a) => this.neighbours(a) }));
+                                                           neighbours: (/** @type {NeighboursArgs} */ a) => this.neighbours(a) }));
     this.#migrated = true;
     return { ok: true };
   }
@@ -172,13 +271,16 @@ export class Lines {
 
   /** R18: the one-home checks every write to `lines` passes inside its transaction: no amount, no total, no
    *  hypothesis id as an end or in the basis. Answers a refusal `{code}` or null. */
+  /** @param {unknown} row @returns {{ code: string, detail: string } | null} */
   static gateCheck(row) {
     if (!isObj(row)) return { code: "LINE_ROW_MALFORMED", detail: localize("lines.index.a_line_row_is_an", "a line row is an object") };
     const money = Object.keys(row).find((k) => /amount|currency|total|sum/i.test(k));
     if (money) return { code: "LINE_HOLDS_NO_AMOUNT", detail: localize("lines.index.a_line_holds_no_amount", "a line holds no amount ({money}): money given or received is a money fact", { money: String(money) }) };
+    /** @type {unknown[]} */
     const ids = [row.from_entity, row.to_entity];
     const basis = typeof row.basis_json === "string" ? parse(row.basis_json) : row.basis;
-    const walk = (v) => { if (typeof v === "string") ids.push(v); else if (isObj(v)) Object.values(v).forEach(walk); else if (Array.isArray(v)) v.forEach(walk); };
+    /** @param {unknown} v */
+    const walk = (v) => { if (typeof v === "string") ids.push(v); else if (isObj(v)) Object.values(v).forEach(walk); else if (Array.isArray(v)) /** @type {unknown[]} */ (v).forEach(walk); };
     walk(basis);
     const hyp = ids.find((v) => isHypothesisId(v));
     if (hyp) return { code: "LINE_NO_HYPOTHESIS", detail: localize("lines.index.hyp_is_a_hypothesis_it", "{hyp} is a hypothesis: it is never an end or a basis of a line (K1467)", { hyp: String(hyp) }) };
@@ -199,6 +301,7 @@ export class Lines {
 
   /* The viewer's gate over `lines l`: a machine or the founder sees every line, an absent or unknown viewer none, a
      member every group-wide line and a fenced one only where membership lets them see its bundle. */
+  /** @param {unknown} viewer @returns {Gate} */
   #gate(viewer) {
     const g = viewerPredicate(viewer);
     if (g.scope === "member") return { sql: "1=1", args: [] };
@@ -206,6 +309,7 @@ export class Lines {
     return { sql: `(l.sight_bundle IS NULL OR EXISTS (SELECT 1 FROM bundles b WHERE b.bundle_id = l.sight_bundle AND (${g.sql})))`,
              args: g.args };
   }
+  /** @param {string} lineId @param {unknown} viewer @returns {SqlRow | null} */
   #visible(lineId, viewer) {
     const g = this.#gate(viewer);
     return this.#one(`SELECT l.* FROM lines l WHERE l.line_id = ? AND ${g.sql}`, lineId, ...g.args);
@@ -213,25 +317,30 @@ export class Lines {
 
   /* ---- ends (R1, R2, R4) ---- */
 
+  /** @param {string} id @returns {string | null} */
   #entityKind(id) {
     try {
       const r = this.#entities.readEntity({ entityId: id, viewer: MACHINE_VIEWER });
-      return r && r.found ? r.entity.kind : null;
+      return r && r.found ? /** @type {string | null} */ (r.entity?.kind ?? null) : null;
     } catch { return null; }
   }
+  /** @param {unknown} ident @returns {string | null} */
   #byIdentifier(ident) {
     if (!isObj(ident) || !filled(ident.scheme) || !filled(ident.id) || typeof this.#entities.entityByIdentifier !== "function") return null;
     try {
-      const r = this.#entities.entityByIdentifier({ scheme: ident.scheme, id: ident.id });
+      const r = this.#entities.entityByIdentifier?.({ scheme: ident.scheme, id: ident.id });
       return isObj(r) && !r.undetermined && filled(r.entity_id) ? r.entity_id : null;
     } catch { return null; }
   }
   /* An end's resolution grade in a capture: its strongest resolution there, or null when it is not resolved there. */
+  /** @param {string} captureSha @param {string} entityId @returns {string | null} */
   #resolutionIn(captureSha, entityId) {
     try {
       const r = this.#entities.resolutionsFor({ captureSha, limit: 5000, viewer: MACHINE_VIEWER });
-      const gs = (r && Array.isArray(r.resolutions) ? r.resolutions : []).filter((x) => x.entity_id === entityId).map((x) => x.grade);
-      return GRADES.find((g) => gs.includes(g)) ?? null;
+      /** @type {ReadonlyArray<{ entity_id?: unknown, grade?: unknown }>} */
+      const rs = r && Array.isArray(r.resolutions) ? r.resolutions : [];
+      const gs = rs.filter((x) => x.entity_id === entityId).map((x) => x.grade);
+      return GRADES.find((g) => gs.includes(/** @type {string} */ (g))) ?? null;
     } catch { return null; }
   }
 
@@ -239,10 +348,12 @@ export class Lines {
 
   /* An event's `when`, read through `events` (its R26): `{start, end, precision, zone, value}`, `start` and `end` the
      instants of its span; null when the event has no `when` (or it reads stale), undefined when no such event is held. */
+  /** @param {string} eventId @returns {Record<string, unknown> | null | undefined} */
   #when(eventId) {
     if (!this.#events || typeof this.#events.readEvent !== "function") return undefined;
+    /** @type {{ ok?: unknown, found?: unknown, event?: unknown, when?: unknown } | null | undefined} */
     let a;
-    try { a = this.#events.readEvent({ eventId, viewer: MACHINE_VIEWER }); } catch { return undefined; }
+    try { a = this.#events.readEvent?.({ eventId, viewer: MACHINE_VIEWER }); } catch { return undefined; }
     if (!a || a.ok === false || a.found === false) return undefined;
     const ev = isObj(a.event) ? a.event : a;
     const w = ev.when;
@@ -251,6 +362,8 @@ export class Lines {
 
   /* R3: a bound as given, read into `null`, a value string at the validity's precision, or `{event, edge}`; or a
      refusal. */
+  /** @param {unknown} b @param {string} side @param {string} precision @param {string} zone
+   *  @returns {{ b: StoredBound } | { refusal: Refusal }} */
   #bound(b, side, precision, zone) {
     if (b === undefined || b === null) return { b: null };
     if (typeof b === "string") return this.#value(b, side, precision, zone);
@@ -263,16 +376,19 @@ export class Lines {
     if (hasEvent) {
       if (!filled(b.event) || this.#when(b.event) === undefined)
         return { refusal: refuse("NO_SUCH_EVENT", localize("lines.index.the_validitys_side_names_an", "the validity's {side} names an event the record does not hold", { side: String(side) }), { side, event: b.event ?? null }) };
-      if (!EDGES.includes(b.edge))
+      if (typeof b.edge !== "string" || !EDGES.includes(b.edge))
         return { refusal: refuse("BAD_EDGE", localize("lines.index.an_event_bound_names_the", "an event bound names the edge start or end of the event's when"), { side }) };
-      return { b: { event: b.event, edge: b.edge } };
+      return { b: { event: b.event, edge: /** @type {Edge} */ (b.edge) } };
     }
     return { b: null };
   }
+  /** @param {string} v @param {string} side @param {string} precision @param {string} zone
+   *  @returns {{ b: StoredBound } | { refusal: Refusal }} */
   #value(v, side, precision, zone) {
+    /** @type {{ refused: string, why: string } | { earliest: string | null, latest: string | null }} */
     let r;
-    try { r = dtBounds({ value: v, precision, zone }); } catch (e) { r = { refused: "DATE_INVALID", why: String(e.message || e) }; }
-    if (r.refused) return { refusal: refuse("BAD_DATE", localize("lines.index.the_validitys_side_v_is", "the validity's {side} {v} is not a {precision}-precision date-time in {zone}: {why}", { side: String(side), v: String(v), precision: String(precision), zone: String(zone), why: String(r.why) }), { side }) };
+    try { r = dtBounds({ value: v, precision, zone }); } catch (e) { r = { refused: "DATE_INVALID", why: String(e instanceof Error ? e.message : e) }; }
+    if ("refused" in r) return { refusal: refuse("BAD_DATE", localize("lines.index.the_validitys_side_v_is", "the validity's {side} {v} is not a {precision}-precision date-time in {zone}: {why}", { side: String(side), v: String(v), precision: String(precision), zone: String(zone), why: String(r.why) }), { side }) };
     return { b: v };
   }
 
@@ -281,7 +397,9 @@ export class Lines {
      own date-time, which a `from` reads from its first instant and a `to` through its last (a day is never its
      midnight, K1464). An event known only "on or before" an instant (events R24's upper bound) has no start, and its
      end is that instant. A `when` held with no zone has no span, so it resolves nothing. */
+  /** @param {StoredBound} b @param {Valid} valid @param {WhenOverride} [override] @returns {Resolved} */
   #resolve(b, valid, override) {
+    /** @type {Resolved} */
     const none = { v: null, p: null, z: null };
     if (b === null) return none;
     if (typeof b === "string") return { v: b, p: valid.precision, z: valid.zone };
@@ -289,57 +407,68 @@ export class Lines {
     if (!isObj(w)) return none;
     if (w.precision === "upper_bound")
       return b.edge === "end" && typeof w.end === "string" && ISO_TS_RE.test(w.end) ? { v: w.end, p: "instant", z: "UTC" } : none;
-    if (!filled(w.value) || !filled(w.zone) || !PRECISIONS.includes(w.precision)) return none;
+    if (!filled(w.value) || !filled(w.zone) || typeof w.precision !== "string" || !PRECISIONS.includes(w.precision)) return none;
     return { v: w.value, p: w.precision, z: w.zone };
   }
   /* A resolved bound as civil-time reads it: an instant string, or a date-time. */
-  static #dt(v, p, z) { return p === "instant" ? v : { value: v, precision: p, zone: z }; }
+  /** @param {string} v @param {string | null} p @param {string | null} z
+   *  @returns {string | { value: string, precision: string, zone: string }} */
+  static #dt(v, p, z) { return p === "instant" ? v : { value: v, precision: /** @type {string} */ (p), zone: /** @type {string} */ (z) }; }
+  /** @param {string} lineId @param {Valid} valid @param {WhenOverride} [override] @returns {CacheRow} */
   #cacheRow(lineId, valid, override = null) {
     const f = this.#resolve(valid.from, valid, override), t = this.#resolve(valid.to, valid, override);
     return { line_id: lineId, from_instant: f.v, to_instant: t.v, precision: valid.precision, zone: valid.zone,
              from_precision: f.p, to_precision: t.p, from_zone: f.z, to_zone: t.z };
   }
+  /** @param {Record<string, SqlBinding>} row */
   #writeCache(row) {
     const cols = Object.keys(row);
     this.#sql.exec(`INSERT OR REPLACE INTO line_bound_cache (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`,
                    ...cols.map((c) => row[c]));
   }
   /* R77's rebuild, for `rebuildAndCompare` and `rebuildDerived`. */
+  /** @param {unknown} scope @returns {CacheRow[]} */
   #rebuildRows(scope) {
-    const rows = scope && filled(scope.line_id)
+    const rows = isObj(scope) && filled(scope.line_id)
       ? this.#rows(`SELECT line_id, valid_json FROM lines WHERE line_id = ?`, scope.line_id)
       : this.#rows(`SELECT line_id, valid_json FROM lines`);
-    return rows.map((r) => this.#cacheRow(r.line_id, parse(r.valid_json)));
+    return rows.map((r) => this.#cacheRow(/** @type {string} */ (r.line_id), parseValid(r.valid_json)));
   }
 
   /* R6: `events` tells this module, inside the transaction that moves an event's `when`, so every line bounded by it
      moves its cache in that transaction. A throw fails the write (events R15). */
+  /** @param {unknown} change */
   #whenChanged(change) {
-    const eventId = isObj(change) ? change.eventId : null;
+    if (!isObj(change)) return;
+    const eventId = change.eventId;
     if (!filled(eventId)) return;
+    /** @type {WhenOverride} */
     const override = { eventId, after: isObj(change.after) ? change.after : null };
     for (const r of this.#rows(`SELECT line_id, valid_json FROM lines WHERE from_event = ? OR to_event = ?`, eventId, eventId))
-      this.#writeCache(this.#cacheRow(r.line_id, parse(r.valid_json), override));
+      this.#writeCache(this.#cacheRow(/** @type {string} */ (r.line_id), parseValid(r.valid_json), override));
   }
 
   /* R7: the held cache, and whether it equals its rebuild. A missing, marked or differing row is stale. */
+  /** @param {LineRow} line @returns {CacheState} */
   #cacheOf(line) {
     const held = this.#one(`SELECT * FROM line_bound_cache WHERE line_id = ?`, line.line_id);
     let marked = false;
     try { marked = this.#record.readDerived(OWNER, "line_bound_cache", line.line_id).stale === true && !!held; } catch { marked = true; }
-    const rebuilt = this.#cacheRow(line.line_id, parse(line.valid_json));
+    const rebuilt = /** @type {Record<string, SqlValue>} */ (this.#cacheRow(/** @type {string} */ (line.line_id), parseValid(line.valid_json)));
     const same = !!held && Object.keys(rebuilt).every((k) => (held[k] ?? null) === (rebuilt[k] ?? null));
     return { held, stale: !held || marked || !same };
   }
 
   /* The validity a line is judged by: its stated values, and each event bound with the cached edge as its `at`. */
+  /** @param {LineRow} line @param {CacheState} cache */
   #validFor(line, cache) {
-    const valid = parse(line.valid_json);
+    const valid = parseValid(line.valid_json);
+    /** @param {StoredBound} b @param {"from" | "to"} which */
     const side = (b, which) => {
       if (b === null || typeof b === "string") return b;
       const v = cache.held ? cache.held[`${which}_instant`] : null;
       return v === null || v === undefined || cache.stale ? { event: b.event, edge: b.edge }
-        : { event: b.event, edge: b.edge, at: Lines.#dt(v, cache.held[`${which}_precision`], cache.held[`${which}_zone`]) };
+        : { event: b.event, edge: b.edge, at: Lines.#dt(/** @type {string} */ (v), /** @type {string | null} */ (cache.held?.[`${which}_precision`] ?? null), /** @type {string | null} */ (cache.held?.[`${which}_zone`] ?? null)) };
     };
     return { from: side(valid.from, "from"), to: side(valid.to, "to"), precision: valid.precision, zone: valid.zone };
   }
@@ -347,16 +476,18 @@ export class Lines {
   /* R10's rule: `in`, `out` or `{undetermined: why}` at `at`. A stale cache is undetermined, "cache stale" (R7). A day
      string is read as that day in the line's own zone. R21: an open-ended `holds` line is `in` at a date no later than
      the current-through day the viewer may see, and stays `undetermined` after it (never `out`). */
+  /** @param {LineRow} line @param {unknown} at @param {unknown} viewer @returns {Judged} */
   #judge(line, at, viewer) {
     const cache = this.#cacheOf(line);
     if (cache.stale) return { state: "undetermined", why: reason("lines.why.cache_stale") };
     const valid = this.#validFor(line, cache);
     const date = typeof at === "string" && /^\d{4}-\d{2}-\d{2}$/.test(at) ? { value: at, precision: "day", zone: valid.zone } : at;
-    const judge = (v) => { try { return validAt({ valid: v, basis: null }, date); } catch (e) { return { undetermined: true, why: asReason(String(e.message || e)) }; } };
+    /** @param {unknown} v @returns {"in" | "out" | { undetermined: true, why?: unknown, refused?: unknown }} */
+    const judge = (v) => { try { return /** @type {"in" | "out" | { undetermined: true, why?: unknown, refused?: unknown }} */ (validAt(/** @type {import("../civil-time/values.mjs").ValidityRecord} */ (/** @type {unknown} */ ({ valid: v, basis: null })), /** @type {string | { value: string, precision: string, zone: string }} */ (date))); } catch (e) { return { undetermined: true, why: asReason(String(e instanceof Error ? e.message : e)) }; } };
     const r = judge(valid);
     if (r === "in" || r === "out") return { state: r };
     const ct = this.#currentThrough(line, viewer);
-    if (ct && judge({ ...valid, to: ct.day, precision: "day" }) === "in") return { state: "in", current_through: ct.day };
+    if (ct && judge({ ...valid, to: ct.day, precision: "day" }) === "in") return { state: "in", current_through: String(ct.day) };
     const why = r.why ? asReason(r.why) : reason("lines.why.date_unreadable", { refused: String(r.refused) });
     return { state: "undetermined", why: ct ? reason("lines.why.stated_current_through", { why, day: String(ct.day) }) : why };
   }
@@ -364,32 +495,37 @@ export class Lines {
   /* ---- current through (R21) ---- */
 
   /* The latest current-through statement on an open-ended `holds` line that `viewer` may see, or null. */
+  /** @param {LineRow} line @param {unknown} viewer @returns {SqlRow | null} */
   #currentThrough(line, viewer) {
-    if (line.kind !== "holds" || parse(line.valid_json).to !== null) return null;
+    if (line.kind !== "holds" || parseValid(line.valid_json).to !== null) return null;
     const g = this.#gate(viewer);
     return this.#one(`SELECT l.* FROM line_current_through l WHERE l.line_id = ? AND ${g.sql} ORDER BY l.seq DESC LIMIT 1`,
                      line.line_id, ...g.args);
   }
+  /** @param {LineRow} line @param {unknown} viewer */
   #currentThroughView(line, viewer) {
-    if (line.kind !== "holds" || parse(line.valid_json).to !== null) return null;
+    if (line.kind !== "holds" || parseValid(line.valid_json).to !== null) return null;
     const g = this.#gate(viewer);
     const rows = this.#rows(`SELECT l.* FROM line_current_through l WHERE l.line_id = ? AND ${g.sql} ORDER BY l.seq DESC`, line.line_id, ...g.args);
-    const view = (r) => { const b = parse(r.basis_json); return { day: r.day, basis: { form: r.basis_form, ...b }, citation: Lines.#citation(r.basis_form, b), by: r.by_actor, at: r.at }; };
-    return rows.length ? { ...view(rows[0]), superseded: rows.slice(1).map(view) } : null;
+    /** @param {SqlRow} r */
+    const view = (r) => { const b = parseBasis(r.basis_json); return { day: r.day, basis: { form: r.basis_form, ...b }, citation: Lines.#citation(r.basis_form, b), by: r.by_actor, at: r.at }; };
+    return rows[0] ? { ...view(rows[0]), superseded: rows.slice(1).map(view) } : null;
   }
 
   /** R21: a member's, or a source's own, "current as of" statement on an open-ended `holds` line, with its citation
    *  and day. The machine records one only from a system rule (R4). A later one supersedes; the earlier is kept. */
+  /** @param {{ lineId?: unknown, day?: unknown, basis?: unknown, by?: unknown }} [args]
+   *  @returns {Refusal | { ok: true, line_id: string, day: string, at: string }} */
   recordCurrentThrough({ lineId, day, basis, by } = {}) {
     const line = filled(lineId) ? this.#one(`SELECT * FROM lines WHERE line_id = ?`, lineId) : null;
     if (!line) return refuse("NO_SUCH_LINE", localize("lines.index.no_line_with_that_id", "no line with that id is held"), { line_id: lineId ?? null });
     if (line.withdrawn) return refuse("LINE_WITHDRAWN", localize("lines.index.a_withdrawn_line_takes_no", "a withdrawn line takes no current-through statement"));
     if (line.kind !== "holds") return refuse("NOT_A_HOLDS_LINE", localize("lines.index.only_a_holds_line_is", "only a holds line is stated current through a day"));
-    if (parse(line.valid_json).to !== null) return refuse("END_STATED", localize("lines.index.this_line_states_its_end", "this line states its end; a current-through statement is for a line with none"));
-    if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day) || dtBounds({ value: day, precision: "day", zone: "UTC" }).refused)
+    if (parseValid(line.valid_json).to !== null) return refuse("END_STATED", localize("lines.index.this_line_states_its_end", "this line states its end; a current-through statement is for a line with none"));
+    if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day) || "refused" in dtBounds({ value: day, precision: "day", zone: "UTC" }))
       return refuse("BAD_DATE", localize("lines.index.a_current_through_day_is", "a current-through day is a calendar day, YYYY-MM-DD"));
     const b = this.#basis(basis, by);
-    if (b.refusal) return b.refusal;
+    if ("refusal" in b) return b.refusal;
     if (isMachineIdentity(by) && b.form !== "rule")
       return refuse("MACHINE_NEEDS_IDENTIFIERS", localize("lines.index.the_machine_records_a_current", "the machine records a current-through statement only from a system rule (K1443)"));
     if (!filled(by)) return refuse("NO_BY", localize("lines.index.a_statement_is_recorded_by", "a statement is recorded by the act's stamped author"));
@@ -397,9 +533,10 @@ export class Lines {
     return this.#record.transact(() => {
       this.#sql.exec(`INSERT INTO line_current_through (line_id, day, basis_form, basis_json, capture_sha, sight_bundle, by_actor, at)
                       VALUES (?,?,?,?,?,?,?,?)`, lineId, day, b.form, json(b.basis), b.captureSha, b.sight, by, at);
-      return { ok: true, line_id: lineId, day, at };
+      return { ok: true, line_id: /** @type {string} */ (lineId), day, at };
     });
   }
+  /** @param {unknown} at @returns {Refusal | null} */
   static #atRefusal(at) {
     if (at === undefined || at === null || at === "") return refuse("NO_DATE", localize("lines.index.a_read_as_of_a", "a read as of a date names the date (`at`)"));
     if (typeof at === "string" && (ISO_TS_RE.test(at) || /^\d{4}-\d{2}-\d{2}$/.test(at))) return null;
@@ -409,6 +546,7 @@ export class Lines {
 
   /* ---- basis (R1, R4, R5, R19) ---- */
 
+  /** @param {string} sha @param {unknown} viewer @returns {{ bundleId: string } | null} */
   #captureHeld(sha, viewer) {
     if (!/^[0-9a-f]{64}$/.test(sha)) return null;
     const home = this.#provenance.homeOf(sha);
@@ -418,12 +556,14 @@ export class Lines {
     if (g.scope === "DENY") return null;
     return this.#one(`SELECT 1 AS x FROM bundles b WHERE b.bundle_id = ? AND (${g.sql})`, home.bundleId, ...g.args) ? home : null;
   }
+  /** @param {string} sha @returns {string} */
   #captureGrade(sha) {
-    try { const g = this.#provenance.captureGrade(sha); return g && GRADES.includes(g.grade) ? g.grade : TESTIMONY_GRADE; }
+    try { const g = this.#provenance.captureGrade(sha); return g && typeof g.grade === "string" && GRADES.includes(g.grade) ? g.grade : TESTIMONY_GRADE; }
     catch { return TESTIMONY_GRADE; }
   }
 
   /* A basis read into its form, or a refusal. `by` is the viewer the cited capture is checked against. */
+  /** @param {unknown} basis @param {unknown} by @returns {BasisRead} */
   #basis(basis, by) {
     if (!isObj(basis)) return { refusal: noBasis(localize("lines.index.a_line_rests_on_a", "a line rests on a passage {captureSha, extent}, a system rule {rule, source} or a member's testimony (a statement)")) };
     if ("captureSha" in basis || "extent" in basis) {
@@ -432,12 +572,13 @@ export class Lines {
       const home = this.#captureHeld(sha, by);
       if (!home) return { refusal: refuse("CAPTURE_NOT_HELD", localize("lines.index.the_record_holds_no_such", "the record holds no such capture, or it may not be seen")) };
       if (!isObj(basis.extent)) return { refusal: refuse("NO_EXTENT", localize("lines.index.a_passage_names_the_part", "a passage names the part of the capture it cites (an extent)")) };
+      /** @type {{ reason?: unknown, detail?: unknown, code?: unknown } | null} */
       let bad = null;
       try {
         canonicalExtent(basis.extent);
-        const ctx = this.#content && typeof this.#content.contentContextFor === "function" ? this.#content.contentContextFor(sha) : {};
+        const ctx = this.#content && typeof this.#content.contentContextFor === "function" ? this.#content.contentContextFor?.(sha) : {};
         bad = checkContentExtent(basis.extent, ctx);
-      } catch (e) { bad = { reason: "CONTENT_EXTENT_UNREADABLE", detail: String(e.message || e) }; }
+      } catch (e) { bad = { reason: "CONTENT_EXTENT_UNREADABLE", detail: String(e instanceof Error ? e.message : e) }; }
       if (bad) return { refusal: refuse("EXTENT_NOT_IN_CAPTURE", localize("lines.index.the_extent_is_not_a", "the extent is not a part of that capture: {v1}", { v1: String(bad.detail || bad.reason || bad.code) }), { extent_refusal: bad.reason || bad.code || null }) };
       return { form: "passage", basis: { captureSha: sha, extent: basis.extent }, captureSha: sha, sight: home.bundleId,
                assertion: this.#captureGrade(sha) };
@@ -466,6 +607,7 @@ export class Lines {
     }
     if ("statement" in basis) {
       if (!filled(basis.statement)) return { refusal: refuse("NO_STATEMENT", localize("lines.index.a_members_testimony_states_what", "a member's testimony states what they know, in their own words")) };
+      /** @type {SqlValue} */
       let sight = null;
       if (basis.project !== undefined && basis.project !== null) {
         const p = this.#one(`SELECT bundle_id FROM bundles WHERE bundle_id = ? AND object_type = 'project'`, String(basis.project));
@@ -473,13 +615,15 @@ export class Lines {
         sight = p.bundle_id;
       }
       return { form: "testimony", basis: { statement: basis.statement.trim().slice(0, STATEMENT_MAX), ...(sight ? { project: sight } : {}) },
-               captureSha: null, sight, assertion: TESTIMONY_GRADE };
+               captureSha: null, sight: /** @type {string | null} */ (sight), assertion: TESTIMONY_GRADE };
     }
     return { refusal: noBasis(localize("lines.index.a_line_rests_on_a", "a line rests on a passage {captureSha, extent}, a system rule {rule, source} or a member's testimony (a statement)")) };
   }
 
   /* ---- recordLine (R1–R5) ---- */
 
+  /** @param {{ kind?: unknown, from?: unknown, to?: unknown, role?: unknown, capacity?: unknown, title?: unknown,
+   *    valid?: unknown, basis?: unknown, by?: unknown }} [args] */
   recordLine({ kind, from, to, role, capacity, title, valid, basis, by } = {}) {
     const k = typeof kind === "string" ? kind.trim() : "";
     if (!LINE_KINDS.includes(k))
@@ -491,13 +635,13 @@ export class Lines {
       if (!this.#entities.has(id)) return noSuchEntity(id, { end });
     const fk = this.#entityKind(from), tk = this.#entityKind(to);
     const ek = END_KINDS[k];
-    if (ek && ((ek.from && !ek.from.includes(fk)) || (ek.to && !ek.to.includes(tk))))
+    if (ek && ((ek.from && !ek.from.includes(/** @type {string} */ (fk))) || (ek.to && !ek.to.includes(/** @type {string} */ (tk)))))
       return refuse(ek.code, localize("lines.index.k_runs_from_v1_to", "{k} runs from {v1} to one of kind {to}", { k: String(k), v1: String(ek.from ? localize("lines.index.an_entity_of_kind", "an entity of kind {kinds}", { kinds: ek.from.join(" or ") }) : localize("lines.index.any_registered_entity", "any registered entity")), to: String(ek.to.join(" or ")) }),
                     { from_kind: fk, to_kind: tk });
     if (k === "holds" && fk !== "person")
       return refuse("HOLDER_NOT_A_PERSON", localize("lines.index.a_post_is_held_by", "a post is held by a person entity, the same entity across every role it has held (K1452)"), { from_kind: fk });
     const allowed = ROLES[k];
-    if (role !== undefined && role !== null && role !== "" && (!allowed || !allowed.includes(role)))
+    if (role !== undefined && role !== null && role !== "" && (!allowed || !allowed.includes(/** @type {string} */ (role))))
       return refuse("BAD_ROLE", allowed ? localize("lines.index.k_takes_a_role_of", "{k} takes a role of {allowed}", { k: String(k), allowed: String(allowed.join(", ")) }) : localize("lines.index.k_takes_no_role", "{k} takes no role", { k: String(k) }), { roles: allowed ? [...allowed] : [] });
     if (k === "holds") {
       if (!filled(capacity)) return refuse("NO_CAPACITY", localize("lines.index.a_post_is_held_in", "a post is held in a capacity: {CAPACITIES}", { CAPACITIES: String(CAPACITIES.join(", ")) }));
@@ -510,20 +654,21 @@ export class Lines {
       if (!filled(title)) return refuse("BAD_TITLE", localize("lines.index.a_title_is_the_posts", "a title is the post's title as the basis words it, a non-blank string"));
     }
     const b = this.#basis(basis, by);
-    if (b.refusal) return b.refusal;
+    if ("refusal" in b) return b.refusal;
     /* R3 */
-    const v = isObj(valid) ? valid : {};
+    const v = isObj(valid) ? valid : /** @type {Record<string, unknown>} */ ({});
     const precision = v.precision === undefined || v.precision === null ? "day" : v.precision;
-    if (!PRECISIONS.includes(precision)) return refuse("BAD_DATE", localize("lines.index.a_validitys_precision_is_one", "a validity's precision is one of {PRECISIONS}", { PRECISIONS: String(PRECISIONS.join(", ")) }));
+    if (typeof precision !== "string" || !PRECISIONS.includes(precision)) return refuse("BAD_DATE", localize("lines.index.a_validitys_precision_is_one", "a validity's precision is one of {PRECISIONS}", { PRECISIONS: String(PRECISIONS.join(", ")) }));
     const zone = filled(v.zone) ? v.zone : this.#zone();
     const vf = this.#bound(v.from, "from", precision, zone ?? "UTC");
-    if (vf.refusal) return vf.refusal;
+    if ("refusal" in vf) return vf.refusal;
     const vt = this.#bound(v.to, "to", precision, zone ?? "UTC");
-    if (vt.refusal) return vt.refusal;
+    if ("refusal" in vt) return vt.refusal;
     if (!zone) return refuse("BAD_DATE", localize("lines.index.a_validity_carries_its_zone", "a validity carries its zone, and no zone is stated and the active profiles give none"));
     const norm = { from: vf.b, to: vt.b, precision, zone };
     const probe = this.#cacheRow("probe", norm);
     if (probe.from_instant !== null && probe.to_instant !== null) {
+      /** @type {unknown} */
       let c;
       try {
         c = compare(Lines.#dt(probe.from_instant, probe.from_precision, probe.from_zone),
@@ -533,13 +678,14 @@ export class Lines {
     }
     /* R4: a machine records a line only from a system rule whose two ends its scheme identifiers name. */
     const machine = isMachineIdentity(by);
-    const idFrom = b.form === "rule" && b.basis.ids ? this.#byIdentifier(b.basis.ids.from) : null;
-    const idTo = b.form === "rule" && b.basis.ids ? this.#byIdentifier(b.basis.ids.to) : null;
+    const idFrom = b.form === "rule" && isObj(b.basis.ids) ? this.#byIdentifier(b.basis.ids.from) : null;
+    const idTo = b.form === "rule" && isObj(b.basis.ids) ? this.#byIdentifier(b.basis.ids.to) : null;
     if (machine && !(b.form === "rule" && idFrom === from && idTo === to))
       return refuse("MACHINE_NEEDS_IDENTIFIERS", localize("lines.index.the_machine_records_a_line", "the machine records a line only from a system rule whose two ends are identified by scheme identifiers; a line from a name match is a member's act (K1443)"));
     if (!filled(by)) return refuse("NO_BY", localize("lines.index.a_line_is_recorded_by", "a line is recorded by the act's stamped author"));
     /* The ends' grades: A by a scheme identifier; the cited capture's resolution; D for testimony or an end the cited
        capture does not resolve (reading J1 (4)). */
+    /** @param {string} id @param {string | null} byId @returns {string} */
     const endGrade = (id, byId) => {
       if (byId === id) return "A";
       if (b.form === "testimony" || !b.captureSha) return TESTIMONY_GRADE;
@@ -556,10 +702,10 @@ export class Lines {
       const gate = this.#record.storeGate(OWNER, "lines", row, "insert");
       if (gate) return { ...gate, ok: false };
       const id = this.#record.allocId("LIN", at.slice(0, 4));
-      if (!id || !id.id) return id;
+      if (!id || !id.id || "ok" in id) return id;
       const full = { line_id: id.id, ...row };
       const cols = Object.keys(full);
-      this.#sql.exec(`INSERT INTO lines (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`, ...cols.map((c) => full[c]));
+      this.#sql.exec(`INSERT INTO lines (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`, ...cols.map((c) => /** @type {Record<string, unknown>} */ (full)[c]));
       this.#writeCache(this.#cacheRow(id.id, norm));
       return { ok: true, line_id: id.id, kind: k, from, to, assertion: b.assertion, ends, at };
     });
@@ -567,6 +713,7 @@ export class Lines {
 
   /* ---- withdrawLine, readLine, linesOf (R8, R9) ---- */
 
+  /** @param {{ lineId?: unknown, reason?: unknown, by?: unknown }} [args] */
   withdrawLine({ lineId, reason, by } = {}) {
     if (!filled(reason)) return refuse("NO_REASON", localize("lines.index.a_withdrawal_says_why_in", "a withdrawal says why, in the member's own words"));
     const line = filled(lineId) ? this.#one(`SELECT line_id, withdrawn FROM lines WHERE line_id = ?`, lineId) : null;
@@ -583,16 +730,18 @@ export class Lines {
   }
 
   /* R5: a register row's bounds are the source's account, labelled with its own record instant. */
+  /** @param {Record<string, unknown>} basis @param {unknown} recordedAt @returns {string | null} */
   static #recordedLabel(basis, recordedAt) {
     return basis && filled(basis.system) && recordedAt ? word("lines.text.recorded", { system: String(basis.system), recorded_at: String(recordedAt) }) : null;
   }
 
   /* A line as every read answers it: its fields, basis and citation, both grade axes, its bounds as given and as
      cached, its withdrawal. A stale cache answers `valid` undetermined, "cache stale" (R7). */
+  /** @param {LineRow} line @param {unknown} [viewer] */
   #view(line, viewer = null) {
     const cache = this.#cacheOf(line);
-    const given = parse(line.valid_json);
-    const basis = parse(line.basis_json);
+    const given = parseValid(line.valid_json);
+    const basis = parseBasis(line.basis_json);
     const w = line.withdrawn ? this.#one(`SELECT reason, by_actor, at FROM line_withdrawals WHERE line_id = ?`, line.line_id) : null;
     const label = Lines.#recordedLabel(basis, line.recorded_at);
     return {
@@ -610,13 +759,15 @@ export class Lines {
       ...(line.kind === "holds" && given.to === null ? { current_through: this.#currentThroughView(line, viewer) } : {}),
     };
   }
+  /** @param {unknown} form @param {Record<string, unknown>} basis @returns {string} */
   static #citation(form, basis) {
     if (form === "passage") return localize("lines.index.capture_sha", "capture {sha}", { sha: basis.captureSha });
     if (form === "rule") return typeof basis.source === "string" ? localize("lines.index.rule_capture_sha", "{rule}, capture {sha}", { rule: basis.rule, sha: basis.source })
-      : localize("lines.index.rule_profile", "{rule}, profile {profile}", { rule: basis.rule, profile: basis.source.profile });
+      : localize("lines.index.rule_profile", "{rule}, profile {profile}", { rule: basis.rule, profile: isObj(basis.source) ? basis.source.profile : undefined });
     return word("events.text.member_testimony");
   }
 
+  /** @param {{ lineId?: unknown, viewer?: unknown }} [args] */
   readLine({ lineId, viewer } = {}) {
     if (!filled(lineId)) return refuse("NO_LINE", localize("lines.index.a_line_is_read_by", "a line is read by its id (LIN-...)"));
     const line = this.#visible(lineId, viewer);
@@ -624,12 +775,13 @@ export class Lines {
     return { ok: true, found: true, line: this.#view(line, viewer) };
   }
 
+  /** @param {{ entity?: unknown, kinds?: unknown, direction?: unknown, limit?: unknown, viewer?: unknown }} [args] */
   linesOf({ entity, kinds: ks, direction = "both", limit, viewer } = {}) {
     if (!filled(entity)) return noEntity(localize("lines.index.lines_are_read_for_one", "lines are read for one registered entity, named by its id"));
     const kk = Lines.#kindList(ks, LINE_KINDS);
-    if (kk.refusal) return kk.refusal;
+    if ("refusal" in kk) return kk.refusal;
     const dir = direction ?? "both";
-    if (!["from", "to", "both"].includes(dir)) return refuse("BAD_DIRECTION", localize("lines.index.direction_is_from_to_or", "direction is from, to or both"));
+    if (!["from", "to", "both"].includes(/** @type {string} */ (dir))) return refuse("BAD_DIRECTION", localize("lines.index.direction_is_from_to_or", "direction is from, to or both"));
     const n = Number(limit);
     const cap = Number.isFinite(n) && n >= 1 ? Math.min(Math.floor(n), LINES_LIMIT_MAX) : LINES_LIMIT_DEFAULT;
     const g = this.#gate(viewer);
@@ -642,15 +794,18 @@ export class Lines {
     return { ok: true, entity, direction: dir, count: page.length, limit: cap, truncated, lines: page.map((r) => this.#view(r, viewer)) };
   }
 
+  /** @param {unknown} ks @param {readonly string[]} within @returns {{ list: unknown[] } | { refusal: Refusal }} */
   static #kindList(ks, within) {
     if (ks === undefined || ks === null || ks === "") return { list: [...within] };
-    const list = Array.isArray(ks) ? ks : String(ks).split(",").map((s) => s.trim()).filter(Boolean);
-    const bad = list.find((k) => !within.includes(k));
+    const list = Array.isArray(ks) ? /** @type {unknown[]} */ (ks) : String(ks).split(",").map((s) => s.trim()).filter(Boolean);
+    const bad = list.find((k) => !within.includes(/** @type {string} */ (k)));
     if (bad !== undefined) return { refusal: refuse("UNKNOWN_LINE_KIND", localize("lines.index.bad_is_not_one_of", "{bad} is not one of {within}", { bad: String(bad), within: String(within.join(", ")) }), { kinds: [...within] }) };
     return { list };
   }
 
   /* The live lines at `entity` of `kinds`, visible to `viewer`, bounded, with `truncated` by reading one past. */
+  /** @param {string} sqlEnd @param {readonly unknown[]} endArgs @param {readonly unknown[]} kindList @param {unknown} viewer
+   *  @returns {{ rows: SqlRow[], truncated: boolean }} */
   #liveAt(sqlEnd, endArgs, kindList, viewer) {
     const g = this.#gate(viewer);
     const rows = this.#rows(`SELECT l.* FROM lines l WHERE ${sqlEnd} AND l.withdrawn = 0 AND l.kind IN (${kindList.map(() => "?").join(",")})
@@ -660,14 +815,18 @@ export class Lines {
 
   /* ---- structureAt (R10) ---- */
 
+  /** @param {{ entity?: unknown, at?: unknown, kinds?: unknown, viewer?: unknown }} [args] */
   structureAt({ entity, at, kinds: ks, viewer } = {}) {
     if (!filled(entity)) return noEntity(localize("lines.index.the_structure_is_read_around", "the structure is read around one registered entity, named by its id"));
     const bad = Lines.#atRefusal(at);
     if (bad) return bad;
     const kk = Lines.#kindList(ks, STRUCTURE_KINDS);
-    if (kk.refusal) return kk.refusal;
+    if ("refusal" in kk) return kk.refusal;
     const { rows, truncated } = this.#liveAt("(l.from_entity = ? OR l.to_entity = ?)", [entity, entity], kk.list, viewer);
-    const held = [], undetermined = [];
+    /** @type {unknown[]} */
+    const held = [];
+    /** @type {unknown[]} */
+    const undetermined = [];
     for (const r of rows) {
       const j = this.#judge(r, at, viewer);
       if (j.state === "in") held.push(this.#view(r, viewer));
@@ -678,6 +837,7 @@ export class Lines {
 
   /* ---- holderAt (R11, R12): the one home ---- */
 
+  /** @param {{ office?: unknown, at?: unknown, viewer?: unknown }} [args] */
   holderAt({ office, at, viewer } = {}) {
     if (!filled(office)) return noEntity(localize("lines.index.a_holder_is_asked_of", "a holder is asked of one office, named by its entity id"));
     if (!this.#entities.has(office)) return noSuchEntity(office);
@@ -686,15 +846,19 @@ export class Lines {
     const bad = Lines.#atRefusal(at);
     if (bad) return bad;
     const { rows, truncated } = this.#liveAt("l.to_entity = ?", [office], ["holds"], viewer);
-    const inn = [], und = [];
+    /** @type {SqlRow[]} */
+    const inn = [];
+    /** @type {Array<{ line_id: SqlValue, why: Reason }>} */
+    const und = [];
     for (const r of rows) {
       const j = this.#judge(r, at, viewer);
       if (j.state === "in") inn.push(r);
       else if (j.state === "undetermined") und.push({ line_id: r.line_id, why: j.why });
     }
     if (inn.length === 1 && und.length === 0 && !truncated) {
-      const v = this.#view(inn[0], viewer);
-      return { ok: true, office, at, holder: inn[0].from_entity, line: v, capacity: v.capacity, basis: v.basis,
+      const only = /** @type {SqlRow} */ (inn[0]);
+      const v = this.#view(only, viewer);
+      return { ok: true, office, at, holder: only.from_entity, line: v, capacity: v.capacity, basis: v.basis,
                assertion: v.assertion, ends: v.ends };
     }
     if (inn.length === 0 && und.length === 0 && !truncated)
@@ -709,6 +873,7 @@ export class Lines {
 
   /* R13, R23 (K231, K3207): a non-proceeding is refused through `entities.notAProceeding`, the one site minting
      `NOT_A_PROCEEDING`; this module mints no such code. */
+  /** @param {unknown} id @param {string} noneNamed @param {string} notOne */
   #proceeding(id, noneNamed, notOne) {
     if (!filled(id)) return noEntity(noneNamed);
     if (!this.#entities.has(id)) return noSuchEntity(id);
@@ -716,15 +881,20 @@ export class Lines {
     return null;
   }
 
+  /** @param {{ proceeding?: unknown, at?: unknown, viewer?: unknown }} [args] */
   partiesOf({ proceeding, at, viewer } = {}) {
     const bad = this.#proceeding(proceeding, localize("lines.index.the_parties_are_asked_of", "the parties are asked of one proceeding, named by its entity id"),
                               localize("lines.index.the_parties_are_asked_of_kind", "the parties are asked of an entity of kind proceeding"));
     if (bad) return bad;
     if (at !== undefined && at !== null && at !== "") { const b = Lines.#atRefusal(at); if (b) return b; }
     const { rows, truncated } = this.#liveAt("l.to_entity = ?", [proceeding], ["party_to"], viewer);
+    /** @param {SqlRow} r */
     const party = (r) => ({ party: r.from_entity, role: r.role ?? null, line: this.#view(r, viewer) });
     if (at === undefined || at === null || at === "") return { ok: true, proceeding, parties: rows.map(party), truncated };
-    const parties = [], undetermined = [];
+    /** @type {unknown[]} */
+    const parties = [];
+    /** @type {unknown[]} */
+    const undetermined = [];
     for (const r of rows) {
       const j = this.#judge(r, at, viewer);
       if (j.state === "in") parties.push(party(r));
@@ -733,6 +903,7 @@ export class Lines {
     return { ok: true, proceeding, at, parties, undetermined, truncated };
   }
 
+  /** @param {{ proceeding?: unknown, viewer?: unknown }} [args] */
   proceedingLinks({ proceeding, viewer } = {}) {
     const bad = this.#proceeding(proceeding, localize("lines.index.a_proceedings_links_are_asked", "a proceeding's links are asked of one proceeding, named by its entity id"),
                               localize("lines.index.a_proceedings_links_are_asked_kind", "a proceeding's links are asked of an entity of kind proceeding"));
@@ -746,23 +917,25 @@ export class Lines {
   /* ---- neighbours (R14): the connection owner ---- */
 
   /* One line as a connection in `connection-grammar`'s shape, both grade axes kept. */
+  /** @param {SqlRow} r @param {CacheState} cache @returns {{ id: SqlValue } & Record<string, unknown>} */
   #connection(r, cache) {
-    const basis = parse(r.basis_json);
-    const evidence = r.basis_form === "passage" ? [{ source: `capture:${basis.captureSha}`, extent: basis.extent }]
-      : r.basis_form === "rule" ? [{ source: typeof basis.source === "string" ? `capture:${basis.source}` : `profile:${basis.source.profile}`, rule: basis.rule,
+    const basis = parseBasis(r.basis_json);
+    const evidence = r.basis_form === "passage" ? [{ source: `capture:${String(basis.captureSha)}`, extent: basis.extent }]
+      : r.basis_form === "rule" ? [{ source: typeof basis.source === "string" ? `capture:${basis.source}` : `profile:${isObj(basis.source) ? String(basis.source.profile) : ""}`, rule: basis.rule,
                                      ...(Lines.#recordedLabel(basis, r.recorded_at) ? { label: Lines.#recordedLabel(basis, r.recorded_at) } : {}) }]
       : [{ source: "testimony", by: r.asserted_by }];
-    return { id: r.line_id, from: r.from_entity, to: r.to_entity, kind: connectionKind(r.kind, r.capacity), owner: OWNER,
+    return { id: r.line_id, from: r.from_entity, to: r.to_entity, kind: connectionKind(/** @type {string} */ (r.kind), /** @type {string | null} */ (r.capacity)), owner: OWNER,
              valid: this.#validFor(r, cache), evidence, grade: { assertion: r.assertion, ends: [r.end_from, r.end_to] }, derived: null,
              ...(r.role ? { role: r.role } : {}) };
   }
 
+  /** @param {NeighboursArgs} [args] */
   neighbours({ node, kinds: ks, at, page, viewer, scope } = {}) {
     void scope; /* no hunch kind is this owner's: scope changes nothing here (connection-grammar R8) */
     if (viewer === undefined || viewer === null || viewer === "")
       return { refused: "VIEWER_MISSING", why: localize("lines.index.a_read_names_the_member", "a read names the member reading; an absent viewer is neither an administrator nor the public") };
     if (!filled(node)) return { items: [] };
-    const asked = Array.isArray(ks) ? ks : CONNECTION_KINDS.map((k) => k.kind);
+    const asked = Array.isArray(ks) ? /** @type {unknown[]} */ (ks) : CONNECTION_KINDS.map((k) => k.kind);
     const pairs = asked.map(lineKindOf).filter(Boolean);
     if (!pairs.length) return { items: [] };
     const g = this.#gate(viewer);
@@ -772,28 +945,31 @@ export class Lines {
     const where = `l.withdrawn = 0 AND (${kindSql}) AND ${g.sql}`;
     const size = Number(this.#one(`SELECT (SELECT COUNT(*) FROM lines l WHERE l.from_entity = ? AND ${where})
                                         + (SELECT COUNT(*) FROM lines l WHERE l.to_entity = ? AND ${where}) AS n`,
-                                  node, ...kindArgs, ...g.args, node, ...kindArgs, ...g.args).n);
+                                  node, ...kindArgs, ...g.args, node, ...kindArgs, ...g.args)?.n);
     if (size > BOUNDS.hub)
       {
       const why = reason("lines.why.entity_lines_kinds", { hub: String(BOUNDS.hub) });
       return { items: [], hub: { set_size: size, why: reasonText(why), why_key: why } };
     }
     const after = isObj(page) && filled(page.after) ? page.after : "";
-    const per = isObj(page) && Number.isInteger(page.size) && page.size >= 1 ? Math.min(page.size, BOUNDS.fanout) : BOUNDS.fanout;
+    const per = isObj(page) && typeof page.size === "number" && Number.isInteger(page.size) && page.size >= 1 ? Math.min(page.size, BOUNDS.fanout) : BOUNDS.fanout;
     const rows = this.#rows(`SELECT * FROM (SELECT l.* FROM lines l WHERE l.from_entity = ? AND ${where}
                                            UNION SELECT l.* FROM lines l WHERE l.to_entity = ? AND ${where})
                              WHERE line_id > ? ORDER BY line_id`, node, ...kindArgs, ...g.args, node, ...kindArgs, ...g.args, after);
+    /** @type {Array<{ id: SqlValue } & Record<string, unknown>>} */
     const items = [];
+    /** @type {{ after: unknown, size: number } | null} */
     let next = null;
     for (const r of rows) {
       const cache = this.#cacheOf(r);
       const c = this.#connection(r, cache);
-      const judge = (valid) => { try { return validAt({ valid, basis: null }, at); } catch (e) { return { undetermined: true, why: asReason(String(e.message || e)) }; } };
+      /** @param {unknown} valid @returns {"in" | "out" | { undetermined: true, why?: unknown, refused?: unknown }} */
+      const judge = (valid) => { try { return /** @type {"in" | "out" | { undetermined: true, why?: unknown, refused?: unknown }} */ (validAt(/** @type {import("../civil-time/values.mjs").ValidityRecord} */ (/** @type {unknown} */ ({ valid, basis: null })), /** @type {string | { value: string, precision: string, zone: string }} */ (at))); } catch (e) { return { undetermined: true, why: asReason(String(e instanceof Error ? e.message : e)) }; } };
       let v = judge(c.valid);
       /* R21: an open-ended holds line stated current through a day reads, at a date within it, with that day as its end */
       const ct = v !== "in" && v !== "out" && !cache.stale ? this.#currentThrough(r, viewer) : null;
       if (ct) {
-        const within = { ...c.valid, to: ct.day, precision: "day" };
+        const within = { .../** @type {Record<string, unknown>} */ (c.valid), to: ct.day, precision: "day" };
         if (judge(within) === "in") { c.valid = within; c.current_through = ct.day; v = "in"; }
       }
       if (v === "out") continue;
@@ -801,7 +977,7 @@ export class Lines {
         /* R24: the item's reason is a `{key, vars}`, exactly as civil-time answers it (connection-grammar R6) */
         c.undetermined = { why: cache.stale ? reason("lines.why.cache_stale") : v.why ? asReason(v.why) : reason("lines.why.date_unreadable", { refused: String(v.refused) }) };
       }
-      if (items.length === per) { next = { after: items[items.length - 1].id, size: per }; break; }
+      if (items.length === per) { next = { after: items[items.length - 1]?.id, size: per }; break; }
       items.push(c);
     }
     return { items, ...(next ? { next } : {}) };
@@ -811,6 +987,7 @@ export class Lines {
 
   kinds() { return kinds(); }
   capacities() { return capacities(); }
+  /** @param {unknown} kind */
   roles(kind) { return roles(kind); }
 }
 
@@ -819,9 +996,12 @@ export class Lines {
 /** R16: this module's route arms, keyed by op name, each a function of no arguments answering what its service
  *  answers: a read's parameters from `url`'s query (the control plane's `viewer` stamp among them), an act's arguments
  *  from the body, whose `by` is the control plane's stamp. One append site per act. */
+/** @param {Lines} lines @param {URL} url @param {Record<string, unknown> | null | undefined} body */
 export function linesOps(lines, url, body) {
+  /** @param {string} k @returns {string | null} */
   const q = (k) => url.searchParams.get(k);
-  const list = (k) => (q(k) ? q(k).split(",").map((s) => s.trim()).filter(Boolean) : undefined);
+  /** @param {string} k @returns {string[] | undefined} */
+  const list = (k) => { const v = q(k); return v ? v.split(",").map((s) => s.trim()).filter(Boolean) : undefined; };
   return {
     linerecord: () => lines.recordLine(body || {}),
     linewithdraw: () => lines.withdrawLine(body || {}),

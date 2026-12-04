@@ -192,13 +192,15 @@ test("R23 partiesOf's NOT_A_PROCEEDING is entities.notAProceeding's answer, code
   const w = world();
   const c = w.ent("proceeding", "Case one");
   const others = ["person", "office", "body", "institution"].map((k) => w.ent(k, `A ${k}`));
-  const ops = (q) => linesOps(w.l, new URL(`https://plane.example/?${q}&viewer=${encodeURIComponent(ANN)}`), undefined);
+  const ops = (q) => linesOps(/** @type {import("../../../src/lines/index.mjs").Lines} */ (/** @type {unknown} */ (w.l)), new URL(`https://plane.example/?${q}&viewer=${encodeURIComponent(ANN)}`), undefined);
   for (const e of others) {
-    for (const [label, r] of [["partiesOf", w.l.partiesOf({ proceeding: e, viewer: ANN })],
+    /** @type {Array<[string, Record<string, unknown>]>} */
+    const cases = [["partiesOf", w.l.partiesOf({ proceeding: e, viewer: ANN })],
                               ["partiesOf at a date", w.l.partiesOf({ proceeding: e, at: "2022-01-01", viewer: ANN })],
                               ["proceedingLinks", w.l.proceedingLinks({ proceeding: e, viewer: ANN })],
                               ["partiesof op", ops(`proceeding=${e}`).partiesof()],
-                              ["proceedinglinks op", ops(`proceeding=${e}`).proceedinglinks()]]) {
+                              ["proceedinglinks op", ops(`proceeding=${e}`).proceedinglinks()]];
+    for (const [label, r] of cases) {
       assert.equal(r.reason, "NOT_A_PROCEEDING", label);
       assert.deepEqual(r, notAProceeding(r.detail), `${label}: the answer is entities' own, its site's detail apart`);
       assert.ok(typeof r.detail === "string" && r.detail.trim(), `${label}: the detail is named`);

@@ -7,16 +7,30 @@
 import { localize } from "../setup-words/index.mjs";
 import { reasonText as civilReasonText } from "../civil-time/index.mjs";
 
-/** R24: a reason, a key with its fills. */
+/**
+ * R24: a reason, a key with its fills. A fill is any value the row names, a nested reason among them (a `why` carried
+ * from another owner), so the fills are read as `unknown`.
+ * @typedef {{ key: string, vars: Readonly<Record<string, unknown>> }} Reason
+ */
+
+/** R24: a reason, a key with its fills.
+ *  @param {string} key
+ *  @param {Readonly<Record<string, unknown>>} [vars]
+ *  @returns {Reason} */
 export const reason = (key, vars = {}) => ({ key, vars });
 
-const isReason = (w) => w !== null && typeof w === "object" && typeof w.key === "string";
+/** @param {unknown} w @returns {w is Reason} */
+const isReason = (w) => typeof w === "object" && w !== null && "key" in w && typeof w.key === "string";
 
 /** A `why` any owner answered, as a reason: a `{key, vars}` as it is; anything else (a caught throw's message, an old
- *  string) as the reason that names it, so no `why` of this module is ever a string. */
+ *  string) as the reason that names it, so no `why` of this module is ever a string.
+ *  @param {unknown} w
+ *  @param {string} [fallback]
+ *  @returns {Reason} */
 export const asReason = (w, fallback = "lines.why.date_unjudged") =>
   isReason(w) ? w : reason(fallback, { message: String(w) });
 
+/** @type {Readonly<Record<string, (v: Readonly<Record<string, unknown>>) => string>>} */
 const TEXT = {
   "lines.why.cache_stale": (v) => localize("lines.why.cache_stale", "the line's dates are not trusted: its bound cache differs from its rebuild", v),
   "lines.why.no_line_covers": (v) => localize("lines.why.no_line_covers", "no line covers the date", v),
@@ -31,9 +45,13 @@ const TEXT = {
 /** Every key a reason of this module can carry. */
 export const REASON_KEYS = Object.freeze(Object.keys(TEXT));
 
-/** A `why` as English: a string as it is, a `{key, vars}` through the list (this module's keys, else `civil-time`'s). */
+/** A `why` as English: a string as it is, a `{key, vars}` through the list (this module's keys, else `civil-time`'s).
+ *  @param {unknown} why
+ *  @returns {string} */
 export function reasonText(why) {
   if (typeof why === "string") return why;
   if (!isReason(why)) throw new TypeError("a reason is a string or {key, vars}");
-  return Object.hasOwn(TEXT, why.key) ? TEXT[why.key](why.vars ?? {}) : civilReasonText(why);
+  const fn = TEXT[why.key];
+  /* A reason none of this module's keys name is an owner's own (`civil-time`'s), carried through and read there. */
+  return fn ? fn(why.vars ?? {}) : civilReasonText(/** @type {import("../civil-time/kinds.mjs").Reason} */ (/** @type {unknown} */ (why)));
 }
