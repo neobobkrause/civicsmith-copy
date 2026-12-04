@@ -28,7 +28,7 @@ import { checkBundle, createSha256, EXTENSION_ARMS, LEGACY_TYPE_ALIASES, ID_TABL
 import { RECORD_SCHEMA } from "./schema.mjs";
 import { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
-/** @import { Finding } from "../record-grammar/bundle.mjs" */
+/** @import { Finding, BundleContext } from "../record-grammar/bundle.mjs" */
 
 /** R71: this module's schema (`bundles`, `files`, `history`, `manifest`, `leases`, `seq`, `minted_ids`, `settings`,
  *  `tombstones`, `derived_stale`, `bookkeeping_tally`), the SQL text `migrate()` runs first; re-exported from
@@ -78,18 +78,17 @@ export { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
  * @typedef {{exec: (query: string, ...bindings: unknown[]) => Iterable<Row, void, undefined>, readonly databaseSize?: number}} SqlHandle
  */
 /**
- * R39: a Durable Object's storage, as this module reads it.
- * @typedef {Object} RecordStorage
- * @property {unknown} [sql] the SQLite handle (an `SqlHandle`); a storage that holds none (an in-memory stand-in, as the
- *  grammar seam's users make) answers no statement, and one that holds any other value fails each statement as calling
- *  its `exec` does
- * @property {<T>(fn: () => T) => T} [transactionSync] runs `fn` as one transaction, nesting as savepoints; a storage
- *  without one is made, and fails each transaction as calling it does
- * @property {undefined} [storage] a storage is not a Durable Object's state
+ * R39: a Durable Object's storage, as this module reads it. Every member it names it only reads, never writes, so each
+ * is `readonly`, which lets a caller pass its own storage without an R6 invariance place. `sql` is the SQLite handle
+ * (an `SqlHandle`); a storage that holds none (an in-memory stand-in, as the grammar seam's users make) answers no
+ * statement, and one that holds any other value fails each statement as calling its `exec` does. `transactionSync`
+ * runs `fn` as one transaction, nesting as savepoints; a storage without one is made, and fails each transaction as
+ * calling it does. `storage` is not a Durable Object's state.
+ * @typedef {{readonly sql?: unknown, readonly transactionSync?: <T>(fn: () => T) => T, readonly storage?: undefined}} RecordStorage
  */
 /**
- * R39: a Durable Object's state, whose storage this module reads.
- * @typedef {{storage: RecordStorage}} RecordContext
+ * R39: a Durable Object's state, whose storage this module reads; `storage` is `readonly`, only read here.
+ * @typedef {{readonly storage: RecordStorage}} RecordContext
  */
 /**
  * R2, R38: the instance's evidence bucket, as this module asks it.
@@ -283,9 +282,13 @@ export { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
 /** R65: the one source of the instance's figures. @typedef {(args: {viewer: string | null | undefined, proof: boolean}) => Figures | Thenable | null | undefined} FiguresSource */
 /** R18, R20: a finding the check catalogue, a grammar or an audit check raised on a bundle. @typedef {{check: string, severity: string, message: string, code?: string, translation?: string}} AuditFinding */
 /** R18: one offending bundle, with at most five of its errors. @typedef {{bundleId: string, errors: Array<{check: string, detail: string}>}} Offender */
-/** A value as JSON carries it: what a finding answers, through the door. @typedef {string | number | boolean | null | JsonList | JsonRecord} JsonValue */
+/** A value as JSON carries it, through the door. @typedef {string | number | boolean | null | JsonList | JsonRecord} JsonValue */
 /** @typedef {JsonValue[]} JsonList */
 /** @typedef {{[key: string]: JsonValue}} JsonRecord */
+/** R68: a scalar an audit finding's answer carries: a JSON scalar, or a value the page's bundle data holds (`SqlValue`), which a finding names and this module stores and hands back unread. @typedef {SqlValue | boolean} FindingScalar */
+/** R68: a value an audit finding answers, kept under its key and handed back unread: a scalar, a list, or a record of them. @typedef {FindingScalar | FindingList | FindingRecord} FindingValue */
+/** @typedef {FindingValue[]} FindingList */
+/** @typedef {{[key: string]: FindingValue}} FindingRecord */
 /**
  * R18, R20, R59: an audit page's own figures, which no finding moves, without the page's ids.
  * @typedef {Object} AuditCounts
@@ -300,7 +303,7 @@ export { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
  * @property {string | null} cursor
  * @bound offenders: at most 20, each with at most 5 errors
  */
-/** R68: each registered finding's answer, under its key. @typedef {{[key: string]: JsonValue}} AuditStated */
+/** R68: each registered finding's answer, under its key. @typedef {{[key: string]: FindingValue}} AuditStated */
 /**
  * R18, R20, R59, R68: an audit page's report: its figures, the page's ids, and each R68 finding's answer under its key.
  * @typedef {AuditStated & AuditCounts & {page: string[]}} AuditReport
@@ -310,9 +313,9 @@ export { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
 /** R59: what an audit check reads of a bundle: `checkBundle`'s input, with `bundleId` and the bundle's `readImage` as `raw`. @typedef {{bundleId: string, folderName: string, raw: BundleImage, files: Map<string, string>, elidedPaths: Set<string>, sha256: (v: string | Uint8Array) => Promise<string>, sha512: (b: Uint8Array) => Promise<Uint8Array>, resolveTarget: (t: unknown) => boolean}} AuditImage */
 /** R45, R69: the options a bundle's checks are given. @typedef {{readonly [option: string]: unknown}} AuditContext */
 /** R59: an audit check, `check(image, context)`, answering its findings (a list, or a promise of one). @typedef {(image: AuditImage, context: AuditContext) => AuditFinding[] | Promise<AuditFinding[] | null | undefined> | null | undefined} AuditCheck */
-/** R68: a page finding, `finding(page)`. @typedef {(page: AuditPage) => JsonValue | Promise<JsonValue>} AuditFindingFn */
+/** R68: a page finding, `finding(page)`. @typedef {(page: AuditPage) => FindingValue | Promise<FindingValue>} AuditFindingFn */
 /** R69: a bundle's options, `context(bundleId)`. @typedef {(bundleId: string) => unknown} AuditContextFn */
-/** R67: a grammar's arm, as record-grammar's `checkBundle` calls it. @typedef {(ctx: unknown, findings: unknown, ...more: unknown[]) => unknown} GrammarArm */
+/** R67: a grammar's arm, as record-grammar's `checkBundle` calls it, handing it the `BundleContext` it builds. @typedef {(ctx: BundleContext, findings: unknown, ...more: unknown[]) => unknown} GrammarArm */
 /** R67: a grammar as `checkBundle` takes it. @typedef {{readonly module: string, readonly ids: ReadonlyArray<string>, readonly arm: GrammarArm}} BundleGrammar */
 /** R67: what a grammar registration names. @typedef {{ids?: unknown, arm?: GrammarArm | NotAFunction}} GrammarArgs */
 /** R77: a rebuilt row, column to value, bound as the rebuild gave it. @typedef {{[column: string]: unknown}} RebuiltRow */
@@ -2173,7 +2176,7 @@ export class RecordCore {
       if (passThrough(g)) {
         /** @type {BundleGrammar} */
         const entry = wrap === null ? g : { module: g.module, ids: g.ids,
-          arm: /** @param {unknown} ctx @param {unknown} findings @param {...unknown} more */ (ctx, findings, ...more) => wrap(g, () => g.arm(ctx, findings, ...more)) };
+          arm: /** @param {BundleContext} ctx @param {unknown} findings @param {...unknown} more */ (ctx, findings, ...more) => wrap(g, () => g.arm(ctx, findings, ...more)) };
         Object.freeze(entry);
         out.push(entry);
         continue;
@@ -2187,7 +2190,7 @@ export class RecordCore {
         if (!arm) throw new TypeError("Cannot read properties of undefined (reading 'ids')");   /* never: a slot is one of its names */
         const ids = arm.ids;
         /** @type {BundleGrammar} */
-        const entry = { module: g.module, ids, arm: /** @param {unknown} ctx @param {unknown} findings */ async (ctx, findings) => {
+        const entry = { module: g.module, ids, arm: /** @param {BundleContext} ctx @param {unknown} findings */ async (ctx, findings) => {
           let next = 0;
           const rest = async () => {
             while (next < claimants.length) {
@@ -2375,7 +2378,7 @@ export class RecordCore {
    *  (K775), a pointer column a bundle's purge sets to NULL where it names the bundle, on rows that stay.
    *  @param {string} module the declaring module's name
    *  @param {Array<string | TableEntry>} [tables] the tables purge clears: a name, or `{name, keys?, whole?, clears?}` (R46)
-   *  @param {{exempt?: string[]}} [options] `exempt`: the tables purge never clears
+   *  @param {{exempt?: readonly string[]}} [options] `exempt`: the tables purge never clears, only iterated here
    *  @returns {{ok: true} | Refusal} as `declareTable` */
   declarePurge(module, tables = [], { exempt = [] } = {}) {
     /** @type {TableEntry[]} */
