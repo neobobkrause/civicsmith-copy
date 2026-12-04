@@ -52,13 +52,32 @@ export const MEMBER = "member:alice";
 export const OUTSIDER = "member:outsider";
 export const ZONE = "America/Halifax";
 
+/** A neighbours answer the test arranged to succeed (R35), narrowed from its refusal branch.
+ * @param {import("../../../src/events/owner.mjs").OwnerAnswer | { refused: string, why: string } | undefined} r
+ * @returns {import("../../../src/events/owner.mjs").OwnerAnswer} */
+export const got = (r) => { if (!r || "refused" in r) { throw new Error(`neighbours gave no answer${r && "refused" in r ? `: ${r.refused}` : ""}`); } return r; };
+/** The hub a neighbours answer names (the test arranged a hub).
+ * @param {import("../../../src/events/owner.mjs").OwnerAnswer | { refused: string, why: string } | undefined} r
+ * @returns {{ set_size: number, why: string }} */
+export const hub = (r) => { const h = got(r).hub; if (!h) { throw new Error("neighbours did not answer as a hub"); } return h; };
+/** The dated facts a `datedFactsFor` answer carries (R27), narrowed from its no-sha refusal; the test gave a sha.
+ * @template T @param {{ dated_facts: T[] } | { reason: string }} r @returns {T[]} */
+export const datedFacts = (r) => { if (!("dated_facts" in r)) { throw new Error(`datedFactsFor refused: ${r.reason}`); } return r.dated_facts; };
+/** The reason a listener-registration refusal carries; the test arranged a refusal.
+ * @param {{ reason: string } | { ok: boolean }} r @returns {string} */
+export const refusalReason = (r) => { if (!("reason" in r)) { throw new Error("expected a refusal with a reason"); } return r.reason; };
+/** A value that is not a function, for the malformed-listener refusals, typed as a listener so the call type-checks. */
+export const notAFunction = /** @type {(...args: unknown[]) => unknown} */ (/** @type {unknown} */ ("not a function"));
+
 /* The test profile's view, to which a test may add Legistar's person and body schemes over numeric forms in the `person`
    and `body` spaces (R22, `jurisdictions` R3), as test data, never in product code. Its vote values are the profile's own
    (`vocabulary.vote_values`, `jurisdictions` R58, R62); `votes` replaces them as test data, `votes: "none"` removes them
    (a profile that holds none, as the first profile today, R11). */
+/** @param {{ legistar?: boolean, votes?: unknown }} [opts] @returns {any} the test profile's view, test data a test extends (R42) */
 export function testView({ legistar = false, votes = null } = {}) {
   const c = combine(["test-port-ellery"]);
-  const view = structuredClone(c.view);
+  /** @type {any} the view as mutable test data (a test adds Legistar schemes and vote values that the profile names none of) */
+  const view = structuredClone("view" in c ? c.view : {});
   if (legistar) {
     const numeric = (form) => ({ form, pattern: { re: "^(\\d+)$" }, normal: [{ group: 1 }], basis: "TEST" });
     view.spaces = { ...view.spaces,
