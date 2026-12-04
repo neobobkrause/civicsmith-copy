@@ -58,6 +58,7 @@ export { RULE_SECTIONS, RULE_STATES, RULE_REASON_MAX, RULE_STATEMENT_MAX, GROUP_
 /** @import { Combination, View, Profile, Validation, ValidationError, Counterparty, Venue, ActionKind, HolidayYear, HolidayDay, HoursSpan, TimeZone, Hours, Giver } from "../../../jurisdictions/types.mjs" */
 /** @import { FactParts, Office } from "./paths.mjs" */
 /** @import { Refusal } from "./checks.mjs" */
+/** @import { GroupRuleRow, FieldRow } from "./rules.mjs" */
 
 /** A value whose members this module reads one by one, each as any value. @typedef {{ readonly [key: string]: unknown }} Fields */
 /** A list whose entries this module reads one by one, each as any value. @typedef {readonly unknown[]} Items */
@@ -84,9 +85,10 @@ export { RULE_SECTIONS, RULE_STATES, RULE_REASON_MAX, RULE_STATEMENT_MAX, GROUP_
 /** The value that governs here (R2). @typedef {{ value: JsonValue, origin: string, source?: JsonValue | null, says?: string }} Governs */
 /** factConfirm's answer (R1): the recorded act, or a refusal. @typedef {{ ok: boolean, path?: string | null, act?: string, at?: string, reason?: string, code?: string, check?: string, translation?: string, detail?: string, acts?: string[], max?: number, errors?: ValidationError[] }} ConfirmAnswer */
 /** factStatus's answer (R2): one fact's status, the list, or a refusal. @typedef {{ ok: boolean, path?: string, fact?: FactParts, latest?: Said | null, acts?: number, status?: string, due?: boolean | null, why?: string, profile?: ProfileRead | null, governs?: Governs | null, due_from?: string, lapses_on?: string, horizon?: { undetermined: boolean, why: string }, lapsed?: Said | null, facts?: StatusAnswer[], count?: number, note?: string, reason?: string, code?: string, check?: string, translation?: string, detail?: string }} StatusResult */
-/** factsDue's answer (R4). @typedef {{ ok: boolean, due?: object[], unknown?: (string | null)[], absent?: unknown[], reason?: string, code?: string, check?: string, translation?: string, detail?: string, path?: string | null }} DueAnswer */
+/** One due fact (R4). @typedef {{ path?: string, fact?: FactParts, status?: string, due?: boolean | null, why?: string, latest?: Said | null, lapsed?: Said | null, due_from?: string, lapses_on?: string, horizon?: { undetermined: boolean, why: string } }} DueItem */
+/** factsDue's answer (R4). @typedef {{ ok: boolean, due?: DueItem[], unknown?: (string | null)[], absent?: unknown[], reason?: string, code?: string, check?: string, translation?: string, detail?: string, path?: string | null }} DueAnswer */
 /** governingPath's answer (R6). @typedef {{ ok: boolean, path?: string | null, via?: string, lines?: object[], why?: string, reason?: string, code?: string, check?: string, translation?: string, detail?: string }} GovAnswer */
-/** The rule methods' answer (R10–R18). @typedef {{ ok: boolean, rule?: string, state?: string, at?: string, tier?: number | null, with_statement?: boolean, already?: boolean, rules?: object[], count?: number, why?: string, section?: string | null, sections?: string[], fields?: object[], offer?: object, bytes?: string | undefined, digest?: string, note?: string, reason?: string, code?: string, check?: string, translation?: string, detail?: string, errors?: ValidationError[], held?: object, max?: number, source_code?: string }} RuleAnswer */
+/** The rule methods' answer (R10–R18). @typedef {{ ok: boolean, rule?: string, state?: string, at?: string, tier?: number | null, with_statement?: boolean, already?: boolean, rules?: GroupRuleRow[], count?: number, why?: string, section?: string | null, sections?: string[], fields?: FieldRow[], offer?: object, bytes?: string | undefined, digest?: string, note?: string, reason?: string, code?: string, check?: string, translation?: string, detail?: string, errors?: ValidationError[], held?: object, max?: number, source_code?: string }} RuleAnswer */
 /** governingView's answer (R12). @typedef {{ ok: boolean, view?: View, conflicts?: JsonValue[], errors?: object[] }} ViewAnswer */
 
 /** R7: a member's three acts on a fact. */
@@ -637,7 +639,7 @@ export class LocalFacts {
        when it falls or fell due, or when it lapsed, or who disputed it */
     /** @param {StatusAnswer} s */
     const pick = (s) => s.status === "disputed" || s.status === "unconfirmed";
-    /** @param {StatusAnswer} s */
+    /** @param {StatusAnswer} s @returns {DueItem} */
     const shape = (s) => ({ path: s.path, fact: s.fact, status: s.status, due: s.due, why: s.why, latest: s.latest,
                             ...(s.lapsed ? { lapsed: s.lapsed } : {}), ...(s.due_from ? { due_from: s.due_from } : {}),
                             ...(s.lapses_on ? { lapses_on: s.lapses_on } : {}), ...(s.horizon ? { horizon: s.horizon } : {}) });
@@ -646,7 +648,7 @@ export class LocalFacts {
       return { ok: true, due, unknown: /** @type {(string | null)[]} */ ([]), absent: /** @type {string[]} */ ([]) };
     }
     const asked = [...new Set(isList(b.paths) ? b.paths : [b.paths])];
-    /** @type {object[]} */
+    /** @type {DueItem[]} */
     const due = [];
     /** @type {(string | null)[]} */
     const unknown = [];

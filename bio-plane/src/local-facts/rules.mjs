@@ -51,6 +51,8 @@ import { COUNTS, DIRECTIONS, LEGAL_FACT_TRIGGERS, OWED_BY, STARTS, UNITS } from 
  *  @property {SourceRefusalFn} sourceRefusal
  *  @property {() => string} instant
  *  @property {DayOfFn} dayOf */
+/** A group rule as `groupRules` answers it (R12, R19). @typedef {{ rule: string, section: string, state: string, entry: JsonValue, source: JsonValue, reason: string | null, applies_to: JsonValue, tier: number | null, drafter: string, drafted_at: string, confirmer: string | null, confirmed_at: string | null, statement?: string, withdrawn?: { by: string, at: string, reason: string | null } }} GroupRuleRow */
+/** A field of a section as `ruleFields` answers it (R18). @typedef {{ field: string, required: boolean, kind: string, many?: boolean, choices?: string[] }} FieldRow */
 /** One group rule, read from its rows of `local_rule_acts` in order (R14), this module's own channel.
  *  @typedef {Object} GroupRule
  *  @property {string} rule
@@ -437,7 +439,7 @@ export class GroupRules {
    *  statement, to a viewer naming a member; any other viewer is answered none. R19: each row also says what it is for:
    *  `applies_to` (the kind id, or a legal fact's list, the entry names; null when it names none), `tier` (R11's read of
    *  it in the active view: 1, 2, 3 or null) and `source` as `{captureSha, extent}`. Writes nothing; never throws.
-   *  @param {unknown} a @returns {{ ok: true, rules: object[], count: number, why?: string } | Refusal} */
+   *  @param {unknown} a @returns {{ ok: true, rules: GroupRuleRow[], count: number, why?: string } | Refusal} */
   groupRules(a = {}) {
     try {
       const b = isObj(a) ? a : {};
@@ -467,7 +469,7 @@ export class GroupRules {
    *  (`effective_from` last), to a viewer naming a member; any other viewer is answered none. `applies_to`'s choices are
    *  the active view's `action_kinds` ids (a deadline's also `claim`, which `jurisdictions` accepts); the rest are the
    *  vocabularies `jurisdictions` freezes. An unknown `section` is R17's refusal. Writes nothing; never throws.
-   *  @param {unknown} a @returns {{ ok: true, section: string | null, fields: object[], count: number, why?: string } | Refusal} */
+   *  @param {unknown} a @returns {{ ok: true, section: string | null, fields: FieldRow[], count: number, why?: string } | Refusal} */
   ruleFields(a = {}) {
     const b0 = isObj(a) ? a : {};
     try {
