@@ -55,7 +55,7 @@ export { RULE_SECTIONS, RULE_STATES, RULE_REASON_MAX, RULE_STATEMENT_MAX, GROUP_
 
 /** @import { SqlHandle, Row, RecordCore, RecordStorage, RecordContext, JsonValue } from "../record-core/index.mjs" */
 /** @import { Membership, StoreContext, RecordServices } from "../membership/index.mjs" */
-/** @import { Combination, View, Profile, Validation, Counterparty, Venue, ActionKind, HolidayYear, HolidayDay, HoursSpan, TimeZone, Hours, Giver } from "../../../jurisdictions/types.mjs" */
+/** @import { Combination, View, Profile, Validation, ValidationError, Counterparty, Venue, ActionKind, HolidayYear, HolidayDay, HoursSpan, TimeZone, Hours, Giver } from "../../../jurisdictions/types.mjs" */
 /** @import { FactParts, Office } from "./paths.mjs" */
 /** @import { Refusal } from "./checks.mjs" */
 
@@ -80,6 +80,14 @@ export { RULE_SECTIONS, RULE_STATES, RULE_REASON_MAX, RULE_STATEMENT_MAX, GROUP_
  *   governs?: { value: JsonValue, origin: string, source?: JsonValue | null, says?: string } | null,
  *   due_from?: string, lapses_on?: string, horizon?: { undetermined: boolean, why: string }, lapsed?: Said | null
  * }} StatusAnswer */
+/** A profile fact's value, as a status reads it. @typedef {{ value: JsonValue, status: JsonValue, basis: JsonValue }} ProfileRead */
+/** The value that governs here (R2). @typedef {{ value: JsonValue, origin: string, source?: JsonValue | null, says?: string }} Governs */
+/** factConfirm's answer (R1): the recorded act, or a refusal. @typedef {{ ok: boolean, path?: string | null, act?: string, at?: string, reason?: string, code?: string, check?: string, translation?: string, detail?: string, acts?: string[], max?: number, errors?: ValidationError[] }} ConfirmAnswer */
+/** factStatus's answer (R2): one fact's status, the list, or a refusal. @typedef {{ ok: boolean, path?: string, fact?: FactParts, latest?: Said | null, acts?: number, status?: string, due?: boolean | null, why?: string, profile?: ProfileRead | null, governs?: Governs | null, due_from?: string, lapses_on?: string, horizon?: { undetermined: boolean, why: string }, lapsed?: Said | null, facts?: StatusAnswer[], count?: number, note?: string, reason?: string, code?: string, check?: string, translation?: string, detail?: string }} StatusResult */
+/** factsDue's answer (R4). @typedef {{ ok: boolean, due?: object[], unknown?: (string | null)[], absent?: unknown[], reason?: string, code?: string, check?: string, translation?: string, detail?: string, path?: string | null }} DueAnswer */
+/** governingPath's answer (R6). @typedef {{ ok: boolean, path?: string | null, via?: string, lines?: object[], why?: string, reason?: string, code?: string, check?: string, translation?: string, detail?: string }} GovAnswer */
+/** The rule methods' answer (R10–R18). @typedef {{ ok: boolean, rule?: string, state?: string, at?: string, tier?: number | null, with_statement?: boolean, already?: boolean, rules?: object[], count?: number, why?: string, section?: string | null, sections?: string[], fields?: object[], offer?: object, bytes?: string | undefined, digest?: string, note?: string, reason?: string, code?: string, check?: string, translation?: string, detail?: string, errors?: ValidationError[], held?: object, max?: number, source_code?: string }} RuleAnswer */
+/** governingView's answer (R12). @typedef {{ ok: boolean, view?: View, conflicts?: JsonValue[], errors?: object[] }} ViewAnswer */
 
 /** R7: a member's three acts on a fact. */
 export const LOCAL_FACT_ACTS = Object.freeze(["confirm", "correct", "dispute"]);
@@ -310,19 +318,19 @@ export class LocalFacts {
    * R10–R13 (T45): the group's own jurisdiction rules (`rules.mjs`)
    * ===================================================================== */
 
-  /** R10: a member drafts a jurisdiction rule from its primary source. @param {unknown} a */
+  /** R10: a member drafts a jurisdiction rule from its primary source. @param {unknown} a @returns {RuleAnswer} */
   ruleDraft(a = {}) { return this.rules.ruleDraft(a); }
-  /** R11: a member other than the drafter confirms it; a professional's statement for Tier 2, 3 or undetermined. @param {unknown} a */
+  /** R11: a member other than the drafter confirms it; a professional's statement for Tier 2, 3 or undetermined. @param {unknown} a @returns {RuleAnswer} */
   ruleConfirm(a = {}) { return this.rules.ruleConfirm(isObj(a) ? a : {}, machineRefusal); }
-  /** R12: the group's rules, to a viewer naming a member. @param {unknown} a */
+  /** R12: the group's rules, to a viewer naming a member. @param {unknown} a @returns {RuleAnswer} */
   groupRules(a = {}) { return this.rules.groupRules(a); }
-  /** R18: the fields an entry of a section carries, and their vocabularies. @param {unknown} a */
+  /** R18: the fields an entry of a section carries, and their vocabularies. @param {unknown} a @returns {RuleAnswer} */
   ruleFields(a = {}) { return this.rules.ruleFields(a); }
-  /** R12: `combine`'s view of the active profiles with each confirmed, unwithdrawn group rule added. */
+  /** R12: `combine`'s view of the active profiles with each confirmed, unwithdrawn group rule added. @returns {ViewAnswer} */
   governingView() { return this.rules.governingView(); }
-  /** R13: any member withdraws a rule with a reason. @param {unknown} a */
+  /** R13: any member withdraws a rule with a reason. @param {unknown} a @returns {RuleAnswer} */
   ruleWithdraw(a = {}) { return this.rules.ruleWithdraw(a); }
-  /** R13: a confirmed rule as canonical bytes with their digest, for the shared profile's maintainers. @param {unknown} a */
+  /** R13: a confirmed rule as canonical bytes with their digest, for the shared profile's maintainers. @param {unknown} a @returns {RuleAnswer} */
   ruleOffer(a = {}) { return this.rules.ruleOffer(a); }
 
   /** @param {string} qs @param {...unknown} a @returns {Row[]} */
@@ -519,7 +527,7 @@ export class LocalFacts {
 
   /** R1, R5: records a member's `confirm`, `correct` or `dispute` of the fact at `path`, appended and never replaced.
    *  Refusals in order: MACHINE_CANNOT_CONFIRM, NO_SUCH_FACT, FACT_ACT_REFUSED, FACT_HOW_REFUSED, FACT_VALUE_REFUSED.
-   *  @param {unknown} a */
+   *  @param {unknown} a @returns {ConfirmAnswer} */
   factConfirm(a = {}) {
     const b = isObj(a) ? a : {};
     const machine = machineRefusal(b.by);
@@ -580,7 +588,7 @@ export class LocalFacts {
 
   /** R2, R3: one fact's status (with `path`), or every fact of the active profiles, corrections and disputes first.
    *  The list's `note` is member-facing (DEC-149): it names the group's Civicsmith, never "this instance".
-   *  @param {unknown} a */
+   *  @param {unknown} a @returns {StatusResult} */
   factStatus(a = {}) {
     const b = isObj(a) ? a : {};
     const active = this.#active();
@@ -620,7 +628,7 @@ export class LocalFacts {
   /** R4: every fact that is unconfirmed (lapsed included) or disputed, once each; with `paths`, only those of them. A
    *  path that does not name a fact of an active profile is listed in `unknown`; one that names a fact the active
    *  profiles do not hold, in `absent`. Writes nothing.
-   *  @param {unknown} a */
+   *  @param {unknown} a @returns {DueAnswer} */
   factsDue(a = {}) {
     const b = isObj(a) ? a : {};
     const active = this.#active();
@@ -666,7 +674,7 @@ export class LocalFacts {
    *  else the profile's `offices` grouping (a holiday year's entry for every office), saying so. A `part_of` line
    *  undetermined at `at`, two at once, or a read `lines` refuses, stops the walk there and answers the fallback with
    *  why. Answers `{ok, path, via, lines, why}`, `path` null when nothing governs; writes nothing; never throws.
-   *  @param {unknown} a */
+   *  @param {unknown} a @returns {GovAnswer} */
   governingPath(a = {}) {
     try { return this.#governing(isObj(a) ? a : {}); }
     catch (e) { return { ok: true, path: null, via: "none", lines: /** @type {object[]} */ ([]), why: word("local-facts.why.undetermined_walk_failed", { entry: String((e instanceof Error && e.message) || e).slice(0, 200) }) }; }
