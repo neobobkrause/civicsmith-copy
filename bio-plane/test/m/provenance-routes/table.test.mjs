@@ -103,7 +103,8 @@ test("R8: provenance_route_marks keeps its read-contract columns, and a later mo
   assert.deepEqual(rows.map((r) => [r.bundle_id, r.seq, r.finding]),
                    [["INFO-2026-0001-a", 2, "PRESENT"], ["INFO-2026-0002-b", 1, "PRESENT"], ["INFO-2026-0003-never", null, null]]);
   for (const r of rows) {
-    const mark = r.finding === null ? null : { ...r };
+    const mark = r.finding === null ? null : { finding: r.finding, at: r.at, by: r.by, state_at: r.state_at,
+      seq: r.seq, register_state: r.register_state, undetermined: r.undetermined, documents_n: r.documents_n };
     assert.deepEqual(routeFinding(r.object_type, mark), w.routes.routeOf(String(r.bundle_id), r.object_type), String(r.bundle_id));
   }
   const m = w.row(`SELECT * FROM provenance_route_marks WHERE bundle_id = ? AND seq = 1`, "INFO-2026-0001-a");

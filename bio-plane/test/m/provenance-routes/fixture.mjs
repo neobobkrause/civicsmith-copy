@@ -44,7 +44,11 @@ function cursor(rows) {
     rowsRead: rows.length,
     rowsWritten: 0,
     /** @returns {IteratorResult<SqlRow, undefined>} */
-    next() { return i < rows.length ? { done: false, value: /** @type {SqlRow} */ (rows[i++]) } : { done: true, value: undefined }; },
+    next() {
+      if (i >= rows.length) return { done: true, value: undefined };
+      const value = rows[i++];
+      return value === undefined ? { done: true, value: undefined } : { done: false, value };
+    },
     [Symbol.iterator]() { return c; },
     toArray() { const out = rows.slice(i); i = rows.length; return out; },
     one() {
