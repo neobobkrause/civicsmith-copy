@@ -33,7 +33,7 @@ export function datesOfReading(reading, zone) {
     const kind = map[field] || (NAMED.includes(field) ? field : null);
     if (!kind || v == null) continue;
     const d = readDate(typeof v === "string" ? v.trim() : v, zone);
-    if (d.bad) continue;
+    if ("bad" in d) continue;
     out.push({ kind, date: d, method: localize("events.follow.reader_type_v1_the_field", "reader {type}{v1}: the field {field}, as the reader states it", { type: String(type), v1: String(reading.reader_version != null ? ` v${reading.reader_version}` : ""), field: String(field) }) });
   }
   return out;
@@ -158,9 +158,9 @@ function meeting(k, held, row, f, scope, out) {
   if (!scope.zone) why = word("events.why.active_profile_gives");
   else if (said(f.time)) {
     const j = joinLocal(day, f.time, scope.zone);
-    if (j.refused || j.undetermined) why = j.why; else date = { value: j.value, precision: "minute", zone: j.zone };
+    if ("refused" in j || "undetermined" in j) why = j.why; else date = { value: j.value, precision: "minute", zone: j.zone };
   } else date = readDate(day, scope.zone);
-  if (date && date.bad) { why = date.bad; date = null; }
+  if (date && "bad" in date) { why = date.bad; date = null; }
   const status = f.status === "cancelled" ? "EventCancelled" : "EventScheduled";
   const facts = { date: day, time: f.time ?? null, status, agenda: f.agenda_last_published ?? null, minutes: f.minutes_last_published ?? null };
   const fact = date ? k.holdFact({ sha: held.sha, bundleId: held.bundleId, extent: { kind: "document" }, kind: "meeting", date,
@@ -198,7 +198,7 @@ function meeting(k, held, row, f, scope, out) {
     const seen = p ? JSON.parse(p.facts).first : null;
     const first = seen && seen <= v ? seen : v;
     const d = readDate(first, "UTC");
-    if (d.bad) continue;
+    if ("bad" in d) continue;
     const pf = k.holdFact({ sha: held.sha, bundleId: held.bundleId, extent: { kind: "document" }, kind: "published", date: d,
       method: localize("events.follow.legistar_reader_event_v1_lastpublishedutc", "legistar-reader: Event{v1}LastPublishedUTC, the last publication, an upper bound", { v1: String(which === "agenda" ? "Agenda" : "Minutes") }),
       by: MACHINE, sourceRow: row.source, upperBound: true }).dated_fact;
@@ -300,7 +300,7 @@ export function followedRegister(k, { captureSha, proceeding, by = MACHINE } = {
       const eventId = newEvent(k, kind, "EventScheduled");
       let fact = null;
       const d = readDate(dayAsWritten(typeof row.date === "string" ? row.date.trim() : ""), k.zone());
-      if (!d.bad && k.zone()) fact = k.holdFact({ sha: held.sha, bundleId: held.bundleId, extent: { kind: "document" }, kind: "entered",
+      if (!("bad" in d) && k.zone()) fact = k.holdFact({ sha: held.sha, bundleId: held.bundleId, extent: { kind: "document" }, kind: "entered",
         date: d, method: localize("events.follow.court_doctypes_content_type_the", "court-doctypes {content_type}: the entry's date as written", { content_type: String(reading.content_type) }), by: MACHINE, sourceRow: i }).dated_fact;
       rowAttestation(k, eventId, held, { source: i }, fact);
       k.insert("event_concerns", { event_id: eventId, end_id: proceeding, by_actor: MACHINE, at: k.now() });

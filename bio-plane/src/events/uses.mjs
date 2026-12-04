@@ -100,7 +100,7 @@ export function recordDiscretion(k, { kind, provision, statedReason, outcome, at
     if (!sc.ok) return sc;
     if (given(conditions) && !Array.isArray(conditions)) return refuse("NO_EXTENT", localize("events.uses.a_waiver_s_conditions_are", "a waiver's conditions are a list of cited passages, empty for none"));
     for (const x of conditions || []) { const r = citation(k, x, by, localize("events.uses.a_condition", "a condition")); if (!r.ok) return r; conds.push(r); }
-    if (given(expiry)) { const d = readDate(expiry, k.zone()); if (d.bad) return refuse("BAD_DATE", d.bad); exp = d; }
+    if (given(expiry)) { const d = readDate(expiry, k.zone()); if ("bad" in d) return refuse("BAD_DATE", d.bad); exp = d; }
   } else {
     for (const [field, v] of [["scope", scope], ["conditions", conditions], ["expiry", expiry]])
       if (given(v)) return refuse("FIELD_NOT_FOR_KIND", localize("events.uses.field_is_a_waivers_an", "{field} is a waiver's; an act of discretion holds none", { field: String(field) }), { field });

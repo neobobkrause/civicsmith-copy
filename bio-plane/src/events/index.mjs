@@ -87,8 +87,12 @@ export const CAPTURES_MAX = 200;
 const KEPT_MAX = 20000;
 const clamp = (limit) => Math.max(1, Math.min(Math.trunc(Number(limit)) || LIMIT_DEFAULT, LIMIT_MAX));
 
-const ACT_RE = idPattern("ACT");
-const EVT_RE = idPattern("EVT");
+/* R47 (record-grammar): `idPattern` answers `null` for a prefix its table does not hold; ACT and EVT are held, so a null
+   here would be record-grammar's own error. Read at load as a present pattern, never reached null. */
+/** @param {string} prefix @returns {RegExp} */
+const idRe = (prefix) => { const re = idPattern(prefix); if (!re) throw new Error(`events: record-grammar holds no ${prefix} id pattern`); return re; };
+const ACT_RE = idRe("ACT");
+const EVT_RE = idRe("EVT");
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 const said = (v) => typeof v === "string" && v.trim() !== "";
 const refuse = (reason, detail, extra = {}) => ({ ok: false, reason, detail, ...extra });
@@ -230,7 +234,7 @@ export class Events {
     made.add(this);
     if (!ownerRegistered) {
       const r = registerOwner({ owner: "events", kinds: OWNER_KINDS, neighbours: ownerRead });
-      ownerRegistered = r.ok === true || r.refused === "OWNER_DUPLICATE";
+      ownerRegistered = ("ok" in r && r.ok === true) || ("refused" in r && r.refused === "OWNER_DUPLICATE");
     }
     if (this.#started) return;
     this.#started = true;
@@ -305,7 +309,7 @@ export class Events {
     if (bad) return bad;
     if (!DATED_KINDS.includes(kind)) return refuse("UNKNOWN_DATED_KIND", localize("events.index.a_dated_fact_is_one", "a dated fact is one of {DATED_KINDS}", { DATED_KINDS: String(DATED_KINDS.join(", ")) }), { kinds: [...DATED_KINDS] });
     const d = readDate(value, this.zone());
-    if (d.bad) return refuse("BAD_DATE", d.bad);
+    if ("bad" in d) return refuse("BAD_DATE", d.bad);
     if (!said(method)) return refuse("NO_METHOD", localize("events.index.a_dated_fact_says_how", "a dated fact says how its date was read (a member's reading, a reader, OCR, office metadata)"));
     if (question !== null && question !== undefined && !(said(question) && this.#questionSeen(question.trim(), by)))
       return refuse("QUESTION_NOT_HELD", localize("events.index.no_question_with_that_id", "no question with that id is held where you can see it; a question is an inquiry the record holds"));
@@ -412,7 +416,7 @@ export class Events {
         const v = md[field];
         if (v == null || v === "") continue;
         const d = readDate(v, zone);
-        if (d.bad) { skipped.push({ field, value: v, why: d.bad }); continue; }
+        if ("bad" in d) { skipped.push({ field, value: v, why: d.bad }); continue; }
         const method = localize("events.index.office_metadata_the_files_field", "office metadata: the file's {field} value{v1}; what the file states about itself, never a finding", { field: String(field), v1: String(said(who) ? word("events.transact.file_writes", { by: field === "created" ? localize("events.index.author", "author") : word("events.transact.last_modified"),
                                                                who: String(who).slice(0, 200) }) : "") });
         out.push(this.#holdFact({ sha: held.sha, bundleId: held.bundleId,
@@ -476,7 +480,7 @@ export class Events {
       let date = null;
       if (a.value !== undefined && a.value !== null) {
         const d = readDate(a.value, this.zone());
-        if (d.bad) return refuse("BAD_DATE", d.bad);
+        if ("bad" in d) return refuse("BAD_DATE", d.bad);
         date = d;
       }
       let bundleId = null;
@@ -1142,7 +1146,7 @@ export class Events {
   #range(items, from, to) {
     const zone = this.zone();
     const f = spanOfBound(from, zone), t = spanOfBound(to, zone);
-    if ((f && f.bad) || (t && t.bad)) return { bad: (f && f.bad) || t.bad };
+    if ((f && "bad" in f) || (t && "bad" in t)) return { bad: f && "bad" in f ? f.bad : t && "bad" in t ? t.bad : "" };
     if (!f && !t) return { items };
     return { items: items.filter((i) => i.when && (!f || placeAgainst(i.when, f) !== "before") && (!t || placeAgainst(i.when, t) !== "after")) };
   }
@@ -1218,7 +1222,7 @@ export class Events {
           const items = list.filter(isObj).map((x) => ({ at: x.at ?? null, label: x.label ?? null, ref: x.ref ?? null, kind: x.kind ?? null,
                                                          ...(x.public === true ? { public: true } : {}) }));
           const zone = this.zone();
-          const withWhen = items.map((x) => { const w = spanOfBound(x.at, zone); return { ...x, when: w && !w.bad ? w : null }; });
+          const withWhen = items.map((x) => { const w = spanOfBound(x.at, zone); return { ...x, when: w && !("bad" in w) ? w : null }; });
           const o = orderByWhen(withWhen, (x) => `${x.ref}`);
           const all = [...o.placed, ...o.nowhere.map((x) => ({ ...x, placed_nowhere: true }))];
           return { source: s.module, items: all.slice(0, cap).map(({ when, ...x }) => x),
@@ -1386,7 +1390,7 @@ export class Events {
     const flow = Array.isArray(flows) ? flows.find((f) => f && f.kind === kind) : isObj(flows) ? flows[kind] : null;
     if (!flow || !Array.isArray(flow.stages)) return und(localize("events.und.active_profile_holds", "no active profile holds a flow for proceedings of kind {kind}", { kind: String(kind) }));
     const point = spanOfBound(at, this.zone());
-    if (!point || point.bad) return refuse("BAD_DATE", point && point.bad ? point.bad : localize("events.index.a_status_is_read_as", "a status is read as of a date"));
+    if (!point || "bad" in point) return refuse("BAD_DATE", point && "bad" in point ? point.bad : localize("events.index.a_status_is_read_as", "a status is read as of a date"));
     const events = this.#eventsOfEntity(proceeding, viewer);
     let reached = null, rests = [], open = [];
     flow.stages.forEach((st, i) => {
