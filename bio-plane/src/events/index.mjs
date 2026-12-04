@@ -222,10 +222,14 @@ export class Events {
     this.#viewOpt = view;
   }
 
+  /** @param {string} q @param {...unknown} a @returns {Row[]} */
   #rows(q, ...a) { return [...this.#sql.exec(q, ...a)]; }
   /* R16: the one instant of the act running (every row it writes and every telling of it carry it), else the clock's. */
+  /** @returns {string} */
   #instant() { return this.#actAt ?? this.#now(); }
+  /** @param {string} q @param {...unknown} a @returns {Row | null} */
   #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
+  /** @param {string} name */
   #dep(name) { const d = this.#deps[name]; return typeof d === "function" ? (this.#deps[name] = d()) : d; }
   get #prov() { return this.#dep("provenance"); }
   get #ents() { return this.#dep("entities"); }
@@ -300,6 +304,7 @@ export class Events {
     return c && c.ok ? c.view : {};
   }
   /* K5292 (jurisdictions R98): the team's governing zone (its stated `team_time_zone`, else the profiles'), else the view's. */
+  /** @returns {string | null} */
   zone() {
     try {
       const g = typeof this.#record.getSetting === "function"
