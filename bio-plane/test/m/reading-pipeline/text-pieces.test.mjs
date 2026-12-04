@@ -19,7 +19,7 @@ const LINES = 120000;
 /** @returns {string} */
 function longLog() {
   /** @type {string[]} */
-  const out = new Array(LINES + 1);
+  const out = [];
   for (let i = 0; i < LINES; i++) out[i] = `line ${String(i).padStart(6, "0")} ` + "council-minutes ".repeat(5).padEnd(87, ".");
   out[LINES] = "ENDMARKER" + " ".repeat(51);
   return out.join("\n");

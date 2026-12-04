@@ -31,6 +31,8 @@ const emittedOf = (a) => {
 };
 /** @param {unknown} v @returns {v is Cell[]} the typed cells an answer lists */
 const isCells = (v) => Array.isArray(v);
+/** @param {readonly unknown[] | null | undefined} v @returns {v is readonly unknown[]} whether a sheet's cells are listed (Array.isArray's test) */
+const isList = (v) => Array.isArray(v);
 
 /* Every piece of `read(document, {cursor})`, as a caller reading it whole does. */
 /** @param {Bucket} b @param {Doc} document @returns {Promise<ReadAnswer[]>} */
@@ -86,7 +88,9 @@ const u32 = (n) => Buffer.from([n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (
 /** @param {readonly ZipFile[]} files @returns {Uint8Array} */
 function zip(files) {
   /** @type {Buffer[]} */
-  const locals = [], centrals = [];
+  const locals = [];
+  /** @type {Buffer[]} */
+  const centrals = [];
   let offset = 0;
   for (const f of files) {
     const name = Buffer.from(f.name, "utf-8"), data = Buffer.from(f.data, "utf-8");
@@ -163,7 +167,7 @@ test("R28 R44 (G41, seam csv-reader #3): a 1 MB CSV read whole in pieces names i
   const names = Object.keys(first.cells || {});
   assert.equal(names.length, 1, "the CSV's one sheet is named in `cells`");
   const sheet = String(names[0]);   /* the one name asserted just above */
-  assert.ok(first.cells?.[sheet] === null, `its cells are not listed (${Array.isArray(first.cells?.[sheet]) ? first.cells?.[sheet]?.length + " cells are" : "null"})`);
+  assert.ok(first.cells?.[sheet] === null, `its cells are not listed (${isList(first.cells?.[sheet]) ? first.cells?.[sheet]?.length + " cells are" : "null"})`);
   assert.deepEqual(first.cells_held, [names[0]], "and the reading says they are held in the file");
   const units = unitsOf(pieces);
   everyRowIn(units, rows.map((r) => r.join("\t")));
@@ -177,7 +181,7 @@ test("R28 R44 (G41, control): a 3-row CSV lists its cells and carries no `cells_
   assert.ok(r.cells);
   const [name] = Object.keys(r.cells);
   const listedCells = r.cells[String(name)];   /* String(undefined) names the key a missing name reads */
-  assert.ok(Array.isArray(listedCells) && listedCells.length === 6, "six cells listed");
+  assert.ok(isList(listedCells) && listedCells.length === 6, "six cells listed");
   assert.equal("cells_held" in r, false);
 });
 
@@ -199,7 +203,7 @@ test("R28 R44 (G41, control): a 200-cell workbook lists its cells and carries no
   const r = emittedOf(await readOf(b, document));
   assert.ok(r.cells);
   const budget = r.cells.Budget;
-  assert.ok(Array.isArray(budget) && budget.length === 200);
+  assert.ok(isList(budget) && budget.length === 200);
   assert.equal("cells_held" in r, false);
 });
 

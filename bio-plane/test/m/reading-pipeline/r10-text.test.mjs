@@ -39,7 +39,14 @@ const rangeLengths = (b) => b.calls.flatMap((c) => (c[0] === "get" && c[2] ? [c[
 /** @param {number} i @returns {string} */
 const line = (i) => `line ${String(i).padStart(7, "0")} ` + "council minutes ".repeat(5).padEnd(86, ".");
 /** @param {number} bytes @param {string} last @returns {{text: string, n: number}} */
-function lines(bytes, last) { const n = Math.floor(bytes / 100); /** @type {string[]} */ const a = []; for (let i = 0; i < n; i++) a[i] = line(i); a[n] = last; return { text: a.join("\n"), n }; }
+function lines(bytes, last) {
+  const n = Math.floor(bytes / 100);
+  /** @type {string[]} */
+  const a = [];
+  for (let i = 0; i < n; i++) a[i] = line(i);
+  a[n] = last;
+  return { text: a.join("\n"), n };
+}
 
 /** @param {"text" | "json" | "xml"} kind @param {string} ct @returns {Promise<void>} */
 async function windowsOf(kind, ct) {

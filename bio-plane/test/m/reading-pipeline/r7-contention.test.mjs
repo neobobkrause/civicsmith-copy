@@ -35,7 +35,12 @@ const BAR_MS = 500, BURST = 12;
 const SPIN_QUIET_MS = 430;
 const spin = async () => { const t = performance.now(); await (await mf.dispatchFetch("http://x/spin")).json(); return performance.now() - t; };
 /** @param {number} n @returns {Promise<number>} */
-const spins = async (n) => { /** @type {number[]} */ const a = []; for (let i = 0; i < n; i++) a.push(await spin()); return Math.max(...a); };
+const spins = async (n) => {
+  /** @type {number[]} */
+  const a = [];
+  for (let i = 0; i < n; i++) a.push(await spin());
+  return Math.max(...a);
+};
 /** A turn of the host's timers. @param {number} ms @returns {Promise<void>} */
 const pause = (ms) => new Promise((r) => setTimeout(() => r(), ms));
 /** @param {Measured} m @returns {number} */
