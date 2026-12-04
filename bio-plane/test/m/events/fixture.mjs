@@ -56,9 +56,11 @@ export const ZONE = "America/Halifax";
    and `body` spaces (R22, `jurisdictions` R3), as test data, never in product code. Its vote values are the profile's own
    (`vocabulary.vote_values`, `jurisdictions` R58, R62); `votes` replaces them as test data, `votes: "none"` removes them
    (a profile that holds none, as the first profile today, R11). */
+/** @param {{ legistar?: boolean, votes?: unknown }} [opts] @returns {any} the test profile's view, test data a test extends (R42) */
 export function testView({ legistar = false, votes = null } = {}) {
   const c = combine(["test-port-ellery"]);
-  const view = structuredClone(c.view);
+  /** @type {any} the view as mutable test data (a test adds Legistar schemes and vote values that the profile names none of) */
+  const view = structuredClone("view" in c ? c.view : {});
   if (legistar) {
     const numeric = (form) => ({ form, pattern: { re: "^(\\d+)$" }, normal: [{ group: 1 }], basis: "TEST" });
     view.spaces = { ...view.spaces,

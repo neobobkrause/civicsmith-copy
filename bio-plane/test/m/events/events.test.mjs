@@ -227,7 +227,7 @@ test("R39 one home per fact at the store's gate: no amount, no payer or payee, n
     ["event_participants", { event_id: "EVT-2026-aaaaaaaaaaaaaaaa", entity_id: p, role: "payee" }, "UNKNOWN_ROLE"],
     ["event_concerns", { event_id: "EVT-2026-aaaaaaaaaaaaaaaa", end_id: "HYP-2026-0001" }, "HYPOTHESIS_ID"],
     ["event_participants", { event_id: "EVT-2026-aaaaaaaaaaaaaaaa", entity_id: "HYP-2026-0002", role: "actor" }, "HYPOTHESIS_ID"],
-  ]) assert.equal(w.record.storeGate("events", table, row, "insert").code, code, `${table} ${code}`);
+  ]) assert.equal(w.record.storeGate("events", table, row, "insert")?.code, code, `${table} ${code}`);
   assert.equal(w.ev.createEvent({ kind: "payment", attestations: [{ captureSha: s, extent: doc }], concerns: ["HYP-2026-0001"], by: MEMBER }).reason, "HYPOTHESIS_ID");
   assert.equal(w.ev.createEvent({ kind: "payment", attestations: [{ captureSha: s, extent: doc }],
     participants: [{ entityId: "HYP-2026-0003", role: "actor", attestation: 0 }], by: MEMBER }).reason, "HYPOTHESIS_ID");
