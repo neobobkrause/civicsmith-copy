@@ -16,6 +16,7 @@ test("R13: no place is named in the module's behaviour or outward text", async (
   w.promoteInfo("INFO-2026-0001-a", { captures: [a, b], docs: [provDoc(a), { ...provDoc(b), locator: "in hand" }] });
   w.promoteInfo("INFO-2026-0002-b", { captures: [w.cap("c")] });
   w.inquiry("INQ-2026-0003-q");
+  /** @type {unknown[]} */
   const texts = [ROUTE_MARK_CHECKS, ROUTE_MARK_NOTE, ROUTE_TALLY_NOTE, ROUTE_MARKED_CAUSES, OBSERVATION_MEANS];
   texts.push(chainFromEvidence({}), chainFromEvidence(null), chainFromEvidence(provDoc(a)), routeFinding("information", null),
              routeFinding("inquiry", null));
@@ -29,7 +30,7 @@ test("R13: no place is named in the module's behaviour or outward text", async (
              w.routes.provenanceRoutesMarked({ viewer: V("r"), after: "INFO-2026-0009-z" }));
   texts.push(await w.record.auditPass({ after: "", limit: 10, visible: () => true }), w.routes.counts(null));
   const map = provenanceRouteOps(w.routes, new URL(`http://do/?viewer=${V("r")}`), null);
-  for (const f of Object.values(map)) texts.push(f());
+  for (const f of [map.provenancechain, map.provenanceroute, map.provenanceroutes]) texts.push(f());
   /* Every finding and cause sentence reached, so the scan covers each of them. */
   const w2 = world();
   texts.push(w2.routes.provenanceRoutesMarked({ viewer: V("r") }));

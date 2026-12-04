@@ -37,15 +37,235 @@ import { word, localize } from "../setup-words/index.mjs";
 export { PROVENANCE_ROUTES_SCHEMA } from "./schema.mjs";
 export { ROUTE_MARK_CHECKS } from "./checks.mjs";
 
+/** @import { RecordCore, SqlValue, Hid, CountsAnswer, AuditPageBundle, FindingRecord, FindingValue } from '../record-core/index.mjs' */
+/** @import { Membership, SqlHandle, SqlRow } from '../membership/index.mjs' */
+/** @import { PromoteAnswer, Refusal as PromotionRefusal, StepRefusal } from '../promotion/index.mjs' */
+
+/**
+ * A document entry's fields, or any other object's, read member by member (R1: the entry is read only for the fields
+ * it already holds).
+ * @typedef {{readonly [field: string]: unknown}} Fields
+ */
+/**
+ * R1: what a reconstructed hop names of its own reconstruction.
+ * @typedef {Object} Reconstructed
+ * @property {string} at the instant of reconstruction, to the second
+ * @property {string} by
+ * @property {string} basis
+ * @property {string[]} from the fields the hop was read from
+ */
+/**
+ * R1: one hop of a chain. A hop attests bytes, address and time, never the credibility of the content.
+ * @typedef {Object} Hop
+ * @property {string} who
+ * @property {string} asserts
+ * @property {string} evidence
+ * @property {false} bound
+ * @property {string} via `doorbell`, `upload`, `direct` or `member`
+ * @property {Reconstructed} reconstructed
+ */
+/**
+ * R1: a chain reconstructed, or what is missing for one.
+ * @typedef {{ok: true, hops: Hop[]} | {ok: false, missing: string[]}} ChainAnswer
+ */
+/**
+ * R1: the options of a reconstruction.
+ * @typedef {Object} ChainOptions
+ * @property {string} [instanceName] the name a hop by this instance carries; absent is `unnamed`
+ * @property {string | null} [at] the reconstruction instant; absent or null is the wall clock, to the second
+ */
+/**
+ * R4, R5, R8: a route mark as `routeFinding` reads it: a row of `provenance_route_marks`, or any part of one.
+ * @typedef {Object} RouteMark
+ * @property {SqlValue | undefined} [finding]
+ * @property {SqlValue | undefined} [at]
+ * @property {SqlValue | undefined} [by]
+ * @property {SqlValue | undefined} [state_at]
+ * @property {SqlValue | undefined} [seq]
+ * @property {SqlValue | undefined} [register_state]
+ * @property {SqlValue | undefined} [undetermined]
+ * @property {SqlValue | undefined} [documents_n]
+ */
+/**
+ * R5: a finding as a read publishes it. `applies` false for a bundle that is not information (then `finding` and
+ * `means` are null); `finding` `NEVER_LOOKED` when no mark stands; otherwise the latest mark's columns beside it.
+ * @typedef {Object} RouteFinding
+ * @property {boolean} applies
+ * @property {boolean} assessed
+ * @property {boolean} marked
+ * @property {SqlValue | undefined} finding
+ * @property {string | null} means
+ * @property {SqlValue | undefined} [at]
+ * @property {SqlValue | undefined} [by]
+ * @property {SqlValue | undefined} [stateAt]
+ * @property {SqlValue | undefined} [seq]
+ * @property {SqlValue | undefined} [register]
+ * @property {SqlValue | undefined} [undetermined]
+ * @property {SqlValue | undefined} [documents]
+ * @property {string} note
+ */
+/**
+ * R4: a stored row of this module's own table, `provenance_route_marks`, as it is read back.
+ * @typedef {Object} RouteMarkRow
+ * @property {string} bundle_id
+ * @property {number} seq
+ * @property {string} at
+ * @property {string} by
+ * @property {string} finding
+ * @property {string} state_at
+ * @property {string} register_state
+ * @property {number} undetermined
+ * @property {number} documents_n
+ * @property {string} documents
+ */
+/**
+ * R2, R4: one register document's outcome in a report.
+ * @typedef {Object} DocumentOutcome
+ * @property {number} index
+ * @property {unknown} file the document's own `file`, or null
+ * @property {string} outcome `already_recorded`, `reconstructed`, `undetermined` (R2); `recorded`, `derivable`,
+ *  `undetermined` (R4)
+ * @property {number} [hops]
+ * @property {string[]} [who]
+ * @property {string[]} [missing]
+ */
+/**
+ * A refusal with a catalogue row: its reason, which is its code, the row's check and translation (DEC-49), and why.
+ * @typedef {{ok: false, reason: string, code: string, check: string, translation: string, detail: string}} RowRefusal
+ */
+/**
+ * A refusal with no catalogue row: its reason and why.
+ * @typedef {{ok: false, reason: string, detail: string}} PlainRefusal
+ */
+/**
+ * A catalogue row as a refusal reads it.
+ * @typedef {{readonly check: string, readonly translation: string}} RefusalRow
+ */
+/**
+ * R2: the rebuild's answer.
+ * @typedef {{ok: true, bundleId: string, applied: false, changed: number, documents: DocumentOutcome[],
+ *            route: RouteFinding, detail: string}
+ *   | {ok: true, bundleId: string, applied: true, changed: number, documents: DocumentOutcome[], sha: unknown}
+ *   | {ok: false, reason: "EVIDENCE_INSUFFICIENT", bundleId: string, documents: DocumentOutcome[], route: RouteFinding,
+ *      detail: string}
+ *   | ((PromotionRefusal | StepRefusal) & {bundleId: string, documents: DocumentOutcome[]})
+ *   | {ok: false, reason: "NO_SUCH_BUNDLE", bundleId: string}
+ *   | PlainRefusal | RowRefusal} RebuildAnswer
+ */
+/**
+ * R4: the assessment's answer.
+ * @typedef {{ok: true, bundleId: string, appended: boolean, route: RouteFinding, documents: DocumentOutcome[],
+ *            detail: string} | RowRefusal | (RowRefusal & {bundleId: string})
+ *   | (RowRefusal & {bundleId: string, objectType: SqlValue | undefined})} AssessAnswer
+ */
+/**
+ * R15: one bundle's standing route.
+ * @typedef {{ok: true, bundleId: string, state: SqlValue | undefined, objectType: SqlValue | undefined,
+ *            route: RouteFinding} | {ok: false, reason: "NO_SUCH_BUNDLE", bundleId: string}} RouteOfAnswer
+ */
+/**
+ * R6: the tally over one audit page, by finding.
+ * @typedef {Object} RouteTallyCounts
+ * @property {number} LOOKED_INDETERMINATE
+ * @property {number} PRESENT
+ * @property {number} NEVER_LOOKED
+ * @property {number} notApplicable
+ */
+/**
+ * R6: a marked bundle as the tally names it: the page's id and state beside its finding.
+ * @typedef {RouteFinding & {bundleId: SqlValue, state: SqlValue}} MarkedBundle
+ */
+/**
+ * R6: the audit's `route` finding over one page.
+ * @typedef {Object} RouteTally
+ * @property {RouteTallyCounts & {[finding: string]: number}} tally every key present, and any other finding a mark
+ *  stores counted under its own name
+ * @property {MarkedBundle[]} marked the first `ROUTE_TALLY_MARKED_MAX`, in page order
+ * @property {number} markedTotal
+ * @property {number} markedShown
+ * @property {typeof OBSERVATION_MEANS} means
+ * @property {string} note
+ */
+/**
+ * R6: the audit page the tally reads (record-core R68's `page`).
+ * @typedef {{readonly bundles?: ReadonlyArray<AuditPageBundle>, readonly after?: string | null,
+ *            readonly last?: string | null}} TallyPage
+ */
+/**
+ * R5: the census beside the marked page.
+ * @typedef {Object} RouteCensus
+ * @property {number} documents_visible
+ * @property {number} assessed
+ * @property {number} never_assessed
+ * @property {{[finding: string]: number}} standing
+ * @property {number} marked
+ */
+/**
+ * R5: a marked bundle on the page: its id and state beside its finding.
+ * @typedef {RouteFinding & {bundleId: string, state: SqlValue | undefined}} MarkedDocument
+ */
+/**
+ * R5: the page of bundles whose standing mark is `LOOKED_INDETERMINATE`.
+ * @typedef {Object} MarkedPage
+ * @property {true} ok
+ * @property {string} finding
+ * @property {string} means
+ * @property {MarkedDocument[]} documents
+ * @property {number} returned
+ * @property {number} limit
+ * @property {string} after
+ * @property {string | null} cursor
+ * @property {boolean} truncated
+ * @property {RouteCensus} census
+ * @property {string | null} cause `no_documents_visible`, `never_assessed`, `none_standing` or `page_exhausted`, when
+ *  the page is empty
+ * @property {boolean} complete
+ * @property {string | undefined} says
+ * @property {string} completeness
+ */
+/**
+ * R2: the promotion this module promotes through (promotion R1's `promote`).
+ * @typedef {{promote: (pkg: unknown) => PromoteAnswer}} RoutesPromotion
+ */
+/**
+ * The host's storage, as this module reads it: its SQLite handle.
+ * @typedef {{sql: SqlHandle}} RoutesStorage
+ */
+/**
+ * The host (the Durable Object's `ctx`), whose storage holds this module's table.
+ * @typedef {{storage: RoutesStorage}} RoutesHost
+ */
+/**
+ * What the instance is made with, read on the first call only (see the header).
+ * @typedef {Object} RoutesDeps
+ * @property {RoutesStorage} [storage] absent: the host's
+ * @property {RecordCore} [record] absent: `recordOf(host)`
+ * @property {Membership} [membership] absent: `membershipOf(host, {record})`
+ * @property {RoutesPromotion} [promotion] absent: `promotionOf(host)`
+ * @property {() => string} [now] the module's clock, an ISO instant; absent is the wall clock
+ * @property {string} [instanceName] absent or empty is `unnamed`
+ */
+
 /** The table this module owns (R12): no other module declares, writes or reshapes it. */
 export const PROVENANCE_ROUTES_TABLES = ["provenance_route_marks"];
 /** The name this module registers under with record-core (R6, R10) and declares its table by (R12). */
 export const PROVENANCE_ROUTES_MODULE = "provenance-routes";
 
 const te = new TextEncoder();
+/** @param {number} n @returns {string} */
 const rand = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
+/** An object that is not a list. @param {unknown} v @returns {v is Fields} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/** An object, a list among them, read member by member. @param {unknown} v @returns {v is Fields} */
+const isRecord = (v) => !!v && typeof v === "object";
+/** A list of values read one by one. @typedef {ReadonlyArray<unknown>} Items */
+/** A list. @param {unknown} v @returns {v is Items} */
+const isList = (v) => Array.isArray(v);
+/** @param {string} iso @returns {string} */
 const secondOf = (iso) => String(iso).replace(/\.\d+Z$/, "Z");
+/** A register entry's own `file`, read as `(d && d.file) ?? null` reads it: a falsy entry is itself, a primitive has
+ *  none. @param {unknown} d @returns {unknown} */
+const fileOf = (d) => (!d ? d : isRecord(d) ? d.file : undefined) ?? null;
 
 /** D-129's vocabulary, word for word as `observation-log`'s `OBSERVATION_STATES` states it (run-rules re-exports
  *  the same object), and the `means` the audit's route tally publishes beside it (R6, as `op=audit` has always
@@ -66,6 +286,10 @@ export const FINDING_MEANS = Object.freeze({
   LOOKED_INDETERMINATE: OBSERVATION_MEANS.LOOKED_INDETERMINATE,
   PRESENT:              OBSERVATION_MEANS.PRESENT,
 });
+/** `FINDING_MEANS`' sentence for a stored finding's name (R5), or none. @param {unknown} f @returns {string | null} */
+const meansOf = (f) => f === "NEVER_LOOKED" ? FINDING_MEANS.NEVER_LOOKED
+  : f === "LOOKED_INDETERMINATE" ? FINDING_MEANS.LOOKED_INDETERMINATE
+  : f === "PRESENT" ? FINDING_MEANS.PRESENT : null;
 
 /* ======================================================================= *
  * THE CHAIN (R1) AND THE ROUTE FINDING (R5), both pure.
@@ -107,19 +331,26 @@ export const FINDING_MEANS = Object.freeze({
  *     route was never recorded is `undetermined`, and undetermined is
  *     first-class and must be STATED (CLAUDE.md). It is not repaired here.
  */
+/**
+ * @param {unknown} doc one entry of a register's `documents`
+ * @param {ChainOptions} [options]
+ * @returns {ChainAnswer} never throws
+ */
 export function chainFromEvidence(doc, { instanceName = "unnamed", at = null } = {}) {
-  if (!doc || typeof doc !== "object")
+  if (!isRecord(doc))
     return { ok: false, missing: [localize("provenance-routes.index.the_document_entry_is_not", "the document entry is not an object")] };
+  /** @param {unknown} v @returns {string | null} */
   const str = (v) => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
-  const cap = doc.capture && typeof doc.capture === "object" ? doc.capture : {};
+  /** @type {Fields} */
+  const cap = isRecord(doc.capture) ? doc.capture : {};
   const method = str(cap.method);
   const sha = str(cap.sha256);
   const retrieved = str(doc.retrieved);
   const locator = str(doc.locator);
-  const custody = doc.custody && typeof doc.custody === "object" ? doc.custody : null;
+  const custody = isRecord(doc.custody) ? doc.custody : null;
   const holder = custody ? str(custody.holder) : null;
   const obtained = custody ? str(custody.obtained) : null;
-  const tsr = doc.timestamp && typeof doc.timestamp === "object" ? doc.timestamp : null;
+  const tsr = isRecord(doc.timestamp) ? doc.timestamp : null;
   const tsrAuth = tsr ? str(tsr.authority) : null;
   const tsrFile = tsr ? str(tsr.token_file) : null;
   /* The timestamp token binds THE BYTES TO AN INSTANT and says nothing about
@@ -129,6 +360,7 @@ export function chainFromEvidence(doc, { instanceName = "unnamed", at = null } =
   const tsrNote = tsrAuth && tsrFile
     ? word("provenance-routes.text.rfc_token_binds", { tsr_file: String(tsrFile), tsr_auth: String(tsrAuth) })
     : "";
+  /** @param {string[]} from @returns {Reconstructed} */
   const stamp = (from) => ({
     at: at || secondOf(new Date().toISOString()),
     by: "op=provenancechain (REC-54)",
@@ -141,14 +373,14 @@ export function chainFromEvidence(doc, { instanceName = "unnamed", at = null } =
      state that this instance was served the bytes at an address, which is the fetch provenance R51 says did not happen. Its one
      hop is read from the knock's receipt the document states: the digest taken as the bytes arrived, and the instant.
      With no receipt, the route is undetermined, and the answer says the receipt is what is missing. */
-  if (doc.origin && typeof doc.origin === "object" && doc.origin.kind === DOORBELL_ORIGIN) {
-    const receipt = doc.source && typeof doc.source === "object" && doc.source.receipt && typeof doc.source.receipt === "object"
+  if (isRecord(doc.origin) && doc.origin.kind === DOORBELL_ORIGIN) {
+    const receipt = isRecord(doc.source) && isRecord(doc.source.receipt)
       ? doc.source.receipt : null;
     const knockId = receipt ? str(receipt.knock_id) : null;
     const received = receipt ? str(receipt.received) : null;
     if (!knockId || !received)
       return { ok: false, missing: [localize("provenance-routes.index.the_knocks_receipt_it_was", "the knock's receipt it was received under (`source.receipt`, with `knock_id` and `received`)")] };
-    const rsha = str(receipt.sha256) || sha;
+    const rsha = str(receipt?.sha256) || sha;
     return { ok: true, hops: [{
       who: `instance ${instanceName} (doorbell)`,
       asserts: localize("provenance-routes.index.these_bytes_were_received_for", "these bytes were received for knock:{knockId} at {received}", { knockId: String(knockId), received: String(received) }),
@@ -165,8 +397,8 @@ export function chainFromEvidence(doc, { instanceName = "unnamed", at = null } =
      taken as the bytes arrived, and the instant. The member who brought it in (`capture.actor`) is named as who
      brought it, never as its source, and her `origin_statement` is her words, never evidence: no hop reads it. With
      no receipt, the route is undetermined, and the answer says the receipt is what is missing. */
-  if (doc.origin && typeof doc.origin === "object" && doc.origin.kind === UPLOAD_ORIGIN) {
-    const receipt = doc.source && typeof doc.source === "object" && doc.source.receipt && typeof doc.source.receipt === "object"
+  if (isRecord(doc.origin) && doc.origin.kind === UPLOAD_ORIGIN) {
+    const receipt = isRecord(doc.source) && isRecord(doc.source.receipt)
       ? doc.source.receipt : null;
     const rsha = receipt ? str(receipt.sha256) : null;
     const received = receipt ? str(receipt.received) : null;
@@ -209,8 +441,8 @@ export function chainFromEvidence(doc, { instanceName = "unnamed", at = null } =
       who: `member ${holder}`,
       asserts: localize("provenance-routes.index.this_member_held_these_bytes", "this member held these bytes and supplied them to the record at {obtained}", { obtained: String(obtained) }),
       evidence: localize("provenance-routes.index.setting_attestation_sha256_sha", "{setting}{attestation}; sha256 {sha} recorded at receipt{tsrNote}", {
-                  setting: String(str(custody.setting) || localize("provenance-routes.index.setting_not_recorded", "setting not recorded")),
-                  attestation: str(custody.attestation) ? `; ${str(custody.attestation)}` : "",
+                  setting: String(str(custody?.setting) || localize("provenance-routes.index.setting_not_recorded", "setting not recorded")),
+                  attestation: str(custody?.attestation) ? `; ${str(custody?.attestation)}` : "",
                   sha: String(sha || localize("provenance-routes.index.not_recorded", "not recorded")), tsrNote: String(tsrNote) }),
       bound: false,
       via: "member",
@@ -219,6 +451,7 @@ export function chainFromEvidence(doc, { instanceName = "unnamed", at = null } =
   }
 
   /* NEITHER ARM. Say what is absent rather than guessing between them. */
+  /** @type {string[]} */
   const missing = [];
   if (!locator || locator === "in hand") missing.push(localize("provenance-routes.index.a_fetched_address_locator", "a fetched address (`locator`)"));
   if (!retrieved) missing.push(localize("provenance-routes.index.the_instant_it_was", "the instant it was retrieved (`retrieved`)"));
@@ -306,6 +539,11 @@ export const ROUTE_MARK_NOTE =
  *  inquiry would be true and useless — it would say nobody looked for a thing
  *  there was never anything to look for. Publishing NOTHING would re-create
  *  the conflation this whole item exists to remove, so it is stated. */
+/**
+ * @param {unknown} objectType the bundle's type
+ * @param {RouteMark | null | undefined} mark the bundle's latest mark, or none
+ * @returns {RouteFinding}
+ */
 export function routeFinding(objectType, mark) {
   if (objectType !== "information")
     return { applies: false, assessed: false, marked: false, finding: null, means: null,
@@ -317,7 +555,7 @@ export function routeFinding(objectType, mark) {
   const marked = mark.finding === "LOOKED_INDETERMINATE";
   return {
     applies: true, assessed: true, marked,
-    finding: mark.finding, means: FINDING_MEANS[mark.finding] ?? null,
+    finding: mark.finding, means: meansOf(mark.finding),
     at: mark.at, by: mark.by, stateAt: mark.state_at, seq: mark.seq,
     register: mark.register_state, undetermined: mark.undetermined, documents: mark.documents_n,
     note: marked ? ROUTE_MARK_NOTE
@@ -358,6 +596,28 @@ export const ROUTE_TALLY_MARKED_MAX = 20;
 export const ROUTE_TALLY_NOTE =
   localize("provenance-routes.index.these_are_stated_doubts_not", "these are STATED DOUBTS, not conformance errors, and they are deliberately not counted in `tally` or `withErrors`: each names a document whose route cannot be shown, standing where the team put it (DEC-56/DEC-19). `NEVER_LOOKED` is a different fact again — it means no assessment has run, not that anything is wrong.");
 
+/** R6: the tally as the audit finding carries it (record-core R68 wants a `FindingValue`). A marked bundle's columns
+ *  are always present — they are read from `provenance_route_marks` for a bundle that has a mark (`routeFinding`) — so a
+ *  value `RouteFinding` states as possibly absent is read here as the column it is, by this module's own data, leaving
+ *  `RouteFinding`'s stated type as broad as it is (a decision of ARCH's, 27 Nov 2026). No value changes.
+ *  @param {RouteTally} t @returns {FindingRecord} */
+const routeFindingValue = (t) => ({
+  tally: t.tally,
+  marked: t.marked.map(/** @param {MarkedBundle} m @returns {FindingValue} */ (m) => ({
+    applies: m.applies, assessed: m.assessed, marked: m.marked, means: m.means, note: m.note,
+    bundleId: m.bundleId, state: m.state,
+    finding: m.finding ?? null, at: m.at ?? null, by: m.by ?? null, stateAt: m.stateAt ?? null,
+    seq: m.seq ?? null, register: m.register ?? null, undetermined: m.undetermined ?? null, documents: m.documents ?? null,
+  })),
+  markedTotal: t.markedTotal,
+  markedShown: t.markedShown,
+  means: {
+    NEVER_LOOKED: t.means.NEVER_LOOKED, LOOKED_ABSENT: t.means.LOOKED_ABSENT,
+    LOOKED_INDETERMINATE: t.means.LOOKED_INDETERMINATE, PRESENT: t.means.PRESENT, partial: t.means.partial,
+  },
+  note: t.note,
+});
+
 /* The route-mark read's constants (R5). In the legacy store they were declared after the method that used them, so
    that the suites walking `store.mjs` by method segment read them as that method's; here they are module constants. */
 /** The one finding this op asks about. Bound as a PARAMETER rather than
@@ -383,9 +643,15 @@ export const ROUTE_MARKED_CAUSES = {
 
 /* D-563: an internal relabel's fallback — each row value is sent only when the carried `bundle.md` states no such
    key, so the plane never labels its own write against the document it is carrying. */
+/**
+ * @param {ReadonlyArray<{path: string, text?: string}>} files the files carried
+ * @param {{[column: string]: unknown}} row the row's values
+ * @returns {{[column: string]: unknown}}
+ */
 function rowUnlessStated(files, row) {
   const md = files.find((f) => f && f.path === "bundle.md");
   const fm = md && typeof md.text === "string" ? parseFrontmatter(md.text).data : null;
+  /** @type {{[column: string]: unknown}} */
   const out = {};
   for (const [k, v] of Object.entries(row))
     if (!(fm && typeof fm === "object" && Object.prototype.hasOwnProperty.call(fm, k))) out[k] = v;
@@ -394,22 +660,54 @@ function rowUnlessStated(files, row) {
 
 /* A refusal carrying its catalogue row (K72 (5)). The code is a literal at each site, so DEC-49's guard reads which
    code a region mints. */
-const rowRefusal = (family) => (code, detail, extra) => {
-  const row = family[code];
-  return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };
-};
+/**
+ * @param {RefusalRow} row the code's catalogue row
+ * @param {string} code
+ * @param {string} detail
+ * @returns {RowRefusal}
+ */
+const rowRefusal = (row, code, detail) =>
+  ({ ok: false, reason: code, code, check: row.check, translation: row.translation, detail });
+/**
+ * The same, naming the bundle, and its type where given.
+ * @param {RefusalRow} row @param {string} code @param {string} detail @param {string} bundleId
+ * @returns {RowRefusal & {bundleId: string}}
+ */
+const rowRefusalOn = (row, code, detail, bundleId) =>
+  ({ ok: false, reason: code, code, check: row.check, translation: row.translation, detail, bundleId });
+/**
+ * @param {RefusalRow} row @param {string} code @param {string} detail @param {string} bundleId
+ * @param {SqlValue | undefined} objectType
+ * @returns {RowRefusal & {bundleId: string, objectType: SqlValue | undefined}}
+ */
+const rowRefusalOnType = (row, code, detail, bundleId, objectType) =>
+  ({ ok: false, reason: code, code, check: row.check, translation: row.translation, detail, bundleId, objectType });
 /* The C-103 row this module answers through (R2: `NO_BUNDLE`, C-103.3), provenance's `PROVENANCE_ACT_CHECKS` (its R58),
    imported rather than moved, so one family stays in one file; its sentence is true at both sites. */
-const actRefusal = rowRefusal(PROVENANCE_ACT_CHECKS);
+/** @param {"NO_BUNDLE"} code @param {string} detail @returns {RowRefusal} */
+const actRefusal = (code, detail) => {
+  const row = PROVENANCE_ACT_CHECKS[code];
+  return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail };
+};
 
 /* ======================================================================= *
  * THE MODULE
  * ======================================================================= */
 
-class ProvenanceRoutes {
-  #sql; #record; #membership; #promotion; #now; #instanceName;
+/** A host's provenance-routes instance (`provenanceRoutesOf`): the services R2, R4, R5, R6, R10 and R15 name. */
+export class ProvenanceRoutes {
+  /** @type {SqlHandle} */ #sql;
+  /** @type {RecordCore} */ #record;
+  /** @type {Membership} */ #membership;
+  /** @type {RoutesPromotion} */ #promotion;
+  /** @type {() => string} */ #now;
+  /** @type {string} */ #instanceName;
 
-  constructor({ storage, record, membership, promotion, now, instanceName } = {}) {
+  /**
+   * @param {{storage: RoutesStorage, record: RecordCore, membership: Membership, promotion: RoutesPromotion,
+   *          now?: (() => string) | undefined, instanceName?: string | undefined}} parts
+   */
+  constructor({ storage, record, membership, promotion, now, instanceName }) {
     this.#sql = storage.sql;
     this.#record = record;
     this.#membership = membership;
@@ -418,10 +716,23 @@ class ProvenanceRoutes {
     this.#instanceName = typeof instanceName === "string" && instanceName ? instanceName : "unnamed";
   }
 
+  /** @param {string} q @param {...unknown} a @returns {SqlRow[]} */
   #rows(q, ...a) { return [...this.#sql.exec(q, ...a)]; }
-  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
+  /** @param {string} q @param {...unknown} a @returns {SqlRow | null} */
+  #one(q, ...a) { const r = this.#rows(q, ...a); return r[0] ?? null; }
+  /** The one row an aggregate statement answers (`COUNT`, `MAX`), which it always answers.
+   *  @param {string} q @param {...unknown} a @returns {SqlRow} */
+  #aggregate(q, ...a) {
+    const r = this.#one(q, ...a);
+    if (!r) throw new TypeError("an aggregate statement answered no row");
+    return r;
+  }
+  /** A row of this module's own table, decoded where it is read back (R4's columns).
+   *  @param {SqlRow} r @returns {RouteMarkRow} */
+  #markOf(r) { return /** @type {RouteMarkRow} */ (r); }
 
-  /** This module's table (R12), created or brought up to shape. Called by the host at every boot; idempotent. */
+  /** This module's table (R12), created or brought up to shape. Called by the host at every boot; idempotent.
+   *  @returns {{ok: true}} */
   migrate() {
     migrateProvenanceRoutes(this.#sql);
     return { ok: true };
@@ -442,6 +753,10 @@ class ProvenanceRoutes {
    *  release()'s precedent: a register half-reconstructed is a record where the
    *  reader cannot tell which documents were established and which were skipped.
    */
+  /**
+   * @param {{bundleId?: string | null, apply?: boolean, author?: string | null, viewer?: string | null}} [args]
+   * @returns {RebuildAnswer} never throws
+   */
   provenanceChainRebuild({ bundleId = "", apply = false, author = null, viewer = null } = {}) {
     const who = String(author ?? "").trim();
     /* R3 · REC-158: a named MEMBER's act. A machine identity (a bearer's `token:<class>` stamp is nobody's name) is
@@ -456,46 +771,53 @@ class ProvenanceRoutes {
     /* The bundle the viewer may see (membership R43; absent and unseen answer alike), and the row values a relabel
        falls back on where the carried document states none (record-core R41 and its `bundles` read contract, R37). */
     const head = this.#record.head(bundleId);
-    const seen = head && this.#membership.inSight(bundleId, viewer)
+    const visible = !!head && this.#membership.inSight(bundleId, viewer);
+    const dated = visible ? this.#one(`SELECT created, last_updated, criticality FROM bundles WHERE bundle_id=?`, bundleId) : null;
+    const seen = head && visible
       ? { bundle_sha: head.bundleSha, object_type: head.type, group_id: head.groupId, title: head.title,
           current_state: head.currentState, prior_state: head.priorState,
-          ...(this.#one(`SELECT created, last_updated, criticality FROM bundles WHERE bundle_id=?`, bundleId) || {}) }
+          ...(dated || {}) }
       : null;
     if (!seen)
       return { ok: false, reason: "NO_SUCH_BUNDLE", bundleId };
-    const img = this.#record.readImage(bundleId) || {};
-    const raw = img["data/provenance.json"];
+    const img = this.#record.readImage(bundleId);
+    const raw = img ? img["data/provenance.json"] : undefined;
     if (typeof raw !== "string")
       return { ok: false, reason: "NO_REGISTER",
                detail: localize("provenance-routes.index.this_record_carries_no", "this record carries no readable data/provenance.json, so there is no capture record to derive from") };
+    /** @type {unknown} */
     let reg;
     try { reg = JSON.parse(raw); } catch {
       return { ok: false, reason: "UNPARSABLE_REGISTER", detail: localize("provenance-routes.index.data_provenance_json_is_not", "data/provenance.json is not valid JSON") };
     }
-    const docs = reg && Array.isArray(reg.documents) ? reg.documents : null;
+    /** @type {ReadonlyArray<unknown> | null} */
+    const docs = isRecord(reg) && isList(reg.documents) ? reg.documents : null;
     if (!docs)
       return { ok: false, reason: "NO_DOCUMENTS", detail: localize("provenance-routes.index.data_provenance_json_must_be", 'data/provenance.json must be {"documents": [...]}') };
 
     const at = secondOf(this.#now());
     const instanceName = this.#instanceName;
-    const report = [], refused = [];
+    /** @type {DocumentOutcome[]} */
+    const report = [];
+    /** @type {number[]} */
+    const refused = [];
     let changed = 0;
     const next = docs.map((d, i) => {
-      const existing = d && typeof d === "object" ? d.provenance_chain : undefined;
-      if (Array.isArray(existing) && existing.length) {
+      const existing = isRecord(d) ? d.provenance_chain : undefined;
+      if (isRecord(d) && isList(existing) && existing.length) {
         report.push({ index: i, file: d.file ?? null, outcome: "already_recorded", hops: existing.length });
         return d;
       }
       const built = chainFromEvidence(d, { instanceName, at });
       if (!built.ok) {
-        report.push({ index: i, file: (d && d.file) ?? null, outcome: "undetermined", missing: built.missing });
+        report.push({ index: i, file: fileOf(d), outcome: "undetermined", missing: built.missing });
         refused.push(i);
         return d;
       }
       changed++;
-      report.push({ index: i, file: (d && d.file) ?? null, outcome: "reconstructed",
+      report.push({ index: i, file: fileOf(d), outcome: "reconstructed",
                     hops: built.hops.length, who: built.hops.map((h) => h.who) });
-      return { ...d, provenance_chain: built.hops };
+      return { ...(isRecord(d) ? d : {}), provenance_chain: built.hops };
     });
 
     if (refused.length)
@@ -521,16 +843,19 @@ class ProvenanceRoutes {
        BYTE-FOR-BYTE. bundle.md is NOT touched: this corrects the register, and
        inventing a state transition or a new last_updated to describe that would
        be a second claim nobody made. */
-    const text = JSON.stringify({ ...reg, documents: next }, null, 2);
+    const text = JSON.stringify({ ...(isRecord(reg) ? reg : {}), documents: next }, null, 2);
     const bytes = new TextEncoder().encode(text);
+    /** @type {Array<{path: string, text: string, bytes: number, sha256: string}
+     *              | {path: string, blobSha: string | null | undefined, sha256: string, bytes: number | undefined}>} */
     const carried = [];
     for (const path of this.#record.livePaths(bundleId) || []) {
       if (path === "data/provenance.json") continue;
       const f = this.#record.readFile(bundleId, path);
       if (!f) continue;
-      carried.push(typeof f.text === "string"
+      const blob = "blobSha" in f ? f : null;
+      carried.push("text" in f && typeof f.text === "string"
         ? { path, text: f.text, bytes: te.encode(f.text).length, sha256: f.sha256 }
-        : { path, blobSha: f.blobSha, sha256: f.sha256, bytes: f.bytes });
+        : { path, blobSha: blob ? blob.blobSha : undefined, sha256: f.sha256, bytes: blob ? blob.bytes : undefined });
     }
     /* `meta` is rebuilt from THE ROW THIS BUNDLE ALREADY HAS, not from the
        frontmatter, and the difference is not cosmetic: bundle.md is deliberately
@@ -552,8 +877,8 @@ class ProvenanceRoutes {
       meta: { object_type: seen.object_type, group: seen.group_id,
               ...rowUnlessStated(carried, { title: seen.title, current_state: seen.current_state,
                                                    prior_state: seen.prior_state ?? null }),
-              created: seen.created, last_updated: seen.last_updated,
-              criticality: seen.criticality ?? null },
+              created: dated?.created, last_updated: dated?.last_updated,
+              criticality: dated?.criticality ?? null },
     });
     if (!promoted.ok) return { ...promoted, bundleId, documents: report };
     /* `sha` is the promoted bundle's digest (promotion R1's `bundleSha`). Until N512 it read `promoted.sha`, a key
@@ -563,13 +888,16 @@ class ProvenanceRoutes {
   /** The current finding for one bundle, or null when no assessment ever ran.
    *  Append-only: the highest `seq` is the current one and the ones before it
    *  stay readable, which is how correction moves forward here. */
+  /** @param {string} bundleId @returns {RouteMarkRow | null} */
   #latestRouteMark(bundleId) {
-    return this.#one(
-      `SELECT * FROM provenance_route_marks WHERE bundle_id=? ORDER BY seq DESC LIMIT 1`, bundleId) || null;
+    const r = this.#one(
+      `SELECT * FROM provenance_route_marks WHERE bundle_id=? ORDER BY seq DESC LIMIT 1`, bundleId);
+    return r ? this.#markOf(r) : null;
   }
 
   /** R5's read for one bundle: the latest mark read through `routeFinding`, for the reads that publish `route`
    *  beside a bundle (`op=list`, `op=audit`; once the retired legacy store's `#withRoute`). `objectType` is the bundle's. */
+  /** @param {string} bundleId @param {unknown} objectType @returns {RouteFinding} */
   routeOf(bundleId, objectType) {
     return routeFinding(objectType, this.#latestRouteMark(bundleId));
   }
@@ -577,25 +905,31 @@ class ProvenanceRoutes {
   /** R6 — the route-marker tally over one audit page (record-core R68's `page`: `{bundles: [{bundleId, type, state}],
    *  after, last}`), registered as the audit's `route` finding (see the block above `ROUTE_FINDING_KEY`). Reads the
    *  standing mark of each bundle the page names, over the page's own id range, kept for the page's ids only. */
+  /** @param {TallyPage} [page] @returns {RouteTally} */
   routeTally({ bundles = [], after = "", last = null } = {}) {
-    const page = Array.isArray(bundles) ? bundles.filter(isObj) : [];
+    const page = isList(bundles) ? bundles.filter((b) => isObj(b)) : [];
     const ids = new Set(page.map((b) => b.bundleId));
-    const top = last ?? (page.length ? page[page.length - 1].bundleId : null);
-    const marks = new Map();
+    const top = last ?? (page.length ? page[page.length - 1]?.bundleId : null);
+    /** @type {Map<SqlValue, RouteMarkRow>} */
+    const marks = new Map(/** @type {Array<[SqlValue, RouteMarkRow]>} */ ([]));
     if (page.length)
       for (const m of this.#rows(
         `SELECT m.* FROM provenance_route_marks m
           WHERE m.bundle_id > ? AND m.bundle_id <= ?
             AND m.seq = (SELECT MAX(x.seq) FROM provenance_route_marks x WHERE x.bundle_id = m.bundle_id)`,
-        String(after ?? ""), String(top)))
-        if (ids.has(m.bundle_id)) marks.set(m.bundle_id, m);
+        String(after ?? ""), String(top))) {
+        const mark = this.#markOf(m);
+        if (ids.has(mark.bundle_id)) marks.set(mark.bundle_id, mark);
+      }
+    /** @type {RouteTallyCounts & {[finding: string]: number}} */
     const tally = { LOOKED_INDETERMINATE: 0, PRESENT: 0, NEVER_LOOKED: 0, notApplicable: 0 };
+    /** @type {MarkedBundle[]} */
     const marked = [];
     let markedTotal = 0;
     for (const b of page) {
       const found = routeFinding(b.type, marks.get(b.bundleId) || null);
       if (!found.applies) { tally.notApplicable++; continue; }
-      tally[found.finding] = (tally[found.finding] || 0) + 1;
+      tally[String(found.finding)] = (tally[String(found.finding)] || 0) + 1;
       if (!found.marked) continue;
       markedTotal++;
       if (marked.length < ROUTE_TALLY_MARKED_MAX) marked.push({ bundleId: b.bundleId, state: b.state, ...found });
@@ -608,6 +942,7 @@ class ProvenanceRoutes {
    *  bundle is resolved through the viewer gate (membership R43); absent and unseen answer alike, by the reason
    *  `provenanceChainRebuild` gives them. A bundle that is not information answers `routeFinding`'s not-applicable
    *  statement, so `route` is never absent. A read: it appends nothing and moves nothing. */
+  /** @param {{bundleId?: string | null, viewer?: string | null}} [args] @returns {RouteOfAnswer} */
   provenanceRouteOf({ bundleId = "", viewer = null } = {}) {
     const id = String(bundleId ?? "");
     const gate = viewerPredicate(viewer);
@@ -623,12 +958,13 @@ class ProvenanceRoutes {
    *  `#counts` took it: `routeMarks`, keyed on `bundle_id`. `hid` (`{sql, args}`, the bundles the caller may not see,
    *  or null for a whole count) drops the rows naming a hidden bundle; a row whose column is null names none and is
    *  counted (`NULL NOT IN (…)` is NULL, so the column is read through COALESCE). Writes nothing. */
+  /** @param {Hid | null} [hid] @returns {CountsAnswer} */
   counts(hid = null) {
     const hidden = isObj(hid) && typeof hid.sql === "string";
-    const n = this.#one(
-      `SELECT count(*) AS c FROM provenance_route_marks${hidden ? ` WHERE COALESCE(bundle_id, '') NOT IN ${hid.sql}` : ""}`,
-      ...(hidden && Array.isArray(hid.args) ? hid.args : [])).c;
-    return { routeMarks: n };
+    const n = this.#aggregate(
+      `SELECT count(*) AS c FROM provenance_route_marks${hidden && hid ? ` WHERE COALESCE(bundle_id, '') NOT IN ${hid.sql}` : ""}`,
+      ...(hidden && hid && isList(hid.args) ? hid.args : [])).c;
+    return { routeMarks: Number(n) };
   }
 
   /** REC-63 / DEC-56: ASSESS one document's provenance route and record what was
@@ -649,11 +985,13 @@ class ProvenanceRoutes {
    *  something changed; a second identical row would be the record repeating
    *  itself rather than saying anything, and it would let a caller grow the log
    *  without limit. */
+  /** @param {{bundleId?: string | null, author?: string | null, viewer?: string | null}} [args] @returns {AssessAnswer} */
   provenanceRouteAssess({ bundleId = "", author = null, viewer = null } = {}) {
     /* The helper sits ABOVE the region marker so its own variable-coded return is
        not inside the governed span — PL-15's and PL-14's convention, and the
        reason arm C of the DEC-49 guard (deleted at T20) could COMPARE every code below rather than read past it. */
-    const refusal = rowRefusal(ROUTE_MARK_CHECKS);
+    /** @param {keyof typeof ROUTE_MARK_CHECKS} code @param {string} detail */
+    const refusal = (code, detail) => rowRefusal(ROUTE_MARK_CHECKS[code], code, detail);
     const who = String(author ?? "").trim();
     /* DEC-49 REGION is-route-mark
      *
@@ -677,13 +1015,13 @@ class ProvenanceRoutes {
       `SELECT bundle_id, object_type, current_state FROM bundles b WHERE b.bundle_id=? AND (${gate.sql})`,
       bundleId, ...gate.args);
     if (!seen)
-      return refusal("ROUTE_MARK_NO_SUCH_BUNDLE",
+      return rowRefusalOn(ROUTE_MARK_CHECKS.ROUTE_MARK_NO_SUCH_BUNDLE, "ROUTE_MARK_NO_SUCH_BUNDLE",
         localize("provenance-routes.index.no_document_of_that_name", "no document of that name is in the record, or none this viewer may see — the two answer identically here, as they do on every read addressed to a record (REC-25/D-15)."),
-        { bundleId });
+        bundleId);
     if (seen.object_type !== "information")
-      return refusal("ROUTE_MARK_NOT_A_DOCUMENT",
+      return rowRefusalOnType(ROUTE_MARK_CHECKS.ROUTE_MARK_NOT_A_DOCUMENT, "ROUTE_MARK_NOT_A_DOCUMENT",
         localize("provenance-routes.index.this_record_is_a_string", "this record is a {String}, and only a captured document travelled a route to get into the record. Marking one would put a doubt on every question in the store, which says nothing about any of them.", { String: String(String(seen.object_type).slice(0, 40)) }),
-        { bundleId, objectType: seen.object_type });
+        bundleId, seen.object_type);
     /* END DEC-49 REGION is-route-mark */
 
     /* THE REGISTER IS READ, AND EVERY WAY IT CAN FAIL TO READ IS A FINDING
@@ -692,35 +1030,39 @@ class ProvenanceRoutes {
        record that, not to decline to answer. `op=provenancechain` refuses these
        same three conditions and is right to — it is being asked to WRITE a
        chain. The two ops meet one fact and carry opposite obligations. */
-    const img = this.#record.readImage(bundleId) || {};
-    const raw = img["data/provenance.json"];
-    let registerState = "readable", docs = [];
+    const img = this.#record.readImage(bundleId);
+    const raw = img ? img["data/provenance.json"] : undefined;
+    let registerState = "readable";
+    /** @type {ReadonlyArray<unknown>} */
+    let docs = [];
     if (typeof raw !== "string") registerState = "absent";
     else {
+      /** @type {unknown} */
       let reg = null;
       try { reg = JSON.parse(raw); } catch { reg = undefined; }
       if (reg === undefined) registerState = "unparsable";
-      else if (!reg || !Array.isArray(reg.documents)) registerState = "no_documents";
+      else if (!isRecord(reg) || !isList(reg.documents)) registerState = "no_documents";
       else if (!reg.documents.length) registerState = "empty";
       else docs = reg.documents;
     }
 
+    /** @type {DocumentOutcome[]} */
     const documents = [];
     let undetermined = 0;
     for (let i = 0; i < docs.length; i++) {
       const d = docs[i];
-      const existing = d && typeof d === "object" ? d.provenance_chain : undefined;
-      if (Array.isArray(existing) && existing.length) {
-        documents.push({ index: i, file: (d && d.file) ?? null, outcome: "recorded", hops: existing.length });
+      const existing = isRecord(d) ? d.provenance_chain : undefined;
+      if (isList(existing) && existing.length) {
+        documents.push({ index: i, file: fileOf(d), outcome: "recorded", hops: existing.length });
         continue;
       }
       const built = chainFromEvidence(d, { instanceName: "unassessed", at: "1970-01-01T00:00:00Z" });
       if (built.ok) {
-        documents.push({ index: i, file: (d && d.file) ?? null, outcome: "derivable" });
+        documents.push({ index: i, file: fileOf(d), outcome: "derivable" });
         continue;
       }
       undetermined++;
-      documents.push({ index: i, file: (d && d.file) ?? null, outcome: "undetermined", missing: built.missing });
+      documents.push({ index: i, file: fileOf(d), outcome: "undetermined", missing: built.missing });
     }
 
     /* THE BUNDLE-LEVEL FINDING. Any document whose route cannot be shown makes
@@ -737,7 +1079,7 @@ class ProvenanceRoutes {
       && prev.undetermined === undetermined && prev.documents_n === docs.length
       && prev.documents === docsJson;
     if (!same) {
-      const seq = (this.#one(
+      const seq = Number(this.#aggregate(
         `SELECT COALESCE(MAX(seq), 0) AS m FROM provenance_route_marks WHERE bundle_id=?`, bundleId).m || 0) + 1;
       this.#sql.exec(
         `INSERT INTO provenance_route_marks
@@ -841,6 +1183,7 @@ class ProvenanceRoutes {
    * gate is the only place that rule lives, so this read asks it and never
    * restates it. */
 
+  /** @param {{after?: string | null, limit?: unknown, viewer?: string | null}} [args] @returns {MarkedPage} */
   provenanceRoutesMarked({ after = "", limit = null, viewer = null } = {}) {
     const gate = viewerPredicate(viewer);
     const asked = ROUTE_MARKED_FINDING;
@@ -875,20 +1218,22 @@ class ProvenanceRoutes {
           AND m.bundle_id > ?
           AND m.seq = (SELECT MAX(x.seq) FROM provenance_route_marks x WHERE x.bundle_id = m.bundle_id)
         ORDER BY m.bundle_id
-        LIMIT ?`, asked, after0, n + 1);
+        LIMIT ?`, asked, after0, n + 1).map((r) => this.#markOf(r));
     const truncated = raw.length > n;
     const page = truncated ? raw.slice(0, n) : raw;
 
     /* The gate, over the PAGE'S OWN ID RANGE so this cannot become an unbounded
        scan of the bundles table — `routeTally`'s shape, and for the same reason. */
-    const seen = new Map();
+    /** @type {Map<unknown, SqlRow>} */
+    const seen = new Map(/** @type {Array<[unknown, SqlRow]>} */ ([]));
     if (page.length)
       for (const b of this.#rows(
         `SELECT b.bundle_id, b.current_state, b.object_type FROM bundles b
           WHERE b.bundle_id > ? AND b.bundle_id <= ? AND (${gate.sql})`,
-        after0, page[page.length - 1].bundle_id, ...gate.args))
+        after0, page[page.length - 1]?.bundle_id, ...gate.args))
         seen.set(b.bundle_id, b);
 
+    /** @type {MarkedDocument[]} */
     const documents = [];
     for (const m of page) {
       const b = seen.get(m.bundle_id);
@@ -915,7 +1260,7 @@ class ProvenanceRoutes {
        capped op settles its two questions IN ONE SHAPE, so a new read inventing a
        second spelling is the hand-copy defect arriving in a key name — and the
        instrument caught it the first time it ran. */
-    const cursor = truncated && page.length ? page[page.length - 1].bundle_id : null;
+    const cursor = truncated && page.length ? page[page.length - 1]?.bundle_id ?? null : null;
 
     /* ============ THE CENSUS, ALL OF IT THROUGH THE SAME GATE ==============
        It is a GROUP BY over the standing rows rather than a count of the asked
@@ -926,6 +1271,7 @@ class ProvenanceRoutes {
        *invert, do not lengthen a list* rule, and it costs this one statement the
        use of the index. That is stated rather than hidden: the INDEX serves the
        PAGE above, which is the read the delegation asked for. */
+    /** @type {{[finding: string]: number}} */
     const standing = {};
     for (const r of this.#rows(
       `SELECT m.finding AS f, COUNT(*) AS n FROM provenance_route_marks m
@@ -934,16 +1280,17 @@ class ProvenanceRoutes {
           AND b.object_type = 'information'
           AND (${gate.sql})
         GROUP BY m.finding`, ...gate.args))
-      standing[r.f] = r.n;
+      standing[String(r.f)] = Number(r.n);
 
-    const documentsVisible = this.#one(
+    const documentsVisible = Number(this.#aggregate(
       `SELECT COUNT(*) AS n FROM bundles b WHERE b.object_type = 'information' AND (${gate.sql})`,
-      ...gate.args).n;
+      ...gate.args).n);
     const assessed = Object.values(standing).reduce((a, b) => a + b, 0);
     const marked = standing[asked] || 0;
     const neverAssessed = Math.max(0, documentsVisible - assessed);
 
     /* The cause ladder. Order matters and each rung is a different statement. */
+    /** @type {keyof typeof ROUTE_MARKED_CAUSES | null} */
     let cause = null;
     if (!documents.length) {
       cause = documentsVisible === 0 ? "no_documents_visible"
@@ -954,7 +1301,7 @@ class ProvenanceRoutes {
 
     return {
       ok: true,
-      finding: asked, means: FINDING_MEANS[asked],
+      finding: asked, means: FINDING_MEANS.LOOKED_INDETERMINATE,
       documents, returned: documents.length,
       limit: n, after: after0, cursor, truncated,
       /* `marked` is the TOTAL standing at this finding, beside a page bounded at
@@ -969,7 +1316,7 @@ class ProvenanceRoutes {
       cause,
       complete: neverAssessed === 0,
       says: !documents.length
-        ? ROUTE_MARKED_CAUSES[cause]
+        ? (cause ? ROUTE_MARKED_CAUSES[cause] : undefined)
         : word("provenance-routes.says.document_record_carry", { marked: String(marked), s: String(marked === 1 ? "" : "s") }),
       completeness: neverAssessed === 0
         ? word("provenance-routes.completeness.captured_document_viewer")
@@ -978,6 +1325,7 @@ class ProvenanceRoutes {
   }
 }
 
+/** @type {WeakMap<object, ProvenanceRoutes>} */
 const instances = new WeakMap();
 
 /** The one provenance-routes instance for `host` (the Durable Object's `ctx`, with its `storage`); `deps` are read on
@@ -985,20 +1333,27 @@ const instances = new WeakMap();
  *  route-marker tally as the audit's `route` finding (R6; record-core R68) and its figure (R10; record-core R63), each
  *  under this module's name. The composition root builds it after `provenance`, so `routeMarks` follows `register`
  *  in `op=stats` (R10). */
+/**
+ * @param {RoutesHost} host
+ * @param {RoutesDeps} [deps]
+ * @returns {ProvenanceRoutes}
+ */
 export function provenanceRoutesOf(host, deps) {
   let p = instances.get(host);
   if (!p) {
+    /** @type {RoutesDeps} */
     const d = deps || {};
     const record = d.record || recordOf(host);
     const membership = d.membership || membershipOf(host, { record });
     const promotion = d.promotion || promotionOf(host);
-    p = new ProvenanceRoutes({ ...d, storage: d.storage || host.storage, record, membership, promotion });
-    instances.set(host, p);
-    record.declarePurge(PROVENANCE_ROUTES_MODULE, PROVENANCE_ROUTES_TABLES);
+    const made = new ProvenanceRoutes({ ...d, storage: d.storage || host.storage, record, membership, promotion });
+    p = made;
+    instances.set(host, made);
+    record.declarePurge(PROVENANCE_ROUTES_MODULE, [...PROVENANCE_ROUTES_TABLES]);
     /* R6, record-core R68: the route-marker tally beside every audit page, under `route`. */
-    record.registerAuditFinding(PROVENANCE_ROUTES_MODULE, ROUTE_FINDING_KEY, (page) => p.routeTally(page));
+    record.registerAuditFinding(PROVENANCE_ROUTES_MODULE, ROUTE_FINDING_KEY, (page) => routeFindingValue(made.routeTally(page)));
     /* R10, record-core R63: this module's figure for `op=stats` and purge's proof. */
-    record.registerCounts(PROVENANCE_ROUTES_MODULE, ["routeMarks"], (hid) => p.counts(hid));
+    record.registerCounts(PROVENANCE_ROUTES_MODULE, ["routeMarks"], (hid) => made.counts(hid));
   }
   return p;
 }
