@@ -6,31 +6,58 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, eventsOps } from "../../../src/events/index.mjs";
 import { world, MEMBER } from "./fixture.mjs";
-const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+/** @import { OpFields } from "../../declared-ops.mjs" */
+/** @import { CreateAnswer, Events, EventsOps } from "../../../src/events/index.mjs" */
+/** The ops this file holds to their declarations. @typedef {"createevent" | "addparticipant" | "recorddatedfact" | "relate"} Op */
+/** @typedef {{ok?: unknown, code?: unknown, reason?: unknown, error?: unknown, detail?: unknown}} Read the members of an answer this file reads */
+/** @param {unknown} o @param {keyof Read} k @returns {unknown} the member `k` of `o`; absent when `o` is no object or holds none */
+const get = (o, k) => {
+  if (typeof o !== "object" || o === null) return undefined;
+  /** @type {Read} */
+  const r = { ok: "ok" in o ? o.ok : undefined, code: "code" in o ? o.code : undefined, reason: "reason" in o ? o.reason : undefined,
+              error: "error" in o ? o.error : undefined, detail: "detail" in o ? o.detail : undefined };
+  return r[k];
+};
+/** @param {unknown} x @param {unknown} y */
+const sameCode = (x, y) => x && y && get(x, "ok") === get(y, "ok") && (get(x, "code") ?? get(x, "reason")) === (get(y, "code") ?? get(y, "reason"));
 /* the door's names for the acts the screens send under other names */
-const arm = (op) => ({ createevent: "eventcreate", addparticipant: "participantadd", recorddatedfact: "datedfact", relate: "eventrelate" })[op];
+/** @param {Op} op @returns {keyof EventsOps} */
+const arm = (op) => {
+  /** @type {{createevent: keyof EventsOps, addparticipant: keyof EventsOps, recorddatedfact: keyof EventsOps, relate: keyof EventsOps}} */
+  const arms = { createevent: "eventcreate", addparticipant: "participantadd", recorddatedfact: "datedfact", relate: "eventrelate" };
+  return arms[op];
+};
 /* a capture, a registered subject and two events of it (the second dated) */
+/** @param {CreateAnswer} r an event made here @returns {string} its id */
+const idOf = (r) => { assert.ok("ok" in r && r.ok, JSON.stringify(r)); return r.event_id; };
 const mkWorld = async () => {
   const w = world();
-  w.s = w.capture("ops");
-  w.p = w.entity("Ola");
-  w.e1 = w.event({}).event_id;
-  w.e2 = w.event({ value: "2026-02-05" }).event_id;
-  return w;
+  return Object.assign(w, { s: w.capture("ops"), p: w.entity("Ola"), e1: idOf(w.event({})), e2: idOf(w.event({ value: "2026-02-05" })) });
 };
+/** A world with the real capture, subject and events the calls name. @typedef {{ev: Events, s: string, p: string, e1: string, e2: string}} Env */
 /* the real capture, subject and events stand for the ones the call names */
+/** @param {OpFields} fields @param {Env} env @returns {OpFields} */
 const real = (fields, env) => ({ ...fields, ...("captureSha" in fields ? { captureSha: env.s } : {}), ...("entityId" in fields ? { entityId: env.p } : {}),
   ...("eventId" in fields ? { eventId: env.e1 } : {}), ...("from" in fields ? { from: env.e1 } : {}), ...("to" in fields ? { to: env.e2 } : {}) });
 
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
+/** @param {unknown} v @returns {string} */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
-const named = (codes, strict = false) => (answer, field) => {
+/** @param {{readonly [field: string]: string[]}} codes @param {boolean} [strict] */
+const named = (codes, strict = false) => /** @param {unknown} answer @param {string} field */ (answer, field) => {
   if (!answer || typeof answer !== "object") return false;
-  if ((codes[field] || []).some((c) => answer.code === c || answer.reason === c || answer.error === c)) return true;
-  return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
+  if ((codes[field] || []).some((c) => get(answer, "code") === c || get(answer, "reason") === c || get(answer, "error") === c)) return true;
+  return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([get(answer, "code"), get(answer, "detail")].map(words).join(" "));
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
-const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
+/**
+ * @param {Op} op
+ * @param {{by?: string}} [stamps]
+ * @param {(() => Promise<Env>) | null} [setup]
+ * @param {((url: URL, fields: OpFields, env: Env, op: Op) => unknown) | null} [invoke]
+ * @param {((given: OpFields, env: Env) => OpFields) | null} [adapt]
+ */
+const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => /** @param {OpFields} given */ async (given) => {
   const env = setup ? await setup() : await (mkWorld());
   const fields = adapt ? adapt(given, env) : given;
   const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });

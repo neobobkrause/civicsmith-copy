@@ -82,6 +82,17 @@ import { promotionOver } from "../promotion/fixtures.mjs";
 export const sha = (s) => createHash("sha256").update(String(s)).digest("hex");
 /** @param {SqlBinding | boolean} v @returns {SqlValue} */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/* events' record holds no BLOB column, so a row node:sqlite reads holds no bytes; one that did would be no SqlRow. */
+/** @param {{[column: string]: SqlValue | Uint8Array}} r @returns {SqlRow} */
+function rowOf(r) {
+  /** @type {{[column: string]: SqlValue}} */
+  const o = {};
+  for (const [k, v] of Object.entries(r)) {
+    if (v instanceof Uint8Array) throw new Error(`fixture: column ${k} read bytes, which events' record never holds`);
+    o[k] = v;
+  }
+  return o;
+}
 /** @param {SqlRow[]} rows @returns {Cursor} */
 function cursor(rows) {
   let i = 0;
@@ -100,7 +111,7 @@ export function storage() {
     db,
     sql: { exec(q, ...args) {
       const st = db.prepare(q);
-      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
+      return cursor(st.columns().length ? st.all(...args.map(bind)).map(rowOf) : (st.run(...args.map(bind)), []));
     } },
     /** @template T @param {() => T} fn @returns {T} */
     transactionSync(fn) {
@@ -229,7 +240,7 @@ export function world({ view = testView(), now = null, profiles = true } = {}) {
                    facts, ...extra, ...(pages ? { page_count: pages, text_source: layerChainFor(null, { tier: 1, container: "pdf" }) } : {}) } });
       return s;
     },
-    /** @param {string} label @param {string} [kind] */
+    /** @param {string} label @param {string} [kind] @returns {string} the entity's id */
     entity(label, kind = "person") {
       return ents.createEntity({ kind, label, note: "a subject the test registers", declaredBy: MEMBER }).entity_id;
     },
@@ -241,7 +252,7 @@ export function world({ view = testView(), now = null, profiles = true } = {}) {
       return r;
     },
     /* A proceeding registered with its facet {forum, kind, number} by entities (its R45). */
-    /** @param {string} label @param {string} [kind] */
+    /** @param {string} label @param {string} [kind] @returns {string} the proceeding's entity id */
     proceeding(label, kind = "commitment_suit") {
       const forum = w.entity(`${label}, its forum`, "institution");
       const r = ents.createEntity({ kind: "proceeding", label, note: "a proceeding the test registers", declaredBy: MEMBER,
@@ -253,8 +264,13 @@ export function world({ view = testView(), now = null, profiles = true } = {}) {
     /** @param {EventOptions} [options] */
     event({ kind = "meeting", value = null, by = MEMBER, capture = null, dkind = "meeting", ...rest } = {}) {
       const s = capture || w.capture(`c-${Math.random()}`);
-      const att = value === null ? { captureSha: s, extent: { kind: "document" } }
-        : { datedFactId: ev.recordDatedFact({ captureSha: s, extent: { kind: "document" }, kind: dkind, value, method: "read by a member", by }).dated_fact.dated_fact_id };
+      /** @param {string} v @returns {string} the dated fact's id */
+      const fact = (v) => {
+        const r = ev.recordDatedFact({ captureSha: s, extent: { kind: "document" }, kind: dkind, value: v, method: "read by a member", by });
+        if (!r.ok) throw new Error(`fixture: recordDatedFact refused ${r.reason}: ${r.detail}`);
+        return r.dated_fact.dated_fact_id;
+      };
+      const att = value === null ? { captureSha: s, extent: { kind: "document" } } : { datedFactId: fact(value) };
       return ev.createEvent({ kind, attestations: [att], by, ...rest });
     },
   };

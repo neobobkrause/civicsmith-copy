@@ -1,8 +1,19 @@
 /* The fixtures events publishes for the modules that use it (K4990, K4993, K4995, K5044). Each is made by events' real
  * code when it is called, over a fresh `world()`, never stored; each is checked by `fixtures.test.mjs`. */
 import { world, MEMBER, OUTSIDER, MACHINE } from "./fixture.mjs";
+/** @import { CreateAnswer, DatedFactAnswer, EventView } from "../../../src/events/index.mjs" */
 
 const doc = { kind: "document" };
+/** @param {CreateAnswer} r an event these fixtures create @returns {string} its id */
+const eventIdOf = (r) => {
+  if (!("ok" in r) || !r.ok) throw new Error(`fixtures: createEvent refused: ${JSON.stringify(r)}`);
+  return r.event_id;
+};
+/** @param {DatedFactAnswer} r a dated fact these fixtures record @returns {string} its id */
+const datedFactIdOf = (r) => {
+  if (!r.ok) throw new Error(`fixtures: recordDatedFact refused ${r.reason}: ${r.detail}`);
+  return r.dated_fact.dated_fact_id;
+};
 
 /** events.recordedBy over a capture with an extent that is no extent of a known kind: EXTENT_MALFORMED, whole.
  *  @param {unknown} [malformed] the extent asked about, absent is "page 1" */
@@ -17,7 +28,7 @@ export function recordedByMalformedExtent(malformed = "page 1") {
  *  none to relay), `disagree` the answer of two standing relations ordering the pair both ways. */
 export function sequenceUndetermined() {
   const w = world();
-  const a = w.event({ value: "2026-07-01" }).event_id, b = w.event({ value: "2026-07-01" }).event_id;
+  const a = eventIdOf(w.event({ value: "2026-07-01" })), b = eventIdOf(w.event({ value: "2026-07-01" }));
   const withWhy = w.ev.sequence({ a, b, viewer: MEMBER });
   const { why, ...withoutWhy } = withWhy;
   const s = w.capture("order");
@@ -48,7 +59,7 @@ export function usesOf() {
   const decider = w.entity("Dana Director"), subject = w.entity("Owen Owner");
   /** @param {number} n */
   const page = (n) => ({ captureSha: s, extent: { kind: "pdf-page", page: n } });
-  const fact = w.ev.recordDatedFact({ captureSha: s, extent: { kind: "pdf-page", page: 0 }, kind: "signed", value: "2026-03-04", method: "read by a member", by: MEMBER }).dated_fact.dated_fact_id;
+  const fact = datedFactIdOf(w.ev.recordDatedFact({ captureSha: s, extent: { kind: "pdf-page", page: 0 }, kind: "signed", value: "2026-03-04", method: "read by a member", by: MEMBER }));
   const common = { provision: { standard: "STD-2026-0001", portion: "§4.2" }, statedReason: page(1), attestations: [{ datedFactId: fact }],
     participants: [{ entityId: decider, role: "decider", attestation: 0 }, { entityId: subject, role: "subject", attestation: 0 }], by: MEMBER };
   const made = {
@@ -63,10 +74,12 @@ export function usesOf() {
 export function timelineUndated() {
   const w = world();
   const p = w.entity("Una");
-  const e = w.ev.createEvent({ kind: "meeting", attestations: [{ captureSha: w.capture("undated"), extent: doc }], by: MEMBER,
-    participants: [{ entityId: p, role: "present", attestation: 0 }] }).event_id;
+  const e = eventIdOf(w.ev.createEvent({ kind: "meeting", attestations: [{ captureSha: w.capture("undated"), extent: doc }], by: MEMBER,
+    participants: [{ entityId: p, role: "present", attestation: 0 }] }));
   const t = w.ev.timeline({ set: [p], viewer: MEMBER });
-  return { timeline: t, item: t.world.placed_nowhere.find((i) => i.event_id === e), view: w.ev.readEvent({ eventId: e, viewer: MEMBER }).event };
+  if (!t.ok || !t.world) throw new Error(`fixtures: timeline answered no world: ${JSON.stringify(t)}`);
+  const v = w.ev.readEvent({ eventId: e, viewer: MEMBER });
+  return { timeline: t, item: t.world.placed_nowhere.find((i) => i.event_id === e), view: "event" in v ? v.event : undefined };
 }
 
 /** The event view (`readEvent`) for an event whose governing dated attestation the viewer cannot see (R50): `why` is the
@@ -77,8 +90,10 @@ export function timelineDatedHidden() {
   const project = "PROJ-2026-0001-f";
   w.project(project, "alice");
   const hidden = w.capture("gov", { bundleId: "INFO-2026-0003-gov", project });
-  const hf = w.ev.recordDatedFact({ captureSha: hidden, extent: doc, kind: "meeting", value: "2026-06-01", method: "m", by: MEMBER }).dated_fact.dated_fact_id;
-  const e = w.ev.createEvent({ kind: "meeting", attestations: [{ datedFactId: hf }, { captureSha: w.capture("seen"), extent: doc }], by: MEMBER,
-    participants: [{ entityId: p, role: "present", attestation: 1 }] }).event_id;
-  return { outsider: w.ev.readEvent({ eventId: e, viewer: OUTSIDER }).event, member: w.ev.readEvent({ eventId: e, viewer: MEMBER }).event };
+  const hf = datedFactIdOf(w.ev.recordDatedFact({ captureSha: hidden, extent: doc, kind: "meeting", value: "2026-06-01", method: "m", by: MEMBER }));
+  const e = eventIdOf(w.ev.createEvent({ kind: "meeting", attestations: [{ datedFactId: hf }, { captureSha: w.capture("seen"), extent: doc }], by: MEMBER,
+    participants: [{ entityId: p, role: "present", attestation: 1 }] }));
+  /** @param {string} viewer @returns {EventView | undefined} the event's view, as the viewer reads it */
+  const view = (viewer) => { const r = w.ev.readEvent({ eventId: e, viewer }); return "event" in r ? r.event : undefined; };
+  return { outsider: view(OUTSIDER), member: view(MEMBER) };
 }
