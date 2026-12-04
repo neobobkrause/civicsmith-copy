@@ -12,10 +12,12 @@ const AT = "2026-10-24T10:00:00Z";
 const setup = () => {
   const b = bucket();
   const f = fresh({ evidence: b, env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
-  f.c.provenance.homeOf = (captureSha) => {
+  const provenance = f.c.provenance;
+  if (!provenance) throw new TypeError("Cannot set properties of null (setting 'homeOf')");
+  Object.assign(provenance, { homeOf: (/** @type {string} */ captureSha) => {
     const r = [...f.s.sql.exec(`SELECT r.bundle_id FROM register r JOIN bundles b ON b.bundle_id = r.bundle_id WHERE r.capture_sha = ?`, captureSha)][0];
     return r ? { bundleId: r.bundle_id } : null;
-  };
+  } });
   return { ...f, b, prov: f.c.provenance };
 };
 /* the registrar as plane wires it: a synchronous write the pull's transaction rolls back with, so the stub is made part of record-core's
@@ -44,12 +46,12 @@ test("R28 (G126): a pull of new bytes leaves exactly one reading row, keyed by t
   const d = sha("new bytes for the group");
   assert.deepEqual(j.rows(), [], "nothing is registered before the pull");
   const r = await w.c.pullKnock({ knockId: k.knockId, by: BY, at: AT });
-  assert.equal(r.ok, true); assert.equal(r.existed, false);
-  assert.equal(r.capture.sha256, d);
+  assert.equal(r.ok, true); assert.equal("existed" in r ? r.existed : undefined, false);
+  assert.equal("capture" in r ? r.capture.sha256 : undefined, d);
   assert.equal("jobs" in r, false, "a registrar held: the answer has no note of missing rows");
   const rows = j.rows();
   assert.equal(rows.length, 1);
-  assert.equal(rows[0].kind, "reading"); assert.equal(rows[0].sha, d); assert.equal(rows[0].carrier, r.document.file);
+  assert.equal(rows[0].kind, "reading"); assert.equal(rows[0].sha, d); assert.equal(rows[0].carrier, "document" in r && r.document ? r.document.file : undefined);
   assert.equal(j.armed(), true, "the alarm is armed after the commit");
   assert.deepEqual(inboxRow(w, k.knockId), { status: "pulled", capture_sha: d, pulled_by: BY });
   /* control: a pull through the reasoned resolve registers the same one row */
@@ -65,14 +67,14 @@ test("R28 (G126): a pull of bytes already pulled, or held by the record, registe
   const k = await knockOf(w, "pulled twice");
   await w.c.pullKnock({ knockId: k.knockId, by: BY, at: AT });
   const again = await w.c.pullKnock({ knockId: k.knockId, by: BY });
-  assert.equal(again.existed, true);
+  assert.equal("existed" in again ? again.existed : undefined, true);
   assert.equal(j.rows().length, 1, "a knock already pulled registers no second row");
   /* bytes the record already holds: the pull writes nothing, so no row */
   const h = setup(); const jh = registrar(h);
   const kh = await knockOf(h, "already in the record");
   register(h.s, sha("already in the record"), "BUNDLE-1");
   const rh = await h.c.pullKnock({ knockId: kh.knockId, by: BY, viewer: "member:alice", at: AT });
-  assert.equal(rh.existed, true); assert.equal(rh.holder, "BUNDLE-1");
+  assert.equal("existed" in rh ? rh.existed : undefined, true); assert.equal("holder" in rh ? rh.holder : undefined, "BUNDLE-1");
   assert.deepEqual(jh.rows(), [], "a pull of held bytes leaves no new row");
   /* idempotent: the registrar holds a row for the digest already; the pull re-arms it and adds none */
   const i = setup(); const ji = registrar(i);
@@ -92,15 +94,15 @@ test("R28 (G126): a registrar that refuses, or throws, rolls the pull back and i
     const before = everything(w.rows).filter(([t]) => t !== "inbox");
     const inboxBefore = inboxRow(w, k.knockId);
     const r = await w.c.pullKnock({ knockId: k.knockId, by: BY, at: AT });
-    assert.equal(r.ok, false); assert.equal(r.reason, "JOB_NOT_REGISTERED"); assert.equal(r.knockId, k.knockId);
-    assert.equal(typeof r.detail, "string"); assert.equal("document" in r, false);
-    assert.equal(r.job.kind, "reading");
+    assert.equal(r.ok, false); assert.equal("reason" in r ? r.reason : undefined, "JOB_NOT_REGISTERED"); assert.equal("knockId" in r ? r.knockId : undefined, k.knockId);
+    assert.equal(typeof ("detail" in r ? r.detail : undefined), "string"); assert.equal("document" in r, false);
+    assert.equal("job" in r ? r.job.kind : undefined, "reading");
     /* the fixture's provenance keeps receipts in memory, outside the SQL transaction; the actor table is SQL, and is one of the tables compared */
     assert.deepEqual(everything(w.rows).filter(([t]) => t !== "inbox"), before, "no actor and no other row");
     assert.deepEqual(inboxRow(w, k.knockId), inboxBefore, "the knock is unpulled");
     /* the refusal reaches the reasoned resolve alike */
     const rr = await w.c.inboxResolve({ knockId: k.knockId, status: "pulled", by: BY, reason: "why", at: AT });
-    assert.equal(rr.reason, "JOB_NOT_REGISTERED");
+    assert.equal("reason" in rr ? rr.reason : undefined, "JOB_NOT_REGISTERED");
     /* control: with the registrar restored, the same knock is brought in */
     const j = registrar(w);
     const ok = await w.c.pullKnock({ knockId: k.knockId, by: BY, at: AT });
@@ -126,7 +128,7 @@ test("R28 (G126): a kill between the held bytes and the transaction finds no pul
   const v = setup(); const jv = registrar(v);
   const kv = await knockOf(v, "within says no");
   const rv = await v.c.pullKnock({ knockId: kv.knockId, by: BY, at: AT, within: () => ({ ok: false, reason: "PROMOTION_REFUSED" }) });
-  assert.equal(rv.reason, "PROMOTION_REFUSED");
+  assert.equal("reason" in rv ? rv.reason : undefined, "PROMOTION_REFUSED");
   assert.deepEqual(jv.rows(), []);
   assert.equal(inboxRow(v, kv.knockId).status, "new");
 });
@@ -135,8 +137,8 @@ test("R28 (G126): with no registrar the pull says so in its answer and is otherw
   const w = setup();
   const k = await knockOf(w, "no registrar anywhere");
   const r = await w.c.pullKnock({ knockId: k.knockId, by: BY, at: AT });
-  assert.equal(r.ok, true); assert.equal(r.existed, false);
-  assert.deepEqual(r.jobs, { not_registered: [{ kind: "reading", reason: "NO_REGISTRAR" }] });
+  assert.equal(r.ok, true); assert.equal("existed" in r ? r.existed : undefined, false);
+  assert.deepEqual("jobs" in r ? r.jobs : undefined, { not_registered: [{ kind: "reading", reason: "NO_REGISTRAR" }] });
   assert.equal(inboxRow(w, k.knockId).status, "pulled");
   /* the call's registrar */
   const o = setup(); const jo = jobRegistrarStub();

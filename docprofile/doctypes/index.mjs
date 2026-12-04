@@ -74,9 +74,11 @@
  * @typedef {View | ViewSections} ReaderView
  */
 /**
- * What a reader's view is read from: the context a content type is handed, of which only `view` is read here.
- * @typedef {Object} ViewContext
- * @property {ReaderView | null | undefined} [view]
+ * What a reader's view is read from: the context a content type is handed, of which only `view` is read here. `view` is
+ * read-only, as `DoctypeContext` states it, so the two state it alike and a `DoctypeContext` is one of these — a reader
+ * that takes a `ViewContext` (`vocabPatterns`, `vocabulary`, `readerView`) is handed the whole `DoctypeContext`
+ * (roster-reader `lines.mjs:272`, `318`).
+ * @typedef {{ readonly view?: ReaderView | null | undefined }} ViewContext
  */
 /**
  * IC-1's `pdf-page` arm (R23, R34): the 0-based page index, its 1-based human form, and no rectangle.
@@ -208,8 +210,11 @@
  * What a content type is handed (R19, R20, R37 to R40): what the caller knows about the document, with the text, and what this
  * module adds for the type (the locator, the other types the text satisfies, the supplied structure, the window and the work
  * budget). `headers`, `locator`, `content_type` and `charset` are what site-profiles reads of a fetch; `handler` and `kind`
- * are site-profiles' `identify`'s.
- * @typedef {{ readonly text?: string, readonly headers?: HeaderMap | undefined, readonly locator?: string | undefined, readonly content_type?: string | undefined, readonly charset?: string | undefined, readonly handler?: StackHandler | undefined, readonly kind?: string | undefined, readonly view?: ReaderView | null | undefined, readonly at?: string | null | undefined, readonly now?: string | undefined, readonly pages?: SuppliedPage[], readonly sheets?: SuppliedSheet[], readonly locate?: Locate, readonly alsoSatisfies?: (selfKey?: string) => string[], readonly supplied?: SuppliedText | null, readonly window?: ClassifyWindow, readonly work?: ClassifyWork, readonly events?: CatalogueEvent[] }} DoctypeContext
+ * are site-profiles' `identify`'s. `headers`, `locator` and `content_type` may each be null, as a caller that knows none of
+ * them hands it (reading-pipeline hands `doctypeFor` a null locator and content_type; extraction's reread hands `readText`
+ * null for all three, where null and undefined are not the same to a reader's destructuring default). `origin` is where the
+ * capture came from, as its caller states it (doorbell, acquisition N615), read by a content type that cares.
+ * @typedef {{ readonly text?: string, readonly headers?: HeaderMap | null | undefined, readonly locator?: string | null | undefined, readonly content_type?: string | null | undefined, readonly charset?: string | undefined, readonly origin?: JsonValue | undefined, readonly handler?: StackHandler | undefined, readonly kind?: string | undefined, readonly view?: ReaderView | null | undefined, readonly at?: string | null | undefined, readonly now?: string | undefined, readonly pages?: SuppliedPage[], readonly sheets?: SuppliedSheet[], readonly locate?: Locate, readonly alsoSatisfies?: (selfKey?: string) => string[], readonly supplied?: SuppliedText | null, readonly window?: ClassifyWindow, readonly work?: ClassifyWork, readonly events?: CatalogueEvent[] }} DoctypeContext
  */
 /**
  * What a content type's `detect` answers (R4): site-profiles' recogniser answer, so a content type is a recogniser of the
@@ -240,7 +245,14 @@
  */
 /**
  * A content type registered through the seam (R4, R36; doctypes R1): its key, label and version, whether it is the fallback,
- * its watching contract (R29), and its four answers. A type's reading is its own.
+ * its watching contract (R29), and its four answers. A type's reading is its own, so a type is generic over that reading `R`:
+ * `parse` answers an `R`, and `assess` and `connections` take two of them — a type whose reading is not `TypeReading`
+ * (a roster's rows, an org chart's units, legistar's own rows) states its own (roster-reader staff_roster R2, org_chart R3).
+ * `R` defaults to `TypeReading`, the reading the registry, the pipeline and `readText` treat every type's reading as; the
+ * registry holds a type by `RegistrableType`, which states no reading, so a type of any reading registers, and a type's own
+ * `parse`/`assess`/`connections` run only over its own reading (`doctypeFor`'s classification, then the pipeline and
+ * `readText` for the type it picked), never across two types.
+ * @template [R=TypeReading]
  * @typedef {Object} ContentType
  * @property {string} key
  * @property {string} [label]
@@ -248,9 +260,23 @@
  * @property {boolean} [fallback]
  * @property {string} [contract]
  * @property {(ctx: DoctypeContext) => TypeDetection | null | undefined} detect
- * @property {((ctx: DoctypeContext) => TypeReading | null | undefined) | undefined} [parse]
- * @property {((before: TypeReading | null | undefined, after: TypeReading | null | undefined, ctx: DoctypeContext) => TypeAssessment | null | undefined) | undefined} [assess]
- * @property {((before: TypeReading | null | undefined, after: TypeReading | null | undefined, ctx: DoctypeContext) => Connection[] | null | undefined) | undefined} [connections]
+ * @property {((ctx: DoctypeContext) => R | null | undefined) | undefined} [parse]
+ * @property {((before: R | null | undefined, after: R | null | undefined, ctx: DoctypeContext) => TypeAssessment | null | undefined) | undefined} [assess]
+ * @property {((before: R | null | undefined, after: R | null | undefined, ctx: DoctypeContext) => Connection[] | null | undefined) | undefined} [connections]
+ */
+/**
+ * A content type as the registry holds and recognises it (R4, R36): its key, metadata and `detect`, stating no reading. The
+ * registry walks its members by `detect` alone, so it holds a type of ANY reading by this head; a type's `parse`, `assess`
+ * and `connections`, each over that type's own reading, are called only by that type's own classification (the pipeline,
+ * `readText`), never by the registry. Every `ContentType<R>` is one of these, so `registerDoctype` takes a type of any
+ * reading (`registerDoctype(staffRoster)`, roster-reader seam.test.mjs:19).
+ * @typedef {Object} RegistrableType
+ * @property {string} key
+ * @property {string} [label]
+ * @property {number} [version]
+ * @property {boolean} [fallback]
+ * @property {string} [contract]
+ * @property {(ctx: DoctypeContext) => TypeDetection | null | undefined} detect
  */
 /**
  * A record of counts by label, as a fact of an entity: an item's vote tally as the clerk recorded it (`{ aye: 3, excused: 1 }`).
@@ -307,25 +333,38 @@
  * @property {string} [why]
  */
 /**
- * One fact that moved between two readings of one entity.
- * @typedef {Object} MovedFact
- * @property {string} fact
- * @property {EntityFact | undefined} was
- * @property {EntityFact | undefined} now
+ * What `diffEntities` can diff (R34): a stable key, a label that may be absent, and facts that may be any JSON value, each
+ * compared by `String()`. A content type's own `Entity` is one of these, and so is a caller's own row kind whose labels may
+ * be null and whose facts may be objects or any other JSON value (a legislative item's rows, a roster row's;
+ * legistar-reader R9, R12), which `diffEntities` hands back unchanged.
+ * @typedef {Object} DiffableEntity
+ * @property {string} key
+ * @property {string | null} label
+ * @property {{ readonly [fact: string]: JsonValue }} facts
  */
 /**
- * An entity whose facts moved, with its reading before.
+ * One fact that moved between two readings of one entity. A fact may be any JSON value (`DiffableEntity`), compared by
+ * `String()`, so `was` and `now` are any JSON value or absent.
+ * @typedef {Object} MovedFact
+ * @property {string} fact
+ * @property {JsonValue | undefined} was
+ * @property {JsonValue | undefined} now
+ */
+/**
+ * An entity whose facts moved, with its reading before: the entity and its earlier reading are the caller's own kind `E`.
+ * @template {DiffableEntity} [E=Entity]
  * @typedef {Object} AlteredEntity
- * @property {Entity} entity
- * @property {Entity} was
+ * @property {E} entity
+ * @property {E} was
  * @property {MovedFact[]} moved
  */
 /**
- * Two entity sets diffed by key.
+ * Two entity sets diffed by key, handing back the caller's own entities of kind `E`.
+ * @template {DiffableEntity} [E=Entity]
  * @typedef {Object} EntityDiff
- * @property {Entity[]} gone
- * @property {Entity[]} appeared
- * @property {AlteredEntity[]} altered
+ * @property {E[]} gone
+ * @property {E[]} appeared
+ * @property {AlteredEntity<E>[]} altered
  * @property {number} before_count
  * @property {number} after_count
  */
@@ -865,19 +904,25 @@ export function temporal(from, to, relation, { at, expected_by, why } = {}) {
 /** Diff two entity sets by key, reporting which FACTS moved rather than that the
  *  entity differs. A content type decides what each moved fact means; this only
  *  finds them.
- *  @param {Entity[]} before
- *  @param {Entity[]} after
- *  @returns {EntityDiff} */
+ *
+ *  It takes the caller's own entities of kind `E` — a content type's `Entity`, or a reader's own row kind whose labels may
+ *  be null and whose facts may be any JSON value (legistar-reader R9, R12) — compares each fact by `String()` as it always
+ *  has, and hands the caller's own entities back (`gone`, `appeared` and each altered `entity`/`was` are `E`). It reads only
+ *  each entity's `key` and `facts`.
+ *  @template {DiffableEntity} E
+ *  @param {E[]} before
+ *  @param {E[]} after
+ *  @returns {EntityDiff<E>} */
 export function diffEntities(before, after) {
-  /** @type {Map<string, Entity>} */
-  const b = new Map(before.map(/** @param {Entity} e @returns {[string, Entity]} */ (e) => [e.key, e]));
-  /** @type {Map<string, Entity>} */
-  const a = new Map(after.map(/** @param {Entity} e @returns {[string, Entity]} */ (e) => [e.key, e]));
-  /** @type {Entity[]} */
+  /** @type {Map<string, E>} */
+  const b = new Map(before.map(/** @param {E} e @returns {[string, E]} */ (e) => [e.key, e]));
+  /** @type {Map<string, E>} */
+  const a = new Map(after.map(/** @param {E} e @returns {[string, E]} */ (e) => [e.key, e]));
+  /** @type {E[]} */
   const gone = [];
-  /** @type {Entity[]} */
+  /** @type {E[]} */
   const appeared = [];
-  /** @type {AlteredEntity[]} */
+  /** @type {AlteredEntity<E>[]} */
   const altered = [];
   for (const [k, was] of b) {
     const now = a.get(k);
