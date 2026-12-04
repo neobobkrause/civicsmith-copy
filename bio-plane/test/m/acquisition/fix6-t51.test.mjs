@@ -4,7 +4,7 @@
    renders nowhere in the request, R107 a capture decided to be no archive is not decided again); each has its control. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, run, sha, network, HTML, page } from "./fixture.mjs";
+import { world, run, sha, network, HTML, page, answerOf } from "./fixture.mjs";
 import { acquire, archiveList, notArchivesAmong, owedRun, owedFetch, openCaptures } from "../../../src/acquisition/index.mjs";
 import { makeZip } from "../../make-zip.mjs";
 
@@ -26,11 +26,11 @@ test("R107 (G12a): the second `archiveList` of a capture that is no archive make
     const c = await run(w, { [url]: octet(bytes) }, { locator: url });
     assert.equal(c.status, 200, what);
     assert.equal(notArchivesAmong(w.store, [sha(bytes)]).size, 0, `${what}: nothing is known before it is asked`);
-    const first = await archiveList(w.store, { archiveSha: sha(bytes), viewer: ADMIN });
+    const first = answerOf(await archiveList(w.store, { archiveSha: sha(bytes), viewer: ADMIN }));
     assert.deepEqual([first.ok, first.reason], [false, "NOT_AN_ARCHIVE"], what);
     assert.ok(notArchivesAmong(w.store, [sha(bytes)]).has(sha(bytes)), `${what}: it is remembered`);
     const before = evidenceCalls(w);
-    const again = await archiveList(w.store, { archiveSha: sha(bytes), viewer: ADMIN });
+    const again = answerOf(await archiveList(w.store, { archiveSha: sha(bytes), viewer: ADMIN }));
     assert.deepEqual(again, first, `${what}: the same answer`);
     assert.equal(evidenceCalls(w) - before, 0, `${what}: the second ask reads nothing`);
     const sets = notArchivesAmong(w.store, [sha(bytes), sha("never"), "short", null]);
@@ -43,16 +43,16 @@ test("R107 (G12a) controls: a ZIP archive is listed, never remembered as no arch
   const w = world();
   const z = makeZip([{ name: "a", data: "a" }, { name: "b", data: "b" }]);
   await run(w, { "https://files.example/set.zip": () => new Response(z, { headers: { "content-type": "application/zip" } }) }, { locator: "https://files.example/set.zip" });
-  const l = await archiveList(w.store, { archiveSha: sha(z), viewer: ADMIN });
+  const l = answerOf(await archiveList(w.store, { archiveSha: sha(z), viewer: ADMIN }));
   assert.deepEqual([l.ok, l.archive.opened, l.entries.length], [true, true, 2]);
   assert.equal(notArchivesAmong(w.store, [sha(z)]).size, 0, "an archive is not remembered as none");
-  const missing = await archiveList(w.store, { archiveSha: "a".repeat(64), viewer: ADMIN });
+  const missing = answerOf(await archiveList(w.store, { archiveSha: "a".repeat(64), viewer: ADMIN }));
   assert.equal(missing.reason, "ARCHIVE_NOT_HELD");
   assert.equal(notArchivesAmong(w.store, ["a".repeat(64)]).size, 0, "a digest not held is not remembered");
   /* a remembered capture whose home the viewer may not see is answered as one not held */
   const plain = new TextEncoder().encode("fenced words");
   await run(w, { "https://files.example/fenced.txt": () => new Response(plain, { headers: { "content-type": "text/plain" } }) }, { locator: "https://files.example/fenced.txt" });
-  assert.equal((await archiveList(w.store, { archiveSha: sha(plain), viewer: ADMIN })).reason, "NOT_AN_ARCHIVE");
+  assert.equal((answerOf(await archiveList(w.store, { archiveSha: sha(plain), viewer: ADMIN }))).reason, "NOT_AN_ARCHIVE");
   w.rows("CREATE TABLE IF NOT EXISTS members (member_id TEXT PRIMARY KEY, role TEXT, status TEXT)");
   w.rows("CREATE TABLE IF NOT EXISTS project_participants (project_id TEXT, member_id TEXT)");
   w.rows("CREATE TABLE IF NOT EXISTS project_sight (project_id TEXT PRIMARY KEY, setting TEXT)");
@@ -60,7 +60,7 @@ test("R107 (G12a) controls: a ZIP archive is listed, never remembered as no arch
   w.rows(`INSERT INTO bundles (bundle_id, object_type, group_id, current_state, created, last_updated, bundle_sha, project)
           VALUES ('INFO-1', 'information', 'g', 'collected', 'T', 'T', 'x', 'PROJ-1')`);
   w.prov.homes[sha(plain)] = "INFO-1";
-  const outsider = await archiveList(w.store, { archiveSha: sha(plain), viewer: "member:outsider" });
+  const outsider = answerOf(await archiveList(w.store, { archiveSha: sha(plain), viewer: "member:outsider" }));
   assert.deepEqual([outsider.ok, outsider.reason], [false, "ARCHIVE_NOT_HELD"], "the memory does not reveal what the fence withholds");
   for (const bad of [null, undefined, {}, 7, "x"]) assert.deepEqual([...notArchivesAmong(w.store, bad)], [], String(bad));
   assert.deepEqual([...notArchivesAmong(null, [sha(plain)])], []);

@@ -1,11 +1,11 @@
 /* acquisition R40 (K1852 (2); F7; K1881, K1940): when an archive opens, and how far: the per-call share, the whole tree's
    limits counted from the outermost archive, the depth bound, and the day's budget for automatic opening, each exported
    by its name and named, with its figure, by every wait. At the module's interface: `acquire` (the automatic run) and
-   `unpack(store, {archiveSha, by, cls})`. A tree or a day already near its limit is set up by writing the count the
+   `answerOf(unpack(store, {archiveSha, by, cls}))`. A tree or a day already near its limit is set up by writing the count the
    module keeps (`archive_entries`' outermost row, `unpack_days`), as a store that has run that long would hold it. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, run, sha, promoteFiled } from "./fixture.mjs";
+import { world, run, sha, promoteFiled, answerOf } from "./fixture.mjs";
 import { makeZip, nestedZip } from "../../make-zip.mjs";
 import { unpack, ARCHIVE_CHECKS, UNPACK_CALL_ENTRIES, UNPACK_CALL_BYTES, UNPACK_DAILY_BYTES, UNPACK_DAILY_ENTRIES,
          UNPACK_LIMITS } from "../../../src/acquisition/index.mjs";
@@ -35,7 +35,7 @@ test("R40: one call cuts at most UNPACK_CALL_ENTRIES entries; the rest wait for 
   assert.deepEqual([u.ok, u.documents.length, u.waiting, u.complete, "waiting_on" in u], [true, UNPACK_CALL_ENTRIES, 50, false, false]);
   assert.deepEqual(waitingOn(w, sha(z)), [null], "waiting only for the next call");
   assert.deepEqual(w.store.state.events.filter((e) => e.kind === "archive-unpack").map((e) => e.captureSha), [sha(z)], "the driver is asked once");
-  const m = await unpack(w.store, { archiveSha: sha(z), ...MEMBER });
+  const m = answerOf(await unpack(w.store, { archiveSha: sha(z), ...MEMBER }));
   assert.deepEqual([m.documents.length, m.waiting, m.complete], [50, 0, true]);
   assert.deepEqual(m.documents.map((d) => d.container.index), Array.from({ length: 50 }, (_, i) => 100 + i), "resumed from the first entry with no outcome");
   /* negative control: an archive within one call's share is complete in one call, and asks no continuation */
@@ -50,7 +50,7 @@ test("R40: one call cuts at most UNPACK_CALL_BYTES declared uncompressed; the fi
   const z = makeZip([{ name: "a.bin", data: new Uint8Array(big) }, { name: "b.bin", data: new Uint8Array(big).fill(1) }]);
   const r = await capture(w, z);
   assert.deepEqual([r.body.unpack.documents.length, r.body.unpack.waiting], [1, 1], "40 + 40 MiB is over the 64 MiB share");
-  const m = await unpack(w.store, { archiveSha: sha(z), ...MEMBER });
+  const m = answerOf(await unpack(w.store, { archiveSha: sha(z), ...MEMBER }));
   assert.deepEqual([m.documents.length, m.complete], [1, true]);
   assert.equal(m.documents[0].capture.bytes, big);
 });
@@ -63,13 +63,13 @@ test("R40: the whole tree under the outermost archive is held to ARCHIVE_TREE_EN
     /* the tree has already spent all but one entry, or all but one byte, of its share */
     w.rows(`UPDATE archive_entries SET ${col}=? WHERE archive_sha=? AND idx=-1`, figure - 1, sha(z));
     promoteFiled(w);
-    const d = await unpack(w.store, { archiveSha: sha(z), ...DAEMON });
+    const d = answerOf(await unpack(w.store, { archiveSha: sha(z), ...DAEMON }));
     assert.equal(d.ok, true);
     assert.ok(d.documents.length <= 1, `${name}: at most what fits`);
     assert.deepEqual([d.complete, d.waiting_on.code, d.waiting_on.limit, d.waiting_on.check, d.waiting_on.translation],
                      [false, name, figure, ARCHIVE_CHECKS[name].check, ARCHIVE_CHECKS[name].translation], name);
     assert.deepEqual(waitingOn(w, sha(z)), [name], "each waiting entry names it");
-    const m = await unpack(w.store, { archiveSha: sha(z), ...MEMBER });
+    const m = answerOf(await unpack(w.store, { archiveSha: sha(z), ...MEMBER }));
     assert.deepEqual([m.complete, "waiting_on" in m], [true, false], `${name}: a member goes past it`);
     assert.deepEqual(waitingOn(w, sha(z)), []);
   }
@@ -86,7 +86,7 @@ test("R40: a file that is itself an archive counts towards the archive it was cu
   /* three entries of room left in the outermost tree: the nested archive's cuts spend it, then wait */
   w.rows("UPDATE archive_entries SET tree_entries=? WHERE archive_sha=? AND idx=-1", ARCHIVE_TREE_ENTRIES_MAX - 3, sha(outer));
   promoteFiled(w);
-  const d = await unpack(w.store, { archiveSha: sha(inner), ...DAEMON });
+  const d = answerOf(await unpack(w.store, { archiveSha: sha(inner), ...DAEMON }));
   assert.deepEqual([d.documents.length, d.waiting, d.waiting_on.code], [3, 2, "ARCHIVE_TREE_ENTRIES_MAX"]);
   assert.equal(w.rows("SELECT tree_entries FROM archive_entries WHERE archive_sha=? AND idx=-1", sha(outer))[0].tree_entries,
                ARCHIVE_TREE_ENTRIES_MAX, "counted on the outermost archive");
@@ -95,7 +95,7 @@ test("R40: a file that is itself an archive counts towards the archive it was cu
   /* negative control: with room in the outermost tree, the nested archive opens whole */
   w.rows("UPDATE archive_entries SET tree_entries=0 WHERE archive_sha=? AND idx=-1", sha(outer));
   promoteFiled(w);
-  const again = await unpack(w.store, { archiveSha: sha(inner), ...DAEMON });
+  const again = answerOf(await unpack(w.store, { archiveSha: sha(inner), ...DAEMON }));
   assert.deepEqual([again.documents.length, again.complete], [2, true]);
   assert.equal(again.documents[0].locator, `${URL1}#zip:0#zip:3`, "a nested file's address is under its archive's");
 });
@@ -108,7 +108,7 @@ test("R40: an archive opens only at a depth of at most ARCHIVE_DEPTH_MAX, the ou
   for (let level = 2; level <= ARCHIVE_DEPTH_MAX; level++) {
     assert.equal(r.nested.length, 1, `level ${level - 1} files the next archive`);
     seen.push(r.nested[0]);
-    r = await unpack(w.store, { archiveSha: r.nested[0], ...DAEMON });
+    r = answerOf(await unpack(w.store, { archiveSha: r.nested[0], ...DAEMON }));
     assert.equal(r.ok, true);
   }
   /* the archive at depth ARCHIVE_DEPTH_MAX + 1 is filed as a file */
@@ -116,12 +116,12 @@ test("R40: an archive opens only at a depth of at most ARCHIVE_DEPTH_MAX, the ou
   const deepest = r.nested[0];
   assert.equal(w.store.state.events.some((e) => e.captureSha === deepest), false, "nothing queues an archive past the depth bound");
   for (const who of [DAEMON, MEMBER]) {
-    const d = await unpack(w.store, { archiveSha: deepest, ...who });
+    const d = answerOf(await unpack(w.store, { archiveSha: deepest, ...who }));
     assert.deepEqual([d.ok, d.documents.length, d.complete, d.waiting_on.code, d.waiting_on.limit],
                      [true, 0, false, "ARCHIVE_DEPTH_MAX", ARCHIVE_DEPTH_MAX], JSON.stringify(who));
   }
   assert.equal(w.rows("SELECT COUNT(*) AS n FROM archive_entries WHERE archive_sha=?", deepest)[0].n, 0, "nothing of it is recorded as opened");
-  const l = await w.acq.archiveList({ archiveSha: deepest, viewer: "class:admin" });
+  const l = answerOf(await w.acq.archiveList({ archiveSha: deepest, viewer: "class:admin" }));
   assert.deepEqual([l.archive.opened, l.entries.map((e) => e.waiting_on)], [false, ["ARCHIVE_DEPTH_MAX"]]);
   /* negative control: the archive at depth ARCHIVE_DEPTH_MAX opened */
   assert.equal(w.rows("SELECT depth FROM archive_entries WHERE archive_sha=? AND idx=-1", seen[ARCHIVE_DEPTH_MAX - 1])[0].depth, ARCHIVE_DEPTH_MAX);
@@ -142,7 +142,7 @@ test("R40: automatic opening is held to UNPACK_DAILY_ENTRIES and UNPACK_DAILY_BY
                      [0, 3, name, figure], name);
     assert.deepEqual(waitingOn(w, sha(z)), [name]);
     const before = w.rows("SELECT entries FROM unpack_days WHERE day=?", today())[0].entries;
-    const m = await unpack(w.store, { archiveSha: sha(z), ...MEMBER });
+    const m = answerOf(await unpack(w.store, { archiveSha: sha(z), ...MEMBER }));
     assert.deepEqual([m.documents.length, m.complete], [3, true], `${name}: a member goes past it`);
     assert.equal(w.rows("SELECT entries FROM unpack_days WHERE day=?", today())[0].entries, before + 3, "and counts towards the day");
   }
@@ -173,7 +173,7 @@ test("R40 (N998): the day an unpack counts its cuts towards is the UTC day of th
   const before = Object.fromEntries(w.rows("SELECT day, entries FROM unpack_days").map((r) => [r.day, r.entries]));
   let m;
   globalThis.Date = Stepping;
-  try { m = await unpack(w.store, { archiveSha: sha(z), ...MEMBER }); }
+  try { m = answerOf(await unpack(w.store, { archiveSha: sha(z), ...MEMBER })); }
   finally { globalThis.Date = RealDate; }
   assert.deepEqual([m.ok, m.documents.length, m.complete], [true, 3, true]);
   const stated = [...new Set(m.documents.map((d) => d.retrieved.slice(0, 10)))];

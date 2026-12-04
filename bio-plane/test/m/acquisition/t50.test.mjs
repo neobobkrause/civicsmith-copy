@@ -5,13 +5,17 @@
    acquire.test.mjs's. */
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { world, run, sha, HTML, page, text, network } from "./fixture.mjs";
+import { world, run, sha, HTML, page, text, network, answerOf } from "./fixture.mjs";
 import { makeZip } from "../../make-zip.mjs";
 import { acquire, openCaptures, unpack, keyedFetch, ARCHIVE_CHECKS, ARCHIVE_CHECK_READS, OPEN_CAPTURES_MAX, FOR_MAX,
          evidenceStorageAbsent, INSTALLATION_CHECKS, ACQUISITION_CHECKS } from "../../../src/acquisition/index.mjs";
 import { ARCHIVE_LIMITS } from "../../../src/ooxml.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 import * as jurisdictions from "../../../../jurisdictions/index.mjs";
+/** @import { FixtureSessionSave } from './fixture.mjs' */
+/** @import { AcquireBodyIn, AcquireOpts, CaptureStore } from '../../../src/acquisition/index.mjs' */
+/** @import { JsonValue } from '../../../src/record-core/index.mjs' */
+/** @import { Profile } from '../../../../jurisdictions/types.mjs' */
 
 const URL1 = "https://a.example/doc";
 const Q = "QUESTION-2026-0007";
@@ -66,11 +70,11 @@ test("R47: `for` null, absent or from a caller that is not a member session answ
   /* R95: the one key `acquire` adds to any answer, its times, is set aside by name */
   const strip = (r) => { const { timings, ...bare } = r.body; return JSON.stringify(bare); };
   const base = strip(await run(world(), { [URL1]: () => text("d") }, { locator: URL1 }));
-  for (const [what, body, o] of [["null", { locator: URL1, for: null }, {}], ["undefined", { locator: URL1, for: undefined }, {}],
+  for (const [what, body, o] of /** @type {Array<[string, AcquireBodyIn, AcquireOpts]>} each case: its name, the body, the caller */ ([["null", { locator: URL1, for: null }, {}], ["undefined", { locator: URL1, for: undefined }, {}],
                                  ["a daemon, valid", { locator: URL1, for: Q }, { cls: "daemon", member: false, sessMember: null, captureRequest: { locator: URL1 } }],
                                  ["a daemon, 5", { locator: URL1, for: 5 }, { cls: "daemon", member: false, sessMember: null, captureRequest: { locator: URL1 } }],
                                  ["not a member session, 5", { locator: URL1, for: 5 }, { cls: "admin", member: false, sessMember: "m1" }],
-                                 ["a member flag with no member", { locator: URL1, for: 5 }, { cls: "member", member: true, sessMember: null }]]) {
+                                 ["a member flag with no member", { locator: URL1, for: 5 }, { cls: "member", member: true, sessMember: null }]])) {
     const w = world();
     const calls = [];
     w.store.recordCapturedFor = (a) => { calls.push(a); return { recorded: true }; };
@@ -95,7 +99,7 @@ test("R47, R29 (C-139.21): a `for` that is not a non-blank string of at most 200
   assert.equal(row.check, "C-139.21");
   assert.equal(row.translation, word("refusal.BAD_FOR"));
   assert.ok(hasWord("refusal.BAD_FOR"));
-  for (const bad of [5, true, 0, "", "   ", "\n\t", "x".repeat(201), "x".repeat(5000), {}, ["Q"], { id: Q }]) {
+  for (const bad of /** @type {JsonValue[]} each `for` refused */ ([5, true, 0, "", "   ", "\n\t", "x".repeat(201), "x".repeat(5000), {}, ["Q"], { id: Q }])) {
     const w = world();
     const calls = [];
     w.store.recordCapturedFor = (a) => { calls.push(a); return { recorded: true }; };
@@ -217,8 +221,8 @@ test("R46 R19 (controls): a session parked by the daemon, by another caller or b
   for (const s of w.store.state.sessions.values()) assert.equal("opened_by" in s.state, false, "no member recorded for a caller that is no member session");
   for (const by of ["m1", "daemon", "class:admin", "admin", "bio-monitor"]) assert.deepEqual(openCaptures(w.store, { by, now }).captures, [], by);
   /* a session saved before R19 (no member in its state), and one whose state is unreadable */
-  w.store.saveCaptureSession({ session: "cs_old", locator: "https://w.example/old", primarySha: "a".repeat(64), primaryFile: "snapshots/old", base: "https://w.example/old", state: { queue: [{}] } });
-  w.store.saveCaptureSession({ session: "cs_bad", locator: "https://w.example/bad", primarySha: "b".repeat(64), primaryFile: "snapshots/bad", base: "https://w.example/bad", state: "not an object" });
+  w.store.saveCaptureSession(/** @type {FixtureSessionSave} a hand-written session, as the store saves it */ (/** @type {unknown} */ ({ session: "cs_old", locator: "https://w.example/old", primarySha: "a".repeat(64), primaryFile: "snapshots/old", base: "https://w.example/old", state: { queue: [{}] } })));
+  w.store.saveCaptureSession(/** @type {FixtureSessionSave} a hand-written session, as the store saves it */ (/** @type {unknown} */ ({ session: "cs_bad", locator: "https://w.example/bad", primarySha: "b".repeat(64), primaryFile: "snapshots/bad", base: "https://w.example/bad", state: "not an object" })));
   w.store.saveCaptureSession({ session: "cs_noq", locator: "https://w.example/noq", primarySha: "c".repeat(64), primaryFile: "snapshots/noq", base: "https://w.example/noq", state: { opened_by: "m1" } });
   assert.deepEqual(openCaptures(w.store, { by: "m1", now }).captures, [], "no member, unreadable state, nothing outstanding: none is listed");
   /* negative control: a member's own session beside them is listed alone */
@@ -232,7 +236,7 @@ test("R46 R19 (controls): a session parked by the daemon, by another caller or b
   assert.deepEqual(openCaptures(w.store), { ok: true, captures: [], truncated: false });
   /* a store that cannot answer, or throws, gives an empty list and never throws */
   for (const bad of [null, undefined, {}, { liveCaptureSessions: () => { throw new Error("down"); } }, { liveCaptureSessions: () => "no" }, { liveCaptureSessions: () => [null, 5, {}] }])
-    assert.deepEqual(openCaptures(bad, { by: "m1", now }), { ok: true, captures: [], truncated: false });
+    assert.deepEqual(openCaptures(/** @type {CaptureStore | null | undefined} a store that cannot answer, as the test scripts it */ (/** @type {unknown} */ (bad)), { by: "m1", now }), { ok: true, captures: [], truncated: false });
 });
 
 test("R46: newest started first, at most OPEN_CAPTURES_MAX with `truncated`", async () => {
@@ -241,8 +245,8 @@ test("R46: newest started first, at most OPEN_CAPTURES_MAX with `truncated`", as
   const base = Date.parse("2026-05-06T00:00:00Z");
   for (let i = 0; i < 52; i++) {
     pinClock(w.store, base + i * 60000);
-    w.store.saveCaptureSession({ session: `cs_${String(i).padStart(2, "0")}`, locator: `https://w.example/${i}`, primarySha: sha(`p${i}`), primaryFile: `snapshots/p${i}`, base: `https://w.example/${i}`,
-                                 state: { queue: Array.from({ length: i + 1 }, () => ({})), opened_by: i % 13 === 0 ? "m2" : "m1" }, ttlMs: 24 * 3600000 });
+    w.store.saveCaptureSession(/** @type {FixtureSessionSave} a hand-written session, as the store saves it */ (/** @type {unknown} */ ({ session: `cs_${String(i).padStart(2, "0")}`, locator: `https://w.example/${i}`, primarySha: sha(`p${i}`), primaryFile: `snapshots/p${i}`, base: `https://w.example/${i}`,
+                                 state: { queue: Array.from({ length: i + 1 }, () => ({})), opened_by: i % 13 === 0 ? "m2" : "m1" }, ttlMs: 24 * 3600000 })));
   }
   const now = "2026-05-06T02:00:00Z";
   const got = openCaptures(w.store, { by: "m1", now });
@@ -255,8 +259,8 @@ test("R46: newest started first, at most OPEN_CAPTURES_MAX with `truncated`", as
   /* over the bound */
   for (let i = 52; i < 60; i++) {
     pinClock(w.store, base + i * 60000);
-    w.store.saveCaptureSession({ session: `cs_${i}`, locator: `https://w.example/${i}`, primarySha: sha(`p${i}`), primaryFile: `snapshots/p${i}`, base: `https://w.example/${i}`,
-                                 state: { queue: [{}], opened_by: "m1" }, ttlMs: 24 * 3600000 });
+    w.store.saveCaptureSession(/** @type {FixtureSessionSave} a hand-written session, as the store saves it */ (/** @type {unknown} */ ({ session: `cs_${i}`, locator: `https://w.example/${i}`, primarySha: sha(`p${i}`), primaryFile: `snapshots/p${i}`, base: `https://w.example/${i}`,
+                                 state: { queue: [{}], opened_by: "m1" }, ttlMs: 24 * 3600000 })));
   }
   const over = openCaptures(w.store, { by: "m1", now: "2026-05-06T03:00:00Z" });
   assert.deepEqual([over.captures.length, over.truncated], [50, true]);
@@ -279,13 +283,13 @@ const hold = async (w, bytes, url = "https://f.example/x") => {
 
 test("R48: a held capture never opened is decided (ARCHIVE_NOT_HELD, then NOT_AN_ARCHIVE by R17's rule, before any listing) in at most ARCHIVE_CHECK_READS reads of the evidence store: a plain file, an office file and a ZIP archive; the answers are what they were", async () => {
   assert.equal(ARCHIVE_CHECK_READS, 2);
-  const cases = [["a plain file", new TextEncoder().encode("just words, no archive"), "NOT_AN_ARCHIVE"], ["an office file", docx(), "NOT_AN_ARCHIVE"],
-                 ["a ZIP archive", makeZip([{ name: "a", data: "a" }, { name: "b", data: "b" }]), null]];
+  const cases = /** @type {Array<[string, Uint8Array, "NOT_AN_ARCHIVE" | null]>} each capture with the refusal it is answered */ ([["a plain file", new TextEncoder().encode("just words, no archive"), "NOT_AN_ARCHIVE"], ["an office file", docx(), "NOT_AN_ARCHIVE"],
+                 ["a ZIP archive", makeZip([{ name: "a", data: "a" }, { name: "b", data: "b" }]), null]]);
   for (const [what, bytes, refusal] of cases) {
     const w = world();
     await hold(w, bytes);
     w.b.calls.length = 0;
-    const r = await w.acq.archiveList({ archiveSha: sha(bytes), viewer: ADMIN });
+    const r = answerOf(await w.acq.archiveList({ archiveSha: sha(bytes), viewer: ADMIN }));
     const n = reads(w);
     assert.ok(n <= ARCHIVE_CHECK_READS, `${what}: ${n} reads (the bound is ${ARCHIVE_CHECK_READS}; it was 4 for a plain or an office file, 5 for an archive)`);
     assert.equal(n, 2, `${what}: a head and one read of the bytes`);
@@ -304,8 +308,8 @@ test("R48: a held capture never opened is decided (ARCHIVE_NOT_HELD, then NOT_AN
 test("R48: the same decision on a capture held in parts reads each part once (one head of the whole key, then a head and, for a store with no stored checksum, a read of each part): at most 1 + 2 a part, never a part twice; its answer is what it was. A capture within MULTIPART_KEEP_MAX is held whole too (C5) and costs what a whole one costs", async () => {
   /* varied bytes, so the parts are distinct objects (identical parts share one digest and one object) */
   const big = Buffer.from(Array.from({ length: 33 * 1024 }, (_, i) => String.fromCharCode(33 + (i * 7919) % 90).repeat(1024)).join(""));
-  const cases = [["a ZIP archive in parts", makeZip([{ name: "big", data: big, method: 0 }, { name: "b", data: "b" }]), true],
-                 ["an office file in parts", docx(big), false]];
+  const cases = /** @type {Array<[string, Uint8Array, boolean]>} each capture, and whether it is an archive */ ([["a ZIP archive in parts", makeZip([{ name: "big", data: big, method: 0 }, { name: "b", data: "b" }]), true],
+                 ["an office file in parts", docx(big), false]]);
   for (const [what, bytes, isZip] of cases) {
     const w = world();
     w.b.checksums = false;   // a store that gives no stored checksum: each part is read to be verified
@@ -319,7 +323,7 @@ test("R48: the same decision on a capture held in parts reads each part once (on
     w.prov.named[sha(bytes)] = c.body.document.parts.map((x) => ({ sha256: x.sha256, bytes: x.bytes }));
     w.rows("DELETE FROM archive_entries");   // an archive acquire opened is read as never opened
     w.b.calls.length = 0;
-    const r = await w.acq.archiveList({ archiveSha: sha(bytes), viewer: ADMIN });
+    const r = answerOf(await w.acq.archiveList({ archiveSha: sha(bytes), viewer: ADMIN }));
     assert.ok(reads(w) <= 1 + 2 * n, `${what}: held to R48's bound for a capture in parts, one head of the whole key and at most two reads per part (${reads(w)} of ${1 + 2 * n})`);
     const perKey = {};
     for (const x of w.b.calls) perKey[`${x[0]} ${x[1]}`] = (perKey[`${x[0]} ${x[1]}`] || 0) + 1;
@@ -329,8 +333,8 @@ test("R48: the same decision on a capture held in parts reads each part once (on
   }
   /* within the bound the capture is held whole as well (C5), and its decision costs what a whole one costs: a head, and a read of the bytes */
   const small = "x".repeat(9 * 1024 * 1024);
-  for (const [what, bytes, isZip] of [["a ZIP archive kept whole", makeZip([{ name: "big", data: small, method: 0 }, { name: "b", data: "b" }]), true],
-                                      ["an office file kept whole", docx(small), false]]) {
+  for (const [what, bytes, isZip] of /** @type {Array<[string, Uint8Array, boolean]>} each capture, and whether it is an archive */ ([["a ZIP archive kept whole", makeZip([{ name: "big", data: small, method: 0 }, { name: "b", data: "b" }]), true],
+                                      ["an office file kept whole", docx(small), false]])) {
     const w = world();
     const url = "https://f.example/mid";
     const c = await run(w, { [url]: () => new Response(bytes, { headers: { "content-type": "application/octet-stream" } }) }, { locator: url });
@@ -338,7 +342,7 @@ test("R48: the same decision on a capture held in parts reads each part once (on
     assert.equal(w.held(sha(bytes)), true, `${what}: and is held whole`);
     w.rows("DELETE FROM archive_entries");
     w.b.calls.length = 0;
-    const r = await w.acq.archiveList({ archiveSha: sha(bytes), viewer: ADMIN });
+    const r = answerOf(await w.acq.archiveList({ archiveSha: sha(bytes), viewer: ADMIN }));
     /* R101 (G130c): a capture past the bytes read back is judged from range reads of its head and its tail (the head, the end record, the central directory),
        which the one-KiB look at the head and the listing's own read come to in addition to the key's head: six at most, none of them a part read whole */
     assert.ok(reads(w) <= 6, `${what}: ${reads(w)} reads`);
@@ -353,24 +357,24 @@ test("R48 (controls): a capture already opened costs no read; a file whose bytes
   const url = "https://f.example/set.zip";
   await run(w, { [url]: () => new Response(z, { headers: { "content-type": "application/zip" } }) }, { locator: url });
   w.b.calls.length = 0;
-  const opened = await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN });
+  const opened = answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN }));
   assert.deepEqual([opened.ok, opened.archive.opened, reads(w)], [true, true, 0], "an opened archive is answered from its record");
   /* a receipt, but no bytes */
   const nb = world();
   nb.prov.recordReceipt({ address: url, addressNorm: url, captureSha: sha(z), retrieved: "2026-01-01T00:00:00Z", via: "direct" });
-  const r = await nb.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN });
+  const r = answerOf(await nb.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN }));
   assert.deepEqual([r.ok, r.reason, r.check], [false, "ARCHIVE_NOT_HELD", ARCHIVE_CHECKS.ARCHIVE_NOT_HELD.check]);
   assert.ok(reads(nb) <= ARCHIVE_CHECK_READS, "a missing object is decided by a head");
   /* a stored object that disagrees with its digest is not held either */
   const bad = world();
   bad.prov.recordReceipt({ address: url, addressNorm: url, captureSha: sha(z), retrieved: "2026-01-01T00:00:00Z", via: "direct" });
   await bad.b.put(`bio/captures/${sha(z)}`, makeZip([{ name: "a", data: "b" }]));
-  assert.equal((await bad.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN })).reason, "ARCHIVE_NOT_HELD");
+  assert.equal((answerOf(await bad.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN }))).reason, "ARCHIVE_NOT_HELD");
   assert.ok(reads(bad) <= ARCHIVE_CHECK_READS);
   /* unpack on a held archive: filed as before, and the objects it reads are read through once */
   const u = world();
   await hold(u, z);
-  const un = await unpack(u.store, { archiveSha: sha(z), by: "m1", cls: "member" });
+  const un = answerOf(await unpack(u.store, { archiveSha: sha(z), by: "m1", cls: "member" }));
   assert.deepEqual([un.ok, un.documents.length, un.complete], [true, 1, true]);
 });
 
@@ -392,20 +396,20 @@ test("R29 (C-68.1, K850; T50, N1064): every path that answers EVIDENCE_STORAGE_N
   }
   /* unpack: the door's body for op `unpack`, with the code */
   const w = world({ evidence: false });
-  const u = await unpack(w.store, { archiveSha: "a".repeat(64), by: "m1", cls: "member" });
+  const u = answerOf(await unpack(w.store, { archiveSha: "a".repeat(64), by: "m1", cls: "member" }));
   assert.equal(JSON.stringify(u), JSON.stringify(evidenceStorageAbsent("unpack", error).body));
   assert.equal(u.reason, "EVIDENCE_STORAGE_NOT_CONFIGURED");
   /* archiveList reads the record first and answers an archive it cannot read as one not held (R41) */
-  const l = await w.acq.archiveList({ archiveSha: "a".repeat(64), viewer: ADMIN });
+  const l = answerOf(await w.acq.archiveList({ archiveSha: "a".repeat(64), viewer: ADMIN }));
   assert.equal(l.reason, "ARCHIVE_NOT_HELD");
   /* keyedFetch holds nothing in the evidence store: with none bound it answers its own refusals, never this code */
-  const k = await keyedFetch(w.store, { service: "courtlistener", request: { url: "https://www.courtlistener.com/api/rest/v4/citation-lookup/", method: "POST", form: { text: "x" } } });
+  const k = answerOf(await keyedFetch(w.store, { service: "courtlistener", request: { url: "https://www.courtlistener.com/api/rest/v4/citation-lookup/", method: "POST", form: { text: "x" } } }));
   assert.notEqual(k.reason, "EVIDENCE_STORAGE_NOT_CONFIGURED");
   assert.equal(k.reason, "KEYED_SERVICE_OFF");
   /* negative control: with storage the same acts answer neither */
   const ok = world();
   assert.equal((await run(ok, { [URL1]: () => text("d") }, { locator: URL1 })).body.ok, true);
-  assert.notEqual((await unpack(ok.store, { archiveSha: "a".repeat(64), by: "m1", cls: "member" })).reason, "EVIDENCE_STORAGE_NOT_CONFIGURED");
+  assert.notEqual((answerOf(await unpack(ok.store, { archiveSha: "a".repeat(64), by: "m1", cls: "member" }))).reason, "EVIDENCE_STORAGE_NOT_CONFIGURED");
 });
 
 test("R30 (T50, N1064): no place name any jurisdiction profile states (read from jurisdictions, whichever profiles it holds) is in any answer this module composes or in any row's translation, under each profile and under none", async () => {
@@ -413,7 +417,7 @@ test("R30 (T50, N1064): no place name any jurisdiction profile states (read from
   const places = new Set();
   const generic = /^(?:city|town|county|village|state)\s+of\s+|\s+county$|\s*\(test\)$/gi;
   for (const l of jurisdictions.list()) {
-    const p = jurisdictions.get(l.id);
+    const p = /** @type {Profile} a profile the list names is held */ (jurisdictions.get(l.id));
     for (const c of [...l.covers, ...((p.local_names || []).filter((n) => n.kind === "place").map((n) => n.name))]) {
       places.add(c.toLowerCase());
       const stem = c.replace(generic, "").trim().toLowerCase();
@@ -433,9 +437,9 @@ test("R30 (T50, N1064): no place name any jurisdiction profile states (read from
       answers.push((await run(w, routes, body, o)).body);
     const z = makeZip([{ name: "a", data: "a" }]);
     await hold(w, z, "https://a.example/z.zip");
-    answers.push(await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN }), await w.acq.archiveList({ archiveSha: "b".repeat(64), viewer: ADMIN }),
-                 await unpack(w.store, { archiveSha: sha(z), by: "m1", cls: "member" }), await unpack(w.store, { archiveSha: sha(z), by: "m1", cls: "member" }));
-    answers.push(await w.acq.archiveList({ archiveSha: sha("plain"), viewer: ADMIN }));
+    answers.push(answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN })), answerOf(await w.acq.archiveList({ archiveSha: "b".repeat(64), viewer: ADMIN })),
+                 answerOf(await unpack(w.store, { archiveSha: sha(z), by: "m1", cls: "member" })), answerOf(await unpack(w.store, { archiveSha: sha(z), by: "m1", cls: "member" })));
+    answers.push(answerOf(await w.acq.archiveList({ archiveSha: sha("plain"), viewer: ADMIN })));
     /* the profile's own identifier is data the view names (`jurisdiction_view`), not composed text */
     const text0 = JSON.stringify(answers, (k, v) => (k === "jurisdiction_view" ? undefined : v)).toLowerCase();
     for (const pl of places) assert.ok(!text0.includes(pl), `${active ?? "no profile"}: an answer names ${pl}`);
@@ -450,10 +454,10 @@ test("R38 (T50, N1064): MEMBER_MAX equals ARCHIVE_TOTAL_MAX, so a member declare
   const z = makeZip([{ name: "huge.bin", data: "h", method: 0, local: { uncompressedSize: over }, central: { uncompressedSize: over } }, { name: "small.txt", data: "s" }]);
   const w = world();
   await hold(w, z, "https://a.example/z.zip");
-  const u = await unpack(w.store, { archiveSha: sha(z), by: "m1", cls: "member" });
+  const u = answerOf(await unpack(w.store, { archiveSha: sha(z), by: "m1", cls: "member" }));
   assert.deepEqual([u.ok, u.reason, u.code, u.limit, u.check], [false, "ARCHIVE_TOTAL_MAX", "ARCHIVE_TOTAL_MAX", ARCHIVE_LIMITS.ARCHIVE_TOTAL_MAX, ARCHIVE_CHECKS.ARCHIVE_TOTAL_MAX.check]);
   assert.equal(w.rows("SELECT COUNT(*) AS n FROM archive_entries")[0].n, 0, "nothing is cut or recorded");
-  const l = await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN });
+  const l = answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN }));
   assert.equal(l.archive.refused.code, "ARCHIVE_TOTAL_MAX");
   assert.deepEqual(l.entries.map((e) => [e.state, e.code, e.limit]), [["not_filed", "ARCHIVE_TOTAL_MAX", ARCHIVE_LIMITS.ARCHIVE_TOTAL_MAX], ["not_filed", "ARCHIVE_TOTAL_MAX", ARCHIVE_LIMITS.ARCHIVE_TOTAL_MAX]],
                    "for every entry the listing read");
@@ -464,7 +468,7 @@ test("R38 (T50, N1064): MEMBER_MAX equals ARCHIVE_TOTAL_MAX, so a member declare
   const under = makeZip([{ name: "big.bin", data: "h", method: 0, local: { uncompressedSize: ARCHIVE_LIMITS.MEMBER_MAX }, central: { uncompressedSize: ARCHIVE_LIMITS.MEMBER_MAX } }]);
   const w2 = world();
   await hold(w2, under, "https://a.example/y.zip");
-  const u2 = await unpack(w2.store, { archiveSha: sha(under), by: "m1", cls: "member" });
+  const u2 = answerOf(await unpack(w2.store, { archiveSha: sha(under), by: "m1", cls: "member" }));
   assert.notEqual(u2.reason, "ARCHIVE_TOTAL_MAX");
 });
 
@@ -479,7 +483,7 @@ test("R48 (P10 c): a 4 MB held capture that does not begin with the ZIP magic an
     await w.b.put(`bio/captures/${sha(text4)}`, text4, { sha256: sha(text4) });   // as R2 holds it: with its checksum, so provenance R7 hashes nothing
     w.prov.recordReceipt({ address: "https://f.example/x", addressNorm: "https://f.example/x", captureSha: sha(text4), retrieved: "2026-01-01T00:00:00Z", via: "direct" });
     w.b.calls.length = 0; whole = 0;
-    const r = await w.acq.archiveList({ archiveSha: sha(text4), viewer: ADMIN });
+    const r = answerOf(await w.acq.archiveList({ archiveSha: sha(text4), viewer: ADMIN }));
     assert.deepEqual([r.ok, r.reason, r.code], [false, "NOT_AN_ARCHIVE", "NOT_AN_ARCHIVE"]);
     assert.equal(whole, 0, "the whole bytes were not hashed or profiled");
     assert.ok(reads(w) <= ARCHIVE_CHECK_READS);
@@ -489,7 +493,7 @@ test("R48 (P10 c): a 4 MB held capture that does not begin with the ZIP magic an
     const zip = makeZip([{ name: "a", data: "a" }, { name: "b", data: "b" }]);
     const z = world();
     await hold(z, zip);
-    const lr = await z.acq.archiveList({ archiveSha: sha(zip), viewer: ADMIN });
+    const lr = answerOf(await z.acq.archiveList({ archiveSha: sha(zip), viewer: ADMIN }));
     assert.deepEqual([lr.ok, lr.archive.entries], [true, 2]);
   } finally { crypto.subtle.digest = orig; }
 });
