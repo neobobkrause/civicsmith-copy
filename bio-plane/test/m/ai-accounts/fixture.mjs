@@ -12,7 +12,6 @@ import { aiAccountsOf, aiAccountsOps } from "../../../src/ai-accounts/index.mjs"
 import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { coreOver } from "../record-core/fixtures.mjs";
 /** @import { AiAccounts, SqlValue, Refusal, TokenHeld, AccountOps } from "../../../src/ai-accounts/index.mjs" */
-/** @import { TableClasses } from "../../../src/ai-accounts/schema.mjs" */
 /** @import { DatabaseSync as Database } from "node:sqlite" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 
@@ -49,9 +48,9 @@ export const SIGNIN_TOKEN = (id) => `sk-ant-oat01-sentinel-${id}-0123456789`;
  * What a test reads of record-core's fixture: the record-core, its bundles, and what was declared to it.
  * @typedef {Object} TestCore
  * @property {any} rc record-core itself, as its fixture gives it
- * @property {(module: string, tables: TableClasses[]) => unknown} declareTable
- * @property {(bundle: unknown) => unknown} bundleInfo
- * @property {(module: string, tables: unknown, opts?: unknown) => unknown} declarePurge
+ * @property {(module: string, tables: {name: unknown}[]) => ({readonly ok?: unknown, readonly reason?: unknown, readonly table?: unknown} | null | undefined | void)} declareTable
+ * @property {(bundleId: string) => ({readonly title?: unknown} | null)} bundleInfo
+ * @property {(module: string, tables: {name: string, keys: string[]}[], opts: {exempt: string[]}) => ({readonly ok?: unknown, readonly reason?: unknown, readonly table?: unknown} | null | undefined | void)} declarePurge
  * @property {(id: string, type: string, title?: string | null, project?: string | null) => void} addBundle
  * @property {Map<string, {module: string, exempt: boolean, classes: {[field: string]: unknown}}>} declared
  */
@@ -62,7 +61,7 @@ function coreOf(db) {
     rc: core.rc, bundleInfo: core.bundleInfo, declarePurge: core.declarePurge, declareTable: core.declareTable,
     addBundle: (id, type, title, project) => core.addBundle(id, type, title, project),
     get declared() {
-      return new Map(core.rc.declaredTables().map((/** @type {{[field: string]: unknown}} record-core's declaration */ d) => [d.name, { module: d.module, exempt: d.purge === "exempt", classes: { ...d } }]));
+      return new Map(core.rc.declaredTables().map((/** @type {{[field: string]: unknown}} record-core's declaration */ d) => [String(d.name), { module: String(d.module), exempt: d.purge === "exempt", classes: { ...d } }]));
     },
   };
 }
