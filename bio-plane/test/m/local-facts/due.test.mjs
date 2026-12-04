@@ -17,7 +17,7 @@ test("R4 without paths: every fact of the active profiles that is unconfirmed (l
   assert.equal(y.due, false);
   assert.equal(y.due_from, "2026-11-01");
   assert.equal(y.why, word("local-facts.why.member_confirmed", { due_why: word("local-facts.year_falls_due", { due_from: "2026-11-01" }) }));
-  assert.equal(r.due.find((d) => d.path === P.y2026).why, word("local-facts.why.member_confirmed", { due_why: word("local-facts.year_due", { due_from: "2025-11-01" }) }));
+  assert.equal(r.due?.find((d) => d.path === P.y2026)?.why, word("local-facts.why.member_confirmed", { due_why: word("local-facts.year_due", { due_from: "2025-11-01" }) }));
   /* confirmed facts leave; a corrected one is a member's act and is not listed; a disputed one is */
   w.act(P.tz, "confirm");
   w.act(P.clerkHours, "correct", { value: { weekly: [{ day: "mon", open: "09:00", close: "10:00" }] }, source: "notice" });

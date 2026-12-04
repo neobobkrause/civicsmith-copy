@@ -12,10 +12,29 @@ import { EARNED_CAPTURE_CEILING, parseFrontmatter } from "../../../src/record-gr
 import { migrateProvenance } from "../../../src/provenance/schema.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { DatabaseSync } from "node:sqlite";
+/** @import { CaptureGrade, ReceiptEvent, ReceiptRecorded } from "../../../src/provenance/index.mjs" */
+/** @import { SqlValue } from "./fixture.mjs" */
+
+/** @typedef {ReturnType<typeof world>} World */
+
+/** The observation a receipt answered; a receipt not recorded has none. @param {ReceiptRecorded} r */
+const observationOf = (r) => (r.recorded ? r.observation : undefined);
+
+/** The findings a refusal carries, each with its check and detail as the test reads them. @param {unknown} r */
+const findingsOf = (r) => {
+  assert.ok(typeof r === "object" && r !== null && "findings" in r && Array.isArray(r.findings), JSON.stringify(r));
+  /** @type {unknown[]} */
+  const list = r.findings;
+  return list.map((x) => (typeof x === "object" && x !== null
+    ? { check: "check" in x ? x.check : undefined, detail: "detail" in x ? x.detail : undefined }
+    : { check: undefined, detail: undefined }));
+};
 
 const T = "2026-10-09T01:00:00Z";
+/** @param {string} s */
 const up = (s) => `upload:${s}`;
 /* The receipt capture R86 writes: one, at `upload:<sha256>`, via upload. */
+/** @param {World} w @param {string} s @param {string} [retrieved] */
 const uploaded = (w, s, retrieved = "2026-10-09T04:05:06.789Z") =>
   w.prov.recordReceipt({ address: up(s), addressNorm: up(s), captureSha: s, retrieved, via: UPLOAD_VIA });
 
@@ -24,7 +43,7 @@ test("R63: a capture brought in by a member's upload is graded exactly as R51 gr
   const w = world();
   const s = sha("a file she holds");
   const r = uploaded(w, s);
-  assert.deepEqual([r.recorded, r.via], [true, "upload"]);
+  assert.deepEqual([r.recorded, r.recorded ? r.via : undefined], [true, "upload"]);
   const g = w.prov.captureGrade(s);
   assert.deepEqual({ ...g, why: undefined }, {
     grade: null, route: "upload", determined: false, basis: "CAPTURE_RECEIVED_NOT_FETCHED",
@@ -38,7 +57,7 @@ test("R63: a capture brought in by a member's upload is graded exactly as R51 gr
   w.prov.recordReceipt({ address: up(k).replace("upload:", "knock:"), addressNorm: `knock:${k}`, captureSha: k,
                          retrieved: "2026-10-09T04:05:06Z", via: DOORBELL_VIA });
   const d = w.prov.captureGrade(k);
-  const same = ({ route, received, why, ...rest }) => rest;
+  const same = (/** @type {CaptureGrade} */ { route, received, why, ...rest }) => rest;
   assert.deepEqual(same(g), same(d));
   assert.deepEqual(Object.keys(g), Object.keys(d), "the same fields, in the same order");
   assert.equal(d.route, "doorbell");
@@ -63,6 +82,7 @@ test("R63: a capture brought in by a member's upload is graded exactly as R51 gr
   assert.deepEqual([w.prov.captureGrade(x).basis, w.prov.captureGrade(x).route], ["CAPTURE_GRADE_VIA_UNRULED", "uploaded"]);
   /* A member's authored observation stays testimony even with an upload receipt naming its bytes (R27). */
   const t = w.prov.testify({ words: "I saw it.", observedAt: "2026-09-20", author: V("ruth") });
+  assert.ok(t.ok === true && "capture_sha" in t);
   w.prov.recordReceipt({ addressNorm: up(t.capture_sha), captureSha: t.capture_sha, retrieved: T, via: UPLOAD_VIA });
   assert.equal(w.prov.captureGrade(t.capture_sha).basis, "CAPTURE_AXIS_AUTHORED");
 });
@@ -82,45 +102,47 @@ test("R63: a later fetch of the same bytes writes its own receipt beside the upl
 
 test("R63 (K2449): an upload's receipt holds each sighting's member and statement, answered wherever receipts are read", () => {
   const w = world({ now: "2026-10-09T09:00:00.000Z" });
+  /** @type {ReceiptEvent[]} */
   const heard = [];
-  w.prov.onReceipt("observation-log", (e) => { heard.push(e); return null; });
+  w.prov.onReceipt("observation-log", (/** @type {ReceiptEvent} */ e) => { heard.push(e); return null; });
   const s = sha("the same file, two members");
   const a = w.prov.recordReceipt({ address: up(s), addressNorm: up(s), captureSha: s, retrieved: "2026-10-09T01:00:00Z",
                                    via: UPLOAD_VIA, by: "member:ruth", statement: "the clerk handed me this" });
-  assert.deepEqual([a.recorded, a.observation], [true, "new"]);
+  assert.deepEqual([a.recorded, observationOf(a)], [true, "new"]);
   /* A second sighting by another member: the same receipt, its interval widened, her own statement kept beside the first. */
   const b = w.prov.recordReceipt({ address: up(s), addressNorm: up(s), captureSha: s, retrieved: "2026-10-10T02:00:00.500Z",
                                    via: UPLOAD_VIA, by: "member:sam", statement: "found it in a box of council papers" });
-  assert.deepEqual([b.recorded, b.observation], [true, "unchanged"]);
+  assert.deepEqual([b.recorded, observationOf(b)], [true, "unchanged"]);
   const sightings = [{ by: "member:ruth", statement: "the clerk handed me this", at: "2026-10-09T01:00:00Z" },
                      { by: "member:sam", statement: "found it in a box of council papers", at: "2026-10-10T02:00:00Z" }];
   /* R16 and R60 answer it. */
   const row = w.prov.receipts({ addressNorm: up(s) }).rows;
   assert.equal(row.length, 1);
-  assert.deepEqual([row[0].via, row[0].observations, row[0].first_retrieved, row[0].last_retrieved, row[0].uploads],
+  assert.deepEqual([row[0]?.via, row[0]?.observations, row[0]?.first_retrieved, row[0]?.last_retrieved, row[0]?.uploads],
                    ["upload", 2, "2026-10-09T01:00:00Z", "2026-10-10T02:00:00Z", sightings]);
   assert.deepEqual(w.prov.receiptsOfCapture({ captureSha: s }).rows.map((r) => r.uploads), [sightings]);
-  assert.deepEqual(w.prov.receipts({}).rows.find((r) => r.capture_sha === s).uploads, sightings);
+  assert.deepEqual(w.prov.receipts({}).rows.find((r) => r.capture_sha === s)?.uploads, sightings);
   /* R47's payload carries this sighting's member and statement. */
   assert.deepEqual(heard.map((e) => [e.via, e.by, e.statement]),
                    [["upload", "member:ruth", "the clerk handed me this"], ["upload", "member:sam", "found it in a box of council papers"]]);
   /* The same member again, the same words: a third sighting, kept as such (one entry per upload, as observations count). */
   w.prov.recordReceipt({ addressNorm: up(s), captureSha: s, via: UPLOAD_VIA, by: "member:ruth", statement: "the clerk handed me this" });
   const third = w.prov.receiptsOfCapture({ captureSha: s }).rows[0];
-  assert.deepEqual([third.observations, third.uploads.length, third.uploads[2]],
+  assert.ok(third);
+  assert.deepEqual([third.observations, third.uploads?.length, third.uploads?.[2]],
                    [3, 3, { by: "member:ruth", statement: "the clerk handed me this", at: "2026-10-09T09:00:00Z" }]);
   /* Given as strings or not at all: anything else is held as null, never coerced. */
   const t = sha("an upload with no words");
   w.prov.recordReceipt({ addressNorm: up(t), captureSha: t, retrieved: T, via: UPLOAD_VIA, by: 7, statement: { text: "x" } });
-  assert.deepEqual(w.prov.receiptsOfCapture({ captureSha: t }).rows[0].uploads, [{ by: null, statement: null, at: T }]);
+  assert.deepEqual(w.prov.receiptsOfCapture({ captureSha: t }).rows[0]?.uploads, [{ by: null, statement: null, at: T }]);
   /* Negative control: any other route takes neither, holds none, and hands the listeners null. */
   for (const via of ["direct", DOORBELL_VIA, ARCHIVE_VIA, UNPACKED_VIA, "some-mirror"]) {
     const o = sha(`other ${via}`);
     heard.length = 0;
     w.prov.recordReceipt({ addressNorm: `e.org/${via}`, captureSha: o, retrieved: T, via, by: "member:ruth", statement: "mine" });
-    assert.equal(w.prov.receiptsOfCapture({ captureSha: o }).rows[0].uploads, null, via);
-    assert.equal(w.row(`SELECT uploads FROM captured_locators WHERE capture_sha = ?`, o).uploads, null, via);
-    assert.deepEqual([heard[0].by, heard[0].statement], [null, null], via);
+    assert.equal(w.prov.receiptsOfCapture({ captureSha: o }).rows[0]?.uploads, null, via);
+    assert.equal(w.row(`SELECT uploads FROM captured_locators WHERE capture_sha = ?`, o)?.uploads, null, via);
+    assert.deepEqual([heard[0]?.by, heard[0]?.statement], [null, null], via);
   }
   /* The grade is R63's whatever the sightings say: words are never evidence (no field of the answer moves). */
   assert.deepEqual([w.prov.captureGrade(s).route, w.prov.captureGrade(s).basis], ["upload", RECEIVED_NOT_FETCHED]);
@@ -128,7 +150,15 @@ test("R63 (K2449): an upload's receipt holds each sighting's member and statemen
 
 test("R63 (K2449): a store written before the column existed gains `uploads` at boot, every earlier receipt null", () => {
   const db = new DatabaseSync(":memory:");
-  const sql = { exec(q, ...a) { const st = db.prepare(q); return st.columns().length ? st.all(...a) : (st.run(...a), []); } };
+  /** A binding as node:sqlite takes it. @param {unknown} v @returns {SqlValue} */
+  const bound = (v) => {
+    assert.ok(v === null || typeof v === "number" || typeof v === "bigint" || typeof v === "string" || v instanceof Uint8Array);
+    return v;
+  };
+  const sql = {
+    /** @param {string} q @param {...unknown} a */
+    exec(q, ...a) { const st = db.prepare(q); return st.columns().length ? st.all(...a.map(bound)) : (st.run(...a.map(bound)), []); },
+  };
   db.exec(`CREATE TABLE captured_locators (address_norm TEXT NOT NULL, address TEXT NOT NULL, capture_sha TEXT NOT NULL,
              via TEXT NOT NULL DEFAULT 'direct', retrieval_locator TEXT, first_retrieved TEXT NOT NULL,
              last_retrieved TEXT NOT NULL, observations INTEGER NOT NULL DEFAULT 1, reputation TEXT,
@@ -162,6 +192,7 @@ test("R63, R62: upload is not in FETCHED_VIAS; an uploaded capture is not fetche
 
 test("R63, R59: among equal answers an upload stands where the doorbell stands; a file of an uploaded archive earns its answer", () => {
   const w = world();
+  /** @param {string} s @returns {[string, string | null, string]} */
   const route = (s) => { const g = w.prov.captureGrade(s); return [g.route, g.grade, g.basis]; };
   const arch = sha("an uploaded archive");
   uploaded(w, arch);
@@ -197,6 +228,7 @@ test("R63, R59: among equal answers an upload stands where the doorbell stands; 
 
 /* Capture R86's document, field for field as its text describes it: R65's pulled-knock document with R86's
    differences. Copied, not imported: `capture` is later in the order than this module, so its tests cannot load it (P4). */
+/** @param {{bytes?: string, by?: string, at?: string}} [options] */
 function uploadDoc({ bytes = "a file she holds", by = "member:ruth", at = "2026-10-09T12:00:00Z" } = {}) {
   const s = sha(bytes);
   return {
@@ -222,15 +254,20 @@ function uploadDoc({ bytes = "a file she holds", by = "member:ruth", at = "2026-
     attestation_attempts: [],
   };
 }
+/** @param {string} id @param {{state?: string, history?: string | null, criticality?: string, title?: string}} [opts] */
 const at2 = (id, opts) => infoMd(id, opts).replace("schema: information@1", "schema: information@2");
+/** @template {{readonly file: string}} D @param {readonly D[]} docs @param {string} [md] */
 const runUp = (docs, md = at2("INFO-2026-0001-upload")) => registerChecks({
   files: new Map([["bundle.md", md], ["data/provenance.json", JSON.stringify({ documents: docs })]]),
   elided: docs.map((d) => d.file), fm: parseFrontmatter(md).data });
+/** @template {{readonly file: string}} D @param {D} d */
 const one = (d) => {
   const f = runUp([d]);
   assert.equal(f.length, 1, JSON.stringify(f));
-  assert.deepEqual([f[0].check, f[0].severity], ["C-18.1", "error"]);
-  return f[0].message;
+  const [first] = f;
+  assert.ok(first);
+  assert.deepEqual([first.check, first.severity], ["C-18.1", "error"]);
+  return first.message;
 };
 
 test("R63, R42: C-18.1 admits capture R86's upload document: no letter on R51's basis, method uploaded, her statement", () => {
@@ -254,6 +291,7 @@ test("R63, R42: C-18.1 admits capture R86's upload document: no letter on R51's 
   const { origin_statement: _s, ...noStatement } = doc;
   assert.match(one(noStatement), /carries no origin_statement/);
   for (const st of [null, "the clerk", ["the clerk"]]) assert.match(one({ ...doc, origin_statement: st }), /carries no origin_statement/);
+  /** @param {{readonly [member: string]: unknown}} patch */
   const bad = (patch) => one({ ...doc, origin_statement: { ...doc.origin_statement, ...patch } });
   for (const t of [undefined, "", "   ", 7]) assert.match(bad({ text: t }), /origin_statement is malformed: text/);
   for (const t of [undefined, "", " "]) assert.match(bad({ words_of: t }), /origin_statement is malformed: words_of/);
@@ -280,6 +318,7 @@ test("R63, R42: at the write, an upload's bundle is filed with its register row;
   const w = world();
   const bytes = "a file she holds, filed";
   const id = "INFO-2026-0001-upload-filed";
+  /** @template {{readonly file: string}} D @param {D} doc */
   const file = (doc) => ({
     bundleId: id, base: null, snapKey: `k${Math.random().toString(16).slice(2)}`, author: "member:ruth",
     meta: { object_type: "information" },
@@ -289,18 +328,17 @@ test("R63, R42: at the write, an upload's bundle is filed with its register row;
   const before = w.snapshot();
   const lettered = uploadDoc({ bytes });
   const refused = w.promotion.promote(file({ ...lettered, capture: { ...lettered.capture, grade: "B" } }));
-  assert.deepEqual([refused.ok, refused.reason, refused.findings.map((x) => x.check)], [false, "PROVENANCE_REGISTER_REFUSED", ["C-18.1"]]);
-  assert.match(refused.findings[0].detail, /member's upload/);
-  const unstated = uploadDoc({ bytes });
-  delete unstated.origin_statement;
+  assert.deepEqual([refused.ok, refused.reason, findingsOf(refused).map((x) => x.check)], [false, "PROVENANCE_REGISTER_REFUSED", ["C-18.1"]]);
+  assert.match(String(findingsOf(refused)[0]?.detail), /member's upload/);
+  const { origin_statement: _u, ...unstated } = uploadDoc({ bytes });
   const refused2 = w.promotion.promote(file(unstated));
-  assert.deepEqual([refused2.ok, refused2.findings.map((x) => x.check)], [false, ["C-18.1"]]);
-  assert.match(refused2.findings[0].detail, /no origin_statement/);
+  assert.deepEqual([refused2.ok, findingsOf(refused2).map((x) => x.check)], [false, ["C-18.1"]]);
+  assert.match(String(findingsOf(refused2)[0]?.detail), /no origin_statement/);
   assert.deepEqual(w.snapshot(), before, "nothing written");
   const doc = uploadDoc({ bytes });
   const r = w.promotion.promote(file(doc));
   assert.equal(r.ok, true, JSON.stringify(r));
-  assert.equal(w.prov.homeOf(sha(bytes)).bundleId, id);
+  assert.equal(w.prov.homeOf(sha(bytes))?.bundleId, id);
   /* With the upload's receipt, the capture's grade is R63's, on the same basis the document states. */
   w.prov.recordReceipt({ address: doc.locator, addressNorm: doc.locator, captureSha: sha(bytes), retrieved: doc.retrieved, via: UPLOAD_VIA });
   const g = w.prov.captureGrade(sha(bytes));

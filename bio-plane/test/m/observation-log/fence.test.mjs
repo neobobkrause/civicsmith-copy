@@ -4,18 +4,23 @@ import assert from "node:assert/strict";
 import { world, entry, V, MACHINE } from "./fixture.mjs";
 import { OBSERVATION_AUTHORITY_KINDS, RESOLVED_AUTHORITY_KINDS } from "../../../src/observation-log/index.mjs";
 
+/** @import { Row } from "../../../src/record-core/index.mjs" */
+/** @import { Resolver } from "../../../src/observation-log/index.mjs" */
+
 /* A world with an open document (INFO-2026-0001, capture `open`) and a hidden project PROJ-H holding capture `hidden`,
    joined by `inner`; `outer` is a member outside it. */
 function fenced() {
   const w = world();
-  const [open] = w.doc("INFO-2026-0001", ["open bytes"]);
+  const [open = ""] = w.doc("INFO-2026-0001", ["open bytes"]);
   const hidden = w.projectDoc("PROJ-H", "hidden bytes");
   w.participant("PROJ-H", "inner");
   return { w, open, hidden };
 }
+/** @param {ReturnType<typeof world>} w @param {Record<string, unknown>} row @param {unknown} who */
 const sees = (w, row, who) => {
-  const one = w.obs.rowVisible(row, who);
-  assert.equal(w.obs.rowGate(who)(row), one, "the compiled gate and the one-row answer agree");
+  const r = /** @type {Row} */ (row);
+  const one = w.obs.rowVisible(r, who);
+  assert.equal(w.obs.rowGate(who)(r), one, "the compiled gate and the one-row answer agree");
   return one;
 };
 
@@ -33,6 +38,7 @@ test("R13 a credential with no person behind it sees every row; an absent or unr
 
 test("R13 the capture referent: visible only when the bundle holding it is; a referent no bundle holds withholds the row", () => {
   const { w, open, hidden } = fenced();
+  /** @param {string | null} ref */
   const row = (ref) => entry({ authority: null, result_kind: "capture", result_ref: ref });
   assert.equal(sees(w, row(open), V("outer")), true);
   assert.equal(sees(w, row(hidden), V("outer")), false);
@@ -45,6 +51,7 @@ test("R13 the capture referent: visible only when the bundle holding it is; a re
 test("R13 ratify, link, acquire, extract and derive: the bundle the authority names, or the bundle holding the capture it names; neither withholds", () => {
   const { w, open, hidden } = fenced();
   for (const k of ["ratify", "link", "acquire", "extract", "derive"]) {
+    /** @param {string | null} a */
     const row = (a) => entry({ authority_kind: k, authority: a });
     assert.equal(sees(w, row("INFO-2026-0001"), V("outer")), true, `${k} bundle`);
     assert.equal(sees(w, row(open), V("outer")), true, `${k} capture`);
@@ -60,11 +67,13 @@ test("R13 ratify, link, acquire, extract and derive: the bundle the authority na
 
 test("R13 sweep: the registered resolver's bundles (a request's target and lead inquiry); with none registered or none held, a bundle of that id; else withheld", () => {
   const { w } = fenced();
+  /** @param {string | null} a */
   const row = (a) => entry({ authority_kind: "sweep", authority: a });
   // no resolver: a bundle of that id (the monitor's look names the bundle it runs under)
   assert.equal(sees(w, row("INFO-2026-0001"), V("outer")), true);
   assert.equal(sees(w, row("PROJ-H"), V("outer")), false);
   assert.equal(sees(w, row("CR-1"), V("inner")), false);
+  /** @type {Record<string, string[]>} */
   const requests = { "CR-1": ["INFO-2026-0001"], "CR-2": ["INFO-2026-0001", "PROJ-H"], "CR-3": [] };
   assert.deepEqual(w.obs.registerAuthority("sweep", (a) => requests[a] ?? null), { ok: true, kind: "sweep" });
   assert.equal(sees(w, row("CR-1"), V("outer")), true);
@@ -79,12 +88,13 @@ test("R13 run: what the registered resolver answers (may the viewer read the run
   const { w } = fenced();
   const row = entry({ authority_kind: "run", authority: "RUN-1" });
   assert.equal(sees(w, row, V("inner")), false, "no resolver: withheld");
+  /** @type {[unknown, unknown][]} */
   const asked = [];
   w.obs.registerAuthority("run", (run, viewer) => { asked.push([run, viewer]); return viewer === V("inner"); });
   assert.equal(sees(w, row, V("inner")), true);
   assert.equal(sees(w, row, V("outer")), false);
   assert.deepEqual(asked[0], ["RUN-1", V("inner")]);
-  assert.equal(sees(w, entry({ authority_kind: "run", authority: "RUN-1", result_kind: "capture", result_ref: w.row(`SELECT capture_sha FROM register WHERE bundle_id='PROJ-H'`).capture_sha }), V("outer")), false,
+  assert.equal(sees(w, entry({ authority_kind: "run", authority: "RUN-1", result_kind: "capture", result_ref: w.row(`SELECT capture_sha FROM register WHERE bundle_id='PROJ-H'`)?.capture_sha }), V("outer")), false,
     "the resolver's yes does not override a hidden referent");
 });
 
@@ -109,26 +119,28 @@ test("R13 registerAuthority: one resolver each for `sweep`, `run` and `step`; an
     const r = w.obs.registerAuthority(k, () => []);
     assert.deepEqual([r.ok, r.reason], [false, "AUTHORITY_NOT_RESOLVABLE"], String(k));
     // its detail names the three kinds and says "record", never "bundle" (N458)
-    assert.match(r.detail, /^a resolver is registered for one of sweep, run, step; the records every other authority kind names are fixed/);
-    assert.doesNotMatch(r.detail, /bundle/i);
+    assert.match(String(r.detail), /^a resolver is registered for one of sweep, run, step; the records every other authority kind names are fixed/);
+    assert.doesNotMatch(String(r.detail), /bundle/i);
   }
   // no function: membership R81's malformed refusal, the kind beside it, and nothing registered
-  const bad = w.obs.registerAuthority("sweep", null);
+  const bad = w.obs.registerAuthority("sweep", /** @type {Resolver} */ (/** @type {unknown} */ (null)));
   assert.deepEqual([bad.ok, bad.reason, bad.code, bad.kind], [false, "LISTENER_MALFORMED", "LISTENER_MALFORMED", "sweep"]);
   assert.equal(sees(w, entry({ authority_kind: "sweep", authority: "CR-1" }), V("inner")), false, "no resolver was recorded");
   assert.equal(w.obs.registerAuthority("sweep", () => null).ok, true);
   const again = w.obs.registerAuthority("sweep", () => ["INFO-2026-0001"]);
+  assert.ok("module" in again);
   assert.deepEqual([again.ok, again.reason, again.code, again.kind, again.module],
     [false, "LISTENER_DECLARED", "LISTENER_DECLARED", "sweep", "capture-requests"]);
   assert.equal(sees(w, entry({ authority_kind: "sweep", authority: "CR-1" }), V("inner")), false, "the first resolver still answers");
   // each kind is its own slot
   assert.deepEqual(w.obs.registerAuthority("run", () => false), { ok: true, kind: "run" });
-  assert.deepEqual([w.obs.registerAuthority("run", () => true).reason, w.obs.registerAuthority("run", () => true).module],
-    ["LISTENER_DECLARED", "ai-runs"]);
+  const runAgain = w.obs.registerAuthority("run", () => true);
+  assert.ok("module" in runAgain);
+  assert.deepEqual([runAgain.reason, runAgain.module], ["LISTENER_DECLARED", "ai-runs"]);
   // whole: the answer is a yes or no about the row, and the row is never returned with a column blanked
   const r = entry({ result_kind: "capture", result_ref: hidden });
   const copy = { ...r };
-  assert.equal(typeof w.obs.rowVisible(r, V("outer")), "boolean");
+  assert.equal(typeof w.obs.rowVisible(/** @type {Row} */ (/** @type {unknown} */ (r)), V("outer")), "boolean");
   assert.deepEqual(r, copy);
   assert.equal(w.obs.rowVisible(null, V("outer")), false);
 });
@@ -140,6 +152,7 @@ test("R13 step: withheld with no resolver (a step id is no bundle); then what th
   const row = entry({ authority_kind: "step", authority: "STP-2026-0001" });
   assert.equal(sees(w, row, V("inner")), false, "no resolver, no bundle of that id: withheld");
   assert.equal(sees(w, row, MACHINE), true, "a credential with no person behind it sees every row");
+  /** @type {[unknown, unknown][]} */
   const asked = [];
   assert.deepEqual(w.obs.registerAuthority("step", (s, viewer) => { asked.push([s, viewer]); return viewer === V("inner"); }),
     { ok: true, kind: "step" });
@@ -149,6 +162,7 @@ test("R13 step: withheld with no resolver (a step id is no bundle); then what th
   assert.equal(sees(w, entry({ authority_kind: "step", authority: "STP-2026-0001", result_kind: "capture", result_ref: hidden }), V("outer")),
     false, "the resolver's yes does not override a hidden referent");
   const again = w.obs.registerAuthority("step", () => true);
+  assert.ok("module" in again);
   assert.deepEqual([again.ok, again.code, again.kind, again.module], [false, "LISTENER_DECLARED", "step", "steps"]);
   // negative control: the step resolver answers only `step` rows
   assert.equal(sees(w, entry({ authority_kind: "run", authority: "STP-2026-0001" }), V("inner")), false);

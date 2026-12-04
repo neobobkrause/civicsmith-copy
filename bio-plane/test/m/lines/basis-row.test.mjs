@@ -63,7 +63,7 @@ test("R22 recordCurrentThrough's basis refusals and the ops map's linerecord ans
   assert.equal(w.one(`SELECT COUNT(*) AS n FROM line_current_through`).n, 0);
   const url = new URL("https://plane.example/op");
   for (const [label, basis] of sites(w))
-    assertRow(linesOps(w.l, url, { kind: "part_of", from: o, to: b, basis, by: ANN }).linerecord(), `ops map: ${label}`);
+    assertRow(linesOps(/** @type {import("../../../src/lines/index.mjs").Lines} */ (/** @type {unknown} */ (w.l)), url, { kind: "part_of", from: o, to: b, basis, by: ANN }).linerecord(), `ops map: ${label}`);
 });
 
 test("R22 negative control: the basis forms' other refusals, and every other refusal, carry no C-33.40 row; a basis that stands writes", () => {

@@ -15,7 +15,7 @@ test("R22 a correction of the team's zone sets team_time_zone, read back with ge
   assert.equal(w.record.getSetting("team_time_zone"), "America/Los_Angeles");
   assert.equal(set(w, "America/New_York").ok, true);
   assert.equal(w.record.getSetting("team_time_zone"), "America/New_York");
-  assert.equal(w.status(TEAM_ZONE_PATH).governs.value, "America/New_York", "R21's governing value is unchanged");
+  assert.equal(w.status(TEAM_ZONE_PATH).governs?.value, "America/New_York", "R21's governing value is unchanged");
 });
 
 test("R22 a confirm, a dispute and a profile fact's correction leave team_time_zone as it was", () => {

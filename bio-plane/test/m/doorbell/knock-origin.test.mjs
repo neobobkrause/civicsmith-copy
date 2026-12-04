@@ -12,18 +12,21 @@ import { registerDoctype } from "../../../../docprofile/registry.mjs";
 
 const seen = [];
 registerDoctype({
-  key: "origin_probe", label: "an origin probe", version: 1, contract: null,
+  /* no contract: the profile reads an absent one as null, as acquisition's `profileOf` does */
+  key: "origin_probe", label: "an origin probe", version: 1,
   detect(ctx) {
     if (!String((ctx && ctx.locator) || "").startsWith("knock:")) return { match: false, confidence: "none", signals: [] };
-    seen.push(Object.prototype.hasOwnProperty.call(ctx, "origin") ? ctx.origin : "<absent>");
-    if (ctx.origin === "member") return { match: false, confidence: "none", signals: [] };
-    return { match: true, confidence: "certain", signals: [`origin ${JSON.stringify(ctx.origin ?? null)}`] };
+    /* the origin acquisition hands `doctypeFor` (N615), read as the context carries it */
+    const origin = "origin" in ctx ? ctx.origin : undefined;
+    seen.push("origin" in ctx ? origin : "<absent>");
+    if (origin === "member") return { match: false, confidence: "none", signals: [] };
+    return { match: true, confidence: "certain", signals: [`origin ${JSON.stringify(origin ?? null)}`] };
   },
 });
 registerDoctype({
-  key: "member_only_register", label: "a member-only register", version: 1, contract: null,
+  key: "member_only_register", label: "a member-only register", version: 1,
   detect(ctx) {
-    if (ctx.origin !== "member") return { match: false, confidence: "none", signals: [] };
+    if (!("origin" in ctx) || ctx.origin !== "member") return { match: false, confidence: "none", signals: [] };
     return { match: true, confidence: "certain", signals: ["origin member"] };
   },
 });

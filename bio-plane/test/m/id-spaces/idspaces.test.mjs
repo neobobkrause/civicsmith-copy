@@ -510,6 +510,23 @@ test("R19 an end with no known system is SYSTEM_UNDETERMINED; both ends in one s
   assert.match(same.says, /one system \(harbor\.budget\)/);
 });
 
+test("R19 judgePair reads only a system end's origin and its why, so a declared origin carrying no addresses is judged", () => {
+  const rec = recognise(H, "project", "C329142");
+  /* A system end as a record's declared origin gives it (no `systemOf` addresses): `judgePair` reads no address.
+     @param {string | null} origin @param {string} [why] @returns {PairEnd} */
+  const declared = (origin, why) => ({ rec, system: why === undefined ? { origin } : { origin, why } });
+  /* equal origins are one system, however the value reached the judge */
+  const same = judgePair(H, "project", declared("harbor-legistar"), declared("harbor-legistar"), "agrees");
+  assert.deepEqual([same.verdict, same.counts], ["SAME_SYSTEM", false]);
+  /* two independent declared origins count, with no address read */
+  const shared = judgePair(H, "project", declared("harbor-legistar"), declared("harbor-budget"), "agrees");
+  assert.deepEqual([shared.verdict, shared.counts], ["SHARED", true]);
+  /* an origin-less end is undetermined, and the why it carries is quoted */
+  const undet = judgePair(H, "project", declared(null, "the record holds only addresses"), declared("harbor-legistar"), "agrees");
+  assert.deepEqual([undet.verdict, undet.counts], ["SYSTEM_UNDETERMINED", false]);
+  assert.match(undet.says, /the record holds only addresses/);
+});
+
 test("R20 a fund with an end naming no fund is FUND_NAME_ABSENT; names equal after normalising are SHARED by comparison", () => {
   for (const [na, nb] of [[undefined, "Sewer Service Fund"], ["Sewer Service Fund", ""], ["  ", "x"], [null, null], ["Fund", "Sewer"]]) {
     const r = judgePair(H, "fund", end(H, "fund", "3100", A.legis, na), end(H, "fund", "3100", A.budget, nb), "agrees");

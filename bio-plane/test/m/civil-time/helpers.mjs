@@ -8,14 +8,16 @@ import assert from "node:assert/strict";
 import { combine } from "../../../../jurisdictions/index.mjs";
 /** @import { Refusal, Undetermined, UndeterminedCode, RuleUndetermined, DateTime, View, Rule, HolidayEntry, ClosureDay, Due, ObservedDue, ObservedOpen } from "../../../src/civil-time/kinds.mjs" */
 /** @import { FiscalPeriod } from "../../../src/civil-time/recurrence.mjs" */
+/** @import { HolidayYear, HolidayDay } from "../../../../jurisdictions/types.mjs" */
 
-/** @typedef {HolidayEntry & { citation: string, status: string }} SourcedYear a closure list's year with its source */
+/** @typedef {HolidayYear & { citation: string, status: string }} SourcedYear a closure list's year with its source: the
+ *  shape `jurisdictions`' view holds (`v.holidays`), with citation and status required */
 /** @typedef {Undetermined | Undetermined<string> | Undetermined<FiscalPeriod>} Open an undetermined answer that names no code */
 /** @typedef {UndeterminedCode | RuleUndetermined} Coded an undetermined answer that names its code */
 
-/** @type {(date: string, name: string) => ClosureDay} */
+/** @type {(date: string, name: string) => HolidayDay} */
 const h = (date, name) => ({ date, name });
-/** @type {(list: string, year: number, days: ClosureDay[], citation: string, basis: string) => SourcedYear} */
+/** @type {(list: string, year: number, days: HolidayDay[], citation: string, basis: string) => SourcedYear} */
 const yearList = (list, year, days, citation, basis) => ({ year, list, days, citation, status: "researched", basis });
 
 /* CCP § 135 judicial holidays, 2024, as the Superior Court's calendar lists them. */
@@ -33,12 +35,13 @@ const HISTORICAL = [
  * @returns {View} */
 function viewOf(id, extra = []) {
   const r = combine([id]);
-  if (!r.ok) throw new Error(`combine([${id}]) failed: ${JSON.stringify(r.errors)}`);
+  if (!r.ok || !r.view) throw new Error(`combine([${id}]) failed: ${JSON.stringify(r.errors)}`);
   const v = r.view;
+  const holidays = (v.holidays ??= []);
   for (const x of extra) {
     /** @type {(y: HolidayEntry) => boolean} */
     const sameYear = (y) => y.list === x.list && y.year === x.year;
-    if (!v.holidays.some(sameYear)) v.holidays.push(x);
+    if (!holidays.some(sameYear)) holidays.push(x);
   }
   return v;
 }

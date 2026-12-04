@@ -6,6 +6,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fresh, bucket } from "./fixture.mjs";
+/** @import { PullAnswer, Pulled } from '../../../src/doorbell/index.mjs' */
+
+/* The answer, when it is a knock brought in afresh, with its receipt and document; otherwise the test fails. */
+/** @param {PullAnswer} answer @returns {Pulled} */
+function documented(answer) {
+  if ("receipt" in answer) return answer;
+  return assert.fail("expected a knock brought in, with its document");
+}
 
 const pulled = async (content, stated = {}) => {
   const f = fresh({ evidence: bucket(), env: { INSTANCE_NAME: "i" } });
@@ -14,7 +22,7 @@ const pulled = async (content, stated = {}) => {
   assert.equal(k.ok, true);
   const r = await f.c.pullKnock({ knockId: k.knockId, by: "member:m1" });
   assert.equal(r.ok, true);
-  return r.document.profile;
+  return documented(r).document.profile;
 };
 const text273 = `${"A plain note from a stranger about the council's agenda item.\n".repeat(5)}`.slice(0, 273).padEnd(273, ".");
 

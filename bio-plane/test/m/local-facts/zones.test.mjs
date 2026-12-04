@@ -32,16 +32,16 @@ test("R6 factPath takes time_zone with an office for its own zone, a path apart 
 test("R1 R2 R6 an office's own zone is a fact of its own: its status, value and basis; confirmed, corrected and disputed apart from the profile's", () => {
   const w = world();
   const s = w.status(P.examinerTz);
-  assert.deepEqual([s.status, s.profile.value, s.profile.status, s.profile.basis], ["unconfirmed", "America/St_Johns", "ruled", "TEST"]);
+  assert.deepEqual([s.status, s.profile?.value, s.profile?.status, s.profile?.basis], ["unconfirmed", "America/St_Johns", "ruled", "TEST"]);
   assert.deepEqual(s.fact, { profile: TP, fact: "time_zone", office: EXAMINER });
-  assert.equal(w.status(P.venueTz).profile.value, "America/Glace_Bay");
+  assert.equal(w.status(P.venueTz).profile?.value, "America/Glace_Bay");
   assert.equal(w.act(P.examinerTz, "confirm").ok, true);
   assert.equal(w.status(P.examinerTz).status, "confirmed");
   assert.equal(w.status(P.tz).status, "unconfirmed", "the profile's zone untouched");
   /* a correction is validated as the office's own field */
   assert.equal(w.act(P.venueTz, "correct", { value: "not a zone", source: "the court's notice" }).reason, "FACT_VALUE_REFUSED");
   assert.equal(w.act(P.venueTz, "correct", { value: "America/Moncton", source: "the court's notice" }).ok, true);
-  assert.deepEqual([w.status(P.venueTz).status, w.status(P.venueTz).governs.value], ["corrected", "America/Moncton"]);
+  assert.deepEqual([w.status(P.venueTz).status, w.status(P.venueTz).governs?.value], ["corrected", "America/Moncton"]);
   /* an office holding no zone of its own names no fact */
   const clerkTz = factPath({ profile: TP, fact: "time_zone", office: CLERK });
   assert.equal(w.act(clerkTz, "confirm").reason, "NO_SUCH_FACT");

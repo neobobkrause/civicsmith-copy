@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, doorbellOps } from "../../../src/doorbell/index.mjs";
 import { fresh, bucket } from "./fixture.mjs";
+import { paged } from "./answers.mjs";
 /* a doorbell holding one knock, minted afresh in each owner the arm is asked of */
 const mkKnocked = async () => {
   const env = fresh({ evidence: bucket(), env: { INSTANCE_NAME: "i" } });
@@ -86,5 +87,5 @@ test("R26 doorbell control: the declared list reads like the inbox list the scre
   const env = await mkKnocked();
   const url = new URL("http://x/?op=inboxlist&viewer=member:m1");
   const a = doorbellOps(env.c, url, null).inboxlist();
-  assert.equal(a.inbox.some((r) => r.knock_id === env.knockId), true);
+  assert.equal(paged(a).inbox.some((r) => r.knock_id === env.knockId), true);
 });

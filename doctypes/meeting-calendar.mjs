@@ -28,20 +28,19 @@
  * the most valuable thing this type produces. Minutes that have not appeared three
  * weeks after a meeting are a fact about the body, not a gap in the record.
  */
-import { CONFIDENCE, CONTRACT, entity, referential, temporal, diffEntities, readerView, practiceValue } from "../docprofile/doctypes/index.mjs";
+import { CONFIDENCE, CONTRACT, referential, temporal, diffEntities, readerView, practiceValue } from "../docprofile/doctypes/index.mjs";
 import { event, worstSignificance, isMeaningful, bySeverity, unescapeHtml } from "../site-profiles/index.mjs";
 import { evaluateRule, localDay, reasonText } from "../bio-plane/src/civil-time/index.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
 import { counted, spend } from "./windows.mjs";
 /** @import { Doctype, DoctypeCtx, Entity } from "./index.mjs" */
+/** @import { TypeDetection, Connection } from "../docprofile/doctypes/index.mjs" */
+/** @import { CatalogueEvent } from "../site-profiles/index.mjs" */
 
 /**
- * What the calendar's `detect` answers: whether the text is a meeting calendar, how sure, and the signals seen (the
- * signals are absent on no match).
- * @typedef {Object} CalendarDetection
- * @property {boolean} match
- * @property {string} confidence
- * @property {string[]} [signals]
+ * What the calendar's `detect` answers: whether the text is a meeting calendar, how sure, and the signals seen — a
+ * recogniser answer on the one confidence ladder, docprofile's `TypeDetection` (R4).
+ * @typedef {TypeDetection} CalendarDetection
  */
 /**
  * The facts of one meeting on a calendar: the body holding it, its day (`YYYY-MM-DD`, or null when the row names
@@ -70,19 +69,6 @@ import { counted, spend } from "./windows.mjs";
  * @property {string | null} at
  */
 /**
- * One event the calendar's `assess` reports (site-profiles' `event`): its catalogue type and significance, the
- * meeting's key and label, what a fact was and is now, a published document's id, and why.
- * @typedef {Object} CalendarEvent
- * @property {string} type
- * @property {string} significance
- * @property {string} key
- * @property {string} [label]
- * @property {string | null} [was]
- * @property {string | null} [now]
- * @property {string} [document]
- * @property {string} why
- */
-/**
  * What was verified unchanged on a calendar: the meetings listed, how many are intact, the named range, and how
  * many scrolled out of it.
  * @typedef {Object} CalendarConfirmed
@@ -97,35 +83,15 @@ import { counted, spend } from "./windows.mjs";
  * @typedef {Object} CalendarAssessment
  * @property {boolean | null} meaningful
  * @property {string | null} significance
- * @property {CalendarEvent[]} events
+ * @property {CatalogueEvent[]} events
  * @property {CalendarConfirmed | null} confirmed
  * @property {string} why
  */
 /**
- * A referential connection the calendar implies (docprofile's `referential`): a document is a meeting's agenda or
- * minutes, or a meeting is held by a body.
- * @typedef {Object} CalendarReferential
- * @property {string} connection
- * @property {string} from
- * @property {string} to
- * @property {string} relation
- * @property {string} why
- */
-/**
- * A temporal connection the calendar implies (docprofile's `temporal`): `to` is null for a document expected and not
- * yet there; `at` is the meeting's day and `expected_by` the day it is due by, or null when not known.
- * @typedef {Object} CalendarTemporal
- * @property {string} connection
- * @property {string} from
- * @property {string | null} to
- * @property {string} relation
- * @property {string | null} at
- * @property {string | null} expected_by
- * @property {string} why
- */
-/**
- * A connection the calendar implies.
- * @typedef {CalendarReferential | CalendarTemporal} CalendarConnection
+ * A connection the calendar implies: docprofile's `Connection` (a `referential` — a document is a meeting's agenda or
+ * minutes, or a meeting is held by a body — or a `temporal`, whose `to` is null for a document expected and not yet
+ * there, `at` the meeting's day and `expected_by` the day it is due by, or null when not known).
+ * @typedef {Connection} CalendarConnection
  */
 /**
  * The calendar's `connections` of two readings, with the reading context.
@@ -373,12 +339,18 @@ const TYPE = {
          spurious rename beside the real event. Caught on the real page. */
       const body = (flat.split(/\d{1,2}\/\d{1,2}\/\d{4}/)[0] ?? "")   // a split always has a first piece
         .replace(/^[*\s]+/, "").replace(/[\s-]*\b(?:CANCELL?ED|RESCHEDULED)\b[\s-]*/gi, " ").trim();
-      entities.push(entity(id[1], "meeting", flat.slice(0, 160), {
-        body, date: iso(when),
-        status: /\bCANCELL?ED\b/i.test(flat) ? "cancelled"
-              : /\bRESCHEDULED\b/i.test(flat) ? "rescheduled" : "scheduled",
-        agenda: docs.agenda || null, minutes: docs.minutes || null,
-      }));
+      /* Built as a literal of this module's own `Entity<CalendarFacts>` (not through docprofile's `entity`, which
+         hands back `EntityFacts`), because the calendar reads its meetings' typed facts below (`assess`, `connections`);
+         the shape is docprofile's `entity` builds, its key stringified, no source read here. */
+      entities.push({
+        key: String(id[1]), kind: "meeting", label: flat.slice(0, 160),
+        facts: {
+          body, date: iso(when),
+          status: /\bCANCELL?ED\b/i.test(flat) ? "cancelled"
+                : /\bRESCHEDULED\b/i.test(flat) ? "rescheduled" : "scheduled",
+          agenda: docs.agenda || null, minutes: docs.minutes || null,
+        },
+      });
     }
     return { entities, window, at: ctx.at || null };
   },
@@ -391,7 +363,7 @@ const TYPE = {
                why: localize("doctypes.meeting-calendar.unread", "the meetings on this calendar could not be read this time, so nothing is claimed about them either way") };
 
     const d = diffEntities(a.entities, b.entities);
-    /** @type {CalendarEvent[]} */
+    /** @type {CatalogueEvent[]} */
     const events = [];
     const w = b.window;
     /** @param {string | null} dateIso @returns {boolean | null} */
@@ -521,7 +493,7 @@ const TYPE = {
           { at: m.facts.date, why: localize("doctypes.meeting-calendar.minutes_exist", "minutes for this meeting exist, so the meeting was recorded") }));
       else if (when < now) {
         const due = minutesDue(ctx, m.facts.date);
-        const today = due.due ? localDay(new Date(now).toISOString().replace(/\.\d{3}Z$/, "Z"), due.zone) : null;
+        const today = due.due && due.zone ? localDay(new Date(now).toISOString().replace(/\.\d{3}Z$/, "Z"), due.zone) : null;
         out.push(temporal(self, null, "minutes_not_yet_published",
           { at: m.facts.date, expected_by: due.due,
             why: !due.due

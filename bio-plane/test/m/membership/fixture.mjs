@@ -4,18 +4,18 @@
 import { DatabaseSync } from "node:sqlite";
 import { membershipOf, membershipOps } from "../../../src/membership/index.mjs";
 import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
-/** @import { SqlBinding, SqlValue, SqlRow, RecordServices } from "../../../src/membership/index.mjs" */
+/** @import { SqlBinding, BindValue, SqlValue, SqlRow, RecordServices } from "../../../src/membership/index.mjs" */
 
-/** @param {SqlBinding | boolean} v @returns {SqlValue} */
+/** @param {BindValue | boolean} v @returns {Exclude<BindValue, undefined>} */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 
 /**
  * @param {DatabaseSync} db
- * @returns {{exec(query: string, ...bindings: SqlBinding[]): SqlRow[]}}
+ * @returns {{exec(query: string, ...bindings: BindValue[]): SqlRow[]}}
  */
 export function sqlOver(db) {
   return {
-    /** @param {string} q @param {...SqlBinding} args */
+    /** @param {string} q @param {...BindValue} args */
     exec(q, ...args) {
       const st = db.prepare(q);
       return st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []);
@@ -64,9 +64,9 @@ export function world({ omit = [] } = {}) {
     },
     /** @param {string} id @param {string} [title] @returns {string} */
     project(id, title = `Project ${id}`) { w.bundle(id, "project", title); m.reindexProjectSight(id); return id; },
-    /** @param {string} q @param {...SqlBinding} a @returns {SqlRow | null} */
+    /** @param {string} q @param {...BindValue} a @returns {SqlRow | null} */
     row(q, ...a) { return sql.exec(q, ...a)[0] ?? null; },
-    /** @param {string} q @param {...SqlBinding} a @returns {SqlRow[]} */
+    /** @param {string} q @param {...BindValue} a @returns {SqlRow[]} */
     rows(q, ...a) { return sql.exec(q, ...a); },
     /* The founder claims the instance: the fact `credentials` states (its R17). */
     /** @returns {Promise<{ok: true, role: string}>} */
@@ -130,6 +130,6 @@ export async function realWorld() {
     /** @param {string} id @param {string} [type] @returns {void} */
     bundle(id, type = "project") { db.prepare(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated,
       bundle_sha) VALUES (?,?,'g',?,'forming','t','t','sha')`).run(id, type, id); m.reindexProjectSight(id); },
-    /** @param {string} q @param {...SqlBinding} a @returns {SqlRow | null} */
+    /** @param {string} q @param {...BindValue} a @returns {SqlRow | null} */
     row(q, ...a) { return sql.exec(q, ...a)[0] ?? null; } };
 }
