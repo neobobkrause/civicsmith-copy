@@ -14,6 +14,17 @@ import * as textChain from "../../../src/textchain.mjs";
 import { TESTIMONY_PATH } from "../../../src/provenance/index.mjs";
 import { CONTENT_OP_NAMES } from "../../../src/content/ops.mjs";
 import { checkContentExtent as coreCheck, legExtent as coreLegExtent } from "../../../src/content/extent-core.mjs";
+/** @import { GrammarRefusal, Minted, CitationFinding, Testimony } from "../../../src/content/index.mjs" */
+/** @import { RefusalRow } from "../../../src/content/checks.mjs" */
+/** @import { ContentOpBody } from "../../../src/content/ops.mjs" */
+
+/** A value the test expects present.
+ *  @template T @param {T | null | undefined} v @returns {T} */
+const must = (v) => { assert.ok(v != null); return v; };
+
+/** A mint's content id, the mint expected to have answered a row.
+ *  @param {GrammarRefusal | Minted} r @returns {string} */
+const mintedId = (r) => { assert.ok(r.ok); return r.content_id; };
 
 const DOC = "INFO-2026-0001-a", OTHER = "INFO-2026-0002-b";
 const H = "a".repeat(64);
@@ -25,11 +36,13 @@ const C45 = {
   CONTENT_EXTENT_NO_PRODUCER: "C-45.4", CONTENT_EXTENT_NOT_A_CONTAINER: "C-45.11", CONTENT_ROW_UNKNOWN: "C-45.5",
   CONTENT_ROW_NOT_THIS_TARGET: "C-45.6", CONTENT_EXTENT_NO_IMAGE_PAINTED: "C-45.12",
 };
+/** C-45's rows of this module's table, by code. @type {Map<string, RefusalRow>} */
+const ROWS = new Map(Object.entries(CONTENT_EXTENT_CHECKS));
 
 test("R48: C-45's rows are this module's own table, each with its number, a translation and a where naming a site in this module", () => {
   assert.deepEqual(Object.keys(CONTENT_EXTENT_CHECKS), Object.keys(C45), "exactly the catalogue's eight rows, in its order");
   for (const [k, n] of Object.entries(C45)) {
-    const r = CONTENT_EXTENT_CHECKS[k];
+    const r = must(ROWS.get(k));
     assert.equal(r.check, n, k);
     assert.ok(typeof r.translation === "string" && r.translation.length > 80, k);
     assert.match(r.where, /^src\/content\/(extent-core|index)\.mjs \S+ > is-content-(extent|row)$/, k);
@@ -43,7 +56,10 @@ test("R48: every C-45 refusal this module answers, at the grammar, the mint and 
   w.read(a.sha, { chain: LAYER, pageCount: 2, captureFormat: "pdf",
                   containerExtent: { container: "pdf", levels: [], images: [{ page: 0, rect: [0, 0, 1, 1] }] } });
   const b = w.cap("b"); w.doc(OTHER, [b]); w.read(b.sha, { chain: LAYER, pageCount: 2 });
-  const theirs = w.content.mint({ bundleId: OTHER, captureSha: b.sha, extent: { kind: "pdf-page", page: 0 }, mintedBy: V("bo") }).content_id;
+  const theirs = mintedId(w.content.mint({ bundleId: OTHER, captureSha: b.sha, extent: { kind: "pdf-page", page: 0 }, mintedBy: V("bo") }));
+  /** A refusal among the answers: never a row minted, never null.
+   *  @param {GrammarRefusal | Minted | CitationFinding | null} r @returns {GrammarRefusal | CitationFinding} */
+  const refused = (r) => { assert.ok(r !== null && !("content_id" in r)); return r; };
   const got = [
     checkContentExtent({ kind: "pdf-page", page: 9 }, { chain: LAYER, pageCount: 2, container: {} }),
     checkContentExtent({ kind: "pdf-page", page: 0 }, { chain: null, pageCount: 2, container: {} }),
@@ -54,14 +70,14 @@ test("R48: every C-45 refusal this module answers, at the grammar, the mint and 
     w.content.mint({ bundleId: DOC, captureSha: a.sha, extent: { kind: "image", page: 1 }, mintedBy: V("bo") }),
     ...w.content.citationRefusals([{ target: DOC, content_id: "0".repeat(64) }, { target: DOC, content_id: theirs },
                                    { target: DOC, extent_kind: "pdf-page", extent_page: 5 }]),
-  ];
+  ].map(refused);
   assert.deepEqual(got.map((r) => r.code), ["CONTENT_EXTENT_OUT_OF_RANGE", "CONTENT_EXTENT_NO_CHAIN", "CONTENT_EXTENT_UNREADABLE",
     "CONTENT_EXTENT_UNREADABLE", "CONTENT_EXTENT_NO_PRODUCER", "CONTENT_EXTENT_NOT_A_CONTAINER", "CONTENT_EXTENT_NO_IMAGE_PAINTED",
     "CONTENT_ROW_UNKNOWN", "CONTENT_ROW_NOT_THIS_TARGET", "CONTENT_EXTENT_OUT_OF_RANGE"]);
   assert.deepEqual(new Set(got.map((r) => r.code)), new Set(Object.keys(C45)), "every row reached");
   for (const r of got) {
-    assert.equal(r.check, CONTENT_EXTENT_CHECKS[r.code].check, r.code);
-    assert.equal(r.translation, CONTENT_EXTENT_CHECKS[r.code].translation, r.code);
+    assert.equal(r.check, ROWS.get(r.code)?.check, r.code);
+    assert.equal(r.translation, ROWS.get(r.code)?.translation, r.code);
     assert.ok(typeof r.detail === "string" && r.detail, r.code);
   }
   /* the negative control: an address inside every bound is refused by none of them */
@@ -72,7 +88,7 @@ test("R48: the extent algebra is text-chain's: its eight kinds (with envelope be
   assert.equal(CONTENT_EXTENT_A1_RE, textChain.CONTENT_EXTENT_A1_RE, "the one pattern");
   const { envelope, "doc-part": docPart, ...eight } = CONTENT_EXTENT_KINDS;
   /* text-chain gains its own `doc-part` arm in its own job (K4913); the eight are compared without it, here and below */
-  const { "doc-part": _own, ...algebra } = textChain.CONTENT_EXTENT_KINDS;
+  const algebra = Object.fromEntries(Object.entries(textChain.CONTENT_EXTENT_KINDS).filter(([name]) => name !== "doc-part"));
   assert.deepEqual(eight, algebra);
   assert.ok(envelope && envelope.landed && docPart && docPart.landed);
   const extents = [];
@@ -121,9 +137,9 @@ test("R48: the core's leg reader, content id shape, document-only context and pa
   assert.equal(checkContentExtent({ kind: "doc-para", para: 99 }, CONTENT_EXTENT_DOCUMENT_ONLY), null);
   /* imagePartUndetermined: an office capture with no image list, or a kind not held, is stated; checked in full, null */
   const img = { kind: "image", part: H };
-  assert.equal(imagePartUndetermined(img, { container: { office: null, kind_why: "no format held" } }).level, "container_kind");
-  assert.match(imagePartUndetermined(img, { container: { office: null, kind_why: "no format held" } }).why, /^no format held/);
-  assert.equal(imagePartUndetermined(img, { container: { office: true } }).level, "image_list");
+  assert.equal(must(imagePartUndetermined(img, { container: { office: null, kind_why: "no format held" } })).level, "container_kind");
+  assert.match(must(imagePartUndetermined(img, { container: { office: null, kind_why: "no format held" } })).why, /^no format held/);
+  assert.equal(must(imagePartUndetermined(img, { container: { office: true } })).level, "image_list");
   assert.equal(imagePartUndetermined(img, { container: { office: true, images: [] } }), null);
   assert.equal(imagePartUndetermined(img, CONTENT_EXTENT_DOCUMENT_ONLY), null);
   assert.equal(imagePartUndetermined({ kind: "image", page: 0 }, { container: { office: null } }), null, "only a part");
@@ -149,19 +165,20 @@ test("R48 (G167, K4985): the core takes a doc-part leg: its part and ref survive
                    { kind: "doc-part", part: "", ref: "" }, { kind: "doc-part", ref: ["fn"] }, { ...ext, cited_as: "bytes" }])
     for (const ctx of [CONTENT_EXTENT_DOCUMENT_ONLY, { chain: null }, { chain }])
       assert.deepEqual(coreCheck(e, ctx), checkContentExtent(e, ctx), JSON.stringify([e, ctx.chain]));
-  assert.equal(coreCheck(ext, { chain: null }).code, "CONTENT_EXTENT_NO_CHAIN", "a capture nobody read holds no text to address");
-  assert.equal(coreCheck({ kind: "doc-part" }, CONTENT_EXTENT_DOCUMENT_ONLY).code, "CONTENT_EXTENT_UNREADABLE");
-  assert.equal(coreCheck({ ...ext, cited_as: "bytes" }, CONTENT_EXTENT_DOCUMENT_ONLY).code, "CONTENT_EXTENT_UNREADABLE", "only an image is cited as bytes");
+  assert.equal(must(coreCheck(ext, { chain: null })).code, "CONTENT_EXTENT_NO_CHAIN", "a capture nobody read holds no text to address");
+  assert.equal(must(coreCheck({ kind: "doc-part" }, CONTENT_EXTENT_DOCUMENT_ONLY)).code, "CONTENT_EXTENT_UNREADABLE");
+  assert.equal(must(coreCheck({ ...ext, cited_as: "bytes" }, CONTENT_EXTENT_DOCUMENT_ONLY)).code, "CONTENT_EXTENT_UNREADABLE", "only an image is cited as bytes");
   /* control: another kind's flattened fields are not read for it, and an unknown kind is refused C-45 as before */
   assert.deepEqual(coreLegExtent({ extent_kind: "doc-para", extent_para: 1, extent_part: "word/footnotes.xml" }), { kind: "doc-para", para: 1 });
-  const unknown = coreCheck({ kind: "doc-footnote", part: "p" }, CONTENT_EXTENT_DOCUMENT_ONLY);
+  const unknown = must(coreCheck({ kind: "doc-footnote", part: "p" }, CONTENT_EXTENT_DOCUMENT_ONLY));
   assert.equal(unknown.code, "CONTENT_EXTENT_UNREADABLE");
   assert.equal(unknown.check, "C-45.3");
 });
 
 /* ------------------------------------------------------------------------------------------------------- R49 */
 
-/** A promotion's step context on the testimony path, as provenance's slot reads it. */
+/** A promotion's step context on the testimony path, as provenance's slot reads it.
+ *  @param {string} bundleId @param {Testimony} t */
 const testimony = (bundleId, t) => ({ bundleId, pkg: { [TESTIMONY_PATH]: { words: "I saw it.", observedAt: "2026-09-26", ...t } } });
 
 test("R49: content registers its check and its mint on provenance's testimony slot, once; the check asks the document extent over the path's capture before anything is written", () => {
@@ -170,6 +187,7 @@ test("R49: content registers its check and its mint on provenance's testimony sl
   const again = w.prov.onTestimony("content", { check: () => null });
   assert.deepEqual([again.ok, again.code], [false, "LISTENER_DECLARED"]);
   const slot = w.prov.testimonySlot();
+  /** @type {(string | undefined)[]} */
   const asked = [];
   const ctx = w.content.contentContextFor;
   w.content.contentContextFor = (s) => { asked.push(s); return ctx.call(w.content, s); };
@@ -184,6 +202,7 @@ test("R49: content registers its check and its mint on provenance's testimony sl
   assert.equal(slot.project({ bundleId: DOC, pkg: {} }), null);
   assert.equal(w.count("content"), 0);
   /* the check's refusal is the promotion's, as it came */
+  /** @type {GrammarRefusal} */
   const refusal = { ok: false, code: "CONTENT_EXTENT_UNREADABLE", check: "C-45.3", translation: "t", detail: "d" };
   w.content.testimonyCheck = () => refusal;
   assert.equal(slot.check(testimony(DOC, { captureSha: a.sha, author: V("ann") })), refusal);
@@ -197,7 +216,7 @@ test("R49: the projection mints the document row over the path's capture, under 
   const out = slot.project(c);
   const id = contentIdFor(a.sha, { kind: "document" }, null);
   assert.deepEqual(out, { testimony: { content_id: id } });
-  const row = w.row(`SELECT * FROM content WHERE content_id=?`, id);
+  const row = must(w.row(`SELECT * FROM content WHERE content_id=?`, id));
   assert.deepEqual([row.bundle_id, row.capture_sha, row.extent_kind, row.chain, row.minted_by, row.at, row.cited_as, row.stale],
     [DOC, a.sha, "document", null, V("ann"), "2026-09-27T01:02:03Z", "text", 0]);
   /* a re-run finds the row: minted once, first minter and instant kept (R13) */
@@ -209,13 +228,14 @@ test("R49: the projection mints the document row over the path's capture, under 
   assert.deepEqual(w.prov.testimonySlot().project(c), { testimony: { indexed: 1, content_id: id } }, "extraction first, in the modules' order");
   /* a refused mint throws, so the whole promotion rolls back */
   const mint = w.content.mint;
-  w.content.mint = () => ({ ok: false, code: "CONTENT_EXTENT_UNREADABLE" });
+  w.content.mint = () => ({ ok: false, code: "CONTENT_EXTENT_UNREADABLE", check: "C-45.3", translation: "t", detail: "d" });
   assert.throws(() => slot.project(testimony(OTHER, { captureSha: "f".repeat(64), author: V("ann") })), /CONTENT_EXTENT_UNREADABLE/);
   w.content.mint = mint;
 });
 
 /* ------------------------------------------------------------------------------------------------------- R50 */
 
+/** @param {Record<string, string>} q */
 const urlOf = (q) => new URL(`https://plane.invalid/?${new URLSearchParams(q)}`);
 
 test("R50: contentOps publishes eight route arms, each a function of no arguments answering what its service answers", () => {
@@ -228,60 +248,72 @@ test("R50: contentOps publishes eight route arms, each a function of no argument
 test("R50: each arm reads its parameters as store.mjs' arm did: the stamps from the query, never the body; the body's fields where the arm took them", async () => {
   const w = world();
   const a = w.cap("a"); w.doc(DOC, [a]); w.read(a.sha, { chain: LAYER, pageCount: 3 });
-  const id = w.content.mint({ bundleId: DOC, captureSha: a.sha, extent: { kind: "pdf-page", page: 1 }, mintedBy: V("bo") }).content_id;
-  const run = (op, q, body) => contentOps(w.content, urlOf(q), body)[op]();
+  const id = mintedId(w.content.mint({ bundleId: DOC, captureSha: a.sha, extent: { kind: "pdf-page", page: 1 }, mintedBy: V("bo") }));
+  /** The arms over a request: its query and its body. @param {Record<string, string>} q @param {ContentOpBody | null} [body] */
+  const run = (q, body) => contentOps(w.content, urlOf(q), body);
 
   /* content: extras are every parameter name the query holds */
-  assert.deepEqual(run("content", { id, viewer: V("bo") }), w.content.contentRead({ id, viewer: V("bo"), extras: ["id", "viewer"] }));
-  assert.deepEqual(run("content", { id, viewer: V("bo"), where: "x" }).rejected, ["where"]);
-  assert.equal(run("content", { id, viewer: V("bo"), store: "s1" }).ok, true);
+  assert.deepEqual(run({ id, viewer: V("bo") }).content(), w.content.contentRead({ id, viewer: V("bo"), extras: ["id", "viewer"] }));
+  const where = run({ id, viewer: V("bo"), where: "x" }).content();
+  assert.deepEqual("rejected" in where ? where.rejected : undefined, ["where"]);
+  assert.equal(run({ id, viewer: V("bo"), store: "s1" }).content().ok, true);
 
   /* contentcrop: id from the query */
-  assert.deepEqual(await run("contentcrop", { id, viewer: V("bo") }), await w.content.cropOf({ contentId: id, viewer: V("bo") }));
+  assert.deepEqual(await run({ id, viewer: V("bo") }).contentcrop(), await w.content.cropOf({ contentId: id, viewer: V("bo") }));
 
   /* contentmint: the minter is the query's stamp, never the body's; bundle, extent and at from the body, at null when absent */
-  const m = run("contentmint", { mintedBy: V("cy"), viewer: V("cy") },
-                { bundleId: DOC, extent: { kind: "pdf-page", page: 2 }, mintedBy: V("mallory"), minted_by: V("mallory") });
+  const m = run({ mintedBy: V("cy"), viewer: V("cy") },
+                { bundleId: DOC, extent: { kind: "pdf-page", page: 2 }, mintedBy: V("mallory"), minted_by: V("mallory") }).contentmint();
+  assert.ok(m.ok);
   assert.deepEqual([m.ok, m.minted_by, m.at], [true, V("cy"), "2026-09-27T03:00:00.000Z"]);
-  assert.equal(run("contentmint", { viewer: V("cy") }, { bundleId: DOC, mintedBy: V("mallory") }).reason, "NO_MINTER");
-  assert.equal(run("contentmint", { mintedBy: V("cy"), viewer: V("cy") }, null).reason, "NO_TARGET", "no body");
-  assert.equal(run("contentmint", { mintedBy: V("cy"), viewer: V("cy") }, { bundleId: DOC, at: "2026-01-01T00:00:00Z" }).at,
-    "2026-01-01T00:00:00Z");
+  const noMinter = run({ viewer: V("cy") }, { bundleId: DOC, mintedBy: V("mallory") }).contentmint();
+  assert.equal("reason" in noMinter ? noMinter.reason : undefined, "NO_MINTER");
+  const noBody = run({ mintedBy: V("cy"), viewer: V("cy") }, null).contentmint();
+  assert.equal("reason" in noBody ? noBody.reason : undefined, "NO_TARGET", "no body");
+  const atGiven = run({ mintedBy: V("cy"), viewer: V("cy") }, { bundleId: DOC, at: "2026-01-01T00:00:00Z" }).contentmint();
+  assert.equal("at" in atGiven ? atGiven.at : undefined, "2026-01-01T00:00:00Z");
 
   /* attesttext: the attestor is the query's stamp; the body's member is never read */
-  const att = run("attesttext", { attestor: V("di"), viewer: V("di") },
+  const att = run({ attestor: V("di"), viewer: V("di") },
                   { captureSha: a.sha, member: V("mallory"), extent: { kind: "page", page: 1 }, at: "2026-09-02T00:00:00Z",
-                    note: "page 1 against the scan" });
+                    note: "page 1 against the scan" }).attesttext();
+  assert.ok(att.ok);
   assert.deepEqual([att.ok, att.attestor], [true, V("di")]);
-  assert.equal(run("attesttext", { viewer: V("di") }, { captureSha: a.sha, member: V("di"), extent: { kind: "document" } }).code,
-    "TEXT_ATTEST_MACHINE", "an absent stamp is not filled from the body");
+  const unstamped = run({ viewer: V("di") }, { captureSha: a.sha, member: V("di"), extent: { kind: "document" } }).attesttext();
+  assert.equal("code" in unstamped ? unstamped.code : undefined, "TEXT_ATTEST_MACHINE", "an absent stamp is not filled from the body");
 
   /* textattest: no page is no target; a page is {page: Number, rect: the query's rect as JSON, null when unreadable} */
-  assert.deepEqual(run("textattest", { sha256: a.sha, viewer: V("bo") }), w.content.attestationsFor(a.sha, null, V("bo"), null));
-  assert.deepEqual(run("textattest", { sha256: a.sha, viewer: V("bo"), page: "1", rect: "[0,0,5,5]", limit: "1" }),
+  assert.deepEqual(run({ sha256: a.sha, viewer: V("bo") }).textattest(), w.content.attestationsFor(a.sha, null, V("bo"), null));
+  assert.deepEqual(run({ sha256: a.sha, viewer: V("bo"), page: "1", rect: "[0,0,5,5]", limit: "1" }).textattest(),
                    w.content.attestationsFor(a.sha, { page: 1, rect: [0, 0, 5, 5] }, V("bo"), "1"));
-  assert.deepEqual(run("textattest", { sha256: a.sha, viewer: V("bo"), page: "1", rect: "{not json" }),
+  assert.deepEqual(run({ sha256: a.sha, viewer: V("bo"), page: "1", rect: "{not json" }).textattest(),
                    w.content.attestationsFor(a.sha, { page: 1, rect: null }, V("bo"), null));
-  assert.equal(run("textattest", { viewer: V("bo") }).reason, "NO_SHA");
+  const noSha = run({ viewer: V("bo") }).textattest();
+  assert.equal("reason" in noSha ? noSha.reason : undefined, "NO_SHA");
 
   /* transcribe: the typist is the query's stamp; bundle, extent, text and at from the body */
-  const t = run("transcribe", { transcriber: V("ty"), viewer: V("ty") },
-                { bundleId: DOC, extent: { kind: "pdf-page", page: 0 }, text: "typed", at: "2026-09-05T00:00:00Z", transcriber: V("mallory") });
+  const t = run({ transcriber: V("ty"), viewer: V("ty") },
+                { bundleId: DOC, extent: { kind: "pdf-page", page: 0 }, text: "typed", at: "2026-09-05T00:00:00Z", transcriber: V("mallory") }).transcribe();
+  assert.ok(t.ok);
   assert.deepEqual([t.ok, t.transcriber], [true, V("ty")]);
-  assert.equal(w.row(`SELECT at FROM transcriptions WHERE content_id=?`, t.content_id).at, "2026-09-05T00:00:00Z");
-  assert.equal(run("transcribe", { viewer: V("ty") }, { bundleId: DOC, extent: { kind: "pdf-page", page: 0 }, text: "x", transcriber: V("ty") }).code,
-    "TRANSCRIBE_NOT_A_MEMBER", "the body's transcriber is never read");
-  assert.equal(run("transcribe", { transcriber: V("ty"), viewer: V("ty") }, null).code, "TRANSCRIBE_NO_DOCUMENT", "no body");
+  assert.equal(must(w.row(`SELECT at FROM transcriptions WHERE content_id=?`, t.content_id)).at, "2026-09-05T00:00:00Z");
+  const notMember = run({ viewer: V("ty") }, { bundleId: DOC, extent: { kind: "pdf-page", page: 0 }, text: "x", transcriber: V("ty") }).transcribe();
+  assert.equal("code" in notMember ? notMember.code : undefined, "TRANSCRIBE_NOT_A_MEMBER", "the body's transcriber is never read");
+  const noDocument = run({ transcriber: V("ty"), viewer: V("ty") }, null).transcribe();
+  assert.equal("code" in noDocument ? noDocument.code : undefined, "TRANSCRIBE_NO_DOCUMENT", "no body");
 
   /* transcriptionattest: the content id from the body, else the query; the attestor the query's stamp */
-  const ta = run("transcriptionattest", { attestor: V("zo"), viewer: V("zo") }, { contentId: t.content_id, note: "checked", attestor: V("ty") });
+  const ta = run({ attestor: V("zo"), viewer: V("zo") }, { contentId: t.content_id, note: "checked", attestor: V("ty") }).transcriptionattest();
+  assert.ok(ta.ok);
   assert.deepEqual([ta.ok, ta.attestor], [true, V("zo")]);
-  const tq = run("transcriptionattest", { attestor: V("xi"), viewer: V("xi"), contentId: t.content_id }, { note: "checked" });
+  const tq = run({ attestor: V("xi"), viewer: V("xi"), contentId: t.content_id }, { note: "checked" }).transcriptionattest();
+  assert.ok(tq.ok);
   assert.deepEqual([tq.ok, tq.attestor], [true, V("xi")]);
-  assert.equal(run("transcriptionattest", { attestor: V("ty"), viewer: V("ty"), contentId: t.content_id }, {}).code, "TRANSCRIPTION_SELF_ATTEST");
+  const self = run({ attestor: V("ty"), viewer: V("ty"), contentId: t.content_id }, {}).transcriptionattest();
+  assert.equal("code" in self ? self.code : undefined, "TRANSCRIPTION_SELF_ATTEST");
 
   /* transcription: id from the query */
-  assert.deepEqual(run("transcription", { id: t.content_id, viewer: V("zo") }), w.content.transcriptionRead({ id: t.content_id, viewer: V("zo") }));
+  assert.deepEqual(run({ id: t.content_id, viewer: V("zo") }).transcription(), w.content.transcriptionRead({ id: t.content_id, viewer: V("zo") }));
 });
 
 /* ------------------------------------------------------------------------------------------------------- R51 */
@@ -306,5 +338,6 @@ test("R51: content and contentStale are registered with record-core's counts, ke
   assert.deepEqual(w.snapshot(), before, "counting writes nothing");
   /* one holder per figure */
   const clash = w.record.registerCounts("other", ["contentStale"], () => ({}));
+  assert.ok(!clash.ok);
   assert.deepEqual([clash.code, clash.heldBy], ["COUNTS_DECLARED", "content"]);
 });

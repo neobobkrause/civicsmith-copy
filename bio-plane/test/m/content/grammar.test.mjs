@@ -10,16 +10,24 @@ import {
   CONTENT_EXTENT_OWN_CHECKS, pageBoxesOf, unitChainKind, unitTargetOf,
 } from "../../../src/content/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { GrammarRefusal } from "../../../src/content/extent.mjs" */
+/** @import { ExtentContextGiven, ExtentRelation } from "../../../src/content/extent-core.mjs" */
 
 const H = "a".repeat(64);
+/** @param {ExtentContextGiven} [o] @returns {ExtentContextGiven} */
 const ctxOf = (o = {}) => ({ chain: [{ step: "layer", tier: 1 }], pageCount: null, container: {}, ...o });
+/** @param {GrammarRefusal | null} r */
 const code = (r) => (r ? r.code : null);
+/** A value the test expects present: asserted, then answered narrowed. @template T @param {T | null | undefined} v @returns {T} */
+const must = (v) => { assert.ok(v != null); return v; };
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
 
 test("R1: exactly the eight kinds, envelope and doc-part are extents; dom is C-45.4; anything else, a missing field or a malformed value is C-45.3", () => {
   assert.deepEqual(Object.keys(CONTENT_EXTENT_KINDS).sort(),
     ["doc-para", "doc-part", "doc-table", "document", "envelope", "image", "pdf-page", "sheet-cell", "sheet-range", "slide-shape"]);
   const dom = checkContentExtent({ kind: "dom", selector: "p" }, ctxOf());
-  assert.equal(code(dom), "CONTENT_EXTENT_NO_PRODUCER"); assert.equal(dom.check, "C-45.4");
+  assert.equal(code(dom), "CONTENT_EXTENT_NO_PRODUCER"); assert.equal(must(dom).check, "C-45.4");
   for (const bad of [null, "document", {}, { kind: "chapter" }, { kind: "pdf-page" }, { kind: "pdf-page", page: -1 },
                      { kind: "pdf-page", page: 0, rect: [0, 0, 1] }, { kind: "sheet-cell", sheet: "S" },
                      { kind: "sheet-cell", sheet: "S", cell: "1A" }, { kind: "doc-para", para: 1.5 },
@@ -29,8 +37,8 @@ test("R1: exactly the eight kinds, envelope and doc-part are extents; dom is C-4
                      { kind: "doc-part" }, { kind: "doc-part", part: 7 }, { kind: "doc-part", part: "", ref: "" }, { kind: "doc-part", ref: ["fn"] }]) {
     const r = checkContentExtent(bad, ctxOf());
     assert.equal(code(r), "CONTENT_EXTENT_UNREADABLE", JSON.stringify(bad));
-    assert.equal(r.check, "C-45.3");
-    assert.ok(r.translation && r.detail);
+    assert.equal(must(r).check, "C-45.3");
+    assert.ok(must(r).translation && must(r).detail);
   }
   /* a malformed extent is never read as the whole document */
   assert.notEqual(checkContentExtent({ kind: "pdf-page", page: "x" }, ctxOf()), null);
@@ -66,9 +74,14 @@ test("R2: one canonical form per extent (rect corners ordered, A1 $ and case rem
 test("R3: the content id is SHA-256 over {v:1, capture_sha, canonical extent, canonical chain or null}; one passage under one chain has one id, another chain another", () => {
   const e = { kind: "pdf-page", page: 1 };
   const chain = [{ step: "layer", tier: 1 }];
-  const canon = (v) => (Array.isArray(v) ? `[${v.map(canon).join(",")}]`
-    : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(",")}}`
-    : JSON.stringify(v));
+  /** @param {unknown} v @returns {string} */
+  const canon = (v) => {
+    if (isList(v)) return `[${v.map(canon).join(",")}]`;
+    if (!(v && typeof v === "object")) return JSON.stringify(v);
+    /** @type {Map<string, unknown>} */
+    const members = new Map(Object.entries(v));
+    return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(members.get(k))}`).join(",")}}`;
+  };
   const want = createHash("sha256").update(canon({ v: 1, capture_sha: "c", extent: canonicalExtent(e), chain: canon(chain) })).digest("hex");
   assert.equal(contentIdFor("c", e, chain), want);
   assert.equal(contentIdFor("c", { ...e, ref: "x" }, chain), want, "the human form is not in the address");
@@ -96,6 +109,7 @@ test("R5: a citation naming no part is document; citationContentId answers a 64-
 });
 
 test("R6: extentRelation answers same, narrower, wider, disjoint or unreadable", () => {
+  /** @param {number} page @param {number[]} [rect] */
   const P = (page, rect) => ({ kind: "pdf-page", page, ...(rect ? { rect } : {}) });
   assert.equal(extentRelation(P(1), P(1)), "same");
   assert.equal(extentRelation({ kind: "document" }, P(1)), "narrower");
@@ -119,9 +133,13 @@ test("R6: extentRelation answers same, narrower, wider, disjoint or unreadable",
 });
 
 test("R6: extentRelation relates a sheet's cells and ranges, and a table's cells, by the cells they name (N759)", () => {
+  /** @param {unknown} cell @param {string} [sheet] */
   const C = (cell, sheet = "S") => ({ kind: "sheet-cell", sheet, ...(cell === undefined ? {} : { cell }) });
+  /** @param {unknown} range @param {string} [sheet] */
   const R = (range, sheet = "S") => ({ kind: "sheet-range", sheet, range });
+  /** @param {number} table @param {unknown} [cell] */
   const T = (table, cell) => ({ kind: "doc-table", table, ...(cell === undefined ? {} : { cell }) });
+  /** @param {unknown} outer @param {unknown} inner @param {ExtentRelation} rel @param {ExtentRelation} back */
   const both = (outer, inner, rel, back) => {
     assert.equal(extentRelation(outer, inner), rel, `${JSON.stringify(outer)} / ${JSON.stringify(inner)}`);
     assert.equal(extentRelation(inner, outer), back, `${JSON.stringify(inner)} / ${JSON.stringify(outer)}`);
@@ -166,7 +184,8 @@ test("R6: extentRelation relates a sheet's cells and ranges, and a table's cells
 });
 
 test("R7: checkContentExtent refuses what the context bounds, with the figure in detail (C-45.1, C-45.2, C-45.11, C-45.12)", () => {
-  const out = (e, c) => { const r = checkContentExtent(e, ctxOf(c)); assert.equal(code(r), "CONTENT_EXTENT_OUT_OF_RANGE", JSON.stringify(e)); assert.equal(r.check, "C-45.1"); return r; };
+  /** @param {unknown} e @param {ExtentContextGiven} c */
+  const out = (e, c) => { const r = must(checkContentExtent(e, ctxOf(c))); assert.equal(code(r), "CONTENT_EXTENT_OUT_OF_RANGE", JSON.stringify(e)); assert.equal(r.check, "C-45.1"); return r; };
   assert.match(out({ kind: "pdf-page", page: 3 }, { pageCount: 3 }).detail, /3 page/);
   out({ kind: "sheet-cell", sheet: "Nope", cell: "A1" }, { container: { sheets: [{ name: "S", rows: 10, cols: 5 }] } });
   assert.match(out({ kind: "sheet-cell", sheet: "S", cell: "A11" }, { container: { sheets: [{ name: "S", rows: 10, cols: 5 }] } }).detail, /10 row/);
@@ -178,13 +197,13 @@ test("R7: checkContentExtent refuses what the context bounds, with the figure in
   out({ kind: "doc-table", table: 1 }, { container: { tables: [{ rows: 2, cols: 2 }] } });
   out({ kind: "image", part: H, cited_as: "bytes" }, { container: { office: true, images: [{ part: "b".repeat(64) }] } });
   const nc = checkContentExtent({ kind: "pdf-page", page: 0 }, { chain: null, pageCount: 2, container: {} });
-  assert.equal(code(nc), "CONTENT_EXTENT_NO_CHAIN"); assert.equal(nc.check, "C-45.2");
+  assert.equal(code(nc), "CONTENT_EXTENT_NO_CHAIN"); assert.equal(must(nc).check, "C-45.2");
   assert.equal(checkContentExtent({ kind: "document" }, { chain: null, pageCount: 2, container: {} }), null, "a whole document needs no chain");
   const notc = checkContentExtent({ kind: "image", part: H, cited_as: "bytes" }, ctxOf({ container: { office: false, format: "pdf" } }));
-  assert.equal(code(notc), "CONTENT_EXTENT_NOT_A_CONTAINER"); assert.equal(notc.check, "C-45.11");
+  assert.equal(code(notc), "CONTENT_EXTENT_NOT_A_CONTAINER"); assert.equal(must(notc).check, "C-45.11");
   const unp = checkContentExtent({ kind: "image", page: 0, rect: [0, 0, 1, 1] },
     ctxOf({ pageCount: 2, container: { container_name: "pdf", images: [{ page: 1, rect: [0, 0, 1, 1] }] } }));
-  assert.equal(code(unp), "CONTENT_EXTENT_NO_IMAGE_PAINTED"); assert.equal(unp.check, "C-45.12");
+  assert.equal(code(unp), "CONTENT_EXTENT_NO_IMAGE_PAINTED"); assert.equal(must(unp).check, "C-45.12");
   /* A bound the context does not hold is not a refusal. */
   for (const e of [{ kind: "pdf-page", page: 99 }, { kind: "sheet-cell", sheet: "Any", cell: "ZZ9" }, { kind: "doc-para", para: 99 },
                    { kind: "slide-shape", slide: 99 }, { kind: "doc-table", table: 99 }])
@@ -196,23 +215,25 @@ test("R7: checkContentExtent refuses what the context bounds, with the figure in
 test("R7 (K665): an embedded image part cited as text is C-45.2 even over a capture that has a chain; the same part cited as bytes is admitted", () => {
   const c = ctxOf({ chain: [{ step: "layer", tier: 1 }], container: { office: true, images: [{ part: H }] } });
   const r = checkContentExtent({ kind: "image", part: H, cited_as: "text" }, c);
-  assert.equal(code(r), "CONTENT_EXTENT_NO_CHAIN"); assert.equal(r.check, "C-45.2");
-  assert.ok(r.translation && r.detail);
+  assert.equal(code(r), "CONTENT_EXTENT_NO_CHAIN"); assert.equal(must(r).check, "C-45.2");
+  assert.ok(must(r).translation && must(r).detail);
   assert.equal(checkContentExtent({ kind: "image", part: H, cited_as: "bytes" }, c), null, "the negative control: bytes");
   assert.equal(checkContentExtent({ kind: "image", part: H }, c), null, "an image part is bytes by default (R4)");
 });
 
 test("R8: an extent admitted without its bound held answers exactly one undetermined {level, why}", () => {
-  const u1 = mintUndetermined({ kind: "image", part: H, cited_as: "bytes" }, ctxOf({ container: { office: null, kind_why: "unknown kind" } }));
+  const u1 = must(mintUndetermined({ kind: "image", part: H, cited_as: "bytes" }, ctxOf({ container: { office: null, kind_why: "unknown kind" } })));
   assert.deepEqual(Object.keys(u1).sort(), ["level", "why"]); assert.equal(u1.level, "container_kind");
-  assert.equal(mintUndetermined({ kind: "image", part: H, cited_as: "bytes" }, ctxOf({ container: { office: true } })).level, "image_list");
-  assert.equal(mintUndetermined({ kind: "image", page: 0 }, ctxOf({ container: { page_images_why: "no list held" } })).level, "page_images");
-  assert.equal(mintUndetermined({ kind: "pdf-page", page: 0, rect: [0, 0, 1, 1] }, ctxOf({ pageCount: 2, pageBoxes: null })).level, "page_box");
+  assert.equal(must(mintUndetermined({ kind: "image", part: H, cited_as: "bytes" }, ctxOf({ container: { office: true } }))).level, "image_list");
+  assert.equal(must(mintUndetermined({ kind: "image", page: 0 }, ctxOf({ container: { page_images_why: "no list held" } }))).level, "page_images");
+  assert.equal(must(mintUndetermined({ kind: "pdf-page", page: 0, rect: [0, 0, 1, 1] }, ctxOf({ pageCount: 2, pageBoxes: null }))).level, "page_box");
   assert.equal(mintUndetermined({ kind: "pdf-page", page: 0 }, ctxOf({ pageCount: 2 })), null, "page set held, no rect: nothing unheld");
   assert.equal(mintUndetermined({ kind: "image", part: H, cited_as: "bytes" }, ctxOf({ container: { office: true, images: [] } })), null);
   /* every other bound R7 skips because the context does not hold it is stated, one level, naming what was not held */
+  /** @param {unknown} e @param {ExtentContextGiven} c */
   const lvl = (e, c) => { const u = mintUndetermined(e, ctxOf(c)); if (u) assert.deepEqual(Object.keys(u).sort(), ["level", "why"]); return u && u.level; };
   const grid = { sheets: [{ name: "S", rows: 10, cols: 5 }, { name: "O", rows: null, cols: null }] };
+  /** @type {[unknown, ExtentContextGiven, string | null][]} */
   const cases = [
     [{ kind: "pdf-page", page: 0 }, {}, "page_set"], [{ kind: "pdf-page", page: 0 }, { pageCount: 1 }, null],
     [{ kind: "pdf-page", page: 0, rect: [0, 0, 1, 1] }, {}, "page_set"],
@@ -232,7 +253,7 @@ test("R8: an extent admitted without its bound held answers exactly one undeterm
     [{ kind: "document" }, {}, null],
   ];
   for (const [e, c, want] of cases) assert.equal(lvl(e, c), want, JSON.stringify([e, c]));
-  assert.match(mintUndetermined({ kind: "sheet-cell", sheet: "O", cell: "A1" }, ctxOf({ container: grid })).why, /grid for sheet 'O'/);
+  assert.match(must(mintUndetermined({ kind: "sheet-cell", sheet: "O", cell: "A1" }, ctxOf({ container: grid }))).why, /grid for sheet 'O'/);
   /* the catalogue's document-only pass states nothing */
   assert.equal(mintUndetermined({ kind: "doc-para", para: 0 }, CONTENT_EXTENT_DOCUMENT_ONLY), null);
 });
@@ -240,14 +261,14 @@ test("R8: an extent admitted without its bound held answers exactly one undeterm
 test("R9: a pdf-page rect is bounded by its page's MediaBox, refused C-45.1 naming the box; no box held is undetermined, stated", () => {
   const boxes = { boxes: [{ media_box: [0, 0, 612, 792], rotate: 90 }, { media_box: [0, 0, 100, 100] }], of_page: [0, 1, null] };
   const c = ctxOf({ pageCount: 3, pageBoxes: boxes });
-  const off = checkContentExtent({ kind: "pdf-page", page: 0, rect: [0, 0, 999999, 999999] }, c);
+  const off = must(checkContentExtent({ kind: "pdf-page", page: 0, rect: [0, 0, 999999, 999999] }, c));
   assert.equal(code(off), "CONTENT_EXTENT_OUT_OF_RANGE");
   assert.match(off.detail, /MediaBox \[0, 0, 612, 792\]/); assert.match(off.detail, /rotated 90/);
   assert.equal(code(checkContentExtent({ kind: "pdf-page", page: 1, rect: [50, 50, 101, 60] }, c)), "CONTENT_EXTENT_OUT_OF_RANGE", "overlapping is off the page");
   assert.equal(checkContentExtent({ kind: "pdf-page", page: 0, rect: [612.0005, 0, 0, 792] }, c), null, "flush to 0.001 pt");
   assert.equal(checkContentExtent({ kind: "pdf-page", page: 1, rect: [10, 10, 20, 20] }, c), null);
   assert.equal(checkContentExtent({ kind: "pdf-page", page: 2, rect: [0, 0, 9e9, 9e9] }, c), null, "no box for that page: admitted");
-  assert.match(mintUndetermined({ kind: "pdf-page", page: 2, rect: [0, 0, 1, 1] }, c).why, /MediaBox for page 2/);
+  assert.match(must(mintUndetermined({ kind: "pdf-page", page: 2, rect: [0, 0, 1, 1] }, c)).why, /MediaBox for page 2/);
   assert.equal(mintUndetermined({ kind: "pdf-page", page: 1, rect: [0, 0, 1, 1] }, c), null);
   assert.equal(pageBoxesOf({ boxes: [{ media_box: [0, 0, 0, 5] }], of_page: [0] }), null, "a box enclosing no area makes the whole list unheld");
   assert.equal(checkContentExtent({ kind: "pdf-page", page: 0, rect: [0, 0, 9e9, 9e9] }, CONTENT_EXTENT_DOCUMENT_ONLY), null);
@@ -256,13 +277,14 @@ test("R9: a pdf-page rect is bounded by its page's MediaBox, refused C-45.1 nami
 test("R10: a rect states its space; only user space is addressed, and any other is refused C-45.13, never read as user space", () => {
   for (const kind of ["pdf-page", "image"]) {
     const r = checkContentExtent({ kind, page: 0, rect: [0, 0, 5, 5], space: "image-px" }, ctxOf({ pageCount: 1 }));
-    assert.equal(code(r), "CONTENT_EXTENT_NOT_USER_SPACE"); assert.equal(r.check, "C-45.13");
-    assert.equal(r.translation, CONTENT_EXTENT_OWN_CHECKS.CONTENT_EXTENT_NOT_USER_SPACE.translation);
+    assert.equal(code(r), "CONTENT_EXTENT_NOT_USER_SPACE"); assert.equal(must(r).check, "C-45.13");
+    assert.equal(must(r).translation, CONTENT_EXTENT_OWN_CHECKS.CONTENT_EXTENT_NOT_USER_SPACE.translation);
   }
   assert.equal(checkContentExtent({ kind: "pdf-page", page: 0, rect: [0, 0, 5, 5], space: "user" }, ctxOf()), null);
   assert.equal(canonicalExtent({ kind: "pdf-page", page: 0, rect: [0, 0, 5, 5], space: "user" }),
                canonicalExtent({ kind: "pdf-page", page: 0, rect: [0, 0, 5, 5] }), "unstated is user space: one address");
-  assert.deepEqual(citationExtent({ target: "INFO-1", extent_kind: "pdf-page", extent_page: 0, extent_rect: [0, 0, 1, 1], extent_space: "image-px" }).space, "image-px");
+  const spaced = citationExtent({ target: "INFO-1", extent_kind: "pdf-page", extent_page: 0, extent_rect: [0, 0, 1, 1], extent_space: "image-px" });
+  assert.deepEqual("space" in spaced ? spaced.space : undefined, "image-px");
   assert.equal(extentRelation({ kind: "pdf-page", page: 0, rect: [0, 0, 9, 9] }, { kind: "pdf-page", page: 0, rect: [1, 1, 2, 2], space: "image-px" }), "unreadable");
   /* N252: the space is read by text-chain's rectSpace (its R87): a space that is not a non-empty string is unreadable,
      refused C-45.13 and unreadable to the relation, never read as user space; null is unstated, user space */
@@ -281,7 +303,7 @@ test("R33: an office document's envelope items are citable through an envelope e
   const ok = { kind: "envelope", item: "comment", part: "word/comments.xml", at: { kind: "doc-para", para: 2 }, n: 0 };
   assert.equal(checkContentExtent(ok, c), null);
   assert.equal(checkContentExtent({ kind: "envelope", item: "core-property", part: "docProps/core.xml", name: "creator", n: 0 }, c), null);
-  const bad = (e) => assert.equal(code(checkContentExtent(e, c)), "CONTENT_EXTENT_UNREADABLE", JSON.stringify(e));
+  const bad = (/** @type {unknown} */ e) => assert.equal(code(checkContentExtent(e, c)), "CONTENT_EXTENT_UNREADABLE", JSON.stringify(e));
   bad({ ...ok, item: "formula" });
   bad({ ...ok, part: "" });
   bad({ ...ok, n: -1 });
@@ -295,7 +317,7 @@ test("R33: an office document's envelope items are citable through an envelope e
   assert.equal(contentCitedAs(ok), "envelope");
   assert.notEqual(canonicalExtent(ok), canonicalExtent({ ...ok, n: 1 }), "two comments on one paragraph are two items");
   assert.notEqual(contentIdFor("c", ok, null), contentIdFor("c", { ...ok, item: "tracked-change" }, null));
-  assert.match(canonicalExtent(ok), /"cited_as":"envelope"/);
+  assert.match(must(canonicalExtent(ok)), /"cited_as":"envelope"/);
 });
 
 test("R14: a unit's chain kind is how its extent was read: the page's covering steps, mixed where they differ", () => {
