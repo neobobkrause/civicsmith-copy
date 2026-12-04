@@ -280,18 +280,23 @@ const ENTRY = Object.freeze({ docx: docxEntry, xlsx: xlsxEntry, pptx: pptxEntry,
 
 /* R56 (G130d): an RTF carrying an embedded object, and an e-mail carrying an attachment, are not plain text: what can act is read
    from the text itself and stated, never run. */
+/** @param {string} text @returns {Array<{ kind: string, part: string | null }>} */
 function rtfActive(text) {
+  /** @type {Array<{ kind: string, part: string | null }>} */
   const active = [];
   if (/\\(?:objdata|objemb|objlink|objautlink|objocx|object|objupdate)\b/.test(text)) active.push({ kind: "ole-object", part: null });
   if (/\\\*\\template\b/.test(text) || /\\fldinst\b[^}]*\b(?:DDE|DDEAUTO|INCLUDETEXT|INCLUDEPICTURE|LINK)\b/i.test(text)) active.push({ kind: "external-target", part: null });
   return active;
 }
+/** @param {string} text @returns {Array<{ kind: string, part: string | null | undefined }>} */
 function emlActive(text) {
+  /** @type {Array<{ kind: string, part: string | null | undefined }>} */
   const active = [];
   const parts = text.split(/\r?\n(?=--)/);
+  /** @type {Set<string>} */
   const seen = new Set();
   for (const p of parts) {
-    const h = p.split(/\r?\n\r?\n/)[0];
+    const h = p.split(/\r?\n\r?\n/)[0] ?? "";
     const attached = /content-disposition:\s*attachment/i.test(h) || /\bfilename\*?=/i.test(h)
       || (/content-type:\s*(?:application|audio|video|image)\//i.test(h) && !/content-type:\s*application\/(?:pgp-signature|pkcs7-signature|x-pkcs7-signature)/i.test(h));
     if (!attached) continue;
