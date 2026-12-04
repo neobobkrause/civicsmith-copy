@@ -1,0 +1,45 @@
+# civicsmith: ARCH's technical decisions — the index
+
+Written only by ARCH (Process4 build text 2, section 8). One line per subject below: its title and its file in `process/decisions/arch/`, where the decision, its reason and its date live. A changed decision rewrites its subject's file in place; each decision is one pull request, and the `Decision` line in the file is the plain line the coordinator gives the owner. A new decision goes into its subject's file; a new entry is added here only for a new subject.
+
+- Requirements: place and form — arch/requirements-place-and-form.md
+- Module list: order and ownership — arch/module-list-order-and-ownership.md
+- Module splits for size — arch/module-splits-for-size.md
+- The walks' commands and development copies — arch/the-walks-commands-and-development-copies.md
+- Committed built files — arch/committed-built-files.md
+- Code differences found before the first walk — arch/code-differences-found-before-the-first-walk.md
+- Inquiry R31: refusing an opinion case element — arch/inquiry-r31-refusing-an-opinion-case-element.md
+- The remote conversation (agent-runner R36 to R40, agent-worker-routes R111, and what waits on them) — arch/the-remote-conversation-agent-runner-r36-to-r40-agent-worker-routes-r111-and-wha.md
+- The screens registry and answers — arch/the-screens-registry-and-answers.md
+- Publication R30: a hash of a rendered page — arch/publication-r30-a-hash-of-a-rendered-page.md
+- The screens' shared readers — arch/the-screens-shared-readers.md
+- answer-envelope's tests that fail before Process4's first job — arch/answer-envelope-s-tests-that-fail-before-process4-s-first-job.md
+- Stores written by past releases — arch/stores-written-by-past-releases.md
+- The stewards' contact and the guide's words — arch/the-stewards-contact-and-the-guide-s-words.md
+- The design mock the walk compares against — arch/the-design-mock-the-walk-compares-against.md
+- The local walk's unreached states, and a reading not yet held — arch/the-local-walk-s-unreached-states-and-a-reading-not-yet-held.md
+- The case checker's standalone program — arch/the-case-checker-s-standalone-program.md
+- The layers: order and the refactoring plan — arch/the-layers-order-and-the-refactoring-plan.md
+- The routing belongs to the door — arch/the-routing-belongs-to-the-door.md
+- Plane's tests go to the modules they prove — arch/plane-s-tests-go-to-the-modules-they-prove.md
+- agent-worker's checks of later modules — arch/agent-worker-s-checks-of-later-modules.md
+- The top module — arch/the-top-module.md
+- The word-table extractor — arch/the-word-table-extractor.md
+- The bundler's discovery of the fleet — arch/the-bundler-s-discovery-of-the-fleet.md
+- Reaches upward by path, and the test runners — arch/reaches-upward-by-path-and-the-test-runners.md
+- The screens' paths the shell draws — arch/the-screens-paths-the-shell-draws.md
+- Test helpers other modules import — arch/test-helpers-other-modules-import.md
+- The facility list — arch/the-facility-list.md
+- Stated types that claim more than the code hands back — arch/stated-types-that-claim-more-than-the-code-hands-back.md
+- Host facilities that modules' tests use — arch/host-facilities-that-modules-tests-use.md
+- The declared-operations checks in op-grades' tests — arch/the-declared-operations-checks-in-op-grades-tests.md
+- Language facilities the tool leaves unclassified — arch/language-facilities-the-tool-leaves-unclassified.md
+- The fleet workers are boundary modules; build and release scripts reach out as tests do — arch/the-fleet-workers-are-boundary-modules-build-and-release-scripts-reach-out-as-te.md
+- The OCR engine's vendor glue — arch/the-ocr-engine-s-vendor-glue.md
+- The clock, randomness, fetch and locale data in product code — arch/the-clock-randomness-fetch-and-locale-data-in-product-code.md
+- Formats a module reads by its own requirements — arch/formats-a-module-reads-by-its-own-requirements.md
+- The test sandbox's temporary folder — arch/the-test-sandbox-s-temporary-folder.md
+- docprofile states its callers' own kinds — arch/docprofile-states-its-callers-own-kinds.md
+- membership states record-core's own kinds — arch/membership-states-record-core-s-own-kinds.md
+- acquisition states its callers' own kinds (ownHosts, renderAdmit.cap, recordCaptureLimit, recordSiteAssets, siteAssets) — arch/acquisition-states-its-callers-own-kinds-ownhosts-renderadmit-cap-recordcapturel.md
+- Further providers state their own code (civil-time, id-spaces, subresources, record-core, attestation, entities) — arch/further-providers-state-their-own-code-civil-time-id-spaces-subresources-record-.md

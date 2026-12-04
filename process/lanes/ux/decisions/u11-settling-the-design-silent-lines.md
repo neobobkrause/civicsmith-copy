@@ -1,0 +1,2 @@
+### Subject: U11. Settling the design-silent lines.
+**U11. Settling the design-silent lines.** The 107 lines the first writing left "design silent" are settled by section 3, by three workers for this lane, 22 Nov 2026; the lane reviewed each choice made by section 3's third rule and keeps them as written on the pages. Two code differences they found go to ARCH as candidate flaws: Explore ticks three kinds by default, and a removed administrator is marked inactive (`member-roster/index.mjs:907`).

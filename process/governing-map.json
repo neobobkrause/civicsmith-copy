@@ -1,0 +1,2209 @@
+{
+  "note": "The Process4 governing-document map, written by the tool (p4 doc map) from the documents, never by hand.",
+  "max_bytes": 60000,
+  "documents": [
+    {
+      "path": "build/rulings-active.md",
+      "group": "foundation-sections",
+      "kind": "section",
+      "bytes": 10741,
+      "header": null,
+      "lines": 39,
+      "last_section": "4. Standing BOB conventions",
+      "homes": [
+        {
+          "subject": "1. Working with Bob, and how the work runs",
+          "line": 5,
+          "key": "rulings-active.md§1"
+        },
+        {
+          "subject": "2. Standing approvals and recorded refusals (check before acting, §16)",
+          "line": 16,
+          "key": "rulings-active.md§2"
+        },
+        {
+          "subject": "3. Operational lessons",
+          "line": 24,
+          "key": "rulings-active.md§3"
+        },
+        {
+          "subject": "4. Standing BOB conventions",
+          "line": 31,
+          "key": "rulings-active.md§4"
+        }
+      ]
+    },
+    {
+      "path": "docs/architecture/BIO_Complete_Roadmap_v5.md",
+      "group": "foundation-files",
+      "kind": "file",
+      "bytes": 53168,
+      "header": null,
+      "lines": 1107,
+      "last_section": "Decisions made, documented, and awaiting implementation",
+      "homes": [
+        {
+          "subject": "BIO_Complete_Roadmap_v5",
+          "line": 1,
+          "key": "BIO_Complete_Roadmap_v5.md"
+        }
+      ]
+    },
+    {
+      "path": "docs/architecture/BIO_Design_Requirements_v2.md",
+      "group": "foundation-files",
+      "kind": "file",
+      "bytes": 30822,
+      "header": null,
+      "lines": 503,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "BIO_Design_Requirements_v2",
+          "line": 1,
+          "key": "BIO_Design_Requirements_v2.md"
+        }
+      ]
+    },
+    {
+      "path": "docs/architecture/BIO_Functional_Architecture_v3.md",
+      "group": "foundation-files",
+      "kind": "file",
+      "bytes": 30980,
+      "header": null,
+      "lines": 613,
+      "last_section": "The three-layer workflow (added July 27, 2026)",
+      "homes": [
+        {
+          "subject": "BIO_Functional_Architecture_v3",
+          "line": 1,
+          "key": "BIO_Functional_Architecture_v3.md"
+        }
+      ]
+    },
+    {
+      "path": "docs/architecture/BIO_System_Design.md",
+      "group": "foundation-sections",
+      "kind": "section",
+      "bytes": 55202,
+      "header": null,
+      "lines": 278,
+      "last_section": "8. What this document does not own",
+      "homes": [
+        {
+          "subject": "1. Purpose — the path, and the stance",
+          "line": 25,
+          "key": "BIO_System_Design.md§1"
+        },
+        {
+          "subject": "2. The system in one view",
+          "line": 43,
+          "key": "BIO_System_Design.md§2"
+        },
+        {
+          "subject": "3. The major constructs",
+          "line": 65,
+          "key": "BIO_System_Design.md§3"
+        },
+        {
+          "subject": "4. How the constructs relate",
+          "line": 100,
+          "key": "BIO_System_Design.md§4"
+        },
+        {
+          "subject": "5. The capability ladder as the completeness map",
+          "line": 211,
+          "key": "BIO_System_Design.md§5"
+        },
+        {
+          "subject": "6. The runtime shape",
+          "line": 230,
+          "key": "BIO_System_Design.md§6"
+        },
+        {
+          "subject": "7. The doctrine spine",
+          "line": 254,
+          "key": "BIO_System_Design.md§7"
+        },
+        {
+          "subject": "8. What this document does not own",
+          "line": 273,
+          "key": "BIO_System_Design.md§8"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch.md",
+      "group": "indexes",
+      "kind": "index",
+      "bytes": 4704,
+      "header": null,
+      "lines": 45,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/decisions/arch.md§(preamble)"
+        },
+        {
+          "subject": "Requirements: place and form — arch/requirements-place-and-form.md",
+          "line": 5,
+          "key": "process/decisions/arch.md§requirements place and form arch requirements place and"
+        },
+        {
+          "subject": "Module list: order and ownership — arch/module-list-order-and-ownership.md",
+          "line": 6,
+          "key": "process/decisions/arch.md§module list order and ownership arch module list"
+        },
+        {
+          "subject": "Module splits for size — arch/module-splits-for-size.md",
+          "line": 7,
+          "key": "process/decisions/arch.md§module splits for size arch module splits for"
+        },
+        {
+          "subject": "The walks' commands and development copies — arch/the-walks-commands-and-development-copies.md",
+          "line": 8,
+          "key": "process/decisions/arch.md§the walks commands and development copies arch the"
+        },
+        {
+          "subject": "Committed built files — arch/committed-built-files.md",
+          "line": 9,
+          "key": "process/decisions/arch.md§committed built files arch committed built files md"
+        },
+        {
+          "subject": "Code differences found before the first walk —",
+          "line": 10,
+          "key": "process/decisions/arch.md§code differences found before the first walk arch"
+        },
+        {
+          "subject": "Inquiry R31: refusing an opinion case element —",
+          "line": 11,
+          "key": "process/decisions/arch.md§inquiry r31 refusing an opinion case element arch"
+        },
+        {
+          "subject": "The remote conversation (agent-runner R36 to R40, agent-worker-routes",
+          "line": 12,
+          "key": "process/decisions/arch.md§the remote conversation agent runner r36 to r40"
+        },
+        {
+          "subject": "The screens registry and answers — arch/the-screens-registry-and-answers.md",
+          "line": 13,
+          "key": "process/decisions/arch.md§the screens registry and answers arch the screens"
+        },
+        {
+          "subject": "Publication R30: a hash of a rendered page",
+          "line": 14,
+          "key": "process/decisions/arch.md§publication r30 a hash of a rendered page"
+        },
+        {
+          "subject": "The screens' shared readers — arch/the-screens-shared-readers.md",
+          "line": 15,
+          "key": "process/decisions/arch.md§the screens shared readers arch the screens shared"
+        },
+        {
+          "subject": "answer-envelope's tests that fail before Process4's first job",
+          "line": 16,
+          "key": "process/decisions/arch.md§answer envelope s tests that fail before process4"
+        },
+        {
+          "subject": "Stores written by past releases — arch/stores-written-by-past-releases.md",
+          "line": 17,
+          "key": "process/decisions/arch.md§stores written by past releases arch stores written"
+        },
+        {
+          "subject": "The stewards' contact and the guide's words —",
+          "line": 18,
+          "key": "process/decisions/arch.md§the stewards contact and the guide s words"
+        },
+        {
+          "subject": "The design mock the walk compares against —",
+          "line": 19,
+          "key": "process/decisions/arch.md§the design mock the walk compares against arch"
+        },
+        {
+          "subject": "The local walk's unreached states, and a reading",
+          "line": 20,
+          "key": "process/decisions/arch.md§the local walk s unreached states and a"
+        },
+        {
+          "subject": "The case checker's standalone program — arch/the-case-checker-s-standalone-program.md",
+          "line": 21,
+          "key": "process/decisions/arch.md§the case checker s standalone program arch the"
+        },
+        {
+          "subject": "The layers: order and the refactoring plan —",
+          "line": 22,
+          "key": "process/decisions/arch.md§the layers order and the refactoring plan arch"
+        },
+        {
+          "subject": "The routing belongs to the door — arch/the-routing-belongs-to-the-door.md",
+          "line": 23,
+          "key": "process/decisions/arch.md§the routing belongs to the door arch the"
+        },
+        {
+          "subject": "Plane's tests go to the modules they prove",
+          "line": 24,
+          "key": "process/decisions/arch.md§plane s tests go to the modules they"
+        },
+        {
+          "subject": "agent-worker's checks of later modules — arch/agent-worker-s-checks-of-later-modules.md",
+          "line": 25,
+          "key": "process/decisions/arch.md§agent worker s checks of later modules arch"
+        },
+        {
+          "subject": "The top module — arch/the-top-module.md",
+          "line": 26,
+          "key": "process/decisions/arch.md§the top module arch the top module md"
+        },
+        {
+          "subject": "The word-table extractor — arch/the-word-table-extractor.md",
+          "line": 27,
+          "key": "process/decisions/arch.md§the word table extractor arch the word table"
+        },
+        {
+          "subject": "The bundler's discovery of the fleet — arch/the-bundler-s-discovery-of-the-fleet.md",
+          "line": 28,
+          "key": "process/decisions/arch.md§the bundler s discovery of the fleet arch"
+        },
+        {
+          "subject": "Reaches upward by path, and the test runners",
+          "line": 29,
+          "key": "process/decisions/arch.md§reaches upward by path and the test runners"
+        },
+        {
+          "subject": "The screens' paths the shell draws — arch/the-screens-paths-the-shell-draws.md",
+          "line": 30,
+          "key": "process/decisions/arch.md§the screens paths the shell draws arch the"
+        },
+        {
+          "subject": "Test helpers other modules import — arch/test-helpers-other-modules-import.md",
+          "line": 31,
+          "key": "process/decisions/arch.md§test helpers other modules import arch test helpers"
+        },
+        {
+          "subject": "The facility list — arch/the-facility-list.md",
+          "line": 32,
+          "key": "process/decisions/arch.md§the facility list arch the facility list md"
+        },
+        {
+          "subject": "Stated types that claim more than the code",
+          "line": 33,
+          "key": "process/decisions/arch.md§stated types that claim more than the code"
+        },
+        {
+          "subject": "Host facilities that modules' tests use — arch/host-facilities-that-modules-tests-use.md",
+          "line": 34,
+          "key": "process/decisions/arch.md§host facilities that modules tests use arch host"
+        },
+        {
+          "subject": "The declared-operations checks in op-grades' tests — arch/the-declared-operations-checks-in-op-grades-tests.md",
+          "line": 35,
+          "key": "process/decisions/arch.md§the declared operations checks in op grades tests"
+        },
+        {
+          "subject": "Language facilities the tool leaves unclassified — arch/language-facilities-the-tool-leaves-unclassified.md",
+          "line": 36,
+          "key": "process/decisions/arch.md§language facilities the tool leaves unclassified arch language"
+        },
+        {
+          "subject": "The fleet workers are boundary modules; build and",
+          "line": 37,
+          "key": "process/decisions/arch.md§the fleet workers are boundary modules build and"
+        },
+        {
+          "subject": "The OCR engine's vendor glue — arch/the-ocr-engine-s-vendor-glue.md",
+          "line": 38,
+          "key": "process/decisions/arch.md§the ocr engine s vendor glue arch the"
+        },
+        {
+          "subject": "The clock, randomness, fetch and locale data in",
+          "line": 39,
+          "key": "process/decisions/arch.md§the clock randomness fetch and locale data in"
+        },
+        {
+          "subject": "Formats a module reads by its own requirements",
+          "line": 40,
+          "key": "process/decisions/arch.md§formats a module reads by its own requirements"
+        },
+        {
+          "subject": "The test sandbox's temporary folder — arch/the-test-sandbox-s-temporary-folder.md",
+          "line": 41,
+          "key": "process/decisions/arch.md§the test sandbox s temporary folder arch the"
+        },
+        {
+          "subject": "docprofile states its callers' own kinds — arch/docprofile-states-its-callers-own-kinds.md",
+          "line": 42,
+          "key": "process/decisions/arch.md§docprofile states its callers own kinds arch docprofile"
+        },
+        {
+          "subject": "membership states record-core's own kinds — arch/membership-states-record-core-s-own-kinds.md",
+          "line": 43,
+          "key": "process/decisions/arch.md§membership states record core s own kinds arch"
+        },
+        {
+          "subject": "acquisition states its callers' own kinds (ownHosts, renderAdmit.cap,",
+          "line": 44,
+          "key": "process/decisions/arch.md§acquisition states its callers own kinds ownhosts renderadmit"
+        },
+        {
+          "subject": "Further providers state their own code (civil-time, id-spaces,",
+          "line": 45,
+          "key": "process/decisions/arch.md§further providers state their own code civil time"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/acquisition-states-its-callers-own-kinds-ownhosts-renderadmit-cap-recordcapturel.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1925,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "acquisition states its callers' own kinds (ownHosts, renderAdmit.cap, recordCaptureLimit, recordSiteAssets, siteAssets)",
+          "line": 1,
+          "key": "acquisition states its callers' own kinds (ownHosts, renderAdmit.cap, recordCaptureLimit, recordSiteAssets, siteAssets)"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/agent-worker-s-checks-of-later-modules.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1012,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "agent-worker's checks of later modules",
+          "line": 1,
+          "key": "agent-worker's checks of later modules"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/answer-envelope-s-tests-that-fail-before-process4-s-first-job.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1583,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "answer-envelope's tests that fail before Process4's first job",
+          "line": 1,
+          "key": "answer-envelope's tests that fail before Process4's first job"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/code-differences-found-before-the-first-walk.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1716,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Code differences found before the first walk",
+          "line": 1,
+          "key": "Code differences found before the first walk"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/committed-built-files.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 2985,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Committed built files",
+          "line": 1,
+          "key": "Committed built files"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/docprofile-states-its-callers-own-kinds.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1630,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "docprofile states its callers' own kinds",
+          "line": 1,
+          "key": "docprofile states its callers' own kinds"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/formats-a-module-reads-by-its-own-requirements.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1241,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Formats a module reads by its own requirements",
+          "line": 1,
+          "key": "Formats a module reads by its own requirements"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/further-providers-state-their-own-code-civil-time-id-spaces-subresources-record-.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 3217,
+      "header": null,
+      "lines": 10,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Further providers state their own code (civil-time, id-spaces, subresources, record-core, attestation, entities)",
+          "line": 1,
+          "key": "Further providers state their own code (civil-time, id-spaces, subresources, record-core, attestation, entities)"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/host-facilities-that-modules-tests-use.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1169,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Host facilities that modules' tests use",
+          "line": 1,
+          "key": "Host facilities that modules' tests use"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/inquiry-r31-refusing-an-opinion-case-element.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 867,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Inquiry R31: refusing an opinion case element",
+          "line": 1,
+          "key": "Inquiry R31: refusing an opinion case element"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/language-facilities-the-tool-leaves-unclassified.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 876,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Language facilities the tool leaves unclassified",
+          "line": 1,
+          "key": "Language facilities the tool leaves unclassified"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/membership-states-record-core-s-own-kinds.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1537,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "membership states record-core's own kinds",
+          "line": 1,
+          "key": "membership states record-core's own kinds"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/module-list-order-and-ownership.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 2576,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Module list: order and ownership",
+          "line": 1,
+          "key": "Module list: order and ownership"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/module-splits-for-size.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1398,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Module splits for size",
+          "line": 1,
+          "key": "Module splits for size"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/plane-s-tests-go-to-the-modules-they-prove.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 2495,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Plane's tests go to the modules they prove",
+          "line": 1,
+          "key": "Plane's tests go to the modules they prove"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/publication-r30-a-hash-of-a-rendered-page.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 692,
+      "header": null,
+      "lines": 6,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Publication R30: a hash of a rendered page",
+          "line": 1,
+          "key": "Publication R30: a hash of a rendered page"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/reaches-upward-by-path-and-the-test-runners.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1621,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Reaches upward by path, and the test runners",
+          "line": 1,
+          "key": "Reaches upward by path, and the test runners"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/requirements-place-and-form.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1126,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Requirements: place and form",
+          "line": 1,
+          "key": "Requirements: place and form"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/stated-types-that-claim-more-than-the-code-hands-back.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1697,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Stated types that claim more than the code hands back",
+          "line": 1,
+          "key": "Stated types that claim more than the code hands back"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/stores-written-by-past-releases.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1702,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Stores written by past releases",
+          "line": 1,
+          "key": "Stores written by past releases"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/test-helpers-other-modules-import.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1132,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Test helpers other modules import",
+          "line": 1,
+          "key": "Test helpers other modules import"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-bundler-s-discovery-of-the-fleet.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 756,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The bundler's discovery of the fleet",
+          "line": 1,
+          "key": "The bundler's discovery of the fleet"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-case-checker-s-standalone-program.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1424,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The case checker's standalone program",
+          "line": 1,
+          "key": "The case checker's standalone program"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-clock-randomness-fetch-and-locale-data-in-product-code.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1439,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The clock, randomness, fetch and locale data in product code",
+          "line": 1,
+          "key": "The clock, randomness, fetch and locale data in product code"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-declared-operations-checks-in-op-grades-tests.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1492,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The declared-operations checks in op-grades' tests",
+          "line": 1,
+          "key": "The declared-operations checks in op-grades' tests"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-design-mock-the-walk-compares-against.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 899,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The design mock the walk compares against",
+          "line": 1,
+          "key": "The design mock the walk compares against"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-facility-list.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1353,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The facility list",
+          "line": 1,
+          "key": "The facility list"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-fleet-workers-are-boundary-modules-build-and-release-scripts-reach-out-as-te.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1813,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The fleet workers are boundary modules; build and release scripts reach out as tests do",
+          "line": 1,
+          "key": "The fleet workers are boundary modules; build and release scripts reach out as tests do"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-layers-order-and-the-refactoring-plan.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 3087,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The layers: order and the refactoring plan",
+          "line": 1,
+          "key": "The layers: order and the refactoring plan"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-local-walk-s-unreached-states-and-a-reading-not-yet-held.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1431,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The local walk's unreached states, and a reading not yet held",
+          "line": 1,
+          "key": "The local walk's unreached states, and a reading not yet held"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-ocr-engine-s-vendor-glue.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 790,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The OCR engine's vendor glue",
+          "line": 1,
+          "key": "The OCR engine's vendor glue"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-remote-conversation-agent-runner-r36-to-r40-agent-worker-routes-r111-and-wha.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1878,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The remote conversation (agent-runner R36 to R40, agent-worker-routes R111, and what waits on them)",
+          "line": 1,
+          "key": "The remote conversation (agent-runner R36 to R40, agent-worker-routes R111, and what waits on them)"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-routing-belongs-to-the-door.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1363,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The routing belongs to the door",
+          "line": 1,
+          "key": "The routing belongs to the door"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-screens-paths-the-shell-draws.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 953,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The screens' paths the shell draws",
+          "line": 1,
+          "key": "The screens' paths the shell draws"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-screens-registry-and-answers.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 605,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The screens registry and answers",
+          "line": 1,
+          "key": "The screens registry and answers"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-screens-shared-readers.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1265,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The screens' shared readers",
+          "line": 1,
+          "key": "The screens' shared readers"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-stewards-contact-and-the-guide-s-words.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1123,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The stewards' contact and the guide's words",
+          "line": 1,
+          "key": "The stewards' contact and the guide's words"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-test-sandbox-s-temporary-folder.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1239,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The test sandbox's temporary folder",
+          "line": 1,
+          "key": "The test sandbox's temporary folder"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-top-module.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1938,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The top module",
+          "line": 1,
+          "key": "The top module"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-walks-commands-and-development-copies.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1974,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The walks' commands and development copies",
+          "line": 1,
+          "key": "The walks' commands and development copies"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/the-word-table-extractor.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 744,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The word-table extractor",
+          "line": 1,
+          "key": "The word-table extractor"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner.md",
+      "group": "indexes",
+      "kind": "index",
+      "bytes": 2171,
+      "header": null,
+      "lines": 23,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/decisions/owner.md§(preamble)"
+        },
+        {
+          "subject": "Process version — owner/process-version.md",
+          "line": 5,
+          "key": "process/decisions/owner.md§process version owner process version md"
+        },
+        {
+          "subject": "Holding the version refresh — owner/holding-the-version-refresh.md",
+          "line": 6,
+          "key": "process/decisions/owner.md§holding the version refresh owner holding the version"
+        },
+        {
+          "subject": "Slots — owner/slots.md",
+          "line": 7,
+          "key": "process/decisions/owner.md§slots owner slots md"
+        },
+        {
+          "subject": "The paused tranche T53 — owner/the-paused-tranche-t53.md",
+          "line": 8,
+          "key": "process/decisions/owner.md§the paused tranche t53 owner the paused tranche"
+        },
+        {
+          "subject": "Publishing a case while cited passages have no",
+          "line": 9,
+          "key": "process/decisions/owner.md§publishing a case while cited passages have no"
+        },
+        {
+          "subject": "Lanes and the canon — owner/lanes-and-the-canon.md",
+          "line": 10,
+          "key": "process/decisions/owner.md§lanes and the canon owner lanes and the"
+        },
+        {
+          "subject": "A lane for the plane module's scope —",
+          "line": 11,
+          "key": "process/decisions/owner.md§a lane for the plane module s scope"
+        },
+        {
+          "subject": "Halting development — owner/halting-development.md",
+          "line": 12,
+          "key": "process/decisions/owner.md§halting development owner halting development md"
+        },
+        {
+          "subject": "Dropping tranche t1 — owner/dropping-tranche-t1.md",
+          "line": 13,
+          "key": "process/decisions/owner.md§dropping tranche t1 owner dropping tranche t1 md"
+        },
+        {
+          "subject": "The direction of the plane-scope refactoring — owner/the-direction-of-the-plane-scope-refactoring.md",
+          "line": 14,
+          "key": "process/decisions/owner.md§the direction of the plane scope refactoring owner"
+        },
+        {
+          "subject": "The checks told by test-support's merge (pull request",
+          "line": 15,
+          "key": "process/decisions/owner.md§the checks told by test support s merge"
+        },
+        {
+          "subject": "Notice-only follow-up checks — owner/notice-only-follow-up-checks.md",
+          "line": 16,
+          "key": "process/decisions/owner.md§notice only follow up checks owner notice only"
+        },
+        {
+          "subject": "Dropping tranche t2 — owner/dropping-tranche-t2.md",
+          "line": 17,
+          "key": "process/decisions/owner.md§dropping tranche t2 owner dropping tranche t2 md"
+        },
+        {
+          "subject": "Converting the first eight modules — owner/converting-the-first-eight-modules.md",
+          "line": 18,
+          "key": "process/decisions/owner.md§converting the first eight modules owner converting the"
+        },
+        {
+          "subject": "Stopping for an account switch — owner/stopping-for-an-account-switch.md",
+          "line": 19,
+          "key": "process/decisions/owner.md§stopping for an account switch owner stopping for"
+        },
+        {
+          "subject": "Tranche t3 is housekeeping — owner/tranche-t3-is-housekeeping.md",
+          "line": 20,
+          "key": "process/decisions/owner.md§tranche t3 is housekeeping owner tranche t3 is"
+        },
+        {
+          "subject": "Correcting a converted module's description during the conversion",
+          "line": 21,
+          "key": "process/decisions/owner.md§correcting a converted module s description during the"
+        },
+        {
+          "subject": "Dropping tranche t3, and converting every module —",
+          "line": 22,
+          "key": "process/decisions/owner.md§dropping tranche t3 and converting every module owner"
+        },
+        {
+          "subject": "The development dashboard and the state store —",
+          "line": 23,
+          "key": "process/decisions/owner.md§the development dashboard and the state store owner"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/a-lane-for-the-plane-module-s-scope.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 297,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A lane for the plane module's scope",
+          "line": 1,
+          "key": "A lane for the plane module's scope"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/converting-the-first-eight-modules.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 500,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Converting the first eight modules",
+          "line": 1,
+          "key": "Converting the first eight modules"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/correcting-a-converted-module-s-description-during-the-conversion-purpose.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 694,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Correcting a converted module's description during the conversion purpose",
+          "line": 1,
+          "key": "Correcting a converted module's description during the conversion purpose"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/dropping-tranche-t1.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 526,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Dropping tranche t1",
+          "line": 1,
+          "key": "Dropping tranche t1"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/dropping-tranche-t2.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 501,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Dropping tranche t2",
+          "line": 1,
+          "key": "Dropping tranche t2"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/dropping-tranche-t3-and-converting-every-module.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 463,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Dropping tranche t3, and converting every module",
+          "line": 1,
+          "key": "Dropping tranche t3, and converting every module"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/halting-development.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 2886,
+      "header": null,
+      "lines": 18,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Halting development",
+          "line": 1,
+          "key": "Halting development"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/holding-the-version-refresh.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 683,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Holding the version refresh",
+          "line": 1,
+          "key": "Holding the version refresh"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/lanes-and-the-canon.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 466,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Lanes and the canon",
+          "line": 1,
+          "key": "Lanes and the canon"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/notice-only-follow-up-checks.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 484,
+      "header": null,
+      "lines": 7,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Notice-only follow-up checks",
+          "line": 1,
+          "key": "Notice-only follow-up checks"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/process-version.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 5897,
+      "header": null,
+      "lines": 30,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Process version",
+          "line": 1,
+          "key": "Process version"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/publishing-a-case-while-cited-passages-have-no-grade-the-ux-lane-s-question-q1.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 649,
+      "header": null,
+      "lines": 6,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Publishing a case while cited passages have no grade (the UX lane's question Q1)",
+          "line": 1,
+          "key": "Publishing a case while cited passages have no grade (the UX lane's question Q1)"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/slots.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 1928,
+      "header": null,
+      "lines": 13,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Slots",
+          "line": 1,
+          "key": "Slots"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/stopping-for-an-account-switch.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 1370,
+      "header": null,
+      "lines": 10,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Stopping for an account switch",
+          "line": 1,
+          "key": "Stopping for an account switch"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/the-checks-told-by-test-support-s-merge-pull-request-1350.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 543,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The checks told by test-support's merge (pull request 1350)",
+          "line": 1,
+          "key": "The checks told by test-support's merge (pull request 1350)"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/the-development-dashboard-and-the-state-store.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 462,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The development dashboard and the state store",
+          "line": 1,
+          "key": "The development dashboard and the state store"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/the-direction-of-the-plane-scope-refactoring.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 1024,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The direction of the plane-scope refactoring",
+          "line": 1,
+          "key": "The direction of the plane-scope refactoring"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/the-paused-tranche-t53.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 395,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The paused tranche T53",
+          "line": 1,
+          "key": "The paused tranche T53"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/tranche-t3-is-housekeeping.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 480,
+      "header": null,
+      "lines": 5,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Tranche t3 is housekeeping",
+          "line": 1,
+          "key": "Tranche t3 is housekeeping"
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/README.md",
+      "group": "indexes",
+      "kind": "index",
+      "bytes": 1995,
+      "header": {
+        "lines": 23,
+        "last": "Settled with ARCH"
+      },
+      "lines": 23,
+      "last_section": "Settled with ARCH",
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/lanes/ux/README.md§(preamble)"
+        },
+        {
+          "subject": "What is here",
+          "line": 7,
+          "key": "process/lanes/ux/README.md§what is here"
+        },
+        {
+          "subject": "`research/`: the lane's research, first recorded 22 Nov",
+          "line": 9,
+          "key": "process/lanes/ux/README.md§research the lane s research first recorded 22"
+        },
+        {
+          "subject": "`decisions.md`: the lane's design decisions (U1 to U13),",
+          "line": 10,
+          "key": "process/lanes/ux/README.md§decisions md the lane s design decisions u1"
+        },
+        {
+          "subject": "`page/`: the source of the lane's design page.",
+          "line": 11,
+          "key": "process/lanes/ux/README.md§page the source of the lane s design"
+        },
+        {
+          "subject": "`walks/`: the walks' documents (the process config's `walks_folder`):",
+          "line": 12,
+          "key": "process/lanes/ux/README.md§walks the walks documents the process config s"
+        },
+        {
+          "subject": "Design pages",
+          "line": 14,
+          "key": "process/lanes/ux/README.md§design pages"
+        },
+        {
+          "subject": "[Civicsmith UX Lane](https://claude.ai/artifact/U5ofezaTYMkUC4srrcadS3): the lane's page for the",
+          "line": 16,
+          "key": "process/lanes/ux/README.md§civicsmith ux lane https claude ai artifact u5ofezatymkuc4srrcads3"
+        },
+        {
+          "subject": "Settled with ARCH",
+          "line": 18,
+          "key": "process/lanes/ux/README.md§settled with arch"
+        },
+        {
+          "subject": "No ranking conflict: only the Roadmap's sections 1",
+          "line": 21,
+          "key": "process/lanes/ux/README.md§no ranking conflict only the roadmap s sections"
+        },
+        {
+          "subject": "The DEC rulings rank 2, as recorded, as",
+          "line": 22,
+          "key": "process/lanes/ux/README.md§the dec rulings rank 2 as recorded as"
+        },
+        {
+          "subject": "The walk command and the deploy group in",
+          "line": 23,
+          "key": "process/lanes/ux/README.md§the walk command and the deploy group in"
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/areas/research-canon-questions.md",
+      "group": "lane-areas",
+      "kind": "area",
+      "bytes": 1724,
+      "header": null,
+      "lines": 7,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/lanes/ux/areas/research-canon-questions.md§(preamble)"
+        },
+        {
+          "subject": "`../research/05-typed-pages.md` (5 KB, 23 Nov 2026): what the",
+          "line": 5,
+          "key": "process/lanes/ux/areas/research-canon-questions.md§research 05 typed pages md 5 kb 23"
+        },
+        {
+          "subject": "`../research/06-decisions-against-canon.md` (6 KB, 23 Nov 2026): the lane's",
+          "line": 6,
+          "key": "process/lanes/ux/areas/research-canon-questions.md§research 06 decisions against canon md 6 kb"
+        },
+        {
+          "subject": "`../research/07-ungraded-passages.md` (5 KB, 26 Nov 2026): the canon's",
+          "line": 7,
+          "key": "process/lanes/ux/areas/research-canon-questions.md§research 07 ungraded passages md 5 kb 26"
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/areas/research-foundations.md",
+      "group": "lane-areas",
+      "kind": "area",
+      "bytes": 2025,
+      "header": null,
+      "lines": 8,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/lanes/ux/areas/research-foundations.md§(preamble)"
+        },
+        {
+          "subject": "`../research/01-founding.md` (40 KB, 22 Nov 2026): what the",
+          "line": 5,
+          "key": "process/lanes/ux/areas/research-foundations.md§research 01 founding md 40 kb 22 nov"
+        },
+        {
+          "subject": "`../research/02-earlier-screens-and-journeys.md` (53 KB, 22 Nov 2026): the earlier",
+          "line": 6,
+          "key": "process/lanes/ux/areas/research-foundations.md§research 02 earlier screens and journeys md 53"
+        },
+        {
+          "subject": "`../research/03-existing-code.md` (45 KB, 22 Nov 2026, read at",
+          "line": 7,
+          "key": "process/lanes/ux/areas/research-foundations.md§research 03 existing code md 45 kb 22"
+        },
+        {
+          "subject": "`../research/04-best-practice.md` (30 KB, 22 Nov 2026): best practice,",
+          "line": 8,
+          "key": "process/lanes/ux/areas/research-foundations.md§research 04 best practice md 30 kb 22"
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/areas/walks-journeys.md",
+      "group": "lane-areas",
+      "kind": "area",
+      "bytes": 5616,
+      "header": null,
+      "lines": 45,
+      "last_section": "4. The journeys: 35",
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/lanes/ux/areas/walks-journeys.md§(preamble)"
+        },
+        {
+          "subject": "4. The journeys: 35",
+          "line": 5,
+          "key": "process/lanes/ux/areas/walks-journeys.md§4 the journeys 35"
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/areas/walks-screens.md",
+      "group": "lane-areas",
+      "kind": "area",
+      "bytes": 3304,
+      "header": null,
+      "lines": 21,
+      "last_section": "3. The Screens document: eleven pages, 91 screens",
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/lanes/ux/areas/walks-screens.md§(preamble)"
+        },
+        {
+          "subject": "3. The Screens document: eleven pages, 91 screens",
+          "line": 5,
+          "key": "process/lanes/ux/areas/walks-screens.md§3 the screens document eleven pages 91 screens"
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions.md",
+      "group": "indexes",
+      "kind": "index",
+      "bytes": 4616,
+      "header": {
+        "lines": 47,
+        "last": "3. How the lane settles a line the design is silent on"
+      },
+      "lines": 47,
+      "last_section": "3. How the lane settles a line the design is silent on",
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/lanes/ux/decisions.md§(preamble)"
+        },
+        {
+          "subject": "1. Decisions",
+          "line": 7,
+          "key": "process/lanes/ux/decisions.md§1 decisions"
+        },
+        {
+          "subject": "U1. Signing out leads to the team's page",
+          "line": 11,
+          "key": "process/lanes/ux/decisions.md§u1 signing out leads to the team s"
+        },
+        {
+          "subject": "U2. The journeys' handles and projects. — decisions/u2-the-journeys-handles-and-projects.md",
+          "line": 12,
+          "key": "process/lanes/ux/decisions.md§u2 the journeys handles and projects decisions u2"
+        },
+        {
+          "subject": "U3. Who a question is about (the earlier",
+          "line": 13,
+          "key": "process/lanes/ux/decisions.md§u3 who a question is about the earlier"
+        },
+        {
+          "subject": "U4. Whose fiscal year Money counts in (the",
+          "line": 14,
+          "key": "process/lanes/ux/decisions.md§u4 whose fiscal year money counts in the"
+        },
+        {
+          "subject": "U5. Where a handed-in file came from (the",
+          "line": 15,
+          "key": "process/lanes/ux/decisions.md§u5 where a handed in file came from"
+        },
+        {
+          "subject": "U6. A member's own photograph (the earlier A4).",
+          "line": 16,
+          "key": "process/lanes/ux/decisions.md§u6 a member s own photograph the earlier"
+        },
+        {
+          "subject": "U7. Signing keys in the queue (the earlier",
+          "line": 17,
+          "key": "process/lanes/ux/decisions.md§u7 signing keys in the queue the earlier"
+        },
+        {
+          "subject": "U8. Documents from other projects in pickers (the",
+          "line": 18,
+          "key": "process/lanes/ux/decisions.md§u8 documents from other projects in pickers the"
+        },
+        {
+          "subject": "U9. The two grades once both called \"Capture\"",
+          "line": 19,
+          "key": "process/lanes/ux/decisions.md§u9 the two grades once both called capture"
+        },
+        {
+          "subject": "U10. AI costs are shown to whoever pays.",
+          "line": 21,
+          "key": "process/lanes/ux/decisions.md§u10 ai costs are shown to whoever pays"
+        },
+        {
+          "subject": "U11. Settling the design-silent lines. — decisions/u11-settling-the-design-silent-lines.md",
+          "line": 22,
+          "key": "process/lanes/ux/decisions.md§u11 settling the design silent lines decisions u11"
+        },
+        {
+          "subject": "U12. A refusal's words. — decisions/u12-a-refusal-s-words.md",
+          "line": 23,
+          "key": "process/lanes/ux/decisions.md§u12 a refusal s words decisions u12 a"
+        },
+        {
+          "subject": "U13. ARCH's judgment of the code differences applied",
+          "line": 24,
+          "key": "process/lanes/ux/decisions.md§u13 arch s judgment of the code differences"
+        },
+        {
+          "subject": "U14. Three points from `screens-public` #1, put by",
+          "line": 25,
+          "key": "process/lanes/ux/decisions.md§u14 three points from screens public 1 put"
+        },
+        {
+          "subject": "U15. The imported case's lens words, put by",
+          "line": 26,
+          "key": "process/lanes/ux/decisions.md§u15 the imported case s lens words put"
+        },
+        {
+          "subject": "U16. The counsel packet's versions, put by ARCH",
+          "line": 27,
+          "key": "process/lanes/ux/decisions.md§u16 the counsel packet s versions put by"
+        },
+        {
+          "subject": "U17. Words from `screens-inquiry` #1 and `screens-action` #1,",
+          "line": 28,
+          "key": "process/lanes/ux/decisions.md§u17 words from screens inquiry 1 and screens"
+        },
+        {
+          "subject": "2. Put to the owner",
+          "line": 30,
+          "key": "process/lanes/ux/decisions.md§2 put to the owner"
+        },
+        {
+          "subject": "Q1. Publishing with passages ungraded (the earlier A5's",
+          "line": 34,
+          "key": "process/lanes/ux/decisions.md§q1 publishing with passages ungraded the earlier a5"
+        },
+        {
+          "subject": "Q2. Citing a typed page (the earlier A8).",
+          "line": 35,
+          "key": "process/lanes/ux/decisions.md§q2 citing a typed page the earlier a8"
+        },
+        {
+          "subject": "3. How the lane settles a line the design is silent on",
+          "line": 39,
+          "key": "process/lanes/ux/decisions.md§3 how the lane settles a line the design is silent on"
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions/q1-publishing-with-passages-ungraded-the-earlier-a5-s-policy-part.md",
+      "group": "record-ux-lane",
+      "kind": "subject",
+      "bytes": 1259,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Q1. Publishing with passages ungraded (the earlier A5's policy part).",
+          "line": 1,
+          "key": "Q1. Publishing with passages ungraded (the earlier A5's policy part)."
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions/q2-citing-a-typed-page-the-earlier-a8.md",
+      "group": "record-ux-lane",
+      "kind": "subject",
+      "bytes": 830,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Q2. Citing a typed page (the earlier A8).",
+          "line": 1,
+          "key": "Q2. Citing a typed page (the earlier A8)."
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions/u1-signing-out-leads-to-the-team-s-page.md",
+      "group": "record-ux-lane",
+      "kind": "subject",
+      "bytes": 357,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "U1. Signing out leads to the team's page",
+          "line": 1,
+          "key": "U1. Signing out leads to the team's page"
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions/u10-ai-costs-are-shown-to-whoever-pays.md",
+      "group": "record-ux-lane",
+      "kind": "subject",
+      "bytes": 647,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "U10. AI costs are shown to whoever pays.",
+          "line": 1,
+          "key": "U10. AI costs are shown to whoever pays."
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions/u11-settling-the-design-silent-lines.md",
+      "group": "record-ux-lane",
+      "kind": "subject",
+      "bytes": 501,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "U11. Settling the design-silent lines.",
+          "line": 1,
+          "key": "U11. Settling the design-silent lines."
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions/u12-a-refusal-s-words.md",
+      "group": "record-ux-lane",
+      "kind": "subject",
+      "bytes": 623,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "U12. A refusal's words.",
+          "line": 1,
+          "key": "U12. A refusal's words."
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions/u13-arch-s-judgment-of-the-code-differences-applied-22-nov-2026.md",
+      "group": "record-ux-lane",
+      "kind": "subject",
+      "bytes": 747,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "U13. ARCH's judgment of the code differences applied (22 Nov 2026):",
+          "line": 1,
+          "key": "U13. ARCH's judgment of the code differences applied (22 Nov 2026):"
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions/u14-three-points-from-screens-public-1-put-by-arch-9-23-nov-2026.md",
+      "group": "record-ux-lane",
+      "kind": "subject",
+      "bytes": 1574,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "U14. Three points from `screens-public` #1, put by ARCH #9 (23 Nov 2026).",
+          "line": 1,
+          "key": "U14. Three points from `screens-public` #1, put by ARCH #9 (23 Nov 2026)."
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions/u15-the-imported-case-s-lens-words-put-by-arch-9-from-screens-publish-1-23-nov-2.md",
+      "group": "record-ux-lane",
+      "kind": "subject",
+      "bytes": 1242,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "U15. The imported case's lens words, put by ARCH #9 from `screens-publish` #1 (23 Nov 2026).",
+          "line": 1,
+          "key": "U15. The imported case's lens words, put by ARCH #9 from `screens-publish` #1 (23 Nov 2026)."
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions/u16-the-counsel-packet-s-versions-put-by-arch-9-from-screens-send-1-23-nov-2026.md",
+      "group": "record-ux-lane",
+      "kind": "subject",
+      "bytes": 1461,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "U16. The counsel packet's versions, put by ARCH #9 from `screens-send` #1 (23 Nov 2026).",
+          "line": 1,
+          "key": "U16. The counsel packet's versions, put by ARCH #9 from `screens-send` #1 (23 Nov 2026)."
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions/u17-words-from-screens-inquiry-1-and-screens-action-1-put-by-arch-9-23-nov-2026.md",
+      "group": "record-ux-lane",
+      "kind": "subject",
+      "bytes": 1592,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "U17. Words from `screens-inquiry` #1 and `screens-action` #1, put by ARCH #9 (23 Nov 2026).",
+          "line": 1,
+          "key": "U17. Words from `screens-inquiry` #1 and `screens-action` #1, put by ARCH #9 (23 Nov 2026)."
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions/u2-the-journeys-handles-and-projects.md",
+      "group": "record-ux-lane",
+      "kind": "subject",
+      "bytes": 457,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "U2. The journeys' handles and projects.",
+          "line": 1,
+          "key": "U2. The journeys' handles and projects."
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions/u3-who-a-question-is-about-the-earlier-a1.md",
+      "group": "record-ux-lane",
+      "kind": "subject",
+      "bytes": 816,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "U3. Who a question is about (the earlier A1).",
+          "line": 1,
+          "key": "U3. Who a question is about (the earlier A1)."
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions/u4-whose-fiscal-year-money-counts-in-the-earlier-a2.md",
+      "group": "record-ux-lane",
+      "kind": "subject",
+      "bytes": 621,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "U4. Whose fiscal year Money counts in (the earlier A2).",
+          "line": 1,
+          "key": "U4. Whose fiscal year Money counts in (the earlier A2)."
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions/u5-where-a-handed-in-file-came-from-the-earlier-a3.md",
+      "group": "record-ux-lane",
+      "kind": "subject",
+      "bytes": 1014,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "U5. Where a handed-in file came from (the earlier A3).",
+          "line": 1,
+          "key": "U5. Where a handed-in file came from (the earlier A3)."
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions/u6-a-member-s-own-photograph-the-earlier-a4.md",
+      "group": "record-ux-lane",
+      "kind": "subject",
+      "bytes": 672,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "U6. A member's own photograph (the earlier A4).",
+          "line": 1,
+          "key": "U6. A member's own photograph (the earlier A4)."
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions/u7-signing-keys-in-the-queue-the-earlier-a6.md",
+      "group": "record-ux-lane",
+      "kind": "subject",
+      "bytes": 827,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "U7. Signing keys in the queue (the earlier A6).",
+          "line": 1,
+          "key": "U7. Signing keys in the queue (the earlier A6)."
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions/u8-documents-from-other-projects-in-pickers-the-earlier-a7.md",
+      "group": "record-ux-lane",
+      "kind": "subject",
+      "bytes": 708,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "U8. Documents from other projects in pickers (the earlier A7).",
+          "line": 1,
+          "key": "U8. Documents from other projects in pickers (the earlier A7)."
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/decisions/u9-the-two-grades-once-both-called-capture-the-earlier-a5-its-words-only.md",
+      "group": "record-ux-lane",
+      "kind": "subject",
+      "bytes": 1384,
+      "header": null,
+      "lines": 2,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "U9. The two grades once both called \"Capture\" (the earlier A5, its words only).",
+          "line": 1,
+          "key": "U9. The two grades once both called \"Capture\" (the earlier A5, its words only)."
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/research/README.md",
+      "group": "indexes",
+      "kind": "index",
+      "bytes": 1061,
+      "header": null,
+      "lines": 6,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/lanes/ux/research/README.md§(preamble)"
+        },
+        {
+          "subject": "**Foundations and existing material** — `../areas/research-foundations.md`: what the",
+          "line": 5,
+          "key": "process/lanes/ux/research/README.md§foundations and existing material areas research foundations md"
+        },
+        {
+          "subject": "**Canon questions the lane settled** — `../areas/research-canon-questions.md`: citing",
+          "line": 6,
+          "key": "process/lanes/ux/research/README.md§canon questions the lane settled areas research canon"
+        }
+      ]
+    },
+    {
+      "path": "process/lanes/ux/walks/index.md",
+      "group": "indexes",
+      "kind": "index",
+      "bytes": 7438,
+      "header": {
+        "lines": 76,
+        "last": "8. Changes"
+      },
+      "lines": 76,
+      "last_section": "8. Changes",
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/lanes/ux/walks/index.md§(preamble)"
+        },
+        {
+          "subject": "1. How the pages are kept",
+          "line": 9,
+          "key": "process/lanes/ux/walks/index.md§1 how the pages are kept"
+        },
+        {
+          "subject": "**One page for each group of screens, one",
+          "line": 11,
+          "key": "process/lanes/ux/walks/index.md§one page for each group of screens one"
+        },
+        {
+          "subject": "**Areas.** For the internal walk an area is",
+          "line": 12,
+          "key": "process/lanes/ux/walks/index.md§areas for the internal walk an area is"
+        },
+        {
+          "subject": "**Names that do not change.** A screen is",
+          "line": 13,
+          "key": "process/lanes/ux/walks/index.md§names that do not change a screen is"
+        },
+        {
+          "subject": "**What a step header follows** (build text 3,",
+          "line": 14,
+          "key": "process/lanes/ux/walks/index.md§what a step header follows build text 3"
+        },
+        {
+          "subject": "**Words.** The exact words a screen shows are",
+          "line": 15,
+          "key": "process/lanes/ux/walks/index.md§words the exact words a screen shows are"
+        },
+        {
+          "subject": "**Marks on a screen or a step.** `not",
+          "line": 16,
+          "key": "process/lanes/ux/walks/index.md§marks on a screen or a step not"
+        },
+        {
+          "subject": "2. The rules every page keeps",
+          "line": 18,
+          "key": "process/lanes/ux/walks/index.md§2 the rules every page keeps"
+        },
+        {
+          "subject": "3. The Screens document: eleven pages, 91 screens",
+          "line": 29,
+          "key": "process/lanes/ux/walks/index.md§3 the screens document eleven pages 91 screens"
+        },
+        {
+          "subject": "4. The journeys: 35",
+          "line": 33,
+          "key": "process/lanes/ux/walks/index.md§4 the journeys 35"
+        },
+        {
+          "subject": "5. The test data every journey uses",
+          "line": 37,
+          "key": "process/lanes/ux/walks/index.md§5 the test data every journey uses"
+        },
+        {
+          "subject": "6. The order of walking",
+          "line": 53,
+          "key": "process/lanes/ux/walks/index.md§6 the order of walking"
+        },
+        {
+          "subject": "7. What a walk needs that the pages cannot give",
+          "line": 64,
+          "key": "process/lanes/ux/walks/index.md§7 what a walk needs that the pages cannot give"
+        },
+        {
+          "subject": "8. Changes",
+          "line": 73,
+          "key": "process/lanes/ux/walks/index.md§8 changes"
+        },
+        {
+          "subject": "22 Nov 2026: written, with all eleven screen",
+          "line": 75,
+          "key": "process/lanes/ux/walks/index.md§22 nov 2026 written with all eleven screen"
+        },
+        {
+          "subject": "22 Nov 2026: every line the first writing",
+          "line": 76,
+          "key": "process/lanes/ux/walks/index.md§22 nov 2026 every line the first writing"
+        }
+      ]
+    },
+    {
+      "path": "process/ranking.md",
+      "group": "indexes",
+      "kind": "index",
+      "bytes": 1826,
+      "header": {
+        "lines": 19,
+        "last": "The ranking"
+      },
+      "lines": 19,
+      "last_section": "The ranking",
+      "homes": [
+        {
+          "subject": "(preamble)",
+          "line": 1,
+          "key": "process/ranking.md§(preamble)"
+        },
+        {
+          "subject": "The ranking",
+          "line": 7,
+          "key": "process/ranking.md§the ranking"
+        }
+      ]
+    },
+    {
+      "path": "requirements/README.md",
+      "group": "foundation-files",
+      "kind": "file",
+      "bytes": 8490,
+      "header": null,
+      "lines": 86,
+      "last_section": "Retired by the new process",
+      "homes": [
+        {
+          "subject": "README",
+          "line": 1,
+          "key": "README.md"
+        }
+      ]
+    }
+  ]
+}
