@@ -13,6 +13,8 @@ import { getFormat } from "../../../src/formats.mjs";
 import { mergeTier2Text, tier2Note, glyphCount } from "../../../src/textchain.mjs";
 import { decodeView } from "../../../src/reading-pipeline/index.mjs";
 /** @import { FreshStore } from "./fixture.mjs" */
+/** @import { Fields, OpAnswer } from "../../../src/extraction/index.mjs" */
+/** @import { PdfStructure } from "../../../src/pdfstructure.mjs" */
 
 /** @param {string} f */
 const CPDF20 = (f) => new Uint8Array(readFileSync(new URL(`../../fixtures/cpdf20/${f}`, import.meta.url)));
@@ -33,7 +35,26 @@ function realMember(w) {
   } };
 }
 /** @param {Uint8Array} bytes */
-const tier1 = async (bytes) => (await getFormat("pdf").structure(bytes)).text;
+const tier1 = async (bytes) => {
+  const entry = getFormat("pdf");
+  assert.ok(entry && entry.structure);
+  /* the registry's slot answers an `object`; the `pdf` entry's own structure is pdf-reader's PdfStructure */
+  const s = /** @type {PdfStructure} */ (await entry.structure(bytes));
+  assert.ok(s.ok);
+  return s.text;
+};
+/* A served answer's member, or the member's answer's, that is an object, read member by member. */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => !!v && typeof v === "object";
+/** @param {unknown} v @returns {Fields} */
+const fields = (v) => { assert.ok(isFields(v)); return v; };
+/* What op=pdfstructure served: its text, its notes and its provenance, each narrowed to what this test reads. */
+/** @param {OpAnswer} out */
+const served = (out) => {
+  const text = fields(out.body.text), notes = out.body.notes;
+  assert.ok(Array.isArray(text.pages) && Array.isArray(notes));
+  return { text, pages: text.pages, notes };
+};
 const TIER2_WORDS = /tier-2 decoder|merge of two decodes|tier2_/;
 
 /* ---------------------------------------------------------------- tier2-wire.test.mjs (REC-98) */
@@ -47,23 +68,27 @@ test("R31 (reading-pipeline R3, R18) (tier2-wire): op=pdfstructure over the mixe
   assert.equal(out.status, 200);
   assert.equal(pw.calls.length, 1);
   assert.deepEqual(pw.calls[0]?.body, { capture_sha: d, store: "bio" });
-  const t1 = await tier1(MIXED), t2 = pw.calls[0].answer.text;
-  const pages = out.body.text.pages;
+  const t1 = await tier1(MIXED), t2 = fields(fields(pw.calls[0]?.answer).text);
+  const t2pages = t2.pages;
+  assert.ok(Array.isArray(t2pages));
+  const { pages, notes } = served(out);
   assert.deepEqual(pages.map((p) => p.tier), [2, 2, 2, 2, 2, 2, 1]);
   assert.equal(out.body.tier, 2, "the wired tier is 2: a page was replaced");
   for (const p of pages) {
-    const want = (p.tier === 2 ? t2 : t1).pages.find((q) => q.page === p.page).text;
+    const want = (p.tier === 2 ? t2pages : t1.pages).find((q) => q.page === p.page).text;
     assert.equal(p.text, want, `page ${p.page} is tier ${p.tier}'s own text`);
   }
   assert.ok(t1.pages[0].text.length < 50 && pages[0].text.length > 1000, "page 0 is the recovery the escalation is for");
   /* the note is text-chain's own statement of this merge, carried; it counts both parts */
   const note = tier2Note(mergeTier2Text(t1, t2));
-  assert.ok(out.body.notes.includes(note));
+  assert.ok(notes.includes(note));
   assert.match(String(note), /6 page\(s\) were re-read by the tier-2 decoder/);
   assert.match(String(note), /the other 1 page\(s\) kept tier 1's reading/);
   assert.match(String(note), /this document's text layer is a merge of two decodes/);
   /* reading-pipeline R18: provenance credits each page to its own tier and member */
-  assert.deepEqual(out.body.provenance.pages.map((p) => [p.page, p.tier, p.member]),
+  const provenance = fields(out.body.provenance);
+  assert.ok(Array.isArray(provenance.pages));
+  assert.deepEqual(provenance.pages.map((p) => [p.page, p.tier, p.member]),
                    [0, 1, 2, 3, 4, 5].map((n) => [n, 2, "pdf-worker"]).concat([[6, 1, "plane"]]));
   assert.equal(JSON.stringify([w.rows(`SELECT * FROM readings`), w.rows(`SELECT * FROM capture_text`)]), before, "nothing is written");
 });
@@ -74,7 +99,7 @@ test("R31 (reading-pipeline R3) (tier2-wire): one tier throughout: legistar-7345
   const d = await hold(w.evidence, CLEAN);
   const s = await w.x.pdfStructure({ sha: d, env: { PDF_WORKER: pw } });
   assert.equal(s.body.tier, 1);
-  assert.equal(s.body.notes.some((n) => TIER2_WORDS.test(n)), false);
+  assert.equal(served(s).notes.some((n) => TIER2_WORDS.test(n)), false);
   assert.equal(pw.calls.length, 0, "the member is not asked for a document tier 1 read");
 });
 
@@ -89,7 +114,7 @@ test("R31 (reading-pipeline R3) (tier2-wire): the real legistar-73618 does not e
   assert.equal(pw.calls.length, 0);
   assert.equal(s.body.tier, 1);
   assert.deepEqual(s.body.text, t1, "tier 1's text, untouched");
-  assert.equal(s.body.notes.some((n) => TIER2_WORDS.test(n)), false);
+  assert.equal(served(s).notes.some((n) => TIER2_WORDS.test(n)), false);
 });
 
 /* Two synthesised one-page PDFs (tier2-wire §7): a layer whose /Info producer names ABBYY, and an encrypted document
@@ -120,12 +145,13 @@ test("R31 (reading-pipeline R3) (tier2-wire): the tier-1 producer marker is carr
   const w = fresh();
   const pw = realMember(w);
   const t1 = await tier1(ABBYY);
+  assert.ok(t1.producer.ocr);
   assert.deepEqual([t1.producer.determination, t1.producer.ocr.engine], ["ocr", "ABBYY FineReader 15"], "the arm is real");
   const d = await hold(w.evidence, ABBYY);
   const s = await w.x.pdfStructure({ sha: d, env: { PDF_WORKER: pw } });
-  assert.equal("producer" in pw.calls[0]?.answer.text, false, "the member supplies no producer");
-  assert.deepEqual([s.body.tier, s.body.text.document], [2, "Hello Oakland 2026"]);
-  assert.deepEqual(s.body.text.producer, t1.producer);
+  assert.equal("producer" in fields(fields(pw.calls[0]?.answer).text), false, "the member supplies no producer");
+  assert.deepEqual([s.body.tier, served(s).text.document], [2, "Hello Oakland 2026"]);
+  assert.deepEqual(served(s).text.producer, t1.producer);
 });
 
 test("R31 (reading-pipeline R3) (tier2-wire): in the merge's wholesale branch (an encrypted document, no pages and no glyph) op=pdfstructure carries tier 1's producer onto the real member's text and keeps the wired tier 1", async () => {
@@ -136,7 +162,7 @@ test("R31 (reading-pipeline R3) (tier2-wire): in the merge's wholesale branch (a
   const d = await hold(w.evidence, ENCRYPTED);
   const s = await w.x.pdfStructure({ sha: d, env: { PDF_WORKER: pw } });
   assert.equal(pw.calls.length, 1, "it escalates");
-  assert.equal("producer" in pw.calls[0]?.answer.text, false);
-  assert.deepEqual(s.body.text.producer, t1.producer, "the op still says why its /Info could not be read");
+  assert.equal("producer" in fields(fields(pw.calls[0]?.answer).text), false);
+  assert.deepEqual(served(s).text.producer, t1.producer, "the op still says why its /Info could not be read");
   assert.equal(s.body.tier, 1, "no page was replaced, so the wired tier stays 1");
 });

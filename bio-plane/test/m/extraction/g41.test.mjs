@@ -11,7 +11,7 @@ import * as F from "../office-readers/fixtures.mjs";
 import { extractionOps, Extraction, READING_ROW_MAX_BYTES, PRIOR_READING_COPY_MAX_BYTES, CELLS_RANGE_MAX, SCREEN_WORDS } from "../../../src/extraction/index.mjs";
 import * as pipeline from "../../../src/reading-pipeline/index.mjs";
 /** @import { FreshStore, HomeRow } from "./fixture.mjs" */
-/** @import { Fields, ReadingFields, TextUnit } from "../../../src/extraction/index.mjs" */
+/** @import { Fields, ReadingFields, TextUnit, HeldCells } from "../../../src/extraction/index.mjs" */
 
 /** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
 /** @template T @param {T | null | undefined} v @returns {T} */
@@ -44,9 +44,9 @@ const cellOf = (sheet, row, col, value) => ({ source: { kind: "sheet-cell", ref:
 /* a held home: the bytes in the evidence store, the register naming it, the document in its bundle's provenance document */
 /**
  * @param {string | Uint8Array} bytes
- * @param {{ct: string, format: string, name?: string, readHooks?: {afterRead: (facts: {[member: string]: unknown}) => unknown} | null, fromText?: boolean}} [options]
+ * @param {{ct: string, format: string, name?: string, readHooks?: {afterRead: (facts: {[member: string]: unknown}) => unknown} | null, fromText?: boolean}} options
  */
-async function home(bytes, { ct, format, name = "t", readHooks = null, fromText = false } = {}) {
+async function home(bytes, { ct, format, name = "t", readHooks = null, fromText = false }) {
   /** @type {Map<string, HomeRow>} */
   const rows = new Map(), evidence = bucket();
   const w = fresh({ evidence, readHooks, provenance: register(rows) });
@@ -57,7 +57,8 @@ async function home(bytes, { ct, format, name = "t", readHooks = null, fromText 
   rows.set(d, row);
   await evidence.put(`bio/captures/${d}`, u8);
   const document = doc({ digest: d, bytes: u8.length, ct, format, fromText });
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const text = JSON.stringify({ documents: [document] });
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text, sha256: sha(text) } : null);
   return { w, d, bytes: u8 };
 }
 /** @type {(w: FreshStore, d: string) => Promise<Fields>} */
@@ -74,6 +75,9 @@ const keyed = (n, size, rest = {}) => ({ found: true, entities: [], content_type
   ...Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${i}`, "x".repeat(size + (i === 7 ? 10_000 : 0))])), ...rest });
 /** @param {FreshStore} w @param {string} d @param {{[member: string]: unknown}} reading @param {{textUnits?: TextUnit[]}} [extra] */
 const write = (w, d, reading, extra = {}) => w.core.transact(() => w.x.writeReading({ bundleId: "INFO-1", captureSha: d, reading, composed: true, ...extra }));
+/* `cellsOf`'s refusal members, read whichever answer it is: a refusal's `reason` and `why`; an answer of cells carries neither. */
+/** @param {HeldCells} a */
+const refusalOf = (a) => ("reason" in a ? { reason: a.reason, why: a.why } : { reason: undefined, why: undefined });
 /* the module's own stored reading, decoded */
 /** @type {(w: FreshStore, d: string) => ReadingFields} */
 const readingOf = (w, d) => /** @type {ReadingFields} */ (JSON.parse(present(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading));
@@ -90,9 +94,11 @@ test("R96 R97 (G41): a reading of 12 keys of 200 KB is stored as a small stated 
   const row = present(w.one(`SELECT reading, found, entity_count FROM readings WHERE capture_sha=?`, d));
   /* the module's own stored reading, decoded */
   const stored = /** @type {ReadingFields} */ (JSON.parse(row.reading));
+  assert.ok(typeof row.reading === "string");
   assert.ok(row.reading.length < 2_000, `the stored row is ${row.reading.length} characters`);
   assert.deepEqual([stored.found, stored.failure, row.found, row.entity_count], [false, "final", 0, 0]);
   assert.deepEqual(stored.too_large, { bytes: size, key: "k7", key_bytes: bytesOf(JSON.stringify(reading.k7)), limit: READING_ROW_MAX_BYTES });
+  assert.ok(typeof stored.basis === "string", "the basis is stated");
   assert.ok(stored.basis.includes("k7") && stored.basis.includes(String(size)), stored.basis);
   assert.equal(stored.cells, undefined);
   assert.deepEqual(out.stated, stored.too_large, "the writer says it stated the reading");
@@ -115,7 +121,9 @@ test("R96 R97 (G41): `op=reading` and `readingFor` state it: found, not read, co
   assert.ok(a.completeness.why.includes("k7"));
   assert.notEqual(a.more, true, "no piece follows a statement");
   assert.deepEqual(a.text_units, []);
-  assert.equal(a.reading.too_large.key, "k7");
+  const tooLarge = a.reading.too_large;
+  assert.ok(tooLarge && typeof tooLarge === "object" && "key" in tooLarge);
+  assert.equal(tooLarge.key, "k7");
 });
 
 test("R96 (G41): the bound is on the UTF-8 bytes: a reading at exactly 1 MiB is stored, at 1 MiB plus one byte it is stated; two-byte characters count twice", () => {
@@ -126,7 +134,9 @@ test("R96 (G41): the bound is on the UTF-8 bytes: a reading at exactly 1 MiB is 
   assert.equal(bytesOf(JSON.stringify(exact)), READING_ROW_MAX_BYTES);
   const d1 = sha("exactly 1 MiB"), d2 = sha("one byte over"), d3 = sha("two bytes a character");
   write(w, d1, exact);
-  assert.equal(readingOf(w, d1).pad.length, room, "stored as it is");
+  const padded = readingOf(w, d1);
+  assert.ok("pad" in padded && typeof padded.pad === "string");
+  assert.equal(padded.pad.length, room, "stored as it is");
   write(w, d2, { ...base, pad: "p".repeat(room + 1) });
   assert.equal(readingOf(w, d2).failure, "final", "stated");
   const wide = { ...base, pad: "é".repeat(600_000) };
@@ -147,7 +157,9 @@ test("R96 R97 (G41; fix round 9, G128e): a reading that is stated replaces the c
   assert.equal(w.rows(`SELECT 1 FROM reading_refs WHERE capture_sha=?`, d).length, 0);
   assert.deepEqual(w.rows(`SELECT text FROM capture_text WHERE capture_sha=?`, d).map((r) => r.text), ["still indexed"], "the statement keeps the units it was read with");
   assert.equal(found(w, "still"), true);
-  assert.equal(viaOp(w, d).completeness.state, "stated", "and states itself");
+  const stated = viaOp(w, d);
+  assert.ok(stated.ok && stated.completeness);
+  assert.equal(stated.completeness.state, "stated", "and states itself");
   assert.deepEqual(w.rows(`SELECT seq FROM reading_history WHERE capture_sha=? ORDER BY seq`, d).map((r) => r.seq), [1, 2]);
 });
 
@@ -166,7 +178,9 @@ test("R97 (G41; fix round 9, K4863): through `readHeld`, a docx whose tables hol
   assert.equal(present(w.one(`SELECT count(*) c FROM capture_text WHERE capture_sha=?`, d)).c, 9000, "every cell's paragraph is a unit");
   assert.ok(found(w, "r1499c5"), "the last cell is searchable");
   assert.equal((await w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {} })).why, "READING_HELD", "a second call reads nothing more");
-  assert.equal(viaOp(w, d).completeness.state, "whole");
+  const whole = viaOp(w, d);
+  assert.ok(whole.ok && whole.completeness);
+  assert.equal(whole.completeness.state, "whole");
 });
 
 test("R97 (G41; fix round 9, K4863): an ods workbook whose cells pass 1 MiB is stored whole with its cells held (`cells: null` for the sheet, `cells_held` naming it), and `cellsOf` answers its rows through `cellsIn`, as the xlsx case (R96 b) is", async () => {
@@ -206,9 +220,10 @@ test("R97 (G41; fix round 9, G128e): a pptx-shaped reading whose tables' cells p
   const out = write(w, d2, { ...reading, entities: [{ kind: "item", key: "7", label: "Item 7" }] }, { textUnits: [{ extent: { kind: "slide-shape", slide: 1, shape: null }, text: "TABLESLIDE words", seq: 0 }] });
   assert.equal(out.stated, undefined, "not stated: an optional part is omitted first");
   assert.deepEqual(present(out.omitted).map((o) => [o.key, o.limit]), [["cells", READING_ROW_MAX_BYTES]]);
-  const kept = readingOf(w, d2);
-  assert.deepEqual([kept.failure, kept.found, kept.entities.length, Object.values(kept.cells).every((v) => v === null)], [undefined, true, 1, true]);
-  assert.match(kept.omitted[0].why, new RegExp(`cells \\(${present(present(out.omitted)[0]).bytes} bytes\\)`), "the omission is stated with its size and the bound");
+  const kept = readingOf(w, d2), keptCells = kept.cells, omitted = kept.omitted;
+  assert.ok(keptCells && typeof keptCells === "object" && Array.isArray(omitted));
+  assert.deepEqual([kept.failure, kept.found, kept.entities.length, Object.values(keptCells).every((v) => v === null)], [undefined, true, 1, true]);
+  assert.match(omitted[0].why, new RegExp(`cells \\(${present(present(out.omitted)[0]).bytes} bytes\\)`), "the omission is stated with its size and the bound");
   assert.equal(found(w, "TABLESLIDE"), true, "its units stay");
   assert.equal(w.rows(`SELECT 1 FROM reading_refs WHERE capture_sha=?`, d2).length, 1, "and its references");
   assert.ok(largestStored(w) < MiB);
@@ -233,6 +248,7 @@ test("R96 (G41 control): a reading under 1 MiB is stored exactly as before: row,
   const { w, d } = await home(csvText(rows), { ct: "text/csv", format: "csv", fromText: true });
   assert.deepEqual([(await readAll(w, d)).ok, w.rows(`SELECT 1 FROM readings WHERE capture_sha=?`, d).length], [true, 1]);
   const row = present(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading;
+  assert.ok(typeof row === "string");
   const digest = createHash("sha256").update(row).digest("hex");
   const hist = w.rows(`SELECT reading_sha256, reading FROM reading_history WHERE capture_sha=?`, d);
   assert.deepEqual(hist.map((h) => [h.reading_sha256, h.reading === row]), [[digest, true]]);
@@ -294,8 +310,10 @@ test("R96 (G41 boundary): a workbook whose cells are just under INLINE_CELLS_MAX
   /* one-cell rows "v<i>": 3,000 rows list 500,677 characters of cells (95% of the cap), 3,150 rows pass it (measured with the entry) */
   const under = await make(3000);
   const over = await make(3300);
-  assert.ok(Array.isArray(under.cells.Budget) && under.cells_held === undefined, "just under: inline");
-  assert.deepEqual([over.cells.Budget, over.cells_held], [null, ["Budget"]], "just over: held");
+  const underCells = under.cells, overCells = over.cells;
+  assert.ok(underCells && typeof underCells === "object" && "Budget" in underCells && overCells && typeof overCells === "object" && "Budget" in overCells);
+  assert.ok(Array.isArray(underCells.Budget) && under.cells_held === undefined, "just under: inline");
+  assert.deepEqual([overCells.Budget, over.cells_held], [null, ["Budget"]], "just over: held");
 });
 
 /* ---------------------------------------------------------------------------------------------------- R98: cellsOf */
@@ -332,6 +350,7 @@ test("R98 (G41): a range over CELLS_RANGE_MAX cells in its extent answers the fi
   const { w, d } = await home(csvText(rows), { ct: "text/csv", format: "csv", fromText: true });
   await readAll(w, d);
   const first = await w.x.cellsOf(d, "csv", { fromRow: 1, toRow: rows.length });
+  assert.ok(first.cells && first.interpreted);
   assert.equal(first.cells.length, CELLS_RANGE_MAX);
   assert.deepEqual([first.next_row, first.interpreted.from_row, first.interpreted.to_row], [5001, 1, 5000]);
   const second = await w.x.cellsOf(d, "csv", { fromRow: first.next_row, toRow: rows.length });
@@ -345,9 +364,11 @@ test("R98 (G41): a small sheet is answered from its reading: the cells of the ro
   const { w, d } = await home(csvText(rows), { ct: "text/csv", format: "csv", fromText: true });
   await readAll(w, d);
   const reading = readingOf(w, d);
-  assert.ok(Array.isArray(reading.cells.csv) && reading.cells_held === undefined, "a small sheet lists its cells");
+  const sheetCells = reading.cells;
+  assert.ok(sheetCells && typeof sheetCells === "object" && "csv" in sheetCells);
+  assert.ok(Array.isArray(sheetCells.csv) && reading.cells_held === undefined, "a small sheet lists its cells");
   const got = await w.x.cellsOf(d, "csv", { fromRow: 2, toRow: 3 });
-  assert.deepEqual(got.cells, reading.cells.csv.filter((c) => /^[A-D][23]$/.test(c.source.cell)).sort((a, b) => Number(a.source.cell.slice(1)) - Number(b.source.cell.slice(1)) || a.source.cell.localeCompare(b.source.cell)));
+  assert.deepEqual(got.cells, sheetCells.csv.filter((c) => /^[A-D][23]$/.test(c.source.cell)).sort((a, b) => Number(a.source.cell.slice(1)) - Number(b.source.cell.slice(1)) || a.source.cell.localeCompare(b.source.cell)));
   assert.deepEqual([got.interpreted, got.next_row], [null, null]);
   const box = await w.x.cellsOf(d, "csv", { fromRow: 3, toRow: 2, fromCol: 3, toCol: 2 });
   assert.deepEqual(box.cells.map((c) => c.source.cell), ["B2", "C2", "B3", "C3"]);
@@ -356,14 +377,14 @@ test("R98 (G41): a small sheet is answered from its reading: the cells of the ro
 test("R98 (G41): `cellsOf` never throws and never answers a short list silently: no reading, a sheet not named, a missing sheet argument each answer `{cells: null, reason, why}`", async () => {
   const w = fresh({});
   assert.deepEqual(Object.keys(await w.x.cellsOf(sha("none"), "csv", {})).sort(), ["cells", "reason", "why"]);
-  assert.equal((await w.x.cellsOf(sha("none"), "csv", {})).reason, "no_reading");
-  assert.equal((await w.x.cellsOf("", "csv", {})).reason, "no_reading");
+  assert.equal(refusalOf(await w.x.cellsOf(sha("none"), "csv", {})).reason, "no_reading");
+  assert.equal(refusalOf(await w.x.cellsOf("", "csv", {})).reason, "no_reading");
   const { w: w2, d } = await home(csvText(csvRows(400)), { ct: "text/csv", format: "csv", fromText: true });
   await readAll(w2, d);
   const missing = await w2.x.cellsOf(d, "Nope", { fromRow: 1, toRow: 2 });
-  assert.deepEqual([missing.cells, missing.reason], [null, "sheet_not_named"]);
-  assert.equal(typeof missing.why, "string");
-  assert.equal((await w2.x.cellsOf(d, undefined, {})).reason, "sheet_not_named");
+  assert.deepEqual([missing.cells, refusalOf(missing).reason], [null, "sheet_not_named"]);
+  assert.equal(typeof refusalOf(missing).why, "string");
+  assert.equal(refusalOf(await w2.x.cellsOf(d, undefined, {})).reason, "sheet_not_named");
 });
 
 test("R98 (G41): bytes the store does not hold are a transient `{cells: null, reason: bytes_not_held}`, not a shorter answer and not a throw", async () => {
@@ -373,7 +394,7 @@ test("R98 (G41): bytes the store does not hold are a transient `{cells: null, re
   w.evidence.held.delete(`bio/captures/${d}`);
   const got = await w.x.cellsOf(d, "csv", { fromRow: 1, toRow: 3 });
   assert.equal(got.cells, null);
-  assert.equal(got.reason, "bytes_not_held");
+  assert.equal(refusalOf(got).reason, "bytes_not_held");
   assert.equal(got.transient, true);
 });
 
@@ -394,5 +415,6 @@ test("R98 (G41, K4647): rows and columns are 1-based and inclusive at both ends:
   const last = await w.x.cellsOf(d, "csv", { fromRow: rows.length, toRow: rows.length, fromCol: 4, toCol: 4 });
   assert.deepEqual(last.cells, [cellOf("csv", rows.length, 3, present(rows[rows.length - 1])[3])], "the last row, column 4 is D");
   const cut = await w.x.cellsOf(d, "csv", { fromRow: 1, toRow: rows.length });
+  assert.ok(cut.cells && cut.interpreted);
   assert.equal(cut.next_row, cut.interpreted.to_row + 1, "next_row is the first row not returned");
 });

@@ -10,7 +10,7 @@ import { fresh, bundle, bucket, doc, sha, homesOver } from "./fixture.mjs";
 import * as F from "../office-readers/fixtures.mjs";
 import { getFormat, detectFormat } from "../../../src/formats.mjs";
 /** @import { FreshStore, HomeRow } from "./fixture.mjs" */
-/** @import { ReadingFields } from "../../../src/extraction/index.mjs" */
+/** @import { ReadingFields, HeldCells } from "../../../src/extraction/index.mjs" */
 
 /** A cell as `cellOf` builds it. @typedef {{source: {kind: string, ref: string, sheet: string, cell: string}, value: string, type: string, declared: null, cached: null, formula: null}} ReturnedCell */
 const XLSX_CT = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -43,14 +43,16 @@ async function home(bytes, { ct, name = "t" }) {
   rows.set(d, /** @type {HomeRow} */ ({ bundleId: "INFO-1", path: name, encoding: "binary", bytes: u8.length, registered: "t", authored: false }));
   await evidence.put(`bio/captures/${d}`, u8);
   const document = doc({ digest: d, bytes: u8.length, ct, format: "undetermined", fromText: typeof bytes === "string" });
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const text = JSON.stringify({ documents: [document] });
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text, sha256: sha(text) } : null);
   return { w, d, bytes: u8 };
 }
 /* the document as the bundle states it, served again with a declared type that names no format, so detection over the held head has nothing to go by */
 /** @param {FreshStore} w @param {string} d @param {Uint8Array} bytes @param {string} ct */
 const serveAs = (w, d, bytes, ct) => {
   const document = doc({ digest: d, bytes: bytes.length, ct, format: "undetermined" });
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const text = JSON.stringify({ documents: [document] });
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text, sha256: sha(text) } : null);
 };
 /** @param {FreshStore} w @param {string} d */
 const readAll = async (w, d) => { let a, n = 0; do { a = await w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {} }); } while (a.more && ++n < 200); return a; };
@@ -64,6 +66,18 @@ const readingOf = (w, d) => /** @type {ReadingFields & {cells_held?: unknown}} *
 const setContainer = (w, d, container) => w.s.sql.exec(`UPDATE readings SET reading=json_set(reading, '$.text_container', ?) WHERE capture_sha=?`, container, d);
 /** @param {FreshStore} w @param {string} d @param {string | null} format */
 const setFormat = (w, d, format) => w.s.sql.exec(`UPDATE readings SET capture_format=? WHERE capture_sha=?`, format, d);
+/* `cellsOf`'s refusal members, read whichever answer it is: a refusal's `reason` and `why`; an answer of cells carries neither. */
+/** @param {HeldCells} a */
+const refusalOf = (a) => ("reason" in a ? { reason: a.reason, why: a.why } : { reason: undefined, why: undefined });
+/* A cell `cellsOf` answered (its cells are `unknown[]`), read as `cellOf` builds one. */
+/** @param {unknown} c @returns {c is ReturnedCell} */
+const isCell = (c) => !!c && typeof c === "object" && "source" in c && "value" in c;
+/* An entry's own `cellsIn` slot, which the registry's FormatEntry does not name (an entry may carry members of its own). */
+/** @param {string} format */
+const cellsInOf = (format) => { const e = getFormat(format); return e && "cellsIn" in e ? e.cellsIn : undefined; };
+/* `detectFormat` over bytes in hand answers at once; over a range source, a promise. */
+/** @param {Uint8Array} head @param {string | null} ct */
+const detected = (head, ct) => { const a = detectFormat(head, ct); assert.ok(!(a instanceof Promise)); return a.format; };
 /** @param {string[][]} rows */
 const lastCells = (rows) => {
   const r = rows.length;
@@ -80,11 +94,11 @@ test("R98 (G41 follow-up): a 1 MB CSV stored `undetermined` has its last rows' c
   const stored = readingOf(w, d);
   assert.deepEqual(stored.cells_held, ["csv"]);
   assert.equal(stored.text_container, "csv");
-  assert.equal(typeof getFormat("csv").cellsIn, "function");
+  assert.equal(typeof cellsInOf("csv"), "function");
   serveAs(w, d, bytes, "application/octet-stream");
-  assert.equal(detectFormat(bytes.subarray(0, 1024), "application/octet-stream").format, "undetermined", "the held head and the declared type name no format: detection cannot have made these cells");
+  assert.equal(detected(bytes.subarray(0, 1024), "application/octet-stream"), "undetermined", "the held head and the declared type name no format: detection cannot have made these cells");
   const got = await w.x.cellsOf(d, "csv", { fromRow: rows.length - 1, toRow: rows.length });
-  assert.equal(got.reason, undefined, JSON.stringify(got.why));
+  assert.equal(refusalOf(got).reason, undefined, JSON.stringify(refusalOf(got).why));
   assert.deepEqual(got.cells, lastCells(rows));
   assert.deepEqual(got.interpreted, { sheet: "csv", from_row: rows.length - 1, to_row: rows.length });
   assert.equal(got.next_row, null);
@@ -97,13 +111,14 @@ test("R98 (G41 follow-up): a workbook stored `undetermined` whose container name
   assert.deepEqual(readingOf(w, d).cells_held, ["Budget"]);
   /* the container is one the registry has no cell-making entry for, so the container cannot name the format */
   setContainer(w, d, "text");
-  assert.ok(!getFormat("text") || typeof getFormat("text").cellsIn !== "function");
+  assert.ok(!getFormat("text") || typeof cellsInOf("text") !== "function");
   assert.equal(w.one(`SELECT capture_format FROM readings WHERE capture_sha=?`, d)?.capture_format, "undetermined");
   /* a workbook is recognised by its central directory, which a first KiB does not hold: the declared type names it, as the pipeline's own detection does */
-  assert.equal(detectFormat(bytes.subarray(0, 1024), null).format, "undetermined");
-  assert.equal(detectFormat(bytes.subarray(0, 1024), XLSX_CT).format, "xlsx");
+  assert.equal(detected(bytes.subarray(0, 1024), null), "undetermined");
+  assert.equal(detected(bytes.subarray(0, 1024), XLSX_CT), "xlsx");
   const got = await w.x.cellsOf(d, "Budget", { fromRow: xlsxRows - 1, toRow: xlsxRows });
-  assert.equal(got.reason, undefined, JSON.stringify(got.why));
+  assert.equal(refusalOf(got).reason, undefined, JSON.stringify(refusalOf(got).why));
+  assert.ok(got.cells && got.cells.every(isCell));
   assert.equal(got.cells.length, 8);
   assert.deepEqual(got.cells.map((c) => c.source.cell), ["A4999", "B4999", "C4999", "D4999", "A5000", "B5000", "C5000", "D5000"]);
   assert.equal(got.cells[4].value, "LASTROWMARK");
@@ -116,7 +131,8 @@ test("R98 (G41 follow-up): a capture format that is empty (null) is taken as `un
   setContainer(w, d, "text");
   setFormat(w, d, null);
   const got = await w.x.cellsOf(d, "Budget", { fromRow: xlsxRows, toRow: xlsxRows, fromCol: 1, toCol: 1 });
-  assert.equal(got.reason, undefined, JSON.stringify(got.why));
+  assert.equal(refusalOf(got).reason, undefined, JSON.stringify(refusalOf(got).why));
+  assert.ok(got.cells && got.cells.every(isCell));
   assert.deepEqual(got.cells.map((c) => [c.source.cell, c.value]), [["A5000", "LASTROWMARK"]]);
 });
 
@@ -127,8 +143,8 @@ test("R98 (G41 follow-up): the format is never guessed: a CSV stored `undetermin
   setContainer(w, d, "text");
   serveAs(w, d, bytes, "application/octet-stream");
   const got = await w.x.cellsOf(d, "csv", { fromRow: rows.length, toRow: rows.length });
-  assert.deepEqual([got.cells, got.reason], [null, "cells_not_interpretable"]);
-  assert.equal(typeof got.why, "string");
+  assert.deepEqual([got.cells, refusalOf(got).reason], [null, "cells_not_interpretable"]);
+  assert.equal(typeof refusalOf(got).why, "string");
 });
 
 test("R98 (G41 follow-up, control): a capture format that is named is used as it is, whatever the container says: the cells are byte-identical to those of the same sheet stored `undetermined`", async () => {
@@ -147,5 +163,5 @@ test("R98 (G41 follow-up, control): a capture format that is named is used as it
   /* a named format that has no slot is not replaced by the container's or by detection: it answers as it does */
   setFormat(b.w, b.d, "html");
   const refused = await b.w.x.cellsOf(b.d, "csv", ask);
-  assert.deepEqual([refused.cells, refused.reason], [null, "cells_not_interpretable"]);
+  assert.deepEqual([refused.cells, refusalOf(refused).reason], [null, "cells_not_interpretable"]);
 });

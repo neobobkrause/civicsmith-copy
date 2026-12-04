@@ -69,8 +69,10 @@ test("R27 R21 (DEC-149): a reading's origin says your team's Civicsmith composed
   const reading = { content_type: "generic", reader_version: 1, found: false, entities: [], facts: {}, at: "2026-09-01T00:00:00Z", basis: "b" };
   w.x.writeReading({ bundleId: "B-1", captureSha: "a".repeat(64), reading, composed: true });
   w.x.writeReading({ bundleId: "B-1", captureSha: "b".repeat(64), reading, composed: false, author: "member:m1", justification: "read aloud" });
-  const composed = w.x.readingFor("a".repeat(64)).origin;
-  const asserted = w.x.readingFor("b".repeat(64)).origin;
+  const ra = w.x.readingFor("a".repeat(64)), rb = w.x.readingFor("b".repeat(64));
+  assert.ok(ra.ok && rb.ok);
+  const composed = ra.origin, asserted = rb.origin;
+  assert.ok(composed && asserted);
   assert.equal(composed.state, "composed");
   assert.equal(composed.why, WORD("extraction.why.group_civicsmith_read"), "read by key (T50)");
   assert.equal(composed.why, word("extraction.why.group_civicsmith_read"));
