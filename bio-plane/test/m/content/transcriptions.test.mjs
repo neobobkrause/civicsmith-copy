@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { contentOps, CONTENT_OP_NAMES, DECLARED_OPS } from "../../../src/content/ops.mjs";
 /** @import { ContentOpBody } from "../../../src/content/ops.mjs" */
-/** @import { Members, TranscribeArgs, TranscribeRefusal, Transcribed, GrammarRefusal, TranscriptionsRefusal, TranscriptionsPage }
+/** @import { TranscribeArgs, TranscribeRefusal, Transcribed, GrammarRefusal, TranscriptionsRefusal, TranscriptionsPage }
  *            from "../../../src/content/index.mjs" */
 /** @import { Refusal } from "../../../src/textchain.mjs" */
 
@@ -23,8 +23,13 @@ const typed = (r) => { assert.ok(r.ok); return r; };
  *  @param {TranscriptionsRefusal | TranscriptionsPage} r @returns {TranscriptionsPage} */
 const listed = (r) => { assert.ok(r.ok); return r; };
 
-/** One member of an answer, as given. @param {Members} r @param {"reason" | "target" | "detail"} k */
-const member = (r, k) => r[k];
+/** One member of an answer, as given (absent: undefined).
+ *  @param {TranscriptionsRefusal | TranscriptionsPage} r @param {"reason" | "target" | "detail"} k @returns {unknown} */
+const member = (r, k) => {
+  if (k === "reason") return "reason" in r ? r.reason : undefined;
+  if (k === "target") return "target" in r ? r.target : undefined;
+  return "detail" in r ? r.detail : undefined;
+};
 
 function setup() {
   const w = world();

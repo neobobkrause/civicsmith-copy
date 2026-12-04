@@ -282,6 +282,8 @@ test("R36: a machine credential may mark a passage citable, labelled, and never 
   const machineAttest = w.content.transcriptionAttest({ note: "compared with the page", contentId: t.content_id, attestor: "class:ai", viewer: "class:ai" });
   assert.equal("code" in machineAttest ? machineAttest.code : undefined, "TEXT_ATTEST_MACHINE");
   /* authorship is the parameter the control plane stamps: no body field names it */
+  /** A marking's fields with a stray `minted_by` beside them.
+   *  @type {{bundleId: string, extent: {kind: string, page: number}, mintedBy: string, viewer: string, minted_by: string, at?: unknown}} */
   const body = { bundleId: DOC, extent: { kind: "pdf-page", page: 1 }, mintedBy: V("bo"), viewer: V("bo"), minted_by: V("mallory") };
   const m = w.content.contentMint(body);
   assert.ok(m.ok);

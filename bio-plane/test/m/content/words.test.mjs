@@ -14,8 +14,11 @@ const DOC = "INFO-2026-0001-a";
 /** @template T @param {T | null | undefined} v @returns {T} */
 const must = (v) => { assert.ok(v != null); return v; };
 const OLD = /\b(plane|instance|copy|server)\b/i;
-/** @param {{readonly detail?: unknown, readonly why?: unknown, readonly translation?: unknown}} r */
-const said = (r) => [r.detail, r.why, r.translation].filter((x) => typeof x === "string").join(" ");
+/** @import { GrammarRefusal, TranscribeRefusal } from "../../../src/content/index.mjs" */
+/** @import { Refusal as ChainRefusal } from "../../../src/textchain.mjs" */
+/** The words a refusal says: its detail, its why where it has one, and its translation.
+ *  @param {GrammarRefusal | TranscribeRefusal | ChainRefusal} r */
+const said = (r) => [r.detail, "why" in r ? r.why : undefined, r.translation].filter((x) => typeof x === "string").join(" ");
 
 test("R1 (DEC-149, extent-core.mjs:281): the dom refusal's detail says nothing produces a dom address yet, naming no plane; C-45.4 unchanged", () => {
   const r = checkContentExtent({ kind: "dom", selector: "p" }, { chain: LAYER, pageCount: null, container: {} });

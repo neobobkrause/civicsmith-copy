@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { contentIdFor, CONTENT_EXTENT_CHECKS } from "../../../src/content/index.mjs";
 
-/** @import { RefusalRow } from "../../../src/content/checks.mjs" */
+/** @import { RefusalRow, ContentExtentCode } from "../../../src/content/checks.mjs" */
 /** @import { CitationResolution } from "../../../src/content/index.mjs" */
 
 /** @template T @param {T | null | undefined} v @returns {T} */
@@ -14,7 +14,11 @@ const resolved = (r) => { assert.ok("minted" in r, JSON.stringify(r)); return r;
 /** A resolution that names no row, with its reason. @param {CitationResolution} r */
 const unresolved = (r) => { assert.ok("null_case" in r, JSON.stringify(r)); return r; };
 /** C-45's rows by code, as the module states them. @type {Map<string, RefusalRow>} */
-const EXTENT_ROWS = new Map(Object.entries(CONTENT_EXTENT_CHECKS));
+const EXTENT_ROWS = new Map([]);
+/** C-45's codes, every row of the module's table. @type {ContentExtentCode[]} */
+const EXTENT_CODES = ["CONTENT_EXTENT_OUT_OF_RANGE", "CONTENT_EXTENT_NO_CHAIN", "CONTENT_EXTENT_UNREADABLE", "CONTENT_EXTENT_NO_PRODUCER",
+                      "CONTENT_EXTENT_NOT_A_CONTAINER", "CONTENT_ROW_UNKNOWN", "CONTENT_ROW_NOT_THIS_TARGET", "CONTENT_EXTENT_NO_IMAGE_PAINTED"];
+for (const k of EXTENT_CODES) EXTENT_ROWS.set(k, CONTENT_EXTENT_CHECKS[k]);
 
 const DOC = "INFO-2026-0001-a", OTHER = "INFO-2026-0002-b", EMPTY = "INFO-2026-0003-empty", Q = "INQ-2026-0001-q";
 

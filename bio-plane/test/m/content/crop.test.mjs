@@ -38,7 +38,9 @@ function greySamples(png) {
     if (type === "IDAT") idat.push(data);
     off += 12 + len;
   }
-  const raw = inflateSync(Buffer.concat(idat)), out = [];
+  const raw = inflateSync(Buffer.concat(idat));
+  /** @type {(number | undefined)[]} */
+  const out = [];
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out.push(raw[y * (w + 1) + 1 + x]);
   return { w, h, out };
 }
@@ -56,7 +58,10 @@ test("R32: the crop of a cited PDF image by page and rectangle, through pdf-pixe
   /* N119: the file travels as base64, one wire form for every route, and it is the file whose hash the answer states */
   assert.equal("bytes" in r, false, "no raw octets");
   assert.equal(typeof r.bytes_base64, "string");
-  assert.deepEqual(JSON.parse(JSON.stringify(r)).bytes_base64, r.bytes_base64, "it survives the JSON wire as itself");
+  /** The answer as the JSON wire carries it. @type {unknown} */
+  const wire = JSON.parse(JSON.stringify(r));
+  assert.deepEqual(wire !== null && typeof wire === "object" && "bytes_base64" in wire ? wire.bytes_base64 : undefined, r.bytes_base64,
+                   "it survives the JSON wire as itself");
   const file = Buffer.from(r.bytes_base64, "base64");
   assert.equal(file.toString("base64"), r.bytes_base64, "standard base64");
   assert.equal(sha(file), r.file_sha256);

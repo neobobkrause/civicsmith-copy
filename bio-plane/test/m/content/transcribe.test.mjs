@@ -5,10 +5,16 @@ import assert from "node:assert/strict";
 import { world, V, sha } from "./fixture.mjs";
 import { TRANSCRIPTION_MAX_BYTES, TRANSCRIBE_CHECKS, VERSION_NOTICE_CHECKS, ATTEST_NOTE_MAX, contentOps }
   from "../../../src/content/index.mjs";
-/** @import { Members, TranscribeArgs, TranscribeRefusal, TranscriptionAttestArgs } from "../../../src/content/index.mjs" */
+/** @import { TranscribeArgs, TranscribeRefusal, TranscriptionAttestArgs, Transcribed, TranscriptionAttested, TranscriptionReadAnswer,
+ *            ContentMintRefusal, ContentMinted } from "../../../src/content/index.mjs" */
+/** @import { GrammarRefusal } from "../../../src/content/extent.mjs" */
 /** @import { TranscribeCode } from "../../../src/content/checks.mjs" */
 /** @import { ContentOpBody } from "../../../src/content/ops.mjs" */
-/** @import { Chain } from "../../../src/textchain.mjs" */
+/** @import { Chain, Refusal as ChainRefusal } from "../../../src/textchain.mjs" */
+
+/** The answers this file reads: the transcription family's, and a marking's.
+ *  @typedef {TranscribeRefusal | GrammarRefusal | ChainRefusal | Transcribed | TranscriptionAttested | TranscriptionReadAnswer
+ *            | ContentMintRefusal | ContentMinted} Answer */
 
 const DOC = "INFO-2026-0001-a";
 
@@ -16,17 +22,18 @@ const DOC = "INFO-2026-0001-a";
  *  @template T @param {T | null | undefined} v @returns {T} */
 const must = (v) => { assert.ok(v != null); return v; };
 
-/** An answer's `code`, read as a member. @param {Members} r */
-const codeOf = (r) => r.code;
+/** An answer's `code`, read as a member. @param {Answer} r @returns {unknown} */
+const codeOf = (r) => ("code" in r ? r.code : undefined);
 
-/** An answer's `content_id`, read as a member. @param {Members} r */
-const idOf = (r) => r.content_id;
+/** An answer's `content_id`, read as a member. @param {Answer} r @returns {unknown} */
+const idOf = (r) => ("content_id" in r ? r.content_id : undefined);
 
 /** @param {{chain?: Chain | null}} [opts] */
 function setup({ chain = undefined } = {}) {
   const w = world();
   const a = w.cap("a"); w.doc(DOC, [a]);
-  w.read(a.sha, { pageCount: 3, ...(chain !== undefined ? { chain } : {}) });
+  if (chain !== undefined) w.read(a.sha, { pageCount: 3, chain });
+  else w.read(a.sha, { pageCount: 3 });
   w.inquiry("INQ-2026-0001-q");
   w.doc("INFO-2026-0002-empty", []);
   /** @param {TranscribeArgs} o */
@@ -36,12 +43,12 @@ function setup({ chain = undefined } = {}) {
 }
 
 /** The answer is C-52's row `key`, refused.
- *  @param {Members} r @param {TranscribeCode} key @returns {asserts r is TranscribeRefusal} */
+ *  @param {Answer} r @param {TranscribeCode} key @returns {asserts r is TranscribeRefusal} */
 function isRow(r, key) {
   assert.equal(r.ok, false);
-  assert.equal(r.code, key);
-  assert.equal(r.check, TRANSCRIBE_CHECKS[key].check);
-  assert.equal(r.translation, TRANSCRIBE_CHECKS[key].translation);
+  assert.equal("code" in r ? r.code : undefined, key);
+  assert.equal("check" in r ? r.check : undefined, TRANSCRIBE_CHECKS[key].check);
+  assert.equal("translation" in r ? r.translation : undefined, TRANSCRIBE_CHECKS[key].translation);
 }
 
 test("R23: refusals in order: C-52.1 machine or empty, C-52.2 target, C-52.3 capture, C-52.4 no portion, R7's, C-52.5, C-52.6, C-52.7 (never truncated)", () => {

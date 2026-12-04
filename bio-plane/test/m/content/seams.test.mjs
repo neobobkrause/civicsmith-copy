@@ -15,7 +15,8 @@ import { TESTIMONY_PATH } from "../../../src/provenance/index.mjs";
 import { CONTENT_OP_NAMES } from "../../../src/content/ops.mjs";
 import { checkContentExtent as coreCheck, legExtent as coreLegExtent } from "../../../src/content/extent-core.mjs";
 /** @import { GrammarRefusal, Minted, CitationFinding, Testimony } from "../../../src/content/index.mjs" */
-/** @import { RefusalRow } from "../../../src/content/checks.mjs" */
+/** @import { RefusalRow, ContentExtentCode } from "../../../src/content/checks.mjs" */
+/** @import { Hid } from "../../../src/record-core/index.mjs" */
 /** @import { ContentOpBody } from "../../../src/content/ops.mjs" */
 
 /** A value the test expects present.
@@ -31,17 +32,19 @@ const H = "a".repeat(64);
 
 /* ------------------------------------------------------------------------------------------------------- R48 */
 
-const C45 = {
-  CONTENT_EXTENT_OUT_OF_RANGE: "C-45.1", CONTENT_EXTENT_NO_CHAIN: "C-45.2", CONTENT_EXTENT_UNREADABLE: "C-45.3",
-  CONTENT_EXTENT_NO_PRODUCER: "C-45.4", CONTENT_EXTENT_NOT_A_CONTAINER: "C-45.11", CONTENT_ROW_UNKNOWN: "C-45.5",
-  CONTENT_ROW_NOT_THIS_TARGET: "C-45.6", CONTENT_EXTENT_NO_IMAGE_PAINTED: "C-45.12",
-};
+/** The catalogue's C-45 rows, code to number, in its order. @type {Map<ContentExtentCode, string>} */
+const C45 = new Map([
+  ["CONTENT_EXTENT_OUT_OF_RANGE", "C-45.1"], ["CONTENT_EXTENT_NO_CHAIN", "C-45.2"], ["CONTENT_EXTENT_UNREADABLE", "C-45.3"],
+  ["CONTENT_EXTENT_NO_PRODUCER", "C-45.4"], ["CONTENT_EXTENT_NOT_A_CONTAINER", "C-45.11"], ["CONTENT_ROW_UNKNOWN", "C-45.5"],
+  ["CONTENT_ROW_NOT_THIS_TARGET", "C-45.6"], ["CONTENT_EXTENT_NO_IMAGE_PAINTED", "C-45.12"],
+]);
 /** C-45's rows of this module's table, by code. @type {Map<string, RefusalRow>} */
-const ROWS = new Map(Object.entries(CONTENT_EXTENT_CHECKS));
+const ROWS = new Map([]);
+for (const k of C45.keys()) ROWS.set(k, CONTENT_EXTENT_CHECKS[k]);
 
 test("R48: C-45's rows are this module's own table, each with its number, a translation and a where naming a site in this module", () => {
-  assert.deepEqual(Object.keys(CONTENT_EXTENT_CHECKS), Object.keys(C45), "exactly the catalogue's eight rows, in its order");
-  for (const [k, n] of Object.entries(C45)) {
+  assert.deepEqual(Object.keys(CONTENT_EXTENT_CHECKS), [...C45.keys()], "exactly the catalogue's eight rows, in its order");
+  for (const [k, n] of C45) {
     const r = must(ROWS.get(k));
     assert.equal(r.check, n, k);
     assert.ok(typeof r.translation === "string" && r.translation.length > 80, k);
@@ -74,7 +77,7 @@ test("R48: every C-45 refusal this module answers, at the grammar, the mint and 
   assert.deepEqual(got.map((r) => r.code), ["CONTENT_EXTENT_OUT_OF_RANGE", "CONTENT_EXTENT_NO_CHAIN", "CONTENT_EXTENT_UNREADABLE",
     "CONTENT_EXTENT_UNREADABLE", "CONTENT_EXTENT_NO_PRODUCER", "CONTENT_EXTENT_NOT_A_CONTAINER", "CONTENT_EXTENT_NO_IMAGE_PAINTED",
     "CONTENT_ROW_UNKNOWN", "CONTENT_ROW_NOT_THIS_TARGET", "CONTENT_EXTENT_OUT_OF_RANGE"]);
-  assert.deepEqual(new Set(got.map((r) => r.code)), new Set(Object.keys(C45)), "every row reached");
+  assert.deepEqual(new Set(got.map((r) => r.code)), new Set(C45.keys()), "every row reached");
   for (const r of got) {
     assert.equal(r.check, ROWS.get(r.code)?.check, r.code);
     assert.equal(r.translation, ROWS.get(r.code)?.translation, r.code);
@@ -91,6 +94,7 @@ test("R48: the extent algebra is text-chain's: its eight kinds (with envelope be
   const algebra = Object.fromEntries(Object.entries(textChain.CONTENT_EXTENT_KINDS).filter(([name]) => name !== "doc-part"));
   assert.deepEqual(eight, algebra);
   assert.ok(envelope && envelope.landed && docPart && docPart.landed);
+  /** The extents compared, each handed as given. @type {unknown[]} */
   const extents = [];
   const cells = ["B14", "$b$14", "zz9", "14B", undefined];
   for (const kind of Object.keys(algebra))
@@ -242,7 +246,12 @@ test("R50: contentOps publishes eight route arms, each a function of no argument
   const w = world();
   const ops = contentOps(w.content, urlOf({}), null);
   assert.deepEqual(Object.keys(ops).sort(), [...CONTENT_OP_NAMES].sort());
-  for (const [k, f] of Object.entries(ops)) assert.equal(f.length, 0, k);
+  /** Each arm by its name. @type {[string, () => unknown][]} */
+  const arms = [["content", ops.content], ["contentcrop", ops.contentcrop], ["contentmint", ops.contentmint],
+                ["textattest", ops.textattest], ["attesttext", ops.attesttext], ["transcribe", ops.transcribe],
+                ["transcriptionattest", ops.transcriptionattest], ["transcription", ops.transcription],
+                ["transcriptions", ops.transcriptions]];
+  for (const [k, f] of arms) assert.equal(f.length, 0, k);
 });
 
 test("R50: each arm reads its parameters as store.mjs' arm did: the stamps from the query, never the body; the body's fields where the arm took them", async () => {
@@ -329,6 +338,7 @@ test("R51: content and contentStale are registered with record-core's counts, ke
   w.content.markStale(a.sha, [{ step: "ocr", engine: "t", version: "2", cap: "B", measured_by: "m" }]);
   const whole = w.record.counts(null);
   assert.deepEqual([whole.content, whole.contentStale], [4, 3]);
+  /** @type {Hid} */
   const hid = { sql: "(SELECT ?)", args: [DOC] };
   const seen = w.record.counts(hid);
   assert.deepEqual([seen.content, seen.contentStale], [1, 0], "the hidden bundle's rows are left out of both");
