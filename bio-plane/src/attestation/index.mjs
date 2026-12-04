@@ -36,7 +36,7 @@ import { ATTEST_CHECKS } from "./checks.mjs";
 import { migrateAttestation, ATTESTATION_TABLES, ATTESTATION_EXEMPT } from "./schema.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
-/** @import { RecordCore, RecordStorage, SqlHandle, Row, TableEntry, Refusal as RecordRefusal } from "../record-core/index.mjs" */
+/** @import { RecordCore, RecordContext, RecordStorage, SqlHandle, Row, TableEntry, Refusal as RecordRefusal } from "../record-core/index.mjs" */
 
 export { ATTEST_CHECKS } from "./checks.mjs";
 export { ATTESTATION_SCHEMA, ATTESTATION_TABLES, ATTESTATION_EXEMPT, migrateAttestation } from "./schema.mjs";
@@ -198,7 +198,9 @@ export { ATTESTATION_SCHEMA, ATTESTATION_TABLES, ATTESTATION_EXEMPT, migrateAtte
  * @property {unknown} [instanceName]
  * @property {unknown} [signingKey]
  */
-/** The host: a Durable Object's state, with its storage. @typedef {{storage: AttestationStorage}} AttestationHost */
+/** The host `attestationOf` takes: a Durable Object's state (`{storage}`) or that storage itself, exactly as record-core
+ *  takes it (`recordOf`'s `RecordContext | RecordStorage`), since the instance hands the host to `recordOf` and
+ *  `provenanceOf` and reads its SqlStorage for its own tables (R10). @typedef {RecordContext | RecordStorage} AttestationHost */
 /** A JSON object as parsed, read member by member. @typedef {{readonly [key: string]: unknown}} JsonObject */
 /** R7: a register document entry that names the capture, as the climb to its archives reads it. @typedef {{capture: JsonObject, container: unknown}} RecordedEntry */
 /** R7: one capture's record. @typedef {{registered: boolean, entries: RecordedEntry[], attestations: RecordedAttestation[], why: string | null}} RecordedFor */
@@ -724,7 +726,10 @@ export function attestationOf(host, deps) {
     const d = deps || {};
     const record = d.record || recordOf(host);
     const provenance = d.provenance || provenanceOf(host, { record });
-    a = new Attestation({ ...d, storage: d.storage || host.storage, record, provenance });
+    /* The host is a Durable Object's state (`{storage}`) or that storage itself, as record-core takes it; this module's
+       own tables (R10) live in its SqlStorage, which the reader has no description of, read here as this module's channel. */
+    const storage = d.storage || /** @type {AttestationStorage} */ (host.storage ? host.storage : host);
+    a = new Attestation({ ...d, storage, record, provenance });
     instances.set(host, a);
     a.migrate();
     /** @type {Array<string | TableEntry>} */

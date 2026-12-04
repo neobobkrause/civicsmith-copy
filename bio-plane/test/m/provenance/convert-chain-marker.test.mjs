@@ -10,6 +10,7 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 
 const cap = { path: "snapshots/a.txt", text: "bytes of a" };
 /* The register's C-18.9 findings over one document, at `state`. */
+/** @param {object} doc @param {string} [state] */
 const c189 = (doc, state = "verified") => {
   const md = infoMd("INFO-2026-0001-x", { state });
   return registerChecks({ files: new Map([["bundle.md", md], ["data/provenance.json", JSON.stringify({ documents: [doc] })],
@@ -25,10 +26,13 @@ test("R46: C-18.9's absent, not-an-array and empty chain findings each say which
   const absent = c189(good), notArray = c189({ ...good, provenance_chain: null }), empty = c189({ ...good, provenance_chain: [] });
   for (const f of [absent, notArray, empty]) assert.equal(f.length, 1, JSON.stringify(f));
   const [a, n, e] = [absent[0], notArray[0], empty[0]];
+  assert.ok(a && n && e);
   assert.equal(new Set([a.message, n.message, e.message]).size, 3, "the three no longer read alike");
   assert.match(a.message, /records no provenance_chain at all/);
   assert.match(n.message, /provenance_chain is null, not an array of hops: whatever wrote this did not write a chain/);
-  assert.match(c189({ ...good, provenance_chain: "x" })[0].message, /provenance_chain is string, not an array of hops/);
+  const [str] = c189({ ...good, provenance_chain: "x" });
+  assert.ok(str);
+  assert.match(str.message, /provenance_chain is string, not an array of hops/);
   assert.match(e.message, /records an EMPTY provenance_chain/);
   assert.match(e.message, /different fact from never having recorded one and must not be repaired by assuming a route/);
   /* The repairs, each finding its own. */
@@ -39,7 +43,9 @@ test("R46: C-18.9's absent, not-an-array and empty chain findings each say which
     "or state plainly that the route is undetermined rather than leaving an empty chain standing at verified"]);
   assert.equal(e.repairs.some((r) => /undetermined/.test(r)), true, "the empty case's repair states undetermined");
   /* Nothing weakened beside it: an unattributed hop is still refused, a named one passes. */
-  assert.match(c189({ ...good, provenance_chain: [{ asserts: "y", bound: false }] })[0].message, /names no attestor/);
+  const [unattributed] = c189({ ...good, provenance_chain: [{ asserts: "y", bound: false }] });
+  assert.ok(unattributed);
+  assert.match(unattributed.message, /names no attestor/);
   assert.deepEqual(c189({ ...good, provenance_chain: [{ who: "instance x", asserts: "y", bound: false, via: "direct" }] }), []);
 });
 

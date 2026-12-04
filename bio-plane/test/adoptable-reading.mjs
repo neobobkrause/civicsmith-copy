@@ -30,6 +30,11 @@
 export const ADOPTED_READING = "the concluded reading";
 export const ADOPTED_CLAIM = "The record the inquiry cites answers its question as concluded.";
 
+/**
+ * @param {string} md
+ * @param {{name?: string, claim?: string, by?: string, at?: string}} [options]
+ * @returns {string}
+ */
 export function withAdoptableReading(md, { name = ADOPTED_READING, claim = ADOPTED_CLAIM,
                                            by = "ruth", at = "2026-07-01T00:00:00Z" } = {}) {
   const lines = String(md).split("\n");
@@ -41,12 +46,16 @@ export function withAdoptableReading(md, { name = ADOPTED_READING, claim = ADOPT
     throw new Error("withAdoptableReading: the document already carries basis_versions — write its reading by hand");
   const at0 = fm.findIndex((l) => /^basis:\s*$/.test(l));
   if (at0 === -1) throw new Error("withAdoptableReading: the document has no basis: block to rest a reading on");
+  /** @type {string[]} */
   const targets = [];
-  for (let i = at0 + 1; i < fm.length && /^\s+/.test(fm[i]); i++) {
-    const m = /^\s+-\s+target:\s*"?([^"\s]+)"?\s*$/.exec(fm[i]);
-    if (m) targets.push(m[1]);
+  for (let i = at0 + 1; i < fm.length; i++) {
+    const line = fm[i] ?? "";
+    if (!/^\s+/.test(line)) break;
+    const m = /^\s+-\s+target:\s*"?([^"\s]+)"?\s*$/.exec(line);
+    if (m && m[1] !== undefined) targets.push(m[1]);
   }
   if (!targets.length) throw new Error("withAdoptableReading: the basis: block names no target");
+  /** @param {string} s */
   const q = (s) => `"${s}"`;
   const add = [
     "basis_versions:",
@@ -65,4 +74,5 @@ export function withAdoptableReading(md, { name = ADOPTED_READING, claim = ADOPT
 }
 
 /* The query-string fragment a no-project conclude now owes. */
+/** @param {string} [name] @returns {string} */
 export const adoptedVersionParam = (name = ADOPTED_READING) => `&version=${encodeURIComponent(name)}`;

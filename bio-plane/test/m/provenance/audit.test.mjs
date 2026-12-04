@@ -4,11 +4,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, sha, provDoc, evidence } from "./fixture.mjs";
 import { partsHeld, PART_VERIFY_READ_MAX, registerAuditReport } from "../../../src/provenance/index.mjs";
+/** @import { Classified } from "../../../src/provenance/index.mjs" */
+
+/** @typedef {ReturnType<typeof world>} World */
 
 const MiB = 1024 * 1024;
+/** @param {number} n @param {number} seed */
 const bytes = (n, seed) => Buffer.from(Uint8Array.from({ length: n }, (_, i) => (i * 7 + seed) % 256));
 
 /* A bundle whose register document names a whole capture held in parts, with one register row for the whole. */
+/** @param {World} w @param {string} id @param {readonly {bytes: Uint8Array}[]} parts @param {{text?: string | null, wholeBytes?: number | null}} [options] */
 function parted(w, id, parts, { text = null, wholeBytes = null } = {}) {
   const whole = Buffer.concat(parts.map((p) => p.bytes));
   const doc = { ...provDoc({ path: "snapshots/whole", text: "x" }), capture: { method: "acquire", grade: "B",
@@ -23,6 +28,14 @@ function parted(w, id, parts, { text = null, wholeBytes = null } = {}) {
   assert.equal(r.ok, true, JSON.stringify(r));
   return { whole, doc };
 }
+/* The text of a file the record holds inline. */
+/** @param {World} w @param {string} id @param {string} path */
+function textOf(w, id, path) {
+  const f = w.record.readFile(id, path);
+  assert.ok(f && "text" in f, path);
+  return f.text;
+}
+/** @param {string} id */
 const mdOf = (id) => ["---", `id: ${id}`, "object_type: information", "schema: information@1", `title: "Parted ${id}"`,
   "current_state: collected", "prior_state: null", `created: "2026-09-27T00:00:00Z"`, `last_updated: "2026-09-27T00:00:00Z"`,
   "references: []", "state_history: []", "---", "", "## Summary", ""].join("\n");
@@ -40,14 +53,17 @@ test("R6: partsNamed reads the parts the holding bundle's register names, or say
   const a = w2.cap("a");
   w2.promoteInfo("INFO-2026-0002-u", { captures: [a] });
   const head = w2.head("INFO-2026-0002-u");
-  const revise = (text, k) => w2.promotion.promote({ bundleId: "INFO-2026-0002-u", base: w2.head("INFO-2026-0002-u").bundleSha,
+  /** @param {string} text @param {string} k */
+  const revise = (text, k) => w2.promotion.promote({ bundleId: "INFO-2026-0002-u", base: w2.head("INFO-2026-0002-u")?.bundleSha,
     snapKey: k, author: "member:alice", meta: { object_type: "information" }, replay: true,
-    files: [{ path: "bundle.md", text: w2.record.readFile("INFO-2026-0002-u", "bundle.md").text }, { path: a.path, text: a.text },
+    files: [{ path: "bundle.md", text: textOf(w2, "INFO-2026-0002-u", "bundle.md") }, { path: a.path, text: a.text },
             { path: "data/provenance.json", text }] });
   assert.ok(head);
   assert.equal(revise("{nope", "k1").ok, true);
   assert.equal(w2.prov.partsNamed("INFO-2026-0002-u", a.sha).state, "unreadable");
-  assert.match(w2.prov.partsNamed("INFO-2026-0002-u", a.sha).why, /does not parse/);
+  const unparsed = w2.prov.partsNamed("INFO-2026-0002-u", a.sha);
+  assert.ok("why" in unparsed);
+  assert.match(unparsed.why, /does not parse/);
   assert.equal(revise(JSON.stringify({ documents: [{ capture: { sha256: a.sha }, parts: [{ file: "x", bytes: 3 }] }] }), "k2").ok, true);
   assert.equal(w2.prov.partsNamed("INFO-2026-0002-u", a.sha).state, "unreadable");
   assert.equal(revise(JSON.stringify({ documents: [{ capture: { sha256: a.sha }, parts: [{ file: "x", sha256: sha("x"), bytes: -1 }] }] }), "k3").ok, true);
@@ -60,7 +76,9 @@ test("R6: partsNamed reads the parts the holding bundle's register names, or say
             { path: "data/provenance.json", blobSha: sha("blob"), bytes: 4 }], meta: { object_type: "information" } });
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.deepEqual(w3.prov.partsNamed("INFO-2026-0003-b", c.sha).state, "unreadable");
-  assert.match(w3.prov.partsNamed("INFO-2026-0003-b", c.sha).why, /blob/);
+  const blob = w3.prov.partsNamed("INFO-2026-0003-b", c.sha);
+  assert.ok("why" in blob);
+  assert.match(blob.why, /blob/);
 });
 
 test("R7: partsHeld names every part missing, disagreeing or unverified, and never verifies on size alone", async () => {
@@ -70,17 +88,18 @@ test("R7: partsHeld names every part missing, disagreeing or unverified, and nev
                            [sha(noSum)]: noSum });
   /* Stored without a checksum: `noSum` (read back and hashed, small) and `big` (over the bound: unverified). */
   const plain = evidence({ [sha(noSum)]: noSum, [sha(big)]: big, [sha(ok2)]: bytes(199, 2) }, { checksum: false });
-  const bucket = { head: async (k) => (plain.held.has(k) ? plain.head(k) : store.head(k)),
-                   get: async (k) => (plain.held.has(k) ? plain.get(k) : store.get(k)) };
+  const bucket = { head: async (/** @type {string} */ k) => (plain.held.has(k) ? plain.head(k) : store.head(k)),
+                   get: async (/** @type {string} */ k) => (plain.held.has(k) ? plain.get(k) : store.get(k)) };
+  /** @param {Uint8Array} b @param {string} file */
   const part = (b, file) => ({ file, sha256: sha(b), bytes: b.length });
   const v = await partsHeld(bucket, (s) => s, [part(ok1, "a"), part(bytes(10, 8), "missing"), part(wrong, "wrong-digest"),
                                                part(ok2, "wrong-size"), part(noSum, "read-and-hashed"), part(big, "too-big")]);
   assert.deepEqual(v.missing.map((p) => p.file), ["missing"]);
   assert.deepEqual(v.disagree.map((p) => p.file).sort(), ["wrong-digest", "wrong-size"]);
-  assert.equal(v.disagree.find((p) => p.file === "wrong-size").stored_bytes, 199);
-  assert.equal(v.disagree.find((p) => p.file === "wrong-digest").stored_sha256, sha(bytes(300, 9)));
+  assert.equal(v.disagree.find((p) => p.file === "wrong-size")?.stored_bytes, 199);
+  assert.equal(v.disagree.find((p) => p.file === "wrong-digest")?.stored_sha256, sha(bytes(300, 9)));
   assert.deepEqual(v.unverified.map((p) => p.file), ["too-big"]);
-  assert.match(v.unverified[0].why, /no stored checksum/);
+  assert.match(v.unverified[0]?.why ?? "", /no stored checksum/);
   /* The key is the caller's for each digest. */
   const keyed = evidence({ [`pre/${sha(ok1)}`]: ok1 });
   assert.deepEqual(await partsHeld(keyed, (s) => `pre/${s}`, [part(ok1, "a")]), { missing: [], disagree: [], unverified: [] });
@@ -97,10 +116,11 @@ test("R8: registerAudit classifies every row and probes each unresolved one in t
   const h = w.cap("h");
   w.promoteInfo("INFO-2026-0002-h", { captures: [h] });
   const hv = w.head("INFO-2026-0002-h");
+  assert.ok(hv);
   const r = w.promotion.promote({ bundleId: "INFO-2026-0002-h", base: hv.bundleSha, snapKey: "h2", author: "member:alice",
     meta: { object_type: "information" }, replay: true,
-    files: [{ path: "bundle.md", text: w.record.readFile("INFO-2026-0002-h", "bundle.md").text },
-            { path: h.path, text: "new bytes" }, { path: "data/provenance.json", text: w.record.readFile("INFO-2026-0002-h", "data/provenance.json").text }] });
+    files: [{ path: "bundle.md", text: textOf(w, "INFO-2026-0002-h", "bundle.md") },
+            { path: h.path, text: "new bytes" }, { path: "data/provenance.json", text: textOf(w, "INFO-2026-0002-h", "data/provenance.json") }] });
   assert.equal(r.ok, true, JSON.stringify(r));
   /* superseded: the register row names a path that now holds other bytes, and no history row has these */
   w.st.sql.exec(`INSERT INTO register (capture_sha,bundle_id,path,encoding,bytes,registered) VALUES (?,?,?,?,?,?)`,
@@ -109,6 +129,7 @@ test("R8: registerAudit classifies every row and probes each unresolved one in t
   w.st.sql.exec(`INSERT INTO register (capture_sha,bundle_id,path,encoding,bytes,registered) VALUES (?,?,?,?,?,?)`,
                 sha("orphan"), "INFO-2026-0999-gone", "snapshots/o", "utf8", 6, "x");
   /* unresolved: captured whole; mismatched size; unbacked */
+  /** @param {string} name @param {number} n */
   const cap = (name, n) => { const c = w.cap(name, `${name}`.repeat(n)); return c; };
   const whole = cap("whole", 3), mism = cap("mism", 3), none = cap("none", 3);
   for (const c of [whole, mism, none]) {
@@ -132,8 +153,8 @@ test("R8: registerAudit classifies every row and probes each unresolved one in t
   assert.equal(rep.held_in_parts, 1);
   assert.equal(rep.unbacked, 3, "none, the orphan, and q's missing part");
   const q = rep.sample.find((s) => s.bundle_id === "INFO-2026-0004-q");
-  assert.deepEqual(q.missing_parts.map((m) => m.sha256), [sha(q2)]);
-  assert.match(rep.sample.find((s) => s.class === "orphan").why, /absent/);
+  assert.deepEqual(q?.missing_parts?.map((m) => m.sha256), [sha(q2)]);
+  assert.match(rep.sample.find((s) => s.class === "orphan")?.why ?? "", /absent/);
   assert.ok(inParts);
 });
 
@@ -161,10 +182,12 @@ test("R9: sound excludes only unbacked and mismatched; undetermined is counted b
   const rep4 = await w2.prov.registerAudit(null);
   assert.equal(rep4.probed, false);
   assert.equal(rep4.sound, false);
-  assert.match(rep4.sample[0].why, /no capture bucket/);
+  assert.match(rep4.sample[0]?.why ?? "", /no capture bucket/);
   /* At most 40 sample rows. */
+  /** @type {Classified} */
   const many = { total: 60, live: 0, superseded: 0, historical: 0,
-    unresolved: Array.from({ length: 60 }, (_, i) => ({ capture_sha: sha(`m${i}`), bundle_id: "B", class: "unresolved" })) };
+    unresolved: Array.from({ length: 60 }, (_, i) => ({ capture_sha: sha(`m${i}`), bundle_id: "B", class: "unresolved",
+                                                        path: `snapshots/m${i}`, encoding: "utf8", bytes: 1, registered: "x" })) };
   const rep5 = await registerAuditReport(many, evidence({}));
   assert.equal(rep5.unbacked, 60);
   assert.equal(rep5.sample.length, 40);
@@ -177,11 +200,12 @@ test("R10: homeCensus lists displaced homes read-only, bounded, with first holde
   w.promoteInfo("INFO-2026-0002-b", { captures: [b] });
   /* A second, existing bundle carries a's bytes in a live file (as before D-179's fence). */
   const hb = w.head("INFO-2026-0002-b");
+  assert.ok(hb);
   w.promotion.promote({ bundleId: "INFO-2026-0002-b", base: hb.bundleSha, snapKey: "b2", author: "member:alice",
     meta: { object_type: "information" }, replay: true,
-    files: [{ path: "bundle.md", text: w.record.readFile("INFO-2026-0002-b", "bundle.md").text }, { path: b.path, text: b.text },
+    files: [{ path: "bundle.md", text: textOf(w, "INFO-2026-0002-b", "bundle.md") }, { path: b.path, text: b.text },
             { path: "snapshots/copy.txt", text: a.text },
-            { path: "data/provenance.json", text: w.record.readFile("INFO-2026-0002-b", "data/provenance.json").text }] });
+            { path: "data/provenance.json", text: textOf(w, "INFO-2026-0002-b", "data/provenance.json") }] });
   /* A register row whose home is gone is counted, never listed. */
   w.st.sql.exec(`INSERT INTO register (capture_sha,bundle_id,path,encoding,bytes,registered) VALUES (?,?,?,?,?,?)`,
                 sha("gone"), "INFO-2026-0999-gone", "snapshots/g", "utf8", 4, "x");
@@ -194,8 +218,8 @@ test("R10: homeCensus lists displaced homes read-only, bounded, with first holde
   assert.equal(c.register.home_absent, 1);
   assert.equal(c.register.rows, 3);
   assert.equal(c.shas, 1);
-  assert.deepEqual(c.listed[0].home, { bundle_id: "INFO-2026-0001-a", path: a.path });
-  assert.deepEqual(c.listed[0].held_by, [{ table: "files", bundle_id: "INFO-2026-0002-b", path: "snapshots/copy.txt" }]);
+  assert.deepEqual(c.listed[0]?.home, { bundle_id: "INFO-2026-0001-a", path: a.path });
+  assert.deepEqual(c.listed[0]?.held_by, [{ table: "files", bundle_id: "INFO-2026-0002-b", path: "snapshots/copy.txt" }]);
   assert.equal(c.files.displaced, 1);
   /* The bound: default 50, at most 500, 0 lists none but counts whole. */
   assert.equal(w.prov.homeCensus({ limit: 0 }).listed.length, 0);
@@ -211,7 +235,7 @@ test("R37: undetermined is stated, never counted as sound, present or absent", a
   const u = rep.sample.find((s) => s.bundle_id === "INFO-2026-0001-p");
   assert.equal(rep.undetermined, 1);
   assert.equal(rep.held_in_parts + rep.captured, 0, "not counted as present");
-  assert.match(u.why, /could not be verified/);
+  assert.match(u?.why ?? "", /could not be verified/);
   assert.equal(w.prov.homeCensus({}).first_holder, "UNDETERMINED");
   /* A part's undetermined digest is reported in the sample with its reason, never as missing; the route that cannot be
      shown is provenance-routes' (its R11; N512). */
