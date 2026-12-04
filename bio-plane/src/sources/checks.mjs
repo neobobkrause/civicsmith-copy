@@ -6,8 +6,27 @@
 
 import { word, localize } from "../setup-words/index.mjs";
 
+/**
+ * R14: one of this module's catalogue rows: its C-121 number, the code in this module that raises it, and the member's
+ * translation.
+ * @typedef {Readonly<{check: string, where: string, translation: string}>} CheckRow
+ */
+/**
+ * R14: the C-121 family, "a source's disclosures", frozen (held here and nowhere else, K174).
+ * @typedef {Readonly<{NO_SUCH_SOURCE: CheckRow, BAD_DISCLOSURE: CheckRow, NO_EVIDENCE: CheckRow, NO_SIGHT_LIST: CheckRow,
+ *   CONSENT_NOT_STANDING: CheckRow, SECRET_NOT_RECOGNISED: CheckRow, MACHINE_CANNOT_MARK: CheckRow,
+ *   NOT_YOUR_CAPTURE: CheckRow, NO_SUCH_CAPTURE: CheckRow, NO_SERVICE: CheckRow}>} SourcesChecks
+ */
+/**
+ * DEC-49: a refusal carrying its C-121 row, its code, the member's translation and the detail its site adds. A builder
+ * below adds its own further fields (the source, the field, the capture) beside these.
+ * @typedef {{ok: false, reason: string, code: string, check: string, translation: string, detail: string}} Refusal
+ */
+
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/sources/checks.mjs ${fn} > ${region}`;
 
+/** @type {SourcesChecks} */
 export const SOURCES_CHECKS = Object.freeze({
   NO_SUCH_SOURCE: Object.freeze({
     check: 'C-121.1', where: at("noSuchSource", "is-source-held"),
@@ -56,6 +75,7 @@ export const SOURCES_CHECKS = Object.freeze({
    guard can compare it with the row; `extra` adds a caller's own fields and never replaces the refusal's own. */
 const ROW = SOURCES_CHECKS;
 
+/** @param {unknown} source @param {object} [extra] @returns {Refusal & {source: string | null}} */
 export function noSuchSource(source, extra) {
   /* DEC-49 REGION is-source-held */
   return { ...(extra || {}), ok: false, reason: "NO_SUCH_SOURCE", code: "NO_SUCH_SOURCE",
@@ -65,6 +85,7 @@ export function noSuchSource(source, extra) {
   /* END DEC-49 REGION is-source-held */
 }
 
+/** @param {string} field @param {string} detail @param {object} [extra] @returns {Refusal & {field: string}} */
 export function badDisclosure(field, detail, extra) {
   /* DEC-49 REGION is-disclosure-well-formed */
   return { ...(extra || {}), ok: false, reason: "BAD_DISCLOSURE", code: "BAD_DISCLOSURE",
@@ -73,6 +94,7 @@ export function badDisclosure(field, detail, extra) {
   /* END DEC-49 REGION is-disclosure-well-formed */
 }
 
+/** @param {object} [extra] @returns {Refusal} */
 export function noEvidence(extra) {
   /* DEC-49 REGION is-evidence-named */
   return { ...(extra || {}), ok: false, reason: "NO_EVIDENCE", code: "NO_EVIDENCE",
@@ -81,6 +103,7 @@ export function noEvidence(extra) {
   /* END DEC-49 REGION is-evidence-named */
 }
 
+/** @param {string} detail @param {object} [extra] @returns {Refusal} */
 export function noSightList(detail, extra) {
   /* DEC-49 REGION is-sight-listed */
   return { ...(extra || {}), ok: false, reason: "NO_SIGHT_LIST", code: "NO_SIGHT_LIST",
@@ -89,6 +112,7 @@ export function noSightList(detail, extra) {
   /* END DEC-49 REGION is-sight-listed */
 }
 
+/** @param {string} detail @param {object} [extra] @returns {Refusal} */
 export function consentNotStanding(detail, extra) {
   /* DEC-49 REGION is-consent-standing */
   return { ...(extra || {}), ok: false, reason: "CONSENT_NOT_STANDING", code: "CONSENT_NOT_STANDING",
@@ -99,6 +123,7 @@ export function consentNotStanding(detail, extra) {
 
 /* R11: one answer, byte for byte, for every failure of a consent by secret, built once and frozen, so no failure can
    be told from another by its fields or their order. */
+/** @returns {Refusal} */
 export function secretNotRecognised() {
   /* DEC-49 REGION is-secret-recognised */
   return Object.freeze({ ok: false, reason: "SECRET_NOT_RECOGNISED", code: "SECRET_NOT_RECOGNISED",
@@ -109,6 +134,7 @@ export function secretNotRecognised() {
 export const SECRET_NOT_RECOGNISED_ANSWER = secretNotRecognised();
 
 /* R16: the refusals of a mark. None carries the terms, the service or anything else the member sent (R18). */
+/** @returns {Refusal} */
 export function machineCannotMark() {
   /* DEC-49 REGION is-member-marking */
   return { ok: false, reason: "MACHINE_CANNOT_MARK", code: "MACHINE_CANNOT_MARK",
@@ -117,6 +143,7 @@ export function machineCannotMark() {
   /* END DEC-49 REGION is-member-marking */
 }
 
+/** @param {string} captureSha @returns {Refusal & {captureSha: string}} */
 export function notYourCapture(captureSha) {
   /* DEC-49 REGION is-own-capture */
   return { ok: false, reason: "NOT_YOUR_CAPTURE", code: "NOT_YOUR_CAPTURE",
@@ -125,6 +152,7 @@ export function notYourCapture(captureSha) {
   /* END DEC-49 REGION is-own-capture */
 }
 
+/** @param {string | null} captureSha @returns {Refusal & {captureSha: string | null}} */
 export function noSuchCapture(captureSha) {
   /* DEC-49 REGION is-capture-held */
   return { ok: false, reason: "NO_SUCH_CAPTURE", code: "NO_SUCH_CAPTURE",
@@ -134,6 +162,7 @@ export function noSuchCapture(captureSha) {
   /* END DEC-49 REGION is-capture-held */
 }
 
+/** @param {string} field @param {string} detail @returns {Refusal & {field: string}} */
 export function noService(field, detail) {
   /* DEC-49 REGION is-service-named */
   return { ok: false, reason: "NO_SERVICE", code: "NO_SERVICE",
