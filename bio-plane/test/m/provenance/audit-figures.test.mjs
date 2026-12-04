@@ -12,7 +12,9 @@ test("R55: register, registered once through record-core's counts, keyed on bund
   assert.equal(w.promoteInfo("INFO-2026-0001-a", { captures: [a] }).ok, true);
   assert.equal(w.promoteInfo("INFO-2026-0002-b", { captures: [w.cap("b")] }).ok, true);
   /* A revision re-registering the same capture is one row, not two: the figure counts rows. */
-  assert.equal(w.promoteInfo("INFO-2026-0001-a", { captures: [a], base: w.head("INFO-2026-0001-a").bundleSha }).ok, true);
+  const head = w.head("INFO-2026-0001-a");
+  assert.ok(head);
+  assert.equal(w.promoteInfo("INFO-2026-0001-a", { captures: [a], base: head.bundleSha }).ok, true);
   const whole = w.record.counts(null);
   assert.deepEqual([whole.register, w.count("register")], [2, 2]);
   /* A hidden bundle's rows are left out. */
@@ -29,15 +31,17 @@ test("R55: register, registered once through record-core's counts, keyed on bund
   /* Synchronous, writes nothing, and answers this module's one figure only (routeMarks is provenance-routes', N512). */
   const before = w.snapshot();
   const got = w.prov.counts(null);
-  assert.equal(typeof got.then, "undefined");
+  assert.equal("then" in got ? typeof got.then : "undefined", "undefined");
   assert.deepEqual(got, { register: 3 });
   assert.deepEqual(w.prov.counts({ sql: "(SELECT ?)", args: ["INFO-2026-0001-a"] }), { register: 2 });
   assert.deepEqual(w.snapshot(), before);
   assert.equal(Object.hasOwn(w.record.counts(null), "routeMarks"), false, "no figure is registered for the route marks here");
   /* Registered once: a second registration is refused, naming provenance; routeMarks is free for its owner. */
   const twice = w.record.registerCounts("provenance", ["register"], () => ({}));
+  assert.ok(twice.ok === false);
   assert.deepEqual([twice.ok, twice.reason], [false, "COUNTS_DECLARED"]);
   const taken = w.record.registerCounts("someone-else", ["register"], () => ({}));
+  assert.ok(taken.ok === false);
   assert.deepEqual([taken.ok, taken.reason, taken.heldBy], [false, "COUNTS_DECLARED", "provenance"]);
   assert.equal(w.record.registerCounts("provenance-routes", ["routeMarks"], () => ({ routeMarks: 0 })).ok, true);
 });

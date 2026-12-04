@@ -8,12 +8,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, sha, infoMd, provDoc, evidence } from "./fixture.mjs";
 
+/** @typedef {ReturnType<typeof world>} World */
+/** @typedef {ReturnType<typeof multipartDoc>} Multipart */
+
 const MIB = 1024 * 1024;
 const PARTS = [{ name: "p0", bytes: 8 * MIB }, { name: "p1", bytes: 8 * MIB }, { name: "p2", bytes: 4 * MIB + 17 }];
 const TOTAL = PARTS.reduce((n, p) => n + p.bytes, 0);
 
 /* The multipart document as acquisition and the capture screen write it: `file` names the whole (no file of its own),
    the parts are named beside the whole's sha. */
+/** @param {string} label @param {{parts?: readonly {name: string, bytes: number}[]}} [options] */
 function multipartDoc(label, { parts = PARTS } = {}) {
   const held = parts.map((p, i) => ({ file: `snapshots/${label}.part${String(i).padStart(3, "0")}`, sha256: sha(`${label}:${p.name}`), bytes: p.bytes }));
   const whole = sha(`${label}:whole`);
@@ -25,6 +29,7 @@ function multipartDoc(label, { parts = PARTS } = {}) {
 }
 
 /* The promotion the upload makes: a register list of the whole carrying its parts. */
+/** @param {World} w @param {string} id @param {Multipart} m @param {{base?: string | null, snapKey?: string, extra?: object}} [options] */
 function promoteMultipart(w, id, m, { base = null, snapKey = `k${Math.random().toString(16).slice(2)}`, extra = {} } = {}) {
   const md = infoMd(id);
   const prov = JSON.stringify({ documents: [m.doc] }, null, 1);
@@ -39,9 +44,11 @@ function promoteMultipart(w, id, m, { base = null, snapKey = `k${Math.random().t
 
 /* A bundle as the code before round 9 left it: the parts as register rows, the whole's row (`whole` 1) only when
    `withWhole`, and no register_parts rows. */
+/** @param {World} w @param {string} bundle @param {Multipart} m @param {{withWhole?: boolean, at?: string}} [options] */
 function asOld(w, bundle, m, { withWhole = false, at = "2026-10-22T01:00:00.000Z" } = {}) {
   w.st.sql.exec(`DELETE FROM register_parts WHERE bundle_id = ?`, bundle);
   w.st.sql.exec(`DELETE FROM register WHERE bundle_id = ?`, bundle);
+  /** @param {string} sha_ @param {string} path @param {number} bytes @param {0 | 1} whole */
   const put = (sha_, path, bytes, whole) => w.st.sql.exec(
     `INSERT INTO register (capture_sha,bundle_id,path,encoding,bytes,registered,last_registered,authored,whole) VALUES (?,?,?,?,?,?,?,0,?)`,
     sha_, bundle, path, "binary", bytes, at, at, whole);
@@ -62,13 +69,14 @@ test("R72: a multipart capture's whole sha resolves to its bundle by homeOf and 
   assert.deepEqual(w.prov.homeOf(`sha256:${m.whole.toUpperCase()}`), home, "a prefix and case are ignored, as R4's are");
 
   const row = w.row(`SELECT * FROM register WHERE capture_sha = ?`, m.whole);
+  assert.ok(row);
   assert.equal(row.whole, 1);
   assert.equal(row.bundle_id, "INFO-2026-0001-big");
   assert.equal(row.last_registered, "2026-10-22T01:00:00.000Z");
   assert.equal(row.authored, 0);
 
   /* The parts are rows of register_parts under the bundle that holds the whole, and no part is a register row (R74). */
-  for (const p of m.held) assert.equal(w.row(`SELECT COUNT(*) AS n FROM register WHERE capture_sha = ?`, p.sha256).n, 0);
+  for (const p of m.held) assert.equal(w.row(`SELECT COUNT(*) AS n FROM register WHERE capture_sha = ?`, p.sha256)?.n, 0);
   assert.deepEqual(w.rows(`SELECT part_sha, bytes, path FROM register_parts WHERE bundle_id = ? ORDER BY idx`, "INFO-2026-0001-big").map((r) => ({ ...r })),
                    m.held.map((p) => ({ part_sha: p.sha256, bytes: p.bytes, path: p.file })));
   assert.equal(w.count("register"), 1);
@@ -76,7 +84,7 @@ test("R72: a multipart capture's whole sha resolves to its bundle by homeOf and 
   /* acquire's question for a multipart capture (D-476) now has an answer. */
   assert.equal(w.prov.registerHolds({ sha: m.whole }).registered, true);
   /* A later module's own SQL on the read contract (R48) finds the home by the whole sha. */
-  assert.equal(w.row(`SELECT r.bundle_id FROM register r JOIN bundles b ON b.bundle_id = r.bundle_id WHERE r.capture_sha = ?`, m.whole).bundle_id,
+  assert.equal(w.row(`SELECT r.bundle_id FROM register r JOIN bundles b ON b.bundle_id = r.bundle_id WHERE r.capture_sha = ?`, m.whole)?.bundle_id,
                "INFO-2026-0001-big");
 });
 
@@ -97,19 +105,19 @@ test("R72: a bundle's verification is unchanged: the whole row is held in parts,
   assert.equal(report.total, 1);
   assert.equal(report.live, 0);
   /* A part gone from the store is named missing, as before. */
-  const lost = m.held[1].sha256;
-  const short = { ...store, head: async (k) => (k === lost ? null : store.head(k)) };
+  const lost = m.held[1]?.sha256;
+  const short = { ...store, head: async (/** @type {string} */ k) => (k === lost ? null : store.head(k)) };
   const bad = await w.prov.registerAudit(short);
   assert.equal(bad.sound, false);
   assert.equal(bad.unbacked, 1);
-  assert.equal(bad.sample[0].missing_parts[0].sha256, lost);
+  assert.equal(bad.sample[0]?.missing_parts?.[0]?.sha256, lost);
 });
 
 test("R72: a document stated in one part, or with no sha of its own, gets no whole row (control)", () => {
   const w = world();
   const a = w.cap("single");
   assert.equal(w.promoteInfo("INFO-2026-0003-single", { captures: [a] }).ok, true);
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM register WHERE whole = 1`).n, 0);
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM register WHERE whole = 1`)?.n, 0);
   assert.equal(w.count("register"), 1);
   /* a stated `parts` that is not a list is no multipart capture: nothing is registered for it */
   const m = multipartDoc("odd");
@@ -121,7 +129,7 @@ test("R72: a document stated in one part, or with no sha of its own, gets no who
     register: [] });
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(w.prov.homeOf(m.whole), null);
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM register WHERE whole = 1`).n, 0);
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM register WHERE whole = 1`)?.n, 0);
 });
 
 test("R72: a revision of the bundle keeps the whole row's first registration and moves its last, as R1 states for every row", () => {
@@ -130,6 +138,7 @@ test("R72: a revision of the bundle keeps the whole row's first registration and
   assert.equal(promoteMultipart(w, "INFO-2026-0005-rev", m).ok, true);
   w.clock.now = "2026-10-22T05:00:00.000Z";
   const head = w.head("INFO-2026-0005-rev");
+  assert.ok(head);
   const r = promoteMultipart(w, "INFO-2026-0005-rev", m, { base: head.bundleSha, snapKey: "rev2" });
   assert.equal(r.ok, true, JSON.stringify(r));
   const row = w.row(`SELECT registered, last_registered, whole FROM register WHERE capture_sha = ?`, m.whole);
@@ -150,9 +159,10 @@ test("R72 (R2): one capture, one home extends to the whole: a second record regi
   const r = promoteMultipart(w, "INFO-2026-0007-second", n);
   assert.equal(r.ok, false);
   assert.equal(r.reason, "CAPTURE_HELD_BY_ANOTHER_BUNDLE");
+  assert.ok("capture_sha" in r);
   assert.equal(r.capture_sha, m.whole);
   assert.deepEqual(w.snapshot(), before);
-  assert.equal(w.prov.homeOf(m.whole).bundleId, "INFO-2026-0006-first");
+  assert.equal(w.prov.homeOf(m.whole)?.bundleId, "INFO-2026-0006-first");
 });
 
 test("R72: a bundle promoted before the change is repaired at the next wake: the whole's row is back-filled once, from the bundle's own data/provenance.json", () => {
@@ -168,22 +178,23 @@ test("R72: a bundle promoted before the change is repaired at the next wake: the
   w.clock.now = "2026-10-22T09:00:00.000Z";
   w.prov.migrate();                                                      /* the plane's wake */
   const home = w.prov.homeOf(m.whole);
+  assert.ok(home);
   assert.equal(home.bundleId, "INFO-2026-0008-old");
   assert.equal(home.path, "snapshots/old");
   assert.equal(home.bytes, TOTAL);
   assert.equal(home.encoding, "binary");
   /* the instant the capture was first held: the parts' registration, not the repair's clock */
   assert.equal(home.registered, "2026-10-22T01:00:00.000Z");
-  assert.equal(w.row(`SELECT whole, last_registered FROM register WHERE capture_sha = ?`, m.whole).whole, 1);
-  assert.equal(w.row(`SELECT last_registered FROM register WHERE capture_sha = ?`, m.whole).last_registered, "2026-10-22T01:00:00.000Z");
+  assert.equal(w.row(`SELECT whole, last_registered FROM register WHERE capture_sha = ?`, m.whole)?.whole, 1);
+  assert.equal(w.row(`SELECT last_registered FROM register WHERE capture_sha = ?`, m.whole)?.last_registered, "2026-10-22T01:00:00.000Z");
 
   /* once: a second wake changes nothing, and the single-part bundle was never touched */
   const after = w.snapshot();
   w.clock.now = "2026-10-22T10:00:00.000Z";
   w.prov.migrate();
   assert.deepEqual(w.snapshot(), after);
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM register WHERE whole = 1`).n, 1);
-  assert.equal(w.prov.partsOf(m.whole).length, 3, "and the parts are rows of register_parts now (R79)");
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM register WHERE whole = 1`)?.n, 1);
+  assert.equal(w.prov.partsOf(m.whole)?.length, 3, "and the parts are rows of register_parts now (R79)");
 });
 
 test("R72: the repair never moves a capture another record holds, and writes nothing for a bundle that states no parts (control)", () => {
@@ -199,8 +210,8 @@ test("R72: the repair never moves a capture another record holds, and writes not
     register: [{ sha256: m.whole, path: other.path, bytes: 5 }] });
   assert.equal(r.ok, true, JSON.stringify(r));
   w.prov.migrate();
-  assert.equal(w.prov.homeOf(m.whole).bundleId, "INFO-2026-0011-other", "one capture, one home: the holder stays");
-  assert.equal(w.row(`SELECT whole FROM register WHERE capture_sha = ?`, m.whole).whole, 0);
+  assert.equal(w.prov.homeOf(m.whole)?.bundleId, "INFO-2026-0011-other", "one capture, one home: the holder stays");
+  assert.equal(w.row(`SELECT whole FROM register WHERE capture_sha = ?`, m.whole)?.whole, 0);
 });
 
 test("R72: a register row of a home that is gone does not hold the whole: the repair registers it afresh", () => {
@@ -212,5 +223,5 @@ test("R72: a register row of a home that is gone does not hold the whole: the re
   w.st.sql.exec(`DELETE FROM register_parts`);
   assert.equal(w.prov.homeOf(m.whole), null);
   w.prov.migrate();
-  assert.equal(w.prov.homeOf(m.whole).bundleId, "INFO-2026-0012-orphan");
+  assert.equal(w.prov.homeOf(m.whole)?.bundleId, "INFO-2026-0012-orphan");
 });
