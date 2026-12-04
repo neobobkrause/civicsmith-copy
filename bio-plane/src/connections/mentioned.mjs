@@ -11,6 +11,46 @@
 import { BOUNDS, derivedId } from "../connection-grammar/index.mjs";
 import { localize, word } from "../setup-words/index.mjs";
 
+/**
+ * @typedef {Object} ConnectionRow a row of the `connections` table (this module's own channel, R59)
+ * @property {string} a_capture_sha
+ * @property {string} b_capture_sha
+ * @property {string} entity_id
+ * @property {string} a_bundle_id
+ * @property {string} b_bundle_id
+ * @property {string} a_grade
+ * @property {string} b_grade
+ * @property {string} grade
+ * @property {number} established
+ * @property {string} asserted_by
+ * @property {string | null} basis
+ * @property {string | null} at
+ * @property {string | null} a_ref
+ * @property {string | null} b_ref
+ * @property {string | null} pair_rule
+ */
+/**
+ * @typedef {Object} DerivationRow a row of `connection_derivations` (R64)
+ * @property {string} entity_id
+ * @property {number} documents
+ * @property {number} document_limit
+ * @property {number} resolution_rows
+ * @property {number} pair_limit
+ * @property {number} truncated
+ * @property {string} at
+ */
+/**
+ * @typedef {Object} MentionedK the connections facade `mentionedNeighbours` reads
+ * @property {{ exec(query: string, ...binds: unknown[]): Iterable<ConnectionRow> }} sql
+ * @property {(node: string, viewer: unknown) => boolean} sees
+ * @property {(viewer: unknown) => ((bundleId: unknown) => boolean)} redactor
+ * @property {(entityId: string, viewer: unknown) => number} visibleCaptureCount
+ * @property {(entityId: string) => DerivationRow | null} lastDerivation
+ * @property {(grade: unknown) => number} rankOf
+ */
+/** @typedef {Record<string, unknown> | null} Position a reading source, or null where unplaced */
+/** @typedef {(row: ConnectionRow, side: string) => Position} PositionOf reads an end's recorded position */
+
 /** R62: the owner, its one kind, the members' word (K1486) and its class. */
 export const MENTIONED_OWNER = "connections";
 export const MENTIONED_KIND = "mentioned_together";
@@ -33,9 +73,11 @@ const VALID = Object.freeze({ from: null, to: null, precision: "day", zone: "UTC
 export const MENTIONED_UNDATED = Object.freeze({ key: "connections.mentioned.co_mention_undated", vars: Object.freeze({}) });
 export const MENTIONED_UNDATED_SAYS = localize("connections.mentioned.co_mention_undated", "a co-mention states no dates: when the two documents came to concern the same subject is not stated, so whether this connection holds at the date asked is undetermined, never out");
 
+/** @param {unknown} v @returns {boolean} */
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
-/** The pair rule an item states as its method, through its entity (J1 (3)). */
+/** The pair rule an item states as its method, through its entity (J1 (3)).
+ *  @param {string | null | undefined} pairRule @param {string} entityId @returns {string} */
 export function mentionedMethod(pairRule, entityId) {
   return `${pairRule || "strongest-graded/scan-order (derived before the tie-break was recorded)"} through ${entityId}`;
 }
@@ -45,8 +87,14 @@ export function mentionedMethod(pairRule, entityId) {
  * instance; `positionOf(row, side)` reads an end's recorded position. `at` and `scope` change nothing: the kind is
  * undated and holds no hunch. Synchronous; writes nothing.
  */
+/**
+ * @param {MentionedK} k
+ * @param {unknown} args `{node, kinds, at, page, viewer, scope}`
+ * @param {{ positionOf?: PositionOf }} [opts]
+ */
 export function mentionedNeighbours(k, args, { positionOf = () => null } = {}) {
-  const a = isObj(args) ? args : {};
+  /** @type {Record<string, unknown>} */
+  const a = isObj(args) ? /** @type {Record<string, unknown>} */ (args) : {};
   const { node, kinds, page, viewer } = a;
   /* connection-grammar R7: a read names its viewer; an absent one is neither an administrator nor the public. */
   if (viewer === undefined || viewer === null || viewer === "")
@@ -63,7 +111,10 @@ export function mentionedNeighbours(k, args, { positionOf = () => null } = {}) {
   /* R65: each entity's set, counted over the documents the viewer may see, so a hidden one neither shows nor moves
      the answer (R33; connection-grammar R7). */
   const entityIds = [...new Set(rows.map((r) => r.entity_id))];
-  const hubs = [], through = new Map();
+  /** @type {Array<{ entity: string, set_size: number, why: string }>} */
+  const hubs = [];
+  /** @type {Map<string, DerivationRow | null>} */
+  const through = new Map();
   for (const e of entityIds) {
     const size = k.visibleCaptureCount(e, viewer);
     if (size > CO_MENTION_HUB) {
@@ -76,6 +127,7 @@ export function mentionedNeighbours(k, args, { positionOf = () => null } = {}) {
   }
 
   /* One item per (document pair, entity): the strongest row, ties by the capture digests (J1 (3)). */
+  /** @type {Map<string, ConnectionRow>} */
   const best = new Map();
   for (const r of rows) {
     if (!through.has(r.entity_id)) continue;
@@ -86,6 +138,7 @@ export function mentionedNeighbours(k, args, { positionOf = () => null } = {}) {
   }
   const items = [...best.values()].map((r) => item(r, through.get(r.entity_id), positionOf)).sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
 
+  /** @type {Array<{ entity: string, documents: number, document_limit: number, resolution_rows: number, pair_limit: number, why: string }>} */
   const bounds = [];
   for (const [e, d] of [...through.entries()].sort(([x], [y]) => (x < y ? -1 : 1)))
     if (d && d.truncated && items.some((i) => i.derived.inputs[0].entity === e))
@@ -110,25 +163,30 @@ export function mentionedNeighbours(k, args, { positionOf = () => null } = {}) {
              : {}) };
 }
 
+/** @param {string} e @param {DerivationRow} d @returns {string} */
 function cappedWhy(e, d) {
   return word("connections.last_derivation_stopped", { entry: String(e), documents: String(d.documents), document_limit: String(d.document_limit), pair_limit: String(d.pair_limit), resolution_rows: String(d.resolution_rows) });
 }
 
 /* One row as the shape (R63): the two documents in sorted order, so either end gives the same id. */
+/** @param {ConnectionRow} r @param {DerivationRow | null | undefined} d @param {PositionOf} positionOf */
 function item(r, d, positionOf) {
   const aFirst = r.a_bundle_id < r.b_bundle_id;
-  const end = (side) => ({ bundle: r[`${side}_bundle_id`], capture: r[`${side}_capture_sha`], ref: r[`${side}_ref`] ?? null,
-                           grade: r[`${side}_grade`], position: positionOf(r, side) });
+  /** @param {string} side @returns {{ bundle: string, capture: string, ref: string | null, grade: string, position: Position }} */
+  const end = (side) => side === "a"
+    ? { bundle: r.a_bundle_id, capture: r.a_capture_sha, ref: r.a_ref ?? null, grade: r.a_grade, position: positionOf(r, "a") }
+    : { bundle: r.b_bundle_id, capture: r.b_capture_sha, ref: r.b_ref ?? null, grade: r.b_grade, position: positionOf(r, side) };
   const [f, t] = aFirst ? [end("a"), end("b")] : [end("b"), end("a")];
   const method = mentionedMethod(r.pair_rule, r.entity_id);
   const asOf = typeof r.at === "string" && r.at ? r.at : "unrecorded";
   const id = derivedId({ kind: MENTIONED_KIND, from: f.bundle, to: t.bundle, as_of: asOf, method });
+  /** @type {[{ entity: string }, ...Array<{ end: string, capture: string, ref: string | null }>]} */
+  const inputs = [{ entity: r.entity_id }, ...[f, t].map((x) => ({ end: x.bundle, capture: x.capture, ref: x.ref }))];
   return {
     id, from: f.bundle, to: t.bundle, kind: MENTIONED_KIND, owner: MENTIONED_OWNER, valid: { ...VALID },
     evidence: [f, t].map((x) => ({ source: x.bundle, capture: x.capture, ref: x.ref, position: x.position })),
     grade: { assertion: r.grade, ends: [f.grade, t.grade] },
-    derived: { method, as_of: asOf,
-               inputs: [{ entity: r.entity_id }, ...[f, t].map((x) => ({ end: x.bundle, capture: x.capture, ref: x.ref }))] },
+    derived: { method, as_of: asOf, inputs },
     established: !!r.established, asserted_by: r.asserted_by, basis: r.basis,
     undetermined: { why: { ...MENTIONED_UNDATED } },
     ...(d && d.truncated ? { truncated: true } : {}),
