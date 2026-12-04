@@ -30,10 +30,11 @@ Rule now: civicsmith moves to the latest Process4 version (the move is ARCH's to
 - 4 Dec 2026: "Instruction: move civicsmith to the latest Process4 version" (the twenty-second move; typed in the coordinator's session shortly after the stop was lifted at 00:13Z, while development ran with six conversion jobs open; it does not change his stop state or the slot number (0). ARCH resolves the latest version with the tool and times the move per Process4 design part 3 §1.)
 - 4 Dec 2026: "Decision: move civicsmith to the latest process4 version" (the twenty-third move; typed in the coordinator's session while development ran idle at round 1 with slots 0; it does not change his stop-after-round-1 note or the slot number. ARCH resolves the latest version with the tool and times the move per Process4 design part 3 §1.)
 - 4 Dec 2026: "Instruction: move civicsmith to 5da96ea version of process4" (the twenty-fourth move; typed in the coordinator's session about 03:04 UTC; a named-version move to 5da96ea0c5a2141d6fe467a835e0d5a6f78efa0f — process4 PR 614, the entry-guard fix for the tool's silent no-op through the `current` symlink — so every session's mandated `current` p4 invocation runs instead of silently doing nothing; it does not change the stop (lifted), the slot number (0) or the stop-after-round-1 note. ARCH carries out the move and ROOT refreshes the cohort.)
+- 4 Dec 2026: "Instruction: move civicsmith to the latest Process4 version" (the twenty-fifth move; typed in the coordinator's session about 03:45 UTC, while development ran with slots 8; it does not change his stop (lifted), the slot number (8) or the stop-after-round-1 note. ARCH resolves the latest version with the tool — PROCESS #58 names it 33d6282, the pacer fix — and times the move per Process4 design part 3 §1; ROOT refreshes the cohort.)
 Shown to the owner: not yet.
 
 ## Slots
-Rule now: the slot number is 0 — no new job starts; any job started during the brief window at 8 finishes and merges. The stop at the end of round 1 still stands (see "Halting development").
+Rule now: the slot number is 8 — up to eight conversion jobs may run at once. The stop at the end of round 1 still stands (see "Halting development"); development pauses when round 1 ends.
 - 22 Nov 2026: "Instruction: set the slot number to zero until PROCESS reports back"
 - 22 Nov 2026: "Instruction: set the slot number to 8"
 - 27 Nov 2026: "Instruction: reduce job slots to 4 for now"
@@ -41,6 +42,8 @@ Rule now: the slot number is 0 — no new job starts; any job started during the
 - 3 Dec 2026: "Instruction: set civicsmith job slots to 0." (his own comment on the control panel, about 22:13 UTC, in the same minutes as his instruction in the coordinator's session; the slot number was already 0 from that instruction)
 - 4 Dec 2026: "Instruction: set civicsmith job slots to 8." (typed in the coordinator's session about 02:40 UTC, shortly after he merged PR 1938; the standing note was set to 8 (confirmed by read-back) and development resumes conversions, up to eight at once; the stop-after-round-1 note still stands)
 - 4 Dec 2026: "Instruction: set the slot count back to 0" (typed in the coordinator's session about 02:58 UTC, reversing the 02:40 instruction after a brief window at 8; the standing note was set back to 0 (confirmed by read-back); no new job starts and any job started at 8 finishes and merges)
+- 4 Dec 2026: "Instruction: chang ethe slot count back to 8" (typed in the coordinator's session about 03:34 UTC, after the tool-fix and the 5da96ea version move were verified; the standing note was set to 8, confirmed by read-back)
+- 4 Dec 2026: "Instruction: change the slot count to 8" (his corrected restatement of the 03:34 line, typed moments later in the coordinator's session; his latest, the operative instruction; development resumes conversions up to eight at once, into the armed end-of-round-1 stop; the twelve conversion jobs blocked on Decision A stay blocked until that lands)
 Shown to the owner: not yet.
 
 ## The paused tranche T53
