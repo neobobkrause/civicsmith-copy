@@ -122,6 +122,19 @@ export { SOURCES_SCHEMA, SOURCES_TABLES, SOURCES_TABLE_CLASSES } from "./schema.
  *   standing: string | null | undefined}} ConsentNoop */
 /** R9: the rung and the entries it rests on. @typedef {{rung: string, basis: EntryRow[], claims: EntryRow[],
  *   sup: Map<string, string>, pseudonym: string | null}} Rung */
+/**
+ * What an op answers: an object carrying `ok` and the fields that op's requirement names, or a refusal (R2–R20; each
+ * method's requirement states its own fields). The control plane routes it and the screens read it; this module states
+ * it as an object of named fields, the precise per-op shape left to the user modules' own jobs.
+ * @typedef {{readonly [field: string]: any}} Answer
+ */
+/**
+ * The Durable Object routes this module answers (`sourcesOps`), each a function of no arguments answering its service.
+ * @typedef {{sourceof: () => Answer, sourcedisclose: () => Answer, sourcelink: () => Promise<Answer>,
+ *   sourceconsent: () => Answer, sourceconsentwithdraw: () => Answer, knockerconsent: () => Promise<Answer>,
+ *   sourcekeyed: () => Answer, sourcerung: () => Answer, sourcereadlog: () => Answer,
+ *   sourcepublishable: () => Answer}} SourcesRoutes
+ */
 
 /** R2: the vocabularies. An audience is ordered lowest to highest. */
 export const KINDS = Object.freeze(["pseudonym_link", "attribute", "name"]);
@@ -331,7 +344,7 @@ export class Sources {
 
   /** R1: the source as it stood when the capture was received (the capture's own `source`, verbatim), and beside it the
    *  source's current history, each value read as R5 allows.
-   *  @param {unknown} [args] */
+   *  @param {unknown} [args] @returns {Answer} */
   sourceOf(args = {}) {
     const { captureSha, viewer } = /** @type {Args} */ (isObj(args) ? args : {});
     const reader = this.#memberOf(viewer);
@@ -413,7 +426,7 @@ export class Sources {
   }
 
   /** R5: the read log, to the members listed on an entry (their entries' reads) and to administrators (every read).
-   *  @param {unknown} [args] */
+   *  @param {unknown} [args] @returns {Answer} */
   readLog(args = {}) {
     const { source, viewer } = /** @type {Args} */ (isObj(args) ? args : {});
     const reader = this.#memberOf(viewer);
@@ -450,7 +463,7 @@ export class Sources {
   }
 
   /** R9: the ladder for a viewer, with who knows and how; a withheld value stays withheld (R5).
-   *  @param {unknown} [args] */
+   *  @param {unknown} [args] @returns {Answer} */
   rungOf(args = {}) {
     const { source, viewer } = /** @type {Args} */ (isObj(args) ? args : {});
     const reader = this.#memberOf(viewer);
@@ -469,7 +482,7 @@ export class Sources {
   /* ---- listeners (R10) ---- */
 
   /** R10: a later module registers once at start; each listener is called after every R2, R6, R7 or R11 commit.
-   *  @param {unknown} module @param {unknown} fn */
+   *  @param {unknown} module @param {unknown} fn @returns {Answer} */
   onDisclosure(module, fn) {
     const refused = listenerRefusal(this.#listeners, module, fn, { slot: "onDisclosure" });
     if (refused) return refused;
@@ -491,7 +504,7 @@ export class Sources {
 
   /* ---- recording a disclosure (R2–R5) ---- */
 
-  /** R2–R5 (`op=sourcedisclose`). @param {unknown} [args] */
+  /** R2–R5 (`op=sourcedisclose`). @param {unknown} [args] @returns {Answer} */
   recordDisclosure(args = {}) {
     const a = /** @type {Args} */ (isObj(args) ? args : {});
     const by = this.#memberOf(a.by);
@@ -605,7 +618,7 @@ export class Sources {
   /* ---- R6: two sources claimed as one person ---- */
 
   /** R6 (`op=sourcelink`). A presented `knockerSecret` whose digest is either source's knocker digest makes the claim's
-   *  basis `same_secret`; the secret is never stored or answered. The claim merges nothing. @param {unknown} [args] */
+   *  basis `same_secret`; the secret is never stored or answered. The claim merges nothing. @param {unknown} [args] @returns {Promise<Answer>} */
   async linkClaim(args = {}) {
     const a = /** @type {Args} */ (isObj(args) ? args : {});
     const by = this.#memberOf(a.by);
@@ -687,7 +700,7 @@ export class Sources {
              statement: plan.act === "consent" ? CONSENT_STATEMENT : WITHDRAWAL_STATEMENT, notified: notified.length };
   }
 
-  /** R7 (`op=sourceconsent`): a member records the source's consent, with its evidence. @param {unknown} [args] */
+  /** R7 (`op=sourceconsent`): a member records the source's consent, with its evidence. @param {unknown} [args] @returns {Answer} */
   recordConsent(args = {}) {
     const a = /** @type {Args} */ (isObj(args) ? args : {});
     const by = this.#memberOf(a.by);
@@ -703,7 +716,7 @@ export class Sources {
     return this.#writeConsent(src.source_id, plan, { evidence, via: "member", by });
   }
 
-  /** R7 (`op=sourceconsentwithdraw`): binds only later publications. @param {unknown} [args] */
+  /** R7 (`op=sourceconsentwithdraw`): binds only later publications. @param {unknown} [args] @returns {Answer} */
   withdrawConsent(args = {}) {
     const a = /** @type {Args} */ (isObj(args) ? args : {});
     const by = this.#memberOf(a.by);
@@ -721,7 +734,7 @@ export class Sources {
    *  it answers only what consent or the public record already opens to that audience, so it logs nothing (R5, K539).
    *  It writes nothing and never throws. A stated `at` is for in-plane callers (R20's among them); the route asks at
    *  this module's own instant and passes none (`sourcesOps`, K3045). */
-  /** @param {unknown} [args] */
+  /** @param {unknown} [args] @returns {Answer} */
   publishableAt(args = {}) {
     const { source, audience, at = null } = /** @type {Args} */ (isObj(args) ? args : {});
     try {
@@ -767,7 +780,7 @@ export class Sources {
    *  fraction past the millisecond dropped, which keeps "after" exact for instants held to the millisecond. `next`
    *  names the last change answered (`d<seq>` or `c<seq>`); an `after` that names no change of this source reads as
    *  absent, from the first. It writes nothing, logs no read and never throws. */
-  /** @param {unknown} [args] */
+  /** @param {unknown} [args] @returns {Answer} */
   sourceChangesSince(args = {}) {
     const { source, since, limit, after } = /** @type {Args} */ (isObj(args) ? args : {});
     try {
@@ -809,7 +822,7 @@ export class Sources {
 
   /** R11 (`op=knockerconsent`). Counted in the knock's rate windows as a knock from its source (doorbell R2, R17; K530);
    *  a rate refusal answers as the knock's does. Every other failure answers `SECRET_NOT_RECOGNISED`, byte for byte
-   *  the same. `sourceAddress` and `now` are the control plane's, as for a knock. @param {unknown} [args] */
+   *  the same. `sourceAddress` and `now` are the control plane's, as for a knock. @param {unknown} [args] @returns {Promise<Answer>} */
   async consentBySecret(args = {}) {
     const a = /** @type {Args} */ (isObj(args) ? args : {});
     const bell = this.#doorbell;
@@ -859,7 +872,7 @@ export class Sources {
    *  per act; the mark holds the vendor and the terms, never a query, a search term or a result not captured (R18:
    *  every other field of the call is dropped). Refusals, in order: `MACHINE_CANNOT_MARK`, `NO_SERVICE` (naming the
    *  field), `NO_SUCH_CAPTURE`, `NOT_YOUR_CAPTURE`; each writes nothing. Appended once with `by` and the instant; the
-   *  same mark again writes nothing. @param {unknown} [args] */
+   *  same mark again writes nothing. @param {unknown} [args] @returns {Answer} */
   markKeyedResult(args = {}) {
     const a = /** @type {Args} */ (isObj(args) ? args : {});
     const by = this.#memberOf(a.by);
@@ -897,7 +910,7 @@ export class Sources {
    *  latest mark), else null; never throws. `grade_cap` is one rank below the letter `provenance.captureGrade` answers
    *  for the capture, in `BASIS_GRADES`' order, D staying D. Where it answers no letter (received, unrecorded or an
    *  unruled route) the cap is one rank below the ceiling it names, the most a leg on it could carry; an authored
-   *  observation, which earns none, is held at the testimony grade. @param {unknown} captureSha */
+   *  observation, which earns none, is held at the testimony grade. @param {unknown} captureSha @returns {Answer | null} */
   keyedResultOf(captureSha) {
     try {
       const sha = typeof captureSha === "string" ? captureSha.trim().toLowerCase() : "";
@@ -933,7 +946,8 @@ export function sourcesOf(ctx, deps = {}) {
     const record = deps.record ?? recordOf(ctx);
     s = new Sources({ storage, record, membership: deps.membership ?? membershipOf(ctx, { record }),
                       doorbell: deps.doorbell ?? (() => doorbellOf(/** @type {DoorbellContext} */ (ctx))),
-                      provenance: deps.provenance ?? (() => provenanceOf(ctx, { record })), now: deps.now ?? null });
+                      /* provenance is not yet converted; its host's SqlValue is narrower than record-core's, so its context is reached across the boundary untyped (reported to ARCH) */
+                      provenance: deps.provenance ?? (() => provenanceOf(/** @type {any} */ (ctx), { record })), now: deps.now ?? null });
     OF.set(storage, s);
   }
   return s;
@@ -945,7 +959,7 @@ export function sourcesOf(ctx, deps = {}) {
 export const SOURCES_OP_NAMES = Object.freeze(["knockerconsent", "sourceconsent", "sourceconsentwithdraw", "sourcedisclose",
   "sourcekeyed", "sourcelink", "sourceof", "sourcepublishable", "sourcereadlog", "sourcerung"]);
 
-/** @param {Sources} s @param {URL} url @param {unknown} body @returns {object} */
+/** @param {Sources} s @param {URL} url @param {unknown} body @returns {SourcesRoutes} */
 export function sourcesOps(s, url, body) {
   /** @type {(k: string) => string | null} */
   const q = (k) => url.searchParams.get(k);

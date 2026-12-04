@@ -90,7 +90,7 @@ export function world({ gradeAs = null } = {}) {
   const provenance = { recordReceipt(r) { receipts.push(r); return { recorded: true, observation: receipts.length }; } };
   const cap = new Capture(st, { record, env: { INSTANCE_NAME: "test", VERSION: "0.0.0" }, governor: null, provenance });
   cap.migrate();
-  const bell = doorbellOf(host, { capture: cap });
+  const bell = doorbellOf(host, { capture: /** @type {any} */ (cap) });
   /* the doorbell's one keyed read, counted, so a test can show R1 asks it once (the instance's own method, wrapped) */
   const spy = { reads: 0, attempts: [] };
   const pulledKnocksOf = bell.pulledKnocksOf.bind(bell), knockAttempt = bell.knockAttempt.bind(bell);

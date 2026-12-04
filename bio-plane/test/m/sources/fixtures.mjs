@@ -5,7 +5,7 @@ import { seeded, V, SECRET } from "./fixture.mjs";
 
 /** `rungOf` (R9): a source `sources` holds (a knock with a secret, pulled into the record and read by bob, R1), and the
  *  real answers for it and for a source id no one holds. `held` is `rungOf({source, viewer})` for the held source, at
- *  `same_knocker` (the secret proves the pseudonym); `unheld` is `NO_SUCH_SOURCE` (R9, C-121.1). @returns {Promise<object>} */
+ *  `same_knocker` (the secret proves the pseudonym); `unheld` is `NO_SUCH_SOURCE` (R9, C-121.1). */
 export async function rungOf() {
   const w = seeded();
   const { sourceId } = await w.pulled({ secret: SECRET });
@@ -19,7 +19,7 @@ export async function rungOf() {
 /** `knockerconsent` (R11, R22): a source a pulled knock holds, with its knocker secret, and one disclosure of its name
  *  waiting for consent (a pending entry, shown to no one: R8). `before` is the real `publishableAt` for the group, empty;
  *  `answer` is the real `consentBySecret` the knocker's own consent to that entry for the group makes; `after` is the
- *  real `publishableAt` for the group once it stands, the entry shown with its basis `consent` (R8, R11). @returns {Promise<object>} */
+ *  real `publishableAt` for the group once it stands, the entry shown with its basis `consent` (R8, R11). */
 export async function knockerconsent() {
   const w = seeded();
   const { sourceId } = await w.pulled({ secret: SECRET });
@@ -34,7 +34,7 @@ export async function knockerconsent() {
 /** `sourceOfReads` (R1, R8): the real `sourceOf` for a capture no source stands behind (`none`, a sha no capture holds),
  *  a fetched capture of acquisition's kind that came by no knock (`fetched`), and a capture with a source (`withSource`,
  *  the pulled knock's own answer); `publishable` is the real `publishableAt` for that source to the group (R8: nothing
- *  consented, so no entry is shown). @returns {Promise<object>} */
+ *  consented, so no entry is shown). */
 export async function sourceOfReads() {
   const w = seeded();
   const viewer = V("bob");

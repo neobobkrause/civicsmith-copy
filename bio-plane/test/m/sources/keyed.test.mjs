@@ -68,7 +68,7 @@ test("R16 refusals, in order, each with its row and a negative control, writing 
     ...[carols, daemons, daves].map((c) => [{ captureSha: c.sha }, "NOT_YOUR_CAPTURE", `the capture of ${c.bundleId}`]),
   ];
   for (const [bad, code, why, field] of cases) {
-    const r = w.s.markKeyedResult({ ...good, ...bad });
+    const r = w.s.markKeyedResult({ ...good, ...(/** @type {object} */ (bad)) });
     assert.equal(codeOf(r), code, why); rowOf(r, code);
     if (field) assert.equal(r.field, field, why);
     assert.ok(!JSON.stringify(r).includes("personal use") && !JSON.stringify(r).includes("PeopleFinder"), `${why}: no field of the call echoed`);
