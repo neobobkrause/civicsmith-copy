@@ -24,7 +24,7 @@ import { localize } from "../../bio-plane/src/setup-words/index.mjs";
 import { classificationView, CLASSIFY_WHOLE_MAX_CHARS } from "../classify-view.mjs";
 import { thrownText } from "../thrown.mjs";
 
-/** @import { ContentType, DoctypeContext, ClassifyWindow, ClassifyWork, TypeDetection } from "./index.mjs" */
+/** @import { ContentType, RegistrableType, DoctypeContext, ClassifyWindow, ClassifyWork, TypeDetection } from "./index.mjs" */
 /** @import { ClassifiedOver } from "../classify-view.mjs" */
 /** @import { Confidence } from "../../site-profiles/index.mjs" */
 
@@ -122,7 +122,12 @@ export const NO_TYPE = noType;
  *  replaces it in its slot (the order is load-bearing, R4); a new key is appended. A
  *  member with no string `key` or no `detect` function is refused, stated, never
  *  thrown. Returns `{ok:true, key, replaced}` or `{ok:false, why}`.
- *  @param {ContentType | null | undefined} type
+ *
+ *  It takes a content type by its `RegistrableType` head — a key, metadata and `detect`, no reading stated — so a type of ANY
+ *  reading registers (`ContentType<R>` for every `R`), the registry walking its members by `detect` alone; each type's own
+ *  `parse`/`assess`/`connections` run only over its own reading, in the pipeline and `readText`. `ContentType` stands beside
+ *  it in the union so a content type written out here, reading and all, is read as the type it is rather than as excess.
+ *  @param {ContentType | RegistrableType | null | undefined} type
  *  @returns {{ ok: true, key: string, replaced: boolean } | { ok: false, why: string }} */
 export function registerDoctype(type) {
   if (!type || typeof type !== "object" || typeof type.key !== "string" || !type.key)
