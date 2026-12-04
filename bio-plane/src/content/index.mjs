@@ -1390,6 +1390,7 @@ export class Content {
    *  that extent, which may not be the text cited; N264), one cited as `bytes` (R4), or text not held whole there: a
    *  caller reads null as the passage held in a form not read, never as empty text. No viewer: a caller that shows the
    *  text asks sight first (R37). Writes nothing; never throws. */
+  /** @param {unknown} contentId @returns {string | null} */
   passageText(contentId) {
     const held = this.passageHeld(contentId);
     return held && typeof held.text === "string" ? held.text : null;
@@ -1398,8 +1399,9 @@ export class Content {
   /** R46, R60: `passageText` with what it could not say. `{text}` for a passage held (a typing's text, or the text at its extent; `searched` too where
    *  the reading it is read from is not whole), `{text: null, reason, why}` otherwise (`not_held`, `stale`, `cited_as_bytes`, or `heldTextAt`'s own
    *  reason), and `searched: {through, total}` beside a text read from a reading that is not whole or a null owed to one. Never throws. */
+  /** @param {unknown} contentId */
   passageHeld(contentId) {
-    const no = (reason, why, more = {}) => ({ text: null, reason, why, ...more });
+    const no = (/** @type {string | undefined} */ reason, /** @type {string | undefined} */ why, /** @type {Record<string, unknown>} */ more = {}) => ({ text: null, reason, why, ...more });
     try {
       const id = typeof contentId === "string" ? contentId.trim() : "";
       const r = id ? this.#one(`SELECT content_id, capture_sha, extent_kind, extent, cited_as, stale FROM content
@@ -1431,12 +1433,13 @@ export class Content {
    *  `cells` the per-sheet map `{<sheet name>: cells list | null}` (null when the reading holds none; `null` for a sheet
    *  whose cells are held, not listed), `held` the sheet names the reading says are held, not listed (`cells_held`),
    *  `metadata` the office readers' object (null when none), `read` whether the capture was read at all. Never throws. */
+  /** @param {unknown} captureSha */
   #officeOf(captureSha) {
     let r = null;
     try { r = typeof captureSha === "string" && captureSha ? this.extraction.readingOf(captureSha) : null; } catch { r = null; }
     const reading = r && isObj(r.reading) ? r.reading : null;
     return { read: !!r, cells: reading && isObj(reading.cells) ? reading.cells : null,
-             held: reading && Array.isArray(reading.cells_held) ? reading.cells_held.filter((n) => typeof n === "string") : [],
+             held: reading && Array.isArray(reading.cells_held) ? /** @type {unknown[]} */ (reading.cells_held).filter((n) => typeof n === "string") : [],
              metadata: reading && isObj(reading.metadata) ? reading.metadata : null };
   }
 
@@ -1513,15 +1516,16 @@ export class Content {
    *  lastModifiedBy, created, modified, source}}` each as the file writes it, or `{metadata: null, reason, why}` when
    *  the capture was never read, is not an office document, or its reading holds none. What the file states about
    *  itself, read by `events` for an edit act; it is never a fact here. Writes nothing; never throws. */
+  /** @param {unknown} captureSha */
   officeMetadataOf(captureSha) {
-    const no = (reason, why) => ({ metadata: null, reason, why });
+    const no = (/** @type {string} */ reason, /** @type {string} */ why) => ({ metadata: null, reason, why });
     try {
       const sha = typeof captureSha === "string" ? captureSha.trim() : "";
       const held = this.#officeOf(sha);
       if (!held.read) return no("never_read", localize("content.index.no_reading_of_that", "this record holds no reading of that capture"));
       const m = held.metadata;
       if (m) {
-        const v = (k) => (m[k] === undefined ? null : m[k]);
+        const v = (/** @type {string} */ k) => (m[k] === undefined ? null : m[k]);
         return { capture_sha: sha, metadata: { author: v("author"), lastModifiedBy: v("lastModifiedBy"),
                                                created: v("created"), modified: v("modified"), source: v("source") } };
       }
