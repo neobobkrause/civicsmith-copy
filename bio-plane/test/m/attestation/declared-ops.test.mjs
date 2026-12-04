@@ -5,12 +5,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, attestOp } from "../../../src/attestation/ops.mjs";
-import { sha, evidence } from "./fixture.mjs";
+import { sha, evidence, plane } from "./fixture.mjs";
 const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason) && x.status === y.status;
 /* the control plane's helpers, as the op's own test hands them in */
-const helpers = { json: (body, status = 200) => ({ body, status }), doAnswer: async (p) => p, storageAbsent: (op, error) => ({ absent: op }),
-  captureKey: (store, s) => store + "/captures/" + s, storeName: "bio", cls: "admin" };
+const helpers = plane();
 /* the arm over a POST of the fields as the body, a bucket and a store whose register names nothing; its answer flattened to {status, ...body} */
+/** @param {unknown} fields */
 const attestRun = async (fields) => {
   const r = await attestOp({ method: "POST", json: async () => fields }, { CAPTURES: evidence({}) },
     { fetch: async () => ({ answered: true, result: { acquired: false, registered: false } }) }, helpers);

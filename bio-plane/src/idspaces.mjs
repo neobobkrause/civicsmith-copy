@@ -124,10 +124,17 @@ import { word, localize } from "./setup-words/index.mjs";
  * @typedef {{ origin: string, name: string, republication: boolean, provenance_stated: boolean, basis: string | null, addresses: string[] } | { origin: null, addresses: string[], why: string, each?: SystemEach[] }} SystemOf
  */
 /**
- * One end of a pair (R16): the value recognised, the system that published it, and, for a fund, its name.
+ * What `judgePair` reads of one end's system (R19): the `origin` whose equality decides whether two ends share a
+ * system, and the `why` it quotes when an origin is absent. A `systemOf` answer is one such value — so is an origin a
+ * record declared, carried with or without the addresses `systemOf` lists, for `judgePair` reads no address.
+ * @typedef {{ origin: string | null, why?: unknown }} PairSystem
+ */
+/**
+ * One end of a pair (R16): the value recognised, the system that published it (only what the judging reads of it,
+ * `PairSystem`), and, for a fund, its name.
  * @typedef {Object} PairEnd
  * @property {Recognised | null} [rec]
- * @property {SystemOf} [system]
+ * @property {PairSystem} [system]
  * @property {unknown} [name] the fund's name as written; any value not a name reads as none
  */
 /**
@@ -638,7 +645,7 @@ export function systemOf(v, addresses) {
 
 /* ---------------------------------------------------------------- judgePair (R16–R22) */
 
-/** An end's `why`, where its system answer carries one. @param {SystemOf | null} s @returns {unknown} */
+/** An end's `why`, where its system answer carries one. @param {PairSystem | null} s @returns {unknown} */
 const whyOf = (s) => (s && "why" in s ? s.why : undefined);
 
 /** @param {unknown} n @returns {string} */

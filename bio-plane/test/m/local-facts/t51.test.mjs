@@ -25,7 +25,7 @@ function setup(opts) {
 /* a profile holding one entry of a section alone, over the test profile's own kinds, as `ruleDraft` validates it */
 function validates(section, entry) {
   const { effective_from: _from, ...own } = entry;
-  const kinds = combine([TP]).view.action_kinds.map((k) => ({ kind: k.kind, label: k.label, tier: k.tier, basis: "TEST" }));
+  const kinds = (combine([TP]).view?.action_kinds ?? []).map((k) => ({ kind: k.kind, label: k.label, tier: k.tier, basis: "TEST" }));
   return validate({ id: "group-rule", name: "Rule", covers: ["the team"], test: true, action_kinds: kinds,
                     [section]: [{ ...own, status: "researched", basis: "TEST" }] });
 }
@@ -46,7 +46,7 @@ test("R18 ruleFields answers each section's fields in jurisdictions' order, each
     ["applies_to", false, "choice"], ["effective_from", true, "date"]]);
   assert.deepEqual([d.count, l.count], [d.fields.length, l.fields.length]);
   /* only a choice carries choices */
-  for (const f of [...d.fields, ...l.fields]) assert.equal("choices" in f, f.kind === "choice", f.field);
+  for (const f of [...(d.fields ?? []), ...(l.fields ?? [])]) assert.equal("choices" in f, f.kind === "choice", f.field);
   /* the same through the ops arm, `section` the query's and `viewer` the URL's */
   assert.deepEqual(localFactsOps(w.lf, url("section=deadlines&viewer=member%3Abob"), null).rulefields(), d);
   assert.deepEqual(localFactsOps(w.lf, url("section=legal_facts&viewer=member%3Abob"), { viewer: "nobody" }).rulefields(), l);
@@ -56,7 +56,7 @@ test("R18 every choices list equals the vocabulary it names; applies_to's are th
   const { w } = setup();
   const by = (section) => Object.fromEntries(w.lf.ruleFields({ section, viewer: V("bob") }).fields.map((f) => [f.field, f]));
   const d = by("deadlines"), l = by("legal_facts");
-  const kinds = combine([TP]).view.action_kinds.map((k) => k.kind);
+  const kinds = (combine([TP]).view?.action_kinds ?? []).map((k) => k.kind);
   assert.deepEqual(d.units.choices, [...UNITS]);
   assert.deepEqual(d.count.choices, [...COUNTS]);
   assert.deepEqual(d.direction.choices, [...DIRECTIONS]);
@@ -95,9 +95,9 @@ test("R18 for each section an entry holding every required field validates throu
   assert.equal(validates("deadlines", optional).ok, true, JSON.stringify(validates("deadlines", optional).errors));
   assert.equal(validates("legal_facts", { ...LF, applies_to: ["bylaw_complaint"] }).ok, true);
   /* and every field of the table is one validate knows: a value from its choices is never refused for being unknown */
-  for (const section of Object.keys(SECTIONS)) for (const f of w.lf.ruleFields({ section, viewer: V("bob") }).fields) {
+  for (const section of Object.keys(SECTIONS)) for (const f of (w.lf.ruleFields({ section, viewer: V("bob") }).fields ?? [])) {
     if (f.kind !== "choice" || f.field === "applies_to" || f.field === "starts") continue;
-    for (const c of f.choices) {
+    for (const c of (f.choices ?? [])) {
       const entry = { ...SECTIONS[section], [f.field]: c };
       const v = validates(section, entry);
       assert.ok(v.ok || !v.errors.some((e) => e.path.endsWith(`.${f.field}`) && /UNKNOWN/.test(e.code)), `${section}.${f.field}=${c}`);
@@ -135,19 +135,19 @@ test("R18 effective_from: a draft without a valid day is RULE_ENTRY_INVALID nami
                      { ...DL, effective_from: 20260901 }, { ...DL, effective_from: null }]) {
     const r = draft(bad);
     assert.equal(r.code, "RULE_ENTRY_INVALID", JSON.stringify(bad.effective_from));
-    assert.deepEqual(r.errors.map((e) => [e.path, e.code]), [["deadlines[0].effective_from", "VALUE_INVALID"]]);
+    assert.deepEqual(r.errors?.map((e) => [e.path, e.code]), [["deadlines[0].effective_from", "VALUE_INVALID"]]);
   }
   const l = w.lf.ruleDraft({ section: "legal_facts", entry: (({ effective_from, ...e }) => e)(LF), source: { captureSha: sha("x"), extent: {} }, reason: "r", by: V("bob") });
   assert.equal(l.code, "RULE_ENTRY_INVALID");
-  assert.deepEqual(l.errors.map((e) => e.path), ["legal_facts[0].effective_from"]);
+  assert.deepEqual(l.errors?.map((e) => e.path), ["legal_facts[0].effective_from"]);
   assert.equal(n(), 0, "nothing written");
   /* the control: with a valid day it is drafted, and the day is the rule's own */
   const ok = draft(DL);
   assert.equal(ok.ok, true);
-  assert.equal(w.lf.groupRules({ viewer: V("bob") }).rules[0].entry.effective_from, "2026-09-01");
+  assert.equal(/** @type {{ effective_from?: string }} */ (w.lf.groupRules({ viewer: V("bob") }).rules?.[0]?.entry ?? {}).effective_from, "2026-09-01");
   /* an entry's other errors are reported beside it, in the entry's order of path */
   const both = draft({ ...DL, rule: "other", units: "weeks", effective_from: "soon" });
-  assert.deepEqual(both.errors.map((e) => e.path).sort(), ["deadlines[0].effective_from", "deadlines[0].units"]);
+  assert.deepEqual(both.errors?.map((e) => e.path).sort(), ["deadlines[0].effective_from", "deadlines[0].units"]);
 });
 
 test("R18 a rule is listed and never applied before its effective_from, from that local day in the view's zone it joins governingView without the field", () => {
@@ -163,32 +163,32 @@ test("R18 a rule is listed and never applied before its effective_from, from tha
   assert.deepEqual(w.lf.governingView(), base, "not yet, by the zone's local day");
   w.at("2026-10-05T03:00:00Z");
   const gv = w.lf.governingView();
-  const added = gv.view.deadlines.at(-1);
-  assert.equal(added.rule, DL.rule);
-  assert.equal(added.profile, "group");
-  assert.equal("effective_from" in added, false, "a profile's entry carries none");
+  const added = (gv.view?.deadlines ?? []).at(-1);
+  assert.equal(added?.rule, DL.rule);
+  assert.equal(added?.profile, "group");
+  assert.equal("effective_from" in (added ?? {}), false, "a profile's entry carries none");
   /* the control: a rule effective on the local day itself (2026-09-27 in Halifax at 01:00Z) is applied at once */
   const { w: w2, draft: d2, confirm: c2 } = setup();
   c2(d2({ ...DL, effective_from: "2026-09-27" }).rule, { statement: QUAL });
-  assert.equal(w2.lf.governingView().view.deadlines.at(-1).profile, "group");
+  assert.equal((w2.lf.governingView().view?.deadlines ?? []).at(-1)?.profile, "group");
   /* the offer carries the entry as drafted, the day included, and nothing about the statement */
   const offer = w.lf.ruleOffer({ rule: r, viewer: V("dan") });
-  assert.equal(offer.offer.entry.effective_from, "2026-10-05");
+  assert.equal(/** @type {{ effective_from?: string }} */ (offer.offer?.entry ?? {}).effective_from, "2026-10-05");
   assert.equal(JSON.stringify(offer).includes(QUAL), false);
 });
 
 test("R19 each row of groupRules says what it is for: applies_to, tier of that kind in the active view (or null), and source {captureSha, extent}", () => {
   const { w, src, draft, confirm } = setup();
-  const t2 = draft(DL).rule, t1 = draft(DL1).rule, claim = draft(DLC).rule;
+  const t2 = draft(DL).rule ?? "", t1 = draft(DL1).rule ?? "", claim = draft(DLC).rule ?? "";
   const lf = w.lf.ruleDraft({ section: "legal_facts", entry: { ...LF, applies_to: ["bylaw_complaint", "commitment_claim"] }, source: src,
-                              reason: "the bylaw", by: V("bob"), viewer: V("bob") }).rule;
-  const lfNone = w.lf.ruleDraft({ section: "legal_facts", entry: { ...LF, key: "no_kind" }, source: src, reason: "the bylaw", by: V("bob"), viewer: V("bob") }).rule;
+                              reason: "the bylaw", by: V("bob"), viewer: V("bob") }).rule ?? "";
+  const lfNone = w.lf.ruleDraft({ section: "legal_facts", entry: { ...LF, key: "no_kind" }, source: src, reason: "the bylaw", by: V("bob"), viewer: V("bob") }).rule ?? "";
   const rows = Object.fromEntries(w.lf.groupRules({ viewer: V("dan") }).rules.map((x) => [x.rule, x]));
-  assert.deepEqual([rows[t2].applies_to, rows[t2].tier], ["records_request", 2], "a deadline for a Tier 2 kind");
-  assert.deepEqual([rows[t1].applies_to, rows[t1].tier], ["bylaw_complaint", 1]);
-  assert.deepEqual([rows[claim].applies_to, rows[claim].tier], ["claim", null], "a claim has no tier");
-  assert.deepEqual([rows[lf].applies_to, rows[lf].tier], [["bylaw_complaint", "commitment_claim"], 3], "a legal fact's highest tier");
-  assert.deepEqual([rows[lfNone].applies_to, rows[lfNone].tier], [null, null], "a rule naming no kind");
+  assert.deepEqual([rows[t2]?.applies_to, rows[t2]?.tier], ["records_request", 2], "a deadline for a Tier 2 kind");
+  assert.deepEqual([rows[t1]?.applies_to, rows[t1]?.tier], ["bylaw_complaint", 1]);
+  assert.deepEqual([rows[claim]?.applies_to, rows[claim]?.tier], ["claim", null], "a claim has no tier");
+  assert.deepEqual([rows[lf]?.applies_to, rows[lf]?.tier], [["bylaw_complaint", "commitment_claim"], 3], "a legal fact's highest tier");
+  assert.deepEqual([rows[lfNone]?.applies_to, rows[lfNone]?.tier], [null, null], "a rule naming no kind");
   for (const x of Object.values(rows)) assert.deepEqual(x.source, src.captureSha ? { captureSha: src.captureSha.toLowerCase(), extent: { kind: "document" } } : null);
   /* a kind the active view does not hold has no tier */
   const other = world({ profiles: [] });

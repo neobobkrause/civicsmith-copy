@@ -6,7 +6,7 @@
    `archiveList` answers for the same entry. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, run, sha } from "./fixture.mjs";
+import { world, run, sha, answerOf } from "./fixture.mjs";
 import { makeZip } from "../../make-zip.mjs";
 import { unpack } from "../../../src/acquisition/index.mjs";
 import { ARCHIVE_DEPTH_MAX } from "../../../src/ooxml.mjs";
@@ -53,7 +53,7 @@ test("R45: an opened archive is its row at idx -1 and one row per entry of its l
   assert.equal(listed(w, sha(z)), true, "its listing is recorded: the row at idx -1");
   assert.deepEqual(rows.map((r) => r.idx), [-1, 0, 1, 2, 3, 4, 5, 6], "the listing row, then every entry in index order, once each");
   for (const r of rows) assert.equal(r.archive_sha, sha(z));
-  const l = await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN });
+  const l = answerOf(await w.acq.archiveList({ archiveSha: sha(z), viewer: ADMIN }));
   assert.equal(l.entries.length, rows.length - 1);
   for (const [r, e] of rows.slice(1).map((r, i) => [r, l.entries[i]])) {
     const at = `entry ${r.idx}`;
@@ -73,7 +73,7 @@ test("R45: an opened archive is its row at idx -1 and one row per entry of its l
   ]);
   /* a filed file that is itself an archive is read the same way once opened: its sha256 is an archive_sha with its own listing */
   assert.equal(listed(w, sha(inner)), false, "not yet opened, so no recorded listing");
-  const u = await unpack(w.store, { archiveSha: sha(inner), cls: "daemon" });
+  const u = answerOf(await unpack(w.store, { archiveSha: sha(inner), cls: "daemon" }));
   assert.equal(u.ok, true);
   assert.deepEqual(read(w, sha(inner)).map((r) => [r.idx, r.name, r.kind, r.state, r.sha256]),
                    [[-1, null, null, "opened", null], [0, "inner.txt", "file", "filed", sha("deep")]]);
@@ -90,7 +90,7 @@ test("R45: the listing is written whole when the archive is first opened: every 
   assert.deepEqual(rows.slice(1, 101).map((r) => [r.state, r.sha256]), Array.from({ length: 100 }, (_, i) => ["filed", sha(`d${i}`)]));
   assert.deepEqual(rows.slice(101).map((r) => [r.name, r.kind, r.state, r.sha256]), [[`f100`, "file", "waiting", null], [`f101`, "file", "waiting", null], [`f102`, "file", "waiting", null]],
                    "an entry not yet reached is listed, waiting, with no digest");
-  const u = await unpack(w.store, { archiveSha: sha(z), by: "member:m1", cls: "member", member: true });
+  const u = answerOf(await unpack(w.store, { archiveSha: sha(z), by: "member:m1", cls: "member", member: true }));
   assert.deepEqual([u.ok, u.complete], [true, true]);
   rows = read(w, sha(z));
   assert.deepEqual(rows.map((r) => r.idx), [-1, ...Array.from({ length: n }, (_, i) => i)], "no row added or removed by a later call");
@@ -106,18 +106,18 @@ test("R45: an archive with no row at idx -1 has no recorded listing: one held bu
   /* held, never opened: R41 still answers it from the listing as it reads now, and records nothing */
   const plain = makeZip([{ name: "a", data: "a" }, { name: "b", data: "b" }]);
   await hold(w, plain);
-  assert.equal((await w.acq.archiveList({ archiveSha: sha(plain), viewer: ADMIN })).archive.opened, false);
+  assert.equal((answerOf(await w.acq.archiveList({ archiveSha: sha(plain), viewer: ADMIN }))).archive.opened, false);
   none(plain, "held, never opened");
   /* refused whole (R38's ARCHIVE_AMBIGUOUS: overlapping entries): nothing is opened */
   const amb = makeZip([{ name: "a", data: "aaaa" }, { name: "b", sameDataAs: 0 }]);
   await hold(w, amb);
-  const r = await unpack(w.store, { archiveSha: sha(amb), by: "member:m1", cls: "member", member: true });
+  const r = answerOf(await unpack(w.store, { archiveSha: sha(amb), by: "member:m1", cls: "member", member: true }));
   assert.deepEqual([r.ok, r.code], [false, "ARCHIVE_AMBIGUOUS"]);
   none(amb, "refused whole");
   /* not an archive (R38's NOT_AN_ARCHIVE): nothing is listed */
   const words = new TextEncoder().encode("just words");
   await hold(w, words);
-  assert.equal((await unpack(w.store, { archiveSha: sha(words), by: "member:m1", cls: "member", member: true })).code, "NOT_AN_ARCHIVE");
+  assert.equal((answerOf(await unpack(w.store, { archiveSha: sha(words), by: "member:m1", cls: "member", member: true }))).code, "NOT_AN_ARCHIVE");
   none(words, "not an archive");
   /* past ARCHIVE_DEPTH_MAX (R40): filed as a file and never opened */
   const leaf = makeZip([{ name: "leaf", data: "l" }]);
@@ -125,13 +125,13 @@ test("R45: an archive with no row at idx -1 has no recorded listing: one held bu
   for (let i = 0; i < ARCHIVE_DEPTH_MAX; i++) nest = makeZip([{ name: `n${i}.zip`, data: nest }]);
   const w2 = world();
   let u = (await capture(w2, nest, "https://files.example/nest.zip")).body.unpack;
-  while (u.nested.length && u.nested[0] !== sha(leaf)) u = await unpack(w2.store, { archiveSha: u.nested[0], cls: "daemon" });
+  while (u.nested.length && u.nested[0] !== sha(leaf)) u = answerOf(await unpack(w2.store, { archiveSha: u.nested[0], cls: "daemon" }));
   assert.equal(u.nested[0], sha(leaf), "the archive at depth ARCHIVE_DEPTH_MAX + 1 is filed");
-  const deep = await unpack(w2.store, { archiveSha: sha(leaf), by: "member:m1", cls: "member", member: true });
+  const deep = answerOf(await unpack(w2.store, { archiveSha: sha(leaf), by: "member:m1", cls: "member", member: true }));
   assert.equal(deep.waiting_on.code, "ARCHIVE_DEPTH_MAX");
   assert.deepEqual(read(w2, sha(leaf)), [], "past the depth bound: no row, so no recorded listing");
   assert.equal(listed(w2, sha(nest)), true, "its outermost archive was opened");
   /* negative control: the same plain archive, once opened, has its listing row */
-  await unpack(w.store, { archiveSha: sha(plain), by: "member:m1", cls: "member", member: true });
+  answerOf(await unpack(w.store, { archiveSha: sha(plain), by: "member:m1", cls: "member", member: true }));
   assert.deepEqual(read(w, sha(plain)).map((x) => [x.idx, x.state]), [[-1, "opened"], [0, "filed"], [1, "filed"]]);
 });

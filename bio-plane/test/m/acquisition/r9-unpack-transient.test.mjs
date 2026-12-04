@@ -4,7 +4,8 @@
    still `not_filed` as MEMBER_CORRUPT (control). The archive is made by the real `acquire` entry path. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, run, sha } from "./fixture.mjs";
+import { world, run, sha, answerOf } from "./fixture.mjs";
+/** @import { MultipartUpload } from '../../../src/record-core/index.mjs' */
 import { makeZip } from "../../make-zip.mjs";
 import { unpack, readRange } from "../../../src/acquisition/index.mjs";
 
@@ -36,7 +37,7 @@ test("R121 (DOCS A11): a put that fails for entry 3 leaves it with no outcome, c
   const state = recorded(w, archive).map((x) => x.state);
   assert.deepEqual(state, ["filed", "filed", "filed", "waiting", "filed", "filed"]);
   refuse = false;
-  const again = await unpack(w.store, { archiveSha: archive, by: "m1", cls: "member", member: true });
+  const again = answerOf(await unpack(w.store, { archiveSha: archive, by: "m1", cls: "member", member: true }));
   assert.equal(again.ok, true);
   assert.equal(again.complete, true);
   assert.equal(again.documents.length, 1);
@@ -48,8 +49,8 @@ test("R121 (DOCS A10): a member over one part is kept whole under its own digest
   const w = world();
   const uploads = new Map();
   w.b.createMultipartUpload = async (key) => { const parts = []; uploads.set(key, parts);
-    return { uploadPart: async (n, bytes) => { parts[n - 1] = new Uint8Array(bytes); return { partNumber: n }; },
-             complete: async () => { w.b.held.set(key, new Uint8Array(Buffer.concat(parts))); }, abort: async () => {} }; };
+    return /** @type {MultipartUpload} a stand-in upload, as the bucket asks it */ (/** @type {unknown} */ ({ uploadPart: async (n, bytes) => { parts[n - 1] = new Uint8Array(bytes); return { partNumber: n }; },
+             complete: async () => { w.b.held.set(key, new Uint8Array(Buffer.concat(parts))); }, abort: async () => {} })); };
   const big = new Uint8Array(9 * 1024 * 1024).map((_, i) => (i * 2654435761) >>> 24);
   const z = makeZip([{ name: "big.bin", data: big, method: 0 }, { name: "small.txt", data: "s" }]);
   const r = await run(w, { [URL1]: zipRes(z) }, { locator: URL1 });

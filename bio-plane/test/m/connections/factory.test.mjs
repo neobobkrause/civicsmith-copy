@@ -16,7 +16,7 @@ test("R24, R18, K155, N131: the capture and extraction connections creates carry
   const host = { storage: storage() };
   const k = connectionsOf(host, { env });
   /* The capture connections reaches (R24's `resolveLinks`) is the one every later caller gets, with this env. */
-  assert.equal(k.capture.env, env);
+  assert.equal(/** @type {any} */ (k.capture).env, env);
   /* capture R58 (N131): a later caller supplying a different env is refused by a throw naming the option, never
      handed the instance with another env; the first instance and its env stand. */
   assert.throws(() => captureOf(host, { env: {} }), /`env`.*R58/);
@@ -40,6 +40,6 @@ test("R24, K155: with no env, the modules connections creates are created with n
   const k = connectionsOf(host, { capture });
   assert.equal(k.capture, capture);
   const bare = connectionsOf({ storage: storage() });
-  assert.deepEqual(bare.capture.env, {});
-  assert.equal(bare.capture.env.RENDERER, undefined);
+  assert.deepEqual(/** @type {any} */ (bare.capture).env, {});
+  assert.equal(/** @type {any} */ (bare.capture).env.RENDERER, undefined);
 });

@@ -19,6 +19,45 @@ import { stampInstant } from "../record-core/index.mjs";
 import { CAPTURE_TEXT_UNIT_CAP } from "../extraction/index.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
+/** @typedef {{ exec(query: string, ...binds: unknown[]): Iterable<Record<string, unknown>> }} SqlExec */
+/** @typedef {{ ok: false } & Record<string, unknown>} Refusal a DEC-49 refusal row */
+/** @typedef {{ ok: true, row: ThemeRow }} ThemeFound */
+/** @typedef {{ ok: true, target: string, kind: string | null, bundleId: string | null, note: string | null }} TargetFound */
+/**
+ * @typedef {Object} ThemesK the connections facade `Themes` reads
+ * @property {SqlExec} sql
+ * @property {{ memberFacts(stamp: unknown): ({ handle?: string | null, cover?: string | null } | null) }} membership
+ * @property {{ bundleInfo(id: string): ({ id: string } | null), transact<T>(fn: () => T): T }} record
+ * @property {(bundleId: unknown, viewer: unknown) => boolean} sees
+ */
+/**
+ * @typedef {Object} ThemeRow a row of the `themes` table
+ * @property {string} theme_id
+ * @property {string} declared_by
+ * @property {string} name
+ * @property {string} test
+ * @property {string} at
+ */
+/**
+ * @typedef {Object} PlacementRow a row of `theme_placements` or `theme_placement_acts`
+ * @property {string} theme_id
+ * @property {string} target
+ * @property {string} target_kind
+ * @property {string} bundle_id
+ * @property {string} state
+ * @property {string} grade
+ * @property {string | null} [proposed_by]
+ * @property {string | null} [proposed_at]
+ * @property {string | null} [proposal_note]
+ * @property {string | null} [placed_by]
+ * @property {string | null} [placed_at]
+ * @property {string | null} [placement_note]
+ * @property {number} [act_id]
+ * @property {string} [ended_by]
+ * @property {string} [ended_at]
+ * @property {string} [reason]
+ */
+
 /** R42, R44: the read's bound (`op=leadread`'s pair). */
 export const THEME_READ_LIMIT_DEFAULT = 200;
 export const THEME_READ_LIMIT_MAX = 2000;
@@ -29,22 +68,29 @@ export const THEME_READ_LIMIT_MAX = 2000;
 export const THEME_WITHDRAW_CHECKS = Object.freeze(Object.fromEntries(
   Object.entries(THEME_CHECKS).filter(([code]) => code.startsWith("THEME_WITHDRAW_"))));
 
+/** @param {string} s @returns {number} */
 const bytes = (s) => new TextEncoder().encode(s).length;
+/** @param {number} n @returns {string} */
 const randHex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 export class Themes {
+  /** @param {ThemesK} k */
   constructor(k) { this.k = k; this.sql = k.sql; }
 
+  /** @param {string} q @param {...unknown} a @returns {Record<string, unknown>[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
+  /** @param {string} q @param {...unknown} a @returns {Record<string, unknown> | null} */
   #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return r; return null; }
 
+  /** @param {keyof typeof THEME_CHECKS} code @param {string} detail @param {Record<string, unknown>} [extra] @returns {Refusal} */
   static #refusal(code, detail, extra) {
     const row = THEME_CHECKS[code];
     return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };
   }
 
   /** R45: a person on a theme reading, projected for THIS reader: `<prefix>_handle` for everyone; `<prefix>` (the
-   *  member id) and `<prefix>_cover` only with the affirmative administer stamp; a machine stamp is itself. */
+   *  member id) and `<prefix>_cover` only with the affirmative administer stamp; a machine stamp is itself.
+   *  @param {string} prefix @param {string | null | undefined} stamp @param {unknown} administer @returns {Record<string, string | null>} */
   person(prefix, stamp, administer) {
     const pairs = administer === true || administer === "1";
     if (stamp && isMachineIdentity(stamp))
@@ -57,13 +103,16 @@ export class Themes {
 
   /** The same person in a sentence, under the same projection: never the member id for a reader who does not
    *  administer. */
+  /** @param {string | null | undefined} stamp @param {unknown} administer @returns {string} */
   #name(stamp, administer) {
     const p = this.person("by", stamp, administer);
     return p.by_handle || p.by || word("connections.member_handle_recorded");
   }
 
   /* WHICH THEME: one answer for a theme that does not exist and for a viewer the gate does not recognise. */
+  /** @param {unknown} id @param {unknown} viewer @returns {Refusal | ThemeFound} */
   #themeFor(id, viewer) {
+    /** @param {keyof typeof THEME_CHECKS} code @param {string} detail @param {Record<string, unknown>} [extra] */
     const refusal = (code, detail, extra) => Themes.#refusal(code, detail, extra);
     const tid = typeof id === "string" ? id.trim() : "";
     const g = viewerPredicate(viewer);
@@ -75,21 +124,26 @@ export class Themes {
         tid ? localize("connections.themes.no_theme_recorded", "no theme is recorded under {theme}", { theme: String(tid.slice(0, 60)) })
             : localize("connections.themes.pass_theme_id", "pass theme=<THEME-…>: the id op=themedeclare returned"), { theme: tid || null });
     /* END DEC-49 REGION is-theme-source */
-    return { ok: true, row };
+    return { ok: true, row: /** @type {ThemeRow} */ (row) };
   }
 
   /* WHAT IS BEING PLACED: a bundle id is a DOCUMENT, a content id a PASSAGE of one; the gate is asked of the document,
      and a target the viewer cannot see answers as one that does not exist. */
+  /** @param {unknown} target @param {unknown} note @param {unknown} viewer @returns {Refusal | TargetFound} */
   #targetFor(target, note, viewer) {
+    /** @param {keyof typeof THEME_CHECKS} code @param {string} detail @param {Record<string, unknown>} [extra] */
     const refusal = (code, detail, extra) => Themes.#refusal(code, detail, extra);
     const t = typeof target === "string" ? target.trim() : "";
     const words = typeof note === "string" && note.trim() ? note : null;
-    let kind = null, bundleId = null;
+    /** @type {string | null} */
+    let kind = null;
+    /** @type {string | null} */
+    let bundleId = null;
     if (BUNDLE_ID_RE.test(t)) {
       const b = this.k.record.bundleInfo(t);
       if (b) { kind = "document"; bundleId = b.id; }
     } else if (/^[0-9a-f]{64}$/.test(t)) {
-      const c = this.#one(`SELECT bundle_id FROM content WHERE content_id = ?`, t);
+      const c = /** @type {{ bundle_id: string } | null} */ (this.#one(`SELECT bundle_id FROM content WHERE content_id = ?`, t));
       if (c) { kind = "content"; bundleId = c.bundle_id; }
     }
     const sees = !!bundleId && this.k.sees(bundleId, viewer);
@@ -106,7 +160,9 @@ export class Themes {
   }
 
   /** R39 (`op=themedeclare`): `declarer` is the control plane's stamp. */
+  /** @param {{ name?: unknown, test?: unknown, declarer?: unknown, administer?: unknown }} [args] */
   declare({ name = null, test = null, declarer = null, administer = null } = {}) {
+    /** @param {keyof typeof THEME_CHECKS} code @param {string} detail @param {Record<string, unknown>} [extra] */
     const refusal = (code, detail, extra) => Themes.#refusal(code, detail, extra);
     const who = typeof declarer === "string" ? declarer.trim() : "";
     const idea = typeof name === "string" ? name : "";
@@ -138,7 +194,9 @@ export class Themes {
   }
 
   /** R40 (`op=themeplace`): a member places a document or a passage, or confirms a hunch standing there. */
+  /** @param {{ theme?: unknown, target?: unknown, note?: unknown, placer?: unknown, viewer?: unknown, administer?: unknown }} [args] */
   place({ theme = null, target = null, note = null, placer = null, viewer = null, administer = null } = {}) {
+    /** @param {keyof typeof THEME_CHECKS} code @param {string} detail @param {Record<string, unknown>} [extra] */
     const refusal = (code, detail, extra) => Themes.#refusal(code, detail, extra);
     const who = typeof placer === "string" ? placer.trim() : "";
     /* DEC-49 REGION is-theme-place */
@@ -163,7 +221,7 @@ export class Themes {
       this.sql.exec(
         `UPDATE theme_placements SET state = 'member', grade = 'D', placed_by = ?, placed_at = ?, placement_note = ?
           WHERE theme_id = ? AND target = ? AND state = 'hunch'`, who, at, tgt.note, T.theme_id, tgt.target);
-    const row = this.#one(`SELECT * FROM theme_placements WHERE theme_id = ? AND target = ?`, T.theme_id, tgt.target);
+    const row = /** @type {PlacementRow} */ (this.#one(`SELECT * FROM theme_placements WHERE theme_id = ? AND target = ?`, T.theme_id, tgt.target));
     return { ok: true, theme_id: T.theme_id, ...this.view(row, administer),
              confirmed_hunch: !!before && before.state === "hunch",
              already: !!before && before.state === "member", evidence: false,
@@ -173,7 +231,9 @@ export class Themes {
   }
 
   /** R41 (`op=themepropose`): any credential proposes a placement, stored as a HUNCH; never demotes a member. */
+  /** @param {{ theme?: unknown, target?: unknown, note?: unknown, proposer?: unknown, viewer?: unknown, administer?: unknown }} [args] */
   propose({ theme = null, target = null, note = null, proposer = null, viewer = null, administer = null } = {}) {
+    /** @param {keyof typeof THEME_CHECKS} code @param {string} detail @param {Record<string, unknown>} [extra] */
     const refusal = (code, detail, extra) => Themes.#refusal(code, detail, extra);
     const who = typeof proposer === "string" ? proposer.trim() : "";
     /* DEC-49 REGION is-theme-propose */
@@ -192,7 +252,7 @@ export class Themes {
       this.sql.exec(
         `INSERT INTO theme_placements (theme_id, target, target_kind, bundle_id, state, grade, proposed_by, proposed_at, proposal_note)
          VALUES (?, ?, ?, ?, 'hunch', 'C', ?, ?, ?)`, T.theme_id, tgt.target, tgt.kind, tgt.bundleId, who, at, tgt.note);
-    const row = this.#one(`SELECT * FROM theme_placements WHERE theme_id = ? AND target = ?`, T.theme_id, tgt.target);
+    const row = /** @type {PlacementRow} */ (this.#one(`SELECT * FROM theme_placements WHERE theme_id = ? AND target = ?`, T.theme_id, tgt.target));
     return { ok: true, theme_id: T.theme_id, ...this.view(row, administer), already: !!before, evidence: false,
              says: row.state === "member"
                ? word("connections.says.already_member_theme_placed", { target: String(tgt.target), placed_by: String(this.#name(row.placed_by, administer)) })
@@ -202,7 +262,9 @@ export class Themes {
   /** R43 (`op=themewithdraw`, K102): the placer (or an administrator) withdraws a membership; any member rejects a
    *  hunch; with a reason under the cap. The placement leaves the standing set and is kept whole with every act before
    *  it and the act that ended it; a later placement at the same target is recorded afresh beside it. */
+  /** @param {{ theme?: unknown, target?: unknown, reason?: unknown, actor?: unknown, viewer?: unknown, administer?: unknown }} [args] */
   withdraw({ theme = null, target = null, reason = null, actor = null, viewer = null, administer = null } = {}) {
+    /** @param {keyof typeof THEME_CHECKS} code @param {string} detail @param {Record<string, unknown>} [extra] */
     const refusal = (code, detail, extra) => Themes.#refusal(code, detail, extra);
     const who = typeof actor === "string" ? actor.trim() : "";
     /* DEC-49 REGION is-theme-withdraw */
@@ -217,7 +279,7 @@ export class Themes {
     const why = typeof reason === "string" ? reason.trim() : "";
     const tgt = this.#targetFor(target, why || null, viewer);
     if (!tgt.ok) return tgt;
-    const row = this.#one(`SELECT * FROM theme_placements WHERE theme_id = ? AND target = ?`, T.theme_id, tgt.target);
+    const row = /** @type {PlacementRow | null} */ (this.#one(`SELECT * FROM theme_placements WHERE theme_id = ? AND target = ?`, T.theme_id, tgt.target));
     const admin = administer === true || administer === "1";
     /* DEC-49 REGION is-theme-withdraw-standing */
     if (!why)
@@ -242,22 +304,24 @@ export class Themes {
       this.sql.exec(`DELETE FROM theme_placements WHERE theme_id = ? AND target = ?`, row.theme_id, row.target);
       return { ok: true };
     });
-    const ended = this.#one(`SELECT * FROM theme_placement_acts WHERE theme_id = ? AND target = ? ORDER BY act_id DESC LIMIT 1`,
-                            row.theme_id, row.target);
+    const ended = /** @type {PlacementRow} */ (this.#one(`SELECT * FROM theme_placement_acts WHERE theme_id = ? AND target = ? ORDER BY act_id DESC LIMIT 1`,
+                            row.theme_id, row.target));
     return { ok: true, theme_id: T.theme_id, ...this.endedView(ended, administer), evidence: false,
              says: word("connections.says.theme_saying_judged", { target: String(tgt.target), state: String(state === "withdrawn" ? word("connections.says.longer_member") : word("connections.says.longer_proposed")), name: String(T.name.slice(0, 80)), who: String(this.#name(who, administer)), state_2: String(state) }) };
   }
 
   /** R44: a passage's extent (content's canonical extent of its id) and, where the extent has one, its page from 0.
    *  A whole-document placement carries neither. */
+  /** @param {PlacementRow} r */
   #passage(r) {
     if (r.target_kind !== "content") return {};
-    const c = this.#one(`SELECT extent FROM content WHERE content_id = ?`, r.target);
-    const extent = c ? JSON.parse(c.extent) : null;
-    return Number.isInteger(extent?.page) ? { extent, page: extent.page } : { extent };
+    const c = /** @type {{ extent: string } | null} */ (this.#one(`SELECT extent FROM content WHERE content_id = ?`, r.target));
+    const extent = c ? /** @type {Record<string, unknown>} */ (JSON.parse(c.extent)) : null;
+    return Number.isInteger(extent?.page) ? { extent, page: /** @type {number} */ (extent?.page) } : { extent };
   }
 
-  /** R44: one standing placement as this reader is shown it. `membership` is true for `member` alone. */
+  /** R44: one standing placement as this reader is shown it. `membership` is true for `member` alone.
+   *  @param {PlacementRow} r @param {unknown} administer */
   view(r, administer) {
     return { target: r.target, target_kind: r.target_kind, document: r.bundle_id,
              state: r.state, membership: r.state === "member", hunch: r.state === "hunch", grade: r.grade,
@@ -266,7 +330,8 @@ export class Themes {
              proposal_note: r.proposal_note, ...this.#passage(r) };
   }
 
-  /** R43: a placement taken back: neither membership nor a hunch, with who, when and why, and the acts before it. */
+  /** R43: a placement taken back: neither membership nor a hunch, with who, when and why, and the acts before it.
+   *  @param {PlacementRow} r @param {unknown} administer */
   endedView(r, administer) {
     return { target: r.target, target_kind: r.target_kind, document: r.bundle_id, state: r.state,
              membership: false, hunch: false, grade: r.grade,
@@ -278,8 +343,10 @@ export class Themes {
 
   /** R42, R44 (`op=themeread`): the themes (narrowed by `q`), or ONE theme with its members and its hunches apart and
    *  its placements taken back apart again, each gated per placement by its document, bounded on its own. */
+  /** @param {{ id?: unknown, q?: unknown, limit?: unknown, viewer?: unknown, administer?: unknown }} [args] */
   read({ id = null, q = null, limit = null, viewer = null, administer = null } = {}) {
     const cap = Math.max(1, Math.min(Math.floor(Number(limit) || THEME_READ_LIMIT_DEFAULT), THEME_READ_LIMIT_MAX));
+    /** @param {string | null | undefined} m */
     const who = (m) => this.person("declared_by", m, administer);
     if (id == null || String(id).trim() === "") {
       const g = viewerPredicate(viewer);
@@ -289,13 +356,14 @@ export class Themes {
           WHERE ? = 1 AND (? = '' OR instr(lower(name), lower(?)) > 0 OR instr(lower(test), lower(?)) > 0)
           ORDER BY at DESC, theme_id LIMIT ?`, g.scope === "DENY" ? 0 : 1, phrase, phrase, phrase, cap + 1);
       return { ok: true, q: phrase || null, limit: cap, truncated: rows.length > cap, evidence: false,
-               themes: rows.slice(0, cap).map((r) => ({ theme_id: r.theme_id, name: r.name, test: r.test, at: r.at,
-                                                         ...who(r.declared_by) })) };
+               themes: rows.slice(0, cap).map((row) => { const r = /** @type {ThemeRow} */ (row);
+                 return { theme_id: r.theme_id, name: r.name, test: r.test, at: r.at, ...who(r.declared_by) }; }) };
     }
     const src = this.#themeFor(id, viewer);
     if (!src.ok) return src;
     const T = src.row;
     const g = viewerPredicate(viewer);
+    /** @param {string} state */
     const page = (state) => this.#rows(
       `SELECT p.* FROM theme_placements p JOIN bundles b ON b.bundle_id = p.bundle_id
         WHERE p.theme_id = ? AND p.state = ? AND (${g.sql}) ORDER BY p.target LIMIT ?`,
@@ -305,15 +373,16 @@ export class Themes {
     const ended = this.#rows(
       `SELECT p.* FROM theme_placement_acts p JOIN bundles b ON b.bundle_id = p.bundle_id
         WHERE p.theme_id = ? AND (${g.sql}) ORDER BY p.target, p.act_id LIMIT ?`, T.theme_id, ...g.args, cap + 1);
+    /** @param {unknown[]} rows */
     const n = (rows) => `${Math.min(rows.length, cap)}${rows.length > cap ? "+" : ""}`;
     return {
       ok: true, theme_id: T.theme_id, name: T.name, test: T.test, at: T.at, ...who(T.declared_by),
       evidence: false, limit: cap,
-      members: members.slice(0, cap).map((r) => this.view(r, administer)),
+      members: members.slice(0, cap).map((r) => this.view(/** @type {PlacementRow} */ (r), administer)),
       members_truncated: members.length > cap,
-      hunches: hunches.slice(0, cap).map((r) => this.view(r, administer)),
+      hunches: hunches.slice(0, cap).map((r) => this.view(/** @type {PlacementRow} */ (r), administer)),
       hunches_truncated: hunches.length > cap,
-      withdrawn: ended.slice(0, cap).map((r) => this.endedView(r, administer)),
+      withdrawn: ended.slice(0, cap).map((r) => this.endedView(/** @type {PlacementRow} */ (r), administer)),
       withdrawn_truncated: ended.length > cap,
       says: word("connections.says.member_declared_lens", { members: String(n(members)), hunches: String(n(hunches)) }),
     };

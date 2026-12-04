@@ -2,9 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { themeReadWithPassage, connectionChooseMention, connectionChooseUnplaced } from "./fixtures.mjs";
+import { answered } from "./fixture.mjs";
 
 test("R44: themeReadWithPassage is the real themeread answer: the passage carries its extent and page 1, the document neither", () => {
-  const r = themeReadWithPassage();
+  const r = answered(themeReadWithPassage());
   const passage = r.members.find((m) => m.target_kind === "content");
   const whole = r.members.find((m) => m.target_kind === "document");
   assert.equal(passage.page, 1);

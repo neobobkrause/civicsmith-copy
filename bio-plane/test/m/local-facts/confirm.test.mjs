@@ -15,7 +15,7 @@ const row = (r, code) => {
 test("R1 a member confirms, corrects or disputes any fact of the active profiles, answered {ok, path, act, at}", () => {
   const w = world();
   for (const path of Object.values(P)) for (const act of LOCAL_FACT_ACTS) {
-    const fields = act === "correct" ? { value: w.status(path).profile.value, source: "the office's posted notice" } : {};
+    const fields = act === "correct" ? { value: w.status(path).profile?.value, source: "the office's posted notice" } : {};
     const r = w.act(path, act, fields);
     assert.deepEqual(r, { ok: true, path, act, at: "2026-09-28T01:00:00Z" }, `${path} ${act}`);
   }
@@ -96,5 +96,5 @@ test("R9 the table is declared explicitly through record-core's declareTable, wi
   assert.deepEqual(mine, [{ module: "local-facts", name: "local_fact_acts", ...classes },
                           { module: "local-facts", name: "local_rule_acts", ...classes }], "R14: the rules' table beside it");
   /* the purge classes keep R5: only the whole-store form clears it (shown in R5's test); declared once */
-  assert.equal(w.record.declareTable("local-facts", [{ ...mine[0] }]).reason, "TABLE_DECLARED");
+  const dcl = w.record.declareTable("local-facts", [{ ...mine[0] }]); assert.ok(!dcl.ok); assert.equal(dcl.reason, "TABLE_DECLARED");
 });

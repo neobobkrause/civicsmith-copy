@@ -70,13 +70,13 @@ import { eachLine, lineTable, flatPrefix, flatFirst, scanFlatMany, rawMergedHits
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
 /** @import { Doctype, DoctypeCtx, Entity } from "./index.mjs" */
 /** @import { FlatHit, ReferenceBook, ReferencesCut, Tagged } from "./windows.mjs" */
+/** @import { TypeDetection } from "../docprofile/doctypes/index.mjs" */
+/** @import { CatalogueEvent } from "../site-profiles/index.mjs" */
+/** @import { SpaceForm } from "../jurisdictions/types.mjs" */
 
 /**
  * What the staff report's `detect` answers: whether the text is a staff report, how sure, and the signals that fired.
- * @typedef {Object} StaffReportDetection
- * @property {boolean} match
- * @property {string} confidence one of docprofile's `CONFIDENCE` values
- * @property {string[]} [signals]
+ * @typedef {TypeDetection} StaffReportDetection
  */
 /**
  * The facts of an instrument the report cites (`instrument:<kind>:<number>`'s entity).
@@ -115,7 +115,7 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * What the staff report's `parse` reads: its references, the memorandum header, the recommendation, and the document's
  * facts; with `ReferencesCut`'s members when the reference bounds were reached.
  * @typedef {Object} StaffReportReadingOwn
- * @property {Entity<StaffReportFacts>[]} entities
+ * @property {Entity[]} entities
  * @property {string | null} to
  * @property {string | null} from
  * @property {string | null} subject
@@ -130,25 +130,6 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  */
 /** @typedef {StaffReportReadingOwn & ReferencesCut} StaffReportReading */
 /**
- * One fact of the memorandum header that moved between two readings.
- * @typedef {Object} StaffReportMove
- * @property {string} fact
- * @property {string | null} was
- * @property {string | null} now
- */
-/**
- * An event of the catalogue (site-profiles' `event`) as the staff report emits it.
- * @typedef {Object} StaffReportEvent
- * @property {string} type
- * @property {string} significance
- * @property {string} why
- * @property {string} [key]
- * @property {string} [label]
- * @property {string | null} [was]
- * @property {string | null} [now]
- * @property {StaffReportMove[]} [moved]
- */
-/**
  * What was verified unchanged between two readings of a report (R16).
  * @typedef {Object} StaffReportConfirmed
  * @property {number} entries
@@ -160,21 +141,15 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * @typedef {Object} StaffReportAssessment
  * @property {boolean | null} meaningful
  * @property {string | null} significance
- * @property {StaffReportEvent[]} events
+ * @property {CatalogueEvent[]} events
  * @property {StaffReportConfirmed | null} confirmed
  * @property {string} why
- */
-/**
- * What docprofile's `diffEntities` answers over two readings' references.
- * @typedef {Object} StaffReportDiff
- * @property {Entity<StaffReportFacts>[]} gone
- * @property {Entity<StaffReportFacts>[]} appeared
  */
 /**
  * The tag an enactment pattern carries (docprofile's `enactmentPatterns`): the instrument's kind and the space's forms.
  * @typedef {Object} StaffReportEnactmentTag
  * @property {string} kind
- * @property {object[]} forms
+ * @property {SpaceForm[]} forms
  */
 /**
  * The tag a code pattern carries (docprofile's `codePatterns`): the code's key and label.
@@ -508,7 +483,7 @@ const TYPE = {
       return { meaningful: null, significance: null, events: [], confirmed: null,
                why: localize("doctypes.staff-report.unread_either", "nothing could be read from this report this time, so nothing is claimed about it either way") };
 
-    /** @type {StaffReportEvent[]} */
+    /** @type {CatalogueEvent[]} */
     const events = [];
     /* THE RECOMMENDATION MOVING IS THE SERIOUS ONE. A staff report is the document a
        member cites for what staff advised a body to do; that advice changing after
@@ -525,7 +500,6 @@ const TYPE = {
         events.push(event("item_changed", { key: k, label: k, moved: [{ fact: k, was: a[k], now: b[k] }],
           why: localize("doctypes.staff-report.field_changed", "this report's {field} changed", { field: k }) }));
 
-    /** @type {StaffReportDiff} */
     const d = diffEntities(a.entities || [], b.entities || []);
     for (const e of d.gone)
       events.push(event("item_pulled", { key: e.key, label: e.label,

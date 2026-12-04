@@ -7,6 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, network, text } from "./fixture.mjs";
+/** @import { KeyedCredentials } from '../../../src/acquisition/keyed.mjs' */
 import { word, localize } from "../../../src/setup-words/index.mjs";
 import { keyedFetch, citationLookup, KEYED_SERVICE_HOSTS, CITATION_LOOKUP_URL, CITATION_TEXT_MAX, CITATION_LOOKUP_LABEL,
          civicsmithUserAgent } from "../../../src/acquisition/index.mjs";
@@ -67,8 +68,8 @@ test("R36: with the service on, the request goes to the service's own host under
 });
 
 test("R36: while the service is off, holds no key, or no credentials are handed in, it answers KEYED_SERVICE_OFF and fetches nothing; nothing in the copy needs it on", async () => {
-  for (const [what, creds] of [["off", credentials({ on: false })], ["no key", credentials({ answer: { ...OFF } })], ["none handed in", null],
-                               ["an empty key", credentials({ key: "" })], ["credentials throwing", { keyedServiceFor() { throw new Error(`boom ${KEY}`); } }]]) {
+  for (const [what, creds] of /** @type {Array<[string, KeyedCredentials | null]>} each case and the credentials it hands in */ ([["off", credentials({ on: false })], ["no key", credentials({ answer: { ...OFF } })], ["none handed in", null],
+                               ["an empty key", credentials({ key: "" })], ["credentials throwing", { keyedServiceFor() { throw new Error(`boom ${KEY}`); } }]])) {
     const w = world();
     if (creds) w.store.credentials = creds;
     const x = await call(w, { [LOOKUP]: json([]) }, (s) => keyedFetch(s, req()));
@@ -198,6 +199,7 @@ test("R37: with the service off it answers R36's refusal and sends nothing, the 
 });
 
 test("R37 R36: the text is bounded as the service bounds it, the act is a member's or an operator's, never a machine's; each refusal sends nothing", async () => {
+  /** @type {Array<[string, {text?: unknown, viewer?: unknown}, string]>} each case, what it asks, and the refusal */
   const cases = [
     ["no text", { text: "", viewer: "member:m1" }, "BAD_TEXT"],
     ["blank text", { text: "   ", viewer: "member:m1" }, "BAD_TEXT"],

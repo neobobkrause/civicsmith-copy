@@ -11,32 +11,38 @@ import assert from "node:assert/strict";
 import { world, run, sha } from "./fixture.mjs";
 import { profileOf } from "../../../src/acquisition/index.mjs";
 import { registerDoctype } from "../../../../docprofile/registry.mjs";
+/** @import { ContentType, DoctypeContext } from '../../../../docprofile/doctypes/index.mjs' */
+/** @import { AcquireOpts } from '../../../src/acquisition/index.mjs' */
+/** @import { EvidenceStore } from '../../../src/record-core/index.mjs' */
 
 const MARK = "ORIGIN-PROBE-7f3a";
 const seen = [];
-registerDoctype({
+registerDoctype(/** @type {ContentType} a test-local probe type; its contract is null, as the seam reads it */ (/** @type {unknown} */ ({
   key: "origin_probe", label: "an origin probe", version: 1, contract: null,
+  /** @param {DoctypeContext & { origin?: string | null }} ctx the context, with the origin the act hands */
   detect(ctx) {
     if (!String((ctx && ctx.text) || "").includes(MARK)) return { match: false, confidence: "none", signals: [] };
     seen.push(Object.prototype.hasOwnProperty.call(ctx, "origin") ? ctx.origin : "<absent>");
     return { match: true, confidence: "certain", signals: [`origin ${JSON.stringify(ctx.origin ?? null)}`] };
   },
-});
+})));
 const MEMBER_ONLY = localize("court-doctypes.ecourt.member_only", "an account-gated register is read only from a member's own capture");
-registerDoctype({
+registerDoctype(/** @type {ContentType} a test-local member-only type; its contract is null, as the seam reads it */ (/** @type {unknown} */ ({
   key: "member_only_register", label: "a member-only register", version: 1, contract: null,
+  /** @param {DoctypeContext & { origin?: string | null }} ctx the context, with the origin the act hands */
   detect(ctx) {
     if (!/Register of Actions/.test(String((ctx && ctx.text) || ""))) return { match: false, confidence: "none", signals: [] };
     if (ctx.origin !== "member") return { match: false, confidence: "none", signals: [localize("court-doctypes.ecourt.a_register_of_actions", "a register of actions")], why: MEMBER_ONLY };
     return { match: true, confidence: "certain", signals: [localize("court-doctypes.ecourt.a_register_of_actions", "a register of actions"), "origin member"] };
   },
-});
+})));
 
 const html = (body) => `<!doctype html><html><head><title>t</title></head><body>${body}</body></html>`;
 const served = (body) => () => new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } });
 const PROBE_AT = "https://records.example/probe";
 
 test("R17 (N615): every acquire hands doctypeFor the origin \"fetch\", a member session's request included, whatever R16's actor_class", async () => {
+  /** @type {Array<[AcquireOpts, string]>} each caller's options and the actor class it is recorded as */
   const cases = [
     [{ cls: "member", member: true, sessMember: "m1" }, "member"],
     [{ cls: "probe", member: false, sessMember: null }, "session"],
@@ -66,7 +72,7 @@ test("R17 (N615): the capture-request arm's daemon capture is a fetch, never a m
 
 test("R17 (N615): profileOf hands doctypeFor the origin it is given, and states none when it is given none", async () => {
   const bytes = Buffer.from(html(`<p>${MARK}</p>`));
-  const ev = { get: async (k) => (k === sha(bytes) ? new Response(bytes) : null) };
+  const ev = /** @type {EvidenceStore} a stand-in store that only reads, as profileOf asks it */ (/** @type {unknown} */ ({ get: async (/** @type {unknown} */ k) => (k === sha(bytes) ? new Response(bytes) : null) }));
   const at = "2026-10-06T12:00:00Z";
   for (const [origin, want] of [["member", "member"], ["fetch", "fetch"], [undefined, "<absent>"], [null, "<absent>"]]) {
     seen.length = 0;
@@ -89,7 +95,7 @@ test("R17 (N615): a type read only from a member's own capture never matches an 
     assert.notEqual(r.body.document.profile.content_type, "member_only_register", JSON.stringify(opts));
   }
   const bytes = Buffer.from(ROA);
-  const ev = { get: async (k) => (k === sha(bytes) ? new Response(bytes) : null) };
+  const ev = /** @type {EvidenceStore} a stand-in store that only reads, as profileOf asks it */ (/** @type {unknown} */ ({ get: async (/** @type {unknown} */ k) => (k === sha(bytes) ? new Response(bytes) : null) }));
   const supplied = await profileOf({ ev, sha: sha(bytes), ct: "text/html", total: bytes.length, locator: ROA_AT,
                                      retrieved: "2026-10-06T12:00:00Z", origin: "member" });
   assert.equal(supplied.content_type, "member_only_register");

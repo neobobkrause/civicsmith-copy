@@ -347,6 +347,31 @@ test("R23 validAt: an event bound resolves through its `at`; without it the boun
   assert.throws(() => validAt(null, day("2026-06-01", LA)), TypeError);
 });
 
+test("R22 R23 validAt reads an unchecked validity and date: a caller hands what it holds (no product type) and gets in, out, undetermined, a refusal or a TypeError", () => {
+  /* the caller holds these with no narrower type than `unknown` (as entities' probe and held-validity do): validAt
+     reads and judges them itself, so none is cast or pre-checked at the call. */
+  /** @type {unknown} */
+  const held = { valid: { from: "2026-01-01", to: "2026-12-31", precision: "day", zone: LA }, basis: "M-1" };
+  /** @type {unknown} */
+  const withinInstant = "2026-06-01T12:00:00Z";
+  assert.equal(validAt(held, withinInstant), "in");
+  assert.equal(validAt(held, day("2025-12-31", LA)), "out");
+  /** @type {unknown} */
+  const openEnd = { valid: { from: "2026-01-01", to: null, precision: "day", zone: LA } };
+  const noEnd = open(validAt(openEnd, day("2026-06-01", LA)));
+  assert.equal(noEnd.undetermined, true);
+  /** @type {unknown} */
+  const badDate = { value: "2026-02-30", precision: "day", zone: LA };
+  assert.equal(refusal(validAt(held, badDate)).refused, "DATE_INVALID");
+  /* structurally not a validity, and not even an object: a TypeError, as the doc says */
+  /** @type {unknown} */
+  const noValid = { basis: "M-1" };
+  assert.throws(() => validAt(noValid, day("2026-06-01", LA)), TypeError);
+  /** @type {unknown} */
+  const notAnObject = "2026-01-01";
+  assert.throws(() => validAt(notAnObject, day("2026-06-01", LA)), TypeError);
+});
+
 test("R30 localClock: the wall clock of an instant in a zone, hour 0–23 and minute 0–59, across daylight-saving changes, beside localDay", () => {
   assert.deepEqual(localClock("2026-10-12T23:30:00Z", LA), { hour: 16, minute: 30 });
   /* the autumn change in Los Angeles: 08:30Z and 09:30Z both read 01:30 */

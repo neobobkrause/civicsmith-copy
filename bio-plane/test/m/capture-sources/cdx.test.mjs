@@ -8,12 +8,46 @@ import {
   EMPTY_BODY_DIGEST, parseCdx, cdxTimestampToIso, rowRefusal, selectCapture, replayLocator, cdxQuery, archiveHop,
 } from "../../../src/cdx.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
+/** @import { CdxRow, CdxCell, CdxParse, CdxSelection, CdxChoice, CdxRejection, CdxChosenFacts } from "../../../src/cdx.mjs" */
 
 const ORIG = "https://records.example.gov/minutes/2026-03.pdf";
 const KEY = "gov,example,records)/minutes/2026-03.pdf";
 const HEADER = ["urlkey", "timestamp", "original", "mimetype", "statuscode", "digest", "length"];
-const row = (ts, over = {}) => ({ urlkey: KEY, timestamp: ts, original: ORIG, mimetype: "application/pdf",
-  statuscode: "200", digest: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", length: "6255", ...over });
+/** A usable CDX row at `ts`, with `over` written over it.
+ * @param {CdxCell} ts @param {CdxRow} [over] @returns {CdxRow} */
+function row(ts, over = {}) {
+  /** @type {CdxRow} */
+  const usable = { urlkey: KEY, timestamp: ts, original: ORIG, mimetype: "application/pdf",
+    statuscode: "200", digest: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", length: "6255" };
+  /** @type {CdxRow} */
+  const r = { ...usable, ...over };
+  return r;
+}
+
+/** The rows of an index the test expects read.
+ * @param {CdxParse} p @returns {CdxRow[]} */
+function rowsOf(p) {
+  assert.ok(p.ok, "the index is read");
+  return p.rows;
+}
+/** The reason and detail of an index the test expects refused.
+ * @param {CdxParse} p @returns {{ok: false, reason: string, detail?: string}} */
+function refusalOf(p) {
+  assert.ok(!p.ok, "the index is refused");
+  return p;
+}
+/** The capture the test expects chosen.
+ * @param {CdxSelection} s @returns {CdxChoice} */
+function chosenOf(s) {
+  assert.ok(s.ok, "a capture is chosen");
+  return s.chosen;
+}
+/** The selection the test expects to choose nothing.
+ * @param {CdxSelection} s @returns {{ok: false, reason: string, detail: string, considered: CdxRejection[]}} */
+function noneOf(s) {
+  assert.ok(!s.ok, "no capture is chosen");
+  return s;
+}
 
 test("R27: parseCdx reads an output=json answer by its header, and refuses by name", () => {
   const text = JSON.stringify([HEADER, [KEY, "20260301120000", ORIG, "application/pdf", "200", "D1", "10"], "junk", null,
@@ -26,14 +60,14 @@ test("R27: parseCdx reads an output=json answer by its header, and refuses by na
   ]);
   /* Keyed by the header's names, not by position. */
   const moved = parseCdx(JSON.stringify([["original", "timestamp"], [ORIG, "20260301120000"]]));
-  assert.deepEqual(moved.rows, [{ original: ORIG, timestamp: "20260301120000" }]);
+  assert.deepEqual(rowsOf(moved), [{ original: ORIG, timestamp: "20260301120000" }]);
   assert.deepEqual(parseCdx("[]"), { ok: true, rows: [] });
-  const bad = parseCdx("{not json");
+  const bad = refusalOf(parseCdx("{not json"));
   assert.equal(bad.reason, "CDX_UNPARSEABLE");
   assert.equal(typeof bad.detail, "string");
   assert.deepEqual(parseCdx('{"a":1}'), { ok: false, reason: "CDX_NOT_AN_ARRAY" });
   for (const t of ['[["urlkey","original"]]', '[["timestamp"]]', '["timestamp","original"]', "[5]"])
-    assert.equal(parseCdx(t).reason, "CDX_NO_HEADER", t);
+    assert.equal(refusalOf(parseCdx(t)).reason, "CDX_NO_HEADER", t);
   for (const v of [undefined, null, 5, {}]) assert.equal(parseCdx(v).ok, false);
 });
 
@@ -61,7 +95,7 @@ test("R29: rowRefusal gives each reason in order, null for a row that may stand 
 test("R30: every refused or too-late row is listed with its reason; none usable is NO_USABLE_CAPTURE", () => {
   const rows = [row("20260301120000", { statuscode: "301" }), row("20260302120000", { digest: EMPTY_BODY_DIGEST }),
                 row("20260305120000"), null];
-  const s = selectCapture(rows, { notAfter: "20260304000000" });
+  const s = noneOf(selectCapture(rows, { notAfter: "20260304000000" }));
   assert.equal(s.ok, false);
   assert.equal(s.reason, "NO_USABLE_CAPTURE");
   assert.equal(typeof s.detail, "string");
@@ -71,8 +105,8 @@ test("R30: every refused or too-late row is listed with its reason; none usable 
     { timestamp: "20260305120000", refused: "later than the requested bound 20260304000000" },
     { timestamp: null, refused: "not a row" },
   ]);
-  assert.equal(selectCapture(null).reason, "NO_USABLE_CAPTURE");
-  assert.deepEqual(selectCapture([]).considered, []);
+  assert.equal(noneOf(selectCapture(null)).reason, "NO_USABLE_CAPTURE");
+  assert.deepEqual(noneOf(selectCapture([])).considered, []);
 });
 
 test("R31: the newest usable row is chosen, whole, and the record length is carried verbatim", () => {
@@ -84,15 +118,17 @@ test("R31: the newest usable row is chosen, whole, and the record length is carr
     mimetype: "application/pdf", statuscode: "200", digest: "NEWESTUSABLE", warc_record_length: "333" });
   assert.deepEqual(s.rejected, [{ timestamp: "20260310120000", refused: "statuscode 302, not 200" }]);
   assert.equal(s.usable_count, 3);
-  const bare = selectCapture([row("20260301120000", { mimetype: undefined, length: undefined })]).chosen;
+  const bare = chosenOf(selectCapture([row("20260301120000", { mimetype: undefined, length: undefined })]));
   assert.deepEqual([bare.mimetype, bare.warc_record_length], [null, null]);
   /* notAfter keeps the newest row at or before the bound. */
-  assert.equal(selectCapture(rows, { notAfter: "20260302120000" }).chosen.timestamp, "20260302120000");
+  assert.equal(chosenOf(selectCapture(rows, { notAfter: "20260302120000" })).timestamp, "20260302120000");
 });
 
 test("R32: replayLocator is the raw id_ replay of the chosen row, or null", () => {
   assert.equal(replayLocator({ timestamp: "20260303120000", original: ORIG }), `https://web.archive.org/web/20260303120000id_/${ORIG}`);
-  for (const c of [null, {}, { timestamp: "2026", original: ORIG }]) assert.equal(replayLocator(c), null);
+  /** @type {Array<CdxChosenFacts | null>} */
+  const none = [null, {}, { timestamp: "2026", original: ORIG }];
+  for (const c of none) assert.equal(replayLocator(c), null);
 });
 
 test("R33: cdxQuery asks for the newest rows of the address, with the named fields", () => {
@@ -112,7 +148,7 @@ test("R33: cdxQuery asks for the newest rows of the address, with the named fiel
   assert.equal(new URL(cdxQuery("x.example/", { limit: 7.9 })).searchParams.get("limit"), "-7");
 });
 
-const chosen = () => selectCapture([row("20260303120000")]).chosen;
+const chosen = () => chosenOf(selectCapture([row("20260303120000")]));
 const REPLAY = `https://web.archive.org/web/20260303120000id_/${ORIG}`;
 
 test("R34: archiveHop states the archive's dated claim, unsigned and saying why", () => {
@@ -128,7 +164,7 @@ test("R34: archiveHop states the archive's dated claim, unsigned and saying why"
   assert.match(h.unsigned_reason, /no cryptographic attestation.*dated third-party claim we are trusting, not verifying/);
   assert.equal(h.via, "archive.org");
   assert.equal(h.document_address, ORIG);
-  const plain = archiveHop(selectCapture([row("20260303120000", { mimetype: undefined, length: undefined })]).chosen, REPLAY);
+  const plain = archiveHop(chosenOf(selectCapture([row("20260303120000", { mimetype: undefined, length: undefined })])), REPLAY);
   assert.ok(!/Memento|x-archive-src|mimetype|WARC/.test(plain.evidence));
 });
 
@@ -150,9 +186,9 @@ test("R36: the chosen capture keeps the CDX urlkey and the hop's evidence names 
   assert.ok(archiveHop(c, REPLAY).evidence.includes(`CDX urlkey ${KEY}`));
   /* Through a parsed index, as the caller reads one. */
   const p = parseCdx(JSON.stringify([HEADER, [KEY, "20260303120000", ORIG, "text/html", "200", "D9", "99"]]));
-  assert.ok(archiveHop(selectCapture(p.rows).chosen, REPLAY).evidence.includes(`CDX urlkey ${KEY}`));
+  assert.ok(archiveHop(chosenOf(selectCapture(rowsOf(p))), REPLAY).evidence.includes(`CDX urlkey ${KEY}`));
   /* An index row with no urlkey: stated, never invented. */
-  const none = selectCapture([row("20260303120000", { urlkey: undefined })]).chosen;
+  const none = chosenOf(selectCapture([row("20260303120000", { urlkey: undefined })]));
   assert.equal(none.urlkey, null);
   assert.ok(archiveHop(none, REPLAY).evidence.includes(localize("capture-sources.cdx.the_cdx_record_carried_no", "the CDX record carried no urlkey")));
 });
@@ -163,10 +199,10 @@ test("R36: the chosen capture keeps the CDX urlkey and the hop's evidence names 
 test("R52: equality that costs nothing is not evidence: length never compared, empty digest and non-200 never chosen", () => {
   /* Two rows that differ only in length: the newer wins whatever the lengths say. */
   const s = selectCapture([row("20260301120000", { length: "1" }), row("20260302120000", { length: "999999" })]);
-  assert.equal(s.chosen.timestamp, "20260302120000");
+  assert.equal(chosenOf(s).timestamp, "20260302120000");
   const t = selectCapture([row("20260301120000", { length: "999999" }), row("20260302120000", { length: "1" })]);
-  assert.equal(t.chosen.timestamp, "20260302120000");
+  assert.equal(chosenOf(t).timestamp, "20260302120000");
   const only = selectCapture([row("20260309120000", { digest: EMPTY_BODY_DIGEST }), row("20260308120000", { statuscode: "404" }),
                               row("20260301120000")]);
-  assert.equal(only.chosen.timestamp, "20260301120000");
+  assert.equal(chosenOf(only).timestamp, "20260301120000");
 });

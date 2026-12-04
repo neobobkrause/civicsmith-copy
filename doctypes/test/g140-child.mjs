@@ -7,12 +7,13 @@
  * distinct addresses), cites_staff_report and cites_regulation (400,000 citations of fifty instruments). `ctx.locate`
  * answers an object for every offset, as docprofile's does. */
 import { staffDirectory, staffReport, regulation } from "../index.mjs";
-import { HELD } from "./fixtures.mjs";
+import { HELD, asLocate } from "./fixtures.mjs";
 import { addresses, csvOfAddresses, citations, repeated } from "./r40-texts.mjs";
 
 const [mode, name] = process.argv.slice(2);
 const mb = () => process.memoryUsage().heapUsed / 1048576;
 /** @import { DoctypeCtx, WorkCount } from "../index.mjs" */
+/** @import { ClassifyWork } from "../../docprofile/doctypes/index.mjs" */
 const settle = () => { if (global.gc) { global.gc(); global.gc(); } };
 
 /** @type {{[name: string]: () => string}} */
@@ -32,19 +33,18 @@ settle();
 if (mode === "base") {
   console.log(JSON.stringify({ baseMB: mb(), chars: text.length }));
 } else if (mode === "run") {
-  /** @param {number} o */
-  const locate = (o) => ({ arm: "pdf-page", page: 1 + (o >> 12), at: o });
-  /** @param {{work: WorkCount}} extra @returns {DoctypeCtx} */
+  const locate = asLocate((o) => ({ arm: "pdf-page", page: 1 + (o >> 12), at: o }));
+  /** @param {{work: ClassifyWork}} extra @returns {DoctypeCtx} */
   const ctx = (extra) => ({ view: HELD, text, locate, alsoSatisfies: () => [], work: extra.work });
   if (name === "dash" || name === "oneline" || name === "csv") {
     const dir = staffDirectory;
-    const work = { chars: 0 };
+    const work = { chars: 0, limit: Infinity };
     const t0 = Date.now();
     const d = dir.detect(ctx({ work }));
     const detectMs = Date.now() - t0;
-    const parsed = dir.parse(ctx({ work: { chars: 0 } }));
+    const parsed = dir.parse(ctx({ work: { chars: 0, limit: Infinity } }));
     const first = parsed.entities[0];
-    const longest = parsed.entities.reduce((n, e) => Math.max(n, e.facts.line.length), 0);
+    const longest = parsed.entities.reduce((n, e) => Math.max(n, String(e.facts.line).length), 0);
     console.log(JSON.stringify({ chars: text.length, match: d.match, detectMs, work: work.chars, entities: parsed.entities.length, entries: parsed.entries,
                                  cut: parsed.entries_cut === true, limit: parsed.entries_limit || null, readTo: parsed.read_to || null,
                                  longestLine: longest, lineCut: parsed.entities.filter((e) => e.facts.line_cut).length, why: parsed.entries_why || null,
@@ -52,7 +52,7 @@ if (mode === "base") {
   } else {
     /* the type DOCTYPES holds under `staff_report` or `regulation` */
     const t = name === "cites_staff_report" ? staffReport : regulation;
-    const work = { chars: 0 };
+    const work = { chars: 0, limit: Infinity };
     const parsed = t.parse(ctx({ work }));
     const first = parsed.entities[0];
     if (!first) throw new Error(`${name}: no reference was read`);

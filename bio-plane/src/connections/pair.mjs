@@ -7,8 +7,42 @@ import { CONNECTION_PAIR_CHECKS } from "./checks.mjs";
 import { describeExtent } from "../content/index.mjs";
 import { localize } from '../setup-words/index.mjs';
 
+/**
+ * @typedef {Object} Position a text-chain reading source (`readingPositionInExtent`'s first argument)
+ * @property {unknown} [ref]
+ */
+/**
+ * @typedef {Object} DeterminingPair a connection row's `{a_ref, a_position, b_ref, b_position}`
+ * @property {string | null} [a_ref]
+ * @property {Position | null} [a_position]
+ * @property {string | null} [b_ref]
+ * @property {Position | null} [b_position]
+ */
+/**
+ * @typedef {Object} Mention a resolution of one capture to the subject entity
+ * @property {string} ref
+ * @property {string} [occurrence]
+ * @property {string | null} [grade]
+ * @property {Position | null} [position]
+ * @property {boolean | null} [inside]
+ */
+/**
+ * @typedef {Object} OtherMention a mention projected for the refusal's `mentions`
+ * @property {string} ref
+ * @property {string} [occurrence]
+ * @property {string | null} grade
+ * @property {Position | null} position
+ * @property {boolean | null} inside
+ */
+/** @typedef {(position: unknown, extentKind: unknown, extent: unknown) => boolean} Covers the one containment predicate */
+/** @typedef {{ok: false, code: string, check: string, translation: string, detail: string} & Record<string, unknown>} PairRefusal */
+
 /** DEC-49's refusal helper for this family: every code a double-quoted literal at its call site, inside a region.
- *  Each refusal carries its row's check and translation (R35; `test/m/connections/converts-position.test.mjs`). */
+ *  Each refusal carries its row's check and translation (R35; `test/m/connections/converts-position.test.mjs`).
+ *  @param {keyof typeof CONNECTION_PAIR_CHECKS} key
+ *  @param {string} detail
+ *  @param {Record<string, unknown> | null} [extra]
+ *  @returns {PairRefusal} */
 function refusal(key, detail, extra = null) {
   const row = CONNECTION_PAIR_CHECKS[key];
   return { ok: false, code: key, check: row.check, translation: row.translation, detail,
@@ -33,6 +67,13 @@ function refusal(key, detail, extra = null) {
  *  handles it before calling: that row predates the pair writer, and "this row
  *  does not record its reference" is a third state that must not be collapsed
  *  into "its reference is unplaced". */
+/**
+ * @param {DeterminingPair | null | undefined} pair
+ * @param {string} side 'a' or 'b'; any other value reads as 'a'
+ * @param {unknown} extentKind
+ * @param {Record<string, unknown> | null | undefined} extent
+ * @param {Covers} covers
+ * @returns {PairRefusal | null} */
 export function checkConnectionPairCovers(pair, side, extentKind, extent, covers) {
   /* DEC-49 REGION is-connection-pair-covering */
   const p = pair && typeof pair === 'object' ? pair : null;
@@ -71,12 +112,26 @@ export function checkConnectionPairCovers(pair, side, extentKind, extent, covers
  *  basis the pair was selected on (FW-17), so only a mention the pair did not
  *  beat on grade — a TIE, or a stronger one from a resolution raised after the
  *  derivation — unsettles it, and only when it is not itself inside the part. */
+/**
+ * @param {Object} [opts]
+ * @param {string | null} [opts.pairRef]
+ * @param {string | null} [opts.pairOccurrence]
+ * @param {string | null} [opts.pairGrade]
+ * @param {boolean} [opts.pairReached]
+ * @param {Mention[]} [opts.mentions]
+ * @param {boolean} [opts.cut]
+ * @param {unknown} [opts.extentKind]
+ * @param {Record<string, unknown> | null | undefined} [opts.extent]
+ * @param {Covers} [opts.covers]
+ * @param {(grade: unknown) => number} [opts.rank]
+ * @returns {PairRefusal | null} */
 export function checkConnectionMentionUnchosen({ pairRef = null, pairOccurrence = null, pairGrade = null,
                                                  pairReached = false,
                                                  mentions = [], cut = false, extentKind, extent,
                                                  covers, rank } = {}) {
   /* DEC-49 REGION is-mention-unchosen */
   const r = typeof rank === 'function' ? rank : () => 0;
+  /** @param {Mention} m @returns {boolean | null} */
   const place = (m) => (m && m.position && typeof covers === 'function')
     ? !!covers(m.position, extentKind, extent) : null;
   /* D-454: the pair is ONE OCCURRENCE of its reference, not the reference. Excluding every mention
@@ -86,6 +141,7 @@ export function checkConnectionMentionUnchosen({ pairRef = null, pairOccurrence 
      excluded and every other place its string was read at is another mention. A caller naming no
      occurrence gets the old exclusion, which is what it could say. `occurrence` rides each mention
      the check names so a member can choose it (C-74.4). */
+  /** @param {Mention} m */
   const isPair = (m) => m.ref === pairRef
     && (pairOccurrence == null || (m.occurrence ?? '') === pairOccurrence);
   const others = (Array.isArray(mentions) ? mentions : [])
@@ -93,6 +149,7 @@ export function checkConnectionMentionUnchosen({ pairRef = null, pairOccurrence 
     .map((m) => ({ ref: m.ref, ...(m.occurrence !== undefined ? { occurrence: m.occurrence } : {}),
                    grade: m.grade ?? null, position: m.position ?? null, inside: place(m) }));
   const part = describeExtent({ kind: extentKind, ...(extent || {}) });
+  /** @param {OtherMention[]} list */
   const name = (list) => list.map((m) => `${m.ref} (${m.position
     ? localize("connections.pair.read_at_place", "read at {ref}", { ref: String(m.position.ref) })
     : localize("connections.pair.where_not_recorded", "where it was read is not recorded")})`).join(', ');

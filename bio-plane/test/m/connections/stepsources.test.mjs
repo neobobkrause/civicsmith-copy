@@ -6,7 +6,7 @@
    explore's walk reaches it (connection-grammar's registry, with the caller's host). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V, MACHINE } from "./fixture.mjs";
+import { world, V, MACHINE, answered } from "./fixture.mjs";
 import { defaultRegistry, ownerConformance, BOUNDS, LOWEST_GRADE } from "../../../src/connection-grammar/index.mjs";
 import { STEP_SOURCE_KIND, STEP_SOURCE_KINDS, STEP_SOURCE_DECLARES, STEP_SOURCE_BASIS_MAX, MENTIONED_KIND,
          CONNECTIONS_TABLES, connectionsOps } from "../../../src/connections/index.mjs";
@@ -204,8 +204,8 @@ test("R69 (R33): a source whose capture the viewer may not see is neither an ite
 test("R69: through connection-grammar's registry with the caller's host (explore's path), a walk from one end reaches the other through a step_source hop citing the relation at the capture's grade; control: after withdrawStepSource the hop is not answered", () => {
   const { w, rel, d1 } = setup();
   const id = attach(w, { relation: rel, captureSha: d1 }).step_source.id;
-  const ask = (node) => defaultRegistry.neighbours({ owner: "connections", node, kinds: [STEP_SOURCE_KIND], at: "2026-10-01",
-                                                    viewer: V("alice"), scope: null, host: w.host });
+  const ask = (node) => answered(defaultRegistry.neighbours({ owner: "connections", node, kinds: [STEP_SOURCE_KIND], at: "2026-10-01",
+                                                    viewer: V("alice"), scope: null, host: w.host }));
   const fromE = ask(E);
   assert.equal(fromE.refused, undefined, JSON.stringify(fromE).slice(0, 300));
   assert.equal(fromE.items.length, 1);
@@ -215,8 +215,8 @@ test("R69: through connection-grammar's registry with the caller's host (explore
   assert.equal(hop.grade.assertion, w.prov.captureGrade(d1).grade);
   assert.equal(ask(F).items[0].from, E, "and from F reaches E");
   /* All kinds asked (a walk naming none): the step_source hop is among them. */
-  const all = defaultRegistry.neighbours({ owner: "connections", node: E, at: "2026-10-01", viewer: V("alice"), scope: null, host: w.host });
-  assert.deepEqual(all.items.map((i) => i.kind), ["step_source"]);
+  const all = answered(defaultRegistry.neighbours({ owner: "connections", node: E, at: "2026-10-01", viewer: V("alice"), scope: null, host: w.host }));
+  assert.deepEqual(all.items.map((/** @type {any} */ i) => i.kind), ["step_source"]);
   w.k.withdrawStepSource({ id, reason: "misread", member: "alice", viewer: V("alice") });
   assert.deepEqual(ask(E).items, []);
   assert.deepEqual(ask(F).items, []);

@@ -5,6 +5,9 @@ import { world, entry } from "./fixture.mjs";
 import { OBSERVATION_AUTHORITY_KINDS, OBSERVATION_STATES, CONDITION_KINDS, OBSERVATION_REFERENT_FAULTS, checkCondition }
   from "../../../src/observation-log/index.mjs";
 
+/** @import { Refusal } from "../../../src/observation-log/index.mjs" */
+
+/** @param {Refusal | null | undefined} r */
 const refused = (r) => (r ? [r.code, r.check] : null);
 
 test("R2 each refusal by its check, in order, writing nothing: C-22.6, C-22.9, C-22.1, C-22.2, C-22.3, C-22.10 (with its four faults), C-22.4", () => {
@@ -14,8 +17,8 @@ test("R2 each refusal by its check, in order, writing nothing: C-22.6, C-22.9, C
                       condition: "no-such-condition", result_ref: null });
   assert.deepEqual(refused(w.obs.observe(all)), ["AI_LOG_NOT_A_BUNDLE", "C-22.6"]);
   // the detail a member reads says "record" and names the one offered (N458); the identifier `bundle.md` stays
-  assert.match(w.obs.observe(all).detail, /^this entry names record 'INFO-2026-0001'; /);
-  assert.doesNotMatch(w.obs.observe(all).detail.replace(/bundle\.md/g, ""), /bundle/i);
+  assert.match(String(w.obs.observe(all)?.detail), /^this entry names record 'INFO-2026-0001'; /);
+  assert.doesNotMatch(String(w.obs.observe(all)?.detail).replace(/bundle\.md/g, ""), /bundle/i);
   assert.deepEqual(refused(w.obs.observe({ ...all, bundle: null })), ["OBS_AUTHORITY_UNNAMED", "C-22.9"]);
   assert.deepEqual(refused(w.obs.observe(entry({ authority_kind: null }))), ["OBS_AUTHORITY_UNNAMED", "C-22.9"]);
   assert.deepEqual(refused(w.obs.observe({ ...all, bundle: null, authority_kind: "acquire" })), ["AI_LOG_STATE_UNKNOWN", "C-22.1"]);
@@ -30,6 +33,7 @@ test("R2 each refusal by its check, in order, writing nothing: C-22.6, C-22.9, C
   assert.equal(w.count("observation_log"), 0, "a refused entry writes nothing");
   // every refusal carries its translation
   const r = w.obs.observe(entry({ state: "PRESENT" }));
+  assert.ok(r);
   assert.ok(typeof r.translation === "string" && r.translation.length > 20 && r.ok === false);
   // negative controls: the governed, shell and condition arms admit what they must
   assert.equal(w.obs.observe(entry({ governed: true, state: "LOOKED_INDETERMINATE" })), null);
@@ -40,10 +44,12 @@ test("R2 each refusal by its check, in order, writing nothing: C-22.6, C-22.9, C
 
 test("R2 C-22.10's observation referent: an earlier PRESENT row of the same authority backs it; not_earlier, unresolved, other_authority and not_present are named", () => {
   const w = world();
+  /** @param {Record<string, unknown>} [o] */
   const run = (o) => entry({ authority_kind: "run", authority: "RUN-1", level: "document", subject_kind: "unstated", ...o });
   assert.equal(w.obs.observe(run({ state: "PRESENT", result_kind: "capture", result_ref: "c" })), null);            // seq 1
   assert.equal(w.obs.observe(run({ state: "LOOKED_ABSENT" })), null);                                              // seq 2
   assert.equal(w.obs.observe(entry({ authority_kind: "run", authority: "RUN-2", state: "PRESENT", result_kind: "capture", result_ref: "d" })), null); // seq 3
+  /** @param {string} ref */
   const fault = (ref) => { const r = w.obs.observe(run({ state: "PRESENT", result_kind: "observation", result_ref: ref })); return r && r.referent_fault; };
   assert.equal(fault("99"), "not_earlier");
   assert.equal(fault("4"), "not_earlier", "the seq this row would take is not earlier");
@@ -62,7 +68,9 @@ test("R33 the condition vocabulary holds its twelve kinds and the five sweep and
   const TWELVE = ["monitoring-recheck-due", "archive-fallback-eligible", "capture-session-ttl-expiring", "source-unreachable-governed",
                   "capture-completed-unattended", "partial-capture-outstanding", "text-undetermined", "client-rendered-shell",
                   "invitation-spent-or-expired", "governor-holding-host", "runtime-ceiling-reached", "render-deferred"];
+  /** @type {(keyof typeof CONDITION_KINDS)[]} */
   const SWEEP = ["sweep-held-backlog", "sweep-yield-anomaly", "sweep-seed-unreachable", "sweep-redirect-out-of-scope", "sweep-silent"];
+  /** @type {(keyof typeof CONDITION_KINDS)[]} */
   const NOTICE = ["notice-attestation-missed", "notice-lapse-near", "notice-project-closed"];
   assert.deepEqual(Object.keys(CONDITION_KINDS).sort(), [...TWELVE, ...SWEEP, ...NOTICE].sort(), "exactly the twelve and the eight");
   assert.ok(Object.isFrozen(CONDITION_KINDS));
@@ -77,7 +85,7 @@ test("R33 the condition vocabulary holds its twelve kinds and the five sweep and
     assert.equal(checkCondition(c), null, c);
     assert.equal(w.obs.observe(entry({ authority_kind: "sweep", authority: "INFO-2026-0001#s1", state: "LOOKED_INDETERMINATE", condition: c })), null, c);
     assert.equal(w.obs.observe(entry({ state: "LOOKED_INDETERMINATE", governed: true, condition: c })), null, `${c} governed`);
-    assert.equal(w.log().at(-1).condition, c, `${c} is stored as written`);
+    assert.equal(w.log().at(-1)?.condition, c, `${c} is stored as written`);
   }
   assert.equal(w.count("observation_log"), 2 * (SWEEP.length + NOTICE.length));
   // a kind outside the vocabulary is still refused C-22.4, and writes nothing: near-misses of the new kinds included
@@ -85,7 +93,7 @@ test("R33 the condition vocabulary holds its twelve kinds and the five sweep and
   for (const c of ["sweep-held", "sweep-unknown", "notice-lapsed", "notice-project-closed ", "SWEEP-SILENT", "monitoring-sweep-silent", "toString", "__proto__"]) {
     const r = w.obs.observe(entry({ state: "LOOKED_INDETERMINATE", condition: c }));
     assert.deepEqual([r && r.code, r && r.check], ["AI_RUN_CONDITION_UNKNOWN", "C-22.4"], JSON.stringify(c));
-    assert.equal(checkCondition(c).check, "C-22.4", JSON.stringify(c));
+    assert.equal(checkCondition(c)?.check, "C-22.4", JSON.stringify(c));
   }
   assert.equal(w.count("observation_log"), n, "a refused condition writes nothing");
 });
@@ -93,24 +101,26 @@ test("R33 the condition vocabulary holds its twelve kinds and the five sweep and
 test("R3 NEVER_LOOKED is refused at the append as AI_LOG_NEVER_LOOKED_STORED (C-22.17, never C-22.1) and never stored, but for a run's terminal rollup (K148); every state a look can store is accepted", () => {
   const w = world();
   const r = w.obs.observe(entry({ state: "NEVER_LOOKED" }));
+  assert.ok(r);
   assert.deepEqual(refused(r), ["AI_LOG_NEVER_LOOKED_STORED", "C-22.17"]);
   assert.match(r.detail, /never stored/);
   assert.ok(typeof r.translation === "string" && r.translation.length > 20 && r.ok === false);
   // C-22.1 keeps its own condition: a state not in R1
   assert.deepEqual(refused(w.obs.observe(entry({ state: "NOT_A_STATE" }))), ["AI_LOG_STATE_UNKNOWN", "C-22.1"]);
   // R2's earlier refusals still come first
-  assert.equal(w.obs.observe(entry({ state: "NEVER_LOOKED", authority_kind: "member" })).check, "C-22.9");
-  assert.equal(w.obs.observe(entry({ state: "NEVER_LOOKED", bundle: "INFO-2026-0001" })).check, "C-22.6");
+  assert.equal(w.obs.observe(entry({ state: "NEVER_LOOKED", authority_kind: "member" }))?.check, "C-22.9");
+  assert.equal(w.obs.observe(entry({ state: "NEVER_LOOKED", bundle: "INFO-2026-0001" }))?.check, "C-22.6");
   assert.equal(w.count("observation_log"), 0);
   for (const s of Object.keys(OBSERVATION_STATES).filter((s) => s !== "NEVER_LOOKED"))
     assert.equal(w.obs.observe(entry({ state: s, result_kind: s === "PRESENT" ? "capture" : null, result_ref: s === "PRESENT" ? "c" : null })), null, s);
-  assert.equal(w.row(`SELECT COUNT(*) n FROM observation_log WHERE state = 'NEVER_LOOKED'`).n, 0);
+  assert.equal(w.row(`SELECT COUNT(*) n FROM observation_log WHERE state = 'NEVER_LOOKED'`)?.n, 0);
   // a run's own ticks are refused too; the one exception (K148) is a run's terminal rollup (ai-runs R14)
   const run = entry({ authority_kind: "run", authority: "RUN-1", subject_kind: "unstated", state: "NEVER_LOOKED" });
-  assert.equal(w.obs.observe(run).check, "C-22.17");
-  assert.equal(w.obs.observe({ ...run, authority_kind: "sweep" }, null, 1).check, "C-22.17", "only a run's terminal entry");
+  assert.equal(w.obs.observe(run)?.check, "C-22.17");
+  assert.equal(w.obs.observe({ ...run, authority_kind: "sweep" }, null, 1)?.check, "C-22.17", "only a run's terminal entry");
   assert.equal(w.obs.observe(run, null, 1), null);
-  assert.deepEqual(w.log().at(-1) && [w.log().at(-1).state, w.log().at(-1).terminal], ["NEVER_LOOKED", 1]);
+  const last = w.log().at(-1);
+  assert.deepEqual(last && [last.state, last.terminal], ["NEVER_LOOKED", 1]);
 });
 
 test("R4 an accepted entry is one row with a store-wide seq that only increases, `at` the writer's instant else now to the second; it answers null", () => {
@@ -123,12 +133,14 @@ test("R4 an accepted entry is one row with a store-wide seq that only increases,
   assert.deepEqual(rows.map((r) => r.seq), [1, 2, 3]);
   assert.deepEqual(rows.map((r) => r.at), ["2026-09-27T03:00:15Z", "2026-01-02T03:04:05Z", "2026-09-27T03:00:15Z"]);
   const r = rows[0];
+  assert.ok(r);
   assert.deepEqual([r.actor_class, r.authority_kind, r.authority, r.level, r.subject_kind, r.subject, r.state, r.governed, r.terminal],
     ["plane", "acquire", "INFO-2026-0001", "internet", "address", "https://example.org/a", "LOOKED_ABSENT", 0, 0]);
   // the table's shape and the legacy callers' camelCase spelling write the same row; `terminal` is the third argument
   assert.equal(w.obs.observe({ actorClass: "machine", actor: "class:ai", authorityKind: "run", authority: "RUN-9", level: "document",
     subjectKind: "unstated", subject: "s", state: "PRESENT", resultKind: "capture", resultRef: "c", governed: false }, null, 1), null);
   const last = w.log().at(-1);
+  assert.ok(last);
   assert.deepEqual([last.seq, last.actor_class, last.actor, last.result_kind, last.result_ref, last.terminal], [4, "machine", "class:ai", "capture", "c", 1]);
 });
 
@@ -151,7 +163,8 @@ test("R22 the log is append-only: no service updates or deletes a row; a whole-s
 
 test("R23 nothing is written into a bundle (C-22.6); observation_log and leads carry no bundle_id and clear only with the whole store; lead_shares carries bundle_id and is declared to purge", () => {
   const w = world();
-  assert.equal(w.obs.observe(entry({ bundle: "INFO-2026-0001" })).check, "C-22.6");
+  assert.equal(w.obs.observe(entry({ bundle: "INFO-2026-0001" }))?.check, "C-22.6");
+  /** @param {string} t */
   const cols = (t) => w.rows(`PRAGMA table_info(${t})`).map((c) => c.name);
   assert.ok(!cols("observation_log").includes("bundle_id"));
   assert.ok(!cols("leads").includes("bundle_id"));
@@ -173,7 +186,7 @@ test("R23 nothing is written into a bundle (C-22.6); observation_log and leads c
 test("R24 a look is recorded only under an authority the record can name: `member` and an absent authority are refused, so a member's own searching writes nothing", () => {
   const w = world();
   for (const k of [null, "", "member", "search", "browse"])
-    assert.equal(w.obs.observe(entry({ authority_kind: k, actor_class: "member", actor: "alice" })).check, "C-22.9", String(k));
+    assert.equal(w.obs.observe(entry({ authority_kind: k, actor_class: "member", actor: "alice" }))?.check, "C-22.9", String(k));
   assert.equal(w.count("observation_log"), 0);
   // no read this module serves writes a row, whoever reads: a member's viewing is not a look
   w.obs.observe(entry());

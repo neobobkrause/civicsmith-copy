@@ -3,7 +3,7 @@
    `hiddenBundles` hands it, on this module's fixture: edges written by promotion (R19), a project hidden from a member. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V } from "./fixture.mjs";
+import { world, V, refused } from "./fixture.mjs";
 import { hiddenBundles } from "../../../src/membership/index.mjs";
 import { REFS_COUNT_KEYS, CONNECTIONS_COUNT_KEYS } from "../../../src/connections/index.mjs";
 
@@ -86,7 +86,7 @@ test("R61: the module registers nothing new — record-core's figures carry R60'
   const { w } = populated();
   const whole = w.record.counts(null);
   for (const key of CONNECTIONS_COUNT_KEYS) assert.equal(typeof whole[key], "number", key);
-  assert.equal(w.record.registerCounts("connections", ["refs"], () => ({ refs: 0 })).reason, "COUNTS_DECLARED",
+  assert.equal(refused(w.record.registerCounts("connections", ["refs"], () => ({ refs: 0 }))).reason, "COUNTS_DECLARED",
                "connections holds its one registration");
   const before = w.snapshot();
   const got = w.k.refsCounts(hiddenBundles(V("bob")));

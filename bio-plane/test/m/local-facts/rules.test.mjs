@@ -44,10 +44,10 @@ test("R10 a member drafts a rule from its primary source, answered {ok, rule, st
   /* RULE_ENTRY_INVALID with validate's errors, before the source */
   let r = draft({ ...DL, units: "weeks" }, { source: null });
   row(r, "RULE_ENTRY_INVALID");
-  assert.deepEqual(r.errors.map((e) => [e.path, e.code]), [["deadlines[0].units", "UNIT_UNKNOWN"]]);
+  assert.deepEqual(r.errors?.map((e) => [e.path, e.code]), [["deadlines[0].units", "UNIT_UNKNOWN"]]);
   r = draft({ ...DL, applies_to: "no_such_kind" });
   row(r, "RULE_ENTRY_INVALID");
-  assert.equal(r.errors[0].code, "DEADLINE_KIND_UNKNOWN");
+  assert.equal(r.errors?.[0]?.code, "DEADLINE_KIND_UNKNOWN");
   row(draft("not an entry"), "RULE_ENTRY_INVALID");
   row(w.lf.ruleDraft({ section: "legal_facts", entry: { ...LF, trigger: "gossip" }, source: src, reason: "x", by: V("bob") }), "RULE_ENTRY_INVALID");
   /* RULE_NO_SOURCE: none, malformed, a capture not held, an extent the capture cannot hold (content's refusal) */
@@ -122,8 +122,8 @@ test("R11 the tier decides the statement: Tier 1 asks none and records none give
   assert.deepEqual(confirm(t1, { statement: QUAL }), { ok: true, rule: t1, state: "confirmed", at: "2026-09-28T01:00:00Z", tier: 1, with_statement: false });
   const stored = w.rows(`SELECT statement FROM local_rule_acts WHERE act='confirm'`);
   assert.deepEqual(stored, [{ statement: null }], "a Tier 1 rule's given statement is not recorded");
-  assert.equal(w.lf.groupRules({ viewer: V("dan") }).rules[0].statement, undefined);
-  assert.equal(w.lf.ruleOffer({ rule: t1, viewer: V("dan") }).offer.confirmed.with_statement, false);
+  assert.equal(w.lf.groupRules({ viewer: V("dan") }).rules?.[0]?.statement, undefined);
+  assert.equal(w.lf.ruleOffer({ rule: t1, viewer: V("dan") }).offer?.confirmed.with_statement, false);
   /* undetermined: a claim rule; a legal fact with no applies_to; one naming a kind without a tier is never Tier 1 */
   const claim = draft(DLC).rule;
   row(confirm(claim), "RULE_NEEDS_QUALIFICATION");
@@ -152,7 +152,7 @@ test("R11 R12 the statement is read by nothing else: only groupRules' read of th
   confirm(r, { statement: QUAL });
   /* R12's read of the rule answers it, to a viewer naming a member */
   const read = w.lf.groupRules({ viewer: V("dan") });
-  assert.equal(read.rules[0].statement, QUAL);
+  assert.equal(read.rules?.[0]?.statement, QUAL);
   assert.equal(read.rules[0].confirmer, V("carol"));
   /* every other answer of the module, whole, never holds its words */
   const answers = [w.lf.governingView(), w.lf.ruleOffer({ rule: r, viewer: V("dan") }), w.lf.factStatus({ viewer: V("carol") }),
@@ -202,15 +202,15 @@ test("R12 governingView: combine's view with each confirmed, unwithdrawn group r
   confirm(f, { statement: QUAL });
   const gv = w.lf.governingView();
   assert.equal(gv.ok, true);
-  assert.deepEqual(gv.view.deadlines.slice(0, -1), base.view.deadlines, "the profiles' entries unchanged, the rule added last");
-  const added = gv.view.deadlines.at(-1);
+  assert.deepEqual((gv.view?.deadlines ?? []).slice(0, -1), (base.view?.deadlines ?? []), "the profiles' entries unchanged, the rule added last");
+  const added = (gv.view?.deadlines ?? []).at(-1);
   const { effective_from: _from, ...DLP } = DL;
   assert.deepEqual(added, { ...DLP, status: "researched", basis: `2026-11-01 ${r}`, profile: GROUP_PROFILE,
                             bases: [{ profile: GROUP_PROFILE, basis: `2026-11-01 ${r}` }] });
-  assert.equal(gv.view.legal_facts.at(-1).key, LF.key);
-  assert.equal(gv.view.legal_facts.at(-1).profile, "group");
-  assert.ok(!gv.view.deadlines.some((e) => e.rule === "only_drafted"));
-  for (const k of Object.keys(base.view)) if (k !== "deadlines" && k !== "legal_facts") assert.deepEqual(gv.view[k], base.view[k], k);
+  assert.equal((gv.view?.legal_facts ?? []).at(-1)?.key, LF.key);
+  assert.equal((gv.view?.legal_facts ?? []).at(-1)?.profile, "group");
+  assert.ok(!(gv.view?.deadlines ?? []).some((e) => e.rule === "only_drafted"));
+  for (const k of Object.keys(base.view ?? {})) if (k !== "deadlines" && k !== "legal_facts") assert.deepEqual(/** @type {{ [key: string]: unknown }} */ (gv.view ?? {})[k], /** @type {{ [key: string]: unknown }} */ (base.view ?? {})[k], k);
   /* withdrawn, it leaves the view from then on */
   w.lf.ruleWithdraw({ rule: r, reason: "the bylaw was repealed", by: V("dan"), viewer: V("dan") });
   w.lf.ruleWithdraw({ rule: f, reason: "the bylaw was repealed", by: V("dan"), viewer: V("dan") });
@@ -233,16 +233,16 @@ test("R12 governingView keeps one value per key: a confirmed rule whose key a pr
   const { w, draft, confirm } = setup({ profiles: [TP], own: [later] });
   const r = draft().rule;
   confirm(r, { statement: QUAL });
-  assert.equal(w.lf.governingView().view.deadlines.at(-1).profile, "group", "applied while no profile holds its key");
+  assert.equal((w.lf.governingView().view?.deadlines ?? []).at(-1)?.profile, "group", "applied while no profile holds its key");
   w.record.setSetting("jurisdiction_profiles", [TP, "test-later"], "admin");
   const gv = w.lf.governingView();
-  const same = gv.view.deadlines.filter((e) => e.rule === DL.rule && e.applies_to === DL.applies_to);
+  const same = (gv.view?.deadlines ?? []).filter((e) => e.rule === DL.rule && e.applies_to === DL.applies_to);
   assert.deepEqual(same.map((e) => e.profile), ["test-later"]);
-  assert.equal(gv.conflicts.at(-1).says, word("local-facts.says.group_rule_holds", { rule: r }));
+  assert.equal(/** @type {{ says?: string }} */ ((gv.conflicts ?? []).at(-1) ?? {}).says, word("local-facts.says.group_rule_holds", { rule: r }));
   /* the negative control: a second confirmed rule of its own key is added beside it */
   const r2 = draft({ ...DL, rule: "another_answer" }).rule;
   confirm(r2, { statement: QUAL });
-  assert.equal(w.lf.governingView().view.deadlines.at(-1).basis.endsWith(r2), true);
+  assert.equal((w.lf.governingView().view?.deadlines ?? []).at(-1)?.basis?.endsWith(r2), true);
 });
 
 test("R13 ruleWithdraw by any member with a reason: kept, never deleted; a repeat answers already; refusals with controls", () => {
@@ -274,9 +274,9 @@ test("R13 ruleOffer: a confirmed rule's entry, source and confirmed {at, with_st
   row(w.lf.ruleOffer({ rule: r, viewer: "nobody" }), "NO_SUCH_GROUP_RULE");
   const o = w.lf.ruleOffer({ rule: r, by: V("dan"), viewer: V("dan") });
   assert.equal(o.ok, true);
-  assert.deepEqual(JSON.parse(o.bytes), { section: "deadlines", entry: DL,
-    source: w.lf.groupRules({ viewer: V("dan") }).rules[0].source, confirmed: { at: "2026-09-28T01:00:00Z", with_statement: true } });
-  assert.deepEqual(JSON.parse(o.bytes), o.offer);
+  assert.deepEqual(JSON.parse(o.bytes ?? ""), { section: "deadlines", entry: DL,
+    source: w.lf.groupRules({ viewer: V("dan") }).rules?.[0]?.source, confirmed: { at: "2026-09-28T01:00:00Z", with_statement: true } });
+  assert.deepEqual(JSON.parse(o.bytes ?? ""), o.offer);
   const { createHash } = await import("node:crypto");
   assert.equal(o.digest, createHash("sha256").update(o.bytes, "utf8").digest("hex"));
   for (const word of ["Zephyrine", V("bob"), V("carol"), "member:", "\"statement\""]) assert.ok(!o.bytes.includes(word), word);

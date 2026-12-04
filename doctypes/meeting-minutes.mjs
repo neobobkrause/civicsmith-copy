@@ -70,14 +70,13 @@ import { scanFlatMany, flatFirst, countLines, lineTable, counted } from "./windo
 import { event, worstSignificance, isMeaningful, bySeverity } from "../site-profiles/index.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
 /** @import { Doctype, DoctypeCtx, Entity } from "./index.mjs" */
+/** @import { TypeDetection } from "../docprofile/doctypes/index.mjs" */
+/** @import { CatalogueEvent } from "../site-profiles/index.mjs" */
 
 /**
  * What the minutes' `detect` answers: whether the text is a set of minutes, how sure, and the signals seen (absent on
  * no match).
- * @typedef {Object} MinutesDetection
- * @property {boolean} match
- * @property {string} confidence
- * @property {string[]} [signals]
+ * @typedef {TypeDetection} MinutesDetection
  */
 /**
  * A recorded vote: each tally label the clerk wrote (lower-cased: `aye`, `noes`, `excused`, `no vote`, ...) with the
@@ -106,7 +105,7 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * What the minutes' `parse` reads: one entity per matter, the meeting's own facts (each null when not read, with why
  * for the body and the references), the attendance roster, what else the text satisfies, and the capture's time.
  * @typedef {Object} MinutesReading
- * @property {Entity<MinutesFacts>[]} entities
+ * @property {Entity[]} entities
  * @property {string | null} body
  * @property {string | null} body_why
  * @property {string | null} date
@@ -117,24 +116,6 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * @property {MinutesAttendance | null} attendance
  * @property {string[]} also_satisfies
  * @property {string | null} at
- */
-/**
- * One fact of a matter that moved between two readings (docprofile's `diffEntities`): its name, and what it was and is.
- * @typedef {Object} MinutesMovedFact
- * @property {string} fact
- * @property {string | MinutesVote | null} was
- * @property {string | MinutesVote | null} now
- */
-/**
- * One event the minutes' `assess` reports (site-profiles' `event`): its catalogue type and significance, the matter's
- * key and label, the facts that moved (on a change), and why.
- * @typedef {Object} MinutesEvent
- * @property {string} type
- * @property {string} significance
- * @property {string} key
- * @property {string} label
- * @property {MinutesMovedFact[]} [moved]
- * @property {string} why
  */
 /**
  * What was verified unchanged in a set of minutes: the matters listed and how many are intact.
@@ -148,7 +129,7 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * @typedef {Object} MinutesAssessment
  * @property {boolean | null} meaningful
  * @property {string | null} significance
- * @property {MinutesEvent[]} events
+ * @property {CatalogueEvent[]} events
  * @property {MinutesConfirmed | null} confirmed
  * @property {string} why
  */
@@ -440,10 +421,10 @@ const TYPE = {
       if (!roster[key]) roster[key] = above;
     }
 
-    /** @type {Entity<MinutesFacts>[]} */
+    /** @type {Entity[]} */
     const entities = [];
     /* D-454: key -> the entity, so a repeat is recorded as another occurrence (`readAgain`). */
-    const seen = new Map(/** @type {Array<[string, Entity<MinutesFacts>]>} */ ([]));
+    const seen = new Map(/** @type {Array<[string, Entity]>} */ ([]));
     /** @type {string | null} */
     let pendingSubject = null;
     /** @type {string | null} */
@@ -570,7 +551,7 @@ const TYPE = {
                why: localize("doctypes.meeting-minutes.unread", "the matters in these minutes could not be read this time, so nothing is claimed about them either way") };
 
     const d = diffEntities(a.entities, b.entities);
-    /** @type {MinutesEvent[]} */
+    /** @type {CatalogueEvent[]} */
     const events = [];
     /* AN OUTCOME OR A VOTE MOVING IS THE SERIOUS ONE, and it is why this type exists
        rather than the agenda type being pointed at a second document. A published

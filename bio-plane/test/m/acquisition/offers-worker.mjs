@@ -3,6 +3,8 @@
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { provenanceOf } from "../../../src/provenance/index.mjs";
 import { acquisitionOf, unpack } from "../../../src/acquisition/index.mjs";
+/** @import { Membership } from '../../../src/membership/index.mjs' */
+/** @import { EvidenceStore } from '../../../src/record-core/index.mjs' */
 
 const OLD_ENTRIES = `CREATE TABLE archive_entries (
   archive_sha TEXT NOT NULL, idx INTEGER NOT NULL,
@@ -27,7 +29,7 @@ export class Archive {
     ctx.blockConcurrencyWhile(async () => {
       this.core = recordOf(ctx, { evidence: bucket, evidencePrefix: "bio/captures/" });
       this.core.migrate();
-      const membership = { admins: [], isAdministrator: () => false };
+      const membership = /** @type {Membership} a stand-in that names no administrator */ (/** @type {unknown} */ ({ admins: [], isAdministrator: () => false }));
       const provenance = provenanceOf(ctx, { record: this.core, membership });   /* the real provenance over this record, as provenance's `provenanceOver` builds it */
       provenance.migrate();
       ctx.storage.sql.exec(OLD_ENTRIES);
@@ -42,7 +44,7 @@ export class Archive {
     if (act === "hold") {
       const bytes = new Uint8Array(await request.arrayBuffer());
       const sha = hex(await crypto.subtle.digest("SHA-256", bytes));
-      await this.core.evidenceStore().put(sha, bytes);
+      await /** @type {EvidenceStore} the record's bucket is bound */ (this.core.evidenceStore()).put(sha, bytes);
       /* held as the doorbell's pull holds it: the bytes and a receipt (the real provenance's, as `unpack` asks it) */
       this.store.provenance.recordReceipt({ address: "https://files.example/set.zip", addressNorm: "https://files.example/set.zip", captureSha: sha,
         retrieved: "2026-01-01T00:00:00Z", via: "doorbell" });
@@ -50,7 +52,7 @@ export class Archive {
     }
     if (act === "unpack") {
       const sha = url.searchParams.get("sha"), who = url.searchParams.get("who");
-      const r = await unpack(this.store, who === "daemon" ? { archiveSha: sha, by: "daemon", cls: "daemon" } : { archiveSha: sha, by: "m1", cls: "member", member: true });
+      const r = /** @type {any} the act's answer, read as JSON */ (await unpack(this.store, who === "daemon" ? { archiveSha: sha, by: "daemon", cls: "daemon" } : { archiveSha: sha, by: "m1", cls: "member", member: true }));
       return Response.json({ ok: r.ok, reason: r.reason ?? null, documents: (r.documents || []).map((d) => d.container.index), waiting: r.waiting, complete: r.complete,
                             not_promoted: r.not_promoted || null });
     }

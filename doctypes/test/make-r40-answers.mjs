@@ -5,7 +5,7 @@
  * The file is the record the linear readings must reproduce; it is not regenerated afterwards. */
 import fs from "node:fs";
 import { DOCTYPES } from "../index.mjs";
-import { HELD } from "./fixtures.mjs";
+import { HELD, asLocate } from "./fixtures.mjs";
 import { sha } from "./r37-readings.mjs";
 import { randomTexts } from "./r40-texts.mjs";
 
@@ -14,7 +14,7 @@ import { randomTexts } from "./r40-texts.mjs";
 
 const COUNT = 700;
 /** @param {string} text @returns {DoctypeCtx} */
-const ctxOf = (text) => ({ view: HELD, text, locate: (o) => ({ at: o }), alsoSatisfies: () => [] });
+const ctxOf = (text) => ({ view: HELD, text, locate: asLocate((o) => ({ at: o })), alsoSatisfies: () => [] });
 /** What `String(e && e.message)` read of a thrown value: the value itself when falsy, else its message.
  *  @param {unknown} e @returns {unknown} */
 const messageOf = (e) => {

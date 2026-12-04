@@ -11,6 +11,8 @@ import { DOORBELL_CHECKS, KNOCK_CHECKS } from "../../../src/doorbell/checks.mjs"
 import { CAPTURE_CHECKS } from "../../../src/capture/checks.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { EXPECT } from "./expect.mjs";
+import { accepted, refused, refusedAs } from "./answers.mjs";
+/** @import { InboxPage, BadArgument, BadCursor, PullAnswer, BadStatus, ResolveNoReason, Resolved, AlreadyPulled, HeldPull, Pulled } from '../../../src/doorbell/index.mjs' */
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 const requiredArgument = (op, argument, shape, error) => ({ reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error });
@@ -49,6 +51,18 @@ const tallied = (rows) => rows(`SELECT coalesce(sum(refused),0) n FROM doorbell_
 /* The store calls a refusal before the store makes: only the tally's count (R19), never a knock. */
 const onlyCounts = (st) => st.calls.every((p) => p === "/doorbellrefused");
 const row = (code) => KNOCK_CHECKS[code];
+/* The inbox's page, when the list answers one; otherwise the test fails. */
+/** @param {InboxPage | BadArgument | BadCursor} answer @returns {InboxPage} */
+function page(answer) {
+  if ("inbox" in answer) return answer;
+  return assert.fail("expected an inbox page");
+}
+/* The pull's answer, when the knock was pulled (`existed` either way); otherwise the test fails. */
+/** @param {PullAnswer | BadStatus | ResolveNoReason | Resolved} answer @returns {AlreadyPulled | HeldPull | Pulled} */
+function pulledOf(answer) {
+  if ("existed" in answer) return answer;
+  return assert.fail("expected a pulled knock");
+}
 
 test("R1 R11: anyone may knock with no account; an accepted knock answers 200 with the digest, the length and the sentence", async () => {
   const { send, rows, b } = setup();
@@ -118,7 +132,7 @@ test("R2 R4: the per-source limit of 5, by a two-bucket estimate counted with th
   const W = KNOCK.windowMs, t0 = 1000 * W;
   assert.deepEqual([KNOCK.perIp, KNOCK.global, KNOCK.windowMs], [5, 10, 10 * 60 * 1000], "DEC-108 (3): 5 per source, 10 in all, in any 10 minutes");
   for (let i = 0; i < 5; i++) assert.equal((await c.knock({ content: `x${i}`, sourceAddress: "1.1.1.1", now: t0 + 10 })).ok, true);
-  const r = await c.knock({ content: "y", sourceAddress: "1.1.1.1", now: t0 + 20 });
+  const r = refusedAs(refused(await c.knock({ content: "y", sourceAddress: "1.1.1.1", now: t0 + 20 })), "RATE_IP");
   assert.deepEqual([r.reason, r.code, r.check, r.translation], ["RATE_IP", "RATE_IP", row("RATE_IP").check, row("RATE_IP").translation]);
   assert.equal((await c.knock({ content: "z", sourceAddress: "2.2.2.2", now: t0 + 30 })).ok, true, "another source is unaffected");
   /* half a window on, the previous bucket weighs a half: five behind weigh two and a half, so the source is served */
@@ -140,7 +154,7 @@ test("R2 R4: the per-source limit of 5, by a two-bucket estimate counted with th
   const n = setup();
   for (let i = 0; i < 4; i++) await n.c.knock({ content: `n${i}`, sourceAddress: "8.8.8.8", now: t0 });
   assert.equal((await n.c.knock({ content: "n4", sourceAddress: "8.8.8.8", now: t0 })).ok, true, "the fifth is within the limit");
-  assert.equal((await n.c.knock({ content: "n5", sourceAddress: "8.8.8.8", now: t0 })).reason, "RATE_IP", "the sixth is refused");
+  assert.equal(refused(await n.c.knock({ content: "n5", sourceAddress: "8.8.8.8", now: t0 })).reason, "RATE_IP", "the sixth is refused");
 });
 
 test("R5: the instance limit of 10, RATE_GLOBAL 429 with its row and stated bound, and nothing stored or counted but the tally", async () => {
@@ -148,7 +162,7 @@ test("R5: the instance limit of 10, RATE_GLOBAL 429 with its row and stated boun
   const t0 = 2000 * KNOCK.windowMs;
   for (let i = 0; i < 10; i++) assert.equal((await c.knock({ content: `g${i}`, sourceAddress: `10.0.0.${i}`, now: t0 })).ok, true, "the tenth is within the limit");
   const before = [rateRows(rows), inboxRows(rows)];
-  const r = await c.knock({ content: "g10", sourceAddress: "10.9.9.9", now: t0 });
+  const r = refusedAs(refused(await c.knock({ content: "g10", sourceAddress: "10.9.9.9", now: t0 })), "RATE_GLOBAL");
   assert.deepEqual([r.reason, r.code, r.check, r.translation], ["RATE_GLOBAL", "RATE_GLOBAL", row("RATE_GLOBAL").check, row("RATE_GLOBAL").translation]);
   assert.deepEqual([rateRows(rows), inboxRows(rows), tallied(rows)], [...before, 1]);
   assert.equal(KNOCK.statedGlobal, word("doorbell.stated_global", { global: "10", window_ms: "10" }));
@@ -156,7 +170,7 @@ test("R5: the instance limit of 10, RATE_GLOBAL 429 with its row and stated boun
   const both = setup();
   for (let i = 0; i < 5; i++) await both.c.knock({ content: `h${i}`, sourceAddress: "10.1.0.1", now: t0 });
   for (let i = 0; i < 5; i++) await both.c.knock({ content: `o${i}`, sourceAddress: `10.1.1.${i}`, now: t0 });
-  assert.equal((await both.c.knock({ content: "h5", sourceAddress: "10.1.0.1", now: t0 })).reason, "RATE_IP");
+  assert.equal(refused(await both.c.knock({ content: "h5", sourceAddress: "10.1.0.1", now: t0 })).reason, "RATE_IP");
   const s = setup();
   const stub = { async fetch() { return json({ ok: true, result: Object.assign(await c.knock({ content: "g11", sourceAddress: "10.9.9.8", now: t0 })) }); } };
   const resp = await knockOp(knock({ contentText: "g11" }), s.env, stub, helpers);
@@ -275,30 +289,30 @@ test("R3: one inbox row with the bounded note and contact and the bytes under bi
   const { c, rows, b } = setup();
   const before = rows(`SELECT name FROM sqlite_master WHERE type='table'`).map((r) => r.name).filter((t) => !["inbox", "knock_rate", "knock_key"].includes(t))
     .map((t) => [t, JSON.stringify(rows(`SELECT * FROM ${t}`))]);
-  const k = await c.knock({ content: "hello", note: "n".repeat(3000), contact: "c".repeat(400), sourceAddress: "5.5.5.5" });
+  const k = accepted(await c.knock({ content: "hello", note: "n".repeat(3000), contact: "c".repeat(400), sourceAddress: "5.5.5.5" }));
   const after = rows(`SELECT name FROM sqlite_master WHERE type='table'`).map((r) => r.name).filter((t) => !["inbox", "knock_rate", "knock_key"].includes(t))
     .map((t) => [t, JSON.stringify(rows(`SELECT * FROM ${t}`))]);
   assert.deepEqual(after, before, "nothing else changes: not a capture, not a bundle");
   const r = rows(`SELECT * FROM inbox`)[0];
   assert.deepEqual([r.knock_id, r.sha256, r.bytes, r.note.length, r.contact.length, r.status, r.in_r2], [k.knockId, sha("hello"), 5, 2000, 300, "new", 1]);
   assert.ok(b.held.has(`bio/inbox/${sha("hello")}`));
-  assert.equal(c.inboxList("new").inbox.length, 1);
-  assert.equal(c.inboxGet(k.knockId).item.sha256, sha("hello"));
-  assert.equal(c.inboxGet("KNOCK-none").reason, "NO_SUCH_KNOCK");
-  assert.equal(c.inboxResolve({ knockId: k.knockId, status: "archived", by: "member:m", reason: "r" }).reason, "BAD_STATUS");
-  for (const st of ["discarded", "new"]) assert.equal(c.inboxResolve({ knockId: k.knockId, status: st, by: "member:m", reason: `to ${st}` }).ok, true);
+  assert.equal(page(c.inboxList("new")).inbox.length, 1);
+  assert.equal(accepted(c.inboxGet(k.knockId)).item.sha256, sha("hello"));
+  assert.equal(refused(c.inboxGet("KNOCK-none")).reason, "NO_SUCH_KNOCK");
+  assert.equal(refusedAs(await c.inboxResolve({ knockId: k.knockId, status: "archived", by: "member:m", reason: "r" }), "BAD_STATUS").reason, "BAD_STATUS");
+  for (const st of ["discarded", "new"]) assert.equal((await c.inboxResolve({ knockId: k.knockId, status: st, by: "member:m", reason: `to ${st}` })).ok, true);
   const res = rows(`SELECT status, resolved, resolved_by, resolve_reason FROM inbox`)[0];
   assert.deepEqual([res.status, res.resolved_by, typeof res.resolved, res.resolve_reason], ["new", "member:m", "string", "to new"]);
-  assert.equal(c.inboxList("pulled").inbox.length, 0);
+  assert.equal(page(c.inboxList("pulled")).inbox.length, 0);
   /* N364: `pulled` is R13's act (knocker.test.mjs): the resolve answers as the pull does */
-  const pulled = await c.inboxResolve({ knockId: k.knockId, status: "pulled", by: "member:m", reason: "worth bringing in" });
+  const pulled = pulledOf(await c.inboxResolve({ knockId: k.knockId, status: "pulled", by: "member:m", reason: "worth bringing in" }));
   assert.deepEqual([pulled.ok, pulled.existed, pulled.capture.sha256], [true, false, sha("hello")]);
-  assert.equal(c.inboxList("pulled").inbox.length, 1);
+  assert.equal(page(c.inboxList("pulled")).inbox.length, 1);
 });
 
 test("R3 (K383): a knock id no knock answers to, read or resolved, is NO_SUCH_KNOCK with its own row, the same answer both ways, and nothing is written", async () => {
   const { c, rows } = setup();
-  const k = await c.knock({ content: "hello", sourceAddress: "6.6.6.6" });
+  const k = accepted(await c.knock({ content: "hello", sourceAddress: "6.6.6.6" }));
   const row = DOORBELL_CHECKS.NO_SUCH_KNOCK;
   assert.deepEqual([row.check, row.translation], ["C-118.2", word("refusal.NO_SUCH_KNOCK")]);
   assert.notEqual(row.check, CAPTURE_CHECKS.EVIDENCE_NOT_HELD.check, "not capture R63's row");

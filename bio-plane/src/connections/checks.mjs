@@ -17,7 +17,25 @@ import { word, localize } from '../setup-words/index.mjs';
 
 /* The catalogue's finding shape (`f`, legacy-checks), copied for `themeLegFindings`: a finding is
    `{check, severity, message}`, with `repairable` and `repairs` when repairs are named and `code` when one is. */
+/**
+ * @typedef {Object} Finding
+ * @property {string} check
+ * @property {string} severity
+ * @property {string} message
+ * @property {boolean} [repairable]
+ * @property {string[]} [repairs]
+ * @property {string} [code]
+ */
+/**
+ * @param {string} check
+ * @param {string} severity
+ * @param {string} message
+ * @param {string[]} [repairs]
+ * @param {string} [code]
+ * @returns {Finding}
+ */
 function f(check, severity, message, repairs, code) {
+  /** @type {Finding} */
   const out = { check, severity, message };
   if (repairs) { out.repairable = true; out.repairs = repairs; }
   if (code) out.code = code;
@@ -198,7 +216,9 @@ export const CONNECTION_PAIR_CHECKS = {
 /* R66 (T33-29; S0-7, B0.4): the id core is `record-grammar`'s `idPattern("THEME")` (`ID_TABLE`), so a counter of five
    or more digits is accepted wherever one of four is; the slug after the core, and the membership address below, are
    this module's own rules. No copy of the counter's width is held here. */
-const THEME_CORE = idPattern("THEME").source.slice(1, -1);
+const THEME_PATTERN = idPattern("THEME");
+if (THEME_PATTERN === null) throw new Error('record-grammar: ID_TABLE holds no row for THEME');
+const THEME_CORE = THEME_PATTERN.source.slice(1, -1);
 export const THEME_ID_RE = new RegExp(`^${THEME_CORE}-[a-z0-9]+$`);
 /* A leg can name a theme BARE, or name a MEMBERSHIP in one by the theme's id with
    an address after it (`THEME-…#INFO-…`, `THEME-…/…`, `THEME-…:…`) — resting on
@@ -294,10 +314,21 @@ export const THEME_CHECKS = {
  *  theme". A leg citing a DOCUMENT that happens to be in a theme is NOT refused:
  *  what a finding rests on stays content (§8.4 fence 4), and the document is
  *  content. Returns true when it pushed a finding, so the caller skips its own
- *  target complaint about the same leg rather than answering with the wrong name. */
+ *  target complaint about the same leg rather than answering with the wrong name.
+ *  @param {unknown} label the caller's plain words
+ *  @param {unknown} leg the leg object, read for `target`, `content_id`, `theme`, `themes`
+ *  @param {Finding[]} findings the caller's findings list, pushed to in place
+ *  @returns {boolean} true when it pushed a finding */
 export function themeLegFindings(label, leg, findings) {
-  const l = leg && typeof leg === 'object' ? leg : {};
+  /** @type {Record<string, unknown>} */
+  const l = leg && typeof leg === 'object' ? /** @type {Record<string, unknown>} */ (leg) : {};
   /* The family helper, by name: DEC-49's form, `refusal("CODE"` at the site. */
+  /**
+   * @param {keyof typeof THEME_CHECKS} code
+   * @param {string} message
+   * @param {string[]} [repairs]
+   * @returns {Finding}
+   */
   const refusal = (code, message, repairs) => f(THEME_CHECKS[code].check, 'error', message, repairs, code);
   const REPAIRS = [localize('connections.checks.repair_cite_document', 'cite the document or the passage itself — the theme is how you found it, not what it shows'),
                    localize('connections.checks.repair_leave_theme_out', 'or leave the theme out of the leg: membership in a theme is never a reason a leg counts')];

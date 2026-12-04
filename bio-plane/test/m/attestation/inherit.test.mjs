@@ -5,15 +5,17 @@
    `container` block), held by replay so the read is tested over what is recorded. Each at the module's interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, sha, provDoc } from "./fixture.mjs";
+import { world, sha, provDoc, attestationsRead } from "./fixture.mjs";
 import { ARCHIVE_DEPTH_MAX } from "../../../src/ooxml.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { TSA_ENDPOINTS, ARCHIVE_SERVICE } from "../../../src/tsa.mjs";
 
 const PATH = "data/provenance.json";
-const hex = (s) => Buffer.from(s, "utf8").toString("hex");
+/** @param {string | undefined} s a file's name (`pop` of a path that has one) */
+const hex = (s) => Buffer.from(String(s), "utf8").toString("hex");
 
 /* A register entry for a file cut out of `archive` at entry `index` (provenance R42's container block). */
+/** @param {{path: string, text: string, sha: string}} c @param {{path: string, sha: string}} archive @param {number} index @param {{readonly [member: string]: unknown}} [extra] */
 function unpackedDoc(c, archive, index, extra = {}) {
   const bytes = Buffer.byteLength(c.text);
   return provDoc(c, {
@@ -27,6 +29,14 @@ function unpackedDoc(c, archive, index, extra = {}) {
 }
 
 /* What `op=attest`'s answer records on an entry: a token and, optionally, a co-archive, with their attempts. */
+/**
+ * What `attested` makes: the token's digest, the co-archive's locator, and the entry's fields that record them.
+ * @typedef {{tok: string, locator: string, fields: {
+ *   attestations: Array<{file: string, kind: string, service: string, sha256: string, bytes: number}>,
+ *   co_archive?: {service: string, locator: string},
+ *   attestation_attempts: Array<{service: string, attempted: string, ok: boolean, kind: string, token_sha256?: string, archived_locator?: string}>}}} Attested
+ */
+/** @param {string} tag @param {{coArchive?: boolean}} [options] @returns {Attested} */
 function attested(tag, { coArchive = true } = {}) {
   const tok = sha(`token of ${tag}`);
   const locator = `https://web.archive.org/web/2026/https://example.org/${tag}`;
@@ -45,8 +55,10 @@ function attested(tag, { coArchive = true } = {}) {
 }
 
 /* The answers an entry's attestations give, as R7 states them, in its bundle. */
+/** @param {Attested} a @param {string} bundle @param {{from: string, through: number[]} | null} inherited */
 function stated(a, bundle, inherited) {
   const where = { bundle, path: PATH };
+  /** @param {string} k */
   const at = (k) => a.fields.attestation_attempts.find((x) => x.kind === k)?.attempted;
   return [
     { kind: "rfc3161", service: TSA_ENDPOINTS[0], file: a.fields.attestations[0].file, token_sha: a.tok, at: at("rfc3161"),
@@ -56,6 +68,7 @@ function stated(a, bundle, inherited) {
   ];
 }
 
+/** @param {() => unknown} fn */
 const noNetwork = async (fn) => {
   const real = globalThis.fetch;
   globalThis.fetch = () => { throw new Error("attestationsOf asked the network"); };
@@ -71,7 +84,7 @@ test("R7: a file cut out of an archive answers the archive's timestamp and co-ar
     /* A file with no attestation of its own: it answers the archive's, each saying whose it is. */
     const f = w.cap("minutes", "a file cut out of the archive");
     assert.equal(w.promoteInfo("INFO-2026-0002-minutes", { captures: [f], docs: [unpackedDoc(f, zip, 3)], replay: true }).ok, true);
-    const fa = w.att.attestationsOf(f.sha);
+    const fa = attestationsRead(w.att.attestationsOf(f.sha));
     assert.deepEqual({ ...fa, note: undefined }, { ok: true, sha256: f.sha, registered: true, note: undefined,
       attestations: stated(za, "INFO-2026-0001-records", { from: zip.sha, through: [3] }) });
     assert.equal(fa.note, word("attestation.note.read_record_holds", { value: word("attestation.capture_cut_captured") }));
@@ -79,26 +92,26 @@ test("R7: a file cut out of an archive answers the archive's timestamp and co-ar
     const g = w.cap("agenda", "another file of the archive");
     const ga = attested("agenda", { coArchive: false });
     assert.equal(w.promoteInfo("INFO-2026-0003-agenda", { captures: [g], docs: [unpackedDoc(g, zip, 0, ga.fields)], replay: true }).ok, true);
-    const gb = w.att.attestationsOf(`sha256:${g.sha.toUpperCase()}`);
+    const gb = attestationsRead(w.att.attestationsOf(`sha256:${g.sha.toUpperCase()}`));
     assert.deepEqual(gb.attestations, [...stated(ga, "INFO-2026-0003-agenda", null),
                                        ...stated(za, "INFO-2026-0001-records", { from: zip.sha, through: [0] })]);
     assert.equal(gb.attestations[0].inherited, undefined, "the capture's own carry no inherited");
     assert.equal(gb.undetermined, undefined);
     /* Every answer says whose it is: its own (no inherited) or the archive's (inherited.from). */
-    for (const a of [...fa.attestations, ...gb.attestations]) assert.ok(a.bundle && a.path === PATH);
+    for (const a of [...fa.attestations ?? [], ...gb.attestations ?? []]) assert.ok(a.bundle && a.path === PATH);
     /* The archive's own answer is unchanged: nothing inherited, the note as before. */
-    const z = w.att.attestationsOf(zip.sha);
+    const z = attestationsRead(w.att.attestationsOf(zip.sha));
     assert.deepEqual(z.attestations, stated(za, "INFO-2026-0001-records", null));
-    assert.doesNotMatch(z.note, /inherited|cut out/);
+    assert.doesNotMatch(z.note ?? "", /inherited|cut out/);
     /* An archive with nothing recorded: the file inherits nothing, and that is the earned empty answer. */
     const bare = w.cap("bare-zip", "an archive never attested");
     w.promoteInfo("INFO-2026-0004-bare", { captures: [bare], replay: true });
     const h = w.cap("leaf", "a file of the bare archive");
     w.promoteInfo("INFO-2026-0005-leaf", { captures: [h], docs: [unpackedDoc(h, bare, 1)], replay: true });
-    assert.deepEqual([w.att.attestationsOf(h.sha).attestations, w.att.attestationsOf(h.sha).undetermined], [[], undefined]);
+    assert.deepEqual([attestationsRead(w.att.attestationsOf(h.sha)).attestations, attestationsRead(w.att.attestationsOf(h.sha)).undetermined], [[], undefined]);
     /* It writes nothing. */
     const before = w.snapshot();
-    w.att.attestationsOf(f.sha); w.att.attestationsOf(g.sha);
+    attestationsRead(w.att.attestationsOf(f.sha)); attestationsRead(w.att.attestationsOf(g.sha));
     assert.deepEqual(w.snapshot(), before);
   });
 });
@@ -119,7 +132,7 @@ test("R7: inheritance is recursive through at most ARCHIVE_DEPTH_MAX archives, `
     }
     const leaf = w.cap("leaf", "the innermost file");
     w.promoteInfo("INFO-2026-0099-leaf", { captures: [leaf], docs: [unpackedDoc(leaf, archives[n - 1], 7)], replay: true });
-    const r = w.att.attestationsOf(leaf.sha);
+    const r = attestationsRead(w.att.attestationsOf(leaf.sha));
     /* The nearest archive first, each `through` from that archive down to the leaf, outermost first. */
     const expected = [];
     let through = [7];
@@ -134,7 +147,7 @@ test("R7: inheritance is recursive through at most ARCHIVE_DEPTH_MAX archives, `
     assert.match(r.undetermined, new RegExp(`ARCHIVE_DEPTH_MAX \\(${ARCHIVE_DEPTH_MAX}\\)`));
     assert.match(r.undetermined, new RegExp(past.sha));
     /* One level up the chain fits the bound: every archive above it is answered, and nothing is undetermined. */
-    const inner = w.att.attestationsOf(archives[n - 1].sha);
+    const inner = attestationsRead(w.att.attestationsOf(archives[n - 1].sha));
     assert.equal(inner.undetermined, undefined);
     assert.deepEqual(inner.attestations.slice(0, marks[n - 1].fields.co_archive ? 2 : 1),
                      stated(marks[n - 1], `INFO-2026-000${n}-zip`, null));
@@ -147,7 +160,7 @@ test("R7: inheritance is recursive through at most ARCHIVE_DEPTH_MAX archives, `
     /* A chain that names itself again is bounded the same way: the read ends and says why. */
     const loop = w.cap("loop", "a file whose container names itself");
     w.promoteInfo("INFO-2026-0098-loop", { captures: [loop], docs: [unpackedDoc(loop, loop, 0)], replay: true });
-    const l = w.att.attestationsOf(loop.sha);
+    const l = attestationsRead(w.att.attestationsOf(loop.sha));
     assert.equal(l.ok, true);
     assert.match(l.undetermined, /ARCHIVE_DEPTH_MAX/);
   });
@@ -169,18 +182,18 @@ test("R7: an archive whose register cannot be read, an archive no register names
     const own = attested("m1", { coArchive: false });
     const m1 = w.cap("m1", "a file of the broken archive");
     w.promoteInfo("INFO-2026-0002-m1", { captures: [m1], docs: [unpackedDoc(m1, broken, 2, own.fields)], replay: true });
-    const a = w.att.attestationsOf(m1.sha);
+    const a = attestationsRead(w.att.attestationsOf(m1.sha));
     assert.deepEqual([a.registered, a.attestations], [true, stated(own, "INFO-2026-0002-m1", null)], "what was read stands");
-    assert.ok(a.undetermined.includes(word("attestation.archive_cut_through", { archive: broken.sha, path: "2", why: "" })));
-    assert.ok(a.undetermined.includes(word("attestation.home_cannot_read", { path: "data/provenance.json" })));
+    assert.ok(a.undetermined?.includes(word("attestation.archive_cut_through", { archive: broken.sha, path: "2", why: "" })));
+    assert.ok(a.undetermined?.includes(word("attestation.home_cannot_read", { path: "data/provenance.json" })));
     /* An archive no register row names. */
     const ghost = { sha: sha("an archive the record never registered"), path: "snapshots/ghost.zip" };
     const m2 = w.cap("m2", "a file of an unregistered archive");
     w.promoteInfo("INFO-2026-0003-m2", { captures: [m2], docs: [unpackedDoc(m2, ghost, 0)], replay: true });
-    const b = w.att.attestationsOf(m2.sha);
+    const b = attestationsRead(w.att.attestationsOf(m2.sha));
     assert.deepEqual([b.registered, b.attestations], [true, []]);
-    assert.match(b.undetermined, new RegExp(`for the archive ${ghost.sha}`));
-    assert.match(b.undetermined, /no register row names/);
+    assert.match(b.undetermined ?? "", new RegExp(`for the archive ${ghost.sha}`));
+    assert.match(b.undetermined ?? "", /no register row names/);
     /* A container block naming no archive digest, or none at all: whose attestations it carries cannot be read. */
     const m3 = w.cap("m3", "a file whose container names no archive");
     const bad = unpackedDoc(m3, { sha: "not a digest", path: "x" }, 1);
@@ -191,10 +204,10 @@ test("R7: an archive whose register cannot be read, an archive no register names
     const noIndex = unpackedDoc(m5, broken, -1);
     w.promoteInfo("INFO-2026-0004-m3", { captures: [m3, m4, m5], docs: [bad, missing, noIndex], replay: true });
     for (const c of [m3, m4, m5]) {
-      const r = w.att.attestationsOf(c.sha);
+      const r = attestationsRead(w.att.attestationsOf(c.sha));
       assert.deepEqual([r.ok, r.attestations], [true, []], c.path);
-      assert.ok(r.undetermined.includes(word("attestation.record_states_cut", { named: "this capture" })), c.path);
-      assert.ok(r.note.includes(word("attestation.capture_cut_captured")), c.path);
+      assert.ok(r.undetermined?.includes(word("attestation.record_states_cut", { named: "this capture" })), c.path);
+      assert.ok(r.note?.includes(word("attestation.capture_cut_captured")), c.path);
     }
   });
 });

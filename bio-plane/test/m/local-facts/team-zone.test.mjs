@@ -27,13 +27,13 @@ test("R21 a team with no profile installed sets its zone, then reads it; red bef
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(r.path, TEAM_ZONE_PATH);
   const s = w.status(TEAM_ZONE_PATH);
-  assert.deepEqual([s.status, s.governs.value, s.governs.origin], ["corrected", "America/Los_Angeles", "corrected"]);
-  assert.equal(s.latest.by, V("bob"));
+  assert.deepEqual([s.status, s.governs?.value, s.governs?.origin], ["corrected", "America/Los_Angeles", "corrected"]);
+  assert.equal(s.latest?.by, V("bob"));
   assert.equal(w.rows(`SELECT profile FROM local_fact_acts`)[0].profile, "@team");
   assert.ok(!w.lf.factStatus({}).facts.some((f) => f.path === TEAM_ZONE_PATH), "read by its path; not in the list the screens take a profile's zone from");
   assert.ok(!w.lf.factsDue({}).due.some((f) => f.path === TEAM_ZONE_PATH));
   assert.equal(set(w, "America/New_York").ok, true, "stated again: the latest governs");
-  assert.equal(w.status(TEAM_ZONE_PATH).governs.value, "America/New_York");
+  assert.equal(w.status(TEAM_ZONE_PATH).governs?.value, "America/New_York");
   assert.equal(w.count(), 2, "append-only");
 });
 
@@ -76,15 +76,15 @@ test("R21 R3 a confirmed team zone lapses 183 days on, counted on the zone's own
 test("R21 an installed place profile's zone is the default; a stated zone governs over it, the profile's own fact untouched", () => {
   const w = world();
   const d = w.status(TEAM_ZONE_PATH);
-  assert.deepEqual([d.status, d.profile.value, d.governs.value, d.governs.origin], ["unconfirmed", "America/Halifax", "America/Halifax", "profile"]);
+  assert.deepEqual([d.status, d.profile?.value, d.governs?.value, d.governs?.origin], ["unconfirmed", "America/Halifax", "America/Halifax", "profile"]);
   assert.equal(set(w, "America/Vancouver").ok, true);
   const s = w.status(TEAM_ZONE_PATH);
-  assert.deepEqual([s.status, s.profile.value, s.governs.value], ["corrected", "America/Halifax", "America/Vancouver"]);
-  assert.equal(w.status(P.tz).governs.value, "America/Halifax", "the profile's fact is its own");
+  assert.deepEqual([s.status, s.profile?.value, s.governs?.value], ["corrected", "America/Halifax", "America/Vancouver"]);
+  assert.equal(w.status(P.tz).governs?.value, "America/Halifax", "the profile's fact is its own");
   /* a profile fact's correction is the default the team's zone takes */
   const w2 = world();
   w2.act(P.tz, "correct", { value: "America/Moncton", source: "the county" });
-  assert.equal(w2.status(TEAM_ZONE_PATH).governs.value, "America/Moncton");
+  assert.equal(w2.status(TEAM_ZONE_PATH).governs?.value, "America/Moncton");
 });
 
 test("R21 two active profiles that govern different zones give no default; the team states its own", () => {
@@ -93,7 +93,7 @@ test("R21 two active profiles that govern different zones give no default; the t
   const w = world({ profiles: ["alpha", "bravo"], own: [a, b] });
   assert.equal(w.status(TEAM_ZONE_PATH).status, "absent");
   assert.equal(set(w, "America/Denver").ok, true);
-  assert.equal(w.status(TEAM_ZONE_PATH).governs.value, "America/Denver");
+  assert.equal(w.status(TEAM_ZONE_PATH).governs?.value, "America/Denver");
 });
 
 test("R21 a viewer membership refuses sees no team fact", () => {
