@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { captureOp } from "../../../src/capture/ops.mjs";
-/** @import { ReplyValue, StoreRead, StorePost } from "../../../src/capture/ops.mjs" */
+/** @import { ReplyValue, StoreRead, StorePost, CaptureEnv, CaptureHandlers } from "../../../src/capture/ops.mjs" */
 
 /** @param {ReplyValue} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
@@ -33,7 +33,7 @@ const doAnswer = async (res) => {
 const storeSilent = (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", code: "STORE_DID_NOT_ANSWER", op }, 502);
 /** @param {string} op */
 const storageAbsent = (op) => json({ ok: false, reason: "EVIDENCE_STORAGE_NOT_CONFIGURED", op }, 503);
-const env = { CAPTURES: { put() {}, get() {} } };
+const env = /** @type {CaptureEnv} the part these tests use: a bound bucket, its `put` and `get` stubbed */ (/** @type {unknown} */ ({ CAPTURES: { put() {}, get() {} } }));
 const TRACE = "trace_7f3a9c21";
 
 /* a store that records each request it is sent and answers a refusal, so the arm ends before any reading */
@@ -43,8 +43,8 @@ const recordingStore = () => {
   return { sent, fetch: async (/** @type {string} */ url, /** @type {StorePost | undefined} */ init) => { sent.push({ url: String(url), headers: init?.headers ?? {}, body: init?.body }); return json({ ok: false, reason: "X", code: "X" }, 400); } };
 };
 /** @param {{trace?: unknown}} [extra] */
-const handlerParts = (extra = {}) => ({ json, storeSilent, doAnswer, storageAbsent, cls: "member", member: true, sessMember: "member:ann",
-                                        storeName: "bio", readAcquired: null, ...extra });
+const handlerParts = (extra = {}) => /** @type {CaptureHandlers<Response>} the part op=acquire reaches before the store's refusal ends it: no requiredArgument, key or reader */ (/** @type {unknown} */ ({
+  json, storeSilent, doAnswer, storageAbsent, cls: "member", member: true, sessMember: "member:ann", storeName: "bio", readAcquired: null, ...extra }));
 const acquireReq = () => new Request("https://p/?op=acquire", { method: "POST", body: JSON.stringify({ locator: "https://t.example/d" }) });
 const url = new URL("https://p/?op=acquire");
 

@@ -175,7 +175,7 @@ test("R68: reattest asks attestation's attest for a fresh timestamp over the dig
   /* the token, stored under its own digest, is the attestation over this capture */
   const tok = obj(outs[1]);
   assert.match(String(tok.token_sha256), /^[0-9a-f]{64}$/);
-  assert.equal(sha(w.b.held.get(`bio/captures/${tok.token_sha256}`)), tok.token_sha256);
+  assert.equal(sha(w.b.held.get(`bio/captures/${tok.token_sha256}`) ?? assert.fail("the token is held under its own digest")), tok.token_sha256);
   const attestation = obj(r.attestation);
   assert.deepEqual([attestation.over, attestation.sha256, attestation.kind], [w.d, tok.token_sha256, "rfc3161"]);
   const co = obj(outs[2]);

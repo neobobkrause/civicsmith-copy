@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { storage, provenance, fresh, bucket, H } from "./fixture.mjs";
 import { Capture, captureOf, captureOps } from "../../../src/capture/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
+/** @import { CaptureGovernor } from "../../../src/acquisition/index.mjs" */
 
 /* doorbell R25: the tables doorbell creates and declares. */
 const DOORBELL_TABLES = ["inbox", "knock_rate", "knock_key", "knocker_key", "doorbell_tally", "doorbell_limit_last"];
@@ -33,7 +34,7 @@ test("R87 (T44, N870): capture answers no source fingerprint: neither the instan
   const ctx = { storage: s };
   const record = recordOf(ctx, {});
   record.migrate();
-  const c = captureOf(ctx, { record, governor: {}, provenance: provenance(s), env: { KNOCK_FINGERPRINT_KEY: "bound" } });
+  const c = captureOf(ctx, { record, governor: /** @type {CaptureGovernor} the part these tests use: none of it is called */ ({}), provenance: provenance(s), env: { KNOCK_FINGERPRINT_KEY: "bound" } });
   c.migrate();
   assert.equal(Reflect.get(c, "sourceFingerprint"), undefined, "captureOf(ctx).sourceFingerprint is undefined");
   assert.equal("sourceFingerprint" in c, false);

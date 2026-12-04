@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { Miniflare } from "miniflare";
 import { captureOp } from "../../../src/capture/ops.mjs";
 import { readerFor } from "./reader.mjs";
-/** @import { ReplyValue, StoreRead } from "../../../src/capture/ops.mjs" */
+/** @import { ReplyValue, StoreRead, CaptureBucket, CaptureHandlers } from "../../../src/capture/ops.mjs" */
 
 const dir = process.argv[2];
 if (!dir) { console.error("usage: g27-reset.probe.mjs <dir>"); process.exit(2); }
@@ -68,7 +68,8 @@ try {
   let res;
   try {
     res = await captureOp("acquire", new Request("https://p/?op=acquire", { method: "POST", body: JSON.stringify({ locator: "https://t.example/d" }) }),
-      new URL("https://p/?op=acquire"), { CAPTURES: { put() {}, get() {} } }, store, h);
+      new URL("https://p/?op=acquire"), { CAPTURES: /** @type {CaptureBucket} the part op=acquire reads: that it can put */ (/** @type {unknown} */ ({ put() {}, get() {} })) }, store,
+      /** @type {CaptureHandlers<Response>} the part op=acquire reaches */ (/** @type {unknown} */ (h)));
   } finally { console.error = quiet; }
   if (!res) throw new TypeError("Cannot read properties of null (reading 'json')");
   /** @type {unknown} */

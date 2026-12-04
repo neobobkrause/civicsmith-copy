@@ -68,7 +68,7 @@ test("R76 (DEC-95 (1)): gradeNoteOf answers acquisition's grade note, the words 
   let acquired;
   try { acquired = await f.c.acquire({ locator: "https://a.example/x" }, { cls: "admin", member: false, sessMember: null }); }
   finally { net.restore(); }
-  assert.equal(acquired.body.document.capture.actor, null, "a machine credential's capture: no member present");
+  assert.equal((acquired.body.document ?? assert.fail("the acquire answers its document")).capture.actor, null, "a machine credential's capture: no member present");
   const d = sha("unattended bytes");
   const before = everything(f.rows);
   const r = await f.c.gradeNoteOf({ captureSha: d });

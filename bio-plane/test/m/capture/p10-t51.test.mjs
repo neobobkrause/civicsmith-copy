@@ -10,10 +10,16 @@ import { provenance as acquisitionProvenance } from "../acquisition/fixture.mjs"
 import { captureOps, HELD_IDS_MAX } from "../../../src/capture/index.mjs";
 import { acquisitionOf } from "../../../src/acquisition/index.mjs";
 import { PROVENANCE_SCHEMA } from "../../../src/provenance/schema.mjs";
-/** @import { Capture, CaptureReader } from "../../../src/capture/index.mjs" */
+/** @import { Capture, CaptureReader, Fields } from "../../../src/capture/index.mjs" */
 /** @import { EvidenceBucket } from "../../../src/record-core/index.mjs" */
 
 const ADMIN = "class:admin";
+/** Whether a value is an object whose fields can be read by name. @param {unknown} v @returns {v is Fields} */
+const isObj = (v) => typeof v === "object" && v !== null;
+/** A field of an answer the test reads as an object; anything else fails the test, as reading its fields would. @param {unknown} v @returns {Fields} */
+const obj = (v) => (isObj(v) ? v : assert.fail(`expected an object, got ${String(v)}`));
+/** A field the test reads as a list; anything else fails the test. @param {unknown} v @returns {readonly unknown[]} */
+const list = (v) => (Array.isArray(v) ? v : assert.fail(`expected a list, got ${String(v)}`));
 /** @param {number} ms @returns {Promise<void>} */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** @param {number} ms */
@@ -177,7 +183,7 @@ test("R77 R102 (P10): an archive's row asked by `bundle_ids` still groups its fi
     w.prov.homes[digest] = id;
   };
   promote("INFO-ZIP", sha(z));
-  const files = (r.body.unpack.documents || []).map((d) => { promote(`INFO-ZIP-${d.container.index}`, d.capture.sha256); return `INFO-ZIP-${d.container.index}`; });
+  const files = list(obj(r.body.unpack).documents || []).map(obj).map((d) => { promote(`INFO-ZIP-${obj(d.container).index}`, String(obj(d.capture).sha256)); return `INFO-ZIP-${obj(d.container).index}`; });
   assert.equal(files.length, 2);
   const asked = await w.c.heldCaptures({ viewer: ADMIN, bundle_ids: ["INFO-ZIP"] });
   assert.deepEqual(ids(asked), ["INFO-ZIP"]);

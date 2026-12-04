@@ -12,6 +12,8 @@ import { acquisitionOf } from "../../../src/acquisition/index.mjs";
 import { PROVENANCE_SCHEMA } from "../../../src/provenance/schema.mjs";
 import { DOORBELL_VIA, UPLOAD_VIA } from "../../../src/provenance/index.mjs";
 /** @import { Capture } from "../../../src/capture/index.mjs" */
+/** @import { FixtureStorage } from "./fixture.mjs" */
+/** @import { UnpackDone } from "../../../src/acquisition/unpack.mjs" */
 
 /** The store a test writes its world into, as the fixture builds it: its `sql.exec`.
  *  @typedef {{sql: {exec: (query: string, ...bindings: unknown[]) => unknown}}} Store */
@@ -77,7 +79,7 @@ const project = (s, id, ...participants) => {
  *  @typedef {{sha: string, bytes?: number | null, address?: string | null, first?: string, last?: string, via?: string, retrievalLocator?: string | null}} DocCapture */
 /** An entry of a bundle.md's state_history. @typedef {{timestamp?: string, from: string, to: string, blurb?: string, author?: string}} HistoryEntry */
 /* An Information document with its captures; `state` and `history` (a bundle.md's state_history) for a vouched one. */
-/** @param {{s: Store, c: Capture}} f @param {string} id
+/** @param {{s: FixtureStorage, c: Capture}} f @param {string} id
  *  @param {{state?: string, project?: string | null, created?: string, updated?: string, prior?: string | null, captures?: Array<string | DocCapture>,
  *           actor?: string | Array<string | [string, string]> | null, history?: HistoryEntry[] | null}} [what] */
 function doc(f, id, { state = "collected", project: proj = null, created = "2026-01-01T00:00:00Z", updated = created, prior = null,
@@ -160,6 +162,9 @@ function archiveWorld() {
   member(f.s, "m1");
   return { ...f, prov };
 }
+/** Whether an acquire's `unpack` (acquisition states it as `unpack`'s answer) opened the archive: `ok`, stating the documents it filed.
+ *  @param {unknown} u @returns {u is UnpackDone} */
+const opensArchive = (u) => typeof u === "object" && u !== null && "ok" in u && u.ok === true && "documents" in u && Array.isArray(u.documents);
 /** @param {{s: Store, c: Capture, prov: {homes: {[digest: string]: unknown}}}} w @param {Array<{name: string, data: string}>} entries */
 async function capturedArchive(w, entries) {
   const url = "https://files.example/set.zip";
@@ -178,8 +183,10 @@ async function capturedArchive(w, entries) {
     w.prov.homes[digest] = bundleId;
   };
   promote("INFO-ZIP", sha(z), "collected", z.length);
-  for (const d of r.body.unpack.documents) promote(`INFO-ZIP-${d.container.index}`, d.capture.sha256);
-  return { digest: sha(z), size: z.length, promote, documents: r.body.unpack.documents };
+  const unpacked = r.body.unpack;
+  if (!opensArchive(unpacked)) assert.fail(`the archive opened on capture: ${JSON.stringify(unpacked)}`);
+  for (const d of unpacked.documents) promote(`INFO-ZIP-${d.container.index}`, d.capture.sha256);
+  return { digest: sha(z), size: z.length, promote, documents: unpacked.documents };
 }
 
 test("R77 (T51; N1235): an archive's row answers actor, retrieved and bytes of the archive itself, the member who opened it, beside its files", async () => {

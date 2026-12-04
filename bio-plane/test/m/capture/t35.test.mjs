@@ -10,7 +10,7 @@ import { TASK_KINDS } from "../../../src/capture/index.mjs";
 import { acquireOp } from "../../../src/capture/ops.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 import { TSA_ENDPOINTS, ARCHIVE_SAVE_BASE } from "../../../src/tsa.mjs";
-/** @import { ReplyValue, StoreRead } from "../../../src/capture/ops.mjs" */
+/** @import { ReplyValue, StoreRead, CaptureStub } from "../../../src/capture/ops.mjs" */
 
 /** What `v.<path…>` reads, as a plain read gives it; reading through null or undefined fails the test, as the plain read throws.
  *  @param {unknown} v @param {...string} path @returns {unknown} */
@@ -89,7 +89,7 @@ test("R73, DEC-149 M (`acquireOp`): op=acquire with no evidence storage answers 
   const said = [];
   /** @param {string} op @param {string} error */
   const storageAbsent = (op, error) => { said.push([op, error]); return json({ ok: false, reason: "EVIDENCE_STORAGE_NOT_CONFIGURED", op, error }, 503); };
-  const out = await acquireOp(new Request("https://p/", { method: "POST", body: "{}" }), {}, null,
+  const out = await acquireOp(new Request("https://p/", { method: "POST", body: "{}" }), {}, /** @type {CaptureStub} not reached: the storage-absent refusal answers first */ (/** @type {unknown} */ (null)),
                               { json, storeSilent, storageAbsent, doAnswer, cls: "member", member: true, sessMember: "m1", storeName: "bio" });
   assert.equal(out.response?.status, 503);
   assert.deepEqual(said, [["acquire", word("capture.response.group_civicsmith_evidence")]]);

@@ -13,7 +13,7 @@ const fieldsOf = (v) => { if (!isFields(v)) assert.fail(`an object, not ${String
 
 test("fixture acquireRefusal: the real refusals of a render, by code: deferred (429, render state deferred), no renderer (501), host cooling off (429); nothing is fetched or filed", async () => {
   const d = await acquireRefusal({ code: "RENDER_DEFERRED" });
-  assert.deepEqual([d.status, d.body.ok, d.body.reason, d.body.render.state], [429, false, "RENDER_DEFERRED", "deferred"]);
+  assert.deepEqual([d.status, d.body.ok, d.body.reason, fieldsOf(d.body.render).state], [429, false, "RENDER_DEFERRED", "deferred"]);
   const n = await acquireRefusal({ code: "RENDER_NO_RENDERER" });
   assert.deepEqual([n.status, n.body.ok, n.body.reason], [501, false, "RENDER_NO_RENDERER"]);
   const c = await acquireRefusal({ code: "RENDER_HOST_COOLING_OFF" });
@@ -32,6 +32,7 @@ test("fixture captureArm: a real capture over a scripted network files what the 
   const arm = captureArm({ routes: { "https://s.example/p": () => new Response("<html><body>hello</body></html>", { headers: { "content-type": "text/html" } }),
                                     "https://s.example/gone": () => new Response("no", { status: 410 }) } });
   const ok = await arm.acquire({ locator: "https://s.example/p" });
+  assert.ok(ok.body.document, "a capture answer carries its document");
   assert.deepEqual([ok.status, ok.body.ok, ok.body.document.locator], [200, true, "https://s.example/p"]);
   assert.equal(ok.body.document.capture.sha256, sha(new TextEncoder().encode("<html><body>hello</body></html>")));
   const gone = await arm.acquire({ locator: "https://s.example/gone" });

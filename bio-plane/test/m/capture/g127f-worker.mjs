@@ -9,6 +9,10 @@ import { membershipOf } from "../../../src/membership/index.mjs";
 import { credentialsOf } from "../../../src/credentials/index.mjs";
 import { provenanceOf } from "../../../src/provenance/index.mjs";
 /** @import { EvidenceBytes } from "../../../src/record-core/index.mjs" */
+/** @import { CaptureStorage } from "../../../src/capture/index.mjs" */
+/** @import { CaptureGovernor } from "../../../src/acquisition/index.mjs" */
+
+/** The Durable Object's state, as this Worker reads it: its storage (DO SQLite). @typedef {{storage: CaptureStorage}} ProbeState */
 
 /** The R2 bucket binding (`CAPTURES`) as this Worker and the modules over it call it.
  *  @typedef {Object} ProbeBucket
@@ -24,7 +28,7 @@ import { provenanceOf } from "../../../src/provenance/index.mjs";
 const KEY = (d) => `bio/captures/${d}`;
 
 export class Probe extends DurableObject {
-  /** @param {DurableObjectState} ctx @param {ProbeEnv} env */
+  /** @param {ProbeState} ctx @param {ProbeEnv} env */
   constructor(ctx, env) {
     super(ctx, env);
     const core = recordOf(ctx, { evidence: env.CAPTURES, evidencePrefix: "bio/captures/" });
@@ -34,7 +38,7 @@ export class Probe extends DurableObject {
     credentials.migrate();
     const provenance = provenanceOf(ctx, { record: core, membership: membershipOf(ctx, { record: core }) });
     provenance.migrate();
-    this.c = new Capture(ctx.storage, { record: core, env: { ...env, INSTANCE_NAME: "probe", VERSION: "0" }, governor: {}, provenance, credentials });
+    this.c = new Capture(ctx.storage, { record: core, env: { ...env, INSTANCE_NAME: "probe", VERSION: "0" }, governor: /** @type {CaptureGovernor} stood in: the multipart path never reaches it */ (/** @type {unknown} */ ({})), provenance, credentials });
     this.c.migrate();
     this.c.evidenceKey = KEY;
     this.inst = crypto.randomUUID();   /* which in-memory object answered: it changes when workerd took the object out of memory */

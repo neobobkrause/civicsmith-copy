@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { fresh, bucket, network } from "./fixture.mjs";
 import { captureOf, SUBRESOURCE_STAGGER_SETTING } from "../../../src/capture/index.mjs";
 /** @import { CaptureOptions } from "../../../src/capture/index.mjs" */
+/** @import { ReputationReply } from "../../../src/acquisition/index.mjs" */
 
 /** What `v.<path…>` reads, as a plain read gives it; reading through null or undefined fails the test, as the plain read throws.
  *  @param {unknown} v @param {...string} path @returns {unknown} */
@@ -30,7 +31,7 @@ function world(opts = {}) {
 function scanner(answer = { ok: true, listed: true, categories: ["phishing"] }) {
   /** @type {Array<{url: string, body: unknown}>} */
   const asked = [];
-  return { asked, fetch: async (/** @type {string | URL} */ url, /** @type {{body: string}} */ init) => { asked.push({ url: String(url), body: JSON.parse(init.body) }); return Response.json(answer); } };
+  return { asked, fetch: async (/** @type {string | URL} */ url, /** @type {{body: string}} */ init) => { asked.push({ url: String(url), body: JSON.parse(init.body) }); return /** @type {{json: () => Promise<ReputationReply>}} the reply: `answer` as JSON */ (Response.json(answer)); } };
 }
 /** @param {number | string} n */
 const spec = (n) => ({ tool_id: `urlhaus-${n}`, kind: "url_reputation", handling: "local" });
@@ -124,8 +125,8 @@ test("R73 (T37; acquisition R44, plane R29): the reader handed to captureOf reac
                      [["https://file-scanner/provider/reputation", "https://s.example/a", spec(1)],
                       ["https://file-scanner/provider/reputation", "https://s.example/b", spec(2)]],
                      "each lookup carries that acquisition's spec, through the binding handed in");
-    assert.deepEqual([a.body.reputation.tool, a.body.reputation.listed, a.body.reputation.categories], ["urlhaus-1", true, ["phishing"]]);
-    assert.deepEqual([b.body.reputation.tool, b.body.reputation.listed], ["urlhaus-2", true]);
+    assert.deepEqual([pick(a.body, "reputation", "tool"), pick(a.body, "reputation", "listed"), pick(a.body, "reputation", "categories")], ["urlhaus-1", true, ["phishing"]]);
+    assert.deepEqual([pick(b.body, "reputation", "tool"), pick(b.body, "reputation", "listed")], ["urlhaus-2", true]);
   } finally { n.restore(); }
   /* with no reader handed in, the acquisition records no tool, never `listed: false` */
   const v = world();
@@ -133,6 +134,6 @@ test("R73 (T37; acquisition R44, plane R29): the reader handed to captureOf reac
   try {
     const r = await v.c.acquire({ locator: "https://s.example/a" }, opts);
     assert.equal(r.status, 200);
-    assert.deepEqual([r.body.reputation.tool, r.body.reputation.listed, r.body.reputation.unanswered], [null, null, "NO_TOOL"]);
+    assert.deepEqual([pick(r.body, "reputation", "tool"), pick(r.body, "reputation", "listed"), pick(r.body, "reputation", "unanswered")], [null, null, "NO_TOOL"]);
   } finally { m.restore(); }
 });

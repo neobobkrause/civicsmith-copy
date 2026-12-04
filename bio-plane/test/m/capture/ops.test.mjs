@@ -9,7 +9,7 @@ import { captureObjectOp, linksOp, acquireOp, withReading, captureOp } from "../
 import { ACQUIRE_GRADE_NOTE } from "../../../src/capture/index.mjs";
 
 /** @import { Capture, Fields } from "../../../src/capture/index.mjs" */
-/** @import { StoreRead, StorePost, CaptureStub, AcquireAnswer, Acquired } from "../../../src/capture/ops.mjs" */
+/** @import { StoreRead, StorePost, CaptureStub, AcquireAnswer, Acquired, CaptureEnv } from "../../../src/capture/ops.mjs" */
 
 /** Whether a value is an object whose fields can be read by name. @param {unknown} v @returns {v is Fields} */
 const isObj = (v) => typeof v === "object" && v !== null;
@@ -51,7 +51,7 @@ const silent = { async fetch() { return json({ ok: false }, 500); } };
 
 test("R21: op=capture puts by digest, refuses a body hashing to anything else naming both, never rewrites, gets with 206 and a sanitised name, and answers storage absent", async () => {
   const b = bucket();
-  const env = { CAPTURES: b };
+  const env = /** @type {CaptureEnv} the part this test uses: the fixture bucket's get, head and put */ ({ CAPTURES: b });
   /** @param {string} s */
   const key = (s) => `bio/captures/${s}`;
   const h = { json, storageAbsent, requiredArgument, key, storeName: "bio", cls: "member" };
@@ -152,7 +152,7 @@ test("R21 R27 R73 (K649 (7)): captureOp answers links, capture, archivelookup an
   const b = bucket();
   const f = fresh({ evidence: b, env: { INSTANCE_NAME: "i" } });
   const st = stubOf(f.c);
-  const env = { CAPTURES: b };
+  const env = /** @type {CaptureEnv} the part this test uses: the fixture bucket's get, head and put */ ({ CAPTURES: b });
   let reached = 0;
   const store = () => { reached++; return st; };
   /** @type {Array<[unknown, boolean]>} */

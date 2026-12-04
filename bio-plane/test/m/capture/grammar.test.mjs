@@ -14,6 +14,8 @@ import { localize } from "../../../src/setup-words/index.mjs";
 import { checkBundle, canonicalJson } from "../../../src/record-grammar/index.mjs";
 /** @import { Finding } from "../../../src/record-grammar/frontmatter.mjs" */
 /** @import { BundleGrammar } from "../../../src/record-grammar/bundle.mjs" */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { CaptureGovernor } from "../../../src/acquisition/index.mjs" */
 
 /** What `v.<path…>` reads, as a plain read gives it; reading through null or undefined fails the test, as the plain read throws.
  *  @param {unknown} v @param {...string} path @returns {unknown} */
@@ -161,8 +163,8 @@ test("R89 (C-2.7; record-core R67, K766): another module's grammar may claim C-2
                 /refused the information grammar: GRAMMAR_DECLARED \(held by capture\)/);
   /* a record with no seam (a stand-in) is left alone */
   const bare = { storage: storage() };
-  const stand = { declarePurge() {}, transact: (/** @type {() => unknown} */ fn) => fn() };
-  assert.ok(captureOf(bare, { record: stand, governor: {}, provenance: provenance(bare.storage) }));
+  const stand = /** @type {RecordCore} the part this test uses: a stand-in with no grammar seam */ (/** @type {unknown} */ ({ declarePurge() {}, transact: (/** @type {() => unknown} */ fn) => fn() }));
+  assert.ok(captureOf(bare, { record: stand, governor: /** @type {CaptureGovernor} the part this test uses: none of it is called */ ({}), provenance: provenance(bare.storage) }));
 });
 
 test("R89 (C-2.7): with the grammar registered, record-grammar's checkBundle given record.grammars() (the gate's list) raises exactly C-2.7's findings for each case, in order, and every other finding is what it is without the grammar", async () => {

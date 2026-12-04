@@ -16,6 +16,7 @@ import { holdsRegister } from "../provenance/fixtures.mjs";
 /** @import { SqlRow, CaptureEnv, ProvenanceInstance, Fields } from "../../../src/capture/index.mjs" */
 /** @import { EvidenceBytes, RecordCore } from "../../../src/record-core/index.mjs" */
 /** @import { AdmitQuery, ReportQuery, ConfigQuery } from "../../../src/host-governor/index.mjs" */
+/** @import { CaptureGovernor } from "../../../src/acquisition/index.mjs" */
 
 /** The hex SHA-256 of text (its UTF-8) or bytes. @param {string | Uint8Array} b @returns {string} */
 export const sha = (b) => createHash("sha256").update(typeof b === "string" ? Buffer.from(b) : Buffer.from(b)).digest("hex");
@@ -274,7 +275,7 @@ export function fresh({ env = {}, evidence = null, gov = null, prov = undefined 
   membershipOf(ctx, { record: core }).migrate();
   const credentials = credentialsOf(ctx, { record: core });
   credentials.migrate();
-  const c = new Capture(s, { record: core, env: { ...env, ...(evidence ? { CAPTURES: evidence } : {}) }, governor: gov ?? governor(),
+  const c = new Capture(s, { record: core, env: { ...env, ...(evidence ? { CAPTURES: evidence } : {}) }, governor: /** @type {CaptureGovernor} the part capture reaches: a refusal carries no refusal count */ (/** @type {unknown} */ (gov ?? governor())),
                              provenance: prov === undefined ? provenance(s) : prov, credentials });
   c.migrate();
   return { s, c, core, rows: (q, ...a) => s.sql.exec(q, ...a) };

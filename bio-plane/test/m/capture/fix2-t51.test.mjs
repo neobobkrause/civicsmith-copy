@@ -244,7 +244,7 @@ async function heldCopy(body, { mutate = (d) => d } = {}) {
   let acquired;
   try { acquired = await f.c.acquire({ locator: SITE, authority: "City Clerk" }, { cls: "member", member: true, sessMember: "m1" }); }
   finally { net.restore(); }
-  const d = mutate(acquired.body.document);
+  const d = mutate(acquired.body.document ?? assert.fail("the acquire answers its document"));
   doc(f, "INFO-1", { created: "2026-02-01T00:00:00Z", captures: [{ sha: d.capture.sha256, address: SITE, first: "2026-02-01T10:00:00Z" }] });
   provDoc(f, "INFO-1", [d]);
   return { f, d };

@@ -425,7 +425,7 @@ test("R113 (abandoned): an abandoned upload is aborted and holds nothing: by the
   /* a bucket that will not abort leaves the session for the next sweep, and says so */
   const z = await begin(w.c, file);
   const abort = w.b.resumeMultipartUpload;
-  w.b.resumeMultipartUpload = (k, id) => ({ ...abort(k, id), abort: async () => { throw new Error("busy"); } });
+  w.b.resumeMultipartUpload = /** @type {typeof abort} the handle as R2 resumes it, its abort refused */ (/** @type {unknown} */ ((/** @type {unknown} */ k, /** @type {unknown} */ id) => ({ ...abort(k, id), abort: async () => { throw new Error("busy"); } })));
   const stuck = asFields(await w.c.abortPartedUpload({ upload: z.upload, by: "m1" }));
   assert.deepEqual([stuck.ok, stuck.reason, stuck.status], [false, "UPLOAD_NOT_ABORTED", 502]);
   assert.equal(rowOf(w.s.db.prepare(`SELECT count(*) AS n FROM parted_uploads WHERE upload = ?`).get(text(z.upload))).n, 1);

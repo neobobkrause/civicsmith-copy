@@ -8,7 +8,8 @@ import { captureOf, captureAccountStatement, REACHABILITY_DEFAULTS, REACHABILITY
 import { NS_RATIFY } from "../../../src/sshsig.mjs";
 import { listenerRefusal } from "../../../src/membership/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { SourceOutcomeEvent, ObservationEvent, ObservationRow, Fields, BadCursor } from "../../../src/capture/index.mjs" */
+/** @import { SourceOutcomeEvent, ObservationEvent, ObservationRow, Fields, BadCursor, CaptureStorage } from "../../../src/capture/index.mjs" */
+/** @import { Attestation } from "../../../src/attestation/index.mjs" */
 
 /* An answer's member, read as `answer.<member>` reads it (undefined where the answer has none). */
 /** @param {object} a @returns {unknown} */
@@ -185,7 +186,7 @@ test("R22 R46 R103: a session holds resume state for its ttl and is live only wi
   assert.deepEqual(c.dropCaptureSession({ session: "cs3" }), { session: "cs3", dropped: true });
   assert.equal(c.loadCaptureSession({ session: "cs3" }).found, false);
   /* a storage that cannot be read: attestation's instance is handed in, since its own boot would read that storage */
-  assert.deepEqual(captureOf({ storage: { sql: { exec() { throw new Error("x"); } } } }, { record: null, attestation: {} }).liveCaptureSessions(0), []);
+  assert.deepEqual(captureOf({ storage: /** @type {CaptureStorage} the part this test uses: a SQL handle that cannot be read */ (/** @type {unknown} */ ({ sql: { exec() { throw new Error("x"); } } })) }, { record: null, attestation: /** @type {Attestation} the part this test uses: none of it is called */ ({}) }).liveCaptureSessions(0), []);
 });
 
 test("R23: the ceiling is learned by being refused; an unrefused run records nothing about it; a move keeps the old value; probe due at 25", () => {

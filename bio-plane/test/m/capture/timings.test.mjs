@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { captureOps } from "../../../src/capture/index.mjs";
-/** @import { CaptureOps, Fields } from "../../../src/capture/index.mjs" */
+/** @import { Capture, CaptureOps, Fields } from "../../../src/capture/index.mjs" */
 
 /** The arm `name` of an ops map, run; a missing arm fails the test, as calling it would throw.
  *  @param {CaptureOps} ops @param {string} name */
@@ -14,7 +14,7 @@ const run = (ops, name) => { const arm = ops[name]; if (!arm) return assert.fail
 const recording = () => {
   /** @type {Array<{body: unknown, opts: Fields | undefined}>} */
   const seen = [];
-  const c = { env: {}, heldCopyToCompare: () => null, acquire: (/** @type {unknown} */ body, /** @type {Fields | undefined} */ opts) => { seen.push({ body, opts }); return { status: 200, body: { ok: true } }; } };
+  const c = /** @type {Capture} the part these tests use: its env, its held copy and its acquire */ (/** @type {unknown} */ ({ env: {}, heldCopyToCompare: () => null, acquire: (/** @type {unknown} */ body, /** @type {Fields | undefined} */ opts) => { seen.push({ body, opts }); return { status: 200, body: { ok: true } }; } }));
   return { c, seen };
 };
 const url = new URL("http://x/acquire?cls=member&member=1&sessMember=member%3Aann&store=bio");

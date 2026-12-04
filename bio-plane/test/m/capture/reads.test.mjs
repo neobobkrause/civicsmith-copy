@@ -10,6 +10,8 @@ import { governorOf } from "../../../src/host-governor/index.mjs";
 import { attestationOf } from "../../../src/attestation/index.mjs";
 /** @import { Capture, Fields } from "../../../src/capture/index.mjs" */
 /** @import { StoreRead } from "../../../src/capture/ops.mjs" */
+/** @import { CaptureGovernor } from "../../../src/acquisition/index.mjs" */
+/** @import { Attestation } from "../../../src/attestation/index.mjs" */
 /* The control plane's envelope reader (index.mjs `doAnswer`), as it is handed to the ops (N247). */
 /** @param {Promise<Response>} res @returns {Promise<StoreRead>} */
 const doAnswer = async (res) => { /** @type {unknown} */ let out = null; try { out = await (await res).json(); } catch { out = null; }
@@ -236,10 +238,10 @@ test("R58 R73 (N122, K1224): captureOf answers one instance per storage, holding
   assert.throws(() => captureOf(ctx, { env: { RENDERER: renderer } }), /different `env`/, "a binding dropped is a difference");
   assert.equal(first.env, env, "a refused env changes nothing");
   assert.equal(first.governor, governorOf(ctx), "the default governor");
-  const g = governor();
+  const g = /** @type {CaptureGovernor} the fixture's stand-in, whose answers leave out what this test never reads (a cooling-off's refusal history) */ (/** @type {unknown} */ (governor()));
   assert.equal(captureOf(ctx, { governor: g }).governor, g, "a governor taken by default is adopted");
   assert.equal(captureOf(ctx, { governor: g }), first);
-  assert.throws(() => captureOf(ctx, { governor: governor() }), /different `governor`/);
+  assert.throws(() => captureOf(ctx, { governor: /** @type {CaptureGovernor} the fixture's stand-in */ (/** @type {unknown} */ (governor())) }), /different `governor`/);
   assert.equal(captureOf(ctx, { record, provenance: prov }), first, "the record and provenance it holds are accepted");
   assert.throws(() => captureOf(ctx, { provenance: provenance(ctx.storage) }), /different `provenance`/);
   assert.throws(() => captureOf(ctx, { record: {} }), /different `record`/);
@@ -252,7 +254,7 @@ test("R58 R73 (N122, K1224): captureOf answers one instance per storage, holding
   assert.equal(first.attestation, attestationOf(ctx), "a refused attestation changes nothing");
   const ctx4 = { storage: storage() };
   recordOf(ctx4).migrate();
-  const att = { signReceipt: async () => ({ ok: true }) };
+  const att = /** @type {Attestation} the part this test uses: its receipt signing */ ({ signReceipt: async () => ({ ok: true }) });
   const c4 = captureOf(ctx4, { provenance: provenance(ctx4.storage), attestation: att });
   assert.equal(c4.attestation, att, "the one captureOf was given");
   assert.throws(() => captureOf(ctx4, { attestation: attestationOf(ctx4) }), /different `attestation`/);
@@ -266,9 +268,9 @@ test("R58 R73 (N122, K1224): captureOf answers one instance per storage, holding
   /* a refused call adopts nothing: an env it could have adopted beside a governor it refuses stays unadopted */
   const ctx3 = { storage: storage() };
   recordOf(ctx3).migrate();
-  const g3 = governor();
+  const g3 = /** @type {CaptureGovernor} the fixture's stand-in, whose answers leave out what this test never reads (a cooling-off's refusal history) */ (/** @type {unknown} */ (governor()));
   const c3 = captureOf(ctx3, { governor: g3, provenance: provenance(ctx3.storage) });
-  assert.throws(() => captureOf(ctx3, { env: { INSTANCE_NAME: "i" }, governor: governor() }), /different `governor`/);
+  assert.throws(() => captureOf(ctx3, { env: { INSTANCE_NAME: "i" }, governor: /** @type {CaptureGovernor} the fixture's stand-in */ (/** @type {unknown} */ (governor())) }), /different `governor`/);
   assert.deepEqual([c3.env, c3.governor], [{}, g3], "nothing adopted by a refused call");
   assert.equal(captureOf(ctx3, { env: { INSTANCE_NAME: "i" } }).env.INSTANCE_NAME, "i");
 });

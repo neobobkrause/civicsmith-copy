@@ -18,7 +18,7 @@ const MiB = 1024 * 1024;
 const ADMIN = "class:admin";
 const NOW = "2026-03-12T00:00:00Z";
 /** @import { Capture, Fields } from "../../../src/capture/index.mjs" */
-/** @import { AcquireAnswer, CaptureStub, AcquiredRead, StoreRead, ReplyRecord } from "../../../src/capture/ops.mjs" */
+/** @import { AcquireAnswer, CaptureStub, AcquiredRead, StoreRead, ReplyRecord, CaptureEnv, CaptureHandlers } from "../../../src/capture/ops.mjs" */
 
 /** Whether a value is an object whose fields can be read by name. @param {unknown} v @returns {v is Fields} */
 const isObj = (v) => typeof v === "object" && v !== null;
@@ -251,9 +251,9 @@ const storeSilent = (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op
 const kept = { ok: true, existed: false, document: { file: "f", locator: "https://t.example/d", capture: { sha256: H("ab") } } };
 const acquireStore = () => ({ fetch: async () => json({ ok: true, result: { status: 200, body: kept } }) });
 /** @param {(answer: AcquireAnswer, store: CaptureStub) => Promise<AcquiredRead<Response> | null | undefined>} readAcquired */
-const parts = (readAcquired) => ({ json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio", readAcquired });
+const parts = (readAcquired) => /** @type {CaptureHandlers<Response>} the part op=acquire uses: no requiredArgument or key */ (/** @type {unknown} */ ({ json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio", readAcquired }));
 const post = () => new Request("https://p/?op=acquire", { method: "POST", body: JSON.stringify({ locator: "https://t.example/d" }) });
-const env = { CAPTURES: { put() {}, get() {} } };
+const env = /** @type {CaptureEnv} the part these tests use: a bound bucket, its `put` and `get` stubbed */ (/** @type {unknown} */ ({ CAPTURES: { put() {}, get() {} } }));
 
 test("R73 G4 (fix round 6): an extraction deferral {reading_pending, sha, diag} is relayed unchanged beside the document, 200; a read that throws or answers nothing is a 200 with the kept capture, reading_pending, its digest and a diag naming the failure, never a 502 (control: a read that answers is relayed as before)", async () => {
   const deferral = { ...kept, reading_pending: true, sha: H("ab"), diag: { name: "Error", message: "stub went away" } };

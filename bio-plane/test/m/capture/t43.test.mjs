@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { storage, provenance } from "./fixture.mjs";
 import { captureOf } from "../../../src/capture/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
+/** @import { CaptureGovernor } from "../../../src/acquisition/index.mjs" */
 
 /** A store as this test reads it: its SQL, answering rows. @typedef {{sql: {exec(q: string, ...a: unknown[]): Iterable<{readonly [column: string]: unknown}>}}} RowStore */
 
@@ -20,7 +21,7 @@ function host() {
   const ctx = { storage: s };
   const record = recordOf(ctx, {});
   record.migrate();
-  const c = captureOf(ctx, { record, governor: {}, provenance: provenance(s) });
+  const c = captureOf(ctx, { record, governor: /** @type {CaptureGovernor} the part these tests use: none of it is called */ ({}), provenance: provenance(s) });
   c.migrate();
   return { s, ctx, record, c };
 }

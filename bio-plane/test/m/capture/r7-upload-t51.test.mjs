@@ -95,7 +95,7 @@ test("R103 (G79): a 40 MB upload in five parts is answered once its parts are st
   /** @type {unknown[]} */
   const given = [];
   // fixtures-contract: plane keep-later
-  c.keepLater = async (/** @type {{sha: string, parts: string[]}} */ k) => { given.push(k); return { ok: true }; };
+  c.keepLater = async (/** @type {{sha: string | undefined, parts: string[]}} */ k) => { given.push(k); return { ok: true }; };
   const real = core.evidenceStore();
   assert.ok(real, "the evidence bucket is bound");
   let asked = 0;

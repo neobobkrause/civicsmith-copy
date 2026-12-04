@@ -126,7 +126,9 @@ test("R101 (C9): a digest no held capture has, and a document whose home the mem
 
 test("R101 (C9): the act is a signed-in member's: a machine or absent `by` is refused MEMBER_SESSION_REQUIRED (403) and a malformed digest or blank project names itself; nothing is recorded", async () => {
   const f = world();
-  for (const stamps of [{ by: "class:admin", viewer: "class:admin" }, { viewer: "member:m1" }, { by: "", viewer: "member:m1" }, { by: "member:", viewer: "member:m1" }]) {
+  /** @type {Array<{[stamp: string]: string}>} */
+  const refused = [{ by: "class:admin", viewer: "class:admin" }, { viewer: "member:m1" }, { by: "", viewer: "member:m1" }, { by: "member:", viewer: "member:m1" }];
+  for (const stamps of refused) {
     const out = await call(f, stamps, { captureSha: H("1"), project: "PROJ-B" });
     assert.equal(pick(out, "reason"), "MEMBER_SESSION_REQUIRED", JSON.stringify(stamps));
     assert.equal(pick(out, "status"), 403);

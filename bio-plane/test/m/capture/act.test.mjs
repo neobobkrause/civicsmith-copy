@@ -42,10 +42,11 @@ test("R73: capture's acquire is acquisition's act with capture's store handed in
                    "https://s.example/gone": () => new Response("no", { status: 410 }) };
   const r = await net(routes, () => w.c.acquire({ locator: "https://s.example/p", subresources: true }, opts));
   assert.equal(r.status, 200);
+  assert.ok(r.body.document, "a capture answer carries its document");
   const d = r.body.document.capture.sha256;
   /* the same act: acquisition's own acquire over the same store answers the same capture, now already held */
   const again = await net(routes, () => acquisitionAcquire(w.c, { locator: "https://s.example/p", subresources: true }, opts));
-  assert.deepEqual([again.status, again.body.document.capture.sha256, again.body.existed], [200, d, true]);
+  assert.deepEqual([again.status, pick(again.body.document, "capture", "sha256"), again.body.existed], [200, d, true]);
   /* what the act learned is capture's */
   assert.equal(pick(w.c.sourceReachability({ addressNorm: "https://s.example/p" }), "last_outcome"), "success", "R8");
   assert.equal(w.c.taskEventCount(), 1, "R15: one undetermined-authority event for the digest");
@@ -81,9 +82,9 @@ test("R55: after each walk, every compute listener is handed the measurement {me
   assert.equal(r.status, 200, "the failing listener did not fail the capture");
   const snap = r.body.snapshot;
   assert.equal(heard.length, 1);
-  assert.deepEqual([pick(heard[0], "metric"), pick(heard[0], "value")], ["capture_work_bytes", snap.compute.work_bytes]);
+  assert.deepEqual([pick(heard[0], "metric"), pick(heard[0], "value")], ["capture_work_bytes", pick(snap, "compute", "work_bytes")]);
   assert.match(String(pick(heard[0], "detail")), /compute calls over \d+ bytes; \d+ fetched, \d+ discovered/);
-  assert.equal(snap.compute_recorded, undefined, "no recording claimed in the answer");
+  assert.equal(pick(snap, "compute_recorded"), undefined, "no recording claimed in the answer");
   assert.deepEqual(w.rows(`SELECT name FROM sqlite_master WHERE type='table'`).map((x) => x.name), before, "no table of its own for the measurement");
   /* no walk, no measurement */
   await net(routes, () => w.c.acquire({ locator: "https://s.example/t.txt", subresources: true }, { cls: "member", member: true, sessMember: "m1" }));

@@ -9,6 +9,11 @@ import { recordOf } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { credentialsOf } from "../../../src/credentials/index.mjs";
 import { NS_RATIFY } from "../../../src/sshsig.mjs";
+/** @import { CaptureGovernor } from "../../../src/acquisition/index.mjs" */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+
+/** An empty governor: none of its methods is reached by what these tests do. */
+const noGovernor = /** @type {CaptureGovernor} none of it is reached here */ (/** @type {unknown} */ ({}));
 
 function world() {
   const ctx = { storage: storage() };
@@ -16,7 +21,7 @@ function world() {
   record.migrate();
   membershipOf(ctx, { record }).migrate();
   credentialsOf(ctx, { record }).migrate();
-  const c = captureOf(ctx, { record, governor: {}, provenance: provenance(ctx.storage) });
+  const c = captureOf(ctx, { record, governor: noGovernor, provenance: provenance(ctx.storage) });
   c.migrate();
   return { ctx, record, c, s: ctx.storage };
 }
@@ -65,22 +70,22 @@ test("R75: a record on which another module already reports one of these figures
   const taken = { ctx: takenCtx, record: recordOf(takenCtx) };
   taken.record.migrate();
   assert.equal(taken.record.registerCounts("elsewhere", ["sourceReachability"], () => ({ sourceReachability: 7 })).ok, true);
-  assert.throws(() => captureOf(taken.ctx, { record: taken.record, governor: {}, provenance: provenance(taken.ctx.storage) }),
+  assert.throws(() => captureOf(taken.ctx, { record: taken.record, governor: noGovernor, provenance: provenance(taken.ctx.storage) }),
                 /refused its figures: COUNTS_DECLARED \(held by elsewhere\)/);
   const twiceCtx = { storage: storage() };
   const twice = { ctx: twiceCtx, record: recordOf(twiceCtx) };
   twice.record.migrate();
   assert.equal(twice.record.registerCounts("capture", ["other"], () => ({ other: 1 })).ok, true);
-  assert.throws(() => captureOf(twice.ctx, { record: twice.record, governor: {}, provenance: provenance(twice.ctx.storage) }),
+  assert.throws(() => captureOf(twice.ctx, { record: twice.record, governor: noGovernor, provenance: provenance(twice.ctx.storage) }),
                 /refused its figures: COUNTS_DECLARED \(held by capture\)/);
   const bare = { storage: storage() };
-  assert.ok(captureOf(bare, { record: { declarePurge() {}, transact: (/** @type {() => unknown} */ fn) => fn() }, governor: {}, provenance: provenance(bare.storage) }));
+  assert.ok(captureOf(bare, { record: /** @type {RecordCore} the part this test uses */ (/** @type {unknown} */ ({ declarePurge() {}, transact: (/** @type {() => unknown} */ fn) => fn() })), governor: noGovernor, provenance: provenance(bare.storage) }));
 });
 
 test("R69 (credentials R11): with no credentials handed in, the account is verified against credentials' attesting keys on the instance's own storage", async () => {
   const f = fresh();
   /* a second Capture over the same storage, handed no credentials: it reaches credentialsOf on that storage */
-  const c = new Capture(f.s, { record: f.core, env: {}, governor: {}, provenance: provenance(f.s) });
+  const c = new Capture(f.s, { record: f.core, env: {}, governor: noGovernor, provenance: provenance(f.s) });
   const d = H("a1");
   c.recordCaptureActor({ captureSha: d, actor: "m1" });
   const key = await newKey();

@@ -57,9 +57,9 @@ const partsOf = (a) => {
 const up = (c, bytes, extra = {}) => c.uploadCapture({ bytes, statement: STATEMENT, by: "m1", at: AT, ...extra });
 /* the plane's hand-off, recording what it is given (plane/pending.mjs keepLater) */
 // fixtures-contract: plane keep-later
-/** @param {Capture} c @returns {Array<{sha: string, parts: string[]}>} */
+/** @param {Capture} c @returns {Array<{sha: string | undefined, parts: string[]}>} */
 const handOff = (c) => {
-  /** @type {Array<{sha: string, parts: string[]}>} */
+  /** @type {Array<{sha: string | undefined, parts: string[]}>} */
   const given = [];
   c.keepLater = async (k) => { given.push(k); return { ok: true }; };
   return given;
@@ -104,7 +104,7 @@ test("R103 (F2; G79): with the plane's ledger the keep of a file past MULTIPART_
   /* the plane's alarm: its entry put by the real putFromParts (plane/pending.mjs keep) */
   release();
   const entry = given[0];
-  if (!entry) assert.fail("the plane was handed the keep (asserted above)");
+  if (!entry || entry.sha === undefined) assert.fail("the plane was handed the keep (asserted above)");
   const later = await real.putFromParts(entry.sha, entry.parts);
   assert.equal(later.ok, true);
   assert.equal(sha(heldAt(b, wholeKey(big))), sha(big), "the whole is held after the one alarm");

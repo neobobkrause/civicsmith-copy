@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { H } from "./fixture.mjs";
 import { captureOp } from "../../../src/capture/ops.mjs";
 import { readerFor } from "./reader.mjs";
-/** @import { ReplyValue, ReplyRecord, StoreRead, CaptureStub, AcquireAnswer } from "../../../src/capture/ops.mjs" */
+/** @import { ReplyValue, ReplyRecord, StoreRead, CaptureStub, AcquireAnswer, CaptureEnv, CaptureHandlers } from "../../../src/capture/ops.mjs" */
 
 /** What `v.<path…>` reads, as a plain read gives it; reading through null or undefined fails the test, as the plain read throws.
  *  @param {unknown} v @param {...string} path @returns {unknown} */
@@ -40,7 +40,7 @@ const doAnswer = async (res) => {
 /** @param {string} op */
 const storeSilent = (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502);
 const kept = { ok: true, existed: false, document: { file: "f", locator: "https://t.example/d", capture: { sha256: H("ab") } } };
-const env = { CAPTURES: { put() {}, get() {} } };
+const env = /** @type {CaptureEnv} the part these tests use: a bound bucket, its `put` and `get` stubbed */ (/** @type {unknown} */ ({ CAPTURES: { put() {}, get() {} } }));
 const post = () => new Request("https://p/?op=acquire", { method: "POST", body: JSON.stringify({ locator: "https://t.example/d" }) });
 const READ = { ok: true, result: { reading: { read: true, units: 3 }, text_units: 3 } };
 
@@ -63,8 +63,8 @@ const answers = () => json(READ);
 const door = (stubs) => {
   let n = 0;
   const store = () => stubs[Math.min(n++, stubs.length - 1)] ?? assert.fail("a door is handed its stubs");
-  const h = { json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
-    readAcquired: readerFor({ doAnswer, storeSilent }) };
+  const h = /** @type {CaptureHandlers<Response>} the part op=acquire uses: no requiredArgument or key */ (/** @type {unknown} */ ({ json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
+    readAcquired: readerFor({ doAnswer, storeSilent }) }));
   return { store, calls: () => n, run: () => captureOp("acquire", post(), new URL("https://p/?op=acquire"), env, store, h) };
 };
 /** @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
@@ -112,8 +112,8 @@ test("R73 G27 (fix round 6, control): a read that answers is not retried, and a 
   assert.deepEqual([pick(b, "document", "reading"), d.calls(), only.calls.read], [{ read: true, units: 3 }, 1, 1]);
   const chosen = stub(answers);
   let reads = 0;
-  const h2 = { json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
-    readAcquired: async (/** @type {AcquireAnswer} */ answer) => { reads++; return { body: { ...answer, reading_pending: true } }; } };
+  const h2 = /** @type {CaptureHandlers<Response>} the part op=acquire uses: no requiredArgument or key */ (/** @type {unknown} */ ({ json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
+    readAcquired: async (/** @type {AcquireAnswer} */ answer) => { reads++; return { body: { ...answer, reading_pending: true } }; } }));
   const r = await captureOp("acquire", post(), new URL("https://p/?op=acquire"), env, () => chosen, h2);
   const rb = await answered(r).json();
   assert.deepEqual([pick(rb, "reading_pending"), pick(rb, "diag"), reads], [true, undefined, 1]);
@@ -124,8 +124,8 @@ test("R73 G27 (fix round 6): a readAcquired that itself throws is retried on a f
   let n = 0;
   const store = () => (n++ === 0 ? stub(answers) : fresh);
   let attempts = 0;
-  const h = { json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
-    readAcquired: async (/** @type {AcquireAnswer} */ answer, /** @type {CaptureStub} */ st) => { attempts++; if (st !== fresh) throw Object.assign(new Error("stub broken"), { remote: true }); return readerFor({ doAnswer, storeSilent })(answer, st); } };
+  const h = /** @type {CaptureHandlers<Response>} the part op=acquire uses: no requiredArgument or key */ (/** @type {unknown} */ ({ json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
+    readAcquired: async (/** @type {AcquireAnswer} */ answer, /** @type {CaptureStub} */ st) => { attempts++; if (st !== fresh) throw Object.assign(new Error("stub broken"), { remote: true }); return readerFor({ doAnswer, storeSilent })(answer, st); } }));
   const b = await answered(await quiet(() => captureOp("acquire", post(), new URL("https://p/?op=acquire"), env, store, h))).json();
   assert.deepEqual([pick(b, "document", "reading"), pick(b, "reading_pending"), attempts, n], [{ read: true, units: 3 }, undefined, 2, 2]);
 });
@@ -138,8 +138,8 @@ const keptWith = (render) => ({ ...kept, ...(render ? { render } : {}) });
 const doorWith = (answerBody) => {
   const acquireStub = { fetch: async () => json({ ok: true, result: { status: 200, body: answerBody } }) };
   let reads = 0, stores = 0;
-  const h = { json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
-    readAcquired: async (/** @type {AcquireAnswer} */ answer) => { reads++; return { body: { ...answer, document: { ...answer.document, reading: { read: true } } } }; } };
+  const h = /** @type {CaptureHandlers<Response>} the part op=acquire uses: no requiredArgument or key */ (/** @type {unknown} */ ({ json, storeSilent, doAnswer, storageAbsent: () => json({}, 503), cls: "member", member: true, sessMember: "member:ann", storeName: "bio",
+    readAcquired: async (/** @type {AcquireAnswer} */ answer) => { reads++; return { body: { ...answer, document: { ...answer.document, reading: { read: true } } } }; } }));
   return { reads: () => reads, stores: () => stores, run: () => captureOp("acquire", post(), new URL("https://p/?op=acquire"), env, () => { stores++; return acquireStub; }, h) };
 };
 

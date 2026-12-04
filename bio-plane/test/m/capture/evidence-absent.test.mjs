@@ -9,6 +9,8 @@ import { CAPTURE_CHECKS } from "../../../src/capture/checks.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { ReplyValue } from "../../../src/capture/ops.mjs" */
 /** @import { CaptureOps } from "../../../src/capture/index.mjs" */
+/** @import { CaptureBucket, CaptureStub, CaptureHandlers } from "../../../src/capture/ops.mjs" */
+/** @import { FixtureBucket } from "./fixture.mjs" */
 
 /** What `v.<path…>` reads, as a plain read gives it; reading through null or undefined fails the test, as the plain read throws.
  *  @param {unknown} v @param {...string} path @returns {unknown} */
@@ -19,6 +21,10 @@ const pick = (v, ...path) => path.reduce((/** @type {unknown} */ o, k) => {
 /** The arm `name` of an ops map, run; a missing arm fails the test, as calling it would throw.
  *  @param {CaptureOps} ops @param {string} name */
 const run = (ops, name) => { const arm = ops[name]; if (!arm) return assert.fail(`no ${name} arm`); return arm(); };
+
+/** The fixture's bucket as op=capture's evidence bucket (`env.CAPTURES`): the R2 binding's shape, the part these handlers reach.
+ *  @param {FixtureBucket} b */
+const captures = (b) => ({ CAPTURES: /** @type {CaptureBucket} the part this test uses */ (/** @type {unknown} */ (b)) });
 
 const TRANSLATION = word("refusal.EVIDENCE_NOT_HELD");
 /** @param {ReplyValue} o @param {number} [status] */
@@ -75,7 +81,7 @@ test("R63 R21: op=capture's get of an absent object answers through evidenceAbse
               storeName: "bio", cls: "member" };
   const d = sha("none");
   const r = await captureObjectOp(new Request(`https://p/?op=capture&sha256=${d}`), new URL(`https://p/?op=capture&sha256=${d}`),
-                                  { CAPTURES: b }, h);
+                                  captures(b), h);
   const want = evidenceAbsent(d, "bio", { tokenClass: "member" });
   assert.equal(r.status, want.status);
   assert.deepEqual(await r.json(), want.body);
@@ -93,11 +99,12 @@ test("R63 R21 R68 (N347, N1062): every path of capture that finds no evidence ob
   /** @param {{headers?: {[name: string]: string}}} [extra] */
   const get = (extra = {}) => new Request(`https://p/?op=capture&sha256=${d}`, extra);
   const url = new URL(`https://p/?op=capture&sha256=${d}`);
-  const viaObject = await captureObjectOp(get(), url, { CAPTURES: b }, h);
+  const viaObject = await captureObjectOp(get(), url, captures(b), h);
   answers.push(["captureObjectOp get", viaObject.status, await viaObject.json(), { tokenClass: "member" }]);
-  const ranged = await captureObjectOp(get({ headers: { range: "bytes=0-9" } }), url, { CAPTURES: b }, h);
+  const ranged = await captureObjectOp(get({ headers: { range: "bytes=0-9" } }), url, captures(b), h);
   answers.push(["captureObjectOp ranged get", ranged.status, await ranged.json(), { tokenClass: "member" }]);
-  const viaOp = await captureOp("capture", get(), url, { CAPTURES: b }, () => null, h);
+  const viaOp = await captureOp("capture", get(), url, captures(b), /** @type {() => CaptureStub} op=capture never reaches the store */ (/** @type {unknown} */ (() => null)),
+                                /** @type {CaptureHandlers<Response>} the part op=capture reaches */ (/** @type {unknown} */ (h)));
   assert.ok(viaOp, "op=capture is one of the module's ops");
   answers.push(["captureOp op=capture", viaOp.status, await viaOp.json(), { tokenClass: "member" }]);
   const withStore = fresh({ evidence: bucket() });
@@ -123,7 +130,7 @@ test("R63 R21 R68 (N347, N1062): every path of capture that finds no evidence ob
   /* controls: an object that is held is not refused, and a refusal of another kind keeps its own reason */
   const held = bucket();
   held.held.set(`bio/captures/${d}`, new TextEncoder().encode("bytes"));
-  const ok = await captureObjectOp(get(), url, { CAPTURES: held }, h);
+  const ok = await captureObjectOp(get(), url, captures(held), h);
   assert.equal(ok.status, 200);
   assert.equal(ok.headers.get("x-capture-sha256"), d);
   assert.equal((await withStore.c.reattest({ captureSha: "not a digest" })).reason, "BAD_SHA", "another refusal keeps its own reason");

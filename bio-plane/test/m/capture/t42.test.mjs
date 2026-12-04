@@ -8,6 +8,7 @@ import { Capture, captureOf } from "../../../src/capture/index.mjs";
 import { CAPTURE_PURGED_TABLES, CAPTURE_EXEMPT_TABLES } from "../../../src/capture/schema.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { CaptureGovernor } from "../../../src/acquisition/index.mjs" */
 
 const MINE = [...CAPTURE_PURGED_TABLES, ...CAPTURE_EXEMPT_TABLES];
 /** @param {RecordCore} core */
@@ -30,7 +31,7 @@ function host() {
   const ctx = { storage: s };
   const core = recordOf(ctx, {});
   core.migrate();
-  const c = captureOf(ctx, { record: core, governor: {}, provenance: provenance(s) });
+  const c = captureOf(ctx, { record: core, governor: /** @type {CaptureGovernor} the part these tests use: none of it is called */ ({}), provenance: provenance(s) });
   return { s, ctx, core, c };
 }
 
@@ -52,7 +53,7 @@ test("R87 (T43, N864): before capture's migrate none of its tables is declared a
   assert.doesNotThrow(() => c.migrate());
   assert.deepEqual(capturesOf(core).map((d) => d.name).sort(), [...MINE].sort(), "after migrate: every table");
   assert.deepEqual(c.declareTables(), DECLARED);
-  const second = new Capture(s, { record: core, governor: {}, provenance: provenance(s) });
+  const second = new Capture(s, { record: core, governor: /** @type {CaptureGovernor} the part these tests use: none of it is called */ ({}), provenance: provenance(s) });
   assert.deepEqual(second.declareTables(), DECLARED, "a second instance over the same record: held, the same answer");
   assert.doesNotThrow(() => second.migrate());
   assert.deepEqual(capturesOf(core).map((d) => d.name).sort(), [...MINE].sort(), "still each table once");
@@ -65,7 +66,7 @@ test("R87 (T43, N864): with one of its tables missing it declares none, answerin
   const s2 = storage();
   const core2 = recordOf({ storage: s2 }, {});
   core2.migrate();
-  const c2 = new Capture(s2, { record: core2, governor: {}, provenance: provenance(s2) });
+  const c2 = new Capture(s2, { record: core2, governor: /** @type {CaptureGovernor} the part these tests use: none of it is called */ ({}), provenance: provenance(s2) });
   for (const t of MINE.filter((t) => t !== "task_queue"))
     s2.db.exec(madeBy(s, `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, t));
   assert.deepEqual(c2.declareTables(), NOT_YET, "task_queue absent");
@@ -81,7 +82,7 @@ test("R87 (negative controls): a table of capture's another module holds is a wi
   assert.equal(core.declarePurge("other", [], { exempt: ["task_queue"] }).ok, true, "another module first, on a table still capture's");
   assert.throws(() => c.migrate(), /TABLE_DECLARED \(task_queue\)/);
   assert.equal(capturesOf(core).length, 0, "nothing of capture's declared");
-  const bare = new Capture(storage(), { record: { evidenceStore: () => null }, governor: {}, provenance: null });
+  const bare = new Capture(storage(), { record: /** @type {RecordCore} the part this test uses: no evidence store, no declaration seam */ ({ evidenceStore: () => null }), governor: /** @type {CaptureGovernor} the part these tests use: none of it is called */ ({}), provenance: null });
   const none = { ok: false, module: "capture", declared: false, reason: "NO_DECLARATION_SEAM" };
   assert.deepEqual([bare.declareTables(), bare.declareTables()], [none, none]);
 });
