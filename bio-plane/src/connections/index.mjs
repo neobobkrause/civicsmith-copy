@@ -68,9 +68,11 @@ export { CONNECTION_PAIR_CHECKS, CONNECTION_CHOICE_CHECKS, NO_SUCH_DOCUMENT_CHEC
 
 /** R72: the refusal for a document or record the viewer cannot see or the record does not hold, its code at this one
  *  literal site, with its row (DEC-49) so no other module's code decorates it. */
+/** @param {string | null} target @param {string} [detail] @returns {{ ok: false } & Record<string, unknown>} */
 function noSuchDocument(target, detail) {
   /* DEC-49 REGION is-no-such-document */
   const r = NO_SUCH_DOCUMENT_CHECKS.NO_SUCH_DOCUMENT;
+  /** @type {{ ok: false } & Record<string, unknown>} */
   const out = { ok: false, reason: "NO_SUCH_DOCUMENT", code: "NO_SUCH_DOCUMENT", check: r.check, translation: r.translation, target };
   if (detail) out.detail = detail;
   return out;
@@ -104,41 +106,152 @@ const LINK_VERDICTS = ["contemporaneous", "superseded", "undetermined"];
 /** R29: the machine viewer the system's own re-projection reads through. */
 const SYSTEM_VIEWER = `${MACHINE_CLASS_PREFIX}daemon`;
 /** R5, R8: where each end's reference was read, as the basis says it: both ends, one end, or neither. */
+/** @param {{ ref?: unknown } | null} a @param {{ ref?: unknown } | null} b @returns {string} */
 const readAt = (a, b) => (a && b
   ? localize("connections.index.read_at_both_ends", " (read at {ref} and {ref_2})", { ref: String(a.ref), ref_2: String(b.ref) })
   : a || b
-    ? localize("connections.index.read_at_one_end", " (read at {ref} on one end only; the other reading does not say where)", { ref: String((a || b).ref) })
+    ? localize("connections.index.read_at_one_end", " (read at {ref} on one end only; the other reading does not say where)", { ref: String((a || b)?.ref) })
     : localize("connections.index.read_at_neither", " (neither reading says where in its document the reference was read)"));
 
 /* §8.1's rank (entities R33, K149): A strongest; a grade outside the vocabulary ranks below every one. */
-const rank = (g) => gradeRank[g] || 0;
+/** @param {unknown} g @returns {number} */
+const rank = (g) => /** @type {Record<string, number>} */ (gradeRank)[String(g)] || 0;
 
 /** R34 (FW-8): the weaker of two §8.1 grades — a connection is no stronger than its weaker end. Both ends measure the
  *  same thing on the same scale and neither is null on a connection row; a caller composing anything else short-
  *  circuits a null first (REC-12). Exported for `progressions`' instance grade (map §5.7). */
+/** @param {string} g1 @param {string} g2 @returns {string} */
 export function weakerGrade(g1, g2) {
   return rank(g1) <= rank(g2) ? g1 : g2;
 }
 
-const safeJson = (s) => { try { return s == null ? null : JSON.parse(s); } catch { return null; } };
+/** @param {unknown} s @returns {Record<string, unknown> | null} */
+const safeJson = (s) => { try { return s == null ? null : /** @type {Record<string, unknown>} */ (JSON.parse(String(s))); } catch { return null; } };
+/** @param {unknown} v @returns {string} */
 const str = (v) => (typeof v === "string" ? v.trim() : v == null ? "" : String(v).trim());
+/** @param {unknown} limit @param {number} dflt @param {number} max @returns {number} */
 const clamp = (limit, dflt, max) => Math.max(1, Math.min(Number(limit) || dflt, max));
+/** @param {unknown} s @param {number} n @returns {string} */
 const cut = (s, n) => String(s ?? "").slice(0, n);
 
 /* The entity's kind and label for R1's basis, through entities' R5 read. */
+/** @param {EntitiesDep | undefined} entities @param {unknown} id @returns {{ entity_id: string, kind: string, label: string } | null} */
 function entityOf(entities, id) {
   if (!id || !entities || typeof entities.readEntity !== "function") return null;
   const r = entities.readEntity({ entityId: id });
   return r && r.found && r.entity ? { entity_id: r.entity.entity_id, kind: r.entity.kind, label: r.entity.label } : null;
 }
 
+/* ------------------------------------------------------------------ types the module reads (facades for its providers and its own rows) */
+
+/** @typedef {{ [Symbol.iterator](): Iterator<Record<string, unknown>, undefined, undefined> }} RowCursor rows of one query */
+/** @typedef {{ exec(query: string, ...binds: unknown[]): RowCursor }} SqlExec a SQL executor (workerd `SqlStorage` / `node:sqlite`) */
+/** @typedef {{ sql: SqlExec }} StorageDep the Durable Object storage this module reads its own tables through */
+/** @typedef {Record<string, unknown> | null} FileRead a bundle file as `record.readFile` hands it back */
+/**
+ * @typedef {Object} RecordDep the record-core facade this module uses
+ * @property {<T>(fn: () => T) => T} transact
+ * @property {(bundleId: string) => ({ id: string, type?: unknown } | null)} bundleInfo
+ * @property {(bundleId: string, path: string) => FileRead} readFile
+ * @property {(bundleId: string) => ({ bundleSha: string, type?: unknown, title?: unknown, currentState?: unknown } | null)} head
+ * @property {(bundleId: string) => (string[] | null)} livePaths
+ * @property {(owner: string, tables: unknown) => ({ ok?: boolean, reason?: string, table?: string } | null | undefined)} declareTable
+ * @property {(owner: string, keys: string[], fn: (hid: unknown) => unknown) => ({ ok?: boolean, reason?: string, heldBy?: string } | null | undefined)} [registerCounts]
+ */
+/**
+ * @typedef {Object} MembershipDep the membership facade this module uses
+ * @property {(bundleId: unknown, viewer: unknown) => boolean} inSight
+ * @property {(stamp: unknown) => ({ handle?: string | null, cover?: string | null } | null)} memberFacts
+ * @property {(bundle: string, viewer: unknown) => (Record<string, unknown> | null)} existenceAct
+ * @property {(bundle: string, identity: unknown, need: string, op: string) => (Record<string, unknown> | null)} projectAuthority
+ */
+/**
+ * @typedef {Object} PromotionDep the promotion facade this module uses
+ * @property {(args: Record<string, unknown>) => (({ ok: boolean, reason?: string, bundleSha?: string } & Record<string, unknown>) | null | undefined)} promote
+ * @property {(owner: string, step: { project: (c: PromotionContext) => unknown }) => unknown} registerStep
+ * @property {(name: string, owner: string, fn: (id: string) => unknown) => unknown} registerFact
+ * @property {(owner: string, fn: (e: { bundleId: string, replay?: boolean }) => unknown) => unknown} onCommitted
+ */
+/** @typedef {{ provenance?: { captureGrade?: (sha: string) => ({ grade?: string, why?: unknown } | null) } }} ContentDep */
+/**
+ * @typedef {Object} ExtractionDep
+ * @property {(args: { sha: string, viewer: unknown, env: unknown }) => Promise<{ body?: Record<string, unknown> }>} pdfStructure
+ * @property {(owner: string, fn: (e: { captureSha: string }) => unknown) => unknown} [onReading]
+ */
+/** @typedef {{ resolveLinks(args: { sourceCapture: unknown, at: unknown, viewer: unknown }): { links?: LinkResolution[], tally?: { offsite?: number } } }} CaptureDep */
+/**
+ * @typedef {Object} EntitiesDep
+ * @property {(args: { entityId: unknown }) => ({ found?: boolean, entity?: { entity_id: string, kind: string, label: string, at?: unknown } } | null)} readEntity
+ * @property {(id: string) => boolean} [has]
+ * @property {(owner: string, fn: (e: { entityId: string }) => unknown) => unknown} [onResolved]
+ * @property {(args: { relationId: string }) => ({ ok?: boolean, found?: boolean, relation?: RelationRow | null })} [readRelation]
+ */
+/** @typedef {{ relation_id: string, from_entity: string, to_entity: string, relation: string, withdrawn?: unknown }} RelationRow */
+/** @typedef {{ resolution?: string, target_bundle?: string | null, address?: unknown, fragment?: unknown, verdict?: unknown, basis?: unknown, target_capture?: unknown, target_retrieved?: unknown }} LinkResolution */
+/** @typedef {{ bundleId: string, refsReplaced?: Array<{ target_id: string, kind: string }>, files?: Array<{ path?: unknown, text?: unknown }> } & Record<string, unknown>} PromotionContext */
+/** @typedef {{ from: string, to: string, rel: string, asserted_by: string, address: unknown, fragment?: unknown, verdict?: unknown, basis?: unknown, target_capture?: unknown, target_retrieved?: unknown }} Edge a resolved `links_to` edge of a source document */
+/**
+ * @typedef {Object} Deps the constructor argument
+ * @property {StorageDep} storage
+ * @property {RecordDep} record
+ * @property {MembershipDep} membership
+ * @property {PromotionDep} promotion
+ * @property {ContentDep} content
+ * @property {ExtractionDep} extraction
+ * @property {CaptureDep} capture
+ * @property {EntitiesDep} entities
+ * @property {Record<string, unknown> | null} [env]
+ * @property {(() => string) | undefined} [now]
+ */
+/**
+ * @typedef {Object} ConnectionRow a row of the `connections` table (R59)
+ * @property {string} a_capture_sha
+ * @property {string} b_capture_sha
+ * @property {string} entity_id
+ * @property {string} a_bundle_id
+ * @property {string} b_bundle_id
+ * @property {string} a_grade
+ * @property {string} b_grade
+ * @property {string} grade
+ * @property {number} established
+ * @property {string} asserted_by
+ * @property {string | null} basis
+ * @property {string | null} at
+ * @property {string | null} a_ref
+ * @property {string | null} a_pos_kind
+ * @property {string | null} a_pos
+ * @property {string | null} a_pos_ref
+ * @property {string | null} b_ref
+ * @property {string | null} b_pos_kind
+ * @property {string | null} b_pos
+ * @property {string | null} b_pos_ref
+ * @property {string | null} pair_rule
+ */
+/** @typedef {{ capture_sha: string, bundle_id: string, grade: string, ref: unknown }} ResolutionScanRow */
+/** @typedef {{ ref: string, grade: string, pos_kind: string | null, pos: string | null, pos_ref: string | null, occurrence: string | null, seq?: number }} ReadingRefRow */
+/** @typedef {{ entity_id: string, documents: number, document_limit: number, resolution_rows: number, pair_limit: number, truncated: number, at: string }} DerivationRow */
+/** @typedef {{ content_id: string, capture_sha: string, bundle_id: string, extent_kind: string, extent: string | null, ref: string | null, stale: unknown }} ContentRow */
+/** @typedef {{ bundle_id: string, target_id: string, kind: string }} RefRow */
+/** @typedef {{ connection_id: number, kind: string, a_bundle_id: string, b_bundle_id: string, origin: string, grade: string, established: number, asserted_by: string, author: string | null, basis: string | null, timing: string | null, a_address: string | null, b_address: string | null, at: string }} AssertedRow */
+/** @typedef {{ target?: unknown, rel?: unknown, status?: unknown, note?: unknown }} RefEntry one `references[]` entry of a bundle's frontmatter */
+
+/** Read one frontmatter `references[]` entry as a map, or null for a scalar/list (R2: the module reads its own documents' references). @param {unknown} x @returns {RefEntry | null} */
+const refEntry = (x) => (x && typeof x === "object" && !Array.isArray(x)) ? /** @type {RefEntry} */ (x) : null;
+
+/** @typedef {{ entityId: string, count: number, documents: number, truncated: boolean, entityKnown: boolean, assertedBy: string }} DerivedEvent what R3's listeners are handed after a derivation */
+/** @typedef {{ module: string, fn: (e: DerivedEvent) => unknown, seq: number }} Listener */
+/** @typedef {{ module: string, fn: (entityId: string, ctx: { hasArtifact: boolean, enteredAt: unknown }) => unknown }} DerivationProvider */
+
 /* ------------------------------------------------------------------ the module */
 
 export class Connections {
-  #listeners = [];         // R3: {module, fn, seq}, in the modules' total order
-  #derivationProvider = null;   // R5: {module, fn}
+  /** @type {Listener[]} R3: in the modules' total order */
+  #listeners = [];
+  /** @type {DerivationProvider | null} R5 */
+  #derivationProvider = null;
 
-  constructor({ storage, record, membership, promotion, content, extraction, capture, entities, env = null, now } = {}) {
+  /** @param {Deps} deps */
+  constructor({ storage, record, membership, promotion, content, extraction, capture, entities, env = null, now } = /** @type {Deps} */ ({})) {
     this.storage = storage;
     this.sql = storage.sql;
     this.record = record;
@@ -154,27 +267,36 @@ export class Connections {
     this.stepSources = new StepSources(this);
   }
 
+  /** @param {string} q @param {...unknown} a @returns {Record<string, unknown>[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
+  /** @param {string} q @param {...unknown} a @returns {Record<string, unknown> | null} */
   #one(q, ...a) { for (const r of this.sql.exec(q, ...a)) return r; return null; }
+  /** @template T @param {() => T} fn @returns {T} */
   #transact(fn) { return this.record.transact(fn); }
 
   migrate() { migrateConnections(this.sql); }
 
   /* The one count behind R60 and R61: `table`'s rows, less (with `hid`) the rows any of whose `keys` names a bundle in
      `hid`. `COALESCE(k, '')`: a NULL key names no bundle, and `NULL NOT IN (…)` is NULL, which would drop the row. */
+  /** @param {unknown} hid @param {string} table @param {...string} keys @returns {number} */
   #count(hid, table, ...keys) {
-    const hidden = !!hid && typeof hid === "object" && typeof hid.sql === "string";
-    const args = hidden && Array.isArray(hid.args) ? hid.args : [];
-    const conds = hidden ? keys.map((k) => `COALESCE(${k}, '') NOT IN ${hid.sql}`) : [];
-    return this.#one(`SELECT count(*) AS c FROM ${table}${conds.length ? ` WHERE ${conds.join(" AND ")}` : ""}`,
-                     ...(hidden ? keys.flatMap(() => args) : [])).c;
+    const h = hid && typeof hid === "object" ? /** @type {{ sql?: unknown, args?: unknown }} */ (hid) : null;
+    const hidSql = h && typeof h.sql === "string" ? h.sql : null;
+    const args = hidSql && Array.isArray(h?.args) ? h.args : [];
+    const conds = hidSql ? keys.map((k) => `COALESCE(${k}, '') NOT IN ${hidSql}`) : [];
+    const row = /** @type {{ c: number }} */ (this.#one(
+      `SELECT count(*) AS c FROM ${table}${conds.length ? ` WHERE ${conds.join(" AND ")}` : ""}`,
+      ...(hidSql ? keys.flatMap(() => args) : [])));
+    return row.c;
   }
 
   /** R60 (record-core R63): this module's figures, each counted as the legacy store's `#counts` took it. `hid` is the
    *  bundles the caller may not see (`{sql, args}`), or null for a whole count: a figure keyed on a bundle column
    *  leaves out the rows whose column names one in `hid` (a null column names none, and is counted); a figure with
    *  no such column counts every row. Synchronous; writes nothing. */
+  /** @param {unknown} [hid] */
   counts(hid = null) {
+    /** @param {string} table @param {...string} keys */
     const n = (table, ...keys) => this.#count(hid, table, ...keys);
     return { connections: n("connections", "a_bundle_id", "b_bundle_id"),
              connectionPairChoices: n("connection_pair_choices", "a_bundle_id", "b_bundle_id"),
@@ -184,6 +306,7 @@ export class Connections {
   /** R61 (K882, N454): the `refs` figure, `{refs}` for `REFS_COUNT_KEYS`, for plane's own stats sight: the rows of
    *  `refs` less those whose `bundle_id` or `target_id` names a bundle in `hid` (a NULL key names none, and is
    *  counted); a null `hid` counts whole. Registered nowhere; synchronous; writes nothing. */
+  /** @param {unknown} [hid] */
   refsCounts(hid = null) {
     return { refs: this.#count(hid, "refs", "bundle_id", "target_id") };
   }
@@ -192,6 +315,8 @@ export class Connections {
 
   /** One bundle id through the viewer: the id, or null for one the viewer may not see; a row naming no bundle is left
    *  alone. A machine sees everything; an absent or unrecognised viewer nothing (fail closed). Memoised per call. */
+  /** @param {unknown} viewer (the returned reader keeps the id or answers null; its id stays loose so it satisfies the
+   *  sibling facades' predicate shape — see the conversion report's facade note) */
   redactor(viewer) {
     const gate = viewerPredicate(viewer);
     if (gate.scope === "member") return (id) => id ?? null;
@@ -205,9 +330,11 @@ export class Connections {
     };
   }
 
+  /** @param {unknown} bundleId @param {unknown} viewer @returns {boolean} */
   sees(bundleId, viewer) { return this.membership.inSight(bundleId, viewer); }
 
-  /** The same question as SQL over a QUALIFIED column (an unqualified one binds to the gate's own `bundles`). */
+  /** The same question as SQL over a QUALIFIED column (an unqualified one binds to the gate's own `bundles`).
+   *  @param {string} col @param {unknown} viewer @returns {{ sql: string, args: unknown[] }} */
   #bundleGate(col, viewer) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/.test(col))
       throw new Error(`REFUSED: the bundle gate needs a qualified column (got ${col})`);
@@ -223,10 +350,12 @@ export class Connections {
   /** R3 (N202): a later module registers once (`observation-log` records each derivation). A malformed or second
    *  registration is refused by membership's one site for it (its R81); the listeners run in the modules' total order
    *  (its R83's `MODULE_ORDER`; an unknown module last, in the order it registered). */
+  /** @param {string} module @param {(e: DerivedEvent) => unknown} fn */
   onDerived(module, fn) {
     const refused = listenerRefusal(this.#listeners, module, fn);
     if (refused) return refused;
     this.#listeners.push({ module, fn, seq: this.#listeners.length });
+    /** @param {string} m */
     const at = (m) => { const i = MODULE_ORDER.indexOf(m); return i === -1 ? Infinity : i; };
     this.#listeners.sort((x, y) => (at(x.module) - at(y.module)) || (x.seq - y.seq));
     return { ok: true, module };
@@ -234,12 +363,13 @@ export class Connections {
 
   /** R5: the provider of an entity's derivation statement (`observation-log`, which reads its own log), once; it is
    *  called as `fn(entityId, {hasArtifact, enteredAt})`. */
+  /** @param {unknown} module @param {unknown} fn */
   registerDerivationProvider(module, fn) {
     if (typeof module !== "string" || !module || typeof fn !== "function")
       return { ok: false, reason: "PROVIDER_MALFORMED", detail: localize("connections.index.provider_names_module", "a provider names the module that registers it and its function") };
     if (this.#derivationProvider)
       return { ok: false, reason: "PROVIDER_DECLARED", module, detail: localize("connections.index.provider_already_provides", "{module} already provides the derivation statement", { module: String(this.#derivationProvider.module) }) };
-    this.#derivationProvider = { module, fn };
+    this.#derivationProvider = { module, fn: /** @type {DerivationProvider["fn"]} */ (fn) };
     return { ok: true, module };
   }
 
@@ -691,7 +821,7 @@ export class Connections {
           continue;
         }
       }
-      if (!bad) { reaching.push({ ...entry, why: localize("connections.index.read_inside_reference", "the determining reference was read at {ref}, inside {ref_2}", { ref: String((side === "a" ? view.determining_pair.a_position : view.determining_pair.b_position).ref), ref_2: String(row.ref) }) });
+      if (!bad) { reaching.push({ ...entry, why: localize("connections.index.read_inside_reference", "the determining reference was read at {ref}, inside {ref_2}", { ref: String((/** @type {{ ref: unknown }} */ (side === "a" ? view.determining_pair.a_position : view.determining_pair.b_position)).ref), ref_2: String(row.ref) }) });
                   continue; }
       (bad.code === "CONNECTION_PAIR_OUTSIDE_EXTENT" ? outside : undetermined)
         .push({ ...entry, code: bad.code, check: bad.check, translation: bad.translation, why: bad.detail });
@@ -849,14 +979,16 @@ export class Connections {
   /** R19: the promotion's projection — the bundle's edges replaced by its document's `references[]`, one per (target,
    *  relation), in the promotion's transaction. The edges it replaced are left on the context as `refsReplaced`
    *  (`[{target_id, kind}]`) for a later step that must un-tell what a revision dropped (`inquiry`'s supersedes). */
+  /** @param {PromotionContext} c @returns {null} */
   projectRefs(c) {
     const bundleId = c.bundleId;
-    c.refsReplaced = this.#rows(`SELECT target_id, kind FROM refs WHERE bundle_id=?`, bundleId);
+    c.refsReplaced = /** @type {Array<{ target_id: string, kind: string }>} */ (this.#rows(`SELECT target_id, kind FROM refs WHERE bundle_id=?`, bundleId));
     this.sql.exec(`DELETE FROM refs WHERE bundle_id=?`, bundleId);
     const md = (c.files || []).find((f) => f.path === "bundle.md");
     const fmRefs = md && typeof md.text === "string" ? (parseFrontmatter(md.text).data?.references ?? []) : [];
-    for (const t of Array.isArray(fmRefs) ? fmRefs : []) {
-      if (!t || typeof t !== "object" || typeof t.target !== "string") continue;
+    for (const raw of Array.isArray(fmRefs) ? fmRefs : []) {
+      const t = refEntry(raw);
+      if (!t || typeof t.target !== "string") continue;
       this.sql.exec(`INSERT OR REPLACE INTO refs (bundle_id,target_id,kind) VALUES (?,?,?)`,
                     bundleId, t.target, typeof t.rel === "string" ? t.rel : "");
     }
@@ -865,24 +997,27 @@ export class Connections {
 
   /** R22 (D-267): is the edge from `citingId` to `targetId` recorded WITHDRAWN in the citing document? Severance only
    *  narrows on evidence: an unreadable document, or no entry for the target, is LIVE. `rel` narrows or is null. */
+  /** @param {string} citingId @param {string} targetId @param {string | null} [rel] @returns {boolean} */
   edgeSevered(citingId, targetId, rel = null) {
     const md = this.record.readFile(citingId, "bundle.md");
     if (!md || typeof md.text !== "string") return false;
     const refs = parseFrontmatter(md.text).data?.references;
-    const entry = (Array.isArray(refs) ? refs : [])
+    const entry = (Array.isArray(refs) ? refs : []).map(refEntry)
       .find((x) => x && x.target === targetId && (rel === null || x.rel === rel));
     return !!entry && entry.status === "severed";
   }
 
   /** R22 (REC-19): THE ONE live-cites predicate — who cites INTO a bundle, partitioned by the edge's status, sorted. */
+  /** @param {string} id @returns {{ confirmed: string[], severed: string[] }} */
   citesInto(id) {
-    const confirmed = [], severed = [];
-    for (const r of this.#rows(`SELECT bundle_id FROM refs WHERE target_id=? AND kind='cites'`, id))
+    /** @type {string[]} */ const confirmed = [];
+    /** @type {string[]} */ const severed = [];
+    for (const r of /** @type {{ bundle_id: string }[]} */ (this.#rows(`SELECT bundle_id FROM refs WHERE target_id=? AND kind='cites'`, id)))
       (this.edgeSevered(r.bundle_id, id, "cites") ? severed : confirmed).push(r.bundle_id);
     return { confirmed: confirmed.sort(), severed: severed.sort() };
   }
 
-  /** R23: the fact `citedBy` promotion's R16 (`CITED`) reads: the confirmed citers. */
+  /** R23: the fact `citedBy` promotion's R16 (`CITED`) reads: the confirmed citers. @param {string} id @returns {string[]} */
   citedBy(id) { return this.citesInto(id).confirmed; }
 
   /** R20 (REC-25, `op=backlinks`): every edge INTO a target, the citing bundles filtered by the viewer (Membership v2
@@ -890,44 +1025,47 @@ export class Connections {
    *  absent one. A citer the viewer may not see is withheld whole, and the answer says only that one was:
    *  `out_of_view: true` (DEC-36, K903 (4)), asked by one ungated `EXISTS` beside the gated read, so nothing of the
    *  withheld citer (its id, title, type, state, relation, or how many) reaches the answer. */
+  /** @param {{ target?: unknown, viewer?: unknown }} [args] */
   backlinks({ target = null, viewer = null } = {}) {
     if (!target) return { ok: false, reason: "NO_TARGET", detail: localize("connections.index.backlinks_need_target", "backlinks are asked of an object: pass target=<record id>") };
-    if (!this.sees(target, viewer)) return noSuchDocument(target);
+    const targetId = String(target);
+    if (!this.sees(targetId, viewer)) return noSuchDocument(targetId);
     const gate = viewerPredicate(viewer);
-    const rows = this.#rows(
+    const rows = /** @type {Array<{ from_id: string, rel: string, from_type: unknown, from_title: unknown, from_state: unknown }>} */ (this.#rows(
       `SELECT r.bundle_id AS from_id, r.kind AS rel, b.object_type AS from_type,
               b.title AS from_title, b.current_state AS from_state
          FROM refs r JOIN bundles b ON b.bundle_id = r.bundle_id
         WHERE r.target_id = ? AND (${gate.sql})
-        ORDER BY r.bundle_id, r.kind`, target, ...gate.args);
+        ORDER BY r.bundle_id, r.kind`, targetId, ...gate.args));
     const out = [];
     for (const r of rows) {
-      let status = null, note = null;
+      /** @type {unknown} */ let status = null;
+      /** @type {unknown} */ let note = null;
       const md = this.record.readFile(r.from_id, "bundle.md");
       if (md && typeof md.text === "string") {
         const refs = parseFrontmatter(md.text).data?.references;
-        const entry = (Array.isArray(refs) ? refs : []).find((x) => x && x.rel === r.rel && x.target === target);
+        const entry = (Array.isArray(refs) ? refs : []).map(refEntry).find((x) => x && x.rel === r.rel && x.target === targetId);
         if (entry) { status = entry.status ?? "confirmed"; note = entry.note ?? null; }
       }
       out.push({ from: r.from_id, from_type: r.from_type, from_title: r.from_title, from_state: r.from_state,
-                 rel: r.rel, status: status ?? "confirmed", note });
+                 rel: r.rel, status: /** @type {string} */ (status ?? "confirmed"), note: /** @type {string | null} */ (note) });
     }
     /* Whether any edge into the target comes from a citer the gate did not pass: the same join, with exactly the rows
        the gated read leaves out (`IS NOT 1`: a gate that answers NULL withholds as surely as one that answers 0). */
     const withheld = gate.scope === "member" ? null : this.#one(
       `SELECT 1 AS x FROM refs r JOIN bundles b ON b.bundle_id = r.bundle_id
-        WHERE r.target_id = ? AND ((${gate.sql}) IS NOT 1) LIMIT 1`, target, ...gate.args);
-    return { ok: true, target, backlinks: out, ...(withheld ? { out_of_view: true } : {}) };
+        WHERE r.target_id = ? AND ((${gate.sql}) IS NOT 1) LIMIT 1`, targetId, ...gate.args);
+    return { ok: true, target: targetId, backlinks: out, ...(withheld ? { out_of_view: true } : {}) };
   }
 
   /** R21 (C-6.2, `op=dangling`): every edge whose target no bundle holds; a hidden citing bundle's edge withheld whole.
-   *  The target is not gated: it names nothing. */
+   *  The target is not gated: it names nothing. @param {unknown} [viewer] @returns {Array<{ bundle_id: string, target_id: string }>} */
   dangling(viewer = null) {
     const seen = this.#bundleGate("r.bundle_id", viewer);
-    return this.#rows(
+    return /** @type {Array<{ bundle_id: string, target_id: string }>} */ (this.#rows(
       `SELECT r.bundle_id, r.target_id FROM refs r
          LEFT JOIN bundles tgt ON tgt.bundle_id=r.target_id
-        WHERE tgt.bundle_id IS NULL AND (${seen.sql})`, ...seen.args);
+        WHERE tgt.bundle_id IS NULL AND (${seen.sql})`, ...seen.args));
   }
 
   /* ================================================================ link projection (R24–R29, R32) */
@@ -939,16 +1077,18 @@ export class Connections {
    *  connection, apart from derived ones (R32). A self-edge is dropped; a target no bundle claims is counted
    *  `skipped_unregistered`. `bundle` naming a bundle the viewer cannot see, or none, is refused as not held (R27);
    *  a PROJECT source needs the actor to have joined it (REC-134, D-722 (2)). */
+  /** @param {{ sourceCapture?: unknown, sourceBundle?: unknown, at?: unknown, viewer?: unknown, identity?: unknown }} [args] */
   projectLinks({ sourceCapture, sourceBundle = null, at = null, viewer = null, identity = null } = {}) {
     const seen = this.capture.resolveLinks({ sourceCapture, at, viewer: viewer ?? null });
     if (!seen.links || !seen.links.length) return { projected: 0, edges: [] };
-    let bundle = sourceBundle;
+    /** @type {string | null} */
+    let bundle = /** @type {string | null} */ (sourceBundle ?? null);
     if (bundle) {
       const named = this.record.bundleInfo(bundle);
       { const existence = named ? this.membership.existenceAct(bundle, viewer) : null; if (existence) return existence; }
       if (!named || !this.sees(bundle, viewer)) return noSuchDocument(bundle);
     } else {
-      const reg = this.#one(`SELECT bundle_id FROM register WHERE capture_sha = ?`, sourceCapture);
+      const reg = /** @type {{ bundle_id: string } | null} */ (this.#one(`SELECT bundle_id FROM register WHERE capture_sha = ?`, sourceCapture));
       bundle = reg ? reg.bundle_id : null;
     }
     if (!bundle) return { projected: 0, edges: [],
@@ -958,6 +1098,7 @@ export class Connections {
       const denied = this.membership.projectAuthority(bundle, identity, "joined", "linkproject");
       if (denied) return denied;
     }
+    /** @type {Edge[]} */
     const edges = [];
     let unregistered = 0, self = 0;
     for (const l of seen.links) {
@@ -979,12 +1120,13 @@ export class Connections {
     return { projected: edges.length, source_bundle: bundle, edges,
       skipped_self: self, skipped_unregistered: unregistered, unresolved: seen.tally ? seen.tally.offsite : 0,
       references_written: written.added ?? 0, promoted: !!written.promoted,
-      ...(written.bundleSha ? { bundleSha: written.bundleSha } : {}),
+      ...(("bundleSha" in written && written.bundleSha) ? { bundleSha: written.bundleSha } : {}),
       note: localize("connections.index.only_resolved_links_project_and", "only resolved links project, and only to a target some record has registered. skipped_unregistered counts targets whose BYTES the record holds while no record claims them: those become edges when the target is promoted. Each edge is written into the source document's references as links_to and never cites, because the source asserted it and not the team; a member promoting it to cites is a member's act.") };
   }
 
   /* R28: the links not already in the source document's references[], appended there by ONE promotion of the source
      (every other file carried byte for byte), so the edges are the document's own and R19 keeps them. */
+  /** @param {string} bundle @param {Edge[]} edges @param {unknown} identity */
   #writeLinkReferences(bundle, edges, identity) {
     const md = this.record.readFile(bundle, "bundle.md");
     const head = this.record.head(bundle);
@@ -992,7 +1134,7 @@ export class Connections {
       return { ok: false, reason: "NO_DOCUMENT", detail: localize("connections.index.source_document_not_held", "the source record's document is not held as text, so its links cannot be written into it") };
     const parsed = parseFrontmatter(md.text);
     const held = new Set((Array.isArray(parsed.data?.references) ? parsed.data.references : [])
-      .filter((x) => x && x.rel === "links_to").map((x) => x.target));
+      .map(refEntry).filter((x) => x?.rel === "links_to").map((x) => x?.target));
     const add = edges.filter((e) => !held.has(e.to));
     if (!add.length) return { ok: true, promoted: false, added: 0 };
     const when = this.now();
@@ -1004,7 +1146,7 @@ export class Connections {
       verdict: LINK_VERDICTS.includes(e.verdict) ? e.verdict : "undetermined", note: quoted(e.address) })));
     if (!text) return { ok: false, reason: "UNSPLICEABLE_REFERENCES",
                         detail: localize("connections.index.references_block_shape", "the source document's references block is not in a shape this act can extend in place") };
-    text = setScalar(text, "last_updated", `"${when}"`);
+    text = /** @type {string} */ (setScalar(text, "last_updated", `"${when}"`));
     const by = typeof identity === "string" && identity.trim() ? identity.trim() : "system";
     const entry = localize("connections.index.session_when_projected_length_link", "### Session {when} | Projected {length} link{v1} | {by}\nTrigger: op=linkproject\nChanges: links_to edges added to {map}, each the source's own link, resolved to a held document; asserted by the source, never by the team.\n", { when: String(when), length: String(add.length), v1: String(add.length === 1 ? "" : "s"), by: String(by), map: String(add.map((e) => e.to).join(", ")) });
     const logAt = text.indexOf("## Session Log");
@@ -1014,6 +1156,7 @@ export class Connections {
       const end = nxt === -1 ? text.length : nxt + 1;
       text = text.slice(0, end) + entry + "\n" + text.slice(end);
     }
+    /** @type {Array<Record<string, unknown>>} */
     const carried = [];
     for (const path of this.record.livePaths(bundle) || []) {
       if (path === "bundle.md") continue;
@@ -1024,7 +1167,7 @@ export class Connections {
         : { path, blobSha: f.blobSha, sha256: f.sha256, bytes: f.bytes });
     }
     const bytes = new TextEncoder().encode(text);
-    const fm = parseFrontmatter(text).data || {};
+    const fm = parseFrontmatter(text).data || /** @type {Record<string, unknown>} */ ({});
     const r = this.promotion.promote({
       bundleId: bundle, base: head.bundleSha,
       snapKey: `${when.replace(/[-:.]/g, "")}_links_${randHex(4)}`, author: by,
@@ -1040,6 +1183,7 @@ export class Connections {
   /* R32: the source's own link between two held documents, grade A, asserted by the source, kept apart from derived
      rows; `timing` says whether the link's contemporaneity was established (a verdict other than contemporaneous is
      undetermined, labelled so). */
+  /** @param {string} bundle @param {Edge} e @param {unknown} sourceCapture @param {string} at */
   #upsertSourceConnection(bundle, e, sourceCapture, at) {
     const timing = e.verdict === "contemporaneous" ? "contemporaneous" : "undetermined";
     const basis = localize("connections.why.source_document_linked", "the source document linked to {to} by the address {address}, resolved to a capture the record holds; {value}", { to: String(e.to), address: String(cut(e.address, 300)), value: String(timing === "contemporaneous"
@@ -1293,19 +1437,22 @@ export class Connections {
    *  kind `mentioned_together`. Reads; never derives. R69: for an entity node, the sources attached to the declared
    *  steps it is an end of, as the kind `step_source` (`./stepsources.mjs`). A node is an entity or a document, never
    *  both, so the read is the one its node names. */
+  /** @param {unknown} args */
   neighbours(args) {
-    const node = args && typeof args === "object" ? args.node : null;
+    const node = args && typeof args === "object" ? /** @type {Record<string, unknown>} */ (args).node : null;
     if (typeof node === "string" && node && this.entities && typeof this.entities.has === "function" && this.entities.has(node))
       return this.stepSources.neighbours(args);
-    return mentionedNeighbours(this, args, { positionOf: (r, side) =>
-      readingSourceFromColumns(r[`${side}_pos_kind`], r[`${side}_pos`], r[`${side}_pos_ref`]) });
+    return mentionedNeighbours(/** @type {import('./mentioned.mjs').MentionedK} */ (/** @type {unknown} */ (this)), args, { positionOf: (r, side) => {
+      const row = /** @type {Record<string, unknown>} */ (r);
+      return side === "a" ? readingSourceFromColumns(row.a_pos_kind, row.a_pos, row.a_pos_ref)
+                          : readingSourceFromColumns(row.b_pos_kind, row.b_pos, row.b_pos_ref); } });
   }
 
-  /** R65: how many captures resolving to `entityId` sit in a bundle the viewer may see. */
+  /** R65: how many captures resolving to `entityId` sit in a bundle the viewer may see. @param {unknown} entityId @param {unknown} viewer @returns {number} */
   visibleCaptureCount(entityId, viewer) {
     const seen = this.#bundleGate("r.bundle_id", viewer);
-    return this.#one(`SELECT count(DISTINCT r.capture_sha) AS n FROM resolutions r WHERE r.entity_id = ? AND (${seen.sql})`,
-                     entityId, ...seen.args).n;
+    return (/** @type {{ n: number }} */ (this.#one(`SELECT count(DISTINCT r.capture_sha) AS n FROM resolutions r WHERE r.entity_id = ? AND (${seen.sql})`,
+                     entityId, ...seen.args))).n;
   }
 
   /** R64: what `entityId`'s last derivation's bounds did, or null when none is recorded. */
@@ -1332,6 +1479,7 @@ export class Connections {
 
 /** R13 as the earned-basis registry states an axis: a reaching grade is the value a portion leg may state
  *  (`mode: value`); otherwise the axis is undetermined and says which kind of undetermined, never none. */
+/** @param {{ grade?: string | null, established?: boolean, counts?: { connections?: number, undetermined?: number }, why?: unknown }} s */
 export function portionConnectionAxis(s) {
   if (s.grade != null)
     return { determined: true, grain: "portion", mode: "value", grade: s.grade, established: s.established, why: s.why };
@@ -1347,6 +1495,7 @@ export function portionConnectionAxis(s) {
 }
 
 /** R19: the edges of `kind` a promotion's projection replaced (`refsReplaced` on its context), for a later step. */
+/** @param {{ refsReplaced?: Array<{ target_id: string, kind: string }> } | null | undefined} c @param {string} kind @returns {string[]} */
 export function refsReplacedOf(c, kind) {
   return (c && Array.isArray(c.refsReplaced) ? c.refsReplaced : []).filter((r) => r.kind === kind).map((r) => r.target_id);
 }
@@ -1386,20 +1535,25 @@ function setScalar(text, key, value) {
   return lines.join("\n");
 }
 
+/** @param {number} n @returns {string} */
 function randHex(n) {
   return [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** @type {WeakMap<object, Connections>} */
 const instances = new WeakMap();
 /* R62: the instances created in this isolate, for the registered read when the caller names no `host`. */
-let created = 0, latest = null;
+let created = 0;
+/** @type {Connections | null} */
+let latest = null;
 
 /** R62: the owner's read as registered: the instance of the caller's `host` (an argument `connection-grammar`'s
  *  registry passes through unchanged, R19), else the one instance this isolate created; with several and no `host`
  *  the read cannot say whose record it reads, and refuses. */
+/** @param {unknown} args */
 export function registeredNeighbours(args) {
-  const a = args && typeof args === "object" ? args : {};
-  const k = a.host ? instances.get(a.host) : created === 1 ? latest : null;
+  const a = /** @type {Record<string, unknown>} */ (args && typeof args === "object" ? args : {});
+  const k = a.host ? instances.get(/** @type {object} */ (a.host)) : created === 1 ? latest : null;
   if (!k) return { refused: a.host || created === 0 ? "OWNER_NOT_READY" : "OWNER_HOST_AMBIGUOUS",
                    why: a.host || created === 0 ? localize("connections.why.connections_instance_held", "no connections instance is held for this host yet")
                      : localize("connections.why.several_records_open", "several records are open in this isolate and the read names no host, so whose connections to read is not known") };
@@ -1417,23 +1571,28 @@ export const MENTIONED_REGISTRATION = registerOwner({ owner: MENTIONED_OWNER, ki
  *  first call only. At creation it declares its tables (R36), registers its figures (R60) and registers its projection and fact with promotion
  *  (R19, R23), its link notice (R29) and its re-derivation with extraction (R49), and marks dirt on entities'
  *  `onResolved` (R17). */
+/** @param {any} host the Durable Object `ctx` (its shape varies by provider factory; passed through unchanged) @param {Partial<Deps>} [deps] @returns {Connections} */
 export function connectionsOf(host, deps) {
   let k = instances.get(host);
   if (!k) {
     const d = deps || {};
-    const record = d.record || recordOf(host);
-    const membership = d.membership || membershipOf(host, { record });
-    const promotion = d.promotion || promotionOf(host, { record, membership });
+    const record = /** @type {RecordDep} */ (d.record || recordOf(host));
+    /* The provider factories want their owners' full record/membership services; this module declares only the
+       facade it uses, so the wiring passes the live instances through loosely (they are the full services at run time). */
+    const wire = /** @type {any} */ (record);
+    const membership = /** @type {MembershipDep} */ (d.membership || membershipOf(host, { record: wire }));
+    const wireM = /** @type {any} */ (membership);
+    const promotion = /** @type {PromotionDep} */ (d.promotion || promotionOf(host, { record: wire, membership: wireM }));
     /* K155: a module this one creates is created with this module's `env`. capture, extraction and host-governor
        keep the FIRST instance per storage, so one created here without it would leave the plane's capture with no
        bindings (no renderer, no governor appetite) whoever asks for it later. */
     const env = d.env ?? null;
-    const extraction = d.extraction || extractionOf(host, { record, membership, promotion, env });
-    const content = d.content || contentOf(host, { record, membership, extraction });
-    const capture = d.capture || captureOf(host, { record, env });
-    const entities = d.entities || entitiesOf(host, { record, membership });
-    k = new Connections({ ...d, storage: d.storage || host.storage, record, membership, promotion, content, extraction,
-                          capture, entities });
+    const extraction = /** @type {ExtractionDep} */ (d.extraction || extractionOf(host, { record: wire, membership: wireM, promotion: /** @type {any} */ (promotion), env }));
+    const content = /** @type {ContentDep} */ (d.content || contentOf(host, { record: wire, membership: wireM, extraction: /** @type {any} */ (extraction) }));
+    const capture = /** @type {CaptureDep} */ (d.capture || captureOf(host, { record: wire, env }));
+    const entities = /** @type {EntitiesDep} */ (d.entities || entitiesOf(host, { record: wire, membership: wireM }));
+    k = new Connections(/** @type {Deps} */ ({ ...d, storage: d.storage || host.storage, record, membership, promotion, content, extraction,
+                          capture, entities }));
     instances.set(host, k);
     created++; latest = k;
     /* R36, R67: every table declared with its classes; a refusal is a build fault, never a silent gap. */
@@ -1460,17 +1619,20 @@ export function connectionsOf(host, deps) {
 }
 
 /** Which purge declaration names one of this module's tables (record-core R21: each owner declares its own). */
+/** @param {unknown} t @returns {boolean} */
 export function connectionsOwns(t) {
-  const name = typeof t === "string" ? t : t && t.name;
-  return CONNECTIONS_TABLE_NAMES.includes(name);
+  const name = typeof t === "string" ? t : (t && typeof t === "object" ? /** @type {{ name?: unknown }} */ (t).name : undefined);
+  return typeof name === "string" && CONNECTIONS_TABLE_NAMES.includes(name);
 }
 
 /* The Durable Object routes this module answers, as entries of the plane store's op map (`src/plane/store.mjs`, whose
    dispatcher spreads them in; the legacy store's map until T19; K3). `url` carries the control plane's stamps — `viewer`, `author`, `identity`, `declarer`, `placer`,
    `proposer`, `actor`, `member`, `administer` — and `body` the parsed body; no stamp is read from the body. */
+/** @param {Connections} k @param {URL} url @param {unknown} body @param {unknown} env */
 export function connectionsOps(k, url, body, env) {
+  /** @param {string} key */
   const q = (key) => url.searchParams.get(key);
-  const b = body && typeof body === "object" ? body : null;
+  const b = /** @type {Record<string, unknown> | null} */ (body && typeof body === "object" ? body : null);
   return {
     connect: () => k.derive({ entityId: (b && b.entityId) || q("id"), assertedBy: (b && b.assertedBy) || undefined,
                               limit: (b && b.limit) || q("limit") }),

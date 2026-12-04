@@ -371,6 +371,11 @@ CREATE INDEX IF NOT EXISTS step_sources_key ON step_sources(relation_id, capture
  *  `clear`, expunge `none`, export `admin-only`, no version chain, and the sight of the bundle a keyed table names. */
 const CLASSES = Object.freeze({ purge: "clear", expunge: "none", export: "admin-only", derive: "stored",
                                 version_chain: false });
+/**
+ * @param {string} name
+ * @param {string} sight
+ * @param {string[]} [keys]
+ */
 const entry = (name, sight, keys) => Object.freeze({ name, ...(keys ? { keys: Object.freeze(keys) } : {}), ...CLASSES, sight });
 export const CONNECTIONS_TABLES = Object.freeze([
   entry("refs", "bundle"),
@@ -401,6 +406,8 @@ const ADDED_COLUMNS = [
   ["connection_pair_choices", "occurrence", "TEXT"],
 ];
 
+/** @typedef {{ exec(query: string): Iterable<Record<string, unknown>> }} SqlExec a SQL executor (workerd `SqlStorage` / `node:sqlite`) */
+/** @param {SqlExec} sql @returns {void} */
 export function migrateConnections(sql) {
   const bare = CONNECTIONS_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   const stmts = bare.split(";").map((x) => x.trim()).filter(Boolean);

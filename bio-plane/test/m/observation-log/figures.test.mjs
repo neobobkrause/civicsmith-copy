@@ -10,12 +10,17 @@ import { ObservationLog } from "../../../src/observation-log/index.mjs";
 import { hiddenBundles } from "../../../src/membership/index.mjs";
 import { recordCoreOps } from "../../../src/record-core/index.mjs";
 
+/** @import { Storage, RecordInstance, MembershipInstance } from "../../../src/observation-log/index.mjs" */
+
 const KEYS = ["observations", "leads"];
 
 /* The pinned count, statement for statement: what R32 must answer exactly. */
+/** @param {ReturnType<typeof world>} w */
 const pinned = (w) => ({ observations: w.count("observation_log"), leads: w.count("leads") });
 /* `hid` as plane hands it to a registered source: a viewer never sent is the direct internal call, counted whole. */
+/** @param {unknown} viewer */
 const hidOf = (viewer) => (viewer === undefined ? null : hiddenBundles(viewer));
+/** @param {Record<string, unknown>} o */
 const pick = (o) => Object.fromEntries(KEYS.map((k) => [k, o[k]]));
 
 /* An open document and a hidden project PROJ-H joined by `inner`; `outer` is outside it. The log holds a row naming
@@ -56,8 +61,8 @@ test("R32 the figure source: its key list, and counts(hid) every row of observat
   assert.ok(Object.isFrozen(ObservationLog.COUNT_KEYS));
   const w = build();
   assert.deepEqual(pinned(w), WHOLE);
-  assert.equal(w.row(`SELECT count(*) AS n FROM observation_log WHERE authority_kind = 'lead'`).n, 2, "lead looks are in the log");
-  assert.equal(w.row(`SELECT count(*) AS n FROM observation_log WHERE authority_kind = 'run'`).n, 2, "and run rows");
+  assert.equal(w.row(`SELECT count(*) AS n FROM observation_log WHERE authority_kind = 'lead'`)?.n, 2, "lead looks are in the log");
+  assert.equal(w.row(`SELECT count(*) AS n FROM observation_log WHERE authority_kind = 'run'`)?.n, 2, "and run rows");
   assert.deepEqual(w.obs.counts(), WHOLE, "no hid: whole");
   assert.deepEqual(w.obs.counts(null), WHOLE);
   for (const [viewer, why] of VIEWERS) {
@@ -83,7 +88,9 @@ test("R32 a table that cannot be read is left out, so R63 answers it null, never
   const st = storage();
   st.db.exec(`CREATE TABLE leads (lead_id TEXT PRIMARY KEY, author TEXT NOT NULL, words TEXT NOT NULL, locator TEXT, at TEXT NOT NULL)`);
   st.db.exec(`INSERT INTO leads VALUES ('LEAD-2026-0927-aaaaaaaaaaaa', 'alice', 'w', NULL, 't')`);
-  const bare = new ObservationLog({ storage: st, record: null, membership: null });
+  /* a deliberately bare instance: only counts() is called, which reads the SQL alone and never record or membership */
+  const bare = new ObservationLog(/** @type {{ storage: Storage, record: RecordInstance, membership: MembershipInstance }} */ (
+    /** @type {unknown} */ ({ storage: st, record: null, membership: null })));
   assert.deepEqual(bare.counts(), { leads: 1 }, "observations unread: left out, not zero");
   w.record.registerCounts("observation-log", [...ObservationLog.COUNT_KEYS], (hid) => bare.counts(hid));
   assert.deepEqual(pick(w.record.counts(null)), { observations: null, leads: 1 }, "R63 answers the unread figure null");
@@ -115,6 +122,7 @@ test("R32 registered through record-core R63 under observation-log's name, purge
   assert.deepEqual(pick(proof), pinned(w));
   /* purge proves what it took: a per-bundle purge leaves both (neither table names a bundle, R23), the whole-store
      purge takes every row */
+  /** @param {string} q */
   const purge = (q) => recordCoreOps(rc, new URL(`http://x/?op=purge${q}`), null).purge();
   const one = purge("&bundleId=PROJ-H");
   assert.equal(one.ok, true);
@@ -125,5 +133,6 @@ test("R32 registered through record-core R63 under observation-log's name, purge
   assert.deepEqual(pick(all.after), pinned(w), "after: the pinned count");
   /* a second registration under its name is refused, naming the holder (R63) */
   const again = rc.registerCounts("observation-log", [...ObservationLog.COUNT_KEYS], (hid) => w.obs.counts(hid));
-  assert.deepEqual([again.ok, again.reason, again.heldBy], [false, "COUNTS_DECLARED", "observation-log"]);
+  assert.equal(again.ok, false);
+  if (!again.ok) assert.deepEqual([again.reason, again.heldBy], ["COUNTS_DECLARED", "observation-log"]);
 });

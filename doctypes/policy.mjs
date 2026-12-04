@@ -26,6 +26,8 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
 /** @import { IndexedLine } from "./windows.mjs" */
 /** @import { PolicyHeader } from "./policy-header.mjs" */
 /** @import { Section, Definition } from "./sections.mjs" */
+/** @import { TypeDetection } from "../docprofile/doctypes/index.mjs" */
+/** @import { CatalogueEvent } from "../site-profiles/index.mjs" */
 /**
  * An extent of the text, as a table's or a passage's.
  * @typedef {Object} Extent
@@ -131,24 +133,9 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * @typedef {PolicyReading & {entities: never[], also_satisfies: string[], at: string | null}} PolicyParse
  */
 /**
- * What `policy.detect` answers (R25): CERTAIN with its signals, or no match with why.
- * @typedef {Object} PolicyDetection
- * @property {boolean} match
- * @property {string} confidence
- * @property {string} [why]
- * @property {string[]} [signals]
- */
-/**
- * An `instrument_changed` event (site-profiles' catalogue) naming a header field or a section (R34).
- * @typedef {Object} PolicyEvent
- * @property {string} type
- * @property {string} significance
- * @property {string} key
- * @property {string[]} [section]
- * @property {string[]} [moved]
- * @property {string | null} was
- * @property {string | null} now
- * @property {string} why
+ * What `policy.detect` answers (R25): a recogniser answer on the one confidence ladder (docprofile's `TypeDetection`,
+ * R4), with the reason it carries on no match (R24).
+ * @typedef {TypeDetection & { why?: string }} PolicyDetection
  */
 /**
  * What `policy.assess` answers (R34, R23): the changes between two readings, or, where neither side's header nor
@@ -156,7 +143,7 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * @typedef {Object} PolicyAssessment
  * @property {boolean | null} meaningful
  * @property {string | null} significance
- * @property {PolicyEvent[]} events
+ * @property {CatalogueEvent[]} events
  * @property {null} confirmed
  * @property {boolean} [header_compared]
  * @property {string | null} header_why
@@ -679,7 +666,7 @@ const TYPE = {
    *  path; a section read on one side only names which. A reading neither side read is said, never claimed.
    *  @param {PolicyParse} a @param {PolicyParse} b @returns {PolicyAssessment} */
   assess(a, b) {
-    /** @type {PolicyEvent[]} */
+    /** @type {CatalogueEvent[]} */
     const events = [];
     const ha = a.header || null, hb = b.header || null;
     /** @type {string | null} */

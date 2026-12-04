@@ -25,6 +25,7 @@ export const OCDS_PARTY_ROLES = Object.freeze(["buyer", "procuringEntity", "supp
 export const PARTY_ROLES = Object.freeze(["plaintiff", "defendant", "petitioner", "respondent", "appellant", "appellee",
   "cross_complainant", "cross_defendant", "intervenor", "real_party_in_interest", "amicus", "applicant", "protestant",
   "complainant", "interested_party", "other"]);
+/** The closed role list of each kind that takes one; every other kind takes none. @type {Readonly<Record<string, readonly string[]>>} */
 export const ROLES = Object.freeze({
   reports_to: Object.freeze(["administrative", "functional", "budgetary"]),
   contracts_with: OCDS_PARTY_ROLES,
@@ -32,6 +33,7 @@ export const ROLES = Object.freeze({
 });
 
 /* R2: the end kinds a kind is fixed to; every other kind takes any registered kinds. */
+/** @type {Readonly<Record<string, { from: readonly string[] | null, to: readonly string[], code: string }>>} */
 export const END_KINDS = Object.freeze({
   seat_on: Object.freeze({ from: ["office"], to: ["body"], code: "SEAT_ON_ENDS" }),
   party_to: Object.freeze({ from: null, to: ["proceeding"], code: "PROCEEDING_ENDS" }),
@@ -42,11 +44,15 @@ export const END_KINDS = Object.freeze({
 
 /* The members' words for each kind (K1486): positions and memberships, never "knows", "network" or a measure. Each is
    read by DEC-253's key `label.linekinds.<kind>`; `holds` reads as the post held, with its capacity beside it. */
+/** @type {Readonly<Record<string, string>>} */
 const WORDS = Object.fromEntries(LINE_KINDS.map((k) => [k, k === "holds" ? word("lines.holds.held_post") : word(`label.linekinds.${k}`)]));
 
 /* R14: one connection kind per line kind, `holds` one per capacity. */
 export const OWNER = "lines";
+/** @param {string} s @returns {string} */
 const slug = (s) => s.replace(/ /g, "_");
+/** A connection kind for a line kind, `holds` one per capacity.
+ *  @param {string} kind @param {string | null} [capacity] @returns {string} */
 export const connectionKind = (kind, capacity = null) =>
   (kind === "holds" ? `line:holds:${slug(capacity ?? "other")}` : `line:${kind}`);
 export const CONNECTION_KINDS = Object.freeze([
@@ -54,6 +60,7 @@ export const CONNECTION_KINDS = Object.freeze([
   ...CAPACITIES.map((c) => Object.freeze({ kind: connectionKind("holds", c), word: `${WORDS.holds} (${word(`label.linecapacities.${slug(c)}`)})`, class: "evidentiary" })),
 ]);
 /* A connection kind back to its line kind and, for `holds`, its capacity; null for none of this owner's. */
+/** @param {unknown} ck @returns {{ kind: string, capacity: string | null } | null} */
 export function lineKindOf(ck) {
   if (typeof ck !== "string" || !ck.startsWith("line:")) return null;
   const rest = ck.slice(5);

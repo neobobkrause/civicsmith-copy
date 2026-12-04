@@ -26,6 +26,7 @@ import { readerView, vocabulary, vocabRegex } from "../docprofile/doctypes/index
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
 /** @import { DoctypeCtx, Locate, Source } from "./index.mjs" */
 /** @import { IndexedLine } from "./windows.mjs" */
+/** @import { VocabularyEntry } from "../jurisdictions/types.mjs" */
 /**
  * One header field as the document states it (R26): `text` as written, its extent and where it was read. A date field
  * (`effective`, `review_due`) also carries `date` (`YYYY-MM-DD`, or null with `why` for a placeholder); `type` carries
@@ -237,10 +238,10 @@ function normalOf(parts, m) {
 export function headerLabels(ctx) {
   /** @type {HeaderLabel[]} */
   const out = [];
-  /** @type {HeaderVocab[]} */
+  /** @type {VocabularyEntry[]} */
   const entries = vocabulary(ctx, "policy_headers");
   for (const e of entries) {
-    if (!HEADER_FIELDS.includes(e.field)) continue;
+    if (e.field == null || !HEADER_FIELDS.includes(e.field)) continue;
     /** @type {RegExp | null} */
     const re = vocabRegex(e.pattern, /** @param {string} src */ (src) => `(?<![A-Za-z0-9(])(?:${src})(?![A-Za-z0-9])[ \\t]*:?`, "gm");
     if (re) out.push({ field: e.field, re });

@@ -17,14 +17,17 @@
  *
  * This module does not register itself anywhere: `registerDoctypes(register)` is how a
  * composition root (the plane) wires the types into docprofile's registry (R2). */
+/** @import { EntityFacts } from "../docprofile/doctypes/index.mjs" */
 /**
- * Where in the document a reference was read: what `ctx.locate` answered (IC-1's element reference). This module only
- * hands it on, unread, and never composes one (R7).
- * @typedef {object} Source
+ * Where in the document a reference was read (R7): docprofile's `ReadingSource` (what `ctx.locate` answered, IC-1's
+ * element reference). This module only hands it on, unread, and never composes one (R7), so it names docprofile's own
+ * kind rather than restating it.
+ * @typedef {import("../docprofile/doctypes/index.mjs").ReadingSource} Source
  */
 /**
- * The locator a reader is handed: the source of the container part an offset into `ctx.text` falls in, or null.
- * @typedef {(offset: number) => Source | null} Locate
+ * The locator a reader is handed: docprofile's `Locate`, the source of the container part an offset into `ctx.text`
+ * falls in, or null.
+ * @typedef {import("../docprofile/doctypes/index.mjs").Locate} Locate
  */
 /**
  * The work counter docprofile hands `detect` and `parse` (R40): a type adds the characters it examines.
@@ -32,21 +35,18 @@
  * @property {number} chars
  */
 /**
- * What a type is handed (R3, R7, R8, R40): docprofile's reading context, as far as this module reads it.
- * @typedef {Object} DoctypeCtx
- * @property {string} [text]
- * @property {object} [view] the combined view of the active jurisdiction profiles, read through docprofile's reader view
- * @property {Locate} [locate]
- * @property {string | null} [at]
- * @property {string} [now] an ISO date-time; the wall clock when absent (R8)
- * @property {string} [locator]
- * @property {WorkCount} [work]
- * @property {(selfKey: string) => string[]} [alsoSatisfies]
+ * What a type is handed (R3, R7, R8, R40): docprofile's reading context, named as docprofile's own `DoctypeContext` so
+ * the two state it alike — the registry seam hands each type the whole `DoctypeContext`, and this module reads of it only
+ * `text`, `view` (through docprofile's reader view), `locate`, `at`, `now`, `work` and `alsoSatisfies` (and `pages`,
+ * `window` where it reads a large text by windows, R37, R40).
+ * @typedef {import("../docprofile/doctypes/index.mjs").DoctypeContext} DoctypeCtx
  */
 /**
  * An entity a type read in a document (docprofile's `entity`): a stable `key`, the `facts` whose change might mean
- * something (`F`, each type's own), and where it was read (R7).
- * @template F
+ * something (`F`, each type's own, a shape of `EntityFacts`; `EntityFacts` itself when the type reads no typed facts),
+ * and where it was read (R7). A refinement of docprofile's own `Entity` (its `facts` are `EntityFacts`), so docprofile's
+ * `entity`, `readAgain` and `diffEntities` take and hand back these.
+ * @template {EntityFacts} [F=EntityFacts]
  * @typedef {Object} Entity
  * @property {string} key
  * @property {string} kind

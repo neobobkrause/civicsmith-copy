@@ -41,6 +41,7 @@ CREATE INDEX IF NOT EXISTS local_rule_acts_rule ON local_rule_acts(draft_seq, se
 /** R5, R9 (plan T33, Rules (6)): the table, declared explicitly through record-core's `declareTable` (its R21). No
  *  bundle key, so only the whole-store purge clears it (R5, K23); appended, never overwritten (`version_chain`); a
  *  profile fact is the instance's (`sight: "group"`); the other classes as `declarePurge`'s default form gives them. */
+/** @param {string} name */
 const appended = (name) => Object.freeze({
   name, keys: Object.freeze([]), purge: "clear", expunge: "none", export: "admin-only",
   sight: "group", derive: "stored", version_chain: true,
@@ -49,6 +50,9 @@ const appended = (name) => Object.freeze({
 export const LOCAL_FACTS_TABLE_CLASSES = Object.freeze([appended("local_fact_acts"), appended("local_rule_acts")]);
 export const LOCAL_FACTS_TABLES = Object.freeze(LOCAL_FACTS_TABLE_CLASSES.map((e) => e.name));
 
+/** @import { SqlHandle } from "../record-core/index.mjs" */
+
+/** @param {SqlHandle} sql @returns {void} */
 export function migrateLocalFacts(sql) {
   const bare = LOCAL_FACTS_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);

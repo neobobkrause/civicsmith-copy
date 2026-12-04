@@ -70,8 +70,10 @@ function wallSeconds(day, h, m, s) {
   return n * 86400 + h * 3600 + m * 60 + s;
 }
 
-/** A date-time as a span `{lo, hi, dt}` of instants, or a refusal. An instant string is a second's span in UTC.
- * @param {string | DateTimeIn | null | undefined} x
+/** A date-time as a span `{lo, hi, dt}` of instants, or a refusal. An instant string is a second's span in UTC. It reads
+ * an unchecked value itself: a string, or a `{value, precision, zone}` object whose parts are strings; a bad value is
+ * refused and anything else throws a TypeError, so a caller hands what it holds without first checking it.
+ * @param {unknown} x
  * @returns {Span | Refusal}
  * @throws {TypeError} when `x` is neither, or its parts are not strings */
 export function spanOf(x) {
@@ -82,7 +84,9 @@ export function spanOf(x) {
     return { lo: t, hi: t + 1, dt: { value: given, precision: "second", zone: "UTC" } };
   }
   if (!given || typeof given !== "object") throw new TypeError("a date-time is an object {value, precision, zone} or an instant string");
-  const { value, precision, zone } = given;
+  /** @type {DateTimeIn} */
+  const dtIn = given;
+  const { value, precision, zone } = dtIn;
   if (typeof value !== "string" || typeof precision !== "string" || typeof zone !== "string")
     throw new TypeError("a date-time's value, precision and zone are strings");
   const z = zoneRefusal(zone);
@@ -283,15 +287,25 @@ function boundSpan(b, precision, zone, side) {
   return { none: true };
 }
 
-/** R22, R23: `in`, `out` or undetermined. `view` (optional) gives the zone when the validity states none.
- * @param {ValidityRecord} validity
- * @param {When} date
+/** Whether `x` is a validity record: an object holding a `valid` object (R22, R23). A hand-written guard that narrows an
+ *  unchecked value to this module's own type; the bounds inside are read, and refused or thrown, by `validAt` below.
+ * @param {unknown} x
+ * @returns {x is ValidityRecord} */
+function isValidityRecord(x) {
+  return !!x && typeof x === "object" && "valid" in x && !!x.valid && typeof x.valid === "object";
+}
+
+/** R22, R23: `in`, `out` or undetermined. It reads an unchecked validity and date itself: it throws a TypeError where
+ * `validity` holds no `valid` object or `date` is neither a date-time object nor an instant string, and refuses a bad
+ * value, so a caller hands what it holds without first checking it. `view` (optional) gives the zone when the validity
+ * states none.
+ * @param {unknown} validity
+ * @param {unknown} date
  * @param {{ view?: View | null }} [opts]
  * @returns {"in" | "out" | Undetermined | Refusal}
  * @throws {TypeError} when `validity` holds no `valid` object, or `date` is not a date-time */
 export function validAt(validity, date, { view } = {}) {
-  if (!validity || typeof validity !== "object" || !validity.valid || typeof validity.valid !== "object")
-    throw new TypeError("validAt takes {valid: {from, to, precision, zone}, basis}");
+  if (!isValidityRecord(validity)) throw new TypeError("validAt takes {valid: {from, to, precision, zone}, basis}");
   const v = validity.valid;
   const tzFact = view ? view.time_zone : undefined, tzValue = tzFact ? tzFact.value : undefined;
   const zone = v.zone || (typeof tzValue === "string" ? tzValue : null);
