@@ -5,12 +5,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, sha, infoMd, provDoc } from "./fixture.mjs";
+/** @import { Row } from "./fixture.mjs" */
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+
+/** A part of a multipart capture. @typedef {{file: string, sha256: string, bytes: number}} Part */
+/** A multipart capture and its register document. @typedef {{label: string, whole: string, parts: Part[], total: number, doc: object, path: string}} Capture */
+/** A part as a whole's register entry lists it. @typedef {{sha256: string, path: string, bytes?: number}} PartEntry */
+/** A register entry of a whole and its parts. @typedef {{sha256: string, path: string, encoding: string, bytes: number, parts: PartEntry[]}} WholeEntry */
 
 const MIB = 1024 * 1024;
 const SIZES = [8 * MIB, 8 * MIB, 4 * MIB + 17];
 
 /* A multipart capture: `label` makes the whole and the parts unique; `shared` replaces the part at an index with a
    named digest, so two captures can hold one byte-equal part. */
+/** @param {string} label @param {{shared?: {[index: number]: string}, sizes?: number[]}} [options] @returns {Capture} */
 function capture(label, { shared = {}, sizes = SIZES } = {}) {
   const parts = sizes.map((bytes, i) => ({
     file: `snapshots/${label}.part${String(i).padStart(3, "0")}`,
@@ -22,18 +30,34 @@ function capture(label, { shared = {}, sizes = SIZES } = {}) {
     parts });
   return { label, whole, parts, total, doc, path: `snapshots/${label}` };
 }
+/** @param {Part} p @returns {PartEntry} */
+const partEntry = (p) => ({ sha256: p.sha256, path: p.file, bytes: p.bytes });
+/** @param {Capture} m @param {{sha256?: string}} [extra] @returns {WholeEntry} */
 const wholeEntry = (m, extra = {}) => ({ sha256: m.whole, path: m.path, encoding: "binary", bytes: m.total,
-  parts: m.parts.map((p) => ({ sha256: p.sha256, path: p.file, bytes: p.bytes })), ...extra });
+  parts: m.parts.map(partEntry), ...extra });
+/** @param {Part} p */
 const partRow = (p) => ({ sha256: p.sha256, path: p.file, encoding: "binary", bytes: p.bytes });
+/** @param {Capture} m */
 const files = (m) => [{ path: "bundle.md", text: "" }, { path: "data/provenance.json", text: JSON.stringify({ documents: [m.doc] }, null, 1) },
   ...m.parts.map((p) => ({ path: p.file, blobSha: p.sha256, sha256: p.sha256, bytes: p.bytes }))];
 
+/** The item of a list at an index, which the test's own data holds. @template T @param {readonly T[]} list @param {number} i @returns {T} */
+const at = (list, i) => { const v = list[i]; assert.ok(v !== undefined, `item ${i}`); return v; };
+
+/**
+ * @param {{readonly promotion: {promote: (pkg: unknown) => PromoteAnswer}}} w
+ * @param {string} id
+ * @param {Capture} m
+ * @param {readonly object[] | null} [register]
+ * @param {{base?: string | null, snapKey?: string, extra?: object}} [options]
+ */
 function promote(w, id, m, register, { base = null, snapKey = `k${Math.random().toString(16).slice(2)}`, extra = {} } = {}) {
   const fs = files(m);
   fs[0] = { path: "bundle.md", text: infoMd(id) };
   return w.promotion.promote({ bundleId: id, base, snapKey, author: "member:alice", meta: { object_type: "information" },
     files: fs, register: register ?? [wholeEntry(m)], ...extra });
 }
+/** @param {{readonly rows: (q: string, ...a: unknown[]) => Row[]}} w @param {string} bundle */
 const partsRows = (w, bundle) => w.rows(`SELECT bundle_id, whole_sha, idx, part_sha, bytes, path FROM register_parts
                                           WHERE bundle_id = ? ORDER BY whole_sha, idx`, bundle).map((r) => ({ ...r }));
 
@@ -52,29 +76,31 @@ test("R75: a register row of a whole carrying three parts writes one register ro
   assert.equal(w.promoteInfo("INFO-2026-0002-plain", { captures: [a] }).ok, true);
   assert.equal(w.count("register"), 2);
   assert.equal(w.count("register_parts"), 3);
-  assert.equal(w.row(`SELECT whole FROM register WHERE capture_sha = ?`, a.sha).whole, 0);
+  assert.equal(w.row(`SELECT whole FROM register WHERE capture_sha = ?`, a.sha)?.whole, 0);
 });
 
 test("R75: a part states a 64-hex digest and a whole number of bytes at least 0, else the promotion is refused naming the part and writes nothing", () => {
   const w = world();
   const m = capture("bad");
   const before = w.snapshot();
-  const bytes = wholeEntry(m); bytes.parts[1] = { ...bytes.parts[1], bytes: -1 };
+  const bytes = wholeEntry(m); bytes.parts[1] = { ...at(bytes.parts, 1), bytes: -1 };
   const r1 = promote(w, "INFO-2026-0003-bad", m, [bytes]);
   assert.equal(r1.ok, false);
   assert.equal(r1.reason, "REGISTER_BYTES_UNSTATED");
+  assert.ok("index" in r1 && "part" in r1 && "sha256" in r1);
   assert.equal(r1.index, 0);
   assert.equal(r1.part, 1, "the refusal names the part");
-  assert.equal(r1.sha256, m.parts[1].sha256);
-  const missing = wholeEntry(m); delete missing.parts[2].bytes;
+  assert.equal(r1.sha256, at(m.parts, 1).sha256);
+  const missing = wholeEntry(m); delete at(missing.parts, 2).bytes;
   assert.equal(promote(w, "INFO-2026-0003-bad", m, [missing]).reason, "REGISTER_BYTES_UNSTATED");
-  const digest = wholeEntry(m); digest.parts[0] = { ...digest.parts[0], sha256: "NOT-A-DIGEST" };
+  const digest = wholeEntry(m); digest.parts[0] = { ...at(digest.parts, 0), sha256: "NOT-A-DIGEST" };
   const r3 = promote(w, "INFO-2026-0003-bad", m, [digest]);
   assert.equal(r3.ok, false);
   assert.equal(r3.reason, "REGISTER_PART_MALFORMED");
+  assert.ok("index" in r3 && "part" in r3);
   assert.equal(r3.index, 0);
   assert.equal(r3.part, 0);
-  const upper = wholeEntry(m); upper.parts[0] = { ...upper.parts[0], sha256: m.parts[0].sha256.toUpperCase() };
+  const upper = wholeEntry(m); upper.parts[0] = { ...at(upper.parts, 0), sha256: at(m.parts, 0).sha256.toUpperCase() };
   assert.equal(promote(w, "INFO-2026-0003-bad", m, [upper]).reason, "REGISTER_PART_MALFORMED", "lowercase hex only");
   assert.deepEqual(w.snapshot(), before, "nothing was written");
   /* control: the same list stated whole is accepted */
@@ -92,18 +118,19 @@ test("R74: a part shared by two documents is no conflict: each bundle keeps its 
   assert.equal(w.count("register"), 2, "two wholes");
   assert.equal(partsRows(w, "INFO-2026-0001-a").length, 3);
   assert.equal(partsRows(w, "INFO-2026-0002-b").length, 3);
-  assert.equal(partsRows(w, "INFO-2026-0001-a")[1].part_sha, shared, "A's row was not moved");
-  assert.equal(partsRows(w, "INFO-2026-0002-b")[1].part_sha, shared);
+  assert.equal(partsRows(w, "INFO-2026-0001-a")[1]?.part_sha, shared, "A's row was not moved");
+  assert.equal(partsRows(w, "INFO-2026-0002-b")[1]?.part_sha, shared);
   assert.equal(w.prov.homeOf(shared), null, "a part answers no home");
-  assert.equal(w.prov.homeOf(a.parts[0].sha256), null);
+  assert.equal(w.prov.homeOf(at(a.parts, 0).sha256), null);
   assert.equal(w.prov.registerHolds({ sha: shared }).registered, false);
-  assert.equal(w.prov.homeOf(a.whole).bundleId, "INFO-2026-0001-a");
-  assert.equal(w.prov.homeOf(b.whole).bundleId, "INFO-2026-0002-b");
+  assert.equal(w.prov.homeOf(a.whole)?.bundleId, "INFO-2026-0001-a");
+  assert.equal(w.prov.homeOf(b.whole)?.bundleId, "INFO-2026-0002-b");
   const census = w.prov.homeCensus({});
   assert.equal(census.shas, 0, "the census lists neither");
   assert.equal(census.register.rows, 2, "the census counts wholes only");
   /* a revision of A leaves B's rows alone, and replaces A's own */
   const head = w.head("INFO-2026-0001-a");
+  assert.ok(head);
   const again = promote(w, "INFO-2026-0001-a", a, null, { base: head.bundleSha, snapKey: "rev" });
   assert.equal(again.ok, true, JSON.stringify(again));
   assert.equal(partsRows(w, "INFO-2026-0001-a").length, 3, "replaced, not doubled");
@@ -111,7 +138,7 @@ test("R74: a part shared by two documents is no conflict: each bundle keeps its 
   /* control: a part that is also the digest of a whole the register holds answers that whole (R74's unless) */
   const c = capture("pdf-c", { shared: { 0: a.whole } });
   assert.equal(promote(w, "INFO-2026-0003-c", c).ok, true);
-  assert.equal(w.prov.homeOf(a.whole).bundleId, "INFO-2026-0001-a", "the whole it equals still has one home");
+  assert.equal(w.prov.homeOf(a.whole)?.bundleId, "INFO-2026-0001-a", "the whole it equals still has one home");
 });
 
 test("R76: CAPTURE_HELD_BY_ANOTHER_BUNDLE is raised for a whole only, naming kind whole; a shared part is never refused", () => {
@@ -128,6 +155,7 @@ test("R76: CAPTURE_HELD_BY_ANOTHER_BUNDLE is raised for a whole only, naming kin
   const r = promote(w, "INFO-2026-0003-three", clash, [dup]);
   assert.equal(r.ok, false);
   assert.equal(r.reason, "CAPTURE_HELD_BY_ANOTHER_BUNDLE");
+  assert.ok("kind" in r && "capture_sha" in r && "holder" in r);
   assert.equal(r.kind, "whole");
   assert.equal(r.capture_sha, a.whole);
   assert.equal(r.holder, "INFO-2026-0001-one");
@@ -135,11 +163,13 @@ test("R76: CAPTURE_HELD_BY_ANOTHER_BUNDLE is raised for a whole only, naming kin
   /* control: the same file promoted by a second member is refused for the whole only */
   const again = promote(w, "INFO-2026-0004-again", a);
   assert.equal(again.ok, false);
+  assert.ok("kind" in again && "capture_sha" in again);
   assert.equal(again.kind, "whole");
   assert.equal(again.capture_sha, a.whole);
   /* the holder is named only to a caller who may see it (R2): a stamped identity with no sight of it gets null */
   const hidden = promote(w, "INFO-2026-0005-hidden", a, null, { extra: { actorIdentity: "member:nobody", actorViewer: { identity: "member:nobody" } } });
   assert.equal(hidden.ok, false);
+  assert.ok("kind" in hidden);
   assert.equal(hidden.kind, "whole");
 });
 
@@ -165,17 +195,18 @@ test("R77: a part row whose whole is not in the list is refused before anything 
   const r = promote(w, "INFO-2026-0001-orphan", m, m.parts.map(partRow));
   assert.equal(r.ok, false);
   assert.equal(r.reason, "REGISTER_PART_WITHOUT_WHOLE");
+  assert.ok("index" in r && "sha256" in r);
   assert.equal(r.index, 0);
-  assert.equal(r.sha256, m.parts[0].sha256);
-  assert.equal(r.path, m.parts[0].file);
+  assert.equal(r.sha256, at(m.parts, 0).sha256);
+  assert.equal(r.path, at(m.parts, 0).file);
   assert.deepEqual(w.snapshot(), before);
   /* control: a row with an ordinary path and the same digest as a file's blob is a whole */
-  const plain = { sha256: m.parts[0].sha256, path: "snapshots/ordinary.bin", encoding: "binary", bytes: m.parts[0].bytes };
+  const plain = { sha256: at(m.parts, 0).sha256, path: "snapshots/ordinary.bin", encoding: "binary", bytes: at(m.parts, 0).bytes };
   const fs = [{ path: "bundle.md", text: infoMd("INFO-2026-0002-plain") }, { path: plain.path, blobSha: plain.sha256, sha256: plain.sha256, bytes: plain.bytes }];
   const ok = w.promotion.promote({ bundleId: "INFO-2026-0002-plain", base: null, snapKey: "p", author: "member:alice",
     meta: { object_type: "information" }, files: fs, register: [plain] });
   assert.equal(ok.ok, true, JSON.stringify(ok));
-  assert.equal(w.prov.homeOf(plain.sha256).bundleId, "INFO-2026-0002-plain");
+  assert.equal(w.prov.homeOf(plain.sha256)?.bundleId, "INFO-2026-0002-plain");
   assert.equal(w.count("register_parts"), 0);
 });
 
@@ -186,6 +217,7 @@ test("R78: partsOf answers a whole's parts in order, the same for every reader; 
   const b = capture("pb", { shared: { 0: shared } });
   assert.equal(promote(w, "INFO-2026-0001-pa", a).ok, true);
   assert.equal(promote(w, "INFO-2026-0002-pb", b).ok, true);
+  /** @param {Capture} m */
   const want = (m) => m.parts.map((p) => ({ sha256: p.sha256, bytes: p.bytes }));
   assert.deepEqual(w.prov.partsOf(a.whole), want(a));
   assert.deepEqual(w.prov.partsOf(b.whole), want(b));
@@ -221,7 +253,7 @@ test("R79: part-keyed rows already in a live record are moved to register_parts 
       p.sha256, bundle, p.file, "binary", p.bytes, "2026-10-23T08:00:00.000Z", "2026-10-23T08:00:00.000Z");
   }
   assert.equal(w.count("register"), 3 + 6, "three wholes and six part rows");
-  assert.equal(w.prov.homeOf(shared).bundleId, "INFO-2026-0001-a", "red: the old shape answers a part its home");
+  assert.equal(w.prov.homeOf(shared)?.bundleId, "INFO-2026-0001-a", "red: the old shape answers a part its home");
   const wholeRow = w.row(`SELECT registered, whole FROM register WHERE capture_sha = ?`, a.whole);
 
   const first = w.prov.repairParts();
@@ -232,10 +264,10 @@ test("R79: part-keyed rows already in a live record are moved to register_parts 
   assert.deepEqual(w.prov.partsOf(b.whole), b.parts.map((p) => ({ sha256: p.sha256, bytes: p.bytes })));
   assert.deepEqual(partsRows(w, "INFO-2026-0001-a").map((r) => r.path), a.parts.map((p) => p.file));
   assert.deepEqual({ ...w.row(`SELECT registered, whole FROM register WHERE capture_sha = ?`, a.whole) }, { ...wholeRow }, "the whole's row is untouched");
-  assert.equal(w.row(`SELECT whole FROM register WHERE capture_sha = ?`, single.sha).whole, 0, "control: a whole held whole is never moved");
-  assert.equal(w.prov.homeOf(single.sha).bundleId, "INFO-2026-0003-single");
+  assert.equal(w.row(`SELECT whole FROM register WHERE capture_sha = ?`, single.sha)?.whole, 0, "control: a whole held whole is never moved");
+  assert.equal(w.prov.homeOf(single.sha)?.bundleId, "INFO-2026-0003-single");
   /* each bundle's link between its capture and its parts survives */
-  assert.equal(w.prov.registeredFor("INFO-2026-0001-a").find((r) => r.capture_sha === a.whole).parts.length, 3);
+  assert.equal(w.prov.registeredFor("INFO-2026-0001-a").find((r) => r.capture_sha === a.whole)?.parts?.length, 3);
 
   const after = w.snapshot();
   assert.deepEqual(w.prov.repairParts(), { moved: 0, left: 0 });
@@ -259,10 +291,10 @@ test("R79: the repair runs at the plane's wake, back-fills an old bundle that ha
     stray, "INFO-2026-0001-wake", "snapshots/nowhere.part000", "binary", 7, "2026-10-20T08:00:00.000Z", "2026-10-20T08:00:00.000Z");
   w.clock.now = "2026-10-24T09:00:00.000Z";
   assert.deepEqual(w.prov.migrate(), { ok: true });
-  assert.equal(w.prov.homeOf(m.whole).bundleId, "INFO-2026-0001-wake");
-  assert.equal(w.prov.homeOf(m.whole).registered, "2026-10-20T08:00:00.000Z", "the parts' first registration is the whole's instant");
-  assert.equal(w.prov.partsOf(m.whole).length, 3);
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM register WHERE capture_sha = ?`, m.parts[0].sha256).n, 0);
-  assert.equal(w.row(`SELECT COUNT(*) AS n FROM register WHERE capture_sha = ?`, stray).n, 1, "a row it cannot place is left, never deleted");
+  assert.equal(w.prov.homeOf(m.whole)?.bundleId, "INFO-2026-0001-wake");
+  assert.equal(w.prov.homeOf(m.whole)?.registered, "2026-10-20T08:00:00.000Z", "the parts' first registration is the whole's instant");
+  assert.equal(w.prov.partsOf(m.whole)?.length, 3);
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM register WHERE capture_sha = ?`, at(m.parts, 0).sha256)?.n, 0);
+  assert.equal(w.row(`SELECT COUNT(*) AS n FROM register WHERE capture_sha = ?`, stray)?.n, 1, "a row it cannot place is left, never deleted");
   assert.deepEqual(w.prov.repairParts(), { moved: 0, left: 1 });
 });

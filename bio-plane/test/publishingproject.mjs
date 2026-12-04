@@ -40,6 +40,18 @@
  *  (C-59.1) or bytes that already carry one (C-59.2). So a CREATION's document is built with `id` null
  *  and carries no `id:` line; a REVISION passes the minted id and carries it. `name` is the label the
  *  title is built from (it was the id, which is what made each fixture's title unique). */
+/**
+ * The suite's Miniflare, as this fixture asks it: the store's Durable Object, for its ownership surface.
+ * @typedef {{getDurableObjectNamespace(name: string): Promise<{idFromName(name: string): unknown,
+ *            get(id: unknown): {fetch(url: string, init: {method: string, body: string}): Promise<{json(): Promise<unknown>}>}}>}} StoreHost
+ */
+/** A publication bar a project declares. @typedef {{capture: string, connection: string, author: string, at: string}} Bar */
+
+/**
+ * @param {string | null} id
+ * @param {{created?: string, updated?: string, bar?: Bar | null, name?: string | null, objective?: string}} [options]
+ * @returns {string}
+ */
 export const projectFixtureMd = (id, { created, updated, bar = null, name = id, objective =
   "Decide whether to refer this to the auditor." } = {}) => ["---",
   ...(id === null ? [] : [`id: ${id}`]), "object_type: project", "schema: project@1",
@@ -76,9 +88,15 @@ export const projectFixtureMd = (id, { created, updated, bar = null, name = id, 
  *  caller now passes a `name` (the label the title is built from, unique per suite as the id was) and
  *  receives the minted id as the return value. Passing `id` THROWS rather than being ignored, so a suite
  *  still expecting its chosen id is told at the fixture. */
+/**
+ * @param {{post: (query: string, body: unknown) => Promise<unknown>, mf: StoreHost, sha: (s: string) => string,
+ *          machineToken: string, owner: string, id?: unknown, name: string, created: string, updated: string,
+ *          bar?: Bar | null}} args
+ * @returns {Promise<string>}
+ */
 export async function makePublishingProject({ post, mf, sha, machineToken, owner,
-                                              id: chosen, name, created, updated, bar = null } = {}) {
-  if (chosen !== undefined) throw new Error(`fixture: a project's id is minted by the plane (REC-141); pass name, not id (${chosen})`);
+                                              id: chosen, name, created, updated, bar = null }) {
+  if (chosen !== undefined) throw new Error(`fixture: a project's id is minted by the plane (REC-141); pass name, not id (${String(chosen)})`);
   const text = projectFixtureMd(null, { created, updated, bar, name });
   /* Created at `forming` (LEGACY-TESTS #19, T21): project-stage refuses a new project at any other stage,
      PROJECT_STAGE_COMPUTED (C-86.15); its stage after that is worked out from its record. */
@@ -91,15 +109,18 @@ export async function makePublishingProject({ post, mf, sha, machineToken, owner
     register: [],
   });
   const promoted = (r && typeof r === "object" && "result" in r) ? r.result : r;
-  if (promoted?.ok === false) throw new Error(`fixture: promote ${name}: ${JSON.stringify(promoted)}`);
-  const id = promoted?.bundleId;
+  const promotedOk = promoted && typeof promoted === "object" && "ok" in promoted ? promoted.ok : undefined;
+  if (promotedOk === false) throw new Error(`fixture: promote ${name}: ${JSON.stringify(promoted)}`);
+  const id = promoted && typeof promoted === "object" && "bundleId" in promoted ? promoted.bundleId : undefined;
   if (typeof id !== "string") throw new Error(`fixture: promote ${name} returned no minted id: ${JSON.stringify(promoted)}`);
   const stub = await mf.getDurableObjectNamespace("STORE");
   const obj = stub.get(stub.idFromName("bio"));
+  /** @type {unknown} */
   const c = await (await obj.fetch("http://x/projectclaimowner",
     { method: "POST", body: JSON.stringify({ projectId: id, memberId: owner }) })).json();
   const claimed = (c && typeof c === "object" && "result" in c) ? c.result : c;
-  if (claimed?.ok !== true) throw new Error(`fixture: projectclaimowner ${id} -> ${owner}: ${JSON.stringify(claimed)}`);
+  const claimedOk = claimed && typeof claimed === "object" && "ok" in claimed ? claimed.ok : undefined;
+  if (claimedOk !== true) throw new Error(`fixture: projectclaimowner ${id} -> ${owner}: ${JSON.stringify(claimed)}`);
   return id;
 }
 
@@ -108,6 +129,7 @@ export async function makePublishingProject({ post, mf, sha, machineToken, owner
  *  measure: every case in the estate before DEC-72 was material the case rested
  *  on, and defaulting to `supporting` would quietly turn each of them into a case
  *  that asserts nothing. A suite testing the partition itself writes it out. */
+/** @param {{targets?: string[] | string, target?: string} | null | undefined} body @returns {{[target: string]: string}} */
 export const allLoadBearing = (body) => {
   const set = Array.isArray(body?.targets) ? body.targets
             : typeof body?.targets === "string" && body.targets.trim() ? body.targets.split(",")

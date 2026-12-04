@@ -10,6 +10,9 @@ import { ARCHIVE_VIA, DOORBELL_VIA } from "../../../src/provenance/index.mjs";
 
 const T = "2026-09-27T01:00:00Z";
 const OLD = /\b(?:this|the) (?:instance|plane)\b|\bplane's\b|\binstance's\b/i;
+/* data/provenance.json read member by member: the document list, its first entry, that entry's basis */
+/** @param {unknown} v @returns {{documents?: unknown, 0?: unknown, authority_basis?: unknown}} */
+const members = (v) => (v !== null && typeof v === "object" ? v : {});
 
 test("R58, DEC-149 (checks.mjs:138, :139, C-103.7): 'Your group's Civicsmith holds no key to sign its receipts with' and 'Whoever hosts your group's Civicsmith can add one.'", () => {
   const t = PROVENANCE_ACT_CHECKS.RECEIPT_NO_KEY.translation;
@@ -50,11 +53,18 @@ test("R28, DEC-149 (index.mjs:1387, :1402): 'The author is taken from the signed
   const w = world();
   const t = w.prov.testify({ words: "I was there.", observedAt: "2026-09-20", author: V("ruth") });
   assert.equal(t.ok, true, JSON.stringify(t));
-  const md = w.record.readFile(t.bundle_id, "bundle.md").text;
+  assert.ok(t.ok === true && "bundle_id" in t, JSON.stringify(t));
+  const bundleMd = w.record.readFile(t.bundle_id, "bundle.md");
+  assert.ok(bundleMd && "text" in bundleMd);
+  const md = bundleMd.text;
   assert.match(md, / The author is taken from the signed-in session, not from the request\. /);
-  const doc = JSON.parse(w.record.readFile(t.bundle_id, "data/provenance.json").text).documents[0];
-  assert.equal(doc.authority_basis, `the author of these bytes is the signed-in member taken from the session at op=testify, `
+  const register = w.record.readFile(t.bundle_id, "data/provenance.json");
+  assert.ok(register && "text" in register);
+  const doc = members(members(members(JSON.parse(register.text)).documents)[0]);
+  const basis = doc.authority_basis;
+  assert.ok(typeof basis === "string", JSON.stringify(doc));
+  assert.equal(basis, `the author of these bytes is the signed-in member taken from the session at op=testify, `
     + `${t.recorded_at}; the request could not name it`);
   assert.doesNotMatch(md, OLD);
-  assert.doesNotMatch(doc.authority_basis, OLD);
+  assert.doesNotMatch(basis, OLD);
 });
