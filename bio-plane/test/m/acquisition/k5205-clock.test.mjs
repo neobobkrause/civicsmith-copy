@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, run, page, text, HTML, stamp } from "./fixture.mjs";
 import { openCaptures } from "../../../src/acquisition/index.mjs";
+/** @import { ReputationScanner } from '../../../src/acquisition/index.mjs' */
 
 const T0 = Date.parse("2001-01-01T00:00:00Z");
 const HOUR = 60 * 60 * 1000;
@@ -33,7 +34,7 @@ test("R46 control (K5205): the same act with no pinned clock is listed on the wa
 /* R124 (K5215): the recorded instants (a capture's `retrieved`, a reputation's `checked_at`) read the instance clock too */
 const TOOL = Object.freeze({ provider_id: "cloudflare-intel", tool_id: "cf-intel-1", config: {}, credentials: {}, handling_confirmed: false });
 const CLEAN = { ok: true, listed: false, categories: [], risk: null, source: "cloudflare-intel", lookup_privacy: "cloudflare_account" };
-const scanner = () => ({ fetch: async () => new Response(JSON.stringify(CLEAN), { status: 200, headers: { "content-type": "application/json" } }) });
+const scanner = () => /** @type {ReputationScanner} a stand-in scanner, as the act asks it */ (/** @type {unknown} */ ({ fetch: async () => new Response(JSON.stringify(CLEAN), { status: 200, headers: { "content-type": "application/json" } }) }));
 
 test("R124 (K5215): with the instance clock pinned, a capture's `retrieved` and a reputation's `checked_at` read the pinned clock; control: none pinned, the wall clock", async () => {
   const LOC = "https://a.example/k5215-clock";

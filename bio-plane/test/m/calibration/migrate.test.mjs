@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { calibrationOf, CALIBRATION_TABLES } from "../../../src/calibration/index.mjs";
 import { storage, dump } from "./storage.mjs";
+/** @import { TestStorage } from "./storage.mjs" */
 
 const T0 = Date.UTC(2026, 8, 1);
 const WHO = { principal: "member:m1" };
@@ -13,9 +14,15 @@ const probe = (over = {}) => ({ engine: "pdfjs", version: "4.0", at: "2026-09-01
 const INDEXES = ["calibrations_engine", "calibrations_drift", "calibration_signals_engine"];
 
 /* Every table and index the storage holds, with the statement that made it. */
-const schemaOf = (s) => Object.fromEntries(
-  s.db.prepare(`SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name`).all()
-    .map((r) => [r.name, `${r.type}: ${r.sql}`]));
+/** @param {TestStorage} s */
+const schemaOf = (s) => {
+  /** @type {{[name: string]: string}} */
+  const held = {};
+  for (const r of s.db.prepare(`SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name`).all())
+    held[String(r.name)] = `${r.type}: ${r.sql}`;
+  return held;
+};
+/** @param {{calibration?: boolean}} [opts] */
 const fresh = (opts) => { const s = storage(opts); return { s, c: calibrationOf({ storage: s }, { now: () => T0 }) }; };
 
 test("R20: migrate() creates the three tables and their indexes where absent, the same statements as the schema text, and nothing else", () => {

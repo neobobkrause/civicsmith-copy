@@ -25,14 +25,25 @@ Rule now: civicsmith moves to the latest Process4 version (the move is ARCH's to
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version. Lift the stop only for ARCH to make that move, then stop development again." (the seventeenth move, onto a54a19e; typed about 15:20 UTC, while stopped; the stop was cleared 15:20 UTC, ARCH merged the move only, PR 1879, and the stop was written again 15:26 UTC)
 - 3 Dec 2026: "Instruction: update civicsmith to the latest process4 version." (the eighteenth move; typed about 02:31 UTC in the coordinator's session, while stopped; it does not lift the stop)
 - 3 Dec 2026: "Instruction: update civicsmith to the latest process4 version" (the nineteenth move; typed about 17:21 UTC in the coordinator's session, while stopped; it does not lift the stop)
+- 3 Dec 2026: "Instruction: move civicsmith to the latest Process4 version" (the twentieth move; typed about 21:01 UTC in the coordinator's session, while development ran; it does not change his stop at the end of round 1)
+- 3 Dec 2026: "Instruction: move civicsmith to the latest Process4 version" (the twenty-first move; typed in the coordinator's session, while development is stopped for the account switch; it does not lift the stop; the move adopts a029eab57acae910b7625301344e77da14ce9afb, newer than the pinned ab130be8def23a2cebe9f564f15178c9eaf4f71c)
+- 4 Dec 2026: "Instruction: move civicsmith to the latest Process4 version" (the twenty-second move; typed in the coordinator's session shortly after the stop was lifted at 00:13Z, while development ran with six conversion jobs open; it does not change his stop state or the slot number (0). ARCH resolves the latest version with the tool and times the move per Process4 design part 3 §1.)
+- 4 Dec 2026: "Decision: move civicsmith to the latest process4 version" (the twenty-third move; typed in the coordinator's session while development ran idle at round 1 with slots 0; it does not change his stop-after-round-1 note or the slot number. ARCH resolves the latest version with the tool and times the move per Process4 design part 3 §1.)
+- 4 Dec 2026: "Instruction: move civicsmith to 5da96ea version of process4" (the twenty-fourth move; typed in the coordinator's session about 03:04 UTC; a named-version move to 5da96ea0c5a2141d6fe467a835e0d5a6f78efa0f — process4 PR 614, the entry-guard fix for the tool's silent no-op through the `current` symlink — so every session's mandated `current` p4 invocation runs instead of silently doing nothing; it does not change the stop (lifted), the slot number (0) or the stop-after-round-1 note. ARCH carries out the move and ROOT refreshes the cohort.)
+- 4 Dec 2026: "Instruction: move civicsmith to the latest Process4 version" (the twenty-fifth move; typed in the coordinator's session about 03:45 UTC, while development ran with slots 8; it does not change his stop (lifted), the slot number (8) or the stop-after-round-1 note. ARCH resolves the latest version with the tool — PROCESS #58 names it 33d6282, the pacer fix — and times the move per Process4 design part 3 §1; ROOT refreshes the cohort.)
 Shown to the owner: not yet.
 
 ## Slots
-Rule now: the slot number is 8.
+Rule now: the slot number is 8 — up to eight conversion jobs may run at once. The stop at the end of round 1 still stands (see "Halting development"); development pauses when round 1 ends.
 - 22 Nov 2026: "Instruction: set the slot number to zero until PROCESS reports back"
 - 22 Nov 2026: "Instruction: set the slot number to 8"
 - 27 Nov 2026: "Instruction: reduce job slots to 4 for now"
 - 27 Nov 2026: "Instruction: change the slot maximum to 8"
+- 3 Dec 2026: "Instruction: set civicsmith job slots to 0." (his own comment on the control panel, about 22:13 UTC, in the same minutes as his instruction in the coordinator's session; the slot number was already 0 from that instruction)
+- 4 Dec 2026: "Instruction: set civicsmith job slots to 8." (typed in the coordinator's session about 02:40 UTC, shortly after he merged PR 1938; the standing note was set to 8 (confirmed by read-back) and development resumes conversions, up to eight at once; the stop-after-round-1 note still stands)
+- 4 Dec 2026: "Instruction: set the slot count back to 0" (typed in the coordinator's session about 02:58 UTC, reversing the 02:40 instruction after a brief window at 8; the standing note was set back to 0 (confirmed by read-back); no new job starts and any job started at 8 finishes and merges)
+- 4 Dec 2026: "Instruction: chang ethe slot count back to 8" (typed in the coordinator's session about 03:34 UTC, after the tool-fix and the 5da96ea version move were verified; the standing note was set to 8, confirmed by read-back)
+- 4 Dec 2026: "Instruction: change the slot count to 8" (his corrected restatement of the 03:34 line, typed moments later in the coordinator's session; his latest, the operative instruction; development resumes conversions up to eight at once, into the armed end-of-round-1 stop; the twelve conversion jobs blocked on Decision A stay blocked until that lands)
 Shown to the owner: not yet.
 
 ## The paused tranche T53
@@ -57,7 +68,7 @@ Rule now: a lane is opened for the plane module's scope, for the owner to unders
 Shown to the owner: not yet.
 
 ## Halting development
-Rule now: the stop is lifted; development resumes in the conversions-only round (round 1 of tranche t4). The coordinator cleared the stop record (3 Dec 2026, 17:47 UTC) and told ARCH, which resumes each stopped job. Development stops at the end of round 1: the coordinator wrote a stop-after-round note for round 1 (3 Dec 2026, 18:03 UTC), which the tool turns into the stop when round 1 ends, and told ARCH.
+Rule now: the stop is lifted; development resumes (tranche t4, round 1, conversions only). After the account-switch stop of 3 Dec 2026 (22:34 UTC; see "Stopping for an account switch"), the coordinator (#26) cleared the stop record on the new Claude account (4 Dec 2026, 00:13 UTC) and told ARCH to wake or replace each stopped job from its branch. Two notes still stand: the slot number is 0 (set for the account switch), so resumed jobs continue and merge but no new job starts until the owner sets a higher number (see "Slots"); and the stop-after-round note for round 1 (3 Dec 2026, 18:03 UTC), which the tool turns into the stop when round 1 ends.
 - 23 Nov 2026: "Instruction: halt civicsmith development"
 - 24 Nov 2026: "Decision: left the half" (the coordinator asked what he meant; the next line is his answer)
 - 24 Nov 2026: "Instruction: lift the halt once ARCH has opened the refactoring tranche with its scope"
@@ -69,6 +80,8 @@ Rule now: the stop is lifted; development resumes in the conversions-only round 
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version. Lift the stop only for ARCH to make that move, then stop development again." (typed about 15:20 UTC; the stop was lifted 15:20 to 15:26 UTC for the move alone, and stands again)
 - 3 Dec 2026: "Instruction: lift the stop on civicsmith development." (his own comment on the control panel, about 17:40 UTC)
 - 3 Dec 2026: "Instruction: stop civicsmith development at the end of round 1." (typed about 18:03 UTC, in the coordinator's session)
+- 4 Dec 2026: "Instruction: lift the stop on civicsmith development." (typed in the coordinator's session)
+- 4 Dec 2026: "Instruction: lift the stop on civicsmith development before restarting development." (typed moments later in the coordinator's session; his latest, the operative instruction)
 Shown to the owner: not yet.
 
 ## Dropping tranche t1
@@ -104,16 +117,23 @@ Rule now: once civicsmith is using the latest Process4 version, ARCH opens a tra
 Shown to the owner: not yet.
 
 ## Stopping for an account switch
-Rule now: the stop for the account switch is lifted; the stop record is cleared.
+Rule now: the second account switch is complete; development has resumed under the new Claude account. The owner lifted the stop, and the coordinator (#26) cleared the stop record (4 Dec 2026, 00:13 UTC) and told ARCH to resume each stopped job. The slot number remains 0 from the switch until the owner sets a higher number (see "Slots" and "Halting development").
 - 26 Nov 2026: "Instruction: stop all civicsmith work for an account switch"
 - 26 Nov 2026: "Instruction: lift the stop"
 - 26 Nov 2026: "Instruction: continue the halt" (typed moments later, interrupting the lift)
 - 26 Nov 2026: "Instruction: lift the stop" (typed in the new Claude account, after the switch)
+- 3 Dec 2026: "Instruction: We're at 93% of weekly quota on this account. So we're going to be switching to a different account soon. We need to let the current jobs finish (so don't ask me whether to let running jobs finish), but no new jobs started. Once all current jobs are completed we'll stop development under this account and start it under another." (typed about 22:15 UTC, in the coordinator's session)
+- 3 Dec 2026: "Decision: Let's tell the running jobs to save and close. We need to shut down civicsmith development here." (typed about 22:34 UTC, in the coordinator's session; usage had reached 99 percent)
 Shown to the owner: not yet.
 
 ## Tranche t3 is housekeeping
 Rule now: tranche t3 holds module conversions only, no new features. ARCH names no walk area for a conversion; a round in which no area is named has no walk and no deployment.
 - 27 Nov 2026: "Decision: this tranche is housekeeping: module conversions only, no new features. A conversion changes no behaviour, so ARCH names no walk area for it; a round in which no area is named has no walk and no deployment."
+Shown to the owner: not yet.
+
+## Correcting a converted module's description during the conversion purpose
+Rule now: while the purpose is converting every module, a module already converted may have a small follow-up job that corrects how its conversion described what it accepts or hands back, where later modules' conversions cannot finish without it; such corrections count as part of converting every module. It needs a change at PROCESS (proposed there, on the owner's approval); ARCH then schedules them. The owner chose option A of ARCH's question (3 Dec 2026, about 19:40 UTC).
+- 3 Dec 2026: "Decision: A, as recommended" (typed about 20:03 UTC, in the coordinator's session)
 Shown to the owner: not yet.
 
 ## Dropping tranche t3, and converting every module

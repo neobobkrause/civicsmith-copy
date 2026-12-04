@@ -9,6 +9,9 @@ import { discoverMembers, buildMember } from "../../bio-plane/scripts/fleet-bund
 
 const member = discoverMembers().find((m) => m.name === "pdf-worker");
 if (!member) throw new Error("pdf-worker declares no fleet-member.json");
-const built = await buildMember(member);
+const bundle = member.bundle;
+if (!bundle) throw new Error("pdf-worker/fleet-member.json declares no `bundle` block");
+const built = await buildMember({ ...member, bundle });
+/** @type {string} the fresh bundle's path */
 export const BUNDLE = join(mkdtempSync(join(tmpdir(), "pdf-worker-subject-")), "pdf-worker.bundled.mjs");
 writeFileSync(BUNDLE, built.bytes);

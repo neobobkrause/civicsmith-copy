@@ -13,8 +13,10 @@ import { world, V } from "./fixture.mjs";
  * @typedef {{readonly ok?: unknown, readonly code?: unknown, readonly reason?: unknown, readonly error?: unknown,
  *            readonly detail?: unknown}} OpAnswer
  */
-/** @param {OpAnswer | null | undefined} x @param {OpAnswer | null | undefined} y */
-const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+/** @param {unknown} v @returns {v is OpAnswer} */
+const isOpAnswer = (v) => !!v && typeof v === "object";
+/** @param {unknown} x @param {unknown} y */
+const sameCode = (x, y) => isOpAnswer(x) && isOpAnswer(y) && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
 /* a group of ann and bob, a project ann owns; bob invited to it, or joined, as the act asks */
 /** @param {string | null} [bob] */
 const mkProject = async (bob = null) => {
@@ -31,9 +33,9 @@ const mkProject = async (bob = null) => {
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
 /** @param {Record<string, string[]>} codes @param {boolean} [strict] */
 const named = (codes, strict = false) =>
-  /** @param {OpAnswer | string | number | bigint | boolean | symbol | null | undefined} answer @param {string} field */
+  /** @param {unknown} answer @param {string} field */
   (answer, field) => {
-  if (!answer || typeof answer !== "object") return false;
+  if (!isOpAnswer(answer)) return false;
   if ((codes[field] || []).some((c) => answer.code === c || answer.reason === c || answer.error === c)) return true;
   return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
 };

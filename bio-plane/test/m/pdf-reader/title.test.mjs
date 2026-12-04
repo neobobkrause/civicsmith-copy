@@ -8,37 +8,63 @@ import { pdfTitle, extractPdfStructure } from "../../../src/pdfstructure.mjs";
 import { bytesOf, doc, hex } from "./pdf.mjs";
 import { indexed, utf16hex } from "./indexed.mjs";
 
+/** @import { Objs } from "./pdf.mjs" */
+/** @import { IndexedOptions } from "./indexed.mjs" */
+/** @typedef {IndexedOptions} Kind how a test file is indexed: `indexed`'s own options (the tests set xref, packed, level and predictor) */
+/**
+ * @typedef {{ flush?: number, finishFlush?: number, chunkSize?: number, windowBits?: number, level?: number, memLevel?: number,
+ *   strategy?: number, dictionary?: ArrayBuffer | ArrayBufferView, info?: boolean, maxOutputLength?: number }} ZlibOptions
+ * the compression's options, as node:zlib's one-call forms take them (this file sets level, strategy, memLevel and windowBits)
+ */
+/**
+ * @typedef {Object} FileOptions
+ * @property {string | null} [xmp] the XMP packet object 92 carries; null for none
+ * @property {string | null} [catalog] the catalog's text; null for the one written here
+ * @property {Kind} [kind]
+ * @property {boolean} [flate] whether the XMP stream is compressed
+ * @property {ZlibOptions} [zopts] the compression's options
+ */
+
 const IRS = new Uint8Array(readFileSync(new URL("./fixtures/f1040es.pdf", import.meta.url)));
 const CATALOG = "<< /Type /Catalog /Pages 2 0 R >>";
 const PAGES = "<< /Type /Pages /Kids [] /Count 0 >>";
+/** @type {Array<[string, Kind]>} */
 const KINDS = [
   ["table", {}], ["stream", {}], ["stream packed", { xref: "stream", packed: [1, 2, 91] }],
   ["stream packed, stored", { xref: "stream", packed: [1, 2, 91], level: 0 }],
   ["stream, no predictor", { xref: "stream", predictor: false }],
 ];
 
-/** A file whose Info is object 91 and whose Root may name an XMP stream (object 92). */
-function file(info, { xmp = null, catalog = null, kind = {}, flate = false, zopts = {}, ...rest } = {}) {
+/** A file whose Info is object 91 and whose Root may name an XMP stream (object 92).
+ * @param {string | null} info the Info dictionary's text; null for none
+ * @param {FileOptions} [options]
+ * @returns {Uint8Array} */
+function file(info, { xmp = null, catalog = null, kind = {}, flate = false, zopts = {} } = {}) {
+  /** @type {Objs} */
   const objs = { 1: catalog ?? `<< /Type /Catalog /Pages 2 0 R${xmp != null ? " /Metadata 92 0 R" : ""} >>`, 2: PAGES };
   if (info != null) objs[91] = info;
   if (xmp != null) {
     const raw = bytesOf(xmp);
-    objs[92] = flate
-      ? { dict: "/Type /Metadata /Subtype /XML /Filter /FlateDecode", data: new Uint8Array(deflateSync(raw, zopts)) }
-      : { dict: "/Type /Metadata /Subtype /XML", data: raw };
+    if (flate) objs[92] = { dict: "/Type /Metadata /Subtype /XML /Filter /FlateDecode", data: new Uint8Array(deflateSync(raw, zopts)) };
+    else objs[92] = { dict: "/Type /Metadata /Subtype /XML", data: raw };
   }
   const trailer = `/Root 1 0 R${info != null ? " /Info 91 0 R" : ""}`;
-  return indexed(objs, { trailer, ...kind, ...rest });
+  return indexed(objs, { trailer, ...kind });
 }
+/** @type {(li: string | null, ns?: string) => string} */
 const packet = (li, ns = "dc") => `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
 <rdf:Description rdf:about="" xmlns:${ns}="http://purl.org/dc/elements/1.1/"><${ns}:format>application/pdf</${ns}:format>${li == null ? "" : `<${ns}:title><rdf:Alt>${li}</rdf:Alt></${ns}:title>`}</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`;
+/** @type {(text: string, l?: string) => string} */
 const lang = (text, l = "x-default") => `<rdf:li xml:lang="${l}">${text}</rdf:li>`;
+/** @type {(s: string) => string} */
 const utf8 = (s) => Buffer.from(s, "utf8").toString("latin1"); // the bytes bytesOf() writes back
 
 test("R40: the real IRS Form 1040-ES answers its title, as the reading's metadata states it", async () => {
   assert.equal(pdfTitle(IRS), "2026 Form 1040-ES");
-  assert.equal((await extractPdfStructure(IRS)).metadata.title, "2026 Form 1040-ES");
+  const st = await extractPdfStructure(IRS);
+  if (!st.ok) assert.fail(`the reading refused the file: ${st.reason}`);
+  assert.equal(st.metadata?.title, "2026 Form 1040-ES");
 });
 
 test("R40: Info /Title is read exactly, whichever way the file is indexed (table, stream, packed, stored, no predictor)", () => {
@@ -90,8 +116,10 @@ test("R40: with no Info /Title the XMP dc:title is the title (x-default first, e
 test("R40: XMP inflates whichever block type the producer used (stored, fixed Huffman, dynamic Huffman), and an object stream of each", () => {
   const long = "Notice of Public Hearing on the Proposed Amendments to the Zoning Ordinance, ".repeat(40);
   const li = lang(long.trim());
-  for (const zopts of [{ level: 0 }, { level: 1, strategy: constants.Z_FIXED }, { level: 6 }, { level: 9, strategy: constants.Z_HUFFMAN_ONLY },
-    { level: 9, strategy: constants.Z_RLE }, { level: 9, memLevel: 1, windowBits: 9 }]) {
+  /** @type {ZlibOptions[]} */
+  const zoptsAll = [{ level: 0 }, { level: 1, strategy: constants.Z_FIXED }, { level: 6 }, { level: 9, strategy: constants.Z_HUFFMAN_ONLY },
+    { level: 9, strategy: constants.Z_RLE }, { level: 9, memLevel: 1, windowBits: 9 }];
+  for (const zopts of zoptsAll) {
     assert.equal(pdfTitle(file(null, { xmp: packet(li), flate: true, zopts })), long.trim(), JSON.stringify(zopts));
   }
   for (const level of [0, 1, 9]) {
@@ -181,6 +209,7 @@ test("R40: bytes that are not a PDF, and every damaged form, answer null and nev
     assert.ok(r === null || r === "2026 Form 1040-ES", `cut ${cut}`);
   }
   let seed = 7;
+  /** @type {() => number} */
   const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
   for (let i = 0; i < 150; i++) {
     const copy = IRS.slice();
@@ -206,10 +235,13 @@ test("R40: bytes that are not a PDF, and every damaged form, answer null and nev
  * Root /Metadata XMP with a title, with other XMP packets (a logo's) before it
  * in the file. The real BUDGET-2024-APP.pdf (15,932,155 bytes) is timed the same
  * way by the job's platform check; no network file is read here. */
+/** @param {string | null} [title] null for a packet with no title
+ * @returns {Uint8Array} */
 function bigFile(title = "Budget Appendix") {
   const filler = new Uint8Array(16 * 1024 * 1024);
   let s = 12345;
   for (let i = 0; i < filler.length; i++) { s = (s * 1664525 + 1013904223) >>> 0; filler[i] = s >>> 24; }
+  /** @type {Objs} */
   const objs = { 1: "<< /Type /Catalog /Pages 2 0 R /Metadata 6023 0 R >>", 2: PAGES, 10260: "<< /Producer (Acrobat) /Creator (Acrobat) >>",
     6023: { dict: "/Type /Metadata /Subtype /XML", data: packet(title == null ? null : lang(title)) },
     5000: { dict: "/Type /Metadata /Subtype /XML", data: packet(lang("logo [linework]")) },
@@ -224,7 +256,9 @@ test("R40: a file of 16 MB answers within 100 ms (the best of three), the title 
   const big = bigFile();
   assert.ok(big.length > 16 * 1024 * 1024);
   pdfTitle(IRS); // the JIT is warm on the real shapes before the clock starts
-  let best = Infinity, got;
+  let best = Infinity;
+  /** @type {string | null | undefined} */
+  let got;
   for (let i = 0; i < 3; i++) {
     const t = performance.now();
     got = pdfTitle(big);
@@ -234,7 +268,9 @@ test("R40: a file of 16 MB answers within 100 ms (the best of three), the title 
   assert.ok(best < 100, `took ${best.toFixed(1)} ms`);
   // a 16 MB file whose catalog states no title is answered null as fast: nothing falls back to a search of the file
   const none = bigFile(null);
-  let bestNone = Infinity, gotNone;
+  let bestNone = Infinity;
+  /** @type {string | null | undefined} */
+  let gotNone;
   for (let i = 0; i < 3; i++) {
     const t = performance.now();
     gotNone = pdfTitle(none);
@@ -248,12 +284,15 @@ test("R40 control: extractPdfStructure is unchanged (its R39 metadata, notes and
   const before = await extractPdfStructure(IRS);
   pdfTitle(IRS);
   const after = await extractPdfStructure(IRS);
+  if (!before.ok || !after.ok) assert.fail("the reading refused the file");
   assert.deepEqual(Object.keys(after), Object.keys(before));
   assert.deepEqual(after.metadata, { title: "2026 Form 1040-ES", source: "/Info" });
   assert.deepEqual(after.notes, before.notes);
   assert.equal(after.pages, 16);
   const hand = await extractPdfStructure(file("<< /Title (Housing Notice) >>", { xmp: packet(lang("XMP only title")) }));
+  if (!hand.ok) assert.fail(`the reading refused the file: ${hand.reason}`);
   assert.deepEqual(hand.metadata, { title: "Housing Notice", source: "/Info" });
   const xmpOnly = await extractPdfStructure(file("<< /Producer (W) >>", { xmp: packet(lang("XMP only title")) }));
+  if (!xmpOnly.ok) assert.fail(`the reading refused the file: ${xmpOnly.reason}`);
   assert.deepEqual(xmpOnly.metadata, { source: "/Info" }, "R39 reads the Info title alone; pdfTitle's XMP is not leaked into it");
 });

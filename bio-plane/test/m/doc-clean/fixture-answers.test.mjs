@@ -9,6 +9,7 @@ test("R3 ENCRYPTED: the encryptedRefusal fixture is doc-clean's real answer for 
   const r = await encryptedRefusal();
   assert.deepEqual(Object.keys(r).sort(), ["code", "detail", "ok"], "nothing answered but the refusal");
   assert.equal(r.ok, false);
+  if (r.ok) throw new TypeError("never: asserted just above");
   assert.equal(r.code, "ENCRYPTED");
   assert.match(r.detail, /security handler/);
 });

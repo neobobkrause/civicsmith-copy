@@ -53,6 +53,131 @@
  *  may well carry one; nothing else is normalised away. */
 import { word, localize } from "./setup-words/index.mjs";
 
+/** @import { JsonValue } from "./record-grammar/bundle.mjs" */
+
+/**
+ * One editor kind (R38): its name, its path segment, its OpenDocument export format and media type.
+ * @typedef {Object} DriveKindRow
+ * @property {string} kind
+ * @property {string} segment
+ * @property {string} format
+ * @property {string} mimetype
+ */
+/**
+ * A Drive address of one of the editor kinds (R40): harvestable, with its composed export address.
+ * @typedef {Object} DriveExport
+ * @property {string} address
+ * @property {string} host
+ * @property {string} shape the kind
+ * @property {true} harvestable
+ * @property {string} kind
+ * @property {string} fileId
+ * @property {string} format
+ * @property {string} mimetype
+ * @property {string} exportAddress
+ */
+/**
+ * A Drive address that is not harvested (R40): a folder, a publish-to-web page, a file whose id is not readable, or
+ * an unread shape.
+ * @typedef {Object} DriveNamed
+ * @property {string} address
+ * @property {string} host
+ * @property {"folder" | "published" | "file" | "unknown"} shape
+ * @property {false} harvestable
+ * @property {string} why
+ */
+/**
+ * A file address whose id is readable and whose kind is not (R40): not harvested.
+ * @typedef {Object} DriveFile
+ * @property {string} address
+ * @property {string} host
+ * @property {"file"} shape
+ * @property {false} harvestable
+ * @property {string} fileId
+ * @property {string} why
+ */
+/**
+ * `readDriveAddress`'s verdict for a Drive host (R39, R40).
+ * @typedef {DriveExport | DriveNamed | DriveFile} DriveVerdict
+ */
+/**
+ * What the bytes were detected as, where the caller sniffed them (R42).
+ * @typedef {Object} DriveDetected
+ * @property {unknown} [format]
+ * @property {unknown} [confidence]
+ * @property {unknown[] | null} [signals]
+ */
+/**
+ * The export's provenance hop (R42).
+ * @typedef {Object} DriveHop
+ * @property {string} who
+ * @property {string} asserts
+ * @property {string} evidence
+ * @property {false} bound
+ * @property {string} unsigned_reason
+ * @property {"direct"} via
+ * @property {string} export_address
+ * @property {string} export_format
+ * @property {string} producer
+ * @property {string} drive_file_id
+ * @property {string} drive_kind
+ * @property {string} document_address
+ * @property {boolean | null} export_format_confirmed
+ */
+/**
+ * The conversion as a derivation step (R43).
+ * @typedef {Object} DriveConvertStep
+ * @property {"convert"} step
+ * @property {string} engine
+ * @property {string} format
+ * @property {string | null} cap null here, undetermined and stated; a calibration's copy raises it to a letter
+ * @property {string} measured_by
+ * @property {null} calibration
+ */
+/**
+ * The format axis of a register row's profile.
+ * @typedef {{readonly format?: JsonValue}} DriveFormatAxis
+ */
+/**
+ * What the baseline's classification reads of a register row's profile (R46).
+ * @typedef {{readonly format?: DriveFormatAxis | string | number | boolean | null, readonly source_content_type?: JsonValue,
+ *   readonly document_kind?: JsonValue, readonly handler?: JsonValue}} DriveProfile
+ */
+/**
+ * What the baseline's classification reads of a register row's capture.
+ * @typedef {{readonly content_type?: JsonValue, readonly sha256?: JsonValue}} DriveRowCapture
+ */
+/**
+ * A register row, as far as R45 and R46 read it.
+ * @typedef {{readonly locator?: JsonValue, readonly retrieved?: JsonValue,
+ *   readonly profile?: DriveProfile | string | number | boolean | null, readonly capture?: DriveRowCapture | null}} DriveRegisterRow
+ */
+/**
+ * The register rows R45 and R46 are handed: a list, or anything else, which holds no row.
+ * @typedef {Array<DriveRegisterRow | null | undefined> | string | number | boolean | null | undefined} DriveRegisterRows
+ */
+/**
+ * One of the store's retrieval records for the baseline's bytes (R46).
+ * @typedef {{readonly via?: JsonValue, readonly retrieval_locator?: JsonValue, readonly address?: JsonValue}} DriveRetrieval
+ */
+/**
+ * The facts a classification states beside its verdict (R46).
+ * @typedef {Object} DriveBaselineFacts
+ * @property {{sha256: JsonValue, locator: JsonValue | undefined, retrieved: string | null}} baseline
+ * @property {string | null} handler
+ * @property {string | null} document_kind
+ * @property {string | null} format
+ * @property {string | null} declared_content_type
+ * @property {JsonValue | undefined} fetched_address
+ * @property {string} fetched_record `both`, `export`, `page`, `other` or `none`
+ */
+/**
+ * `classifyDriveBaseline`'s answer (R46).
+ * @typedef {{verdict: "no_baseline", baseline: null, basis: string}
+ *   | (DriveBaselineFacts & {verdict: "shell" | "export" | "undetermined", basis: string})} DriveBaselineVerdict
+ */
+
+/** @type {string[]} */
 export const DRIVE_HOSTS = ["docs.google.com", "drive.google.com",
                             "sheets.google.com", "slides.google.com"];
 
@@ -70,6 +195,7 @@ export const DRIVE_HOSTS = ["docs.google.com", "drive.google.com",
  *  strings (`test/m/capture-sources/drive.test.mjs` R38, `test/m/odf-reader/
  *  entries.test.mjs` R31), so a drift on either side is a named failure rather
  *  than a silence. */
+/** @type {DriveKindRow[]} */
 export const DRIVE_KINDS = [
   { kind: "document",     segment: "document",     format: "odt",
     mimetype: "application/vnd.oasis.opendocument.text" },
@@ -122,8 +248,13 @@ const EXPORT_HOST = "docs.google.com";
  *    `unknown`                                    — a Drive host with a path this recogniser
  *                                                   does not read
  */
+/**
+ * @param {unknown} address
+ * @returns {DriveVerdict | null}
+ */
 export function readDriveAddress(address) {
   if (typeof address !== "string") return null;
+  /** @type {URL} */
   let u;
   try { u = new URL(address); } catch { return null; }
   if (u.protocol !== "https:") return null;
@@ -147,11 +278,13 @@ export function readDriveAddress(address) {
      dropped WHEREVER they appear, which is a property of the pair rather than of
      its position — the inversion WORKER.md asks for instead of a longer list. */
   const raw = u.pathname.split("/").filter(Boolean);
+  /** @type {string[]} */
   const seg = [];
   for (let i = 0; i < raw.length; i++) {
     if (raw[i] === "u" && /^\d+$/.test(raw[i + 1] || "")) { i++; continue; }
     if (raw[i] === "a" && /\./.test(raw[i + 1] || "")) { i++; continue; }
-    seg.push(raw[i]);
+    /* `i` is within `raw`, so the segment is always there. */
+    seg.push(raw[i] ?? "");
   }
 
   /* A FOLDER, in every spelling Drive serves one under. A folder is a LISTING
@@ -182,7 +315,8 @@ export function readDriveAddress(address) {
      (`edit`, `view`, `preview`, `htmlview`, a `#gid=` fragment the server never
      sees) are immaterial to WHICH document this is and are not read. */
   if (kindRow && seg[1] === "d" && FILE_ID.test(seg[2] || "")) {
-    const fileId = seg[2];
+    /* FILE_ID has just matched it, so it is there. */
+    const fileId = seg[2] ?? "";
     return { ...base, shape: kindRow.kind, harvestable: true,
       kind: kindRow.kind, fileId, format: kindRow.format, mimetype: kindRow.mimetype,
       exportAddress: exportAddressFor(kindRow, fileId) };
@@ -200,8 +334,9 @@ export function readDriveAddress(address) {
       || (idParam && FILE_ID.test(idParam))) {
     const fileId = (seg[0] === "file" && seg[1] === "d" && FILE_ID.test(seg[2] || "")) ? seg[2]
                  : (idParam && FILE_ID.test(idParam) ? idParam : null);
-    return { ...base, shape: "file", harvestable: false, ...(fileId ? { fileId } : {}),
-      why: word("drive.why.drive_address_names") };
+    return fileId
+      ? { ...base, shape: "file", harvestable: false, fileId, why: word("drive.why.drive_address_names") }
+      : { ...base, shape: "file", harvestable: false, why: word("drive.why.drive_address_names") };
   }
 
   return { ...base, shape: "unknown", harvestable: false,
@@ -211,6 +346,11 @@ export function readDriveAddress(address) {
 /** The export address, composed BY THE PLANE from the file id and the kind — the
  *  form the item and the framework both name (`export?format=odt|ods|odp`).
  *  Exported so the suite composes it the same way the plane does. */
+/**
+ * @param {{segment: unknown, format: unknown}} kindRow
+ * @param {unknown} fileId
+ * @returns {string}
+ */
 export function exportAddressFor(kindRow, fileId) {
   return `https://${EXPORT_HOST}/${kindRow.segment}/d/${fileId}/export?format=${kindRow.format}`;
 }
@@ -230,6 +370,12 @@ export function exportAddressFor(kindRow, fileId) {
  *  `via` is `"direct"` because the FETCH was direct — we asked Google for the
  *  export and Google answered us, with no party in between. Grade tracks
  *  DIRECTNESS, never technique, and the conversion is technique.
+ */
+/**
+ * @param {DriveExport} drive
+ * @param {{retrieved?: unknown, resolved?: unknown, detected?: DriveDetected | null}} [fetch] when the export was
+ *   retrieved, the address it resolved to, and what the bytes were detected as
+ * @returns {DriveHop}
  */
 export function driveHop(drive, { retrieved, resolved = null, detected = null } = {}) {
   const confirmed = detected && detected.format === drive.format;
@@ -308,6 +454,10 @@ const DRIVE_CONVERT_SOURCE = "unmeasured: Google's export is a conversion made a
 
 /** The `convert(google-export, <format>)` step for a recognised, harvestable
  *  Drive address. Pure, like everything in this module. */
+/**
+ * @param {{format: string}} drive
+ * @returns {DriveConvertStep}
+ */
 export function driveConvertStep(drive) {
   return { step: "convert", engine: DRIVE_CONVERT_ENGINE, format: drive.format,
            cap: DRIVE_CONVERT_CAP, measured_by: DRIVE_CONVERT_SOURCE, calibration: null };
@@ -326,10 +476,15 @@ export function driveConvertStep(drive) {
  *  `test/m/capture-sources/drive.test.mjs` and `cdx.test.mjs`), and reading no
  *  provenance field off a request body is the acquire path's own to keep. This
  *  refusal is the loud half of that fence. */
+/** @type {string[]} */
 export const DRIVE_HOP_FACT_KEYS = ["export_address", "export_format", "producer",
   "drive_file_id", "drive_kind", "drive", "document_address", "provenance_hop"];
 
 /** Which of those a body carries, in body order. Empty means none. */
+/**
+ * @param {unknown} body
+ * @returns {string[]}
+ */
 export function callerSuppliedHopFacts(body) {
   if (!body || typeof body !== "object") return [];
   return DRIVE_HOP_FACT_KEYS.filter((k) => Object.prototype.hasOwnProperty.call(body, k));
@@ -377,18 +532,34 @@ export function callerSuppliedHopFacts(body) {
 const HTML_TYPE = /^\s*(text\/html|application\/xhtml\+xml)\s*(;|$)/i;
 
 /** The register row `op=monitor` compares a Drive-linked bundle against. */
+/**
+ * @param {DriveRegisterRows} rows
+ * @param {DriveVerdict | null | undefined} drive
+ * @param {unknown} locator
+ * @returns {DriveRegisterRow | null}
+ */
 export function driveBaselineRow(rows, drive, locator) {
   const docs = (Array.isArray(rows) ? rows : []).filter((d) => d && typeof d.locator === "string");
-  return (drive && drive.harvestable ? docs.find((d) => d.locator === drive.exportAddress) : null)
-    || docs.find((d) => d.locator === locator) || null;
+  return (drive && drive.harvestable ? docs.find((d) => d?.locator === drive.exportAddress) : null)
+    || docs.find((d) => d?.locator === locator) || null;
 }
 
 /** Classify one Drive-linked bundle's baseline. `retrievals` are the store's
  *  `captured_locators` rows for the baseline's sha ({ address, via,
  *  retrieval_locator }). Returns { verdict, basis, ...facts }, verdict one of
  *  `shell`, `export`, `undetermined`, `no_baseline`. */
+/**
+ * @param {Object} baseline
+ * @param {DriveVerdict} baseline.drive
+ * @param {unknown} baseline.locator
+ * @param {DriveRegisterRows} baseline.rows
+ * @param {DriveRetrieval[] | string | number | boolean | null} [baseline.retrievals] anything but a list is none
+ * @returns {DriveBaselineVerdict}
+ */
 export function classifyDriveBaseline({ drive, locator, rows, retrievals = [] }) {
   const row = driveBaselineRow(rows, drive, locator);
+  /* A verdict that is not harvestable carries no export address. */
+  const exportAddress = drive.harvestable ? drive.exportAddress : undefined;
   if (!row) return { verdict: "no_baseline", baseline: null,
     basis: word("drive.why.register_holds_row") };
   const profile = row.profile && typeof row.profile === "object" ? row.profile : {};
@@ -406,10 +577,10 @@ export function classifyDriveBaseline({ drive, locator, rows, retrievals = [] })
   const fetched = (Array.isArray(retrievals) ? retrievals : []).map((r) =>
     r.via && r.via !== "direct" ? { via: r.via, at: r.retrieval_locator || null }
       : { via: "direct", at: r.retrieval_locator || r.address || null });
-  const fromExport = fetched.some((f) => f.via === "direct" && f.at === drive.exportAddress);
-  const fromPage = fetched.some((f) => f.via === "direct" && f.at && f.at !== drive.exportAddress);
-  const fetchedAddress = fromExport ? drive.exportAddress
-    : (fetched.find((f) => f.via === "direct" && f.at) || {}).at || null;
+  const fromExport = fetched.some((f) => f.via === "direct" && f.at === exportAddress);
+  const fromPage = fetched.some((f) => f.via === "direct" && f.at && f.at !== exportAddress);
+  const fetchedAddress = fromExport ? exportAddress
+    : fetched.find((f) => f.via === "direct" && f.at)?.at || null;
 
   const facts = {
     baseline: { sha256: row.capture?.sha256 || null, locator: row.locator,
@@ -425,7 +596,7 @@ export function classifyDriveBaseline({ drive, locator, rows, retrievals = [] })
   if (fromExport && !fromPage) return { verdict: htmlSaid ? "undetermined" : "export", ...facts,
     basis: htmlSaid
       ? word("drive.why.group_civicsmith_recorded", { said: String(said) })
-      : localize("capture-sources.drive.your_teams_civicsmith_recorded_fetching", "your team's Civicsmith recorded fetching the export address {exportAddress} (CAP-8), and {said}", { exportAddress: String(drive.exportAddress), said: String(said) }) };
+      : localize("capture-sources.drive.your_teams_civicsmith_recorded_fetching", "your team's Civicsmith recorded fetching the export address {exportAddress} (CAP-8), and {said}", { exportAddress: String(exportAddress), said: String(said) }) };
   if (fromPage && !fromExport) return { verdict: docSaid ? "undetermined" : "shell", ...facts,
     basis: docSaid
       ? word("drive.why.group_civicsmith_recorded_fetching", { fetched_address: String(fetchedAddress), said: String(said) })
@@ -433,9 +604,9 @@ export function classifyDriveBaseline({ drive, locator, rows, retrievals = [] })
   if (fromExport && fromPage) return { verdict: "undetermined", ...facts,
     basis: word("drive.why.group_civicsmith_recorded_bytes", { fetched_address: String(fetchedAddress) }) };
   /* No direct retrieval on record: the register alone. */
-  if (row.locator === drive.exportAddress && !htmlSaid) return { verdict: "export", ...facts,
+  if (row.locator === exportAddress && !htmlSaid) return { verdict: "export", ...facts,
     basis: word("drive.why.register_row_names", { said: String(said) }) };
-  if (htmlSaid && row.locator !== drive.exportAddress) return { verdict: "shell", ...facts,
+  if (htmlSaid && row.locator !== exportAddress) return { verdict: "shell", ...facts,
     basis: word("drive.why.row_document_address", { said: String(said) }) };
   return { verdict: "undetermined", ...facts,
     basis: word("drive.why.group_civicsmith_holds", { said: String(said) }) };
