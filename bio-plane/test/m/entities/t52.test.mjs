@@ -18,11 +18,11 @@ const reasonOf = (r) => ("reason" in r ? r.reason : undefined);
 /* A free-prose capture: a reading that recorded no reference, with its text units, through extraction's writer. */
 /**
  * @param {{bundle(id: string, options?: {type?: string}): string, x: Extraction}} w
- * @param {string} bundleId @param {string} captureSha @param {string[]} texts
+ * @param {string} bundleId @param {string} captureSha @param {string[]} texts @returns {void}
  */
 function prose(w, bundleId, captureSha, texts) {
   w.bundle(bundleId);
-  return w.x.writeReading({ bundleId, captureSha, composed: true,
+  w.x.writeReading({ bundleId, captureSha, composed: true,
     reading: { content_type: "text/plain", reader_version: 1, found: true, at: "2026-09-27T00:00:00Z", entities: [] },
     textUnits: texts.map((text, page) => ({ extent: { kind: "pdf-page", page }, ref: `p. ${page + 1}`, text })) });
 }
