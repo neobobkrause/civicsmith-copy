@@ -88,14 +88,14 @@ export { ReadHooks, readHooksOf } from "./hooks.mjs";
  */
 /**
  * A capture as the caller's document states it, read member by member: its digest, size, type, name and transport.
- * @typedef {{[member: string]: unknown, sha256?: unknown, bytes?: unknown, content_type?: unknown, file_name?: unknown,
- *            transport?: Transport | null}} DocCapture
+ * @typedef {{[member: string]: unknown, readonly sha256?: unknown, readonly bytes?: unknown, readonly content_type?: unknown, readonly file_name?: unknown,
+ *            readonly transport?: Transport | null}} DocCapture
  */
 /**
  * The caller's document (capture's acquire answer's), read member by member: its capture and parts, when it was retrieved,
  * its profile, its provenance chain, its locator and its shell.
- * @typedef {{[member: string]: unknown, capture?: DocCapture | null, parts?: unknown, retrieved?: unknown, profile?: Profile | null,
- *            provenance_chain?: unknown, locator?: unknown, shell?: {[member: string]: unknown, transport?: Transport | null} | null}} Doc
+ * @typedef {{[member: string]: unknown, readonly capture?: DocCapture | null, readonly parts?: unknown, readonly retrieved?: unknown, readonly profile?: Profile | null,
+ *            readonly provenance_chain?: unknown, readonly locator?: unknown, readonly shell?: {[member: string]: unknown, readonly transport?: Transport | null} | null}} Doc
  */
 /** @typedef {{ok: false, reason: string}} NotHeld a range a source could not read */
 /** @typedef {{key: string | null, kind: unknown, label: unknown, facts: Fields, ref: string, source: ReadingPosition | null, occurrences?: readonly unknown[]}} Entity a reference a reader emitted, as it appears (extraction R46) */
@@ -298,14 +298,14 @@ export { ReadHooks, readHooksOf } from "./hooks.mjs";
  *            pictures_unread?: number, piece_chain?: Chain}} OcrFacts
  */
 /** @typedef {{killed?: number[], refused?: PageRefusal[], legibility?: {[page: string]: Fields}}} OcrStated what `stateOcr` reads of tier 3's answer */
-/** @typedef {{accountFor?: ((ask: {member: string, act: {kind: string, member: string, project?: unknown}}) => unknown) | null}} AccountsService the paying account's service (`ai-accounts.accountFor`, R31) */
+/** @typedef {{readonly accountFor?: ((ask: {member: string, act: {kind: string, member: string, project?: unknown}}) => unknown) | null}} AccountsService the paying account's service (`ai-accounts.accountFor`, R31) */
 /**
  * What a caller acting at a member's request hands `tier4Extend` (R29, R31): the member and project, the paying account's
  * service (or `credentials` in its place), the limits check, the AI path and the instant.
- * @typedef {{member?: unknown, project?: unknown, accounts?: AccountsService | null, credentials?: AccountsService | null,
- *            useCheck?: ((ask: {owner: string, member: string, use: string, at: string}) => unknown) | null,
- *            transcribe?: ((ask: {account: Fields, capture_sha: string | null, store: string, pages: number[], use: string}) => unknown) | null,
- *            at?: unknown}} Transcription
+ * @typedef {{readonly member?: unknown, readonly project?: unknown, readonly accounts?: AccountsService | null, readonly credentials?: AccountsService | null,
+ *            readonly useCheck?: ((ask: {owner: string, member: string, use: string, at: string}) => unknown) | null,
+ *            readonly transcribe?: ((ask: {account: Fields, capture_sha: string | null, store: string, pages: number[], use: string}) => unknown) | null,
+ *            readonly at?: unknown}} Transcription
  */
 /**
  * What `tier4Extend` answers (R29): the text, chain and tier, the note, the pages filled and the engine that read them, and
