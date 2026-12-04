@@ -8,11 +8,9 @@
 import { unitChainKind, unitTargetOf } from "./extent.mjs";
 /** @import { Extent } from "./extent.mjs" */
 
-/**
- * The storage's SQL as `migrateContent` uses it (R39): `exec` runs one statement with its bindings and answers the rows
- * it read, each read here only as this module's own table or its PRAGMA states it.
- * @typedef {{exec: (query: string, ...bindings: (string | null)[]) => Iterable<{readonly [column: string]: unknown}, void, undefined>}} ContentSql
- */
+/** The storage's SQL as `migrateContent` uses it (R39): membership's handle, whose `exec` runs one statement with its
+ *  bindings and answers the rows it read, each read here only as this module's own table or its PRAGMA states it.
+ *  @import { SqlHandle } from "../membership/index.mjs" */
 /** A column of `content` as `PRAGMA table_xinfo` states it: its name, and `hidden` (2 or 3 for a generated column, 0 for a plain one). @typedef {{name: string, hidden: number}} ContentColumn */
 /** A row of `content` as the recompute reads it (R45): its key, its chain and its extent as stored, canonical JSON. @typedef {{content_id: string, chain: string | null, extent: string}} ChainKindRow */
 
@@ -264,7 +262,7 @@ const safeJson = (s) => { try { return s == null ? null : JSON.parse(s); } catch
  *      then sits inside that line's trailing `--` comment, and the schema no longer parses. So the table as declared
  *      here, every row copied by the columns both shapes hold, the old one dropped and the new one renamed into place;
  *      then every row's kind is recomputed ONCE by the mint's own function.
- *  @param {ContentSql} sql
+ *  @param {SqlHandle} sql the storage's SQL, membership's handle
  *  @returns {void} */
 export function migrateContent(sql) {
   const bare = CONTENT_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
