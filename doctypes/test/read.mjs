@@ -7,6 +7,7 @@ import { flattenText, makeLocator } from "../../docprofile/readtext.mjs";
 /** @import { DoctypeCtx, Locate, Source } from "../index.mjs" */
 /** @import { Supplied } from "./golden-cases.mjs" */
 /** @import { CodifierText } from "./codifier.mjs" */
+/** @import { Detection, Recogniser, Registry as SpRegistry, Recognition as SpRecognition } from "../../site-profiles/index.mjs" */
 
 /**
  * The context a registry's types are handed here: docprofile's reading context, with the site handler `identify`
@@ -14,10 +15,8 @@ import { flattenText, makeLocator } from "../../docprofile/readtext.mjs";
  * @typedef {DoctypeCtx & {handler?: unknown, kind?: unknown}} ReadCtx
  */
 /**
- * What a type's `detect` answers, as these helpers read it.
- * @typedef {Object} ReadDetection
- * @property {boolean} match
- * @property {string} confidence
+ * What a type's `detect` answers, as these helpers read it: a recogniser answer on the one confidence ladder.
+ * @typedef {Detection} ReadDetection
  */
 /**
  * An entity of a reading, as the tests read any type's: its key, its facts, and where it was read.
@@ -51,18 +50,13 @@ import { flattenText, makeLocator } from "../../docprofile/readtext.mjs";
  * @typedef {{key: string, fallback?: boolean, detect(ctx: ReadCtx): ReadDetection, parse(ctx: ReadCtx): ReadReading, assess(before: ReadReading, after: ReadReading, ctx?: DoctypeCtx): ReadAssessment}} ReadType
  */
 /**
- * What a registry's `recognise` answers: the member it chose, how sure, and why.
- * @typedef {Object} Recognition
- * @property {ReadType} member
- * @property {string} confidence
- * @property {string[]} signals
+ * A content-type registry (site-profiles' `makeRegistry`), as these helpers use it: it holds its members by their
+ * recogniser head (`key`, `detect`), the reading members (`parse`/`assess`) run through each member's own `ReadType`.
+ * @typedef {SpRegistry<ReadCtx, Recogniser<ReadCtx>>} Registry
  */
 /**
- * A content-type registry (site-profiles' `makeRegistry`), as these helpers use it.
- * @typedef {Object} Registry
- * @property {(type: object) => void} register
- * @property {(ctx: ReadCtx) => Recognition} recognise
- * @property {() => ReadType[]} all
+ * What a registry's `recognise` answers.
+ * @typedef {SpRecognition<Recogniser<ReadCtx>>} Recognition
  */
 /**
  * Another type the text satisfies: its key and confidence, or the error its detect threw.
@@ -88,7 +82,7 @@ import { flattenText, makeLocator } from "../../docprofile/readtext.mjs";
  * @property {Locate} locate
  */
 
-/** @param {ReadonlyArray<object>} types
+/** @param {ReadonlyArray<Recogniser<ReadCtx>>} types
  *  @returns {Registry} */
 export function registryOf(types) {
   const r = makeRegistry();
@@ -112,16 +106,20 @@ function messageOf(e) {
  *  @returns {TypeVerdict} */
 export function typeFor(reg, ctx) {
   const r = reg.recognise(ctx);
+  const member = r.member;
+  if (!member) throw new Error("the registry holds no members");
   /** @type {Also[]} */
   const also = [];
   for (const m of reg.all()) {
-    if (m.key === r.member.key || m.fallback === true) continue;
+    if (m.key === member.key || m.fallback === true) continue;
     /** @type {ReadDetection | {match: false}} */
     let d;
     try { d = m.detect(ctx) || { match: false }; } catch (e) { also.push({ key: m.key, error: messageOf(e) }); continue; }
     if (d.match) also.push({ key: m.key, confidence: d.confidence });
   }
-  return { type: r.member, confidence: r.confidence, signals: r.signals, also };
+  /* The registry holds its members by their recogniser head; the one it chose is one of this helper's full `ReadType`s
+     (every type registered here has `parse`/`assess`), read through that interface below. */
+  return { type: /** @type {ReadType} */ (member), confidence: r.confidence, signals: r.signals, also };
 }
 
 /** A reading of `supplied` (a string or I2's text shape) through `reg`'s types.

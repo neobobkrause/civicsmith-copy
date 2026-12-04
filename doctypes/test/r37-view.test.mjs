@@ -69,7 +69,7 @@ test("R37 the one flat string a detect scans is flatten(text): every white-space
     /* in a detect (one flat string) and outside one (windows of 7 characters with 3 of padding) */
     let inside = /** @type {FlatWindow[] | null} */ (null);
     counted({ key: "t", label: "t", version: 1, contract: "substance", detect: /** @param {DoctypeCtx} ctx */ (ctx) => { inside = [...flatWindows(ctx.text)]; return { match: false }; },
-              parse: () => ({}), assess: () => ({}) }).detect({ text, work: { chars: 0 } });
+              parse: () => ({}), assess: () => ({}) }).detect({ text, work: { chars: 0, limit: Infinity } });
     if (!inside) assert.fail("the detect saw no windows");
     assert.equal(inside.length, 1, "one window");
     const first = inside[0];

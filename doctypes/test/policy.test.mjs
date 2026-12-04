@@ -15,6 +15,11 @@ import { readWith } from "./read.mjs";
 import { POLICIES, ANSWERS, SECTION_ANSWERS, FRESH, FRESH_ANSWERS, score, scoreSections, same, fieldIn } from "./policies.mjs";
 /** @import { DoctypeCtx } from "../index.mjs" */
 /** @import { PolicyParse } from "../policy.mjs" */
+/** @import { CatalogueEvent } from "../../site-profiles/index.mjs" */
+/**
+ * A policy `instrument_changed` event as `policy.assess` emits it (R34): a `CatalogueEvent` with the detail it carries.
+ * @typedef {CatalogueEvent & { key: string, section?: string[], moved?: string[], was?: string | null, now?: string | null, why?: string }} PolicyTestEvent
+ */
 
 const REG = (() => { const r = makeRegistry(); for (const t of DOCTYPES) r.register(t); return r; })();
 /** @param {string} text @param {object} [view] @param {DoctypeCtx} [extra] @returns {PolicyParse} */
@@ -57,7 +62,7 @@ test("R1 R25 policy is registered after regulation, matches CERTAIN only on a he
   // a standard's designation opening a line is never the series a header names (K1933): the test profile's MHSI standard
   const standard = PE_POLICY.replace("HARBOUR STANDING ORDER\nOrder No. 07/24", "MHSI Standard 101\nOrder No. 07/24");
   assert.equal(policy.detect({ text: standard, view: PE }).confidence, CONFIDENCE.NONE);
-  const asPolicy = { ...PE, standard_sources: PE.standard_sources.map(/** @param {{kind?: string}} x */ (x) => (x.kind === "standard" ? { ...x, kind: "policy" } : x)) };
+  const asPolicy = { ...PE, standard_sources: (PE.standard_sources || []).map((x) => (x.kind === "standard" ? { ...x, kind: "policy" } : x)) };
   assert.equal(policy.detect({ text: standard, view: asPolicy }).confidence, CONFIDENCE.CERTAIN, "the same line, were it a policy series");
   // through the registry
   assert.equal(readWith(REG, PE_POLICY, { view: PE }).doctype.type.key, "policy");
@@ -238,8 +243,10 @@ test("R34 assess: a header field or a section that moved, or one read on one sid
     .replace("V. RECORDS\nA. The Harbour Office keeps each request for two years.", ""));
   const r = policy.assess(a, b);
   assert.ok(r.events.length && r.events.every((e) => e.type === "instrument_changed"));
+  /* The assessment types its events by the catalogue head; policy's are `instrument_changed` events with the detail R34 states. */
+  const events = /** @type {ReadonlyArray<PolicyTestEvent>} */ (/** @type {unknown} */ (r.events));
   /** @param {string} k */
-  const by = (k) => r.events.filter((e) => e.key === k);
+  const by = (k) => events.filter((e) => e.key === k);
   assert.equal(need(by("header.effective")[0], "header.effective").was, "2025-03-03");
   assert.equal(need(by("header.effective")[0], "header.effective").now, "2025-03-04");
   const iv = need(by("section").find((e) => need(e.section, "a section").join() === "IV"), "IV");

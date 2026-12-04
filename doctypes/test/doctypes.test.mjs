@@ -13,7 +13,7 @@ import { CONTRACT } from "../../docprofile/doctypes/index.mjs";
 import { flattenText, makeLocator } from "../../docprofile/readtext.mjs";
 import { combine, list } from "../../jurisdictions/index.mjs";
 import {
-  PORT_ALDER, LAKEMONT, view, EMPTY, HELD, PE, PE_POLICY, PA_AGENDA, PA_MINUTES, PA_REPORT, PA_BYLAW, PA_DIRECTORY, calendarHtml,
+  PORT_ALDER, LAKEMONT, view, EMPTY, HELD, PE, PE_POLICY, PA_AGENDA, PA_MINUTES, PA_REPORT, PA_BYLAW, PA_DIRECTORY, calendarHtml, asLocate,
 } from "./fixtures.mjs";
 import { CASES, pairsOf } from "./golden-cases.mjs";
 import { registryOf, readWith, typeFor } from "./read.mjs";
@@ -306,8 +306,7 @@ test("R7 a type places a reference only where locate says, once per reference wi
     const nul = typeOf(key).parse({ text, view: PA, locate: () => null });
     for (const e of nul.entities) assert.ok(!("source" in e), `${key}: a null answer composes nothing`);
     const given = new Map(/** @type {Array<[string, Placed]>} */ ([]));
-    /** @param {number} off @returns {Placed} */
-    const locate = (off) => { const s = { kind: "pdf-page", ref: `p.${off}`, page: off, rect: null }; given.set(s.ref, s); return s; };
+    const locate = asLocate((off) => { const s = { kind: "pdf-page", ref: `p.${off}`, page: off, rect: null }; given.set(s.ref, s); return s; });
     const placed = typeOf(key).parse({ text, view: PA, locate });
     assert.ok(placed.entities.length, key);
     for (const e of placed.entities) {
