@@ -56,11 +56,12 @@ async function scanStore({ rangePages, kinds = ["scan"], pieceChainOf = null }) 
   bundle(w.s, "B-1");
   const g = generate({ kind: "pdf", seed: "s25", size: { pages: PAGES, lines: 2 }, kinds, fonts: ["type0"] });
   const bytes = await g.bytes();
-  w.d = await hold(w.evidence, bytes); rows.set(w.d, { bundleId: "B-1", bytes: bytes.length });
-  const document = doc({ digest: w.d, bytes: bytes.length, ct: "application/pdf", format: "pdf" });
-  w.s.sql.exec(`INSERT INTO files (bundle_id, path, content, blob_sha, bytes, sha256) VALUES (?,?,?,?,?,?)`,
+  const store = Object.assign(w, { d: await hold(w.evidence, bytes) }); // the digest set on the store itself, now a ScanStore
+  rows.set(store.d, { bundleId: "B-1", bytes: bytes.length });
+  const document = doc({ digest: store.d, bytes: bytes.length, ct: "application/pdf", format: "pdf" });
+  store.s.sql.exec(`INSERT INTO files (bundle_id, path, content, blob_sha, bytes, sha256) VALUES (?,?,?,?,?,?)`,
     "B-1", "data/provenance.json", JSON.stringify({ documents: [document] }), null, 1, "x");
-  return w;
+  return store;
 }
 
 /* the ledger's ticks until nothing more follows (reading jobs, then the ocr job a piece left), at most 40 */

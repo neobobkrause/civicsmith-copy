@@ -9,6 +9,7 @@ import { EXTRACT_RUN_MODE, EXTRACT_FUNCTIONS, checkExtractFunction, checkExtract
          proposalChain, mintRatio, quoteFigures } from "../../../src/extractrun.mjs";
 import { layerChain } from "../../../src/textchain.mjs";
 /** @import { ProposedRef, CaptureText } from "../../../src/extractrun.mjs" */
+/** @import { CalibrationStore } from "../../../src/calibration/index.mjs" */
 
 /** A refusal's `reason`, read as the plain member read reads it. @param {object} x */
 const reasonOf = (x) => ("reason" in x ? x.reason : undefined);
@@ -79,19 +80,23 @@ test("R40 R39: with calibration itself, op=calibrate's echo of a worse measureme
   bundle(w.s, "B-1");
   const probe = (/** @type {object} */ over) => ({ engine: "tess", version: "5", at: "2026-09-01T00:00:00Z", cap: "B", probe_id: "P-1",
                              probe_inputs: { corpus: "c" }, scores: { cer: 0.02 }, ...over });
-  const first = w.cal.calibrationRecord(probe(), { principal: "member:m1" });
+  const calStore = /** @type {CalibrationStore} */ (w.cal); // `cal: "module"` hands calibration's own instance, which FreshStore states as `object`
+  const first = calStore.calibrationRecord(probe(), { principal: "member:m1" });
   assert.equal(first.ok, true);
+  assert.ok(first.ok);
   assert.deepEqual(first.obligations, []);
   const id = first.calibration_id;
   w.x.writeReading({ bundleId: "B-1", captureSha: "1".repeat(64), reading: { entities: [], at: "a",
     text_source: [{ step: "pixels", cap: "B", measured_by: "m", calibration: id }, { step: "ocr", engine: "tess", version: "5", cap: "B", measured_by: "m", calibration: id }] } });
-  const worse = w.cal.calibrationRecord(probe({ at: "2026-09-10T00:00:00Z", cap: "C" }), { principal: "member:m1" });
+  const worse = calStore.calibrationRecord(probe({ at: "2026-09-10T00:00:00Z", cap: "C" }), { principal: "member:m1" });
+  assert.ok(worse.ok);
   assert.equal(worse.drift.raises_obligation, true);
   assert.equal(worse.obligations_raised, 1);
   assert.deepEqual(worse.obligations, w.x.calibrationDrift({ viewer: "class:admin" }).obligations);
   assert.equal(worse.regraded, 0);
   assert.equal(worse.obligations_truncated, false, "R40's truncated reaches op=calibrate's answer (K137)");
-  const better = w.cal.calibrationRecord(probe({ at: "2026-09-20T00:00:00Z", cap: "A" }), { principal: "member:m1" });
+  const better = calStore.calibrationRecord(probe({ at: "2026-09-20T00:00:00Z", cap: "A" }), { principal: "member:m1" });
+  assert.ok(better.ok);
   assert.deepEqual(better.obligations, []);
 });
 

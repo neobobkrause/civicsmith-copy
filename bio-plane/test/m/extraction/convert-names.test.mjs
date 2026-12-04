@@ -12,6 +12,7 @@ import { EXTRACT_RUN_MODE, PROPOSED_READING_CEILING, proposedReadingGrade, check
   from "../../../src/extractrun.mjs";
 import { appendStep, derivationCap, layerChain } from "../../../src/textchain.mjs";
 /** @import { FreshStore } from "./fixture.mjs" */
+/** @import { CalibrationStore } from "../../../src/calibration/index.mjs" */
 /** A `pdf-page` place. @typedef {{kind: string, ref: string, page: number, rect: null}} PagePlace */
 /** A row, its columns by name. @typedef {{[column: string]: unknown}} Row */
 
@@ -27,9 +28,11 @@ const ocr = (engine, version, cal) => [{ step: "pixels", cap: "C", measured_by: 
 
 test("R39 R38 R40 R44 (from calibration.test.mjs clause (d)): with calibration itself, a worse measurement's obligation names exactly the transcription bound to the superseded calibration, both calibrations named; the same engine on no calibration and another engine's calibration are not named; regraded 0 and no derivation_cap moves", () => {
   const w = fresh({ cal: "module" });
+  const cal = /** @type {CalibrationStore} */ (w.cal); // `cal: "module"` hands calibration's own instance, which FreshStore states as `object`
   bundle(w.s, "B-1");
-  const first = w.cal.calibrationRecord(probe(), { principal: "member:m1" });
+  const first = cal.calibrationRecord(probe(), { principal: "member:m1" });
   assert.equal(first.ok, true);
+  assert.ok(first.ok);
   w.x.writeReading({ bundleId: "B-1", captureSha: S1, reading: { entities: [], at: "a", text_source: ocr("pdfjs", "4.2.67", first.calibration_id) } });
   w.x.writeReading({ bundleId: "B-1", captureSha: S2, reading: { entities: [], at: "a", text_source: ocr("pdfjs", "4.2.67", null) } });
   w.x.writeReading({ bundleId: "B-1", captureSha: S3, reading: { entities: [], at: "a", text_source: ocr("tesseract", "5.3.4", "CAL-999") } });
@@ -37,7 +40,8 @@ test("R39 R38 R40 R44 (from calibration.test.mjs clause (d)): with calibration i
   const capsBefore = caps();
   assert.deepEqual(capsBefore, [[S1, "C"], [S2, "C"], [S3, "C"]]);
 
-  const second = w.cal.calibrationRecord(probe({ at: "2026-10-01T00:00:00Z", cap: "D", scores: { cer: 0.31 } }), { principal: "member:m1" });
+  const second = cal.calibrationRecord(probe({ at: "2026-10-01T00:00:00Z", cap: "D", scores: { cer: 0.31 } }), { principal: "member:m1" });
+  assert.ok(second.ok);
   assert.deepEqual([second.supersedes, second.drift.verdict, second.regraded], [first.calibration_id, "worse", 0]);
   const drift = w.x.calibrationDrift({ viewer: "class:admin" });
   assert.deepEqual(drift.obligations.map((o) => [o.capture_sha, o.superseded_calibration, o.current_calibration, o.cap_when_graded, o.cap_now_measured, o.regraded]),
@@ -48,7 +52,8 @@ test("R39 R38 R40 R44 (from calibration.test.mjs clause (d)): with calibration i
   assert.deepEqual(caps(), capsBefore, "R44 (DEC-4): no derivation_cap moved, bound or unbound");
 
   /* a better measurement raises nothing, re-grades nothing, and the standing obligation stays the worse one's */
-  const third = w.cal.calibrationRecord(probe({ at: "2026-11-01T00:00:00Z", cap: "B", scores: { cer: 0.005 } }), { principal: "member:m1" });
+  const third = cal.calibrationRecord(probe({ at: "2026-11-01T00:00:00Z", cap: "B", scores: { cer: 0.005 } }), { principal: "member:m1" });
+  assert.ok(third.ok);
   assert.deepEqual([third.drift.verdict, third.obligations, third.regraded], ["better", [], 0]);
   const drift2 = w.x.calibrationDrift({ viewer: "class:admin" });
   assert.deepEqual(drift2.obligations.map((o) => [o.superseded_calibration, o.current_calibration]), [[first.calibration_id, second.calibration_id]]);
@@ -133,17 +138,24 @@ test("R43 (from extractrun.test.mjs §5): mintRatio answers ratio null when noth
 test("R43 R44 (from extractrun.test.mjs §1, §6): proposalChain appends exactly ai(fn, version, cap) with the chain's derivation cap; a weaker cap is accepted; appendStep's refusal is returned unchanged; CAP_NOT_A_GRADE over a valid chain; NO_CAPTURE_CHAIN for none", () => {
   const CHAIN = layerChain({ tier: 1, container: "pdf", cap: "C", measured_by: "m" });
   const weaker = proposalChain(CHAIN, { fn: "propose-reading", version: " 1 ", cap: "D" });
+  assert.ok(weaker.ok);
   assert.deepEqual(weaker, { ok: true, chain: [...CHAIN, { step: "ai", engine: "propose-reading", version: "1", cap: "D" }],
                              cap: derivationCap(weaker.chain) });
   assert.equal(weaker.cap, "D");
   const kept = proposalChain(CHAIN, { fn: "propose-reading", version: "1" });
+  assert.ok(kept.ok);
   assert.deepEqual(kept.chain.at(-1), { step: "ai", engine: "propose-reading", version: "1", cap: null });
   const stronger = proposalChain(CHAIN, { fn: "propose-reading", version: "1", cap: "A" });
   assert.deepEqual(stronger, { ok: false, ...appendStep(CHAIN, { step: "ai", engine: "propose-reading", version: "1", cap: "A" }) });
-  assert.equal(proposalChain(CHAIN, { fn: "propose-reading", version: "1", cap: "Z" }).reason, "CAP_NOT_A_GRADE");
+  const notAGrade = proposalChain(CHAIN, { fn: "propose-reading", version: "1", cap: "Z" });
+  assert.ok("reason" in notAGrade); // extractrun's own refusal, not the chain's (which carries `code`)
+  assert.equal(notAGrade.reason, "CAP_NOT_A_GRADE");
   const none = proposalChain(null, { fn: "propose-reading", version: "1" });
+  assert.ok("reason" in none);
   assert.deepEqual([none.ok, none.reason], [false, "NO_CAPTURE_CHAIN"]);
-  assert.equal(proposalChain([], { fn: "propose-reading", version: "1" }).reason, "NO_CAPTURE_CHAIN");
+  const empty = proposalChain([], { fn: "propose-reading", version: "1" });
+  assert.ok("reason" in empty);
+  assert.equal(empty.reason, "NO_CAPTURE_CHAIN");
 });
 
 test("R41 R42 (from extractrun.test.mjs §0, §2): the run mode is extract; the ceiling is B, a property of the grader: kind and key earn B even with a label, a label alone C, nothing null; a well-formed reference passes checkProposedRef", () => {

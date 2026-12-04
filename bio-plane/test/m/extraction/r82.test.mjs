@@ -7,12 +7,16 @@ import { wp, wr, wtbl, box, docx, bucket as _b } from "./fixture.mjs";
 import { textUnitsFor, layerChainFor, readingProvenance } from "../../../src/reading-pipeline/index.mjs";
 import { glyphCount } from "../../../src/textchain.mjs";
 import { memberRefusal } from "../../../../ocr-worker/test/fixtures.mjs";
-/** @import { FreshStore, HomeRow, I2Text, TestEntry, FixtureEnv } from "./fixture.mjs" */
+/** @import { FreshStore, HomeRow, I2Text, TestEntry, FixtureEnv, MemberReply } from "./fixture.mjs" */
 /** @import { ReadingFields, Extraction, ReadHeldCall } from "../../../src/extraction/index.mjs" */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 
 /** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
 /** @template T @param {T | null | undefined} v @returns {T} */
 const present = (v) => { assert.ok(v != null); return v; };
+/** op=reading's answer for a capture the test wrote (R27), narrowed to a read one: a digest is always named here, so never NO_SHA. */
+/** @param {Extraction} x @param {string} d @param {string} [viewer] */
+const answered = (x, d, viewer) => { const a = x.readingFor(d, viewer); assert.ok(a.ok); return a; };
 /** A register row as the test writes it. @typedef {{bundleId: string, path: string, encoding: string, bytes: number, registered: string, authored: boolean}} RegisterRow */
 
 /* the real OCR member declining a page whose pixels it cannot read, a final decline (its published fixture, K5044) */
@@ -25,7 +29,11 @@ const register = (rows) => homesOver(rows);
 /** @param {string} bundleId @param {number} [bytes] @returns {RegisterRow} */
 const row = (bundleId, bytes = 20) => ({ bundleId, path: "a.pdf", encoding: "binary", bytes, registered: "t", authored: false });
 /** @type {(w: FreshStore, table: string, d: string) => number} */
-const count = (w, table, d) => present(w.one(`SELECT count(*) c FROM ${table} WHERE capture_sha=?`, d)).c;
+const count = (w, table, d) => {
+  const { c } = present(w.one(`SELECT count(*) c FROM ${table} WHERE capture_sha=?`, d));
+  assert.ok(typeof c === "number"); // a row's value, narrowed to the count it is
+  return c;
+};
 /* the module's own stored reading, decoded */
 /** @type {(w: FreshStore, d: string) => ReadingFields} */
 const readingOf = (w, d) => /** @type {ReadingFields} */ (JSON.parse(present(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading));
@@ -41,7 +49,8 @@ async function held({ env = {} } = {}) {
   const d = await hold(evidence, bytes);
   rows.set(d, row("INFO-1", bytes.length));
   const document = doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" });
-  w.core.readFile = (bundleId, path) => (bundleId === "INFO-1" && path === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const provenanceText = JSON.stringify({ documents: [document] });
+  w.core.readFile = (bundleId, path) => (bundleId === "INFO-1" && path === "data/provenance.json" ? { text: provenanceText, sha256: sha(provenanceText) } : null);
   return { w, rows, evidence, bytes, d };
 }
 
@@ -59,7 +68,7 @@ test("R82 R22 seam (needs reading-pipeline R37's `budget` option) (F8): a 400-pa
   assert.equal(u.units.length, PAGES);
   for (const p of [0, 199, 399])
     assert.equal(present(w.one(`SELECT count(*) c FROM capture_text_fts WHERE capture_text_fts MATCH ?`, `pageword${p}x`)).c, 1, `page ${p} is findable`);
-  assert.equal(w.x.readingFor(d, "class:admin").text_units.length, PAGES);
+  assert.equal(present(answered(w.x, d, "class:admin").text_units).length, PAGES);
   const rd = readingOf(w, d);
   assert.equal(rd.words_read, rd.words_total, "the reading says it read every word");
   /* control: the wire the acquire answer rides on keeps its budget */
@@ -98,7 +107,7 @@ test("R82 R80 (F4): a failed reading marked transient is replaced by `readHeld` 
   assert.deepEqual([r.ok, r.read], [true, true]);
   assert.notEqual(r.owed, true, "a reading with text owes nothing");
   assert.equal(readingOf(w, d).failure, undefined, "the replacement is no failed reading");
-  assert.match(w.x.readingFor(d, "class:admin").text_units.map((u) => u.text).join(" "), /alpha beta gamma delta/);
+  assert.match(present(answered(w.x, d, "class:admin").text_units).map((u) => u.text).join(" "), /alpha beta gamma delta/);
   assert.equal(count(w, "readings", d), 1, "replaced in place");
   assert.ok(count(w, "reading_history", d) > hist, "R23: the failed reading is kept in the history");
   const again = await withEntry(pdf(TEXT), () => w.x.readHeld({ sha: d }));
@@ -145,7 +154,7 @@ test("R82 R80 seam (needs reading-pipeline R37): the store fails once during the
   assert.equal(readingOf(w, d).failure, "transient");
   const second = await withEntry(pdf(TEXT), () => w.x.readHeld({ sha: d }));
   assert.deepEqual([second.read, second.owed === true], [true, false]);
-  assert.match(w.x.readingFor(d, "class:admin").text_units.map((u) => u.text).join(" "), /alpha beta/);
+  assert.match(present(answered(w.x, d, "class:admin").text_units).map((u) => u.text).join(" "), /alpha beta/);
 });
 
 /* ---- F9: the ocr entry continues from its cursor ---- */
@@ -160,7 +169,7 @@ const perPage = (log = []) => member((b) => {
 /** @type {(n: number) => I2Text} */
 const SCAN = (n) => i2(Array.from({ length: n }, (_, p) => ({ page: p, text: "", undetermined: [noText(p)] })));
 /** @type {(w: FreshStore, d: string) => unknown} */
-const unread = (w, d) => w.x.readingFor(d, "class:admin").unread_pages.length;
+const unread = (w, d) => present(answered(w.x, d, "class:admin").unread_pages).length;
 
 test("R82 R35 R103 (F9; fix round 9, G126b): a 60-page scan read inside a member's request makes no OCR call and owes every page; `readHeld` with kind ocr (the ledger) then reads 24 pages a pass from the pages read until none are left", async () => {
   /** @type {number[]} */
@@ -192,7 +201,7 @@ test("R82 R35 (F9): an OCR member that is down leaves the entry owed; one that d
   const a = await withEntry(pdf(SCAN(3)), () => down.w.x.readHeld({ sha: down.d, env: down.w.env, kind: "ocr" }));
   assert.deepEqual([a.read, a.owed], [false, true], "a member that answers 503 is a transient cause");
   assert.equal(typeof a.why, "string");
-  const declines = await held({ env: { OCR_WORKER: member(() => PIXELS_UNREADABLE) } });
+  const declines = await held({ env: { OCR_WORKER: member(() => /** @type {MemberReply} */ (PIXELS_UNREADABLE)) } });
   await withEntry(pdf(SCAN(3)), () => declines.w.x.readHeld({ sha: declines.d, env: declines.w.env }));
   const b = await withEntry(pdf(SCAN(3)), () => declines.w.x.readHeld({ sha: declines.d, env: declines.w.env, kind: "ocr" }));
   assert.deepEqual([b.read, b.owed === true], [false, false], "pages the member declines are the document's own: final");
@@ -281,17 +290,25 @@ test("R82 R66 R68 (F12, R-OLD): a migration that finished before this requiremen
   f.s.sql.exec(`UPDATE reading_migrations SET done=1, after=?, rescan=NULL`, d);
   await evidence.put(`bio/captures/${d}`, bytes);
   const x = await restartOver(f);
-  assert.equal(x.readingFor(d).reading.migrated.n26 !== undefined, true, "the candidate passed by the old cursor is migrated");
+  assert.equal(n26Of(x, d) !== undefined, true, "the candidate passed by the old cursor is migrated");
   const again = await restartOver(f);
-  assert.equal(again.readingFor(d).reading.migrated.n26 !== undefined, true);
+  assert.equal(n26Of(again, d) !== undefined, true);
   assert.equal(present(f.one(`SELECT rescan FROM reading_migrations WHERE migration='n26-docx'`)).rescan, 1, "scanned again once, and marked");
 });
 
+/* op=reading's reading's N26 statement (its `migrated.n26`), or undefined: ReadingFields states `migrated` unknown, so it is narrowed here */
+/** @param {Extraction} x @param {string} d @returns {unknown} */
+const n26Of = (x, d) => {
+  const migrated = present(answered(x, d).reading).migrated;
+  assert.ok(migrated && typeof migrated === "object");
+  return "n26" in migrated ? migrated.n26 : undefined;
+};
 /* The object restarting over the same storage (n26.test.mjs's own helper): migrate() takes or keeps each migration's row. */
 /** @param {FreshStore} w @returns {Promise<Extraction>} */
 async function restartOver(w) {
   const { Extraction } = await import("../../../src/extraction/index.mjs");
-  const record = { evidenceStore: () => w.core.evidenceStore(), transact: (/** @type {() => unknown} */ fn) => w.core.transact(fn), readFile: () => null };
+  /* a stand-in offering only the seams a restart uses, so it is handed as the record */
+  const record = /** @type {RecordCore} */ (/** @type {unknown} */ ({ evidenceStore: () => w.core.evidenceStore(), transact: (/** @type {() => unknown} */ fn) => w.core.transact(fn), readFile: () => null }));
   /** @type {Promise<unknown>[]} */
   const waited = [];
   const x = new Extraction(w.s, { record, membership: w.membership, env: {}, host: { waitUntil: (p) => waited.push(p) } });

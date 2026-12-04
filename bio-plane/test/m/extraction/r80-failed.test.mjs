@@ -12,6 +12,9 @@ import { extractionOps } from "../../../src/extraction/index.mjs";
 /** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
 /** @template T @param {T | null | undefined} v @returns {T} */
 const present = (v) => { assert.ok(v != null); return v; };
+/** op=reading's answer for a capture the test wrote (R27), narrowed to a read one: a digest is always named here, so never NO_SHA. */
+/** @param {FreshStore} w @param {string} d */
+const answered = (w, d) => { const a = w.x.readingFor(d, "class:admin"); assert.ok(a.ok); return a; };
 /** A register row as the test writes it. @typedef {{bundleId: string, path: string, encoding: string, bytes: number, registered: string, authored: boolean}} RegisterRow */
 
 /** @type {(text: I2Text) => TestEntry} */
@@ -44,7 +47,8 @@ async function promotedFailed({ bundleOpts = {}, parts = PARTS, holdFirst = null
   const made = await (entry ? withEntry(entry, () => w.x.read(document, { storeName: "bio" })) : w.x.read(document, { storeName: "bio" }));
   const files = [{ path: "data/provenance.json", text: JSON.stringify({ documents: [{ ...document, reading: made.reading,
     text_units: made.text_units || null }] }) }];
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: present(files[0]).text } : null);
+  const provenanceText = present(files[0]).text;
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: provenanceText, sha256: sha(provenanceText) } : null);
   w.x.projectPromotion({ bundleId: "INFO-1", author: "member:m1", files });
   return { w, rows, evidence, bytes, d, document, made };
 }
@@ -55,14 +59,14 @@ const readingOf = (w, d) => /** @type {ReadingFields} */ (JSON.parse(present(w.o
 test("R80 R45 (C5b): a home promoted with a reading that failed for want of the whole is read by `readHeld` once the whole is held; `op=reading` then answers found with units", async () => {
   const { w, evidence, bytes, d, made } = await promotedFailed();
   assert.equal(made.reading.found, false, "the real chain failed the reading: the whole was not held");
-  const before = w.x.readingFor(d, "class:admin");
+  const before = answered(w, d);
   assert.equal(before.found, true, "the walker's state: a reading is held");
   assert.match(before.reading.basis, /parts, over the 20971520 B/, "and it says it was not read for want of the whole");
   assert.deepEqual(before.text_units, []);
   await evidence.put(`bio/captures/${d}`, bytes);
   const r = await withEntry(pdf(TEXT), () => w.x.readHeld({ sha: d }));
   assert.deepEqual([r.ok, r.read], [true, true]);
-  const after = w.x.readingFor(d, "class:admin");
+  const after = answered(w, d);
   assert.equal(after.found, true);
   assert.doesNotMatch(after.reading.basis ?? "", /over the/, "no longer the failed reading");
   assert.ok(after.text_units.length >= 1, "the reading has text units");
@@ -147,7 +151,7 @@ async function storedUnread(bundleOpts = {}) {
   rows.set(d, row("INFO-80", bytes.length));
   await evidence.put(`bio/captures/${d}`, bytes);
   const stored = JSON.stringify({ documents: [doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" })] });
-  w.core.readFile = (b, p) => (b === "INFO-80" && p === "data/provenance.json" ? { text: stored } : null);
+  w.core.readFile = (b, p) => (b === "INFO-80" && p === "data/provenance.json" ? { text: stored, sha256: sha(stored) } : null);
   return { w, d };
 }
 /** @param {FreshStore} w @param {string} sha256 @param {string | null} viewer */
@@ -158,10 +162,10 @@ const readheld = (w, sha256, viewer) => {
 
 test("R80 (N5): `op=readheld` by a member who may see the document reads a record stored unread; a second press changes nothing", async () => {
   const { w, d } = await storedUnread();
-  assert.equal(w.x.readingFor(d, "class:admin").found, false, "stored unread");
+  assert.equal(answered(w, d).found, false, "stored unread");
   const r = await withEntry(pdf(TEXT), () => readheld(w, d, "class:admin"));
   assert.deepEqual([r.ok, r.read], [true, true]);
-  const got = w.x.readingFor(d, "class:admin");
+  const got = answered(w, d);
   assert.equal(got.found, true);
   assert.match(got.text_units.map((u) => u.text).join(" "), /alpha beta gamma delta/);
   const again = await withEntry(pdf(TEXT), () => readheld(w, d, "class:admin"));
@@ -173,6 +177,7 @@ test("R80 (N5 control): `op=readheld` by a viewer who may not see the document i
   const absent = await readheld(w, sha("nobody holds this"), "member:outsider");
   const hidden = await withEntry(pdf(TEXT), () => readheld(w, d, "member:outsider"));
   assert.deepEqual(hidden, absent, "the same answer as a digest with no home");
+  assert.ok("read" in hidden); // readheld answers NoShaRefusal | Fields: a digest is named, so the read's answer
   assert.deepEqual([hidden.ok, hidden.read, hidden.why], [true, false, "NO_HOME"]);
   assert.equal(count(w, "readings", d), 0);
   const nobody = await withEntry(pdf(TEXT), () => readheld(w, d, null));
@@ -182,8 +187,12 @@ test("R80 (N5 control): `op=readheld` by a viewer who may not see the document i
 
 test("R80 (N5 control): `op=readheld` of a malformed or absent digest reads nothing", async () => {
   const { w } = await storedUnread();
-  assert.equal((await readheld(w, "nope", "class:admin")).read, false);
-  assert.equal((await readheld(w, sha("no such document"), "class:admin")).read, false);
+  const malformed = await readheld(w, "nope", "class:admin");
+  assert.ok("read" in malformed);
+  assert.equal(malformed.read, false);
+  const unheld = await readheld(w, sha("no such document"), "class:admin");
+  assert.ok("read" in unheld);
+  assert.equal(unheld.read, false);
   assert.equal((await readheld(w, "", "class:admin")).reason, "NO_SHA", "R63: a request naming no digest");
   assert.equal(count(w, "readings", sha("no such document")), 0);
 });
@@ -194,7 +203,7 @@ test("R80 R45 (C5b; K4440): a multipart capture is registered by its parts, not 
   await evidence.put(`bio/captures/${d}`, bytes);
   const r = await withEntry(pdf(TEXT), () => w.x.readHeld({ sha: d }));
   assert.deepEqual([r.ok, r.read, r.bundle_id], [true, true, "INFO-1"]);
-  assert.match(w.x.readingFor(d, "class:admin").text_units.map((u) => u.text).join(" "), /alpha beta gamma delta/);
+  assert.match(answered(w, d).text_units.map((u) => u.text).join(" "), /alpha beta gamma delta/);
   const again = await withEntry(pdf(TEXT), () => w.x.readHeld({ sha: d }));
   assert.deepEqual([again.read, again.why], [false, "READING_HELD"]);
   /* the viewer gate follows the reading's bundle */

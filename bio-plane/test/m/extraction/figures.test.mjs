@@ -8,6 +8,7 @@ import { extractionOf, Extraction } from "../../../src/extraction/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 /** @import { FreshStore } from "./fixture.mjs" */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 
 /** @param {number} n @param {string} tag */
 const units = (n, tag) => Array.from({ length: n }, (_, i) => ({ extent: { kind: "doc-para", para: i, run: null }, seq: i, text: `${tag} ${i}` }));
@@ -42,7 +43,8 @@ test("R67: synchronous and writes nothing; a second registration is refused by r
   assert.equal(f.x.registerFigures(), false);
   const other = new Extraction(f.s, { record: f.core, membership: f.membership });
   assert.throws(() => other.registerFigures(), /COUNTS_DECLARED/);
-  assert.equal(new Extraction(f.s, { record: {} }).registerFigures(), false);
+  /* a record that offers no `registerCounts` on purpose: registering nothing is what is proved */
+  assert.equal(new Extraction(f.s, { record: /** @type {RecordCore} */ ({}) }).registerFigures(), false);
 });
 
 test("R67: extractionOf registers the figures once per storage, when the instance is first made", () => {
