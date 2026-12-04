@@ -138,3 +138,8 @@ Shown to the owner: not yet.
 Rule now: the development dashboard for civicsmith is turned on: the state store is set up now, the current state imported into it, and the dashboard kept live. This replaces "Skip the store import" of 2 Dec.
 - 2 Dec 2026: "Instruction: Turn on the development dashboard for civicsmith — set up the state store now, import the current state, and keep the dashboard live."
 Shown to the owner: not yet.
+
+## The settings.json p4 allow-rule
+Rule now: civicsmith's `.claude/settings.json` replaces its fourteen role-prefixed p4 allow lines (which never matched, because Claude Code will not match an allow rule past a leading variable assignment) with the single line `Bash(node /root/process4/current/tool/p4.mjs *)`, to go with the Process4 change (PR 610) that has each role pass `--as <role>` and run the tool from `/root/process4/current`; the deny-list and the SessionStart hook are unchanged. The coordinator (#26) drafted it from PROCESS #56's text and, on the owner's approval, placed the exact text in a pull request that changes only that file (PR 1938, ready); the owner merges it himself — a session never merges that file. It takes effect once the roles run the new `--as` texts, so it belongs with the version move. Not yet proven: whether the permission checker honours a rule of this shape (PROCESS #57 is verifying; if not, narrower per-command rules instead).
+- 4 Dec 2026: "Decision: make changes to settings.json" (typed in the coordinator's session, approving the change PROCESS drafted and the coordinator showed him)
+Shown to the owner: not yet.
