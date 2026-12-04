@@ -32,7 +32,7 @@ test("R13 every table here is exempt from purge: a whole-store and a one-bundle 
   const after = w.snapshot();
   for (const t of SOURCES_TABLES) assert.deepEqual(after[t], before[t], `${t} is unchanged by purge`);
   for (const t of SOURCES_TABLES) {
-    const r = w.record.declarePurge("someone-else", [t]);
+    const r = /** @type {{reason: string, declaredBy: string}} */ (w.record.declarePurge("someone-else", [t]));
     assert.equal(r.reason, "TABLE_DECLARED", `${t} is declared`);
     assert.equal(r.declaredBy, "sources");
   }

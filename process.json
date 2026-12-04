@@ -1,5 +1,5 @@
 {
-  "process": { "repository": "https://github.com/neobobkrause/process4", "version": "4.0.0", "commit": "5da96ea0c5a2141d6fe467a835e0d5a6f78efa0f" },
+  "process": { "repository": "https://github.com/neobobkrause/process4", "version": "4.0.0", "commit": "016d2a288b1e7b45e3b95cda85b98bf1a969ad61" },
   "state": { "url": "https://p4-state.believeinoakland.workers.dev", "product": "civicsmith" },
   "tranche_branch": "p4-tranche",
   "node": "26.10.0",
@@ -30,5 +30,43 @@
     "remove": "node bio-plane/scripts/dev-copy.mjs remove"
   },
   "process_folder": "process/",
-  "language_reader": { "name": "typescript", "version": "5.6.3", "source": ["**/*.mjs"], "exclude": ["**/vendor/**", "**/dist/**", "release/**", "newgroup/src/release.mjs", "bio-plane/src/case-checker/program.mjs", "ocr-worker/src/tesslib.mjs"] }
+  "language_reader": { "name": "typescript", "version": "5.6.3", "source": ["**/*.mjs"], "exclude": ["**/vendor/**", "**/dist/**", "release/**", "newgroup/src/release.mjs", "bio-plane/src/case-checker/program.mjs", "ocr-worker/src/tesslib.mjs"] },
+  "governing": [
+    { "group": "record-arch", "kind": "subject", "dir": "process/decisions/arch/" },
+    { "group": "record-owner", "kind": "subject", "dir": "process/decisions/owner/" },
+    { "group": "record-ux-lane", "kind": "subject", "dir": "process/lanes/ux/decisions/" },
+    { "group": "indexes", "kind": "index", "files": [
+      "process/ranking.md",
+      "process/decisions/arch.md",
+      "process/decisions/owner.md",
+      "process/lanes/ux/decisions.md",
+      "process/lanes/ux/research/README.md",
+      "process/lanes/ux/walks/index.md",
+      "process/lanes/ux/README.md"
+    ] },
+    { "group": "lane-areas", "kind": "area", "dir": "process/lanes/ux/areas/" },
+    { "group": "foundation-sections", "kind": "section", "files": [
+      "docs/architecture/BIO_System_Design.md",
+      "build/rulings-active.md"
+    ] },
+    { "group": "foundation-files", "kind": "file", "files": [
+      "requirements/README.md",
+      "docs/architecture/BIO_Design_Requirements_v2.md",
+      "docs/architecture/BIO_Functional_Architecture_v3.md",
+      "docs/architecture/BIO_Complete_Roadmap_v5.md"
+    ] }
+  ],
+  "reading": {
+    "arch": { "files": ["process/ranking.md", "process/decisions/arch.md", "process/decisions/owner.md"] },
+    "coordinator": { "files": ["process/ranking.md", "process/decisions/owner.md"] },
+    "root": { "files": [] },
+    "watcher": { "files": [] },
+    "lane": { "files": [
+      "process/ranking.md",
+      "process/lanes/ux/README.md",
+      "process/lanes/ux/research/README.md",
+      "process/lanes/ux/decisions.md",
+      "process/lanes/ux/walks/index.md"
+    ] }
+  }
 }

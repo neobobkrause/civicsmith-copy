@@ -16,7 +16,9 @@ import { Miniflare } from "miniflare";
 const [dir, ...sizes] = process.argv.slice(2);
 if (!dir || !sizes.length) { console.error("usage: r7-contention-l.probe.mjs <dir> <text:mib|csv:mib>..."); process.exit(2); }
 mkdirSync(dir, { recursive: true });
+/** @param {string} p */
 const src = (p) => JSON.stringify(fileURLToPath(new URL(`../../../src/${p}`, import.meta.url)));
+/** @param {string} p */
 const outer = (p) => JSON.stringify(fileURLToPath(new URL(`../../../../${p}`, import.meta.url)));
 const ENTRY = join(dir, "probe.mjs");
 writeFileSync(ENTRY, `
@@ -63,6 +65,7 @@ export class Probe extends DurableObject {
 export default { async fetch(req, env) { return env.PROBE.get(env.PROBE.idFromName("p")).fetch(req); } };
 `);
 
+/** @param {number} mib */
 const textBytes = (mib) => {
   const total = Math.round(mib * 1048576), n = Math.floor(total / 100), enc = new TextEncoder();
   const bytes = new Uint8Array(total); let at = 0;
@@ -70,12 +73,14 @@ const textBytes = (mib) => {
   enc.encodeInto("ENDMARKER".padEnd(total - at, " "), bytes.subarray(at));
   return bytes;
 };
+/** @param {number} mib */
 const csvBytes = (mib) => {
   const rows = ["id,name,amount,note"];
   for (let n = 20, i = 0; n < mib * 1048576; i++) { const r = `${i},"name ${i}",${(i * 37) % 9973}.${i % 100},"council note ${i} budget line"`; rows.push(r); n += r.length + 1; }
   rows.push(`LASTROWMARK,"last name",1.00,"the final row of the sheet"`);
   return new TextEncoder().encode(rows.join("\n") + "\n");
 };
+/** @param {number[]} xs @param {number} p */
 const pct = (xs, p) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.ceil(p * s.length) - 1)] : null; };
 
 for (const size of sizes) {
@@ -89,14 +94,23 @@ for (const size of sizes) {
     bindings: { VERSION: "probe" }, durableObjectsPersist: join(persist, "do"), r2Persist: join(persist, "r2"),
   });
   try {
+    /** @param {string} path @param {{method: string, body: Uint8Array}} [init] @returns {Promise<unknown>} the probe script's own JSON answer */
     const call = async (path, init) => (await mf.dispatchFetch(`http://probe${path}`, init)).json();
     const timedPing = async () => { const t0 = performance.now(); await call("/ping"); return performance.now() - t0; };
     const bytes = kind === "csv" ? csvBytes(Number(amount)) : textBytes(Number(amount));
     const [ct, format, name] = kind === "csv" ? ["text/csv", "csv", "table.csv"] : ["text/plain", "undetermined", "log.txt"];
-    const held = await call(`/post?ct=${encodeURIComponent(ct)}&format=${format}&name=${name}`, { method: "POST", body: bytes });
+    /* the probe script's answers (its own channel, written above), decoded where they are read */
+    const held = /** @type {{sha: unknown, bytes: unknown}} */ (await call(`/post?ct=${encodeURIComponent(ct)}&format=${format}&name=${name}`, { method: "POST", body: bytes }));
     await timedPing();
+    /** @type {number[]} */
     const base = []; for (let i = 0; i < 12; i++) base.push(await timedPing());
-    let inflight = false, tickNo = 0; const during = [], later = [], ticks = [];
+    let inflight = false, tickNo = 0;
+    /** @type {number[]} */
+    const during = [];
+    /** @type {number[]} */
+    const later = [];
+    /** @type {number[]} */
+    const ticks = [];
     const stopper = { stop: false };
     const pinger = (async () => {
       while (!stopper.stop) {
@@ -104,12 +118,13 @@ for (const size of sizes) {
         await new Promise((r) => setTimeout(r, 250));
       }
     })();
+    /** @type {{r?: {more?: unknown} | null} | undefined} */
     let out;
     try {
-      do { inflight = true; const t0 = performance.now(); out = await call(`/tick?sha=${held.sha}`); ticks.push(Math.round(performance.now() - t0)); inflight = false; tickNo++; await new Promise((r) => setTimeout(r, 300)); }
+      do { inflight = true; const t0 = performance.now(); out = /** @type {{r?: {more?: unknown} | null}} */ (await call(`/tick?sha=${held.sha}`)); ticks.push(Math.round(performance.now() - t0)); inflight = false; tickNo++; await new Promise((r) => setTimeout(r, 300)); }
       while (out.r && out.r.more === true && ticks.length < 200);
     } finally { stopper.stop = true; await pinger; }
-    const f = (x) => (x === null ? "n/a" : Math.round(x));
+    const f = (/** @type {number | null | undefined} */ x) => (x === null ? "n/a" : Math.round(x ?? NaN)); /* undefined rounds to NaN, as NaN does */
     console.log(`ticks ms: ${ticks.join(" ")}`);
     console.log(`${size} (${held.bytes} B): ${ticks.length} ticks, wall per tick max ${Math.max(...ticks)} ms, mean ${Math.round(ticks.reduce((a, b) => a + b, 0) / ticks.length)} ms; `
       + `ping with no tick: p50 ${f(pct(base, 0.5))} ms, p95 ${f(pct(base, 0.95))} ms, max ${f(Math.max(...base))} ms (12); `

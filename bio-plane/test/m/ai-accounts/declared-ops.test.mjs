@@ -13,32 +13,33 @@ import { ACCOUNT_KINDS } from "../../../src/ai-accounts/index.mjs";
  * The fields of a call, by name, as the test gives them.
  * @typedef {{[field: string]: unknown}} Fields
  */
-/**
- * An answer as a test reads it: its members by name.
- * @typedef {{[member: string]: unknown}} Answer
- */
-/**
- * A table entry naming a field by its code, with what else the answer must carry (`end`, or `whyHas` words).
- * @typedef {{[k: string]: unknown, code: string}} NamedCode
- */
 /* a group of active members (ann, bob) with the founder as its administrator */
 const mkWorld = async () => { const w = await world().group("ann", "bob"); w.project("PROJ", "ann"); return w; };
-/** @param {{ok?: unknown, code?: unknown, reason?: unknown} | null | undefined} x @param {{ok?: unknown, code?: unknown, reason?: unknown} | null | undefined} y */
-const sameCode = (x, y) => x && y && x.ok === y.ok && (x.code ?? x.reason) === (y.code ?? y.reason);
+/* test-support's `declaredOpHolds` (its R15) states `refusedNaming` and `same` as taking `unknown`, so these read each
+   answer's fields from an unknown by `in`, as any decode of an unknown value does (R2/R3); the answers are this module's
+   own op replies. */
+/** @param {unknown} v @returns {[unknown, unknown]} the answer's `ok` and its code (else its reason) */
+const verdict = (v) => (typeof v === "object" && v !== null
+  ? ["ok" in v ? v.ok : undefined, ("code" in v ? v.code : undefined) ?? ("reason" in v ? v.reason : undefined)]
+  : [undefined, undefined]);
+/* two answers agree when both are done or both refused for the same reason, whatever the instants and secrets in them */
+/** @param {unknown} x @param {unknown} y */
+const sameCode = (x, y) => { const vx = verdict(x), vy = verdict(y); return !!x && !!y && vx[0] === vy[0] && vx[1] === vy[1]; };
 /** @param {URL} url @param {Fields} fields @param {World} env @param {keyof AccountOps} op */
 const asMember = (url, fields, env, op) => aiAccountsOps(env.a, url, { ...fields, member: "ann" }, {})[op]();
 
-/* a refusal names a field by its code (the table; an entry {code, end} also needs the answer to carry that end, and {code, whyHas} its why to hold those words; a refusal may be answered as refused) or, as the default does, by the field as a whole word of its code or detail */
+/* a refusal names a field by one of its codes (code, reason, error or refused), from the table; else, when no code is
+   listed and not strict, by the field as a whole word of the answer's code or detail */
 /** @param {unknown} v */
 const words = (v) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
-/** @param {{[field: string]: Array<string | NamedCode>}} codes @param {boolean} [strict] */
-const named = (codes, strict = false) => (/** @type {Answer | null | undefined} */ answer, /** @type {string} */ field) => {
+/** @param {{[field: string]: string[]}} codes @param {boolean} [strict] */
+const named = (codes, strict = false) => (/** @type {unknown} */ answer, /** @type {string} */ field) => {
   if (!answer || typeof answer !== "object") return false;
-  const hit = (/** @type {string | NamedCode} */ c) => (typeof c === "string" ? answer.code === c || answer.reason === c || answer.error === c || answer.refused === c
-    : (answer.code === c.code || answer.reason === c.code || answer.refused === c.code)
-      && Object.entries(c).every(([k, v]) => k === "code" || (k === "whyHas" ? [answer.why, answer.detail, answer.findings && JSON.stringify(answer.findings)].filter(Boolean).join(" ").includes(String(v)) : answer[k] === v)));
-  if ((codes[field] || []).some(hit)) return true;
-  return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([answer.code, answer.detail].map(words).join(" "));
+  const is = (/** @type {string} */ c) => ("code" in answer && answer.code === c) || ("reason" in answer && answer.reason === c)
+    || ("error" in answer && answer.error === c) || ("refused" in answer && answer.refused === c);
+  if ((codes[field] || []).some(is)) return true;
+  const code = "code" in answer ? answer.code : undefined, detail = "detail" in answer ? answer.detail : undefined;
+  return !strict && new RegExp(`(^|[^\\w])${field}($|[^\\w])`).test([code, detail].map(words).join(" "));
 };
 /* the call as the door runs it: the stamps and every field in the address, the fields as the body, the arm asked of a fresh owner */
 /**

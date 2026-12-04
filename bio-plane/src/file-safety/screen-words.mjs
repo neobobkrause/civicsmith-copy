@@ -5,6 +5,8 @@
    its to write. */
 import { localize } from "../setup-words/index.mjs";
 
+/** @typedef {(vars: import("../setup-words/index.mjs").WordVars) => string} ScreenWord */
+/** @type {Readonly<Record<"cut" | "cutMore" | "sheetsCut" | "notDrawn" | "sheetUnreadable", ScreenWord>>} */
 export const SCREEN_WORDS = Object.freeze({
   cut: (vars) => localize("screen.open-file.safe.cut", "Showing rows {from} to {to} of {total}. The original file holds the rest.", vars),
   cutMore: (vars) => localize("screen.open-file.safe.cut.more", "Showing rows {from} to {to}; the sheet goes on. The original file holds the rest.", vars),

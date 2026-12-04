@@ -2,7 +2,7 @@ Length: 247 lines. Last section: "8. Conflicts, gaps and what was not read".
 
 # UX research 01: what the founding documents say about the user's experience
 
-UX lane research, 2026-11-22. Rank of each source follows `process/ranking.md` ("The ranking"): mission (Roadmap §§1–5) > principles (Design Requirements; DEC-n; `process/decisions-owner.md`) > standards (construct designs, Functional Architecture, System Design) > module requirements > design decisions and this lane's folder. A lower text never overrides a higher one.
+UX lane research, 2026-11-22. Rank of each source follows `process/ranking.md` ("The ranking"): mission (Roadmap §§1–5) > principles (Design Requirements; DEC-n; `process/decisions/owner.md`) > standards (construct designs, Functional Architecture, System Design) > module requirements > design decisions and this lane's folder. A lower text never overrides a higher one.
 
 Path abbreviations used below (all under `docs/architecture/` unless shown):
 RM = `BIO_Complete_Roadmap_v5.md` · DR = `BIO_Design_Requirements_v2.md` · FA = `BIO_Functional_Architecture_v3.md` · SD = `BIO_System_Design.md` · IC = `BIO_Interaction_Constructs_v0_1.md` · AI = `BIO_Assistant_and_AI_Roles_v0_1.md` · MB = `BIO_Membership_Architecture_v2.md` · PB = `BIO_Publication_v0_1.md` · INV = `BIO_Investigation_v0_1.md` · CM = `BIO_Case_Making_v0_1.md` · ACT = `BIO_Action_v0_2.md` · DIST = `BIO_Distribution_v0_1.md` · DEC = `docs/development/DECISIONS.md` · UIK = `docs/development/UI-KICKOFF.md` · CANON = `requirements/README.md`.
@@ -211,7 +211,7 @@ Status: "Bob" = typed by Bob; "ds" = decided by the design session under delegat
 - DEC-415 Get ready / Check my account gate; DEC-416, DEC-426, DEC-430, DEC-431 (ds) installer drawn.
 - DEC-417–453 (ds) T51/T52 words; AI providers (DEC-420/421, first beta).
 
-**Owner decisions under Process4** (`process/decisions-owner.md` "The paused tranche T53"): one entry, "Start from main as it is. T53 stays where it is as history" (22 Nov 2026). It does not shape what a user sees.
+**Owner decisions under Process4** (`process/decisions/owner.md` "The paused tranche T53"): one entry, "Start from main as it is. T53 stays where it is as history" (22 Nov 2026). It does not shape what a user sees.
 
 ## 8. Conflicts, gaps and what was not read
 
@@ -238,7 +238,7 @@ Gaps:
 - **Assistant flow** (FIND end to end, prompt entry, pilot wizard) designed but not built (AI §5, §8); EXTRACT review surface undesigned (AI §7.3 (7)).
 - **Standards catalogue by audience** owed (PB §7); project bar has "no audience guidance" (DEC-105).
 - **Authority of design-session rulings**: many DEC entries are decided "by the design session (P17)" under delegation, not typed by Bob; `CLAUDE.md` counts only Bob's own typed messages as his decisions. Their rank (DEC-n = rank 2 per `process/ranking.md`) should be confirmed by ARCH.
-- No Process4 owner decision yet bears on UX (`process/decisions-owner.md`).
+- No Process4 owner decision yet bears on UX (`process/decisions/owner.md`).
 
 Not read, or skimmed:
 - Skimmed: MB (§§1–7.3, §7.14, §8), PB (§§1–2, §5–§6, §7 start), CM (naming, frame, §4a), ACT (§§1–4 rules 1–12, §7–8), DIST (§§1–5); INV in full.

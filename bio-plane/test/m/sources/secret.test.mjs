@@ -67,7 +67,7 @@ test("R11 SECRET_NOT_RECOGNISED is answered identically for every failure: a wro
     [{ withdraw: "yes" }, "a malformed withdraw flag"],
   ]) {
     w.tick(KNOCK_WINDOW);   // one attempt per window: the doorbell's instance limit (its R2) never answers in its place
-    const r = await w.s.consentBySecret({ ...good, ...bad, sourceAddress: `s-${answers.length}` });
+    const r = await w.s.consentBySecret({ ...good, ...(/** @type {object} */ (bad)), sourceAddress: `s-${answers.length}` });
     assert.equal(r.reason, "SECRET_NOT_RECOGNISED", why);
     answers.push(JSON.stringify(r));
   }

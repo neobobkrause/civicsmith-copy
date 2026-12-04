@@ -32,7 +32,9 @@ import * as F from "../office-readers/fixtures.mjs";
 const [dir, ...sizes] = process.argv.slice(2);
 if (!dir || !sizes.length) { console.error("usage: round6-l.probe.mjs <dir> <size>...   (<mebibytes> | text:<mib> | csv:<mib> | xlsx:<rows> | limit)"); process.exit(2); }
 mkdirSync(dir, { recursive: true });
+/** @param {string} p */
 const src = (p) => JSON.stringify(fileURLToPath(new URL(`../../../src/${p}`, import.meta.url)));
+/** @param {string} p */
 const outer = (p) => JSON.stringify(fileURLToPath(new URL(`../../../../${p}`, import.meta.url)));
 const ENTRY = join(dir, "probe.mjs");
 writeFileSync(ENTRY, `
@@ -133,21 +135,30 @@ export class Probe extends DurableObject {
 export default { async fetch(req, env) { return env.PROBE.get(env.PROBE.idFromName("p")).fetch(req); } };
 `);
 
+/* The probe script's answers (its own channel, written above), decoded where they are read. */
+/** @typedef {{sha: unknown, bytes: unknown}} HeldAnswer */
+/** @typedef {{r?: {more?: unknown, read?: unknown} | null, mem?: {heapUsed: number, external?: number} | null}} TickAnswer */
+/** @typedef {{largest: number, more?: unknown, end?: unknown}} StateAnswer */
+/** @typedef {{last?: unknown[][] | null, ms?: unknown, n?: unknown}} CellsAnswer */
+/** @typedef {{digest: unknown, length: unknown}} ReadingOfAnswer */
 const rssOfWorkerd = () => {
   try { return Math.max(0, ...execFileSync("ps", ["-C", "workerd", "-o", "rss="], { encoding: "utf8" }).split("\n").map((x) => Number(x.trim()) || 0)) * 1024; }
   catch { return 0; }
 };
 
 /* the sheets this probe posts: the harness's CSV (header, rows of about 55 bytes, a last row LASTROWMARK) and a workbook of 4-cell rows */
+/** @param {number} mib */
 const csvBytes = (mib) => {
   const rows = ["id,name,amount,note"];
   for (let n = 20, i = 0; n < mib * 1048576; i++) { const r = `${i},"name ${i}",${(i * 37) % 9973}.${i % 100},"council note ${i} budget line"`; rows.push(r); n += r.length + 1; }
   rows.push(`LASTROWMARK,"last name",1.00,"the final row of the sheet"`);
   return { bytes: new TextEncoder().encode(rows.join("\n") + "\n"), rows: rows.length };
 };
+/** @param {number} n */
 const xlsxBytes = (n) => ({ bytes: F.xlsx({ sheets: [{ name: "Budget", data: { rows: Array.from({ length: n }, (_, i) => ({ r: i + 1,
   cells: ["A", "B", "C", "D"].map((c, k) => ({ r: `${c}${i + 1}`, t: "inlineStr", is: i === n - 1 && k === 0 ? "LASTROWMARK" : `value ${i} ${k}` })) })) } }] }), rows: n });
 
+/** @param {string} persist */
 const newMiniflare = (persist) => new Miniflare({
   modules: true, modulesRoot: "/", scriptPath: ENTRY, script: readFileSync(ENTRY, "utf8"),
   modulesRules: [{ type: "ESModule", include: ["**/*.mjs"] }],
@@ -163,6 +174,7 @@ for (const size of sizes) {
   const persist = mkdtempSync(join(tmpdir(), "extraction-r6-l-"));
   let mf = newMiniflare(persist);
   try {
+    /** @param {string} path @param {{method: string, body: Uint8Array}} [init] @returns {Promise<unknown>} the probe script's own JSON answer */
     const call = async (path, init) => (await mf.dispatchFetch(`http://probe${path}`, init)).json();
     if (kind === "limit") {
       for (const n of [2098176, 2252800]) console.log(`INSERT of ${n} bytes of text: ${JSON.stringify(await call(`/insert?n=${n}`))}`);
@@ -170,48 +182,55 @@ for (const size of sizes) {
     }
     const idle = await call("/idle");
     const idleRss = rssOfWorkerd();
-    let held, mark = "ENDMARKER", sheet = null, lastRow = null;
-    if (kind === "text") held = await call(`/hold?mib=${amount}`);
+    /** @type {HeldAnswer} */
+    let held;
+    let mark = "ENDMARKER", sheet = null, lastRow = null;
+    if (kind === "text") held = /** @type {HeldAnswer} */ (await call(`/hold?mib=${amount}`));
     else {
       const made = kind === "csv" ? csvBytes(Number(amount)) : xlsxBytes(Number(amount));
       mark = "LASTROWMARK"; sheet = kind === "csv" ? "csv" : "Budget"; lastRow = made.rows;
       const [ct, format0, name] = kind === "csv" ? ["text/csv", "csv", "table.csv"] : ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx", "table.xlsx"];
       const format = undet ? "undetermined" : format0;
-      held = await call(`/post?ct=${encodeURIComponent(ct)}&format=${format}&name=${name}&text=${kind === "csv" ? 1 : 0}`, { method: "POST", body: made.bytes });
+      held = /** @type {HeldAnswer} */ (await call(`/post?ct=${encodeURIComponent(ct)}&format=${format}&name=${name}&text=${kind === "csv" ? 1 : 0}`, { method: "POST", body: made.bytes }));
     }
     await new Promise((r) => setTimeout(r, 500));
     await new Promise((r) => setTimeout(r, 1500));
     const heldRss = rssOfWorkerd();   /* the file held, the harness's own spike let go */
     let peak = heldRss, heapPeak = 0;
     const sampler = setInterval(() => { peak = Math.max(peak, rssOfWorkerd()); }, 25);
+    /** @type {number[]} */
     const ticks = [];
+    /** @type {TickAnswer} */
     let out;
     try {
       do {
         const t0 = Date.now();
-        out = await call(`/tick?sha=${held.sha}`);
+        out = /** @type {TickAnswer} */ (await call(`/tick?sha=${held.sha}`));
         ticks.push(Date.now() - t0);
         heapPeak = Math.max(heapPeak, out.mem ? out.mem.heapUsed + (out.mem.external || 0) : 0);
       } while (out.r && out.r.more === true && ticks.length < 400);
     } finally { clearInterval(sampler); }
     if (detectOnly) await call(`/container?sha=${held.sha}&c=text`);
-    const state = await call(`/state?sha=${held.sha}&mark=${mark}`);
-    const mb = (n) => (n / 1048576).toFixed(0);
+    const state = /** @type {StateAnswer} */ (await call(`/state?sha=${held.sha}&mark=${mark}`));
+    const mb = (/** @type {number} */ n) => (n / 1048576).toFixed(0);
     const under = state.largest < 1048576;
-    let cells = null, again = null;
+    /** @type {CellsAnswer | null} */
+    let cells = null;
+    /** @type {{readingOfSame: boolean, stateSame: boolean, cellsSame: boolean} | null} */
+    let again = null;
     if (sheet) {
-      cells = await call(`/cells?sha=${held.sha}&sheet=${sheet}&from=${lastRow}&to=${lastRow}`);
-      const before = await call(`/readingof?sha=${held.sha}`);
+      cells = /** @type {CellsAnswer | null} */ (await call(`/cells?sha=${held.sha}&sheet=${sheet}&from=${lastRow}&to=${lastRow}`));
+      const before = /** @type {ReadingOfAnswer} */ (await call(`/readingof?sha=${held.sha}`));
       const forBefore = state;
       /* Miniflare stopped and started over the same storage: the object is a new isolate with the same SQLite and R2 */
       await mf.dispose(); mf = newMiniflare(persist);
-      const after = await call(`/readingof?sha=${held.sha}`);
+      const after = /** @type {ReadingOfAnswer} */ (await call(`/readingof?sha=${held.sha}`));
       const stateAfter = await call(`/state?sha=${held.sha}&mark=${mark}`);
-      const cellsAfter = await call(`/cells?sha=${held.sha}&sheet=${sheet}&from=${lastRow}&to=${lastRow}`);
+      const cellsAfter = /** @type {CellsAnswer | null} */ (await call(`/cells?sha=${held.sha}&sheet=${sheet}&from=${lastRow}&to=${lastRow}`));
       again = { readingOfSame: before.digest === after.digest && before.length === after.length, stateSame: JSON.stringify(forBefore) === JSON.stringify(stateAfter), cellsSame: JSON.stringify({ ...cells, ms: 0 }) === JSON.stringify({ ...cellsAfter, ms: 0 }) };
     }
     const ok = out.r && out.r.read === true && !out.r.more && state.more !== true && state.end === 1 && under
-      && (!sheet || (cells && cells.last && cells.last.some((c) => c[1] === "LASTROWMARK") && again.readingOfSame && again.stateSame && again.cellsSame));
+      && (!sheet || (cells && cells.last && cells.last.some((c) => c[1] === "LASTROWMARK") && again?.readingOfSame && again?.stateSame && again?.cellsSame));
     console.log(`${size} (${held.bytes} B): ${ok ? `read, ${mark} found, largest stored value ${state.largest} B (under 1 MiB)` : "NOT AS REQUIRED " + JSON.stringify({ out: out.r, state, cells, again })} in ${ticks.length} ticks; `
       + (sheet ? `cellsOf of the last row ${cells.ms} ms (${cells.n} cells, last ${JSON.stringify(cells.last)}); after a restart ${JSON.stringify(again)}; ` : "")
       + `wall per tick max ${Math.max(...ticks)} ms, mean ${Math.round(ticks.reduce((a, b) => a + b, 0) / ticks.length)} ms; `

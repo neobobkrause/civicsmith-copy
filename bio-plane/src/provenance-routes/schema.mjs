@@ -105,6 +105,7 @@ CREATE INDEX IF NOT EXISTS provenance_route_marks_finding
 
 /** Creates the table and its index (idempotent: every statement is `IF NOT EXISTS`). Comment lines are dropped
  *  before the statements are split, as provenance's migration does, so a `;` inside a comment splits nothing. */
+/** @param {{exec: (query: string, ...bindings: unknown[]) => unknown}} sql the host's SQLite handle @returns {void} */
 export function migrateProvenanceRoutes(sql) {
   const bare = PROVENANCE_ROUTES_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";")) { const t = s.trim(); if (t) sql.exec(t); }

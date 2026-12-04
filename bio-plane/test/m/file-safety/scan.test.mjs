@@ -178,7 +178,9 @@ test("R16: a found note from any engine of any tool places a scan hold: its orig
   }
   await w.fs.renderBatch({});
   assert.equal((await w.fs.safeView({ captureSha: s, viewer: "member:m1" })).status, 200, "the safe view stays");
-  assert.deepEqual(w.prov.homeOf(s).bundleId, "INFO-1");
+  const home = w.prov.homeOf(s);
+  assert.ok(home);
+  assert.deepEqual(home.bundleId, "INFO-1");
   assert.deepEqual(w.prov.captureGrade(s), grade);
   assert.equal(w.row("SELECT current_state FROM bundles WHERE bundle_id = 'INFO-1'").current_state, "collected");
   assert.ok(tool);

@@ -1,0 +1,2 @@
+### Subject: U2. The journeys' handles and projects.
+**U2. The journeys' handles and projects.** Teo's handle is `teo-r`, as the product's walker has it. Two projects exist on one copy: "Roof repairs", started by J06, and "Roof repairs at 14 Lakeshore Row", started by J15 (and by J29 on its own copy). Grounds: the walker and the pages must name the same people; the two projects serve journeys of different shapes and never collide by name. (22 Nov 2026)

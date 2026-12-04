@@ -8,13 +8,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fresh, bundle, bucket, doc, sha, hold, member, i2, noText, ocrAnswer, pageUnits, homesOver } from "./fixture.mjs";
 import { HALF_OCR_INVOCATIONS } from "../../../src/extraction/index.mjs";
+/** @import { FreshStore, HomeRow, FixtureBucket, CaptureDoc, MemberCall } from "./fixture.mjs" */
+/** @import { ReadHeldCall, DocumentReader, Completeness } from "../../../src/extraction/index.mjs" */
+/** A register row as these tests keep it: the fixture's row and when and how it was registered. @typedef {HomeRow & {registered: string, authored: boolean}} HeldRow */
+/** What the reader stand-ins read of the options this module hands the reader (reading-pipeline R40, R54, R59). @typedef {Parameters<DocumentReader>[1] & {cursor?: string | null, skipKilled?: boolean, stampUnit?: unknown}} ReadOptions */
+/** A reader, or a stand-in of its contract. @typedef {(doc: CaptureDoc, o?: ReadOptions) => Promise<unknown>} Reader */
 
+/** @type {(rows: Map<string, HeldRow>) => object} */
 const register = (rows) => homesOver(rows);
 const LINES = 12000;
 const text = () => Array.from({ length: LINES }, (_, i) => `line ${String(i).padStart(5, "0")} ` + "council-minutes ".repeat(5).padEnd(88, ".")).concat(["ENDMARKER"]).join("\n");
 
+/** @param {string} body @returns {Promise<{w: FreshStore, d: string, evidence: FixtureBucket}>} */
 async function home(body) {
-  const rows = new Map(), evidence = bucket();
+  const rows = new Map(/** @type {[string, HeldRow][]} */ ([])), evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows) });
   bundle(w.s, "INFO-1");
   const bytes = new TextEncoder().encode(body);
@@ -22,10 +29,20 @@ async function home(body) {
   rows.set(d, { bundleId: "INFO-1", path: "log.txt", encoding: "binary", bytes: bytes.length, registered: "t", authored: false });
   await evidence.put(`bio/captures/${d}`, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct: "text/plain", format: "undetermined", fromText: true });
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const prov = JSON.stringify({ documents: [document] });
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: prov, sha256: sha(prov) } : null);
   return { w, d, evidence };
 }
+/** @type {(w: FreshStore, term: string) => number} */
 const fts = (w, term) => w.rows(`SELECT rowid FROM capture_text_fts WHERE capture_text_fts MATCH ?`, term).length;
+/** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
+/** @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v != null); return v; };
+/** `op=reading`'s `completeness` of a capture, which the test expects stated. @type {(w: FreshStore, d: string) => Completeness} */
+const completeness = (w, d) => { const r = w.x.readingFor(d, "class:admin"); assert.ok(r.ok); return present(r.completeness); };
+/** The pages an OCR call asked for, as the reader writes the request's body. @type {(c: MemberCall) => unknown[]} */
+const pagesAsked = (c) => { const b = c.body; assert.ok(b && typeof b === "object" && "pages" in b && Array.isArray(b.pages)); return b.pages; };
+/** @type {(w: FreshStore, d: string, extra?: ReadHeldCall) => Promise<{[member: string]: unknown}>} */
 const tick = (w, d, extra = {}) => w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {}, ...extra });
 
 test("R101 (G129b; PDF E7, SCAN E2, DOCS F1): the store failing at tick 2 of a text read in pieces is transient: the tick reads nothing, keeps the cursor and stays owed; the next tick goes on, and the text is read whole to its last line", async () => {
@@ -39,13 +56,13 @@ test("R101 (G129b; PDF E7, SCAN E2, DOCS F1): the store failing at tick 2 of a t
   const second = await tick(w, d);
   assert.deepEqual([second.read, second.owed, second.why, second.more], [false, true, "TRANSIENT", undefined], JSON.stringify(second));
   assert.deepEqual({ ...w.one(`SELECT cursor, read_through, more FROM capture_text_state WHERE capture_sha=?`, d) }, { ...at, more: 1 }, "the cursor is kept; the read is not ended");
-  assert.equal(w.x.readingFor(d, "class:admin").completeness.state, "partial");
+  assert.equal(completeness(w, d).state, "partial");
   let a, n = 0;
   do { a = await tick(w, d); } while (a.more === true && ++n < 50);
   assert.equal(a.read, true);
   assert.equal(fts(w, "ENDMARKER"), 1, "R-STOP: the last line is found");
   assert.equal(w.x.unitsOf(d).state, "whole");
-  assert.equal(w.x.readingFor(d, "class:admin").completeness.state, "whole");
+  assert.equal(completeness(w, d).state, "whole");
 });
 
 test("R101 (G129b): a read in pieces whose next piece is refused ends stated, with its reason: the entry is final, the index partial and `completeness` says why, never `partial` without one", async () => {
@@ -54,14 +71,15 @@ test("R101 (G129b): a read in pieces whose next piece is refused ends stated, wi
   w.s.sql.exec(`UPDATE capture_text_state SET cursor=? WHERE capture_sha=?`, "not-a-cursor-of-these-bytes", d);
   const end = await tick(w, d);
   assert.deepEqual([end.read, end.final], [false, true], JSON.stringify(end));
-  const c = w.x.readingFor(d, "class:admin").completeness;
+  const c = completeness(w, d);
   assert.equal(c.state, "partial");
   assert.equal(typeof c.why, "string");
-  assert.ok(c.why.length > 0, "the end says why");
+  assert.ok(typeof c.why === "string" && c.why.length > 0, "the end says why");
   assert.equal(w.one(`SELECT more FROM capture_text_state WHERE capture_sha=?`, d).more, 0);
 });
 
 /* a scan whose stored reading leaves `n` pages to OCR */
+/** @param {number} n @returns {Promise<{w: FreshStore, d: string}>} */
 async function scan(n) {
   const w = fresh();
   bundle(w.s, "B-1");
@@ -79,10 +97,11 @@ test("R101 (G129c; PDF E10, SCAN D12): a page the ledger states killed its reade
   const a = await w.x.readHeld({ sha: d, kind: "ocr", env: { OCR_WORKER: ocr }, killedPages: [5] });
   assert.equal(a.read, true, JSON.stringify(a));
   assert.deepEqual(a.stated, [5]);
-  assert.ok(!ocr.calls.flatMap((c) => c.body.pages).includes(5), "page 5 is not asked");
+  assert.ok(!ocr.calls.flatMap(pagesAsked).includes(5), "page 5 is not asked");
   const got = w.x.readingFor(d, "class:admin");
+  assert.ok(got.ok);
   assert.deepEqual(got.unread_pages, [5], "the other nine pages are read");
-  assert.deepEqual(got.reading.ocr_refused, [{ page: 5, reason: "PAGE_KILLED_READER" }]);
+  assert.deepEqual(present(got.reading).ocr_refused, [{ page: 5, reason: "PAGE_KILLED_READER" }]);
   const later = allPages();
   const b = await w.x.readHeld({ sha: d, kind: "ocr", env: { OCR_WORKER: later } });
   assert.deepEqual([b.read, b.why, later.calls.length], [false, "NO_PAGES_LEFT", 0], "the stated page is never asked again");
@@ -100,7 +119,8 @@ test("R101 (G129c; control): a page whose reader died twice and is then read is 
   const c = await w.x.readHeld({ sha: d, kind: "ocr", env: { OCR_WORKER: ocr } });
   assert.deepEqual([c.read, c.killed, c.stated], [true, undefined, undefined]);
   const got = w.x.readingFor(d, "class:admin");
-  assert.deepEqual([got.unread_pages, got.reading.ocr_refused], [[], undefined]);
+  assert.ok(got.ok);
+  assert.deepEqual([got.unread_pages, present(got.reading).ocr_refused], [[], undefined]);
 });
 
 test("R101 R109 (G129c, G165): the one retry after two kills runs at half the budget: a page the plane names in `halfBudgetPages` makes the tick ask the OCR member at most half the calls of a tick", async () => {
@@ -119,9 +139,10 @@ test("R101 R109 (G129c, G165): the one retry after two kills runs at half the bu
 
 test("R109 (G165): the plane's `stampUnit` reaches the reader: it is stamped with each page, before the OCR member is asked for it, in the order the pages are asked", async () => {
   const { w, d } = await scan(4);
+  /** @type {string[]} */
   const order = [];
   const ocr = member((b) => { order.push(`ask${b.pages[0]}`); return { ...ocrAnswer([b.pages[0]]), deferred: b.pages.slice(1) }; });
-  await w.x.readHeld({ sha: d, kind: "ocr", env: { OCR_WORKER: ocr }, stampUnit: (u) => order.push(`stamp:${u}`) });
+  await w.x.readHeld({ sha: d, kind: "ocr", env: { OCR_WORKER: ocr }, stampUnit: (/** @type {string} */ u) => order.push(`stamp:${u}`) });
   assert.deepEqual(order.slice(0, 4), ["stamp:p0", "ask0", "stamp:p1", "ask1"], JSON.stringify(order));
   const bare = await scan(2);
   const r = await bare.w.x.readHeld({ sha: bare.d, kind: "ocr", env: { OCR_WORKER: allPages() } });
@@ -133,6 +154,7 @@ test("R109 (G165): the plane's `stampUnit` reaches the reader: it is stamped wit
    else is the real read. */
 import { read as realRead } from "../../../src/reading-pipeline/index.mjs";
 const WINDOWS = 4;
+/** @type {(asked: [unknown, boolean][]) => Reader} */
 const windowed = (asked) => async (doc, o = {}) => {
   if (o.cursor === undefined) return realRead(doc, o);
   asked.push([o.cursor, o.skipKilled === true]);
@@ -146,8 +168,9 @@ const windowed = (asked) => async (doc, o = {}) => {
 };
 
 test("R101 (G129c; K4904 (1); DOCS killAt): the window at the cursor the ledger states killed its reader three times (`killedCursor`) is stepped past with `skipKilled`, stated (`completeness.stated_units`, counted skipped) and the read goes on to the last window", async () => {
+  /** @type {[unknown, boolean][]} */
   const asked = [];
-  const rows = new Map(), evidence = bucket();
+  const rows = new Map(/** @type {[string, HeldRow][]} */ ([])), evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows), reader: windowed(asked) });
   bundle(w.s, "INFO-1");
   const bytes = new TextEncoder().encode("a document read in windows " + Math.random());
@@ -155,7 +178,8 @@ test("R101 (G129c; K4904 (1); DOCS killAt): the window at the cursor the ledger 
   rows.set(d, { bundleId: "INFO-1", path: "a.docx", encoding: "binary", bytes: bytes.length, registered: "t", authored: false });
   await evidence.put(`bio/captures/${d}`, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct: "text/plain", format: "text", fromText: true });
-  w.core.readFile = (b, p) => (p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const prov = JSON.stringify({ documents: [document] });
+  w.core.readFile = (b, p) => (p === "data/provenance.json" ? { text: prov, sha256: sha(prov) } : null);
   const first = await tick(w, d);
   assert.deepEqual([first.read, first.more], [true, true], JSON.stringify(first));
   assert.equal((await tick(w, d)).more, true, "window c1 read");
@@ -165,15 +189,17 @@ test("R101 (G129c; K4904 (1); DOCS killAt): the window at the cursor the ledger 
   assert.deepEqual([last.read, last.more, last.stated], [true, undefined, undefined], "the next window is read as any other");
   assert.deepEqual(asked.map(([c, s]) => [c, s]), [[null, false], ["c1", false], ["c2", true], ["c3", false]]);
   assert.deepEqual([fts(w, "WIN1X"), fts(w, "WIN2X"), fts(w, "WIN3X")], [3, 0, 3], "the stated window holds no unit; the others are read");
-  const c = w.x.readingFor(d, "class:admin").completeness;
+  const c = completeness(w, d);
   assert.equal(c.state, "partial");
   assert.deepEqual(c.stated_units, [{ at: 60, why: "UNIT_KILLED_READER" }]);
-  assert.equal(c.counts.skipped_named, 1);
+  assert.equal(present(c.counts).skipped_named, 1);
 });
 
 test("R109 (G165): the plane's `stampUnit` reaches the reader of a text read in pieces as the same function, on the first piece and on a continuation; a tick given none hands none", async () => {
+  /** @type {unknown[]} */
   const seen = [];
-  const rows = new Map(), evidence = bucket();
+  const rows = new Map(/** @type {[string, HeldRow][]} */ ([])), evidence = bucket();
+  /** @type {(rd: Reader) => Reader} */
   const spy = (rd) => async (doc, o = {}) => { seen.push(o.stampUnit); return rd(doc, o); };
   const inner = windowed([]);
   const w2 = fresh({ evidence, provenance: register(rows), reader: spy(inner) });
@@ -183,7 +209,8 @@ test("R109 (G165): the plane's `stampUnit` reaches the reader of a text read in 
   rows.set(d, { bundleId: "INFO-1", path: "a.docx", encoding: "binary", bytes: bytes.length, registered: "t", authored: false });
   await evidence.put(`bio/captures/${d}`, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct: "text/plain", format: "text", fromText: true });
-  w2.core.readFile = (b, p) => (p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const prov = JSON.stringify({ documents: [document] });
+  w2.core.readFile = (b, p) => (p === "data/provenance.json" ? { text: prov, sha256: sha(prov) } : null);
   const stamp = () => {};
   assert.equal((await tick(w2, d, { stampUnit: stamp })).more, true);
   assert.equal((await tick(w2, d, { stampUnit: stamp })).more, true);
