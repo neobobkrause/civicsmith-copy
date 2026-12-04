@@ -65,7 +65,7 @@ test("R40: a 6,000-paragraph document read at the wire's bound is cut with its t
     const first = pieces[0];
     assert.ok(first);
     /** @type {TestEntry} */
-    const fewer = { ...wordEntry, text: async () => ({ ok: true, document: "x", paragraphs: PARAS.slice(0, 100), counts: { chars: 1, undetermined: 0 }, undetermined: [], container: "docx" }) };
+    const fewer = { format: wordEntry.format, text: async () => ({ ok: true, document: "x", paragraphs: PARAS.slice(0, 100), counts: { chars: 1, undetermined: 0 }, undetermined: [], container: "docx" }) };
     await withEntry(fewer, async () => {
       const out = await readOf(b, document, { unitsBudget: BUDGET, cursor: first.cursor });
       assert.equal(out.refused && out.refused.code, "CURSOR_MISMATCH");

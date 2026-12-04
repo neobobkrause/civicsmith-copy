@@ -167,8 +167,10 @@ test("R40 R57 (K4911, B47): a later PDF range answers its own pages' chain: type
   const d = await hold(b, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" });
   const env = { OCR_WORKER: chunked() };
+  /** @param {readonly {step: unknown}[] | null | undefined} c @returns {c is readonly {step: unknown}[]} whether a chain is listed (Array.isArray's test) */
+  const listed = (c) => Array.isArray(c);
   /** @param {readonly {step: unknown}[] | null | undefined} c @returns {unknown[]} */
-  const steps = (c) => (Array.isArray(c) ? c.map((x) => x.step) : []);
+  const steps = (c) => (listed(c) ? c.map((x) => x.step) : []);
   const first = await readOf(b, document, { env, cursor: null, rangePages: 2, unitsBudget: Infinity });
   assert.ok(first.more, "read in ranges");
   const second = await readOf(b, document, { env, cursor: first.cursor, rangePages: 2, unitsBudget: Infinity });

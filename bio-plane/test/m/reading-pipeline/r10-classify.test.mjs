@@ -28,7 +28,7 @@ const readingOf = (a) => { if (!a.reading || !("found" in a.reading)) throw new 
 const firstTick = async (text, { ct = "text/plain", format = "undetermined" } = {}) => {
   const b = bucket();
   const d = await hold(b, text);
-  seen.length = 0;
+  seen.splice(0);
   return read(doc({ digest: d, bytes: Buffer.byteLength(text), ct, format, fromText: true }), { evidence: evidenceStore(b), env: {}, storeName: "bio", cursor: null, unitsBudget: 512 * 1024, maxUnits: 4096 });
 };
 const sentence = "The board of supervisors met on the third day of the month and approved the minutes of the prior meeting. ";

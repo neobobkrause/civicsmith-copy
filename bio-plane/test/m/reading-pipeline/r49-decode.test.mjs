@@ -35,8 +35,9 @@ const rowsOf = (n, f = lineOf) => Array.from({ length: n }, (_, i) => f(i));
 /** @param {string} label @returns {(s: string) => Uint8Array} */
 function encoderFor(label) {
   const td = new TextDecoder(label);
-  /** @type {Map<string, number>} */
-  const back = new Map();
+  /** @type {[string, number][]} no byte decoded yet */
+  const none = [];
+  const back = new Map(none);
   for (let b = 0; b < 256; b++) { const ch = td.decode(new Uint8Array([b])); if (ch !== "�" && !back.has(ch)) back.set(ch, b); }
   return (s) => { const out = new Uint8Array([...s].length); let i = 0; for (const ch of s) { const code = back.get(ch); if (code === undefined) throw new Error(`${label} cannot hold ${ch}`); out[i++] = code; } return out; };
 }

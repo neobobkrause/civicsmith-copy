@@ -59,7 +59,7 @@ async function windowsOf(kind, ct) {
     const whole = await readOf(b, document, {});
     assert.equal(readingOf(whole).failure, "transient", "a read not in pieces says it is read in pieces and reads nothing");
     assert.match(readingOf(whole).basis, /in pieces/);
-    b.served = 0; b.calls.length = 0;
+    b.served = 0; b.calls.splice(0);
     const pieces = await allPieces(b, document);
     assert.ok(pieces.length > 40, `${pieces.length} pieces`);
     const units = pieces.flatMap((p) => p.text_units || []);

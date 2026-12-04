@@ -16,7 +16,7 @@ import { world as accountsWorld } from "../ai-accounts/fixture.mjs";
 
 registerDoctypes(registerDoctype);
 
-/** @import { Reading, ReadAnswer, TextCounts, TextUnit, I2Text, Page, Env, Transcription } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { Reading, ReadAnswer, TextCounts, TextUnit, I2Text, Page, Env } from "../../../src/reading-pipeline/index.mjs" */
 /** @import { World, TestEntry, MemberReply } from "./fixture.mjs" */
 /** @import { Chain } from "../../../src/textchain.mjs" */
 
@@ -584,7 +584,6 @@ async function outwardText() {
   const serving = (await accountsServing()).accounts;
   const refusing = (await accountsWorld().group("ann")).a;
   // fixtures-contract: store-assembly transcribe-answer
-  /** @type {Transcription} */
   const good = { member: "ann", accounts: serving, useCheck: () => null,
                  transcribe: (/** @type {{pages: number[]}} */ q) => ({ ok: true, engine: "model", version: "1", pages: q.pages.map((p) => ({ page: p, text: `ai ${p}` })),
                                        asked: q.pages, sent: q.pages, owed: [] }) };

@@ -12,13 +12,25 @@ import { boundOf } from "../../../src/read-bounds.mjs";
 import { scanPdf, chunked } from "./scans.mjs";
 import { BUNDLE as PDF_WORKER_BUNDLE } from "../../../../pdf-worker/test/subject.mjs";
 /** @import { Reading, Emitted, ReadAnswer, ReadOptions, TextUnit, Evidence, Binding } from "../../../src/reading-pipeline/index.mjs" */
-/** @import { World, TestEntry } from "./fixture.mjs" */
+/** @import { World, TestEntry, MemberReply } from "./fixture.mjs" */
 
 /* the module's names, read off its namespace so a name not yet exported fails its own test, not the file */
 const { read, WHOLE_READ_MAX, MULTIPART_READ_MAX, CAPTURE_TEXT_UNIT_CAP } = rp;
 const { completenessOf, chunkUnits, plan, rangeSource, windowCursor } = rp;
 const UNIT_KINDS = rp.UNIT_KINDS || ["body", "footnote", "endnote", "header", "footer", "comment", "tracked_deletion", "text_box", "speaker_note", "master_text", "cell_note"];
 
+/* an OCR member's answer for `pages`, the rest of the ask `deferred` (ocrAnswer's members in its order, then `deferred`) */
+/** @param {number[]} pages @param {number[]} deferred @returns {MemberReply} */
+const deferring = (pages, deferred) => {
+  const a = ocrAnswer(pages);
+  return { ok: a.ok, engine: a.engine, version: a.version, cap: a.cap, measured_by: a.measured_by, confidence_floor: a.confidence_floor, pages: a.pages, deferred };
+};
+/* the same, with the page's legibility before `deferred` */
+/** @param {number[]} pages @param {{words: number, confident_words: number, share: number} | undefined} legibility @param {number[]} deferred @returns {MemberReply} */
+const legible = (pages, legibility, deferred) => {
+  const a = ocrAnswer(pages);
+  return { ok: a.ok, engine: a.engine, version: a.version, cap: a.cap, measured_by: a.measured_by, confidence_floor: a.confidence_floor, pages: a.pages, legibility, deferred };
+};
 const SRC = new URL("../../../src/reading-pipeline/", import.meta.url);
 /** @returns {string} */
 const source = () => readdirSync(SRC).filter((f) => f.endsWith(".mjs")).map((f) => readFileSync(new URL(f, SRC), "utf8")).join("\n");
@@ -377,7 +389,7 @@ test("R54 (G125a): a page the OCR member refuses from its header (IMAGE_TOO_LARG
     const p = [...new Set(body.pages)].sort((a, b) => a - b)[0];
     assert.ok(p !== undefined);
     if (p === 1) return { ok: false, reason: "IMAGE_TOO_LARGE", page: 1, deferred: [], notes: [], refusal: { render: { reason: "IMAGE_TOO_LARGE" } } };
-    return { ...ocrAnswer([p]), deferred: [...new Set(body.pages)].filter((x) => x !== p) };
+    return deferring([p], [...new Set(body.pages)].filter((x) => x !== p));
   });
   const w = fresh({ env: { OCR_WORKER: m } });
   const d = await hold(w.evidence, bytes);
@@ -405,7 +417,7 @@ test("R54 (G125a): a page whose OCR call answered 5xx is named killed on the rea
     const clean = [...new Set(body.pages)].sort((a, b) => a - b);
     if (clean[0] === 1) return { status: 500, body: { ok: false } };
     assert.ok(clean[0] !== undefined);
-    return { ...ocrAnswer([clean[0]]), deferred: clean.slice(1) };
+    return deferring([clean[0]], clean.slice(1));
   }) } });
   const d = await hold(w.evidence, bytes);
   const out = await read(docOf(d, bytes.length, "pdf", "application/pdf"), { evidence: ev(w), env: w.env });
@@ -421,7 +433,7 @@ test("R56 (G137d): legibility is stored beside a page's text; a page under four 
     const clean = [...new Set(body.pages)].sort((a, b) => a - b), p = clean[0];
     assert.ok(p !== undefined);
     if (p === 2) return { ok: false, reason: "PAGE_NOT_LEGIBLE", page: 2, legibility: leg[2], deferred: clean.slice(1), notes: [] };
-    return { ...ocrAnswer([p]), legibility: leg[p], deferred: clean.slice(1) };
+    return legible([p], leg[p], clean.slice(1));
   });
   const w = fresh({ env: { OCR_WORKER: m } });
   const d = await hold(w.evidence, bytes);

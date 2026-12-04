@@ -12,7 +12,10 @@ import { plainText, minutesText } from "./r7-texts.mjs";
 export const WINNER_MARK = "R7-CLASSIFY-WINNER-MARK";
 registerDoctype({
   key: "r7-winner", label: "winner", version: 1,
-  detect: (ctx) => (typeof ctx.text === "string" && ctx.text.includes(WINNER_MARK) ? { match: true, confidence: "certain", signals: ["mark"] } : { match: false, confidence: "none", signals: [] }),
+  detect: (ctx) => {
+    if (typeof ctx.text === "string" && ctx.text.includes(WINNER_MARK)) return { match: true, confidence: "certain", signals: ["mark"] };
+    return { match: false, confidence: "none", signals: [] };
+  },
 });
 registerDoctypes(registerDoctype);
 
