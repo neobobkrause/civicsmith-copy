@@ -35,8 +35,9 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @typedef {import("./reasons.mjs").Reason} Reason */
 /* The jurisdiction view this module reads, as its owner `jurisdictions` states it (`combine`'s answer). */
 /** @typedef {import("../../../jurisdictions/types.mjs").View} View */
-/** The merged provenance instance this module reads (R12, R24). */
+/** The merged provenance and extraction instances this module reads (R12, R24; R30). */
 /** @typedef {import("../provenance/index.mjs").ProvenanceService} Provenance */
+/** @typedef {import("../extraction/index.mjs").Extraction} Extraction */
 /** A lazily-resolved provider instance: the instance, a thunk that makes it on first use, or null. @template T @typedef {T | (() => T) | null} Lazy */
 
 /* This module's own tables (R2: it decodes its own channel). Each `@type` of a `SELECT` row below is a use of this. */
@@ -67,7 +68,7 @@ import { word, localize } from "../setup-words/index.mjs";
  *    now: () => string,
  *    view: () => Record<string, unknown>,
  *    zone: () => string | null,
- *    extraction: { readingOf: (sha: string) => any },
+ *    extraction: Extraction | null,
  *    entities: { has: (id: unknown) => any, entityByIdentifier: (arg: { scheme: unknown, id: string }) => any } | null,
  *    heldCapture: (captureSha: unknown, by: unknown) => { sha: string, bundleId: string | null } | null,
  *    sees: (bundleId: unknown, viewer: unknown) => boolean,
@@ -201,8 +202,10 @@ const WHEN_KEYS = /** @type {const} */ (["start", "end", "precision", "zone", "v
 
 /* ---- the instance (K61) ---- */
 
+/** @type {WeakMap<object, Events>} */
 const instances = new WeakMap();
-const made = new Set();    /* R35 (K1563 (1)): every instance this isolate made, for the owner's host-less read */
+/** @type {Set<Events>} R35 (K1563 (1)): every instance this isolate made, for the owner's host-less read */
+const made = new Set();
 let ownerRegistered = false;
 
 /* R35 (K1563 (1)): the registry's read: the instance of the `host` it passes through, else the isolate's one instance,
@@ -220,7 +223,8 @@ function ownerRead(a) {
 /** K61: the one Events for this object's storage. `opts` is read on the first call only: `record`, `membership`,
  *  `provenance`, `extraction`, `content`, `entities` (each its module's instance for `ctx`, reached on first use), `now`
  *  (a clock), `view` (the jurisdiction view, or a function answering it; otherwise `jurisdictions.combine` of the
- *  instance's active profiles, record-core R26) and `readHooks` (reading-pipeline's registry for this storage). */
+ *  instance's active profiles, record-core R26) and `readHooks` (reading-pipeline's registry for this storage).
+ *  @returns {Events} */
 export function eventsOf(ctx, opts = {}) {
   const storage = ctx && ctx.storage ? ctx.storage : ctx;
   let e = instances.get(storage);
@@ -246,7 +250,7 @@ export class Events {
   /** @type {() => string} */ #now;
   /* the view option is the jurisdiction view (a civil-time wait: its interface surfaces only part), read as unknown */
   #viewOpt;
-  /** @type {{ provenance: Lazy<Provenance>, extraction: any, content: any, entities: any }} */
+  /** @type {{ provenance: Lazy<Provenance>, extraction: Lazy<Extraction>, content: any, entities: any }} */
   #deps;
   /** @type {Listener[]} */ #onWhen = [];
   /** @type {Listener[]} */ #onChanged = [];
@@ -255,7 +259,7 @@ export class Events {
   #kept = { stamp: null, zone: undefined, answers: new Map(), sets: new Map(), pending: new Map() };
 
   /** @param {{ sql: SqlHandle }} storage
-   *  @param {{ record?: any, membership?: any, provenance?: Lazy<Provenance>, extraction?: any, content?: any,
+   *  @param {{ record?: any, membership?: any, provenance?: Lazy<Provenance>, extraction?: Lazy<Extraction>, content?: any,
    *            entities?: any, now?: any, view?: any }} [opts] */
   constructor(storage, { record, membership = null, provenance = null, extraction = null, content = null,
                          entities = null, now = null, view = null } = {}) {
@@ -278,6 +282,7 @@ export class Events {
   get #prov() { const d = this.#deps.provenance; return typeof d === "function" ? (this.#deps.provenance = d()) : d; }
   get #ents() { const d = this.#deps.entities; return typeof d === "function" ? (this.#deps.entities = d()) : d; }
   get #content() { const d = this.#deps.content; return typeof d === "function" ? (this.#deps.content = d()) : d; }
+  /** @returns {Extraction | null} */
   get #extraction() { const d = this.#deps.extraction; return typeof d === "function" ? (this.#deps.extraction = d()) : d; }
 
   /* ---- boot ---- */

@@ -12,6 +12,8 @@ import { word, localize } from "../setup-words/index.mjs";
 
 /** @import { Row } from "../record-core/index.mjs" */
 /** @typedef {import("./index.mjs").Kernel} Kernel */
+/** R38: a register reading's row as court-doctypes states it in the reading's facts, read here field by field. The
+ *  members extraction hands back are its own open channel (unknown), narrowed at this boundary. @typedef {{ entry_id?: unknown, date?: unknown, kind_as_written?: unknown, text?: unknown }} RegisterRow */
 
 export const MACHINE = "class:daemon";
 /** @param {unknown} v @returns {v is string} */
@@ -73,7 +75,7 @@ const bodyOf = (k, id) => byScheme(k, id, (s) => s && Array.isArray(s.entity_kin
 /* The reading of a capture, through extraction (its R30's `readingOf`). */
 /** @param {Kernel} k @param {string} sha */
 function readingOf(k, sha) {
-  try { const r = k.extraction.readingOf(sha); return r && r.reading ? r.reading : null; } catch { return null; }
+  try { const r = k.extraction ? k.extraction.readingOf(sha) : null; return r && r.reading ? r.reading : null; } catch { return null; }
 }
 /** @param {unknown} reading */
 function rowsOf(reading) {
@@ -310,7 +312,10 @@ export function followedRegister(k, { captureSha, proceeding, by = MACHINE } = {
   if (!held) return refuse("CAPTURE_NOT_HELD", word("events.why.record_holds_capture"));
   const reading = readingOf(k, held.sha);
   if (!reading || !COURT_TYPES.includes(reading.content_type)) return refuse("NOT_A_REGISTER", localize("events.follow.the_capture_is_not_a", "the capture is not a register court-doctypes read"));
-  const rows = reading.facts && Array.isArray(reading.facts.rows) ? reading.facts.rows : [];
+  /* R16 (build 2b §5): extraction states a reading's `facts` as its own open channel (unknown, R2); a register
+     reading's facts is court-doctypes' { rows: [...] } shape, which this import reads at the boundary. */
+  const facts = /** @type {{ rows?: RegisterRow[] }} */ (reading.facts);
+  const rows = Array.isArray(facts.rows) ? facts.rows : [];
   const out = { written: [], unchanged: 0, skipped: [] };
   const res = k.tx(() => {
     rows.forEach((row, i) => {
