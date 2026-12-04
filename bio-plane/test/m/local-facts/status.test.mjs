@@ -19,7 +19,7 @@ test("R2 one fact unconfirmed: its status, no latest act, the profile's value wi
   const h = w.status(P.y2026clerk);
   assert.deepEqual(h.profile, { value: [{ date: "2026-08-14", name: "Clerk's records day" }], status: "ruled", basis: "TEST" });
   const o = w.status(P.clerkHours);
-  assert.equal(o.profile.value.weekly.length, 9);
+  assert.ok(o.profile); assert.equal(/** @type {{ weekly: unknown[] }} */ (o.profile?.value).weekly.length, 9);
 });
 
 test("R2 each status: confirmed with the latest act's member, date and how; corrected, the correction governing and marked; disputed; absent", () => {
@@ -33,12 +33,12 @@ test("R2 each status: confirmed with the latest act's member, date and how; corr
   assert.equal(s.status, "corrected");
   assert.deepEqual(s.governs, { value: "America/Moncton", origin: "corrected", source: SRC.source,
                                 says: `corrected locally by ${V("carol")}, 2026-09-29` });
-  assert.equal(s.profile.value, "America/Halifax", "the profile's value is shown beside it");
+  assert.equal(s.profile?.value, "America/Halifax", "the profile's value is shown beside it");
   w.at("2026-09-30T10:00:00Z").act(P.tz, "dispute", { by: V("dan"), how: "a filing came back" });
   s = w.status(P.tz);
   assert.equal(s.status, "disputed");
-  assert.equal(s.latest.by, V("dan"));
-  assert.equal(s.governs.value, "America/Moncton", "the correction still governs until a later act changes it");
+  assert.equal(s.latest?.by, V("dan"));
+  assert.equal(s.governs?.value, "America/Moncton", "the correction still governs until a later act changes it");
   /* absent: no active profile, and a fact withheld as a conflict */
   const none = world({ profiles: [] });
   assert.equal(none.status(P.tz).reason, "NO_SUCH_FACT", "with no active profile the path names nothing");
@@ -49,7 +49,7 @@ test("R2 each status: confirmed with the latest act's member, date and how; corr
   assert.equal(s.status, "absent");
   assert.equal(s.governs, null);
   assert.equal(s.why, word("local-facts.why.active_jurisdiction_profiles"));
-  assert.equal(s.latest.act, "confirm", "its acts are still read");
+  assert.equal(s.latest?.act, "confirm", "its acts are still read");
   /* the same fact given alike by two profiles is held once, named by either profile's path */
   const same = written("test-same", { time_zone: { value: "America/Halifax", status: "researched", basis: "TEST" } });
   const d = world({ profiles: [TP, "test-same"], own: [same] });
@@ -64,7 +64,7 @@ test("R2 a confirmation is of the value that governed when made: a later correct
   w.at("2026-09-29T00:00:00Z").act(P.tz, "confirm", { by: V("carol") });
   const s = w.status(P.tz);
   assert.equal(s.status, "confirmed", "R3: a correction is itself confirmed by a later confirm");
-  assert.equal(s.governs.value, "America/Moncton");
+  assert.equal(s.governs?.value, "America/Moncton");
   /* the profile's value changes under a confirmation (a new release): it no longer counts */
   const before = written("test-moves", { time_zone: { value: "Europe/Lisbon", status: "researched", basis: "TEST" } });
   const own = [before];
@@ -75,7 +75,7 @@ test("R2 a confirmation is of the value that governed when made: a later correct
   const after = m.status("test-moves/time_zone");
   assert.equal(after.status, "unconfirmed");
   assert.equal(after.why, word("local-facts.why.value_confirmed_changed", { by: "member:bob", at: "2026-09-28", due_why: "" }));
-  assert.equal(after.lapsed.act, "confirm", "naming the confirmation that no longer counts");
+  assert.equal(after.lapsed?.act, "confirm", "naming the confirmation that no longer counts");
 });
 
 test("R2 without a path: every fact of the active profiles once, corrections and disputes first; the instance transmits nothing", () => {
@@ -153,7 +153,7 @@ test("R3 the days are the zone that governs here: a member's correction of the t
      2026-07-11T03:00Z; in Tokyo, the zone that governs once corrected, at 2026-07-12 00:00 local, 2026-07-11T15:00Z */
   w.at("2026-01-10T03:00:00Z").act(P.clerkHours, "confirm");
   w.act(P.tz, "correct", { value: "Asia/Tokyo", source: "the clerk's notice" });
-  assert.equal(w.status(P.tz).governs.says, "corrected locally by member:bob, 2026-01-10");
+  assert.equal(w.status(P.tz).governs?.says, "corrected locally by member:bob, 2026-01-10");
   assert.equal(w.at("2026-07-11T14:59:59Z").status(P.clerkHours).status, "confirmed");
   const s = w.at("2026-07-11T15:00:00Z").status(P.clerkHours);
   assert.equal(s.status, "unconfirmed");
@@ -168,16 +168,16 @@ test("R3 a profile with no time zone answers the horizon undetermined, saying so
   let s = w.status(path);
   assert.equal(s.status, "unconfirmed");
   assert.equal(s.due, null);
-  assert.equal(s.horizon.undetermined, true);
-  assert.equal(s.horizon.why, word("local-facts.why.profile_holds_time", { profile: "test-nozone" }));
+  assert.equal(s.horizon?.undetermined, true);
+  assert.equal(s.horizon?.why, word("local-facts.why.profile_holds_time", { profile: "test-nozone" }));
   w.act(path, "confirm");
   s = w.status(path);
   assert.equal(s.status, "unconfirmed", "a confirmation whose horizon is undetermined is not shown in force");
-  assert.equal(s.lapsed.act, "confirm");
+  assert.equal(s.lapsed?.act, "confirm");
   assert.equal(s.why, word("local-facts.why.confirmation_cannot_shown", { by: "member:bob", at: "2026-09-28T01:00:00Z", why: word("local-facts.why.profile_holds_time", { profile: "test-nozone" }) }));
-  assert.equal(s.latest.at, "2026-09-28T01:00:00Z", "the act's instant, whole, not a UTC day");
+  assert.equal(s.latest?.at, "2026-09-28T01:00:00Z", "the act's instant, whole, not a UTC day");
   const due = w.lf.factsDue({});
-  assert.deepEqual(due.due.map((d) => [d.path, d.status, d.due, d.horizon.undetermined]), [[path, "unconfirmed", null, true]]);
+  assert.deepEqual(due.due.map((d) => [d.path, d.status, d.due, d.horizon?.undetermined]), [[path, "unconfirmed", null, true]]);
   /* the negative control: the same year in a zoned profile is determined */
   assert.equal(world().status(P.y2026).horizon, undefined);
 });
@@ -187,7 +187,7 @@ test("R3 a correction governs until a later act; it does not lapse", () => {
   w.at("2026-01-01T00:00:00Z").act(P.clerkHours, "correct", { value: { weekly: [{ day: "mon", open: "09:00", close: "10:00" }] }, ...SRC });
   const s = w.at("2027-06-01T00:00:00Z").status(P.clerkHours);
   assert.equal(s.status, "corrected");
-  assert.equal(s.governs.origin, "corrected");
+  assert.equal(s.governs?.origin, "corrected");
   w.act(P.clerkHours, "dispute");
   assert.equal(w.status(P.clerkHours).status, "disputed");
 });
@@ -197,21 +197,21 @@ test("R2 R6 the office calendar's path names its own entry, never a named closur
     holidays: [{ year: 2026, list: "court", citation: "the court's rule", days: [{ date: "2026-08-31", name: "Court day" }], status: "ruled", basis: "TEST" },
                { year: 2026, days: [{ date: "2026-01-01", name: "New Year's Day" }], status: "researched", basis: "TEST" }] });
   const w = world({ profiles: ["test-lists"], own: [listed] });
-  assert.deepEqual(w.status("test-lists/holidays/2026").profile.value, [{ date: "2026-01-01", name: "New Year's Day" }]);
-  assert.deepEqual(w.status("test-lists/holidays/2026/list=court").profile.value, [{ date: "2026-08-31", name: "Court day" }]);
+  assert.deepEqual(w.status("test-lists/holidays/2026").profile?.value, [{ date: "2026-01-01", name: "New Year's Day" }]);
+  assert.deepEqual(w.status("test-lists/holidays/2026/list=court").profile?.value, [{ date: "2026-08-31", name: "Court day" }]);
   assert.deepEqual(w.lf.factStatus({}).facts.map((f) => f.path).sort(),
                    ["test-lists/holidays/2026", "test-lists/holidays/2026/list=court", "test-lists/time_zone"]);
   /* a correction of the office calendar replaces its days only, validated as the profile's own field */
   assert.equal(w.act("test-lists/holidays/2026", "correct", { value: [{ date: "2026-07-01", name: "A day" }], ...SRC }).ok, true);
-  assert.deepEqual(w.status("test-lists/holidays/2026").governs.value, [{ date: "2026-07-01", name: "A day" }]);
+  assert.deepEqual(w.status("test-lists/holidays/2026").governs?.value, [{ date: "2026-07-01", name: "A day" }]);
   assert.deepEqual(w.status("test-lists/holidays/2026/list=court").governs, { value: [{ date: "2026-08-31", name: "Court day" }], origin: "profile" });
 });
 
 test("R1 R2 R3 R4 R6 a named closure list's year is a fact as any holiday year is: confirmed, corrected and disputed by year apart from the office calendar's", () => {
   const w = world();
   const court = w.status(P.y2026courtList);
-  assert.deepEqual([court.status, court.profile.status, court.profile.basis], ["unconfirmed", "ruled", "TEST"]);
-  assert.deepEqual(court.profile.value.map((d) => d.date), ["2026-01-01", "2026-08-31", "2026-12-24", "2026-12-25"]);
+  assert.deepEqual([court.status, court.profile?.status, court.profile?.basis], ["unconfirmed", "ruled", "TEST"]);
+  assert.deepEqual(/** @type {{ date: string }[]} */ (court.profile?.value).map((d) => d.date), ["2026-01-01", "2026-08-31", "2026-12-24", "2026-12-25"]);
   assert.deepEqual(court.fact, { profile: TP, fact: "holidays", year: 2026, list: "court" });
   assert.equal(court.due_from, "2025-11-01", "R3: due from 1 November of the year before");
   /* R1: a member confirms the court's list; the office calendar and the town's list are untouched */
@@ -222,16 +222,16 @@ test("R1 R2 R3 R4 R6 a named closure list's year is a fact as any holiday year i
   /* R3: it lasts until the year ends at the profile zone's local midnight */
   assert.equal(w.at("2027-01-01T03:59:59Z").status(P.y2026courtList).status, "confirmed");
   const lapsed = w.at("2027-01-01T04:00:00Z").status(P.y2026courtList);
-  assert.deepEqual([lapsed.status, lapsed.lapses_on, lapsed.lapsed.act], ["unconfirmed", "2027-01-01", "confirm"]);
+  assert.deepEqual([lapsed.status, lapsed.lapses_on, lapsed.lapsed?.act], ["unconfirmed", "2027-01-01", "confirm"]);
   /* R1, R2: a correction of the town's list governs it alone, validated as that entry's own field */
   w.at(NOW);
   const town = [{ date: "2026-01-01", name: "New Year's Day" }, { date: "2026-12-25", name: "Christmas Day" }];
   assert.equal(w.act(P.y2026townList, "correct", { value: [{ date: "2027-01-01", name: "outside its year" }], ...SRC }).reason,
                "FACT_VALUE_REFUSED");
   assert.equal(w.act(P.y2026townList, "correct", { value: town, ...SRC }).ok, true);
-  assert.deepEqual([w.status(P.y2026townList).status, w.status(P.y2026townList).governs.value], ["corrected", town]);
-  assert.equal(w.status(P.y2026).governs.origin, "profile");
-  assert.equal(w.status(P.y2026courtList).governs.origin, "profile");
+  assert.deepEqual([w.status(P.y2026townList).status, w.status(P.y2026townList).governs?.value], ["corrected", town]);
+  assert.equal(w.status(P.y2026).governs?.origin, "profile");
+  assert.equal(w.status(P.y2026courtList).governs?.origin, "profile");
   /* a dispute of the office calendar leaves both lists as they were */
   w.act(P.y2026, "dispute");
   assert.deepEqual([P.y2026, P.y2026courtList, P.y2026townList].map((p) => w.status(p).status), ["disputed", "confirmed", "corrected"]);

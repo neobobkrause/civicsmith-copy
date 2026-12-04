@@ -116,7 +116,7 @@ test("R16 each keyed refusal reached at the interface answers words.json's words
     assert.deepEqual([r.ok, r.code, r.reason, r.check], [false, code, code, LOCAL_FACTS_CHECKS[code].check], code);
     assert.equal(r.translation, WORD(`refusal.${code}`), code);
   }
-  assert.deepEqual(got.RULE_ENTRY_INVALID.errors.map((e) => [e.path, e.code]), [["deadlines[0].units", "UNIT_UNKNOWN"]]);
+  assert.deepEqual(got.RULE_ENTRY_INVALID.errors?.map((e) => [e.path, e.code]), [["deadlines[0].units", "UNIT_UNKNOWN"]]);
   /* the control: a refusal reached on another path answers the same key's words, the row having no copy of its own */
   const reason = draft({ entry: { ...DL, rule: "no_reason" }, reason: "" });
   assert.deepEqual([reason.code, reason.translation], ["RULE_NO_REASON", WORD("refusal.RULE_NO_REASON")]);
