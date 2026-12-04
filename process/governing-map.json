@@ -1220,9 +1220,9 @@
       "path": "process/decisions/owner/halting-development.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 2886,
+      "bytes": 3182,
       "header": null,
-      "lines": 18,
+      "lines": 19,
       "last_section": null,
       "homes": [
         {
@@ -1236,7 +1236,7 @@
       "path": "process/decisions/owner/holding-the-version-refresh.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 683,
+      "bytes": 609,
       "header": null,
       "lines": 5,
       "last_section": null,
@@ -1284,9 +1284,9 @@
       "path": "process/decisions/owner/process-version.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 5897,
+      "bytes": 7382,
       "header": null,
-      "lines": 30,
+      "lines": 32,
       "last_section": null,
       "homes": [
         {
