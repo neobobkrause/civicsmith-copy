@@ -14,6 +14,7 @@ import { RESEMBLES_KEY, NO_PLAIN_DESCRIPTION_KEY } from './words.mjs';
 /* T50 (plan rule 6): the sentence every kind ends with, and R38's fallback, are the words of their keys; each kind's own
    sentence is `unkeyed` in `words-reads.json` for this module and stays here. */
 const RESEMBLES = word(RESEMBLES_KEY);
+/** @param {string} id @param {string[]} names @param {string} words */
 const kind = (id, names, words) => Object.freeze({ kind: id, names: Object.freeze(names), words: `${words} ${RESEMBLES}` });
 
 export const FINDING_KINDS = Object.freeze([
@@ -48,9 +49,11 @@ export const NO_PLAIN_DESCRIPTION = word(NO_PLAIN_DESCRIPTION_KEY);
 const BY_NAME = new Map(FINDING_KINDS.flatMap((k) => k.names.map((n) => [n, k])));
 /* The names whose first part is the kind of threat, not the file kind (ClamAV's `Heuristics.` and `PUA.`). */
 const KIND_FIRST = new Set(['heuristics', 'heuristic', 'pua', 'pup']);
+/** @param {string} s @returns {string} */
 const squash = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /* The parts as the name's form gives them. */
+/** @param {string} name @returns {{file_kind: string | null, threat_kind: string | null, variant: string | null}} */
 function partsOf(name) {
   const n = name.trim();
   const ms = /^([A-Za-z][\w-]*):([^/]+)\/(.+)$/.exec(n);              // Microsoft: Trojan:Win32/Emotet.A!ml
@@ -74,7 +77,8 @@ function partsOf(name) {
   return { file_kind: null, threat_kind: null, variant: dots.length === 1 ? dots[0] : null };
 }
 
-/** R38: `findingKind(name)` → `{file_kind, threat_kind, variant, words}`. Pure; never throws. */
+/** R38: `findingKind(name)` → `{file_kind, threat_kind, variant, words}`. Pure; never throws.
+ *  @param {unknown} name @returns {{file_kind: string | null, threat_kind: string | null, variant: string | null, words: string}} */
 export function findingKind(name) {
   try {
     if (typeof name !== 'string' || !name.trim()) return { file_kind: null, threat_kind: null, variant: null, words: NO_PLAIN_DESCRIPTION };

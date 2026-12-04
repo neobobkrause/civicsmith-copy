@@ -7,7 +7,9 @@
 import { word } from "../setup-words/index.mjs";
 
 /* A refusal row's `translation`: the words of `refusal.<CODE>`. */
+/** @param {string} code @returns {string} */
 export const rowKey = (code) => `refusal.${code}`;
+/** @param {string} code @returns {string} */
 export const rowWord = (code) => word(rowKey(code));
 
 /* R6 (DEC-169 (1)): each reason's key, `active:<kind>` by the kind of active content. */
