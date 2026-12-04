@@ -214,7 +214,7 @@ export const EXTRACTION_OPS = Object.freeze(["pdfstructure"]);
  *  moved out of `src/index.mjs` with the stamps it hands, which stay the control plane's (the caller class, whether
  *  a member session asked and its capabilities, the viewer, the author). `getStore` answers the Durable Object stub
  *  the op is scoped to. Answers the op's response, or null for an op that is not this module's.
- *  @param {string} op @param {URL} url @param {ExtractionEnv} env @param {() => StoreStub} getStore
+ *  @param {string | null} op @param {URL} url @param {ExtractionEnv} env @param {() => StoreStub} getStore
  *  @param {ExtractionStamps} stamps
  *  @returns {Promise<Reply | null>} */
 export async function extractionOp(op, url, env, getStore, stamps) {

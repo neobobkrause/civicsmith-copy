@@ -992,6 +992,7 @@ const instances = new WeakMap();
  * @property {unknown} [untested]
  * @property {unknown} [migrated]
  * @property {unknown} [words_read]
+ * @property {unknown} [pictures_unread]
  */
 /** R30's answer: the stored reading decoded, its chain, page count, container extent, page boxes, text container and capture format.
  *  @typedef {{reading: ReadingFields | null, chain: unknown[] | null, pageCount: number | null, containerExtent?: unknown, pageBoxes?: unknown,
@@ -1323,22 +1324,25 @@ export class Extraction {
    *  after each write, in the same transaction, in `MODULE_ORDER` (membership R83) whatever order they registered
    *  in, with `unitsBefore` (the capture's indexed units before the write, null when never indexed), and a throw
    *  fails the whole write. */
-  /** @param {string} module @param {(facts: Fields) => unknown} fn @returns {Registered | ListenerRefused} */
+  /** @param {unknown} module @param {unknown} fn @returns {Registered | ListenerRefused} */
   onReading(module, fn) { return this.#register(this.#listeners, module, fn); }
 
   /** R62 (N294): the index notice, registered as R24's are, raised after each `indexTestimony` write (R61) and
    *  never by R19's writer, whose index outcome reaches its listeners as R24's `indexed`. */
-  /** @param {string} module @param {(facts: Fields) => unknown} fn @returns {Registered | ListenerRefused} */
+  /** @param {unknown} module @param {unknown} fn @returns {Registered | ListenerRefused} */
   onIndexed(module, fn) { return this.#register(this.#indexListeners, module, fn); }
 
-  /** @param {Listener[]} list @param {string} module @param {(facts: Fields) => unknown} fn @returns {Registered | ListenerRefused} */
+  /** @param {Listener[]} list @param {unknown} module @param {unknown} fn @returns {Registered | ListenerRefused} */
   #register(list, module, fn) {
     const refused = listenerRefusal(list, module, fn);
     if (refused) return refused;
-    const i = MODULE_ORDER.indexOf(module);
-    list.push({ module, fn, rank: i === -1 ? Infinity : i, seq: list.length });
+    /* membership's listenerRefusal refuses all but a module's name and a function (its R81) */
+    const name = /** @type {string} */ (module);
+    const run = /** @type {(facts: Fields) => unknown} */ (fn);
+    const i = MODULE_ORDER.indexOf(name);
+    list.push({ module: name, fn: run, rank: i === -1 ? Infinity : i, seq: list.length });
     list.sort((a, b) => (a.rank - b.rank) || (a.seq - b.seq));
-    return { ok: true, module };
+    return { ok: true, module: name };
   }
 
   /* ---- reading (R1, R18) ---- */
@@ -2631,7 +2635,7 @@ export class Extraction {
    *  rule and index nothing. No reading, history, reference, name term or text-source row is written, because no
    *  reader ran over the words, and R24's listeners are not called; R62's are, and a throw from one fails the write.
    *  A request naming no bundle or capture writes nothing and answers `written: 0`. */
-  /** @param {{bundleId?: string | null, captureSha?: string | null, words?: unknown, author?: unknown}} [opts] @returns {IndexOutcome | null} */
+  /** @param {{bundleId?: unknown, captureSha?: unknown, words?: unknown, author?: unknown}} [opts] @returns {IndexOutcome | null} */
   indexTestimony({ bundleId = null, captureSha = null, words = null, author = null } = {}) {
     if (typeof bundleId !== "string" || !bundleId || typeof captureSha !== "string" || !captureSha)
       return { offered: 0, written: 0, bytes: 0, truncated: 0, over_bound: 0, wire_over_bound: 0, unaddressable: 0,
@@ -3340,11 +3344,12 @@ export class Extraction {
   /** R89 (fix round 6, G8; plane R77): the composition hands in the owed-work ledger's registration, once, as it hands capture its
    *  `owedLater` (this module is below the plane and cannot reach it): an async `owe({kind, sha}) -> {ok: true}` that never throws.
    *  Every later repair is owed through it; on an object it also starts the repair that waits for it. */
-  /** @param {Registrar} fn @returns {{ok: boolean, reason?: string}} */
+  /** @param {unknown} fn @returns {{ok: boolean, reason?: string}} */
   registerOwe(fn) {
     if (typeof fn !== "function") return { ok: false, reason: "LISTENER_MALFORMED" };
     if (this.#owe) return { ok: false, reason: "LISTENER_DECLARED" };
-    this.#owe = fn;
+    /* the registrar the composition root hands (R102), refused above when it is no function */
+    this.#owe = /** @type {Registrar} */ (fn);
     const host = this.#host;
     if (host && typeof host.waitUntil === "function" && !this.#repairRun) {
       this.#repairRun = (async () => {
