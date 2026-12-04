@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { fresh, bundle, bucket, hold, member, withEntry, i2, noText, ocrAnswer, doc, homesOver } from "./fixture.mjs";
+import { fresh, bundle, bucket, hold, member, withEntry, i2, noText, ocrAnswer, doc, homesOver, sha } from "./fixture.mjs";
 // fixtures-contract: store-assembly job-registrar
 import { jobRegistrarStub } from "../../job-registrar-stub.mjs";
 /** @import { HomeRow, I2Text, TestEntry, FixtureEnv } from "./fixture.mjs" */
@@ -37,7 +37,8 @@ async function held({ env = {} } = {}) {
   const row = { bundleId: "INFO-1", path: "a.pdf", encoding: "binary", bytes: bytes.length, registered: "t", authored: false };
   rows.set(d, row);
   const document = doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" });
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const provenanceText = JSON.stringify({ documents: [document] });
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: provenanceText, sha256: sha(provenanceText) } : null);
   return { w, d, document };
 }
 /* the hook way: every call recorded */
@@ -92,10 +93,14 @@ test("R102 (G126c's rule for this module): a registrar answering `{ok: false}` i
   const r = await withEntry(pdf(SCAN(30)), () => w.x.readHeld({ sha: d, ...refuses }));
   assert.deepEqual([r.read, r.owed], [true, true]);
   assert.deepEqual(r.registration, { kind: "ocr", pages_left: 6, registered: false, reason: "JOB_NOT_KEPT" });
-  assert.equal(w.x.readingFor(d, "class:admin").found, true);
+  const found = w.x.readingFor(d, "class:admin");
+  assert.ok(found.ok);
+  assert.equal(found.found, true);
   const throws = await held({ env: { OCR_WORKER: perPage([]) } });
   const t = await withEntry(pdf(SCAN(30)), () => throws.w.x.readHeld({ sha: throws.d, registerJob: () => { throw new Error("stub broken"); } }));
-  assert.deepEqual([t.registration.registered, t.registration.reason], [false, "stub broken"]);
+  const registration = t.registration;
+  assert.ok(registration && typeof registration === "object" && "registered" in registration && "reason" in registration, JSON.stringify(t));
+  assert.deepEqual([registration.registered, registration.reason], [false, "stub broken"]);
 });
 
 test("R102 (G126j): `owe` has no production-unreachable path: neither this module nor reading-pipeline writes an `owe` option (the hook only tests called is retired)", () => {
@@ -136,7 +141,7 @@ test("R105 (a), (c) (G126a, G133a): the start-up repair registers each stored re
   down = false;
   const made = await w.x.migrateRepairs();
   assert.equal(made.done, true, JSON.stringify(made));
-  const rows = stub.rows().map((r) => [r.kind, r.sha, r.cursor]).sort((x, y) => (x[1] < y[1] ? -1 : 1));
+  const rows = stub.rows().map((r) => [r.kind, r.sha, r.cursor]).sort((x, y) => (String(x[1]) < String(y[1]) ? -1 : 1));
   assert.deepEqual(rows, [["ocr", scan, 24], ["ocr", candidate, 0], ["reading", ods, null]]);
   assert.deepEqual(calls.filter((c) => c.sha === candidate).at(-1), { kind: "ocr", sha: candidate, cursor: 0, pages_left: 4 }, "a candidate with no `ocr_left` owes the pages its units leave unread");
   assert.equal(calls.some((c) => c.sha === plain || c.sha === d), false, "a reading that owes nothing is left");
@@ -151,7 +156,9 @@ test("R105 (c) (G133a): `readHeld` reads a stored ODS reading stated too large a
     reading: { found: false, entities: [], failure: "final", text_container: "ods", too_large: { bytes: 2e6, key: "cells", key_bytes: 1.9e6, limit: 1048576 } } });
   const r = await withEntry(pdf(i2([{ page: 0, text: "the workbook's words" }])), () => w.x.readHeld({ sha: d, kind: "reading" }));
   assert.deepEqual([r.ok, r.read], [true, true], JSON.stringify(r));
-  assert.equal(w.x.readingFor(d, "class:admin").reading.too_large, undefined, "the statement is replaced by the new reading");
+  const reread = w.x.readingFor(d, "class:admin");
+  assert.ok(reread.ok && reread.reading);
+  assert.equal(reread.reading.too_large, undefined, "the statement is replaced by the new reading");
   const again = await withEntry(pdf(i2([{ page: 0, text: "the workbook's words" }])), () => w.x.readHeld({ sha: d, kind: "reading" }));
   assert.deepEqual([again.read, again.why], [false, "READING_HELD"]);
 });

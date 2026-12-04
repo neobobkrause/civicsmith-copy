@@ -20,7 +20,8 @@ async function home(bytes) {
   rows.set(d, /** @type {HomeRow} */ ({ bundleId: "INFO-1", path: "f", encoding: "binary", bytes: bytes.length, registered: "t", authored: false }));
   await evidence.put(`bio/captures/${d}`, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct: "text/plain", format: "undetermined", fromText: true });
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const provenanceText = JSON.stringify({ documents: [document] });
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: provenanceText, sha256: sha(provenanceText) } : null);
   return { w, d };
 }
 /** @template T @param {number} n @param {(i: number) => T} f @returns {T[]} */

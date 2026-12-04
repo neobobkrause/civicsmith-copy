@@ -24,7 +24,8 @@ async function pdfHome(pages) {
   rows.set(d, row);
   await evidence.put(`bio/captures/${d}`, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" });
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const provenanceText = JSON.stringify({ documents: [document] });
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: provenanceText, sha256: sha(provenanceText) } : null);
   return { w, d };
 }
 /** @type {(w: FreshStore, d: string) => Promise<number>} */
@@ -40,11 +41,14 @@ test("R90 R91 R27 (G71): a PDF read in several pieces states `words_read` as the
   const { w, d } = await pdfHome(250);
   const first = await w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {} });
   assert.deepEqual([first.read, first.more], [true, true], JSON.stringify(first));
-  const firstWords = w.x.readingFor(d, "class:admin").reading.words_read;
-  assert.ok(firstWords > 0);
+  const firstRead = w.x.readingFor(d, "class:admin");
+  assert.ok(firstRead.ok && firstRead.reading);
+  const firstWords = firstRead.reading.words_read;
+  assert.ok(typeof firstWords === "number" && firstWords > 0);
   const ticks = await toEnd(w, d);
   assert.ok(ticks >= 2, `${ticks} more ticks`);
   const got = w.x.readingFor(d, "class:admin");
+  assert.ok(got.ok && got.completeness && got.reading);
   assert.equal(got.completeness.state, "whole");
   const held = wordsHeld(w, d);
   assert.ok(held > firstWords, "the later pieces hold words");
@@ -58,6 +62,7 @@ test("R90 R91 R27 (G71): midway, `words_read` is the words of the pieces read so
   const r2 = await w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {} });
   assert.equal(r2.ok, true);
   const got = w.x.readingFor(d, "class:admin");
+  assert.ok(got.ok && got.reading);
   assert.equal(got.more, true);
   assert.equal(got.reading.words_read, wordsHeld(w, d));
 });
@@ -66,6 +71,7 @@ test("R90 R91 R27 (G71 control): a 5-page PDF read in one piece states its words
   const { w, d } = await pdfHome(5);
   await toEnd(w, d);
   const got = w.x.readingFor(d, "class:admin");
+  assert.ok(got.ok && got.completeness && got.reading);
   assert.equal(got.completeness.state, "whole");
   assert.equal(got.reading.words_read, wordsHeld(w, d));
   const storedRow = w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d);
@@ -73,5 +79,7 @@ test("R90 R91 R27 (G71 control): a 5-page PDF read in one piece states its words
   /* the module's own stored reading, decoded */
   const stored = /** @type {{words_read?: unknown}} */ (JSON.parse(storedRow.reading));
   w.s.sql.exec(`DELETE FROM capture_text_state WHERE capture_sha=?`, d);
-  assert.equal(w.x.readingFor(d, "class:admin").reading.words_read, stored.words_read, "no piece state: the stored figure, untouched");
+  const unpieced = w.x.readingFor(d, "class:admin");
+  assert.ok(unpieced.ok && unpieced.reading);
+  assert.equal(unpieced.reading.words_read, stored.words_read, "no piece state: the stored figure, untouched");
 });

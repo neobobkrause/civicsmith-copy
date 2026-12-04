@@ -2,7 +2,7 @@
    `{written, skipped}`, never `owed`, so the plane's job row learns the units the door's read and the passes wrote. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fresh, bundle, hold, bucket, withEntry, i2, doc, homesOver } from "./fixture.mjs";
+import { fresh, bundle, hold, bucket, withEntry, i2, doc, homesOver, sha } from "./fixture.mjs";
 /** @import { HomeRow, I2Text, TestEntry } from "./fixture.mjs" */
 /** A register row as these tests keep it: the fixture's row and when and how it was registered. @typedef {HomeRow & {registered: string, authored: boolean}} HeldRow */
 
@@ -20,7 +20,8 @@ async function held(pages) {
   const d = await hold(evidence, bytes);
   rows.set(d, { bundleId: "INFO-1", path: "a.pdf", encoding: "binary", bytes: bytes.length, registered: "t", authored: false });
   const document = doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" });
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const provenanceText = JSON.stringify({ documents: [document] });
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: provenanceText, sha256: sha(provenanceText) } : null);
   return { w, d, text: i2(Array.from({ length: pages }, (_, p) => ({ page: p, text: `unit ${p} budget appropriation words` }))) };
 }
 
@@ -31,10 +32,13 @@ test("R80 (G168): `readHeld` of a held reading of 8 units answers READING_HELD w
   assert.equal(first.counters, undefined, "a read just made answers as before");
   const again = await withEntry(pdf(text), () => w.x.readHeld({ sha: d }));
   const c = w.x.unitsOf(d).counters;
+  assert.ok(c && typeof c === "object" && "written" in c && "skipped" in c, "the index states its counters");
   assert.deepEqual([again.ok, again.read, again.why], [true, false, "READING_HELD"]);
-  assert.equal(again.counters.written, 8);
-  assert.deepEqual(again.counters, { written: c.written, skipped: c.skipped });
-  assert.equal("owed" in again.counters, false);
+  const counters = again.counters;
+  assert.ok(counters && typeof counters === "object" && "written" in counters);
+  assert.equal(counters.written, 8);
+  assert.deepEqual(counters, { written: c.written, skipped: c.skipped });
+  assert.equal("owed" in counters, false);
 });
 
 test("R80 (G168, control): a reading not held answers as before: NO_HOME and NO_WHOLE_OBJECT carry no counters", async () => {

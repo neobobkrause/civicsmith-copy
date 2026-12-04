@@ -8,7 +8,17 @@ import { compareProvenance, readingProvenance } from "../../../src/reading-pipel
 import { canonicalExtent } from "../../../src/textchain.mjs";
 import { CAPTURE_TEXT_UNIT_CAP, CAPTURE_TEXT_CAPTURE_UNIT_BOUND, CAPTURE_TEXT_CAPTURE_BOUND, OCCURRENCES_PER_REF,
          TEXT_SOURCE_LIMIT_MAX, labelTerms, extractionOps, noSha, LAND_BATCH_BYTES } from "../../../src/extraction/index.mjs";
-/** @import { ReadingFields, ReadingEntity, TextUnit } from "../../../src/extraction/index.mjs" */
+/** @import { ReadingFields, ReadingEntity, TextUnit, PromotionFacts, Fields } from "../../../src/extraction/index.mjs" */
+/** @import { StepContext } from "../../../src/promotion/index.mjs" */
+/** @import { FreshStore } from "./fixture.mjs" */
+
+/** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
+/** @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v != null); return v; };
+/* the projection the module registered with promotion (R20), handed the members of a promotion's context it reads (index's `PromotionFacts`):
+   the rest of promotion's context is not built here, so the facts are handed as that context */
+/** @param {FreshStore} w @returns {(facts: PromotionFacts) => unknown} */
+const projection = (w) => { const p = present(present(w.prom.steps[0]).project); return (facts) => p(/** @type {StepContext} */ (facts)); };
 
 const S1 = "1".repeat(64), S2 = "2".repeat(64), S3 = "3".repeat(64);
 /** @param {number} [tier] @param {object} [extra] */
@@ -86,7 +96,9 @@ test("R24: a later module registers once (a second is LISTENER_DECLARED); listen
   const seen = [];
   assert.equal(w.x.onReading("content", (e) => { seen.push(["content", e]); return { staled: 2 }; }).ok, true);
   assert.equal(w.x.onReading("observation-log", (e) => { seen.push(["observation-log", Object.keys(e).sort()]); return { observed: 1 }; }).ok, true);
-  assert.equal(w.x.onReading("content", () => {}).reason, "LISTENER_DECLARED");
+  const twice = w.x.onReading("content", () => {});
+  assert.ok(!twice.ok);
+  assert.equal(twice.reason, "LISTENER_DECLARED");
   const first = await reading([], { text_source: layer(1) });
   w.x.writeReading({ bundleId: "B-1", captureSha: S1, reading: first, author: "member:m1" });
   const r = await reading([], { text_source: ocrChain() });
@@ -112,7 +124,7 @@ test("R20: registered with promotion, the projection writes each provenance docu
   const w = fresh();
   assert.equal(w.prom.steps.length, 1);
   assert.equal(w.prom.steps[0]?.module, "extraction");
-  const project = w.prom.steps[0].project;
+  const project = projection(w);
   bundle(w.s, "B-1");
   const r = await reading([E("meeting", "1")]);
   project({ bundleId: "B-1", author: "member:m1", files: [provFile([
@@ -139,20 +151,25 @@ test("R21: a reading this instance did not compose is recorded as the caller's a
   const w = fresh();
   bundle(w.s, "B-1");
   const carried = await reading([E("meeting", "7")]);
-  w.prom.steps[0].project({ bundleId: "B-1", author: "member:m1", files: [provFile([
+  projection(w)({ bundleId: "B-1", author: "member:m1", files: [provFile([
     { capture: { sha256: S1 }, reading: carried, reading_justification: { interview: "recorded with the clerk, 2026-09-01" } }])] });
   const a = w.x.readingFor(S1, "member:m1");
+  /* the origin's members past `state` are an asserted origin's */
+  assert.ok(a.ok && a.origin && a.origin.state === "asserted", JSON.stringify(a));
   assert.equal(a.origin.state, "asserted");
   assert.equal(a.origin.asserted_by, "member:m1");
   assert.equal(a.origin.standing, "member");
-  assert.deepEqual(JSON.parse(a.origin.justification), { interview: "recorded with the clerk, 2026-09-01" });
-  w.prom.steps[0].project({ bundleId: "B-1", author: "token:daemon", files: [provFile([{ capture: { sha256: S2 }, reading: carried }])] });
-  assert.equal(w.x.readingFor(S2).origin.standing, "machine");
+  assert.deepEqual(JSON.parse(present(a.origin.justification)), { interview: "recorded with the clerk, 2026-09-01" });
+  projection(w)({ bundleId: "B-1", author: "token:daemon", files: [provFile([{ capture: { sha256: S2 }, reading: carried }])] });
+  const daemon = w.x.readingFor(S2);
+  assert.ok(daemon.ok && daemon.origin && daemon.origin.state === "asserted", JSON.stringify(daemon));
+  assert.equal(daemon.origin.standing, "machine");
   /* composed here: `read` records it, and the same reading carried back is this instance's own */
   const composed = await reading([E("meeting", "8")]);
   w.x.recordComposed(composed, S3);
-  w.prom.steps[0].project({ bundleId: "B-1", author: "member:m1", files: [provFile([{ capture: { sha256: S3 }, reading: composed }])] });
+  projection(w)({ bundleId: "B-1", author: "member:m1", files: [provFile([{ capture: { sha256: S3 }, reading: composed }])] });
   const c = w.x.readingFor(S3);
+  assert.ok(c.ok && c.origin);
   assert.equal(c.origin.state, "composed");
   assert.equal(w.one(`SELECT asserted_by FROM readings WHERE capture_sha=?`, S3)?.asserted_by, null);
 });
@@ -184,7 +201,12 @@ test("R22 R45 R48 R99 (fix round 9, G128d, G128f): the text index deletes the ca
   const b = w.x.indexUnits("B-1", S1, many, layer(1), { wireOverBound: 2, wireSkipped: [wireRun, { first: null }] });
   assert.ok(b);
   assert.deepEqual([b.written, b.over_bound, b.wire_over_bound, b.offered], [CAPTURE_TEXT_CAPTURE_UNIT_BOUND + 3, 2, 2, CAPTURE_TEXT_CAPTURE_UNIT_BOUND + 5]);
-  assert.deepEqual(b.skipped.map((s) => [s.side, s.units, s.first.seq, s.last.seq]), [["wire", 2, 9000, 9001]]);
+  assert.deepEqual(b.skipped.map((s) => {
+    /* a skipped run's ends are the units it names */
+    const { first, last } = s;
+    assert.ok(first && typeof first === "object" && "seq" in first && last && typeof last === "object" && "seq" in last);
+    return [s.side, s.units, first.seq, last.seq];
+  }), [["wire", 2, 9000, 9001]]);
   assert.equal(b.skipped_named, 2);
   assert.equal(b.state, "partial", "the wire's own skipped units leave the index partial");
   assert.equal(w.rows(`SELECT rowid FROM capture_text_fts WHERE capture_text_fts MATCH ?`, `t${CAPTURE_TEXT_CAPTURE_UNIT_BOUND + 2}`).length, 1, "the last unit is found");
@@ -231,7 +253,9 @@ test("R23 (reading-pipeline R19): every distinct reading is kept in arrival orde
   assert.equal(h[0]?.reading_sha256, sha(JSON.stringify(legacy)));
   assert.equal(/** @type {{state?: unknown}} */ (JSON.parse(String(h[1]?.compared))).state, "undetermined");
   assert.deepEqual(JSON.parse(String(h[2]?.compared)), compareProvenance(r1.provenance, r2.provenance));
-  assert.equal(out.kept.compared.state, "differs");
+  const compared = out.kept.compared;
+  assert.ok(compared && typeof compared === "object" && "state" in compared);
+  assert.equal(compared.state, "differs");
 });
 
 test("R27 R45: readingFor refuses NO_SHA, answers found:false for a capture not read, and otherwise the reading, the bundle withheld from a viewer who may not see it, the text provenance or its absence, and at most 16 kept readings", async () => {
@@ -241,17 +265,25 @@ test("R27 R45: readingFor refuses NO_SHA, answers found:false for a capture not 
   bundle(w.s, "PROJ-1", { type: "project" });
   for (let i = 0; i < 18; i++) w.x.writeReading({ bundleId: "PROJ-1", captureSha: S1, reading: await reading([E("a", String(i))]) });
   const seen = w.x.readingFor(S1, "class:admin");
+  assert.ok(seen.ok && seen.text_provenance && seen.reading_history);
+  /* a recorded provenance: the members past `recorded` are the transcribed one's */
+  assert.ok("terminal_step" in seen.text_provenance);
   assert.equal(seen.bundle_id, "PROJ-1");
   assert.equal(seen.text_provenance.terminal_step, "layer");
   assert.match(seen.text_provenance.says, /layer/);
   assert.deepEqual([seen.reading_history.kept, seen.reading_history.readings.length, seen.reading_history.truncated, seen.reading_history.limit], [18, 16, true, 16]);
   assert.equal(seen.reading_history.readings[0].seq, 18, "newest first");
   const hidden = w.x.readingFor(S1, "member:outsider");
+  assert.ok(hidden.ok);
   assert.equal(hidden.bundle_id, null, "withheld from a viewer who may not see it");
   w.x.writeReading({ bundleId: "PROJ-1", captureSha: S2, reading: await reading([], { text_source: null, provenance: undefined }) });
   const nop = w.x.readingFor(S2, "class:admin");
+  assert.ok(nop.ok && nop.text_provenance && nop.reading_history);
+  assert.ok("recorded" in nop.text_provenance);
   assert.equal(nop.text_provenance.recorded, false);
-  assert.equal(nop.reading_history.readings[0].provenance.state, "undetermined");
+  const kept = present(nop.reading_history.readings[0]).provenance;
+  assert.ok(kept && typeof kept === "object" && "state" in kept);
+  assert.equal(kept.state, "undetermined");
 });
 
 test("R28 R48: documentsByReference answers every document whose reading carries the reference, one entry each, every occurrence in reading order when read at several places, withheld as R27, bounded, empty ref count 0", async () => {
@@ -264,8 +296,10 @@ test("R28 R48: documentsByReference answers every document whose reading carries
   assert.equal(all.count, 2);
   const one = all.documents.find((d) => d.capture_sha === S1);
   assert.ok(one);
-  assert.equal(one.position.page, 0);
-  assert.deepEqual(one.occurrences.map((o) => o.page), [0, 2, 4]);
+  const { position, occurrences } = one;
+  assert.ok(position && typeof position === "object" && "page" in position && Array.isArray(occurrences));
+  assert.equal(position.page, 0);
+  assert.deepEqual(occurrences.map((o) => o.page), [0, 2, 4]);
   assert.equal(all.documents.find((d) => d.capture_sha === S2)?.bundle_id, null);
   assert.equal(all.documents.find((d) => d.capture_sha === S2).occurrences, undefined);
   const cut = w.x.documentsByReference("m:1", "class:admin", 1);
@@ -317,7 +351,9 @@ test("R36: unitsOf answers the indexed units in seq order and the index's own st
   w.x.indexUnits("B-1", S1, [{ extent: { kind: "pdf-page", page: 0, rect: null }, text: "a", seq: 0 }], layer(), { wireOverBound: 3 });
   const p = w.x.unitsOf(S1);
   assert.equal(p.state, "partial");
-  assert.equal(p.counts.over_bound, 3);
+  const counts = p.counts;
+  assert.ok(counts && typeof counts === "object" && "over_bound" in counts);
+  assert.equal(counts.over_bound, 3);
   assert.deepEqual(p.skipped, []);
 });
 
@@ -397,7 +433,9 @@ test("R24 (N202): registration refuses through membership's listenerRefusal, the
   assert.equal(w.x.onReading("observation-log", f("observation-log")).ok, true);
   assert.equal(w.x.onReading("content", f("content")).ok, true);
   assert.equal(w.x.onReading("zz-unlisted", f("zz-unlisted")).ok, true);
-  for (const [m, fn] of [["", f("x")], ["content", null], [7, f("x")]])
+  /* malformed registrations, outside the stated kinds on purpose: a caller the checker does not see may hand them */
+  const malformed = /** @type {[string, (facts: Fields) => unknown][]} */ (/** @type {unknown} */ ([["", f("x")], ["content", null], [7, f("x")]]));
+  for (const [m, fn] of malformed)
     assert.deepEqual(w.x.onReading(m, fn), listenerRefusal([], m, fn), "malformed: membership's own answer");
   const again = w.x.onReading("content", f("again"));
   assert.deepEqual(again, listenerRefusal([{ module: "content" }], "content", f("again")));
@@ -428,22 +466,28 @@ test("R76 R27 R36 (T49; K3387): op=reading answers text_units, the capture's uni
   const units = [html(1, "second", { truncated: true }), html(0, "first")];
   w.x.writeReading({ bundleId: "PROJ-1", captureSha: S1, reading: await reading([]), textUnits: units });
   const mine = w.x.readingFor(S1, "class:admin");
+  assert.ok(mine.ok && mine.text_units);
   const stored = w.x.unitsOf(S1).units;
   assert.deepEqual(mine.text_units, stored.map((u) => ({ extent: u.extent, reference: u.ref, text: u.text, truncated: u.truncated, kind: u.kind })));
-  assert.deepEqual(mine.text_units.map((u) => [u.text, u.truncated, u.extent.para]), [["first", false, 0], ["second", true, 1]], "seq order");
+  assert.deepEqual(mine.text_units.map((u) => [u.text, u.truncated, u.extent?.para]), [["first", false, 0], ["second", true, 1]], "seq order");
   /* (fix round 9, G134d; R107) each unit answers its kind, null for one whose producer named none */
   assert.deepEqual(Object.keys(mine.text_units[0]).sort(), ["extent", "kind", "reference", "text", "truncated"]);
   assert.equal(mine.text_units[0].kind, null);
   /* control: the viewer refused the bundle receives none, and the bundle is withheld as before */
   const hidden = w.x.readingFor(S1, "member:outsider");
+  assert.ok(hidden.ok);
   assert.equal(hidden.bundle_id, null);
   assert.equal("text_units" in hidden, false);
   /* a read capture with no unit indexed answers an empty list; a capture not read answers none */
   w.x.writeReading({ bundleId: "PROJ-1", captureSha: S2, reading: await reading([]) });
-  assert.deepEqual(w.x.readingFor(S2, "class:admin").text_units, []);
+  const unindexed = w.x.readingFor(S2, "class:admin");
+  assert.ok(unindexed.ok);
+  assert.deepEqual(unindexed.text_units, []);
   assert.equal("text_units" in w.x.readingFor(S3, "class:admin"), false);
   /* the bound: no more than 4,096 */
   const many = Array.from({ length: CAPTURE_TEXT_CAPTURE_UNIT_BOUND + 3 }, (_, i) => html(i, `t${i}`));
   w.x.writeReading({ bundleId: "PROJ-1", captureSha: S3, reading: await reading([]), textUnits: many });
-  assert.equal(w.x.readingFor(S3, "class:admin").text_units.length, CAPTURE_TEXT_CAPTURE_UNIT_BOUND);
+  const bounded = w.x.readingFor(S3, "class:admin");
+  assert.ok(bounded.ok && bounded.text_units);
+  assert.equal(bounded.text_units.length, CAPTURE_TEXT_CAPTURE_UNIT_BOUND);
 });

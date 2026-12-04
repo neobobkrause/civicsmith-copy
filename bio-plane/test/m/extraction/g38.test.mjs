@@ -41,6 +41,7 @@ test("R93 (G38): a reading of 20 units of 100,000 B (2 MB) is answered in pages 
   do {
     const a = viaOp(w, d, after);
     pages++;
+    assert.ok(a.ok && a.text_units);
     const bytes = a.text_units.reduce((n, u) => n + Buffer.byteLength(u.text), 0);
     assert.ok(bytes <= READING_PAGE_BYTES, `page ${pages} holds ${bytes} B of unit text`);
     assert.ok(a.text_units.length > 0);
@@ -61,6 +62,7 @@ test("R93 (G38): a unit over the byte bound is alone on its page, and a reading 
   assert.equal(big.w.x.unitsOf(big.d, { after: b.next, maxBytes: 1000 }).next, undefined, "the last page has no next");
   const small = written({ units: [unit(0, 500), unit(1, 500)] });
   const s = small.w.x.readingFor(small.d, "class:admin");
+  assert.ok(s.ok && s.text_units);
   assert.equal(s.text_units.length, 2);
   assert.equal(s.next, null);
   assert.equal(small.w.x.unitsOf(small.d).units.length, 2, "unitsOf without a byte bound is as it was");
@@ -71,6 +73,7 @@ test("R94 (G38): a key of the stored reading over 256 KiB is named in `reading_o
   assert.ok(JSON.stringify(cells).length > READING_KEY_BYTES);
   const { w, d } = written({ units: [unit(0, 500)], reading: { cells, page_count: 3 } });
   const a = viaOp(w, d);
+  assert.ok(a.ok && a.reading);
   assert.equal("cells" in a.reading, false, "the bulky key is not carried");
   assert.deepEqual(a.reading_omitted, [{ key: "cells", bytes: JSON.stringify(cells).length }]);
   assert.equal(a.reading.page_count, 3);
@@ -84,11 +87,14 @@ test("R94 (G38): controls: a reading whose keys are all within 256 KiB is answer
   for (const cells of [some, {}, null]) {
     const { w, d } = written({ units: [unit(0, 100)], reading: { cells } });
     const a = w.x.readingFor(d, "class:admin");
+    assert.ok(a.ok && a.reading);
     assert.deepEqual(a.reading.cells, cells);
     assert.equal("reading_omitted" in a, false);
   }
   const { w, d } = written({ units: [unit(0, 100)] });
-  assert.equal("cells" in w.x.readingFor(d, "class:admin").reading, false);
+  const plain = w.x.readingFor(d, "class:admin");
+  assert.ok(plain.ok && plain.reading);
+  assert.equal("cells" in plain.reading, false);
 });
 
 test("R93 R94 (G38): through the op: a 1 MB CSV, read by the real reader as the ledger reads it, answers `op=reading` under 2 MB in pages, its last row on the last page, `cells` named", async () => {
@@ -104,13 +110,21 @@ test("R93 R94 (G38): through the op: a 1 MB CSV, read by the real reader as the 
   rows.set(d, row);
   await evidence.put(`bio/captures/${d}`, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct: "text/csv", format: "csv", fromText: true });
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const provenanceText = JSON.stringify({ documents: [document] });
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: provenanceText, sha256: sha(provenanceText) } : null);
   let a; do { a = await w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {} }); } while (a.more);
-  let answer = viaOp(w, d), all = [...answer.text_units], guard = 0;
+  let answer = viaOp(w, d);
+  assert.ok(answer.ok && answer.text_units && answer.reading);
+  let all = [...answer.text_units], guard = 0;
   assert.ok(answerBytes(answer) < 2_000_000, `the answer is ${answerBytes(answer)} B`);
   /* (G41) the sheet is held: its reading lists no cells (it names the sheet in `cells_held`), so no bulky key is left out of the answer */
   assert.deepEqual(answer.reading.cells_held, ["csv"]);
   assert.equal(answer.reading_omitted, undefined);
-  while (answer.next !== null && guard++ < 20) { answer = viaOp(w, d, answer.next); assert.ok(answerBytes(answer) < 2_000_000); all = all.concat(answer.text_units); }
+  while (answer.next !== null && guard++ < 20) {
+    answer = viaOp(w, d, answer.next);
+    assert.ok(answer.ok && answer.text_units);
+    assert.ok(answerBytes(answer) < 2_000_000);
+    all = all.concat(answer.text_units);
+  }
   assert.ok(all.some((u) => u.text.includes("LASTROWMARK")), "the last row is on a page");
 });

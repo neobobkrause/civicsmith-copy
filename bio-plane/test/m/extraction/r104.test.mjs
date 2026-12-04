@@ -18,7 +18,11 @@ const row = (bundleId, bytes) => ({ bundleId, path: "a.pdf", encoding: "binary",
 /** @param {FreshStore} w @param {string} table @param {string} d */
 const count = (w, table, d) => w.one(`SELECT count(*) c FROM ${table} WHERE capture_sha=?`, d)?.c;
 /** @param {FreshStore} w @param {string} d */
-const units = (w, d) => w.x.readingFor(d, "class:admin").text_units.map((u) => u.text).join(" ");
+const units = (w, d) => {
+  const r = w.x.readingFor(d, "class:admin");
+  assert.ok(r.ok && r.text_units);
+  return r.text_units.map((u) => u.text).join(" ");
+};
 
 /* One store holding wholes kept only as parts: `docs` is `[{bundleId, chunks: [string, ...]}]`, each a document whose whole is the chunks joined. The
    parts are put under their own digests and the wholes are never put; the register names each whole once (provenance R74) and `partsOf` its parts. */
@@ -41,7 +45,11 @@ function held(docs) {
     files.get(bundleId)?.push(doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf", parts: ps.map(({ b, ...p }) => p) }));
     out.push({ d, ps, bytes, bundleId });
   }
-  w.core.readFile = (b, p) => (p === "data/provenance.json" && files.has(b) ? { text: JSON.stringify({ documents: files.get(b) }) } : null);
+  w.core.readFile = (b, p) => {
+    if (p !== "data/provenance.json" || !files.has(b)) return null;
+    const text = JSON.stringify({ documents: files.get(b) });
+    return { text, sha256: sha(text) };
+  };
   return { w, evidence, out, async put() { for (const o of out) for (const p of o.ps) await evidence.put(`bio/captures/${p.sha256}`, p.b); } };
 }
 
@@ -79,7 +87,9 @@ test("R104 (G127a): the same document filed in two projects and two versions sha
   /* the shared part is no capture: it names neither whole */
   const rp = await withEntry(asText, () => h.w.x.readHeld({ sha: partA.sha256 }));
   assert.deepEqual([rp.read, rp.why], [false, "NO_HOME"]);
-  assert.equal(h.w.x.readingFor(partA.sha256, "class:admin").found, false);
+  const partReading = h.w.x.readingFor(partA.sha256, "class:admin");
+  assert.ok(partReading.ok);
+  assert.equal(partReading.found, false);
   assert.equal(count(h.w, "readings", partA.sha256), 0);
 });
 

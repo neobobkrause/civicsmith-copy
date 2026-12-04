@@ -12,10 +12,16 @@ import assert from "node:assert/strict";
 import { deflateRawSync } from "node:zlib";
 import { fresh, bundle, hold, doc, sha } from "./fixture.mjs";
 /** @import { FreshStore, DocArgs } from "./fixture.mjs" */
+/** @import { PromotionFacts } from "../../../src/extraction/index.mjs" */
+/** @import { StepContext } from "../../../src/promotion/index.mjs" */
 
 /** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
 /** @template T @param {T | null | undefined} v @returns {T} */
 const present = (v) => { assert.ok(v != null); return v; };
+/* the projection the module registered with promotion (R20), handed the members of a promotion's context it reads (index's `PromotionFacts`):
+   the rest of promotion's context is not built here, so the facts are handed as that context */
+/** @param {FreshStore} w @param {PromotionFacts} facts */
+const project = (w, facts) => present(present(w.prom.steps[0]).project)(/** @type {StepContext} */ (facts));
 /**
  * A zip member: its name and bytes (a text is written as UTF-8); `store` writes it uncompressed, `declare` the size the central directory states.
  * @typedef {{name: string, data: string | Buffer, store?: boolean, declare?: number | undefined}} ZipMember
@@ -179,30 +185,41 @@ test("R19 R20 R27 R30 (capture-container-extent §2, fw19-extent-arms §1): a re
   }
   const provenance = { documents: read.map((r) => ({ capture: { sha256: r.digest }, reading: r.reading,
     profile: { format: { format: r.format } }, text_units: r.text_units })) };
-  w.prom.steps[0].project({ bundleId: "B-1", author: "member:m1", files: [{ path: "data/provenance.json", text: JSON.stringify(provenance) }] });
+  project(w, { bundleId: "B-1", author: "member:m1", files: [{ path: "data/provenance.json", text: JSON.stringify(provenance) }] });
   for (const r of read) {
     const of = present(w.x.readingOf(r.digest));
     assert.deepEqual(of.containerExtent, r.reading.container_extent, r.format);
     assert.equal(of.captureFormat, r.format);
     assert.equal(of.pageCount, null);
     const f = w.x.readingFor(r.digest, "class:admin");
+    assert.ok(f.ok);
     assert.equal(f.found, true);
+    assert.ok(f.reading);
     assert.deepEqual(f.reading.container_extent, r.reading.container_extent);
   }
-  /* the persisted figures are the fixtures' own */
-  assert.deepEqual(present(w.x.readingOf(present(read[0]).digest)).containerExtent.sheets.map((s) => s.name), SHEETS.map(([n]) => n));
-  assert.equal(present(w.x.readingOf(present(read[1]).digest)).containerExtent.paragraphs, PARAS.length);
-  assert.equal(present(w.x.readingOf(present(read[2]).digest)).containerExtent.slides.length, 3);
-  assert.deepEqual(present(w.x.readingOf(present(read[3]).digest)).containerExtent.tables, DOCX_TABLES);
-  assert.deepEqual(present(w.x.readingOf(present(read[4]).digest)).containerExtent.slides, [{ shapes: 2 }, { shapes: null }, { shapes: 4 }]);
-  assert.equal(present(w.x.readingOf(present(read[5]).digest)).containerExtent.sheets[0].rows, null);
+  /* the persisted figures are the fixtures' own (an extent is the reader's object, its members narrowed here as each line reads them) */
+  /** @param {number} i */
+  const extentOf = (i) => present(w.x.readingOf(present(read[i]).digest)).containerExtent;
+  const xlsx = extentOf(0), docx = extentOf(1), pptx = extentOf(2), tabled = extentOf(3), gapped = extentOf(4), ods = extentOf(5);
+  assert.ok(xlsx && typeof xlsx === "object" && "sheets" in xlsx && Array.isArray(xlsx.sheets));
+  assert.deepEqual(xlsx.sheets.map((s) => s.name), SHEETS.map(([n]) => n));
+  assert.ok(docx && typeof docx === "object" && "paragraphs" in docx);
+  assert.equal(docx.paragraphs, PARAS.length);
+  assert.ok(pptx && typeof pptx === "object" && "slides" in pptx && Array.isArray(pptx.slides));
+  assert.equal(pptx.slides.length, 3);
+  assert.ok(tabled && typeof tabled === "object" && "tables" in tabled);
+  assert.deepEqual(tabled.tables, DOCX_TABLES);
+  assert.ok(gapped && typeof gapped === "object" && "slides" in gapped);
+  assert.deepEqual(gapped.slides, [{ shapes: 2 }, { shapes: null }, { shapes: 4 }]);
+  assert.ok(ods && typeof ods === "object" && "sheets" in ods && Array.isArray(ods.sheets));
+  assert.equal(ods.sheets[0].rows, null);
 });
 
 test("R30 R45 (capture-container-extent §5): a capture whose reading never recorded a container extent reads it absent, never null or empty", async () => {
   const w = fresh();
   bundle(w.s, "B-1");
   const S = sha("a workbook captured before CAP-12");
-  w.prom.steps[0].project({ bundleId: "B-1", author: "member:m1", files: [{ path: "data/provenance.json", text: JSON.stringify({ documents: [
+  project(w, { bundleId: "B-1", author: "member:m1", files: [{ path: "data/provenance.json", text: JSON.stringify({ documents: [
     { capture: { sha256: S }, reading: { content_type: "meeting_calendar", reader_version: 1, found: false, at: "2026-09-14T00:00:00Z",
                                          entities: [], facts: {}, text_source: [{ step: "layer" }] } }] }) }] });
   const of = w.x.readingOf(S);
