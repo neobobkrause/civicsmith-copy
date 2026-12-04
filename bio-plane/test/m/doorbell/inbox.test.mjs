@@ -8,6 +8,7 @@ import { fresh, bucket, sha, register } from "./fixture.mjs";
 import { doorbellOps, REASON_MAX, TALLY_DAYS, DOORBELL_READERS } from "../../../src/doorbell/index.mjs";
 import { knockOp, KNOCK } from "../../../src/doorbell/door.mjs";
 import { DOORBELL_CHECKS } from "../../../src/doorbell/checks.mjs";
+import { accepted, refused, refusedAs, paged, badArgument, resolved, reasonless, brought } from "./answers.mjs";
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 const requiredArgument = (op, argument, shape, error) => ({ reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error });
@@ -28,7 +29,8 @@ function setup() {
   const b = bucket();
   const f = fresh({ evidence: b, env: { INSTANCE_NAME: "inst" } });
   const st = stubOf(f.c);
-  return { ...f, b, st, prov: f.c.provenance, send: async (p, o) => { const r = await knockOp(knockReq(p, o), f.c.env, st, helpers); return { status: r.status, body: await r.json() }; } };
+  /* the doorbell's provenance is capture's (doorbellOf, R25): the fixture's stand-in, reached through its own handle */
+  return { ...f, b, st, prov: f.cap.provenance, send: async (p, o) => { const r = await knockOp(knockReq(p, o), f.c.env, st, helpers); return { status: r.status, body: await r.json() }; } };
 }
 const everything = (rows) => rows(`SELECT name FROM sqlite_master WHERE type='table'`).map((r) => r.name)
   .map((t) => [t, JSON.stringify(rows(`SELECT * FROM ${t}`))]);
@@ -39,30 +41,30 @@ const W = KNOCK.windowMs;
 
 test("R3 R21 (C-118.7): every resolve takes the member's own reason; absent, not a string, blank or over 2,000 characters is RESOLVE_NO_REASON, after BAD_STATUS and NO_SUCH_KNOCK and before anything is written", async () => {
   const { c, rows, prov } = setup();
-  const k = await c.knock({ content: "a tip", sourceAddress: "1.1.1.1" });
+  const k = accepted(await c.knock({ content: "a tip", sourceAddress: "1.1.1.1" }));
   const row = DOORBELL_CHECKS.RESOLVE_NO_REASON;
   assert.equal(row.check, "C-118.7");
   const before = everything(rows);
   for (const status of ["discarded", "new", "pulled"])
     for (const reason of [undefined, null, 42, {}, ["why"], "", "   ", "\n\t ", "x".repeat(REASON_MAX + 1)]) {
-      const r = await c.inboxResolve({ knockId: k.knockId, status, by: "member:m", reason });
+      const r = reasonless(await c.inboxResolve({ knockId: k.knockId, status, by: "member:m", reason }));
       assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation, r.status, r.knockId],
                        [false, "RESOLVE_NO_REASON", "RESOLVE_NO_REASON", "C-118.7", row.translation, 400, k.knockId], `${status} ${JSON.stringify(reason)}`);
     }
   assert.deepEqual(everything(rows), before, "nothing written: the row, its status and its resolver stay as they were");
   assert.deepEqual(prov.receipts, [], "no pull was made");
   /* the order: a bad status and an unknown knock answer before the missing reason */
-  assert.equal(c.inboxResolve({ knockId: k.knockId, status: "archived", by: "member:m" }).reason, "BAD_STATUS");
-  assert.equal(c.inboxResolve({ knockId: "KNOCK-none", status: "discarded", by: "member:m" }).reason, "NO_SUCH_KNOCK");
+  assert.equal(refusedAs(c.inboxResolve({ knockId: k.knockId, status: "archived", by: "member:m" }), "BAD_STATUS").reason, "BAD_STATUS");
+  assert.equal(refusedAs(c.inboxResolve({ knockId: "KNOCK-none", status: "discarded", by: "member:m" }), "NO_SUCH_KNOCK").reason, "NO_SUCH_KNOCK");
   /* characters, not bytes: 2,000 characters of a two-unit character is within the bound */
-  assert.equal(c.inboxResolve({ knockId: k.knockId, status: "discarded", by: "member:m", reason: "😀".repeat(REASON_MAX) }).ok, true);
+  assert.equal(resolved(c.inboxResolve({ knockId: k.knockId, status: "discarded", by: "member:m", reason: "😀".repeat(REASON_MAX) })).ok, true);
   assert.equal(REASON_MAX, 2000);
 });
 
 test("R3: a reasoned discard, and a return to new, are recorded on the inbox row with the reason, who and when; the member reads carry them; the route takes the body's reason", async () => {
   const { c, rows } = setup();
-  const k = await c.knock({ content: "a tip", sourceAddress: "1.1.1.1" });
-  const d = c.inboxResolve({ knockId: k.knockId, status: "discarded", by: "member:m1", reason: "an advertisement, not a tip" });
+  const k = accepted(await c.knock({ content: "a tip", sourceAddress: "1.1.1.1" }));
+  const d = resolved(c.inboxResolve({ knockId: k.knockId, status: "discarded", by: "member:m1", reason: "an advertisement, not a tip" }));
   assert.deepEqual([d.ok, d.status, d.resolve_reason], [true, "discarded", "an advertisement, not a tip"]);
   let r = rows(`SELECT status, resolved_by, resolved, resolve_reason FROM inbox`)[0];
   assert.deepEqual([r.status, r.resolved_by, r.resolve_reason], ["discarded", "member:m1", "an advertisement, not a tip"]);
@@ -71,22 +73,22 @@ test("R3: a reasoned discard, and a return to new, are recorded on the inbox row
   assert.equal(back.ok, true);
   r = rows(`SELECT status, resolved_by, resolve_reason FROM inbox`)[0];
   assert.deepEqual([r.status, r.resolved_by, r.resolve_reason], ["new", "member:m2", "it named a real meeting"], "the latest change's reason, who and when");
-  assert.deepEqual([c.inboxGet(k.knockId).item.resolve_reason, c.inboxList(null).inbox[0].resolve_reason], ["it named a real meeting", "it named a real meeting"]);
+  assert.deepEqual([accepted(c.inboxGet(k.knockId)).item.resolve_reason, paged(c.inboxList(null)).inbox[0]?.resolve_reason], ["it named a real meeting", "it named a real meeting"]);
   /* negative control: the route with no reason is refused like the service */
   assert.equal(route(c, "inboxresolve", "", { knockId: k.knockId, status: "discarded", by: "member:m2" }).reason, "RESOLVE_NO_REASON");
 });
 
 test("R3 R13: inboxResolve to pulled is the pull once its reason is admitted, the reason recorded on the row with the pull; pullKnock asked directly takes no reason", async () => {
   const { c, rows, prov } = setup();
-  const k = await c.knock({ content: "memo", sourceAddress: "1.1.1.1" });
-  const p = await c.inboxResolve({ knockId: k.knockId, status: "pulled", by: "m1", reason: "the budget memo we asked for" });
+  const k = accepted(await c.knock({ content: "memo", sourceAddress: "1.1.1.1" }));
+  const p = brought(await c.inboxResolve({ knockId: k.knockId, status: "pulled", by: "m1", reason: "the budget memo we asked for" }));
   assert.deepEqual([p.ok, p.existed, p.capture.sha256], [true, false, sha("memo")]);
   assert.deepEqual({ ...rows(`SELECT status, resolved_by, pulled_by, resolve_reason FROM inbox`)[0] },
                    { status: "pulled", resolved_by: "m1", pulled_by: "m1", resolve_reason: "the budget memo we asked for" });
   assert.equal(prov.receipts.length, 1);
   /* direct: no reason taken, none recorded, the pull made as R13 states */
-  const k2 = await c.knock({ content: "memo two", sourceAddress: "1.1.1.2" });
-  const d = await c.pullKnock({ knockId: k2.knockId, by: "m1" });
+  const k2 = accepted(await c.knock({ content: "memo two", sourceAddress: "1.1.1.2" }));
+  const d = brought(await c.pullKnock({ knockId: k2.knockId, by: "m1" }));
   assert.deepEqual([d.ok, d.existed], [true, false]);
   assert.equal(rows(`SELECT resolve_reason FROM inbox WHERE knock_id = ?`, k2.knockId)[0].resolve_reason, null);
 });
@@ -99,15 +101,15 @@ test("R3 R13 (N499): a reasoned pulled resolve given at and within records the r
   s.db.exec(`CREATE TABLE promoted (knock TEXT, sha TEXT)`);
   const everything = () => rows(`SELECT name FROM sqlite_master WHERE type='table'`).map((r) => r.name)
     .map((t) => [t, JSON.stringify(rows(`SELECT * FROM ${t}`))]);
-  const k = await c.knock({ content: "the minutes", sourceAddress: "1.2.3.4" });
+  const k = accepted(await c.knock({ content: "the minutes", sourceAddress: "1.2.3.4" }));
   const seen = [];
-  const p = await c.inboxResolve({ knockId: k.knockId, status: "pulled", by: "m1", reason: "minutes the clerk withheld",
+  const p = brought(await c.inboxResolve({ knockId: k.knockId, status: "pulled", by: "m1", reason: "minutes the clerk withheld",
     at: "2026-10-02T08:00:00Z", within: (doc) => {
       /* inside the act: the reason is on the row already, beside the pull */
       seen.push({ ...rows(`SELECT status, resolve_reason, pulled_at FROM inbox WHERE knock_id = ?`, k.knockId)[0] });
       s.sql.exec(`INSERT INTO promoted VALUES (?, ?)`, k.knockId, doc.capture.sha256);
       return { ok: true, bundleId: "INFO-2026-0009" };
-    } });
+    } }));
   assert.deepEqual([p.ok, p.existed, p.pulled_at, p.within], [true, false, "2026-10-02T08:00:00Z", { ok: true, bundleId: "INFO-2026-0009" }]);
   assert.deepEqual(seen, [{ status: "pulled", resolve_reason: "minutes the clerk withheld", pulled_at: "2026-10-02T08:00:00Z" }],
                    "within called once, inside the act, with the reason on the row");
@@ -115,26 +117,27 @@ test("R3 R13 (N499): a reasoned pulled resolve given at and within records the r
                    { status: "pulled", resolved: "2026-10-02T08:00:00Z", resolved_by: "m1", resolve_reason: "minutes the clerk withheld" });
   assert.deepEqual(rows(`SELECT * FROM promoted`).map((x) => ({ ...x })), [{ knock: k.knockId, sha: sha("the minutes") }]);
   /* a refusal of within, or its throw: the whole pull rolls back, the reason with it */
-  const k2 = await c.knock({ content: "the agenda", sourceAddress: "1.2.3.5" });
+  const k2 = accepted(await c.knock({ content: "the agenda", sourceAddress: "1.2.3.5" }));
   const before = everything();
   const receipts = prov.receipts.length;
-  const refused = await c.inboxResolve({ knockId: k2.knockId, status: "pulled", by: "m1", reason: "the agenda", within: () => {
+  const declined = await c.inboxResolve({ knockId: k2.knockId, status: "pulled", by: "m1", reason: "the agenda", within: () => {
     s.sql.exec(`INSERT INTO promoted VALUES (?, 'x')`, k2.knockId); return { ok: false, reason: "NO_GROUP_RECORDED", status: 409 }; } });
-  assert.deepEqual([refused.ok, refused.reason, refused.knockId], [false, "NO_GROUP_RECORDED", k2.knockId]);
-  const thrown = await c.inboxResolve({ knockId: k2.knockId, status: "pulled", by: "m1", reason: "the agenda", within: () => { throw new Error("down"); } });
+  /* within's own refusal, whole, with the knock */
+  assert.deepEqual({ ...declined }, { ok: false, reason: "NO_GROUP_RECORDED", status: 409, knockId: k2.knockId });
+  const thrown = refusedAs(await c.inboxResolve({ knockId: k2.knockId, status: "pulled", by: "m1", reason: "the agenda", within: () => { throw new Error("down"); } }), "PULL_WITHIN_FAILED");
   assert.deepEqual([thrown.ok, thrown.reason], [false, "PULL_WITHIN_FAILED"]);
   assert.deepEqual(everything(), before, "nothing written: the knock at new, no reason, no receipt row, nothing of within's");
-  assert.equal(c.inboxGet(k2.knockId).item.resolve_reason, null);
+  assert.equal(accepted(c.inboxGet(k2.knockId)).item.resolve_reason, null);
   assert.equal(prov.receipts.length, receipts + 2, "the receipt was asked inside the act and rolled back with it");
   /* negative control: the other arms take neither; the route takes neither from a body */
-  const k3 = await c.knock({ content: "the budget", sourceAddress: "1.2.3.6" });
+  const k3 = accepted(await c.knock({ content: "the budget", sourceAddress: "1.2.3.6" }));
   let called = 0;
-  const d = await c.inboxResolve({ knockId: k3.knockId, status: "discarded", by: "m1", reason: "spam", at: "2000-01-01T00:00:00Z", within: () => { called++; } });
+  const d = resolved(await c.inboxResolve({ knockId: k3.knockId, status: "discarded", by: "m1", reason: "spam", at: "2000-01-01T00:00:00Z", within: () => { called++; } }));
   assert.deepEqual([d.ok, d.status, called], [true, "discarded", 0]);
-  assert.notEqual(c.inboxGet(k3.knockId).item.resolved, "2000-01-01T00:00:00Z");
-  const k4 = await c.knock({ content: "the audit", sourceAddress: "1.2.3.7" });
-  const via = await doorbellOps(c, new URL("http://x/inboxresolve"), { knockId: k4.knockId, status: "pulled", by: "m1", reason: "audit",
-                                                                     at: "2000-01-01T00:00:00Z" }).inboxresolve();
+  assert.notEqual(accepted(c.inboxGet(k3.knockId)).item.resolved, "2000-01-01T00:00:00Z");
+  const k4 = accepted(await c.knock({ content: "the audit", sourceAddress: "1.2.3.7" }));
+  const via = brought(await doorbellOps(c, new URL("http://x/inboxresolve"), { knockId: k4.knockId, status: "pulled", by: "m1", reason: "audit",
+                                                                     at: "2000-01-01T00:00:00Z" }).inboxresolve());
   assert.equal(via.ok, true);
   assert.notEqual(via.pulled_at, "2000-01-01T00:00:00Z", "a body's `at` is not the pull's instant");
 });
@@ -147,8 +150,8 @@ async function sortWorld() {
   const w = setup();
   const ks = [];
   for (let i = 0; i < 6; i++)
-    ks.push(await w.c.knock({ content: `k${i}`, sourceAddress: `s${i}`, now: W * 10 + i * 60000,
-                              ...(i === 1 || i === 4 ? { knockerSecret: "a knocker secret of twenty-plus" } : {}) }));
+    ks.push(accepted(await w.c.knock({ content: `k${i}`, sourceAddress: `s${i}`, now: W * 10 + i * 60000,
+                              ...(i === 1 || i === 4 ? { knockerSecret: "a knocker secret of twenty-plus" } : {}) })));
   const pull = async (i, bundle, project) => {
     await w.c.pullKnock({ knockId: ks[i].knockId, by: "m1" });
     if (bundle) register(w.s, sha(`k${i}`), bundle, { project });
@@ -166,7 +169,7 @@ test("R3 (DEC-108 (2)): inboxList sorts by received (the default, newest first),
   const { c, ids } = await sortWorld();
   const list = (sort, dir) => c.inboxList(null, { sort, dir });
   assert.deepEqual(order(c.inboxList(null), ids), [5, 4, 3, 2, 1, 0], "today's order unchanged");
-  assert.deepEqual([c.inboxList(null).sort, c.inboxList(null).dir], ["received", "desc"]);
+  assert.deepEqual([paged(c.inboxList(null)).sort, paged(c.inboxList(null)).dir], ["received", "desc"]);
   assert.deepEqual(order(list("received", "asc"), ids), [0, 1, 2, 3, 4, 5]);
   /* status: discarded < new < pulled; ties newest first */
   assert.deepEqual(order(list("status", "asc"), ids), [4, 1, 5, 3, 2, 0]);
@@ -178,7 +181,7 @@ test("R3 (DEC-108 (2)): inboxList sorts by received (the default, newest first),
   const asc = list("project", "asc"), desc = list("project", "desc");
   assert.deepEqual(order(asc, ids), [2, 0, 5, 4, 3, 1]);
   assert.deepEqual(order(desc, ids), [0, 2, 5, 4, 3, 1]);
-  assert.deepEqual(asc.inbox.map((x) => x.project), ["PROJ-A", "PROJ-B", null, null, null, null], "each row names its project, null until pulled into one");
+  assert.deepEqual(paged(asc).inbox.map((x) => x.project), ["PROJ-A", "PROJ-B", null, null, null, null], "each row names its project, null until pulled into one");
   /* the route carries sort and dir */
   assert.deepEqual(order(route(c, "inboxlist", "sort=project&dir=desc"), ids), [0, 2, 5, 4, 3, 1]);
   assert.deepEqual(order(c.inboxList("pulled", { sort: "project", dir: "asc" }), ids), [2, 0, 5, 3], "with a status");
@@ -191,7 +194,7 @@ test("R3 (N90, DEC-108 (2)): a sorted list pages by `after` over every knock onc
     const seen = [];
     let after = null;
     for (let n = 0; n < 10; n++) {
-      const p = c.inboxList(null, { sort, dir, limit: 2, after });
+      const p = paged(c.inboxList(null, { sort, dir, limit: 2, after }));
       seen.push(...order(p, ids));
       if (!p.truncated) break;
       after = p.next;
@@ -200,13 +203,14 @@ test("R3 (N90, DEC-108 (2)): a sorted list pages by `after` over every knock onc
   }
   const before = everything(rows);
   for (const [sort, dir, arg] of [["size", null, "sort"], ["", "sideways", "dir"], ["received", "DESC", "dir"], ["Project", null, "sort"]]) {
-    const r = c.inboxList(null, { sort, dir });
+    const answer = c.inboxList(null, { sort, dir });
+    const r = badArgument(answer);
     assert.deepEqual([r.ok, r.reason, r.argument, r.op, r.status], [false, "REQUIRED_ARGUMENT_MISSING", arg, "inbox", 400], `${sort} ${dir}`);
-    assert.equal(r.inbox, undefined, "no knock answered");
+    assert.equal("inbox" in answer, false, "no knock answered");
   }
   assert.equal(route(c, "inboxlist", "sort=size").argument, "sort");
   assert.deepEqual(everything(rows), before, "nothing written");
-  assert.equal(c.inboxList(null, { sort: "project", after: "nope" }).reason, "BAD_CURSOR");
+  assert.equal(refusedAs(c.inboxList(null, { sort: "project", after: "nope" }), "BAD_CURSOR").reason, "BAD_CURSOR");
 });
 
 /* ---- R3: the litigation hold's pause of the discard clearing (DEC-108 (5)) ---- */
@@ -227,10 +231,10 @@ test("R3 (DEC-108 (5)): nothing discarded is cleared while a hold may be in plac
   assert.deepEqual(everything(rows), before, "asking writes nothing");
   /* registered once at start, whoever registers it */
   assert.equal(c.registerReader("litigation-hold", "actions", () => false).ok, true);
-  const again = c.registerReader("litigation-hold", "other", () => false);
-  assert.deepEqual([again.ok, again.reason, again.module], [false, "LISTENER_DECLARED", "actions"]);
-  assert.equal(c.registerReader("litigation-hold", "", () => false).reason, "LISTENER_MALFORMED");
-  assert.equal(c.registerReader("nonsense", "actions", () => false).reason, "UNKNOWN_READER");
+  const again = refusedAs(c.registerReader("litigation-hold", "other", () => false), "LISTENER_DECLARED");
+  assert.deepEqual([again.ok, again.reason, "module" in again ? again.module : undefined], [false, "LISTENER_DECLARED", "actions"]);
+  assert.equal(refusedAs(c.registerReader("litigation-hold", "", () => false), "LISTENER_MALFORMED").reason, "LISTENER_MALFORMED");
+  assert.equal(refusedAs(c.registerReader("nonsense", "actions", () => false), "UNKNOWN_READER").reason, "UNKNOWN_READER");
   assert.equal(c.mayClearDiscarded().may, true, "the first registration stands");
 });
 
@@ -252,7 +256,7 @@ test("R19 R10 R17: every knock the doorbell turns away is counted by its UTC day
   /* the rates, counted by the store at the knock's own instant */
   const t0 = Date.parse("2026-03-04T12:00:00Z");
   for (let i = 0; i < 5; i++) await c.knock({ content: `a${i}`, sourceAddress: "1.1.1.1", now: t0 });
-  assert.equal((await c.knock({ content: "a5", sourceAddress: "1.1.1.1", now: t0 })).reason, "RATE_IP");
+  assert.equal(refused(await c.knock({ content: "a5", sourceAddress: "1.1.1.1", now: t0 })).reason, "RATE_IP");
   assert.equal((await c.knockAttempt({ sourceAddress: "1.1.1.1", now: t0 })).reason, "RATE_IP");
   assert.deepEqual(tallyRows(rows)[0], { day: "2026-03-04", refused: 2, limit_reached: 0 }, "a source at its own limit did not find the doorbell full");
   /* store-side refusals of a direct caller count too */
@@ -271,8 +275,8 @@ test("R19: the knocks that found the whole-doorbell limit reached are counted ap
   const { c, rows } = setup();
   const t0 = Date.parse("2026-03-04T12:00:00Z"), t1 = Date.parse("2026-03-06T08:00:00Z");
   for (let i = 0; i < 10; i++) await c.knock({ content: `g${i}`, sourceAddress: i < 5 ? "10.0.0.1" : `10.0.1.${i}`, now: t0 });
-  assert.equal((await c.knock({ content: "x", sourceAddress: "10.0.9.9", now: t0 })).reason, "RATE_GLOBAL");
-  assert.equal((await c.knock({ content: "y", sourceAddress: "10.0.0.1", now: t0 })).reason, "RATE_IP", "over both");
+  assert.equal(refused(await c.knock({ content: "x", sourceAddress: "10.0.9.9", now: t0 })).reason, "RATE_GLOBAL");
+  assert.equal(refused(await c.knock({ content: "y", sourceAddress: "10.0.0.1", now: t0 })).reason, "RATE_IP", "over both");
   assert.equal((await c.knockAttempt({ sourceAddress: "10.0.9.8", now: t0 })).reason, "RATE_GLOBAL");
   assert.deepEqual(tallyRows(rows), [{ day: "2026-03-04", refused: 3, limit_reached: 3 }]);
   /* a refusal that did not find the doorbell full: counted, not as limit reached */
@@ -292,7 +296,7 @@ test("R19 (BOB's privacy ruling): the tally keeps 30 UTC days and drops any olde
   assert.equal(TALLY_DAYS, 30);
   assert.equal(kept.length, 30);
   assert.deepEqual([kept[0].day, kept.at(-1).day], ["2026-01-11", "2026-02-09"], "the last 30 days, the oldest dropped");
-  assert.equal(c.doorbellTally({ viewer: "member:m1", now: day0 + 39 * 86400000 }).days.length, 30);
+  assert.equal(accepted(c.doorbellTally({ viewer: "member:m1", now: day0 + 39 * 86400000 })).days.length, 30);
   /* what it holds: two counters per day and a date, nothing else */
   assert.deepEqual(rows(`PRAGMA table_info(doorbell_tally)`).map((r) => r.name), ["day", "refused", "limit_reached"]);
   assert.deepEqual(rows(`PRAGMA table_info(doorbell_limit_last)`).map((r) => r.name), ["id", "day"]);
@@ -310,10 +314,11 @@ test("R19: doorbellTally answers a member session only, writes nothing, decides 
   await send({ contentText: "" });
   const before = everything(rows);
   for (const viewer of [null, "", "class:admin", "class:member", "admin", "junk", "token:member"]) {
-    const r = c.doorbellTally({ viewer });
-    assert.deepEqual([r.ok, r.reason, r.days], [false, "MEMBER_SESSION_REQUIRED", undefined], String(viewer));
+    const answer = c.doorbellTally({ viewer });
+    const r = refused(answer);
+    assert.deepEqual([r.ok, r.reason, "days" in answer], [false, "MEMBER_SESSION_REQUIRED", false], String(viewer));
   }
-  assert.equal(c.doorbellTally({ viewer: "member:m1" }).days[0].refused, 1);
+  assert.equal(accepted(c.doorbellTally({ viewer: "member:m1" })).days[0]?.refused, 1);
   assert.equal(route(c, "doorbelltally", "viewer=member:m1").ok, true, "the route reads the stamped viewer");
   assert.equal(route(c, "doorbelltally").reason, "MEMBER_SESSION_REQUIRED", "an unstamped call reads nothing");
   assert.deepEqual(everything(rows), before, "reading writes nothing");
@@ -324,7 +329,7 @@ test("R19: doorbellTally answers a member session only, writes nothing, decides 
   const got = await w.send({ contentText: "" });
   assert.deepEqual([got.status, got.body], [want.status, want.body]);
   for (let i = 0; i < 5; i++) await w.c.knock({ content: `q${i}`, sourceAddress: "4.4.4.4" });
-  assert.equal((await w.c.knock({ content: "q5", sourceAddress: "4.4.4.4" })).reason, "RATE_IP");
+  assert.equal(refused(await w.c.knock({ content: "q5", sourceAddress: "4.4.4.4" })).reason, "RATE_IP");
   /* a store that does not answer the count: the refusal still answers as it does */
   const silent = { calls: 0, async fetch() { this.calls++; throw new Error("down"); } };
   const r = await knockOp(knockReq({ contentText: "" }), w.c.env, silent, helpers);

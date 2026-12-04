@@ -1,7 +1,7 @@
 /* connections: themes (R39–R48; C-81, R35) and the module's outward text (R37). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V, MACHINE } from "./fixture.mjs";
+import { world, V, MACHINE, refused, answered } from "./fixture.mjs";
 import { THEME_CHECKS, THEME_ID_RE, THEME_WITHDRAW_CHECKS, themeLegFindings, THEME_READ_LIMIT_DEFAULT,
          THEME_READ_LIMIT_MAX } from "../../../src/connections/index.mjs";
 import { localize, word } from "../../../src/setup-words/index.mjs";
@@ -20,18 +20,18 @@ function setup() {
 test("R39, R35: declare refuses C-81.2 machine or absent, C-81.3 no test, C-81.4 no name, C-81.5 over the cap; else a new theme, as written, with says", () => {
   const w = world();
   w.member("alice");
-  const r2 = w.k.declareTheme({ name: "n", test: "t", declarer: MACHINE });
+  const r2 = refused(w.k.declareTheme({ name: "n", test: "t", declarer: MACHINE }));
   assert.equal(r2.code, "THEME_NOT_A_MEMBER"); assert.equal(r2.check, "C-81.2");
-  assert.equal(w.k.declareTheme({ name: "n", test: "t" }).check, "C-81.2");
-  assert.equal(w.k.declareTheme({ name: "n", test: "   ", declarer: "alice" }).check, "C-81.3");
-  assert.equal(w.k.declareTheme({ name: "", test: "t", declarer: "alice" }).check, "C-81.4");
-  const big = w.k.declareTheme({ name: "n", test: "x".repeat(CAP + 1), declarer: "alice" });
+  assert.equal(refused(w.k.declareTheme({ name: "n", test: "t" })).check, "C-81.2");
+  assert.equal(refused(w.k.declareTheme({ name: "n", test: "   ", declarer: "alice" })).check, "C-81.3");
+  assert.equal(refused(w.k.declareTheme({ name: "", test: "t", declarer: "alice" })).check, "C-81.4");
+  const big = refused(w.k.declareTheme({ name: "n", test: "x".repeat(CAP + 1), declarer: "alice" }));
   assert.equal(big.check, "C-81.5"); assert.equal(big.limit, CAP);
   assert.equal(w.count("themes"), 0, "each refusal writes nothing");
   const ok = w.k.declareTheme({ name: "  Two spaces ", test: "exactly\nas written", declarer: "alice" });
   assert.equal(ok.ok, true); assert.match(ok.theme_id, THEME_ID_RE);
   assert.equal(ok.name, "  Two spaces "); assert.equal(ok.test, "exactly\nas written");
-  assert.equal(ok.declared_by_handle, "h_alice"); assert.equal(ok.evidence, false);
+  assert.equal(answered(ok).declared_by_handle, "h_alice"); assert.equal(ok.evidence, false);
   assert.equal(ok.says, word("connections.says.theme_declared_test", { who: "h_alice" }));
   assert.equal(w.k.declareTheme({ name: "x".repeat(CAP), test: "t", declarer: "alice" }).ok, true, "at the cap is admitted");
   for (const c of Object.values(THEME_CHECKS)) assert.ok(c.translation && /^C-81\.\d+$/.test(c.check));
@@ -39,32 +39,32 @@ test("R39, R35: declare refuses C-81.2 machine or absent, C-81.3 no test, C-81.4
 
 test("R40, R35: place refuses C-81.7, C-81.6, C-81.8, C-81.9 in order; records membership D, confirms a hunch keeping the proposal, already writes nothing", () => {
   const { w, a, t } = setup();
-  assert.equal(w.k.placeInTheme({ theme: t.theme_id, target: A, placer: MACHINE, viewer: MACHINE }).check, "C-81.7");
-  assert.equal(w.k.placeInTheme({ theme: "THEME-2026-0101-ff", target: A, placer: "bob", viewer: V("bob") }).check, "C-81.6");
-  assert.equal(w.k.placeInTheme({ theme: t.theme_id, target: A, placer: "bob", viewer: "nobody" }).check, "C-81.6",
+  assert.equal(refused(w.k.placeInTheme({ theme: t.theme_id, target: A, placer: MACHINE, viewer: MACHINE })).check, "C-81.7");
+  assert.equal(refused(w.k.placeInTheme({ theme: "THEME-2026-0101-ff", target: A, placer: "bob", viewer: V("bob") })).check, "C-81.6");
+  assert.equal(refused(w.k.placeInTheme({ theme: t.theme_id, target: A, placer: "bob", viewer: "nobody" })).check, "C-81.6",
                "a viewer the gate does not recognise answers as no theme");
-  assert.equal(w.k.placeInTheme({ theme: t.theme_id, target: "INFO-2026-0404-z", placer: "bob", viewer: V("bob") }).check, "C-81.8");
-  assert.equal(w.k.placeInTheme({ theme: t.theme_id, target: A, note: "x".repeat(CAP + 1), placer: "bob", viewer: V("bob") }).check, "C-81.9");
+  assert.equal(refused(w.k.placeInTheme({ theme: t.theme_id, target: "INFO-2026-0404-z", placer: "bob", viewer: V("bob") })).check, "C-81.8");
+  assert.equal(refused(w.k.placeInTheme({ theme: t.theme_id, target: A, note: "x".repeat(CAP + 1), placer: "bob", viewer: V("bob") })).check, "C-81.9");
   assert.equal(w.count("theme_placements"), 0);
   const cid = w.mint(A, a, { kind: "pdf-page", page: 1 });
   const p = w.k.proposeForTheme({ theme: t.theme_id, target: cid, note: "looks like it", proposer: MACHINE, viewer: MACHINE });
   assert.equal(p.state, "hunch"); assert.equal(p.grade, "C"); assert.equal(p.target_kind, "content"); assert.equal(p.document, A);
-  const c = w.k.placeInTheme({ theme: t.theme_id, target: cid, note: "it does", placer: "bob", viewer: V("bob") });
+  const c = answered(w.k.placeInTheme({ theme: t.theme_id, target: cid, note: "it does", placer: "bob", viewer: V("bob") }));
   assert.equal(c.confirmed_hunch, true); assert.equal(c.state, "member"); assert.equal(c.grade, "D");
   assert.equal(c.proposed_by, MACHINE); assert.equal(c.proposal_note, "looks like it"); assert.equal(c.note, "it does");
   const d = w.k.placeInTheme({ theme: t.theme_id, target: A, placer: "bob", viewer: V("bob") });
   assert.equal(d.state, "member"); assert.equal(d.target_kind, "document"); assert.equal(d.confirmed_hunch, false);
-  const again = w.k.placeInTheme({ theme: t.theme_id, target: A, placer: "alice", viewer: V("alice") });
+  const again = answered(w.k.placeInTheme({ theme: t.theme_id, target: A, placer: "alice", viewer: V("alice") }));
   assert.equal(again.already, true); assert.equal(again.placed_by_handle, "h_bob", "the first placer stands");
   assert.equal(again.says, word("connections.says.already_member_theme", { target: A }));
 });
 
 test("R41: propose refuses C-81.10 with no proposer, then as R40; records a hunch C; never demotes membership", () => {
   const { w, t } = setup();
-  const r = w.k.proposeForTheme({ theme: t.theme_id, target: A, viewer: MACHINE });
+  const r = refused(w.k.proposeForTheme({ theme: t.theme_id, target: A, viewer: MACHINE }));
   assert.equal(r.code, "THEME_NO_PROPOSER"); assert.equal(r.check, "C-81.10");
-  assert.equal(w.k.proposeForTheme({ theme: "THEME-2026-0101-ff", target: A, proposer: MACHINE, viewer: MACHINE }).check, "C-81.6");
-  assert.equal(w.k.proposeForTheme({ theme: t.theme_id, target: "x", proposer: MACHINE, viewer: MACHINE }).check, "C-81.8");
+  assert.equal(refused(w.k.proposeForTheme({ theme: "THEME-2026-0101-ff", target: A, proposer: MACHINE, viewer: MACHINE })).check, "C-81.6");
+  assert.equal(refused(w.k.proposeForTheme({ theme: t.theme_id, target: "x", proposer: MACHINE, viewer: MACHINE })).check, "C-81.8");
   const h = w.k.proposeForTheme({ theme: t.theme_id, target: A, proposer: "class:ai/tok1", viewer: MACHINE });
   assert.equal(h.hunch, true); assert.equal(h.membership, false); assert.equal(h.already, false);
   assert.equal(w.k.proposeForTheme({ theme: t.theme_id, target: A, proposer: "bob", viewer: V("bob") }).already, true);
@@ -99,27 +99,27 @@ test("R43: the placer or an administrator withdraws a membership, any member rej
   w.k.placeInTheme({ theme: t.theme_id, target: A, placer: "bob", viewer: V("bob") });
   w.k.proposeForTheme({ theme: t.theme_id, target: B, note: "maybe", proposer: MACHINE, viewer: MACHINE });
   const base = { theme: t.theme_id, target: A, reason: "not a repair after all", viewer: V("alice") };
-  assert.equal(w.k.withdrawFromTheme({ ...base, actor: MACHINE }).check, THEME_WITHDRAW_CHECKS.THEME_WITHDRAW_NOT_A_MEMBER.check);
-  assert.equal(w.k.withdrawFromTheme({ ...base, theme: "THEME-2026-0101-ff", actor: "alice" }).check, "C-81.6");
-  assert.equal(w.k.withdrawFromTheme({ ...base, target: "INFO-2026-0404-z", actor: "alice" }).check, "C-81.8");
-  assert.equal(w.k.withdrawFromTheme({ ...base, reason: "", actor: "alice" }).code, "THEME_WITHDRAW_NO_REASON");
-  assert.equal(w.k.withdrawFromTheme({ ...base, reason: "x".repeat(CAP + 1), actor: "alice" }).check, "C-81.9");
-  assert.equal(w.k.withdrawFromTheme({ ...base, actor: "alice" }).code, "THEME_WITHDRAW_NOT_THE_PLACER");
+  assert.equal(refused(w.k.withdrawFromTheme({ ...base, actor: MACHINE })).check, THEME_WITHDRAW_CHECKS.THEME_WITHDRAW_NOT_A_MEMBER.check);
+  assert.equal(refused(w.k.withdrawFromTheme({ ...base, theme: "THEME-2026-0101-ff", actor: "alice" })).check, "C-81.6");
+  assert.equal(refused(w.k.withdrawFromTheme({ ...base, target: "INFO-2026-0404-z", actor: "alice" })).check, "C-81.8");
+  assert.equal(refused(w.k.withdrawFromTheme({ ...base, reason: "", actor: "alice" })).code, "THEME_WITHDRAW_NO_REASON");
+  assert.equal(refused(w.k.withdrawFromTheme({ ...base, reason: "x".repeat(CAP + 1), actor: "alice" })).check, "C-81.9");
+  assert.equal(refused(w.k.withdrawFromTheme({ ...base, actor: "alice" })).code, "THEME_WITHDRAW_NOT_THE_PLACER");
   assert.equal(w.count("theme_placement_acts"), 0);
-  const byAdmin = w.k.withdrawFromTheme({ ...base, actor: "root", administer: "1" });
+  const byAdmin = answered(w.k.withdrawFromTheme({ ...base, actor: "root", administer: "1" }));
   assert.equal(byAdmin.ok, true); assert.equal(byAdmin.state, "withdrawn");
   assert.equal(byAdmin.membership, false); assert.equal(byAdmin.hunch, false);
   assert.equal(byAdmin.reason, "not a repair after all"); assert.equal(byAdmin.ended_by, "root"); assert.ok(byAdmin.ended_at);
   assert.equal(byAdmin.placed_by, "bob", "the acts before it are kept");
-  assert.equal(w.k.withdrawFromTheme({ ...base, actor: "root", administer: "1" }).code, "THEME_WITHDRAW_NOTHING_STANDING");
+  assert.equal(refused(w.k.withdrawFromTheme({ ...base, actor: "root", administer: "1" })).code, "THEME_WITHDRAW_NOTHING_STANDING");
   const rej = w.k.withdrawFromTheme({ theme: t.theme_id, target: B, reason: "wrong", actor: "alice", viewer: V("alice") });
   assert.equal(rej.state, "rejected"); assert.equal(rej.proposal_note, "maybe");
-  const read = w.k.readThemes({ id: t.theme_id, viewer: V("alice") });
+  const read = answered(w.k.readThemes({ id: t.theme_id, viewer: V("alice") }));
   assert.equal(read.members.length, 0); assert.equal(read.hunches.length, 0);
   assert.deepEqual(read.withdrawn.map((x) => [x.target, x.state]).sort(), [[A, "withdrawn"], [B, "rejected"]]);
   const re = w.k.placeInTheme({ theme: t.theme_id, target: A, placer: "alice", viewer: V("alice") });
   assert.equal(re.already, false); assert.equal(re.state, "member");
-  assert.equal(w.k.readThemes({ id: t.theme_id, viewer: V("alice") }).withdrawn.length, 2, "recorded afresh beside it");
+  assert.equal(answered(w.k.readThemes({ id: t.theme_id, viewer: V("alice") })).withdrawn.length, 2, "recorded afresh beside it");
   /* The placer may withdraw their own. */
   assert.equal(w.k.withdrawFromTheme({ ...base, actor: "alice" }).ok, true);
   for (const c of Object.values(THEME_WITHDRAW_CHECKS)) assert.ok(c.translation && c.check.startsWith("C-81."));
@@ -132,22 +132,22 @@ test("R43: the placer or an administrator withdraws a membership, any member rej
 
 test("R44: one theme — C-81.6 for an unknown id or viewer; members and hunches apart, each by target and bounded, gated per placement, never counted when hidden", () => {
   const { w, t } = setup();
-  assert.equal(w.k.readThemes({ id: "THEME-2026-0101-ff", viewer: V("bob") }).check, "C-81.6");
-  assert.equal(w.k.readThemes({ id: t.theme_id, viewer: "nobody" }).check, "C-81.6");
+  assert.equal(refused(w.k.readThemes({ id: "THEME-2026-0101-ff", viewer: V("bob") })).check, "C-81.6");
+  assert.equal(refused(w.k.readThemes({ id: t.theme_id, viewer: "nobody" })).check, "C-81.6");
   w.k.placeInTheme({ theme: t.theme_id, target: B, placer: "bob", viewer: V("bob") });
   w.k.placeInTheme({ theme: t.theme_id, target: A, placer: "bob", viewer: V("bob") });
   w.k.proposeForTheme({ theme: t.theme_id, target: "INFO-2026-0404-z", proposer: MACHINE, viewer: MACHINE });
   w.doc("INFO-2026-0003-c", ["c"]);
   w.k.proposeForTheme({ theme: t.theme_id, target: "INFO-2026-0003-c", proposer: MACHINE, viewer: MACHINE });
-  const r = w.k.readThemes({ id: t.theme_id, viewer: V("bob") });
+  const r = answered(w.k.readThemes({ id: t.theme_id, viewer: V("bob") }));
   assert.deepEqual(r.members.map((m) => m.target), [A, B]);
   assert.deepEqual(r.hunches.map((m) => m.target), ["INFO-2026-0003-c"]);
   assert.deepEqual(Object.keys(r.members[0]).sort(), ["document", "grade", "hunch", "membership", "note", "placed_at",
     "placed_by_handle", "proposal_note", "proposed_at", "proposed_by_handle", "state", "target", "target_kind"].sort());
-  const lim = w.k.readThemes({ id: t.theme_id, limit: 1, viewer: V("bob") });
+  const lim = answered(w.k.readThemes({ id: t.theme_id, limit: 1, viewer: V("bob") }));
   assert.equal(lim.members.length, 1); assert.equal(lim.members_truncated, true); assert.equal(lim.hunches_truncated, false);
   w.st.sql.exec(`UPDATE bundles SET object_type='project' WHERE bundle_id=?`, B);
-  const hid = w.k.readThemes({ id: t.theme_id, viewer: V("bob") });
+  const hid = answered(w.k.readThemes({ id: t.theme_id, viewer: V("bob") }));
   assert.deepEqual(hid.members.map((m) => m.target), [A]);
   assert.equal(JSON.stringify(hid).includes(B), false);
   assert.equal(hid.says, word("connections.says.member_declared_lens", { members: "1", hunches: String(hid.hunches.length) }));
@@ -158,7 +158,7 @@ test("R44: a placement on a passage carries its extent and, where the extent has
   const cid = w.mint(A, a, { kind: "pdf-page", page: 1 });
   w.k.placeInTheme({ theme: t.theme_id, target: cid, placer: "bob", viewer: V("bob") });
   w.k.placeInTheme({ theme: t.theme_id, target: B, placer: "bob", viewer: V("bob") });
-  const r = w.k.readThemes({ id: t.theme_id, viewer: V("bob") });
+  const r = answered(w.k.readThemes({ id: t.theme_id, viewer: V("bob") }));
   const passage = r.members.find((m) => m.target === cid);
   assert.equal(passage.target_kind, "content");
   assert.equal(passage.page, 1, "the extent's page, counted from 0");
@@ -169,7 +169,7 @@ test("R44: a placement on a passage carries its extent and, where the extent has
   assert.equal(Object.hasOwn(whole, "page"), false, "a whole-document placement carries no page");
   assert.equal(Object.hasOwn(whole, "extent"), false, "a whole-document placement carries no extent");
   w.k.withdrawFromTheme({ theme: t.theme_id, target: cid, reason: "moved", actor: "bob", viewer: V("bob") });
-  const gone = w.k.readThemes({ id: t.theme_id, viewer: V("bob") }).withdrawn.find((m) => m.target === cid);
+  const gone = answered(w.k.readThemes({ id: t.theme_id, viewer: V("bob") })).withdrawn.find((/** @type {any} */ m) => m.target === cid);
   assert.equal(gone.page, 1, "a placement taken back keeps its view, page included");
 });
 
@@ -178,20 +178,20 @@ test("R45: every reading and says shows the handle, never the member id or cover
   w.k.placeInTheme({ theme: t.theme_id, target: A, placer: "bob", viewer: V("bob") });
   w.k.proposeForTheme({ theme: t.theme_id, target: B, proposer: MACHINE, viewer: MACHINE });
   for (const administer of [null, "0", "true", false]) {
-    const r = w.k.readThemes({ id: t.theme_id, viewer: V("alice"), administer });
+    const r = answered(w.k.readThemes({ id: t.theme_id, viewer: V("alice"), administer }));
     const text = JSON.stringify(r);
     assert.equal(r.declared_by_handle, "h_alice"); assert.equal("declared_by" in r, false);
     assert.equal(text.includes("Cover "), false); assert.equal(/"(placed_by|declared_by)":"(alice|bob)"/.test(text), false);
     assert.equal(r.hunches[0].proposed_by, MACHINE); assert.equal(r.hunches[0].proposed_by_handle, null);
   }
-  const adm = w.k.readThemes({ id: t.theme_id, viewer: V("root"), administer: "1" });
+  const adm = answered(w.k.readThemes({ id: t.theme_id, viewer: V("root"), administer: "1" }));
   assert.equal(adm.declared_by, "alice"); assert.equal(adm.declared_by_cover, "Cover alice");
   assert.equal(adm.members[0].placed_by, "bob"); assert.equal(adm.members[0].placed_by_cover, "Cover bob");
   const says = w.k.placeInTheme({ theme: t.theme_id, target: "INFO-2026-0002-b", placer: "bob", viewer: V("bob") }).says;
   assert.equal(says, localize("connections.themes.target_is_a_member_of", "{target} is a member of the theme \"{name}\" on {name_2}'s judgement that it passes the test{v1}. Membership connects it to the theme's other members through this lens only, and is never a basis leg", { target: "INFO-2026-0002-b", name: t.name.slice(0, 80), name_2: "h_bob", v1: ", confirming a proposal" }));
   const w2 = world();
   w2.st.sql.exec(`INSERT INTO members (member_id, cover, role, status, created, updated) VALUES ('nh','c','member','active','t','t')`);
-  const nh = w2.k.declareTheme({ name: "n", test: "t", declarer: "nh" });
+  const nh = answered(w2.k.declareTheme({ name: "n", test: "t", declarer: "nh" }));
   assert.equal(nh.declared_by_handle, null); assert.equal(nh.says, word("connections.says.theme_declared_test", { who: word("connections.member_handle_recorded") }));
 });
 
@@ -239,7 +239,7 @@ test("R48: a theme is never rewritten; at most one placement stands per (theme, 
   w.k.placeInTheme({ theme: t.theme_id, target: A, placer: "alice", viewer: V("alice") });
   assert.equal(w.row(`SELECT COUNT(*) AS n FROM theme_placements WHERE theme_id=? AND target=?`, t.theme_id, A).n, 1);
   assert.deepEqual(w.row(`SELECT * FROM themes WHERE theme_id=?`, t.theme_id), before);
-  assert.equal(typeof w.k.renameTheme, "undefined");
+  assert.equal(typeof (/** @type {Record<string, unknown>} */ (/** @type {unknown} */ (w.k))).renameTheme, "undefined");
 });
 
 test("R37: no place is named in this module's behaviour or outward text", async () => {

@@ -2279,7 +2279,7 @@ test("R68: a registered finding answers once per page under its key, beside the 
   assert.deepEqual(seen[0], { bundles: ids.slice(0, 3).map((id) => ({ bundleId: id, type: "information", state: "" })), after: "", last: ids[2] });
   assert.deepEqual(r.route, { tally: 3 }); assert.deepEqual(r.membership, { held: false });
   const broke = r.broke;
-  assert.ok(broke !== null && typeof broke === "object" && !Array.isArray(broke));
+  assert.ok(broke !== null && typeof broke === "object" && !Array.isArray(broke) && !ArrayBuffer.isView(broke) && !(broke instanceof ArrayBuffer));
   assert.deepEqual([broke.ok, broke.reason, broke.code, broke.check, broke.translation],
                    [false, "AUDIT_CHECK_FAILED", "AUDIT_CHECK_FAILED", "C-102.3", RECORD_CORE_CHECKS.AUDIT_CHECK_FAILED.translation]);
   assert.match(textOf(broke.detail), /finding bug/);

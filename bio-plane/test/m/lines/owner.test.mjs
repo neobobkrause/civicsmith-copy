@@ -11,13 +11,21 @@ import { word } from "../../../src/setup-words/index.mjs";
 
 const AT = "2022-06-15T12:00:00Z";
 
+/* The tests read an act's or a read's result (a union the module states at its interface) without narrowing it. */
+/** @param {unknown} x @returns {Record<string, unknown>} */
+const R = (x) => /** @type {Record<string, unknown>} */ (x);
+/** @param {unknown} x @returns {{ items: Array<{ id: unknown, grade: { assertion: unknown, ends: unknown } }> }} */
+const NB = (x) => /** @type {{ items: Array<{ id: unknown, grade: { assertion: unknown, ends: unknown } }> }} */ (x);
+/** @param {unknown} l @returns {Lines} */
+const asLines = (l) => /** @type {Lines} */ (/** @type {unknown} */ (l));
+
 test("R14 lines registers once as the connection owner `lines`, one evidentiary kind per line kind (holds one per capacity) with the members' words, and its neighbours passes connection-grammar's owner-conformance battery", () => {
   const w = world();
   const owners = w.registry.owners();
   assert.deepEqual(owners.map((o) => o.owner), ["lines"]);
-  assert.equal(owners[0].kinds.length, LINE_KINDS.length - 1 + CAPACITIES.length);
-  assert.ok(owners[0].kinds.every((k) => k.class === "evidentiary" && k.word.trim()));
-  assert.equal(w.registry.kindOf("line:holds:ex_officio").word, "held the post (ex officio)");
+  assert.equal(owners[0]?.kinds.length, LINE_KINDS.length - 1 + CAPACITIES.length);
+  assert.ok(owners[0]?.kinds.every((k) => k.class === "evidentiary" && k.word.trim()));
+  assert.equal(w.registry.kindOf("line:holds:ex_officio")?.word, "held the post (ex officio)");
   assert.equal(w.registry.kindOf("line:chain"), null, "there is no chain read");
   w.l.migrate();
   assert.equal(w.registry.owners().length, 1, "once");
@@ -36,8 +44,8 @@ test("R14 lines registers once as the connection owner `lines`, one evidentiary 
   assert.deepEqual(r, { ok: true, failures: [] });
   /* through the registry, both grade axes kept, from either end */
   const viaReg = w.registry.neighbours({ owner: "lines", node: o, kinds: ["line:holds:elected"], at: AT, viewer: sees, scope: null });
-  assert.deepEqual(viaReg.items.map((i) => [i.id, i.grade.assertion, i.grade.ends]), [[und, "D", ["D", "D"]]]);
-  assert.equal(w.l.neighbours({ node: b, at: AT, viewer: sees, kinds: ["line:part_of"] }).items[0].id, inn, "the other end");
+  assert.deepEqual(NB(viaReg).items.map((i) => [i.id, i.grade.assertion, i.grade.ends]), [[und, "D", ["D", "D"]]]);
+  assert.equal(NB(w.l.neighbours({ node: b, at: AT, viewer: sees, kinds: ["line:part_of"] })).items[0]?.id, inn, "the other end");
 });
 
 test("R14 neighbours pages by connection-grammar's bounds and answers a node over the hub bound as a hub with no items", () => {
@@ -90,25 +98,25 @@ test("R15 kinds(), capacities() and roles(kind) answer the closed lists, frozen"
 test("R16 linesOps publishes one route arm per act and read, reading parameters from the url and acts from the body, each answering what its service answers", () => {
   const w = world();
   const p = w.ent("person", "Ada Example"), o = w.ent("office", "Harbour Master"), c = w.ent("proceeding", "Case one");
-  const ops = (q, body) => linesOps(w.l, new URL(`https://plane.example/?${q}`), body);
+  const ops = (q, body) => linesOps(asLines(w.l), new URL(`https://plane.example/?${q}`), body);
   assert.deepEqual(Object.keys(ops("")).sort(), ["holderat", "line", "linecurrentthrough", "linerecord", "linesof", "linewithdraw", "partiesof", "proceedinglinks", "structureat"]);
-  const rec = ops("", { kind: "holds", from: p, to: o, capacity: "elected", valid: { from: "2020-01-01", to: "2024-12-31" },
-                        basis: { statement: "I saw the oath" }, by: ANN }).linerecord();
+  const rec = R(ops("", { kind: "holds", from: p, to: o, capacity: "elected", valid: { from: "2020-01-01", to: "2024-12-31" },
+                        basis: { statement: "I saw the oath" }, by: ANN }).linerecord());
   assert.equal(rec.ok, true);
-  const pt = ops("", { kind: "party_to", from: p, to: c, role: "plaintiff", basis: { statement: "named in the caption" }, by: ANN }).linerecord();
+  const pt = R(ops("", { kind: "party_to", from: p, to: c, role: "plaintiff", basis: { statement: "named in the caption" }, by: ANN }).linerecord());
   const v = `viewer=${encodeURIComponent(ANN)}`;
   assert.deepEqual(ops(`id=${rec.line_id}&${v}`).line(), w.l.readLine({ lineId: rec.line_id, viewer: ANN }));
   assert.deepEqual(ops(`entity=${o}&kinds=holds&${v}`).linesof(), w.l.linesOf({ entity: o, kinds: ["holds"], viewer: ANN }));
   assert.deepEqual(ops(`entity=${o}&at=2022-01-01&${v}`).structureat(), w.l.structureAt({ entity: o, at: "2022-01-01", viewer: ANN }));
-  const held = ops(`office=${o}&at=2022-01-01&${v}`).holderat();
+  const held = R(ops(`office=${o}&at=2022-01-01&${v}`).holderat());
   assert.equal(held.holder, p);
   assert.deepEqual(held, w.l.holderAt({ office: o, at: "2022-01-01", viewer: ANN }));
   assert.deepEqual(ops(`proceeding=${c}&${v}`).partiesof(), w.l.partiesOf({ proceeding: c, viewer: ANN }));
   assert.deepEqual(ops(`proceeding=${c}&${v}`).proceedinglinks(), w.l.proceedingLinks({ proceeding: c, viewer: ANN }));
   assert.equal(ops("", { lineId: pt.line_id, reason: "wrong case", by: ANN }).linewithdraw().ok, true);
-  const open = ops("", { kind: "holds", from: p, to: o, capacity: "acting", valid: { from: "2025-01-01" }, basis: { statement: "named acting" }, by: ANN }).linerecord();
-  assert.equal(ops("", { lineId: open.line_id, day: "2025-06-30", basis: { statement: "the roster says so" }, by: ANN }).linecurrentthrough().ok, true);
-  assert.equal(ops("", undefined).linerecord().reason, "UNKNOWN_LINE_KIND", "an absent body is an empty act");
+  const open = R(ops("", { kind: "holds", from: p, to: o, capacity: "acting", valid: { from: "2025-01-01" }, basis: { statement: "named acting" }, by: ANN }).linerecord());
+  assert.equal(R(ops("", { lineId: open.line_id, day: "2025-06-30", basis: { statement: "the roster says so" }, by: ANN }).linecurrentthrough()).ok, true);
+  assert.equal(R(ops("", undefined).linerecord()).reason, "UNKNOWN_LINE_KIND", "an absent body is an empty act");
 });
 
 test("R17 the table of lines (line_id, kind, from_entity, to_entity, capacity, withdrawal) and its bound_cache (line_id, from_instant, to_instant, precision, zone) are the stated read contract, holding what the reads answer", () => {
@@ -136,10 +144,10 @@ test("R14 (K1563 (1)) the owner is registered once at load into the default regi
   const oa = a.ent("office", "Harbour Master"), ba = a.ent("body", "Port Board");
   const id = a.say("part_of", oa, ba, { valid: { from: "2010-01-01", to: "2030-12-31" } });
   const viaHost = defaultRegistry.neighbours({ owner: "lines", host: { storage: a.st }, node: oa, kinds: ["line:part_of"], at: AT, viewer: ANN, scope: null });
-  assert.deepEqual(viaHost.items.map((i) => i.id), [id]);
-  assert.deepEqual(defaultRegistry.neighbours({ owner: "lines", host: { storage: b.st }, node: oa, at: AT, viewer: ANN, scope: null }).items, []);
-  assert.equal(ownerNeighbours({ node: oa, at: AT, viewer: ANN }).refused, "OWNER_HOST_AMBIGUOUS", "several instances and no host");
-  assert.equal(ownerNeighbours({ host: { storage: {} }, node: oa, at: AT, viewer: ANN }).refused, "OWNER_HOST_AMBIGUOUS", "a host with no instance");
+  assert.deepEqual(NB(viaHost).items.map((i) => i.id), [id]);
+  assert.deepEqual(NB(defaultRegistry.neighbours({ owner: "lines", host: { storage: b.st }, node: oa, at: AT, viewer: ANN, scope: null })).items, []);
+  assert.equal(R(ownerNeighbours({ node: oa, at: AT, viewer: ANN })).refused, "OWNER_HOST_AMBIGUOUS", "several instances and no host");
+  assert.equal(R(ownerNeighbours({ host: { storage: {} }, node: oa, at: AT, viewer: ANN })).refused, "OWNER_HOST_AMBIGUOUS", "a host with no instance");
   /* an isolate with one instance answers without a host */
   const fixture = fileURLToPath(new URL("./fixture.mjs", import.meta.url));
   const src = fileURLToPath(new URL("../../../src/connection-grammar/index.mjs", import.meta.url));

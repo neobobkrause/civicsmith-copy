@@ -12,6 +12,7 @@
  * needs an offset into the RAW text (for `ctx.locate`) reads raw lines (`eachLine`, `lineTable`), as it always did. */
 import { allMatches, entity, readAgain } from "../docprofile/doctypes/index.mjs";
 /** @import { Doctype, DoctypeCtx, WorkCount, Locate, Entity } from "./index.mjs" */
+/** @import { EntityFacts } from "../docprofile/doctypes/index.mjs" */
 /**
  * How a flattened text is cut into windows: about `chunk` characters each, with `pad` characters either side.
  * @typedef {Object} WindowOpts
@@ -65,10 +66,11 @@ import { allMatches, entity, readAgain } from "../docprofile/doctypes/index.mjs"
  * @property {string} [references_why]
  */
 /**
- * The entities of a reading that cites references, one per key (D-454), with what a cut adds (R40).
- * @template F
+ * The entities of a reading that cites references, one per key (D-454), with what a cut adds (R40). Its entities are
+ * docprofile's own `Entity` (the facts of a reference are `EntityFacts`); callers of this book read no typed fact of them.
+ * @template {EntityFacts} F
  * @typedef {Object} ReferenceBook
- * @property {Entity<F>[]} entities
+ * @property {Entity[]} entities
  * @property {(key: string, kind: string, label: string, facts: F, offset: number) => void} take
  * @property {() => ReferencesCut} state
  */
@@ -377,14 +379,14 @@ export const SIGHTINGS_MAX = 50_000;
 /** The entities of a reading that cites references, one per key, kept in the order they are first met (D-454: a repeat
  *  is another occurrence of the one reference, `readAgain`). `take(key, kind, label, facts, offset)`; `locate(offset)` is
  *  asked only for a sighting that is kept. `state()` is what a cut reading adds to its answer, or `{}`.
- *  @template F
+ *  @template {EntityFacts} F
  *  @param {Locate} locate
  *  @returns {ReferenceBook<F>} */
 export function referenceBook(locate) {
-  /** @type {Entity<F>[]} */
+  /** @type {Entity[]} */
   const entities = [];
-  /** @type {Map<string, Entity<F>>} */
-  const seen = new Map(/** @type {Array<[string, Entity<F>]>} */ ([]));
+  /** @type {Map<string, Entity>} */
+  const seen = new Map(/** @type {Array<[string, Entity]>} */ ([]));
   let sightings = 0, skipped = 0;
   return {
     entities,

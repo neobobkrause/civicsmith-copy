@@ -8,7 +8,7 @@
      citers of one target, and a severance that keeps the row. Its source-text arms are dropped. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, projMd, V, MACHINE } from "./fixture.mjs";
+import { world, projMd, V, MACHINE, answered, inlineText } from "./fixture.mjs";
 import { localize, word } from "../../../src/setup-words/index.mjs";
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b", C = "INFO-2026-0003-c", D = "INFO-2026-0004-d";
@@ -155,7 +155,7 @@ test("R22, R23 (converts d280-strengthbar): citesInto over real severed referenc
   w.doc(B, ["b"], { references: [{ rel: "cites", target: A }] });
   assert.ok(gone.id < live.id, "fixture guard: the withdrawn citer sorts first");
   /* The withdrawal is really in the citing document, and the edge is still an edge (R19). */
-  assert.match(w.record.readFile(gone.id, "bundle.md").text, /target: INFO-2026-0001-a\n    status: severed/);
+  assert.match(inlineText(w.record.readFile(gone.id, "bundle.md")), /target: INFO-2026-0001-a\n    status: severed/);
   assert.equal(w.row(`SELECT COUNT(*) AS n FROM refs WHERE target_id=? AND kind='cites'`, A).n, 7);
   const liveCiters = [B, live.id, noStatus.id, capital.id, padded.id, otherRel.id].sort();
   assert.deepEqual(w.k.citesInto(A), { confirmed: liveCiters, severed: [gone.id] });
@@ -183,7 +183,7 @@ test("R22, R23 (converts d280-strengthbar): a severance is a revision of the cit
   reviseProject(w, lo, tLo, [{ target: A, status: "severed" }]);
   reviseProject(w, hi, tHi, [{ target: A, status: "confirmed" }]);
   assert.deepEqual(w.k.citesInto(A), { confirmed: [hi], severed: [lo] });
-  assert.deepEqual(w.promotion.fact("citedBy", A).value, [hi]);
+  assert.deepEqual(answered(w.promotion.fact("citedBy", A)).value, [hi]);
   /* The live citer withdraws too: nobody is confirmed, both edges stay. */
   reviseProject(w, hi, tHi, [{ target: A, status: "severed" }]);
   assert.deepEqual(w.k.citesInto(A), { confirmed: [], severed: [lo, hi] });
@@ -221,7 +221,7 @@ test("R19, R58 (converts d216-sharing): two citers of one target add exactly two
     [pa, pb].sort().map((id) => ({ bundle_id: id, kind: "cites" })));
   assert.deepEqual(others(), theirs, "a promotion replaces only its own bundle's edges");
   /* The edge read back through a different door than the one that wrote it. */
-  const bl = w.k.backlinks({ target: C, viewer: MACHINE }).backlinks;
+  const bl = answered(w.k.backlinks({ target: C, viewer: MACHINE })).backlinks;
   assert.deepEqual(bl.map((x) => [x.from, x.rel, x.status, x.from_type]),
     [pa, pb].sort().map((id) => [id, "cites", "confirmed", "project"]));
   /* A revision carrying the same reference writes no second row. */
@@ -230,12 +230,12 @@ test("R19, R58 (converts d216-sharing): two citers of one target add exactly two
   /* Many-to-one: a third citer adds exactly one. */
   reviseProject(w, pc, "Unrelated", [{ target: C, status: "confirmed" }]);
   assert.equal(w.count("refs") - refs0, 3);
-  assert.equal(w.k.backlinks({ target: C, viewer: MACHINE }).backlinks.length, 3);
+  assert.equal(answered(w.k.backlinks({ target: C, viewer: MACHINE })).backlinks.length, 3);
   /* Severed by authoring the citing document: the row stays, the status is the document's, and citesInto moves it. */
   reviseProject(w, pb, "Budget", [{ target: C, status: "severed" }]);
   assert.equal(w.count("refs") - refs0, 3, "a severed edge is never deleted");
   assert.ok(w.row(`SELECT 1 AS y FROM refs WHERE bundle_id=? AND target_id=? AND kind='cites'`, pb, C));
-  assert.equal(w.k.backlinks({ target: C, viewer: MACHINE }).backlinks.find((x) => x.from === pb).status, "severed");
+  assert.equal(answered(w.k.backlinks({ target: C, viewer: MACHINE })).backlinks.find((/** @type {any} */ x) => x.from === pb).status, "severed");
   assert.deepEqual(w.k.citesInto(C), { confirmed: [pa, pc].sort(), severed: [pb] });
   assert.deepEqual(others(), theirs);
 });

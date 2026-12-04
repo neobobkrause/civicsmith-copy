@@ -8,6 +8,19 @@ import { registerRosterTypes, ROSTER_TYPES, staffRoster, orgChart, rosterColumns
          ROSTER_FLOOR } from "../index.mjs";
 import { ROSTER_DOCS, FW20, FW18, FIRST, HARBOR, EMPTY, ctxOf, allDocs, freeze } from "./fixtures.mjs";
 import { localize } from "../../bio-plane/src/setup-words/index.mjs";
+/** @import { RosterType } from "../index.mjs" */
+/** @import { CapturedDoc } from "./fixtures.mjs" */
+/** @import { DoctypeContext, ReadingSource, Entity } from "../../docprofile/doctypes/index.mjs" */
+/** @import { LineRow } from "../staff-roster.mjs" */
+/** @import { Registry } from "../../site-profiles/index.mjs" */
+/**
+ * The fallback a registry is wired with after these types, as the plane wires docprofile's.
+ * @typedef {Object} GenericMember
+ * @property {string} key
+ * @property {boolean} fallback
+ * @property {string} contract
+ * @property {(ctx: DoctypeContext) => {match: false}} detect
+ */
 
 const D = ROSTER_DOCS.documents;
 const ROSTERS = ["roster_committee", "roster_committee_rev", "roster_rps", "roster_wdb"];
@@ -19,12 +32,25 @@ const NOT_ROSTER = [...SD_NEGATIVES.map((k) => `d:${k}`), "d:neg_medical",
   ...Object.keys(FW18.documents).map((k) => `s:${k}`),
   ...["neg_cpab_chart", "neg_commenters", "neg_signin", "neg_business", "unread_cao_2023", "unread_pbd"].map((k) => `r:${k}`)];
 const ALL = allDocs();
-const text = (d) => (typeof d.text === "string" ? d.text : d.text.document);
-const synth = (s, view = FIRST) => ({ text: s, view, locate: (o) => ({ kind: "doc-para", ref: `o${o}`, offset: o }) });
+/** @param {CapturedDoc | undefined} d @returns {string} */
+const text = (d) => {
+  if (!d) throw new TypeError("text: no captured document");
+  return typeof d.text === "string" ? d.text : d.text.document;
+};
+/** @param {string} s @param {object} [view] @returns {DoctypeContext} */
+const synth = (s, view = FIRST) => ({ text: s, view, locate: (o) => ({ kind: "doc-para", para: Number(o), ref: `o${o}`, run: null }) });
+/** The kind of place a locator answered. @param {ReadingSource | null | undefined} s @returns {unknown} */
+const kindOf = (s) => (s && "kind" in s ? s.kind : undefined);
+/** An event's key, a member the catalogue's event carries beside its type. @param {object} e @returns {unknown} */
+const keyOf = (e) => ("key" in e ? e.key : undefined);
+/** An item_changed event's moved facts. @param {object} e @returns {{fact?: unknown, was?: unknown, now?: unknown}[]} */
+const movedOf = (e) => ("moved" in e && Array.isArray(e.moved) ? e.moved : []);
 const CONTACT = /@|\b\d{3}[-.]\d{4}\b|\b\d{1,6}\s+\w+\s+(?:Street|St|Avenue|Ave|Blvd)\b/;
 
 /* A registry as the plane wires docprofile's: content types, then these, then a fallback. */
+/** @returns {Registry<DoctypeContext, RosterType | GenericMember>} */
 function registry() {
+  /** @type {Registry<DoctypeContext, RosterType | GenericMember>} */
   const r = makeRegistry();
   registerRosterTypes(r.register);
   r.register({ key: "generic", fallback: true, contract: CONTRACT.SUBSTANCE, detect: () => ({ match: false }) });
@@ -38,7 +64,7 @@ test("R1 staff_roster: the measured rosters match, CERTAIN only where a short li
     const d = staffRoster.detect(ctxOf(D[k], FIRST));
     assert.equal(d.match, true, k);
     assert.equal(d.confidence, CONFIDENCE.CERTAIN, k);
-    assert.ok(d.signals.some((s) => s.startsWith(localize("roster-reader.staff-roster.it_names_itself_a_roster", "it names itself a roster (\"{text}\")", { text: "" }).split(" (")[0])), k);
+    assert.ok(d.signals?.some((s) => s.startsWith(localize("roster-reader.staff-roster.it_names_itself_a_roster", "it names itself a roster (\"{text}\")", { text: "" }).split(" (")[0] ?? "")), k);
   }
   /* The board roster never names itself in its text: its rows alone make it LIKELY. */
   const wdb = staffRoster.detect(ctxOf(D.roster_wdb, FIRST));
@@ -60,10 +86,11 @@ test("R1 staff_roster: no match on the staff directory's look-alikes, its direct
   for (const k of ["neg_commenters", "neg_signin"]) assert.match(text(D[k]), /roster/i, k);
   /* Every directory staff_directory reads (five or more addresses at one domain) is refused as one. */
   for (const k of ["directory_nss", "directory_cro", "directory_benefits"])
-    assert.match(staffRoster.detect(ctxOf(FW20.documents[k], FIRST)).why, /staff directory's shape/, k);
+    assert.match(staffRoster.detect(ctxOf(FW20.documents[k], FIRST)).why ?? "", /staff directory's shape/, k);
 });
 
 test("R1 staff_roster: the floor, the contact-point and the dated-rows rules hold at their edges", () => {
+  /** @param {number} n @returns {string} */
   const rows = (n) => Array.from({ length: n }, (_, i) => `Member${"abcdefghij"[i]}x Person${"abcdefghij"[i]}y Chair`).join("\n");
   assert.equal(staffRoster.detect(synth(`Staff Roster\n${rows(ROSTER_FLOOR - 1)}`)).match, false);
   const at = staffRoster.detect(synth(`Staff Roster\n${rows(ROSTER_FLOOR)}`));
@@ -80,7 +107,9 @@ test("R1 staff_roster: the floor, the contact-point and the dated-rows rules hol
 });
 
 test("R1 the two types register through the seam, in order, once per register function, and the registry picks each measured document's type", () => {
+  /** @type {string[]} */
   const seen = [];
+  /** @param {RosterType} t */
   const reg = (t) => seen.push(t.key);
   assert.deepEqual(registerRosterTypes(reg), ["staff_roster", "org_chart"]);
   registerRosterTypes(reg);
@@ -88,16 +117,19 @@ test("R1 the two types register through the seam, in order, once per register fu
   assert.deepEqual(ROSTER_TYPES.map((t) => t.key), ["staff_roster", "org_chart"]);
   for (const t of ROSTER_TYPES) {
     assert.equal(t.contract, CONTRACT.MEMBERSHIP, t.key);
-    for (const f of ["detect", "parse", "assess"]) assert.equal(typeof t[f], "function", `${t.key}.${f}`);
+    /** @type {("detect" | "parse" | "assess")[]} */
+    const fns = ["detect", "parse", "assess"];
+    for (const f of fns) assert.equal(typeof t[f], "function", `${t.key}.${f}`);
   }
   const r = registry();
-  for (const k of ROSTERS) assert.equal(r.recognise(ctxOf(D[k], FIRST)).member.key, "staff_roster", k);
-  for (const k of CHARTS) assert.equal(r.recognise(ctxOf(D[k], FIRST)).member.key, "org_chart", k);
-  for (const k of NOT_ROSTER) assert.equal(r.recognise(ctxOf(ALL[k], FIRST)).member.key, "generic", k);
+  for (const k of ROSTERS) assert.equal(r.recognise(ctxOf(D[k], FIRST)).member?.key, "staff_roster", k);
+  for (const k of CHARTS) assert.equal(r.recognise(ctxOf(D[k], FIRST)).member?.key, "org_chart", k);
+  for (const k of NOT_ROSTER) assert.equal(r.recognise(ctxOf(ALL[k], FIRST)).member?.key, "generic", k);
 });
 
 test("R2 staff_roster parse: rows as the lines state them, a post's title and unit where a staff title divides it, never a pair by guess", () => {
   const p = staffRoster.parse(ctxOf(D.roster_committee, FIRST));
+  /** @param {string} name @param {string} title */
   const find = (name, title) => p.rows.filter((r) => r.name === name && r.title === title);
   assert.deepEqual(find("Janani Ramachandran", "Chair").map((r) => r.unit), ["Finance & Management"]);
   assert.deepEqual(find("Zac Unger", "Chair").map((r) => r.unit), ["Public Works"]);
@@ -113,19 +145,19 @@ test("R2 staff_roster parse: rows as the lines state them, a post's title and un
   for (const r of p.rows) {
     if (r.name) { assert.ok(flat.includes(r.name), r.name); assert.ok(!("line" in r)); }
     else { assert.equal(typeof r.line, "string"); assert.ok(r.why); }
-    assert.equal(r.source.kind, "pdf-page");
+    assert.equal(kindOf(r.source), "pdf-page");
   }
   assert.deepEqual(p.as_of && { text: p.as_of.text, date: p.as_of.date }, { text: "January 10, 2025", date: "2025-01-10" });
-  assert.equal(p.organisation.text, "CITYCOUNCIL COMMITTEE MEMBER");
+  assert.equal(p.organisation?.text, "CITYCOUNCIL COMMITTEE MEMBER");
   /* The board roster prints a name beside an organisation, which no staff title divides: every row whole. */
   const w = staffRoster.parse(ctxOf(D.roster_wdb, FIRST));
   assert.equal(w.rows.length, 18);
   const notDivided = [localize("roster-reader.staff-roster.the_line_opens_with_a", "the line opens with a name but what follows it is not one of the view's staff titles, so where the name ends is not divided by guess"),
                       localize("roster-reader.staff-roster.the_line_prints_staff", "the line prints staff titles and names that do not divide into one name beside its title, so it is not paired by guess")];
-  for (const r of w.rows) { assert.ok(!("name" in r)); assert.ok(notDivided.includes(r.why)); }
+  for (const r of w.rows) { assert.ok(!("name" in r)); assert.ok(notDivided.includes(r.why ?? "")); }
   assert.equal(w.as_of, null);
   assert.equal(w.as_of_why, localize("roster-reader.staff-roster.no_line_among_the_documents_first", "no line among the document's first eight, or beside its self-naming line, states a date"));
-  assert.equal(w.organisation.text, "Oakland Workforce Development Board");
+  assert.equal(w.organisation?.text, "Oakland Workforce Development Board");
   /* A title before or after one name divides; two names beside a title, or a name between two titles,
      do not. */
   const s = staffRoster.parse(synth("Director Jane Doe\nJohn Roe Manager\nJane Doe, John Roe Director\nDirector Ann Lee Manager"));
@@ -135,9 +167,10 @@ test("R2 staff_roster parse: rows as the lines state them, a post's title and un
 });
 
 test("R3 org_chart: the measured charts match, CERTAIN only on the view's chart words, and nothing else does", () => {
-  const want = { chart_opd: CONFIDENCE.CERTAIN, chart_cao_2021: CONFIDENCE.CERTAIN, chart_cao_2024: CONFIDENCE.CERTAIN,
-                 chart_opd_bos: CONFIDENCE.LIKELY, chart_opw: CONFIDENCE.LIKELY };
-  for (const [k, c] of Object.entries(want)) {
+  /** @type {[string, string][]} */
+  const want = [["chart_opd", CONFIDENCE.CERTAIN], ["chart_cao_2021", CONFIDENCE.CERTAIN], ["chart_cao_2024", CONFIDENCE.CERTAIN],
+                ["chart_opd_bos", CONFIDENCE.LIKELY], ["chart_opw", CONFIDENCE.LIKELY]];
+  for (const [k, c] of want) {
     const d = orgChart.detect(ctxOf(D[k], FIRST));
     assert.equal(d.match, true, k);
     assert.equal(d.confidence, c, k);
@@ -149,15 +182,15 @@ test("R3 org_chart parse: units and posts as read, a name beside a post only on 
   const p = orgChart.parse(ctxOf(D.chart_opd, FIRST));
   for (const u of ["Records Division", "Internal Affairs Division", "Homicide Section", "Bureau of Services"])
     assert.ok(p.units.some((x) => x.label === u), u);
-  for (const x of [...p.units, ...p.posts]) { assert.equal(typeof x.label, "string"); assert.equal(x.source.kind, "pdf-page"); }
+  for (const x of [...p.units, ...p.posts]) { assert.equal(typeof x.label, "string"); assert.equal(kindOf(x.source), "pdf-page"); }
   assert.deepEqual(p.reports_to, []);
   assert.equal(p.pairs_why, localize("roster-reader.org-chart.no_reporting_relation_is_stated", "no reporting relation is stated in words; the chart's boxes and connecting lines are a drawing that text does not carry, so no other pair is read"));
-  assert.equal(p.organisation.text, "Oakland Police Department");
-  assert.equal(p.as_of.date, "2021-03-20");
+  assert.equal(p.organisation?.text, "Oakland Police Department");
+  assert.equal(p.as_of?.date, "2021-03-20");
   /* Every measured chart: no pair is read, because none states one in words. */
   for (const k of CHARTS) assert.deepEqual(orgChart.parse(ctxOf(D[k], FIRST)).reports_to, [], k);
   const s = orgChart.parse(synth("Director Jane Doe\nRecords Manager reports to the Deputy Director\nManager\nJohn Roe\nRecords Division"));
-  assert.deepEqual(s.posts.find((x) => x.name), { label: "Director", name: "Jane Doe", source: { kind: "doc-para", ref: "o0", offset: 0 } });
+  assert.deepEqual(s.posts.find((x) => x.name), { label: "Director", name: "Jane Doe", source: { kind: "doc-para", para: 0, ref: "o0", run: null } });
   assert.deepEqual(s.reports_to.map((x) => [x.from, x.to]), [["Records Manager", "Deputy Director"]]);
   /* A post and a name on adjacent lines are not paired: the layout is not the text. */
   assert.ok(!s.posts.some((x) => x.name === "John Roe"));
@@ -185,34 +218,39 @@ test("R5 assess compares by row: the real roster revision's departures, arrivals
   const a = staffRoster.parse(ctxOf(D.roster_committee, FIRST));
   const b = staffRoster.parse(ctxOf(D.roster_committee_rev, FIRST));
   const r = staffRoster.assess(a, b);
-  const of = (type) => r.events.filter((e) => e.type === type).map((e) => e.key);
+  /** @param {string} type */
+  const of = (type) => r.events.filter((e) => e.type === type).map((e) => keyOf(e));
   for (const k of ["name:Rebecca Kaplan", "name:Harold Duffey", "name:Tonya Gilmore"]) assert.ok(of("delisted").includes(k), k);
   for (const k of ["name:Charlene Wang", "name:Kevin Jenkins", "name:Winnie Woo", "name:Asha Reed"]) assert.ok(of("item_added").includes(k), k);
-  const gallo = r.events.find((e) => e.key === "name:Noel Gallo");
+  const gallo = r.events.find((e) => keyOf(e) === "name:Noel Gallo");
+  assert.ok(gallo);
   assert.equal(gallo.type, "item_changed");
-  assert.deepEqual(gallo.moved.map((m) => m.fact).sort(), ["title", "unit"]);
+  assert.deepEqual(movedOf(gallo).map((m) => m.fact).sort(), ["title", "unit"]);
   for (const e of r.events) {
     assert.ok(["delisted", "item_added", "item_changed"].includes(e.type), e.type);
     assert.equal(e.significance, EVENTS[e.type].significance);
   }
   assert.equal(r.meaningful, true);
+  assert.ok(r.confirmed);
   assert.equal(r.confirmed.intact > 0, true);
   /* The same reading twice: nothing moved, and the rows are confirmed. */
   const same = staffRoster.assess(a, a);
   assert.deepEqual(same.events, []);
   assert.equal(same.meaningful, false);
+  assert.ok(same.confirmed);
   assert.equal(same.confirmed.intact, same.confirmed.rows);
   /* A title or a unit moved is item_changed; a failed read is a failed reader, never a mass removal. */
+  /** @param {LineRow[]} rows */
   const one = (rows) => ({ rows });
   const t = staffRoster.assess(one([{ name: "Jane Doe", title: "Manager" }]), one([{ name: "Jane Doe", title: "Director" }]));
-  assert.deepEqual(t.events.map((e) => [e.type, e.moved.map((m) => [m.fact, m.was, m.now])]), [["item_changed", [["title", "Manager", "Director"]]]]);
+  assert.deepEqual(t.events.map((e) => [e.type, movedOf(e).map((m) => [m.fact, m.was, m.now])]), [["item_changed", [["title", "Manager", "Director"]]]]);
   const failed = staffRoster.assess(a, one([]));
   assert.equal(failed.meaningful, null);
   assert.deepEqual(failed.events, []);
   /* The chart compares by box. */
   const c1 = orgChart.parse(synth("Records Division\nDirector Jane Doe")), c2 = orgChart.parse(synth("Fiscal Section\nDirector John Roe"));
   const ca = orgChart.assess(c1, c2);
-  assert.deepEqual(ca.events.map((e) => [e.type, e.key]).sort(),
+  assert.deepEqual(ca.events.map((e) => [e.type, keyOf(e)]).sort(),
     [["delisted", "unit:Records Division"], ["item_added", "unit:Fiscal Section"], ["item_changed", "post:Director"]]);
 });
 
@@ -221,11 +259,11 @@ test("R6 rosterColumns names each column's role from the view's header words, co
   assert.equal(r.roster, true);
   assert.equal(r.why, null);
   assert.deepEqual(r.roles.map((c) => c.role), ["name", "unit", null]);
-  assert.equal(r.roles[2].why, localize("roster-reader.columns.no_header_word_in_the_view", "no header word in the view names a role for it"));
+  assert.equal(r.roles[2]?.why, localize("roster-reader.columns.no_header_word_in_the_view", "no header word in the view names a role for it"));
   const all = rosterColumns(["Employee ID", "Job Title", "Department", "Start Date", "End Date", "As of", "Phone", "Email", "Home Address"], FIRST);
   assert.deepEqual(all.roles.map((c) => c.role), ["employee_id", "title", "unit", "start", "end", "as_of", "contact", "contact", "contact"]);
   assert.equal(all.roster, true);
-  for (const role of all.roles.map((c) => c.role)) assert.ok(ROLES.includes(role));
+  for (const role of all.roles.map((c) => c.role)) assert.ok(role !== null && ROLES.includes(role));
   /* No name and no employee id: not a roster, with why. */
   const not = rosterColumns(["Title", "Department", "Phone"], FIRST);
   assert.equal(not.roster, false);
@@ -236,15 +274,20 @@ test("R6 rosterColumns names each column's role from the view's header words, co
   /* A header matching two roles' words is not named by guess. */
   const twice = rosterColumns(["Name"], { vocabulary: { roster_headers: [
     { pattern: { re: "^Name$" }, role: "name", basis: "TEST", profile: "t" }, { pattern: { re: "Name" }, role: "title", basis: "TEST", profile: "t" }] } });
-  assert.equal(twice.roles[0].role, null);
-  assert.equal(twice.roles[0].why, localize("roster-reader.columns.its_header_matches_the_views", "its header matches the view's words for more than one role ({hit}), so no role is named by guess", { hit: "name, title" }));
+  const twice0 = twice.roles[0];
+  assert.ok(twice0);
+  assert.equal(twice0.role, null);
+  assert.equal(twice0.why, localize("roster-reader.columns.its_header_matches_the_views", "its header matches the view's words for more than one role ({hit}), so no role is named by guess", { hit: "name, title" }));
   assert.equal(rosterColumns("Name, Title", FIRST).roster, false);
 });
 
 /* The staff directory's contact entries, in its own shape (one per address, keyed by it, its line the
    address's own line), built from its real fixtures so this test needs no other module's reader. */
+/** @param {string} t @returns {Entity[]} */
 function contactEntities(t) {
-  const out = [], seen = new Set();
+  /** @type {Entity[]} */
+  const out = [];
+  const seen = new Set(/** @type {string[]} */ ([]));
   for (const m of t.matchAll(/\b[A-Za-z0-9][A-Za-z0-9._%+-]*@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})\b/g)) {
     const a = m[0].toLowerCase();
     if (seen.has(a)) continue;
@@ -269,14 +312,16 @@ test("R7 directoryPersonRefs keeps each reference keyed by its address and reads
   }
   assert.equal(NAME_GRADE, "C");
   const nss = directoryPersonRefs(contactEntities(text(FW20.documents.directory_nss)), FIRST);
-  assert.equal(nss.find((r) => r.contact_key === "amoore@oaklandca.gov").name, "Angela Moore");
+  assert.equal(nss.find((r) => r.contact_key === "amoore@oaklandca.gov")?.name, "Angela Moore");
   /* Two people's text on one line (the two-column sheet) gives no name. */
   const two = directoryPersonRefs([entity("a@x.example", "contact", "", { line: "Jane Doe a@x.example John Roe b@x.example" })], FIRST);
-  assert.equal(two[0].name, undefined);
-  assert.equal(two[0].why, localize("roster-reader.directory-refs.length_name_shaped_spans_remain", "{length} name-shaped spans remain on the entry's line, which may hold more than one person's text, so no name is read", { length: "2" }));
+  const two0 = two[0];
+  assert.ok(two0);
+  assert.equal(two0.name, undefined);
+  assert.equal(two0.why, localize("roster-reader.directory-refs.length_name_shaped_spans_remain", "{length} name-shaped spans remain on the entry's line, which may hold more than one person's text, so no name is read", { length: "2" }));
   /* The view's staff titles are removed before the name is read. */
   const titled = directoryPersonRefs([entity("a@x.example", "contact", "", { line: "Analyst II Jane Doe a@x.example 510-555-0101" })], FIRST);
-  assert.equal(titled[0].name, "Jane Doe");
+  assert.equal(titled[0]?.name, "Jane Doe");
   /* Never above C, whatever the entry says. */
   for (const r of directoryPersonRefs([entity("a@x.example", "contact", "", { line: "Jane Doe", grade: "A" })], FIRST)) assert.equal(r.match_grade, "C");
 });
@@ -343,12 +388,12 @@ test("R11 every no says which no and why: no match, no name, no pair, no role, n
     const p = t.parse(ctxOf(d, FIRST));
     if (p.as_of === null) assert.ok(p.as_of_why, `${t.key} ${k} as_of`);
     if (p.organisation === null) assert.ok(p.organisation_why, `${t.key} ${k} organisation`);
-    for (const row of p.rows || []) if (!row.name) assert.ok(row.why, `${k} row`);
-    if (t === orgChart) assert.ok(p.pairs_why, `${k} pairs`);
+    for (const row of "rows" in p ? p.rows : []) if (!row.name) assert.ok(row.why, `${k} row`);
+    if (t === orgChart) assert.ok("pairs_why" in p && p.pairs_why, `${k} pairs`);
   }
   assert.equal(staffRoster.detect(ctxOf(D.unread_pbd, FIRST)).why, localize("roster-reader.staff-roster.no_text_was_read_so", "no text was read, so there are no rows to recognise"));
   for (const c of rosterColumns(["", "Nonsense"], FIRST).roles) assert.ok(c.why);
-  assert.equal(rosterColumns(["Name"], EMPTY).roles[0].why, localize("roster-reader.columns.the_view_supplies_no_roster", "the view supplies no roster header words, so no column's role can be named"));
-  assert.equal(directoryPersonRefs([entity("a@x.example", "contact", "", { line: "" })], FIRST)[0].why, localize("roster-reader.directory-refs.the_entry_carries_no_line", "the entry carries no line to read a name from"));
+  assert.equal(rosterColumns(["Name"], EMPTY).roles[0]?.why, localize("roster-reader.columns.the_view_supplies_no_roster", "the view supplies no roster header words, so no column's role can be named"));
+  assert.equal(directoryPersonRefs([entity("a@x.example", "contact", "", { line: "" })], FIRST)[0]?.why, localize("roster-reader.directory-refs.the_entry_carries_no_line", "the entry carries no line to read a name from"));
   assert.match(staffRoster.assess({ rows: [] }, { rows: [] }).why, /either time/);
 });

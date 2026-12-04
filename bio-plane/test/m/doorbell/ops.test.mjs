@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { fresh, bucket, sha } from "./fixture.mjs";
 import { doorbellOps, READ_LIMIT } from "../../../src/doorbell/index.mjs";
 import { doorbellPublicOp } from "../../../src/doorbell/door.mjs";
+import { accepted } from "./answers.mjs";
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 const doAnswer = async (res) => { let out = null; try { out = await (await res).json(); } catch { out = null; }
@@ -51,12 +52,14 @@ test("R1 R10 R11: doorbellPublicOp dispatches the one public op, knock, with no 
   const st = stubOf(f.c);
   const k = await doorbellPublicOp("knock", new Request("https://p/?op=knock", { method: "POST", headers: { "cf-connecting-ip": "203.0.113.4" },
                                                                                body: JSON.stringify({ contentText: "a tip" }) }), f.c.env, st, h);
+  assert.ok(k, "knock answers a Response");
   assert.deepEqual([k.status, (await k.json()).sha256], [200, sha("a tip")]);
   assert.deepEqual(st.calls, ["/knock?source=203.0.113.4"]);
   for (const op of ["inboxlist", "inboxpull", "doorbelltally", "capture", "acquire", "", undefined])
     assert.equal(doorbellPublicOp(op, new Request("https://p/", { method: "POST", body: "{}" }), f.c.env, st, h), null, String(op));
   assert.equal(st.calls.length, 1, "no other op reached the store");
   const get = await doorbellPublicOp("knock", new Request("https://p/?op=knock"), f.c.env, st, h);
+  assert.ok(get, "knock answers a Response");
   assert.equal(get.status, 405);
 });
 
@@ -67,11 +70,11 @@ test("R13 (over-strictness): a pull changes nothing of a plain capture's, byte f
   const plain = "a page fetched directly", P = sha(plain);
   b.held.set(`bio/captures/${P}`, new TextEncoder().encode(plain));
   f.cap.recordCaptureActor({ captureSha: P, actor: "m9", at: "2026-01-01T00:00:00Z" });
-  f.c.provenance.recordReceipt({ address: "https://a.example/p", addressNorm: "https://a.example/p", captureSha: P, retrieved: "2026-01-01T00:00:00Z", via: "direct" });
+  f.cap.provenance.recordReceipt({ address: "https://a.example/p", addressNorm: "https://a.example/p", captureSha: P, retrieved: "2026-01-01T00:00:00Z", via: "direct" });
   const plainRows = () => JSON.stringify([f.rows(`SELECT * FROM capture_actors WHERE capture_sha = ?`, P), f.rows(`SELECT * FROM captured_locators WHERE capture_sha = ?`, P),
                                           [...b.held.get(`bio/captures/${P}`)]]);
   const before = plainRows();
-  const k = await f.c.knock({ content: "a knocked memo", sourceAddress: "5.5.5.5" });
+  const k = accepted(await f.c.knock({ content: "a knocked memo", sourceAddress: "5.5.5.5" }));
   const r = await f.c.pullKnock({ knockId: k.knockId, by: "m1" });
   assert.equal(r.ok, true);
   assert.equal(plainRows(), before, "the plain capture unchanged, byte for byte");

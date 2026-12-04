@@ -13,6 +13,7 @@ import { provenanceOf } from "../../../src/provenance/index.mjs";
 import { contentOf } from "../../../src/content/index.mjs";
 import { localFactsOf } from "../../../src/local-facts/index.mjs";
 import { combine, get, validate } from "../../../../jurisdictions/index.mjs";
+/** @import { RecordServices } from "../../../src/membership/index.mjs" */
 
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 
@@ -85,7 +86,7 @@ export function world({ now = NOW, profiles = [TP], own = [], lines = null, offi
   const clock = { now };
   const record = recordOf(host, { evidence: null, evidencePrefix: "bio/captures/" });
   record.migrate();
-  const membership = membershipOf(host, { record });
+  const membership = membershipOf(host, { record: /** @type {RecordServices} */ (record) });
   membership.migrate();
   const promotion = { registerStep() { return { ok: true }; }, registerFact() { return { ok: true }; }, onCommitted() { return { ok: true }; } };
   const provenance = provenanceOf(host, { record, membership, promotion, now: () => "2026-09-27T00:00:00Z" });

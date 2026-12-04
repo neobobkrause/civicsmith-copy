@@ -273,7 +273,7 @@ export { unpack, archiveList, memberOf, membersOf, openedAmong, notArchivesAmong
  * @property {string} state
  * @property {AnswerValue} [slot]
  * @property {number} [running]
- * @property {number} [cap]
+ * @property {number | null} [cap]
  * @property {number} [allowance_ms]
  * @property {string} [day]
  * @property {number} [spent_ms]
@@ -307,6 +307,18 @@ export { unpack, archiveList, memberOf, membersOf, openedAmong, notArchivesAmong
 /** R100, R105: what the plane's `deliver` answered: `ok`, else the refusal's code and the facts it carried. @typedef {{[field: string]: JsonValue | undefined, ok?: boolean}} DeliveryAnswer */
 /** R100, R105: an owed entry's outcome for the plane's ledger. @typedef {{ok: boolean, done?: boolean, final?: boolean, outstanding?: number | undefined, reason?: string | undefined, detail?: string | AnswerRecord}} OwedAnswer */
 /** R46: one of a member's open captures. @typedef {{session: string, locator: string | null, primary_sha: string | null, started: string | null, updated: string | null, expires: string, outstanding: number, fetch_pending?: FetchPending}} OpenCapture */
+/** capture R23, R25 (ARCH's interface decision "acquisition states its callers' own kinds"): a value `recordCaptureLimit` and
+ *  `recordSiteAssets` hand back, which this act only snapshots into its answer (never reads a leaf of) — its leaves the SQL
+ *  bindings capture echoes from the runtime and the host it stores, not JSON by type.
+ *  @typedef {string | number | bigint | boolean | null | undefined | StoreBindingList | StoreBindingRecord} StoreBinding */
+/** @typedef {readonly StoreBinding[]} StoreBindingList */
+/** @typedef {{readonly [field: string]: StoreBinding}} StoreBindingRecord */
+/** capture R24: one host asset as `siteAssets` hands it back; this act reads it only through its `SiteKnown` fields (R19), its
+ *  leaves the SQL bindings capture stores. @typedef {{readonly [field: string]: string | number | bigint | boolean | null | undefined}} SiteAsset */
+/** capture R24: what `siteAssets` hands back for a host's assets, read by normalised address, or an empty answer for no host.
+ *  @typedef {{host?: string | null, assets?: {readonly [norm: string]: SiteAsset} | null, count?: number, limit?: number | null, truncated?: boolean, next?: string | null}} SiteAssets */
+/** capture: `siteAssets`' refusal of a bad `after` cursor, which this act never passes (it reads a host whole, R19).
+ *  @typedef {{ok: false, reason: string, detail: string}} BadCursor */
 /**
  * What `index.mjs` itself reads of the capture store handed in (capture's own, K72 (11)).
  * @typedef {Object} IndexStore
@@ -315,7 +327,7 @@ export { unpack, archiveList, memberOf, membersOf, openedAmong, notArchivesAmong
  * @property {CaptureGovernor | null} [governor]
  * @property {CaptureProvenance | null} [provenance]
  * @property {{signReceipt?: ((q: {captureSha: string, retrievalLocator: string, retrieved: string}) => ReceiptSignature | null | undefined | Promise<ReceiptSignature | null | undefined>) | null | undefined} | null} [attestation]
- * @property {string[] | null} [ownHosts] R42
+ * @property {readonly string[] | null} [ownHosts] R42
  * @property {ReputationTool | undefined} [reputation] R44
  * @property {ReputationScanner | null} [fileScanner] R44
  * @property {(q: {addressNorm: string}) => Reachability} sourceReachability R3
@@ -333,9 +345,9 @@ export { unpack, archiveList, memberOf, membersOf, openedAmong, notArchivesAmong
  * @property {((q: {captureSha: string, attempts: Attestation[], by: string | null}) => unknown) | null} [recordLateAttestations] R20
  * @property {(q: {kind: string, captureSha: string, subject: string, locator: string, title?: string, at: string}) => unknown} taskEnqueue R15
  * @property {(runtime: string) => CaptureLimit | null} captureLimit capture R23
- * @property {(q: {runtime: string, observed: number | null}) => JsonValue | undefined} recordCaptureLimit capture R23
- * @property {(q: {host: string}) => {assets?: {[norm: string]: SiteKnown} | null}} siteAssets
- * @property {(q: {host: string, primarySha: string, observations: SiteObservation[]}) => JsonValue | undefined} recordSiteAssets
+ * @property {(q: {runtime: string, observed: number | null}) => StoreBinding} recordCaptureLimit capture R23
+ * @property {(q: {host: string}) => SiteAssets | BadCursor} siteAssets
+ * @property {(q: {host: string, primarySha: string, observations: SiteObservation[]}) => StoreBinding} recordSiteAssets
  * @property {() => number} subresourceStaggerMs D-95
  * @property {(q: {sourceCapture: string, capturedAt: string, links: FiledLink[]}) => unknown} recordLinks capture R27
  * @property {(event: string, m: {metric: string, value: number, detail: string}) => unknown} emit capture R55
@@ -2973,7 +2985,15 @@ async function walkSubresources(cap, { ev, sha, total, multipart, ct, name, loca
   try { baseHost = new URL(base).hostname.toLowerCase(); } catch { baseHost = null; }
   /** @type {{[norm: string]: SiteKnown}} */
   let siteKnown = {};
-  if (baseHost) { try { siteKnown = cap.siteAssets({ host: baseHost }).assets || {}; } catch { siteKnown = {}; } }
+  if (baseHost) {
+    try {
+      const sa = cap.siteAssets({ host: baseHost });
+      /* `siteAssets` answers what capture hands back (SiteAssets | BadCursor); this act never passes a bad `after`, so it
+         reads a host's assets, whose rows it uses only through their SiteKnown fields (R19, R11). */
+      const assets = "assets" in sa && sa.assets ? sa.assets : null;
+      siteKnown = assets ? /** @type {{[norm: string]: SiteKnown}} */ (/** @type {unknown} */ (assets)) : {};
+    } catch { siteKnown = {}; }
+  }
   const env = cap.env || {};
   /** @type {SubsResult} */
   const subs = await captureSubresources({
@@ -3019,7 +3039,8 @@ async function walkSubresources(cap, { ev, sha, total, multipart, ct, name, loca
     },
   });
   /* Report what the run learned, INCLUDING learning nothing. */
-  try { subs.limitRecord = cap.recordCaptureLimit({ runtime: "subrequests", observed: subs.manifest.platform.observed_ceiling }); }
+  /* only snapshotted into the answer: capture hands back a binding it stored, which this act carries as JSON (StoreBinding). */
+  try { subs.limitRecord = /** @type {JsonValue} */ (cap.recordCaptureLimit({ runtime: "subrequests", observed: subs.manifest.platform.observed_ceiling })); }
   catch { /* not a capture failure */ }
   /* Park what is left, or clear the session when nothing is: a finished capture leaves no row saying otherwise. */
   let sid = sessionId;
@@ -3047,7 +3068,8 @@ async function walkSubresources(cap, { ev, sha, total, multipart, ct, name, loca
   catch { /* an unfiled link is not a failed capture */ }
   /* The change case matters most: different bytes at a known address put every earlier reuse into question. */
   if (baseHost && subs.siteObservations && subs.siteObservations.length) {
-    try { subs.siteRecord = cap.recordSiteAssets({ host: baseHost, primarySha: sha, observations: subs.siteObservations }); }
+    /* only snapshotted into the answer, as `limitRecord` is: a binding capture stored, carried as JSON (StoreBinding). */
+    try { subs.siteRecord = /** @type {JsonValue} */ (cap.recordSiteAssets({ host: baseHost, primarySha: sha, observations: subs.siteObservations })); }
     catch { /* likewise */ }
   }
   return { subs, skipped: null, sessionId: sid };

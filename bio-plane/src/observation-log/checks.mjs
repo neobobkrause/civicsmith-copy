@@ -199,7 +199,10 @@ export const OBSERVATION_CHECKS = AI_RUN_CHECKS;
  *  four-or-more-digit counter is where a lead's `MMDD` sits; the tail is composed after it, as R47 allows. The tail
  *  keeps the rule it had before T33 (`[a-z0-9]+`, which admits the twelve hex digits R14 mints), so every lead minted
  *  before T33 stays valid and C-54.1 still refuses every id it refused. */
-export const LEAD_ID_RE = new RegExp(`^${idPattern("LEAD").source.slice(1, -1)}-[a-z0-9]+$`);
+/** @type {RegExp | null} */
+const LEAD_ID_CORE = idPattern("LEAD");
+if (!LEAD_ID_CORE) throw new Error("observation-log: record-grammar holds no id pattern for LEAD (R34)");
+export const LEAD_ID_RE = new RegExp(`^${LEAD_ID_CORE.source.slice(1, -1)}-[a-z0-9]+$`);
 
 /* =====================================================================
  * MK-4 / IC-135 / IC-136 — THE LEAD (D-194, `MEMBER-KNOWLEDGE-DESIGN.md` §5):

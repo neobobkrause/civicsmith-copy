@@ -10,20 +10,20 @@ import { world, realWorld, sqlOver, V } from "./fixture.mjs";
 import { Membership, hiddenBundles } from "../../../src/membership/index.mjs";
 import { recordCoreOps } from "../../../src/record-core/index.mjs";
 import { MACHINE_CLASS_PREFIX } from "../../../src/record-grammar/index.mjs";
-/** @import { SqlBinding, SqlRow, Subquery } from "../../../src/membership/index.mjs" */
+/** @import { SqlBinding, BindValue, SqlRow, Subquery } from "../../../src/membership/index.mjs" */
 
 /** @type {"projectParticipants"[]} */
 const KEYS = ["projectParticipants"];
 const TABLES = { projectParticipants: "project_participants" };
 
 /* R114's figure, stated on its own as the pinned value: what the source must answer exactly. */
-/** @param {{exec(query: string, ...bindings: SqlBinding[]): SqlRow[]}} sql @param {Subquery | null} hid */
+/** @param {{exec(query: string, ...bindings: BindValue[]): SqlRow[]}} sql @param {Subquery | null} hid */
 function pinned(sql, hid) {
   /** @param {string} t */
   const n = (t) => {
     /** @type {string[]} */
     const conds = [];
-    /** @type {SqlBinding[]} */
+    /** @type {BindValue[]} */
     const args = [];
     if (hid) { conds.push(`COALESCE(project_id, '') NOT IN ${hid.sql}`); args.push(...hid.args); }
     return sql.exec(`SELECT count(*) c FROM ${t}${conds.length ? ` WHERE ${conds.join(" AND ")}` : ""}`, ...args)[0].c;
@@ -152,5 +152,6 @@ test("R114 registered through record-core R63 under membership's name, it answer
   assert.deepEqual(Object.fromEntries(KEYS.map((k) => [k, p.after[k]])), pinned(w.sql, null), "after: the pinned figure, whole");
   /* a second registration under its name is refused, naming the holder (R63) */
   const again = rc.registerCounts("membership", [...Membership.COUNT_KEYS], /** @param {Subquery | null} [hid] */ (hid) => m.counts(hid));
+  assert(again.ok === false);
   assert.deepEqual([again.ok, again.reason, again.heldBy], [false, "COUNTS_DECLARED", "membership"]);
 });

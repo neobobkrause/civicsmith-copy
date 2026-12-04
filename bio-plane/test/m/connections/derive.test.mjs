@@ -1,7 +1,7 @@
 /* connections: the derivation (R1–R3, R34, R38), the dirty set (R17, R18) and purge (R36). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, sha, V } from "./fixture.mjs";
+import { world, sha, V, refused } from "./fixture.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 import { MODULE_ORDER } from "../../../src/membership/index.mjs";
 import { MEMBERSHIP_CHECKS } from "../../../src/membership/checks.mjs";
@@ -150,7 +150,7 @@ test("R3: onDerived runs after each derivation with what it wrote; a second regi
   const w = world();
   const seen = [];
   assert.equal(w.k.onDerived("observation-log", (e) => seen.push(e)).ok, true);
-  assert.equal(w.k.onDerived("observation-log", () => {}).reason, "LISTENER_DECLARED");
+  assert.equal(refused(w.k.onDerived("observation-log", () => {})).reason, "LISTENER_DECLARED");
   w.k.derive({ entityId: "ENT-2026-0404" });
   three(w);
   w.k.derive({ entityId: E, assertedBy: "system" });
@@ -161,7 +161,7 @@ test("R3: onDerived runs after each derivation with what it wrote; a second regi
 test("R3 (N202): a malformed or second registration is refused through membership's listenerRefusal, with its catalogue row; listeners run in the modules' total order, an unknown module last", () => {
   const w = world();
   for (const [m, fn] of [["", () => {}], [null, () => {}], ["observation-log", null], ["observation-log", "fn"]]) {
-    const r = w.k.onDerived(m, fn);
+    const r = refused(w.k.onDerived(/** @type {any} */ (m), /** @type {any} */ (fn)));
     assert.equal(r.ok, false); assert.equal(r.reason, "LISTENER_MALFORMED"); assert.equal(r.code, "LISTENER_MALFORMED");
     const row = MEMBERSHIP_CHECKS.LISTENER_MALFORMED;
     assert.equal(r.check, row.check); assert.equal(r.translation, row.translation);
@@ -172,7 +172,7 @@ test("R3 (N202): a malformed or second registration is refused through membershi
   assert.equal(w.k.onDerived("retrieval", () => order.push("retrieval")).ok, true);
   assert.equal(w.k.onDerived("observation-log", () => order.push("observation-log")).ok, true);
   assert.equal(w.k.onDerived("aa-unknown", () => order.push("aa-unknown")).ok, true);
-  const again = w.k.onDerived("retrieval", () => order.push("again"));
+  const again = refused(w.k.onDerived("retrieval", () => order.push("again")));
   assert.equal(again.ok, false); assert.equal(again.reason, "LISTENER_DECLARED"); assert.equal(again.module, "retrieval");
   const row = MEMBERSHIP_CHECKS.LISTENER_DECLARED;
   assert.equal(again.check, row.check); assert.equal(again.translation, row.translation);
@@ -285,6 +285,6 @@ test("R50: weakerGrade answers the weaker of two grades by gradeRank; equal grad
   assert.equal(weakerGrade("A", "B"), "B"); assert.equal(weakerGrade("C", "A"), "C");
   assert.equal(weakerGrade("B", "B"), "B"); assert.equal(weakerGrade("D", "C"), "D");
   assert.equal(weakerGrade("A", "Z"), "Z", "an unknown grade ranks below every one");
-  assert.equal(weakerGrade(null, "D"), null);
+  assert.equal(weakerGrade(/** @type {any} */ (null), "D"), null);
   assert.doesNotThrow(() => weakerGrade(undefined, {}));
 });

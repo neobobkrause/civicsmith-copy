@@ -50,49 +50,286 @@ export { registerChecks, RECEIVED_NOT_FETCHED, DOORBELL_ORIGIN, UNPACKED_METHOD,
          UPLOADED_METHOD } from "./register-checks.mjs";
 export { REGISTER_ENTRY_CHECKS, VERSION_CHAIN_CHECKS, PROVENANCE_ACT_CHECKS, TESTIMONY_CHECKS } from "./checks.mjs";
 
+/** @import { RecordCore, Hid } from "../record-core/index.mjs" */
+/** @import { Membership } from "../membership/index.mjs" */
+/** @import { StepContext, PromoteAnswer } from "../promotion/index.mjs" */
+/** @import { Json, JsonObject, Finding, Resolve, GradeVia, ArchiveOrigin, AuthorityDecision } from "./register-checks.mjs" */
+
+/* ---- the module's own kinds ---- */
+
+/** A value a column of this module's tables holds or a statement binds, as SQLite hands it over. @typedef {string | number | bigint | null} SqlValue */
+/** A row of this module's own tables (or record-core's, read on its read contract), column by column. @typedef {{readonly [column: string]: SqlValue}} Row */
+/** The storage's SQL, as this module asks it. @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<Row, undefined, undefined>}} Sql */
+/** A Durable Object's storage, as this module reads it. @typedef {{sql: Sql}} Storage */
+/** An object read member by member. @typedef {{readonly [member: string]: unknown}} Members */
+/** A refusal carrying its catalogue row. @typedef {{ok: false, reason: string, code: string, check: string, translation: string, detail: string}} RowRefusal */
+/**
+ * The C-18 arms' input, as `registerChecks` takes it: the files, the elided paths, the front matter and the record's
+ * answers an `unpacked` document is judged against.
+ * @typedef {{files?: {[key: string]: string | Uint8Array} | null | undefined | Map<string, string | Uint8Array>, elided?: string[] | null | undefined | Set<string>, fm?: JsonObject | null | undefined, resolve?: Resolve | null | undefined}} ChecksArgs
+ */
+/** The C-18 arms' input read from an image. @typedef {{files?: {[key: string]: string | Uint8Array} | null | undefined | Map<string, string | Uint8Array>, elided?: string[] | null | undefined | Set<string>, fm?: JsonObject | null | undefined}} ChecksImage */
+/** A part of a whole as a register list or a document names it. @typedef {{sha256: string, path: string, bytes: number}} WholePart */
+/** R75, R77: a part of a whole as the register list sends it; an old-shape part row's size is as sent. @typedef {{sha256: string, path: string, bytes: unknown}} FoldedPart */
+/**
+ * R75, R77: one whole of a promotion's register list, folded.
+ * @typedef {{sha256: string, path: unknown, encoding: unknown, bytes: unknown, parts: FoldedPart[] | null}} FoldedWhole
+ */
+/**
+ * R75, R77: an entry of the register list that cannot be read as a whole or a part of one.
+ * @typedef {{kind: "digest" | "bytes" | "orphan", index: number, part?: number | null, sha256: unknown, path: unknown, bytes?: unknown}} RegisterFault
+ */
+/** R72: a whole the bundle's own register document states as held in parts. @typedef {{sha256: string, parts: WholePart[], bytes: number, path: string, encoding: string}} StatedWhole */
+/** R7: a part as `partsHeld` is handed it. @typedef {{file?: string | null | undefined, sha256: string, bytes: number}} HeldPart */
+/** R7: a part named in an answer. @typedef {{file: string | null | undefined, sha256: string, bytes: number}} PartName */
+/** R7: what `partsHeld` found. @typedef {{missing: PartName[], disagree: (PartName & {stored_bytes?: unknown, stored_sha256?: string})[], unverified: (PartName & {why: string})[]}} PartsHeld */
+/** R7, R8: an object of the evidence store, read whole. @typedef {{arrayBuffer: () => Promise<ArrayBuffer>}} EvidenceObject */
+/**
+ * R7, R8: the evidence store as this module asks it, keyed by digest: `head` answers the object's metadata (its `size`,
+ * and `checksums.sha256` where the store kept one) or null, `get` the object or null.
+ * @typedef {{readonly head: (key: string) => Promise<unknown>, readonly get: (key: string, options?: {range?: unknown} | null) => Promise<EvidenceObject | null>}} Evidence
+ */
+/** R6: the parts the holding bundle's register names for a capture. @typedef {{state: "none"} | {state: "named", parts: PartName[]} | {state: "unreadable", why: string}} PartsNamed */
+/** R8: a register row as the audit classifies it. @typedef {{capture_sha: string, bundle_id: string, path: string, encoding: string, bytes: number, registered: string}} RegisterRow */
+/** R8: an unresolved register row, with the parts its bundle's register names. @typedef {RegisterRow & {class: "orphan" | "unresolved", named_parts?: PartsNamed}} UnresolvedRow */
+/**
+ * R8: every register row classified, before the evidence store is probed.
+ * @typedef {{ok: true, total: number, live: number, superseded: number, historical: number, orphan: number, unresolved: UnresolvedRow[], needsCaptureProbe: number}} RegisterRows
+ */
+/** R8: the classification `registerAuditReport` finishes. @typedef {{total?: unknown, live?: unknown, superseded?: unknown, historical?: unknown, unresolved?: readonly UnresolvedRow[]}} Classified */
+/**
+ * R8: a sample row of the audit's report: the register row, its class, and why; a mismatched row's `registered` is the
+ * size the register states and `stored` the size held.
+ * @typedef {{capture_sha: string, bundle_id: string, path: string, encoding: string, bytes: number, registered: unknown, class: string, why?: string, stored?: unknown, missing_parts?: PartName[], disagreeing_parts?: PartName[], unverified_parts?: PartName[]}} AuditSample
+ */
+/**
+ * R8, R9: the register audit's report.
+ * @typedef {{total: unknown, live: unknown, superseded: unknown, historical: unknown, captured: number, held_in_parts: number, mismatched: number, unbacked: number, undetermined: number, sound: boolean, probed: boolean, detail: string, sample: AuditSample[]}} AuditReport
+ * @bound sample: at most 40 rows
+ */
+/** A file of a promotion as the step reads it: its path and its text or blob. @typedef {{readonly path?: unknown, readonly text?: unknown, readonly blobSha?: unknown}} PackageFile */
+/** An image, path to text or a blob reference, as the C-18 arms read it. @typedef {{readonly [path: string]: unknown}} Image */
+/**
+ * The promotion gate's answer, as `withRegisterChecks` extends it.
+ * @typedef {{readonly ok?: unknown, readonly findings?: readonly unknown[], readonly warnings?: number, readonly [member: string]: unknown}} GateVerdict
+ */
+/** A C-18 error finding as the gate carries it. @typedef {{check: string, detail: string, repairs?: string[]}} GateError */
+/**
+ * The gate's answer with the C-18 register arms run after it.
+ * @typedef {GateVerdict & {ok: unknown, findings: unknown[], warnings: number}} CheckedVerdict
+ */
+/**
+ * MK-1: the testimony path's payload a package carries under `TESTIMONY_PATH`.
+ * @typedef {{captureSha: string, author: string, observedAt: string, recordedAt: string, words: string}} TestimonyPayload
+ */
+/** R52: the testimony path's own fields, as `testify` wrote them. @typedef {{bundleId: string, captureSha: string, words: string, author: string, observedAt: string, recordedAt: string}} TestimonyOwn */
+/**
+ * R52: what a registered check or projection is handed: the path's own fields and `earlier`, each earlier projection's
+ * answer by module.
+ * @typedef {TestimonyOwn & {earlier: {[module: string]: unknown}}} TestimonyFields
+ */
+/** R52: a registered check of the testimony path. @typedef {(t: TestimonyFields) => unknown} TestimonyCheck */
+/** R52: a registered projection of the testimony path. @typedef {(t: TestimonyFields) => unknown} TestimonyProject */
+/** A registered function's refusal, as it came: `ok` false and its own members. @typedef {{readonly ok: false, readonly [member: string]: unknown}} Refused */
+/**
+ * R52: the testimony slot, run with the promotion's step context: `check` answers the first registered check's refusal
+ * or null, `project` the first registered projection's refusal, or the projections' answers joined as `testimony`, or
+ * null on a promotion without the testimony path.
+ * @typedef {{check: (c: StepContext) => Refused | null, project: (c: StepContext) => Refused | {testimony: {[member: string]: unknown}} | null}} TestimonySlot
+ */
+/**
+ * R47: what a receipt listener is handed.
+ * @typedef {{address: unknown, address_norm: unknown, capture_sha: unknown, via: string, retrieval_locator: unknown, retrieved: string, observation: Observation, reputation: Members | null, by: string | null, statement: string | null, context: unknown}} ReceiptEvent
+ */
+/** R47: a receipt listener. @typedef {(event: ReceiptEvent) => unknown} ReceiptListener */
+/** R14: which of the three a look was. @typedef {"new" | "unchanged" | "changed"} Observation */
+/**
+ * R47: each listener's outcome.
+ * @typedef {{module: string, outcome: "ran" | "refused", answer: unknown} | {module: string, outcome: "threw", error: string}} ListenerOutcome
+ */
+/** R13, R14, R47: `recordReceipt`'s answer; `address_norm` as given. @typedef {{recorded: false} | {recorded: true, address_norm: {}, via: string, observation: Observation, listeners: ListenerOutcome[]}} ReceiptRecorded */
+/**
+ * R13, R61, R63: `recordReceipt`'s arguments.
+ * @typedef {Object} ReceiptArgs
+ * @property {unknown} [address]
+ * @property {unknown} [addressNorm]
+ * @property {unknown} [captureSha]
+ * @property {unknown} [retrieved]
+ * @property {unknown} [via]
+ * @property {unknown} [retrievalLocator]
+ * @property {unknown} [reputation]
+ * @property {unknown} [by]
+ * @property {unknown} [statement]
+ * @property {unknown} [context]
+ */
+/** R63: one sighting of an upload. @typedef {{by: string | null, statement: string | null, at?: string}} Sighting */
+/**
+ * R16, R60: a receipt as answered.
+ * @typedef {{address_norm: string, address: string, capture_sha: string, via: string, retrieval_locator: string | null, first_retrieved: string, last_retrieved: string, observations: number, reputation: Json, uploads: Json[] | null}} Receipt
+ */
+/** R24–R27, R51, R59, R63: the archive an unpacked capture's answer came through. @typedef {{sha256: string, through: number[], route: string, basis: string}} ArchiveRoute */
+/** R51, R63: the receipt that proves received material existed. @typedef {{address: string, address_norm: string, at: string}} Received */
+/**
+ * R24–R27, R51, R59, R63: `captureGrade`'s answer.
+ * @typedef {Object} CaptureGrade
+ * @property {string | null} grade
+ * @property {string} route
+ * @property {boolean} determined
+ * @property {string} basis
+ * @property {string} why
+ * @property {string} [testimony]
+ * @property {string} [ceiling]
+ * @property {Received} [received]
+ * @property {ArchiveRoute} [archive]
+ */
+/** R24–R27: what one grade reads of the record. @typedef {{authored: SqlValue | undefined, locs: Loc[]}} Facts */
+/** @returns {Map<string, Facts>} */
+const noFacts = () => new Map(/** @type {[string, Facts][]} */ ([]));
+/** R24–R27: one receipt as a grade reads it. @typedef {{via: string, retrieval_locator: string | null, address: string, address_norm: string, first_retrieved: string}} Loc */
+/** R62: `fetchedByThisCopy`'s answer. @typedef {{fetched: boolean, routes: string[], archive: string | null}} Fetched */
+/** R4: a capture's home. @typedef {{bundleId: string, path: string, encoding: string, bytes: number, registered: string, authored: boolean}} Home */
+/** R5: `registerHolds`' answer. @typedef {{ok: true, sha: string | null, asked: boolean, registered: boolean | null, acquired: boolean | null, parts?: PartsNamed}} Holds */
+/**
+ * R11, R73: a register row of a bundle.
+ * @typedef {{capture_sha: string, path: string, bytes: number, encoding: string, registered: string, authored: boolean, whole: 0 | 1, parts?: WholePart[]}} RegisteredRow
+ */
+/** R78: a part of a whole. @typedef {{sha256: string, bytes: number}} PartOf */
+/** R12, R73: a capture in the order the record first held it. @typedef {{capture_sha: string, held_at: string}} HeldCapture */
+/**
+ * R10: the census of displaced homes.
+ * @typedef {{ok: true, register: {rows: number, home_absent: number}, files: {rows: number, displaced: number}, history: {rows: number, displaced: number}, shas: number, listed: CensusEntry[], first_holder: "UNDETERMINED", rewritten: 0, note: string}} Census
+ * @bound listed: at most `limit`, default 50, at most 500
+ */
+/** R10: one displaced home. @typedef {{capture_sha: string, home: {bundle_id: string, path: string}, held_by: {table: string, bundle_id: string, path: string, snap_key?: string}[]}} CensusEntry */
+/** R29: a declared origin. @typedef {{ok: true, bundleId: string, system: string, by: string, at: string, seq: number}} OriginDeclared */
+/** R30: the standing declared origin. @typedef {{system: string, by: string, at: string}} Origin */
+/** R70: the declared origins of a document. @typedef {{ok: true, bundleId: string, origins: {seq: number, system: string, by: string, at: string}[]}} Origins */
+/** R65: a recorded decision. @typedef {{ok: true, bundle: string, capture: string, outcome: string, authority: string | null, basis: string, by: string, at: string, seq: number}} AuthorityDeclared */
+/**
+ * R66: one entry of a document's authority history.
+ * @typedef {{source: "register", authority_state: string, authority: string | null, basis: string | null, by: null, at: string | null} | {source: "decision", outcome: string, authority_state: string, authority: string | null, basis: string, by: string, at: string, seq: number}} AuthorityEntry
+ */
+/** R66: a document's standing authority. @typedef {{authority_state: string, authority: string | null, basis: string | null, by: string | null, at: string | null, reviewed: boolean, history: AuthorityEntry[]}} Authority */
+/** R80: the standing authority of a document's captures. @typedef {{ok: true, bundleId: string, captures: {capture_sha: string, path: string | null, authority: Authority | null}[]}} Authorities */
+/** R17: a version as the chain answers it. @typedef {{capture_sha: string, bundle_id: string, first_retrieved: string, last_retrieved: string, observations: number, sightings: number, via: string[], address: string, path: string, encoding: string, bytes: number, registered: string}} Version */
+/**
+ * R17, R18: the version chain of one address.
+ * @typedef {{ok: true, address_norm: string, documents: 0 | 1, versions: Version[], count: number, total: number, limit: number, offset: number, truncated: boolean, at: Version | null, at_index: number | null, predecessor: Version | null}} VersionChain
+ * @bound limit: clamped to 1..1000, 200 when absent or not a number
+ */
+/** R28: `testify`'s answer. @typedef {{ok: true, bundle_id: string, bundle_sha: unknown, capture_sha: string, file: string, bytes: number, words_bytes: number, content_id: unknown, authored: true, origin: "member", actor_class: "member", author: string, observed_at: string, recorded_at: string, axes: TestimonyAxes, says: string}} Testified */
+/** R28: the three axes an observation states. @typedef {{capture: {grade: null, determined: false, undetermined_because: string, why: string}, connection: {grade: null, determined: false, why: string}, testimony: {grade: string, determined: true, why: string}}} TestimonyAxes */
+/**
+ * The modules provenance uses, and its clock and order, handed in by its factory or a test.
+ * @typedef {Object} ProvenanceDeps
+ * @property {Storage} [storage]
+ * @property {RecordCore} [record]
+ * @property {Membership} [membership]
+ * @property {PromotionPort} [promotion]
+ * @property {() => string} [now]
+ * @property {readonly string[]} [order]
+ */
+/**
+ * What this module asks of promotion: the registration of its step (R39) and a promotion (R28).
+ * @typedef {{registerStep: (module: string, step: {check: (c: StepContext) => unknown, project: (c: StepContext) => unknown}) => unknown, promote: (pkg: unknown) => PromoteAnswer}} PromotionPort
+ */
+
+/** @param {ArrayBuffer | ArrayLike<number>} b @returns {string} */
 const hexBytes = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+/** @param {number} n @returns {string} */
 const rand = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
+/** @param {unknown} v @returns {v is Members} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/** @param {unknown} iso @returns {string} */
 const secondOf = (iso) => String(iso).replace(/\.\d+Z$/, "Z");
 /* A JSON parse that answers null for text that does not parse (the legacy store's `safeJson`). */
+/** @param {string} text @returns {Json} */
 function safeJson(text) {
-  try { return JSON.parse(text); } catch { return null; }
+  try { return /** @type {Json} */ (JSON.parse(text)); } catch { return null; }
 }
+/* This module's own columns, as SQLite hands them back, read at the type their table declares (`schema.mjs`): a TEXT
+   column is a string, an INTEGER column a number, and a nullable one may also be null. Each answers its column's value
+   exactly as SQLite gave it. */
+/** @param {SqlValue | undefined} v a TEXT column's value @returns {string} */
+const textOf = (v) => (typeof v === "string" ? v : String(v));
+/** @param {SqlValue | undefined} v a nullable TEXT column's value @returns {string | null} */
+const textOrNull = (v) => (v === null || v === undefined ? null : textOf(v));
+/** @param {SqlValue | undefined} v an INTEGER column's value @returns {number} */
+const numberOf = (v) => (typeof v === "number" ? v : Number(v));
+/* A member of a parsed JSON value, or undefined where it is no object. */
+/** @param {Json | undefined} v @param {string} k @returns {Json | undefined} */
+const member = (v, k) => (v !== null && typeof v === "object" && !Array.isArray(v) ? v[k] : undefined);
 /* A receipt as R16 and R60 answer it: every column, `reputation` (R61) read back to the object stored, null when none,
    and `uploads` (R63) read back to its sightings, null on a receipt of any other route. */
 const RECEIPT_COLUMNS = "address_norm, address, capture_sha, via, retrieval_locator, first_retrieved, last_retrieved, "
                       + "observations, reputation, uploads";
+/** @param {SqlValue | undefined} text @returns {Json[] | null} */
 const uploadsOf = (text) => { const a = typeof text === "string" ? safeJson(text) : null; return Array.isArray(a) ? a : null; };
-const receiptRow = (r) => ({ ...r, reputation: typeof r.reputation === "string" ? safeJson(r.reputation) : null,
+/** @param {Row} r @returns {Receipt} */
+const receiptRow = (r) => ({ ...r, address_norm: textOf(r.address_norm), address: textOf(r.address), capture_sha: textOf(r.capture_sha),
+                             via: textOf(r.via), retrieval_locator: textOrNull(r.retrieval_locator),
+                             first_retrieved: textOf(r.first_retrieved), last_retrieved: textOf(r.last_retrieved),
+                             observations: numberOf(r.observations),
+                             reputation: typeof r.reputation === "string" ? safeJson(r.reputation) : null,
                              uploads: uploadsOf(r.uploads) });
 /* A digest as the register keys it: a `sha256:` prefix and case ignored (R5). */
+/** @param {unknown} v @returns {string | null} */
 const bareSha = (v) => (typeof v === "string" ? v.trim().replace(/^sha256:/, "").toLowerCase() : null);
 /* SQLite's order over text with nulls first, so a grade read in code ranks receipts as the statement it replaced did. */
+/** @param {string | null | undefined} a @param {string | null | undefined} b @returns {number} */
 const cmp = (a, b) => (a === b ? 0 : a == null ? -1 : b == null ? 1 : a < b ? -1 : 1);
 
-const statedBytes = (n) => Number.isSafeInteger(n) && n >= 0;
+/* The document's front matter promotion hands a step (its `docFm`), parsed by record-grammar's reader into the
+   restricted grammar's values; promotion states it only as an object read member by member. */
+/** @param {unknown} fm @returns {JsonObject | null} */
+const frontMatter = (fm) => (isObj(fm) ? /** @type {JsonObject} */ (fm) : null);
+
+/** R8: a register row as the audit reads it. @param {Row} r @returns {RegisterRow} */
+const registerRow = (r) => ({ capture_sha: textOf(r.capture_sha), bundle_id: textOf(r.bundle_id), path: textOf(r.path),
+                              encoding: textOf(r.encoding), bytes: numberOf(r.bytes), registered: textOf(r.registered) });
+/* A value that may be a list, as a list: itself when it is an array, else none. */
+/** @param {unknown} v @returns {readonly unknown[]} */
+const listOf = (v) => (Array.isArray(v) ? v : []);
+/** @param {unknown} n @returns {n is number} */
+const statedBytes = (n) => Number.isSafeInteger(n) && typeof n === "number" && n >= 0;
 
 /* R72: the captures a register document states as held in parts, each as the register row of its whole sha: the
    document's `capture.sha256` beside a non-empty list of `parts`, every part with a 64-hex digest. The row has no file
    of its own: its `path` is the file the document names for the whole (which the bundle does not hold), its `bytes`
    the size the document states, else the parts' sum. A document whose parts are malformed registers nothing here
    (C-18.1 refuses it at the write); `skip` is the digests the promotion already registers by its own entry. */
+/** @param {Json} reg the bundle's register document, as parsed @param {Set<string>} [skip] @returns {StatedWhole[]} */
 function wholesOf(reg, skip = new Set()) {
-  const out = [], seen = new Set();
-  for (const d of Array.isArray(reg?.documents) ? reg.documents : []) {
-    if (!isObj(d) || !Array.isArray(d.parts) || !d.parts.length || !isObj(d.capture)) continue;
-    const sha256 = bareSha(d.capture.sha256);
+  /** @type {StatedWhole[]} */
+  const out = [];
+  /** @type {Set<string>} */
+  const seen = new Set();
+  const docs = member(reg, "documents");
+  for (const d of Array.isArray(docs) ? docs : []) {
+    const dParts = member(d, "parts"), capture = member(d, "capture");
+    if (!isObj(d) || !Array.isArray(dParts) || !dParts.length || !isObj(capture)) continue;
+    const sha256 = bareSha(member(capture, "sha256"));
     if (!sha256 || !/^[0-9a-f]{64}$/.test(sha256) || skip.has(sha256) || seen.has(sha256)) continue;
-    const shas = d.parts.map((p) => (isObj(p) ? bareSha(p.sha256) : null));
-    if (shas.some((x) => !x || !/^[0-9a-f]{64}$/.test(x))) continue;
-    const sum = d.parts.reduce((n, p) => n + (statedBytes(p.bytes) ? p.bytes : NaN), 0);
+    const shas = dParts.map((p) => (isObj(p) ? bareSha(member(p, "sha256")) : null));
+    /** @type {string[]} */
+    const named = [];
+    for (const x of shas) if (x && /^[0-9a-f]{64}$/.test(x)) named.push(x);
+    if (named.length !== shas.length) continue;
+    const sizes = dParts.map((p) => member(p, "bytes"));
+    const sum = sizes.reduce((/** @type {number} */ n, b) => n + (statedBytes(b) ? b : NaN), 0);
     if (!Number.isSafeInteger(sum)) continue;
-    const parts = d.parts.map((p, i) => ({ sha256: shas[i], bytes: p.bytes, path: typeof p.file === "string" ? p.file : "" }));
-    const bytes = statedBytes(d.capture.bytes) ? d.capture.bytes : sum;
+    /** @type {WholePart[]} */
+    const parts = [];
+    dParts.forEach((p, i) => {
+      const b = sizes[i], file = member(p, "file");
+      parts.push({ sha256: named[i] ?? "", bytes: statedBytes(b) ? b : NaN, path: typeof file === "string" ? file : "" });
+    });
+    const stated = member(capture, "bytes"), file = member(d, "file"), encoding = member(capture, "encoding");
+    const bytes = statedBytes(stated) ? stated : sum;
     seen.add(sha256);
     out.push({ sha256, parts, bytes,
-               path: typeof d.file === "string" && d.file ? d.file : String(d.parts[0].file ?? ""),
-               encoding: typeof d.capture.encoding === "string" && d.capture.encoding ? d.capture.encoding : "binary" });
+               path: typeof file === "string" && file ? file : String(member(dParts[0], "file") ?? ""),
+               encoding: typeof encoding === "string" && encoding ? encoding : "binary" });
   }
   return out;
 }
@@ -105,31 +342,59 @@ function wholesOf(reg, skip = new Set()) {
    sha256, path}`, so nothing is written for it. */
 const PART_NAME = /^(.+)\.part(\d{3,})$/;
 const HEX64 = /^[0-9a-f]{64}$/;
+/**
+ * @param {unknown} register the promotion's register list, as sent
+ * @param {unknown} files the promotion's files, as sent
+ * @returns {{wholes: FoldedWhole[], fault?: undefined} | {fault: RegisterFault, wholes?: undefined}}
+ */
 function foldRegister(register, files) {
-  const list = Array.isArray(register) ? register : [];
-  const blobs = new Set((Array.isArray(files) ? files : []).map((f) => (f && typeof f.blobSha === "string" ? f.blobSha : null)).filter(Boolean));
-  const prov = Array.isArray(files) ? files.find((f) => f && f.path === "data/provenance.json") : null;
-  const doc = prov && typeof prov.text === "string" ? safeJson(prov.text) : null;
-  const stated = new Set((Array.isArray(doc?.documents) ? doc.documents : []).map((d) => (isObj(d) && isObj(d.capture) ? bareSha(d.capture.sha256) : null)).filter(Boolean));
-  const wholes = [], legacy = [];
+  const list = listOf(register);
+  const fileList = listOf(files);
+  /** @type {Set<string>} */
+  const blobs = new Set();
+  for (const f of fileList) if (isObj(f) && typeof f.blobSha === "string" && f.blobSha) blobs.add(f.blobSha);
+  const prov = Array.isArray(files) ? fileList.find((f) => isObj(f) && f.path === "data/provenance.json") : null;
+  const provText = isObj(prov) ? prov.text : undefined;
+  const doc = typeof provText === "string" ? safeJson(provText) : null;
+  const docs = member(doc, "documents");
+  /** @type {Set<string>} */
+  const stated = new Set();
+  for (const d of Array.isArray(docs) ? docs : []) {
+    const capture = member(d, "capture");
+    const s = isObj(d) && isObj(capture) ? bareSha(member(capture, "sha256")) : null;
+    if (s) stated.add(s);
+  }
+  /** @typedef {{index: number, e: Members & {sha256: string}, parts: FoldedPart[] | null, old?: Legacy[]}} Entry */
+  /** @typedef {{index: number, e: Members & {sha256: string, path: string}, name: string, n: number}} Legacy */
+  /** @type {Entry[]} */
+  const wholes = [];
+  /** @type {Legacy[]} */
+  const legacy = [];
   list.forEach((e, index) => {
-    if (!isObj(e) || typeof e.sha256 !== "string") return;
-    const m = e.parts === undefined && typeof e.path === "string" ? PART_NAME.exec(e.path) : null;
-    if (m && blobs.has(e.sha256) && !stated.has(e.sha256)) legacy.push({ index, e, name: m[1], n: Number(m[2]) });
-    else wholes.push({ index, e, parts: null });
+    if (!isObj(e)) return;
+    const sha256 = e.sha256, path = e.path;
+    if (typeof sha256 !== "string") return;
+    const m = e.parts === undefined && typeof path === "string" ? PART_NAME.exec(path) : null;
+    if (m && typeof path === "string" && blobs.has(sha256) && !stated.has(sha256))
+      legacy.push({ index, e: { ...e, sha256, path }, name: m[1] ?? "", n: Number(m[2]) });
+    else wholes.push({ index, e: { ...e, sha256 }, parts: null });
   });
   for (const w of wholes) {
     const { e, index } = w;
-    if (e.parts === undefined || e.parts === null) continue;
-    if (!Array.isArray(e.parts)) return { fault: { kind: "digest", index, part: null, sha256: null, path: String(e.path ?? "") } };
+    const eParts = e.parts;
+    if (eParts === undefined || eParts === null) continue;
+    const partList = listOf(eParts);
+    if (partList !== eParts) return { fault: { kind: "digest", index, part: null, sha256: null, path: String(e.path ?? "") } };
+    /** @type {FoldedPart[]} */
     const parts = [];
-    for (let part = 0; part < e.parts.length; part++) {
-      const p = e.parts[part];
+    for (let part = 0; part < partList.length; part++) {
+      const p = partList[part];
       const sha256 = isObj(p) && typeof p.sha256 === "string" ? p.sha256 : null;
       const path = isObj(p) && typeof p.path === "string" ? p.path : "";
       if (!sha256 || !HEX64.test(sha256)) return { fault: { kind: "digest", index, part, sha256, path } };
-      if (!statedBytes(p.bytes)) return { fault: { kind: "bytes", index, part, sha256, path, bytes: p.bytes } };
-      parts.push({ sha256, path, bytes: p.bytes });
+      const bytes = isObj(p) ? p.bytes : undefined;
+      if (!statedBytes(bytes)) return { fault: { kind: "bytes", index, part, sha256, path, bytes } };
+      parts.push({ sha256, path, bytes });
     }
     w.parts = parts.length ? parts : null;
   }
@@ -148,6 +413,7 @@ function foldRegister(register, files) {
 
 /* D-15: the bundle gate compiled over a QUALIFIED column (the legacy store's `#bundleGate`), for reads that join a
    row carrying a bundle id to the viewer predicate (membership R43) over record-core's `bundles` (its R37). */
+/** @param {string} col a qualified column @param {unknown} viewer @returns {{sql: string, args: readonly unknown[]}} */
 function bundleGate(col, viewer) {
   if (typeof col !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/.test(col))
     throw new Error(`REFUSED: the D-15 bundle gate needs a QUALIFIED column (got ${col}). `
@@ -208,7 +474,7 @@ const UNPACKED_LOCATOR = /^zip:([0-9a-fA-F]{64})!(\d+)$/;
 export const FETCHED_VIAS = Object.freeze(["direct", ARCHIVE_VIA, "capture-request"]);
 /* R59: between equal answers, the order of the routes; a route no ruling grades never outranks a ruled one.
    R63: an upload stands where the doorbell stands. */
-const ROUTE_RANK = { direct: 0, archive: 1, unpacked: 2, doorbell: 3, upload: 3 };
+const ROUTE_RANK = new Map([["direct", 0], ["archive", 1], ["unpacked", 2], ["doorbell", 3], ["upload", 3]]);
 
 /* PL-10 / D-220. The chain's bound, in the pair every capped read in this
    file publishes: the default a caller gets by saying nothing, and the
@@ -294,6 +560,7 @@ export const TESTIMONY_MAX_BYTES = 128 * 1024;   /* CAPTURE_TEXT_UNIT_CAP, 131,0
  *  the REGISTER alone (`register.author`, written only under TESTIMONY_PATH);
  *  every other file of the bundle names them by `observerRef` (§4.1). */
 export const TESTIMONY_FORMAT = "bio-testimony/1";
+/** @param {{id: string, observedAt: string, words: string}} testimony @returns {string} */
 export function testimonyBytes({ id, observedAt, words }) {
   return `${TESTIMONY_FORMAT}\nid: ${id}\nobserved_at: ${observedAt}\n\n${words}`;
 }
@@ -309,16 +576,28 @@ export function testimonyBytes({ id, observedAt, words }) {
  *  register's `author` column resolves it, privately. The bundle is therefore
  *  the same bytes at every attribution level, and the level lives outside it
  *  (§4.3). */
+/** @param {string} testimonyId @returns {string} */
 export function observerRef(testimonyId) {
   return `observer:${testimonyId}`;
 }
 
 /* A refusal carrying its catalogue row, for a family this module's Uses name (legacy-checks, K72 (5)). The code is a
    literal at each site, so DEC-49's guard reads which code a region mints. */
-const rowRefusal = (family) => (code, detail, extra) => {
-  const row = family[code];
-  return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };
-};
+/**
+ * @template {{readonly [code: string]: {readonly check: string, readonly translation: string}}} F
+ * @param {F} family
+ */
+const rowRefusal = (family) =>
+  /**
+   * @template {object} E
+   * @param {keyof F & string} code @param {string} detail @param {E} extra the act's own fields, beside the row's
+   * @returns {RowRefusal & E}
+   */
+  (code, detail, extra) => {
+    const row = family[code];
+    if (!row) throw new TypeError("Cannot read properties of undefined (reading 'check')");
+    return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...extra };
+  };
 /* This module's own acts' refusals (C-103: the register refusal at the write, a declared origin, a signed receipt). */
 const actRefusal = rowRefusal(PROVENANCE_ACT_CHECKS);
 
@@ -336,6 +615,7 @@ export const TESTIMONY_PATH = Symbol("mk1-testimony-path");
 /** The legacy store's `observedMs`: when the member says they observed it, a calendar date or a UTC instant, a real
  *  one (2026-02-31 is refused, not rolled over), as epoch ms — or null. REQUIRED, and that STANDS by BOB #14's ruling
  *  of 2026-09-18: the record does not date a member's observation for them. */
+/** @param {string} v @returns {number | null} */
 function observedMs(v) {
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2}))?Z)?$/.exec(v);
   if (!m) return null;
@@ -364,22 +644,43 @@ function observedMs(v) {
    held in parts before admitting it, and publication asks it again of the PUBLISHED bucket after copying the parts
    across, so `keyOf` names the bucket's key for a part's hash rather than this function assuming the working one. */
 export const PART_VERIFY_READ_MAX = boundOf("provenance", "part_verify_bytes");
+/* R7: what the evidence store's `head` states of an object (R2's metadata): its size and the SHA-256 checksum it kept. */
+/** @param {unknown} h @returns {{size: unknown, checksum: ArrayBuffer | ArrayBufferView | null}} */
+const headOf = (h) => {
+  const checksums = isObj(h) ? h.checksums : undefined;
+  const sha256 = isObj(checksums) ? checksums.sha256 : undefined;
+  return { size: isObj(h) ? h.size : undefined,
+           checksum: sha256 instanceof ArrayBuffer || ArrayBuffer.isView(sha256) ? sha256 : null };
+};
+/** @param {ArrayBuffer | ArrayBufferView} b @returns {string} */
+const hexOfChecksum = (b) => hexBytes(b instanceof ArrayBuffer ? b : new Uint8Array(b.buffer, b.byteOffset, b.byteLength));
+/**
+ * R7: the one rule for a capture held in parts.
+ * @param {Evidence} bucket the evidence store
+ * @param {(sha: string) => string} keyOf its key for a digest
+ * @param {readonly HeldPart[]} parts
+ * @returns {Promise<PartsHeld>}
+ * @throws {Error} only when the bucket rejects
+ */
 export async function partsHeld(bucket, keyOf, parts) {
-  const missing = [], disagree = [], unverified = [];
+  /** @type {PartsHeld} */
+  const found = { missing: [], disagree: [], unverified: [] };
+  const { missing, disagree, unverified } = found;
   for (const p of parts) {
     const name = { file: p.file, sha256: p.sha256, bytes: p.bytes };
     const h = await bucket.head(keyOf(p.sha256));
     if (!h) { missing.push(name); continue; }
-    if (h.size !== p.bytes) { disagree.push({ ...name, stored_bytes: h.size }); continue; }
-    let digest = h.checksums?.sha256 ? hexBytes(h.checksums.sha256) : null;
-    if (!digest && h.size <= PART_VERIFY_READ_MAX) {
+    const { size, checksum } = headOf(h);
+    if (size !== p.bytes) { disagree.push({ ...name, stored_bytes: size }); continue; }
+    let digest = checksum ? hexOfChecksum(checksum) : null;
+    if (!digest && typeof size === "number" && size <= PART_VERIFY_READ_MAX) {
       const o = await bucket.get(keyOf(p.sha256));
       if (o) digest = hexBytes(await crypto.subtle.digest("SHA-256", await o.arrayBuffer()));
     }
     if (!digest) unverified.push({ ...name, why: word("provenance.why.stored_checksum_too") });
     else if (digest !== p.sha256) disagree.push({ ...name, stored_sha256: digest });
   }
-  return { missing, disagree, unverified };
+  return found;
 }
 
 /** R8, R9 — the register audit's report, from the store's classification of every register row (`registerRows`)
@@ -392,16 +693,32 @@ export async function partsHeld(bucket, keyOf, parts) {
  *    undetermined   the record's parts cannot be read, or a part is present and unverified: counted OUTSIDE `sound`
  *  REC-52: this answer is a SOUNDNESS VERDICT about the register, so an audit that could not probe says so
  *  (`probed: false`) and calls every unresolved row unbacked with that reason, never clean. */
+/**
+ * @param {Classified} r the store's classification of every register row (`registerRows`)
+ * @param {Evidence | null | undefined} evidence the evidence store, or null when the instance has none
+ * @returns {Promise<AuditReport>}
+ * @throws {Error} only when the evidence store rejects
+ */
 export async function registerAuditReport(r, evidence) {
   const canProbe = !!(evidence && typeof evidence.head === "function");
-  const captured = [], unbacked = [], mismatched = [], heldInParts = [], undetermined = [];
+  /** @type {AuditSample[]} */
+  const captured = [];
+  /** @type {AuditSample[]} */
+  const unbacked = [];
+  /** @type {AuditSample[]} */
+  const mismatched = [];
+  /** @type {AuditSample[]} */
+  const heldInParts = [];
+  /** @type {AuditSample[]} */
+  const undetermined = [];
   for (const { named_parts: named, ...row } of r.unresolved || []) {
     if (row.class === "orphan") { unbacked.push({ ...row, why: word("provenance.why.record_itself_absent") }); continue; }
-    if (!canProbe) { unbacked.push({ ...row, why: word("provenance.why.capture_bucket_configured") }); continue; }
+    if (!canProbe || !evidence) { unbacked.push({ ...row, why: word("provenance.why.capture_bucket_configured") }); continue; }
     const h = await evidence.head(row.capture_sha);
     if (h) {
-      if (typeof row.bytes === "number" && h.size !== row.bytes)
-        mismatched.push({ ...row, registered: row.bytes, stored: h.size });
+      const { size } = headOf(h);
+      if (typeof row.bytes === "number" && size !== row.bytes)
+        mismatched.push({ ...row, registered: row.bytes, stored: size });
       else captured.push(row);
       continue;
     }
@@ -446,8 +763,11 @@ export async function registerAuditReport(r, evidence) {
  * ======================================================================= */
 
 /* An image (path → text, or a blob reference) as the arms read it: the files, the elided paths and the front matter. */
+/** @param {Image | null | undefined} image @returns {ChecksImage} */
 function imageForChecks(image) {
-  const files = new Map(), elided = new Set();
+  const files = new Map(/** @type {[string, string | Uint8Array][]} */ ([]));
+  /** @type {Set<string>} */
+  const elided = new Set();
   for (const [path, v] of Object.entries(image || {})) (typeof v === "string" ? files.set(path, v) : elided.add(path));
   const md = files.get("bundle.md");
   const fm = typeof md === "string" ? parseFrontmatter(md).data : null;
@@ -458,8 +778,15 @@ function imageForChecks(image) {
  *  an error finding joins `findings` and makes `ok` false, a warning adds to `warnings`. `resolve` is the record's
  *  answers an `unpacked` document is judged against (R42; `Provenance.containerResolver`); without one, the ratify
  *  gate's pure call, its container block's shape is asked alone (the record's facts were asked at the write). */
+/**
+ * @param {Image | null | undefined} image the bundle's image
+ * @param {GateVerdict} gate the gate's answer
+ * @param {Resolve | null | undefined} [resolve] the record's answers an `unpacked` document is judged against
+ * @returns {CheckedVerdict}
+ */
 export function withRegisterChecks(image, gate, resolve = null) {
   const found = registerChecks({ ...imageForChecks(image), resolve });
+  /** @type {GateError[]} */
   const errors = found.filter((x) => x.severity === "error")
     .map((x) => ({ check: x.check, detail: x.message, ...(x.repairs ? { repairs: x.repairs } : {}) }));
   const findings = [...(gate.findings || []), ...errors];
@@ -471,26 +798,59 @@ export function withRegisterChecks(image, gate, resolve = null) {
  * THE MODULE
  * ======================================================================= */
 
+/* R47, R52: a registered function, as the module that registered it handed it (membership's `listenerRefusal` refuses
+   any registration that is no function). */
+/* The modules' total order a test hands in, as membership's `MODULE_ORDER` is: a list of module ids. */
+/** @param {unknown} v @returns {v is readonly string[]} */
+const isOrder = (v) => Array.isArray(v);
+/** @param {unknown} v @returns {v is ReceiptListener} */
+const isReceiptListener = (v) => typeof v === "function";
+/** @param {unknown} v @returns {v is TestimonyCheck} */
+const isTestimonyFn = (v) => typeof v === "function";
+/* A registered function's answer that refuses: `ok` false. */
+/** @param {unknown} v @returns {v is Refused} */
+const refusedAnswer = (v) => !!v && typeof v === "object" && "ok" in v && v.ok === false;
+/* MK-1: the payload a package carries under `TESTIMONY_PATH`, this module's own channel: only `testify` writes it (a
+   Symbol no JSON body can carry), so it is read back as `testify` wrote it; null for a package without it. */
+/** @param {unknown} pkg @returns {TestimonyPayload | null} */
+function testimonyIn(pkg) {
+  if (pkg === null || typeof pkg !== "object" || !(TESTIMONY_PATH in pkg)) return null;
+  const t = pkg[TESTIMONY_PATH];
+  return t ? /** @type {TestimonyPayload} */ (t) : null;
+}
+
 class Provenance {
-  #storage; #sql; #record; #membership; #promotion; #now;
+  /** @type {Storage} */ #storage;
+  /** @type {Sql} */ #sql;
+  /** @type {RecordCore} */ #record;
+  /** @type {Membership} */ #membership;
+  /** @type {PromotionPort} */ #promotion;
+  /** @type {() => string} */ #now;
+  /** @type {{module: string, fn: ReceiptListener, rank: number, seq: number}[]} */
   #listeners = [];        // R47: {module, fn, rank}
+  /** @type {{module: string, check: TestimonyCheck | null, project: TestimonyProject | null, rank: number, seq: number}[]} */
   #testimony = [];        // R52: {module, check, project, rank, seq}
+  /** @type {readonly string[]} */
   #order;
 
-  constructor({ storage, record, membership, promotion, now, order } = {}) {
+  /** @param {{storage: Storage, record: RecordCore, membership: Membership, promotion: PromotionPort, now?: (() => string) | undefined, order?: readonly string[] | undefined}} deps */
+  constructor({ storage, record, membership, promotion, now, order }) {
     this.#storage = storage;
     this.#sql = storage.sql;
     this.#record = record;
     this.#membership = membership;
     this.#promotion = promotion;
     this.#now = typeof now === "function" ? now : () => new Date().toISOString();
-    this.#order = Array.isArray(order) ? order : MODULE_ORDER;
+    this.#order = isOrder(order) ? order : MODULE_ORDER;
   }
 
+  /** @param {string} q @param {...unknown} a @returns {Row[]} */
   #rows(q, ...a) { return [...this.#sql.exec(q, ...a)]; }
-  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
+  /** @param {string} q @param {...unknown} a @returns {Row | null} */
+  #one(q, ...a) { const r = this.#rows(q, ...a); return r[0] ?? null; }
 
-  /** This module's tables (R41), created or brought up to shape. Called by the host at every boot; idempotent. */
+  /** This module's tables (R41), created or brought up to shape. Called by the host at every boot; idempotent.
+   *  @returns {{ok: true}} */
   migrate() {
     migrateProvenance(this.#sql);
     this.repairParts();
@@ -506,21 +866,24 @@ class Provenance {
    *  named as a part (`<name>.partNNN`) that are still in `register` because no document accounts for them, left and
    *  never deleted. Idempotent: a second run writes nothing. A store without the record's tables (a module test over
    *  this module alone) has nothing to repair. */
+  /** @returns {{moved: number, left: number}} */
   repairParts() {
+    /** @param {string} t */
     const table = (t) => this.#one(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?`, t);
     let moved = 0;
     if (table("files") && table("bundles")) {
       const stated = this.#rows(`SELECT f.bundle_id, f.content FROM files f JOIN bundles b ON b.bundle_id = f.bundle_id
                                   WHERE f.path = 'data/provenance.json' AND f.content LIKE '%"parts"%'`);
-      for (const { bundle_id: bundleId, content } of stated) {
-        for (const w of wholesOf(safeJson(content))) {
+      for (const { bundle_id: bundleIdValue, content } of stated) {
+        const bundleId = textOf(bundleIdValue);
+        for (const w of wholesOf(typeof content === "string" ? safeJson(content) : null)) {
           const holder = this.#one(`SELECT r.bundle_id FROM register r JOIN bundles b ON b.bundle_id = r.bundle_id WHERE r.capture_sha = ?`, w.sha256);
           if (holder && holder.bundle_id !== bundleId) continue;
           const json = JSON.stringify(w.parts.map((p) => p.sha256));
           const old = this.#rows(`SELECT capture_sha, registered FROM register WHERE bundle_id = ? AND whole = 0 AND capture_sha IN (SELECT value FROM json_each(?))`,
                                  bundleId, json);
           if (!holder) {
-            const first = old.map((r) => r.registered).filter(Boolean).sort()[0];
+            const first = old.map((r) => textOrNull(r.registered)).filter((x) => !!x).sort()[0];
             const at = first || this.#now();
             this.#putWhole(bundleId, w, at, at, 0);
           }
@@ -535,12 +898,13 @@ class Provenance {
         }
       }
     }
-    const left = this.#one(`SELECT COUNT(*) AS n FROM register WHERE whole = 0 AND path GLOB '*.part[0-9][0-9][0-9]'`).n;
+    const left = numberOf(this.#one(`SELECT COUNT(*) AS n FROM register WHERE whole = 0 AND path GLOB '*.part[0-9][0-9][0-9]'`)?.n);
     return { moved, left };
   }
 
   /* R74: the bundle's `register_parts` rows for one whole, replaced by the document's: a revision that states other
      parts leaves no row of the old ones, and no other bundle's row is read or written. A write only when they differ. */
+  /** @param {string} bundleId @param {{sha256: string, parts: readonly FoldedPart[]}} w */
   #putParts(bundleId, w) {
     const want = JSON.stringify(w.parts.map((p, i) => [i, p.sha256, p.bytes, p.path]));
     const have = JSON.stringify(this.#rows(`SELECT idx, part_sha, bytes, path FROM register_parts WHERE bundle_id = ? AND whole_sha = ? ORDER BY idx`,
@@ -554,6 +918,7 @@ class Provenance {
 
   /* R72: the whole's register row. A re-registration under the bundle that holds it keeps `registered` when `revising`
      (R1); a row held by another bundle that exists is never moved (`held`: only a home that is gone is replaced). */
+  /** @param {string} bundleId @param {StatedWhole} w @param {string} registered @param {string} last @param {0 | 1} revising */
   #putWhole(bundleId, w, registered, last, revising) {
     this.#sql.exec(
       `INSERT INTO register (capture_sha,bundle_id,path,encoding,bytes,registered,last_registered,authored,whole)
@@ -574,13 +939,14 @@ class Provenance {
 
   /* The check, before anything is written: each entry's stated size (R50), the testimony fence (R3) and one capture,
      one home (R2), then the C-18 register arms (R42–R46). A refusal refuses the whole promotion (promotion R2). */
+  /** @param {StepContext} c */
   #check(c) {
     const { pkg, bundleId, files, register, head, promotedType, replay } = c;
     const unstated = this.#registerEntries(bundleId, register);
     if (unstated) return unstated;
     const folded = foldRegister(register, files);
     if (folded.fault) return this.#registerFault(bundleId, folded.fault);
-    const testimony = pkg && pkg[TESTIMONY_PATH] ? pkg[TESTIMONY_PATH] : null;
+    const testimony = testimonyIn(pkg);
     const fenced = this.#testimonyFence(bundleId, files, folded.wholes, testimony,
       { identity: pkg ? pkg.actorIdentity ?? null : null, viewer: pkg ? pkg.actorViewer ?? null : null });
     if (fenced) return fenced;
@@ -592,13 +958,14 @@ class Provenance {
      malformed before anything is judged about it, and without this the NOT NULL column refused an absent size as a
      bare PROMOTE_FAILED while `-1` or `1.5` were stored. A safe integer, so the stored value is the stated one. The
      stated size is not compared with the stored object's here (R7 and R8 read that). */
+  /** @param {string} bundleId @param {unknown} register */
   #registerEntries(bundleId, register) {
     const refusal = rowRefusal(REGISTER_ENTRY_CHECKS);
-    const list = Array.isArray(register) ? register : [];
+    const list = listOf(register);
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
       const bytes = isObj(e) ? e.bytes : undefined;
-      if (Number.isSafeInteger(bytes) && bytes >= 0) continue;
+      if (statedBytes(bytes)) continue;
       const sha256 = isObj(e) && typeof e.sha256 === "string" ? e.sha256 : null;
       const path = isObj(e) && typeof e.path === "string" ? e.path : null;
       const shown = typeof bytes === "string" ? JSON.stringify(bytes).slice(0, 40)
@@ -619,6 +986,7 @@ class Provenance {
   /* R75, R77: an entry of the register list that cannot be read as a whole or as a part of one, refused by name before
      anything is written. A part's size is R50's rule (C-53.14, naming the part); a part's digest that is not 64 lowercase
      hex, and a part sent as its own row whose whole the list does not name, carry no catalogue row (as NO_SUCH_BUNDLE). */
+  /** @param {string} bundleId @param {RegisterFault} f */
   #registerFault(bundleId, f) {
     const extra = { bundleId, index: f.index, part: f.part ?? null, sha256: f.sha256 ?? null, path: f.path ?? null };
     const shown = typeof f.bytes === "string" ? JSON.stringify(f.bytes).slice(0, 40)
@@ -628,7 +996,7 @@ class Provenance {
       return rowRefusal(REGISTER_ENTRY_CHECKS)("REGISTER_BYTES_UNSTATED",
         localize("provenance.index.register_part_bytes",
                  "register[{index}] part {part} ({sha}) {said}: a part states its size as a whole number of bytes at least 0. Nothing was written",
-                 { index: String(f.index), part: String(f.part), sha: String(f.sha256.slice(0, 16)),
+                 { index: String(f.index), part: String(f.part), sha: String(String(f.sha256).slice(0, 16)),
                    said: f.bytes === undefined ? word("provenance.states_bytes") : `states bytes ${shown}` }), extra);
     if (f.kind === "digest")
       return { ok: false, reason: "REGISTER_PART_MALFORMED", code: "REGISTER_PART_MALFORMED", ...extra,
@@ -646,27 +1014,34 @@ class Provenance {
      version does not already carry, so a promotion never adds a violation and is never refused for one it inherited
      (correction moves forward; Q1 in the job record). A replay is exempt, as the gathering grammar's check is: the
      record's history must be holdable verbatim. A warning (C-18.4) never refuses. */
+  /**
+   * @param {{bundleId: string, files: readonly PackageFile[], head: unknown, promotedType: unknown, replay: unknown, docFm: unknown}} c
+   */
   #registerArms({ bundleId, files, head, promotedType, replay, docFm }) {
     if (replay) return null;
     const type = String(promotedType ?? "").toLowerCase();
     if (type !== "information") return null;
     if (!files.some((f) => f && f.path === "data/provenance.json")) return null;
+    /** @param {readonly PackageFile[]} list @returns {Image} */
     const asImage = (list) => {
+      /** @type {{[path: string]: unknown}} */
       const img = {};
       for (const f of list) if (f && typeof f.path === "string") img[f.path] = typeof f.text === "string" ? f.text : { blobSha: f.blobSha };
       return img;
     };
     const resolve = this.containerResolver();
-    const now = registerChecks({ ...imageForChecks(asImage(files)), fm: isObj(docFm) ? docFm : imageForChecks(asImage(files)).fm,
+    const now = registerChecks({ ...imageForChecks(asImage(files)), fm: frontMatter(docFm) ?? imageForChecks(asImage(files)).fm,
                                  resolve })
       .filter((x) => x.severity === "error");
     if (!now.length) return null;
+    /** @type {Set<string>} */
     let held = new Set();
     if (head) {
+      /** @type {{[path: string]: unknown}} */
       const live = {};
       for (const p of this.#record.livePaths(bundleId) || []) {
         const f = this.#record.readFile(bundleId, p);
-        if (f) live[p] = typeof f.text === "string" ? f.text : { blobSha: f.blobSha };
+        if (f) live[p] = "text" in f && typeof f.text === "string" ? f.text : { blobSha: "blobSha" in f ? f.blobSha : undefined };
       }
       held = new Set(registerChecks({ ...imageForChecks(live), resolve }).filter((x) => x.severity === "error")
         .map((x) => `${x.check}\u0000${x.message}`));
@@ -685,24 +1060,26 @@ class Provenance {
    *  whether the archive is held (R5), what entry `index` of it earns (R59, read through the archive from the top, as
    *  a receipt `zip:<sha>!<index>` would be), and the origin of the archive's own document in its home's register; and
    *  (R66, C-18.9) the standing decision on a capture's content authority, which the arm reads before the document's own. */
+  /** @returns {Resolve} */
   containerResolver() {
     return {
       holds: (a) => { const h = this.registerHolds({ sha: a }); return h.registered === true || h.acquired === true; },
-      gradeVia: (a, index) => this.#unpacked(`zip:${a}!${index}`, 0, new Map()),
+      gradeVia: (a, index) => this.#unpacked(`zip:${a}!${index}`, 0, noFacts()),
       archiveOrigin: (a) => {
         const home = this.homeOf(a);
         const f = home ? this.#record.readFile(home.bundleId, "data/provenance.json") : null;
-        const reg = f && typeof f.text === "string" ? safeJson(f.text) : null;
-        const doc = (Array.isArray(reg?.documents) ? reg.documents : [])
-          .find((x) => isObj(x) && isObj(x.capture) && bareSha(x.capture.sha256) === a);
-        return doc ? { found: true, origin: doc.origin } : { found: false };
+        const reg = f && "text" in f && typeof f.text === "string" ? safeJson(f.text) : null;
+        const docs = member(reg, "documents");
+        const doc = (Array.isArray(docs) ? docs : [])
+          .find((x) => { const capture = member(x, "capture"); return isObj(x) && isObj(capture) && bareSha(member(capture, "sha256")) === a; });
+        return doc ? { found: true, origin: member(doc, "origin") } : { found: false };
       },
       /* R66: the standing decision a member made on the capture's content authority, or null where none has: C-18.9 reads
          a document's authority state, issuer and basis from it before the document's own. */
       authority: (a) => {
         const sha = bareSha(a);
         const home = sha ? this.homeOf(sha) : null;
-        const standing = home ? this.authorityOf(home.bundleId, sha) : null;
+        const standing = home && sha ? this.authorityOf(home.bundleId, sha) : null;
         return standing && standing.history.some((e) => e.source === "decision") ? standing : null;
       },
     };
@@ -711,9 +1088,10 @@ class Provenance {
   /* R1: the register write, after `commit`, in the same transaction. `registered` is this module's clock at the
      capture's FIRST registration and `last_registered` its clock at this write; the authored columns are written from
      the testimony path's own key and never from the entry a caller sent. */
+  /** @param {StepContext} c @returns {null} */
   #project(c) {
     const { pkg, bundleId, register, head, files } = c;
-    const testimony = pkg && pkg[TESTIMONY_PATH] ? pkg[TESTIMONY_PATH] : null;
+    const testimony = testimonyIn(pkg);
     /* MK-1 / IC-134: the three authored columns are written FROM THE
        TESTIMONY PATH'S OWN KEY and never from the entry a caller sent — `c`
        may carry an `authored` field and it is not read. An UPSERT rather than
@@ -755,6 +1133,7 @@ class Provenance {
   }
 
   /** Registers this module's check and projection with promotion, once (the factory calls it). */
+  /** @returns {unknown} promotion's answer to the registration */
   joinPromotion() {
     return this.#promotion.registerStep("provenance", { check: (c) => this.#check(c), project: (c) => this.#project(c) });
   }
@@ -767,23 +1146,31 @@ class Provenance {
   /** R52 — a later module's work on a member's observation, registered once at start: a `check` asked before the
    *  write, a `project`ion written after it, or both. A malformed or repeated registration is refused through
    *  membership's `listenerRefusal` (its R81), the one site of `LISTENER_MALFORMED` and `LISTENER_DECLARED`. */
+  /**
+   * @param {unknown} module the registering module
+   * @param {unknown} spec `{check?, project?}`, each a function of the path's fields
+   */
   onTestimony(module, spec) {
+    /** @param {unknown} v */
     const fnOr = (v) => v === undefined || v === null || typeof v === "function";
-    const check = isObj(spec) && typeof spec.check === "function" ? spec.check : null;
-    const project = isObj(spec) && typeof spec.project === "function" ? spec.project : null;
+    const check = isObj(spec) && isTestimonyFn(spec.check) ? spec.check : null;
+    const project = isObj(spec) && isTestimonyFn(spec.project) ? spec.project : null;
     const formed = isObj(spec) && fnOr(spec.check) && fnOr(spec.project) && (check || project);
     const refused = listenerRefusal(this.#testimony, module, formed ? (check || project) : null);
     if (refused) return refused;
-    const i = this.#order.indexOf(module);
-    this.#testimony.push({ module, check, project, rank: i === -1 ? Infinity : i, seq: this.#testimony.length });
+    const name = String(module);                        /* listenerRefusal refuses a registration that names no module */
+    const i = this.#order.indexOf(name);
+    this.#testimony.push({ module: name, check, project, rank: i === -1 ? Infinity : i, seq: this.#testimony.length });
     this.#testimony.sort((a, b) => (a.rank - b.rank) || (a.seq - b.seq));
-    return { ok: true, module };
+    return { ok: true, module: name };
   }
 
   /* The path's own fields as R28 wrote them, for a promotion that carries the testimony path; null for any other. */
+  /** @param {StepContext | null | undefined} c @returns {TestimonyOwn | null} */
   #testimonyOf(c) {
-    const t = c && c.pkg && c.pkg[TESTIMONY_PATH];
+    const t = c ? testimonyIn(c.pkg) : null;
     if (!t) return null;
+    if (!c) return null;
     return { bundleId: c.bundleId, captureSha: t.captureSha, words: t.words, author: t.author,
              observedAt: t.observedAt, recordedAt: t.recordedAt };
   }
@@ -792,6 +1179,7 @@ class Provenance {
    *  the testimony work (control-plane's promotion step since T19, its R42): `check(c)` at the end of that step's check,
    *  `project(c)` at the end of its projection (`c` the promotion's step context). This module runs neither in its own step and calls no later
    *  module: what runs is what registered. On a promotion without the testimony path both answer null. */
+  /** @returns {TestimonySlot} */
   testimonySlot() {
     return {
       /* Every registered check, in the modules' order; the first refusal refuses the promotion as it came. */
@@ -801,7 +1189,7 @@ class Provenance {
         for (const { check } of this.#testimony) {
           if (!check) continue;
           const out = check({ ...t, earlier: {} });
-          if (out && out.ok === false) return out;
+          if (refusedAnswer(out)) return out;
         }
         return null;
       },
@@ -811,11 +1199,14 @@ class Provenance {
       project: (c) => {
         const t = this.#testimonyOf(c);
         if (!t) return null;
-        const earlier = {}, testimony = {};
+        /** @type {{[module: string]: unknown}} */
+        const earlier = {};
+        /** @type {{[member: string]: unknown}} */
+        const testimony = {};
         for (const { module, project } of this.#testimony) {
           if (!project) continue;
           const out = project({ ...t, earlier: { ...earlier } });
-          if (out && out.ok === false) return out;
+          if (refusedAnswer(out)) return out;
           earlier[module] = out ?? null;
           if (isObj(out)) Object.assign(testimony, out);
         }
@@ -848,8 +1239,10 @@ class Provenance {
    *   unresolved  in neither, so the control plane must ask R2 before this row
    *               can be called sound or broken
    */
+  /** @returns {RegisterRows} */
   registerRows() {
-    const rows = this.#rows(`SELECT capture_sha, bundle_id, path, encoding, bytes, registered FROM register`);
+    const rows = this.#rows(`SELECT capture_sha, bundle_id, path, encoding, bytes, registered FROM register`).map(registerRow);
+    /** @type {{total: number, live: number, superseded: number, historical: number, orphan: number, unresolved: UnresolvedRow[]}} */
     const out = { total: rows.length, live: 0, superseded: 0, historical: 0, orphan: 0, unresolved: [] };
     for (const r of rows) {
       if (!this.#record.bundleInfo(r.bundle_id)) {
@@ -881,23 +1274,32 @@ class Provenance {
    *               NEITHER way, and the ruling counts it UNDETERMINED, outside `sound`
    *
    * It reads the live image only (`files`), which is what the audit's `live` class reads too. */
+  /** @param {unknown} bundleId @param {unknown} sha @returns {PartsNamed} */
   partsNamed(bundleId, sha) {
     const f = typeof bundleId === "string" && bundleId ? this.#record.readFile(bundleId, "data/provenance.json") : null;
     if (!f) return { state: "none" };
-    if (typeof f.text !== "string")
+    if (!("text" in f) || typeof f.text !== "string")
       return { state: "unreadable", why: word("provenance.why.record_data_provenance") };
+    /** @type {Json} */
     let reg;
-    try { reg = JSON.parse(f.text); } catch {
+    try { reg = /** @type {Json} */ (JSON.parse(f.text)); } catch {
       return { state: "unreadable", why: word("provenance.why.record_data_provenance_json") };
     }
-    const doc = (Array.isArray(reg?.documents) ? reg.documents : [])
-      .find((d) => d && bareSha(d.capture?.sha256) === bareSha(sha) && d.parts !== undefined);
+    const docs = member(reg, "documents");
+    const doc = (Array.isArray(docs) ? docs : [])
+      .find((d) => d && bareSha(member(member(d, "capture"), "sha256")) === bareSha(sha) && member(d, "parts") !== undefined);
     if (!doc) return { state: "none" };
-    const ok = Array.isArray(doc.parts) && doc.parts.length && doc.parts.every((p) =>
-      p && /^[0-9a-f]{64}$/.test(bareSha(p.sha256) || "") && Number.isInteger(p.bytes) && p.bytes >= 0);
+    const dParts = member(doc, "parts");
+    /** @type {PartName[]} */
+    const parts = [];
+    for (const p of Array.isArray(dParts) ? dParts : []) {
+      const digest = bareSha(member(p, "sha256")), bytes = member(p, "bytes"), file = member(p, "file");
+      if (!p || !digest || !/^[0-9a-f]{64}$/.test(digest) || typeof bytes !== "number" || !Number.isInteger(bytes) || bytes < 0) break;
+      parts.push({ file: typeof file === "string" ? file : null, sha256: digest, bytes });
+    }
+    const ok = Array.isArray(dParts) && dParts.length && parts.length === dParts.length;
     if (!ok) return { state: "unreadable", why: word("provenance.why.register_document_names") };
-    return { state: "named", parts: doc.parts.map((p) => ({ file: typeof p.file === "string" ? p.file : null,
-                                                            sha256: bareSha(p.sha256), bytes: p.bytes })) };
+    return { state: "named", parts };
   }
   /* REC-190: THE CENSUS OF DISPLACED HOMES (`BIO_Intake_Doctrine_v1_1.md` §8, ONE CAPTURE, ONE HOME — the ORIGINAL's;
      D-179's residue). Before D-179's fence `op=promote` UPSERTed `register.bundle_id` on the `capture_sha` key, so a
@@ -914,18 +1316,20 @@ class Provenance {
      is out of reach: this compares the bytes' digest and nothing about their meaning. Shas are compared lower-cased on
      both sides, so a spelling difference is not a second identity. Bounded by `limit` shas listed (the counts are
      always whole). */
+  /** @param {{limit?: unknown}} [args] @returns {Census} */
   homeCensus({ limit } = {}) {
     const asked = limit === undefined || limit === null || limit === "" ? NaN : Number(limit);
     const cap = Math.max(0, Math.min(Number.isInteger(asked) ? asked : 50, 500));
-    const homes = new Map();
+    const homes = new Map(/** @type {[string, {bundle_id: string, path: string}][]} */ ([]));
     const reg = { rows: 0, home_absent: 0 };
     for (const r of this.#sql.exec(`SELECT r.capture_sha, r.bundle_id, r.path, b.bundle_id AS present
                                      FROM register r LEFT JOIN bundles b ON b.bundle_id = r.bundle_id`)) {
       reg.rows++;
       if (r.present === null) { reg.home_absent++; continue; }
-      homes.set(String(r.capture_sha).toLowerCase(), { bundle_id: r.bundle_id, path: r.path });
+      homes.set(String(r.capture_sha).toLowerCase(), { bundle_id: textOf(r.bundle_id), path: textOf(r.path) });
     }
-    const bySha = new Map();
+    const bySha = new Map(/** @type {[string, CensusEntry][]} */ ([]));
+    /** @param {"files" | "history"} table */
     const walk = (table) => {
       const out = { rows: 0, displaced: 0 };
       for (const r of this.#sql.exec(table === "files"
@@ -937,9 +1341,10 @@ class Provenance {
         if (!home) continue;
         if (home.bundle_id === r.bundle_id) continue;                     /* the different-bundle predicate */
         out.displaced++;
-        if (!bySha.has(s)) bySha.set(s, { capture_sha: s, home: { ...home }, held_by: [] });
-        bySha.get(s).held_by.push({ table, bundle_id: r.bundle_id, path: r.path,
-                                    ...(r.snap_key ? { snap_key: r.snap_key } : {}) });
+        const entry = bySha.get(s) ?? { capture_sha: s, home: { ...home }, held_by: [] };
+        bySha.set(s, entry);
+        entry.held_by.push({ table, bundle_id: textOf(r.bundle_id), path: textOf(r.path),
+                             ...(r.snap_key ? { snap_key: textOf(r.snap_key) } : {}) });
       }
       return out;
     };
@@ -996,6 +1401,7 @@ class Provenance {
    *  ratify gate asks it on a whole-hash miss: a row held in parts is admitted when every part the record names
    *  is present and verifies, and publication copies exactly those parts. The bundle's own register document is
    *  read, so it names nothing the ratifier has not already been handed in the image. */
+  /** @param {{sha?: unknown, bundle?: unknown}} [args] @returns {Holds} */
   registerHolds({ sha = null, bundle = null } = {}) {
     const s = bareSha(sha) || null;
     if (!s) return { ok: true, sha: null, asked: false, registered: null, acquired: null };
@@ -1008,42 +1414,48 @@ class Provenance {
 
   /** R8, R9 — the register audit: every row classified (`registerRows`), each unresolved one probed in the evidence
    *  store (`{head, get}` by digest; record-core's R38 when none is passed; null when the instance has none). */
+  /** @param {Evidence | null} [evidence] @returns {Promise<{ok: true} & AuditReport>} */
   async registerAudit(evidence) {
     const store = evidence === undefined ? this.#record.evidenceStore?.() ?? null : evidence;
     return { ok: true, ...await registerAuditReport(this.registerRows(), store) };
   }
 
   /** R4 — the capture's home, or null when no row names it or its bundle no longer exists. Never the author. */
+  /** @param {unknown} captureSha @returns {Home | null} */
   homeOf(captureSha) {
     const s = bareSha(captureSha);
     if (!s) return null;
     const r = this.#one(`SELECT r.capture_sha, r.bundle_id, r.path, r.encoding, r.bytes, r.registered, r.authored
                            FROM register r JOIN bundles b ON b.bundle_id = r.bundle_id WHERE r.capture_sha = ?`, s);
-    return r ? { bundleId: r.bundle_id, path: r.path, encoding: r.encoding, bytes: r.bytes, registered: r.registered,
-                 authored: Number(r.authored) === 1 } : null;
+    return r ? { bundleId: textOf(r.bundle_id), path: textOf(r.path), encoding: textOf(r.encoding), bytes: numberOf(r.bytes),
+                 registered: textOf(r.registered), authored: Number(r.authored) === 1 } : null;
   }
 
   /** R11, R73 — every register row whose home is `bundleId`, in `capture_sha` order: wholes only (R74), each with `whole`
    *  (1 for a whole held in parts, else 0) and, for a whole held in parts, `parts: [{sha256, path, bytes}]` in order, read
    *  from `register_parts`. */
+  /** @param {unknown} bundleId @returns {RegisteredRow[]} */
   registeredFor(bundleId) {
     const id = String(bundleId ?? "");
-    const parts = new Map();
+    const parts = new Map(/** @type {[string, WholePart[]][]} */ ([]));
     for (const p of this.#rows(`SELECT whole_sha, part_sha, path, bytes FROM register_parts WHERE bundle_id = ? ORDER BY whole_sha, idx`, id)) {
-      if (!parts.has(p.whole_sha)) parts.set(p.whole_sha, []);
-      parts.get(p.whole_sha).push({ sha256: p.part_sha, path: p.path, bytes: p.bytes });
+      const whole = textOf(p.whole_sha);
+      const list = parts.get(whole) ?? [];
+      parts.set(whole, list);
+      list.push({ sha256: textOf(p.part_sha), path: textOf(p.path), bytes: numberOf(p.bytes) });
     }
     return this.#rows(`SELECT capture_sha, path, bytes, encoding, registered, authored, whole FROM register
                         WHERE bundle_id = ? ORDER BY capture_sha`, id)
-      .map((r) => ({ capture_sha: r.capture_sha, path: r.path, bytes: r.bytes, encoding: r.encoding,
-                     registered: r.registered, authored: Number(r.authored) === 1, whole: Number(r.whole) === 1 ? 1 : 0,
-                     ...(Number(r.whole) === 1 ? { parts: parts.get(r.capture_sha) ?? [] } : {}) }));
+      .map((r) => ({ capture_sha: textOf(r.capture_sha), path: textOf(r.path), bytes: numberOf(r.bytes), encoding: textOf(r.encoding),
+                     registered: textOf(r.registered), authored: Number(r.authored) === 1, whole: Number(r.whole) === 1 ? 1 : 0,
+                     ...(Number(r.whole) === 1 ? { parts: parts.get(textOf(r.capture_sha)) ?? [] } : {}) }));
   }
 
   /** R78 — the parts of a whole in order, `[{sha256, bytes}]`, as `register_parts` names them (R74): a function of the
    *  whole's bytes, so the same list whichever bundle holds it. `null` when no row names the whole (a capture held whole,
    *  one the register does not hold, a part's own digest) and for a malformed digest. `acquisition`'s `readRange` is its
    *  reader; no other module resolves parts. Reads only; never throws. */
+  /** @param {unknown} sha @returns {PartOf[] | null} */
   partsOf(sha) {
     const s = bareSha(sha);
     if (!s || !HEX64.test(s)) return null;
@@ -1051,7 +1463,7 @@ class Provenance {
                              WHERE p.whole_sha = ? ORDER BY p.bundle_id LIMIT 1`, s);
     if (!home) return null;
     return this.#rows(`SELECT part_sha, bytes FROM register_parts WHERE bundle_id = ? AND whole_sha = ? ORDER BY idx`, home.bundle_id, s)
-      .map((r) => ({ sha256: r.part_sha, bytes: r.bytes }));
+      .map((r) => ({ sha256: textOf(r.part_sha), bytes: numberOf(r.bytes) }));
   }
 
   /** R12, R73 · D-580 — the bundle's captures in the order the record first held them. `held_at` is the earlier of the
@@ -1059,17 +1471,20 @@ class Provenance {
    *  instants and never as strings (`…:00Z` is before `…:00.123Z`). A document's own stated date never orders them,
    *  and no other clock is put in the column. Ties break on the capture's digest, so the order is total. The register
    *  holds wholes only (R74), so a capture held in parts is listed once, by its whole, and a part is no capture. */
+  /** @param {unknown} bundleId @returns {HeldCapture[]} */
   capturesOf(bundleId) {
     const id = String(bundleId ?? "");
     const rows = this.#rows(
       `SELECT r.capture_sha, r.registered,
               (SELECT MIN(cl.first_retrieved) FROM captured_locators cl WHERE cl.capture_sha = r.capture_sha) AS first
          FROM register r WHERE r.bundle_id = ?`, id);
+    /** @param {string | null} v */
     const ms = (v) => (typeof v === "string" && v ? Date.parse(v) : NaN);
     return rows.map((r) => {
-      const a = ms(r.registered), b = ms(r.first);
-      const at = Number.isFinite(b) && (!Number.isFinite(a) || b < a) ? r.first : r.registered;
-      return { capture_sha: r.capture_sha, held_at: at, t: ms(at) };
+      const first = textOrNull(r.first), registered = textOf(r.registered);
+      const a = ms(registered), b = ms(first);
+      const at = Number.isFinite(b) && (!Number.isFinite(a) || b < a) && first !== null ? first : registered;
+      return { capture_sha: textOf(r.capture_sha), held_at: at, t: ms(at) };
     }).sort((x, y) => ((Number.isFinite(x.t) ? x.t : Infinity) - (Number.isFinite(y.t) ? y.t : Infinity))
                       || (x.capture_sha < y.capture_sha ? -1 : x.capture_sha > y.capture_sha ? 1 : 0))
       .map(({ capture_sha, held_at }) => ({ capture_sha, held_at }));
@@ -1082,13 +1497,16 @@ class Provenance {
   /** R47 — a later module's work on each receipt, registered once at start (K31's pattern, promotion R39). A malformed
    *  or repeated registration is refused through membership's `listenerRefusal` (its R81; N202), the one site of
    *  `LISTENER_MALFORMED` and `LISTENER_DECLARED`. */
+  /** @param {unknown} module @param {unknown} fn a function of the receipt (`ReceiptListener`) */
   onReceipt(module, fn) {
     const refused = listenerRefusal(this.#listeners, module, fn);
     if (refused) return refused;
-    const i = this.#order.indexOf(module);
-    this.#listeners.push({ module, fn, rank: i === -1 ? Infinity : i, seq: this.#listeners.length });
+    const name = String(module);                        /* listenerRefusal refuses a registration that names no module */
+    if (!isReceiptListener(fn)) return refused;         /* or no function */
+    const i = this.#order.indexOf(name);
+    this.#listeners.push({ module: name, fn, rank: i === -1 ? Infinity : i, seq: this.#listeners.length });
     this.#listeners.sort((a, b) => (a.rank - b.rank) || (a.seq - b.seq));
-    return { ok: true, module };
+    return { ok: /** @type {const} */ (true), module: name };
   }
 
   /** R13, R14, R47 — the plane's own acquisition receipt: one row per (address, capture, via).
@@ -1122,12 +1540,14 @@ class Provenance {
    *  second sighting by another member keeps her own statement beside the first: two members bringing the same bytes
    *  are two attributed sightings. Each is kept as given (a string, else null). A receipt of any other route takes
    *  neither and holds none. The listeners are handed this sighting's `by` and `statement`, null on any other route. */
+  /** @param {ReceiptArgs} [args] @returns {ReceiptRecorded} */
   recordReceipt({ address, addressNorm, captureSha, retrieved, via = "direct", retrievalLocator = null, reputation = null,
                   by = null, statement = null, context = null } = {}) {
     if (!addressNorm || !captureSha) return { recorded: false };
     const v = String(via || "direct");
     const rep = isObj(reputation) ? reputation : null;
     const upload = v === UPLOAD_VIA;
+    /** @type {Sighting} */
     const sighting = upload ? { by: typeof by === "string" ? by : null, statement: typeof statement === "string" ? statement : null }
                             : { by: null, statement: null };
     const asked = typeof retrieved === "string" && retrieved ? Date.parse(retrieved) : NaN;
@@ -1138,6 +1558,7 @@ class Provenance {
         `SELECT COUNT(*) AS n, SUM(CASE WHEN capture_sha = ? THEN 1 ELSE 0 END) AS same
            FROM captured_locators WHERE address_norm = ? AND via = ?`,
         captureSha, addressNorm, v) || { n: 0, same: 0 };
+      /** @type {Observation} */
       const observation = Number(seen.n) === 0 ? "new" : Number(seen.same) > 0 ? "unchanged" : "changed";
       const held = upload ? this.#one(`SELECT uploads FROM captured_locators WHERE address_norm = ? AND capture_sha = ?
                                          AND via = ?`, addressNorm, captureSha, v) : null;
@@ -1154,15 +1575,17 @@ class Provenance {
            uploads           = COALESCE(excluded.uploads, uploads)`,
         addressNorm, address || addressNorm, captureSha, v, retrievalLocator, when, when, rep ? JSON.stringify(rep) : null,
         uploads);
+      /** @type {ReceiptEvent} */
       const event = { address: address || addressNorm, address_norm: addressNorm, capture_sha: captureSha, via: v,
                       retrieval_locator: retrievalLocator, retrieved: when, observation, reputation: rep, ...sighting,
                       context };
+      /** @type {ListenerOutcome[]} */
       const listeners = this.#listeners.map(({ module, fn }) => {
         try {
           const out = fn(event);
-          return out && out.ok === false ? { module, outcome: "refused", answer: out } : { module, outcome: "ran", answer: out ?? null };
+          return refusedAnswer(out) ? { module, outcome: "refused", answer: out } : { module, outcome: "ran", answer: out ?? null };
         } catch (e) {
-          return { module, outcome: "threw", error: String(e && e.message ? e.message : e).slice(0, 200) };
+          return { module, outcome: "threw", error: String(isObj(e) && e.message ? e.message : e).slice(0, 200) };
         }
       });
       return { recorded: true, address_norm: addressNorm, via: v, observation, listeners };
@@ -1172,12 +1595,13 @@ class Provenance {
   /** R16 — every receipt for the address (all when none is given), ordered by `via`, and their summed observations.
    *  `observations` is not bookkeeping — a run of them across an interval is the PRIMARY route by which the record
    *  establishes that a link was contemporaneous (LINK-FIDELITY.md), REC-26. */
+  /** @param {{addressNorm?: unknown}} [args] @returns {{address_norm: unknown, rows: Receipt[], observations: number}} */
   receipts({ addressNorm = null } = {}) {
     const rows = addressNorm
       ? this.#rows(`SELECT ${RECEIPT_COLUMNS} FROM captured_locators WHERE address_norm = ? ORDER BY via`, addressNorm)
       : this.#rows(`SELECT ${RECEIPT_COLUMNS} FROM captured_locators ORDER BY address_norm, via`);
     return { address_norm: addressNorm, rows: rows.map(receiptRow),
-             observations: rows.reduce((n, r) => n + r.observations, 0) };
+             observations: rows.reduce((n, r) => n + numberOf(r.observations), 0) };
   }
 
   /** R60 · N725 (K1973): every receipt that names one capture, at any address and by any `via`, each row as R16
@@ -1185,13 +1609,14 @@ class Provenance {
    *  `captured_locators_sha` index, so a reader of one capture's receipts (`standards` R38's `version_basis`) never
    *  reads every receipt. A `sha256:` prefix and case are ignored (R5); no digest, or one that is not 64 hex, answers
    *  no rows, never every receipt. Writes nothing. */
+  /** @param {{captureSha?: unknown}} [args] @returns {{capture_sha: string | null, rows: Receipt[], observations: number}} */
   receiptsOfCapture({ captureSha = null } = {}) {
     const s = bareSha(captureSha);
     const ok = typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
     const rows = ok ? this.#rows(`SELECT ${RECEIPT_COLUMNS} FROM captured_locators WHERE capture_sha = ?
                                    ORDER BY address_norm, via`, s) : [];
     return { capture_sha: ok ? s : null, rows: rows.map(receiptRow),
-             observations: rows.reduce((n, r) => n + r.observations, 0) };
+             observations: rows.reduce((n, r) => n + numberOf(r.observations), 0) };
   }
 
   /* ===================================================================== *
@@ -1203,8 +1628,9 @@ class Provenance {
    *  issuing authority (D-97) is a different axis and is never read here. No letter above the ceiling is earned.
    *  R59: when the receipts name more than one route, each route answers and the strongest answer stands (`#strongest`);
    *  a file cut out of an archive answers its archive's answer (`#unpacked`). */
+  /** @param {unknown} captureSha @returns {CaptureGrade} */
   captureGrade(captureSha) {
-    return this.#grade(bareSha(captureSha), 0, new Map());
+    return this.#grade(bareSha(captureSha), 0, noFacts());
   }
 
   /** `captureGrades(captureShas) → [answer, …]`, one answer per digest asked, in order, each exactly what
@@ -1213,24 +1639,34 @@ class Provenance {
    *  digest is cut out of an archive), so a list of captures costs one read, not one per capture. A digest the
    *  record does not hold answers as `captureGrade` answers it; a value that is not a list answers `[]`. Writes
    *  nothing. */
+  /** @param {unknown} captureShas @returns {CaptureGrade[]} */
   captureGrades(captureShas) {
-    if (!Array.isArray(captureShas)) return [];
-    const asked = captureShas.map(bareSha);
-    const facts = new Map();
+    const list = listOf(captureShas);
+    if (list !== captureShas) return [];
+    const asked = list.map(bareSha);
+    const facts = noFacts();
     let next = asked;
     for (let level = 0; level <= ARCHIVE_DEPTH_MAX && next.length; level++) {
       this.#loadFacts(next, facts);
-      next = [...new Set([...facts.values()].flatMap((f) => f.locs).filter((l) => l.via === UNPACKED_VIA)
-        .map((l) => UNPACKED_LOCATOR.exec(typeof l.retrieval_locator === "string" ? l.retrieval_locator : ""))
-        .filter((m) => m).map((m) => m[1].toLowerCase()))].filter((a) => !facts.has(a));
+      /** @type {string[]} */
+      const archives = [];
+      for (const l of [...facts.values()].flatMap((f) => f.locs)) {
+        if (l.via !== UNPACKED_VIA) continue;
+        const m = UNPACKED_LOCATOR.exec(typeof l.retrieval_locator === "string" ? l.retrieval_locator : "");
+        if (m) archives.push((m[1] ?? "").toLowerCase());
+      }
+      next = [...new Set(archives)].filter((a) => !facts.has(a));
     }
     return asked.map((s) => this.#grade(s, 0, facts));
   }
 
   /* R24–R27, R51, R59, R63: what one grade reads of the record, `facts` filling as digests are read: the capture's
      register `authored` flag (null when unregistered) and its receipts. One statement for any number of digests. */
+  /** @param {readonly (string | null)[]} shas @param {Map<string, Facts>} facts */
   #loadFacts(shas, facts) {
-    const want = [...new Set(shas.filter((s) => typeof s === "string" && !facts.has(s)))];
+    /** @type {string[]} */
+    const want = [];
+    for (const s of shas) if (typeof s === "string" && !facts.has(s) && !want.includes(s)) want.push(s);
     if (!want.length) return;
     for (const s of want) facts.set(s, { authored: null, locs: [] });
     const json = JSON.stringify(want);
@@ -1240,17 +1676,20 @@ class Provenance {
                                 UNION ALL
                                 SELECT 'l', capture_sha, NULL, via, retrieval_locator, address, address_norm, first_retrieved
                                   FROM captured_locators WHERE capture_sha IN (SELECT value FROM json_each(?))`, json, json)) {
-      const f = facts.get(r.capture_sha);
+      const f = facts.get(textOf(r.capture_sha));
+      if (!f) continue;                                  /* every row names a digest asked for */
       if (r.k === "r") f.authored ??= r.authored;
-      else f.locs.push({ via: r.via, retrieval_locator: r.retrieval_locator, address: r.address,
-                         address_norm: r.address_norm, first_retrieved: r.first_retrieved });
+      else f.locs.push({ via: textOf(r.via), retrieval_locator: textOrNull(r.retrieval_locator), address: textOf(r.address),
+                         address_norm: textOf(r.address_norm), first_retrieved: textOf(r.first_retrieved) });
     }
   }
 
   /* One capture's answer; `depth` is how many archives a file's answer has already been read through (R59). */
+  /** @param {string | null} s @param {number} depth @param {Map<string, Facts>} facts @returns {CaptureGrade} */
   #grade(s, depth, facts) {
     if (s && !facts.has(s)) this.#loadFacts([s], facts);
-    const f = s ? facts.get(s) : { authored: null, locs: [] };
+    /** @type {Facts} */
+    const f = (s ? facts.get(s) : undefined) ?? { authored: null, locs: [] };
     const reg = f.authored === null ? null : { authored: f.authored };
     /* R27: a member's authored observation earns no capture letter: the axis measures the act of reading a
        document in, which did not happen. Its grade is testimony, which nothing raises. */
@@ -1265,6 +1704,7 @@ class Provenance {
       return { grade: null, route: "unrecorded", determined: false, basis: "CAPTURE_ROUTE_UNRECORDED",
                ceiling: EARNED_CAPTURE_CEILING,
                why: word("provenance.why.fetch_route_recorded", { earned_capture_ceiling: String(EARNED_CAPTURE_CEILING) }) };
+    /** @type {CaptureGrade[]} */
     const answers = [];
     /* R24 · D-177: a capture fetched `direct` earns the ceiling, measured. */
     if (vias.includes("direct"))
@@ -1301,9 +1741,11 @@ class Provenance {
 
   /* R51, R63: the answer of material RECEIVED by route `via` (`doorbell` or `upload`), never fetched: no letter, the
      member's authored letter under the ceiling, and the earliest such receipt named as the proof of existence. */
+  /** @param {Facts} f @param {string} via @param {string} how @returns {CaptureGrade} */
   #received(f, via, how) {
-    const r = f.locs.filter((l) => l.via === via)
-      .sort((x, y) => cmp(x.first_retrieved, y.first_retrieved) || cmp(x.address_norm, y.address_norm))[0];
+    const sorted = f.locs.filter((l) => l.via === via)
+      .sort((x, y) => cmp(x.first_retrieved, y.first_retrieved) || cmp(x.address_norm, y.address_norm));
+    const r = sorted[0] ?? { address: "", address_norm: "", first_retrieved: "" };   /* `via` is among the receipts' */
     return { grade: null, route: via, determined: false, basis: RECEIVED_NOT_FETCHED, ceiling: EARNED_CAPTURE_CEILING,
              received: { address: r.address, address_norm: r.address_norm, at: r.first_retrieved },
              why: word("provenance.why.bytes_fetched_address", { how: String(how), earned_capture_ceiling: String(EARNED_CAPTURE_CEILING), first_retrieved: String(r.first_retrieved), address: String(r.address) }) };
@@ -1314,10 +1756,17 @@ class Provenance {
      (R63) in one place. The sort is
      stable, so between two equal `unpacked` answers the first receipt's stands. With one answer this is that answer,
      so R24, R25, R26 and R51 answer as before for a capture with no `unpacked` receipt. */
+  /** @param {readonly CaptureGrade[]} answers at least one @returns {CaptureGrade} */
   #strongest(answers) {
-    const letter = (a) => { const i = BASIS_GRADES.indexOf(a.grade); return i === -1 ? Infinity : i; };
-    return [...answers].sort((x, y) => (Number(y.determined === true) - Number(x.determined === true))
-      || (letter(x) - letter(y)) || ((ROUTE_RANK[x.route] ?? Infinity) - (ROUTE_RANK[y.route] ?? Infinity)))[0];
+    /** @param {CaptureGrade} a */
+    const letter = (a) => { const i = a.grade === null ? -1 : BASIS_GRADES.indexOf(a.grade); return i === -1 ? Infinity : i; };
+    /** @param {string} route */
+    const rank = (route) => ROUTE_RANK.get(route) ?? Infinity;
+    /** @param {CaptureGrade} x @param {CaptureGrade} y */
+    const order = (x, y) => (Number(y.determined === true) - Number(x.determined === true))
+      || (letter(x) - letter(y)) || (rank(x.route) - rank(y.route));
+    /* the first of the strongest, as a stable sort's first */
+    return answers.reduce((best, a) => (order(a, best) < 0 ? a : best));
   }
 
   /* R59 · N688 (K1844, K1852 (1), (3)): a file cut out of an archive earns exactly what its archive earns. The
@@ -1327,7 +1776,9 @@ class Provenance {
      first), and that archive's own route and basis. An archive that is itself unpacked is read the same way, through
      at most `ARCHIVE_DEPTH_MAX` archives (`ooxml` R30); past that, or with a locator not of that form, the answer is
      undetermined and says why. */
+  /** @param {unknown} locator @param {number} depth @param {Map<string, Facts>} facts @returns {CaptureGrade} */
   #unpacked(locator, depth, facts) {
+    /** @param {string} why @returns {CaptureGrade} */
     const unresolved = (why) => ({ grade: null, route: "unpacked", determined: false, basis: UNPACKED_UNRESOLVED, why });
     const m = UNPACKED_LOCATOR.exec(typeof locator === "string" ? locator : "");
     const index = m ? Number(m[2]) : NaN;
@@ -1338,11 +1789,12 @@ class Provenance {
         + "UNDETERMINED");
     if (depth + 1 > ARCHIVE_DEPTH_MAX)
       return unresolved(word("provenance.bytes_cut_archives", { archive_depth_max: String(ARCHIVE_DEPTH_MAX) }));
-    const archiveSha = m[1].toLowerCase();
+    const archiveSha = (m[1] ?? "").toLowerCase();
     const a = this.#grade(archiveSha, depth + 1, facts);
     if (a.basis === UNPACKED_UNRESOLVED) return unresolved(a.why);
     const { route, basis, why, archive: inner, ...rest } = a;
-    const archive = route === "unpacked"
+    /** @type {ArchiveRoute} */
+    const archive = route === "unpacked" && inner
       ? { sha256: inner.sha256, through: [...inner.through, index], route: inner.route, basis: inner.basis }
       : { sha256: archiveSha, through: [index], route, basis };
     return { ...rest, route: "unpacked", basis: UNPACKED_FROM_ARCHIVE, archive,
@@ -1356,6 +1808,7 @@ class Provenance {
    *  K1949). A knock, a capture with no receipt, and a file cut from an archive not itself fetched answer `false`. A
    *  walk that meets a digest twice, runs past the bound or reads a malformed locator ends that path not fetched. A
    *  read that fails answers `false` with no routes: fail closed. Writes nothing. */
+  /** @param {unknown} captureSha @returns {Fetched} */
   fetchedByThisCopy(captureSha) {
     try {
       return this.#fetched(bareSha(captureSha), []);
@@ -1365,19 +1818,21 @@ class Provenance {
   }
 
   /* R62: one capture's answer; `walked` is the digests already read on this path, innermost first. */
+  /** @param {string | null} s @param {readonly string[]} walked @returns {Fetched} */
   #fetched(s, walked) {
     if (typeof s !== "string" || !/^[0-9a-f]{64}$/.test(s)) return { fetched: false, routes: [], archive: null };
     const rows = this.#rows(`SELECT via, retrieval_locator FROM captured_locators WHERE capture_sha = ?
                               ORDER BY address_norm, via`, s);
-    const routes = [...new Set(rows.map((r) => r.via || "direct"))].sort();
-    if (rows.some((r) => FETCHED_VIAS.includes(r.via || "direct"))) return { fetched: true, routes, archive: null };
+    const routes = [...new Set(rows.map((r) => textOf(r.via || "direct")))].sort();
+    if (rows.some((r) => FETCHED_VIAS.includes(textOf(r.via || "direct")))) return { fetched: true, routes, archive: null };
     const path = [...walked, s];
+    /** @type {string | null} */
     let first = null;
     for (const r of rows) {
       if (r.via !== UNPACKED_VIA) continue;
       const m = UNPACKED_LOCATOR.exec(typeof r.retrieval_locator === "string" ? r.retrieval_locator : "");
       if (!m || !Number.isSafeInteger(Number(m[2]))) continue;
-      const archive = m[1].toLowerCase();
+      const archive = (m[1] ?? "").toLowerCase();
       first ??= archive;
       if (path.includes(archive) || walked.length + 1 > ARCHIVE_DEPTH_MAX) continue;
       if (this.#fetched(archive, path).fetched) return { fetched: true, routes, archive };
@@ -1390,6 +1845,7 @@ class Provenance {
    * origin: the system a document came from is a member's attributed statement, per document, dated and append-only.
    * ===================================================================== */
 
+  /** @param {{bundleId?: unknown, system?: unknown, by?: unknown, viewer?: unknown}} [args] */
   declareOrigin({ bundleId = "", system = "", by = null, viewer = null } = {}) {
     const who = String(by ?? "").trim();
     /* DEC-49 REGION is-origin-act
@@ -1399,10 +1855,10 @@ class Provenance {
       return actRefusal("ORIGIN_NOT_A_MEMBER",
         who ? `'${who.slice(0, 60)}' is a machine credential. Which system a document came from is a `
               + "named member's attributed statement, never a machine's"
-            : "declaring a document's origin is a named member's act, and this call carries nobody");
-    if (!bundleId) return actRefusal("NO_BUNDLE", "pass bundleId=<id>");
+            : "declaring a document's origin is a named member's act, and this call carries nobody", {});
+    if (!bundleId) return actRefusal("NO_BUNDLE", "pass bundleId=<id>", {});
     /* END DEC-49 REGION is-origin-act */
-    const info = this.#record.bundleInfo(bundleId);
+    const info = this.#record.bundleInfo(/** @type {string} */ (bundleId));
     if (!info || !this.#membership.inSight(bundleId, viewer))
       return { ok: false, reason: "NO_SUCH_BUNDLE", bundleId,
                detail: "no document of that name is in the record, or none this viewer may see; the two answer alike" };
@@ -1413,10 +1869,10 @@ class Provenance {
         `this record is a ${String(info.type).slice(0, 40)}; only a document came from a system`, { bundleId });
     const sys = String(system ?? "").replace(/[\p{Cc}]+/gu, " ").replace(/\s+/g, " ").trim();
     if (!sys || sys.length > 200)
-      return actRefusal("ORIGIN_NO_SYSTEM", "name the system the document came from, in at most 200 characters");
+      return actRefusal("ORIGIN_NO_SYSTEM", "name the system the document came from, in at most 200 characters", {});
     /* END DEC-49 REGION is-origin-statement */
     const at = secondOf(this.#now());
-    const seq = (this.#one(`SELECT COALESCE(MAX(seq), 0) AS m FROM origin_declarations WHERE bundle_id = ?`, bundleId).m || 0) + 1;
+    const seq = (numberOf(this.#one(`SELECT COALESCE(MAX(seq), 0) AS m FROM origin_declarations WHERE bundle_id = ?`, bundleId)?.m) || 0) + 1;
     this.#sql.exec(`INSERT INTO origin_declarations (bundle_id, seq, system, by, at) VALUES (?, ?, ?, ?, ?)`,
                    bundleId, seq, sys, who, at);
     return { ok: true, bundleId, system: sys, by: who, at, seq };
@@ -1424,9 +1880,10 @@ class Provenance {
 
   /** R70 — every declaration of a document's origin, oldest first (`seq` order), the standing one (R30) the last: the
    *  declared systems a screen lists. Gated by sight and refused as R64's are; writes nothing. */
+  /** @param {{bundleId?: unknown, viewer?: unknown}} [args] */
   originsOf({ bundleId = "", viewer = null } = {}) {
     const id = typeof bundleId === "string" ? bundleId.trim() : "";
-    if (!id) return actRefusal("NO_BUNDLE", "pass bundleId=<id>");
+    if (!id) return actRefusal("NO_BUNDLE", "pass bundleId=<id>", {});
     const info = this.#record.bundleInfo(id);
     if (!info || !this.#membership.inSight(id, viewer))
       return { ok: false, reason: "NO_SUCH_BUNDLE", bundleId: id,
@@ -1436,15 +1893,16 @@ class Provenance {
         `this record is a ${String(info.type).slice(0, 40)}; only a document came from a system`, { bundleId: id });
     return { ok: true, bundleId: id,
              origins: this.#rows(`SELECT seq, system, by, at FROM origin_declarations WHERE bundle_id = ? ORDER BY seq`, id)
-               .map((r) => ({ seq: r.seq, system: r.system, by: r.by, at: r.at })) };
+               .map((r) => ({ seq: numberOf(r.seq), system: textOf(r.system), by: textOf(r.by), at: textOf(r.at) })) };
   }
 
   /** R30 — the standing declaration (the latest), or null. A reader of a document's origin asks this before any
    *  system derived from its host. */
+  /** @param {unknown} bundleId @returns {Origin | null} */
   originOf(bundleId) {
     const r = this.#one(`SELECT system, by, at FROM origin_declarations WHERE bundle_id = ? ORDER BY seq DESC LIMIT 1`,
                         String(bundleId ?? ""));
-    return r ? { system: r.system, by: r.by, at: r.at } : null;
+    return r ? { system: textOf(r.system), by: textOf(r.by), at: textOf(r.at) } : null;
   }
 
   /* =====================================================================
@@ -1456,6 +1914,7 @@ class Provenance {
 
   /** R65 — a member's decision: `determined` with the issuing party, or `undetermined_after_review` (the member looked and
    *  could not tell; no issuer is invented), each with the basis. Nothing is written by a refusal. */
+  /** @param {{bundle?: unknown, capture?: unknown, outcome?: unknown, authority?: unknown, basis?: unknown, by?: unknown, viewer?: unknown}} [args] */
   declareAuthority({ bundle = "", capture = "", outcome = "", authority = null, basis = "", by = null, viewer = null } = {}) {
     const who = String(by ?? "").trim();
     /* DEC-49 REGION is-authority-act
@@ -1465,7 +1924,7 @@ class Provenance {
         who ? localize("provenance.index.who_is_a_machine_credential",
                        "'{who}' is a machine credential. Who issued a document is a named member's attributed decision, never a machine's: a machine may propose an issuer and a member decides", { who: String(who.slice(0, 60)) })
             : localize("provenance.index.deciding_who_issued_a_document",
-                       "deciding who issued a document is a named member's act, and this call carries nobody"));
+                       "deciding who issued a document is a named member's act, and this call carries nobody"), {});
     /* END DEC-49 REGION is-authority-act */
     const bundleId = typeof bundle === "string" ? bundle.trim() : "";
     const info = bundleId ? this.#record.bundleInfo(bundleId) : null;
@@ -1478,20 +1937,21 @@ class Provenance {
     if (!sha || !this.#one(`SELECT capture_sha FROM register WHERE capture_sha = ? AND bundle_id = ?`, sha, bundleId))
       return this.#notADocument(sha, bundleId);
     /* END DEC-49 REGION is-authority-document */
+    /** @param {unknown} v */
     const oneLine = (v) => String(v ?? "").replace(/[\p{Cc}]+/gu, " ").replace(/\s+/g, " ").trim();
     const why = oneLine(basis), issuer = oneLine(authority);
     /* DEC-49 REGION is-authority-statement
        The statement (C-103.10–C-103.12): how the member knows, the issuer when there is one, and which of the two outcomes. */
     if (!why || why.length > 2000)
-      return actRefusal("AUTHORITY_NO_BASIS", localize("provenance.index.say_how_you_know_or", "say how you know, or what you tried, in at most 2000 characters"));
+      return actRefusal("AUTHORITY_NO_BASIS", localize("provenance.index.say_how_you_know_or", "say how you know, or what you tried, in at most 2000 characters"), {});
     if (outcome === "determined" && (!issuer || issuer.length > 500))
-      return actRefusal("AUTHORITY_NO_ISSUER", localize("provenance.index.name_the_party_that_issued", "name the party that issued the document, in at most 500 characters"));
+      return actRefusal("AUTHORITY_NO_ISSUER", localize("provenance.index.name_the_party_that_issued", "name the party that issued the document, in at most 500 characters"), {});
     if (outcome !== "determined" && outcome !== "undetermined_after_review")
-      return actRefusal("AUTHORITY_OUTCOME_UNKNOWN", "the outcome is 'determined' or 'undetermined_after_review'");
+      return actRefusal("AUTHORITY_OUTCOME_UNKNOWN", "the outcome is 'determined' or 'undetermined_after_review'", {});
     /* END DEC-49 REGION is-authority-statement */
     const at = secondOf(this.#now());
-    const seq = (this.#one(`SELECT COALESCE(MAX(seq), 0) AS m FROM authority_decisions WHERE bundle_id = ? AND capture_sha = ?`,
-                           bundleId, sha).m || 0) + 1;
+    const seq = (numberOf(this.#one(`SELECT COALESCE(MAX(seq), 0) AS m FROM authority_decisions WHERE bundle_id = ? AND capture_sha = ?`,
+                           bundleId, sha)?.m) || 0) + 1;
     const named = outcome === "determined" ? issuer : null;
     this.#sql.exec(`INSERT INTO authority_decisions (bundle_id, capture_sha, seq, outcome, authority, basis, by, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
                    bundleId, sha, seq, outcome, named, why, who, at);
@@ -1499,6 +1959,7 @@ class Provenance {
   }
 
   /* C-103.9: the refusal of a capture that is no document of the bundle, as R65 and R80 raise it. */
+  /** @param {string | null} sha @param {string} bundleId */
   #notADocument(sha, bundleId) {
     return actRefusal("AUTHORITY_NOT_A_DOCUMENT",
       localize("provenance.index.capture_is_not_a_document", "capture {capture} is not a document this record's register holds in {bundle}",
@@ -1511,9 +1972,10 @@ class Provenance {
    *  document's authority is read and never the acquisition-time `undetermined` the bundle's own `data/provenance.json`
    *  keeps. With `capture` it answers that one, or `AUTHORITY_NOT_A_DOCUMENT` where the bundle does not hold it. Gated by
    *  sight and refused as R64's are (a bundle absent or unseen alike). Writes nothing. */
+  /** @param {{bundleId?: unknown, capture?: unknown, viewer?: unknown}} [args] */
   authoritiesOf({ bundleId = "", capture = null, viewer = null } = {}) {
     const id = typeof bundleId === "string" ? bundleId.trim() : "";
-    if (!id) return actRefusal("NO_BUNDLE", "pass bundleId=<id>");
+    if (!id) return actRefusal("NO_BUNDLE", "pass bundleId=<id>", {});
     if (!this.#record.bundleInfo(id) || !this.#membership.inSight(id, viewer))
       return { ok: false, reason: "NO_SUCH_BUNDLE", bundleId: id,
                detail: "no document of that name is in the record, or none this viewer may see; the two answer alike" };
@@ -1527,19 +1989,21 @@ class Provenance {
 
   /** R66 — the document's standing content authority and its whole history, the register's acquisition-time value first
    *  and the decisions after it; null for a capture with neither. Writes nothing; never throws. */
+  /** @param {unknown} bundle @param {unknown} capture @returns {Authority | null} */
   authorityOf(bundle, capture) {
     const bundleId = typeof bundle === "string" ? bundle.trim() : "";
     const sha = bareSha(capture);
     if (!bundleId || !sha) return null;
+    /** @type {AuthorityEntry[]} */
     const history = [];
     const stated = this.#registerAuthority(bundleId, sha);
     if (stated) history.push(stated);
     for (const r of this.#rows(`SELECT seq, outcome, authority, basis, by, at FROM authority_decisions
                                  WHERE bundle_id = ? AND capture_sha = ? ORDER BY seq`, bundleId, sha))
-      history.push({ source: "decision", outcome: r.outcome, authority_state: r.outcome === "determined" ? "determined" : "undetermined",
-                     authority: r.authority ?? null, basis: r.basis, by: r.by, at: r.at, seq: r.seq });
-    if (!history.length) return null;
+      history.push({ source: "decision", outcome: textOf(r.outcome), authority_state: r.outcome === "determined" ? "determined" : "undetermined",
+                     authority: textOrNull(r.authority), basis: textOf(r.basis), by: textOf(r.by), at: textOf(r.at), seq: numberOf(r.seq) });
     const last = history[history.length - 1];
+    if (!last) return null;
     return { authority_state: last.authority_state, authority: last.authority, basis: last.basis, by: last.by, at: last.at,
              reviewed: last.source === "decision" && last.outcome === "undetermined_after_review", history };
   }
@@ -1547,17 +2011,21 @@ class Provenance {
   /* R66: the authority the bundle's own register states for the capture at acquisition (`authority_state`, `authority`,
      `authority_basis`; a document from before the three-valued ruling carries an authority and no state, which reads
      `determined`), or null where the register states none. */
+  /** @param {string} bundleId @param {string} sha @returns {AuthorityEntry | null} */
   #registerAuthority(bundleId, sha) {
     const f = this.#record.readFile(bundleId, "data/provenance.json");
-    const reg = f && typeof f.text === "string" ? safeJson(f.text) : null;
-    const d = (Array.isArray(reg?.documents) ? reg.documents : []).find((x) => isObj(x) && isObj(x.capture) && bareSha(x.capture.sha256) === sha);
+    const reg = f && "text" in f && typeof f.text === "string" ? safeJson(f.text) : null;
+    const docs = member(reg, "documents");
+    const d = (Array.isArray(docs) ? docs : []).find((x) => { const capture = member(x, "capture"); return isObj(x) && isObj(capture) && bareSha(member(capture, "sha256")) === sha; });
     if (!d) return null;
-    const named = typeof d.authority === "string" && d.authority.trim() !== "";
-    const state = d.authority_state === "determined" || d.authority_state === "undetermined" ? d.authority_state : named ? "determined" : null;
+    const authority = member(d, "authority"), authorityState = member(d, "authority_state");
+    const basis = member(d, "authority_basis"), retrieved = member(d, "retrieved");
+    const named = typeof authority === "string" && authority.trim() !== "";
+    const state = authorityState === "determined" || authorityState === "undetermined" ? authorityState : named ? "determined" : null;
     if (!state) return null;
-    return { source: "register", authority_state: state, authority: state === "determined" && named ? d.authority : null,
-             basis: typeof d.authority_basis === "string" ? d.authority_basis : null, by: null,
-             at: typeof d.retrieved === "string" ? d.retrieved : null };
+    return { source: "register", authority_state: state, authority: state === "determined" && named ? authority : null,
+             basis: typeof basis === "string" ? basis : null, by: null,
+             at: typeof retrieved === "string" ? retrieved : null };
   }
 
   /** PL-10 / D-220 — EVERY VERSION AT AN ADDRESS, IN DATE ORDER, WITH ITS
@@ -1619,10 +2087,12 @@ class Provenance {
    *  SAME join and the SAME predicate as the rows — so a viewer cannot learn
    *  from a total that something was withheld. Nothing publishes how many rows
    *  the gate removed, because that count is the leak (REC-36). */
+  /** @param {{addressNorm?: unknown, at?: unknown, limit?: unknown, offset?: unknown, viewer?: unknown}} [args] */
   versionChain({ addressNorm = null, at = null, limit = null, offset = 0, viewer = null } = {}) {
+    /** @param {keyof typeof VERSION_CHAIN_CHECKS} key @param {string} detail */
     const refuse = (key, detail) => {
       const row = VERSION_CHAIN_CHECKS[key];
-      return { ok: false, reason: key, check: row.check, translation: row.translation, detail };
+      return { ok: /** @type {false} */ (false), reason: key, check: row.check, translation: row.translation, detail };
     };
     const addr = addressNorm == null ? "" : String(addressNorm).trim();
     if (!addr)
@@ -1667,29 +2137,37 @@ class Provenance {
          GROUP BY cl.capture_sha)`;
     const args = [addr, ...seen.args];
 
-    const total = this.#one(`${CHAIN} SELECT COUNT(*) AS n FROM chain`, ...args)?.n ?? 0;
-    const shape = (r) => r && ({
-      capture_sha: r.capture_sha, bundle_id: r.bundle_id,
-      first_retrieved: r.first_retrieved, last_retrieved: r.last_retrieved,
-      observations: r.observations, sightings: r.sightings,
+    const total = numberOf(this.#one(`${CHAIN} SELECT COUNT(*) AS n FROM chain`, ...args)?.n ?? 0);
+    /** @param {Row} r @returns {Version} */
+    const shapeRow = (r) => ({
+      capture_sha: textOf(r.capture_sha), bundle_id: textOf(r.bundle_id),
+      first_retrieved: textOf(r.first_retrieved), last_retrieved: textOf(r.last_retrieved),
+      observations: numberOf(r.observations), sightings: numberOf(r.sightings),
       via: String(r.via || "").split(",").filter(Boolean).sort(),
-      address: r.address, path: r.path, encoding: r.encoding,
-      bytes: r.bytes, registered: r.registered,
+      address: textOf(r.address), path: textOf(r.path), encoding: textOf(r.encoding),
+      bytes: numberOf(r.bytes), registered: textOf(r.registered),
     });
+    /** @param {Row | null} r @returns {Version | null} */
+    const shape = (r) => r && shapeRow(r);
     const versions = this.#rows(
       `${CHAIN} SELECT * FROM chain ORDER BY first_retrieved, reg_seq, capture_sha LIMIT ? OFFSET ?`,
-      ...args, cap, from).map(shape);
+      ...args, cap, from).map(shapeRow);
 
     /* THE PREDECESSOR, when an anchor was given. Two seeks, both on the same
        CTE: the anchor's own position in the order, then the one row before it.
        `predecessor: null` at `at_index` 0 is the OLDEST version saying so — an
        honest absence with the reason readable beside it, not a lookup that
        failed. */
-    let anchorRow = null, predecessor = null, atIndex = null;
+    /** @type {Version | null} */
+    let anchorRow = null;
+    /** @type {Version | null} */
+    let predecessor = null;
+    /** @type {number | null} */
+    let atIndex = null;
     if (anchor) {
       const anchorRaw = this.#one(`${CHAIN} SELECT * FROM chain WHERE capture_sha = ?`, ...args, anchor);
       anchorRow = shape(anchorRaw);
-      if (!anchorRow)
+      if (!anchorRow || !anchorRaw)
         return refuse("VERSION_CHAIN_NO_SUCH_VERSION",
           `no version with capture ${anchor.slice(0, 12)}… is held at ${addr}. A capture the record does `
           + "not hold, one filed at a different address, and one inside a project you were not invited to "
@@ -1697,15 +2175,15 @@ class Provenance {
       const before = `first_retrieved < ? OR (first_retrieved = ? AND (reg_seq < ? OR (reg_seq = ? AND capture_sha < ?)))`;
       const beforeArgs = [anchorRaw.first_retrieved, anchorRaw.first_retrieved, anchorRaw.reg_seq, anchorRaw.reg_seq,
                           anchorRaw.capture_sha];
-      atIndex = this.#one(`${CHAIN} SELECT COUNT(*) AS n FROM chain WHERE ${before}`,
-        ...args, ...beforeArgs)?.n ?? 0;
+      atIndex = numberOf(this.#one(`${CHAIN} SELECT COUNT(*) AS n FROM chain WHERE ${before}`,
+        ...args, ...beforeArgs)?.n ?? 0);
       predecessor = shape(this.#one(
         `${CHAIN} SELECT * FROM chain WHERE ${before} ORDER BY first_retrieved DESC, reg_seq DESC, capture_sha DESC LIMIT 1`,
         ...args, ...beforeArgs)) || null;
     }
 
     return {
-      ok: true,
+      ok: /** @type {true} */ (true),
       address_norm: addr,
       /* The count of DOCUMENTS is one, always, and saying so is the point of the
          op: sixty rows here are sixty versions of ONE document, and a consumer
@@ -1731,10 +2209,11 @@ class Provenance {
    *  (`{sql, args}`, the bundles the caller may not see, or null for a whole count) drops the rows naming a hidden
    *  bundle; a row whose column is null names none and is counted (`NULL NOT IN (…)` is NULL, so the column is read
    *  through COALESCE). Writes nothing. */
+  /** @param {Hid | null} [hid] @returns {{register: number}} */
   counts(hid = null) {
     const hidden = isObj(hid) && typeof hid.sql === "string";
-    return { register: this.#one(`SELECT count(*) AS c FROM register${hidden ? ` WHERE COALESCE(bundle_id, '') NOT IN ${hid.sql}` : ""}`,
-                                 ...(hidden && Array.isArray(hid.args) ? hid.args : [])).c };
+    return { register: numberOf(this.#one(`SELECT count(*) AS c FROM register${hidden && hid ? ` WHERE COALESCE(bundle_id, '') NOT IN ${hid.sql}` : ""}`,
+                                 ...(hidden && hid && Array.isArray(hid.args) ? hid.args : []))?.c) };
   }
   /** THE AUTHORED FLAG'S FENCE, run by `promote` before its first write.
    *
@@ -1759,23 +2238,37 @@ class Provenance {
    *  here a caller cannot have produced; the document's `authored` field is the
    *  CLAIM being judged against it. ONE read, whatever the package holds: the
    *  shas travel as one bound JSON array (D-36's ~100-variable ceiling). */
+  /**
+   * @param {string} bundleId
+   * @param {readonly PackageFile[]} files
+   * @param {readonly FoldedWhole[] | undefined} register
+   * @param {TestimonyPayload | null} testimony
+   * @param {{identity?: unknown, viewer?: unknown}} [viewing]
+   */
   #testimonyFence(bundleId, files, register, testimony, viewing = {}) {
     const refusal = rowRefusal(TESTIMONY_CHECKS);
-    const prov = Array.isArray(files) ? files.find((f) => f && f.path === "data/provenance.json") : null;
+    const prov = listOf(files).find((f) => isObj(f) && f.path === "data/provenance.json");
+    const provText = isObj(prov) ? prov.text : undefined;
     /* `safeJson`, the class's one remedy (the legacy `provenance-marker.test.mjs`'s swallowed-
        read ratchet, deleted at T20, admitted it by name), and the null is SURFACED rather than
        smoothed: an unreadable provenance document on an authored bundle is
        refused below as C-53.9 with a sentence that says it could not be read. */
-    let docs = [], unreadable = false;
+    /** @type {readonly Json[]} */
+    let docs = [];
+    let unreadable = false;
     if (prov) {
-      const j = typeof prov.text === "string" ? safeJson(prov.text) : null;
+      const j = typeof provText === "string" ? safeJson(provText) : null;
       if (j === null) unreadable = true;
-      else docs = Array.isArray(j.documents) ? j.documents : [];
+      else { const listed = member(j, "documents"); docs = Array.isArray(listed) ? listed : []; }
     }
-    const shaOf = (d) => d && typeof d === "object" && d.capture && typeof d.capture === "object"
-      && typeof d.capture.sha256 === "string" && d.capture.sha256 ? d.capture.sha256 : null;
-    const regs = Array.isArray(register) ? register.filter((c) => c && typeof c.sha256 === "string") : [];
-    const asked = [...new Set([...docs.map(shaOf).filter(Boolean), ...regs.map((c) => c.sha256)])];
+    /** @param {Json | undefined} d @returns {string | null} */
+    const shaOf = (d) => { const capture = member(d, "capture"), sha = member(capture, "sha256");
+      return d && typeof d === "object" && capture && typeof capture === "object" && typeof sha === "string" && sha ? sha : null; };
+    const regs = (register ?? []).filter((c) => c && typeof c.sha256 === "string");
+    /** @type {string[]} */
+    const docShas = [];
+    for (const d of docs) { const x = shaOf(d); if (x) docShas.push(x); }
+    const asked = [...new Set([...docShas, ...regs.map((c) => c.sha256)])];
     /* BOUNDED, AND THE BOUND IS EXACT RATHER THAN A CAP THAT COULD HIDE A ROW.
        `capture_sha` is the key, so the IN half answers at most one row per sha
        the package names; the `bundle_id` half answers this bundle's AUTHORED rows,
@@ -1788,8 +2281,9 @@ class Provenance {
         WHERE authored = 1 AND (bundle_id = ? OR capture_sha IN (SELECT value FROM json_each(?)))
         LIMIT ?`,
       bundleId, JSON.stringify(asked), asked.length + 1);
-    const here = new Set(held.filter((r) => r.bundle_id === bundleId).map((r) => r.capture_sha));
-    const elsewhere = new Set(held.filter((r) => r.bundle_id !== bundleId).map((r) => r.capture_sha));
+    const here = new Set(held.filter((r) => r.bundle_id === bundleId).map((r) => textOf(r.capture_sha)));
+    const elsewhere = new Set(held.filter((r) => r.bundle_id !== bundleId).map((r) => textOf(r.capture_sha)));
+    /** @param {string} s */
     const own = (s) => !!(testimony && testimony.captureSha === s && !elsewhere.has(s));
     /* DEC-49 REGION is-testimony-fence */
     for (const c of regs)
@@ -1802,28 +2296,30 @@ class Provenance {
       const d = docs[i];
       if (!d || typeof d !== "object") continue;
       const s = shaOf(d);
-      const claims = d.authored !== undefined && d.authored !== null && d.authored !== false;
+      const dAuthored = member(d, "authored");
+      const claims = dAuthored !== undefined && dAuthored !== null && dAuthored !== false;
       const authored = s != null && (here.has(s) || own(s));
       if (claims && !authored)
         return refusal("TESTIMONY_AUTHORED_UNEARNED",
-          `data/provenance.json documents[${i}] claims authored: ${JSON.stringify(d.authored).slice(0, 40)}, and `
+          `data/provenance.json documents[${i}] claims authored: ${JSON.stringify(dAuthored).slice(0, 40)}, and `
           + `${s ? `capture ${s.slice(0, 16)}… was not authored through op=testify` : `names no capture at all`}. `
           + `Only the testimony act marks a document as a member's own observation`, { bundleId, index: i });
-      if (!authored) continue;
-      if (d.authored !== true)
+      if (!authored || s === null) continue;
+      if (dAuthored !== true)
         return refusal("TESTIMONY_AUTHORED_DROPPED",
           `data/provenance.json documents[${i}] is the member's authored observation ${s.slice(0, 16)}… and this `
-          + `revision sets authored to ${JSON.stringify(d.authored ?? null).slice(0, 40)}`, { bundleId, index: i });
-      const origin = d.origin && typeof d.origin === "object" ? d.origin.kind : undefined;
-      const actor = d.capture.actor_class;
+          + `revision sets authored to ${JSON.stringify(dAuthored ?? null).slice(0, 40)}`, { bundleId, index: i });
+      const dOrigin = member(d, "origin");
+      const origin = dOrigin && typeof dOrigin === "object" ? member(dOrigin, "kind") : undefined;
+      const actor = member(member(d, "capture"), "actor_class");
       if (origin !== "member" || actor !== "member")
         return refusal("TESTIMONY_ORIGIN_NOT_MEMBER",
           `data/provenance.json documents[${i}] is the member's authored observation ${s.slice(0, 16)}… and `
           + `claims origin '${String(origin).slice(0, 40)}', actor class '${String(actor).slice(0, 40)}' — both `
           + `must be 'member'`, { bundleId, index: i, origin: origin ?? null, actor_class: actor ?? null });
     }
-    const stated = new Set(docs.filter((d) => d && typeof d === "object" && d.authored === true)
-      .map(shaOf).filter(Boolean));
+    const stated = new Set(docs.filter((d) => d && typeof d === "object" && member(d, "authored") === true)
+      .map(shaOf).filter((x) => !!x));
     for (const s of here)
       if (!stated.has(s))
         return refusal("TESTIMONY_AUTHORED_DROPPED",
@@ -1854,21 +2350,23 @@ class Provenance {
         WHERE r.bundle_id <> ? AND r.capture_sha IN (SELECT value FROM json_each(?)) LIMIT ?`,
       bundleId, JSON.stringify(shas), shas.length) : [];
     /* DEC-49 REGION is-register-home */
-    if (homes.length) {
-      const h = homes[0];
+    const h = homes[0];
+    if (h) {
       const caller = viewing.identity != null || viewing.viewer != null;
+      const holder = textOf(h.bundle_id), capture = textOf(h.capture_sha);
       const named = !caller || this.#membership.inSight(h.bundle_id, viewing.viewer ?? null);
       return refusal("CAPTURE_HELD_BY_ANOTHER_BUNDLE",
-        `this promotion registers capture ${h.capture_sha.slice(0, 16)}… under ${bundleId}, and those bytes are `
-        + `already registered under ${named ? h.bundle_id : "another record"}. One capture has one home, the `
+        `this promotion registers capture ${capture.slice(0, 16)}… under ${bundleId}, and those bytes are `
+        + `already registered under ${named ? holder : "another record"}. One capture has one home, the `
         + `original's; registering it here would move that record's register row`,
-        { bundleId, capture_sha: h.capture_sha, kind: "whole", holder: named ? h.bundle_id : null });
+        { bundleId, capture_sha: capture, kind: "whole", holder: named ? holder : null });
     }
     /* END DEC-49 REGION is-register-home */
     return null;
   }
 
   /** op=testify — A MEMBER RECORDS A FIRSTHAND OBSERVATION. */
+  /** @param {{words?: unknown, observedAt?: unknown, title?: unknown, author?: unknown, claimedAuthor?: unknown}} [args] */
   testify({ words = null, observedAt = null, title = null, author = null, claimedAuthor = null } = {}) {
     const refusal = rowRefusal(TESTIMONY_CHECKS);
     const who = typeof author === "string" ? author.trim() : "";
@@ -1884,11 +2382,11 @@ class Provenance {
         who ? `'${who.slice(0, 60)}' is a machine credential. A firsthand observation is a person's `
               + `word about what they saw, and it stands on that person's trust`
             : `this call carries nobody. The plane stamps the author from the credential that asked, `
-              + `so an empty one means the act arrived by a route that does not attribute it`);
+              + `so an empty one means the act arrived by a route that does not attribute it`, {});
     if (claimedAuthor !== null && claimedAuthor !== undefined)
       return refusal("TESTIMONY_AUTHOR_SUPPLIED",
         `the request names an author (${JSON.stringify(claimedAuthor).slice(0, 60)}). The author of an `
-        + `observation is the signed-in member, stamped by the plane, and is never taken from the request`);
+        + `observation is the signed-in member, stamped by the plane, and is never taken from the request`, {});
     /* END DEC-49 REGION is-testify-act */
     const text = typeof words === "string" ? words : "";
     const bytes = new TextEncoder().encode(text);
@@ -1898,7 +2396,7 @@ class Provenance {
     /* DEC-49 REGION is-testify-words */
     if (!text.trim())
       return refusal("TESTIMONY_NO_WORDS",
-        `the observation is empty. Nothing is prefilled: the words are what the member saw, in theirs`);
+        `the observation is empty. Nothing is prefilled: the words are what the member saw, in theirs`, {});
     if (bytes.length > TESTIMONY_MAX_BYTES)
       return refusal("TESTIMONY_WORDS_TOO_LONG",
         `${bytes.length} B written, over the ${TESTIMONY_MAX_BYTES} B one passage is stored to `
@@ -1925,8 +2423,11 @@ class Provenance {
        number. It is the fixed word `observation` rather than one derived from
        the title or the words, so an id — which travels further than a document
        does — says what KIND of thing it names and nothing of what it says. */
+    /* The canonical bytes already registered: the transaction answers it as a success, so the id stays spent. */
+    const hit = { spent: /** @type {{id: string, sha: string} | null} */ (null) };
     const out = this.#record.transact(() => {
-      const id = `${this.#record.allocId("INFO", recorded.slice(0, 4)).id}-observation`;
+      const minted = this.#record.allocId("INFO", recorded.slice(0, 4));
+      const id = `${"id" in minted ? minted.id : undefined}-observation`;
       /* THE AUTHORED BYTES: A CANONICAL HEADER, THEN THE WORDS. Ruled by BOB #14,
          2026-09-18: two members' identical observations are TWO testimonies
          (MEMBER-KNOWLEDGE-DESIGN.md §3), and the register — keyed by the bytes —
@@ -1942,7 +2443,7 @@ class Provenance {
          their register row under this bundle. The transaction answers the hit as
          a success so the id stays SPENT and the next attempt gets new bytes; the
          refusal itself is made below, outside it (is-testify-bytes). */
-      if (this.#one(`SELECT 1 AS x FROM register WHERE capture_sha=?`, sha)) return { spent: { id, sha } };
+      if (this.#one(`SELECT 1 AS x FROM register WHERE capture_sha=?`, sha)) { hit.spent = { id, sha }; return null; }
       const file = `snapshots/observation-${sha.slice(0, 16)}.txt`;
       const locator = word("provenance.member_firsthand_observation");
       /* MK-6 (§4.1): every file below names the author by this reference, never
@@ -2005,6 +2506,8 @@ class Provenance {
       const filed = releasableBundle({ md, doc, locator,
         snapshots: [{ path: file, text: fileText, bytes: fileBytes.length, sha256: sha }] });
       if (!filed.ok) return filed;
+      /** @type {TestimonyPayload} */
+      const payload = { captureSha: sha, author: who, observedAt: obs, recordedAt: recorded, words: text };
       /* The words' later work (the passage index, the content row over them and the extraction look) is not this
          module's: it is R52's testimony slot, which `extraction`, `content` and `observation-log` register on and the
          composition root runs inside this same transaction (control-plane's promotion step since T19, its R42, where
@@ -2018,22 +2521,23 @@ class Provenance {
                   current_state: "collected", prior_state: null, created: recorded, last_updated: recorded,
                   criticality: "supporting" },
           register: [{ sha256: sha, path: file, encoding: "utf8", bytes: fileBytes.length }],
-          [TESTIMONY_PATH]: { captureSha: sha, author: who, observedAt: obs, recordedAt: recorded, words: text },
+          [TESTIMONY_PATH]: payload,
         });
       if (!promoted.ok) return promoted;
-      return { ok: true, id, sha, file, fileBytes, promoted };
+      return { ok: /** @type {true} */ (true), id, sha, file, fileBytes, promoted };
     });
     /* DEC-49 REGION is-testify-bytes
        The canonical bytes are already registered: refused, naming no bundle (D-15). The id they carried is spent. */
-    if (out.spent)
+    if (hit.spent || !out)
       return refusal("TESTIMONY_WORDS_REGISTERED",
-        `the canonical bytes of ${out.spent.id} (${out.spent.sha.slice(0, 16)}…) are already registered in this record`);
+        `the canonical bytes of ${hit.spent?.id} (${hit.spent?.sha.slice(0, 16)}…) are already registered in this record`, {});
     /* END DEC-49 REGION is-testify-bytes */
     if (!out.ok) return out;
     const { id, sha, file, fileBytes, promoted } = out;
+    const said = isObj(promoted.testimony) ? promoted.testimony : null;
     return {
-      ok: true, bundle_id: id, bundle_sha: promoted.bundleSha ?? null, capture_sha: sha, file,
-      bytes: fileBytes.length, words_bytes: bytes.length, content_id: promoted.testimony ? promoted.testimony.content_id ?? null : null,
+      ok: /** @type {const} */ (true), bundle_id: id, bundle_sha: promoted.bundleSha ?? null, capture_sha: sha, file,
+      bytes: fileBytes.length, words_bytes: bytes.length, content_id: promoted.testimony ? said?.content_id ?? null : null,
       authored: true, origin: "member", actor_class: "member",
       author: who, observed_at: obs, recorded_at: recorded,
       axes: {
@@ -2057,15 +2561,23 @@ class Provenance {
 
 }
 
+/** @type {WeakMap<object, Provenance>} */
 const instances = new WeakMap();
+/** The provenance instance `provenanceOf` answers, as `ops.mjs` and the composition root hold it. @typedef {Provenance} ProvenanceService */
 
 /** The one provenance instance for `host` (the Durable Object's `ctx`, with its `storage`); `deps` are read on the
  *  first call only. At creation it declares its tables to purge (record-core R21, R46), joins every promotion with
  *  its check and projection (promotion R39), registers the C-18 arms as an audit check (record-core R59) and its figure
  *  (R55; record-core R63). The route marks' audit finding and figure are `provenance-routes`' (its R6, R10; N512). */
+/**
+ * @param {{storage: Storage}} host the Durable Object's state
+ * @param {ProvenanceDeps} [deps]
+ * @returns {Provenance}
+ */
 export function provenanceOf(host, deps) {
   let p = instances.get(host);
   if (!p) {
+    /** @type {ProvenanceDeps} */
     const d = deps || {};
     const record = d.record || recordOf(host);
     const membership = d.membership || membershipOf(host, { record });
@@ -2076,9 +2588,10 @@ export function provenanceOf(host, deps) {
     p.joinPromotion();
     /* N92, record-core R59 (K130): the C-18 register arms (R42–R46) join the audit over the same image the catalogue
        reads, so the audit judges each bundle once, whole, and loses none of them. */
-    record.registerAuditCheck("provenance", ({ raw }) => registerChecks({ ...imageForChecks(raw), resolve: p.containerResolver() }));
+    const made = p;
+    record.registerAuditCheck("provenance", ({ raw }) => registerChecks({ ...imageForChecks(raw), resolve: made.containerResolver() }));
     /* R55, record-core R63: this module's figure for `op=stats` and purge's proof. */
-    record.registerCounts("provenance", ["register"], (hid) => p.counts(hid));
+    record.registerCounts("provenance", ["register"], (hid) => made.counts(hid));
   }
   return p;
 }

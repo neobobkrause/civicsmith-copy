@@ -10,11 +10,13 @@ import { contentOf } from "../../../src/content/index.mjs";
 import { captureOf } from "../../../src/capture/index.mjs";
 import { observationLogOf, AUTHORED_EXTRACTION_DETAIL as DETAIL } from "../../../src/observation-log/index.mjs";
 
-/** A promotion's step context carrying the testimony path (provenance R28's fields). */
+/** A promotion's step context carrying the testimony path (provenance R28's fields).
+ *  @param {string} bundleId @param {string} captureSha @param {string} [author] */
 const testimony = (bundleId, captureSha, author = "alice") => ({ bundleId, pkg: { [TESTIMONY_PATH]: {
   captureSha, author, observedAt: "2026-09-27T02:00:00Z", recordedAt: "2026-09-27T03:00:00Z", words: "the words" } } });
 
-/** A host built in the order given, so a test can register observation-log before content. */
+/** A host built in the order given, so a test can register observation-log before content.
+ *  @param {("content" | "obs")[]} order @param {{ content?: boolean }} [opts] */
 function host(order, { content = true } = {}) {
   const st = storage();
   const h = { storage: st };
@@ -35,11 +37,12 @@ function host(order, { content = true } = {}) {
   const cap = sha("the words");
   st.sql.exec(`INSERT INTO register (capture_sha, bundle_id, path, encoding, bytes, registered) VALUES (?, 'INFO-2026-0001', 'x', 'utf8', 9, 't')`, cap);
   return { st, prov, cap, log: () => st.sql.exec(`SELECT * FROM observation_log ORDER BY seq`).toArray(),
+           /** @param {string} t */
            count: (t) => st.sql.exec(`SELECT COUNT(*) AS n FROM ${t}`).one().n };
 }
 
 test("R30 the testimony look: registered once at start in provenance's testimony slot and run after content's, whatever order the modules were made in; one content-level extract row — actor class member, actor the path's author, authority the bundle, subject the capture, PRESENT, no condition, the content row content's projection named as its referent, the first-extraction detail; it answers nothing into the promotion's answer", () => {
-  for (const order of [["content", "obs"], ["obs", "content"]]) {
+  for (const order of /** @type {("content" | "obs")[][]} */ ([["content", "obs"], ["obs", "content"]])) {
     const h = host(order);
     assert.equal(h.prov.testimonySlot().check(testimony("INFO-2026-0001", h.cap)), null, order.join(","));
     const answer = h.prov.testimonySlot().project(testimony("INFO-2026-0001", h.cap));
@@ -48,6 +51,7 @@ test("R30 the testimony look: registered once at start in provenance's testimony
     const rows = h.log();
     assert.equal(rows.length, 1, order.join(","));
     const r = rows[0];
+    assert.ok(r);
     assert.deepEqual(
       [r.actor_class, r.actor, r.authority_kind, r.authority, r.level, r.subject_kind, r.subject, r.state, r.governed,
        r.condition, r.bound, r.terminal, r.result_kind, r.result_ref, r.detail, r.at],
@@ -65,15 +69,18 @@ test("R30 the testimony look: registered once at start in provenance's testimony
 test("R30 so op=contentaxis finds an extract row for the authored capture: its latest extract row is this look, never nobody looked", () => {
   const w = world();
   const [cap] = w.doc("INFO-2026-0001", ["the words"]);
+  assert.ok(cap);
   assert.equal(w.obs.contentRows(cap).extraction, null, "before the promotion, no extract row");
   w.prov.testimonySlot().project(testimony("INFO-2026-0001", cap, "bob"));
   const ex = w.obs.contentRows(cap).extraction;
+  assert.ok(ex);
   assert.deepEqual([ex.state, ex.authority_kind, ex.authority, ex.actor_class, ex.actor], ["PRESENT", "extract", "INFO-2026-0001", "member", "bob"]);
   assert.equal(w.obs.verification("content", "capture", cap).last_verified, "2026-09-27T03:00:00Z");
 });
 
 test("R30 a refused row throws, carrying its refusal, and writes nothing, so the promotion rolls back whole: with no content row named, the look's PRESENT has no referent (C-22.10)", () => {
   const h = host(["obs"], { content: false });
+  /** @type {unknown} */
   let thrown = null;
   try {
     h.st.transactionSync(() => {
@@ -82,8 +89,9 @@ test("R30 a refused row throws, carrying its refusal, and writes nothing, so the
     });
   } catch (e) { thrown = e; }
   assert.ok(thrown, "the projection throws");
-  assert.deepEqual([thrown.refusal.code, thrown.refusal.check], ["OBS_PRESENT_NO_REFERENT", "C-22.10"]);
-  assert.match(thrown.message, /C-22\.10/);
+  const err = /** @type {{ refusal: { code: unknown, check: unknown }, message: string }} */ (thrown);
+  assert.deepEqual([err.refusal.code, err.refusal.check], ["OBS_PRESENT_NO_REFERENT", "C-22.10"]);
+  assert.match(err.message, /C-22\.10/);
   assert.equal(h.count("observation_log"), 0);
   assert.equal(h.count("leads"), 0, "the transaction it ran in rolled back whole");
 });

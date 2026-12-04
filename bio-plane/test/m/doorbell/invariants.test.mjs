@@ -9,6 +9,7 @@ import { fresh, bucket } from "./fixture.mjs";
 import { knockOp } from "../../../src/doorbell/door.mjs";
 import { DOORBELL_CHECKS, KNOCK_CHECKS } from "../../../src/doorbell/checks.mjs";
 import { relayUnanswered } from "../../../src/capture/ops.mjs";
+import { accepted } from "./answers.mjs";
 
 /* R22 (N418, K650, K655): observed at the interface: every writer, each statement it runs against the store, and
    record-core's `transact` around it. */
@@ -28,7 +29,8 @@ test("R22 (N418): every statement that changes the store, from every writer this
   const as = async (name, fn) => { writer = name; await fn(); writer = null; };
   await as("knock", () => c.knock({ content: "k1", sourceAddress: "1.1.1.1", knockerSecret: "a knocker secret of twenty-plus" }));
   await as("knockAttempt", () => c.knockAttempt({ sourceAddress: "1.1.1.2" }));
-  const kid = c.inboxList(null).inbox[0].knock_id;
+  const listed = c.inboxList(null);
+  const kid = "inbox" in listed ? listed.inbox[0].knock_id : undefined;
   await as("inboxResolve", () => c.inboxResolve({ knockId: kid, status: "discarded", by: "m1", reason: "not for us" }));
   await as("inboxResolve", () => c.inboxResolve({ knockId: kid, status: "new", by: "m1", reason: "after all" }));
   await as("pullKnock", () => c.pullKnock({ knockId: kid, by: "m1" }));
@@ -42,11 +44,12 @@ test("R22 (N418): every statement that changes the store, from every writer this
 
 test("R22 (N418): a write made inside a caller's transact joins it and rolls back with it; afterCommit called inside waits for the outermost commit", async () => {
   const { c, core, rows } = fresh({ evidence: bucket() });
-  const k = await c.knock({ content: "joined", sourceAddress: "2.2.2.2" });
+  const k = accepted(await c.knock({ content: "joined", sourceAddress: "2.2.2.2" }));
   const state = () => rows(`SELECT status, resolve_reason FROM inbox WHERE knock_id = ?`, k.knockId).map((r) => ({ ...r }));
   const before = state();
   const refused = core.transact(() => {
-    assert.equal(c.inboxResolve({ knockId: k.knockId, status: "discarded", by: "m1", reason: "inside" }).ok, true);
+    const resolved = c.inboxResolve({ knockId: k.knockId, status: "discarded", by: "m1", reason: "inside" });
+    assert.equal("ok" in resolved ? resolved.ok : undefined, true);
     return { ok: false, reason: "THE_CALLER_REFUSED" };
   });
   assert.equal(refused.reason, "THE_CALLER_REFUSED");
@@ -60,7 +63,8 @@ test("R22 (N418): a write made inside a caller's transact joins it and rolls bac
   });
   assert.deepEqual(ran, [1], "run after the outermost commit, the count landed");
   /* negative control: the same resolve outside any caller's transaction lands */
-  assert.equal(c.inboxResolve({ knockId: k.knockId, status: "discarded", by: "m1", reason: "outside" }).ok, true);
+  const outside = c.inboxResolve({ knockId: k.knockId, status: "discarded", by: "m1", reason: "outside" });
+  assert.equal("ok" in outside ? outside.ok : undefined, true);
   assert.deepEqual(state(), [{ status: "discarded", resolve_reason: "outside" }]);
 });
 
@@ -70,16 +74,17 @@ test("R23: no place is named in this module's answers or rows' words, and a pull
   const w = fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
   w.core.setSetting("jurisdiction_profiles", ["test-port-ellery"], "member:admin");
   const answers = [];
-  const k = await w.c.knock({ content: "minutes of the meeting", note: "n", sourceAddress: "1.1.1.1" });
+  const k = accepted(await w.c.knock({ content: "minutes of the meeting", note: "n", sourceAddress: "1.1.1.1" }));
   answers.push(k, await w.c.knock({ content: "", sourceAddress: "1.1.1.1", knockerSecret: "short" }), w.c.inboxGet("KNOCK-none"),
                w.c.inboxList(null), w.c.doorbellTally({ viewer: "member:m1" }), await w.c.knockerDigestOf("a secret of twenty and more"));
   const pulled = await w.c.pullKnock({ knockId: k.knockId, by: "m1", at: "2026-09-30T10:00:00Z" });
-  answers.push(pulled, w.c.knocksOf({ pseudonym: "knocker-0000-0000-0000-0000" }), w.c.pulledKnocksOf(pulled.capture.sha256));
+  answers.push(pulled, w.c.knocksOf({ pseudonym: "knocker-0000-0000-0000-0000" }), w.c.pulledKnocksOf("capture" in pulled ? pulled.capture.sha256 : undefined));
   assert.ok(!place.test(JSON.stringify(answers)), "no answer names a place");
-  assert.deepEqual(pulled.document.profile.jurisdiction_view, ["test-port-ellery"], "local vocabulary only through the instance's view");
+  assert.deepEqual("document" in pulled && pulled.document ? pulled.document.profile.jurisdiction_view : undefined, ["test-port-ellery"], "local vocabulary only through the instance's view");
   const none = fresh({ evidence: bucket() });
-  const k2 = await none.c.knock({ content: "minutes", sourceAddress: "2.2.2.2" });
-  assert.equal((await none.c.pullKnock({ knockId: k2.knockId, by: "m1" })).document.profile.jurisdiction_view, null, "no setting: no view claimed");
+  const k2 = accepted(await none.c.knock({ content: "minutes", sourceAddress: "2.2.2.2" }));
+  const pulled2 = await none.c.pullKnock({ knockId: k2.knockId, by: "m1" });
+  assert.equal("document" in pulled2 && pulled2.document ? pulled2.document.profile.jurisdiction_view : undefined, null, "no setting: no view claimed");
 });
 
 test("R16: an inbox contact reaches no capture document, receipt or log line; only the member reads answer it", async () => {
@@ -88,16 +93,20 @@ test("R16: an inbox contact reaches no capture document, receipt or log line; on
   const orig = { log: console.log, warn: console.warn, error: console.error };
   for (const k of Object.keys(orig)) console[k] = (...a) => logs.push(a.join(" "));
   try {
-    const k = await f.c.knock({ content: "a tip", note: "n", contact: "tipster@example.org", knockerSecret: "a knocker secret of twenty-plus", sourceAddress: "3.3.3.3" });
+    const k = accepted(await f.c.knock({ content: "a tip", note: "n", contact: "tipster@example.org", knockerSecret: "a knocker secret of twenty-plus", sourceAddress: "3.3.3.3" }));
     const p = await f.c.pullKnock({ knockId: k.knockId, by: "m1", within: (doc) => ({ ok: true, saw: JSON.stringify(doc).includes("tipster") }) });
     const again = await f.c.pullKnock({ knockId: k.knockId, by: "m2" });
-    const reached = JSON.stringify([p, again, f.c.provenance.receipts, f.rows(`SELECT * FROM capture_actors`), f.c.knocksOf({ pseudonym: k.pseudonym }),
-                                    f.c.pulledKnocksOf(p.capture.sha256), logs]);
+    const prov = f.c.provenance;
+    if (!prov) throw new TypeError("Cannot read properties of null (reading 'receipts')");
+    const reached = JSON.stringify([p, again, "receipts" in prov ? prov.receipts : undefined, f.rows(`SELECT * FROM capture_actors`), f.c.knocksOf({ pseudonym: k.pseudonym }),
+                                    f.c.pulledKnocksOf("capture" in p ? p.capture.sha256 : undefined), logs]);
     assert.ok(!reached.includes("tipster"), "no document, receipt, actor, pseudonym read or log line carries it");
-    assert.equal(p.within.saw, false, "nor the document handed to the caller's act");
+    const within = "within" in p ? p.within : undefined;
+    assert.equal(typeof within === "object" && within !== null && "saw" in within ? within.saw : undefined, false, "nor the document handed to the caller's act");
     /* negative control: the member reads answer it */
-    assert.equal(f.c.inboxGet(k.knockId).item.contact, "tipster@example.org");
-    assert.equal(f.c.inboxList(null).inbox[0].contact, "tipster@example.org");
+    assert.equal(accepted(f.c.inboxGet(k.knockId)).item.contact, "tipster@example.org");
+    const page = f.c.inboxList(null);
+    assert.equal("inbox" in page ? page.inbox[0].contact : undefined, "tipster@example.org");
   } finally { Object.assign(console, orig); }
 });
 

@@ -3,7 +3,7 @@
    which answers every registered figure, and the module's exported tables and `themeLegFindings`. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V } from "./fixture.mjs";
+import { world, V, refused } from "./fixture.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 import { CONNECTIONS_COUNT_KEYS, CONNECTION_PAIR_CHECKS, CONNECTION_CHOICE_CHECKS, THEME_CHECKS, THEME_ID_RE,
          THEME_REF_RE, THEME_LEG_KEYS, themeLegFindings } from "../../../src/connections/index.mjs";
@@ -42,7 +42,7 @@ test("R60: the five figures are registered once, at start, through record-core's
   for (const key of CONNECTIONS_COUNT_KEYS) assert.equal(whole[key], 0, `${key} is answered through record-core`);
   const again = w.record.registerCounts("connections", ["connections"], () => ({ connections: 0 }));
   assert.equal(again.ok, false); assert.equal(again.reason, "COUNTS_DECLARED");
-  const other = w.record.registerCounts("someone-else", ["themePlacements"], () => ({ themePlacements: 0 }));
+  const other = refused(w.record.registerCounts("someone-else", ["themePlacements"], () => ({ themePlacements: 0 })));
   assert.equal(other.reason, "COUNTS_DECLARED"); assert.equal(other.heldBy, "connections", "the figure is connections' own");
 });
 

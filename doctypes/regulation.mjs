@@ -61,14 +61,14 @@ import { scanFlatMany, mergedHits, rawMergedHits, referenceBook, counted, spend 
 /** @import { Doctype, DoctypeCtx, Entity, Locate } from "./index.mjs" */
 /** @import { ReferencesCut, ReferenceBook, Tagged } from "./windows.mjs" */
 /** @import { Section, Definition, Exception } from "./sections.mjs" */
+/** @import { TypeDetection } from "../docprofile/doctypes/index.mjs" */
+/** @import { CatalogueEvent } from "../site-profiles/index.mjs" */
+/** @import { SpaceForm } from "../jurisdictions/types.mjs" */
 
 /**
- * What `detect` answers: whether this is an instrument or a code section, how surely (docprofile's `CONFIDENCE`), and
- * the signals that said so (absent on no match).
- * @typedef {Object} RegulationDetection
- * @property {boolean} match
- * @property {string} confidence
- * @property {string[]} [signals]
+ * What `detect` answers: whether this is an instrument or a code section, how surely — a recogniser answer on the one
+ * confidence ladder, docprofile's `TypeDetection` (R4).
+ * @typedef {TypeDetection} RegulationDetection
  */
 /**
  * An instrument this one acts on or cites: its kind (`ordinance`, `resolution`, ...) and its number as its form gives it.
@@ -111,7 +111,7 @@ import { scanFlatMany, mergedHits, rawMergedHits, referenceBook, counted, spend 
  * `code` or null, and why), the structure readings, the instrument's kind, own number (or null and why), title and
  * number of recitals, the other types it also satisfies, and when it was read.
  * @typedef {ReferencesCut & RegulationStructure & {
- *   entities: Entity<RegulationFacts>[],
+ *   entities: Entity[],
  *   form: string | null,
  *   form_why: string | null,
  *   instrument: string | null,
@@ -122,19 +122,6 @@ import { scanFlatMany, mergedHits, rawMergedHits, referenceBook, counted, spend 
  *   also_satisfies: string[],
  *   at: string | null,
  * }} RegulationReading
- */
-/**
- * An event `assess` emits, as site-profiles' `event()` builds it: the catalogue's type and significance, then the detail.
- * @typedef {Object} RegulationEvent
- * @property {string} type
- * @property {string} significance
- * @property {string} [key]
- * @property {string} [label]
- * @property {string[]} [section]
- * @property {string[]} [moved]
- * @property {string | number | null} [was]
- * @property {string | number | null} [now]
- * @property {string} [why]
  */
 /**
  * What was verified unchanged between two readings (R16): the references now named, how many of them were named before,
@@ -149,7 +136,7 @@ import { scanFlatMany, mergedHits, rawMergedHits, referenceBook, counted, spend 
  * @typedef {Object} RegulationAssessment
  * @property {boolean | null} meaningful
  * @property {string | null} significance
- * @property {RegulationEvent[]} events
+ * @property {CatalogueEvent[]} events
  * @property {RegulationConfirmed | null} confirmed
  * @property {boolean} sections_compared
  * @property {string | null} sections_why
@@ -160,7 +147,7 @@ import { scanFlatMany, mergedHits, rawMergedHits, referenceBook, counted, spend 
  * its number is read by.
  * @typedef {Object} EnactmentTag
  * @property {string} kind
- * @property {object[]} forms
+ * @property {SpaceForm[]} forms
  */
 /**
  * The instrument's own caption: its kind, its number (null when blank), and the flattened text after it.
@@ -284,7 +271,7 @@ function regConfirmed(a, b) {
  *  `instrument_changed` naming its path. With no section read on either side nothing is
  *  said about sections, and why (R23, R24). */
 /** @param {RegulationReading} a @param {RegulationReading} b
- *  @returns {{compared: boolean, events: RegulationEvent[], why: string | null}} */
+ *  @returns {{compared: boolean, events: CatalogueEvent[], why: string | null}} */
 function sectionChanges(a, b) {
   const sa = Array.isArray(a.sections) ? a.sections : [], sb = Array.isArray(b.sections) ? b.sections : [];
   if (!sa.length && !sb.length)
@@ -301,7 +288,7 @@ function sectionChanges(a, b) {
   const defsOf = (x, k) => inSec(x.definitions, k).map((d) => d.term).join("\u0000");
   /** @param {RegulationReading} x @param {string} k @param {string} [raw] */
   const excOf = (x, k, raw) => inSec(x.exceptions, k).map((e) => `${e.end - e.start}:${(e.cites || []).join(",")}`).join("|");
-  /** @type {RegulationEvent[]} */
+  /** @type {CatalogueEvent[]} */
   const events = [];
   for (const [k, was] of ma) {
     const now = mb.get(k);
@@ -550,7 +537,7 @@ const TYPE = {
                sections_compared: false, sections_why: localize("doctypes.regulation.one_side_unread", "nothing was read from one of the readings, so nothing is said about its sections"),
                why: localize("doctypes.regulation.unread_either", "nothing could be read from this instrument this time, so nothing is claimed about it either way") };
 
-    /** @type {RegulationEvent[]} */
+    /** @type {CatalogueEvent[]} */
     const events = [];
     /* AN INSTRUMENT'S OWN TEXT MOVING AT THE SAME ADDRESS IS THE SERIOUS ONE. This is
        the class of change the record exists to be able to prove: what a body enacted
@@ -572,7 +559,7 @@ const TYPE = {
     const sec = sectionChanges(a, b);
     for (const e of sec.events) events.push(e);
 
-    /** @type {{gone: Entity<RegulationFacts>[], appeared: Entity<RegulationFacts>[]}} */
+    /** @type {{gone: Entity[], appeared: Entity[]}} */
     const d = diffEntities(a.entities || [], b.entities || []);
     for (const e of d.gone)
       events.push(event("item_pulled", { key: e.key, label: e.label,

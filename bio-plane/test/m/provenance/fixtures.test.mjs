@@ -19,7 +19,9 @@ test("fixtures heldParts: partsOf of a registered multi-part capture is its part
 });
 
 test("fixtures holdsOf: registerHolds answers the stated state of registered and acquired", () => {
-  for (const [registered, acquired] of [[false, false], [true, false], [false, true], [true, true]])
+  /** @type {[boolean, boolean][]} */
+  const states = [[false, false], [true, false], [false, true], [true, true]];
+  for (const [registered, acquired] of states)
     assert.deepEqual(holdsOf({ sha: S, registered, acquired }), { ok: true, sha: S, asked: true, registered, acquired }, `${registered} ${acquired}`);
   assert.deepEqual(holdsWorld({ [S]: { registered: true }, [T]: { acquired: true } }).registerHolds({ sha: T }),
                    { ok: true, sha: T, asked: true, registered: false, acquired: true });
@@ -36,6 +38,7 @@ test("fixtures holdsRegister: registerHolds, registeredFor and containerResolver
 
 test("fixtures homeOf: the home of a registered capture, null where nothing registered it", () => {
   const home = homeOf({ capture: { sha: S, path: "snapshots/a.txt", bytes: 7, encoding: "utf8" }, bundleId: "INFO-2026-0007-x" });
+  assert.ok(home);
   assert.deepEqual({ ...home, registered: typeof home.registered }, { bundleId: "INFO-2026-0007-x", path: "snapshots/a.txt", encoding: "utf8",
                                                                       bytes: 7, registered: "string", authored: false });
   assert.equal(homeOf({ capture: { sha: S }, registered: false }), null);
@@ -54,7 +57,7 @@ test("fixtures homeOfHomed: each named capture is homed in its bundle; an unname
 test("fixtures homeOfWorld: the real homeOf behind a call counter, with a home or none", () => {
   const homed = homeOfWorld({ sha: S, bundleId: "INFO-2026-0003-w" });
   assert.equal(homed.calls(), 0);
-  assert.equal(homed.provenance.homeOf(S).bundleId, "INFO-2026-0003-w");
+  assert.equal(homed.provenance.homeOf(S)?.bundleId, "INFO-2026-0003-w");
   assert.equal(homed.provenance.homeOf(T), null);
   assert.equal(homed.calls(), 2);
   assert.equal(homeOfWorld({ sha: S }).provenance.homeOf(S), null);
@@ -62,7 +65,8 @@ test("fixtures homeOfWorld: the real homeOf behind a call counter, with a home o
 
 test("fixtures provenanceOver: the real provenance over the user's own record-core, membership and promotion", () => {
   const w = world();
-  const p = provenanceOver({ host: { storage: w.st, other: true }, record: w.record, membership: w.membership, promotion: w.promotion,
+  const host = { storage: w.st, other: true };
+  const p = provenanceOver({ host, record: w.record, membership: w.membership, promotion: w.promotion,
                              now: () => w.clock.now });
   assert.notEqual(p, w.prov, "an instance of its own, over the user's modules");
   assert.equal(p.homeOf(S), null);
@@ -78,14 +82,15 @@ test("fixtures registeredHomes: register promotes a bundle with a register docum
   assert.equal(h.provenance.homeOf(S), null, "empty until registered");
   const r = h.register(S, { bundleId: "INFO-2026-0004-r", path: "snapshots/r.bin" });
   assert.equal(r.ok, true, JSON.stringify(r));
-  assert.equal(h.provenance.homeOf(S).bundleId, "INFO-2026-0004-r");
+  assert.equal(h.provenance.homeOf(S)?.bundleId, "INFO-2026-0004-r");
   assert.deepEqual(h.provenance.onTestimony("capture", { check: () => null }), { ok: true, module: "capture" });
   /* the user's own record, membership and promotion */
   const w = world();
-  const own = registeredHomes({ host: { storage: w.st, mine: true }, record: w.record, membership: w.membership, promotion: w.promotion,
+  const host = { storage: w.st, mine: true };
+  const own = registeredHomes({ host, record: w.record, membership: w.membership, promotion: w.promotion,
                                 now: () => w.clock.now });
   assert.equal(own.register(T, { bundleId: "INFO-2026-0005-o" }).ok, true);
-  assert.equal(own.provenance.homeOf(T).bundleId, "INFO-2026-0005-o");
+  assert.equal(own.provenance.homeOf(T)?.bundleId, "INFO-2026-0005-o");
   assert.equal(w.record.head("INFO-2026-0005-o") !== null, true, "promoted into the user's record");
 });
 
@@ -101,6 +106,7 @@ test("fixtures homeOfProject: a project created with no chosen id mints its PROJ
 
 test("fixtures versionChainNoSuchVersion: VERSION_CHAIN_NO_SUCH_VERSION with its check C-24.2", () => {
   const r = versionChainNoSuchVersion();
+  assert.ok("reason" in r);
   assert.deepEqual([r.ok, r.reason, r.check], [false, "VERSION_CHAIN_NO_SUCH_VERSION", "C-24.2"]);
   assert.equal(typeof r.translation, "string");
 });
@@ -115,6 +121,7 @@ function callersStore() {
   const host = { storage: st };
   const record = recordOf(host);
   record.migrate();
+  /** @param {string} captureSha @param {string} bundleId */
   const put = (captureSha, bundleId) => {
     st.sql.exec(`INSERT INTO register (capture_sha, bundle_id, path, bytes) VALUES (?, ?, 'snapshots/x.txt', 5)`, captureSha, bundleId);
     st.sql.exec(`INSERT OR IGNORE INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version, project)
@@ -138,6 +145,7 @@ test("fixtures homeOfOver: the real homeOf over a caller's own storage and regis
   /* a store whose register already has the real schema (a fresh world) is left as it is */
   const w = world();
   const before2 = JSON.stringify([...w.st.sql.exec(`PRAGMA table_info(register)`)]);
-  assert.equal(homeOfOver({ host: { storage: w.st, other: true }, record: w.record }).homeOf(S), null);
+  const host = { storage: w.st, other: true };
+  assert.equal(homeOfOver({ host, record: w.record }).homeOf(S), null);
   assert.equal(JSON.stringify([...w.st.sql.exec(`PRAGMA table_info(register)`)]), before2);
 });

@@ -21,6 +21,19 @@ import { unheldStructure } from "../extraction/fixtures.mjs";
 export const sha = (s) => createHash("sha256").update(typeof s === "string" ? Buffer.from(s, "utf8") : s).digest("hex");
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 
+/* Every op of this module answers a success row or a DEC-49 refusal `{ ok: false } & Record<string, unknown>`; the
+   checker widens each success arm's `ok` to boolean (an inferred return), so the union does not discriminate by `ok`.
+   A test reads the arm it drove the op to: `refused(r)` reads a refusal's `code`/`check`/`detail`; `answered(r)` reads
+   a success's fields. Both only state which arm the test expects — neither changes what runs. */
+/** @param {unknown} r @returns {{ ok: false } & Record<string, unknown>} */
+export const refused = (r) => /** @type {{ ok: false } & Record<string, unknown>} */ (r);
+/** @param {unknown} r @returns {Record<string, any>} */
+export const answered = (r) => /** @type {Record<string, any>} */ (r);
+/* record-core's `readFile` hands back an inline file or a blob reference (or null); the fixture's bundles store their
+   text inline, so a test that reads `.text` states the inline shape it drove into the store. No runtime change. */
+/** @param {unknown} f @returns {string} */
+export const inlineText = (f) => /** @type {{ text: string }} */ (f).text;
+
 /* workerd's `sql.exec` answers a cursor, never an array: rows are read by iterating it (or its `toArray()`/`one()`),
    and `[0]` or `.length` of it is undefined. It also refuses a LIKE or GLOB pattern over 50 bytes ("LIKE or GLOB
    pattern too complex"), which node:sqlite does not (K313). This storage answers as workerd does, so code that indexes
@@ -102,7 +115,9 @@ export function world({ now = "2026-09-27T03:00:00.000Z", env = {} } = {}) {
   capture.migrate();
   const entities = entitiesOf(host, { record, membership, provenance: prov, now: () => clock.now });
   entities.migrate();
-  const k = connectionsOf(host, { record, membership, promotion, content, extraction, capture, entities, env, now: () => clock.now });
+  /* The real providers carry more than this module's dep facades name (K61); the facades describe only what it reads,
+     so the wired-up providers are handed in as the Partial<Deps> the factory accepts. */
+  const k = connectionsOf(host, /** @type {any} */ ({ record, membership, promotion, content, extraction, capture, entities, env, now: () => clock.now }));
   k.migrate();
   let n = 0;
   const w = {
@@ -131,10 +146,13 @@ export function world({ now = "2026-09-27T03:00:00.000Z", env = {} } = {}) {
     /** A revision of a held bundle's bundle.md (its references), every other file carried. */
     revise(id, references) {
       const head = record.head(id);
+      if (!head) throw new Error(`fixture revise: ${id} is not held`);
       const files = [{ path: "bundle.md", text: infoMd(id, references) }];
-      for (const p of record.livePaths(id)) if (p !== "bundle.md") {
+      for (const p of record.livePaths(id) ?? []) if (p !== "bundle.md") {
         const f = record.readFile(id, p);
-        files.push(f.text != null ? { path: p, text: f.text } : { path: p, blobSha: f.blobSha, bytes: f.bytes });
+        if (!f) continue;
+        if ("text" in f && f.text != null) files.push({ path: p, text: f.text });
+        else if ("blobSha" in f) files.push({ path: p, blobSha: f.blobSha, bytes: f.bytes });
       }
       const r = promotion.promote({ bundleId: id, base: head.bundleSha, snapKey: `k${++n}`, author: "member:alice", files,
                                     meta: { object_type: "information" } });

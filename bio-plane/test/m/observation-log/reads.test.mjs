@@ -6,6 +6,7 @@ import { contentAxisFor } from "../../../src/observation-log/index.mjs";
 
 test("R9 latest: the latest row per (level, subject kind, subject), newest first, at most `limit`, narrowed by subject kind", () => {
   const w = world();
+  /** @param {number} s */
   const at = (s) => `2026-09-27T03:00:${String(s).padStart(2, "0")}Z`;
   w.obs.observe(entry({ subject: "a", state: "LOOKED_ABSENT" }), at(1));                                     // 1
   w.obs.observe(entry({ subject: "b", state: "LOOKED_INDETERMINATE" }), at(2));                              // 2
@@ -21,6 +22,7 @@ test("R9 latest: the latest row per (level, subject kind, subject), newest first
   assert.deepEqual(w.obs.latest("internet").map((r) => r.seq), [5]);
   assert.deepEqual(w.obs.latest("meaning"), []);
   const r = w.obs.latest("document", { limit: 1, subjectKind: "address" })[0];
+  assert.ok(r);
   assert.deepEqual(Object.keys(r).sort(), ["actor_class", "at", "authority", "authority_kind", "condition", "detail", "governed",
     "level", "result_kind", "result_ref", "seq", "state", "subject", "subject_kind"]);
 });
@@ -42,6 +44,7 @@ test("R9 byAuthority: one authority's rows in seq order, at most `limit`; firstR
 
 test("R10 verification: last_verified is the latest PRESENT row's `at`, unreachable_since the earliest LOOKED_INDETERMINATE after it; each null when there is none", () => {
   const w = world();
+  /** @param {string} at @param {string} state */
   const s = (at, state) => w.obs.observe(entry({ subject: "x", state, result_kind: state === "PRESENT" ? "capture" : null,
                                                  result_ref: state === "PRESENT" ? "c" : null }), at);
   assert.deepEqual(w.obs.verification("document", "address", "x"), { last_verified: null, unreachable_since: null });
@@ -72,29 +75,31 @@ test("R11 missingCauseAt reads the level's first row: purged with no row at the 
 test("R12 one capture's content axis from its latest extract and derive rows and R11's cause, the two axes never merged", () => {
   const w = world();
   const c = "cap-1";
+  /** @param {string | null} registeredAt */
   const axis = (registeredAt) => {
     const { extraction, index } = w.obs.contentRows(c);
-    return contentAxisFor({ observed: extraction ? extraction.state : null, unitIndex: true,
-      unitsComplete: index ? index.state === "PRESENT" : null, indexObserved: index ? index.state : null,
-      indexReason: index ? (index.bound || index.detail) : null,
+    return contentAxisFor({ observed: extraction ? /** @type {string | null} */ (extraction.state) : null, unitIndex: true,
+      unitsComplete: index ? index.state === "PRESENT" : null, indexObserved: index ? /** @type {string | null} */ (index.state) : null,
+      indexReason: index ? /** @type {string | null} */ (index.bound || index.detail) : null,
       missingCause: extraction ? null : w.obs.missingCauseAt("content", { registeredAt }) });
   };
   assert.deepEqual([axis("t").state, axis("t").missing_cause], ["undetermined", "purged"]);
   w.obs.observe(entry({ level: "content", subject_kind: "capture", subject: "other" }), "2026-09-27T03:00:00Z");
   assert.equal(axis("2026-09-27T04:00:00Z").state, "not_extracted");
-  w.obs.observeIndexed("B", c, { written: 3, offered: 3, bytes: 9, over_bound: 0 }, { hadText: true });
+  w.obs.observeIndexed("B", c, { written: 3, offered: 3, bytes: 9, over_bound: 0, truncated: 0, unaddressable: 0 }, { hadText: true });
   assert.equal(w.obs.contentRows(c).extraction, null, "an index row is never read as the extraction");
   assert.equal(axis("2026-09-27T04:00:00Z").state, "not_extracted");
   w.obs.observe(entry({ level: "content", subject_kind: "capture", subject: c, authority_kind: "extract", state: "PRESENT", result_kind: "reading", result_ref: c }));
   assert.equal(axis(null).state, "indexed_full");
-  w.obs.observeIndexed("B", c, { written: 2, offered: 5, bytes: 9, over_bound: 3 }, { hadText: true });
+  w.obs.observeIndexed("B", c, { written: 2, offered: 5, bytes: 9, over_bound: 3, truncated: 0, unaddressable: 0 }, { hadText: true });
   assert.equal(axis(null).state, "indexed_partial");
   const rows = w.obs.contentRows(c);
-  assert.deepEqual([rows.extraction.authority_kind, rows.index.authority_kind, rows.index.state], ["extract", "derive", "partial"]);
+  assert.deepEqual([rows.extraction?.authority_kind, rows.index?.authority_kind, rows.index?.state], ["extract", "derive", "partial"]);
 });
 
 test("R29 the read contract: observation_log, leads and lead_shares hold the stated columns with their meaning, and only this module writes them", () => {
   const w = world();
+  /** @param {string} t */
   const cols = (t) => w.rows(`PRAGMA table_info(${t})`).map((c) => c.name);
   assert.deepEqual(cols("observation_log"), ["seq", "at", "actor_class", "actor", "authority_kind", "authority", "level", "subject_kind",
     "subject", "state", "governed", "condition", "bound", "terminal", "result_kind", "result_ref", "detail"]);
@@ -103,6 +108,7 @@ test("R29 the read contract: observation_log, leads and lead_shares hold the sta
   // meaning: a row written through the module reads back in those columns as stated
   w.obs.observe(entry({ governed: true, state: "LOOKED_INDETERMINATE", condition: "governor-holding-host", bound: "b" }), "2026-09-27T03:00:00Z");
   const r = w.row(`SELECT * FROM observation_log WHERE seq = 1`);
+  assert.ok(r);
   assert.deepEqual([r.at, r.governed, r.terminal, r.condition, r.bound], ["2026-09-27T03:00:00Z", 1, 0, "governor-holding-host", "b"]);
   w.project("PROJ-A"); w.participant("PROJ-A", "alice");
   const L = w.obs.lead({ words: "w", locator: "l", author: "alice" });

@@ -21,9 +21,11 @@ import { fixtureReadings, answerOf } from "./r37-readings.mjs";
 import { parsesOf } from "./r38-readings.mjs";
 import { KINDS } from "./r38-texts.mjs";
 import { CASES } from "./golden-cases.mjs";
+import { asLocate } from "./fixtures.mjs";
 /** @import { ReadingAnswer } from "./r37-readings.mjs" */
 /** @import { ParsesAnswer } from "./r38-readings.mjs" */
 /** @import { DoctypeCtx } from "../index.mjs" */
+/** @import { TypeDetection } from "../../docprofile/doctypes/index.mjs" */
 
 /**
  * `fixtures/r37-answers.json`: the answers of the eight types on every fixture reading before R37, by the reading's id.
@@ -146,9 +148,9 @@ test("R37 padding a fixture with a long text that says nothing leaves each type'
         checked++;
       }
       if (["meeting_minutes", "meeting_agenda", "staff_report", "staff_directory"].includes(t.key)) {
-        const ref = JSON.stringify(t.parse({ ...c.ctx, text, locate: (o) => ({ at: o }), alsoSatisfies: () => [] }));
+        const ref = JSON.stringify(t.parse({ ...c.ctx, text, locate: asLocate((o) => ({ at: o })), alsoSatisfies: () => [] }));
         for (const n of pads)
-          assert.equal(JSON.stringify(t.parse({ ...c.ctx, text: text + "\n" + filler(n), locate: (o) => ({ at: o }), alsoSatisfies: () => [] })), ref, `${c.id} ${t.key} parse ${n}`);
+          assert.equal(JSON.stringify(t.parse({ ...c.ctx, text: text + "\n" + filler(n), locate: asLocate((o) => ({ at: o })), alsoSatisfies: () => [] })), ref, `${c.id} ${t.key} parse ${n}`);
       }
     }
   }
@@ -233,7 +235,7 @@ test("R37 readText over the three govinfo volumes, every type registered, answer
    `ctx.pages` (its R38); until then the types' own part above is what is measured. */
 async function docprofileHandsPages() {
   let seen = /** @type {unknown} */ (null);
-  const probe = { key: "r37_probe", label: "probe", version: 1, contract: "substance", detect: /** @param {DoctypeCtx & {pages?: unknown}} ctx */ (ctx) => { seen = ctx.pages; return { match: false, confidence: "none" }; },
+  const probe = { key: "r37_probe", label: "probe", version: 1, contract: "substance", detect: /** @param {DoctypeCtx & {pages?: unknown}} ctx @returns {TypeDetection} */ (ctx) => { seen = ctx.pages; return { match: false, confidence: "none" }; },
                   parse: () => ({}), assess: () => ({}) };
   registerDoctype(probe);
   readText({ document: "a\nb", pages: [{ page: 1, text: "a" }, { page: 2, text: "b" }] });

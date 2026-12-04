@@ -6,11 +6,16 @@ import assert from "node:assert/strict";
 import { world, provDoc, infoMd, sha, V } from "./fixture.mjs";
 import { PROVENANCE_ACT_CHECKS, registerChecks, withRegisterChecks } from "../../../src/provenance/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
+/** @import { Cap } from "./fixture.mjs" */
+
+/** @typedef {ReturnType<typeof world>} World */
+/** @typedef {{bundle?: unknown, capture?: unknown, outcome?: unknown, authority?: unknown, basis?: unknown, by?: unknown, viewer?: unknown}} DecideArgs */
 
 const B = "INFO-2026-0001-a";
 const T = "2026-09-27T03:00:00Z";
 
 /* A record holding one document whose register states authority `determined` by acquisition. */
+/** @param {object} [over] */
 function held(over = {}) {
   const w = world({ now: "2026-09-27T03:00:00.000Z" });
   const a = w.cap("a");
@@ -18,12 +23,18 @@ function held(over = {}) {
   assert.equal(r.ok, true, JSON.stringify(r));
   return { w, a };
 }
+/** @param {World} w @param {Cap} a @param {DecideArgs} [over] */
 const decide = (w, a, over = {}) => w.prov.declareAuthority({ bundle: B, capture: a.sha, outcome: "determined", authority: "City Clerk",
   basis: "named on the letterhead", by: V("ruth"), viewer: V("ruth"), ...over });
-const rowOf = (r, code) => assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation],
+/** @param {ReturnType<typeof decide>} r @param {keyof typeof PROVENANCE_ACT_CHECKS} code */
+const rowOf = (r, code) => {
+  assert.ok("check" in r, code);
+  assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation],
   [false, code, code, PROVENANCE_ACT_CHECKS[code].check, PROVENANCE_ACT_CHECKS[code].translation], code);
+};
 
 /* The register's C-18.9 findings over a document at `verified`, as the gate asks them with the record's resolver. */
+/** @param {World} w @param {object} doc */
 function c189(w, doc) {
   const md = infoMd(B, { state: "verified" });
   return registerChecks({ files: new Map([["bundle.md", md], ["data/provenance.json", JSON.stringify({ documents: [doc] })]]),
@@ -39,10 +50,13 @@ test("R65: a member's decision is dated, attributed and append-only, and its ans
   const e = decide(w, a, { by: V("sam"), viewer: V("sam"), outcome: "undetermined_after_review", authority: undefined,
                            basis: "the office was written to and did not answer" });
   assert.equal(e.ok, true, JSON.stringify(e));
+  assert.ok("seq" in e);
   assert.deepEqual([e.seq, e.authority, e.at], [2, null, "2026-09-28T00:00:00Z"]);
   assert.equal(w.count("authority_decisions"), 2, "append-only: the first stays");
   /* A `sha256:`-prefixed, upper-case digest names the same capture (R5's spelling). */
-  assert.equal(decide(w, a, { capture: `sha256:${a.sha.toUpperCase()}` }).seq, 3);
+  const f = decide(w, a, { capture: `sha256:${a.sha.toUpperCase()}` });
+  assert.ok("seq" in f);
+  assert.equal(f.seq, 3);
   /* Bounds: the issuer at 500 and the basis at 2,000 are kept whole. */
   assert.equal(decide(w, a, { authority: "x".repeat(500), basis: "y".repeat(2000) }).ok, true);
 });
@@ -53,10 +67,13 @@ test("R65: each refusal carries its catalogue row and writes nothing, and the sa
   for (const who of ["class:ai", "class:admin", "token:member", "", null, undefined]) {
     rowOf(decide(w, a, { by: who }), "AUTHORITY_NOT_A_MEMBER");
   }
-  assert.equal(decide(w, a, { viewer: "stranger" }).reason, "NO_SUCH_BUNDLE", "a bundle the viewer may not see answers as absent");
-  assert.equal(decide(w, a, { bundle: "INFO-2026-0404-x" }).reason, "NO_SUCH_BUNDLE");
-  assert.equal(decide(w, a, { bundle: "" }).reason, "NO_SUCH_BUNDLE");
-  assert.equal(decide(w, a, { bundle: "INFO-2026-0404-x" }).check, undefined, "NO_SUCH_BUNDLE has no catalogue row (REC-64)");
+  const unseen = decide(w, a, { viewer: "stranger" }), absent = decide(w, a, { bundle: "INFO-2026-0404-x" });
+  const unnamed = decide(w, a, { bundle: "" }), absentAgain = decide(w, a, { bundle: "INFO-2026-0404-x" });
+  assert.ok("reason" in unseen && "reason" in absent && "reason" in unnamed);
+  assert.equal(unseen.reason, "NO_SUCH_BUNDLE", "a bundle the viewer may not see answers as absent");
+  assert.equal(absent.reason, "NO_SUCH_BUNDLE");
+  assert.equal(unnamed.reason, "NO_SUCH_BUNDLE");
+  assert.equal("check" in absentAgain ? absentAgain.check : undefined, undefined, "NO_SUCH_BUNDLE has no catalogue row (REC-64)");
   rowOf(decide(w, a, { capture: sha("nowhere") }), "AUTHORITY_NOT_A_DOCUMENT");
   rowOf(decide(w, a, { capture: "" }), "AUTHORITY_NOT_A_DOCUMENT");
   /* A capture another bundle holds is no document of this one. */
@@ -77,7 +94,7 @@ test("R65: each refusal carries its catalogue row and writes nothing, and the sa
 });
 
 test("R65: each refusal has its own catalogue id and a translation a member reads", () => {
-  for (const code of ["AUTHORITY_NOT_A_MEMBER", "AUTHORITY_NOT_A_DOCUMENT", "AUTHORITY_NO_BASIS", "AUTHORITY_NO_ISSUER", "AUTHORITY_OUTCOME_UNKNOWN"]) {
+  for (const code of /** @type {const} */ (["AUTHORITY_NOT_A_MEMBER", "AUTHORITY_NOT_A_DOCUMENT", "AUTHORITY_NO_BASIS", "AUTHORITY_NO_ISSUER", "AUTHORITY_OUTCOME_UNKNOWN"])) {
     const row = PROVENANCE_ACT_CHECKS[code];
     assert.match(row.check, /^C-103\.\d+$/, code);
     assert.equal(typeof row.translation, "string", code);
@@ -99,23 +116,28 @@ test("R66: authorityOf answers the standing decision over the register's value, 
   w.clock.now = "2026-09-28T00:00:00.000Z";
   decide(w, a, { by: V("sam"), viewer: V("sam"), outcome: "undetermined_after_review", authority: undefined, basis: "no issuer could be found" });
   const after = w.prov.authorityOf(B, a.sha);
+  assert.ok(after);
   assert.deepEqual([after.authority_state, after.authority, after.basis, after.by, after.at, after.reviewed],
                    ["undetermined", null, "no issuer could be found", V("sam"), "2026-09-28T00:00:00Z", true]);
-  assert.deepEqual(after.history.map((e) => [e.source, e.authority_state, e.authority, e.seq ?? null]),
+  assert.deepEqual(after.history.map((e) => [e.source, e.authority_state, e.authority, "seq" in e ? e.seq : null]),
                    [["register", "determined", "the publisher", null], ["decision", "determined", "City Clerk", 1],
                     ["decision", "undetermined", null, 2]]);
-  assert.equal(after.history[1].outcome, "determined");
-  assert.equal(after.history[2].outcome, "undetermined_after_review");
+  const [, h1, h2] = after.history;
+  assert.ok(h1 && "outcome" in h1 && h2 && "outcome" in h2);
+  assert.equal(h1.outcome, "determined");
+  assert.equal(h2.outcome, "undetermined_after_review");
   /* The later decision stands, whatever it is. */
   w.clock.now = "2026-09-29T00:00:00.000Z";
   decide(w, a, { authority: "County Recorder" });
   const last = w.prov.authorityOf(B, a.sha);
+  assert.ok(last);
   assert.deepEqual([last.authority_state, last.authority, last.reviewed, last.history.length], ["determined", "County Recorder", false, 4]);
 });
 
 test("R66: a capture with neither a register value nor a decision answers null, and the register's undetermined state is the first entry", () => {
   const { w, a } = held({ authority: undefined, authority_state: "undetermined", authority_basis: "nothing was established" });
   const first = w.prov.authorityOf(B, a.sha);
+  assert.ok(first);
   assert.deepEqual([first.authority_state, first.authority, first.basis, first.reviewed, first.history.length],
                    ["undetermined", null, "nothing was established", false, 1]);
   assert.equal(w.prov.authorityOf(B, sha("nowhere")), null);
@@ -130,10 +152,11 @@ test("R66: a capture with neither a register value nor a decision answers null, 
   assert.equal(w2.prov.declareAuthority({ bundle: "INFO-2026-0003-c", capture: d.sha, outcome: "determined", authority: "Mayor",
     basis: "signature", by: V("ruth"), viewer: V("ruth") }).ok, true);
   const only = w2.prov.authorityOf("INFO-2026-0003-c", d.sha);
+  assert.ok(only);
   assert.deepEqual([only.authority, only.history.map((e) => e.source)], ["Mayor", ["decision"]]);
   /* An older document carries an authority and no state, which reads determined. */
   const w3 = held({ authority_state: undefined, authority: "the publisher" });
-  assert.equal(w3.w.prov.authorityOf(B, w3.a.sha).authority_state, "determined");
+  assert.equal(w3.w.prov.authorityOf(B, w3.a.sha)?.authority_state, "determined");
   /* Writes nothing, never throws. */
   const snap = w.snapshot();
   w.prov.authorityOf(B, a.sha); w.prov.authorityOf(null, null);
@@ -146,7 +169,7 @@ test("R66: after a decision the C-18.9 check reads the new state, and before it 
   /* Undetermined and silent at verified: found; the decision's dated basis answers it. */
   const silent = { ...provDoc(a), authority: undefined, authority_state: "undetermined", authority_basis: "", provenance_chain: chain };
   assert.equal(c189(w, silent).length, 1, "before the decision the old state is read");
-  assert.match(c189(w, silent)[0].message, /states no authority_basis/);
+  assert.match(c189(w, silent)[0]?.message ?? "", /states no authority_basis/);
   decide(w, a, { outcome: "undetermined_after_review", authority: undefined, basis: "asked the office twice; no answer by 2026-09-27" });
   assert.deepEqual(c189(w, silent), [], "after it, the decision's state and basis are read");
   /* Determined with no authority named: found; the decision names one. */
@@ -154,7 +177,7 @@ test("R66: after a decision the C-18.9 check reads the new state, and before it 
   const a2 = w2.cap("a");
   const unnamed = { ...provDoc(a2), authority: "", authority_state: "determined", provenance_chain: chain };
   assert.equal(c189(w2, unnamed).length, 1);
-  assert.match(c189(w2, unnamed)[0].message, /no authority named/);
+  assert.match(c189(w2, unnamed)[0]?.message ?? "", /no authority named/);
   w2.prov.declareAuthority({ bundle: B, capture: a2.sha, outcome: "determined", authority: "City Clerk", basis: "letterhead", by: V("ruth"), viewer: V("ruth") });
   assert.deepEqual(c189(w2, unnamed), []);
   /* A later decision is the one read: back to undetermined and silent can never happen (a basis is required), so the
@@ -166,10 +189,10 @@ test("R66: after a decision the C-18.9 check reads the new state, and before it 
      the record's resolver the document's own state is read and found. */
   const md = infoMd(B, { state: "verified" });
   const image = { "bundle.md": md, "data/provenance.json": JSON.stringify({ documents: [silent] }), [a.path]: a.text };
-  const gate = { ok: true, findings: [], warnings: 0 };
-  const authorityFindings = (g) => g.findings.filter((x) => x.check === "C-18.9");
-  assert.deepEqual(authorityFindings(withRegisterChecks(image, gate, w.prov.containerResolver())), []);
-  assert.equal(authorityFindings(withRegisterChecks(image, gate, null)).length, 1);
+  /** @param {{findings: unknown[]}} g */
+  const authorityFindings = (g) => g.findings.filter((x) => typeof x === "object" && x !== null && "check" in x && x.check === "C-18.9");
+  assert.deepEqual(authorityFindings(withRegisterChecks(image, { ok: true, findings: [], warnings: 0 }, w.prov.containerResolver())), []);
+  assert.equal(authorityFindings(withRegisterChecks(image, { ok: true, findings: [], warnings: 0 }, null)).length, 1);
 });
 
 test("R66: a document with no decision reads as its own (control), and a decision on one capture touches no other", () => {
@@ -179,11 +202,11 @@ test("R66: a document with no decision reads as its own (control), and a decisio
   const chain = [{ who: "instance x", asserts: "y", bound: false, via: "direct" }];
   const silentB = { ...provDoc(b), authority: undefined, authority_state: "undetermined", authority_basis: "", provenance_chain: chain };
   decide(w, a);
-  assert.equal(w.prov.containerResolver().authority(b.sha), null);
-  assert.equal(w.prov.containerResolver().authority(a.sha).authority, "City Clerk");
+  assert.equal(w.prov.containerResolver().authority?.(b.sha), null);
+  assert.equal(w.prov.containerResolver().authority?.(a.sha)?.authority, "City Clerk");
   assert.equal(c189(w, silentB).length, 1, "b was never decided");
-  assert.equal(w.prov.containerResolver().authority(undefined), null);
-  assert.equal(w.prov.containerResolver().authority(sha("nowhere")), null);
+  assert.equal(w.prov.containerResolver().authority?.(undefined), null);
+  assert.equal(w.prov.containerResolver().authority?.(sha("nowhere")), null);
 });
 
 test("R67: a machine or AI identity never decides; a member's decision does", () => {
@@ -197,14 +220,14 @@ test("R67: a machine or AI identity never decides; a member's decision does", ()
   assert.equal(w.count("authority_decisions"), 0);
   /* The member's decision, by contrast, is the standing value. */
   decide(w, a, { authority: "County Recorder" });
-  assert.equal(w.prov.authorityOf(B, a.sha).authority, "County Recorder");
+  assert.equal(w.prov.authorityOf(B, a.sha)?.authority, "County Recorder");
   /* Nothing else the module offers writes a decision: a testimony, a receipt and an origin leave the table as it is. */
   const n = w.count("authority_decisions");
   w.prov.testify({ words: "I saw it.", observedAt: "2026-09-20", author: V("ruth") });
   w.prov.recordReceipt({ addressNorm: "e.org/a", captureSha: a.sha, retrieved: T });
   w.prov.declareOrigin({ bundleId: B, system: "The portal", by: V("ruth"), viewer: V("ruth") });
   assert.equal(w.count("authority_decisions"), n);
-  assert.equal(w.prov.authorityOf(B, a.sha).authority, "County Recorder");
+  assert.equal(w.prov.authorityOf(B, a.sha)?.authority, "County Recorder");
 });
 
 test("R65, R41: the decisions are declared to purge with the module's other tables: a bundle purge takes its own, and another declaration of the table is refused", () => {
@@ -217,6 +240,7 @@ test("R65, R41: the decisions are declared to purge with the module's other tabl
   assert.deepEqual(w.rows(`SELECT bundle_id, capture_sha FROM authority_decisions ORDER BY bundle_id`).map((r) => [r.bundle_id, r.capture_sha]),
                    [[B, a.sha], ["INFO-2026-0002-b", b.sha]]);
   const again = w.record.declarePurge("someone-else", ["authority_decisions"]);
+  assert.ok("reason" in again);
   assert.deepEqual([again.ok, again.reason, again.declaredBy], [false, "TABLE_DECLARED", "provenance"]);
   w.record.purge({ bundleId: B });
   assert.deepEqual(w.rows(`SELECT bundle_id FROM authority_decisions`).map((r) => r.bundle_id), ["INFO-2026-0002-b"]);

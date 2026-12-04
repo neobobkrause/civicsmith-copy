@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, connectionsOps } from "../../../src/connections/index.mjs";
-import { world, V, sha } from "./fixture.mjs";
+import { world, V, sha, answered } from "./fixture.mjs";
 
 const E = "ENT-2026-0001", F = "ENT-2026-0002";
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b";
@@ -122,7 +122,7 @@ test("R71 connections declares themepropose: the theme and the target are requir
 test("R71 connections declares themeread: nothing is required, and a field outside accepts is dropped", async () => {
   await holds("themeread", { viewer: V("alice") }, {}, {});
   const { w, theme } = await base();
-  const read = (params) => connectionsOps(w.k, new URL("http://x/?" + new URLSearchParams({ op: "themeread", viewer: V("alice"), ...params })), null, {}).themeread();
+  const read = (params) => answered(connectionsOps(w.k, new URL("http://x/?" + new URLSearchParams({ op: "themeread", viewer: V("alice"), ...params })), null, {}).themeread());
   assert.equal(read({ id: theme }).theme_id, theme, "id is read");
   assert.equal(read({ q: "no such idea" }).themes.length, 0, "q is read");
   assert.equal(read({ limit: "1" }).limit, 1, "limit is read");

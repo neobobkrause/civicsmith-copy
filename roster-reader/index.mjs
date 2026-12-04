@@ -19,14 +19,29 @@ export { rosterSource, LEVEL_READ, LEVEL_NOT_READ } from "./source.mjs";
 export { ROSTER_FLOOR, ROSTER_SHARE, DIRECTORY_FLOOR } from "./staff-roster.mjs";
 export { CHART_FLOOR, CHART_MIN_LABELS, CHART_SHARE, CHART_SHORT } from "./org-chart.mjs";
 export { staffRoster, orgChart };
+/** @import { StaffRosterType } from "./staff-roster.mjs" */
+/** @import { OrgChartType } from "./org-chart.mjs" */
+/**
+ * One of this module's two content types.
+ * @typedef {StaffRosterType | OrgChartType} RosterType
+ */
+/**
+ * A registry's `register` function, as docprofile's registry seam hands it.
+ * @typedef {(type: RosterType) => unknown} RegisterFn
+ */
 
 /* The order is load-bearing (`docprofile` R4: the first CERTAIN match wins): the roster first, because a
    roster's rows are its own evidence, while a chart's boxes are also printed in a roster's post lines. */
+/** @type {readonly RosterType[]} */
 export const ROSTER_TYPES = Object.freeze([staffRoster, orgChart]);
 
+/** @type {WeakMap<RegisterFn, Set<string>>} */
 const DONE = new WeakMap();
 /** Calls `register` once per type, in ROSTER_TYPES' order. Called twice with the same `register`, it
- *  registers nothing the second time. */
+ *  registers nothing the second time.
+ *  @param {RegisterFn} register
+ *  @returns {string[]} the keys of the types, in order
+ *  @throws {TypeError} when `register` is not a function */
 export function registerRosterTypes(register) {
   if (typeof register !== "function") throw new TypeError("registerRosterTypes: register must be a function");
   const done = DONE.get(register) || new Set();
