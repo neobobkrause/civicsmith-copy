@@ -36,6 +36,42 @@ export * from "./vocabulary.mjs";
 export { AI_RUN_CHECKS, LEAD_CHECKS, LEAD_ID_RE, OBSERVATION_CHECKS, OBSERVATION_CHECK_KEYS } from "./checks.mjs";
 export { OBSERVATION_LOG_SCHEMA, OBSERVATION_LOG_TABLES, observationLogOwns } from "./schema.mjs";
 
+/** @import { SqlHandle, SqlValue, Row, RecordContext } from "../record-core/index.mjs" */
+/** @import { Reading, ObservationRow, Refusal, ObservationReferent, ResolutionMatch } from "./vocabulary.mjs" */
+
+/** A record-core instance, as `recordOf` answers it. @typedef {ReturnType<typeof recordOf>} RecordInstance */
+/** A membership instance, as `membershipOf` answers it. @typedef {ReturnType<typeof membershipOf>} MembershipInstance */
+/** The Durable Object storage this module reads its SQL from. Its `exec` is stated to membership's narrower row kind so
+ *  the handle satisfies both membership's `StoreContext` and record-core's looser handle (record-core reads it as
+ *  `unknown`; their iterator type arguments and value kinds differ). @typedef {{ readonly sql: { exec(query: string, ...bindings: unknown[]): Iterable<{ readonly [column: string]: string | number | bigint | null }, undefined, undefined> } }} Storage */
+/** A viewer/credential stamp the control plane hands in (membership reads it). @typedef {unknown} Viewer */
+
+/** What a provider's registration answers (an ok flag, else a refusal with its fields). @typedef {{ readonly ok?: unknown, readonly [field: string]: unknown } | null | undefined | void} RegResult */
+
+/** The reading-notice `indexed` figures (extraction R24). @typedef {{ readonly written: number, readonly bytes: number, readonly truncated: number, readonly over_bound: number, readonly unaddressable: number, readonly offered: number }} ReadingIndex */
+
+/** provenance's receipt (its R47; R5). @typedef {{ address_norm?: unknown, capture_sha?: unknown, via?: unknown, retrieved?: string | null, observation?: unknown, context?: { observe?: unknown, actorClass?: unknown, actor?: unknown, authorityKind?: unknown, authority?: unknown } | null }} Receipt */
+/** provenance's testimony projection (its R52; R30). @typedef {{ bundleId?: unknown, captureSha?: unknown, author?: unknown, earlier?: { content?: { content_id?: unknown } | null } | null }} Testimony */
+/** extraction's reading notice (its R24; R6–R8). @typedef {{ reading: Reading, bundleId?: unknown, captureSha?: unknown, indexed?: ReadingIndex | null, author?: unknown }} ReadingNotice */
+/** extraction's index notice (its R62; R7). @typedef {{ captureSha?: unknown, container?: unknown, indexed?: ReadingIndex | null, author?: unknown, bundleId?: unknown }} IndexNotice */
+/** capture's observation event (its R26; R31). @typedef {{ row?: Record<string, unknown> | null, at?: string | null }} CaptureObservation */
+/** entities' resolve-attempt payload (its R13; R8). @typedef {{ captureSha?: unknown, bundleId?: unknown, ref?: unknown, matches?: ReadonlyArray<ResolutionMatch> | null, considered?: unknown, resolvedBy?: unknown }} ResolutionPayload */
+/** connections' derivation payload (its R3; R8). @typedef {{ entityId?: unknown, count?: number | null, documents?: number | null, truncated?: boolean, entityKnown?: boolean | null, assertedBy?: unknown }} DerivationPayload */
+/** the argument connections' provider hands `derivationStatementFor` (its R5). @typedef {{ enteredAt?: string | null, hasArtifact?: boolean }} DerivationStatementArg */
+
+/** @typedef {{ onReceipt?: (module: string, fn: (e: Receipt) => unknown) => RegResult, onTestimony?: (module: string, fns: { project: (t: Testimony) => unknown }) => RegResult, register?: unknown }} ProvenanceDep */
+/** @typedef {{ onReading?: (module: string, fn: (e: ReadingNotice) => unknown) => RegResult, onIndexed?: (module: string, fn: (e: IndexNotice) => unknown) => RegResult }} ExtractionDep */
+/** @typedef {{ on?: (event: string, module: string, fn: (e: CaptureObservation) => unknown) => RegResult }} CaptureDep */
+/** @typedef {{ onResolveAttempt?: (module: string, fn: (e: ResolutionPayload) => unknown) => RegResult }} EntitiesDep */
+/** @typedef {{ onDerived?: (module: string, fn: (e: DerivationPayload) => unknown) => RegResult, registerDerivationProvider?: (module: string, fn: (id: unknown, o: DerivationStatementArg) => unknown) => RegResult }} ConnectionsDep */
+
+/** The composition root's dependencies for `observationLogOf`. @typedef {{ storage?: Storage, record?: RecordInstance, membership?: MembershipInstance, now?: (() => number) | null, provenance?: ProvenanceDep | null, extraction?: ExtractionDep | null, capture?: CaptureDep | null, entities?: EntitiesDep | null, connections?: ConnectionsDep | null }} Deps */
+
+/** An op handler body for one of this module's lead ops. @typedef {Record<string, unknown> | null} OpBody */
+/** A later module's resolver of a `sweep`/`run`/`step` authority (R13): bundle ids, a decision, or null. @typedef {(authority: string, viewer: Viewer) => readonly string[] | boolean | null} Resolver */
+/** A registered later-found listener (R37). @typedef {{ module: string, fn: (arg: { earlier: Row, observation: Row }) => unknown }} AnsweredListener */
+/** A lead row as the `leads` table holds it. @typedef {{ lead_id: SqlValue, author: SqlValue, words: SqlValue, locator: SqlValue, at: SqlValue }} LeadRow */
+
 /* WHICH CONTAINERS HAVE AN INDEXING UNIT ARM AT ALL, which is a DIFFERENT
  * question from whether a given capture produced units and must not be folded
  * into it. An HTML page with no `dom` producer is the none-with-a-reason member
@@ -97,7 +133,8 @@ export const OBSERVATION_LOG_MODULE = "observation-log";
 /** WHO LOOKED, DERIVED AND NEVER GUESSED (R5–R8). `contentMintState` is the record's existing predicate for reading a
  *  principal as member / machine / the plane and it is CONSUMED rather than copied. A look with no author is the
  *  plane's own, which is what `actor_class = plane` means and why `actor` is then NULL: attributing a look to a member
- *  who did not make it is a false attribution in the one field that says who looked. */
+ *  who did not make it is a false attribution in the one field that says who looked.
+ *  @param {unknown} author @returns {{ actorClass: string, actor: string | null }} */
 function actorOf(author) {
   const mint = contentMintState(author);
   const actorClass = mint === "member_marked" ? "member" : mint === "machine_marked" ? "machine" : "plane";
@@ -118,6 +155,7 @@ function actorOf(author) {
  *  onto `enteredAfterFirstRow`; the probes that fetch `hasArtifact` are the caller's, since they read other modules'
  *  tables. A TERNARY HERE WOULD BE SILENTLY WRONG — every one of the three answers is a truthy string — which is why
  *  the three arms are spelled out. */
+/** @param {{ hasArtifact?: boolean, registeredAt?: string | null, firstRowAt?: string | null }} [arg] @returns {string} */
 export function missingCause({ hasArtifact = false, registeredAt = null, firstRowAt = null } = {}) {
   if (hasArtifact === true) return "pre_log";
   if (!firstRowAt) return "purged";
@@ -130,21 +168,26 @@ export function missingCause({ hasArtifact = false, registeredAt = null, firstRo
 }
 
 export class ObservationLog {
+  /** @param {{ storage: Storage, record: RecordInstance, membership: MembershipInstance, now?: (() => number) | null }} arg */
   constructor({ storage, record, membership, now = null }) {
     this.storage = storage;
     this.sql = storage.sql;
     this.record = record;
     this.membership = membership;
     this.now = typeof now === "function" ? now : () => Date.now();
+    /** @type {Map<string, Resolver>} */
     this.resolvers = new Map();
+    /** @type {AnsweredListener[]} */
     this.answeredListeners = [];
     this.listening = false;
     this.indexListening = false;
     this.captureListening = false;
   }
 
+  /** @param {string} q @param {...unknown} a @returns {Row[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
-  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
+  /** @param {string} q @param {...unknown} a @returns {Row | null} */
+  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? (r[0] ?? null) : null; }
 
   /** The module's tables (R22, R23). */
   migrate() { migrateObservationLog(this.sql); }
@@ -170,8 +213,11 @@ export class ObservationLog {
    *  EVERY REFUSAL IS READ OUT OF THE MAP AND NONE IS TYPED HERE. `checkObservation` is pure and holds the whole
    *  judgement; this method's only job is to put a judged row in. The entry is handed to it in the SHAPE THE TABLE
    *  STORES, so what was judged and what is written are the same object. */
+  /** @param {Record<string, unknown> | null | undefined} entry @param {string | null} [at] @param {unknown} [terminal] @returns {Refusal | null} */
   observe(entry, at = null, terminal = 0) {
+    /** @type {Record<string, unknown>} */
     const e = entry && typeof entry === "object" ? entry : {};
+    /** @param {string} snake @param {string} camel @param {unknown} [dflt] @returns {unknown} */
     const pick = (snake, camel, dflt = null) =>
       (e[snake] !== undefined ? e[snake] : e[camel] !== undefined ? e[camel] : dflt);
     const row = {
@@ -196,6 +242,7 @@ export class ObservationLog {
     return null;
   }
 
+  /** @param {Record<string, unknown>} row @param {string} when @param {unknown} terminal @returns {void} */
   #insert(row, when, terminal) {
     /* `seq` is assigned by SQLite as the rowid, which is store-wide and monotonic (R4). It is not reused, because
        nothing deletes a row: the only DELETE is the whole-store purge, after which the table is empty. */
@@ -226,6 +273,7 @@ export class ObservationLog {
    *  `subject`, as R9 and R10 key one) that stands `LOOKED_ABSENT` or `LOOKED_INDETERMINATE`, meaning no `PRESENT`
    *  has answered it since, is handed to every registered listener as `{earlier, observation}`, oldest first. Nothing
    *  here changes either row (R22). One index walk on `observation_log_frontier`. */
+  /** @param {Record<string, unknown>} row @returns {void} */
   #tellAnswered(row) {
     const cols = `seq, at, actor_class, actor, authority_kind, authority, level, subject_kind, subject, state, governed,
                   condition, bound, terminal, result_kind, result_ref, detail`;
@@ -233,6 +281,8 @@ export class ObservationLog {
     const observation = this.#one(
       `SELECT ${cols} FROM observation_log WHERE level = ? AND subject_kind = ? AND subject = ? ORDER BY seq DESC LIMIT 1`,
       ...key);
+    /* The row was just inserted in this transaction, so it is always found; the guard narrows the type and never fires. */
+    if (!observation) return;
     const answered = this.#one(
       `SELECT MAX(seq) AS s FROM observation_log WHERE level = ? AND subject_kind = ? AND subject = ? AND seq < ?
           AND state = 'PRESENT'`, ...key, observation.seq);
@@ -246,10 +296,12 @@ export class ObservationLog {
 
   /** R37 (H39): `onLookAnswered(module, fn)` registers `fn` once per module, through membership's `listenerRefusal`
    *  (its R81); listeners run in `MODULE_ORDER` (its R83), then by name. Answers `{ok: true, module}` or the refusal. */
+  /** @param {string} module @param {(arg: { earlier: Row, observation: Row }) => unknown} fn */
   onLookAnswered(module, fn) {
     const refused = listenerRefusal(this.answeredListeners.map((l) => ({ module: l.module })), module, fn);
     if (refused) return refused;
     this.answeredListeners.push({ module, fn });
+    /** @param {string} m @returns {number} */
     const rank = (m) => { const i = MODULE_ORDER.indexOf(m); return i < 0 ? MODULE_ORDER.length : i; };
     this.answeredListeners.sort((a, b) => rank(a.module) - rank(b.module) || (a.module < b.module ? -1 : a.module > b.module ? 1 : 0));
     return { ok: true, module };
@@ -259,6 +311,7 @@ export class ObservationLog {
    *  judgement (`observationReferentFault`); this reads the one row the referent names plus the `seq` the new row
    *  will take. Any other `result_kind` resolves nothing and costs no read. A referent that is not a positive integer
    *  is answered `found: false` WITHOUT a query — it cannot name a row. */
+  /** @param {Record<string, unknown>} entry @returns {ObservationReferent} */
   #observationReferent(entry) {
     if (!entry || entry.result_kind !== "observation") return null;
     const ref = entry.result_ref == null ? "" : String(entry.result_ref);
@@ -282,7 +335,9 @@ export class ObservationLog {
    *  The archive fallback and a direct acquire are DIFFERENT AUTHORITIES for the same subject; a caller that named its
    *  own authority (the sweep does) keeps it, and one that writes its own look (`observe: false`) gets none here.
    *  Registered with `provenance.onReceipt` (its R47). Answers `{written}`, or the refusal that stopped the append. */
+  /** @param {Receipt} [arg] */
   receiptLook({ address_norm, capture_sha, via, retrieved, observation, context } = {}) {
+    /** @type {{ observe?: unknown, actorClass?: unknown, actor?: unknown, authorityKind?: unknown, authority?: unknown }} */
     const c = context || {};
     if (observation === "unchanged" || c.observe === false) return { written: false };
     const refused = this.observe({
@@ -302,6 +357,7 @@ export class ObservationLog {
    *  names the row content's projection minted; that row is the referent. A refused row THROWS, so the whole promotion
    *  rolls back rather than keep an authored bundle with no look behind it, and an accepted one answers nothing into the
    *  promotion's answer. */
+  /** @param {Testimony} [arg] */
   testimonyLook({ bundleId = null, captureSha = null, author = null, earlier = null } = {}) {
     const minted = earlier && earlier.content && typeof earlier.content === "object" ? earlier.content.content_id : null;
     const refused = this.observe({
@@ -312,6 +368,7 @@ export class ObservationLog {
       detail: AUTHORED_EXTRACTION_DETAIL,
     });
     if (refused) {
+      /** @type {Error & { refusal?: unknown }} */
       const err = new Error(`observation-log: the authored observation's extraction row was refused ${refused.check} `
                           + `(${refused.code}): ${refused.detail}`);
       err.refusal = refused;
@@ -324,6 +381,7 @@ export class ObservationLog {
    *  as this module's listener: each row it hands over is appended through `observe(row, at)`, and what `observe`
    *  answers (null, or the refusal capture reports among its `observation_refusals`) is the listener's answer. The
    *  composition root calls it once capture exists; a second call is a no-op. Answers whether it is listening. */
+  /** @param {CaptureDep | null | undefined} capture @returns {boolean} */
   listenToCapture(capture) {
     if (this.captureListening || !capture || typeof capture.on !== "function") return this.captureListening;
     const r = capture.on("observation", OBSERVATION_LOG_MODULE, (e) => this.observe(e && e.row, (e && e.at) || null));
@@ -334,6 +392,7 @@ export class ObservationLog {
   /** Registers `onReadingNotice` with extraction's reading notice (its R24) and `onIndexNotice` with its index notice
    *  (its R62), each once; the factory does it when it is given extraction, and a host that creates this module before
    *  extraction calls it after. Answers whether it is listening to both. */
+  /** @param {ExtractionDep | null | undefined} extraction @returns {boolean} */
   listenTo(extraction) {
     if (!extraction) return this.listening && this.indexListening;
     if (!this.listening && typeof extraction.onReading === "function") {
@@ -349,9 +408,10 @@ export class ObservationLog {
 
   /** R6–R8 — extraction's reading notice (its R24), registered as this module's listener: the index row (R7), the
    *  content rows (R6) and the reader run (R8), in that order, inside the reading's transaction. */
+  /** @param {ReadingNotice} e */
   onReadingNotice(e) {
     const container = typeof e.reading.text_container === "string" ? e.reading.text_container : null;
-    const armed = CAPTURE_TEXT_UNIT_CONTAINERS.has(container);
+    const armed = container != null && CAPTURE_TEXT_UNIT_CONTAINERS.has(container);
     this.observeIndexed(e.bundleId, e.captureSha, e.indexed, { author: e.author, hadText: e.reading.read_from_text === true,
       unitArm: armed, armReason: armed ? null : container
         ? localize("observation-log.index.a_container_has_no_arm", "a {container} has no indexing unit arm in this build (CONTENT-SEARCH-DESIGN.md section 4.1: a passage is a page, a paragraph, a slide or a sheet's used range, and HTML has no `dom` producer)", { container: String(container) })
@@ -371,12 +431,14 @@ export class ObservationLog {
    *  R22), so words holding none offered nothing. THIS LISTENER THROWS WHEN THE ROW IS REFUSED, which fails the whole
    *  index write (extraction R62: an index with no index observation would read NOBODY LOOKED). A notice naming no
    *  capture has no subject to write under and writes nothing. */
+  /** @param {IndexNotice | null | undefined} e */
   onIndexNotice(e) {
+    /** @type {IndexNotice} */
     const x = e && typeof e === "object" ? e : {};
     if (typeof x.captureSha !== "string" || !x.captureSha)
       return { observed: { written: 0, state: null, why: word("observation-log.why.index_notice_named") } };
     const container = typeof x.container === "string" && x.container ? x.container : null;
-    const armed = INDEX_NOTICE_UNIT_CONTAINERS.has(container);
+    const armed = container != null && INDEX_NOTICE_UNIT_CONTAINERS.has(container);
     const ix = x.indexed && typeof x.indexed === "object" ? x.indexed : null;
     const refused = this.observeIndexed(x.bundleId, x.captureSha, ix, {
       author: x.author ?? null, hadText: !!ix && Number(ix.offered) > 0, unitArm: armed,
@@ -385,6 +447,7 @@ export class ObservationLog {
         : word("observation-log.arm_reason.index_notice_did"),
       noTextDetail: word("observation-log.no_text_detail") });
     if (refused) {
+      /** @type {Error & { refusal?: unknown }} */
       const err = new Error(`observation-log: the index observation of ${x.captureSha} was refused ${refused.check} `
                           + `(${refused.code}): ${refused.detail}`);
       err.refusal = refused;
@@ -404,6 +467,7 @@ export class ObservationLog {
    *  (REC-91: the index's own `derive` row is written in the same transaction, and an unqualified read made every
    *  first extraction report itself a re-extraction) — never passed in by a caller. A STEP KIND NOBODY CLASSIFIED IS
    *  NAMED (`unclassified`), NEVER SCORED ZERO. */
+  /** @param {unknown} bundleId @param {unknown} captureSha @param {Reading | null | undefined} reading @param {{ author?: unknown }} [opts] */
   observeExtraction(bundleId, captureSha, reading, { author = null } = {}) {
     const { actorClass, actor } = actorOf(author);
     const before = this.#one(
@@ -435,6 +499,8 @@ export class ObservationLog {
    *  that produced no unit carrying text is `LOOKED_ABSENT` too, never `PRESENT` over zero units. The referent is the
    *  READING (`result_kind: "reading"`, the capture), never a content row: indexing mints nothing (§4.5). REC-111: the
    *  bound names the unit bound or the byte bound, whichever the unit count shows bit. */
+  /** @param {unknown} bundleId @param {unknown} captureSha @param {ReadingIndex | null | undefined} result
+   *  @param {{ author?: unknown, hadText?: boolean, unitArm?: boolean, armReason?: string | null, noTextDetail?: string | null }} [opts] */
   observeIndexed(bundleId, captureSha, result, { author = null, hadText = false, unitArm = true, armReason = null,
                                                  noTextDetail = null } = {}) {
     const { actorClass, actor } = actorOf(author);
@@ -486,6 +552,8 @@ export class ObservationLog {
    *  `readerRegistered: null` IS A FACT ABOUT THIS BUILD, PASSED AS A VALUE: whether the doctype was the registry's
    *  fallback does not reach this module (the fallback emits what a reader that found nobody emits), so the third
    *  outcome is reachable only when a caller states it. */
+  /** @param {unknown} bundleId @param {unknown} captureSha @param {Reading | null | undefined} reading
+   *  @param {{ author?: unknown, readerRegistered?: boolean | null }} [opts] */
   observeReaderRun(bundleId, captureSha, reading, { author = null, readerRegistered = null } = {}) {
     const { actorClass, actor } = actorOf(author);
     const { row } = readerRunObservation(reading, captureSha, { readerRegistered });
@@ -502,10 +570,11 @@ export class ObservationLog {
    *  unresolved one is the point. THE SUBJECT IS THE REFERENCE AND THE AUTHORITY IS THE CAPTURE. Registered on
    *  `entities.onResolveAttempt` (its R13), whose payload is `{captureSha, bundleId, ref, matches, considered,
    *  resolvedBy}`, through `attachMeaning`. */
+  /** @param {ResolutionPayload} [arg] */
   observeResolutionAttempt({ captureSha = null, bundleId = null, ref = null, matches = null, considered = null,
                              resolvedBy = null } = {}) {
     const { actorClass, actor } = actorOf(resolvedBy);
-    const refText = ref && typeof ref === "object" ? ref.ref : ref;
+    const refText = ref && typeof ref === "object" ? (/** @type {{ ref?: unknown }} */ (ref)).ref : ref;
     const { row } = resolutionObservation({ ref: refText, matches,
       tier: considered == null ? null : typeof considered === "object" ? considered : { considered } });
     if (!row) return { written: 0, refused: [], state: null };
@@ -522,6 +591,7 @@ export class ObservationLog {
    *  to the plane with no actor; running it through `contentMintState` would file the scheduler as a member called
    *  "system". Registered on `connections`' derivation notice (its R3), whose payload is `{entityId, count, documents,
    *  truncated, entityKnown, assertedBy}`, through `attachMeaning`. */
+  /** @param {DerivationPayload} [arg] */
   observeConnectionDerivation({ entityId = null, count = null, documents = null, truncated = false,
                                 entityKnown = null, assertedBy = null } = {}) {
     const asserted = String(assertedBy || "system");
@@ -539,6 +609,7 @@ export class ObservationLog {
   /** Registers the meaning-level writers with `entities` (its R13) and `connections` (its R3) (R8), and this module's
    *  derivation statement as connections' provider (its R5, R51), each under this module's own name: each takes
    *  `(module, fn)` and refuses a second registration, whose refusal is answered. Answers which were registered. */
+  /** @param {{ entities?: EntitiesDep | null, connections?: ConnectionsDep | null }} [arg] */
   attachMeaning({ entities = null, connections = null } = {}) {
     const out = {};
     if (entities && typeof entities.onResolveAttempt === "function")
@@ -558,6 +629,7 @@ export class ObservationLog {
   /** R9 — THE FRONTIER VIEW, §5: the latest row per (level, subject kind, subject), newest first, at most `limit`. A
    *  VIEW AND NEVER A TABLE (a second table holding "the current state" is a second place to state a fact), an index
    *  walk on `observation_log_frontier`. `NEVER_LOOKED` is not in here: it is a subject with NO ROW. */
+  /** @param {unknown} level @param {{ limit?: number, subjectKind?: unknown }} [arg] @returns {Row[]} */
   latest(level, { limit = 200, subjectKind = null } = {}) {
     const args = [level];
     let where = `o.level = ?`;
@@ -577,6 +649,7 @@ export class ObservationLog {
   }
 
   /** R9 — one authority's rows in `seq` order, at most `limit` (the run read-through, a lead's looks). */
+  /** @param {unknown} kind @param {unknown} authority @param {{ limit?: number }} [arg] @returns {Row[]} */
   byAuthority(kind, authority, { limit = 200 } = {}) {
     const n = Math.max(0, Math.floor(Number(limit)) || 0);
     return this.#rows(
@@ -588,6 +661,7 @@ export class ObservationLog {
 
   /** R9 — the earliest `at` at a level (the watermark §5.1's causes are read against), or null when the level has no
    *  row. An index walk on `observation_log_tally`. */
+  /** @param {unknown} level @returns {string | null} */
   firstRowAt(level) {
     const r = this.#one(`SELECT MIN(at) AS at FROM observation_log WHERE level = ?`, String(level));
     return r && r.at ? String(r.at) : null;
@@ -595,6 +669,7 @@ export class ObservationLog {
 
   /** R10 — §5: `last_verified` is the latest `PRESENT` row's `at`; unreachable since is the earliest
    *  `LOOKED_INDETERMINATE` after it. DERIVED, rather than a column anybody could set. */
+  /** @param {unknown} level @param {unknown} subjectKind @param {unknown} subject */
   verification(level, subjectKind, subject) {
     const present = this.#one(
       `SELECT at, seq FROM observation_log
@@ -608,12 +683,15 @@ export class ObservationLog {
   }
 
   /** R11 — the missing-row rule at one level, its watermark read here: `missingCause` with this log's first row. */
+  /** @param {unknown} level @param {{ hasArtifact?: boolean, registeredAt?: string | null }} [arg] @returns {string} */
   missingCauseAt(level, { hasArtifact = false, registeredAt = null } = {}) {
     return missingCause({ hasArtifact, registeredAt, firstRowAt: this.firstRowAt(level) });
   }
 
   /** R12 — the latest `extract` and `derive` rows of one capture at the content level, the two axes apart. */
+  /** @param {unknown} captureSha */
   contentRows(captureSha) {
+    /** @param {string} kind @returns {Row | null} */
     const q = (kind) => this.#one(
       `SELECT state, condition, bound, detail, authority_kind, authority, actor_class, actor, at, seq
          FROM observation_log
@@ -629,6 +707,7 @@ export class ObservationLog {
    *  record-core keeps them off `op=stats`' answer (its R64), and the wire's log count, `observationsNonLead`, is
    *  plane's, not this module's (K861 (2)). */
   static COUNT_KEYS = Object.freeze(["observations", "leads"]);
+  /** @type {Readonly<Record<string, string>>} */
   static #COUNTED = Object.freeze({ observations: "observation_log", leads: "leads" });
 
   /** R32, D-113 (purge PROVES what it took, and §5: *the purge proof's own count stays whole*): R63's `counts(hid)` for
@@ -637,10 +716,12 @@ export class ObservationLog {
    *  nothing for `hid` to subtract and every `hid`, null included, counts whole: `hid` is taken to fit R63's shape and
    *  never read. A figure whose table cannot be read is left out, and R63 answers it null, never zero. Synchronous;
    *  writes nothing; never throws. */
+  /** @param {unknown} [hid] @returns {Record<string, number>} */
   counts(hid = null) {
+    /** @type {Record<string, number>} */
     const out = {};
     for (const key of ObservationLog.COUNT_KEYS) {
-      try { out[key] = this.#one(`SELECT count(*) AS c FROM ${ObservationLog.#COUNTED[key]}`).c; }
+      try { const r = this.#one(`SELECT count(*) AS c FROM ${ObservationLog.#COUNTED[key]}`); if (r && r.c != null) out[key] = Number(r.c); }
       catch { /* unread: R63 answers it null, never zero */ }
     }
     return out;
@@ -649,6 +730,7 @@ export class ObservationLog {
   /** connections' R5 provider: the derivation statement of one entity (D-241), from its latest meaning-level row, or
    *  §5.1's cause when there is none (`derivationStatement` says what each means). `hasArtifact` is whether a
    *  connection through the entity is held (the pre-log evidence, the caller's table); `enteredAt` its registration. */
+  /** @param {unknown} entityId @param {DerivationStatementArg} [arg] */
   derivationStatementFor(entityId, { enteredAt = null, hasArtifact = false } = {}) {
     const row = entityId == null ? null : this.#one(
       `SELECT at, state, detail FROM observation_log
@@ -669,8 +751,9 @@ export class ObservationLog {
    *  that id). Any other kind is fixed by this module and is refused `AUTHORITY_NOT_RESOLVABLE`. Each kind takes one
    *  resolver, held under the module that holds that authority; a second registration, or one with no function, is
    *  refused by membership's `listenerRefusal` (its R81, N202), the one site that mints those codes, with `{kind}`. */
+  /** @param {unknown} kind @param {Resolver} resolve */
   registerAuthority(kind, resolve) {
-    if (!RESOLVED_AUTHORITY_KINDS.includes(kind))
+    if (kind !== "sweep" && kind !== "run" && kind !== "step")
       return { ok: false, reason: "AUTHORITY_NOT_RESOLVABLE", code: "AUTHORITY_NOT_RESOLVABLE", kind: kind ?? null,
                detail: localize("observation-log.index.a_resolver_is_registered_for", "a resolver is registered for one of {RESOLVED_AUTHORITY_KINDS}; the records every other authority kind names are fixed by the observation log", { RESOLVED_AUTHORITY_KINDS: String(RESOLVED_AUTHORITY_KINDS.join(", ")) }) };
     const holder = AUTHORITY_HOLDERS[kind];
@@ -680,19 +763,25 @@ export class ObservationLog {
     return { ok: true, kind };
   }
 
+  /** @param {unknown} id @returns {boolean} */
   #bundleHeld(id) { return !!this.#one(`SELECT 1 AS x FROM bundles WHERE bundle_id = ? LIMIT 1`, id); }
+  /** @param {unknown} sha */
   #captureHome(sha) {
     const r = this.#one(`SELECT bundle_id FROM register WHERE capture_sha = ? LIMIT 1`, sha);
-    return r ? r.bundle_id : null;
+    return r && typeof r.bundle_id === "string" ? r.bundle_id : null;
   }
 
   /** WHICH BUNDLES A ROW NAMES (REC-103), INVERTED RATHER THAN LISTED: an authority kind with no arm here is
    *  UNRESOLVED and withheld, so a tenth kind is refused by default rather than waved through by omission. A NULL
    *  referent names no bundle and discloses nothing, so it passes. `answer` is a resolver's own decision, when one
    *  gave it. */
+  /** @param {Row} row @param {Viewer} viewer @returns {{ bundles: string[], unresolved: boolean, answer: boolean | null }} */
   #rowBundles(row, viewer) {
+    /** @type {string[]} */
     const out = [];
-    let unresolved = false, answer = null;
+    let unresolved = false;
+    /** @type {boolean | null} */
+    let answer = null;
     if (row.result_kind === "capture" && row.result_ref) {
       const b = this.#captureHome(row.result_ref);
       if (b) out.push(b); else unresolved = true;
@@ -730,6 +819,7 @@ export class ObservationLog {
   /** R13 — may `viewer` see this row? A credential with no person behind it sees every row; an absent or unrecognised
    *  viewer sees none; otherwise every bundle the row names must be visible (membership's one predicate), a resolver's
    *  `false` withholds, and an unresolved referent or authority withholds. Whole, never a column blanked. */
+  /** @param {Row | null | undefined} row @param {Viewer} viewer @returns {boolean} */
   rowVisible(row, viewer) {
     const gate = viewerPredicate(viewer);
     if (gate.scope === "member") return true;
@@ -740,12 +830,16 @@ export class ObservationLog {
   }
 
   /** R13's predicate for one viewer, compiled once (the frontier's arms filter many rows). */
+  /** @param {Viewer} viewer @returns {(row: Row | null | undefined) => boolean} */
   rowGate(viewer) {
     const gate = viewerPredicate(viewer);
     if (gate.scope === "member") return () => true;
     if (gate.scope === "DENY") return () => false;
+    /** @type {Map<string, boolean>} */
     const memo = new Map();
-    const sees = (id) => { if (!memo.has(id)) memo.set(id, this.membership.inSight(id, viewer)); return memo.get(id); };
+    /** @param {string} id @returns {boolean} */
+    const sees = (id) => { if (!memo.has(id)) memo.set(id, this.membership.inSight(id, viewer)); return memo.get(id) ?? false; };
+    /** @param {Row | null | undefined} row @returns {boolean} */
     return (row) => {
       if (!row || typeof row !== "object") return false;
       const { bundles, unresolved, answer } = this.#rowBundles(row, viewer);
@@ -772,6 +866,7 @@ export class ObservationLog {
    * else, and everybody else answered exactly as for a lead that does not exist.
    * ==================================================================== */
 
+  /** @param {keyof typeof LEAD_CHECKS} code @param {string} detail @param {Record<string, unknown>} [extra] @returns {Refusal} */
   static leadRefusal(code, detail, extra) {
     const row = LEAD_CHECKS[code];
     return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };
@@ -780,6 +875,7 @@ export class ObservationLog {
   /** R19 — BOB #14's LEAD-VISIBILITY RULING AS ONE SQL PREDICATE over a `leads` row aliased `l`, or `null` when this
    *  viewer reaches NO lead at all. It asks WHO the caller is (the positional identity, membership R76), never what
    *  it may see: an administrator reaches no lead by being one. */
+  /** @param {Viewer} viewer @param {unknown} [identity] @returns {{ sql: string, args: string[] } | null} */
   leadReach(viewer, identity = null) {
     const who = this.membership.positionalMember(viewer, identity);
     if (who == null) return null;
@@ -793,6 +889,7 @@ export class ObservationLog {
 
   /** WHICH LEAD, and may this viewer read it (R15). The one visibility decision for every act, so the act, the look
    *  and the read cannot disagree. */
+  /** @param {unknown} id @param {Viewer} viewer @param {unknown} [identity] */
   #leadFor(id, viewer, identity = null) {
     const lid = typeof id === "string" ? id.trim() : "";
     const reach = this.leadReach(viewer, identity);
@@ -809,11 +906,13 @@ export class ObservationLog {
   }
 
   /** R14 — op=lead, THE ACT. `author` is the control plane's stamp and never the caller's. */
+  /** @param {{ words?: unknown, locator?: unknown, author?: unknown }} [arg] */
   lead({ words = null, locator = null, author = null } = {}) {
     const refusal = ObservationLog.leadRefusal;
     const who = typeof author === "string" ? author.trim() : "";
     const typed = typeof words === "string" ? words : "";
     const where = typeof locator === "string" && locator.trim() ? locator : null;
+    /** @param {string} s @returns {number} */
     const bytes = (s) => new TextEncoder().encode(s).length;
     /* DEC-49 REGION is-lead-act */
     if (!who || isMachineIdentity(who))
@@ -840,6 +939,7 @@ export class ObservationLog {
 
   /** R16 — op=leadshare: THE AUTHOR SHARES ONE LEAD TO ONE PROJECT, authored, dated, never rewritten, and with the
    *  sharer's reason (DEC-88), kept as written. */
+  /** @param {{ lead?: unknown, project?: unknown, reason?: unknown, sharer?: unknown, viewer?: Viewer, identity?: unknown }} [arg] */
   leadShare({ lead = null, project = null, reason, sharer = null, viewer = null, identity = null } = {}) {
     const refusal = ObservationLog.leadRefusal;
     const who = typeof sharer === "string" ? sharer.trim() : "";
@@ -885,13 +985,14 @@ export class ObservationLog {
                     L.lead_id, pid, who, stampInstant("second", this.now()), why);
     const r = prior
       || this.#one(`SELECT sharer, at, reason FROM lead_shares WHERE lead_id = ? AND bundle_id = ?`, L.lead_id, pid);
-    return { ok: true, lead_id: L.lead_id, project: pid, shared_by: r.sharer, at: r.at, reason: r.reason ?? null,
+    return { ok: true, lead_id: L.lead_id, project: pid, shared_by: r?.sharer ?? null, at: r?.at ?? null, reason: r?.reason ?? null,
              already: !!prior, evidence: false,
              says: word("observation-log.says.shared_joined_participants", { lead_id: String(L.lead_id), pid: String(pid) }) };
   }
 
   /** R17, R18: does a look's referent name something this viewer can read? One read per kind (provenance's register read
    *  contract, content's R45), gated through membership's one predicate. */
+  /** @param {unknown} kind @param {unknown} ref @param {Viewer} viewer @returns {boolean} */
   referentVisible(kind, ref, viewer) {
     const r = kind === "capture"
       ? this.#one(`SELECT bundle_id FROM register WHERE capture_sha = ? LIMIT 1`, ref)
@@ -900,6 +1001,7 @@ export class ObservationLog {
   }
 
   /** R17 — op=leadlook: FOLLOWING A LEAD, recorded as §4.5's row. */
+  /** @param {{ lead?: unknown, state?: unknown, resultKind?: unknown, resultRef?: unknown, condition?: unknown, detail?: unknown, looker?: unknown, viewer?: Viewer, identity?: unknown }} [arg] */
   leadLook({ lead = null, state = null, resultKind = null, resultRef = null, condition = null,
              detail = null, looker = null, viewer = null, identity = null } = {}) {
     const refusal = ObservationLog.leadRefusal;
@@ -933,7 +1035,7 @@ export class ObservationLog {
         localize("observation-log.index.rk_is_not_something_a", "'{rk}' is not something a look can find: capture or content. An observation referent is a rollup's (REC-100), and a member's look is never a rollup", { rk: String(rk.slice(0, 40)) }), { lead: L.lead_id });
     if (rk && !this.referentVisible(rk, rr, viewer))
       return refusal("LEAD_LOOK_REFERENT",
-        localize("observation-log.index.no_rk_rr_is_held", "no {rk} {rr} is held in this record where you can read it. Capture what the look found first, then record the look against it", { rk: String(rk), rr: String(rr.slice(0, 64)) }), { lead: L.lead_id });
+        localize("observation-log.index.no_rk_rr_is_held", "no {rk} {rr} is held in this record where you can read it. Capture what the look found first, then record the look against it", { rk: String(rk), rr: String((rr ?? "").slice(0, 64)) }), { lead: L.lead_id });
     /* DEC-88 (C-54.11): the looker's words on where they looked and what they found. A look with none is refused,
        never kept with a null detail. */
     if (note == null)
@@ -967,6 +1069,7 @@ export class ObservationLog {
   }
 
   /** R18, R21 — op=leadread: the lead and its looks, bounded, the bound published, with the vocabulary (D-682). */
+  /** @param {{ id?: unknown, limit?: unknown, viewer?: Viewer, identity?: unknown }} [arg] */
   leadRead({ id = null, limit = null, viewer = null, identity = null } = {}) {
     const src = this.#leadFor(id, viewer, identity);
     if (!src.ok) return src;
@@ -1018,6 +1121,7 @@ export class ObservationLog {
    *  looked at later vanished from a member's list; this read is keyed on the lead. Fenced by `leadReach` INSIDE the
    *  statement; a viewer who reaches none gets the empty answer, never a refusal that says leads exist. `state` is
    *  `leadRead`'s own for the same lead. Newest first, and within one second in the order the record received them. */
+  /** @param {{ limit?: unknown, viewer?: Viewer, identity?: unknown }} [arg] */
   leadList({ limit = null, viewer = null, identity = null } = {}) {
     const cap = Math.max(1, Math.min(Math.floor(Number(limit) || LEAD_LIST_LIMIT_DEFAULT), LEAD_LIST_LIMIT_MAX));
     const reach = this.leadReach(viewer, identity);
@@ -1047,6 +1151,7 @@ export class ObservationLog {
   }
 }
 
+/** @type {WeakMap<object, ObservationLog>} */
 const instances = new WeakMap();
 
 /** The one observation-log instance for `host` (the Durable Object's `ctx`, with its `storage`); `deps` are read on
@@ -1054,6 +1159,7 @@ const instances = new WeakMap();
  *  with provenance's receipt (R5) and testimony slot (R30), extraction's reading notice (R6–R8) and index notice (R7),
  *  and, when `deps.capture` is given, capture's `observation` event (R31). A refused table declaration or testimony
  *  registration is a defect of the wiring and throws. */
+/** @param {{ storage: Storage }} host @param {Deps} [deps] @returns {ObservationLog} */
 export function observationLogOf(host, deps) {
   let o = instances.get(host);
   if (!o) {
@@ -1065,19 +1171,21 @@ export function observationLogOf(host, deps) {
     const declared = record.declareTable(OBSERVATION_LOG_MODULE, OBSERVATION_LOG_TABLES.map((t) => ({ ...t })));
     if (declared && declared.ok === false)
       throw new Error(`observation-log: record-core refused its table declaration: ${declared.reason} (${declared.table})`);
-    o = new ObservationLog({ storage: d.storage || host.storage, record, membership, now: d.now || null });
-    instances.set(host, o);
+    const self = new ObservationLog({ storage: d.storage || host.storage, record, membership, now: d.now || null });
+    o = self;
+    instances.set(host, self);
+    /** @type {ProvenanceDep | null} */
     const provenance = d.provenance === undefined ? provenanceOf(host) : d.provenance;
     if (provenance && typeof provenance.onReceipt === "function")
-      provenance.onReceipt(OBSERVATION_LOG_MODULE, (e) => o.receiptLook(e));
+      provenance.onReceipt(OBSERVATION_LOG_MODULE, (e) => self.receiptLook(e));
     if (provenance && typeof provenance.onTestimony === "function") {
-      const r = provenance.onTestimony(OBSERVATION_LOG_MODULE, { project: (t) => o.testimonyLook(t) });
+      const r = provenance.onTestimony(OBSERVATION_LOG_MODULE, { project: (t) => self.testimonyLook(t) });
       if (r && r.ok === false)
         throw new Error(`observation-log: provenance refused its testimony registration: ${r.code || r.reason}`);
     }
-    if (d.capture) o.listenToCapture(d.capture);
-    o.listenTo(d.extraction === undefined ? extractionOf(host) : d.extraction);
-    o.attachMeaning({ entities: d.entities || null, connections: d.connections || null });
+    if (d.capture) self.listenToCapture(d.capture);
+    self.listenTo(d.extraction === undefined ? extractionOf(host) : d.extraction);
+    self.attachMeaning({ entities: d.entities || null, connections: d.connections || null });
   }
   return o;
 }
@@ -1085,7 +1193,10 @@ export function observationLogOf(host, deps) {
 /** The op handlers the control plane routes to (K3): `lead`, `leadlook`, `leadshare`, `leadread`, `leadlist`. The
  *  author, looker, sharer, viewer and identity come from the QUERY STRING, where the control plane stamped them, and
  *  never from the body — a body field a caller can fill is a name a machine can post (§7). */
+/** @param {ObservationLog} o @param {URL} url @param {OpBody} body
+ *  @returns {{ lead: () => unknown, leadlook: () => unknown, leadshare: () => unknown, leadread: () => unknown, leadlist: () => unknown }} */
 export function observationLogOps(o, url, body) {
+  /** @param {string} k @returns {string | null} */
   const q = (k) => url.searchParams.get(k);
   return {
     lead: () => o.lead({ words: body ? body.words : null, locator: body ? body.locator : null, author: q("author") }),
