@@ -9,11 +9,13 @@ import { fresh, bundle, bucket, withEntry, i2, doc, sha, homesOver } from "./fix
 import { CAPTURE_TEXT_CAPTURE_BOUND, extractionOps } from "../../../src/extraction/index.mjs";
 import { WHOLE_READ_MAX } from "../../../src/reading-pipeline/index.mjs";
 /** @import { FreshStore, HomeRow, HeldPart, I2Text, TestEntry, CaptureDoc } from "./fixture.mjs" */
-/** @import { ReadingFields } from "../../../src/extraction/index.mjs" */
+/** @import { ReadingFields, ReadingAnswer } from "../../../src/extraction/index.mjs" */
 
 /** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
 /** @template T @param {T | null | undefined} v @returns {T} */
 const present = (v) => { assert.ok(v != null); return v; };
+/** `op=reading`'s answer for a digest the request names (never the NO_SHA refusal). @type {(w: FreshStore, d: string) => ReadingAnswer} */
+const answerOf = (w, d) => { const r = w.x.readingFor(d, "class:admin"); assert.ok(r.ok); return r; };
 /** A register row as the test writes it. @typedef {{bundleId: string, path: string, encoding: string, bytes: number, registered: string, authored: boolean}} RegisterRow */
 
 const MIB = 1024 * 1024;
@@ -37,9 +39,9 @@ const partsOf = (total, n) => Array.from({ length: n }, (_, i) =>
 /* A store whose register names INFO-1 the home of a capture stored in `parts`, with the document the promotion kept and no reading yet
    (the walker's state: nothing reads a capture whose whole never became one). `whole` holds the bytes under the digest. */
 /**
- * @param {{total: number, n?: number, whole?: boolean, fmt?: string, registerHome?: boolean, bundleOpts?: {type?: string, project?: string | null}}} [options]
+ * @param {{total: number, n?: number, whole?: boolean, fmt?: string, registerHome?: boolean, bundleOpts?: {type?: string, project?: string | null}}} options
  */
-async function homeOfParts({ total, n = 5, whole = false, fmt = "undetermined", registerHome = true, bundleOpts = {} } = {}) {
+async function homeOfParts({ total, n = 5, whole = false, fmt = "undetermined", registerHome = true, bundleOpts = {} }) {
   /** @type {Map<string, HomeRow>} */
   const rows = new Map(), evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows) });
@@ -50,14 +52,14 @@ async function homeOfParts({ total, n = 5, whole = false, fmt = "undetermined", 
   const parts = partsOf(total, n);
   const document = doc({ digest: d, bytes: total, ct: "application/pdf", format: fmt, parts });
   const files = [{ path: "data/provenance.json", text: JSON.stringify({ documents: [document] }) }];
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: present(files[0]).text } : null);
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: present(files[0]).text, sha256: sha(present(files[0]).text) } : null);
   if (whole) await evidence.put(`bio/captures/${d}`, bytes);
   return { w, rows, evidence, bytes, d, document, files };
 }
 /** @param {FreshStore} w @param {CaptureDoc} document @param {unknown} reading @param {unknown[] | null} [units] */
 const promote = (w, document, reading, units) => {
   const files = [{ path: "data/provenance.json", text: JSON.stringify({ documents: [{ ...document, reading, text_units: units || null }] }) }];
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: present(files[0]).text } : null);
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: present(files[0]).text, sha256: sha(present(files[0]).text) } : null);
   w.x.projectPromotion({ bundleId: "INFO-1", author: "member:m1", files });
 };
 
@@ -65,16 +67,18 @@ test("R84 (E3): a five-part capture of 41.5 MB with no whole is stated at once: 
   const total = 41_500_000;
   assert.ok(total > WHOLE_READ_MAX);
   const { w, d } = await homeOfParts({ total, n: 5 });
-  assert.equal(w.x.readingFor(d, "class:admin").found, false, "the walker's state: no reading");
+  assert.equal(answerOf(w, d).found, false, "the walker's state: no reading");
   const r = await w.x.readHeld({ sha: d });
   assert.deepEqual([r.ok, r.read], [true, true], JSON.stringify(r));
-  const got = w.x.readingFor(d, "class:admin");
+  const got = answerOf(w, d);
   assert.equal(got.found, true);
   assert.equal(got.reader_found, false);
-  assert.equal(got.reading.failure, "final");
-  assert.ok(got.reading.basis.includes(String(total)) && got.reading.basis.includes("5 parts"), got.reading.basis);
+  const basis = present(got.reading).basis;
+  assert.equal(present(got.reading).failure, "final");
+  assert.ok(typeof basis === "string" && basis.includes(String(total)) && basis.includes("5 parts"), String(basis));
   assert.deepEqual(got.text_units, []);
-  assert.deepEqual([got.completeness.state, got.completeness.failure, got.completeness.why.includes(String(total))], ["stated", "final", true], "R91 (G14): stated with its size reason, never none or full");
+  const c = present(got.completeness);
+  assert.deepEqual([c.state, c.failure, present(c.why).includes(String(total))], ["stated", "final", true], "R91 (G14): stated with its size reason, never none or full");
   assert.equal(got.bundle_id, "INFO-1");
   const again = await w.x.readHeld({ sha: d });
   assert.deepEqual([again.read, again.why], [false, "READING_HELD"], "a second call changes nothing");
@@ -101,7 +105,7 @@ test("R84 (control): a capture of 22 MiB still needs its whole: with none it is 
   await evidence.put(`bio/captures/${d}`, bytes);
   const r = await withEntry(pdfEntry(i2([{ page: 0, text: "alpha beta gamma delta" }])), () => w.x.readHeld({ sha: d }));
   assert.deepEqual([r.ok, r.read], [true, true]);
-  assert.match(w.x.readingFor(d, "class:admin").text_units.map((u) => u.text).join(" "), /alpha beta gamma delta/);
+  assert.match(present(answerOf(w, d).text_units).map((u) => u.text).join(" "), /alpha beta gamma delta/);
 });
 
 test("R84 (control): a viewer who may not see the over-ceiling capture's home gets nothing written", async () => {
@@ -123,12 +127,14 @@ test("R83 (E2): `readHeld` offers the index only what it keeps: a text past the 
   const line = "alpha beta gamma delta epsilon ".repeat(300);   /* about 9 KB a page */
   const pages = Array.from({ length: 600 }, (_, page) => ({ page, text: `${page} ${line}` }));   /* about 5.4 MB */
   const document = doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" });
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const prov = JSON.stringify({ documents: [document] });
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: prov, sha256: sha(prov) } : null);
   /* R83 amended by R90 (fix round 6): the first tick offers the index what it keeps and says it has more; the ledger's later ticks read the rest */
   const r = await withEntry(pdfEntry(i2(pages)), () => w.x.readHeld({ sha: d }));
   assert.deepEqual([r.ok, r.read, r.more], [true, true, true]);
   const first = readingOf(w, d);
-  assert.ok(first.words_total > first.words_read, `read ${first.words_read} of ${first.words_total}`);
+  const [total, read] = [first.words_total, first.words_read];
+  assert.ok(typeof total === "number" && typeof read === "number" && total > read, `read ${read} of ${total}`);
   const bytesIndexed = present(w.one(`SELECT sum(length(CAST(text AS BLOB))) n, count(*) c FROM capture_text WHERE capture_sha=?`, d));
   assert.ok(bytesIndexed.n <= CAPTURE_TEXT_CAPTURE_BOUND, `${bytesIndexed.n} bytes indexed`);
   assert.equal(present(w.one(`SELECT state FROM capture_text_state WHERE capture_sha=?`, d)).state, "partial");
@@ -136,7 +142,7 @@ test("R83 (E2): `readHeld` offers the index only what it keeps: a text past the 
   while (more && ticks < 20) { const t = await withEntry(pdfEntry(i2(pages)), () => w.x.readHeld({ sha: d, kind: "reading" })); more = t.more === true; ticks++; }
   const state = w.one(`SELECT state, offered, written, over_bound FROM capture_text_state WHERE capture_sha=?`, d);
   assert.deepEqual({ ...state }, { state: "whole", offered: 600, written: 600, over_bound: 0 }, "every page is read, each piece within the bound");
-  assert.equal(w.x.readingFor(d, "class:admin").reading.words_read, first.words_total);
+  assert.equal(present(answerOf(w, d).reading).words_read, first.words_total);
 });
 
 test("R83 (control): a text within the index's bound is offered whole: words_read equals words_total", async () => {
@@ -148,7 +154,8 @@ test("R83 (control): a text within the index's bound is offered whole: words_rea
   const d = sha(bytes);
   rows.set(d, row("INFO-1", bytes.length));
   await evidence.put(`bio/captures/${d}`, bytes);
-  w.core.readFile = () => ({ text: JSON.stringify({ documents: [doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" })] }) });
+  const prov = JSON.stringify({ documents: [doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" })] });
+  w.core.readFile = () => ({ text: prov, sha256: sha(prov) });
   const r = await withEntry(pdfEntry(i2([{ page: 0, text: "alpha beta" }, { page: 1, text: "gamma delta epsilon" }])), () => w.x.readHeld({ sha: d }));
   assert.equal(r.read, true);
   const reading = readingOf(w, d);
@@ -171,11 +178,11 @@ test("R85 (E1): a final 'not read as text (multipart)' reading is replaced once 
   const { w, d, out } = await multipartNotRead();
   assert.equal(out.reading.found, false);
   assert.equal(out.reading.failure, "final");
-  assert.deepEqual(w.x.readingFor(d, "class:admin").text_units, []);
+  assert.deepEqual(answerOf(w, d).text_units, []);
   const r = await withEntry(pdfEntry(i2([{ page: 0, text: "alpha beta gamma delta" }])), () => w.x.readHeld({ sha: d }));
   assert.deepEqual([r.ok, r.read], [true, true], JSON.stringify(r));
-  const got = w.x.readingFor(d, "class:admin");
-  assert.match(got.text_units.map((u) => u.text).join(" "), /alpha beta gamma delta/, "R-STOP: the words are in the text units");
+  const got = answerOf(w, d);
+  assert.match(present(got.text_units).map((u) => u.text).join(" "), /alpha beta gamma delta/, "R-STOP: the words are in the text units");
   assert.equal(got.format, "pdf", "the reading's capture format is the one the bytes detect");
   assert.equal(count(w, "reading_history", d), 2, "R23: the old reading is kept");
   const again = await withEntry(pdfEntry(i2([{ page: 0, text: "other words" }])), () => w.x.readHeld({ sha: d }));
@@ -218,7 +225,7 @@ async function unreadHome(bundleOpts = {}) {
   rows.set(d, row("INFO-80", bytes.length));
   await evidence.put(`bio/captures/${d}`, bytes);
   const stored = JSON.stringify({ documents: [doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" })] });
-  w.core.readFile = (b, p) => (b === "INFO-80" && p === "data/provenance.json" ? { text: stored } : null);
+  w.core.readFile = (b, p) => (b === "INFO-80" && p === "data/provenance.json" ? { text: stored, sha256: sha(stored) } : null);
   return { w, d };
 }
 /** @param {FreshStore} w @param {string} d @param {string} viewer @param {boolean} defer */
@@ -242,6 +249,7 @@ test("R86 (control): with defer=1 a home she may not see answers as without it, 
   const a = await viaDoor(hidden.w, hidden.d, "member:outsider", true);
   const b = await viaDoor(hidden.w, hidden.d, "member:outsider", false);
   assert.deepEqual(a, b);
+  assert.ok("why" in a, "a read's answer, not the NO_SHA refusal");
   assert.equal(a.why, "NO_HOME");
   const { w, d } = await unreadHome();
   await withEntry(pdfEntry(TXT), () => viaDoor(w, d, "class:admin", false));

@@ -10,6 +10,9 @@ import { readingProvenance } from "../../../src/reading-pipeline/index.mjs";
 /** @import { FreshStore } from "./fixture.mjs" */
 /** @import { Fields, ReadingFields } from "../../../src/extraction/index.mjs" */
 
+/** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
+/** @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v != null); return v; };
 const S1 = "1".repeat(64), S2 = "2".repeat(64);
 const WORDS = "I asked the clerk for the minutes and was told they were not kept.";
 const layer = [{ step: "layer", tier: 1, container: "pdf", cap: null, measured_by: "unmeasured" }];
@@ -61,7 +64,8 @@ test("R61: words that are not a string holding a glyph index nothing and answer 
   }
   w.x.indexUnits("B-1", S2, [{ extent: { kind: "document" }, text: "held", seq: 0 }], null);
   for (const [bundleId, captureSha] of [[null, S2], ["B-1", null], ["B-1", ""], ["", S2], [7, S2], ["B-1", 7]]) {
-    const out = w.x.indexTestimony({ bundleId, captureSha, words: WORDS });
+    /* deliberately malformed names (a number among them), which the stated kind does not admit */
+    const out = w.x.indexTestimony({ bundleId: /** @type {string | null} */ (bundleId), captureSha: /** @type {string | null} */ (captureSha), words: WORDS });
     assert.equal(out.written, 0);
     assert.equal(typeof out.why, "string");
   }
@@ -115,7 +119,8 @@ test("R62: onIndexed registers once per module; a malformed or repeated registra
   const f = () => null;
   assert.deepEqual(w.x.onIndexed("observation-log", f), { ok: true, module: "observation-log" });
   for (const [m, fn] of [["", f], [null, f], [7, f], ["content", null], ["content", "fn"]])
-    assert.deepEqual(w.x.onIndexed(m, fn), listenerRefusal([], m, fn), `malformed ${JSON.stringify(m)}`);
+    /* deliberately malformed registrations, which the stated kinds do not admit */
+    assert.deepEqual(w.x.onIndexed(/** @type {string} */ (m), /** @type {(facts: Fields) => unknown} */ (fn)), listenerRefusal([], m, fn), `malformed ${JSON.stringify(m)}`);
   const again = w.x.onIndexed("observation-log", () => 1);
   assert.deepEqual(again, listenerRefusal([{ module: "observation-log" }], "observation-log", () => 1));
   assert.deepEqual([again.ok, again.reason, again.code, again.module], [false, "LISTENER_DECLARED", "LISTENER_DECLARED", "observation-log"]);
@@ -145,7 +150,10 @@ test("R62: after each R61 write every listener runs in the same transaction, in 
   ran.length = 0;
   w.x.indexTestimony({ bundleId: "B-1", captureSha: S1, words: " ", author: null });
   assert.equal(ran.length, 4);
-  assert.deepEqual([ran[0][1].indexed.written, ran[0][1].author, ran[0][1].container], [0, null, "document"]);
+  const [, notice] = present(ran[0]);
+  const indexed = notice.indexed;
+  assert.ok(indexed && typeof indexed === "object" && "written" in indexed);
+  assert.deepEqual([indexed.written, notice.author, notice.container], [0, null, "document"]);
   /* R19's writer does not raise it */
   ran.length = 0;
   w.x.writeReading({ bundleId: "B-1", captureSha: S2, reading: await reading(),

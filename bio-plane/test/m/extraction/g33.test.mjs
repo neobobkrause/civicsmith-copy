@@ -57,7 +57,7 @@ function walker({ n = 5, total = 41_502_904, bundleId = "INFO-1", host = null } 
   const document = doc({ digest: d, bytes: total, ct: "application/pdf", format: "undetermined", parts });
   const text = JSON.stringify({ documents: [document] });
   w.s.sql.exec(`INSERT INTO files (bundle_id, path, content, blob_sha, bytes, sha256) VALUES (?,?,?,?,?,?)`, bundleId, "data/provenance.json", text, null, 1, "x");
-  w.core.readFile = (b, p) => (b === bundleId && p === "data/provenance.json" ? { text } : null);
+  w.core.readFile = (b, p) => (b === bundleId && p === "data/provenance.json" ? { text, sha256: sha(text) } : null);
   return { w, rows, d, parts, document, bundleId };
 }
 /** @param {FreshStore} w @param {string} bundleId @param {string} part @param {ReadingFields} [reading] */
@@ -81,10 +81,14 @@ test("R92 (G33): a `final` reading stored against part 4 of five is superseded: 
   assert.deepEqual([r.ok, r.read], [true, true], JSON.stringify(r));
   assert.deepEqual(held(w), [d], "the document's one capture holds the one reading: the case reads `only_capture`");
   const got = w.x.readingFor(d, "class:admin");
-  assert.equal(got.reading.failure, "final");
-  assert.ok(got.reading.basis.includes("41502904") && got.reading.basis.includes("5 parts"), "the sized statement: " + got.reading.basis);
+  assert.ok(got.ok);
+  const basis = present(got.reading).basis;
+  assert.equal(present(got.reading).failure, "final");
+  assert.ok(typeof basis === "string" && basis.includes("41502904") && basis.includes("5 parts"), "the sized statement: " + basis);
   assert.ok(got.at !== undefined);
-  assert.equal(w.x.readingFor(present(parts[3]).sha256, "class:admin").found, false, "R104: a part's digest is no capture, and holds no reading of its own any more");
+  const part = w.x.readingFor(present(parts[3]).sha256, "class:admin");
+  assert.ok(part.ok);
+  assert.equal(part.found, false, "R104: a part's digest is no capture, and holds no reading of its own any more");
 });
 
 test("R92 (G33): a part reading is superseded when the whole already holds its reading: nothing is owed; two parts of one whole owe it once", async () => {
@@ -96,7 +100,9 @@ test("R92 (G33): a part reading is superseded when the whole already holds its r
   await w.x.migratePartReadings();
   assert.deepEqual(held(w), [d]);
   assert.deepEqual(l.owed, [], "the whole has its reading: nothing is owed");
-  assert.equal(w.x.readingFor(d, "class:admin").reading.basis, "the whole's own statement", "the whole's reading is not touched");
+  const whole = w.x.readingFor(d, "class:admin");
+  assert.ok(whole.ok);
+  assert.equal(present(whole.reading).basis, "the whole's own statement", "the whole's reading is not touched");
   /* two parts, no whole reading */
   const two = walker();
   oldPress(two.w, two.bundleId, present(two.parts[1]).sha256);
@@ -119,8 +125,8 @@ test("R92 (control): only a failed reading keyed to a part is superseded: not a 
   /* a part digest that is also a document of this bundle: it is a document, not only a part */
   const alsoDoc = present(parts[2]).sha256;
   const second = doc({ digest: alsoDoc, bytes: 10, ct: "application/pdf", format: "undetermined" });
-  w.core.readFile = (b, p) => (b === bundleId && p === "data/provenance.json"
-    ? { text: JSON.stringify({ documents: [{ ...walkerDoc(parts, d), }, second] }) } : null);
+  const both = JSON.stringify({ documents: [{ ...walkerDoc(parts, d), }, second] });
+  w.core.readFile = (b, p) => (b === bundleId && p === "data/provenance.json" ? { text: both, sha256: sha(both) } : null);
   oldPress(w, bundleId, alsoDoc);
   /* a failed reading against the digest of a part, in a bundle that does not hold that document */
   bundle(w.s, "INFO-2");

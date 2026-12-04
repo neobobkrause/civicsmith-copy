@@ -57,7 +57,11 @@ test("R65 R62: the index notice runs with the path's author; a notice that throw
   f.x.onIndexed("observation-log", (e) => { seen.push(e); if (e.author === "member:boom") throw new Error("no index row"); });
   const t = path();
   f.core.transact(() => f.prov.testimonySlot().project(promotionOn("INFO-1", t)));
-  assert.deepEqual(seen.map((e) => [e.bundleId, e.captureSha, e.author, e.container, e.indexed.written]),
+  assert.deepEqual(seen.map((e) => {
+    const indexed = e.indexed;
+    assert.ok(indexed && typeof indexed === "object" && "written" in indexed);
+    return [e.bundleId, e.captureSha, e.author, e.container, indexed.written];
+  }),
                    [["INFO-1", t.captureSha, "member:ruth", "document", 1]]);
   const bad = path({ captureSha: "e".repeat(64), author: "member:boom" });
   assert.throws(() => f.core.transact(() => {

@@ -10,12 +10,16 @@ import { fresh, bundle, hold, withEntry, i2, noText, pageUnits, payingAccount } 
 import { WORD } from "./words.mjs";
 import { accountForResult, noAccount, keptAwayGroup, keptAwayProject, keptAwayUnreadable } from "../ai-accounts/fixtures.mjs";
 /** @import { FreshStore, AccountQuestion, I2Text, TestEntry } from "./fixture.mjs" */
-/** @import { Transcriber, PageTranscribeCall } from "../../../src/extraction/index.mjs" */
+/** @import { Transcriber, PageTranscribeCall, Fields } from "../../../src/extraction/index.mjs" */
 /** @import { Refusal, ServedAccount } from "../../../src/ai-accounts/index.mjs" */
 
 /** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
 /** @template T @param {T | null | undefined} v @returns {T} */
 const present = (v) => { assert.ok(v != null); return v; };
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => v !== null && typeof v === "object";
+/** The `transcription` an op=pagetranscribe answer reports, which the test expects stated. @param {{body: Fields}} a @returns {Fields} */
+const transcription = (a) => { const t = a.body.transcription; assert.ok(isFields(t)); return t; };
 /** The account services a transcriber hands, by name. @typedef {{accounts?: Refusal | ServedAccount, credentials?: Refusal | ServedAccount}} Services */
 /** What the stand-in's `transcribe` is asked: the pages, and what else the module sends. @typedef {{pages: number[], [member: string]: unknown}} TranscribeAsk */
 /**
@@ -35,7 +39,7 @@ const ACCOUNT = await accountForResult({ key: "k" });
    (`accounts`, `credentials` or both), each recording what it was asked. */
 /**
  * @param {Services} services
- * @param {{away?: unknown}} [options]
+ * @param {{away?: Fields | null}} [options]
  * @returns {{t: Transcriber, calls: TranscriberCalls}}
  */
 function transcriber(services, { away = null } = {}) {
@@ -69,7 +73,7 @@ const writes = (w) => JSON.stringify([w.rows(`SELECT * FROM readings`), w.rows(`
                                       w.rows(`SELECT * FROM reading_history`), w.rows(`SELECT * FROM reading_text_source`)]);
 
 /* A store holding a three-page scan's reading, with `services` registered as its transcriber; `run()` transcribes. */
-/** @param {Services} services @param {{away?: unknown}} [opts] */
+/** @param {Services} services @param {{away?: Fields | null}} [opts] */
 async function heldScan(services, opts = {}) {
   const w = fresh();
   bundle(w.s, "B-1");
@@ -87,6 +91,7 @@ test("R72 R71 (T48, N996): a transcriber whose `accounts` refuses NO_ACCOUNT mak
   const before = writes(w);
   const r = await run();
   assert.equal(r.status, 403, "the door's status for a refusal that states none");
+  assert.ok(!NO_ACCOUNT.ok, "ai-accounts' fixture answers its refusal");
   assert.deepEqual([r.body.ok, r.body.reason, r.body.code, r.body.check, r.body.translation, r.body.detail],
                    [false, "NO_ACCOUNT", "NO_ACCOUNT", "C-29.20", NO_ACCOUNT.translation, NO_ACCOUNT.detail]);
   assert.equal(r.body.says, WORD("transcribe.refused").replace("{reason}", NO_ACCOUNT.translation));
@@ -99,7 +104,8 @@ test("R72 R71 (T48, N996): a transcriber whose `accounts` refuses NO_ACCOUNT mak
   const c = await heldScan({ accounts: ACCOUNT });
   const ok = await c.run();
   assert.equal(ok.status, 200);
-  assert.deepEqual([ok.body.transcription.performed, ok.body.transcription.written, ok.body.transcription.pages], [true, true, [1, 2]]);
+  const done = transcription(ok);
+  assert.deepEqual([done.performed, done.written, done.pages], [true, true, [1, 2]]);
   assert.deepEqual(c.tr.calls.accounts, [ASKED]);
   assert.deepEqual(c.tr.calls.transcribe.map((q) => [q.pages, q.capture_sha, q.account]), [[[1, 2], c.d, ACCOUNT]],
                    "the account `accounts` answered is the one handed to the AI");
@@ -116,14 +122,14 @@ test("R72 (T48, N996): through T48 a `transcription` handing `credentials` in pl
 
   const c = await heldScan({ credentials: ACCOUNT });
   const ok = await c.run();
-  assert.deepEqual([ok.status, ok.body.transcription.written, ok.body.transcription.pages], [200, true, [1, 2]]);
+  assert.deepEqual([ok.status, transcription(ok).written, transcription(ok).pages], [200, true, [1, 2]]);
   assert.deepEqual(c.tr.calls.credentials, [ASKED]);
 });
 
 test("R72 (T48, N996): handed both, `accounts` is the paying account's service and `credentials` is never asked; control: `accounts` refusing is answered though `credentials` would serve", async () => {
   const a = await heldScan({ accounts: ACCOUNT, credentials: NO_ACCOUNT });
   const ok = await a.run();
-  assert.deepEqual([ok.status, ok.body.transcription.written], [200, true]);
+  assert.deepEqual([ok.status, transcription(ok).written], [200, true]);
   assert.deepEqual([a.tr.calls.accounts.length, a.tr.calls.credentials.length], [1, 0]);
 
   const b = await heldScan({ accounts: NO_ACCOUNT, credentials: ACCOUNT });
@@ -157,5 +163,5 @@ test("R71 (T48; ai-accounts.aiKeptAway, its R7, R22, R34): each keep-away refusa
   }
   const c = await heldScan({ accounts: ACCOUNT }, { away: null });
   const ok = await c.run();
-  assert.deepEqual([ok.status, ok.body.transcription.written, c.tr.calls.keptAway.length], [200, true, 1]);
+  assert.deepEqual([ok.status, transcription(ok).written, c.tr.calls.keptAway.length], [200, true, 1]);
 });

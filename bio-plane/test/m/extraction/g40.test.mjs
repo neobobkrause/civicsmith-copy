@@ -35,7 +35,8 @@ async function home(text, { readHooks = null } = {}) {
   rows.set(d, /** @type {HomeRow} */ ({ bundleId: "INFO-1", path: "table.csv", encoding: "binary", bytes: bytes.length, registered: "t", authored: false }));
   await evidence.put(`bio/captures/${d}`, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct: "text/csv", format: "undetermined", fromText: true });
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const prov = JSON.stringify({ documents: [document] });
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: prov, sha256: sha(prov) } : null);
   return { w, d, bytes };
 }
 
@@ -149,7 +150,12 @@ test("R95 (G40): a registry that says no hook wants the reading's class is hande
     assert.equal(calls.length, 1, "afterRead is still called once, as before, and answers its outcome");
     assert.equal(typeof calls[0]?.reading === "string", false, "the argument is never the JSON string");
     assert.equal(calls[0]?.reading === null, !wantsIt, "no hook can run: no reading is made for it");
-    if (wantsIt) assert.equal(calls[0].reading.found, false);
+    if (wantsIt) {
+      /* the hook's argument is a plain object here: the parsed reading */
+      const read = calls[0]?.reading;
+      assert.ok(read && typeof read === "object" && "found" in read);
+      assert.equal(read.found, false);
+    }
   }
 });
 

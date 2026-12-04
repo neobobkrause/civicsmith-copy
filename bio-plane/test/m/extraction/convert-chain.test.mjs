@@ -14,10 +14,16 @@ import { deflateRawSync } from "node:zlib";
 import { fresh, bundle, hold, doc, sha } from "./fixture.mjs";
 import { readDriveAddress, driveHop } from "../../../src/drive.mjs";
 /** @import { FreshStore, FixtureEnv, PlainRecord } from "./fixture.mjs" */
+/** @import { ReadingAnswer } from "../../../src/extraction/index.mjs" */
+/** @import { DriveExport } from "../../../src/drive.mjs" */
 
 /** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
 /** @template T @param {T | null | undefined} v @returns {T} */
 const present = (v) => { assert.ok(v != null); return v; };
+/** `op=reading`'s answer for a digest the request names (never the NO_SHA refusal). @type {(w: FreshStore, d: string) => ReadingAnswer} */
+const answerOf = (w, d) => { const r = w.x.readingFor(d, "class:admin"); assert.ok(r.ok); return r; };
+/** The verdict for a Drive editor address, which the test expects harvestable. @type {(fmt: Flavour) => DriveExport} */
+const exportOf = (fmt) => { const drive = readDriveAddress(DRIVE[fmt]); assert.ok(drive?.harvestable === true, `${fmt}: a harvestable Drive address`); return drive; };
 /** A zip member: its name and text; `store` writes it uncompressed. @typedef {{name: string, data: string, store?: boolean}} ZipMember */
 /** A PDF object: its number and either a body or a stream with its head. @typedef {{num: number, body?: string, head?: string, stream?: Buffer}} PdfObject */
 /** An ODF flavour this file builds. @typedef {"odt" | "ods" | "odp"} Flavour */
@@ -165,13 +171,13 @@ const DRIVE = {
 const directHop = { who: "instance t", asserts: "served", via: "direct", bound: false };
 /** @param {Flavour} fmt */
 function driveChain(fmt) {
-  const drive = readDriveAddress(DRIVE[fmt]);
+  const drive = exportOf(fmt);
   assert.equal(drive.format, fmt, "the recogniser names the export format");
   return [directHop, driveHop(drive, { retrieved: RETRIEVED })];
 }
 /** @param {FreshStore} w @param {Flavour} fmt */
 async function readDrive(w, fmt) {
-  const drive = readDriveAddress(DRIVE[fmt]);
+  const drive = exportOf(fmt);
   return readBytes(w, odf(fmt), { format: fmt, ct: MIME[fmt], locator: drive.exportAddress, chain: driveChain(fmt) });
 }
 
@@ -180,13 +186,15 @@ test("R19 R27 R29 (drive-convert): written, the Drive reading's chain persists s
   bundle(w.s, "INFO-2026-9180-drive");
   const { d, r } = await readDrive(w, "odt");
   w.x.writeReading({ bundleId: "INFO-2026-9180-drive", captureSha: d, reading: r, profileFormat: "odt", author: "member:m1" });
-  const back = w.x.readingFor(d, "class:admin");
+  const back = answerOf(w, d);
   assert.equal(back.found, true);
-  assert.deepEqual(back.reading.text_source, r.text_source, "the persisted chain is the read chain");
-  assert.equal(digest(back.reading.text_source), digest(r.text_source));
-  assert.deepEqual([back.text_provenance.transcribed, back.text_provenance.terminal_step, back.text_provenance.engines,
-                    back.text_provenance.derivation_cap, back.text_provenance.steps], [true, "layer", ["google-export"], null, 2]);
-  assert.equal(back.text_provenance.says,
+  assert.deepEqual(present(back.reading).text_source, r.text_source, "the persisted chain is the read chain");
+  assert.equal(digest(present(back.reading).text_source), digest(r.text_source));
+  const tprov = back.text_provenance;
+  assert.ok(tprov && "transcribed" in tprov, "a recorded text provenance");
+  assert.deepEqual([tprov.transcribed, tprov.terminal_step, tprov.engines,
+                    tprov.derivation_cap, tprov.steps], [true, "layer", ["google-export"], null, 2]);
+  assert.equal(tprov.says,
     "the document as converted by the host that served it (google-export to odt) -> the document's own text layer");
   const tp = w.x.transcribedDocuments({ limit: 50, viewer: "class:admin" });
   assert.ok(tp.kinds.includes("convert"), "convert is in the step vocabulary");
@@ -232,13 +240,13 @@ test("R27 R19 (reading-wire): written, readingFor answers the packet's reading w
   bundle(w.s, "INFO-2026-0001-wire"); bundle(w.s, "INFO-2026-0002-wire");
   const real = await readPdf(w, REAL, "https://oakland.legistar.com/View.ashx?M=A&ID=1425405");
   w.x.writeReading({ bundleId: "INFO-2026-0001-wire", captureSha: real.d, reading: real.r, profileFormat: "pdf" });
-  const back = w.x.readingFor(real.d, "class:admin");
+  const back = answerOf(w, real.d);
   assert.deepEqual([back.found, back.reader_found, back.entity_count, back.content_type, back.bundle_id],
                    [true, true, real.r.entities.length, "meeting_agenda", "INFO-2026-0001-wire"]);
   assert.equal(back.entity_count, 41);
   const enc = await readPdf(w, ENC, LEGISTAR("enc.pdf"));
   w.x.writeReading({ bundleId: "INFO-2026-0002-wire", captureSha: enc.d, reading: enc.r, profileFormat: "pdf" });
-  const e = w.x.readingFor(enc.d, "class:admin");
+  const e = answerOf(w, enc.d);
   assert.deepEqual([e.found, e.reader_found, e.entity_count], [true, false, 0]);
 });
 
