@@ -28,7 +28,8 @@ import { checkBundle, createSha256, EXTENSION_ARMS, LEGACY_TYPE_ALIASES, ID_TABL
 import { RECORD_SCHEMA } from "./schema.mjs";
 import { RECORD_CORE_CHECKS, PER_ITEM_CHECKS } from "./checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
-/** @import { Finding, BundleContext } from "../record-grammar/bundle.mjs" */
+/** @import { Finding } from "../record-grammar/frontmatter.mjs" */
+/** @import { BundleContext } from "../record-grammar/bundle.mjs" */
 
 /** R71: this module's schema (`bundles`, `files`, `history`, `manifest`, `leases`, `seq`, `minted_ids`, `settings`,
  *  `tombstones`, `derived_stale`, `bookkeeping_tally`), the SQL text `migrate()` runs first; re-exported from
