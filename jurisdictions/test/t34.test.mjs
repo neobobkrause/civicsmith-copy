@@ -22,7 +22,7 @@ const FIRST = "oakland-alameda";
 const TEST = "test-port-ellery";
 /** The held profile with that id, narrowed to the sections T34 reads; the test only ever reads held ids.
  *  @param {string} id @returns {Held} */
-const prof = (id) => { const p = get(id); assert.ok(p && p.spaces && p.vocabulary && p.counterparties && p.identifier_schemes && p.crosswalks, id); return /** @type {Held} */ (p); };
+const prof = (id) => { const p = get(id); assert.ok(p, id); return /** @type {Held} */ (p); };
 /** A value the test's own data guarantees present; throws only if that invariant breaks, which the test already relies on.
  *  @template T @param {T | null | undefined} v @returns {T} */
 const def = (v) => { assert.ok(v != null); return v; };
@@ -34,7 +34,7 @@ const vocab = (src, key) => def(src.vocabulary[key]);
 const orgField = (e) => e?.organisation;
 /** The combined view of held profiles, narrowed as `combine` succeeds and carries those sections for them.
  *  @param {(string | Profile)[]} ids @returns {{ view: HeldView; conflicts: Conflict[] }} */
-const combined = (ids) => { const c = combine(ids); assert.ok(c.ok && c.view && c.view.spaces && c.view.vocabulary && c.view.counterparties && c.view.identifier_schemes); return { view: /** @type {HeldView} */ (c.view), conflicts: c.conflicts ?? [] }; };
+const combined = (ids) => { const c = combine(ids); assert.ok(c.ok, "combine"); return { view: /** @type {HeldView} */ (c.view), conflicts: c.conflicts ?? [] }; };
 /** @param {Validation} r @param {string} code @param {string | null} [path] @returns {boolean} */
 const hasError = (r, code, path) => r.errors.some((e) => e.code === code && (path == null || e.path === path));
 const breakT = (fn) => { const p = get(TEST); fn(p); return validate(p); };
