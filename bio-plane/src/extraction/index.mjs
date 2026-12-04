@@ -622,7 +622,7 @@ const MIGRATIONS = Object.freeze({ [N26_MIGRATION]: N26_MIGRATING, [N439_MIGRATI
 /**
  * The one transcriber the composition root registers (R72): whether it is deployed, whether a project keeps the AI away,
  * and the transcription it makes for a member.
- * @typedef {{deployable: () => unknown, keptAway: (q: {project: string | null, use: string}) => unknown, transcription: (q: Fields) => unknown}} Transcriber
+ * @typedef {{deployable: () => unknown, keptAway: (q: {project: string | null, use: string}) => Fields | null | undefined | false, transcription: (q: Fields) => unknown}} Transcriber
  */
 /** A captured document as the plane hands it (its capture named by `capture.sha256`), read member by member.
  *  @typedef {StoredDocument | null | undefined} CaptureDocument */
@@ -654,6 +654,16 @@ const MIGRATIONS = Object.freeze({ [N26_MIGRATION]: N26_MIGRATING, [N439_MIGRATI
  */
 /** @import { Hid } from "../record-core/index.mjs" */
 /** @import { NoShaRefusal } from "./checks.mjs" */
+/** @import { PdfRefusal, PdfTooLarge } from "../pdfstructure.mjs" */
+/** @import { Detection } from "../formats.mjs" */
+/** format-registry's detection over bytes in hand, which it answers at once (a Promise only for a range source, never handed here); a Promise
+ *  reads as no detection, as its absent `format` always read.
+ *  @param {Detection | Promise<Detection>} d @returns {Detection | null} */
+const inHand = (d) => (d instanceof Promise ? null : d);
+/** What `op=pdfstructure` serves (R31, R52, D-536): the `pdf` entry's structure (pdf-reader's R2), its text after tier 2's merge, its notes, the tier
+ *  the escalation reached, the membership beside its links and the served text's provenance; the entry's other members as it answered them.
+ *  @typedef {{ok: true, text: unknown, notes: string[], tier?: number, provenance?: unknown, links?: (MembershipLink | null)[] | null, [member: string]: unknown}} ServedStructure */
+/** @import { MembershipLink } from "./filemembership.mjs" */
 /** @import { EvidenceStore, EvidenceObject } from "../record-core/index.mjs" */
 /** What a held read answers when it reads nothing (R80): `{ok, read: false, why, ...}`. @typedef {(why: string, more?: Fields) => Fields} Left */
 /**
@@ -815,7 +825,7 @@ const MIGRATIONS = Object.freeze({ [N26_MIGRATION]: N26_MIGRATING, [N439_MIGRATI
 /**
  * What this module asks of provenance's services (R65).
  * @typedef {Object} ProvenanceSeam
- * @property {(digest: string) => {bundleId?: unknown, bytes?: unknown, [member: string]: unknown} | null | undefined} [homeOf]
+ * @property {(digest: string) => {bundleId?: string | null, bytes?: number | null, [member: string]: unknown} | null | undefined} [homeOf]
  * @property {(digest: string) => DocumentPart[] | null | undefined} [partsOf]
  * @property {(module: string, spec: {project: (t: TestimonyFacts) => {indexed: number}}) => Answer} [onTestimony]
  */
@@ -986,6 +996,43 @@ const instances = new WeakMap();
 /** R30's answer: the stored reading decoded, its chain, page count, container extent, page boxes, text container and capture format.
  *  @typedef {{reading: ReadingFields | null, chain: unknown[] | null, pageCount: number | null, containerExtent?: unknown, pageBoxes?: unknown,
  *             textContainer: string | null, captureFormat: string | null}} HeldReading */
+/** `readingFor`'s answer (R27, R76–R78, R88–R94, R100): a digest whose reading is not held answers `found: false` with no reading; a read one, its
+ *  reading and what is known of it, each member absent where its requirement says (withheld with the bundle, or not stated).
+ * @typedef {Object} ReadingAnswer
+ * @property {true} ok
+ * @property {boolean} found
+ * @property {string} capture_sha
+ * @property {ReadingFields | null} reading
+ * @property {string | null} [bundle_id]
+ * @property {string | null} [content_type]
+ * @property {number | null} [reader_version]
+ * @property {boolean} [reader_found]
+ * @property {number} [entity_count]
+ * @property {string} [at]
+ * @property {ReadingOrigin} [origin]
+ * @property {TextProvenanceAnswer} [text_provenance]
+ * @property {{kept: number, limit: number, truncated: boolean, readings: Fields[]}} [reading_history]
+ * @property {number[]} [unread_pages]
+ * @property {string} [unread_says]
+ * @property {true} [repairable]
+ * @property {{key: string, bytes: number}[]} [reading_omitted]
+ * @property {AnsweredUnit[]} [text_units]
+ * @property {number | null} [next]
+ * @property {Completeness} [completeness]
+ * @property {number} [units_total]
+ * @property {number | null} [bytes]
+ * @property {string} [format]
+ * @property {boolean} [more]
+ * @property {number | null} [read_through]
+ * @property {number | null} [total]
+ */
+/** Whose reading this is (R21).
+ *  @typedef {{state: "undetermined" | "composed", why: string} | {state: "asserted", asserted_by: string | null, standing: string | null, justification: string | null, why: string}} ReadingOrigin */
+/** How the reading's text was produced (R27), or that nobody recorded it.
+ *  @typedef {{transcribed: boolean, terminal_step: string | null, engines: unknown, derivation_cap: string | null, steps: number, chain: unknown, says: string}
+ *           | {recorded: false, why: string}} TextProvenanceAnswer */
+/** A unit as `op=reading` answers it (R76, R107).
+ *  @typedef {{extent: UnitExtent | null, reference: string, text: string, truncated: boolean, kind: string | null, lineRows?: unknown, undetermined?: unknown}} AnsweredUnit */
 /** `cellsOf`'s answer (R98): the cells and the rows they cover, or `{cells: null, reason, why}`.
  *  @typedef {{cells: unknown[], interpreted: CellsExtent | null, next_row: number | null} | {cells: null, reason: string, why: string, [member: string]: unknown}} HeldCells */
 /** A unit of the text index as `unitsOf` answers it (R36, R107; its own channel decoded).
@@ -1093,7 +1140,8 @@ export class Extraction {
     this.#sql = storage.sql;
     this.#host = host;
     this.#readHooks = readHooks && typeof readHooks.afterRead === "function" ? readHooks : null;
-    this.core = record;
+    /* extractionOf always hands the record (its own, else recordOf(ctx)); a construction without one fails at its first use, as before */
+    this.core = /** @type {RecordCore} */ (record);
     this.membership = membership;
     this.calibration = calibration;
     this.env = env || {};
@@ -1299,7 +1347,7 @@ export class Extraction {
    *  instance's jurisdiction view (R18), and records the digest of the reading it composed (R21).
    *  @param {CaptureDocument} document
    *  @param {ReadCall} [opts]
-   *  @returns {Promise<ReturnType<DocumentReader>>} */
+   *  @returns {ReturnType<DocumentReader>} */
   async read(document, { storeName = "bio", env = null, budget = undefined, pieces = undefined, ocrInvocations = 0, registrar = null, killedPages = null,
                          skipKilled = false, stampUnit = null } = {}) {
     const e = env || this.env || {};
@@ -1850,9 +1898,12 @@ export class Extraction {
   async #composedReread({ stored, basis, i2text, chain, wiredTier, fmt, pages, env, ocrNote = null, tier3Candidate = false, t3 = null, tier2note = null }) {
     const vw = this.view();
     const wired = readText(decodeView(i2text), { headers: null, locator: basis.locator || null, content_type: null, at: stored.at ?? null, ...(vw ? { view: vw } : {}) });
-    /** @type {ReadingFields} */
-    const reading = readingFromWire({ wired, docType: { type: { key: stored.content_type ?? null, version: stored.reader_version ?? null } },
+    const made = readingFromWire({ wired, docType: { type: { key: stored.content_type ?? null, version: stored.reader_version ?? null } },
       chain, wiredTier, fmt, retrieved: stored.at ?? null, tier2note, ocrNote, tier3Candidate });
+    /* readingFromWire answers null only with no wired text, and readText always answers one; the write below throws on none, as it always did */
+    if (!made) throw new TypeError("no reading was composed from the wired text");
+    /** @type {ReadingFields} */
+    const reading = made;
     reading.page_count = pages;
     if (Object.prototype.hasOwnProperty.call(stored, "page_boxes")) reading.page_boxes = stored.page_boxes;
     if (Object.prototype.hasOwnProperty.call(stored, "container_extent")) reading.container_extent = stored.container_extent;
@@ -1965,14 +2016,14 @@ export class Extraction {
   async #cellsFormat(recorded, container, document, digest, ev) {
     if (typeof recorded === "string" && recorded && recorded !== "undetermined") return recorded;
     /** @param {unknown} key */
-    const slot = (key) => (typeof key === "string" && key && key !== "undetermined" && typeof (getFormat(key) || {}).cellsIn === "function" ? key : null);
+    const slot = (key) => (typeof key === "string" && key && key !== "undetermined" && (() => { const entry = getFormat(key); return !!entry && "cellsIn" in entry && typeof entry.cellsIn === "function"; })() ? key : null);
     const named = slot(container);
     if (named) return named;
     const head = await this.#heldHead(digest);
     if (!head) return null;
     const profile = document && document.profile && typeof document.profile === "object" ? document.profile : {};
     const ct = profile.source_content_type || (document && document.capture && document.capture.content_type) || null;
-    const seen = detectFormat(head, ct);
+    const seen = inHand(detectFormat(head, ct));
     return slot(seen && seen.format);
   }
 
@@ -1984,7 +2035,7 @@ export class Extraction {
   async #nowDetected(document, digest, ev) {
     const head = await this.#heldHead(digest);
     if (!head) return null;
-    const f = detectFormat(head, null);
+    const f = inHand(detectFormat(head, null));
     if (f && f.format && f.format !== "undetermined") return f;
     const declared = document && document.profile && typeof document.profile.source_content_type === "string"
       ? document.profile.source_content_type.toLowerCase() : "";
@@ -2073,7 +2124,8 @@ export class Extraction {
       if (typeof sha !== "string" || !sha || !reading || typeof reading !== "object") continue;
       if (this.#heldByReextraction(sha, reading) || this.#historyHolds(sha, reading)) continue;
       const prof = doc.profile && typeof doc.profile === "object" ? doc.profile : null;
-      this.writeReading({ bundleId, captureSha: sha, reading,
+      /* promotion's step context names the bundle (its StepContext's `bundleId`, a string) */
+      this.writeReading({ bundleId: /** @type {string} */ (bundleId), captureSha: sha, reading,
         textUnits: Array.isArray(doc.text_units) ? doc.text_units : null,
         textUnitsOverBound: doc.text_units_over_bound, textUnitsSkipped: doc.text_units_skipped,
         profileFormat: prof && prof.format && typeof prof.format.format === "string" ? prof.format.format : null,
@@ -2111,7 +2163,7 @@ export class Extraction {
    *  the caller's assertion, with the caller's standing and justification. */
   /** @param {WriteReadingCall} [opts] @returns {ReadingWrite} */
   writeReading({ bundleId, captureSha, reading, textUnits = null, textUnitsOverBound = 0, textUnitsSkipped = null,
-                 profileFormat = null, author = null, justification = null, composed = null, more = null } = {}) {
+                 profileFormat = null, author = null, justification = null, composed = null, more = null } = /** @type {WriteReadingCall} */ ({})) {
     const sha = captureSha;
     return this.core.transact(() => {
       let ser = this.#serialOf(reading, { take: true });
@@ -2250,7 +2302,7 @@ export class Extraction {
     if (out.cells && typeof out.cells === "object" && !Array.isArray(out.cells)) {
       note("cells", sizeOf(out.cells));
       const fmt = typeof out.text_container === "string" ? out.text_container : null;
-      const held = fmt && typeof (getFormat(fmt) || {}).cellsIn === "function" ? Object.keys(out.cells) : [];
+      const held = fmt && (() => { const entry = getFormat(fmt); return !!entry && "cellsIn" in entry && typeof entry.cellsIn === "function"; })() ? Object.keys(out.cells) : [];
       out.cells = Object.fromEntries(Object.keys(out.cells).map((k) => [k, null]));
       if (held.length) out.cells_held = [...new Set([...(Array.isArray(out.cells_held) ? out.cells_held : []), ...held])];
       if (fits()) return { reading: out, omitted };
@@ -2596,7 +2648,7 @@ export class Extraction {
   /* ---- reading the record (R27–R30, R36, R37) ---- */
 
   /** R27 (`op=reading`): a request naming no digest answers R63's `noSha`. */
-  /** @param {unknown} captureSha @param {unknown} [viewer] @param {{after?: unknown}} [opts] @returns {NoShaRefusal | Fields} */
+  /** @param {unknown} captureSha @param {unknown} [viewer] @param {{after?: unknown}} [opts] @returns {NoShaRefusal | ReadingAnswer} */
   readingFor(captureSha, viewer = null, { after = null } = {}) {
     if (typeof captureSha !== "string" || !captureSha) return noSha("a reading is read by its capture sha256");
     const row = this.#one(
@@ -3235,6 +3287,8 @@ export class Extraction {
   /** @template M, T @param {Migration<M, T>} m @param {number} limit @returns {Promise<MigrationRun>} */
   async #migrate(m, limit) {
     const st = this.#migrationState(m.name);
+    /* the state's row is written before it is read, so a run always holds one; none fails here, as reading its members always did */
+    if (!st) throw new TypeError(`the migration ${m.name} holds no state`);
     const waiting = new Set(Array.isArray(safeJson(st.retry)) ? /** @type {string[]} */ (safeJson(st.retry)) : []);
     /** @type {MigrationRun} */
     const out = { ok: true, migration: m.name, cutoff: st.cutoff, done: !!st.done && !waiting.size, examined: 0, migrated: [],
@@ -3576,11 +3630,14 @@ export class Extraction {
     try { parts = await entry.parts(got.bytes); text = parts && parts.ok ? await entry.text(parts) : null; }
     catch { return `the ${m.format} entry could not read the stored bytes`; }
     const map = parts && parts.ok ? m.renumber(parts) : null;
-    if (!map || !text || text.ok === false || !m.readable(text)) return "unmoved";
+    if (!map || !text || text.ok === false) return "unmoved";
+    /* the entry's text answer is the migration's own kind of text (`T`; the registry types it only as an object) */
+    const entryText = /** @type {T} */ (text);
+    if (!m.readable(entryText)) return "unmoved";
     if (!m.moves(map)) return "unmoved";
     const oldWalk = m.oldWalk(reading, map);
     if (oldWalk !== true) return oldWalk;
-    const next = m.migrated(reading, map, text, { at: stampInstant("second") });
+    const next = m.migrated(reading, map, entryText, { at: stampInstant("second") });
     if (Object.prototype.hasOwnProperty.call(reading, "provenance"))
       next.provenance = await readingProvenance({ text, chain: next.text_source,
         tier: Number.isInteger(next.text_tier) ? next.text_tier : null, container: m.format,
@@ -3591,7 +3648,8 @@ export class Extraction {
     const wrote = this.core.transact(() => {
       const now = this.#one(`SELECT reading FROM readings WHERE capture_sha=?`, sha);
       if (!now || now.reading !== row.reading) return null;
-      return this.writeReading({ bundleId: row.bundle_id, captureSha: sha, reading: next, textUnits: u.textUnits,
+      /* the migrated reading is the stored reading with its references moved: a reading, as R19's writer takes it */
+      return this.writeReading({ bundleId: row.bundle_id, captureSha: sha, reading: /** @type {ReadingFields} */ (next), textUnits: u.textUnits,
         textUnitsOverBound: u.textUnitsOverBound, textUnitsSkipped: u.textUnitsSkipped,
         author: composed ? null : row.asserted_by ?? null, justification: composed ? null : safeJson(row.justification) ?? row.justification,
         composed });
@@ -3687,13 +3745,15 @@ export class Extraction {
     const got = await this.#requestBytes(sha);
     /* R31 (N285): an absent object is capture's one answer for it (its R63), byte-identical to op=capture's own. */
     if (got.absent) return evidenceAbsent(sha, storeName, { tokenClass: cls });
-    if (got.over) return { status: 200, body: await this.#overRequest(op, sha, got.size) };
+    /* a request is over its bound only for an object held under the digest, a string */
+    if (got.over) return { status: 200, body: await this.#overRequest(op, /** @type {string} */ (sha), got.size) };
     const bytes = got.bytes;
     const pdfEntry = getFormat("pdf");
     if (!pdfEntry || typeof pdfEntry.structure !== "function")
       return { status: 501, body: { ok: false, reason: "FORMAT_UNREGISTERED", format: "pdf",
         error: 'format "pdf" is not registered in the format registry (formats.mjs), so op=pdfstructure has no extractor to dispatch to' } };
-    const structure = await pdfEntry.structure(bytes);
+    /* the `pdf` entry answers pdf-reader's structure, or its refusal (the registry types an entry's answer only as an object) */
+    const structure = /** @type {ServedStructure | PdfRefusal | PdfTooLarge} */ (await pdfEntry.structure(bytes));
     if (!structure.ok) return { status: 422, body: structure };
 
     /*__REC98_TIER2_WIRE_STRUCTURE_START__*/
@@ -3895,7 +3955,7 @@ export class Extraction {
     /* R73 (N853b): the format as the stored bytes answer it now, never the profile recorded at capture (a photo
        captured before its entry was registered was profiled `undetermined`), read through that format's entry. A
        format with no `structure`, or whose entry cannot read these bytes, is no refusal: nothing is read or written. */
-    const fmt = detectFormat(head, null).format;
+    const fmt = inHand(detectFormat(head, null))?.format;
     const entry = getFormat(fmt);
     const unread = (/** @type {string} */ why) => ({ status: 200, body: { ok: true, op, sha256: sha, format: fmt,
       transcription: { performed: false, written: false, why } } });
@@ -4187,14 +4247,14 @@ function pictureWhy(refused) {
    the post with its row's translation, or with no row one of R72's six codes (R75, its DEC-193 reason), or null when no
    key says it (the transcriber threw, or another refusal with no row to translate it, which is reported, never given a
    sentence of this module's own). `fmt` is R73's detected format. */
-/** @param {unknown} a @param {string} fmt @returns {UnfilledOutcome | null} */
+/** @param {unknown} a @param {string | undefined} fmt @returns {UnfilledOutcome | null} */
 function unfilledOutcome(a, fmt) {
   if (!isAnswer(a)) return null;
   if (a.ok === true) return { none: true };
   /* a reason read as a key, as indexing reads it (`String`) */
   const notSent = NOT_SENT_WHY[String(a.reason)];
   if (notSent) {
-    const picture = a.reason === "NO_PAGE_RENDERED" && PICTURE_FORMATS.includes(fmt) ? pictureWhy(a.refused) : null;
+    const picture = a.reason === "NO_PAGE_RENDERED" && typeof fmt === "string" && PICTURE_FORMATS.includes(fmt) ? pictureWhy(a.refused) : null;
     return picture ? { key: "transcribe.picture.unprepared", why: picture } : { key: "transcribe.notsent", why: notSent };
   }
   if (a.reason === "AGENT_WORKER_SILENT") return { key: "transcribe.failed", why: "transcribe.why.silent" };
@@ -4255,7 +4315,7 @@ const isTranscriber = (t) => !!t && typeof t === "object" && typeof t.deployable
    stamps; `body` the parsed body. */
 /**
  * The routes `extractionOps` answers, each a call of this module's act for its op.
- * @typedef {{reading: () => NoShaRefusal | Fields,
+ * @typedef {{reading: () => NoShaRefusal | ReadingAnswer,
  *            readingref: () => {ok: true, ref: string | null, count: number, limit?: number, truncated?: boolean, documents: Fields[]},
  *            textprovenance: () => {ok: true, count: number, limit: number, truncated: boolean, kinds: string[], documents: Fields[]},
  *            readingtermsclear: () => {ok: true, cleared: string, remaining: number},

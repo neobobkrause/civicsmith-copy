@@ -38,7 +38,9 @@ async function held(bytes, { ct = "text/plain", format = "undetermined", fromTex
   const d = sha(u8);
   rows.set(d, { bundleId: "INFO-1", path: "f", encoding: "binary", bytes: u8.length });
   const document = doc({ digest: d, bytes: u8.length, ct, format, fromText });
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const provenanceText = JSON.stringify({ documents: [document] });
+  /* record-core's inline file (its R13): the text and its digest */
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: provenanceText, sha256: sha(provenanceText) } : null);
   if (whole) await evidence.put(`bio/captures/${d}`, u8);
   return { w, d, rows, evidence, document };
 }

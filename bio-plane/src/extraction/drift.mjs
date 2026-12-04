@@ -4,16 +4,17 @@
    calibration. */
 import { drifted, DRIFT } from "../calibration.mjs";
 import { localize } from "../setup-words/index.mjs";
+/** @import { SqlCell } from "../calibration/index.mjs" */
 
 /** @typedef {{ superseded: DriftCalibration, current: DriftCalibration }} CalibrationPair a worse supersession's two sides */
 /**
- * The members of a calibration this reads (`calibration`'s `checkCalibration` shape).
+ * The members of a calibration this reads (`calibration`'s stored calibration, its R11), each a column as calibration's row holds it.
  * @typedef {Object} DriftCalibration
- * @property {string} calibration_id
- * @property {string} engine
- * @property {string} version
- * @property {string} at when its probe ran
- * @property {string | null} [cap] the fidelity letter it supports; null or absent is undetermined
+ * @property {SqlCell} calibration_id
+ * @property {SqlCell} engine
+ * @property {SqlCell} version
+ * @property {SqlCell} at when its probe ran
+ * @property {SqlCell | null} [cap] the fidelity letter it supports; null or absent is undetermined
  */
 /**
  * One supersession, already compared by `calibration`'s `compare`; a pair missing either side is passed over.
@@ -31,15 +32,15 @@ import { localize } from "../setup-words/index.mjs";
 /**
  * What an obligation adds beside its transcription's own members.
  * @typedef {Object} DriftObligation
- * @property {string} superseded_calibration
- * @property {string} current_calibration
- * @property {string} engine
- * @property {string} version_measured
- * @property {string | null} cap_when_graded
- * @property {string | null} cap_now_measured
- * @property {string} measured_at
+ * @property {SqlCell} superseded_calibration
+ * @property {SqlCell} current_calibration
+ * @property {SqlCell} engine
+ * @property {SqlCell} version_measured
+ * @property {SqlCell | null} cap_when_graded
+ * @property {SqlCell | null} cap_now_measured
+ * @property {SqlCell} measured_at
  * @property {string} verdict `DRIFT.WORSE`
- * @property {{ flag: true, since: string, source: "calibration" }} reeval REC-17's triple
+ * @property {{ flag: true, since: SqlCell, source: "calibration" }} reeval REC-17's triple
  * @property {false} regraded
  * @property {string} why
  */
