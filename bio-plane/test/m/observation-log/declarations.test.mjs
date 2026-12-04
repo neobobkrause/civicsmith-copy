@@ -56,10 +56,8 @@ const CLASSES = /** @type {const} */ (["purge", "expunge", "export", "sight", "d
 test("R35 R23 every table declared explicitly through record-core's declareTable with its classes: the log and the leads cleared by the whole store only, the shares in both forms by the project; version_chain for the log alone; sight never wider than R13 and R15; the rest declarePurge's default form", () => {
   const w = world();
   const mine = w.record.declaredTables().filter((d) => d.module === "observation-log");
-  /** @param {(typeof mine)[number]} d */
-  const pick = (d) => ({ name: d.name, keys: d.keys, ...Object.fromEntries(CLASSES.map((c) => [c, d[c]])) });
   const base = { purge: "clear", expunge: "none", export: "admin-only", derive: "stored" };
-  assert.deepEqual(mine.map(pick), [
+  assert.deepEqual(mine.map((d) => ({ ...Object.fromEntries(CLASSES.map((c) => [c, d[c]])), name: d.name, keys: d.keys })), [
     { name: "lead_shares", keys: undefined, ...base, sight: "owner", version_chain: false },
     { name: "observation_log", keys: [], ...base, sight: "source", version_chain: true },
     { name: "leads", keys: [], ...base, sight: "owner", version_chain: false },
@@ -94,7 +92,7 @@ test("R35 a declaration record-core refuses is a defect of the wiring: the facto
   const record = recordOf(h1, { evidence: null, evidencePrefix: "bio/captures/" }); record.migrate();
   const membership = membershipOf(h1, { record }); membership.migrate();
   /* a table of this module's already declared by another: record-core answers TABLE_DECLARED */
-  assert.equal(record.declareTable("someone-else", [{ name: "leads", ...OBSERVATION_LOG_TABLES[2], keys: [] }]).ok, true);
+  assert.equal(record.declareTable("someone-else", [{ ...OBSERVATION_LOG_TABLES[2], name: "leads", keys: [] }]).ok, true);
   assert.throws(() => observationLogOf(h1, { record, membership, provenance: null, extraction: null }),
     /refused its table declaration: TABLE_DECLARED \(leads\)/);
   assert.throws(() => observationLogOf(h1, { record, membership, provenance: null, extraction: null }), /TABLE_DECLARED/,
