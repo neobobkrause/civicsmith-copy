@@ -10,9 +10,15 @@ import { noEntity, noSuchEntity } from "../entities/index.mjs";
 import { joinLocal } from "../civil-time/index.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
+/** @import { Row } from "../record-core/index.mjs" */
+/** @typedef {import("./index.mjs").Kernel} Kernel */
+
 export const MACHINE = "class:daemon";
+/** @param {unknown} v @returns {v is string} */
 const said = (v) => typeof v === "string" && v.trim() !== "";
+/** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/** @param {string} reason @param {string} detail @param {Record<string, unknown>} [extra] */
 const refuse = (reason, detail, extra = {}) => ({ ok: false, reason, detail, ...extra });
 
 /* ---- R4: the dates a reading states ---- */
@@ -20,15 +26,17 @@ const refuse = (reason, detail, extra = {}) => ({ ok: false, reason, detail, ...
 /* The fields of a reading's facts that state a date, by content type, and the dated-fact kind each is. A field named
    for a dated kind is that kind in every reading; `date` is a meeting's day in a minutes or agenda reading and a
    report's issue in a staff report. Any other field, or a value that is no date, is not held. */
+/** @type {Record<string, Record<string, string>>} */
 const DATE_FIELD = { meeting_minutes: { date: "meeting" }, meeting_agenda: { date: "meeting" }, staff_report: { date: "issued" } };
 const NAMED = ["meeting", "adopted", "effective", "signed", "entered", "issued", "published", "received", "hearing"];
 export const READ_DATE_CLASSES = Object.freeze(["meeting_minutes", "meeting_agenda", "staff_report", "regulation",
   "meeting_calendar"]);
 
-/** R4: each `{kind, date, method}` a reading states, with the reader's method (its content type, version and field). */
+/** R4: each `{kind, date, method}` a reading states, with the reader's method (its content type, version and field).
+ *  @param {unknown} reading @param {string | null} zone */
 export function datesOfReading(reading, zone) {
   if (!isObj(reading) || !isObj(reading.facts)) return [];
-  const type = reading.content_type, map = DATE_FIELD[type] || {}, out = [];
+  const type = reading.content_type, map = (typeof type === "string" ? DATE_FIELD[type] : undefined) || {}, out = [];
   for (const [field, v] of Object.entries(reading.facts)) {
     const kind = map[field] || (NAMED.includes(field) ? field : null);
     if (!kind || v == null) continue;
@@ -43,6 +51,7 @@ export function datesOfReading(reading, zone) {
 
 /* The one registered entity a source id names through the view's schemes of the right space or kind (grade A), or null
    when none or two different ones do. */
+/** @param {Kernel} k @param {unknown} id @param {(s: any) => unknown} test */
 function byScheme(k, id, test) {
   const ents = k.entities;
   if (!ents || typeof ents.entityByIdentifier !== "function") return null;
@@ -56,27 +65,34 @@ function byScheme(k, id, test) {
   }
   return found.size === 1 ? [...found][0] : null;
 }
+/** @param {Kernel} k @param {unknown} id */
 const personOf = (k, id) => byScheme(k, id, (s) => s && s.space === "person");
+/** @param {Kernel} k @param {unknown} id */
 const bodyOf = (k, id) => byScheme(k, id, (s) => s && Array.isArray(s.entity_kinds) && s.entity_kinds.includes("body"));
 
 /* The reading of a capture, through extraction (its R30's `readingOf`). */
+/** @param {Kernel} k @param {string} sha */
 function readingOf(k, sha) {
   try { const r = k.extraction.readingOf(sha); return r && r.reading ? r.reading : null; } catch { return null; }
 }
+/** @param {unknown} reading */
 function rowsOf(reading) {
-  const f = reading && reading.facts;
-  if (f && Array.isArray(f.rows)) return { rows: f.rows, endpoint: f.endpoint ?? null, at: (f.facts && f.facts.at) || reading.at || null };
+  const f = isObj(reading) ? reading.facts : null;
+  if (isObj(f) && Array.isArray(f.rows)) return { rows: f.rows, endpoint: f.endpoint ?? null, at: (isObj(f.facts) && f.facts.at) || (isObj(reading) && reading.at) || null };
   return { rows: [], endpoint: null, at: null };
 }
 
 /* R25: a source row's held record, and its facts as last written. */
+/** @param {Kernel} k @param {unknown} key @returns {Row | null} */
 function source(k, key) { return k.one(`SELECT * FROM event_sources WHERE source_key=?`, key); }
+/** @param {Kernel} k @param {unknown} key @param {unknown} target @param {unknown} targetId @param {unknown} facts @param {unknown} sha */
 function keepSource(k, key, target, targetId, facts, sha) {
   k.rows(`INSERT OR REPLACE INTO event_sources (source_key, target, target_id, facts, capture_sha, at) VALUES (?,?,?,?,?,?)`,
          key, target, targetId, JSON.stringify(facts), sha, k.now());
 }
 
 /* One attestation of the capture's row, on an event (found, never repeated). */
+/** @param {Kernel} k @param {string} eventId @param {{ sha: string, bundleId: string | null }} held @param {{ source?: unknown }} row @param {Record<string, unknown> | null} [datedFact] */
 function rowAttestation(k, eventId, held, row, datedFact = null) {
   const att = { form: datedFact ? "dated_fact" : "extent", dated_fact_id: datedFact ? datedFact.dated_fact_id : null,
     capture_sha: held.sha, extent: JSON.stringify({ kind: "document" }), source_row: Number.isInteger(row.source) ? row.source : null,
@@ -85,20 +101,24 @@ function rowAttestation(k, eventId, held, row, datedFact = null) {
   return k.sameAttestation(eventId, att) ?? k.addAttestation(eventId, att, MACHINE);
 }
 
+/** @param {Kernel} k @param {string} kind @param {string} status @returns {string} */
 function newEvent(k, kind, status) {
   const id = k.allocEvent();
   if (!id || !id.id) throw Object.assign(new Error("mint"), { refusal: id });
   k.insert("events", { event_id: id.id, kind, status, where_text: null, by_actor: MACHINE, at: k.now(), alias_of: null });
-  return id.id;
+  return String(id.id);
 }
+/** @param {Kernel} k @param {string} sub @param {string} larger @param {unknown} attestationId */
 function within(k, sub, larger, attestationId) {
   if (k.one(`SELECT 1 AS x FROM event_relations WHERE from_event=? AND to_event=? AND kind='within' AND withdrawn_at IS NULL`, sub, larger)) return;
   k.insert("event_relations", { from_event: sub, to_event: larger, kind: "within", attestation_id: attestationId, by_actor: MACHINE, at: k.now() });
 }
+/** @param {Kernel} k @param {unknown} eventId @param {unknown} detail */
 function change(k, eventId, detail) {
   k.rows(`INSERT INTO event_changes (event_id, kind, detail, reason, by_actor, at) VALUES (?,?,?,?,?,?)`, eventId, "source_changed",
          JSON.stringify(detail), word("events.rows.source_value_changed"), MACHINE, k.now());
 }
+/** @param {Kernel} k @param {unknown} eventId @param {unknown} entityId @param {string} role @param {unknown} attestationId @param {unknown} [voteValue] @returns {{ id: number, added: boolean }} */
 function participant(k, eventId, entityId, role, attestationId, voteValue = null) {
   const live = k.one(`SELECT * FROM event_participants WHERE event_id=? AND role=? AND entity_id=? AND superseded_by IS NULL`, eventId, role, entityId);
   if (live && (live.vote_value ?? null) === (voteValue ?? null)) return { id: Number(live.participant_id), added: false };
@@ -114,7 +134,8 @@ function participant(k, eventId, entityId, role, attestationId, voteValue = null
 
 /* ---- R22–R25: Legistar following ---- */
 
-/** R22: the machine's writes from one Legistar capture of a followed body and period. */
+/** R22: the machine's writes from one Legistar capture of a followed body and period.
+ *  @param {Kernel} k @param {{ captureSha?: unknown, body?: unknown, period?: unknown, by?: unknown }} [args] */
 export function followedImport(k, { captureSha, body, period, by = MACHINE } = {}) {
   if (!said(body)) return refuse("NO_BODY", localize("events.follow.following_names_the_one_body", "following names the one body a member follows, by its entity id"));
   if (!isObj(period) || (!said(period.from) && !said(period.to)))
@@ -228,8 +249,8 @@ function item(k, held, row, f, out) {
   if (!eventId) {
     eventId = newEvent(k, "vote", "EventScheduled");
     out.written.push({ key: row.key, event_id: eventId });
-  } else if (JSON.stringify(JSON.parse(prior.facts)) !== JSON.stringify(facts)) {
-    change(k, eventId, { key: row.key, was: JSON.parse(prior.facts), now: facts });
+  } else if (prior && JSON.stringify(JSON.parse(String(prior.facts))) !== JSON.stringify(facts)) {
+    change(k, eventId, { key: row.key, was: JSON.parse(String(prior.facts)), now: facts });
     out.updated.push({ key: row.key, event_id: eventId });
   } else out.unchanged++;
   const aid = rowAttestation(k, eventId, held, row);
@@ -280,6 +301,7 @@ const kindOf = (row) => (/order/i.test(String(row.kind_as_written ?? "")) || /^\
   ? "order" : "filing");
 
 /** R38: register rows with a source-assigned entry id, as `filing` or `order` events of a proceeding a member follows. */
+/** @param {Kernel} k @param {{ captureSha?: unknown, proceeding?: unknown, by?: unknown }} [args] */
 export function followedRegister(k, { captureSha, proceeding, by = MACHINE } = {}) {
   if (!said(proceeding)) return noEntity(localize("events.follow.following_a_register_names_the", "following a register names the proceeding a member follows, by its entity id"));
   if (!k.entities || !k.entities.has(proceeding)) return noSuchEntity(proceeding);
