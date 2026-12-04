@@ -485,6 +485,31 @@ const NO_SUCH_ENTITY_DETAIL = "no entity with that id is registered in the subje
 const NO_SUCH_ENTITY_FIXED = new Set(["ok", "reason", "code", "check", "translation", "entity_id", "detail"]);
 
 /**
+ * Whether `v` is neither null nor undefined: a value whose fields can be read, as JavaScript reads them (a primitive's
+ * from its prototype), each as unknown.
+ * @param {unknown} v
+ * @returns {v is ExtraFields}
+ */
+const readable = (v) => v !== null && v !== undefined;
+
+/**
+ * The object `Object.fromEntries` makes of these entries: each set, in order, as a field of its own, so a name such as
+ * `__proto__` is a field like any other.
+ * @param {[string, unknown][]} entries
+ * @returns {ExtraFields}
+ */
+function fieldsOf(entries) {
+  /** @type {{[field: string]: unknown}} */
+  const fields = {};
+  for (const [k, v] of entries) Object.defineProperty(fields, k, { value: v, writable: true, enumerable: true, configurable: true });
+  return fields;
+}
+
+/* A value's elements when it is a list (`Array.isArray`), the list itself; null for anything else. */
+/** @param {unknown} v @returns {unknown[] | null} */
+function listOf(v) { return Array.isArray(v) ? v : null; }
+
+/**
  * @param {unknown} entityId the id as asked
  * @param {unknown} [extra] the caller's own fields, set beside the refusal's; any of the refusal's own is left out
  * @returns {NoSuchEntityRefusal}
@@ -493,13 +518,13 @@ export function noSuchEntity(entityId, extra = null) {
   /** @type {[string, unknown][]} */
   let own = [];
   try {
-    if (extra && typeof extra === "object" && !Array.isArray(extra))
+    if (extra && typeof extra === "object" && !Array.isArray(extra) && readable(extra))
       own = Object.entries(extra).filter(([k]) => !NO_SUCH_ENTITY_FIXED.has(k));
   } catch { own = []; }
   /* DEC-49 REGION is-entity-registered */
   const row = ENTITY_CHECKS.NO_SUCH_ENTITY;
   return { ok: false, reason: "NO_SUCH_ENTITY", code: "NO_SUCH_ENTITY", check: row.check,
-           translation: row.translation, entity_id: entityId ?? null, ...Object.fromEntries(own),
+           translation: row.translation, entity_id: entityId ?? null, ...fieldsOf(own),
            detail: NO_SUCH_ENTITY_DETAIL };
   /* END DEC-49 REGION is-entity-registered */
 }
@@ -543,13 +568,13 @@ export function notAProceeding(detail = null, extra = null) {
   /** @type {[string, unknown][]} */
   let own = [];
   try {
-    if (extra && typeof extra === "object" && !Array.isArray(extra))
+    if (extra && typeof extra === "object" && !Array.isArray(extra) && readable(extra))
       own = Object.entries(extra).filter(([k]) => !NOT_A_PROCEEDING_FIXED.has(k));
   } catch { own = []; }
   /* DEC-49 REGION is-proceeding-kind */
   const row = ENTITY_CHECKS.NOT_A_PROCEEDING;
   return { ok: false, reason: "NOT_A_PROCEEDING", code: "NOT_A_PROCEEDING", check: row.check,
-           translation: row.translation, ...Object.fromEntries(own),
+           translation: row.translation, ...fieldsOf(own),
            detail: typeof detail === "string" && detail.trim() ? detail : NOT_A_PROCEEDING_DETAIL };
   /* END DEC-49 REGION is-proceeding-kind */
 }
@@ -653,7 +678,7 @@ const identifierTaken = (scheme, normal, holder) => ({ ok: false, reason: "IDENT
   detail: localize("entities.index.holder_already_holds_scheme_normal", "{holder} already holds {scheme} {normal} with a validity that overlaps or is unstated. Nothing was written.", { holder: String(holder), scheme: String(scheme), normal: String(normal) }) });
 /* R44: one held identifier as it is read. */
 /** @type {(r: IdentifierRow) => IdentifierView} */
-const identifierView = (r) => ({ scheme: r.scheme, ...(r.scope ? { forum: r.scope } : {}), space: r.space, form: r.form, id: r.id,
+const identifierView = (r) => ({ scheme: r.scheme, ...(r.scope ? { forum: r.scope } : undefined), space: r.space, form: r.form, id: r.id,
   normal: r.normal, valid: parseJson(r.valid), basis: parseJson(r.basis), by: r.held_by, at: r.at,
   withdrawn: r.withdrawn_at ? { by: r.withdrawn_by, at: r.withdrawn_at, reason: r.withdrawn_reason } : null });
 /* R45, R46: a proceeding's facet as it is read, with the passage a registration read its number from. */
@@ -964,7 +989,7 @@ export class Entities {
   /** @returns {{ok: true, already: true} | {ok: true} | CoreRefusal} */
   declareTables() {
     if (this.#declared) return { ok: true, already: true };
-    const r = this.#record.declareTable("entities", TABLE_DECLARATIONS.map((d) => ({ ...d, ...(d.keys ? { keys: [...d.keys] } : {}) })));
+    const r = this.#record.declareTable("entities", TABLE_DECLARATIONS.map((d) => ({ ...d, ...(d.keys ? { keys: [...d.keys] } : undefined) })));
     if (r && r.ok) this.#declared = true;
     return r;
   }
@@ -986,7 +1011,7 @@ export class Entities {
   counts(hid = null) {
     /** @type {{sql: string, args: unknown[]} | null} */
     let gate = null;
-    try { if (hid && typeof hid === "object" && "sql" in hid && typeof hid.sql === "string") gate = { sql: hid.sql, args: "args" in hid && Array.isArray(hid.args) ? hid.args : [] }; }
+    try { if (hid && typeof hid === "object" && "sql" in hid && typeof hid.sql === "string") gate = { sql: hid.sql, args: ("args" in hid ? listOf(hid.args) : null) ?? [] }; }
     catch { gate = null; }
     /** @type {(table: string, key?: string | null) => number | null} */
     const n = (table, key = null) => {
@@ -1120,7 +1145,7 @@ export class Entities {
     /** @type {unknown[]} */
     const extra = [...(facet ? [facet.number] : []),
                    ...(isProceeding && typeof label === "string" && cleanLabel(label) ? [label] : []),
-                   ...(Array.isArray(aliases) ? aliases : [])];
+                   ...(listOf(aliases) ?? [])];
     const name = facet ? facet.label : lab;
     const at = this.#now();
     const by = declaredBy == null ? null : String(declaredBy);
@@ -1172,9 +1197,9 @@ export class Entities {
       }
       const count = /** @type {{c: number}} */ (this.#only(`SELECT count(*) AS c FROM entity_aliases WHERE entity_id=?`, id)).c;
       return { ok: true, entity_id: id, kind: k, label: name, alias_count: Number(count), at,
-               ...(isOrg ? { sector: sec } : {}),
-               ...(FORUM_ENTITY_KINDS.includes(k) ? { forum_kind: fk } : {}),
-               ...(facet ? { proceeding: { forum: facet.forum, forum_kind: facet.forum_kind, number: facet.number, kind: facet.kind } } : {}) };
+               ...(isOrg ? { sector: sec } : undefined),
+               ...(FORUM_ENTITY_KINDS.includes(k) ? { forum_kind: fk } : undefined),
+               ...(facet ? { proceeding: { forum: facet.forum, forum_kind: facet.forum_kind, number: facet.number, kind: facet.kind } } : undefined) };
     });
   }
 
@@ -1315,7 +1340,7 @@ export class Entities {
                  detail: localize("entities.index.the_subject_registry_admits_a_2", "the subject registry admits a closed kind vocabulary: one of {ENTITY_KINDS}. Nothing was read.", { ENTITY_KINDS: String(ENTITY_KINDS.join(", ")) }) };
       /* R54: an absent filter, or an empty list, is no filter. */
       /** @type {unknown[]} */
-      const wanted = forum_kind === undefined || forum_kind === null ? [] : Array.isArray(forum_kind) ? forum_kind : [forum_kind];
+      const wanted = forum_kind === undefined || forum_kind === null ? [] : listOf(forum_kind) ?? [forum_kind];
       /** @type {string[]} */
       const forums = [];
       for (const f of wanted)
@@ -1395,7 +1420,7 @@ export class Entities {
   /** @param {unknown} kinds @returns {string[] | Refused} */
   #kindsWanted(kinds) {
     /** @type {unknown[]} */
-    const ks = Array.isArray(kinds) ? kinds : kinds == null ? [] : [kinds];
+    const ks = listOf(kinds) ?? (kinds == null ? [] : [kinds]);
     /** @type {Refused} */
     const none = { ok: false, reason: "NO_KIND", detail: localize("entities.index.a_kind_is_named_one_2", "a kind is named: one of {ENTITY_KINDS}. Nothing was read.", { ENTITY_KINDS: String(ENTITY_KINDS.join(", ")) }) };
     if (!ks.length) return none;
@@ -1422,9 +1447,9 @@ export class Entities {
    */
   labelsOf({ ids, viewer } = {}) {
     try {
-      if (!Array.isArray(ids)) return noEntity(localize("entities.index.labels_are_read_for_entity", "labels are read for entity ids, a list of them"));
-      /** @type {unknown[]} */
-      const list = ids;
+      /** @type {unknown[] | null} */
+      const list = listOf(ids);
+      if (!list) return noEntity(localize("entities.index.labels_are_read_for_entity", "labels are read for entity ids, a list of them"));
       if (list.length > LABELS_IDS_MAX)
         return { ok: false, reason: "TOO_MANY_IDS", count: list.length, max: LABELS_IDS_MAX,
                  detail: localize("entities.index.labels_are_read_for_at", "labels are read for at most {LABELS_IDS_MAX} entity ids at once; {length} were named. Nothing was read.", { LABELS_IDS_MAX: String(LABELS_IDS_MAX), length: String(list.length) }) };
@@ -1457,7 +1482,7 @@ export class Entities {
   onlyByIdentifier({ ids, viewer } = {}) {
     try {
       /** @type {unknown[]} */
-      const list = Array.isArray(ids) ? ids : [];
+      const list = listOf(ids) ?? [];
       const asked = Array.isArray(ids) ? [...new Set(list.filter((id) => typeof id === "string" && id))] : [];
       if (!asked.length) return noEntity(localize("entities.index.the_documents_naming_a_subject", "the documents naming a subject only by an identifier are counted for entity ids, a list of them"));
       if (list.length > ONLY_BY_IDENTIFIER_IDS_MAX)
@@ -1496,7 +1521,7 @@ export class Entities {
       if (!terms.length) return { ok: false, reason: "NO_QUERY",
         detail: localize("entities.index.a_subject_is_looked_for", "a subject is looked for by words of its name, and the query given folds to none. Nothing was read.") };
       /** @type {unknown[]} */
-      const asked = Array.isArray(kinds) ? kinds : kinds == null || kinds === "" ? [] : [kinds];
+      const asked = listOf(kinds) ?? (kinds == null || kinds === "" ? [] : [kinds]);
       const want = asked.length ? this.#kindsWanted(asked) : [...ENTITY_KINDS];
       if (!Array.isArray(want)) return want;
       const n = Number(limit);
@@ -2012,7 +2037,7 @@ export class Entities {
     if (viewer === undefined || viewer === null || viewer === "")
       return { refused: "VIEWER_MISSING", why: word("duties.why.read_names_member") };
     /** @type {unknown[] | null} */
-    const asked = Array.isArray(kinds) ? kinds : null;
+    const asked = listOf(kinds);
     const want = asked ? RELATION_KINDS.filter((k) => asked.includes(k)) : [...RELATION_KINDS];
     if (typeof node !== "string" || !node || !want.length || viewerPredicate(viewer).scope === "DENY") return { items: [] };
     const inKinds = `relation IN (${want.map(() => "?").join(",")})`;
@@ -2061,7 +2086,7 @@ export class Entities {
   /** @param {RelationRow} r @param {string | null} [from] @returns {RelationView} */
   #relationView(r, from = null) {
     return { relation_id: r.relation_id, relation: r.relation, from_entity: r.from_entity, to_entity: r.to_entity,
-             ...(from ? { direction: r.from_entity === from ? "out" : "in" } : {}),
+             ...(from ? { direction: r.from_entity === from ? "out" : "in" } : undefined),
              justification: r.justification, citation: r.citation, declared_by: r.declared_by, at: r.at,
              withdrawn: r.withdrawn_at ? { by: r.withdrawn_by, at: r.withdrawn_at, reason: r.withdrawn_reason } : null };
   }
@@ -2806,7 +2831,7 @@ export class Entities {
    */
   namingIn({ captureShas, kinds, limit = null, viewer = null } = {}) {
     /** @type {unknown[]} */
-    const ks = Array.isArray(kinds) ? kinds : kinds == null ? [] : [kinds];
+    const ks = listOf(kinds) ?? (kinds == null ? [] : [kinds]);
     /** @type {string[]} */
     const want = [];
     if (!ks.length) return { ok: false, reason: "NO_KIND", detail: localize("entities.index.a_kind_is_named_one_3", "a kind is named: one of {ENTITY_KINDS}. Nothing was read.", { ENTITY_KINDS: String(ENTITY_KINDS.join(", ")) }) };
@@ -2819,7 +2844,7 @@ export class Entities {
       if (!want.includes(k)) want.push(k);
     }
     /** @type {unknown[]} */
-    const named = Array.isArray(captureShas) ? captureShas : [];
+    const named = listOf(captureShas) ?? [];
     const shas = [...new Set(named
       .map((x) => (typeof x === "string" ? x.trim().toLowerCase() : "")).filter(Boolean))];
     if (!shas.length) return noSha("the name lookup is over named captured documents, each by its capture sha256");
@@ -2904,7 +2929,7 @@ export class Entities {
   /** @param {unknown} [terms] @returns {NamingPlan} */
   namingPlan(terms = null) {
     /** @type {unknown[]} */
-    const given = Array.isArray(terms) ? terms : [];
+    const given = listOf(terms) ?? [];
     let t = Array.isArray(terms) ? given.map((s) => String(s ?? "").trim()).filter(Boolean) : [];
     let from = "caller";
     if (!t.length) {
