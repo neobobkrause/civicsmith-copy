@@ -57,7 +57,7 @@ if (shape === "whole") {
   size = chunks.reduce((n, c) => n + c.length, 0);
   all = new Uint8Array(size);
   let at = 0; for (const c of chunks) { all.set(c, at); at += c.length; }
-  chunks.length = 0;
+  chunks.splice(0);   /* the chunks let go: the bytes are held once, in `all` */
 } else {
   /** @type {Uint8Array[]} */
   let pending = [];

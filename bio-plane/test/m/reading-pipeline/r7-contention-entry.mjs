@@ -10,6 +10,7 @@ import { identify, doctypeFor } from "../../../../docprofile/registry.mjs";
 import { flattenText } from "../../../../docprofile/readtext.mjs";
 import { glyphCount } from "../../../src/textchain.mjs";
 /** @import { Doc } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { DoctypeContext } from "../../../../docprofile/doctypes/index.mjs" */
 
 /** @typedef {{size: number, arrayBuffer: () => Promise<ArrayBuffer>}} StoredObject an object the R2 bucket answers: its size and its bytes */
 /**
@@ -44,7 +45,7 @@ export default {
       if (name === "decode") r = new TextDecoder("utf-8", { fatal: false }).decode(bytes).length;
       else if (name === "blank") r = /\r?\n[ \t\f\v\u00a0 ]*(?:\r?\n[ \t\f\v\u00a0 ]*)+/.test(text);
       else if (name === "glyph") r = glyphCount(text);
-      else if (name === "classify") { const ctx = { headers: {}, locator: "https://x/x", content_type: "text/plain", text, origin: "fetch" }; const id = identify(ctx); r = doctypeFor({ ...ctx, handler: id.handler, kind: id.kind }).type.key; }
+      else if (name === "classify") { const ctx = { headers: {}, locator: "https://x/x", content_type: "text/plain", text, origin: "fetch" }; const id = identify(ctx); /** @type {DoctypeContext & {origin: string}} the context identify read, with its handler and kind */ const dctx = { headers: ctx.headers, locator: ctx.locator, content_type: ctx.content_type, text: ctx.text, origin: ctx.origin, handler: id.handler, kind: id.kind }; r = doctypeFor(dctx).type.key; }
       else if (name === "flatten") r = flattenText(text).text.length;
       return json({ name, r: String(r) });
     }

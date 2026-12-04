@@ -14,11 +14,14 @@ import { OCR_INVOCATIONS_PER_REQUEST, ACQUIRE_TEXT_UNITS_BUDGET, ACQUIRE_TEXT_UN
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
 /** @import { ReadAnswer, Reading, I2Text, Env, Marker, Doc } from "../../../src/reading-pipeline/index.mjs" */
 /** @import { Step } from "../../../src/textchain.mjs" */
-/** @import { World, DocExtra, TestEntry, MemberReply } from "./fixture.mjs" */
+/** @import { World, DocExtra, TestEntry, MemberReply, FixtureMarker } from "./fixture.mjs" */
 
 /* K1737: docprofile registers no content type of its own, so this suite registers doctypes' readers, as the plane's
    store does. */
 registerDoctypes(registerDoctype);
+/** `Array.isArray`, stated to narrow to a list of unknown values rather than of `any`.
+ * @type {(v: unknown) => v is unknown[]} */
+const isList = Array.isArray;
 
 /* a whole read answers its reading (a later piece answers only its own facts) */
 /** @param {ReadAnswer} out @returns {Reading} */
@@ -78,15 +81,17 @@ test("R24 R21: the bytes come from the evidence store handed in, under the diges
   assert.equal(readingOf(absent).found, false);
   assert.match(readingOf(absent).basis, /not held in the evidence store/);
   /** @type {Doc} */
-  const noDigest = { ...doc({ digest: "c".repeat(64) }), capture: {} };
+  const noDigest = doc({ digest: "c".repeat(64) });
+  noDigest.capture = {};
   const none = await w.read(noDigest);
   assert.match(readingOf(none).basis, /names no capture digest/);
   /* a caller's text and reading on the document are ignored: the stored bytes are read */
   const html = CAL(ROW("2101", "City Council", "7/15/2026"));
   const d = await hold(w.evidence, html);
   /** @type {Doc} */
-  const withText = { ...doc({ digest: d, bytes: html.length, fromText: true, headers: ASPNET }),
-                     text: "meeting:9999", reading: { entities: [{ kind: "meeting", key: "9999" }] } };
+  const withText = doc({ digest: d, bytes: html.length, fromText: true, headers: ASPNET });
+  withText.text = "meeting:9999";
+  withText.reading = { entities: [{ kind: "meeting", key: "9999" }] };
   const r = await w.read(withText);
   assert.deepEqual(readingOf(r).entities.map((e) => e.ref), ["meeting:2101"]);
   assert.ok(w.evidence.calls.some(([op, k]) => op === "get" && k === `${EVIDENCE_PREFIX}${d}`));
@@ -238,7 +243,7 @@ test("R4: a page after a call that throws, a declined page, one under another en
   const pages = [0, 1, 2, 3, 4].map((i) => ({ page: i, text: "", undetermined: [noText(i)] }));
   // fixtures-generic: busy
   const ocr = member((body, n) => {
-    if (n === 1) return { ...ocrAnswer([0]), deferred: [1, 2, 3, 4] };
+    if (n === 1) { const a = ocrAnswer([0]); a.deferred = [1, 2, 3, 4]; return a; }
     if (n === 2) return { ok: false, reason: "busy" };                          // page 1 declined
     if (n === 3) return ocrAnswer([2], { version: "6.0" });                     // page 2 another build
     if (n === 4) return ocrAnswer([0]);                                         // page 3's call answers page 0: a stray
@@ -255,9 +260,10 @@ test("R4: a page after a call that throws, a declined page, one under another en
 test("R5: a member answer is taken only with engine, version, a measured cap and measured_by; anchorless regions dropped and counted; below the floor undetermined; the chain names the live calibration or none", async () => {
   const pages = [{ page: 0, text: "", undetermined: [noText(0)] }];
   /** @type {[MemberReply, RegExp][]} */
-  const answers = [[{ ...ocrAnswer([0]), engine: "" }, /did not name its engine and version/],
-                                [{ ...ocrAnswer([0]), cap: "" }, /reported no MEASURED fidelity/],
-                                [{ ...ocrAnswer([0]), pages: [{ page: 0, regions: [{ text: "x" }] }] }, /no page this record could anchor/]];
+  const answers = [[ocrAnswer([0], { engine: "" }), /did not name its engine and version/],
+                                [ocrAnswer([0], { cap: "" }), /reported no MEASURED fidelity/],
+                                [{ ok: true, engine: "tess", version: "5.3", cap: "C", measured_by: "M-1", confidence_floor: null,
+                                   pages: [{ page: 0, regions: [{ text: "x" }] }] }, /no page this record could anchor/]];
   for (const [answer, says] of answers) {
     const r = readingOf(await readPdf(fresh(), i2(pages), { env: { OCR_WORKER: member(() => answer) } }));
     assert.match(r.basis, says);
@@ -265,7 +271,8 @@ test("R5: a member answer is taken only with engine, version, a measured cap and
   }
   const cal = calibration({ live: [{ calibration_id: "CAL-7", engine: "tess", version: "5.3", at: "t", cap: "C", measured_by: "m" }] });
   const w = fresh({ cal });
-  const mixed = { ...ocrAnswer([0]), confidence_floor: 0.5,
+  /** @type {MemberReply} */
+  const mixed = { ok: true, engine: "tess", version: "5.3", cap: "C", measured_by: "M-1", confidence_floor: 0.5,
     pages: [{ page: 0, regions: [
       { text: "kept", source: { kind: "pdf-page", ref: "p0", page: 0, rect: [0, 0, 1, 1] }, confidence: { value: 0.9, basis: "engine" } },
       { text: "low", source: { kind: "pdf-page", ref: "p0", page: 0, rect: [0, 1, 1, 2] }, confidence: { value: 0.1, basis: "engine" } },
@@ -305,9 +312,11 @@ test("R6 R9: the merge fills only asked-for pages holding no glyph; other pages 
 
 test("R6: a base with no per-page text refuses OCR when it holds a glyph and takes it whole when it holds none", async () => {
   const w = fresh();
+  /** @type {I2Text} */
   const flat = { document: "some glyphs", undetermined: [noText(0)], counts: { chars: 11, undetermined: 1 } };
   const r = readingOf(await readPdf(w, flat, { env: { OCR_WORKER: member(() => ocrAnswer([0])) } }));
   assert.match(r.basis, /could not be merged page by page .* so an OCR pass was refused/);
+  /** @type {I2Text} */
   const empty = { document: "   ", undetermined: [noText(0)], counts: { chars: 3, undetermined: 1 } };
   const e = readingOf(await readPdf(fresh(), empty, { env: { OCR_WORKER: member(() => ocrAnswer([0])) } }));
   assert.equal(e.text_tier, 3);
@@ -319,7 +328,7 @@ test("R7 R8: a folio page keeps its text, gains the transcription appended and i
   const r = readingOf(await readPdf(w, i2(pages), { env: { OCR_WORKER: member(() => ocrAnswer([1], { text: () => "chart words" })) } }));
   const p1 = r.provenance?.pages?.find((p) => p.page === 1);
   assert.ok(p1?.producers && p1.producers.length === 2, "credited to the layer and the engine");
-  const parts = (r.text_source ?? []).filter((s) => { const pg = pagesOf(s); return s.extent && Array.isArray(pg) && pg.includes(1); });
+  const parts = (r.text_source ?? []).filter((s) => { const pg = pagesOf(s); return s.extent && isList(pg) && pg.includes(1); });
   assert.ok(new Set(parts.map((s) => partOf(s))).size === 2, "listed in both parts");
   assert.match(r.basis, /appended after it/);
   const out = await readPdf(fresh(), i2(pages), { env: { OCR_WORKER: member(() => ocrAnswer([1], { text: () => "chart words" })) } });
@@ -536,8 +545,10 @@ test("R24: every recogniser runs over the jurisdiction view the caller hands in 
   const d = await hold(w.evidence, memo);
   const ctx = { headers: {}, locator: "https://a.example/x", content_type: "text/plain", text: memo };
   const view = combine(["test-port-ellery"]).view;
-  const withView = doctypeFor({ ...ctx, handler: identify(ctx).handler, view });
-  const withEmpty = doctypeFor({ ...ctx, handler: identify(ctx).handler, view: combine([]).view });
+  const withView = doctypeFor({ headers: ctx.headers, locator: ctx.locator, content_type: ctx.content_type, text: ctx.text,
+                                handler: identify(ctx).handler, view });
+  const withEmpty = doctypeFor({ headers: ctx.headers, locator: ctx.locator, content_type: ctx.content_type, text: ctx.text,
+                                 handler: identify(ctx).handler, view: combine([]).view });
   assert.notEqual(withView.type.key, withEmpty.type.key, "the fixture separates the two views");
   w.profiles = ["test-port-ellery"];
   assert.deepEqual(w.view(), view);
@@ -643,7 +654,7 @@ test("R17 R21 (N139): a reading whose text was classified carries text_chars, te
 test("R3 (N253): a scan marker is any of no_text_layer, image_content_unread, image_content_undetermined: a document whose remaining markers are all scan markers does not escalate", async () => {
   const w = fresh();
   for (const reason of ["no_text_layer", "image_content_unread", "image_content_undetermined"]) {
-    const marks = [0, 1, 2].map(() => ({ page: 0, reason, font: null, codes: null, count: 1 }));
+    const marks = [0, 1, 2].map(/** @returns {FixtureMarker} */ () => ({ page: 0, reason, font: null, codes: null, count: 1 }));
     const pdf = member(() => { throw new Error(`tier 2 asked for ${reason}`); });
     await readPdf(w, i2([{ page: 0, text: "", undetermined: [...marks, unreadImage(0)] }]), { env: { PDF_WORKER: pdf } });
     assert.equal(pdf.calls.length, 0, reason);

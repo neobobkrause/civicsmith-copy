@@ -32,7 +32,9 @@ function realMember(w) {
   const calls = [];
   return { calls, async fetch(url, init) {
     calls.push({ url, body: JSON.parse(init.body) });
-    return pdfWorker.fetch(new Request(url, init), { CAPTURES: w.evidence, VERSION: "test" });
+    /* the member reads its CAPTURES binding by key alone (pdf-worker R5) */
+    return pdfWorker.fetch(new Request(url, { method: init.method, headers: init.headers, body: init.body }),
+                           { CAPTURES: { get: (key) => w.evidence.get(key) }, VERSION: "test" });
   } };
 }
 /** The reading of a whole read. @param {ReadAnswer} a @returns {Reading} */

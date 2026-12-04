@@ -33,6 +33,9 @@ const u16 = (n) => Buffer.from([n & 0xff, (n >> 8) & 0xff]);
 const u32 = (n) => Buffer.from([n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff]);
 /* `store` writes a member uncompressed (ODF's mimetype); `declare` lies in the central directory only about the
    uncompressed size, so a small fixture reaches an entry's over-the-bound branch (capture-container-extent's device). */
+/** A member `zip` writes, with the size its central record declares where one is handed.
+ * @param {string} name @param {string} data @param {number} [declare] @returns {ZipFile} */
+const zipFile = (name, data, declare) => ({ name, data, store: false, declare });
 /** @param {ZipFile[]} files @returns {Uint8Array} */
 function zip(files) {
   /** @type {Buffer[]} */
@@ -77,7 +80,7 @@ const workbook = (sheets) => zip([
   { name: "xl/workbook.xml", data: `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>`
       + sheets.map(([n], i) => `<sheet name="${n}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("") + `</sheets></workbook>` },
   { name: "xl/_rels/workbook.xml.rels", data: RELS(sheets.map((_, i) => REL(`rId${i + 1}`, "worksheet", `worksheets/sheet${i + 1}.xml`)).join("")) },
-  ...sheets.map(([, rows], i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: sheetXml(rows) })),
+  ...sheets.map(([, rows], i) => zipFile(`xl/worksheets/sheet${i + 1}.xml`, sheetXml(rows))),
 ]);
 /* capture-container-extent's workbook: three named sheets of known used ranges */
 /** @type {[string, string[][]][]} */
@@ -140,8 +143,8 @@ const deck = (titles, shapes, { missing = 0, declare = {} } = {}) => zip([
       + titles.map((_, i) => `<p:sldId id="${256 + i}" r:id="rId${i + 2}"/>`).join("") + `</p:sldIdLst></p:presentation>` },
   { name: "ppt/_rels/presentation.xml.rels", data: RELS(titles.map((_, i) => REL(`rId${i + 2}`, "slide", `slides/slide${i + 1}.xml`)).join("")) },
   ...titles.flatMap((t, i) => (i + 1 === missing ? [] : [
-    { name: `ppt/slides/slide${i + 1}.xml`, data: slideXml(t, Number(shapes[i])), declare: declare[i + 1] },
-    { name: `ppt/slides/_rels/slide${i + 1}.xml.rels`, data: RELS() }])),
+    zipFile(`ppt/slides/slide${i + 1}.xml`, slideXml(t, Number(shapes[i])), declare[i + 1]),
+    zipFile(`ppt/slides/_rels/slide${i + 1}.xml.rels`, RELS())])),
 ]);
 const PPTX = deck(["FY 2026-27 PROPOSED MIDCYCLE BUDGET", "GENERAL PURPOSE FUND OUTLOOK", "FISCAL IMPACT"], [2, 2, 2]);
 const PPTX_GAPPED = deck(["MIDCYCLE OVERVIEW", "THE SLIDE THIS CAPTURE CANNOT READ", "GENERAL PURPOSE FUND RECONCILIATION"], [2, null, 4], { missing: 2 });
@@ -185,7 +188,7 @@ const HTML = `<!doctype html><html><head><title>Council Calendar</title></head>`
 /** @param {World} w @param {Uint8Array | string} bytes @param {string} format @param {string} ct @param {{fromText?: boolean}} [extra] @returns {Promise<ReadAnswer & {digest: string}>} */
 async function readAs(w, bytes, format, ct, extra = {}) {
   const d = await hold(w.evidence, bytes);
-  const out = await w.read(doc({ digest: d, bytes: bytes.length, ct, format, headers: [["content-type", ct]], fromText: extra.fromText ?? false }));
+  const out = await w.read(doc({ digest: d, bytes: typeof bytes === "string" ? bytes.length : bytes.length, ct, format, headers: [["content-type", ct]], fromText: extra.fromText ?? false }));
   return { digest: d, ...out };
 }
 /** The entry's own text read over the same bytes.

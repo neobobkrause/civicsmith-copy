@@ -23,11 +23,11 @@ const store = (b) => { const s = evidenceStore(b); assert.ok(s); return s; };
 /** @param {Bucket} b @param {Doc} document @param {ReadOptions} [opts] */
 const readOf = (b, document, opts = {}) => read(document, { evidence: store(b), env: {}, storeName: "bio", ...opts });
 /* the reading an answer holds, with what its entry emitted beside its text (R28) */
-/** @param {ReadAnswer | undefined} a @returns {Reading & Emitted} */
+/** @param {ReadAnswer | undefined} a @returns {Reading} */
 const emittedOf = (a) => {
   const r = a?.reading;
   assert.ok(r && "content_type" in r, "the answer holds a reading");
-  return /** @type {Reading & Emitted} */ (r);   /* a reading carries what its entry emitted (R28), which Reading's typedef does not name */
+  return r;   /* a reading, what its entry emitted (R28) among its members */
 };
 /** @param {unknown} v @returns {v is Cell[]} the typed cells an answer lists */
 const isCells = (v) => Array.isArray(v);

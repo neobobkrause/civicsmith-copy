@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { fresh, hold, doc, evidenceStore, sha } from "./fixture.mjs";
 import { read, cellsInRange, rangeSource, WHOLE_READ_MAX } from "../../../src/reading-pipeline/index.mjs";
 import { boundOf } from "../../../src/read-bounds.mjs";
-/** @import { Evidence, Reading, Emitted, ReadOptions } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { Evidence, ReadOptions } from "../../../src/reading-pipeline/index.mjs" */
 /** @import { World, CaptureDoc } from "./fixture.mjs" */
 
 /** @typedef {{range: string, from: number, to: number}} Found a mark's unit: its extent's range and the rows it holds */
@@ -29,18 +29,18 @@ import { boundOf } from "../../../src/read-bounds.mjs";
 
 const CHILD = fileURLToPath(new URL("./csv-range-child.mjs", import.meta.url));
 const MIB = 48;
-/** @param {string} shape @returns {Promise<ChildRun>} */
+/** @param {"whole" | "parts" | "undetermined"} shape the shape the capture is held in @returns {Promise<ChildRun>} */
 function child(shape) {
   return new Promise((resolve) => {
     const p = spawn(process.execPath, ["--expose-gc", "--max-old-space-size=128", "--max-semi-space-size=2", CHILD, shape, String(MIB)], { stdio: ["ignore", "pipe", "pipe"] });
     let out = "", err = "";
-    p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (err += d));
+    p.stdout.on("data", (/** @type {Buffer} */ d) => (out += d)); p.stderr.on("data", (/** @type {Buffer} */ d) => (err += d));
     p.on("close", (code, signal) => resolve({ code, signal, out, err }));
   });
 }
 
 /* each shape a capture arrives in: the child's read of it, judged the same way */
-/** @param {string} shape @returns {Promise<void>} */
+/** @param {"whole" | "parts" | "undetermined"} shape @returns {Promise<void>} */
 async function readsToLastRow(shape) {
       const c = await child(shape);
       assert.equal(c.code, 0, `the read did not complete in a 128 MB old space (${c.signal ?? "exit " + c.code}): ${c.err.split("\n").slice(0, 3).join(" | ")}`);
@@ -122,8 +122,7 @@ test("R44 R45 (K4868): the typed cells of a row of a CSV past a whole read are m
   assert.ok(view);
   const first = await read(document, { evidence: ev, env: {}, view, cursor: null });
   assert.ok(first.reading && "content_type" in first.reading);
-  const emitted = /** @type {Reading & Emitted} */ (first.reading);   /* a reading carries what its entry emitted (R28), which Reading's typedef does not name */
-  assert.equal(emitted.cells_held?.[0], "csv");
+  assert.equal(first.reading.cells_held?.[0], "csv");   /* a reading carries what its entry emitted (R28) */
   const scope = first.reading.provenance?.text_scope;
   assert.ok(scope && "of" in scope);
   assert.equal(scope.of, all.length);

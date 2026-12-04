@@ -8,7 +8,7 @@ import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
 import { read } from "../../../src/reading-pipeline/index.mjs";
 import { fresh, hold, doc, evidenceStore } from "./fixture.mjs";
-/** @import { ReadAnswer, ReadOptions, Reading, PieceFacts } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { ReadAnswer, Reading, PieceFacts } from "../../../src/reading-pipeline/index.mjs" */
 /** @import { CaptureDoc } from "./fixture.mjs" */
 
 registerDoctypes(registerDoctype);
@@ -18,10 +18,15 @@ if (file === undefined) throw new Error("pdf-pieces-child: name a file");
 const bytes = new Uint8Array(readFileSync(file));
 const world = fresh();
 const digest = await hold(world.evidence, bytes);
-/** @param {CaptureDoc} document @param {ReadOptions} [extra] @returns {Promise<ReadAnswer>} */
-const call = (document, extra = {}) => {
+/** The read this child makes: a whole read (no cursor) or a piece (a cursor, null for the first).
+ * @param {CaptureDoc} document @param {{cursor?: string | null | undefined, unitsBudget: number, maxUnits?: number}} extra @returns {Promise<ReadAnswer>} */
+const call = (document, extra) => {
   /* none, where the combination gives none: `read` reads a null view as none, as it reads an absent one */
-  return read(document, { evidence: evidenceStore(world.evidence), env: {}, storeName: "bio", view: world.view() ?? null, ...extra });
+  const view = world.view() ?? null;
+  const evidence = evidenceStore(world.evidence);
+  return extra.cursor === undefined
+    ? read(document, { evidence, env: {}, storeName: "bio", view, unitsBudget: extra.unitsBudget })
+    : read(document, { evidence, env: {}, storeName: "bio", view, cursor: extra.cursor, unitsBudget: extra.unitsBudget, maxUnits: extra.maxUnits });
 };
 const document = doc({ digest, bytes: bytes.length, ct: "application/pdf", format: "pdf" });
 let peak = 0;

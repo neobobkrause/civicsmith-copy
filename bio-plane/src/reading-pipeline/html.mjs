@@ -69,7 +69,7 @@ const HEAD_CONTENT = new Set(["title", "meta", "link", "base", "style", "script"
 
 /* ---- attributes (read from a tag's own text, only when the tag could hold the one asked) ---- */
 /** @type {Map<string, RegExp>} */
-const ATTR_RE = new Map();
+const ATTR_RE = new Map([]);
 /** @type {(attrs: string, name: string) => string | null} */
 const attrOf = (attrs, name) => {
   let re = ATTR_RE.get(name);
@@ -180,7 +180,7 @@ function* tokenize(html, G) {
   /* the reader functions are members from the start (and `HR` is set just below), so the object has its whole shape when made */
   /** @type {PageDoc} */
   const D = { html, n: 0, k: new Uint8Array(cap), s: new Int32Array(cap), e: new Int32Array(cap), nm: new Int32Array(cap), as: new Int32Array(cap),
-              sc: new Uint8Array(cap), names: [], nameId: new Map(), isVoid: [], block: [], cell: [], intern, HR: 0,
+              sc: new Uint8Array(cap), names: [], nameId: new Map([]), isVoid: [], block: [], cell: [], intern, HR: 0,
               text: (id) => html.slice(D.s[id], D.e[id]),
               /* `id` is a token's (below `D.n`), so the `?? 0`s never answer */
               attr: (id) => ((D.e[id] ?? 0) - 1 > (D.as[id] ?? 0) ? html.slice(D.as[id], (D.e[id] ?? 0) - 1) : "") };
@@ -312,7 +312,7 @@ const F_GLYPH = 1, F_SEEN_LINK = 2, F_SEEN_CTL = 4, F_LISTING = 8, F_CARD_SEG = 
 /** @param {Doc} D @param {Int32Array} ord @param {number} m @param {Int32Array} match @param {Guard} G @returns {Generator<undefined, Summary, unknown>} */
 function* summarize(D, ord, m, match, G) {
   /** @type {(string | null)[]} */
-  const said = new Array(m).fill(null);
+  const said = Array.from({ length: m }, () => null);
   const mask = new Uint16Array(m), fl = new Uint8Array(m), done = new Uint8Array(m);
   /** @type {Frame[]} */
   const stack = [];   /* frames of the closed elements being walked: {i, mask, fl, said, len, pl, pc} */
@@ -573,7 +573,7 @@ function dropHeadStep(html, final) {
   return html.slice(0, open.index) + " " + html.slice(at);
 }
 
-/** @param {AsyncIterable<string>} chunks @returns {AsyncGenerator<string, void, unknown>} */
+/** @param {AsyncIterable<string, unknown, undefined>} chunks @returns {AsyncGenerator<string, void, unknown>} */
 async function* dropHeadStream(chunks) {
   let state = "scan", carry = "", h = "";
   for await (const chunk of chunks) {
@@ -601,8 +601,8 @@ async function* dropHeadStream(chunks) {
     if (r !== NEED) { yield r; state = "pass"; h = ""; }
   }
   if (state === "scan" && carry) yield carry;
-  /* cast: with `final` true `dropHeadStep` never answers NEED (each NEED it returns is under `!final`) */
-  else if (state === "head") yield /** @type {string} */ (dropHeadStep(h, true));
+  /* with `final` true `dropHeadStep` never answers NEED (each NEED it returns is under `!final`), so this always yields */
+  else if (state === "head") { const r = dropHeadStep(h, true); if (r !== NEED) yield r; }
 }
 
 /** @typedef {{end: string, tail: string, raw?: never} | {raw: RegExp, tail: string, end?: never}} OpenGap a comment, CDATA or raw-text element still open */
@@ -622,7 +622,7 @@ function streamTokenizer() {
   /* the reader functions are members from the start (and `HR` is set just below), so the object has its whole shape when made; `text` is asked
      only of a text token, whose text is always kept, so its `?? ""` never answers */
   /** @type {StreamDoc} */
-  const D = { n: 0, k: new Uint8Array(cap), nm: new Int32Array(cap), sc: new Uint8Array(cap), names: [], nameId: new Map(), isVoid: [], block: [], cell: [],
+  const D = { n: 0, k: new Uint8Array(cap), nm: new Int32Array(cap), sc: new Uint8Array(cap), names: [], nameId: new Map([]), isVoid: [], block: [], cell: [],
               tx: [], at: [], intern, HR: 0, text: (id) => D.tx[id] ?? "", attr: (id) => D.at[id] ?? "" };
   D.HR = intern("hr");
   /** @type {(k: number, nm?: number, sc?: number, text?: string | null, attrs?: string | null) => void} */
@@ -645,6 +645,7 @@ function streamTokenizer() {
   const pushText = (t) => push(K_TEXT, 0, 0, t);
   /** @param {string} chunk @param {boolean} final @returns {void} */
   function feed(chunk, final) {
+    /** @type {string} */
     let buf;
     if (gap) {
       const s = gap.tail + chunk;
@@ -716,7 +717,7 @@ function streamTokenizer() {
 
 /* the visible text of a page that arrives as decoded windows (an async iterable of strings), the same text `visibleTextOfHtml` makes of the whole */
 /**
- * @param {AsyncIterable<string>} chunks
+ * @param {AsyncIterable<string, unknown, undefined>} chunks
  * @param {{yieldNow?: () => (Promise<void> | void), stretch?: number, stats?: HtmlStats | null}} [options]
  * @returns {Promise<string>}
  */

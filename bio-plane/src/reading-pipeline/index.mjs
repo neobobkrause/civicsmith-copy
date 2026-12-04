@@ -906,7 +906,7 @@ export function tier3SeedFrom(reading, units) {
   const stored = isFields(reading) && isList(reading.text_source) ? reading.text_source : null;
   if (!stored || checkChain(stored) || !isList(units) || !units.length) return null;
   /* `checkChain` passed: a well-formed chain (text-chain's `Chain`) */
-  const chain = /** @type {Chain} */ (stored);
+  const chain = /** @type {readonly Step[]} */ (stored);
   /** @type {Map<string, {extent: unknown, chain: Step[]}>} */
   const groups = new Map([]);
   for (const step of chain) {
@@ -1051,8 +1051,6 @@ export function ocrTextFromMember(res, { calibration = null } = {}) {
    made answered 5xx or threw, so the caller can count an attempt against the page; `refused` the pages the member refused, each
    with its reason (final: never owed); `legibility` the legibility the member stated for each page it read or refused (R56). */
 export const PAGE_KILLED_READER = "PAGE_KILLED_READER";
-/** @param {Env | null | undefined} env @returns {env is Env & {OCR_WORKER: Binding}} */
-const hasOcrWorker = (env) => !!(env && env.OCR_WORKER);
 /** @param {Env | null | undefined} env
  *  @param {{sha: string | null, storeName: string, i2text: I2Text | null, wiredTier: number | null, tier2PerPage?: PerPageTier,
  *           fmt: string | null, seed?: Seed | null, liveCalibration?: LiveCalibration | null, invocations?: number,
@@ -1163,13 +1161,16 @@ export async function tier3Extend(env, { sha, storeName, i2text, wiredTier, tier
       const k = keepSeeded();
       if (!k.ok) seeded = kept;
       ocrNote = word("reading-pipeline.page_document_without", { kept: String(kept.length) });
-    } else if (hasOcrWorker(env)) {
+    } else if (env && env.OCR_WORKER) {
+      /* the OCR member's binding, the one member of the bindings the per-page ask reads */
+      const ocrWorker = env.OCR_WORKER;
       /** @type {string | null} */
       let failure = null;
       try {
-        /* `askPages` is non-empty where it is asked for (its length is checked) */
-        const asked = askPages.length ? await askMemberPerPage(env, { sha, storeName, wantPages: /** @type {[number, ...number[]]} */ (askPages), invocations, stampUnit })
-                                       : { status: 200, answer: null, loop: null };
+        /* `askPages` is non-empty where it is asked for: its first page is there */
+        const [firstAsked, ...restAsked] = askPages;
+        const asked = firstAsked !== undefined ? await askMemberPerPage({ OCR_WORKER: ocrWorker }, { sha, storeName, wantPages: [firstAsked, ...restAsked], invocations, stampUnit })
+                                               : { status: 200, answer: null, loop: null };
         loop = asked.loop || null;
         if (loop) {
           refused.push(...loop.refusedWhy);
@@ -2144,11 +2145,21 @@ function pieceUnitPlan(i2text, base = allUnitsOf(i2text) || []) {
 /** @param {PlanEntry[]} entries @returns {UnitPlan} */
 function unitPlanOf(entries) {
   /* every `k` a plan is asked for is below its `n` (its callers walk to `n`, and a block's maker is held beside its empty unit) */
-  /** @param {number} k */
-  const at = (k) => /** @type {PlanEntry & {make: () => TextUnit}} */ (entries[k]);
+  /** @param {number} k @returns {PlanEntry} */
+  const at = (k) => {
+    const e = entries[k];
+    if (e === undefined) throw new TypeError(`no unit ${k} in a plan of ${entries.length}`);
+    return e;
+  };
   return { n: entries.length,
            sizeAt: (k) => at(k).bytes,
-           unitAt: (k) => (at(k).unit ??= at(k).make()),
+           unitAt: (k) => {
+             const e = at(k);
+             if (e.unit != null) return e.unit;
+             /* an entry held without its unit is a block's, whose maker is held beside it */
+             if (!e.make) throw new TypeError(`unit ${k} of the plan has no maker`);
+             return (e.unit = e.make());
+           },
            metaAt: (k) => at(k).meta,
            bytesBefore: (upto) => { let n = 0; for (let k = 0; k < upto; k++) n += at(k).bytes; return n; } };
 }
@@ -2170,19 +2181,22 @@ function listPiece(plan, { i, budget, maxUnits }) {
   return { units, more: at < plan.n, next: at };
 }
 
-/* Reads a cursor against what is in hand: `{at}` or `{refused}`. `shape` is "t" (a text read as text) or "u" (a list). */
-/** @param {unknown} cursor @param {{sha: string, shape: string, chars?: number, n?: number}} at
- *  @returns {{at: TextAt | number} | Refused} */
-function cursorIn(cursor, { sha, shape, chars, n }) {
+/* Reads a cursor against what is in hand: `{at}` or `{refused}`. A text read as text (shape "t") is read at a place in its
+   text; a list (shape "u") at an index. */
+/** @param {unknown} cursor @param {{sha: string, chars: number}} at @returns {{at: TextAt} | Refused} */
+function textCursorIn(cursor, { sha, chars }) {
   const bad = () => refusal(CURSOR_MISMATCH, "reading-pipeline.index.bytes_not_held");
   const c = unb64(cursor);
-  if (!c || c.v !== 1 || c.s !== sha || c.k !== shape) return bad();
-  /* a bound not handed compares as `NaN` does, as `undefined` did: never `>=` */
-  if (shape === "t") {
-    if (c.c !== chars || !(natural(c.o) && natural(c.p) && natural(c.q) && natural(c.r)) || c.o >= (chars ?? NaN)) return bad();
-    return { at: { o: c.o, p: c.p, q: c.q, r: c.r } };
-  }
-  if (c.n !== n || !natural(c.i) || c.i >= (n ?? NaN)) return bad();
+  if (!c || c.v !== 1 || c.s !== sha || c.k !== "t") return bad();
+  if (c.c !== chars || !(natural(c.o) && natural(c.p) && natural(c.q) && natural(c.r)) || c.o >= chars) return bad();
+  return { at: { o: c.o, p: c.p, q: c.q, r: c.r } };
+}
+/** @param {unknown} cursor @param {{sha: string, n: number}} at @returns {{at: number} | Refused} */
+function listCursorIn(cursor, { sha, n }) {
+  const bad = () => refusal(CURSOR_MISMATCH, "reading-pipeline.index.bytes_not_held");
+  const c = unb64(cursor);
+  if (!c || c.v !== 1 || c.s !== sha || c.k !== "u") return bad();
+  if (c.n !== n || !natural(c.i) || c.i >= n) return bad();
   return { at: c.i };
 }
 
@@ -2225,7 +2239,7 @@ function textPieceAnswer(visible, { html, sha, cursor, budget, maxUnits }) {
   let at = null;
   if (cursor != null) {
     /* a cursor of shape "t" is read as a text's place */
-    const r = /** @type {{at: TextAt} | Refused} */ (cursorIn(cursor, { sha, shape: "t", chars: visible.length }));
+    const r = textCursorIn(cursor, { sha, chars: visible.length });
     if ("refused" in r) return r;
     if (r.at.o > 0 && !/\s/.test(visible.charAt(r.at.o - 1))) return refusal(CURSOR_MISMATCH, "reading-pipeline.index.bytes_not_held");
     at = r.at;
@@ -2248,7 +2262,7 @@ function listPieceAnswer(plan, { sha, cursor, budget, maxUnits }) {
   let i = 0;
   if (cursor != null) {
     /* a cursor of shape "u" is read as a list's index */
-    const r = /** @type {{at: number} | Refused} */ (cursorIn(cursor, { sha, shape: "u", n: plan.n }));
+    const r = listCursorIn(cursor, { sha, n: plan.n });
     if ("refused" in r) return r;
     i = r.at;
   }
@@ -2517,6 +2531,8 @@ async function textWindowTick(evidence, sha, c, { budget, maxUnits, windowBytes 
   if (!(natural(c.n) && natural(c.ob) && natural(c.bm) && natural(c.p) && natural(c.q) && natural(c.r)) || !(c.g === 0 || c.g === 1) || c.ob < c.bm || c.ob >= c.n || (c.bm !== 0 && c.bm !== 2 && c.bm !== 3) || (c.en !== undefined && !(typeof c.en === "string" && windowEncodable(c.en)))) return mismatch();
   const A = adapterFor(c.en);
   const enc = c.en ? { en: c.en } : {};
+  /* the words the pieces before this one read, as this module writes them in the cursor (a number; none before the first) */
+  const wrBefore = typeof c.wr === "number" ? c.wr || 0 : 0;
   const grain = c.g === 1 ? "lines" : "paragraphs";
   const pre = Math.min(A.pre, c.ob);
   const mid = c.md === 1;
@@ -2573,7 +2589,7 @@ async function textWindowTick(evidence, sha, c, { budget, maxUnits, windowBytes 
         if (!units.length) { if (!eof) { grow(true); continue; } return mismatch(); }
         const ob = c.ob + A.bytes(vis.slice(0, o.used));
         let words = 0; for (const u of units) words += wordsOfUnit(u);
-        const cursor = windowCursor(sha, { m: "t", n: c.n, bm: c.bm, g: c.g, ...enc, ob, p, q: q + units.length, r: o.runs, md: 1, ld: o.ld ? 1 : 0, ...(ro ? { ro: 1, wr: (c.wr || 0) + words } : {}) });
+        const cursor = windowCursor(sha, { m: "t", n: c.n, bm: c.bm, g: c.g, ...enc, ob, p, q: q + units.length, r: o.runs, md: 1, ld: o.ld ? 1 : 0, ...(ro ? { ro: 1, wr: wrBefore + words } : {}) });
         return { units, fields: { more: true, cursor, read_through: ob - c.bm, total: c.n - c.bm }, piece: { units: units.length, words } };
       }
       pos = sep ? sep[1] : vis.length; p += 1; q += units.length;
@@ -2598,9 +2614,9 @@ async function textWindowTick(evidence, sha, c, { budget, maxUnits, windowBytes 
     /** @type {number} */
     const ob = more ? c.ob + A.bytes(vis.slice(0, at.c)) : c.n;
     if (more && !all.length && ob === c.ob) { if (!eof) { grow(false); continue; } return mismatch(); }
-    const cursor = more ? windowCursor(sha, { m: "t", n: c.n, bm: c.bm, g: c.g, ...enc, ob, p: at.p, q: at.q, r: at.r, ...(ro ? { ro: 1, wr: (c.wr || 0) + words } : {}) }) : null;
+    const cursor = more ? windowCursor(sha, { m: "t", n: c.n, bm: c.bm, g: c.g, ...enc, ob, p: at.p, q: at.q, r: at.r, ...(ro ? { ro: 1, wr: wrBefore + words } : {}) }) : null;
     return { units: all, fields: { more, cursor, read_through: ob - c.bm, total: c.n - c.bm }, piece: { units: all.length, words },
-             ...(!more && ro ? { facts: { words_total: (c.wr || 0) + words } } : {}) };
+             ...(!more && ro ? { facts: { words_total: wrBefore + words } } : {}) };
   }
 }
 
@@ -2683,7 +2699,7 @@ async function csvWindowCursorIn(evidence, { sha, whole, size, i2text, meta, nex
   for (let at = 0; at < size && (target === null || he === null); at += WINDOW_BYTES) {
     const got = await rangeBytes(evidence, sha, at, Math.min(WINDOW_BYTES, size - at));
     if (!got || got.bytes.length !== Math.min(WINDOW_BYTES, size - at)) return null;
-    seen.length = 0;
+    seen.splice(0);
     scanBoundaries(got.bytes, at, st, seen);
     if (at + got.bytes.length >= size) finishScan(st, seen);
     for (const b of seen) {
@@ -2739,7 +2755,8 @@ async function csvWindowTick(evidence, sha, c, { budget, maxUnits, windowBytes }
   let last = 0;
   const build = () => {
     /* a block is built once its first line is fed (`feed` sets `first` with it) */
-    const at0 = /** @type {CsvAt} */ (first);
+    const at0 = first;
+    if (at0 === null) throw new TypeError("Cannot read properties of null (reading 'line')");
     /* the sheet's first block begins at its first line, the header, and repeats nothing (sheetBlocks' own rule) */
     const lead = at0.line > 0;
     const text = lead ? `${headLine}\n${cur.join("\n")}` : cur.join("\n");
@@ -3158,6 +3175,8 @@ export function readingFromWire({ wired, docType, chain, wiredTier, fmt, retriev
       position_why: positioned ? null : (wired.position_why || null),
     };
   } else if (wired) {
+    /* the failed branch reads the classification its caller hands in; one with none fails here as reading its type did */
+    if (!docType) throw new TypeError(`Cannot read properties of ${docType} (reading 'type')`);
     reading = {
       content_type: docType.type.key, reader_version: docType.type.version ?? null,
       read_from_text: false, found: false, entities: [], facts: {}, at: retrieved,
@@ -3314,27 +3333,21 @@ export function emittedFieldsOf(i2text) {
 
 /* The document's own address, for the recognisers (R11): a Drive export's document address from Google's hop, an
    archive replay's from the archive's hop, else the locator. */
-/** @param {unknown} h @returns {h is Fields & {document_address: string}} */
-const isDriveAddressHop = (h) => isFields(h) && !!h.drive_file_id && typeof h.document_address === "string";
-/** @param {unknown} h @returns {h is Fields & {document_address: string}} */
-const isArchiveHop = (h) => isFields(h) && h.via === "archive.org" && typeof h.document_address === "string";
-/** @param {unknown} h @returns {h is Fields & {export_format: string}} */
-const isExportHop = (h) => isFields(h) && !!h.drive_file_id && typeof h.export_format === "string";
 /** @param {Doc | null | undefined} doc @returns {string | null} */
 function documentAddressOf(doc) {
   const chain = doc && isList(doc.provenance_chain) ? doc.provenance_chain : [];
-  const drive = chain.find(isDriveAddressHop);
-  if (drive) return drive.document_address;
-  const arch = chain.find(isArchiveHop);
-  return arch ? arch.document_address : (doc && typeof doc.locator === "string" ? doc.locator : null);
+  /* the first Drive hop that states the document's address, else the first archive hop that does */
+  for (const h of chain) if (isFields(h) && !!h.drive_file_id && typeof h.document_address === "string") return h.document_address;
+  for (const h of chain) if (isFields(h) && h.via === "archive.org" && typeof h.document_address === "string") return h.document_address;
+  return doc && typeof doc.locator === "string" ? doc.locator : null;
 }
 
 /* R10: Google's export hop, when the document's chain carries one; its format is what the conversion produced. */
 /** @param {Doc | null | undefined} doc @returns {{format: string} | null} */
 function driveHopOf(doc) {
   const chain = doc && isList(doc.provenance_chain) ? doc.provenance_chain : [];
-  const h = chain.find(isExportHop);
-  return h ? { format: h.export_format } : null;
+  for (const h of chain) if (isFields(h) && !!h.drive_file_id && typeof h.export_format === "string") return { format: h.export_format };
+  return null;
 }
 
 /* N615 (K1773): the origin of the bytes of every capture `read` is handed (see `readInner`). */
@@ -3515,7 +3528,7 @@ function unreadSentence(kind) {
    (a list's next unit - a slide, a sheet block - or a text's next window), so the read goes on; the window is stated on the reading (`reading.killed_windows`) and said
    in a sentence (R-SILENT). A page keeps PAGE_KILLED_READER (the PDF's unit is a page). Null when the cursor is not one this steps (it is read as it is). */
 export const UNIT_KILLED_READER = "UNIT_KILLED_READER";
-/** @param {Evidence} evidence @param {Doc | null | undefined} doc @param {string} cursor @param {unknown} windowBytes
+/** @param {Evidence | null} evidence @param {Doc | null | undefined} doc @param {string} cursor @param {unknown} windowBytes
  *  @returns {Promise<ReadAnswer | null>} */
 async function skipWindow(evidence, doc, cursor, windowBytes) {
   const c = unb64(cursor);
@@ -3537,12 +3550,14 @@ async function skipWindow(evidence, doc, cursor, windowBytes) {
     let ob = Math.min(c.n, c.ob + (isInt(windowBytes) && windowBytes > 0 ? windowBytes : WINDOW_BYTES));
     if (ob < c.n) {
       const src = c.ro === 1 ? rangeSource(evidence, doc) : null;
-      const got = src ? await src.readRange(ob, 4) : (await rangeBytes(evidence, sha, ob, 4))?.bytes;
+      /* with no store handed in the read of the window's head throws, as a read of a store that is not there does, and the caller answers no skip */
+      if (!src && !evidence) throw new TypeError("no evidence store to read the window from");
+      const got = src ? await src.readRange(ob, 4) : evidence ? (await rangeBytes(evidence, sha, ob, 4))?.bytes : null;
       if (!(got instanceof Uint8Array)) return null;
       let i = 0; while (i < got.length && ((got[i] ?? 0) & 0xc0) === 0x80) i++;   /* i < got.length: `?? 0` never answers */
       ob += i;
     }
-    if (ob < c.n) { const { v, k, s: ignored, ...rest } = c; next = windowCursor(sha, { ...rest, ob, md: 1, r: (c.r || 0) + 1, ld: 0 }); }
+    if (ob < c.n) { const { v, k, s: ignored, ...rest } = c; next = windowCursor(sha, { ...rest, ob, md: 1, r: (typeof c.r === "number" ? c.r || 0 : 0) + 1, ld: 0 }); }
     through = ob - c.bm; total = c.n - c.bm;
   } else if (c.k === "w" && c.m === "c" && natural(c.n) && natural(c.ob) && c.ob < c.n && natural(c.dl)) {
     /* a CSV window: the next begins at the first row boundary at or after the window's bytes (the quote state scanned from the window's start, which is a row's), the dialect
@@ -3560,7 +3575,7 @@ async function skipWindow(evidence, doc, cursor, windowBytes) {
         const got = src ? await src.readRange(c.ob, len) : (await rangeBytes(evidence, sha, c.ob, len))?.bytes;
         if (!(got instanceof Uint8Array)) return null;
         /* the scan begun again, member by member as `Object.assign` wrote `newScan`'s six members */
-        bounds.length = 0;
+        bounds.splice(0);
         { const s0 = newScan(c.dl); st.inQ = s0.inQ; st.cr = s0.cr; st.crAt = s0.crAt; st.start = s0.start; st.closed = s0.closed; st.d = s0.d; }
         scanBoundaries(got, c.ob, st, bounds);
         const hit = bounds.find((x) => x >= want);

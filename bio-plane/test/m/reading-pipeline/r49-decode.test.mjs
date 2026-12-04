@@ -70,11 +70,11 @@ const readAll = ({ b, document }, extra = {}) => read(document, { evidence: evid
 /** @param {ReadAnswer} out */
 const texts = (out) => (out.text_units || []).map((u) => u.text);
 /* the reading an answer holds, with its counts (R17) and what it states of its decode and a refusal */
-/** @param {ReadAnswer | undefined} a @returns {Reading & TextCounts & Stated} */
+/** @param {ReadAnswer | undefined} a @returns {Reading} */
 const readingOf = (a) => {
   const r = a?.reading;
   assert.ok(r && "content_type" in r, "the answer holds a reading");
-  return /** @type {Reading & TextCounts & Stated} */ (r);   /* a reading carries its counts (R17), its decode (R49) and a refusal's figures (R54), which Reading's typedef does not name */
+  return r;   /* a reading, its counts (R17), its decode (R49) and a refusal's figures (R54) among its members */
 };
 
 /** @type {Shape[]} */

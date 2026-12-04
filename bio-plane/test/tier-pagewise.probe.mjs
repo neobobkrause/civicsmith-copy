@@ -73,14 +73,15 @@ import { createHash } from "node:crypto";
 import { extractPdfStructure } from "../src/pdfstructure.mjs";
 import { perPageTierWinner, mergeTier2Text, TIER_RULE } from "../src/textchain.mjs";
 import { civicsmithUserAgent } from "../src/acquisition/index.mjs";
+/** @import { PdfStructure, PdfTextReading, Marker } from "../src/pdfstructure.mjs" */
 
 /** @typedef {{getDocumentProxy: (bytes: Uint8Array) => Promise<unknown>, extractText: (pdf: unknown, opts: {mergePages: boolean}) => Promise<{text: string | string[]}>}} Unpdf the two calls of unpdf this probe makes */
 /** @typedef {{count?: number | null}} ProbeMarker an undetermined marker, read for its count */
 /** @typedef {{page: number, text?: string | null, undetermined?: readonly ProbeMarker[] | null}} ProbePage one page of a decode, read for its text and markers */
-/** @typedef {{pages?: readonly ProbePage[], undetermined?: unknown, counts?: unknown, error?: string}} Decode a decode of a document as this probe reads it, or why tier 2 could not make one */
+/** @typedef {{document?: string, pages?: readonly ProbePage[], undetermined?: unknown, counts?: unknown, error?: string}} Decode a decode of a document as this probe reads it, or why tier 2 could not make one */
 /** @typedef {{id: string, bytes: Uint8Array, size: number, sha: string}} ProbeDoc a document measured: its id, bytes, size and digest */
 /** @typedef {{page: number, u1: number, u2: number, c1: number, c2: number}} Row one page's figures under both decodes */
-/** @typedef {{id: string, error?: string, sha?: string, size?: number, rows?: Row[], t1?: Decode, t2?: Decode}} Measured one document's measurement, or why it was skipped */
+/** @typedef {{id: string, error?: string, sha?: string, size?: number, rows?: Row[], t1?: PdfTextReading, t2?: Decode}} Measured one document's measurement, or why it was skipped */
 /** @typedef {{[id: string]: Decode | undefined}} Recorded `tier2-recorded.json`: each document's recorded tier-2 decode */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -113,7 +114,7 @@ async function loadUnpdf() {
    deliberately rather than imported: importing the member's handler would drag
    its Workers runtime surface into a node probe, and the thing being measured is
    the TEXT SHAPE, which is I2's and is what both tiers agree on. */
-/** @param {Unpdf} unpdf @param {Uint8Array} bytes */
+/** @param {Unpdf} unpdf @param {Uint8Array} bytes @returns {Promise<Decode>} */
 async function tier2Text(unpdf, bytes) {
   const pdf = await unpdf.getDocumentProxy(bytes);
   const { text } = await unpdf.extractText(pdf, { mergePages: false });
@@ -137,8 +138,13 @@ async function tier2Text(unpdf, bytes) {
            counts: { chars: document.length, undetermined: undetermined.length } };
 }
 
-/** @param {ProbePage} p @returns {number} */
-const undetChars = (p) => (p.undetermined || []).reduce((n, m) => n + (m.count || 0), 0);
+/** The undetermined characters of one page's markers, tier 1's (pdf-reader's `Marker`) or tier 2's.
+ * @param {readonly Marker[] | readonly ProbeMarker[] | null | undefined} markers @returns {number} */
+const undetChars = (markers) => {
+  let n = 0;
+  for (const m of markers || []) n += m.count || 0;
+  return n;
+};
 
 /* The two candidate rules, side by side, so the report is a comparison rather
    than an assertion. C1 is the design as written; C2 is what ships. */
@@ -173,6 +179,7 @@ async function measure(docs, unpdf, recorded) {
   /** @type {Measured[]} */
   const out = [];
   for (const d of docs) {
+    /** @type {PdfStructure} */
     let s;
     try { s = await extractPdfStructure(d.bytes); } catch (e) { out.push({ id: d.id, error: messageOf(e) }); continue; }
     if (!s.ok) { out.push({ id: d.id, error: s.reason }); continue; }
@@ -189,7 +196,7 @@ async function measure(docs, unpdf, recorded) {
     for (let i = 0; i < n; i++) {
       const a = p1.find((p) => p.page === i) || { page: i, text: "", undetermined: [] };
       const b = p2.find((p) => p.page === i) || { page: i, text: "", undetermined: [] };
-      rows.push({ page: i, u1: undetChars(a), u2: undetChars(b),
+      rows.push({ page: i, u1: undetChars(a.undetermined), u2: undetChars(b.undetermined),
                   c1: (a.text || "").length, c2: (b.text || "").length });
     }
     out.push({ id: d.id, sha: d.sha, size: d.size, rows, t1, t2 });
@@ -260,8 +267,7 @@ async function censusDocs(limit = 60) {
     const path = join(CACHE, `${w.id}.pdf`);
     try {
       if (!existsSync(path)) {
-        const init = { headers: { "user-agent": UA }, redirect: "follow" };
-        const r = await fetch(w.url, init);
+        const r = await fetch(w.url, { headers: { "user-agent": UA } });   /* redirects followed: fetch's default */
         if (!r.ok) continue;
         writeFileSync(path, new Uint8Array(await r.arrayBuffer()));
       }

@@ -71,7 +71,11 @@ for (const spec of specs) {
   /** @type {string} */
   let file;
   if (kind === "dense") { file = `d${a}-${b}.pdf`; writeFileSync(join(dir, "pdfs", file), densePdf({ pages: Number(a), linesPerPage: Number(b) })); }
-  else if (kind === "small") { file = `s-${a}.pdf`; writeFileSync(join(dir, "pdfs", file), smallObjectsPdf(/** @type {"annots" | "tagged" | undefined} */ (a)) /* the command line names the shape */); }
+  else if (kind === "small") {
+    /* the command line names the shape: one of smallObjectsPdf's two, or none for its default */
+    if (a !== undefined && a !== "annots" && a !== "tagged") throw new TypeError(`small: no such shape: ${a}`);
+    file = `s-${a}.pdf`; writeFileSync(join(dir, "pdfs", file), smallObjectsPdf(a));
+  }
   else { file = basename(spec.slice(5)); copyFileSync(spec.slice(5), join(dir, "pdfs", file)); }
   let lo = 16, hi = Number(process.env.PROBE_HI || 320);
   const top = await run(file, hi);

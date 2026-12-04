@@ -12,6 +12,9 @@ import { combine } from "../../../../jurisdictions/index.mjs";
 /** @import { Detection, EntrySlot } from "../../../src/formats.mjs" */
 /** @import { View } from "../../../../jurisdictions/types.mjs" */
 
+/** `Array.isArray`, stated to narrow to a list of unknown values rather than of `any`.
+ * @type {(v: unknown) => v is unknown[]} */
+const isList = Array.isArray;
 /** @typedef {{offset: number, length: number}} ByteRange a range of an object's bytes */
 /** @typedef {[op: "head" | "get" | "put", key: string, range?: ByteRange]} BucketCall one call the bucket recorded: its kind, its key and a `get`'s range */
 /**
@@ -104,12 +107,13 @@ export function bucket() {
   /** @param {string} k @param {ByteRange | null} range @param {Uint8Array} b @returns {BucketObject} */
   const obj = (k, range, b) => {
     const at = range ? Math.min(range.offset, b.length) : 0, end = range ? Math.min(b.length, range.offset + range.length) : b.length;
-    self.served += end - at;
-    return { key: k, size: b.length, ...(range ? { range: { offset: at, length: end - at } } : {}),
-      arrayBuffer: async () => /** @type {ArrayBuffer} */ (b.buffer.slice(b.byteOffset + at, b.byteOffset + end)) };   /* a Uint8Array the bucket made, over an ArrayBuffer */
+    bkt.served += end - at;
+    /* a Uint8Array the bucket made, over an ArrayBuffer */
+    const arrayBuffer = async () => /** @type {ArrayBuffer} */ (b.buffer.slice(b.byteOffset + at, b.byteOffset + end));
+    return range ? { key: k, size: b.length, range: { offset: at, length: end - at }, arrayBuffer } : { key: k, size: b.length, arrayBuffer };
   };
   /** @type {Bucket} */
-  const self = {
+  const bkt = {
     calls, held, served: 0,
     async head(k) { calls.push(["head", k]); const b = held.get(k); return b ? { key: k, size: b.length } : null; },
     async get(k, options) {
@@ -120,7 +124,7 @@ export function bucket() {
     },
     async put(k, bytes) { calls.push(["put", k]); held.set(k, new Uint8Array(bytes)); return { key: k }; },
   };
-  return self;
+  return bkt;
 }
 /* The store `read` is handed: record-core's `evidenceStore()` over the bucket, keyed by digest under the prefix. */
 /** @template {Bucket | null} B @param {B} b @returns {EvidenceStore | (B & null)} */
@@ -152,7 +156,7 @@ export function fresh({ evidence = /** @type {E} */ (bucket()), env = {}, cal = 
   /** @type {World<E>} */
   const w = { evidence, env, cal, profiles,
     view: () => {
-      const c = Array.isArray(w.profiles) ? combine(w.profiles) : null;
+      const c = isList(w.profiles) ? combine(w.profiles) : null;
       return c && c.ok ? c.view : combine([]).view;
     },
     read: (document, { storeName = "bio", env: e = null } = {}) => {

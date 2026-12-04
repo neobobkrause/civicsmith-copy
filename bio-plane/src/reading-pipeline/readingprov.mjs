@@ -63,6 +63,9 @@ import { word, localize } from "../setup-words/index.mjs";
 
 /** @param {unknown} v @returns {v is Fields} */
 const isFields = (v) => !!v && typeof v === "object";
+/** `Array.isArray`, stated to narrow to a list of unknown values rather than of `any`.
+ * @type {(v: unknown) => v is unknown[]} */
+const isList = Array.isArray;
 
 /** @type {string} the scheme every reading's provenance names (R18) */
 export const PROVENANCE_SCHEME = "reading-provenance/1";
@@ -72,7 +75,8 @@ export const PROVENANCE_SCHEME = "reading-provenance/1";
    and tier 1 runs inside the plane. A tier this table does not name reads member NULL: tier 4 (R29), the AI's
    reading, is reached through no member of the fleet, and is named by its model (`engine`) instead. */
 /** @type {{readonly [tier: number]: string}} */
-export const TIER_MEMBERS = Object.freeze({ 1: "plane", 2: "pdf-worker", 3: "ocr-worker" });
+export const TIER_MEMBERS = { 1: "plane", 2: "pdf-worker", 3: "ocr-worker" };
+Object.freeze(TIER_MEMBERS);
 
 /* A whole book's text is hashed in slices through an incremental SHA-256, so the hash never holds a second copy of it
    (an encode of 13.6 million characters is 27-40 MB); the digest is the same as `crypto.subtle`'s over the UTF-8 of `s`. */
@@ -87,7 +91,7 @@ const K = new Uint32Array([
 /* G82 (fix round 7): the object's one thread is given back between the slices of a big digest, so a cheap read waits for a slice, not for
    the book. A real macrotask turn (a timer), not a resolved promise, which gives nothing back. */
 /** @returns {Promise<void>} */
-export const yieldNow = () => new Promise((r) => setTimeout(r, 0));
+export const yieldNow = () => new Promise((r) => setTimeout(() => r(), 0));
 /** @returns {{feed: (bytes: Uint8Array) => void, end: () => string}} */
 function sha256Core() {
   const h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
@@ -137,13 +141,13 @@ function sha256Core() {
   };
   return { feed, end };
 }
-/** @param {Iterable<Uint8Array>} chunks @returns {string} */
+/** @param {Iterable<Uint8Array, unknown, undefined>} chunks @returns {string} */
 function sha256Stream(chunks) {
   const core = sha256Core();
   for (const c of chunks) core.feed(c);
   return core.end();
 }
-/** @param {Iterable<Uint8Array>} chunks @returns {Promise<string>} */
+/** @param {Iterable<Uint8Array, unknown, undefined>} chunks @returns {Promise<string>} */
 async function sha256StreamYielding(chunks) {
   const core = sha256Core();
   for (const c of chunks) { core.feed(c); await yieldNow(); }
@@ -180,7 +184,8 @@ export const sha256HexStreamed = (s) => sha256Stream(utf8Slices(s));
 /** @param {Fields} s @returns {Set<number> | "all"} */
 function stepPages(s) {
   const e = s.extent;
-  if (isFields(e) && e.kind === "pages" && Array.isArray(e.pages)) return new Set(e.pages.filter(Number.isInteger));
+  if (isFields(e) && e.kind === "pages" && isList(e.pages))
+    return new Set(e.pages.flatMap((x) => (typeof x === "number" && Number.isInteger(x) ? [x] : [])));
   return "all";
 }
 /** @param {Set<number> | "all"} pages @param {number} p @returns {boolean} */
@@ -192,7 +197,7 @@ const covers = (pages, p) => pages === "all" || pages.has(p);
 function partOf(s) {
   const e = s.extent;
   if (isFields(e) && Number.isInteger(e.part)) return `#${e.part}`;
-  return isFields(e) && Array.isArray(e.pages) ? e.pages.join(",") : "all";
+  return isFields(e) && isList(e.pages) ? e.pages.join(",") : "all";
 }
 
 /* The chain's answers for one page, one per PART that covers it, in chain order: `[{tier, engine}]`, empty
@@ -202,9 +207,9 @@ function partOf(s) {
    producers, and both are named. Before D-635 the parts partitioned the pages, and this answered one. */
 /** @param {unknown} chain @param {number} page @returns {ChainTier[]} */
 function chainTiersOf(chain, page) {
-  if (!Array.isArray(chain)) return [];
+  if (!isList(chain)) return [];
   /** @type {Map<string, {layer: ChainTier | null, pixels: ChainTier | null, ai: ChainTier | null}>} */
-  const byPart = new Map();
+  const byPart = new Map([]);
   for (let i = 0; i < chain.length; i++) {
     const s = chain[i];
     if (!isFields(s)) continue;
@@ -276,22 +281,26 @@ export async function readingProvenance({ text = null, chain = null, tier = null
   /* R18: null for empty text says why, as it does for absent text. */
   if (!flat.text.length) out.why = word("reading-pipeline.why.text_document_yielded");
   /** @type {Map<string, Producer>} */
-  const byKey = new Map();
+  const byKey = new Map([]);
   /** @param {number | null} t @param {string | null} engine @param {number | null} page @param {string | null} [fallback] */
   const credit = (t, engine, page, fallback = null) => {
     const member = t == null ? fallback : (TIER_MEMBERS[t] ?? null);
     const key = `${t}|${member}|${engine || ""}`;
     let held = byKey.get(key);
     if (!held) {
-      held = { tier: t, member,
-               ...(member === "plane" && planeVersion ? { version: String(planeVersion) } : {}),
-               ...(engine ? { engine } : {}), pages: page == null ? null : [] };
+      /* the members in the order they always had: tier, member, version (the plane's, where it has one), engine, pages */
+      const pg = page == null ? null : [];
+      const version = member === "plane" && planeVersion ? String(planeVersion) : null;
+      held = version !== null && engine ? { tier: t, member, version, engine, pages: pg }
+        : version !== null ? { tier: t, member, version, pages: pg }
+        : engine ? { tier: t, member, engine, pages: pg }
+        : { tier: t, member, pages: pg };
       byKey.set(key, held);
     }
     if (page != null && held.pages) held.pages.push(page);
   };
   /** @type {unknown[] | null} */
-  const pages = (isFields(text) && Array.isArray(text.pages)) ? text.pages : null;
+  const pages = (isFields(text) && isList(text.pages)) ? text.pages : null;
   /** @param {unknown} p @returns {p is Fields & {page: number}} */
   const numbered = (p) => isFields(p) && typeof p.page === "number" && Number.isInteger(p.page);
   if (pages && pages.some(numbered)) {
@@ -335,9 +344,7 @@ export async function readingProvenance({ text = null, chain = null, tier = null
 /* "page 3", "pages 3-4", "pages 1, 3-4" — 1-based, as a reader counts, from I2's 0-based indices. */
 /** @param {readonly unknown[]} list 0-based page indices; anything not an integer is skipped @returns {string} */
 export function describePages(list) {
-  /** @type {(v: unknown) => v is number} */
-  const isInt = (v) => typeof v === "number" && Number.isInteger(v);
-  const ps = [...new Set(list.filter(isInt))].sort((a, b) => a - b).map((p) => p + 1);
+  const ps = [...new Set(list.flatMap((v) => (typeof v === "number" && Number.isInteger(v) ? [v] : [])))].sort((a, b) => a - b).map((p) => p + 1);
   if (!ps.length) return "no page";
   /** @type {[number, number][]} */
   const runs = [];
@@ -387,18 +394,18 @@ export function compareProvenance(prior, next) {
     return { state: "differs", changed: [],
              says: word("reading-pipeline.says.read_classified_different", { pp: String(pp), np: String(np) }) };
   }
-  const before = new Map(prior.pages.map((p) => [p.page, p]));
-  const after = new Map(next.pages.map((p) => [p.page, p]));
+  const before = new Map(prior.pages.map(/** @returns {[number, PageProvenance]} */ (p) => [p.page, p]));
+  const after = new Map(next.pages.map(/** @returns {[number, PageProvenance]} */ (p) => [p.page, p]));
   const all = [...new Set([...before.keys(), ...after.keys()])].sort((a, b) => a - b);
   /** @type {Map<string, ChangedGroup>} */
-  const groups = new Map();
+  const groups = new Map([]);
   for (const pg of all) {
     const a = before.get(pg) || null, b = after.get(pg) || null;
     if (a && b && a.text_sha256 === b.text_sha256) continue;
     const key = `${a ? whoOf(a) : "-"}|${b ? whoOf(b) : "-"}`;
     /** @param {PageProvenance} x @returns {ChangedSide} */
-    const side = (x) => ({ tier: x.tier, member: x.member,
-                           ...(Array.isArray(x.producers) && x.producers.length > 1 ? { producers: x.producers } : {}) });
+    const side = (x) => (Array.isArray(x.producers) && x.producers.length > 1
+      ? { tier: x.tier, member: x.member, producers: x.producers } : { tier: x.tier, member: x.member });
     let g = groups.get(key);
     if (!g) { g = { before: a ? side(a) : null, now: b ? side(b) : null, pages: [] }; groups.set(key, g); }
     g.pages.push(pg);

@@ -53,7 +53,7 @@ const REGISTER = html(`<h2>Register of Actions</h2><table><tr><th>Date</th><th>D
   + `<tr><td>01/02/2026</td><td>Complaint filed</td><td>Plaintiff</td></tr></table>`);
 /** The reading of a whole read. @param {ReadAnswer} a @returns {Reading} */
 const readingOf = (a) => { if (!a.reading || !("found" in a.reading)) throw new Error("the answer has no reading"); return a.reading; };
-const reset = () => { seen.detect.length = 0; seen.parse.length = 0; };
+const reset = () => { seen.detect.splice(0); seen.parse.splice(0); };
 
 /* The shapes a document's own fields can take that must never make its origin "member": a fetch at a member
    session's request (actor_class member), a knock (actor_class member, request origin doorbell), and a request

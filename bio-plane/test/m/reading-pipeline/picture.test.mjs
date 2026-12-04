@@ -59,7 +59,7 @@ const notRenderable = await pageNotRenderable();
 
 test("R4 R5 R9 (N853b): with an OCR member bound, the picture's one page is asked for (page 0, the capture's digest and store); a member that cannot render it leaves it unread with the member's reason, still a candidate, as for a scan", async () => {
   for (const format of FORMATS) {
-    const ocr = member(() => notRenderable);   /* ocr-worker's published fixture: the real member's answer, made by its real code */
+    const ocr = member(() => ({ body: notRenderable }));   /* ocr-worker's published fixture: the real member's answer, made by its real code */
     const { d, r } = await readPicture(format, { OCR_WORKER: ocr });
     assert.deepEqual(ocr.calls.map((c) => c.body), [{ capture_sha: d, store: "bio", pages: [0] }], format);
     assert.equal(r.found, false, format);

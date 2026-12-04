@@ -125,7 +125,7 @@ async function readReal(w, bytes, env = {}) {
 const num = (re, s) => { const m = re.exec(String(s || "")); return m ? Number(m[1]) : 0; };
 /** @param {Reading} rd @returns {number[]} */
 const counts = (rd) => [num(/(\d+) scanned page\(s\) were transcribed/, rd.basis), num(/(\d+) page\(s\) with no text layer were not transcribed/, rd.basis)];
-/** @param {Reading} rd @returns {unknown[]} */
+/** @param {Reading} rd @returns {readonly unknown[]} */
 const steps = (rd) => (Array.isArray(rd.text_source) ? rd.text_source : []).map((s) => s.step);
 
 /* d606's stub, as a scripted member: the lowest page taken, the rest deferred; `deviate(take)` answers otherwise. */
@@ -139,7 +139,7 @@ const NOT_RENDERABLE = await pageNotRenderable();
 const chunked = (deviate = () => null) => member((body) => {
   const clean = [...new Set(body.pages)].sort((a, b) => a - b);
   const take = clean[0], deferred = clean.slice(1);
-  return deviate(take, deferred) ?? { ...ENV0, pages: [{ page: take, regions: [region(take)] }], deferred, notes: [] };
+  return deviate(take, deferred) ?? { body: { ...ENV0, pages: [{ page: take, regions: [region(take)] }], deferred, notes: [] } };
 });
 
 /* ===================================================================== *
@@ -218,7 +218,7 @@ test("R4 (d606 §3): a call that throws stops the loop: the pages before it kept
 
 test("R4 (d606 §3): a refused FIRST page does not end the document: its deferred pages are still asked, each refused page keeps its marker, the others are read, the note counts the declined", async () => {
   const ocr = chunked((take, deferred) => (take === 0 || take === 2
-    ? { ...NOT_RENDERABLE, page: take, deferred } : null));
+    ? { body: { ...NOT_RENDERABLE, page: take, deferred } } : null));
   const rd = await readReal(viewed(), scanPdf(6), { OCR_WORKER: ocr });
   assert.equal(ocr.calls.length, 6);
   assert.deepEqual(counts(rd), [4, 2]);
@@ -228,7 +228,7 @@ test("R4 (d606 §3): a refused FIRST page does not end the document: its deferre
 
 test("R4 R5 R10 (d606 §3): a page answered under another engine build is not merged and is named; the chain names the one build the merged pages came from", async () => {
   const ocr = chunked((take, deferred) => (take === 4
-    ? { ...ENV0, version: "0.12.0", pages: [{ page: 4, regions: [region(4)] }], deferred, notes: [] } : null));
+    ? { body: { ...ENV0, version: "0.12.0", pages: [{ page: 4, regions: [region(4)] }], deferred, notes: [] } } : null));
   const rd = await readReal(viewed(), scanPdf(6), { OCR_WORKER: ocr });
   assert.deepEqual(counts(rd), [5, 1]);
   assert.match(rd.basis, /1 page\(s\) \(page 5\) were answered under a different engine build/);
@@ -238,7 +238,7 @@ test("R4 R5 R10 (d606 §3): a page answered under another engine build is not me
 
 test("R4 (d606 §3): a page answered to the wrong call is dropped and counted, and the page asked stays unread", async () => {
   const ocr = chunked((take, deferred) => (take === 2
-    ? { ...ENV0, pages: [{ page: 5, regions: [region(5)] }], deferred, notes: [] } : null));
+    ? { body: { ...ENV0, pages: [{ page: 5, regions: [region(5)] }], deferred, notes: [] } } : null));
   const rd = await readReal(viewed(), scanPdf(6), { OCR_WORKER: ocr });
   assert.deepEqual(counts(rd), [5, 1]);
   assert.match(rd.basis, /1 page\(s\) the OCR member returned were not the page that call asked for, and were dropped/);
@@ -279,11 +279,11 @@ test("R4 R5 (textchain): an answer refused whole leaves the scan unread with its
                  pages: [{ page: 0, regions: [region(0)] }, { page: 1, regions: [region(1)] }] };
   /** @type {[MemberReply, RegExp][]} */
   const refused = [
-    [NOT_RENDERABLE, new RegExp(`the OCR member declined to transcribe this document \\(${NOT_RENDERABLE.refusal.render?.reason}\\)`)],
+    [{ body: NOT_RENDERABLE }, new RegExp(`the OCR member declined to transcribe this document \\(${NOT_RENDERABLE.refusal.render?.reason}\\)`)],
     [{ status: 500, body: "boom" }, /the OCR member answered 500, so this document stays unread/],
-    [{ ...good, engine: "" }, /did not name its engine and version/],
-    [{ ...good, version: "" }, /did not name its engine and version/],
-    [{ ...good, measured_by: "" }, /reported no MEASURED fidelity for itself/],
+    [{ body: { ...good, engine: "" } }, /did not name its engine and version/],
+    [{ body: { ...good, version: "" } }, /did not name its engine and version/],
+    [{ body: { ...good, measured_by: "" } }, /reported no MEASURED fidelity for itself/],
   ];
   for (const [answer, says] of refused) {
     const rd = await readReal(viewed(), dctScan(2), { OCR_WORKER: member(() => answer) });
@@ -297,7 +297,7 @@ test("R4 R5 (textchain): an answer refused whole leaves the scan unread with its
 
 test("R5 R6 (textchain, D-252): an OCR answer with no anchored page is refused whole: a mixed document's layer text stands, the scanned page is named unread, the chain is [\"layer\"]", async () => {
   const empty = { ok: true, engine: "tesseract", version: "5.3.4-fast", cap: "C", measured_by: "CPDF-9", confidence_floor: 0.6, pages: [] };
-  const ocr = member(() => empty);
+  const ocr = member(() => ({ body: empty }));
   const rd = await readReal(viewed(), MIXED, { OCR_WORKER: ocr });
   assert.deepEqual(ocr.calls.map((c) => c.body.pages), [[1]]);
   assert.equal(rd.found, true);

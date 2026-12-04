@@ -300,7 +300,7 @@ test("R2 R15 (over-strictness): a real PDF and an office capture are read throug
     assert.ok(out.reading.read_from_text && Array.isArray(out.text_units) && out.text_units.length > 0, `${name}: read, with units`);
     /* R28 (K1556; K2092) adds `metadata` (and a workbook's or a `.docx` document's `cells`) to the reading on purpose;
        every other byte stays pinned. */
-    const whole = /** @type {Reading & Emitted & TextCounts} */ (out.reading);   /* a reading carries what its entry emitted (R28) and the text counts (R17), which Reading's typedef does not name */
+    const whole = out.reading;   /* a reading, what its entry emitted (R28) and its text counts (R17) among its members */
     const { metadata, cells, title, words_total, words_read, ...before } = whole;
     /* R35 (T51 fix round 2) adds the two word counts on purpose: a capture read whole answers them equal; every other byte
        stays pinned. */

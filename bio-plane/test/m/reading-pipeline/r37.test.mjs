@@ -54,7 +54,8 @@ const region = (p) => ({ text: "SCANNED PAGE " + p, confidence: { value: 0.97, b
 const chunked = (deviate = () => null) => member((body) => {
   const clean = [...new Set(body.pages)].sort((a, b) => a - b);
   const take = clean[0], deferred = clean.slice(1);
-  return deviate(take, deferred) ?? { ...ENV0, pages: [{ page: take, regions: [region(take)] }], deferred, notes: [] };
+  return deviate(take, deferred) ?? { ok: ENV0.ok, engine: ENV0.engine, version: ENV0.version, cap: ENV0.cap, measured_by: ENV0.measured_by,
+                                     confidence_floor: ENV0.confidence_floor, pages: [{ page: take, regions: [region(take)] }], deferred, notes: [] };
 });
 /** @param {string} digest @param {number} bytes */
 const pdfDoc = (digest, bytes) => doc({ digest, bytes, ct: "application/pdf", format: "pdf" });
@@ -93,7 +94,9 @@ test("R37 (F4): a capture whose object is not held, no store bound, and a part n
   const parts = [{ sha256: "b".repeat(64), bytes: 1000 }, { sha256: "c".repeat(64), bytes: 1000 }];
   const noPart = readingOf(await w.read(doc({ digest: "d".repeat(64), bytes: 2000, ct: "application/pdf", format: "pdf", parts })));
   assert.equal(noPart.failure, "transient");
-  const noSha = readingOf(await w.read({ ...pdfDoc("e".repeat(64), 10), capture: { content_type: "application/pdf" } }));
+  const e = pdfDoc("e".repeat(64), 10);
+  const noSha = readingOf(await w.read({ file: e.file, locator: e.locator, retrieved: e.retrieved, profile: e.profile, provenance_chain: e.provenance_chain,
+                                         capture: { content_type: "application/pdf" } }));
   assert.equal(noSha.failure, "final", "a document that names no digest has nothing to read again");
   const junk = new TextEncoder().encode("this is not a pdf at all, only words ".repeat(20));
   const d = await hold(w.evidence, junk);
@@ -254,7 +257,9 @@ test("R37 (F10): a whole held over the largest the object can read is never load
   assert.ok(rd.basis.includes(String(LIMIT)), `and the limit: ${rd.basis}`);
   assert.ok(calls.every(([op]) => op === "head"), JSON.stringify(calls));
   /* a document that states no size is judged by the store's */
-  const bare = readingOf(await read({ ...pdfDoc(d, 0), capture: { sha256: d, content_type: "application/pdf" } }, { evidence: heavy(size, []), env: {} }));
+  const z = pdfDoc(d, 0);
+  const bare = readingOf(await read({ file: z.file, locator: z.locator, retrieved: z.retrieved, profile: z.profile, provenance_chain: z.provenance_chain,
+                                     capture: { sha256: d, content_type: "application/pdf" } }, { evidence: heavy(size, []), env: {} }));
   assert.equal(bare.failure, "final");
   assert.ok(bare.basis.includes(String(size)));
 });

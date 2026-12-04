@@ -16,6 +16,9 @@ import { registerDoctypes } from "../../../../doctypes/index.mjs";
 registerDoctypes(registerDoctype);
 
 const noop = () => {};
+/** `Array.isArray`, stated to narrow to a list of unknown values rather than of `any`.
+ * @type {(v: unknown) => v is unknown[]} */
+const isList = Array.isArray;
 /* The refusal membership's R81 answers for the same registration, so this module mints neither code itself. */
 /** @param {unknown} held @param {unknown} module @param {unknown} fn */
 const r81 = (held, module, fn) => listenerRefusal(held, module, fn, { slot: "onRead" });
@@ -151,8 +154,8 @@ test("R26: afterRead runs only after a commit (committed: true; any other value 
   /** @type {unknown[]} */
   const seen = [];
   h2.onRead("entities", (/** @type {{reading: unknown}} */ e) => {
-    assert.ok(e.reading && typeof e.reading === "object" && "found" in e.reading && "entities" in e.reading && Array.isArray(e.reading.entities));
-    e.reading.found = false; e.reading.entities.length = 0; }, { captureClasses: ["c"] });
+    assert.ok(e.reading && typeof e.reading === "object" && "found" in e.reading && "entities" in e.reading && isList(e.reading.entities));
+    e.reading.found = false; e.reading.entities.splice(0); }, { captureClasses: ["c"] });
   h2.onRead("events", (/** @type {{reading: unknown}} */ e) => { seen.push(structuredClone(e.reading)); }, { captureClasses: ["c"] });
   const r = { found: true, entities: [1, 2] };
   assert.deepEqual(await h2.afterRead({ captureSha: "s", captureClass: "c", reading: r, committed: true }),
@@ -161,7 +164,7 @@ test("R26: afterRead runs only after a commit (committed: true; any other value 
   assert.deepEqual(seen, [{ found: true, entities: [1, 2] }]);
 
   /* Another class runs only its own hooks; an absent class runs none. */
-  log.length = 0;
+  log.splice(0);
   assert.deepEqual(await h.afterRead({ captureSha: "s", captureClass: "budget", reading, committed: true }),
                    { ran: ["money"], failed: [] });
   assert.deepEqual(await h.afterRead({ captureSha: "s", reading, committed: true }), { ran: [], failed: [] });

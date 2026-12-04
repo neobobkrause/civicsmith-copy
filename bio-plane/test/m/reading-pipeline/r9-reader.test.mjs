@@ -36,10 +36,10 @@ async function heldDoc(bytes, format, ct, extra) {
   return { w, d, document: docOf(d, typeof bytes === "string" ? Buffer.byteLength(bytes) : bytes.length, format, ct, extra) };
 }
 /* the reading an answer holds, with what its entry emitted beside its text (R28) */
-/** @param {ReadAnswer} a @returns {Reading & Emitted} */
+/** @param {ReadAnswer} a @returns {Reading} */
 const readingOf = (a) => {
   assert.ok(a.reading && "content_type" in a.reading, "the answer holds a reading");
-  return /** @type {Reading & Emitted} */ (a.reading);   /* a reading carries what its entry emitted (R28), which Reading's typedef does not name */
+  return a.reading;   /* a reading, what its entry emitted (R28) among its members */
 };
 /* the text units an answer holds */
 /** @param {ReadAnswer} a @returns {TextUnit[]} */
@@ -288,7 +288,9 @@ test("R48 (G128b, SCAN C11 shape): a text page with one large unread picture cou
     assert.equal(out.counters?.owed, 1, "the picture on page 1, once");
     assert.equal(completenessOf(out.counters, out), "partial");
   });
-  await withEntry({ ...entry, text: async () => ({ container: "pdf", document: "x", pages: [pages[1]], undetermined: [], counts: { chars: 1, undetermined: 0 } }) }, async () => {
+  /** @type {TestEntry} the same entry, its picture page gone */
+  const plainEntry = { format: entry.format, text: async () => ({ container: "pdf", document: "x", pages: [pages[1]], undetermined: [], counts: { chars: 1, undetermined: 0 } }) };
+  await withEntry(plainEntry, async () => {
     const { w, document } = await heldDoc("y", "x9pic");
     const out = await read(document, { evidence: ev(w), env: {}, unitsBudget: Infinity });
     assert.equal(completenessOf(out.counters, out), "whole");
@@ -455,7 +457,7 @@ test("R3 R40 (K4861, R-PATH): every piece of a PDF read in ranges that escalates
   const pdfWorker = { async fetch(url, init) {
     const body = /** @type {{from?: number, count?: number}} */ (JSON.parse(init.body));   /* the ask `read` itself wrote (R16) */
     asked.push({ from: body.from, count: body.count });
-    return realWorker.fetch(new Request(url, init), { CAPTURES: { get: async (/** @type {string} */ key) => { const o = await evidence.get(key); return o ? { size: o.size, arrayBuffer: o.arrayBuffer } : null; } } });
+    return realWorker.fetch(new Request(url, { method: init.method, headers: init.headers, body: init.body }), { CAPTURES: { get: async (/** @type {string} */ key) => { const o = await evidence.get(key); return o ? { size: o.size, arrayBuffer: o.arrayBuffer } : null; } } });
   } };
   const w = fresh({ evidence, env: { PDF_WORKER: pdfWorker } });
   const d = await hold(w.evidence, bytes);
@@ -468,7 +470,7 @@ test("R3 R40 (K4861, R-PATH): every piece of a PDF read in ranges that escalates
     cursor = out.cursor;
   }
   assert.deepEqual(asked, [{ from: 0, count: 2 }, { from: 2, count: 2 }, { from: 4, count: 1 }]);
-  asked.length = 0;
+  asked.splice(0);
   await read(document, { evidence: ev(w), env: w.env });
   assert.deepEqual(asked, [{ from: undefined, count: undefined }], "a whole read asks the whole document");
 });

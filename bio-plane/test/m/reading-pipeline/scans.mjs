@@ -41,5 +41,6 @@ const region = (p) => ({ text: "SCANNED PAGE " + p, confidence: { value: 0.97, b
 /** @returns {Member} */
 export const chunked = () => member((body) => {
   const clean = [...new Set(body.pages)].sort((a, b) => a - b);
-  return { ...ENV0, pages: [{ page: clean[0], regions: [region(clean[0])] }], deferred: clean.slice(1), notes: [] };
+  return { ok: ENV0.ok, engine: ENV0.engine, version: ENV0.version, cap: ENV0.cap, measured_by: ENV0.measured_by,
+           confidence_floor: ENV0.confidence_floor, pages: [{ page: clean[0], regions: [region(clean[0])] }], deferred: clean.slice(1), notes: [] };
 });

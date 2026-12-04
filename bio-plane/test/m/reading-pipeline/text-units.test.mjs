@@ -16,15 +16,21 @@ import { world as accountsWorld } from "../ai-accounts/fixture.mjs";
 
 registerDoctypes(registerDoctype);
 
-/** @import { Reading, ReadAnswer, TextCounts, TextUnit, I2Text, Page, Env } from "../../../src/reading-pipeline/index.mjs" */
-/** @import { World, TestEntry } from "./fixture.mjs" */
+/** @import { Reading, ReadAnswer, TextCounts, TextUnit, I2Text, Page, Env, Transcription } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { World, TestEntry, MemberReply } from "./fixture.mjs" */
 /** @import { Chain } from "../../../src/textchain.mjs" */
 
 /* the reading an answer holds, with its text counts (R17) */
-/** @param {ReadAnswer} a @returns {Reading & TextCounts} */
+/** @param {ReadAnswer} a @returns {Reading} */
 const readingOf = (a) => {
   assert.ok(a.reading && "content_type" in a.reading, "the answer holds a reading");
-  return /** @type {Reading & TextCounts} */ (a.reading);   /* a reading carries its text counts (R17), which Reading's typedef does not name */
+  return a.reading;   /* a reading, its text counts (R17) among its members */
+};
+/* an OCR member's answer for `pages`, the rest of the ask `deferred` (ocrAnswer's members in its order, then `deferred`) */
+/** @param {number[]} pages @param {number[]} deferred @returns {MemberReply} */
+const deferring = (pages, deferred) => {
+  const a = ocrAnswer(pages);
+  return { ok: a.ok, engine: a.engine, version: a.version, cap: a.cap, measured_by: a.measured_by, confidence_floor: a.confidence_floor, pages: a.pages, deferred };
 };
 /* the text units an answer holds */
 /** @param {ReadAnswer} a @returns {TextUnit[]} */
@@ -557,10 +563,10 @@ async function outwardText() {
   const ocrEnvs = [{}, { OCR_WORKER: member(() => ({ status: 500, body: {} })) }, { OCR_WORKER: member(() => new Error("down")) },
     { OCR_WORKER: member(() => ({ ok: false, reason: "busy" })) }, { OCR_WORKER: member(() => ({ ok: true })) },
     { OCR_WORKER: member(() => ocrAnswer([0, 2])) }, { OCR_WORKER: member(() => ocrAnswer([0, 1, 7])) },
-    { OCR_WORKER: member((b) => ({ ...ocrAnswer(b.pages.slice(0, 1)), deferred: b.pages.slice(1) })) },
-    { OCR_WORKER: member((b, n) => (n > 1 ? new Error("down") : { ...ocrAnswer([0]), deferred: [2] })) },
-    { OCR_WORKER: member((b, n) => (n > 1 ? { ok: false, reason: "no" } : { ...ocrAnswer([0]), deferred: [2] })) },
-    { OCR_WORKER: member((b, n) => (n > 1 ? ocrAnswer(b.pages, { version: "9" }) : { ...ocrAnswer([0]), deferred: [2] })) }];
+    { OCR_WORKER: member((b) => deferring(b.pages.slice(0, 1), b.pages.slice(1))) },
+    { OCR_WORKER: member((b, n) => (n > 1 ? new Error("down") : deferring([0], [2]))) },
+    { OCR_WORKER: member((b, n) => (n > 1 ? { ok: false, reason: "no" } : deferring([0], [2]))) },
+    { OCR_WORKER: member((b, n) => (n > 1 ? ocrAnswer(b.pages, { version: "9" }) : deferring([0], [2]))) }];
   for (const env of ocrEnvs) say(await pdf(scan(), env));
   say(rp.tier3Note({ ok: true, text: {}, refused: [], filled: [0], appended: [2], unanswered: [4], wholesale: false,
     refusedWhy: [{ page: 1, reason: "carries_glyphs" }, { page: 8, reason: "no_such_page" }, { page: 9, reason: "not_asked" }] }, "member note", [1, 3]));
@@ -578,9 +584,11 @@ async function outwardText() {
   const serving = (await accountsServing()).accounts;
   const refusing = (await accountsWorld().group("ann")).a;
   // fixtures-contract: store-assembly transcribe-answer
+  /** @type {Transcription} */
   const good = { member: "ann", accounts: serving, useCheck: () => null,
                  transcribe: (/** @type {{pages: number[]}} */ q) => ({ ok: true, engine: "model", version: "1", pages: q.pages.map((p) => ({ page: p, text: `ai ${p}` })),
                                        asked: q.pages, sent: q.pages, owed: [] }) };
+  /** @type {(Transcription | undefined)[]} */
   const variants = [undefined, {}, { ...good, member: "" }, { ...good, accounts: {} }, { ...good, accounts: { accountFor: () => { throw new Error("x"); } } },
     { ...good, accounts: refusing }, { ...good, useCheck: undefined },
     { ...good, useCheck: () => ({ code: "AI_LIMIT_REACHED", detail: "limit" }) }, { ...good, useCheck: () => { throw new Error("x"); } },
