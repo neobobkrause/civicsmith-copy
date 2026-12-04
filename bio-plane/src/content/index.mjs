@@ -67,7 +67,7 @@ export { contentOps } from "./ops.mjs";
 /** @import { Extraction } from "../extraction/index.mjs" */
 /** @import { Extent, Ctx, Undetermined, Refusal } from "./extent-core.mjs" */
 /** @import { Grade } from "./notice.mjs" */
-/** @import { Chain } from "../textchain.mjs" */
+/** @import { Chain, GradeCeiling } from "../textchain.mjs" */
 /** A reading object or any caller value, read defensively member by member (R2: this module's own channel). @typedef {{readonly [k: string]: unknown} | null | undefined} ReadingObj */
 /** One version at an address, as `versionChain` lists them. @typedef {{capture_sha: string, bundle_id: string, first_retrieved: unknown}} ChainVersion */
 /** `versionChain`'s answer (provenance's R29 read contract; its instance type is not in provenance's interface files,
@@ -450,6 +450,10 @@ export class Content {
    * deleted — a member's testimony is not ours to remove.
    * ===================================================================== */
 
+  /**
+   * @typedef {{kind: "document"} | {kind: "page", page: number} | {kind: "region", source: {kind: string, ref: string, page: number, rect: unknown}}} AttExtent an attestation's extent, in `checkAttestation`'s grammar
+   */
+  /** @param {{captureSha?: unknown, member?: unknown, at?: unknown, extent?: unknown, note?: unknown, viewer?: unknown}} [pkg] */
   attestText(pkg = {}) {
     const sha = typeof pkg.captureSha === "string" ? pkg.captureSha : "";
     const att = { member: pkg.member, at: pkg.at || this.now(), extent: pkg.extent };
@@ -473,7 +477,7 @@ export class Content {
         { capture_sha: sha, max_chars: ATTEST_NOTE_MAX });
     /* END DEC-49 REGION is-text-attest */
     const chain = r.chain ?? null;
-    const e = att.extent;
+    const e = /** @type {AttExtent} */ (att.extent);
     const page = e.kind === "page" ? e.page : (e.kind === "region" ? e.source.page : null);
     const rect = e.kind === "region" ? JSON.stringify(e.source.rect) : null;
     return this.record.transact(() => {
@@ -511,6 +515,7 @@ export class Content {
   /** Every attestation over a capture, bounded (a diligent group can produce hundreds over one scanned book), plus
    *  what they mean for a target region (`gradeCeiling`). A null chain on either side is not staleness. No digest is
    *  extraction's one `NO_SHA` answer (its R63; N285, K275): the code is minted there, never here. */
+  /** @param {unknown} captureSha @param {unknown} [target] @param {unknown} [viewer] @param {unknown} [limit] */
   attestationsFor(captureSha, target = null, viewer = null, limit = null) {
     if (typeof captureSha !== "string" || !captureSha) return noSha("attestations are read by a capture sha256");
     const r = this.extraction.readingOf(captureSha);
@@ -846,14 +851,41 @@ export class Content {
    *  never saw did not check the text it points at); a TYPING is raised only by attestations of that typing, by
    *  members other than the typist (REC-87). `connectionByBundle`, when a caller hands it, adds the earned read's
    *  connection axis (see `standings`). */
+  /**
+   * @typedef {object} Standing one content row's standing: its axes and the sentences that say which (R19, R21)
+   * @property {SqlValue} content_id
+   * @property {SqlValue} bundle_id
+   * @property {SqlValue} capture_sha
+   * @property {SqlValue} extent_kind
+   * @property {Extent} extent
+   * @property {SqlValue} ref
+   * @property {string | null} [part_kind]
+   * @property {Chain | null} chain
+   * @property {SqlValue} derivation_cap
+   * @property {SqlValue} page_count
+   * @property {SqlValue} minted_by
+   * @property {SqlValue} at
+   * @property {boolean} stale
+   * @property {SqlValue} cited_as
+   * @property {{by: string | null, state: string, machine_work: boolean, says: unknown}} mint
+   * @property {GradeCeiling | {ceiling: null, determinant: null, by: string[], applies?: boolean, why: string}} transcription
+   * @property {{grain: string, from: string, why: string}} capture
+   * @property {true} [attestations_truncated]
+   * @property {string} says
+   * @property {{readonly [k: string]: unknown}} [connection]
+   */
+  /** @param {Row} r @param {{by: Map<unknown, Row[]>, truncated: boolean}} atts
+   *  @param {{by: Map<unknown, TxEntry>, truncated: boolean} | null} [txs]
+   *  @param {{readonly [k: string]: unknown} | null} [connectionByBundle]
+   *  @param {Map<string, string | null> | null} [kinds] @returns {Standing} */
   #standing(r, atts, txs = null, connectionByBundle = null, kinds = null) {
-    const extent = { kind: r.extent_kind, ...(safeJson(r.extent) || {}) };
+    const extent = /** @type {Extent} */ ({ kind: r.extent_kind, ...(/** @type {Record<string, unknown>} */ (safeJson(r.extent) || {})) });
     /* R58: where a caller asked the units' kinds, the part's kind beside the extent (`null`: the unit names none) and in the row's human form */
     const partKind = kinds ? kinds.get(`${r.capture_sha}\u0000${canonicalExtent(extent)}`) ?? null : null;
-    const chain = safeJson(r.chain);
-    const target = contentTarget(r.extent_kind, extent);
+    const chain = /** @type {Chain | null} */ (safeJson(r.chain));
+    const target = contentTarget(/** @type {string} */ (r.extent_kind), extent);
     const tx = txs && txs.by ? txs.by.get(r.content_id) : null;
-    const covering = tx ? transcriptionCovering(tx, r.extent_kind, extent)
+    const covering = tx ? transcriptionCovering(/** @type {{transcriber: string, attestations: {attestor: string, at: string}[]}} */ (/** @type {unknown} */ (tx)), /** @type {string} */ (r.extent_kind), extent)
       : (atts.by.get(r.capture_sha) || [])
         .filter((a) => !(a.chain != null && r.chain != null && a.chain !== r.chain))
         .map((a) => ({ member: a.attestor, at: a.at, extent: attestationShape(a) }));
@@ -864,21 +896,21 @@ export class Content {
       ? { ceiling: null, determinant: null, by: [],
           why: word("content.why.extent_covers_evaluated", { extent_kind: String(r.extent_kind) }) }
       : gradeCeiling(chain, target, covering);
-    const out = {
+    const out = /** @type {Standing} */ ({
       content_id: r.content_id, bundle_id: r.bundle_id, capture_sha: r.capture_sha,
-      extent_kind: r.extent_kind, extent, ref: kinds ? refWithKind(r.ref, partKind) : r.ref, chain,
+      extent_kind: r.extent_kind, extent, ref: kinds ? refWithKind(/** @type {string} */ (r.ref), partKind) : r.ref, chain,
       ...(kinds ? { part_kind: partKind } : {}),
       derivation_cap: r.derivation_cap, page_count: r.page_count,
       minted_by: r.minted_by, at: r.at, stale: !!r.stale,
       cited_as: r.cited_as ?? "text",
-      mint: mintLabel(r.minted_by),
+      mint: mintLabel(/** @type {string | null} */ (r.minted_by)),
       transcription,
       /* The capture axis is the DOCUMENT's (DEC-4): one value, keyed by bundle, never a per-portion copy (R19, R35). */
       capture: { grain: "document", from: `earned.capture[${r.bundle_id}]`,
         why: localize("content.index.capture_axis_answered_once", "the capture axis is answered once, for the DOCUMENT, and never per portion: there is no per-portion capture grade in this record and inventing one would be a third scale (DEC-4). What that one answer states is the weakest link of how the BYTES arrived and what any machine transcription of this document's text is measured at — so a portion of an OCR'd document is bounded exactly as the document is, under earned.capture") },
-      ...(atts.truncated || (tx && txs.truncated) ? { attestations_truncated: true } : {}),
+      ...(atts.truncated || (tx && /** @type {{truncated: boolean}} */ (txs).truncated) ? { attestations_truncated: true } : {}),
       says: r.stale ? staleSays(extent) : word("content.says.record_holds", { ext: String(describeExtent(extent)) }),
-    };
+    });
     if (connectionByBundle) out.connection = legacyConnectionAxis(r, extent, connectionByBundle);
     return out;
   }
@@ -887,10 +919,11 @@ export class Content {
    *  over their captures, the typings among them), each without a connection axis. A caller that still owns the
    *  connection axis (`inquiry`'s earned read, the legacy store's earned registry until T19, until `connections` takes
    *  it) hands its per-bundle map as `connectionByBundle` and gets that axis back beside each standing. */
+  /** @param {unknown} contentIds @param {{readonly [k: string]: unknown} | null} [connectionByBundle] */
   standings(contentIds, connectionByBundle = null) {
-    const ids = [...new Set((Array.isArray(contentIds) ? contentIds : [])
+    const ids = [...new Set(/** @type {unknown[]} */ (Array.isArray(contentIds) ? contentIds : [])
       .filter((c) => typeof c === "string" && c))].slice(0, CONTENT_EARNED_MAX);
-    const out = {};
+    const out = /** @type {Record<string, Standing>} */ ({});
     if (!ids.length) return out;
     const rows = this.#rows(`SELECT ${ROW_COLS} FROM content WHERE content_id IN (SELECT value FROM json_each(?)) LIMIT ?`,
                             JSON.stringify(ids), ids.length);
@@ -906,8 +939,9 @@ export class Content {
    *  refused BY NAME (declared as the accepted set, never a denylist of predicate spellings). Absent and invisible are
    *  ONE answer: the id is a hash, so an answer that told them apart would confirm a passage exists in a project the
    *  caller was never invited to. */
+  /** @param {{id?: unknown, viewer?: unknown, extras?: unknown}} [args] */
   contentRead({ id, viewer = null, extras = [] } = {}) {
-    const unknown = [...new Set((Array.isArray(extras) ? extras : []).filter((k) => !CONTENT_READ_PARAMS.has(k)))].sort();
+    const unknown = [...new Set(/** @type {unknown[]} */ (Array.isArray(extras) ? extras : []).filter((k) => !CONTENT_READ_PARAMS.has(k)))].sort();
     if (unknown.length)
       return { ok: false, reason: "FIXED_KEY_ONLY", rejected: unknown,
                detail: localize("content.index.the_content_read_is_fixed", "the content read is FIXED-KEY: it resolves ONE row by content_id and takes no predicate and no paging (D-222 puts the content-grain query arm in stage C, behind D-225's caps). This call carried {unknown}, which it refuses rather than ignores — a parameter silently dropped is a filter the caller believes was applied", { unknown: String(unknown.join(", ")) }) };
@@ -1036,7 +1070,9 @@ export class Content {
     return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };
   }
 
+  /** @param {{bundleId?: unknown, extent?: unknown, text?: unknown, transcriber?: unknown, viewer?: unknown, at?: unknown}} [args] */
   transcribe({ bundleId = null, extent = null, text = null, transcriber = null, viewer = null, at = null } = {}) {
+    /** @type {(code: keyof typeof TRANSCRIBE_CHECKS, detail: unknown, extra?: {readonly [k: string]: unknown}) => {ok: boolean, reason: string, code: string, check: string, translation: string, detail: unknown, readonly [k: string]: unknown}} */
     const refusal = (code, detail, extra) => this.#transcribeRefusal(code, detail, extra);
     const who = typeof transcriber === "string" ? transcriber.trim() : "";
     const target = typeof bundleId === "string" ? bundleId.trim() : "";
@@ -1072,7 +1108,7 @@ export class Content {
     const ctx = { ...this.contentContextFor(sha, { searched: false }), chain };
     const bad = checkContentExtent(isObj(extent) ? extent : null, ctx);
     if (bad) return bad;
-    const ekind = extent.kind;
+    const ekind = /** @type {string} */ (/** @type {Extent} */ (extent).kind);
     /* DEC-49 REGION is-transcribe-portion */
     if (contentCitedAs(extent) === "bytes" || transcriptionAttestExtent(ekind, extent) == null)
       return refusal("TRANSCRIBE_PORTION_UNREADABLE",
@@ -1088,7 +1124,7 @@ export class Content {
     if (chainBad) return chainBad;
     const when = typeof at === "string" && at.trim() ? at.trim() : this.now();
     const out = this.record.transact(() => {
-      const m = this.mint({ bundleId: target, captureSha: sha, extent, mintedBy: who, at: when, context: ctx });
+      const m = this.mint({ bundleId: target, captureSha: sha, extent: /** @type {Extent} */ (extent), mintedBy: who, at: when, context: ctx });
       if (!m.ok) return m;
       this.sql.exec(
         `INSERT OR IGNORE INTO transcriptions (content_id,capture_sha,bundle_id,transcriber,text,text_sha256,at)
@@ -1107,13 +1143,15 @@ export class Content {
     };
   }
 
+  /** @param {unknown} contentId */
   #transcriptionStanding(contentId) {
     const r = this.#one(`SELECT ${ROW_COLS} FROM content WHERE content_id=?`, contentId);
     if (!r) return null;
-    return this.#standing(r, { by: new Map(), truncated: false }, this.#transcriptionsOver([contentId]));
+    return this.#standing(r, { by: new Map(/** @type {[unknown, Row[]][]} */ ([])), truncated: false }, this.#transcriptionsOver([contentId]));
   }
 
   /** The transcription a content id names, or C-52.8. Absent, invisible and not-a-typing are ONE answer. */
+  /** @param {unknown} contentId @param {unknown} viewer */
   #transcriptionOf(contentId, viewer) {
     const id = typeof contentId === "string" ? contentId.trim() : "";
     /* DEC-49 REGION is-transcription-source */
@@ -1131,6 +1169,7 @@ export class Content {
    *  typed portion and never taken from the caller; the typist is refused BY NAME (C-52.9); then the attestor's note,
    *  their words on what they compared (C-52.10; DEC-88), before anything is written. One attestation per (row,
    *  attestor), a repeat replacing it and kept with its note; the typing itself is unchanged. */
+  /** @param {{contentId?: unknown, attestor?: unknown, viewer?: unknown, at?: unknown, note?: unknown}} [args] */
   transcriptionAttest({ contentId = null, attestor = null, viewer = null, at = null, note = null } = {}) {
     const src = this.#transcriptionOf(contentId, viewer);
     if (!src.ok) return src;
@@ -1166,6 +1205,7 @@ export class Content {
 
   /** R26: one typing, its text, who typed it, who has attested it (the typist's own `counts: false`), and what a leg
    *  citing it may claim. */
+  /** @param {{id?: unknown, viewer?: unknown}} [args] */
   transcriptionRead({ id = null, viewer = null } = {}) {
     const src = this.#transcriptionOf(id, viewer);
     if (!src.ok) return src;
@@ -1194,6 +1234,7 @@ export class Content {
    *  `transcriptionRead`'s) and the attestations of it, each with `counts` false for the typist's own as R26 says. A
    *  document the viewer may not see answers exactly as an absent one (R37); one that is not a document is refused by
    *  name, after sight. `cursor` is the last content id listed when more remain, else null. Writes nothing. */
+  /** @param {{bundleId?: unknown, limit?: unknown, after?: unknown, viewer?: unknown}} [args] */
   transcriptionsOf({ bundleId = null, limit = null, after = null, viewer = null } = {}) {
     const target = typeof bundleId === "string" ? bundleId.trim() : "";
     if (!target)
