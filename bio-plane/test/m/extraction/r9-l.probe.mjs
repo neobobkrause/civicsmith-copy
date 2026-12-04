@@ -19,7 +19,9 @@ import { Miniflare } from "miniflare";
 const [dir] = process.argv.slice(2);
 if (!dir) { console.error("usage: r9-l.probe.mjs <dir>"); process.exit(2); }
 mkdirSync(dir, { recursive: true });
+/** @param {string} p */
 const src = (p) => JSON.stringify(fileURLToPath(new URL(`../../../src/${p}`, import.meta.url)));
+/** @param {string} p */
 const outer = (p) => JSON.stringify(fileURLToPath(new URL(`../../../../${p}`, import.meta.url)));
 const ENTRY = join(dir, "probe.mjs");
 writeFileSync(ENTRY, `
@@ -132,6 +134,7 @@ export class Probe extends DurableObject {
 export default { async fetch(req, env) { return env.PROBE.get(env.PROBE.idFromName("p")).fetch(req); } };
 `);
 
+/** @param {string} persist */
 const newMiniflare = (persist) => new Miniflare({
   modules: true, modulesRoot: "/", scriptPath: ENTRY, script: readFileSync(ENTRY, "utf8"),
   modulesRules: [{ type: "ESModule", include: ["**/*.mjs"] }],
@@ -141,15 +144,22 @@ const newMiniflare = (persist) => new Miniflare({
 });
 const persist = mkdtempSync(join(tmpdir(), "extraction-r9-l-"));
 let mf = newMiniflare(persist);
+/** @param {string} path @returns {Promise<unknown>} the probe script's own JSON answer */
 const call = async (path) => (await mf.dispatchFetch(`http://probe${path}`)).json();
+/* The probe script's answers (its own channel, written above), decoded where they are read. */
+/** @typedef {{gets: unknown, bytes: unknown, ranged?: unknown}} R2Counts */
+/** @typedef {{status: unknown, re: {performed: unknown, owed: unknown, candidate: unknown[]}, r2: R2Counts, ocr: unknown, job: unknown, sha: unknown}} PressAnswer */
+/** @typedef {{ticks: unknown, r2: R2Counts, ocr: unknown, unread: unknown, by: unknown, n: unknown, units: unknown}} PassAnswer */
+/** @typedef {{written: unknown, asked: unknown, pages: unknown, says: unknown, r2: R2Counts, ocr: unknown}} TranscribeAnswer */
+/** @typedef {{bytes: unknown, wholeHeld: unknown, last: {read: unknown}, ticks: unknown, end: unknown, state: unknown, r2: R2Counts}} PartsAnswer */
 try {
-  const press = await call("/press");
+  const press = /** @type {PressAnswer} */ (await call("/press"));
   console.log(`press: status ${press.status}, performed ${press.re.performed}, owed ${press.re.owed}, ${press.re.candidate.length} pages owed; inside the request R2 gets ${press.r2.gets} (${press.r2.bytes} B), OCR calls ${press.ocr}; job ${JSON.stringify(press.job)}`);
   await mf.dispose(); mf = newMiniflare(persist);
-  const pass = await call(`/pass?sha=${press.sha}`);
+  const pass = /** @type {PassAnswer} */ (await call(`/pass?sha=${press.sha}`));
   console.log(`pass (after a restart): ticks ${JSON.stringify(pass.ticks)}; R2 gets ${pass.r2.gets} (${pass.r2.bytes} B); OCR calls ${pass.ocr}; unread pages left ${pass.unread}; written by ${pass.by}; units ${pass.n} ${JSON.stringify(pass.units)}`);
-  const tr = await call("/transcribe");
+  const tr = /** @type {TranscribeAnswer} */ (await call("/transcribe"));
   console.log(`transcribe: written ${tr.written}, AI asked ${JSON.stringify(tr.asked)}, filled ${JSON.stringify(tr.pages)}, says ${JSON.stringify(tr.says)}; R2 gets ${tr.r2.gets} (ranged ${tr.r2.ranged}, ${tr.r2.bytes} B); OCR calls ${tr.ocr}`);
-  const parts = await call("/parts");
+  const parts = /** @type {PartsAnswer} */ (await call("/parts"));
   console.log(`parts: ${parts.bytes} B held as two parts (whole object held: ${parts.wholeHeld}); read ${parts.last.read} in ${parts.ticks} tick(s), last line found ${parts.end}, index ${parts.state}; R2 gets ${parts.r2.gets} (ranged ${parts.r2.ranged}, ${parts.r2.bytes} B)`);
 } finally { await mf.dispose(); }

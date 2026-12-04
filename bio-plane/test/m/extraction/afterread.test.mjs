@@ -7,23 +7,45 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fresh, bundle, hold, member, withEntry, i2, noText, ocrAnswer, pageUnits, pressThenPass } from "./fixture.mjs";
 import { readHooksOf } from "../../../src/reading-pipeline/index.mjs";
+/** @import { FixtureRow, FixtureStorage } from "./fixture.mjs" */
+/** @import { ReadingFields } from "../../../src/extraction/index.mjs" */
+
+/** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
+/** @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v != null); return v; };
+
+/** What `afterRead` is handed (the module's facts of the reading it wrote). @typedef {{[member: string]: unknown}} AfterReadFacts */
+/** A recorded `afterRead` call: the facts handed, the row as stored when it ran, and whether a transaction was open. @typedef {{[member: string]: unknown, stored: FixtureRow | null | undefined, inTransaction: boolean}} AfterReadCall */
+/** The store the recorder reads, filled in once `fresh` answers. @typedef {{one?: (q: string, ...a: unknown[]) => FixtureRow | null, s?: FixtureStorage}} RecorderBox */
 
 const S1 = "1".repeat(64), S2 = "2".repeat(64), S3 = "3".repeat(64);
+/** @param {string | null} type @param {ReadingFields} [extra] @returns {ReadingFields} */
 const reading = (type, extra = {}) => ({ content_type: type, reader_version: 1, read_from_text: true, found: false, entities: [],
   facts: {}, at: "2026-09-27T00:00:00Z", basis: "b", text_source: null, ...extra });
+/** @type {(docs: unknown[]) => {path: string, text: string}} */
 const provFile = (docs) => ({ path: "data/provenance.json", text: JSON.stringify({ documents: docs }) });
 
 /* An `afterRead` stand-in: each call recorded with whether the reading was already committed when it ran. */
+/**
+ * @param {RecorderBox} w
+ * @param {(a: AfterReadFacts) => unknown} [answer]
+ * @returns {{calls: AfterReadCall[], fn: (a: AfterReadFacts) => Promise<unknown>}}
+ */
 function recorder(w, answer = () => ({ ran: ["events"], failed: [] })) {
+  /** @type {AfterReadCall[]} */
   const calls = [];
+  /** @param {AfterReadFacts} a */
   const fn = async (a) => {
+    assert.ok(w.s);
     calls.push({ ...a, stored: w.one ? w.one(`SELECT reading FROM readings WHERE capture_sha=?`, a.captureSha) : undefined,
                  inTransaction: w.s.db.isTransaction });
     return answer(a);
   };
   return { calls, fn };
 }
+/** @param {(a: AfterReadFacts) => unknown} [answer] */
 function withRecorder(answer) {
+  /** @type {RecorderBox} */
   const box = {};
   const rec = recorder(box, answer);
   const w = fresh({ readHooks: { afterRead: rec.fn } });
@@ -38,10 +60,12 @@ test("R69: a reading written outside any transaction calls afterRead once, after
   const out = w.x.writeReading({ bundleId: "B-1", captureSha: S1, reading: r });
   assert.equal(calls.length, 1);
   const c = calls[0];
+  assert.ok(c);
   assert.deepEqual([c.captureSha, c.captureClass, c.committed], [S1, "minutes", true]);
   assert.deepEqual(c.reading, r);
   assert.notEqual(c.reading, r, "the hooks are handed the reading as written, not the caller's object");
   assert.equal(c.inTransaction, false, "it runs after the commit, outside the reading's transaction");
+  assert.ok(c.stored);
   assert.deepEqual(JSON.parse(c.stored.reading), r, "the reading is committed when it runs");
   assert.deepEqual(await out.afterRead, { ran: ["events"], failed: [] }, "its outcome is reported with the reading");
 });
@@ -86,7 +110,7 @@ test("R69: a reading with no content type calls afterRead with captureClass null
   const { w, calls } = withRecorder(() => ({ ran: [], failed: [] }));
   bundle(w.s, "B-1");
   const out = w.x.writeReading({ bundleId: "B-1", captureSha: S1, reading: reading(null) });
-  assert.deepEqual([calls.length, calls[0].captureClass], [1, null]);
+  assert.deepEqual([calls.length, present(calls[0]).captureClass], [1, null]);
   assert.deepEqual(await out.afterRead, { ran: [], failed: [] });
 });
 
@@ -101,16 +125,19 @@ test("R69: a hook's refusal is reported with the reading and never undoes it; af
     const { w } = withRecorder(bad);
     bundle(w.s, "B-1");
     const out = w.x.writeReading({ bundleId: "B-1", captureSha: S2, reading: reading("agenda") });
-    const got = await out.afterRead;
+    const got = present(await out.afterRead);
     assert.deepEqual(got.ran, []);
     assert.equal(got.failed.length, 1);
-    assert.equal(got.failed[0].module, "reading-pipeline");
-    assert.match(got.failed[0].error, /thrown|rejected/);
+    const f0 = got.failed[0];
+    assert.ok(f0 && typeof f0 === "object" && "module" in f0 && "error" in f0 && typeof f0.error === "string");
+    assert.equal(f0.module, "reading-pipeline");
+    assert.match(f0.error, /thrown|rejected/);
     assert.ok(w.one(`SELECT 1 AS x FROM readings WHERE capture_sha=?`, S2), "the reading stands");
   }
 });
 
 test("R69: the run is handed to the object's waitUntil, so a hook finishes after the write answers", async () => {
+  /** @type {Promise<unknown>[]} */
   const waited = [];
   const w = fresh({ readHooks: { afterRead: async () => ({ ran: ["events"], failed: [] }) }, host: { waitUntil: (p) => waited.push(p) } });
   bundle(w.s, "B-1");
@@ -121,6 +148,7 @@ test("R69: the run is handed to the object's waitUntil, so a hook finishes after
 });
 
 test("R69 R34: a re-read that writes its reading calls afterRead once after the commit, and its answer reports the outcome as after_read", async () => {
+  /** @type {RecorderBox} */
   const box = {};
   const rec = recorder(box, () => ({ ran: ["events"], failed: [{ module: "people", error: "boom" }] }));
   const w = fresh({ readHooks: { afterRead: rec.fn } });
@@ -134,25 +162,30 @@ test("R69 R34: a re-read that writes its reading calls afterRead once after the 
   const { x } = await pressThenPass(w, d, { OCR_WORKER: member(() => ocrAnswer([1])) });
   assert.equal(x.written, true);
   assert.equal(rec.calls.length, 1);
-  assert.deepEqual([rec.calls[0].captureSha, rec.calls[0].captureClass, rec.calls[0].inTransaction], [d, "generic", false]);
-  assert.ok(rec.calls[0].reading.reextracted, "the re-read's own reading");
+  assert.deepEqual([rec.calls[0]?.captureSha, rec.calls[0]?.captureClass, rec.calls[0]?.inTransaction], [d, "generic", false]);
+  const recorded = rec.calls[0].reading;
+  assert.ok(recorded && typeof recorded === "object" && "reextracted" in recorded);
+  assert.ok(recorded.reextracted, "the re-read's own reading");
   assert.deepEqual(x.after_read, { ran: ["events"], failed: [{ module: "people", error: "boom" }] });
   /* a re-read that writes nothing calls nothing */
   const none = await withEntry({ format: "pdf", structure: async () => ({ ok: true, text: i2([{ page: 0, text: "All text" }]), pages: 1, notes: [] }) },
     () => w.x.pdfStructure({ ocr: "1", sha: d, viewer: "class:admin", author: "member:m1", env: { OCR_WORKER: member(() => ocrAnswer([])) } }));
-  assert.equal(none.body.reextraction.written, false);
+  const noneRe = none.body.reextraction;
+  assert.ok(noneRe && typeof noneRe === "object" && "written" in noneRe);
+  assert.equal(noneRe.written, false);
   assert.equal(rec.calls.length, 1);
 });
 
 test("R69 (K1555): with no registry handed in, the storage's own readHooksOf(ctx) is called: a hook opted into the reading's class runs after the commit, a throwing one is reported in failed, and another class runs none", async () => {
   const w = fresh();
   bundle(w.s, "B-1");
+  /** @type {unknown[][]} */
   const seen = [];
   readHooksOf(w.ctx).onRead("events", (a) => { seen.push([a.captureSha, a.captureClass, !!w.one(`SELECT 1 AS x FROM readings WHERE capture_sha=?`, a.captureSha)]); },
                             { captureClasses: ["minutes"] });
   readHooksOf(w.ctx).onRead("entities", () => { throw new Error("hook failed"); }, { captureClasses: ["minutes"] });
   const out = w.x.writeReading({ bundleId: "B-1", captureSha: S1, reading: reading("minutes") });
-  const got = await out.afterRead;
+  const got = present(await out.afterRead);
   assert.deepEqual(got.ran, ["events"]);
   assert.deepEqual(got.failed.map((f) => f.module), ["entities"]);
   assert.deepEqual(seen, [[S1, "minutes", true]]);

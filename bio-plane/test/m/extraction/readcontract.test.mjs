@@ -9,13 +9,23 @@ import { normAlias, labelTerms } from "../../../src/extraction/index.mjs";
 import { readingSourceJson } from "../../../src/textchain.mjs";
 import { canonicalExtent } from "../../../src/textchain.mjs";
 
+/** @import { FixtureRow } from "./fixture.mjs" */
+/** @import { ReadingFields, ReadingEntity, TextUnit } from "../../../src/extraction/index.mjs" */
+
+/** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
+/** @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v != null); return v; };
+
 const S1 = "1".repeat(64), S2 = "2".repeat(64);
 const layer = [{ step: "layer", tier: 1, container: "pdf", cap: null, measured_by: "unmeasured" }];
+/** @type {(entities?: ReadingEntity[], extra?: ReadingFields) => ReadingFields} */
 const reading = (entities = [], extra = {}) => ({ content_type: "agenda", reader_version: 1, read_from_text: true,
   found: entities.length > 0, entities, facts: {}, at: "2026-09-27T00:00:00Z", basis: "b", text_source: layer,
   text_tier: 1, text_container: "pdf", ...extra });
+/** @type {(kind: string, key: string, label?: string | null, source?: unknown, occurrences?: unknown[]) => ReadingEntity} */
 const E = (kind, key, label = null, source = null, occurrences = undefined) =>
   ({ kind, key, label, facts: {}, ref: `${kind}:${key}`, source, ...(occurrences ? { occurrences } : {}) });
+/** @type {(p: number) => {kind: string, ref: string, page: number, rect: null}} */
 const page = (p) => ({ kind: "pdf-page", ref: `p${p}`, page: p, rect: null });
 
 const CONTRACT = {
@@ -44,7 +54,7 @@ test("R58 R45: readings: one row per capture read, a failed reading included; bu
   assert.deepEqual(w.rows(`SELECT capture_sha, bundle_id, content_type FROM readings ORDER BY capture_sha`).map((r) => ({ ...r })),
                    [{ capture_sha: S1, bundle_id: "B-1", content_type: "agenda" }, { capture_sha: S2, bundle_id: "B-1", content_type: null }]);
   w.x.writeReading({ bundleId: "B-2", captureSha: S1, reading: reading([E("m", "1")]) });
-  assert.equal(w.one(`SELECT bundle_id FROM readings WHERE capture_sha=?`, S1).bundle_id, "B-2");
+  assert.equal(present(w.one(`SELECT bundle_id FROM readings WHERE capture_sha=?`, S1)).bundle_id, "B-2");
   assert.equal(w.rows(`SELECT * FROM readings WHERE capture_sha=?`, S1).length, 1);
 });
 
@@ -62,7 +72,7 @@ test("R58 R46: reading_refs: ref raw kind:key; kind, key and label as emitted or
     assert.equal(r.occurrence, `${r.pos_kind}:${r.pos}`);
     assert.equal(r.pos, readingSourceJson(page(r.seq === 0 ? 0 : 3)));
   }
-  const p = w.one(`SELECT * FROM reading_refs WHERE capture_sha=? AND ref='person:Ana'`, S1);
+  const p = present(w.one(`SELECT * FROM reading_refs WHERE capture_sha=? AND ref='person:Ana'`, S1));
   assert.deepEqual([p.pos_kind, p.pos, p.pos_ref, p.occurrence, p.seq, p.label], [null, null, null, "", 0, null],
                    "a position that does not normalise is none, all three columns together");
   const every = w.rows(`SELECT pos_kind, pos, pos_ref FROM reading_refs`);
@@ -76,8 +86,10 @@ test("R58 R59: reading_ref_terms: src is ref, key (only when the key folds to ot
     E("case", "Alpha-7", "Beta Report"),
     { kind: null, key: "SOLO", label: null, facts: {}, ref: "Solo", source: null },
   ]) });
+  /** @type {(ref: string) => FixtureRow[]} */
   const terms = (ref) => w.rows(`SELECT src, term FROM reading_ref_terms WHERE capture_sha=? AND ref=? ORDER BY src, term`, S1, ref);
   const a = terms("case:Alpha-7");
+  /** @type {(src: string) => unknown[]} */
   const by = (src) => a.filter((t) => t.src === src).map((t) => t.term);
   assert.deepEqual(by("ref"), labelTerms("case:Alpha-7").sort());
   assert.deepEqual(by("key"), labelTerms("Alpha-7").sort());
@@ -87,6 +99,7 @@ test("R58 R59: reading_ref_terms: src is ref, key (only when the key folds to ot
   const s = terms("Solo");
   assert.deepEqual([...new Set(s.map((t) => t.src))].sort(), ["ref"]);
   /* the subset test within one group: "alpha beta" is in no single source, so a grouped lookup finds nothing */
+  /** @type {(names: string[]) => FixtureRow[]} */
   const q = (names) => w.rows(
     `SELECT capture_sha, ref, src FROM reading_ref_terms WHERE term IN (${names.map(() => "?").join(",")})
       GROUP BY capture_sha, ref, src HAVING COUNT(DISTINCT term) = ?`, ...names, names.length);
@@ -97,6 +110,7 @@ test("R58 R59: reading_ref_terms: src is ref, key (only when the key folds to ot
 test("R58 R22: capture_text_skipped: one row per run of consecutive skipped units, first and last named by extent, reference and seq, counted, with the side that skipped it", () => {
   const w = fresh();
   bundle(w.s, "B-1");
+  /** @type {(p: number) => TextUnit} */
   const u = (p) => ({ extent: { kind: "pdf-page", page: p, rect: null }, text: `t${p}`, seq: p });
   const wireRun = { first: { kind: "pdf-page", page: 50, rect: null }, first_seq: 50,
                     last: { kind: "pdf-page", page: 52, rect: null }, last_seq: 52, units: 3 };
@@ -109,7 +123,7 @@ test("R58 R22: capture_text_skipped: one row per run of consecutive skipped unit
   const many = Array.from({ length: 4100 }, (_, i) => u(i));
   const x = w.x.indexUnits("B-1", S1, many, layer);
   const st = w.rows(`SELECT first_seq, last_seq, units, side FROM capture_text_skipped WHERE capture_sha=?`, S1).map((r) => ({ ...r }));
-  assert.deepEqual([st, x.written, w.one(`SELECT count(*) n FROM capture_text WHERE capture_sha=?`, S1).n], [[], 4100, 4100]);
+  assert.deepEqual([st, present(x).written, present(w.one(`SELECT count(*) n FROM capture_text WHERE capture_sha=?`, S1)).n], [[], 4100, 4100]);
 });
 
 test("R59: normAlias trims, collapses whitespace, lower-cases and cuts to 200 characters, diacritics kept; labelTerms is its distinct terms split on non-letter non-digit runs, in order, at most 24", () => {
@@ -134,11 +148,13 @@ test("R58 R19 (N151): reading_text_source: one row per capture whose reading car
   w.x.writeReading({ bundleId: "B-1", captureSha: S2, reading: reading([], { text_source: [{ step: "nonsense" }] }) });
   const rows = w.rows(`SELECT capture_sha, chain FROM reading_text_source ORDER BY capture_sha`);
   assert.deepEqual(rows.map((r) => r.capture_sha), [S1]);
-  assert.deepEqual(JSON.parse(rows[0].chain), ocr);
-  assert.deepEqual(JSON.parse(rows[0].chain), JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, S1).reading).text_source);
+  assert.deepEqual(JSON.parse(present(rows[0]).chain), ocr);
+  /* the module's own stored reading, decoded */
+  const stored = /** @type {{text_source?: unknown}} */ (JSON.parse(present(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, S1)).reading));
+  assert.deepEqual(JSON.parse(present(rows[0]).chain), stored.text_source);
   /* a replacement replaces the row; a reading with no chain leaves none */
   w.x.writeReading({ bundleId: "B-1", captureSha: S1, reading: reading([], { text_source: layer }) });
-  assert.deepEqual(JSON.parse(w.one(`SELECT chain FROM reading_text_source WHERE capture_sha=?`, S1).chain), layer);
+  assert.deepEqual(JSON.parse(present(w.one(`SELECT chain FROM reading_text_source WHERE capture_sha=?`, S1)).chain), layer);
   w.x.writeReading({ bundleId: "B-1", captureSha: S1, reading: reading([], { text_source: undefined }) });
   assert.equal(w.one(`SELECT chain FROM reading_text_source WHERE capture_sha=?`, S1), null);
 });
@@ -147,6 +163,7 @@ test("R58 R22 R61 (T42; N839): capture_text: one row per indexed unit, capture_s
   const w = fresh();
   bundle(w.s, "B-1"); bundle(w.s, "B-2");
   const long = "x".repeat(CAPTURE_TEXT_UNIT_CAP + 5);
+  /** @type {TextUnit[]} */
   const units = [{ extent: { kind: "pdf-page", page: 2, rect: null }, seq: 2, text: long },
                  { extent: { kind: "pdf-page", page: 0, rect: null }, seq: 0, text: "Page one" },
                  { extent: { kind: "pdf-page", page: 1, rect: null }, seq: 1, text: "   " }];
@@ -154,12 +171,12 @@ test("R58 R22 R61 (T42; N839): capture_text: one row per indexed unit, capture_s
   const rows = w.rows(`SELECT capture_sha, bundle_id, extent, seq, text, truncated FROM capture_text WHERE capture_sha=? ORDER BY seq`, S1)
     .map((r) => ({ ...r }));
   assert.deepEqual(rows, [
-    { capture_sha: S1, bundle_id: "B-1", extent: canonicalExtent(units[1].extent), seq: 0, text: "Page one", truncated: 0 },
-    { capture_sha: S1, bundle_id: "B-1", extent: canonicalExtent(units[0].extent), seq: 2, text: long, truncated: 0 },
+    { capture_sha: S1, bundle_id: "B-1", extent: canonicalExtent(present(units[1]).extent), seq: 0, text: "Page one", truncated: 0 },
+    { capture_sha: S1, bundle_id: "B-1", extent: canonicalExtent(present(units[0]).extent), seq: 2, text: long, truncated: 0 },
   ], "a blank unit is no row; (fix round 9, G128d; R22 amended) the long one is stored whole, never cut");
   /* control: a unit that fits is not marked */
-  assert.equal(rows[0].truncated, 0);
-  w.x.writeReading({ bundleId: "B-2", captureSha: S1, reading: reading(), textUnits: [units[1]] });
+  assert.equal(present(rows[0]).truncated, 0);
+  w.x.writeReading({ bundleId: "B-2", captureSha: S1, reading: reading(), textUnits: [present(units[1])] });
   assert.deepEqual(w.rows(`SELECT bundle_id, seq FROM capture_text WHERE capture_sha=?`, S1).map((r) => [r.bundle_id, r.seq]), [["B-2", 0]]);
   w.x.indexTestimony({ bundleId: "B-1", captureSha: S2, words: "I attended.", author: "member:m1" });
   assert.deepEqual(w.rows(`SELECT bundle_id, extent, seq, text, truncated FROM capture_text WHERE capture_sha=?`, S2).map((r) => ({ ...r })),

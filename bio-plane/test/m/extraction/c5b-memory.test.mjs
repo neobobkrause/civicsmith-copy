@@ -12,6 +12,11 @@ import { promisify } from "node:util";
 const FIXTURE = new URL("./fixture.mjs", import.meta.url).href;
 const BIG = new URL("./bigpdf.mjs", import.meta.url).href;
 const OLD_SPACE_MB = 88;
+/**
+ * What the child prints, its last line (this test's own channel: the child below writes it).
+ * @typedef {{mode: string, failedBefore: boolean | null, read: unknown, why: unknown, found: unknown, basis: string, pages: number, units: number,
+ *            words: boolean, fileMb: number, peakAboveIdleMb: number}} ChildOut
+ */
 
 /* argv[1] is "single" (a whole capture with a stored document) or "parts" (a three-part capture promoted with the failed reading the real
    chain made of it, the whole then held). */
@@ -58,7 +63,7 @@ for (const mode of ["single", "parts"]) {
     const { stdout } = await promisify(execFile)(process.execPath,
       [`--max-old-space-size=${OLD_SPACE_MB}`, "--expose-gc", "--input-type=module", "-e", CHILD, mode],
       { maxBuffer: 1 << 24, timeout: 280000 });
-    const out = JSON.parse(stdout.trim().split("\n").pop());
+    const out = /** @type {ChildOut} */ (JSON.parse(stdout.trim().split("\n").pop()));
     console.log(`c5b-memory ${mode}: ${out.fileMb} MB file, sampled peak ${out.peakAboveIdleMb} MB above idle (a figure, not a gate)`);
     if (mode === "parts") assert.equal(out.failedBefore, true, "the real chain failed the reading for want of the whole");
     assert.deepEqual([out.read, out.found], [true, true], JSON.stringify(out));
