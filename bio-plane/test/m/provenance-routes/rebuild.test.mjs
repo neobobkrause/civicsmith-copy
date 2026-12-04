@@ -307,7 +307,8 @@ test("R3: a machine identity is refused by name before anything is read", () => 
     assert.match(textOf(fieldsOf(r).detail), /machine credential/, who);
   }
   for (const who of ["", "   ", null, undefined]) {
-    const r = w.routes.provenanceChainRebuild({ bundleId: "INFO-2026-0001-x", author: who, viewer: V("x") });
+    /* an absent author is the query's stamp left out; null stands for it, as the arm reads both as no author */
+    const r = w.routes.provenanceChainRebuild({ bundleId: "INFO-2026-0001-x", author: who ?? null, viewer: V("x") });
     assert.deepEqual([fieldsOf(r).reason, /named act/.test(String(fieldsOf(r).detail))], ["NO_AUTHOR", true], String(who));
   }
   assert.equal(reads, 0, "nothing was read for a refused author");

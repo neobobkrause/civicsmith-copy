@@ -43,7 +43,10 @@ const named = (codes, strict = false) => (/** @type {unknown} */ answer, /** @ty
 const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (/** @type {Fields} */ given) => {
   const env = setup ? await setup() : await (world());
   const fields = adapt ? adapt(given, env) : given;
-  const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
+  /* the stamps and the fields carry disjoint keys (the stamps are viewer/author, never a declared or probed field),
+     so the query is built from their pairs in order, the arms reading each by name through `url`. */
+  const q = new URLSearchParams([["op", String(op)], ...Object.entries(stamps),
+    ...Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])]);
   const url = new URL("http://x/?" + q);
   return invoke ? await invoke(url, fields, env, op) : await (provenanceRouteOps(env.routes, url, fields)[op]());
 };

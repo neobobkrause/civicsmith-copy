@@ -30,9 +30,14 @@ import { provenanceRoutesOf } from "../../../src/provenance-routes/index.mjs";
 /** @param {string | Uint8Array} s @returns {string} */
 export const sha = (s) => createHash("sha256").update(typeof s === "string" ? Buffer.from(s, "utf8") : s).digest("hex");
 
-/** A value bound as the double binds it: undefined is null, a boolean 1 or 0.
+/** A value bound as the double binds it: undefined is null, a boolean 1 or 0, every other binding as it is.
  *  @param {unknown} v @returns {Binding} */
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : /** @type {Binding} */ (v));
+const bind = (v) => {
+  if (v === undefined || v === null) return null;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (typeof v === "string" || typeof v === "number" || typeof v === "bigint" || v instanceof Uint8Array) return v;
+  throw new TypeError(`not a bindable value: ${typeof v}`);
+};
 
 /* A cursor as workerd's `sql.exec` answers one (K316): an iterator over the rows, read once, with `toArray()` and
    `one()`; never an array, so `[0]` or `.length` on it is undefined, as in a Durable Object. */
