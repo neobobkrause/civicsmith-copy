@@ -76,13 +76,13 @@ import { flatCount, firstLines, counted, spend } from "./windows.mjs";
 import { event, worstSignificance, isMeaningful, bySeverity } from "../site-profiles/index.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
 /** @import { Doctype, Entity } from "./index.mjs" */
+/** @import { TypeDetection } from "../docprofile/doctypes/index.mjs" */
+/** @import { CatalogueEvent } from "../site-profiles/index.mjs" */
 
 /**
- * What the directory's `detect` answers: whether the text is a staff directory, how sure, and the signals that fired.
- * @typedef {Object} DirectoryDetection
- * @property {boolean} match
- * @property {string} confidence one of docprofile's `CONFIDENCE` values
- * @property {string[]} [signals]
+ * What the directory's `detect` answers: whether the text is a staff directory, how sure, and the signals that fired —
+ * a recogniser answer on the one confidence ladder, docprofile's `TypeDetection` (R4).
+ * @typedef {TypeDetection} DirectoryDetection
  */
 /**
  * The facts of one directory entry (the entity keyed by its address).
@@ -98,7 +98,7 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * What the directory's `parse` reads: one entity per distinct address, the organisation's domain, and the document's
  * facts; with `DirectoryEntriesCut`'s members when the bound on addresses was reached.
  * @typedef {Object} DirectoryReadingOwn
- * @property {Entity<DirectoryFacts>[]} entities
+ * @property {Entity[]} entities
  * @property {string | null} domain
  * @property {number} entries how many distinct addresses are at `domain`
  * @property {string | null} title
@@ -142,37 +142,6 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * @property {boolean} cut
  */
 /**
- * One fact of an entry that moved between two readings (docprofile's `diffEntities`).
- * @typedef {Object} DirectoryMove
- * @property {string} fact
- * @property {string | number | boolean | null | undefined} was
- * @property {string | number | boolean | null | undefined} now
- */
-/**
- * An entry whose facts moved between two readings (docprofile's `diffEntities`).
- * @typedef {Object} DirectoryAltered
- * @property {Entity<DirectoryFacts>} entity
- * @property {Entity<DirectoryFacts>} was
- * @property {DirectoryMove[]} moved
- */
-/**
- * What docprofile's `diffEntities` answers over two directory readings.
- * @typedef {Object} DirectoryDiff
- * @property {Entity<DirectoryFacts>[]} gone
- * @property {Entity<DirectoryFacts>[]} appeared
- * @property {DirectoryAltered[]} altered
- */
-/**
- * An event of the catalogue (site-profiles' `event`) as the directory emits it.
- * @typedef {Object} DirectoryEvent
- * @property {string} type
- * @property {string} significance
- * @property {string} why
- * @property {string} [key]
- * @property {string} [label]
- * @property {DirectoryMove[]} [moved]
- */
-/**
  * The entries verified unchanged between two readings (R16).
  * @typedef {Object} DirectoryConfirmed
  * @property {number} entries
@@ -183,7 +152,7 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * @typedef {Object} DirectoryAssessment
  * @property {boolean | null} meaningful
  * @property {string | null} significance
- * @property {DirectoryEvent[]} events
+ * @property {CatalogueEvent[]} events
  * @property {DirectoryConfirmed | null} confirmed
  * @property {string} why
  */
@@ -356,7 +325,7 @@ const TYPE = {
     const raw = String(ctx.text || "");
     const locate = typeof ctx.locate === "function" ? ctx.locate : () => null;
     const { all, domain, atDomain, read, cut } = sdAddresses(raw);
-    /** @type {Entity<DirectoryFacts>[]} */
+    /** @type {Entity[]} */
     const entities = [];
     /* The line an address stands on, found once for all the addresses on it (they come in the order of the text). */
     let lineAt = -1, lineEnd = -1;
@@ -400,9 +369,8 @@ const TYPE = {
     if (!(a.entities || []).length || !(b.entities || []).length)
       return { meaningful: null, significance: null, events: [], confirmed: null,
                why: localize("doctypes.staff-directory.unread", "no entry could be read from this directory this time, so nothing is claimed about it either way") };
-    /** @type {DirectoryDiff} */
     const d = diffEntities(a.entities || [], b.entities || []);
-    /** @type {DirectoryEvent[]} */
+    /** @type {CatalogueEvent[]} */
     const events = [];
     for (const e of d.gone)
       events.push(event("item_pulled", { key: e.key, label: e.label, why: localize("doctypes.staff-directory.pulled", "this address is no longer listed in the directory") }));

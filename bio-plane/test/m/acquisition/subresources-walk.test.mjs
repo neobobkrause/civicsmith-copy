@@ -11,6 +11,8 @@ import assert from "node:assert/strict";
 import { world, run, sha, HTML, page, text } from "./fixture.mjs";
 import { normalizeAddress, normalizeCitation } from "../../../src/subresources.mjs";
 import { EARNED_CAPTURE_CEILING } from "../../../src/record-grammar/index.mjs";
+/** @import { SiteKnown, SiteObservation } from '../../../src/subresources.mjs' */
+/** @import { CaptureLimit } from '../../../src/acquisition/index.mjs' */
 
 const O = "https://w.example";
 const CSS_MAIN = `@import url("deep.css");\nbody { background: url(img/bg.png) repeat; }\n.evil { background: url("javascript:alert(1)"); }\n`;
@@ -91,8 +93,8 @@ test("R19 R26: every part, the manifest and the companion are held under their o
   assert.equal(read(w, css.sha256), CSS_MAIN, "byte-identical to what the source served, its own url() unrewritten");
   assert.equal(read(w, d.capture.sha256), PAGE, "the primary is still the bytes the source served");
   assert.notEqual(snap.render_sha256, d.capture.sha256, "the companion is not the primary");
-  assert.equal(sha(w.bytesOf(snap.render_sha256)), snap.render_sha256, "the companion hashes to what the record says");
-  assert.equal(sha(w.bytesOf(snap.manifest_sha256)), snap.manifest_sha256);
+  assert.equal(sha(/** @type {Uint8Array} the bytes held */ (w.bytesOf(snap.render_sha256))), snap.render_sha256, "the companion hashes to what the record says");
+  assert.equal(sha(/** @type {Uint8Array} the bytes held */ (w.bytesOf(snap.manifest_sha256))), snap.manifest_sha256);
   const man = JSON.parse(read(w, snap.manifest_sha256));
   assert.equal(typeof man.version, "number", "the manifest reads back and parses");
   assert.deepEqual([man.derived, man.of_sha256, man.render_sha256], [true, d.capture.sha256, snap.render_sha256]);
@@ -169,7 +171,7 @@ test("R19: a reuse whose record names no fetcher, served the same second, reads 
   assert.equal(part.reused_from, null, "no source named: undetermined");
   assert.match(part.detail, /undetermined/); assert.equal(/by capture [0-9a-f]{64}/.test(part.detail), false);
   assert.equal(part.reused_from_fetched_at, now);
-  assert.equal(w.store.state.siteRecords[0].observations.find((o) => o.address_norm === S).reused_from, null, "and handed on as null");
+  assert.equal(/** @type {SiteObservation} the observation of S, handed on */ (w.store.state.siteRecords[0].observations.find((o) => o.address_norm === S)).reused_from, null, "and handed on as null");
   /* a reused_from that the store reports tracks the store at walk time: a later fetcher is named by a later reuse */
   const P4 = "d4".repeat(32);
   w.store.state.assets.set("w.example", [[S, known(S_CSS, { last_fetched_by: P4 })]]);
@@ -179,9 +181,9 @@ test("R19: a reuse whose record names no fetcher, served the same second, reads 
 
 test("R19: only furniture the store reports as shared and fresh is reused; the same address as an image, one document or a stale fetch is fetched and handed on as fetched", async () => {
   const routes = (pg) => source({ "/p.html": [pg, "text/html"], "/s.css": [S_CSS, "text/css"] });
-  for (const [label, k, pg] of [["an image, which is evidence", known(S_CSS, { last_fetched_by: "a".repeat(64) }), `<html><body><img src="/s.css"></body></html>`],
+  for (const [label, k, pg] of /** @type {Array<[string, SiteKnown, string]>} each case, what the store reports, and the page */ ([["an image, which is evidence", known(S_CSS, { last_fetched_by: "a".repeat(64) }), `<html><body><img src="/s.css"></body></html>`],
                                 ["one document", known(S_CSS, { documents: 1 }), reusePage()],
-                                ["seen served too long ago", known(S_CSS, { last_fetched: "2026-01-01T00:00:00Z" }), reusePage()]]) {
+                                ["seen served too long ago", known(S_CSS, { last_fetched: "2026-01-01T00:00:00Z" }), reusePage()]])) {
     const w = world();
     w.store.state.assets.set("w.example", [[S, k]]);
     const r = await run(w, routes(pg), { locator: `${O}/p.html`, subresources: true });
@@ -233,7 +235,7 @@ test("R19: the platform ceiling is the store's observed one unless a probe is du
   assert.equal(k.body.snapshot.complete, false);
   /* a probe due: the remembered ceiling is not used, so the walk runs to its end */
   const probe = world();
-  probe.store.captureLimit = () => ({ runtime: "subrequests", observed: 3, probeDue: true });
+  probe.store.captureLimit = /** @type {((runtime?: string) => {runtime: string, observed: number, probeDue: false} | {runtime: string, observed: null, probeDue: true}) & ((runtime: string) => CaptureLimit | null)} a stand-in, as the act asks it */ (/** @type {unknown} */ (() => ({ runtime: "subrequests", observed: 3, probeDue: true })));
   const p = await run(probe, imgSource(imgs(12)), { locator: `${O}/p.html`, subresources: true });
   assert.deepEqual([p.body.snapshot.complete, p.body.snapshot.fetched], [true, 12]);
   const known3 = world(); known3.store.recordCaptureLimit({ runtime: "subrequests", observed: 10 });

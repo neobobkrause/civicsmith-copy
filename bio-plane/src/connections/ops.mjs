@@ -6,6 +6,26 @@
 
 import { localize } from "../setup-words/index.mjs";
 
+/* The control plane's stamps and envelope reader, handed in (control-plane is later in the order, so its own kinds are
+ * declared here as the shapes this module reads). */
+/**
+ * @typedef {Object} DoAnswerResult
+ * @property {boolean} refused
+ * @property {boolean} answered
+ * @property {Record<string, unknown>} [result]
+ * @property {string} [correlation]
+ */
+/**
+ * @typedef {Object} OpStamps
+ * @property {(body: unknown, status?: number) => Response} json
+ * @property {(p: DoAnswerResult) => Response} storeRefusal
+ * @property {(op: string, correlation?: string) => Response} storeSilent
+ * @property {(p: Response | Promise<Response>) => Promise<DoAnswerResult>} doAnswer
+ * @property {string} viewer
+ * @property {string} identity
+ */
+/** @typedef {{ fetch(input: string): Response | Promise<Response> }} StoreStub a Durable Object stub this op is scoped to */
+
 /* The ops `connectionsOp` answers, which the control plane routes here (host-governor's `GOVERNOR_OPS` precedent). */
 export const CONNECTIONS_OPS = Object.freeze(["linkproject"]);
 
@@ -19,6 +39,12 @@ export const CONNECTIONS_OPS = Object.freeze(["linkproject"]);
  *  does, of the positional `identity`. REC-52: the op writes, so a store silence is `storeSilent`, never a successful
  *  projection carrying no counts; a write reported as done when nothing was written is the worst member of that class
  *  after the public reads, because the caller stops asking. */
+/**
+ * @param {URL} url
+ * @param {StoreStub} store
+ * @param {OpStamps} stamps
+ * @returns {Promise<Response>}
+ */
 export async function linkProjectOp(url, store, { json, doAnswer, storeRefusal, storeSilent, viewer, identity }) {
   const capture = url.searchParams.get("capture");
   if (!/^[0-9a-f]{64}$/.test(capture || ""))
@@ -35,6 +61,13 @@ export async function linkProjectOp(url, store, { json, doAnswer, storeRefusal, 
 /** The control plane's dispatch of this module's op (legacy-index map §4.4, K649 (7)), moved out of `src/index.mjs`
  *  with the stamps it hands, which stay the control plane's. Answers the op's response, or null for an op that is not
  *  this module's. */
+/**
+ * @param {string} op
+ * @param {URL} url
+ * @param {() => StoreStub} getStore
+ * @param {OpStamps} stamps
+ * @returns {Promise<Response | null>}
+ */
 export async function connectionsOp(op, url, getStore, stamps) {
   if (op === "linkproject") return linkProjectOp(url, getStore(), stamps);
   return null;

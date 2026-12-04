@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import * as ol from "../../../src/observation-log/index.mjs";
 import { world } from "./fixture.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
+/** @import { TierEvidence, StepName } from "../../../src/textchain.mjs" */
 
+/** @param {unknown} s @returns {boolean} */
 const sentence = (s) => typeof s === "string" && s.trim().length > 10;
 
 test("R1 the vocabulary: the four levels, the states with NEVER_LOOKED named, the actor classes, the ten authority kinds (T41: `step`), the seven subject kinds, each with a sentence", () => {
@@ -75,12 +77,13 @@ test("R11 missingCause: pre_log on the artifact; purged with no row at the level
 });
 
 test("R11 causesNotRuledOut: pre_log a set of one at every sidedness; never_looked a set of one on two-sided evidence and all three on one-sided or undeclared evidence (K331); purged and the band leave two on two-sided evidence and all three otherwise; an unknown cause the widest set; the document level's sidedness stated", () => {
-  for (const sided of [true, false, undefined]) assert.deepEqual(ol.causesNotRuledOut("pre_log", { evidenceOneSided: sided }), ["pre_log"], String(sided));
+  for (const sided of [true, false, undefined]) assert.deepEqual(ol.causesNotRuledOut("pre_log", sided === undefined ? {} : { evidenceOneSided: sided }), ["pre_log"], String(sided));
   assert.deepEqual(ol.causesNotRuledOut("never_looked", { evidenceOneSided: false }), ["never_looked"]);
   assert.deepEqual(ol.causesNotRuledOut("never_looked", { evidenceOneSided: true }), ["pre_log", "purged", "never_looked"]);
   assert.deepEqual(ol.causesNotRuledOut("never_looked"), ["pre_log", "purged", "never_looked"], "undeclared takes the wide set");
   // at each level's declared kinds: a one-sided kind's never_looked names all three, a two-sided kind's names itself
-  const at = (m, k) => ol.causesNotRuledOut("never_looked", { evidenceOneSided: m[k] });
+  /** @param {Record<string, boolean>} m @param {string} k */
+  const at = (m, k) => { const v = m[k]; return ol.causesNotRuledOut("never_looked", v === undefined ? {} : { evidenceOneSided: v }); };
   assert.deepEqual(at(ol.DOCUMENT_EVIDENCE_IS_ONE_SIDED, "address"), ["pre_log", "purged", "never_looked"]);
   assert.deepEqual(at(ol.MEANING_EVIDENCE_IS_ONE_SIDED, "reference"), ["pre_log", "purged", "never_looked"]);
   assert.deepEqual(at(ol.MEANING_EVIDENCE_IS_ONE_SIDED, "entity"), ["pre_log", "purged", "never_looked"]);
@@ -108,7 +111,7 @@ test("R11 causesNotRuledOut: pre_log a set of one at every sidedness; never_look
   for (const m of [ol.DOCUMENT_EVIDENCE_IS_ONE_SIDED, ol.CONTENT_EVIDENCE_IS_ONE_SIDED, ol.MEANING_EVIDENCE_IS_ONE_SIDED,
                    ol.INTERNET_EVIDENCE_IS_ONE_SIDED])
     for (const [k, v] of Object.entries(m)) {
-      assert.ok(sentence(ol.OBSERVATION_SUBJECT_KINDS[k]), k);
+      assert.ok(sentence(ol.OBSERVATION_SUBJECT_KINDS[/** @type {keyof typeof ol.OBSERVATION_SUBJECT_KINDS} */ (k)]), k);
       assert.equal(typeof v, "boolean", k);
     }
 });
@@ -116,7 +119,7 @@ test("R11 causesNotRuledOut: pre_log a set of one at every sidedness; never_look
 test("R12 contentAxisFor: the two axes never merged; no row is not_extracted only under never_looked and undetermined naming the cause otherwise", () => {
   const nl = ol.contentAxisFor({ observed: null, missingCause: "never_looked" });
   assert.deepEqual([nl.state, nl.determined, nl.missing_cause], ["not_extracted", true, "never_looked"]);
-  for (const cause of ["pre_log", "purged", "watermark_band"]) {
+  for (const cause of /** @type {(keyof typeof ol.MISSING_ROW_CAUSES)[]} */ (["pre_log", "purged", "watermark_band"])) {
     const u = ol.contentAxisFor({ observed: null, missingCause: cause });
     assert.deepEqual([u.state, u.determined, u.missing_cause], ["undetermined", false, cause]);
     assert.ok(u.why.includes(ol.MISSING_ROW_CAUSES[cause]));
@@ -158,14 +161,19 @@ test("R26 every C-22 row is this module's: AI_RUN_CHECKS held here whole (K586),
   assert.deepEqual(Object.keys(cases).sort(), Object.keys(want).sort());
   for (const [k, over] of Object.entries(cases)) {
     const r = ol.checkObservation({ authority_kind: "acquire", state: "LOOKED_ABSENT", ...over });
-    assert.deepEqual([r.ok, r.code, r.check, r.translation], [false, k, want[k], ol.AI_RUN_CHECKS[k].translation], k);
+    assert.ok(r, k);
+    assert.deepEqual([r.ok, r.code, r.check, r.translation],
+      [false, k, want[/** @type {keyof typeof want} */ (k)], ol.AI_RUN_CHECKS[/** @type {keyof typeof ol.AI_RUN_CHECKS} */ (k)].translation], k);
     assert.ok(typeof r.detail === "string" && r.detail.length > 0, k);
   }
   // C-22.1's detail names the offending value and the vocabulary it is not in
   const bad = ol.checkObservation({ authority_kind: "acquire", state: "MAYBE" });
+  assert.ok(bad);
   assert.match(bad.detail, /'MAYBE' is not one of NEVER_LOOKED, LOOKED_ABSENT, LOOKED_INDETERMINATE, PRESENT, partial \(D-129\)/);
-  assert.match(ol.checkObservation({ authority_kind: "acquire" }).detail, /'\(absent\)' is not one of/);
-  assert.equal(ol.checkCondition("no-such").check, "C-22.4");
+  const absent = ol.checkObservation({ authority_kind: "acquire" });
+  assert.ok(absent);
+  assert.match(absent.detail, /'\(absent\)' is not one of/);
+  assert.equal(ol.checkCondition("no-such")?.check, "C-22.4");
   const lead = { LEAD_NOT_A_MEMBER: "C-54.2", LEAD_NO_WORDS: "C-54.3", LEAD_TOO_LONG: "C-54.4", LEAD_NOT_FOUND: "C-54.5",
                  LEAD_LOOK_STATE: "C-54.6", LEAD_LOOK_REFERENT: "C-54.7", LEAD_LOOK_NOT_A_MEMBER: "C-54.8",
                  LEAD_SHARE_NOT_A_PARTICIPANT: "C-54.9", LEAD_SHARE_NOT_AUTHOR: "C-54.10",
@@ -185,26 +193,31 @@ test("R26 every C-22 row is this module's: AI_RUN_CHECKS held here whole (K586),
   const L = w.obs.lead({ words: "w", author: "alice" }).lead_id;
   const look = w.obs.leadLook({ lead: L, state: "LOOKED_ABSENT", looker: "alice", viewer: "member:alice" });
   const share = w.obs.leadShare({ lead: L, project: "PROJ-A", sharer: "alice", viewer: "member:alice" });
-  for (const [r, k] of [[look, "LEAD_LOOK_NO_DETAIL"], [share, "LEAD_SHARE_NO_REASON"]])
-    assert.deepEqual([r.ok, r.code, r.check, r.translation], [false, k, ol.LEAD_CHECKS[k].check, ol.LEAD_CHECKS[k].translation], k);
+  /** @type {[unknown, keyof typeof ol.LEAD_CHECKS][]} */
+  const pairs = [[look, "LEAD_LOOK_NO_DETAIL"], [share, "LEAD_SHARE_NO_REASON"]];
+  for (const [r, k] of pairs) {
+    const rr = /** @type {Record<string, unknown>} */ (r);
+    assert.deepEqual([rr.ok, rr.code, rr.check, rr.translation], [false, k, ol.LEAD_CHECKS[k].check, ol.LEAD_CHECKS[k].translation], k);
+  }
 });
 
 test("R27 one judgement, one place: every writer's outcome rule, the content-axis rule and the missing-row rule are exported pure functions that answer without storage", () => {
-  for (const f of ["checkObservation", "checkCondition", "observationReferentFault", "contentObservationsFor", "readerRunObservation",
+  for (const f of /** @type {(keyof typeof ol)[]} */ (["checkObservation", "checkCondition", "observationReferentFault", "contentObservationsFor", "readerRunObservation",
                    "resolutionObservation", "derivationObservation", "derivationStatement", "contentAxisFor", "missingCause",
-                   "causesNotRuledOut", "enteredAfterFirstRow", "observationCoverage"])
+                   "causesNotRuledOut", "enteredAfterFirstRow", "observationCoverage"]))
     assert.equal(typeof ol[f], "function", f);
   // the writer rules decide rows without a store
-  assert.equal(ol.readerRunObservation({ found: true, entities: [{}], content_type: "agenda" }, "s").row.state, "PRESENT");
-  assert.equal(ol.readerRunObservation({ found: false, entities: [] }, "s").row.state, "LOOKED_ABSENT");
-  assert.equal(ol.readerRunObservation({ found: false, entities: [] }, "s", { readerRegistered: false }).row.state, "LOOKED_INDETERMINATE");
+  assert.equal(ol.readerRunObservation({ found: true, entities: [{}], content_type: "agenda" }, "s").row?.state, "PRESENT");
+  assert.equal(ol.readerRunObservation({ found: false, entities: [] }, "s").row?.state, "LOOKED_ABSENT");
+  assert.equal(ol.readerRunObservation({ found: false, entities: [] }, "s", { readerRegistered: false }).row?.state, "LOOKED_INDETERMINATE");
   assert.equal(ol.readerRunObservation(null, "s").row, null);
-  assert.equal(ol.resolutionObservation({ ref: "k:1", matches: [] }).row.state, "LOOKED_ABSENT");
+  assert.equal(ol.resolutionObservation({ ref: "k:1", matches: [] }).row?.state, "LOOKED_ABSENT");
   const hit = ol.resolutionObservation({ ref: "k:1", matches: [{ entity_id: "ENT-1", grade: "A" }, { entity_id: "ENT-2", grade: "C" }] }).row;
+  assert.ok(hit);
   assert.deepEqual([hit.state, hit.resultKind, hit.resultRef], ["PRESENT", "entity", "ENT-1"]);
-  assert.equal(ol.derivationObservation({ entityId: "ENT-1", count: 0, documents: 1 }).row.state, "LOOKED_ABSENT");
-  assert.equal(ol.derivationObservation({ entityId: "ENT-1", count: 3, documents: 3 }).row.state, "PRESENT");
-  assert.equal(ol.derivationObservation({ entityId: "ENT-1", count: 3, documents: 40, truncated: true }).row.state, "partial");
+  assert.equal(ol.derivationObservation({ entityId: "ENT-1", count: 0, documents: 1 }).row?.state, "LOOKED_ABSENT");
+  assert.equal(ol.derivationObservation({ entityId: "ENT-1", count: 3, documents: 3 }).row?.state, "PRESENT");
+  assert.equal(ol.derivationObservation({ entityId: "ENT-1", count: 3, documents: 40, truncated: true }).row?.state, "partial");
   assert.equal(ol.derivationStatement(null, "never_looked").derived, "never_derived");
   assert.equal(ol.derivationStatement(null, "pre_log").derived, "pre_log");
   assert.equal(ol.derivationStatement(null, "watermark_band").derived, "undetermined");
@@ -213,7 +226,9 @@ test("R27 one judgement, one place: every writer's outcome rule, the content-axi
 
 test("R28 no place is named in the module's outward text: every exported sentence, refusal translation and published answer word", () => {
   const PLACE = /\b(oakland|alameda|berkeley|california|san francisco|county of|city of|state of)\b/i;
+  /** @type {string[]} */
   const strings = [];
+  /** @param {unknown} v @param {number} [depth] */
   const walk = (v, depth = 0) => {
     if (depth > 4 || v == null) return;
     if (typeof v === "string") { strings.push(v); return; }
@@ -234,6 +249,7 @@ test("R36 four served sentences name your group's Civicsmith (DEC-149): the acto
   assert.ok("objective" in ol.OBSERVATION_AUTHORITY_KINDS);
   // R6's content-level detail for a reading with pages left unread, at every arm that composes it
   const PAGES = word("observation-log.parts.push.document_pages_engine");
+  /** @returns {{ tiers: TierEvidence[], unclassified: StepName[] }} */
   const tiers = () => ({ tiers: [{ tier: 1, covers: "all", steps: ["layer"] }], unclassified: [] });
   const base = { read_from_text: true, text_source: [{ step: "layer", tier: 1 }], page_count: 2, tier3_candidate: true };
   for (const r of [base, { ...base, read_from_text: false }, { ...base, text_chars: 0 }]) {
@@ -241,19 +257,24 @@ test("R36 four served sentences name your group's Civicsmith (DEC-149): the acto
     assert.ok(rows.length > 0);
     for (const row of rows) assert.ok(row.detail.split("; ").includes(PAGES), row.detail);
   }
-  assert.ok(!ol.contentObservationsFor({ ...base, tier3_candidate: false }, "c", tiers).rows[0].detail.includes(CIVICSMITH),
-    "said only where pages were left unread");
+  const noPagesRow = ol.contentObservationsFor({ ...base, tier3_candidate: false }, "c", tiers).rows[0];
+  assert.ok(noPagesRow);
+  assert.ok(!noPagesRow.detail.includes(CIVICSMITH), "said only where pages were left unread");
   // and in the row the writer appends
   const w = world();
   w.obs.observeExtraction("INFO-2026-0001", "c1", base);
-  assert.ok(w.log().at(-1).detail.includes(PAGES));
+  const last1 = w.log().at(-1);
+  assert.ok(last1);
+  assert.ok(String(last1.detail).includes(PAGES));
   // `render-deferred`: its opening re-worded, the rest of its sentence unchanged
   assert.equal(ol.CONDITION_KINDS["render-deferred"], ol.RENDER_DEFERRED_CONDITION, "the product's own localize call");
   assert.equal(ol.checkCondition("render-deferred"), null, "the key is unchanged and still accepted");
   // no served sentence of this module says the plane, this or the instance, copy or server for the group's Civicsmith:
   // every exported vocabulary and published answer word, and the four composed sentences above
   const OLD = /\b(the plane|this plane|this instance|the instance|copy|server)\b/i;
+  /** @type {string[]} */
   const strings = [];
+  /** @param {unknown} v @param {number} [depth] */
   const walk = (v, depth = 0) => {
     if (depth > 4 || v == null) return;
     if (typeof v === "string") { strings.push(v); return; }
@@ -263,11 +284,13 @@ test("R36 four served sentences name your group's Civicsmith (DEC-149): the acto
   for (const [k, v] of Object.entries(ol)) if (typeof v !== "function" && k !== "OBSERVATION_LOG_SCHEMA") walk(v);
   assert.ok(strings.length > 100);
   for (const s of strings) assert.doesNotMatch(s, OLD, s);
-  for (const s of [PAGES, w.log().at(-1).detail]) assert.doesNotMatch(s, OLD, s);
+  const last2 = w.log().at(-1);
+  assert.ok(last2);
+  for (const s of [PAGES, String(last2.detail)]) assert.doesNotMatch(s, OLD, s);
   // a row written before T35 keeps its stored detail as written (R4, append-only): reads return it, never re-composed
   const OLD_DETAIL = "first extraction; text over the whole document; tier 1; this document has pages no engine bound to this instance could read";
   assert.equal(w.obs.observe({ authority_kind: "extract", authority: "INFO-2026-0001", level: "content", subject_kind: "capture",
     subject: "c0", state: "partial", result_kind: "reading", result_ref: "c0", detail: OLD_DETAIL }), null);
-  assert.equal(w.obs.contentRows("c0").extraction.detail, OLD_DETAIL);
-  assert.equal(w.obs.latest("content").find((r) => r.subject === "c0").detail, OLD_DETAIL);
+  assert.equal(w.obs.contentRows("c0").extraction?.detail, OLD_DETAIL);
+  assert.equal(w.obs.latest("content").find((r) => r.subject === "c0")?.detail, OLD_DETAIL);
 });

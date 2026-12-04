@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { world, run, network, HTML, page } from "./fixture.mjs";
+import { world, run, network, HTML, page, answerOf } from "./fixture.mjs";
 import { acquire } from "../../../src/acquisition/index.mjs";
 import { fakeBinding, HOST } from "../capture-sources/fake-binding.mjs";
 import { renderWithBinding } from "../../../src/browserrender.mjs";
@@ -81,7 +81,7 @@ const begin = async (w, path, wait = 40) => {
 /* "Finish it": `acquire` with `continue`, on a module instance that is not the one which began the render when `fresh` names one. */
 const finish = async (w, sid, path, { fresh = null, ...opts } = {}) => {
   const net = network({ [asked(path)]: () => page(SHELL) });
-  try { return await (fresh || { acquire }).acquire(w.store, { continue: sid }, { ...member, ...opts }); }
+  try { return answerOf(await (fresh || { acquire }).acquire(w.store, { continue: sid }, { ...member, ...opts })); }
   finally { net.restore(); }
 };
 const SLOW_LOAD = { loadAfterMs: 6000 };   // the page's load event comes 0.3 s of real time after the navigation

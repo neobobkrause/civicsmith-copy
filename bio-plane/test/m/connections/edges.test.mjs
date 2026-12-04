@@ -1,8 +1,9 @@
 /* connections: edges between bundles (R19–R23), the `refs` read contract (R58) and the link projection (R24–R29, R32). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V, MACHINE } from "./fixture.mjs";
+import { world, V, MACHINE, answered, inlineText } from "./fixture.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
+/** @import { PromotionContext } from "../../../src/connections/index.mjs" */
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b", C = "INFO-2026-0003-c";
 
@@ -17,7 +18,7 @@ test("R19: in the promotion's transaction the bundle's edges are replaced by its
   assert.deepEqual(w.rows(`SELECT target_id, kind FROM refs WHERE bundle_id=?`, C), [{ target_id: B, kind: "supersedes" }]);
   /* The replaced edges are left on the promotion's context for a later step. */
   let seen = null;
-  w.promotion.registerStep("zz-later", { project: (c) => { seen = c.refsReplaced; return null; } });
+  w.promotion.registerStep("zz-later", { project: (c) => { seen = /** @type {PromotionContext} */ (/** @type {unknown} */ (c)).refsReplaced; return null; } });
   w.revise(C, []);
   assert.deepEqual(seen, [{ target_id: B, kind: "supersedes" }]);
   assert.equal(w.count("refs"), 0);
@@ -65,7 +66,7 @@ test("R20: NO_TARGET; a target the viewer cannot see answers as an absent one; e
   const none = w.k.backlinks({ viewer: V("bob") });
   assert.equal(none.reason, "NO_TARGET");
   assert.equal(none.detail, localize("connections.index.backlinks_need_target", "backlinks are asked of an object: pass target=<record id>"));
-  const r = w.k.backlinks({ target: A, viewer: V("bob") });
+  const r = answered(w.k.backlinks({ target: A, viewer: V("bob") }));
   /* Every citer visible: no out_of_view key at all. */
   assert.equal("out_of_view" in r, false);
   assert.deepEqual(r.backlinks.map((x) => [x.from, x.rel, x.status, x.note]),
@@ -75,7 +76,7 @@ test("R20: NO_TARGET; a target the viewer cannot see answers as an absent one; e
   /* A citer hidden from the viewer is not listed and nothing of it is given (id, title, type, state, relation, count);
      the answer says only that one was withheld (DEC-36). */
   w.st.sql.exec(`UPDATE bundles SET object_type='project' WHERE bundle_id=?`, C);
-  const hidden = w.k.backlinks({ target: A, viewer: V("bob") });
+  const hidden = answered(w.k.backlinks({ target: A, viewer: V("bob") }));
   assert.deepEqual(hidden.backlinks.map((x) => x.from), [B]);
   assert.equal(JSON.stringify(hidden).includes(C), false);
   assert.equal(hidden.out_of_view, true);
@@ -86,15 +87,15 @@ test("R20: NO_TARGET; a target the viewer cannot see answers as an absent one; e
   w.st.sql.exec(`UPDATE bundles SET object_type='project' WHERE bundle_id=?`, "INFO-2026-0004-d");
   assert.deepEqual(w.k.backlinks({ target: A, viewer: V("bob") }), hidden);
   /* A viewer who sees every citer (a machine) is told of none withheld. */
-  const all = w.k.backlinks({ target: A, viewer: MACHINE });
+  const all = answered(w.k.backlinks({ target: A, viewer: MACHINE }));
   assert.equal("out_of_view" in all, false); assert.equal(all.backlinks.length, 3);
   /* A project's owner sees its edge, and nothing is withheld from them; bob is still told only that one was. */
   for (const id of [C, "INFO-2026-0004-d"]) w.st.sql.exec(`UPDATE bundles SET object_type='information' WHERE bundle_id=?`, id);
   const p = w.project("Alice's work", "alice");
   w.st.sql.exec(`INSERT INTO refs (bundle_id, target_id, kind) VALUES (?, ?, 'cites')`, p, A);
-  const alice = w.k.backlinks({ target: A, viewer: V("alice") });
+  const alice = answered(w.k.backlinks({ target: A, viewer: V("alice") }));
   assert.equal(alice.backlinks.some((x) => x.from === p), true); assert.equal("out_of_view" in alice, false);
-  const bob = w.k.backlinks({ target: A, viewer: V("bob") });
+  const bob = answered(w.k.backlinks({ target: A, viewer: V("bob") }));
   assert.equal(bob.out_of_view, true); assert.equal(JSON.stringify(bob).includes(p), false);
   /* A target nobody cites: no backlinks and no out_of_view key. */
   const lone = w.k.backlinks({ target: "INFO-2026-0004-d", viewer: V("bob") });
@@ -105,7 +106,7 @@ test("R20: NO_TARGET; a target the viewer cannot see answers as an absent one; e
   assert.equal(absent.reason, "NO_SUCH_DOCUMENT");
   /* An unreadable citing document, or an unrecorded entry, reads confirmed. */
   w.st.sql.exec(`INSERT INTO refs (bundle_id, target_id, kind) VALUES (?, ?, 'relates_to')`, B, A);
-  assert.equal(w.k.backlinks({ target: A, viewer: MACHINE }).backlinks.find((x) => x.rel === "relates_to").status, "confirmed");
+  assert.equal(answered(w.k.backlinks({ target: A, viewer: MACHINE })).backlinks.find((/** @type {any} */ x) => x.rel === "relates_to").status, "confirmed");
 });
 
 test("R21: dangling lists every edge whose target no bundle holds (C-6.2), a hidden citing bundle's edge withheld whole", () => {
@@ -230,14 +231,15 @@ test("R28: a projected links_to edge becomes a references[] entry of the source 
   const { s } = linked(w);
   const r = w.k.projectLinks({ sourceCapture: s, viewer: MACHINE, identity: V("alice") });
   assert.equal(r.promoted, true); assert.equal(r.references_written, 1);
-  const md = w.record.readFile(A, "bundle.md").text;
+  const md = inlineText(w.record.readFile(A, "bundle.md"));
   /* C-6.1's links_to arm: the entry is the source's on its face, with the address and a contemporaneity verdict. */
   assert.match(md, /- rel: links_to\n    target: INFO-2026-0002-b\n    status: confirmed\n    asserted_by: source\n    address: "https:\/\/example.org\/b"\n    verdict: (contemporaneous|superseded|undetermined)\n    note: "https:\/\/example.org\/b"/);
   assert.match(md, /## Session Log[\s\S]*member:alice/);
-  assert.equal(w.record.readFile(A, "snapshots/c0.txt").text, "source", "every other file carried");
+  assert.equal(inlineText(w.record.readFile(A, "snapshots/c0.txt")), "source", "every other file carried");
   /* The source is promoted again, carrying its document: the edge stays. */
   const head = w.record.head(A);
-  const files = w.record.livePaths(A).map((p) => ({ path: p, text: w.record.readFile(A, p).text }));
+  if (!head) throw new Error(`${A} is not held`);
+  const files = (w.record.livePaths(A) ?? []).map((p) => ({ path: p, text: inlineText(w.record.readFile(A, p)) }));
   assert.equal(w.promotion.promote({ bundleId: A, base: head.bundleSha, snapKey: "again", author: "member:alice", files,
                                      meta: { object_type: "information" } }).ok, true);
   assert.deepEqual(w.rows(`SELECT target_id, kind FROM refs WHERE bundle_id=?`, A), [{ target_id: B, kind: "links_to" }]);
@@ -259,7 +261,7 @@ test("R29: when a target is promoted, the resolved links that point at it become
   w.doc(C, [later]);
   await w.settle(); await w.settle();
   assert.deepEqual(w.rows(`SELECT target_id, kind FROM refs WHERE bundle_id=?`, A), [{ target_id: C, kind: "links_to" }]);
-  assert.match(w.record.readFile(A, "bundle.md").text, /target: INFO-2026-0003-c/);
+  assert.match(inlineText(w.record.readFile(A, "bundle.md")), /target: INFO-2026-0003-c/);
 });
 
 test("R32, R54: a source's own link between two held documents is an A connection, asserted by the source, apart from derived rows; undetermined timing labelled", () => {

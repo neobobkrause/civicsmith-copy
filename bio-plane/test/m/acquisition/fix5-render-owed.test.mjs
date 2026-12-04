@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { world, run, network, HTML, page } from "./fixture.mjs";
+import { world, run, network, HTML, page, answerOf } from "./fixture.mjs";
 import { acquire, owedRun, openCaptures, OWED_SESSION_TTL_MS } from "../../../src/acquisition/index.mjs";
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
@@ -24,7 +24,7 @@ function pending() {
   const w = world({ provOpts: { registered }, env: { RENDERER: { fetch: async (u, init) => { await gate; return new Response(JSON.stringify(R_ANSWER(JSON.parse(init.body).url))); } } } });
   const entries = new Map();
   // fixtures-contract: plane owed-ledger
-  w.store.owedLater = async (e) => { entries.set(e.session, e); return { ok: true }; };
+  w.store.owedLater = async (/** @type {any} the entry the act hands, a test-scripted stand-in's loose input */ e) => { entries.set(e.session, e); return { ok: true }; };
   return { w, entries, open, registered };
 }
 const begin = async (p) => {
@@ -33,7 +33,7 @@ const begin = async (p) => {
 };
 const finish = async (p, sid) => {
   const net = network({ [PG]: () => page(SHELL) });
-  try { return await acquire(p.w.store, { continue: sid }, member); } finally { net.restore(); }
+  try { return answerOf(await acquire(p.w.store, { continue: sid }, member)); } finally { net.restore(); }
 };
 
 test("R104 (E8): \"Finish it\" that completes the render leaves the session owing the visitor copy; the call whose answer is never filed is not the end of it: the alarm's run delivers the very document, and the session goes only then", async () => {

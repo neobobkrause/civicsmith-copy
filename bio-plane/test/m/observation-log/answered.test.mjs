@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { world, entry } from "./fixture.mjs";
 import { OBSERVATION_AUTHORITY_KINDS, checkObservation } from "../../../src/observation-log/index.mjs";
 
+/** @import { Row } from "../../../src/record-core/index.mjs" */
+
 const look = (over = {}) => entry({ authority_kind: "step", authority: "STP-2026-0001", level: "internet",
   subject_kind: "address", subject: "https://example.org/minutes", ...over });
 const found = (over = {}) => look({ authority_kind: "acquire", authority: "INFO-2026-0001", level: "internet",
@@ -19,13 +21,15 @@ test("R1 R2 authority kind `step` is in the vocabulary with its sentence and is 
   assert.deepEqual(w.log().map((r) => [r.authority_kind, r.authority]), [["step", "STP-2026-0001"]]);
   for (const k of ["steps", "STEP", "stp"]) {
     const r = w.obs.observe(look({ authority_kind: k }));
-    assert.equal(r.check, "C-22.9", k);
-    assert.match(r.translation, /a step taken for a question/);
+    assert.equal(r?.check, "C-22.9", k);
+    assert.match(String(r?.translation), /a step taken for a question/);
   }
   assert.equal(w.count("observation_log"), 1, "a refused entry writes nothing");
 });
 
+/** @param {ReturnType<typeof world>} w @param {string} [module] */
 function heard(w, module = "steps") {
+  /** @type {{ earlier: Row, observation: Row }[]} */
   const calls = [];
   const r = w.obs.onLookAnswered(module, (e) => { calls.push(e); });
   assert.deepEqual(r, { ok: true, module });
@@ -65,8 +69,8 @@ test("R37 negative controls: a PRESENT with no earlier absence, a partial, an ab
   w2.obs.observe(found({ subject: "https://example.org/other" }));
   w2.obs.observe(found({ subject_kind: "description" }));
   assert.equal(c2.length, 0, "another level, subject or subject kind");
-  assert.equal(w2.obs.observe(found({ result_ref: null })).check, "C-22.10");
-  assert.equal(w2.obs.observe(found({ authority_kind: "gremlin" })).check, "C-22.9");
+  assert.equal(w2.obs.observe(found({ result_ref: null }))?.check, "C-22.10");
+  assert.equal(w2.obs.observe(found({ authority_kind: "gremlin" }))?.check, "C-22.9");
   assert.equal(c2.length, 0, "a refused PRESENT is no observation");
   w2.obs.observe(found());
   assert.equal(c2.length, 1, "the matching PRESENT does");
@@ -89,8 +93,10 @@ test("R37 an absence a PRESENT already answered is not told again; a new absence
   w.obs.observe(look({ state: "LOOKED_INDETERMINATE" }));
   w.obs.observe(found());
   assert.equal(calls.length, 2);
-  assert.equal(calls[1].earlier.state, "LOOKED_INDETERMINATE");
-  assert.ok(calls[1].earlier.seq > calls[0].observation.seq);
+  const [c0, c1] = calls;
+  assert.ok(c0 && c1);
+  assert.equal(c1.earlier.state, "LOOKED_INDETERMINATE");
+  assert.ok(Number(c1.earlier.seq) > Number(c0.observation.seq));
 });
 
 test("R37 fn runs in the append's transaction: it reads the new row; a throw rolls back the row and fn's own writes and reaches the writer; a listener's answer is ignored", () => {
@@ -122,13 +128,16 @@ test("R37 fn runs in the append's transaction: it reads the new row; a throw rol
 
 test("R37 one registration per module through membership's listenerRefusal; listeners run in MODULE_ORDER; with none registered the append is unchanged", () => {
   const w = world();
+  /** @type {string[]} */
   const order = [];
   assert.deepEqual(w.obs.onLookAnswered("notice-producers", () => order.push("notice-producers")), { ok: true, module: "notice-producers" });
   assert.deepEqual(w.obs.onLookAnswered("steps", () => order.push("steps")), { ok: true, module: "steps" });
   const again = w.obs.onLookAnswered("steps", () => {});
+  assert.ok("code" in again);
   assert.deepEqual([again.ok, again.code, again.module], [false, "LISTENER_DECLARED", "steps"]);
-  for (const [m, fn] of [["", () => {}], [null, () => {}], ["x", null], ["x", "fn"]]) {
-    const r = w.obs.onLookAnswered(m, fn);
+  for (const [m, fn] of /** @type {[unknown, unknown][]} */ ([["", () => {}], [null, () => {}], ["x", null], ["x", "fn"]])) {
+    const r = w.obs.onLookAnswered(/** @type {string} */ (m), /** @type {(arg: { earlier: Row, observation: Row }) => unknown} */ (fn));
+    assert.ok("code" in r, String(m));
     assert.deepEqual([r.ok, r.code], [false, "LISTENER_MALFORMED"], String(m));
   }
   w.obs.observe(look({ state: "LOOKED_ABSENT" }));

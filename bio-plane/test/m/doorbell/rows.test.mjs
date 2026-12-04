@@ -9,6 +9,7 @@ import { DOORBELL_CHECKS, KNOCK_CHECKS } from "../../../src/doorbell/checks.mjs"
 import * as CAPTURE from "../../../src/capture/checks.mjs";
 import { knockEnvelopeTooLarge, knockPayloadTooLarge, knockEmpty, knockerSecretWeak, knockOp, KNOCK } from "../../../src/doorbell/door.mjs";
 import { EXPECT } from "./expect.mjs";
+import { refused, accepted } from "./answers.mjs";
 
 /* C-118's four rows and C-85's five, each translation as the product's row reads it (expect.mjs, K3810) */
 const CHECK = { NO_SUCH_KNOCK: "C-118.2", KNOCKER_SECRET_WEAK: "C-118.3", KNOCK_DISCARDED: "C-118.4", RESOLVE_NO_REASON: "C-118.7",
@@ -26,9 +27,9 @@ test("R21 (K2609, N851): the table holds C-85.1–.5 and C-118.2, .3, .4, .7 and
   assert.ok(Object.isFrozen(DOORBELL_CHECKS));
   assert.ok(!Object.isFrozen(KNOCK_CHECKS), "C-85 is not frozen: R9's missing row fails loud, and its test removes a row");
   /* defined here alone: no row, and neither table, is another module's object (capture's while it keeps its copy) */
-  assert.notEqual(KNOCK_CHECKS, CAPTURE.KNOCK_CHECKS, "C-85's table is this module's own object");
+  assert.notEqual(KNOCK_CHECKS, "KNOCK_CHECKS" in CAPTURE ? CAPTURE.KNOCK_CHECKS : undefined, "C-85's table is this module's own object");
   for (const code of Object.keys(C118)) assert.notEqual(DOORBELL_CHECKS[code], CAPTURE.CAPTURE_CHECKS[code], `${code}: this module's own row`);
-  for (const code of Object.keys(C85)) assert.notEqual(KNOCK_CHECKS[code], CAPTURE.KNOCK_CHECKS?.[code], `${code}: this module's own row`);
+  for (const code of Object.keys(C85)) assert.notEqual(KNOCK_CHECKS[code], ("KNOCK_CHECKS" in CAPTURE ? CAPTURE.KNOCK_CHECKS : undefined)?.[code], `${code}: this module's own row`);
   /* C-118's other rows stay capture's: none of them is this module's */
   for (const code of Object.keys(CAPTURE.CAPTURE_CHECKS).filter((code) => !(code in C118)))
     assert.equal(DOORBELL_CHECKS[code], undefined, `${code} stays capture's`);
@@ -60,16 +61,17 @@ test("R21 R4 R5 R6 R7 R8: each of this module's raisers answers with its row's c
   assert.deepEqual([knockerSecretWeak().code, knockerSecretWeak().check, knockerSecretWeak().translation],
                    ["KNOCKER_SECRET_WEAK", "C-118.3", C118.KNOCKER_SECRET_WEAK[1]]);
   const { c } = fresh({ evidence: bucket() });
-  const none = c.inboxGet("KNOCK-none");
+  const none = refused(c.inboxGet("KNOCK-none"));
   assert.deepEqual([none.code, none.check, none.translation], ["NO_SUCH_KNOCK", "C-118.2", C118.NO_SUCH_KNOCK[1]]);
-  const k = await c.knock({ content: "x", sourceAddress: "1.1.1.1" });
+  const k = accepted(await c.knock({ content: "x", sourceAddress: "1.1.1.1" }));
   const noReason = c.inboxResolve({ knockId: k.knockId, status: "discarded", by: "m1" });
-  assert.deepEqual([noReason.code, noReason.check, noReason.translation], ["RESOLVE_NO_REASON", "C-118.7", C118.RESOLVE_NO_REASON[1]]);
+  assert.deepEqual("code" in noReason ? [noReason.code, noReason.check, noReason.translation] : [undefined, undefined, undefined], ["RESOLVE_NO_REASON", "C-118.7", C118.RESOLVE_NO_REASON[1]]);
   c.inboxResolve({ knockId: k.knockId, status: "discarded", by: "m1", reason: "spam" });
   const disc = await c.pullKnock({ knockId: k.knockId, by: "m1" });
-  assert.deepEqual([disc.code, disc.check, disc.translation], ["KNOCK_DISCARDED", "C-118.4", C118.KNOCK_DISCARDED[1]]);
+  assert.deepEqual("code" in disc ? [disc.code, disc.check, disc.translation] : [undefined, undefined, undefined], ["KNOCK_DISCARDED", "C-118.4", C118.KNOCK_DISCARDED[1]]);
   /* a row changed at the refusal is the row answered (never a copy taken earlier) */
   const saved = KNOCK_CHECKS.KNOCK_EMPTY;
+  if (saved === undefined) throw new TypeError("KNOCK_CHECKS.KNOCK_EMPTY: no row to change");
   try {
     KNOCK_CHECKS.KNOCK_EMPTY = { ...saved, translation: "changed translation" };
     assert.equal(knockEmpty().translation, "changed translation");
@@ -95,12 +97,14 @@ test("R4 R5 R6 R7 R8 (K874): each C-85 refusal's negative control: the knock jus
   const a = fresh({ evidence: bucket() });
   for (let i = 0; i < 4; i++) await a.c.knock({ content: `a${i}`, sourceAddress: "1.1.1.1", now: t0 });
   assert.equal((await a.c.knock({ content: "a4", sourceAddress: "1.1.1.1", now: t0 })).ok, true);
-  assert.equal((await a.c.knock({ content: "a5", sourceAddress: "1.1.1.1", now: t0 })).reason, "RATE_IP");
+  const a5 = await a.c.knock({ content: "a5", sourceAddress: "1.1.1.1", now: t0 });
+  assert.equal("reason" in a5 ? a5.reason : undefined, "RATE_IP");
   /* R5: the tenth to the instance admitted, the eleventh refused */
   const g = fresh({ evidence: bucket() });
   for (let i = 0; i < 9; i++) await g.c.knock({ content: `g${i}`, sourceAddress: `2.2.2.${i}`, now: t0 });
   assert.equal((await g.c.knock({ content: "g9", sourceAddress: "2.2.2.9", now: t0 })).ok, true);
-  assert.equal((await g.c.knock({ content: "g10", sourceAddress: "2.2.3.0", now: t0 })).reason, "RATE_GLOBAL");
+  const g10 = await g.c.knock({ content: "g10", sourceAddress: "2.2.3.0", now: t0 });
+  assert.equal("reason" in g10 ? g10.reason : undefined, "RATE_GLOBAL");
   /* R6: a request body of exactly the base64 length of the cap plus 4 KiB is read; one byte more is refused before it is parsed */
   const e = fresh({ evidence: bucket() });
   const envelope = (n) => { const head = '{"contentText":"', tail = '"}'; return head + "x".repeat(n - head.length - tail.length) + tail; };

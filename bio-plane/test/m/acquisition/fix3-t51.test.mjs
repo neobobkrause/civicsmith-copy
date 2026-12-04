@@ -9,6 +9,9 @@ import { RENDER_DEFAULTS } from "../../../src/render.mjs";
 import { HostGovernor } from "../../../src/host-governor/index.mjs";
 import { ACQUISITION_CHECKS } from "../../../src/acquisition/checks.mjs";
 import { evidencePartsRefusal } from "../record-core/fixtures.mjs";
+/** @import { MultipartUpload } from '../../../src/record-core/index.mjs' */
+/** @import { FixtureGovernor } from './fixture.mjs' */
+/** @import { CaptureGovernor } from '../../../src/acquisition/index.mjs' */
 
 const MIB = 1024 * 1024;
 const BOUND_MS = 25000;
@@ -43,7 +46,7 @@ test("R96 R10 R11 R95 (C5): a 16 MiB capture in three parts, against a store who
   assert.ok(puts.find((c) => c[1] === wholeKey(w, big))[2].sha256 === sha(big), "with its checksum");
   assert.equal(puts.length, 4, "three parts and the whole, nothing else");
   for (const p of r.body.document.parts) assert.ok(w.held(p.sha256));
-  assert.equal(sha(w.bytesOf(sha(big))), sha(big));
+  assert.equal(sha(/** @type {Uint8Array} the whole the bucket holds */ (w.bytesOf(sha(big)))), sha(big));
   /* no part is read back from the object store */
   /* R101: the format is judged from range reads of the head and the tail (a part is never read whole) */
   /* R115 (K4926) amends this for a body with no length declared: nothing is held beside the whole, so the parts are read back, one at a time, each once, never the whole */
@@ -66,7 +69,7 @@ test("R96 R10 (C5): a second press of the same capture while the first is under 
   assert.equal(b.body.document.capture.sha256, sha(big));
   assert.equal(w.b.calls.filter((c) => c[0] === "put" && c[1] === wholeKey(w, big)).length, 1, "the whole was put once, the second press found it under way");
   assert.equal([...w.b.held.keys()].filter((k) => k === wholeKey(w, big)).length, 1);
-  assert.equal(sha(w.bytesOf(sha(big))), sha(big));
+  assert.equal(sha(/** @type {Uint8Array} the whole the bucket holds */ (w.bytesOf(sha(big)))), sha(big));
   /* a third press once it is kept finds it held and writes nothing */
   const before = w.b.calls.filter((c) => c[0] === "put").length;
   await run(w, route, { locator: "https://a.example/twice.pdf" });
@@ -130,7 +133,7 @@ test("R96 (C5 e): a capture too large for memory keeps its parts, and the store 
   assert.deepEqual(calls[0].partDigests, r.body.document.parts.map((p) => p.sha256), "each part named once, in order");
   assert.ok(answeredAt - calls[0].at >= 380 && r.body.timings.stages.keep >= 380, "R96 (C5c): the answer awaited it, as stage keep");
   assert.equal(r.body.keep_pending, undefined, "kept within the bound: no keep_pending");
-  await r.settled();
+  await /** @type {() => Promise<void>} the settle an unsettled run hands back */ (r.settled)();
   assert.deepEqual(w.b.calls.filter((c) => c[0] === "get" && !(c[2] && c[2].range)), [], "no part is read back by this module (R101: only range reads of the head and tail)");
   assert.equal(w.b.calls.filter((c) => c[0] === "put" && c[1] === wholeKey(w, big)).length, 0, "the whole is not put by this module: the store makes it");
   assert.ok(Date.now() - t0 >= 400);
@@ -195,13 +198,13 @@ test("R96 (C5c): with record-core's real putFromParts, a 40 MB capture in parts 
   const w = world();
   const uploads = new Map();
   w.b.createMultipartUpload = async (key) => { const id = uploads.size; const parts = []; uploads.set(id, parts);
-    return { uploadPart: async (n, bytes) => { parts[n - 1] = new Uint8Array(bytes); return { partNumber: n }; },
-             complete: async () => { const all = Buffer.concat(parts); w.b.held.set(key, new Uint8Array(all)); }, abort: async () => {} }; };
+    return /** @type {MultipartUpload} a stand-in upload, as the bucket asks it */ (/** @type {unknown} */ ({ uploadPart: async (n, bytes) => { parts[n - 1] = new Uint8Array(bytes); return { partNumber: n }; },
+             complete: async () => { const all = Buffer.concat(parts); w.b.held.set(key, new Uint8Array(all)); }, abort: async () => {} })); };
   const big = varied(40 * MIB, 3);
   const r = await run(w, { "https://a.example/forty.pdf": octet(big) }, { locator: "https://a.example/forty.pdf" });
   assert.equal(r.status, 200);
   assert.equal(r.body.keep_pending, undefined);
-  assert.equal(sha(w.bytesOf(sha(big))), sha(big), "the whole is held under its digest");
+  assert.equal(sha(/** @type {Uint8Array} the whole the bucket holds */ (w.bytesOf(sha(big)))), sha(big), "the whole is held under its digest");
   assert.equal(r.body.parts, 5);
 });
 
@@ -228,7 +231,7 @@ test("R20 R95 (C12): a capture is answered without waiting for the timestamp: an
   assert.equal(late.captureSha, sha("slow attestation"));
   assert.ok(late.recordedAt - answeredAt >= 1500, "recorded after the answer: the answer did not wait for it");
   assert.ok(late.attempts.some((a) => a.attempted === true && a.ok === false && /503/.test(a.note)), "the authority's own answer, from the scripted network");
-  await r.settled();
+  await /** @type {() => Promise<void>} the settle an unsettled run hands back */ (r.settled)();
 });
 
 test("R20 (C12) controls: a fast attestation is still recorded in the document as before; a failing attest still files the document and records the failure", async () => {
@@ -270,7 +273,7 @@ test("R97 R9 R5 (C13): a render-arm acquire of one page books one grant for its 
 test("R97 R9 R5 (C13): through host-governor's real governor, a render-arm acquire of one page leaves `granted` one higher and the peek writes nothing", async () => {
   const w = world({ env: renderer() });
   const g = new HostGovernor({ sql: w.s.sql, core: w.core }); g.migrate();
-  w.store.governor = g;
+  w.store.governor = /** @type {FixtureGovernor & CaptureGovernor} the real governor, standing where the stand-in stands */ (/** @type {unknown} */ (g));
   const first = await run(w, { [PAGE]: () => page(SHELL_HTML) }, { locator: PAGE, render: true });
   assert.equal(first.body.document.capture.method, "rendered");
   const row = g.governorState({ host: "r.example" }).hosts[0];
@@ -360,7 +363,7 @@ test("R98 (fix round 4, C25): a PDF with a Title entry answers it as `document.t
 test("R9 R95 (N-slow-refuse; host-governor R30): through the real governedFetch, a host answering 403 and one answering 429 with Retry-After: 60 are each refused in words within 3 s with timings, nothing kept, and a second acquire of the cooling host is refused at once with retry_in_ms and no fetch; control: an unrefused fetch is unchanged", async () => {
   const w = world();
   const g = new HostGovernor({ sql: w.s.sql, core: w.core }); g.migrate();
-  w.store.governor = g;
+  w.store.governor = /** @type {FixtureGovernor & CaptureGovernor} the real governor, standing where the stand-in stands */ (/** @type {unknown} */ (g));
   const routes = {
     "https://no.example/a": () => new Response("no", { status: 403 }),
     "https://slow.example/a": () => new Response("slow down", { status: 429, headers: { "retry-after": "60" } }),
@@ -403,7 +406,7 @@ test("R99 R12 R5 (C13b): the render's run never settles (the request that began 
   assert.equal(early.body.render.state, "pending", "control: within the live bound it is pending");
   assert.ok(w.store.state.sessions.has(sid), "and the session is kept");
   /* the renderer now answers; the lost run is not waited for any longer */
-  w.core.settings = w.core.settings;
+  /** @type {{settings: unknown}} the record, as this test touches its settings */ (/** @type {unknown} */ (w.core)).settings = /** @type {{settings: unknown}} the record, as this test touches its settings */ (/** @type {unknown} */ (w.core)).settings;
   const env2 = answeringRenderer();
   w.store.env.RENDERER = env2.RENDERER;
   await sleep(70);

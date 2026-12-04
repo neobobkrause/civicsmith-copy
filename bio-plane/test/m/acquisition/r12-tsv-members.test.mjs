@@ -3,7 +3,7 @@
    {archiveSha})` over a held archive (fixture.mjs), the member path and the standalone path (R-PATH). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, sha } from "./fixture.mjs";
+import { world, sha, answerOf } from "./fixture.mjs";
 import { makeZip } from "../../make-zip.mjs";
 import { unpack, textTypeOf } from "../../../src/acquisition/index.mjs";
 
@@ -31,7 +31,7 @@ test("R102 R39 (cause 12): the .txt, .tsv and .csv members of an archive are eac
     { name: "dir/nul.tsv", data: new Uint8Array([104, 105, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]) },
   ]);
   await hold(w, z);
-  const u = await unpack(w.store, { archiveSha: sha(z), cls: "daemon" });
+  const u = answerOf(await unpack(w.store, { archiveSha: sha(z), cls: "daemon" }));
   assert.equal(u.ok, true);
   const by = Object.fromEntries(u.documents.map((d) => [d.container.path, d]));
   assert.deepEqual(["dir/m01.txt", "dir/m02.tsv", "dir/m03.csv", "dir/m04.tab"].map((p) => by[p]?.capture.content_type),

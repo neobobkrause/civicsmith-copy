@@ -21,7 +21,7 @@ test("R115: a 20 MiB multipart capture, against a store with no compose, peaks b
   const r = await run(w, { [url]: serve(data) }, { locator: url }, { ledger });
   assert.equal(r.status, 200);
   assert.equal(r.body.parts, 3);
-  assert.equal(sha(w.bytesOf(sha(data))), sha(data), "the whole is held under its own digest");
+  assert.equal(sha(/** @type {Uint8Array} the bytes held */ (w.bytesOf(sha(data)))), sha(data), "the whole is held under its own digest");
   const kept = 20 * MIB, slack = MIB;   // the chunks of the stream not yet copied into the part they fill
   assert.ok(ledger.peak() >= kept, `the ledger counted the kept bytes (peak ${ledger.peak()}), so a module that does not meter reads red`);
   assert.ok(ledger.peak() <= kept + PART + slack, `peak ${ledger.peak()} is over the kept bytes plus one part`);
@@ -40,7 +40,7 @@ for (const [label, stated] of [["no length declared", null], ["a declared length
     const r = await run(w, { [url]: serveStated(data, stated) }, { locator: url }, { ledger });
     assert.equal(r.status, 200);
     assert.equal(r.body.parts, 3);
-    assert.equal(sha(w.bytesOf(sha(data))), sha(data), "the whole is held under its own digest");
+    assert.equal(sha(/** @type {Uint8Array} the bytes held */ (w.bytesOf(sha(data)))), sha(data), "the whole is held under its own digest");
     assert.ok(ledger.peak() >= kept, `the ledger counted the kept bytes (peak ${ledger.peak()})`);
     assert.ok(ledger.peak() <= Math.max(kept, stated ?? 0) + PART + slack, `peak ${ledger.peak()} is over the kept bytes (the buffer the declared length asked for) plus one part`);
     assert.ok(ledger.peak() < 2 * kept, "a buffer of the whole's size is not formed beside the kept parts");

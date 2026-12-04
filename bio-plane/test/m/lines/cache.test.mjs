@@ -79,7 +79,7 @@ test("R6 (K1563 (1)) linesOf(host) is the one instance per host, wired by defaul
   const host = { storage: storage() };
   const record = recordOf(host); record.migrate();
   record.setSetting("jurisdiction_profiles", ["test-port-ellery"], "test");
-  membershipOf(host, { record }).migrate();
+  membershipOf(host).migrate();
   provenanceOf(host).migrate();
   const content = contentOf(host); content.extraction.migrate(); content.migrate();
   const ents = entitiesOf(host); ents.migrate();
@@ -91,8 +91,9 @@ test("R6 (K1563 (1)) linesOf(host) is the one instance per host, wired by defaul
   const o = ents.createEntity({ kind: "office", label: "Harbour Master", note: "an office", declaredBy: who }).entity_id;
   const e = ev.createEvent({ kind: "meeting", attestations: [{ testimony: "I was at the swearing-in", statement: "I was at the swearing-in" }], by: who });
   assert.equal(e.ok, true, JSON.stringify(e));
-  const r = l.recordLine({ kind: "holds", from: p, to: o, capacity: "appointed", valid: { from: { event: e.event_id, edge: "start" } },
-                           basis: { statement: "sworn in that day" }, by: who });
+  const r = /** @type {Record<string, unknown>} */ (l.recordLine({ kind: "holds", from: p, to: o, capacity: "appointed", valid: { from: { event: e.event_id, edge: "start" } },
+                           basis: { statement: "sworn in that day" }, by: who }));
   assert.equal(r.ok, true, JSON.stringify(r));
-  assert.match(l.readLine({ lineId: r.line_id, viewer: who }).line.valid.from.event, /^EVT-/);
+  const got = /** @type {{ line: { valid: { from: { event: string } } } }} */ (/** @type {unknown} */ (l.readLine({ lineId: r.line_id, viewer: who })));
+  assert.match(got.line.valid.from.event, /^EVT-/);
 });

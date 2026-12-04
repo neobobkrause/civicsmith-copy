@@ -5,7 +5,18 @@
 
 import { word } from "../setup-words/index.mjs";
 
+/** R8: the code of one of this module's C-126 refusals.
+ *  @typedef {"MACHINE_CANNOT_CONFIRM" | "NO_SUCH_FACT" | "FACT_ACT_REFUSED" | "FACT_HOW_REFUSED" | "FACT_VALUE_REFUSED"
+ *    | "MACHINE_CANNOT_DRAFT_RULE" | "RULE_SECTION_UNKNOWN" | "RULE_ENTRY_INVALID" | "RULE_NO_SOURCE" | "RULE_IN_PROFILE"
+ *    | "RULE_NO_REASON" | "NO_SUCH_GROUP_RULE" | "RULE_SELF_CONFIRM" | "RULE_NOT_DRAFTED" | "RULE_NEEDS_QUALIFICATION"
+ *    | "RULE_NOT_CONFIRMED"} Code */
+/** R8, DEC-49: a refusal carrying its C-126 row, its code, the member's translation, and the fields its site adds
+ *  (an act, a bound, the validation errors, the held rule, a section — serialized for the screen, R16).
+ *  @typedef {{ ok: false, reason: string, code: string, check: string, translation: string, detail: string }} Refusal */
+
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/local-facts/index.mjs ${fn} > ${region}`;
+/** @param {string} fn @param {string} region @returns {string} */
 const atRule = (fn, region) => `src/local-facts/rules.mjs ${fn} > ${region}`;
 
 /* R16 (T46; DEC-194; N913; T50-40): the refusal words of `words.json` (`docs/development/ux-substrate/screens/words.json`),
@@ -101,6 +112,7 @@ export const LOCAL_FACTS_CHECKS = Object.freeze({
 
 /** A refusal carrying its row. Called with the code as a literal at each site, so the DEC-49 guard reads which code a
  *  marked region mints. */
+/** @param {Code} code @param {string} detail @param {object} [extra] @returns {Refusal} */
 export function refusal(code, detail, extra) {
   const row = LOCAL_FACTS_CHECKS[code];
   return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };
