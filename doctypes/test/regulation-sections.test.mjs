@@ -365,6 +365,7 @@ test("R17 tested on the captured codifier sections and charter articles, with th
   // the test profile's code (jurisdictions R22, R57): it names section forms, and its code is read by them
   const tp = present(list().find(/** @param {{test?: boolean}} x */ (x) => x.test), "the test profile");
   const tv = combine([tp.id]).view;
+  if (!tv) assert.fail(`the test profile ${tp.id} does not combine`);
   const codes = ((tv.vocabulary || {}).codes || []).filter(/** @param {{sections?: object}} x */ (x) => x.sections);
   assert.ok(codes.length >= 1, `the test profile ${tp.id} names a code with section forms (jurisdictions T33-2)`);
   /* A section of the test profile's code, written in its forms (`<n>-<n>` numbers, `(1)`,

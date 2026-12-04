@@ -7,7 +7,7 @@
 import { DOCTYPES } from "../index.mjs";
 import { flattenText, makeLocator } from "../../docprofile/readtext.mjs";
 import { largeText, KINDS, TYPE_OF } from "./r38-texts.mjs";
-import { HELD } from "./fixtures.mjs";
+import { HELD, asLocate } from "./fixtures.mjs";
 import { sha } from "./r37-readings.mjs";
 /** @import { DoctypeCtx } from "../index.mjs" */
 
@@ -28,12 +28,12 @@ if (mode === "base") {
   const ctx = { view: HELD, text };
   const d = type.detect(ctx);
   if (!d.match) throw new Error(`${kind}: not recognised as ${type.key}: ${JSON.stringify(d)}`);
-  const parsed = type.parse({ ...ctx, locate: (o) => ({ at: o }), alsoSatisfies: () => [] });
+  const parsed = type.parse({ ...ctx, locate: asLocate((o) => ({ at: o })), alsoSatisfies: () => [] });
   console.log(JSON.stringify({ ok: true, chars: text.length, digest: sha(parsed) }));
 } else if (mode === "digest") {
   /* the same parse with no memory bound, for `make-r38-answers.mjs` */
   const type = DOCTYPES.find((t) => t.key === typeKey);
   if (!type) throw new Error(`no type ${typeKey}`);
-  const parsed = type.parse({ view: HELD, text, locate: (o) => ({ at: o }), alsoSatisfies: () => [] });
+  const parsed = type.parse({ view: HELD, text, locate: asLocate((o) => ({ at: o })), alsoSatisfies: () => [] });
   console.log(JSON.stringify({ digest: sha(parsed) }));
 }

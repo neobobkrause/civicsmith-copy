@@ -42,62 +42,31 @@ import { eachLine, countLines, lineTable, counted, spend } from "./windows.mjs";
 import { event, worstSignificance, isMeaningful, bySeverity } from "../site-profiles/index.mjs";
 import { localize } from "../bio-plane/src/setup-words/index.mjs";
 /** @import { Doctype, DoctypeCtx, Entity } from "./index.mjs" */
+/** @import { TypeDetection } from "../docprofile/doctypes/index.mjs" */
+/** @import { CatalogueEvent } from "../site-profiles/index.mjs" */
 
 /**
- * What the agenda's `detect` answers: whether the text is a meeting agenda, how sure, and the signals that fired.
- * @typedef {Object} AgendaDetection
- * @property {boolean} match
- * @property {string} confidence one of docprofile's `CONFIDENCE` values
- * @property {string[]} [signals]
+ * What the agenda's `detect` answers: whether the text is a meeting agenda, how sure, and the signals that fired — a
+ * recogniser answer on the one confidence ladder, docprofile's `TypeDetection` (R4).
+ * @typedef {TypeDetection} AgendaDetection
  */
 /**
- * The facts of one item of legislation on an agenda (the entity keyed by its file number).
+ * The facts of one item of legislation on an agenda (the entity keyed by its file number), each a fact of its `Entity`.
  * @typedef {Object} AgendaFacts
  * @property {string | null} subject the item's `Subject:` block
  * @property {string | null} from the item's `From:` block
  * @property {string | null} item the item number on the line before the file number
  */
 /**
- * What the agenda's `parse` reads: one entity per item of legislation, and the meeting's own facts.
+ * What the agenda's `parse` reads: one entity per item of legislation (its facts an `AgendaFacts`), and the meeting's own facts.
  * @typedef {Object} AgendaReading
- * @property {Entity<AgendaFacts>[]} entities
+ * @property {Entity[]} entities
  * @property {string | null} body the body that meets, as the agenda's head names it
  * @property {string | null} body_why why `body` is null, when it is
  * @property {string | null} date the meeting's date, `YYYY-MM-DD`
  * @property {string | null} references_why why no item was read, when no profile gives the file numbers' shape
  * @property {string[]} also_satisfies
  * @property {string | null} at
- */
-/**
- * One fact of an item that moved between two readings (docprofile's `diffEntities`).
- * @typedef {Object} AgendaMove
- * @property {string} fact
- * @property {string | null | undefined} was
- * @property {string | null | undefined} now
- */
-/**
- * An item whose facts moved between two readings (docprofile's `diffEntities`).
- * @typedef {Object} AgendaAltered
- * @property {Entity<AgendaFacts>} entity
- * @property {Entity<AgendaFacts>} was
- * @property {AgendaMove[]} moved
- */
-/**
- * What docprofile's `diffEntities` answers over two agenda readings.
- * @typedef {Object} AgendaDiff
- * @property {Entity<AgendaFacts>[]} gone
- * @property {Entity<AgendaFacts>[]} appeared
- * @property {AgendaAltered[]} altered
- */
-/**
- * An event of the catalogue (site-profiles' `event`) as the agenda emits it.
- * @typedef {Object} AgendaEvent
- * @property {string} type
- * @property {string} significance
- * @property {string} why
- * @property {string} [key]
- * @property {string} [label]
- * @property {AgendaMove[]} [moved]
  */
 /**
  * What was verified unchanged between two readings of an agenda (R16).
@@ -110,7 +79,7 @@ import { localize } from "../bio-plane/src/setup-words/index.mjs";
  * @typedef {Object} AgendaAssessment
  * @property {boolean | null} meaningful
  * @property {string | null} significance
- * @property {AgendaEvent[]} events
+ * @property {CatalogueEvent[]} events
  * @property {AgendaConfirmed | null} confirmed
  * @property {string} why
  */
@@ -305,10 +274,10 @@ const TYPE = {
     const filePats = agendaFileLines(ctx);
     const isFurniture = agendaFurniture(ctx);
 
-    /** @type {Entity<AgendaFacts>[]} */
+    /** @type {Entity[]} */
     const entities = [];
     /* D-454: key -> the entity, so a repeat is recorded as another occurrence (`readAgain`). */
-    const seen = new Map(/** @type {Array<[string, Entity<AgendaFacts> | undefined]>} */ ([]));
+    const seen = new Map(/** @type {Array<[string, Entity | undefined]>} */ ([]));
     /** @type {string | null | undefined} */
     let pendingSubject = null;
     /** @type {string | null | undefined} */
@@ -381,9 +350,8 @@ const TYPE = {
       return { meaningful: null, significance: null, events: [], confirmed: null,
                why: localize("doctypes.meeting-agenda.unread", "the items on this agenda could not be read this time, so nothing is claimed about them either way") };
 
-    /** @type {AgendaDiff} */
     const d = diffEntities(a.entities, b.entities);
-    /** @type {AgendaEvent[]} */
+    /** @type {CatalogueEvent[]} */
     const events = [];
     /* An item REMOVED from a published agenda is the quiet-substitution class:
        the document still answers at the same address and no longer offers what

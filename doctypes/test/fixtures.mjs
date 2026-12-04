@@ -12,6 +12,14 @@
  */
 import { combine, validate, list } from "../../jurisdictions/index.mjs";
 /** @import { ViewSource } from "../policy-header.mjs" */
+/** @import { View } from "../../jurisdictions/types.mjs" */
+/** @import { Locate } from "../index.mjs" */
+
+/** A test locator: it wraps a function that returns an opaque placement marker as docprofile's `Locate`. A reader hands
+ *  a `source` on unread (R7), so a test may mark placements with a shape of its own; this states that for the reader's
+ *  type without changing the marker the reader stores.
+ *  @param {(offset: number) => unknown} f @returns {Locate} */
+export const asLocate = (f) => /** @type {Locate} */ (/** @type {unknown} */ (f));
 
 /**
  * A pattern as a profile writes it (jurisdictions R1): its source and, where any, its flags.
@@ -90,12 +98,9 @@ import { combine, validate, list } from "../../jurisdictions/index.mjs";
  * @property {Array<{year: number, days: Array<{date: string, name: string}>, status: string, basis: string}>} [holidays]
  */
 /**
- * A combined view (`jurisdictions.combine`'s), as these tests read it: what a caller passes as `ctx.view`.
- * @typedef {Object} TestView
- * @property {string} id
- * @property {string[]} profiles
- * @property {object} [vocabulary]
- * @property {ViewSource[]} [standard_sources]
+ * A combined view (`jurisdictions.combine`'s), as these tests read it: the view a caller passes as `ctx.view`, which is
+ * jurisdictions' own `View`.
+ * @typedef {View} TestView
  */
 /**
  * The practice of a held view, as these tests read it: the minutes-due period and the closure list it counts on.
@@ -103,14 +108,9 @@ import { combine, validate, list } from "../../jurisdictions/index.mjs";
  * @property {{value: number, count?: string, closures?: string}} minutes_due_days
  */
 /**
- * The combined view of held profiles (the non-test ones, or `jurisdictions`' own test profile): a view carrying a
- * vocabulary, a practice and standard sources.
- * @typedef {Object} HeldView
- * @property {string} id
- * @property {string[]} profiles
- * @property {object} vocabulary
- * @property {HeldPractice} practice
- * @property {ViewSource[]} standard_sources
+ * The combined view of held profiles (the non-test ones, or `jurisdictions`' own test profile): jurisdictions' own
+ * `View`, carrying a vocabulary, a practice and standard sources.
+ * @typedef {View} HeldView
  */
 
 /** @param {string} re @param {string} [flags] @returns {Pattern} */
@@ -190,7 +190,7 @@ export function view(...profiles) {
     if (!v.ok) throw new Error(`fixture profile ${pr.id} is invalid: ${JSON.stringify(v.errors)}`);
   }
   const r = combine(profiles);
-  if (!r.ok) throw new Error(`fixture views do not combine: ${JSON.stringify(r.errors)}`);
+  if (!r.ok || !r.view) throw new Error(`fixture views do not combine: ${JSON.stringify(r.errors)}`);
   return r.view;
 }
 
@@ -223,7 +223,7 @@ function sectionsGiven(sections, key) {
 
 /** A view with no profile in it: nothing local is known.
  *  @type {TestView} */
-export const EMPTY = combine([]).view;
+export const EMPTY = view();
 
 /** The view of every NON-TEST profile `jurisdictions` holds, PASSED EXPLICITLY: the real
  *  documents the converted suites read were published where the held profile describes, and
@@ -233,7 +233,7 @@ export const EMPTY = combine([]).view;
  *  @type {HeldView} */
 export const HELD = (() => {
   const r = combine(list().filter((x) => !x.test).map((x) => x.id));
-  if (!r.ok) throw new Error(`the held profiles do not combine: ${JSON.stringify(r.errors)}`);
+  if (!r.ok || !r.view) throw new Error(`the held profiles do not combine: ${JSON.stringify(r.errors)}`);
   return r.view;
 })();
 
@@ -414,7 +414,7 @@ export function shellHtml(stamp = "1") {
  *  @type {HeldView} */
 export const PE = (() => {
   const r = combine(list().filter((x) => x.test).map((x) => x.id));
-  if (!r.ok) throw new Error(`the test profile does not combine: ${JSON.stringify(r.errors)}`);
+  if (!r.ok || !r.view) throw new Error(`the test profile does not combine: ${JSON.stringify(r.errors)}`);
   return r.view;
 })();
 
