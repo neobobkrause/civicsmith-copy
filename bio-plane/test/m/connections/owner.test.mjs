@@ -5,7 +5,7 @@
    owner declares its kind undated to the battery, which then answers ok whole. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, sha, V, MACHINE } from "./fixture.mjs";
+import { world, sha, V, MACHINE, answered } from "./fixture.mjs";
 import { defaultRegistry, ownerConformance, derivedId, BOUNDS, createRegistry } from "../../../src/connection-grammar/index.mjs";
 import { idPattern } from "../../../src/record-grammar/index.mjs";
 import { MENTIONED_KIND, MENTIONED_KINDS, MENTIONED_OWNER, MENTIONED_DECLARES, MENTIONED_REGISTRATION, CO_MENTION_HUB,
@@ -44,13 +44,13 @@ test("R62, R69: registered once at load through connection-grammar.registerOwner
                                                          { kind: "step_source", word: stepWord, class: "evidentiary" }] });
   assert.deepEqual(defaultRegistry.kindOf("step_source"), { owner: "connections", word: stepWord, class: "evidentiary" });
   assert.deepEqual(defaultRegistry.kindOf(MENTIONED_KIND), { owner: "connections", word: mentionedWord, class: "derived" });
-  assert.equal(defaultRegistry.registerOwner({ owner: "connections", kinds: [...MENTIONED_KINDS], neighbours: registeredNeighbours }).refused,
+  assert.equal(answered(defaultRegistry.registerOwner({ owner: "connections", kinds: [...MENTIONED_KINDS], neighbours: registeredNeighbours })).refused,
                "OWNER_DUPLICATE", "once");
   /* Through the registry: the read reaches this module by the caller's host (R19 passes it through), conforming. */
   const w = world();
   star(w);
-  const r = defaultRegistry.neighbours({ owner: "connections", node: A, kinds: [MENTIONED_KIND], at: "2026-10-01",
-                                         viewer: V("alice"), scope: null, host: w.host });
+  const r = answered(defaultRegistry.neighbours({ owner: "connections", node: A, kinds: [MENTIONED_KIND], at: "2026-10-01",
+                                         viewer: V("alice"), scope: null, host: w.host }));
   assert.equal(r.refused, undefined, JSON.stringify(r).slice(0, 300));
   assert.deepEqual(r, ask(w, { node: A, viewer: V("alice") }));
   /* Several records open in this isolate and no host named: whose connections cannot be said. */

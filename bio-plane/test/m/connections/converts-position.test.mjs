@@ -7,7 +7,7 @@
    writes them (`w.read`). A fresh world per test. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V } from "./fixture.mjs";
+import { world, V, refused } from "./fixture.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 import { CONNECTION_PAIR_CHECKS, CONNECTION_CHOICE_CHECKS, checkConnectionPairCovers }
   from "../../../src/connections/index.mjs";
@@ -178,7 +178,7 @@ test("R35, R8 (converts reading-position): the C-49 family is exactly four rows,
     assert.deepEqual([un.ok, un.code, un.check, un.translation],
                      [false, "CONNECTION_PAIR_UNPLACED", "C-49.2", CONNECTION_PAIR_CHECKS.CONNECTION_PAIR_UNPLACED.translation]);
   }
-  assert.equal(checkConnectionPairCovers({ a_ref: R, a_position: P }, "b", "pdf-page", { page: 1 }, readingPositionInExtent).code,
+  assert.equal(refused(checkConnectionPairCovers({ a_ref: R, a_position: P }, "b", "pdf-page", { page: 1 }, readingPositionInExtent)).code,
                "CONNECTION_PAIR_UNPLACED", "the cited end's own position decides, never the other end's");
 });
 

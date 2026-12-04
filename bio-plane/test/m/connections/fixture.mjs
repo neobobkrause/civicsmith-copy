@@ -29,6 +29,10 @@ const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 
 export const refused = (r) => /** @type {{ ok: false } & Record<string, unknown>} */ (r);
 /** @param {unknown} r @returns {Record<string, any>} */
 export const answered = (r) => /** @type {Record<string, any>} */ (r);
+/* record-core's `readFile` hands back an inline file or a blob reference (or null); the fixture's bundles store their
+   text inline, so a test that reads `.text` states the inline shape it drove into the store. No runtime change. */
+/** @param {unknown} f @returns {string} */
+export const inlineText = (f) => /** @type {{ text: string }} */ (f).text;
 
 /* workerd's `sql.exec` answers a cursor, never an array: rows are read by iterating it (or its `toArray()`/`one()`),
    and `[0]` or `.length` of it is undefined. It also refuses a LIKE or GLOB pattern over 50 bytes ("LIKE or GLOB
