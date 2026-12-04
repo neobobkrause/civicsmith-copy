@@ -1090,7 +1090,7 @@ const PLANE_AUTHOR = "plane:pending-work";
 
 /* A Durable Object's own state (the composition root's `ctx`), as against a test's `{storage}` stand-in: what the
    object composes, `provenance` (R65) and the N26 and N439 migrations' background run (R66, R68), is reached only on one. */
-/** @type {(ctx: ExtractionContext) => boolean} */
+/** @type {(ctx: ExtractionContext) => ctx is {storage: ExtractionStorage, blockConcurrencyWhile?: unknown, waitUntil?: (run: Promise<unknown>) => void}} */
 const isObjectState = (ctx) => !!ctx && typeof ctx.blockConcurrencyWhile === "function";
 
 /** K61: the one Extraction for this object's storage. `opts` is read on the first call only: `env` (the object's
@@ -1901,7 +1901,7 @@ export class Extraction {
   /** @param {ComposedRereadCall} opts @returns {Promise<ReadingFields>} */
   async #composedReread({ stored, basis, i2text, chain, wiredTier, fmt, pages, env, ocrNote = null, tier3Candidate = false, t3 = null, tier2note = null }) {
     const vw = this.view();
-    const wired = readText(decodeView(i2text), { headers: null, locator: basis.locator || null, content_type: null, at: stored.at ?? null, ...(vw ? { view: vw } : {}) });
+    const wired = readText(decodeView(i2text), { headers: null, locator: basis.locator || null, content_type: null, at: typeof stored.at === "string" ? stored.at : null, ...(vw ? { view: vw } : {}) });
     const made = readingFromWire({ wired, docType: { type: { key: stored.content_type ?? null, version: stored.reader_version ?? null } },
       chain, wiredTier, fmt, retrieved: stored.at ?? null, tier2note, ocrNote, tier3Candidate });
     /* readingFromWire answers null only with no wired text, and readText always answers one; the write below throws on none, as it always did */

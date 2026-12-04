@@ -10,8 +10,10 @@ import { provenanceOf, TESTIMONY_PATH } from "../../../src/provenance/index.mjs"
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 /** @import { Fields } from "../../../src/extraction/index.mjs" */
+/** @import { StepContext } from "../../../src/promotion/index.mjs" */
 
-const stepRecorder = () => ({ registerStep: () => ({ ok: true }) });
+const stepRecorder = () => ({ registerStep: () => ({ ok: true }),
+                              promote: () => { throw new Error("promote is not exercised in the testimony-slot tests"); } });
 const withProvenance = () => {
   let prov = null;
   const f = fresh({ provenance: (ctx, record, membership) =>
@@ -83,8 +85,10 @@ test("R65: on a Durable Object, extractionOf registers the projection with the o
   const x = extractionOf(host, { calibration: { onCalibration: () => ({ ok: true }) } });
   x.migrate();
   assert.equal(extractionOf(host), x);
-  assert.deepEqual(prov.onTestimony("extraction", { project: () => null }).reason, "LISTENER_DECLARED");
-  const out = record.transact(() => prov.testimonySlot().project(promotionOn("INFO-9", path())));
+  const refusal = prov.onTestimony("extraction", { project: () => null });
+  assert.ok("reason" in refusal);
+  assert.deepEqual(refusal.reason, "LISTENER_DECLARED");
+  const out = record.transact(() => prov.testimonySlot().project(/** @type {StepContext} */ (/** @type {unknown} */ (promotionOn("INFO-9", path())))));
   assert.deepEqual(out, { testimony: { indexed: 1 } });
   /* the stand-in: no provenance composed */
   const s2 = storage();
