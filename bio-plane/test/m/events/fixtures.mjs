@@ -2,6 +2,7 @@
  * code when it is called, over a fresh `world()`, never stored; each is checked by `fixtures.test.mjs`. */
 import { world, MEMBER, OUTSIDER, MACHINE } from "./fixture.mjs";
 /** @import { CreateAnswer, DatedFactAnswer, EventView } from "../../../src/events/index.mjs" */
+/** @import { DiscretionArgs, AssessmentArgs } from "../../../src/events/uses.mjs" */
 
 const doc = { kind: "document" };
 /** @param {CreateAnswer} r an event these fixtures create @returns {string} its id */
@@ -60,6 +61,7 @@ export function usesOf() {
   /** @param {number} n */
   const page = (n) => ({ captureSha: s, extent: { kind: "pdf-page", page: n } });
   const fact = datedFactIdOf(w.ev.recordDatedFact({ captureSha: s, extent: { kind: "pdf-page", page: 0 }, kind: "signed", value: "2026-03-04", method: "read by a member", by: MEMBER }));
+  /** @type {DiscretionArgs & AssessmentArgs} what the three uses share, each act reading its own members */
   const common = { provision: { standard: "STD-2026-0001", portion: "§4.2" }, statedReason: page(1), attestations: [{ datedFactId: fact }],
     participants: [{ entityId: decider, role: "decider", attestation: 0 }, { entityId: subject, role: "subject", attestation: 0 }], by: MEMBER };
   const made = {

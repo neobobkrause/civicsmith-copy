@@ -8,7 +8,7 @@ import { word } from "../../../src/setup-words/index.mjs";
 
 /** @import { ReadEventAnswer, EventView, UseFacet, DatedFactAnswer, DatedFactView } from "../../../src/events/index.mjs" */
 /** @import { UseRecorded, UseRefusal, UsesPage, UseWithdrawn, DiscretionArgs, AssessmentArgs, WithdrawArgs, UsesQuery } from "../../../src/events/uses.mjs" */
-/** @import { NoSuchEvent, CreateAnswer } from "../../../src/events/index.mjs" */
+/** @import { NoSuchEvent, CreateAnswer, Given } from "../../../src/events/index.mjs" */
 /** @import { JsonValue } from "../../../src/record-core/index.mjs" */
 /** @import { SqlRow } from "../../../src/membership/index.mjs" */
 /** @import { CaptureOptions } from "./fixture.mjs" */
@@ -78,6 +78,7 @@ function setup() {
   const w = world();
   const s = paged(w, "decision");
   const director = w.entity("Dana Director"), owner = w.entity("Owen Owner");
+  /** @param {DiscretionArgs} [x] @returns {DiscretionArgs} */
   const base = (x = {}) => ({ kind: "discretion", provision: { standard: "STD-2026-0001", portion: "§4.2" },
     statedReason: { captureSha: s, extent: page(1) }, outcome: { value: "granted", extent: { captureSha: s, extent: page(0) } },
     attestations: [{ datedFactId: factId(w.ev.recordDatedFact({ captureSha: s, extent: page(0), kind: "signed", value: "2026-03-04", method: "read by a member", by: MEMBER })) }],
@@ -150,6 +151,7 @@ test("R44 recordAssessment refuses MEMBER_ACT_ONLY, R6's, PROVISION_MALFORMED (t
   const w = world();
   const s = paged(w, "accreditation report"), other = paged(w, "unrelated");
   const accreditor = w.entity("Accrediting Board", "institution"), college = w.entity("Harbor College", "institution");
+  /** @param {AssessmentArgs} [x] @returns {AssessmentArgs} */
   const base = (x = {}) => ({ provision: { standard: "STD-ACC-1" }, unmet: [{ provision: { standard: "STD-ACC-1", portion: "II.A" }, extent: { captureSha: s, extent: page(1) } }],
     attestations: [{ captureSha: s, extent: page(0) }],
     participants: [{ entityId: accreditor, role: "decider", attestation: 0 }, { entityId: college, role: "subject", attestation: 0 }], by: MEMBER, ...x });
@@ -362,7 +364,7 @@ test("R48 a question given to R1, R43 or R44 is kept beside the row unchanged, a
   w.bundle("INFO-2026-0009-n", { type: "information" });
   /* R1 */
   w.ev.recordDatedFact({ captureSha: s, extent: page(0), kind: "signed", value: "2026-03-04", method: "read by a member", by: MEMBER });
-  /** @param {{question?: string, by?: string, method?: string}} x */
+  /** @param {{captureSha?: unknown, extent?: unknown, kind?: unknown, value?: unknown, method?: unknown, question?: unknown, by?: unknown}} x */
   const fact = (x) => w.ev.recordDatedFact({ captureSha: s, extent: page(2), kind: "effective", value: "2026-05-01", method: "read by a member", by: MEMBER, ...x });
   assert.equal(why(fact({ question: "INFO-2026-0009-n" })), "QUESTION_NOT_HELD", "a bundle that is no inquiry");
   assert.equal(why(fact({ question: "INQ-2026-0001-q", by: OUTSIDER })), "QUESTION_NOT_HELD", "an unseen inquiry as an absent one");
@@ -434,11 +436,19 @@ test("R1 a found extent (retrieval's findIn match: its capture_sha and extent) i
 });
 
 test("R36 the use ops: discretionrecord, assessmentrecord, usewithdraw take the url's stamp as author; usesof reads its filters from the url", () => {
-  const { w, s, director, base } = setup();
-  /** @param {{by?: string, viewer?: string, standard?: string, portion?: string, decider?: string, kinds?: string}} q */
+  const { w, s, director, owner } = setup();
+  /** @param {{readonly [param: string]: string}} q */
   const url = (q) => { const u = new URL("https://plane.test/op"); for (const [k, v] of Object.entries(q)) u.searchParams.set(k, v); return u; };
-  const { by, ...body } = base();
-  const d = eventsOps(w.ev, url({ by: MEMBER }), { ...body, by: MACHINE }).discretionrecord();
+  /* setup's base() with its by taken off: the body each op is handed, built here as the ops' own kind */
+  const provision = { standard: "STD-2026-0001", portion: "§4.2" }, statedReason = { captureSha: s, extent: page(1) },
+    outcome = { value: "granted", extent: { captureSha: s, extent: page(0) } },
+    attestations = [{ datedFactId: factId(w.ev.recordDatedFact({ captureSha: s, extent: page(0), kind: "signed", value: "2026-03-04", method: "read by a member", by: MEMBER })) }],
+    participants = [{ entityId: director, role: "decider", attestation: 0 }, { entityId: owner, role: "subject", attestation: 0 }];
+  /** @type {Given} */
+  const body = { kind: "discretion", provision, statedReason, outcome, attestations, participants };
+  /** @type {Given} */
+  const machineBody = { kind: "discretion", provision, statedReason, outcome, attestations, participants, by: MACHINE };
+  const d = eventsOps(w.ev, url({ by: MEMBER }), machineBody).discretionrecord();
   assert.ok("event_id" in d && d.ok);
   assert.equal(d.ok, true, "the body's own by is never read");
   assert.equal(why(eventsOps(w.ev, url({ by: MACHINE }), body).discretionrecord()), "MEMBER_ACT_ONLY");

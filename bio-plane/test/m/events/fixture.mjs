@@ -37,6 +37,7 @@ import { promotionOver } from "../promotion/fixtures.mjs";
  * @property {DatabaseSync} db
  * @property {FixtureSql} sql
  * @property {<T>(fn: () => T) => T} transactionSync
+ * @property {undefined} [storage] a storage is not a Durable Object's state (none is ever held)
  */
 /**
  * `world`'s options: the jurisdiction view events and entities read (or a function answering it), events' clock, and
@@ -146,9 +147,9 @@ export function testView({ legistar = false, votes = null } = {}) {
     const numeric = (form) => ({ form, pattern: { re: "^(\\d+)$" }, normal: [{ group: 1 }], basis: "TEST" });
     const spaces = view.spaces, person = spaces && spaces.person, body = spaces && spaces.body;
     if (!person || !body) throw new Error("fixture: the test profile names no person or body space");
-    view.spaces = { ...spaces,
-      person: { ...person, forms: [...person.forms, numeric("legistar-person")] },
-      body: { ...body, forms: [...body.forms, numeric("legistar-body")] } };
+    /* the view is this call's own clone, so its spaces take the forms in place */
+    person.forms = [...person.forms, numeric("legistar-person")];
+    body.forms = [...body.forms, numeric("legistar-body")];
     view.identifier_schemes = [...(view.identifier_schemes || []),
       { scheme: "legistar_person", label: "Legistar PersonId", entity_kinds: ["person"], space: "person", form: "legistar-person", basis: "TEST" },
       { scheme: "legistar_body", label: "Legistar BodyId", entity_kinds: ["body"], space: "body", form: "legistar-body", basis: "TEST" }];
@@ -156,7 +157,10 @@ export function testView({ legistar = false, votes = null } = {}) {
   if (votes === "none") {
     if (!view.vocabulary) throw new Error("fixture: the test profile has no vocabulary");
     delete view.vocabulary.vote_values;
-  } else if (votes) view.vocabulary = { ...view.vocabulary, vote_values: votes };
+  } else if (votes) {
+    if (view.vocabulary) view.vocabulary.vote_values = votes;
+    else view.vocabulary = { vote_values: votes };
+  }
   return view;
 }
 
@@ -262,7 +266,7 @@ export function world({ view = testView(), now = null, profiles = true } = {}) {
     },
     /* An event attested by one dated fact of a fresh capture (`value` its date) or, with no value, by its extent. */
     /** @param {EventOptions} [options] */
-    event({ kind = "meeting", value = null, by = MEMBER, capture = null, dkind = "meeting", ...rest } = {}) {
+    event({ kind = "meeting", value = null, by = MEMBER, capture = null, dkind = "meeting", status, where, concerns, participants } = {}) {
       const s = capture || w.capture(`c-${Math.random()}`);
       /** @param {string} v @returns {string} the dated fact's id */
       const fact = (v) => {
@@ -271,7 +275,7 @@ export function world({ view = testView(), now = null, profiles = true } = {}) {
         return r.dated_fact.dated_fact_id;
       };
       const att = value === null ? { captureSha: s, extent: { kind: "document" } } : { datedFactId: fact(value) };
-      return ev.createEvent({ kind, attestations: [att], by, ...rest });
+      return ev.createEvent({ kind, attestations: [att], by, status, where, concerns, participants });
     },
   };
   return w;
