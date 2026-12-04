@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { read } from "../../../src/reading-pipeline/index.mjs";
 import { registerFormat, unregisterFormat, getFormat } from "../../../src/formats.mjs";
 import { combine } from "../../../../jurisdictions/index.mjs";
-/** @import { Doc, Env, Fields, Marker, I2Text, ReadAnswer, TextProducer } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { Doc, Env, Fields, Marker, I2Text, ReadAnswer, ReadOptions, TextProducer } from "../../../src/reading-pipeline/index.mjs" */
 /** @import { Detection, EntrySlot } from "../../../src/formats.mjs" */
 /** @import { View } from "../../../../jurisdictions/types.mjs" */
 
@@ -45,7 +45,7 @@ const isList = (v) => Array.isArray(v);
  * the view, and `read` with all of them.
  * @template {Bucket | null} [E=Bucket]
  * @typedef {{evidence: E, env: Env, cal: Calibration | null, profiles: readonly string[] | null, view: () => View | undefined,
- *            read: (document: Doc, opts?: {storeName?: string, env?: Env | null}) => Promise<ReadAnswer>}} World
+ *            read: (document: Doc | null, opts?: {storeName?: string, env?: Env | null, cursor?: unknown, unitsBudget?: number, maxUnits?: unknown}) => Promise<ReadAnswer>}} World
  */
 /** @typedef {{format: {format: string, confidence: string, signals: string[]} | null, profiled_from_text: boolean, jurisdiction_view: null, source_content_type?: string | null}} CaptureProfile a capture document's profile */
 /**
@@ -159,14 +159,20 @@ export function fresh({ evidence = /** @type {E} */ (bucket()), env = {}, cal = 
       const c = isList(w.profiles) ? combine(w.profiles) : null;
       return c && c.ok ? c.view : combine([]).view;
     },
-    read: (document, { storeName = "bio", env: e = null } = {}) => {
+    read: (document, { storeName = "bio", env: e = null, cursor, unitsBudget, maxUnits } = {}) => {
       /** @type {Env} */
       const en = e || w.env || {};
       const view = w.view();
       /* none, where the combination gives none: `read` reads a null view as none, as it reads an absent one */
-      return read(document, { evidence: evidenceStore(w.evidence), env: en, storeName, view: view ?? null,
-                              planeVersion: en.VERSION || null,
-                              liveCalibration: w.cal ? (q) => (w.cal ? w.cal.liveCalibration(q) : null) : null });
+      /** @type {ReadOptions} */
+      const opts = { evidence: evidenceStore(w.evidence), env: en, storeName, view: view ?? null,
+                     planeVersion: en.VERSION || null,
+                     liveCalibration: w.cal ? (q) => (w.cal ? w.cal.liveCalibration(q) : null) : null };
+      /* a piece's cursor and budgets (R40) go to `read` only where the caller hands them */
+      if (cursor !== undefined) opts.cursor = cursor;
+      if (unitsBudget !== undefined) opts.unitsBudget = unitsBudget;
+      if (maxUnits !== undefined) opts.maxUnits = maxUnits;
+      return read(document, opts);
     } };
   return w;
 }

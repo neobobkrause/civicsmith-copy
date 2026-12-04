@@ -55,9 +55,12 @@ const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 
 /** @returns {Promise<Group>} */
 async function group() {
   const db = new DatabaseSync(":memory:");
-  /** @type {{exec: (q: string, ...args: (SqlValue | boolean | undefined)[]) => TestRow[]}} */
+  /* membership and record-core hand any binding (their SqlHandle); the test's store binds the SQL values they hand */
+  /** @param {unknown} v */
+  const bindAny = (v) => bind(/** @type {SqlValue | boolean | undefined} */ (v));
+  /** @type {{exec: (q: string, ...args: unknown[]) => TestRow[]}} */
   const sql = { exec(q, ...args) { const st = db.prepare(q);
-    return st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []); } };
+    return st.columns().length ? st.all(...args.map(bindAny)).map((r) => ({ ...r })) : (st.run(...args.map(bindAny)), []); } };
   let n = 0;
   /** @type {{sql: typeof sql, transactionSync: <T>(fn: () => T) => T}} */
   const storage = { sql, transactionSync(fn) { const sp = `sp${n++}`; db.exec(`SAVEPOINT ${sp}`);
@@ -300,7 +303,7 @@ test("R29 R6 R9 R23: tier4Pages and tier4Extend: the pages selected are the unre
   const thrown = await tier4Extend({ member: "ann", accounts: acc, useCheck: async () => null, transcribe: async () => { throw new Error("down"); } },
                                    { sha: "d", storeName: "bio", i2text: i2(PAGES), wiredTier: 1, chain: null });
   assert.match(stated(thrown.aiNote), /the AI could not be reached/);
-  assert.equal((await tier4Extend(null, { i2text: i2(PAGES) })).aiNote, null, "no act: nothing said, nothing done");
+  assert.equal((await tier4Extend(null, { sha: null, storeName: "bio", i2text: i2(PAGES), chain: null, wiredTier: null })).aiNote, null, "no act: nothing said, nothing done");
 });
 
 /* R29 (T43; N853a, K2611): the paying account's or its limits' refusal is answered as given in `aiRefusal`, beside
@@ -404,7 +407,7 @@ test("R29 (N853a, control, K874): every other stop is aiNote alone, with no aiRe
   assert.match(stated(none.aiNote), /no page was left/);
   const filled = await t4On({ ...base, transcribe: async (q) => model(q.pages) });
   assert.deepEqual(["aiRefusal" in filled, filled.filled, filled.wiredTier], [false, [1, 2], 4]);
-  assert.equal("aiRefusal" in (await tier4Extend(null, { i2text: i2(PAGES) })), false, "no act at all");
+  assert.equal("aiRefusal" in (await tier4Extend(null, { sha: null, storeName: "bio", i2text: i2(PAGES), chain: null, wiredTier: null })), false, "no act at all");
 });
 
 /* R31 (T48; N996; K3101): the paying account is asked of `ai-accounts`, handed in as `transcription.accounts`. */

@@ -3676,7 +3676,7 @@ function contractOf(out, asked) {
 /* R48 (fix round 9, G128a, G128b; K4837): completeness from the counters and from nothing else. `whole` exactly when nothing more
    follows and nothing is skipped, owed or failed; `stated` for a reading refused whole (`refused`, or `final` with a failure and no
    units); `none` when nothing was offered; `partial` otherwise. */
-/** @param {unknown} counters @param {{more?: boolean, final?: boolean, refused?: boolean, reading?: {failure?: unknown} | null}} [opts]
+/** @param {unknown} counters @param {{more?: boolean, final?: boolean, refused?: unknown, reading?: {failure?: unknown} | null}} [opts]
  *  @returns {"stated" | "none" | "whole" | "partial"} */
 export function completenessOf(counters, { more = false, final = false, refused = false, reading = null } = {}) {
   /** @type {Fields} */
@@ -3730,7 +3730,8 @@ export async function bytesOf(evidence, doc, { kind = null, textual = false } = 
   /* the store is asked only when the document states no size */
   const held = wholeSha && total === null ? await sizeHeld(evidence, wholeSha) : null;
   if (held !== null && held > WHOLE_READ_MAX) return tooBig(held);
-  if (!parts) { const b = await whole(doc.capture.sha256); if (b) return { bytes: b, whole: true }; return { bytes: b }; }
+  /* with no parts the store is asked for the capture's digest exactly as the caller stated it, unchecked, as before */
+  if (!parts) { const b = await whole(/** @type {string} */ (doc.capture.sha256)); if (b) return { bytes: b, whole: true }; return { bytes: b }; }
   /* R2 (T51 fix round 2, C5): the whole object held under the document's fingerprint is read first; parts are
      assembled, and bounded, only when none is held. */
   const got = wholeSha ? await whole(wholeSha).catch(() => null) : null;
@@ -4498,7 +4499,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
  * with why and whether that is transient.
  * @typedef {{[member: string]: unknown, ok?: unknown, reason?: unknown, why?: unknown, failure?: string}} CellsAnswer
  */
-/** @param {Evidence} evidence @param {Doc | null | undefined} doc
+/** @param {Evidence | null} evidence @param {Doc | null | undefined} doc
  *  @param {{format?: unknown, sheet?: unknown, fromRow?: unknown, toRow?: unknown, fromCol?: unknown, toCol?: unknown, maxCells?: unknown}} [range]
  *  @returns {Promise<CellsAnswer>} */
 export async function cellsInRange(evidence, doc, { format, sheet, fromRow, toRow, fromCol, toCol, maxCells } = {}) {
@@ -4508,15 +4509,17 @@ export async function cellsInRange(evidence, doc, { format, sheet, fromRow, toRo
       return { ok: false, reason: CELLS_NOT_INTERPRETABLE };
     /** @type {HeldBytes} */
     let got;
+    /* a null store throws at its first read below, which is answered BYTES_NOT_HELD, transient, as before */
+    const store = /** @type {Evidence} */ (evidence);
     try {
       /* K4868: a CSV past a whole read's bound and within its own is held in the range source's one read (its cells are made by the entry, which
          reads it in windows); every other capture is `bytesOf`'s */
-      const src = format === "csv" ? rangeSource(evidence, doc || {}) : null;
+      const src = format === "csv" ? rangeSource(store, doc || {}) : null;
       if (src && (typeof src.size === "number" && Number.isInteger(src.size)) && src.size > WHOLE_READ_MAX && src.size <= boundOf("csv", "bytes")) {
         const all = await src.readRange(0, src.size);
         if (all instanceof Uint8Array && all.length === src.size) got = { bytes: all };
         else got = { bytes: null, failure: FAILURE_TRANSIENT };
-      } else got = await bytesOf(evidence, doc || {});
+      } else got = await bytesOf(store, doc || {});
     }
     catch { return { ok: false, reason: BYTES_NOT_HELD, failure: FAILURE_TRANSIENT }; }
     if (!got || !got.bytes) {

@@ -80,8 +80,7 @@ test("R24 R21: the bytes come from the evidence store handed in, under the diges
   assert.equal(readingOf(absent).found, false);
   assert.match(readingOf(absent).basis, /not held in the evidence store/);
   /** @type {Doc} */
-  const noDigest = doc({ digest: "c".repeat(64) });
-  noDigest.capture = {};
+  const noDigest = { ...doc({ digest: "c".repeat(64) }), capture: {} };
   const none = await w.read(noDigest);
   assert.match(readingOf(none).basis, /names no capture digest/);
   /* a caller's text and reading on the document are ignored: the stored bytes are read */

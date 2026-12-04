@@ -160,7 +160,10 @@ test("R4 R6 (d606 §1): the committed OCR member, bound as OCR_WORKER, reads D-4
       const bytes = D460(name);
       const d = await hold(w.evidence, bytes);
       await captures.put(`bio/captures/${d}`, bytes);
-      const rd = readingOf(await w.read(doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" }), { env: { OCR_WORKER } }));
+      /* the member's own worker, handed to `read` as the binding it calls: each call goes to the worker unchanged */
+      /** @type {Binding} */
+      const ocr = { fetch: async (url, init) => /** @type {Response} */ (/** @type {unknown} */ (await OCR_WORKER.fetch(url, init))) };
+      const rd = readingOf(await w.read(doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" }), { env: { OCR_WORKER: ocr } }));
       assert.equal(rd.content_type, "meeting_agenda", name);
       assert.deepEqual(counts(rd), [2, 0], name);
       assert.equal(rd.tier3_candidate, undefined, name);
