@@ -15,8 +15,11 @@ import { contentOf } from "../../../src/content/index.mjs";
 import { observationLogOf } from "../../../src/observation-log/index.mjs";
 import { Extraction } from "../../../src/extraction/index.mjs";
 
+/** @param {unknown} s @returns {string} */
 export const sha = (s) => createHash("sha256").update(String(s)).digest("hex");
-const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** Binds a value for node:sqlite as the handle's own channel takes it. @param {unknown} v @returns {null | number | bigint | string | Uint8Array} */
+const bind = (v) => /** @type {null | number | bigint | string | Uint8Array} */ (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+/** @param {string | number} id @returns {string} */
 export const V = (id) => `member:${id}`;
 export const MACHINE = "class:member";
 
@@ -25,16 +28,23 @@ export const MACHINE = "class:member";
    pattern too complex"), which node:sqlite does not (K313). This storage answers as workerd does, so code that indexes
    a cursor or writes a long pattern fails here as it would in the Durable Object (K316). */
 export const WORKERD_PATTERN_CAP = 50;
+/** A cursor over `rows`, as workerd's `sql.exec` answers (the module's own `Storage` channel).
+ *  @template {Record<string, string | number | bigint | null>} T @param {T[]} rows */
 function cursor(rows) {
   let i = 0;
+  /** @type {Iterable<T, undefined, undefined> & { next(): IteratorResult<T, undefined>, toArray(): T[], one(): T }} */
   const c = {
-    next() { return i < rows.length ? { done: false, value: rows[i++] } : { done: true, value: undefined }; },
+    next() {
+      if (i < rows.length) { const value = rows[i++]; if (value !== undefined) return { done: false, value }; }
+      return { done: true, value: undefined };
+    },
     [Symbol.iterator]() { return c; },
     toArray() { const out = rows.slice(i); i = rows.length; return out; },
     one() {
       const rest = c.toArray();
-      if (rest.length !== 1) throw new Error(`Expected exactly one result from SQL query, but got ${rest.length}`);
-      return rest[0];
+      const [only] = rest;
+      if (rest.length !== 1 || only === undefined) throw new Error(`Expected exactly one result from SQL query, but got ${rest.length}`);
+      return only;
     },
   };
   return c;
@@ -44,17 +54,21 @@ export function storage() {
   const db = new DatabaseSync(":memory:");
   let n = 0;
   const sql = {
+    /** @param {string} q @param {...unknown} args */
     exec(q, ...args) {
-      const literal = [...q.matchAll(/\b(?:GLOB|LIKE)\s+'((?:[^']|'')*)'/gi)].map((m) => m[1].replace(/''/g, "'"));
+      const literal = [...q.matchAll(/\b(?:GLOB|LIKE)\s+'((?:[^']|'')*)'/gi)].map((m) => (m[1] ?? "").replace(/''/g, "'"));
       const bound = /\b(?:GLOB|LIKE)\s+\?|\b(?:glob|like)\s*\(/i.test(q) ? args.filter((a) => typeof a === "string") : [];
       if ([...literal, ...bound].some((p) => Buffer.byteLength(p) > WORKERD_PATTERN_CAP))
         throw new Error("LIKE or GLOB pattern too complex");
       const st = db.prepare(q);
-      return cursor(st.columns().length ? st.all(...args.map(bind)).map((r) => ({ ...r })) : (st.run(...args.map(bind)), []));
+      return cursor(st.columns().length
+        ? st.all(...args.map(bind)).map((r) => /** @type {Record<string, string | number | bigint | null>} */ ({ ...r }))
+        : (st.run(...args.map(bind)), /** @type {Record<string, string | number | bigint | null>[]} */ ([])));
     },
   };
   return {
     db, sql,
+    /** @template T @param {() => T} fn @returns {T} */
     transactionSync(fn) {
       const sp = `sp${n++}`;
       db.exec(`SAVEPOINT ${sp}`);
@@ -79,20 +93,27 @@ export function world({ now = "2026-09-27T03:00:00Z", extraction = "notice" } = 
   membership.migrate();
   const prov = provenanceOf(host, { record, membership, now: () => clock.now });
   prov.migrate();
-  let ex = extractionNotice();
-  if (extraction === "module") { ex = new Extraction(st, { record, membership }); ex.migrate(); }
+  /** The reading/index notice provider: extraction's own fixture, or the real instance (the `"module"` path).
+   *  @type {ReturnType<typeof extractionNotice> | Extraction} */
+  let ex;
+  if (extraction === "module") { const e = new Extraction(st, { record, membership }); e.migrate(); ex = e; }
+  else ex = extractionNotice();
   const content = contentOf(host, { record, membership, provenance: prov, extraction: ex, now: () => clock.now });
   content.migrate();
   const obs = observationLogOf(host, { record, membership, provenance: prov, extraction: ex, now: () => Date.parse(clock.now) });
   obs.migrate();
   const w = {
     st, host, record, membership, prov, content, obs, clock, ex,
+    /** @param {string} q @param {...(null | number | bigint | string | boolean | Uint8Array | undefined)} a */
     row: (q, ...a) => st.sql.exec(q, ...a).toArray()[0] ?? null,
+    /** @param {string} q @param {...(null | number | bigint | string | boolean | Uint8Array | undefined)} a */
     rows: (q, ...a) => st.sql.exec(q, ...a).toArray(),
+    /** @param {string} t */
     count: (t) => st.sql.exec(`SELECT COUNT(*) AS n FROM ${t}`).one().n,
     log: () => st.sql.exec(`SELECT * FROM observation_log ORDER BY seq`).toArray(),
     /** An information bundle holding one capture per text: its row in record-core's `bundles` and its captures in
-     *  provenance's `register` (their R37 and R48 read contracts). Answers the captures' digests. */
+     *  provenance's `register` (their R37 and R48 read contracts). Answers the captures' digests.
+     *  @param {string} id @param {string[]} [texts] */
     doc(id, texts = []) {
       w.bundle(id, "information");
       return texts.map((t, i) => {
@@ -102,27 +123,32 @@ export function world({ now = "2026-09-27T03:00:00Z", extraction = "notice" } = 
         return s;
       });
     },
+    /** @param {string} id @param {string} type */
     bundle(id, type) {
       st.sql.exec(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha)
                    VALUES (?, ?, 'g', ?, 'forming', 't', 't', 'sha')`, id, type, id);
       membership.reindexProjectSight(id);
       return id;
     },
-    /** A project (record-core's bundles read contract), its sight indexed by membership. */
+    /** A project (record-core's bundles read contract), its sight indexed by membership.
+     *  @param {string} id */
     project(id) { return w.bundle(id, "project"); },
-    /** A participant of a project, in a state (membership's roster). */
+    /** A participant of a project, in a state (membership's roster).
+     *  @param {string} projectId @param {string} memberId @param {string} [state] */
     participant(projectId, memberId, state = "joined") {
       st.sql.exec(`INSERT INTO project_participants (project_id, member_id, state, owner, created, updated)
                    VALUES (?, ?, ?, 0, 't', 't')`, projectId, memberId, state);
       membership.reindexProjectSight(projectId);
     },
-    /** A content row over a capture filed in a bundle (content's R45 read contract). */
+    /** A content row over a capture filed in a bundle (content's R45 read contract).
+     *  @param {string} id @param {string} captureSha @param {string} bundleId */
     contentRow(id, captureSha, bundleId) {
       st.sql.exec(`INSERT INTO content (content_id, capture_sha, bundle_id, extent_kind, extent, ref, minted_by, at)
                    VALUES (?, ?, ?, 'document', '{"kind":"document"}', 'the whole document', 'plane', 't')`, id, captureSha, bundleId);
       return id;
     },
-    /** A project holding one captured document: the capture is registered to the project bundle itself. */
+    /** A project holding one captured document: the capture is registered to the project bundle itself.
+     *  @param {string} projectId @param {string} text */
     projectDoc(projectId, text) {
       w.project(projectId);
       const s = sha(text);

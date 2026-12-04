@@ -25,6 +25,7 @@ test("R34 LEAD_ID_RE is idPattern(\"LEAD\")'s core with the lead's tail composed
   let accepted = 0;
   for (const c of cores) for (const t of tails) {
     const id = `${c}-${t}`;
+    /** @type {boolean} */
     const want = core.test(c) && TAIL.test(t);
     assert.equal(LEAD_ID_RE.test(id), want, JSON.stringify(id));
     if (want) accepted++;
@@ -39,7 +40,7 @@ test("R34 LEAD_ID_RE is idPattern(\"LEAD\")'s core with the lead's tail composed
   /* and every lead minted now: R14's form, accepted by the pattern */
   const w = world({ now: "2026-12-31T23:59:59Z" });
   for (let i = 0; i < 50; i++) {
-    const id = w.obs.lead({ words: `w${i}`, author: "alice" }).lead_id;
+    const id = String(w.obs.lead({ words: `w${i}`, author: "alice" }).lead_id);
     assert.match(id, /^LEAD-2026-1231-[0-9a-f]{12}$/);
     assert.equal(LEAD_ID_RE.test(id), true, id);
     assert.equal(core.test(id.slice(0, -13)), true, "its core is idPattern's");
@@ -50,11 +51,12 @@ test("R34 LEAD_ID_RE is idPattern(\"LEAD\")'s core with the lead's tail composed
   assert.equal(LEAD_ID_RE.test("LEAD-2026-0927-abc"), true);
 });
 
-const CLASSES = ["purge", "expunge", "export", "sight", "derive", "version_chain"];
+const CLASSES = /** @type {const} */ (["purge", "expunge", "export", "sight", "derive", "version_chain"]);
 
 test("R35 R23 every table declared explicitly through record-core's declareTable with its classes: the log and the leads cleared by the whole store only, the shares in both forms by the project; version_chain for the log alone; sight never wider than R13 and R15; the rest declarePurge's default form", () => {
   const w = world();
   const mine = w.record.declaredTables().filter((d) => d.module === "observation-log");
+  /** @param {(typeof mine)[number]} d */
   const pick = (d) => ({ name: d.name, keys: d.keys, ...Object.fromEntries(CLASSES.map((c) => [c, d[c]])) });
   const base = { purge: "clear", expunge: "none", export: "admin-only", derive: "stored" };
   assert.deepEqual(mine.map(pick), [
@@ -75,6 +77,7 @@ test("R35 R23 every table declared explicitly through record-core's declareTable
   for (const p of ["PROJ-A", "PROJ-B"])
     assert.equal(w.obs.leadShare({ lead: L, project: p, reason: "following it up", sharer: "alice", viewer: V("alice") }).ok, true);
   assert.equal(w.obs.leadLook({ lead: L, state: "LOOKED_ABSENT", detail: "asked the clerk", looker: "alice", viewer: V("alice") }).ok, true);
+  /** @param {string} q */
   const purge = (q) => recordCoreOps(w.record, new URL(`http://x/?op=purge${q}`), null).purge();
   assert.equal(purge("&bundleId=PROJ-A").ok, true);
   assert.deepEqual(w.rows(`SELECT bundle_id FROM lead_shares`).map((r) => r.bundle_id), ["PROJ-B"]);
