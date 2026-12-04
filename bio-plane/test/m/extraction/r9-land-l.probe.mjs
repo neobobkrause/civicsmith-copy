@@ -16,7 +16,9 @@ import { Miniflare } from "miniflare";
 const [dir] = process.argv.slice(2);
 if (!dir) { console.error("usage: r9-l.probe.mjs <dir>"); process.exit(2); }
 mkdirSync(dir, { recursive: true });
+/** @param {string} p */
 const src = (p) => JSON.stringify(fileURLToPath(new URL(`../../../src/${p}`, import.meta.url)));
+/** @param {string} p */
 const outer = (p) => JSON.stringify(fileURLToPath(new URL(`../../../../${p}`, import.meta.url)));
 const ENTRY = join(dir, "probe.mjs");
 writeFileSync(ENTRY, `
@@ -112,6 +114,7 @@ export class Probe extends DurableObject {
 }
 export default { async fetch(req, env) { return env.PROBE.get(env.PROBE.idFromName("p")).fetch(req); } };
 `);
+/** @param {string} persist */
 const newMiniflare = (persist) => new Miniflare({
   modules: true, modulesRoot: "/", scriptPath: ENTRY, script: readFileSync(ENTRY, "utf8"),
   modulesRules: [{ type: "ESModule", include: ["**/*.mjs"] }],
@@ -121,10 +124,14 @@ const newMiniflare = (persist) => new Miniflare({
 });
 const persist = mkdtempSync(join(tmpdir(), "extraction-r9-land-l-"));
 let mf = newMiniflare(persist);
+/** @param {string} path @returns {Promise<unknown>} the probe script's own JSON answer */
 const call = async (path) => (await mf.dispatchFetch(`http://probe${path}`)).json();
+/* The probe script's answers (its own channel, written above), decoded where they are read. */
+/** @typedef {{bytes: unknown, ticks: unknown, last: unknown, units: unknown, batches: unknown, maxUnit: unknown, maxReading: unknown, long: unknown, end: unknown, completeness: unknown}} LandAnswer */
+/** @typedef {{thrown: unknown, cellsBytes: unknown, omitted: unknown, stated: unknown, rowBytes: unknown, storedCellsNull: unknown, unitKept: unknown}} GuardAnswer */
 try {
-  const land = await call("/land");
+  const land = /** @type {LandAnswer} */ (await call("/land"));
   console.log(`land: ${land.bytes} B text read in ${land.ticks} tick(s) (last ${JSON.stringify(land.last)}); ${land.units} units in ${land.batches} batches; largest unit ${land.maxUnit} B, largest stored reading ${land.maxReading} B; long line's last word found ${land.long}, last line found ${land.end}; completeness ${land.completeness}`);
-  const guard = await call("/guard");
+  const guard = /** @type {GuardAnswer} */ (await call("/guard"));
   console.log(`guard: thrown ${guard.thrown}; cells ${guard.cellsBytes} B; omitted ${JSON.stringify(guard.omitted)}; stated ${guard.stated}; stored row ${guard.rowBytes} B; cells stored null ${guard.storedCellsNull}; unit kept ${guard.unitKept}`);
 } finally { await mf.dispose(); }

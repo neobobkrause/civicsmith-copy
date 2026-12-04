@@ -25,6 +25,114 @@
 
 import { say } from "./words.mjs";
 
+/**
+ * A pattern a system states for its item or file links (jurisdictions' `path` semantics).
+ * @typedef {Object} LinkPattern
+ * @property {unknown} [re] the expression's text; anything but a non-empty string states none
+ * @property {unknown} [flags] only `i` and `u` are kept
+ */
+/**
+ * The members of a view's system this reads; one that states no hosts or no item and file patterns is passed over.
+ * @typedef {Object} LinkSystem
+ * @property {string | null} [origin]
+ * @property {unknown[] | null} [hosts] each read as text, lower-cased
+ * @property {{ item?: LinkPattern | null, file?: LinkPattern | null } | null} [links]
+ */
+/**
+ * The members of a jurisdictions view this reads.
+ * @typedef {Object} LinkView
+ * @property {Array<LinkSystem | null> | null} [systems]
+ */
+/**
+ * One system's link shapes, compiled.
+ * @typedef {Object} LinkShape
+ * @property {string | null} system the system's origin
+ * @property {string[]} hosts lower-cased
+ * @property {RegExp} item
+ * @property {RegExp} file
+ */
+/**
+ * A link's anchor text as it is carried, or why there is none.
+ * @typedef {Object} MembershipAnchor
+ * @property {string | null} text
+ * @property {string | null} why
+ * @property {number | null} tier
+ */
+/**
+ * A link's element reference: its page (0-based) and its rect; null where it has none.
+ * @typedef {Object} MembershipSource
+ * @property {number | null} page
+ * @property {number[] | null} rect
+ */
+/**
+ * The members of one link this reads; a link whose target names no `url` is passed over.
+ * @typedef {Object} MembershipLink
+ * @property {{ url?: unknown, sha256?: unknown, page?: unknown, why?: unknown } | null} [target] the target's members a
+ *   link may carry; only `url` is read
+ * @property {MembershipAnchor | null} [anchor]
+ * @property {MembershipSource | null} [source]
+ */
+/**
+ * A link with a page and a rect of four finite numbers.
+ * @typedef {MembershipLink & { source: { page: number, rect: [number, number, number, number] } }} PlacedLink
+ */
+/**
+ * The members of a structure this reads.
+ * @typedef {Object} LinkStructure
+ * @property {Array<MembershipLink | null> | null} [links]
+ */
+/**
+ * One end of a membership pair: a link's url, anchor and element reference.
+ * @typedef {Object} MembershipEnd
+ * @property {string | null} url
+ * @property {MembershipAnchor} anchor
+ * @property {MembershipSource | null} source
+ */
+/**
+ * A link carried in `unplaced`, never assigned, with why.
+ * @typedef {MembershipEnd & { kind: "item" | "file", why: "no_page_rect" | "above_the_first_item" }} UnplacedEnd
+ */
+/**
+ * A value read for the label's members by name.
+ * @typedef {{ readonly [key: string]: unknown }} Labelled
+ */
+/**
+ * A membership as served or stored, read for the label on it and on each of its items.
+ * @typedef {{ readonly [key: string]: unknown, items?: Array<Labelled & { item?: unknown }> }} LabelledMembership
+ */
+/**
+ * The label every membership and every pair in it carries.
+ * @typedef {Object} MembershipLabel
+ * @property {"containment"} derived
+ * @property {"machine"} work
+ * @property {"system"} asserted_by
+ * @property {"C"} grade
+ * @property {"inferred"} standing
+ * @property {false} established
+ */
+/**
+ * One item and the files its region contains.
+ * @typedef {MembershipLabel & { item: MembershipEnd, region: { from: { page: number, top: number },
+ *   to: { page: number, top: number } | null }, files: MembershipEnd[] }} MembershipGroup
+ */
+/**
+ * R52's membership of one document's links.
+ * @typedef {MembershipLabel & { system: string | null, basis: string,
+ *   counts: { items: number, placed: number, unplaced: number }, items: MembershipGroup[],
+ *   unplaced: UnplacedEnd[] }} Membership
+ */
+/**
+ * `deriveMembership`'s answer: the membership, or null with the reason nothing applies.
+ * @typedef {{ membership: Membership, why: null } | { membership: null, why: string }} MembershipDerived
+ */
+/**
+ * What `op=pdfstructure` serves beside `links[]`.
+ * @typedef {Object} MembershipBeside
+ * @property {Membership | null} membership
+ * @property {string | null} membershipWhy
+ */
+
+/** @type {Readonly<MembershipLabel>} */
 export const MEMBERSHIP_LABEL = Object.freeze({
   derived: "containment",
   work: "machine",
@@ -34,83 +142,111 @@ export const MEMBERSHIP_LABEL = Object.freeze({
   established: false,
 });
 
+/** @param {LinkPattern | null | undefined} p @returns {RegExp | null} */
 const compile = (p) => {
   if (!p || typeof p.re !== "string" || !p.re) return null;
   try { return new RegExp(p.re, String(p.flags || "").replace(/[^iu]/g, "")); } catch { return null; }
 };
 
-/** The item and file link shapes the view's systems state: `[{system, hosts, item, file}]`. */
+/** The item and file link shapes the view's systems state: `[{system, hosts, item, file}]`.
+ *  @param {LinkView | null | undefined} view
+ *  @returns {LinkShape[]} */
 export function linkShapesOf(view) {
   const systems = view && Array.isArray(view.systems) ? view.systems : [];
+  /** @type {LinkShape[]} */
   const out = [];
   for (const s of systems) {
     const l = s && s.links;
     const item = l && compile(l.item), file = l && compile(l.file);
-    const hosts = Array.isArray(s && s.hosts) ? s.hosts.map((h) => String(h).toLowerCase()) : [];
+    const sh = s && s.hosts;
+    const hosts = Array.isArray(sh) ? sh.map((h) => String(h).toLowerCase()) : [];
     if (item && file && hosts.length) out.push({ system: s.origin || null, hosts, item, file });
   }
   return out;
 }
 
+/** @param {[number, number, number, number]} rect @returns {number} */
 const top = (rect) => Math.max(rect[1], rect[3]);
+/** @param {[number, number, number, number]} rect @returns {number} */
 const left = (rect) => Math.min(rect[0], rect[2]);
-const placeable = (l) => l && l.source && Number.isInteger(l.source.page)
-  && Array.isArray(l.source.rect) && l.source.rect.length === 4 && l.source.rect.every(Number.isFinite);
+/** @param {MembershipLink | null} l @returns {l is PlacedLink} */
+const placeable = (l) => !!(l && l.source && Number.isInteger(l.source.page)
+  && Array.isArray(l.source.rect) && l.source.rect.length === 4 && l.source.rect.every(Number.isFinite));
+/** @param {MembershipLink | null} l @returns {string | null} */
+const urlOf = (l) => (l && l.target && typeof l.target.url === "string") ? l.target.url : null;
+/** A link's end; called only on a link whose target names a `url`.
+ *  @param {MembershipLink} l @returns {MembershipEnd} */
 const end = (l) => ({
-  url: l.target.url,
+  url: urlOf(l),
   anchor: l.anchor ?? { text: null, why: "no_anchor_carried", tier: null },
   source: l.source ?? null,
 });
+/** @param {string} u @returns {{ host: string, pq: string } | null} */
 const partsOf = (u) => { try { const x = new URL(u); return { host: x.hostname.toLowerCase(), pq: `${x.pathname}${x.search}` }; } catch { return null; } };
 
 /** R52: the item-to-file membership of a structure's links under the view's link shapes. Answers
- *  `{membership, why}`: the membership, or null with the reason nothing applies. */
+ *  `{membership, why}`: the membership, or null with the reason nothing applies.
+ *  @param {LinkStructure | null | undefined} structure
+ *  @param {LinkView | null | undefined} view
+ *  @returns {MembershipDerived} */
 export function deriveMembership(structure, view) {
   const links = (structure && Array.isArray(structure.links)) ? structure.links : [];
-  const urlOf = (l) => (l && l.target && typeof l.target.url === "string") ? l.target.url : null;
   const shapes = linkShapesOf(view);
   if (!shapes.length) return { membership: null, why: "no_active_profile_states_item_and_file_link_shapes" };
+  /** @param {LinkShape} s @param {string} u @returns {"item" | "file" | null} */
   const kindUnder = (s, u) => {
     const p = partsOf(u);
     if (!p || !s.hosts.includes(p.host)) return null;
     return s.item.test(p.pq) ? "item" : s.file.test(p.pq) ? "file" : null;
   };
-  const shape = shapes.find((s) => links.some((l) => urlOf(l) && kindUnder(s, urlOf(l)) === "item"));
+  const shape = shapes.find((s) => links.some((l) => { const u = urlOf(l); return u && kindUnder(s, u) === "item"; }));
   if (!shape) return { membership: null, why: "no_item_links_of_a_stated_shape" };
 
-  const items = [], files = [], unplaced = [];
+  /** @type {PlacedLink[]} */
+  const items = [];
+  /** @type {PlacedLink[]} */
+  const files = [];
+  /** @type {UnplacedEnd[]} */
+  const unplaced = [];
   for (const l of links) {
     const u = urlOf(l);
-    if (!u) continue;
+    if (!u || !l) continue;
     const kind = kindUnder(shape, u);
     if (!kind) continue;
     if (!placeable(l)) { unplaced.push({ kind, ...end(l), why: "no_page_rect" }); continue; }
     (kind === "item" ? items : files).push(l);
   }
+  /** @param {PlacedLink} a @param {PlacedLink} b @returns {number} */
   const order = (a, b) => (a.source.page - b.source.page)
     || (top(b.source.rect) - top(a.source.rect)) || (left(a.source.rect) - left(b.source.rect));
   items.sort(order);
   files.sort(order);
+  /** @param {PlacedLink} l @returns {[number, number]} */
   const at = (l) => [l.source.page, top(l.source.rect)];
+  /** @param {[number, number]} p @param {[number, number]} q @returns {boolean} */
   const before = (p, q) => p[0] < q[0] || (p[0] === q[0] && p[1] > q[1]);
-  const groups = items.map((it, i) => ({
-    ...MEMBERSHIP_LABEL,
-    item: end(it),
-    region: {
-      from: { page: at(it)[0], top: at(it)[1] },
-      to: i + 1 < items.length ? { page: at(items[i + 1])[0], top: at(items[i + 1])[1] } : null,
-    },
-    files: [],
-  }));
+  /** @type {MembershipGroup[]} */
+  const groups = items.map((it, i, all) => {
+    const next = all[i + 1];
+    return {
+      ...MEMBERSHIP_LABEL,
+      item: end(it),
+      region: {
+        from: { page: at(it)[0], top: at(it)[1] },
+        to: next ? { page: at(next)[0], top: at(next)[1] } : null,
+      },
+      files: [],
+    };
+  });
   for (const f of files) {
     const p = at(f);
     let g = -1;
-    for (let i = 0; i < items.length; i++) {
-      if (before(p, at(items[i]))) break;
+    for (const [i, it] of items.entries()) {
+      if (before(p, at(it))) break;
       g = i;
     }
     if (g < 0) unplaced.push({ kind: "file", ...end(f), why: "above_the_first_item" });
-    else groups[g].files.push(end(f));
+    else groups[g]?.files.push(end(f));
   }
   return {
     membership: {
@@ -126,9 +262,12 @@ export function deriveMembership(structure, view) {
 }
 
 /** R52: the label check: null when the membership and every pair in it carry the label, else the name of the first
- *  property that does not. */
+ *  property that does not.
+ *  @param {LabelledMembership | null | undefined} m a membership as served or stored
+ *  @returns {string | null} */
 export function checkMembershipLabel(m) {
   if (m == null) return null;
+  /** @param {Labelled} o @returns {string | null} */
   const bad = (o) => {
     for (const [k, v] of Object.entries(MEMBERSHIP_LABEL)) if (!o || o[k] !== v) return k;
     return null;
@@ -143,7 +282,10 @@ export function checkMembershipLabel(m) {
   return null;
 }
 
-/** R52: what `op=pdfstructure` serves beside `links[]`: the membership, or null with `membershipWhy`. */
+/** R52: what `op=pdfstructure` serves beside `links[]`: the membership, or null with `membershipWhy`.
+ *  @param {LinkStructure | null | undefined} structure
+ *  @param {LinkView | null | undefined} view
+ *  @returns {MembershipBeside} */
 export function membershipBeside(structure, view) {
   const d = deriveMembership(structure, view);
   const bad = checkMembershipLabel(d.membership);

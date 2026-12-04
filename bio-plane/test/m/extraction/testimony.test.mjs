@@ -7,10 +7,16 @@ import { fresh, bundle } from "./fixture.mjs";
 import { listenerRefusal, MODULE_ORDER } from "../../../src/membership/index.mjs";
 import { CAPTURE_TEXT_UNIT_CAP } from "../../../src/extraction/index.mjs";
 import { readingProvenance } from "../../../src/reading-pipeline/index.mjs";
+/** @import { FreshStore } from "./fixture.mjs" */
+/** @import { Fields, ReadingFields } from "../../../src/extraction/index.mjs" */
 
+/** The value, which the test expects present: a missing one fails the test here, as reading through it would. */
+/** @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v != null); return v; };
 const S1 = "1".repeat(64), S2 = "2".repeat(64);
 const WORDS = "I asked the clerk for the minutes and was told they were not kept.";
 const layer = [{ step: "layer", tier: 1, container: "pdf", cap: null, measured_by: "unmeasured" }];
+/** @returns {Promise<ReadingFields>} */
 async function reading() {
   return { content_type: "t", reader_version: 1, read_from_text: true, found: true, at: "2026-09-27T00:00:00Z", basis: "b",
            entities: [{ kind: "meeting", key: "7", label: "Council", facts: {}, ref: "meeting:7", source: null }], facts: {},
@@ -18,6 +24,7 @@ async function reading() {
            provenance: await readingProvenance({ text: "t", chain: layer, tier: 1, container: "pdf" }) };
 }
 const READING_TABLES = ["readings", "reading_history", "reading_refs", "reading_ref_terms", "reading_text_source"];
+/** @param {FreshStore} w */
 const counts = (w) => Object.fromEntries(READING_TABLES.map((t) => [t, w.one(`SELECT count(*) AS c FROM ${t}`).c]));
 const ANSWER_KEYS = ["offered", "written", "truncated", "over_bound", "unaddressable", "chain_kind", "skipped"];
 
@@ -57,7 +64,8 @@ test("R61: words that are not a string holding a glyph index nothing and answer 
   }
   w.x.indexUnits("B-1", S2, [{ extent: { kind: "document" }, text: "held", seq: 0 }], null);
   for (const [bundleId, captureSha] of [[null, S2], ["B-1", null], ["B-1", ""], ["", S2], [7, S2], ["B-1", 7]]) {
-    const out = w.x.indexTestimony({ bundleId, captureSha, words: WORDS });
+    /* deliberately malformed names (a number among them), which the stated kind does not admit */
+    const out = w.x.indexTestimony({ bundleId: /** @type {string | null} */ (bundleId), captureSha: /** @type {string | null} */ (captureSha), words: WORDS });
     assert.equal(out.written, 0);
     assert.equal(typeof out.why, "string");
   }
@@ -68,6 +76,7 @@ test("R61: words that are not a string holding a glyph index nothing and answer 
 test("R61 R24: indexTestimony writes no reading, reading history, reference, name term or text-source row, touches a stored reading not at all, and calls no R24 listener", async () => {
   const w = fresh();
   bundle(w.s, "B-1");
+  /** @type {Fields[]} */
   const heard = [];
   assert.equal(w.x.onReading("observation-log", (e) => { heard.push(e); return null; }).ok, true);
   w.x.indexTestimony({ bundleId: "B-1", captureSha: S1, words: WORDS, author: "member:m1" });
@@ -110,7 +119,8 @@ test("R62: onIndexed registers once per module; a malformed or repeated registra
   const f = () => null;
   assert.deepEqual(w.x.onIndexed("observation-log", f), { ok: true, module: "observation-log" });
   for (const [m, fn] of [["", f], [null, f], [7, f], ["content", null], ["content", "fn"]])
-    assert.deepEqual(w.x.onIndexed(m, fn), listenerRefusal([], m, fn), `malformed ${JSON.stringify(m)}`);
+    /* deliberately malformed registrations, which the stated kinds do not admit */
+    assert.deepEqual(w.x.onIndexed(/** @type {string} */ (m), /** @type {(facts: Fields) => unknown} */ (fn)), listenerRefusal([], m, fn), `malformed ${JSON.stringify(m)}`);
   const again = w.x.onIndexed("observation-log", () => 1);
   assert.deepEqual(again, listenerRefusal([{ module: "observation-log" }], "observation-log", () => 1));
   assert.deepEqual([again.ok, again.reason, again.code, again.module], [false, "LISTENER_DECLARED", "LISTENER_DECLARED", "observation-log"]);
@@ -121,7 +131,9 @@ test("R62: onIndexed registers once per module; a malformed or repeated registra
 test("R62: after each R61 write every listener runs in the same transaction, in MODULE_ORDER whatever order they registered in, with {bundleId, captureSha, indexed, author, container: document}; R19's writer raises no index notice", async () => {
   const w = fresh();
   bundle(w.s, "B-1");
+  /** @type {[string, Fields, unknown][]} */
   const ran = [];
+  /** @type {(m: string) => (e: Fields) => null} */
   const listen = (m) => (e) => {
     ran.push([m, e, w.one(`SELECT count(*) AS c FROM capture_text WHERE capture_sha=?`, e.captureSha).c]);
     return null;
@@ -138,7 +150,10 @@ test("R62: after each R61 write every listener runs in the same transaction, in 
   ran.length = 0;
   w.x.indexTestimony({ bundleId: "B-1", captureSha: S1, words: " ", author: null });
   assert.equal(ran.length, 4);
-  assert.deepEqual([ran[0][1].indexed.written, ran[0][1].author, ran[0][1].container], [0, null, "document"]);
+  const [, notice] = present(ran[0]);
+  const indexed = notice.indexed;
+  assert.ok(indexed && typeof indexed === "object" && "written" in indexed);
+  assert.deepEqual([indexed.written, notice.author, notice.container], [0, null, "document"]);
   /* R19's writer does not raise it */
   ran.length = 0;
   w.x.writeReading({ bundleId: "B-1", captureSha: S2, reading: await reading(),

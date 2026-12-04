@@ -18,23 +18,60 @@ import { evidenceAbsent } from "../../../src/capture/ops.mjs";
 import { WORD } from "./words.mjs";
 import { notAPdf } from "../pdf-reader/fixtures.mjs";
 import { keptAwayProject } from "../ai-accounts/fixtures.mjs";
+/** @import { FreshStore, I2Text, TestEntry, AccountQuestion } from "./fixture.mjs" */
+/** @import { Transcriber, PageTranscribeCall, Fields } from "../../../src/extraction/index.mjs" */
+/** @import { ExtractionStamps, StoreStub } from "../../../src/extraction/ops.mjs" */
+/** @import { Refusal, ServedAccount } from "../../../src/ai-accounts/index.mjs" */
+/** A test set, as run-rules R19 reads it. @typedef {{id: string, version: number, matters: {id: string}[]}} TestSet */
+/** A graded record of a part on a set. @typedef {{part: string, set: string, set_version: number, false_alarm_rate: number, passed: boolean, graded_by: string, at: string}} GradedRecord */
+/** What the stand-in's `transcribe` is asked (reading-pipeline R29), the members these tests read. @typedef {{pages: number[], capture_sha?: unknown, use?: unknown}} TranscribeAsk */
+/** What the stand-in's `transcription` was asked: the acting member, the payer project, the time. @typedef {{member: unknown, project: unknown, at: unknown}} TranscriptionAsk */
+/** What a keep-away read asks. @typedef {{project: string | null, use: string}} KeepAwayAsk */
+/**
+ * Every call the stand-in transcriber took.
+ * @typedef {{deployable: number, keptAway: KeepAwayAsk[], transcription: TranscriptionAsk[], accountFor: (AccountQuestion | null | undefined)[],
+ *            useCheck: unknown[], transcribe: TranscribeAsk[]}} TranscriberCalls
+ */
+/**
+ * What the stand-in transcriber is made with: the test set and its records, the keep-away check, the paying account's answer, the limit, the AI path.
+ * @typedef {{set?: TestSet, records?: GradedRecord[], away?: (q: KeepAwayAsk) => Fields | null | undefined | false, account?: Refusal | ServedAccount | null, limit?: unknown,
+ *            answer?: (pages: number[], q: TranscribeAsk) => unknown}} TranscriberOptions
+ */
+/** A stand-in transcriber and the calls it took. @typedef {{t: Transcriber, calls: TranscriberCalls}} StandIn */
+/** A step of a stored reading's chain, the members these tests read. @typedef {{step?: unknown, cap?: unknown, engine?: unknown, version?: unknown}} StoredStep */
+/**
+ * A reading as this module stored it (its own channel), the members these tests read.
+ * @typedef {{content_type?: unknown, at?: unknown, page_count?: unknown, container_extent?: unknown, text_tier?: unknown, text_source: StoredStep[],
+ *            reextracted: {via?: unknown, by?: unknown, pages?: unknown, ai: {act?: unknown, [member: string]: unknown}, [member: string]: unknown}}} StoredReading
+ */
+/** A `readings` row, as this module wrote it. @typedef {{reading: string}} ReadingRow */
 
 /* ai-accounts' real refusal for a project keeping its material away from the AI (its published fixture, K5044) */
 const KEPT_PROJECT = (await keptAwayProject({ project: "PROJ-1", use: "transcribe" })).aiKeptAway;
 
 const SENTINEL = "sk-ant-SENTINEL-KEY-0000";
+/** @type {TestSet} */
 const ONE_MATTER = { id: "t-set", version: 2, matters: [{ id: "m1" }] };
+/** @type {TestSet} */
 const EMPTY_SET = { id: "civicsmith", version: 1, matters: [] };
+/** @type {GradedRecord} */
 const PASSED = { part: "transcribe", set: "t-set", set_version: 2, false_alarm_rate: 0, passed: true, graded_by: "harness", at: "2026-10-01" };
 
 /* run-rules R19's bar for `transcribe` on `set`, restated (see the header). */
+/** @type {(set: TestSet, records: GradedRecord[]) => boolean} */
 const barHeld = (set, records) => !!set && typeof set.id === "string" && Array.isArray(set.matters) && set.matters.length > 0
   && records.some((r) => r && r.part === "transcribe" && r.passed === true && r.set === set.id && r.set_version === set.version);
 
 /* The composition root's transcriber (plane R36's shape), recording every call. `away` answers keepAway by project. */
+/**
+ * @param {TranscriberOptions} [options]
+ * @returns {StandIn}
+ */
 function transcriber({ set = ONE_MATTER, records = [PASSED], away = () => null, account = null, limit = null,
                        answer = (pages) => ({ ok: true, engine: "claude-test", version: "2026-01", pages: pages.map((p) => ({ page: p, text: `AI text of page ${p}` })) }) } = {}) {
+  /** @type {TranscriberCalls} */
   const calls = { deployable: 0, keptAway: [], transcription: [], accountFor: [], useCheck: [], transcribe: [] };
+  /** @type {Transcriber} */
   const t = {
     deployable() { calls.deployable++; return barHeld(set, records); },
     keptAway(q) { calls.keptAway.push(q); return away(q); },
@@ -42,25 +79,31 @@ function transcriber({ set = ONE_MATTER, records = [PASSED], away = () => null, 
       calls.transcription.push({ member: m, project, at });
       return { member: m, project, at, act: `transcribe:abc:${at}`,
         accounts: { accountFor: payingAccount({ key: SENTINEL, record: calls.accountFor, answer: account }) },
-        useCheck: async (q) => { calls.useCheck.push(q); return limit; },
-        transcribe: async (q) => { calls.transcribe.push(q); return answer(q.pages, q); } };
+        useCheck: async (/** @type {unknown} */ q) => { calls.useCheck.push(q); return limit; },
+        transcribe: async (/** @type {TranscribeAsk} */ q) => { calls.transcribe.push(q); return answer(q.pages, q); } };
     },
   };
   return { t, calls };
 }
 
 /* R73: the stored bytes name the format, so the scripted entry detects its signature as the real one does. */
+/** @type {(text: I2Text, pages?: number) => TestEntry} */
 const pdf = (text, pages) => ({ format: "pdf",
-  detect: (b) => (b && new TextDecoder().decode(b.slice(0, 5)) === "%PDF-" ? { format: "pdf", confidence: "certain", signals: [] } : null),
-  structure: async (b) => (new TextDecoder().decode(b).startsWith("%PDF")
+  detect: (b) => (b instanceof Uint8Array && new TextDecoder().decode(b.slice(0, 5)) === "%PDF-" ? { format: "pdf", confidence: "certain", signals: /** @type {string[]} */ ([]) } : null),
+  structure: async (b) => (b instanceof Uint8Array && new TextDecoder().decode(b).startsWith("%PDF")
   ? { ok: true, text: structuredClone(text), pages: pages ?? (text.pages || []).length, notes: [] }
   : await notAPdf()) });
 
 /* A three-page scan: page 0 has a text layer, pages 1 and 2 are pictures. */
+/** @type {I2Text} */
 const SCAN = i2([{ page: 0, text: "Minutes of the meeting" }, { page: 1, text: "", undetermined: [noText(1)] },
                  { page: 2, text: "", undetermined: [noText(2)] }]);
 
 /* A store holding the scan in bundle `bundleId` (filed in `project`), read once. */
+/**
+ * @param {{bundleId?: string, project?: string | null, type?: string, text?: I2Text}} [options]
+ * @returns {Promise<{w: FreshStore, d: string}>}
+ */
 async function held({ bundleId = "B-1", project = null, type = "information", text = SCAN } = {}) {
   const w = fresh();
   bundle(w.s, bundleId, { project, type });
@@ -73,25 +116,33 @@ async function held({ bundleId = "B-1", project = null, type = "information", te
   w.x.writeReading({ bundleId, captureSha: d, reading, textUnits: pageUnits(text) });
   return { w, d };
 }
+/** @type {(w: FreshStore) => number} */
 const gets = (w) => w.evidence.calls.filter(([op]) => op === "get").length;
+/** @type {(w: FreshStore) => string} */
 const writes = (w) => JSON.stringify([w.rows(`SELECT * FROM readings`), w.rows(`SELECT * FROM capture_text`), w.rows(`SELECT * FROM reading_history`)]);
+/** @type {PageTranscribeCall} */
 const member1 = { cls: "member", session: true, caps: ["contribute"], viewer: "class:admin", by: "member:m1" };
 
 test("R72: registerTranscriber takes one well-formed transcriber, once, whoever registers; a malformed one LISTENER_MALFORMED and a second LISTENER_DECLARED, as membership's listenerRefusal answers them", () => {
   const { x } = fresh();
   const { t } = transcriber();
-  for (const [module, bad] of [["plane", null], ["plane", {}], ["plane", { ...t, deployable: 1 }], ["plane", { ...t, keptAway: null }],
-                               ["plane", { deployable: t.deployable, keptAway: t.keptAway }], ["", t], [null, t]]) {
-    const r = x.registerTranscriber(module, bad);
-    assert.deepEqual(r, listenerRefusal(null, module, typeof bad?.transcription === "function" && typeof bad?.deployable === "function"
-      && typeof bad?.keptAway === "function" ? bad.transcription : null));
+  /** @type {[string | null, unknown][]} the malformed registrations, each handed as a transcriber would be */
+  const malformed = [["plane", null], ["plane", {}], ["plane", { ...t, deployable: 1 }], ["plane", { ...t, keptAway: null }],
+                     ["plane", { deployable: t.deployable, keptAway: t.keptAway }], ["", t], [null, t]];
+  for (const [module, bad] of malformed) {
+    const r = x.registerTranscriber(/** @type {string} */ (module), /** @type {Transcriber} */ (bad));
+    assert.deepEqual(r, listenerRefusal(null, module, bad && typeof bad === "object" && "transcription" in bad && typeof bad.transcription === "function"
+      && "deployable" in bad && typeof bad.deployable === "function" && "keptAway" in bad && typeof bad.keptAway === "function" ? bad.transcription : null));
     assert.equal(r.reason, "LISTENER_MALFORMED");
   }
   assert.deepEqual(x.registerTranscriber("plane", t), { ok: true, module: "plane" });
   const again = x.registerTranscriber("other", transcriber().t);
+  assert.ok(again.ok === false);
   assert.deepEqual([again.ok, again.reason, again.module], [false, "LISTENER_DECLARED", "plane"]);
   assert.deepEqual(again, listenerRefusal({ module: "plane", t }, "other", transcriber().t.transcription));
-  assert.equal(x.registerTranscriber("plane", t).reason, "LISTENER_DECLARED", "a second by the same module too");
+  const same = x.registerTranscriber("plane", t);
+  assert.ok(same.ok === false, "a second by the same module too");
+  assert.equal(same.reason, "LISTENER_DECLARED", "a second by the same module too");
 });
 
 test("R71 R47 R72: the refusals in order, each by its row, before any byte is read, any account is read or any page rendered; each request fails two at once, so the earlier one is the one answered", async () => {
@@ -101,6 +152,8 @@ test("R71 R47 R72: the refusals in order, each by its row, before any byte is re
   w.x.writeReading({ bundleId: "PROJ-H", captureSha: hidden, reading: { entities: [], at: "a" } });
   const off = transcriber({ set: EMPTY_SET });
   const KEPT = KEPT_PROJECT;
+  assert.ok(KEPT);
+  /** @type {(p: string) => (q: KeepAwayAsk) => Refusal | null} */
   const keptFor = (p) => ({ project }) => (project === p ? KEPT : null);
   const on = transcriber({ away: keptFor("PROJ-1") });
   const ocr = member(() => { throw new Error("never"); });
@@ -108,6 +161,7 @@ test("R71 R47 R72: the refusals in order, each by its row, before any byte is re
   /* a store with no transcriber registered; each case below registers its own on a fresh store */
   const none = await w.x.pageTranscribe({ captureSha: d, env: { OCR_WORKER: ocr }, ...member1 });
   assert.deepEqual([none.status, none.body.reason], [501, "TRANSCRIBE_NOT_DEPLOYED"], "no transcriber registered");
+  /** @type {[StandIn, PageTranscribeCall, number, string][]} */
   const cases = [
     [off, { cls: "ai", session: false, caps: [] }, 403, "REEXTRACT_AGENT_REFUSED"],          // also not deployable
     [off, { cls: "member", session: true, caps: ["view"] }, 403, "REEXTRACT_NOT_CAPABLE"],    // also not deployable
@@ -159,6 +213,7 @@ test("R71 R47 R72: the refusals in order, each by its row, before any byte is re
 });
 
 test("R71 R72 R47 (C-51.7): not deployable is TRANSCRIBE_NOT_DEPLOYED, 501, its row's words, naming no account: Civicsmith's empty set, another set's record, a failed record, a deployable() that throws or answers a truthy non-true; the one-matter set with its passed record is the control", async () => {
+  /** @type {[string, TranscriberOptions][]} */
   const variants = [
     ["the empty set", { set: EMPTY_SET }],
     ["no record", { records: [] }],
@@ -198,18 +253,21 @@ test("R71 R72 R34 R19 R23 R24 R44 (the whole chain, the bar held on a one-matter
   const r = await withEntry(pdf(SCAN, 3), () => w.x.pageTranscribe({ captureSha: d, project: null, ...member1 }));
   assert.equal(r.status, 200);
   const x = r.body.transcription;
+  assert.ok(x && typeof x === "object" && "performed" in x && "written" in x && "pages" in x && "engine" in x && "version" in x && "staled" in x
+    && "observed" in x && x.observed && typeof x.observed === "object" && "written" in x.observed && "label" in x
+    && "act" in x && typeof x.act === "string" && "note" in x && typeof x.note === "string" && "chain" in x);
   assert.deepEqual([x.performed, x.written, x.pages, x.engine, x.version, x.staled, x.observed.written, x.label],
                    [true, true, [1], "claude-test", "2026-01", 3, 1, WORD("transcribe.label")]);
   assert.match(x.act, /^transcribe:abc:/);
   assert.match(x.note, /transcribed by the AI \(claude-test 2026-01\) at a member's request/);
   assert.match(x.note, /page 3 the AI did not transcribe, and it stays unread/);
-  assert.ok(x.units && x.units.written === 2, "pages 0 and 1 indexed");
+  assert.ok("units" in x && x.units && typeof x.units === "object" && "written" in x.units && x.units.written === 2, "pages 0 and 1 indexed");
   assert.equal(typeof x.chain, "string");
   /* the asks: tier 4 was asked for the two picture pages, for the acting member */
   assert.deepEqual(tr.calls.transcription.map((c) => [c.member, c.project]), [["member:m1", null]]);
   assert.deepEqual(tr.calls.accountFor.map((q) => q.act.kind), ["transcribe"]);
   assert.deepEqual(tr.calls.transcribe.map((q) => [q.pages, q.capture_sha, q.use]), [[[1, 2], d, "transcribe"]]);
-  const stored = JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading);
+  const stored = /** @type {StoredReading} */ (JSON.parse(/** @type {ReadingRow} */ (w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading));
   assert.deepEqual([stored.content_type, stored.at, stored.page_count], ["generic", "2026-09-01T00:00:00Z", 3]);
   assert.deepEqual(stored.container_extent, { container: "pdf", levels: ["images"], images: [] });
   assert.deepEqual(Object.keys(stored.reextracted).sort(), ["ai", "at", "by", "calibration", "engine", "pages", "version", "via"]);
@@ -222,32 +280,38 @@ test("R71 R72 R34 R19 R23 R24 R44 (the whole chain, the bar held on a one-matter
   assert.equal(w.one(`SELECT text FROM capture_text WHERE capture_sha=? AND seq=1`, d).text, "AI text of page 1");
   assert.equal(w.rows(`SELECT * FROM reading_history WHERE capture_sha=?`, d).length, 2, "R23: the prior reading kept");
   assert.equal(w.rows(`SELECT * FROM manifest`).length, 0, "no bundle version is minted");
-  assert.equal(w.x.readingFor(d).origin.state, "composed");
+  const got = w.x.readingFor(d);
+  assert.ok(got.ok && got.origin);
+  assert.equal(got.origin.state, "composed");
   for (const t of ["readings", "reading_history", "capture_text", "reading_text_source", "composed_readings"])
     assert.doesNotMatch(JSON.stringify(w.rows(`SELECT * FROM ${t}`)), /SENTINEL/, t);
   assert.doesNotMatch(JSON.stringify(r), /SENTINEL/);
   /* R20: a promotion re-submitting the acquire-time reading with the same `at` does not undo it */
   w.x.projectPromotion({ bundleId: "B-1", author: "member:m1", files: [{ path: "data/provenance.json", text: JSON.stringify({ documents: [
     { capture: { sha256: d }, reading: { content_type: "generic", entities: [], at: "2026-09-01T00:00:00Z" } }] }) }] });
-  assert.equal(JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading).reextracted.via, "op=pagetranscribe");
+  assert.equal(/** @type {StoredReading} */ (JSON.parse(/** @type {ReadingRow} */ (w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading)).reextracted.via, "op=pagetranscribe");
 });
 
 test("R71 R103 (fix round 9, G126b, K4901 (1)): with the OCR member bound, no OCR call is made inside the request: the AI is asked for every page still unread, and a page it leaves is owed to OCR", async () => {
   const { w, d } = await held();
   const tr = transcriber({ answer: () => ({ ok: true, engine: "claude-test", version: "2026-01", pages: [{ page: 1, text: "AI text of page 1" }] }) });
   w.x.registerTranscriber("plane", tr.t);
+  /** @type {unknown[]} */
   const owed = [];
   w.x.registerOwe((e) => { owed.push(e); return { ok: true, existed: false, state: "queued" }; });
   const ocr = member(() => { throw new Error("never asked in the request"); });
   const r = await withEntry(pdf(SCAN, 3), () => w.x.pageTranscribe({ captureSha: d, ...member1, env: { OCR_WORKER: ocr } }));
   assert.equal(ocr.calls.length, 0);
   assert.deepEqual(tr.calls.transcribe.map((q) => q.pages), [[1, 2]]);
-  assert.deepEqual([r.body.transcription.written, r.body.transcription.pages, r.body.transcription.ocr], [true, [1], null]);
+  const tx = r.body.transcription;
+  assert.ok(tx && typeof tx === "object" && "written" in tx && "pages" in tx && "ocr" in tx);
+  assert.deepEqual([tx.written, tx.pages, tx.ocr], [true, [1], null]);
   assert.deepEqual(owed, [{ kind: "ocr", sha: d, cursor: 2, pages_left: 1 }], "page 2, which the AI left, is owed to OCR");
   assert.deepEqual(r.body.owed, { kind: "ocr", pages_left: 1, registered: true, existed: false });
 });
 
 test("R71: with no page filled the answer's transcription is performed false, written false, why tier4Extend's note, and nothing is written: no page left unread, the AI declined", async () => {
+  /** @type {[I2Text, TranscriberOptions, RegExp][]} */
   const runs = [
     [i2([{ page: 0, text: "all text" }]), {}, /no page was left that Civicsmith's own text recognition could not read/],
     /* (T43, N853a) an account or limit refusal is answered as that refusal: t43.test.mjs */
@@ -260,9 +324,12 @@ test("R71: with no page filled the answer's transcription is performed false, wr
     const before = writes(w);
     const r = await withEntry(pdf(text, 3), () => w.x.pageTranscribe({ captureSha: d, ...member1 }));
     assert.equal(r.status, 200);
-    assert.deepEqual(Object.keys(r.body.transcription), ["performed", "written", "why"]);
-    assert.deepEqual([r.body.transcription.performed, r.body.transcription.written], [false, false]);
-    assert.match(r.body.transcription.why, why);
+    const tx = r.body.transcription;
+    assert.ok(tx && typeof tx === "object");
+    assert.deepEqual(Object.keys(tx), ["performed", "written", "why"]);
+    assert.ok("performed" in tx && "written" in tx && "why" in tx && typeof tx.why === "string");
+    assert.deepEqual([tx.performed, tx.written], [false, false]);
+    assert.match(tx.why, why);
     assert.equal(writes(w), before, "nothing is written");
   }
 });
@@ -275,12 +342,14 @@ test("R71 R34 R24: a transcription whose write a listener refuses is rolled back
   const before = writes(w);
   const run = () => withEntry(pdf(SCAN, 3), () => w.x.pageTranscribe({ captureSha: d, ...member1 }));
   const x = (await run()).body.transcription;
+  assert.ok(x && typeof x === "object" && "performed" in x && "written" in x && "why" in x && typeof x.why === "string");
   assert.deepEqual([x.performed, x.written], [true, false]);
   assert.match(x.why, /rolled back whole, so the text above was read and NOT recorded, and nothing the transcription would have changed/);
   assert.equal(writes(w), before);
   refuse = false;
   const ok = (await run()).body.transcription;
-  assert.deepEqual([ok.performed, ok.written, ok.why], [true, true, undefined]);
+  assert.ok(ok && typeof ok === "object" && "performed" in ok && "written" in ok);
+  assert.deepEqual([ok.performed, ok.written, "why" in ok ? ok.why : undefined], [true, true, undefined]);
 });
 
 test("R71 R73: past its refusals an absent object is capture's one answer for it, and bytes no entry with pages reads answer performed false naming the format, nothing written; nothing asked of the AI", async () => {
@@ -295,23 +364,35 @@ test("R71 R73: past its refusals an absent object is capture's one answer for it
   n.w.x.writeReading({ bundleId: "B-1", captureSha: notPdf, reading: { entities: [], at: "a" } });
   const before = writes(n.w);
   const r = await withEntry(pdf(SCAN), () => n.w.x.pageTranscribe({ captureSha: notPdf, ...member1 }));
-  assert.deepEqual([r.status, r.body.ok, r.body.transcription.performed, r.body.transcription.written], [200, true, false, false]);
+  const tx = r.body.transcription;
+  assert.ok(tx && typeof tx === "object" && "performed" in tx && "written" in tx && "why" in tx);
+  assert.deepEqual([r.status, r.body.ok, tx.performed, tx.written], [200, true, false, false]);
   assert.equal(r.body.format, "undetermined");
-  assert.equal(r.body.transcription.why, WORD("extraction.unread.stored_bytes_read").replace("{fmt}", WORD("extraction.unread.format_group_civicsmith")));
+  assert.equal(tx.why, WORD("extraction.unread.stored_bytes_read").replace("{fmt}", WORD("extraction.unread.format_group_civicsmith")));
   assert.equal(writes(n.w), before);
   assert.deepEqual(tr.calls.transcribe, []);
 });
 
 test("R71: the control plane's half refuses no evidence storage and a malformed digest (as R31) and forwards the stamps and the payer project; the door does not reach it before L11 declares it (not in EXTRACTION_OPS, extractionOp answers null, K2635); the store's route answers pageTranscribe with the stamps", async () => {
+  /** @type {(b: object, s?: number) => {b: object, s: number}} */
   const json = (b, s = 200) => ({ b, s });
-  const helpers = { json, storeSilent: (op) => ({ silent: op }), storageAbsent: (op, e) => ({ absent: op, e }),
-    requiredArgument: (op, arg, shape) => ({ reason: "REQUIRED_ARGUMENT_MISSING", op, argument: arg, shape }) };
-  const noStore = await pageTranscribeOp(new URL("http://p/?sha256=" + "a".repeat(64)), {}, null, helpers);
+  /** @type {ExtractionStamps} */
+  const helpers = { json, storeSilent: (/** @type {string} */ op) => ({ silent: op }), storageAbsent: (/** @type {string} */ op, /** @type {string} */ e) => ({ absent: op, e }),
+    requiredArgument: (/** @type {string} */ op, /** @type {string} */ arg, /** @type {string} */ shape) => ({ reason: "REQUIRED_ARGUMENT_MISSING", op, argument: arg, shape }) };
+  /* a store these refusals never reach */
+  /** @type {StoreStub} */
+  const unreached = { fetch: async () => assert.fail("the store is never asked") };
+  const noStore = await pageTranscribeOp(new URL("http://p/?sha256=" + "a".repeat(64)), {}, unreached, helpers);
+  assert.ok("absent" in noStore);
   assert.equal(noStore.absent, "pagetranscribe");
-  const bad = await pageTranscribeOp(new URL("http://p/?sha256=XYZ"), { CAPTURES: { get() {} } }, null, helpers);
+  const bad = await pageTranscribeOp(new URL("http://p/?sha256=XYZ"), { CAPTURES: { get() {} } }, unreached, helpers);
+  /* the replies are what `json` made: `{b, s}` */
+  assert.ok("s" in bad && "b" in bad && bad.b && typeof bad.b === "object" && "reason" in bad.b && "op" in bad.b && "argument" in bad.b);
   assert.deepEqual([bad.s, bad.b.reason, bad.b.op, bad.b.argument], [400, "REQUIRED_ARGUMENT_MISSING", "pagetranscribe", "sha256"]);
+  /** @type {URL | null} */
   let asked = null;
-  const store = { fetch: async (p) => { asked = new URL(String(p)); return new Response(JSON.stringify({ ok: true, result: { status: 501, body: { reason: "TRANSCRIBE_NOT_DEPLOYED" } } })); } };
+  const store = { fetch: async (/** @type {string} */ p) => { asked = new URL(String(p)); return new Response(JSON.stringify({ ok: true, result: { status: 501, body: { reason: "TRANSCRIBE_NOT_DEPLOYED" } } })); } };
+  /** @type {ExtractionStamps} */
   const stamps = { ...helpers, cls: "member", session: true, caps: ["contribute"], viewer: "member:m1", author: "member:m1", storeName: "ns" };
   assert.equal(EXTRACTION_OPS.includes("pagetranscribe"), false);
   let stores = 0;
@@ -323,6 +404,7 @@ test("R71: the control plane's half refuses no evidence storage and a malformed 
   assert.deepEqual(Object.fromEntries(asked.searchParams), { sha256: "b".repeat(64), cls: "member", session: "1", caps: "contribute",
     viewer: "member:m1", author: "member:m1", store: "ns", project: "PROJ-2" });
   const silent = await pageTranscribeOp(new URL("http://p/?sha256=" + "a".repeat(64)), { CAPTURES: { get() {} } }, { fetch: async () => new Response("{}") }, helpers);
+  assert.ok("silent" in silent);
   assert.equal(silent.silent, "pagetranscribe");
   /* the store's route, over the forwarded query */
   const { w, d } = await held({ project: null });
@@ -330,13 +412,16 @@ test("R71: the control plane's half refuses no evidence storage and a malformed 
   w.x.registerTranscriber("plane", tr.t);
   const route = extractionOps(w.x, new URL(`http://x/pagetranscribe?sha256=${d}&cls=member&session=1&caps=contribute&viewer=class:admin&author=member:m9&store=bio&project=PROJ-2`), null, {});
   const r = await withEntry(pdf(SCAN, 3), () => route.pagetranscribe());
-  assert.equal(r.body.transcription.written, true);
+  const tx = r.body.transcription;
+  assert.ok(tx && typeof tx === "object" && "written" in tx);
+  assert.equal(tx.written, true);
   assert.deepEqual(tr.calls.transcription.map((c) => [c.member, c.project]), [["member:m9", "PROJ-2"]]);
   const nope = extractionOps(w.x, new URL(`http://x/pagetranscribe?sha256=${d}&cls=member&session=1&caps=view`), null, {});
   assert.equal((await nope.pagetranscribe()).body.reason, "REEXTRACT_NOT_CAPABLE");
 });
 
 test("R71 R35 (reading-pipeline R30, K2635): a second transcription asks the AI only for pages still unread and keeps every page already read, the AI's and OCR's (read by the ledger's pass between them); with nothing left it asks no one and writes nothing", async () => {
+  /** @type {I2Text} */
   const four = i2([{ page: 0, text: "Minutes" }, { page: 1, text: "", undetermined: [noText(1)] },
                    { page: 2, text: "", undetermined: [noText(2)] }, { page: 3, text: "", undetermined: [noText(3)] }]);
   const { w, d } = await held({ text: four });
@@ -344,27 +429,34 @@ test("R71 R35 (reading-pipeline R30, K2635): a second transcription asks the AI 
   const first = transcriber({ answer: () => ({ ok: true, engine: "claude-test", version: "2026-01", pages: [{ page: 1, text: "AI text of page 1" }] }) });
   w.x.registerTranscriber("plane", first.t);
   const a = await withEntry(pdf(four, 4), () => w.x.pageTranscribe({ captureSha: d, ...member1, env: {} }));
-  assert.deepEqual([a.body.transcription.written, a.body.transcription.pages, first.calls.transcribe.map((q) => q.pages)], [true, [1], [[1, 2, 3]]]);
+  const at = a.body.transcription;
+  assert.ok(at && typeof at === "object" && "written" in at && "pages" in at);
+  assert.deepEqual([at.written, at.pages, first.calls.transcribe.map((q) => q.pages)], [true, [1], [[1, 2, 3]]]);
   /* the ledger's OCR pass reads page 2 */
   const pass = await w.x.readHeld({ sha: d, kind: "ocr", env: { OCR_WORKER: member((b) => ocrAnswer(b.pages.filter((p) => p === 2))) } });
-  assert.deepEqual(pass.reextraction && pass.reextraction.pages, [2], JSON.stringify(pass));
+  const re = pass.reextraction;
+  assert.deepEqual(re && (typeof re === "object" && "pages" in re ? re.pages : undefined), [2], JSON.stringify(pass));
   /* second: the AI is asked for page 3 alone; pages 1 (AI) and 2 (OCR) are kept */
   const fresh2 = transcriber({ answer: (pages) => ({ ok: true, engine: "claude-test", version: "2026-02", pages: pages.map((p) => ({ page: p, text: `AI text of page ${p}` })) }) });
   /* the store keeps its first registration (one per storage); the second act runs through it with a new answer */
   first.t.transcription = fresh2.t.transcription;
   const b = await withEntry(pdf(four, 4), () => w.x.pageTranscribe({ captureSha: d, ...member1, env: {} }));
   assert.deepEqual(fresh2.calls.transcribe.map((q) => q.pages), [[3]], "only the page still unread");
-  assert.equal(b.body.transcription.written, true);
+  const bt = b.body.transcription;
+  assert.ok(bt && typeof bt === "object" && "written" in bt);
+  assert.equal(bt.written, true);
   const texts = w.rows(`SELECT seq, text FROM capture_text WHERE capture_sha=? ORDER BY seq`, d).map((r) => [r.seq, r.text]);
   assert.deepEqual(texts, [[0, "Minutes"], [1, "AI text of page 1"], [2, "ocr text of page 2"], [3, "AI text of page 3"]], "nothing dropped");
-  const chain = JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading).text_source;
+  const chain = /** @type {StoredReading} */ (JSON.parse(/** @type {ReadingRow} */ (w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading)).text_source;
   const engines = chain.filter((s) => s.step === "ai_transcription").map((s) => s.version);
   assert.deepEqual([...new Set(engines)].sort(), ["2026-01", "2026-02"], "each kept page stays under the build that read it");
   assert.ok(chain.some((s) => s.step === "ocr"));
   /* third: nothing left unread; no one is asked and nothing is written */
   const before = writes(w);
   const c = await withEntry(pdf(four, 4), () => w.x.pageTranscribe({ captureSha: d, ...member1, env: { OCR_WORKER: member(() => { throw new Error("never"); }) } }));
-  assert.deepEqual([c.body.transcription.performed, c.body.transcription.written], [false, false]);
+  const ct = c.body.transcription;
+  assert.ok(ct && typeof ct === "object" && "performed" in ct && "written" in ct);
+  assert.deepEqual([ct.performed, ct.written], [false, false]);
   assert.equal(fresh2.calls.transcribe.length, 1, "the AI is not asked again");
   assert.equal(writes(w), before);
 });
