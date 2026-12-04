@@ -6,31 +6,57 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, metered, MEMBER, OUTSIDER, ZONE } from "./fixture.mjs";
 import { BOUNDS, hubBoundOf } from "../../../src/connection-grammar/index.mjs";
+/** @import { CreateAnswer, DatedFactAnswer } from "../../../src/events/index.mjs" */
+/** @import { Events } from "../../../src/events/index.mjs" */
+/** @import { OwnerAnswer } from "../../../src/events/owner.mjs" */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 
 const doc = { kind: "document" };
 const AT = { value: "2026", precision: "edtf", zone: ZONE };
+/** A dated fact's answer, held: its id. @param {DatedFactAnswer} a @returns {string} */
+function heldFact(a) { assert.ok(a.ok, "the dated fact is held"); return a.dated_fact.dated_fact_id; }
+/** An act's answer, the event written: its id. @param {CreateAnswer} a @returns {string} */
+function written(a) { assert.ok("ok" in a && a.ok, "the event is written"); return a.event_id; }
 
 /** A member with `n` votes, each with a second voter, every tenth within a meeting and every hundredth answered by an award. */
+/** @param {number} n */
 function voters(n) {
   const w = world();
   const voter = w.entity("Vic Voter"), other = w.entity("Olive Other");
   const s = w.capture("term");
+  /** @type {string[]} */
   const facts = [];
   for (let d = 0; d < 28; d++)
-    facts.push(w.ev.recordDatedFact({ captureSha: s, extent: doc, kind: "meeting", value: `2026-02-${String(d + 1).padStart(2, "0")}`, method: "m", by: MEMBER }).dated_fact.dated_fact_id);
-  const value = w.ev.view().vocabulary.vote_values[0].value;
-  const meeting = w.ev.createEvent({ kind: "meeting", attestations: [{ datedFactId: facts[0] }], by: MEMBER }).event_id;
+    facts.push(heldFact(w.ev.recordDatedFact({ captureSha: s, extent: doc, kind: "meeting", value: `2026-02-${String(d + 1).padStart(2, "0")}`, method: "m", by: MEMBER })));
+  const firstValue = w.ev.view().vocabulary?.vote_values?.[0];
+  assert.ok(firstValue, "the view names a vote value");
+  const value = firstValue.value;
+  const meeting = written(w.ev.createEvent({ kind: "meeting", attestations: [{ datedFactId: facts[0] }], by: MEMBER }));
+  /** @type {string[]} */
   const votes = [];
   for (let i = 0; i < n; i++) {
-    const r = w.ev.createEvent({ kind: "vote", attestations: [{ datedFactId: facts[i % 28] }], by: MEMBER,
-      participants: [{ entityId: voter, role: "voted", voteValue: value, attestation: 0 }, { entityId: other, role: "voted", voteValue: value, attestation: 0 }] });
-    votes.push(r.event_id);
-    if (i % 10 === 0) w.ev.relate({ from: r.event_id, to: meeting, kind: "within", attestation: { captureSha: s, extent: doc }, by: MEMBER });
+    const r = written(w.ev.createEvent({ kind: "vote", attestations: [{ datedFactId: facts[i % 28] }], by: MEMBER,
+      participants: [{ entityId: voter, role: "voted", voteValue: value, attestation: 0 }, { entityId: other, role: "voted", voteValue: value, attestation: 0 }] }));
+    votes.push(r);
+    if (i % 10 === 0) w.ev.relate({ from: r, to: meeting, kind: "within", attestation: { captureSha: s, extent: doc }, by: MEMBER });
   }
   return { w, voter, votes, meeting, s };
 }
-const ask = (w, node, extra = {}) => w.ev.neighbours({ node, at: AT, viewer: MEMBER, scope: null, ...extra });
-const alone = (w, fn) => { let out; w.record.transact(() => { out = fn(); return { ok: true }; }); return out; };
+/** A node's neighbours, as a member asks them, answered. @param {{ev: Events}} w @param {unknown} node @param {{page?: number, at?: object}} [extra] @returns {OwnerAnswer} */
+const ask = (w, node, extra = {}) => {
+  const r = w.ev.neighbours({ node, at: AT, viewer: MEMBER, scope: null, ...extra });
+  assert.ok(r && "items" in r, "the node is answered");
+  return r;
+};
+/** `fn`'s answer, read inside a transaction. @template T @param {{record: RecordCore}} w @param {() => T} fn @returns {T} */
+const alone = (w, fn) => {
+  /** @type {{value: T}[]} */
+  const out = [];
+  w.record.transact(() => { out.push({ value: fn() }); return { ok: true }; });
+  const [only] = out;
+  if (!only) throw new Error("the transaction ran its work");
+  return only.value;
+};
 
 /* N1063 (K3228): the walk's cost is bounded as the work it does in the store (statements run, rows read), which no
    machine load changes, rather than by a clock, which failed under 8-way concurrency; the time is a diagnostic only.
@@ -41,8 +67,10 @@ const PER_VOTE_STATEMENTS = 6, PER_VOTE_ROWS = 20;
 test("R35 a hub's vote events read in pages (T37-11): at the 4,000-vote shape a member's four pages and then each of its 4,000 votes, asked one node at a time, are answered from the pages within a bounded work per vote, a fraction of each node asked alone, each answer equal to the one the node asked alone gets", (t) => {
   const { w, voter, votes } = voters(hubBoundOf("event_voted"));
   const t0 = performance.now();
+  /** @type {OwnerAnswer[]} */
   const pages = [];
   const walk = metered(w, () => {
+    /** @type {number | undefined} */
     let page = 0;
     do { const r = ask(w, voter, { page }); assert.equal(r.hub, undefined); pages.push(r); page = r.next; } while (page !== undefined);
     return votes.map((v) => ask(w, v));
@@ -74,7 +102,7 @@ test("R35 R40 R10 an answer kept between reads lasts only while the store is unc
   const first = ask(w, v);
   assert.deepEqual(ask(w, v), first, "identical calls, identical answers");
   first.items.length = 0;
-  first.items.push({ forged: true });
+  Object.assign(first.items, [{ forged: true }]);
   assert.notDeepEqual(ask(w, v), first, "a caller's change to its answer is not kept");
   assert.ok(!ask(w, v).items.some((i) => i.kind === "event_within"));
 
@@ -86,6 +114,7 @@ test("R35 R40 R10 an answer kept between reads lasts only while the store is unc
   const v2 = votes[2];
   ask(w, v2);
   const inside = alone(w, () => {
+    /** @type {OwnerAnswer | undefined} */
     let seen;
     w.record.transact(() => {
       w.ev.relate({ from: v2, to: meeting, kind: "authorises", attestation: { captureSha: s, extent: doc }, by: MEMBER });
@@ -94,17 +123,20 @@ test("R35 R40 R10 an answer kept between reads lasts only while the store is unc
     });
     return seen;
   });
+  assert.ok(inside);
   assert.ok(inside.items.some((i) => i.kind === "event_authorises"), "seen inside the transaction");
   assert.ok(!ask(w, v2).items.some((i) => i.kind === "event_authorises"), "gone once rolled back");
 
   /* sight changed by another module's table: a vote attested by a fenced capture */
   w.project("PROJ-2026-0001-f", "alice");
   const fenced = w.capture("fenced", { bundleId: "INFO-2026-0003-f", project: "PROJ-2026-0001-f" });
-  const f = w.ev.recordDatedFact({ captureSha: fenced, extent: doc, kind: "meeting", value: "2026-02-10", method: "m", by: MEMBER }).dated_fact.dated_fact_id;
-  const hidden = w.ev.createEvent({ kind: "vote", attestations: [{ datedFactId: f }], by: MEMBER,
-    participants: [{ entityId: voter, role: "present", attestation: 0 }] }).event_id;
+  const f = heldFact(w.ev.recordDatedFact({ captureSha: fenced, extent: doc, kind: "meeting", value: "2026-02-10", method: "m", by: MEMBER }));
+  const hidden = written(w.ev.createEvent({ kind: "vote", attestations: [{ datedFactId: f }], by: MEMBER,
+    participants: [{ entityId: voter, role: "present", attestation: 0 }] }));
   assert.equal(ask(w, hidden).items.length, 1);
-  assert.equal(w.ev.neighbours({ node: hidden, at: AT, viewer: OUTSIDER, scope: null }).items.length, 0, "the viewer is part of what is asked");
+  const outsider = w.ev.neighbours({ node: hidden, at: AT, viewer: OUTSIDER, scope: null });
+  assert.ok(outsider && "items" in outsider);
+  assert.equal(outsider.items.length, 0, "the viewer is part of what is asked");
   w.st.sql.exec(`DELETE FROM project_participants WHERE project_id=?`, "PROJ-2026-0001-f");
   assert.equal(ask(w, hidden).items.length, 0, "a sight withdrawn shows at once");
 
