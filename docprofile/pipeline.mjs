@@ -146,7 +146,12 @@ export async function assess(before, after, ctx) {
      carries its own copy of the digest logic (CONSTRUCTS Step 0 #2). compare() returns
      the verdict AND the two digest objects, so the trail can still report how much was
      normalised and where reasoning stopped. */
-  const dctx = { ...ctx, text, confidence: id.confidence };
+  /* compare() reads what site-profiles reads of a fetch, which it states as present or absent, never null (its `StackCtx`).
+     A caller may hand `assess` a null `headers`, `locator` or `content_type` (DoctypeContext states the null its callers hand
+     in), so each is coalesced to undefined for the digest layers — the same value compare saw before a null could reach it.
+     The content type's own reader below is handed the caller's ctx unchanged, null and all. */
+  const dctx = { ...ctx, headers: ctx.headers ?? undefined, locator: ctx.locator ?? undefined,
+                 content_type: ctx.content_type ?? undefined, text, confidence: id.confidence };
   /** @type {Comparison} */
   let cmp;
   try { cmp = await compare(before, after, id.handler, dctx); }
