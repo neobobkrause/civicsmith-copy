@@ -21,6 +21,39 @@
    =========================================================================== */
 import { rowWord, say, RAW_PLACEHOLDERS } from './words.mjs';
 import { word } from '../setup-words/index.mjs';
+/** @import { WordVars } from '../setup-words/index.mjs' */
+
+/**
+ * DEC-49's row: a refusal code's C-number, the site that raises it, and its canned sentence.
+ * @typedef {Object} CheckRow
+ * @property {string} check the C-number, `C-51.<n>`
+ * @property {string} where the site that raises it, `<file> <function> > <region>`
+ * @property {string} translation the member's sentence, read by key
+ */
+/**
+ * The rows of the re-read's refusals (C-51.1 to C-51.5) and `op=pagetranscribe`'s C-51.7, by code; any other code
+ * reads as no row.
+ * @typedef {{ readonly [code: string]: CheckRow, REEXTRACT_FLAG_MALFORMED: CheckRow, REEXTRACT_AGENT_REFUSED: CheckRow,
+ *   REEXTRACT_NOT_CAPABLE: CheckRow, REEXTRACT_NO_OCR_MEMBER: CheckRow, REEXTRACT_NOT_READ: CheckRow,
+ *   TRANSCRIBE_NOT_DEPLOYED: CheckRow }} ReextractChecks
+ */
+/**
+ * `reextractRow`'s answer: a code with its row, spread into a refusal's body.
+ * @typedef {Object} ReextractRow
+ * @property {string} code
+ * @property {string} check
+ * @property {string} translation
+ */
+/**
+ * R63's one answer to a request that names no capture digest.
+ * @typedef {Object} NoShaRefusal
+ * @property {false} ok
+ * @property {"NO_SHA"} reason
+ * @property {"NO_SHA"} code
+ * @property {string} check C-51.6
+ * @property {string} translation
+ * @property {string} detail the caller's sentence, else `NO_SHA_DETAIL`
+ */
 
 /* R27, R47, R71 (T43; N862; DEC-190 (1), (2); K2689; T50 K3632): the words of `words.json`
    (`docs/development/ux-substrate/screens/words.json`) this module answers, each `en` verbatim as `setup-words` holds it,
@@ -52,12 +85,14 @@ export const TRANSCRIBE_WORDS = Object.freeze({
 });
 
 /* R75 (T46; N886; DEC-193): agent-worker R72's refusal codes, each with the key of its reason. */
+/** @type {Readonly<{ [code: string]: string }>} a reason's key by refusal code; a code not listed below reads as undefined */
 export const AGENT_WORKER_REASONS = Object.freeze({
   BAD_BODY: 'transcribe.reason.requestfault', BAD_SHA: 'transcribe.reason.requestfault',
   BAD_PAGES: 'transcribe.reason.requestfault', NO_ACCOUNT: 'transcribe.reason.noaccount',
   BAD_ACCOUNT: 'transcribe.reason.badaccount', TRANSCRIBE_NEEDS_API_KEY: 'transcribe.reason.needsapikey',
 });
 
+/** @type {ReextractChecks} */
 export const REEXTRACT_CHECKS = {
   /* The flag is present and is not `1`. Refused rather than read as absent:
      an `ocr=yes` answered with the plain read would tell a member the record
@@ -114,16 +149,32 @@ export const REEXTRACT_CHECKS = {
 
 /* R27, R71: the pages a sentence names, as the member counts them (a reading numbers its pages from 0, the member from
    1), in ascending order, each once, joined by ", ". */
-export const pagesSaid = (pages) => [...new Set((Array.isArray(pages) ? pages : []).filter(Number.isInteger))]
+/**
+ * @param {unknown[] | null | undefined} pages the pages, 0-based; anything not an integer is passed over
+ * @returns {string}
+ */
+export const pagesSaid = (pages) => [...new Set((Array.isArray(pages) ? pages : [])
+  .flatMap((p) => typeof p === "number" && Number.isInteger(p) ? [p] : []))]
   .sort((a, b) => a - b).map((p) => String(p + 1)).join(", ");
 
 /* R27, R71: a word read by key with its placeholders filled (`say`, over `setup-words`' `word`); a throw for a key this
    module does not hold or the list lacks, because a missing sentence is silent and reaches a person while a throw is
    loud in a test (DEC-49's rule, as `reextractRow`). */
+/**
+ * @param {string} key one of this module's word keys
+ * @param {WordVars} [fill] absent is no values
+ * @returns {string}
+ * @throws {Error} for a key this module does not hold
+ */
 export const fillWords = (key, fill = {}) => say(key, fill);
 
 /* DEC-49's reader, `driveRow`'s shape: the row of a C-51 code, and a throw for a code with no canned sentence
    behind it, because a missing sentence is silent and reaches a person while a throw is loud in a test. */
+/**
+ * @param {string} code a key of `REEXTRACT_CHECKS`
+ * @returns {ReextractRow}
+ * @throws {Error} for a code with no row or no canned translation
+ */
 export const reextractRow = (code) => {
   const row = REEXTRACT_CHECKS[code];
   if (!row || typeof row.translation !== "string" || !row.translation)
@@ -137,6 +188,7 @@ export const reextractRow = (code) => {
    answer through. Its row is this module's, the next of its C-51 family (K107 (3)); the translation is the one
    progressions' C-100.19 carried, which gives way to it. Kept apart from `REEXTRACT_CHECKS`, whose rows are the
    re-read's five and `op=pagetranscribe`'s C-51.7 (R71). */
+/** @type {Readonly<{ NO_SHA: Readonly<CheckRow> }>} */
 export const EXTRACTION_CHECKS = Object.freeze({
   NO_SHA: Object.freeze({
     check: 'C-51.6',
@@ -146,11 +198,14 @@ export const EXTRACTION_CHECKS = Object.freeze({
 });
 
 /* R63: the caller's sentence when it gives none. */
+/** @type {string} */
 export const NO_SHA_DETAIL = "this read is about one captured document, named by its capture sha256, and none was named";
 
 /** R63: THE one answer to one condition, a request names no capture digest (absent, not a string, or empty):
  *  `{ok: false, reason: "NO_SHA", code, check, translation, detail}`, `detail` the caller's sentence naming what the
- *  digest was for, else `NO_SHA_DETAIL`. It writes nothing and never throws. */
+ *  digest was for, else `NO_SHA_DETAIL`. It writes nothing and never throws.
+ *  @param {unknown} [detail] the caller's sentence; anything but a non-blank string is none
+ *  @returns {NoShaRefusal} */
 export function noSha(detail = null) {
   /* DEC-49 REGION is-capture-named */
   const row = EXTRACTION_CHECKS.NO_SHA;

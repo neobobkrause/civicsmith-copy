@@ -247,7 +247,8 @@ export function world({ scan = {}, bound = true, now = T0, scanWaitMs = 50, home
       /* a required region or host the test does not name: the entry's first region, a host of its own (R28, T38) */
       if (!template) {
         const { providerById } = await import("../../../../file-scanner/src/providers/catalogue.mjs");
-        const hosts = providerById(providerId).hosts;
+        const prov = providerById(providerId);
+        const hosts = prov ? prov.hosts : null;
         const fill = { region: hosts && !Array.isArray(hosts) ? Object.keys(hosts)[0] : undefined, host: `${providerId}.example.org` };
         config = { ...Object.fromEntries(entry.config.filter((f) => f.required && f.name in fill).map((f) => [f.name, fill[f.name]])), ...config };
       }

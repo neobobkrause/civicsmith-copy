@@ -123,7 +123,10 @@ test("R11: the first rows of a cut sheet are the cells the reader lists for thos
   for (const n of [400, 20_000]) {
     const { xml, rows } = genSheetXml(n === 400 ? 60_000 : 2.9 * MIB);
     const bytes = xlsxOf([{ name: "Big", xml }]);
-    const listed = (await xlsxEntry.text(bytes)).sheets[0].cells;
+    const txt = await xlsxEntry.text(bytes);
+    assert.ok("sheets" in txt && txt.sheets[0], `${n}: reader failed`);
+    const listed = txt.sheets[0].cells;
+    assert.ok(listed, `${n}: no cells`);
     const a = (await view(w, await w.capture(bytes))).sheets[0];
     assert.ok(a.cells.length > 0);
     assert.deepEqual(a.cells, listed.slice(0, a.cells.length).map((c) => ({ ref: c.source.cell, value: c.value, type: c.type })), `${n}: rows ${rows}`);

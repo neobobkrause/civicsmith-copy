@@ -11,15 +11,23 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { pdfStructureOp, acquireReadingOp } from "../../../src/extraction/ops.mjs";
 import { storageNotConfigured } from "../capture/fixtures.mjs";
+/** @import { DoAnswer, StoreRead, StoreReply, StoreSilent, StoreStub } from "../../../src/extraction/ops.mjs" */
+/** What a relay may be handed of the control plane's helpers. @typedef {{json?: (o: object, status?: number) => Response, storeSilent: StoreSilent, storeRefusal?: (out: StoreRead) => Response, doAnswer?: DoAnswer}} Handed */
+/** A relay, called as the control plane calls it, answering a Response. @typedef {(store: StoreStub, h: Handed) => Promise<Response>} Relay */
+/** What each relay may be handed, by how. @typedef {{"every helper": Handed, "doAnswer without storeRefusal": Handed, "as legacy-index handed it": Handed}} HandedSet */
 
+/** @type {(o: object, status?: number) => Response} */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+/** @type {(op: string, argument: string, shape: string, error: string) => object} */
 const requiredArgument = (op, argument, shape, error) => ({ reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error });
 /* capture's real refusal of an instance with no evidence store (its published fixture, K5044) */
 const STORAGE_ABSENT = await storageNotConfigured();
+/** @type {(op: string, error: string) => Response} */
 const storageAbsent = (op, error) => json({ ...STORAGE_ABSENT.body, op, error }, STORAGE_ABSENT.status);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /* control-plane R23, R25: a reply with `ok: false` below 500 is the store's own refusal, `refused` with its `reply`;
    at 500 or above it is a silence, carrying the correlation of the store's own STORE_INTERNAL_ERROR only. */
+/** @param {Promise<StoreReply>} res */
 const doAnswer = async (res) => {
   let r = null, out = null;
   try { r = await res; out = await r.json(); } catch { out = null; }
@@ -32,50 +40,68 @@ const doAnswer = async (res) => {
   return correlation ? { answered: false, result: undefined, correlation } : { answered: false, result: undefined };
 };
 /* control-plane R25, R30: the silence names the op and never echoes the store's envelope (its `error` is a stack). */
+/** @type {(op: string, correlation?: string) => Response} */
 const storeSilent = (op, correlation = undefined) =>
   json({ ok: false, reason: "STORE_DID_NOT_ANSWER", code: "STORE_DID_NOT_ANSWER", op, detail: "the store did not answer", correlation }, 502);
+/** @type {(out: StoreRead, extra?: object) => Response} */
 const storeRefusal = (out, extra = {}) => json({ ...out.reply.body, ...extra }, out.reply.status);
 
 const CORRELATION = "0f8fad5b-d9cb-469f-a165-70867728950e";
 const STACK = "Error: boom\n    at Store.fetch (store.mjs:10:5)";
 const SHA = "a".repeat(64);
+/** @type {(body: object, status: number) => {calls: string[], fetch: (path: string) => Promise<Response>}} */
 const stub = (body, status) => ({ calls: [], async fetch(path) { this.calls.push(String(path)); return json(body, status); } });
 
 /* Each relay, called as the control plane calls it, answering a Response. */
+/** @type {{pdfstructure: Relay, acquire: Relay}} */
 const RELAYS = {
-  pdfstructure: (store, h) => pdfStructureOp(new URL(`https://p/?op=pdfstructure&sha256=${SHA}`), { CAPTURES: { get() {} } }, store,
-    { ...h, storageAbsent, requiredArgument, cls: "member", session: true, caps: new Set(["contribute"]), viewer: "member:m1",
-      author: "member:m1", storeName: "bio" }),
+  pdfstructure: async (store, h) => {
+    /* every set this relay is handed carries the plane's json (HANDED.pdfstructure) */
+    assert.ok(h.json);
+    const reply = await pdfStructureOp(new URL(`https://p/?op=pdfstructure&sha256=${SHA}`), { CAPTURES: { get() {} } }, store,
+      { ...h, json: h.json, storageAbsent, requiredArgument, cls: "member", session: true, caps: new Set(["contribute"]), viewer: "member:m1",
+        author: "member:m1", storeName: "bio" });
+    /* the module states its reply only as an object; here it is the Response the handed helpers make */
+    assert.ok(reply instanceof Response);
+    return reply;
+  },
   // fixtures-own: input acquireReadingOp is this module's own function: the acquire answer is its argument, the capture's answer it reads the digest of
   acquire: async (store, h) => {
     const out = await acquireReadingOp({ ok: true, document: { capture: { sha256: SHA } } }, store, { ...h, storeName: "bio" });
+    /* a relayed refusal or silence: the Response the handed helpers (or the module's own json) make */
+    assert.ok("response" in out && out.response instanceof Response);
     return out.response;
   },
 };
 /* What each relay may be handed: every helper, as the plane hands it; and less, as legacy-index once handed it. */
+/** @type {{pdfstructure: HandedSet, acquire: HandedSet}} */
 const HANDED = {
   pdfstructure: { "every helper": { json, storeSilent, storeRefusal, doAnswer }, "doAnswer without storeRefusal": { json, storeSilent, doAnswer },
                   "as legacy-index handed it": { json, storeSilent } },
   acquire: { "every helper": { json, storeSilent, storeRefusal, doAnswer }, "doAnswer without storeRefusal": { json, storeSilent, doAnswer },
              "as legacy-index handed it": { storeSilent } },
 };
+/** @param {string[] | null} [only] @returns {Generator<[string, Relay, string, Handed]>} */
 const cases = function* (only = null) {
   for (const [name, relay] of Object.entries(RELAYS))
     if (!only || only.includes(name))
       for (const [label, h] of Object.entries(HANDED[name])) yield [name, relay, label, h];
 };
 /* R87: what `acquireReadingOp` answers when the store's call comes back as no answer, as the plane's door reads it. */
+/** @param {StoreStub} store @param {Handed} h */
 const deferred = async (store, h) => {
-  const logged = [], was = console.error;
+  const logged = /** @type {string[]} */ ([]), was = console.error;
   console.error = (...a) => logged.push(a.join(" "));
   try { return { ...(await acquireReadingOp({ ok: true, existed: false, document: { capture: { sha256: SHA } } }, store, { ...h, storeName: "bio" })), logged }; }
   finally { console.error = was; }
 };
+/** @param {Response} r */
 const read = async (r) => ({ status: r.status, body: await r.json() });
 
 test("R64 (N339): each relay answers the store's own refusal (ok false below 500) with the store's status, code and sentence, never as STORE_DID_NOT_ANSWER, whatever it is handed", async () => {
   /* the store's own replies as it gives them (store-door R6: a bad body, an op it does not know, in its two forms) */
   // fixtures-contract: store-door store-replies
+  /** @type {[object, number][]} */
   const refusals = [
     [{ ok: false, reason: "BAD_JSON", error: "the body is not JSON" }, 400],
     [{ ok: false, reason: "UNKNOWN_OP", code: "UNKNOWN_OP", error: "unknown op: pdfstructure", translation: "t" }, 404],
@@ -93,8 +119,10 @@ test("R64 (N339): each relay answers the store's own refusal (ok false below 500
 
 test("R64: a relay handed storeRefusal and doAnswer answers through them, once each, and its answer is the one composed without them", async () => {
   for (const [name, relay] of Object.entries(RELAYS)) {
-    const refused = [], read1 = [];
+    const refused = /** @type {number[]} */ ([]), read1 = /** @type {number[]} */ ([]);
+    /** @param {StoreRead} out */
     const spyRefusal = (out) => { refused.push(out.reply.status); return storeRefusal(out); };
+    /** @param {Promise<StoreReply>} res */
     const spyAnswer = (res) => { read1.push(1); return doAnswer(res); };
     // fixtures-contract: store-door store-replies
     const body = { ok: false, reason: "BAD_JSON", error: "the body is not JSON" };
@@ -134,6 +162,7 @@ test("R64 (N349, control-plane R25): a 500 STORE_INTERNAL_ERROR with a correlati
 });
 
 test("R64: a reply that is no answer at all (not JSON, an array, a thrown fetch, an answer with no result) is the silence; an answer is relayed as before", async () => {
+  /** @type {StoreStub[]} */
   const silences = [
     { async fetch() { return new Response("not json", { status: 200 }); } },
     { async fetch() { return json([1, 2], 200); } },
@@ -152,12 +181,14 @@ test("R64: a reply that is no answer at all (not JSON, an array, a thrown fetch,
   for (const [label, h] of Object.entries(HANDED.acquire)) {
     const out = await acquireReadingOp({ ok: true, document: { capture: { sha256: SHA } } },
       stub({ ok: true, result: { reading: { found: false }, text_units: [{ seq: 0 }] } }, 200), { ...h, storeName: "bio" });
-    assert.equal(out.response, undefined, `acquire ${label}`);
+    assert.equal("response" in out ? out.response : undefined, undefined, `acquire ${label}`);
+    assert.ok("body" in out);
     assert.deepEqual([out.body.document.reading, out.body.document.text_units], [{ found: false }, [{ seq: 0 }]], `acquire ${label}`);
   }
 });
 
 test("R87 R64 (fix round 6, G4): after a kept acquire a reply that is no answer is no failed act: the capture is answered with `reading_pending: true` and `diag`, logged once, never 502, whatever the relay is handed", async () => {
+  /** @type {[StoreStub, {[member: string]: string | number | null}][]} */
   const silences = [
     [{ async fetch() { return new Response("not json", { status: 200 }); } }, { status: 200 }],
     [{ async fetch() { return json([1, 2], 200); } }, { status: 200 }],

@@ -160,8 +160,10 @@ export const FILE_SAFETY_ADDITIVE_COLUMNS = Object.freeze([["fs_tool_events", "r
 /* R25 (record-core R21, R46): the tables, each declared with its classes. A file's rows are keyed to its home bundle
    and cleared by that bundle's purge; the tools, their use, their events and the counts are the group's, not any
    bundle's, and stay (record-core R23's exemption, as `credentials` keeps its tally); so do the wakes' instants (R39). */
+/** @param {string} name */
 const fileRow = (name) => ({ name, keys: ["bundle_id"], purge: "clear", expunge: "none", export: "admin-only",
                              sight: "source", derive: "stored", version_chain: false });
+/** @param {string} name */
 const groupRow = (name) => ({ name, purge: "exempt", expunge: "none", export: "never", sight: "group", derive: "stored",
                               version_chain: false });
 export const FILE_SAFETY_TABLES = Object.freeze([
