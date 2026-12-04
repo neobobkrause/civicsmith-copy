@@ -122,7 +122,11 @@ const bodyOf = (k, id) => byScheme(k, id, (s) => s && Array.isArray(s.entity_kin
 /* The reading of a capture, through extraction (its R30's `readingOf`). */
 /** @param {Kernel} k @param {string} sha */
 function readingOf(k, sha) {
-  try { const r = k.extraction.readingOf(sha); return /** @type {FollowedReading | null} */ (r && r.reading ? r.reading : null); } catch { return null; }
+  try {
+    /* no extraction reads nothing (as the TypeError of reading through none was caught, before) */
+    const x = k.extraction;
+    if (!x) return null;
+    const r = x.readingOf(sha); return /** @type {FollowedReading | null} */ (r && r.reading ? r.reading : null); } catch { return null; }
 }
 /** @param {FollowedReading} reading */
 function rowsOf(reading) {

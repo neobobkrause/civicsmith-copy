@@ -30,7 +30,7 @@ import { word, localize } from "../setup-words/index.mjs";
 
 export { EVENTS_SCHEMA, EVENT_CHECKS, USE_KINDS, OUTCOMES };
 
-/** @import { SqlValue, RecordCore, MintExhausted, JsonValue, JsonRecord, GateRefusal, TableEntry, Rebuild, Refusal as RecordRefusal } from '../record-core/index.mjs' */
+/** @import { SqlValue, RecordCore, MintExhausted, JsonValue, JsonRecord, GateRefusal, TableEntry, Rebuild, NotAFunction, Refusal as RecordRefusal } from '../record-core/index.mjs' */
 /** @import { Membership, NoSuchProjectRefusal } from '../membership/index.mjs' */
 /** @import { NotAnAdmin, ListenerRefused } from '../member-roster/index.mjs' */
 /** @import { View, FlowStage } from '../../../jurisdictions/types.mjs' */
@@ -72,11 +72,13 @@ export { EVENTS_SCHEMA, EVENT_CHECKS, USE_KINDS, OUTCOMES };
  * @property {string} [event_id]
  * @property {string} [answer]
  * @property {number} [bound]
+ * @property {never} [dated_fact_id] never set: a dated fact not held is answered as `NoSuchDatedFact`, apart from this kind
+ * @property {never} [prefix] never set: an id the mint could not draw is answered as record-core's `MintExhausted`
  */
 /** A refusal an act's transaction answers: a refusal of its own, a store gate's or an exhausted mint. @typedef {Refusal | GateRefusal | MintExhausted} TxRefusal */
 /**
  * The fields a refusal adds beside its reason and detail.
- * @typedef {{kinds?: string[], statuses?: string[], roles?: string[], values?: string[], audiences?: string[], extent_refusal?: JsonValue, module?: string, kind?: string, superseded_by?: number, attestation_id?: number, event_id?: string, answer?: string, bound?: number}} RefusalExtra
+ * @typedef {{kinds?: string[], statuses?: string[], roles?: string[], values?: string[], audiences?: string[], extent_refusal?: JsonValue, module?: string, kind?: string, superseded_by?: number, attestation_id?: number, event_id?: string, answer?: string, bound?: number, dated_fact_id?: never, prefix?: never}} RefusalExtra
  */
 /** A caller's own fields set beside a one-condition answer; they never replace its own. @typedef {{readonly [field: string]: string | number | boolean | null}} ExtraFields */
 /**
@@ -102,6 +104,11 @@ export { EVENTS_SCHEMA, EVENT_CHECKS, USE_KINDS, OUTCOMES };
 /** @typedef {{relation_id: number, from_event: string, to_event: string, kind: string, attestation_id: number, by_actor: string | null, at: string, withdrawn_actor: string | null, withdrawn_at: string | null, withdrawn_why: string | null}} RelationRow */
 /** `event_id` is null only for a rebuild asked of no event. @typedef {{event_id: string | null, start: string | null, end: string | null, precision: string | null, zone: string | null, value: string | null, attestation_id: number | null}} WhenCacheRow */
 /** @typedef {{classes: string, by_actor: string, at: string}} OptInRow */
+/**
+ * A table's classes as `declareTables` names them, beside the ones it gives every table: its rebuild as record-core's
+ * declaration takes it; no whole-store clause, no columns cleared and no purge or expunge class of its own.
+ * @typedef {{keys: string[], derive?: string, key?: string[], rebuild?: Rebuild | NotAFunction, from?: string[], sight?: string, export?: string, version_chain?: boolean, whole?: never, clears?: never, purge?: never, expunge?: never}} TableGiven
+ */
 /** A row to insert, by column. @typedef {{readonly [column: string]: SqlValue | undefined}} InsertRow */
 
 /* -- answers -- */
@@ -163,7 +170,7 @@ export { EVENTS_SCHEMA, EVENT_CHECKS, USE_KINDS, OUTCOMES };
 /**
  * @typedef {{ok: true, a: string, b: string, answer: string, why?: OrderWhy, basis?: "dates" | "cited", cited?: {relation_id: number, from: string, to: string, grade: RelationGrade, agrees: boolean}[], relation_id?: number, grade?: RelationGrade, relation_ids?: number[], dates_why?: OrderWhy, says?: string}} Sequence
  */
-/** R29: a bounded, ordered list. @template I @typedef {{items: (I & {order: Order})[], placed_nowhere: I[], limit: number, truncated: boolean}} Bounded */
+/** R29: a bounded, ordered list (never a date that could not be read: no `bad`). @template I @typedef {{items: (I & {order: Order})[], placed_nowhere: I[], limit: number, truncated: boolean, bad?: never}} Bounded */
 
 /* -- each public act's and read's answer -- */
 
@@ -181,7 +188,7 @@ export { EVENTS_SCHEMA, EVENT_CHECKS, USE_KINDS, OUTCOMES };
 /** @typedef {{ok: true, already: true, relation_id: number} | {ok: true, relation: RelationView} | TxRefusal | NoSuchEvent | NoSuchDatedFact | NoSuchProjectRefusal<unknown>} RelateAnswer */
 /** @typedef {{ok: true, already?: true, relation: RelationView} | Refusal} WithdrawRelationAnswer */
 /** @typedef {{ok: true, already?: true, act_id: string, event_id: string} | Refusal | NoSuchEvent} AliasAnswer */
-/** @typedef {{ok: true, found: true, act_id: string, event_id: string} | {ok: true, found: false, act_id: string | null}} EventForActAnswer */
+/** @typedef {{ok: true, found: true, act_id: string, event_id: string} | {ok: true, found: false, act_id: unknown}} EventForActAnswer */
 /** @typedef {{ok: true, found: true, alias_of?: string, asked?: string, event: EventView} | {ok: true, found: false, event_id: string} | Refusal} ReadEventAnswer */
 /** @typedef {{ok: true, entity: string, count: number, events: (EventItem & {order: Order})[], placed_nowhere: EventItem[], limit: number, truncated: boolean} | Refusal} EventsForAnswer */
 /** @typedef {Timeline | Refusal} TimelineAnswer */
@@ -273,7 +280,7 @@ export { EVENTS_SCHEMA, EVENT_CHECKS, USE_KINDS, OUTCOMES };
 /** R16: an onEventChanged listener's function. @typedef {(change: EventChange) => void} ChangeListener */
 /** R30: an event source's function. @typedef {(q: SourceQuery) => SourceAnswer} SourceFn */
 /** R35: the host an owner's read names: a Durable Object state or its storage. @typedef {{readonly storage?: object | null}} OwnerHost */
-/** R35: an owner's read (`owner.mjs`), or why it was not read. @typedef {OwnerRead | ViewerMissing | {refused: string, why: string} | undefined} OwnerAnswer */
+/** R35: an owner's read (`owner.mjs`), or why it was not read. @typedef {OwnerRead | ViewerMissing | {refused: string, why: string}} OwnerAnswer */
 /**
  * What the following, owner, uses and recorded files reach of an instance (`#kernel()`), and nothing else. Each member
  * does what the private method it wraps does.
@@ -410,7 +417,7 @@ const patternOf = (prefix) => {
 };
 const ACT_RE = patternOf("ACT");
 const EVT_RE = patternOf("EVT");
-/** @param {readonly string[]} list @param {unknown} v @returns {v is string} */
+/** @param {readonly string[]} list @param {unknown} v @returns {boolean} */
 const isOneOf = (list, v) => typeof v === "string" && list.includes(v);
 /* A date or span that could not be read (`time.mjs`), told as `if (d.bad)` tells it. */
 /** @template {{bad?: never}} T @param {T | BadDate} d @returns {d is BadDate} */
@@ -419,13 +426,20 @@ const isBad = (d) => !!d.bad;
 /** @param {unknown} e @returns {GateRefusal | MintExhausted | null} */
 const refusalOf = (e) => (e !== null && (typeof e === "object" || typeof e === "function") && "refusal" in e && e.refusal
   ? /** @type {GateRefusal | MintExhausted} */ (e.refusal) : null);
-/** @param {unknown} v @returns {v is number} */
+/** @param {unknown} v @returns {boolean} */
 const isInt = (v) => typeof v === "number" && Number.isInteger(v);
 /** @param {unknown} v @returns {v is readonly unknown[]} */
 const isList = (v) => Array.isArray(v);
+/* A function handed to a listener slot, read as the slot's kind (its use is the registering module's contract). */
+/** @param {unknown} v @returns {v is WhenListener} */
+const isWhenListener = (v) => typeof v === "function";
+/** @param {unknown} v @returns {v is ChangeListener} */
+const isChangeListener = (v) => typeof v === "function";
+/** @param {unknown} v @returns {v is SourceFn} */
+const isSourceFn = (v) => typeof v === "function";
 /** @param {unknown} v @returns {v is Given} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-/** @param {unknown} v @returns {v is string} */
+/** @param {unknown} v @returns {boolean} */
 const said = (v) => typeof v === "string" && v.trim() !== "";
 /** @param {string} reason @param {string} detail @param {RefusalExtra} [extra] @returns {Refusal} */
 const refuse = (reason, detail, extra = {}) => ({ ok: false, reason, detail, ...extra });
@@ -447,8 +461,15 @@ const classesOf = (s) => /** @type {string[]} */ (json(s) || []);
 const messageOf = (e) => (e !== null && (typeof e === "object" || typeof e === "function") && "message" in e ? e.message : undefined);
 
 class ListenerFailure extends Error {
-  /** @param {string} module @param {unknown} cause */
-  constructor(module, cause) { super(`${module}: ${String(cause && messageOf(cause) || cause).slice(0, 200)}`); /** @type {string} */ this.module = module; }
+  /**
+   * @param {string} failed the module whose listener failed
+   * @param {unknown} cause
+   */
+  constructor(failed, cause) {
+    super(`${failed}: ${String(cause && messageOf(cause) || cause).slice(0, 200)}`);
+    /** @type {string} */
+    this.module = failed;
+  }
 }
 
 /* R39, R78 (record-core): the one-home checks, asked by the store gate before every write to these tables. */
@@ -593,7 +614,7 @@ export class Events {
    *  purge. */
   /** @returns {{ok: true} | RecordRefusal} */
   declareTables() {
-    /** @param {string} name @param {{keys: string[], derive?: string, key?: string[], rebuild?: Rebuild, from?: string[], sight?: string, export?: string, version_chain?: boolean}} cls @returns {TableEntry} */
+    /** @param {string} name @param {TableGiven} cls @returns {TableEntry} */
     const t = (name, cls) => ({ name, purge: "clear", expunge: "none", export: "yes", sight: "source", derive: "stored",
                                 version_chain: false, ...cls });
     return this.#record.declareTable("events", [
@@ -703,17 +724,17 @@ export class Events {
    * @returns {DatedFactAnswer}
    */
   recordDatedFact({ captureSha, extent, kind, value, method, question = null, by = null } = {}) {
-    if (!said(captureSha)) return theirs(noSha(localize("events.index.a_dated_fact_is_a", "a dated fact is a captured document's own statement, named by its capture sha256")));
+    if (!(typeof captureSha === "string" && said(captureSha))) return theirs(noSha(localize("events.index.a_dated_fact_is_a", "a dated fact is a captured document's own statement, named by its capture sha256")));
     const held = this.#heldCapture(captureSha, by);
     if (!held) return refuse("CAPTURE_NOT_HELD", localize("events.index.the_record_holds_no_such", "the record holds no such capture you can see"));
     if (!isObj(extent)) return refuse("NO_EXTENT", localize("events.index.a_dated_fact_names_the", "a dated fact names the extent of the capture that states it"));
     const bad = this.#extentRefusal(held.sha, extent);
     if (bad) return bad;
-    if (!isOneOf(DATED_KINDS, kind)) return refuse("UNKNOWN_DATED_KIND", localize("events.index.a_dated_fact_is_one", "a dated fact is one of {DATED_KINDS}", { DATED_KINDS: String(DATED_KINDS.join(", ")) }), { kinds: [...DATED_KINDS] });
+    if (!(typeof kind === "string" && isOneOf(DATED_KINDS, kind))) return refuse("UNKNOWN_DATED_KIND", localize("events.index.a_dated_fact_is_one", "a dated fact is one of {DATED_KINDS}", { DATED_KINDS: String(DATED_KINDS.join(", ")) }), { kinds: [...DATED_KINDS] });
     const d = readDate(value, this.zone());
     if (isBad(d)) return refuse("BAD_DATE", d.bad);
-    if (!said(method)) return refuse("NO_METHOD", localize("events.index.a_dated_fact_says_how", "a dated fact says how its date was read (a member's reading, a reader, OCR, office metadata)"));
-    if (question !== null && question !== undefined && !(said(question) && this.#questionSeen(question.trim(), by)))
+    if (!(typeof method === "string" && said(method))) return refuse("NO_METHOD", localize("events.index.a_dated_fact_says_how", "a dated fact says how its date was read (a member's reading, a reader, OCR, office metadata)"));
+    if (question !== null && question !== undefined && !(typeof question === "string" && said(question) && this.#questionSeen(question.trim(), by)))
       return refuse("QUESTION_NOT_HELD", localize("events.index.no_question_with_that_id", "no question with that id is held where you can see it; a question is an inquiry the record holds"));
     return this.#record.transact(() => this.#holdFact({ sha: held.sha, bundleId: held.bundleId, extent, kind, date: d,
       method: method.trim().slice(0, 400), by, question: question == null ? null : String(question).trim() }));
@@ -758,15 +779,21 @@ export class Events {
   /* R48: the question beside the row, to a viewer who may see that inquiry; withheld as absent from any other. */
   /** @param {DatedFactRow} r @param {unknown} [viewer] @returns {DatedFactView} */
   #factView(r, viewer = null) {
-    const q = r.question == null ? { question: null } : this.#questionSeen(r.question, viewer) ? { question: r.question } : {};
-    return { dated_fact_id: r.dated_fact_id, capture_sha: r.capture_sha, extent: json(r.extent), source_row: r.source_row ?? null,
-             kind: r.kind, value: r.value, precision: r.precision, zone: r.zone, method: r.method, grade: r.grade,
-             ...(r.upper_bound ? { upper_bound: true, label: word("events.label.text") } : {}), by: r.by_actor, at: r.at, ...q };
+    /** @type {{question?: string | null}} */
+    let q = {};
+    if (r.question == null) q = { question: null }; else if (this.#questionSeen(r.question, viewer)) q = { question: r.question };
+    /** @type {{upper_bound?: true, label?: string}} */
+    let bound = {};
+    if (r.upper_bound) bound = { upper_bound: true, label: word("events.label.text") };
+    const view = { dated_fact_id: r.dated_fact_id, capture_sha: r.capture_sha, extent: json(r.extent), source_row: r.source_row ?? null,
+                   kind: r.kind, value: r.value, precision: r.precision, zone: r.zone, method: r.method, grade: r.grade,
+                   ...bound, by: r.by_actor, at: r.at, ...q };
+    return view;
   }
   /* R1, R48: whether `viewer` may see the inquiry bundle a question names (record-core R37's object_type). */
   /** @param {unknown} id @param {unknown} viewer @returns {boolean} */
   #questionSeen(id, viewer) {
-    const b = said(id) ? this.#one(`SELECT bundle_id FROM bundles WHERE bundle_id=? AND object_type='inquiry'`, id) : null;
+    const b = typeof id === "string" && said(id) ? this.#one(`SELECT bundle_id FROM bundles WHERE bundle_id=? AND object_type='inquiry'`, id) : null;
     return !!b && viewer != null && this.#sees(b.bundle_id, viewer);
   }
 
@@ -780,9 +807,9 @@ export class Events {
     const member = typeof by === "string" ? by.replace(/^member:/, "") : null;
     const admin = !!member && !!m && typeof m.isAdministrator === "function" && m.isAdministrator(member);
     if (!admin || isMachineIdentity(by)) return notAnAdmin(by, localize("events.index.choosing_which_readings_dates_are", "choosing which readings' dates are held"));
-    if (!isList(captureClasses) || !captureClasses.every(said))
+    if (!isList(captureClasses) || !captureClasses.every((c) => typeof c === "string" && said(c)))
       return refuse("NO_CLASSES", localize("events.index.the_opt_in_set_is", "the opt-in set is a list of capture classes (content-type keys), empty for none"));
-    const classes = [...new Set(captureClasses.map((c) => c.trim()))].sort();
+    const classes = [...new Set(captureClasses.flatMap((c) => (typeof c === "string" ? [c.trim()] : [])))].sort();
     const at = this.#instant();
     this.#sql.exec(`INSERT INTO event_read_optin (classes, by_actor, at) VALUES (?,?,?)`, JSON.stringify(classes), stamp(by), at);
     return { ok: true, captureClasses: classes, by: stamp(by), at,
@@ -801,7 +828,7 @@ export class Events {
   /** @param {AfterReadArgs} [args] @returns {AfterReadAnswer} */
   afterRead({ captureSha, captureClass, reading } = {}) {
     const set = this.readOptIn().captureClasses;
-    if (!isOneOf(set, captureClass)) return { ok: true, held: 0, why: word("events.why.capture_class_opt") };
+    if (!(typeof captureClass === "string" && isOneOf(set, captureClass))) return { ok: true, held: 0, why: word("events.why.capture_class_opt") };
     const held = this.#heldCapture(captureSha, null);
     if (!held) return { ok: true, held: 0, why: word("events.why.record_holds_capture") };
     /** @type {DatedFactView[]} */
@@ -824,7 +851,7 @@ export class Events {
    * @returns {EditActsAnswer}
    */
   recordEditActs({ captureSha, by = null } = {}) {
-    if (!said(captureSha)) return theirs(noSha(localize("events.index.edit_acts_are_read_from", "edit acts are read from a captured office document, named by its capture sha256")));
+    if (!(typeof captureSha === "string" && said(captureSha))) return theirs(noSha(localize("events.index.edit_acts_are_read_from", "edit acts are read from a captured office document, named by its capture sha256")));
     const held = this.#heldCapture(captureSha, by);
     if (!held) return refuse("CAPTURE_NOT_HELD", localize("events.index.the_record_holds_no_such", "the record holds no such capture you can see"));
     const c = this.#content;
@@ -843,7 +870,7 @@ export class Events {
         if (v == null || v === "") continue;
         const d = readDate(v, zone);
         if (isBad(d)) { skipped.push({ field, value: v, why: d.bad }); continue; }
-        const method = localize("events.index.office_metadata_the_files_field", "office metadata: the file's {field} value{v1}; what the file states about itself, never a finding", { field: String(field), v1: String(said(who) ? word("events.transact.file_writes", { by: field === "created" ? localize("events.index.author", "author") : word("events.transact.last_modified"),
+        const method = localize("events.index.office_metadata_the_files_field", "office metadata: the file's {field} value{v1}; what the file states about itself, never a finding", { field: String(field), v1: String(typeof who === "string" && said(who) ? word("events.transact.file_writes", { by: field === "created" ? localize("events.index.author", "author") : word("events.transact.last_modified"),
                                                                who: String(who).slice(0, 200) }) : "") });
         out.push(this.#holdFact({ sha: held.sha, bundleId: held.bundleId,
           extent: { kind: "envelope", item: "core-property", name: field }, kind, date: d, method, by }).dated_fact);
@@ -858,7 +885,7 @@ export class Events {
    * @returns {DatedFactsAnswer}
    */
   datedFactsFor({ captureSha, viewer = null } = {}) {
-    if (!said(captureSha)) return theirs(noSha(localize("events.index.dated_facts_are_read_for", "dated facts are read for a captured document, by its capture sha256")));
+    if (!(typeof captureSha === "string" && said(captureSha))) return theirs(noSha(localize("events.index.dated_facts_are_read_for", "dated facts are read for a captured document, by its capture sha256")));
     const rows = /** @type {DatedFactRow[]} */ (this.#rows(`SELECT * FROM dated_facts WHERE capture_sha=? ORDER BY extent, source_row, kind, value`, captureSha.trim().toLowerCase()));
     const sees = this.#seer(viewer);
     const seen = rows.filter((r) => sees(r.bundle_id));
@@ -872,7 +899,7 @@ export class Events {
   /* An event id resolved through a merge alias to the event it lives on, or null. */
   /** @param {unknown} eventId @returns {string | null} */
   #resolve(eventId) {
-    if (!said(eventId)) return null;
+    if (!(typeof eventId === "string" && said(eventId))) return null;
     let id = eventId.trim();
     for (let i = 0; i < 64; i++) {
       const r = /** @type {{event_id: string, alias_of: string | null} | null} */ (this.#one(`SELECT event_id, alias_of FROM events WHERE event_id=?`, id));
@@ -890,26 +917,26 @@ export class Events {
   #attestationFrom(a, by) {
     if (!isObj(a)) return refuse("NO_ATTESTATION", localize("events.index.an_attestation_is_a_held", "an attestation is a held dated fact, a passage of a captured document, or a member's testimony"));
     if (a.datedFactId !== undefined) {
-      const f = said(a.datedFactId) ? /** @type {DatedFactRow | null} */ (this.#one(`SELECT * FROM dated_facts WHERE dated_fact_id=?`, a.datedFactId.trim())) : null;
+      const f = typeof a.datedFactId === "string" && said(a.datedFactId) ? /** @type {DatedFactRow | null} */ (this.#one(`SELECT * FROM dated_facts WHERE dated_fact_id=?`, a.datedFactId.trim())) : null;
       if (!f || !this.#sees(f.bundle_id, by)) return noSuchDatedFact(typeof a.datedFactId === "string" ? a.datedFactId : null);
       return { ok: true, row: { form: "dated_fact", dated_fact_id: f.dated_fact_id, capture_sha: f.capture_sha, extent: f.extent,
         source_row: f.source_row, statement: null, value: f.value, precision: f.precision, zone: f.zone,
         bundle_id: f.bundle_id, grade: f.grade, upper_bound: f.upper_bound } };
     }
     if (a.captureSha !== undefined) {
-      if (!said(a.captureSha)) return theirs(noSha(localize("events.index.an_attestation_from_a_captured", "an attestation from a captured document names its capture sha256")));
+      if (!(typeof a.captureSha === "string" && said(a.captureSha))) return theirs(noSha(localize("events.index.an_attestation_from_a_captured", "an attestation from a captured document names its capture sha256")));
       const held = this.#heldCapture(a.captureSha, by);
       if (!held) return refuse("CAPTURE_NOT_HELD", localize("events.index.the_record_holds_no_such", "the record holds no such capture you can see"));
       if (!isObj(a.extent)) return refuse("NO_EXTENT", localize("events.index.a_capture_attestation_names_the", "a capture attestation names the extent that attests the event"));
       const bad = this.#extentRefusal(held.sha, a.extent);
       if (bad) return bad;
       return { ok: true, row: { form: "extent", dated_fact_id: null, capture_sha: held.sha, extent: canonicalExtent(a.extent),
-        source_row: isInt(a.sourceRow) ? a.sourceRow : null, statement: null, value: null, precision: null, zone: null,
+        source_row: typeof a.sourceRow === "number" && isInt(a.sourceRow) ? a.sourceRow : null, statement: null, value: null, precision: null, zone: null,
         bundle_id: held.bundleId, grade: this.#captureGrade(held.sha) } };
     }
     if (a.testimony !== undefined) {
-      if (!said(a.testimony)) return refuse("NO_STATEMENT", localize("events.index.testimony_carries_the_member_s", "testimony carries the member's own account of the event"));
-      if (!said(by) || isMachineIdentity(by)) return refuse("MEMBER_ACT_ONLY", localize("events.index.testimony_is_a_member_s", "testimony is a member's own account, never the machine's"));
+      if (!(typeof a.testimony === "string" && said(a.testimony))) return refuse("NO_STATEMENT", localize("events.index.testimony_carries_the_member_s", "testimony carries the member's own account of the event"));
+      if (!(typeof by === "string" && said(by)) || isMachineIdentity(by)) return refuse("MEMBER_ACT_ONLY", localize("events.index.testimony_is_a_member_s", "testimony is a member's own account, never the machine's"));
       /** @type {StatedDate | null} */
       let date = null;
       if (a.value !== undefined && a.value !== null) {
@@ -920,7 +947,7 @@ export class Events {
       /** @type {string | null} */
       let bundleId = null;
       if (a.project !== undefined && a.project !== null) {
-        const p = said(a.project) ? /** @type {{bundle_id: string} | null} */ (this.#one(`SELECT bundle_id FROM bundles WHERE bundle_id=? AND object_type='project'`, a.project.trim())) : null;
+        const p = typeof a.project === "string" && said(a.project) ? /** @type {{bundle_id: string} | null} */ (this.#one(`SELECT bundle_id FROM bundles WHERE bundle_id=? AND object_type='project'`, a.project.trim())) : null;
         if (!p || !this.#sees(p.bundle_id, by)) return noSuchProject(a.project);
         bundleId = p.bundle_id;
       }
@@ -943,7 +970,7 @@ export class Events {
   /* R6: a concerns end, an entity or another event; a hypothesis id is never held (R39). */
   /** @param {unknown} end @returns {Refusal | NoSuchEvent | null} */
   #concernRefusal(end) {
-    if (!said(end)) return theirs(noEntity(localize("events.index.an_event_concerns_a_registered", "an event concerns a registered subject or another event, named by its id")));
+    if (!(typeof end === "string" && said(end))) return theirs(noEntity(localize("events.index.an_event_concerns_a_registered", "an event concerns a registered subject or another event, named by its id")));
     if (isHypothesisId(end)) return refuse("HYPOTHESIS_ID", localize("events.index.a_hypothesis_is_never_what", "a hypothesis is never what an event concerns (K1467)"));
     if (EVT_RE.test(end)) return this.has(end) ? null : noSuchEvent(end);
     const e = this.#ents;
@@ -953,11 +980,11 @@ export class Events {
   /* R11: a participant's refusals after its event: the entity, the role, the attestation, the vote. */
   /** @param {Given} p @param {{attestationGiven?: boolean}} [opts] @returns {Refusal | null} */
   #participantRefusal({ entityId, role, attestation, voteValue }, { attestationGiven = true } = {}) {
-    if (!said(entityId)) return theirs(noEntity(localize("events.index.a_participant_is_a_registered", "a participant is a registered subject, named by its id")));
+    if (!(typeof entityId === "string" && said(entityId))) return theirs(noEntity(localize("events.index.a_participant_is_a_registered", "a participant is a registered subject, named by its id")));
     if (isHypothesisId(entityId)) return refuse("HYPOTHESIS_ID", localize("events.index.a_hypothesis_is_never_a", "a hypothesis is never a participant (K1467)"));
     const e = this.#ents;
     if (!e || !e.has(entityId)) return theirs(noSuchEntity(entityId));
-    if (!isOneOf(ROLES, role))
+    if (!(typeof role === "string" && isOneOf(ROLES, role)))
       return refuse("UNKNOWN_ROLE", localize("events.index.a_role_is_one_of", "a role is one of {ROLES}; a payer or payee lives on the money fact, never on an event", { ROLES: String(ROLES.join(", ")) }),
                     { roles: [...ROLES] });
     if (!attestationGiven || attestation === undefined || attestation === null)
@@ -972,7 +999,7 @@ export class Events {
   #voteEntries() {
     const voc = this.view().vocabulary;
     const list = isObj(voc) && isList(voc.vote_values)
-      ? voc.vote_values.flatMap((x) => (isObj(x) && said(x.value) ? [{ value: x.value, label: x.label }] : [])) : [];
+      ? voc.vote_values.flatMap((x) => (isObj(x) && typeof x.value === "string" && said(x.value) ? [{ value: x.value, label: x.label }] : [])) : [];
     return list.length ? list : null;
   }
   /** @returns {string[] | null} */
@@ -982,7 +1009,7 @@ export class Events {
      `value` is held (K1788). With none held, the value is kept as written, unchecked. */
   /** @param {unknown} voteValue @param {{fromSource?: boolean}} [opts] @returns {{ok: true, value: string} | Refusal} */
   #voteMatch(voteValue, { fromSource = false } = {}) {
-    if (!said(voteValue)) return refuse("NO_VOTE_VALUE", localize("events.index.a_vote_is_held_with", "a vote is held with the value the record states"));
+    if (!(typeof voteValue === "string" && said(voteValue))) return refuse("NO_VOTE_VALUE", localize("events.index.a_vote_is_held_with", "a vote is held with the value the record states"));
     const v = voteValue.trim(), entries = this.#voteEntries();
     if (!entries) return { ok: true, value: v };
     const hit = entries.find((x) => x.value === v) || (fromSource ? entries.find((x) => x.label === v) : null);
@@ -1001,7 +1028,7 @@ export class Events {
    */
   createEvent(args = {}) {
     const useKind = args && args.kind;
-    if (isOneOf(USE_KINDS, useKind))
+    if (typeof useKind === "string" && isOneOf(USE_KINDS, useKind))
       return refuse("USE_NEEDS_ITS_ACT", localize("events.index.an_event_of_kind_kind", "an event of kind {kind} is held only with its provision, reason and outcome: it is recorded with op={v1}", { kind: String(useKind), v1: String(useKind === "assessment" ? "assessmentrecord" : "discretionrecord") }), { kind: useKind });
     const c = this.#checkCreate(args || {});
     return c.ok ? this.#writeEvent(c) : c;
@@ -1009,8 +1036,8 @@ export class Events {
   /* R6's refusals, in order, writing nothing: the kind, the status, the attestations, the concerns, the participants. */
   /** @param {CreateArgs} [args] @returns {CheckedCreate | Refusal | NoSuchEvent | NoSuchDatedFact | NoSuchProjectRefusal<unknown>} */
   #checkCreate({ kind, status = "EventScheduled", where = null, concerns = [], attestations, participants = [], by = null } = {}) {
-    if (!isOneOf(EVENT_KINDS, kind)) return refuse("UNKNOWN_EVENT_KIND", localize("events.index.an_event_is_one_of", "an event is one of {EVENT_KINDS}", { EVENT_KINDS: String(EVENT_KINDS.join(", ")) }), { kinds: [...EVENT_KINDS] });
-    if (!isOneOf(STATUSES, status)) return refuse("UNKNOWN_STATUS", localize("events.index.a_status_is_one_of", "a status is one of {STATUSES}", { STATUSES: String(STATUSES.join(", ")) }), { statuses: [...STATUSES] });
+    if (!(typeof kind === "string" && isOneOf(EVENT_KINDS, kind))) return refuse("UNKNOWN_EVENT_KIND", localize("events.index.an_event_is_one_of", "an event is one of {EVENT_KINDS}", { EVENT_KINDS: String(EVENT_KINDS.join(", ")) }), { kinds: [...EVENT_KINDS] });
+    if (!(typeof status === "string" && isOneOf(STATUSES, status))) return refuse("UNKNOWN_STATUS", localize("events.index.a_status_is_one_of", "a status is one of {STATUSES}", { STATUSES: String(STATUSES.join(", ")) }), { statuses: [...STATUSES] });
     if (!isList(attestations) || !attestations.length)
       return refuse("NO_ATTESTATION", localize("events.index.an_event_is_held_only", "an event is held only with at least one attestation"));
     /** @type {AttestationDraft[]} */
@@ -1025,13 +1052,13 @@ export class Events {
       const q = isObj(p) ? p : {};
       const r = this.#participantRefusal(q);
       if (r) return r;
-      if (!(isInt(q.attestation) && q.attestation >= 0 && q.attestation < rows.length))
+      if (!(typeof q.attestation === "number" && isInt(q.attestation) && q.attestation >= 0 && q.attestation < rows.length))
         return refuse("NO_ATTESTATION", localize("events.index.a_participant_names_the_attestation", "a participant names the attestation that states it, by its index in attestations"));
       /* what #writeEvent reads of it, each member as checked above */
       parts.push({ entityId: String(q.entityId), role: String(q.role), attestation: q.attestation,
                    voteValue: q.role === "voted" ? String(q.voteValue) : null });
     }
-    return { ok: true, kind, status, where: said(where) ? where : null, ends, rows, parts, by: stamp(by) };
+    return { ok: true, kind, status, where: typeof where === "string" && said(where) ? where : null, ends, rows, parts, by: stamp(by) };
   }
   /* R6: the checked event written in one transaction; `facet(eventId, attIds)` writes a use's own rows there (R43). */
   /**
@@ -1045,7 +1072,7 @@ export class Events {
       const id = this.#record.allocId("EVT", at.slice(0, 4));
       if (!id || "ok" in id || !id.id) return id;
       const eventId = id.id;
-      this.#insert("events", { event_id: eventId, kind, status, where_text: said(where) ? where.trim().slice(0, 400) : null,
+      this.#insert("events", { event_id: eventId, kind, status, where_text: typeof where === "string" && said(where) ? where.trim().slice(0, 400) : null,
                                by_actor: stamp(by), at, alias_of: null });
       const attIds = rows.map((r) => this.#addAttestation(eventId, r, by));
       for (const end of [...new Set(ends)])
@@ -1091,7 +1118,7 @@ export class Events {
     if (!r.ok) return r;
     const same = this.#sameAttestation(id, r.row);
     if (same) return { ok: true, already: true, event_id: id, attestation_id: same };
-    return this.#tx(() => {
+    return this.#tx(/** @returns {{ok: true, already?: true, event_id: string, attestation_id: number}} */ () => {
       const aid = this.#addAttestation(id, r.row, by);
       this.#setWhen(id);
       return { ok: true, event_id: id, attestation_id: aid };
@@ -1119,7 +1146,7 @@ export class Events {
     if (a.value == null) return refuse("ATTESTATION_UNDATED", localize("events.index.an_attestation_with_no_date", "an attestation with no date of its own cannot govern when the event happened"));
     return this.#tx(() => {
       this.#sql.exec(`INSERT INTO event_choices (event_id, attestation_id, reason, by_actor, at) VALUES (?,?,?,?,?)`,
-                     id, a.attestation_id, said(reason) ? reason.trim().slice(0, REASON_MAX) : null, stamp(by), this.#instant());
+                     id, a.attestation_id, typeof reason === "string" && said(reason) ? reason.trim().slice(0, REASON_MAX) : null, stamp(by), this.#instant());
       const w = this.#setWhen(id);
       return { ok: true, event_id: id, governing: Number(a.attestation_id), when: w.after };
     });
@@ -1241,8 +1268,8 @@ export class Events {
         if (!r) throw new TypeError("Cannot read properties of undefined");
         return String(h[k] ?? "") === String(r[k] ?? "");
       });
-      out.set(id, !h || stale || !same ? { when: "undetermined", why: reason("events.why.cache_stale"), governing: null }
-                                         : { when: Events.#whenOfRow(h), governing: h.attestation_id });
+      if (!h || stale || !same) out.set(id, { when: "undetermined", why: reason("events.why.cache_stale"), governing: null });
+      else out.set(id, { when: Events.#whenOfRow(h), governing: h.attestation_id });
     }
     return out;
   }
@@ -1271,7 +1298,7 @@ export class Events {
     let attRow = null;
     /** @type {number | null} */
     let attId = null;
-    if (isInt(attestation)) {
+    if (typeof attestation === "number" && isInt(attestation)) {
       const a = this.#one(`SELECT attestation_id FROM event_attestations WHERE attestation_id=? AND event_id=? AND serves='event'`, attestation, id);
       if (!a) return refuse("NO_SUCH_ATTESTATION", localize("events.index.that_event_holds_no_such", "that event holds no such attestation"));
       attId = Number(a.attestation_id);
@@ -1286,7 +1313,7 @@ export class Events {
                               AND superseded_by IS NULL`, id, entityId, role, attId));
       if (dup) return { ok: true, already: true, event_id: id, participant_id: Number(dup.participant_id) };
     }
-    return this.#tx(() => {
+    return this.#tx(/** @returns {{ok: true, already?: true, event_id: string, participant_id: number, attestation_id?: number}} */ () => {
       const aid = attId ?? this.#addAttestation(id, /** @type {AttestationDraft} read above when no id was given */ (attRow), by);
       if (attId === null) this.#setWhen(id);
       const pid = this.#insert("event_participants", { event_id: id, entity_id: String(entityId), role: String(role),
@@ -1301,12 +1328,12 @@ export class Events {
    * @returns {CorrectionAnswer}
    */
   correctParticipant({ participantId, entityId, reason, by = null } = {}) {
-    if (!said(reason)) return refuse("NO_REASON", localize("events.index.a_correction_says_why_the", "a correction says why the participant was wrong; it is kept beside the row"));
+    if (!(typeof reason === "string" && said(reason))) return refuse("NO_REASON", localize("events.index.a_correction_says_why_the", "a correction says why the participant was wrong; it is kept beside the row"));
     const p = /** @type {ParticipantRow | null} */ (this.#one(`SELECT * FROM event_participants WHERE participant_id=?`, Number(participantId)));
     if (!p) return refuse("NO_SUCH_PARTICIPANT", localize("events.index.no_participant_with_that_id", "no participant with that id is held"));
     if (p.superseded_by != null) return refuse("PARTICIPANT_SUPERSEDED", localize("events.index.that_row_was_already_corrected", "that row was already corrected; correct the row that replaced it"),
                                                { superseded_by: Number(p.superseded_by) });
-    if (!said(entityId)) return theirs(noEntity(localize("events.index.a_correction_names_the_subject", "a correction names the subject the participant is, by its id")));
+    if (!(typeof entityId === "string" && said(entityId))) return theirs(noEntity(localize("events.index.a_correction_names_the_subject", "a correction names the subject the participant is, by its id")));
     if (isHypothesisId(entityId)) return refuse("HYPOTHESIS_ID", localize("events.index.a_hypothesis_is_never_a", "a hypothesis is never a participant (K1467)"));
     if (!this.#entsHeld.has(entityId)) return theirs(noSuchEntity(entityId));
     return this.#tx(() => {
@@ -1326,7 +1353,7 @@ export class Events {
 
   /** @param {unknown} by @returns {Refusal | null} */
   #memberAct(by) {
-    return !said(by) || isMachineIdentity(by)
+    return !(typeof by === "string" && said(by)) || isMachineIdentity(by)
       ? refuse("MEMBER_ACT_ONLY", localize("events.index.only_a_member_merges_or", "only a member merges or splits events; the machine's rows are corrected by a member's act")) : null;
   }
 
@@ -1337,7 +1364,7 @@ export class Events {
    */
   mergeEvents({ keep, absorb, reason, by = null } = {}) {
     const m = this.#memberAct(by); if (m) return m;
-    if (!said(reason)) return refuse("NO_REASON", localize("events.index.a_merge_says_why_the", "a merge says why the two records are one happening"));
+    if (!(typeof reason === "string" && said(reason))) return refuse("NO_REASON", localize("events.index.a_merge_says_why_the", "a merge says why the two records are one happening"));
     const k = this.#resolve(keep), a = this.#resolve(absorb);
     if (!k) return noSuchEvent(keep ?? null, { end: "keep" });
     if (!a) return noSuchEvent(absorb ?? null, { end: "absorb" });
@@ -1377,7 +1404,7 @@ export class Events {
    */
   splitEvent({ eventId, attestations, reason, by = null } = {}) {
     const m = this.#memberAct(by); if (m) return m;
-    if (!said(reason)) return refuse("NO_REASON", localize("events.index.a_split_says_why_one", "a split says why one record held two happenings"));
+    if (!(typeof reason === "string" && said(reason))) return refuse("NO_REASON", localize("events.index.a_split_says_why_one", "a split says why one record held two happenings"));
     const id = this.#resolve(eventId);
     if (!id) return noSuchEvent(eventId ?? null);
     const ids = isList(attestations) ? [...new Set(attestations.map(Number))] : [];
@@ -1417,25 +1444,30 @@ export class Events {
    * LISTENERS (R15, R16) AND EVENT SOURCES (R30).
    * ===================================================================== */
 
-  /** @template F @param {Listener<F>[]} list @param {string} module @param {F} fn @param {{slot: string}} extra @returns {{ok: true} | ListenerRefused} */
-  #listen(list, module, fn, extra) {
+  /* `fn` is any value: membership's check refuses one that is no function (LISTENER_MALFORMED); `isF` then reads the
+     function it let through as the slot's kind, and is never false there. */
+  /**
+   * @template F @param {Listener<F>[]} list @param {string} module @param {unknown} fn @param {{slot: string}} extra
+   * @param {(v: unknown) => v is F} isF @returns {{ok: true} | ListenerRefused}
+   */
+  #listen(list, module, fn, extra, isF) {
     const refused = listenerRefusal(list, module, fn, extra);
     if (refused) return refused;
-    list.push({ module, fn, seq: list.length });
+    if (isF(fn)) list.push({ module, fn, seq: list.length });
     /** @param {string} x @returns {number} */
     const rank = (x) => { const i = MODULE_ORDER.indexOf(x); return i === -1 ? Infinity : i; };
     list.sort((p, q) => (rank(p.module) - rank(q.module)) || (p.seq - q.seq));
     return { ok: true };
   }
   /** R15: run inside the transaction that changes an event's when_cache, with `{eventId, before, after}`. */
-  /** @param {string} module @param {WhenListener} fn @returns {{ok: true} | ListenerRefused} */
-  onWhenChanged(module, fn) { return this.#listen(this.#onWhen, module, fn, { slot: "onWhenChanged" }); }
+  /** @param {string} module @param {unknown} fn a `WhenListener`; any other value is refused @returns {{ok: true} | ListenerRefused} */
+  onWhenChanged(module, fn) { return this.#listen(this.#onWhen, module, fn, { slot: "onWhenChanged" }, isWhenListener); }
   /** R16: run after commit, for `when_moved` and `participant_re_resolved` (and merges and splits), with `at`. */
-  /** @param {string} module @param {ChangeListener} fn @returns {{ok: true} | ListenerRefused} */
-  onEventChanged(module, fn) { return this.#listen(this.#onChanged, module, fn, { slot: "onEventChanged" }); }
+  /** @param {string} module @param {unknown} fn a `ChangeListener`; any other value is refused @returns {{ok: true} | ListenerRefused} */
+  onEventChanged(module, fn) { return this.#listen(this.#onChanged, module, fn, { slot: "onEventChanged" }, isChangeListener); }
   /** R30: a later module's own acts, read into the timeline's "what we did" lane. */
-  /** @param {string} module @param {SourceFn} fn @returns {{ok: true} | ListenerRefused} */
-  registerEventSource(module, fn) { return this.#listen(this.#sources, module, fn, { slot: "registerEventSource" }); }
+  /** @param {string} module @param {unknown} fn a `SourceFn`; any other value is refused @returns {{ok: true} | ListenerRefused} */
+  registerEventSource(module, fn) { return this.#listen(this.#sources, module, fn, { slot: "registerEventSource" }, isSourceFn); }
 
   /* ===================================================================== *
    * RELATIONS (R17–R20).
@@ -1465,8 +1497,8 @@ export class Events {
    * @returns {RelateAnswer}
    */
   relate({ from, to, kind, attestation, by = null } = {}) {
-    if (!isOneOf(RELATION_KINDS, kind)) return refuse("UNKNOWN_RELATION", localize("events.index.a_relation_is_one_of", "a relation is one of {RELATION_KINDS}", { RELATION_KINDS: String(RELATION_KINDS.join(", ")) }), { kinds: [...RELATION_KINDS] });
-    if (!said(from) || !said(to)) return refuse("NO_ENDS", localize("events.index.a_relation_names_two_events", "a relation names two events by id: from and to"));
+    if (!(typeof kind === "string" && isOneOf(RELATION_KINDS, kind))) return refuse("UNKNOWN_RELATION", localize("events.index.a_relation_is_one_of", "a relation is one of {RELATION_KINDS}", { RELATION_KINDS: String(RELATION_KINDS.join(", ")) }), { kinds: [...RELATION_KINDS] });
+    if (!(typeof from === "string" && said(from)) || !(typeof to === "string" && said(to))) return refuse("NO_ENDS", localize("events.index.a_relation_names_two_events", "a relation names two events by id: from and to"));
     if (isHypothesisId(from) || isHypothesisId(to)) return refuse("HYPOTHESIS_ID", localize("events.index.a_hypothesis_is_never_an", "a hypothesis is never an end of an event's relation (K1467)"));
     const f = this.#resolve(from), t = this.#resolve(to);
     if (f && t && f === t) return refuse("SELF_RELATION", localize("events.index.a_relation_is_between_two", "a relation is between two distinct events"));
@@ -1479,7 +1511,7 @@ export class Events {
       if (isObj(attestation) && attestation.testimony !== undefined)
         return refuse("CAUSE_NEEDS_SOURCE", localize("events.index.a_cause_is_held_only", "a cause is held only as a named source's claim; a member's own hypothesis is not held here (K1467)"));
     } else if (kind === "precedes") {
-      if (machine || !said(by)) return refuse("MEMBER_ACT_ONLY", localize("events.index.only_a_member_records_which", "only a member records which of two events came first; the machine infers no order (R41)"));
+      if (machine || !(typeof by === "string" && said(by))) return refuse("MEMBER_ACT_ONLY", localize("events.index.only_a_member_records_which", "only a member records which of two events came first; the machine infers no order (R41)"));
     } else if (machine && kind !== "within")
       return refuse("RELATION_NOT_MACHINE", localize("events.index.the_machine_writes_no_relation", "the machine writes no relation but within (R41)"));
     const x = this.#attestationFrom(attestation, by);
@@ -1509,7 +1541,7 @@ export class Events {
    * @returns {WithdrawRelationAnswer}
    */
   withdrawRelation({ relationId, reason, by = null } = {}) {
-    if (!said(reason)) return refuse("NO_REASON", localize("events.index.a_withdrawal_says_why_the", "a withdrawal says why the relation was wrong; it is kept beside it"));
+    if (!(typeof reason === "string" && said(reason))) return refuse("NO_REASON", localize("events.index.a_withdrawal_says_why_the", "a withdrawal says why the relation was wrong; it is kept beside it"));
     const r = /** @type {RelationRow | null} */ (this.#one(`SELECT * FROM event_relations WHERE relation_id=?`, Number(relationId)));
     if (!r) return refuse("NO_SUCH_RELATION", localize("events.index.no_relation_with_that_id", "no relation with that id is held"));
     if (r.withdrawn_at) return { ok: true, already: true, relation: this.#relationView(r, "class:admin") };
@@ -1525,12 +1557,16 @@ export class Events {
     /** @param {string} id @returns {string | null} */
     const end = (id) => { const g = this.#governing(id); return g ? g.grade : null; };
     const source = a && a.capture_sha ? word("events.text.document_sha", { sha: String(a.capture_sha.slice(0, 12)) }) : word("events.text.member_testimony");
-    return { relation_id: Number(r.relation_id), from: r.from_event, to: r.to_event, kind: r.kind,
-             attestation: a ? this.#attestationView(a, viewer) : null,
-             grade: { assertion: a ? a.grade : null, ends: [end(r.from_event), end(r.to_event)] },
-             ...(r.kind === "stated_cause" ? { says: word("events.says.states_caused", { source }), asserted_by_record: false } : {}),
-             by: r.by_actor, at: r.at,
-             withdrawn: r.withdrawn_at ? { by: r.withdrawn_actor, at: r.withdrawn_at, reason: r.withdrawn_why } : null };
+    const attestation = a ? this.#attestationView(a, viewer) : null;
+    /** @type {RelationGrade} */
+    const grade = { assertion: a ? a.grade : null, ends: [end(r.from_event), end(r.to_event)] };
+    /** @type {{says?: string, asserted_by_record?: false}} */
+    let cause = {};
+    if (r.kind === "stated_cause") cause = { says: word("events.says.states_caused", { source }), asserted_by_record: false };
+    const view = { relation_id: Number(r.relation_id), from: r.from_event, to: r.to_event, kind: r.kind, attestation, grade,
+                   ...cause, by: r.by_actor, at: r.at,
+                   withdrawn: r.withdrawn_at ? { by: r.withdrawn_actor, at: r.withdrawn_at, reason: r.withdrawn_why } : null };
+    return view;
   }
 
   /* ===================================================================== *
@@ -1542,7 +1578,7 @@ export class Events {
    * @returns {AliasAnswer}
    */
   aliasAct({ actId, eventId, by = null } = {}) {
-    if (!said(actId) || !ACT_RE.test(actId.trim())) return refuse("NO_ACT", localize("events.index.an_act_is_named_by", "an act is named by its ACT- id"));
+    if (!(typeof actId === "string" && said(actId)) || !ACT_RE.test(actId.trim())) return refuse("NO_ACT", localize("events.index.an_act_is_named_by", "an act is named by its ACT- id"));
     const id = this.#resolve(eventId);
     if (!id) return noSuchEvent(eventId ?? null);
     const held = /** @type {{event_id: string} | null} */ (this.#one(`SELECT event_id FROM event_aliases WHERE alias=?`, actId.trim()));
@@ -1553,12 +1589,12 @@ export class Events {
   }
   /**
    * R21: the event an `ACT-` id names, through its alias.
-   * @param {string | null | undefined} actId
+   * @param {unknown} actId an `ACT-` id; any other value finds none, and is answered back as given
    * @returns {EventForActAnswer}
    */
   eventForAct(actId) {
     try {
-      const r = said(actId) ? /** @type {{event_id: string} | null} */ (this.#one(`SELECT event_id FROM event_aliases WHERE alias=?`, actId.trim())) : null;
+      const r = typeof actId === "string" && said(actId) ? /** @type {{event_id: string} | null} */ (this.#one(`SELECT event_id FROM event_aliases WHERE alias=?`, actId.trim())) : null;
       const id = r ? this.#resolve(r.event_id) : null;
       return id ? { ok: true, found: true, act_id: String(actId).trim(), event_id: id } : { ok: true, found: false, act_id: actId ?? null };
     } catch { return { ok: true, found: false, act_id: null }; }
@@ -1578,11 +1614,14 @@ export class Events {
   /** @param {AttestationRow} a @param {unknown} viewer @returns {AttestationView} */
   #attestationView(a, viewer) {
     const hidden = a.bundle_id != null && !this.#sees(a.bundle_id, viewer);
-    return { attestation_id: Number(a.attestation_id), form: a.form, dated_fact_id: a.dated_fact_id, capture_sha: a.capture_sha,
-             extent: json(a.extent), source_row: a.source_row ?? null,
-             ...(a.form === "testimony" ? { statement: a.statement, testimony: true } : {}),
-             date: a.value != null ? { value: a.value, precision: a.precision, zone: a.zone } : null,
-             grade: a.grade, by: hidden ? null : a.by_actor, at: a.at };
+    /** @type {{statement?: string | null, testimony?: true}} */
+    let told = {};
+    if (a.form === "testimony") told = { statement: a.statement, testimony: true };
+    const view = { attestation_id: Number(a.attestation_id), form: a.form, dated_fact_id: a.dated_fact_id, capture_sha: a.capture_sha,
+                   extent: json(a.extent), source_row: a.source_row ?? null, ...told,
+                   date: a.value != null ? { value: a.value, precision: a.precision, zone: a.zone } : null,
+                   grade: a.grade, by: hidden ? null : a.by_actor, at: a.at };
+    return view;
   }
   /* R12: the participant's entity resolution in the attesting capture, the strongest, beside the attestation's grade.
      `memo`, when given, keeps each capture's resolutions for the rest of one read (R50: a timeline's many participants). */
@@ -1616,14 +1655,19 @@ export class Events {
   #participantView(p, viewer, attById, memo = null) {
     const a = attById.get(Number(p.attestation_id)) || /** @type {AttestationRow | null} */ (this.#one(`SELECT * FROM event_attestations WHERE attestation_id=?`, p.attestation_id));
     const checked = p.role === "voted" && this.#voteValues() !== null;
-    return { participant_id: Number(p.participant_id), entity_id: p.entity_id, role: p.role,
-             ...(p.role === "voted" ? { vote_value: p.vote_value, vote_value_checked: checked,
-                 ...(checked ? {} : { vote_value_why: reason("events.vote_value_why") }) } : {}),
-             attestation_id: Number(p.attestation_id),
-             grades: { attestation: a ? a.grade : null, resolution: this.#resolutionGrade(p.entity_id, a, memo) },
-             by: p.by_actor, at: p.at,
-             superseded: p.superseded_by != null
-               ? { by_row: Number(p.superseded_by), by: p.superseded_actor, at: p.superseded_at, reason: p.superseded_why } : null };
+    /** @type {{vote_value?: string | null, vote_value_checked?: boolean, vote_value_why?: Why}} */
+    let vote = {};
+    if (p.role === "voted") {
+      if (checked) vote = { vote_value: p.vote_value, vote_value_checked: checked };
+      else vote = { vote_value: p.vote_value, vote_value_checked: checked, vote_value_why: reason("events.vote_value_why") };
+    }
+    const view = { participant_id: Number(p.participant_id), entity_id: p.entity_id, role: p.role, ...vote,
+                   attestation_id: Number(p.attestation_id),
+                   grades: { attestation: a ? a.grade : null, resolution: this.#resolutionGrade(p.entity_id, a, memo) },
+                   by: p.by_actor, at: p.at,
+                   superseded: p.superseded_by != null
+                     ? { by_row: Number(p.superseded_by), by: p.superseded_actor, at: p.superseded_at, reason: p.superseded_why } : null };
+    return view;
   }
 
   /* The one event view R26 answers, or null when the viewer may see none of its attestations (R40). */
@@ -1658,7 +1702,11 @@ export class Events {
       .filter((c) => attById.has(Number(c.attestation_id)))
       .map((c) => ({ attestation_id: Number(c.attestation_id), reason: c.reason, by: c.by_actor, at: c.at }));
     /** @type {EventView} */
-    const view = { event_id: id, kind: ev.kind, status: ev.status, where: ev.where_text, when, ...(why ? { why } : {}),
+    /** @type {{why?: Why, use?: never}} the view's why, where its when is undetermined (its use is set below) */
+    let told = {};
+    if (why) told = { why };
+    /** @type {EventView} */
+    const view = { event_id: id, kind: ev.kind, status: ev.status, where: ev.where_text, when, ...told,
              governing: when && when !== "undetermined" ? Number(w.governing) : null, concerns, within,
              attestations: atts.map((a) => this.#attestationView(a, viewer)), participants: parts, relations,
              choices, merges_and_splits: changes, by: ev.by_actor, at: ev.at };
@@ -1673,7 +1721,7 @@ export class Events {
    * @returns {ReadEventAnswer}
    */
   readEvent({ eventId, viewer = null } = {}) {
-    if (!said(eventId)) return refuse("NO_EVENT", localize("events.index.an_event_is_read_by", "an event is read by its id (op=event&id=EVT-…)"));
+    if (!(typeof eventId === "string" && said(eventId))) return refuse("NO_EVENT", localize("events.index.an_event_is_read_by", "an event is read by its id (op=event&id=EVT-…)"));
     const id = this.#resolve(eventId);
     const v = id ? this.#eventView(id, viewer) : null;
     if (!id || !v) return { ok: true, found: false, event_id: eventId };
@@ -1720,8 +1768,11 @@ export class Events {
       const w = this.#whenRead(id);
       const when = w.when === "undetermined" || (w.governing != null && !seen.has(Number(w.governing))) ? null : w.when;
       /** @type {EventItem} */
-      const item = { event_id: id, kind: ev.kind, status: ev.status, when, ...(w.when === "undetermined" ? { why: reason("events.why.cache_stale") } : {}),
-                     roles: roles.sort(), concerns: x.concerns };
+      /** @type {{why?: Why, use?: never}} the item's why, where its when is undetermined (its use is set below) */
+      let told = {};
+      if (w.when === "undetermined") told = { why: reason("events.why.cache_stale") };
+      /** @type {EventItem} */
+      const item = { event_id: id, kind: ev.kind, status: ev.status, when, ...told, roles: roles.sort(), concerns: x.concerns };
       /* R45: a use answers its facet in every list too */
       if (isOneOf(USE_KINDS, ev.kind)) {
         const v = this.#eventView(id, viewer);
@@ -1755,7 +1806,7 @@ export class Events {
    * @returns {EventsForAnswer}
    */
   eventsFor({ entity, kinds = null, from = null, to = null, limit = null, viewer = null } = {}) {
-    if (!said(entity)) return theirs(noEntity(localize("events.index.events_are_read_for_one", "events are read for one registered subject, named by its id")));
+    if (!(typeof entity === "string" && said(entity))) return theirs(noEntity(localize("events.index.events_are_read_for_one", "events are read for one registered subject, named by its id")));
     const ks = isList(kinds) && kinds.length ? kinds : typeof kinds === "string" && kinds ? kinds.split(",") : null;
     const r = this.#range(this.#eventsOfEntity(entity, viewer, { kinds: ks }), from, to);
     if (isBad(r)) return refuse("BAD_DATE", r.bad);
@@ -1772,9 +1823,10 @@ export class Events {
    * @returns {TimelineAnswer}
    */
   timeline({ set, captures = null, from = null, to = null, lanes = null, limit = null, viewer = null, audience } = {}) {
-    const ids = isList(set) ? set.filter(said).map((s) => s.trim()) : typeof set === "string" ? set.split(",").filter(said) : [];
+    const ids = isList(set) ? set.flatMap((s) => (typeof s === "string" && said(s) ? [s.trim()] : []))
+      : typeof set === "string" ? set.split(",").filter(said) : [];
     const shas = [...new Set((isList(captures) ? captures : typeof captures === "string" ? captures.split(",") : [])
-      .filter(said).map((s) => s.trim().toLowerCase()))];
+      .flatMap((s) => (typeof s === "string" && said(s) ? [s.trim().toLowerCase()] : [])))];
     if (!ids.length && !shas.length)
       return refuse("NO_SET", localize("events.index.a_timeline_is_of_an", "a timeline is of an explicit set of entity or event ids, or of captures; a project's or inquiry's scope is resolved by its caller"));
     /* R28: any audience but "public" or none is refused before anything is read */
@@ -1785,7 +1837,9 @@ export class Events {
     const told = audience === "public" ? { audience } : {};
     const want = isList(lanes) && lanes.length ? lanes : ["world", "ours", ...(shas.length ? ["dated"] : [])];
     /** @type {Timeline} */
-    const answer = { ok: true, set: ids, ...(shas.length ? { captures: shas } : {}) };
+    let answer;
+    if (shas.length) answer = { ok: true, set: ids, captures: shas };
+    else answer = { ok: true, set: ids };
     if (want.includes("world")) {
       /** @type {Map<string, EventItem & {of: string[]}>} */
       const items = new Map([]);
@@ -1825,8 +1879,11 @@ export class Events {
           const got = s.fn({ set: ids, from, to, limit: cap, viewer, ...told });
           const list = isList(got) ? got : got && isList(got.items) ? got.items : [];
           /* a source's own public mark is carried as it gave it, never added or dropped here (R28, R30; T45) */
-          const items = list.filter(isObj).map(/** @param {SourceItem} x @returns {OursItem} */ (x) => ({ at: x.at ?? null, label: x.label ?? null, ref: x.ref ?? null, kind: x.kind ?? null,
-                                                         ...(x.public === true ? { public: true } : {}) }));
+          const items = list.filter(isObj).map(/** @param {SourceItem} x @returns {OursItem} */ (x) => {
+            const at = x.at ?? null, label = x.label ?? null, ref = x.ref ?? null, kind = x.kind ?? null;
+            if (x.public === true) return { at, label, ref, kind, public: true };
+            return { at, label, ref, kind };
+          });
           const zone = this.zone();
           const withWhen = items.map((x) => { const w = spanOfBound(x.at, zone); return { ...x, when: w && !isBad(w) ? w : null }; });
           const o = orderByWhen(withWhen, (x) => `${x.ref}`);
@@ -1848,7 +1905,7 @@ export class Events {
      viewer who may see the fact's capture (R40); a capture not held and one hidden contribute nothing, answered alike. */
   /**
    * @param {string[]} shas @param {unknown} from @param {unknown} to @param {unknown} limit @param {unknown} viewer
-   * @returns {(Bounded<DatedItem> & {bad?: never}) | BadDate}
+   * @returns {Bounded<DatedItem> | BadDate}
    */
   #datedLane(shas, from, to, limit, viewer) {
     const sees = this.#seer(viewer);
@@ -1892,11 +1949,14 @@ export class Events {
       const g = gov.get(id);
       out.set(id, (item) => {
         const placed = !!item.when && g && attById.has(Number(g.attestation_id));
-        return { participants, relations, participants_total: live.length, participants_truncated: live.length > ITEM_PARTICIPANTS_MAX,
-                 grade: placed ? g.grade ?? null : null,
-                 ...(placed ? {} : { grade_why: item.why && item.why.key === "events.why.cache_stale"
-                   ? reason("events.why.grade_time_unread")
-                   : reason("events.why.grade_placed_nowhere") }) };
+        /** @type {{grade_why?: Why}} */
+        let unplaced = {};
+        if (!placed) unplaced = { grade_why: item.why && item.why.key === "events.why.cache_stale"
+          ? reason("events.why.grade_time_unread")
+          : reason("events.why.grade_placed_nowhere") };
+        const drawn = { participants, relations, participants_total: live.length, participants_truncated: live.length > ITEM_PARTICIPANTS_MAX,
+                        grade: placed ? g.grade ?? null : null, ...unplaced };
+        return drawn;
       });
     }
     return out;
@@ -1939,7 +1999,8 @@ export class Events {
     const wa = this.#whenRead(ia), wb = this.#whenRead(ib);
     if (wa.when === "undetermined" || wb.when === "undetermined") return { answer: "undetermined", why: reason("events.why.cache_stale"), stale: true };
     const s = sequenceOf(wa.when, wb.when);
-    return typeof s === "string" ? { answer: s } : { answer: "undetermined", why: s.why };
+    if (typeof s === "string") return { answer: s };
+    return { answer: "undetermined", why: s.why };
   }
   /* R51: the standing `precedes` relations joining `ia` and `ib` directly that `viewer` may see, oldest first, each with
      the order it states (`before`: `ia` came first) and its two grades. Never a chain. */
@@ -1961,18 +2022,20 @@ export class Events {
   sequence({ a, b, viewer = "class:admin" } = {}) {
     const ia = this.#resolve(a), ib = this.#resolve(b);
     if (!ia || !ib) return noSuchEvent(!ia ? a ?? null : b ?? null);
-    const d = this.#datedOrder(ia, ib), base = { ok: /** @type {true} */ (true), a: ia, b: ib };
-    if ("stale" in d && d.stale) return { ...base, answer: "undetermined", why: d.why };
+    const d = this.#datedOrder(ia, ib);
+    if ("stale" in d && d.stale) return { ok: true, a: ia, b: ib, answer: "undetermined", why: d.why };
     const cited = this.#citedOrders(ia, ib, viewer);
-    if (d.answer !== "undetermined")
-      return { ...base, answer: d.answer, basis: "dates",
-               ...(cited.length ? { cited: cited.map(({ answer, ...c }) => ({ ...c, agrees: answer === d.answer })) } : {}) };
+    if (d.answer !== "undetermined") {
+      if (cited.length)
+        return { ok: true, a: ia, b: ib, answer: d.answer, basis: "dates", cited: cited.map(({ answer, ...c }) => ({ ...c, agrees: answer === d.answer })) };
+      return { ok: true, a: ia, b: ib, answer: d.answer, basis: "dates" };
+    }
     const c = cited[0];
-    if (!c) return { ...base, answer: "undetermined", why: d.why };
+    if (!c) return { ok: true, a: ia, b: ib, answer: "undetermined", why: d.why };
     const ids = cited.map((x) => x.relation_id);
     if (new Set(cited.map((x) => x.answer)).size > 1)
-      return { ...base, answer: "undetermined", why: reason("events.why.cited_orders_disagree"), relation_ids: ids, dates_why: d.why };
-    return { ...base, answer: c.answer, basis: "cited", relation_id: c.relation_id, grade: c.grade, relation_ids: ids,
+      return { ok: true, a: ia, b: ib, answer: "undetermined", why: reason("events.why.cited_orders_disagree"), relation_ids: ids, dates_why: d.why };
+    return { ok: true, a: ia, b: ib, answer: c.answer, basis: "cited", relation_id: c.relation_id, grade: c.grade, relation_ids: ids,
              dates_why: d.why, says: word("events.says.cited_relation_states") };
   }
 
@@ -2000,7 +2063,7 @@ export class Events {
    * @returns {StatementsAnswer}
    */
   statementsOf({ entity, from = null, to = null, limit = null, viewer = null } = {}) {
-    if (!said(entity)) return theirs(noEntity(localize("events.index.statements_are_read_for_one", "statements are read for one registered subject, named by its id")));
+    if (!(typeof entity === "string" && said(entity))) return theirs(noEntity(localize("events.index.statements_are_read_for_one", "statements are read for one registered subject, named by its id")));
     const items = this.#eventsOfEntity(entity, viewer, { kinds: ["statement", "communication"], roles: ["speaker", "sender", "author", "actor"] });
     const r = this.#range(items, from, to);
     if (isBad(r)) return refuse("BAD_DATE", r.bad);
@@ -2011,7 +2074,7 @@ export class Events {
   /** R34: the stage of the profile's flow the proceeding's held events reach on `at`, or undetermined with why. */
   /** @param {{proceeding?: unknown, at?: string | null, viewer?: unknown}} [args] @returns {ProceedingStatus | Refusal} */
   proceedingStatusAt({ proceeding, at, viewer = null } = {}) {
-    if (!said(proceeding)) return theirs(noEntity(localize("events.index.a_proceeding_s_status_is", "a proceeding's status is read by its entity id")));
+    if (!(typeof proceeding === "string" && said(proceeding))) return theirs(noEntity(localize("events.index.a_proceeding_s_status_is", "a proceeding's status is read by its entity id")));
     const ents = this.#entsHeld;
     if (!ents.has(proceeding)) return theirs(noSuchEntity(proceeding));
     const e = ents.readEntity({ entityId: proceeding, viewer: "class:admin" });
@@ -2073,12 +2136,12 @@ export class Events {
   #entityLabel(entityId, viewer) {
     try {
       const e = this.#entsHeld.readEntity({ entityId, viewer });
-      return e && e.entity && said(e.entity.label) ? e.entity.label : entityId;
+      return e && e.entity && typeof e.entity.label === "string" && said(e.entity.label) ? e.entity.label : entityId;
     } catch { return entityId; }
   }
 
   /** R35: this owner's connections at a node (connection-grammar's contract). */
-  /** @param {unknown} args connection-grammar's `NeighboursArgs` @returns {OwnerRead | ViewerMissing | undefined} */
+  /** @param {unknown} args connection-grammar's `NeighboursArgs` @returns {OwnerRead | ViewerMissing} */
   neighbours(args) { return neighboursOf(this.#kernel(), args); }
 
   /* R35 (T37-11): what the owner's read may keep between calls, or null when nothing may be kept: inside a transaction
@@ -2144,7 +2207,7 @@ const listParam = (v) => (v ? v.split(",") : null);
 /**
  * @param {Events} ev
  * @param {URL} url the request's url, carrying the control plane's stamps
- * @param {Given | null | undefined} body the act's arguments
+ * @param {Given | null} [body] the act's arguments; absent or null, none
  * @returns {EventsOps}
  */
 export function eventsOps(ev, url, body) {

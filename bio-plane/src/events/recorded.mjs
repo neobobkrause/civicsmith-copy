@@ -40,7 +40,7 @@ const RELATIONS = ["same", "narrower", "wider"];
 
 /** @param {unknown} v @returns {v is Given} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-/** @param {unknown} v @returns {v is string} */
+/** @param {unknown} v @returns {boolean} */
 const said = (v) => typeof v === "string" && v.trim() !== "";
 /** @param {string} reason @param {string} detail @returns {RecordedUnreadable} */
 const refuse = (reason, detail) => ({ ok: false, reason, detail });
@@ -77,7 +77,7 @@ export function recordedBy(k, args) {
     const a = isObj(args) ? args : {};
     if (a.viewer === undefined || a.viewer === null || a.viewer === "")
       return refused("VIEWER_MISSING", localize("events.recorded.a_read_names_the_member", "a read names the member reading; an absent viewer is neither an administrator nor the public"));
-    if (!said(a.captureSha)) return noSha(localize("events.recorded.who_recorded_something_is_read", "who recorded something is read for one captured document, named by its capture sha256"));
+    if (!(typeof a.captureSha === "string" && said(a.captureSha))) return noSha(localize("events.recorded.who_recorded_something_is_read", "who recorded something is read for one captured document, named by its capture sha256"));
     /** @type {JsonValue} */
     let asked = null;
     if (a.extent !== undefined && a.extent !== null) {

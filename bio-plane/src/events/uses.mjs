@@ -97,7 +97,7 @@ export const POPULATION = word("events.population");
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 /** @param {unknown} v @returns {v is readonly unknown[]} */
 const isList = (v) => Array.isArray(v);
-/** @param {unknown} v @returns {v is string} */
+/** @param {unknown} v @returns {boolean} */
 const said = (v) => typeof v === "string" && v.trim() !== "";
 /** @param {string} reason @param {string} detail @param {UseRefusalExtra} [extra] @returns {UseRefusal} */
 const refuse = (reason, detail, extra = {}) => ({ ok: false, reason, detail, ...extra });
@@ -119,11 +119,11 @@ const messageOf = (e) => (typeof e === "object" || typeof e === "function") && e
  */
 export function provisionKey(p) {
   if (!isObj(p) || Object.keys(p).some((k) => k !== "standard" && k !== "portion")) return null;
-  /** @param {unknown} s @returns {s is string} */
+  /** @param {string} s @returns {boolean} */
   const ok = (s) => said(s) && s.length <= PROVISION_MAX;
   const standard = p.standard, portion = p.portion;
-  if (!ok(standard) || (given(portion) && !ok(portion))) return null;
-  return { standard, portion: ok(portion) ? portion : null };
+  if (!(typeof standard === "string" && ok(standard)) || (given(portion) && !(typeof portion === "string" && ok(portion)))) return null;
+  return { standard, portion: typeof portion === "string" && ok(portion) ? portion : null };
 }
 /** @param {string} what @returns {UseRefusal} */
 const malformed = (what) => refuse("PROVISION_MALFORMED",
@@ -135,7 +135,7 @@ const malformed = (what) => refuse("PROVISION_MALFORMED",
 function citation(k, c, by, what) {
   if (!isObj(c)) return refuse("NO_EXTENT", localize("events.uses.what_is_a_passage_of", "{what} is a passage of a captured document, given by the document's capture sha256 and the extent within it", { what: String(what) }));
   const sha = c.captureSha ?? c.capture_sha;
-  if (!said(sha)) return noSha(localize("events.uses.what_names_the_captured_document", "{what} names the captured document that states it, by its capture sha256", { what: String(what) }));
+  if (!(typeof sha === "string" && said(sha))) return noSha(localize("events.uses.what_names_the_captured_document", "{what} names the captured document that states it, by its capture sha256", { what: String(what) }));
   const held = k.heldCapture(sha, by);
   if (!held) return refuse("CAPTURE_NOT_HELD", localize("events.uses.the_record_holds_no_such", "the record holds no such capture you can see"));
   if (!isObj(c.extent)) return refuse("NO_EXTENT", localize("events.uses.what_names_the_extent_of", "{what} names the extent of the capture that states it", { what: String(what) }));
@@ -160,11 +160,11 @@ function stored(k, cite, by) {
 /** @param {Kernel} k @param {unknown} q @param {string} by @returns {{ok: true, id: string | null} | UseRefusal} */
 function questionOf(k, q, by) {
   if (!given(q)) return { ok: true, id: null };
-  if (said(q) && k.questionSeen(q.trim(), by)) return { ok: true, id: q.trim() };
+  if (typeof q === "string" && said(q) && k.questionSeen(q.trim(), by)) return { ok: true, id: q.trim() };
   return refuse("QUESTION_NOT_HELD", localize("events.uses.no_question_with_that_id", "no question with that id is held where you can see it; a question is an inquiry the record holds"));
 }
 
-/** @param {unknown} by @returns {by is string} */
+/** @param {unknown} by @returns {boolean} */
 const member = (by) => said(by) && !isMachineIdentity(by);
 /** @returns {UseRefusal} */
 const memberOnly = () => refuse("MEMBER_ACT_ONLY", localize("events.uses.only_a_member_records_a", "only a member records a use of a power; the machine proposes one, never records it (K1443)"));
@@ -181,7 +181,7 @@ export function recordDiscretion(k, { kind, provision, statedReason, outcome, at
                                       expiry, question, by = null } = {}) {
   if (kind !== "discretion" && kind !== "waiver")
     return refuse("KIND_NOT_DISCRETION", localize("events.uses.recorddiscretion_holds_an_act_of", "recordDiscretion holds an act of discretion (discretion) or a waiver (waiver)"), { kinds: ["discretion", "waiver"] });
-  if (!member(by)) return memberOnly();
+  if (typeof by !== "string" || !member(by)) return memberOnly();
   const c = k.checkCreate({ kind, attestations, participants, by });
   if (!c.ok) return c;
   /** @type {ProvisionKey | null} */
@@ -235,7 +235,7 @@ export function recordDiscretion(k, { kind, provision, statedReason, outcome, at
  * @returns {UseRecorded}
  */
 export function recordAssessment(k, { provision, unmet, attestations, participants, question, by = null } = {}) {
-  if (!member(by)) return memberOnly();
+  if (typeof by !== "string" || !member(by)) return memberOnly();
   const c = k.checkCreate({ kind: "assessment", attestations, participants, by });
   if (!c.ok) return c;
   const prov = provisionKey(provision);
@@ -275,7 +275,7 @@ export function recordAssessment(k, { provision, unmet, attestations, participan
  * @returns {UseWithdrawn | UseRefusal | NoSuchEvent}
  */
 export function withdrawUse(k, { eventId, reason, by = null } = {}) {
-  if (!said(reason)) return refuse("NO_REASON", localize("events.uses.a_withdrawal_says_why_the", "a withdrawal says why the use was recorded wrongly; it is kept beside it"));
+  if (!(typeof reason === "string" && said(reason))) return refuse("NO_REASON", localize("events.uses.a_withdrawal_says_why_the", "a withdrawal says why the use was recorded wrongly; it is kept beside it"));
   const id = k.resolve(eventId);
   if (!id) return k.noSuchEvent(eventId ?? null);
   const u = /** @type {UseRow | null} */ (k.one(`SELECT * FROM event_uses WHERE event_id=?`, id));
@@ -385,7 +385,7 @@ export function usesOf(k, { provision = null, decider = null, subject = null, ki
     if (prov) { where.push(`u.provision_standard = ?`); args.push(prov.standard); if (prov.portion) { where.push(`u.provision_portion = ?`); args.push(prov.portion); } }
     /** @type {[string, unknown][]} */
     const roles = [["decider", decider], ["subject", subject]];
-    for (const [role, id] of roles) if (said(id)) {
+    for (const [role, id] of roles) if (typeof id === "string" && said(id)) {
       where.push(`EXISTS (SELECT 1 FROM event_participants p WHERE p.event_id = u.event_id AND p.role = '${role}' AND p.entity_id = ? AND p.superseded_by IS NULL)`);
       args.push(id.trim());
     }
@@ -397,7 +397,7 @@ export function usesOf(k, { provision = null, decider = null, subject = null, ki
     if (r.bad !== undefined) return refuse("BAD_DATE", r.bad);
     const o = k.order([...r.items, ...views.filter((v) => !v.when)]);
     const all = [...o.placed, ...o.nowhere.map((v) => ({ ...v, placed_nowhere: true }))];
-    const start = said(after) ? all.findIndex((v) => v.event_id === after.trim()) + 1 : 0;
+    const start = typeof after === "string" && said(after) ? all.findIndex((v) => v.event_id === after.trim()) + 1 : 0;
     const cap = k.clamp(limit), page = all.slice(start, start + cap + 1), shown = page.slice(0, cap), last = shown[shown.length - 1];
     return { ok: true, items: shown.filter((/** @type {MaybeNowhere} */ v) => !v.placed_nowhere), placed_nowhere: shown.filter((/** @type {MaybeNowhere} */ v) => v.placed_nowhere),
              count: shown.length, limit: cap, truncated: page.length > cap,

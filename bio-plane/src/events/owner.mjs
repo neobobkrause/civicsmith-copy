@@ -131,7 +131,7 @@ function inSlices(ids, q) {
  *  each answer equals the one the node asked alone would get, and is handed out as a copy.
  *  @param {Kernel} k
  *  @param {unknown} args connection-grammar's `NeighboursArgs`; any other value reads as none of its members
- *  @returns {OwnerAnswer | ViewerMissing | undefined} never undefined: every node asked is answered */
+ *  @returns {OwnerAnswer | ViewerMissing} every node asked is answered (`answersFor` answers each node it is handed) */
 export function neighboursOf(k, args) {
   /** @type {Asked} */
   const a = isObj(args) ? args : {};
@@ -147,7 +147,7 @@ export function neighboursOf(k, args) {
   const zone = kept ? (kept.zone !== undefined ? kept.zone : (kept.zone = k.zone())) : k.zone();
   /** @type {Ctx} */
   const ctx = { kinds, at: a.at, viewer: a.viewer, view: k.view(), zone };
-  if (!kept) return answersFor(k, [node], ctx, start, null).get(node);
+  if (!kept) return answered(answersFor(k, [node], ctx, start, null).get(node));
   const asked = JSON.stringify([kinds, a.at ?? null, a.viewer, ctx.zone]);
   /** @param {string} n @param {number} p */
   const key = (n, p) => `${asked}\u0000${n}\u0000${p}`;
@@ -164,7 +164,13 @@ export function neighboursOf(k, args) {
       if (ends.length > 1) { const b = { asked, nodes: ends }; for (const e of ends) if (!kept.pending.has(e)) kept.pending.set(e, b); }
     }
   }
-  return structuredClone(kept.answers.get(key(node, start)));
+  return structuredClone(answered(kept.answers.get(key(node, start))));
+}
+/* The answer read back for the node asked, which `answersFor` has just set (never absent there). */
+/** @param {OwnerAnswer | undefined} a @returns {OwnerAnswer} */
+function answered(a) {
+  if (a === undefined) throw new Error("events: the owner's read answered no node it was asked");
+  return a;
 }
 
 /* The answers for `nodes` at page `start`, each as the node asked alone gets it. `keep`, when given, holds the paged
@@ -302,7 +308,7 @@ function liveSets(k, nodes, ctx) {
       if (!at.has(vk)) {
         /** @type {"in" | "out" | Standing} */
         let v;
-        try { v = validAt({ valid, basis: null }, /** @type {CivilWhen} */ (ctx.at), { view }); } catch (e) { v = { undetermined: true, why: String(e instanceof Error && e.message || e) }; }
+        try { v = validAt({ valid: { from: valid.from, to: valid.to, precision: valid.precision, zone: valid.zone }, basis: null }, /** @type {CivilWhen} */ (ctx.at), { view }); } catch (e) { v = { undetermined: true, why: String(e instanceof Error && e.message || e) }; }
         at.set(vk, v);
       }
       const v = at.get(vk);
