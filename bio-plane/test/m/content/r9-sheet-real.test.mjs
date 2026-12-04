@@ -118,7 +118,7 @@ test("R61 (G128g): an xlsx sheet over the unit cap reads as its rows once each (
 test("R22 (G4, walk B10a): a cited range of a later block is read back from the range's first row, without the header the block repeats at its head", async () => {
   const rows = rowsToSize(3 * CAP);
   const { w, d, content } = await csvHome(rows);
-  /** @type {UnitGiven[]} */
+  /** @type {readonly UnitGiven[]} */
   const units = w.x.unitsOf(d).units;
   assert.ok(units.length >= 3, `the sheet is held as blocks (${units.length} units)`);
   const header = "id\tname\tamount\tnote";

@@ -11,7 +11,7 @@ import {
 } from "../../../src/content/index.mjs";
 import { heldTextAt, normUnits } from "../../../src/content/notice.mjs";
 
-/** @import { Content, Minted, GrammarRefusal, ContentReadRefusal, ContentReadAnswer, CropRefused, CropServed } from "../../../src/content/index.mjs" */
+/** @import { ReadingGiven, Content, Minted, GrammarRefusal, ContentReadRefusal, ContentReadAnswer, CropRefused, CropServed } from "../../../src/content/index.mjs" */
 /** @import { UnitGiven, PassageNotice, NoticeRefusal, NewerCandidate } from "../../../src/content/notice.mjs" */
 /** @import { PdfPageExtent, SheetRangeExtent, DocParaExtent, DocPartExtent, Rect } from "../../../src/content/extent.mjs" */
 /** A unit as this test hands it: extraction's unit, its extent and `seq` always stated. @typedef {UnitGiven & {extent: unknown, seq: number}} SeqUnit */
@@ -33,14 +33,14 @@ const first = (n) => { assert.ok(n.ok, JSON.stringify(n).slice(0, 300)); return 
 
 const DOC = "INFO-2026-0001-a", NEW = "INFO-2026-0002-b";
 /** @param {number} page @param {Rect} [rect] @returns {PdfPageExtent} */
-const P = (page, rect) => ({ kind: "pdf-page", page, ...(rect ? { rect } : {}) });
+const P = (page, rect) => (rect ? { kind: "pdf-page", page, rect } : { kind: "pdf-page", page });
 /** A unit as extraction answers it: the extent as the reader emitted it (an object), its `seq`, and any `kind`, `lineRows`, `run`.
  *  @param {unknown} extent @param {string} text @param {number} seq @param {{kind?: string, lineRows?: number[], overlap?: string}} [more] @returns {SeqUnit} */
 const U = (extent, text, seq, more = {}) => ({ extent, ref: `u${seq}`, text, truncated: false, seq, ...more });
 /** @param {string} range @returns {SheetRangeExtent} */
 const SHEET = (range) => ({ kind: "sheet-range", sheet: "S", range });
 /** @param {number} para @param {number} [run] @returns {DocParaExtent} */
-const PARA = (para, run) => ({ kind: "doc-para", para, ...(run === undefined ? {} : { run }) });
+const PARA = (para, run) => (run === undefined ? { kind: "doc-para", para } : { kind: "doc-para", para, run });
 /** @type {DocPartExtent} */
 const PART = { kind: "doc-part", part: "word/footnotes.xml", ref: "fn:3" };
 
@@ -61,7 +61,7 @@ function pages(w, sha, all, { state = "whole", counts = null, size = 2, extra = 
   };
   return calls;
 }
-/** @param {{units?: SeqUnit[], state?: string | null, counts?: TestCounts | null, size?: number, facts?: {pageCount?: number, containerExtent?: {container: string, levels: string[], paragraphs: number}}, extra?: TestExtra}} [options] */
+/** @param {{units?: SeqUnit[], state?: string | null, counts?: TestCounts | null, size?: number, facts?: ReadingGiven, extra?: TestExtra}} [options] */
 function setup({ units = [], state = "whole", counts = null, size = 2, facts = {}, extra = {} } = {}) {
   const w = world();
   const a = w.cap("a");
@@ -246,7 +246,8 @@ test("R58: the version notice for a footnote's row names the kind beside the ext
   const w = world();
   const a = w.cap("a", "old bytes"), b = w.cap("b", "new bytes");
   w.doc(DOC, [a]); w.doc(NEW, [b]);
-  const foot = (/** @type {string} */ text, /** @type {string} */ kind) => [U(PARA(0), "body", 0, { kind: "body" }), U(PART, text, 1, kind ? { kind } : {})];
+  const foot = (/** @type {string} */ text, /** @type {string} */ kind) => [U(PARA(0), "body", 0, { kind: "body" }), kind ? U(PART, text, 1, { kind }) : U(PART, text, 1)];
+  /** @type {ReadingGiven} */
   const facts = { chain: LAYER, pageCount: 1, containerExtent: { container: "docx", levels: ["paragraphs"], paragraphs: 1 } };
   w.read(a.sha, facts); w.read(b.sha, facts);
   w.ex.units[a.sha] = { units: foot("The fee is $4,200.", "footnote"), state: "whole" };
@@ -268,11 +269,12 @@ test("R58: the version notice for a footnote's row names the kind beside the ext
 /* ------------------------------------------------------------------------------------------------------------------ R60 */
 
 /** An older capture `a` read whole and a newer capture `b` of the same address, `bUnits` its index as given.
- *  @param {{units: SeqUnit[], state?: string | null, counts?: TestCounts | null, extra?: TestExtra}} bIndex */
+ *  @param {{units: SeqUnit[], state?: string | null, counts?: TestCounts | null, size?: number, extra?: TestExtra}} bIndex */
 function versions(bIndex) {
   const w = world();
   const a = w.cap("a", "old bytes"), b = w.cap("b", "new bytes");
   w.doc(DOC, [a]); w.doc(NEW, [b]);
+  /** @type {ReadingGiven} */
   const facts = { chain: LAYER, pageCount: 2 };
   w.read(a.sha, facts, [U(P(0), "kept", 0), U(P(1), "the budget was cut", 1)]);
   w.read(b.sha, facts);

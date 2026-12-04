@@ -9,20 +9,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { xlsx, readReal, readingFacts } from "./realread.mjs";
+/** @import { RealRead } from "./realread.mjs" */
 /** @import { CellsRead, OfficeMetadataRead } from "../../../src/content/index.mjs" */
-/** @import { PassageNotice, NoticeRefusal, NewerCandidate, UnitGiven, CellGiven } from "../../../src/content/notice.mjs" */
+/** @import { PassageNotice, NoticeRefusal, NewerCandidate, CellGiven } from "../../../src/content/notice.mjs" */
 
 const DOC = "INFO-2026-0001-a", NEW = "INFO-2026-0002-b";
+/** @type {Fmt} */
 const XLSX = { format: "xlsx", ct: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
 const CORE = { creator: "A. Clerk", lastModifiedBy: "B. Editor", created: "2026-01-02T03:04:05Z", modified: "2026-02-03T04:05:06Z" };
 
 /** @typedef {ReturnType<typeof world>} World */
 /** @typedef {{format: string, ct: string, fromText?: boolean}} Fmt */
-/**
- * What this test reads of `readReal`'s answer, which `./realread.mjs` does not state (`reading-pipeline.read` states no
- * answer): the capture's digest, the reading as `readingFacts` takes it, and the text units as extraction's seam names them.
- * @typedef {{digest: string, reading: Parameters<typeof readingFacts>[0], text_units?: UnitGiven[] | null}} RealRead
- */
 /** @template T @param {T | null | undefined} v @returns {T} */
 const must = (v) => { assert.ok(v != null); return v; };
 /** A cells read that answered cells. @param {CellsRead} r */

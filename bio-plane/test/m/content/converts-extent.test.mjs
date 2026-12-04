@@ -27,15 +27,18 @@ const BOOK = "INFO-2026-8500-workbook", TEXT = "INFO-2026-8500-document", DECK =
 const hex64 = /^[0-9a-f]{64}$/;
 /** @param {Minted | GrammarRefusal | null} r */
 const code = (r) => (r && r.ok === false ? r.code : "OK");
-/** A mint's answer read for its mint fields, absent on a refusal (a refusal names no row).
- *  @param {Minted | GrammarRefusal} r @returns {{ok: boolean, content_id?: string, minted?: boolean}} */
-const mintView = (r) => (r.ok ? r : { ok: r.ok });
-/** A citation's resolution read for its arms' fields, each absent where its arm has none.
- *  @param {CitationResolution} r @returns {{content_id: string | null, minted?: boolean, null_case?: string}} */
-const resolutionView = (r) => r;
-/** A mint's answer read for its refusal fields, absent on a mint.
- *  @param {Minted | GrammarRefusal} r @returns {{ok: boolean, code?: string, check?: string, translation?: string, detail?: string}} */
-const refusalView = (r) => (r.ok ? { ok: r.ok } : r);
+/** A mint's answer read for its mint fields, undefined on a refusal (a refusal names no row).
+ *  @param {Minted | GrammarRefusal} r @returns {{ok: boolean, content_id: string | undefined, minted: boolean | undefined}} */
+const mintView = (r) => (r.ok ? { ok: r.ok, content_id: r.content_id, minted: r.minted } : { ok: r.ok, content_id: undefined, minted: undefined });
+/** A citation's resolution read for its arms' fields, each undefined where its arm has none.
+ *  @param {CitationResolution} r @returns {{content_id: string | null, minted: boolean | undefined, null_case: string | undefined}} */
+const resolutionView = (r) => ("minted" in r ? { content_id: r.content_id, minted: r.minted, null_case: undefined }
+  : { content_id: r.content_id, minted: undefined, null_case: r.null_case });
+/** A mint's answer read for its refusal fields, undefined on a mint.
+ *  @param {Minted | GrammarRefusal} r
+ *  @returns {{ok: boolean, code: string | undefined, check: string | undefined, translation: string | undefined, detail: string | undefined}} */
+const refusalView = (r) => (r.ok ? { ok: r.ok, code: undefined, check: undefined, translation: undefined, detail: undefined }
+  : { ok: r.ok, code: r.code, check: r.check, translation: r.translation, detail: r.detail });
 /** A value the test expects present: asserted, then answered narrowed. @template T @param {T | null | undefined} v @returns {T} */
 const must = (v) => { assert.ok(v != null); return v; };
 
@@ -62,7 +65,9 @@ const u32 = (/** @type {number} */ n) => { const b = Buffer.alloc(4); b.writeUIn
 /** @param {readonly {readonly name: string, readonly data: string | Buffer}[]} files */
 function zip(files) {
   /** @type {Buffer[]} */
-  const locals = [], centrals = [];
+  const locals = [];
+  /** @type {Buffer[]} */
+  const centrals = [];
   let off = 0;
   for (const f of files) {
     const name = Buffer.from(f.name), data = typeof f.data === "string" ? Buffer.from(f.data) : Buffer.from(f.data), comp = deflateRawSync(data), crc = crc32(data);
@@ -274,7 +279,7 @@ test("R1, R7 (content-extent-arms): an address that is not one is refused C-45.3
     { target: UNREAD, extent_kind: "slide-shape", extent_slide: 1 },
     { target: UNREAD },
   ], (i) => `leg[${i}]`);
-  assert.deepEqual(errs.map((e) => [e.check, e.code]), Array(3).fill(["C-45.2", "CONTENT_EXTENT_NO_CHAIN"]));
+  assert.deepEqual(errs.map((e) => [e.check, e.code]), [["C-45.2", "CONTENT_EXTENT_NO_CHAIN"], ["C-45.2", "CONTENT_EXTENT_NO_CHAIN"], ["C-45.2", "CONTENT_EXTENT_NO_CHAIN"]]);
   assert.match(must(errs[0]).detail, /^leg\[0\].*Sheet1!B14/);
   void caps;
 });
@@ -587,7 +592,8 @@ test("R22, R27, R28, R34 (content-extent): after a re-read the row a citation na
 test("R3 (content-extent): the content address is SHA-256 over its canonical preimage at every block boundary, including non-ASCII, and the synchronous SHA-256 it uses agrees with node:crypto", () => {
   const nodeHex = (/** @type {string} */ s) => createHash("sha256").update(Buffer.from(s, "utf8")).digest("hex");
   const e = { kind: "pdf-page", page: 3 };
-  const residues = new Set();
+  /** @type {Set<number>} */
+  const residues = new Set([]);
   for (let n = 0; n <= 140; n++) {
     const capture = "c".repeat(n);
     const pre = must(canonicalJson({ v: 1, capture_sha: capture, extent: canonicalExtent(e), chain: canonicalJson(LAYER) }));
@@ -648,16 +654,17 @@ const R62_SAMPLES = {
   "doc-table": { kind: "doc-table", table: 0 },
   "slide-shape": { kind: "slide-shape", slide: 1 },
 };
-const R62_HOLDS = {
-  pdf: ["pdf-page"], docx: ["doc-para", "doc-table"], odt: ["doc-para", "doc-table"],
-  xlsx: ["sheet-cell", "sheet-range"], ods: ["sheet-cell", "sheet-range"], csv: ["sheet-cell", "sheet-range"],
-  pptx: ["slide-shape"], odp: ["slide-shape"], text: ["doc-para"],
-};
+/** @type {ReadonlyMap<string, readonly string[]>} */
+const R62_HOLDS = new Map([
+  ["pdf", ["pdf-page"]], ["docx", ["doc-para", "doc-table"]], ["odt", ["doc-para", "doc-table"]],
+  ["xlsx", ["sheet-cell", "sheet-range"]], ["ods", ["sheet-cell", "sheet-range"]], ["csv", ["sheet-cell", "sheet-range"]],
+  ["pptx", ["slide-shape"]], ["odp", ["slide-shape"]], ["text", ["doc-para"]],
+]);
 
 test("R62: over every format of the table, each extent kind the format cannot hold is refused C-45.1 naming the kind and the format, and each kind it holds is admitted; format null and a format outside the table are not refused", () => {
   const ctx = (/** @type {string | null} */ format) => ({ chain: LAYER, pageCount: null, container: { format } });
   let refusals = 0, admissions = 0;
-  for (const [format, holds] of Object.entries(R62_HOLDS))
+  for (const [format, holds] of R62_HOLDS)
     for (const [kind, extent] of Object.entries(R62_SAMPLES)) {
       const r = checkContentExtent(extent, ctx(format));
       if (holds.includes(kind)) { assert.equal(r, null, `${format} holds ${kind}`); admissions++; continue; }

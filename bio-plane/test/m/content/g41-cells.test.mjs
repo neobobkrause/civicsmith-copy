@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 /** @import { HeldCell } from "./fixture.mjs" */
 import { canonicalExtent } from "../../../src/content/index.mjs";
-/** @import { CellsRead, CellsNotRead, SheetRangeExtent } from "../../../src/content/index.mjs" */
+/** @import { CellsRead, CellsNotRead, SheetRangeExtent, ReadingGiven } from "../../../src/content/index.mjs" */
 /** @import { TypedCellAt, PassageNotice, NoticeRefusal, NewerCandidate } from "../../../src/content/notice.mjs" */
 /** `cellsAt`'s answer where cells were made. @typedef {Exclude<CellsRead, CellsNotRead>} CellsMade */
 
@@ -31,8 +31,9 @@ const sheetCells = (rows = ROWS, sheet = SHEET) => {
   for (let r = 1; r <= rows; r++) for (let c = 1; c <= COLS.length; c++) out.push(cellAt(r, c, sheet));
   return out;
 };
+/** The reading facts of the held sheet: its cells listed, or `cells_held` naming it unlisted. @returns {ReadingGiven} */
 const readingOf = ({ held = true, rows = ROWS } = {}) => ({
-  reading: { cells: held ? { [SHEET]: null } : { [SHEET]: sheetCells(rows) }, ...(held ? { cells_held: [SHEET] } : {}) },
+  reading: held ? { cells: { [SHEET]: null }, cells_held: [SHEET] } : { cells: { [SHEET]: sheetCells(rows) } },
   containerExtent: { levels: ["sheets"], sheets: [{ name: SHEET, rows, cols: COLS.length }], tables: [], images: [] },
   textContainer: "csv", captureFormat: "csv",
 });

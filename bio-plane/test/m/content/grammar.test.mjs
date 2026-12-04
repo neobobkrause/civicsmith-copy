@@ -20,8 +20,6 @@ const ctxOf = (o = {}) => ({ chain: [{ step: "layer", tier: 1 }], pageCount: nul
 const code = (r) => (r ? r.code : null);
 /** A value the test expects present: asserted, then answered narrowed. @template T @param {T | null | undefined} v @returns {T} */
 const must = (v) => { assert.ok(v != null); return v; };
-/** @param {unknown} v @returns {v is readonly unknown[]} */
-const isList = (v) => Array.isArray(v);
 
 test("R1: exactly the eight kinds, envelope and doc-part are extents; dom is C-45.4; anything else, a missing field or a malformed value is C-45.3", () => {
   assert.deepEqual(Object.keys(CONTENT_EXTENT_KINDS).sort(),
@@ -74,15 +72,13 @@ test("R2: one canonical form per extent (rect corners ordered, A1 $ and case rem
 test("R3: the content id is SHA-256 over {v:1, capture_sha, canonical extent, canonical chain or null}; one passage under one chain has one id, another chain another", () => {
   const e = { kind: "pdf-page", page: 1 };
   const chain = [{ step: "layer", tier: 1 }];
-  /** @param {unknown} v @returns {string} */
-  const canon = (v) => {
-    if (isList(v)) return `[${v.map(canon).join(",")}]`;
-    if (!(v && typeof v === "object")) return JSON.stringify(v);
-    /** @type {Map<string, unknown>} */
-    const members = new Map(Object.entries(v));
-    return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(members.get(k))}`).join(",")}}`;
-  };
-  const want = createHash("sha256").update(canon({ v: 1, capture_sha: "c", extent: canonicalExtent(e), chain: canon(chain) })).digest("hex");
+  /* the canonical JSON written out by hand: every object's members in key order, no whitespace */
+  /** @param {string | number | undefined} v */
+  const json = (v) => JSON.stringify(v);
+  /** @param {readonly {readonly step: string, readonly tier: number}[]} steps @returns {string} */
+  const canonChain = (steps) => `[${steps.map((s) => `{"step":${json(s.step)},"tier":${json(s.tier)}}`).join(",")}]`;
+  const preimage = `{"capture_sha":${json("c")},"chain":${json(canonChain(chain))},"extent":${json(canonicalExtent(e))},"v":1}`;
+  const want = createHash("sha256").update(preimage).digest("hex");
   assert.equal(contentIdFor("c", e, chain), want);
   assert.equal(contentIdFor("c", { ...e, ref: "x" }, chain), want, "the human form is not in the address");
   assert.notEqual(contentIdFor("c", e, [{ step: "ocr", engine: "t" }]), want);
