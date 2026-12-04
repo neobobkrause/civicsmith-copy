@@ -4,9 +4,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, metered, MEMBER, OUTSIDER, ZONE } from "./fixture.mjs";
 import { ownerConformance, owners, kindOf, neighbours as registryRead, BOUNDS, hubBoundOf } from "../../../src/connection-grammar/index.mjs";
+/** @import { CreateAnswer, DatedFactAnswer } from "../../../src/events/index.mjs" */
+/** @import { FixtureStorage } from "./fixture.mjs" */
 
 const doc = { kind: "document" };
 const AT = { value: "2026-03-10", precision: "day", zone: ZONE };
+/* The event an act wrote, the dated fact one held: else the test fails on the answer. */
+/** @param {CreateAnswer} r @returns {string} */
+const written = (r) => { if (!("ok" in r) || !r.ok) assert.fail(JSON.stringify(r)); return r.event_id; };
+/** @param {DatedFactAnswer} r @returns {string} */
+const factId = (r) => { if (!r.ok) assert.fail(JSON.stringify(r)); return r.dated_fact.dated_fact_id; };
 
 test("R35 R51 registered once as owner events with took part (one per role), concerns, within and the six event links (precedes among them); neighbours answers in connection-grammar's shape with evidence and both grade axes, valid at the event's time, and passes ownerConformance", () => {
   const w = world();
@@ -24,12 +31,14 @@ test("R35 R51 registered once as owner events with took part (one per role), con
   w.project("PROJ-2026-0001-f", "alice");
   const hidden = w.capture("fenced", { bundleId: "INFO-2026-0003-f", project: "PROJ-2026-0001-f" });
   const part = [{ entityId: p, role: "present", attestation: 0 }];
-  const inside = w.event({ value: "2026-03-10", participants: part }).event_id;
-  const out = w.event({ value: "2026-03-20", participants: part }).event_id;
-  const undated = w.event({ participants: part }).event_id;
-  const fenced = w.ev.createEvent({ kind: "meeting", by: MEMBER, participants: part,
-    attestations: [{ datedFactId: w.ev.recordDatedFact({ captureSha: hidden, extent: doc, kind: "meeting", value: "2026-03-10", method: "m", by: MEMBER }).dated_fact.dated_fact_id }] }).event_id;
-  const id = (e) => `events:event_present:${w.one(`SELECT participant_id FROM event_participants WHERE event_id=?`, e).participant_id}`;
+  const inside = written(w.event({ value: "2026-03-10", participants: part }));
+  const out = written(w.event({ value: "2026-03-20", participants: part }));
+  const undated = written(w.event({ participants: part }));
+  const fenced = written(w.ev.createEvent({ kind: "meeting", by: MEMBER, participants: part,
+    attestations: [{ datedFactId: factId(w.ev.recordDatedFact({ captureSha: hidden, extent: doc, kind: "meeting", value: "2026-03-10", method: "m", by: MEMBER })) }] }));
+  /** @param {string} e */
+  const id = (e) => { const row = w.one(`SELECT participant_id FROM event_participants WHERE event_id=?`, e); assert.ok(row, e);
+    return `events:event_present:${row.participant_id}`; };
   const OWN = mine.kinds;
   /* the battery over this owner's own kinds, through a fresh registry (connection-grammar R5) */
   const battery = ownerConformance({ owner: "events", neighbours: (a) => w.ev.neighbours(a), kinds: OWN, fixture: {
@@ -38,16 +47,22 @@ test("R35 R51 registered once as owner events with took part (one per role), con
   assert.deepEqual(battery.failures, []);
   assert.equal(battery.ok, true);
   /* the shape: evidence and both grade axes */
-  const items = w.ev.neighbours({ node: p, at: AT, viewer: MEMBER, scope: null }).items;
+  const near = w.ev.neighbours({ node: p, at: AT, viewer: MEMBER, scope: null });
+  assert.ok(near && "items" in near, JSON.stringify(near));
+  const items = near.items;
   const it = items.find((i) => i.id === id(inside));
+  assert.ok(it, "the connection inside");
   assert.deepEqual([it.from, it.to, it.kind, it.owner], [p, inside, "event_present", "events"]);
+  assert.ok(it.evidence[0], "its evidence");
   assert.match(it.evidence[0].source, /^capture:[0-9a-f]{64}$/);
   assert.deepEqual(Object.keys(it.grade).sort(), ["assertion", "ends"]);
   assert.equal(it.grade.ends.length, 2);
   /* an event node: its participants, concerns and relations, read from both ends */
   const s = w.capture("rel");
   w.ev.relate({ from: undated, to: inside, kind: "within", attestation: { captureSha: s, extent: doc }, by: MEMBER });
-  const around = w.ev.neighbours({ node: inside, at: AT, viewer: MEMBER, scope: null }).items.map((i) => i.kind).sort();
+  const read = w.ev.neighbours({ node: inside, at: AT, viewer: MEMBER, scope: null });
+  assert.ok(read && "items" in read, JSON.stringify(read));
+  const around = read.items.map((i) => i.kind).sort();
   assert.deepEqual(around, ["event_present", "event_within"]);
 });
 
@@ -55,6 +70,7 @@ test("R35 the registry's read takes an optional host it passes through, else the
   const w1 = world(), w2 = world();
   const p = w1.entity("Ned");
   w1.event({ value: "2026-03-10", participants: [{ entityId: p, role: "actor", attestation: 0 }] });
+  /** @param {{host?: {storage: FixtureStorage}, viewer?: undefined}} x */
   const ask = (x) => registryRead({ owner: "events", node: p, kinds: ["event_actor"], at: AT, viewer: MEMBER, scope: null, ...x });
   const a1 = ask({ host: w1.host }); assert.ok("items" in a1, JSON.stringify(a1)); assert.equal(a1.items.length, 1);
   const a2 = ask({ host: w2.host }); assert.ok("items" in a2, JSON.stringify(a2)); assert.equal(a2.items.length, 0);
@@ -66,22 +82,28 @@ test("R35 a node with more than the hub bound of connections is answered hub wit
   const w = world();
   const p = w.entity("Hub");
   const s = w.capture("hub");
-  const f = w.ev.recordDatedFact({ captureSha: s, extent: doc, kind: "meeting", value: "2026-03-10", method: "m", by: MEMBER }).dated_fact.dated_fact_id;
+  const f = factId(w.ev.recordDatedFact({ captureSha: s, extent: doc, kind: "meeting", value: "2026-03-10", method: "m", by: MEMBER }));
   for (let i = 0; i <= BOUNDS.hub; i++)
     w.ev.createEvent({ kind: "meeting", attestations: [{ datedFactId: f }], participants: [{ entityId: p, role: "present", attestation: 0 }], by: MEMBER });
   const r = w.ev.neighbours({ node: p, at: AT, viewer: MEMBER, scope: null });
+  assert.ok(r && "items" in r, JSON.stringify(r));
   assert.deepEqual(r.items, []);
+  assert.ok(r.hub, "a hub");
   assert.equal(r.hub.set_size, BOUNDS.hub + 1);
-  assert.equal(w.ev.neighbours({ node: p, at: AT, viewer: OUTSIDER, scope: null }).hub.set_size, BOUNDS.hub + 1);
-  assert.equal(w.ev.neighbours({ node: p, at: AT, viewer: "member:nobody-at-all", scope: null }).hub.set_size, BOUNDS.hub + 1);
+  const outsider = w.ev.neighbours({ node: p, at: AT, viewer: OUTSIDER, scope: null });
+  assert.ok(outsider && "hub" in outsider && outsider.hub, JSON.stringify(outsider));
+  assert.equal(outsider.hub.set_size, BOUNDS.hub + 1);
+  const nobody = w.ev.neighbours({ node: p, at: AT, viewer: "member:nobody-at-all", scope: null });
+  assert.ok(nobody && "hub" in nobody && nobody.hub, JSON.stringify(nobody));
+  assert.equal(nobody.hub.set_size, BOUNDS.hub + 1);
 });
 
 test("R35 a hub is judged per kind with connection-grammar's hubBoundOf (T36-14, K2079): 1,500 event_voted connections are answered in pages, 1,500 of another kind answered hub, never the whole set against BOUNDS.hub", () => {
   const w = world();
   const voter = w.entity("Vera Voter"), attendee = w.entity("Pat Present");
   const s = w.capture("votes");
-  const f = w.ev.recordDatedFact({ captureSha: s, extent: doc, kind: "meeting", value: "2026-03-10", method: "m", by: MEMBER }).dated_fact.dated_fact_id;
-  const value = w.ev.view().vocabulary.vote_values[0].value;
+  const f = factId(w.ev.recordDatedFact({ captureSha: s, extent: doc, kind: "meeting", value: "2026-03-10", method: "m", by: MEMBER }));
+  const value = w.ev.view().vocabulary?.vote_values?.[0]?.value; assert.ok(value, "the profile names a vote value");
   const N = 1500;
   assert.ok(N > BOUNDS.hub && N > hubBoundOf("event_present") && N <= hubBoundOf("event_voted") && N > BOUNDS.fanout);
   for (let i = 0; i < N; i++) {
@@ -89,12 +111,15 @@ test("R35 a hub is judged per kind with connection-grammar's hubBoundOf (T36-14,
     w.ev.createEvent({ kind: "meeting", attestations: [{ datedFactId: f }], participants: [{ entityId: attendee, role: "present", attestation: 0 }], by: MEMBER });
   }
   /* the vote kind's bound (4,000) is not reached: the set is paged at the fan-out, pages joined equal the whole */
+  /** @param {string} node @param {number} [page] */
   const ask = (node, page) => w.ev.neighbours({ node, at: AT, viewer: MEMBER, scope: null, ...(page !== undefined ? { page } : {}) });
   const p1 = ask(voter);
+  assert.ok(p1 && "items" in p1, JSON.stringify(p1));
   assert.equal(p1.hub, undefined);
   assert.equal(p1.items.length, BOUNDS.fanout);
   assert.equal(p1.next, BOUNDS.fanout);
   const p2 = ask(voter, p1.next);
+  assert.ok(p2 && "items" in p2, JSON.stringify(p2));
   assert.equal(p2.items.length, N - BOUNDS.fanout);
   assert.equal(p2.next, undefined);
   const ids = [...p1.items, ...p2.items].map((i) => i.id);
@@ -106,13 +131,18 @@ test("R35 a hub is judged per kind with connection-grammar's hubBoundOf (T36-14,
   assert.ok("items" in viaRegistry, JSON.stringify(viaRegistry)); assert.equal(viaRegistry.items.length, BOUNDS.fanout);
   /* another kind over its bound of 1,000 is a hub, named with its set size and no items */
   const h = ask(attendee);
+  assert.ok(h && "items" in h, JSON.stringify(h));
   assert.deepEqual(h.items, []);
+  assert.ok(h.hub, "a hub");
   assert.equal(h.hub.set_size, N);
   assert.match(h.hub.why, /event_present/);
   /* a node holding both: the kind over its bound makes it a hub; asked the vote kind alone, it is paged */
   w.ev.createEvent({ kind: "vote", attestations: [{ datedFactId: f }], participants: [{ entityId: attendee, role: "voted", voteValue: value, attestation: 0 }], by: MEMBER });
-  assert.equal(ask(attendee).hub.set_size, N);
+  const both = ask(attendee);
+  assert.ok(both && "hub" in both && both.hub, JSON.stringify(both));
+  assert.equal(both.hub.set_size, N);
   const only = w.ev.neighbours({ node: attendee, kinds: ["event_voted"], at: AT, viewer: MEMBER, scope: null });
+  assert.ok(only && "items" in only, JSON.stringify(only));
   assert.deepEqual([only.hub, only.items.length], [undefined, 1]);
 });
 
@@ -120,18 +150,23 @@ test("R35 a page costs its slice (T36-14, K2119): a member with 4,000 event_vote
   const w = world();
   const voter = w.entity("Vic Voter");
   const s = w.capture("term");
-  const f = w.ev.recordDatedFact({ captureSha: s, extent: doc, kind: "meeting", value: "2026-03-10", method: "m", by: MEMBER }).dated_fact.dated_fact_id;
-  const value = w.ev.view().vocabulary.vote_values[0].value;
+  const f = factId(w.ev.recordDatedFact({ captureSha: s, extent: doc, kind: "meeting", value: "2026-03-10", method: "m", by: MEMBER }));
+  const value = w.ev.view().vocabulary?.vote_values?.[0]?.value; assert.ok(value, "the profile names a vote value");
   const N = hubBoundOf("event_voted");
   assert.equal(N, 4000);
   const vote = () => w.ev.createEvent({ kind: "vote", attestations: [{ datedFactId: f }], participants: [{ entityId: voter, role: "voted", voteValue: value, attestation: 0 }], by: MEMBER });
   for (let i = 0; i < N; i++) vote();
-  const t0 = Date.now(), ids = [];
-  let page = 0, pages = 0;
+  const t0 = Date.now();
+  /** @type {string[]} */
+  const ids = [];
+  /** @type {number | undefined} */
+  let page = 0;
+  let pages = 0;
   /* N1063: four pages cost about 2 statements and 7 rows a vote, measured; bounded with headroom, at any load */
   const read = metered(w, () => {
     do {
       const r = w.ev.neighbours({ node: voter, kinds: ["event_voted"], at: AT, viewer: MEMBER, scope: null, page });
+      assert.ok(r && "items" in r, JSON.stringify(r));
       assert.equal(r.hub, undefined);
       assert.ok(r.items.length <= BOUNDS.fanout);
       ids.push(...r.items.map((i) => i.id));
@@ -146,8 +181,11 @@ test("R35 a page costs its slice (T36-14, K2119): a member with 4,000 event_vote
   assert.ok(read.rows <= 9 * N, `four pages read ${read.rows} rows; at most 9 a vote`);
   /* a kind not asked costs nothing of the vote set: filtered in the store, it reads no vote row */
   const none = metered(w, () => w.ev.neighbours({ node: voter, kinds: ["event_present"], at: AT, viewer: MEMBER, scope: null }));
+  assert.ok(none.value && "items" in none.value, JSON.stringify(none.value));
   assert.deepEqual(none.value.items, []);
   assert.ok(none.statements <= 5 && none.rows <= 5, `a kind not asked ran ${none.statements} statements and read ${none.rows} rows`);
   vote();
-  assert.equal(w.ev.neighbours({ node: voter, at: AT, viewer: MEMBER, scope: null }).hub.set_size, N + 1);
+  const hub = w.ev.neighbours({ node: voter, at: AT, viewer: MEMBER, scope: null });
+  assert.ok(hub && "hub" in hub && hub.hub, JSON.stringify(hub));
+  assert.equal(hub.hub.set_size, N + 1);
 });
