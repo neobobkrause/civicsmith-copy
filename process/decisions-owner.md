@@ -32,12 +32,14 @@ Rule now: civicsmith moves to the latest Process4 version (the move is ARCH's to
 Shown to the owner: not yet.
 
 ## Slots
-Rule now: the slot number is 0: no new job starts; the jobs already running finish (see "Stopping for an account switch").
+Rule now: the slot number is 0 — no new job starts; any job started during the brief window at 8 finishes and merges. The stop at the end of round 1 still stands (see "Halting development").
 - 22 Nov 2026: "Instruction: set the slot number to zero until PROCESS reports back"
 - 22 Nov 2026: "Instruction: set the slot number to 8"
 - 27 Nov 2026: "Instruction: reduce job slots to 4 for now"
 - 27 Nov 2026: "Instruction: change the slot maximum to 8"
 - 3 Dec 2026: "Instruction: set civicsmith job slots to 0." (his own comment on the control panel, about 22:13 UTC, in the same minutes as his instruction in the coordinator's session; the slot number was already 0 from that instruction)
+- 4 Dec 2026: "Instruction: set civicsmith job slots to 8." (typed in the coordinator's session about 02:40 UTC, shortly after he merged PR 1938; the standing note was set to 8 (confirmed by read-back) and development resumes conversions, up to eight at once; the stop-after-round-1 note still stands)
+- 4 Dec 2026: "Instruction: set the slot count back to 0" (typed in the coordinator's session about 02:58 UTC, reversing the 02:40 instruction after a brief window at 8; the standing note was set back to 0 (confirmed by read-back); no new job starts and any job started at 8 finishes and merges)
 Shown to the owner: not yet.
 
 ## The paused tranche T53
