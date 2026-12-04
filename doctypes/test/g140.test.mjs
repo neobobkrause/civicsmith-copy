@@ -14,11 +14,12 @@ import { allMatches } from "../../docprofile/doctypes/index.mjs";
 import { readText } from "../../docprofile/readtext.mjs";
 import { registerDoctype } from "../../docprofile/doctypes/registry.mjs";
 import * as windows from "../windows.mjs";
-import { HELD } from "./fixtures.mjs";
+import { HELD, asLocate } from "./fixtures.mjs";
 import { sha } from "./r37-readings.mjs";
 import { randomTexts, repeated, addresses, definitions, exceptions, citations, datesPage } from "./r40-texts.mjs";
 
 /** @import { DoctypeCtx, WorkCount } from "../index.mjs" */
+/** @import { ClassifyWork } from "../../docprofile/doctypes/index.mjs" */
 /** @import { WindowOpts } from "../windows.mjs" */
 /**
  * What a child (./g140-child.mjs) did: its exit code or signal, and what it wrote.
@@ -73,10 +74,10 @@ import { randomTexts, repeated, addresses, definitions, exceptions, citations, d
  */
 
 const BOUND_MB = 16;
-/** @param {string} text @param {{work: WorkCount}} [extra] @returns {DoctypeCtx} */
+/** @param {string} text @param {{work: ClassifyWork}} [extra] @returns {DoctypeCtx} */
 const ctxOf = (text, extra) => {
-  if (extra) return { view: HELD, text, locate: (o) => ({ at: o }), alsoSatisfies: () => [], work: extra.work };
-  return { view: HELD, text, locate: (o) => ({ at: o }), alsoSatisfies: () => [] };
+  if (extra) return { view: HELD, text, locate: asLocate((o) => ({ at: o })), alsoSatisfies: () => [], work: extra.work };
+  return { view: HELD, text, locate: asLocate((o) => ({ at: o })), alsoSatisfies: () => [] };
 };
 registerDoctypes(registerDoctype);
 
@@ -225,7 +226,7 @@ test("R37 R40 R41 every type's detect and parse on the seeded texts equal the tr
 test("R40 R37 40,000 definitions are read in work linear in the text (4 times the definitions take under 10 times as long)", () => {
   const reg = regulation;
   const small = definitions(20_000), big = definitions(80_000);
-  const work = { chars: 0 };
+  const work = { chars: 0, limit: Infinity };
   const p = reg.parse(ctxOf(big, { work }));
   assert.equal(p.definitions.length, 80_000);
   assert.ok(work.chars > 0 && work.chars <= 12 * big.length, `the work counted: ${work.chars} of ${big.length} characters`);
@@ -261,7 +262,9 @@ test("R40 the real entry path reads 5,000 definitions as definitions of an instr
   if (!("doctype" in r)) assert.fail("readText determined nothing");
   assert.equal(r.doctype.type.key, "regulation");
   assert.equal(r.parse_error, null);
-  assert.equal(r.parsed.definitions.length, 5_000);
+  /* `readText` types the reading as the generic `TypeReading`; this one is the regulation reader's own (asserted above). */
+  const parsed = /** @type {{ definitions: ReadonlyArray<unknown> }} */ (/** @type {unknown} */ (r.parsed));
+  assert.equal(parsed.definitions.length, 5_000);
 });
 
 /* --------------------------------------------------------------------------------------- the references (G140) */
@@ -345,7 +348,7 @@ test("R40 every type's detect and parse add the characters they examine to ctx.w
       /** @type {Array<"detect" | "parse">} */
       const fns = ["detect", "parse"];
       for (const fn of fns) {
-        const work = { chars: 0 };
+        const work = { chars: 0, limit: Infinity };
         const t0 = performance.now();
         if (fn === "detect") t.detect(ctxOf(text, { work })); else t.parse(ctxOf(text, { work }));
         const ms = performance.now() - t0;
@@ -376,7 +379,9 @@ test("R41 the calendar's window is the first and the last of its dates, for any 
   if (!("doctype" in r)) assert.fail("readText determined nothing");
   assert.equal(r.doctype.type.key, "meeting_calendar");
   assert.equal(r.parse_error, null);
-  assert.equal(r.parsed.window.from, day);
+  /* `readText` types the reading as the generic `TypeReading`; this one is the calendar reader's own (asserted above). */
+  const rparsed = /** @type {{ window: { from: number } }} */ (/** @type {unknown} */ (r.parsed));
+  assert.equal(rparsed.window.from, day);
 });
 
 test("R41 the window of a few dates is what Math.min and Math.max made it, a date that is not a number included", () => {
