@@ -10,7 +10,10 @@ import { test } from "node:test";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 import assert from "node:assert/strict";
 import { deflateRawSync } from "node:zlib";
-import { world, run, sha } from "./fixture.mjs";
+import { world, run, sha, answerOf } from "./fixture.mjs";
+/** @import { EvidenceStore } from '../../../src/record-core/index.mjs' */
+/** @import { Identification } from '../../../../site-profiles/index.mjs' */
+/** @import { ProfileCtx } from '../../../src/acquisition/index.mjs' */
 import { profileOf, profileView, substanceDigests, ODF_DIGEST_MAX } from "../../../src/acquisition/index.mjs";
 import { registerDoctype, CONFIDENCE, CONTRACT } from "../../../../docprofile/registry.mjs";
 
@@ -327,33 +330,33 @@ test("R17: profileOf and substanceDigests trust a digest only over bytes that ha
   const view = { view: undefined, ids: null };
   const at = "2026-09-30T00:00:00Z";
   /* the store's bytes are the capture's: the container arm is determined */
-  const good = await profileOf({ ev: evOf(ods), sha: sha(ods), ct: ODF_CT.ods, total: ods.length, view, retrieved: at, locator: "https://city.example/a.ods" });
+  const good = answerOf(await profileOf({ ev: /** @type {EvidenceStore} a stand-in, as the act asks it */ (/** @type {unknown} */ (evOf(ods))), sha: sha(ods), ct: ODF_CT.ods, total: ods.length, view, retrieved: at, locator: "https://city.example/a.ods" }));
   assert.deepEqual([good.format.format, good.digests.determined, good.digests.container], ["ods", true, "ods"]);
   assert.equal(good.at, at);
   /* bytes read back that do not hash to the identity: no digest is trusted */
-  const liar = await profileOf({ ev: evOf(ods), sha: sha("something else"), ct: ODF_CT.ods, total: ods.length, view, retrieved: at, locator: "https://city.example/a.ods" });
+  const liar = answerOf(await profileOf({ ev: /** @type {EvidenceStore} a stand-in, as the act asks it */ (/** @type {unknown} */ (evOf(ods))), sha: sha("something else"), ct: ODF_CT.ods, total: ods.length, view, retrieved: at, locator: "https://city.example/a.ods" }));
   assert.deepEqual([liar.digests.determined, liar.digests.evidentiary], [false, null]);
   assert.match(liar.digests.basis, /did not hash/);
   /* over the bound (K659): nothing is read back; the format is the declared type with the absence stated, and no
      container digest is claimed */
   const ev = evOf(ods);
-  const big = await profileOf({ ev, sha: sha(ods), ct: ODF_CT.ods, total: ODF_DIGEST_MAX + 1, view, retrieved: at, locator: "https://city.example/a.ods" });
+  const big = answerOf(await profileOf({ ev: /** @type {EvidenceStore} a stand-in, as the act asks it */ (/** @type {unknown} */ (ev)), sha: sha(ods), ct: ODF_CT.ods, total: ODF_DIGEST_MAX + 1, view, retrieved: at, locator: "https://city.example/a.ods" }));
   assert.equal(ev.gets.length, 0, "not read back over the bound");
   assert.deepEqual([big.format.format, big.format.confidence], ["ods", "likely"], "the declared type");
   assert.deepEqual([big.digests.determined, big.digests.evidentiary, "container" in big.digests], [false, null, false]);
   /* at the bound it is read back whole, once, and that one read serves the format and the container digest */
   const ev2 = evOf(ods);
-  const atBound = await profileOf({ ev: ev2, sha: sha(ods), ct: ODF_CT.ods, total: ODF_DIGEST_MAX, view, retrieved: at, locator: "https://city.example/a.ods" });
+  const atBound = answerOf(await profileOf({ ev: /** @type {EvidenceStore} a stand-in, as the act asks it */ (/** @type {unknown} */ (ev2)), sha: sha(ods), ct: ODF_CT.ods, total: ODF_DIGEST_MAX, view, retrieved: at, locator: "https://city.example/a.ods" }));
   assert.equal(ev2.gets.length, 1, "one whole read");
   assert.deepEqual([atBound.format.format, atBound.format.confidence, atBound.digests.determined], ["ods", "certain", true]);
   /* substanceDigests directly: the container arm's identity check, and no container bytes means nothing claimed */
-  const sd = await substanceDigests(null, { handler: { key: "conservative", textual: false }, confidence: "none" }, {}, sha("x"), false, ods);
+  const sd = await substanceDigests(null, /** @type {Identification} a stand-in, as the act asks it */ (/** @type {unknown} */ ({ handler: { key: "conservative", textual: false }, confidence: "none" })), /** @type {ProfileCtx} a stand-in, as the act asks it */ (/** @type {unknown} */ ({})), sha("x"), false, ods);
   assert.deepEqual([sd.determined, sd.evidentiary], [false, null]);
   assert.match(sd.basis, /container bytes read back from the store did not hash/);
-  const sdOk = await substanceDigests(null, { handler: { key: "conservative", textual: false }, confidence: "none" }, {}, sha(ods), false, ods);
+  const sdOk = await substanceDigests(null, /** @type {Identification} a stand-in, as the act asks it */ (/** @type {unknown} */ ({ handler: { key: "conservative", textual: false }, confidence: "none" })), /** @type {ProfileCtx} a stand-in, as the act asks it */ (/** @type {unknown} */ ({})), sha(ods), false, ods);
   assert.deepEqual([sdOk.determined, sdOk.container], [true, "ods"]);
-  const none = await substanceDigests(null, { handler: { key: "conservative", textual: false }, confidence: "none" }, {}, sha(ods), false, null);
+  const none = await substanceDigests(null, /** @type {Identification} a stand-in, as the act asks it */ (/** @type {unknown} */ ({ handler: { key: "conservative", textual: false }, confidence: "none" })), /** @type {ProfileCtx} a stand-in, as the act asks it */ (/** @type {unknown} */ ({})), sha(ods), false, null);
   assert.deepEqual([none.determined, none.evidentiary, none.rendition], [false, null, null]);
-  const multi = await substanceDigests(null, { handler: { key: "conservative", textual: false }, confidence: "none" }, {}, sha(ods), true, ods);
+  const multi = await substanceDigests(null, /** @type {Identification} a stand-in, as the act asks it */ (/** @type {unknown} */ ({ handler: { key: "conservative", textual: false }, confidence: "none" })), /** @type {ProfileCtx} a stand-in, as the act asks it */ (/** @type {unknown} */ ({})), sha(ods), true, ods);
   assert.equal(multi.determined, false, "a multipart capture takes no container digest");
 });

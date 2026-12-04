@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { world, run, HTML, page } from "./fixture.mjs";
+import { world, run, HTML, page, answerOf } from "./fixture.mjs";
 import { keepWhole, keepPast, renderWaitFor, ACQUIRE_BAR_MS, PROMOTE_RESERVE_MS, RENDER_WAIT_MS } from "../../../src/acquisition/index.mjs";
 
 const sha = (b) => createHash("sha256").update(b).digest("hex");
@@ -47,7 +47,7 @@ test("R5 (G79): a fetch of 600 ms and a render that never ends: `acquire` answer
     assert.ok(wall >= FETCH, `the fetch was waited (${wall} ms)`);
     assert.ok(wall <= BAR - ROOM + 200, `answered inside the bar less the room: ${wall} ms of ${BAR - ROOM} ms`);
     assert.ok(r.body.timings.stages.render <= BAR - ROOM - FETCH + 200, `the render was waited what was left: ${r.body.timings.stages.render} ms`);
-  } finally { open(); await r.settled(); }
+  } finally { open(); await /** @type {() => Promise<void>} the answer carries it, settle being false */ (r.settled)(); }
 });
 
 test("R5 (G79) control: a quick page whose render ends inside the wait files the pair, as before", async () => {
@@ -97,7 +97,7 @@ test("R96 (G79): `keepWhole` with no buffers and `compose` asks the store to mak
   const w = world(); multipart(w.b);
   const m = await threeParts(w);
   const ev = counted(w.core.evidenceStore());
-  const r = await keepWhole(ev, { sha: m.wholeSha, parts: m.parts, total: m.total, compose: true });
+  const r = answerOf(await keepWhole(ev, { sha: m.wholeSha, parts: m.parts, total: m.total, compose: true }));
   assert.deepEqual([r.ok, r.kept], [true, true]);
   assert.equal(ev.calls.putFromParts, 1, "the store makes the whole");
   assert.equal(ev.calls.get, 0, "no part is read back by this module");
@@ -109,21 +109,21 @@ test("R96 (G79) control: without `compose` (or with a store that cannot) the par
   const w = world(); multipart(w.b);
   const m = await threeParts(w);
   const ev = counted(w.core.evidenceStore());
-  const r = await keepWhole(ev, { sha: m.wholeSha, parts: m.parts, total: m.total });
+  const r = answerOf(await keepWhole(ev, { sha: m.wholeSha, parts: m.parts, total: m.total }));
   assert.deepEqual([r.ok, r.kept], [true, true]);
   assert.deepEqual([ev.calls.get, ev.calls.put, ev.calls.putFromParts], [3, 1, 0], "no `compose` asked: each part is read back, the whole put, the store asked nothing");
   assert.deepEqual(w.bytesOf(m.wholeSha), m.whole);
   const w1 = world();
   const m1 = await threeParts(w1);
   const ev1 = counted(w1.core.evidenceStore(), { parts: false });
-  const r1 = await keepWhole(ev1, { sha: m1.wholeSha, parts: m1.parts, total: m1.total, compose: true });
+  const r1 = answerOf(await keepWhole(ev1, { sha: m1.wholeSha, parts: m1.parts, total: m1.total, compose: true }));
   assert.deepEqual([r1.ok, r1.kept], [true, true]);
   assert.deepEqual([ev1.calls.get, ev1.calls.put], [3, 1], "a store with no way to compose is read back");
   const w2 = world(); multipart(w2.b);
   const m2 = await threeParts(w2);
   const ev2 = counted(w2.core.evidenceStore());
   const held = [0, 1, 2].map((i) => m2.whole.slice(i * 1000, (i + 1) * 1000));
-  const r2 = await keepWhole(ev2, { sha: m2.wholeSha, parts: m2.parts, total: m2.total, bytes: held });
+  const r2 = answerOf(await keepWhole(ev2, { sha: m2.wholeSha, parts: m2.parts, total: m2.total, bytes: held }));
   assert.deepEqual([r2.ok, r2.kept], [true, true]);
   assert.deepEqual([ev2.calls.get, ev2.calls.put, ev2.calls.putFromParts], [0, 1, 0], "buffers in hand: one put of the whole, nothing read, nothing composed");
 });
@@ -132,7 +132,7 @@ test("R96 (G79): a store that would not compose the whole (no multipart upload t
   const w = world();   // its bucket offers no multipart upload: `putFromParts` refuses
   const m = await threeParts(w);
   const ev = counted(w.core.evidenceStore());
-  const r = await keepWhole(ev, { sha: m.wholeSha, parts: m.parts, total: m.total, compose: true });
+  const r = answerOf(await keepWhole(ev, { sha: m.wholeSha, parts: m.parts, total: m.total, compose: true }));
   assert.deepEqual([r.ok, r.kept], [true, true]);
   assert.equal(ev.calls.putFromParts, 1, "composing was asked first");
   assert.equal(ev.calls.get, 3, "then each part was read back");
@@ -144,7 +144,7 @@ test("R96 (G79): a store that cannot compose the whole (a part not held) refuses
   const m = await threeParts(w);
   w.b.held.delete(`bio/captures/${m.parts[1].sha256}`);
   const ev = counted(w.core.evidenceStore());
-  const r = await keepWhole(ev, { sha: m.wholeSha, parts: m.parts, total: m.total, compose: true });
+  const r = answerOf(await keepWhole(ev, { sha: m.wholeSha, parts: m.parts, total: m.total, compose: true }));
   assert.equal(r.ok, false);
   assert.equal(typeof r.why, "string");
   assert.ok(r.why.length > 0);
@@ -157,19 +157,19 @@ test("R96, R100 (G79): `keepPast` with `defer` hands the keep to the ledger at o
   const ev = counted(w.core.evidenceStore());
   const handed = [];
   // fixtures-contract: plane keep-later
-  const k = await keepPast(w.store, ev, { sha: m.wholeSha, parts: m.parts, defer: true, keepLater: async (e) => { handed.push(e); return { ok: true }; } });
+  const k = answerOf(await keepPast(w.store, ev, { sha: m.wholeSha, parts: m.parts, defer: true, keepLater: async (e) => { handed.push(e); return { ok: true }; } }));
   assert.deepEqual([k.started, k.kept, k.keep_pending], [true, false, true]);
   assert.deepEqual(handed, [{ sha: m.wholeSha, parts: m.parts.map((p) => p.sha256) }]);
   assert.equal(ev.calls.putFromParts, 0, "the answer does not wait for the keep, and does not start it: the ledger's alarm does");
   assert.equal(w.held(m.wholeSha), false);
   /* a ledger that refuses the entry: the keep is made here, awaited */
-  const k2 = await keepPast(w.store, ev, { sha: m.wholeSha, parts: m.parts, defer: true, keepLater: async () => ({ ok: false }) });
+  const k2 = answerOf(await keepPast(w.store, ev, { sha: m.wholeSha, parts: m.parts, defer: true, keepLater: async () => ({ ok: false }) }));
   assert.deepEqual([k2.started, k2.kept, k2.keep_pending], [true, true, false]);
   assert.deepEqual(w.bytesOf(m.wholeSha), m.whole);
   /* no ledger at all */
   const w3 = world(); multipart(w3.b);
   const m3 = await threeParts(w3);
-  const k3 = await keepPast(w3.store, counted(w3.core.evidenceStore()), { sha: m3.wholeSha, parts: m3.parts, defer: true });
+  const k3 = answerOf(await keepPast(w3.store, counted(w3.core.evidenceStore()), { sha: m3.wholeSha, parts: m3.parts, defer: true }));
   assert.deepEqual([k3.started, k3.kept], [true, true]);
   assert.deepEqual(w3.bytesOf(m3.wholeSha), m3.whole);
 });
@@ -179,7 +179,7 @@ test("R96 (G79) control: `keepPast` without `defer` awaits within the bound as b
   const m = await threeParts(w);
   const handed = [];
   // fixtures-contract: plane keep-later
-  const k = await keepPast(w.store, counted(w.core.evidenceStore()), { sha: m.wholeSha, parts: m.parts, keepLater: async (e) => { handed.push(e); return { ok: true }; } });
+  const k = answerOf(await keepPast(w.store, counted(w.core.evidenceStore()), { sha: m.wholeSha, parts: m.parts, keepLater: async (e) => { handed.push(e); return { ok: true }; } }));
   assert.deepEqual([k.started, k.kept, k.keep_pending], [true, true, false]);
   assert.deepEqual(handed, []);
 });

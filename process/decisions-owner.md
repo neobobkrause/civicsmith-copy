@@ -25,14 +25,17 @@ Rule now: civicsmith moves to the latest Process4 version (the move is ARCH's to
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version. Lift the stop only for ARCH to make that move, then stop development again." (the seventeenth move, onto a54a19e; typed about 15:20 UTC, while stopped; the stop was cleared 15:20 UTC, ARCH merged the move only, PR 1879, and the stop was written again 15:26 UTC)
 - 3 Dec 2026: "Instruction: update civicsmith to the latest process4 version." (the eighteenth move; typed about 02:31 UTC in the coordinator's session, while stopped; it does not lift the stop)
 - 3 Dec 2026: "Instruction: update civicsmith to the latest process4 version" (the nineteenth move; typed about 17:21 UTC in the coordinator's session, while stopped; it does not lift the stop)
+- 3 Dec 2026: "Instruction: move civicsmith to the latest Process4 version" (the twentieth move; typed about 21:01 UTC in the coordinator's session, while development ran; it does not change his stop at the end of round 1)
+- 3 Dec 2026: "Instruction: move civicsmith to the latest Process4 version" (the twenty-first move; typed in the coordinator's session, while development is stopped for the account switch; it does not lift the stop; the move adopts a029eab57acae910b7625301344e77da14ce9afb, newer than the pinned ab130be8def23a2cebe9f564f15178c9eaf4f71c)
 Shown to the owner: not yet.
 
 ## Slots
-Rule now: the slot number is 8.
+Rule now: the slot number is 0: no new job starts; the jobs already running finish (see "Stopping for an account switch").
 - 22 Nov 2026: "Instruction: set the slot number to zero until PROCESS reports back"
 - 22 Nov 2026: "Instruction: set the slot number to 8"
 - 27 Nov 2026: "Instruction: reduce job slots to 4 for now"
 - 27 Nov 2026: "Instruction: change the slot maximum to 8"
+- 3 Dec 2026: "Instruction: set civicsmith job slots to 0." (his own comment on the control panel, about 22:13 UTC, in the same minutes as his instruction in the coordinator's session; the slot number was already 0 from that instruction)
 Shown to the owner: not yet.
 
 ## The paused tranche T53
@@ -57,7 +60,7 @@ Rule now: a lane is opened for the plane module's scope, for the owner to unders
 Shown to the owner: not yet.
 
 ## Halting development
-Rule now: the stop is lifted; development resumes in the conversions-only round (round 1 of tranche t4). The coordinator cleared the stop record (3 Dec 2026, 17:47 UTC) and told ARCH, which resumes each stopped job. Development stops at the end of round 1: the coordinator wrote a stop-after-round note for round 1 (3 Dec 2026, 18:03 UTC), which the tool turns into the stop when round 1 ends, and told ARCH.
+Rule now: the stop is lifted; development resumes (tranche t4, round 1, conversions only). After the account-switch stop of 3 Dec 2026 (22:34 UTC; see "Stopping for an account switch"), the coordinator (#26) cleared the stop record on the new Claude account (4 Dec 2026, 00:13 UTC) and told ARCH to wake or replace each stopped job from its branch. Two notes still stand: the slot number is 0 (set for the account switch), so resumed jobs continue and merge but no new job starts until the owner sets a higher number (see "Slots"); and the stop-after-round note for round 1 (3 Dec 2026, 18:03 UTC), which the tool turns into the stop when round 1 ends.
 - 23 Nov 2026: "Instruction: halt civicsmith development"
 - 24 Nov 2026: "Decision: left the half" (the coordinator asked what he meant; the next line is his answer)
 - 24 Nov 2026: "Instruction: lift the halt once ARCH has opened the refactoring tranche with its scope"
@@ -69,6 +72,8 @@ Rule now: the stop is lifted; development resumes in the conversions-only round 
 - 2 Dec 2026: "Instruction: move civicsmith to the latest Process4 version. Lift the stop only for ARCH to make that move, then stop development again." (typed about 15:20 UTC; the stop was lifted 15:20 to 15:26 UTC for the move alone, and stands again)
 - 3 Dec 2026: "Instruction: lift the stop on civicsmith development." (his own comment on the control panel, about 17:40 UTC)
 - 3 Dec 2026: "Instruction: stop civicsmith development at the end of round 1." (typed about 18:03 UTC, in the coordinator's session)
+- 4 Dec 2026: "Instruction: lift the stop on civicsmith development." (typed in the coordinator's session)
+- 4 Dec 2026: "Instruction: lift the stop on civicsmith development before restarting development." (typed moments later in the coordinator's session; his latest, the operative instruction)
 Shown to the owner: not yet.
 
 ## Dropping tranche t1
@@ -104,11 +109,13 @@ Rule now: once civicsmith is using the latest Process4 version, ARCH opens a tra
 Shown to the owner: not yet.
 
 ## Stopping for an account switch
-Rule now: the stop for the account switch is lifted; the stop record is cleared.
+Rule now: the second account switch is complete; development has resumed under the new Claude account. The owner lifted the stop, and the coordinator (#26) cleared the stop record (4 Dec 2026, 00:13 UTC) and told ARCH to resume each stopped job. The slot number remains 0 from the switch until the owner sets a higher number (see "Slots" and "Halting development").
 - 26 Nov 2026: "Instruction: stop all civicsmith work for an account switch"
 - 26 Nov 2026: "Instruction: lift the stop"
 - 26 Nov 2026: "Instruction: continue the halt" (typed moments later, interrupting the lift)
 - 26 Nov 2026: "Instruction: lift the stop" (typed in the new Claude account, after the switch)
+- 3 Dec 2026: "Instruction: We're at 93% of weekly quota on this account. So we're going to be switching to a different account soon. We need to let the current jobs finish (so don't ask me whether to let running jobs finish), but no new jobs started. Once all current jobs are completed we'll stop development under this account and start it under another." (typed about 22:15 UTC, in the coordinator's session)
+- 3 Dec 2026: "Decision: Let's tell the running jobs to save and close. We need to shut down civicsmith development here." (typed about 22:34 UTC, in the coordinator's session; usage had reached 99 percent)
 Shown to the owner: not yet.
 
 ## Tranche t3 is housekeeping
