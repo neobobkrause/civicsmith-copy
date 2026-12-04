@@ -519,7 +519,7 @@ export class GroupRules {
    *  profile's maintainers: its section, entry, primary source and `confirmed: {at, with_statement}`. It never carries
    *  the statement's words or a handle; the instance transmits nothing. Refusals: NO_SUCH_GROUP_RULE (also to a viewer not
    *  naming a member), RULE_NOT_CONFIRMED. Writes nothing.
-   *  @param {unknown} a @returns {{ ok: true, rule: string, offer: object, bytes: string | undefined, digest: string, note: string } | Refusal} */
+   *  @param {unknown} a @returns {{ ok: true, rule: string, offer: { section: string, entry: JsonValue, source: JsonValue, confirmed: { at: string, with_statement: boolean } }, bytes: string | undefined, digest: string, note: string } | Refusal} */
   ruleOffer(a = {}) {
     const b = isObj(a) ? a : {};
     const r = namesMember(b.viewer) ? this.#rule(b.rule) : null;
