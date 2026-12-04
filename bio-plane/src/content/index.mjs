@@ -108,16 +108,17 @@ const RANGE_BYTES = 8 * 1048576;
 /** R51: the figures this module reports for `op=stats` and purge's proof, through record-core's `registerCounts`. */
 export const CONTENT_COUNT_KEYS = Object.freeze(["content", "contentStale"]);
 
+/** @param {unknown} v @returns {v is {readonly [k: string]: unknown}} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 /** C-52.10: what is wrong with an attestor's note, or null when it is one: a string with something other than white
  *  space in it, at most `ATTEST_NOTE_MAX` characters. */
-const noteFault = (note) =>
+const noteFault = (/** @type {unknown} */ note) =>
   note === undefined || note === null ? word("content.text.carries_note")
   : typeof note !== "string" ? word("content.text.carries_note_text", { note: String(Array.isArray(note) ? "a list" : typeof note) })
   : !note.trim() ? word("content.text.carries_note_2")
   : [...note].length > ATTEST_NOTE_MAX ? word("content.text.carries_note_characters", { note: String([...note].length), attest_note_max: String(ATTEST_NOTE_MAX) })
   : null;
-const safeJson = (s) => { try { return s == null ? null : JSON.parse(s); } catch { return null; } };
+const safeJson = (/** @type {SqlValue | null | undefined} */ s) => { try { return s == null ? null : JSON.parse(/** @type {string} */ (s)); } catch { return null; } };
 const ROW_COLS = `content_id, capture_sha, bundle_id, extent_kind, extent, ref, chain, derivation_cap, page_count,
                   minted_by, at, stale, cited_as`;
 
@@ -133,28 +134,30 @@ export function mintLabel(mintedBy) {
  *  a whole-document row, by `extentCovers`' own rule), the page and rect of a `pdf-page` or an image on a PDF page,
  *  and null for a kind whose coverage this module cannot evaluate, which is never answered with the whole
  *  document's ceiling. */
+/** @param {string} kind @param {{readonly [k: string]: unknown}} extent @returns {{} | {page: number | null, rect: number[] | null} | null} */
 function contentTarget(kind, extent) {
   if (kind === "document") return {};
   if (kind === "pdf-page" || (kind === "image" && Number.isInteger(extent && extent.page)))
-    return { page: Number.isInteger(extent && extent.page) ? extent.page : null,
-             rect: Array.isArray(extent && extent.rect) ? extent.rect : null };
+    return { page: Number.isInteger(extent && extent.page) ? /** @type {number} */ (extent.page) : null,
+             rect: Array.isArray(extent && extent.rect) ? /** @type {number[]} */ (extent.rect) : null };
   return null;
 }
 
 /** THE ATTESTATION EXTENT OF A TRANSCRIPTION: exactly the portion the member typed, in `checkAttestation`'s grammar,
  *  so `extentCovers` answers the question it always answers. Null for a portion no attestation could scope (R23's
  *  C-52.5, refused before a typing of one can exist). */
+/** @param {string} kind @param {unknown} extent */
 function transcriptionAttestExtent(kind, extent) {
-  const e = isObj(extent) ? extent : {};
+  const e = /** @type {{readonly [k: string]: unknown}} */ (isObj(extent) ? extent : {});
   if (kind === "document") return { kind: "document" };
-  if ((kind === "pdf-page" || kind === "image") && Number.isInteger(e.page) && e.page >= 0)
+  if ((kind === "pdf-page" || kind === "image") && Number.isInteger(e.page) && /** @type {number} */ (e.page) >= 0)
     return Array.isArray(e.rect) && e.rect.length === 4
-      ? { kind: "region", source: { kind: "pdf-page", ref: `p${e.page}`, page: e.page, rect: e.rect } }
-      : { kind: "page", page: e.page };
+      ? { kind: "region", source: { kind: "pdf-page", ref: `p${e.page}`, page: /** @type {number} */ (e.page), rect: /** @type {number[]} */ (e.rect) } }
+      : { kind: "page", page: /** @type {number} */ (e.page) };
   return null;
 }
 
-/** The wire form of a stored text attestation row, in ONE place. */
+/** The wire form of a stored text attestation row, in ONE place. @param {Row} a */
 function attestationShape(a) {
   return a.extent_kind === "document" ? { kind: "document" }
        : a.extent_kind === "page" ? { kind: "page", page: a.extent_page }
@@ -165,6 +168,7 @@ function attestationShape(a) {
 /** R21/R25: what a transcription's attestations may raise — every attestation by somebody OTHER than the typist,
  *  scoped to the typed portion. Excluded here as well as refused at the act, so a row that somehow held one still
  *  could not rise on one member's word. */
+/** @param {{transcriber: string, attestations: Array<{attestor: string, at: string}>} | null | undefined} tx @param {string} kind @param {unknown} extent */
 function transcriptionCovering(tx, kind, extent) {
   const scope = transcriptionAttestExtent(kind, extent);
   if (!tx || !scope) return [];
@@ -190,8 +194,8 @@ export const PART_KIND_WORDS = Object.freeze({
   cell_note: localize("content.part_kind.cell_note", "cell note"),
 });
 /** R58: a row's human form with its part's kind beside the extent, for a kind other than `body`. */
-const refWithKind = (ref, kind) => (kind && kind !== "body" && PART_KIND_WORDS[kind]
-  ? localize("content.ref.with_part_kind", "{ref} ({kind})", { ref: String(ref), kind: String(PART_KIND_WORDS[kind]) }) : ref);
+const refWithKind = (/** @type {string} */ ref, /** @type {string | null} */ kind) => (kind && kind !== "body" && PART_KIND_WORDS[/** @type {keyof typeof PART_KIND_WORDS} */ (kind)]
+  ? localize("content.ref.with_part_kind", "{ref} ({kind})", { ref: String(ref), kind: String(PART_KIND_WORDS[/** @type {keyof typeof PART_KIND_WORDS} */ (kind)]) }) : ref);
 
 export class Content {
   /** @param {ContentDeps} deps */
@@ -218,24 +222,27 @@ export class Content {
 
   /** R37: may `viewer` see bundle `bundleId`? membership's one predicate (its R43) over record-core's `bundles` read
    *  contract (its R37). An absent or unrecognised viewer sees nothing (the predicate's deny arm). */
+  /** @param {string} bundleId @param {unknown} viewer @returns {boolean} */
   sees(bundleId, viewer) {
     const gate = viewerPredicate(viewer);
     if (gate.scope === "DENY") return false;
     return !!this.#one(`SELECT 1 AS x FROM bundles b WHERE b.bundle_id=? AND (${gate.sql})`, bundleId, ...gate.args);
   }
 
+  /** @param {unknown} viewer @returns {(id: SqlValue | null | undefined) => SqlValue | null} */
   #redactor(viewer) {
     const gate = viewerPredicate(viewer);
-    if (gate.scope === "member") return (id) => id ?? null;
-    if (gate.scope === "DENY") return (id) => (id ? null : id ?? null);
-    const memo = new Map();
-    return (id) => {
+    if (gate.scope === "member") return (/** @type {SqlValue | null | undefined} */ id) => id ?? null;
+    if (gate.scope === "DENY") return (/** @type {SqlValue | null | undefined} */ id) => (id ? null : id ?? null);
+    const memo = new Map(/** @type {[SqlValue, boolean][]} */ ([]));
+    return (/** @type {SqlValue | null | undefined} */ id) => {
       if (!id) return id ?? null;
-      if (!memo.has(id)) memo.set(id, this.sees(id, viewer));
+      if (!memo.has(id)) memo.set(id, this.sees(/** @type {string} */ (id), viewer));
       return memo.get(id) ? id : null;
     };
   }
 
+  /** @param {string} bundleId */
   #typeOf(bundleId) {
     const b = this.record.bundleInfo(bundleId);
     return b ? normalizeType(b.type) : null;
@@ -252,6 +259,7 @@ export class Content {
    *  member never read (Bob, 2026-09-14, 5.8). A document intaken with a provenance document and no register row has
    *  its captures only on its readings; those are asked only when provenance holds none, in the readings' own order
    *  (never compared with the register's clock, D-580). No capture held answers null, stated by the caller. */
+  /** @param {string} bundleId @param {string | null} [authored] @returns {string | null} */
   captureFor(bundleId, authored = null) {
     if (typeof bundleId !== "string" || !bundleId) return null;
     const held = this.provenance.capturesOf(bundleId).map((c) => c.capture_sha);
@@ -352,6 +360,7 @@ export class Content {
 
   /** R60: `{through, total}` for a capture whose reading is not whole (`searchedOf`), asked of the index's state alone (a page past every unit, so no
    *  text is read), else null. Never throws. */
+  /** @param {string} captureSha */
   #searchedFor(captureSha) {
     try { return searchedOf(normUnits(this.extraction.unitsOf(captureSha, { after: Number.MAX_SAFE_INTEGER }))); } catch { return null; }
   }
@@ -482,12 +491,13 @@ export class Content {
   }
 
   /** The bundle a capture is filed in: its register home (provenance R48's read contract), else the reading's. */
+  /** @param {string} captureSha @returns {string | null} */
   #readingBundle(captureSha) {
     const reg = this.#one(`SELECT bundle_id FROM register WHERE capture_sha=?`, captureSha);
-    if (reg) return reg.bundle_id;
+    if (reg) return /** @type {string} */ (reg.bundle_id);
     const has = this.#one(`SELECT name FROM sqlite_master WHERE type='table' AND name='readings'`);
     const rd = has ? this.#one(`SELECT bundle_id FROM readings WHERE capture_sha=?`, captureSha) : null;
-    return rd ? rd.bundle_id : null;
+    return rd ? /** @type {string} */ (rd.bundle_id) : null;
   }
 
   /** Every attestation over a capture, bounded (a diligent group can produce hundreds over one scanned book), plus
@@ -877,15 +887,15 @@ export class Content {
                detail: localize("content.index.the_content_read_is_fixed", "the content read is FIXED-KEY: it resolves ONE row by content_id and takes no predicate and no paging (D-222 puts the content-grain query arm in stage C, behind D-225's caps). This call carried {unknown}, which it refuses rather than ignores — a parameter silently dropped is a filter the caller believes was applied", { unknown: String(unknown.join(", ")) }) };
     if (typeof id !== "string" || !id) return { ok: false, reason: "NO_ID", detail: localize("content.index.content_requires_id", "content requires ?id=<content_id>") };
     const r = this.#one(`SELECT ${ROW_COLS} FROM content WHERE content_id=?`, id);
-    if (!r || !this.sees(r.bundle_id, viewer))
+    if (!r || !this.sees(/** @type {string} */ (r.bundle_id), viewer))
       return { ok: false, reason: "NO_SUCH_CONTENT", target: id,
                detail: localize("content.index.no_content_row_addressed", "no content row is addressed by this id in this record. A content id is hash(capture, canonical extent, chain) — it is minted when a leg first cites the passage, so an id nothing has cited does not exist yet") };
     const txs = this.#transcriptionsOver([r.content_id]);
     const tx = txs.by.get(r.content_id) || null;
     const atts = tx ? { by: new Map(), truncated: false } : this.#attestationsOver([r.capture_sha]);
     const standing = this.#standing(r, atts, txs, null, this.#partKinds([r]));
-    const target = contentTarget(r.extent_kind, standing.extent);
-    const txScope = tx ? transcriptionAttestExtent(r.extent_kind, standing.extent) : null;
+    const target = contentTarget(/** @type {string} */ (r.extent_kind), standing.extent);
+    const txScope = tx ? transcriptionAttestExtent(/** @type {string} */ (r.extent_kind), standing.extent) : null;
     const all = tx
       ? tx.attestations.map((a) => ({ attestor: a.attestor, at: a.at, extent: txScope, stale: false }))
       : (atts.by.get(r.capture_sha) || []).map((a) => ({
@@ -1080,7 +1090,7 @@ export class Content {
     /* DEC-49 REGION is-transcription-source */
     const t = id ? this.#one(`SELECT content_id, capture_sha, bundle_id, transcriber, text, text_sha256, at
                                 FROM transcriptions WHERE content_id=?`, id) : null;
-    if (!t || !this.sees(t.bundle_id, viewer))
+    if (!t || !this.sees(/** @type {string} */ (t.bundle_id), viewer))
       return this.#transcribeRefusal("TRANSCRIPTION_NOT_FOUND",
         id ? localize("content.index.no_transcription_readable_here_is", "no transcription readable here is addressed by content_id '{id}…'", { id: String(id.slice(0, 16)) })
            : localize("content.index.pass_contentid_content_id", "pass contentId=<the content id op=transcribe returned>"), { content_id: id || null });
@@ -1097,7 +1107,7 @@ export class Content {
     if (!src.ok) return src;
     const { t } = src;
     const row = this.#one(`SELECT extent_kind, extent FROM content WHERE content_id=?`, t.content_id);
-    const scope = row ? transcriptionAttestExtent(row.extent_kind, safeJson(row.extent)) : null;
+    const scope = row ? transcriptionAttestExtent(/** @type {string} */ (row.extent_kind), safeJson(row.extent)) : null;
     const att = { member: attestor, at: typeof at === "string" && at.trim() ? at.trim() : this.now(), extent: scope };
     const bad = checkAttestation(att);
     if (bad) return bad;
@@ -1331,7 +1341,7 @@ export class Content {
     if (!isObj(row) || typeof captureSha !== "string" || !/^[0-9a-f]{64}$/.test(captureSha)
         || captureSha === row.capture_sha) return null;
     try {
-      const extent = safeJson(row.extent);
+      const extent = safeJson(/** @type {SqlValue} */ (row.extent));
       return this.#candidateAt(row, extent ? { kind: row.extent_kind, ...extent } : null, captureSha,
         memo instanceof Map ? memo : new Map(),
         localize("content.index.candidate_same_extent_compared", "a CANDIDATE: a passage at the same extent of the capture compared, held at another address. It is not established to be the same passage, nor that capture the same work; extent-match is a sufficient signal for a candidate and never evidence of identity"));
@@ -1345,7 +1355,7 @@ export class Content {
     const r = cid ? this.#one(`SELECT content_id, capture_sha, bundle_id, extent_kind, extent, ref, cited_as
                                  FROM content WHERE content_id=?`, cid) : null;
     /* DEC-49 REGION is-passage-notice */
-    if (!r || !this.sees(r.bundle_id, viewer)) {
+    if (!r || !this.sees(/** @type {string} */ (r.bundle_id), viewer)) {
       const row = VERSION_NOTICE_CHECKS.VERSION_NOTICE_NO_CONTENT;
       return { ok: false, reason: "VERSION_NOTICE_NO_CONTENT", code: "VERSION_NOTICE_NO_CONTENT", check: row.check,
                translation: row.translation, detail: localize("content.index.no_cited_passage_by_the", "no cited passage by the id '{cid}' is readable here.", { cid: String(cid.slice(0, 80)) }),
@@ -1545,7 +1555,7 @@ export class Content {
     const id = typeof contentId === "string" ? contentId.trim() : "";
     const r = id ? this.#one(`SELECT content_id, capture_sha, bundle_id, extent_kind, extent FROM content WHERE content_id=?`, id)
       : null;
-    if (!r || !this.sees(r.bundle_id, viewer))
+    if (!r || !this.sees(/** @type {string} */ (r.bundle_id), viewer))
       return { ok: false, reason: "NO_SUCH_CONTENT", target: id || null,
                detail: localize("content.index.no_content_row_addressed_2", "no content row is addressed by this id in this record") };
     const e = safeJson(r.extent) || {};
