@@ -54,6 +54,43 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @typedef {{ alias: string, event_id: string, by_actor: string | null, at: string }} AliasRow */
 /** A registered listener or event source (R15, R16, R30): the module that registered it and its callback. */
 /** @typedef {{ module: string, fn: (...args: unknown[]) => unknown, seq: number }} Listener */
+/** The shared surface of the instance kernel (`#kernel`) that the helper files (`uses.mjs`, `follow.mjs`) read. The
+ *  members that read another module's instance or data hand it back as `unknown` (R2: the owner of the data is its
+ *  reader). `#kernel`'s own (richer) return is assignable to this where a helper is called.
+ *  @typedef {{
+ *    rows: (q: string, ...a: unknown[]) => Row[],
+ *    one: (q: string, ...a: unknown[]) => Row | null,
+ *    now: () => string,
+ *    view: () => Record<string, unknown>,
+ *    zone: () => string | null,
+ *    extraction: { readingOf: (sha: string) => unknown },
+ *    entities: { has: (id: unknown) => unknown, entityByIdentifier: (arg: { scheme: unknown, id: string }) => unknown } | null,
+ *    heldCapture: (captureSha: unknown, by: unknown) => { sha: string, bundleId: string | null } | null,
+ *    sees: (bundleId: unknown, viewer: unknown) => boolean,
+ *    tx: (fn: () => unknown) => Record<string, unknown>,
+ *    holdFact: (args: { sha: string, bundleId: string | null, extent: unknown, kind: string, date: unknown, method: string, by: unknown, sourceRow?: number | null, upperBound?: boolean }) => { dated_fact: Record<string, unknown> } & Record<string, unknown>,
+ *    insert: (table: string, row: Record<string, unknown>) => number,
+ *    addAttestation: (eventId: string, row: Record<string, unknown>, by: unknown, serves?: string) => number,
+ *    sameAttestation: (eventId: string, row: Record<string, unknown>) => number | null,
+ *    setWhen: (eventId: string) => { moved: boolean, after: unknown },
+ *    resolve: (eventId: unknown) => string | null,
+ *    captureGrade: (sha: string) => string | null,
+ *    voteMatch: (voteValue: unknown) => Record<string, unknown>,
+ *    allocEvent: () => { id: string } | Record<string, unknown>,
+ *    checkCreate: (args: Record<string, unknown>) => { ok: unknown } & Record<string, unknown>,
+ *    writeEvent: (c: unknown, facet?: ((eventId: string, attIds: number[]) => void) | null) => Record<string, unknown>,
+ *    extentRefusal: (sha: string, extent: unknown) => Record<string, unknown> | null,
+ *    stamp: (by: unknown) => string | null,
+ *    noSuchEvent: (eventId: unknown, extra?: Record<string, unknown> | null) => Record<string, unknown>,
+ *    questionSeen: (id: unknown, viewer: unknown) => boolean,
+ *    entityLabel: (entityId: unknown, viewer: unknown) => unknown,
+ *    eventView: (id: string, viewer: unknown) => ({ event_id: string } & Record<string, unknown>) | null,
+ *    range: (items: readonly unknown[], from: unknown, to: unknown) => { bad: string } | { items: unknown[] },
+ *    clamp: (limit: unknown) => number,
+ *    order: (items: readonly { when: When | null, event_id: string }[]) => { placed: Record<string, unknown>[], nowhere: Record<string, unknown>[] },
+ *    mint: (args: { bundleId: string | null, captureSha: string, extent: unknown, by: unknown }) => string | null,
+ *    passageText: (id: unknown) => unknown,
+ *  }} Kernel */
 
 export { EVENTS_SCHEMA, EVENT_CHECKS, USE_KINDS, OUTCOMES };
 
