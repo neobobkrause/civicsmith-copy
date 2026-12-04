@@ -305,22 +305,29 @@ export class Events {
 
   /* Whether `viewer` may see what a row keyed to `bundleId` holds: a machine or the founder sees all, an absent viewer
      nothing (fail closed), a member through membership's predicate; a null bundle is group-wide. */
+  /** @param {SqlValue} bundleId a bundle id as a stored column holds it (R2) @param {unknown} viewer @returns {boolean} */
   #sees(bundleId, viewer) {
     const g = viewerPredicate(viewer);
     if (g.scope === "DENY") return false;
     if (g.scope === "member" || bundleId == null) return true;
     return !!this.#one(`SELECT 1 AS x FROM bundles b WHERE b.bundle_id = ? AND (${g.sql})`, bundleId, ...g.args);
   }
+  /** @param {unknown} viewer @returns {(bundleId: SqlValue) => boolean} */
   #seer(viewer) {
+    /** @type {Map<SqlValue, boolean>} */
     const memo = new Map();
     return (bundleId) => {
       const k = bundleId ?? "\u0000";
-      if (!memo.has(k)) memo.set(k, this.#sees(bundleId, viewer));
-      return memo.get(k);
+      const held = memo.get(k);
+      if (held !== undefined) return held;
+      const seen = this.#sees(bundleId, viewer);
+      memo.set(k, seen);
+      return seen;
     };
   }
 
   /* The capture's home bundle when the record holds it and `by` may see it, else null (R1: answered alike). */
+  /** @param {unknown} captureSha @param {unknown} by @returns {{ sha: string, bundleId: string | null } | null} */
   #heldCapture(captureSha, by) {
     const sha = typeof captureSha === "string" ? captureSha.trim().toLowerCase() : "";
     if (!/^[0-9a-f]{64}$/.test(sha)) return null;
@@ -330,6 +337,7 @@ export class Events {
     if (by != null && !this.#sees(home.bundleId, by)) return null;
     return { sha, bundleId: home.bundleId };
   }
+  /** @param {string} sha @returns {string | null} */
   #captureGrade(sha) {
     const p = this.#prov;
     try { const g = p && typeof p.captureGrade === "function" ? p.captureGrade(sha) : null; return g && g.grade ? g.grade : null; }
@@ -359,6 +367,7 @@ export class Events {
   }
 
   /* R1, R2: the extent within the capture, by content's own check over the capture's context. */
+  /** @param {string} sha @param {unknown} extent */
   #extentRefusal(sha, extent) {
     let bad;
     try {
@@ -397,6 +406,7 @@ export class Events {
              ...(r.upper_bound ? { upper_bound: true, label: word("events.label.text") } : {}), by: r.by_actor, at: r.at, ...q };
   }
   /* R1, R48: whether `viewer` may see the inquiry bundle a question names (record-core R37's object_type). */
+  /** @param {unknown} id @param {unknown} [viewer] @returns {boolean} */
   #questionSeen(id, viewer) {
     const b = said(id) ? this.#one(`SELECT bundle_id FROM bundles WHERE bundle_id=? AND object_type='inquiry'`, id) : null;
     return !!b && viewer != null && this.#sees(b.bundle_id, viewer);
