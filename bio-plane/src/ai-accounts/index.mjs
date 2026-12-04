@@ -49,11 +49,29 @@ export { AI_ACCOUNT_CHECKS, AI_WORDS } from "./checks.mjs";
  */
 /**
  * What this module asks of record-core (its R32 `transact`, R21 `declareTable`, R34 `bundleInfo`); each answer is
- * record-core's.
+ * record-core's. `bundleInfo` takes a `string`, record-core's own `RecordCore.bundleInfo` parameter kind (it binds the
+ * id straight into its query), so a real record-core meets this (ARCH's decision, 2 Dec 2026; the same family as
+ * membership's `RecordServices`).
  * @typedef {Object} RecordSeam
  * @property {<T>(fn: () => T) => T} [transact]
  * @property {(module: string, tables: TableClasses[]) => unknown} declareTable
- * @property {(bundle: unknown) => unknown} [bundleInfo]
+ * @property {(bundleId: string) => ({readonly title?: unknown} | null)} [bundleInfo]
+ */
+/**
+ * What record-core answers a declaration (`declareTable`, `declarePurge`): a refusal or `{ok: true}`, read only for its
+ * `ok`/`reason`/`table`. Membership's `RecordServices` states the same.
+ * @typedef {{readonly ok?: unknown, readonly reason?: unknown, readonly table?: unknown} | null | undefined | void} DeclareAnswer
+ */
+/**
+ * record-core as `aiAccountsOf` receives it: the seam this module uses (so it is a `RecordSeam`), plus the
+ * `declareTable` and `declarePurge` it hands to the membership it builds over the same record-core when none is given
+ * (membership's `RecordServices`). A real record-core meets both. `declareTable` is stated as membership states it
+ * (entries read only for their `name`), wider than `RecordSeam`'s own `TableClasses[]` and met by the same call.
+ * @typedef {Object} RecordCoreSeam
+ * @property {<T>(fn: () => T) => T} [transact]
+ * @property {(module: string, tables: {name: unknown}[]) => DeclareAnswer} declareTable
+ * @property {(bundleId: string) => ({readonly title?: unknown} | null)} [bundleInfo]
+ * @property {(module: string, tables: {name: string, keys: string[]}[], opts: {exempt: string[]}) => DeclareAnswer} declarePurge
  */
 /**
  * What a Durable Object hands `aiAccountsOf`: its state, whose `storage` holds `sql`, or that storage itself.
@@ -1915,11 +1933,13 @@ export class AiAccounts {
   /** @type {string} */
   static PROJECT_KEY_NOTICE_TEXT = AI_WORDS["ai.disclosure.projectkey"];
 
-  /* R12: the project's name, its bundle's title (record-core R34's `bundleInfo`), else its id. Never throws. */
+  /* R12: the project's name, its bundle's title (record-core R34's `bundleInfo`), else its id. The id is handed to
+     `bundleInfo` only when it is a string, record-core's own parameter kind; a project id is always a string, so a
+     non-string names no held bundle and falls through to its id, as before. Never throws. */
   /** @param {unknown} project @returns {string} */
   #projectName(project) {
     try {
-      const info = this.core?.bundleInfo?.(project);
+      const info = typeof project === "string" ? this.core?.bundleInfo?.(project) : null;
       /** @type {{title?: unknown}} reads record-core's bundle facts below */
       const facts = info && typeof info === "object" ? info : {};
       const t = facts.title;
@@ -1951,8 +1971,11 @@ export class AiAccounts {
   #unseen(project, viewer) {
     const s = this.#sightOf(project, viewer);
     if (s === Membership.SIGHT_FULL) return null;
-    const absent = AiAccounts.#minted(noSuchProject(typeof project === "string" ? project : null));
-    return s === Membership.SIGHT_EXISTENCE ? (AiAccounts.#handOn(this.#members().existenceAct(project, viewer)) ?? absent) : absent;
+    /* the id is handed to membership only as a string, its own `SqlBinding` parameter kind (a project id is always one);
+       a non-string answers SIGHT_NONE above, so `existenceAct` is never reached with one. */
+    const pid = typeof project === "string" ? project : null;
+    const absent = AiAccounts.#minted(noSuchProject(pid));
+    return s === Membership.SIGHT_EXISTENCE ? (AiAccounts.#handOn(this.#members().existenceAct(pid, viewer)) ?? absent) : absent;
   }
 
   /* R10: an act on a project's AI settings is an owner's (membership R54, `credentials` R122); a machine credential, the operator's
@@ -1974,7 +1997,9 @@ export class AiAccounts {
     const viewer = `member:${id}`;
     const unseen = this.#unseen(project, viewer);
     if (unseen) return unseen;
-    return AiAccounts.#handOn(this.#members().projectAuthority(project, viewer, "joined", act));
+    /* reached only at SIGHT_FULL, where `project` is a string; handed to membership as its own `SqlBinding` kind. */
+    const pid = typeof project === "string" ? project : null;
+    return AiAccounts.#handOn(this.#members().projectAuthority(pid, viewer, "joined", act));
   }
 
   /** @param {string} project @param {string} id @returns {boolean} */
@@ -2385,7 +2410,7 @@ export const KEPT_AWAY_UNREADABLE = Object.freeze({ ...unreadableAnswer, keep_aw
 const OF = new WeakMap();
 /**
  * @param {StoreContext} ctx
- * @param {{record?: RecordSeam | null, membership?: MembershipService | null, sealSecret?: unknown,
+ * @param {{record?: RecordCoreSeam | null, membership?: MembershipService | null, sealSecret?: unknown,
  *   now?: (() => unknown) | null}} [parts]
  * @returns {AiAccounts}
  */

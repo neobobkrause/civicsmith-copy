@@ -83,9 +83,42 @@ export { unpack, archiveList, memberOf, membersOf, openedAmong, notArchivesAmong
          ARCHIVE_CHECK_READS } from "./unpack.mjs";
 
 
-/** @import { UnpackStore, UnpackAnswer } from './unpack.mjs' */
-/** @import { KeyedStore } from './keyed.mjs' */
-/** @import { RangeStore, HeldPart } from './range.mjs' */
+/* The store kinds, the unpack and archive-list answers, and the archive-entry kinds this module describes of its own
+   code, stated in its one interface file (`public`) so that later-module callers — `capture` (the store it hands in,
+   and `unpack`/`archiveList`/`memberOf` it passes through) and `content` (`readRange`) — may name them under the
+   coding standard (S4) without reaching into this module's other source files (S5). Each is already structurally part
+   of this module's interface (a parameter or result of an exported function, or a constituent of `CaptureStore`); this
+   only gives it its name. Type descriptions only — no value, no run-time change; same family as "acquisition states its
+   callers' own kinds" and "Further providers state their own code". `CaptureStore` (below) is `UnpackStore & KeyedStore
+   & RangeStore & IndexStore`; `IndexStore` is stated here already. */
+/** @typedef {import('./unpack.mjs').UnpackStore} UnpackStore */
+/** @typedef {import('./unpack.mjs').UnpackEvidence} UnpackEvidence */
+/** @typedef {import('./unpack.mjs').UnpackProvenance} UnpackProvenance */
+/** @typedef {import('./unpack.mjs').UnpackInternal} UnpackInternal */
+/** @typedef {import('./unpack.mjs').UnpackArgs} UnpackArgs */
+/** @typedef {import('./unpack.mjs').UnpackMode} UnpackMode */
+/** @typedef {import('./unpack.mjs').UnpackOut} UnpackOut */
+/** @typedef {import('./unpack.mjs').UnpackContext} UnpackContext */
+/** @typedef {import('./unpack.mjs').UnpackDone} UnpackDone */
+/** @typedef {import('./unpack.mjs').UnpackAnswer} UnpackAnswer */
+/** @typedef {import('./unpack.mjs').UnpackTask} UnpackTask */
+/** @typedef {import('./unpack.mjs').ArchiveListArgs} ArchiveListArgs */
+/** @typedef {import('./unpack.mjs').ArchiveListDone} ArchiveListDone */
+/** @typedef {import('./unpack.mjs').ArchiveListAnswer} ArchiveListAnswer */
+/** @typedef {import('./unpack.mjs').RowExtra} RowExtra */
+/** @typedef {import('./unpack.mjs').PlainRefusal} PlainRefusal */
+/** @typedef {import('./unpack.mjs').EntryFacts} EntryFacts */
+/** @typedef {import('./unpack.mjs').ScreenEntry} ScreenEntry */
+/** @typedef {import('./unpack.mjs').PlainEntry} PlainEntry */
+/** @typedef {import('./unpack.mjs').LinkEntry} LinkEntry */
+/** @typedef {import('./unpack.mjs').FiledEntry} FiledEntry */
+/** @typedef {import('./unpack.mjs').HeldEntry} HeldEntry */
+/** @typedef {import('./unpack.mjs').NotFiledEntry} NotFiledEntry */
+/** @typedef {import('./unpack.mjs').WaitingEntry} WaitingEntry */
+/** @typedef {import('./keyed.mjs').KeyedStore} KeyedStore */
+/** @typedef {import('./range.mjs').RangeStore} RangeStore */
+/** @typedef {import('./range.mjs').RangeAnswer} RangeAnswer */
+/** @import { HeldPart } from './range.mjs' */
 /** @import { EvidenceStore, Refusal } from '../record-core/index.mjs' */
 /** @import { AdmitAnswer, ReportAnswer, GovernedFetchOptions } from '../host-governor/index.mjs' */
 
