@@ -58,9 +58,9 @@ import { word, localize } from '../setup-words/index.mjs';
  *  @property {Array<{readonly part?: string, readonly page?: number, readonly rect?: number[]}> | null} [images]
  *  @property {string} [format]
  *  @property {boolean | null} [office]
- *  @property {string} [container_name]
- *  @property {string} [page_images_why]
- *  @property {string} [kind_why] */
+ *  @property {string | null} [container_name]
+ *  @property {string | null} [page_images_why]
+ *  @property {string | null} [kind_why] */
 
 /** `dom` is NOT in the map above and that is the point: it is refused BY NAME
  *  rather than falling through the unknown-kind arm, because the two are

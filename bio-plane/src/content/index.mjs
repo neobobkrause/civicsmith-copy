@@ -62,6 +62,19 @@ export { CONTENT_MINTED_BY_PLANE, CONTENT_MINT_STATES, contentMintState };
 export { TRANSCRIBE_CHECKS, VERSION_NOTICE_CHECKS } from "./checks.mjs";
 export { contentOps } from "./ops.mjs";
 
+/** @import { RecordCore, RecordStorage, SqlHandle, Row, SqlValue } from "../record-core/index.mjs" */
+/** @import { Membership } from "../membership/index.mjs" */
+/** @import { Extraction } from "../extraction/index.mjs" */
+/** @import { Extent, Undetermined, Refusal } from "./extent-core.mjs" */
+/** @import { Grade } from "./notice.mjs" */
+/** One version at an address, as `versionChain` lists them. @typedef {{capture_sha: string, bundle_id: string, first_retrieved: unknown}} ChainVersion */
+/** `versionChain`'s answer (provenance's R29 read contract; its instance type is not in provenance's interface files,
+ *  so this is the structural shape content reads). @typedef {{ok: false, reason?: unknown} | {ok: true, total: number, at_index: number, versions: ChainVersion[]}} VersionChainAnswer */
+/** The part of provenance this module uses (R11, R29): `capturesOf` by bundle, `versionChain` for the notice.
+ *  @typedef {{capturesOf: (bundleId: string) => ReadonlyArray<{capture_sha: string}>, versionChain: (args: {readonly [k: string]: unknown}) => VersionChainAnswer}} ProvenanceService */
+/** @typedef {{storage: RecordStorage, record: RecordCore, membership: Membership, provenance: ProvenanceService, extraction?: Extraction | null, now?: (() => string) | null, readRange?: (typeof acquisitionReadRange) | null}} ContentDeps */
+/** `mint`'s answer: a found/minted row id, or an extent refusal (R12, R13). @typedef {(Refusal & {reason?: string}) | {ok: true, content_id: string, minted: boolean, undetermined?: Undetermined}} MintAnswer */
+
 /** The one bound on a typing (R23, C-52.7): the per-unit cap one passage of the text index is stored to
  *  (`CAPTURE_TEXT_UNIT_CAP`, M-20's 131,072 B). Refused over it, never truncated. */
 export const TRANSCRIPTION_MAX_BYTES = 128 * 1024;
@@ -181,9 +194,10 @@ const refWithKind = (ref, kind) => (kind && kind !== "body" && PART_KIND_WORDS[k
   ? localize("content.ref.with_part_kind", "{ref} ({kind})", { ref: String(ref), kind: String(PART_KIND_WORDS[kind]) }) : ref);
 
 export class Content {
+  /** @param {ContentDeps} deps */
   constructor({ storage, record, membership, provenance, extraction = null, now = null, readRange = null }) {
     this.storage = storage;
-    this.sql = storage.sql;
+    this.sql = /** @type {SqlHandle} */ (storage.sql);
     this.record = record;
     this.membership = membership;
     this.provenance = provenance;
@@ -191,10 +205,12 @@ export class Content {
     this.now = typeof now === "function" ? now : () => new Date().toISOString();
     /* R59: `acquisition.readRange` (its R113), handed in as `deps.readRange` (a test's own, or acquisition's): a capture's bytes by its whole digest */
     this.readRange = typeof readRange === "function" ? readRange : acquisitionReadRange;
-    this.staleListeners = [];
+    this.staleListeners = /** @type {unknown[]} */ ([]);
   }
 
+  /** @param {string} q @param {...unknown} a @returns {Row[]} */
   #rows(q, ...a) { return [...this.sql.exec(q, ...a)]; }
+  /** @param {string} q @param {...unknown} a @returns {Row | null} */
   #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
 
   /** The module's tables (R39), with the migrations an earlier store's shape needs. */
@@ -357,7 +373,7 @@ export class Content {
     }
     const m = this.#one(`SELECT max(extent_page) AS hi FROM text_attestations WHERE capture_sha=? AND extent_page IS NOT NULL`,
                         captureSha);
-    if (m && Number.isInteger(m.hi) && m.hi > max) max = m.hi;
+    if (m && Number.isInteger(m.hi) && /** @type {number} */ (m.hi) > max) max = /** @type {number} */ (m.hi);
     return max < 0 ? null : max + 1;
   }
 
@@ -504,6 +520,7 @@ export class Content {
    * row, whose `minted_by` and `at` record who FIRST cited it and when.
    * ===================================================================== */
 
+  /** @returns {MintAnswer} */
   mint({ bundleId, captureSha, extent, mintedBy = CONTENT_MINTED_BY_PLANE, at = null, context = null, ctx = null }) {
     const c = context || ctx || this.contentContextFor(captureSha, { searched: false });
     const bad = checkContentExtent(extent, c);
@@ -710,8 +727,8 @@ export class Content {
     const args = hidden && Array.isArray(hid.args) ? hid.args : [];
     const n = (where) => {
       const conds = [...(where ? [where] : []), ...(hidden ? [`COALESCE(bundle_id, '') NOT IN ${hid.sql}`] : [])];
-      return this.#one(`SELECT count(*) AS c FROM content${conds.length ? ` WHERE ${conds.join(" AND ")}` : ""}`,
-                       ...(hidden ? args : [])).c;
+      return (/** @type {Row} */ (this.#one(`SELECT count(*) AS c FROM content${conds.length ? ` WHERE ${conds.join(" AND ")}` : ""}`,
+                       ...(hidden ? args : [])))).c;
     };
     return { content: n(null), contentStale: n("stale=1") };
   }
@@ -845,7 +862,7 @@ export class Content {
     const atts = this.#attestationsOver(rows.map((r) => r.capture_sha));
     const txs = this.#transcriptionsOver(rows.map((r) => r.content_id));
     const kinds = this.#partKinds(rows);
-    for (const r of rows) out[r.content_id] = this.#standing(r, atts, txs, connectionByBundle, kinds);
+    for (const r of rows) out[/** @type {string} */ (r.content_id)] = this.#standing(r, atts, txs, connectionByBundle, kinds);
     return out;
   }
 
@@ -935,7 +952,7 @@ export class Content {
     const hit = this.#rows(
       `SELECT content_id, capture_sha, bundle_id, extent_kind, extent, ref, cited_as, count(*) OVER () AS n
          FROM content WHERE ${where} ORDER BY content_id LIMIT ?`, captureSha, live, captureSha, STALE_GRADED_MAX);
-    const n = hit.length ? hit[0].n : 0;
+    const n = hit.length ? /** @type {number} */ (hit[0].n) : 0;
     if (!n) return 0;
     this.sql.exec(`UPDATE content SET stale=1 WHERE ${where}`, captureSha, live, captureSha);
     if (!this.staleListeners.length) return n;
@@ -946,8 +963,8 @@ export class Content {
     for (const row of hit) {
       const extent = safeJson(row.extent) ? { kind: row.extent_kind, ...safeJson(row.extent) } : null;
       const g = before.units.length ? gradeAcross(row, extent, before, after)
-        : { grade: "UNDETERMINED", affects: "undetermined", reason: "cited_text_not_held",
-            why: localize("content.index.cited_text_no_longer_held", "the text this row was cited under is no longer held beside the new reading, so whether the re-read changed the passage cannot be told") };
+        : /** @type {Grade} */ ({ grade: "UNDETERMINED", affects: "undetermined", reason: "cited_text_not_held",
+            why: localize("content.index.cited_text_no_longer_held", "the text this row was cited under is no longer held beside the new reading, so whether the re-read changed the passage cannot be told") });
       if (g.affects === "unaffected") continue;
       rows.push({ content_id: row.content_id, bundle_id: row.bundle_id, capture_sha: row.capture_sha, ref: row.ref,
                   grade: g.grade, affects: g.affects, reason: g.reason, why: g.why,
@@ -1451,7 +1468,7 @@ export class Content {
     const no = (reason, why) => ({ cells: null, reason, why });
     const notRead = () => no("not_read", localize("content.index.row_cells_could_not", "the row's cells could not be read"));
     const box = extentBox(extent);
-    if (!box) { const bad = typedCellsAt(extent, { [sheet]: [] }); return no(bad.reason, bad.why); }
+    if (!box) { const bad = /** @type {{cells: null, reason: string, why: string}} */ (typedCellsAt(extent, { [sheet]: [] })); return no(bad.reason, bad.why); }
     if (typeof this.extraction.cellsOf !== "function") return notRead();
     let got = null;
     try { got = await this.extraction.cellsOf(r.capture_sha, sheet, { fromRow: from ?? box.r0, toRow: box.r1, fromCol: box.c0, toCol: box.c1 }); }

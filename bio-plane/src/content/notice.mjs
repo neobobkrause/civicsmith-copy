@@ -26,7 +26,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** A cited passage's content row, as the notice reads it. @typedef {{readonly [k: string]: unknown}} NoticeRow */
 /** A word multiset and its size (`bagOf`). @typedef {{bag: Map<string, number>, n: number}} Bag */
 /** The grade of a cited passage across versions (`gradeAcross`).
- *  @typedef {{grade: string, affects: unknown, reason: string, why: string, found_at: unknown, similarity: number | null}} Grade */
+ *  @typedef {{grade: string, affects: unknown, reason: string, why: string, found_at?: unknown, similarity?: number | null}} Grade */
 /** A typed cell as a reading holds it, copied field for field (`typedCellsAt`, R52).
  *  @typedef {{source: {readonly [k: string]: unknown}, value: unknown, type: unknown, declared: unknown, cached: unknown, formula: unknown}} Cell */
 /** A cell as `sheetCells` hands it over, before it is copied. @typedef {{source?: {readonly [k: string]: unknown}, value?: unknown, type?: unknown, declared?: unknown, cached?: unknown, formula?: unknown}} RawCell */
