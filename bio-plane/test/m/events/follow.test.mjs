@@ -8,7 +8,8 @@ import { world, testView, sha, MEMBER } from "./fixture.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 import { parse as legistarParse } from "../../../../legistar-reader/index.mjs";
 import { courtlistenerDocket } from "../../../../court-doctypes/index.mjs";
-/** @import { Events, EventView } from "../../../src/events/index.mjs" */
+/** @import { Events, EventView, WhenChange, EventChange } from "../../../src/events/index.mjs" */
+/** @import { ImportArgs } from "../../../src/events/follow.mjs" */
 /** @import { CaptureOptions } from "./fixture.mjs" */
 /** @import { SqlRow, SqlValue, SqlBinding } from "../../../src/membership/index.mjs" */
 /** @import { VocabularyEntry } from "../../../../jurisdictions/types.mjs" */
@@ -72,7 +73,7 @@ test("R22 followedImport refuses NO_BODY, NO_PERIOD, CAPTURE_NOT_HELD, NOT_LEGIS
   const { w, body } = setup();
   const ev = legistar(w, "events-3y");
   const html = w.capture("not-legistar");
-  /** @param {{captureSha?: string, body?: string, period?: {from: string, to: string} | null}} x */
+  /** @param {ImportArgs} x */
   const imp = (x) => w.ev.followedImport({ captureSha: ev, body, period: ALL, ...x });
   const noBody = imp({ body: "", period: null, captureSha: sha("x") });
   assert.ok(!("written" in noBody));
@@ -235,8 +236,8 @@ test("R25 an import is idempotent by source id: a held row changes only with a c
   const moved = [];
   /** @type {string[]} */
   const told = [];
-  w.ev.onWhenChanged("lines", (x) => moved.push(x.eventId));
-  w.ev.onEventChanged("reevaluation", (x) => told.push(x.change));
+  w.ev.onWhenChanged("lines", /** @param {WhenChange} x */ (x) => moved.push(x.eventId));
+  w.ev.onEventChanged("reevaluation", /** @param {EventChange} x */ (x) => told.push(x.change));
   const cap = legistar(w, "9451-1", { body: g.body, locator: g.locator });
   const first = w.ev.followedImport({ captureSha: cap, body, period: ALL });
   assert.ok(first.ok && "written" in first);

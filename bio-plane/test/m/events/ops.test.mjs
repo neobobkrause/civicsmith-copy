@@ -3,7 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, MEMBER } from "./fixture.mjs";
 import { eventsOps } from "../../../src/events/index.mjs";
-/** @import { Events, EventsOps, Given, AttestAnswer, GoverningAnswer, ParticipantAnswer, CorrectionAnswer, SplitAnswer, RelateAnswer, WithdrawRelationAnswer } from "../../../src/events/index.mjs" */
+/** @import { Events, EventsOps, Given, AttestAnswer, GoverningAnswer, ParticipantAnswer, CorrectionAnswer, SplitAnswer, RelateAnswer, WithdrawRelationAnswer, CreateArgs } from "../../../src/events/index.mjs" */
+/** A dated fact's arguments, as `recordDatedFact` reads them. @typedef {{captureSha?: unknown, extent?: unknown, kind?: unknown, value?: unknown, method?: unknown, question?: unknown, by?: unknown}} DatedFactArgs */
 
 /** What the ops map is built over: a world's events. @typedef {{ev: Events}} EventsWorld */
 /**
@@ -83,7 +84,7 @@ test("R36 eventsOps: one arm per act and read, parameters from the url (the cont
   const edits = arms(w, { by: MEMBER }, {}).editacts();
   assert.ok(!edits.ok);
   assert.equal(edits.reason, "NO_SHA");
-  /** Each act's arm, asked with no body. @type {[string, () => AttestAnswer | GoverningAnswer | ParticipantAnswer | CorrectionAnswer | SplitAnswer | RelateAnswer | WithdrawRelationAnswer][]} */
+  /** Each act's arm, asked with no body. @type {[string, () => object][]} */
   const unbodied = [
     ["eventattest", () => arms(w, { by: MEMBER }, undefined).eventattest()],
     ["eventgovern", () => arms(w, { by: MEMBER }, undefined).eventgovern()],
@@ -109,13 +110,17 @@ test("R42 no place is named in the module's behaviour, defaults or outward text;
   /** @template T @param {T} x @returns {T} */
   const say = (x) => { out.push(JSON.stringify(x)); return x; };
   const f = say(w.ev.recordDatedFact({ captureSha: s, extent: { kind: "document" }, kind: "meeting", value: "2026-02-02", method: "m", by: MEMBER }));
-  for (const bad of [{ kind: "x" }, { value: "2026-02-31" }, { method: "" }, { extent: null }])
+  /** Each bad field, as a dated fact's arguments. @type {DatedFactArgs[]} */
+  const bads = [{ kind: "x" }, { value: "2026-02-31" }, { method: "" }, { extent: null }];
+  for (const bad of bads)
     say(w.ev.recordDatedFact({ captureSha: s, extent: { kind: "document" }, kind: "meeting", value: "2026-02-02", method: "m", by: MEMBER, ...bad }));
   assert.ok(f.ok);
   const created = say(w.ev.createEvent({ kind: "meeting", attestations: [{ datedFactId: f.dated_fact.dated_fact_id }], by: MEMBER }));
   if (!("ok" in created) || !created.ok) assert.fail("createEvent refused");
   const e = created.event_id;
-  for (const x of [{ kind: "x" }, { status: "x" }, { attestations: [] }]) say(w.ev.createEvent({ kind: "meeting", attestations: [{ captureSha: s, extent: { kind: "document" } }], by: MEMBER, ...x }));
+  /** Each bad field, as an event's arguments. @type {CreateArgs[]} */
+  const badCreates = [{ kind: "x" }, { status: "x" }, { attestations: [] }];
+  for (const x of badCreates) say(w.ev.createEvent({ kind: "meeting", attestations: [{ captureSha: s, extent: { kind: "document" } }], by: MEMBER, ...x }));
   say(w.ev.addParticipant({ eventId: e, entityId: w.entity("Pia"), role: "payer", attestation: 1, by: MEMBER }));
   say(w.ev.relate({ from: e, to: e, kind: "stated_cause", attestation: { testimony: "t" }, by: MEMBER }));
   say(w.ev.readEvent({ eventId: e, viewer: MEMBER }));

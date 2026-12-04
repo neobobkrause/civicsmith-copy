@@ -21,16 +21,18 @@ const heldBy = (n) => { const w = world();
   for (let i = 0; i < n; i++) { const s = w.capture(`b${i}`); shas.push(s); ids.push(idOf(w.event({ capture: s, value: "2026-03-01" }))); }
   limited(w); return { w, shas, ids }; };
 
-for (const n of [90, 120, 200]) {
-  test(`R56 timeline of ${n} captures answers every event each holds on a store that refuses 100 parameters`, () => {
-    const { w, shas, ids } = heldBy(n);
-    const t = w.ev.timeline({ captures: shas, viewer: MEMBER, lanes: ["world", "dated"], limit: 500 });
-    assert.equal(t.ok, true);
-    assert.ok(t.ok && t.world && t.dated);
-    assert.deepEqual([...t.world.items, ...t.world.placed_nowhere].map((i) => i.event_id).sort(), [...ids].sort());
-    assert.equal(t.dated.items.length + t.dated.placed_nowhere.length, n);
-  });
-}
+/** The timeline of `n` captures, on a store that refuses 100 parameters, answers every event each holds. @param {number} n */
+const answersAll = (n) => () => {
+  const { w, shas, ids } = heldBy(n);
+  const t = w.ev.timeline({ captures: shas, viewer: MEMBER, lanes: ["world", "dated"], limit: 500 });
+  assert.equal(t.ok, true);
+  assert.ok(t.ok && t.world && t.dated);
+  assert.deepEqual([...t.world.items, ...t.world.placed_nowhere].map((i) => i.event_id).sort(), [...ids].sort());
+  assert.equal(t.dated.items.length + t.dated.placed_nowhere.length, n);
+};
+test("R56 timeline of 90 captures answers every event each holds on a store that refuses 100 parameters", answersAll(90));
+test("R56 timeline of 120 captures answers every event each holds on a store that refuses 100 parameters", answersAll(120));
+test("R56 timeline of 200 captures answers every event each holds on a store that refuses 100 parameters", answersAll(200));
 
 test("R56 control: the answer for 20 is unchanged by the bound", () => {
   const { w, shas, ids } = heldBy(20);

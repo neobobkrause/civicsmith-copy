@@ -89,7 +89,7 @@ test("R28 R30 timeline: an explicit set (NO_SET when empty), the world's events 
   const p = w.entity("Dee");
   assert.equal(refused(w.ev.timeline({ set: [], viewer: MEMBER })).reason, "NO_SET");
   w.event({ value: "2026-05-05", participants: [{ entityId: p, role: "actor", attestation: 0 }] });
-  assert.equal(w.ev.registerEventSource("actions", ({ set }) => [{ at: "2026-05-06T10:00:00Z", label: "we wrote", ref: "ACTN-2026-0001-x", kind: "letter", set }]).ok, true);
+  assert.equal(w.ev.registerEventSource("actions", /** @param {SourceQuery} q */ ({ set }) => [{ at: "2026-05-06T10:00:00Z", label: "we wrote", ref: "ACTN-2026-0001-x", kind: "letter", set }]).ok, true);
   assert.equal(w.ev.registerEventSource("escalation", () => { throw new Error("down"); }).ok, true);
   const declared = w.ev.registerEventSource("actions", () => []);
   assert.ok(!declared.ok);
@@ -151,14 +151,14 @@ test("R30 registerEventSource: each source is asked with the timeline's own view
   /** @type {(string | null)[]} */
   const asked = [];
   /* a source that fails closed: nothing without a viewer, its own items only to the member who may see them */
-  w.ev.registerEventSource("docket", ({ viewer, limit }) => {
+  w.ev.registerEventSource("docket", /** @param {SourceQuery} q */ ({ viewer, limit }) => {
     asked.push(viewer);
     if (!viewer) return { items: [] };
     const all = viewer === MEMBER ? [1, 2, 3].map((n) => ({ at: `2026-05-0${n}`, label: `case ${n}`, ref: `CASE-${n}`, kind: "case" })) : [];
     return { items: all.slice(0, limit), truncated: all.length > limit };
   });
   w.ev.registerEventSource("actions", () => ({ items: [{ at: "2026-05-04", label: "one", ref: "A-1", kind: "letter" }], truncated: true }));
-  w.ev.registerEventSource("escalation", ({ viewer }) => [{ at: "2026-05-05", label: String(viewer), ref: "E-1", kind: "escalation" },
+  w.ev.registerEventSource("escalation", /** @param {SourceQuery} q */ ({ viewer }) => [{ at: "2026-05-05", label: String(viewer), ref: "E-1", kind: "escalation" },
                                                           { at: "2026-05-06", label: "two", ref: "E-2", kind: "escalation" }]);
   /** @param {TimelineAnswer} t @param {string} m */
   const lane = (t, m) => {
@@ -336,13 +336,15 @@ test("R28 R30 audience (T45): \"public\" or absent; any other value refused AUDI
   /** @type {{actions: SourceQuery[], docket: SourceQuery[], escalation: SourceQuery[]}} */
   const asked = { actions: [], docket: [], escalation: [] };
   const all = [{ at: "2026-05-06", label: "we wrote", ref: "A-1", kind: "letter" }, { at: "2026-05-07", label: "kept inside", ref: "A-2", kind: "note" }];
-  w.ev.registerEventSource("actions", (a) => {
+  w.ev.registerEventSource("actions", /** @param {SourceQuery} a */ (a) => {
     asked.actions.push(a);
     return a.audience === "public" ? [{ ...all[0], public: true }] : all;
   });
-  w.ev.registerEventSource("docket", (a) => { asked.docket.push(a); return { items: [{ at: "2026-05-08", label: "filed", ref: "D-1", kind: "entry", public: "yes" }] }; });
-  w.ev.registerEventSource("escalation", (a) => { asked.escalation.push(a); return []; });
-  const calls = () => Object.values(asked).reduce((n, l) => n + l.length, 0);
+  w.ev.registerEventSource("docket", /** @param {SourceQuery} a */ (a) => { asked.docket.push(a); return { items: [{ at: "2026-05-08", label: "filed", ref: "D-1", kind: "entry", public: "yes" }] }; });
+  w.ev.registerEventSource("escalation", /** @param {SourceQuery} a */ (a) => { asked.escalation.push(a); return []; });
+  /** Each source's name and what it was asked, in the order the record lists them. @type {[string, SourceQuery[]][]} */
+  const askedBy = [["actions", asked.actions], ["docket", asked.docket], ["escalation", asked.escalation]];
+  const calls = () => askedBy.reduce((n, [, l]) => n + l.length, 0);
   /** @param {TimelineAnswer} t @param {string} m */
   const lane = (t, m) => {
     assert.ok(t.ok && t.ours);
@@ -365,7 +367,7 @@ test("R28 R30 audience (T45): \"public\" or absent; any other value refused AUDI
   /* control: under "public" every source records audience "public"; otherwise no audience key at all */
   const pub = w.ev.timeline({ set: [p], audience: "public", viewer: MEMBER });
   assert.equal(pub.ok, true);
-  for (const [m, l] of Object.entries(asked)) {
+  for (const [m, l] of askedBy) {
     assert.equal(l.length, 1, m);
     assert.ok(l[0], m);
     assert.equal(l[0].audience, "public", m);
@@ -374,7 +376,7 @@ test("R28 R30 audience (T45): \"public\" or absent; any other value refused AUDI
   const plain = w.ev.timeline({ set: [p], viewer: MEMBER });
   const nulled = w.ev.timeline({ set: [p], audience: null, viewer: MEMBER });
   const undef = w.ev.timeline({ set: [p], audience: undefined, viewer: MEMBER });
-  for (const [m, l] of Object.entries(asked)) {
+  for (const [m, l] of askedBy) {
     assert.equal(l.length, 4, m);
     for (const a of l.slice(1)) assert.ok(!("audience" in a), `${m}: no audience key when the timeline was called without it`);
   }

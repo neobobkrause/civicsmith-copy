@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { world, testView, MEMBER, MACHINE } from "./fixture.mjs";
 import { ROLES } from "../../../src/events/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
+/** @import { EventChange, WhenChange } from "../../../src/events/index.mjs" */
 /** What `addParticipant` is asked. @typedef {{eventId?: unknown, entityId?: unknown, role?: unknown, attestation?: unknown, voteValue?: unknown, by?: unknown}} AddArgs */
 /** What `mergeEvents` is asked. @typedef {{keep?: unknown, absorb?: unknown, reason?: unknown, by?: unknown}} MergeArgs */
 /** What `splitEvent` is asked. @typedef {{eventId?: unknown, attestations?: unknown, reason?: unknown, by?: unknown}} SplitArgs */
@@ -171,8 +172,8 @@ test("R14 only a member merges or splits (MEMBER_ACT_ONLY); NO_REASON and an abs
   const told = [];
   /** @type {(string | null)[]} */
   const moved = [];
-  w.ev.onEventChanged("reevaluation", (x) => told.push(x.change));
-  w.ev.onWhenChanged("lines", (x) => moved.push(x.eventId));
+  w.ev.onEventChanged("reevaluation", /** @param {EventChange} x */ (x) => told.push(x.change));
+  w.ev.onWhenChanged("lines", /** @param {WhenChange} x */ (x) => moved.push(x.eventId));
   const p = w.entity("Zed");
   const keep = w.event({ value: "2026-03-03", participants: [{ entityId: p, role: "present", attestation: 0 }] });
   const absorb = w.event({ value: "2026-03-02" });

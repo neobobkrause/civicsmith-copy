@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, eventsOps } from "../../../src/events/index.mjs";
 import { world, MEMBER } from "./fixture.mjs";
-/** @import { OpFields } from "../../declared-ops.mjs" */
-/** @import { CreateAnswer, Events, EventsOps } from "../../../src/events/index.mjs" */
+/** @import { OpFields, OpDeclaration } from "../../declared-ops.mjs" */
+/** @import { CreateAnswer, DeclaredOp, Events, EventsOps } from "../../../src/events/index.mjs" */
 /** The ops this file holds to their declarations. @typedef {"createevent" | "addparticipant" | "recorddatedfact" | "relate"} Op */
 /** @typedef {{ok?: unknown, code?: unknown, reason?: unknown, error?: unknown, detail?: unknown}} Read the members of an answer this file reads */
 /** @param {unknown} o @param {keyof Read} k @returns {unknown} the member `k` of `o`; absent when `o` is no object or holds none */
@@ -20,6 +20,8 @@ const get = (o, k) => {
 };
 /** @param {unknown} x @param {unknown} y */
 const sameCode = (x, y) => x && y && get(x, "ok") === get(y, "ok") && (get(x, "code") ?? get(x, "reason")) === (get(y, "code") ?? get(y, "reason"));
+/** @param {DeclaredOp} d one declared op @returns {OpDeclaration} its fields, as the holder reads them */
+const declared = (d) => ({ fields: { accepts: [...d.fields.accepts], requires: [...d.fields.requires] } });
 /* the door's names for the acts the screens send under other names */
 /** @param {Op} op @returns {keyof EventsOps} */
 const arm = (op) => {
@@ -37,8 +39,16 @@ const mkWorld = async () => {
 /** A world with the real capture, subject and events the calls name. @typedef {{ev: Events, s: string, p: string, e1: string, e2: string}} Env */
 /* the real capture, subject and events stand for the ones the call names */
 /** @param {OpFields} fields @param {Env} env @returns {OpFields} */
-const real = (fields, env) => ({ ...fields, ...("captureSha" in fields ? { captureSha: env.s } : {}), ...("entityId" in fields ? { entityId: env.p } : {}),
-  ...("eventId" in fields ? { eventId: env.e1 } : {}), ...("from" in fields ? { from: env.e1 } : {}), ...("to" in fields ? { to: env.e2 } : {}) });
+const real = (fields, env) => {
+  /** @type {OpFields} */
+  const out = { ...fields };
+  if ("captureSha" in fields) out.captureSha = env.s;
+  if ("entityId" in fields) out.entityId = env.p;
+  if ("eventId" in fields) out.eventId = env.e1;
+  if ("from" in fields) out.from = env.e1;
+  if ("to" in fields) out.to = env.e2;
+  return out;
+};
 
 /* a refusal names a field by its code (the table) or, as the default does, by the field as a whole word of its code or detail */
 /** @param {unknown} v @returns {string} */
@@ -60,27 +70,30 @@ const named = (codes, strict = false) => /** @param {unknown} answer @param {str
 const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => /** @param {OpFields} given */ async (given) => {
   const env = setup ? await setup() : await (mkWorld());
   const fields = adapt ? adapt(given, env) : given;
-  const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
+  const q = new URLSearchParams();
+  q.set("op", op);
+  if (stamps.by !== undefined) q.set("by", stamps.by);
+  for (const [k, v] of Object.entries(fields)) q.set(k, typeof v === "string" ? v : JSON.stringify(v));
   const url = new URL("http://x/?" + q);
   return invoke ? await invoke(url, fields, env, op) : await (eventsOps(env.ev, url, fields)[arm(op)]());
 };
 
 test("R55 events declares recorddatedfact: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "recorddatedfact", declaration: DECLARED_OPS["recorddatedfact"], call: mk("recorddatedfact", {"by":"member:alice"}, null, null, (fields, env) => (real(fields, env))),
+  await declaredOpHolds({ op: "recorddatedfact", declaration: declared(DECLARED_OPS.recorddatedfact), call: mk("recorddatedfact", {"by":"member:alice"}, null, null, (fields, env) => (real(fields, env))),
     refusedNaming: named({"captureSha":["NO_SHA"],"extent":["NO_EXTENT"],"kind":["UNKNOWN_DATED_KIND"],"value":["BAD_DATE"],"method":["NO_METHOD"]}, true), values: {"extent":{"kind":"document"},"kind":"meeting","value":"2026-02-02","method":"read by a member"}, same: sameCode });
 });
 
 test("R55 events declares createevent: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "createevent", declaration: DECLARED_OPS["createevent"], call: mk("createevent", {"by":"member:alice"}),
+  await declaredOpHolds({ op: "createevent", declaration: declared(DECLARED_OPS.createevent), call: mk("createevent", {"by":"member:alice"}),
     refusedNaming: named({"kind":["UNKNOWN_EVENT_KIND"],"attestations":["NO_ATTESTATION"]}, true), values: {"kind":"meeting","attestations":[{"testimony":"The clerk told me the board met that day."}]}, same: sameCode });
 });
 
 test("R55 events declares addparticipant: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "addparticipant", declaration: DECLARED_OPS["addparticipant"], call: mk("addparticipant", {"by":"member:alice"}, null, null, (fields, env) => (real(fields, env))),
+  await declaredOpHolds({ op: "addparticipant", declaration: declared(DECLARED_OPS.addparticipant), call: mk("addparticipant", {"by":"member:alice"}, null, null, (fields, env) => (real(fields, env))),
     refusedNaming: named({"eventId":["NO_SUCH_EVENT"],"entityId":["NO_ENTITY"],"role":["UNKNOWN_ROLE"],"attestation":["NO_ATTESTATION"]}, true), values: {"role":"present","attestation":{"testimony":"The clerk told me she attended."}}, same: sameCode });
 });
 
 test("R55 events declares relate: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "relate", declaration: DECLARED_OPS["relate"], call: mk("relate", {"by":"member:alice"}, null, null, (fields, env) => (real(fields, env))),
+  await declaredOpHolds({ op: "relate", declaration: declared(DECLARED_OPS.relate), call: mk("relate", {"by":"member:alice"}, null, null, (fields, env) => (real(fields, env))),
     refusedNaming: named({"from":["NO_ENDS"],"to":["NO_ENDS"],"kind":["UNKNOWN_RELATION"],"attestation":["NO_ATTESTATION"]}, true), values: {"kind":"within","attestation":{"testimony":"The minutes place the one inside the other."}}, same: sameCode });
 });

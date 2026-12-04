@@ -82,7 +82,7 @@ test("R3 R4 dated facts are held by a member's act or the after-read hook for an
   assert.deepEqual(w.ev.readOptIn().captureClasses, [], "empty by default");
   /* a reading of a class outside the set gets nothing (no sweep of every reading) */
   w.capture("minutes-1", { contentType: "meeting_minutes", facts: { date: "2026-04-14", adopted: "2026-04-20" } });
-  await new Promise((r) => setTimeout(r, 0));
+  await new Promise(/** @param {(value: void) => void} r */ (r) => setTimeout(r, 0));
   assert.equal(w.rows(`SELECT * FROM dated_facts`).length, 0);
   const byMember = w.ev.setReadOptIn({ captureClasses: ["meeting_minutes"], by: MEMBER });
   assert.ok(!byMember.ok);
@@ -94,7 +94,7 @@ test("R3 R4 dated facts are held by a member's act or the after-read hook for an
   assert.equal(set.ok, true);
   assert.deepEqual(w.ev.readOptIn().history.map((h) => h.by), ["member:root"], "the change is recorded with who");
   const s = w.capture("minutes-2", { contentType: "meeting_minutes", facts: { date: "2026-04-14", adopted: "2026-04-20", status: "x", convened: "not a date" } });
-  await new Promise((r) => setTimeout(r, 0));
+  await new Promise(/** @param {(value: void) => void} r */ (r) => setTimeout(r, 0));
   const heldFor = w.ev.datedFactsFor({ captureSha: s, viewer: MEMBER });
   assert.ok(heldFor.ok);
   const held = heldFor.dated_facts;
@@ -105,7 +105,7 @@ test("R3 R4 dated facts are held by a member's act or the after-read hook for an
   }
   /* another class is still outside the set */
   w.capture("report", { contentType: "staff_report", facts: { date: "2026-04-01" } });
-  await new Promise((r) => setTimeout(r, 0));
+  await new Promise(/** @param {(value: void) => void} r */ (r) => setTimeout(r, 0));
   assert.equal(w.rows(`SELECT * FROM dated_facts WHERE capture_sha=?`, sha("report")).length, 0);
   /* the hook is registered once, through reading-pipeline */
   assert.equal(w.hooks.onRead("events", () => {}, { captureClasses: ["x"] }).reason, "LISTENER_DECLARED");

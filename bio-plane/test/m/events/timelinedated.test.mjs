@@ -3,7 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, testView, sha, MEMBER, OUTSIDER } from "./fixture.mjs";
 import { CAPTURES_MAX, eventsOps } from "../../../src/events/index.mjs";
-/** @import { Events, DatedFactView, Timeline, TimelineAnswer, CreateArgs, EventWritten, SourceQuery } from "../../../src/events/index.mjs" */
+/** @import { Events, DatedFactView, Timeline, TimelineAnswer, CreateArgs, EventWritten, SourceQuery, Given } from "../../../src/events/index.mjs" */
+/** A request's url parameters (the op's captures, lanes, audience and the viewer's stamp). @typedef {{readonly [param: string]: string}} Query */
 /** A world, by the member these helpers use: its events. @typedef {{ev: Events}} World */
 /** What `timeline` is asked. @typedef {{set?: unknown, captures?: unknown, from?: unknown, to?: unknown, lanes?: unknown, limit?: unknown, viewer?: string | null, audience?: unknown}} TimelineArgs */
 
@@ -48,7 +49,9 @@ test("R53 timeline takes captures: with a set of no entity and no lanes it answe
   assert.deepEqual([f.capture_sha, f.kind, f.value, f.precision, f.by, f.extent], [b, "signed", "2026-03-04", "day", MEMBER, doc]);
   const asRead = w.ev.datedFactsFor({ captureSha: b, viewer: MEMBER });
   assert.ok(asRead.ok);
-  assert.deepEqual(f, { ...asRead.dated_facts[0], when: f.when, order: f.order },
+  const first = asRead.dated_facts[0];
+  assert.ok(first);
+  assert.deepEqual(f, { ...first, when: f.when, order: f.order },
     "an item is the dated fact as datedFactsFor answers it");
   assert.ok(t.world && t.ours);
   assert.deepEqual(t.world.items, []);
@@ -167,7 +170,7 @@ test("R53 R28 R30 dated stays in its own list: a fact a source also reports stay
   assert.ok(ev.ok);
   /** @type {SourceQuery[]} */
   const asked = [];
-  w.ev.registerEventSource("actions", (a) => { asked.push(a); return [{ at: "2026-05-05", label: "we cited it", ref: "A-9", kind: "letter" }]; });
+  w.ev.registerEventSource("actions", /** @param {SourceQuery} a */ (a) => { asked.push(a); return [{ at: "2026-05-05", label: "we cited it", ref: "A-9", kind: "letter" }]; });
   const t = w.ev.timeline({ set: [p], captures: [s], viewer: MEMBER });
   assert.ok(t.ok && t.dated && t.world && t.ours);
   assert.deepEqual(ids(t.dated.items), [f.dated_fact_id], "the document's date, once");
@@ -235,9 +238,9 @@ test("R53 R36 the timeline op reads captures from the url or the body, and lanes
   const w = world();
   const a = w.capture("r53-op"), b = w.capture("r53-op-b");
   const fa = fact(w, a, "2026-07-07"), fb = fact(w, b, "2026-06-06");
-  /** @param {{captures?: string, lanes?: string, audience?: string, viewer: string}} q */
+  /** @param {Query} q */
   const url = (q) => { const u = new URL("https://plane.test/op"); for (const [k, v] of Object.entries(q)) u.searchParams.set(k, v); return u; };
-  /** @param {{captures?: string, lanes?: string, audience?: string, viewer: string}} q @param {{captures: string[]}} [body] */
+  /** @param {Query} q @param {Given} [body] */
   const ops = (q, body) => eventsOps(w.ev, url(q), body).timeline();
   const r = ops({ captures: `${a},${b}`, viewer: MEMBER });
   assert.ok(r.ok && r.dated);

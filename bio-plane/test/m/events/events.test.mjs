@@ -162,8 +162,8 @@ test("R15 onWhenChanged: registered once, refused through listenerRefusal; run i
   const w = world();
   /** @type {[string, WhenChange][]} */
   const seen = [];
-  assert.equal(w.ev.onWhenChanged("money", (x) => seen.push(["money", x])).ok, true);
-  assert.equal(w.ev.onWhenChanged("lines", (x) => {
+  assert.equal(w.ev.onWhenChanged("money", /** @param {WhenChange} x */ (x) => seen.push(["money", x])).ok, true);
+  assert.equal(w.ev.onWhenChanged("lines", /** @param {WhenChange} x */ (x) => {
     seen.push(["lines", x]);
     assert.ok(w.one(`SELECT 1 AS x FROM event_when_cache WHERE event_id=? AND value=?`, x.eventId, x.after ? x.after.value : null) || !x.after, "inside the transaction, the cache already moved");
   }).ok, true);
@@ -195,7 +195,7 @@ test("R16 onEventChanged runs after commit for when_moved and participant_re_res
   const w = world();
   /** @type {(EventChange & {committed: boolean})[]} */
   const got = [];
-  assert.equal(w.ev.onEventChanged("reevaluation", (x) => got.push({ ...x, committed: !!w.one(`SELECT 1 AS x FROM events WHERE event_id=?`, x.eventId) })).ok, true);
+  assert.equal(w.ev.onEventChanged("reevaluation", /** @param {EventChange} x */ (x) => got.push({ ...x, committed: !!w.one(`SELECT 1 AS x FROM events WHERE event_id=?`, x.eventId) })).ok, true);
   assert.equal(refused(w.ev.onEventChanged("reevaluation", () => {})), "LISTENER_DECLARED");
   const s = w.capture("r16");
   const p = w.entity("Q"), p2 = w.entity("R");
@@ -228,7 +228,9 @@ test("R16 onEventChanged runs after commit for when_moved and participant_re_res
   const w3 = world();
   /** @type {{reevaluation: string[], monitoring: string[]}} */
   const seen = { reevaluation: [], monitoring: [] };
-  for (const [m, list] of Object.entries(seen)) w3.ev.onEventChanged(m, (x) => list.push(x.at));
+  /** Each listener's module and what it was told. @type {[string, string[]][]} */
+  const seenBy = [["reevaluation", seen.reevaluation], ["monitoring", seen.monitoring]];
+  for (const [m, list] of seenBy) w3.ev.onEventChanged(m, /** @param {EventChange} x */ (x) => list.push(x.at));
   const s3 = w3.capture("r16-two");
   const e3 = written(w3.ev.createEvent({ kind: "meeting", attestations: [{ datedFactId: fact(w3, s3, "2026-08-01") }], by: MEMBER }));
   const a3 = attested(w3.ev.attest({ eventId: e3.event_id, attestation: { datedFactId: fact(w3, s3, "2026-08-03") }, by: MEMBER }));

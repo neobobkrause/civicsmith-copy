@@ -8,6 +8,7 @@ import { ITEM_PARTICIPANTS_MAX } from "../../../src/events/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 /** @import { Events, CreateAnswer, DatedFactAnswer, RelateAnswer, ReadEventAnswer, TimelineAnswer, WorldItem, EventItem, EventView, RelationView, ParticipantView } from "../../../src/events/index.mjs" */
 /** @import { SqlRow } from "../../../src/membership/index.mjs" */
+/** What `relate` is asked. @typedef {{from?: unknown, to?: unknown, kind?: unknown, attestation?: unknown, by?: unknown}} RelateArgs */
 /**
  * A world (fixture.mjs's `world`), by the members these helpers use.
  * @typedef {{one: (q: string, ...a: string[]) => SqlRow | null, project: (id: string, participant?: string) => string, capture: (name: string, options?: {bundleId?: string, project?: string}) => string, event: (options?: {value?: string | null}) => CreateAnswer, ev: Events}} World
@@ -40,6 +41,7 @@ test("R50 a world item answers its participants as R26 answers them (entity, rol
   const w = world();
   const value = w.ev.view().vocabulary?.vote_values?.[0]?.value; assert.ok(value, "the profile names a vote value");
   const [mo, v1, v2] = ["Mo Mover", "Val Voter", "Vera Voter"].map((l) => w.entity(l));
+  assert.ok(mo && v1 && v2);
   const e = written(w.event({ value: "2026-03-10", participants: [{ entityId: mo, role: "mover", attestation: 0 },
     { entityId: v1, role: "voted", voteValue: value, attestation: 0 }, { entityId: v2, role: "voted", voteValue: value, attestation: 0 }] }));
   const it = item(w.ev.timeline({ set: [mo], viewer: MEMBER }), e);
@@ -185,7 +187,7 @@ test("R51 the same act on two events on different days is refused ORDER_ALREADY_
   const w = world();
   const a = written(w.event({ value: "2026-07-01" })), b = written(w.event({ value: "2026-07-03" }));
   const s = w.capture("dated");
-  /** @param {{from?: string, to?: string, attestation?: {captureSha: string} | null}} x */
+  /** @param {RelateArgs} x */
   const rel = (x) => w.ev.relate({ from: a, to: b, kind: "precedes", attestation: { captureSha: s, extent: doc }, by: MEMBER, ...x });
   const [c, d] = sameDay(w);
   const before = w.rows(`SELECT * FROM event_relations`).length + w.rows(`SELECT * FROM event_attestations`).length;

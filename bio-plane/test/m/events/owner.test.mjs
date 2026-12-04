@@ -70,7 +70,7 @@ test("R35 the registry's read takes an optional host it passes through, else the
   const w1 = world(), w2 = world();
   const p = w1.entity("Ned");
   w1.event({ value: "2026-03-10", participants: [{ entityId: p, role: "actor", attestation: 0 }] });
-  /** @param {{host?: {storage: FixtureStorage}, viewer?: undefined}} x */
+  /** @param {{host?: {storage: FixtureStorage}, viewer?: undefined, kinds?: never, page?: never}} x the host and viewer asked with; never kinds or a page */
   const ask = (x) => registryRead({ owner: "events", node: p, kinds: ["event_actor"], at: AT, viewer: MEMBER, scope: null, ...x });
   const a1 = ask({ host: w1.host }); assert.ok("items" in a1, JSON.stringify(a1)); assert.equal(a1.items.length, 1);
   const a2 = ask({ host: w2.host }); assert.ok("items" in a2, JSON.stringify(a2)); assert.equal(a2.items.length, 0);

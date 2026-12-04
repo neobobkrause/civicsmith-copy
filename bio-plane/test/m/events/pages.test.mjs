@@ -42,7 +42,8 @@ function voters(n) {
   }
   return { w, voter, votes, meeting, s };
 }
-/** A node's neighbours, as a member asks them, answered. @param {{ev: Events}} w @param {unknown} node @param {{page?: number, at?: object}} [extra] @returns {OwnerAnswer} */
+/** What a read is asked beside its node: a page, a time. @typedef {{page?: number, at?: object}} Extra */
+/** A node's neighbours, as a member asks them, answered. @param {{ev: Events}} w @param {unknown} node @param {Extra} [extra] @returns {OwnerAnswer} */
 const ask = (w, node, extra = {}) => {
   const r = w.ev.neighbours({ node, at: AT, viewer: MEMBER, scope: null, ...extra });
   assert.ok(r && "items" in r, "the node is answered");
@@ -141,7 +142,9 @@ test("R35 R40 R10 an answer kept between reads lasts only while the store is unc
   assert.equal(ask(w, hidden).items.length, 0, "a sight withdrawn shows at once");
 
   /* R10: a when_cache made stale answers undetermined at once */
-  const v3 = votes[3], day = { at: { value: "2026-02-04", precision: "day", zone: ZONE } };
+  const v3 = votes[3];
+  /** @type {Extra} */
+  const day = { at: { value: "2026-02-04", precision: "day", zone: ZONE } };
   assert.ok(ask(w, v3, day).items.length && ask(w, v3, day).items.every((i) => !i.undetermined), "its own day: in");
   w.st.sql.exec(`UPDATE event_when_cache SET value='2020-01-01' WHERE event_id=?`, v3);
   assert.ok(ask(w, v3, day).items.length && ask(w, v3, day).items.every((i) => i.undetermined), "a stale cache fails closed");
