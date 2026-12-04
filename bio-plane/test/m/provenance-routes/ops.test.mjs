@@ -33,7 +33,9 @@ test("R9: three route arms, each a function of no arguments, keyed by op name; b
   w.promoteInfo("INFO-2026-0001-c", { captures: [w.cap("c")] });
   const map = ops(w);
   assert.deepEqual(Object.keys(map).sort(), ["provenancechain", "provenanceroute", "provenanceroutes"]);
-  for (const [k, f] of Object.entries(map)) assert.deepEqual([typeof f, f.length], ["function", 0], k);
+  /** @type {ReadonlyArray<readonly [string, () => unknown]>} */
+  const arms = [["provenancechain", map.provenancechain], ["provenanceroute", map.provenanceroute], ["provenanceroutes", map.provenanceroutes]];
+  for (const [k, f] of arms) assert.deepEqual([typeof f, f.length], ["function", 0], k);
   const before = w.snapshot();
   ops(w, qs({ bundleId: "INFO-2026-0001-c", apply: "1", author: V("ruth"), viewer: V("ruth") }));
   assert.deepEqual(w.snapshot(), before);
@@ -43,13 +45,17 @@ test("R9: provenancechain, provenanceroute and provenanceroutes take the bundle,
   const w = world();
   const c = w.cap("c");
   w.promoteInfo("INFO-2026-0001-c", { captures: [c] });
+  /** @type {{[k: string]: string}} */
   const stamped = { bundleId: "INFO-2026-0001-c", viewer: V("ruth"), author: V("ruth") };
   for (const apply of [null, "true", "yes", "0", ""]) {
-    const r = ops(w, qs({ ...stamped, ...(apply === null ? {} : { apply }) })).provenancechain();
+    const query = apply === null ? stamped : { ...stamped, apply };
+    const r = ops(w, qs(query)).provenancechain();
     assert.deepEqual([r.ok, appliedOf(r), changedOf(r)], [true, false, 1], `apply=${apply}`);
   }
   const reg0 = w.record.readFile("INFO-2026-0001-c", "data/provenance.json")?.sha256;
-  const applied = ops(w, qs({ ...stamped, apply: "1" })).provenancechain();
+  /** @type {{[k: string]: string}} */
+  const appliedQuery = { bundleId: "INFO-2026-0001-c", viewer: V("ruth"), author: V("ruth"), apply: "1" };
+  const applied = ops(w, qs(appliedQuery)).provenancechain();
   assert.deepEqual([applied.ok, appliedOf(applied)], [true, true], JSON.stringify(applied));
   assert.notEqual(w.record.readFile("INFO-2026-0001-c", "data/provenance.json")?.sha256, reg0, "the chain was written");
   assert.equal(reasonOf(ops(w, qs({ bundleId: "INFO-2026-0001-c", viewer: V("ruth") })).provenancechain()), "NO_AUTHOR",

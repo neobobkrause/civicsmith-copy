@@ -37,7 +37,7 @@ import { word, localize } from "../setup-words/index.mjs";
 export { PROVENANCE_ROUTES_SCHEMA } from "./schema.mjs";
 export { ROUTE_MARK_CHECKS } from "./checks.mjs";
 
-/** @import { RecordCore, SqlValue, Hid, CountsAnswer, AuditPageBundle, FindingRecord } from '../record-core/index.mjs' */
+/** @import { RecordCore, SqlValue, Hid, CountsAnswer, AuditPageBundle, FindingRecord, FindingValue } from '../record-core/index.mjs' */
 /** @import { Membership, SqlHandle, SqlRow } from '../membership/index.mjs' */
 /** @import { PromoteAnswer, Refusal as PromotionRefusal, StepRefusal } from '../promotion/index.mjs' */
 
@@ -602,11 +602,20 @@ export const ROUTE_TALLY_NOTE =
  *  `RouteFinding`'s stated type as broad as it is (a decision of ARCH's, 27 Nov 2026). No value changes.
  *  @param {RouteTally} t @returns {FindingRecord} */
 const routeFindingValue = (t) => ({
-  ...t,
-  marked: t.marked.map((m) => ({
-    ...m, finding: m.finding ?? null, at: m.at ?? null, by: m.by ?? null, stateAt: m.stateAt ?? null,
+  tally: t.tally,
+  marked: t.marked.map(/** @param {MarkedBundle} m @returns {FindingValue} */ (m) => ({
+    applies: m.applies, assessed: m.assessed, marked: m.marked, means: m.means, note: m.note,
+    bundleId: m.bundleId, state: m.state,
+    finding: m.finding ?? null, at: m.at ?? null, by: m.by ?? null, stateAt: m.stateAt ?? null,
     seq: m.seq ?? null, register: m.register ?? null, undetermined: m.undetermined ?? null, documents: m.documents ?? null,
   })),
+  markedTotal: t.markedTotal,
+  markedShown: t.markedShown,
+  means: {
+    NEVER_LOOKED: t.means.NEVER_LOOKED, LOOKED_ABSENT: t.means.LOOKED_ABSENT,
+    LOOKED_INDETERMINATE: t.means.LOOKED_INDETERMINATE, PRESENT: t.means.PRESENT, partial: t.means.partial,
+  },
+  note: t.note,
 });
 
 /* The route-mark read's constants (R5). In the legacy store they were declared after the method that used them, so

@@ -178,9 +178,12 @@ test("R4: every C-34 refusal carries its row's check and translation, and every 
     assert.equal(refused(r)?.check, ROUTE_MARK_CHECKS[code].check, code);
     assert.equal(refused(r)?.translation, ROUTE_MARK_CHECKS[code].translation, code);
   }
-  assert.deepEqual([...new Set(cases.map(([c]) => c))].sort(), Object.keys(ROUTE_MARK_CHECKS).sort(), "every row is reached");
-  assert.deepEqual(Object.keys(ROUTE_MARK_CHECKS).map((c) => ROUTE_MARK_CHECKS[/** @type {RouteCode} */ (c)].check).sort(), ["C-34.1", "C-34.2", "C-34.3", "C-34.4"]);
-  for (const [c, row] of Object.entries(ROUTE_MARK_CHECKS)) {
+  /** @type {RouteCode[]} */
+  const codes = [...new Set(cases.map(([c]) => c))];
+  assert.deepEqual(codes.slice().sort(), Object.keys(ROUTE_MARK_CHECKS).sort(), "every row is reached");
+  assert.deepEqual(codes.map((c) => ROUTE_MARK_CHECKS[c].check).sort(), ["C-34.1", "C-34.2", "C-34.3", "C-34.4"]);
+  for (const c of codes) {
+    const row = ROUTE_MARK_CHECKS[c];
     assert.ok(typeof row.translation === "string" && row.translation.split(/\s+/).length >= 8, c);
     assert.equal(row.translation.includes(c), false, c);
     assert.equal(row.where, "src/provenance-routes/index.mjs provenanceRouteAssess > is-route-mark", `${c}'s where names this module's site`);

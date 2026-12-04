@@ -125,10 +125,9 @@ test("R15: control: without a bundleId, or with an empty one, the paged roster i
   assess(w, "INFO-2026-0002-b");
   const want = w.routes.provenanceRoutesMarked({ after: "", limit: "5", viewer: V("ruth") });
   assert.deepEqual(want.documents.map((d) => d.bundleId), ["INFO-2026-0001-a"]);
-  /** @type {Array<{[k: string]: string}>} */
-  const extras = [{}, { bundleId: "" }];
-  for (const extra of extras)
-    assert.deepEqual(ops(w, { viewer: V("ruth"), limit: "5", after: "", ...extra }).provenanceroutes(), want, JSON.stringify(extra));
+  /* An empty extra and a blank bundleId both read the roster unchanged (the arms read the query; a blank bundleId is none). */
+  assert.deepEqual(ops(w, { viewer: V("ruth"), limit: "5", after: "" }).provenanceroutes(), want, JSON.stringify({}));
+  assert.deepEqual(ops(w, { viewer: V("ruth"), limit: "5", after: "", bundleId: "" }).provenanceroutes(), want, JSON.stringify({ bundleId: "" }));
   const one = read(w, "INFO-2026-0002-b");
   assert.equal(documentsOf(one), undefined, "a bundleId answers the one document, not a page");
   assert.equal(censusOf(one), undefined);

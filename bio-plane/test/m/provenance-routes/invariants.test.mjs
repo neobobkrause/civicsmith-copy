@@ -30,7 +30,7 @@ test("R13: no place is named in the module's behaviour or outward text", async (
              w.routes.provenanceRoutesMarked({ viewer: V("r"), after: "INFO-2026-0009-z" }));
   texts.push(await w.record.auditPass({ after: "", limit: 10, visible: () => true }), w.routes.counts(null));
   const map = provenanceRouteOps(w.routes, new URL(`http://do/?viewer=${V("r")}`), null);
-  for (const f of Object.values(map)) texts.push(f());
+  for (const f of [map.provenancechain, map.provenanceroute, map.provenanceroutes]) texts.push(f());
   /* Every finding and cause sentence reached, so the scan covers each of them. */
   const w2 = world();
   texts.push(w2.routes.provenanceRoutesMarked({ viewer: V("r") }));
