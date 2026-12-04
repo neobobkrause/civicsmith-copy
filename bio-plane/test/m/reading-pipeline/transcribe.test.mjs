@@ -29,7 +29,7 @@ import { registerDoctypes } from "../../../../doctypes/index.mjs";
 /** @import { SqlValue, AiAccounts } from "../../../src/ai-accounts/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 /** @import { Chain, Step } from "../../../src/textchain.mjs" */
-/** @import { PageAsk, MemberAsk, MemberReply, Member } from "./fixture.mjs" */
+/** @import { PageAsk, MemberAsk, MemberReply, Member, TestEntry } from "./fixture.mjs" */
 /** @import { Seed } from "../../../src/reading-pipeline/index.mjs" */
 
 /** @typedef {{owner: string, member: string, use: string, at: string}} LimitAsk what the limits (`ai-use.useCheck`) are asked */
@@ -112,7 +112,7 @@ const model = (pages, extra = {}) => ({ ok: true, engine: "vision-model", versio
 const PAGES = [{ page: 0, text: "Staff report on the capital plan" },
                { page: 1, text: "", undetermined: [noText(1)] },
                { page: 2, text: "12", undetermined: [folio(2)] }];
-/** @param {PageAsk[]} [pages] */
+/** @param {PageAsk[]} [pages] @returns {TestEntry} */
 const scanEntry = (pages = PAGES) => ({ format: "pdf", structure: async () => ({ ok: true, text: i2(pages), pages: pages.length, notes: [] }) });
 /* `read` called directly, as its caller does, with the `transcription` a member's act hands in. */
 /** @param {{transcription?: Transcription | null, env?: Env, pages?: PageAsk[]}} [opts] @returns {Promise<ReadAnswer>} */

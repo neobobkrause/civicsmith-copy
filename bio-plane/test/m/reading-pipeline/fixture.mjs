@@ -12,9 +12,8 @@ import { combine } from "../../../../jurisdictions/index.mjs";
 /** @import { Detection, EntrySlot } from "../../../src/formats.mjs" */
 /** @import { View } from "../../../../jurisdictions/types.mjs" */
 
-/** `Array.isArray`, stated to narrow to a list of unknown values rather than of `any`.
- * @type {(v: unknown) => v is unknown[]} */
-const isList = Array.isArray;
+/** `Array.isArray`, narrowing to a list of unknown values rather than of `any`. @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
 /** @typedef {{offset: number, length: number}} ByteRange a range of an object's bytes */
 /** @typedef {[op: "head" | "get" | "put", key: string, range?: ByteRange]} BucketCall one call the bucket recorded: its kind, its key and a `get`'s range */
 /**
@@ -110,7 +109,8 @@ export function bucket() {
     bkt.served += end - at;
     /* a Uint8Array the bucket made, over an ArrayBuffer */
     const arrayBuffer = async () => /** @type {ArrayBuffer} */ (b.buffer.slice(b.byteOffset + at, b.byteOffset + end));
-    return range ? { key: k, size: b.length, range: { offset: at, length: end - at }, arrayBuffer } : { key: k, size: b.length, arrayBuffer };
+    if (range) return { key: k, size: b.length, range: { offset: at, length: end - at }, arrayBuffer };
+    return { key: k, size: b.length, arrayBuffer };
   };
   /** @type {Bucket} */
   const bkt = {

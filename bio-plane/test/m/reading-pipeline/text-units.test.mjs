@@ -588,7 +588,6 @@ async function outwardText() {
   const good = { member: "ann", accounts: serving, useCheck: () => null,
                  transcribe: (/** @type {{pages: number[]}} */ q) => ({ ok: true, engine: "model", version: "1", pages: q.pages.map((p) => ({ page: p, text: `ai ${p}` })),
                                        asked: q.pages, sent: q.pages, owed: [] }) };
-  /** @type {(Transcription | undefined)[]} */
   const variants = [undefined, {}, { ...good, member: "" }, { ...good, accounts: {} }, { ...good, accounts: { accountFor: () => { throw new Error("x"); } } },
     { ...good, accounts: refusing }, { ...good, useCheck: undefined },
     { ...good, useCheck: () => ({ code: "AI_LIMIT_REACHED", detail: "limit" }) }, { ...good, useCheck: () => { throw new Error("x"); } },

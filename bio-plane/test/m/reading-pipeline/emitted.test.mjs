@@ -253,6 +253,7 @@ test("R28: a .docx body with no tables reads cells {}, one not read (over its si
 
 test("R28 R23: emittedFieldsOf over a .docx text: cells by table ref, the entry's own lists unaltered, {} for no tables, null for tables null, a table with no ref no key", () => {
   const c1 = [dc("table 1, A1", "2026-01-01", [0])], c2 = [dc("table 2, A1", "nested", [1])];
+  /** @type {I2Text} a .docx text as the entry emits it */
   const t = { container: "docx", metadata: null, tables: [{ table: 0, ref: "table 1", rows: 1, cols: 1, cells: c1 },
     { table: 1, ref: "table 2", rows: 1, cols: 1, cells: c2 }, { table: 2, ref: "table 3", rows: 0, cols: null }, { table: 3, cells: c1 }, null] };
   const pristine = structuredClone(t);

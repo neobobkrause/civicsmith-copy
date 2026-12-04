@@ -36,8 +36,10 @@ registerDoctype({
   parse: () => ({ entities: [] }),
 });
 /** @param {string} marker @returns {(ctx: DoctypeContext) => Detection} */
-const marked = (marker) => (ctx) => (typeof ctx.text === "string" && ctx.text.includes(marker)
-  ? { match: true, confidence: "certain", signals: [marker] } : { match: false, confidence: "none", signals: [] });
+const marked = (marker) => (ctx) => {
+  if (typeof ctx.text === "string" && ctx.text.includes(marker)) return { match: true, confidence: "certain", signals: [marker] };
+  return { match: false, confidence: "none", signals: [] };
+};
 registerDoctype({ key: "g48-finds", label: "finds", version: 1, detect: marked("SPYFINDS"),
   parse: () => ({ entities: [{ key: "e1", kind: "g48", label: "one", facts: {} }] }) });
 registerDoctype({ key: "g48-none", label: "none", version: 1, detect: marked("SPYNONE"), parse: () => ({ entities: [] }) });
@@ -58,9 +60,9 @@ const sentenceOf = (co) => {
   assert.equal(typeof rp.classifiedOverSentence, "function", "the module states a sampled classification with classifiedOverSentence(classified_over)");
   return rp.classifiedOverSentence(co);
 };
-/** @param {string} kind @returns {Wired} */
-const wiredOf = (kind) => /** @type {Wired} */ ({   /* a synthetic wire: the members readingFromWire reads on the determined branch, the rest left out */
-  determined: true, classified_over: SAMPLE, why: "docprofile's own sentence",
+/** @param {string} kind @param {boolean} [sampled] whether the wire carries classified_over (absent: it does) @returns {Wired} */
+const wiredOf = (kind, sampled = true) => /** @type {Wired} */ ({   /* a synthetic wire: the members readingFromWire reads on the determined branch, the rest left out */
+  determined: true, ...(sampled ? { classified_over: SAMPLE } : {}), why: "docprofile's own sentence",
   doctype: { type: { key: "g48-type", version: 2 } },
   parsed: kind === "finds" ? { entities: [{ key: "e1", kind: "g48", label: "one", facts: {} }] } : { entities: [] },
   ...(kind === "throws" ? { parse_error: "the spy parse fails" } : {}),
@@ -107,8 +109,7 @@ test("R11 (G48): the sentence is built from classified_over's figures, not docpr
 
 test("R11 (G48) control: a wire without classified_over gives the reading it always gave: no field, no sentence", () => {
   for (const kind of ["finds", "none", "throws"]) {
-    const { classified_over, ...whole } = wiredOf(kind);
-    const reading = made(readingFromWire({ wired: whole, ...wireArgs }));
+    const reading = made(readingFromWire({ wired: wiredOf(kind, false), ...wireArgs }));
     assert.equal(Object.hasOwn(reading, "classified_over"), false, kind);
     assert.ok(typeof rp.classifiedOverSentence !== "function" || !reading.basis.includes(rp.classifiedOverSentence(SAMPLE)), kind);
   }
@@ -200,6 +201,7 @@ test("R41 (G48): the first tick builds the blocks of its own piece and counts th
   /** @param {number} i @returns {number} */
   const rowOf = (i) => i + 1 + Math.floor(i / 50);
   const lineRows = new Proxy(SHEET_LINES.map((_, i) => rowOf(i)), { /** @param {number[]} target @param {string | symbol} key @param {unknown} recv */ get(target, key, recv) { if (typeof key === "string" && /^\d+$/.test(key)) reads.n++; return Reflect.get(target, key, recv); } });
+  /** @type {TestEntry} */
   const entry = { format: "g48rows", text: async () => ({ ok: true, document: SHEET_TEXT,
     sheets: [{ name: "Budget", rows: null, cols: null, usedRows: rowOf(SHEET_LINES.length - 1), usedCols: 3,
               range: { kind: "sheet-range", sheet: "Budget", range: `A1:C${rowOf(SHEET_LINES.length - 1)}` }, text: SHEET_TEXT, cells: null, undetermined: [], lineRows }],

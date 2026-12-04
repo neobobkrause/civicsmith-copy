@@ -17,7 +17,7 @@ import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 /** @import { Reading, ReadAnswer, I2Text, Env, Entry, Binding } from "../../../src/reading-pipeline/index.mjs" */
-/** @import { World } from "./fixture.mjs" */
+/** @import { World, Member } from "./fixture.mjs" */
 /** @typedef {{num: number, body?: string, head?: string, stream?: Buffer}} PdfObj one object `pdf` writes: its number, and its body or its stream's head and bytes */
 /** @typedef {Binding & {calls: {body: unknown, answer: unknown}[]}} RealMember the real member bound to its own fetch, each call's body and answer recorded */
 
@@ -38,7 +38,9 @@ function realMember(w) {
   /** @type {{body: unknown, answer: unknown}[]} */
   const calls = [];
   return { calls, async fetch(url, init) {
-    const res = await pdfWorker.fetch(new Request(url, init), { CAPTURES: w.evidence, VERSION: "test" });
+    /* the member reads its CAPTURES binding by key alone (pdf-worker R5) */
+    const res = await pdfWorker.fetch(new Request(url, { method: init.method, headers: init.headers, body: init.body }),
+                                      { CAPTURES: { get: (key) => w.evidence.get(key) }, VERSION: "test" });
     calls.push({ body: JSON.parse(init.body), answer: await res.clone().json() });
     return res;
   } };
@@ -224,6 +226,9 @@ const ALLSCAN = build(SCAN, SCAN);
 /* The scripted tier 2 answers page 0 of an unmappable document with the runs' text and says nothing of other pages;
    the scripted OCR member transcribes every page asked for. */
 const T2 = runs(20).join("\n");
+/** The two scripted members as the fleet bindings `read` is handed.
+ * @param {{PDF_WORKER: Member, OCR_WORKER: Member}} t @returns {Env} */
+const envOf = (t) => ({ PDF_WORKER: t.PDF_WORKER, OCR_WORKER: t.OCR_WORKER });
 const tiers = () => ({
   PDF_WORKER: member(() => ({ ok: true, tier: 2, notes: [], links: [], structure: {},
                               text: { document: T2, pages: [{ page: 0, text: T2, undetermined: [] }], undetermined: [], counts: { chars: T2.length, undetermined: 0 } } })),
@@ -241,7 +246,7 @@ const scanned = (n, kept = "") => word("reading-pipeline.scanned_page_transcribe
 test("R6 R3 R5 (tier3-layer-parts): a document reaching both merges gets the four-part chain: tier 1 over the page the tier-2 merge kept, tier 2 over the page it won, and the engine's pixels and ocr over the page filled; tier 3", async () => {
   const w = fresh();
   const env = tiers();
-  const r = await readPdf(w, BOTH, env);
+  const r = await readPdf(w, BOTH, envOf(env));
   assert.equal(env.PDF_WORKER.calls.length, 1, "merge one was reached");
   assert.deepEqual(env.OCR_WORKER.calls.map((c) => c.body.pages), [[1]], "merge two was reached, for the scan only");
   assert.equal(r.text_tier, 3);
@@ -253,14 +258,14 @@ test("R6 R3 R5 (tier3-layer-parts): a document reaching both merges gets the fou
 test("R6 R3 (tier3-layer-parts): a document reaching only the tier-3 merge gets one layer part at the wired tier and the engine's two; one reaching only the tier-2 merge keeps its two scoped layer parts and asks no OCR", async () => {
   const w = fresh();
   const e3 = tiers();
-  const only3 = await readPdf(w, TIER3ONLY, e3);
+  const only3 = await readPdf(w, TIER3ONLY, envOf(e3));
   assert.equal(e3.PDF_WORKER.calls.length, 0, "scan markers alone do not escalate");
   assert.deepEqual(e3.OCR_WORKER.calls.map((c) => c.body.pages), [[1]]);
   assert.equal(only3.text_tier, 3);
   assert.deepEqual(only3.text_source, [layer(1, [0]), ...OCR_PART([1])]);
   assert.ok(only3.basis.includes(scanned(1, "page")));
   const e2 = tiers();
-  const only2 = await readPdf(w, TIER2ONLY, e2);
+  const only2 = await readPdf(w, TIER2ONLY, envOf(e2));
   assert.equal(e2.PDF_WORKER.calls.length, 1);
   assert.equal(e2.OCR_WORKER.calls.length, 0, "no scan marker survived");
   assert.equal(only2.text_tier, 2);
@@ -272,9 +277,9 @@ test("R6 R9 (tier3-layer-parts): a whitespace-only text page is in no part and r
   const t1 = await tier1(WSLAYER);
   assert.deepEqual([t1.pages?.[0]?.text, glyphCount(t1.pages?.[0]?.text)], ["    ", 0], "the arm is real: four spaces, no glyph");
   const ew = tiers(), ee = tiers(), ea = tiers();
-  const ws = await readPdf(w, WSLAYER, ew);
-  const mt = await readPdf(w, EMPTYLAYER, ee);
-  const all = await readPdf(w, ALLSCAN, ea);
+  const ws = await readPdf(w, WSLAYER, envOf(ew));
+  const mt = await readPdf(w, EMPTYLAYER, envOf(ee));
+  const all = await readPdf(w, ALLSCAN, envOf(ea));
   assert.deepEqual([ew, ee].map((e) => [e.PDF_WORKER.calls.length, e.OCR_WORKER.calls.map((c) => c.body.pages)]), [[0, [[1]]], [0, [[1]]]]);
   assert.deepEqual(ea.OCR_WORKER.calls.map((c) => c.body.pages), [[0, 1]]);
   for (const r of [ws, mt, all]) {

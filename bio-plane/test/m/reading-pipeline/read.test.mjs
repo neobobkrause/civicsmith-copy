@@ -19,9 +19,8 @@ import { registerDoctypes } from "../../../../doctypes/index.mjs";
 /* K1737: docprofile registers no content type of its own, so this suite registers doctypes' readers, as the plane's
    store does. */
 registerDoctypes(registerDoctype);
-/** `Array.isArray`, stated to narrow to a list of unknown values rather than of `any`.
- * @type {(v: unknown) => v is unknown[]} */
-const isList = Array.isArray;
+/** `Array.isArray`, narrowing to a list of unknown values rather than of `any`. @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
 
 /* a whole read answers its reading (a later piece answers only its own facts) */
 /** @param {ReadAnswer} out @returns {Reading} */

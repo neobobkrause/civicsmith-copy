@@ -3,7 +3,7 @@
    R2 and R15: a real PDF and an office capture read through this module byte for byte as `extraction`'s `read` read
    them before the move (N513), pinned by digests measured over both on `tranche/T25` before `extraction/pipeline.mjs`
    was left for extraction's job to delete. Each test names the requirement ids it checks in its title. */
-import { test } from "node:test";
+import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -12,7 +12,7 @@ import { EVIDENCE_PREFIX, fresh, bucket, evidenceStore, hold, doc, member, withE
 import { combine } from "../../../../jurisdictions/index.mjs";
 import { registerDoctype } from "../../../../docprofile/registry.mjs";
 import { registerDoctypes } from "../../../../doctypes/index.mjs";
-/** @import { Fields, Tier2Result, Reading, Emitted, TextCounts, HeldBytes, DocTypeLike, Doc } from "../../../src/reading-pipeline/index.mjs" */
+/** @import { Fields, Tier2Result, Reading, Emitted, TextCounts, HeldBytes, DocTypeLike, Doc, Marker } from "../../../src/reading-pipeline/index.mjs" */
 
 /* K1737: docprofile registers no content type of its own, so this suite registers doctypes' readers, as the plane's
    store does. */
@@ -24,26 +24,28 @@ const sha256Of = (u8) => createHash("sha256").update(u8).digest("hex");
 const hex = (s) => createHash("sha256").update(s).digest("hex");
 const { tier2Escalate, decodeView, pageBoxesFrom, needsTier3, tier3Extend, tier3SeedFrom, layerChainFor, readingFromWire,
         textCountsOf, textUnitsFor, bytesOf, CAPTURE_TEXT_UNIT_CAP, PROVENANCE_SCHEME } = rp;
-/** @param {number} page */
+/** @param {number} page @returns {Marker} */
 const bad = (page) => ({ page, reason: "no_tounicode", count: 1 });
 
 /* Every global fetch during `fn` is counted: a piece reaches nothing but the store and bindings it is handed. */
 /** @param {() => Promise<void>} fn @returns {Promise<number>} */
 async function noFetch(fn) {
-  const orig = globalThis.fetch;
   let fetched = 0;
-  globalThis.fetch = async () => { fetched++; return new Response("no"); };
-  try { await fn(); } finally { globalThis.fetch = orig; }
+  const stub = mock.method(globalThis, "fetch", async () => { fetched++; return new Response("no"); });
+  try { await fn(); } finally { stub.mock.restore(); }
   return fetched;
 }
 
 test("R23: the module exports read and every piece the re-read composes, and the two constants with their values", () => {
-  /** @type {Fields} */
-  const exported = rp;
-  for (const name of ["read", "tier2Escalate", "decodeView", "pageBoxesFrom", "needsTier3", "tier3Extend", "tier3SeedFrom",
-                      "layerChainFor", "readingFromWire", "textCountsOf", "textUnitsFor", "emittedFieldsOf", "bytesOf",
-                      "readingProvenance", "compareProvenance", "tier4Pages", "tier4Extend"])
-    assert.equal(typeof exported[name], "function", name);
+  /** @type {[string, unknown][]} each piece by its name */
+  const exported = [["read", rp.read], ["tier2Escalate", rp.tier2Escalate], ["decodeView", rp.decodeView], ["pageBoxesFrom", rp.pageBoxesFrom],
+                    ["needsTier3", rp.needsTier3], ["tier3Extend", rp.tier3Extend], ["tier3SeedFrom", rp.tier3SeedFrom],
+                    ["layerChainFor", rp.layerChainFor], ["readingFromWire", rp.readingFromWire], ["textCountsOf", rp.textCountsOf],
+                    ["textUnitsFor", rp.textUnitsFor], ["emittedFieldsOf", rp.emittedFieldsOf], ["bytesOf", rp.bytesOf],
+                    ["readingProvenance", rp.readingProvenance], ["compareProvenance", rp.compareProvenance], ["tier4Pages", rp.tier4Pages],
+                    ["tier4Extend", rp.tier4Extend]];
+  for (const [name, f] of exported)
+    assert.equal(typeof f, "function", name);
   assert.equal(CAPTURE_TEXT_UNIT_CAP, 128 * 1024, "R15's per-unit cap");
   assert.equal(PROVENANCE_SCHEME, "reading-provenance/1", "R18's scheme");
 });
@@ -192,7 +194,7 @@ test("R2 R23: bytesOf reads the whole object held under the document's fingerpri
   assert.match(refused.why ?? "", /over the \d+ B/);
   /* the whole object held: read, whole and unaltered, parts never fetched */
   await hold(b, whole);
-  b.calls.length = 0;
+  b.calls.splice(0);
   const got = await bytesOf(store, document(wholeSha));
   assert.ok(got.bytes);
   assert.equal(got.bytes.length, third * 3);
@@ -250,7 +252,9 @@ function crc32(buf) { let c = 0xffffffff; for (const byte of buf) { c ^= byte; f
 /** @param {readonly (readonly [string, string])[]} files @returns {Uint8Array} */
 function zip(files) {
   /** @type {Buffer[]} */
-  const locals = [], centrals = [];
+  const locals = [];
+  /** @type {Buffer[]} */
+  const centrals = [];
   let offset = 0;
   for (const [n, d] of files) {
     const name = Buffer.from(n), data = Buffer.from(d), crc = crc32(data);

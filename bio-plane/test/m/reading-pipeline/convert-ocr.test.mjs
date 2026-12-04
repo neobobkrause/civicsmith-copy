@@ -218,7 +218,7 @@ test("R4 (d606 §3): a call that throws stops the loop: the pages before it kept
 
 test("R4 (d606 §3): a refused FIRST page does not end the document: its deferred pages are still asked, each refused page keeps its marker, the others are read, the note counts the declined", async () => {
   const ocr = chunked((take, deferred) => (take === 0 || take === 2
-    ? { body: { ...NOT_RENDERABLE, page: take, deferred } } : null));
+    ? { status: 200, body: { ...NOT_RENDERABLE, page: take, deferred } } : null));
   const rd = await readReal(viewed(), scanPdf(6), { OCR_WORKER: ocr });
   assert.equal(ocr.calls.length, 6);
   assert.deepEqual(counts(rd), [4, 2]);
@@ -228,7 +228,7 @@ test("R4 (d606 §3): a refused FIRST page does not end the document: its deferre
 
 test("R4 R5 R10 (d606 §3): a page answered under another engine build is not merged and is named; the chain names the one build the merged pages came from", async () => {
   const ocr = chunked((take, deferred) => (take === 4
-    ? { body: { ...ENV0, version: "0.12.0", pages: [{ page: 4, regions: [region(4)] }], deferred, notes: [] } } : null));
+    ? { status: 200, body: { ...ENV0, version: "0.12.0", pages: [{ page: 4, regions: [region(4)] }], deferred, notes: [] } } : null));
   const rd = await readReal(viewed(), scanPdf(6), { OCR_WORKER: ocr });
   assert.deepEqual(counts(rd), [5, 1]);
   assert.match(rd.basis, /1 page\(s\) \(page 5\) were answered under a different engine build/);
@@ -238,7 +238,7 @@ test("R4 R5 R10 (d606 §3): a page answered under another engine build is not me
 
 test("R4 (d606 §3): a page answered to the wrong call is dropped and counted, and the page asked stays unread", async () => {
   const ocr = chunked((take, deferred) => (take === 2
-    ? { body: { ...ENV0, pages: [{ page: 5, regions: [region(5)] }], deferred, notes: [] } } : null));
+    ? { status: 200, body: { ...ENV0, pages: [{ page: 5, regions: [region(5)] }], deferred, notes: [] } } : null));
   const rd = await readReal(viewed(), scanPdf(6), { OCR_WORKER: ocr });
   assert.deepEqual(counts(rd), [5, 1]);
   assert.match(rd.basis, /1 page\(s\) the OCR member returned were not the page that call asked for, and were dropped/);

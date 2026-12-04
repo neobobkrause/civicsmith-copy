@@ -22,7 +22,7 @@ const worker = (await import(pathToFileURL(BUNDLE).href)).default;
 const bytesOf = (recipe) => generate({ kind: "pdf", ...recipe }).bytes();
 /* the real pdf-worker as the PDF_WORKER binding reads the same bucket `read` reads */
 /** @param {Held} b @returns {Binding} */
-const memberOver = (b) => ({ fetch: (url, init) => worker.fetch(new Request(url, init),
+const memberOver = (b) => ({ fetch: (url, init) => worker.fetch(new Request(url, { method: init.method, headers: init.headers, body: init.body }),
   { CAPTURES: { get: async (/** @type {string} */ key) => { const o = await b.get(key); return o ? { size: o.size, arrayBuffer: o.arrayBuffer } : null; } } }) });
 
 /** The first read's reading of an answer.
@@ -46,7 +46,7 @@ async function readOut(recipe, { cursor, withWorker = false } = {}) {
   if (cursor !== undefined) opts.cursor = cursor;
   return read(doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" }), opts);
 }
-/** @param {Recipe} recipe @param {{withWorker?: boolean}} [opts] @returns {Promise<Reading>} */
+/** @param {Recipe} recipe @param {{cursor?: null, withWorker?: boolean}} [opts] @returns {Promise<Reading>} */
 const readPdf = async (recipe, opts) => readingOf(await readOut(recipe, opts));
 
 test("R62 (cause 9; walk A9): a PDF with a damaged cross-reference lists xref_reconstructed", async () => {

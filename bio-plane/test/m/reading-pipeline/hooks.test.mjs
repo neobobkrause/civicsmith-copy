@@ -16,9 +16,8 @@ import { registerDoctypes } from "../../../../doctypes/index.mjs";
 registerDoctypes(registerDoctype);
 
 const noop = () => {};
-/** `Array.isArray`, stated to narrow to a list of unknown values rather than of `any`.
- * @type {(v: unknown) => v is unknown[]} */
-const isList = Array.isArray;
+/** `Array.isArray`, narrowing to a list of unknown values rather than of `any`. @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
 /* The refusal membership's R81 answers for the same registration, so this module mints neither code itself. */
 /** @param {unknown} held @param {unknown} module @param {unknown} fn */
 const r81 = (held, module, fn) => listenerRefusal(held, module, fn, { slot: "onRead" });

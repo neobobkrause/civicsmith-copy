@@ -16,9 +16,8 @@ import { listenerRefusal, MODULE_ORDER } from "../membership/index.mjs";
  */
 /** @typedef {{module: unknown, fn: ReadHook, classes: string[], rank: number, seq: number}} HeldHook */
 
-/** `Array.isArray`, stated to narrow to a list of unknown values rather than of `any`.
- * @type {(v: unknown) => v is unknown[]} */
-const isList = Array.isArray;
+/** `Array.isArray`, narrowing to a list of unknown values rather than of `any`. @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
 
 /** @param {unknown} v @returns {v is string[]} */
 const isClassList = (v) => isList(v) && v.length > 0 && v.every((c) => typeof c === "string" && c.length > 0);

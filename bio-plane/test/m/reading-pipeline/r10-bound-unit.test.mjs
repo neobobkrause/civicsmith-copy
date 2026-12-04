@@ -42,7 +42,7 @@ test("R60 R54 (cause 2b; walk B3d): a DOCX refused for objects carries bound 250
   const marker = { ok: false, why: "TOO_MANY_OBJECTS", n: 250001, bound: 250000, final: true };
   const b = bucket();
   const d = await hold(b, "PK-stand-in");
-  await withEntry({ format: "zip", detect: /** @returns {Detection | null} */ (x) => (x instanceof Uint8Array && x.length ? { format: "zip", confidence: "certain", signals: [] } : null), parts: null,
+  await withEntry({ format: "zip", detect: /** @returns {Detection | null} */ (x) => (x instanceof Uint8Array && x.length ? { format: "zip", confidence: "certain", signals: /** @type {string[]} */ ([]) } : null), parts: null,
                     text: async () => ({ document: "", undetermined: [{ part: "word/document.xml", why: marker.why, guard: marker }], counts: { chars: 0, undetermined: 1 } }) }, async () => {
     const r = readingOf(await readOf(b, doc({ digest: d, bytes: 11, ct: "application/octet-stream", format: "zip" })));
     assert.equal(r.reason, "STRUCTURE_OVER_BOUND");
@@ -61,7 +61,7 @@ test("R60 R54 (cause 2b): a size over a byte bound still says bytes, with the me
   const guard = { ok: false, text: "undetermined", why: "over_size_bound", size: 34603008, bound: 33554432, boundName: "STREAMED_TEXT_BOUND_BYTES", metric: "bytes", final: true };
   const b = bucket();
   const d = await hold(b, "PK-stand-in");
-  await withEntry({ format: "zip", detect: /** @returns {Detection | null} */ (x) => (x instanceof Uint8Array && x.length ? { format: "zip", confidence: "certain", signals: [] } : null), parts: null,
+  await withEntry({ format: "zip", detect: /** @returns {Detection | null} */ (x) => (x instanceof Uint8Array && x.length ? { format: "zip", confidence: "certain", signals: /** @type {string[]} */ ([]) } : null), parts: null,
                     text: async () => ({ document: "", undetermined: [{ part: "xl/worksheets/sheet1.xml", why: guard.why, guard }], counts: { chars: 0, undetermined: 1 } }) }, async () => {
     const r = readingOf(await readOf(b, doc({ digest: d, bytes: 11, ct: "application/octet-stream", format: "zip" })));
     assert.equal(r.reason, "TOO_LARGE");

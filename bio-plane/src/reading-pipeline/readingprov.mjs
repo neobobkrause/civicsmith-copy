@@ -63,9 +63,8 @@ import { word, localize } from "../setup-words/index.mjs";
 
 /** @param {unknown} v @returns {v is Fields} */
 const isFields = (v) => !!v && typeof v === "object";
-/** `Array.isArray`, stated to narrow to a list of unknown values rather than of `any`.
- * @type {(v: unknown) => v is unknown[]} */
-const isList = Array.isArray;
+/** `Array.isArray`, narrowing to a list of unknown values rather than of `any`. @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
 
 /** @type {string} the scheme every reading's provenance names (R18) */
 export const PROVENANCE_SCHEME = "reading-provenance/1";
@@ -289,12 +288,11 @@ export async function readingProvenance({ text = null, chain = null, tier = null
     let held = byKey.get(key);
     if (!held) {
       /* the members in the order they always had: tier, member, version (the plane's, where it has one), engine, pages */
-      const pg = page == null ? null : [];
       const version = member === "plane" && planeVersion ? String(planeVersion) : null;
-      held = version !== null && engine ? { tier: t, member, version, engine, pages: pg }
-        : version !== null ? { tier: t, member, version, pages: pg }
-        : engine ? { tier: t, member, engine, pages: pg }
-        : { tier: t, member, pages: pg };
+      if (version !== null && engine) held = { tier: t, member, version, engine, pages: page == null ? null : [] };
+      else if (version !== null) held = { tier: t, member, version, pages: page == null ? null : [] };
+      else if (engine) held = { tier: t, member, engine, pages: page == null ? null : [] };
+      else held = { tier: t, member, pages: page == null ? null : [] };
       byKey.set(key, held);
     }
     if (page != null && held.pages) held.pages.push(page);
@@ -404,8 +402,10 @@ export function compareProvenance(prior, next) {
     if (a && b && a.text_sha256 === b.text_sha256) continue;
     const key = `${a ? whoOf(a) : "-"}|${b ? whoOf(b) : "-"}`;
     /** @param {PageProvenance} x @returns {ChangedSide} */
-    const side = (x) => (Array.isArray(x.producers) && x.producers.length > 1
-      ? { tier: x.tier, member: x.member, producers: x.producers } : { tier: x.tier, member: x.member });
+    const side = (x) => {
+      if (Array.isArray(x.producers) && x.producers.length > 1) return { tier: x.tier, member: x.member, producers: x.producers };
+      return { tier: x.tier, member: x.member };
+    };
     let g = groups.get(key);
     if (!g) { g = { before: a ? side(a) : null, now: b ? side(b) : null, pages: [] }; groups.set(key, g); }
     g.pages.push(pg);

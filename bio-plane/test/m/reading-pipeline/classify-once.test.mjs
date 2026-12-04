@@ -24,7 +24,7 @@ registerDoctype({
 registerDoctype({
   key: "probe-marked", label: "marked", version: 1,
   /** @param {DoctypeContext} ctx @returns {TypeDetection} */
-  detect(ctx) { return typeof ctx.text === "string" && ctx.text.includes("MARKERWORD") ? { match: true, confidence: "certain", signals: ["marker"] } : { match: false, confidence: "none", signals: [] }; },
+  detect(ctx) { return typeof ctx.text === "string" && ctx.text.includes("MARKERWORD") ? /** @type {TypeDetection} */ ({ match: true, confidence: "certain", signals: ["marker"] }) : { match: false, confidence: "none", signals: [] }; },
   parse: () => ({ entities: [] }),
 });
 

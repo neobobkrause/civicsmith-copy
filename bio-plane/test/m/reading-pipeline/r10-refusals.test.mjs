@@ -123,7 +123,7 @@ test("R54 (G135d): a size marker an entry leaves in its text is TOO_LARGE {size,
   for (const [guard, part, reason] of cases) {
     const b = bucket();
     const d = await hold(b, "PK-stand-in");
-    await withEntry({ format: "zip", detect: (x) => (x instanceof Uint8Array && x.length ? { format: "zip", confidence: "certain", signals: [] } : null), parts: null, text: async () => marker(guard, part) }, async () => {
+    await withEntry({ format: "zip", detect: (x) => (x instanceof Uint8Array && x.length ? { format: "zip", confidence: "certain", signals: /** @type {string[]} */ ([]) } : null), parts: null, text: async () => marker(guard, part) }, async () => {
       const out = await readOf(b, doc({ digest: d, bytes: 11, ct: "application/octet-stream", format: "zip" }));
       const r = readingOf(out);
       assert.equal(r.found, false);

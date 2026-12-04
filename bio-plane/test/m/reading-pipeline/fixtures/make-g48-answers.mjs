@@ -10,8 +10,9 @@ import { CASES, readCase, WHOLE_BOUND } from "../g48-cases.mjs";
 const out = { recorded_on: process.argv[2] || "the tip before G48", whole_bound: WHOLE_BOUND, cases: {} };
 for (const c of CASES) {
   const { asks } = await readCase(c);
-  out.cases[c.name] = { chars: c.chars, budget: c.budget, ...(c.maxUnits ? { maxUnits: c.maxUnits } : {}),
-                        pieces: asks.map((a) => ({ ask: a.ask, answer: a.record })) };
+  const pieces = asks.map((a) => ({ ask: a.ask, answer: a.record }));
+  if (c.maxUnits) out.cases[c.name] = { chars: c.chars, budget: c.budget, maxUnits: c.maxUnits, pieces };
+  else out.cases[c.name] = { chars: c.chars, budget: c.budget, pieces };
   console.log(c.name, asks.length, "pieces");
 }
 writeFileSync(new URL("./g48-answers.json", import.meta.url), JSON.stringify(out, null, 1) + "\n");
