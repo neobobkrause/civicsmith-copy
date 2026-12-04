@@ -21,7 +21,7 @@ export function contentContextFor({ captures = {} } = {}) {
   for (const [name, c] of Object.entries(captures)) {
     const cap = w.cap(name, c.text);
     w.doc(c.bundleId ?? `INFO-2026-${name}`, [cap]);
-    w.read(cap.sha, { chain: c.chain ?? LAYER, ...(c.pageCount === undefined ? { pageCount: 1 } : { pageCount: c.pageCount }) });
+    w.read(cap.sha, { chain: c.chain ?? LAYER, pageCount: c.pageCount === undefined ? 1 : c.pageCount });
     shas[name] = cap.sha;
   }
   const first = Object.entries(captures)[0];

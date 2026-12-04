@@ -24,8 +24,8 @@ const enc = (s) => (typeof s === "string" ? new TextEncoder().encode(s) : s);
 /** A stored zip of `[{name, data}]` (no compression; local headers, central directory, end record). */
 /** @param {ZipMember[]} members */
 export function zip(members) {
-  /** @type {Buffer[]} */
-  const locals = [], centrals = [];
+  /** @type {Buffer[]} */ const locals = [];
+  /** @type {Buffer[]} */ const centrals = [];
   let offset = 0;
   for (const m of members) {
     const name = enc(m.name), data = enc(m.data), crc = crc32(data) >>> 0;
@@ -97,7 +97,7 @@ export async function readReal(bytes, { format, ct, fromText = false }) {
     provenance_chain: [{ who: "instance t", asserts: "served", via: "direct", bound: false }],
     capture: { sha256: digest, bytes: u8.length, content_type: ct, transport: { http_headers: [["content-type", ct]] } },
   };
-  const out = await read(document, { evidence, env: {}, storeName: "bio", view: null, planeVersion: null,
+  /** @type {{reading: RealReading, text_units?: UnitGiven[] | null}} */ const out = await read(document, { evidence, env: {}, storeName: "bio", view: null, planeVersion: null,
                                      liveCalibration: null });
   return { ...out, digest };
 }

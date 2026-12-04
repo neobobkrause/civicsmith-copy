@@ -106,21 +106,22 @@ function gradeGround() {
   const dX = pair({ fmt: "docx", old: DOCX_OLD, neu: DOCX_NEW });
   const sX = pair({ fmt: "pptx", old: ["Slide one: the budget gap", T], neu: ["Slide one: the budget gap", T_EDIT] });
   const pg = (/** @type {number} */ i) => ({ kind: "pdf-page", page: i });
-  const ids = {
-    pA: pA.cite(pg(1)), pA2: pA2.cite(pg(1)), pB: pB.cite(pg(1)), pC: pC.cite(pg(1)), pN: pN.cite(pg(1)),
-    pP: pP.cite(pg(1)), pR: pR.cite(pg(1)), pH0: pH.cite(pg(0)), pH1: pH.cite(pg(1)),
-    wW: pW.cite({ kind: "document" }), wC: pC.cite({ kind: "document" }), wR: pR.cite({ kind: "document" }),
-    d0: dX.cite({ kind: "doc-para", para: 0 }), d2: dX.cite({ kind: "doc-para", para: 2 }),
-    d1: dX.cite({ kind: "doc-para", para: 1 }), d3: dX.cite({ kind: "doc-para", para: 3 }),
-    dT: dX.cite({ kind: "doc-table", table: 0 }), dI: dX.cite({ kind: "image", part: IMG }),
-    s0: sX.cite({ kind: "slide-shape", slide: 1 }), s1: sX.cite({ kind: "slide-shape", slide: 2 }),
-  };
+  /** Each cited passage, by its name. @type {[string, string][]} */
+  const ids = [
+    ["pA", pA.cite(pg(1))], ["pA2", pA2.cite(pg(1))], ["pB", pB.cite(pg(1))], ["pC", pC.cite(pg(1))], ["pN", pN.cite(pg(1))],
+    ["pP", pP.cite(pg(1))], ["pR", pR.cite(pg(1))], ["pH0", pH.cite(pg(0))], ["pH1", pH.cite(pg(1))],
+    ["wW", pW.cite({ kind: "document" })], ["wC", pC.cite({ kind: "document" })], ["wR", pR.cite({ kind: "document" })],
+    ["d0", dX.cite({ kind: "doc-para", para: 0 })], ["d2", dX.cite({ kind: "doc-para", para: 2 })],
+    ["d1", dX.cite({ kind: "doc-para", para: 1 })], ["d3", dX.cite({ kind: "doc-para", para: 3 })],
+    ["dT", dX.cite({ kind: "doc-table", table: 0 })], ["dI", dX.cite({ kind: "image", part: IMG })],
+    ["s0", sX.cite({ kind: "slide-shape", slide: 1 })], ["s1", sX.cite({ kind: "slide-shape", slide: 2 })],
+  ];
   const before = w.snapshot();
-  const all = new Map(Object.entries(ids).map(([k, id]) => [k, notice(id)]));
-  const again = new Map(Object.entries(ids).map(([k, id]) => [k, notice(id)]));
+  const all = new Map(ids.map(([k, id]) => [k, notice(id)]));
+  const again = new Map(ids.map(([k, id]) => [k, notice(id)]));
   assert.deepEqual(w.snapshot(), before, "no notice read writes anything");
   /** @type {Map<string, PassageNotice>} */
-  const read = new Map();
+  const read = new Map([]);
   for (const [k, n] of all) {
     assert.equal(n.ok, true, `${k}: ${JSON.stringify(n).slice(0, 300)}`);
     assert.equal(n.newer, true, `${k} saw its newer version (a grade over no newer capture measures nothing)`);
@@ -190,7 +191,9 @@ test("R31 (versiongrade): UNDETERMINED is stated with its reason and a sentence,
 
 test("R31 (versiongrade): the notice publishes the five grades, keeps every extent-test field beside the grade, and a second read is byte-identical and writes nothing", () => {
   const { all, read, again } = gradeGround();
-  assert.deepEqual(Object.fromEntries(Object.entries(all("pC").grades).map(([k, v]) => [k, v.affects])),
+  const grades = all("pC").grades;
+  assert.deepEqual({ A: grades.A.affects, B: grades.B.affects, C: grades.C.affects, NOT_FOUND: grades.NOT_FOUND.affects,
+                     UNDETERMINED: grades.UNDETERMINED.affects },
     { A: "unaffected", B: "unaffected", C: "affected", NOT_FOUND: "affected", UNDETERMINED: "undetermined" });
   assert.deepEqual(all("pC").grades, VERSION_NOTICE_GRADES);
   for (const k of ["state", "newer", "chain_read", "chains", "candidates", "says"]) assert.ok(k in all("pC"), k);
@@ -204,7 +207,7 @@ test("R31 (versiongrade): the notice publishes the five grades, keeps every exte
 function historyGround() {
   const w = world();
   /** @type {Map<string, Cap>} */
-  const caps = new Map();
+  const caps = new Map([]);
   for (const k of ["M1", "M2", "M3", "U1", "U2", "N1", "N2", "S1", "X1", "W1", "W2", "G1", "G2", "P1", "P2"])
     caps.set(k, w.cap(k.toLowerCase(), `d394 capture ${k}`));
   /** The capture named `k`. @param {string} k */
@@ -237,10 +240,11 @@ function historyGround() {
   /** @type {Map<string, string>} */
   const ADDR = new Map([["M", "ex.org/d394/minutes"], ["U", "ex.org/d394/budget"], ["N", "ex.org/d394/staff-report"], ["S", "ex.org/d394/charter"],
                         ["W", "ex.org/d394/agenda"], ["G", "ex.org/d394/contract"], ["P", "ex.org/d394/resolution"]]);
-  const AT = { M1: "2026-01-01", M2: "2026-02-01", M3: "2026-03-01", U1: "2026-01-02", U2: "2026-03-02", N1: "2026-01-03",
-               N2: "2026-03-03", S1: "2026-01-04", W1: "2026-01-05", W2: "2026-03-05", G1: "2026-01-06", G2: "2026-03-06",
-               P1: "2026-01-07", P2: "2026-03-07" };
-  for (const [k, at] of Object.entries(AT)) {            /* X1 has NO locator: the record holds no address it came from */
+  /** @type {[string, string][]} */
+  const AT = [["M1", "2026-01-01"], ["M2", "2026-02-01"], ["M3", "2026-03-01"], ["U1", "2026-01-02"], ["U2", "2026-03-02"], ["N1", "2026-01-03"],
+              ["N2", "2026-03-03"], ["S1", "2026-01-04"], ["W1", "2026-01-05"], ["W2", "2026-03-05"], ["G1", "2026-01-06"], ["G2", "2026-03-06"],
+              ["P1", "2026-01-07"], ["P2", "2026-03-07"]];
+  for (const [k, at] of AT) {            /* X1 has NO locator: the record holds no address it came from */
     const addr = must(ADDR.get(must(k[0])));
     w.prov.recordReceipt({ address: `https://${addr}`, addressNorm: addr, captureSha: C(k).sha, retrieved: `${at}T09:00:00Z` });
   }

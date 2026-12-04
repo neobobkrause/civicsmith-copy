@@ -88,6 +88,7 @@ const FORM_SHA = sha(Buffer.from(FORM_PDF));
 function greySamples(png) {
   const b = Buffer.from(png);
   let off = 8, w = 0, h = 0;
+  /** @type {Buffer[]} */
   const idat = [];
   while (off < b.length) {
     const len = b.readUInt32BE(off), type = b.toString("latin1", off + 4, off + 8), data = b.subarray(off + 8, off + 8 + len);
@@ -95,7 +96,9 @@ function greySamples(png) {
     if (type === "IDAT") idat.push(data);
     off += 12 + len;
   }
-  const raw = inflateSync(Buffer.concat(idat)), out = [];
+  const raw = inflateSync(Buffer.concat(idat));
+  /** @type {(number | undefined)[]} */
+  const out = [];
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out.push(raw[y * (w + 1) + 1 + x]);
   return { w, h, out };
 }

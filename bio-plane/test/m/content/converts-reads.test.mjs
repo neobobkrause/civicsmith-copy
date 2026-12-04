@@ -252,7 +252,7 @@ test("R23, R1 (transcribe): a malformed portion is the extent grammar's C-45.3 v
   const bad = tr({ kind: "pdf-page", page: "two" });
   assert.ok(!bad.ok);
   assert.deepEqual([bad.ok, bad.code, bad.check], [false, "CONTENT_EXTENT_UNREADABLE", "C-45.3"]);
-  assert.equal(new Map(Object.entries(TRANSCRIBE_CHECKS)).get(bad.code), undefined, "not restated as a transcription row");
+  assert.equal(Object.hasOwn(TRANSCRIBE_CHECKS, bad.code), false, "not restated as a transcription row");
   const img = tr({ kind: "image", page: 1, rect: [0, 0, 5, 5] });
   assert.ok(!img.ok);
   assert.deepEqual([img.ok, img.code, img.check, img.translation],

@@ -10,7 +10,7 @@ import { membershipOf } from "../../../src/membership/index.mjs";
 import { promotionOf } from "../../../src/promotion/index.mjs";
 import { provenanceOf } from "../../../src/provenance/index.mjs";
 import { contentOf } from "../../../src/content/index.mjs";
-/** @import { SQLInputValue, SQLOutputValue } from "node:sqlite" */
+/** @import { SQLInputValue } from "node:sqlite" */
 /** @import { EvidenceBucket, EvidenceBytes, EvidenceObject } from "../../../src/record-core/index.mjs" */
 /** @import { SqlRow, SqlValue } from "../../../src/membership/index.mjs" */
 /** @import { ExtractionSeam, ReadingGiven, ReadingReplaced, CellsAsk, CellsGiven } from "../../../src/content/index.mjs" */
@@ -81,13 +81,13 @@ function cursor(rows) {
 
 /* A row node:sqlite answers, copied column by column. The modules over this storage read text, integers and null (their
    tables hold no blob, membership's `SqlRow`); a blob is refused here, by name, rather than handed on as a column value. */
-/** @param {{[column: string]: SQLOutputValue}} r @returns {SqlRow} */
+/** @param {{readonly [column: string]: unknown}} r @returns {SqlRow} */
 function rowOf(r) {
   /** @type {{[column: string]: SqlValue}} */
   const row = {};
   for (const [column, value] of Object.entries(r)) {
     if (value instanceof Uint8Array) throw new TypeError(`stand-in storage: column ${column} answered a blob, which no table here holds`);
-    row[column] = value;
+    if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "bigint") row[column] = value; else throw new TypeError(`stand-in storage: column ${column} answered a ${typeof value}, which node:sqlite never answers`);
   }
   return row;
 }
@@ -237,7 +237,7 @@ export function world({ now = "2026-09-27T03:00:00.000Z", evidence = null } = {}
       const files = [{ path: "bundle.md", text: infoMd(id) }];
       for (const c of captures) files.push({ path: c.path, text: c.text });
       files.push({ path: "data/provenance.json",
-        text: JSON.stringify({ documents: captures.map((c) => provDoc(c, locator ? { locator } : {})) }, null, 2) });
+        text: JSON.stringify({ documents: captures.map((c) => (locator ? provDoc(c, { locator }) : provDoc(c))) }, null, 2) });
       const r = promotion.promote({ bundleId: id, base: null, snapKey: `k${Math.random().toString(16).slice(2)}`,
         author: "member:alice", files, meta: { object_type: "information" },
         register: captures.map((c) => ({ sha256: c.sha, path: c.path, encoding: "utf8", bytes: Buffer.byteLength(c.text) })) });

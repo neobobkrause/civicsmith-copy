@@ -7,18 +7,25 @@ import { canonicalExtent } from "../../../src/content/index.mjs";
 /** @import { ReadingGiven, ReadingReplaced } from "../../../src/content/index.mjs" */
 /** @import { Chain } from "../../../src/textchain.mjs" */
 /** @import { UnitIn } from "./fixture.mjs" */
-/** @import { UnitGiven, NoticeMemo } from "../../../src/content/notice.mjs" */
+/** @import { NoticeMemo } from "../../../src/content/notice.mjs" */
 
 /** A value the test expects present: asserted so, and handed back narrowed.
  *  @template T @param {T | null | undefined} v @returns {T} */
 const must = (v) => { assert.ok(v != null); return v; };
 
+/** A fresh memo for one read. @returns {NoticeMemo} */
+const memoOf = () => new Map([]);
+
+/** A text unit as `U` makes it: its canonical extent, ref, text, whether cut at the cap, and its seq.
+ *  @typedef {{extent: string | undefined, ref: string, text: string, truncated: boolean, seq: number}} PassageUnit */
+
 const DOC = "INFO-2026-0001-a", NEW = "INFO-2026-0002-b";
 const P = (/** @type {number} */ page, /** @type {readonly number[] | undefined} */ rect = undefined) => ({ kind: "pdf-page", page, ...(rect ? { rect } : {}) });
-const U = (/** @type {unknown} */ extent, /** @type {string} */ text, /** @type {number} */ seq, truncated = false) => ({ extent: canonicalExtent(extent), ref: `u${seq}`, text, truncated, seq });
+/** @param {unknown} extent @param {string} text @param {number} seq @returns {PassageUnit} */
+const U = (extent, text, seq, truncated = false) => ({ extent: canonicalExtent(extent), ref: `u${seq}`, text, truncated, seq });
 
 /** A read capture `a` of DOC with three indexed pages, held in `seq` order but listed out of it.
- *  @param {{units?: UnitGiven[] | null, state?: string | null, facts?: ReadingGiven}} [opts] */
+ *  @param {{units?: PassageUnit[] | null, state?: string | null, facts?: ReadingGiven}} [opts] */
 function setup({ units = null, state = "whole", facts = {} } = {}) {
   const w = world();
   const a = w.cap("a");
@@ -163,7 +170,7 @@ test("R47: noticeForRow answers passageNotice's notice for a row read through R4
   const units = w.content.extraction.unitsOf;
   w.content.extraction.unitsOf = (s, ask) => { asked.push(s); return units(s, ask); };
   /** @type {NoticeMemo} */
-  const memo = new Map();
+  const memo = new Map([]);
   const notices = rows.map((r) => w.content.noticeForRow(r, V("bo"), memo));
   assert.deepEqual(asked.sort(), [a.sha, b.sha].sort(), "each capture's units read once across the rows, through memo");
   asked = [];
@@ -177,14 +184,14 @@ test("R47: noticeForRow answers passageNotice's notice for a row read through R4
   }
   assert.ok(asked.length > 0, "a notice asked without a memo reads the units afresh");
   w.content.extraction.unitsOf = units;
-  const by = Object.fromEntries(rows.map((r, i) => [r.content_id, notices[i]]));
+  const by = Object.fromEntries(rows.map((r, i) => [String(r.content_id), notices[i]]));
   const n0 = must(by[must(ids[0])]), n1 = must(by[must(ids[1])]);
   assert.deepEqual([n0.state, must(n0.candidates[0]).grade, n0.affects], ["newer_capture_matched", "A", "unaffected"]);
   assert.deepEqual([must(n1.candidates[0]).grade, n1.affects], ["NOT_FOUND", "affected"]);
   assert.equal(must(n1.candidates[0]).capture_sha, b.sha);
   /* no sight gate and no C-80.3: the chains are read for the viewer given, and one who sees nothing reads none */
   const row0 = must(rows[0]);
-  const blind = must(w.content.noticeForRow(rows[0], "nobody", new Map()));
+  const blind = must(w.content.noticeForRow(rows[0], "nobody", memoOf()));
   assert.deepEqual([blind.content_id, blind.state, blind.newer, blind.affects], [row0.content_id, "chain_unread", null, "undetermined"]);
   const unseen = w.content.passageNotice({ contentId: row0.content_id, viewer: "nobody" });
   assert.ok(!unseen.ok);
@@ -194,19 +201,20 @@ test("R47: noticeForRow answers passageNotice's notice for a row read through R4
   assert.deepEqual(w.content.noticeForRow(rows[1], V("bo")), notices[1]);
   /* never throws */
   for (const bad of [null, undefined, "row", 7, ["x"]]) assert.equal(w.content.noticeForRow(bad, V("bo")), null, JSON.stringify(bad));
-  const oddFirst = must(must(w.content.noticeForRow({ ...rows[0], extent: "{not json" }, V("bo"), new Map())).candidates[0]);
+  const oddFirst = must(must(w.content.noticeForRow({ ...rows[0], extent: "{not json" }, V("bo"), memoOf())).candidates[0]);
   assert.deepEqual([oddFirst.grade, oddFirst.grade_reason, oddFirst.reason],
     ["UNDETERMINED", "extent_unreadable", "extent_unreadable"]);
   const vc = w.prov.versionChain;
   w.prov.versionChain = () => { throw new Error("chain unreadable"); };
-  assert.equal(w.content.noticeForRow(rows[0], V("bo"), new Map()), null, "a read that fails answers null, never a throw");
+  assert.equal(w.content.noticeForRow(rows[0], V("bo"), memoOf()), null, "a read that fails answers null, never a throw");
   w.prov.versionChain = vc;
   assert.deepEqual(w.snapshot(), before, "noticeForRow writes nothing");
 });
 
+/** What `across` takes. @typedef {{cUnits?: UnitIn[] | null, cState?: string | null, cFacts?: ReadingGiven, aUnits?: UnitIn[] | null, aState?: string}} AcrossOpts */
 /** A cited capture `a` at one address and a capture `c` of another bundle held at ANOTHER address: no version chain
  *  joins them, so only a caller that found `c` itself (reevaluation R36) can ask about it.
- *  @param {{cUnits?: UnitIn[] | null, cState?: string | null, cFacts?: ReadingGiven, aUnits?: UnitIn[] | null, aState?: string}} [opts] */
+ *  @param {AcrossOpts} [opts] */
 function across({ cUnits = null, cState = "whole", cFacts = { pageCount: 3 }, aUnits = null, aState = "whole" } = {}) {
   const w = world();
   const a = w.cap("a", "cited bytes"), c = w.cap("c", "elsewhere bytes");
@@ -239,7 +247,7 @@ test("R55: passageAcross compares a row's passage with a capture held at another
   {
     const { w, c, rowOf, ask } = across();
     const row = rowOf(P(0));
-    const own = must(w.content.noticeForRow(row, V("bo"), new Map()));
+    const own = must(w.content.noticeForRow(row, V("bo"), memoOf()));
     assert.deepEqual([own.state, own.candidates], ["no_newer_capture", []], "the row's own chain never reaches the capture");
     const k = must(ask(row));
     assert.deepEqual(Object.keys(k).sort(), KEYS, "R47's candidate fields, less the version chain's bundle_id and first_retrieved");
@@ -261,7 +269,7 @@ test("R55: passageAcross compares a row's passage with a capture held at another
     /* reads no version chain: one that cannot be read changes nothing */
     const vc = w.prov.versionChain;
     w.prov.versionChain = () => { throw new Error("no chain may be read"); };
-    assert.deepEqual(ask(row), ask(row, c.sha, new Map()));
+    assert.deepEqual(ask(row), ask(row, c.sha, memoOf()));
     assert.equal(must(ask(row)).grade, "A");
     w.prov.versionChain = vc;
     /* asks no sight: a capture whose bundle no viewer here is a member of still answers; the caller gates (R37) */
@@ -274,7 +282,7 @@ test("R55: passageAcross compares a row's passage with a capture held at another
     w.prov.recordReceipt({ address: "https://ex.org/a", addressNorm: "ex.org/a", captureSha: c.sha, retrieved: "2026-09-21T00:00:00Z" });
     for (const e of [P(0), P(1), P(2), { kind: "document" }]) {
       const row = rowOf(e);
-      const { bundle_id, first_retrieved, says, ...onChain } = must(must(w.content.noticeForRow(row, V("bo"), new Map())).candidates[0]);
+      const { bundle_id, first_retrieved, says, ...onChain } = must(must(w.content.noticeForRow(row, V("bo"), memoOf())).candidates[0]);
       const { says: s2, ...got } = must(ask(row));
       assert.deepEqual(got, onChain, JSON.stringify(e));
       assert.equal(typeof s2, "string");
@@ -284,7 +292,7 @@ test("R55: passageAcross compares a row's passage with a capture held at another
 
 test("R55: grades are R31's with no new one: C, NOT_FOUND only on whole text, UNDETERMINED wherever either capture's units are not held whole, never A or B but from the units", () => {
   const P1 = P(1);
-  /** @param {Parameters<typeof across>[0]} opts @param {unknown} [e] */
+  /** @param {AcrossOpts} [opts] @param {unknown} [e] */
   const g = (opts, e = P1) => { const { rowOf, ask } = across(opts); return must(ask(rowOf(e))); };
   const C = g({ cUnits: [{ extent: P(0), text: "alpha beta" }, { extent: P(1), text: "the budget was cut by the council today" }, { extent: P(2), text: "x" }] });
   assert.deepEqual([C.grade, C.affects], ["C", "affected"]); assert.ok(must(C.similarity) >= 0.7);
@@ -329,13 +337,13 @@ test("R55: null for a row that is not an object, a capture that is not 64 lowerc
   let asked = [];
   w.content.extraction.unitsOf = (s, ask) => { asked.push(s); return units(s, ask); };
   /** @type {NoticeMemo} */
-  const memo = new Map();
+  const memo = new Map([]);
   const rows = [P(0), P(1), P(2)].map(rowOf);
   const got = rows.map((r) => ask(r, c.sha, memo));
   assert.deepEqual(asked.sort(), [a.sha, c.sha].sort());
   assert.deepEqual(ask(rows[1], c.sha, "not a map"), got[1]);
   w.content.extraction.unitsOf = () => { throw new Error("index unreadable"); };
-  assert.equal(ask(rows[1], c.sha, new Map()), null, "a read that fails answers null, never a throw");
+  assert.equal(ask(rows[1], c.sha, memoOf()), null, "a read that fails answers null, never a throw");
   w.content.extraction.unitsOf = units;
   const odd = must(ask({ ...row, extent: "{not json" }));
   assert.deepEqual([odd.matched, odd.reason, odd.grade, odd.grade_reason], [false, "extent_unreadable", "UNDETERMINED", "extent_unreadable"]);

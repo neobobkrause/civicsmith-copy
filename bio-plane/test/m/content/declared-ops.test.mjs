@@ -47,7 +47,11 @@ const named = (codes, strict = false) => (/** @type {unknown} */ given, /** @typ
 const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (/** @type {OpFields} */ given) => {
   const env = setup ? await setup() : await (mkDoc());
   const fields = adapt ? adapt(given, env) : given;
-  const q = new URLSearchParams({ op, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
+  /** The query's members in the order an object spread of them holds: a later one replaces an earlier one in its place. @type {Map<string, string>} */
+  const query = new Map([["op", op]]);
+  for (const [k, v] of Object.entries(stamps)) query.set(k, v);
+  for (const [k, v] of Object.entries(fields)) query.set(k, typeof v === "string" ? v : JSON.stringify(v));
+  const q = new URLSearchParams([...query]);
   const url = new URL("http://x/?" + q);
   return invoke ? await invoke(url, fields, env, op) : await (contentOps(env.content, url, fields)[op]());
 };
