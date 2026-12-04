@@ -40,6 +40,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @typedef {{ event_id: string, kind: string, status: string, where_text: string | null, by_actor: string | null, at: string, alias_of: string | null }} EventRow */
 /** @typedef {{ dated_fact_id: string, capture_sha: string, bundle_id: string | null, extent: string, source_row: number | null, kind: string, value: string, precision: string, zone: string | null, method: string, grade: string | null, upper_bound: number, by_actor: string | null, at: string, question: string | null }} DatedFactRow */
 /** @typedef {{ attestation_id: number, event_id: string, form: string, serves: string, dated_fact_id: string | null, capture_sha: string | null, extent: string | null, source_row: number | null, statement: string | null, value: string | null, precision: string | null, zone: string | null, bundle_id: string | null, grade: string | null, by_actor: string | null, at: string }} AttestationRow */
+/** A governing attestation: a dated event attestation read where `value IS NOT NULL`, so its value and precision are set. @typedef {AttestationRow & { value: string, precision: string }} GoverningRow */
 /** @typedef {{ event_id: string, end_id: string, by_actor: string | null, at: string }} ConcernRow */
 /** @typedef {{ participant_id: number, event_id: string, entity_id: string, role: string, vote_value: string | null, attestation_id: number, by_actor: string | null, at: string, superseded_by: number | null, superseded_actor: string | null, superseded_at: string | null, superseded_why: string | null }} ParticipantRow */
 /** @typedef {{ relation_id: number, from_event: string, to_event: string, kind: string, attestation_id: number, by_actor: string | null, at: string, withdrawn_actor: string | null, withdrawn_at: string | null, withdrawn_why: string | null }} RelationRow */
@@ -154,6 +155,8 @@ function oneHome(row) {
   return null;
 }
 const GATED = ["events", "event_attestations", "event_participants", "event_concerns", "event_relations", "event_uses", "event_unmet"];
+/* The columns the when_cache holds, compared field by field between a held row and a rebuilt one. */
+const WHEN_KEYS = /** @type {const} */ (["start", "end", "precision", "zone", "value", "attestation_id"]);
 
 /* ---- the instance (K61) ---- */
 
@@ -654,7 +657,7 @@ export class Events {
       const at = this.#instant();
       const id = this.#record.allocId("EVT", at.slice(0, 4));
       if (!id || !id.id) return id;
-      const eventId = id.id;
+      const eventId = String(id.id);
       this.#insert("events", { event_id: eventId, kind, status, where_text: said(where) ? where.trim().slice(0, 400) : null,
                                by_actor: stamp(by), at, alias_of: null });
       const attIds = rows.map((r) => this.#addAttestation(eventId, r, by));
@@ -729,61 +732,76 @@ export class Events {
 
   /* R8: the governing attestation of each event: the latest choice still on it, else the first dated attestation. Read
      for many events in a few queries (R35's pages, T36-14), each answer the same as one event's alone. */
+  /** @param {readonly string[]} eventIds @returns {Map<string, GoverningRow>} */
   #governingMany(eventIds) {
-    const ids = [...new Set(eventIds)], out = new Map();
+    const ids = [...new Set(eventIds)];
+    /** @type {Map<string, GoverningRow>} */
+    const out = new Map();
     for (let i = 0; i < ids.length; i += SLICE) {
       const part = ids.slice(i, i + SLICE), marks = part.map(() => "?").join(",");
       for (const a of this.#rows(`SELECT c.event_id AS chosen_for, a.* FROM event_choices c JOIN event_attestations a ON a.attestation_id = c.attestation_id
                                   WHERE c.event_id IN (${marks}) AND a.event_id = c.event_id AND a.serves='event' AND a.value IS NOT NULL
-                                  ORDER BY c.choice_id DESC`, ...part)) {
+                                  ORDER BY c.choice_id DESC`, ...part).map((row) => /** @type {GoverningRow & { chosen_for: string }} (R2: own tables; value IS NOT NULL) */ (row))) {
         const { chosen_for, ...row } = a;
         if (!out.has(chosen_for)) out.set(chosen_for, row);
       }
       for (const a of this.#rows(`SELECT * FROM event_attestations WHERE event_id IN (${marks}) AND serves='event' AND value IS NOT NULL
-                                  ORDER BY attestation_id`, ...part))
+                                  ORDER BY attestation_id`, ...part).map((row) => /** @type {GoverningRow} (R2: own event_attestations table; value IS NOT NULL) */ (row)))
         if (!out.has(a.event_id)) out.set(a.event_id, a);
     }
     return out;
   }
+  /** @param {string} eventId @returns {GoverningRow | null} */
   #governing(eventId) { return this.#governingMany([eventId]).get(eventId) ?? null; }
   /* R24: which of these attestations' dated facts are upper bounds. */
+  /** @param {readonly GoverningRow[]} atts @returns {Set<string>} */
   #upperBounds(atts) {
-    const ids = [...new Set(atts.filter((a) => a && a.dated_fact_id).map((a) => a.dated_fact_id))], out = new Set();
+    const ids = [...new Set(atts.map((a) => a.dated_fact_id).filter(said))];
+    /** @type {Set<string>} */
+    const out = new Set();
     for (let i = 0; i < ids.length; i += SLICE) {
       const part = ids.slice(i, i + SLICE);
-      for (const f of this.#rows(`SELECT dated_fact_id FROM dated_facts WHERE upper_bound=1 AND dated_fact_id IN (${part.map(() => "?").join(",")})`, ...part))
+      for (const f of this.#rows(`SELECT dated_fact_id FROM dated_facts WHERE upper_bound=1 AND dated_fact_id IN (${part.map(() => "?").join(",")})`, ...part).map((row) => /** @type {{ dated_fact_id: string }} (R2: own dated_facts table) */ (row)))
         out.add(f.dated_fact_id);
     }
     return out;
   }
   /* R9: the when_cache row each event's governing attestation gives (all nulls when no attestation is dated). */
+  /** @param {readonly string[]} eventIds @returns {Map<string, WhenCacheRow>} */
   #whenRows(eventIds) {
-    const gov = this.#governingMany(eventIds), upper = this.#upperBounds([...gov.values()]), out = new Map();
+    const gov = this.#governingMany(eventIds), upper = this.#upperBounds([...gov.values()]);
+    /** @type {Map<string, WhenCacheRow>} */
+    const out = new Map();
     for (const eventId of eventIds) {
       const g = gov.get(eventId) ?? null;
-      const w = g ? whenOf({ value: g.value, precision: g.precision, zone: g.zone, upper_bound: upper.has(g.dated_fact_id) ? 1 : 0 }) : null;
+      const w = g ? whenOf({ value: g.value, precision: g.precision, zone: g.zone, upper_bound: g.dated_fact_id != null && upper.has(g.dated_fact_id) ? 1 : 0 }) : null;
       out.set(eventId, { event_id: eventId, start: w ? w.start : null, end: w ? w.end : null, precision: w ? w.precision : null,
                          zone: w ? w.zone : null, value: w ? w.value : null, attestation_id: g ? Number(g.attestation_id) : null });
     }
     return out;
   }
+  /** @param {string} eventId @returns {WhenCacheRow | undefined} */
   #whenRow(eventId) { return this.#whenRows([eventId]).get(eventId); }
   /* R77 (record-core): the rule the derived table is rebuilt by. */
+  /** @param {{ event_id?: unknown } | null | undefined} scope */
   #rebuildWhen(scope) {
-    const ids = scope && scope.event_id ? [scope.event_id]
-      : this.#rows(`SELECT event_id FROM events WHERE alias_of IS NULL ORDER BY event_id`).map((r) => r.event_id);
+    const ids = scope && said(scope.event_id) ? [scope.event_id]
+      : this.#rows(`SELECT event_id FROM events WHERE alias_of IS NULL ORDER BY event_id`).map((r) => /** @type {{ event_id: string }} (R2: own events table) */ (r).event_id);
     return ids.filter((id) => this.#one(`SELECT 1 AS x FROM events WHERE event_id=? AND alias_of IS NULL`, id)).map((id) => this.#whenRow(id));
   }
+  /** @param {WhenCacheRow | null | undefined} r @returns {{ start: string | null, end: string | null, precision: string | null, zone: string | null, value: string | null } | null} */
   static #whenOfRow(r) {
     return r && r.value != null ? { start: r.start, end: r.end, precision: r.precision, zone: r.zone, value: r.value } : null;
   }
 
   /* R9, R15, R16: rebuild an event's when_cache in the caller's transaction; when it moved, the onWhenChanged
      listeners run there (one that throws fails the write) and onEventChanged is told after commit. */
+  /** @param {string} eventId */
   #setWhen(eventId) {
-    const before = this.#one(`SELECT * FROM event_when_cache WHERE event_id=?`, eventId);
+    const before = /** @type {WhenCacheRow | null} (R2: own event_when_cache table) */ (this.#one(`SELECT * FROM event_when_cache WHERE event_id=?`, eventId));
     const after = this.#whenRow(eventId);
-    const same = before && ["start", "end", "precision", "zone", "value", "attestation_id"]
+    if (!after) return { moved: false, after: null };
+    const same = before && WHEN_KEYS
       .every((k) => String(before[k] ?? "") === String(after[k] ?? ""));
     if (same) return { moved: false, after: Events.#whenOfRow(after) };
     this.#sql.exec(`INSERT OR REPLACE INTO event_when_cache (event_id, start, end, precision, zone, value, attestation_id)
@@ -798,6 +816,7 @@ export class Events {
     return { moved: true, after: a };
   }
   /* R16: told after commit, with `at`, the instant of the write that made the change, the same for every listener. */
+  /** @param {Record<string, unknown>} change */
   #tell(change) {
     const fns = [...this.#onChanged];
     if (!fns.length) return;
@@ -807,17 +826,21 @@ export class Events {
 
   /* R10: an event's when as read: the held cache, failing closed when it differs from its rebuild. Read for many events
      at once (R35's pages), each answer the same as one event's alone. */
+  /** @param {readonly string[]} eventIds */
   #whensRead(eventIds) {
-    const ids = [...new Set(eventIds)], held = new Map(), out = new Map();
+    const ids = [...new Set(eventIds)];
+    /** @type {Map<string, WhenCacheRow>} */
+    const held = new Map();
+    const out = new Map();
     for (let i = 0; i < ids.length; i += SLICE) {
       const part = ids.slice(i, i + SLICE);
-      for (const r of this.#rows(`SELECT * FROM event_when_cache WHERE event_id IN (${part.map(() => "?").join(",")})`, ...part)) held.set(r.event_id, r);
+      for (const r of this.#rows(`SELECT * FROM event_when_cache WHERE event_id IN (${part.map(() => "?").join(",")})`, ...part).map((row) => /** @type {WhenCacheRow} (R2: own event_when_cache table) */ (row))) held.set(r.event_id, r);
     }
     const rebuilt = this.#whenRows(ids);
     for (const id of ids) {
       const h = held.get(id), r = rebuilt.get(id);
       const stale = (() => { try { return this.#record.readDerived("events", "event_when_cache", id).stale; } catch { return true; } })();
-      const same = h && ["start", "end", "precision", "zone", "value", "attestation_id"].every((k) => String(h[k] ?? "") === String(r[k] ?? ""));
+      const same = h && WHEN_KEYS.every((k) => String(h[k] ?? "") === String(r?.[k] ?? ""));
       out.set(id, !h || stale || !same ? { when: "undetermined", why: reason("events.why.cache_stale"), governing: null }
                                          : { when: Events.#whenOfRow(h), governing: h.attestation_id });
     }
@@ -924,7 +947,7 @@ export class Events {
       for (const [e, o, kind] of [[k, a, "merged_in"], [a, k, "merged_into"]])
         this.#sql.exec(`INSERT INTO event_changes (event_id, kind, other, reason, by_actor, at) VALUES (?,?,?,?,?,?)`, e, kind, o, why, stamp(by), at);
       this.#setWhen(k);
-      for (const r of this.#rows(`SELECT DISTINCT from_event FROM event_relations WHERE to_event=? AND kind='within'`, k)) this.#setWhen(r.from_event);
+      for (const r of this.#rows(`SELECT DISTINCT from_event FROM event_relations WHERE to_event=? AND kind='within'`, k)) this.#setWhen(String(r.from_event));
       this.#tell({ eventId: k, change: "merged", absorbed: a });
       return { ok: true, keep: k, absorbed: a, alias: { [a]: k } };
     });
@@ -964,7 +987,7 @@ export class Events {
         this.#sql.exec(`INSERT INTO event_changes (event_id, kind, other, detail, reason, by_actor, at) VALUES (?,?,?,?,?,?,?)`,
                        e, kind, o, JSON.stringify({ attestations: ids }), why, stamp(by), at);
       this.#setWhen(id);
-      this.#setWhen(nid.id);
+      this.#setWhen(String(nid.id));
       this.#tell({ eventId: id, change: "split", into: nid.id });
       return { ok: true, event_id: id, new_event_id: nid.id, moved: ids };
     });
