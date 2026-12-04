@@ -27,6 +27,44 @@ import { refusal } from "./checks.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 import { COUNTS, DIRECTIONS, LEGAL_FACT_TRIGGERS, OWED_BY, STARTS, UNITS } from "../../../jurisdictions/index.mjs";
 
+/** @import { SqlHandle, Row, RecordCore, JsonValue, JsonRecord, JsonList } from "../record-core/index.mjs" */
+/** @import { Combination, View, ValidationError, Validation, ActionKind } from "../../../jurisdictions/types.mjs" */
+/** @import { Refusal } from "./checks.mjs" */
+
+/** A value whose members this module reads one by one, each as any value. @typedef {{ readonly [key: string]: unknown }} Fields */
+/** A list whose entries this module reads one by one, each as any value. @typedef {readonly unknown[]} Items */
+/** `combine`'s answer, or a local synthetic failure (COMBINE_FAILED, VIEW_FAILED). @typedef {Combination | { ok: false, errors: { code: string, detail: string }[] }} Combined */
+/** R12: `governingView`'s answer: `combine`'s, or an error, its `conflicts` carrying local group-rule conflicts beside jurisdictions' own. @typedef {Combined | { ok: true, view: View, conflicts: JsonValue[] }} GoverningView */
+/** @typedef {(ids: unknown) => Combination} CombineFn */
+/** @typedef {(profile: unknown) => Validation} ValidateFn */
+/** A rule's primary-source check (R10): why the source is not a held capture extent the viewer may see, or null.
+ *  @typedef {{ why: string, code?: string | null }} SourceBad */
+/** @typedef {(src: unknown, viewer: unknown) => (SourceBad | null)} SourceRefusalFn */
+/** @typedef {(instant: string, zone: string | null) => (string | null)} DayOfFn */
+/** The readers `LocalFacts` passes `GroupRules` (R10–R14).
+ *  @typedef {Object} GroupRulesDeps
+ *  @property {SqlHandle} sql
+ *  @property {RecordCore} record
+ *  @property {CombineFn} combine
+ *  @property {ValidateFn} validate
+ *  @property {() => unknown} profileIds
+ *  @property {SourceRefusalFn} sourceRefusal
+ *  @property {() => string} instant
+ *  @property {DayOfFn} dayOf */
+/** One group rule, read from its rows of `local_rule_acts` in order (R14), this module's own channel.
+ *  @typedef {Object} GroupRule
+ *  @property {string} rule
+ *  @property {number} seq
+ *  @property {string} section
+ *  @property {JsonValue} entry
+ *  @property {JsonValue} source
+ *  @property {string | null} reason
+ *  @property {string} drafter
+ *  @property {string} drafted_at
+ *  @property {string} state
+ *  @property {{ by: string, at: string, statement: string | null } | null} confirmation
+ *  @property {{ by: string, at: string, reason: string | null } | null} withdrawal */
+
 /** R10: the sections a group's rule may be drafted in (`jurisdictions` R26, R79). */
 export const RULE_SECTIONS = Object.freeze(["deadlines", "legal_facts"]);
 /** R10–R13: a rule's states, read from its acts. */
@@ -36,9 +74,11 @@ export const RULE_REASON_MAX = 500, RULE_STATEMENT_MAX = 500;
 /** R18: the day a member-drafted rule takes effect; a rule of a profile carries none. */
 export const EFFECTIVE_FROM = "effective_from";
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+/** @param {unknown} v @returns {boolean} */
 const isDay = (v) => {
   const m = typeof v === "string" ? DATE_RE.exec(v) : null;
-  return !!m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === v;
+  if (!m || m[1] === undefined || m[2] === undefined || m[3] === undefined) return false;
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === v;
 };
 /** R18: what an entry of each section is made of, in `jurisdictions`' field order, then the day it takes effect. The
  *  frozen data of this module (`jurisdictions` stays pure): `kind` is `text`, `number`, `date` or `choice`; a `choices`
@@ -72,37 +112,54 @@ export const RULE_FIELDS = Object.freeze({
 /** R12: the `profile` a group rule is tagged with in `governingView`. */
 export const GROUP_PROFILE = "group";
 
+/** @param {unknown} v @returns {string} */
 const str = (v) => (typeof v === "string" ? v.trim() : "");
+/** @param {unknown} v @returns {v is Fields} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
-const safeJson = (s) => { try { return s == null ? null : JSON.parse(s); } catch { return null; } };
+/** @param {unknown} x @returns {x is Items} */
+const isList = (x) => Array.isArray(x);
+/* A deep copy of this module's own JSON value (R2: its own channel). */
+/** @template T @param {T} v @returns {T} */
+const clone = (v) => /** @type {T} */ (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+/* JSON.parse reads a column of this module's own tables (R2), so what it parses is this module's own JSON. */
+/** @param {unknown} s @returns {JsonValue} */
+const safeJson = (s) => { try { return s == null ? null : /** @type {JsonValue} */ (JSON.parse(String(s))); } catch { return null; } };
 const RULE_ID_RE = /^GR-([1-9][0-9]{0,15})$/;
+/** @param {number} seq @returns {string} */
 const ruleId = (seq) => `GR-${seq}`;
 
 /* The key of a section's entry (R10): a deadline's `rule` and `applies_to`, a legal fact's `key`. */
+/** @param {string} section @param {unknown} e @returns {string | null} */
 const keyOf = (section, e) => (!isObj(e) ? null : section === "deadlines"
   ? (typeof e.rule === "string" && typeof e.applies_to === "string" ? `${e.rule}\u0000${e.applies_to}` : null)
   : (typeof e.key === "string" ? e.key : null));
-const keyWords = (section, e) => (section === "deadlines" ? { rule: e.rule, applies_to: e.applies_to } : { key: e.key });
+/** @param {string} section @param {Fields} e @returns {{ rule: JsonValue, applies_to: JsonValue } | { key: JsonValue }} */
+const keyWords = (section, e) => (section === "deadlines"
+  ? { rule: /** @type {JsonValue} */ (e.rule), applies_to: /** @type {JsonValue} */ (e.applies_to) }
+  : { key: /** @type {JsonValue} */ (e.key) });
 
 /* A member's identity, folded so the founder's two spellings (`admin`, `member:admin`) are one (membership R43). */
+/** @param {unknown} by @returns {string} */
 function who(by) {
   const s = str(by);
   const g = viewerPredicate(s);
   return g.member ?? s;
 }
 /* A viewer naming a member (R12): a `member:<id>` viewer or the founder's. */
+/** @param {unknown} viewer @returns {boolean} */
 const namesMember = (viewer) => { const g = viewerPredicate(viewer); return g.scope === "participant"; };
 
 /* The view's profile tags (`profile`, `bases`, jurisdictions R13, R14) taken off, so a section copied from it validates
    as a profile's own. */
+/** @param {JsonValue} v @returns {JsonValue} */
 function untagged(v) {
-  if (Array.isArray(v)) return v.map(untagged);
+  if (isList(v)) return v.map((x) => untagged(/** @type {JsonValue} */ (x)));
   if (!isObj(v)) return v;
+  /** @type {JsonRecord} */
   const out = {};
   for (const [k, x] of Object.entries(v)) {
     if ((k === "profile" && typeof x === "string") || (k === "bases" && Array.isArray(x))) continue;
-    out[k] = untagged(x);
+    out[k] = untagged(/** @type {JsonValue} */ (x));
   }
   return out;
 }
@@ -111,6 +168,15 @@ const CONTEXT_SECTIONS = ["action_kinds", "counterparties", "records_laws", "sta
   "computation", "weekend", "time_zone"];
 
 export class GroupRules {
+  /** @type {SqlHandle} */ sql;
+  /** @type {RecordCore} */ record;
+  /** @type {CombineFn} */ combine;
+  /** @type {ValidateFn} */ validate;
+  /** @type {() => unknown} */ profileIds;
+  /** @type {SourceRefusalFn} */ sourceRefusal;
+  /** @type {() => string} */ instant;
+  /** @type {DayOfFn} */ dayOf;
+  /** @param {{ sql: SqlHandle, record: RecordCore, combine: CombineFn, validate: ValidateFn, profileIds: () => unknown, sourceRefusal: SourceRefusalFn, instant: () => string, dayOf: DayOfFn }} deps */
   constructor({ sql, record, combine, validate, profileIds, sourceRefusal, instant, dayOf }) {
     this.sql = sql;
     this.record = record;
@@ -122,43 +188,53 @@ export class GroupRules {
     this.dayOf = dayOf;
   }
 
+  /** @param {string} qs @param {...unknown} a @returns {Row[]} */
   #rows(qs, ...a) { return [...this.sql.exec(qs, ...a)]; }
 
   /* `jurisdictions.combine` over the active profiles, as record-core's setting names them (its R26). */
+  /** @returns {Combined} */
   #combined() {
     const ids = this.profileIds();
-    try { return this.combine(Array.isArray(ids) ? ids : []); }
-    catch (e) { return { ok: false, errors: [{ code: "COMBINE_FAILED", detail: String(e && e.message || e).slice(0, 200) }] }; }
+    try { return this.combine(isList(ids) ? ids : []); }
+    catch (e) { return { ok: false, errors: [{ code: "COMBINE_FAILED", detail: String(e && e instanceof Error ? e.message : e).slice(0, 200) }] }; }
   }
 
   /* Every rule, from its rows in order: `{rule, seq, section, entry, source, reason, drafter, drafted_at, state,
      confirmation?, withdrawal?}`. The confirmation carries its statement; only `groupRules` answers it. */
+  /** @returns {GroupRule[]} */
   #rules() {
-    const byDraft = new Map();
+    const byDraft = new Map(/** @type {[number, GroupRule][]} */ ([]));
     for (const r of this.#rows(`SELECT * FROM local_rule_acts ORDER BY seq`)) {
+      const seq = Number(r.seq);
       if (r.act === "draft") {
-        byDraft.set(r.seq, { rule: ruleId(r.seq), seq: r.seq, section: r.section, entry: safeJson(r.entry_json),
-                             source: safeJson(r.source_json), reason: r.reason, drafter: r.by_member, drafted_at: r.at,
-                             state: "drafted", confirmation: null, withdrawal: null });
+        byDraft.set(seq, { rule: ruleId(seq), seq, section: String(r.section), entry: safeJson(r.entry_json),
+                           source: safeJson(r.source_json), reason: r.reason == null ? null : String(r.reason),
+                           drafter: String(r.by_member), drafted_at: String(r.at),
+                           state: "drafted", confirmation: null, withdrawal: null });
         continue;
       }
-      const rule = byDraft.get(r.draft_seq);
+      const rule = r.draft_seq == null ? undefined : byDraft.get(Number(r.draft_seq));
       if (!rule) continue;
       if (r.act === "confirm" && rule.state === "drafted")
-        rule.confirmation = { by: r.by_member, at: r.at, statement: r.statement ?? null }, rule.state = "confirmed";
+        rule.confirmation = { by: String(r.by_member), at: String(r.at), statement: r.statement == null ? null : String(r.statement) }, rule.state = "confirmed";
       else if (r.act === "withdraw" && !rule.withdrawal)
-        rule.withdrawal = { by: r.by_member, at: r.at, reason: r.reason }, rule.state = "withdrawn";
+        rule.withdrawal = { by: String(r.by_member), at: String(r.at), reason: r.reason == null ? null : String(r.reason) }, rule.state = "withdrawn";
     }
     return [...byDraft.values()];
   }
+  /** @param {unknown} id @returns {GroupRule | null} */
   #rule(id) {
     const m = typeof id === "string" ? RULE_ID_RE.exec(id.trim()) : null;
-    return m ? this.#rules().find((r) => r.seq === Number(m[1])) || null : null;
+    return m && m[1] !== undefined ? this.#rules().find((r) => r.seq === Number(m[1])) ?? null : null;
   }
 
   /* The day a rule was confirmed, as `governingView` names it: the local day in the view's zone, else the instant's
      own date (a basis names a day, jurisdictions R2). */
-  #day(view, at) { return this.dayOf(at, isObj(view) && isObj(view.time_zone) ? view.time_zone.value : null) ?? String(at).slice(0, 10); }
+  /** @param {View | JsonValue | undefined} view @param {string} at @returns {string} */
+  #day(view, at) {
+    const tz = isObj(view) && isObj(view.time_zone) && typeof view.time_zone.value === "string" ? view.time_zone.value : null;
+    return this.dayOf(at, tz) ?? String(at).slice(0, 10);
+  }
 
   /* ===================================================================== *
    * R12, R18: governingView
@@ -169,35 +245,45 @@ export class GroupRules {
    *  whose key the view already holds, from a profile or an earlier group rule, is not added: one value per key
    *  (jurisdictions R15), reported in `conflicts`. With no group rule the answer equals `combine`'s. Writes nothing;
    *  never throws. A confirmed rule whose `effective_from` (R18) is after today (the local day in the view's zone) is not
-   *  yet applied; the field is not carried into the view, where a profile's entry has none. */
+   *  yet applied; the field is not carried into the view, where a profile's entry has none.
+   *  @returns {GoverningView} */
   governingView() {
     try {
       const c = this.#combined();
-      if (!c || !c.ok) return c;
-      const today = this.#day(c.view, this.instant());
-      const rules = this.#rules().filter((r) => r.state === "confirmed" && !(isObj(r.entry) && r.entry[EFFECTIVE_FROM] > today));
+      if (!c || !c.ok || !c.view) return c;
+      const view0 = c.view;
+      const today = this.#day(view0, this.instant());
+      const rules = this.#rules().filter((r) => r.state === "confirmed"
+        && !(isObj(r.entry) && typeof r.entry[EFFECTIVE_FROM] === "string" && r.entry[EFFECTIVE_FROM] > today));
       if (!rules.length) return c;
-      const view = clone(c.view);
-      const conflicts = [...(Array.isArray(c.conflicts) ? c.conflicts : [])];
+      /** @type {JsonRecord} */
+      const view = /** @type {JsonRecord} */ (clone(view0));
+      /** @type {JsonValue[]} */
+      const conflicts = /** @type {JsonValue[]} */ (isList(c.conflicts) ? [...c.conflicts] : []);
       for (const r of rules) {
-        const list = Array.isArray(view[r.section]) ? view[r.section] : (view[r.section] = []);
+        const cur = view[r.section];
+        /** @type {JsonList} */
+        let list;
+        if (isList(cur)) list = /** @type {JsonList} */ (cur);
+        else { list = []; view[r.section] = list; }
         const k = keyOf(r.section, r.entry);
-        const held = list.find((e) => keyOf(r.section, e) === k);
+        const held = list.find((e) => keyOf(r.section, e) === k) ?? null;
         if (k === null || held) {
-          conflicts.push({ at: `${r.section}[${JSON.stringify(keyWords(r.section, r.entry || {}))}]`,
-                           values: [{ profile: held ? held.profile : null, rule: r.rule }],
+          conflicts.push({ at: `${r.section}[${JSON.stringify(keyWords(r.section, isObj(r.entry) ? r.entry : {}))}]`,
+                           values: [{ profile: isObj(held) && typeof held.profile === "string" ? held.profile : null, rule: r.rule }],
                            says: word("local-facts.says.group_rule_holds", { rule: String(r.rule) }) });
           continue;
         }
-        const basis = `${this.#day(c.view, r.confirmation.at)} ${r.rule}`;
-        const applied = clone(r.entry);
+        const basis = `${this.#day(view0, r.confirmation ? r.confirmation.at : "")} ${r.rule}`;
+        /** @type {JsonRecord} */
+        const applied = /** @type {JsonRecord} */ (clone(isObj(r.entry) ? r.entry : {}));
         delete applied[EFFECTIVE_FROM];
         list.push({ ...applied, status: "researched", basis, profile: GROUP_PROFILE,
                     bases: [{ profile: GROUP_PROFILE, basis }] });
       }
-      return { ...c, view, conflicts };
+      return { ok: true, view: /** @type {View} */ (view), conflicts };
     } catch (e) {
-      return { ok: false, errors: [{ code: "VIEW_FAILED", detail: String(e && e.message || e).slice(0, 200) }] };
+      return { ok: false, errors: [{ code: "VIEW_FAILED", detail: String(e && e instanceof Error ? e.message : e).slice(0, 200) }] };
     }
   }
 
@@ -207,16 +293,17 @@ export class GroupRules {
 
   /** R10: a member drafts a rule from its primary source. Refusals in order, each writing nothing:
    *  MACHINE_CANNOT_DRAFT_RULE, RULE_SECTION_UNKNOWN, RULE_ENTRY_INVALID, RULE_NO_SOURCE, RULE_IN_PROFILE, RULE_NO_REASON (R10's NO_REASON, owner-prefixed as K231).
-   *  Answers `{ok, rule, state: "drafted"}`. */
+   *  Answers `{ok, rule, state: "drafted"}`.
+   *  @param {unknown} a @returns {{ ok: true, rule: string, state: string, at: string } | Refusal} */
   ruleDraft(a = {}) {
     const b = isObj(a) ? a : {};
     const machine = machineRuleRefusal(b.by);
     if (machine) return machine;
     const section = b.section;
-    if (!RULE_SECTIONS.includes(section)) return sectionRefusal(section);
+    if (section !== "deadlines" && section !== "legal_facts") return sectionRefusal(section);
     const at = this.instant();
     const c = this.#combined();
-    const errors = this.#entryErrors(section, b.entry, c && c.ok ? c.view : null, at);
+    const errors = this.#entryErrors(section, b.entry, c && c.ok && c.view ? c.view : null, at);
     /* DEC-49 REGION is-rule-entry */
     if (errors.length)
       return refusal("RULE_ENTRY_INVALID", `the entry is not valid as a ${section} entry of a jurisdiction profile.`,
@@ -228,28 +315,32 @@ export class GroupRules {
       return refusal("RULE_NO_SOURCE", "a rule is drafted from a held capture extent of its primary source "
                      + `({captureSha, extent}): ${bad.why}`, bad.code ? { source_code: bad.code } : undefined);
     /* END DEC-49 REGION is-rule-source */
-    const entry = { ...clone(b.entry) };
+    /** @type {JsonRecord} */
+    const entry = { ...(isObj(b.entry) ? /** @type {JsonRecord} */ (clone(b.entry)) : {}) };
     delete entry.basis; delete entry.status;
     const k = keyOf(section, entry);
     const gv = this.governingView();
-    const held = gv && gv.ok && Array.isArray(gv.view[section]) ? gv.view[section].find((e) => keyOf(section, e) === k) : null;
+    const section_list = gv && gv.ok && gv.view && isList(gv.view[section]) ? /** @type {JsonList} */ (gv.view[section]) : null;
+    const held = section_list ? section_list.find((e) => keyOf(section, e) === k) ?? null : null;
     /* DEC-49 REGION is-rule-new */
-    if (held)
+    if (held && isObj(held))
       return refusal("RULE_IN_PROFILE", `the governing view already holds ${section} ${JSON.stringify(keyWords(section, entry))}`
-                     + ` (from ${held.profile === GROUP_PROFILE ? `the team's rule, ${held.basis}` : `the profile ${held.profile}`}); `
+                     + ` (from ${held.profile === GROUP_PROFILE ? `the team's rule, ${String(held.basis)}` : `the profile ${String(held.profile)}`}); `
                      + "dispute it or offer a correction instead.",
-                     { held: { section, ...keyWords(section, entry), profile: held.profile ?? null } });
+                     { held: { section, ...keyWords(section, entry), profile: typeof held.profile === "string" ? held.profile : null } });
     /* END DEC-49 REGION is-rule-new */
     const reason = str(b.reason);
     const noReason = reasonRefusal(reason);
     if (noReason) return noReason;
-    const source = { captureSha: b.source.captureSha.trim().toLowerCase(), extent: clone(b.source.extent) };
+    const src = isObj(b.source) ? b.source : {};
+    const source = { captureSha: typeof src.captureSha === "string" ? src.captureSha.trim().toLowerCase() : "", extent: clone(src.extent) };
     const by = str(b.by);
     return this.record.transact(() => {
       this.sql.exec(`INSERT INTO local_rule_acts (draft_seq, act, section, entry_json, source_json, reason, statement, by_member, at)
                      VALUES (NULL, 'draft', ?, ?, ?, ?, NULL, ?, ?)`,
                     section, canonicalJson(entry), canonicalJson(source), reason, by, at);
-      const seq = this.#rows(`SELECT MAX(seq) AS s FROM local_rule_acts`)[0].s;
+      const row = this.#rows(`SELECT MAX(seq) AS s FROM local_rule_acts`)[0];
+      const seq = Number(row ? row.s : 0);
       return { ok: true, rule: ruleId(seq), state: "drafted", at };
     });
   }
@@ -258,18 +349,21 @@ export class GroupRules {
      (the draft's day) and `status` (`researched`) supplied here; the view's other sections the entry may name (kinds,
      offices, laws, closure lists, computations) are copied in so its references resolve, and only errors under the
      entry's own path are answered. */
+  /** @param {string} section @param {unknown} entry @param {View | null} view @param {string} at @returns {ValidationError[]} */
   #entryErrors(section, entry, view, at) {
     if (!isObj(entry)) return [{ path: `${section}[0]`, code: "VALUE_INVALID", detail: "the entry is an object" }];
-    const own = { ...entry };
+    /** @type {JsonRecord} */
+    const own = { ...(/** @type {JsonRecord} */ (entry)) };
     const when = own[EFFECTIVE_FROM];
     delete own[EFFECTIVE_FROM];
     const dated = isDay(when) ? [] : [{ path: `${section}[0].${EFFECTIVE_FROM}`, code: "VALUE_INVALID",
       detail: localize("local-facts.rules.effective_from_is_a_day", "effective_from is the day the rule takes effect, as YYYY-MM-DD") }];
+    /** @type {JsonRecord} */
     const p = { id: "group-rule", name: word("local-facts.group_rule"), covers: ["the team"], test: !!(isObj(view) && view.test) };
-    if (isObj(view)) for (const s of CONTEXT_SECTIONS) if (view[s] !== undefined && s !== section) p[s] = untagged(view[s]);
-    p[section] = [{ ...clone(own), status: "researched", basis: this.#day(view, at) }];
+    if (isObj(view)) { const vr = /** @type {Fields} */ (view); for (const s of CONTEXT_SECTIONS) if (vr[s] !== undefined && s !== section) p[s] = untagged(/** @type {JsonValue} */ (vr[s])); }
+    p[section] = [{ ...clone(own), status: "researched", basis: this.#day(view ?? undefined, at) }];
     let v;
-    try { v = this.validate(p); } catch (e) { return [...dated, { path: `${section}[0]`, code: "VALUE_INVALID", detail: String(e && e.message || e).slice(0, 200) }]; }
+    try { v = this.validate(p); } catch (e) { return [...dated, { path: `${section}[0]`, code: "VALUE_INVALID", detail: String(e && e instanceof Error ? e.message : e).slice(0, 200) }]; }
     if (!v || v.ok) return dated;
     const mine = `${section}[0]`;
     return dated.concat((v.errors || []).filter((e) => typeof e.path === "string" && (e.path === mine || e.path.startsWith(`${mine}.`) || e.path.startsWith(`${mine}[`))));
@@ -282,21 +376,27 @@ export class GroupRules {
   /* R11: the tier of the `action_kinds` kind a rule's `applies_to` names in the active view: 1, 2, 3, or null when
      undetermined (a `claim` rule, a kind the view lacks or gives no tier; a legal fact naming no kind). A legal fact
      naming several kinds reads Tier 1 only when every one is Tier 1. */
+  /** @param {GroupRule} r @param {Combined} [view] @returns {number | null} */
   #tier(r, view = undefined) {
     const c = view === undefined ? this.#combined() : view;
-    const kinds = c && c.ok && Array.isArray(c.view.action_kinds) ? c.view.action_kinds : [];
-    const tierOf = (k) => { const e = kinds.find((x) => isObj(x) && x.kind === k); return e && [1, 2, 3].includes(e.tier) ? e.tier : null; };
-    const named = r.section === "deadlines" ? (r.entry.applies_to === "claim" ? [] : [r.entry.applies_to])
-      : (Array.isArray(r.entry.applies_to) ? r.entry.applies_to : []);
+    /** @type {readonly ActionKind[]} */
+    const kinds = c && c.ok && c.view && isList(c.view.action_kinds) ? c.view.action_kinds : [];
+    /** @param {unknown} k @returns {number | null} */
+    const tierOf = (k) => { const e = kinds.find((x) => x.kind === k); return e && typeof e.tier === "number" && [1, 2, 3].includes(e.tier) ? e.tier : null; };
+    const entry = isObj(r.entry) ? r.entry : {};
+    const named = r.section === "deadlines" ? (entry.applies_to === "claim" ? [] : [entry.applies_to])
+      : (isList(entry.applies_to) ? [...entry.applies_to] : []);
     if (!named.length) return null;
     const tiers = named.map(tierOf);
     if (tiers.some((t) => t === null)) return null;
-    return Math.max(...tiers);
+    return Math.max(...tiers.filter((t) => t !== null));
   }
 
   /** R11: a member other than the drafter confirms a drafted rule. Refusals in order: MACHINE_CANNOT_CONFIRM (by the
    *  caller, `machineRefusal`), NO_SUCH_GROUP_RULE, RULE_SELF_CONFIRM, RULE_NOT_DRAFTED, RULE_NEEDS_QUALIFICATION. A Tier 1
-   *  rule asks no statement and records none given. */
+   *  rule asks no statement and records none given.
+   *  @param {Fields} b @param {(by: unknown) => Refusal | null} machineRefusal
+   *  @returns {{ ok: true, rule: string, state: string, at: string, tier: number | null, with_statement: boolean } | Refusal} */
   ruleConfirm(b, machineRefusal) {
     const machine = machineRefusal(b.by);
     if (machine) return machine;
@@ -336,11 +436,12 @@ export class GroupRules {
   /** R12: the group's rules with their state, source, drafter, confirmer, dates and (confirmed with one) the
    *  statement, to a viewer naming a member; any other viewer is answered none. R19: each row also says what it is for:
    *  `applies_to` (the kind id, or a legal fact's list, the entry names; null when it names none), `tier` (R11's read of
-   *  it in the active view: 1, 2, 3 or null) and `source` as `{captureSha, extent}`. Writes nothing; never throws. */
+   *  it in the active view: 1, 2, 3 or null) and `source` as `{captureSha, extent}`. Writes nothing; never throws.
+   *  @param {unknown} a @returns {{ ok: true, rules: object[], count: number, why?: string } | Refusal} */
   groupRules(a = {}) {
     try {
       const b = isObj(a) ? a : {};
-      if (b.section !== undefined && b.section !== null && !RULE_SECTIONS.includes(b.section)) return sectionRefusal(b.section);
+      if (b.section !== undefined && b.section !== null && b.section !== "deadlines" && b.section !== "legal_facts") return sectionRefusal(b.section);
       if (!namesMember(b.viewer)) return { ok: true, rules: [], count: 0 };
       const view = this.#combined();
       const rules = this.#rules().filter((r) => !b.section || r.section === b.section).map((r) => ({
@@ -354,7 +455,7 @@ export class GroupRules {
       }));
       return { ok: true, rules, count: rules.length };
     } catch (e) {
-      return { ok: true, rules: [], count: 0, why: word("local-facts.why.undetermined_rules_read", { entry: String(String(e && e.message || e).slice(0, 200)) }) };
+      return { ok: true, rules: [], count: 0, why: word("local-facts.why.undetermined_rules_read", { entry: String(e && e instanceof Error ? e.message : e).slice(0, 200) }) };
     }
   }
 
@@ -365,22 +466,24 @@ export class GroupRules {
   /** R18: the fields an entry of `section` carries, each `{field, required, kind, choices?}` in `jurisdictions`' order
    *  (`effective_from` last), to a viewer naming a member; any other viewer is answered none. `applies_to`'s choices are
    *  the active view's `action_kinds` ids (a deadline's also `claim`, which `jurisdictions` accepts); the rest are the
-   *  vocabularies `jurisdictions` freezes. An unknown `section` is R17's refusal. Writes nothing; never throws. */
+   *  vocabularies `jurisdictions` freezes. An unknown `section` is R17's refusal. Writes nothing; never throws.
+   *  @param {unknown} a @returns {{ ok: true, section: string | null, fields: object[], count: number, why?: string } | Refusal} */
   ruleFields(a = {}) {
+    const b0 = isObj(a) ? a : {};
     try {
-      const b = isObj(a) ? a : {};
-      if (!RULE_SECTIONS.includes(b.section)) return sectionRefusal(b.section);
+      const b = b0;
+      if (b.section !== "deadlines" && b.section !== "legal_facts") return sectionRefusal(b.section);
       if (!namesMember(b.viewer)) return { ok: true, section: b.section, fields: [], count: 0 };
       const c = this.#combined();
-      const ids = c && c.ok && Array.isArray(c.view.action_kinds)
-        ? c.view.action_kinds.filter((k) => isObj(k) && typeof k.kind === "string").map((k) => k.kind) : [];
+      const ids = c && c.ok && c.view && isList(c.view.action_kinds)
+        ? c.view.action_kinds.filter((k) => isObj(k) && typeof k.kind === "string").map((k) => String(k.kind)) : [];
       const kinds = b.section === "deadlines" ? ["claim", ...ids.filter((k) => k !== "claim")] : ids;
       const fields = RULE_FIELDS[b.section].map((f) => ({ field: f.field, required: f.required, kind: f.kind,
-        ...(f.many ? { many: true } : {}), ...(f.choices === undefined ? {} : { choices: [...(f.choices === null ? kinds : f.choices)] }) }));
+        ...("many" in f && f.many ? { many: true } : {}), ...(!("choices" in f) ? {} : { choices: [...(f.choices === null ? kinds : f.choices)] }) }));
       return { ok: true, section: b.section, fields, count: fields.length };
     } catch (e) {
-      return { ok: true, section: typeof (a || {}).section === "string" ? a.section : null, fields: [], count: 0,
-               why: word("local-facts.why.undetermined_rules_read", { entry: String(String(e && e.message || e).slice(0, 200)) }) };
+      return { ok: true, section: typeof b0.section === "string" ? b0.section : null, fields: [], count: 0,
+               why: word("local-facts.why.undetermined_rules_read", { entry: String(e && e instanceof Error ? e.message : e).slice(0, 200) }) };
     }
   }
 
@@ -389,7 +492,8 @@ export class GroupRules {
    * ===================================================================== */
 
   /** R13: any member withdraws a rule with a reason; kept, never deleted; it leaves `governingView` from then on.
-   *  Refusals: MACHINE_CANNOT_DRAFT_RULE (R14), NO_SUCH_GROUP_RULE, RULE_NO_REASON; a repeat answers `already: true`. */
+   *  Refusals: MACHINE_CANNOT_DRAFT_RULE (R14), NO_SUCH_GROUP_RULE, RULE_NO_REASON; a repeat answers `already: true`.
+   *  @param {unknown} a @returns {{ ok: true, rule: string, state: string, already: boolean, at: string } | Refusal} */
   ruleWithdraw(a = {}) {
     const b = isObj(a) ? a : {};
     const machine = machineRuleRefusal(b.by);
@@ -412,7 +516,8 @@ export class GroupRules {
   /** R13: a confirmed, unwithdrawn rule as canonical bytes with their digest, for a member to carry to the shared
    *  profile's maintainers: its section, entry, primary source and `confirmed: {at, with_statement}`. It never carries
    *  the statement's words or a handle; the instance transmits nothing. Refusals: NO_SUCH_GROUP_RULE (also to a viewer not
-   *  naming a member), RULE_NOT_CONFIRMED. Writes nothing. */
+   *  naming a member), RULE_NOT_CONFIRMED. Writes nothing.
+   *  @param {unknown} a @returns {{ ok: true, rule: string, offer: object, bytes: string | undefined, digest: string, note: string } | Refusal} */
   ruleOffer(a = {}) {
     const b = isObj(a) ? a : {};
     const r = namesMember(b.viewer) ? this.#rule(b.rule) : null;
@@ -423,7 +528,7 @@ export class GroupRules {
                      { rule: r.rule, state: r.state });
     /* END DEC-49 REGION is-rule-confirmed */
     const offer = { section: r.section, entry: r.entry, source: r.source,
-                    confirmed: { at: r.confirmation.at, with_statement: !!r.confirmation.statement } };
+                    confirmed: { at: r.confirmation ? r.confirmation.at : "", with_statement: !!(r.confirmation && r.confirmation.statement) } };
     const bytes = canonicalJson(offer);
     return { ok: true, rule: r.rule, offer, bytes, digest: sha256HexSync(bytes),
              note: word("local-facts.note.carry_bytes_shared") };
@@ -433,6 +538,7 @@ export class GroupRules {
 /* DEC-49: a code several acts answer is minted at one site, its own function here. */
 
 /* R10, R13, R14: drafting and withdrawing a rule are a named member's acts. */
+/** @param {unknown} by @returns {Refusal | null} */
 function machineRuleRefusal(by) {
   /* DEC-49 REGION is-rule-member */
   if (str(by) && !isMachineIdentity(str(by))) return null;
@@ -442,6 +548,7 @@ function machineRuleRefusal(by) {
 
 /* R10, R12, R17: a section that is neither `deadlines` nor `legal_facts`, given to a draft or to the read of the group's
    rules; the one builder of RULE_SECTION_UNKNOWN, so both answer the same refusal. */
+/** @param {unknown} section @returns {Refusal} */
 function sectionRefusal(section) {
   /* DEC-49 REGION is-rule-section */
   return refusal("RULE_SECTION_UNKNOWN", localize("local-facts.rules.a_teams_rule_is_drafted", "a team's rule is drafted in {RULE_SECTIONS}.", { RULE_SECTIONS: String(RULE_SECTIONS.join(" or ")) }),
@@ -450,6 +557,7 @@ function sectionRefusal(section) {
 }
 
 /* R10, R13: a reason of 1 to 500 characters. */
+/** @param {string} reason @returns {Refusal | null} */
 function reasonRefusal(reason) {
   /* DEC-49 REGION is-rule-reason */
   if (reason && reason.length <= RULE_REASON_MAX) return null;
@@ -459,6 +567,7 @@ function reasonRefusal(reason) {
 
 /* R11, R13: no rule of the group's by that id, or none the viewer may see (R11's NO_SUCH_RULE, owner-prefixed as K231:
    `action-clocks` answers a bare NO_SUCH_RULE for a profile's deadline). */
+/** @param {unknown} id @returns {Refusal} */
 function noSuchRule(id) {
   /* DEC-49 REGION is-rule-named */
   return refusal("NO_SUCH_GROUP_RULE", localize("local-facts.rules.the_team_holds_no_rule", "the team holds no rule of its own by that id."),
