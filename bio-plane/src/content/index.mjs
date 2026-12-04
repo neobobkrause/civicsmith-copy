@@ -461,6 +461,10 @@ export const CONTENT_COUNT_KEYS = Object.freeze(["content", "contentStale"]);
 
 /** A plain object (truthy, an object, not a list), read member by member. @param {unknown} v @returns {v is Members} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/** One read's memo of the captures' text units (R47): a Map the caller holds. @param {unknown} m @returns {m is NoticeMemo} */
+const isMemo = (m) => m instanceof Map;
+/** A fresh memo for one read (R47). @returns {NoticeMemo} */
+const freshMemo = () => new Map([]);
 /** A list's entries, or null for anything that is not a list (`Array.isArray`). @param {unknown} v @returns {readonly unknown[] | null} */
 const listOf = (v) => (Array.isArray(v) ? /** @type {readonly unknown[]} a list read entry by entry, each entry as given */ (v) : null);
 /** R41: a registered stale listener's own check, restating `listenerRefusal`'s (any function may be a listener).
@@ -1733,11 +1737,11 @@ export class Content {
    *  its read, because one newer capture is usually asked about by every leg citing it. Writes nothing; never throws:
    *  a row that is not an object, or a read that fails, answers null.
    *  @param {unknown} row R47's row (`NoticeRow`); anything that is not an object answers null @param {unknown} viewer
-   *  @param {NoticeMemo | null} [memo] one read's memo; anything that is not a Map is a fresh one @returns {RowNotice | null} */
-  noticeForRow(row, viewer, memo = new Map([])) {
+   *  @param {unknown} [memo] one read's memo (`NoticeMemo`); anything that is not a Map is a fresh one @returns {RowNotice | null} */
+  noticeForRow(row, viewer, memo = freshMemo()) {
     if (!isObj(row)) return null;
     const given = /** @type {NoticeRow} R45's read contract: a row of this module's own table, read by the caller (R47) */ (row);
-    try { return this.#noticeForRow(given, viewer, memo instanceof Map ? memo : new Map([])); } catch { return null; }
+    try { return this.#noticeForRow(given, viewer, isMemo(memo) ? memo : freshMemo()); } catch { return null; }
   }
 
   /** @param {NoticeRow} row @param {unknown} viewer @param {NoticeMemo} memo @returns {RowNotice} */
@@ -1834,15 +1838,15 @@ export class Content {
    *  lowercase hex or is the row's own (a candidate is never the same passage), or a read that fails. Writes nothing;
    *  never throws.
    *  @param {unknown} row R47's row (`NoticeRow`); anything that is not an object answers null @param {unknown} captureSha
-   *  @param {NoticeMemo | null} [memo] one read's memo; anything that is not a Map is a fresh one @returns {Candidate | null} */
-  passageAcross(row, captureSha, memo = new Map([])) {
+   *  @param {unknown} [memo] one read's memo (`NoticeMemo`); anything that is not a Map is a fresh one @returns {Candidate | null} */
+  passageAcross(row, captureSha, memo = freshMemo()) {
     if (!isObj(row) || typeof captureSha !== "string" || !/^[0-9a-f]{64}$/.test(captureSha)
         || captureSha === row.capture_sha) return null;
     const given = /** @type {NoticeRow} R45's read contract: a row of this module's own table, read by the caller (R47) */ (row);
     try {
       const extent = storedFields(given.extent);
       return this.#candidateAt(given, extent ? /** @type {Extent} the row's own extent (R2, R45: this module's own columns) */ ({ kind: given.extent_kind, ...extent }) : null, captureSha,
-        memo instanceof Map ? memo : new Map([]),
+        isMemo(memo) ? memo : freshMemo(),
         localize("content.index.candidate_same_extent_compared", "a CANDIDATE: a passage at the same extent of the capture compared, held at another address. It is not established to be the same passage, nor that capture the same work; extent-match is a sufficient signal for a candidate and never evidence of identity"));
     } catch { return null; }
   }
