@@ -1,7 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "Bash(node /root/process4/current/tool/p4.mjs *)"
+      "Bash(node /root/process4/current/tool/p4.mjs *)",
+      "Bash(node process/p4-fetch.mjs)"
     ],
     "deny": [
       "mcp__github__merge_pull_request",

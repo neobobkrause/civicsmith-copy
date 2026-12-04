@@ -13,23 +13,39 @@ import { evidenceAbsent } from "../../../src/capture/ops.mjs";
 import { unregisterFormat, registerFormat, getFormat } from "../../../src/formats.mjs";
 import { notAPdf } from "../pdf-reader/fixtures.mjs";
 import { memberRefusal } from "../../../../ocr-worker/test/fixtures.mjs";
+/** @import { FreshStore, FixtureEnv, FixtureCalibration, TestEntry, I2Text } from "./fixture.mjs" */
+/** @import { JobRegistrarStub } from "../../job-registrar-stub.mjs" */
+/** @import { Fields, ReadingFields, PdfStructureCall, OpAnswer } from "../../../src/extraction/index.mjs" */
+/** @import { MemberReply } from "./fixture.mjs" */
 
-/* the real OCR member declining a page it cannot read (its published fixture, K5044) */
-const PAGE_NOT_LEGIBLE = await memberRefusal("PAGE_NOT_LEGIBLE");
+/**
+ * A stored reading as these tests read it back: this module's own row, decoded.
+ * @typedef {{content_type?: unknown, at?: unknown, page_count?: unknown, container_extent?: unknown, provenance: {scheme?: unknown},
+ *            reextracted: {by?: unknown, via?: unknown, calibration?: unknown}, text_tier?: unknown, page_boxes?: unknown,
+ *            text_chars?: unknown, text_glyphs?: unknown, text_undetermined?: unknown, metadata?: unknown}} StoredReading
+ */
+/** @param {FreshStore} w @param {string} d @returns {StoredReading} */
+const storedReading = (w, d) => /** @type {StoredReading} */ (JSON.parse(String(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)?.reading)));
+
+/* the real OCR member declining a page it cannot read (its published fixture, K5044); the scripted member hands it on as the JSON it is, a MemberReply */
+const PAGE_NOT_LEGIBLE = /** @type {MemberReply} */ (await memberRefusal("PAGE_NOT_LEGIBLE"));
 
 /* reading-pipeline R4: at most 24 calls of the OCR member per request, as its requirement states the bound. */
 const OCR_CALLS_PER_REQUEST = 24;
 
+/** @param {I2Text} text @param {number} [pages] @returns {TestEntry} */
 const pdf = (text, pages) => ({ format: "pdf", structure: async (b) => (new TextDecoder().decode(b).startsWith("%PDF")
   ? { ok: true, text: structuredClone(text), pages: pages ?? (text.pages || []).length, notes: [] }
   : await notAPdf()) });
 
 /* A store holding a capture of `text` in bundle B-1, read once (its reading and whole-page units written, as the reader stores them: one unit per page
    holding text; `tier3_candidate` when a page wants OCR), with test-support's job registrar as the composition's `registerOwe` hook. */
+/** @param {I2Text} text @param {{env?: FixtureEnv, cal?: FixtureCalibration, extra?: ReadingFields}} [options] */
 async function held(text, { env = {}, cal, extra = {} } = {}) {
   const w = fresh({ env, ...(cal ? { cal } : {}) });
   bundle(w.s, "B-1");
   const d = await hold(w.evidence, "%PDF-1.7 " + Math.random());
+  /** @type {ReadingFields} */
   const reading = { content_type: "generic", reader_version: 1, read_from_text: false, found: false, entities: [], facts: {},
                     at: "2026-09-01T00:00:00Z", basis: "b", text_source: null, page_count: Math.max(1, (text.pages || []).length),
                     container_extent: { container: "pdf", levels: ["images"], images: [] },
@@ -41,40 +57,58 @@ async function held(text, { env = {}, cal, extra = {} } = {}) {
 }
 /* (fix round 9, G126b, G126e; R103) the press, `op=pdfstructure&ocr=1`: no OCR call, the pages left owed as one raised `ocr` job; then the ledger's pass
    that job asks for (`readHeld({kind: "ocr", detail})`, as the plane's ledger calls it), which writes by R34's rule. */
+/** @param {{w: FreshStore, d: string, jobs: JobRegistrarStub}} held @param {FixtureEnv} env @param {{author?: string}} [options] */
 async function pressThenPass({ w, d, jobs }, env, { author = "member:m1" } = {}) {
   const press = await w.x.pdfStructure({ ocr: "1", sha: d, viewer: "class:admin", author, env });
   const job = jobs.rows().find((r) => r.sha === d && r.kind === "ocr");
   const pass = job ? await w.x.readHeld({ sha: d, kind: "ocr", env, detail: job.detail }) : null;
   return { press, job, pass, x: pass && pass.reextraction };
 }
+/* A member this module answers as `unknown` (a `Fields` member) that is an object, read member by member. */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => !!v && typeof v === "object";
+/** @param {unknown} v @returns {Fields} */
+const fields = (v) => { assert.ok(isFields(v)); return v; };
+/* The notes op=pdfstructure served. */
+/** @param {OpAnswer} a */
+const notesOf = (a) => { const n = a.body.notes; assert.ok(Array.isArray(n)); return n; };
+/* A reply the control plane's helpers in these tests made (`json`'s `{b, s}`, the refusals' own objects), read back member by member. */
+/** @param {object} r @returns {Fields} */
+const reply = (r) => { assert.ok(isFields(r)); return r; };
+/** @param {FreshStore} w */
 const writes = (w) => JSON.stringify([w.rows(`SELECT * FROM readings`), w.rows(`SELECT * FROM capture_text`), w.rows(`SELECT * FROM reading_history`)]);
 
 test("R31: the control plane refuses a malformed digest (required argument) and an instance with no evidence storage, and forwards the rest with its stamps", async () => {
-  const json = (b, s = 200) => ({ b, s });
-  const helpers = { json, storeSilent: (op) => ({ silent: op }), storageAbsent: (op, e) => ({ absent: op, e }),
-    requiredArgument: (op, arg, shape) => ({ reason: "REQUIRED_ARGUMENT_MISSING", op, argument: arg, shape }) };
-  const noStore = await pdfStructureOp(new URL("http://p/?op=pdfstructure&sha256=" + "a".repeat(64)), {}, null, { ...helpers });
+  const json = (/** @type {object} */ b, s = 200) => ({ b, s });
+  const helpers = { json, storeSilent: (/** @type {string} */ op) => ({ silent: op }), storageAbsent: (/** @type {string} */ op, /** @type {unknown} */ e) => ({ absent: op, e }),
+    requiredArgument: (/** @type {string} */ op, /** @type {string} */ arg, /** @type {string} */ shape) => ({ reason: "REQUIRED_ARGUMENT_MISSING", op, argument: arg, shape }) };
+  /* the store these refusals never reach */
+  const unasked = { fetch: async () => assert.fail("the store is not asked") };
+  const noStore = reply(await pdfStructureOp(new URL("http://p/?op=pdfstructure&sha256=" + "a".repeat(64)), {}, unasked, { ...helpers }));
   assert.equal(noStore.absent, "pdfstructure");
-  const bad = await pdfStructureOp(new URL("http://p/?sha256=XYZ"), { CAPTURES: { get() {} } }, null, { ...helpers });
-  assert.deepEqual([bad.s, bad.b.reason, bad.b.argument], [400, "REQUIRED_ARGUMENT_MISSING", "sha256"]);
+  const bad = reply(await pdfStructureOp(new URL("http://p/?sha256=XYZ"), { CAPTURES: { get() {} } }, unasked, { ...helpers }));
+  assert.deepEqual([bad.s, fields(bad.b).reason, fields(bad.b).argument], [400, "REQUIRED_ARGUMENT_MISSING", "sha256"]);
+  /** @type {URL | null} */
   let asked = null;
-  const store = { fetch: async (p) => { asked = new URL(String(p)); return new Response(JSON.stringify({ ok: true, result: { status: 409, body: { reason: "X" } } })); } };
-  const ok = await pdfStructureOp(new URL("http://p/?sha256=" + "B".repeat(64) + "&ocr=1"), { CAPTURES: { get() {} } }, store,
-    { ...helpers, cls: "member", session: true, caps: new Set(["contribute"]), viewer: "member:m1", author: "member:m1", storeName: "ns" });
-  assert.deepEqual([ok.s, ok.b.reason], [409, "X"]);
+  const store = { fetch: async (/** @type {string} */ p) => { asked = new URL(String(p)); return new Response(JSON.stringify({ ok: true, result: { status: 409, body: { reason: "X" } } })); } };
+  const ok = reply(await pdfStructureOp(new URL("http://p/?sha256=" + "B".repeat(64) + "&ocr=1"), { CAPTURES: { get() {} } }, store,
+    { ...helpers, cls: "member", session: true, caps: new Set(["contribute"]), viewer: "member:m1", author: "member:m1", storeName: "ns" }));
+  assert.deepEqual([ok.s, fields(ok.b).reason], [409, "X"]);
   assert.equal(asked.pathname, "/pdfstructure");
   assert.deepEqual(Object.fromEntries(asked.searchParams), { sha256: "b".repeat(64), cls: "member", session: "1", caps: "contribute",
     viewer: "member:m1", author: "member:m1", store: "ns", ocr: "1" });
-  const silent = await pdfStructureOp(new URL("http://p/?sha256=" + "a".repeat(64)), { CAPTURES: { get() {} } }, { fetch: async () => new Response("{}") }, { ...helpers });
+  const silent = reply(await pdfStructureOp(new URL("http://p/?sha256=" + "a".repeat(64)), { CAPTURES: { get() {} } }, { fetch: async () => new Response("{}") }, { ...helpers }));
   assert.equal(silent.silent, "pdfstructure");
 });
 
 test("R31 (K649 (7)): the control plane's dispatch reaches op=pdfstructure (EXTRACTION_OPS) through extractionOp with its stamps, the store asked for only then; any other op answers null and asks for no store", async () => {
-  const json = (b, s = 200) => ({ b, s });
-  let asked = null, stores = 0;
-  const store = { fetch: async (p) => { asked = new URL(String(p)); return new Response(JSON.stringify({ ok: true, result: { status: 200, body: { ok: true, tier: 1 } } })); } };
+  const json = (/** @type {object} */ b, s = 200) => ({ b, s });
+  /** @type {URL | null} */
+  let asked = null;
+  let stores = 0;
+  const store = { fetch: async (/** @type {string} */ p) => { asked = new URL(String(p)); return new Response(JSON.stringify({ ok: true, result: { status: 200, body: { ok: true, tier: 1 } } })); } };
   const getStore = () => { stores++; return store; };
-  const stamps = { json, storeSilent: (op) => ({ silent: op }), storageAbsent: (op) => ({ absent: op }), requiredArgument: () => ({}),
+  const stamps = { json, storeSilent: (/** @type {string} */ op) => ({ silent: op }), storageAbsent: (/** @type {string} */ op) => ({ absent: op }), requiredArgument: () => ({}),
                    cls: "member", session: true, caps: ["contribute"], viewer: "member:m1", author: "member:m1", storeName: "ns" };
   const env = { CAPTURES: { get() {} } };
   assert.deepEqual([...EXTRACTION_OPS], ["pdfstructure"]);
@@ -96,7 +130,9 @@ test("R31 (K649 (7)): the control plane's dispatch reaches op=pdfstructure (EXTR
 test("R31 (N285, N347): an absent object is capture's one answer for it (its R63 evidenceAbsent): 404 EVIDENCE_NOT_HELD with its row, the store and the caller's class, and no byte read past the miss", async () => {
   const { w } = await held(i2([{ page: 0, text: "Plain page" }]));
   const miss = "e".repeat(64);
-  for (const [cls, storeName] of [["member", "bio"], ["ai", "ns"], [null, "bio"]]) {
+  /** @type {[string | null, string][]} */
+  const callers = [["member", "bio"], ["ai", "ns"], [null, "bio"]];
+  for (const [cls, storeName] of callers) {
     const a = await w.x.pdfStructure({ sha: miss, cls, storeName });
     assert.deepEqual(a, evidenceAbsent(miss, storeName, { tokenClass: cls }));
     assert.deepEqual([a.status, a.body.reason, a.body.code, a.body.check, a.body.tokenClass], [404, "EVIDENCE_NOT_HELD", "EVIDENCE_NOT_HELD", "C-118.1", cls]);
@@ -114,6 +150,7 @@ test("R31: without ocr it is a read: EVIDENCE_NOT_HELD, FORMAT_UNREGISTERED, the
   const absent = await w.x.pdfStructure({ sha: "e".repeat(64) });
   assert.deepEqual([absent.status, absent.body.reason], [404, "EVIDENCE_NOT_HELD"]);
   const had = getFormat("pdf");
+  assert.ok(had);
   unregisterFormat("pdf");
   try { const u = await w.x.pdfStructure({ sha: d }); assert.deepEqual([u.status, u.body.reason], [501, "FORMAT_UNREGISTERED"]); }
   finally { registerFormat(had); }
@@ -125,19 +162,19 @@ test("R31: without ocr it is a read: EVIDENCE_NOT_HELD, FORMAT_UNREGISTERED, the
   const b = await withEntry(pdf(i2([{ page: 0, text: "Plain page" }])), () => w.x.pdfStructure({ sha: d }));
   assert.equal(a.status, 200);
   assert.equal(a.body.tier, 1);
-  assert.equal(a.body.provenance.scheme, "reading-provenance/1");
+  assert.equal(fields(a.body.provenance).scheme, "reading-provenance/1");
   assert.equal("reextraction" in a.body, false);
   assert.deepEqual(a, b);
   assert.equal(writes(w), before, "nothing is written");
   /* tier 2's notes: no improvement, unavailable */
-  const garbled = i2([{ page: 0, text: "", undetermined: [{ page: 0, reason: "no_tounicode", count: 1 }, { page: 0, reason: "no_tounicode", count: 1 }] }]);
+  const garbled = i2([{ page: 0, text: "", undetermined: [{ page: 0, reason: "no_tounicode", font: null, codes: null, count: 1 }, { page: 0, reason: "no_tounicode", font: null, codes: null, count: 1 }] }]);
   const noImp = await withEntry(pdf(garbled), () => w.x.pdfStructure({ sha: d, env: { PDF_WORKER: member(() => ({ status: 500, body: { ok: false } })) } }));
-  assert.ok(noImp.body.notes.includes("tier2_no_improvement"));
+  assert.ok(notesOf(noImp).includes("tier2_no_improvement"));
   const gone = await withEntry(pdf(garbled), () => w.x.pdfStructure({ sha: d, env: { PDF_WORKER: member(() => new Error("down")) } }));
-  assert.ok(gone.body.notes.includes("tier2_unavailable"));
+  assert.ok(notesOf(gone).includes("tier2_unavailable"));
   const won = await withEntry(pdf(garbled), () => w.x.pdfStructure({ sha: d, env: { PDF_WORKER: member(() => ({ ok: true, notes: ["member note"], text: i2([{ page: 0, text: "decoded" }]) })) } }));
   assert.equal(won.body.tier, 2);
-  assert.ok(won.body.notes.includes("member note"));
+  assert.ok(notesOf(won).includes("member note"));
 });
 
 test("R32 R47: with ocr, before any byte is read or engine called: malformed flag, agent, no contribute, no OCR member, no reading the caller can see — each refused with its C-51 row", async () => {
@@ -148,6 +185,7 @@ test("R32 R47: with ocr, before any byte is read or engine called: malformed fla
   const ocr = member(() => { throw new Error("never"); });
   const calls = () => w.evidence.calls.filter(([op]) => op === "get").length;
   const n0 = calls();
+  /** @type {[PdfStructureCall, number, "REEXTRACT_FLAG_MALFORMED" | "REEXTRACT_AGENT_REFUSED" | "REEXTRACT_NOT_CAPABLE" | "REEXTRACT_NO_OCR_MEMBER" | "REEXTRACT_NOT_READ"][]} */
   const cases = [
     [{ ocr: "yes", sha: d }, 400, "REEXTRACT_FLAG_MALFORMED"],
     [{ ocr: "1", sha: d, cls: "ai", env: { OCR_WORKER: ocr } }, 403, "REEXTRACT_AGENT_REFUSED"],
@@ -169,7 +207,7 @@ test("R32 R47: with ocr, before any byte is read or engine called: malformed fla
   const invisible = await w.x.pdfStructure({ ocr: "1", sha: hidden, viewer: "member:outsider", env: { OCR_WORKER: ocr } });
   assert.equal(never.body.detail, invisible.body.detail, "answered alike for one never filed");
   /* R47 (T42): the family's rows, C-51.7 being op=pagetranscribe's (R71; C-51.6 is R63's NO_SHA, kept apart) */
-  assert.deepEqual(Object.keys(REEXTRACT_CHECKS).map((k) => REEXTRACT_CHECKS[k].check), ["C-51.1", "C-51.2", "C-51.3", "C-51.4", "C-51.5", "C-51.7"]);
+  assert.deepEqual(Object.keys(REEXTRACT_CHECKS).map((k) => REEXTRACT_CHECKS[k]?.check), ["C-51.1", "C-51.2", "C-51.3", "C-51.4", "C-51.5", "C-51.7"]);
 });
 
 test("R33 R103: the press reads nothing and calls no engine: a reading with no page left owes nothing (performed false, written false, cost, why); one with pages left owes them, and a pass the member declines writes nothing and ends the job", async () => {
@@ -177,18 +215,21 @@ test("R33 R103: the press reads nothing and calls no engine: a reading with no p
   const before = writes(f.w);
   const ocr = member(() => ocrAnswer([0]));
   const r = await withEntry(pdf(i2([{ page: 0, text: "all text" }])), () => f.w.x.pdfStructure({ ocr: "1", sha: f.d, viewer: "class:admin", env: { OCR_WORKER: ocr } }));
-  assert.deepEqual([r.body.reextraction.performed, r.body.reextraction.written, r.body.reextraction.candidate, r.body.reextraction.owed], [false, false, [], undefined]);
-  assert.match(r.body.reextraction.cost, /per image-only page/);
-  assert.match(r.body.reextraction.why, /no page of this document lacks a text layer/);
+  const rx = fields(r.body.reextraction);
+  assert.deepEqual([rx.performed, rx.written, rx.candidate, rx.owed], [false, false, [], undefined]);
+  assert.ok(typeof rx.cost === "string" && typeof rx.why === "string");
+  assert.match(rx.cost, /per image-only page/);
+  assert.match(rx.why, /no page of this document lacks a text layer/);
   assert.deepEqual([ocr.calls.length, f.jobs.rows().length], [0, 0]);
   const g = await held(i2([{ page: 0, text: "", undetermined: [noText(0)] }]));
   const before2 = writes(g.w);
   const declines = member(() => PAGE_NOT_LEGIBLE);
   const { press, job, pass } = await pressThenPass(g, { OCR_WORKER: declines });
-  assert.deepEqual([press.status, press.body.reextraction.performed, press.body.reextraction.written, press.body.reextraction.owed, press.body.reextraction.candidate],
+  const pressed = fields(press.body.reextraction);
+  assert.deepEqual([press.status, pressed.performed, pressed.written, pressed.owed, pressed.candidate],
                    [200, false, false, true, [0]]);
-  assert.deepEqual([job.priority, job.cursor], ["raised", 0], "the press is \"Read it\"");
-  assert.deepEqual([pass.read, pass.owed, pass.why], [false, undefined, "OCR_NO_PROGRESS"], "a page the member declines is the document's own: the job ends, stated");
+  assert.deepEqual([job?.priority, job?.cursor], ["raised", 0], "the press is \"Read it\"");
+  assert.deepEqual([pass?.read, pass?.owed, pass?.why], [false, undefined, "OCR_NO_PROGRESS"], "a page the member declines is the document's own: the job ends, stated");
   assert.equal(writes(g.w), before2);
   assert.equal(writes(f.w), before);
 });
@@ -204,7 +245,7 @@ test("R34 R24 (reading-pipeline R5, R11): with pages filled, the reading by read
                    [true, true, [1], "tess", "CAL-3", 4, 2]);
   assert.ok(x.units && x.units.written === 2);
   assert.match(x.chain, /pixels|OCR|ocr/i);
-  const stored = JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading);
+  const stored = storedReading(w, d);
   assert.equal(stored.content_type, "generic");
   assert.equal(stored.at, "2026-09-01T00:00:00Z");
   assert.equal(stored.page_count, 2);
@@ -213,7 +254,9 @@ test("R34 R24 (reading-pipeline R5, R11): with pages filled, the reading by read
   assert.deepEqual(Object.keys(stored.reextracted).sort(), ["at", "by", "calibration", "engine", "pages", "version", "via"]);
   assert.deepEqual([stored.reextracted.by, stored.reextracted.via, stored.reextracted.calibration], ["member:m1", "op=pdfstructure&ocr=1", "CAL-3"]);
   assert.equal(stored.text_tier, 3);
-  assert.equal(w.x.readingFor(d).origin.state, "composed");
+  const answered = w.x.readingFor(d);
+  assert.ok(answered.ok && answered.origin);
+  assert.equal(answered.origin.state, "composed");
   assert.equal(w.rows(`SELECT * FROM manifest`).length, 0, "no bundle version is minted");
   assert.equal(x.compared.state, "undetermined");
 });
@@ -246,17 +289,20 @@ test("R35 R103 G132k (reading-pipeline R7): each pass asks only for the pages th
   assert.equal(first.calls.length, OCR_CALLS_PER_REQUEST, "the pass's budget");
   assert.equal(one.x.pages.length, OCR_CALLS_PER_REQUEST);
   assert.equal(f.w.evidence.calls.filter(([op]) => op === "get").length, g0, "no byte of the object is read by the press or the pass (the member reads its pages)");
-  assert.deepEqual([one.pass.owed, one.pass.registration.pages_left], [true, 6], "the pages left are re-registered");
+  assert.deepEqual([one.pass?.owed, one.pass?.registration.pages_left], [true, 6], "the pages left are re-registered");
   const second = ocr();
   const two = await f.w.x.readHeld({ sha: f.d, kind: "ocr", env: { OCR_WORKER: second } });
-  const asked2 = second.calls.flatMap((c) => c.body.pages);
+  const asked2 = second.calls.flatMap((c) => fields(c.body).pages);
   assert.deepEqual([...new Set(asked2)].sort((a, b) => a - b), [24, 25, 26, 27, 28, 29], "only the tail is asked");
-  assert.deepEqual(two.reextraction.pages, [24, 25, 26, 27, 28, 29]);
+  assert.deepEqual(fields(two.reextraction).pages, [24, 25, 26, 27, 28, 29]);
   const third = ocr();
   const r3 = await withEntry(pdf(i2(pages)), () => f.w.x.pdfStructure({ ocr: "1", sha: f.d, viewer: "class:admin", env: { OCR_WORKER: third } }));
   assert.equal(third.calls.length, 0, "every page read: the member is not asked again");
-  assert.deepEqual([r3.body.reextraction.performed, r3.body.reextraction.candidate], [false, []]);
-  assert.equal(f.w.x.readingFor(f.d, "class:admin").unread_pages.length, 0);
+  const r3x = fields(r3.body.reextraction);
+  assert.deepEqual([r3x.performed, r3x.candidate], [false, []]);
+  const unread = f.w.x.readingFor(f.d, "class:admin");
+  assert.ok(unread.ok && unread.unread_pages);
+  assert.equal(unread.unread_pages.length, 0);
 });
 
 test("R33 R34 (reading-pipeline R8): through the pass, a page whose stored text tier 2 decoded keeps it, unasked; a page OCR fills is read and indexed", async () => {
@@ -264,9 +310,9 @@ test("R33 R34 (reading-pipeline R8): through the pass, a page whose stored text 
   const f = await held(t);
   const ocr = member(() => ocrAnswer([1]));
   const { x } = await pressThenPass(f, { OCR_WORKER: ocr });
-  assert.deepEqual(ocr.calls.flatMap((c) => c.body.pages), [1]);
+  assert.deepEqual(ocr.calls.flatMap((c) => fields(c.body).pages), [1]);
   assert.deepEqual(x.pages, [1]);
-  const units = f.w.rows(`SELECT extent, text FROM capture_text WHERE capture_sha=? ORDER BY seq`, f.d).map((u) => [JSON.parse(u.extent).page, u.text]);
+  const units = f.w.rows(`SELECT extent, text FROM capture_text WHERE capture_sha=? ORDER BY seq`, f.d).map((u) => [/** @type {{page?: unknown}} */ (JSON.parse(String(u.extent))).page, u.text]);
   assert.deepEqual(units, [[0, "decoded by tier two"], [1, "ocr text of page 1"]]);
 });
 
@@ -274,7 +320,7 @@ test("R52: an agenda item's membership in a file is derived from containment und
   const { deriveMembership, membershipBeside, checkMembershipLabel, MEMBERSHIP_LABEL } = await import("../../../src/extraction/filemembership.mjs");
   const view = { systems: [{ origin: "t.clerk", hosts: ["records.t.example"],
     links: { item: { re: "^/item\\?id=\\d+", flags: "i" }, file: { re: "^/file\\?id=\\w+", flags: "i" } } }] };
-  const L = (url, page, y) => ({ partition: "deferred", target: { url }, source: page == null ? null : { page, rect: [10, y - 10, 100, y] } });
+  const L = (/** @type {string} */ url, /** @type {number | null} */ page, /** @type {number} */ y) => ({ partition: "deferred", target: { url }, source: page == null ? null : { page, rect: [10, y - 10, 100, y] } });
   const structure = { links: [
     L("https://records.t.example/file?id=f0", 0, 790),     // above the first item
     L("https://records.t.example/item?id=1", 0, 700),
@@ -287,11 +333,12 @@ test("R52: an agenda item's membership in a file is derived from containment und
   ] };
   const before = JSON.stringify(structure.links);
   const { membership: m } = deriveMembership(structure, view);
-  assert.deepEqual(m.items.map((g) => [g.item.url.split("=")[1], g.files.map((f) => f.url.split("=")[1])]), [["1", ["a", "b"]], ["2", ["c"]]]);
+  assert.ok(m);
+  assert.deepEqual(m.items.map((g) => [g.item.url?.split("=")[1], g.files.map((f) => f.url?.split("=")[1])]), [["1", ["a", "b"]], ["2", ["c"]]]);
   assert.deepEqual(m.unplaced.map((u) => u.why).sort(), ["above_the_first_item", "no_page_rect"]);
   assert.deepEqual(m.counts, { items: 2, placed: 3, unplaced: 2 });
   for (const [k, v] of Object.entries(MEMBERSHIP_LABEL)) { assert.equal(m[k], v); for (const g of m.items) assert.equal(g[k], v); }
-  assert.equal(m.items[0].item.anchor.why, "no_anchor_carried");
+  assert.equal(m.items[0]?.item.anchor.why, "no_anchor_carried");
   assert.equal(JSON.stringify(structure.links), before, "links[] is untouched");
   assert.equal(checkMembershipLabel({ ...m, grade: "B" }), "membership.grade");
   assert.deepEqual(membershipBeside({ ...structure }, { systems: [] }), { membership: null, membershipWhy: "no_active_profile_states_item_and_file_link_shapes" });
@@ -305,10 +352,10 @@ test("R52: an agenda item's membership in a file is derived from containment und
 
 test("R34 (reading-pipeline R12, R17; N100, N139; fix round 9, G128c: the boxes are the stored rows'): the pass carries the stored reading's page boxes, else none; and its own text counts by the acquire path's rule", async () => {
   const t = i2([{ page: 0, text: "Text" }, { page: 1, text: "", undetermined: [noText(1)] }]);
-  const reread = async (extra) => {
+  const reread = async (/** @type {ReadingFields | null} */ extra) => {
     const f = await held(t, { extra: extra || {} });
     await pressThenPass(f, { OCR_WORKER: member(() => ocrAnswer([1])) });
-    return JSON.parse(f.w.one(`SELECT reading FROM readings WHERE capture_sha=?`, f.d).reading);
+    return storedReading(f.w, f.d);
   };
   const stored = { boxes: [{ media_box: [0, 0, 100, 100], w: 100, h: 100, rotate: 0 }], of_page: [0, 0] };
   assert.deepEqual((await reread({ page_boxes: stored })).page_boxes, stored, "the stored reading's");
@@ -323,6 +370,7 @@ test("R31 (N100): the plain read carries pdf-reader's own pageBoxes beside membe
   const pb = { boxes: [{ media_box: [0, 0, 612, 792], w: 612, h: 792, rotate: 0 }], of_page: [0] };
   const { w, d } = await held(i2([{ page: 0, text: "x" }]));
   const before = writes(w);
+  /** @type {TestEntry} */
   const entry = { format: "pdf", structure: async () => ({ ok: true, text: i2([{ page: 0, text: "x" }]), pages: 1, notes: [], pageBoxes: pb }) };
   const r = await withEntry(entry, () => w.x.pdfStructure({ sha: d }));
   assert.deepEqual(r.body.pageBoxes, pb);
@@ -331,14 +379,17 @@ test("R31 (N100): the plain read carries pdf-reader's own pageBoxes beside membe
 });
 
 test("R34 (reading-pipeline R28; K1557): a re-read's reading carries what the pdf entry emitted beside the text, as the stored reading holds it: its metadata, or null when it emitted none, and no workbook cells", async () => {
+  /** @typedef {{title: string, author: string, created: string, custom: {name: string, value: string}[]}} Metadata */
   const meta = { title: "Council minutes", author: "Clerk", created: "2026-09-01T00:00:00Z", custom: [{ name: "k", value: "v" }] };
-  for (const [emitted, want] of [[meta, meta], [undefined, null]]) {
+  /** @type {[Metadata | undefined, Metadata | null][]} */
+  const emissions = [[meta, meta], [undefined, null]];
+  for (const [emitted, want] of emissions) {
     const text = i2([{ page: 0, text: "Text" }, { page: 1, text: "", undetermined: [noText(1)] }], emitted ? { metadata: structuredClone(emitted) } : {});
     const f = await held(text, { extra: { metadata: emitted ? structuredClone(emitted) : null } });
     const { w, d } = f;
     const { x } = await pressThenPass(f, { OCR_WORKER: member(() => ocrAnswer([1])) });
     assert.equal(x.written, true);
-    const stored = JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading);
+    const stored = storedReading(w, d);
     assert.deepEqual(stored.metadata, want);
     assert.equal(Object.prototype.hasOwnProperty.call(stored, "cells"), false, "cells are a workbook's only");
   }

@@ -62,7 +62,7 @@ test("R1 refusals: NO_SUCH_SOURCE for a capture that is not a pulled knock, a kn
   const w = seeded();
   const fresh = await w.knock({ secret: SECRET });
   const discarded = await w.knock();
-  assert.equal(w.bell.inboxResolve({ knockId: discarded.knock_id, status: "discarded", by: "bob", reason: "not material for the group" }).ok, true);
+  assert.equal(/** @type {{ok: boolean}} */ (w.bell.inboxResolve({ knockId: discarded.knock_id, status: "discarded", by: "bob", reason: "not material for the group" })).ok, true);
   const row = await w.knock({ secret: OTHER_SECRET });
   await w.pull(row);
   const before = w.snapshot();
@@ -92,7 +92,7 @@ test("R12 the capturing member is never recorded as the source of what someone e
   const w = seeded();
   const row = await w.knock({ secret: SECRET });
   const pulled = await w.pull(row, "bob");
-  assert.equal(pulled.document.capture.actor, "bob", "bob is the capture's actor (doorbell R13)");
+  assert.equal(/** @type {{document: {capture: {actor: string}}}} */ (pulled).document.capture.actor, "bob", "bob is the capture's actor (doorbell R13)");
   const r = w.s.sourceOf({ captureSha: row.sha256, viewer: V("bob") });
   assert.equal(r.source.kind, "knocker");
   assert.equal(r.source.named, false);

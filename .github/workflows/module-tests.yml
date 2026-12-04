@@ -7,6 +7,11 @@
 # record stands for the head commit (`run verdict`).
 # The tool is fetched at the commit the BASE branch's process.json names, so a pull request
 # cannot move the version that judges it.
+# The discipline gate (build text 7, sections 6 and 7): where the base's process.json names
+# `governing` (a product whose canon is prepared), a ready pull request is also refused by the
+# base's tool when a governed home grew or restates another (doc check --strict --base), or a
+# role's start read is over its budget (sizes --strict). A product not yet prepared names no
+# `governing`, and the gate does not run. It reads the checkout and git alone.
 name: module-tests
 on:
   pull_request:
@@ -33,7 +38,9 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           base=$(git rev-list --parents -n 1 HEAD | awk 'NF==3 {print $2}'); base=${base:-$BASE}
-          if cfg=$(git show "$base:process.json" 2>/dev/null); then :;
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          if cfg=$(git show "$base:process.json" 2>/dev/null); then
+            if echo "$cfg" | jq -e '(.governing | type) == "array" and (.governing | length) > 0' > /dev/null; then echo "gate=true" >> "$GITHUB_OUTPUT"; fi
           elif cfg=$(git show "HEAD:process.json" 2>/dev/null); then echo "::notice::the base has no process.json; the head's names the tool's version"
           else echo "Scope: nothing, because there is no process.json in the base or the head. Passed at once." | tee -a "$GITHUB_STEP_SUMMARY"; echo "none=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           echo "repository=$(echo "$cfg" | jq -r '.process.repository')" >> "$GITHUB_OUTPUT"
@@ -53,6 +60,21 @@ jobs:
           git clone -q "$REPO" "$RUNNER_TEMP/process4"
           git -C "$RUNNER_TEMP/process4" checkout -q "$COMMIT"
           (cd "$RUNNER_TEMP/process4/tool" && npm ci --no-audit --no-fund --loglevel=error)
+      # The discipline gate, by the base's tool, on a ready pull request of a prepared product.
+      - name: the discipline gate (doc check --strict --base, sizes --strict)
+        if: steps.pin.outputs.gate == 'true' && github.event.pull_request.draft != true
+        env:
+          BASE: ${{ steps.pin.outputs.base }}
+        run: |
+          unset GH_TOKEN GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          tool="$RUNNER_TEMP/process4/tool"
+          if [ ! -f "$tool/lib/docgate.mjs" ]; then
+            echo "The base's process version has no discipline gate (tool/lib/docgate.mjs): not run." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "The base's process.json names \`governing\`: every governed home against the base $BASE, and every role against its budget, on the base's tool." | tee -a "$GITHUB_STEP_SUMMARY"
+          node "$tool/p4.mjs" doc check --strict --base "$BASE"
+          node "$tool/p4.mjs" sizes --strict
       # A job's pull request carries its job block, the comment beginning <!-- process4-job -->,
       # written by ARCH's session, and the job's record, the comment beginning
       # <!-- process4-job-record -->, written by the job's (build text 5, section 5); any pull

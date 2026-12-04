@@ -8,13 +8,21 @@
    Each key is read by its own literal `word(...)` call below, so the setup-words build carries the rows this module
    reads and no others (bundler R38): no call takes a key from a variable. */
 import { word } from "../setup-words/index.mjs";
+/** @import { WordVars } from "../setup-words/index.mjs" */
+
+/**
+ * One key's reader: the word with `vars` filling its placeholders.
+ * @typedef {(vars: WordVars) => string} WordReader
+ */
 
 /** The placeholders a raw word keeps as written (R75): `word` fills each `{name}` with its own name in braces, so
  *  `TRANSCRIBE_WORDS` answers each word with its placeholders left for the screen. */
+/** @type {Readonly<{ pages: string, why: string, reason: string }>} */
 export const RAW_PLACEHOLDERS = Object.freeze({ pages: "{pages}", why: "{why}", reason: "{reason}" });
 
 /* Every key this module reads, each with its literal `word` call. `say(key)` looks the key up here, so a key outside
    this table is a programming fault and throws. */
+/** @type {Readonly<{ [key: string]: WordReader }>} */
 const READ = Object.freeze({
   "capture.picture.unread": (v) => word("capture.picture.unread", v),
   "document.unread.pages": (v) => word("document.unread.pages", v),
@@ -70,21 +78,35 @@ const READ = Object.freeze({
   "transcribe.why.unbound": (v) => word("transcribe.why.unbound", v),
 });
 
-/** Every key this module reads. */
+/** Every key this module reads.
+ *  @type {readonly string[]} */
 export const WORD_KEYS = Object.freeze(Object.keys(READ));
 
 /* The keys `say` has answered since the module loaded, so a test that drives the module can show every key is read
    (behaviour, never the source's text). */
+/** @type {Set<string>} */
 const asked = new Set();
+/** The keys `say` has answered since the module loaded, a copy.
+ *  @returns {Set<string>} */
 export const keysRead = () => new Set(asked);
 
 /** The English of one of this module's keys, `vars` filling its placeholders (`word`, setup-words R11). A key outside
  *  `WORD_KEYS` is a programming fault and throws, so the list above is the module's whole vocabulary. */
+/**
+ * @param {string} key one of `WORD_KEYS`
+ * @param {WordVars} [vars] absent is no values
+ * @returns {string}
+ * @throws {Error} for a key outside `WORD_KEYS`
+ */
 export function say(key, vars = {}) {
-  if (!Object.hasOwn(READ, key)) throw new Error(`extraction: ${key} is not one of this module's word keys`);
+  const read = Object.hasOwn(READ, key) ? READ[key] : undefined;
+  if (!read) throw new Error(`extraction: ${key} is not one of this module's word keys`);
   asked.add(key);
-  return READ[key](vars);
+  return read(vars);
 }
 
-/** A refusal row's `translation`: its code's words (`refusal.<CODE>`). */
+/** A refusal row's `translation`: its code's words (`refusal.<CODE>`).
+ *  @param {string} code a refusal code this module holds a word for
+ *  @returns {string}
+ *  @throws {Error} for a code with no `refusal.<CODE>` word */
 export const rowWord = (code) => say(`refusal.${code}`);
