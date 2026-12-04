@@ -21,7 +21,8 @@ async function home(bytes) {
   rows.set(d, /** @type {HomeRow} */ ({ bundleId: "INFO-1", path: "f", encoding: "binary", bytes: bytes.length, registered: "t", authored: false }));
   await evidence.put(`bio/captures/${d}`, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" });
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const provenanceText = JSON.stringify({ documents: [document] });
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: provenanceText, sha256: sha(provenanceText) } : null);
   return { w, d };
 }
 const scan = async (/** @type {number} */ pages) => generate({ kind: "pdf", seed: "r10", fonts: ["type0"], size: { pages, lines: 3 }, kinds: ["scan"] }).bytes();
@@ -55,7 +56,9 @@ test("R102 R10 (fix round 10, cause 10; A10 N5): a 300-page scan read in pieces 
     assert.equal(entries.at(-1)?.pages_left, unread, `tick ${ticks}: the registered entry states the document's unread pages`);
     if (reg) assert.equal(reg.pages_left, unread, `tick ${ticks}: the answer states the same`);
     const press = await w.x.pdfStructure({ ocr: "1", sha: d, viewer: "class:admin", author: "member:m1", env });
-    const candidate = press.body.reextraction.candidate;
+    const pressed = press.body.reextraction;
+    assert.ok(pressed && typeof pressed === "object" && "candidate" in pressed);
+    const candidate = pressed.candidate;
     if (Array.isArray(candidate) && candidate.length) assert.equal(entries.at(-1)?.pages_left, candidate.length, `tick ${ticks}: the press states the same figure`);
     checked++;
   }

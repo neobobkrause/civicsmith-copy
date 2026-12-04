@@ -74,11 +74,16 @@ async function heldScan(opts) {
 test("R74 (T46; N897 (2)): a transcriber answering the label writes a reading whose untested equals it exactly, answered by readingFor and readingOf to every reader of that reading, the bundle withheld from one who may not see it; the answer's transcription carries it", async () => {
   const { w, d, run } = await heldScan({ untested: LABEL });
   const r = await run();
-  assert.deepEqual([r.status, r.body.transcription.written], [200, true]);
-  assert.deepEqual(r.body.transcription.untested, LABEL);
+  const tr = r.body.transcription;
+  assert.ok(tr && typeof tr === "object" && "written" in tr && "untested" in tr);
+  assert.deepEqual([r.status, tr.written], [200, true]);
+  assert.deepEqual(tr.untested, LABEL);
   assert.deepEqual(w.x.readingOf(d).reading.untested, LABEL, "R30");
-  assert.deepEqual(w.x.readingFor(d, "class:admin").reading.untested, LABEL, "R27");
+  const admin = w.x.readingFor(d, "class:admin");
+  assert.ok(admin.ok && admin.reading);
+  assert.deepEqual(admin.reading.untested, LABEL, "R27");
   const hidden = w.x.readingFor(d, "member:outsider");
+  assert.ok(hidden.ok && hidden.reading);
   assert.deepEqual([hidden.bundle_id, hidden.reading.untested], [null, LABEL], "R27: the bundle withheld, the label with the reading");
   assert.deepEqual(/** @type {StoredReading} */ (JSON.parse(/** @type {ReadingRow} */ (w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading)).untested, LABEL, "recorded at the act");
 });
@@ -87,23 +92,31 @@ test("R74 R45 (control): a transcriber answering no label, or null, writes no un
   for (const untested of [undefined, null]) {
     const { w, d, run } = await heldScan({ untested });
     const r = await run();
-    assert.equal(r.body.transcription.written, true);
-    assert.equal("untested" in r.body.transcription, false, String(untested));
+    const tr = r.body.transcription;
+    assert.ok(tr && typeof tr === "object" && "written" in tr);
+    assert.equal(tr.written, true);
+    assert.equal("untested" in tr, false, String(untested));
     assert.equal("untested" in w.x.readingOf(d).reading, false, String(untested));
-    assert.equal("untested" in w.x.readingFor(d).reading, false, String(untested));
+    const got = w.x.readingFor(d);
+    assert.ok(got.ok && got.reading);
+    assert.equal("untested" in got.reading, false, String(untested));
   }
 });
 
 test("R74: a later unlabelled transcription of the remaining pages keeps the earlier label unchanged, and a later act's own label is answered in its transcription only; a re-read (R34) keeps it too", async () => {
   const { w, d, tr, run } = await heldScan({ untested: LABEL,
     answer: () => ({ ok: true, engine: "claude-test", version: "1", pages: [{ page: 1, text: "AI text of page 1" }] }) });
-  assert.equal((await run()).body.transcription.written, true);
+  const a = (await run()).body.transcription;
+  assert.ok(a && typeof a === "object" && "written" in a);
+  assert.equal(a.written, true);
   /* second act: the bar now held, no label; only page 2 is left */
   tr.state.untested = undefined;
   tr.state.answer = (pages) => ({ ok: true, engine: "claude-test", version: "2", pages: pages.map((p) => ({ page: p, text: `AI text of page ${p}` })) });
   const b = await run();
-  assert.deepEqual([b.body.transcription.written, b.body.transcription.pages], [true, [2]]);
-  assert.equal("untested" in b.body.transcription, false, "this act carried none");
+  const bt = b.body.transcription;
+  assert.ok(bt && typeof bt === "object" && "written" in bt && "pages" in bt);
+  assert.deepEqual([bt.written, bt.pages], [true, [2]]);
+  assert.equal("untested" in bt, false, "this act carried none");
   assert.deepEqual(w.x.readingOf(d).reading.untested, LABEL, "no later bar removes it");
   /* a later act under another label: the stored one stays, the act's own is answered beside it */
   const other = { ...LABEL, set: "t-set", set_version: 2 };
@@ -111,17 +124,21 @@ test("R74: a later unlabelled transcription of the remaining pages keeps the ear
   w.rows(`DELETE FROM capture_text WHERE capture_sha=? AND seq=2`, d);
   tr.state.untested = other;
   const c = await run();
-  assert.equal(c.body.transcription.written, true);
-  assert.deepEqual(c.body.transcription.untested, other);
+  const ct = c.body.transcription;
+  assert.ok(ct && typeof ct === "object" && "written" in ct && "untested" in ct);
+  assert.equal(ct.written, true);
+  assert.deepEqual(ct.untested, other);
   assert.deepEqual(w.x.readingOf(d).reading.untested, LABEL);
   /* R34: a re-read over the labelled reading keeps the label */
   w.rows(`DELETE FROM capture_text WHERE capture_sha=? AND seq=2`, d);
   const re = await pressThenPass(w, d, { OCR_WORKER: member(() => ocrAnswer([2])) });
+  assert.ok(re.x && typeof re.x === "object" && "written" in re.x);
   assert.equal(re.x.written, true);
   assert.deepEqual(w.x.readingOf(d).reading.untested, LABEL);
   /* control: a re-read over a reading no labelled act wrote adds none */
   const v = await heldScan({});
   const plain = await pressThenPass(v.w, v.d, { OCR_WORKER: member(() => ocrAnswer([1, 2])) });
+  assert.ok(plain.x && typeof plain.x === "object" && "written" in plain.x);
   assert.equal(plain.x.written, true);
   assert.equal("untested" in v.w.x.readingOf(v.d).reading, false);
 });
@@ -176,7 +193,9 @@ test("R75 (controls): a refusal carrying its own row's translation keeps it; ano
   for (const answer of [workerRefusal("SOME_OTHER_CODE", 400), { ok: false, reason: "busy" }]) {
     const v = await heldScan({ answer: () => answer });
     const x = await v.run();
-    assert.deepEqual([x.status, x.body.ok, x.body.transcription.performed, x.body.transcription.written], [200, true, false, false]);
+    const xt = x.body.transcription;
+    assert.ok(xt && typeof xt === "object" && "performed" in xt && "written" in xt);
+    assert.deepEqual([x.status, x.body.ok, xt.performed, xt.written], [200, true, false, false]);
     assert.equal("says" in x.body, false, answer.reason);
   }
 });

@@ -55,12 +55,21 @@ const stub = (body, status) => ({ calls: [], async fetch(path) { this.calls.push
 /* Each relay, called as the control plane calls it, answering a Response. */
 /** @type {{pdfstructure: Relay, acquire: Relay}} */
 const RELAYS = {
-  pdfstructure: (store, h) => pdfStructureOp(new URL(`https://p/?op=pdfstructure&sha256=${SHA}`), { CAPTURES: { get() {} } }, store,
-    { ...h, storageAbsent, requiredArgument, cls: "member", session: true, caps: new Set(["contribute"]), viewer: "member:m1",
-      author: "member:m1", storeName: "bio" }),
+  pdfstructure: async (store, h) => {
+    /* every set this relay is handed carries the plane's json (HANDED.pdfstructure) */
+    assert.ok(h.json);
+    const reply = await pdfStructureOp(new URL(`https://p/?op=pdfstructure&sha256=${SHA}`), { CAPTURES: { get() {} } }, store,
+      { ...h, json: h.json, storageAbsent, requiredArgument, cls: "member", session: true, caps: new Set(["contribute"]), viewer: "member:m1",
+        author: "member:m1", storeName: "bio" });
+    /* the module states its reply only as an object; here it is the Response the handed helpers make */
+    assert.ok(reply instanceof Response);
+    return reply;
+  },
   // fixtures-own: input acquireReadingOp is this module's own function: the acquire answer is its argument, the capture's answer it reads the digest of
   acquire: async (store, h) => {
     const out = await acquireReadingOp({ ok: true, document: { capture: { sha256: SHA } } }, store, { ...h, storeName: "bio" });
+    /* a relayed refusal or silence: the Response the handed helpers (or the module's own json) make */
+    assert.ok("response" in out && out.response instanceof Response);
     return out.response;
   },
 };
@@ -172,7 +181,8 @@ test("R64: a reply that is no answer at all (not JSON, an array, a thrown fetch,
   for (const [label, h] of Object.entries(HANDED.acquire)) {
     const out = await acquireReadingOp({ ok: true, document: { capture: { sha256: SHA } } },
       stub({ ok: true, result: { reading: { found: false }, text_units: [{ seq: 0 }] } }, 200), { ...h, storeName: "bio" });
-    assert.equal(out.response, undefined, `acquire ${label}`);
+    assert.equal("response" in out ? out.response : undefined, undefined, `acquire ${label}`);
+    assert.ok("body" in out);
     assert.deepEqual([out.body.document.reading, out.body.document.text_units], [{ found: false }, [{ seq: 0 }]], `acquire ${label}`);
   }
 });

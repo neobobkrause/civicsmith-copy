@@ -12,16 +12,16 @@ import { extractionOps } from "../../../src/extraction/index.mjs";
 import { WORD } from "./words.mjs";
 import { pageTranscribeOp } from "../../../src/extraction/ops.mjs";
 /** @import { FreshStore, I2Text, TestEntry } from "./fixture.mjs" */
-/** @import { Transcriber, PageTranscribeCall, Fields } from "../../../src/extraction/index.mjs" */
+/** @import { Transcriber, PageTranscribeCall, Fields, ExtractionOpBody } from "../../../src/extraction/index.mjs" */
 /** @import { ExtractionStamps, StoreStub } from "../../../src/extraction/ops.mjs" */
 /** @import { Refusal, ServedAccount } from "../../../src/ai-accounts/index.mjs" */
 /** What the stand-in's `transcribe` is asked (reading-pipeline R29), the members these tests read. @typedef {{pages: number[], account?: {key?: unknown}}} TranscribeAsk */
 /** What the AI path answers: a function of the pages asked, or the answer itself. @typedef {((pages: number[], q: TranscribeAsk) => unknown) | {[member: string]: unknown} | string | null} AiAnswer */
 /**
  * What the stand-in transcriber answers at each step.
- * @typedef {{deployable?: unknown, account?: Refusal | ServedAccount | null, limit?: unknown, away?: unknown, answer?: AiAnswer}} TranscriberOptions
+ * @typedef {{deployable?: unknown, account?: Refusal | ServedAccount | null, limit?: unknown, away?: Fields | null | undefined | false, answer?: AiAnswer}} TranscriberOptions
  */
-/** A refusal a test makes, in the shape of the ones relayed. @typedef {{ok: false, reason: string, code: string, check: string, translation: string, [member: string]: unknown}} TestRefusal */
+/** A refusal a test makes, in the shape of the ones relayed. @typedef {{ok: false, reason: string, code: string, check: string, translation: string, detail: string, [member: string]: unknown}} TestRefusal */
 
 const SENTINEL = "sk-ant-SENTINEL-KEY-5050";
 /** @type {PageTranscribeCall} */
@@ -58,7 +58,7 @@ function transcriber({ deployable = true, account = null, limit = null, away = n
   const calls = { transcription: [], transcribe: [] };
   /** @type {Transcriber} */
   const t = {
-    deployable: typeof deployable === "function" ? deployable : () => deployable,
+    deployable: typeof deployable === "function" ? () => deployable() : () => deployable,
     keptAway: () => away,
     transcription: (arg) => { calls.transcription.push(arg);
       return { member: arg.member, project: arg.project, at: arg.at, act: `transcribe:t50:${arg.at}`,
@@ -90,7 +90,7 @@ async function heldScan(opts = {}, { text = SCAN } = {}) {
 const DECLINED = { ok: false, reason: "MODEL_REFUSED", code: "MODEL_REFUSED", detail: "d", worker: "agent-worker", status: 502, ending: "refused",
   model_error: "overloaded_error", model_status: 529 };
 /** @type {(code: string, extra?: {[member: string]: unknown}) => TestRefusal} */
-const refusalOf = (code, extra = {}) => ({ ok: false, reason: code, code, check: "C-9.9", translation: `words of ${code}`, ...extra });
+const refusalOf = (code, extra = {}) => ({ ok: false, reason: code, code, check: "C-9.9", translation: `words of ${code}`, detail: `detail of ${code}`, ...extra });
 /* The four places a refusal can come from, each given the refusal: the paying account, a limit, the keep-away check,
    and agent-worker after the post. */
 /** @type {{[way: string]: (r: TestRefusal) => TranscriberOptions}} */
@@ -157,7 +157,9 @@ test("R71 (T50; N1066): the paying account's key goes to `transcribe` and nowher
   }
   /* control: the key reaches `transcribe` (so the searches above are not vacuous) and the sentinel is what is searched for */
   const { tr, run } = await heldScan();
-  assert.equal((await run()).body.transcription.written, true);
+  const tx = (await run()).body.transcription;
+  assert.ok(tx && typeof tx === "object" && "written" in tx);
+  assert.equal(tx.written, true);
   assert.equal(tr.calls.transcribe[0].account.key, SENTINEL, "transcribe is handed the key");
   assert.equal(JSON.stringify(tr.calls.transcribe[0].account).includes("SENTINEL"), true);
 });
@@ -173,7 +175,9 @@ test("R71 R72 (T50; N1066): a `deployable()` answering anything but exactly true
   }
   const ok = await heldScan({ deployable: true });
   const r = await ok.run();
-  assert.deepEqual([r.status, r.body.transcription.written], [200, true]);
+  const tx = r.body.transcription;
+  assert.ok(tx && typeof tx === "object" && "written" in tx);
+  assert.deepEqual([r.status, tx.written], [200, true]);
 });
 
 /* ---- R72: the door's trace and memberRef ---- */
@@ -204,7 +208,9 @@ const op = (w, d, store, stamps, query = "") => withEntry(pdfEntry(SCAN, 3),
 test("R72 (T50; N1082): `pageTranscribe` and `pageTranscribeOp` called with the plane's door stamps trace t1 and memberRef m1 reach the registered transcriber's `transcription` with exactly those two strings", async () => {
   /* the Durable Object half, called directly */
   const a = await heldScan();
-  assert.equal((await a.run({ trace: "t1", memberRef: "m1" })).body.transcription.written, true);
+  const tx = (await a.run({ trace: "t1", memberRef: "m1" })).body.transcription;
+  assert.ok(tx && typeof tx === "object" && "written" in tx);
+  assert.equal(tx.written, true);
   assert.deepEqual(a.tr.calls.transcription.map(({ trace, memberRef }) => [trace, memberRef]), [["t1", "m1"]]);
   assert.deepEqual(Object.keys(a.tr.calls.transcription[0]).sort(), ["at", "member", "memberRef", "project", "trace"]);
   assert.equal(a.tr.calls.transcription[0].member, "member:m1", "the stamps beside `by` are unchanged");
@@ -213,8 +219,12 @@ test("R72 (T50; N1082): `pageTranscribe` and `pageTranscribeOp` called with the 
   /** @type {URL[]} */
   const asked = [];
   const out = await op(b.w, b.d, storeFor(b.w, asked), stampsOf({ trace: "t1", memberRef: "m1" }));
+  /* the reply is what `helpers.json` made: `{b, s}` */
+  assert.ok("s" in out && "b" in out && out.b && typeof out.b === "object" && "transcription" in out.b);
+  const ot = out.b.transcription;
+  assert.ok(ot && typeof ot === "object" && "written" in ot);
   assert.equal(out.s, 200);
-  assert.equal(out.b.transcription.written, true);
+  assert.equal(ot.written, true);
   assert.equal(asked[0].searchParams.get("trace"), "t1");
   assert.equal(asked[0].searchParams.get("memberRef"), "m1");
   assert.deepEqual(b.tr.calls.transcription.map(({ trace, memberRef }) => [trace, memberRef]), [["t1", "m1"]]);
@@ -254,9 +264,13 @@ test("R72 (T50; N1082; control): a `trace` or `memberRef` in the url's own query
   assert.deepEqual(Object.keys(a.tr.calls.transcription[0]).sort(), KEYS_NONE);
   /* the object's route reads the stamps' query, and a body carrying the names changes nothing */
   const b = await heldScan();
+  /** @type {ExtractionOpBody & {trace: string, memberRef: string, sha256: string}} a body carrying names the route never reads */
+  const body = { trace: "from-body", memberRef: "from-body", sha256: b.d };
   const route = extractionOps(b.w.x, new URL(`http://x/pagetranscribe?sha256=${b.d}&cls=member&session=1&caps=contribute&viewer=class:admin&author=member:m1&store=bio`),
-    { trace: "from-body", memberRef: "from-body", sha256: b.d }, {});
-  assert.equal((await withEntry(pdfEntry(SCAN, 3), () => route.pagetranscribe())).body.transcription.written, true);
+    body, {});
+  const tx = (await withEntry(pdfEntry(SCAN, 3), () => route.pagetranscribe())).body.transcription;
+  assert.ok(tx && typeof tx === "object" && "written" in tx);
+  assert.equal(tx.written, true);
   assert.deepEqual(Object.keys(b.tr.calls.transcription[0]).sort(), KEYS_NONE);
 });
 
@@ -273,7 +287,9 @@ test("R72 (T50; N1082): this module reads, stores and answers neither string: no
     assert.doesNotMatch(JSON.stringify(w.x.readingFor(d, "class:admin")), /TRACE-ID-7788|MEMBER-REF-9911/);
   }
   const { w, d, run } = await heldScan();
-  assert.equal((await run({ trace: T, memberRef: M })).body.transcription.written, true);
+  const tx = (await run({ trace: T, memberRef: M })).body.transcription;
+  assert.ok(tx && typeof tx === "object" && "written" in tx);
+  assert.equal(tx.written, true);
   assert.doesNotMatch(JSON.stringify(w.x.readingFor(d, "class:admin")), /TRACE-ID-7788|MEMBER-REF-9911/, "op=reading");
   assert.doesNotMatch(stored(w), /TRACE-ID-7788|MEMBER-REF-9911/);
 });

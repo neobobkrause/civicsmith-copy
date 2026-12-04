@@ -128,8 +128,10 @@ test("R69: a hook's refusal is reported with the reading and never undoes it; af
     const got = present(await out.afterRead);
     assert.deepEqual(got.ran, []);
     assert.equal(got.failed.length, 1);
-    assert.equal(got.failed[0].module, "reading-pipeline");
-    assert.match(got.failed[0].error, /thrown|rejected/);
+    const f0 = got.failed[0];
+    assert.ok(f0 && typeof f0 === "object" && "module" in f0 && "error" in f0 && typeof f0.error === "string");
+    assert.equal(f0.module, "reading-pipeline");
+    assert.match(f0.error, /thrown|rejected/);
     assert.ok(w.one(`SELECT 1 AS x FROM readings WHERE capture_sha=?`, S2), "the reading stands");
   }
 });
@@ -161,12 +163,16 @@ test("R69 R34: a re-read that writes its reading calls afterRead once after the 
   assert.equal(x.written, true);
   assert.equal(rec.calls.length, 1);
   assert.deepEqual([rec.calls[0]?.captureSha, rec.calls[0]?.captureClass, rec.calls[0]?.inTransaction], [d, "generic", false]);
-  assert.ok(rec.calls[0].reading.reextracted, "the re-read's own reading");
+  const recorded = rec.calls[0].reading;
+  assert.ok(recorded && typeof recorded === "object" && "reextracted" in recorded);
+  assert.ok(recorded.reextracted, "the re-read's own reading");
   assert.deepEqual(x.after_read, { ran: ["events"], failed: [{ module: "people", error: "boom" }] });
   /* a re-read that writes nothing calls nothing */
   const none = await withEntry({ format: "pdf", structure: async () => ({ ok: true, text: i2([{ page: 0, text: "All text" }]), pages: 1, notes: [] }) },
     () => w.x.pdfStructure({ ocr: "1", sha: d, viewer: "class:admin", author: "member:m1", env: { OCR_WORKER: member(() => ocrAnswer([])) } }));
-  assert.equal(none.body.reextraction.written, false);
+  const noneRe = none.body.reextraction;
+  assert.ok(noneRe && typeof noneRe === "object" && "written" in noneRe);
+  assert.equal(noneRe.written, false);
   assert.equal(rec.calls.length, 1);
 });
 

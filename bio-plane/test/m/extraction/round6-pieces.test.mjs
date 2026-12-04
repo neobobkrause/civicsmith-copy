@@ -33,7 +33,8 @@ async function home(text, { project = null } = {}) {
   rows.set(d, row);
   await evidence.put(`bio/captures/${d}`, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct: "text/plain", format: "undetermined", fromText: true });
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const provenanceText = JSON.stringify({ documents: [document] });
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: provenanceText, sha256: sha(provenanceText) } : null);
   return { w, d, bytes };
 }
 /** @type {(w: FreshStore, term: string) => number} */
@@ -42,7 +43,9 @@ const fts = (w, term) => w.rows(`SELECT rowid FROM capture_text_fts WHERE captur
 test("R90 (G13): the 12,000,060 B text is read to its last line by the ledger's ticks, a piece each: midway a search finds only what is read and the reading says it has more; at the end ENDMARKER is in the index, the state is whole, every word is read and the entry ends", { timeout: 300_000 }, async () => {
   const { w, d, bytes } = await home(longLog());
   assert.equal(bytes.length, 12000060);
-  assert.equal(w.x.readingFor(d, "class:admin").found, false, "the walker's state: nothing read");
+  const before = w.x.readingFor(d, "class:admin");
+  assert.ok(before.ok);
+  assert.equal(before.found, false, "the walker's state: nothing read");
   let ticks = 0, answer, midway = null;
   do {
     answer = await w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {} });
@@ -52,17 +55,23 @@ test("R90 (G13): the 12,000,060 B text is read to its last line by the ledger's 
   } while (answer.more === true && ticks < 100);
   assert.ok(ticks > 6 && ticks < 100, `read in ${ticks} ticks`);
   assert.equal(answer.read, true, "the last tick reads the last piece");
-  assert.equal(present(midway).reading.more, true, "midway the reading says it has more");
-  assert.ok(present(midway).reading.read_through > 0 && present(midway).reading.read_through < present(midway).reading.total, "and how far");
+  const mid = present(midway).reading;
+  assert.ok(mid.ok);
+  assert.equal(mid.more, true, "midway the reading says it has more");
+  const through = mid.read_through, total = mid.total;
+  assert.ok(typeof through === "number" && typeof total === "number" && through > 0 && through < total, "and how far");
   assert.equal(present(midway).end, 0, "midway a search finds only what is read: the last line is not found");
   assert.ok(present(midway).some > 0);
   assert.equal(present(midway).state, "partial", "never stated whole while more follows");
   const got = w.x.readingFor(d, "class:admin");
+  assert.ok(got.ok && got.reading);
   assert.deepEqual([got.more, got.read_through, got.total], [false, 12000060, 12000060]);
   assert.equal(got.reading.words_read, got.reading.words_total, "every word is read");
   assert.equal(fts(w, "ENDMARKER"), 1, "R-STOP: the last line is in the index");
   const st = w.x.unitsOf(d);
-  assert.deepEqual([st.state, st.counts.offered, st.counts.written, st.counts.over_bound], ["whole", LINES + 1, LINES + 1, 0]);
+  const counts = st.counts;
+  assert.ok(counts && typeof counts === "object" && "offered" in counts && "written" in counts && "over_bound" in counts);
+  assert.deepEqual([st.state, counts.offered, counts.written, counts.over_bound], ["whole", LINES + 1, LINES + 1, 0]);
   const last = w.one(`SELECT seq, text FROM capture_text WHERE capture_sha=? ORDER BY seq DESC LIMIT 1`, d);
   assert.deepEqual([present(last).seq, present(last).text], [LINES, "ENDMARKER"]);
   assert.ok(w.one(`SELECT ref FROM capture_text WHERE capture_sha=? AND seq=?`, d, LINES - 5), "a passage near the end is in the index with its address");
@@ -77,6 +86,7 @@ test("R90 (control): a text within one piece (4,000 lines, 400 KB) is complete a
   const r = await w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {} });
   assert.deepEqual([r.ok, r.read, r.more], [true, true, undefined], JSON.stringify(r));
   const got = w.x.readingFor(d, "class:admin");
+  assert.ok(got.ok);
   assert.deepEqual([got.more, got.read_through === got.total], [false, true]);
   assert.equal(w.x.unitsOf(d).state, "whole");
   assert.equal(fts(w, "ENDMARKER"), 1);
@@ -86,7 +96,9 @@ test("R90 (control): a viewer who may not see the text's bundle gets no tick of 
   const { w, d } = await home(longLog().slice(0, 2_000_000), { project: "PROJ-9" });
   const r = await w.x.readHeld({ sha: d, kind: "reading", viewer: "member:outsider" });
   assert.deepEqual([r.read, r.why], [false, "NO_HOME"]);
-  assert.equal(w.x.readingFor(d, "class:admin").found, false);
+  const got = w.x.readingFor(d, "class:admin");
+  assert.ok(got.ok);
+  assert.equal(got.found, false);
 });
 
 /* G14: every format is continued, not only text. */
@@ -101,7 +113,8 @@ async function homeOf(bytes, { ct, format, fromText = false }) {
   rows.set(d, row);
   await evidence.put(`bio/captures/${d}`, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct, format, fromText });
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const provenanceText = JSON.stringify({ documents: [document] });
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: provenanceText, sha256: sha(provenanceText) } : null);
   return { w, d };
 }
 /** @param {FreshStore} w @param {string} d @param {(f: () => Promise<Fields>) => Promise<Fields>} [run] */
@@ -119,6 +132,7 @@ const paged = (w, d) => {
   do {
     const q = new URLSearchParams({ sha256: d, store: "bio", viewer: "class:admin", ...(after === null ? {} : { after: String(after) }) });
     const page = extractionOps(w.x, new URL(`http://x/reading?${q}`), null, {}).reading();
+    assert.ok(page.ok && page.text_units);
     out.push(...page.text_units); after = page.next;
   } while (after !== null && ++guard < 40);
   return out;
@@ -129,10 +143,13 @@ test("R91 R90 (G14): a 6,000-paragraph .docx is read to its last paragraph in pi
   const { w, d } = await homeOf(docx(body), { ct: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", format: "docx" });
   const first = await w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {} });
   assert.deepEqual([first.read, first.more], [true, true], JSON.stringify(first));
-  assert.equal(w.x.readingFor(d, "class:admin").completeness.state, "partial");
+  const midway = w.x.readingFor(d, "class:admin");
+  assert.ok(midway.ok && midway.completeness);
+  assert.equal(midway.completeness.state, "partial");
   assert.equal(fts(w, "ENDMARKER"), 0);
   await toEnd(w, d);
   const got = w.x.readingFor(d, "class:admin");
+  assert.ok(got.ok && got.completeness);
   assert.deepEqual([got.completeness.state, got.more], ["whole", false]);
   assert.equal(fts(w, "ENDMARKER"), 1, "R-STOP: the tail is searchable");
   assert.equal(got.units_total, 6000);
@@ -152,7 +169,11 @@ test("R91 R90 (G14): a 300-page dense PDF (9 KB a page) is read to its last page
   const ticks = await toEnd(w, d, (f) => withEntry(entry, f));
   assert.ok(ticks >= 2, `${ticks} ticks`);
   const st = w.x.unitsOf(d);
-  assert.deepEqual([st.state, st.counts.written, st.counts.over_bound], ["whole", 300, 0]);
+  const counts = st.counts;
+  assert.ok(counts && typeof counts === "object" && "written" in counts && "over_bound" in counts);
+  assert.deepEqual([st.state, counts.written, counts.over_bound], ["whole", 300, 0]);
   assert.equal(fts(w, "ENDMARKER"), 1);
-  assert.deepEqual(w.x.readingFor(d, "class:admin").unread_pages ?? [], []);
+  const got = w.x.readingFor(d, "class:admin");
+  assert.ok(got.ok);
+  assert.deepEqual(got.unread_pages ?? [], []);
 });

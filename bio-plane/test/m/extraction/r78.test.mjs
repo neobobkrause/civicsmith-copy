@@ -28,7 +28,9 @@ test("R78 R27: a reading written with a capture format answers `format` equal to
   const row = f.one("SELECT capture_format FROM readings WHERE capture_sha=?", f.digest);
   assert.ok(row);
   assert.equal(row.capture_format, "html");
-  assert.equal(f.x.readingFor(f.digest, "class:admin").format, "html");
+  const got = f.x.readingFor(f.digest, "class:admin");
+  assert.ok(got.ok);
+  assert.equal(got.format, "html");
 });
 
 test("R78 R27 (control): a reading that holds no capture format answers no `format` key", async () => {
