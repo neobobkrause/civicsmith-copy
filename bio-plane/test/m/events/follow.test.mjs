@@ -8,11 +8,14 @@ import { world, testView, sha, MEMBER } from "./fixture.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 import { parse as legistarParse } from "../../../../legistar-reader/index.mjs";
 import { courtlistenerDocket } from "../../../../court-doctypes/index.mjs";
-/** @import { EventView } from "../../../src/events/index.mjs" */
-/** @import { SqlRow, SqlValue } from "../../../src/membership/index.mjs" */
+/** @import { Events, EventView } from "../../../src/events/index.mjs" */
+/** @import { CaptureOptions } from "./fixture.mjs" */
+/** @import { SqlRow, SqlValue, SqlBinding } from "../../../src/membership/index.mjs" */
 /** @import { VocabularyEntry } from "../../../../jurisdictions/types.mjs" */
 
-/** @typedef {ReturnType<typeof world>} World */
+/** A world as a capture is held in it. @typedef {{capture: (name: string, options?: CaptureOptions) => string}} CaptureWorld */
+/** A world as one row is read from it. @typedef {{one: (q: string, ...a: (SqlBinding | boolean)[]) => SqlRow | null}} RowWorld */
+/** A world as its events are read. @typedef {{ev: Events}} EventsWorld */
 
 const FIX = new URL("../../../../legistar-reader/test/fixtures/", import.meta.url);
 /** @param {string} name */
@@ -23,7 +26,7 @@ const MARKERS = { vocabulary: { meeting_markers: [{ marker: "cancelled", pattern
 const ALL = { from: "2023-10-01", to: "2026-10-06" };
 
 /* A Legistar capture held in the record: the fixture's body read by legistar-reader, as reading-pipeline stores it. */
-/** @param {World} w @param {string} name @param {{body?: unknown, locator?: unknown, at?: string | null}} [options] @returns {string} the capture's sha */
+/** @param {CaptureWorld} w @param {string} name @param {{body?: unknown, locator?: unknown, at?: string | null}} [options] @returns {string} the capture's sha */
 function legistar(w, name, { body = null, locator = null, at = null } = {}) {
   const f = body ? { locator, body, captured_at: at || "2026-10-05T22:00:00Z" } : load(name);
   const parsed = legistarParse({ locator: f.locator, text: JSON.stringify(f.body), view: MARKERS, at: f.captured_at });
@@ -42,10 +45,10 @@ function setup({ zone = GOLD.zone, votes = "none" } = {}) {
 }
 /** @param {string} s */
 const iso = (s) => new Date(s).toISOString().replace(/\.000Z$/, "Z");
-/** @param {World} w @param {unknown} id @returns {SqlValue | null} */
+/** @param {RowWorld} w @param {unknown} id @returns {SqlValue | null} */
 const eventOf = (w, id) => w.one(`SELECT target_id FROM event_sources WHERE source_key=?`, `legistar:event:${id}`)?.target_id ?? null;
 /* The event as read by the member: the read's own view, which every use below reads. */
-/** @param {World} w @param {unknown} eventId @returns {EventView} */
+/** @param {EventsWorld} w @param {unknown} eventId @returns {EventView} */
 const viewOf = (w, eventId) => {
   const read = w.ev.readEvent({ eventId, viewer: MEMBER });
   if (!read.ok || !read.found) assert.fail(`event ${String(eventId)} is not read`);
