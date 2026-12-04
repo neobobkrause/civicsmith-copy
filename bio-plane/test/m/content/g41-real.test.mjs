@@ -9,6 +9,7 @@ import { fresh, bundle, bucket, doc, sha } from "../extraction/fixture.mjs";
 import { registeredHomes } from "../provenance/fixtures.mjs";
 import { contentOf } from "../../../src/content/index.mjs";
 /** @import { CellsRead, CellsNotRead, ReadingGiven, ReadingBody } from "../../../src/content/index.mjs" */
+/** @import { ExtractionSeam, ProvenanceSeam } from "../../../src/content/index.mjs" */
 /** @import { TypedCellAt } from "../../../src/content/notice.mjs" */
 /** `cellsAt`'s answer where cells were made. @typedef {Exclude<CellsRead, CellsNotRead>} CellsMade */
 
@@ -44,15 +45,30 @@ async function home(lines) {
   bundle(w.s, "INFO-1");
   await evidence.put(`bio/captures/${d}`, bytes);
   const document = doc({ digest: d, bytes: bytes.length, ct: "text/csv", format: "csv", fromText: true });
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const manifest = JSON.stringify({ documents: [document] });
+  /* the bundle's provenance file as record-core holds a live inline file: its text and that text's digest */
+  const held = { text: manifest, sha256: sha(new TextEncoder().encode(manifest)) };
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? held : null);
   /* The read, to its end: the cursor loop `readHeld` answers `more` for. */
   /** @type {{ok?: unknown, read?: unknown, more?: unknown} | null | undefined} */
   let out;
   do out = await w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {} }); while (out && out.more);
   assert.ok(out);
   assert.deepEqual([out.ok, out.read], [true, true], JSON.stringify(out).slice(0, 300));
-  const content = contentOf(w.ctx, { record: w.core, membership: w.membership, extraction: w.x,
-                                    provenance: { capturesOf: () => [], onTestimony: () => ({ ok: true }) } });
+  /* extraction's real reader, handed to content through the seam content reads it by (R30, R36, R51, R98, R24) */
+  const x = w.x;
+  /** @type {ExtractionSeam} */
+  const extraction = {
+    readingOf: (s) => x.readingOf(s),
+    unitsOf: (s, ask) => x.unitsOf(s, ask),
+    capturesReadFor: (b) => x.capturesReadFor(b),
+    cellsOf: (s, sheet, ask) => x.cellsOf(s, sheet, ask),
+    onReading: (m, fn) => x.onReading(m, fn),
+  };
+  /** @type {ProvenanceSeam} a register that holds no capture for the bundle; no version chain is asked here */
+  const provenance = { capturesOf: () => [], onTestimony: () => ({ ok: true }),
+                       versionChain: () => { throw new Error("no version chain is asked in this test"); } };
+  const content = contentOf(w.ctx, { record: w.core, membership: w.membership, extraction, provenance });
   content.migrate();
   const sheet = (bodyOf(w.x.readingOf(d)).cells_held || [])[0];
   const cite = (/** @type {{kind: string, range?: string, cell?: string}} */ extent) => {

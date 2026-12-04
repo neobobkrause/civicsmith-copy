@@ -148,11 +148,12 @@ import { boundOf } from "../read-bounds.mjs";
  * @property {(bundleId: string) => readonly HeldCaptureGiven[]} capturesOf
  * @property {(ask: VersionChainAsk) => VersionChainGiven} versionChain
  * @property {((module: string, spec: TestimonySpec) => {readonly ok?: unknown, readonly code?: unknown, readonly reason?: unknown} | null | undefined) | undefined} [onTestimony]
+ * @property {((sha: string) => readonly {readonly sha256: string, readonly bytes: number}[] | null) | undefined} [partsOf] the parts of a whole held in parts (its R78), which `readRange` asks; this module never calls it
  */
 /** R59: the capture store `readRange` reads through: record-core's evidence store and provenance's parts. @typedef {{core: RecordCore, provenance: ProvenanceSeam}} CaptureStore */
 /**
- * Seam (`acquisition`, not yet converted, its R113): a capture's bytes `[offset, offset + length)` by its whole digest,
- * or a refusal.
+ * `acquisition.readRange` (its R113) as this module calls it: a capture's bytes `[offset, offset + length)` by its
+ * whole digest, or a refusal. Acquisition's own, or a test's.
  * @typedef {(store: CaptureStore, sha: string, offset: number, length: number) => Promise<Uint8Array | {readonly ok: boolean, readonly reason: string}>} ReadRange
  */
 

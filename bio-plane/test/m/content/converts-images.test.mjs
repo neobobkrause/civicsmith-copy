@@ -50,7 +50,7 @@ function pdf(objs) {
   let pos = head.length;
   objs.forEach((o, i) => {
     offsets.push(pos);
-    const body = o.stream
+    const body = "dict" in o
       ? Buffer.concat([Buffer.from(`<< ${o.dict} /Length ${o.stream.length} >>\nstream\n`, "latin1"), o.stream,
                        Buffer.from("\nendstream", "latin1")])
       : Buffer.from(o.body, "latin1");
