@@ -47,10 +47,18 @@ export const CONTENT_OP_NAMES = Object.freeze(["content", "contentcrop", "conten
 export function contentOps(content, url, body) {
   /** @param {string} k @returns {string | null} */
   const q = (k) => url.searchParams.get(k);
+  /** Every parameter name the query holds, in order, a name repeated as often as it arrives (as `keys()` hands them).
+   *  @returns {string[]} */
+  const names = () => {
+    /** @type {string[]} */
+    const out = [];
+    url.searchParams.forEach((_v, k) => { out.push(k); });
+    return out;
+  };
   return {
     /* REC-83 / IC-84 (4): THE FIXED-KEY CONTENT READ (R17–R19). `extras` hands the read EVERY parameter name that
        arrived, so a predicate or a page is refused by name rather than ignored. */
-    content: () => content.contentRead({ id: q("id"), viewer: q("viewer"), extras: [...url.searchParams.keys()] }),
+    content: () => content.contentRead({ id: q("id"), viewer: q("viewer"), extras: names() }),
     /* D-419: the crop of a cited PDF image (R32). */
     contentcrop: () => content.cropOf({ contentId: q("id"), viewer: q("viewer") }),
     /* SK-7 (Bob's 5.7): MARKING A PASSAGE CITABLE (R15). `mintedBy` is the query's stamp and the body's is never read,

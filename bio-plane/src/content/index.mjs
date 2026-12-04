@@ -204,7 +204,7 @@ import { boundOf } from "../read-bounds.mjs";
 /** R21, `text-chain.gradeCeiling`: one attestation as the ceiling reads it. @typedef {{member: string, at: string, extent: AttestExtent | StoredAttestExtent}} Covering */
 /** R21: the members of an extent its target and its attestation scope are read from. @typedef {{readonly kind?: unknown, readonly page?: unknown, readonly rect?: unknown}} ExtentView */
 /** R21: a target a row presents to `text-chain`. @typedef {{page?: unknown, rect?: unknown}} ContentTarget */
-/** R43: what the attestation act is handed (the plane stamps `member` and `viewer`). @typedef {{captureSha?: unknown, member?: unknown, at?: unknown, extent?: unknown, note?: unknown, viewer?: unknown}} AttestTextArgs */
+/** R43: what the attestation act is handed (the plane stamps `member` and `viewer`). @typedef {{readonly captureSha?: unknown, readonly member?: unknown, readonly at?: unknown, readonly extent?: unknown, readonly note?: unknown, readonly viewer?: unknown}} AttestTextArgs */
 /** R43: an attestation `text-chain.checkAttestation` admitted: its member, its instant and its extent. @typedef {{member: string, at: string, extent: AttestExtent}} AdmittedAttestation */
 /** R43: `NO_READING`, a capture not read or not visible. @typedef {{ok: false, reason: "NO_READING", detail: string}} NoReading */
 /** C-52, R23–R26, R43: a refusal of the transcription's family, its row's fields and its own. @typedef {{ok: false, reason: TranscribeCode, code: TranscribeCode, check: string, translation: string, detail: string, readonly [field: string]: unknown}} TranscribeRefusal */
@@ -501,21 +501,23 @@ export function mintLabel(mintedBy) {
  *  a whole-document row, by `extentCovers`' own rule), the page and rect of a `pdf-page` or an image on a PDF page,
  *  and null for a kind whose coverage this module cannot evaluate, which is never answered with the whole
  *  document's ceiling.
- *  @param {string} kind @param {ExtentView} extent @returns {ContentTarget | null} */
+ *  @param {string} kind @param {unknown} extent the row's extent, read member by member @returns {ContentTarget | null} */
 function contentTarget(kind, extent) {
   if (kind === "document") return {};
-  if (kind === "pdf-page" || (kind === "image" && Number.isInteger(extent && extent.page)))
-    return { page: Number.isInteger(extent && extent.page) ? extent.page : null,
-             rect: Array.isArray(extent && extent.rect) ? extent.rect : null };
+  /** @type {Members} */
+  const e = isObj(extent) ? extent : {};
+  const page = e.page;
+  if (kind === "pdf-page" || (kind === "image" && Number.isInteger(page)))
+    return { page: typeof page === "number" && Number.isInteger(page) ? page : null, rect: listOf(e.rect) };
   return null;
 }
 
 /** THE ATTESTATION EXTENT OF A TRANSCRIPTION: exactly the portion the member typed, in `checkAttestation`'s grammar,
  *  so `extentCovers` answers the question it always answers. Null for a portion no attestation could scope (R23's
  *  C-52.5, refused before a typing of one can exist).
- *  @param {string} kind @param {ExtentView | null} extent @returns {AttestExtent | null} */
+ *  @param {string} kind @param {unknown} extent the row's extent, read member by member @returns {AttestExtent | null} */
 function transcriptionAttestExtent(kind, extent) {
-  /** @type {ExtentView} */
+  /** @type {Members} */
   const e = isObj(extent) ? extent : {};
   if (kind === "document") return { kind: "document" };
   const page = e.page, rect = listOf(e.rect);
@@ -538,7 +540,7 @@ function attestationShape(a) {
 /** R21/R25: what a transcription's attestations may raise — every attestation by somebody OTHER than the typist,
  *  scoped to the typed portion. Excluded here as well as refused at the act, so a row that somehow held one still
  *  could not rise on one member's word.
- *  @param {TypingHeld | null | undefined} tx @param {string} kind @param {ExtentView} extent @returns {Covering[]} */
+ *  @param {TypingHeld | null | undefined} tx @param {string} kind @param {unknown} extent the row's extent @returns {Covering[]} */
 function transcriptionCovering(tx, kind, extent) {
   const scope = transcriptionAttestExtent(kind, extent);
   if (!tx || !scope) return [];
@@ -619,7 +621,7 @@ export class Content {
     if (gate.scope === "member") return (id) => id ?? null;
     if (gate.scope === "DENY") return (id) => (id ? null : id ?? null);
     /** @type {Map<string, boolean>} */
-    const memo = new Map();
+    const memo = new Map([]);
     return (id) => {
       if (!id) return id ?? null;
       if (!memo.has(id)) memo.set(id, this.sees(id, viewer));
@@ -696,9 +698,9 @@ export class Content {
    *  @param {readonly KindedRow[]} rows @param {Map<string, string | null> | null} [memo] @returns {Map<string, string | null>} */
   #partKinds(rows, memo = null) {
     /** @type {Map<string, string | null>} */
-    const out = new Map();
+    const out = new Map([]);
     /** @type {Map<string, Map<string, RunAddress>>} */
-    const want = new Map();
+    const want = new Map([]);
     for (const r of rows) {
       if (!r || r.extent_kind === "document" || r.extent_kind === "pdf-page" || r.extent_kind === "image") continue;
       const ext = typeof r.extent === "string" ? safeJson(r.extent) : r.extent;
@@ -706,7 +708,7 @@ export class Content {
       const full = { ...ext, kind: r.extent_kind };
       const key = `${r.capture_sha}\u0000${canonicalExtent(full)}`;
       if (memo && memo.has(`kind\u0000${key}`)) { out.set(key, memo.get(`kind\u0000${key}`) ?? null); continue; }
-      if (!want.has(r.capture_sha)) want.set(r.capture_sha, new Map());
+      if (!want.has(r.capture_sha)) want.set(r.capture_sha, new Map([]));
       want.get(r.capture_sha)?.set(key, splitRun(full));
       out.set(key, null);
     }
@@ -801,6 +803,7 @@ export class Content {
     const tables = held && Array.isArray(held.tables) ? held.tables : null;
     const images = held && Array.isArray(held.images) ? held.images : null;
     const notion = held && Array.isArray(held.levels) ? held.levels : [];
+    /** @type {string[]} */
     const missing = [];
     if (notion.includes("sheets") && !sheets) missing.push(word("content.push.workbook_sheet_list"));
     if (notion.includes("paragraphs") && paragraphs === null) missing.push(word("content.push.paragraph_count"));
@@ -1008,11 +1011,11 @@ export class Content {
   citationPlan(citations) {
     const list = listOf(citations) || [];
     /** @type {CitationPlan} */
-    const plan = new Map();
+    const plan = new Map([]);
     /** @type {Map<string, string | null>} */
-    const byTarget = new Map();
+    const byTarget = new Map([]);
     /** @type {Map<string, CaptureContext>} */
-    const byCapture = new Map();
+    const byCapture = new Map([]);
     for (let i = 0; i < list.length; i++) {
       const cit = list[i];
       if (!isObj(cit) || typeof cit.target !== "string") continue;
@@ -1199,7 +1202,7 @@ export class Content {
   projectStandings(rows) {
     const ids = [...new Set(rows.map((r) => r.content_id))];
     /** @type {Map<string, {content_id: string, extent_kind: string, extent: string, minted_by: string, stale: number}>} */
-    const by = new Map();
+    const by = new Map([]);
     for (const r of /** @type {{content_id: string, extent_kind: string, extent: string, minted_by: string, stale: number}[]} its rows (R45: this module's own table) */ (
       this.#rows(`SELECT content_id, extent_kind, extent, minted_by, stale FROM content
                                   WHERE content_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids))))
@@ -1221,7 +1224,7 @@ export class Content {
   #attestationsOver(captures) {
     const ids = [...new Set((listOf(captures) || []).filter((c) => typeof c === "string" && c))];
     /** @type {Map<string, CaptureAttestationRow[]>} */
-    const by = new Map();
+    const by = new Map([]);
     if (!ids.length) return { by, truncated: false };
     const cap = Math.min(TEXT_SOURCE_LIMIT_DEFAULT * ids.length, TEXT_SOURCE_LIMIT_MAX);
     const page = /** @type {CaptureAttestationRow[]} its rows (CPDF-10, R39: this module's own table) */ (this.#rows(
@@ -1240,7 +1243,7 @@ export class Content {
   #transcriptionsOver(contentIds) {
     const ids = [...new Set((listOf(contentIds) || []).filter((c) => typeof c === "string" && c))];
     /** @type {Map<string, TypingHeld>} */
-    const by = new Map();
+    const by = new Map([]);
     if (!ids.length) return { by, truncated: false };
     const rows = /** @type {{content_id: string, transcriber: string, at: string, text_sha256: string}[]} its rows (R24, R39: this module's own table) */ (this.#rows(
       `SELECT content_id, transcriber, at, text_sha256 FROM transcriptions
@@ -1342,7 +1345,7 @@ export class Content {
     const txs = this.#transcriptionsOver([r.content_id]);
     const tx = txs.by.get(r.content_id) || null;
     /** @type {AttestationsOver} */
-    const atts = tx ? { by: new Map(), truncated: false } : this.#attestationsOver([r.capture_sha]);
+    const atts = tx ? { by: new Map([]), truncated: false } : this.#attestationsOver([r.capture_sha]);
     const standing = this.#standing(r, atts, txs, null, this.#partKinds([r]));
     const target = contentTarget(r.extent_kind, standing.extent);
     const txScope = tx ? transcriptionAttestExtent(r.extent_kind, standing.extent) : null;
@@ -1553,7 +1556,7 @@ export class Content {
   #transcriptionStanding(contentId) {
     const r = /** @type {ContentRow | null} its row (R45: this module's own table) */ (this.#one(`SELECT ${ROW_COLS} FROM content WHERE content_id=?`, contentId));
     if (!r) return null;
-    return this.#standing(r, { by: new Map(), truncated: false }, this.#transcriptionsOver([contentId]));
+    return this.#standing(r, { by: new Map([]), truncated: false }, this.#transcriptionsOver([contentId]));
   }
 
   /** The transcription a content id names, or C-52.8. Absent, invisible and not-a-typing are ONE answer.
@@ -1731,10 +1734,10 @@ export class Content {
    *  a row that is not an object, or a read that fails, answers null.
    *  @param {unknown} row R47's row (`NoticeRow`); anything that is not an object answers null @param {unknown} viewer
    *  @param {NoticeMemo | null} [memo] one read's memo; anything that is not a Map is a fresh one @returns {RowNotice | null} */
-  noticeForRow(row, viewer, memo = new Map()) {
+  noticeForRow(row, viewer, memo = new Map([])) {
     if (!isObj(row)) return null;
     const given = /** @type {NoticeRow} R45's read contract: a row of this module's own table, read by the caller (R47) */ (row);
-    try { return this.#noticeForRow(given, viewer, memo instanceof Map ? memo : new Map()); } catch { return null; }
+    try { return this.#noticeForRow(given, viewer, memo instanceof Map ? memo : new Map([])); } catch { return null; }
   }
 
   /** @param {NoticeRow} row @param {unknown} viewer @param {NoticeMemo} memo @returns {RowNotice} */
@@ -1749,7 +1752,7 @@ export class Content {
     /** @type {ChainRead[]} */
     const chains = [];
     /** @type {Map<string, VersionGiven>} */
-    const newerBySha = new Map();
+    const newerBySha = new Map([]);
     for (const addr of addresses) {
       const at = this.provenance.versionChain({ addressNorm: addr, at: row.capture_sha, limit: 1, viewer });
       if (!at.ok) {
@@ -1832,14 +1835,14 @@ export class Content {
    *  never throws.
    *  @param {unknown} row R47's row (`NoticeRow`); anything that is not an object answers null @param {unknown} captureSha
    *  @param {NoticeMemo | null} [memo] one read's memo; anything that is not a Map is a fresh one @returns {Candidate | null} */
-  passageAcross(row, captureSha, memo = new Map()) {
+  passageAcross(row, captureSha, memo = new Map([])) {
     if (!isObj(row) || typeof captureSha !== "string" || !/^[0-9a-f]{64}$/.test(captureSha)
         || captureSha === row.capture_sha) return null;
     const given = /** @type {NoticeRow} R45's read contract: a row of this module's own table, read by the caller (R47) */ (row);
     try {
       const extent = storedFields(given.extent);
       return this.#candidateAt(given, extent ? /** @type {Extent} the row's own extent (R2, R45: this module's own columns) */ ({ kind: given.extent_kind, ...extent }) : null, captureSha,
-        memo instanceof Map ? memo : new Map(),
+        memo instanceof Map ? memo : new Map([]),
         localize("content.index.candidate_same_extent_compared", "a CANDIDATE: a passage at the same extent of the capture compared, held at another address. It is not established to be the same passage, nor that capture the same work; extent-match is a sufficient signal for a candidate and never evidence of identity"));
     } catch { return null; }
   }
@@ -1859,7 +1862,7 @@ export class Content {
                content: cid };
     }
     /* END DEC-49 REGION is-passage-notice */
-    return { ok: true, ...this.#noticeForRow(r, viewer, new Map()), states: VERSION_NOTICE_STATES, grades: VERSION_NOTICE_GRADES,
+    return { ok: true, ...this.#noticeForRow(r, viewer, new Map([])), states: VERSION_NOTICE_STATES, grades: VERSION_NOTICE_GRADES,
              wrote: false, proposal_only: true,
              visible_to: localize("content.index.version_chains_visible_to", "the version chains here are the ones visible to you; a version filed in a project you were not invited to is not in them") };
   }
@@ -1960,6 +1963,7 @@ export class Content {
       /** @type {Members} */
       const extent = { ...(isObj(e) ? e : {}), kind: r.extent_kind };
       /* K4922: a window of a range over the call's bound is read call after call, each from the row the last named `next_row`; the row is inside the extent */
+      /** @type {number | null} */
       let from = null;
       if (fromRow !== null && fromRow !== undefined) {
         const box = extentBox(extent);
@@ -2097,7 +2101,7 @@ export class Content {
     if (!bytes)
       return { ok: false, reason: "CROP_CAPTURE_NOT_HELD", content_id: r.content_id, capture_sha: r.capture_sha,
                detail: localize("content.index.evidence_store_holds_no", "the evidence store holds no object under this row's capture, so no crop was made") };
-    const out = await cropImage(bytes, { kind: "image", page: e.page, rect: Array.isArray(e.rect) ? e.rect : null });
+    const out = await cropImage(bytes, { kind: "image", page: e.page, rect: listOf(e.rect) });
     if (!out || out.ok !== true)
       return { ok: false, reason: "CROP_NOT_DERIVABLE", content_id: r.content_id, derived: true,
                pdf_pixels_reason: out && typeof out.reason === "string" ? out.reason : null,
