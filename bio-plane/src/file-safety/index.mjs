@@ -116,14 +116,20 @@ const iso = (ms) => new Date(ms).toISOString();
 const json = (body, status = 200, headers = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 const parse = (s, fallback) => { try { return s == null ? fallback : JSON.parse(s); } catch { return fallback; } };
+/** @param {unknown} x @returns {string} */
 const shaOf = (x) => (typeof x === "string" ? x.trim().toLowerCase().replace(/^sha:/, "") : "");
+/** @param {unknown} n @param {number} d @param {number} max @returns {number} */
 const clamp = (n, d, max) => { const v = Math.floor(Number(n)); return Number.isFinite(v) && v >= 1 ? Math.min(v, max) : d; };
 /* R15, R31: a list's `limit`, the default when it names no number, else clamped to 1–1,000. */
+/** @param {unknown} n @returns {number} */
 const listLimit = (n) => { const v = Math.floor(Number(n)); return n === null || n === undefined || n === "" || !Number.isFinite(v) ? LIST.default : Math.min(Math.max(v, 1), LIST.max); };
+/** @param {unknown} x @returns {string | null} */
 const memberOf = (x) => (typeof x !== "string" || x === "" ? null : x.startsWith("member:") ? (x.slice(7) || null) : x);
+/** @param {number} ms @returns {string} */
 const monthOf = (ms) => iso(ms).slice(0, 7);
 const HOUR = 3_600_000;
 /* R15, R39: an instant (ms since the epoch, or a non-empty string `Date.parse` reads) as ms; else NaN. */
+/** @param {unknown} v @returns {number} */
 const msOf = (v) => (typeof v === "number" ? v : typeof v === "string" && v.trim() ? Date.parse(v) : NaN);
 /* R39, R40: the batches whose cadence this module states. */
 export const FILE_WORK_BATCHES = Object.freeze(["scan", "render", "deeper", "forward", "reputation"]);

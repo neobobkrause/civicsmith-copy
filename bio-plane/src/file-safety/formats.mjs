@@ -22,6 +22,8 @@ export const HEAD_MAX = 4 * SAFE_VIEW_TEXT_MAX;
 const TAIL_READ = 65_536 + 22;
 
 /* The office and OpenDocument entries in the order a container is asked to name itself. */
+/** @typedef {typeof docxEntry | typeof xlsxEntry | typeof pptxEntry | typeof odtEntry | typeof odsEntry | typeof odpEntry} ContainerEntry */
+/** @type {ReadonlyArray<readonly [string, ContainerEntry]>} */
 const CONTAINERS = Object.freeze([["docx", docxEntry], ["xlsx", xlsxEntry], ["pptx", pptxEntry],
                                   ["odt", odtEntry], ["ods", odsEntry], ["odp", odpEntry]]);
 const CONTAINER_NAMES = Object.freeze(CONTAINERS.map(([f]) => f));
@@ -38,11 +40,14 @@ export const PLAIN_FORMATS = Object.freeze(["image", "text", "html"]);
 /* R56: the office and OpenDocument formats, whose active content is read from the directory when the file is too large to load. */
 export const CONTAINER_FORMATS = CONTAINER_NAMES;
 
+/** @param {Uint8Array} b @param {readonly number[]} sig @returns {boolean} */
 const startsWith = (b, sig) => sig.every((x, i) => b[i] === x);
+/** @param {Uint8Array} b @param {number} from @param {number} to @returns {string} */
 const ascii = (b, from, to) => LATIN1.decode(b.subarray(from, to));
 
 /* R56 (G136d): one table of the image signatures; the kinds a decoder of this product reads are `READ_IMAGES`, the others are
    named as unread image types (a TIFF, a HEIC, a BMP) and never examined. */
+/** @type {ReadonlyArray<readonly [string, (b: Uint8Array) => boolean]>} */
 const IMAGE_SIGNATURES = Object.freeze([
   ["png", (b) => startsWith(b, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])],
   ["jpeg", (b) => startsWith(b, [0xff, 0xd8, 0xff])],
@@ -51,10 +56,11 @@ const IMAGE_SIGNATURES = Object.freeze([
   ["tiff", (b) => startsWith(b, [0x49, 0x49, 0x2a, 0x00]) || startsWith(b, [0x4d, 0x4d, 0x00, 0x2a])],
   ["heic", (b) => b.length >= 12 && ascii(b, 4, 8) === "ftyp" && /^(heic|heix|hevc|hevx|heim|heis|mif1|msf1)/.test(ascii(b, 8, 12))],
   ["bmp", (b) => b.length >= 18 && b[0] === 0x42 && b[1] === 0x4d && b[6] === 0 && b[7] === 0 && b[8] === 0 && b[9] === 0
-    && [12, 40, 52, 56, 64, 108, 124].includes(b[14] | (b[15] << 8) | (b[16] << 16))],
+    && [12, 40, 52, 56, 64, 108, 124].includes((b[14] ?? 0) | ((b[15] ?? 0) << 8) | ((b[16] ?? 0) << 16))],
 ]);
 export const READ_IMAGES = Object.freeze(["png", "jpeg", "gif", "webp"]);
-/** The kind of picture the bytes begin as (`png`, `jpeg`, `gif`, `webp`, `tiff`, `heic`, `bmp`), else null. */
+/** The kind of picture the bytes begin as (`png`, `jpeg`, `gif`, `webp`, `tiff`, `heic`, `bmp`), else null.
+ *  @param {unknown} b @returns {string | null} */
 export function imageKind(b) {
   if (!(b instanceof Uint8Array)) return null;
   for (const [kind, is] of IMAGE_SIGNATURES) if (is(b)) return kind;
@@ -62,6 +68,7 @@ export function imageKind(b) {
 }
 
 /* Whether a decoded text is text and not bytes read as characters: at most 1 in 1,000 of the first 8,192 is a control character other than white space. */
+/** @param {string} t @returns {boolean} */
 function printable(t) {
   const n = Math.min(t.length, 8192);
   let control = 0;
@@ -70,7 +77,8 @@ function printable(t) {
 }
 
 /* The text the bytes hold and how it is encoded, or null: UTF-8 (no NUL), UTF-16 (a byte order mark, or every other byte NUL),
-   or Latin-1 (no NUL and no control character but the white space). R56 (G130d). */
+   or Latin-1 (no NUL and no control character but the white space). R56 (G130d).
+   @param {Uint8Array} b @returns {{ text: string, encoding: string } | null} */
 export function textInfo(b) {
   if (b.length === 0) return null;
   const decode = (enc, bytes) => { try { return new TextDecoder(enc, { fatal: true, ignoreBOM: true }).decode(bytes); } catch { return null; } };
@@ -92,22 +100,25 @@ export function textInfo(b) {
   const t = decode("utf-8", b);
   if (t !== null) return { text: t, encoding: "utf-8" };
   let control = 0;
-  for (let i = 0; i < b.length; i++) { const c = b[i]; if ((c < 0x20 && c !== 9 && c !== 10 && c !== 13 && c !== 12) || c === 0x7f) control++; }
+  for (let i = 0; i < b.length; i++) { const c = b[i] ?? 0; if ((c < 0x20 && c !== 9 && c !== 10 && c !== 13 && c !== 12) || c === 0x7f) control++; }
   return control <= b.length * 0.001 ? { text: LATIN1.decode(b), encoding: "latin1" } : null;
 }
 
 /* A comma- or tab-separated table: at least two lines, each with the same number of separators, at least one. */
+/** @param {string} text @returns {boolean} */
 function looksDelimited(text) {
   const lines = text.split(/\r?\n/).filter((l) => l !== "").slice(0, 50);
-  if (lines.length < 2) return false;
+  const head = lines[0];
+  if (lines.length < 2 || head === undefined) return false;
   for (const sep of [",", "\t", ";"]) {
-    const n = lines[0].split(sep).length - 1;
+    const n = head.split(sep).length - 1;
     if (n >= 1 && lines.every((l) => l.split(sep).length - 1 === n)) return true;
   }
   return false;
 }
 
 /* The first element a markup text begins with (after a byte order mark, white space, comments, a declaration and a doctype). */
+/** @param {string} head @returns {string | null} */
 function rootOf(head) {
   let t = head.replace(/^﻿/, "");
   for (;;) {
@@ -118,12 +129,13 @@ function rootOf(head) {
     else break;
   }
   const m = /^<([A-Za-z][\w:.-]*)/.exec(t);
-  return m ? m[1].toLowerCase() : null;
+  return m && m[1] ? m[1].toLowerCase() : null;
 }
 
 const EML_HEADER = /^(?:from|to|received|return-path|mime-version|message-id|subject|date|content-type):/im;
+/** @param {string} text @returns {boolean} */
 function looksLikeEml(text) {
-  const head = text.slice(0, 4096).split(/\r?\n\r?\n/)[0];
+  const head = text.slice(0, 4096).split(/\r?\n\r?\n/)[0] ?? "";
   const lines = head.split(/\r?\n/);
   const names = lines.filter((l) => /^[A-Za-z][A-Za-z0-9-]*:/.test(l)).map((l) => l.slice(0, l.indexOf(":")).toLowerCase());
   return names.length >= 3 && names.includes("from") && names.some((n) => ["received", "mime-version", "message-id", "return-path", "subject", "date"].includes(n))
@@ -131,6 +143,7 @@ function looksLikeEml(text) {
 }
 
 /* What a head that is no container, no compound file, no picture and no PDF is, from the text it holds. */
+/** @param {{ text: string, encoding: string }} info @returns {string} */
 function textFormat(info) {
   const head = info.text.slice(0, 4096);
   const root = rootOf(head);
@@ -143,6 +156,7 @@ function textFormat(info) {
 }
 
 /* A PDF's header is in its first KiB (the window `extractPdfStructure` itself accepts). */
+/** @param {Uint8Array} b @returns {boolean} */
 const hasPdfHeader = (b) => /%PDF-\d+\.\d+/.test(ascii(b, 0, Math.min(b.length, 1024)));
 
 /** The file's format, by its own bytes: `pdf`, an office or OpenDocument flavour, `zip` (an archive that is no office
@@ -169,6 +183,7 @@ export function formatOf(bytes) {
 
 /* R54, R56: whether the bytes of a compound file hold an encrypted package (`EncryptedPackage`, a stream name, in UTF-16). */
 const ENCRYPTED_PACKAGE = new TextEncoder().encode("E\0n\0c\0r\0y\0p\0t\0e\0d\0P\0a\0c\0k\0a\0g\0e\0");
+/** @param {Uint8Array} bytes @param {Uint8Array} needle @returns {boolean} */
 function holds(bytes, needle) {
   outer: for (let i = 0; i + needle.length <= bytes.length; i++) {
     for (let j = 0; j < needle.length; j++) if (bytes[i + j] !== needle[j]) continue outer;
@@ -177,6 +192,7 @@ function holds(bytes, needle) {
   return false;
 }
 /* R54: a PDF whose trailer carries `/Encrypt` asks for a password. */
+/** @param {Uint8Array} tail @returns {boolean} */
 const pdfEncrypted = (tail) => /\/Encrypt\b/.test(ascii(tail, 0, tail.length));
 
 /** R54, R56: everything a file's own bytes say about what it is, read whole or from range reads of its head and its end:
@@ -264,18 +280,23 @@ const ENTRY = Object.freeze({ docx: docxEntry, xlsx: xlsxEntry, pptx: pptxEntry,
 
 /* R56 (G130d): an RTF carrying an embedded object, and an e-mail carrying an attachment, are not plain text: what can act is read
    from the text itself and stated, never run. */
+/** @param {string} text @returns {Array<{ kind: string, part: string | null }>} */
 function rtfActive(text) {
+  /** @type {Array<{ kind: string, part: string | null }>} */
   const active = [];
   if (/\\(?:objdata|objemb|objlink|objautlink|objocx|object|objupdate)\b/.test(text)) active.push({ kind: "ole-object", part: null });
   if (/\\\*\\template\b/.test(text) || /\\fldinst\b[^}]*\b(?:DDE|DDEAUTO|INCLUDETEXT|INCLUDEPICTURE|LINK)\b/i.test(text)) active.push({ kind: "external-target", part: null });
   return active;
 }
+/** @param {string} text @returns {Array<{ kind: string, part: string | null | undefined }>} */
 function emlActive(text) {
+  /** @type {Array<{ kind: string, part: string | null | undefined }>} */
   const active = [];
   const parts = text.split(/\r?\n(?=--)/);
+  /** @type {Set<string>} */
   const seen = new Set();
   for (const p of parts) {
-    const h = p.split(/\r?\n\r?\n/)[0];
+    const h = p.split(/\r?\n\r?\n/)[0] ?? "";
     const attached = /content-disposition:\s*attachment/i.test(h) || /\bfilename\*?=/i.test(h)
       || (/content-type:\s*(?:application|audio|video|image)\//i.test(h) && !/content-type:\s*application\/(?:pgp-signature|pkcs7-signature|x-pkcs7-signature)/i.test(h));
     if (!attached) continue;
@@ -301,7 +322,7 @@ export async function readActive(format, bytes) {
     if (format === "pdf") {
       const s = await extractPdfStructure(bytes);
       return s && s.ok === true && Array.isArray(s.active) ? { ok: true, active: s.active, variant: null }
-        : { ok: false, why: (s && (s.reason || s.why)) || "reader_failed" };
+        : { ok: false, why: (s && s.ok === false ? s.reason : null) || "reader_failed" };
     }
     const entry = ENTRY[format];
     if (!entry) return { ok: false, why: "no_reader" };
@@ -458,32 +479,35 @@ export function structureFlags(read) {
 }
 
 /** R45: whether the first bytes of a file say it is one whose format only the whole file can tell (a PDF, a ZIP container
- *  such as an office or OpenDocument file or an archive, or a compound file), so a file longer than `HEAD_MAX` is read whole. */
+ *  such as an office or OpenDocument file or an archive, or a compound file), so a file longer than `HEAD_MAX` is read whole.
+ *  @param {unknown} head @returns {boolean} */
 export function needsWholeFile(head) {
   if (!(head instanceof Uint8Array)) return true;
   return /%PDF-\d+\.\d+/.test(LATIN1.decode(head.subarray(0, 1024))) || hasZipMagic(head)
     || startsWith(head, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
 }
 
-/** R45: the bytes cut back to the end of their last whole UTF-8 character, for a head that stops mid-character. */
+/** R45: the bytes cut back to the end of their last whole UTF-8 character, for a head that stops mid-character.
+ *  @param {Uint8Array} bytes @returns {Uint8Array} */
 export function wholeCharacters(bytes) {
   let i = bytes.length - 1, back = 0;
-  while (i >= 0 && back < 3 && (bytes[i] & 0xc0) === 0x80) { i--; back++; }
+  while (i >= 0 && back < 3 && ((bytes[i] ?? 0) & 0xc0) === 0x80) { i--; back++; }
   if (i < 0) return bytes;
-  const lead = bytes[i], need = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
+  const lead = bytes[i] ?? 0, need = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
   return bytes.length - i < need ? bytes.subarray(0, i) : bytes;
 }
 
 /** R45: the file's own characters exactly as it holds them (a byte order mark kept, nothing interpreted), cut at
  *  `SAFE_VIEW_TEXT_MAX` characters: `{text, truncated}`, `truncated` true when the file goes on past the cut. `more` says
- *  the bytes are only the start of a longer file. `{ok:false}` when the bytes are not UTF-8. */
+ *  the bytes are only the start of a longer file. `{ok:false}` when the bytes are not UTF-8.
+ *  @param {Uint8Array} bytes @param {boolean} [more] @returns {{ ok: true, text: string, truncated: boolean } | { ok: false }} */
 export function textView(bytes, more = false) {
   try {
     const all = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
     let end = all.length, kept = 0;
     for (let i = 0; i < all.length; kept++) {
       if (kept === SAFE_VIEW_TEXT_MAX) { end = i; break; }
-      i += all.codePointAt(i) > 0xffff ? 2 : 1;
+      i += (all.codePointAt(i) ?? 0) > 0xffff ? 2 : 1;
     }
     return { ok: true, text: all.slice(0, end), truncated: end < all.length || more };
   } catch { return { ok: false }; }

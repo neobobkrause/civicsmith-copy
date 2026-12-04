@@ -87,7 +87,10 @@ test("R45: a text file over SAFE_VIEW_TEXT_MAX answers truncated true with exact
   await w.fs.safeView({ captureSha: s, ...V });
   const one = read.bytes;
   const ev = w.record.evidenceStore();
-  await (await ev.get(s)).arrayBuffer();
+  assert.ok(ev);
+  const obj = await ev.get(s);
+  assert.ok(obj);
+  await obj.arrayBuffer();
   assert.equal(read.bytes - one, 1_600_000, "the count sees a whole read");
 });
 

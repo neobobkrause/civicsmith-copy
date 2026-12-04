@@ -56,7 +56,7 @@ test("R2 refusals in order, each with its row and a negative control: NO_SUCH_SO
   const before = w.snapshot();
   /* NO_SUCH_SOURCE: an unknown id, no id, and a stamp naming no active member (a machine, none, revoked) */
   for (const bad of [{ source: "SRC-2026-0000" }, { source: undefined }, { by: MACHINE }, { by: undefined }, { by: V("dave") }, { by: "" }]) {
-    const r = w.s.recordDisclosure({ ...good, ...bad });
+    const r = w.s.recordDisclosure({ ...good, ...(/** @type {object} */ (bad)) });
     assert.equal(codeOf(r), "NO_SUCH_SOURCE", JSON.stringify(bad)); rowOf(r, "NO_SUCH_SOURCE");
   }
   /* BAD_DISCLOSURE naming each field */
@@ -80,7 +80,7 @@ test("R2 refusals in order, each with its row and a negative control: NO_SUCH_SO
     [{ revealed: { kind: "name", value: "x" }, recorded: false, sight: ["bob"] }, "revealed.value"],
     [{ revealed: { kind: "name" }, recorded: false, sight: ["bob"] }, "sight"],
   ]) {
-    const r = w.s.recordDisclosure({ ...good, ...bad });
+    const r = w.s.recordDisclosure({ ...good, ...(/** @type {object} */ (bad)) });
     assert.equal(codeOf(r), "BAD_DISCLOSURE", JSON.stringify(bad)); rowOf(r, "BAD_DISCLOSURE");
     assert.equal(r.field, field, JSON.stringify(bad));
   }
