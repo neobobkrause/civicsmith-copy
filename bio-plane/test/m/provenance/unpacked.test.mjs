@@ -9,15 +9,49 @@ import { ARCHIVE_VIA, DOORBELL_VIA, UPLOAD_VIA, UNPACKED_VIA, UNPACKED_METHOD, U
          ARCHIVE_CAPTURE_GRADE, registerChecks, withRegisterChecks } from "../../../src/provenance/index.mjs";
 import { ARCHIVE_DEPTH_MAX } from "../../../src/ooxml.mjs";
 import { EARNED_CAPTURE_CEILING, TESTIMONY_GRADE, parseFrontmatter } from "../../../src/record-grammar/index.mjs";
+/** @import { CaptureGrade, GateVerdict } from "../../../src/provenance/index.mjs" */
+/** @import { Cap } from "./fixture.mjs" */
+/** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
 
+/** @typedef {ReturnType<typeof world>} World */
+/**
+ * What `promoteInfo` is asked beside the bundle's id.
+ * @typedef {{captures?: readonly Cap[], base?: string | null, state?: string, history?: string | null, extraDocs?: readonly object[],
+ *            snapKey?: string | null, docs?: readonly object[] | null, pkg?: object, criticality?: string, title?: string}} PromoteOptions
+ */
+/** What `versionChain` is asked. @typedef {{addressNorm?: unknown, at?: unknown, limit?: unknown, offset?: unknown, viewer?: unknown}} ChainArgs */
+
+/** The findings a refusal carries, each with its check and detail as the test reads them. @param {unknown} r */
+const findingsOf = (r) => {
+  assert.ok(typeof r === "object" && r !== null && "findings" in r && Array.isArray(r.findings), JSON.stringify(r));
+  /** @type {unknown[]} */
+  const list = r.findings;
+  return list.map((x) => (typeof x === "object" && x !== null
+    ? { check: "check" in x ? x.check : undefined, detail: "detail" in x ? x.detail : undefined }
+    : { check: undefined, detail: undefined }));
+};
+
+/** A version chain, never a refusal, for the address asked. @param {World} w @param {ChainArgs} args */
+const chainOf = (w, args) => {
+  const answer = w.prov.versionChain(args);
+  assert.ok("versions" in answer, JSON.stringify(answer));
+  return answer;
+};
+
+/** @param {number} h */
 const T = (h) => `2026-09-27T${String(h).padStart(2, "0")}:00:00Z`;
 const ADDR = "https://e.org/minutes.zip", NORM = "e.org/minutes.zip";
 
 /* One file's receipt, as R15 states unpack writes it. */
+/**
+ * @param {World} w @param {string} archiveSha @param {number} index @param {string} fileSha
+ * @param {{address?: string, norm?: string, at?: string}} [options]
+ */
 function cut(w, archiveSha, index, fileSha, { address = ADDR, norm = NORM, at = T(2) } = {}) {
   return w.prov.recordReceipt({ address: `${address}#zip:${index}`, addressNorm: `${norm}#zip:${index}`, captureSha: fileSha,
                                 retrieved: at, via: UNPACKED_VIA, retrievalLocator: `zip:${archiveSha}!${index}` });
 }
+/** @param {CaptureGrade} g */
 const bare = (g) => { const { why, ...rest } = g; return rest; };
 
 test("R15, R48: an unpacked receipt sits at the archive's address plus #zip:<index>, so a file is never a version of its archive", () => {
@@ -27,6 +61,7 @@ test("R15, R48: an unpacked receipt sits at the archive's address plus #zip:<ind
   w.promoteInfo("INFO-2026-0001-zip", { captures: [archive, file] });
   w.prov.recordReceipt({ address: ADDR, addressNorm: NORM, captureSha: archive.sha, retrieved: T(1) });
   const r = cut(w, archive.sha, 3, file.sha);
+  assert.ok(r.recorded);
   assert.deepEqual([r.recorded, r.via, r.observation, r.address_norm], [true, "unpacked", "new", `${NORM}#zip:3`]);
   /* The read contract's columns, as R48 states them for an unpacked row. */
   assert.deepEqual({ ...w.row(`SELECT * FROM captured_locators WHERE via = 'unpacked'`) }, {
@@ -35,8 +70,8 @@ test("R15, R48: an unpacked receipt sits at the archive's address plus #zip:<ind
     reputation: null, uploads: null });
   /* A reader seeking the archive's address finds the archive alone; the file answers at its own address. */
   assert.deepEqual(w.prov.receipts({ addressNorm: NORM }).rows.map((x) => x.capture_sha), [archive.sha]);
-  assert.deepEqual(w.prov.versionChain({ addressNorm: NORM, viewer: V("x") }).versions.map((v) => v.capture_sha), [archive.sha]);
-  const own = w.prov.versionChain({ addressNorm: `${NORM}#zip:3`, viewer: V("x") });
+  assert.deepEqual(chainOf(w, { addressNorm: NORM, viewer: V("x") }).versions.map((v) => v.capture_sha), [archive.sha]);
+  const own = chainOf(w, { addressNorm: `${NORM}#zip:3`, viewer: V("x") });
   assert.deepEqual([own.documents, own.versions.map((v) => [v.capture_sha, v.via])], [1, [[file.sha, ["unpacked"]]]]);
   /* The same file found again in a later fetch of the archive widens its one row (R13). */
   cut(w, archive.sha, 3, file.sha, { at: T(5) });
@@ -46,9 +81,11 @@ test("R15, R48: an unpacked receipt sits at the archive's address plus #zip:<ind
 
 test("R59: a file earns exactly what its archive earns, every field passed through, route unpacked and the archive named", () => {
   const w = world();
+  /** @type {[string, string][]} */
   const cases = [];
   /* An archive fetched directly, through an archive replay, received at the doorbell, with no route, through a
      via no ruling names, and a member's authored observation: six routes, six answers passed through. */
+  /** @param {string} name */
   const A = (name) => sha(`archive ${name}`);
   w.prov.recordReceipt({ addressNorm: "e.org/d.zip", captureSha: A("direct"), retrieved: T(1) });
   cases.push(["direct", A("direct")]);
@@ -60,6 +97,7 @@ test("R59: a file earns exactly what its archive earns, every field passed throu
   w.prov.recordReceipt({ addressNorm: "e.org/m.zip", captureSha: A("mirror"), retrieved: T(1), via: "some-mirror" });
   cases.push(["some-mirror", A("mirror")]);
   const t = w.prov.testify({ words: "I wrote this.", observedAt: "2026-09-20", author: V("ruth") });
+  assert.ok(t.ok === true && "capture_sha" in t);
   cases.push(["authored", t.capture_sha]);
   cases.forEach(([route, a], i) => {
     const f = sha(`file of ${route}`);
@@ -95,11 +133,13 @@ test("R59: an archive cut out of an archive is read the same way, to ARCHIVE_DEP
   const chain = [sha("level 0")];
   w.prov.recordReceipt({ addressNorm: "e.org/l0.zip", captureSha: chain[0], retrieved: T(1) });
   for (let k = 1; k <= ARCHIVE_DEPTH_MAX + 1; k++) {
-    chain.push(sha(`level ${k}`));
-    cut(w, chain[k - 1], k, chain[k], { norm: `e.org/l${k}` });
+    const outerSha = chain[k - 1], innerSha = sha(`level ${k}`);
+    assert.ok(outerSha);
+    chain.push(innerSha);
+    cut(w, outerSha, k, innerSha, { norm: `e.org/l${k}` });
   }
   const inBound = w.prov.captureGrade(chain[ARCHIVE_DEPTH_MAX]);
-  assert.deepEqual([inBound.grade, inBound.archive.sha256, inBound.archive.through], [EARNED_CAPTURE_CEILING, chain[0], [1, 2, 3]]);
+  assert.deepEqual([inBound.grade, inBound.archive?.sha256, inBound.archive?.through], [EARNED_CAPTURE_CEILING, chain[0], [1, 2, 3]]);
   const past = w.prov.captureGrade(chain[ARCHIVE_DEPTH_MAX + 1]);
   assert.deepEqual(bare(past), { grade: null, route: "unpacked", determined: false, basis: UNPACKED_UNRESOLVED });
   assert.match(past.why, /nested more than 3 deep/);
@@ -135,6 +175,7 @@ test("R59: with several routes the strongest answer stands; a later direct captu
   w.prov.recordReceipt({ addressNorm: "e.org/d.zip", captureSha: direct, retrieved: T(1) });
   w.prov.recordReceipt({ addressNorm: "e.org/r.zip", captureSha: replay, retrieved: T(1), via: ARCHIVE_VIA });
   w.prov.recordReceipt({ addressNorm: "knock:KNOCK-20260927-00000001", captureSha: knock, retrieved: T(1), via: DOORBELL_VIA });
+  /** @param {string} s */
   const route = (s) => { const g = w.prov.captureGrade(s); return [g.route, g.grade, g.archive ? g.archive.sha256 : null]; };
   /* K1852 (3): a file cut out of a replayed archive (C), then fetched directly: the direct letter beside it. */
   const f1 = sha("f1");
@@ -149,7 +190,7 @@ test("R59: with several routes the strongest answer stands; a later direct captu
   cut(w, direct, 1, f2, { norm: "e.org/d.zip" });
   assert.deepEqual(route(f2), ["unpacked", EARNED_CAPTURE_CEILING, direct]);
   /* The same bytes in two archives: the stronger archive's answer stands, in either order of receipts. */
-  for (const [x, y] of [[replay, direct], [direct, replay]]) {
+  for (const [x, y] of /** @type {[string, string][]} */ ([[replay, direct], [direct, replay]])) {
     const f = sha(`two archives ${x}`);
     cut(w, x, 4, f, { norm: `e.org/x-${x.slice(0, 4)}` });
     cut(w, y, 4, f, { norm: `e.org/y-${y.slice(0, 4)}` });
@@ -177,42 +218,55 @@ test("R59: with several routes the strongest answer stands; a later direct captu
 /* ---- R42: C-18.1's unpacked document ---- */
 
 const ARCHIVE_BYTES = "PK the archive's bytes", FILE_BYTES = "the member's bytes";
-const archiveCap = { path: "snapshots/minutes.zip", text: ARCHIVE_BYTES };
-const fileCap = { path: "snapshots/minutes.zip.d/0003-agenda.pdf", text: FILE_BYTES };
+const archiveCap = { path: "snapshots/minutes.zip", text: ARCHIVE_BYTES, sha: sha(ARCHIVE_BYTES) };
+const fileCap = { path: "snapshots/minutes.zip.d/0003-agenda.pdf", text: FILE_BYTES, sha: sha(FILE_BYTES) };
 const ORIGIN = { kind: "named_request" };
+/** @param {{readonly [member: string]: unknown}} [extra] */
 function container(extra = {}) {
   return { archive_sha256: sha(ARCHIVE_BYTES), index: 3, compressed: 12, uncompressed: Buffer.byteLength(FILE_BYTES),
            local_offset: 1024, path: "agenda.pdf", name_raw: Buffer.from("agenda.pdf").toString("hex"), method: 8,
            crc32: 305419896, member_sha256: sha(FILE_BYTES), dos_time_stated: "2026-09-01T10:00:00", ...extra };
 }
 /* The file's register document, as unpack writes it (acquisition R39). */
+/**
+ * @param {{grade?: string | null, basis?: string, origin?: object, block?: unknown, noBlock?: boolean, method?: string}} [options]
+ */
 function fileDoc({ grade = "B", basis, origin = ORIGIN, block = container(), noBlock = false, method = UNPACKED_METHOD } = {}) {
   const d = provDoc(fileCap, { locator: `${ADDR}#zip:3`, origin });
-  d.capture = { ...d.capture, method, grade, ...(basis !== undefined ? { grade_basis: basis } : {}) };
-  if (!noBlock) d.container = block;
-  return d;
+  const capture = { ...d.capture, method, grade, ...(basis !== undefined ? { grade_basis: basis } : {}) };
+  return { ...d, capture, ...(noBlock ? {} : { container: block }) };
 }
+/** @param {object} [extra] */
 const archiveDoc = (extra = {}) => provDoc(archiveCap, { locator: ADDR, origin: ORIGIN, ...extra });
+/** @param {readonly object[]} docs */
 const runPure = (docs) => registerChecks({
   files: new Map([["bundle.md", infoMd("INFO-2026-0001-zip")], ["data/provenance.json", JSON.stringify({ documents: docs })],
                   [archiveCap.path, ARCHIVE_BYTES], [fileCap.path, FILE_BYTES]]),
   fm: parseFrontmatter(infoMd("INFO-2026-0001-zip")).data });
+/** @param {ReturnType<typeof runPure>} f */
 const msgs = (f) => f.map((x) => `${x.check}/${x.severity}: ${x.message}`);
 
 test("R42: C-18.1 asks an unpacked document's container block, its shape and its pairing with the method", () => {
   assert.equal(UNPACKED_METHOD, "unpacked");
   assert.deepEqual(runPure([archiveDoc(), fileDoc()]), [], "the document as unpack writes it");
   assert.deepEqual(runPure([archiveDoc(), fileDoc({ block: container({ path: null, dos_time_stated: null, method: 0, name_raw: "" }) })]), []);
-  const one = (doc) => { const f = runPure([archiveDoc(), doc]); assert.equal(f.length, 1, JSON.stringify(msgs(f))); assert.equal(f[0].check, "C-18.1"); assert.equal(f[0].severity, "error"); return f[0].message; };
+  /** @param {object} doc */
+  const one = (doc) => {
+    const f = runPure([archiveDoc(), doc]);
+    assert.equal(f.length, 1, JSON.stringify(msgs(f)));
+    const [first] = f;
+    assert.ok(first);
+    assert.equal(first.check, "C-18.1"); assert.equal(first.severity, "error"); return first.message;
+  };
   assert.match(one(fileDoc({ noBlock: true })), /cut out of an archive \(capture\.method 'unpacked'\) and carries no container block/);
   for (const block of [null, [], "zip"]) assert.match(one(fileDoc({ block })), /carries no container block/);
   assert.match(one(fileDoc({ method: "acquire" })), /carries a container block but its capture\.method is 'acquire', not 'unpacked'/);
-  for (const [k, v, said] of [
+  for (const [k, v, said] of /** @type {[string, unknown, string][]} */ ([
     ["archive_sha256", sha(ARCHIVE_BYTES).toUpperCase(), "archive_sha256"], ["archive_sha256", undefined, "archive_sha256"],
     ["index", -1, "index"], ["index", 1.5, "index"], ["compressed", "12", "compressed"], ["uncompressed", null, "uncompressed"],
     ["local_offset", undefined, "local_offset"], ["path", 7, "path"], ["name_raw", "ABCD", "name_raw"], ["name_raw", "abc", "name_raw"],
     ["method", 9, "method"], ["crc32", -1, "crc32"], ["member_sha256", sha("other"), "member_sha256"],
-    ["dos_time_stated", "", "dos_time_stated"], ["dos_time_stated", 5, "dos_time_stated"]])
+    ["dos_time_stated", "", "dos_time_stated"], ["dos_time_stated", 5, "dos_time_stated"]]))
     assert.match(one(fileDoc({ block: container({ [k]: v }) })), new RegExp(`container is malformed: ${said} \\(`), `${k}=${v}`);
   /* Without the record (the ratify gate's pure call), a letter must be one of the capture grades, or the basis stated. */
   assert.match(one(fileDoc({ grade: "A+" })), /capture\.grade 'A\+' is not one of/);
@@ -223,13 +277,16 @@ test("R42: C-18.1 asks an unpacked document's container block, its shape and its
 /* As unpack files them (K1940 (1)): the archive in its own bundle, each file its own Information document in its own
    bundle beside it, so the archive's document is read through the record, never from the file's own register. */
 const ARCHIVE_ID = "INFO-2026-0001-zip", FILE_ID = "INFO-2026-0002-member";
+/** @param {World} w @param {object} [doc] */
 const fileArchive = (w, doc = archiveDoc()) => w.promoteInfo(ARCHIVE_ID, { captures: [archiveCap], docs: [doc] });
+/** @param {World} w @param {object} doc @param {PromoteOptions} [opts] */
 const fileMember = (w, doc, opts = {}) => w.promoteInfo(FILE_ID, { captures: [fileCap], docs: [doc], ...opts });
 
 test("R42: at the write, the archive is held, the letter is the archive's (R59) and the origin is the archive's document's", () => {
+  /** @param {PromoteAnswer} r @param {RegExp} re */
   const refused = (r, re) => {
     assert.deepEqual([r.ok, r.reason], [false, "PROVENANCE_REGISTER_REFUSED"], JSON.stringify(r));
-    assert.ok(r.findings.some((x) => x.check === "C-18.1" && re.test(x.detail)), JSON.stringify(r.findings));
+    assert.ok(findingsOf(r).some((x) => x.check === "C-18.1" && re.test(String(x.detail))), JSON.stringify(findingsOf(r)));
   };
   /* The archive fetched directly (B), filed in its bundle. */
   const w = world();
@@ -259,8 +316,8 @@ test("R42: at the write, the archive is held, the letter is the archive's (R59) 
   const w3 = world();
   w3.prov.recordReceipt({ addressNorm: "knock:KNOCK-20260927-0a1b2c3d", captureSha: sha(ARCHIVE_BYTES), retrieved: T(1), via: DOORBELL_VIA });
   const knockOrigin = { kind: "doorbell", knock_id: "KNOCK-20260927-0a1b2c3d" };
-  const knocked = archiveDoc({ origin: knockOrigin });
-  knocked.capture = { ...knocked.capture, grade: null, grade_basis: "CAPTURE_RECEIVED_NOT_FETCHED" };
+  const knockedAs = archiveDoc({ origin: knockOrigin });
+  const knocked = { ...knockedAs, capture: { ...knockedAs.capture, grade: null, grade_basis: "CAPTURE_RECEIVED_NOT_FETCHED" } };
   assert.equal(fileArchive(w3, knocked).ok, true);
   refused(fileMember(w3, fileDoc({ grade: "B", origin: knockOrigin })),
           /states capture\.grade 'B', but its archive earns no letter \(CAPTURE_RECEIVED_NOT_FETCHED\)/);
@@ -273,17 +330,17 @@ test("R63, R42: a file cut out of an uploaded archive carries the archive's orig
   const w = world();
   w.prov.recordReceipt({ addressNorm: `upload:${sha(ARCHIVE_BYTES)}`, captureSha: sha(ARCHIVE_BYTES), retrieved: T(1), via: UPLOAD_VIA });
   const upOrigin = { kind: "upload" };
-  const held = archiveDoc({ origin: upOrigin });
-  held.capture = { ...held.capture, method: "uploaded", grade: null, grade_basis: "CAPTURE_RECEIVED_NOT_FETCHED", actor_class: "member" };
-  held.origin_statement = { text: "the clerk handed me this archive", words_of: "member:ruth", evidence_of_truth: false };
+  const heldAs = archiveDoc({ origin: upOrigin });
+  const held = { ...heldAs, capture: { ...heldAs.capture, method: "uploaded", grade: null, grade_basis: "CAPTURE_RECEIVED_NOT_FETCHED", actor_class: "member" },
+                 origin_statement: { text: "the clerk handed me this archive", words_of: "member:ruth", evidence_of_truth: false } };
   assert.equal(fileArchive(w, held).ok, true);
   const before = w.snapshot();
   /* Negative controls: a letter, or another basis, on the file of an archive that earns none. */
-  for (const [doc, re] of [[fileDoc({ grade: "B", origin: upOrigin }), /but its archive earns no letter \(CAPTURE_RECEIVED_NOT_FETCHED\)/],
-                           [fileDoc({ grade: null, basis: "measured", origin: upOrigin }), /not its archive's, 'CAPTURE_RECEIVED_NOT_FETCHED'/]]) {
+  for (const [doc, re] of /** @type {[object, RegExp][]} */ ([[fileDoc({ grade: "B", origin: upOrigin }), /but its archive earns no letter \(CAPTURE_RECEIVED_NOT_FETCHED\)/],
+                           [fileDoc({ grade: null, basis: "measured", origin: upOrigin }), /not its archive's, 'CAPTURE_RECEIVED_NOT_FETCHED'/]])) {
     const r = fileMember(w, doc);
     assert.deepEqual([r.ok, r.reason], [false, "PROVENANCE_REGISTER_REFUSED"], JSON.stringify(r));
-    assert.ok(r.findings.some((x) => x.check === "C-18.1" && re.test(x.detail)), JSON.stringify(r.findings));
+    assert.ok(findingsOf(r).some((x) => x.check === "C-18.1" && re.test(String(x.detail))), JSON.stringify(findingsOf(r)));
   }
   assert.deepEqual(w.snapshot(), before, "no refusal wrote anything");
   /* As unpack writes it: method unpacked, the archive's origin, no statement: filed, earning the upload's answer. */
@@ -297,8 +354,8 @@ test("R42: an archive held with no document of it to read is a finding: its orig
   w.prov.recordReceipt({ address: ADDR, addressNorm: NORM, captureSha: sha(ARCHIVE_BYTES), retrieved: T(1) });
   const r = fileMember(w, fileDoc());
   assert.equal(r.reason, "PROVENANCE_REGISTER_REFUSED");
-  assert.deepEqual(r.findings.map((x) => x.check), ["C-18.1"]);
-  assert.match(r.findings[0].detail, /no register document of that archive can be read, so its origin cannot be shown/);
+  assert.deepEqual(findingsOf(r).map((x) => x.check), ["C-18.1"]);
+  assert.match(String(findingsOf(r)[0]?.detail), /no register document of that archive can be read, so its origin cannot be shown/);
   /* Filed in the archive's bundle under another digest's document only: still none of the archive's. */
   const w2 = world();
   w2.prov.recordReceipt({ addressNorm: NORM, captureSha: sha(ARCHIVE_BYTES), retrieved: T(1) });
@@ -308,7 +365,7 @@ test("R42: an archive held with no document of it to read is a finding: its orig
             { path: "data/provenance.json", text: JSON.stringify({ documents: [elsewhere] }) }],
     register: [{ sha256: sha(ARCHIVE_BYTES), path: archiveCap.path, encoding: "utf8", bytes: Buffer.byteLength(ARCHIVE_BYTES) }] });
   assert.equal(filed.ok, true, JSON.stringify(filed));
-  assert.match(fileMember(w2, fileDoc()).findings[0].detail, /no register document of that archive can be read/);
+  assert.match(String(findingsOf(fileMember(w2, fileDoc()))[0]?.detail), /no register document of that archive can be read/);
 });
 
 test("R42: the audit and a gate holding the record ask the same; a later direct capture of the file regrades nothing", async () => {
@@ -322,15 +379,18 @@ test("R42: the audit and a gate holding the record ask the same; a later direct 
   const pass = async () => (await w.record.auditPass({ after: "", limit: 10, visible: () => true })).tally["C-18.1"] ?? 0;
   assert.equal(await pass(), 0);
   /* A file held with a wrong letter (a replay) is found by the audit, which holds the record. */
-  const replayed = fileMember(w, fileDoc({ grade: "B" }), { base: w.head(FILE_ID).bundleSha, pkg: { replay: true } });
+  const fileHead = w.head(FILE_ID);
+  assert.ok(fileHead);
+  const replayed = fileMember(w, fileDoc({ grade: "B" }), { base: fileHead.bundleSha, pkg: { replay: true } });
   assert.equal(replayed.ok, true, JSON.stringify(replayed));
   assert.equal(await pass(), 1);
   /* The gate: with the module's resolver the record's facts are asked; without one, the shape alone. */
   const image = { "bundle.md": infoMd(FILE_ID), "data/provenance.json": JSON.stringify({ documents: [fileDoc({ grade: "B" })] }),
                   [fileCap.path]: FILE_BYTES };
+  /** @type {GateVerdict} */
   const gate = { gateVersion: "g", ok: true, findings: [], warnings: 0 };
   const held = withRegisterChecks(image, gate, w.prov.containerResolver());
-  assert.deepEqual([held.ok, held.findings.map((x) => x.check)], [false, ["C-18.1"]]);
-  assert.match(held.findings[0].detail, /states capture\.grade 'B', but a file earns exactly what its archive earns, C/);
+  assert.deepEqual([held.ok, findingsOf(held).map((x) => x.check)], [false, ["C-18.1"]]);
+  assert.match(String(findingsOf(held)[0]?.detail), /states capture\.grade 'B', but a file earns exactly what its archive earns, C/);
   assert.deepEqual([withRegisterChecks(image, gate).ok, withRegisterChecks(image, gate).findings], [true, []]);
 });

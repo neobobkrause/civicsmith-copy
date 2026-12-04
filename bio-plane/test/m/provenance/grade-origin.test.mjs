@@ -7,7 +7,9 @@ import { EARNED_CAPTURE_CEILING, BASIS_GRADES, TESTIMONY_GRADE } from "../../../
 import { PROVENANCE_ACT_CHECKS } from "../../../src/provenance/checks.mjs";
 
 const T = "2026-09-27T01:00:00Z";
-const rank = (g) => BASIS_GRADES.indexOf(g);
+/** @param {string | null} g */
+const rank = (g) => (g === null ? -1 : BASIS_GRADES.indexOf(g));
+/** A code of the C-103 rows. @typedef {keyof typeof PROVENANCE_ACT_CHECKS} Code */
 
 test("R24: a capture this instance fetched directly earns the ceiling, measured", () => {
   const w = world();
@@ -48,6 +50,7 @@ test("R26: no recorded route is stated as unrecorded, and a via no ruling names 
 test("R27: an authored observation earns no capture letter; its grade is testimony, and none is above the ceiling", () => {
   const w = world();
   const t = w.prov.testify({ words: "I was there.", observedAt: "2026-09-20", author: V("ruth") });
+  assert.ok("capture_sha" in t);
   /* Even a receipt naming its bytes does not earn it a capture letter. */
   w.prov.recordReceipt({ addressNorm: "e.org/t", captureSha: t.capture_sha, retrieved: T });
   const g = w.prov.captureGrade(t.capture_sha);
@@ -67,6 +70,7 @@ test("R51: a capture received through the doorbell earns no fetched letter; its 
   /* As capture R65 writes it: one receipt at the knock's address, via doorbell. */
   const k = w.prov.recordReceipt({ address: "knock:KNOCK-20260927-0a1b2c3d", addressNorm: "knock:KNOCK-20260927-0a1b2c3d",
                                    captureSha: s, retrieved: "2026-09-27T04:05:06.789Z", via: DOORBELL_VIA });
+  assert.ok(k.recorded);
   assert.deepEqual([k.recorded, k.via], [true, "doorbell"]);
   const g = w.prov.captureGrade(s);
   assert.deepEqual({ ...g, why: undefined }, {
@@ -99,6 +103,7 @@ test("R51: a capture received through the doorbell earns no fetched letter; its 
   assert.equal(w.prov.captureGrade(m).basis, "CAPTURE_RECEIVED_NOT_FETCHED");
   /* A member's authored observation stays testimony even with a doorbell receipt naming its bytes (R27). */
   const t = w.prov.testify({ words: "I saw it.", observedAt: "2026-09-20", author: V("ruth") });
+  assert.ok("capture_sha" in t);
   w.prov.recordReceipt({ addressNorm: "knock:KNOCK-20260927-00000002", captureSha: t.capture_sha, retrieved: T, via: DOORBELL_VIA });
   assert.equal(w.prov.captureGrade(t.capture_sha).basis, "CAPTURE_AXIS_AUTHORED");
 });
@@ -112,11 +117,16 @@ test("R29: a member's attributed, dated, append-only declaration of a document's
                          at: "2026-09-27T02:00:00Z", seq: 1 });
   w.clock.now = "2026-09-27T03:00:00.000Z";
   const d2 = w.prov.declareOrigin({ bundleId: "INFO-2026-0001-a", system: "The records portal", by: V("sam"), viewer: V("sam") });
+  assert.ok("seq" in d2);
   assert.equal(d2.seq, 2);
   assert.equal(w.count("origin_declarations"), 2, "append-only: the first stays");
   /* Each refusal carries its catalogue row (C-103), but NO_SUCH_BUNDLE, which has none (REC-64). */
-  const row = (r, code) => assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation],
+  /** @param {object} r @param {Code} code */
+  const row = (r, code) => {
+    assert.ok("ok" in r && "reason" in r && "code" in r && "check" in r && "translation" in r, code);
+    assert.deepEqual([r.ok, r.reason, r.code, r.check, r.translation],
     [false, code, code, PROVENANCE_ACT_CHECKS[code].check, PROVENANCE_ACT_CHECKS[code].translation], code);
+  };
   for (const who of ["token:member", "class:admin", "", null]) {
     const r = w.prov.declareOrigin({ bundleId: "INFO-2026-0001-a", system: "x", by: who, viewer: V("x") });
     row(r, "ORIGIN_NOT_A_MEMBER");
@@ -127,7 +137,8 @@ test("R29: a member's attributed, dated, append-only declaration of a document's
   row(w.prov.declareOrigin({ bundleId: "", system: "x", by: V("r"), viewer: V("r") }), "NO_BUNDLE");
   row(w.prov.declareOrigin({ bundleId: "INFO-2026-0001-a", system: " ", by: V("r"), viewer: V("r") }), "ORIGIN_NO_SYSTEM");
   row(w.prov.declareOrigin({ bundleId: "INFO-2026-0001-a", system: "x".repeat(201), by: V("r"), viewer: V("r") }), "ORIGIN_NO_SYSTEM");
-  assert.equal(w.prov.declareOrigin({ bundleId: "INFO-2026-0404-x", system: "x", by: V("r"), viewer: V("r") }).check, undefined);
+  const unrowed = w.prov.declareOrigin({ bundleId: "INFO-2026-0404-x", system: "x", by: V("r"), viewer: V("r") });
+  assert.equal("check" in unrowed ? unrowed.check : undefined, undefined);
   assert.equal(w.count("origin_declarations"), 2, "no refusal wrote a declaration");
   w.record.transact(() => w.record.commit({ bundleId: "INQ-2026-0001-q", type: "inquiry", title: "Q", project: null, snapKey: "q",
     kind: "promotion", base: "", author: V("r"), writer: null, operation: null,

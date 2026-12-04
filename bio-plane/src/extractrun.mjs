@@ -76,6 +76,80 @@
 import { BASIS_GRADES } from "./record-grammar/grades.mjs";
 import { appendStep, checkChain, derivationCap, readingSource } from "./textchain.mjs";
 import { word, localize } from "./setup-words/index.mjs";
+/** @import { Chain, Refusal as ChainRefusal } from "./textchain.mjs" */
+
+/**
+ * A proposed reference as a machine hands it to the door; every member is read and checked here.
+ * @typedef {Object} ProposedRef
+ * @property {unknown} [ref] the reference as it appears
+ * @property {unknown} [refKind]
+ * @property {unknown} [refKey]
+ * @property {unknown} [label]
+ * @property {unknown} [quote]
+ * @property {unknown} [source] where it was read, in IC-1's element-reference vocabulary
+ * @property {unknown} [grade] refused when present
+ * @property {unknown} [earned] refused when present
+ */
+/**
+ * The capture a quote is checked against, read by the caller from the record: the text at the entry's extent and
+ * the capture's own grade.
+ * @typedef {Object} CaptureText
+ * @property {unknown} [text]
+ * @property {unknown} [ceiling] a grade, or null (undetermined)
+ */
+/**
+ * One number or date in a quote.
+ * @typedef {Object} QuoteFigure
+ * @property {"date" | "number"} kind
+ * @property {string} text
+ * @property {number} at its offset in the quote
+ */
+/**
+ * What a reference alone names, and what it earned.
+ * @typedef {Object} NamedGrade
+ * @property {string | null} grade B, C or null
+ * @property {string} why
+ */
+/**
+ * A proposed reading's grade: earned by what it names, or the capture's own ceiling for a verified quote.
+ * @typedef {Object} ProposedGrade
+ * @property {string | null} grade
+ * @property {string} why
+ * @property {boolean} verified_quote
+ * @property {QuoteFigure[]} check every number and date in a verified quote; empty when not verified
+ */
+/**
+ * A `reason` refusal in `contentRead`'s shape.
+ * @typedef {Object} ExtractRefusal
+ * @property {false} ok
+ * @property {string} reason
+ * @property {string} detail
+ * @property {string[]} [functions] `UNKNOWN_FUNCTION`: the functions this repository emits
+ * @property {ChainRefusal} [chain_refusal] `NO_CAPTURE_CHAIN`: `checkChain`'s refusal
+ */
+/**
+ * The `ai` step a proposed reading's chain appends.
+ * @typedef {Object} ChainArgs
+ * @property {unknown} [fn] the function, one of `EXTRACT_FUNCTIONS`
+ * @property {unknown} [version]
+ * @property {unknown} [cap] a grade; absent or null is undetermined
+ */
+/**
+ * The chain a proposed reading rests on, and its derivation cap.
+ * @typedef {Object} ProposalChain
+ * @property {true} ok
+ * @property {Chain} chain
+ * @property {string | null} cap
+ */
+/**
+ * The minted-to-cited ratio.
+ * @typedef {Object} MintRatio
+ * @property {number} minted
+ * @property {number} cited
+ * @property {number} uncited
+ * @property {number | null} ratio null when nothing was minted
+ * @property {string} says
+ */
 
 /* ------------------------------------------------------------------ *
  * The vocabulary
@@ -90,6 +164,7 @@ import { word, localize } from "./setup-words/index.mjs";
  *  holds `extract` NOT deployed; deploying it is a deployment act in the fleet
  *  member's lane, proved by `agent-worker`'s R14 tests, never reached into from
  *  here. The plane stores `ai_runs.mode` verbatim and judges nothing about it. */
+/** @type {string} */
 export const EXTRACT_RUN_MODE = "extract";
 
 /** The functions an `ai` step may name, with what each one DID.
@@ -102,6 +177,7 @@ export const EXTRACT_RUN_MODE = "extract";
  *  nothing writes is how `runtime-ceiling-reached` came to be a word with no
  *  producer for weeks (§14b.6), and the correction that item recorded is the
  *  rule applied here. */
+/** @type {{ "propose-reading": string }} */
 export const EXTRACT_FUNCTIONS = {
   "propose-reading":
     "read the text this record already holds and propose what it names — entities and facts the "
@@ -117,12 +193,15 @@ export const EXTRACT_FUNCTIONS = {
  *  in a URL, a key in the document's own structure. A machine reading prose has
  *  no access to that fact: it read a string that LOOKS like an identifier. That
  *  is worth exactly what a registered reader's ref_key is worth, which is B. */
+/** @type {string} */
 export const PROPOSED_READING_CEILING = "B";
 
+/** @param {unknown} letter @returns {number | null} */
 const rank = (letter) => {
-  const i = BASIS_GRADES.indexOf(letter);
+  const i = typeof letter === "string" ? BASIS_GRADES.indexOf(letter) : -1;
   return i < 0 ? null : i;
 };
+/** @param {unknown} s @returns {boolean} */
 const isNonEmptyString = (s) => typeof s === "string" && s.trim().length > 0;
 
 /* ------------------------------------------------------------------ *
@@ -143,21 +222,29 @@ const isNonEmptyString = (s) => typeof s === "string" && s.trim().length > 0;
  *  (the text at the entry's extent, the capture's own grade), never from the proposal: a proposal that
  *  could hand in the text it is checked against would verify itself. The extent is the entry's
  *  `source`: a quote with no readable position names no extent and is not verified. A `ceiling` that is
- *  neither a grade nor null (undetermined) cannot be kept, so the quote is not verified either. */
+ *  neither a grade nor null (undetermined) cannot be kept, so the quote is not verified either.
+ *  @param {ProposedRef} e @param {CaptureText | null | undefined} capture
+ *  @returns {{ ceiling: string | null } | null} */
 function verifiedQuote(e, capture) {
   const c = capture && typeof capture === "object" && !Array.isArray(capture) ? capture : null;
   if (!c || typeof c.text !== "string") return null;
-  if (!(c.ceiling === null || c.ceiling === undefined || rank(c.ceiling) != null)) return null;
+  const ceiling = c.ceiling;
+  if (!(ceiling === null || ceiling === undefined || rank(ceiling) != null)) return null;
   if (typeof e.quote !== "string" || e.quote.length === 0 || !e.quote.isWellFormed()) return null;
   if (e.source == null || readingSource(e.source) == null) return null;
   if (!c.text.includes(e.quote)) return null;
-  return { ceiling: c.ceiling ?? null };
+  /* a ceiling that passed above is null, absent, or a grade, which is a string */
+  return { ceiling: typeof ceiling === "string" ? ceiling : null };
 }
 
+/** @type {string} */
 const MONTH = "(?:jan(?:uary|\\.)?|feb(?:ruary|\\.)?|mar(?:ch|\\.)?|apr(?:il|\\.)?|may|june?|july?|aug(?:ust|\\.)?"
             + "|sep(?:t(?:ember)?)?\\.?|oct(?:ober|\\.)?|nov(?:ember|\\.)?|dec(?:ember|\\.)?)";
+/** @type {string} */
 const ORD = "(?:st|nd|rd|th)?";
+/** @type {string} */
 const EDGE_L = "(?<![\\p{L}\\p{N}])", EDGE_R = "(?![\\p{L}\\p{N}])";
+/** @type {RegExp[]} */
 const DATE_FORMS = [
   `\\d{4}-\\d{1,2}-\\d{1,2}(?:[T ]\\d{1,2}:\\d{2}(?::\\d{2})?)?`,
   `\\d{1,2}[/.\\-]\\d{1,2}[/.\\-]\\d{2,4}`,
@@ -165,12 +252,16 @@ const DATE_FORMS = [
   `\\d{1,2}${ORD}\\s+(?:of\\s+)?${MONTH}(?:,?\\s+\\d{4})?`,
   `${MONTH},?\\s+\\d{4}`,
 ].map((f) => new RegExp(`${EDGE_L}${f}${EDGE_R}`, "giu"));
+/** @type {RegExp} */
 const NUMBER_DIGITS = new RegExp(`(?:[$€£¥]\\s?)?[-−]?(?<![\\p{L}\\p{N}][.,:/\\-]?)\\d+(?:[.,:/\\-]\\d+)*(?:%|${ORD}|bn|[kKmMbB])${EDGE_R}`, "gu");
 /* the last pass: any digit run still unnamed (glued to letters, "v5", "item7"), so no digit escapes */
+/** @type {RegExp} */
 const DIGIT_RUN = /\d+(?:[.,]\d+)*/gu;
+/** @type {string} */
 const WORD = "(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen"
            + "|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
            + "|hundred|thousand|million|billion|trillion|dozen)";
+/** @type {RegExp} */
 const NUMBER_WORDS = new RegExp(`${EDGE_L}${WORD}(?:(?:[\\s-]+(?:and[\\s-]+)?)${WORD})*${EDGE_R}`, "giu");
 
 /** EVERY NUMBER AND DATE IN A QUOTE, READ BY CODE, for the member to check at acceptance (R42, D4).
@@ -183,16 +274,23 @@ const NUMBER_WORDS = new RegExp(`${EDGE_L}${WORD}(?:(?:[\\s-]+(?:and[\\s-]+)?)${
  *  run of spelled-out cardinals, and last any digit run still unnamed (one glued to letters, "v5"), so
  *  no digit in the quote is left unnamed. Each is `{kind, text, at}`, `at` the
  *  offset in the quote, in quote order; the dates are taken first and a number inside one is not named
- *  twice. Pure; never throws. */
+ *  twice. Pure; never throws.
+ *  @param {unknown} quote anything but a non-empty string names nothing
+ *  @returns {QuoteFigure[]} */
 export function quoteFigures(quote) {
   if (typeof quote !== "string" || quote.length === 0) return [];
+  /** @type {Array<[number, number]>} */
   const taken = [];
+  /** @param {number} a @param {number} b @returns {boolean} */
   const free = (a, b) => taken.every(([x, y]) => b <= x || a >= y);
+  /** @param {RegExp} re @param {"date" | "number"} kind @returns {QuoteFigure[]} */
   const take = (re, kind) => {
+    /** @type {QuoteFigure[]} */
     const found = [];
     for (const m of quote.matchAll(re)) found.push({ kind, text: m[0], at: m.index });
     /* the longest first, so "May 5, 2024" is one date and not "May 5" and a year */
     found.sort((p, q) => q.text.length - p.text.length || p.at - q.at);
+    /** @type {QuoteFigure[]} */
     const kept = [];
     for (const f of found)
       if (free(f.at, f.at + f.text.length)) { taken.push([f.at, f.at + f.text.length]); kept.push(f); }
@@ -215,14 +313,20 @@ export function quoteFigures(quote) {
  *  SHAPE refusal has never been one. What a caller can earn from the RECORD —
  *  a chain that strengthens, an extent that does not cover — is a C-number and
  *  is returned VERBATIM from the module that owns it, never re-composed here. */
+/** @param {string} reason @param {string} detail
+ *  @param {{ functions?: string[], chain_refusal?: ChainRefusal }} [extra]
+ *  @returns {ExtractRefusal} */
 const no = (reason, detail, extra = {}) => ({ ok: false, reason, detail, ...extra });
 
-/** Is this a function this repository emits? */
+/** Is this a function this repository emits?
+ *  @param {unknown} fn
+ *  @returns {ExtractRefusal | null} */
 export function checkExtractFunction(fn) {
   if (!isNonEmptyString(fn))
     return no("NO_FUNCTION",
       localize("extraction.extractrun.an_ai_step_names_what", "an ai() step names WHAT performed the derivation, and this proposal names nothing. The chain exists to carry that fact: a calibration is OF a function and a version, and neither can be recovered from the word 'ai'"));
-  if (!Object.prototype.hasOwnProperty.call(EXTRACT_FUNCTIONS, fn))
+  /* `fn` is a non-empty string here (above); the `typeof` only says so to the checker */
+  if (typeof fn !== "string" || !Object.prototype.hasOwnProperty.call(EXTRACT_FUNCTIONS, fn))
     return no("UNKNOWN_FUNCTION",
       localize("extraction.extractrun.string_is_not_one_of", "'{String}' is not one of the EXTRACT functions this repository emits ({keys}). A function is in that roster when something produces it, so a name that is not there names no producer", { String: String(String(fn).slice(0, 60)), keys: String(Object.keys(EXTRACT_FUNCTIONS).join(", ")) }),
       { functions: Object.keys(EXTRACT_FUNCTIONS) });
@@ -236,7 +340,9 @@ export function checkExtractFunction(fn) {
  *  every chain written before a version was carried, and a fence tighter than
  *  its rule applied there would be an undeclared interface change. Here there is
  *  no history — this is the first producer — so an unversioned proposal is
- *  refused at the only place that can refuse it without breaking anything. */
+ *  refused at the only place that can refuse it without breaking anything.
+ *  @param {unknown} version
+ *  @returns {ExtractRefusal | null} */
 export function checkExtractVersion(version) {
   if (!isNonEmptyString(version))
     return no("NO_FUNCTION_VERSION",
@@ -266,8 +372,12 @@ export function checkExtractVersion(version) {
  *  whatever letter that is, and every number and date in the quote is named in `check`
  *  (`quoteFigures`) for the member to check at acceptance. The answer always carries
  *  `verified_quote` and `check` (empty when not verified), so the two cases are told
- *  apart by a field and never by guessing from the letter. */
+ *  apart by a field and never by guessing from the letter.
+ *  @param {ProposedRef | null | undefined} entry
+ *  @param {CaptureText | null} [capture]
+ *  @returns {ProposedGrade} */
 export function proposedReadingGrade(entry, capture = null) {
+  /** @type {ProposedRef} */
   const e = entry && typeof entry === "object" ? entry : {};
   const base = namedGrade(e);
   /* THE VERIFIED QUOTE (R42 as amended, D4). It replaces the letter, never the requirement that the
@@ -275,7 +385,11 @@ export function proposedReadingGrade(entry, capture = null) {
      the CAPTURE's ceiling, which may be weaker than the B the reference alone would earn, and that is
      the point: the quote stands on the capture's words, so it is worth what the capture is worth. */
   const v = base.grade == null ? null : verifiedQuote(e, capture);
-  if (!v) return { ...base, verified_quote: false, check: [] };
+  if (!v) {
+    /** @type {QuoteFigure[]} */
+    const check = [];
+    return { ...base, verified_quote: false, check };
+  }
   const check = quoteFigures(e.quote);
   const named = check.length === 0 ? word("extractrun.holds_number_date")
     : word("extractrun.number_date_named", { check: String(check.length) });
@@ -287,6 +401,7 @@ export function proposedReadingGrade(entry, capture = null) {
 }
 
 /* What the reference alone NAMES: B for a kind and a key, C for a label, nothing for neither. */
+/** @param {ProposedRef} e @returns {NamedGrade} */
 function namedGrade(e) {
   /* THE LETTER IS DECIDED ONCE AND THE SENTENCE IS COMPOSED FROM IT, and that
      shape was earned by a control arm rather than chosen (found by `nc-sk8.mjs`'s
@@ -316,7 +431,10 @@ function namedGrade(e) {
  *  this door. A machine handing the record a letter is the machine grading its
  *  own work, which DEC-24 rule 3 rules out and which SK-2 states as the track's
  *  first constraint. It is refused rather than ignored: silently dropping it
- *  would let a caller believe it had been honoured. */
+ *  would let a caller believe it had been honoured.
+ *  @param {ProposedRef | null | undefined} entry
+ *  @param {CaptureText | null} [capture]
+ *  @returns {ExtractRefusal | null} */
 export function checkProposedRef(entry, capture = null) {
   const e = entry && typeof entry === "object" && !Array.isArray(entry) ? entry : null;
   if (!e) return no("PROPOSAL_SHAPE", `a proposed reference is an object`);
@@ -343,8 +461,9 @@ export function checkProposedRef(entry, capture = null) {
      refusal rather than as a comment, so that the day somebody widens the grade rule
      the ceiling is a thing that fires instead of a sentence somebody has to re-read. */
   const graded = proposedReadingGrade(e, capture);
-  const ceiling = graded.verified_quote ? (capture.ceiling ?? null) : PROPOSED_READING_CEILING;
-  if (rank(graded.grade) != null && (ceiling == null || rank(graded.grade) < rank(ceiling)))
+  const ceiling = graded.verified_quote ? (capture?.ceiling ?? null) : PROPOSED_READING_CEILING;
+  const earned = rank(graded.grade), most = rank(ceiling);
+  if (earned != null && (ceiling == null || (most != null && earned < most)))
     return no("PROPOSAL_ABOVE_CEILING",
       localize("extraction.extractrun.a_proposed_reading_earned_grade", "a proposed reading earned {grade}, which is stronger than the {v1} it may reach. A machine reading text reaches B at most; only a quote that is the capture's own text keeps the capture's own ceiling, and never more", { grade: String(graded.grade), v1: String(ceiling == null ? localize("extraction.extractrun.undetermined_ceiling", "undetermined ceiling of the capture its quote is read from") : ceiling) }));
   /* The position is OPTIONAL and its absence is honest: a reading that cannot
@@ -377,7 +496,10 @@ export function checkProposedRef(entry, capture = null) {
  *  is a different fact and is the one the record can support.
  *
  *  Returns `{ ok: true, chain, cap }` or a refusal (a `reason` refusal from this
- *  door, or a DEC-49 refusal from `textchain` passed through untouched). */
+ *  door, or a DEC-49 refusal from `textchain` passed through untouched).
+ *  @param {unknown} captureChain the capture's own chain
+ *  @param {ChainArgs} [args]
+ *  @returns {ProposalChain | ExtractRefusal | ChainRefusal} */
 export function proposalChain(captureChain, { fn, version, cap = null } = {}) {
   const badFn = checkExtractFunction(fn); if (badFn) return badFn;
   const badVer = checkExtractVersion(version); if (badVer) return badVer;
@@ -401,7 +523,7 @@ export function proposalChain(captureChain, { fn, version, cap = null } = {}) {
      array, which is how the two are told apart — and it is told apart by SHAPE
      rather than by looking for a `code` key, because a chain is the only array
      this function can receive back. */
-  if (!Array.isArray(out)) return { ok: false, ...out };
+  if (!Array.isArray(out)) { const { ok: _ok, ...rest } = out; return { ok: false, ...rest }; }
   return { ok: true, chain: out, cap: derivationCap(out) };
 }
 
@@ -416,7 +538,9 @@ export function proposalChain(captureChain, { fn, version, cap = null } = {}) {
  *  ZERO MINTED IS NOT A RATIO OF ZERO AND MUST NOT READ AS ONE. A project where
  *  the assistant has minted nothing is a project with no evidence either way,
  *  and answering 0 would make the healthiest-looking number in this instrument
- *  mean two opposite things. It answers null and says which case it is. */
+ *  mean two opposite things. It answers null and says which case it is.
+ *  @param {{ minted?: unknown, cited?: unknown }} [counts] each read as a number; absent or not finite is 0
+ *  @returns {MintRatio} */
 export function mintRatio({ minted = 0, cited = 0 } = {}) {
   const m = Number.isFinite(Number(minted)) ? Math.max(0, Math.trunc(Number(minted))) : 0;
   const c = Number.isFinite(Number(cited)) ? Math.max(0, Math.trunc(Number(cited))) : 0;

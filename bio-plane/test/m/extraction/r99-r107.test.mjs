@@ -14,13 +14,32 @@ import * as F from "../office-readers/fixtures.mjs";
 import { jobRegistrarStub } from "../../job-registrar-stub.mjs";
 import { read as readDocument } from "../../../src/reading-pipeline/index.mjs";
 import { extractionOps, LAND_BATCH_BYTES, READING_SHAPE, CAPTURE_TEXT_CAPTURE_UNIT_BOUND } from "../../../src/extraction/index.mjs";
+/** @import { FreshStore, HomeRow, CaptureDoc } from "./fixture.mjs" */
+/** @import { Fields, ReadHeldCall } from "../../../src/extraction/index.mjs" */
+/** @import { PdfSize, PdfEncryption, PdfHeavy, PdfHuge, PdfRotate, PdfScan, PdfDeclare, PdfHostile, PdfFile } from "../../pdfgen.mjs" */
+/**
+ * A recipe's own members beside the kind, seed and fonts `pdfOf` sets (pdfgen's PdfRecipe, each optional).
+ * @typedef {{seed?: string | number, size?: PdfSize, fonts?: readonly string[], kinds?: readonly string[], structure?: string, revisions?: number, truncate?: number,
+ *            encryption?: PdfEncryption, heavy?: PdfHeavy, huge?: PdfHuge, rotate?: PdfRotate, scan?: PdfScan, declare?: PdfDeclare, hostile?: PdfHostile,
+ *            polyglot?: string, compress?: boolean, bound?: number}} RecipeMembers
+ */
+/** A register row as these tests keep it: the fixture's row and when and how it was registered. @typedef {HomeRow & {registered: string, authored: boolean}} HeldRow */
+/** A held home: its store, its digest, its bytes and its capture document. @typedef {{w: FreshStore, d: string, bytes: Uint8Array, document: CaptureDoc}} Home */
+/** A reading as this module stored it (its own channel), the members this test reads. @typedef {{container_extent: {images?: unknown}, [member: string]: unknown}} StoredReading */
+/** A `readings` row, as this module wrote it. @typedef {{reading: string}} ReadingRow */
 
 const MiB = 1048576;
+/** @type {(rows: Map<string, HeldRow>) => object} */
 const register = (rows) => homesOver(rows);
 
 /* a held home: the bytes in the evidence store, the register naming it, the document in its bundle's provenance document */
+/**
+ * @param {string | Uint8Array} bytes a text is held as its UTF-8
+ * @param {{ct?: string, format?: string, fromText?: boolean, reader?: typeof readDocument | null}} [options]
+ * @returns {Promise<Home>}
+ */
 async function home(bytes, { ct = "text/plain", format = "undetermined", fromText = false, reader = null } = {}) {
-  const rows = new Map(), evidence = bucket();
+  const rows = new Map(/** @type {[string, HeldRow][]} */ ([])), evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows), reader });
   bundle(w.s, "INFO-1");
   const u8 = typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes;
@@ -28,15 +47,31 @@ async function home(bytes, { ct = "text/plain", format = "undetermined", fromTex
   rows.set(d, { bundleId: "INFO-1", path: "f", encoding: "binary", bytes: u8.length, registered: "t", authored: false });
   await evidence.put(`bio/captures/${d}`, u8);
   const document = doc({ digest: d, bytes: u8.length, ct, format, fromText });
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: JSON.stringify({ documents: [document] }) } : null);
+  const text = JSON.stringify({ documents: [document] });
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text, sha256: sha(text) } : null);
   return { w, d, bytes: u8, document };
 }
+/** @type {(w: FreshStore, d: string, extra?: ReadHeldCall) => Promise<{[member: string]: unknown}>} */
 const readAll = async (w, d, extra = {}) => { let a, n = 0; do { a = await w.x.readHeld({ sha: d, kind: "reading", storeName: "bio", env: {}, ...extra }); } while (a.more && ++n < 400); return a; };
+/** @type {(w: FreshStore, term: string) => number} */
 const fts = (w, term) => w.rows(`SELECT rowid FROM capture_text_fts WHERE capture_text_fts MATCH ?`, `"${term}"`).length;
+/** @param {FreshStore} w @param {string} d */
 const viaOp = (w, d) => extractionOps(w.x, new URL(`http://x/reading?sha256=${d}&viewer=class:admin`), null, {}).reading();
+/* `op=reading`'s completeness, which an answer for a read capture states */
+/** @param {FreshStore} w @param {string} d */
+const completenessOf = (w, d) => { const a = viaOp(w, d); assert.ok(a.ok && a.completeness); return a.completeness; };
+/* A member this module answers as `unknown` (a `Fields` member) that is an object, read member by member. */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => !!v && typeof v === "object";
+/** @param {unknown} v @returns {Fields} */
+const fields = (v) => { assert.ok(isFields(v)); return v; };
+/** @type {(w: FreshStore, d: string) => boolean} */
 const unitsOnce = (w, d) => { const r = w.one(`SELECT count(*) n, count(DISTINCT seq) s FROM capture_text WHERE capture_sha=?`, d); return r.n === r.s; };
+/** @template T @param {number} n @param {(i: number) => T} f @returns {T[]} */
 const lines = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+/** @type {(n: number) => string} */
 const textOf = (n) => lines(n, (i) => `line ${String(i).padStart(6, "0")} ${"council-minutes ".repeat(5)}`.padEnd(99, ".")).concat(["ENDMARKER"]).join("\n");
+/** @type {(recipe: RecipeMembers) => Promise<{g: PdfFile, bytes: Uint8Array}>} */
 const pdfOf = async (recipe) => { const g = generate({ kind: "pdf", seed: "r99", fonts: ["type0"], ...recipe }); return { g, bytes: await g.bytes() }; };
 /* the scripted OCR member: at most 24 of the pages asked a tick (the walker's 30-page scan, 24 read), its words carrying the page's marker */
 const ocrOnePage = () => member((body) => ocrAnswer((Array.isArray(body.pages) ? body.pages : []).slice(0, 24), { text: (p) => `ocr words of page ${p} mark${p}` }));
@@ -52,6 +87,7 @@ test("R99 R22 (G128; the 12,000,060 B text scaled to 3 MiB): a text read in piec
   assert.ok(unitsOnce(w, d), "each unit once");
   const batches = w.one(`SELECT count(*) n FROM job_batches WHERE sha=? AND kind='reading'`, d).n;
   const textBytes = w.one(`SELECT sum(length(CAST(text AS BLOB))) n FROM capture_text WHERE capture_sha=?`, d).n;
+  assert.ok(typeof textBytes === "number");
   assert.ok(batches >= Math.ceil(textBytes / LAND_BATCH_BYTES), `${batches} batches for ${textBytes} B of text`);
   assert.equal(w.x.unitsOf(d).state, "whole");
 });
@@ -63,7 +99,8 @@ test("R99 (G128): a 6,000-paragraph .docx read by the ledger lands every paragra
   assert.equal(a.read, true, JSON.stringify(a));
   assert.equal(fts(w, "LASTPARAGRAPHMARK"), 1);
   const st = w.x.unitsOf(d);
-  assert.deepEqual([st.state, st.counts.written, st.counts.over_bound, st.counts.truncated], ["whole", 6001, 0, 0]);
+  const counts = fields(st.counts);
+  assert.deepEqual([st.state, counts.written, counts.over_bound, counts.truncated], ["whole", 6001, 0, 0]);
   assert.ok(unitsOnce(w, d));
 });
 
@@ -72,7 +109,9 @@ test("R99 (G128; PDF A1's family at 300 pages): a 300-page PDF read in page rang
   const { w, d } = await home(bytes, { ct: "application/pdf", format: "pdf" });
   const a = await readAll(w, d);
   assert.equal(a.read, true, JSON.stringify(a));
-  for (const m of Object.values(g.truth.marks)) assert.equal(fts(w, m), 1, `mark ${m} is found`);
+  const marks = g.truth.marks;
+  assert.ok(marks);
+  for (const m of Object.values(marks)) { assert.ok(m); assert.equal(fts(w, m), 1, `mark ${m} is found`); }
   assert.equal(w.one(`SELECT count(*) n FROM capture_text WHERE capture_sha=?`, d).n, 300);
   assert.equal(w.x.unitsOf(d).state, "whole");
 });
@@ -80,6 +119,7 @@ test("R99 (G128; PDF A1's family at 300 pages): a 300-page PDF read in page rang
 test("R99 (G128): a batch landed a second time changes nothing: each unit once, the second landing's batches counted as already landed", () => {
   const w = fresh(); bundle(w.s, "B-1");
   const S = "9".repeat(64);
+  /** @param {number} i */
   const u = (i) => ({ extent: { kind: "pdf-page", page: i, rect: null }, text: `page ${i} ` + "z".repeat(200_000), seq: i });
   w.x.indexUnits("B-1", S, [u(0)], null);
   const piece = [u(1), u(2), u(3), u(4), u(5), u(6)];
@@ -97,7 +137,9 @@ test("R99 R107 (G128; K4914): a kill between two batches of a piece resumes from
   assert.equal(first.more, true);
   /* R107 (K4914): while more follows, unitsOf answers how far the text has been read */
   const mid = w.x.unitsOf(d);
-  assert.deepEqual([mid.read_through, mid.total], [first.detail.read_through, first.detail.total]);
+  const detail = fields(first.detail);
+  assert.deepEqual([mid.read_through, mid.total], [detail.read_through, detail.total]);
+  assert.ok(typeof mid.read_through === "number" && typeof mid.total === "number");
   assert.ok(mid.read_through > 0 && mid.read_through < mid.total);
   const before = w.one(`SELECT count(*) n FROM capture_text WHERE capture_sha=?`, d).n;
   const cursor = w.one(`SELECT cursor FROM capture_text_state WHERE capture_sha=?`, d).cursor;
@@ -133,6 +175,7 @@ test("R100 R91 (G128a; SCAN C1 at 30 pages): a scan whose OCR left 6 of 30 pages
   const r = await w.x.readHeld({ sha: d, kind: "reading", env, registerJob: jobs.registerJob, armJobs: jobs.armJobs });
   assert.equal(r.read, true, JSON.stringify(r));
   const a = viaOp(w, d);
+  assert.ok(a.ok && a.completeness);
   assert.equal(a.completeness.state, "partial", "never whole before the last OCR");
   assert.deepEqual([a.completeness.counters.owed, a.completeness.owed.pages], [6, 6]);
   const u = w.x.unitsOf(d);
@@ -141,6 +184,7 @@ test("R100 R91 (G128a; SCAN C1 at 30 pages): a scan whose OCR left 6 of 30 pages
   assert.ok(job, "the 6 pages are owed as an ocr job");
   for (let n = 0; n < 5; n++) { const p = await w.x.readHeld({ sha: d, kind: "ocr", env, registerJob: jobs.registerJob, armJobs: jobs.armJobs }); if (!p.owed) break; }
   const done = viaOp(w, d);
+  assert.ok(done.ok && done.completeness);
   assert.deepEqual([done.completeness.state, done.completeness.counters.owed, "owed" in done.completeness], ["whole", 0, false]);
   assert.equal(w.x.unitsOf(d).state, "whole");
   assert.equal(fts(w, "mark29"), 1, "the last page's OCR words are found");
@@ -151,6 +195,7 @@ test("R100 (G128a; the 250-page mixed file at 25 pages): a PDF with 10 scanned p
   const { w, d } = await home(bytes, { ct: "application/pdf", format: "pdf" });
   await readAll(w, d);
   const a = viaOp(w, d);
+  assert.ok(a.ok && a.completeness);
   assert.equal(a.completeness.state, "partial");
   assert.equal(a.completeness.counters.owed, 10);
   assert.equal(w.x.unitsOf(d).state, "partial");
@@ -159,17 +204,21 @@ test("R100 (G128a; the 250-page mixed file at 25 pages): a PDF with 10 scanned p
 test("R100 (G128b; SCAN C11): a text page with an unread picture (the reader's `pictures_unread`) is `partial` with the picture owed", () => {
   const w = fresh(); bundle(w.s, "B-1");
   const S = "7".repeat(64);
+  /* `pictures_unread` is the reader's member, which this module reads by its JSON path, not as a ReadingFields member */
+  const reading = { found: false, entities: [], content_type: "generic", text_container: "pdf", page_count: 1, pictures_unread: 1, basis: "b", at: "2026-10-24T00:00:00Z", text_source: null };
   w.core.transact(() => w.x.writeReading({ bundleId: "B-1", captureSha: S, composed: true,
-    reading: { found: false, entities: [], content_type: "generic", text_container: "pdf", page_count: 1, pictures_unread: 1, basis: "b", at: "2026-10-24T00:00:00Z", text_source: null },
+    reading,
     textUnits: [{ extent: { kind: "pdf-page", page: 0, rect: null }, text: "A table of figures, below", seq: 0 }] }));
-  const c = w.x.readingFor(S, "class:admin").completeness;
+  const answered = w.x.readingFor(S, "class:admin");
+  assert.ok(answered.ok && answered.completeness);
+  const c = answered.completeness;
   assert.deepEqual([c.state, c.counters.owed, c.owed.pictures], ["partial", 1, 1]);
 });
 
 test("R100 (control): a fully read text is `whole`, counted from its counters: nothing skipped, owed or failed", async () => {
   const { w, d } = await home(textOf(20), { fromText: true });
   await readAll(w, d);
-  const c = viaOp(w, d).completeness;
+  const c = completenessOf(w, d);
   assert.deepEqual([c.state, c.counters.skipped, c.counters.owed, c.counters.failed], ["whole", 0, 0, 0]);
 });
 
@@ -179,10 +228,13 @@ test("R107 (G134d; DOCS O4's comment part): a .docx comment read by the real rea
   const comments = '<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:comment w:id="1"><w:p><w:r><w:t>REVIEWERNOTE the figure is wrong</w:t></w:r></w:p></w:comment></w:comments>';
   const { w, d } = await home(F.docx({ body: F.wp(F.wr("Body paragraph of the minutes")), comments }), { ct: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", format: "docx" });
   await readAll(w, d);
+  /** @template {{text: string}} U @param {U[]} list @param {string} t @returns {U | undefined} */
   const byText = (list, t) => list.find((u) => u.text.includes(t));
   assert.equal(byText(w.x.unitsOf(d).units, "REVIEWERNOTE").kind, "comment");
   assert.equal(byText(w.x.unitsOf(d).units, "Body paragraph").kind, "body");
-  assert.equal(byText(viaOp(w, d).text_units, "REVIEWERNOTE").kind, "comment");
+  const op = viaOp(w, d);
+  assert.ok(op.ok && op.text_units);
+  assert.equal(byText(op.text_units, "REVIEWERNOTE").kind, "comment");
   assert.equal(w.one(`SELECT kind FROM capture_text WHERE capture_sha=? AND text LIKE 'REVIEWERNOTE%'`, d).kind, "comment");
   assert.equal(fts(w, "REVIEWERNOTE"), 1, "found by search");
 });
@@ -237,10 +289,11 @@ test("R24 (G128f): a listener is handed the capture's whole old set of units, ne
 
 test("G128c (R57's extraction half; red.mjs N3, PDF A1, I6): the 33-page agenda read in page ranges by the ledger stores the whole read's title, page boxes, image placements, glyphs and words", { timeout: 120_000 }, async () => {
   const bytes = new Uint8Array(readFileSync(new URL("../../fixtures/legistar-agenda-1425405.pdf", import.meta.url)));
+  /** @type {typeof readDocument} */
   const reader = (dd, o) => readDocument(dd, o.cursor !== undefined ? { ...o, rangePages: 10 } : o);
   const { w, d, document } = await home(bytes, { ct: "application/pdf", format: "pdf", reader });
   await readAll(w, d);
-  const stored = JSON.parse(w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d).reading);
+  const stored = /** @type {StoredReading} */ (JSON.parse(/** @type {ReadingRow} */ (w.one(`SELECT reading FROM readings WHERE capture_sha=?`, d)).reading));
   const whole = (await readDocument(document, { evidence: w.core.evidenceStore(), env: {}, unitsBudget: Infinity })).reading;
   for (const k of ["title", "page_count", "page_boxes", "text_glyphs", "words_total"]) assert.deepEqual(stored[k], whole[k], k);
   assert.deepEqual(stored.container_extent.images, whole.container_extent.images, "image placements");
@@ -251,6 +304,7 @@ test("G128c (R57's extraction half; red.mjs N3, PDF A1, I6): the 33-page agenda 
 /* A stored reading put in one of the old shapes: what the writer before this round stored, made here from a fresh reading by the edits that writer's
    output differed by (its reading had no shape stamp; N15 cut a unit at 131,072 characters and marked it; N22 stood as a statement with no units; N3
    lacked the whole file's glyphs and words; S2 still owed OCR pages). */
+/** @param {string} kind @returns {Promise<Home>} */
 async function oldShape(kind) {
   if (kind === "cut_units") {
     const long = "w ".repeat(150_000) + "TAILWORD";
@@ -296,9 +350,10 @@ test("R105 (b) (G128j): a stored reading in each old shape is re-registered as a
     assert.equal(h.w.one(`SELECT reading_shape FROM readings WHERE capture_sha=?`, h.d).reading_shape, READING_SHAPE, kind);
     const fresh2 = await home(h.bytes, { ct: h.document.capture.content_type, format: h.document.profile.format.format, fromText: h.document.profile.profiled_from_text });
     await readAll(fresh2.w, fresh2.d);
+    /** @type {(x: FreshStore, s: string) => {[column: string]: unknown}[]} */
     const unitsOf = (x, s) => x.rows(`SELECT extent, text, truncated, kind FROM capture_text WHERE capture_sha=? ORDER BY seq`, s).map((r) => ({ ...r }));
     assert.deepEqual(unitsOf(h.w, h.d), unitsOf(fresh2.w, fresh2.d), `${kind}: units equal a fresh read's`);
-    assert.deepEqual(viaOp(h.w, h.d).completeness.state, viaOp(fresh2.w, fresh2.d).completeness.state, `${kind}: completeness equals a fresh read's`);
+    assert.deepEqual(completenessOf(h.w, h.d).state, completenessOf(fresh2.w, fresh2.d).state, `${kind}: completeness equals a fresh read's`);
   }
 });
 
@@ -325,7 +380,9 @@ test("R22 R99 (G128d; DOCS T5): a 300,009-character single line, chunked by the 
   await readAll(w, d);
   assert.equal(fts(w, "LASTWORDMARK"), 1, "the last word is found");
   const st = w.x.unitsOf(d);
-  assert.deepEqual([st.counts.written > 1, st.counts.unaddressable, st.counts.truncated, st.state], [true, 0, 0, "whole"], "every chunk stored, none cut, none dropped");
+  const counts = fields(st.counts);
+  assert.ok(typeof counts.written === "number");
+  assert.deepEqual([counts.written > 1, counts.unaddressable, counts.truncated, st.state], [true, 0, 0, "whole"], "every chunk stored, none cut, none dropped");
   assert.equal(w.one(`SELECT sum(length(text)) n FROM capture_text WHERE capture_sha=?`, d).n >= line.length, true);
 });
 
@@ -333,10 +390,12 @@ test("R22 R99 (G128d; PDF A10, red.mjs N15): a PDF page of 300,000 characters is
   const { g, bytes } = await pdfOf({ size: { pages: 3, lines: 2 }, kinds: ["text"], heavy: { page: 2, lines: 9000 } });
   const { w, d } = await home(bytes, { ct: "application/pdf", format: "pdf" });
   await readAll(w, d);
-  const heavy = g.truth.page(2).lines;
+  const heavyPage = g.truth.page(2);
+  assert.ok(heavyPage);
+  const heavy = heavyPage.lines;
   assert.ok(heavy.join("\n").length > 131_072, "the page is over the unit cap");
   const st = w.x.unitsOf(d);
-  assert.deepEqual([st.counts.unaddressable, st.state], [0, "whole"], "no chunk lost as an address already written");
+  assert.deepEqual([fields(st.counts).unaddressable, st.state], [0, "whole"], "no chunk lost as an address already written");
   assert.equal(fts(w, heavy[heavy.length - 1].split(" ")[0]), 1, "the heavy page's last line is found");
 });
 
@@ -361,9 +420,10 @@ test("R108 (G135f; K4922): `progressOf` answers each capture's state, R90's figu
   await scan.w.x.readHeld({ sha: scan.d, kind: "reading", env: { OCR_WORKER: ocrOnePage() }, registerJob: jobs.registerJob, armJobs: jobs.armJobs });
   const unknown = "4".repeat(64);
   /* a capture's units are never read for it: a query of `capture_text`'s text would show here */
+  /** @type {string[]} */
   const seen = [];
   const exec = scan.w.s.sql.exec.bind(scan.w.s.sql);
-  scan.w.s.sql.exec = (q, ...a) => { seen.push(q); return exec(q, ...a); };
+  scan.w.s.sql.exec = (/** @type {string} */ q, /** @type {unknown[]} */ ...a) => { seen.push(q); return exec(q, ...a); };
   const p = scan.w.x.progressOf([scan.d, unknown]);
   scan.w.s.sql.exec = exec;
   assert.deepEqual([p[scan.d].state, p[scan.d].owed], ["partial", 6]);
@@ -376,7 +436,8 @@ test("R108 (G135f; K4922): `progressOf` answers each capture's state, R90's figu
   const big = await home(textOf(32_000), { fromText: true });
   const first = await big.w.x.readHeld({ sha: big.d, kind: "reading" });
   const mid = big.w.x.progressOf([big.d])[big.d];
-  assert.deepEqual([mid.state, mid.read_through, mid.total], ["partial", first.detail.read_through, first.detail.total]);
+  const detail = fields(first.detail);
+  assert.deepEqual([mid.state, mid.read_through, mid.total], ["partial", detail.read_through, detail.total]);
   /* at most 500 a call */
   assert.equal(Object.keys(text.w.x.progressOf(Array.from({ length: 600 }, (_, i) => i.toString(16).padStart(64, "0")))).length, 500);
 });

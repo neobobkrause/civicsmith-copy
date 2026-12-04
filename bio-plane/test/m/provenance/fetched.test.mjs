@@ -7,13 +7,22 @@ import assert from "node:assert/strict";
 import { world, sha } from "./fixture.mjs";
 import { FETCHED_VIAS, ARCHIVE_VIA, DOORBELL_VIA, UNPACKED_VIA } from "../../../src/provenance/index.mjs";
 import { ARCHIVE_DEPTH_MAX } from "../../../src/ooxml.mjs";
+/** @import { ProvenanceService, Fetched, ReceiptArgs } from "../../../src/provenance/index.mjs" */
 
 const T = "2026-09-27T02:00:00Z";
 const NOT = { fetched: false, routes: [], archive: null };
-const receipt = (w, captureSha, via, extra = {}) =>
-  w.prov.recordReceipt({ addressNorm: `e.org/${via ?? "none"}/${captureSha.slice(0, 8)}`, captureSha, retrieved: T,
-                         ...(via === undefined ? {} : { via }), ...extra });
+/** @param {{prov: ProvenanceService}} w @param {string} captureSha @param {string | undefined} via @param {object} [extra] */
+const receipt = (w, captureSha, via, extra = {}) => {
+  /** @type {ReceiptArgs} */
+  const args = { addressNorm: `e.org/${via ?? "none"}/${captureSha.slice(0, 8)}`, captureSha, retrieved: T };
+  if (via !== undefined) args.via = via;
+  return w.prov.recordReceipt({ ...args, ...extra });
+};
 /* A file's receipt as `acquisition.unpack` writes it (provenance R15). */
+/**
+ * @param {{prov: ProvenanceService}} w @param {string} archiveSha @param {number} index @param {string} fileSha
+ * @param {string | null} [locator]
+ */
 const cut = (w, archiveSha, index, fileSha, locator = `zip:${archiveSha}!${index}`) =>
   w.prov.recordReceipt({ addressNorm: `e.org/${archiveSha.slice(0, 8)}.zip#zip:${index}`, captureSha: fileSha,
                          retrieved: T, via: UNPACKED_VIA, retrievalLocator: locator });
@@ -83,18 +92,23 @@ test("R62: a file unpacked from a fetched archive is fetched, the archive named;
 test("R62: the walk goes outward through at most ARCHIVE_DEPTH_MAX archives, and no further", () => {
   const w = world();
   /* A chain of nested archives, the outermost fetched directly: level k is cut from level k-1. */
-  const level = [sha("outermost")];
-  receipt(w, level[0], "direct");
+  const outermost = sha("outermost");
+  const level = [outermost];
+  receipt(w, outermost, "direct");
   for (let k = 1; k <= ARCHIVE_DEPTH_MAX + 1; k++) {
-    level.push(sha(`nested ${k}`));
-    cut(w, level[k - 1], k, level[k]);
+    const outer = level[k - 1], inner = sha(`nested ${k}`);
+    assert.ok(outer !== undefined);
+    level.push(inner);
+    cut(w, outer, k, inner);
   }
   for (let k = 1; k <= ARCHIVE_DEPTH_MAX; k++)
     assert.deepEqual(w.prov.fetchedByThisCopy(level[k]), { fetched: true, routes: ["unpacked"], archive: level[k - 1] },
                      `${k} archive(s) out`);
   /* Past the bound: the fetched archive is ARCHIVE_DEPTH_MAX + 1 archives out, so this path ends not fetched. */
   const deep = sha("past the bound");
-  cut(w, level[ARCHIVE_DEPTH_MAX], 9, deep);
+  const last = level[ARCHIVE_DEPTH_MAX];
+  assert.ok(last !== undefined);
+  cut(w, last, 9, deep);
   assert.deepEqual(w.prov.fetchedByThisCopy(deep), { fetched: false, routes: ["unpacked"], archive: level[ARCHIVE_DEPTH_MAX] });
 });
 
@@ -148,6 +162,7 @@ test("R62: the answer is exactly {fetched, routes, archive}, keys in that order,
   const zip = sha("shape zip"), f = sha("shape file");
   receipt(w, zip, "direct");
   cut(w, zip, 0, f, `zip:${zip.toUpperCase()}!0`);
+  /** @type {[string, Fetched][]} */
   const cases = [
     [`sha256:${f.toUpperCase()}`, { fetched: true, routes: ["unpacked"], archive: zip }],
     [zip, { fetched: true, routes: ["direct"], archive: null }],

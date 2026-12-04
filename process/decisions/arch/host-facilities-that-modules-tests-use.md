@@ -1,0 +1,5 @@
+### Subject: Host facilities that modules' tests use
+Decision: a module's tests that use a host facility reaching out (reading the module's own fixtures with `node:fs`, starting a child process or worker to measure a bound, sampling memory, `performance.now`, `console`, `node:crypto`, a package such as `esbuild`, `miniflare`, `undici` or `sharp` in a test) keep doing so, and no module becomes a boundary module for its tests. Each such use stays listed as a place under R14, and is not converted. Where a requirement asks for real time or memory to be measured (roster-reader R1 and R3, image-cover R4), the test keeps measuring it, and the R22 place stays listed. Product code's uses are unchanged by this: a reach out made by product code outside a boundary module is still converted or decided here, module by module.
+Why: such a place refers to no product module (`mayRefer` none), so it tells no one and costs nothing; converting it would mean a boundary module for every module's tests, or tests that no longer prove what their requirement asks, for no notice saved. A requirement ranks above the coding standard's form where they meet.
+Decided: 27 Nov 2026.
+

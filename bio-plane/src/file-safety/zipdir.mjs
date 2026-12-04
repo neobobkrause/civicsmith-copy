@@ -7,21 +7,29 @@
 import { ARCHIVE_DIRECTORY_MAX, ARCHIVE_ENTRIES_MAX, ARCHIVE_NAME_MAX, STRUCTURAL_PART_MAX } from "../ooxml.mjs";
 
 const SIG_EOCD = 0x06054b50, SIG_LOC64 = 0x07064b50, SIG_REC64 = 0x06064b50, SIG_CENTRAL = 0x02014b50, SIG_LOCAL = 0x04034b50;
-const u16 = (b, o) => b[o] | (b[o + 1] << 8);
-const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+/** @typedef {{ size: number, read: (offset: number, length: number) => Promise<Uint8Array> }} RangeSource */
+/** @typedef {{ name: string, flags: number, method: number, compressed: number, uncompressed: number, offset: number, encrypted: boolean }} DirEntry */
+/** @param {Uint8Array} b @param {number} o @returns {number} (an out-of-range byte reads 0, as the bitwise operators coerce it) */
+const u16 = (b, o) => (b[o] ?? 0) | ((b[o + 1] ?? 0) << 8);
+/** @param {Uint8Array} b @param {number} o @returns {number} */
+const u32 = (b, o) => ((b[o] ?? 0) | ((b[o + 1] ?? 0) << 8) | ((b[o + 2] ?? 0) << 16) | ((b[o + 3] ?? 0) << 24)) >>> 0;
+/** @param {Uint8Array} b @param {number} o @returns {number} */
 const u64 = (b, o) => u32(b, o) + u32(b, o + 4) * 4294967296;
 const LATIN1 = new TextDecoder("latin1");
 const UTF8 = new TextDecoder("utf-8");
 
 /** Whether the tail of a file holds a ZIP end record whose directory lies inside the file (a ZIP a PDF, an image or a text
- *  was joined to), from the last `window` bytes alone. */
+ *  was joined to), from the last `window` bytes alone.
+ *  @param {unknown} tail @returns {boolean} */
 export function hasZipEnd(tail) {
   if (!(tail instanceof Uint8Array)) return false;
   for (let p = tail.length - 22; p >= 0; p--) if (u32(tail, p) === SIG_EOCD && p + 22 + u16(tail, p + 20) === tail.length) return true;
   return false;
 }
 
-/** `{ok:true, entries:[{name, flags, method, compressed, uncompressed, offset, encrypted}], encrypted}` or `{ok:false, why}`. */
+/** `{ok:true, entries:[{name, flags, method, compressed, uncompressed, offset, encrypted}], encrypted}` or `{ok:false, why}`.
+ *  @param {RangeSource} src
+ *  @returns {Promise<{ ok: true, entries: DirEntry[], encrypted: boolean } | { ok: false, why: string }>} */
 export async function readDirectory(src) {
   try {
     const size = src.size;
@@ -77,7 +85,9 @@ export async function readDirectory(src) {
   } catch { return { ok: false, why: "source_unreadable" }; }
 }
 
-/** One small member's text (a relationships part), at most `max` bytes inflated (ooxml's structural-part ceiling by default); `{ok:true, text}` or `{ok:false, why}`. */
+/** One small member's text (a relationships part), at most `max` bytes inflated (ooxml's structural-part ceiling by default); `{ok:true, text}` or `{ok:false, why}`.
+ *  @param {RangeSource} src @param {DirEntry} entry @param {number} [max]
+ *  @returns {Promise<{ ok: true, text: string } | { ok: false, why: string }>} */
 export async function memberText(src, entry, max = STRUCTURAL_PART_MAX) {
   try {
     if (entry.encrypted) return { ok: false, why: "MEMBER_ENCRYPTED" };

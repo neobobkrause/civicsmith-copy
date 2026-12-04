@@ -41,7 +41,9 @@ test("R1: every receipt (direct, web archive, doorbell, and each member of an un
   const r = w.prov.recordReceipt({ address: "https://files.example/x", addressNorm: "https://files.example/x", captureSha: sha("x"),
                                    retrieved: "2026-10-08T12:00:00Z", via: "direct" });
   assert.equal(r.recorded, true);
-  assert.deepEqual(r.listeners.find((l) => l.module === "file-safety").outcome, "ran");
+  const ran = r.listeners.find((l) => l.module === "file-safety");
+  assert.ok(ran);
+  assert.deepEqual(ran.outcome, "ran");
   /* a failure here never fails the receipt: with this module's queue gone, the receipt is still recorded */
   w.exec("DROP TABLE fs_files");
   const f = w.prov.recordReceipt({ address: "https://files.example/y", addressNorm: "https://files.example/y", captureSha: sha("y"),
@@ -118,7 +120,9 @@ test("R2: `verdictNotes` answers the capture's notes oldest first, each {note_id
   assert.equal(w.fs.verdictNotes({ captureSha: s, viewer: "admin" }).code, "FILE_NOT_HELD", "the founder, not joined, still does not");
   w.exec(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version)
           VALUES ('PROJ-2', 'project', 'g', 'p', 'active', '2026-01-01', '2026-01-01', 'x', 1)`);
-  assert.equal(w.membership.projectCreated({ projectId: "PROJ-2", ownerId: "m1", visibility: "discoverable", by: "m1" }).setting, "discoverable");
+  const created = w.membership.projectCreated({ projectId: "PROJ-2", ownerId: "m1", visibility: "discoverable", by: "m1" });
+  assert.ok("setting" in created);
+  assert.equal(created.setting, "discoverable");
   w.home(t, "INFO-Q", { project: "PROJ-2" });
   for (const admin of ["member:boss", "admin"])
     assert.equal(w.fs.verdictNotes({ captureSha: t, viewer: admin }).ok, true, `${admin} sees a capture in a discoverable project`);

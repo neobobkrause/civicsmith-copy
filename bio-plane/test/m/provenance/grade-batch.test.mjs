@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, sha, V } from "./fixture.mjs";
 import { ARCHIVE_VIA, DOORBELL_VIA, UPLOAD_VIA, UNPACKED_VIA } from "../../../src/provenance/index.mjs";
+/** @import { Storage } from "./fixture.mjs" */
 
 const T = "2026-09-27T01:00:00Z";
 
@@ -22,11 +23,13 @@ function mixed() {
   w.prov.recordReceipt({ addressNorm: "e.org/z.zip", captureSha: s.zip, retrieved: T });
   w.prov.recordReceipt({ addressNorm: "e.org/z.zip#zip:0", captureSha: s.file, retrieved: T, via: UNPACKED_VIA,
                          retrievalLocator: `zip:${s.zip}!0` });
-  s.testimony = w.prov.testify({ words: "I was there.", observedAt: "2026-09-20", author: V("ruth") }).capture_sha;
-  return { w, s };
+  const t = w.prov.testify({ words: "I was there.", observedAt: "2026-09-20", author: V("ruth") });
+  assert.ok("capture_sha" in t);
+  return { w, s: { ...s, testimony: t.capture_sha } };
 }
 
 /* The reads a call makes: every statement the storage is asked to run. */
+/** @param {{st: Storage}} w @param {() => unknown} fn */
 function reads(w, fn) {
   const sql = w.st.sql, exec = sql.exec;
   let n = 0;
@@ -39,8 +42,8 @@ test("R71: captureGrades answers, for every digest asked and in order, exactly w
   const asked = [s.file, s.direct, s.testimony, s.knock, s.archive, s.unruled, s.upload, s.zip, s.direct,
                  `sha256:${s.archive.toUpperCase()}`, s.unknown];
   assert.deepEqual(w.prov.captureGrades(asked), asked.map((x) => w.prov.captureGrade(x)));
-  assert.equal(w.prov.captureGrades(asked)[0].route, "unpacked", "the cut-out file answers its archive's answer (R59)");
-  assert.equal(w.prov.captureGrades(asked)[2].basis, "CAPTURE_AXIS_AUTHORED");
+  assert.equal(w.prov.captureGrades(asked)[0]?.route, "unpacked", "the cut-out file answers its archive's answer (R59)");
+  assert.equal(w.prov.captureGrades(asked)[2]?.basis, "CAPTURE_AXIS_AUTHORED");
 });
 
 test("R71: a list costs one read, not one per capture; control: the per-capture call reads every time", () => {
@@ -60,7 +63,7 @@ test("R71: control: an unknown digest, a malformed one and a value that is no li
   const { w, s } = mixed();
   const odd = [s.unknown, "not-a-digest", "", null, undefined, 7];
   assert.deepEqual(w.prov.captureGrades(odd), odd.map((x) => w.prov.captureGrade(x)));
-  assert.equal(w.prov.captureGrades([s.unknown])[0].basis, "CAPTURE_ROUTE_UNRECORDED");
+  assert.equal(w.prov.captureGrades([s.unknown])[0]?.basis, "CAPTURE_ROUTE_UNRECORDED");
   assert.deepEqual(w.prov.captureGrades([]), []);
   for (const bad of [null, undefined, "abc", 3, {}]) assert.deepEqual(w.prov.captureGrades(bad), []);
 });

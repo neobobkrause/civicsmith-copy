@@ -88,13 +88,23 @@ CREATE TABLE IF NOT EXISTS source_keyed_marks (
 CREATE INDEX IF NOT EXISTS source_keyed_marks_capture ON source_keyed_marks(capture_sha, seq);
 `;
 
+/**
+ * R19: one of this module's tables and its classes, as `record-core.declareTable` reads a `TableEntry` (its R21): the
+ * table's name, and each class R21 names. `export` is one of "never", "admin-only" or "yes"; `sight` one of "group",
+ * "source", "bundle" or "owner"; `derive` one of "stored" or "derived-rebuildable".
+ * @typedef {{name: string, purge: string, expunge: string, export: string, sight: string, derive: string,
+ *   version_chain: boolean}} SourcesTableEntry
+ */
+
 /** R13, R19: every table, declared explicitly through record-core's `declareTable` (its R21), each exempt from purge
  *  (R13) and never expunged. What names or describes a person (a source's digest, its disclosures and stored values,
  *  who may read them, the reads, the consents' evidence, the keyed marks) is never exported (K1489); the knock
  *  receipts, which hold no value (R15), go to administrators only. A table that only appends is a version chain. */
+/** @type {(exportClass: string, sight: string, versionChain: boolean) => {purge: string, expunge: string,
+ *    export: string, sight: string, derive: string, version_chain: boolean}} */
 const CLASSES = (exportClass, sight, versionChain) =>
   ({ purge: "exempt", expunge: "none", export: exportClass, sight, derive: "stored", version_chain: versionChain });
-export const SOURCES_TABLE_CLASSES = Object.freeze([
+export const SOURCES_TABLE_CLASSES = Object.freeze(/** @type {SourcesTableEntry[]} */ ([
   { name: "sources", ...CLASSES("never", "group", false) },
   { name: "source_knocks", ...CLASSES("admin-only", "group", false) },
   { name: "source_entries", ...CLASSES("never", "source", true) },
@@ -102,9 +112,12 @@ export const SOURCES_TABLE_CLASSES = Object.freeze([
   { name: "source_consents", ...CLASSES("never", "source", true) },
   { name: "source_reads", ...CLASSES("never", "source", false) },
   { name: "source_keyed_marks", ...CLASSES("never", "source", true) },
-].map((e) => Object.freeze(e)));
+]).map((e) => Object.freeze(e)));
 export const SOURCES_TABLES = Object.freeze(SOURCES_TABLE_CLASSES.map((e) => e.name));
 
+/** R1: create this module's tables on a fresh storage, the comment lines dropped.
+ *  @param {{exec: (query: string, ...bindings: unknown[]) => unknown}} sql the storage's SQL handle
+ *  @returns {void} */
 export function migrateSources(sql) {
   const bare = SOURCES_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);

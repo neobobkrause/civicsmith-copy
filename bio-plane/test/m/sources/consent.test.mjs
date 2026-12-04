@@ -117,7 +117,7 @@ test("R7 a consent covers one entry for one audience, stated as permanent; a wit
   assert.equal(w.count("source_consents"), m);
   for (const [bad, code] of [[{ entry: "SRCE-none" }, "CONSENT_NOT_STANDING"], [{ audience: "all" }, "BAD_DISCLOSURE"],
                              [{ by: undefined }, "NO_SUCH_SOURCE"]])
-    assert.equal(codeOf(w.s.withdrawConsent({ source: a.sourceId, entry: e.entry, audience: "group", by: "bob", ...bad })), code);
+    assert.equal(codeOf(w.s.withdrawConsent({ source: a.sourceId, entry: e.entry, audience: "group", by: "bob", ...(/** @type {object} */ (bad)) })), code);
   /* every audience, lowest to highest */
   const x = w.disclose(b.sourceId);
   for (const audience of AUDIENCES) { w.tick(); assert.equal(w.s.recordConsent({ source: b.sourceId, entry: x.entry, audience, evidence: "e", by: "carol" }).standing, audience); }

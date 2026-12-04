@@ -4,15 +4,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fresh, bundle, hold, bucket, member, withEntry, i2, noText, ocrAnswer, sha, doc, pressThenPass, homesOver } from "./fixture.mjs";
+/** @import { FreshStore, HomeRow, I2Text, TestEntry } from "./fixture.mjs" */
+/** A register row as these tests keep it: the fixture's row and when and how it was registered. @typedef {HomeRow & {registered: string, authored: boolean}} HeldRow */
 
+/** @type {(text: I2Text) => TestEntry} */
 const pdf = (text) => ({ format: "pdf", structure: async () => ({ ok: true, text: structuredClone(text), pages: (text.pages || []).length, notes: [] }) });
 
 /* provenance's R4 `homeOf` stand-in over a map of register rows. */
+/** @type {(rows: Map<string, HeldRow>) => object} */
 const register = (rows) => homesOver(rows);
+/** @type {(bundleId: string, bytes?: number) => HeldRow} */
 const row = (bundleId, bytes = 20) => ({ bundleId, path: "a.pdf", encoding: "binary", bytes, registered: "t", authored: false });
 
 /* A store whose register names `INFO-1` as the home of a capture whose whole object is not yet held (a parts-only home). */
 function partsOnly() {
+  /** @type {Map<string, HeldRow>} */
   const rows = new Map();
   const evidence = bucket();
   const w = fresh({ evidence, provenance: register(rows) });
@@ -23,21 +29,26 @@ function partsOnly() {
   /* a home is a promoted bundle: its own provenance document states the capture it holds (fix round 6, G6: a digest no stored
      document names is not read) */
   const stored = JSON.stringify({ documents: [doc({ digest: d, bytes: bytes.length, ct: "application/pdf", format: "pdf" })] });
-  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: stored } : null);
+  w.core.readFile = (b, p) => (b === "INFO-1" && p === "data/provenance.json" ? { text: stored, sha256: sha(stored) } : null);
   return { w, rows, evidence, bytes, d };
 }
+/** @param {FreshStore} w @param {string} table @param {string} d */
 const count = (w, table, d) => w.one(`SELECT count(*) c FROM ${table} WHERE capture_sha=?`, d).c;
 
 test("R80 R20: a registered home whose bytes arrive whole gets its reading; `op=reading` by the digest answers found", async () => {
   const { w, evidence, bytes, d } = partsOnly();
-  assert.equal(w.x.readingFor(d, "class:admin").found, false, "no reading before the repair");
+  const none = w.x.readingFor(d, "class:admin");
+  assert.ok(none.ok);
+  assert.equal(none.found, false, "no reading before the repair");
   await evidence.put(`bio/captures/${d}`, bytes);
   const r = await w.x.readHeld({ sha: d });
   assert.equal(r.ok, true);
   assert.equal(r.read, true);
   const got = w.x.readingFor(d, "class:admin");
+  assert.ok(got.ok);
   assert.equal(got.found, true);
   assert.equal(got.bundle_id, "INFO-1", "the reading is written for the home bundle");
+  assert.ok(got.origin);
   assert.equal(got.origin.state, "composed", "this instance composed it");
 });
 
@@ -74,7 +85,9 @@ test("R80 R31 R32: after the repair the OCR re-read of the capture runs; before 
   assert.equal(r.read, true);
   /* (fix round 9, R103) the press owes the page; the ledger's pass writes the re-read */
   const { press, x } = await pressThenPass(w, d, { OCR_WORKER: member(() => ocrAnswer([1])) });
-  assert.deepEqual([press.status, press.body.reextraction.owed], [200, true]);
+  const owing = press.body.reextraction;
+  assert.ok(owing && typeof owing === "object" && "owed" in owing);
+  assert.deepEqual([press.status, owing.owed], [200, true]);
   assert.equal(x.written, true);
 });
 
@@ -128,6 +141,7 @@ test("R80 R45: bytes that find nothing are recorded as a failed reading, once", 
   const r = await w.x.readHeld({ sha: d });
   assert.equal(r.read, true);
   const got = w.x.readingFor(d, "class:admin");
+  assert.ok(got.ok);
   assert.equal(got.found, true, "a reading is held");
   assert.equal(got.reader_found, false, "and it found nothing");
   assert.equal(count(w, "readings", d), 1);
@@ -136,6 +150,7 @@ test("R80 R45: bytes that find nothing are recorded as a failed reading, once", 
 test("R80 R24: the reading's listeners run in the write, as a promotion's reading's do", async () => {
   const { w, evidence, bytes, d } = partsOnly();
   await evidence.put(`bio/captures/${d}`, bytes);
+  /** @type {unknown[][]} */
   const seen = [];
   w.x.onReading("content", (e) => { seen.push([e.bundleId, e.captureSha, e.chainBefore]); return {}; });
   await w.x.readHeld({ sha: d });

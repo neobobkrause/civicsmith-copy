@@ -1,0 +1,5 @@
+### Subject: agent-worker's checks of later modules
+Decision: agent-worker's whole-program tests in plane's record (`agent-worker.test.mjs`, `harness.test.mjs`, `requirements.test.mjs`, `versions.test.mjs`, with the helper `plane-world.mjs`) are rebuilt by owner. What they check of a later module (`admission`, `control-plane`, `answer-envelope`) becomes a contract check at that provider, in its own tests, stating what agent-worker relies on, as K4995 rules for a later provider. What they check of an earlier module uses that module's published fixtures. What is left proves agent-worker's own promises and goes to agent-worker. `plane-world.mjs`, which copies all of `src/` and runs the copy, leaves with its last user.
+Why: agent-worker comes before those providers in the order, so its own tests cannot load them, and a test at plane that does is run by the wrong job. A contract check at the provider is found by the provider's own job when it changes what agent-worker relies on.
+Decided: 24 Nov 2026.
+
