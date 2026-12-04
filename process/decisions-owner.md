@@ -34,6 +34,11 @@ Rule now: civicsmith moves to the latest Process4 version (the move is ARCH's to
 - 4 Dec 2026: "Instruction: move civicsmith to the latest Process4 version now." (the twenty-sixth move; typed in the coordinator's session about 12:18 UTC, while development ran at round 1 with slots 8; "now" = move immediately per Process4 design part 3 §1, so open jobs stop and restart from their branches on the new version, losing no work. It does not change his stop (lifted — jobs resume active development), the slot number (8) or the stop-after-round-1 note (still armed). It brings in process4 PR 618 (version-warning fix) and PR 619 (reading-pipeline own-flaw rule). ARCH resolves the latest version with the tool and carries out the move now; ROOT refreshes the cohort.)
 Shown to the owner: not yet.
 
+## Holding the version refresh
+Rule now: the cohort stays on the Process4 version it is running (5da96ea); ARCH makes no cohort refresh and no further version move until the owner explicitly tells it. The latest-version marker already points at ec36082d (the twenty-sixth move), but the running sessions do not adopt it until he gives the word. This is the owner's standing word on the hold he first gave ARCH directly (the version that fixes ARCH's fast context-fill is not yet ready).
+- 4 Dec 2026: "Decision: the new process4 version is not ready. Don't refresh until I tell you." (typed to ARCH and relayed by ARCH #54 to the coordinator)
+Shown to the owner: not yet.
+
 ## Slots
 Rule now: the slot number is 8 — up to eight conversion jobs may run at once. The stop at the end of round 1 still stands (see "Halting development"); development pauses when round 1 ends.
 - 22 Nov 2026: "Instruction: set the slot number to zero until PROCESS reports back"
