@@ -12,7 +12,7 @@
 /**
  * The store's SQL handle as this module uses it (a Durable Object's `ctx.storage.sql`, or a test's stand-in): `exec`
  * runs one statement with its bound values and answers the rows it reads (none for a write).
- * @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<SqlRow>}} SqlHandle
+ * @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<SqlRow, void, undefined>}} SqlHandle
  */
 
 export const STANDARDS_SCHEMA = `

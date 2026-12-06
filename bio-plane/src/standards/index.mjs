@@ -619,6 +619,7 @@ export class Standards {
       ? texts.map((id) => { const row = this.content.contentRow(id); return { content_id: id, capture_sha: row ? row.capture_sha : null }; })
       : [{ content_id: detail.content_id, capture_sha: detail.captureSha }];
     if (!rows.length) return null;
+    /** @type {Map<unknown, "heard" | "own" | "other">} */
     const seen = new Map();
     const of = (sha) => {
       if (!seen.has(sha)) {
@@ -654,6 +655,7 @@ export class Standards {
   #textIdsResolved(v, author = "", viewer = null) {
     const list = typeof v === "string" || isObj(v) ? [v] : Array.isArray(v) ? v : null;
     if (!list) return null;
+    /** @type {string[]} */
     const ids = [];
     for (const x of list) {
       if (typeof x === "string") { if (x.trim()) ids.push(x.trim()); continue; }
@@ -995,6 +997,7 @@ export class Standards {
   /** @param {unknown} kind @param {string[]} texts */
   #sightOf(kind, texts) {
     if (kind !== "policy") return { class: "group" };
+    /** @type {Set<unknown>} */
     const bundles = new Set();
     for (const id of texts) {
       const row = this.content.contentRow(id);
@@ -1044,6 +1047,7 @@ export class Standards {
       /* END DEC-49 REGION is-portion-in-text */
       portion = { path: p.path.trim(), content_id: p.content_id.trim() };
     }
+    /** @type {string[]} */
     let requires = [];
     if (a.requires != null) {
       const r = textIds(a.requires);
@@ -1241,12 +1245,14 @@ export class Standards {
   /* R37: the projects whose owners may release a standard held at a source's sight, and those owners. */
   /** @param {unknown} sight */
   #releaseBy(sight) {
+    /** @type {Set<SqlValue>} */
     const projects = new Set();
     for (const b of sight.bundles || []) {
       const r = this.#one(`SELECT ${PROJECT_OF} AS project FROM bundles b WHERE bundle_id=?`, b);
       if (r && r.project) projects.add(r.project);
     }
     return [...projects].sort().map((p) => {
+      /** @type {(SqlValue | undefined)[]} */
       let owners = [];
       try { owners = this.membership.projectOwners(p) || []; } catch { owners = []; }
       return { project: p, owners };
@@ -2520,6 +2526,7 @@ export class Standards {
      passage among its content ids, a `cited_by` or searched place of the capture, or a capture of its version basis. */
   /** @param {string} sha @param {unknown} ext */
   #standardsCiting(sha, ext) {
+    /** @type {Set<SqlValue | undefined>} */
     const ids = new Set();
     if (ext.size) {
       for (const r of this.#rows(`SELECT DISTINCT standard_id FROM standard_texts WHERE content_id IN
@@ -2751,6 +2758,7 @@ export class Standards {
     /* END DEC-49 REGION is-proposal-held */
     const done = this.#adoptRefusal(p);
     if (done) return done;
+    /** @type {string[]} */
     const fromProposal = [];
     const take = (k, v) => { if (a[k] == null || a[k] === "") { if (v != null) fromProposal.push(k); return v; } return a[k]; };
     const fields = { ...a, cite: take("cite", p.cite), kind: take("kind", p.kind), issuer: take("issuer", p.issuer),
@@ -2979,6 +2987,7 @@ function refuseTextUnresolved(contentId) {
  *  these. It writes nothing and never throws. */
 /** @param {unknown} standardId @param {unknown} [extra] */
 export function noSuchStandard(standardId, extra = null) {
+  /** @type {[string, unknown][]} */
   let own = [];
   try {
     if (extra && typeof extra === "object" && !Array.isArray(extra))
@@ -3000,6 +3009,7 @@ const NO_SUCH_STANDARD_FIXED = new Set(["ok", "reason", "code", "check", "transl
  *  and never replaces these. It writes nothing and never throws. */
 /** @param {unknown} standardId @param {unknown} portion @param {unknown} [extra] */
 export function portionUnknown(standardId, portion, extra = null) {
+  /** @type {[string, unknown][]} */
   let own = [];
   try { if (extra && typeof extra === "object" && !Array.isArray(extra)) own = Object.entries(extra); } catch { own = []; }
   const p = portion == null ? null : String(portion).slice(0, 200);
