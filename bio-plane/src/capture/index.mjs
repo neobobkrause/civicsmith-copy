@@ -963,7 +963,7 @@ export class Capture {
     /** @type {boolean} */
     this.clockHanded = typeof now === "function";
     /* R115: the store's environment as the ops map was handed it, the source of `BIO_NOW_MS` when no clock was handed. */
-    /** @type {{readonly BIO_NOW_MS?: unknown} | null} */
+    /** @type {{readonly [binding: string]: unknown} | null} */
     this.clockEnv = null;
     /** @type {ProvenanceService | null} */
     this.provenance = provenance;
@@ -4417,7 +4417,7 @@ export class Capture {
   /* The kinds the methods below take and answer (capture's own, S4): what a host has served (R24–R26), the platform's ceiling (R23),
      the event queue (R15, R45), the validators (R73), a source's reachability (R8, R43) and the ops map's parts. A field a caller
      hands in from a request's body is stated as the body may carry it; a value read back from a table is the `SqlValue` its row holds. */
-  /** @import { Bounds, Ledger } from './ops.mjs' */
+  /** @import { Ledger } from './ops.mjs' */
   /** @import { Timings } from '../acquisition/index.mjs' */
 
   /** R24. Assets this host has served, by normalised address. `documents` counts distinct PAGES, a page being the
@@ -4927,7 +4927,7 @@ export function captureOwns(t) {
  *  @typedef {{readonly [field: string]: JsonValue | undefined}} OpsFields */
 /** The handler's in-process parts (R73, R111, R113, R115): the ceilings a test lowers, the evidence store's key of a digest, the byte
  *  ledger, and the stage times `acquire` fills (capture's own kinds of what the composition root hands in, `ops.mjs`' where they fit).
- *  @typedef {{readonly bounds?: Bounds | null, readonly key?: ((sha: string) => string) | null, readonly ledger?: Ledger | null, readonly timings?: Timings | null}} OpsParts */
+ *  @typedef {{readonly bounds?: UploadBounds | null, readonly key?: ((sha: string) => string) | null, readonly ledger?: Ledger | null, readonly timings?: Timings | null}} OpsParts */
 /** @param {Capture} c @param {URL} url the store request's address, with the control plane's stamps in its query
  *  @param {OpsFields | null | undefined} body the parsed body @param {{readonly [binding: string]: unknown} | null | undefined} env the store's environment
  *  @param {OpsParts} [h] */
