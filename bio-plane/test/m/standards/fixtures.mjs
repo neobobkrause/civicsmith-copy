@@ -4,6 +4,7 @@
  * real answers together with the ids the real code minted, so a user's test names no id of its own. */
 import { seeded, V, REASON } from "./fixture.mjs";
 
+/** @template {{readonly ok?: unknown} | null | undefined} A @param {A} r @param {string} what @returns {A} */
 const must = (r, what) => {
   if (!r || r.ok !== true) throw new Error(`fixture ${what} refused: ${JSON.stringify(r).slice(0, 300)}`);
   return r;
@@ -13,10 +14,12 @@ export const MEMBER = V("carol"), STRANGER = "nobody";
 
 /** `bindsAt` (R43) as the module answers it for a body that issued a standard in force on the date, and for another body
  *  the standard does not bind: `binds` and `other` are the two real answers. */
+/** @param {{date?: string}} [options] */
 export function bindsAt({ date = "2025-01-01" } = {}) {
   const w = seeded();
   const body = w.entity("Port Ellery Selectboard"), elsewhere = w.entity("Marlow Schools Board");
   const standard = must(w.declare({ issuer: body, period: { from: "2020-01-01", to: "2040-12-31" } }), "bindsAt standard").id;
+  /** @param {string} b */
   const ask = (b) => w.s.bindsAt({ standard, body: b, date, viewer: MEMBER });
   return { standard, body, elsewhere, date, binds: ask(body), other: ask(elsewhere) };
 }
@@ -35,6 +38,7 @@ function heldPolicy(w, over = {}) {
 export function standardRead() {
   const w = seeded();
   const { id, contentId } = heldPolicy(w);
+  /** @type {string} */
   const absentId = "STD-2026-9999-policy";
   return { id, contentId, absentId,
            read: w.s.standardRead({ id, viewer: MEMBER }),
@@ -48,7 +52,7 @@ export function standardReadWorld() {
   const w = seeded();
   return {
     standards: w.s, member: MEMBER, stranger: STRANGER,
-    standardRead: (a) => w.s.standardRead(a),
+    standardRead: /** @param {{id?: string | null, viewer?: string | null}} a */ (a) => w.s.standardRead(a),
     policy: (over = {}) => heldPolicy(w, over),
     declare: (over = {}) => w.declare(over),
     passage: () => w.passage(),
