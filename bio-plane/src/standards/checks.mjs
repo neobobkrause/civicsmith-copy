@@ -10,6 +10,14 @@
 
 import { word } from "../setup-words/index.mjs";
 
+/**
+ * A refusal carrying its row: `ok` false, its reason and code, the row's check id and translation (read by key for the
+ * rows `REFUSAL_WORDS` holds, so stated as possibly absent), and its detail.
+ * @template {string} C
+ * @typedef {{ok: false, reason: C, code: C, check: string, translation: string | undefined, detail: string}} StandardsRefusal
+ */
+
+/** @param {string} fn @param {string} region @param {string} [file] @returns {string} */
 const at = (fn, region, file = "index.mjs") => `src/standards/${file} ${fn} > ${region}`;
 
 /* R55 (T46; DEC-194, N913), N1132 (T50): the refusal words this module answers, read by key through `setup-words`' `word`
@@ -245,7 +253,11 @@ export const STANDARDS_CHECKS = Object.freeze({
 });
 
 /** A refusal carrying its row: its reason, code, check id and translation. Called with the code as a literal at each
- *  site, so the DEC-49 guard reads which code a marked region mints. */
+ *  site, so the DEC-49 guard reads which code a marked region mints.
+ *  @template {keyof typeof STANDARDS_CHECKS} C
+ *  @template {{readonly [field: string]: unknown}} [E={}]
+ *  @param {C} code @param {string} detail @param {E | null} [extra]
+ *  @returns {StandardsRefusal<C> & (E | {})} */
 export function refusal(code, detail, extra) {
   const row = STANDARDS_CHECKS[code];
   return { ok: false, reason: code, code, check: row.check, translation: row.translation, detail, ...(extra || {}) };

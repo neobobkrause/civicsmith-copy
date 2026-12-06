@@ -7,6 +7,14 @@
  * standard that supersedes the old one (R6), and "what supersedes it" is read from the successor's row. Each table is
  * declared to record-core's purge. */
 
+/** @import { SqlValue } from '../record-core/index.mjs' */
+/** One row the store's SQL reads, column name to value. @typedef {{readonly [column: string]: SqlValue}} SqlRow */
+/**
+ * The store's SQL handle as this module uses it (a Durable Object's `ctx.storage.sql`, or a test's stand-in): `exec`
+ * runs one statement with its bound values and answers the rows it reads (none for a write).
+ * @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<SqlRow>}} SqlHandle
+ */
+
 export const STANDARDS_SCHEMA = `
 -- R1, R3, R4, R6, R10: one row per standard, as declared. source_json is R3's answer at the declaration; supersedes is
 -- unique, so a standard is superseded by at most one (R6); proposal_id names the proposal it was adopted from (R10);
@@ -207,7 +215,8 @@ export const STANDARDS_TABLES = Object.freeze([
 
 /** Creates the tables where absent, and adds R1's `reason` column (DEC-88), R18–R19's columns and T35's (R33–R42, R47)
  *  to a `standards` table created before them, and R56's `project` to a `standard_proposals` table created before it, never filling them: a standard recorded before they were asked for
- *  carries none. Idempotent. */
+ *  carries none. Idempotent.
+ *  @param {SqlHandle} sql @returns {void} */
 export function migrateStandards(sql) {
   const bare = STANDARDS_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);
