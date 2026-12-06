@@ -508,6 +508,7 @@ CREATE INDEX IF NOT EXISTS parted_uploads_by_sha ON parted_uploads (by, sha256)`
 
 /* Columns an older store's tables gained after they were first written, added at boot (never back-filled; each
    reason is where the column is read). Moved from the legacy store's additive list. */
+/** @type {[table: string, column: string, declaration: string][]} */
 export const CAPTURE_ADDITIVE_COLUMNS = [
   ["site_assets", "last_fetched_by", "TEXT"],        // CAP-14: which capture's fetch served a reused part
   ["site_asset_refs", "reused_from", "TEXT"],        // CAP-14
@@ -519,6 +520,7 @@ export const CAPTURE_ADDITIVE_COLUMNS = [
 /* A derived table whose KEY changed shape is dropped and rebuilt rather than altered: `links` gained
    `citation_norm` when element references became part of a citation, and rows keyed without the fragment had
    already collapsed two citations into one (moved from the legacy store's reshape loop). */
+/** @type {[table: string, column: string][]} */
 export const CAPTURE_RESHAPE = [["links", "citation_norm"]];
 
 /* record-core R21/R46: what purge clears (whole-store only: none is keyed to a bundle) and what it never clears.

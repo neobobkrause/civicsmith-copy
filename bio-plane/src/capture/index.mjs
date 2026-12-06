@@ -74,20 +74,67 @@ import { word, localize } from "../setup-words/index.mjs";
 export { CAPTURE_SCHEMA } from "./schema.mjs";
 export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./grammar.mjs";
 
+/* The kinds this module states of its own code (S4), and the providers' kinds it names. A provider's kind is named, never
+   relabelled as capture's own; a kind capture states of what a later module hands it in (the composition root's hooks, a
+   registered reader) is capture's own, since the later module is never imported (the design part 2, §8). */
+/** @import { RecordCore, SqlHandle, Row, SqlValue, Hid, CountsAnswer, EvidenceBucket, DeclaredTable } from '../record-core/index.mjs' */
+/** @import { ResumableSha256Stream, Sha256Stream } from '../record-grammar/sha256.mjs' */
+/** @import { HostGovernor } from '../host-governor/index.mjs' */
+/** @import { ProvenanceService } from '../provenance/index.mjs' */
+/** @import { Attestation } from '../attestation/index.mjs' */
+/** @import { Credentials } from '../credentials/index.mjs' */
+/** @import { Membership } from '../membership/index.mjs' */
+/** @import { Acquisition, CaptureEnv, KeepLater, OwedLater, JobEntry, JobAnswer, ReputationScanner, ReputationTool, CaptureStore, AcquireBodyIn, AcquireOpts, AcquireAnswer, Answer as AcquisitionAnswer, UnpackArgs, UnpackAnswer, ArchiveListArgs, ArchiveListAnswer, OpenCapture } from '../acquisition/index.mjs' */
+/** The storage this module keeps its tables in: the Durable Object's SQL handle and its synchronous transaction.
+ *  @typedef {{sql: SqlHandle, transactionSync: <T>(fn: () => T) => T}} CaptureStorage */
+/** What `captureOf` is handed: a Durable Object's state (`{storage}`) or the storage itself. @typedef {{storage: CaptureStorage} | CaptureStorage} CaptureContext */
+/** The evidence bucket binding when it offers R2's own multipart upload (R113), as this module asks it.
+ *  @typedef {Object} PartedBucket
+ *  @property {(key: string, options?: {sha256?: string}) => Promise<PartedUpload>} createMultipartUpload
+ *  @property {(key: string, uploadId: string) => PartedUpload} resumeMultipartUpload */
+/** One multipart upload in the bucket (R113). @typedef {Object} PartedUpload
+ *  @property {string} key
+ *  @property {string} uploadId
+ *  @property {(partNumber: number, bytes: Uint8Array) => Promise<{partNumber: number, etag: string}>} uploadPart
+ *  @property {(parts: {partNumber: number, etag: string}[]) => Promise<unknown>} complete
+ *  @property {() => Promise<unknown>} abort */
+/** The instance's settings this module reads: acquisition's (handed on whole, R73) and the evidence bucket (R113).
+ *  @typedef {CaptureEnv & {CAPTURES?: PartedBucket | {[member: string]: unknown} | null | undefined}} CaptureInstanceEnv */
+/** The registrar of the plane's job rows (R109), and the arming of its alarm, as the composition root hands them. @typedef {(e: JobEntry) => JobAnswer | null} Registrar */
+/** What `captureOf` and the constructor read of their options (R58, R73, R90).
+ *  @typedef {Object} CaptureOptions
+ *  @property {RecordCore | null} [record]
+ *  @property {CaptureInstanceEnv | null} [env]
+ *  @property {HostGovernor | null} [governor]
+ *  @property {ProvenanceService | null} [provenance]
+ *  @property {Attestation | null} [attestation]
+ *  @property {Credentials | null} [credentials]
+ *  @property {Acquisition | null} [acquisition]
+ *  @property {CaptureContext | null} [acquisitionHost]
+ *  @property {readonly string[] | null} [ownHosts]
+ *  @property {ReputationTool | null} [reputation]
+ *  @property {ReputationScanner | null} [fileScanner]
+ *  @property {(() => number) | null} [now] */
+
 /* A whole-second instant, the record's `…:00Z` spelling. */
+/** @param {number} [when] @returns {string} */
 const stampSecond = (when = Date.now()) => new Date(when).toISOString().replace(/\.\d+Z$/, "Z");
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const te = new TextEncoder();
+/** @param {ArrayBuffer | Uint8Array} b @returns {string} */
 const hexOf = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 
 /* R69: a member id from a stamp, so `member:x` and `x` name one member. */
+/** @param {unknown} who @returns {string} */
 const memberIdOf = (who) => (typeof who === "string" ? who.replace(/^member:/, "") : "");
 
 /* R68: the sentence every late attestation carries: what it proves, and what it does not. */
+/** @param {string} at @returns {string} */
 const lateSentence = (at) => say("capture.text.proves_bytes_existed", { at });
 /* R68: the raw replay of an archived locator (`/web/<ts>/` becomes `/web/<ts>id_/`): the bytes as the archive holds
    them, without its overlay, which is what a digest can be compared against. Null for a locator not of that shape. */
+/** @param {unknown} archived @returns {string | null} */
 const rawReplayOf = (archived) => {
   const m = /^(https:\/\/web\.archive\.org\/web\/)(\d{14})(?:[a-z_]*)\/(.+)$/.exec(String(archived || ""));
   return m ? `${m[1]}${m[2]}id_/${m[3]}` : null;
@@ -110,6 +157,7 @@ const UPLOAD_PART = 8 * 1024 * 1024;
    inline gate judges a stated document by (`wholeRowOf` of its `kindOf`): a PDF `pdf.bytes`, a CSV `csv.bytes`, a text kind `text.bytes`, every other kind the
    whole-load row `pdf.bytes`. */
 const TEXT_TYPE = /^(?:text\/|application\/(?:xhtml\+xml|xml|json)|application\/[a-z0-9.+-]*\+xml)/i;
+/** @param {{format?: {format?: unknown} | null, source_content_type?: unknown} | null | undefined} profile @returns {"pdf" | "csv" | "text" | undefined} */
 const wholeReadKind = (profile) => {
   const format = String(profile?.format?.format ?? "").toLowerCase(), declared = String(profile?.source_content_type ?? "").toLowerCase();
   if (format === "pdf" || declared.startsWith("application/pdf")) return "pdf";
@@ -120,10 +168,11 @@ const wholeReadKind = (profile) => {
 /** R107: the bytes of a file held in parts that are read as its head when judging it as text: 64 KiB, chosen, not measured. */
 const UPLOAD_HEAD = 64 * 1024;
 /** R107: `bytes` less a UTF-8 code point cut at their end (a lead byte and too few continuation bytes), so a head that ends inside a
- *  character is still valid UTF-8. Bytes that are not UTF-8 are returned as they are, to be refused by the text rule. */
+ *  character is still valid UTF-8. Bytes that are not UTF-8 are returned as they are, to be refused by the text rule.
+ *  @param {Uint8Array} bytes @returns {Uint8Array} */
 function withoutCutCodePoint(bytes) {
   for (let back = 1; back <= 3 && back <= bytes.length; back++) {
-    const b = bytes[bytes.length - back];
+    const b = bytes[bytes.length - back] ?? 0; /* within the bytes, by the loop's bound */
     if ((b & 0xc0) === 0x80) continue;
     const need = b >= 0xf0 ? 4 : b >= 0xe0 ? 3 : b >= 0xc0 ? 2 : 1;
     return need > back ? bytes.subarray(0, bytes.length - back) : bytes;
@@ -153,17 +202,25 @@ export const UPLOAD_WITHIN_FAILED_DETAIL =
 /* R86: an upload's bytes as a reader of chunks, whatever form the caller holds them in: a `ReadableStream` (the request's
    raw body), bytes (`Uint8Array`, any typed array or `ArrayBuffer`), or an async iterable of byte chunks. `cancel` stops a
    stream R86 refuses part-way (TOO_LARGE). Null for anything else. */
+/** The bytes of an upload as the caller holds them (R86). @typedef {Uint8Array | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array> | AsyncIterable<Uint8Array> | null | undefined} UploadBytes */
+/** One read of an upload's bytes: the end, or the next chunk (null for a chunk that is not bytes). @typedef {{done: true, value?: undefined} | {done: false, value: Uint8Array | null}} UploadChunk */
+/** @typedef {{read: () => Promise<UploadChunk>, cancel: () => Promise<void>}} UploadReader */
+/** @param {UploadBytes} bytes @returns {UploadReader | null} */
 const uploadReader = (bytes) => {
-  const asBytes = (b) => (b instanceof Uint8Array ? b : b instanceof ArrayBuffer ? new Uint8Array(b)
-    : ArrayBuffer.isView(b) ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : null);
+  /** @returns {Uint8Array | null} */
+  const asBytes = (/** @type {UploadBytes} */ b) => (b instanceof Uint8Array ? b : b instanceof ArrayBuffer ? new Uint8Array(b)
+    : b && ArrayBuffer.isView(b) ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : null);
   const whole = asBytes(bytes);
-  if (whole) { let done = false; return { read: async () => (done ? { done: true } : (done = true, { done: false, value: whole })), cancel: async () => {} }; }
-  if (bytes && typeof bytes.getReader === "function") {
+  if (whole) {
+    let done = false;
+    return { read: async () => (done ? { done: true } : (done = true, { done: false, value: whole })), cancel: async () => {} };
+  }
+  if (bytes && "getReader" in bytes && typeof bytes.getReader === "function") {
     const r = bytes.getReader();
-    return { read: async () => { const c = await r.read(); return c.done ? c : { done: false, value: asBytes(c.value) }; },
+    return { read: async () => { const c = await r.read(); return c.done ? { done: true } : { done: false, value: asBytes(c.value) }; },
              cancel: async () => { try { await r.cancel(); } catch { /* already closed */ } } };
   }
-  if (bytes && typeof bytes[Symbol.asyncIterator] === "function") {
+  if (bytes && Symbol.asyncIterator in bytes && typeof bytes[Symbol.asyncIterator] === "function") {
     const it = bytes[Symbol.asyncIterator]();
     return { read: async () => { const c = await it.next(); return c.done ? { done: true } : { done: false, value: asBytes(c.value) }; },
              cancel: async () => { try { await it.return?.(); } catch { /* already closed */ } } };
@@ -178,6 +235,7 @@ const uploadReader = (bytes) => {
 /* R15 (T35; K1940): `archive-unpack` is the continuation of an automatic unpack past one call (`acquisition` R40),
    drained by the daemon as `op=unpack`; its digest is the archive's. `authority-undetermined` is `tasks`' (D-98). */
 export const TASK_KINDS = Object.freeze(["authority-undetermined", "archive-unpack"]);
+/** @param {unknown} v @returns {string} */
 const boundedSubject = (v) =>
   String(v == null ? "" : v).replace(/[\r\n\t]+/g, " ").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 200);
 
@@ -201,14 +259,17 @@ const PROBE_EVERY = 25;
 /* N90: the one bound this module's reads publish (R24–R28, R77, R84). CHOSEN, not measured: a page a member reads in one
    answer, never a size the record grows to. Every read over-fetches one row so `truncated` is a fact, not a guess. */
 export const READ_LIMIT = Object.freeze({ default: 200, max: 1000 });
+/** @param {unknown} asked @returns {number} */
 const limitOf = (asked) => {
   const n = Math.floor(Number(asked));
   return asked != null && asked !== "" && Number.isFinite(n) && n > 0 ? Math.min(READ_LIMIT.max, n) : READ_LIMIT.default;
 };
 /* A paged read's `next`: the ordering key of the last row listed, opaque to the caller (base64url of its JSON), read
    back by `keyOf`, which answers null for a cursor this module did not write (the read then refuses BAD_CURSOR). */
+/** @param {readonly (string | null | undefined)[]} parts @returns {string} */
 const cursorOf = (parts) => btoa(String.fromCharCode(...te.encode(JSON.stringify(parts))))
   .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+/** @param {unknown} cursor @param {number} n @returns {string[] | null} */
 const keyOf = (cursor, n) => {
   try {
     const bytes = Uint8Array.from(atob(String(cursor).replace(/-/g, "+").replace(/_/g, "/")), (ch) => ch.charCodeAt(0));
@@ -216,13 +277,16 @@ const keyOf = (cursor, n) => {
     return Array.isArray(k) && k.length === n && k.every((x) => typeof x === "string") ? k : null;
   } catch { return null; }
 };
+/** @returns {{ok: false, reason: "BAD_CURSOR", detail: string}} */
 const badCursor = () => ({ ok: false, reason: "BAD_CURSOR", detail: "`after` is not a cursor this read answered as `next`" });
 /* R45 (T36-41, N740): an event's place in the queue's order, `enqueued`, digest, `kind`, tagged so no other read's cursor
    reads as one; `taskCursorPlace` answers null for anything else, and the read then starts at the head. */
 const TASK_CURSOR_TAG = "task-event";
+/** @param {string} enqueued @param {string} captureSha @param {string} kind @returns {string} */
 const taskCursorOf = (enqueued, captureSha, kind) => cursorOf([TASK_CURSOR_TAG, enqueued, captureSha, kind]);
 /* R104: a fetch's place in `fetchesDone`'s order, tagged so no other read's cursor reads as one. */
 const FETCH_CURSOR_TAG = "fetch-done";
+/** @param {unknown} after @returns {{enqueued: string | undefined, captureSha: string | undefined, kind: string | undefined} | null} */
 const taskCursorPlace = (after) => {
   const k = typeof after === "string" && after ? keyOf(after, 4) : null;
   return k && k[0] === TASK_CURSOR_TAG ? { enqueued: k[1], captureSha: k[2], kind: k[3] } : null;
@@ -244,6 +308,7 @@ export const WITHHELD_QUESTION = say("screen.held.withheld");
 /* R79, R81: the longest reason a member may give, in characters. */
 export const REASON_MAX = 2000;
 /* R79, R81: a reason is a string with something other than white space in it, at most REASON_MAX characters. */
+/** @param {unknown} r @returns {r is string} */
 const reasonGiven = (r) => typeof r === "string" && r.trim() !== "" && [...r].length <= REASON_MAX;
 
 /* R77: the directions `heldCaptures` sorts in. */
@@ -294,16 +359,19 @@ const RAN_OUT = new WeakSet();
    second order alike), never as text. */
 const REGISTER_FIRST = `SELECT capture_sha FROM register WHERE bundle_id = ? ORDER BY julianday(registered), registered, capture_sha LIMIT 1`;
 
+/** @type {WeakMap<CaptureStorage, Capture>} */
 const instances = new WeakMap();
 /* R58 (N122, K155): for each instance, which of its options a caller supplied, so a later caller's option is judged
    against the right thing: one taken by default is adopted, one a caller gave must be the same. */
+/** @type {WeakMap<Capture, Set<string>>} */
 const supplied = new WeakMap();
 
 /* Two `env`s are the same when they carry the same bindings, each the same value: the object a module was handed
    need not be the object another was handed for the one Durable Object. */
+/** @param {{readonly [binding: string]: unknown} | null | undefined} a @param {{readonly [binding: string]: unknown} | null | undefined} b @returns {boolean} */
 const sameEnv = (a, b) => {
   const ka = Object.keys(a || {}), kb = Object.keys(b || {});
-  return ka.length === kb.length && ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && a[k] === b[k]);
+  return ka.length === kb.length && ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && a?.[k] === b?.[k]);
 };
 
 /** K61, R58: the one Capture for this object's storage. `opts`: `env` (the object's bindings: the evidence bucket
@@ -318,9 +386,10 @@ const sameEnv = (a, b) => {
  *  another function refused). A later call's option is never silently
  *  dropped (N122: a first caller without `env` stripped the plane's renderer from every later one): an `env` or
  *  `governor` the instance took by default is adopted from the first later caller that supplies it, and one that
- *  differs from what an earlier caller supplied throws, naming the option. A test may pass its own. */
+ *  differs from what an earlier caller supplied throws, naming the option. A test may pass its own.
+ *  @param {CaptureContext} ctx @param {CaptureOptions} [opts] @returns {Capture} */
 export function captureOf(ctx, opts = {}) {
-  const storage = ctx && ctx.storage ? ctx.storage : ctx;
+  const storage = ctx && "storage" in ctx && ctx.storage ? ctx.storage : /** @type {CaptureStorage} the storage itself */ (ctx);
   let c = instances.get(storage);
   if (!c) {
     const record = opts.record ?? recordOf(ctx), provenance = opts.provenance ?? provenanceOf(ctx);
@@ -332,13 +401,15 @@ export function captureOf(ctx, opts = {}) {
                                   made when first reached */
                                acquisition: opts.acquisition ?? null, acquisitionHost: opts.acquisition ? null : ctx });
     instances.set(storage, c);
-    supplied.set(c, new Set(["env", "governor", "record", "provenance", "attestation", "acquisition", "ownHosts", "now"]
-      .filter((k) => k === "now" ? typeof opts.now === "function" : opts[k] != null)));
+    /** @type {readonly ("env" | "governor" | "record" | "provenance" | "attestation" | "acquisition" | "ownHosts" | "now")[]} */
+    const named = ["env", "governor", "record", "provenance", "attestation", "acquisition", "ownHosts", "now"];
+    supplied.set(c, new Set(named.filter((k) => k === "now" ? typeof opts.now === "function" : opts[k] != null)));
     registerGrammar(c.core);
     registerFigures(c);
     return c;
   }
-  const given = supplied.get(c);
+  const given = supplied.get(c) ?? new Set();
+  /** @param {string} name @returns {never} */
   const refuse = (name) => {
     throw new Error(`captureOf: a caller supplied a different \`${name}\` for a storage whose capture already holds `
                   + `another one a caller gave; capture refuses it rather than run against either silently (R58)`);
@@ -351,9 +422,12 @@ export function captureOf(ctx, opts = {}) {
   if (typeof opts.now === "function" && given.has("now") && c.clock !== opts.now) refuse("now");
   /* R58 (T43; N863, K2672): an option is compared only when the caller supplies it, so a call supplying none reaches no
      other module's instance: `acquisition`'s, made when first reached (its tables with it), is read only to compare. */
-  for (const [name, held] of [["record", () => c.core], ["provenance", () => c.provenance], ["attestation", () => c.attestation],
-                              ["acquisition", () => c.acquisition]])
-    if (opts[name] != null && opts[name] !== held()) refuse(name);
+  const held = c;
+  /** @type {readonly [("record" | "provenance" | "attestation" | "acquisition"), () => unknown][]} */
+  const compared = [["record", () => held.core], ["provenance", () => held.provenance], ["attestation", () => held.attestation],
+                    ["acquisition", () => held.acquisition]];
+  for (const [name, heldOf] of compared)
+    if (opts[name] != null && opts[name] !== heldOf()) refuse(name);
   if (opts.env != null && !given.has("env")) { c.env = opts.env; given.add("env"); }
   if (opts.governor != null && !given.has("governor")) { c.governor = opts.governor; given.add("governor"); }
   if (opts.ownHosts != null && !given.has("ownHosts")) { c.ownHosts = Capture.hostsOf(opts.ownHosts); given.add("ownHosts"); }
@@ -366,7 +440,8 @@ export function captureOf(ctx, opts = {}) {
  *  the instance is first made, so the audit and the gate run it in C-2.7's slot. Another module's grammar may claim the
  *  same slot (record-core R67, K766: their arms then run there in module order), so that is no refusal. A record with
  *  no seam (a test's stand-in) is left alone; a refusal is a defect of the wiring (capture registering twice, or a
- *  malformed entry) and throws, as the purge declaration's does, rather than leave the grammar silently unrun. */
+ *  malformed entry) and throws, as the purge declaration's does, rather than leave the grammar silently unrun.
+ *  @param {RecordCore | null | undefined} record @returns {void} */
 function registerGrammar(record) {
   if (!record || typeof record.registerGrammar !== "function") return;
   const answer = record.registerGrammar("capture", INFORMATION_GRAMMAR);
@@ -377,7 +452,8 @@ function registerGrammar(record) {
 /** R75 (`build/extraction/legacy-store.md` §4.2 (2)): this module's figures for `op=stats` and purge's proof, registered
  *  with record-core's `registerCounts` (its R63) once per storage, when the instance is first made. A record with no
  *  seam (a test's stand-in) is left alone; a refusal (another module reporting one of these figures, or capture
- *  registering twice) is a defect of the wiring and throws, as the grammar's does. */
+ *  registering twice) is a defect of the wiring and throws, as the grammar's does.
+ *  @param {Capture} c @returns {void} */
 function registerFigures(c) {
   const record = c.core;
   if (!record || typeof record.registerCounts !== "function") return;
@@ -388,36 +464,83 @@ function registerFigures(c) {
 
 /* R114 (G180): a row's snapshot taken up by record-grammar's stream, which throws on a state it did not write; that answers null, so the caller
    says the digest is lost (R113's UPLOAD_LOST) rather than hashing on from a wrong state. */
+/** @param {unknown} state the row's snapshot, as record-grammar's stream reads it @returns {ResumableSha256Stream | null} */
 function resumedOf(state) {
   try { return createResumableSha256(state); } catch { return null; }
 }
 
+/* R44, R55: what a listener of each of `CAPTURE_EVENTS` is handed, and what it may answer (capture's own contract with the
+   later module that registers it; the answer is carried into this module's own answer unread, so it is JSON). */
+/** R8, R44: a source outcome recorded. @typedef {{addressNorm: string, outcome: string, status: number | null, at: string, counted: boolean}} SourceOutcomeEvent */
+/** R15, R44: a task enqueued. @typedef {{kind: string, captureSha: string, subject: string, locator: string, enqueued: string, deduped: boolean}} TaskEvent */
+/** R55: a walk's compute measurement. @typedef {{metric: string, value: number, detail: string}} ComputeEvent */
+/** R26: the observation a reuse verdict maps to (the observation log's row). @typedef {Object} ObservationRow
+ *  @property {string} actorClass @property {string} authorityKind @property {string | null} authority @property {string} level
+ *  @property {string} subjectKind @property {string | null} subject @property {string} state @property {string | null} resultKind
+ *  @property {string | null} resultRef @property {string} detail */
+/** @typedef {{at: string, row: ObservationRow}} ObservationEvent */
+/** @typedef {SourceOutcomeEvent | TaskEvent | ComputeEvent | ObservationEvent} CaptureEvent */
+/** @import { JsonValue } from '../record-core/index.mjs' */
+/** A listener's answer, carried unread. @typedef {JsonValue | undefined | void | Promise<JsonValue | undefined | void>} ListenerAnswer */
+/** @typedef {(payload: CaptureEvent) => ListenerAnswer} CaptureListener */
+/** @typedef {{module: string, fn: CaptureListener}} ListenerEntry */
+/** Each listener's outcome, in the order they registered. @typedef {{module: string, ok: true, result: ListenerAnswer} | {module: string, ok: false, error: string}} ListenerOutcome */
+/** The required-argument refusal (the control plane's C-61 shape). @typedef {{ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: string, argument: string, shape: string, status: number, error: string, detail: string}} RequiredArgumentRefusal */
+/** R78: the batch-release examination of one document a later module registers (`ratification` R34): its answer is read by R78's rule.
+ *  @typedef {(q: {document: string}) => ExaminationAnswer | PromiseLike<ExaminationAnswer>} BatchExamination */
+/** @typedef {{eligible: true} | {eligible: false, class?: string | null, reason?: string | null} | null | undefined} ExaminationAnswer */
+/** R83 (T50): the reader of the questions a document was captured for (`capture-requests` R48).
+ *  @typedef {(q: {document: string, viewer: string | null | undefined, captures: string[], asks: {question: string, asker: string}[]}) => CapturedForAnswer} CapturedForReader */
+/** @typedef {{question: string, title: string | null, asker: string | null, visible: boolean, waiting: boolean}} CapturedForQuestion */
+/** @typedef {{questions: CapturedForQuestion[]} | PromiseLike<unknown> | null | undefined} CapturedForAnswer */
+/** @typedef {BatchExamination | CapturedForReader} ReaderFn */
+/** @typedef {{module: string, fn: ReaderFn}} RegisteredReader */
+/** R113: the live state of one upload sent in parts. @typedef {{hasher: ResumableSha256Stream, next: number, busy: boolean, whole: string | null}} PartedLive */
+
 export class Capture {
-  #sql; #storage; #listeners = new Map(); #readers = new Map(); #declared = false; #acquisition = null; #acquisitionHost = null;
-  #reputationReader = null; #fileScanner = null; #hasWhole = null; #provenHeld = new Set();
+  /** @type {SqlHandle} */ #sql;
+  /** @type {CaptureStorage} */ #storage;
+  /** @type {Map<string, ListenerEntry[]>} */ #listeners = new Map();
+  /** @type {Map<string, RegisteredReader>} */ #readers = new Map();
+  #declared = false;
+  /** @type {Acquisition | null} */ #acquisition = null;
+  /** @type {CaptureContext | null} */ #acquisitionHost = null;
+  /** @type {ReputationTool | null} */ #reputationReader = null;
+  /** @type {ReputationScanner | null} */ #fileScanner = null;
+  /** @type {boolean | null} */ #hasWhole = null;
+  /** @type {Set<string>} */ #provenHeld = new Set();
   /* R113: the live state of the uploads sent in parts that this instance is receiving: the hasher of the bytes so far, in order, and the part it expects next.
      It is a cache of what the upload's row keeps (`hash_state`, G173): an instance taken out of memory between two parts takes it up again from the row. */
-  #parted = new Map();
+  /** @type {Map<string, PartedLive>} */ #parted = new Map();
 
+  /** @param {CaptureStorage} storage @param {CaptureOptions} [options] */
   constructor(storage, { record, env = {}, governor = null, provenance = null, attestation = null, credentials = null,
                          acquisition = null, acquisitionHost = null, ownHosts = [], reputation = null, fileScanner = null,
                          now = null } = {}) {
     this.#storage = storage;
     this.#sql = storage.sql;
+    /** @type {RecordCore | null | undefined} */
     this.core = record;
+    /** @type {CaptureInstanceEnv} */
     this.env = env || {};
+    /** @type {HostGovernor | null} */
     this.governor = governor;
     /* R90 (N983): this module's clock, a function answering epoch milliseconds, `Date.now` by default; `captureOf` adopts a
        later caller's (R58). An act that must be judged at the server's instant (`op=sourcereach`) reads it, never a
        request's. */
+    /** @type {() => number} */
     this.clock = typeof now === "function" ? now : Date.now;
     this.clockHanded = typeof now === "function";
     /* R115: the store's environment as the ops map was handed it, the source of `BIO_NOW_MS` when no clock was handed. */
+    /** @type {{readonly BIO_NOW_MS?: unknown} | null} */
     this.clockEnv = null;
+    /** @type {ProvenanceService | null} */
     this.provenance = provenance;
     /* R73 (K1224): attestation's instance, which the acquisition act reaches as `cap.attestation` (its R4's
        `signReceipt`). */
+    /** @type {Attestation | null} */
     this.attestation = attestation;
+    /** @type {Credentials | null} */
     this.credentials = credentials;
     /* R73 (T35; B3, K1953): acquisition's instance for this storage, which keeps its archive records (`acquisition`
        R38–R41) and which the acquisition act reaches as `cap.acquisition`, as it reaches `cap.attestation`. */
@@ -431,62 +554,79 @@ export class Capture {
        the plane's per-call reader (`plane` R29) reaches every acquisition, never a value read once; null with none
        handed in. A reader handed in as a value (a tool spec, as acquisition R44 also takes it) is answered as it is.
        An own arrow, so it answers the same when read off the store and called detached. */
+    /** @type {() => unknown} */
     this.reputation = () => {
       const reader = this.#reputationReader;
       return typeof reader === "function" ? reader() : reader ?? null;
     };
     this.adoptReputation({ reputation, fileScanner });
+    /* The hooks the composition root (`store-assembly`) sets on this store after it is made, read by this module and by
+       `acquisition` off the store handed in (R73, R96, R100, R109, R113). Declared here, never written: absent until set. */
+    /** @type {KeepLater | null | undefined} */ this.keepLater;
+    /** @type {OwedLater | null | undefined} */ this.owedLater;
+    /** @type {Registrar | null | undefined} */ this.registerJob;
+    /** @type {(() => unknown) | null | undefined} */ this.armJobs;
+    /** @type {((digest: string) => string) | null | undefined} */ this.evidenceKey;
   }
 
   /** R73 (T37; N774, K2155): the reputation reader and the `FILE_SCANNER` binding, each adopted from the first caller
    *  that supplies it; a later one is ignored, never compared (a function has no value to compare) and never refused,
-   *  so R58 stays as it is for `env`. */
+   *  so R58 stays as it is for `env`.
+   *  @param {{reputation?: ReputationTool | null | undefined, fileScanner?: ReputationScanner | null | undefined}} [options] @returns {void} */
   adoptReputation({ reputation = null, fileScanner = null } = {}) {
     if (reputation != null && this.#reputationReader == null) this.#reputationReader = reputation;
     if (fileScanner != null && this.#fileScanner == null) this.#fileScanner = fileScanner;
   }
 
   /** R73: the `FILE_SCANNER` binding handed in, which acquisition (its R44) reaches the scanner through; null with none. */
+  /** @returns {ReputationScanner | null} */
   get fileScanner() { return this.#fileScanner; }
 
 
   /** R73 (T35): acquisition's instance, the one given, else `acquisitionOf` over this host's storage made when first
    *  reached (a record without record-core's table seam, a test's stand-in, reads as none: the archive acts then answer
    *  acquisition's `ARCHIVE_RECORD_UNAVAILABLE`). */
+  /** @returns {Acquisition | null} */
   get acquisition() {
     if (!this.#acquisition && this.#acquisitionHost) {
       const host = this.#acquisitionHost;
       this.#acquisitionHost = null;
-      try { this.#acquisition = acquisitionOf(host, { record: this.core, provenance: this.provenance }); }
+      try { this.#acquisition = acquisitionOf(host, { record: this.core ?? null, provenance: this.provenance }); }
       catch { this.#acquisition = null; }
     }
     return this.#acquisition;
   }
+  /** @param {Acquisition | null} a */
   set acquisition(a) { this.#acquisition = a; this.#acquisitionHost = null; }
 
   /* R73: a list of host names, lower-cased, each once; anything else reads as none. */
+  /** @param {unknown} list @returns {readonly string[]} */
   static hostsOf(list) {
     return Object.freeze([...new Set((Array.isArray(list) ? list : []).filter((h) => typeof h === "string" && h.trim())
       .map((h) => h.trim().toLowerCase()))]);
   }
+  /** @param {unknown} a @param {unknown} b @returns {boolean} */
   static sameHosts(a, b) {
     const x = Capture.hostsOf(a), y = Capture.hostsOf(b);
     return x.length === y.length && x.every((h) => y.includes(h));
   }
 
   /* credentials' instance for this storage (R69's attesting keys, its R11), reached when first needed. */
+  /** @returns {Credentials} */
   #credentials() {
-    if (!this.credentials) this.credentials = credentialsOf({ storage: this.#storage }, { record: this.core });
+    if (!this.credentials) this.credentials = credentialsOf({ storage: this.#storage }, { record: this.core ?? null });
     return this.credentials;
   }
 
   /* membership's instance for this storage (R101's project fence, its `projectAuthority`), reached when first needed. */
-  #membership() { return membershipOf({ storage: this.#storage }, { record: this.core }); }
+  /** @returns {Membership} */
+  #membership() { return membershipOf({ storage: this.#storage }, { record: this.core ?? null }); }
 
   /* R115 (K5132; R90): this module's clock read once, epoch milliseconds: the function `captureOf` was handed as `now`, else the
      store's environment's `BIO_NOW_MS` (as the ops map was handed it, else as the instance was built), else the wall clock.
      An answer that is not a finite number (a clock at fault, a binding that is no number) reads the next. A duration measured
      for a reply stays on the wall clock. */
+  /** @returns {number} */
   #instant() {
     if (this.clockHanded || this.clock !== Date.now) {
       let t;
@@ -502,15 +642,19 @@ export class Capture {
     return Date.now();
   }
 
+  /** @param {string} q @param {...SqlValue} a @returns {Row[]} */
   #rows(q, ...a) { return [...this.#sql.exec(q, ...a)]; }
   /* N418 (K650): every write this module makes runs through record-core's `transact` (its R32): one transaction, a
      savepoint inside a caller's, rolled back whole by a throw or an `ok: false` answer, and record-core's `afterCommit`
      (its R66) holds what a listener asks inside it until the outermost commit. Only a Capture built with no record (a
      bare storage) falls back to the storage's own `transactionSync`. `fn` is synchronous. */
+  /** @template T @param {() => T} fn @returns {T} */
   #tx(fn) {
     return this.core && typeof this.core.transact === "function" ? this.core.transact(fn) : this.#storage.transactionSync(fn);
   }
-  #one(q, ...a) { const r = this.#rows(q, ...a); return r.length ? r[0] : null; }
+  /** @param {string} q @param {...SqlValue} a @returns {Row | null} */
+  #one(q, ...a) { const r = this.#rows(q, ...a); return r[0] ?? null; }
+  /** @param {string} t @returns {(SqlValue | undefined)[]} */
   #cols(t) { return this.#rows(`PRAGMA table_info(${t})`).map((r) => r.name); }
 
   /* ---- boot (layers.md ruling 3) ---- */
@@ -518,7 +662,8 @@ export class Capture {
   /** This module's tables, at every boot, idempotent: a derived table whose key changed shape is dropped first
    *  (so the CREATE INDEX below never meets the old table, which would throw inside blockConcurrencyWhile and
    *  brick the Durable Object); the additive columns an older store lacks are added; every table and index is
-   *  created if absent; the tables are declared to record-core's purge (R87, R74's declarations). */
+   *  created if absent; the tables are declared to record-core's purge (R87, R74's declarations).
+   *  @returns {void} */
   migrate() {
     for (const [table, needed] of CAPTURE_RESHAPE) {
       const cols = this.#cols(table);
@@ -542,25 +687,29 @@ export class Capture {
    *  `DECLARED`, on this and every later call, never throwing for a table it already holds: a second call, and a second
    *  instance over the same record (record-core holds every one of these tables as `capture`'s), answer it. A record
    *  with no declaration seam answers `NO_DECLARATION_SEAM`, every time. Only a refusal for a table another module
-   *  holds, or a malformed declaration, is a wiring fault and throws. */
+   *  holds, or a malformed declaration, is a wiring fault and throws.
+   *  @returns {{readonly ok: boolean, readonly module: string, readonly declared: boolean, readonly reason?: string}} */
   declareTables() {
     if (this.#declared) return DECLARED;
     if (!this.core || typeof this.core.declarePurge !== "function") return NO_DECLARATION_SEAM;
     const mine = [...CAPTURE_PURGED_TABLES, ...CAPTURE_EXEMPT_TABLES];
+    /** @type {Set<SqlValue | undefined>} */
     let present;
     try {
       present = new Set(this.#rows(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (SELECT value FROM json_each(?))`,
                                    JSON.stringify(mine)).map((r) => r.name));
     } catch { present = new Set(); }
     if (!mine.every((t) => present.has(t))) return NOT_YET_DECLARED;
+    const core = this.core;
+    /** @type {DeclaredTable[]} */
     let held = [];
-    try { held = typeof this.core.declaredTables === "function" ? this.core.declaredTables() : []; } catch { held = []; }
+    try { held = typeof core.declaredTables === "function" ? core.declaredTables() : []; } catch { held = []; }
     const byCapture = new Set(held.filter((d) => d && d.module === "capture").map((d) => d.name));
     if (!mine.every((t) => byCapture.has(t))) {
-      const answer = this.core.declarePurge("capture", CAPTURE_PURGED_TABLES.map((name) => ({ name, keys: [] })),
+      const answer = core.declarePurge("capture", CAPTURE_PURGED_TABLES.map((name) => ({ name, keys: [] })),
                                             { exempt: CAPTURE_EXEMPT_TABLES });
       if (answer && answer.ok === false)
-        throw new Error(`capture: record-core refused its purge declaration: ${answer.reason} (${answer.table})`);
+        throw new Error(`capture: record-core refused its purge declaration: ${answer.reason} (${answer.table ?? undefined})`);
     }
     this.#declared = true;
     return DECLARED;
@@ -572,7 +721,9 @@ export class Capture {
    *  this module's own write, in the order they registered (the host registers the modules in their total order),
    *  and a listener's failure never fails the act; its outcome is named. A malformed or second registration is
    *  refused by membership's `listenerRefusal` (its R81, N202: `LISTENER_MALFORMED` and `LISTENER_DECLARED` are
-   *  minted at that one site), the slot's `event` beside its fields. */
+   *  minted at that one site), the slot's `event` beside its fields.
+   *  @param {string} event @param {string} module @param {CaptureListener} fn
+   *  @returns {{ok: true, event: string, module: string} | {ok: false, reason: string, event?: string}} */
   on(event, module, fn) {
     if (!CAPTURE_EVENTS.includes(event)) return { ok: false, reason: "UNKNOWN_EVENT", event };
     const list = this.#listeners.get(event) || [];
@@ -583,20 +734,25 @@ export class Capture {
     return { ok: true, event, module };
   }
 
+  /** @param {string} event @param {CaptureEvent} payload @returns {Promise<ListenerOutcome[]>} */
   async #emit(event, payload) {
+    /** @type {ListenerOutcome[]} */
     const out = [];
     for (const { module, fn } of this.#listeners.get(event) || []) {
       try { out.push({ module, ok: true, result: await fn(payload) }); }
-      catch (e) { out.push({ module, ok: false, error: String(e && e.message || e).slice(0, 200) }); }
+      catch (e) { out.push({ module, ok: false, error: String(e instanceof Error ? e.message || e : e).slice(0, 200) }); }
     }
     return out;
   }
 
   /** Hands `payload` to the listeners of `event` (the acquisition act calls it for R55's measurement). */
+  /** @param {string} event @param {CaptureEvent} payload @returns {Promise<ListenerOutcome[]>} */
   emit(event, payload) { return this.#emit(event, payload); }
 
   /** R78, R83: a later module registers, once at start, the reader of one of `CAPTURE_READERS`. Each slot takes one
-   *  registration whoever makes it; a second, or a malformed one, is membership's `listenerRefusal` (its R81). */
+   *  registration whoever makes it; a second, or a malformed one, is membership's `listenerRefusal` (its R81).
+   *  @param {string} slot @param {string} module @param {ReaderFn} fn
+   *  @returns {{ok: true, slot: string, module: string} | {ok: false, reason: string, slot?: string}} */
   registerReader(slot, module, fn) {
     if (!CAPTURE_READERS.includes(slot)) return { ok: false, reason: "UNKNOWN_READER", slot };
     const refused = listenerRefusal(this.#readers.get(slot) || null, module, fn, { slot });
@@ -608,6 +764,7 @@ export class Capture {
   /* ---- the acquisition act, `acquisition`'s (K617) ---- */
 
   /** R73: `acquisition`'s `acquire` (its R1–R23) with this module's store handed in; answers `{status, body}`. */
+  /** @param {AcquireBodyIn | null | undefined} body @param {AcquireOpts | null} [opts] @returns {Promise<AcquireAnswer>} */
   acquire(body, opts) { return acquire(this, body, opts); }
 
   /** R106 (fix round 6, G32; `acquisition` R22): the digest of the copy a plain fetch of `body.locator` may be made conditional on: the
@@ -615,6 +772,7 @@ export class Capture {
    *  address, recorded as fetched and not rendered; else null, and the fetch runs as it always did. A body that asks for more than the
    *  plain document (`render`, `via`, `continue`, `file`, `subresources`, an archive `address`) is never conditional, and neither is an
    *  address that is no public locator or a viewer who sees no copy. A read, never a fetch; never throws. */
+  /** @param {{readonly locator?: unknown, readonly [field: string]: unknown} | null | undefined} body @param {string | null} [viewer] @returns {string | null} */
   heldCopyToCompare(body, viewer = "") {
     try {
       if (!body || typeof body.locator !== "string" || !isPublicHttpsLocator(body.locator)) return null;
@@ -626,27 +784,37 @@ export class Capture {
   }
 
   /** R73: `acquisition`'s `archiveLookup` (its R3), likewise. */
+  /** @param {{readonly address?: unknown, readonly at?: unknown}} [args] @returns {Promise<AcquisitionAnswer>} */
   archiveLookup(args) { return archiveLookup(this, args); }
 
   /** R73 (T35; `acquisition` R38): `acquisition`'s `unpack` with this module's store handed in. */
+  /** @param {UnpackArgs} [args] @returns {Promise<UnpackAnswer>} */
   unpack(args) { return unpack(this, args); }
 
   /** R73, R77 (T35; `acquisition` R41): `acquisition`'s `archiveList`, likewise. */
+  /** @param {ArchiveListArgs} [args] @returns {Promise<ArchiveListAnswer>} */
   archiveList(args) { return archiveList(this, args); }
 
   /** R73, R77 (T35; `acquisition` R41): `acquisition`'s `memberOf`, likewise: every archive a capture was filed from or
    *  found in, `[]` for none. */
+  /** @param {string} captureSha */
   memberOf(captureSha) { return memberOf(this, captureSha); }
 
   /** R73 (T50; N1094; `acquisition` R46): `acquisition`'s `openCaptures` (a member's open captures, `{by, now}`), likewise,
    *  over this module's `liveCaptureSessions` (R46); an `args` with no `now` is read at this module's clock (R90). */
+  /** @param {{readonly by?: unknown, readonly now?: unknown} | null} [args] @returns {{ok: true, captures: OpenCapture[], truncated: boolean}} */
   openCaptures(args) { return openCaptures(this, { ...(args ?? {}), now: args?.now ?? this.#instant() }); }
 
+  /** @param {string} event @param {CaptureEvent} payload @returns {ListenerOutcome[]} */
   #emitSync(event, payload) {
+    /** @type {ListenerOutcome[]} */
     const out = [];
     for (const { module, fn } of this.#listeners.get(event) || []) {
-      try { out.push({ module, ok: true, result: fn(payload) }); }
-      catch (e) { out.push({ module, ok: false, error: String(e && e.message || e).slice(0, 200) }); }
+      try {
+        /* A listener answering a promise here is carried as it answered (`#emitSync` does not wait), unread. */
+        out.push({ module, ok: true, result: fn(payload) });
+      }
+      catch (e) { out.push({ module, ok: false, error: String(e instanceof Error ? e.message || e : e).slice(0, 200) }); }
     }
     return out;
   }
@@ -658,6 +826,7 @@ export class Capture {
    *  bundle (acquired, never promoted) names no bundle and so discloses none. An absent or unrecognised viewer
    *  sees nothing (fail closed); a machine credential is not filtered. `viewer === undefined` is an internal
    *  caller, not asked. The column must be qualified: a bare name binds inside the subquery and passes all. */
+  /** @param {string} col @param {string | null | undefined} viewer @returns {{sql: string, args: SqlValue[]}} */
   #captureGate(col, viewer) {
     if (viewer === undefined) return { sql: "1=1", args: [] };
     if (!/^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/.test(col))
@@ -670,6 +839,7 @@ export class Capture {
   }
 
   /* N388: whether a viewer may see one capture, by `#captureGate` over the capture's own digest. */
+  /** @param {string} sha @param {string | null | undefined} viewer @returns {boolean} */
   #captureSeen(sha, viewer) {
     if (viewer === undefined) return true;
     const gate = this.#captureGate("c.capture_sha", viewer);
@@ -678,6 +848,7 @@ export class Capture {
 
   /* R77: the required-argument refusal for an argument this module reads that names nothing it knows (the control
      plane's C-61 shape, answered from the store as `monitoring`'s store-side refusals are). */
+  /** @param {string} op @param {string} argument @param {string} shape @param {unknown} given @returns {RequiredArgumentRefusal} */
   static #badArgument(op, argument, shape, given) {
     return { ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, status: 400,
              error: localize("capture.index.argument_must_be_one_of", "{argument} must be one of {shape}; {stringify} is not", { argument: String(argument), shape: String(shape), stringify: String(JSON.stringify(String(given)).slice(0, 80)) }),
@@ -685,6 +856,7 @@ export class Capture {
   }
 
   /* R86: the required-argument refusal for an argument given in a shape the act cannot use. */
+  /** @param {string} op @param {string} argument @param {string} shape @param {unknown} given @returns {RequiredArgumentRefusal} */
   static #missingArgument(op, argument, shape, given) {
     return { ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, status: 400,
              error: localize("capture.index.argument_must_be_shape_stringify", "{argument} must be {shape}; {stringify} is not", { argument: String(argument), shape: String(shape), stringify: String(JSON.stringify(String(given)).slice(0, 80)) }),
@@ -694,6 +866,7 @@ export class Capture {
   /* N380 (R86): the caller's act, called inside the act's own transaction with its own copy of the document. Its
      throw is tagged so a fault of the act's own still throws; an answer that is not synchronous (a promise would outlive
      the transaction, its outcome dropped with it) is tagged likewise. Answers what `within` answered. */
+  /** @param {WithinFn} within @param {UploadDocument} document @returns {WithinAnswer} */
   static #callWithin(within, document) {
     let w;
     try { w = within(structuredClone(document)); } catch { throw { [WITHIN_FAULT]: true }; }
