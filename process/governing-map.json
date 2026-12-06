@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 4704,
+      "bytes": 4825,
       "header": null,
-      "lines": 45,
+      "lines": 46,
       "last_section": null,
       "homes": [
         {
@@ -350,6 +350,11 @@
           "subject": "Further providers state their own code (civil-time, id-spaces,",
           "line": 45,
           "key": "process/decisions/arch.md§further providers state their own code civil time"
+        },
+        {
+          "subject": "Unknown values a module reads from its own",
+          "line": 46,
+          "key": "process/decisions/arch.md§unknown values a module reads from its own"
         }
       ]
     },
@@ -1006,6 +1011,22 @@
           "subject": "The word-table extractor",
           "line": 1,
           "key": "The word-table extractor"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/unknown-values-a-module-reads-from-its-own-channel.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1688,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Unknown values a module reads from its own channel (R2)",
+          "line": 1,
+          "key": "Unknown values a module reads from its own channel (R2)"
         }
       ]
     },
