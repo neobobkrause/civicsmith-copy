@@ -203,7 +203,7 @@ export const UPLOAD_WITHIN_FAILED_DETAIL =
    raw body), bytes (`Uint8Array`, any typed array or `ArrayBuffer`), or an async iterable of byte chunks. `cancel` stops a
    stream R86 refuses part-way (TOO_LARGE). Null for anything else. */
 /** The bytes of an upload as the caller holds them (R86); a store request's parsed fields (a body that is no bytes) read as none.
- *  @typedef {Uint8Array | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array> | AsyncIterable<Uint8Array> | {readonly [field: string]: JsonValue | undefined} | null | undefined} UploadBytes */
+ *  @typedef {Uint8Array | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array> | AsyncIterable<Uint8Array, unknown, undefined> | {readonly [field: string]: JsonValue | undefined} | null | undefined} UploadBytes */
 /** One read of an upload's bytes: the end, or the next chunk (null for a chunk that is not bytes). @typedef {{done: true} | {done: false, value: Uint8Array | null}} UploadChunk */
 /** @typedef {{read: () => Promise<UploadChunk>, cancel: () => Promise<void>}} UploadReader */
 /** @param {UploadBytes} bytes @returns {UploadReader | null} */
@@ -274,7 +274,8 @@ const cursorOf = (parts) => btoa(String.fromCharCode(...te.encode(JSON.stringify
 const keyOf = (cursor, n) => {
   try {
     const bytes = Uint8Array.from(atob(String(cursor).replace(/-/g, "+").replace(/_/g, "/")), (ch) => ch.charCodeAt(0));
-    const k = JSON.parse(new TextDecoder().decode(bytes));
+    /* this module's own cursor, decoded (R2) */
+    const k = /** @type {JsonValue} a cursor `cursorOf` wrote */ (JSON.parse(new TextDecoder().decode(bytes)));
     return Array.isArray(k) && k.length === n && k.every((x) => typeof x === "string") ? k : null;
   } catch { return null; }
 };
@@ -510,8 +511,8 @@ function thrownWords(e) {
 export class Capture {
   /** @type {SqlHandle} */ #sql;
   /** @type {CaptureStorage} */ #storage;
-  /** @type {Map<string, ListenerEntry[]>} */ #listeners = new Map();
-  /** @type {Map<string, RegisteredReader>} */ #readers = new Map();
+  /** @type {Map<string, ListenerEntry[]>} */ #listeners = new Map(/** @type {[string, ListenerEntry[]][]} */ ([]));
+  /** @type {Map<string, RegisteredReader>} */ #readers = new Map(/** @type {[string, RegisteredReader][]} */ ([]));
   #declared = false;
   /** @type {Acquisition | null} */ #acquisition = null;
   /** @type {CaptureContext | null} */ #acquisitionHost = null;
@@ -521,7 +522,7 @@ export class Capture {
   /** @type {Set<string>} */ #provenHeld = new Set();
   /* R113: the live state of the uploads sent in parts that this instance is receiving: the hasher of the bytes so far, in order, and the part it expects next.
      It is a cache of what the upload's row keeps (`hash_state`, G173): an instance taken out of memory between two parts takes it up again from the row. */
-  /** @type {Map<string, PartedLive>} */ #parted = new Map();
+  /** @type {Map<string, PartedLive>} */ #parted = new Map(/** @type {[string, PartedLive][]} */ ([]));
 
   /** @param {CaptureStorage} storage @param {CaptureOptions} [options] */
   constructor(storage, { record, env = {}, governor = null, provenance = null, attestation = null, credentials = null,
@@ -540,6 +541,7 @@ export class Capture {
        request's. */
     /** @type {() => number} */
     this.clock = typeof now === "function" ? now : Date.now;
+    /** @type {boolean} */
     this.clockHanded = typeof now === "function";
     /* R115: the store's environment as the ops map was handed it, the source of `BIO_NOW_MS` when no clock was handed. */
     /** @type {{readonly BIO_NOW_MS?: unknown} | null} */
@@ -558,6 +560,7 @@ export class Capture {
     this.#acquisitionHost = acquisitionHost;
     /* R73 (T35; F16): the group's own hosts (the copy's own and every fleet member's), built by the composition root
        (`plane`), read off this store by `acquisition` R42 and `capture-sources` R55, R65. */
+    /** @type {readonly string[]} */
     this.ownHosts = Capture.hostsOf(ownHosts);
     /* R73 (T37): the reputation reader as acquisition (its R44) reads it off the store handed in: a function that calls
        the reader at each call and answers what it answers (a promise, a throw, any value: acquisition judges it), so
@@ -640,6 +643,7 @@ export class Capture {
   /** @returns {number} */
   #instant() {
     if (this.clockHanded || this.clock !== Date.now) {
+      /** @type {number} */
       let t;
       try { t = Number(this.clock()); } catch { t = NaN; }
       if (Number.isFinite(t)) return t;
@@ -837,7 +841,7 @@ export class Capture {
    *  bundle (acquired, never promoted) names no bundle and so discloses none. An absent or unrecognised viewer
    *  sees nothing (fail closed); a machine credential is not filtered. `viewer === undefined` is an internal
    *  caller, not asked. The column must be qualified: a bare name binds inside the subquery and passes all. */
-  /** @param {string} col @param {string | null | undefined} viewer @returns {{sql: string, args: SqlValue[]}} */
+  /** @param {string} col @param {string | null | undefined} viewer @returns {{sql: string, args: readonly SqlValue[]}} */
   #captureGate(col, viewer) {
     if (viewer === undefined) return { sql: "1=1", args: [] };
     if (!/^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/.test(col))
@@ -1311,9 +1315,18 @@ export class Capture {
     /** @param {UploadProfile | null} profile @returns {{ok: true} | UploadJobRefusal} */
     const register = (profile) => {
       if (!reg) return { ok: true };
-      const entries = [...(stated(profile) ? [] : [{ kind: "reading", sha, carrier, ...(partsOwed && partShas.length ? { parts: partShas } : {}) }]),
-                       ...(isZip(profile) ? [{ kind: "unpack", sha, carrier, ...(partsOwed && partShas.length ? { parts: partShas } : {}) }] : []),
-                       ...(keepRow ? [{ kind: "keep", sha, carrier, parts: partShas }] : [])];
+      /* the rows owed, in this order: the reading (unless the profile stated it), the unpacking (an archive), the keep; `parts` last where owed */
+      /** @type {(JobEntry & {carrier: string})[]} */
+      const entries = [];
+      if (!stated(profile)) {
+        if (partsOwed && partShas.length) entries.push({ kind: "reading", sha, carrier, parts: partShas });
+        else entries.push({ kind: "reading", sha, carrier });
+      }
+      if (isZip(profile)) {
+        if (partsOwed && partShas.length) entries.push({ kind: "unpack", sha, carrier, parts: partShas });
+        else entries.push({ kind: "unpack", sha, carrier });
+      }
+      if (keepRow) entries.push({ kind: "keep", sha, carrier, parts: partShas });
       for (const e of entries) {
         /** @type {JobAnswer | null} */
         let r;
@@ -2433,12 +2446,11 @@ export class Capture {
     const { copy, receipt, kind, baseline, versions, truncated, differs } = found;
     const asOf = copy.as_of;
     delete copy.as_of;
-    const base = { held: true, copy, versions, truncated };
     if (!looking)
-      return { ok: true, ...base, changed: undetermined(
+      return { ok: true, held: true, copy, versions, truncated, changed: undetermined(
         localize("capture.index.the_record_holds_this_copy", "the record holds this copy as retrieved at {asOf} and has no later look at the source; a copy's age is not a look, so whether the site has changed since is not known from the record alone", { asOf: String(asOf) }), asOf, differs) };
     /** @param {string} basis @returns {HeldAtAnswer} */
-    const no = (basis) => ({ ok: true, ...base, changed: undetermined(basis, asOf, differs) });
+    const no = (basis) => ({ ok: true, held: true, copy, versions, truncated, changed: undetermined(basis, asOf, differs) });
     if (!receipt.address) return no(localize("capture.index.heldat_no_address", "this copy has no address to look at"));
     if (receipt.via !== "direct" || kind === null || kind === "rendered" || !receipt.plain_address)
       return no(receipt.via !== "direct" ? localize("capture.index.heldat_not_plain_fetch", "this copy did not come from a plain fetch of the address (it was uploaded, handed over or read from an archive), so a plain look at the site cannot be compared with it")
@@ -2475,8 +2487,8 @@ export class Capture {
         ? localize("capture.index.heldat_same_document", "the site still gives the same document as this copy") : localize("capture.index.heldat_changed_document", "the site now gives a different document from this copy"));
       /* the digest the site served, where one is handed (always a string), before `earlier_differs` */
       if (extra.served_sha256 !== undefined)
-        return { ok: true, ...base, changed: { state, basis: said, as_of: asOf, looked_at: looked, served_sha256: extra.served_sha256, earlier_differs: differs } };
-      return { ok: true, ...base, changed: { state, basis: said, as_of: asOf, looked_at: looked, earlier_differs: differs } };
+        return { ok: true, held: true, copy, versions, truncated, changed: { state, basis: said, as_of: asOf, looked_at: looked, served_sha256: extra.served_sha256, earlier_differs: differs } };
+      return { ok: true, held: true, copy, versions, truncated, changed: { state, basis: said, as_of: asOf, looked_at: looked, earlier_differs: differs } };
     };
     if (res.status === 304 && conditional) { await drop(); await outcome("success", 304); return looks("unchanged"); }
     if (!res.ok || !res.body) {
@@ -2489,7 +2501,7 @@ export class Capture {
     const tooLarge = async () => {
       await drop(); await outcome("success", res.status);
       /* `undetermined`'s four members written out (its `asOf` default: null for none), then the two this answer adds */
-      return { ok: true, ...base, changed: { state: "undetermined", basis: localize("capture.index.heldat_over_check_bound", "the document at the address is larger than this look reads, so whether it has changed was not looked at"),
+      return { ok: true, held: true, copy, versions, truncated, changed: { state: "undetermined", basis: localize("capture.index.heldat_over_check_bound", "the document at the address is larger than this look reads, so whether it has changed was not looked at"),
                                              as_of: asOf === undefined ? null : asOf, earlier_differs: differs, large: true, looked_at: looked } };
     };
     if (Number.isFinite(declared) && declared > HELD_AT_CHECK_MAX) return tooLarge();
@@ -2624,7 +2636,7 @@ export class Capture {
   /** @import { CaptureGrade } from '../provenance/index.mjs' */
   /** @import { FrontMap } from '../record-grammar/frontmatter.mjs' */
   /** A column of a row as `#rows` hands it, read by name. @typedef {SqlValue | undefined} HeldCell */
-  /** A WHERE term and the values it binds. @typedef {{sql: string, args: SqlValue[]}} HeldSql */
+  /** A WHERE term and the values it binds. @typedef {{sql: string, args: readonly SqlValue[]}} HeldSql */
   /** What `#heldWhere` builds the list's terms from (R77, R88).
    *  @typedef {{viewer: string | null | undefined, who: string | null, project: string | null | undefined, bundleId?: string | null | undefined,
    *             aside?: boolean, vouched?: boolean}} HeldWhereAsk */
@@ -2862,7 +2874,7 @@ export class Capture {
     /* R77 (DEC-167 (8)): whether a document is a row of this list (the same filters; `bundle_ids` selects what is answered, it does
        not shrink the list, so an archive asked by its id still groups the files beside it), memoised for the page. */
     /** @type {Map<SqlValue, boolean>} */
-    const isRow = new Map();
+    const isRow = new Map(/** @type {[SqlValue, boolean][]} */ ([]));
     /** @param {HeldCell} bundleId @returns {boolean | undefined} */
     const rowOf = (bundleId) => {
       if (!bundleId) return false;
@@ -2904,7 +2916,7 @@ export class Capture {
        owed); with no evidence store it is undetermined, as before. */
     const store = this.core && typeof this.core.evidenceStore === "function" ? this.core.evidenceStore() : null;
     /** @type {[Map<string, boolean | null>, Map<string, HeldPageAnswer> | null]} */
-    const [wholes, answers] = shape === "picker" ? [new Map(), null] : await Promise.all([
+    const [wholes, answers] = shape === "picker" ? [new Map(/** @type {[string, boolean | null][]} */ ([])), null] : await Promise.all([
       this.#wholeOf(page.map((r) => facts.first.get(r.bundle_id)).filter((reg) => reg && Capture.#keptWholeBySize(reg, facts) !== true).map((reg) => reg?.capture_sha)),
       this.#pageAnswers(page, { viewer, rowOf, vouched, facts })]);
     /** @type {(id: string) => boolean | null} */
@@ -2920,14 +2932,20 @@ export class Capture {
     const alsoHere = (r) => (project != null && project !== "" && (r.project || "") !== String(project) ? { also_here: { home: r.project || null } } : {});
     if (shape === "picker") {
       /* R77 (T51 fix round 2): and the three a screen's to-do reads of a row: `source`, `collected_since` and `actor`, as the full row gives them. */
-      const rows = page.map((r) => ({ bundle_id: r.bundle_id, title: r.title ?? null, project: r.project || null,
-                                      source: r.src_address ? { address: r.src_address, via: r.src_via, retrieved: r.src_retrieved } : null,
-                                      collected_since: r.since,
-                                      capture: facts.first.has(r.bundle_id) ? { sha256: facts.first.get(r.bundle_id)?.capture_sha ?? "" } : null,
-                                      actor: this.#captureFacts(facts.first.get(r.bundle_id) ?? null, facts).actor,
-                                      format: facts.first.has(r.bundle_id) ? facts.formats.get(facts.first.get(r.bundle_id)?.capture_sha) ?? null : null,
-                                      whole: wholeOf(r.bundle_id),
-                                      standing: r.standing === VOUCHED_STATE ? VOUCHED_STATE : "collected", ...alsoHere(r) }));
+      const rows = page.map((r) => {
+        /** @type {HeldPickerRow} */
+        const row = { bundle_id: r.bundle_id, title: r.title ?? null, project: r.project || null,
+                      source: r.src_address ? { address: r.src_address, via: r.src_via, retrieved: r.src_retrieved } : null,
+                      collected_since: r.since,
+                      capture: facts.first.has(r.bundle_id) ? { sha256: facts.first.get(r.bundle_id)?.capture_sha ?? "" } : null,
+                      actor: this.#captureFacts(facts.first.get(r.bundle_id) ?? null, facts).actor,
+                      format: facts.first.has(r.bundle_id) ? facts.formats.get(facts.first.get(r.bundle_id)?.capture_sha) ?? null : null,
+                      whole: wholeOf(r.bundle_id),
+                      standing: r.standing === VOUCHED_STATE ? VOUCHED_STATE : "collected" };
+        /* `alsoHere`'s member, last */
+        if (project != null && project !== "" && (r.project || "") !== String(project)) row.also_here = { home: r.project || null };
+        return row;
+      });
       return { ok: true, held: rows, state: list, sort: by, dir: way, limit: cap, truncated,
                next: truncated && last ? cursorOf([String(last.k0), String(last.k1), last.bundle_id]) : null };
     }
@@ -3000,7 +3018,7 @@ export class Capture {
   /** @param {readonly (string | undefined)[]} shas @returns {Promise<Map<string, boolean | null>>} */
   async #wholeOf(shas) {
     /** @type {Map<string, boolean | null>} */
-    const out = new Map();
+    const out = new Map(/** @type {[string, boolean | null][]} */ ([]));
     const distinct = [...new Set(shas.filter((s) => typeof s === "string").filter((s) => s))];
     if (!distinct.length) return out;
     const ev = this.core && typeof this.core.evidenceStore === "function" ? this.core.evidenceStore() : null;
@@ -3042,7 +3060,7 @@ export class Capture {
   /** @param {readonly (string | undefined)[]} shas @returns {Map<string | undefined, CaptureGrade | null>} */
   #gradesOf(shas) {
     /** @type {Map<string | undefined, CaptureGrade | null>} */
-    const out = new Map();
+    const out = new Map(/** @type {[string | undefined, CaptureGrade | null][]} */ ([]));
     const distinct = [...new Set(shas.filter((s) => typeof s === "string" && s))];
     if (!distinct.length) return out;
     /** @param {(CaptureGrade & {readonly then?: unknown}) | null | undefined} g @returns {CaptureGrade | null} */
@@ -3114,8 +3132,8 @@ export class Capture {
   /** @param {readonly string[]} bundleIds @param {{aside?: boolean, vouched?: boolean, picker?: boolean}} [opts] @returns {HeldPageFacts} */
   #pageFacts(bundleIds, { aside = false, vouched = false, picker = false } = {}) {
     /** @type {HeldPageFacts} */
-    const facts = { captures: new Map(), first: new Map(), actor: new Map(), retrieved: new Map(), asks: new Map(),
-                    setAside: new Map(), history: new Map(), formats: new Map(), opened: new Set(), parts: new Set(), notArchives: new Set() };
+    const facts = { captures: new Map(/** @type {[HeldCell, string[]][]} */ ([])), first: new Map(/** @type {[HeldCell, HeldFirst][]} */ ([])), actor: new Map(/** @type {[HeldCell, HeldCell][]} */ ([])), retrieved: new Map(/** @type {[HeldCell, HeldCell][]} */ ([])), asks: new Map(/** @type {[HeldCell, HeldAskPair[]][]} */ ([])),
+                    setAside: new Map(/** @type {[HeldCell, HeldSetAsideRow][]} */ ([])), history: new Map(/** @type {[HeldCell, HeldCell][]} */ ([])), formats: new Map(/** @type {[HeldCell, string | null][]} */ ([])), opened: new Set(), parts: new Set(), notArchives: new Set() };
     if (!bundleIds.length) return facts;
     const ids = JSON.stringify(bundleIds);
     /** @param {string} q @param {...SqlValue} a @returns {Row[]} */
@@ -3130,8 +3148,9 @@ export class Capture {
     /* what each document's own register document says: the format each capture is profiled as, and for a capture held in parts
        its whole (G6: a part is never the row's capture; a part is no archive, G12a) */
     /** @type {Map<string, {sha: string, bytes: number | null}>} */
-    const wholeOfPart = new Map();
+    const wholeOfPart = new Map(/** @type {[string, {sha: string, bytes: number | null}][]} */ ([]));
     for (const r of read(`SELECT bundle_id, content FROM files WHERE path = 'data/provenance.json' AND bundle_id IN (SELECT value FROM json_each(?))`, ids)) {
+      /** @type {HeldRegisterEntry[] | null | undefined} */
       let docs = null;
       try { docs = typeof r.content === "string" ? /** @type {HeldRegisterDoc} the register document, read as before */ (JSON.parse(r.content)).documents : null; } catch { docs = null; }
       if (!Array.isArray(docs)) continue;
@@ -3153,7 +3172,8 @@ export class Capture {
       facts.captures.get(r.bundle_id)?.push(r.capture_sha);
       if (Number(r.rn) === 1) {
         const whole = wholeOfPart.get(r.capture_sha);
-        facts.first.set(r.bundle_id, whole ? { capture_sha: whole.sha, bytes: whole.bytes, whole: true } : { capture_sha: r.capture_sha, bytes: r.bytes });
+        if (whole) facts.first.set(r.bundle_id, { capture_sha: whole.sha, bytes: whole.bytes, whole: true });
+        else facts.first.set(r.bundle_id, { capture_sha: r.capture_sha, bytes: r.bytes });
       }
     }
     const shas = JSON.stringify([...facts.first.values()].map((r) => r.capture_sha));
@@ -3208,7 +3228,7 @@ export class Capture {
   /** @param {readonly HeldCell[]} bundleIds @returns {Map<HeldCell, HeldArchiveOf[]>} */
   #archivesOfDocuments(bundleIds) {
     /** @type {Map<HeldCell, HeldArchiveOf[]>} */
-    const out = new Map();
+    const out = new Map(/** @type {[HeldCell, HeldArchiveOf[]][]} */ ([]));
     if (!bundleIds.length) return out;
     /** @type {Row[]} */
     let regs = [];
@@ -3265,11 +3285,11 @@ export class Capture {
    *  @returns {Promise<Map<string, HeldPageAnswer>>} */
   async #pageAnswers(page, { viewer, rowOf, vouched = false, facts }) {
     /** @type {Map<string, HeldPageAnswer>} */
-    const answers = new Map();
+    const answers = new Map(/** @type {[string, HeldPageAnswer][]} */ ([]));
     if (!page.length) return answers;
     const wait = Capture.#pageWait(HELD_PAGE_WAIT_MS);
     /** @type {Map<string, HeldEligibility | Promise<HeldEligibility>>} */
-    const examined = new Map();
+    const examined = new Map(/** @type {[string, HeldEligibility | Promise<HeldEligibility>][]} */ ([]));
     /* R88 (T51): a vouched document (`held_and_vouched`) is not asked of the examination, and the wait is not spent on it. A page row's
        standing is already read; a file beside an archive, which is no row of the page, is asked. */
     const standing = new Map(page.map((r) => [r.bundle_id, r.standing]));
@@ -3514,7 +3534,7 @@ export class Capture {
   #heldStanding(ids, viewer) {
     const sight = this.#sightOf(viewer);
     /** @type {Map<string, Row | null>} */
-    const out = new Map();
+    const out = new Map(/** @type {[string, Row | null][]} */ ([]));
     for (const id of new Set(ids.map((x) => (typeof x === "string" ? x : "")))) {
       out.set(id, id ? this.#one(
         `SELECT b.bundle_id, b.object_type, b.current_state, ${Capture.#NOT_SET_ASIDE} AS standing FROM bundles b
@@ -3526,7 +3546,7 @@ export class Capture {
   /* R79, R81, R84: append one act per document, in one transaction, each recorded with the questions `questionsOf(id)`
      names (R79's waiting questions; R81's, those of the set-aside it undoes), one row per (act, question). */
   /** @param {readonly string[]} ids @param {string} act @param {unknown} reason @param {unknown} author
-   *  @param {(id: string) => Iterable<unknown> | undefined} [questionsOf] @returns {string} */
+   *  @param {(id: string) => readonly unknown[] | undefined} [questionsOf] @returns {string} */
   #appendHeld(ids, act, reason, author, questionsOf = () => []) {
     const at = stampSecond(this.#instant());
     this.#tx(() => {
@@ -4053,7 +4073,7 @@ export class Capture {
   #chromeDeriveCapture(sourceCapture, at) {
     const pages = this.#chromePagesOf(sourceCapture);
     /** @type {Map<string, ChromeTouched>} */
-    const touched = new Map();
+    const touched = new Map(/** @type {[string, ChromeTouched][]} */ ([]));
     /** @type {Set<SqlValue>} */
     const hosts = new Set(pages.map((p) => p.host));
     for (const old of this.#rows(`SELECT host, fingerprint FROM site_chrome_refs WHERE source_capture = ?`, sourceCapture)) {
@@ -4114,7 +4134,7 @@ export class Capture {
    *  @param {SqlValue} host @param {string} at @returns {void} */
   #judgeChrome(host, at) {
     /** @type {Map<string, Set<SqlValue | undefined>>} */
-    const pagesOf = new Map();
+    const pagesOf = new Map(/** @type {[string, Set<SqlValue | undefined>][]} */ ([]));
     for (const r of this.#rows(`SELECT page, fingerprint FROM site_chrome_refs WHERE host = ?`, host)) {
       const rec = this.#one(`SELECT links FROM site_chrome WHERE host = ? AND fingerprint = ?`, host, r.fingerprint ?? null);
       /** The navigation's addresses, as `#chromeDeriveCapture` stored them (`JSON.stringify` of the sorted addresses). @type {string[]} */
@@ -4161,7 +4181,7 @@ export class Capture {
       const h = String(host || "").trim().toLowerCase();
       const asked = Number(limit);
       const cap = Number.isFinite(asked) && asked > 0 ? Math.min(2000, Math.floor(asked)) : 500;
-      if (!h) return { host: null, captures: 0, derived: [], limit: cap, truncated: false, next: null };
+      if (!h) return { host: null, captures: 0, derived: /** @type {(SqlValue | undefined)[]} none */ ([]), limit: cap, truncated: false, next: null };
       const from = String(after || "");
       if (!from) for (const t of ["site_chrome_refs", "site_chrome", "link_chrome"]) this.#sql.exec(`DELETE FROM ${t} WHERE host = ?`, h);
       const found = this.#rows(
@@ -4418,6 +4438,7 @@ export class Capture {
     const from = after && cap !== null ? keyOf(after, 1) : [""];
     if (!from) return badCursor();
     /* The assets asked, or the page of the host's assets: the counts are then read for exactly those addresses. */
+    /** @type {Row[]} */
     let found;
     if (want) found = this.#rows(`SELECT * FROM site_assets WHERE host = ? AND address_norm IN (SELECT value FROM json_each(?))
                                   ORDER BY address_norm LIMIT ?`, host, JSON.stringify(want), window);
@@ -4425,7 +4446,7 @@ export class Capture {
                             host, from[0] ?? "", window);
     const page = found.slice(0, bound);
     /** @type {Map<SqlValue | undefined, Row>} */
-    const counts = new Map();
+    const counts = new Map(/** @type {[SqlValue | undefined, Row][]} */ ([]));
     if (page.length)
       for (const c of this.#rows(
         `SELECT r.address_norm AS address_norm, COUNT(DISTINCT cl.address_norm) AS pages,
@@ -4679,8 +4700,8 @@ export class Capture {
     const heard = await this.#emit("task", { kind, captureSha, subject: text, locator: loc, enqueued: now, deduped: !!existing });
     const armedAt = heard.map((h) => h.ok && h.result && (typeof h.result === "object" && !Array.isArray(h.result) && !(h.result instanceof Promise)
       ? h.result.armedAt : undefined)).find((x) => x != null) ?? null;
-    return existing ? { ok: true, queued: false, deduped: true, kind, captureSha, armedAt }
-                    : { ok: true, queued: true, deduped: false, kind, captureSha, enqueued: now, armedAt };
+    if (existing) return { ok: true, queued: false, deduped: true, kind, captureSha, armedAt };
+    return { ok: true, queued: true, deduped: false, kind, captureSha, enqueued: now, armedAt };
   }
 
   /** R45: the queued events, oldest first (by `enqueued`, then digest), at most `limit`; with `kind`, only that kind's,
