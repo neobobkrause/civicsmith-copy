@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 4704,
+      "bytes": 4825,
       "header": null,
-      "lines": 45,
+      "lines": 46,
       "last_section": null,
       "homes": [
         {
@@ -350,6 +350,11 @@
           "subject": "Further providers state their own code (civil-time, id-spaces,",
           "line": 45,
           "key": "process/decisions/arch.md§further providers state their own code civil time"
+        },
+        {
+          "subject": "Unknown values a module reads from its own",
+          "line": 46,
+          "key": "process/decisions/arch.md§unknown values a module reads from its own"
         }
       ]
     },
@@ -357,7 +362,7 @@
       "path": "process/decisions/arch/acquisition-states-its-callers-own-kinds-ownhosts-renderadmit-cap-recordcapturel.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 1925,
+      "bytes": 2480,
       "header": null,
       "lines": 5,
       "last_section": null,
@@ -725,7 +730,7 @@
       "path": "process/decisions/arch/the-clock-randomness-fetch-and-locale-data-in-product-code.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 1439,
+      "bytes": 1988,
       "header": null,
       "lines": 5,
       "last_section": null,
@@ -1010,6 +1015,22 @@
       ]
     },
     {
+      "path": "process/decisions/arch/unknown-values-a-module-reads-from-its-own-channel.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1688,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "Unknown values a module reads from its own channel (R2)",
+          "line": 1,
+          "key": "Unknown values a module reads from its own channel (R2)"
+        }
+      ]
+    },
+    {
       "path": "process/decisions/owner.md",
       "group": "indexes",
       "kind": "index",
@@ -1241,9 +1262,9 @@
       "path": "process/decisions/owner/halting-development.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 3462,
+      "bytes": 4342,
       "header": null,
-      "lines": 20,
+      "lines": 22,
       "last_section": null,
       "homes": [
         {
@@ -1305,9 +1326,9 @@
       "path": "process/decisions/owner/process-version.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 7382,
+      "bytes": 9068,
       "header": null,
-      "lines": 32,
+      "lines": 34,
       "last_section": null,
       "homes": [
         {
@@ -1337,9 +1358,9 @@
       "path": "process/decisions/owner/slots.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 3821,
+      "bytes": 4123,
       "header": null,
-      "lines": 16,
+      "lines": 18,
       "last_section": null,
       "homes": [
         {
@@ -1353,9 +1374,9 @@
       "path": "process/decisions/owner/stopping-for-an-account-switch.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 1370,
+      "bytes": 2607,
       "header": null,
-      "lines": 10,
+      "lines": 11,
       "last_section": null,
       "homes": [
         {
