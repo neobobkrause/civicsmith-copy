@@ -17,6 +17,11 @@ import { word } from "../../../src/setup-words/index.mjs";
 /** @import { FixtureProvenance } from '../acquisition/fixture.mjs' */
 /** @import { ZipEntry } from '../../make-zip.mjs' */
 /** @import { DatabaseSync } from 'node:sqlite' */
+/** @import { AnswerValue } from '../../../src/acquisition/index.mjs' */
+
+/** A member of an answer's JSON object, as `acquire` answers it (undefined where the value is no object).
+ *  @param {AnswerValue} v @param {string} k @returns {AnswerValue} */
+const field = (v, k) => (v && typeof v === "object" && !Array.isArray(v) ? v[k] : undefined);
 
 /** The world the tests stand up: this module's fixture, its evidence store, and provenance as acquisition's tests stand it in.
  *  @typedef {{readonly s: {readonly db: DatabaseSync, readonly sql: SqlHandle},
@@ -28,10 +33,10 @@ const ADMIN = "class:admin";
 /** The held list's rows by document (a refusal has none to name). @param {HeldPage} r */
 const ids = (r) => { assert.ok(r.ok); return r.held.map((x) => x.bundle_id); };
 /** @param {number} ms */
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms) => new Promise(/** @param {(v?: undefined) => void} r */ (r) => setTimeout(r, ms));
 /** @returns {Promise<never>} */
 const never = () => new Promise(() => {});
-const flush = () => new Promise((r) => setImmediate(r));
+const flush = () => new Promise(/** @param {(v?: undefined) => void} r */ (r) => setImmediate(r));
 /* Lets the real work of a call (sqlite, the digest the evidence store's reads take, promise hops) run to where it waits on the
    mocked clock: `flush` is one turn of the event loop, and a digest on the thread pool can outlast one under load, which
    made the first reading of a page's wait flaky (T50). 50 ms of real turns, with the timers mocked, never advances the
@@ -90,9 +95,10 @@ async function archive(w, entries, { url = "https://files.example/set.zip", id =
     w.prov.homes[digest] = bundleId;
   };
   promote(`INFO-${id}`, sha(z));
-  const docs = (r.body.unpack && r.body.unpack.documents) || [];
-  for (const d of docs) promote(`INFO-${id}-${d.container.index}`, d.capture.sha256);
-  return { digest: sha(z), files: docs.map((d) => `INFO-${id}-${d.container.index}`) };
+  const documents = field(r.body.unpack, "documents");
+  const docs = (Array.isArray(documents) ? documents : null) || [];
+  for (const d of docs) promote(`INFO-${id}-${field(field(d, "container"), "index")}`, String(field(field(d, "capture"), "sha256")));
+  return { digest: sha(z), files: docs.map((d) => `INFO-${id}-${field(field(d, "container"), "index")}`) };
 }
 /* A registered examination counting what it is asked, by document. */
 /** @param {World} w @param {(id: string) => ExaminationAnswer | PromiseLike<ExaminationAnswer>} [answer] */
@@ -127,7 +133,7 @@ test("R91: HELD_PAGE_WAIT_MS is a positive whole number of milliseconds this mod
 /* M-T49-3 (N1080), measured before this change with the evidence store's round trip at 20 ms: each plain held capture cost
    4 evidence reads inside `archiveList`, asked row after row, 84 ms a row: 100 rows took 8.4 s with no examination cost. */
 const BEFORE_PER_ROW_MS = 84;
-test(`R91 R77 R78 (M-T49-3): at the plane's shape, 100 plain held documents unfiltered with the evidence store at a 20 ms round trip and an examination of 10 ms each, the page answers within HELD_PAGE_WAIT_MS, every examination answered, at well under the ${BEFORE_PER_ROW_MS} ms a row it took before`, async () => {
+test("R91 R77 R78 (M-T49-3): at the plane's shape, 100 plain held documents unfiltered with the evidence store at a 20 ms round trip and an examination of 10 ms each, the page answers within HELD_PAGE_WAIT_MS, every examination answered, at well under the 84 ms a row it took before", async () => {
   const w = world({ latency: 20 });
   const N = 100;
   for (let i = 0; i < N; i++) held(w, i);

@@ -18,6 +18,7 @@ import { EARNED_CAPTURE_CEILING } from "../../../src/record-grammar/index.mjs";
 /** @import { FixtureProvenance } from '../acquisition/fixture.mjs' */
 /** @import { ZipEntry } from '../../make-zip.mjs' */
 /** @import { DatabaseSync } from 'node:sqlite' */
+/** @import { AnswerValue } from '../../../src/acquisition/index.mjs' */
 
 const URL1 = "https://files.example/set.zip";
 const ADMIN = "class:admin";
@@ -30,6 +31,10 @@ const ops = (c, name, qs = "", body = null) => captureOps(c, new URL(`http://x/$
  *             readonly c: Capture, readonly core: RecordCore, readonly rows: (q: string, ...a: unknown[]) => Row[],
  *             readonly prov: FixtureProvenance}} World */
 /** The held list's rows by document, as a test reads them. @typedef {{readonly ok: true, readonly held: readonly {readonly bundle_id: string}[]} | {readonly ok: false}} HeldPage */
+
+/** A member of an answer's JSON object, as `acquire` answers it (undefined where the value is no object).
+ *  @param {AnswerValue} v @param {string} k @returns {AnswerValue} */
+const field = (v, k) => (v && typeof v === "object" && !Array.isArray(v) ? v[k] : undefined);
 
 /* A world: this module's fixture, provenance as acquisition's tests stand it in (receipts, grade, homes), and acquisition's
    instance over the same storage handed to the store as `acquisition`. Members m1 and m2; project PROJ-1 is m1's. */
@@ -65,9 +70,10 @@ async function captured(w, entries, { url = URL1, id = "ZIP", project = null, cr
     w.prov.homes[digest] = bundleId;
   };
   promote(`INFO-${id}`, sha(z), `archive ${id}`);
-  const docs = (r.body.unpack && r.body.unpack.documents) || [];
-  for (const d of docs) promote(`INFO-${id}-${d.container.index}`, d.capture.sha256, `file ${d.container.index}`);
-  return { z, digest: sha(z), unpacked: r.body.unpack, files: docs.map((d) => ({ index: d.container.index, sha256: d.capture.sha256, id: `INFO-${id}-${d.container.index}` })) };
+  const documents = field(r.body.unpack, "documents");
+  const docs = (Array.isArray(documents) ? documents : null) || [];
+  for (const d of docs) promote(`INFO-${id}-${field(field(d, "container"), "index")}`, String(field(field(d, "capture"), "sha256")), `file ${field(field(d, "container"), "index")}`);
+  return { z, digest: sha(z), unpacked: r.body.unpack, files: docs.map((d) => ({ index: field(field(d, "container"), "index"), sha256: field(field(d, "capture"), "sha256"), id: `INFO-${id}-${field(field(d, "container"), "index")}` })) };
 }
 /* A plain held document, not from any archive. */
 /** @param {World} w @param {string} id @param {{created?: string, project?: string | null}} [options] */
@@ -102,7 +108,9 @@ test("R77 (DEC-167 (8)): an archive's document is one row carrying acquisition's
   /* R78's examination is asked of each file too */
   const w2 = world();
   const b = await captured(w2, [{ name: "x.txt", data: "ex" }]);
-  w2.c.registerReader("batch-examination", "ratification", (id) => (id === b.files[0].id ? { eligible: true } : { eligible: false, class: "crucial", reason: "r" }));
+  const picked = b.files[0];
+  assert.ok(picked);
+  w2.c.registerReader("batch-examination", "ratification", (id) => (id === picked.id ? { eligible: true } : { eligible: false, class: "crucial", reason: "r" }));
   const page2 = await w2.c.heldCaptures({ viewer: ADMIN });
   assert.ok(page2.ok);
   const row2 = page2.held[0];
@@ -142,10 +150,10 @@ test("R77: `limit` counts rows, never files: a page of one row holds an archive 
   }
 });
 
-test(`R77: an archive's row carries at most HELD_FILES_IN_ROW (${HELD_FILES_IN_ROW}) files, with files_total and files_truncated; the rest are read through archiveList`, async () => {
+test("R77: an archive's row carries at most HELD_FILES_IN_ROW (50) files, with files_total and files_truncated; the rest are read through archiveList", async () => {
   const w = world();
   const n = HELD_FILES_IN_ROW + 5;
-  const a = await captured(w, Array.from({ length: n }, (_, i) => ({ name: `f${String(i).padStart(3, "0")}.txt`, data: `file ${i}` })));
+  const a = await captured(w, Array.from({ length: n }, /** @returns {ZipEntry} */ (_, i) => ({ name: `f${String(i).padStart(3, "0")}.txt`, data: `file ${i}` })));
   assert.equal(a.files.length, n);
   const page = await w.c.heldCaptures({ viewer: ADMIN });
   assert.ok(page.ok);
