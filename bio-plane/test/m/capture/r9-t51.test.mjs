@@ -20,6 +20,15 @@ import { HELD_AT_CHECK_MAX } from "../../../src/capture/index.mjs";
 import { LARGE_FETCH_BYTES } from "../../../src/acquisition/index.mjs";
 import { holdsWorld } from "../provenance/fixtures.mjs";
 /** @import { DatabaseSync } from 'node:sqlite' */
+/** @import { Capture, UploadBytes, Registrar } from '../../../src/capture/index.mjs' */
+/** @import { Ledger, CapturesBucket } from '../../../src/capture/ops.mjs' */
+/** @import { RecordCore } from '../../../src/record-core/index.mjs' */
+/** What a test hands `up` beside the bytes: the members of `uploadCapture`'s arguments these tests set.
+ *  @typedef {{readonly by?: string, readonly statement?: string, readonly name?: string, readonly type?: string, readonly within?: () => never,
+ *             readonly declared?: number, readonly ledger?: Ledger, readonly bounds?: {readonly capture?: number, readonly request?: number},
+ *             readonly registerJob?: Registrar, readonly armJobs?: () => Promise<void>}} UpExtra */
+/** @type {(b: string | Uint8Array) => string} the digest of bytes, as the fixture takes it */
+const digest = (b) => sha(b);
 
 const MiB = 1024 * 1024;
 const PART = 8 * MiB;
@@ -43,9 +52,11 @@ const streamOf = (bytes, chunk = MiB) => {
 /* R2's multipart upload, which record-core's putFromParts uses */
 const multipartBucket = () => {
   const b = bucket();
+  /** @param {string} key */
   b.createMultipartUpload = async (key) => {
+    /** @type {Uint8Array[]} */
     const ps = [];
-    return { uploadPart: async (n, bytes) => { ps[n - 1] = new Uint8Array(bytes); return { partNumber: n }; },
+    return { uploadPart: /** @param {number} n @param {Uint8Array} bytes */ async (n, bytes) => { ps[n - 1] = new Uint8Array(bytes); return { partNumber: n }; },
              complete: async () => { b.held.set(key, new Uint8Array(Buffer.concat(ps))); }, abort: async () => {} };
   };
   return b;
@@ -57,31 +68,45 @@ const setup = () => {
 };
 /* the registrar as plane wires it: a synchronous write the filing transaction rolls back with, so the stub is made part of record-core's
    transaction (a throw or a refusal rolls its rows back as it rolls back the SQL rows) */
+/** @param {{readonly c: Capture, readonly core: RecordCore}} w */
 const registrar = (w) => {
   const j = jobRegistrarStub();
   // fixtures-contract: plane job-registrar
   w.c.registerJob = j.registerJob;
   w.c.armJobs = j.armJobs;
   const real = w.core.transact.bind(w.core);
-  w.core.transact = (fn) => {
+  w.core.transact = /** @template T @param {() => T} fn @returns {T} */ (fn) => {
+    /** @type {{held: {error: Error, value: T} | null}} */
+    const refusal = { held: null };
     try {
-      return real(() => j.transact(() => { const out = fn(); if (out && typeof out === "object" && out.ok === false) throw Object.assign(new Error("refused"), { refused: out }); return out; }));
-    } catch (e) { if (e && e.refused) return e.refused; throw e; }
+      return real(() => j.transact(() => {
+        const out = fn();
+        if (out && typeof out === "object" && "ok" in out && out.ok === false) { const error = Object.assign(new Error("refused"), { refused: out }); refusal.held = { error, value: out }; throw error; }
+        return out;
+      }));
+    } catch (e) { const held = refusal.held; if (held && e === held.error) return held.value; throw e; }
   };
   return j;
 };
-const up = (c, bytes, extra = {}) => c.uploadCapture({ bytes, statement: STATEMENT, by: "m1", at: AT, ...extra });
+/** An upload by m1 with the test's statement, and whatever else the test hands it (its own `by` or `statement` replacing them).
+ *  @param {Capture} c @param {UploadBytes} bytes @param {UpExtra} [extra] */
+const up = (c, bytes, extra = {}) => c.uploadCapture({ bytes, statement: "statement" in extra ? extra.statement : STATEMENT, by: "by" in extra ? extra.by : "m1", at: AT,
+  name: extra.name, type: extra.type, within: extra.within, declared: extra.declared, ledger: extra.ledger, bounds: extra.bounds,
+  registerJob: extra.registerJob, armJobs: extra.armJobs });
 /** Every table's rows as text, to see what was written. @param {{readonly s: {readonly db: DatabaseSync}}} w */
 const tables = (w) => w.s.db.prepare(`SELECT name FROM sqlite_master WHERE type='table'`).all().map((r) => r.name)
   .map((t) => [t, JSON.stringify(w.s.db.prepare(`SELECT * FROM ${t}`).all())]);
 
 test("R108 (G127b; SHEET C02, SCAN E7): a multipart TIFF and a multipart JPEG over 8 MiB are one capture under the whole's digest: the document's digest, the receipt's address, the actor and the parts' own digests agree, no part's digest is a receipt or an actor, and the sentence names the type", async () => {
-  for (const [magic, name] of [[[0x49, 0x49, 0x2a, 0], "tiff"], [[0xff, 0xd8, 0xff, 0xe0], "jpeg"]]) {
+  /** @type {[number[], string][]} */
+  const kinds = [[[0x49, 0x49, 0x2a, 0], "tiff"], [[0xff, 0xd8, 0xff, 0xe0], "jpeg"]];
+  for (const [magic, name] of kinds) {
     const w = setup();
     const big = varied(9 * MiB, 3, magic);
     const r = await up(w.c, big);
     assert.equal(r.ok, true);
-    const whole = sha(big);
+    assert.ok(r.ok && r.document && r.document.parts);
+    const whole = digest(big);
     assert.equal(r.document.parts.length, 2, `${name}: two real parts`);
     assert.deepEqual([r.capture.sha256, r.document.capture.sha256, r.document.locator, r.receipt.address],
                      [whole, whole, `upload:${whole}`, `upload:${whole}`], `${name}: the whole's digest, hashed as the body arrived`);
@@ -94,6 +119,7 @@ test("R108 (G127b; SHEET C02, SCAN E7): a multipart TIFF and a multipart JPEG ov
     /* the type the sentence names is the type the registry knows the bytes by, the same for the file in parts as for its one-part twin (the
        registry names JPEG; TIFF is not registered in it, formats.mjs, so a TIFF reads as it does when it is one part) */
     const twin = await up(setup().c, varied(3 * MiB, 3, magic));
+    assert.ok(twin.ok && twin.document);
     assert.equal(twin.document.parts, undefined);
     assert.equal(r.document.profile.format.format, twin.document.profile.format.format, `${name}: the same type as its one-part twin`);
     if (name === "jpeg") assert.equal(r.document.profile.format.format, "jpeg");
@@ -104,15 +130,17 @@ test("R108 (control and the second member): a one-part upload is unchanged, and 
   const w = setup();
   const small = te.encode("a one-part file");
   const one = await up(w.c, small);
-  assert.deepEqual([one.capture.sha256, "parts" in one.document], [sha(small), false], "one part is its own whole, as before");
+  assert.ok(one.ok && one.document);
+  assert.deepEqual([one.capture.sha256, "parts" in one.document], [digest(small), false], "one part is its own whole, as before");
   const big = varied(9 * MiB, 5);
   const a = await up(w.c, big, { by: "m1" });
-  const holdsBig = holdsWorld({ [sha(big)]: { registered: true, acquired: true } });
+  const holdsBig = holdsWorld({ [digest(big)]: { registered: true, acquired: true } });
   w.c.provenance.registerHolds = (a) => holdsBig.registerHolds(a);
   const b = await up(w.c, big, { by: "m2", statement: "my own copy" });
-  assert.deepEqual([a.capture.sha256, b.capture.sha256, b.existed], [sha(big), sha(big), true]);
-  const seen = w.c.provenance.receipts.filter((x) => x.captureSha !== sha(small)).map((x) => x.captureSha);
-  assert.deepEqual(seen, [sha(big), sha(big)], "both receipts are under the whole, none under a part");
+  assert.ok(a.ok && b.ok);
+  assert.deepEqual([a.capture.sha256, b.capture.sha256, b.existed], [digest(big), digest(big), true]);
+  const seen = w.c.provenance.receipts.filter((x) => x.captureSha !== digest(small)).map((x) => x.captureSha);
+  assert.deepEqual(seen, [digest(big), digest(big)], "both receipts are under the whole, none under a part");
 });
 
 test("R109 (G126, K4835 (2)): an upload registers its `reading` row through the registrar inside its own transaction, one row keyed by the whole sha, and arms the alarm after the commit; a second upload of the same bytes leaves one row", async () => {
@@ -122,16 +150,18 @@ test("R109 (G126, K4835 (2)): an upload registers its `reading` row through the 
   const r = await up(w.c, big);
   assert.equal(r.ok, true);
   assert.equal("jobs" in r, false, "nothing was left unregistered");
-  assert.deepEqual(j.rows().map((x) => [x.kind, x.sha, x.state]), [["reading", sha(big), "queued"]]);
-  assert.equal(j.rows()[0].carrier, `snapshots/upload-${sha(big)}`);
+  assert.deepEqual(j.rows().map((x) => [x.kind, x.sha, x.state]), [["reading", digest(big), "queued"]]);
+  assert.equal(j.rows()[0]?.carrier, `snapshots/upload-${digest(big)}`);
   assert.equal(j.armed(), true, "armed after the commit");
-  const holdsBig = holdsWorld({ [sha(big)]: { registered: true, acquired: true } });
+  const holdsBig = holdsWorld({ [digest(big)]: { registered: true, acquired: true } });
   w.c.provenance.registerHolds = (a) => holdsBig.registerHolds(a);
   const again = await up(w.c, big, { by: "m2", statement: "forwarded to me" });
+  assert.ok(again.ok);
   assert.equal(again.existed, true);
-  assert.deepEqual(j.rows().map((x) => [x.kind, x.sha]), [["reading", sha(big)]], "one row after the second upload");
+  assert.deepEqual(j.rows().map((x) => [x.kind, x.sha]), [["reading", digest(big)]], "one row after the second upload");
   /* control: a small upload registers its one row too, and a file already refused registers nothing */
   const refused = await w.c.uploadCapture({ bytes: te.encode("x"), statement: "", by: "m1" });
+  assert.ok(!refused.ok);
   assert.equal(refused.reason, "UPLOAD_NO_STATEMENT");
   const s = await up(w.c, te.encode("small"));
   assert.equal(s.ok, true);
@@ -157,13 +187,14 @@ test("R109 (a kill between the put and the transaction): the parts are stored fi
   /* the cut: the transaction never ends (within throws after the registration) */
   const before = tables(w);
   const cut = await up(w.c, big, { within: () => { throw new Error("killed"); } });
+  assert.ok(!cut.ok);
   assert.equal(cut.reason, "UPLOAD_WITHIN_FAILED");
   assert.deepEqual(j.rows(), [], "no row without the filing");
-  assert.deepEqual(w.c.provenance.receipts.filter((x) => x.captureSha === sha(big)).length, 1, "the fixture's provenance keeps its own log");
-  assert.equal(w.c.captureAccountsOf(sha(big)).actors.length, 0, "no actor");
+  assert.deepEqual(w.c.provenance.receipts.filter((x) => x.captureSha === digest(big)).length, 1, "the fixture's provenance keeps its own log");
+  assert.equal(w.c.captureAccountsOf(digest(big)).actors.length, 0, "no actor");
   const retry = await up(w.c, big);
   assert.equal(retry.ok, true);
-  assert.deepEqual(j.rows().map((x) => [x.kind, x.sha]), [["reading", sha(big)]], "the retry leaves exactly one row");
+  assert.deepEqual(j.rows().map((x) => [x.kind, x.sha]), [["reading", digest(big)]], "the retry leaves exactly one row");
   /* a refusing registrar */
   const v = setup();
   // fixtures-contract: plane job-registrar
@@ -171,13 +202,16 @@ test("R109 (a kill between the put and the transaction): the parts are stored fi
   v.c.armJobs = async () => { throw new Error("armed though refused"); };
   const t0 = tables(v);
   const r = await up(v.c, te.encode("refused by the registrar"));
+  assert.ok(!r.ok && "job" in r);
   assert.deepEqual([r.ok, r.reason, r.status, r.job], [false, "JOB_NOT_REGISTERED", 502, { kind: "reading", reason: "JOB_NOT_KEPT" }]);
   assert.equal(typeof r.detail, "string");
   assert.deepEqual(tables(v), t0, "no receipt, no actor, nothing written");
   /* a registrar that throws is a refusal too, never swallowed */
   const x = setup();
   x.c.registerJob = () => { throw new Error("down"); };
-  assert.equal((await up(x.c, te.encode("thrown"))).reason, "JOB_NOT_REGISTERED");
+  const thrown = await up(x.c, te.encode("thrown"));
+  assert.ok(!thrown.ok);
+  assert.equal(thrown.reason, "JOB_NOT_REGISTERED");
   assert.ok(before.length > 0);
 });
 
@@ -185,10 +219,12 @@ test("R109 (control): the same upload with no registrar says so in its answer an
   const w = setup();
   const r = await up(w.c, te.encode("no registrar here"));
   assert.equal(r.ok, true);
+  assert.ok(r.ok);
   assert.deepEqual(r.jobs, { not_registered: [{ kind: "reading", reason: "NO_REGISTRAR" }] });
   assert.equal(r.existed, false);
   assert.deepEqual(w.c.captureAccountsOf(r.capture.sha256).actors.map((a) => a.actor), ["m1"]);
   const zip = await up(w.c, makeZip([{ name: "a.txt", data: "alpha" }]), { by: "m2" });
+  assert.ok(zip.ok && zip.jobs);
   assert.deepEqual(zip.jobs.not_registered.map((n) => n.kind), ["reading", "unpack"], "an archive's `unpack` is named too");
 });
 
@@ -196,19 +232,23 @@ test("R109 (keep): past MULTIPART_KEEP_MAX the keep handed to the plane is the `
   const w = setup();
   const j = registrar(w);
   const real = w.core.evidenceStore();
+  assert.ok(real && real.putFromParts);
+  const putFromParts = real.putFromParts.bind(real);
   let asked = 0;
-  w.core.evidenceStore = () => ({ ...real, putFromParts: async (d, p) => { asked++; return real.putFromParts(d, p); } });
+  w.core.evidenceStore = () => ({ ...real, putFromParts: async (d, p) => { asked++; return putFromParts(d, p); } });
   /* a text, whose whole-read row (50 MB) lies above the file: it is read, so it owes its reading beside the keep (R109 as amended, G152) */
   const big = new Uint8Array(33 * MiB).map((_, i) => (i % 61 === 60 ? 10 : 97 + (i % 26)));
   assert.ok(big.length > MULTIPART_KEEP_MAX);
   const r = await up(w.c, big, { type: "text/plain" });
   assert.equal(r.ok, true);
+  assert.ok(r.ok && r.document && r.document.parts);
   assert.equal(r.keep_pending, true);
   assert.equal(asked, 0);
   const rows = j.rows();
   assert.deepEqual(rows.map((x) => x.kind).sort(), ["keep", "reading"]);
   const keep = rows.find((x) => x.kind === "keep");
-  assert.deepEqual([keep.sha, keep.parts], [sha(big), r.document.parts.map((p) => p.sha256)]);
+  assert.ok(keep);
+  assert.deepEqual([keep.sha, keep.parts], [digest(big), r.document.parts.map((p) => p.sha256)]);
   /* a file of no known kind this size is stated over the whole-load row, never read: the keep row alone is owed */
   const w3 = setup(); const j3 = registrar(w3);
   assert.equal((await up(w3.c, varied(33 * MiB, 11))).ok, true);
@@ -228,7 +268,7 @@ function archiveWorld() {
   f.c.acquisition = acquisitionOf({ storage: f.s }, { record: f.core, provenance: prov, membership: { isAdministrator: () => false } });
   for (const m of ["m1", "m2"])
     f.s.sql.exec(`INSERT INTO members (member_id, cover, role, status, created, updated) VALUES (?, 'c', 'member', 'active', '2026-01-01', '2026-01-01')`, m);
-  return { ...f, b: f.c.core.evidenceStore ? f.b : f.b, prov };
+  return { ...f, b: undefined, prov };
 }
 
 test("R110 (G126f, X3; DOCS A1, A12): an uploaded ZIP of three text members registers an `unpack` row for its whole sha with its `reading` row, and is then opened as a fetched archive is: each member filed, read separately, and the archive's entries are not `waiting`; uploaded twice it opens once", async () => {
@@ -237,24 +277,29 @@ test("R110 (G126f, X3; DOCS A1, A12): an uploaded ZIP of three text members regi
   const z = makeZip([{ name: "a.txt", data: "alpha" }, { name: "b.txt", data: "bravo" }, { name: "c.txt", data: "charlie" }]);
   const r = await up(w.c, z);
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
+  assert.ok(r.ok && r.document);
   assert.equal(r.document.profile.format.format, "zip");
-  assert.deepEqual(j.rows().map((x) => [x.kind, x.sha]).sort(), [["reading", sha(z)], ["unpack", sha(z)]]);
+  assert.deepEqual(j.rows().map((x) => [x.kind, x.sha]).sort(), [["reading", digest(z)], ["unpack", digest(z)]]);
   /* the job's run: acquisition's `unpack` through this module's store, under the rules a fetched archive meets */
-  const opened = await w.c.unpack({ archiveSha: sha(z), by: "m1", member: true });
+  const opened = await w.c.unpack({ archiveSha: digest(z), by: "m1", member: true });
   assert.equal(opened.ok, true, JSON.stringify(opened).slice(0, 400));
+  assert.ok(opened.ok && "documents" in opened && Array.isArray(opened.documents));
   assert.equal(opened.documents.length, 3, "each member filed");
   assert.deepEqual([opened.waiting, opened.complete], [0, true]);
-  const list = await w.c.archiveList({ archiveSha: sha(z), viewer: "class:admin" });
+  const list = await w.c.archiveList({ archiveSha: digest(z), viewer: "class:admin" });
   assert.equal(list.ok, true);
+  assert.ok(list.ok);
   assert.ok(list.entries.length === 3 && list.entries.every((e) => e.state !== "waiting"), "no entry waits for ever");
   assert.deepEqual(opened.documents.map((d) => d.capture.method).every(Boolean), true);
   /* the same archive uploaded again: one row, and opening it again files nothing twice */
-  const holdsZ = holdsWorld({ [sha(z)]: { registered: true, acquired: true } });
+  const holdsZ = holdsWorld({ [digest(z)]: { registered: true, acquired: true } });
   w.c.provenance.registerHolds = (a) => holdsZ.registerHolds(a);
   const again = await up(w.c, z, { by: "m2", statement: "my copy" });
+  assert.ok(again.ok);
   assert.equal(again.existed, true);
   assert.equal(j.rows().filter((x) => x.kind === "unpack").length, 1, "one unpack row for one whole sha");
-  const second = await w.c.unpack({ archiveSha: sha(z), by: "m2", member: true });
+  const second = await w.c.unpack({ archiveSha: digest(z), by: "m2", member: true });
+  assert.ok(second.ok && "documents" in second && Array.isArray(second.documents));
   assert.equal(second.documents.length, 0, "opened once: nothing is filed twice");
 });
 
@@ -269,12 +314,17 @@ test("R110 (control): an upload that is not an archive registers no `unpack` row
   const z = makeZip([{ name: "a.txt", data: "alpha" }]);
   const t0 = tables(v);
   const r = await up(v.c, z);
-  assert.deepEqual([r.ok, r.reason, r.job.kind], [false, "JOB_NOT_REGISTERED", "unpack"]);
+  assert.ok(!r.ok && "job" in r);
+  const job = r.job;
+  assert.ok(job && typeof job === "object" && !Array.isArray(job));
+  assert.deepEqual([r.ok, r.reason, job.kind], [false, "JOB_NOT_REGISTERED", "unpack"]);
   assert.deepEqual(tables(v), t0, "nothing filed");
 });
 
 /* R111 */
+/** @template {object} R @param {R} r @param {number} size @param {number} bound */
 const refusalOf = (r, size, bound) => {
+  assert.ok("ok" in r && "reason" in r && "status" in r && "size" in r && "bound" in r && "detail" in r);
   assert.deepEqual([r.ok, r.reason, r.status, r.size, r.bound], [false, "TOO_LARGE", 413, size, bound]);
   assert.equal(typeof r.detail, "string");
 };
@@ -298,13 +348,14 @@ test("R111 (G124b, G124g; K4838 (6)): a body one byte past the platform's reques
   const r2 = await up(v.c, s2.stream, { ledger: lg });
   refusalOf(r2, bodyMax + 1, bodyMax);
   assert.equal(s2.cancelled, true);
-  assert.deepEqual([lg.held(), v.c.provenance.receipts.length, v.rows(`SELECT count(*) n FROM capture_actors`)[0].n], [0, 0, 0]);
+  assert.deepEqual([lg.held(), v.c.provenance.receipts.length, v.rows(`SELECT count(*) n FROM capture_actors`)[0]?.n], [0, 0, 0]);
   /* the control: exactly the ceiling is accepted, held in thirteen parts, and the ledger is empty again */
   const f = setup();
   const lf = byteLedger();
   const exact = new Uint8Array(bodyMax).fill(0x61);
   const ok = await up(f.c, streamOf(exact, 8 * MiB).stream, { ledger: lf });
   assert.equal(ok.ok, true);
+  assert.ok(ok.ok && ok.document && ok.document.parts);
   assert.deepEqual([ok.capture.bytes, ok.document.parts.length, lf.held()], [bodyMax, 13, 0]);
 });
 
@@ -313,6 +364,7 @@ test("R111 (the table's ceiling): CAPTURE_MAX is the archive row of READ_BOUNDS,
   /* the capture ceiling named when it is the lower of the two (a scaled bound, K4840) */
   const r = await up(w.c, new Uint8Array(3 * MiB + 1), { bounds: { capture: 3 * MiB } });
   refusalOf(r, 3 * MiB + 1, 3 * MiB);
+  assert.ok("maxBytes" in r);
   assert.equal(r.maxBytes, 3 * MiB, "the figure the body was judged against");
   const ok = await up(w.c, new Uint8Array(3 * MiB).fill(7), { bounds: { capture: 3 * MiB } });
   assert.equal(ok.ok, true, "exactly the figure is accepted");
@@ -337,24 +389,32 @@ test("R111 (G124b): a 24 MiB text upload is counted by the byte ledger: its peak
   assert.equal(ledger.held(), 0, "released once answered");
   /* control: a refusal releases what it held */
   const v = setup(); const lv = byteLedger();
-  assert.equal((await v.c.uploadCapture({ bytes: streamOf(text).stream, statement: "", by: "m1", ledger: lv })).reason, "UPLOAD_NO_STATEMENT");
+  const unstated = await v.c.uploadCapture({ bytes: streamOf(text).stream, statement: "", by: "m1", ledger: lv });
+  assert.ok(!unstated.ok);
+  assert.equal(unstated.reason, "UPLOAD_NO_STATEMENT");
   assert.deepEqual([lv.peak(), lv.held()], [0, 0]);
 });
 
 /* the put (R21): a request the store receives */
+/** @param {Uint8Array} bytes @param {{declare?: boolean, chunk?: number}} [options] */
 const putOf = (bytes, { declare = true, chunk = MiB } = {}) => {
   const s = streamOf(bytes, chunk);
   const headers = declare ? { "content-length": String(bytes.length) } : {};
-  const req = new Request("http://x/capture?sha256=" + sha(bytes), { method: "PUT", body: s.stream, headers, duplex: "half" });
+  const req = new Request("http://x/capture?sha256=" + digest(bytes), { method: "PUT", body: s.stream, headers, duplex: "half" });
   return { req, s };
 };
+/** @param {unknown} b @param {{ledger?: Ledger, bounds?: {capture?: number, request?: number}}} [extra] */
 const door = (b, extra = {}) => ({
+  /** @param {unknown} body */
   json: (body, status = 200) => ({ status, body }),
   storageAbsent: () => ({ status: 503 }),
+  /** @param {string} op @param {string} argument */
   requiredArgument: (op, argument) => ({ reason: "REQUIRED_ARGUMENT_MISSING", op, argument }),
+  /** @param {string} d */
   key: (d) => `bio/captures/${d}`, storeName: "bio", cls: "member", ...extra,
 });
-const putUrl = (bytes) => new URL("http://x/capture?sha256=" + sha(bytes));
+/** @param {Uint8Array} bytes */
+const putUrl = (bytes) => new URL("http://x/capture?sha256=" + digest(bytes));
 
 test("R111 (G124b; R21): a put holds its body once, counted by the byte ledger: a 24 MiB put peaks at the body and one chunk beyond it, is hashed as it arrives and stored once under its digest, and nothing is held once it is answered", async () => {
   const b = bucket();
@@ -363,7 +423,7 @@ test("R111 (G124b; R21): a put holds its body once, counted by the byte ledger: 
   const { req } = putOf(body);
   const out = await captureObjectOp(req, putUrl(body), { CAPTURES: b }, door(b, { ledger }));
   assert.deepEqual([out.status, out.body.ok, out.body.existed, out.body.bytes], [200, true, false, body.length]);
-  assert.equal(sha(b.held.get(`bio/captures/${sha(body)}`)), sha(body));
+  assert.equal(digest(b.held.get(`bio/captures/${digest(body)}`)), digest(body));
   assert.equal(b.calls.filter((c) => c[0] === "put").length, 1, "stored once");
   assert.ok(ledger.peak() >= body.length, `counted (${ledger.peak()})`);
   assert.ok(ledger.peak() <= body.length + MiB, `held once, never the request's buffer plus a copy (${ledger.peak()})`);
@@ -375,7 +435,7 @@ test("R111 (G124b; R21): a put holds its body once, counted by the byte ledger: 
   assert.equal((await captureObjectOp(r2, putUrl(body), { CAPTURES: b2 }, door(b2, { ledger: l2 }))).body.ok, true);
   assert.ok(l2.peak() > body.length && l2.peak() <= 2 * body.length, `bounded without a declared length (${l2.peak()})`);
   assert.equal(l2.held(), 0);
-  assert.equal(sha(b2.held.get(`bio/captures/${sha(body)}`)), sha(body));
+  assert.equal(digest(b2.held.get(`bio/captures/${digest(body)}`)), digest(body));
 });
 
 test("R111 (R21's put refusals): a put declaring more than the request ceiling or the capture ceiling is refused 413 naming its size and the figure before one byte is read; one that goes past it while streaming is refused and cancelled; a body of the wrong digest is still INTEGRITY; the ceiling itself is accepted", async () => {
@@ -395,7 +455,7 @@ test("R111 (R21's put refusals): a put declaring more than the request ceiling o
   /* a body longer than the length it declared is judged by the figure, not by its claim: within it, it is stored whole */
   const longer = new Uint8Array(3 * MiB).fill(4);
   const s3 = streamOf(longer, MiB);
-  const req3b = new Request("http://x/capture?sha256=" + sha(longer), { method: "PUT", body: s3.stream, headers: { "content-length": String(MiB) }, duplex: "half" });
+  const req3b = new Request("http://x/capture?sha256=" + digest(longer), { method: "PUT", body: s3.stream, headers: { "content-length": String(MiB) }, duplex: "half" });
   const o3b = await captureObjectOp(req3b, putUrl(longer), { CAPTURES: b }, door(b));
   assert.deepEqual([o3b.status, o3b.body.ok, o3b.body.bytes], [200, true, longer.length]);
   /* a wrong digest is INTEGRITY, as before */
@@ -403,7 +463,7 @@ test("R111 (R21's put refusals): a put declaring more than the request ceiling o
   const body = te.encode("some bytes");
   const req3 = new Request("http://x/capture?sha256=" + "0".repeat(64), { method: "PUT", body, headers: { "content-length": String(body.length) } });
   const o3 = await captureObjectOp(req3, new URL("http://x/capture?sha256=" + "0".repeat(64)), { CAPTURES: b }, door(b));
-  assert.deepEqual([o3.status, o3.body.reason, o3.body.got], [400, "INTEGRITY", sha(body)]);
+  assert.deepEqual([o3.status, o3.body.reason, o3.body.got], [400, "INTEGRITY", digest(body)]);
   assert.equal(b.calls.filter((c) => c[0] === "put").length, putsBefore, "nothing was stored for a refused put");
   /* an object already held is not rewritten, and the body at a scaled ceiling is accepted */
   const ok = te.encode("exactly at the figure");
@@ -413,13 +473,16 @@ test("R111 (R21's put refusals): a put declaring more than the request ceiling o
   const o5 = await captureObjectOp(putOf(ok).req, putUrl(ok), { CAPTURES: b }, door(b, { bounds: { capture: ok.length } }));
   assert.deepEqual([o5.body.existed, b.calls.filter((c) => c[0] === "put").length], [true, putsThen + 1]);
 });
+/** @param {Request} req @param {Uint8Array} big @param {CapturesBucket} b */
 async function captureObjectOf(req, big, b) { return captureObjectOp(req, putUrl(big), { CAPTURES: b }, door(b)); }
 
 test("R111 (the sentences): a refusal carries the key of its sentence and the figure, never a literal of this module's own: the request ceiling's key is this module's stand-in, the capture ceiling's is the table row's", async () => {
   const w = setup();
   const request = await up(w.c, new Uint8Array(2 * MiB + 1), { bounds: { request: 2 * MiB } });
+  assert.ok("key" in request && "detail" in request);
   assert.deepEqual([request.key, typeof request.detail === "string" && request.detail.includes(String(2 * MiB))], ["capture.index.body_over_request_ceiling", true]);
   const capture = await up(w.c, new Uint8Array(MiB + 1), { bounds: { capture: MiB } });
+  assert.ok("key" in capture && "detail" in capture);
   assert.equal(capture.key, boundStatement("archive", "uploaded_bytes", 1).key, "the archive row's key, the quoting module owning the sentence");
   assert.equal(typeof capture.detail, "string");
   assert.equal(boundStatement("archive", "uploaded_bytes", 0).bound, CAPTURE_MAX, "CAPTURE_MAX is the table's active figure, quoted");
@@ -429,35 +492,43 @@ test("R111 (the sentences): a refusal carries the key of its sentence and the fi
 test("R112 (G137c, X23): 48 failed renders, each reporting 2 s and releasing its reservation, leave the day's spent at 96 s and the next render admitted; before they report, the 49th is deferred and the answer carries the day's account", () => {
   const w = setup();
   const R = 25000, A = 1200000, at = "2026-10-24T10:00:00Z";
+  /** @type {string[]} */
   const slots = [];
   for (let i = 0; i < 48; i++) {
     const a = w.c.renderAdmit({ allowanceMs: A, reserveMs: R, cap: 100, at });
     assert.equal(a.state, "admitted", `render ${i + 1}`);
+    assert.ok(a.state === "admitted");
     slots.push(a.slot);
   }
   const held = w.c.renderAdmit({ allowanceMs: A, reserveMs: R, cap: 100, at });
+  assert.ok(held.state === "deferred");
   assert.deepEqual([held.state, held.spent_ms, held.reserved_ms, held.allowance_ms, held.reserve_ms], ["deferred", 0, A, A, R], "the account a deferral states");
   assert.equal("running" in held, false, "a spent day never says it waits for running renders");
   let last;
   for (const slot of slots) last = w.c.renderSpend({ ms: 2000, releaseMs: R, slot, at });
+  assert.ok(last);
   assert.deepEqual([last.spent_ms, last.reserved_ms], [96000, 0], "each failure charged its 2 s and released the rest of its reservation");
   const next = w.c.renderAdmit({ allowanceMs: A, reserveMs: R, cap: 100, at });
+  assert.ok(next.state === "admitted");
   assert.deepEqual([next.state, next.spent_ms, next.reserved_ms], ["admitted", 96000, R]);
-  assert.equal(w.rows(`SELECT count(*) n FROM render_slots`)[0].n, 1, "only the admitted one holds a slot");
+  assert.equal(w.rows(`SELECT count(*) n FROM render_slots`)[0]?.n, 1, "only the admitted one holds a slot");
 });
 
 test("R112 (control and the waiting answer): a render that succeeds is charged as before, an unreported render stays charged, and a `waiting` answer carries its running slots and cap and no account of the day", () => {
   const w = setup();
   const R = 30000, A = 120000, at = "2026-10-24T11:00:00Z";
   const a = w.c.renderAdmit({ allowanceMs: A, reserveMs: R, cap: 2, at });
+  assert.ok(a.state === "admitted");
   const spent = w.c.renderSpend({ ms: 4100, releaseMs: R, slot: a.slot, at });
   assert.deepEqual([spent.spent_ms, spent.reserved_ms, spent.released_ms], [4100, 0, R]);
   const unreported = w.c.renderAdmit({ allowanceMs: A, reserveMs: R, cap: 2, at });
+  assert.ok(unreported.state === "admitted");
   const kept = w.c.renderSpend({ slot: unreported.slot, releaseMs: R, at });
   assert.deepEqual([kept.spent_ms, kept.reserved_ms, kept.released_ms], [4100, R, 0], "no report, no release: it stays charged");
   assert.equal(w.c.renderAdmit({ allowanceMs: A, reserveMs: R, cap: 2, at }).state, "admitted");
   assert.equal(w.c.renderAdmit({ allowanceMs: A, reserveMs: R, cap: 2, at }).state, "admitted");
   const waiting = w.c.renderAdmit({ allowanceMs: A, reserveMs: R, cap: 2, at });
+  assert.ok(waiting.state === "waiting");
   assert.deepEqual([waiting.state, waiting.running, waiting.cap], ["waiting", 2, 2]);
   assert.equal("spent_ms" in waiting || "reserved_ms" in waiting || "allowance_ms" in waiting, false, "a waiting answer states the running slots and cap only");
 });
@@ -470,7 +541,9 @@ test("R111 (G124 quotes): the ceilings this module keeps are quoted, not written
 });
 
 /* R109 (fix round 9, G152; K4958): no `reading` row for an upload stated over its kind's whole-read ceiling, and the profile reads the bytes the upload holds */
+/** @param {{readonly calls: readonly unknown[][]}} b */
 const wholeGets = (b) => b.calls.filter(([op, key, range]) => op === "get" && !range && /[0-9a-f]{64}/.test(String(key))).length;
+/** @param {number} n @param {number} seed */
 const pdfBytes = (n, seed) => varied(n, seed, [0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a]);
 
 test("R109 (G152, K4958; control-plane R125 (a), R132): a PDF stated over the whole-read ceiling of its kind registers no `reading` row and says so; the same bytes under it, and a kind with a higher row, still register theirs", async () => {
@@ -481,14 +554,16 @@ test("R109 (G152, K4958; control-plane R125 (a), R132): a PDF stated over the wh
   const over = pdfBytes(pdfMax + MiB, 11);
   const r = await up(w.c, over);
   assert.equal(r.ok, true);
+  assert.ok(r.ok && r.document);
   assert.equal(r.document.profile.format.format, "pdf");
   assert.deepEqual(j.rows().map((x) => x.kind), [], "an upload stated over its ceiling is never read, so no reading is owed");
   assert.equal(r.reading_stated, true, "the answer says it was stated, never silently");
   assert.equal("jobs" in r, false);
   /* the same upload again (bytes the record holds) registers none either */
-  const holdsOver = holdsWorld({ [sha(over)]: { registered: true, acquired: true } });
+  const holdsOver = holdsWorld({ [digest(over)]: { registered: true, acquired: true } });
   w.c.provenance.registerHolds = (a) => holdsOver.registerHolds(a);
   const again = await up(w.c, over, { by: "m2", statement: "forwarded to me" });
+  assert.ok(again.ok);
   assert.equal(again.existed, true);
   assert.deepEqual(j.rows().map((x) => x.kind), [], "a second sighting of a stated upload owes no reading either");
   assert.equal(again.reading_stated, true);
@@ -507,11 +582,14 @@ test("R109 (G152, K4958; control-plane R125 (a), R132): a PDF stated over the wh
 });
 
 test("R109 (G152, K4958): a single-part upload hands the bytes it holds to the profile: the evidence store is asked for no whole object, for a PDF or a text, and the profile is what a read-back would give", async () => {
-  for (const [name, bytes, extra] of [["pdf", pdfBytes(3 * MiB, 21), {}], ["text", new Uint8Array(3 * MiB).map((_, i) => (i % 61 === 60 ? 10 : 97 + (i % 26))), { type: "text/plain" }]]) {
+  /** @type {[string, Uint8Array, {type?: string}][]} */
+  const files = [["pdf", pdfBytes(3 * MiB, 21), {}], ["text", new Uint8Array(3 * MiB).map((_, i) => (i % 61 === 60 ? 10 : 97 + (i % 26))), { type: "text/plain" }]];
+  for (const [name, bytes, extra] of files) {
     const w = setup();
     const ledger = byteLedger();
-    const r = await up(w.c, bytes, { ledger, ...extra });
+    const r = await up(w.c, bytes, "type" in extra ? { ledger, type: extra.type } : { ledger });
     assert.equal(r.ok, true);
+    assert.ok(r.ok && r.document);
     assert.equal(wholeGets(w.b), 0, `${name}: the upload held the bytes, so none was read back whole`);
     if (name === "pdf") assert.equal(r.document.profile.format.format, "pdf");
     assert.equal(ledger.held(), 0, `${name}: nothing is held once it is answered`);
