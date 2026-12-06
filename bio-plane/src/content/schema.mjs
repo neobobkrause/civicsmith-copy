@@ -243,7 +243,7 @@ export const CONTENT_TABLES = ["content", "transcriptions", "transcription_attes
 
 /** The content table's `chain` and `extent` are this module's own TEXT columns (R2); each is read back and decoded here.
  *  @param {SqlValue | null | undefined} s @returns {unknown} */
-const safeJson = (s) => { try { return s == null ? null : JSON.parse(/** @type {string} */ (s)); } catch { return null; } };
+const safeJson = (s) => { try { return s == null ? null : JSON.parse(String(s)); } catch { return null; } };
 
 /** Brings a store created under an earlier shape to this one, then runs the schema. THREE THINGS ARE LOAD-BEARING.
  *  (1) The conversions run BEFORE the schema's statements, because `CREATE INDEX content_chain_kind` would otherwise
@@ -269,7 +269,8 @@ export function migrateContent(sql) {
         const now = [...sql.exec(`PRAGMA table_xinfo(content)`)];
         const cols = now.filter((r) => !r.hidden && r.name !== "chain_kind").map((r) => r.name).join(",");
         /** the table statement is always present in this module's own CONTENT_SCHEMA (R2: own channel) */
-        const stmt = /** @type {string} */ (stmts.find((x) => x.startsWith("CREATE TABLE IF NOT EXISTS content (")));
+        const stmt = stmts.find((x) => x.startsWith("CREATE TABLE IF NOT EXISTS content ("));
+        if (stmt === undefined) throw new TypeError("content: CONTENT_SCHEMA holds no content table statement");
         sql.exec(stmt.replace("CREATE TABLE IF NOT EXISTS content (", "CREATE TABLE content__d686 ("));
         sql.exec(`INSERT INTO content__d686 (${cols}) SELECT ${cols} FROM content`);
         sql.exec(`DROP TABLE content`);

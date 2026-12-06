@@ -83,6 +83,8 @@ export const ENVELOPE_ANCHOR_KINDS = Object.freeze(["doc-para", "slide-shape"]);
 
 /** C-45.13 (D-670): a rect stated in a space other than user space. The catalogue never carried it; its shape is C-45's
  *  rows', so a surface reads it like any other. */
+/** One of C-45's rows: its check, where it is judged, and its member translation. @typedef {{readonly check: string, readonly where: string, readonly translation: string}} ExtentCheckRow */
+/** @type {{readonly CONTENT_EXTENT_NOT_USER_SPACE: ExtentCheckRow, readonly [code: string]: ExtentCheckRow}} */
 export const CONTENT_EXTENT_OWN_CHECKS = Object.freeze({
   CONTENT_EXTENT_NOT_USER_SPACE: {
     check: "C-45.13",
@@ -129,7 +131,7 @@ export function contentCitedAs(extent) {
 export function canonicalExtent(extent) {
   const e = /** @type {Extent} */ (isObj(extent) ? extent : {});
   if (e.kind === "envelope") {
-    const at = isObj(e.at) && ENVELOPE_ANCHOR_KINDS.includes(/** @type {string} */ (e.at.kind)) ? /** @type {Extent} */ (JSON.parse(/** @type {string} */ (algebraCanonical(/** @type {Extent} */ (e.at))))) : null;
+    const at = isObj(e.at) && (typeof e.at.kind === "string" && ENVELOPE_ANCHOR_KINDS.includes(e.at.kind)) ? /** @type {Extent} */ (JSON.parse(String(algebraCanonical(/** @type {Extent} */ (e.at))))) : null;
     return canonicalJson({ kind: "envelope", cited_as: contentCitedAs(e),
       item: typeof e.item === "string" ? e.item.trim() : null,
       part: typeof e.part === "string" && e.part.trim() ? e.part.trim() : null,
@@ -151,7 +153,7 @@ export function describeExtent(extent) {
   if (e.kind === "envelope") {
     const what = ENVELOPE_ITEM_KINDS[/** @type {keyof typeof ENVELOPE_ITEM_KINDS} */ (typeof e.item === "string" ? e.item.trim() : "")] || "an item";
     const name = typeof e.name === "string" && e.name.trim() ? ` '${e.name.trim()}'` : "";
-    const at = isObj(e.at) && ENVELOPE_ANCHOR_KINDS.includes(/** @type {string} */ (e.at.kind))
+    const at = isObj(e.at) && (typeof e.at.kind === "string" && ENVELOPE_ANCHOR_KINDS.includes(e.at.kind))
       ? ` at ${algebraDescribe(/** @type {Extent} */ ({ ...e.at, ref: undefined }))}` : "";
     return `envelope: ${what}${name}${at}`;
   }
@@ -247,7 +249,7 @@ export function extentRelation(outer, inner) {
     if (b.kind === "document") return "wider";
     return "disjoint";
   }
-  if (SHEET_KINDS.includes(/** @type {string} */ (a.kind)) && SHEET_KINDS.includes(/** @type {string} */ (b.kind))) return cellsRelation(sheetCells(a), sheetCells(b));
+  if ((typeof a.kind === "string" && SHEET_KINDS.includes(a.kind)) && (typeof b.kind === "string" && SHEET_KINDS.includes(b.kind))) return cellsRelation(sheetCells(a), sheetCells(b));
   if (a.kind === "doc-table" && b.kind === "doc-table") return cellsRelation(tableCells(a), tableCells(b));
   return coreRelation(a, b);
 }
@@ -282,7 +284,7 @@ function sheetCells(e) {
 
 /** @param {Extent} e @returns {GridCells | null} */
 function tableCells(e) {
-  return gridCells(Number.isInteger(e.table) && /** @type {number} */ (e.table) >= 0 ? /** @type {number} */ (e.table) : null, e.cell, null);
+  return gridCells(typeof e.table === 'number' && Number.isInteger(e.table) && e.table >= 0 ? e.table : null, e.cell, null);
 }
 
 /** @param {GridCells | null} x @param {GridCells | null} y @returns {ExtentRelation} */
@@ -322,14 +324,14 @@ export function pageBoxesOf(v) {
     const m = b && Array.isArray(b.media_box) && b.media_box.length === 4 && b.media_box.every(fin) ? /** @type {Rect} */ (/** @type {unknown} */ (b.media_box)) : null;
     if (!m || !(m[2] > m[0] && m[3] > m[1])) return null;
     boxes.push({ media_box: m.slice(), w: m[2] - m[0], h: m[3] - m[1],
-                 rotate: [0, 90, 180, 270].includes(/** @type {number} */ (b.rotate)) ? /** @type {number} */ (b.rotate) : null });
+                 rotate: typeof b.rotate === "number" && [0, 90, 180, 270].includes(b.rotate) ? b.rotate : null });
   }
   /** @type {Array<number | null>} */
   const of_page = [];
   for (const i of /** @type {unknown[]} */ (v.of_page)) {
     if (i === null) { of_page.push(null); continue; }
-    if (!(Number.isInteger(i) && /** @type {number} */ (i) >= 0 && /** @type {number} */ (i) < boxes.length)) return null;
-    of_page.push(/** @type {number} */ (i));
+    if (!(typeof i === 'number' && Number.isInteger(i) && i >= 0 && i < boxes.length)) return null;
+    of_page.push(i);
   }
   return { boxes, of_page };
 }
@@ -338,9 +340,11 @@ export function pageBoxesOf(v) {
 function rectOffPage(e, pageBoxes) {
   if (!isRect(e.rect)) return null;
   const held = pageBoxesOf(/** @type {{boxes?: unknown[], of_page?: unknown[]}} */ (pageBoxes));
-  const i = held && Number.isInteger(e.page) && /** @type {number} */ (e.page) < held.of_page.length ? held.of_page[/** @type {number} */ (e.page)] : null;
-  if (i === null || i === undefined) return null;
-  const b = /** @type {{media_box: number[], w: number, h: number, rotate: number | null}} */ (/** @type {PageBoxes} */ (held).boxes[i]), m = /** @type {Rect} */ (/** @type {unknown} */ (b.media_box)), TOL = 0.001 + 1e-9;
+  const i = held && typeof e.page === 'number' && Number.isInteger(e.page) && e.page < held.of_page.length ? held.of_page[e.page] : null;
+  if (!held || i === null || i === undefined) return null;
+  const b = held.boxes[i];
+  if (!b) throw new TypeError("content: a held page box index names no box");
+  const m = /** @type {Rect} */ (/** @type {unknown} */ (b.media_box)), TOL = 0.001 + 1e-9;
   const r = normRect(e.rect);
   if (r[0] >= m[0] - TOL && r[1] >= m[1] - TOL && r[2] <= m[2] + TOL && r[3] <= m[3] + TOL) return null;
   return word("content.text.page_capture_pt", { page: String(e.page), width: String(b.w), height: String(b.h), media_box: String(m.join(", ")), rect: String(r.join(", ")), rotated_clause: String(b.rotate ? localize("content.extent.page_rotated_clause", ". The page is shown rotated {rotate} degrees; a rect is measured on the unrotated page, from its MediaBox corners, not from the turned view", { rotate: String(b.rotate) }) : "") });
@@ -351,13 +355,13 @@ function rectOffPage(e, pageBoxes) {
  *  @param {unknown} extent @param {Ctx} [ctx] @returns {Undetermined | null} */
 export function pdfPageBoxUndetermined(extent, ctx = {}) {
   const e = /** @type {Extent | null} */ (isObj(extent) ? extent : null);
-  if (!e || e.kind !== "pdf-page" || !Number.isInteger(e.page) || !isRect(e.rect)) return null;
+  if (!e || e.kind !== "pdf-page" || typeof e.page !== "number" || !Number.isInteger(e.page) || !isRect(e.rect)) return null;
   if (!ctx || ctx.known === false) return null;
   const held = pageBoxesOf(/** @type {{boxes?: unknown[], of_page?: unknown[]}} */ (ctx.pageBoxes));
   if (!held)
     return { level: "page_box",
              why: word("content.why.record_holds_page", { page: String(e.page) }) };
-  const i = /** @type {number} */ (e.page) < held.of_page.length ? held.of_page[/** @type {number} */ (e.page)] : null;
+  const i = e.page < held.of_page.length ? held.of_page[e.page] : null;
   if (i === null || i === undefined)
     return { level: "page_box",
              why: word("content.why.file_states_readable", { page: String(e.page) }) };
@@ -389,7 +393,7 @@ export function containerBoundUndetermined(extent, ctx = {}) {
   if (!e || !ctx || ctx.known === false) return null;
   const c = /** @type {Container} */ (isObj(ctx.container) ? ctx.container : {});
   const u = (/** @type {string} */ level, /** @type {string} */ why) => ({ level, why: word("content.why.lies_inside_document", { why: String(why), ref: String(describeExtent({ ...e, ref: undefined })) }) });
-  const pages = Number.isInteger(ctx.pageCount) && /** @type {number} */ (ctx.pageCount) > 0;
+  const pages = typeof ctx.pageCount === 'number' && Number.isInteger(ctx.pageCount) && ctx.pageCount > 0;
   switch (e.kind) {
     case "pdf-page":
       return pages ? null : u("page_set", localize("content.extent.no_page_set", "this record holds no page set for this capture"));
@@ -405,12 +409,12 @@ export function containerBoundUndetermined(extent, ctx = {}) {
       return null;
     }
     case "doc-para":
-      return Number.isInteger(c.paragraphs) && /** @type {number} */ (c.paragraphs) > 0 ? null
+      return typeof c.paragraphs === 'number' && Number.isInteger(c.paragraphs) && c.paragraphs > 0 ? null
         : u("paragraph_count", localize("content.extent.no_paragraph_count", "this record holds no paragraph count for this capture"));
     case "slide-shape": {
       const slides = Array.isArray(c.slides) && c.slides.length ? c.slides : null;
       if (!slides) return u("slide_list", localize("content.extent.no_slide_list", "this record holds no slide list for this capture's deck"));
-      const slide = Number.isInteger(e.slide) ? slides[/** @type {number} */ (e.slide) - 1] : null;
+      const slide = typeof e.slide === "number" && Number.isInteger(e.slide) ? slides[e.slide - 1] : null;
       if (Number.isInteger(e.shape) && !(slide && Number.isInteger(slide.shapes)))
         return u("shape_count", localize("content.extent.this_record_holds_no_shape", "this record holds no shape count for slide {slide}", { slide: String(e.slide) }));
       return null;
@@ -426,7 +430,7 @@ export function containerBoundUndetermined(extent, ctx = {}) {
       return { level: "part_list",
         why: localize("content.extent.part_list_not_held", "this record persists no list of a capture's parts to bound one against (they arrive as text units), so whether this part exists rests on the index that found it: UNDETERMINED, admitted and stated") };
     case "envelope": {
-      const at = isObj(e.at) && ENVELOPE_ANCHOR_KINDS.includes(/** @type {string} */ (e.at.kind)) ? containerBoundUndetermined(e.at, ctx) : null;
+      const at = isObj(e.at) && (typeof e.at.kind === "string" && ENVELOPE_ANCHOR_KINDS.includes(e.at.kind)) ? containerBoundUndetermined(e.at, ctx) : null;
       return at || { level: "envelope_items",
         why: localize("content.extent.envelope_items_no_list", "this record persists no list of a capture's envelope items to bound one against (they arrive as text units), so whether this item exists rests on the index that found it: UNDETERMINED, admitted and stated") };
     }
@@ -496,14 +500,14 @@ function checkEnvelope(e, ctx) {
   if (typeof e.part !== "string" || !e.part.trim())
     return refusal("CONTENT_EXTENT_UNREADABLE",
       localize("content.extent.an_envelope_extent_names_the", "an envelope extent names the part of the container the item's bytes sit in (word/comments.xml, docProps/core.xml). This one names '{String}'", { String: String(String(e.part).slice(0, 40)) }));
-  if (!Number.isInteger(e.n) || /** @type {number} */ (e.n) < 0)
+  if (!(typeof e.n === 'number' && Number.isInteger(e.n)) || e.n < 0)
     return refusal("CONTENT_EXTENT_UNREADABLE",
       localize("content.extent.an_envelope_extent_names_which_2", "an envelope extent names which item, as a 0-based ordinal among items of its kind at the same part and anchor. This one names '{String}'", { String: String(String(e.n).slice(0, 40)) }));
   if (item === "core-property" && !(typeof e.name === "string" && e.name.trim()))
     return refusal("CONTENT_EXTENT_UNREADABLE",
       localize("content.extent.core_property_names_which", "a core-property envelope item names which property (creator, lastModifiedBy, title), and this one names none"));
   if (e.at !== undefined && e.at !== null) {
-    if (!(isObj(e.at) && ENVELOPE_ANCHOR_KINDS.includes(/** @type {string} */ (e.at.kind))))
+    if (!(isObj(e.at) && (typeof e.at.kind === "string" && ENVELOPE_ANCHOR_KINDS.includes(e.at.kind))))
       return refusal("CONTENT_EXTENT_UNREADABLE",
         localize("content.extent.an_envelope_item_is_anchored", "an envelope item is anchored at a paragraph or a slide ({ENVELOPE_ANCHOR_KINDS}) or at nothing. This one is anchored at '{String}'", { ENVELOPE_ANCHOR_KINDS: String(ENVELOPE_ANCHOR_KINDS.join(", ")), String: String(String(isObj(e.at) ? e.at.kind : e.at).slice(0, 40)) }));
     const anchor = coreCheck(e.at, ctx);
@@ -547,7 +551,7 @@ export function unitChainKind(chain, target) {
     const ext = /** @type {{kind?: unknown, pages?: unknown[]} | null | undefined} */ (s.extent);
     if (ext === undefined || ext === null) { unscoped = true; continue; }
     if (!isObj(ext) || ext.kind !== "pages" || !Array.isArray(ext.pages) || !ext.pages.length) return null;
-    for (const p of ext.pages) if (Number.isInteger(p) && /** @type {number} */ (p) >= 0) pages.add(/** @type {number} */ (p));
+    for (const p of ext.pages) if (typeof p === 'number' && Number.isInteger(p) && p >= 0) pages.add(p);
   }
   if (!pages.size) return unscoped ? chainKindFor(/** @type {Chain} */ (chain), 0) : null;
   /** @type {Set<string>} */
@@ -557,5 +561,5 @@ export function unitChainKind(chain, target) {
     if (k == null) return null;
     kinds.add(k);
   }
-  return kinds.size === 1 ? /** @type {string} */ ([...kinds][0]) : CHAIN_KIND_MIXED;
+  return kinds.size === 1 ? String([...kinds][0]) : CHAIN_KIND_MIXED;
 }

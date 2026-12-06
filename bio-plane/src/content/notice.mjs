@@ -26,7 +26,8 @@ import { word, localize } from "../setup-words/index.mjs";
 /** A cited passage's content row, as the notice reads it. @typedef {{readonly [k: string]: unknown}} NoticeRow */
 /** A word multiset and its size (`bagOf`). @typedef {{bag: Map<string, number>, n: number}} Bag */
 /** The grade of a cited passage across versions (`gradeAcross`).
- *  @typedef {{grade: string, affects: unknown, reason: string, why: string, found_at?: unknown, similarity?: number | null}} Grade */
+ *  @typedef {{grade: string, affects: unknown, reason: string, why: string, found_at?: FoundAt | null, similarity?: number | null}} Grade */
+/** Where a grade found the passage in the newer version: the unit's extent (canonical, or as stored) and its ref. @typedef {{extent: unknown, ref: unknown}} FoundAt */
 /** A typed cell as a reading holds it, copied field for field (`typedCellsAt`, R52).
  *  @typedef {{source: {readonly [k: string]: unknown}, value: unknown, type: unknown, declared: unknown, cached: unknown, formula: unknown}} Cell */
 /** A cell as `sheetCells` hands it over, before it is copied. @typedef {{source?: {readonly [k: string]: unknown}, value?: unknown, type?: unknown, declared?: unknown, cached?: unknown, formula?: unknown}} RawCell */
@@ -135,23 +136,25 @@ export function splitRun(extent) {
   if (typeof extent === "string" && !(isObj(e) && Number.isInteger(e.run))) return { extent, run: null };
   if (!isObj(e)) return { extent: canonicalExtent(extent), run: null };
   const { run, ...rest } = e;
-  return { extent: canonicalExtent(rest), run: Number.isInteger(run) && /** @type {number} */ (run) >= 0 ? /** @type {number} */ (run) : null };
+  return { extent: canonicalExtent(rest), run: typeof run === 'number' && Number.isInteger(run) && run >= 0 ? run : null };
 }
 
 /** A capture's units as `gradeAcross` and `heldTextAt` read them (extraction R36, answered by the caller's pages): each
  *  unit's element address in its canonical form with its chunk number beside it, in `seq` order (a unit with no `seq`
  *  keeps its place), the kind it names (R58; null where it names none) and a missing answer as none held. Carries the
  *  index's own `state` and the counters `searchedOf` reads. Pure.
- *  @param {{units?: unknown[], state?: unknown, counts?: unknown, read_through?: unknown, total?: unknown} | null | undefined} u @returns {Held} */
+ *  @param {{readonly units?: readonly unknown[], readonly state?: unknown, readonly counts?: unknown, readonly read_through?: unknown, readonly total?: unknown} | null | undefined} u @returns {Held} */
 export function normUnits(u) {
-  const list = u && Array.isArray(u.units) ? /** @type {Array<{readonly [k: string]: unknown}>} */ (u.units.filter((/** @type {unknown} */ x) => x && typeof x === "object")) : [];
-  const seq = (/** @type {{readonly [k: string]: unknown}} */ x) => (Number.isFinite(x.seq) ? /** @type {number} */ (x.seq) : Infinity);
+  /* Whether the units are a list is asked apart from narrowing them, so they keep their stated kind. */
+  const raw = u ? u.units : undefined, listed = Boolean(Array.isArray(raw));
+  const list = listed && raw !== undefined ? /** @type {Array<{readonly [k: string]: unknown}>} */ (raw.filter((/** @type {unknown} */ x) => x && typeof x === "object")) : [];
+  const seq = (/** @type {{readonly [k: string]: unknown}} */ x) => (typeof x.seq === 'number' && Number.isFinite(x.seq) ? x.seq : Infinity);
   return { units: /** @type {Unit[]} */ (/** @type {unknown} */ (list.map((x, i) => ({ x, i })).sort((a, b) => (seq(a.x) - seq(b.x)) || (a.i - b.i))
              .map(({ x }) => ({ ...x, ...splitRun(x.extent), truncated: !!x.truncated, kind: typeof x.kind === "string" ? x.kind : null })))),
            state: u ? u.state ?? null : null,
            counts: u && isObj(u.counts) ? u.counts : null,
-           read_through: u && Number.isInteger(u.read_through) ? /** @type {number} */ (u.read_through) : null,
-           total: u && Number.isInteger(u.total) ? /** @type {number} */ (u.total) : null };
+           read_through: u && typeof u.read_through === 'number' && Number.isInteger(u.read_through) ? u.read_through : null,
+           total: u && typeof u.total === 'number' && Number.isInteger(u.total) ? u.total : null };
 }
 
 /** R60: how far a reading not held whole had got, `{through, total}` from its job row's counters as extraction answers
@@ -161,7 +164,7 @@ export function normUnits(u) {
 export function searchedOf(held) {
   if (!held || held.state === "whole") return null;
   if (held.state == null && !held.counts && !(held.units && held.units.length)) return null;
-  const n = (/** @type {unknown} */ v) => (Number.isInteger(v) && /** @type {number} */ (v) >= 0 ? /** @type {number} */ (v) : null);
+  const n = (/** @type {unknown} */ v) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null);
   const c = /** @type {{readonly [k: string]: unknown}} */ (held.counts || {});
   return { through: n(held.read_through) ?? n(c.written) ?? (held.units ? held.units.length : 0), total: n(held.total) ?? n(c.offered) };
 }
@@ -189,11 +192,16 @@ export function logicalUnits(held) {
   /** @type {Unit[]} */
   const out = [];
   for (let i = 0; i < units.length; i++) {
-    const u = /** @type {Unit} */ (units[i]);
+    const u = units[i];
+    if (u === undefined) continue;
     if (u.run === null || u.run === undefined) { out.push(u); continue; }
     /** @type {Unit[]} */
     const group = [];
-    for (let j = i, want = u.run; j < units.length && /** @type {Unit} */ (units[j]).extent === u.extent && /** @type {Unit} */ (units[j]).run === want; j++, want++) group.push(/** @type {Unit} */ (units[j]));
+    for (let j = i, want = u.run; j < units.length; j++, want++) {
+      const g = units[j];
+      if (g === undefined || g.extent !== u.extent || g.run !== want) break;
+      group.push(g);
+    }
     out.push({ ...u, run: null, chunked: true, text: group.map((g) => g.text).join(""), truncated: u.run !== 0 || group.length < 2 || group.some((g) => g.truncated) });
     i += group.length - 1;
   }
@@ -243,14 +251,14 @@ function documentText(units) {
   units.forEach((u, i) => {
     const text = texts[i];
     if (text === null) return;
-    const joined = /** @type {number} */ (u.run) > 0 && prev && prev.extent === u.extent && prev.run === /** @type {number} */ (u.run) - 1;
+    const joined = u.run !== null && u.run > 0 && prev && prev.extent === u.extent && prev.run === u.run - 1;
     out += (prev === null ? "" : joined ? "" : "\n") + text;
     prev = u;
   });
   return out;
 }
 /** @param {unknown} s @returns {unknown} */
-const safeParse = (s) => { try { return /** @type {unknown} */ (JSON.parse(/** @type {string} */ (s))); } catch { return null; } };
+const safeParse = (s) => { try { return /** @type {unknown} */ (JSON.parse(String(s))); } catch { return null; } };
 
 /** THE TEXT THE RECORD HOLDS WHOLE AT EXACTLY `extent` of one capture (R31's cited passage, R46's `passageText`), from
  *  its held units `normUnits` answers, in `seq` order: for a `document` extent the units' lines once each (`documentText`),
@@ -340,11 +348,11 @@ export function typedCellsAt(extent, sheetCells) {
 /** @param {NoticeRow} row @param {Extent} extent @param {Held} older @param {Held} newer @returns {Grade} */
 export function gradeAcross(row, extent, older, newer) {
   const G = VERSION_NOTICE_GRADES;
-  /** @param {keyof typeof VERSION_NOTICE_GRADES} grade @param {string} reason @param {string} why @param {unknown} [found_at] @param {number | null} [similarity] @returns {Grade} */
+  /** @param {keyof typeof VERSION_NOTICE_GRADES} grade @param {string} reason @param {string} why @param {FoundAt | null} [found_at] @param {number | null} [similarity] @returns {Grade} */
   const out = (grade, reason, why, found_at = null, similarity = null) =>
     ({ grade, affects: G[grade].affects, reason, why, found_at, similarity });
   const U = (/** @type {string} */ reason, /** @type {string} */ why) => out("UNDETERMINED", reason, why);
-  const safeJson = (/** @type {unknown} */ s) => { try { return s == null ? null : /** @type {unknown} */ (JSON.parse(/** @type {string} */ (s))); } catch { return null; } };
+  const safeJson = (/** @type {unknown} */ s) => { try { return s == null ? null : /** @type {unknown} */ (JSON.parse(String(s))); } catch { return null; } };
   if (!extent || typeof extent !== "object" || typeof extent.kind !== "string")
     return U("extent_unreadable", localize("content.notice.cited_extent_unreadable", "the cited passage's extent could not be read back from its row"));
   if (row.cited_as === "bytes")
@@ -381,7 +389,7 @@ export function gradeAcross(row, extent, older, newer) {
       return U(newer.units.length ? "newer_text_partial" : "newer_text_not_held",
         localize("content.notice.the_record_does_not_hold", "the record does not hold the newer version's text whole (its index reads {said})", { said: String(said(newer.state)) }));
     const same = newer.units.length === older.units.length
-      && newer.units.every((u, i) => u.extent === /** @type {Unit} */ (older.units[i]).extent && u.run === /** @type {Unit} */ (older.units[i]).run && u.text === /** @type {Unit} */ (older.units[i]).text);
+      && newer.units.every((u, i) => { const o = older.units[i]; return o !== undefined && u.extent === o.extent && u.run === o.run && u.text === o.text; });
     if (same) return out("A", "identical_at_extent", localize("content.notice.every_unit_identical", "every unit of the newer version's text is byte-identical at the same position"), { extent, ref: row.ref });
     const text = documentText(newer.units);
     if (text === cited.text) return out("B", "identical_elsewhere", localize("content.notice.newer_text_divided", "the newer version's text is byte-identical, divided into different units"), { extent, ref: row.ref });
