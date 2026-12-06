@@ -10,9 +10,32 @@ import { listenerRefusal } from "../../../src/membership/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
 /** @import { CaptureEvent, ObservationRow } from '../../../src/capture/index.mjs' */
-const A = H("a"), B = H("b"), C = H("c"), D = H("d");
+/** @import { SqlValue } from '../../../src/record-core/index.mjs' */
+/** A link as these tests file it: every member `recordLinks` reads of one (R27).
+ *  @typedef {{ref?: string | null | undefined, address?: string | null | undefined, address_norm?: string | null | undefined, citation_norm?: string | null | undefined,
+ *             fragment?: string | null | undefined, type?: string | null | undefined, origin?: string | null | undefined, chrome?: boolean | null | undefined,
+ *             chrome_basis?: string | null | undefined}} TestLink */
+/** A resource a capture saw, as these tests file it: every member `recordSiteAssets` reads of one (R25).
+ *  @typedef {{readonly address_norm?: SqlValue, readonly address?: SqlValue, readonly sha256?: SqlValue, readonly content_type?: SqlValue,
+ *             readonly bytes?: SqlValue, readonly kind?: SqlValue, readonly reused?: unknown, readonly reused_from?: unknown}} TestObservation */
+/** A re-fetch outcome, as these tests file it: every member `recordReuseVerdicts` reads of one (R26).
+ *  @typedef {{readonly source_capture?: string | null, readonly address_norm?: string | null, readonly verdict?: string | null, readonly host?: string | null,
+ *             readonly reused_sha?: string | null, readonly observed_sha?: string | null, readonly basis?: string | null}} TestVerdict */
+/** @type {string} */
+const A = H("a");
+/** @type {string} */
+const B = H("b");
+/** @type {string} */
+const C = H("c");
+/** @type {string} */
+const D = H("d");
 /** Rows by a key of each. @template T @param {readonly T[]} rows @param {(row: T) => string} key @returns {{[k: string]: T}} */
-const byKey = (rows, key) => Object.fromEntries(rows.map(/** @returns {[string, T]} */ (r) => [key(r), r]));
+const byKey = (rows, key) => {
+  /** @type {{[k: string]: T}} */
+  const out = {};
+  for (const r of rows) out[key(r)] = r;
+  return out;
+};
 /** The row a test names, which it holds. @template T @param {{[k: string]: T}} m @param {string} k @returns {T} */
 const pick = (m, k) => { const v = m[k]; assert.ok(v !== undefined); return v; };
 
@@ -208,7 +231,7 @@ test("R23: the ceiling is learned by being refused; an unrefused run records not
 test("R24 R25: site assets count distinct document addresses, undetermined apart; a change updates, counts and appends posthoc verdicts naming the reusers; a reuse never moves last_fetched_by", () => {
   const { c, s, rows } = fresh();
   const host = "x.example";
-  /** @param {string} sha256 @param {{reused?: boolean, reused_from?: string}} [extra] */
+  /** @param {string} sha256 @param {TestObservation} [extra] @returns {TestObservation} */
   const obs = (sha256, extra = {}) => ({ address_norm: "https://x.example/a.css", address: "https://x.example/a.css", sha256, kind: "stylesheet", bytes: 3, ...extra });
   receipt(s, { address: "https://x.example/p1", capture: A, first: "2026-01-01T00:00:00Z" });
   receipt(s, { address: "https://x.example/p1", capture: B, first: "2026-01-02T00:00:00Z" });
@@ -253,8 +276,8 @@ test("R26: ratify verdicts are appended dated, never overwritten, listed newest 
   const { c } = fresh();
   /** @type {ObservationRow[]} */
   const seen = [];
-  c.on("observation", "log", (o) => { assert.ok("row" in o); const { row } = o; seen.push(row); return row.state === "LOOKED_INDETERMINATE" ? { reason: "R" } : null; });
-  /** @param {string} verdict */
+  c.on("observation", "log", (o) => { assert.ok("row" in o); const { row } = o; seen.push(row); if (row.state === "LOOKED_INDETERMINATE") return { reason: "R" }; return null; });
+  /** @param {string} verdict @returns {TestVerdict} */
   const v = (verdict) => ({ source_capture: A, host: "x.example", address_norm: `https://x.example/${verdict}`, verdict, reused_sha: H("1"), observed_sha: H("2") });
   const out = c.recordReuseVerdicts({ bundleId: "INFO-1", verdicts: [v("confirmed"), v("changed"), v("unreachable"), v("not_attempted")], at: "2026-01-01T00:00:00Z" });
   assert.equal(out.recorded, 4);
@@ -273,7 +296,7 @@ test("R26: ratify verdicts are appended dated, never overwritten, listed newest 
 test("R27: recordLinks replaces a capture's rows; linksTo answers every source and element; verdicts append; resolveLinks judges against direct receipts only", () => {
   const { c, s } = fresh();
   const T = "2026-05-10T00:00:00Z";
-  /** @param {string} address */
+  /** @param {string} address @param {TestLink} [extra] @returns {TestLink} */
   const link = (address, extra = {}) => ({ ref: address, address, address_norm: address.split("#")[0],
                                           citation_norm: address, fragment: address.includes("#") ? address.split("#")[1] : null, type: "deferred", ...extra });
   c.recordLinks({ sourceCapture: A, capturedAt: T, links: [link("https://t.example/x"), link("https://t.example/r#findings"),
@@ -333,7 +356,7 @@ test("R27 (N133): resolveLinks decides each verdict over the target's direct cap
   const day = (d) => new Date(Date.parse("2026-01-01T00:00:00Z") + d * 86400000).toISOString().replace(/\.\d+Z$/, "Z");
   /** @param {number} i */
   const hx = (i) => i.toString(16).padStart(64, "0");
-  /** @param {string} a */
+  /** @param {string} a @returns {TestLink} */
   const link = (a) => ({ ref: a, address: a, address_norm: a, type: "deferred" });
   /* The source's instant in a millisecond spelling reads as its whole second. */
   c.recordLinks({ sourceCapture: A, capturedAt: "2026-05-10T00:00:00.700Z", links: [link("https://t.example/many"), link("https://t.example/pre"),
@@ -404,7 +427,7 @@ test("R27: what a viewer cannot see is never named or counted (D-701): a gated s
 test("R28 R29: chrome only when contained AND recurring on two distinct pages; one page reads undetermined; derived per host, regenerable by scan; the per-host read names what navigation lost", () => {
   const { c, s, rows } = fresh();
   /** @param {string[]} addrs */
-  const nav = (addrs) => addrs.map((a) => ({ ref: a, address: a, address_norm: a, type: "deferred", chrome: true, chrome_basis: "<nav>" }));
+  const nav = (addrs) => addrs.map(/** @returns {TestLink} */ (a) => ({ ref: a, address: a, address_norm: a, type: "deferred", chrome: true, chrome_basis: "<nav>" }));
   /** @param {string} sha @param {string} page @param {string} when @param {string[]} addrs */
   const cap = (sha, page, when, addrs) => { receipt(s, { address: page, capture: sha, first: when }); c.recordLinks({ sourceCapture: sha, capturedAt: when, links: nav(addrs) }); };
   cap(A, "https://h.example/p1", "2026-01-01T00:00:00Z", ["https://h.example/about", "https://h.example/works", "https://h.example/side"]);
@@ -443,14 +466,16 @@ test("R39: admission reclaims expired slots, waits over the cap, defers an unres
   const at = "2026-04-01T00:00:00Z";
   assert.equal(c.renderAdmit({ allowanceMs: 1000, reserveMs: 0, at }).state, "deferred", "an unreserved admission is refused");
   const a = c.renderAdmit({ allowanceMs: 1000, reserveMs: 400, cap: 2, at });
+  assert.ok(a.state === "admitted");
   assert.deepEqual([a.state, a.reserved_ms, typeof a.slot], ["admitted", 400, "string"]);
   const b = c.renderAdmit({ allowanceMs: 1000, reserveMs: 400.2, cap: 2, at });
+  assert.ok(b.state === "admitted");
   assert.deepEqual([b.state, b.reserved_ms], ["admitted", 801], "reservation ceiled");
   const w = c.renderAdmit({ allowanceMs: 1000, reserveMs: 1, cap: 2, at });
-  assert.equal(w.state, "waiting"); assert.equal(rows(`SELECT deferred FROM render_allowance`)[0].deferred, 1, "a wait counts nothing");
-  assert.equal(rows(`SELECT reserved_ms FROM render_allowance`)[0].reserved_ms, 801, "a wait reserves nothing");
+  assert.equal(w.state, "waiting"); assert.equal(rows(`SELECT deferred FROM render_allowance`)[0]?.deferred, 1, "a wait counts nothing");
+  assert.equal(rows(`SELECT reserved_ms FROM render_allowance`)[0]?.reserved_ms, 801, "a wait reserves nothing");
   const d = c.renderAdmit({ allowanceMs: 1000, reserveMs: 400, at });
-  assert.equal(d.state, "deferred"); assert.equal(d.deferred, 2, "over the allowance: deferred and counted");
+  assert.equal(d.state, "deferred"); assert.ok(d.state === "deferred"); assert.equal(d.deferred, 2, "over the allowance: deferred and counted");
   const later = c.renderAdmit({ allowanceMs: 5000, reserveMs: 100, cap: 2, at: "2026-04-01T00:00:01Z" });
   assert.equal(later.state, "admitted", "slots past their expiry are reclaimed");
   assert.equal(c.renderAdmit({ allowanceMs: 1000, reserveMs: 100, at: "2026-04-02T00:00:00Z" }).state, "admitted", "days are UTC dates");
@@ -460,14 +485,17 @@ test("R40: renderSpend frees the slot, adds the elapsed time ceiled, releases at
   const { c, rows } = fresh();
   const at = "2026-04-01T00:00:00Z";
   const a = c.renderAdmit({ allowanceMs: 10000, reserveMs: 500, cap: 1, at });
+  assert.ok(a.state === "admitted");
   assert.equal(c.renderAdmit({ allowanceMs: 10000, reserveMs: 500, cap: 1, at }).state, "waiting");
   const sp = c.renderSpend({ ms: 120.3, releaseMs: 500, slot: a.slot, at });
   assert.deepEqual([sp.spent_ms, sp.reserved_ms, sp.released_ms], [121, 0, 500]);
-  assert.equal(rows(`SELECT count(*) n FROM render_slots`)[0].n, 0);
+  assert.equal(rows(`SELECT count(*) n FROM render_slots`)[0]?.n, 0);
   const b = c.renderAdmit({ allowanceMs: 10000, reserveMs: 300, cap: 1, at });
+  assert.ok(b.state === "admitted");
   const un = c.renderSpend({ slot: b.slot, releaseMs: 300, at });
+  assert.ok(typeof un.why === "string");
   assert.deepEqual([un.reserved_ms, un.released_ms], [300, 0]); assert.match(un.why, /stays charged/);
-  assert.equal(rows(`SELECT count(*) n FROM render_slots`)[0].n, 0, "the slot is freed on every path");
+  assert.equal(rows(`SELECT count(*) n FROM render_slots`)[0]?.n, 0, "the slot is freed on every path");
   assert.equal(c.renderSpend({ ms: 0, releaseMs: 99999, at }).reserved_ms, 0, "never below zero");
 });
 
@@ -475,6 +503,7 @@ test("R59 (N166): source_reachability is a read contract: one row per address_no
   const { c, rows } = fresh();
   const cols = rows(`PRAGMA table_info(source_reachability)`).map((r) => r.name);
   for (const col of ["address_norm", "consecutive_failures", "first_failure_since"]) assert.ok(cols.includes(col), col);
+  /** @param {string} a */
   const row = (a) => rows(`SELECT address_norm, consecutive_failures, first_failure_since FROM source_reachability WHERE address_norm = ?`, a);
   const a = "https://a.example/doc", b = "https://b.example/doc", g = "https://g.example/doc";
   assert.deepEqual(row(a), [], "no row for an address never attempted");
@@ -485,28 +514,32 @@ test("R59 (N166): source_reachability is a read contract: one row per address_no
   await c.recordSourceOutcome({ addressNorm: a, outcome: "fetch_failed", at: "2026-01-04T00:00:00Z" });
   assert.deepEqual({ ...row(a)[0] }, { address_norm: a, consecutive_failures: 2, first_failure_since: "2026-01-02T00:00:00Z" },
                    "two failures the source produced; the governed refusal moved nothing; the run's first failure kept");
-  assert.equal(rows(`SELECT count(*) n FROM source_reachability WHERE address_norm = ?`, a)[0].n, 1, "one row per address");
+  assert.equal(rows(`SELECT count(*) n FROM source_reachability WHERE address_norm = ?`, a)[0]?.n, 1, "one row per address");
   for (const at of ["2026-01-05T00:00:00Z", "2026-01-06T00:00:00Z"]) await c.recordSourceOutcome({ addressNorm: g, outcome: "governed", at });
   assert.deepEqual({ ...row(g)[0] }, { address_norm: g, consecutive_failures: 0, first_failure_since: null }, "governed refusals alone are no run");
   await c.recordSourceOutcome({ addressNorm: b, outcome: "fetch_failed", at: "2025-12-31T00:00:00Z" });
   await c.recordSourceOutcome({ addressNorm: b, outcome: "source_refused", status: 404, at: "2026-01-07T00:00:00Z" });
-  assert.equal(row(b)[0].first_failure_since, "2025-12-31T00:00:00Z");
-  assert.match(row(b)[0].first_failure_since, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/, "a whole-second UTC instant");
+  assert.equal(row(b)[0]?.first_failure_since, "2025-12-31T00:00:00Z");
+  const since = row(b)[0]?.first_failure_since;
+  assert.ok(typeof since === "string");
+  assert.match(since, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/, "a whole-second UTC instant");
   /* monitoring's reads, as its own SQL, at the floor R43's figures give */
   const TH = c.reachabilityThresholds();
   const floor = Math.max(1, Math.min(TH.failures, TH.minForAge));
-  assert.equal(rows(`SELECT count(*) c FROM source_reachability WHERE consecutive_failures >= ?`, floor)[0].c, 2);
+  assert.equal(rows(`SELECT count(*) c FROM source_reachability WHERE consecutive_failures >= ?`, floor)[0]?.c, 2);
   assert.deepEqual(rows(`SELECT address_norm FROM source_reachability WHERE consecutive_failures >= ? ORDER BY first_failure_since LIMIT ?`, floor, 50)
                      .map((r) => r.address_norm), [b, a], "the oldest failing run first");
   /* a success ends the run */
   await c.recordSourceOutcome({ addressNorm: a, outcome: "success", status: 200, at: "2026-01-08T00:00:00Z" });
   assert.deepEqual({ ...row(a)[0] }, { address_norm: a, consecutive_failures: 0, first_failure_since: null });
   await c.recordSourceOutcome({ addressNorm: a, outcome: "fetch_failed", at: "2026-01-09T00:00:00Z" });
-  assert.deepEqual([row(a)[0].consecutive_failures, row(a)[0].first_failure_since], [1, "2026-01-09T00:00:00Z"], "a new run starts at its own first failure");
+  assert.deepEqual([row(a)[0]?.consecutive_failures, row(a)[0]?.first_failure_since], [1, "2026-01-09T00:00:00Z"], "a new run starts at its own first failure");
   /* the reading agrees with the module's own answer */
   for (const x of [a, b, g]) {
     const r = c.sourceReachability({ addressNorm: x });
-    assert.deepEqual([r.consecutive_failures, r.first_failure_since], [row(x)[0].consecutive_failures, row(x)[0].first_failure_since], x);
+    const stored = row(x)[0];
+    assert.ok(stored);
+    assert.deepEqual([r.consecutive_failures, "first_failure_since" in r ? r.first_failure_since : undefined], [stored.consecutive_failures, stored.first_failure_since], x);
   }
 });
 
@@ -523,16 +556,22 @@ test("R74 (N418): every statement that changes the store, from every writer this
   const key = await newKey();
   signer(s, "m1", key.keyB64);
   let depth = 0;
-  const outside = [], inside = new Set();
+  /** @type {string[]} */
+  const outside = [];
+  /** @type {Set<string | null>} */
+  const inside = new Set();
   const transact = core.transact.bind(core);
   core.transact = (fn) => transact(() => { depth++; try { return fn(); } finally { depth--; } });
   const exec = s.sql.exec;
+  /** @type {string | null} */
   let writer = null;
   s.sql.exec = (q, ...a) => {
     if (/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(q)) (depth > 0 ? inside.add(writer) : outside.push(`${writer}: ${q.trim().slice(0, 70)}`));
     return exec.call(s.sql, q, ...a);
   };
+  /** @param {string} name @param {() => unknown} fn */
   const as = async (name, fn) => { writer = name; await fn(); writer = null; };
+  /** @param {string} a @returns {TestLink} */
   const nav = (a) => ({ ref: a, address: a, address_norm: a, type: "deferred", chrome: true, chrome_basis: "<nav>" });
   await as("recordCaptureActor", () => c.recordCaptureActor({ captureSha: C, actor: "m1" }));
   await as("recordCaptureAccount", async () => {
@@ -584,32 +623,35 @@ test("R74 (N418): a writer's statements land or roll back as one, a listener's a
   /* one act: the second statement of each writer fails, and the first is undone with it */
   s.db.exec(`CREATE TRIGGER fail_reach BEFORE UPDATE ON source_reachability BEGIN SELECT RAISE(ABORT, 'reach down'); END`);
   await assert.rejects(c.recordSourceOutcome({ addressNorm: "https://x.example/", outcome: "fetch_failed" }), /reach down/);
-  assert.equal(rows(`SELECT count(*) n FROM source_reachability`)[0].n, 0, "the row inserted first is rolled back");
+  assert.equal(rows(`SELECT count(*) n FROM source_reachability`)[0]?.n, 0, "the row inserted first is rolled back");
   s.db.exec(`CREATE TRIGGER fail_chrome BEFORE INSERT ON site_chrome_refs BEGIN SELECT RAISE(ABORT, 'chrome down'); END`);
   receipt(s, { address: "https://h.example/p", capture: A, first: "2026-01-01T00:00:00Z" });
   assert.throws(() => c.recordLinks({ sourceCapture: A, capturedAt: "2026-01-01T00:00:00Z",
     links: [{ ref: "n", address: "https://h.example/n", address_norm: "https://h.example/n", chrome: true, chrome_basis: "<nav>" }] }), /chrome down/);
-  assert.equal(rows(`SELECT count(*) n FROM links`)[0].n, 0, "no link filed without its chrome derivation");
+  assert.equal(rows(`SELECT count(*) n FROM links`)[0]?.n, 0, "no link filed without its chrome derivation");
   s.db.exec(`CREATE TRIGGER fail_slot BEFORE INSERT ON render_slots BEGIN SELECT RAISE(ABORT, 'slots down'); END`);
   assert.throws(() => c.renderAdmit({ allowanceMs: 1000, reserveMs: 10, at: "2026-04-01T00:00:00Z" }), /slots down/);
-  assert.equal(rows(`SELECT count(*) n FROM render_allowance`)[0].n, 0, "no reservation counted without its slot");
+  assert.equal(rows(`SELECT count(*) n FROM render_allowance`)[0]?.n, 0, "no reservation counted without its slot");
   /* afterCommit asked by a listener inside a write waits until the write's statements are all committed */
+  /** @type {unknown[]} */
   const seen = [];
-  c.on("observation", "log", () => { core.afterCommit(() => seen.push(rows(`SELECT count(*) n FROM reuse_verdicts`)[0].n)); return null; });
+  c.on("observation", "log", () => { core.afterCommit(() => seen.push(rows(`SELECT count(*) n FROM reuse_verdicts`)[0]?.n)); return null; });
+  /** @param {number} i @returns {TestVerdict} */
   const v = (i) => ({ source_capture: B, host: "x.example", address_norm: `https://x.example/${i}`, verdict: "confirmed", reused_sha: H("1") });
   c.recordReuseVerdicts({ bundleId: "INFO-1", verdicts: [v(1), v(2), v(3)], at: "2026-01-01T00:00:00Z" });
   assert.deepEqual(seen, [3, 3, 3], "each held call ran after all three verdicts were committed, in order");
   /* inside a caller's transaction that refuses: nothing of the write stands and nothing held runs */
   seen.length = 0;
-  const before = rows(`SELECT count(*) n FROM reuse_verdicts`)[0].n;
+  const before = rows(`SELECT count(*) n FROM reuse_verdicts`)[0]?.n;
   const out = core.transact(() => {
     c.recordReuseVerdicts({ bundleId: "INFO-2", verdicts: [v(4)], at: "2026-01-02T00:00:00Z" });
     c.recordCaptureLimit({ runtime: "subrequests", observed: 50 });
     return { ok: false, reason: "CALLER_REFUSED" };
   });
-  assert.deepEqual([out.reason, rows(`SELECT count(*) n FROM reuse_verdicts`)[0].n, rows(`SELECT count(*) n FROM capture_limits`)[0].n, seen],
+  assert.deepEqual([out.reason, rows(`SELECT count(*) n FROM reuse_verdicts`)[0]?.n, rows(`SELECT count(*) n FROM capture_limits`)[0]?.n, seen],
                    ["CALLER_REFUSED", before, 0, []]);
   /* and inside one that commits, the held call runs once the caller's transaction commits, not before */
+  /** @type {string[]} */
   const order = [];
   core.transact(() => {
     c.on("observation", "order", () => { core.afterCommit(() => order.push("held")); return null; });
