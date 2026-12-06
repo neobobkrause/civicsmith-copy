@@ -134,6 +134,8 @@ export function bucket() {
  * @property {(c: GovernorConfigAsk) => {[member: string]: unknown}} governorConfig answers `{configured: true}` and what was asked
  * @property {(host: string) => boolean} isHeld
  */
+/** What capture reaches of a governor a test hands `fresh` (its admission, report and hold), the stand-in's or a test's own.
+ *  @typedef {{governorAdmit: (q: {readonly host: string}) => GovernorAdmission, governorReport: (r: {readonly host: string, readonly status?: unknown, readonly retry_after_ms?: unknown}) => {recorded: true}, isHeld: (host: string) => boolean}} GovernorStandIn */
 /** What a test sets of the governor: the hosts it refuses, and those it holds cooling off. @typedef {{readonly refuse?: readonly string[] | undefined, readonly held?: readonly string[] | undefined}} GovernorOptions */
 /** @param {GovernorOptions} [options] @returns {FixtureGovernor} */
 export function governor({ refuse = [], held = [] } = {}) {
@@ -240,7 +242,7 @@ export function granted(digestHex) {
  * @typedef {Object} FreshOptions
  * @property {CaptureInstanceEnv} [env]
  * @property {FixtureBucket | null} [evidence]
- * @property {FixtureGovernor | null} [gov]
+ * @property {GovernorStandIn | null} [gov]
  * @property {FixtureProvenance | null | undefined} [prov]
  */
 /**
