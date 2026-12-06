@@ -19,7 +19,12 @@ const everything = (rows) => rows(`SELECT name FROM sqlite_master WHERE type='ta
  *  @param {Capture} c @param {string} name @param {string} [qs] @param {OpsFields | null} [body] */
 const ops = (c, name, qs = "", body = null) => captureOps(c, new URL(`http://x/${name}?${qs}`), body, c.env);
 /** Rows by a key of each. @template T @param {readonly T[]} rows @param {(row: T) => string} key @returns {{[k: string]: T}} */
-const byKey = (rows, key) => Object.fromEntries(rows.map(/** @returns {[string, T]} */ (r) => [key(r), r]));
+const byKey = (rows, key) => {
+  /** @type {{[k: string]: T}} */
+  const out = {};
+  for (const r of rows) out[key(r)] = r;
+  return out;
+};
 const NOW = "2026-03-11T00:00:00Z";
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 

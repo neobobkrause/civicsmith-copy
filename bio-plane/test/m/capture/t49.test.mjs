@@ -31,7 +31,12 @@ const field = (v, k) => (v && typeof v === "object" && !Array.isArray(v) ? v[k] 
 
 const ADMIN = "class:admin";
 /** Rows by a key of each. @template T @param {readonly T[]} rows @param {(row: T) => string} key @returns {{[k: string]: T}} */
-const byKey = (rows, key) => Object.fromEntries(rows.map(/** @returns {[string, T]} */ (r) => [key(r), r]));
+const byKey = (rows, key) => {
+  /** @type {{[k: string]: T}} */
+  const out = {};
+  for (const r of rows) out[key(r)] = r;
+  return out;
+};
 /** The held list's rows by document (a refusal has none to name). @param {HeldPage} r */
 const ids = (r) => { assert.ok(r.ok); return r.held.map((x) => x.bundle_id); };
 /** @param {number} ms */
