@@ -42,7 +42,12 @@ const call = async (cmd, params = {}, body = null) => {
 /** @param {number} n @param {number} seed @returns {Uint8Array} */
 const varied = (n, seed) => { const b = new Uint8Array(n); for (let i = 0; i < n; i++) b[i] = (seed + (i % 251) + Math.floor(i / 4999)) & 255; return b; };
 /** @param {Uint8Array} bytes @param {number} size @returns {Uint8Array[]} */
-const partsOf = (bytes, size) => { /** @type {Uint8Array[]} */ const out = []; for (let at = 0; at < bytes.length; at += size) out.push(bytes.subarray(at, Math.min(at + size, bytes.length))); return out; };
+const partsOf = (bytes, size) => {
+  /** @type {Uint8Array[]} */
+  const out = [];
+  for (let at = 0; at < bytes.length; at += size) out.push(bytes.subarray(at, Math.min(at + size, bytes.length)));
+  return out;
+};
 /** The part at `i`, which the case knows is there. @param {Uint8Array[]} ps @param {number} i @returns {Uint8Array} */
 const nth = (ps, i) => { const p = ps[i]; if (p === undefined) throw new Error(`no part ${i}`); return p; };
 
@@ -101,7 +106,9 @@ test("R113 (L, G173): an upload survives the object being taken out of memory be
   const ps = partsOf(file, b.part_bytes);
   assert.equal((await call("part", { upload: b.upload, index: "0", sha256: sha(nth(ps, 0)) }, nth(ps, 0))).ok, true);
   const before = (await call("state", { sha256: whole })).inst;
-  await new Promise((r) => setTimeout(r, 12000));
+  /** @type {Promise<void>} */
+  const pause = new Promise((r) => setTimeout(r, 12000));
+  await pause;
   /* the control that the object was taken out of memory: the one that answers now is not the one that took part 0 */
   const after = (await call("state", { sha256: whole })).inst;
   assert.notEqual(after, before, "workerd took the object out of memory during the pause");

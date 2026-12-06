@@ -12,7 +12,7 @@ import { acquisitionOf } from "../../../src/acquisition/index.mjs";
 import { PROVENANCE_SCHEMA } from "../../../src/provenance/schema.mjs";
 import { DOORBELL_VIA, UPLOAD_VIA } from "../../../src/provenance/index.mjs";
 
-/** @import { Capture, CaptureStorage, CapturedForQuery } from "../../../src/capture/index.mjs" */
+/** @import { Capture, CapturedForQuery } from "../../../src/capture/index.mjs" */
 /** @import { Row, SqlValue } from "../../../src/record-core/index.mjs" */
 /** @import { FixtureProvenance } from "../acquisition/fixture.mjs" */
 /** @import { ZipEntry } from "../../make-zip.mjs" */
@@ -36,13 +36,16 @@ const ids = (r) => { assert.ok(r.ok); return r.held.map((x) => x.bundle_id); };
 /** `heldAt`'s answer, which the case knows is an answer, not a refusal. @param {HeldAtSeen} r */
 const found = (r) => { assert.ok(r.ok === true); return r; };
 const ADMIN = "class:admin";
-/** Every table's rows, by table name, but the tables `except` names. @param {(q: string) => Row[]} rows @param {string[]} [except] */
+/** The store these cases write into, as this module's fixture builds it: its SQL, of which they only run statements.
+ *  @typedef {{readonly sql: {readonly exec: (q: string, ...args: SqlValue[]) => unknown}}} TestStore */
+/** The fixture's reader of rows. @typedef {(q: string, ...args: SqlValue[]) => readonly Row[]} TestRows */
+/** Every table's rows, by table name, but the tables `except` names. @param {TestRows} rows @param {string[]} [except] */
 const everything = (rows, except = []) => Object.fromEntries(rows(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`).map((t) => String(t.name))
   .filter((name) => !except.includes(name)).map((name) => [name, rows(`SELECT * FROM "${name}"`).map((r) => ({ ...r }))]));
 
-/** @param {CaptureStorage} s @param {string} id */
+/** @param {TestStore} s @param {string} id */
 const member = (s, id) => s.sql.exec(`INSERT OR IGNORE INTO members (member_id, cover, role, status, created, updated) VALUES (?, 'c', 'member', 'active', '2026-01-01', '2026-01-01')`, id);
-/** @param {CaptureStorage} s @param {string} id @param {...string} participants */
+/** @param {TestStore} s @param {string} id @param {...string} participants */
 const project = (s, id, ...participants) => {
   s.sql.exec(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version) VALUES (?, 'project', 'g', 'p', 'active', '2026-01-01', '2026-01-01', 'x', 1)`, id);
   for (const m of participants) s.sql.exec(`INSERT INTO project_participants (project_id, member_id, state, created, updated) VALUES (?, ?, 'active', '2026-01-01', '2026-01-01')`, id, m);
@@ -52,7 +55,7 @@ const project = (s, id, ...participants) => {
 /** One entry of a bundle.md's state_history. @typedef {{timestamp?: string, from: string, to: string, blurb?: string, author?: string}} HistoryEntry */
 /** @typedef {{state?: string, project?: string | null, created?: string, updated?: string, prior?: string | null, captures?: (string | DocCapture)[],
  *    actor?: string | null | (string | [string, string])[], history?: HistoryEntry[] | null}} DocOptions */
-/** A world the cases write into: this module's fixture's store and capture. @typedef {{s: CaptureStorage, c: Capture}} DocWorld */
+/** A world the cases write into: this module's fixture's store and capture. @typedef {{readonly s: TestStore, readonly c: Capture}} DocWorld */
 /** @param {string} sha @returns {DocCapture} */
 const bare = (sha) => ({ sha });
 /* An Information document with its captures; `state` and `history` (a bundle.md's state_history) for a vouched one. */
@@ -133,7 +136,7 @@ test("R77 (T51; N1235): an upload's row names the uploader's stamp, the upload r
 });
 
 /** The world the archive cases stand up: this module's fixture, and provenance as acquisition's tests stand it in.
- *  @typedef {{s: CaptureStorage & {db: DatabaseSync}, c: Capture, rows: (q: string) => Row[], prov: FixtureProvenance}} ArchiveWorld */
+ *  @typedef {{readonly s: TestStore & {readonly db: DatabaseSync}, readonly c: Capture, readonly rows: TestRows, readonly prov: FixtureProvenance}} ArchiveWorld */
 /* An archive world, as the archive tests build it: acquisition's real instance and its provenance stand-in. */
 /** @returns {ArchiveWorld} */
 function archiveWorld() {
@@ -262,7 +265,8 @@ test("R88 (T51; N1235): a vouched row is not asked of R78's examination, so its 
 
 test("R88 (T51; N1235): held_and_vouched keeps R77's sight, filters, sorts and bound; vouched rows count toward limit, truncated and next with the collected ones, and paging reads every row once", async () => {
   const f = vouchedWorld();
-  /** @param {{viewer: string, project?: string, member?: string, sort?: string, dir?: string, limit?: number, after?: string | null}} o */
+  /** @param {{viewer?: string | null, member?: string | null, project?: string | null, bundle_id?: string | null, bundle_ids?: unknown, sort?: string | null,
+   *    dir?: string | null, limit?: unknown, after?: unknown, now?: string | null, state?: string | null, fields?: string | null}} o */
   const list = (o) => f.c.heldCaptures({ state: "held_and_vouched", ...o });
   assert.deepEqual(ids(await list({ viewer: "member:m2" })).sort(), ["INFO-1", "INFO-2", "VOUCHED-1", "VOUCHED-N"], "m2 takes no part in PROJ-1");
   assert.deepEqual(ids(await list({ viewer: "junk" })), [], "an unrecognised viewer sees nothing");
