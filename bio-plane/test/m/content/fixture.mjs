@@ -12,6 +12,8 @@ import { provenanceOf } from "../../../src/provenance/index.mjs";
 import { contentOf } from "../../../src/content/index.mjs";
 /** @import { EvidenceBucket, EvidenceBytes } from "../../../src/record-core/index.mjs" */
 /** @import { Chain } from "../../../src/textchain.mjs" */
+/** @import { HeldReading, HeldCells } from "../../../src/extraction/index.mjs" */
+/** @import { UnitsGiven } from "../../../src/content/index.mjs" */
 
 /** A value node:sqlite binds or answers. @typedef {null | number | bigint | string | Uint8Array} SqlBinding */
 /** A value of the test's tables, none of which holds a blob. @typedef {null | number | bigint | string} ColumnValue */
@@ -32,14 +34,14 @@ import { contentOf } from "../../../src/content/index.mjs";
 /** A capture's indexed units and their index state. @typedef {{readonly units: StandInUnit[], readonly state: unknown}} UnitsHeld */
 /** A typed cell of a held sheet, as `cellsOf` answers it; `source.cell` is its A1 address. @typedef {{source: {cell: string, [member: string]: unknown}, [member: string]: unknown}} HeldCell */
 /** The rows and columns `cellsOf` is asked for (1-based, inclusive). @typedef {{fromRow?: number | undefined, toRow?: number | undefined, fromCol?: number | undefined, toCol?: number | undefined}} CellsAsk */
-/** One call of the stand-in's `cellsOf`, as recorded. @typedef {{sha: string, sheet: string, fromRow: number | undefined, toRow: number | undefined, fromCol: number, toCol: number}} CellsOfCall */
-/** What extraction hands a reading listener after a write. @typedef {{captureSha: string, chainAfter?: unknown, unitsBefore?: unknown, [member: string]: unknown}} ReadingEvent */
+/** One call of the stand-in's `cellsOf`, as recorded. @typedef {{sha: unknown, sheet: string, fromRow: number | undefined, toRow: number | undefined, fromCol: number, toCol: number}} CellsOfCall */
+/** What extraction hands a reading listener after a write. @typedef {{captureSha: string, chainAfter?: unknown, unitsBefore?: UnitsGiven | null | undefined, [member: string]: unknown}} ReadingEvent */
 /** A reading listener registered with the stand-in. @typedef {(e: ReadingEvent) => unknown} ReadingListener */
 /**
  * The extraction stand-in `content` is handed: `cellsOf` (which a test may replace or delete), `readingOf`, `unitsOf`,
  * `capturesReadFor` and `onReading`.
- * @typedef {{cellsOf?: (sha: string, sheet: string, ask?: CellsAsk) => Promise<unknown>, readingOf: (sha: string) => ReadingFacts | null,
- *            unitsOf: (sha: string) => UnitsHeld, capturesReadFor: (bundleId: string) => {capture_sha: string, at: null}[],
+ * @typedef {{cellsOf?: (sha: unknown, sheet: string, ask?: CellsAsk) => Promise<HeldCells | null>, readingOf: (sha: string) => HeldReading | null,
+ *            unitsOf: (sha: unknown) => UnitsHeld, capturesReadFor: (bundleId: string) => {capture_sha: string, at: null}[],
  *            onReading: (module: string, fn: ReadingListener) => {ok: boolean}}} ExtractionStandIn
  */
 /**
@@ -135,10 +137,11 @@ export function readings() {
   /* `cellsOf` as extraction answers it (its ranged read of a held sheet, G41): `r.heldSheets[sha][sheet]` is the sheet's
      whole typed cell list, standing for the held file; rows are 1-based as A1 is, the box is inclusive, and a call stops at
      `r.cellsRangeMax` in-extent cells, naming the row it stopped before as `next_row`. */
-  /** @param {string} sha @param {string} sheet @param {CellsAsk} [ask] */
+  /** @param {unknown} sha @param {string} sheet @param {CellsAsk} [ask] @returns {Promise<HeldCells | null>} */
   const cellsOf = async (sha, sheet, { fromRow, toRow, fromCol = 1, toCol = Infinity } = {}) => {
     r.cellsOfCalls.push({ sha, sheet, fromRow, toRow, fromCol, toCol });
-    const all = r.heldSheets[sha] && r.heldSheets[sha][sheet];
+    const held = r.heldSheets[String(sha)]; /* the key as an index reads it */
+    const all = held && held[sheet];
     if (!Array.isArray(all)) return { cells: null, reason: "cells_not_held", why: "stand-in: no such held sheet" };
     /* An absent bound compares false, as undefined does. */
     const lo = fromRow ?? NaN, hi = toRow ?? NaN;
@@ -151,12 +154,12 @@ export function readings() {
     };
     const inBox = all.filter((c) => { const p = at(c); return p.row >= lo && p.row <= hi && p.col >= fromCol && p.col <= toCol; })
       .sort((a, b) => (at(a).row - at(b).row) || (at(a).col - at(b).col));
-    if (inBox.length <= r.cellsRangeMax) return { cells: inBox, interpreted: { sheet, from_row: fromRow, to_row: Math.min(hi, Math.max(...all.map((c) => at(c).row))) }, next_row: null };
+    if (inBox.length <= r.cellsRangeMax) return { cells: inBox, interpreted: { sheet, from_row: lo, /* content always asks from a row */ to_row: Math.min(hi, Math.max(...all.map((c) => at(c).row))) }, next_row: null };
     const kept = inBox.slice(0, r.cellsRangeMax), last = kept[kept.length - 1];
     if (!last) throw new TypeError("stand-in: no cell kept under cellsRangeMax");
     const lastRow = at(last).row;
     const whole = kept.filter((c) => at(c).row < lastRow);
-    return { cells: whole, interpreted: { sheet, from_row: fromRow, to_row: lastRow - 1 }, next_row: lastRow };
+    return { cells: whole, interpreted: { sheet, from_row: lo, /* content always asks from a row */ to_row: lastRow - 1 }, next_row: lastRow };
   };
   /** @type {Readings} */
   const r = { readings: {}, units: {}, listeners: [], readFor: {}, heldSheets: {}, cellsRangeMax: 20000, cellsOfCalls: [],
@@ -164,7 +167,7 @@ export function readings() {
       cellsOf,
       readingOf: (s) => { const f = r.readings[s]; return f ? { reading: { page_boxes: f.pageBoxes ?? null }, chain: null,
         pageCount: null, textContainer: null, captureFormat: null, ...f } : null; },
-      unitsOf: (s) => r.units[s] || { units: [], state: null },
+      unitsOf: (s) => r.units[String(s)] || { units: [], state: null }, /* the key as an index reads it */
       capturesReadFor: (b) => (r.readFor[b] || []).map((capture_sha) => ({ capture_sha, at: null })),
       onReading: (module, fn) => { r.listeners.push({ module, fn }); return { ok: true }; },
     } };

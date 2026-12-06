@@ -10,7 +10,7 @@ import {
   PART_KIND_WORDS, HELD_TEXT_CHARS_MAX,
 } from "../../../src/content/index.mjs";
 import { heldTextAt, normUnits } from "../../../src/content/notice.mjs";
-/** @import { Content, MintAnswer } from "../../../src/content/index.mjs" */
+/** @import { Content, MintAnswer, UnitsAnswer } from "../../../src/content/index.mjs" */
 /** @import { Ctx, Extent } from "../../../src/content/extent-core.mjs" */
 /** @import { StoredUnit, UnitExtent, UnitsPage } from "../../../src/extraction/index.mjs" */
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
@@ -81,7 +81,7 @@ function pages(w, sha, all, { state = "whole", counts = null, size = 2, extra = 
   /** @type {{after: unknown}[]} */
   const calls = [];
   const other = x.unitsOf;
-  /** @param {unknown} s @param {{after?: unknown, maxBytes?: unknown}} [opts] @returns {UnitsPage} */
+  /** @param {unknown} s @param {{after?: unknown, maxBytes?: unknown}} [opts] @returns {UnitsAnswer} */
   x.unitsOf = (s, opts = {}) => {
     if (s !== sha) return other(s, opts);
     calls.push({ after: opts.after ?? null });

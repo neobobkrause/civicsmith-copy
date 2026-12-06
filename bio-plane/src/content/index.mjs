@@ -77,13 +77,17 @@ export { contentOps } from "./ops.mjs";
 /** The part of provenance this module uses (R11, R29, R59): `capturesOf` by bundle, `versionChain` for the notice, and
  *  `partsOf`, which acquisition's `readRange` asks of the store this module hands it for a crop.
  *  @typedef {{capturesOf: (bundleId: string) => ReadonlyArray<{capture_sha: string}>, versionChain: (args: {readonly [k: string]: unknown}) => VersionChainAnswer, partsOf?: (sha: string) => ReadonlyArray<{readonly sha256: string, readonly bytes: number}> | null, onTestimony?: (module: string, hooks: {check: (t: unknown) => unknown, project: (t: unknown) => unknown}) => {ok?: boolean, code?: unknown, reason?: unknown} | null | undefined}} ProvenanceService */
+/** A page of a capture's units as this module reads `unitsOf`'s answer: every member checked before it is used (extraction's
+ *  `UnitsPage` is one; a unit is read member by member, never assumed whole).
+ *  @typedef {{readonly units?: readonly unknown[], readonly next?: unknown, readonly state?: unknown, readonly counts?: unknown,
+ *             readonly read_through?: unknown, readonly total?: unknown}} UnitsAnswer */
 /** The part of extraction this module calls (its R24, R30, R36, R51, R98): each with the arguments this module hands it and the answer
  *  extraction states; `extractionOf(host)`'s instance is one.
  *  @typedef {{readingOf: (captureSha: string) => HeldReading | null,
- *             unitsOf: (captureSha: unknown, opts?: {after?: unknown, maxBytes?: unknown}) => UnitsPage,
+ *             unitsOf: (captureSha: unknown, opts?: {after?: unknown, maxBytes?: unknown}) => UnitsAnswer,
  *             capturesReadFor: (bundleId: string) => ReadonlyArray<{capture_sha: string, at: string | null}>,
- *             onReading: (module: string, fn: (e: {captureSha: string, chainAfter: unknown, unitsBefore?: UnitsGiven | null}) => {staled: number}) => object,
- *             cellsOf?: (captureSha: SqlValue | undefined, sheet: string, opts: {fromRow: number, toRow: number, fromCol: number, toCol: number}) => Promise<HeldCells>}} ExtractionService */
+ *             onReading: (module: string, fn: (e: {captureSha: string, chainAfter?: unknown, unitsBefore?: UnitsGiven | null | undefined}) => {staled: number}) => object,
+ *             cellsOf?: (captureSha: SqlValue | undefined, sheet: string, opts: {fromRow: number, toRow: number, fromCol: number, toCol: number}) => Promise<HeldCells | null>}} ExtractionService */
 /** @typedef {{storage?: RecordStorage, record?: RecordCore, membership?: Membership, provenance?: ProvenanceService, extraction?: ExtractionService | null, now?: (() => string) | null, readRange?: (typeof acquisitionReadRange) | null}} ContentDepsInput deps as a caller may hand them, each optional (the factory fills the rest) */
 /** @typedef {{storage: RecordStorage, record: RecordCore, membership: Membership, provenance: ProvenanceService, extraction?: ExtractionService | null, now?: (() => string) | null, readRange?: (typeof acquisitionReadRange) | null}} ContentDeps */
 /** A capture's units as a caller hands them (`normUnits`' input; extraction R24's `unitsBefore`).
@@ -407,24 +411,24 @@ export class Content {
   /** @param {unknown} captureSha */
   #rawUnits(captureSha) {
     let page = this.#ext().unitsOf(captureSha, { maxBytes: UNITS_PAGE_CHARS });
-    /** @type {StoredUnit[]} */
+    /** @type {unknown[]} */
     const noUnits = [];
-    /** @type {{units: StoredUnit[], state: null}} */
+    /** @type {UnitsAnswer} */
     const none = { units: noUnits, state: null };
     const head = page && typeof page === "object" ? page : none;
     /* a page states its counters or holds none, as reading `head.counts` answered `undefined` for one with none */
     const counts = "counts" in head ? head.counts : undefined;
-    /** @type {StoredUnit[]} */
+    /** @type {unknown[]} */
     const units = [];
     let chars = 0, cut = false;
     for (;;) {
-      const us = page && Array.isArray(page.units) ? page.units : [];
-      for (const u of us) { units.push(u); chars += u && typeof u.text === "string" ? u.text.length : 0; }
-      const next = page && Number.isInteger(page.next) ? page.next : null;
+      const us = page && isList(page.units) ? page.units : [];
+      for (const u of us) { units.push(u); chars += u && typeof u === "object" && "text" in u && typeof u.text === "string" ? u.text.length : 0; }
+      const next = page && typeof page.next === "number" && Number.isInteger(page.next) ? page.next : null;
       if (next === null) break;
       if (chars > HELD_TEXT_CHARS_MAX) { cut = true; break; }
       page = this.#ext().unitsOf(captureSha, { after: next, maxBytes: UNITS_PAGE_CHARS });
-      if (!page || !Array.isArray(page.units) || !page.units.length) { cut = true; break; }
+      if (!page || !isList(page.units) || !page.units.length) { cut = true; break; }
     }
     return { ...COUNTS_UNSTATED, ...head, units,
              ...(cut ? { state: "partial", read_through: units.length,
@@ -456,12 +460,13 @@ export class Content {
         /** @type {number | null} */
         let after = null;
         for (let pages = 0; pages < KIND_SCAN_PAGES_MAX && wanted.size; pages++) {
-          /** @type {UnitsPage} */
+          /** @type {UnitsAnswer} */
           const page = after === null ? this.#ext().unitsOf(sha, { maxBytes: UNITS_PAGE_CHARS }) : this.#ext().unitsOf(sha, { after, maxBytes: UNITS_PAGE_CHARS });
-          for (const u of page && Array.isArray(page.units) ? page.units : []) {
+          for (const u of page && isList(page.units) ? page.units : []) {
             if (!u || typeof u !== "object") continue;
-            const at = splitRun(u.extent);
-            const named = typeof u.kind === "string" && isPartKind(u.kind) && PART_KIND_WORDS[u.kind] ? u.kind : null;
+            const at = splitRun("extent" in u ? u.extent : undefined);
+            const kind = "kind" in u ? u.kind : undefined;
+            const named = typeof kind === "string" && isPartKind(kind) && PART_KIND_WORDS[kind] ? kind : null;
             for (const [key, w] of wanted)
               if (w.extent === at.extent && (w.run === null ? at.run === null || at.run === 0 : at.run === w.run)) { out.set(key, named); wanted.delete(key); }
           }
@@ -2019,7 +2024,7 @@ export function contentOf(host, deps) {
     /* R22 (REC-82): the stale mark on every replaced reading, registered with extraction (its R24; K31's pattern). */
     /* R41: the capture's units as they stood before the write (extraction R24's `unitsBefore`, K141) are graded against
        the units the write left, which the index holds at this call (the listener runs after the write). */
-    extraction.onReading("content", (/** @type {{captureSha: string, chainAfter: unknown, unitsBefore?: UnitsGiven | null}} */ e) => ({ staled: made.markStale(e.captureSha, e.chainAfter, { unitsBefore: e.unitsBefore ?? null }) }));
+    extraction.onReading("content", (/** @type {{captureSha: string, chainAfter?: unknown, unitsBefore?: UnitsGiven | null | undefined}} */ e) => ({ staled: made.markStale(e.captureSha, e.chainAfter, { unitsBefore: e.unitsBefore ?? null }) }));
     joinTestimony(made);
     registerFigures(made);
   }

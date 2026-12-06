@@ -1,7 +1,7 @@
 /* content: citation refusals and resolution, for the modules whose edges cite (R27, R28), with C-45.5 and C-45.6. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V } from "./fixture.mjs";
+import { world, V, LAYER } from "./fixture.mjs";
 import { contentIdFor, CONTENT_EXTENT_CHECKS } from "../../../src/content/index.mjs";
 
 /** @import { MintAnswer } from "../../../src/content/index.mjs" */
@@ -96,7 +96,7 @@ test("R28: resolveCitation uses a named id as it is; otherwise mints (plane) R5'
   if (!("minted" in r)) assert.fail(`expected a resolved citation, got ${JSON.stringify(r)}`);
   const reading = w.ex.readings[a.sha];
   if (!reading) assert.fail("expected the capture's reading");
-  assert.deepEqual([r.content_id, r.minted], [contentIdFor(a.sha, { kind: "pdf-page", page: 2 }, reading.chain), true]);
+  assert.deepEqual([r.content_id, r.minted], [contentIdFor(a.sha, { kind: "pdf-page", page: 2 }, LAYER) /* setup read the capture with the fixture's chain, LAYER */, true]);
   assert.equal(rowOf(w.row(`SELECT minted_by FROM content WHERE content_id=?`, r.content_id)).minted_by, "plane");
   const d = w.content.resolveCitation({ target: DOC });
   assert.equal(rowOf(w.row(`SELECT extent_kind FROM content WHERE content_id=?`, d.content_id)).extent_kind, "document");
