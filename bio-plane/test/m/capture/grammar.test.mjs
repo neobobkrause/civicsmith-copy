@@ -13,25 +13,36 @@ import { recordOf } from "../../../src/record-core/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 import { checkBundle, canonicalJson } from "../../../src/record-grammar/index.mjs";
 
+/** @import { Finding } from '../../../src/record-grammar/frontmatter.mjs' */
+/** @import { BundleGrammar } from '../../../src/record-core/index.mjs' */
+/** @template T @param {T | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined); return v; };
+/** @param {string | Uint8Array} v */
 const hex = (v) => createHash("sha256").update(typeof v === "string" ? Buffer.from(v, "utf8") : Buffer.from(v)).digest("hex");
 const T0 = "2026-07-01T00:00:00Z";
 
 /* An information item's `bundle.md`: the core fields, then the information fields, each over-ridable (`undefined`
    drops a field), and the nested `source` and `monitoring` blocks unless a raw block is given. */
+/** @typedef {string | null | undefined | {readonly [k: string]: string | boolean}} FieldValue */
+/** @param {string} id @param {{readonly [k: string]: FieldValue}} [over] */
 function infoDoc(id, over = {}) {
-  const fields = { id, object_type: "information", schema: "information@1", title: "A report", current_state: "collected",
-    prior_state: null, created: T0, last_updated: T0, group: "test-group", criticality: "supporting", source_status: "unchanged",
-    ...over };
+  /* the core fields in order, each over-ridden in its place, then the fields `over` adds, in its order (as a spread orders them) */
+  /** @type {Map<string, FieldValue>} */
+  const fields = new Map(Object.entries({ id, object_type: "information", schema: "information@1", title: "A report", current_state: "collected",
+    prior_state: null, created: T0, last_updated: T0, group: "test-group", criticality: "supporting", source_status: "unchanged" }));
+  for (const [k, v] of Object.entries(over)) fields.set(k, v);
   const lines = ["---"];
-  for (const [k, v] of Object.entries(fields)) {
+  for (const [k, v] of fields) {
     if (v === undefined || k === "source" || k === "monitoring") continue;
     lines.push(`${k}: ${v === null ? "null" : typeof v === "string" && /[:#"]/.test(v) ? JSON.stringify(v) : v}`);
   }
+  /** @param {string} name @param {{readonly [k: string]: string | boolean}} dflt */
   const block = (name, dflt) => {
     const b = name in over ? over[name] : dflt;
     if (b === undefined) return;
     if (typeof b === "string") { lines.push(`${name}: ${b}`); return; }
     lines.push(`${name}:`);
+    assert.ok(typeof b === "object" && b !== null);
     for (const [k, v] of Object.entries(b)) lines.push(`  ${k}: ${typeof v === "string" && /[:#"]/.test(v) ? JSON.stringify(v) : v}`);
   };
   block("source", { locator: "https://docs.example.org/report.pdf", authority: "publisher", retrieved: T0 });
@@ -41,8 +52,9 @@ function infoDoc(id, over = {}) {
 }
 
 const dataset = JSON.stringify({ rows: [{ a: 1, b: "two" }] });
-const goodHash = `sha256:${hex(canonicalJson(JSON.parse(dataset)))}`;
+const goodHash = `sha256:${hex(present(canonicalJson(JSON.parse(dataset))))}`;
 /* One bundle per arm of the grammar, and bundles it passes or does not judge. */
+/** @type {{readonly [id: string]: {readonly [path: string]: string}}} */
 const CASES = {
   "INFO-2026-0001-clean": { "bundle.md": infoDoc("INFO-2026-0001-clean") },
   "INFO-2026-0002-enums": { "bundle.md": infoDoc("INFO-2026-0002-enums", { criticality: "vital", source_status: "gone" }) },
@@ -63,6 +75,7 @@ const CASES = {
 };
 
 /* What C-2.7 says of each case, in order: `[severity, message, repairs?]` (the information grammar's own words). */
+/** @type {{readonly [id: string]: readonly (readonly (string | readonly string[])[])[]}} */
 const EXPECTED = {
   "INFO-2026-0001-clean": [],
   "INFO-2026-0002-enums": [["error", "criticality 'vital' is not one of: crucial, supporting"], ["error", "source_status 'gone' is not one of: unchanged, modified, removed"]],
@@ -78,10 +91,13 @@ const EXPECTED = {
   "INFO-2026-0012-changeshape": [["error", "data/changes.json must be {\"records\": [...]}"]],
   "PROJ-2026-0001-notinfo": [],
 };
+/** @param {readonly Finding[]} findings */
 const c27 = (findings) => findings.filter((f) => f.check === "C-2.7")
   .map((f) => (f.repairs ? [f.severity, f.message, f.repairs, f.repairable] : [f.severity, f.message]));
-const want = (id) => EXPECTED[id].map((e) => (e.length > 2 ? [...e, true] : e));
+/** @param {string} id */
+const want = (id) => present(EXPECTED[id]).map((e) => (e.length > 2 ? [...e, true] : e));
 
+/** @param {string} id @param {{readonly [path: string]: string}} image @param {readonly BundleGrammar[]} grammars */
 const judge = async (id, image, grammars) => {
   const files = new Map(Object.entries(image));
   const { findings } = await checkBundle({ folderName: id, files, elidedPaths: new Set(), sha256: async (v) => hex(v),
@@ -98,6 +114,7 @@ function world() {
 }
 
 /* A store with capture reached (its grammar registered) or not (C-2.7's slot left free, so nothing runs there). */
+/** @param {{capture: boolean}} o */
 function hosted({ capture }) {
   const w = world();
   if (capture) captureOf(w.ctx, { record: w.record, provenance: provenance(w.ctx.storage) });
@@ -110,7 +127,7 @@ test("R89 (C-2.7): captureOf registers the information grammar with record-core 
   const c = captureOf(ctx, { record, provenance: provenance(ctx.storage) });
   const g = record.grammars();
   assert.deepEqual(g.map((x) => [x.module, [...x.ids]]), [["capture", ["C-2.7"]]]);
-  assert.equal(g[0].arm, checkInformationExtension, "the arm is this module's own");
+  assert.equal(present(g[0]).arm, checkInformationExtension, "the arm is this module's own");
   assert.deepEqual([[...INFORMATION_GRAMMAR.ids], INFORMATION_GRAMMAR.arm], [["C-2.7"], checkInformationExtension]);
   assert.equal(captureOf(ctx), c);
   assert.equal(record.grammars().length, 1, "reaching the instance again registers nothing more");
@@ -120,15 +137,16 @@ test("R89 (C-2.7): captureOf registers the information grammar with record-core 
 
 test("R89 (C-2.7; record-core R67, K766): another module's grammar may claim C-2.7's slot too; capture's registration is accepted beside it and both arms run in the slot, in registration order; a refusal R67 still makes is loud, never a grammar silently unrun", async () => {
   const { ctx, record } = world();
+  /** @type {string[]} */
   const ran = [];
   assert.equal(record.registerGrammar("elsewhere", { ids: ["C-2.7"], arm: () => { ran.push("elsewhere"); } }).ok, true);
   captureOf(ctx, { record, provenance: provenance(ctx.storage) });
   const g = record.grammars();
   assert.deepEqual(g.map((x) => [x.module, [...x.ids]]), [["elsewhere", ["C-2.7"]]], "one entry for the slot, at its first claimant's place");
   const id = "INFO-2026-0002-enums";
-  const findings = await judge(id, CASES[id], g);
+  const findings = await judge(id, present(CASES[id]), g);
   assert.deepEqual(ran, ["elsewhere"], "the other claimant's arm ran in the slot, once");
-  const alone = await judge(id, CASES[id], [{ module: "capture", ...INFORMATION_GRAMMAR }]);
+  const alone = await judge(id, present(CASES[id]), [{ module: "capture", ...INFORMATION_GRAMMAR }]);
   assert.ok(alone.some((f) => f.check === "C-2.7"));
   assert.deepEqual(findings.filter((f) => f.check === "C-2.7"), alone.filter((f) => f.check === "C-2.7"),
                    "capture's arm ran in the slot beside the other claimant");
@@ -139,7 +157,9 @@ test("R89 (C-2.7; record-core R67, K766): another module's grammar may claim C-2
                 /refused the information grammar: GRAMMAR_DECLARED \(held by capture\)/);
   /* a record with no seam (a stand-in) is left alone */
   const bare = { storage: storage() };
-  const stand = { declarePurge() {}, transact: (fn) => fn() };
+  /** @param {() => unknown} fn */
+  const transact = (fn) => fn();
+  const stand = { declarePurge() {}, transact };
   assert.ok(captureOf(bare, { record: stand, governor: {}, provenance: provenance(bare.storage) }));
 });
 
@@ -154,15 +174,16 @@ test("R89 (C-2.7): with the grammar registered, record-grammar's checkBundle giv
     assert.deepEqual(c27(registered), want(id), id);
     assert.deepEqual(c27(without), [], `${id}: an unclaimed slot runs nothing`);
     assert.deepEqual(registered.filter((f) => f.check !== "C-2.7"), without, `${id}: no other finding moves`);
-    if (EXPECTED[id].length) judged++;
+    if (present(EXPECTED[id]).length) judged++;
   }
   assert.ok(judged >= 10, `the cases exercise the grammar (${judged} bundles carry a C-2.7 finding)`);
   /* the registered arm is the one that runs: a grammar standing in its place changes the findings */
   const decoy = [{ module: "decoy", ids: ["C-2.7"], arm: () => {} }];
-  assert.deepEqual(c27(await judge("INFO-2026-0002-enums", CASES["INFO-2026-0002-enums"], decoy)), []);
+  assert.deepEqual(c27(await judge("INFO-2026-0002-enums", present(CASES["INFO-2026-0002-enums"]), decoy)), []);
 });
 
 test("R89 (C-2.7): record-core's audit over the same bundles tallies exactly the grammar's findings with capture's grammar registered, and is otherwise the report it makes without it", async () => {
+  /** @param {boolean} register */
   const report = async (register) => {
     const { record } = hosted({ capture: register });
     for (const [id, image] of Object.entries(CASES))
@@ -177,12 +198,13 @@ test("R89 (C-2.7): record-core's audit over the same bundles tallies exactly the
   const expected = Object.values(EXPECTED).reduce((n, list) => n + list.length, 0);
   assert.equal(withGrammar.tally["C-2.7"], expected, JSON.stringify(withGrammar.tally));
   assert.equal(without.tally["C-2.7"], undefined, "an unclaimed slot raises nothing in the audit");
+  /** @param {{readonly [k: string]: unknown} | null | undefined} t */
   const drop = (t) => Object.fromEntries(Object.entries(t || {}).filter(([k]) => !k.startsWith("C-2.7")));
   assert.deepEqual(drop(withGrammar.tally), drop(without.tally), "every other check tallies alike");
   assert.deepEqual(drop(withGrammar.tallyDetail), drop(without.tallyDetail));
-  const flagged = Object.keys(CASES).filter((id) => EXPECTED[id].length);
-  const otherErrors = new Set((without.offenders || []).map((o) => o.bundleId ?? o.id ?? o));
-  const offenders = new Set((withGrammar.offenders || []).map((o) => o.bundleId ?? o.id ?? o));
+  const flagged = Object.keys(CASES).filter((id) => present(EXPECTED[id]).length);
+  const otherErrors = new Set((without.offenders || []).map((o) => o.bundleId ?? ("id" in o ? o.id : undefined) ?? o));
+  const offenders = new Set((withGrammar.offenders || []).map((o) => o.bundleId ?? ("id" in o ? o.id : undefined) ?? o));
   for (const id of flagged) assert.ok(offenders.has(id), `${id} is an offender with the grammar`);
   assert.equal(withGrammar.withErrors, new Set([...flagged, ...otherErrors]).size);
   assert.equal(withGrammar.clean + withGrammar.withErrors, without.clean + without.withErrors);
