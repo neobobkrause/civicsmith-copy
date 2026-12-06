@@ -1241,9 +1241,9 @@
       "path": "process/decisions/owner/halting-development.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 3462,
+      "bytes": 4398,
       "header": null,
-      "lines": 20,
+      "lines": 21,
       "last_section": null,
       "homes": [
         {
@@ -1305,9 +1305,9 @@
       "path": "process/decisions/owner/process-version.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 7382,
+      "bytes": 9068,
       "header": null,
-      "lines": 32,
+      "lines": 34,
       "last_section": null,
       "homes": [
         {
@@ -1353,9 +1353,9 @@
       "path": "process/decisions/owner/stopping-for-an-account-switch.md",
       "group": "record-owner",
       "kind": "subject",
-      "bytes": 1370,
+      "bytes": 2607,
       "header": null,
-      "lines": 10,
+      "lines": 11,
       "last_section": null,
       "homes": [
         {
