@@ -863,14 +863,124 @@ export class Capture {
              detail: localize("capture.index.op_op_needs_argument_in_2", "op={op} needs '{argument}' in the shape {shape}, and this request carried none the operation could use. Nothing was written.", { op: String(op), argument: String(argument), shape: String(shape) }) };
   }
 
+  /* The kinds of a member's upload (R86) and of a file sent in parts (R113): capture's own, and the providers' it names. */
+  /** @import { EvidenceStore as UploadEvidence, EvidenceObject as UploadEvidenceObject } from '../record-core/index.mjs' */
+  /** @import { Holds as UploadHolds, Observation as UploadObservation, ReceiptRecorded as UploadReceiptRecorded } from '../provenance/index.mjs' */
+  /** @import { CaptureProfile as UploadCaptureProfile } from '../acquisition/index.mjs' */
+  /** @import { ByteLedger as UploadLedger } from '../byte-ledger.mjs' */
+  /** N380: what `within` answers: `{ok: false, …}` refuses the upload and is its answer; anything else is carried, unread, as the answer's `within`.
+   *  @typedef {WithinRefusal | WithinCarried | string | number | boolean | null | undefined} WithinAnswer */
+  /** @typedef {{readonly ok: false, readonly [field: string]: JsonValue | undefined}} WithinRefusal */
+  /** @typedef {{readonly ok?: true, readonly [field: string]: JsonValue | undefined}} WithinCarried */
+  /** N380 (`store-door` R7): the caller's act run inside the upload's transaction, handed its own copy of the document. @typedef {(document: UploadDocument) => WithinAnswer} WithinFn */
+  /** R86, R111: ceilings a caller may only lower (a scaled figure for a test). @typedef {{readonly capture?: number | null | undefined, readonly request?: number | null | undefined, readonly part?: number | null | undefined}} UploadBounds */
+  /** R111: one upload's count of what it holds on the byte ledger. @typedef {{hold: (n: number) => void, release: (n: number) => void, end: () => void}} UploadTally */
+  /** R86: one stored part of a file held in parts. @typedef {{sha256: string, bytes: number}} UploadPart */
+  /** R86, R107: the profile of an upload's bytes (`acquisition`'s), with who declared its type when the member's browser did. @typedef {UploadCaptureProfile & {declared_by?: string}} UploadProfile */
+  /** R109: the bytes a one-part upload holds, read as the evidence store's object. @typedef {{key: unknown, size: number, body: Uint8Array, arrayBuffer: () => Promise<ArrayBufferLike>}} UploadHeldObject */
+  /** R109: a member of the evidence store, called as the store's own. @typedef {(...args: unknown[]) => unknown} UploadCallable */
+  /** R109: the range `profileOf` asks of an object. @typedef {{readonly range?: {readonly offset: number, readonly length: number} | null} | null | undefined} UploadRange */
+  /** R86: an upload's refusal: its reason, status and sentence. @typedef {{ok: false, reason: string, status: number, detail: string}} UploadRefusal */
+  /** R86 (C-118.10): no statement of origin. @typedef {{ok: false, reason: "UPLOAD_NO_STATEMENT", code: "UPLOAD_NO_STATEMENT", check: string, translation: string, status: number, maxChars: number}} UploadNoStatement */
+  /** R86 (`acquisition`'s C-68.1): no evidence store. @typedef {{ok: false, reason: "EVIDENCE_STORAGE_NOT_CONFIGURED", code: "EVIDENCE_STORAGE_NOT_CONFIGURED", check: string, translation: string, status: number, detail: string}} UploadStorageAbsent */
+  /** R111, R113: a body over a ceiling. @typedef {{ok: false, reason: "TOO_LARGE", status: number, bytes: number, maxBytes: number, size: number, bound: number, in_parts?: boolean, key: string, detail: string}} UploadTooLarge */
+  /** R109: a job row the registrar would not take. @typedef {{ok: false, reason: "JOB_NOT_REGISTERED", status: number, job: {kind: string, reason: string}, detail: string}} UploadJobRefusal */
+  /** R86, R113: the refusals made before any byte is looked at. @typedef {UploadRefusal | UploadNoStatement | RequiredArgumentRefusal} UploadFenceRefusal */
+  /** R86: the receipt an upload names in its answer. @typedef {{address: string, via: string, retrieved: string, observation: UploadObservation | null}} UploadReceipt */
+  /** R86: the receipt provenance answered written (its `recordReceipt`), as this module reads it. @typedef {{recorded: true, observation: UploadObservation}} UploadReceiptWritten */
+  /** R103: the keep handed over. @typedef {{keep_pending?: true}} UploadPending */
+  /** R109: the job rows the upload could not register, with none to register them. @typedef {{kind: string, reason: string}} UploadJobNote */
+  /** R109: the answer's note on its job rows. @typedef {{reading_stated?: true, jobs?: {not_registered: UploadJobNote[]}}} UploadJobsNote */
+  /** R86, R113: a filed upload's answer.
+   *  @typedef {{ok: true, existed: boolean, capture: {sha256: string, bytes: number}, receipt: UploadReceipt, document?: UploadDocument, keep_pending?: true, reading_stated?: true, jobs?: {not_registered: UploadJobNote[]}, within?: WithinAnswer | null}} UploadFiled */
+  /** R86: what the filing answers. @typedef {UploadFiled | UploadRefusal | UploadJobRefusal | WithinRefusal} UploadFiledAnswer */
+  /** R86: what `uploadCapture` answers. @typedef {UploadFiledAnswer | UploadFenceRefusal | UploadStorageAbsent | UploadTooLarge} UploadAnswer */
+  /** R86: what `uploadCapture` reads of its arguments.
+   *  @typedef {Object} UploadArgs
+   *  @property {UploadBytes} [bytes]
+   *  @property {unknown} [statement]
+   *  @property {unknown} [name]
+   *  @property {unknown} [type]
+   *  @property {unknown} [by]
+   *  @property {unknown} [at]
+   *  @property {WithinFn | null | undefined} [within]
+   *  @property {number | null | undefined} [boundMs]
+   *  @property {KeepLater | null | undefined} [keepLater]
+   *  @property {Registrar | null | undefined} [registerJob]
+   *  @property {(() => unknown) | null | undefined} [armJobs]
+   *  @property {unknown} [declared]
+   *  @property {UploadBounds | null | undefined} [bounds]
+   *  @property {UploadLedger | null | undefined} [ledger] */
+  /** R109: the registrar an upload writes its job rows through, and the arming of the alarm after the commit. @typedef {{reg: Registrar | null, arm: () => Promise<void>}} UploadRegistrar */
+  /** R86, R108, R109, R113: what the filing of an upload is handed.
+   *  @typedef {Object} UploadFiling
+   *  @property {UploadEvidence} ev
+   *  @property {string} sha
+   *  @property {number} total
+   *  @property {UploadPart[]} parts
+   *  @property {boolean} multipart
+   *  @property {boolean} partsOwed
+   *  @property {boolean} keepRow
+   *  @property {UploadPending} pending
+   *  @property {Registrar | null} reg
+   *  @property {() => Promise<void>} arm
+   *  @property {string} by
+   *  @property {string} statement
+   *  @property {string | null} name
+   *  @property {string | null} type
+   *  @property {unknown} at
+   *  @property {WithinFn | null} within
+   *  @property {() => Promise<string | null>} judge
+   *  @property {Uint8Array | null} firstPart
+   *  @property {Uint8Array | null} [held]
+   *  @property {(() => void) | null} [settle] */
+  /** R86: a member's words as the document carries them. @typedef {{text: string, words_of: string, evidence_of_truth: false}} UploadStatement */
+  /** R86: the provenance document of an upload.
+   *  @typedef {Object} UploadDocument
+   *  @property {string} file
+   *  @property {string} locator
+   *  @property {string} retrieved
+   *  @property {UploadProfile} profile
+   *  @property {string} authority_state
+   *  @property {string} authority_basis
+   *  @property {{who: string, asserts: string, evidence: string, bound: false, via: string}[]} provenance_chain
+   *  @property {{method: string, grade: null, grade_basis: string, actor_class: string, actor: string, sha256: string, encoding: string, bytes: number}} capture
+   *  @property {{file: string, sha256: string, bytes: number}[]} [parts]
+   *  @property {{kind: string, receipt: {sha256: string, bytes: number, received: string}}} source
+   *  @property {UploadStatement} origin_statement
+   *  @property {UploadStatement} [name_stated]
+   *  @property {{kind: string}} origin
+   *  @property {JsonValue[]} attestation_attempts */
+  /** R113: the bucket's own multipart upload as this module calls it; a part's tag is handed back at `complete` as the part's row kept it.
+   *  @typedef {Object} UploadParted
+   *  @property {(partNumber: number, bytes: Uint8Array) => Promise<{readonly etag?: string | null}>} uploadPart
+   *  @property {(parts: {partNumber: number, etag: string | null}[]) => Promise<unknown>} complete
+   *  @property {() => Promise<unknown>} abort */
+  /** R113: the evidence bucket binding when it offers multipart upload, as this module asks it.
+   *  @typedef {Object} UploadPartedBucket
+   *  @property {(key: string) => Promise<{readonly uploadId: string}>} createMultipartUpload
+   *  @property {(key: string, uploadId: string | null) => UploadParted} resumeMultipartUpload */
+  /** R113: the object key of a digest in the evidence bucket. @typedef {(digest: string) => string} PartedKey */
+  /** R113: one part put, as the session's row keeps it. @typedef {{sha256: string, etag: string | null, bytes: number}} PartedPart */
+  /** R113: a row of `parted_uploads`, its columns as this module writes them (`parts` left as it is read).
+   *  @typedef {{upload: string, sha256: string, bytes: number, part_bytes: number, by: string, statement: string, name: string | null, type: string | null,
+   *             r2: string | null, state: string, hash_state: string | null, created: string, expires: string}} PartedHead */
+  /** R113: a session's row with its parts read. @typedef {PartedHead & {parts: PartedPart[]}} PartedRow */
+  /** R113: a refusal of a parted act: its reason, status and sentence, and the facts it names.
+   *  @typedef {{ok: false, reason: string, status: number, detail: string, index?: number, next?: number, missing?: number[], expected?: string, got?: string, size?: number, bound?: number}} PartedRefusal */
+  /** R113: the session a member may use, or why not. @typedef {{refusal: UploadFenceRefusal | PartedRefusal, row?: undefined} | {row: PartedRow, refusal?: undefined}} PartedFound */
+  /** R113: a begun upload. @typedef {{ok: true, upload: string, sha256: string, bytes: number, part_bytes: number, parts: number, next: number, held: boolean, created: string, expires: string}} PartedBegun */
+  /** R113: a part put. @typedef {{ok: true, existed: boolean, index: number, next: number, parts: number, bytes?: number}} PartedPut */
+
   /* N380 (R86): the caller's act, called inside the act's own transaction with its own copy of the document. Its
      throw is tagged so a fault of the act's own still throws; an answer that is not synchronous (a promise would outlive
      the transaction, its outcome dropped with it) is tagged likewise. Answers what `within` answered. */
   /** @param {WithinFn} within @param {UploadDocument} document @returns {WithinAnswer} */
   static #callWithin(within, document) {
+    /** @type {WithinAnswer} */
     let w;
     try { w = within(structuredClone(document)); } catch { throw { [WITHIN_FAULT]: true }; }
-    if (w && typeof w.then === "function") {
+    if (w && (typeof w === "object" || typeof w === "function") && typeof w.then === "function") {
       Promise.resolve(w).catch(() => {});
       throw { [WITHIN_FAULT]: true };
     }
@@ -898,7 +1008,8 @@ export class Capture {
    *  sighting, and `within` not called; bytes only a receipt names (the register files them under no document, an interrupted
    *  upload) answer `existed: true` the same way, with the document as a new upload's (T51 fix round 2). `within` (N380's seam, `store-door` R7): called inside the upload's own
    *  transaction after the receipt and the actor; its `{ok: false}` rolls the upload back and is the answer; a throw or a promise rolls it back as
-   *  `UPLOAD_WITHIN_FAILED`. It writes no bundle. */
+   *  `UPLOAD_WITHIN_FAILED`. It writes no bundle.
+   *  @param {UploadArgs} [args] @returns {Promise<UploadAnswer>} */
   async uploadCapture(args = {}) {
     const tally = Capture.#tally(args && args.ledger);
     try { return await this.#upload(args ?? {}, tally); } finally { tally.end(); }
@@ -906,6 +1017,7 @@ export class Capture {
 
   /* R86, R113: the refusals that come before any byte is looked at, in their order: the member-session fence, the statement of origin (C-118.10), the name
      and the declared type. The one place they are made, for the upload in one request and the upload in parts. Null when none applies. */
+  /** @param {{by: unknown, statement: unknown, name: unknown, type: unknown, op: string}} asked @returns {UploadFenceRefusal | null} */
   static #fence({ by, statement, name, type, op }) {
     if (typeof by !== "string" || !memberIdOf(by).trim() || isMachineIdentity(by))
       return { ok: false, reason: "MEMBER_SESSION_REQUIRED", status: 403,
@@ -926,6 +1038,7 @@ export class Capture {
   }
 
   /* R86: no evidence store is bound (the installation's storage-absent refusal, `acquisition`'s C-68.1). */
+  /** @returns {UploadStorageAbsent} */
   static #storageAbsent() {
     const row = INSTALLATION_CHECKS.EVIDENCE_STORAGE_NOT_CONFIGURED;
     return { ok: false, reason: "EVIDENCE_STORAGE_NOT_CONFIGURED", code: "EVIDENCE_STORAGE_NOT_CONFIGURED", check: row.check,
@@ -935,12 +1048,15 @@ export class Capture {
 
   /* R111: the byte ledger as one upload counts what it holds (`runtime-limits`' `byteLedger`: `hold(n, tag)`, `release(n, tag)`); no ledger handed, or one that
      cannot count, is no fault of the upload's. `end` releases whatever the call still holds, on every path out of it. */
+  /** @param {UploadLedger | null | undefined} ledger @returns {UploadTally} */
   static #tally(ledger) {
     const on = !!ledger && typeof ledger.hold === "function" && typeof ledger.release === "function";
     let held = 0;
+    /** @type {UploadTally} */
     const t = {
-      hold(n) { if (on && n > 0) { try { ledger.hold(n, "upload"); held += n; } catch { /* a ledger that cannot count */ } } },
-      release(n) { if (on && n > 0) { const k = Math.min(n, held); try { ledger.release(k, "upload"); held -= k; } catch { /* a ledger that cannot count */ } } },
+      /* `ledger?.`: `on` holds only for a ledger handed, so it is always there */
+      hold(n) { if (on && n > 0) { try { ledger?.hold(n, "upload"); held += n; } catch { /* a ledger that cannot count */ } } },
+      release(n) { if (on && n > 0) { const k = Math.min(n, held); try { ledger?.release(k, "upload"); held -= k; } catch { /* a ledger that cannot count */ } } },
       end() { t.release(held); },
     };
     return t;
@@ -948,32 +1064,42 @@ export class Capture {
 
   /* R109 (fix round 9, G152): the evidence store as `profileOf` meets it for a file the upload holds whole: `get` of the file's digest answers the held bytes (a
      range of them for a ranged read), every other call is the store's own. So the profile of a one-part upload reads the object back from nowhere. */
+  /** @param {UploadEvidence} ev @param {string} sha @param {Uint8Array} bytes @returns {UploadEvidence} */
   static #holding(ev, sha, bytes) {
+    /** @param {Uint8Array} b @returns {ArrayBufferLike} */
     const slice = (b) => (b.byteOffset === 0 && b.length === b.buffer.byteLength ? b.buffer : b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+    /** @param {unknown} k @param {UploadRange} [o] @returns {Promise<UploadEvidenceObject | UploadHeldObject | null>} */
     const get = async (k, o) => {
       if (k !== sha) return ev.get(k, o);
       const b = o && o.range ? bytes.subarray(o.range.offset, o.range.offset + o.range.length) : bytes;
       return { key: k, size: bytes.length, body: b, arrayBuffer: async () => slice(b) };
     };
-    return new Proxy(ev, { get(t, p) { if (p === "get") return get; const v = Reflect.get(t, p, t); return typeof v === "function" ? v.bind(t) : v; } });
+    /** @param {unknown} f @returns {f is UploadCallable} */
+    const callable = (f) => typeof f === "function";
+    return new Proxy(ev, {
+      /** @param {UploadEvidence & {readonly [member: string | symbol]: unknown}} t @param {string | symbol} p @returns {unknown} */
+      get(t, p) { if (p === "get") return get; const v = Reflect.get(t, p, t); return callable(v) ? v.bind(t) : v; } });
   }
 
   /* R111: a ceiling a caller may only LOWER (a scaled figure for a test, K4840): the real figure, or the given one when it is a whole number below it. */
-  static #lowered(real, given) { return Number.isSafeInteger(given) && given >= 0 && given < real ? given : real; }
+  /** @param {number} real @param {number | null | undefined} given @returns {number} */
+  static #lowered(real, given) { return typeof given === "number" && Number.isSafeInteger(given) && given >= 0 && given < real ? given : real; }
 
   /* R111: the 413 an over-large body is refused with: its size and the figure it was judged against (`size`, `bound`; `bytes`, `maxBytes` as R86 always
      said them) and the key of the sentence. The capture ceiling is the archive row of `READ_BOUNDS`; the request ceiling is the platform's. */
+  /** @param {number} size @param {string} which @param {number} bound @param {number | null} [keepable] @returns {UploadTooLarge} */
   static #tooLarge(size, which, bound, keepable = null) {
     const request = which === "request";
     /* R113: a file refused for the request-body ceiling that the capture ceiling still admits is to be sent in parts (`in_parts`), the screen's cue to begin one */
     return { ok: false, reason: "TOO_LARGE", status: 413, bytes: size, maxBytes: bound, size, bound,
-             ...(request && Number.isSafeInteger(keepable) ? { in_parts: size <= keepable } : {}),
+             ...(request && typeof keepable === "number" && Number.isSafeInteger(keepable) ? { in_parts: size <= keepable } : {}),
              key: request ? "capture.index.body_over_request_ceiling" : boundStatement("archive", "uploaded_bytes", size).key,
              detail: request
                ? localize("capture.index.body_over_request_ceiling", "the file is larger than the {bound} bytes one request may carry, so it was refused whole; nothing was written", { bound: String(bound) })
                : localize("capture.index.file_too_large", "the file exceeds what this surface will capture even in parts; nothing was written") };
   }
 
+  /** @param {UploadArgs} asked @param {UploadTally} tally @returns {Promise<UploadAnswer>} */
   async #upload({ bytes, statement, name = null, type = null, by, at = null, within = null, boundMs = null, keepLater = null,
                   registerJob = null, armJobs = null, declared = null, bounds = null } = {}, tally) {
     const startedAt = Date.now();
@@ -988,22 +1114,28 @@ export class Capture {
     const capMax = Capture.#lowered(CAPTURE_MAX, bounds && bounds.capture);
     const reqMax = Capture.#lowered(PLATFORM_FIGURES.request_body_max.value, bounds && bounds.request);
     const ceiling = Math.min(capMax, reqMax), ceilingIs = reqMax <= capMax ? "request" : "capture";
-    if (Number.isSafeInteger(declared) && declared > ceiling) {
+    if (typeof declared === "number" && Number.isSafeInteger(declared) && declared > ceiling) {
       await reader.cancel();
       return Capture.#tooLarge(declared, ceilingIs, ceiling, capMax);
     }
     /* `acquisition` R10's form: the whole hashed as it arrives by record-grammar's incremental hasher, the bytes held in
        parts of exactly 8 MiB (the last the remainder), each under its own digest; whether each was held before. */
     const whole = createSha256();
+    /** @type {UploadPart[]} */
     const parts = [];
-    let held = [], heldBytes = 0, total = 0;
+    /** @type {Uint8Array[]} */
+    let held = [];
+    let heldBytes = 0, total = 0;
     /* R107: the first `UPLOAD_HEAD` bytes of the file, kept as they arrive, so a file held in parts is also judged as text from its head. */
     const head = new Uint8Array(UPLOAD_HEAD);
     tally.hold(UPLOAD_HEAD);
     let headLen = 0;
     /* R103 (fix round 7; G79): the buffers of the parts as they are stored, while the file can still be kept whole by this module
        (up to `MULTIPART_KEEP_MAX`), so `keepWhole` puts the whole from them and reads no part back; dropped once the file is larger. */
-    let partBytes = [], keptBytes = 0;
+    /** @type {Uint8Array[] | null} */
+    let partBytes = [];
+    let keptBytes = 0;
+    /** @param {boolean} all @returns {Promise<void>} */
     const flush = async (all) => {
       while (heldBytes >= UPLOAD_PART || (all && heldBytes > 0)) {
         const n = Math.min(UPLOAD_PART, heldBytes);
@@ -1011,7 +1143,10 @@ export class Capture {
         tally.hold(n);
         let k = 0;
         while (k < n) {
-          const c = held[0], take = Math.min(c.length, n - k);
+          const c = held[0];
+          /* there while `k < n`: the chunks held add up to `heldBytes`, which is at least `n` */
+          if (!c) throw new TypeError("Cannot read properties of undefined (reading 'length')");
+          const take = Math.min(c.length, n - k);
           buf.set(c.subarray(0, take), k); k += take;
           tally.release(take);
           if (take === c.length) held.shift(); else held[0] = c.subarray(take);
@@ -1048,7 +1183,7 @@ export class Capture {
     if (total === 0) return { ok: false, reason: "EMPTY", status: 400, detail: localize("capture.index.file_no_bytes", "the file has no bytes; nothing was written") };
     const sha = whole.hex();
     const multipart = parts.length > 1;
-    if (!multipart && parts[0].sha256 !== sha)
+    if (!multipart && parts[0]?.sha256 !== sha)
       return { ok: false, reason: "HASH_DISAGREEMENT", status: 500, detail: "the incremental hash and the block hash of the same bytes differ" };
     /* R86 (T51; `acquisition` R10, C5): a file held in parts is also kept whole under its own digest, as a fetched one is, so its
        reading, its vouch box and OCR find it; where it cannot be kept the upload is refused and nothing is written. R103 (fix round 7;
@@ -1058,7 +1193,7 @@ export class Capture {
       return { ok: false, reason: "UPLOAD_NOT_STORED", status: 502,
                detail: localize("capture.index.file_bytes_unreadable", "the file's bytes could not be read whole or held under their own digest, so nothing was written") };
     /* a file in one part is judged as text from the buffer just stored, not read back (it is at most one 8 MiB part); the ledger counts it until then */
-    const onlyPart = !multipart && partBytes && partBytes.length === 1 ? partBytes[0] : null;
+    const onlyPart = !multipart && partBytes && partBytes.length === 1 ? partBytes[0] ?? null : null;
     partBytes = null;
     if (!onlyPart) { tally.release(keptBytes); keptBytes = 0; }
     const { reg, arm } = this.#registrar(registerJob, armJobs);
@@ -1072,20 +1207,29 @@ export class Capture {
     if (multipart && total > MULTIPART_KEEP_MAX) {
       if (reg && typeof ev.putFromParts === "function") { keepPending = true; keepRow = true; }
       else {
-        const later = typeof keepLater === "function" ? keepLater : typeof this.keepLater === "function" ? (k) => this.keepLater(k) : null;
+        const later = typeof keepLater === "function" ? keepLater : typeof this.keepLater === "function"
+          ? /** @param {{sha: string | undefined, parts: string[]}} k @returns {{readonly ok?: boolean} | null | Promise<{readonly ok?: boolean} | null>} */ (k) => {
+              if (typeof this.keepLater !== "function") throw new TypeError("this.keepLater is not a function");
+              return this.keepLater(k);
+            }
+          : null;
         if (later && typeof ev.putFromParts === "function") {
           try { const r = await later({ sha, parts: parts.map((p) => p.sha256) }); keepPending = !!(r && r.ok === true); } catch { keepPending = false; }
         }
         if (!keepPending)
-          keepPending = (await keepPast(this, ev, { sha, parts, boundMs: boundMs ?? undefined, elapsedMs: Date.now() - startedAt, keepLater })).keep_pending;
+          /* `boundMs` given only when it is: absent and `undefined` take `keepPast`'s default alike */
+          keepPending = (await keepPast(this, ev, { sha, parts, ...(boundMs != null ? { boundMs } : {}), elapsedMs: Date.now() - startedAt, keepLater })).keep_pending;
       }
     }
+    /** @type {UploadPending} */
     const pending = keepPending ? { keep_pending: true } : {};
+    /** @returns {Promise<string | null>} */
     const judge = async () => {
+      /** @type {string | null} */
       let ct = null;
       if (!multipart) {
         try {
-          const raw = onlyPart ?? await (async () => { const obj = await ev.get(sha); return obj ? new Uint8Array(await obj.arrayBuffer()) : null; })();
+          const raw = onlyPart ?? await (/** @returns {Promise<Uint8Array | null>} */ async () => { const obj = await ev.get(sha); return obj ? new Uint8Array(await obj.arrayBuffer()) : null; })();
           if (raw && raw.length === total) ct = textTypeOf({ bytes: raw, type, name });
         } catch { ct = null; }
       } else {
@@ -1093,7 +1237,9 @@ export class Capture {
       }
       return ct;
     };
-    return this.#file({ ev, sha, total, parts, multipart, partsOwed: multipart, keepRow, pending, reg, arm, by, statement, name, type, at, within,
+    /* `by` and `statement` are strings, `name` and `type` strings or null: the fence refused every other */
+    return this.#file({ ev, sha, total, parts, multipart, partsOwed: multipart, keepRow, pending, reg, arm, by: String(by), statement: String(statement),
+                        name: typeof name === "string" ? name : null, type: typeof type === "string" ? type : null, at, within,
                         judge, firstPart: multipart ? head.subarray(0, headLen) : null,
                         held: onlyPart, settle: () => { tally.release(keptBytes); keptBytes = 0; } });
   }
@@ -1101,10 +1247,22 @@ export class Capture {
   /* R109 (fix round 9; G126; K4835 (2)): the work an upload owes is one job row each, written through the registrar, read as `keepLater` is: the store's
      `registerJob` when it is a function, else the call's, else none (the answer then says so). The rows are written inside the filing transaction, and the
      alarm is armed after its commit. */
+  /** @param {Registrar | null | undefined} registerJob @param {(() => unknown) | null | undefined} armJobs @returns {UploadRegistrar} */
   #registrar(registerJob, armJobs) {
-    const reg = typeof this.registerJob === "function" ? (e) => this.registerJob(e) : typeof registerJob === "function" ? registerJob : null;
+    const reg = typeof this.registerJob === "function"
+      ? /** @param {JobEntry} e @returns {JobAnswer | null} */ (e) => {
+          if (typeof this.registerJob !== "function") throw new TypeError("this.registerJob is not a function");
+          return this.registerJob(e);
+        }
+      : typeof registerJob === "function" ? registerJob : null;
+    /** @returns {Promise<void>} */
     const arm = async () => {
-      const f = typeof this.armJobs === "function" ? () => this.armJobs() : typeof armJobs === "function" ? armJobs : null;
+      const f = typeof this.armJobs === "function"
+        ? /** @returns {unknown} */ () => {
+            if (typeof this.armJobs !== "function") throw new TypeError("this.armJobs is not a function");
+            return this.armJobs();
+          }
+        : typeof armJobs === "function" ? armJobs : null;
       if (reg && f) { try { await f(); } catch { /* an alarm not armed is the backstop's, never the upload's */ } }
     };
     return { reg, arm };
@@ -1116,21 +1274,26 @@ export class Capture {
      sniffs; `multipart` says the file is held in parts, as against one object (past `PROFILE_TEXT_MAX` and `ODF_DIGEST_MAX` `profileOf` reads one object by
      ranges of its head and tail, whatever way it came). `held` is the bytes of a file held as one part, which the upload holds already (the profile reads
      them, never the stored object back, R109); `settle` releases them from the byte ledger once the profile is taken. */
+  /** @param {UploadFiling} filing @returns {Promise<UploadFiledAnswer>} */
   async #file({ ev, sha, total, parts, multipart, partsOwed, keepRow, pending, reg, arm, by, statement, name, type, at, within, judge, firstPart, held = null, settle = null }) {
     /* R109: the rows this upload owes: `reading` always, `unpack` when the profile names `zip` (R110), `keep` when the handover is the row. Called inside the
        filing transaction; a refusal (or a throw) of the registrar rolls the upload back and is answered, never swallowed. */
+    /** @param {UploadProfile | null} profile @returns {boolean} */
     const isZip = (profile) => !!(profile && profile.format && profile.format.format === "zip");
     const carrier = `snapshots/upload-${sha}`, partShas = parts.map((p) => p.sha256);
     /* R109 (fix round 9, G152; K4958): an upload stated over the whole-read ceiling of its kind is never read, so it owes no `reading`; the reader states it
        at once from the sizes (`control-plane` R132). The kind's row is the one the inline gate judges by: a PDF `pdf.bytes`, a CSV `csv.bytes`, a text `text.bytes`,
        every other kind the whole-load row `pdf.bytes`. */
+    /** @param {UploadProfile | null} profile @returns {boolean} */
     const stated = (profile) => !!profile && total > boundOf(...wholeReadRow(wholeReadKind(profile)));
+    /** @param {UploadProfile | null} profile @returns {{ok: true} | UploadJobRefusal} */
     const register = (profile) => {
       if (!reg) return { ok: true };
       const entries = [...(stated(profile) ? [] : [{ kind: "reading", sha, carrier, ...(partsOwed && partShas.length ? { parts: partShas } : {}) }]),
                        ...(isZip(profile) ? [{ kind: "unpack", sha, carrier, ...(partsOwed && partShas.length ? { parts: partShas } : {}) }] : []),
                        ...(keepRow ? [{ kind: "keep", sha, carrier, parts: partShas }] : [])];
       for (const e of entries) {
+        /** @type {JobAnswer | null} */
         let r;
         try { r = reg(e); } catch { r = null; }
         if (!(r && r.ok === true))
@@ -1140,14 +1303,18 @@ export class Capture {
       return { ok: true };
     };
     /* R109: with no registrar the answer says which rows it could not register */
+    /** @param {UploadProfile | null} profile @returns {UploadJobsNote} */
     const jobsNote = (profile) => ({
       ...(stated(profile) ? { reading_stated: true } : {}),
       ...(reg ? {} : { jobs: { not_registered: [...(stated(profile) ? [] : [{ kind: "reading", reason: "NO_REGISTRAR" }]), ...(isZip(profile) ? [{ kind: "unpack", reason: "NO_REGISTRAR" }] : [])] } }),
     });
     /* the profile of the bytes: from the bytes the upload holds when it holds them, else as `profileOf` reads the store */
+    /** @param {string | null} ct @returns {Promise<UploadProfile>} */
     const profileThe = async (ct) => {
       /* a declared text type over bytes the one rule judged not text (`ct` null) is no declaration of a format: the declaration never contradicts the bytes (R107) */
+      /** @param {string | null} judged @returns {string | null} */
       const declaredFor = (judged) => (typeof type === "string" && type !== "" && !(judged == null && profilesAsText(type, 0, false)) ? type : null);
+      /** @type {UploadProfile} */
       const profile = await profileOf({ ev: held ? Capture.#holding(ev, sha, held) : ev, sha, ct, total, multipart, headers: {}, locator: address, view: profileView(this.core),
                                         retrieved: when, origin: "member", parts: multipart && parts.length ? parts : null, firstPart,
                                         /* R107 (fix round 9, G170): the file's name and the declared type reach the format, as for a fetched file (acquisition R17) */
@@ -1156,6 +1323,7 @@ export class Capture {
       else if (ct) profile.source_content_type = null;
       return profile;
     };
+    /** @type {UploadHolds | null | undefined} */
     let holds = null;
     try { holds = await this.provenance?.registerHolds?.({ sha }); } catch { holds = null; }
     /* The record holds the bytes when its register files them or a receipt names them (provenance R5). Bytes merely in
@@ -1165,18 +1333,23 @@ export class Capture {
     const existed = registered || !!(holds && holds.acquired === true);
     const when = typeof at === "string" && ISO_INSTANT.test(at) ? at : stampSecond(this.#instant());
     const address = `upload:${sha}`;
+    /** @returns {UploadReceiptWritten | null} */
     const writeReceipt = () => {
+      /** @type {UploadReceiptRecorded | null | undefined} */
       let r;
       try { r = this.provenance?.recordReceipt?.({ address, addressNorm: address, captureSha: sha, retrieved: when,
                                                     via: UPLOAD_VIA, retrievalLocator: null, by, statement }); }
       catch { r = null; }
       return r && r.recorded === true ? r : null;
     };
+    /** @type {UploadRefusal} */
     const notWritten = { ok: false, reason: "RECEIPT_NOT_WRITTEN", status: 502,
                          detail: localize("capture.index.receipt_not_written", "the acquisition receipt could not be written, so nothing was filed") };
+    /** @param {UploadReceiptWritten} r @returns {UploadReceipt} */
     const receiptOf = (r) => ({ address, via: UPLOAD_VIA, retrieved: when, observation: r.observation ?? null });
     /* a second sighting: the receipt and the rows it owes (one each, by the whole sha, so a second upload leaves the one), in one transaction */
-    const sighting = (profile) => this.#tx(() => { const r = writeReceipt(); if (!r) return notWritten; const j = register(profile); return j.ok === false ? j : { ok: true, receipt: r }; });
+    /** @param {UploadProfile | null} profile @returns {UploadRefusal | UploadJobRefusal | {ok: true, receipt: UploadReceiptWritten}} */
+    const sighting = (profile) => this.#tx(/** @returns {UploadRefusal | UploadJobRefusal | {ok: true, receipt: UploadReceiptWritten}} */ () => { const r = writeReceipt(); if (!r) return notWritten; const j = register(profile); return j.ok === false ? j : { ok: true, receipt: r }; });
     if (registered) {
       /* a second sighting of bytes the record holds: the receipt only, no document, no actor, `within` not called. Its kind is asked of the bytes only when the
          file is over the lowest whole-read row, where it may be stated (a smaller one owes its reading whatever it is). */
@@ -1200,9 +1373,10 @@ export class Capture {
       await arm();
       return { ok: true, existed: true, capture: { sha256: sha, bytes: total }, receipt: receiptOf(r.receipt), document, ...pending, ...jobsNote(profile) };
     }
+    /** @type {UploadRefusal | UploadJobRefusal | WithinRefusal | {ok: true, receipt: UploadReceiptWritten, within?: WithinAnswer | null}} */
     let done;
     try {
-      done = this.#tx(() => {
+      done = this.#tx(/** @returns {UploadRefusal | UploadJobRefusal | WithinRefusal | {ok: true, receipt: UploadReceiptWritten, within?: WithinAnswer | null}} */ () => {
         const r = writeReceipt();
         if (!r) return notWritten;
         this.recordCaptureActor({ captureSha: sha, actor: by, at: when });
@@ -1231,45 +1405,90 @@ export class Capture {
 
   /* R113: the bucket binding when it offers R2's own multipart upload, else null. The parts of a file past the request-body ceiling are written with it
      directly, so the whole is one object under its digest and no part is stored as an object of its own. */
+  /** @returns {UploadPartedBucket | null} */
   #partedBucket() {
     const b = this.env && this.env.CAPTURES;
-    return b && typeof b.createMultipartUpload === "function" && typeof b.resumeMultipartUpload === "function" ? b : null;
+    return Capture.#offersParts(b) ? b : null;
+  }
+  /* R113: whether the binding offers R2's own multipart upload: both its calls are functions. */
+  /** @param {unknown} b @returns {b is UploadPartedBucket} */
+  static #offersParts(b) {
+    return !!b && (typeof b === "object" || typeof b === "function") && "createMultipartUpload" in b && typeof b.createMultipartUpload === "function"
+      && "resumeMultipartUpload" in b && typeof b.resumeMultipartUpload === "function";
   }
 
   /* R113: the object key of a digest in the evidence bucket, which record-core fixes (its R38) and the composition root knows: handed by the caller as `key`
      (the function the door hands `op=capture`), else the store's `evidenceKey`, assigned as `keepLater` is. Null when neither is given. */
+  /** @param {PartedKey | null | undefined} key @returns {PartedKey | null} */
   #partedKey(key) {
-    return typeof key === "function" ? key : typeof this.evidenceKey === "function" ? (d) => this.evidenceKey(d) : null;
+    return typeof key === "function" ? key : typeof this.evidenceKey === "function"
+      ? /** @param {string} d @returns {string} */ (d) => {
+          if (typeof this.evidenceKey !== "function") throw new TypeError("this.evidenceKey is not a function");
+          return this.evidenceKey(d);
+        }
+      : null;
   }
 
   /* R113: the session a member may use: refused when unknown to this instance or another member's (an unseen session and an unknown one read alike), or past
      its expiry (then aborted here, its row removed). Answers `{row}` or `{refusal}`. */
+  /** @param {unknown} upload @param {unknown} by @param {UploadPartedBucket | null} bucket @param {PartedKey | null} key @returns {Promise<PartedFound>} */
   async #partedRow(upload, by, bucket, key) {
     const fenced = Capture.#fence({ by, statement: "-", name: null, type: null, op: "captureupload" });
     if (fenced) return { refusal: fenced };
-    const row = typeof upload === "string" && upload ? this.#one(`SELECT * FROM parted_uploads WHERE upload = ?`, upload) : null;
-    if (!row || memberIdOf(row.by) !== memberIdOf(by))
+    const found = typeof upload === "string" && upload ? this.#one(`SELECT * FROM parted_uploads WHERE upload = ?`, upload) : null;
+    if (!found || memberIdOf(found.by) !== memberIdOf(by))
       return { refusal: { ok: false, reason: "UPLOAD_UNKNOWN", status: 404,
                           detail: localize("capture.index.upload_unknown", "your group's Civicsmith holds no upload in parts under that name for you; begin it again") } };
+    const row = Capture.#partedOf(found);
     if (row.expires <= stampSecond(this.#instant())) {
       await this.#partedDrop(row, bucket, key);
       return { refusal: { ok: false, reason: "UPLOAD_EXPIRED", status: 410,
                           detail: localize("capture.index.upload_expired", "this upload was left open too long, so it was aborted and holds nothing; begin it again") } };
     }
+    /** @type {PartedPart[]} */
     let parts = [];
-    try { parts = JSON.parse(row.parts); } catch { parts = []; }
+    /* `String` is the reading `JSON.parse` makes of its argument itself */
+    try { parts = Capture.#partsOf(JSON.parse(String(found.parts))); } catch { parts = []; }
     return { row: { ...row, parts } };
+  }
+
+  /* R113: a row of `parted_uploads` read back, each column as this module wrote it (`beginPartedUpload`): the text columns strings (`name`, `type`, `r2` and
+     `hash_state` strings or null) and `bytes` and `part_bytes` numbers, so each is answered as it is read. */
+  /** @param {Row} row @returns {PartedHead} */
+  static #partedOf(row) {
+    /** @param {SqlValue | undefined} v @returns {string} */
+    const text = (v) => (typeof v === "string" ? v : String(v));
+    /** @param {SqlValue | undefined} v @returns {string | null} */
+    const textOrNull = (v) => (typeof v === "string" ? v : null);
+    /** @param {SqlValue | undefined} v @returns {number} */
+    const count = (v) => (typeof v === "number" ? v : Number(v));
+    return { upload: text(row.upload), sha256: text(row.sha256), bytes: count(row.bytes), part_bytes: count(row.part_bytes), by: text(row.by),
+             statement: text(row.statement), name: textOrNull(row.name), type: textOrNull(row.type), r2: textOrNull(row.r2), state: text(row.state),
+             hash_state: textOrNull(row.hash_state), created: text(row.created), expires: text(row.expires) };
+  }
+
+  /* R113: the parts a session's row keeps, as `putUploadPart` writes them (a list of `{sha256, etag, bytes}`); a list not of that shape is none. */
+  /** @param {unknown} v @returns {PartedPart[]} */
+  static #partsOf(v) {
+    /** @param {unknown} p @returns {p is PartedPart} */
+    const isPart = (p) => !!p && typeof p === "object" && "sha256" in p && typeof p.sha256 === "string" && "bytes" in p && typeof p.bytes === "number"
+      && "etag" in p && (p.etag === null || typeof p.etag === "string");
+    /** @type {unknown[]} */
+    const list = Array.isArray(v) ? v : [];
+    return list.every(isPart) ? list : [];
   }
 
   /* R113 (G173): the live state of an open upload whose `parts` are put: the one this instance holds when it holds the right one, else taken up again from the
      digest kept with the row. Null only when the row's state is missing or does not describe the parts held (an upload begun before the state was kept, or a
      row that was altered): then the digest of the parts so far cannot be told and the caller answers `UPLOAD_LOST`. */
+  /** @param {PartedRow} row @returns {PartedLive | null} */
   #liveOf(row) {
     const held = row.parts.length, have = this.#parted.get(row.upload);
     if (have && have.next === held) return have;
     if (held === 0) return have ?? null;
     const hasher = typeof row.hash_state === "string" ? resumedOf(row.hash_state) : null;
     if (!hasher || hasher.length !== row.parts.reduce((n, p) => n + p.bytes, 0)) return null;
+    /** @type {PartedLive} */
     const live = { hasher, next: held, busy: have ? have.busy : false, whole: null };
     this.#parted.set(row.upload, live);
     return live;
@@ -1277,6 +1496,7 @@ export class Capture {
 
   /* R113: abort what a session holds in R2 (when its upload is still open) and remove its row and its live state. True when it is gone; false when the bucket
      would not abort, the row then staying for the next sweep. */
+  /** @param {PartedHead} row @param {UploadPartedBucket | null} bucket @param {PartedKey | null} key @returns {Promise<boolean>} */
   async #partedDrop(row, bucket, key) {
     if (row.state === "open" && row.r2 && bucket) {
       try { await bucket.resumeMultipartUpload(key ? key(row.sha256) : row.sha256, row.r2).abort(); }
@@ -1289,13 +1509,14 @@ export class Capture {
 
   /** R113: aborts the sessions of uploads in parts that were left open past their expiry (`PARTED_UPLOAD_TTL_MS` after their begin), at most `PARTED_SWEEP_MAX`
    *  at a time, oldest first; each one's multipart upload is aborted in R2 and its row removed, so an abandoned upload holds nothing. A session whose abort the
-   *  bucket refuses is left for the next call. Run at each begin; a caller may run it too. Never throws. */
+   *  bucket refuses is left for the next call. Run at each begin; a caller may run it too. Never throws.
+   *  @param {{key?: PartedKey | null | undefined}} [args] @returns {Promise<{ok: boolean, aborted: number}>} */
   async expireUploads({ key = null } = {}) {
     try {
       const bucket = this.#partedBucket(), keyOf = this.#partedKey(key);
       const due = this.#rows(`SELECT * FROM parted_uploads WHERE expires <= ? ORDER BY expires, upload LIMIT ?`, stampSecond(this.#instant()), PARTED_SWEEP_MAX);
       let aborted = 0;
-      for (const row of due) if (await this.#partedDrop(row, bucket, keyOf)) aborted++;
+      for (const row of due) if (await this.#partedDrop(Capture.#partedOf(row), bucket, keyOf)) aborted++;
       return { ok: true, aborted };
     } catch { return { ok: false, aborted: 0 }; }
   }
@@ -1307,13 +1528,15 @@ export class Capture {
    *  `sha256` and the answer is `{ok: true, upload, sha256, bytes, part_bytes, parts, next: 0, held: false, expires}`: the browser cuts the file into `parts`
    *  parts of `part_bytes` bytes (the last the remainder) and sends them in order. When the evidence store already holds an object of that digest and size
    *  the answer is `held: true` with no parts to send, and the completion files it. A second begin of the same file by the same member abandons the first.
-   *  Session state is this module's table `parted_uploads` (it holds no byte); a session left open past `PARTED_UPLOAD_TTL_MS` is aborted. */
+   *  Session state is this module's table `parted_uploads` (it holds no byte); a session left open past `PARTED_UPLOAD_TTL_MS` is aborted.
+   *  @param {{sha256?: unknown, bytes?: unknown, statement?: unknown, name?: unknown, type?: unknown, by?: unknown, bounds?: UploadBounds | null | undefined, key?: PartedKey | null | undefined}} [args]
+   *  @returns {Promise<PartedBegun | UploadFenceRefusal | UploadStorageAbsent | UploadTooLarge | PartedRefusal>} */
   async beginPartedUpload({ sha256 = null, bytes = null, statement, name = null, type = null, by, bounds = null, key = null } = {}) {
     const fenced = Capture.#fence({ by, statement, name, type, op: "captureuploadbegin" });
     if (fenced) return fenced;
     if (typeof sha256 !== "string" || !HEX64.test(sha256))
       return Capture.#missingArgument("captureuploadbegin", "sha256", localize("capture.index.shape_sha256_whole", "64 lowercase hex characters, the digest of the whole file"), sha256);
-    if (!Number.isSafeInteger(bytes) || bytes < 1)
+    if (typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 1)
       return Capture.#missingArgument("captureuploadbegin", "bytes", localize("capture.index.shape_bytes", "the file's size in bytes, a whole number from 1"), bytes);
     const ev = this.core && typeof this.core.evidenceStore === "function" ? this.core.evidenceStore() : null;
     if (!ev) return Capture.#storageAbsent();
@@ -1326,12 +1549,14 @@ export class Capture {
                detail: localize("capture.index.parted_unavailable", "your group's Civicsmith cannot take a file in parts (its evidence bucket offers no multipart upload, or its key is not known), so nothing was written") };
     await this.expireUploads({ key });
     /* the same member's earlier session for this file is abandoned: a restarted upload begins clean */
-    for (const old of this.#rows(`SELECT * FROM parted_uploads WHERE by = ? AND sha256 = ?`, by, sha256)) await this.#partedDrop(old, bucket, keyOf);
+    /* `String(by)`: the fence admitted only a string */
+    for (const old of this.#rows(`SELECT * FROM parted_uploads WHERE by = ? AND sha256 = ?`, String(by), sha256)) await this.#partedDrop(Capture.#partedOf(old), bucket, keyOf);
     const reqMax = Capture.#lowered(PLATFORM_FIGURES.request_body_max.value, bounds && bounds.request);
     const partBytes = Math.max(1, Math.min(Capture.#lowered(PARTED_PART_BYTES, bounds && bounds.part), reqMax));
     const count = Math.ceil(bytes / partBytes);
     let held = false;
-    try { const h = await ev.head(sha256); held = !!(h && h.size === bytes); } catch { held = false; }
+    try { const h = await ev.head(sha256); held = !!(h && (typeof h === "object" || typeof h === "function") && "size" in h && h.size === bytes); } catch { held = false; }
+    /** @type {string | null} */
     let r2 = null;
     if (!held) {
       try { r2 = (await bucket.createMultipartUpload(keyOf(sha256))).uploadId; }
@@ -1357,7 +1582,9 @@ export class Capture {
    *  `PART_OUT_OF_ORDER` (answering `next`); a part already put, put again, is idempotent, answered `existed: true` and stored once, and one put again with other
    *  bytes is `PART_CONFLICT`. The part is held once in memory (the byte `ledger` counts it) and written to R2's upload before it is recorded. If this instance
    *  has been taken out of memory between parts, the digest of the parts so far is taken up again from the upload's row (G173), so the next part is accepted
-   *  whatever the pause; only an upload whose row cannot say that digest is aborted and answered `UPLOAD_LOST`: begin again. */
+   *  whatever the pause; only an upload whose row cannot say that digest is aborted and answered `UPLOAD_LOST`: begin again.
+   *  @param {{upload?: unknown, index?: unknown, bytes?: UploadBytes, sha256?: unknown, by?: unknown, declared?: unknown, ledger?: UploadLedger | null | undefined, key?: PartedKey | null | undefined}} [args]
+   *  @returns {Promise<PartedPut | UploadFenceRefusal | PartedRefusal>} */
   async putUploadPart({ upload = null, index = null, bytes, sha256 = null, by, declared = null, ledger = null, key = null } = {}) {
     const tally = Capture.#tally(ledger);
     const reader = uploadReader(bytes);
@@ -1365,6 +1592,7 @@ export class Capture {
        sending reads the answer and not a closed connection; a body past the part size is cut there (cancelled), as before. The part size is the row's once the
        row is read, the platform's upper figure before. */
     let drainTo = PARTED_PART_BYTES, drained = 0;
+    /** @template T @param {T} answer @returns {Promise<T>} */
     const stop = async (answer) => {
       if (!reader) return answer;
       try {
@@ -1382,7 +1610,7 @@ export class Capture {
       const fenced = Capture.#fence({ by, statement: "-", name: null, type: null, op: "captureuploadpart" });
       if (fenced) return await stop(fenced);
       if (typeof upload !== "string" || !upload) return await stop(Capture.#missingArgument("captureuploadpart", "upload", localize("capture.index.shape_upload_name", "the upload's name, as the begin answered it"), upload));
-      if (!Number.isSafeInteger(index) || index < 0)
+      if (typeof index !== "number" || !Number.isSafeInteger(index) || index < 0)
         return await stop(Capture.#missingArgument("captureuploadpart", "index", localize("capture.index.shape_part_index", "a whole number from 0, the part's place in the file"), index));
       if (typeof sha256 !== "string" || !HEX64.test(sha256))
         return await stop(Capture.#missingArgument("captureuploadpart", "sha256", localize("capture.index.shape_sha256_part", "64 lowercase hex characters, the digest of this part"), sha256));
@@ -1397,7 +1625,7 @@ export class Capture {
       if (index >= count)
         return await stop(Capture.#missingArgument("captureuploadpart", "index", localize("capture.index.shape_part_index_last", "a whole number from 0 to {last}", { last: String(count - 1) }), index));
       if (index < row.parts.length) {
-        if (row.parts[index].sha256 === sha256) return await stop({ ok: true, existed: true, index, next: row.parts.length, parts: count });
+        if (row.parts[index]?.sha256 === sha256) return await stop({ ok: true, existed: true, index, next: row.parts.length, parts: count });
         return await stop({ ok: false, reason: "PART_CONFLICT", status: 409, index, next: row.parts.length,
                             detail: localize("capture.index.part_conflict", "that part was already put with other bytes, so this one was refused") });
       }
@@ -1415,9 +1643,10 @@ export class Capture {
         return await stop({ ok: false, reason: "PART_IN_PROGRESS", status: 409, index,
                             detail: localize("capture.index.part_in_progress", "a part of this upload is still arriving; send the next one when it is answered") });
       const expected = index === count - 1 ? row.bytes - index * row.part_bytes : row.part_bytes;
+      /** @param {number} size @returns {PartedRefusal} */
       const wrongSize = (size) => ({ ok: false, reason: "PART_SIZE", status: size > expected ? 413 : 400, index, size, bound: expected,
                                      detail: localize("capture.index.part_size", "a part must be exactly {bound} bytes (the last one the rest of the file), and this one is not; nothing was stored", { bound: String(expected) }) });
-      if (Number.isSafeInteger(declared) && declared !== expected) return await stop(wrongSize(declared));
+      if (typeof declared === "number" && Number.isSafeInteger(declared) && declared !== expected) return await stop(wrongSize(declared));
       if (!reader) return { ok: false, reason: "NO_BODY", status: 400, detail: localize("capture.index.upload_no_bytes", "the upload carried no bytes; nothing was written") };
       live.busy = true;
       try {
@@ -1442,14 +1671,21 @@ export class Capture {
         if (partDigest !== sha256)
           return { ok: false, reason: "PART_DIGEST_MISMATCH", status: 400, index, expected: sha256, got: partDigest,
                    detail: localize("capture.index.part_digest_mismatch", "the part does not hash to the digest given for it, so nothing was stored; send it again") };
+        /** @type {string | null} */
         let etag;
-        try { etag = (await bucket.resumeMultipartUpload(keyOf(row.sha256), row.r2).uploadPart(index + 1, buf)).etag ?? null; }
+        try {
+          /* a bucket and a key there, as at the begin that opened this row; were either gone, the call would throw here, as it always has */
+          if (!bucket) throw new TypeError("Cannot read properties of null (reading 'resumeMultipartUpload')");
+          if (!keyOf) throw new TypeError("keyOf is not a function");
+          etag = (await bucket.resumeMultipartUpload(keyOf(row.sha256), row.r2).uploadPart(index + 1, buf)).etag ?? null;
+        }
         catch {
           return { ok: false, reason: "PART_NOT_STORED", status: 502, index,
                    detail: localize("capture.index.part_not_stored", "the evidence store would not take the part, so nothing was recorded; send it again") };
         }
         live.hasher.update(buf);
         live.next = index + 1;
+        /** @type {PartedPart[]} */
         const parts = [...row.parts, { sha256, etag, bytes: expected }];
         /* the part and the digest through it are recorded together (G173): the row never names a part its state does not include */
         this.#tx(() => this.#sql.exec(`UPDATE parted_uploads SET parts = ?, hash_state = ? WHERE upload = ?`, JSON.stringify(parts), live.hasher.snapshot(), row.upload));
@@ -1464,12 +1700,14 @@ export class Capture {
    *  nothing is held and the answer is `WHOLE_DIGEST_MISMATCH`. Then R2's upload is completed, making one object under the whole's digest, and the file is
    *  filed exactly as `uploadCapture` files one that came in a request (R86, R108, R109): one receipt, the actor, one job row through the registrar and `within`
    *  in one transaction, and the same answer, the document carrying no `parts` (the whole is one object). A retry after a refusal in the filing files the
-   *  object already complete. */
+   *  object already complete.
+   *  @param {{upload?: unknown, parts?: unknown, by?: unknown, within?: WithinFn | null | undefined, at?: unknown, registerJob?: Registrar | null | undefined, armJobs?: (() => unknown) | null | undefined, key?: PartedKey | null | undefined}} [args]
+   *  @returns {Promise<UploadFiledAnswer | UploadFenceRefusal | UploadStorageAbsent | PartedRefusal>} */
   async completePartedUpload({ upload = null, parts = null, by, within = null, at = null, registerJob = null, armJobs = null, key = null } = {}) {
     const fenced = Capture.#fence({ by, statement: "-", name: null, type: null, op: "captureuploadcomplete" });
     if (fenced) return fenced;
     if (typeof upload !== "string" || !upload) return Capture.#missingArgument("captureuploadcomplete", "upload", localize("capture.index.shape_upload_name", "the upload's name, as the begin answered it"), upload);
-    const named = Array.isArray(parts) ? parts.map((p) => (p && typeof p === "object" ? p.sha256 : p)) : null;
+    const named = Array.isArray(parts) ? parts.map((/** @type {unknown} */ p) => (p && typeof p === "object" ? ("sha256" in p ? p.sha256 : undefined) : p)) : null;
     if (!named || !named.every((d) => typeof d === "string" && HEX64.test(d)))
       return Capture.#missingArgument("captureuploadcomplete", "parts", localize("capture.index.shape_parts_digests", "the list of the parts' digests, in order, each 64 lowercase hex characters"), parts);
     const bucket = this.#partedBucket(), keyOf = this.#partedKey(key);
@@ -1479,6 +1717,7 @@ export class Capture {
     const ev = this.core && typeof this.core.evidenceStore === "function" ? this.core.evidenceStore() : null;
     if (!ev) return Capture.#storageAbsent();
     if (row.state === "open") {
+      /** @type {number[]} */
       const missing = []; for (let i = 0; i < count; i++) if (!row.parts[i]) missing.push(i);
       if (missing.length)
         return { ok: false, reason: "PARTS_MISSING", status: 409, missing, next: row.parts.length,
@@ -1500,7 +1739,12 @@ export class Capture {
         return { ok: false, reason: "WHOLE_DIGEST_MISMATCH", status: 400, expected: claimed, got: got64,
                  detail: localize("capture.index.whole_digest_mismatch", "the parts, taken in order, do not hash to the digest declared for the file, so the upload was aborted and nothing was held") };
       }
-      try { await bucket.resumeMultipartUpload(keyOf(row.sha256), row.r2).complete(row.parts.map((p, i) => ({ partNumber: i + 1, etag: p.etag }))); }
+      try {
+        /* a bucket and a key there, as at the begin that opened this row; were either gone, the call would throw here, as it always has */
+        if (!bucket) throw new TypeError("Cannot read properties of null (reading 'resumeMultipartUpload')");
+        if (!keyOf) throw new TypeError("keyOf is not a function");
+        await bucket.resumeMultipartUpload(keyOf(row.sha256), row.r2).complete(row.parts.map((p, i) => ({ partNumber: i + 1, etag: p.etag })));
+      }
       catch {
         await this.#partedDrop(row, bucket, keyOf);
         return { ok: false, reason: "UPLOAD_NOT_COMPLETED", status: 502,
@@ -1510,6 +1754,7 @@ export class Capture {
       this.#parted.delete(row.upload);
     }
     /* the object is whole under its digest: file it. Its head is read as a range, which is all the profile asks of a file past one part. */
+    /** @type {Uint8Array | null} */
     let head = null;
     try {
       const o = await ev.get(row.sha256, { range: { offset: 0, length: UPLOAD_HEAD } });
@@ -1519,6 +1764,7 @@ export class Capture {
       return { ok: false, reason: "UPLOAD_NOT_STORED", status: 502,
                detail: localize("capture.index.file_bytes_unreadable", "the file's bytes could not be read whole or held under their own digest, so nothing was written") };
     const { reg, arm } = this.#registrar(registerJob, armJobs);
+    /** @returns {Promise<string | null>} */
     const judge = async () => textTypeOf({ bytes: withoutCutCodePoint(head), type: row.type, name: row.name });
     const filed = await this.#file({ ev, sha: row.sha256, total: row.bytes, parts: [], multipart: false, partsOwed: false, keepRow: false, pending: {}, reg, arm,
                                      by: row.by, statement: row.statement, name: row.name, type: row.type, at, within, judge, firstPart: head });
@@ -1528,14 +1774,16 @@ export class Capture {
 
   /** R113: abandons an upload sent in parts: R2's upload is aborted and the session removed, so it holds nothing. `{upload, by}`. Idempotent: a session this
    *  member does not hold answers `{ok: true, aborted: false}`. A bucket that will not abort answers `UPLOAD_NOT_ABORTED` (502) and the session stays, to be
-   *  swept at its expiry. */
+   *  swept at its expiry.
+   *  @param {{upload?: unknown, by?: unknown, key?: PartedKey | null | undefined}} [args]
+   *  @returns {Promise<{ok: true, aborted: boolean} | UploadFenceRefusal | PartedRefusal>} */
   async abortPartedUpload({ upload = null, by, key = null } = {}) {
     const fenced = Capture.#fence({ by, statement: "-", name: null, type: null, op: "captureuploadabort" });
     if (fenced) return fenced;
     if (typeof upload !== "string" || !upload) return Capture.#missingArgument("captureuploadabort", "upload", localize("capture.index.shape_upload_name", "the upload's name, as the begin answered it"), upload);
     const row = typeof upload === "string" && upload ? this.#one(`SELECT * FROM parted_uploads WHERE upload = ?`, upload) : null;
     if (!row || memberIdOf(row.by) !== memberIdOf(by)) return { ok: true, aborted: false };
-    if (!(await this.#partedDrop(row, this.#partedBucket(), this.#partedKey(key))))
+    if (!(await this.#partedDrop(Capture.#partedOf(row), this.#partedBucket(), this.#partedKey(key))))
       return { ok: false, reason: "UPLOAD_NOT_ABORTED", status: 502,
                detail: localize("capture.index.parted_not_aborted", "the evidence store would not abort the upload; it stays open and is aborted at its expiry") };
     return { ok: true, aborted: true };
@@ -1545,8 +1793,11 @@ export class Capture {
      fetched (provenance R63): no fetched letter, no header, no transport. She is its actor, never its source (`sources`
      R12): the source is the uploader's receipt, naming no member; her words on where it came from, and the name she gave
      it, travel as her statements, never as evidence of their truth. The file is named from the digest. */
+  /** @param {{sha: string, total: number, parts: UploadPart[], by: string, at: string, statement: string, name: string | null, profile: UploadProfile}} upload
+   *  @returns {UploadDocument} */
   #uploadedDocument({ sha, total, parts, by, at, statement, name, profile }) {
     const file = `snapshots/upload-${sha}`;
+    /** @param {string} text @returns {UploadStatement} */
     const said = (text) => ({ text, words_of: by, evidence_of_truth: false });
     return {
       file, locator: `upload:${sha}`, retrieved: at,
