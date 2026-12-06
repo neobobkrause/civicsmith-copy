@@ -24,10 +24,13 @@ import { validAt } from "../civil-time/index.mjs";
 import { LAW_RELATIONS_CHECKS, refusal } from "./checks.mjs";
 import { LAW_SCHEMA, LAW_TABLES, migrateLaw } from "./schema.mjs";
 import { word, localize } from "../setup-words/index.mjs";
-/** @import { SqlValue } from "../record-core/index.mjs" */
+/** @import { SqlValue, RecordCore, TableEntry } from "../record-core/index.mjs" */
+/** @import { Membership } from "../membership/index.mjs" */
+/** @import { Citation, Citations } from "../idspaces.mjs" */
 /** @import { Reason, Refusal, Undetermined } from "../civil-time/kinds.mjs" */
 /** @import { ProposalState } from "../record-grammar/labels.mjs" */
 /** @import { LawRefusal } from "./checks.mjs" */
+/** @import { SqlBinding } from "./schema.mjs" */
 
 /* ---- the kinds this module accepts and hands back ---- */
 
@@ -46,38 +49,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /**
  * The host's SQL handle, the part this module uses: `exec` runs one statement with its bindings and answers its rows
  * (R13, R16).
- * @typedef {{readonly exec: (query: string, ...bindings: SqlValue[]) => Iterable<StoreRow, undefined, undefined>}} LawSql
- */
-/**
- * What `record-core` answers a table declaration: `ok: true`, or its refusal naming the table and who holds it (R15).
- * @typedef {Object} DeclareAnswer
- * @property {boolean} ok
- * @property {string} [code]
- * @property {string} [reason]
- * @property {string | null} [table]
- * @property {string} [declaredBy]
- */
-/**
- * The host's `record`: `record-core`'s services, the two this module calls (R13, R15): `transact` runs `fn` as one
- * transaction.
- * @typedef {{readonly transact: <T>(fn: () => T) => T,
- *   readonly declareTable: (module: string, tables: LawTableDeclaration[]) => DeclareAnswer}} LawRecordServices
- */
-/**
- * One table as this module declares it to `record-core` (R15): `LAW_TABLES`' entry with its own copy of the keys.
- * @typedef {Object} LawTableDeclaration
- * @property {string} name
- * @property {string[]} keys
- * @property {"clear"} purge
- * @property {"none"} expunge
- * @property {"admin-only"} export
- * @property {"group"} sight
- * @property {"stored"} derive
- * @property {true} version_chain
- */
-/**
- * The host's `membership`: whether a viewer may see a bundle (R11, R19).
- * @typedef {{readonly inSight: (bundleId: string, viewer: Viewer) => boolean}} LawMembership
+ * @typedef {{readonly exec: (query: string, ...bindings: SqlBinding[]) => Iterable<StoreRow, undefined, undefined>}} LawSql
  */
 /**
  * A content row as the host's `content` answers it, the parts this module reads (R2, R4).
@@ -126,43 +98,20 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {string | null} why
  */
 /**
- * A court citation as `id-spaces` reads it (its R27), through the host's `recognise` (R4).
- * @typedef {Object} CitationRead
- * @property {number} volume
- * @property {string} reporter
- * @property {number} page
- * @property {number} start
- * @property {number} end
- */
-/**
- * The host's `recognise`: the court citations a text states (R4).
- * @typedef {Object} Recognised
- * @property {CitationRead[]} [citations]
- */
-/**
  * A match the keyed lookup's service named, as `acquisition.citationLookup` answers it (R4).
- * @typedef {Object} LookupMatch
- * @property {string | null} [case_name]
- * @property {string | null} [court]
- * @property {string | null} [date]
- * @property {string | null} [address]
- * @property {string} [basis]
+ * @typedef {{readonly case_name?: string | null | undefined, readonly court?: string | null | undefined,
+ *   readonly date?: string | null | undefined, readonly address?: string | null | undefined,
+ *   readonly basis?: string | undefined}} LookupMatch
  */
 /**
  * A citation the keyed lookup's service found, as `acquisition.citationLookup` answers it (R4).
- * @typedef {Object} LookupCitation
- * @property {string | null} [citation]
- * @property {LookupMatch[]} [matches]
- * @property {boolean} [verified]
+ * @typedef {{readonly citation?: string | null | undefined, readonly matches?: readonly LookupMatch[] | undefined,
+ *   readonly verified?: boolean | undefined}} LookupCitation
  */
 /**
  * The host's `citationLookup` answer: the service's citations, or why there are none (R4).
- * @typedef {Object} LookupAnswer
- * @property {boolean} ok
- * @property {string} [reason]
- * @property {string | null} [service]
- * @property {LookupCitation[]} [citations]
- * @property {string} [label]
+ * @typedef {{readonly ok: boolean, readonly reason?: string | undefined, readonly service?: string | null | undefined,
+ *   readonly citations?: readonly LookupCitation[] | undefined, readonly label?: string | undefined}} LookupAnswer
  */
 /**
  * A refusal the host mints and this module hands back as the host gives it ("the host's" in the requirements).
@@ -173,10 +122,10 @@ import { word, localize } from "../setup-words/index.mjs";
  * `readonly`; `when` is the clock, an instant to the second.
  * @typedef {{
  *   readonly sql: LawSql,
- *   readonly record: LawRecordServices,
- *   readonly membership: LawMembership,
- *   readonly rows: (query: string, ...bindings: SqlValue[]) => StoreRow[],
- *   readonly one: (query: string, ...bindings: SqlValue[]) => StoreRow | null | undefined,
+ *   readonly record: RecordCore,
+ *   readonly membership: Membership,
+ *   readonly rows: (query: string, ...bindings: SqlBinding[]) => StoreRow[],
+ *   readonly one: (query: string, ...bindings: SqlBinding[]) => StoreRow | null | undefined,
  *   readonly row: (id: string) => StandardRow | null | undefined,
  *   readonly texts: (id: string) => readonly string[],
  *   readonly readable: (id: string, viewer: Viewer) => boolean,
@@ -189,7 +138,7 @@ import { word, localize } from "../setup-words/index.mjs";
  *   readonly eventWhen: (event: string, viewer: Viewer) => EventDay | null | undefined,
  *   readonly gradeOf: (ids: readonly string[]) => Ceiling,
  *   readonly zone: () => string,
- *   readonly recognise: (text: string) => Recognised,
+ *   readonly recognise: (text: string) => Citations,
  *   readonly citationLookup: (args: {text: string, viewer: Viewer}) => Promise<LookupAnswer | null | undefined>,
  *   readonly idsAtKey: (key: string, portion: string | null) => readonly string[],
  *   readonly idsOfKind: (kind: string, limit: number) => readonly string[],
@@ -457,7 +406,7 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {string | null} [reason]
  * @property {string} [says]
  * @property {string | null} [service]
- * @property {LookupCitation[]} [citations]
+ * @property {readonly LookupCitation[]} [citations]
  * @property {false} [verified]
  * @property {string} [label]
  */
@@ -650,7 +599,7 @@ const reasonFault = (r) => (typeof r !== "string" || !r.trim() ? word("law-relat
  * The rows one statement reads back from `table`, one of this module's own tables (R15), each as stored, through the
  * host's `rows`: its reader decodes them (R2). `table` names the table the statement reads.
  * @carriestable
- * @param {string} table @param {LawHost} host @param {string} query @param {...SqlValue} bindings
+ * @param {string} table @param {LawHost} host @param {string} query @param {...SqlBinding} bindings
  * @returns {unknown[]}
  */
 function storedRows(table, host, query, ...bindings) { return host.rows(query, ...bindings); }
@@ -658,7 +607,7 @@ function storedRows(table, host, query, ...bindings) { return host.rows(query, .
  * The row one statement reads back from `table`, one of this module's own tables (R15), as stored, through the host's
  * `one`, or what `one` answers for none.
  * @carriestable
- * @param {string} table @param {LawHost} host @param {string} query @param {...SqlValue} bindings
+ * @param {string} table @param {LawHost} host @param {string} query @param {...SqlBinding} bindings
  * @returns {unknown}
  */
 function storedRow(table, host, query, ...bindings) { return host.one(query, ...bindings); }
@@ -744,9 +693,12 @@ export class LawRecords {
     migrateLaw(host.sql);
     /* a refusal (another module holding one of the five, or a second construction over one record) is a defect of the
        wiring, as content's is, and throws */
-    const declared = host.record.declareTable(MODULE, LAW_TABLES.map((t) => ({ name: t.name, keys: [...t.keys], purge: t.purge, expunge: t.expunge,
-                                                                  export: t.export, sight: t.sight, derive: t.derive,
-                                                                  version_chain: t.version_chain })));
+    /** @type {(string | TableEntry)[]} */
+    const tables = [];
+    for (const t of LAW_TABLES)
+      tables.push({ name: t.name, keys: [...t.keys], purge: t.purge, expunge: t.expunge, export: t.export, sight: t.sight,
+                    derive: t.derive, version_chain: t.version_chain });
+    const declared = host.record.declareTable(MODULE, tables);
     if (declared && declared.ok === false)
       throw new Error(`law-relations: record-core refused its tables: ${declared.code || declared.reason}`
                       + `${declared.table ? ` (${declared.table}, held by ${declared.declaredBy ?? "?"})` : ""}`);
@@ -1266,7 +1218,7 @@ export class LawRecords {
    *  reads at most 2,000 court standards, saying so past it, and writes nothing.
    *  @param {{citation?: unknown, viewer?: Viewer, lookup?: unknown}} [args] @returns {Promise<CitationResolved>} */
   async resolveCourtCitation({ citation = null, viewer = null, lookup = false } = {}) {
-    /** @type {CitationRead | Fields | null} */
+    /** @type {Citation | Fields | null} */
     const read = typeof citation === "string" ? (this.k.recognise(citation).citations || [])[0] || null
       : isObj(citation) ? citation : null;
     const reporter = read ? read.reporter : null;

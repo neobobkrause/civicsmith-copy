@@ -8,11 +8,15 @@ import { LAW_RELATIONS, LAW_RELATIONS_CHECKS, EDITION_MAX } from "../../../src/l
 import { proposalLabel } from "../../../src/record-grammar/labels.mjs";
 
 /* Two statutes with a portion each. */
+/** @param {{standard: (opts: {portion: string, key: string, kind?: string, project?: string | null}) => {id: string, t: string}}} w
+ *  @param {{kind?: string, project?: string | null}} [extra] */
 function two(w, extra = {}) {
   const a = w.standard({ portion: "10(a)", key: "/eli/x/1/10", ...extra });
   const b = w.standard({ portion: "20(b)", key: "/eli/x/1/20", ...extra });
   return { a: a.id, b: b.id, at: a.t, bt: b.t };
 }
+/** @import { LawCode } from "../../../src/law-relations/checks.mjs" */
+/** @param {{check?: unknown, translation?: unknown}} r @param {LawCode} code */
 const rowOf = (r, code) => assert.deepEqual([r.check, r.translation], [LAW_RELATIONS_CHECKS[code].check,
                                                                        LAW_RELATIONS_CHECKS[code].translation], code);
 

@@ -7,6 +7,10 @@
  * row recorded before it. */
 
 /** @import { SqlValue } from "../record-core/index.mjs" */
+/**
+ * A value this module binds to a statement: an id or other text, a count, or none.
+ * @typedef {string | number | null} SqlBinding
+ */
 
 export const LAW_SCHEMA = `
 -- R1, R2: a law relation from one standard (or a portion of it) to another, recorded by a member's act. 'class' keeps
@@ -94,7 +98,7 @@ const CLASSES = { purge: "clear", expunge: "none", export: "admin-only", sight: 
  */
 /**
  * The SQL handle `migrateLaw` runs its statements through: `exec` runs one and answers its rows.
- * @typedef {{readonly exec: (query: string, ...bindings: SqlValue[]) => Iterable<{readonly [column: string]: SqlValue}, undefined, undefined>}} SchemaSql
+ * @typedef {{readonly exec: (query: string, ...bindings: SqlBinding[]) => Iterable<{readonly [column: string]: SqlValue}, undefined, undefined>}} SchemaSql
  */
 /** @type {readonly LawTable[]} */
 export const LAW_TABLES = Object.freeze([

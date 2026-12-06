@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { seeded, V, MACHINE, REASON, codeOf } from "./fixture.mjs";
 import { COURT_LINKS, TREATMENTS, LINK_TARGET_KINDS, CONNECTION_KINDS, LAW_RELATIONS_CHECKS } from "../../../src/law-relations/index.mjs";
 
+/** @import { LawCode } from "../../../src/law-relations/checks.mjs" */
+/** @param {{check?: unknown, translation?: unknown}} r @param {LawCode} code */
 const rowOf = (r, code) => assert.deepEqual([r.check, r.translation], [LAW_RELATIONS_CHECKS[code].check,
                                                                        LAW_RELATIONS_CHECKS[code].translation], code);
 
@@ -91,9 +93,9 @@ test("R6 R20 courtTreat records reversed, vacated, depublished, overruled or aff
 
 test("R6 R20 stillStanding answers not_standing on a held reversed, vacated, depublished or overruled treatment effective (the later decision's stated period start) on or before the date, standing on an affirmance so effective, and undetermined where the later history is not read or an ending treatment's date is not stated, saying so, never a default of standing; withdrawn treatments and ones whose passage the viewer may not read are not read; its refusals STANDARD_NO_ID, STANDARD_DATE_INVALID, NO_SUCH_STANDARD (the host's) and NOT_A_COURT_STANDARD; it writes nothing", () => {
   const w = seeded();
-  const d = (from) => w.standard({ kind: "court", from, to: null });
+  const d = /** @param {string | null} from */ (from) => w.standard({ kind: "court", from, to: null });
   const lower = d("2010-05-01"), appeal = d("2012-03-01"), undated = d(null), affirm = d("2011-01-01");
-  const ask = (decision, date, viewer = V("carol")) => w.law.stillStanding({ decision, date, viewer });
+  const ask = /** @param {unknown} decision @param {unknown} date @param {unknown} [viewer] */ (decision, date, viewer = V("carol")) => w.law.stillStanding({ decision, date, viewer });
   const none = ask(lower.id, "2020-01-01");
   assert.deepEqual([none.ok, none.state, none.by, none.treatments], [true, "undetermined", [], []], "no later history held");
   assert.match(none.why, /later history is not read/);

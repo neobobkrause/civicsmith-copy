@@ -15,14 +15,14 @@ test("R13 new LawRecords(host) constructs the module over its host's reads; cons
   const w = world({ construct: false });
   const before = w.snapshot();
   for (const host of [undefined, null, 7, "host", []])
-    assert.throws(() => new LawRecords(host), (e) => e instanceof TypeError && HOST_READS.every((k) => e.message.includes(k)), String(host));
+    assert.throws(() => new LawRecords(host), /** @param {unknown} e */ (e) => e instanceof TypeError && HOST_READS.every((k) => e.message.includes(k)), String(host));
   for (const k of HOST_READS) {
     const host = { ...w.reads };
     delete host[k];
-    assert.throws(() => new LawRecords(host), (e) => e instanceof TypeError && new RegExp(`\\b${k}\\b`).test(e.message), k);
+    assert.throws(() => new LawRecords(host), /** @param {unknown} e */ (e) => e instanceof TypeError && new RegExp(`\\b${k}\\b`).test(e.message), k);
   }
   const host = { ...w.reads, row: undefined, texts: null, idsCovering: undefined };
-  assert.throws(() => new LawRecords(host), (e) => e instanceof TypeError && /row, texts, .*idsCovering/.test(e.message), "every one named");
+  assert.throws(() => new LawRecords(host), /** @param {unknown} e */ (e) => e instanceof TypeError && /row, texts, .*idsCovering/.test(e.message), "every one named");
   assert.deepEqual(w.snapshot(), before, "a refused construction writes nothing");
   assert.deepEqual(w.record.declaredTables().filter((d) => d.module === MODULE), [], "and declares nothing");
   /* over a complete host, with no standards table held, every service answers */

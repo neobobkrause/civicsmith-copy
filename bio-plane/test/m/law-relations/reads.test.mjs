@@ -10,6 +10,9 @@ import { ownerConformance, createRegistry, derivedId, BOUNDS, LOWEST_GRADE } fro
 import { BASIS_GRADES } from "../../../src/record-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
+/** @import { LawRecords as Law } from "../../../src/law-relations/index.mjs" */
+/** @param {{law: Law | null}} w @param {string} type @param {unknown} from @param {unknown} to @param {string}
+ *  citation @param {unknown} [effective] @param {string} [by] @returns {string} */
 const rel = (w, type, from, to, citation, effective, by = "bob") => {
   const r = w.law.lawRelate({ type, from, to, citation, ...(effective ? { effective } : {}), reason: REASON, author: V(by), viewer: V(by) });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
@@ -18,6 +21,7 @@ const rel = (w, type, from, to, citation, effective, by = "bob") => {
 
 test("R3 R20 addressesOf follows adopted renumbers and recodifies relations both ways and answers every key and portion the provision has been held under, each with the relation and its effective date or event; withdrawn ones, other types and ones whose passage the viewer may not read are not followed; bounded by connection-grammar's default depth (truncated past it); a blank key is the host's STANDARD_NO_ID; it never throws and writes nothing", () => {
   const w = seeded();
+  /** @type {{id: string, t: string, texts: string[]}[]} */
   const s = [];
   for (let i = 0; i < 11; i++) s.push(w.standard({ key: `/eli/x/sb/${100 + i}`, portion: `${100 + i}(a)` }));
   const r = (type, from, to, i) => rel(w, type, s[from].id, s[to].id, s[from].t, `20${10 + i}-01-01`);
