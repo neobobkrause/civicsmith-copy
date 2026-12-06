@@ -345,7 +345,7 @@ export function typedCellsAt(extent, sheetCells) {
  *  held units `{units: [{extent (canonical JSON), ref, text, truncated}], state}` where `state` is the text index's
  *  own (`whole`, `partial`, `none`, or null for never indexed; extraction R36). Returns
  *  `{grade, affects, reason, why, found_at, similarity}`. Pure. */
-/** @param {NoticeRow} row @param {Extent} extent @param {Held} older @param {Held} newer @returns {Grade} */
+/** @param {NoticeRow} row @param {Extent | null} extent @param {Held} older @param {Held} newer @returns {Grade} */
 export function gradeAcross(row, extent, older, newer) {
   const G = VERSION_NOTICE_GRADES;
   /** @param {keyof typeof VERSION_NOTICE_GRADES} grade @param {string} reason @param {string} why @param {FoundAt | null} [found_at] @param {number | null} [similarity] @returns {Grade} */

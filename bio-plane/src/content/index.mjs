@@ -1157,8 +1157,8 @@ export class Content {
     for (const row of hit) {
       const parsed = safeJson(row.extent);
       const extent = parsed ? { kind: row.extent_kind, ...parsed } : null;
-      /* `gradeAcross` answers an unreadable (null) extent itself; its stated `Extent` leaves null out (notice.mjs) */
-      const g = before.units.length ? gradeAcross(row, /** @type {Extent} */ (extent), before, after)
+      /* `gradeAcross` answers an unreadable (null) extent itself */
+      const g = before.units.length ? gradeAcross(row, extent, before, after)
         : /** @type {Grade} */ ({ grade: "UNDETERMINED", affects: "undetermined", reason: "cited_text_not_held",
             why: localize("content.index.cited_text_no_longer_held", "the text this row was cited under is no longer held beside the new reading, so whether the re-read changed the passage cannot be told") });
       if (g.affects === "unaffected") continue;
@@ -1543,8 +1543,8 @@ export class Content {
   #candidateAt(row, fullExtent, sha, memo, held) {
     const test = this.#extentTestAcross(fullExtent, sha);
     const older = this.#unitsOf(row.capture_sha, memo), newer = this.#unitsOf(sha, memo);
-    /* `gradeAcross` answers an unreadable (null) extent itself; its stated `Extent` leaves null out (notice.mjs) */
-    const g = gradeAcross(row, /** @type {Extent} */ (fullExtent), older, newer);
+    /* `gradeAcross` answers an unreadable (null) extent itself */
+    const g = gradeAcross(row, fullExtent, older, newer);
     /* R60: a reading not held whole says how far it was searched, the newer capture's first (its text is what the passage is looked for in) */
     const searched = searchedOf(newer) || searchedOf(older);
     return { capture_sha: sha,
