@@ -77,7 +77,7 @@ export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./
 /* The kinds this module states of its own code (S4), and the providers' kinds it names. A provider's kind is named, never
    relabelled as capture's own; a kind capture states of what a later module hands it in (the composition root's hooks, a
    registered reader) is capture's own, since the later module is never imported (the design part 2, §8). */
-/** @import { RecordCore, SqlHandle, Row, SqlValue, Hid, CountsAnswer, EvidenceBucket, DeclaredTable } from '../record-core/index.mjs' */
+/** @import { RecordCore, SqlHandle, Row, SqlValue, Hid, CountsAnswer, EvidenceBucket, DeclaredTable, TableEntry } from '../record-core/index.mjs' */
 /** @import { ResumableSha256Stream, Sha256Stream } from '../record-grammar/sha256.mjs' */
 /** @import { HostGovernor } from '../host-governor/index.mjs' */
 /** @import { ProvenanceService } from '../provenance/index.mjs' */
@@ -699,7 +699,7 @@ export class Capture {
    *  instance over the same record (record-core holds every one of these tables as `capture`'s), answer it. A record
    *  with no declaration seam answers `NO_DECLARATION_SEAM`, every time. Only a refusal for a table another module
    *  holds, or a malformed declaration, is a wiring fault and throws.
-   *  @returns {{readonly ok: boolean, readonly module: string, readonly declared: boolean, readonly reason?: string}} */
+   *  @returns {Readonly<{ok: true, module: "capture", declared: true}> | Readonly<{ok: true, module: "capture", declared: false}> | Readonly<{ok: false, module: "capture", declared: false, reason: "NO_DECLARATION_SEAM"}>} */
   declareTables() {
     if (this.#declared) return DECLARED;
     if (!this.core || typeof this.core.declarePurge !== "function") return NO_DECLARATION_SEAM;
@@ -717,7 +717,7 @@ export class Capture {
     try { held = typeof core.declaredTables === "function" ? core.declaredTables() : []; } catch { held = []; }
     const byCapture = new Set(held.filter((d) => d && d.module === "capture").map((d) => d.name));
     if (!mine.every((t) => byCapture.has(t))) {
-      const answer = core.declarePurge("capture", CAPTURE_PURGED_TABLES.map((name) => ({ name, keys: [] })),
+      const answer = core.declarePurge("capture", CAPTURE_PURGED_TABLES.map(/** @returns {string | TableEntry} */ (name) => ({ name, keys: [] })),
                                             { exempt: CAPTURE_EXEMPT_TABLES });
       if (answer && answer.ok === false)
         throw new Error(`capture: record-core refused its purge declaration: ${answer.reason} (${answer.table ?? undefined})`);
@@ -2470,9 +2470,14 @@ export class Capture {
     /** @returns {Promise<void>} */
     const drop = async () => { try { await res.body?.cancel?.(); } catch { /* gone */ } };
     /** @param {string} state @param {{served_sha256?: string}} [extra] @param {string | null} [basis] @returns {HeldAtAnswer} */
-    const looks = (state, extra = {}, basis = null) => ({ ok: true, ...base, changed: { state, basis: basis ?? (state === "unchanged"
-      ? localize("capture.index.heldat_same_document", "the site still gives the same document as this copy") : localize("capture.index.heldat_changed_document", "the site now gives a different document from this copy")),
-      as_of: asOf, looked_at: looked, ...extra, earlier_differs: differs } });
+    const looks = (state, extra = {}, basis = null) => {
+      const said = basis ?? (state === "unchanged"
+        ? localize("capture.index.heldat_same_document", "the site still gives the same document as this copy") : localize("capture.index.heldat_changed_document", "the site now gives a different document from this copy"));
+      /* the digest the site served, where one is handed (always a string), before `earlier_differs` */
+      if (extra.served_sha256 !== undefined)
+        return { ok: true, ...base, changed: { state, basis: said, as_of: asOf, looked_at: looked, served_sha256: extra.served_sha256, earlier_differs: differs } };
+      return { ok: true, ...base, changed: { state, basis: said, as_of: asOf, looked_at: looked, earlier_differs: differs } };
+    };
     if (res.status === 304 && conditional) { await drop(); await outcome("success", 304); return looks("unchanged"); }
     if (!res.ok || !res.body) {
       await drop(); await outcome("source_refused", res.status);
@@ -2483,8 +2488,9 @@ export class Capture {
     /** @returns {Promise<HeldAtAnswer>} */
     const tooLarge = async () => {
       await drop(); await outcome("success", res.status);
-      return { ok: true, ...base, changed: { ...undetermined(localize("capture.index.heldat_over_check_bound", "the document at the address is larger than this look reads, so whether it has changed was not looked at"), asOf, differs),
-                                             large: true, looked_at: looked } };
+      /* `undetermined`'s four members written out (its `asOf` default: null for none), then the two this answer adds */
+      return { ok: true, ...base, changed: { state: "undetermined", basis: localize("capture.index.heldat_over_check_bound", "the document at the address is larger than this look reads, so whether it has changed was not looked at"),
+                                             as_of: asOf === undefined ? null : asOf, earlier_differs: differs, large: true, looked_at: looked } };
     };
     if (Number.isFinite(declared) && declared > HELD_AT_CHECK_MAX) return tooLarge();
     const h = createSha256(), reader = res.body.getReader();
@@ -2656,6 +2662,9 @@ export class Capture {
    *  @property {Set<string>} parts
    *  @property {Set<string>} notArchives */
   /** An archive a document's capture was cut out of or found in, with the document it is filed in. @typedef {{sha256: string, bundle: HeldCell}} HeldArchiveOf */
+  /** G6: one document of a register document (`data/provenance.json`, provenance's) as the page's facts read it: its capture's digest and size, its
+   *  profiled format, its parts. @typedef {{capture: {sha256?: unknown, bytes: number}, profile?: {format?: {format?: unknown} | null} | null, parts?: {sha256?: unknown, bytes: number}[]}} HeldRegisterEntry */
+  /** G6: the register document as the page's facts read it. @typedef {{documents?: HeldRegisterEntry[]}} HeldRegisterDoc */
   /** What capture reads of an archive membership (`acquisition.memberOf`). @typedef {{readonly archiveSha: string}} HeldMembership */
   /** R91: a page's one wait. @typedef {Object} HeldPageWait
    *  @property {() => boolean} over
@@ -3124,7 +3133,7 @@ export class Capture {
     const wholeOfPart = new Map();
     for (const r of read(`SELECT bundle_id, content FROM files WHERE path = 'data/provenance.json' AND bundle_id IN (SELECT value FROM json_each(?))`, ids)) {
       let docs = null;
-      try { docs = typeof r.content === "string" ? JSON.parse(r.content).documents : null; } catch { docs = null; }
+      try { docs = typeof r.content === "string" ? /** @type {HeldRegisterDoc} the register document, read as before */ (JSON.parse(r.content)).documents : null; } catch { docs = null; }
       if (!Array.isArray(docs)) continue;
       for (const d of docs) {
         const sha = d && typeof d === "object" && d.capture ? d.capture.sha256 : null;
@@ -3271,7 +3280,10 @@ export class Capture {
     const examine = (bundleId) => {
       const known = examined.get(bundleId);
       if (known) return known;
-      const asked = isVouched(bundleId) ? { eligible: null, eligibility_basis: VOUCHED_BASIS } : this.#eligibility(bundleId, wait);
+      /** @type {HeldEligibility | Promise<HeldEligibility>} */
+      let asked;
+      if (isVouched(bundleId)) asked = { eligible: null, eligibility_basis: VOUCHED_BASIS };
+      else asked = this.#eligibility(bundleId, wait);
       examined.set(bundleId, asked);
       return asked;
     };
@@ -3547,7 +3559,8 @@ export class Capture {
     /** @param {string} code @param {(r: Row | null) => boolean} test @param {string} detail @returns {HeldActRefused | null} */
     const named = (code, test, detail) => {
       const hit = [...standing].filter(([, r]) => test(r)).map(([id]) => id);
-      return hit.length ? { ok: false, reason: code, ids: hit, status: code === "NO_SUCH_DOCUMENT" ? 404 : 409, detail } : null;
+      if (!hit.length) return null;
+      return { ok: false, reason: code, ids: hit, status: code === "NO_SUCH_DOCUMENT" ? 404 : 409, detail };
     };
     const no = named("NO_SUCH_DOCUMENT", (r) => !r, "no document you may see answers to these ids; nothing was written")
       || named("NOT_INFORMATION", (r) => r?.object_type !== "information", "only Information documents are held; nothing was written")
@@ -3558,10 +3571,12 @@ export class Capture {
     const asked = new Map([...standing.keys()].map((id) => [id, this.#questionsOf(id, viewer)]));
     const at = this.#appendHeld([...standing.keys()], "set_aside", reason, author,
                                 (id) => (asked.get(id)?.questions || []).filter((q) => q.waiting).map((q) => q.question));
-    const documents = [...asked].map(([document, a]) => (a.questions
-      ? { document, captured_for: Capture.#shown(a.questions), waiting: Capture.#shown(a.questions.filter((q) => q.waiting)) }
-      : { document, captured_for: null, captured_for_basis: a.basis, waiting: null,
-          waiting_basis: say("capture.waiting_basis") }));
+    const documents = [...asked].map(/** @returns {HeldSetAsideDocument} */ ([document, a]) => {
+      if (a.questions)
+        return { document, captured_for: Capture.#shown(a.questions), waiting: Capture.#shown(a.questions.filter((q) => q.waiting)) };
+      return { document, captured_for: null, captured_for_basis: a.basis, waiting: null,
+               waiting_basis: say("capture.waiting_basis") };
+    });
     return { ok: true, act: "set_aside", ids: [...standing.keys()], reason: typeof reason === "string" ? reason : null,
              author: typeof author === "string" ? author : null, at, documents };
   }
@@ -4022,7 +4037,10 @@ export class Capture {
     for (const r of this.#rows(
       `SELECT address_norm, MIN(first_retrieved) AS first_retrieved, MAX(last_retrieved) AS last_retrieved
          FROM captured_locators WHERE capture_sha = ? AND via = 'direct' GROUP BY address_norm`, sourceCapture)) {
-      const host = URL.canParse(String(r.address_norm)) ? new URL(String(r.address_norm)).hostname.toLowerCase() : null;
+      /* the address's host where it parses as a URL (what `URL.canParse` answers is whether `new URL` throws), else none */
+      /** @type {string | null} */
+      let host;
+      try { host = new URL(String(r.address_norm)).hostname.toLowerCase(); } catch { host = null; }
       if (host) out.push({ host, page: r.address_norm, first: r.first_retrieved, last: r.last_retrieved });
     }
     return out;
@@ -4156,10 +4174,11 @@ export class Capture {
       /* the one column selected, there in every row (`?? null` reads nothing absent) */
       for (const r of page) this.#chromeDeriveCapture(r.capture_sha ?? null, at);
       const truncated = found.length > cap;
-      return { host: h, captures: page.length, derived: page.map((r) => r.capture_sha), limit: cap, truncated,
-               /* a cut page holds `cap` rows, at least one */
-               next: truncated ? page[page.length - 1]?.capture_sha : null,
-               ...(truncated ? { partial: "more captures of this host remain: its chrome is PARTIAL until the page naming `next` is derived" } : {}) };
+      /* a cut page holds `cap` rows, at least one */
+      if (truncated)
+        return { host: h, captures: page.length, derived: page.map((r) => r.capture_sha), limit: cap, truncated, next: page[page.length - 1]?.capture_sha,
+                 partial: "more captures of this host remain: its chrome is PARTIAL until the page naming `next` is derived" };
+      return { host: h, captures: page.length, derived: page.map((r) => r.capture_sha), limit: cap, truncated, next: null };
     });
   }
 
@@ -4557,7 +4576,8 @@ export class Capture {
     const [key, value] = bundleId ? ["bundle_id", bundleId] : ["source_capture", sourceCapture];
     if (!value) return { verdicts: [] };
     const found = this.#rows(`SELECT ${cols} FROM reuse_verdicts WHERE ${key} = ? ORDER BY at DESC, address_norm LIMIT ?`, value, cap + 1);
-    return { ...(bundleId ? { bundleId } : { sourceCapture }), verdicts: found.slice(0, cap), limit: cap, truncated: found.length > cap };
+    if (bundleId) return { bundleId, verdicts: found.slice(0, cap), limit: cap, truncated: found.length > cap };
+    return { sourceCapture, verdicts: found.slice(0, cap), limit: cap, truncated: found.length > cap };
   }
 
   /** R24. Asset chrome by RECURRENCE across a host's pages (CAP-13: a page is its document address), a ratio, not a
