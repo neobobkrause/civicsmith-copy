@@ -472,7 +472,7 @@ function resumedOf(state) {
 /* R44, R55: what a listener of each of `CAPTURE_EVENTS` is handed, and what it may answer (capture's own contract with the
    later module that registers it; the answer is carried into this module's own answer unread, so it is JSON). */
 /** R8, R44: a source outcome recorded. @typedef {{addressNorm: string, outcome: string, status: number | null, at: string, counted: boolean}} SourceOutcomeEvent */
-/** R15, R44: a task enqueued. @typedef {{kind: string, captureSha: string, subject: string, locator: string, enqueued: string, deduped: boolean}} TaskEvent */
+/** R15, R44: a task enqueued. @typedef {{kind: string, captureSha: string, subject: string, locator: string | null, enqueued: string, deduped: boolean}} TaskEvent */
 /** R55: a walk's compute measurement. @typedef {{metric: string, value: number, detail: string}} ComputeEvent */
 /** R26: the observation a reuse verdict maps to (the observation log's row). @typedef {Object} ObservationRow
  *  @property {string} actorClass @property {string} authorityKind @property {string | null} authority @property {string} level
@@ -519,8 +519,8 @@ export class Capture {
                          now = null } = {}) {
     this.#storage = storage;
     this.#sql = storage.sql;
-    /** @type {RecordCore | null | undefined} */
-    this.core = record;
+    /** @type {RecordCore | null} */
+    this.core = record ?? null;
     /** @type {CaptureInstanceEnv} */
     this.env = env || {};
     /** @type {HostGovernor | null} */
@@ -642,7 +642,7 @@ export class Capture {
     return Date.now();
   }
 
-  /** @param {string} q @param {...SqlValue} a @returns {Row[]} */
+  /** @param {string} q @param {...(SqlValue | undefined)} a @returns {Row[]} */
   #rows(q, ...a) { return [...this.#sql.exec(q, ...a)]; }
   /* N418 (K650): every write this module makes runs through record-core's `transact` (its R32): one transaction, a
      savepoint inside a caller's, rolled back whole by a throw or an `ok: false` answer, and record-core's `afterCommit`
@@ -652,7 +652,7 @@ export class Capture {
   #tx(fn) {
     return this.core && typeof this.core.transact === "function" ? this.core.transact(fn) : this.#storage.transactionSync(fn);
   }
-  /** @param {string} q @param {...SqlValue} a @returns {Row | null} */
+  /** @param {string} q @param {...(SqlValue | undefined)} a @returns {Row | null} */
   #one(q, ...a) { const r = this.#rows(q, ...a); return r[0] ?? null; }
   /** @param {string} t @returns {(SqlValue | undefined)[]} */
   #cols(t) { return this.#rows(`PRAGMA table_info(${t})`).map((r) => r.name); }
