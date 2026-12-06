@@ -26,7 +26,11 @@ test("R75: captureOf registers taskQueue and sourceReachability with record-core
   const { ctx, record, c } = world();
   assert.deepEqual([...Capture.COUNT_KEYS], ["taskQueue", "sourceReachability"]);
   assert.deepEqual(record.counts(), { taskQueue: 0, sourceReachability: 0 }, "registered, in order, and counted on an empty store");
-  for (let i = 1; i <= 3; i++) assert.equal((await c.taskEnqueue({ captureSha: H(String(i)), subject: "s" })).queued, true);
+  for (let i = 1; i <= 3; i++) {
+    const e = await c.taskEnqueue({ captureSha: H(String(i)), subject: "s" });
+    assert.ok(e.ok);
+    assert.equal(e.queued, true);
+  }
   await c.taskEnqueue({ captureSha: H("1"), subject: "s" });
   for (const [a, o] of [["https://a.example/1", "success"], ["https://a.example/2", "fetch_failed"], ["https://a.example/2", "governed"]])
     await c.recordSourceOutcome({ addressNorm: a, outcome: o });
@@ -55,14 +59,14 @@ test("R75: a figure that cannot be read is null, never zero; counts writes nothi
 });
 
 test("R75: a record on which another module already reports one of these figures, or capture registered already, is a wiring defect and loud; a record with no seam is left alone", () => {
-  const taken = { ctx: { storage: storage() } };
-  taken.record = recordOf(taken.ctx);
+  const takenCtx = { storage: storage() };
+  const taken = { ctx: takenCtx, record: recordOf(takenCtx) };
   taken.record.migrate();
   assert.equal(taken.record.registerCounts("elsewhere", ["sourceReachability"], () => ({ sourceReachability: 7 })).ok, true);
   assert.throws(() => captureOf(taken.ctx, { record: taken.record, governor: {}, provenance: provenance(taken.ctx.storage) }),
                 /refused its figures: COUNTS_DECLARED \(held by elsewhere\)/);
-  const twice = { ctx: { storage: storage() } };
-  twice.record = recordOf(twice.ctx);
+  const twiceCtx = { storage: storage() };
+  const twice = { ctx: twiceCtx, record: recordOf(twiceCtx) };
   twice.record.migrate();
   assert.equal(twice.record.registerCounts("capture", ["other"], () => ({ other: 1 })).ok, true);
   assert.throws(() => captureOf(twice.ctx, { record: twice.record, governor: {}, provenance: provenance(twice.ctx.storage) }),
@@ -85,5 +89,7 @@ test("R69 (credentials R11): with no credentials handed in, the account is verif
   assert.deepEqual(credentialsOf({ storage: f.s }).attestingKeys().map((k) => k.member_id), ["m1"], "the one credentials of this storage");
   /* a key credentials does not count as attesting (its member revoked) attests nothing here either */
   f.s.sql.exec(`UPDATE members SET status = 'revoked' WHERE member_id = 'm1'`);
-  assert.equal((await c.recordCaptureAccount({ captureSha: d, text, signature: sig, by: "m1" })).reason, "SIG_UNKNOWN_KEY");
+  const revoked = await c.recordCaptureAccount({ captureSha: d, text, signature: sig, by: "m1" });
+  assert.ok("reason" in revoked);
+  assert.equal(revoked.reason, "SIG_UNKNOWN_KEY");
 });
