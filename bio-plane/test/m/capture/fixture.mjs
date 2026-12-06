@@ -161,6 +161,8 @@ export function governor({ refuse = [], held = [] } = {}) {
  * @property {unknown} [via]
  * @property {unknown} [retrieved]
  * @property {unknown} [retrievalLocator]
+ * @property {unknown} [by] an upload's member
+ * @property {unknown} [statement] an upload's statement of origin
  */
 /** What the stand-in's `receiptsOfCapture` answers (provenance R60). @typedef {{capture_sha: unknown, rows: SqlRow[], observations: number}} FixtureReceiptsOfCapture */
 /** provenance R5's question, as its fixture's `holdsRegister` takes it. @typedef {{sha?: string, bundle?: string}} HoldsAsk */
@@ -251,6 +253,7 @@ export function granted(digestHex) {
  * @property {Capture} c
  * @property {RecordCore} core
  * @property {(q: string, ...a: unknown[]) => SqlRow[]} rows
+ * @property {FixtureProvenance | null} prov the provenance the capture was given: the stand-in, a test's own, or none
  */
 /* A fresh capture over a fresh store. `opts` goes to the Capture (env, governor, provenance). */
 /** @param {FreshOptions} [options] @returns {FreshWorld} */
@@ -266,10 +269,11 @@ export function fresh({ env = {}, evidence = null, gov = null, prov = undefined 
   /** @type {CaptureInstanceEnv} */
   const settings = { ...env };
   if (evidence) settings.CAPTURES = evidence;
-  const c = new Capture(s, { record: core, env: settings, governor: gov ?? governor(),
-                             provenance: prov === undefined ? provenance(s) : prov, credentials });
+  const given = gov ?? governor();
+  const held = prov === undefined ? provenance(s) : prov;
+  const c = new Capture(s, { record: core, env: settings, governor: given, provenance: held, credentials });
   c.migrate();
-  return { s, c, core, rows: (q, ...a) => s.sql.exec(q, ...a) };
+  return { s, c, core, rows: (q, ...a) => s.sql.exec(q, ...a), prov: held };
 }
 
 /* A receipt row (provenance's) and a register row, for the joins capture reads on the contract. */
