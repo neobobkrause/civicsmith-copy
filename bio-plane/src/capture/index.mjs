@@ -204,7 +204,7 @@ export const UPLOAD_WITHIN_FAILED_DETAIL =
    stream R86 refuses part-way (TOO_LARGE). Null for anything else. */
 /** The bytes of an upload as the caller holds them (R86); a store request's parsed fields (a body that is no bytes) read as none.
  *  @typedef {Uint8Array | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array> | AsyncIterable<Uint8Array> | {readonly [field: string]: JsonValue | undefined} | null | undefined} UploadBytes */
-/** One read of an upload's bytes: the end, or the next chunk (null for a chunk that is not bytes). @typedef {{done: true, value?: undefined} | {done: false, value: Uint8Array | null}} UploadChunk */
+/** One read of an upload's bytes: the end, or the next chunk (null for a chunk that is not bytes). @typedef {{done: true} | {done: false, value: Uint8Array | null}} UploadChunk */
 /** @typedef {{read: () => Promise<UploadChunk>, cancel: () => Promise<void>}} UploadReader */
 /** @param {UploadBytes} bytes @returns {UploadReader | null} */
 const uploadReader = (bytes) => {
@@ -1103,12 +1103,13 @@ export class Capture {
   static #tooLarge(size, which, bound, keepable = null) {
     const request = which === "request";
     /* R113: a file refused for the request-body ceiling that the capture ceiling still admits is to be sent in parts (`in_parts`), the screen's cue to begin one */
-    return { ok: false, reason: "TOO_LARGE", status: 413, bytes: size, maxBytes: bound, size, bound,
-             ...(request && typeof keepable === "number" && Number.isSafeInteger(keepable) ? { in_parts: size <= keepable } : {}),
-             key: request ? "capture.index.body_over_request_ceiling" : boundStatement("archive", "uploaded_bytes", size).key,
-             detail: request
-               ? localize("capture.index.body_over_request_ceiling", "the file is larger than the {bound} bytes one request may carry, so it was refused whole; nothing was written", { bound: String(bound) })
-               : localize("capture.index.file_too_large", "the file exceeds what this surface will capture even in parts; nothing was written") };
+    const key = request ? "capture.index.body_over_request_ceiling" : boundStatement("archive", "uploaded_bytes", size).key;
+    const detail = request
+      ? localize("capture.index.body_over_request_ceiling", "the file is larger than the {bound} bytes one request may carry, so it was refused whole; nothing was written", { bound: String(bound) })
+      : localize("capture.index.file_too_large", "the file exceeds what this surface will capture even in parts; nothing was written");
+    if (request && typeof keepable === "number" && Number.isSafeInteger(keepable))
+      return { ok: false, reason: "TOO_LARGE", status: 413, bytes: size, maxBytes: bound, size, bound, in_parts: size <= keepable, key, detail };
+    return { ok: false, reason: "TOO_LARGE", status: 413, bytes: size, maxBytes: bound, size, bound, key, detail };
   }
 
   /** @param {UploadArgs} asked @param {UploadTally} tally @returns {Promise<UploadAnswer>} */
@@ -1172,8 +1173,9 @@ export class Capture {
     };
     try {
       for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        const value = chunk.value;
         if (!value) throw new Error("not bytes");
         total += value.length;
         if (total > ceiling) {
@@ -1241,7 +1243,8 @@ export class Capture {
       }
     }
     /** @type {UploadPending} */
-    const pending = keepPending ? { keep_pending: true } : {};
+    const pending = {};
+    if (keepPending) pending.keep_pending = true;
     /** @returns {Promise<string | null>} */
     const judge = async () => {
       /** @type {string | null} */
@@ -1321,12 +1324,15 @@ export class Capture {
       }
       return { ok: true };
     };
-    /* R109: with no registrar the answer says which rows it could not register */
-    /** @param {UploadProfile | null} profile @returns {UploadJobsNote} */
-    const jobsNote = (profile) => ({
-      ...(stated(profile) ? { reading_stated: true } : {}),
-      ...(reg ? {} : { jobs: { not_registered: [...(stated(profile) ? [] : [{ kind: "reading", reason: "NO_REGISTRAR" }]), ...(isZip(profile) ? [{ kind: "unpack", reason: "NO_REGISTRAR" }] : [])] } }),
-    });
+    /* R103: the keep handed over; R109: with no registrar the answer says which rows it could not register. Added to a filing's answer after the members
+       every one has, in this order. */
+    /** @param {UploadFiled} o @param {UploadProfile | null} profile @returns {UploadFiled} */
+    const noted = (o, profile) => {
+      if (pending.keep_pending !== undefined) o.keep_pending = pending.keep_pending;
+      if (stated(profile)) o.reading_stated = true;
+      if (!reg) o.jobs = { not_registered: [...(stated(profile) ? [] : [{ kind: "reading", reason: "NO_REGISTRAR" }]), ...(isZip(profile) ? [{ kind: "unpack", reason: "NO_REGISTRAR" }] : [])] };
+      return o;
+    };
     /* the profile of the bytes: from the bytes the upload holds when it holds them, else as `profileOf` reads the store */
     /** @param {string | null} ct @returns {Promise<UploadProfile>} */
     const profileThe = async (ct) => {
@@ -1377,7 +1383,7 @@ export class Capture {
       const r = sighting(profile);
       if (!r.ok) return r;
       await arm();
-      return { ok: true, existed: true, capture: { sha256: sha, bytes: total }, receipt: receiptOf(r.receipt), ...pending, ...jobsNote(profile) };
+      return noted({ ok: true, existed: true, capture: { sha256: sha, bytes: total }, receipt: receiptOf(r.receipt) }, profile);
     }
     const ct = await judge();
     const profile = await profileThe(ct);
@@ -1390,7 +1396,7 @@ export class Capture {
       const r = sighting(profile);
       if (!r.ok) return r;
       await arm();
-      return { ok: true, existed: true, capture: { sha256: sha, bytes: total }, receipt: receiptOf(r.receipt), document, ...pending, ...jobsNote(profile) };
+      return noted({ ok: true, existed: true, capture: { sha256: sha, bytes: total }, receipt: receiptOf(r.receipt), document }, profile);
     }
     /** @type {UploadRefusal | UploadJobRefusal | WithinRefusal | {ok: true, receipt: UploadReceiptWritten, within?: WithinAnswer | null}} */
     let done;
@@ -1413,8 +1419,10 @@ export class Capture {
     }
     if (!done.ok) return done;
     await arm();
-    return { ok: true, existed: false, capture: { sha256: sha, bytes: total }, receipt: receiptOf(done.receipt), document, ...pending, ...jobsNote(profile),
-             ...(typeof within === "function" ? { within: done.within } : {}) };
+    const filed = noted({ ok: true, existed: false, capture: { sha256: sha, bytes: total }, receipt: receiptOf(done.receipt), document }, profile);
+    /* the act's answer last; with a `within` the filing's `done` always carries it (`w ?? null`) */
+    if (typeof within === "function" && done.within !== undefined) filed.within = done.within;
+    return filed;
   }
 
 
@@ -1601,14 +1609,15 @@ export class Capture {
        sending reads the answer and not a closed connection; a body past the part size is cut there (cancelled), as before. The part size is the row's once the
        row is read, the platform's upper figure before. */
     let drainTo = PARTED_PART_BYTES, drained = 0;
-    /** @template T @param {T} answer @returns {Promise<T>} */
+    /** @param {PartedPut | UploadFenceRefusal | PartedRefusal} answer @returns {Promise<PartedPut | UploadFenceRefusal | PartedRefusal>} */
     const stop = async (answer) => {
       if (!reader) return answer;
       try {
         for (;;) {
           if (drained > drainTo) break;
-          const { done, value } = await reader.read();
-          if (done) return answer;
+          const chunk = await reader.read();
+          if (chunk.done) return answer;
+          const value = chunk.value;
           drained += value ? value.length : 0;
         }
       } catch { /* a body that cannot be read further is answered all the same */ }
@@ -1664,8 +1673,9 @@ export class Capture {
         let filled = 0;
         try {
           for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            const value = chunk.value;
             if (!value) throw new Error("not bytes");
             drained += value.length;
             if (filled + value.length > expected) return await stop(wrongSize(filled + value.length));
@@ -1808,30 +1818,36 @@ export class Capture {
     const file = `snapshots/upload-${sha}`;
     /** @param {string} text @returns {UploadStatement} */
     const said = (text) => ({ text, words_of: by, evidence_of_truth: false });
-    return {
-      file, locator: `upload:${sha}`, retrieved: at,
-      profile,
-      authority_state: "undetermined",
-      authority_basis: say("capture.authority_basis", { at }),
-      provenance_chain: [{
-        who: firstHopWho(this.env.INSTANCE_NAME, this.env.VERSION),
-        asserts: word("capture.upload.asserts", { by: String(by), at: String(at) }),
-        evidence: localize("capture.index.upload_receipt_evidence", "the upload's receipt: its digest, taken as the bytes arrived, and its instant"),
-        bound: false, via: UPLOAD_VIA,
-      }],
-      capture: {
-        method: "uploaded",
-        grade: null, grade_basis: "CAPTURE_RECEIVED_NOT_FETCHED",
-        actor_class: "member", actor: by,
-        sha256: sha, encoding: "binary", bytes: total,
-      },
-      ...(parts.length > 1 ? { parts: parts.map((p, i) => ({ file: `${file}.part${String(i).padStart(3, "0")}`, sha256: p.sha256, bytes: p.bytes })) } : {}),
-      source: { kind: "uploader", receipt: { sha256: sha, bytes: total, received: at } },
-      origin_statement: said(statement),
-      ...(name != null ? { name_stated: said(name) } : {}),
-      origin: { kind: "upload" },
-      attestation_attempts: [],
+    /* each member made in the order the document lists it; `parts` (a file held in parts) and `name_stated` (a name given) only where they are */
+    const authority_basis = say("capture.authority_basis", { at });
+    /** @type {{who: string, asserts: string, evidence: string, bound: false, via: string}[]} */
+    const provenance_chain = [{
+      who: firstHopWho(this.env.INSTANCE_NAME, this.env.VERSION),
+      asserts: word("capture.upload.asserts", { by: String(by), at: String(at) }),
+      evidence: localize("capture.index.upload_receipt_evidence", "the upload's receipt: its digest, taken as the bytes arrived, and its instant"),
+      bound: false, via: UPLOAD_VIA,
+    }];
+    const capture = {
+      method: "uploaded",
+      grade: null, grade_basis: "CAPTURE_RECEIVED_NOT_FETCHED",
+      actor_class: "member", actor: by,
+      sha256: sha, encoding: "binary", bytes: total,
     };
+    const held = parts.length > 1 ? parts.map((p, i) => ({ file: `${file}.part${String(i).padStart(3, "0")}`, sha256: p.sha256, bytes: p.bytes })) : null;
+    const source = { kind: "uploader", receipt: { sha256: sha, bytes: total, received: at } };
+    const origin_statement = said(statement);
+    const name_stated = name != null ? said(name) : null;
+    if (held && name_stated)
+      return { file, locator: `upload:${sha}`, retrieved: at, profile, authority_state: "undetermined", authority_basis, provenance_chain, capture,
+               parts: held, source, origin_statement, name_stated, origin: { kind: "upload" }, attestation_attempts: [] };
+    if (held)
+      return { file, locator: `upload:${sha}`, retrieved: at, profile, authority_state: "undetermined", authority_basis, provenance_chain, capture,
+               parts: held, source, origin_statement, origin: { kind: "upload" }, attestation_attempts: [] };
+    if (name_stated)
+      return { file, locator: `upload:${sha}`, retrieved: at, profile, authority_state: "undetermined", authority_basis, provenance_chain, capture,
+               source, origin_statement, name_stated, origin: { kind: "upload" }, attestation_attempts: [] };
+    return { file, locator: `upload:${sha}`, retrieved: at, profile, authority_state: "undetermined", authority_basis, provenance_chain, capture,
+             source, origin_statement, origin: { kind: "upload" }, attestation_attempts: [] };
   }
 
   /* ==================================================================== *
@@ -2173,11 +2189,20 @@ export class Capture {
       const coArchive = a.service === ARCHIVE_SERVICE || a.kind === "co-archive" || a.kind === "co_archive";
       /** @type {LateAttestationOutcome} */
       const o = { kind: coArchive ? "co_archive" : "timestamp", service: String(a.service || "attest"), ok: a.ok === true, at,
-                  late: true, proves: lateSentence(at),
-                  ...(a.kind === "rfc3161" ? { token_sha256: a.token_sha256 ?? null, token_bytes: a.token_bytes ?? null } : {}),
-                  ...(a.archived_locator ? { archived_locator: a.archived_locator } : {}),
-                  ...(a.note ? { note: String(a.note).slice(0, 200) } : {}) };
-      if (coArchive) Object.assign(o, await this.#replayMatches(sha, o.ok ? a.archived_locator : null));
+                  late: true, proves: lateSentence(at) };
+      /* the members each attempt has, in this order, after the six every outcome has */
+      if (a.kind === "rfc3161") { o.token_sha256 = a.token_sha256 ?? null; o.token_bytes = a.token_bytes ?? null; }
+      if (a.archived_locator) o.archived_locator = a.archived_locator;
+      if (a.note) o.note = String(a.note).slice(0, 200);
+      if (coArchive) {
+        /* the replay's finding added after them, member by member in the order `#replayMatches` builds it (`matches`, `replay` and
+           `replay_sha256` where it has them, `match_basis`); `replay` and `replay_sha256` are strings wherever it has them */
+        const m = await this.#replayMatches(sha, o.ok ? a.archived_locator : null);
+        o.matches = m.matches;
+        if (m.replay !== undefined) o.replay = m.replay;
+        if (m.replay_sha256 !== undefined) o.replay_sha256 = m.replay_sha256;
+        o.match_basis = m.match_basis;
+      }
       outcomes.push(o);
     }
     return outcomes;
@@ -4882,12 +4907,12 @@ export function captureOps(c, url, body, env, h = {}) {
     renderadmit: () => c.renderAdmit(body || {}),
     renderspend: () => c.renderSpend(body || {}),
     recordlinks: () => c.recordLinks(body || {}),
-    resolvelinks: () => c.resolveLinks({ sourceCapture: q("capture"), viewer: viewerOf(), ...page }),
-    linksto: () => c.linksTo({ address_norm: q("address"), viewer: viewerOf(), ...page }),
+    resolvelinks: () => c.resolveLinks({ sourceCapture: q("capture"), viewer: viewerOf(), limit: page.limit, after: page.after }),
+    linksto: () => c.linksTo({ address_norm: q("address"), viewer: viewerOf(), limit: page.limit, after: page.after }),
     recordlinkverdict: () => c.recordLinkVerdict(body || {}),
     navchanges: () => c.navChanges({ host: q("host"), limit: q("limit"), viewer: viewerOf() }),
     derivesitechrome: () => c.deriveSiteChrome({ host: q("host"), limit: q("limit"), after: q("after") }),
-    chromeof: () => c.chromeOf({ host: q("host"), ...page }),
+    chromeof: () => c.chromeOf({ host: q("host"), limit: page.limit, after: page.after }),
     recordsourceoutcome: () => c.recordSourceOutcome(body || {}),
     /* R90 (N983, K3027): judged at the server's instant, this module's clock: a `now` in the query or body is never read. */
     sourcereach: () => c.sourceReachability({ addressNorm: q("address") }),
@@ -4908,7 +4933,7 @@ export function captureOps(c, url, body, env, h = {}) {
        instant is this instance's clock. */
     captureseenin: () => c.fileSeenIn({ captureSha: (body && body.captureSha) ?? q("captureSha"), project: (body && body.project) ?? q("project"),
                                         by: q("by"), viewer: q("viewer") ?? "" }),
-    heldcaptures: () => c.heldCaptures({ member: q("member"), project: q("project"), bundle_id: q("bundle_id"), bundle_ids: q("bundle_ids"), sort: q("sort"), dir: q("dir"), ...page,
+    heldcaptures: () => c.heldCaptures({ member: q("member"), project: q("project"), bundle_id: q("bundle_id"), bundle_ids: q("bundle_ids"), sort: q("sort"), dir: q("dir"), limit: page.limit, after: page.after,
                                          state: q("state"), fields: q("fields"), viewer: q("viewer") ?? "" }),
     heldsetaside: () => c.setAside({ ids: body && body.ids, reason: body && body.reason, author: q("by") ?? q("author"),
                                      viewer: q("viewer") ?? "" }),
@@ -4934,8 +4959,15 @@ export function captureOps(c, url, body, env, h = {}) {
        digest handed to `acquisition` as `heldSha`), so an unchanged source is not downloaded again; the caller's sight decides which copy. */
     acquire: () => {
       const heldSha = c.heldCopyToCompare(body || {}, q("viewer") ?? "");
-      return c.acquire(body || {}, { cls: q("cls"), member: q("member") === "1", sessMember: q("sessMember") || null,
-                                    storeName: q("store") || "bio", ...(heldSha ? { heldSha } : {}), ...(h.timings ? { timings: h.timings } : {}) });
+      const timings = h.timings;
+      /* `heldSha` and `timings` given only when they are, after the four every acquire is handed */
+      if (heldSha && timings)
+        return c.acquire(body || {}, { cls: q("cls"), member: q("member") === "1", sessMember: q("sessMember") || null, storeName: q("store") || "bio", heldSha, timings });
+      if (heldSha)
+        return c.acquire(body || {}, { cls: q("cls"), member: q("member") === "1", sessMember: q("sessMember") || null, storeName: q("store") || "bio", heldSha });
+      if (timings)
+        return c.acquire(body || {}, { cls: q("cls"), member: q("member") === "1", sessMember: q("sessMember") || null, storeName: q("store") || "bio", timings });
+      return c.acquire(body || {}, { cls: q("cls"), member: q("member") === "1", sessMember: q("sessMember") || null, storeName: q("store") || "bio" });
     },
     archivelookup: () => c.archiveLookup({ address: (body && body.address) || q("address") }),
     /* R73 (T35; `acquisition` R38, R41): the archive, through this store; `by`, `cls` and the viewer are the control
@@ -4945,7 +4977,7 @@ export function captureOps(c, url, body, env, h = {}) {
        instant is this instance's clock, never the request's. */
     opencaptures: () => c.openCaptures({ by: q("by") }),
     archivelist: () => c.archiveList({ archiveSha: q("archive") ?? (body && body.archiveSha), viewer: q("viewer") ?? "",
-                                       state: q("state"), ...page }),
+                                       state: q("state"), limit: page.limit, after: page.after }),
   };
 }
 
