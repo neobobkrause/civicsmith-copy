@@ -93,12 +93,55 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
 /** @import { Entities } from '../entities/index.mjs' */
 /** @import { Capture } from '../capture/index.mjs' */
 /** @import { ProvenanceService } from '../provenance/index.mjs' */
-/** @import { View } from '../../../jurisdictions/types.mjs' */
+/** @import { View, StandardSource } from '../../../jurisdictions/types.mjs' */
+/** @import { StepContext } from '../promotion/index.mjs' */
 /** @import { SqlHandle, SqlRow } from './schema.mjs' */
 
 /** An object, read member by member. @typedef {{readonly [member: string]: unknown}} Obj */
 /** The storage this module reads its own tables through: the Durable Object's `ctx.storage`. @typedef {{readonly sql: SqlHandle}} StandardsStorage */
 /** A value bound to a statement's `?`. @typedef {unknown} SqlBinding */
+/**
+ * One row of this module's own `standards` table (R14), as `SELECT *` reads it back: the columns T33 and T35 added are
+ * null on a standard recorded before them.
+ * @typedef {Object} StandardRow
+ * @property {string} standard_id
+ * @property {string} cite
+ * @property {string} kind
+ * @property {string} issuer
+ * @property {string | null} period_from
+ * @property {string | null} period_to
+ * @property {string | null} supersedes
+ * @property {string} source_json
+ * @property {string | null} proposal_id
+ * @property {string} declared_by
+ * @property {string} declared_at
+ * @property {string | null} reason
+ * @property {string | null} instrument
+ * @property {string | null} instrument_json
+ * @property {string | null} portion_path
+ * @property {string | null} portion_content
+ * @property {string | null} requires_json
+ * @property {string | null} copy
+ * @property {string | null} copy_json
+ * @property {string | null} current_through
+ * @property {string | null} current_through_basis
+ * @property {string | null} period_basis_json
+ * @property {string | null} family_json
+ * @property {string | null} family_key
+ * @property {string | null} held
+ * @property {string | null} held_json
+ * @property {string | null} copy_claimed_json
+ * @property {string | null} sight_json
+ * @property {string | null} version_basis_json
+ * @property {string | null} force_source_json
+ * @property {string | null} designation
+ * @property {string | null} designation_json
+ * @property {string | null} edition
+ * @property {string | null} issuer_entity
+ * @property {string | null} access
+ * @property {string | null} target_json
+ * @property {string | null} question
+ */
 
 export { STANDARDS_CHECKS, REFUSAL_WORDS } from "./checks.mjs";
 export { STANDARDS_SCHEMA, STANDARDS_TABLES } from "./schema.mjs";
@@ -251,7 +294,7 @@ export class Standards {
 
   /** @param {string} qs @param {...SqlBinding} a @returns {SqlRow[]} */
   #rows(qs, ...a) { return [...this.sql.exec(qs, ...a)]; }
-  /** @param {string} qs @param {...SqlBinding} a @returns {SqlRow | null} */
+  /** @param {string} qs @param {...SqlBinding} a @returns {SqlRow | null | undefined} */
   #one(qs, ...a) { const r = this.#rows(qs, ...a); return r.length ? r[0] : null; }
   get content() { return typeof this.contentRef === "function" ? this.contentRef() : this.contentRef; }
   get events() { return typeof this.eventsRef === "function" ? this.eventsRef() : this.eventsRef; }
@@ -269,30 +312,34 @@ export class Standards {
   #internal() {
     return {
       sql: this.sql, record: this.record, membership: this.membership,
-      rows: (q, ...a) => this.#rows(q, ...a), one: (q, ...a) => this.#one(q, ...a),
-      row: (id) => this.#row(id), texts: (id) => this.#texts(id), readable: (id, v) => this.#readable(id, v),
+      rows: (/** @type {string} */ q, /** @type {SqlBinding[]} */ ...a) => this.#rows(q, ...a),
+      one: (/** @type {string} */ q, /** @type {SqlBinding[]} */ ...a) => this.#one(q, ...a),
+      row: (/** @type {unknown} */ id) => this.#row(id), texts: (/** @type {unknown} */ id) => this.#texts(id),
+      readable: (/** @type {unknown} */ id, /** @type {unknown} */ v) => this.#readable(id, v),
       content: () => this.content, when: () => this.#when(), nonce: () => rand(8),
-      noSuchStandard, portionUnknown: (end, standard, portion) => portionUnknown(standard, portion, { end }), refuseNoId, refuseDateInvalid, refuseFieldUnknown, refuseReason: refuseLawReason,
+      noSuchStandard, portionUnknown: (/** @type {unknown} */ end, /** @type {unknown} */ standard, /** @type {unknown} */ portion) => portionUnknown(standard, portion, { end }), refuseNoId, refuseDateInvalid, refuseFieldUnknown, refuseReason: refuseLawReason,
       refuseNoSuchProposal, refuseProposalAdopted, refuseProposerUnnamed, refuseWhyInvalid,
-      inForceAt: (a) => this.inForceAt(a), periodOf: (row) => this.#periodOf(row, null),
-      eventDay: (event, edge, viewer) => this.#eventDay(event, edge, viewer),
-      eventWhen: (event, viewer) => { const d = this.#eventDay(event, "start", viewer); return d.day ? d : null; },
-      gradeOf: (ids) => weakestCeiling(ids.length ? this.content.standings(ids) : {}, ids), zone: () => this.#zone(),
+      inForceAt: (/** @type {{key?: unknown, standard?: unknown, portion?: unknown, date?: unknown, viewer?: unknown}} */ a) => this.inForceAt(a),
+      periodOf: (/** @type {StandardRow} */ row) => this.#periodOf(row, null),
+      eventDay: (/** @type {unknown} */ event, /** @type {"start" | "end"} */ edge, /** @type {unknown} */ viewer) => this.#eventDay(event, edge, viewer),
+      eventWhen: (/** @type {unknown} */ event, /** @type {unknown} */ viewer) => { const d = this.#eventDay(event, "start", viewer); return d.day ? d : null; },
+      gradeOf: (/** @type {string[]} */ ids) => weakestCeiling(ids.length ? this.content.standings(ids) : {}, ids), zone: () => this.#zone(),
       /* law-relations R13: the standards at an instrument key, of a kind, and whose stated period does not exclude a day */
-      idsAtKey: (key, portion) => this.#rows(`SELECT standard_id FROM standards WHERE instrument=?
+      idsAtKey: (/** @type {unknown} */ key, /** @type {unknown} */ portion) => this.#rows(`SELECT standard_id FROM standards WHERE instrument=?
                                               ${portion !== null && portion !== undefined ? "AND portion_path=?" : ""} ORDER BY standard_id`,
                                              ...(portion !== null && portion !== undefined ? [key, portion] : [key])).map((r) => r.standard_id),
-      idsOfKind: (kind, limit) => this.#rows(`SELECT standard_id FROM standards WHERE kind=? ORDER BY standard_id LIMIT ?`,
+      idsOfKind: (/** @type {unknown} */ kind, /** @type {unknown} */ limit) => this.#rows(`SELECT standard_id FROM standards WHERE kind=? ORDER BY standard_id LIMIT ?`,
                                              kind, limit).map((r) => r.standard_id),
-      idsCovering: (day) => this.#rows(`SELECT standard_id FROM standards WHERE NOT ((period_from IS NOT NULL AND period_from > ?)
+      idsCovering: (/** @type {unknown} */ day) => this.#rows(`SELECT standard_id FROM standards WHERE NOT ((period_from IS NOT NULL AND period_from > ?)
                                           OR (period_to IS NOT NULL AND period_to < ?)) ORDER BY standard_id`, day, day)
         .map((r) => r.standard_id),
-      recognise: (t) => this.recognise(t),
-      citationLookup: ({ text, viewer }) => this.lookupFn(
+      recognise: (/** @type {unknown} */ t) => this.recognise(t),
+      citationLookup: (/** @type {{text: unknown, viewer: unknown}} */ { text, viewer }) => this.lookupFn(
         (typeof this.keyedStoreRef === "function" ? this.keyedStoreRef() : this.keyedStoreRef) || {}, { text, viewer }),
     };
   }
 
+  /** @param {unknown} id */
   #texts(id) {
     return this.#rows(`SELECT content_id FROM standard_texts WHERE standard_id=? ORDER BY ord`, id).map((t) => t.content_id);
   }
@@ -327,8 +374,11 @@ export class Standards {
   /** R3: the citation against every `standard_sources` entry of the active profiles, in order. The first match gives
    *  the source; entries of different profiles that match and disagree are a fact the profiles withhold between them
    *  (jurisdictions R15: nothing chooses between profiles that disagree), so the answer is undetermined. A declared
-   *  kind or issuer that differs from the match's is stated beside it, never corrected. Never throws. */
+   *  kind or issuer that differs from the match's is stated beside it, never corrected. Never throws.
+   *  @param {unknown} cite @param {Obj} [declared] */
   sourceOf(cite, declared = {}) {
+    /** @param {string | null} why
+     *  @param {{disagreeing: Array<{profile: string | undefined, source: string, kind: string, issuer: string, level: string | null, basis: string}>}} [extra] */
     const undetermined = (why, extra) => ({ state: "undetermined", why, ...(extra || {}) });
     const { view, why } = this.#view();
     if (!view) return undetermined(why);
@@ -338,9 +388,10 @@ export class Standards {
     const matches = entries.filter((e) => {
       try { return !!e.cite && new RegExp(e.cite.re, e.cite.flags || "").test(text); } catch { return false; }
     });
-    if (!matches.length)
-      return undetermined(localize("standards.index.no_source_matches_citation", "the citation matches the citation form of no source the active jurisdiction profiles list; the standard is held all the same, and where it comes from is undetermined"));
     const first = matches[0];
+    if (!matches.length || first === undefined)
+      return undetermined(localize("standards.index.no_source_matches_citation", "the citation matches the citation form of no source the active jurisdiction profiles list; the standard is held all the same, and where it comes from is undetermined"));
+    /** @param {StandardSource} e */
     const key = (e) => JSON.stringify([e.source, e.kind, e.issuer, e.level ?? null]);
     const disagree = matches.filter((m) => m.profile !== first.profile && key(m) !== key(first));
     if (disagree.length)
@@ -349,7 +400,9 @@ export class Standards {
                             kind: e.kind, issuer: e.issuer, level: e.level ?? null, basis: e.basis })) });
     const level = typeof first.level === "string" && first.level ? first.level : "undetermined";
     const differs = [];
-    for (const f of ["kind", "issuer"])
+    /** @type {Array<"kind" | "issuer">} */
+    const named = ["kind", "issuer"];
+    for (const f of named)
       if (str(declared[f]) && str(declared[f]) !== first[f])
         differs.push({ field: f, declared: str(declared[f]), source: first[f],
                        says: word("standards.says.recorded_declared_matched", { finding: String(f), first: String(first[f]) }) });
@@ -364,12 +417,14 @@ export class Standards {
 
   /** R11: a standard is written only by this module's R1 and R10, as a creation; every other promotion of one (a raw
    *  promotion, a revision) is refused. A replay (a restore of the record's own history) is admitted. */
+  /** @param {StepContext} c */
   check(c) {
     const headType = c.head ? normalizeType(c.head.type) : null;
     if (c.promotedType !== STANDARD && headType !== STANDARD) return null;
     return this.#checkStandard(c);
   }
 
+  /** @param {StepContext} c */
   #checkStandard(c) {
     if (c.replay || (c.creation && this.#writing !== null && c.bundleId === this.#writing)) return null;
     /* DEC-49 REGION is-standard-written-here */
@@ -402,6 +457,7 @@ export class Standards {
   }
 
   /* R1's refusals after the author, in R1's order, then R6's; `{ok: true, fields}`, checked, when none applies. */
+  /** @param {Obj} a */
   #declareRefusal(a) {
     const cite = str(a.cite);
     if (!cite || cite.length > CITE_MAX) return refuseNoCite(cite.length);
@@ -455,6 +511,7 @@ export class Standards {
   /* R2, R34, R47: how much of the standard is held, and its text. `held: "text"` (the default) names one or more
      passages, each a content id or a found extent (R47); `cited` names who cited it and where, `absent` the searches
      made, and neither names text. `{ok: true, held, texts, detail}`, or a refusal. */
+  /** @param {Obj} a */
   #heldFields(a) {
     const viewer = a.viewer ?? null;
     const held = a.held == null || a.held === "" ? "text" : a.held;
@@ -520,6 +577,7 @@ export class Standards {
   /** R53 (`membership` R125's form): the one check a later module (`actions`) registers once at start, answering whether
    *  a capture is the group's own sending: `fn({captureSha})` → true or false. The slot takes one registration whoever
    *  makes it, so its refusals are `membership.listenerRefusal`'s (its R81), naming the holder. */
+  /** @param {unknown} module @param {unknown} fn */
   registerOwnSendingCheck(module, fn) {
     const refused = listenerRefusal(this.#ownSending, module, fn);
     if (refused) return refused;
@@ -529,6 +587,7 @@ export class Standards {
 
   /* R52: whether a capture is a member's authored observation (`provenance` R28: the register entry its testimony path
      wrote, `authored` 1, its R48 read contract). */
+  /** @param {unknown} captureSha */
   #authoredCapture(captureSha) {
     return typeof captureSha === "string" && captureSha !== ""
       && !!this.#one(`SELECT 1 AS x FROM register WHERE capture_sha=? AND authored=1 LIMIT 1`, captureSha);
@@ -537,6 +596,7 @@ export class Standards {
   /* R53: whether the registered check answers a capture is the group's own sending. A check that throws or answers
      anything but true or false (a promise included) is read as true for that capture (fail closed); with none
      registered, false, and only R52's authored test applies. */
+  /** @param {unknown} captureSha */
   #ownSendingCapture(captureSha) {
     const check = this.#ownSending;
     if (!check) return false;
@@ -552,6 +612,7 @@ export class Standards {
      of the latter (COMMITMENT_OWN_LETTER): it rests on no confirmation by the body. Null for any other kind, a
      commitment held `absent`, or one with at least one row from another capture (the body's letter, its minutes, a
      recording or its own publication). Writes nothing. */
+  /** @param {unknown} kind @param {unknown} held @param {string[]} texts @param {unknown} detail */
   #commitmentRefusal(kind, held, texts, detail) {
     if (kind !== "commitment" || (held !== "text" && held !== "cited")) return null;
     const rows = held === "text"
@@ -589,6 +650,7 @@ export class Standards {
      find's match, `retrieval` R73) resolved to `content`'s row for that extent, exactly as a content id named directly;
      an extent content holds no row for is minted by the declaring member's act (`#mintFound`). `{ids}`, `{ids,
      unresolved}` naming the first extent that is neither held nor mintable, or null when not in that shape. */
+  /** @param {unknown} v @param {unknown} [author] @param {unknown} [viewer] */
   #textIdsResolved(v, author = "", viewer = null) {
     const list = typeof v === "string" || isObj(v) ? [v] : Array.isArray(v) ? v : null;
     if (!list) return null;
@@ -610,6 +672,7 @@ export class Standards {
      `STANDARD_TEXT_UNRESOLVED`) for a capture not held or not visible, an extent `content` refuses (its R7), or no author;
      a mint of a row already held finds it, never rewriting it (`content` R13). Called inside the act's transaction, so a
      refusal after it takes the row back. */
+  /** @param {unknown} captureSha @param {unknown} extent @param {unknown} author @param {unknown} viewer */
   #mintFound(captureSha, extent, author, viewer) {
     try {
       const sha = String(captureSha).trim().toLowerCase();
@@ -627,6 +690,7 @@ export class Standards {
 
   /* R33, R36–R42, R47: the fields T35 adds, each asked in R1's order (family, copy, versions, designation and issuer,
      access, target, the question); `{ok: true, fields}` when none is refused. Each refusal writes nothing. */
+  /** @param {Obj} a @param {unknown} f */
   #t35Fields(a, f) {
     const fam = this.#familyField(a, f.cite);
     if (fam.ok === false) return fam;
@@ -648,6 +712,7 @@ export class Standards {
 
   /* R33: the family, from the cite's series reading (`id-spaces.recogniseSeries` over the active view), a declared one
      kept as declared with the difference stated; a declared key/series pair no active profile holds is refused. */
+  /** @param {Obj} a @param {unknown} cite */
   #familyField(a, cite) {
     const { view, why } = this.#view();
     let recognised = null;
@@ -684,6 +749,7 @@ export class Standards {
   }
 
   /* R19, R36: the copy as the member declares it, and what the copy says of itself, held apart, never merged. */
+  /** @param {Obj} a @param {unknown} f */
   #copyFields(a, f) {
     const bad = (detail, extra) => {
       /* DEC-49 REGION is-copy-known */
@@ -714,6 +780,7 @@ export class Standards {
   }
 
   /* R38: a version read from two captures, overrides, and where the standard's force comes from. */
+  /** @param {Obj} a @param {unknown} f */
   #versionFields(a, f) {
     const fields = { version_basis: null, overrides: [], force_source: null };
     if (a.version_basis != null) {
@@ -762,6 +829,7 @@ export class Standards {
 
   /* R38: two held captures of one address whose texts differ, the version they bound named by `supersedes`. The period's
      start is the band after the earlier capture's retrieval and on or before the later's, never an enactment date. */
+  /** @param {unknown} v @param {unknown} f */
   #versionBasis(v, f) {
     if (!isObj(v) || Object.keys(v).some((k) => k !== "captures") || !Array.isArray(v.captures) || v.captures.length !== 2
         || !v.captures.every((c) => typeof c === "string" && /^[0-9a-f]{64}$/.test(c.trim().toLowerCase())))
@@ -784,6 +852,7 @@ export class Standards {
 
   /* R38, R50: the receipts naming one capture (`provenance.receiptsOfCapture`, its R60), each as its R16 answers it;
      none when provenance cannot answer. */
+  /** @param {unknown} captureSha */
   #receiptsOf(captureSha) {
     try {
       const p = this.provenance;
@@ -794,6 +863,7 @@ export class Standards {
 
   /* R39: designation and edition as the cite reads them, a declared one kept as declared with the difference stated;
      the issuer may be a registered entity. An edition is never defaulted. */
+  /** @param {Obj} a @param {unknown} f @param {unknown} recognised */
   #designationFields(a, f, recognised) {
     const read = { designation: recognised ? `${recognised.label ? `${recognised.label} ` : ""}${recognised.normal ?? recognised.number}` : null,
                    edition: recognised && typeof recognised.edition === "string" ? recognised.edition : null };
@@ -819,6 +889,7 @@ export class Standards {
   }
 
   /* An entity the viewer may read (`entities.readEntity`), or null. */
+  /** @param {unknown} id @param {unknown} viewer */
   #entity(id, viewer) {
     try {
       const r = this.entities ? this.entities.readEntity({ entityId: id, viewer: viewer ?? INTERNAL_READER }) : null;
@@ -827,6 +898,7 @@ export class Standards {
   }
 
   /* R41: access; a reading-room or paywalled standard takes text only from a capture a member made by their own act. */
+  /** @param {Obj} a @param {unknown} f */
   #accessFields(a, f) {
     if (a.access != null && !ACCESS_STATES.includes(a.access)) {
       /* DEC-49 REGION is-access-known */
@@ -849,6 +921,7 @@ export class Standards {
   }
 
   /* R41: whether a member (never a machine credential) captured these bytes by their own act (`capture`'s actors). */
+  /** @param {unknown} captureSha */
   #memberCaptured(captureSha) {
     try {
       const c = this.capture;
@@ -861,6 +934,7 @@ export class Standards {
   }
 
   /* R42: a target of a commitment, policy or standard: metric, threshold, period and definition. */
+  /** @param {Obj} a @param {unknown} f */
   #targetField(a, f) {
     if (a.target == null) return { ok: true, target: null };
     const bad = (field, why) => {
@@ -905,6 +979,7 @@ export class Standards {
   }
 
   /* R47: the question beside a declaration, an inquiry's bundle the author may see. */
+  /** @param {Obj} a */
   #questionField(a) {
     if (a.question == null || a.question === "") return { ok: true, question: null };
     const q = typeof a.question === "string" ? a.question.trim() : "";
@@ -917,6 +992,7 @@ export class Standards {
   }
 
   /* R37: a policy whose text is filed in a project's bundle is held with that bundle's sight; any other, group. */
+  /** @param {unknown} kind @param {string[]} texts */
   #sightOf(kind, texts) {
     if (kind !== "policy") return { class: "group" };
     const bundles = new Set();
@@ -931,6 +1007,7 @@ export class Standards {
 
   /* `content`'s row for a capture's extent, read and never minted (the id `content` gives that extent under the
      capture's chain), or null; with a viewer, only a row in a document the viewer may see. */
+  /** @param {unknown} captureSha @param {unknown} extent @param {unknown} viewer */
   #extentRow(captureSha, extent, viewer) {
     try {
       const sha = String(captureSha).trim().toLowerCase();
@@ -945,6 +1022,7 @@ export class Standards {
   /* R18, R19: where the standard sits in its law, each field checked, in the order R18–R19 name them; `{ok: true,
      fields}` when none is malformed. The instrument key is composed, never typed: a declared one must be the key the
      profiles compose. */
+  /** @param {Obj} a @param {unknown} cite @param {string[]} texts @param {unknown} period @param {unknown} viewer */
   #lawFields(a, cite, texts, period, viewer) {
     const { view } = this.#view();
     const key = instrumentKey({ cite, view });
@@ -1014,6 +1092,7 @@ export class Standards {
   }
 
   /* A content id `content` holds, in a document the viewer may see. */
+  /** @param {unknown} contentId @param {unknown} viewer */
   #heldFor(contentId, viewer) {
     if (typeof contentId !== "string" || !contentId.trim()) return false;
     const row = this.content.contentRow(contentId.trim());
@@ -1022,6 +1101,7 @@ export class Standards {
 
   /* R2: the first named content id `content.contentRow` does not hold (or, for a viewer, whose document the viewer
      may not see: one answer), or null. */
+  /** @param {string[]} texts @param {unknown} viewer */
   #unresolvedText(texts, viewer) {
     for (const id of texts) {
       const row = this.content.contentRow(id);
@@ -1032,6 +1112,7 @@ export class Standards {
 
   /* R1, R10: the one write. The id is allocated, the document promoted and the rows written in one transaction, so a
      refusal anywhere leaves nothing (record-core R32). */
+  /** @param {unknown} f @param {unknown} author @param {unknown} viewer @param {unknown} proposalId */
   #write(f, author, viewer, proposalId) {
     return this.record.transact(() => {
       const at = this.#when();
@@ -1083,10 +1164,13 @@ export class Standards {
    * READING (R5–R8)
    * ===================================================================== */
 
+  /** @param {unknown} id */
   #row(id) {
-    return typeof id === "string" && id ? this.#one(`SELECT * FROM standards WHERE standard_id=?`, id) : null;
+    return typeof id === "string" && id
+      ? /** @type {StandardRow | null} */ (this.#one(`SELECT * FROM standards WHERE standard_id=?`, id)) : null;
   }
 
+  /** @param {unknown} id */
   #successorOf(id) {
     const r = this.#one(`SELECT standard_id FROM standards WHERE supersedes=?`, id);
     return r ? r.standard_id : null;
@@ -1094,6 +1178,7 @@ export class Standards {
 
   /* R1's fields, R3's source, the declarer, time and reason (R4), both ends of a supersession (R6), the proposal (R10).
      A standard recorded before the reason was asked for answers `reason: null`. */
+  /** @param {StandardRow} row @param {unknown} [viewer] */
   #answer(row, viewer = null) {
     const texts = this.#rows(`SELECT content_id FROM standard_texts WHERE standard_id=? ORDER BY ord`, row.standard_id)
       .map((t) => t.content_id);
@@ -1107,6 +1192,7 @@ export class Standards {
 
   /* R33–R42, R45, R47 as read back: a standard recorded before T35 is held `text`, at group sight, with no family,
      edition, target or question stated (each said so, never invented). */
+  /** @param {StandardRow} row @param {unknown} viewer */
   #t35Answer(row, viewer) {
     const held = row.held || "text";
     const heldDetail = safeJson(row.held_json);
@@ -1143,6 +1229,7 @@ export class Standards {
   }
 
   /* R37: a standard's sight as recorded, with its release. */
+  /** @param {StandardRow} row */
   #sight(row) {
     const s = safeJson(row.sight_json) || { class: "group" };
     if (s.class !== "bundle") return { class: "group" };
@@ -1152,6 +1239,7 @@ export class Standards {
   }
 
   /* R37: the projects whose owners may release a standard held at a source's sight, and those owners. */
+  /** @param {unknown} sight */
   #releaseBy(sight) {
     const projects = new Set();
     for (const b of sight.bundles || []) {
@@ -1166,12 +1254,14 @@ export class Standards {
   }
 
   /* R38: the overrides a standard makes. */
+  /** @param {unknown} id */
   #overridesBy(id) {
     return this.#rows(`SELECT target, portion, until_json FROM standard_overrides WHERE standard_id=? ORDER BY ord`, id)
       .map((o) => ({ target: o.target, portion: o.portion, until: safeJson(o.until_json) }));
   }
 
   /* R18, R19 as read back: a standard recorded before them states none (its key undetermined, said so). */
+  /** @param {StandardRow} row */
   #lawAnswer(row) {
     const instrument = safeJson(row.instrument_json)
       || { state: "undetermined", key: null, why: word("standards.why.recorded_instrument_keys") };
@@ -1210,6 +1300,7 @@ export class Standards {
      newest first (`at`, then insertion order within a table, then the kinds in that order), each with its words (R45,
      R59). Called only for a standard the viewer may read (R37), so a record takes its standard's sight; the act or law of
      a record that is itself a standard the viewer may not read is not named, nor is its passage. */
+  /** @param {string} sid @param {unknown} viewer */
   #bindingsOf(sid, viewer) {
     const kinds = ["adoption", "imposition", "benchmark"];
     const readable = (id) => { const r = this.#row(id); return !r || this.#readable(id, viewer); };
@@ -1236,6 +1327,7 @@ export class Standards {
 
   /* R5: what a viewer may read. A standard is a bundle outside any project, so membership R43 lets every member, machine
      credential and the founder see it; any other viewer, and none, is answered as for an absent standard. */
+  /** @param {unknown} id @param {unknown} viewer */
   #readable(id, viewer) {
     if (viewer === null || viewer === undefined || !this.membership.inSight(id, viewer)) return false;
     const row = this.#row(id);
@@ -1244,6 +1336,7 @@ export class Standards {
 
   /* R37: a policy held at its source's sight is answered only to a viewer who may see every bundle its text is filed
      in, until released; any other standard, and a released one, to every viewer the record admits. */
+  /** @param {StandardRow} row @param {unknown} viewer */
   #sightAdmits(row, viewer) {
     const s = this.#sight(row);
     if (s.class !== "bundle" || s.released) return true;
@@ -1252,6 +1345,7 @@ export class Standards {
 
   /** R7: whether a standard was in force on a date, with why: the alias of R20's `inForceAt({standard: id, date})`,
    *  answering exactly its state and why (Choices 18), so its callers need no change. */
+  /** @param {unknown} id @param {unknown} date */
   inForce(id, date) {
     if (!str(id)) return refuseNoId("standardinforce");
     if (!isDate(date)) return refuseDateInvalid(date);
@@ -1265,6 +1359,7 @@ export class Standards {
    * ===================================================================== */
 
   /* A day an event's `when` gives at `edge` (events R9, R26), or why there is none. */
+  /** @param {unknown} eventId @param {"start" | "end"} edge @param {unknown} viewer */
   #eventDay(eventId, edge, viewer) {
     const ev = this.events;
     if (!ev || typeof ev.readEvent !== "function")
@@ -1301,6 +1396,7 @@ export class Standards {
      event's when, and its end bounded by each adopted temporal relation that amends, repeals, renumbers or recodifies it
      (the day before its effective date). `{from, to, why: {from?, to?}, bound_by}`; a bound that cannot be read is
      null with why. */
+  /** @param {StandardRow} row @param {unknown} viewer */
   #periodOf(row, viewer) {
     const out = { from: row.period_from ?? null, to: row.period_to ?? null, why: {}, bound_by: [] };
     const basis = safeJson(row.period_basis_json) || {};
@@ -1321,6 +1417,7 @@ export class Standards {
   }
 
   /* R20: one version against a date: civil-time.validAt over its period, then a codifier copy's lag. */
+  /** @param {StandardRow} row @param {unknown} date @param {unknown} viewer */
   #versionAt(row, date, viewer) {
     const v = this.#versionAtState(row, date, viewer);
     /* K5178 (R7): a later rule (R38's version basis or an override) that moves the state off `in_force` leaves no record resting it */
@@ -1328,6 +1425,7 @@ export class Standards {
     return v;
   }
 
+  /** @param {StandardRow} row @param {unknown} date @param {unknown} viewer */
   #versionAtState(row, date, viewer) {
     /* R34: a standard whose text is not held is never a measure, and never in force */
     if ((row.held || "text") !== "text")
@@ -1354,6 +1452,7 @@ export class Standards {
   /* R38: the override in force on `date` over this version's portion, as `{state, why, overridden_by}`, or null. An
      override whose `until` event has no day, or a revision whose order against the date is not decided, answers
      undetermined, never in force. */
+  /** @param {StandardRow} row @param {unknown} date @param {unknown} viewer */
   #overriddenAt(row, date, viewer) {
     if (!row.portion_path) return null;
     const os = this.#rows(`SELECT o.standard_id, o.until_json, s.instrument, s.portion_path FROM standard_overrides o
@@ -1385,6 +1484,7 @@ export class Standards {
     return null;
   }
 
+  /** @param {StandardRow} row @param {unknown} date @param {unknown} viewer */
   #versionAtPeriod(row, date, viewer) {
     const p = this.#periodOf(row, viewer);
     const zone = this.#zone();
@@ -1442,6 +1542,7 @@ export class Standards {
 
   /* R51: the latest `through` among a version's standing records (R50), with its source, author and the words naming it;
      null when none stands. */
+  /** @param {unknown} standardId */
   #throughOf(standardId) {
     const r = this.#one(`SELECT t.* FROM standard_in_force_through t WHERE t.standard_id=? AND NOT EXISTS
                            (SELECT 1 FROM standard_in_force_through_withdrawals w WHERE w.record_id=t.record_id)
@@ -1572,6 +1673,7 @@ export class Standards {
   }
 
   /* R32's one read: the rows the condition admits that the viewer may read (R8's gate), one past the cap. */
+  /** @param {unknown} cond @param {Obj} args @param {unknown} viewer */
   #versionsWhere(cond, args, viewer) {
     const gate = viewerPredicate(viewer);
     const rows = this.#rows(`SELECT s.* FROM standards s JOIN bundles b ON b.bundle_id = s.standard_id
@@ -1665,15 +1767,25 @@ export class Standards {
    * R48: LAW RELATIONS, COURT LINKS, TREATMENTS, THE RESOLVER, THE OWNER'S READ (`law-relations`, delegated)
    * ===================================================================== */
 
+  /** @param {Obj} args */
   lawRelate(args) { return this.#law.lawRelate(args); }
+  /** @param {Obj} args */
   lawRelationsOf(args) { return this.#law.lawRelationsOf(args); }
+  /** @param {Obj} args */
   lawWithdraw(args) { return this.#law.lawWithdraw(args); }
+  /** @param {Obj} args */
   lawPropose(args) { return this.#law.lawPropose(args); }
+  /** @param {Obj} args */
   courtLink(args) { return this.#law.courtLink(args); }
+  /** @param {Obj} args */
   courtTreat(args) { return this.#law.courtTreat(args); }
+  /** @param {Obj} args */
   stillStanding(args) { return this.#law.stillStanding(args); }
+  /** @param {Obj} args */
   addressesOf(args) { return this.#law.addressesOf(args); }
+  /** @param {Obj} args */
   resolveCourtCitation(args) { return this.#law.resolveCourtCitation(args); }
+  /** @param {Obj} args */
   neighbours(args) { return this.#law.neighbours(args); }
 
   /* ===================================================================== *
@@ -1682,6 +1794,7 @@ export class Standards {
 
   /** R34: true only for a standard held `text` that the viewer may read; a later module that judges an act against a
    *  standard asks this first. Writes nothing and never throws. */
+  /** @param {unknown} id @param {unknown} [viewer] */
   isMeasure(id, viewer = null) {
     try {
       const row = this.#row(str(id));
@@ -1691,6 +1804,7 @@ export class Standards {
   }
 
   /* R35: a provision's force, checked in R35's order after the author; `{ok: true, fields}` or a refusal. */
+  /** @param {Obj} a */
   #forceRefusal(a) {
     const viewer = a.viewer ?? null;
     const sid = str(a.standard);
@@ -1735,6 +1849,7 @@ export class Standards {
   }
 
   /* R35: a confirmed force held on the provision, not withdrawn, or null. */
+  /** @param {unknown} standard @param {unknown} portion */
   #confirmedForce(standard, portion) {
     return this.#one(`SELECT f.* FROM standard_forces f WHERE f.standard_id=? AND f.portion=? AND NOT EXISTS
                         (SELECT 1 FROM standard_force_withdrawals w WHERE w.force_id=f.force_id) ORDER BY f.at LIMIT 1`,
@@ -1753,6 +1868,7 @@ export class Standards {
     return this.#forceWrite(a, null);
   }
 
+  /** @param {Obj} a @param {unknown} proposalId */
   #forceWrite(a, proposalId) {
     const r = this.#forceRefusal(a);
     if (r.ok === false) return r;
@@ -1776,6 +1892,7 @@ export class Standards {
     });
   }
 
+  /** @param {unknown} f @param {unknown} viewer */
   #forceAnswer(f, viewer) {
     const w = this.#one(`SELECT * FROM standard_force_withdrawals WHERE force_id=?`, f.force_id);
     const holder = f.holder ? this.#entity(f.holder, viewer) : null;
@@ -1813,6 +1930,7 @@ export class Standards {
     });
   }
 
+  /** @param {unknown} p */
   #forceProposalAnswer(p) {
     const adopted = this.#one(`SELECT force_id FROM standard_forces WHERE proposal_id=?`, p.proposal_id);
     return { id: p.proposal_id, ...safeJson(p.fields_json), why: p.why, at: p.proposed_at,
@@ -1978,6 +2096,7 @@ export class Standards {
   /* R40: the body that adopted through an event (an act of the body held as an event, `events` R26): the one entity the
      event concerns or has as its decider, the body of a meeting being what the meeting concerns (`events` R22); none,
      or two, answers null and the adoption names no body, never one guessed. */
+  /** @param {unknown} eventId @param {unknown} viewer */
   #eventBody(eventId, viewer) {
     let r = null;
     try { r = this.events && typeof this.events.readEvent === "function" ? this.events.readEvent({ eventId, viewer: viewer ?? INTERNAL_READER }) : null; }
@@ -1989,6 +2108,7 @@ export class Standards {
     return ids.size === 1 ? [...ids][0] : null;
   }
 
+  /** @param {unknown} r */
   #adoptionAnswer(r) {
     return { id: r.adoption_id, standard: r.standard_id, act: r.act, body: r.body ?? null, edition: r.edition,
              from: safeJson(r.from_json), amendments: safeJson(r.amendments_json) || [], mode: r.mode, citation: r.citation,
@@ -1996,6 +2116,7 @@ export class Standards {
   }
 
   /* R40: an adoption's start as a day, or why there is none. */
+  /** @param {unknown} r @param {unknown} viewer */
   #adoptionFrom(r, viewer) {
     const f = safeJson(r.from_json) || {};
     if (f.date) return { day: f.date };
@@ -2128,6 +2249,7 @@ export class Standards {
   }
 
   /* R43: the grounds on which `row` binds `body` on `date`: `{state: binds | none | undetermined, why, rests_on}`. */
+  /** @param {StandardRow} row @param {unknown} body @param {unknown} date @param {unknown} viewer @param {unknown} seen */
   #bindingOf(row, body, date, viewer, seen) {
     const sid = row.standard_id;
     seen.add(sid);
@@ -2183,6 +2305,7 @@ export class Standards {
   }
 
   /* R43: the adopted `incorporates` relations naming `sid` as their end (`law-relations` R9, through R11). */
+  /** @param {string} sid @param {unknown} viewer */
   #incorporatedBy(sid, viewer) {
     try {
       const r = this.#law.lawRelationsOf({ standard: sid, viewer: viewer ?? null });
@@ -2253,6 +2376,7 @@ export class Standards {
     });
   }
 
+  /** @param {unknown} r */
   #throughAnswer(r) {
     const w = this.#one(`SELECT * FROM standard_in_force_through_withdrawals WHERE record_id=?`, r.record_id);
     const extent = safeJson(r.extent_json);
@@ -2297,6 +2421,7 @@ export class Standards {
     return { ok: true, standard: sid, records: all.filter((x) => !x.withdrawn), withdrawn: all.filter((x) => x.withdrawn) };
   }
 
+  /** @param {string} sid */
   #throughRecords(sid) {
     return this.#rows(`SELECT * FROM standard_in_force_through WHERE standard_id=? ORDER BY through, record_id`, sid)
       .map((r) => this.#throughAnswer(r));
@@ -2383,6 +2508,7 @@ export class Standards {
 
   /* R49: whether the viewer may see a bundle holding the capture (provenance's `register`, its R48 read contract, or a
      content row's document, content R45). */
+  /** @param {string} sha @param {unknown} viewer */
   #captureVisible(sha, viewer) {
     const bundles = new Set([
       ...this.#rows(`SELECT DISTINCT bundle_id FROM register WHERE capture_sha=?`, sha).map((r) => r.bundle_id),
@@ -2392,6 +2518,7 @@ export class Standards {
 
   /* R49: the standards whose row cites the capture: a text, portion, requirement, copy claim, force source or target
      passage among its content ids, a `cited_by` or searched place of the capture, or a capture of its version basis. */
+  /** @param {string} sha @param {unknown} ext */
   #standardsCiting(sha, ext) {
     const ids = new Set();
     if (ext.size) {
@@ -2412,6 +2539,7 @@ export class Standards {
   }
 
   /* R49: each field of one standard's row citing the capture, with the extent cited (canonical, or the object). */
+  /** @param {StandardRow} row @param {string} sha @param {unknown} ext */
   #citedIn(row, sha, ext) {
     const out = [];
     const id = (field, c) => { if (typeof c === "string" && ext.has(c)) out.push([field, ext.get(c)]); };
@@ -2498,10 +2626,12 @@ export class Standards {
     });
   }
 
+  /** @param {unknown} id */
   #proposal(id) {
     return typeof id === "string" && id ? this.#one(`SELECT * FROM standard_proposals WHERE proposal_id=?`, id) : null;
   }
 
+  /** @param {unknown} p */
   #proposalAnswer(p) {
     const adopted = this.#one(`SELECT standard_id, adopted_by, adopted_at FROM standard_adoptions WHERE proposal_id=?`,
                               p.proposal_id);
@@ -2535,6 +2665,7 @@ export class Standards {
      the refusal membership answers a read naming that project's id: `PROJECT_SEEN_NOT_A_PARTICIPANT` at existence
      (membership R77, minted there), and at none, or for an id naming no project, as a project that does not exist
      (membership R78). A viewer never named sees nothing (fail closed). */
+  /** @param {unknown} project @param {unknown} viewer */
   #projectUnseen(project, viewer) {
     const id = typeof project === "string" ? project.trim() : "";
     if (!id || viewer === null || viewer === undefined) return noSuchProject(id || null);
@@ -2639,6 +2770,7 @@ export class Standards {
   }
 
   /* R10: a proposal is adopted at most once. */
+  /** @param {unknown} p */
   #adoptRefusal(p) {
     const held = this.#one(`SELECT standard_id FROM standard_adoptions WHERE proposal_id=?`, p.proposal_id);
     /* DEC-49 REGION is-proposal-open */
@@ -2653,6 +2785,7 @@ export class Standards {
 /* ---- the document (R15) ---- */
 
 /** The title a standard's document carries: its citation, as the front matter can hold it. */
+/** @param {unknown} cite */
 const titleOf = (cite) => String(cite).replace(/["\\\r\n]/g, " ").slice(0, CITE_MAX);
 
 /* The core fields every record document states (C-2.2): a member's act, nothing pending, nothing drawn. `group` is
@@ -2681,6 +2814,7 @@ function standardDoc({ id, cite, kind, issuer, reason, texts, period, supersedes
 /* ---- the fields ---- */
 
 /* R2: one or more content ids, as a string or a list; null when not in that shape. Repeats are kept once. */
+/** @param {unknown} v */
 function textIds(v) {
   const list = typeof v === "string" ? [v] : Array.isArray(v) ? v : null;
   if (!list || !list.every((x) => typeof x === "string")) return null;
@@ -2688,6 +2822,7 @@ function textIds(v) {
 }
 
 /* R1: `{from, to}`, each a date or null (absent is null); the period with nulls, or null when invalid. */
+/** @param {unknown} p */
 function periodOf(p) {
   if (p === undefined || p === null) return { from: null, to: null };
   if (!isObj(p) || Object.keys(p).some((k) => k !== "from" && k !== "to")) return null;
@@ -2701,6 +2836,7 @@ function periodOf(p) {
    its row; each act relays it with its own detail. */
 
 /* R1, R10, R11: recording a standard is a named member's act. */
+/** @param {unknown} author */
 function machineRefusal(author) {
   /* DEC-49 REGION is-standard-member */
   if (str(author) && !isMachineIdentity(str(author))) return null;
@@ -2709,6 +2845,7 @@ function machineRefusal(author) {
   /* END DEC-49 REGION is-standard-member */
 }
 
+/** @param {Obj} a @param {readonly string[]} keys */
 function refuseFieldUnknown(a, keys) {
   const unknown = Object.keys(a).filter((k) => !keys.includes(k)).sort();
   /* DEC-49 REGION is-standard-field */
@@ -2720,6 +2857,7 @@ function refuseFieldUnknown(a, keys) {
 }
 
 /** R33: a family's key, composed from its source `key` and series `key` (`jurisdictions` R50, R63). Pure. */
+/** @param {unknown} family */
 export function familyKey(family) {
   const k = family && typeof family.key === "string" ? family.key.trim() : "";
   const s = family && typeof family.series === "string" ? family.series.trim() : "";
@@ -2727,6 +2865,7 @@ export function familyKey(family) {
 }
 
 /* R35, R50: a standard held without its text, so nothing is read from its words (minted here, DEC-49). */
+/** @param {string} sid @param {unknown} held */
 function refuseTextNotHeld(sid, held) {
   /* DEC-49 REGION is-force-text-held */
   return refusal("FORCE_TEXT_NOT_HELD", localize("standards.index.sid_is_held_held_without", "{sid} is held {held}, without its text, so nothing is read from its words. Nothing was written.", { sid: String(sid), held: String(held) }), { standard: sid, held });
@@ -2735,16 +2874,19 @@ function refuseTextNotHeld(sid, held) {
 
 /* R49: a read's refusal (`VIEWER_MISSING`, `EXTENT_MALFORMED`), answered as the connection reads answer one: a code and
    why, no catalogue row (the code is shared by every module's read in `events` R49's shape). */
+/** @param {unknown} code @param {string} why */
 const readRefusal = (code, why) => ({ ok: false, refused: code, reason: code, code, why });
 
 /* R49: the content ids of one capture (content's read contract, R45), as a subquery bound to the capture's digest. */
 const OWN = "SELECT content_id FROM content WHERE capture_sha=?";
 
 /* R49: compare two strings for a stable order. */
+/** @param {Obj} a @param {unknown} b */
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 /* R57: the required-argument refusal (the control plane's C-61 shape, answered from the store as `capture`'s
    store-side refusals are), naming the argument and the values it takes; nothing was read. */
+/** @param {unknown} argument @param {unknown} shape @param {unknown} given */
 function refuseProposalsArgument(argument, shape, given) {
   return { ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: "standardproposals", argument, shape, status: 400,
            error: `${argument} must be ${argument === "state" ? "one of " : ""}${shape}; ${JSON.stringify(String(given)).slice(0, 80)} is not`,
@@ -2753,6 +2895,7 @@ function refuseProposalsArgument(argument, shape, given) {
 }
 
 /* R50, R51: a source capture extent in words: the capture's first twelve hex digits and the extent's human form. */
+/** @param {unknown} captureSha @param {unknown} extent */
 function sourceWords(captureSha, extent) {
   let where = "";
   try { where = describeExtent(isObj(extent) ? extent : {}); } catch { where = ""; }
@@ -2760,6 +2903,7 @@ function sourceWords(captureSha, extent) {
 }
 
 /* R18, R19, R33, R39, R40: a field not in the form it takes, named. */
+/** @param {string} field @param {string} why */
 function refuseFieldInvalid(field, why) {
   /* DEC-49 REGION is-standard-law-field */
   return refusal("STANDARD_FIELD_INVALID", `${field} ${why}. Nothing was written.`, { field });
@@ -2767,19 +2911,23 @@ function refuseFieldInvalid(field, why) {
 }
 
 /* R48 (law-relations R13): the refusals `law-relations`' acts answer as the host's, each minted as R1's, R9's and R10's are. */
+/** @param {string} fault */
 const refuseReason = (fault) => refuseLawReason(fault);
+/** @param {string} fault */
 function refuseLawReason(fault) {
   /* DEC-49 REGION is-standard-reason */
   return refusal("STANDARD_NO_REASON", `this act ${fault}. The reason is the member's own words on why the record holds `
                  + "this row. Nothing was written.", { max_chars: REASON_MAX });
   /* END DEC-49 REGION is-standard-reason */
 }
+/** @param {unknown} id */
 function refuseNoSuchProposal(id) {
   /* DEC-49 REGION is-proposal-held */
   return refusal("STANDARD_NO_SUCH_PROPOSAL", "no proposal of that kind answers to that id here. Nothing was written.",
                  { proposal: id });
   /* END DEC-49 REGION is-proposal-held */
 }
+/** @param {unknown} id @param {unknown} as */
 function refuseProposalAdopted(id, as) {
   /* DEC-49 REGION is-proposal-open */
   return refusal("STANDARD_PROPOSAL_ADOPTED", `${id} was adopted as ${as}. Nothing was written.`, { proposal: id, adopted_as: as });
@@ -2798,6 +2946,7 @@ function refuseWhyInvalid() {
   /* END DEC-49 REGION is-proposal-why */
 }
 
+/** @param {unknown} length */
 function refuseNoCite(length) {
   /* DEC-49 REGION is-standard-cited */
   return refusal("STANDARD_NO_CITE", length ? localize("standards.index.a_citation_is_at_most", "a citation is at most {CITE_MAX} characters, and this one is {length}. Nothing was written.", { CITE_MAX: String(CITE_MAX), length: String(length) }) : "a standard is recorded with its citation. Nothing was written.",
@@ -2805,6 +2954,7 @@ function refuseNoCite(length) {
   /* END DEC-49 REGION is-standard-cited */
 }
 
+/** @param {unknown} kind */
 function refuseKindUnknown(kind) {
   /* DEC-49 REGION is-standard-kind */
   return refusal("STANDARD_KIND_UNKNOWN", `a standard's kind is one of ${STANDARD_KINDS.join(", ")}. Nothing was written.`,
@@ -2812,6 +2962,7 @@ function refuseKindUnknown(kind) {
   /* END DEC-49 REGION is-standard-kind */
 }
 
+/** @param {unknown} contentId */
 function refuseTextUnresolved(contentId) {
   /* DEC-49 REGION is-standard-text-held */
   return refusal("STANDARD_TEXT_UNRESOLVED", contentId
@@ -2826,6 +2977,7 @@ function refuseTextUnresolved(contentId) {
  *  R7 answer through it, and so does every later module answering this condition (`conformance` R1). `standard` is the
  *  id as asked (null when none) and `detail` one fixed sentence; `extra` adds a caller's own fields and never replaces
  *  these. It writes nothing and never throws. */
+/** @param {unknown} standardId @param {unknown} [extra] */
 export function noSuchStandard(standardId, extra = null) {
   let own = [];
   try {
@@ -2846,6 +2998,7 @@ const NO_SUCH_STANDARD_FIXED = new Set(["ok", "reason", "code", "check", "transl
 /** R23 (K1563 (10)): THE answer to one condition, a portion named that the standard does not record (`PORTION_UNKNOWN`):
  *  minted here and nowhere else; R23, R26 and `progressions` R39 answer through it. `extra` adds a caller's own fields
  *  and never replaces these. It writes nothing and never throws. */
+/** @param {unknown} standardId @param {unknown} portion @param {unknown} [extra] */
 export function portionUnknown(standardId, portion, extra = null) {
   let own = [];
   try { if (extra && typeof extra === "object" && !Array.isArray(extra)) own = Object.entries(extra); } catch { own = []; }
@@ -2859,9 +3012,11 @@ export function portionUnknown(standardId, portion, extra = null) {
 }
 
 /* R5, R7: this module's own answer, through R17, naming the id also as `id` (the field its readers key on, filings R14). */
+/** @param {unknown} id */
 const refuseNoSuchStandard = (id) => noSuchStandard(id, { id });
 
 /* R5, R7: a read that names no standard (N269: its own coded row, never a codeless `NO_ID`; K275). */
+/** @param {unknown} op */
 function refuseNoId(op) {
   /* DEC-49 REGION is-standard-named */
   return refusal("STANDARD_NO_ID", `a standard is read by its id, and none was named: ${op} takes id=<standard id>. `
@@ -2869,6 +3024,7 @@ function refuseNoId(op) {
   /* END DEC-49 REGION is-standard-named */
 }
 
+/** @param {unknown} date */
 function refuseDateInvalid(date) {
   /* DEC-49 REGION is-date-readable */
   return refusal("STANDARD_DATE_INVALID", "a date is written YYYY-MM-DD and names a day that exists.",
@@ -2879,6 +3035,7 @@ function refuseDateInvalid(date) {
 /** The ops whose handlers are this module's (K3): the control plane routes, authenticates and stamps them (`author` and
  *  `proposer` in the body; `viewer` in the URL, read after the body so a body cannot set it). `plane` spreads them into
  *  its route table (`src/plane/store.mjs`). The body is passed whole, so a declaration's `reason` reaches R1. */
+/** @param {unknown} s @param {unknown} url @param {unknown} body */
 export function standardsOps(s, url, body) {
   const qp = (k) => url.searchParams.get(k);
   const b = body || {};
@@ -2950,6 +3107,7 @@ const instances = new WeakMap();
 /* R48 (K1563 (1)): the instance the module's one registration in connection-grammar's default registry reads: the
    host's, when the registry passes `host`, else the isolate's one instance; with several and no host, ambiguous. */
 let current = null, constructed = 0;
+/** @param {Obj} a */
 function ownerRead(a) {
   const { host, ...rest } = a && typeof a === "object" ? a : {};
   const s = host !== undefined && host !== null ? instances.get(host) : constructed === 1 ? current : null;
@@ -2960,6 +3118,7 @@ function ownerRead(a) {
     : { refused: "OWNER_HOST_AMBIGUOUS", why: word("standards.why.standards_instances_held", { constructed: String(constructed) }) };
 }
 /** R48: the owner's registration (`connection-grammar` R2), over an instance, for a registry a caller holds. */
+/** @param {unknown} s */
 export const connectionOwnerOf = (s) => ({ owner: CONNECTION_OWNER, kinds: CONNECTION_KINDS.map((k) => ({ ...k })),
                                           neighbours: (a) => s.neighbours(a) });
 /* R48: registered once at load as the connection owner `standards` of law-relations' kinds. */
@@ -2968,6 +3127,7 @@ registerOwner({ owner: CONNECTION_OWNER, kinds: CONNECTION_KINDS.map((k) => ({ .
 
 /** K61: the one instance per host, created on the first call with `deps`. Its tables are created with it (R16); it
  *  registers its check with promotion (R39, for R11) and its tables with purge (R14). */
+/** @param {unknown} host @param {unknown} deps */
 export function standardsOf(host, deps) {
   let s = instances.get(host);
   if (!s) {
