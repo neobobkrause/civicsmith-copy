@@ -9,7 +9,12 @@ import { NS_RATIFY } from "../../../src/sshsig.mjs";
 import { listenerRefusal } from "../../../src/membership/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
+/** @import { CaptureEvent, ObservationRow } from '../../../src/capture/index.mjs' */
 const A = H("a"), B = H("b"), C = H("c"), D = H("d");
+/** Rows by a key of each. @template T @param {readonly T[]} rows @param {(row: T) => string} key @returns {{[k: string]: T}} */
+const byKey = (rows, key) => Object.fromEntries(rows.map(/** @returns {[string, T]} */ (r) => [key(r), r]));
+/** The row a test names, which it holds. @template T @param {{[k: string]: T}} m @param {string} k @returns {T} */
+const pick = (m, k) => { const v = m[k]; assert.ok(v !== undefined); return v; };
 
 test("R8 R43: each attempt is recorded by kind, governed counted apart, eligibility by 3 failures or 2 over 14 days, thresholds from the instance", async () => {
   const { c } = fresh();
@@ -29,8 +34,8 @@ test("R8 R43: each attempt is recorded by kind, governed counted apart, eligibil
   await c.recordSourceOutcome({ addressNorm: addr, outcome: "success", status: 200, at: "2026-01-03T00:00:00Z" });
   r = c.sourceReachability({ addressNorm: addr, now: "2026-01-30T00:00:00Z" });
   assert.equal(r.consecutive_failures, 0); assert.equal(r.fallback_eligible, false); assert.equal(r.governed_refusals, 1);
-  assert.deepEqual(await c.recordSourceOutcome({ addressNorm: addr, outcome: "maybe" }).then((x) => x.reason), "BAD_OUTCOME");
-  assert.deepEqual(await c.recordSourceOutcome({ outcome: "success" }).then((x) => x.reason), "NO_ADDRESS");
+  assert.deepEqual(await c.recordSourceOutcome({ addressNorm: addr, outcome: "maybe" }).then((x) => (x.ok ? undefined : x.reason)), "BAD_OUTCOME");
+  assert.deepEqual(await c.recordSourceOutcome({ outcome: "success" }).then((x) => (x.ok ? undefined : x.reason)), "NO_ADDRESS");
   /* one failure never retried is not eligible, however old */
   await c.recordSourceOutcome({ addressNorm: "https://y.example/", outcome: "fetch_failed", at: "2026-01-01T00:00:00Z" });
   assert.equal(c.sourceReachability({ addressNorm: "https://y.example/", now: "2026-03-01T00:00:00Z" }).fallback_eligible, false);
@@ -51,49 +56,68 @@ test("R8 R43: each attempt is recorded by kind, governed counted apart, eligibil
 
 test("R44 (N202): listeners for source outcomes and tasks are called after the write, in registration order, and a failing one fails nothing; a malformed or repeated registration is membership's refusal", async () => {
   const { c, rows } = fresh();
+  /** @type {unknown[][]} */
   const heard = [];
-  assert.equal(c.on("source-outcome", "a", (o) => { heard.push(["a", o.outcome, rows(`SELECT count(*) n FROM source_reachability`)[0].n]); }).ok, true);
+  /** @param {CaptureEvent} o */
+  const outcomeOf = (o) => ("outcome" in o ? o.outcome : undefined);
+  assert.equal(c.on("source-outcome", "a", (o) => { heard.push(["a", outcomeOf(o), rows(`SELECT count(*) n FROM source_reachability`)[0]?.n]); }).ok, true);
   assert.equal(c.on("source-outcome", "b", () => { throw new Error("boom"); }).ok, true);
-  assert.equal(c.on("source-outcome", "c", (o) => { heard.push(["c", o.outcome]); }).ok, true);
+  assert.equal(c.on("source-outcome", "c", (o) => { heard.push(["c", outcomeOf(o)]); }).ok, true);
   /* N202: the two registration refusals are membership's (R81), minted at its one site, the slot's event beside them. */
   assert.deepEqual(c.on("source-outcome", "a", () => {}), listenerRefusal([{ module: "a" }], "a", () => {}, { event: "source-outcome" }));
-  assert.deepEqual([c.on("source-outcome", "a", () => {}).code, c.on("source-outcome", "a", () => {}).event], ["LISTENER_DECLARED", "source-outcome"]);
-  for (const [m, fn] of [["", () => {}], [null, () => {}], ["z", "not a function"]]) {
+  const again1 = c.on("source-outcome", "a", () => {}), again2 = c.on("source-outcome", "a", () => {});
+  assert.deepEqual(["code" in again1 ? again1.code : undefined, again2.event], ["LISTENER_DECLARED", "source-outcome"]);
+  /** @type {[string | null, unknown][]} */
+  const malformed = [["", () => {}], [null, () => {}], ["z", "not a function"]];
+  for (const [m, fn] of malformed) {
     const bad = c.on("task", m, fn);
-    assert.deepEqual([bad.ok, bad.reason, bad.code, bad.event], [false, "LISTENER_MALFORMED", "LISTENER_MALFORMED", "task"]);
+    assert.ok(!bad.ok);
+    assert.deepEqual([bad.ok, bad.reason, "code" in bad ? bad.code : undefined, bad.event], [false, "LISTENER_MALFORMED", "LISTENER_MALFORMED", "task"]);
     assert.deepEqual(bad, listenerRefusal([], m, fn, { event: "task" }));
   }
-  assert.equal(c.on("nonsense", "a", () => {}).reason, "UNKNOWN_EVENT");
+  const nonsense = c.on("nonsense", "a", () => {});
+  assert.ok(!nonsense.ok);
+  assert.equal(nonsense.reason, "UNKNOWN_EVENT");
   const out = await c.recordSourceOutcome({ addressNorm: "https://x.example/", outcome: "fetch_failed" });
   assert.equal(out.ok, true);
   assert.deepEqual(heard, [["a", "fetch_failed", 1], ["c", "fetch_failed"]], "after the write, in order; b's throw failed nothing");
   c.on("task", "sched", async () => ({ armedAt: 42 }));
   c.on("task", "bad", async () => { throw new Error("x"); });
   const t = await c.taskEnqueue({ captureSha: A, subject: "s" });
-  assert.equal(t.ok, true); assert.equal(t.armedAt, 42);
-  assert.equal(rows(`SELECT count(*) n FROM task_queue`)[0].n, 1);
+  assert.equal(t.ok, true); assert.ok(t.ok); assert.equal(t.armedAt, 42);
+  assert.equal(rows(`SELECT count(*) n FROM task_queue`)[0]?.n, 1);
   const t2 = await c.taskEnqueue({ captureSha: A, subject: "s" });
+  assert.ok(t2.ok);
   assert.equal(t2.deduped, true); assert.equal(t2.armedAt, 42, "a dedupe still calls the listeners: the drain is still owed");
 });
 
 test("R15: taskEnqueue accepts only a known kind and a 64-hex digest, bounds subject and locator, dedupes on (kind, digest)", async () => {
   const { c, rows } = fresh();
   assert.deepEqual(TASK_KINDS, ["authority-undetermined", "archive-unpack"]);
-  assert.equal((await c.taskEnqueue({ kind: "other", captureSha: A })).reason, "BAD_KIND");
-  assert.equal((await c.taskEnqueue({ captureSha: "abc" })).reason, "BAD_CAPTURE_SHA");
-  assert.equal((await c.taskEnqueue({ captureSha: A.toUpperCase() })).reason, "BAD_CAPTURE_SHA");
+  const other = await c.taskEnqueue({ kind: "other", captureSha: A });
+  assert.ok(!other.ok);
+  assert.equal(other.reason, "BAD_KIND");
+  const abc = await c.taskEnqueue({ captureSha: "abc" });
+  assert.ok(!abc.ok);
+  assert.equal(abc.reason, "BAD_CAPTURE_SHA");
+  const upper = await c.taskEnqueue({ captureSha: A.toUpperCase() });
+  assert.ok(!upper.ok);
+  assert.equal(upper.reason, "BAD_CAPTURE_SHA");
   /* N458: the refusal's sentence says "record", the member's word, never the developer's "bundle" */
   const bad = await c.taskEnqueue({ captureSha: "abc" });
+  assert.ok(!bad.ok);
   assert.match(bad.detail, /a record does not exist yet at capture time/); assert.ok(!/bundle/i.test(bad.detail));
   const r = await c.taskEnqueue({ captureSha: A, subject: "line one\nline two\u0007 " + "x".repeat(3000), locator: "y".repeat(2001), at: "2026-02-02T00:00:00Z" });
-  assert.equal(r.ok, true); assert.equal(r.queued, true); assert.equal(r.deduped, false); assert.equal(r.enqueued, "2026-02-02T00:00:00Z");
+  assert.equal(r.ok, true); assert.ok(r.ok); assert.equal(r.queued, true); assert.equal(r.deduped, false); assert.equal(r.enqueued, "2026-02-02T00:00:00Z");
   const row = rows(`SELECT * FROM task_queue`)[0];
+  assert.ok(row && typeof row.subject === "string");
   assert.ok(!/[\n\u0007]/.test(row.subject)); assert.ok(row.subject.length <= 2000); assert.equal(row.locator, null, "a locator over 2,000 is not kept");
   const again = await c.taskEnqueue({ captureSha: A, subject: "other" });
+  assert.ok(again.ok);
   assert.deepEqual([again.queued, again.deduped], [false, true]);
-  assert.equal(rows(`SELECT count(*) n FROM task_queue`)[0].n, 1);
+  assert.equal(rows(`SELECT count(*) n FROM task_queue`)[0]?.n, 1);
   await c.taskEnqueue({ captureSha: B, locator: "https://z.example/" });
-  assert.equal(rows(`SELECT locator FROM task_queue WHERE capture_sha=?`, B)[0].locator, "https://z.example/");
+  assert.equal(rows(`SELECT locator FROM task_queue WHERE capture_sha=?`, B)[0]?.locator, "https://z.example/");
 });
 
 test("R45: the event queue for its drainer: oldest first, count, attempt, remove, none throws", async () => {
@@ -104,10 +128,13 @@ test("R45: the event queue for its drainer: oldest first, count, attempt, remove
   assert.equal(c.taskEventCount(), 3);
   const ev = c.taskEvents({ limit: 10 });
   assert.deepEqual(ev.map((e) => e.captureSha), [C, A, B], "by enqueued, then digest");
-  assert.deepEqual(Object.keys(ev[0]).sort(), ["attempts", "captureSha", "cursor", "enqueued", "kind", "lastTry", "locator", "subject"]);
+  const ev0 = ev[0];
+  assert.ok(ev0);
+  assert.deepEqual(Object.keys(ev0).sort(), ["attempts", "captureSha", "cursor", "enqueued", "kind", "lastTry", "locator", "subject"]);
   assert.equal(c.taskEvents({ limit: 1 }).length, 1);
   assert.deepEqual(c.taskEventAttempt({ kind: "authority-undetermined", captureSha: A, at: "2026-01-05T00:00:00Z" }), { found: true });
   const a = c.taskEvents({ limit: 10 }).find((e) => e.captureSha === A);
+  assert.ok(a);
   assert.deepEqual([a.attempts, a.lastTry], [1, "2026-01-05T00:00:00Z"]);
   assert.deepEqual(c.taskEventAttempt({ kind: "authority-undetermined", captureSha: D, at: "x" }), { found: false });
   assert.deepEqual(c.taskEventRemove({ kind: "authority-undetermined", captureSha: A }), { found: true });
@@ -121,21 +148,34 @@ test("R22 R46 R103: a session holds resume state for its ttl and is live only wi
   const t0 = "2026-03-01T00:00:00Z";
   const s = c.saveCaptureSession({ session: "cs1", locator: "https://x.example/", primarySha: A, primaryFile: "snapshots/p",
                                    base: "https://x.example/", state: { outstanding: [1] }, ttlMs: 60000, at: t0 });
+  assert.ok(s.saved);
   assert.deepEqual([s.saved, s.ticks], [true, 1]);
-  assert.equal(c.saveCaptureSession({ session: "cs1", locator: "https://x.example/", primarySha: A, primaryFile: "snapshots/p",
-                                       base: "https://x.example/", state: { outstanding: [2] }, at: t0 }).ticks, 2);
+  const s2 = c.saveCaptureSession({ session: "cs1", locator: "https://x.example/", primarySha: A, primaryFile: "snapshots/p",
+                                    base: "https://x.example/", state: { outstanding: [2] }, at: t0 });
+  assert.ok(s2.saved);
+  assert.equal(s2.ticks, 2);
   const ld = c.loadCaptureSession({ session: "cs1", at: "2026-03-01T00:00:30Z" });
-  assert.deepEqual([ld.found, ld.primarySha, ld.state.outstanding[0]], [true, A, 2]);
+  assert.ok(ld.found);
+  const outstanding = "outstanding" in ld.state ? ld.state.outstanding : undefined;
+  assert.ok(Array.isArray(outstanding));
+  assert.deepEqual([ld.found, ld.primarySha, outstanding[0]], [true, A, 2]);
   const live = c.liveCaptureSessions("2026-03-01T00:00:30Z");
   assert.equal(live.length, 1);
-  assert.deepEqual(Object.keys(live[0]).sort(), ["base", "created", "expires", "locator", "primaryFile", "primarySha", "session", "state", "ticks", "updated"]);
+  const live0 = live[0];
+  assert.ok(live0);
+  assert.deepEqual(Object.keys(live0).sort(), ["base", "created", "expires", "locator", "primaryFile", "primarySha", "session", "state", "ticks", "updated"]);
   assert.deepEqual(c.liveCaptureSessions("2026-03-01T05:00:00Z"), [], "expiry is after now");
   assert.equal(c.loadCaptureSession({ session: "nope" }).found, false);
-  assert.match(c.loadCaptureSession({ session: "nope" }).note, /never existed|expired/);
+  const nope = c.loadCaptureSession({ session: "nope" });
+  assert.ok(!nope.found);
+  assert.match(nope.note, /never existed|expired/);
   c.saveCaptureSession({ session: "cs2", locator: "l", primarySha: B, primaryFile: "f", base: "b", state: {}, ttlMs: 1000, at: t0 });
   const gone = c.loadCaptureSession({ session: "cs2", at: "2026-03-01T00:00:05Z" });
+  assert.ok(gone.found);
   assert.deepEqual([gone.found, gone.expired], [true, true], "an expired session is still held: R103, the clock ends no owed work");
-  assert.equal(c.loadCaptureSession({ session: "cs2", at: "2026-03-01T00:00:00Z" }).expired, false);
+  const kept = c.loadCaptureSession({ session: "cs2", at: "2026-03-01T00:00:00Z" });
+  assert.ok(kept.found);
+  assert.equal(kept.expired, false);
   assert.equal(c.liveCaptureSessions("2026-03-01T00:00:05Z").some((x) => x.session === "cs2"), false, "but it is no longer live");
   c.saveCaptureSession({ session: "cs3", locator: "l", primarySha: B, primaryFile: "f", base: "b", state: {} });
   assert.equal(c.saveCaptureSession({ session: "cs4", locator: "l", primarySha: B, primaryFile: "f", base: "b" }).saved, false);
@@ -150,7 +190,7 @@ test("R23: the ceiling is learned by being refused; an unrefused run records not
   const { c } = fresh();
   assert.deepEqual([c.captureLimit("subrequests").observed, c.captureLimit("subrequests").probeDue], [null, true]);
   const n = c.recordCaptureLimit({ runtime: "subrequests", observed: null });
-  assert.equal(n.recorded, false); assert.match(n.note, /nothing about where it is/);
+  assert.equal(n.recorded, false); assert.ok(typeof n.note === "string"); assert.match(n.note, /nothing about where it is/);
   assert.equal(c.captureLimit("subrequests").observed, null, "an unrefused run records no ceiling");
   c.recordCaptureLimit({ runtime: "subrequests", observed: 50, at: "2026-01-01T00:00:00Z" });
   assert.deepEqual([c.captureLimit("subrequests").observed, c.captureLimit("subrequests").probeDue], [50, false]);
@@ -161,45 +201,60 @@ test("R23: the ceiling is learned by being refused; an unrefused run records not
   const m = c.recordCaptureLimit({ runtime: "subrequests", observed: 1000, at: "2026-02-01T00:00:00Z" });
   assert.deepEqual([m.moved, m.previous, m.observed], [true, 50, 1000]);
   const now = c.captureLimit("subrequests");
+  assert.ok("previous" in now);
   assert.deepEqual([now.previous, now.moved_at, now.probeDue], [50, "2026-02-01T00:00:00Z", false]);
 });
 
 test("R24 R25: site assets count distinct document addresses, undetermined apart; a change updates, counts and appends posthoc verdicts naming the reusers; a reuse never moves last_fetched_by", () => {
   const { c, s, rows } = fresh();
   const host = "x.example";
+  /** @param {string} sha256 @param {{reused?: boolean, reused_from?: string}} [extra] */
   const obs = (sha256, extra = {}) => ({ address_norm: "https://x.example/a.css", address: "https://x.example/a.css", sha256, kind: "stylesheet", bytes: 3, ...extra });
   receipt(s, { address: "https://x.example/p1", capture: A, first: "2026-01-01T00:00:00Z" });
   receipt(s, { address: "https://x.example/p1", capture: B, first: "2026-01-02T00:00:00Z" });
   receipt(s, { address: "https://x.example/p2", capture: C, first: "2026-01-03T00:00:00Z" });
-  assert.equal(c.recordSiteAssets({ host, primarySha: A, observations: [obs(H("1"))], at: "2026-01-01T00:00:00Z" }).added, 1);
+  const first = c.recordSiteAssets({ host, primarySha: A, observations: [obs(H("1"))], at: "2026-01-01T00:00:00Z" });
+  assert.ok(first.host !== null);
+  assert.equal(first.added, 1);
   c.recordSiteAssets({ host, primarySha: B, observations: [obs(H("1"), { reused: true, reused_from: A })], at: "2026-01-02T00:00:00Z" });
   c.recordSiteAssets({ host, primarySha: D, observations: [obs(H("1"), { reused: true, reused_from: "not-a-sha" })], at: "2026-01-02T00:00:00Z" });
-  let a = c.siteAssets({ host }).assets["https://x.example/a.css"];
+  const whole = c.siteAssets({ host });
+  assert.ok("assets" in whole);
+  let a = whole.assets["https://x.example/a.css"];
+  assert.ok(a);
   assert.equal(a.documents, 1, "A and B are one page (p1): documents counts addresses, not shas");
   assert.equal(a.documents_undetermined, 1, "D has no receipt: counted apart");
   assert.equal(a.last_fetched_by, A, "a reuse never moves last_fetched_by");
-  assert.equal(rows(`SELECT reused_from FROM site_asset_refs WHERE primary_sha=?`, D)[0].reused_from, null, "a non-digest source is undetermined");
+  assert.equal(rows(`SELECT reused_from FROM site_asset_refs WHERE primary_sha=?`, D)[0]?.reused_from, null, "a non-digest source is undetermined");
   const ch = c.recordSiteAssets({ host, primarySha: C, observations: [obs(H("2"))], at: "2026-01-03T00:00:00Z" });
+  assert.ok(ch.host !== null && ch.changes[0]);
   assert.equal(ch.changed, 1); assert.deepEqual(ch.changes[0].reused_by.sort(), [B, D].sort());
-  a = c.siteAssets({ host }).assets["https://x.example/a.css"];
+  const again = c.siteAssets({ host });
+  assert.ok("assets" in again);
+  a = again.assets["https://x.example/a.css"];
+  assert.ok(a);
   assert.deepEqual([a.sha256, a.changes, a.last_fetched_by, a.stable_since], [H("2"), 1, C, "2026-01-03T00:00:00Z"]);
   assert.equal(a.documents, 2);
   const v = rows(`SELECT source_capture, phase, verdict, reused_sha, observed_sha FROM reuse_verdicts ORDER BY source_capture`);
   assert.deepEqual(v.map((x) => [x.source_capture, x.phase, x.verdict, x.reused_sha, x.observed_sha]),
                    [[B, "posthoc", "changed", H("1"), H("2")], [D, "posthoc", "changed", H("1"), H("2")]].sort());
-  assert.deepEqual(Object.keys(c.siteAssets({ host, addresses: ["https://x.example/none"] }).assets), []);
+  const none = c.siteAssets({ host, addresses: ["https://x.example/none"] });
+  assert.ok("assets" in none);
+  assert.deepEqual(Object.keys(none.assets), []);
   /* R25: a reused part's source is the reusing capture's own record */
   register(s, B, "INFO-1");
   const parts = c.reusedParts("INFO-1").parts;
   assert.deepEqual(parts.map((p) => [p.primary_sha, p.reused_from, p.reused_from_state]), [[B, A, "recorded"]]);
   register(s, D, "INFO-2");
-  assert.equal(c.reusedParts("INFO-2").parts[0].reused_from_state, "undetermined");
+  assert.equal(c.reusedParts("INFO-2").parts[0]?.reused_from_state, "undetermined");
 });
 
 test("R26: ratify verdicts are appended dated, never overwritten, listed newest first, and each maps to its observation", () => {
   const { c } = fresh();
+  /** @type {ObservationRow[]} */
   const seen = [];
-  c.on("observation", "log", ({ row }) => { seen.push(row); return row.state === "LOOKED_INDETERMINATE" ? { reason: "R" } : null; });
+  c.on("observation", "log", (o) => { assert.ok("row" in o); const { row } = o; seen.push(row); return row.state === "LOOKED_INDETERMINATE" ? { reason: "R" } : null; });
+  /** @param {string} verdict */
   const v = (verdict) => ({ source_capture: A, host: "x.example", address_norm: `https://x.example/${verdict}`, verdict, reused_sha: H("1"), observed_sha: H("2") });
   const out = c.recordReuseVerdicts({ bundleId: "INFO-1", verdicts: [v("confirmed"), v("changed"), v("unreachable"), v("not_attempted")], at: "2026-01-01T00:00:00Z" });
   assert.equal(out.recorded, 4);
@@ -210,7 +265,7 @@ test("R26: ratify verdicts are appended dated, never overwritten, listed newest 
   c.recordReuseVerdicts({ bundleId: "INFO-1", verdicts: [{ ...v("changed"), verdict: "confirmed" }], at: "2026-01-02T00:00:00Z" });
   const list = c.reuseVerdicts({ bundleId: "INFO-1" }).verdicts;
   assert.equal(list.length, 5, "nothing overwritten");
-  assert.equal(list[0].at, "2026-01-02T00:00:00Z", "newest first");
+  assert.equal(list[0]?.at, "2026-01-02T00:00:00Z", "newest first");
   assert.ok(list.every((x) => x.phase === "ratify"));
   assert.equal(c.reuseVerdicts({ sourceCapture: A }).verdicts.length, 5);
 });
@@ -218,6 +273,7 @@ test("R26: ratify verdicts are appended dated, never overwritten, listed newest 
 test("R27: recordLinks replaces a capture's rows; linksTo answers every source and element; verdicts append; resolveLinks judges against direct receipts only", () => {
   const { c, s } = fresh();
   const T = "2026-05-10T00:00:00Z";
+  /** @param {string} address */
   const link = (address, extra = {}) => ({ ref: address, address, address_norm: address.split("#")[0],
                                           citation_norm: address, fragment: address.includes("#") ? address.split("#")[1] : null, type: "deferred", ...extra });
   c.recordLinks({ sourceCapture: A, capturedAt: T, links: [link("https://t.example/x"), link("https://t.example/r#findings"),
@@ -229,6 +285,7 @@ test("R27: recordLinks replaces a capture's rows; linksTo answers every source a
     link("https://t.example/new"), link("https://t.example/none"), link("https://t.example/arch"),
     { ref: "#top", address: "https://s.example/#top", address_norm: "https://s.example/", type: "anchor" }] }).recorded, 10, "replaced, not appended");
   const to = c.linksTo({ address_norm: "https://t.example/r" });
+  assert.ok("count" in to);
   assert.equal(to.count, 2); assert.deepEqual(to.elements.sort(), ["findings", "method"]);
   receipt(s, { address: "https://t.example/x", capture: B, first: "2026-05-01T00:00:00Z", last: "2026-05-20T00:00:00Z", observations: 2 });
   receipt(s, { address: "https://t.example/self", capture: A, first: T, last: T });
@@ -238,36 +295,45 @@ test("R27: recordLinks replaces a capture's rows; linksTo answers every source a
   receipt(s, { address: "https://t.example/arch", capture: D, via: "archive.org", first: "2026-05-01T00:00:00Z", last: "2026-05-20T00:00:00Z", observations: 3 });
   register(s, B, "INFO-9");
   const r = c.resolveLinks({ sourceCapture: A });
-  const by = Object.fromEntries(r.links.map((l) => [l.link_ref, l]));
-  assert.equal(by["https://t.example/x"].verdict, "contemporaneous");
-  assert.equal(by["https://t.example/x"].basis, word("capture.basis.bytes_seen_served"));
-  assert.equal(by["https://t.example/x"].target_bundle, "INFO-9", "the target's home");
-  assert.equal(by["https://t.example/self"].verdict, "undetermined"); assert.equal(by["https://t.example/self"].basis, word("capture.basis.link_points_document_itself"));
-  assert.equal(by["https://t.example/one"].verdict, "undetermined"); assert.match(by["https://t.example/one"].detail, /one capture/);
-  assert.equal(by["https://t.example/one"].basis, word("capture.basis.record_holds_capture_target"));
-  assert.equal(by["https://t.example/old"].verdict, "undetermined"); assert.equal(by["https://t.example/old"].basis, word("capture.basis.record_captures_target"));
-  assert.equal(by["https://t.example/new"].verdict, "superseded");
-  assert.equal(by["https://t.example/new"].basis, word("capture.basis.capture_target_postdates"));
-  assert.equal(by["https://t.example/none"].resolution, "offsite");
-  assert.equal(by["https://t.example/arch"].resolution, "offsite", "archive receipts are not the target's direct receipts");
-  assert.equal(by["#top"].resolution, "anchor");
+  assert.ok("links" in r);
+  const by = byKey(r.links, (l) => String(l.link_ref));
+  assert.equal(pick(by, "https://t.example/x").verdict, "contemporaneous");
+  assert.equal(pick(by, "https://t.example/x").basis, word("capture.basis.bytes_seen_served"));
+  assert.equal(pick(by, "https://t.example/x").target_bundle, "INFO-9", "the target's home");
+  assert.equal(pick(by, "https://t.example/self").verdict, "undetermined"); assert.equal(pick(by, "https://t.example/self").basis, word("capture.basis.link_points_document_itself"));
+  assert.equal(pick(by, "https://t.example/one").verdict, "undetermined"); assert.match(String(pick(by, "https://t.example/one").detail), /one capture/);
+  assert.equal(pick(by, "https://t.example/one").basis, word("capture.basis.record_holds_capture_target"));
+  assert.equal(pick(by, "https://t.example/old").verdict, "undetermined"); assert.equal(pick(by, "https://t.example/old").basis, word("capture.basis.record_captures_target"));
+  assert.equal(pick(by, "https://t.example/new").verdict, "superseded");
+  assert.equal(pick(by, "https://t.example/new").basis, word("capture.basis.capture_target_postdates"));
+  assert.equal(pick(by, "https://t.example/none").resolution, "offsite");
+  assert.equal(pick(by, "https://t.example/arch").resolution, "offsite", "archive receipts are not the target's direct receipts");
+  assert.equal(pick(by, "#top").resolution, "anchor");
+  assert.ok(typeof r.note === "string");
   assert.match(r.note, /resting state/);
   /* bracketing captures differ */
   receipt(s, { address: "https://t.example/r", capture: B, first: "2026-05-01T00:00:00Z" });
   receipt(s, { address: "https://t.example/r", capture: C, first: "2026-05-20T00:00:00Z" });
-  const r2 = c.resolveLinks({ sourceCapture: A }).links.find((l) => l.link_ref === "https://t.example/r#findings");
+  const again = c.resolveLinks({ sourceCapture: A });
+  assert.ok("links" in again);
+  const r2 = again.links.find((l) => l.link_ref === "https://t.example/r#findings");
+  assert.ok(r2 && typeof r2.detail === "string");
   assert.equal(r2.verdict, "undetermined"); assert.match(r2.detail, /bracketing captures differ/);
   /* recordLinkVerdict */
   c.recordLinkVerdict({ sourceCapture: A, addressNorm: "https://t.example/x", verdict: "undetermined", basis: "b1", at: "2026-05-11T00:00:00Z" });
   const lv = c.recordLinkVerdict({ sourceCapture: A, addressNorm: "https://t.example/x", verdict: "contemporaneous", basis: "b2", at: "2026-05-12T00:00:00Z" });
+  assert.ok(lv.current);
   assert.deepEqual([lv.current.verdict, lv.history.length, lv.changed], ["contemporaneous", 2, true]);
 });
 
 test("R27 (N133): resolveLinks decides each verdict over the target's direct captures without reading them whole: the count, the first bracketing capture, the last before and the first after, whatever their number", () => {
   const { c, s } = fresh();
   const T = "2026-05-10T00:00:00Z";
+  /** @param {number} d */
   const day = (d) => new Date(Date.parse("2026-01-01T00:00:00Z") + d * 86400000).toISOString().replace(/\.\d+Z$/, "Z");
+  /** @param {number} i */
   const hx = (i) => i.toString(16).padStart(64, "0");
+  /** @param {string} a */
   const link = (a) => ({ ref: a, address: a, address_norm: a, type: "deferred" });
   /* The source's instant in a millisecond spelling reads as its whole second. */
   c.recordLinks({ sourceCapture: A, capturedAt: "2026-05-10T00:00:00.700Z", links: [link("https://t.example/many"), link("https://t.example/pre"),
@@ -283,20 +349,24 @@ test("R27 (N133): resolveLinks decides each verdict over the target's direct cap
   receipt(s, { address: "https://t.example/tie", capture: hx(40001), first: "2026-05-01T00:00:00Z" });
   receipt(s, { address: "https://t.example/tie", capture: hx(40003), first: "2026-05-20T00:00:00Z" });
   const r = c.resolveLinks({ sourceCapture: A });
-  const by = Object.fromEntries(r.links.map((l) => [l.link_ref, l]));
+  assert.ok("links" in r);
+  const by = byKey(r.links, (l) => String(l.link_ref));
   assert.equal(r.at, "2026-05-10T00:00:00.700Z");
-  assert.deepEqual([by["https://t.example/many"].verdict, by["https://t.example/many"].target_capture, by["https://t.example/many"].target_captures],
+  assert.deepEqual([pick(by, "https://t.example/many").verdict, pick(by, "https://t.example/many").target_capture, pick(by, "https://t.example/many").target_captures],
                    ["contemporaneous", hx(9002), 402], "the bracketing capture first seen earliest, among every capture counted");
-  assert.deepEqual([by["https://t.example/pre"].verdict, by["https://t.example/pre"].target_captures], ["undetermined", 300]);
-  assert.equal(by["https://t.example/pre"].target_retrieved, day(119), "the last capture before T");
-  assert.equal(by["https://t.example/pre"].basis, word("capture.basis.record_captures_target"));
-  assert.deepEqual([by["https://t.example/post"].verdict, by["https://t.example/post"].target_retrieved], ["superseded", day(140)], "the first capture after T");
-  assert.equal(by["https://t.example/tie"].target_capture, hx(40002), "of two captures first seen together, the later digest is the last before T");
-  assert.match(by["https://t.example/tie"].detail, /bracketing captures differ/);
+  assert.deepEqual([pick(by, "https://t.example/pre").verdict, pick(by, "https://t.example/pre").target_captures], ["undetermined", 300]);
+  assert.equal(pick(by, "https://t.example/pre").target_retrieved, day(119), "the last capture before T");
+  assert.equal(pick(by, "https://t.example/pre").basis, word("capture.basis.record_captures_target"));
+  assert.deepEqual([pick(by, "https://t.example/post").verdict, pick(by, "https://t.example/post").target_retrieved], ["superseded", day(140)], "the first capture after T");
+  assert.equal(pick(by, "https://t.example/tie").target_capture, hx(40002), "of two captures first seen together, the later digest is the last before T");
+  assert.match(String(pick(by, "https://t.example/tie").detail), /bracketing captures differ/);
   /* A target capture the viewer may not see is neither counted nor picked. */
   s.sql.exec(`INSERT INTO members (member_id, cover, role, status, created, updated) VALUES ('dave', 'd', 'member', 'active', '2026-01-01', '2026-01-01')`);
   register(s, hx(9002), "PROJ-9", { type: "project" });
-  const dv = c.resolveLinks({ sourceCapture: A, viewer: "member:dave" }).links.find((l) => l.link_ref === "https://t.example/many");
+  const daves = c.resolveLinks({ sourceCapture: A, viewer: "member:dave" });
+  assert.ok("links" in daves);
+  const dv = daves.links.find((l) => l.link_ref === "https://t.example/many");
+  assert.ok(dv);
   assert.deepEqual([dv.target_capture, dv.target_captures], [hx(9001), 401]);
 });
 
@@ -309,44 +379,62 @@ test("R27: what a viewer cannot see is never named or counted (D-701): a gated s
   c.recordLinks({ sourceCapture: A, capturedAt: T, links: [{ ref: "u", address: "https://t.example/u", address_norm: "https://t.example/u", type: "deferred" }] });
   c.recordLinks({ sourceCapture: B, capturedAt: T, links: [{ ref: "u", address: "https://t.example/u", address_norm: "https://t.example/u", type: "deferred" }] });
   receipt(s, { address: "https://t.example/u", capture: A, first: T });
-  assert.equal(c.linksTo({ address_norm: "https://t.example/u", viewer: "class:admin" }).count, 2, "a machine credential is not filtered");
+  const admin = c.linksTo({ address_norm: "https://t.example/u", viewer: "class:admin" });
+  assert.ok("count" in admin);
+  assert.equal(admin.count, 2, "a machine credential is not filtered");
   const dave = c.linksTo({ address_norm: "https://t.example/u", viewer: "member:dave" });
+  assert.ok("count" in dave);
   assert.deepEqual([dave.count, dave.sources.map((x) => x.source_capture)], [1, [B]]);
-  assert.equal(c.linksTo({ address_norm: "https://t.example/u", viewer: "nobody" }).count, 0, "an unrecognised viewer sees nothing");
-  assert.equal(c.resolveLinks({ sourceCapture: A, viewer: "member:dave" }).resolved, 0, "a hidden source answers as not held");
-  const viaB = c.resolveLinks({ sourceCapture: B, viewer: "member:dave" }).links[0];
+  const nobody = c.linksTo({ address_norm: "https://t.example/u", viewer: "nobody" });
+  assert.ok("count" in nobody);
+  assert.equal(nobody.count, 0, "an unrecognised viewer sees nothing");
+  const hidden = c.resolveLinks({ sourceCapture: A, viewer: "member:dave" });
+  assert.ok("resolved" in hidden);
+  assert.equal(hidden.resolved, 0, "a hidden source answers as not held");
+  const fromB = c.resolveLinks({ sourceCapture: B, viewer: "member:dave" });
+  assert.ok("links" in fromB);
+  const viaB = fromB.links[0];
+  assert.ok(viaB);
   assert.equal(viaB.resolution, "offsite", "the only capture of the target is hidden");
-  assert.equal(c.resolveLinks({ sourceCapture: B, viewer: "class:admin" }).links[0].target_bundle, "PROJ-1");
+  const adminB = c.resolveLinks({ sourceCapture: B, viewer: "class:admin" });
+  assert.ok("links" in adminB);
+  assert.equal(adminB.links[0]?.target_bundle, "PROJ-1");
 });
 
 test("R28 R29: chrome only when contained AND recurring on two distinct pages; one page reads undetermined; derived per host, regenerable by scan; the per-host read names what navigation lost", () => {
   const { c, s, rows } = fresh();
+  /** @param {string[]} addrs */
   const nav = (addrs) => addrs.map((a) => ({ ref: a, address: a, address_norm: a, type: "deferred", chrome: true, chrome_basis: "<nav>" }));
+  /** @param {string} sha @param {string} page @param {string} when @param {string[]} addrs */
   const cap = (sha, page, when, addrs) => { receipt(s, { address: page, capture: sha, first: when }); c.recordLinks({ sourceCapture: sha, capturedAt: when, links: nav(addrs) }); };
   cap(A, "https://h.example/p1", "2026-01-01T00:00:00Z", ["https://h.example/about", "https://h.example/works", "https://h.example/side"]);
-  let ch = Object.fromEntries(c.chromeOf({ host: "h.example" }).links.map((l) => [l.address_norm, l]));
-  assert.equal(ch["https://h.example/about"].state, "undetermined", "one page only: undetermined, never chrome");
-  assert.match(ch["https://h.example/about"].basis, /one page/);
+  /** The host's contained links by address. */
+  const chrome = () => { const o = c.chromeOf({ host: "h.example" }); assert.ok("links" in o); return byKey(o.links, (l) => String(l.address_norm)); };
+  let ch = chrome();
+  assert.equal(pick(ch, "https://h.example/about").state, "undetermined", "one page only: undetermined, never chrome");
+  assert.match(String(pick(ch, "https://h.example/about").basis), /one page/);
   cap(B, "https://h.example/p2", "2026-01-02T00:00:00Z", ["https://h.example/about", "https://h.example/works"]);
-  ch = Object.fromEntries(c.chromeOf({ host: "h.example" }).links.map((l) => [l.address_norm, l]));
-  assert.deepEqual([ch["https://h.example/about"].state, ch["https://h.example/about"].pages], ["chrome", 2]);
-  assert.equal(ch["https://h.example/side"].state, "undetermined");
-  assert.ok(ch["https://h.example/about"].at && /recurred on 2 distinct pages/.test(ch["https://h.example/about"].basis), "basis and date");
+  ch = chrome();
+  assert.deepEqual([pick(ch, "https://h.example/about").state, pick(ch, "https://h.example/about").pages], ["chrome", 2]);
+  assert.equal(pick(ch, "https://h.example/side").state, "undetermined");
+  assert.ok(pick(ch, "https://h.example/about").at && /recurred on 2 distinct pages/.test(String(pick(ch, "https://h.example/about").basis)), "basis and date");
   cap(C, "https://h.example/p1", "2026-01-03T00:00:00Z", ["https://h.example/about"]);
   const nc = c.navChanges({ host: "h.example" });
   assert.equal(nc.observations, 3);
   assert.deepEqual(nc.lost.map((l) => l.address_norm), ["https://h.example/works"], "a recurring chrome link lost between B and C");
   assert.ok(nc.undetermined.some((u) => u.address_norm === "https://h.example/side"), "a one-page link is undetermined, never lost");
   assert.ok(nc.records.every((r) => r.fingerprint && Array.isArray(r.links)), "each navigation fingerprinted");
-  assert.equal(rows(`SELECT count(*) n FROM links`)[0].n, 6, "a classification, never a deletion");
+  assert.equal(rows(`SELECT count(*) n FROM links`)[0]?.n, 6, "a classification, never a deletion");
+  /** The host's contained links without their dates. */
+  const undated = () => { const o = c.chromeOf({ host: "h.example" }); assert.ok("links" in o); return o.links.map(({ at, ...x }) => x); };
   /* regenerable by scan: wipe the derived rows and re-derive */
-  const before = JSON.stringify(c.chromeOf({ host: "h.example" }).links.map(({ at, ...x }) => x));
+  const before = JSON.stringify(undated());
   s.sql.exec(`DELETE FROM site_chrome`); s.sql.exec(`DELETE FROM site_chrome_refs`); s.sql.exec(`DELETE FROM link_chrome`);
   const d1 = c.deriveSiteChrome({ host: "h.example", limit: 2 });
   assert.deepEqual([d1.captures, d1.truncated], [2, true]);
   const d2 = c.deriveSiteChrome({ host: "h.example", limit: 2, after: d1.next });
   assert.deepEqual([d2.captures, d2.truncated], [1, false]);
-  assert.equal(JSON.stringify(c.chromeOf({ host: "h.example" }).links.map(({ at, ...x }) => x)), before);
+  assert.equal(JSON.stringify(undated()), before);
   assert.equal(c.navChanges({ host: "h.example" }).lost.length, 1);
 });
 

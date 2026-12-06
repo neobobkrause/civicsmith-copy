@@ -15,10 +15,29 @@ import { PROVENANCE_SCHEMA } from "../../../src/provenance/schema.mjs";
 import { checkBundle } from "../../../src/record-grammar/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
 
-const route = (c, name, qs = "", body = null) => captureOps(c, new URL(`http://x/${name}?${qs}`), body, c.env)[name]();
-const ids = (r) => r.held.map((x) => x.bundle_id);
+/** @import { Capture, OpsFields } from '../../../src/capture/index.mjs' */
+/** @import { RecordCore, Row, SqlHandle, BundleGrammar } from '../../../src/record-core/index.mjs' */
+/** @import { FixtureProvenance } from '../acquisition/fixture.mjs' */
+/** @import { AnswerValue } from '../../../src/acquisition/index.mjs' */
+/** @import { ZipEntry } from '../../make-zip.mjs' */
+/** @import { DatabaseSync } from 'node:sqlite' */
+
+/** The archive world: this module's fixture, and provenance as acquisition's tests stand it in.
+ *  @typedef {{readonly s: {readonly db: DatabaseSync, readonly sql: SqlHandle},
+ *             readonly c: Capture, readonly core: RecordCore, readonly prov: FixtureProvenance}} ArchiveWorld */
+/** The held list's rows by document, as a test reads them. @typedef {{readonly ok: true, readonly held: readonly {readonly bundle_id: string}[]} | {readonly ok: false}} HeldPage */
+
+/** The store's routes for one request; the test calls the arm it means by its written-out name.
+ *  @param {Capture} c @param {string} name @param {string} [qs] @param {OpsFields | null} [body] */
+const ops = (c, name, qs = "", body = null) => captureOps(c, new URL(`http://x/${name}?${qs}`), body, c.env);
+/** The held list's rows by document (a refusal has none to name). @param {HeldPage} r */
+const ids = (r) => { assert.ok(r.ok); return r.held.map((x) => x.bundle_id); };
+/** Every table's rows, to see that nothing was written. @param {(q: string) => Row[]} rows */
 const everything = (rows) => Object.fromEntries(rows(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`)
   .map(({ name }) => [name, rows(`SELECT * FROM "${name}"`).map((r) => ({ ...r }))]));
+/** A member of an answer's JSON object, as `acquire` answers it (undefined where the value is no object).
+ *  @param {AnswerValue} v @param {string} k @returns {AnswerValue} */
+const field = (v, k) => (v && typeof v === "object" && !Array.isArray(v) ? v[k] : undefined);
 const ADMIN = "class:admin";
 
 /* A world of held documents over this module's fixture: members m1 and m2, project PROJ-1 m1's alone; INFO-1, INFO-2 and
@@ -29,6 +48,7 @@ function heldWorld() {
   for (const m of ["m1", "m2"]) s.sql.exec(`INSERT INTO members (member_id, cover, role, status, created, updated) VALUES (?, 'c', 'member', 'active', '2026-01-01', '2026-01-01')`, m);
   s.sql.exec(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version) VALUES ('PROJ-1', 'project', 'g', 'p', 'active', '2026-01-01', '2026-01-01', 'x', 1)`);
   s.sql.exec(`INSERT INTO project_participants (project_id, member_id, state, created, updated) VALUES ('PROJ-1', 'm1', 'active', '2026-01-01', '2026-01-01')`);
+  /** @param {string} id @param {{created: string, project?: string | null, captures?: [string, string][]}} options */
   const doc = (id, { created, project = null, captures = [] }) => {
     s.sql.exec(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version, project)
                 VALUES (?, 'information', 'g', ?, 'collected', ?, ?, 'x', 1, ?)`, id, `title ${id}`, created, created, project);
@@ -40,8 +60,10 @@ function heldWorld() {
   doc("INFO-3", { created: "2026-02-15T00:00:00Z" });
   doc("INFO-4", { created: "2026-01-15T00:00:00Z", project: "PROJ-1", captures: [[H("4"), "2026-01-15T00:00:00.000Z"]] });
   /* provenance's grade: one answer per digest, recorded so the row can be compared with it whole */
+  /** @type {string[]} */
   const graded = [];
   f.c.provenance = Object.assign(provenance(s), {
+    /** @param {string} d */
     captureGrade(d) {
       graded.push(d);
       return { grade: "B", route: "direct", determined: true, basis: "measured", why: `fetched ${d.slice(0, 4)}` };
@@ -57,21 +79,27 @@ test("R77 (T47; N979): each held row answers capture {sha256, grade}: the digest
   const before = everything(rows);
   const r = await c.heldCaptures({ viewer: ADMIN });
   assert.deepEqual(ids(r), ["INFO-1", "INFO-4", "INFO-2", "INFO-3"]);
-  const of = (id) => r.held.find((x) => x.bundle_id === id).capture;
-  for (const [id, d] of [["INFO-1", H("1")], ["INFO-2", H("2")], ["INFO-4", H("4")]])
+  assert.ok(r.ok);
+  /** @param {string} id */
+  const of = (id) => { const row = r.held.find((x) => x.bundle_id === id); assert.ok(row); return row.capture; };
+  /** @type {[string, string][]} */
+  const expected = [["INFO-1", H("1")], ["INFO-2", H("2")], ["INFO-4", H("4")]];
+  for (const [id, d] of expected)
     assert.deepEqual(of(id), { sha256: d, grade: { grade: "B", route: "direct", determined: true, basis: "measured", why: `fetched ${d.slice(0, 4)}` } },
                      `${id}: its capture, graded whole, the received and authored routes passed as provenance states them`);
   assert.equal(of("INFO-3"), null, "no capture registered under it: capture null");
   assert.deepEqual([...graded].sort(), [H("1"), H("2"), H("4")].sort(), "provenance is asked once per row, for the row's capture");
   assert.deepEqual(everything(rows), before, "writes nothing");
   /* the route answers the same field */
-  const via = await route(c, "heldcaptures", `viewer=${ADMIN}`);
+  const via = await ops(c, "heldcaptures", `viewer=${ADMIN}`).heldcaptures();
+  assert.ok(via.ok);
   assert.deepEqual(via.held.map((x) => x.capture), r.held.map((x) => x.capture));
 });
 
 test("R77 (T47; N979): of several captures the register files under one document, the row names the one first registered (compared as instants), ties by digest", async () => {
   const f = heldWorld();
   const s = f.s;
+  /** @param {string} id @param {string} created @param {[string, string][]} captures */
   const add = (id, created, captures) => {
     s.sql.exec(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version)
                 VALUES (?, 'information', 'g', 't', 'collected', ?, ?, 'x', 1)`, id, created, created);
@@ -84,7 +112,9 @@ test("R77 (T47; N979): of several captures the register files under one document
   /* registered at one instant: ties by digest */
   add("TIE", "2026-03-01T00:00:00Z", [[H("f3"), "2026-03-01T00:00:00.000Z"], [H("a3"), "2026-03-01T00:00:00.000Z"]]);
   const r = await f.c.heldCaptures({ viewer: ADMIN });
-  const of = (id) => r.held.find((x) => x.bundle_id === id).capture.sha256;
+  assert.ok(r.ok);
+  /** @param {string} id */
+  const of = (id) => { const row = r.held.find((x) => x.bundle_id === id); assert.ok(row && row.capture); return row.capture.sha256; };
   assert.equal(of("MULTI"), H("f1"));
   assert.equal(of("SPELL"), H("f2"));
   assert.equal(of("TIE"), H("a3"));
@@ -96,11 +126,13 @@ test("R77 (T47; N979): grade is null when provenance does not answer (no capture
     f.c.provenance = Object.assign(provenance(f.s), captureGrade ? { captureGrade } : {});
     const r = await f.c.heldCaptures({ viewer: ADMIN });
     assert.equal(r.ok, true);
-    assert.deepEqual(r.held.find((x) => x.bundle_id === "INFO-1").capture, { sha256: H("1"), grade: null });
+    assert.ok(r.ok);
+    assert.deepEqual(r.held.find((x) => x.bundle_id === "INFO-1")?.capture, { sha256: H("1"), grade: null });
   }
 });
 
 /* An archive world, as the archive tests build it: acquisition's real instance and its provenance stand-in. */
+/** @returns {ArchiveWorld} */
 function archiveWorld() {
   const f = fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
   for (const t of PROVENANCE_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";")) if (t.trim()) f.s.db.exec(t);
@@ -110,6 +142,7 @@ function archiveWorld() {
   f.s.sql.exec(`INSERT INTO members (member_id, cover, role, status, created, updated) VALUES ('m1', 'c', 'member', 'active', '2026-01-01', '2026-01-01')`);
   return { ...f, prov };
 }
+/** @param {ArchiveWorld} w @param {ZipEntry[]} entries */
 async function capturedArchive(w, entries) {
   const url = "https://files.example/set.zip";
   const z = makeZip(entries);
@@ -118,6 +151,7 @@ async function capturedArchive(w, entries) {
   try { r = await w.c.acquire({ locator: url }, { cls: "member", member: true, sessMember: "m1", storeName: "bio" }); }
   finally { net.restore(); }
   assert.equal(r.body.ok, true);
+  /** @param {string} bundleId @param {string} digest */
   const promote = (bundleId, digest) => {
     w.s.sql.exec(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version)
                   VALUES (?, 'information', 'g', 't', 'collected', '2026-03-01T00:00:00Z', '2026-03-01T00:00:00Z', 'x', 1)`, bundleId);
@@ -125,7 +159,9 @@ async function capturedArchive(w, entries) {
     w.prov.homes[digest] = bundleId;
   };
   promote("INFO-ZIP", sha(z));
-  for (const d of r.body.unpack.documents) promote(`INFO-ZIP-${d.container.index}`, d.capture.sha256);
+  const documents = field(r.body.unpack, "documents");
+  assert.ok(Array.isArray(documents));
+  for (const d of documents) promote(`INFO-ZIP-${field(field(d, "container"), "index")}`, String(field(field(d, "capture"), "sha256")));
   return { digest: sha(z) };
 }
 
@@ -134,8 +170,11 @@ test("R77 (T47; N979): an archive's row carries capture too: the archive's own d
   const a = await capturedArchive(w, [{ name: "a.txt", data: "ay" }, { name: "b.txt", data: "bee" }]);
   const r = await w.c.heldCaptures({ viewer: ADMIN });
   assert.deepEqual(ids(r), ["INFO-ZIP"]);
-  assert.deepEqual(r.held[0].capture, { sha256: a.digest, grade: w.prov.captureGrade(a.digest) });
-  assert.equal(r.held[0].files.length, 2);
+  assert.ok(r.ok);
+  const zip = r.held[0];
+  assert.ok(zip && "age_days" in zip && zip.files);
+  assert.deepEqual(zip.capture, { sha256: a.digest, grade: w.prov.captureGrade(a.digest) });
+  assert.equal(zip.files.length, 2);
 });
 
 /* ---- R88 (T47; N969): the set-aside documents ---- */
@@ -146,42 +185,56 @@ test("R88 (T47; N969): heldCaptures state=set_aside answers the documents at col
   const a = c.setAside({ ids: ["INFO-1", "INFO-4"], reason: "not ours to hold", author: "member:m1", viewer: "member:m1" });
   assert.equal(a.ok, true);
   const before = everything(rows);
+  assert.ok(a.ok);
   const aside = await c.heldCaptures({ viewer: "member:m1", state: "set_aside" });
+  assert.ok(aside.ok);
   assert.deepEqual([aside.ok, aside.state, ids(aside)], [true, "set_aside", ["INFO-1", "INFO-4"]], "R77's default order, the longest held first");
   const held = await c.heldCaptures({ viewer: "member:m1" });
+  assert.ok(held.ok);
   assert.deepEqual([held.state, ids(held)], ["held", ["INFO-2", "INFO-3"]]);
   for (const s of ["", null, "held"]) assert.deepEqual(ids(await c.heldCaptures({ viewer: "member:m1", state: s })), ids(held), `state ${JSON.stringify(s)} reads held`);
   const one = aside.held[0];
+  assert.ok(one && "age_days" in one);
   assert.deepEqual(one.set_aside, { reason: "not ours to hold", author: "member:m1", at: a.at });
   /* R77's row, field for field, beside set_aside */
   const { set_aside: _s, ...fields } = one;
   for (const k of ["bundle_id", "title", "project", "source", "collected_since", "age_days", "eligible", "eligibility_basis",
                    "captured_for", "captured_for_basis", "capture", "actor", "retrieved", "bytes"]) assert.ok(k in fields, `the row carries ${k}`);
-  assert.deepEqual(one.capture.sha256, H("1"));
-  assert.equal(held.held[0].set_aside, undefined, "a held row carries no set_aside");
+  assert.deepEqual(one.capture?.sha256, H("1"));
+  const first = held.held[0];
+  assert.ok(first && "age_days" in first);
+  assert.equal(first.set_aside, undefined, "a held row carries no set_aside");
   assert.deepEqual(everything(rows), before, "writes nothing");
 });
 
 test("R88 (T47; N969): the set-aside list keeps R77's sight, filters, sorts and bound; a restored document leaves it, and set aside again carries its latest set-aside", async () => {
   const { c } = heldWorld();
   c.setAside({ ids: ["INFO-1", "INFO-2", "INFO-4"], reason: "first", author: "member:m1", viewer: "member:m1" });
-  const list = (o) => c.heldCaptures({ state: "set_aside", ...o });
+  /** @param {{readonly viewer: string, readonly project?: string, readonly sort?: string, readonly dir?: string, readonly limit?: number, readonly after?: string | null}} o */
+  const list = (o) => c.heldCaptures({ state: "set_aside", viewer: o.viewer, project: o.project, sort: o.sort, dir: o.dir, limit: o.limit, after: o.after });
   assert.deepEqual(ids(await list({ viewer: "member:m2" })), ["INFO-1", "INFO-2"], "sight: m2 takes no part in PROJ-1");
   assert.deepEqual(ids(await list({ viewer: "junk" })), [], "an unrecognised viewer sees nothing");
   assert.deepEqual(ids(await list({ viewer: ADMIN, project: "PROJ-1" })), ["INFO-4"]);
   assert.deepEqual(ids(await list({ viewer: ADMIN, sort: "age", dir: "asc" })), ["INFO-2", "INFO-4", "INFO-1"]);
   const p1 = await list({ viewer: ADMIN, limit: 2 });
+  assert.ok(p1.ok);
   assert.deepEqual([ids(p1), p1.limit, p1.truncated], [["INFO-1", "INFO-4"], 2, true]);
   const p2 = await list({ viewer: ADMIN, limit: 2, after: p1.next });
+  assert.ok(p2.ok);
   assert.deepEqual([ids(p2), p2.truncated, p2.next], [["INFO-2"], false, null]);
-  assert.equal((await list({ viewer: ADMIN })).limit, READ_LIMIT.default);
+  const p3 = await list({ viewer: ADMIN });
+  assert.ok(p3.ok);
+  assert.equal(p3.limit, READ_LIMIT.default);
   /* restored: it leaves the set-aside list and returns to the held one */
   assert.equal(c.restoreHeld({ ids: ["INFO-2"], reason: "ours", author: "member:m2", viewer: "member:m2" }).ok, true);
   assert.deepEqual(ids(await list({ viewer: ADMIN })), ["INFO-1", "INFO-4"]);
   assert.deepEqual(ids(await c.heldCaptures({ viewer: ADMIN })), ["INFO-2", "INFO-3"]);
   /* set aside again: the latest set-aside is the one the row carries */
   const again = c.setAside({ ids: ["INFO-2"], reason: "second thoughts", author: "member:m2", viewer: "member:m2" });
-  const row = (await list({ viewer: ADMIN })).held.find((x) => x.bundle_id === "INFO-2");
+  const p4 = await list({ viewer: ADMIN });
+  assert.ok(p4.ok && again.ok);
+  const row = p4.held.find((x) => x.bundle_id === "INFO-2");
+  assert.ok(row && "age_days" in row);
   assert.deepEqual(row.set_aside, { reason: "second thoughts", author: "member:m2", at: again.at });
 });
 
@@ -190,11 +243,13 @@ test("R88 (T47; N969): any other state is refused as an unknown sort is, REQUIRE
   const before = everything(rows);
   for (const bad of ["gone", "SET_ASIDE", "released"]) {
     const r = await c.heldCaptures({ viewer: ADMIN, state: bad });
+    assert.ok("op" in r);
     assert.deepEqual([r.ok, r.reason, r.op, r.argument, r.shape, r.status], [false, "REQUIRED_ARGUMENT_MISSING", "heldcaptures", "state", "held | set_aside | held_and_vouched", 400]);
-    assert.equal(r.held, undefined);
+    assert.equal("held" in r ? r.held : undefined, undefined);
   }
   /* the control: an unknown sort, refused the same way */
   const s = await c.heldCaptures({ viewer: ADMIN, sort: "nope" });
+  assert.ok("argument" in s);
   assert.deepEqual([s.reason, s.argument], ["REQUIRED_ARGUMENT_MISSING", "sort"]);
   assert.deepEqual(everything(rows), before);
 });
@@ -202,14 +257,17 @@ test("R88 (T47; N969): any other state is refused as an unknown sort is, REQUIRE
 test("R88 (T47; N969): through op=heldcaptures it is the query's state, by the caller's stamped viewer; so heldrestore is reachable for a document set aside in an earlier visit", async () => {
   const { c } = heldWorld();
   c.setAside({ ids: ["INFO-1"], reason: "later", author: "member:m1", viewer: "member:m1" });
-  const r = await route(c, "heldcaptures", "viewer=member:m1&state=set_aside");
+  const r = await ops(c, "heldcaptures", "viewer=member:m1&state=set_aside").heldcaptures();
+  assert.ok(r.ok);
   assert.deepEqual([r.state, ids(r)], ["set_aside", ["INFO-1"]]);
-  assert.deepEqual(ids(await route(c, "heldcaptures", "state=set_aside")), [], "an unstamped call sees nothing");
-  assert.equal((await route(c, "heldcaptures", "viewer=member:m1&state=bogus")).reason, "REQUIRED_ARGUMENT_MISSING");
+  assert.deepEqual(ids(await ops(c, "heldcaptures", "state=set_aside").heldcaptures()), [], "an unstamped call sees nothing");
+  const bogus = await ops(c, "heldcaptures", "viewer=member:m1&state=bogus").heldcaptures();
+  assert.ok(!bogus.ok);
+  assert.equal(bogus.reason, "REQUIRED_ARGUMENT_MISSING");
   /* the listed id is what heldrestore takes */
-  const back = route(c, "heldrestore", "viewer=member:m1&by=member:m1", { ids: ids(r), reason: "now we read it" });
+  const back = ops(c, "heldrestore", "viewer=member:m1&by=member:m1", { ids: ids(r), reason: "now we read it" }).heldrestore();
   assert.equal(back.ok, true);
-  assert.deepEqual(ids(await route(c, "heldcaptures", "viewer=member:m1&state=set_aside")), []);
+  assert.deepEqual(ids(await ops(c, "heldcaptures", "viewer=member:m1&state=set_aside").heldcaptures()), []);
 });
 
 test("R88 (T47; N969): the set-aside list groups as R77's does: an archive set aside is one row grouping its set-aside files; a set-aside file whose archive is held stands as a row of its own carrying archive {sha256}", async () => {
@@ -218,14 +276,20 @@ test("R88 (T47; N969): the set-aside list groups as R77's does: an archive set a
   assert.equal(w.c.setAside({ ids: ["INFO-ZIP", "INFO-ZIP-0"], reason: "not ours", author: "member:m1", viewer: ADMIN }).ok, true);
   let r = await w.c.heldCaptures({ viewer: ADMIN, state: "set_aside" });
   assert.deepEqual(ids(r), ["INFO-ZIP"]);
-  assert.deepEqual(r.held[0].files.map((f) => f.document), ["INFO-ZIP-0"], "beside it, only its set-aside files");
-  assert.equal(r.held[0].set_aside.reason, "not ours");
+  assert.ok(r.ok);
+  const zip = r.held[0];
+  assert.ok(zip && "age_days" in zip && zip.files && zip.set_aside);
+  assert.deepEqual(zip.files.map((f) => f.document), ["INFO-ZIP-0"], "beside it, only its set-aside files");
+  assert.equal(zip.set_aside.reason, "not ours");
   assert.deepEqual(ids(await w.c.heldCaptures({ viewer: ADMIN })), ["INFO-ZIP-1"], "the held file stands alone in the held list");
   /* the archive restored: its set-aside file now stands alone in the set-aside list */
   w.c.restoreHeld({ ids: ["INFO-ZIP"], reason: "ours", author: "member:m1", viewer: ADMIN });
   r = await w.c.heldCaptures({ viewer: ADMIN, state: "set_aside" });
   assert.deepEqual(ids(r), ["INFO-ZIP-0"]);
-  assert.deepEqual(r.held[0].archive, { sha256: a.digest });
+  assert.ok(r.ok);
+  const alone = r.held[0];
+  assert.ok(alone && "age_days" in alone);
+  assert.deepEqual(alone.archive, { sha256: a.digest });
 });
 
 /* ---- R89 (T47; N971): the information grammar ---- */
@@ -243,7 +307,7 @@ test("R89 (T47; N971): INFORMATION_GRAMMAR is exported and frozen, {ids: [\"C-2.
   captureOf(ctx);
   const held = record.grammars().filter((g) => g.module === "capture");
   assert.equal(held.length, 1, "registered once");
-  assert.deepEqual([held[0].ids, held[0].arm], [["C-2.7"], checkInformationExtension]);
+  assert.deepEqual([held[0]?.ids, held[0]?.arm], [["C-2.7"], checkInformationExtension]);
   /* the arm claims C-2.7 whole: an information bundle with bad enumerations is judged by it, handed in outside an
      instance and from the instance's own list alike */
   const T0 = "2026-07-01T00:00:00Z";
@@ -252,8 +316,10 @@ test("R89 (T47; N971): INFORMATION_GRAMMAR is exported and frozen, {ids: [\"C-2.
               "criticality: vital", "source_status: gone", "source:", '  locator: "https://docs.example.org/report.pdf"',
               "  authority: publisher", `  retrieved: "${T0}"`, "monitoring:", "  enabled: true", "  frequency: weekly",
               "---", "\n## Session Log\n"].join("\n");
+  /** @param {string | Uint8Array} v */
   const hex = async (v) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", typeof v === "string" ? new TextEncoder().encode(v) : v))]
     .map((x) => x.toString(16).padStart(2, "0")).join("");
+  /** @param {readonly BundleGrammar[]} grammars */
   const judge = async (grammars) => (await checkBundle({ folderName: "INFO-2026-0001-enums", files: new Map([["bundle.md", md]]),
     elidedPaths: new Set(), sha256: hex, resolveTarget: () => false, releaseRegistry: null, publishedRegistry: null,
     publishedCaseRegistry: null, earnedRegistry: null }, { grammars })).findings;
@@ -267,10 +333,11 @@ test("R89 (T47; N971): INFORMATION_GRAMMAR is exported and frozen, {ids: [\"C-2.
 /* ---- R90 (T47; N983, K3027): sourcereach at this module's clock ---- */
 
 /* An instance through captureOf with the clock `now`, and one address with two source failures on 2026-01-01. */
+/** @param {(() => number) | null} [now] */
 async function reachWorld(now) {
   const ctx = { storage: storage() };
   recordOf(ctx).migrate();
-  const c = captureOf(ctx, { provenance: provenance(ctx.storage), ...(now ? { now } : {}) });
+  const c = now ? captureOf(ctx, { provenance: provenance(ctx.storage), now }) : captureOf(ctx, { provenance: provenance(ctx.storage) });
   c.migrate();
   for (const at of ["2026-01-01T00:00:00Z", "2026-01-01T06:00:00Z"])
     await c.recordSourceOutcome({ addressNorm: "https://gone.example/doc", outcome: "fetch_failed", status: 404, at });
@@ -280,34 +347,41 @@ const JAN20 = Date.parse("2026-01-20T00:00:00Z");
 
 test("R90 (T47; N983): op=sourcereach is judged at this module's clock (captureOf's now): failing_days, the age arm of fallback_eligible and its basis", async () => {
   const { c } = await reachWorld(() => JAN20);
-  const r = await route(c, "sourcereach", "address=https://gone.example/doc");
+  const r = await ops(c, "sourcereach", "address=https://gone.example/doc").sourcereach();
+  assert.ok("failing_days" in r);
   assert.deepEqual([r.known, r.consecutive_failures, r.failing_days, r.fallback_eligible], [true, 2, 19, true]);
   assert.equal(r.basis, word("capture.basis.failing_since_days", { first_failure_since: r.first_failure_since, stale_days: 19, days: 14, min_for_age: 2 }));
   /* the control: the same record at a clock five days on from the first failure is not eligible by age */
   const early = await reachWorld(() => Date.parse("2026-01-06T00:00:00Z"));
-  const e = await route(early.c, "sourcereach", "address=https://gone.example/doc");
+  const e = await ops(early.c, "sourcereach", "address=https://gone.example/doc").sourcereach();
+  assert.ok("failing_days" in e);
   assert.deepEqual([e.failing_days, e.fallback_eligible, e.basis], [5, false, word("capture.basis.eligible_threshold_met")]);
 });
 
 test("R90 (T47; N983): a now in the query or the body is never read: the request answers exactly as the same request without it", async () => {
   const { c } = await reachWorld(() => JAN20);
-  const plain = await route(c, "sourcereach", "address=https://gone.example/doc");
-  for (const [qs, body] of [["&now=2026-01-02T00:00:00Z", null], ["&now=2030-01-01T00:00:00Z", null], ["", { now: "2026-01-02T00:00:00Z" }],
-                            ["&now=not-a-time", { now: "2030-01-01T00:00:00Z" }]])
-    assert.deepEqual(await route(c, "sourcereach", `address=https://gone.example/doc${qs}`, body), plain, `${qs} ${JSON.stringify(body)}`);
+  const plain = await ops(c, "sourcereach", "address=https://gone.example/doc").sourcereach();
+  /** @type {[string, OpsFields | null][]} */
+  const asks = [["&now=2026-01-02T00:00:00Z", null], ["&now=2030-01-01T00:00:00Z", null], ["", { now: "2026-01-02T00:00:00Z" }],
+                ["&now=not-a-time", { now: "2030-01-01T00:00:00Z" }]];
+  for (const [qs, body] of asks)
+    assert.deepEqual(await ops(c, "sourcereach", `address=https://gone.example/doc${qs}`, body).sourcereach(), plain, `${qs} ${JSON.stringify(body)}`);
   /* the clock moves the answer; the request cannot */
   let t = Date.parse("2026-01-06T00:00:00Z");
   const { c: moving } = await reachWorld(() => t);
-  assert.equal((await route(moving, "sourcereach", "address=https://gone.example/doc&now=2026-01-30T00:00:00Z")).fallback_eligible, false);
+  assert.equal((await ops(moving, "sourcereach", "address=https://gone.example/doc&now=2026-01-30T00:00:00Z").sourcereach()).fallback_eligible, false);
   t = JAN20;
-  assert.equal((await route(moving, "sourcereach", "address=https://gone.example/doc&now=2026-01-02T00:00:00Z")).fallback_eligible, true);
+  assert.equal((await ops(moving, "sourcereach", "address=https://gone.example/doc&now=2026-01-02T00:00:00Z").sourcereach()).fallback_eligible, true);
 });
 
 test("R90 (T47; N983): an in-plane caller may still pass its own now to sourceReachability", async () => {
   const { c } = await reachWorld(() => JAN20);
   const r = c.sourceReachability({ addressNorm: "https://gone.example/doc", now: "2026-01-05T00:00:00Z" });
+  assert.ok("failing_days" in r);
   assert.deepEqual([r.failing_days, r.fallback_eligible], [4, false]);
-  assert.equal(c.sourceReachability({ addressNorm: "https://gone.example/doc" }).failing_days, 19, "with none, the clock");
+  const clocked = c.sourceReachability({ addressNorm: "https://gone.example/doc" });
+  assert.ok("failing_days" in clocked);
+  assert.equal(clocked.failing_days, 19, "with none, the clock");
 });
 
 test("R90 (T47; N983; R58): the clock is adopted and compared as R58 states: taken by default (Date.now) it is adopted from the first later caller that supplies one; another function is then refused by a throw naming now, adopting nothing", async () => {
