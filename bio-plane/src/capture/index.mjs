@@ -1578,9 +1578,78 @@ export class Capture {
    * The capturing member, and late co-attestation (`acquisition` R16's actor, R68, R69)
    * ==================================================================== */
 
+  /* The kinds of the capturing member's records, late co-attestation and R96's `heldAt` (S4); the providers' kinds they name. */
+  /** @import { CaptureGrade as ProvenanceCaptureGrade, Receipt as ProvenanceReceipt } from '../provenance/index.mjs' */
+  /** @import { AttestAnswer as LateAttestAnswer, AttestAttempt as LateAttestAttempt, AttestToken as LateAttestToken } from '../attestation/index.mjs' */
+  /** @import { Attestation as AcquisitionAttestation, AnswerValue as LateAnswerValue, GovernedAnswer as HeldAtGoverned } from '../acquisition/index.mjs' */
+  /** @import { NotTheOwnerRefusal as SeenInNotTheOwner, RowRefusal as SeenInRowRefusal } from '../membership/index.mjs' */
+  /** `acquisition` R16, R69: what `recordCaptureActor` reads of its argument. @typedef {{readonly captureSha?: unknown, readonly actor?: unknown, readonly at?: string | null | undefined}} CaptureActorArgs */
+  /** R94: what `recordCapturedFor` reads of its argument. @typedef {{readonly captureSha?: unknown, readonly question?: unknown, readonly by?: unknown, readonly at?: string | null | undefined}} CapturedForArgs */
+  /** R104: what `recordFetchDone` reads of its argument. @typedef {{readonly session?: unknown, readonly document?: unknown, readonly opener?: unknown, readonly project?: unknown, readonly at?: string | null | undefined}} FetchDoneArgs */
+  /** R104: one fetch as `fetchesDone` answers it, its columns as SQLite hands them over. @typedef {{session: SqlValue | undefined, document: SqlValue | undefined, opener: SqlValue | undefined, project: SqlValue, at: SqlValue | undefined, cursor: string}} FetchDoneRow */
+  /** R104: `fetchesDone`'s answer. @typedef {{ok: true, fetches: FetchDoneRow[], limit: number, truncated: boolean, next: string | null}} FetchesDoneAnswer */
+  /** R100: what `recordSeenIn` reads of its argument. @typedef {{readonly captureSha?: unknown, readonly project?: unknown, readonly by?: unknown, readonly at?: string | null | undefined}} SeenInArgs */
+  /** R101: what `fileSeenIn` reads of its argument. @typedef {{readonly captureSha?: unknown, readonly project?: unknown, readonly by?: unknown, readonly viewer?: string | null | undefined}} FileSeenInArgs */
+  /** A refusal with its status and one sentence (R68, R96, R101). @typedef {{ok: false, reason: string, status: number, detail: string}} CaptureSentenceRefusal */
+  /** A refusal under one of `CAPTURE_CHECKS`' rows (DEC-49), with its status. @typedef {{ok: false, reason: string, code: string, check: string, translation: string, status: number, captureSha?: string | null, detail?: string}} CaptureRowRefusal */
+  /** R101: `fileSeenIn`'s answer. @typedef {{ok: true, recorded: boolean, home: SqlValue} | CaptureSentenceRefusal | RequiredArgumentRefusal | CaptureRowRefusal | (SeenInNotTheOwner & {status: number}) | (SeenInRowRefusal & {project: string, act: string, needs: string, status: number})} FileSeenInAnswer */
+  /** R69: what `recordCaptureAccount` reads of its argument. @typedef {{readonly captureSha?: unknown, readonly text?: unknown, readonly signature?: unknown, readonly by?: unknown, readonly at?: string | null | undefined}} CaptureAccountArgs */
+  /** R69: an account that did not verify (`SIG_<reason>`), with what `signatures` said of it. @typedef {{ok: false, reason: string, captureSha: string, status: number, detail: string, expected?: string, got?: string, keyB64?: string}} CaptureAccountSigRefusal */
+  /** R69: `recordCaptureAccount`'s answer. @typedef {{ok: true, captureSha: string, seq: number, by: string, at: string, key_b64: string} | CaptureAccountSigRefusal | CaptureRowRefusal | RequiredArgumentRefusal} CaptureAccountAnswer */
+  /** R69: `captureAccountsOf`'s answer, its rows as SQLite hands them over. @typedef {{captureSha: string | null, actors: Row[], accounts: Row[]}} CaptureAccountsAnswer */
+  /** R68: what `reattest` reads of its argument. @typedef {{readonly captureSha?: unknown, readonly locator?: unknown, readonly by?: unknown}} ReattestArgs */
+  /** R68: `reattest`'s outcome when `attest` threw. @typedef {{ok: false, attempts: LateAttestAttempt[], reason: "ATTEST_FAILED", note: string}} LateAttestFailure */
+  /** R68: the one attempt `reattest` notes when attestation reported none. @typedef {{service: string, ok: false, note: string, attempted?: undefined, at?: undefined, kind?: undefined, token_sha256?: undefined, token_bytes?: undefined, archived_locator?: undefined}} LateAttemptNote */
+  /** R68: an attempt a late outcome is made from: attestation's (`reattest`), acquisition's (`recordLateAttestations`), or the note. @typedef {LateAttestAttempt | AcquisitionAttestation | LateAttemptNote} LateAttempt */
+  /** R68: whether a co-archive's raw replay hashes to the capture. @typedef {{matches: boolean | "undetermined", replay?: string, replay_sha256?: string, match_basis: string}} LateReplayMatch */
+  /**
+   * R68: one late outcome, as appended to `late_attestations` and answered.
+   * @typedef {Object} LateAttestationOutcome
+   * @property {"co_archive" | "timestamp"} kind
+   * @property {string} service
+   * @property {boolean} ok
+   * @property {string} at
+   * @property {true} late
+   * @property {string} proves
+   * @property {LateAnswerValue} [token_sha256]
+   * @property {LateAnswerValue} [token_bytes]
+   * @property {LateAnswerValue} [archived_locator]
+   * @property {string} [note]
+   * @property {boolean | "undetermined"} [matches]
+   * @property {string} [replay]
+   * @property {string} [replay_sha256]
+   * @property {string} [match_basis]
+   */
+  /** R68: the evidence store's absence `reattest` answers (R63), as `evidenceAbsent` words it. @typedef {{ok: false, reason: string, code: string, check: string, translation: string, sha256: string | null, store: string | null}} LateEvidenceAbsent */
+  /** R68: `reattest`'s answer. @typedef {{ok: true, captureSha: string, late_attestations: LateAttestationOutcome[], attested: boolean, attestation?: LateAttestToken, note: string} | CaptureSentenceRefusal | LateEvidenceAbsent | (LateAttestAnswer & {status: number}) | (LateAttestFailure & {status: number})} ReattestAnswer */
+  /** R68: what `recordLateAttestations` reads of its argument (`acquisition`'s attempts). @typedef {{readonly captureSha?: unknown, readonly attempts?: AcquisitionAttestation[] | null, readonly by?: unknown}} LateAttestationsArgs */
+  /** R68: a late outcome as `late_attestations` keeps it, read back (this module's own JSON). @typedef {{readonly [field: string]: JsonValue}} LateAttestationStored */
+  /** R68: one late attestation as `lateAttestationsOf` answers it. @typedef {{readonly [field: string]: JsonValue | SqlValue | undefined, seq: SqlValue | undefined, by: SqlValue | undefined}} LateAttestationRow */
+  /** R76, R95: what `gradeNoteOf` and `captureGradeOf` read of their argument. @typedef {{readonly captureSha?: unknown, readonly viewer?: string | null | undefined}} CaptureGradeArgs */
+  /** R96: a JSON object of the register document as `heldAt` reads it, member by member (any object is one). @typedef {{readonly [field: string]: unknown}} HeldAtLoose */
+  /** R96: what the compared copy recorded of its substance. @typedef {{digests: HeldAtLoose | null, handler: string | null, handler_version: unknown}} HeldAtBaseline */
+  /**
+   * R96: the compared copy `heldAt` names.
+   * @typedef {Object} HeldAtCopy
+   * @property {string} sha256
+   * @property {SqlValue | undefined} document
+   * @property {SqlValue} project
+   * @property {string | null} title
+   * @property {string | null} retrieved
+   * @property {string | null} actor
+   * @property {ProvenanceCaptureGrade | null} grade
+   * @property {SqlValue | null | undefined} address
+   * @property {string | null} [as_of] taken out of the copy into `changed.as_of`
+   */
+  /** R96: the copy's newest receipt, its columns as SQLite hands them over, and whether it fetched its own address. @typedef {{readonly [column: string]: SqlValue | boolean | undefined, readonly plain_address: boolean}} HeldAtReceipt */
+  /** R96: what `#heldAtRead` finds. @typedef {{copy: HeldAtCopy, receipt: HeldAtReceipt, kind: "rendered" | "plain" | null, baseline: HeldAtBaseline, versions: number, truncated: boolean, differs: boolean}} HeldAtFound */
+  /** R96: what `heldAt` reads of its argument. @typedef {{readonly address?: unknown, readonly sha256?: unknown, readonly check?: unknown, readonly viewer?: string | null | undefined, readonly member?: unknown}} HeldAtArgs */
+  /** R96: whether the source has since changed. @typedef {{state: string, basis: string, as_of: string | null | undefined, earlier_differs: boolean, looked_at?: string, served_sha256?: string, large?: true}} HeldAtChanged */
+  /** R96: `heldAt`'s answer. @typedef {{ok: true, held: boolean | null, copy: HeldAtCopy | null, versions: number | null, truncated: boolean, changed: HeldAtChanged} | RequiredArgumentRefusal | CaptureSentenceRefusal} HeldAtAnswer */
   /** `acquisition` R16, R69: record `actor` as one who captured `captureSha` (a member session's acquire, an upload
    *  (R86), a knock's pull: `doorbell` R13 calls it). Kept once
-   *  per pair, at the first instant. */
+   *  per pair, at the first instant.
+   *  @param {CaptureActorArgs} [args] @returns {{recorded: boolean}} */
   recordCaptureActor({ captureSha, actor, at = null } = {}) {
     if (typeof captureSha !== "string" || !HEX64.test(captureSha) || typeof actor !== "string" || !actor) return { recorded: false };
     this.#tx(() => this.#sql.exec(`INSERT OR IGNORE INTO capture_actors (capture_sha, actor, at) VALUES (?, ?, ?)`,
@@ -1593,7 +1662,8 @@ export class Capture {
    *  `acquire` carries `for`. It decides nothing about the question's existence, sight, title or openness (R83's reader
    *  does); it records the ask. `{recorded: false}`, writing nothing, for a digest that is not 64 lowercase hex, a
    *  `question` that is not a non-blank string of at most 200 characters, or a `by` that is not a member's stamp
-   *  (absent, blank, naming no member, or a machine identity). Never throws. */
+   *  (absent, blank, naming no member, or a machine identity). Never throws.
+   *  @param {CapturedForArgs | null} [args] @returns {{recorded: boolean}} */
   recordCapturedFor(args) {
     try {
       const { captureSha, question, by, at = null } = args ?? {};
@@ -1610,10 +1680,12 @@ export class Capture {
    *  `fetch_done`, for `notice-producers` to tell the opener (`fetchesDone`). `{recorded: false}`, writing nothing, for a session or
    *  document that is not a non-blank string, an opener that is not a member's stamp (absent, blank, naming no member, or a machine
    *  identity), a `project` that is neither a string nor null, or a session already recorded. `at` is a whole-second UTC instant,
-   *  this instance's clock when absent. Never throws. */
+   *  this instance's clock when absent. Never throws.
+   *  @param {FetchDoneArgs | null} [args] @returns {{recorded: boolean}} */
   recordFetchDone(args) {
     try {
       const { session, document, opener, project = null, at = null } = args ?? {};
+      /** @param {unknown} x @returns {x is string} */
       const text = (x) => typeof x === "string" && x.trim() !== "" && x.length <= 300;
       if (!text(session) || !text(document)) return { recorded: false };
       if (typeof opener !== "string" || !memberIdOf(opener).trim() || isMachineIdentity(opener)) return { recorded: false };
@@ -1630,18 +1702,22 @@ export class Capture {
   /** R104 (G2): the fetches recorded, oldest first by instant then session, at most `limit` (default 200, clamped 1…1000), each
    *  `{session, document, opener, project, at, cursor}`; `after` the `cursor` of a row an earlier read answered (one that is not such a
    *  cursor reads from the head), with `truncated` and `next`. In process, no viewer: `notice-producers` tells `opener` and no one
-   *  else. Writes nothing; never throws (a store that cannot be read answers no fetches). */
+   *  else. Writes nothing; never throws (a store that cannot be read answers no fetches).
+   *  @param {{readonly limit?: unknown, readonly after?: unknown}} [args] @returns {FetchesDoneAnswer} */
   fetchesDone({ limit = null, after = null } = {}) {
     const cap = limitOf(limit);
     try {
       const from = after ? keyOf(after, 3) : null;
       const at = from && from[0] === FETCH_CURSOR_TAG ? from : null;
+      /* `keyOf` answered exactly three strings, so each place is there */
       const found = this.#rows(`SELECT session, document, opener, project, at FROM fetch_done
                                  WHERE ${at ? "(at > ? OR (at = ? AND session > ?))" : "1=1"} ORDER BY at, session LIMIT ?`,
-                               ...(at ? [at[1], at[1], at[2]] : []), cap + 1);
+                               ...(at ? [at[1] ?? "", at[1] ?? "", at[2] ?? ""] : []), cap + 1);
+      /** @type {FetchDoneRow[]} */
       const page = found.slice(0, cap).map((r) => ({ session: r.session, document: r.document, opener: r.opener, project: r.project ?? null,
-                                                   at: r.at, cursor: cursorOf([FETCH_CURSOR_TAG, r.at, r.session]) }));
-      return { ok: true, fetches: page, limit: cap, truncated: found.length > cap, next: found.length > cap ? page[page.length - 1].cursor : null };
+                                                   at: r.at, cursor: cursorOf([FETCH_CURSOR_TAG, typeof r.at === "string" ? r.at : null, typeof r.session === "string" ? r.session : null]) }));
+      /* `at` and `session` are TEXT NOT NULL columns, so each is a string; past `cap` rows the page's last row is there */
+      return { ok: true, fetches: page, limit: cap, truncated: found.length > cap, next: found.length > cap ? page[page.length - 1]?.cursor ?? null : null };
     } catch { return { ok: true, fetches: [], limit: cap, truncated: false, next: null }; }
   }
 
@@ -1651,7 +1727,8 @@ export class Capture {
    *  `{recorded: false}`, writing nothing, for a digest that is not 64 lowercase hex, a `project` that is not a non-blank
    *  string of at most `SEEN_IN_PROJECT_MAX` characters, or a `by` that is not a member's stamp (absent, blank, naming no
    *  member, or a machine identity). It decides nothing about the project's existence or the viewer's sight of it. Never
-   *  throws. */
+   *  throws.
+   *  @param {SeenInArgs | null} [args] @returns {{recorded: boolean}} */
   recordSeenIn(args) {
     try {
       const { captureSha, project, by, at = null } = args ?? {};
@@ -1674,7 +1751,8 @@ export class Capture {
    *  the project the document is held under (`bundles.project`, as `heldCaptures`' `also_here` names it, null when it has none);
    *  `recorded` false for a repeat, a reference the first press kept at its first instant and member, and for the document's own
    *  home, which lists it already. The instant is this instance's clock, never the request's. The `contribute` capability is the
-   *  door's (`op-declarations`), as for every corpus write (membership's `isProjectEditor`). */
+   *  door's (`op-declarations`), as for every corpus write (membership's `isProjectEditor`).
+   *  @param {FileSeenInArgs} [args] @returns {FileSeenInAnswer} */
   fileSeenIn({ captureSha, project, by, viewer = undefined } = {}) {
     if (typeof by !== "string" || !memberIdOf(by).trim() || isMachineIdentity(by))
       return { ok: false, reason: "MEMBER_SESSION_REQUIRED", status: 403,
@@ -1715,7 +1793,8 @@ export class Capture {
    *  `NOT_THE_CAPTURING_ACTOR` (C-118.5) for anyone this module did not record as capturing it (and for a capture it
    *  recorded no actor for), `ACCOUNT_NO_TEXT` (C-118.6), and `SIG_<reason>` unless `signature` verifies
    *  (`signatures.verifySshsig`, `NS_RATIFY`) over `signatures.captureAccountStatement(captureSha, text)` (its R41) against one of `by`'s
-   *  attesting keys (`credentials.attestingKeys`, its R11). Append-only. */
+   *  attesting keys (`credentials.attestingKeys`, its R11). Append-only.
+   *  @param {CaptureAccountArgs} [args] @returns {Promise<CaptureAccountAnswer>} */
   async recordCaptureAccount({ captureSha, text, signature, by, at = null } = {}) {
     /* R98 (T51; K4206): an absent captureSha names itself; C-118.5 is for a capture no member recorded as theirs */
     if (captureSha == null || (typeof captureSha === "string" && !captureSha.trim()))
@@ -1724,7 +1803,8 @@ export class Capture {
     const who = memberIdOf(by);
     const actors = HEX64.test(sha) ? this.#rows(`SELECT actor FROM capture_actors WHERE capture_sha = ?`, sha).map((r) => memberIdOf(r.actor)) : [];
     /* DEC-49 REGION is-capturing-actor */
-    if (!who || !actors.includes(who)) {
+    /* a `by` that is no string names no member (`who` is empty), so the first test is the second's */
+    if (typeof by !== "string" || !who || !actors.includes(who)) {
       const row = CAPTURE_CHECKS.NOT_THE_CAPTURING_ACTOR;
       return { ok: false, reason: "NOT_THE_CAPTURING_ACTOR", code: "NOT_THE_CAPTURING_ACTOR", check: row.check,
                translation: row.translation, captureSha: sha || null, status: 403 };
@@ -1737,6 +1817,7 @@ export class Capture {
                captureSha: sha, status: 400 };
     }
     /* END DEC-49 REGION is-account-worded */
+    /** @type {string[]} */
     let keys = [];
     try { keys = (this.#credentials().attestingKeys() || []).filter((k) => memberIdOf(k.member_id) === who).map((k) => k.key_b64); }
     catch { keys = []; }
@@ -1748,7 +1829,8 @@ export class Capture {
     }
     const when = at && ISO_INSTANT.test(at) ? at : stampSecond(this.#instant());
     const seq = this.#tx(() => {
-      const n = Number(this.#one(`SELECT COALESCE(MAX(seq), 0) AS n FROM capture_accounts WHERE capture_sha = ?`, sha).n) + 1;
+      /* an aggregate answers its one row always */
+      const n = Number(this.#one(`SELECT COALESCE(MAX(seq), 0) AS n FROM capture_accounts WHERE capture_sha = ?`, sha)?.n ?? 0) + 1;
       this.#sql.exec(`INSERT INTO capture_accounts (capture_sha, seq, by, text, signature, key_b64, at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
                      sha, n, by, text, signature, v.keyB64, when);
       return n;
@@ -1760,7 +1842,8 @@ export class Capture {
    *  N388 (REC-30): an account is its member's own words, which can name a project, so through the op it answers by
    *  the caller's `viewer` (membership R43, through the register's bundle, D-701's gate): a capture filed in a bundle
    *  the viewer may not see answers as one with nothing recorded, so an unseen capture and an unknown one read alike.
-   *  No viewer (an in-process caller: `case-disclosures` R3's pre-flight) reads whole; the route never passes none. */
+   *  No viewer (an in-process caller: `case-disclosures` R3's pre-flight) reads whole; the route never passes none.
+   *  @param {unknown} captureSha @param {{readonly viewer?: string | null | undefined}} [options] @returns {CaptureAccountsAnswer} */
   captureAccountsOf(captureSha, { viewer = undefined } = {}) {
     try {
       const sha = typeof captureSha === "string" ? captureSha.toLowerCase() : "";
@@ -1779,47 +1862,56 @@ export class Capture {
    *  through the host governor, then fetches the co-archive's raw replay through the governor too and compares its
    *  digest (`matches` true, false or undetermined). Each attempt's outcome is appended, dated, `late: true`, with the
    *  sentence "proves the bytes existed by <at>, not at capture". Refused `BAD_SHA`, and R63's absence when no bytes
-   *  are held (a capture held in parts counts when provenance holds its receipt, provenance R5). */
+   *  are held (a capture held in parts counts when provenance holds its receipt, provenance R5).
+   *  @param {ReattestArgs} [args] @returns {Promise<ReattestAnswer>} */
   async reattest({ captureSha, locator = null, by = null } = {}) {
     const sha = typeof captureSha === "string" ? captureSha.toLowerCase() : "";
     if (!HEX64.test(sha)) return { ok: false, reason: "BAD_SHA", status: 400, detail: localize("capture.index.reattest_needs_sha", "reattest takes the sha256 of a capture the record holds") };
     const ev = this.core && typeof this.core.evidenceStore === "function" ? this.core.evidenceStore() : null;
     const p = this.provenance;
+    /** @param {string} s */
     const holds = async (s) => (p && typeof p.registerHolds === "function" ? p.registerHolds({ sha: s }) : null);
     let held = false;
     if (ev) {
       try { held = !!(await ev.head(sha)); } catch { held = false; }
       if (!held) { try { held = (await holds(sha))?.acquired === true; } catch { held = false; } }
     }
-    if (!held) { const a = evidenceAbsent(sha, "bio", { status: 404 }); return a.body; }
+    /* `held` is true only with an evidence store, so the second test is the first's */
+    if (!held || !ev) { const a = evidenceAbsent(sha, "bio", { status: 404 }); return a.body; }
     const archive = typeof locator === "string" && isPublicHttpsLocator(locator);
+    /** @type {LateAttestAnswer | LateAttestFailure} */
     let out;
     try {
       out = await attest({ sha256: sha, archive, locator: archive ? locator : null },
         { head: (s) => ev.head(s), put: (s, b) => ev.put(s, b), fetch: governedCall(this, "reattest"), holds });
     } catch (e) {
-      out = { ok: false, attempts: [], reason: "ATTEST_FAILED", note: String(e && e.message || e).slice(0, 200) };
+      out = { ok: false, attempts: [], reason: "ATTEST_FAILED", note: String(e instanceof Error ? e.message || e : e).slice(0, 200) };
     }
-    const attempts = Array.isArray(out && out.attempts) ? out.attempts.filter((a) => a && typeof a === "object") : [];
+    /* a refusal of `attest` carries no `attempts`, `note` or `attestation`: each reads absent, as before */
+    const attempts = out && "attempts" in out && Array.isArray(out.attempts) ? out.attempts.filter((a) => a && typeof a === "object") : [];
     if (!attempts.length && out && out.ok === false && out.reason !== "NO_ATTESTATION" && out.reason !== "ATTEST_FAILED")
       return { ...out, status: 409 };
     const outcomes = await this.#lateOutcomes(sha, attempts.length ? attempts
-      : [{ service: "attest", ok: false, note: String((out && (out.note || out.reason)) || say("acquisition.string.attempt_reported")) }]);
+      : [{ service: "attest", ok: false, note: String((out && (("note" in out ? out.note : undefined) || out.reason)) || say("acquisition.string.attempt_reported")) }]);
     this.#appendLate(sha, outcomes, by);
     return { ok: true, captureSha: sha, late_attestations: outcomes, attested: out && out.ok === true,
-             ...(out && out.attestation ? { attestation: out.attestation } : {}),
+             ...(out && "attestation" in out && out.attestation ? { attestation: out.attestation } : {}),
              note: say("capture.note.attempt_recorded_late") };
   }
 
   /* R68: the late outcomes of attestation attempts, each as `reattest` appends it: `kind` (the timestamp or the co-archive), the
      service, whether it answered, its instant, `late: true` and the sentence of what it proves, a timestamp's token digest and
      size, a co-archive's locator and whether its replay hashes to the capture. */
+  /** @param {string} sha @param {readonly LateAttempt[]} attempts @returns {Promise<LateAttestationOutcome[]>} */
   async #lateOutcomes(sha, attempts) {
     const now = stampSecond(this.#instant());
+    /** @type {LateAttestationOutcome[]} */
     const outcomes = [];
     for (const a of attempts) {
-      const at = typeof a.attempted === "string" && ISO_INSTANT.test(a.attempted) ? a.attempted : typeof a.at === "string" && ISO_INSTANT.test(a.at) ? a.at : now;
+      /* attestation's attempt carries no `at`: it reads absent, as before */
+      const at = typeof a.attempted === "string" && ISO_INSTANT.test(a.attempted) ? a.attempted : "at" in a && typeof a.at === "string" && ISO_INSTANT.test(a.at) ? a.at : now;
       const coArchive = a.service === ARCHIVE_SERVICE || a.kind === "co-archive" || a.kind === "co_archive";
+      /** @type {LateAttestationOutcome} */
       const o = { kind: coArchive ? "co_archive" : "timestamp", service: String(a.service || "attest"), ok: a.ok === true, at,
                   late: true, proves: lateSentence(at),
                   ...(a.kind === "rfc3161" ? { token_sha256: a.token_sha256 ?? null, token_bytes: a.token_bytes ?? null } : {}),
@@ -1832,9 +1924,11 @@ export class Capture {
   }
 
   /* R68: append outcomes to `late_attestations`, in order after what is there, one transaction. */
+  /** @param {string} sha @param {readonly LateAttestationOutcome[]} outcomes @param {unknown} by @returns {void} */
   #appendLate(sha, outcomes, by) {
     this.#tx(() => {
-      let seq = Number(this.#one(`SELECT COALESCE(MAX(seq), 0) AS n FROM late_attestations WHERE capture_sha = ?`, sha).n);
+      /* an aggregate answers its one row always */
+      let seq = Number(this.#one(`SELECT COALESCE(MAX(seq), 0) AS n FROM late_attestations WHERE capture_sha = ?`, sha)?.n ?? 0);
       for (const o of outcomes)
         this.#sql.exec(`INSERT INTO late_attestations (capture_sha, seq, kind, service, ok, at, by, outcome) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
                        sha, ++seq, o.kind, o.service, o.ok ? 1 : 0, o.at, by ?? null, JSON.stringify(o));
@@ -1845,7 +1939,8 @@ export class Capture {
    *  and the co-archive `acquire` asked once the document was kept and did not wait for), recorded against the capture when they
    *  end, as late attestations, in the order appended; `by` the member whose capture it was. Answers `{ok: true, recorded}`;
    *  a digest that is not 64 hex, no attempts, or attempts that are not objects record nothing (`recorded: 0`). Never throws:
-   *  an unrecorded late attempt leaves the capture as it was answered. */
+   *  an unrecorded late attempt leaves the capture as it was answered.
+   *  @param {LateAttestationsArgs} [args] @returns {Promise<{ok: boolean, recorded: number}>} */
   async recordLateAttestations({ captureSha, attempts, by = null } = {}) {
     try {
       const sha = typeof captureSha === "string" ? captureSha.toLowerCase() : "";
@@ -1859,6 +1954,7 @@ export class Capture {
 
   /* R68: whether the co-archive's raw replay hashes to the capture digest. Undetermined, with the reason, when there
      is no archived locator, the replay cannot be fetched (the governor holding its host included), or it is too large. */
+  /** @param {string} sha @param {unknown} archived @returns {Promise<LateReplayMatch>} */
   async #replayMatches(sha, archived) {
     const replay = rawReplayOf(archived);
     if (!replay) return { matches: "undetermined", match_basis: say(archived ? "capture.match_basis.archived_locator_replay" : "capture.match_basis.co_archive_gave") };
@@ -1880,24 +1976,31 @@ export class Capture {
       return { matches: got === sha, replay, replay_sha256: got,
                match_basis: say(got === sha ? "capture.match_basis.co_archive_replay" : "capture.match_basis.co_archive_replay_holds") };
     } catch (e) {
-      return { matches: "undetermined", replay, match_basis: say("capture.match_basis.replay_fetched", { e: String(e && e.message || e).slice(0, 120) }) };
+      return { matches: "undetermined", replay, match_basis: say("capture.match_basis.replay_fetched", { e: String(e instanceof Error ? e.message || e : e).slice(0, 120) }) };
     }
   }
 
   /** R68: the late attestations recorded for a capture, in the order appended. Never throws. N388: it takes no viewer:
    *  every field is the attempt's own (service, instant, token digest, archived locator, replay match) and who asked,
-   *  and it names no bundle, so REC-30's rule leaves a row about a capture standing for every reader. */
+   *  and it names no bundle, so REC-30's rule leaves a row about a capture standing for every reader.
+   *  @param {unknown} captureSha @returns {{captureSha: string | null, late_attestations: LateAttestationRow[]}} */
   lateAttestationsOf(captureSha) {
     try {
       const sha = typeof captureSha === "string" ? captureSha.toLowerCase() : "";
       if (!HEX64.test(sha)) return { captureSha: sha || null, late_attestations: [] };
+      /* R2: this module's own JSON, written by `#appendLate` from an object: every value JSON carries, so any object is one
+         (`JSON.parse` takes its argument as text, so `String` changes nothing); a value that is no object, which it never writes,
+         spreads nothing. */
+      /** @param {unknown} v @returns {v is LateAttestationStored} */
+      const stored = (v) => typeof v === "object" && v !== null;
       return { captureSha: sha, late_attestations: this.#rows(`SELECT seq, by, outcome FROM late_attestations WHERE capture_sha = ? ORDER BY seq`, sha)
-        .map((r) => ({ seq: r.seq, by: r.by, ...JSON.parse(r.outcome) })) };
+        .map((r) => { const o = JSON.parse(String(r.outcome)); return { seq: r.seq, by: r.by, ...(stored(o) ? o : {}) }; }) };
     } catch { return { captureSha: null, late_attestations: [] }; }
   }
 
   /* R76, R95: whether the record holds a capture: its bytes in the evidence store, or provenance's register or receipt
      naming it (provenance R5). */
+  /** @param {string} sha @returns {Promise<boolean>} */
   async #holds(sha) {
     const ev = this.core && typeof this.core.evidenceStore === "function" ? this.core.evidenceStore() : null;
     let held = false;
@@ -1913,9 +2016,11 @@ export class Capture {
    *  register or receipt naming it, provenance R5), so a capture completed with no member present carries it
    *  afterwards: `acquisition`'s `ACQUIRE_GRADE_NOTE`, the words `op=acquire`'s answer carries. By the viewer, as
    *  `captureAccountsOf`: a capture the viewer may not see, or one not held, answers `note: null`. Writes nothing and
-   *  never throws. */
+   *  never throws.
+   *  @param {CaptureGradeArgs} [args] @returns {Promise<{captureSha: string | null, note: string | null}>} */
   async gradeNoteOf({ captureSha, viewer = undefined } = {}) {
     const sha = typeof captureSha === "string" ? captureSha.toLowerCase() : "";
+    /** @type {{captureSha: string | null, note: string | null}} */
     const none = { captureSha: sha || null, note: null };
     try {
       if (!HEX64.test(sha) || !this.#captureSeen(sha, viewer)) return none;
@@ -1923,6 +2028,7 @@ export class Capture {
       /* K2455: a capture whose every receipt is a received route was not fetched, which the acquire note says it was;
          it answers null. Its receipts are read through provenance R60; a capture with none, or a read that fails,
          answers the note as before. */
+      /** @type {ProvenanceReceipt[]} */
       let rows = [];
       try { rows = this.provenance?.receiptsOfCapture?.({ captureSha: sha })?.rows ?? []; } catch { rows = []; }
       if (Array.isArray(rows) && rows.length && rows.every((r) => RECEIVED_VIAS.includes(r && r.via))) return none;
@@ -1935,15 +2041,18 @@ export class Capture {
    *  document's capture digest asks one read, not the project's list of held captures. By the viewer, as R76: a capture
    *  the viewer may not see, one never held, and one provenance does not answer (it throws, or answers no object) all
    *  answer `grade: null` alike. A `captureSha` that is not 64 lowercase hex is the required-argument refusal naming it.
-   *  Writes nothing and never throws. */
+   *  Writes nothing and never throws.
+   *  @param {CaptureGradeArgs} [args] @returns {Promise<RequiredArgumentRefusal | {ok: true, captureSha: string, grade: ProvenanceCaptureGrade | null}>} */
   async captureGradeOf({ captureSha, viewer = undefined } = {}) {
     if (typeof captureSha !== "string" || !HEX64.test(captureSha))
       return Capture.#missingArgument("capturegrade", "captureSha", "64 lowercase hex characters", captureSha);
+    /** @type {{ok: true, captureSha: string, grade: ProvenanceCaptureGrade | null}} */
     const none = { ok: true, captureSha, grade: null };
     try {
       if (!this.#captureSeen(captureSha, viewer) || !(await this.#holds(captureSha))) return none;
       const g = typeof this.provenance?.captureGrade === "function" ? this.provenance.captureGrade(captureSha) : null;
-      return { ok: true, captureSha, grade: g && typeof g === "object" && typeof g.then !== "function" ? g : null };
+      /* a grade that is a promise is no answer: `then` read only where the grade has one, absent reading as before */
+      return { ok: true, captureSha, grade: g && typeof g === "object" && !("then" in g && typeof g.then === "function") ? g : null };
     } catch { return none; }
   }
 
@@ -1952,6 +2061,7 @@ export class Capture {
    * ==================================================================== */
 
   /* R96: the required-argument refusal of this read, for an argument given in a shape the read cannot use. */
+  /** @param {string} argument @param {string} shape @param {unknown} given @returns {RequiredArgumentRefusal} */
   static #readArgument(argument, shape, given) {
     return { ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: "heldat", argument, shape, status: 400,
              error: localize("capture.index.argument_must_be_shape_stringify_2", "{argument} must be {shape}; {stringify} is not", { argument: String(argument), shape: String(shape), stringify: String(JSON.stringify(String(given)).slice(0, 80)) }),
@@ -1960,26 +2070,40 @@ export class Capture {
 
   /* R96: the register document of a capture in its home bundle (`data/provenance.json`, the one the capture's digest names), or
      null when the record holds none. */
+  /** @param {SqlValue} bundleId @param {string} sha @returns {HeldAtLoose | null} */
   #registerDocOf(bundleId, sha) {
     try {
       const f = this.#one(`SELECT content FROM files WHERE bundle_id = ? AND path = 'data/provenance.json'`, bundleId);
-      const docs = f && typeof f.content === "string" ? JSON.parse(f.content).documents : null;
-      const d = Array.isArray(docs) ? docs.find((x) => x && typeof x === "object" && x.capture?.sha256 === sha) : null;
-      return d && typeof d === "object" ? d : null;
+      /* a parsed value that is no object has no `documents` (null threw here before, and read as none) */
+      const parsed = f && typeof f.content === "string" ? JSON.parse(f.content) : null;
+      const docs = Capture.#isLoose(parsed) ? parsed.documents : null;
+      const d = Capture.#isList(docs) ? docs.find((x) => Capture.#isLoose(x) && Capture.#isLoose(x.capture) && x.capture.sha256 === sha) : null;
+      return Capture.#isLoose(d) ? d : null;
     } catch { return null; }
   }
 
+  /* R96: a JSON value that is an object (an array included), read member by member: every object is one. */
+  /** @param {unknown} v @returns {v is HeldAtLoose} */
+  static #isLoose(v) { return !!v && typeof v === "object"; }
+  /* R96: a JSON value that is a list. */
+  /** @param {unknown} v @returns {v is readonly unknown[]} */
+  static #isList(v) { return Array.isArray(v); }
+
   /* R96: how a document was captured, from its register document: `rendered`, `plain`, or null when the record cannot say. */
+  /** @param {HeldAtLoose | null} d @returns {"rendered" | "plain" | null} */
   #captureKindOf(d) {
     if (!d) return null;
-    return d.capture?.method === RENDERED_METHOD || d.pair?.primary === "rendered" ? "rendered" : "plain";
+    /* a member that is no object has no `method` or `primary`, as `?.` read it */
+    return (Capture.#isLoose(d.capture) && d.capture.method === RENDERED_METHOD) || (Capture.#isLoose(d.pair) && d.pair.primary === "rendered") ? "rendered" : "plain";
   }
 
   /* R96 (T51; C26): what the copy recorded of its substance, `{digests, handler, handler_version}` from its register document's
      profile (`acquisition` R17), each null where the record names none. */
+  /** @param {HeldAtLoose | null} d @returns {HeldAtBaseline} */
   #baselineOf(d) {
-    const p = d && typeof d.profile === "object" && d.profile ? d.profile : {};
-    return { digests: p.digests && typeof p.digests === "object" ? p.digests : null,
+    /** @type {HeldAtLoose} */
+    const p = d && Capture.#isLoose(d.profile) ? d.profile : {};
+    return { digests: Capture.#isLoose(p.digests) ? p.digests : null,
              handler: typeof p.handler === "string" ? p.handler : null,
              handler_version: p.handler_version ?? null };
   }
@@ -1995,8 +2119,10 @@ export class Capture {
    *  session only, one governed request for the copy's address, conditional on the validators of the copy's own fetch,
    *  decides `unchanged` (a 304, or bytes hashing to the copy's digest) or `changed`; nothing is filed, and the one write is
    *  R8's outcome. A refusal, a failure, a governed refusal, or a copy that is no plain fetch reads `undetermined`. Never
-   *  throws: a store that cannot be read answers `held: null`. */
+   *  throws: a store that cannot be read answers `held: null`.
+   *  @param {HeldAtArgs} [args] @returns {Promise<HeldAtAnswer>} */
   async heldAt({ address = null, sha256 = null, check = false, viewer = undefined, member = null } = {}) {
+    /** @param {unknown} x @returns {boolean} */
     const given = (x) => x != null && x !== "";
     if (given(address) === given(sha256))
       return Capture.#readArgument(given(address) ? "sha256" : "address",
@@ -2009,8 +2135,10 @@ export class Capture {
     if (looking && (typeof member !== "string" || !memberIdOf(member).trim() || isMachineIdentity(member)))
       return { ok: false, reason: "MEMBER_SESSION_REQUIRED", status: 403,
                detail: localize("capture.index.heldat_member_act", "looking at the source is a signed-in member's act, whose stamp names them; nothing was fetched") };
+    /** @param {string} basis @param {string | null | undefined} [asOf] @param {boolean} [differs] @returns {HeldAtChanged} */
     const undetermined = (basis, asOf = null, differs = false) =>
       ({ state: "undetermined", basis, as_of: asOf, earlier_differs: differs });
+    /** @type {HeldAtFound | null} */
     let found;
     try { found = this.#heldAtRead({ address, sha256, viewer }); }
     catch {
@@ -2027,6 +2155,7 @@ export class Capture {
     if (!looking)
       return { ok: true, ...base, changed: undetermined(
         localize("capture.index.the_record_holds_this_copy", "the record holds this copy as retrieved at {asOf} and has no later look at the source; a copy's age is not a look, so whether the site has changed since is not known from the record alone", { asOf: String(asOf) }), asOf, differs) };
+    /** @param {string} basis @returns {HeldAtAnswer} */
     const no = (basis) => ({ ok: true, ...base, changed: undetermined(basis, asOf, differs) });
     if (!receipt.address) return no(localize("capture.index.heldat_no_address", "this copy has no address to look at"));
     if (receipt.via !== "direct" || kind === null || kind === "rendered" || !receipt.plain_address)
@@ -2034,25 +2163,31 @@ export class Capture {
               : kind === "rendered" ? localize("capture.index.heldat_rendered", "this copy is a rendered capture, which a plain look at the site cannot be compared with")
               : kind === null ? localize("capture.index.heldat_capture_unknown", "the record cannot say how this copy was captured, so a plain look at the site is not compared with it")
               : localize("capture.index.heldat_export", "this copy was not fetched from its own address (an export of it was), so a plain look at the site cannot be compared with it"));
-    if (!isPublicHttpsLocator(receipt.address))
+    /* the receipt's address and its normal form, each a TEXT NOT NULL column (`isPublicHttpsLocator` refuses what is no string) */
+    const target = receipt.address, targetNorm = receipt.address_norm;
+    if (typeof target !== "string" || typeof targetNorm !== "string" || !isPublicHttpsLocator(target))
       return no(localize("capture.index.heldat_no_public_address", "this copy has no public address to look at"));
     /* One governed request, conditional on the validators of the copy's own filed fetch when it has them; nothing is filed. */
-    const validators = this.validatorsOf({ addressNorm: receipt.address_norm, captureSha: copy.sha256 });
+    const validators = this.validatorsOf({ addressNorm: targetNorm, captureSha: copy.sha256 });
     const conditional = validators ? { ...(validators.etag ? { "if-none-match": validators.etag } : {}),
                                        ...(validators.lastModified ? { "if-modified-since": validators.lastModified } : {}) } : null;
     const looked = stampSecond(this.#instant());
+    /** @param {string} kindOf @param {number | null} [status] @returns {Promise<void>} */
     const outcome = async (kindOf, status = null) => {
-      try { await this.recordSourceOutcome({ addressNorm: receipt.address_norm, outcome: kindOf, status, at: looked }); } catch { /* an unrecorded outcome is no answer */ }
+      try { await this.recordSourceOutcome({ addressNorm: targetNorm, outcome: kindOf, status, at: looked }); } catch { /* an unrecorded outcome is no answer */ }
     };
+    /** @type {HeldAtGoverned} */
     let g;
-    try { g = await governedFetch(this, receipt.address, "heldat", null, { headers: conditional }); }
+    try { g = await governedFetch(this, target, "heldat", null, { headers: conditional }); }
     catch { await outcome("fetch_failed"); return no(localize("capture.index.heldat_request_incomplete", "the request for the address did not complete, so the source was not looked at")); }
     if (g.refusedByGovernor) {
       await outcome("governed");
       return no(localize("capture.index.heldat_host_paced", "the host is being given time between requests, so the source was not looked at"));
     }
     const res = g.res;
+    /** @returns {Promise<void>} */
     const drop = async () => { try { await res.body?.cancel?.(); } catch { /* gone */ } };
+    /** @param {string} state @param {{served_sha256?: string}} [extra] @param {string | null} [basis] @returns {HeldAtAnswer} */
     const looks = (state, extra = {}, basis = null) => ({ ok: true, ...base, changed: { state, basis: basis ?? (state === "unchanged"
       ? localize("capture.index.heldat_same_document", "the site still gives the same document as this copy") : localize("capture.index.heldat_changed_document", "the site now gives a different document from this copy")),
       as_of: asOf, looked_at: looked, ...extra, earlier_differs: differs } });
@@ -2063,6 +2198,7 @@ export class Capture {
     }
     /* R105 (G2): a source that declares more than the bound is not read; neither is one that goes past it while being read */
     const declared = Number(res.headers.get("content-length"));
+    /** @returns {Promise<HeldAtAnswer>} */
     const tooLarge = async () => {
       await drop(); await outcome("success", res.status);
       return { ok: true, ...base, changed: { ...undetermined(localize("capture.index.heldat_over_check_bound", "the document at the address is larger than this look reads, so whether it has changed was not looked at"), asOf, differs),
@@ -2072,6 +2208,7 @@ export class Capture {
     const h = createSha256(), reader = res.body.getReader();
     let total = 0;
     /* C26: the bytes are kept as they arrive, up to the bound a substance digest is taken within, to be judged by substance */
+    /** @type {Uint8Array[]} */
     const kept = [];
     let keeping = true;
     try {
@@ -2091,6 +2228,7 @@ export class Capture {
        is judged on the determined (substance) digest: both sides must have earned one, over the same member of the package and
        under the same handler; with no determined digest on the copy, or on what the site serves, the answer is that it cannot be
        told, never `changed`. */
+    /** @param {string} basis @returns {HeldAtAnswer} */
     const cannot = (basis) => looks("undetermined", {}, basis);
     const bd = baseline && baseline.digests;
     if (!bd || bd.determined !== true || typeof bd.evidentiary !== "string" || !bd.evidentiary)
@@ -2098,9 +2236,10 @@ export class Capture {
     if (!keeping) return cannot(localize("capture.index.heldat_served_too_large", "the bytes the site gives differ from this copy's, and are larger than this surface takes a digest of the substance within, so whether the page itself has changed cannot be told"));
     const whole = new Uint8Array(total);
     { let at = 0; for (const c of kept) { whole.set(c, at); at += c.length; } }
+    /** @type {{[name: string]: string}} */
     const hdrs = {};
     for (const [hk, hv] of res.headers) hdrs[hk.toLowerCase()] = hv;
-    const fresh = await servedSubstance({ bytes: whole, headers: hdrs, locator: receipt.address, contentType: res.headers.get("content-type") || null,
+    const fresh = await servedSubstance({ bytes: whole, headers: hdrs, locator: target, contentType: res.headers.get("content-type") || null,
                                           view: profileView(this.core).view });
     const sameOver = (bd.over || null) === (fresh.digests.over || null);
     if (!sameOver || fresh.handler !== baseline.handler || String(fresh.handler_version) !== String(baseline.handler_version))
@@ -2115,20 +2254,29 @@ export class Capture {
   /* R96: what the record holds for an address or a digest, as the viewer may see it: the compared copy with its newest
      receipt, how it was captured, the distinct visible captures at its address and whether another of them differs.
      Null when nothing the viewer may see is held. A read that cannot be made throws, and `heldAt` answers it `held: null`. */
+  /** @param {{readonly address: unknown, readonly sha256: unknown, readonly viewer: string | null | undefined}} args @returns {HeldAtFound | null} */
   #heldAtRead({ address, sha256, viewer }) {
     const sight = this.#sightOf(viewer);
+    /** @param {SqlValue} norm @returns {Row[]} */
     const seenAt = (norm) => this.#rows(
       `SELECT cl.capture_sha AS sha, MAX(julianday(cl.last_retrieved)) AS last FROM captured_locators cl
          JOIN register r ON r.capture_sha = cl.capture_sha JOIN bundles b ON b.bundle_id = r.bundle_id
         WHERE cl.address_norm = ? AND (${sight.sql}) GROUP BY cl.capture_sha
         ORDER BY last DESC, cl.capture_sha DESC LIMIT ?`, norm, ...sight.args, HELD_AT_VERSIONS_MAX + 1);
     const addressNorm = address ? normalizeAddress(address) : null;
-    let sha, atNorm = addressNorm;
+    /** @type {string} */
+    let sha;
+    /** @type {SqlValue | undefined} */
+    let atNorm = addressNorm;
     if (address) {
       const seen = seenAt(addressNorm);
-      if (!seen.length) return null;
-      sha = seen[0].sha;
+      /* a row's `sha` is the TEXT NOT NULL `capture_sha`, so the first row's is a string whenever there is a first row */
+      const top = seen[0]?.sha;
+      if (!seen.length || typeof top !== "string") return null;
+      sha = top;
     } else {
+      /* with no address, `heldAt` has judged `sha256` 64 lowercase hex */
+      if (typeof sha256 !== "string") return null;
       const home = this.#one(`SELECT 1 AS x FROM register r JOIN bundles b ON b.bundle_id = r.bundle_id WHERE r.capture_sha = ? AND (${sight.sql})`,
                              sha256, ...sight.args);
       if (!home) return null;
@@ -2139,24 +2287,32 @@ export class Capture {
         WHERE capture_sha = ? ${address ? "AND address_norm = ?" : ""}
         ORDER BY julianday(last_retrieved) DESC, via, address_norm LIMIT 1`, sha, ...(address ? [addressNorm] : []));
     const home = this.#one(`SELECT r.bundle_id, b.project, b.title FROM register r JOIN bundles b ON b.bundle_id = r.bundle_id WHERE r.capture_sha = ?`, sha);
-    const regDoc = this.#registerDocOf(home.bundle_id, sha);
+    /* the visible register row found above is one of these, so there is a home, and its TEXT NOT NULL `bundle_id` */
+    if (!home) return null;
+    const regDoc = this.#registerDocOf(home.bundle_id ?? null, sha);
     const first = this.#one(`SELECT first_retrieved AS at FROM captured_locators WHERE capture_sha = ?
                               ORDER BY julianday(first_retrieved), first_retrieved LIMIT 1`, sha)?.at;
     const actor = this.#one(`SELECT actor FROM capture_actors WHERE capture_sha = ? ORDER BY at, actor LIMIT 1`, sha)?.actor;
+    /** @type {ProvenanceCaptureGrade | null} */
     let grade = null;
     try {
       const g = typeof this.provenance?.captureGrade === "function" ? this.provenance.captureGrade(sha) : null;
-      grade = g && typeof g === "object" && typeof g.then !== "function" ? g : null;
+      /* a grade that is a promise is no answer: `then` read only where the grade has one, absent reading as before */
+      grade = g && typeof g === "object" && !("then" in g && typeof g.then === "function") ? g : null;
     } catch { grade = null; }
     if (!address && receipt) atNorm = receipt.address_norm;
     /* The address's visible captures: for a digest, those at its own address when that is public, else only itself. */
-    let versions, truncated = false, differs = false;
-    if (atNorm && (address || isPublicHttpsLocator(receipt.address))) {
+    /** @type {number} */
+    let versions;
+    let truncated = false, differs = false;
+    /* with no address, `atNorm` is set only from a receipt, so there is one */
+    if (atNorm && (address || (receipt && isPublicHttpsLocator(receipt.address)))) {
       const seen = seenAt(atNorm);
       truncated = seen.length > HELD_AT_VERSIONS_MAX;
       versions = Math.min(seen.length, HELD_AT_VERSIONS_MAX);
       differs = seen.some((x) => x.sha !== sha);
     } else versions = 1;
+    /** @param {unknown} x @returns {string | null} */
     const at = (x) => { const t = typeof x === "string" ? Date.parse(x) : NaN; return Number.isFinite(t) ? stampSecond(t) : null; };
     let plain = false;
     if (receipt) {
