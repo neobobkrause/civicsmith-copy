@@ -498,6 +498,13 @@ function resumedOf(state) {
 /** A registered reader, as a slot holds it: one function per slot, called with that slot's question (R78's document id, R83's query); its answer
  *  is read by that slot's rule, anything else being no answer. @typedef {(q: string | CapturedForQuery) => ExaminationAnswer | CapturedForAnswer | PromiseLike<ExaminationAnswer>} ReaderFn */
 /** @typedef {{module: string, fn: ReaderFn}} RegisteredReader */
+/** The words a thrown value is recorded by: its `message` when it has a truthy one, else the value itself, as `String(e && e.message || e)`
+ *  reads any thrown value (an object or a function is asked for its `message`; a primitive has none).
+ *  @param {unknown} e @returns {string} */
+function thrownWords(e) {
+  if (!e || (typeof e !== "object" && typeof e !== "function")) return String(e);
+  return String(("message" in e ? e.message : undefined) || e);
+}
 /** R113: the live state of one upload sent in parts. @typedef {{hasher: ResumableSha256Stream, next: number, busy: boolean, whole: string | null}} PartedLive */
 
 export class Capture {
@@ -744,7 +751,7 @@ export class Capture {
     const out = [];
     for (const { module, fn } of this.#listeners.get(event) || []) {
       try { out.push({ module, ok: true, result: await fn(payload) }); }
-      catch (e) { out.push({ module, ok: false, error: String(e instanceof Error ? e.message || e : e).slice(0, 200) }); }
+      catch (e) { out.push({ module, ok: false, error: thrownWords(e).slice(0, 200) }); }
     }
     return out;
   }
@@ -818,7 +825,7 @@ export class Capture {
         /* A listener answering a promise here is carried as it answered (`#emitSync` does not wait), unread. */
         out.push({ module, ok: true, result: fn(payload) });
       }
-      catch (e) { out.push({ module, ok: false, error: String(e instanceof Error ? e.message || e : e).slice(0, 200) }); }
+      catch (e) { out.push({ module, ok: false, error: thrownWords(e).slice(0, 200) }); }
     }
     return out;
   }
@@ -1054,14 +1061,14 @@ export class Capture {
      cannot count, is no fault of the upload's. `end` releases whatever the call still holds, on every path out of it. */
   /** @param {UploadLedger | null | undefined} ledger @returns {UploadTally} */
   static #tally(ledger) {
-    const hold = ledger ? ledger.hold : undefined, release = ledger ? ledger.release : undefined;
-    const on = !!ledger && typeof hold === "function" && typeof release === "function";
+    const on = !!ledger && typeof ledger.hold === "function" && typeof ledger.release === "function";
     let held = 0;
+    /* each member is read at each call and called on the ledger, as `ledger.hold(n, "upload")` reads and calls it: one that is no longer a function
+       throws, and the throw is caught as before */
     /** @type {UploadTally} */
     const t = {
-      /* each is called on the ledger, as `ledger.hold(…)` calls it; `on` holds only when both are functions */
-      hold(n) { if (on && n > 0) { try { hold?.call(ledger, n, "upload"); held += n; } catch { /* a ledger that cannot count */ } } },
-      release(n) { if (on && n > 0) { const k = Math.min(n, held); try { release?.call(ledger, k, "upload"); held -= k; } catch { /* a ledger that cannot count */ } } },
+      hold(n) { if (on && n > 0) { try { const f = ledger?.hold; if (typeof f !== "function") throw new TypeError("ledger.hold is not a function"); f.call(ledger, n, "upload"); held += n; } catch { /* a ledger that cannot count */ } } },
+      release(n) { if (on && n > 0) { const k = Math.min(n, held); try { const f = ledger?.release; if (typeof f !== "function") throw new TypeError("ledger.release is not a function"); f.call(ledger, k, "upload"); held -= k; } catch { /* a ledger that cannot count */ } } },
       end() { t.release(held); },
     };
     return t;
@@ -1188,8 +1195,13 @@ export class Capture {
     if (total === 0) return { ok: false, reason: "EMPTY", status: 400, detail: localize("capture.index.file_no_bytes", "the file has no bytes; nothing was written") };
     const sha = whole.hex();
     const multipart = parts.length > 1;
-    if (!multipart && parts[0]?.sha256 !== sha)
-      return { ok: false, reason: "HASH_DISAGREEMENT", status: 500, detail: "the incremental hash and the block hash of the same bytes differ" };
+    if (!multipart) {
+      const first = parts[0];
+      /* as `parts[0].sha256` reads a list with none */
+      if (first === undefined) throw new TypeError("Cannot read properties of undefined (reading 'sha256')");
+      if (first.sha256 !== sha)
+        return { ok: false, reason: "HASH_DISAGREEMENT", status: 500, detail: "the incremental hash and the block hash of the same bytes differ" };
+    }
     /* R86 (T51; `acquisition` R10, C5): a file held in parts is also kept whole under its own digest, as a fetched one is, so its
        reading, its vouch box and OCR find it; where it cannot be kept the upload is refused and nothing is written. R103 (fix round 7;
        G79): the buffers of the parts just stored are handed to `keepWhole`, so no part is read back or hashed again: the whole is put
@@ -1222,8 +1234,10 @@ export class Capture {
           try { const r = await later({ sha, parts: parts.map((p) => p.sha256) }); keepPending = !!(r && r.ok === true); } catch { keepPending = false; }
         }
         if (!keepPending)
-          /* `boundMs` given only when it is: absent and `undefined` take `keepPast`'s default alike */
-          keepPending = (await keepPast(this, ev, { sha, parts, ...(boundMs != null ? { boundMs } : {}), elapsedMs: Date.now() - startedAt, keepLater })).keep_pending;
+          /* `boundMs` given only when it is: absent and `undefined` take `keepPast`'s default alike (its destructuring default) */
+          keepPending = (boundMs != null
+            ? await keepPast(this, ev, { sha, parts, boundMs, elapsedMs: Date.now() - startedAt, keepLater })
+            : await keepPast(this, ev, { sha, parts, elapsedMs: Date.now() - startedAt, keepLater })).keep_pending;
       }
     }
     /** @type {UploadPending} */
@@ -1452,8 +1466,9 @@ export class Capture {
     }
     /** @type {PartedPart[]} */
     let parts = [];
-    /* `String` is the reading `JSON.parse` makes of its argument itself */
-    try { parts = Capture.#partsOf(JSON.parse(String(found.parts))); } catch { parts = []; }
+    /* R2: this module's own stored row, the parts `putUploadPart` writes (a list of `{sha256, etag, bytes}`), answered as JSON reads them;
+       `String` is the reading `JSON.parse` makes of its argument itself */
+    try { parts = /** @type {PartedPart[]} capture's own stored row, decoded */ (JSON.parse(String(found.parts))); } catch { parts = []; }
     return { row: { ...row, parts } };
   }
 
@@ -1470,17 +1485,6 @@ export class Capture {
     return { upload: text(row.upload), sha256: text(row.sha256), bytes: count(row.bytes), part_bytes: count(row.part_bytes), by: text(row.by),
              statement: text(row.statement), name: textOrNull(row.name), type: textOrNull(row.type), r2: textOrNull(row.r2), state: text(row.state),
              hash_state: textOrNull(row.hash_state), created: text(row.created), expires: text(row.expires) };
-  }
-
-  /* R113: the parts a session's row keeps, as `putUploadPart` writes them (a list of `{sha256, etag, bytes}`); a list not of that shape is none. */
-  /** @param {unknown} v @returns {PartedPart[]} */
-  static #partsOf(v) {
-    /** @param {unknown} p @returns {p is PartedPart} */
-    const isPart = (p) => !!p && typeof p === "object" && "sha256" in p && typeof p.sha256 === "string" && "bytes" in p && typeof p.bytes === "number"
-      && "etag" in p && (p.etag === null || typeof p.etag === "string");
-    /** @type {unknown[]} */
-    const list = Array.isArray(v) ? v : [];
-    return list.every(isPart) ? list : [];
   }
 
   /* R113 (G173): the live state of an open upload whose `parts` are put: the one this instance holds when it holds the right one, else taken up again from the
@@ -2141,7 +2145,7 @@ export class Capture {
       out = await attest({ sha256: sha, archive, locator: archive ? locator : null },
         { head: (s) => ev.head(s), put: (s, b) => ev.put(s, b), fetch: governedCall(this, "reattest"), holds });
     } catch (e) {
-      out = { ok: false, attempts: [], reason: "ATTEST_FAILED", note: String(e instanceof Error ? e.message || e : e).slice(0, 200) };
+      out = { ok: false, attempts: [], reason: "ATTEST_FAILED", note: thrownWords(e).slice(0, 200) };
     }
     /* a refusal of `attest` carries no `attempts`, `note` or `attestation`: each reads absent, as before */
     const attempts = out && "attempts" in out && Array.isArray(out.attempts) ? out.attempts.filter((a) => a && typeof a === "object") : [];
@@ -2232,7 +2236,7 @@ export class Capture {
       return { matches: got === sha, replay, replay_sha256: got,
                match_basis: say(got === sha ? "capture.match_basis.co_archive_replay" : "capture.match_basis.co_archive_replay_holds") };
     } catch (e) {
-      return { matches: "undetermined", replay, match_basis: say("capture.match_basis.replay_fetched", { e: String(e instanceof Error ? e.message || e : e).slice(0, 120) }) };
+      return { matches: "undetermined", replay, match_basis: say("capture.match_basis.replay_fetched", { e: thrownWords(e).slice(0, 120) }) };
     }
   }
 
@@ -2245,12 +2249,9 @@ export class Capture {
       const sha = typeof captureSha === "string" ? captureSha.toLowerCase() : "";
       if (!HEX64.test(sha)) return { captureSha: sha || null, late_attestations: [] };
       /* R2: this module's own JSON, written by `#appendLate` from an object: every value JSON carries, so any object is one
-         (`JSON.parse` takes its argument as text, so `String` changes nothing); a value that is no object, which it never writes,
-         spreads nothing. */
-      /** @param {unknown} v @returns {v is LateAttestationStored} */
-      const stored = (v) => typeof v === "object" && v !== null;
+         (`JSON.parse` takes its argument as text, so `String` changes nothing); what it parses is spread as it is. */
       return { captureSha: sha, late_attestations: this.#rows(`SELECT seq, by, outcome FROM late_attestations WHERE capture_sha = ? ORDER BY seq`, sha)
-        .map((r) => { const o = JSON.parse(String(r.outcome)); return { seq: r.seq, by: r.by, ...(stored(o) ? o : {}) }; }) };
+        .map((r) => ({ seq: r.seq, by: r.by, .../** @type {LateAttestationStored} capture's own stored JSON, decoded */ (JSON.parse(String(r.outcome))) })) };
     } catch { return { captureSha: null, late_attestations: [] }; }
   }
 
