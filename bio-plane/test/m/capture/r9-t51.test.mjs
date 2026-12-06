@@ -21,11 +21,12 @@ import { LARGE_FETCH_BYTES } from "../../../src/acquisition/index.mjs";
 import { holdsWorld } from "../provenance/fixtures.mjs";
 /** @import { DatabaseSync } from 'node:sqlite' */
 /** @import { Capture, UploadBytes, Registrar } from '../../../src/capture/index.mjs' */
-/** @import { Ledger, CapturesBucket } from '../../../src/capture/ops.mjs' */
+/** @import { CapturesBucket } from '../../../src/capture/ops.mjs' */
+/** @import { ByteLedger } from '../../../src/byte-ledger.mjs' */
 /** @import { RecordCore } from '../../../src/record-core/index.mjs' */
 /** What a test hands `up` beside the bytes: the members of `uploadCapture`'s arguments these tests set.
  *  @typedef {{readonly by?: string, readonly statement?: string, readonly name?: string, readonly type?: string, readonly within?: () => never,
- *             readonly declared?: number, readonly ledger?: Ledger, readonly bounds?: {readonly capture?: number, readonly request?: number},
+ *             readonly declared?: number, readonly ledger?: ByteLedger, readonly bounds?: {readonly capture?: number, readonly request?: number},
  *             readonly registerJob?: Registrar, readonly armJobs?: () => Promise<void>}} UpExtra */
 /** @type {(b: string | Uint8Array) => string} the digest of bytes, as the fixture takes it */
 const digest = (b) => sha(b);
@@ -403,7 +404,7 @@ const putOf = (bytes, { declare = true, chunk = MiB } = {}) => {
   const req = new Request("http://x/capture?sha256=" + digest(bytes), { method: "PUT", body: s.stream, headers, duplex: "half" });
   return { req, s };
 };
-/** @param {unknown} b @param {{ledger?: Ledger, bounds?: {capture?: number, request?: number}}} [extra] */
+/** @param {unknown} b @param {{ledger?: ByteLedger, bounds?: {capture?: number, request?: number}}} [extra] */
 const door = (b, extra = {}) => ({
   /** @param {unknown} body */
   json: (body, status = 200) => ({ status, body }),
