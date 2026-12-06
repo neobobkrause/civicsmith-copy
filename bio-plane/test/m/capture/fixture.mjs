@@ -7,21 +7,49 @@
    answer through a scripted network (`network`, `granted`). */
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
+import { mock } from "node:test";
 import { RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { credentialsOf } from "../../../src/credentials/index.mjs";
 import { Capture } from "../../../src/capture/index.mjs";
 import { holdsRegister } from "../provenance/fixtures.mjs";
+/** @import { RecordCore } from '../../../src/record-core/index.mjs' */
+/** @import { CaptureInstanceEnv } from '../../../src/capture/index.mjs' */
+/** @import { Credentials, MovedServices } from '../../../src/credentials/index.mjs' */
+/** @import { Holds } from '../../../src/provenance/index.mjs' */
 
-export const sha = (b) => createHash("sha256").update(typeof b === "string" ? Buffer.from(b) : Buffer.from(b)).digest("hex");
+/** A value node:sqlite stores or reads back. @typedef {string | number | bigint | Uint8Array | null} SqlCell */
+/** A row node:sqlite answers, column by column. @typedef {{[column: string]: SqlCell}} SqlRow */
+/**
+ * The stand-in storage's SQL: one statement run, its rows answered as node:sqlite reads them; `undefined` is bound as
+ * null, and node:sqlite judges each other binding itself. It states no `databaseSize`.
+ * @typedef {Object} FixtureSql
+ * @property {(q: string, ...args: unknown[]) => SqlRow[]} exec
+ * @property {number} [databaseSize] never present
+ */
+/**
+ * The node:sqlite stand-in for Durable Object storage, holding record-core's schema and provenance R48's two contract
+ * tables.
+ * @typedef {Object} FixtureStorage
+ * @property {DatabaseSync} db the database itself
+ * @property {FixtureSql} sql
+ * @property {<T>(fn: () => T) => T} transactionSync runs `fn` as one savepoint, rolled back when it throws
+ * @property {undefined} [storage] never present: a storage is not a Durable Object's state
+ */
 
+/** @type {(b: string | Uint8Array | ArrayBuffer) => string} the SHA-256 of text (its UTF-8) or bytes, lowercase hex */
+export const sha = (b) => createHash("sha256").update(typeof b === "string" ? Buffer.from(b) : b instanceof ArrayBuffer ? Buffer.from(b) : Buffer.from(b)).digest("hex");
+
+/** @returns {FixtureStorage} a fresh in-memory storage */
 export function storage() {
   const db = new DatabaseSync(":memory:");
   let n = 0;
+  /** @type {FixtureStorage} */
   const s = {
     db,
     sql: { exec(q, ...args) { return db.prepare(q).all(...args.map((a) => (a === undefined ? null : a))); } },
+    /** @template T @param {() => T} fn @returns {T} */
     transactionSync(fn) {
       const sp = `sp${n++}`;
       db.exec(`SAVEPOINT ${sp}`);
@@ -41,23 +69,75 @@ export function storage() {
 }
 
 /* An evidence bucket stand-in (the R2 binding's shape), recording every call. */
+/** A ranged read's bytes (R2's `range` option). @typedef {{readonly offset: number, readonly length: number}} ByteRange */
+/** What a `put` was handed beside its key and bytes. @typedef {{readonly sha256?: unknown}} BucketPutOptions */
+/** One call of the bucket: its name, its key, and the range a `get` asked (null for none) or the options a `put` was
+ *  handed. @typedef {[op: string, key: string, detail?: ByteRange | BucketPutOptions | null | undefined]} BucketCall */
+/**
+ * An object the bucket holds, as `get` answers it: the whole object's size, and the bytes read (a range's alone).
+ * @typedef {Object} BucketObject
+ * @property {string} key
+ * @property {number} size
+ * @property {Uint8Array<ArrayBuffer>} body
+ * @property {() => Promise<ArrayBuffer>} arrayBuffer
+ */
+/** The bytes a `put` is handed (record-core's `EvidenceBytes`), held as `new Uint8Array` makes them of it.
+ *  @typedef {ArrayBuffer | Uint8Array | string | ReadableStream<Uint8Array>} BucketBytes */
+/**
+ * The evidence bucket stand-in: what it holds by key, every call, and the switch a test sets.
+ * @typedef {Object} FixtureBucket
+ * @property {BucketCall[]} calls
+ * @property {Map<string, Uint8Array<ArrayBuffer>>} held by key
+ * @property {boolean} failPut a test sets it to make every `put` throw
+ * @property {(k: string) => Promise<{key: string, size: number} | null>} head
+ * @property {(k: string, o?: {readonly range?: ByteRange | null | undefined} | null) => Promise<BucketObject | null>} get
+ * @property {(k: string, bytes: BucketBytes, opts?: BucketPutOptions) => Promise<{key: string}>} put
+ * @property {(k: string) => Promise<void>} delete
+ */
+/** @returns {FixtureBucket} an empty bucket */
 export function bucket() {
-  const held = new Map(), calls = [];
+  /** @type {Map<string, Uint8Array<ArrayBuffer>>} */
+  const held = new Map();
+  /** @type {BucketCall[]} */
+  const calls = [];
   /* a ranged read (`{range: {offset, length}}`, R2's option) answers those bytes alone, with the object's own size; none, the whole object */
-  const obj = (k, range = null) => { const all = held.get(k), b = range ? all.subarray(range.offset, range.offset + range.length) : all;
+  /** @param {string} k a key held @param {ByteRange | null} [range] @returns {BucketObject} */
+  const obj = (k, range = null) => { const all = held.get(k); if (all === undefined) throw new Error(`bucket: ${k} is not held`);
+    const b = range ? all.subarray(range.offset, range.offset + range.length) : all;
     return { key: k, size: all.length, body: b, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) }; };
+  /* the bytes held for what `put` was handed, as `new Uint8Array` makes them (a string read as a length, a stream as none) */
+  /** @param {BucketBytes} bytes @returns {Uint8Array<ArrayBuffer>} */
+  const bytesOf = (bytes) => typeof bytes === "string" ? new Uint8Array(Number(bytes))
+    : bytes instanceof ReadableStream ? new Uint8Array(0) : new Uint8Array(bytes);
   return {
     calls, held, failPut: false,
-    async head(k) { calls.push(["head", k]); return held.has(k) ? { key: k, size: held.get(k).length } : null; },
+    async head(k) { calls.push(["head", k]); const b = held.get(k); return b !== undefined ? { key: k, size: b.length } : null; },
     async get(k, o) { const range = o && o.range ? o.range : null; calls.push(["get", k, range]); return held.has(k) ? obj(k, range) : null; },
-    async put(k, bytes, opts) { calls.push(["put", k, opts]); if (this.failPut) throw new Error("bucket refused"); held.set(k, new Uint8Array(bytes)); return { key: k }; },
+    async put(k, bytes, opts) { calls.push(["put", k, opts]); if (this.failPut) throw new Error("bucket refused"); held.set(k, bytesOf(bytes)); return { key: k }; },
     async delete(k) { calls.push(["delete", k]); held.delete(k); },
   };
 }
 
 /* host-governor's R1–R14 as capture reaches them (`governorOf(ctx)`'s methods), each call recorded; `refuse` names
    hosts to refuse and `held` hosts cooling off. */
+/** One call of the governor: its name, the host, and a report's status and cool-off. @typedef {[op: string, host: string, status?: unknown, retry_after_ms?: unknown]} GovernorCall */
+/** What the stand-in answers an admission: refused while the host is named in `refuse`, else admitted at once.
+ *  @typedef {{admitted: false, reason: "cooling_off", retry_in_ms: number} | {admitted: true, wait_ms: number, appetite_per_min: number}} GovernorAdmission */
+/** An appetite set (host-governor R12), as handed in. @typedef {{readonly [member: string]: unknown}} GovernorConfigAsk */
+/**
+ * The governor stand-in: its calls and the appetites set.
+ * @typedef {Object} FixtureGovernor
+ * @property {GovernorCall[]} calls
+ * @property {GovernorConfigAsk[]} configured
+ * @property {(q: {readonly host: string}) => GovernorAdmission} governorAdmit
+ * @property {(r: {readonly host: string, readonly status?: unknown, readonly retry_after_ms?: unknown}) => {recorded: true}} governorReport
+ * @property {(c: GovernorConfigAsk) => {[member: string]: unknown}} governorConfig answers `{configured: true}` and what was asked
+ * @property {(host: string) => boolean} isHeld
+ */
+/** What a test sets of the governor: the hosts it refuses, and those it holds cooling off. @typedef {{readonly refuse?: readonly string[] | undefined, readonly held?: readonly string[] | undefined}} GovernorOptions */
+/** @param {GovernorOptions} [options] @returns {FixtureGovernor} */
 export function governor({ refuse = [], held = [] } = {}) {
+  /** @type {GovernorCall[]} */
   const calls = [];
   return {
     calls, configured: [],
@@ -71,17 +151,50 @@ export function governor({ refuse = [], held = [] } = {}) {
 
 /* provenance's R5 and R13 as capture reaches them (`registerHolds`, `recordReceipt`). `registered` names the digests the
    register holds; `acquired` those an acquisition receipt names (a capture held in parts). */
+/**
+ * A receipt as the stand-in records it: each member as capture hands it (provenance R13).
+ * @typedef {Object} FixtureReceipt
+ * @property {unknown} [addressNorm]
+ * @property {unknown} [address]
+ * @property {unknown} [captureSha]
+ * @property {unknown} [via]
+ * @property {unknown} [retrieved]
+ * @property {unknown} [retrievalLocator]
+ */
+/** What the stand-in's `receiptsOfCapture` answers (provenance R60). @typedef {{capture_sha: unknown, rows: SqlRow[], observations: number}} FixtureReceiptsOfCapture */
+/** provenance R5's question, as its fixture's `holdsRegister` takes it. @typedef {{sha?: string, bundle?: string}} HoldsAsk */
+/** A provenance that holds receipts for a set of digests (its fixture's `holdsRegister`), as this stand-in asks it. @typedef {{registerHolds: (a: HoldsAsk | undefined) => Holds}} HoldsWorld */
+/**
+ * The provenance stand-in: the receipts recorded and signed, and provenance's own answers.
+ * @typedef {Object} FixtureProvenance
+ * @property {FixtureReceipt[]} receipts
+ * @property {(r: FixtureReceipt) => {recorded: true}} recordReceipt
+ * @property {unknown[]} signed
+ * @property {(r: unknown) => Promise<{ok: true, signed: true}>} signReceipt
+ * @property {(q: {readonly captureSha?: unknown}) => FixtureReceiptsOfCapture} receiptsOfCapture
+ * @property {(a: HoldsAsk) => Holds} registerHolds
+ */
+/** What a test sets of the provenance stand-in. @typedef {{readonly registered?: readonly string[] | undefined, readonly acquired?: readonly string[] | undefined}} ProvenanceOptions */
+/** @param {FixtureStorage} s @param {ProvenanceOptions} [options] @returns {FixtureProvenance} */
 export function provenance(s, { registered = [], acquired = [] } = {}) {
+  /** @type {FixtureReceipt[]} */
   const receipts = [];
   /* provenance's own answer to "what does the record hold" (K5044): its published fixture. The receipts this stand-in wrote are read from this store, so a
      rolled-back filing leaves none; a digest one names is asked of a provenance that holds a receipt for it. */
+  /** @type {Map<boolean, Map<string | undefined, HoldsWorld>>} */
   const worlds = new Map();
+  /** @param {string | undefined} digest @returns {HoldsWorld} */
   const heldFor = (digest) => {
     const named = [...s.sql.exec(`SELECT 1 AS x FROM captured_locators WHERE capture_sha = ? LIMIT 1`, digest)].length > 0;
-    if (!worlds.has(named)) worlds.set(named, new Map());
-    const byDigest = worlds.get(named);
-    if (!byDigest.has(named ? digest : "")) byDigest.set(named ? digest : "", holdsRegister({ registered, acquired: named ? [...acquired, digest] : acquired }));
-    return byDigest.get(named ? digest : "");
+    let byDigest = worlds.get(named);
+    if (byDigest === undefined) { byDigest = new Map(); worlds.set(named, byDigest); }
+    let world = byDigest.get(named ? digest : "");
+    /* a digest a receipt names is a string: none binds as null and names no row */
+    if (world === undefined) {
+      world = holdsRegister({ registered, acquired: named && digest !== undefined ? [...acquired, digest] : acquired });
+      byDigest.set(named ? digest : "", world);
+    }
+    return world;
   };
   return {
     receipts,
@@ -98,7 +211,7 @@ export function provenance(s, { registered = [], acquired = [] } = {}) {
     receiptsOfCapture({ captureSha }) {
       const rows = [...s.sql.exec(`SELECT address_norm, address, capture_sha, via, first_retrieved, last_retrieved, observations
                                     FROM captured_locators WHERE capture_sha = ? ORDER BY address_norm, via`, captureSha)].map((r) => ({ ...r }));
-      return { capture_sha: captureSha, rows, observations: rows.reduce((n, r) => n + r.observations, 0) };
+      return { capture_sha: captureSha, rows, observations: rows.reduce((n, r) => n + Number(r.observations), 0) };
     },
     /* R5: provenance's own `registerHolds`, over the digests registered and those a receipt names, as provenance answers */
     registerHolds: (a) => heldFor(a.sha).registerHolds(a),
@@ -107,7 +220,9 @@ export function provenance(s, { registered = [], acquired = [] } = {}) {
 
 /* A granted RFC 3161 TimeStampResp whose token carries the digest's raw bytes, which is what `signatures`'
    `parseTimestampResponse` binds a token on (the shape attestation's own tests answer with). */
+/** @param {string} digestHex @returns {Buffer} */
 export function granted(digestHex) {
+  /** @param {number} tag @param {Buffer} body @returns {Buffer} */
   const der = (tag, body) => {
     const n = body.length;
     const len = n < 128 ? [n] : n < 256 ? [0x81, n] : [0x82, n >> 8, n & 255];
@@ -119,26 +234,52 @@ export function granted(digestHex) {
   return der(0x30, Buffer.concat([status, token]));
 }
 
+/**
+ * What a test sets of a fresh capture: its instance settings, its evidence bucket (also its `CAPTURES`), and the
+ * governor and provenance it reaches (a stand-in of each by default; a provenance given as null is none).
+ * @typedef {Object} FreshOptions
+ * @property {CaptureInstanceEnv} [env]
+ * @property {FixtureBucket | null} [evidence]
+ * @property {FixtureGovernor | null} [gov]
+ * @property {FixtureProvenance | null | undefined} [prov]
+ */
+/**
+ * A fresh capture over a fresh store: the storage, the capture, record-core's instance on it, and a statement's rows.
+ * @typedef {Object} FreshWorld
+ * @property {FixtureStorage} s
+ * @property {Capture} c
+ * @property {RecordCore} core
+ * @property {(q: string, ...a: unknown[]) => SqlRow[]} rows
+ */
 /* A fresh capture over a fresh store. `opts` goes to the Capture (env, governor, provenance). */
+/** @param {FreshOptions} [options] @returns {FreshWorld} */
 export function fresh({ env = {}, evidence = null, gov = null, prov = undefined } = {}) {
   const s = storage();
   const ctx = { storage: s };
   const core = recordOf(ctx, { evidence, evidencePrefix: "bio/captures/" });
   core.migrate();
   membershipOf(ctx, { record: core }).migrate();
+  /** @type {Credentials & MovedServices} */
   const credentials = credentialsOf(ctx, { record: core });
   credentials.migrate();
-  const c = new Capture(s, { record: core, env: { ...env, ...(evidence ? { CAPTURES: evidence } : {}) }, governor: gov ?? governor(),
+  /** @type {CaptureInstanceEnv} */
+  const settings = { ...env };
+  if (evidence) settings.CAPTURES = evidence;
+  const c = new Capture(s, { record: core, env: settings, governor: gov ?? governor(),
                              provenance: prov === undefined ? provenance(s) : prov, credentials });
   c.migrate();
   return { s, c, core, rows: (q, ...a) => s.sql.exec(q, ...a) };
 }
 
 /* A receipt row (provenance's) and a register row, for the joins capture reads on the contract. */
+/** @typedef {{address: string, capture: string, via?: string, first: string, last?: string, observations?: number}} ReceiptRow */
+/** @param {FixtureStorage} s @param {ReceiptRow} row @returns {void} */
 export function receipt(s, { address, capture, via = "direct", first, last = first, observations = 1 }) {
   s.sql.exec(`INSERT INTO captured_locators (address_norm, address, capture_sha, via, first_retrieved, last_retrieved, observations)
               VALUES (?, ?, ?, ?, ?, ?, ?)`, address, address, capture, via, first, last, observations);
 }
+/** @typedef {{type?: string, project?: string | null, registered?: string}} RegisterOptions */
+/** @param {FixtureStorage} s @param {string} captureSha @param {string} bundleId @param {RegisterOptions} [options] @returns {void} */
 export function register(s, captureSha, bundleId, { type = "information", project = null, registered = "2026-01-01T00:00:00.000Z" } = {}) {
   s.sql.exec(`INSERT INTO register (capture_sha, bundle_id, path, registered) VALUES (?, ?, 'x', ?)`, captureSha, bundleId, registered);
   s.sql.exec(`INSERT OR IGNORE INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version, project)
@@ -146,38 +287,53 @@ export function register(s, captureSha, bundleId, { type = "information", projec
 }
 
 /* A scripted network: `routes` maps a URL (or a function of it) to a Response or a thrower; every fetch is recorded. */
+/** A route's own answer: called with the URL and the request's init. @typedef {(url: string, init: RequestInit) => Response | Promise<Response>} Responder */
+/** What a route answers: a Response (answered as a clone), an error (thrown), a responder, or none (404). @typedef {Response | Error | Responder | null | undefined} Route */
+/** The routes, by URL or as a function of it. @typedef {{readonly [url: string]: Route} | ((url: string, init: RequestInit) => Route)} Routes */
+/** The network: every fetch seen, and the restore of the real one. @typedef {{seen: {url: string, init: RequestInit}[], restore: () => void}} Network */
+/** @param {Routes} routes @returns {Network} */
 export function network(routes) {
+  /** @type {{url: string, init: RequestInit}[]} */
   const seen = [];
-  const orig = globalThis.fetch;
-  globalThis.fetch = async (u, init = {}) => {
-    const url = String(u && u.url ? u.url : u);
-    seen.push({ url, init });
-    const r = typeof routes === "function" ? routes(url, init) : routes[url];
-    if (r instanceof Error) throw r;
-    if (!r) return new Response("not found", { status: 404 });
-    return typeof r === "function" ? r(url, init) : r.clone();
-  };
-  return { seen, restore() { globalThis.fetch = orig; } };
+  const fetching = mock.method(globalThis, "fetch", /** @param {string | URL | Request} u @param {RequestInit} [init] @returns {Promise<Response>} */
+    async (u, init = {}) => {
+      const url = String(u !== null && typeof u === "object" && "url" in u && u.url ? u.url : u);
+      seen.push({ url, init });
+      const r = typeof routes === "function" ? routes(url, init) : routes[url];
+      if (r instanceof Error) throw r;
+      if (!r) return new Response("not found", { status: 404 });
+      return typeof r === "function" ? r(url, init) : r.clone();
+    });
+  return { seen, restore() { fetching.mock.restore(); } };
 }
 
+/** @type {(hex: string) => string} `hex` padded with zeros (or cut) to 64 characters */
 export const H = (hex) => hex.padEnd(64, "0").slice(0, 64);
 
 /* An SSHSIG signer (PROTOCOL.sshsig), for R69's signed accounts: an Ed25519 key and a detached signature over a
    message in a namespace, as `signatures.verifySshsig` verifies it. */
+/** @param {string} s @returns {Uint8Array} */
 const enc = (s) => new TextEncoder().encode(s);
+/** @param {...Uint8Array} parts @returns {Uint8Array} */
 const cat8 = (...parts) => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
   return out;
 };
+/** @param {number} n @returns {Uint8Array} */
 const u32 = (n) => new Uint8Array([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
+/** @param {string | Uint8Array} v @returns {Uint8Array} */
 const sstr = (v) => { const b = typeof v === "string" ? enc(v) : v; return cat8(u32(b.length), b); };
+/** @param {Uint8Array} bytes @returns {string} */
 const b64 = (bytes) => Buffer.from(bytes).toString("base64");
+/** A signer's Ed25519 key: the private key, the raw public key, and its SSH wire form in base64. @typedef {{priv: CryptoKey, raw: Uint8Array, keyB64: string}} SignerKey */
+/** @returns {Promise<SignerKey>} */
 export async function newKey() {
   const kp = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
   const raw = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
   return { priv: kp.privateKey, raw, keyB64: b64(cat8(sstr("ssh-ed25519"), sstr(raw))) };
 }
+/** @param {SignerKey} key @param {string | Uint8Array} message @param {string} namespace @returns {Promise<string>} the armoured signature */
 export async function sshsign(key, message, namespace) {
   const h = new Uint8Array(await crypto.subtle.digest("SHA-512", typeof message === "string" ? enc(message) : message));
   const signed = cat8(enc("SSHSIG"), sstr(namespace), sstr(new Uint8Array(0)), sstr("sha512"), sstr(h));
@@ -188,6 +344,8 @@ export async function sshsign(key, message, namespace) {
 }
 /* A member in membership's table and a signer key in credentials' (`status` of each), as membership's R13/R16 and
    credentials' R6/R7 leave them. */
+/** @typedef {{keyStatus?: string, memberStatus?: string}} SignerOptions */
+/** @param {FixtureStorage} s @param {string} memberId @param {string} keyB64 @param {SignerOptions} [options] @returns {void} */
 export function signer(s, memberId, keyB64, { keyStatus = "active", memberStatus = "active" } = {}) {
   s.sql.exec(`INSERT OR IGNORE INTO members (member_id, cover, role, status, created, updated) VALUES (?, 'c', 'member', ?, '2026-01-01', '2026-01-01')`,
              memberId, memberStatus);
