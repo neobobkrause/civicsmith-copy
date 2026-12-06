@@ -21,11 +21,10 @@ const ENV = { INSTANCE_NAME: "inst", VERSION: "9.9.9" };
  *  429). Each is the answer of `capture.acquire({locator, render: true})`, nothing fetched.
  *  @param {{code?: string, locator?: string}} [options] @returns {Promise<AcquireAnswer>} */
 export async function acquireRefusal({ code = "RENDER_DEFERRED", locator = "https://r.example/page" } = {}) {
-  const renderer = { fetch: async () => new Response("{}") };
   const w = code === "RENDER_NO_RENDERER" ? fresh({ evidence: bucket(), env: ENV })
     : code === "RENDER_HOST_COOLING_OFF"
-      ? fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9", RENDERER: renderer }, gov: { governorAdmit: () => ({ admitted: false, reason: "cooling_off", retry_in_ms: 5000 }), governorReport: () => ({ recorded: true }), isHeld: () => false } })
-      : fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9", RENDERER: renderer } });
+      ? fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9", RENDERER: { fetch: async () => new Response("{}") } }, gov: { governorAdmit: () => ({ admitted: false, reason: "cooling_off", retry_in_ms: 5000 }), governorReport: () => ({ recorded: true }), isHeld: () => false } })
+      : fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9", RENDERER: { fetch: async () => new Response("{}") } } });
   if (code === "RENDER_DEFERRED") w.c.renderAdmit = () => { throw new Error("the allowance cannot be read"); };
   if (!["RENDER_DEFERRED", "RENDER_NO_RENDERER", "RENDER_HOST_COOLING_OFF"].includes(code)) throw new Error(`acquireRefusal: no render refusal ${code}`);
   const n = network({});
@@ -97,7 +96,7 @@ export function heldSetAside({ ids = ["INFO-2026-0002-budget"], reason = "Wrong 
   return w.c.setAside({ ids, reason, author, viewer: "class:admin" });
 }
 
-/** One multipart upload the parted bucket holds: its key, its parts by number, and its state. @typedef {{key: string, parts: Map<number, Uint8Array<ArrayBuffer>>, state: string}} HeldUpload */
+/** One multipart upload the parted bucket holds: its key, its parts by number, and its state. @typedef {{key: string, parts: Map<number, Uint8Array>, state: string}} HeldUpload */
 /** The evidence bucket stand-in with R2's multipart upload. @typedef {FixtureBucket & PartedBucket} PartedFixtureBucket */
 /* R2's multipart upload, as much of it as a parted upload reaches */
 /** @returns {PartedFixtureBucket} */

@@ -7,7 +7,6 @@
    answer through a scripted network (`network`, `granted`). */
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
-import { mock } from "node:test";
 import { RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
@@ -78,7 +77,7 @@ export function storage() {
  * @typedef {Object} BucketObject
  * @property {string} key
  * @property {number} size
- * @property {Uint8Array<ArrayBuffer>} body
+ * @property {Uint8Array} body
  * @property {() => Promise<ArrayBuffer>} arrayBuffer
  */
 /** The bytes a `put` is handed (record-core's `EvidenceBytes`), held as `new Uint8Array` makes them of it.
@@ -87,7 +86,7 @@ export function storage() {
  * The evidence bucket stand-in: what it holds by key, every call, and the switch a test sets.
  * @typedef {Object} FixtureBucket
  * @property {BucketCall[]} calls
- * @property {Map<string, Uint8Array<ArrayBuffer>>} held by key
+ * @property {Map<string, Uint8Array>} held by key
  * @property {boolean} failPut a test sets it to make every `put` throw
  * @property {(k: string) => Promise<{key: string, size: number} | null>} head
  * @property {(k: string, o?: {readonly range?: ByteRange | null | undefined} | null) => Promise<BucketObject | null>} get
@@ -96,7 +95,7 @@ export function storage() {
  */
 /** @returns {FixtureBucket} an empty bucket */
 export function bucket() {
-  /** @type {Map<string, Uint8Array<ArrayBuffer>>} */
+  /** @type {Map<string, Uint8Array>} */
   const held = new Map();
   /** @type {BucketCall[]} */
   const calls = [];
@@ -106,7 +105,7 @@ export function bucket() {
     const b = range ? all.subarray(range.offset, range.offset + range.length) : all;
     return { key: k, size: all.length, body: b, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) }; };
   /* the bytes held for what `put` was handed, as `new Uint8Array` makes them (a string read as a length, a stream as none) */
-  /** @param {BucketBytes} bytes @returns {Uint8Array<ArrayBuffer>} */
+  /** @param {BucketBytes} bytes @returns {Uint8Array} */
   const bytesOf = (bytes) => typeof bytes === "string" ? new Uint8Array(Number(bytes))
     : bytes instanceof ReadableStream ? new Uint8Array(0) : new Uint8Array(bytes);
   return {
@@ -123,7 +122,7 @@ export function bucket() {
 /** One call of the governor: its name, the host, and a report's status and cool-off. @typedef {[op: string, host: string, status?: unknown, retry_after_ms?: unknown]} GovernorCall */
 /** What the stand-in answers an admission: refused while the host is named in `refuse`, else admitted at once.
  *  @typedef {{admitted: false, reason: "cooling_off", retry_in_ms: number} | {admitted: true, wait_ms: number, appetite_per_min: number}} GovernorAdmission */
-/** An appetite set (host-governor R12), as handed in. @typedef {{readonly [member: string]: unknown}} GovernorConfigAsk */
+/** An appetite set (host-governor R12), as handed in. @typedef {{readonly host?: unknown, readonly appetite_per_min?: unknown}} GovernorConfigAsk */
 /**
  * The governor stand-in: its calls and the appetites set.
  * @typedef {Object} FixtureGovernor
@@ -131,7 +130,7 @@ export function bucket() {
  * @property {GovernorConfigAsk[]} configured
  * @property {(q: {readonly host: string}) => GovernorAdmission} governorAdmit
  * @property {(r: {readonly host: string, readonly status?: unknown, readonly retry_after_ms?: unknown}) => {recorded: true}} governorReport
- * @property {(c: GovernorConfigAsk) => {[member: string]: unknown}} governorConfig answers `{configured: true}` and what was asked
+ * @property {(c: GovernorConfigAsk) => {configured: true} & GovernorConfigAsk} governorConfig answers `{configured: true}` and what was asked
  * @property {(host: string) => boolean} isHeld
  */
 /** What capture reaches of a governor a test hands `fresh` (its admission, report and hold), the stand-in's or a test's own.
@@ -289,24 +288,25 @@ export function register(s, captureSha, bundleId, { type = "information", projec
 }
 
 /* A scripted network: `routes` maps a URL (or a function of it) to a Response or a thrower; every fetch is recorded. */
-/** A route's own answer: called with the URL and the request's init. @typedef {(url: string, init: RequestInit) => Response | Promise<Response>} Responder */
+/** What a fetch is handed beside its address (the host's `fetch` options). @typedef {{method?: string, headers?: Headers | Record<string, string>, body?: NodeBodyInit, signal?: AbortSignal}} FetchInit */
+/** A route's own answer: called with the URL and the request's init. @typedef {(url: string, init: FetchInit) => Response | Promise<Response>} Responder */
 /** What a route answers: a Response (answered as a clone), an error (thrown), a responder, or none (404). @typedef {Response | Error | Responder | null | undefined} Route */
-/** The routes, by URL or as a function of it. @typedef {{readonly [url: string]: Route} | ((url: string, init: RequestInit) => Route)} Routes */
-/** The network: every fetch seen, and the restore of the real one. @typedef {{seen: {url: string, init: RequestInit}[], restore: () => void}} Network */
+/** The routes, by URL or as a function of it. @typedef {{readonly [url: string]: Route} | ((url: string, init: FetchInit) => Route)} Routes */
+/** The network: every fetch seen, and the restore of the real one. @typedef {{seen: {url: string, init: FetchInit}[], restore: () => void}} Network */
 /** @param {Routes} routes @returns {Network} */
 export function network(routes) {
-  /** @type {{url: string, init: RequestInit}[]} */
+  /** @type {{url: string, init: FetchInit}[]} */
   const seen = [];
-  const fetching = mock.method(globalThis, "fetch", /** @param {string | URL | Request} u @param {RequestInit} [init] @returns {Promise<Response>} */
-    async (u, init = {}) => {
-      const url = String(u !== null && typeof u === "object" && "url" in u && u.url ? u.url : u);
-      seen.push({ url, init });
-      const r = typeof routes === "function" ? routes(url, init) : routes[url];
-      if (r instanceof Error) throw r;
-      if (!r) return new Response("not found", { status: 404 });
-      return typeof r === "function" ? r(url, init) : r.clone();
-    });
-  return { seen, restore() { fetching.mock.restore(); } };
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (u, init = {}) => {
+    const url = String(u !== null && typeof u === "object" && "url" in u && u.url ? u.url : u);
+    seen.push({ url, init });
+    const r = typeof routes === "function" ? routes(url, init) : routes[url];
+    if (r instanceof Error) throw r;
+    if (!r) return new Response("not found", { status: 404 });
+    return typeof r === "function" ? r(url, init) : r.clone();
+  };
+  return { seen, restore() { globalThis.fetch = orig; } };
 }
 
 /** @type {(hex: string) => string} `hex` padded with zeros (or cut) to 64 characters */
