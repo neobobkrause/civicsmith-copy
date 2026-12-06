@@ -202,7 +202,8 @@ export const UPLOAD_WITHIN_FAILED_DETAIL =
 /* R86: an upload's bytes as a reader of chunks, whatever form the caller holds them in: a `ReadableStream` (the request's
    raw body), bytes (`Uint8Array`, any typed array or `ArrayBuffer`), or an async iterable of byte chunks. `cancel` stops a
    stream R86 refuses part-way (TOO_LARGE). Null for anything else. */
-/** The bytes of an upload as the caller holds them (R86). @typedef {Uint8Array | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array> | AsyncIterable<Uint8Array> | null | undefined} UploadBytes */
+/** The bytes of an upload as the caller holds them (R86); a store request's parsed fields (a body that is no bytes) read as none.
+ *  @typedef {Uint8Array | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array> | AsyncIterable<Uint8Array> | {readonly [field: string]: JsonValue | undefined} | null | undefined} UploadBytes */
 /** One read of an upload's bytes: the end, or the next chunk (null for a chunk that is not bytes). @typedef {{done: true, value?: undefined} | {done: false, value: Uint8Array | null}} UploadChunk */
 /** @typedef {{read: () => Promise<UploadChunk>, cancel: () => Promise<void>}} UploadReader */
 /** @param {UploadBytes} bytes @returns {UploadReader | null} */
@@ -487,13 +488,15 @@ function resumedOf(state) {
 /** Each listener's outcome, in the order they registered. @typedef {{module: string, ok: true, result: ListenerAnswer} | {module: string, ok: false, error: string}} ListenerOutcome */
 /** The required-argument refusal (the control plane's C-61 shape). @typedef {{ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op: string, argument: string, shape: string, status: number, error: string, detail: string}} RequiredArgumentRefusal */
 /** R78: the batch-release examination of one document a later module registers (`ratification` R34): its answer is read by R78's rule.
- *  @typedef {(q: {document: string}) => ExaminationAnswer | PromiseLike<ExaminationAnswer>} BatchExamination */
+ *  @typedef {(document: string) => ExaminationAnswer | PromiseLike<ExaminationAnswer>} BatchExamination */
 /** @typedef {{eligible: true} | {eligible: false, class?: string | null, reason?: string | null} | null | undefined} ExaminationAnswer */
 /** R83 (T50): the reader of the questions a document was captured for (`capture-requests` R48).
- *  @typedef {(q: {document: string, viewer: string | null | undefined, captures: string[], asks: {question: string, asker: string}[]}) => CapturedForAnswer} CapturedForReader */
+ *  @typedef {(q: CapturedForQuery) => CapturedForAnswer} CapturedForReader */
+/** @typedef {{document: string, viewer: string | null | undefined, captures: string[], asks: {question: string, asker: string}[]}} CapturedForQuery */
 /** @typedef {{question: string, title: string | null, asker: string | null, visible: boolean, waiting: boolean}} CapturedForQuestion */
 /** @typedef {{questions: CapturedForQuestion[]} | PromiseLike<unknown> | null | undefined} CapturedForAnswer */
-/** @typedef {BatchExamination | CapturedForReader} ReaderFn */
+/** A registered reader, as a slot holds it: one function per slot, called with that slot's question (R78's document id, R83's query); its answer
+ *  is read by that slot's rule, anything else being no answer. @typedef {(q: string | CapturedForQuery) => ExaminationAnswer | CapturedForAnswer | PromiseLike<ExaminationAnswer>} ReaderFn */
 /** @typedef {{module: string, fn: ReaderFn}} RegisteredReader */
 /** R113: the live state of one upload sent in parts. @typedef {{hasher: ResumableSha256Stream, next: number, busy: boolean, whole: string | null}} PartedLive */
 
@@ -561,12 +564,13 @@ export class Capture {
     };
     this.adoptReputation({ reputation, fileScanner });
     /* The hooks the composition root (`store-assembly`) sets on this store after it is made, read by this module and by
-       `acquisition` off the store handed in (R73, R96, R100, R109, R113). Declared here, never written: absent until set. */
-    /** @type {KeepLater | null | undefined} */ this.keepLater;
-    /** @type {OwedLater | null | undefined} */ this.owedLater;
-    /** @type {Registrar | null | undefined} */ this.registerJob;
-    /** @type {(() => unknown) | null | undefined} */ this.armJobs;
-    /** @type {((digest: string) => string) | null | undefined} */ this.evidenceKey;
+       `acquisition` off the store handed in (R73, R96, R100, R109, R113). Declared here, never written: absent until set, and every
+       read of one checks that it is a function. */
+    /** @type {KeepLater | null} */ this.keepLater;
+    /** @type {OwedLater | null} */ this.owedLater;
+    /** @type {Registrar | null} */ this.registerJob;
+    /** @type {(() => unknown) | null} */ this.armJobs;
+    /** @type {((digest: string) => string) | null} */ this.evidenceKey;
   }
 
   /** R73 (T37; N774, K2155): the reputation reader and the `FILE_SCANNER` binding, each adopted from the first caller
@@ -867,7 +871,7 @@ export class Capture {
   /** @import { EvidenceStore as UploadEvidence, EvidenceObject as UploadEvidenceObject } from '../record-core/index.mjs' */
   /** @import { Holds as UploadHolds, Observation as UploadObservation, ReceiptRecorded as UploadReceiptRecorded } from '../provenance/index.mjs' */
   /** @import { CaptureProfile as UploadCaptureProfile } from '../acquisition/index.mjs' */
-  /** @import { ByteLedger as UploadLedger } from '../byte-ledger.mjs' */
+  /** R111: the byte ledger as an upload counts by it (`ops.mjs`' kind: `runtime-limits`' ledger is one). @import { Ledger as UploadLedger } from './ops.mjs' */
   /** N380: what `within` answers: `{ok: false, …}` refuses the upload and is its answer; anything else is carried, unread, as the answer's `within`.
    *  @typedef {WithinRefusal | WithinCarried | string | number | boolean | null | undefined} WithinAnswer */
   /** @typedef {{readonly ok: false, readonly [field: string]: JsonValue | undefined}} WithinRefusal */
@@ -1050,13 +1054,14 @@ export class Capture {
      cannot count, is no fault of the upload's. `end` releases whatever the call still holds, on every path out of it. */
   /** @param {UploadLedger | null | undefined} ledger @returns {UploadTally} */
   static #tally(ledger) {
-    const on = !!ledger && typeof ledger.hold === "function" && typeof ledger.release === "function";
+    const hold = ledger ? ledger.hold : undefined, release = ledger ? ledger.release : undefined;
+    const on = !!ledger && typeof hold === "function" && typeof release === "function";
     let held = 0;
     /** @type {UploadTally} */
     const t = {
-      /* `ledger?.`: `on` holds only for a ledger handed, so it is always there */
-      hold(n) { if (on && n > 0) { try { ledger?.hold(n, "upload"); held += n; } catch { /* a ledger that cannot count */ } } },
-      release(n) { if (on && n > 0) { const k = Math.min(n, held); try { ledger?.release(k, "upload"); held -= k; } catch { /* a ledger that cannot count */ } } },
+      /* each is called on the ledger, as `ledger.hold(…)` calls it; `on` holds only when both are functions */
+      hold(n) { if (on && n > 0) { try { hold?.call(ledger, n, "upload"); held += n; } catch { /* a ledger that cannot count */ } } },
+      release(n) { if (on && n > 0) { const k = Math.min(n, held); try { release?.call(ledger, k, "upload"); held -= k; } catch { /* a ledger that cannot count */ } } },
       end() { t.release(held); },
     };
     return t;
@@ -3634,7 +3639,7 @@ export class Capture {
 
   /* The kinds of the render allowance, the links, the host's chrome and the capture sessions (R22, R27–R29, R39, R40, R46):
      what `acquisition` hands in and reads back is named by acquisition's own kinds (its `IndexStore`); the rest are capture's. */
-  /** @import { LoadedSession as SessionLoadedKind, LiveSession as SessionLiveKind, AnswerRecord as SessionAnswerRecord } from '../acquisition/index.mjs' */
+  /** @import { LoadedSession as SessionLoadedKind, LiveSession as SessionLiveKind, SessionState as SessionStateKind, AnswerRecord as SessionAnswerRecord } from '../acquisition/index.mjs' */
   /** R39: what `renderAdmit` is asked: the day's allowance, the render's reservation, the concurrency cap, each read as a number, and the instant.
    *  @typedef {{allowanceMs?: unknown, reserveMs?: unknown, cap?: unknown, at?: string | null | undefined}} RenderAsk */
   /** R39 (D-520): a render that waits on the concurrency cap. @typedef {{state: "waiting", day: string, cap: number, running: number, reserve_ms: number, why: string}} RenderWaiting */
@@ -4069,7 +4074,7 @@ export class Capture {
     for (const r of this.#rows(`SELECT page, fingerprint FROM site_chrome_refs WHERE host = ?`, host)) {
       const rec = this.#one(`SELECT links FROM site_chrome WHERE host = ? AND fingerprint = ?`, host, r.fingerprint ?? null);
       /** The navigation's addresses, as `#chromeDeriveCapture` stored them (`JSON.stringify` of the sorted addresses). @type {string[]} */
-      const contained = JSON.parse(String((rec && rec.links) || "[]"));
+      const contained = /** @type {string[]} decodes this module's own `site_chrome.links` (R2, R16) */ (JSON.parse(String((rec && rec.links) || "[]")));
       for (const a of contained) {
         if (!pagesOf.has(a)) pagesOf.set(a, new Set());
         /* set just above when absent */
@@ -4150,7 +4155,7 @@ export class Capture {
     const seq = found.slice(0, cap).reverse();
     const fps = [...new Set(seq.map((o) => o.fingerprint))];
     /** Each navigation's addresses, as `#chromeDeriveCapture` stored them (`JSON.stringify` of the sorted addresses). @type {Map<SqlValue | undefined, string[]>} */
-    const linksOf = new Map(fps.map((f) => [f, JSON.parse(String(this.#one(`SELECT links FROM site_chrome WHERE host = ? AND fingerprint = ?`, h, f ?? null)?.links || "[]"))]));
+    const linksOf = new Map(fps.map((f) => [f, /** @type {string[]} decodes this module's own `site_chrome.links` (R2, R16) */ (JSON.parse(String(this.#one(`SELECT links FROM site_chrome WHERE host = ? AND fingerprint = ?`, h, f ?? null)?.links || "[]")))]));
     const records = fps.map((f) => {
       const mine = seq.filter((o) => o.fingerprint === f);
       return { fingerprint: f, links: linksOf.get(f), captures: mine.length,
@@ -4235,9 +4240,9 @@ export class Capture {
       const r = this.#one(`SELECT * FROM capture_sessions WHERE session = ?`, session);
       /* a row is found only by a session that is there (no row's key equals an absent one) */
       if (!r || session == null) return { session, found: false, note: say("capture.note.capture_session_either") };
-      /** @type {unknown} */
-      let state = null;
-      try { state = JSON.parse(String(r.state)); } catch { return { session, found: false, note: "session state did not parse" }; }
+      /** @type {SessionStateKind} */
+      let state;
+      try { state = /** @type {SessionStateKind} decodes this module's own `capture_sessions.state`, as `saveCaptureSession` wrote it (R2, R16) */ (JSON.parse(String(r.state))); } catch { return { session, found: false, note: "session state did not parse" }; }
       return { session, found: true, expired: String(r.expires) < stampSecond(now.getTime()), locator: String(r.locator), primarySha: String(r.primary_sha),
                primaryFile: String(r.primary_file), base: String(r.base), ticks: r.ticks, created: r.created, state };
     });
@@ -4258,8 +4263,9 @@ export class Capture {
     try {
       const at = typeof now === "string" ? now : stampSecond(now != null && Number.isFinite(Number(now)) ? Number(now) : this.#instant());
       return this.#rows(`SELECT * FROM capture_sessions WHERE expires > ? ORDER BY session`, at).map((r) => {
-        /** @type {unknown} */
-        let state = null; try { state = JSON.parse(String(r.state)); } catch { state = null; }
+        /** @type {SessionStateKind | null} */
+        let state = null;
+        try { state = /** @type {SessionStateKind} decodes this module's own `capture_sessions.state` (R2, R16) */ (JSON.parse(String(r.state))); } catch { state = null; }
         return { session: String(r.session), locator: String(r.locator), primarySha: String(r.primary_sha), primaryFile: r.primary_file,
                  base: r.base, created: String(r.created), updated: String(r.updated), expires: String(r.expires), ticks: r.ticks, state };
       });
