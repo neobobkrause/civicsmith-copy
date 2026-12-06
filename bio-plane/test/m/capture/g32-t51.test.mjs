@@ -12,6 +12,11 @@ import { captureOps } from "../../../src/capture/index.mjs";
 const MiB = 1024 * 1024;
 const ADDR = "https://nps.example/files/plan.pdf";
 const ADMIN = "class:admin";
+/** @import { Capture, OpsFields } from '../../../src/capture/index.mjs' */
+/** @import { AcquireOpts } from '../../../src/acquisition/index.mjs' */
+/** @template T @param {T | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined); return v; };
+/** @param {Capture} c @param {string} qs @param {OpsFields} body */
 const route = (c, qs, body) => captureOps(c, new URL(`http://x/acquire?${qs}`), body, c.env).acquire();
 const MEMBER = "cls=member&member=1&sessMember=member:m1&store=bio&viewer=member:m1";
 const BEARER = `cls=admin&member=0&store=bio&viewer=${encodeURIComponent(ADMIN)}`;
@@ -19,10 +24,16 @@ const BEARER = `cls=admin&member=0&store=bio&viewer=${encodeURIComponent(ADMIN)}
 /* A throttled upstream: the document is an ETag'd text of about 1 MiB served in 64 KiB pulls; a request carrying the held validator is
    answered 304 with no body. `pulled` counts the bytes the caller read from the body. */
 const BODY = new TextEncoder().encode(`${"the plan of the park, section by section.\n".repeat(26000)}`);
+/** @param {{etag?: string | null}} [o] */
 function upstream({ etag = '"v1"' } = {}) {
+  /** @type {{pulled: number, requests: {[k: string]: string}[], conditional: number}} */
   const t = { pulled: 0, requests: [], conditional: 0 };
+  /** @param {unknown} _u @param {{headers?: {[k: string]: string}}} [init] */
   const serve = (_u, init = {}) => {
-    const h = Object.fromEntries(Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
+    /* the request's headers by their lower-case names (a later one of the same name wins, as fromEntries has it) */
+    /** @type {{[k: string]: string}} */
+    const h = {};
+    for (const [k, v] of Object.entries(init.headers ?? {})) h[k.toLowerCase()] = v;
     t.requests.push(h);
     if (etag && h["if-none-match"] === etag) { t.conditional++; return new Response(null, { status: 304, headers: { etag } }); }
     let at = 0;
@@ -31,12 +42,14 @@ function upstream({ etag = '"v1"' } = {}) {
       const n = Math.min(64 * 1024, BODY.length - at);
       ctl.enqueue(BODY.subarray(at, at + n)); at += n; t.pulled += n;
     } }, { highWaterMark: 0 });
-    return new Response(stream, { status: 200, headers: { "content-type": "text/plain", "content-length": String(BODY.length), ...(etag ? { etag } : {}) } });
+    if (etag) return new Response(stream, { status: 200, headers: { "content-type": "text/plain", "content-length": String(BODY.length), etag } });
+    return new Response(stream, { status: 200, headers: { "content-type": "text/plain", "content-length": String(BODY.length) } });
   };
   return { t, routes: { [ADDR]: serve } };
 }
 
 /* The first acquire, and the promotion the plane makes of its document: the register row, the bundle and the register document. */
+/** @param {{etag?: string | null}} [opts] */
 async function held(opts = {}) {
   const f = fresh({ evidence: bucket(), gov: governor() });
   const up = upstream(opts);
@@ -44,6 +57,7 @@ async function held(opts = {}) {
   try {
     const first = await route(f.c, MEMBER, { locator: ADDR });
     assert.equal(first.status, 200);
+    assert.ok(first.body.document !== undefined);
     const d = first.body.document.capture.sha256;
     f.s.sql.exec(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version)
                   VALUES ('INFO-1', 'information', 'g', 't', 'collected', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 'x', 1)`);
@@ -57,30 +71,36 @@ async function held(opts = {}) {
 test("R106 G32 (fix round 6): the arm hands acquisition the digest of the held plain copy as heldSha, the document having been promoted into the register (the real first acquire's own document)", async () => {
   const w = await held();
   try {
+    /** @type {(AcquireOpts | null | undefined)[]} */
     const seen = [];
     const acquire = w.c.acquire.bind(w.c);
     w.c.acquire = (b, o) => { seen.push(o); return acquire(b, o); };
     await route(w.c, MEMBER, { locator: ADDR });
     await route(w.c, BEARER, { locator: ADDR });
-    assert.deepEqual(seen.map((o) => o.heldSha), [w.d, w.d], "under a member's session and under an admin bearer alike");
+    assert.deepEqual(seen.map((o) => o?.heldSha), [w.d, w.d], "under a member's session and under an admin bearer alike");
   } finally { w.net.restore(); }
 });
 
 test("R106 G32 (fix round 6, controls): no heldSha when the caller's sight shows no copy, none was stated, the body asks for more than the plain document, the address is another, or the copy was not a plain fetch", async () => {
   const w = await held();
   try {
+    /** @type {(AcquireOpts | null | undefined)[]} */
     const seen = [];
     w.c.acquire = (b, o) => { seen.push(o); return Promise.resolve({ status: 200, body: { ok: true } }); };
-    const ask = async (qs, body) => { seen.length = 0; await route(w.c, qs, body); return seen[0].heldSha ?? null; };
+    /** @param {string} qs @param {OpsFields} body */
+    const ask = async (qs, body) => { seen.splice(0); await route(w.c, qs, body); const o = present(seen[0]); assert.ok(o); return o.heldSha ?? null; };
     assert.equal(await ask(MEMBER, { locator: ADDR }), w.d, "the baseline");
     assert.equal(await ask("cls=member&member=1&sessMember=member:m1&store=bio&viewer=junk", { locator: ADDR }), null, "a viewer who sees no copy");
     assert.equal(await ask("cls=member&member=1&sessMember=member:m1&store=bio", { locator: ADDR }), null, "no viewer stated sees nothing");
-    for (const extra of [{ render: true }, { via: "archive.org" }, { subresources: true }, { continue: "s1" }, { file: "x" }])
+    /** @type {OpsFields[]} */
+    const extras = [{ render: true }, { via: "archive.org" }, { subresources: true }, { continue: "s1" }, { file: "x" }];
+    for (const extra of extras)
       assert.equal(await ask(MEMBER, { locator: ADDR, ...extra }), null, JSON.stringify(extra));
     assert.equal(await ask(MEMBER, { locator: "https://nps.example/files/other.pdf" }), null, "an address the record does not hold");
     assert.equal(await ask(MEMBER, { locator: "http://nps.example/files/plan.pdf" }), null, "no public https locator");
     assert.equal(await ask(MEMBER, {}), null, "no locator");
     /* a rendered capture is not a plain copy: the register document says how it was captured */
+    assert.ok(w.first.body.document !== undefined);
     w.s.sql.exec(`UPDATE files SET content = ? WHERE bundle_id = 'INFO-1'`,
                  JSON.stringify({ documents: [{ ...w.first.body.document, capture: { ...w.first.body.document.capture, method: "rendered" } }] }));
     assert.equal(await ask(MEMBER, { locator: ADDR }), null, "a rendered capture");
@@ -97,7 +117,9 @@ test("R106 G32 (fix round 6; needs acquisition's opts.heldSha, ACQUISITION #29):
       assert.equal(before, BODY.length, "the first acquire pulled the document once");
       const again = await route(w.c, qs, { locator: ADDR });
       assert.equal(again.status, 200);
-      assert.deepEqual([again.body.existed, again.body.unchanged, again.body.capture.sha256, again.body.document], [true, true, w.d, undefined], qs);
+      const cap = again.body.capture;
+      assert.ok(cap && typeof cap === "object" && "sha256" in cap);
+      assert.deepEqual([again.body.existed, again.body.unchanged, cap.sha256, again.body.document], [true, true, w.d, undefined], qs);
       assert.equal(w.up.t.pulled, before, `the second acquire pulled no body (${qs})`);
       assert.equal(w.up.t.conditional, 1, "the one second request carried the held validator");
     } finally { w.net.restore(); }
@@ -111,6 +133,7 @@ test("R106 G32 (fix round 6, control): a source that has changed (a new ETag) is
     try {
       const changed = await route(w.c, MEMBER, { locator: ADDR });
       assert.equal(changed.status, 200);
+      assert.ok(changed.body.document !== undefined);
       assert.deepEqual([changed.body.existed, changed.body.unchanged ?? false, changed.body.document.capture.sha256 === w.d], [false, false, false]);
     } finally { quiet.restore(); }
   } finally { w.net.restore(); }
