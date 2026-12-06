@@ -43,3 +43,4 @@ Written only by ARCH (Process4 build text 2, section 8). One line per subject be
 - membership states record-core's own kinds — arch/membership-states-record-core-s-own-kinds.md
 - acquisition states its callers' own kinds (ownHosts, renderAdmit.cap, recordCaptureLimit, recordSiteAssets, siteAssets) — arch/acquisition-states-its-callers-own-kinds-ownhosts-renderadmit-cap-recordcapturel.md
 - Further providers state their own code (civil-time, id-spaces, subresources, record-core, attestation, entities) — arch/further-providers-state-their-own-code-civil-time-id-spaces-subresources-record-.md
+- Unknown values a module reads from its own channel (R2) — arch/unknown-values-a-module-reads-from-its-own-channel.md
