@@ -11,6 +11,10 @@ import { word } from "../../../src/setup-words/index.mjs";
 
 /** @import { CaptureEvent, ObservationRow } from '../../../src/capture/index.mjs' */
 const A = H("a"), B = H("b"), C = H("c"), D = H("d");
+/** Rows by a key of each. @template T @param {readonly T[]} rows @param {(row: T) => string} key @returns {{[k: string]: T}} */
+const byKey = (rows, key) => Object.fromEntries(rows.map(/** @returns {[string, T]} */ (r) => [key(r), r]));
+/** The row a test names, which it holds. @template T @param {{[k: string]: T}} m @param {string} k @returns {T} */
+const pick = (m, k) => { const v = m[k]; assert.ok(v !== undefined); return v; };
 
 test("R8 R43: each attempt is recorded by kind, governed counted apart, eligibility by 3 failures or 2 over 14 days, thresholds from the instance", async () => {
   const { c } = fresh();
@@ -269,6 +273,7 @@ test("R26: ratify verdicts are appended dated, never overwritten, listed newest 
 test("R27: recordLinks replaces a capture's rows; linksTo answers every source and element; verdicts append; resolveLinks judges against direct receipts only", () => {
   const { c, s } = fresh();
   const T = "2026-05-10T00:00:00Z";
+  /** @param {string} address */
   const link = (address, extra = {}) => ({ ref: address, address, address_norm: address.split("#")[0],
                                           citation_norm: address, fragment: address.includes("#") ? address.split("#")[1] : null, type: "deferred", ...extra });
   c.recordLinks({ sourceCapture: A, capturedAt: T, links: [link("https://t.example/x"), link("https://t.example/r#findings"),
@@ -280,6 +285,7 @@ test("R27: recordLinks replaces a capture's rows; linksTo answers every source a
     link("https://t.example/new"), link("https://t.example/none"), link("https://t.example/arch"),
     { ref: "#top", address: "https://s.example/#top", address_norm: "https://s.example/", type: "anchor" }] }).recorded, 10, "replaced, not appended");
   const to = c.linksTo({ address_norm: "https://t.example/r" });
+  assert.ok("count" in to);
   assert.equal(to.count, 2); assert.deepEqual(to.elements.sort(), ["findings", "method"]);
   receipt(s, { address: "https://t.example/x", capture: B, first: "2026-05-01T00:00:00Z", last: "2026-05-20T00:00:00Z", observations: 2 });
   receipt(s, { address: "https://t.example/self", capture: A, first: T, last: T });
@@ -289,36 +295,45 @@ test("R27: recordLinks replaces a capture's rows; linksTo answers every source a
   receipt(s, { address: "https://t.example/arch", capture: D, via: "archive.org", first: "2026-05-01T00:00:00Z", last: "2026-05-20T00:00:00Z", observations: 3 });
   register(s, B, "INFO-9");
   const r = c.resolveLinks({ sourceCapture: A });
-  const by = Object.fromEntries(r.links.map((l) => [l.link_ref, l]));
-  assert.equal(by["https://t.example/x"].verdict, "contemporaneous");
-  assert.equal(by["https://t.example/x"].basis, word("capture.basis.bytes_seen_served"));
-  assert.equal(by["https://t.example/x"].target_bundle, "INFO-9", "the target's home");
-  assert.equal(by["https://t.example/self"].verdict, "undetermined"); assert.equal(by["https://t.example/self"].basis, word("capture.basis.link_points_document_itself"));
-  assert.equal(by["https://t.example/one"].verdict, "undetermined"); assert.match(by["https://t.example/one"].detail, /one capture/);
-  assert.equal(by["https://t.example/one"].basis, word("capture.basis.record_holds_capture_target"));
-  assert.equal(by["https://t.example/old"].verdict, "undetermined"); assert.equal(by["https://t.example/old"].basis, word("capture.basis.record_captures_target"));
-  assert.equal(by["https://t.example/new"].verdict, "superseded");
-  assert.equal(by["https://t.example/new"].basis, word("capture.basis.capture_target_postdates"));
-  assert.equal(by["https://t.example/none"].resolution, "offsite");
-  assert.equal(by["https://t.example/arch"].resolution, "offsite", "archive receipts are not the target's direct receipts");
-  assert.equal(by["#top"].resolution, "anchor");
+  assert.ok("links" in r);
+  const by = byKey(r.links, (l) => String(l.link_ref));
+  assert.equal(pick(by, "https://t.example/x").verdict, "contemporaneous");
+  assert.equal(pick(by, "https://t.example/x").basis, word("capture.basis.bytes_seen_served"));
+  assert.equal(pick(by, "https://t.example/x").target_bundle, "INFO-9", "the target's home");
+  assert.equal(pick(by, "https://t.example/self").verdict, "undetermined"); assert.equal(pick(by, "https://t.example/self").basis, word("capture.basis.link_points_document_itself"));
+  assert.equal(pick(by, "https://t.example/one").verdict, "undetermined"); assert.match(String(pick(by, "https://t.example/one").detail), /one capture/);
+  assert.equal(pick(by, "https://t.example/one").basis, word("capture.basis.record_holds_capture_target"));
+  assert.equal(pick(by, "https://t.example/old").verdict, "undetermined"); assert.equal(pick(by, "https://t.example/old").basis, word("capture.basis.record_captures_target"));
+  assert.equal(pick(by, "https://t.example/new").verdict, "superseded");
+  assert.equal(pick(by, "https://t.example/new").basis, word("capture.basis.capture_target_postdates"));
+  assert.equal(pick(by, "https://t.example/none").resolution, "offsite");
+  assert.equal(pick(by, "https://t.example/arch").resolution, "offsite", "archive receipts are not the target's direct receipts");
+  assert.equal(pick(by, "#top").resolution, "anchor");
+  assert.ok(typeof r.note === "string");
   assert.match(r.note, /resting state/);
   /* bracketing captures differ */
   receipt(s, { address: "https://t.example/r", capture: B, first: "2026-05-01T00:00:00Z" });
   receipt(s, { address: "https://t.example/r", capture: C, first: "2026-05-20T00:00:00Z" });
-  const r2 = c.resolveLinks({ sourceCapture: A }).links.find((l) => l.link_ref === "https://t.example/r#findings");
+  const again = c.resolveLinks({ sourceCapture: A });
+  assert.ok("links" in again);
+  const r2 = again.links.find((l) => l.link_ref === "https://t.example/r#findings");
+  assert.ok(r2 && typeof r2.detail === "string");
   assert.equal(r2.verdict, "undetermined"); assert.match(r2.detail, /bracketing captures differ/);
   /* recordLinkVerdict */
   c.recordLinkVerdict({ sourceCapture: A, addressNorm: "https://t.example/x", verdict: "undetermined", basis: "b1", at: "2026-05-11T00:00:00Z" });
   const lv = c.recordLinkVerdict({ sourceCapture: A, addressNorm: "https://t.example/x", verdict: "contemporaneous", basis: "b2", at: "2026-05-12T00:00:00Z" });
+  assert.ok(lv.current);
   assert.deepEqual([lv.current.verdict, lv.history.length, lv.changed], ["contemporaneous", 2, true]);
 });
 
 test("R27 (N133): resolveLinks decides each verdict over the target's direct captures without reading them whole: the count, the first bracketing capture, the last before and the first after, whatever their number", () => {
   const { c, s } = fresh();
   const T = "2026-05-10T00:00:00Z";
+  /** @param {number} d */
   const day = (d) => new Date(Date.parse("2026-01-01T00:00:00Z") + d * 86400000).toISOString().replace(/\.\d+Z$/, "Z");
+  /** @param {number} i */
   const hx = (i) => i.toString(16).padStart(64, "0");
+  /** @param {string} a */
   const link = (a) => ({ ref: a, address: a, address_norm: a, type: "deferred" });
   /* The source's instant in a millisecond spelling reads as its whole second. */
   c.recordLinks({ sourceCapture: A, capturedAt: "2026-05-10T00:00:00.700Z", links: [link("https://t.example/many"), link("https://t.example/pre"),
@@ -334,20 +349,24 @@ test("R27 (N133): resolveLinks decides each verdict over the target's direct cap
   receipt(s, { address: "https://t.example/tie", capture: hx(40001), first: "2026-05-01T00:00:00Z" });
   receipt(s, { address: "https://t.example/tie", capture: hx(40003), first: "2026-05-20T00:00:00Z" });
   const r = c.resolveLinks({ sourceCapture: A });
-  const by = Object.fromEntries(r.links.map((l) => [l.link_ref, l]));
+  assert.ok("links" in r);
+  const by = byKey(r.links, (l) => String(l.link_ref));
   assert.equal(r.at, "2026-05-10T00:00:00.700Z");
-  assert.deepEqual([by["https://t.example/many"].verdict, by["https://t.example/many"].target_capture, by["https://t.example/many"].target_captures],
+  assert.deepEqual([pick(by, "https://t.example/many").verdict, pick(by, "https://t.example/many").target_capture, pick(by, "https://t.example/many").target_captures],
                    ["contemporaneous", hx(9002), 402], "the bracketing capture first seen earliest, among every capture counted");
-  assert.deepEqual([by["https://t.example/pre"].verdict, by["https://t.example/pre"].target_captures], ["undetermined", 300]);
-  assert.equal(by["https://t.example/pre"].target_retrieved, day(119), "the last capture before T");
-  assert.equal(by["https://t.example/pre"].basis, word("capture.basis.record_captures_target"));
-  assert.deepEqual([by["https://t.example/post"].verdict, by["https://t.example/post"].target_retrieved], ["superseded", day(140)], "the first capture after T");
-  assert.equal(by["https://t.example/tie"].target_capture, hx(40002), "of two captures first seen together, the later digest is the last before T");
-  assert.match(by["https://t.example/tie"].detail, /bracketing captures differ/);
+  assert.deepEqual([pick(by, "https://t.example/pre").verdict, pick(by, "https://t.example/pre").target_captures], ["undetermined", 300]);
+  assert.equal(pick(by, "https://t.example/pre").target_retrieved, day(119), "the last capture before T");
+  assert.equal(pick(by, "https://t.example/pre").basis, word("capture.basis.record_captures_target"));
+  assert.deepEqual([pick(by, "https://t.example/post").verdict, pick(by, "https://t.example/post").target_retrieved], ["superseded", day(140)], "the first capture after T");
+  assert.equal(pick(by, "https://t.example/tie").target_capture, hx(40002), "of two captures first seen together, the later digest is the last before T");
+  assert.match(String(pick(by, "https://t.example/tie").detail), /bracketing captures differ/);
   /* A target capture the viewer may not see is neither counted nor picked. */
   s.sql.exec(`INSERT INTO members (member_id, cover, role, status, created, updated) VALUES ('dave', 'd', 'member', 'active', '2026-01-01', '2026-01-01')`);
   register(s, hx(9002), "PROJ-9", { type: "project" });
-  const dv = c.resolveLinks({ sourceCapture: A, viewer: "member:dave" }).links.find((l) => l.link_ref === "https://t.example/many");
+  const daves = c.resolveLinks({ sourceCapture: A, viewer: "member:dave" });
+  assert.ok("links" in daves);
+  const dv = daves.links.find((l) => l.link_ref === "https://t.example/many");
+  assert.ok(dv);
   assert.deepEqual([dv.target_capture, dv.target_captures], [hx(9001), 401]);
 });
 
@@ -360,44 +379,62 @@ test("R27: what a viewer cannot see is never named or counted (D-701): a gated s
   c.recordLinks({ sourceCapture: A, capturedAt: T, links: [{ ref: "u", address: "https://t.example/u", address_norm: "https://t.example/u", type: "deferred" }] });
   c.recordLinks({ sourceCapture: B, capturedAt: T, links: [{ ref: "u", address: "https://t.example/u", address_norm: "https://t.example/u", type: "deferred" }] });
   receipt(s, { address: "https://t.example/u", capture: A, first: T });
-  assert.equal(c.linksTo({ address_norm: "https://t.example/u", viewer: "class:admin" }).count, 2, "a machine credential is not filtered");
+  const admin = c.linksTo({ address_norm: "https://t.example/u", viewer: "class:admin" });
+  assert.ok("count" in admin);
+  assert.equal(admin.count, 2, "a machine credential is not filtered");
   const dave = c.linksTo({ address_norm: "https://t.example/u", viewer: "member:dave" });
+  assert.ok("count" in dave);
   assert.deepEqual([dave.count, dave.sources.map((x) => x.source_capture)], [1, [B]]);
-  assert.equal(c.linksTo({ address_norm: "https://t.example/u", viewer: "nobody" }).count, 0, "an unrecognised viewer sees nothing");
-  assert.equal(c.resolveLinks({ sourceCapture: A, viewer: "member:dave" }).resolved, 0, "a hidden source answers as not held");
-  const viaB = c.resolveLinks({ sourceCapture: B, viewer: "member:dave" }).links[0];
+  const nobody = c.linksTo({ address_norm: "https://t.example/u", viewer: "nobody" });
+  assert.ok("count" in nobody);
+  assert.equal(nobody.count, 0, "an unrecognised viewer sees nothing");
+  const hidden = c.resolveLinks({ sourceCapture: A, viewer: "member:dave" });
+  assert.ok("resolved" in hidden);
+  assert.equal(hidden.resolved, 0, "a hidden source answers as not held");
+  const fromB = c.resolveLinks({ sourceCapture: B, viewer: "member:dave" });
+  assert.ok("links" in fromB);
+  const viaB = fromB.links[0];
+  assert.ok(viaB);
   assert.equal(viaB.resolution, "offsite", "the only capture of the target is hidden");
-  assert.equal(c.resolveLinks({ sourceCapture: B, viewer: "class:admin" }).links[0].target_bundle, "PROJ-1");
+  const adminB = c.resolveLinks({ sourceCapture: B, viewer: "class:admin" });
+  assert.ok("links" in adminB);
+  assert.equal(adminB.links[0]?.target_bundle, "PROJ-1");
 });
 
 test("R28 R29: chrome only when contained AND recurring on two distinct pages; one page reads undetermined; derived per host, regenerable by scan; the per-host read names what navigation lost", () => {
   const { c, s, rows } = fresh();
+  /** @param {string[]} addrs */
   const nav = (addrs) => addrs.map((a) => ({ ref: a, address: a, address_norm: a, type: "deferred", chrome: true, chrome_basis: "<nav>" }));
+  /** @param {string} sha @param {string} page @param {string} when @param {string[]} addrs */
   const cap = (sha, page, when, addrs) => { receipt(s, { address: page, capture: sha, first: when }); c.recordLinks({ sourceCapture: sha, capturedAt: when, links: nav(addrs) }); };
   cap(A, "https://h.example/p1", "2026-01-01T00:00:00Z", ["https://h.example/about", "https://h.example/works", "https://h.example/side"]);
-  let ch = Object.fromEntries(c.chromeOf({ host: "h.example" }).links.map((l) => [l.address_norm, l]));
-  assert.equal(ch["https://h.example/about"].state, "undetermined", "one page only: undetermined, never chrome");
-  assert.match(ch["https://h.example/about"].basis, /one page/);
+  /** The host's contained links by address. */
+  const chrome = () => { const o = c.chromeOf({ host: "h.example" }); assert.ok("links" in o); return byKey(o.links, (l) => String(l.address_norm)); };
+  let ch = chrome();
+  assert.equal(pick(ch, "https://h.example/about").state, "undetermined", "one page only: undetermined, never chrome");
+  assert.match(String(pick(ch, "https://h.example/about").basis), /one page/);
   cap(B, "https://h.example/p2", "2026-01-02T00:00:00Z", ["https://h.example/about", "https://h.example/works"]);
-  ch = Object.fromEntries(c.chromeOf({ host: "h.example" }).links.map((l) => [l.address_norm, l]));
-  assert.deepEqual([ch["https://h.example/about"].state, ch["https://h.example/about"].pages], ["chrome", 2]);
-  assert.equal(ch["https://h.example/side"].state, "undetermined");
-  assert.ok(ch["https://h.example/about"].at && /recurred on 2 distinct pages/.test(ch["https://h.example/about"].basis), "basis and date");
+  ch = chrome();
+  assert.deepEqual([pick(ch, "https://h.example/about").state, pick(ch, "https://h.example/about").pages], ["chrome", 2]);
+  assert.equal(pick(ch, "https://h.example/side").state, "undetermined");
+  assert.ok(pick(ch, "https://h.example/about").at && /recurred on 2 distinct pages/.test(String(pick(ch, "https://h.example/about").basis)), "basis and date");
   cap(C, "https://h.example/p1", "2026-01-03T00:00:00Z", ["https://h.example/about"]);
   const nc = c.navChanges({ host: "h.example" });
   assert.equal(nc.observations, 3);
   assert.deepEqual(nc.lost.map((l) => l.address_norm), ["https://h.example/works"], "a recurring chrome link lost between B and C");
   assert.ok(nc.undetermined.some((u) => u.address_norm === "https://h.example/side"), "a one-page link is undetermined, never lost");
   assert.ok(nc.records.every((r) => r.fingerprint && Array.isArray(r.links)), "each navigation fingerprinted");
-  assert.equal(rows(`SELECT count(*) n FROM links`)[0].n, 6, "a classification, never a deletion");
+  assert.equal(rows(`SELECT count(*) n FROM links`)[0]?.n, 6, "a classification, never a deletion");
+  /** The host's contained links without their dates. */
+  const undated = () => { const o = c.chromeOf({ host: "h.example" }); assert.ok("links" in o); return o.links.map(({ at, ...x }) => x); };
   /* regenerable by scan: wipe the derived rows and re-derive */
-  const before = JSON.stringify(c.chromeOf({ host: "h.example" }).links.map(({ at, ...x }) => x));
+  const before = JSON.stringify(undated());
   s.sql.exec(`DELETE FROM site_chrome`); s.sql.exec(`DELETE FROM site_chrome_refs`); s.sql.exec(`DELETE FROM link_chrome`);
   const d1 = c.deriveSiteChrome({ host: "h.example", limit: 2 });
   assert.deepEqual([d1.captures, d1.truncated], [2, true]);
   const d2 = c.deriveSiteChrome({ host: "h.example", limit: 2, after: d1.next });
   assert.deepEqual([d2.captures, d2.truncated], [1, false]);
-  assert.equal(JSON.stringify(c.chromeOf({ host: "h.example" }).links.map(({ at, ...x }) => x)), before);
+  assert.equal(JSON.stringify(undated()), before);
   assert.equal(c.navChanges({ host: "h.example" }).lost.length, 1);
 });
 
