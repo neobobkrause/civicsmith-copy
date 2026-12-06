@@ -64,6 +64,7 @@ test("R87 (T44, N870): capture's acts read and write no table of doorbell's, eve
   /** @type {string[]} */
   const seen = [];
   const exec = s.sql.exec;
+  /** @param {string} q @param {unknown[]} a */
   s.sql.exec = (q, ...a) => { seen.push(String(q)); return exec.call(s.sql, q, ...a); };
   try {
     c.migrate();
