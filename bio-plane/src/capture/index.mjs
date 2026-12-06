@@ -3501,14 +3501,94 @@ export class Capture {
    * What a host has served (R24, R25, R26)
    * ==================================================================== */
 
+  /* The kinds the methods below take and answer (capture's own, S4): what a host has served (R24–R26), the platform's ceiling (R23),
+     the event queue (R15, R45), the validators (R73), a source's reachability (R8, R43) and the ops map's parts. A field a caller
+     hands in from a request's body is stated as the body may carry it; a value read back from a table is the `SqlValue` its row holds. */
+  /** @import { Bounds, Ledger } from './ops.mjs' */
+  /** @import { Timings } from '../acquisition/index.mjs' */
+  /** R24: what `siteAssets` is asked: the host, the addresses asked (none: a page of the host's), the page's bound and cursor.
+   *  @typedef {{readonly host?: string | null, readonly addresses?: readonly unknown[] | null, readonly limit?: unknown, readonly after?: unknown}} SiteAssetsAsk */
+  /** R24: one asset of a host as `siteAssets` answers it: its row, with the pages it was seen across.
+   *  @typedef {{readonly [column: string]: SqlValue | undefined, documents: SqlValue, documents_undetermined: SqlValue}} SiteAssetRow */
+  /** R24: `siteAssets`' answer: the host's assets by normalised address and the page's count, bound and cursor; for no host, none.
+   *  @typedef {{host: null, assets: {readonly [norm: string]: SiteAssetRow}} | {host: string, assets: {[norm: string]: SiteAssetRow}, count: number, limit: number | null, truncated: boolean, next: string | null}} SiteAssetsAnswer */
+  /** R25: one resource a capture saw of the host, as `recordSiteAssets` files it: the walk's observation, or a request body's.
+   *  @typedef {{readonly address_norm?: SqlValue, readonly address?: SqlValue, readonly sha256?: SqlValue, readonly content_type?: SqlValue,
+   *    readonly bytes?: SqlValue, readonly kind?: SqlValue, readonly reused?: unknown, readonly reused_from?: unknown}} SiteObservationIn */
+  /** R25: what `recordSiteAssets` is asked.
+   *  @typedef {{readonly host?: string | null, readonly primarySha?: string | null, readonly observations?: readonly (SiteObservationIn | null | undefined)[],
+   *    readonly at?: string | null, readonly limit?: unknown}} SiteAssetsRecordAsk */
+  /** R25: one asset whose bytes changed, and the captures that reused the old ones.
+   *  @typedef {{address_norm: SqlValue, was: SqlValue | undefined, now: SqlValue, reused_by: (SqlValue | undefined)[], reused_by_count: number}} SiteAssetChange */
+  /** R25: `recordSiteAssets`' answer.
+   *  @typedef {{host: null, recorded: 0} | {host: string, recorded: number, added: number, changed: number, changes: SiteAssetChange[], limit: number, truncated: boolean}} SiteAssetsRecorded */
+  /** CAP-4: one reused part of a bundle: its row, and whether its source is recorded.
+   *  @typedef {{readonly [column: string]: SqlValue, reused_from_state: "recorded" | "undetermined"}} SiteReusedPart */
+  /** CAP-4: `reusedParts`' answer. @typedef {{bundleId: null, parts: SiteReusedPart[]} | {bundleId: string, parts: SiteReusedPart[], count: number}} SiteReusedParts */
+  /** R26: one outcome of a ratification's re-fetch of a reused part.
+   *  @typedef {{readonly source_capture?: string | null, readonly address_norm?: string | null, readonly verdict?: string | null, readonly host?: string | null,
+   *    readonly reused_sha?: string | null, readonly observed_sha?: string | null, readonly basis?: string | null}} SiteReuseVerdictIn */
+  /** R26: what `recordReuseVerdicts` is asked.
+   *  @typedef {{readonly bundleId?: string | null, readonly verdicts?: readonly (SiteReuseVerdictIn | null | undefined)[], readonly at?: string | null}} SiteReuseVerdictsAsk */
+  /** R26: a refusal an `observation` listener answered, or its failure. @typedef {ListenerAnswer | {reason: string, module: string, detail: string}} SiteObservationRefusal */
+  /** R26: `recordReuseVerdicts`' answer.
+   *  @typedef {{ok: true, bundleId: string | null, recorded: number, at: string, observation_refusals: SiteObservationRefusal[]}} SiteReuseVerdictsRecorded */
+  /** R26: what `reuseVerdicts` is asked. @typedef {{readonly bundleId?: string | null, readonly sourceCapture?: string | null, readonly limit?: unknown}} SiteReuseVerdictsRead */
+  /** R26: `reuseVerdicts`' answer: the verdicts' rows, by bundle or by source capture.
+   *  @typedef {{bundleId?: string, sourceCapture?: string | null, verdicts: Row[], limit?: number, truncated?: boolean}} SiteReuseVerdicts */
+  /** R24: what `siteChrome` is asked. @typedef {{readonly host?: string | null, readonly threshold?: number, readonly limit?: unknown}} SiteChromeAsk */
+  /** R24: one asset by its recurrence across a host's pages.
+   *  @typedef {{address_norm: SqlValue | undefined, documents: SqlValue | undefined, documents_undetermined: SqlValue, share: number, chrome: boolean}} SiteChromeAsset */
+  /** R24: `siteChrome`'s answer.
+   *  @typedef {{host: null, documents: 0, documents_undetermined: 0, assets: SiteChromeAsset[]}
+   *    | {host: string, documents: SqlValue, documents_undetermined: SqlValue, threshold: number, assets: SiteChromeAsset[], total: number, limit: number,
+   *       truncated: boolean, note: string}} SiteChromeAnswer */
+  /** R23: `captureLimit`'s answer: the ceiling's row, or none observed.
+   *  @typedef {{readonly [column: string]: SqlValue | boolean | undefined, probeDue: boolean, probeEvery: number}
+   *    | {runtime: string, observed: null, probeDue: true, probeEvery: number}} SiteCeiling */
+  /** R23: what `recordCaptureLimit` is asked. @typedef {{readonly runtime?: string, readonly observed?: SqlValue, readonly at?: string | null}} SiteCeilingAsk */
+  /** R23: `recordCaptureLimit`'s answer.
+   *  @typedef {{runtime: string, observed: SqlValue | undefined, recorded: boolean, note?: string, moved?: boolean, samples?: number,
+   *    previous?: SqlValue | undefined, moved_at?: string}} SiteCeilingRecorded */
+  /** R15: what `taskEnqueue` is asked: a request body's fields, or the acquisition act's.
+   *  @typedef {{readonly kind?: string, readonly captureSha?: unknown, readonly subject?: unknown, readonly locator?: unknown, readonly at?: string | null}} TaskEnqueueAsk */
+  /** R15: `taskEnqueue`'s answer.
+   *  @typedef {{ok: false, reason: "BAD_KIND" | "BAD_CAPTURE_SHA", detail: string}
+   *    | {ok: true, queued: boolean, deduped: boolean, kind: string, captureSha: string, enqueued?: string, armedAt: JsonValue | null}} TaskEnqueued */
+  /** R45: what `taskEvents` is asked. @typedef {{readonly limit?: unknown, readonly kind?: string | null, readonly after?: unknown}} TaskEventsAsk */
+  /** R45: one queued event, with its place in the queue's order.
+   *  @typedef {{kind: SqlValue | undefined, captureSha: SqlValue | undefined, subject: SqlValue | undefined, locator: SqlValue | undefined,
+   *    enqueued: SqlValue | undefined, attempts: SqlValue | undefined, lastTry: SqlValue | undefined, cursor: string}} TaskQueued */
+  /** R45: one queued event named, and the instant of an attempt at it. @typedef {{readonly kind?: string, readonly captureSha?: string, readonly at?: string | null}} TaskEventKey */
+  /** R73: the validators a filed direct capture was served with, as `recordValidators` is handed them.
+   *  @typedef {{readonly addressNorm?: unknown, readonly captureSha?: unknown, readonly etag?: string | null, readonly lastModified?: string | null, readonly at?: string | null}} SiteValidatorsIn */
+  /** R73: the validators recorded for one capture. @typedef {{etag: SqlValue, lastModified: SqlValue}} SiteValidators */
+  /** R43: the reachability figures as they stand. @typedef {{failures: number, days: number, minForAge: number}} ReachThresholds */
+  /** R8: one attempt at a document address, as `recordSourceOutcome` is handed it.
+   *  @typedef {{readonly addressNorm?: unknown, readonly outcome?: unknown, readonly status?: number | null, readonly at?: string | null}} ReachOutcomeIn */
+  /** R8: what `sourceReachability` is asked. @typedef {{readonly addressNorm?: string | null, readonly now?: string | null}} ReachAsk */
+  /** R8: the reachability of an address no attempt was recorded at.
+   *  @typedef {{address_norm: string | null, known: false, consecutive_failures: 0, governed_refusals: 0, fallback_eligible: false, thresholds: ReachThresholds, basis: string}} ReachUnknown */
+  /** R8: the reachability of an address, from the facts recorded of it.
+   *  @typedef {{address_norm: SqlValue | undefined, known: true, consecutive_failures: SqlValue | undefined, attempts: SqlValue | undefined,
+   *    failures_total: SqlValue | undefined, governed_refusals: SqlValue | undefined, last_success: SqlValue, last_failure: SqlValue, last_outcome: SqlValue,
+   *    last_status: SqlValue | undefined, first_failure_since: SqlValue, failing_days: number, fallback_eligible: boolean, thresholds: ReachThresholds,
+   *    basis: string}} ReachKnown */
+  /** R8: `sourceReachability`'s answer. @typedef {ReachUnknown | ReachKnown} ReachAnswer */
+  /** R8: `recordSourceOutcome`'s answer.
+   *  @typedef {{ok: false, reason: "NO_ADDRESS"} | {ok: false, reason: "BAD_OUTCOME", detail: string} | ({ok: true, counted: boolean} & ReachAnswer)} ReachRecorded */
+  /** R75: this module's figures. @typedef {{taskQueue: number | null, sourceReachability: number | null}} TaskCounts */
+
   /** R24. Assets this host has served, by normalised address. `documents` counts distinct PAGES, a page being the
    *  primary's DOCUMENT ADDRESS in the receipts (CAP-13): a primary sha is a content hash, so one page whose bytes
    *  changed would otherwise read as two documents. A primary with NO receipt cannot say which page it was: it is
    *  counted apart as `documents_undetermined`, never guessed into `documents`. N90: `limit` (the op always passes
    *  one) answers at most that many in address order, paged by `after`, unless `addresses` names the assets asked;
-   *  the in-process walk (`acquisition` R19) passes none and reads the host whole. */
+   *  the in-process walk (`acquisition` R19) passes none and reads the host whole.
+   *  @param {SiteAssetsAsk} [ask] @returns {SiteAssetsAnswer | {ok: false, reason: "BAD_CURSOR", detail: string}} */
   siteAssets({ host, addresses = [], limit = null, after = null } = {}) {
     if (!host) return { host: null, assets: {} };
+    /** @type {{[norm: string]: SiteAssetRow}} */
     const out = {};
     const want = addresses && addresses.length ? [...new Set(addresses.map(String))] : null;
     const cap = limit == null || want ? null : limitOf(limit);
@@ -3522,8 +3602,9 @@ export class Capture {
     if (want) found = this.#rows(`SELECT * FROM site_assets WHERE host = ? AND address_norm IN (SELECT value FROM json_each(?))
                                   ORDER BY address_norm LIMIT ?`, host, JSON.stringify(want), window);
     else found = this.#rows(`SELECT * FROM site_assets WHERE host = ? AND address_norm > ? ORDER BY address_norm LIMIT ?`,
-                            host, from[0], window);
+                            host, from[0] ?? "", window);
     const page = found.slice(0, bound);
+    /** @type {Map<SqlValue | undefined, Row>} */
     const counts = new Map();
     if (page.length)
       for (const c of this.#rows(
@@ -3534,10 +3615,10 @@ export class Capture {
         host, JSON.stringify(page.map((r) => r.address_norm)), page.length)) counts.set(c.address_norm, c);
     for (const r of page) {
       const c = counts.get(r.address_norm);
-      out[r.address_norm] = { ...r, documents: (c && c.pages) || 0, documents_undetermined: (c && c.unlocated) || 0 };
+      out[String(r.address_norm)] = { ...r, documents: (c && c.pages) || 0, documents_undetermined: (c && c.unlocated) || 0 };
     }
     return { host, assets: out, count: page.length, limit: cap, truncated: found.length > bound,
-             next: found.length > bound ? cursorOf([page[page.length - 1].address_norm]) : null };
+             next: found.length > bound ? cursorOf([String(page[page.length - 1]?.address_norm)]) : null };
   }
 
   /** R25. File what a capture saw of a host. When an address comes back with different bytes, that is a dated fact
@@ -3546,7 +3627,8 @@ export class Capture {
    *  cost). A fetched asset's `last_fetched_by` names the capture whose fetch it was; a reuse never moves it
    *  (CAP-14), and a reused part's source is the reusing capture's own record. N90: every change is counted and
    *  every posthoc verdict appended, but the answer lists at most `limit` changes, each naming at most `limit`
-   *  reusers, and says when either was cut. */
+   *  reusers, and says when either was cut.
+   *  @param {SiteAssetsRecordAsk} [ask] @returns {SiteAssetsRecorded} */
   recordSiteAssets({ host, primarySha, observations = [], at = null, limit = null } = {}) {
     return this.#tx(() => {
       if (!host || !primarySha) return { host: null, recorded: 0 };
@@ -3554,7 +3636,9 @@ export class Capture {
       const cap = limitOf(limit);
       let truncated = false;
       let added = 0, changedCount = 0;
+      /** @type {SiteAssetChange[]} */
       const changed = [];
+      /** @param {SiteObservationIn} o @returns {string | null} */
       const fromObs = (o) => (typeof o.reused_from === "string" && HEX64.test(o.reused_from)) ? o.reused_from : null;
       for (const o of observations) {
         if (!o || !o.address_norm || !o.sha256) continue;
@@ -3587,7 +3671,7 @@ export class Capture {
             const reusedBy = this.#rows(`SELECT primary_sha FROM site_asset_refs WHERE host = ? AND address_norm = ? AND reused = 1
                                           ORDER BY primary_sha LIMIT ?`, host, o.address_norm, cap + 1);
             const count = Number(this.#one(`SELECT COUNT(*) AS n FROM site_asset_refs WHERE host = ? AND address_norm = ? AND reused = 1`,
-                                           host, o.address_norm).n);
+                                           host, o.address_norm)?.n);
             if (reusedBy.length > cap) truncated = true;
             changed.push({ address_norm: o.address_norm, was: cur.sha256, now: o.sha256,
                            reused_by: reusedBy.slice(0, cap).map((a) => a.primary_sha), reused_by_count: count });
@@ -3612,7 +3696,8 @@ export class Capture {
 
   /** CAP-4: the reused subresource PARTS of a bundle, so ratification can re-fetch each. Scoped to THIS bundle by
    *  the register (provenance R48's read contract). `reused_from` is read from the reusing capture's own ref row;
-   *  NULL is stated as `reused_from_state: "undetermined"`, never inferred. */
+   *  NULL is stated as `reused_from_state: "undetermined"`, never inferred.
+   *  @param {string | null | undefined} bundleId @returns {SiteReusedParts} */
   reusedParts(bundleId) {
     if (!bundleId) return { bundleId: null, parts: [] };
     const parts = this.#rows(
@@ -3621,7 +3706,7 @@ export class Capture {
          FROM site_asset_refs ar JOIN register r ON r.capture_sha = ar.primary_sha
          LEFT JOIN site_assets sa ON sa.host = ar.host AND sa.address_norm = ar.address_norm
         WHERE r.bundle_id = ? AND ar.reused = 1 ORDER BY ar.host, ar.address_norm`, bundleId)
-      .map((p) => ({ ...p, reused_from_state: p.reused_from ? "recorded" : "undetermined" }));
+      .map(/** @param {Row} p @returns {SiteReusedPart} */ (p) => ({ ...p, reused_from_state: p.reused_from ? "recorded" : "undetermined" }));
     return { bundleId, parts, count: parts.length };
   }
 
@@ -3629,11 +3714,13 @@ export class Capture {
    *  document-level observation each maps to (OBSERVATION-LOG-DESIGN §4.1 row 3; no new words: confirmed →
    *  PRESENT unchanged, changed → PRESENT changed, unreachable → LOOKED_INDETERMINATE, not_attempted → NO ROW,
    *  because a look not taken is NEVER_LOOKED, the absence of a row) is handed to the `observation` listener;
-   *  refusals are collected and reported, never thrown. */
+   *  refusals are collected and reported, never thrown.
+   *  @param {SiteReuseVerdictsAsk} [ask] @returns {SiteReuseVerdictsRecorded} */
   recordReuseVerdicts({ bundleId = null, verdicts = [], at = null } = {}) {
     return this.#tx(() => {
       const now = at || stampSecond(this.#instant());
       let recorded = 0;
+      /** @type {SiteObservationRefusal[]} */
       const refusals = [];
       for (const v of verdicts) {
         if (!v || !v.source_capture || !v.address_norm || !v.verdict) continue;
@@ -3661,7 +3748,8 @@ export class Capture {
   }
 
   /** R26, N90. The reuse verdicts, newest first, by bundle (ratify) or by source capture (which also surfaces the free
-   *  posthoc verdicts), at most `limit`. */
+   *  posthoc verdicts), at most `limit`.
+   *  @param {SiteReuseVerdictsRead} [ask] @returns {SiteReuseVerdicts} */
   reuseVerdicts({ bundleId = null, sourceCapture = null, limit = null } = {}) {
     const cols = "source_capture, bundle_id, host, address_norm, phase, verdict, reused_sha, observed_sha, basis, at";
     const cap = limitOf(limit);
@@ -3673,7 +3761,8 @@ export class Capture {
 
   /** R24. Asset chrome by RECURRENCE across a host's pages (CAP-13: a page is its document address), a ratio, not a
    *  boolean: the threshold is the caller's. Primaries with no page on record enter neither side. N90: at most
-   *  `limit` assets, most-recurring first, with the host's `total`; `documents` are the host's, never the page's. */
+   *  `limit` assets, most-recurring first, with the host's `total`; `documents` are the host's, never the page's.
+   *  @param {SiteChromeAsk} [ask] @returns {SiteChromeAnswer} */
   siteChrome({ host, threshold = 0.6, limit = null } = {}) {
     if (!host) return { host: null, documents: 0, documents_undetermined: 0, assets: [] };
     const cap = limitOf(limit);
@@ -3682,7 +3771,7 @@ export class Capture {
          FROM site_asset_refs r LEFT JOIN captured_locators cl ON cl.capture_sha = r.primary_sha WHERE r.host = ?`, host);
     const documents = (d && d.pages) || 0;
     const undetermined = (d && d.unlocated) || 0;
-    const total = Number(this.#one(`SELECT COUNT(DISTINCT address_norm) AS n FROM site_asset_refs WHERE host = ?`, host).n);
+    const total = Number(this.#one(`SELECT COUNT(DISTINCT address_norm) AS n FROM site_asset_refs WHERE host = ?`, host)?.n);
     /* Most-recurring first: `share` is `pages / documents` over one host, so ordering by pages IS ordering by share. */
     const found = this.#rows(
       `SELECT r.address_norm AS address_norm, COUNT(DISTINCT cl.address_norm) AS pages,
@@ -3690,12 +3779,12 @@ export class Capture {
          FROM site_asset_refs r LEFT JOIN captured_locators cl ON cl.capture_sha = r.primary_sha
         WHERE r.host = ? GROUP BY r.address_norm ORDER BY pages DESC, r.address_norm LIMIT ?`, host, cap + 1);
     const assets = found.slice(0, cap).map((r) => {
-      const share = documents ? r.pages / documents : 0;
+      const share = documents ? Number(r.pages) / Number(documents) : 0;
       return { address_norm: r.address_norm, documents: r.pages, documents_undetermined: r.unlocated || 0, share,
-               chrome: documents >= 3 && share >= threshold };
+               chrome: Number(documents) >= 3 && share >= threshold };
     });
     return { host, documents, documents_undetermined: undetermined, threshold, assets, total, limit: cap, truncated: found.length > cap,
-             note: say(documents < 3 ? "capture.note.fewer_three_documents" : "capture.note.chrome_means_address")
+             note: say(Number(documents) < 3 ? "capture.note.fewer_three_documents" : "capture.note.chrome_means_address")
                + (undetermined ? say("capture.note.further_capture_host", { undetermined, s: undetermined === 1 ? "" : "s" }) : "") };
   }
 
@@ -3704,15 +3793,17 @@ export class Capture {
    * ==================================================================== */
 
   /** R23. The ceiling is learned by being refused, never declared; `probeDue` deliberately discards it every so
-   *  often and runs to refusal again. */
+   *  often and runs to refusal again.
+   *  @param {string} [runtime] @returns {SiteCeiling} */
   captureLimit(runtime = "subrequests") {
     const r = this.#one(`SELECT * FROM capture_limits WHERE runtime = ?`, runtime);
-    return r ? { ...r, probeDue: r.since_probe >= PROBE_EVERY, probeEvery: PROBE_EVERY }
+    return r ? { ...r, probeDue: Number(r.since_probe) >= PROBE_EVERY, probeEvery: PROBE_EVERY }
              : { runtime, observed: null, probeDue: true, probeEvery: PROBE_EVERY };
   }
 
   /** R23. A run never refused is NOT evidence about where the ceiling is: it only advances the counter. A ceiling
-   *  that MOVED keeps the old value and the date ("51 until Tuesday, now 1000" is the fact worth acting on). */
+   *  that MOVED keeps the old value and the date ("51 until Tuesday, now 1000" is the fact worth acting on).
+   *  @param {SiteCeilingAsk} [ask] @returns {SiteCeilingRecorded} */
   recordCaptureLimit({ runtime = "subrequests", observed = null, at = null } = {}) {
     return this.#tx(() => {
       const now = at || stampSecond(this.#instant());
@@ -3729,7 +3820,7 @@ export class Capture {
       }
       if (cur.observed === observed) {
         this.#sql.exec(`UPDATE capture_limits SET observed_at = ?, samples = samples + 1, since_probe = 0 WHERE runtime = ?`, now, runtime);
-        return { runtime, observed, recorded: true, moved: false, samples: cur.samples + 1 };
+        return { runtime, observed, recorded: true, moved: false, samples: Number(cur.samples) + 1 };
       }
       this.#sql.exec(`UPDATE capture_limits SET previous = observed, moved_at = ?, observed = ?, observed_at = ?, samples = 1, since_probe = 0
                       WHERE runtime = ?`, now, observed, now, runtime);
@@ -3748,7 +3839,8 @@ export class Capture {
    * ==================================================================== */
 
   /** R15. Bounds what it accepts, records no decision, idempotent on (kind, capture_sha); every enqueue (a dedupe
-   *  included, since the consumer still owes it a drain) calls the `task` listeners (R44), which arm the drain. */
+   *  included, since the consumer still owes it a drain) calls the `task` listeners (R44), which arm the drain.
+   *  @param {TaskEnqueueAsk} [ask] @returns {Promise<TaskEnqueued>} */
   async taskEnqueue({ kind = "authority-undetermined", captureSha = null, subject = "", locator = null, at = null } = {}) {
     if (!TASK_KINDS.includes(kind)) return { ok: false, reason: "BAD_KIND", detail: localize("capture.index.kind_must_be_one_of", "kind must be one of: {TASK_KINDS}", { TASK_KINDS: String(TASK_KINDS.join(", ")) }) };
     if (typeof captureSha !== "string" || !HEX64.test(captureSha))
@@ -3764,7 +3856,8 @@ export class Capture {
       return held;
     });
     const heard = await this.#emit("task", { kind, captureSha, subject: text, locator: loc, enqueued: now, deduped: !!existing });
-    const armedAt = heard.map((h) => h.ok && h.result && h.result.armedAt).find((x) => x != null) ?? null;
+    const armedAt = heard.map((h) => h.ok && h.result && (typeof h.result === "object" && !Array.isArray(h.result) && !(h.result instanceof Promise)
+      ? h.result.armedAt : undefined)).find((x) => x != null) ?? null;
     return existing ? { ok: true, queued: false, deduped: true, kind, captureSha, armedAt }
                     : { ok: true, queued: true, deduped: false, kind, captureSha, enqueued: now, armedAt };
   }
@@ -3773,7 +3866,8 @@ export class Capture {
    *  so each drainer reads its own (T35: `tasks` drains `authority-undetermined`, the daemon `archive-unpack`).
    *  (T36-41, N740) Each event carries `cursor`, its place in that order (`kind` breaks a tie of the same instant and
    *  digest); with `after`, only the events past that place, whether or not its event is still queued, so a drainer that
-   *  leaves `limit` events at the head reaches the ones behind them. An `after` that is not such a cursor reads from the head. */
+   *  leaves `limit` events at the head reaches the ones behind them. An `after` that is not such a cursor reads from the head.
+   *  @param {TaskEventsAsk} [ask] @returns {TaskQueued[]} */
   taskEvents({ limit = 50, kind = null, after = null } = {}) {
     try {
       const n = Math.max(0, Math.min(1000, Math.trunc(Number(limit)) || 0));
@@ -3781,28 +3875,30 @@ export class Capture {
       const at = taskCursorPlace(after);
       const where = [one ? "kind = ?" : "1=1",
                      at ? "(enqueued > ? OR (enqueued = ? AND (capture_sha > ? OR (capture_sha = ? AND kind > ?))))" : "1=1"];
-      const args = [...(one ? [kind] : []), ...(at ? [at.enqueued, at.enqueued, at.captureSha, at.captureSha, at.kind] : [])];
+      const args = [...(one ? [kind] : []), ...(at ? [at.enqueued ?? "", at.enqueued ?? "", at.captureSha ?? "", at.captureSha ?? "", at.kind ?? ""] : [])];
       return this.#rows(`SELECT kind, capture_sha, subject, locator, enqueued, attempts, last_try FROM task_queue
                           WHERE ${where.join(" AND ")} ORDER BY enqueued, capture_sha, kind LIMIT ?`, ...args, n)
         .map((r) => ({ kind: r.kind, captureSha: r.capture_sha, subject: r.subject, locator: r.locator,
                        enqueued: r.enqueued, attempts: r.attempts, lastTry: r.last_try,
-                       cursor: taskCursorOf(r.enqueued, r.capture_sha, r.kind) }));
+                       cursor: taskCursorOf(String(r.enqueued), String(r.capture_sha), String(r.kind)) }));
     } catch { return []; }
   }
 
-  /** R45; with `kind`, that kind's count only. */
+  /** R45; with `kind`, that kind's count only.
+   *  @param {{readonly kind?: string | null}} [ask] @returns {number} */
   taskEventCount({ kind = null } = {}) {
     try {
       const one = typeof kind === "string" && kind;
-      return Number(this.#one(`SELECT COUNT(*) AS n FROM task_queue WHERE ${one ? "kind = ?" : "1=1"}`, ...(one ? [kind] : [])).n);
+      return Number(this.#one(`SELECT COUNT(*) AS n FROM task_queue WHERE ${one ? "kind = ?" : "1=1"}`, ...(one ? [kind] : []))?.n);
     } catch { return 0; }
   }
 
-  /** R45 */
+  /** R45
+   *  @param {TaskEventKey} [key] @returns {{found: boolean}} */
   taskEventAttempt({ kind, captureSha, at } = {}) {
     try {
       return this.#tx(() => {
-        if (!this.#one(`SELECT 1 AS x FROM task_queue WHERE kind=? AND capture_sha=?`, kind, captureSha)) return { found: false };
+        if (!this.#one(`SELECT 1 AS x FROM task_queue WHERE kind=? AND capture_sha=?`, kind ?? null, captureSha ?? null)) return { found: false };
         this.#sql.exec(`UPDATE task_queue SET attempts = attempts + 1, last_try = ? WHERE kind=? AND capture_sha=?`,
                        at ?? stampSecond(this.#instant()), kind, captureSha);
         return { found: true };
@@ -3810,11 +3906,12 @@ export class Capture {
     } catch { return { found: false }; }
   }
 
-  /** R45 */
+  /** R45
+   *  @param {TaskEventKey} [key] @returns {{found: boolean}} */
   taskEventRemove({ kind, captureSha } = {}) {
     try {
       return this.#tx(() => {
-        if (!this.#one(`SELECT 1 AS x FROM task_queue WHERE kind=? AND capture_sha=?`, kind, captureSha)) return { found: false };
+        if (!this.#one(`SELECT 1 AS x FROM task_queue WHERE kind=? AND capture_sha=?`, kind ?? null, captureSha ?? null)) return { found: false };
         this.#sql.exec(`DELETE FROM task_queue WHERE kind=? AND capture_sha=?`, kind, captureSha);
         return { found: true };
       });
@@ -3827,7 +3924,8 @@ export class Capture {
 
   /** R73 (`acquisition` R22): what the source sent about the bytes of the capture this fetch filed (`ETag`, `Last-Modified`), under the
    *  document address. Written by the acquisition act on every filed direct capture; a later write for the same pair
-   *  replaces it. Never throws. */
+   *  replaces it. Never throws.
+   *  @param {SiteValidatorsIn} [given] @returns {{recorded: boolean}} */
   recordValidators({ addressNorm, captureSha, etag = null, lastModified = null, at = null } = {}) {
     try {
       if (typeof addressNorm !== "string" || !addressNorm || typeof captureSha !== "string" || !HEX64.test(captureSha))
@@ -3841,11 +3939,12 @@ export class Capture {
   }
 
   /** R73 (`acquisition` R22): the validators recorded for one capture at one document address, or null when none was sent or none is
-   *  recorded. Never throws. */
+   *  recorded. Never throws.
+   *  @param {{readonly addressNorm?: string, readonly captureSha?: string}} [ask] @returns {SiteValidators | null} */
   validatorsOf({ addressNorm, captureSha } = {}) {
     try {
       const r = this.#one(`SELECT etag, last_modified FROM capture_validators WHERE address_norm = ? AND capture_sha = ?`,
-                          addressNorm, captureSha);
+                          addressNorm ?? null, captureSha ?? null);
       return r && (r.etag || r.last_modified) ? { etag: r.etag || null, lastModified: r.last_modified || null } : null;
     } catch { return null; }
   }
@@ -3855,9 +3954,12 @@ export class Capture {
    * ==================================================================== */
 
   /** R43, R8 (K120 (3)): the three figures as they stand, instance settings in record-core (`getSetting`), a
-   *  setting not set answering its default. A value that is not a number at or above its floor is never obeyed. */
+   *  setting not set answering its default. A value that is not a number at or above its floor is never obeyed.
+   *  @returns {ReachThresholds} */
   reachabilityThresholds() {
+    /** @param {string} name @returns {unknown} */
     const get = (name) => { try { return this.core && typeof this.core.getSetting === "function" ? this.core.getSetting(name) : null; } catch { return null; } };
+    /** @param {unknown} v @param {number} dflt @param {number} min @returns {number} */
     const pick = (v, dflt, min) => { const n = Number(v); return v != null && v !== "" && Number.isFinite(n) && n >= min ? n : dflt; };
     return { failures: pick(get(REACHABILITY_SETTINGS.failures), REACHABILITY_DEFAULTS.failures, 1),
              days: pick(get(REACHABILITY_SETTINGS.days), REACHABILITY_DEFAULTS.days, 0),
@@ -3865,8 +3967,10 @@ export class Capture {
   }
 
   /** `acquisition` R19 (K120 (3)): the subresource stagger, an instance setting in record-core in milliseconds; not set, a jittered
-   *  50–250 ms. */
+   *  50–250 ms.
+   *  @returns {number} */
   subresourceStaggerMs() {
+    /** @type {unknown} */
     let v = null;
     try { v = this.core && typeof this.core.getSetting === "function" ? this.core.getSetting(SUBRESOURCE_STAGGER_SETTING) : null; } catch { v = null; }
     const n = Number(v);
@@ -3875,10 +3979,11 @@ export class Capture {
 
   /** R8. One attempt at one document address. A governed refusal is counted in its own column and never as a
    *  failure: the silence is ours. Every recorded outcome is then handed to the `source-outcome` listeners (R44),
-   *  which is how monitoring's alarm is armed on a counted failure. */
+   *  which is how monitoring's alarm is armed on a counted failure.
+   *  @param {ReachOutcomeIn} [given] @returns {Promise<ReachRecorded>} */
   async recordSourceOutcome({ addressNorm = null, outcome = null, status = null, at = null } = {}) {
     if (typeof addressNorm !== "string" || addressNorm === "") return { ok: false, reason: "NO_ADDRESS" };
-    if (!SOURCE_OUTCOMES.includes(outcome))
+    if (typeof outcome !== "string" || !SOURCE_OUTCOMES.includes(outcome))
       return { ok: false, reason: "BAD_OUTCOME", detail: localize("capture.index.outcome_must_be_one_of", "outcome must be one of: {SOURCE_OUTCOMES}", { SOURCE_OUTCOMES: String(SOURCE_OUTCOMES.join(", ")) }) };
     const now = at && ISO_INSTANT.test(at) ? at : stampSecond(this.#instant());
     const st = Number.isInteger(status) ? status : null;
@@ -3904,7 +4009,8 @@ export class Capture {
   /** R8. The reachability of one address and whether the fallback threshold is met, with the facts it is computed
    *  from. Staleness runs from the FIRST failure of the current run, and the age arm needs corroboration. R90 (N983): an
    *  in-plane caller (`monitoring`'s archive tick) may pass its own `now`; with none (the route never passes one, its
-   *  answer may gate an archive fallback) it is judged at this module's clock (`captureOf`'s `now`). */
+   *  answer may gate an archive fallback) it is judged at this module's clock (`captureOf`'s `now`).
+   *  @param {ReachAsk} [ask] @returns {ReachAnswer} */
   sourceReachability({ addressNorm = null, now = null } = {}) {
     const row = this.#one(`SELECT * FROM source_reachability WHERE address_norm=?`, addressNorm);
     const TH = this.reachabilityThresholds();
@@ -3912,10 +4018,10 @@ export class Capture {
       return { address_norm: addressNorm, known: false, consecutive_failures: 0, governed_refusals: 0,
                fallback_eligible: false, thresholds: TH, basis: say("capture.basis.attempt_address_ever") };
     const at = now && ISO_INSTANT.test(now) ? now : stampSecond(this.#instant());
-    const byCount = row.consecutive_failures >= TH.failures;
-    const since = row.first_failure_since ? Date.parse(row.first_failure_since) : null;
+    const byCount = Number(row.consecutive_failures) >= TH.failures;
+    const since = row.first_failure_since ? Date.parse(String(row.first_failure_since)) : null;
     const staleDays = since === null ? 0 : (Date.parse(at) - since) / 86400000;
-    const byAge = row.consecutive_failures >= TH.minForAge && staleDays >= TH.days;
+    const byAge = Number(row.consecutive_failures) >= TH.minForAge && staleDays >= TH.days;
     return {
       address_norm: row.address_norm, known: true, consecutive_failures: row.consecutive_failures,
       attempts: row.attempts, failures_total: row.failures_total,
@@ -3932,7 +4038,7 @@ export class Capture {
         : byAge
           ? say("capture.basis.failing_since_days", { first_failure_since: row.first_failure_since, stale_days: Math.floor(staleDays),
                                                       days: TH.days, min_for_age: TH.minForAge })
-          : row.governed_refusals > 0 && row.consecutive_failures === 0
+          : Number(row.governed_refusals) > 0 && row.consecutive_failures === 0
             ? say("capture.basis.eligible_governed_refusal", { governed_refusals: row.governed_refusals })
             : row.consecutive_failures === 1 && staleDays >= TH.days
               ? say("capture.basis.eligible_failing_days", { stale_days: Math.floor(staleDays) })
@@ -3950,17 +4056,20 @@ export class Capture {
   /** R75: `taskQueue` (the `task_queue` rows) and `sourceReachability` (the `source_reachability` rows), as the legacy
    *  store's `#counts` took them. Neither table names a bundle, so `hid` (the bundles the caller may not see) leaves
    *  no row out and each figure counts every row. A figure that cannot be read is null, never zero. Synchronous;
-   *  writes nothing; never throws. */
+   *  writes nothing; never throws.
+   *  @param {Hid | null} [hid] @returns {TaskCounts} */
   counts(hid = null) {
+    /** @param {string} table @returns {number | null} */
     const n = (table) => {
-      try { const v = Number(this.#one(`SELECT count(*) AS c FROM ${table}`).c); return Number.isFinite(v) ? v : null; }
+      try { const v = Number(this.#one(`SELECT count(*) AS c FROM ${table}`)?.c); return Number.isFinite(v) ? v : null; }
       catch { return null; }
     };
     return { taskQueue: n("task_queue"), sourceReachability: n("source_reachability") };
   }
 }
 
-/** Whether a purge declaration names one of this module's tables (record-core R21: each owner declares its own). */
+/** Whether a purge declaration names one of this module's tables (record-core R21: each owner declares its own).
+ *  @param {string | DeclaredTable} t a table's name, or its declaration @returns {boolean} */
 export function captureOwns(t) {
   const name = typeof t === "string" ? t : t && t.name;
   return CAPTURE_PURGED_TABLES.includes(name) || CAPTURE_EXEMPT_TABLES.includes(name);
@@ -3971,15 +4080,25 @@ export function captureOwns(t) {
    stamps; `body` the parsed body; `h` the handler's in-process parts (R73; K4226), of which `timings` is forwarded to
    `acquire` as its `opts.timings` when given. N90: every read a route answers is bounded here, whatever the caller omits (`limit`
    defaults to READ_LIMIT's), and pages by `after`. */
+/** A store request's body as an arm reads it: a JSON object's fields as sent (a part's raw bytes, R113, are handed on unread).
+ *  @typedef {{readonly [field: string]: JsonValue | undefined}} OpsFields */
+/** The handler's in-process parts (R73, R111, R113, R115): the ceilings a test lowers, the evidence store's key of a digest, the byte
+ *  ledger, and the stage times `acquire` fills (capture's own kinds of what the composition root hands in, `ops.mjs`' where they fit).
+ *  @typedef {{readonly bounds?: Bounds | null, readonly key?: ((sha: string) => string) | null, readonly ledger?: Ledger | null, readonly timings?: Timings | null}} OpsParts */
+/** @param {Capture} c @param {URL} url the store request's address, with the control plane's stamps in its query
+ *  @param {OpsFields | null | undefined} body the parsed body @param {{readonly [binding: string]: unknown} | null | undefined} env the store's environment
+ *  @param {OpsParts} [h] */
 export function captureOps(c, url, body, env, h = {}) {
   /* R115: the store's environment is the instance clock's source (`BIO_NOW_MS`), so every op this map answers reads it */
   if (env && typeof env === "object") c.clockEnv = env;
+  /** @param {string} k @returns {string | null} */
   const q = (k) => url.searchParams.get(k);
+  /** @returns {string | null | undefined} */
   const viewerOf = () => (url.searchParams.has("viewer") ? q("viewer") : undefined);
   const page = { limit: q("limit") || READ_LIMIT.default, after: q("after") || null };
   return {
     capturelimit: () => c.captureLimit(q("runtime") || "subrequests"),
-    siteassets: () => { const a = body || { host: q("host") }; return c.siteAssets({ after: page.after, ...a, limit: a.limit ?? page.limit }); },
+    siteassets: () => { /** @type {OpsFields} */ const a = body || { host: q("host") }; return c.siteAssets({ after: page.after, ...a, limit: a.limit ?? page.limit }); },
     recordsiteassets: () => c.recordSiteAssets(body || {}),
     reusedparts: () => c.reusedParts(q("id")),
     recordreuseverdicts: () => c.recordReuseVerdicts(body || {}),
