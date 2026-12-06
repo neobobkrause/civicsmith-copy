@@ -13,12 +13,27 @@ import { acquisitionOf, memberOf as acquisitionMemberOf } from "../../../src/acq
 import { PROVENANCE_SCHEMA } from "../../../src/provenance/schema.mjs";
 import { EARNED_CAPTURE_CEILING } from "../../../src/record-grammar/index.mjs";
 
+/** @import { Capture, OpsFields } from '../../../src/capture/index.mjs' */
+/** @import { RecordCore, Row, SqlHandle } from '../../../src/record-core/index.mjs' */
+/** @import { FixtureProvenance } from '../acquisition/fixture.mjs' */
+/** @import { ZipEntry } from '../../make-zip.mjs' */
+/** @import { DatabaseSync } from 'node:sqlite' */
+
 const URL1 = "https://files.example/set.zip";
 const ADMIN = "class:admin";
-const route = (c, name, qs = "", body = null) => captureOps(c, new URL(`http://x/${name}?${qs}`), body, c.env)[name]();
+/** The store's routes for one request; the test calls the arm it means by its written-out name.
+ *  @param {Capture} c @param {string} name @param {string} [qs] @param {OpsFields | null} [body] */
+const ops = (c, name, qs = "", body = null) => captureOps(c, new URL(`http://x/${name}?${qs}`), body, c.env);
+
+/** The world the tests stand up: this module's fixture, and provenance as acquisition's tests stand it in.
+ *  @typedef {{readonly s: {readonly db: DatabaseSync, readonly sql: SqlHandle, readonly transactionSync: <T>(fn: () => T) => T},
+ *             readonly c: Capture, readonly core: RecordCore, readonly rows: (q: string, ...a: unknown[]) => Row[],
+ *             readonly prov: FixtureProvenance}} World */
+/** The held list's rows by document, as a test reads them. @typedef {{readonly ok: true, readonly held: readonly {readonly bundle_id: string}[]} | {readonly ok: false}} HeldPage */
 
 /* A world: this module's fixture, provenance as acquisition's tests stand it in (receipts, grade, homes), and acquisition's
    instance over the same storage handed to the store as `acquisition`. Members m1 and m2; project PROJ-1 is m1's. */
+/** @returns {World} */
 function world() {
   const f = fresh({ evidence: bucket(), env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
   for (const t of PROVENANCE_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";")) if (t.trim()) f.s.db.exec(t);
@@ -33,6 +48,8 @@ function world() {
 }
 /* Capture an archive through `acquire` (a member session, m1), which opens it (acquisition R40), then promote it and
    its files as the control plane does: an Information document at `collected` for each, in `project`. */
+/** @param {World} w @param {ZipEntry[]} entries
+ *  @param {{url?: string, id?: string, project?: string | null, created?: string}} [options] */
 async function captured(w, entries, { url = URL1, id = "ZIP", project = null, created = "2026-03-01T00:00:00Z" } = {}) {
   const z = makeZip(entries);
   const net = network({ [url]: () => new Response(z, { headers: { "content-type": "application/zip" } }) });
@@ -40,6 +57,7 @@ async function captured(w, entries, { url = URL1, id = "ZIP", project = null, cr
   try { r = await w.c.acquire({ locator: url }, { cls: "member", member: true, sessMember: "m1", storeName: "bio" }); }
   finally { net.restore(); }
   assert.equal(r.body.ok, true);
+  /** @param {string} bundleId @param {string} digest @param {string} title */
   const promote = (bundleId, digest, title) => {
     w.s.sql.exec(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version, project)
                   VALUES (?, 'information', 'g', ?, 'collected', ?, ?, 'x', 1, ?)`, bundleId, title, created, created, project);
@@ -52,11 +70,13 @@ async function captured(w, entries, { url = URL1, id = "ZIP", project = null, cr
   return { z, digest: sha(z), unpacked: r.body.unpack, files: docs.map((d) => ({ index: d.container.index, sha256: d.capture.sha256, id: `INFO-${id}-${d.container.index}` })) };
 }
 /* A plain held document, not from any archive. */
+/** @param {World} w @param {string} id @param {{created?: string, project?: string | null}} [options] */
 function plain(w, id, { created = "2026-01-01T00:00:00Z", project = null } = {}) {
   w.s.sql.exec(`INSERT INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version, project)
                 VALUES (?, 'information', 'g', ?, 'collected', ?, ?, 'x', 1, ?)`, id, `title ${id}`, created, created, project);
 }
-const ids = (r) => r.held.map((x) => x.bundle_id);
+/** The held list's rows by document (a refusal has none to name). @param {HeldPage} r */
+const ids = (r) => { assert.ok(r.ok); return r.held.map((x) => x.bundle_id); };
 
 test("R77 (DEC-167 (8)): an archive's document is one row carrying acquisition's summary and its held files beside it, in index order, each {document, sha256, index, name, grade, eligible}; the files are not rows of their own", async () => {
   const w = world();
@@ -64,22 +84,30 @@ test("R77 (DEC-167 (8)): an archive's document is one row carrying acquisition's
   const a = await captured(w, [{ name: "dir/", data: "", method: 0 }, { name: "b.txt", data: "bee" }, { name: "a.txt", data: "ay" }]);
   assert.equal(a.files.length, 2, "two files cut out and filed");
   const r = await w.c.heldCaptures({ viewer: ADMIN, now: "2026-03-11T00:00:00Z" });
+  assert.ok(r.ok);
   assert.deepEqual(ids(r), ["INFO-PLAIN", "INFO-ZIP"], "the archive is one row; its files are beside it, not rows");
   const row = r.held.find((x) => x.bundle_id === "INFO-ZIP");
+  assert.ok(w.c.acquisition && row && "age_days" in row);
   const list = await w.c.acquisition.archiveList({ archiveSha: a.digest, viewer: ADMIN });
+  assert.ok(list.ok && row.archive && "entries" in row.archive);
   assert.deepEqual(row.archive, { sha256: a.digest, entries: 3, filed: 2, already_held: 0, not_filed: 0, waiting: 0 });
   assert.equal(row.archive.entries, list.archive.entries);
   assert.deepEqual(row.files, [
     { document: "INFO-ZIP-1", sha256: sha("bee"), index: 1, name: "b.txt", grade: EARNED_CAPTURE_CEILING, eligible: null },
     { document: "INFO-ZIP-2", sha256: sha("ay"), index: 2, name: "a.txt", grade: EARNED_CAPTURE_CEILING, eligible: null }]);
   assert.deepEqual([row.files_total, row.files_truncated], [2, false]);
-  assert.equal(r.held.find((x) => x.bundle_id === "INFO-PLAIN").archive, undefined, "a document of no archive carries no archive field");
+  const plainRow = r.held.find((x) => x.bundle_id === "INFO-PLAIN");
+  assert.ok(plainRow && "age_days" in plainRow);
+  assert.equal(plainRow.archive, undefined, "a document of no archive carries no archive field");
   /* R78's examination is asked of each file too */
   const w2 = world();
   const b = await captured(w2, [{ name: "x.txt", data: "ex" }]);
   w2.c.registerReader("batch-examination", "ratification", (id) => (id === b.files[0].id ? { eligible: true } : { eligible: false, class: "crucial", reason: "r" }));
-  const row2 = (await w2.c.heldCaptures({ viewer: ADMIN })).held[0];
-  assert.deepEqual([row2.eligible, row2.files[0].eligible], [false, true]);
+  const page2 = await w2.c.heldCaptures({ viewer: ADMIN });
+  assert.ok(page2.ok);
+  const row2 = page2.held[0];
+  assert.ok(row2 && "age_days" in row2 && row2.files);
+  assert.deepEqual([row2.eligible, row2.files[0]?.eligible], [false, true]);
 });
 
 test("R77: `limit` counts rows, never files: a page of one row holds an archive and all its files, and paging visits every row once, skipping no row and never listing a file beside its archive as a row", async () => {
@@ -89,18 +117,25 @@ test("R77: `limit` counts rows, never files: a page of one row holds an archive 
   plain(w, "INFO-B", { created: "2026-04-01T00:00:00Z" });
   const whole = ids(await w.c.heldCaptures({ viewer: ADMIN }));
   assert.deepEqual(whole, ["INFO-A", "INFO-ZIP", "INFO-B"]);
+  /** @type {string[]} */
   const seen = [];
+  /** @type {string | null} */
   let after = null;
   for (let n = 0; n < 10; n++) {
     const p = await w.c.heldCaptures({ viewer: ADMIN, limit: 1, after });
+    assert.ok(p.ok);
     assert.equal(p.held.length, 1);
     seen.push(...ids(p));
-    if (p.held[0].bundle_id === "INFO-ZIP") assert.equal(p.held[0].files.length, 3, "the archive's files ride with its row");
+    const first = p.held[0];
+    assert.ok(first && "age_days" in first);
+    if (first.bundle_id === "INFO-ZIP") assert.equal(first.files?.length, 3, "the archive's files ride with its row");
     if (!p.truncated) break;
     after = p.next;
   }
   assert.deepEqual(seen, whole);
-  for (const [sort, dir] of [["source", "asc"], ["project", "desc"], ["age", "asc"]]) {
+  /** @type {[string, string][]} */
+  const orders = [["source", "asc"], ["project", "desc"], ["age", "asc"]];
+  for (const [sort, dir] of orders) {
     const all = ids(await w.c.heldCaptures({ viewer: ADMIN, sort, dir }));
     assert.equal(all.length, 3, `${sort} ${dir}`);
     assert.ok(!all.some((x) => /^INFO-ZIP-/.test(x)), `${sort} ${dir}: no file listed beside its archive is a row`);
@@ -112,10 +147,14 @@ test(`R77: an archive's row carries at most HELD_FILES_IN_ROW (${HELD_FILES_IN_R
   const n = HELD_FILES_IN_ROW + 5;
   const a = await captured(w, Array.from({ length: n }, (_, i) => ({ name: `f${String(i).padStart(3, "0")}.txt`, data: `file ${i}` })));
   assert.equal(a.files.length, n);
-  const row = (await w.c.heldCaptures({ viewer: ADMIN })).held[0];
+  const page = await w.c.heldCaptures({ viewer: ADMIN });
+  assert.ok(page.ok);
+  const row = page.held[0];
+  assert.ok(row && "age_days" in row && row.files);
   assert.deepEqual([row.files.length, row.files_total, row.files_truncated], [HELD_FILES_IN_ROW, n, true]);
   assert.deepEqual(row.files.map((f) => f.index), Array.from({ length: HELD_FILES_IN_ROW }, (_, i) => i), "the first by index");
   const rest = await w.c.archiveList({ archiveSha: a.digest, viewer: ADMIN, state: "filed", limit: READ_LIMIT.max });
+  assert.ok(rest.ok);
   assert.equal(rest.entries.length, n, "every file read through archiveList");
 });
 
@@ -124,19 +163,28 @@ test("R77 R79 R81: setting an archive aside sets none of its files aside; while 
   const a = await captured(w, [{ name: "a.txt", data: "ay" }, { name: "b.txt", data: "bee" }]);
   assert.equal(w.c.setAside({ ids: ["INFO-ZIP-1"], reason: "a duplicate", author: "member:m1", viewer: ADMIN }).ok, true);
   let r = await w.c.heldCaptures({ viewer: ADMIN });
+  assert.ok(r.ok);
   assert.deepEqual(ids(r), ["INFO-ZIP"]);
-  assert.deepEqual(r.held[0].files.map((f) => f.document), ["INFO-ZIP-0"], "a file set aside is not beside its archive");
-  assert.equal(r.held[0].files_total, 1);
+  const zip = r.held[0];
+  assert.ok(zip && "age_days" in zip);
+  assert.deepEqual(zip.files?.map((f) => f.document), ["INFO-ZIP-0"], "a file set aside is not beside its archive");
+  assert.equal(zip.files_total, 1);
   assert.equal(w.c.setAside({ ids: ["INFO-ZIP"], reason: "not ours", author: "member:m1", viewer: ADMIN }).ok, true);
   r = await w.c.heldCaptures({ viewer: ADMIN });
+  assert.ok(r.ok);
   assert.deepEqual(ids(r), ["INFO-ZIP-0"], "the archive set aside: its held file stands as a row of its own; its files stay held");
-  assert.deepEqual(r.held[0].archive, { sha256: a.digest });
-  assert.equal(r.held[0].files, undefined);
+  const alone = r.held[0];
+  assert.ok(alone && "age_days" in alone);
+  assert.deepEqual(alone.archive, { sha256: a.digest });
+  assert.equal(alone.files, undefined);
   /* the picked file is set aside and restored by its own id, as any held document */
   assert.equal(w.c.restoreHeld({ ids: ["INFO-ZIP", "INFO-ZIP-1"], reason: "ours after all", author: "member:m1", viewer: ADMIN }).ok, true);
   r = await w.c.heldCaptures({ viewer: ADMIN });
+  assert.ok(r.ok);
   assert.deepEqual(ids(r), ["INFO-ZIP"]);
-  assert.deepEqual(r.held[0].files.map((f) => f.document), ["INFO-ZIP-0", "INFO-ZIP-1"]);
+  const regrouped = r.held[0];
+  assert.ok(regrouped && "age_days" in regrouped);
+  assert.deepEqual(regrouped.files?.map((f) => f.document), ["INFO-ZIP-0", "INFO-ZIP-1"]);
 });
 
 test("R77: the member and project filters apply to an archive's row and its files alike; an archive the viewer may not see is no row, and a file it may see then stands as a row of its own", async () => {
@@ -150,11 +198,22 @@ test("R77: the member and project filters apply to an archive's row and its file
   assert.deepEqual(ids(await w.c.heldCaptures({ viewer: "member:m2" })), []);
   w.s.sql.exec(`UPDATE bundles SET project = NULL WHERE bundle_id = 'INFO-ZIP-1'`);
   const m2 = await w.c.heldCaptures({ viewer: "member:m2" });
+  assert.ok(m2.ok);
   assert.deepEqual(ids(m2), ["INFO-ZIP-1"]);
-  assert.deepEqual(m2.held[0].archive, { sha256: a.digest });
+  const m2row = m2.held[0];
+  assert.ok(m2row && "age_days" in m2row);
+  assert.deepEqual(m2row.archive, { sha256: a.digest });
   /* m1 sees the archive: the file outside the project is still beside it, the project filter keeping only the one inside */
-  assert.deepEqual((await w.c.heldCaptures({ viewer: "member:m1" })).held[0].files.map((f) => f.document), ["INFO-ZIP-0", "INFO-ZIP-1"]);
-  assert.deepEqual((await w.c.heldCaptures({ viewer: "member:m1", project: "PROJ-1" })).held[0].files.map((f) => f.document), ["INFO-ZIP-0"]);
+  const m1 = await w.c.heldCaptures({ viewer: "member:m1" });
+  assert.ok(m1.ok);
+  const m1row = m1.held[0];
+  assert.ok(m1row && "age_days" in m1row);
+  assert.deepEqual(m1row.files?.map((f) => f.document), ["INFO-ZIP-0", "INFO-ZIP-1"]);
+  const m1p = await w.c.heldCaptures({ viewer: "member:m1", project: "PROJ-1" });
+  assert.ok(m1p.ok);
+  const m1prow = m1p.held[0];
+  assert.ok(m1prow && "age_days" in m1prow);
+  assert.deepEqual(m1prow.files?.map((f) => f.document), ["INFO-ZIP-0"]);
 });
 
 test("R77: a memberOf that fails reads as no archive (the document stands as a row, never hidden), and the list writes nothing", async () => {
@@ -177,14 +236,21 @@ test("R73 (T35): unpack, archiveList and memberOf answer as acquisition's with t
   assert.deepEqual(w.c.memberOf(sha("ay")), acquisitionMemberOf(w.c, sha("ay")));
   assert.deepEqual(w.c.memberOf(sha("ay")), [{ archiveSha: a.digest, index: 0 }]);
   assert.deepEqual(w.c.memberOf("not a sha"), []);
+  assert.ok(w.c.acquisition);
   assert.deepEqual(await w.c.archiveList({ archiveSha: a.digest, viewer: ADMIN }), await w.c.acquisition.archiveList({ archiveSha: a.digest, viewer: ADMIN }));
-  const listed = await route(w.c, "archivelist", `archive=${a.digest}&viewer=${encodeURIComponent(ADMIN)}&state=filed`);
+  const listed = await ops(w.c, "archivelist", `archive=${a.digest}&viewer=${encodeURIComponent(ADMIN)}&state=filed`).archivelist();
+  assert.ok(listed.ok);
   assert.deepEqual([listed.ok, listed.entries.map((e) => e.state)], [true, ["filed"]]);
-  assert.equal((await route(w.c, "archivelist", `archive=${a.digest}`)).reason, "ARCHIVE_NOT_HELD", "an unstamped viewer sees nothing");
+  const unstamped = await ops(w.c, "archivelist", `archive=${a.digest}`).archivelist();
+  assert.ok(!unstamped.ok);
+  assert.equal(unstamped.reason, "ARCHIVE_NOT_HELD", "an unstamped viewer sees nothing");
   /* unpack again: every entry already has its outcome, so nothing is cut again */
-  const again = await route(w.c, "unpack", "by=member:m1&cls=member&member=1", { archiveSha: a.digest, by: "class:ai" });
+  const again = await ops(w.c, "unpack", "by=member:m1&cls=member&member=1", { archiveSha: a.digest, by: "class:ai" }).unpack();
+  assert.ok(again.ok);
   assert.equal(again.complete, true);
-  assert.equal((await route(w.c, "unpack", "cls=ai", { archiveSha: a.digest, by: "member:m1", cls: "member", member: true })).reason,
+  const refused = await ops(w.c, "unpack", "cls=ai", { archiveSha: a.digest, by: "member:m1", cls: "member", member: true }).unpack();
+  assert.ok(!refused.ok);
+  assert.equal(refused.reason,
                "UNPACK_NOT_PERMITTED", "the body's stamps are never read");
 });
 
@@ -208,12 +274,15 @@ test("R77 (fix round 10, R33's capture half): 60 held documents read with `limit
   const whole = ids(await w.c.heldCaptures({ viewer: ADMIN, limit: 60 }));
   assert.equal(whole.length, 60);
   const one = await w.c.heldCaptures({ viewer: ADMIN, limit: 50 });
+  assert.ok(one.ok);
   assert.deepEqual([one.held.length, one.truncated, typeof one.next, one.limit], [50, true, "string", 50]);
   assert.deepEqual(ids(one), whole.slice(0, 50));
   const two = await w.c.heldCaptures({ viewer: ADMIN, limit: 50, after: one.next });
+  assert.ok(two.ok);
   assert.deepEqual([two.held.length, two.truncated, two.next], [10, false, null]);
   assert.deepEqual(ids(two), whole.slice(50), "exactly the rest, in order");
   assert.deepEqual([...ids(one), ...ids(two)].sort(), [...names].sort(), "every document once");
   const all = await w.c.heldCaptures({ viewer: ADMIN, limit: 60 });
+  assert.ok(all.ok);
   assert.deepEqual([all.truncated, all.next], [false, null]);
 });
