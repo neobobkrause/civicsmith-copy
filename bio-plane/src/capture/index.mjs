@@ -215,12 +215,12 @@ const uploadReader = (bytes) => {
     let done = false;
     return { read: async () => (done ? { done: true } : (done = true, { done: false, value: whole })), cancel: async () => {} };
   }
-  if (bytes && "getReader" in bytes && typeof bytes.getReader === "function") {
+  if (bytes && typeof bytes === "object" && "getReader" in bytes && typeof bytes.getReader === "function") {
     const r = bytes.getReader();
     return { read: async () => { const c = await r.read(); return c.done ? { done: true } : { done: false, value: asBytes(c.value) }; },
              cancel: async () => { try { await r.cancel(); } catch { /* already closed */ } } };
   }
-  if (bytes && Symbol.asyncIterator in bytes && typeof bytes[Symbol.asyncIterator] === "function") {
+  if (bytes && typeof bytes === "object" && Symbol.asyncIterator in bytes && typeof bytes[Symbol.asyncIterator] === "function") {
     const it = bytes[Symbol.asyncIterator]();
     return { read: async () => { const c = await it.next(); return c.done ? { done: true } : { done: false, value: asBytes(c.value) }; },
              cancel: async () => { try { await it.return?.(); } catch { /* already closed */ } } };
