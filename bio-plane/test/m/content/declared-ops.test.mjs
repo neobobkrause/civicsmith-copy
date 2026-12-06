@@ -12,6 +12,13 @@ const DOC = "INFO-2026-0001-a";
 /** @typedef {{[field: string]: unknown}} Fields the fields one call sends */
 /** @typedef {{content: Content, typedId?: unknown}} Env what a call runs over: a world's content, and the typing a scene made */
 /** @typedef {"transcribe" | "transcriptionattest" | "transcriptions"} OpName the ops this file holds true */
+/** @import { OpDeclaration } from "../../declared-ops.mjs" */
+/** `op`'s declaration as the harness reads it: the fields it accepts and requires, the lists copied for it.
+ *  @param {OpName} op @returns {OpDeclaration} */
+const declared = (op) => {
+  const f = DECLARED_OPS[op].fields;
+  return { fields: { accepts: [...f.accepts], requires: [...f.requires] } };
+};
 /** @param {unknown} v @returns {v is Answer} */
 const isAnswer = (v) => !!v && typeof v === "object";
 /** @param {unknown} x @param {unknown} y @returns {boolean} */
@@ -59,16 +66,16 @@ const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async
 };
 
 test("R56 content declares transcribe: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "transcribe", declaration: DECLARED_OPS["transcribe"], call: mk("transcribe", {"transcriber":"member:ty","viewer":"member:ty"}),
+  await declaredOpHolds({ op: "transcribe", declaration: declared("transcribe"), call: mk("transcribe", {"transcriber":"member:ty","viewer":"member:ty"}),
     refusedNaming: named({"bundleId":["TRANSCRIBE_NO_DOCUMENT"],"extent":["TRANSCRIBE_NO_PORTION"],"text":["TRANSCRIBE_NO_TEXT"]}, true), values: {"bundleId":"INFO-2026-0001-a","extent":{"kind":"pdf-page","page":1},"text":"In the year 1921"}, same: sameCode });
 });
 
 test("R56 content declares transcriptionattest: its requires alone raise no refusal naming a field, each missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "transcriptionattest", declaration: DECLARED_OPS["transcriptionattest"], call: mk("transcriptionattest", {"attestor":"member:zed","viewer":"member:zed"}, async () => (mkTyped()), null, (fields, env) => (("contentId" in fields ? { ...fields, contentId: env.typedId } : fields))),
+  await declaredOpHolds({ op: "transcriptionattest", declaration: declared("transcriptionattest"), call: mk("transcriptionattest", {"attestor":"member:zed","viewer":"member:zed"}, async () => (mkTyped()), null, (fields, env) => (("contentId" in fields ? { ...fields, contentId: env.typedId } : fields))),
     refusedNaming: named({"contentId":["TRANSCRIPTION_NOT_FOUND"],"note":["ATTEST_NO_NOTE"]}, true), values: {"note":"Compared the typed line with page one of the scan."}, same: sameCode });
 });
 
 test("R56 content declares transcriptions: its requires alone raise no refusal naming a field, the missing one is refused naming it, and a field outside accepts is dropped or refused", async () => {
-  await declaredOpHolds({ op: "transcriptions", declaration: DECLARED_OPS["transcriptions"], call: mk("transcriptions", {"viewer":"member:ty"}, async () => (mkTyped())),
+  await declaredOpHolds({ op: "transcriptions", declaration: declared("transcriptions"), call: mk("transcriptions", {"viewer":"member:ty"}, async () => (mkTyped())),
     refusedNaming: named({"bundleId":["NO_TARGET"]}, true), values: {"bundleId":"INFO-2026-0001-a"}, same: sameCode });
 });

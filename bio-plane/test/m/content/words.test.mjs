@@ -30,7 +30,7 @@ const mintedId = (r) => {
 };
 
 test("R1 (DEC-149, extent-core.mjs:281): the dom refusal's detail says nothing produces a dom address yet, naming no plane; C-45.4 unchanged", () => {
-  const r = refused(checkContentExtent({ kind: "dom", selector: "p" }, { chain: LAYER, pageCount: null, container: {} }));
+  const r = refused(checkContentExtent({ kind: "dom", selector: "p" }, { chain: [...LAYER], pageCount: null, container: {} }));
   assert.deepEqual([r.code, r.check, r.translation], ["CONTENT_EXTENT_NO_PRODUCER", "C-45.4",
     CONTENT_EXTENT_CHECKS.CONTENT_EXTENT_NO_PRODUCER.translation]);
   assert.equal(r.detail, localize("content.extent-core.dom_names_a_region", "extent kind 'dom' names a region of an HTML document. Nothing produces a dom address yet (CONTENT-HTML), so a row minted against one would be an address into a grammar no producer writes and no reader can evaluate"));
@@ -44,7 +44,7 @@ test("R1 (DEC-149, extent-core.mjs:291): an unlanded kind's detail says what it 
   const kinds = textChain.CONTENT_EXTENT_KINDS;
   kinds["test-unlanded"] = { landed: false, human: "a kind under test" };
   try {
-    const r = refused(checkContentExtent({ kind: "test-unlanded" }, { chain: LAYER, pageCount: null, container: {} }));
+    const r = refused(checkContentExtent({ kind: "test-unlanded" }, { chain: [...LAYER], pageCount: null, container: {} }));
     assert.deepEqual([r.code, r.check, r.translation], ["CONTENT_EXTENT_UNREADABLE", "C-45.3",
       CONTENT_EXTENT_CHECKS.CONTENT_EXTENT_UNREADABLE.translation]);
     assert.equal(r.detail, localize("content.extent-core.extent_kind_kind_human_is", "extent kind '{kind}' ({human}) is named in the grammar and what it covers cannot yet be evaluated, so it mints nothing. The pdf-page and document arms landed with REC-82 and the other three follow with REC-85", { kind: "test-unlanded", human: "a kind under test" }));

@@ -11,21 +11,38 @@ import {
 } from "../../../src/content/index.mjs";
 import { heldTextAt, normUnits } from "../../../src/content/notice.mjs";
 /** @import { Content, MintAnswer } from "../../../src/content/index.mjs" */
-/** @import { Extent } from "../../../src/content/extent-core.mjs" */
+/** @import { Ctx, Extent } from "../../../src/content/extent-core.mjs" */
 /** @import { StoredUnit, UnitExtent, UnitsPage } from "../../../src/extraction/index.mjs" */
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
+/** @import { ReadingFacts, StandInUnit } from "./fixture.mjs" */
 
 const DOC = "INFO-2026-0001-a", NEW = "INFO-2026-0002-b";
-/** @param {number} page @param {number[]} [rect] */
-const P = (page, rect) => ({ kind: "pdf-page", page, ...(rect ? { rect } : {}) });
+/** A pdf page's extent, as content addresses it. @param {number} page @param {unknown[]} [rect] @returns {Extent} */
+const P = (page, rect) => {
+  if (rect) return { kind: "pdf-page", page, rect };
+  return { kind: "pdf-page", page };
+};
+/** The same pdf page's extent, as a unit's reader emitted it. @param {number} page @returns {UnitExtent} */
+const uP = (page) => ({ kind: "pdf-page", page });
 /** A unit as extraction answers it: the extent as the reader emitted it (an object), its `seq`, and any `kind`, `lineRows`, `run`.
  *  @param {UnitExtent | null} extent @param {string} text @param {number} seq
  *  @param {{kind?: string | null, lineRows?: unknown, overlap?: string, undetermined?: unknown}} [more] @returns {StoredUnit} */
 const U = (extent, text, seq, more = {}) => ({ extent, ref: `u${seq}`, text, truncated: false, seq, chain_kind: "layer", kind: null, ...more });
-/** @param {string} range */
-const SHEET = (range) => ({ kind: "sheet-range", sheet: "S", range });
-/** @param {number} para @param {number} [run] */
-const PARA = (para, run) => ({ kind: "doc-para", para, ...(run === undefined ? {} : { run }) });
+/** A sheet block's extent, as a unit's reader emitted it. @param {string} range @param {string} [sheet] @returns {UnitExtent} */
+const SHEET = (range, sheet = "S") => ({ kind: "sheet-range", sheet, range });
+/** A paragraph's extent (and a chunk's, by its run), as content addresses it. @param {number} para @param {number} [run] @returns {Extent} */
+const PARA = (para, run) => {
+  if (run === undefined) return { kind: "doc-para", para };
+  return { kind: "doc-para", para, run };
+};
+/** The same paragraph's extent, as a unit's reader emitted it. @param {number} para @param {number} [run] @returns {UnitExtent} */
+const uPARA = (para, run) => {
+  if (run === undefined) return { kind: "doc-para", para };
+  return { kind: "doc-para", para, run };
+};
+/** A unit as the fixture's stand-in holds it: what `U` answers, built as the stand-in's own kind. @param {UnitExtent} extent @param {string} text
+ *  @param {number} seq @param {string | null} [kind] @returns {StandInUnit} */
+const SU = (extent, text, seq, kind = null) => ({ extent, ref: `u${seq}`, text, truncated: false, seq, chain_kind: "layer", kind });
 /** The content id of a mint that found or minted its row; anything else fails the test here. @param {MintAnswer} r @returns {string} */
 const mintedId = (r) => {
   if (!("content_id" in r)) assert.fail(`expected a mint, got ${JSON.stringify(r)}`);
@@ -43,7 +60,16 @@ const extractionOf = (w) => {
   if (!x) assert.fail("expected the world's content to read an extraction");
   return x;
 };
+/** @type {Extent} */
 const PART = { kind: "doc-part", part: "word/footnotes.xml", ref: "fn:3" };
+/** @type {UnitExtent} */
+const uPART = { kind: "doc-part", part: "word/footnotes.xml", ref: "fn:3" };
+/** The reading facts `base` with `more` written over them, member by member, as a spread writes them.
+ *  @param {ReadingFacts} base @param {ReadingFacts} more @returns {ReadingFacts} */
+const withFacts = (base, more) => {
+  for (const [k, v] of Object.entries(more)) base[k] = v;
+  return base;
+};
 
 /** Make `w`'s extraction answer `sha`'s units a page at a time, as `unitsOf` does (`after`, `maxBytes`, `next`), with the index's own `state` and any
  *  `counts`, `read_through`, `total`; every other capture as the fixture answers it. Answers the list of calls made. */
@@ -62,16 +88,22 @@ function pages(w, sha, all, { state = "whole", counts = null, size = 2, extra = 
     const from = typeof opts.after === "number" && Number.isInteger(opts.after) ? opts.after : -1;
     const rest = all.filter((u) => u.seq > from), page = rest.slice(0, size);
     const last = page.at(-1);
-    return { capture_sha: s, units: page, ...(rest.length > size && last ? { next: last.seq } : {}), state, ...(counts ? { counts } : {}), ...extra };
+    /** @type {UnitsPage} */
+    let out;
+    if (rest.length > size && last) out = { capture_sha: s, units: page, next: last.seq, state };
+    else out = { capture_sha: s, units: page, state };
+    if (counts) out.counts = counts;
+    for (const [k, v] of Object.entries(extra)) out[k] = v;
+    return out;
   };
   return calls;
 }
-/** @param {Paging & {units?: StoredUnit[], facts?: {[fact: string]: unknown}}} [opts] */
+/** @param {Paging & {units?: StoredUnit[], facts?: ReadingFacts}} [opts] */
 function setup({ units = [], state = "whole", counts = null, size = 2, facts = {}, extra = {} } = {}) {
   const w = world();
   const a = w.cap("a");
   w.doc(DOC, [a]);
-  w.read(a.sha, { chain: LAYER, pageCount: 3, ...facts });
+  w.read(a.sha, withFacts({ chain: LAYER, pageCount: 3 }, facts));
   const calls = pages(w, a.sha, units, { state, counts, size, extra });
   /** @param {Extent} e @returns {MintAnswer} */
   const mint = (e) => w.content.mint({ bundleId: DOC, captureSha: a.sha, extent: e, mintedBy: V("bo") });
@@ -103,13 +135,13 @@ test("R61: a document extent's text is the units' lines once each: a sheet block
   const e = setup({ units: empty, size: 10 });
   assert.equal(e.w.content.passageText(e.id({ kind: "document" })), "h\nx\ny");
   /* two sheets each keep their own header once */
-  const two = [U({ ...SHEET("A1:A2"), sheet: "One" }, "o\n1", 0, { lineRows: [1, 2] }), U({ ...SHEET("A1:A2"), sheet: "Two" }, "t\n2", 1, { lineRows: [1, 2] })];
+  const two = [U(SHEET("A1:A2", "One"), "o\n1", 0, { lineRows: [1, 2] }), U(SHEET("A1:A2", "Two"), "t\n2", 1, { lineRows: [1, 2] })];
   const t = setup({ units: two, size: 10 });
   assert.equal(t.w.content.passageText(t.id({ kind: "document" })), "o\n1\nt\n2");
 });
 
 test("R61: controls: units that state no lineRows, and units that are not a sheet, are joined as R46 states: one line feed between, nothing dropped", () => {
-  const plain = [U(P(0), "same", 0), U(P(1), "same", 1), U(P(2), "same", 2)];
+  const plain = [U(uP(0), "same", 0), U(uP(1), "same", 1), U(uP(2), "same", 2)];
   const s = setup({ units: plain, size: 10 });
   assert.equal(s.w.content.passageText(s.id({ kind: "document" })), "same\nsame\nsame");
   const noRows = [U(SHEET("A1:B2"), "h\nx", 0), U(SHEET("A3:B3"), "h\ny", 1)];
@@ -129,8 +161,8 @@ test("R61: heldTextAt, pure, is the one rule: the text R31 grades a document by 
 
 test("R46: an element carried as chunks (run 0, 1, ...) is its chunks in order, joined with nothing (a seam's overlap is a field, never text), as a paragraph, in a document, and by one chunk's run", () => {
   const units = [
-    U(PARA(2), "paragraph two", 0), U(PARA(3, 0), "chunk zero ", 1), U(PARA(3, 1), "chunk one ", 2, { overlap: "zero chunk" }),
-    U(PARA(3, 2), "tail", 3, { overlap: "one" }), U(PARA(4), "paragraph four", 4),
+    U(uPARA(2), "paragraph two", 0), U(uPARA(3, 0), "chunk zero ", 1), U(uPARA(3, 1), "chunk one ", 2, { overlap: "zero chunk" }),
+    U(uPARA(3, 2), "tail", 3, { overlap: "one" }), U(uPARA(4), "paragraph four", 4),
   ];
   const s = setup({ units, size: 10, facts: { containerExtent: { container: "docx", levels: ["paragraphs"], paragraphs: 10 } } });
   /** @param {Extent} e */
@@ -140,9 +172,9 @@ test("R46: an element carried as chunks (run 0, 1, ...) is its chunks in order, 
   assert.equal(text(PARA(2)), "paragraph two");
   assert.equal(text({ kind: "document" }), "paragraph two\nchunk zero chunk one tail\nparagraph four", "chunks joined with nothing, elements with a line feed");
   /* a gap, or a start past run 0, is not the element whole */
-  const gap = setup({ units: [U(PARA(3, 0), "a", 0), U(PARA(3, 2), "c", 1)], size: 10 });
+  const gap = setup({ units: [U(uPARA(3, 0), "a", 0), U(uPARA(3, 2), "c", 1)], size: 10 });
   assert.equal(gap.w.content.passageText(gap.id(PARA(3))), null);
-  const late = setup({ units: [U(PARA(3, 1), "b", 0)], size: 10 });
+  const late = setup({ units: [U(uPARA(3, 1), "b", 0)], size: 10 });
   assert.equal(late.w.content.passageText(late.id(PARA(3))), null);
   /* a chunked element read from an index that is not whole may lack its last chunk: not held; an unchunked one still is */
   const partial = setup({ units: units, state: "partial", size: 10 });
@@ -155,7 +187,7 @@ test("R46 (R31): a chunked element is one passage on both sides of a version gra
   const a = w.cap("a", "old"), b = w.cap("b", "new");
   w.doc(DOC, [a]); w.doc(NEW, [b]);
   /** @param {string} t */
-  const chunks = (t) => [U(PARA(0, 0), `${t} one `, 0), U(PARA(0, 1), `${t} two `, 1), U(PARA(0, 2), "three", 2)];
+  const chunks = (t) => [U(uPARA(0, 0), `${t} one `, 0), U(uPARA(0, 1), `${t} two `, 1), U(uPARA(0, 2), "three", 2)];
   w.read(a.sha, { chain: LAYER, pageCount: 1, containerExtent: { container: "docx", levels: ["paragraphs"], paragraphs: 3 } }, chunks("same"));
   w.read(b.sha, { chain: LAYER, pageCount: 1, containerExtent: { container: "docx", levels: ["paragraphs"], paragraphs: 3 } }, chunks("same"));
   w.prov.recordReceipt({ address: "https://ex.org/doc", addressNorm: "ex.org/doc", captureSha: a.sha, retrieved: "2026-09-01T00:00:00Z" });
@@ -165,14 +197,14 @@ test("R46 (R31): a chunked element is one passage on both sides of a version gra
   if (!("candidates" in n)) assert.fail(`expected a notice, got ${JSON.stringify(n)}`);
   assert.deepEqual([first(n.candidates).grade, n.affects], ["A", "unaffected"]);
   /* edited in its second chunk: the whole element differs, and it is graded as one passage, not as the first chunk (which is unchanged) */
-  w.ex.units[b.sha] = { units: [U(PARA(0, 0), "same one ", 0), U(PARA(0, 1), "entirely different words here ", 1), U(PARA(0, 2), "three", 2)], state: "whole" };
+  w.ex.units[b.sha] = { units: [SU(uPARA(0, 0), "same one ", 0), SU(uPARA(0, 1), "entirely different words here ", 1), SU(uPARA(0, 2), "three", 2)], state: "whole" };
   const m = w.content.passageNotice({ contentId: id, viewer: V("bo") });
   if (!("candidates" in m)) assert.fail(`expected a notice, got ${JSON.stringify(m)}`);
   assert.notEqual(first(m.candidates).grade, "A", "the first chunk alone is unchanged, the element is not");
 });
 
 test("R46: the units of a reading of more than one page are read page by page to the last (never the first page alone); a reading read past what an object may hold is partial, said so", () => {
-  const units = Array.from({ length: 9 }, (_, i) => U(P(i), `page ${i}`, i));
+  const units = Array.from({ length: 9 }, (_, i) => U(uP(i), `page ${i}`, i));
   const s = setup({ units, size: 2, facts: { pageCount: 9 } });
   assert.equal(s.w.content.passageText(s.id({ kind: "document" })), units.map((u) => u.text).join("\n"));
   assert.equal(s.calls.length, 5, "five pages of two, then one");
@@ -181,10 +213,13 @@ test("R46: the units of a reading of more than one page are read page by page to
   /* a page that makes no progress ends the read: partial, never an endless loop */
   const w2 = setup({ units, size: 2, facts: { pageCount: 9 } });
   let n = 0;
-  extractionOf(w2.w).unitsOf = (s) => (n++ ? { capture_sha: s, units: [], state: "whole", next: 0 } : { capture_sha: s, units: units.slice(0, 2), state: "whole", next: 1 });
+  extractionOf(w2.w).unitsOf = (s) => {
+    if (n++) return { capture_sha: s, units: [], state: "whole", next: 0 };
+    return { capture_sha: s, units: units.slice(0, 2), state: "whole", next: 1 };
+  };
   assert.equal(w2.w.content.passageText(w2.id({ kind: "document" })), null);
   /* the bound on what is held: three units of 17 million characters pass 32 MiB at the second page */
-  const big = [0, 1, 2].map((i) => U(P(i), "x".repeat(17_000_000), i));
+  const big = [0, 1, 2].map((i) => U(uP(i), "x".repeat(17_000_000), i));
   assert.ok(HELD_TEXT_CHARS_MAX < 34_000_000);
   const b = setup({ units: big, size: 1, counts: { offered: 3, written: 3 }, facts: { pageCount: 3 } });
   const held = b.w.content.passageHeld(b.id({ kind: "document" }));
@@ -205,7 +240,8 @@ test("R1 (K4910): a doc-part extent is the tenth kind: canonical {kind, part, re
   assert.deepEqual(JSON.parse(partCanonical), { kind: "doc-part", part: "word/footnotes.xml", ref: "fn:3" });
   assert.notEqual(canonicalExtent(PART), canonicalExtent({ ...PART, ref: "fn:4" }));
   assert.match(describeExtent(PART), /fn:3/, "the element reference, not the caller's `ref` field read as an authored human form");
-  const ctx = { chain: LAYER, pageCount: 1, container: {} };
+  /** @type {Ctx} */
+  const ctx = { chain: [...LAYER], pageCount: 1, container: {} };
   assert.equal(checkContentExtent(PART, ctx), null);
   assert.equal(checkContentExtent({ kind: "doc-part", ref: "fn:3" }, ctx), null);
   assert.equal(checkContentExtent({ kind: "doc-part", part: "word/footnotes.xml" }, ctx), null);
@@ -226,8 +262,8 @@ test("R1 (K4910): a doc-part extent is the tenth kind: canonical {kind, part, re
 });
 
 test("R58: a passage whose unit names a kind other than body is cited as that kind: contentRead and standings name it and the row's human form says it, read from the unit at exactly the row's extent; the kind is no part of the id", () => {
-  const body = U(PARA(0), "Body paragraph about $9,000.", 0, { kind: "body" });
-  const foot = U(PART, "The fee is $4,200.", 1, { kind: "footnote" });
+  const body = U(uPARA(0), "Body paragraph about $9,000.", 0, { kind: "body" });
+  const foot = U(uPART, "The fee is $4,200.", 1, { kind: "footnote" });
   const s = setup({ units: [body, foot], size: 10, facts: { containerExtent: { container: "docx", levels: ["paragraphs"], paragraphs: 1 } } });
   const idFoot = s.id(PART), idBody = s.id(PARA(0));
   /** A row's read, which the test expects to answer the row. @param {string} id */
@@ -252,7 +288,7 @@ test("R58: a passage whose unit names a kind other than body is cited as that ki
   const set = s.w.content.standings([idFoot, idBody]);
   assert.deepEqual([set[idFoot]?.part_kind, set[idBody]?.part_kind], ["footnote", "body"]);
   /* a unit stored before the kind names none: null, undetermined, never read as body, the human form unchanged */
-  extractionOf(s.w).unitsOf = (sha) => ({ capture_sha: sha, units: [U(PART, "The fee is $4,200.", 1)], state: "whole" });
+  extractionOf(s.w).unitsOf = (sha) => ({ capture_sha: sha, units: [U(uPART, "The fee is $4,200.", 1)], state: "whole" });
   const old = read(idFoot);
   assert.equal(old.part_kind, null);
   assert.equal(old.ref, describeExtent(PART));
@@ -263,7 +299,7 @@ test("R58: a passage whose unit names a kind other than body is cited as that ki
   assert.equal(again.minted, false);
   /* every kind in the closed list is named */
   for (const kind of Object.keys(PART_KIND_WORDS)) {
-    extractionOf(s.w).unitsOf = (sha) => ({ capture_sha: sha, units: [U(PART, "x", 1, { kind })], state: "whole" });
+    extractionOf(s.w).unitsOf = (sha) => ({ capture_sha: sha, units: [U(uPART, "x", 1, { kind })], state: "whole" });
     assert.equal(read(idFoot).part_kind, kind, kind);
   }
 });
@@ -273,7 +309,8 @@ test("R58: the version notice for a footnote's row names the kind beside the ext
   const a = w.cap("a", "old bytes"), b = w.cap("b", "new bytes");
   w.doc(DOC, [a]); w.doc(NEW, [b]);
   /** @param {string} text @param {string} [kind] */
-  const foot = (text, kind) => [U(PARA(0), "body", 0, { kind: "body" }), kind ? U(PART, text, 1, { kind }) : U(PART, text, 1)];
+  const foot = (text, kind) => [SU(uPARA(0), "body", 0, "body"), kind ? SU(uPART, text, 1, kind) : SU(uPART, text, 1)];
+  /** @type {ReadingFacts} */
   const facts = { chain: LAYER, pageCount: 1, containerExtent: { container: "docx", levels: ["paragraphs"], paragraphs: 1 } };
   w.read(a.sha, facts); w.read(b.sha, facts);
   w.ex.units[a.sha] = { units: foot("The fee is $4,200.", "footnote"), state: "whole" };
@@ -304,8 +341,10 @@ function versions(bIndex) {
   const w = world();
   const a = w.cap("a", "old bytes"), b = w.cap("b", "new bytes");
   w.doc(DOC, [a]); w.doc(NEW, [b]);
+  /** @type {ReadingFacts} */
   const facts = { chain: LAYER, pageCount: 2 };
-  w.read(a.sha, facts, [U(P(0), "kept", 0), U(P(1), "the budget was cut", 1)]);
+  const aUnits = [U(uP(0), "kept", 0), U(uP(1), "the budget was cut", 1)];
+  w.read(a.sha, facts, aUnits);
   w.read(b.sha, facts);
   pages(w, b.sha, bIndex.units, bIndex);
   w.prov.recordReceipt({ address: "https://ex.org/doc", addressNorm: "ex.org/doc", captureSha: a.sha, retrieved: "2026-09-01T00:00:00Z" });
@@ -322,14 +361,14 @@ function versions(bIndex) {
 }
 
 test("R60: a notice over a half-read newer capture answers UNDETERMINED, never NOT_FOUND, and says how far it was searched, by the job row's counters", () => {
-  const half = versions({ units: [U(P(0), "kept", 0)], state: "partial", counts: { offered: 12, written: 1, over_bound: 0, unaddressable: 0, truncated: 0, skipped_named: 0 } });
+  const half = versions({ units: [U(uP(0), "kept", 0)], state: "partial", counts: { offered: 12, written: 1, over_bound: 0, unaddressable: 0, truncated: 0, skipped_named: 0 } });
   const n = half.notice(P(1));
   assert.equal(n.ok, true, JSON.stringify(n).slice(0, 300));
   const c = first(n.candidates);
   assert.deepEqual([c.grade, c.affects, c.grade_reason], ["UNDETERMINED", "undetermined", "newer_text_partial"]);
   assert.deepEqual(c.searched, { through: 1, total: 12 });
   /* the job row's own figures, where the index states them, are read before the counts */
-  const stated = versions({ units: [U(P(0), "kept", 0)], state: "partial", extra: { read_through: 7, total: 40 }, counts: { offered: 12, written: 1 } });
+  const stated = versions({ units: [U(uP(0), "kept", 0)], state: "partial", extra: { read_through: 7, total: 40 }, counts: { offered: 12, written: 1 } });
   assert.deepEqual(first(stated.notice(P(1)).candidates).searched, { through: 7, total: 40 });
   /* a document grade over a half-read newer capture is undetermined too */
   const doc = first(half.notice({ kind: "document" }).candidates);
@@ -340,7 +379,7 @@ test("R60: a notice over a half-read newer capture answers UNDETERMINED, never N
   assert.equal(found.grade, "A");
   assert.deepEqual(found.searched, { through: 1, total: 12 });
   /* control: a whole reading answers as R31 states and carries no `searched` */
-  const whole = versions({ units: [U(P(0), "kept", 0), U(P(1), "entirely new words", 1)], state: "whole", counts: { offered: 2, written: 2 } });
+  const whole = versions({ units: [U(uP(0), "kept", 0), U(uP(1), "entirely new words", 1)], state: "whole", counts: { offered: 2, written: 2 } });
   const w = first(whole.notice(P(1)).candidates);
   assert.deepEqual([w.grade, w.affects], ["NOT_FOUND", "affected"]);
   assert.equal("searched" in w, false);
@@ -350,7 +389,7 @@ test("R60: a notice over a half-read newer capture answers UNDETERMINED, never N
 });
 
 test("R60: contentContextFor and the passage text carry `searched` for a reading not whole, and neither for one that is whole", () => {
-  const half = setup({ units: [U(P(0), "first", 0), U(P(1), "second", 1)], state: "partial", counts: { offered: 5, written: 2 }, size: 10 });
+  const half = setup({ units: [U(uP(0), "first", 0), U(uP(1), "second", 1)], state: "partial", counts: { offered: 5, written: 2 }, size: 10 });
   assert.deepEqual(half.w.content.contentContextFor(half.a.sha).searched, { through: 2, total: 5 });
   const held = half.w.content.passageHeld(half.id(P(1)));
   assert.equal(held.text, "second", "a passage held whole at its extent is still read from a partial index");
@@ -359,7 +398,7 @@ test("R60: contentContextFor and the passage text carry `searched` for a reading
   assert.deepEqual([doc.text, "reason" in doc ? doc.reason : undefined, "searched" in doc ? doc.searched : undefined], [null, "cited_text_partial", { through: 2, total: 5 }]);
   assert.equal(half.w.content.passageText(half.id(P(1))), "second", "passageText is the text");
   /* control */
-  const whole = setup({ units: [U(P(0), "first", 0), U(P(1), "second", 1)], state: "whole", counts: { offered: 2, written: 2 }, size: 10 });
+  const whole = setup({ units: [U(uP(0), "first", 0), U(uP(1), "second", 1)], state: "whole", counts: { offered: 2, written: 2 }, size: 10 });
   assert.equal("searched" in whole.w.content.contentContextFor(whole.a.sha), false);
   const wh = whole.w.content.passageHeld(whole.id(P(1)));
   assert.deepEqual([wh.text, "searched" in wh], ["second", false]);
@@ -374,14 +413,16 @@ function multipart(w, id, parts) {
   const bytesOf = (p) => (typeof p === "string" ? Buffer.from(p) : Buffer.from(p));
   const bytes = Buffer.concat(parts.map((p) => bytesOf(p)));
   const whole = sha(bytes);
+  /** A part's length: a string's characters, a byte array's bytes. @param {string | Uint8Array} p */
+  const sizeOf = (p) => (typeof p === "string" ? p.length : p.length);
   const files = parts.map((p, i) => ({ path: `snapshots/big.part${String(i + 1).padStart(3, "0")}`, text: "", blobSha: sha(p), part: p }));
   const prov = { documents: [{ ...provDoc({ path: "snapshots/big", text: "", sha: whole }), capture: { method: "acquire", grade: "B", actor_class: "session", sha256: whole, encoding: "binary", bytes: bytes.length },
-                              parts: files.map((f) => ({ file: f.path, sha256: f.blobSha, bytes: f.part.length })) }] };
+                              parts: files.map((f) => ({ file: f.path, sha256: f.blobSha, bytes: sizeOf(f.part) })) }] };
   const r = w.promotion.promote({ bundleId: id, base: null, snapKey: `k${Math.random().toString(16).slice(2)}`, author: "member:alice",
     files: [{ path: "bundle.md", text: infoMd(id) }, { path: "data/provenance.json", text: JSON.stringify(prov, null, 2) }],
     meta: { object_type: "information" },
     register: [{ sha256: whole, path: "snapshots/big", encoding: "binary", bytes: bytes.length,
-                 parts: files.map((f) => ({ sha256: f.blobSha, path: f.path, bytes: f.part.length })) }] });
+                 parts: files.map((f) => ({ sha256: f.blobSha, path: f.path, bytes: sizeOf(f.part) })) }] });
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 400));
   return { whole, bytes, partShas: parts.map(sha) };
 }
@@ -446,7 +487,9 @@ test("R59: a capture held only in parts is cropped from its whole digest through
   const cut = [Math.floor(pdf.length / 3), Math.floor((2 * pdf.length) / 3)];
   /** @type {Uint8Array[]} */
   const parts = [pdf.subarray(0, cut[0]), pdf.subarray(cut[0], cut[1]), pdf.subarray(cut[1])].map((p) => Buffer.from(p));
-  const objects = Object.fromEntries(parts.map((p) => [`bio/captures/${sha(p)}`, p]));
+  /** @type {{[key: string]: Uint8Array}} */
+  const objects = {};
+  for (const p of parts) objects[`bio/captures/${sha(p)}`] = p;
   const w = world({ evidence: bucket(objects) });
   const { whole } = multipart(w, DOC, parts);
   assert.equal(whole, sha(Buffer.from(pdf)));

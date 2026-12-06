@@ -80,7 +80,7 @@ test("R48: every C-45 refusal this module answers, at the grammar, the mint and 
   const b = w.cap("b"); w.doc(OTHER, [b]); w.read(b.sha, { chain: LAYER, pageCount: 2 });
   const theirs = minted(w.content.mint({ bundleId: OTHER, captureSha: b.sha, extent: { kind: "pdf-page", page: 0 }, mintedBy: V("bo") })).content_id;
   const got = [
-    checkContentExtent({ kind: "pdf-page", page: 9 }, { chain: LAYER, pageCount: 2, container: {} }),
+    checkContentExtent({ kind: "pdf-page", page: 9 }, { chain: [...LAYER], pageCount: 2, container: {} }),
     checkContentExtent({ kind: "pdf-page", page: 0 }, { chain: null, pageCount: 2, container: {} }),
     checkContentExtent({ kind: "chapter" }, {}),
     checkContentExtent(null, {}),
@@ -100,7 +100,7 @@ test("R48: every C-45 refusal this module answers, at the grammar, the mint and 
     assert.ok(typeof r.detail === "string" && r.detail, r.code);
   }
   /* the negative control: an address inside every bound is refused by none of them */
-  assert.equal(checkContentExtent({ kind: "pdf-page", page: 1 }, { chain: LAYER, pageCount: 2, container: {} }), null);
+  assert.equal(checkContentExtent({ kind: "pdf-page", page: 1 }, { chain: [...LAYER], pageCount: 2, container: {} }), null);
 });
 
 test("R48: the extent algebra is text-chain's: its eight kinds (with envelope beside them), A1 notation, canonical and human forms and cited_as, answer for answer", () => {
@@ -110,18 +110,24 @@ test("R48: the extent algebra is text-chain's: its eight kinds (with envelope be
   const algebra = withoutDocPart(textChain.CONTENT_EXTENT_KINDS);
   assert.deepEqual(eight, algebra);
   assert.ok(envelope && envelope.landed && docPart && docPart.landed);
-  /** @type {Array<{kind: string, page: number | string | undefined, rect: number[] | undefined, cell: string | undefined, sheet: string,
+  /** One extent of the sweep, every field the eight kinds read.
+   *  @typedef {{kind: string, page: number | string | undefined, rect: number[] | undefined, cell: string | undefined, sheet: string,
    *    para: number | string | undefined, run: number, slide: number | string | undefined, shape: number,
-   *    table: number | string | undefined, range: string, part: string | undefined, cited_as?: string, ref?: string}>} */
+   *    table: number | string | undefined, range: string, part: string | undefined, cited_as?: string, ref?: string}} ExtentCase */
+  /** @type {ExtentCase[]} */
   const extents = [];
   const cells = ["B14", "$b$14", "zz9", "14B", undefined];
   for (const kind of Object.keys(algebra))
     for (const page of [undefined, 0, 2, -1, "1"])
       for (const rect of [undefined, [10, 20, 1, 2], [0, 0, 1]])
-        for (const cell of cells)
-          extents.push({ kind, page, rect, cell, sheet: " S ", para: page, run: 1, slide: page, shape: 0, table: page,
-                         range: "$C$10:a1", part: cell === "B14" ? H.toUpperCase() : undefined,
-                         ...(cell === "zz9" ? { cited_as: "bytes" } : {}), ...(cell === "14B" ? { ref: " a ref " } : {}) });
+        for (const cell of cells) {
+          /** @type {ExtentCase} */
+          const e = { kind, page, rect, cell, sheet: " S ", para: page, run: 1, slide: page, shape: 0, table: page,
+                      range: "$C$10:a1", part: cell === "B14" ? H.toUpperCase() : undefined };
+          if (cell === "zz9") e.cited_as = "bytes";
+          if (cell === "14B") e.ref = " a ref ";
+          extents.push(e);
+        }
   for (const e of extents) {
     const k = JSON.stringify(e);
     assert.equal(canonicalExtent(e), textChain.canonicalExtent(e), k);
@@ -184,7 +190,7 @@ test("R48 (G167, K4985): the core takes a doc-part leg: its part and ref survive
   /* the core and the face answer alike over every shape and context */
   const chain = LAYER;
   /** @type {Ctx[]} */
-  const contexts = [CONTENT_EXTENT_DOCUMENT_ONLY, { chain: null }, { chain }];
+  const contexts = [CONTENT_EXTENT_DOCUMENT_ONLY, { chain: null }, { chain: [...chain] }];
   for (const e of [ext, { kind: "doc-part", part: "p" }, { kind: "doc-part", ref: "r" }, { kind: "doc-part" }, { kind: "doc-part", part: 7 },
                    { kind: "doc-part", part: "", ref: "" }, { kind: "doc-part", ref: ["fn"] }, { ...ext, cited_as: "bytes" }])
     for (const ctx of contexts)
