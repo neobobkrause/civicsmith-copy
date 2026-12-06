@@ -25,6 +25,7 @@ const f = (check, severity, message, repairs) => {
   if (repairs) { out.repairable = true; out.repairs = repairs; }
   return out;
 };
+/** One change record of `data/changes.json` (C-2.7), as the arm reads it. @typedef {{detected?: unknown, kind?: unknown, summary?: unknown} | null} ChangeRecord */
 /** @param {Uint8Array|string} v @returns {string} */
 const asText = (v) => (typeof v === "string" ? v : new TextDecoder().decode(v));
 
@@ -106,10 +107,10 @@ export async function checkInformationExtension(ctx, findings) {
   const chRaw = ctx.files.get('data/changes.json');
   if (chRaw) {
     try {
-      /** @type {unknown} */
-      const recs = JSON.parse(asText(chRaw));
+      /* capture's own decoding of the information bundle's changes: JSON, whose `records` is read as a list of change records */
+      const recs = /** @type {{readonly records?: ChangeRecord[] | string | number | boolean | null | {readonly [k: string]: unknown}} | string | number | boolean | null} */ (JSON.parse(asText(chRaw)));
       const arr = recs && typeof recs === 'object' && 'records' in recs && Array.isArray(recs.records)
-        ? /** @type {ReadonlyArray<{detected?: unknown, kind?: unknown, summary?: unknown}>} capture's own decoding of the information bundle's changes */ (recs.records)
+        ? recs.records
         : null;
       if (!arr) out.push(f('C-2.7', 'error', 'data/changes.json must be {"records": [...]}'));
       else for (let i = 0; i < arr.length; i++) {

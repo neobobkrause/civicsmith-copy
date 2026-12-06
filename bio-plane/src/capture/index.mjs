@@ -77,7 +77,7 @@ export { MONITOR_FREQ, INFORMATION_GRAMMAR, checkInformationExtension } from "./
 /* The kinds this module states of its own code (S4), and the providers' kinds it names. A provider's kind is named, never
    relabelled as capture's own; a kind capture states of what a later module hands it in (the composition root's hooks, a
    registered reader) is capture's own, since the later module is never imported (the design part 2, §8). */
-/** @import { RecordCore, SqlHandle, Row, SqlValue, Hid, CountsAnswer, EvidenceBucket, DeclaredTable } from '../record-core/index.mjs' */
+/** @import { RecordCore, SqlHandle, Row, SqlValue, Hid, CountsAnswer, EvidenceBucket, DeclaredTable, TableEntry } from '../record-core/index.mjs' */
 /** @import { ResumableSha256Stream, Sha256Stream } from '../record-grammar/sha256.mjs' */
 /** @import { HostGovernor } from '../host-governor/index.mjs' */
 /** @import { ProvenanceService } from '../provenance/index.mjs' */
@@ -203,8 +203,8 @@ export const UPLOAD_WITHIN_FAILED_DETAIL =
    raw body), bytes (`Uint8Array`, any typed array or `ArrayBuffer`), or an async iterable of byte chunks. `cancel` stops a
    stream R86 refuses part-way (TOO_LARGE). Null for anything else. */
 /** The bytes of an upload as the caller holds them (R86); a store request's parsed fields (a body that is no bytes) read as none.
- *  @typedef {Uint8Array | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array> | AsyncIterable<Uint8Array> | {readonly [field: string]: JsonValue | undefined} | null | undefined} UploadBytes */
-/** One read of an upload's bytes: the end, or the next chunk (null for a chunk that is not bytes). @typedef {{done: true, value?: undefined} | {done: false, value: Uint8Array | null}} UploadChunk */
+ *  @typedef {Uint8Array | ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array> | AsyncIterable<Uint8Array, unknown, undefined> | {readonly [field: string]: JsonValue | undefined} | null | undefined} UploadBytes */
+/** One read of an upload's bytes: the end, or the next chunk (null for a chunk that is not bytes). @typedef {{done: true} | {done: false, value: Uint8Array | null}} UploadChunk */
 /** @typedef {{read: () => Promise<UploadChunk>, cancel: () => Promise<void>}} UploadReader */
 /** @param {UploadBytes} bytes @returns {UploadReader | null} */
 const uploadReader = (bytes) => {
@@ -274,7 +274,8 @@ const cursorOf = (parts) => btoa(String.fromCharCode(...te.encode(JSON.stringify
 const keyOf = (cursor, n) => {
   try {
     const bytes = Uint8Array.from(atob(String(cursor).replace(/-/g, "+").replace(/_/g, "/")), (ch) => ch.charCodeAt(0));
-    const k = JSON.parse(new TextDecoder().decode(bytes));
+    /* this module's own cursor, decoded (R2) */
+    const k = /** @type {JsonValue} a cursor `cursorOf` wrote */ (JSON.parse(new TextDecoder().decode(bytes)));
     return Array.isArray(k) && k.length === n && k.every((x) => typeof x === "string") ? k : null;
   } catch { return null; }
 };
@@ -498,13 +499,439 @@ function resumedOf(state) {
 /** A registered reader, as a slot holds it: one function per slot, called with that slot's question (R78's document id, R83's query); its answer
  *  is read by that slot's rule, anything else being no answer. @typedef {(q: string | CapturedForQuery) => ExaminationAnswer | CapturedForAnswer | PromiseLike<ExaminationAnswer>} ReaderFn */
 /** @typedef {{module: string, fn: ReaderFn}} RegisteredReader */
+/** The words a thrown value is recorded by: its `message` when it has a truthy one, else the value itself, as `String(e && e.message || e)`
+ *  reads any thrown value (an object or a function is asked for its `message`; a primitive has none).
+ *  @param {unknown} e @returns {string} */
+function thrownWords(e) {
+  if (!e || (typeof e !== "object" && typeof e !== "function")) return String(e);
+  return String(("message" in e ? e.message : undefined) || e);
+}
 /** R113: the live state of one upload sent in parts. @typedef {{hasher: ResumableSha256Stream, next: number, busy: boolean, whole: string | null}} PartedLive */
 
+/* The kinds of what `Capture`'s methods accept and hand back, at the top level so they can be imported (moved unchanged from the class body). */
+/** N380: what `within` answers: `{ok: false, …}` refuses the upload and is its answer; anything else is carried, unread, as the answer's `within`.
+ *  @typedef {WithinRefusal | WithinCarried | string | number | boolean | null | undefined} WithinAnswer */
+/** @typedef {{readonly ok: false, readonly [field: string]: JsonValue | undefined}} WithinRefusal */
+/** @typedef {{readonly ok?: true, readonly [field: string]: JsonValue | undefined}} WithinCarried */
+/** N380 (`store-door` R7): the caller's act run inside the upload's transaction, handed its own copy of the document. @typedef {(document: UploadDocument) => WithinAnswer} WithinFn */
+/** R86, R111: ceilings a caller may only lower (a scaled figure for a test). @typedef {{readonly capture?: number | null | undefined, readonly request?: number | null | undefined, readonly part?: number | null | undefined}} UploadBounds */
+/** R111: one upload's count of what it holds on the byte ledger. @typedef {{hold: (n: number) => void, release: (n: number) => void, end: () => void}} UploadTally */
+/** R86: one stored part of a file held in parts. @typedef {{sha256: string, bytes: number}} UploadPart */
+/** R86, R107: the profile of an upload's bytes (`acquisition`'s), with who declared its type when the member's browser did. @typedef {UploadCaptureProfile & {declared_by?: string}} UploadProfile */
+/** R109: the bytes a one-part upload holds, read as the evidence store's object. @typedef {{key: unknown, size: number, body: Uint8Array, arrayBuffer: () => Promise<ArrayBufferLike>}} UploadHeldObject */
+/** R109: a member of the evidence store, called as the store's own. @typedef {(...args: unknown[]) => unknown} UploadCallable */
+/** R109: the range `profileOf` asks of an object. @typedef {{readonly range?: {readonly offset: number, readonly length: number} | null} | null | undefined} UploadRange */
+/** R86: an upload's refusal: its reason, status and sentence. @typedef {{ok: false, reason: string, status: number, detail: string}} UploadRefusal */
+/** R86 (C-118.10): no statement of origin. @typedef {{ok: false, reason: "UPLOAD_NO_STATEMENT", code: "UPLOAD_NO_STATEMENT", check: string, translation: string, status: number, maxChars: number}} UploadNoStatement */
+/** R86 (`acquisition`'s C-68.1): no evidence store. @typedef {{ok: false, reason: "EVIDENCE_STORAGE_NOT_CONFIGURED", code: "EVIDENCE_STORAGE_NOT_CONFIGURED", check: string, translation: string, status: number, detail: string}} UploadStorageAbsent */
+/** R111, R113: a body over a ceiling. @typedef {{ok: false, reason: "TOO_LARGE", status: number, bytes: number, maxBytes: number, size: number, bound: number, in_parts?: boolean, key: string, detail: string}} UploadTooLarge */
+/** R109: a job row the registrar would not take. @typedef {{ok: false, reason: "JOB_NOT_REGISTERED", status: number, job: {kind: string, reason: string}, detail: string}} UploadJobRefusal */
+/** R86, R113: the refusals made before any byte is looked at. @typedef {UploadRefusal | UploadNoStatement | RequiredArgumentRefusal} UploadFenceRefusal */
+/** R86: the receipt an upload names in its answer. @typedef {{address: string, via: string, retrieved: string, observation: UploadObservation | null}} UploadReceipt */
+/** R86: the receipt provenance answered written (its `recordReceipt`), as this module reads it. @typedef {{recorded: true, observation: UploadObservation}} UploadReceiptWritten */
+/** R103: the keep handed over. @typedef {{keep_pending?: true}} UploadPending */
+/** R109: the job rows the upload could not register, with none to register them. @typedef {{kind: string, reason: string}} UploadJobNote */
+/** R109: the answer's note on its job rows. @typedef {{reading_stated?: true, jobs?: {not_registered: UploadJobNote[]}}} UploadJobsNote */
+/** R86, R113: a filed upload's answer.
+ *  @typedef {{ok: true, existed: boolean, capture: {sha256: string, bytes: number}, receipt: UploadReceipt, document?: UploadDocument, keep_pending?: true, reading_stated?: true, jobs?: {not_registered: UploadJobNote[]}, within?: WithinAnswer | null}} UploadFiled */
+/** R86: what the filing answers. @typedef {UploadFiled | UploadRefusal | UploadJobRefusal | WithinRefusal} UploadFiledAnswer */
+/** R86: what `uploadCapture` answers. @typedef {UploadFiledAnswer | UploadFenceRefusal | UploadStorageAbsent | UploadTooLarge} UploadAnswer */
+/** R86: what `uploadCapture` reads of its arguments.
+ *  @typedef {Object} UploadArgs
+ *  @property {UploadBytes} [bytes]
+ *  @property {unknown} [statement]
+ *  @property {unknown} [name]
+ *  @property {unknown} [type]
+ *  @property {unknown} [by]
+ *  @property {unknown} [at]
+ *  @property {WithinFn | null | undefined} [within]
+ *  @property {number | null | undefined} [boundMs]
+ *  @property {KeepLater | null | undefined} [keepLater]
+ *  @property {Registrar | null | undefined} [registerJob]
+ *  @property {(() => unknown) | null | undefined} [armJobs]
+ *  @property {unknown} [declared]
+ *  @property {UploadBounds | null | undefined} [bounds]
+ *  @property {UploadLedger | null | undefined} [ledger] */
+/** R109: the registrar an upload writes its job rows through, and the arming of the alarm after the commit. @typedef {{reg: Registrar | null, arm: () => Promise<void>}} UploadRegistrar */
+/** R86, R108, R109, R113: what the filing of an upload is handed.
+ *  @typedef {Object} UploadFiling
+ *  @property {UploadEvidence} ev
+ *  @property {string} sha
+ *  @property {number} total
+ *  @property {UploadPart[]} parts
+ *  @property {boolean} multipart
+ *  @property {boolean} partsOwed
+ *  @property {boolean} keepRow
+ *  @property {UploadPending} pending
+ *  @property {Registrar | null} reg
+ *  @property {() => Promise<void>} arm
+ *  @property {string} by
+ *  @property {string} statement
+ *  @property {string | null} name
+ *  @property {string | null} type
+ *  @property {unknown} at
+ *  @property {WithinFn | null} within
+ *  @property {() => Promise<string | null>} judge
+ *  @property {Uint8Array | null} firstPart
+ *  @property {Uint8Array | null} [held]
+ *  @property {(() => void) | null} [settle] */
+/** R86: a member's words as the document carries them. @typedef {{text: string, words_of: string, evidence_of_truth: false}} UploadStatement */
+/** R86: the provenance document of an upload.
+ *  @typedef {Object} UploadDocument
+ *  @property {string} file
+ *  @property {string} locator
+ *  @property {string} retrieved
+ *  @property {UploadProfile} profile
+ *  @property {string} authority_state
+ *  @property {string} authority_basis
+ *  @property {{who: string, asserts: string, evidence: string, bound: false, via: string}[]} provenance_chain
+ *  @property {{method: string, grade: null, grade_basis: string, actor_class: string, actor: string, sha256: string, encoding: string, bytes: number}} capture
+ *  @property {{file: string, sha256: string, bytes: number}[]} [parts]
+ *  @property {{kind: string, receipt: {sha256: string, bytes: number, received: string}}} source
+ *  @property {UploadStatement} origin_statement
+ *  @property {UploadStatement} [name_stated]
+ *  @property {{kind: string}} origin
+ *  @property {JsonValue[]} attestation_attempts */
+/** R113: the bucket's own multipart upload as this module calls it; a part's tag is handed back at `complete` as the part's row kept it.
+ *  @typedef {Object} UploadParted
+ *  @property {(partNumber: number, bytes: Uint8Array) => Promise<{readonly etag?: string | null}>} uploadPart
+ *  @property {(parts: {partNumber: number, etag: string | null}[]) => Promise<unknown>} complete
+ *  @property {() => Promise<unknown>} abort */
+/** R113: the evidence bucket binding when it offers multipart upload, as this module asks it.
+ *  @typedef {Object} UploadPartedBucket
+ *  @property {(key: string) => Promise<{readonly uploadId: string}>} createMultipartUpload
+ *  @property {(key: string, uploadId: string | null) => UploadParted} resumeMultipartUpload */
+/** R113: the object key of a digest in the evidence bucket. @typedef {(digest: string) => string} PartedKey */
+/** R113: one part put, as the session's row keeps it. @typedef {{sha256: string, etag: string | null, bytes: number}} PartedPart */
+/** R113: a row of `parted_uploads`, its columns as this module writes them (`parts` left as it is read).
+ *  @typedef {{upload: string, sha256: string, bytes: number, part_bytes: number, by: string, statement: string, name: string | null, type: string | null,
+ *             r2: string | null, state: string, hash_state: string | null, created: string, expires: string}} PartedHead */
+/** R113: a session's row with its parts read. @typedef {PartedHead & {parts: PartedPart[]}} PartedRow */
+/** R113: a refusal of a parted act: its reason, status and sentence, and the facts it names.
+ *  @typedef {{ok: false, reason: string, status: number, detail: string, index?: number, next?: number, missing?: number[], expected?: string, got?: string, size?: number, bound?: number}} PartedRefusal */
+/** R113: the session a member may use, or why not. @typedef {{refusal: UploadFenceRefusal | PartedRefusal, row?: undefined} | {row: PartedRow, refusal?: undefined}} PartedFound */
+/** R113: a begun upload. @typedef {{ok: true, upload: string, sha256: string, bytes: number, part_bytes: number, parts: number, next: number, held: boolean, created: string, expires: string}} PartedBegun */
+/** R113: a part put. @typedef {{ok: true, existed: boolean, index: number, next: number, parts: number, bytes?: number}} PartedPut */
+/** `acquisition` R16, R69: what `recordCaptureActor` reads of its argument. @typedef {{readonly captureSha?: unknown, readonly actor?: unknown, readonly at?: string | null | undefined}} CaptureActorArgs */
+/** R94: what `recordCapturedFor` reads of its argument. @typedef {{readonly captureSha?: unknown, readonly question?: unknown, readonly by?: unknown, readonly at?: string | null | undefined}} CapturedForArgs */
+/** R104: what `recordFetchDone` reads of its argument. @typedef {{readonly session?: unknown, readonly document?: unknown, readonly opener?: unknown, readonly project?: unknown, readonly at?: string | null | undefined}} FetchDoneArgs */
+/** R104: one fetch as `fetchesDone` answers it, its columns as SQLite hands them over. @typedef {{session: SqlValue | undefined, document: SqlValue | undefined, opener: SqlValue | undefined, project: SqlValue, at: SqlValue | undefined, cursor: string}} FetchDoneRow */
+/** R104: `fetchesDone`'s answer. @typedef {{ok: true, fetches: FetchDoneRow[], limit: number, truncated: boolean, next: string | null}} FetchesDoneAnswer */
+/** R100: what `recordSeenIn` reads of its argument. @typedef {{readonly captureSha?: unknown, readonly project?: unknown, readonly by?: unknown, readonly at?: string | null | undefined}} SeenInArgs */
+/** R101: what `fileSeenIn` reads of its argument. @typedef {{readonly captureSha?: unknown, readonly project?: unknown, readonly by?: unknown, readonly viewer?: string | null | undefined}} FileSeenInArgs */
+/** A refusal with its status and one sentence (R68, R96, R101). @typedef {{ok: false, reason: string, status: number, detail: string}} CaptureSentenceRefusal */
+/** A refusal under one of `CAPTURE_CHECKS`' rows (DEC-49), with its status. @typedef {{ok: false, reason: string, code: string, check: string, translation: string, status: number, captureSha?: string | null, detail?: string}} CaptureRowRefusal */
+/** R101: `fileSeenIn`'s answer. @typedef {{ok: true, recorded: boolean, home: SqlValue} | CaptureSentenceRefusal | RequiredArgumentRefusal | CaptureRowRefusal | (SeenInNotTheOwner & {status: number}) | (SeenInRowRefusal & {project: string, act: string, needs: string, status: number})} FileSeenInAnswer */
+/** R69: what `recordCaptureAccount` reads of its argument. @typedef {{readonly captureSha?: unknown, readonly text?: unknown, readonly signature?: unknown, readonly by?: unknown, readonly at?: string | null | undefined}} CaptureAccountArgs */
+/** R69: an account that did not verify (`SIG_<reason>`), with what `signatures` said of it. @typedef {{ok: false, reason: string, captureSha: string, status: number, detail: string, expected?: string, got?: string, keyB64?: string}} CaptureAccountSigRefusal */
+/** R69: `recordCaptureAccount`'s answer. @typedef {{ok: true, captureSha: string, seq: number, by: string, at: string, key_b64: string} | CaptureAccountSigRefusal | CaptureRowRefusal | RequiredArgumentRefusal} CaptureAccountAnswer */
+/** R69: `captureAccountsOf`'s answer, its rows as SQLite hands them over. @typedef {{captureSha: string | null, actors: Row[], accounts: Row[]}} CaptureAccountsAnswer */
+/** R68: what `reattest` reads of its argument. @typedef {{readonly captureSha?: unknown, readonly locator?: unknown, readonly by?: unknown}} ReattestArgs */
+/** R68: `reattest`'s outcome when `attest` threw. @typedef {{ok: false, attempts: LateAttestAttempt[], reason: "ATTEST_FAILED", note: string}} LateAttestFailure */
+/** R68: the one attempt `reattest` notes when attestation reported none. @typedef {{service: string, ok: false, note: string, attempted?: undefined, at?: undefined, kind?: undefined, token_sha256?: undefined, token_bytes?: undefined, archived_locator?: undefined}} LateAttemptNote */
+/** R68: an attempt a late outcome is made from: attestation's (`reattest`), acquisition's (`recordLateAttestations`), or the note. @typedef {LateAttestAttempt | AcquisitionAttestation | LateAttemptNote} LateAttempt */
+/** R68: whether a co-archive's raw replay hashes to the capture. @typedef {{matches: boolean | "undetermined", replay?: string, replay_sha256?: string, match_basis: string}} LateReplayMatch */
+/**
+ * R68: one late outcome, as appended to `late_attestations` and answered.
+ * @typedef {Object} LateAttestationOutcome
+ * @property {"co_archive" | "timestamp"} kind
+ * @property {string} service
+ * @property {boolean} ok
+ * @property {string} at
+ * @property {true} late
+ * @property {string} proves
+ * @property {LateAnswerValue} [token_sha256]
+ * @property {LateAnswerValue} [token_bytes]
+ * @property {LateAnswerValue} [archived_locator]
+ * @property {string} [note]
+ * @property {boolean | "undetermined"} [matches]
+ * @property {string} [replay]
+ * @property {string} [replay_sha256]
+ * @property {string} [match_basis]
+ */
+/** R68: the evidence store's absence `reattest` answers (R63), as `evidenceAbsent` words it. @typedef {{ok: false, reason: string, code: string, check: string, translation: string, sha256: string | null, store: string | null}} LateEvidenceAbsent */
+/** R68: `reattest`'s answer. @typedef {{ok: true, captureSha: string, late_attestations: LateAttestationOutcome[], attested: boolean, attestation?: LateAttestToken, note: string} | CaptureSentenceRefusal | LateEvidenceAbsent | (LateAttestAnswer & {status: number}) | (LateAttestFailure & {status: number})} ReattestAnswer */
+/** R68: what `recordLateAttestations` reads of its argument (`acquisition`'s attempts). @typedef {{readonly captureSha?: unknown, readonly attempts?: AcquisitionAttestation[] | null, readonly by?: unknown}} LateAttestationsArgs */
+/** R68: a late outcome as `late_attestations` keeps it, read back (this module's own JSON). @typedef {{readonly [field: string]: JsonValue}} LateAttestationStored */
+/** R68: one late attestation as `lateAttestationsOf` answers it. @typedef {{readonly [field: string]: JsonValue | SqlValue | undefined, seq: SqlValue | undefined, by: SqlValue | undefined}} LateAttestationRow */
+/** R76, R95: what `gradeNoteOf` and `captureGradeOf` read of their argument. @typedef {{readonly captureSha?: unknown, readonly viewer?: string | null | undefined}} CaptureGradeArgs */
+/** R96: a JSON object of the register document as `heldAt` reads it, member by member (any object is one). @typedef {{readonly [field: string]: unknown}} HeldAtLoose */
+/** R96: what the compared copy recorded of its substance. @typedef {{digests: HeldAtLoose | null, handler: string | null, handler_version: unknown}} HeldAtBaseline */
+/**
+ * R96: the compared copy `heldAt` names.
+ * @typedef {Object} HeldAtCopy
+ * @property {string} sha256
+ * @property {SqlValue | undefined} document
+ * @property {SqlValue} project
+ * @property {string | null} title
+ * @property {string | null} retrieved
+ * @property {string | null} actor
+ * @property {ProvenanceCaptureGrade | null} grade
+ * @property {SqlValue | null | undefined} address
+ * @property {string | null} [as_of] taken out of the copy into `changed.as_of`
+ */
+/** R96: the copy's newest receipt, its columns as SQLite hands them over, and whether it fetched its own address. @typedef {{readonly [column: string]: SqlValue | boolean | undefined, readonly plain_address: boolean}} HeldAtReceipt */
+/** R96: what `#heldAtRead` finds. @typedef {{copy: HeldAtCopy, receipt: HeldAtReceipt, kind: "rendered" | "plain" | null, baseline: HeldAtBaseline, versions: number, truncated: boolean, differs: boolean}} HeldAtFound */
+/** R96: what `heldAt` reads of its argument. @typedef {{readonly address?: unknown, readonly sha256?: unknown, readonly check?: unknown, readonly viewer?: string | null | undefined, readonly member?: unknown}} HeldAtArgs */
+/** R96: whether the source has since changed. @typedef {{state: string, basis: string, as_of: string | null | undefined, earlier_differs: boolean, looked_at?: string, served_sha256?: string, large?: true}} HeldAtChanged */
+/** R96: `heldAt`'s answer. @typedef {{ok: true, held: boolean | null, copy: HeldAtCopy | null, versions: number | null, truncated: boolean, changed: HeldAtChanged} | RequiredArgumentRefusal | CaptureSentenceRefusal} HeldAtAnswer */
+/** A column of a row as `#rows` hands it, read by name. @typedef {SqlValue | undefined} HeldCell */
+/** A WHERE term and the values it binds. @typedef {{sql: string, args: readonly SqlValue[]}} HeldSql */
+/** What `#heldWhere` builds the list's terms from (R77, R88).
+ *  @typedef {{viewer: string | null | undefined, who: string | null, project: string | null | undefined, bundleId?: string | null | undefined,
+ *             aside?: boolean, vouched?: boolean}} HeldWhereAsk */
+/** What `heldCaptures` is asked (R77, R88, R91; P10).
+ *  @typedef {Object} HeldCapturesAsk
+ *  @property {string | null | undefined} [member]
+ *  @property {string | null | undefined} [project]
+ *  @property {string | null | undefined} [bundle_id]
+ *  @property {unknown} [bundle_ids] a list of ids, or the op's comma-separated string
+ *  @property {string | null | undefined} [sort]
+ *  @property {string | null | undefined} [dir]
+ *  @property {unknown} [limit]
+ *  @property {unknown} [after]
+ *  @property {string | null | undefined} [viewer]
+ *  @property {string | null | undefined} [now]
+ *  @property {string | null | undefined} [state]
+ *  @property {string | null | undefined} [fields] */
+/** A row of a page: the window's columns, its document's id, and the archive it is filed beside (DEC-167 (8)).
+ *  @typedef {Row & {bundle_id: string, of_archive: string | null}} HeldPageRow */
+/** The register's capture a row stands for (G6), with the size the register holds; `whole` for a capture held in parts.
+ *  @typedef {{capture_sha: string, bytes: HeldCell, whole?: true}} HeldFirst */
+/** A (question, asker) pair R94 recorded. @typedef {{question: string, asker: string}} HeldAskPair */
+/** A document's latest set-aside as R79 recorded it. @typedef {{reason: HeldCell, author: HeldCell, at: HeldCell}} HeldSetAsideRow */
+/** What a page of rows needs of the store, read for the whole page at once (`#pageFacts`).
+ *  @typedef {Object} HeldPageFacts
+ *  @property {Map<HeldCell, string[]>} captures
+ *  @property {Map<HeldCell, HeldFirst>} first
+ *  @property {Map<HeldCell, HeldCell>} actor
+ *  @property {Map<HeldCell, HeldCell>} retrieved
+ *  @property {Map<HeldCell, HeldAskPair[]>} asks
+ *  @property {Map<HeldCell, HeldSetAsideRow>} setAside
+ *  @property {Map<HeldCell, HeldCell>} history
+ *  @property {Map<HeldCell, string | null>} formats
+ *  @property {Set<string>} opened
+ *  @property {Set<string>} parts
+ *  @property {Set<string>} notArchives */
+/** An archive a document's capture was cut out of or found in, with the document it is filed in. @typedef {{sha256: string, bundle: HeldCell}} HeldArchiveOf */
+/** G6: one document of a register document (`data/provenance.json`, provenance's) as the page's facts read it: its capture's digest and size, its
+ *  profiled format, its parts. @typedef {{capture: {sha256?: unknown, bytes: number}, profile?: {format?: {format?: unknown} | null} | null, parts?: {sha256?: unknown, bytes: number}[]}} HeldRegisterEntry */
+/** G6: the register document as the page's facts read it. @typedef {{documents?: HeldRegisterEntry[]}} HeldRegisterDoc */
+/** What capture reads of an archive membership (`acquisition.memberOf`). @typedef {{readonly archiveSha: string}} HeldMembership */
+/** R91: a page's one wait. @typedef {Object} HeldPageWait
+ *  @property {() => boolean} over
+ *  @property {<T>(p: T | PromiseLike<T>) => Promise<T | typeof TOO_LATE>} within
+ *  @property {() => void} stop */
+/** R78: a row's or a file's batch eligibility. @typedef {{eligible: boolean | null, class?: string, reason?: string | null, eligibility_basis?: string}} HeldEligibility */
+/** An archive's summary on its row (DEC-167 (8)).
+ *  @typedef {{sha256: string, entries: number | null, filed: number | null, already_held: number | null, not_filed: number | null, waiting: number | null}} HeldArchiveSummary */
+/** A held file beside an archive. @typedef {{document: string, sha256: string, index: number, name: string | null}} HeldFile */
+/** `#archiveGroup`'s answer. @typedef {{archive: HeldArchiveSummary, grade: string | null, files: HeldFile[]}} HeldArchiveGroup */
+/** R88: a row's standing. @typedef {{standing: string, vouched?: {by: string | null, at: string | null}}} HeldStanding */
+/** A file as its archive's row shows it.
+ *  @typedef {HeldFile & {grade: string | null, eligible: boolean | null, eligibility_basis?: string, standing?: string, vouched?: {by: string | null, at: string | null}}} HeldShownFile */
+/** A row's archive grouping: answered, or not within the page's wait (R91).
+ *  @typedef {{archive: HeldArchiveSummary, files: HeldShownFile[], files_total: number, files_truncated: boolean}
+ *          | {archive: {sha256: string | null, grouping: null}, files: null, files_basis: string}} HeldGrouped */
+/** `#pageAnswers`' answer for one row. @typedef {{eligibility: HeldEligibility, grouped: HeldGrouped | null}} HeldPageAnswer */
+/** What capture reads of a registered reader's answer (R78, R83), whichever slot it came from: a promise is told by its `then`.
+ *  @typedef {{readonly then?: unknown, readonly eligible?: unknown, readonly class?: unknown, readonly reason?: unknown,
+ *             readonly questions?: CapturedForQuestion[] | null} | null | undefined} HeldReaderAnswer */
+/** R83: one question a document was captured for, as this module keeps it. @typedef {{question: string, asker: string | null, title: string | null, visible: boolean, waiting: boolean}} HeldQuestion */
+/** R83: the questions one document was captured for, or why they are not known. @typedef {{questions: HeldQuestion[]} | {questions: null, basis: string}} HeldQuestionsRead */
+/** R77, R79: what a viewer is shown of a list of questions.
+ *  @typedef {{questions: {question: string, title: string | null, asker: string | null}[], withheld: string | null}} HeldShown */
+/** A row's source as provenance records it. @typedef {{address: SqlValue, via: HeldCell, retrieved: HeldCell}} HeldSource */
+/** R77: the capture's own facts a held row answers. @typedef {{actor: string | null, retrieved: string | null, bytes: number | null}} HeldCaptureFacts */
+/** R77 (T51; C14): a `picker` row.
+ *  @typedef {Object} HeldPickerRow
+ *  @property {string} bundle_id
+ *  @property {SqlValue} title
+ *  @property {SqlValue} project
+ *  @property {HeldSource | null} source
+ *  @property {HeldCell} collected_since
+ *  @property {{sha256: string} | null} capture
+ *  @property {string | null} actor
+ *  @property {string | null} format
+ *  @property {boolean | null} whole
+ *  @property {string} standing
+ *  @property {{home: SqlValue}} [also_here] */
+/** R77, R88: a `full` row.
+ *  @typedef {Object} HeldRow
+ *  @property {string} bundle_id
+ *  @property {SqlValue} title
+ *  @property {SqlValue} project
+ *  @property {HeldSource | null} source
+ *  @property {HeldCell} collected_since
+ *  @property {number | null} age_days
+ *  @property {boolean | null} [eligible]
+ *  @property {string} [class]
+ *  @property {string | null} [reason]
+ *  @property {string} [eligibility_basis]
+ *  @property {HeldShown | null} captured_for
+ *  @property {string} [captured_for_basis]
+ *  @property {HeldArchiveSummary | {sha256: string | null, grouping: null} | {sha256: string}} [archive]
+ *  @property {HeldShownFile[] | null} [files]
+ *  @property {string} [files_basis]
+ *  @property {number} [files_total]
+ *  @property {boolean} [files_truncated]
+ *  @property {{sha256: string, grade: CaptureGrade | null} | null} capture
+ *  @property {string | null} actor
+ *  @property {string | null} retrieved
+ *  @property {number | null} bytes
+ *  @property {string | null} format
+ *  @property {boolean | null} whole
+ *  @property {{home: SqlValue}} [also_here]
+ *  @property {HeldSetAsideRow | null} [set_aside]
+ *  @property {string} [standing]
+ *  @property {{by: string | null, at: string | null}} [vouched] */
+/** R77, R88: a page of held captures.
+ *  @typedef {{ok: true, held: HeldPickerRow[] | HeldRow[], state: string, sort: string, dir: string, limit: number, truncated: boolean, next: string | null}} HeldList */
+/** R77: `heldCaptures`' answer. @typedef {HeldList | RequiredArgumentRefusal | {ok: false, reason: "BAD_CURSOR", detail: string}} HeldCapturesAnswer */
+/** R79, R81: a held act refused, whole.
+ *  @typedef {{ok: false, reason: string, status: number, code?: string, check?: string, translation?: string, maxChars?: number,
+ *             max?: number, count?: number, ids?: string[], detail?: string}} HeldActRefused */
+/** R79: one document's questions as a set-aside names them.
+ *  @typedef {{document: string, captured_for: HeldShown, waiting: HeldShown} | {document: string, captured_for: null, captured_for_basis: string, waiting: null, waiting_basis: string}} HeldSetAsideDocument */
+/** R79: a set-aside made. @typedef {{ok: true, act: "set_aside", ids: string[], reason: string | null, author: string | null, at: string, documents: HeldSetAsideDocument[]}} HeldSetAsideDone */
+/** R81: a restore made. @typedef {{ok: true, act: "restore", ids: string[], reason: string | null, author: string | null, at: string}} HeldRestoreDone */
+/** R84: one act recorded with a question. @typedef {{document: HeldCell, act: HeldCell, reason: HeldCell, author: HeldCell, at: HeldCell}} HeldAct */
+/** R84: `heldActsOf`' answer.
+ *  @typedef {{ok: true, question: string | null, acts: HeldAct[], documents: {document: HeldCell, set_aside: boolean}[], limit: number, truncated: boolean, next: string | null}
+ *          | {ok: false, reason: "HELD_ACTS_UNREADABLE", question: string | null, acts: null, detail: string}
+ *          | {ok: false, reason: "BAD_CURSOR", detail: string}} HeldActsAnswer */
+/** R39: what `renderAdmit` is asked: the day's allowance, the render's reservation, the concurrency cap, each read as a number, and the instant.
+ *  @typedef {{allowanceMs?: unknown, reserveMs?: unknown, cap?: unknown, at?: string | null | undefined}} RenderAsk */
+/** R39 (D-520): a render that waits on the concurrency cap. @typedef {{state: "waiting", day: string, cap: number, running: number, reserve_ms: number, why: string}} RenderWaiting */
+/** R39 (D-492): a render deferred against the day's allowance. @typedef {{state: "deferred", day: string, spent_ms: number, reserved_ms: number, reserve_ms: number, allowance_ms: number, deferred: number, renders: number, why: string | null}} RenderDeferred */
+/** R39: a render admitted, with the slot it holds. @typedef {{state: "admitted", day: string, spent_ms: number, reserved_ms: number, reserve_ms: number, allowance_ms: number, renders: number, deferred: number, slot: string, cap: number | null}} RenderAdmitted */
+/** R40: what `renderSpend` is asked: the reported browser time (a finite number, else unreported), the reservation to release, the slot and the instant.
+ *  @typedef {{ms?: unknown, releaseMs?: unknown, slot?: unknown, at?: string | null | undefined}} RenderSpendAsk */
+/** R40: the day's account after a render reported, or said it did not. @typedef {{day: string, spent_ms: number, reserved_ms: number, released_ms: number, why?: string}} RenderSpent */
+/** R27: one link a captured document made, as `recordLinks` files it (acquisition's `FiledLink` is one).
+ *  @typedef {{ref?: string | null | undefined, address?: string | null | undefined, address_norm?: string | null | undefined, citation_norm?: string | null | undefined, fragment?: string | null | undefined, type?: string | null | undefined, origin?: string | null | undefined, chrome?: boolean | null | undefined, chrome_basis?: string | null | undefined}} LinkToFile */
+/** R27: what `recordLinks` is asked. @typedef {{sourceCapture?: string | null | undefined, sourceBundle?: string | null | undefined, capturedAt?: string | null | undefined, links?: readonly (LinkToFile | null | undefined)[]}} LinkFiling */
+/** R27: what `recordLinks` answers: how many links were filed and what the capture contributed to its hosts' chrome.
+ *  @typedef {{recorded: number, source_capture?: string, site_chrome?: ChromeContribution}} LinksRecorded */
+/** N90: a paged read's refusal of an `after` it did not answer as `next` (`badCursor`'s). @typedef {{ok: false, reason: "BAD_CURSOR", detail: string}} LinkBadCursor */
+/** R27, N90: what `linksTo` is asked. @typedef {{address_norm?: string | null | undefined, viewer?: string | null | undefined, limit?: unknown, after?: unknown}} LinksToAsk */
+/** R27: what points at an address, as `linksTo` answers it. @typedef {{address_norm: string | null | undefined, count: number, sources: Row[], elements: (SqlValue | undefined)[], limit: number, truncated: boolean, next: string | null}} LinksPointing */
+/** R27, N90: what `resolveLinks` is asked. @typedef {{sourceCapture?: string | null | undefined, at?: string | null | undefined, viewer?: string | null | undefined, limit?: unknown, after?: unknown}} LinksResolveAsk */
+/** R27: one link of a capture as `resolveLinks` answers it: its `links` row with how it resolved, its verdict and basis, and the target capture it turned on.
+ *  @typedef {{readonly [field: string]: SqlValue | undefined}} LinkResolutionRow */
+/** R27: one of the target's captures a verdict turns on. @typedef {{capture_sha: SqlValue | undefined, first_retrieved: SqlValue | undefined, last_retrieved: SqlValue | undefined, observations: SqlValue | undefined}} LinkTargetCapture */
+/** R27: the links listed, by how they resolved. @typedef {{linked: number, offsite: number, intra: number, anchor: number, refused: number, [partition: string]: number}} LinkTally */
+/** R27: the verdicts of the links that resolved. @typedef {{contemporaneous: number, superseded: number, undetermined: number}} LinkVerdictTally */
+/** R27: a capture's links resolved against the record; a capture with no link listed answers no tally.
+ *  @typedef {{sourceCapture: string | null | undefined, resolved: number, links: LinkResolutionRow[], limit: number | null, truncated: boolean, next: string | null, at?: SqlValue | undefined, tally?: LinkTally, verdicts?: LinkVerdictTally, note?: string}} LinksResolved */
+/** R27: what `recordLinkVerdict` is asked.
+ *  @typedef {{sourceCapture?: string | undefined, addressNorm?: string | undefined, verdict?: string | undefined, basis?: string | undefined, targetBundle?: string | null | undefined, targetCapture?: string | null | undefined, detail?: string | null | undefined, at?: string | null | undefined, limit?: unknown}} LinkVerdictAsk */
+/** R27: a link's verdict history. @typedef {{current: Row | null, history: Row[], changed: boolean, total: number, limit: number, truncated: boolean}} LinkVerdictHistory */
+/** R28: one host and page a capture is on record at, from its direct receipts. @typedef {{host: string, page: SqlValue | undefined, first: SqlValue | undefined, last: SqlValue | undefined}} ChromePage */
+/** R28: a host's navigation a capture touched. @typedef {{host: SqlValue, fingerprint: SqlValue}} ChromeTouched */
+/** R28: what one capture contributed to its hosts' chrome. @typedef {{observed: number, chrome_links: number}} ChromeContribution */
+/** R28, N90: what `chromeOf` is asked. @typedef {{host?: string | null | undefined, limit?: unknown, after?: unknown}} ChromeAsk */
+/** R28: a host's contained links and their standing classification. @typedef {{host: string, links: Row[], limit: number, truncated: boolean, next: string | null}} ChromeLinks */
+/** R29: what `deriveSiteChrome` is asked. @typedef {{host?: string | null | undefined, limit?: unknown, after?: unknown}} ChromeDeriveAsk */
+/** R29: a page of a host's chrome derived again.
+ *  @typedef {{host: string | null, captures: number, derived: (SqlValue | undefined)[], limit: number, truncated: boolean, next: SqlValue | undefined, partial?: string}} ChromeDerived */
+/** R29: what `navChanges` is asked. @typedef {{host?: string | null | undefined, limit?: unknown, viewer?: string | null | undefined}} ChromeNavAsk */
+/** R29: one observation of a host's navigation.
+ *  @typedef {{source_capture: SqlValue | undefined, page: SqlValue | undefined, first_observed: SqlValue | undefined, last_observed: SqlValue | undefined, fingerprint: SqlValue | undefined}} ChromeObservation */
+/** R29: one distinct navigation of a host. @typedef {{fingerprint: SqlValue | undefined, links: string[] | undefined, captures: number, first_observed: SqlValue | undefined, last_observed: SqlValue | undefined}} ChromeRecord */
+/** R29: two adjacent observations that differ. @typedef {{from: ChromeObservation, to: ChromeObservation, lost: string[], gained: string[], same_page: boolean}} ChromeChange */
+/** R29: a chrome link one observation carried and the next did not.
+ *  @typedef {{address_norm: string, recurred_on: number, last_carried: ChromeObservation, first_missing: ChromeObservation, same_page: boolean, seen_again_at: SqlValue | null}} ChromeLost */
+/** R29: a contained link carried on one page only and then not.
+ *  @typedef {{address_norm: string, recurred_on: number, last_carried: ChromeObservation, first_missing: ChromeObservation, chrome: "undetermined", why: string}} ChromeUndetermined */
+/** R29: how a host's navigation changed.
+ *  @typedef {{host: string, observations: number, limit: number, truncated: boolean, records: ChromeRecord[], sequence: (ChromeObservation & {basis: SqlValue | undefined})[], changes: ChromeChange[], lost: ChromeLost[], undetermined: ChromeUndetermined[], note: string}} ChromeNavChanges */
+/** R22: what `saveCaptureSession` is asked (acquisition's `SessionSave` is one).
+ *  @typedef {{session?: string | null | undefined, locator?: string | undefined, primarySha?: string | undefined, primaryFile?: string | undefined, base?: string | undefined, state?: SessionAnswerRecord | null | undefined, ttlMs?: number | null | undefined, at?: number | string | null | undefined}} SessionSaveAsk */
+/** R22: what a save answers. @typedef {{session: null, saved: false} | {session: string, saved: true, ticks: number, bytes: number}} SessionSaveAnswer */
+/** R22: what `loadCaptureSession` and `dropCaptureSession` are asked. @typedef {{session?: string | null | undefined, at?: number | string | null | undefined}} SessionAsk */
+/** R22: a session found, as acquisition reads it, with whether it has stopped being live, its ticks and when it was made.
+ *  @typedef {SessionLoadedKind & {found: true, expired: boolean, ticks: SqlValue | undefined, created: SqlValue | undefined}} SessionFound */
+/** R22: no session by that name, or one whose state did not parse. @typedef {{session: string | null | undefined, found: false, note: string}} SessionNotFound */
+/** R22: a session dropped. @typedef {{session: string | null | undefined, dropped: true}} SessionDropped */
+/** R46: one live session, as acquisition and `queue` read it. @typedef {SessionLiveKind & {primaryFile: SqlValue | undefined, base: SqlValue | undefined, ticks: SqlValue | undefined}} SessionListed */
+/** R24: what `siteAssets` is asked: the host, the addresses asked (none: a page of the host's), the page's bound and cursor.
+ *  @typedef {{readonly host?: string | null, readonly addresses?: readonly unknown[] | null, readonly limit?: unknown, readonly after?: unknown}} SiteAssetsAsk */
+/** R24: one asset of a host as `siteAssets` answers it: its row, with the pages it was seen across.
+ *  @typedef {{readonly [column: string]: SqlValue | undefined, documents: SqlValue, documents_undetermined: SqlValue}} SiteAssetRow */
+/** R24: `siteAssets`' answer: the host's assets by normalised address and the page's count, bound and cursor; for no host, none.
+ *  @typedef {{host: null, assets: {readonly [norm: string]: SiteAssetRow}} | {host: string, assets: {[norm: string]: SiteAssetRow}, count: number, limit: number | null, truncated: boolean, next: string | null}} SiteAssetsAnswer */
+/** R25: one resource a capture saw of the host, as `recordSiteAssets` files it: the walk's observation, or a request body's.
+ *  @typedef {{readonly address_norm?: SqlValue, readonly address?: SqlValue, readonly sha256?: SqlValue, readonly content_type?: SqlValue,
+ *    readonly bytes?: SqlValue, readonly kind?: SqlValue, readonly reused?: unknown, readonly reused_from?: unknown}} SiteObservationIn */
+/** R25: what `recordSiteAssets` is asked.
+ *  @typedef {{readonly host?: string | null, readonly primarySha?: string | null, readonly observations?: readonly (SiteObservationIn | null | undefined)[],
+ *    readonly at?: string | null, readonly limit?: unknown}} SiteAssetsRecordAsk */
+/** R25: one asset whose bytes changed, and the captures that reused the old ones.
+ *  @typedef {{address_norm: SqlValue, was: SqlValue | undefined, now: SqlValue, reused_by: (SqlValue | undefined)[], reused_by_count: number}} SiteAssetChange */
+/** R25: `recordSiteAssets`' answer.
+ *  @typedef {{host: null, recorded: 0} | {host: string, recorded: number, added: number, changed: number, changes: SiteAssetChange[], limit: number, truncated: boolean}} SiteAssetsRecorded */
+/** CAP-4: one reused part of a bundle: its row, and whether its source is recorded.
+ *  @typedef {{readonly [column: string]: SqlValue, reused_from_state: "recorded" | "undetermined"}} SiteReusedPart */
+/** CAP-4: `reusedParts`' answer. @typedef {{bundleId: null, parts: SiteReusedPart[]} | {bundleId: string, parts: SiteReusedPart[], count: number}} SiteReusedParts */
+/** R26: one outcome of a ratification's re-fetch of a reused part.
+ *  @typedef {{readonly source_capture?: string | null, readonly address_norm?: string | null, readonly verdict?: string | null, readonly host?: string | null,
+ *    readonly reused_sha?: string | null, readonly observed_sha?: string | null, readonly basis?: string | null}} SiteReuseVerdictIn */
+/** R26: what `recordReuseVerdicts` is asked.
+ *  @typedef {{readonly bundleId?: string | null, readonly verdicts?: readonly (SiteReuseVerdictIn | null | undefined)[], readonly at?: string | null}} SiteReuseVerdictsAsk */
+/** R26: a refusal an `observation` listener answered, or its failure. @typedef {ListenerAnswer | {reason: string, module: string, detail: string}} SiteObservationRefusal */
+/** R26: `recordReuseVerdicts`' answer.
+ *  @typedef {{ok: true, bundleId: string | null, recorded: number, at: string, observation_refusals: SiteObservationRefusal[]}} SiteReuseVerdictsRecorded */
+/** R26: what `reuseVerdicts` is asked. @typedef {{readonly bundleId?: string | null, readonly sourceCapture?: string | null, readonly limit?: unknown}} SiteReuseVerdictsRead */
+/** R26: `reuseVerdicts`' answer: the verdicts' rows, by bundle or by source capture.
+ *  @typedef {{bundleId?: string, sourceCapture?: string | null, verdicts: Row[], limit?: number, truncated?: boolean}} SiteReuseVerdicts */
+/** R24: what `siteChrome` is asked. @typedef {{readonly host?: string | null, readonly threshold?: number, readonly limit?: unknown}} SiteChromeAsk */
+/** R24: one asset by its recurrence across a host's pages.
+ *  @typedef {{address_norm: SqlValue | undefined, documents: SqlValue | undefined, documents_undetermined: SqlValue, share: number, chrome: boolean}} SiteChromeAsset */
+/** R24: `siteChrome`'s answer.
+ *  @typedef {{host: null, documents: 0, documents_undetermined: 0, assets: SiteChromeAsset[]}
+ *    | {host: string, documents: SqlValue, documents_undetermined: SqlValue, threshold: number, assets: SiteChromeAsset[], total: number, limit: number,
+ *       truncated: boolean, note: string}} SiteChromeAnswer */
+/** R23: `captureLimit`'s answer: the ceiling's row, or none observed.
+ *  @typedef {{readonly [column: string]: SqlValue | boolean | undefined, probeDue: boolean, probeEvery: number}
+ *    | {runtime: string, observed: null, probeDue: true, probeEvery: number}} SiteCeiling */
+/** R23: what `recordCaptureLimit` is asked. @typedef {{readonly runtime?: string, readonly observed?: SqlValue, readonly at?: string | null}} SiteCeilingAsk */
+/** R23: `recordCaptureLimit`'s answer.
+ *  @typedef {{runtime: string, observed: SqlValue | undefined, recorded: boolean, note?: string, moved?: boolean, samples?: number,
+ *    previous?: SqlValue | undefined, moved_at?: string}} SiteCeilingRecorded */
+/** R15: what `taskEnqueue` is asked: a request body's fields, or the acquisition act's.
+ *  @typedef {{readonly kind?: string, readonly captureSha?: unknown, readonly subject?: unknown, readonly locator?: unknown, readonly at?: string | null}} TaskEnqueueAsk */
+/** R15: `taskEnqueue`'s answer.
+ *  @typedef {{ok: false, reason: "BAD_KIND" | "BAD_CAPTURE_SHA", detail: string}
+ *    | {ok: true, queued: boolean, deduped: boolean, kind: string, captureSha: string, enqueued?: string, armedAt: JsonValue | null}} TaskEnqueued */
+/** R45: what `taskEvents` is asked. @typedef {{readonly limit?: unknown, readonly kind?: string | null, readonly after?: unknown}} TaskEventsAsk */
+/** R45: one queued event, with its place in the queue's order.
+ *  @typedef {{kind: SqlValue | undefined, captureSha: SqlValue | undefined, subject: SqlValue | undefined, locator: SqlValue | undefined,
+ *    enqueued: SqlValue | undefined, attempts: SqlValue | undefined, lastTry: SqlValue | undefined, cursor: string}} TaskQueued */
+/** R45: one queued event named, and the instant of an attempt at it. @typedef {{readonly kind?: string, readonly captureSha?: string, readonly at?: string | null}} TaskEventKey */
+/** R73: the validators a filed direct capture was served with, as `recordValidators` is handed them.
+ *  @typedef {{readonly addressNorm?: unknown, readonly captureSha?: unknown, readonly etag?: string | null, readonly lastModified?: string | null, readonly at?: string | null}} SiteValidatorsIn */
+/** R73: the validators recorded for one capture. @typedef {{etag: SqlValue, lastModified: SqlValue}} SiteValidators */
+/** R43: the reachability figures as they stand. @typedef {{failures: number, days: number, minForAge: number}} ReachThresholds */
+/** R8: one attempt at a document address, as `recordSourceOutcome` is handed it.
+ *  @typedef {{readonly addressNorm?: unknown, readonly outcome?: unknown, readonly status?: number | null, readonly at?: string | null}} ReachOutcomeIn */
+/** R8: what `sourceReachability` is asked. @typedef {{readonly addressNorm?: string | null, readonly now?: string | null}} ReachAsk */
+/** R8: the reachability of an address no attempt was recorded at.
+ *  @typedef {{address_norm: string | null, known: false, consecutive_failures: 0, governed_refusals: 0, fallback_eligible: false, thresholds: ReachThresholds, basis: string}} ReachUnknown */
+/** R8: the reachability of an address, from the facts recorded of it.
+ *  @typedef {{address_norm: SqlValue | undefined, known: true, consecutive_failures: SqlValue | undefined, attempts: SqlValue | undefined,
+ *    failures_total: SqlValue | undefined, governed_refusals: SqlValue | undefined, last_success: SqlValue, last_failure: SqlValue, last_outcome: SqlValue,
+ *    last_status: SqlValue | undefined, first_failure_since: SqlValue, failing_days: number, fallback_eligible: boolean, thresholds: ReachThresholds,
+ *    basis: string}} ReachKnown */
+/** R8: `sourceReachability`'s answer. @typedef {ReachUnknown | ReachKnown} ReachAnswer */
+/** R8: `recordSourceOutcome`'s answer.
+ *  @typedef {{ok: false, reason: "NO_ADDRESS"} | {ok: false, reason: "BAD_OUTCOME", detail: string} | ({ok: true, counted: boolean} & ReachAnswer)} ReachRecorded */
+/** R75: this module's figures. @typedef {{taskQueue: number | null, sourceReachability: number | null}} TaskCounts */
 export class Capture {
   /** @type {SqlHandle} */ #sql;
   /** @type {CaptureStorage} */ #storage;
-  /** @type {Map<string, ListenerEntry[]>} */ #listeners = new Map();
-  /** @type {Map<string, RegisteredReader>} */ #readers = new Map();
+  /** @type {Map<string, ListenerEntry[]>} */ #listeners = new Map(/** @type {[string, ListenerEntry[]][]} */ ([]));
+  /** @type {Map<string, RegisteredReader>} */ #readers = new Map(/** @type {[string, RegisteredReader][]} */ ([]));
   #declared = false;
   /** @type {Acquisition | null} */ #acquisition = null;
   /** @type {CaptureContext | null} */ #acquisitionHost = null;
@@ -514,7 +941,7 @@ export class Capture {
   /** @type {Set<string>} */ #provenHeld = new Set();
   /* R113: the live state of the uploads sent in parts that this instance is receiving: the hasher of the bytes so far, in order, and the part it expects next.
      It is a cache of what the upload's row keeps (`hash_state`, G173): an instance taken out of memory between two parts takes it up again from the row. */
-  /** @type {Map<string, PartedLive>} */ #parted = new Map();
+  /** @type {Map<string, PartedLive>} */ #parted = new Map(/** @type {[string, PartedLive][]} */ ([]));
 
   /** @param {CaptureStorage} storage @param {CaptureOptions} [options] */
   constructor(storage, { record, env = {}, governor = null, provenance = null, attestation = null, credentials = null,
@@ -533,9 +960,10 @@ export class Capture {
        request's. */
     /** @type {() => number} */
     this.clock = typeof now === "function" ? now : Date.now;
+    /** @type {boolean} */
     this.clockHanded = typeof now === "function";
     /* R115: the store's environment as the ops map was handed it, the source of `BIO_NOW_MS` when no clock was handed. */
-    /** @type {{readonly BIO_NOW_MS?: unknown} | null} */
+    /** @type {{readonly [binding: string]: unknown} | null} */
     this.clockEnv = null;
     /** @type {ProvenanceService | null} */
     this.provenance = provenance;
@@ -551,6 +979,7 @@ export class Capture {
     this.#acquisitionHost = acquisitionHost;
     /* R73 (T35; F16): the group's own hosts (the copy's own and every fleet member's), built by the composition root
        (`plane`), read off this store by `acquisition` R42 and `capture-sources` R55, R65. */
+    /** @type {readonly string[]} */
     this.ownHosts = Capture.hostsOf(ownHosts);
     /* R73 (T37): the reputation reader as acquisition (its R44) reads it off the store handed in: a function that calls
        the reader at each call and answers what it answers (a promise, a throw, any value: acquisition judges it), so
@@ -633,6 +1062,7 @@ export class Capture {
   /** @returns {number} */
   #instant() {
     if (this.clockHanded || this.clock !== Date.now) {
+      /** @type {number} */
       let t;
       try { t = Number(this.clock()); } catch { t = NaN; }
       if (Number.isFinite(t)) return t;
@@ -692,7 +1122,7 @@ export class Capture {
    *  instance over the same record (record-core holds every one of these tables as `capture`'s), answer it. A record
    *  with no declaration seam answers `NO_DECLARATION_SEAM`, every time. Only a refusal for a table another module
    *  holds, or a malformed declaration, is a wiring fault and throws.
-   *  @returns {{readonly ok: boolean, readonly module: string, readonly declared: boolean, readonly reason?: string}} */
+   *  @returns {Readonly<{ok: true, module: "capture", declared: true}> | Readonly<{ok: true, module: "capture", declared: false}> | Readonly<{ok: false, module: "capture", declared: false, reason: "NO_DECLARATION_SEAM"}>} */
   declareTables() {
     if (this.#declared) return DECLARED;
     if (!this.core || typeof this.core.declarePurge !== "function") return NO_DECLARATION_SEAM;
@@ -710,7 +1140,7 @@ export class Capture {
     try { held = typeof core.declaredTables === "function" ? core.declaredTables() : []; } catch { held = []; }
     const byCapture = new Set(held.filter((d) => d && d.module === "capture").map((d) => d.name));
     if (!mine.every((t) => byCapture.has(t))) {
-      const answer = core.declarePurge("capture", CAPTURE_PURGED_TABLES.map((name) => ({ name, keys: [] })),
+      const answer = core.declarePurge("capture", CAPTURE_PURGED_TABLES.map(/** @returns {string | TableEntry} */ (name) => ({ name, keys: [] })),
                                             { exempt: CAPTURE_EXEMPT_TABLES });
       if (answer && answer.ok === false)
         throw new Error(`capture: record-core refused its purge declaration: ${answer.reason} (${answer.table ?? undefined})`);
@@ -744,7 +1174,7 @@ export class Capture {
     const out = [];
     for (const { module, fn } of this.#listeners.get(event) || []) {
       try { out.push({ module, ok: true, result: await fn(payload) }); }
-      catch (e) { out.push({ module, ok: false, error: String(e instanceof Error ? e.message || e : e).slice(0, 200) }); }
+      catch (e) { out.push({ module, ok: false, error: thrownWords(e).slice(0, 200) }); }
     }
     return out;
   }
@@ -818,7 +1248,7 @@ export class Capture {
         /* A listener answering a promise here is carried as it answered (`#emitSync` does not wait), unread. */
         out.push({ module, ok: true, result: fn(payload) });
       }
-      catch (e) { out.push({ module, ok: false, error: String(e instanceof Error ? e.message || e : e).slice(0, 200) }); }
+      catch (e) { out.push({ module, ok: false, error: thrownWords(e).slice(0, 200) }); }
     }
     return out;
   }
@@ -830,7 +1260,7 @@ export class Capture {
    *  bundle (acquired, never promoted) names no bundle and so discloses none. An absent or unrecognised viewer
    *  sees nothing (fail closed); a machine credential is not filtered. `viewer === undefined` is an internal
    *  caller, not asked. The column must be qualified: a bare name binds inside the subquery and passes all. */
-  /** @param {string} col @param {string | null | undefined} viewer @returns {{sql: string, args: SqlValue[]}} */
+  /** @param {string} col @param {string | null | undefined} viewer @returns {{sql: string, args: readonly SqlValue[]}} */
   #captureGate(col, viewer) {
     if (viewer === undefined) return { sql: "1=1", args: [] };
     if (!/^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/.test(col))
@@ -872,109 +1302,6 @@ export class Capture {
   /** @import { Holds as UploadHolds, Observation as UploadObservation, ReceiptRecorded as UploadReceiptRecorded } from '../provenance/index.mjs' */
   /** @import { CaptureProfile as UploadCaptureProfile } from '../acquisition/index.mjs' */
   /** R111: the byte ledger as an upload counts by it (`ops.mjs`' kind: `runtime-limits`' ledger is one). @import { Ledger as UploadLedger } from './ops.mjs' */
-  /** N380: what `within` answers: `{ok: false, …}` refuses the upload and is its answer; anything else is carried, unread, as the answer's `within`.
-   *  @typedef {WithinRefusal | WithinCarried | string | number | boolean | null | undefined} WithinAnswer */
-  /** @typedef {{readonly ok: false, readonly [field: string]: JsonValue | undefined}} WithinRefusal */
-  /** @typedef {{readonly ok?: true, readonly [field: string]: JsonValue | undefined}} WithinCarried */
-  /** N380 (`store-door` R7): the caller's act run inside the upload's transaction, handed its own copy of the document. @typedef {(document: UploadDocument) => WithinAnswer} WithinFn */
-  /** R86, R111: ceilings a caller may only lower (a scaled figure for a test). @typedef {{readonly capture?: number | null | undefined, readonly request?: number | null | undefined, readonly part?: number | null | undefined}} UploadBounds */
-  /** R111: one upload's count of what it holds on the byte ledger. @typedef {{hold: (n: number) => void, release: (n: number) => void, end: () => void}} UploadTally */
-  /** R86: one stored part of a file held in parts. @typedef {{sha256: string, bytes: number}} UploadPart */
-  /** R86, R107: the profile of an upload's bytes (`acquisition`'s), with who declared its type when the member's browser did. @typedef {UploadCaptureProfile & {declared_by?: string}} UploadProfile */
-  /** R109: the bytes a one-part upload holds, read as the evidence store's object. @typedef {{key: unknown, size: number, body: Uint8Array, arrayBuffer: () => Promise<ArrayBufferLike>}} UploadHeldObject */
-  /** R109: a member of the evidence store, called as the store's own. @typedef {(...args: unknown[]) => unknown} UploadCallable */
-  /** R109: the range `profileOf` asks of an object. @typedef {{readonly range?: {readonly offset: number, readonly length: number} | null} | null | undefined} UploadRange */
-  /** R86: an upload's refusal: its reason, status and sentence. @typedef {{ok: false, reason: string, status: number, detail: string}} UploadRefusal */
-  /** R86 (C-118.10): no statement of origin. @typedef {{ok: false, reason: "UPLOAD_NO_STATEMENT", code: "UPLOAD_NO_STATEMENT", check: string, translation: string, status: number, maxChars: number}} UploadNoStatement */
-  /** R86 (`acquisition`'s C-68.1): no evidence store. @typedef {{ok: false, reason: "EVIDENCE_STORAGE_NOT_CONFIGURED", code: "EVIDENCE_STORAGE_NOT_CONFIGURED", check: string, translation: string, status: number, detail: string}} UploadStorageAbsent */
-  /** R111, R113: a body over a ceiling. @typedef {{ok: false, reason: "TOO_LARGE", status: number, bytes: number, maxBytes: number, size: number, bound: number, in_parts?: boolean, key: string, detail: string}} UploadTooLarge */
-  /** R109: a job row the registrar would not take. @typedef {{ok: false, reason: "JOB_NOT_REGISTERED", status: number, job: {kind: string, reason: string}, detail: string}} UploadJobRefusal */
-  /** R86, R113: the refusals made before any byte is looked at. @typedef {UploadRefusal | UploadNoStatement | RequiredArgumentRefusal} UploadFenceRefusal */
-  /** R86: the receipt an upload names in its answer. @typedef {{address: string, via: string, retrieved: string, observation: UploadObservation | null}} UploadReceipt */
-  /** R86: the receipt provenance answered written (its `recordReceipt`), as this module reads it. @typedef {{recorded: true, observation: UploadObservation}} UploadReceiptWritten */
-  /** R103: the keep handed over. @typedef {{keep_pending?: true}} UploadPending */
-  /** R109: the job rows the upload could not register, with none to register them. @typedef {{kind: string, reason: string}} UploadJobNote */
-  /** R109: the answer's note on its job rows. @typedef {{reading_stated?: true, jobs?: {not_registered: UploadJobNote[]}}} UploadJobsNote */
-  /** R86, R113: a filed upload's answer.
-   *  @typedef {{ok: true, existed: boolean, capture: {sha256: string, bytes: number}, receipt: UploadReceipt, document?: UploadDocument, keep_pending?: true, reading_stated?: true, jobs?: {not_registered: UploadJobNote[]}, within?: WithinAnswer | null}} UploadFiled */
-  /** R86: what the filing answers. @typedef {UploadFiled | UploadRefusal | UploadJobRefusal | WithinRefusal} UploadFiledAnswer */
-  /** R86: what `uploadCapture` answers. @typedef {UploadFiledAnswer | UploadFenceRefusal | UploadStorageAbsent | UploadTooLarge} UploadAnswer */
-  /** R86: what `uploadCapture` reads of its arguments.
-   *  @typedef {Object} UploadArgs
-   *  @property {UploadBytes} [bytes]
-   *  @property {unknown} [statement]
-   *  @property {unknown} [name]
-   *  @property {unknown} [type]
-   *  @property {unknown} [by]
-   *  @property {unknown} [at]
-   *  @property {WithinFn | null | undefined} [within]
-   *  @property {number | null | undefined} [boundMs]
-   *  @property {KeepLater | null | undefined} [keepLater]
-   *  @property {Registrar | null | undefined} [registerJob]
-   *  @property {(() => unknown) | null | undefined} [armJobs]
-   *  @property {unknown} [declared]
-   *  @property {UploadBounds | null | undefined} [bounds]
-   *  @property {UploadLedger | null | undefined} [ledger] */
-  /** R109: the registrar an upload writes its job rows through, and the arming of the alarm after the commit. @typedef {{reg: Registrar | null, arm: () => Promise<void>}} UploadRegistrar */
-  /** R86, R108, R109, R113: what the filing of an upload is handed.
-   *  @typedef {Object} UploadFiling
-   *  @property {UploadEvidence} ev
-   *  @property {string} sha
-   *  @property {number} total
-   *  @property {UploadPart[]} parts
-   *  @property {boolean} multipart
-   *  @property {boolean} partsOwed
-   *  @property {boolean} keepRow
-   *  @property {UploadPending} pending
-   *  @property {Registrar | null} reg
-   *  @property {() => Promise<void>} arm
-   *  @property {string} by
-   *  @property {string} statement
-   *  @property {string | null} name
-   *  @property {string | null} type
-   *  @property {unknown} at
-   *  @property {WithinFn | null} within
-   *  @property {() => Promise<string | null>} judge
-   *  @property {Uint8Array | null} firstPart
-   *  @property {Uint8Array | null} [held]
-   *  @property {(() => void) | null} [settle] */
-  /** R86: a member's words as the document carries them. @typedef {{text: string, words_of: string, evidence_of_truth: false}} UploadStatement */
-  /** R86: the provenance document of an upload.
-   *  @typedef {Object} UploadDocument
-   *  @property {string} file
-   *  @property {string} locator
-   *  @property {string} retrieved
-   *  @property {UploadProfile} profile
-   *  @property {string} authority_state
-   *  @property {string} authority_basis
-   *  @property {{who: string, asserts: string, evidence: string, bound: false, via: string}[]} provenance_chain
-   *  @property {{method: string, grade: null, grade_basis: string, actor_class: string, actor: string, sha256: string, encoding: string, bytes: number}} capture
-   *  @property {{file: string, sha256: string, bytes: number}[]} [parts]
-   *  @property {{kind: string, receipt: {sha256: string, bytes: number, received: string}}} source
-   *  @property {UploadStatement} origin_statement
-   *  @property {UploadStatement} [name_stated]
-   *  @property {{kind: string}} origin
-   *  @property {JsonValue[]} attestation_attempts */
-  /** R113: the bucket's own multipart upload as this module calls it; a part's tag is handed back at `complete` as the part's row kept it.
-   *  @typedef {Object} UploadParted
-   *  @property {(partNumber: number, bytes: Uint8Array) => Promise<{readonly etag?: string | null}>} uploadPart
-   *  @property {(parts: {partNumber: number, etag: string | null}[]) => Promise<unknown>} complete
-   *  @property {() => Promise<unknown>} abort */
-  /** R113: the evidence bucket binding when it offers multipart upload, as this module asks it.
-   *  @typedef {Object} UploadPartedBucket
-   *  @property {(key: string) => Promise<{readonly uploadId: string}>} createMultipartUpload
-   *  @property {(key: string, uploadId: string | null) => UploadParted} resumeMultipartUpload */
-  /** R113: the object key of a digest in the evidence bucket. @typedef {(digest: string) => string} PartedKey */
-  /** R113: one part put, as the session's row keeps it. @typedef {{sha256: string, etag: string | null, bytes: number}} PartedPart */
-  /** R113: a row of `parted_uploads`, its columns as this module writes them (`parts` left as it is read).
-   *  @typedef {{upload: string, sha256: string, bytes: number, part_bytes: number, by: string, statement: string, name: string | null, type: string | null,
-   *             r2: string | null, state: string, hash_state: string | null, created: string, expires: string}} PartedHead */
-  /** R113: a session's row with its parts read. @typedef {PartedHead & {parts: PartedPart[]}} PartedRow */
-  /** R113: a refusal of a parted act: its reason, status and sentence, and the facts it names.
-   *  @typedef {{ok: false, reason: string, status: number, detail: string, index?: number, next?: number, missing?: number[], expected?: string, got?: string, size?: number, bound?: number}} PartedRefusal */
-  /** R113: the session a member may use, or why not. @typedef {{refusal: UploadFenceRefusal | PartedRefusal, row?: undefined} | {row: PartedRow, refusal?: undefined}} PartedFound */
-  /** R113: a begun upload. @typedef {{ok: true, upload: string, sha256: string, bytes: number, part_bytes: number, parts: number, next: number, held: boolean, created: string, expires: string}} PartedBegun */
-  /** R113: a part put. @typedef {{ok: true, existed: boolean, index: number, next: number, parts: number, bytes?: number}} PartedPut */
 
   /* N380 (R86): the caller's act, called inside the act's own transaction with its own copy of the document. Its
      throw is tagged so a fault of the act's own still throws; an answer that is not synchronous (a promise would outlive
@@ -1054,14 +1381,14 @@ export class Capture {
      cannot count, is no fault of the upload's. `end` releases whatever the call still holds, on every path out of it. */
   /** @param {UploadLedger | null | undefined} ledger @returns {UploadTally} */
   static #tally(ledger) {
-    const hold = ledger ? ledger.hold : undefined, release = ledger ? ledger.release : undefined;
-    const on = !!ledger && typeof hold === "function" && typeof release === "function";
+    const on = !!ledger && typeof ledger.hold === "function" && typeof ledger.release === "function";
     let held = 0;
+    /* each member is read at each call and called on the ledger, as `ledger.hold(n, "upload")` reads and calls it: one that is no longer a function
+       throws, and the throw is caught as before */
     /** @type {UploadTally} */
     const t = {
-      /* each is called on the ledger, as `ledger.hold(…)` calls it; `on` holds only when both are functions */
-      hold(n) { if (on && n > 0) { try { hold?.call(ledger, n, "upload"); held += n; } catch { /* a ledger that cannot count */ } } },
-      release(n) { if (on && n > 0) { const k = Math.min(n, held); try { release?.call(ledger, k, "upload"); held -= k; } catch { /* a ledger that cannot count */ } } },
+      hold(n) { if (on && n > 0) { try { const f = ledger?.hold; if (typeof f !== "function") throw new TypeError("ledger.hold is not a function"); f.call(ledger, n, "upload"); held += n; } catch { /* a ledger that cannot count */ } } },
+      release(n) { if (on && n > 0) { const k = Math.min(n, held); try { const f = ledger?.release; if (typeof f !== "function") throw new TypeError("ledger.release is not a function"); f.call(ledger, k, "upload"); held -= k; } catch { /* a ledger that cannot count */ } } },
       end() { t.release(held); },
     };
     return t;
@@ -1096,12 +1423,13 @@ export class Capture {
   static #tooLarge(size, which, bound, keepable = null) {
     const request = which === "request";
     /* R113: a file refused for the request-body ceiling that the capture ceiling still admits is to be sent in parts (`in_parts`), the screen's cue to begin one */
-    return { ok: false, reason: "TOO_LARGE", status: 413, bytes: size, maxBytes: bound, size, bound,
-             ...(request && typeof keepable === "number" && Number.isSafeInteger(keepable) ? { in_parts: size <= keepable } : {}),
-             key: request ? "capture.index.body_over_request_ceiling" : boundStatement("archive", "uploaded_bytes", size).key,
-             detail: request
-               ? localize("capture.index.body_over_request_ceiling", "the file is larger than the {bound} bytes one request may carry, so it was refused whole; nothing was written", { bound: String(bound) })
-               : localize("capture.index.file_too_large", "the file exceeds what this surface will capture even in parts; nothing was written") };
+    const key = request ? "capture.index.body_over_request_ceiling" : boundStatement("archive", "uploaded_bytes", size).key;
+    const detail = request
+      ? localize("capture.index.body_over_request_ceiling", "the file is larger than the {bound} bytes one request may carry, so it was refused whole; nothing was written", { bound: String(bound) })
+      : localize("capture.index.file_too_large", "the file exceeds what this surface will capture even in parts; nothing was written");
+    if (request && typeof keepable === "number" && Number.isSafeInteger(keepable))
+      return { ok: false, reason: "TOO_LARGE", status: 413, bytes: size, maxBytes: bound, size, bound, in_parts: size <= keepable, key, detail };
+    return { ok: false, reason: "TOO_LARGE", status: 413, bytes: size, maxBytes: bound, size, bound, key, detail };
   }
 
   /** @param {UploadArgs} asked @param {UploadTally} tally @returns {Promise<UploadAnswer>} */
@@ -1165,8 +1493,9 @@ export class Capture {
     };
     try {
       for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        const value = chunk.value;
         if (!value) throw new Error("not bytes");
         total += value.length;
         if (total > ceiling) {
@@ -1188,8 +1517,13 @@ export class Capture {
     if (total === 0) return { ok: false, reason: "EMPTY", status: 400, detail: localize("capture.index.file_no_bytes", "the file has no bytes; nothing was written") };
     const sha = whole.hex();
     const multipart = parts.length > 1;
-    if (!multipart && parts[0]?.sha256 !== sha)
-      return { ok: false, reason: "HASH_DISAGREEMENT", status: 500, detail: "the incremental hash and the block hash of the same bytes differ" };
+    if (!multipart) {
+      const first = parts[0];
+      /* as `parts[0].sha256` reads a list with none */
+      if (first === undefined) throw new TypeError("Cannot read properties of undefined (reading 'sha256')");
+      if (first.sha256 !== sha)
+        return { ok: false, reason: "HASH_DISAGREEMENT", status: 500, detail: "the incremental hash and the block hash of the same bytes differ" };
+    }
     /* R86 (T51; `acquisition` R10, C5): a file held in parts is also kept whole under its own digest, as a fetched one is, so its
        reading, its vouch box and OCR find it; where it cannot be kept the upload is refused and nothing is written. R103 (fix round 7;
        G79): the buffers of the parts just stored are handed to `keepWhole`, so no part is read back or hashed again: the whole is put
@@ -1222,12 +1556,15 @@ export class Capture {
           try { const r = await later({ sha, parts: parts.map((p) => p.sha256) }); keepPending = !!(r && r.ok === true); } catch { keepPending = false; }
         }
         if (!keepPending)
-          /* `boundMs` given only when it is: absent and `undefined` take `keepPast`'s default alike */
-          keepPending = (await keepPast(this, ev, { sha, parts, ...(boundMs != null ? { boundMs } : {}), elapsedMs: Date.now() - startedAt, keepLater })).keep_pending;
+          /* `boundMs` given only when it is: absent and `undefined` take `keepPast`'s default alike (its destructuring default) */
+          keepPending = (boundMs != null
+            ? await keepPast(this, ev, { sha, parts, boundMs, elapsedMs: Date.now() - startedAt, keepLater })
+            : await keepPast(this, ev, { sha, parts, elapsedMs: Date.now() - startedAt, keepLater })).keep_pending;
       }
     }
     /** @type {UploadPending} */
-    const pending = keepPending ? { keep_pending: true } : {};
+    const pending = {};
+    if (keepPending) pending.keep_pending = true;
     /** @returns {Promise<string | null>} */
     const judge = async () => {
       /** @type {string | null} */
@@ -1294,9 +1631,18 @@ export class Capture {
     /** @param {UploadProfile | null} profile @returns {{ok: true} | UploadJobRefusal} */
     const register = (profile) => {
       if (!reg) return { ok: true };
-      const entries = [...(stated(profile) ? [] : [{ kind: "reading", sha, carrier, ...(partsOwed && partShas.length ? { parts: partShas } : {}) }]),
-                       ...(isZip(profile) ? [{ kind: "unpack", sha, carrier, ...(partsOwed && partShas.length ? { parts: partShas } : {}) }] : []),
-                       ...(keepRow ? [{ kind: "keep", sha, carrier, parts: partShas }] : [])];
+      /* the rows owed, in this order: the reading (unless the profile stated it), the unpacking (an archive), the keep; `parts` last where owed */
+      /** @type {(JobEntry & {carrier: string})[]} */
+      const entries = [];
+      if (!stated(profile)) {
+        if (partsOwed && partShas.length) entries.push({ kind: "reading", sha, carrier, parts: partShas });
+        else entries.push({ kind: "reading", sha, carrier });
+      }
+      if (isZip(profile)) {
+        if (partsOwed && partShas.length) entries.push({ kind: "unpack", sha, carrier, parts: partShas });
+        else entries.push({ kind: "unpack", sha, carrier });
+      }
+      if (keepRow) entries.push({ kind: "keep", sha, carrier, parts: partShas });
       for (const e of entries) {
         /** @type {JobAnswer | null} */
         let r;
@@ -1307,12 +1653,15 @@ export class Capture {
       }
       return { ok: true };
     };
-    /* R109: with no registrar the answer says which rows it could not register */
-    /** @param {UploadProfile | null} profile @returns {UploadJobsNote} */
-    const jobsNote = (profile) => ({
-      ...(stated(profile) ? { reading_stated: true } : {}),
-      ...(reg ? {} : { jobs: { not_registered: [...(stated(profile) ? [] : [{ kind: "reading", reason: "NO_REGISTRAR" }]), ...(isZip(profile) ? [{ kind: "unpack", reason: "NO_REGISTRAR" }] : [])] } }),
-    });
+    /* R103: the keep handed over; R109: with no registrar the answer says which rows it could not register. Added to a filing's answer after the members
+       every one has, in this order. */
+    /** @param {UploadFiled} o @param {UploadProfile | null} profile @returns {UploadFiled} */
+    const noted = (o, profile) => {
+      if (pending.keep_pending !== undefined) o.keep_pending = pending.keep_pending;
+      if (stated(profile)) o.reading_stated = true;
+      if (!reg) o.jobs = { not_registered: [...(stated(profile) ? [] : [{ kind: "reading", reason: "NO_REGISTRAR" }]), ...(isZip(profile) ? [{ kind: "unpack", reason: "NO_REGISTRAR" }] : [])] };
+      return o;
+    };
     /* the profile of the bytes: from the bytes the upload holds when it holds them, else as `profileOf` reads the store */
     /** @param {string | null} ct @returns {Promise<UploadProfile>} */
     const profileThe = async (ct) => {
@@ -1363,7 +1712,7 @@ export class Capture {
       const r = sighting(profile);
       if (!r.ok) return r;
       await arm();
-      return { ok: true, existed: true, capture: { sha256: sha, bytes: total }, receipt: receiptOf(r.receipt), ...pending, ...jobsNote(profile) };
+      return noted({ ok: true, existed: true, capture: { sha256: sha, bytes: total }, receipt: receiptOf(r.receipt) }, profile);
     }
     const ct = await judge();
     const profile = await profileThe(ct);
@@ -1376,7 +1725,7 @@ export class Capture {
       const r = sighting(profile);
       if (!r.ok) return r;
       await arm();
-      return { ok: true, existed: true, capture: { sha256: sha, bytes: total }, receipt: receiptOf(r.receipt), document, ...pending, ...jobsNote(profile) };
+      return noted({ ok: true, existed: true, capture: { sha256: sha, bytes: total }, receipt: receiptOf(r.receipt), document }, profile);
     }
     /** @type {UploadRefusal | UploadJobRefusal | WithinRefusal | {ok: true, receipt: UploadReceiptWritten, within?: WithinAnswer | null}} */
     let done;
@@ -1399,8 +1748,10 @@ export class Capture {
     }
     if (!done.ok) return done;
     await arm();
-    return { ok: true, existed: false, capture: { sha256: sha, bytes: total }, receipt: receiptOf(done.receipt), document, ...pending, ...jobsNote(profile),
-             ...(typeof within === "function" ? { within: done.within } : {}) };
+    const filed = noted({ ok: true, existed: false, capture: { sha256: sha, bytes: total }, receipt: receiptOf(done.receipt), document }, profile);
+    /* the act's answer last; with a `within` the filing's `done` always carries it (`w ?? null`) */
+    if (typeof within === "function" && done.within !== undefined) filed.within = done.within;
+    return filed;
   }
 
 
@@ -1452,8 +1803,9 @@ export class Capture {
     }
     /** @type {PartedPart[]} */
     let parts = [];
-    /* `String` is the reading `JSON.parse` makes of its argument itself */
-    try { parts = Capture.#partsOf(JSON.parse(String(found.parts))); } catch { parts = []; }
+    /* R2: this module's own stored row, the parts `putUploadPart` writes (a list of `{sha256, etag, bytes}`), answered as JSON reads them;
+       `String` is the reading `JSON.parse` makes of its argument itself */
+    try { parts = /** @type {PartedPart[]} capture's own stored row, decoded */ (JSON.parse(String(found.parts))); } catch { parts = []; }
     return { row: { ...row, parts } };
   }
 
@@ -1470,17 +1822,6 @@ export class Capture {
     return { upload: text(row.upload), sha256: text(row.sha256), bytes: count(row.bytes), part_bytes: count(row.part_bytes), by: text(row.by),
              statement: text(row.statement), name: textOrNull(row.name), type: textOrNull(row.type), r2: textOrNull(row.r2), state: text(row.state),
              hash_state: textOrNull(row.hash_state), created: text(row.created), expires: text(row.expires) };
-  }
-
-  /* R113: the parts a session's row keeps, as `putUploadPart` writes them (a list of `{sha256, etag, bytes}`); a list not of that shape is none. */
-  /** @param {unknown} v @returns {PartedPart[]} */
-  static #partsOf(v) {
-    /** @param {unknown} p @returns {p is PartedPart} */
-    const isPart = (p) => !!p && typeof p === "object" && "sha256" in p && typeof p.sha256 === "string" && "bytes" in p && typeof p.bytes === "number"
-      && "etag" in p && (p.etag === null || typeof p.etag === "string");
-    /** @type {unknown[]} */
-    const list = Array.isArray(v) ? v : [];
-    return list.every(isPart) ? list : [];
   }
 
   /* R113 (G173): the live state of an open upload whose `parts` are put: the one this instance holds when it holds the right one, else taken up again from the
@@ -1597,14 +1938,15 @@ export class Capture {
        sending reads the answer and not a closed connection; a body past the part size is cut there (cancelled), as before. The part size is the row's once the
        row is read, the platform's upper figure before. */
     let drainTo = PARTED_PART_BYTES, drained = 0;
-    /** @template T @param {T} answer @returns {Promise<T>} */
+    /** @param {PartedPut | UploadFenceRefusal | PartedRefusal} answer @returns {Promise<PartedPut | UploadFenceRefusal | PartedRefusal>} */
     const stop = async (answer) => {
       if (!reader) return answer;
       try {
         for (;;) {
           if (drained > drainTo) break;
-          const { done, value } = await reader.read();
-          if (done) return answer;
+          const chunk = await reader.read();
+          if (chunk.done) return answer;
+          const value = chunk.value;
           drained += value ? value.length : 0;
         }
       } catch { /* a body that cannot be read further is answered all the same */ }
@@ -1660,8 +2002,9 @@ export class Capture {
         let filled = 0;
         try {
           for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            const value = chunk.value;
             if (!value) throw new Error("not bytes");
             drained += value.length;
             if (filled + value.length > expected) return await stop(wrongSize(filled + value.length));
@@ -1804,30 +2147,36 @@ export class Capture {
     const file = `snapshots/upload-${sha}`;
     /** @param {string} text @returns {UploadStatement} */
     const said = (text) => ({ text, words_of: by, evidence_of_truth: false });
-    return {
-      file, locator: `upload:${sha}`, retrieved: at,
-      profile,
-      authority_state: "undetermined",
-      authority_basis: say("capture.authority_basis", { at }),
-      provenance_chain: [{
-        who: firstHopWho(this.env.INSTANCE_NAME, this.env.VERSION),
-        asserts: word("capture.upload.asserts", { by: String(by), at: String(at) }),
-        evidence: localize("capture.index.upload_receipt_evidence", "the upload's receipt: its digest, taken as the bytes arrived, and its instant"),
-        bound: false, via: UPLOAD_VIA,
-      }],
-      capture: {
-        method: "uploaded",
-        grade: null, grade_basis: "CAPTURE_RECEIVED_NOT_FETCHED",
-        actor_class: "member", actor: by,
-        sha256: sha, encoding: "binary", bytes: total,
-      },
-      ...(parts.length > 1 ? { parts: parts.map((p, i) => ({ file: `${file}.part${String(i).padStart(3, "0")}`, sha256: p.sha256, bytes: p.bytes })) } : {}),
-      source: { kind: "uploader", receipt: { sha256: sha, bytes: total, received: at } },
-      origin_statement: said(statement),
-      ...(name != null ? { name_stated: said(name) } : {}),
-      origin: { kind: "upload" },
-      attestation_attempts: [],
+    /* each member made in the order the document lists it; `parts` (a file held in parts) and `name_stated` (a name given) only where they are */
+    const authority_basis = say("capture.authority_basis", { at });
+    /** @type {{who: string, asserts: string, evidence: string, bound: false, via: string}[]} */
+    const provenance_chain = [{
+      who: firstHopWho(this.env.INSTANCE_NAME, this.env.VERSION),
+      asserts: word("capture.upload.asserts", { by: String(by), at: String(at) }),
+      evidence: localize("capture.index.upload_receipt_evidence", "the upload's receipt: its digest, taken as the bytes arrived, and its instant"),
+      bound: false, via: UPLOAD_VIA,
+    }];
+    const capture = {
+      method: "uploaded",
+      grade: null, grade_basis: "CAPTURE_RECEIVED_NOT_FETCHED",
+      actor_class: "member", actor: by,
+      sha256: sha, encoding: "binary", bytes: total,
     };
+    const held = parts.length > 1 ? parts.map((p, i) => ({ file: `${file}.part${String(i).padStart(3, "0")}`, sha256: p.sha256, bytes: p.bytes })) : null;
+    const source = { kind: "uploader", receipt: { sha256: sha, bytes: total, received: at } };
+    const origin_statement = said(statement);
+    const name_stated = name != null ? said(name) : null;
+    if (held && name_stated)
+      return { file, locator: `upload:${sha}`, retrieved: at, profile, authority_state: "undetermined", authority_basis, provenance_chain, capture,
+               parts: held, source, origin_statement, name_stated, origin: { kind: "upload" }, attestation_attempts: [] };
+    if (held)
+      return { file, locator: `upload:${sha}`, retrieved: at, profile, authority_state: "undetermined", authority_basis, provenance_chain, capture,
+               parts: held, source, origin_statement, origin: { kind: "upload" }, attestation_attempts: [] };
+    if (name_stated)
+      return { file, locator: `upload:${sha}`, retrieved: at, profile, authority_state: "undetermined", authority_basis, provenance_chain, capture,
+               source, origin_statement, name_stated, origin: { kind: "upload" }, attestation_attempts: [] };
+    return { file, locator: `upload:${sha}`, retrieved: at, profile, authority_state: "undetermined", authority_basis, provenance_chain, capture,
+             source, origin_statement, origin: { kind: "upload" }, attestation_attempts: [] };
   }
 
   /* ==================================================================== *
@@ -1839,69 +2188,6 @@ export class Capture {
   /** @import { AttestAnswer as LateAttestAnswer, AttestAttempt as LateAttestAttempt, AttestToken as LateAttestToken } from '../attestation/index.mjs' */
   /** @import { Attestation as AcquisitionAttestation, AnswerValue as LateAnswerValue, GovernedAnswer as HeldAtGoverned } from '../acquisition/index.mjs' */
   /** @import { NotTheOwnerRefusal as SeenInNotTheOwner, RowRefusal as SeenInRowRefusal } from '../membership/index.mjs' */
-  /** `acquisition` R16, R69: what `recordCaptureActor` reads of its argument. @typedef {{readonly captureSha?: unknown, readonly actor?: unknown, readonly at?: string | null | undefined}} CaptureActorArgs */
-  /** R94: what `recordCapturedFor` reads of its argument. @typedef {{readonly captureSha?: unknown, readonly question?: unknown, readonly by?: unknown, readonly at?: string | null | undefined}} CapturedForArgs */
-  /** R104: what `recordFetchDone` reads of its argument. @typedef {{readonly session?: unknown, readonly document?: unknown, readonly opener?: unknown, readonly project?: unknown, readonly at?: string | null | undefined}} FetchDoneArgs */
-  /** R104: one fetch as `fetchesDone` answers it, its columns as SQLite hands them over. @typedef {{session: SqlValue | undefined, document: SqlValue | undefined, opener: SqlValue | undefined, project: SqlValue, at: SqlValue | undefined, cursor: string}} FetchDoneRow */
-  /** R104: `fetchesDone`'s answer. @typedef {{ok: true, fetches: FetchDoneRow[], limit: number, truncated: boolean, next: string | null}} FetchesDoneAnswer */
-  /** R100: what `recordSeenIn` reads of its argument. @typedef {{readonly captureSha?: unknown, readonly project?: unknown, readonly by?: unknown, readonly at?: string | null | undefined}} SeenInArgs */
-  /** R101: what `fileSeenIn` reads of its argument. @typedef {{readonly captureSha?: unknown, readonly project?: unknown, readonly by?: unknown, readonly viewer?: string | null | undefined}} FileSeenInArgs */
-  /** A refusal with its status and one sentence (R68, R96, R101). @typedef {{ok: false, reason: string, status: number, detail: string}} CaptureSentenceRefusal */
-  /** A refusal under one of `CAPTURE_CHECKS`' rows (DEC-49), with its status. @typedef {{ok: false, reason: string, code: string, check: string, translation: string, status: number, captureSha?: string | null, detail?: string}} CaptureRowRefusal */
-  /** R101: `fileSeenIn`'s answer. @typedef {{ok: true, recorded: boolean, home: SqlValue} | CaptureSentenceRefusal | RequiredArgumentRefusal | CaptureRowRefusal | (SeenInNotTheOwner & {status: number}) | (SeenInRowRefusal & {project: string, act: string, needs: string, status: number})} FileSeenInAnswer */
-  /** R69: what `recordCaptureAccount` reads of its argument. @typedef {{readonly captureSha?: unknown, readonly text?: unknown, readonly signature?: unknown, readonly by?: unknown, readonly at?: string | null | undefined}} CaptureAccountArgs */
-  /** R69: an account that did not verify (`SIG_<reason>`), with what `signatures` said of it. @typedef {{ok: false, reason: string, captureSha: string, status: number, detail: string, expected?: string, got?: string, keyB64?: string}} CaptureAccountSigRefusal */
-  /** R69: `recordCaptureAccount`'s answer. @typedef {{ok: true, captureSha: string, seq: number, by: string, at: string, key_b64: string} | CaptureAccountSigRefusal | CaptureRowRefusal | RequiredArgumentRefusal} CaptureAccountAnswer */
-  /** R69: `captureAccountsOf`'s answer, its rows as SQLite hands them over. @typedef {{captureSha: string | null, actors: Row[], accounts: Row[]}} CaptureAccountsAnswer */
-  /** R68: what `reattest` reads of its argument. @typedef {{readonly captureSha?: unknown, readonly locator?: unknown, readonly by?: unknown}} ReattestArgs */
-  /** R68: `reattest`'s outcome when `attest` threw. @typedef {{ok: false, attempts: LateAttestAttempt[], reason: "ATTEST_FAILED", note: string}} LateAttestFailure */
-  /** R68: the one attempt `reattest` notes when attestation reported none. @typedef {{service: string, ok: false, note: string, attempted?: undefined, at?: undefined, kind?: undefined, token_sha256?: undefined, token_bytes?: undefined, archived_locator?: undefined}} LateAttemptNote */
-  /** R68: an attempt a late outcome is made from: attestation's (`reattest`), acquisition's (`recordLateAttestations`), or the note. @typedef {LateAttestAttempt | AcquisitionAttestation | LateAttemptNote} LateAttempt */
-  /** R68: whether a co-archive's raw replay hashes to the capture. @typedef {{matches: boolean | "undetermined", replay?: string, replay_sha256?: string, match_basis: string}} LateReplayMatch */
-  /**
-   * R68: one late outcome, as appended to `late_attestations` and answered.
-   * @typedef {Object} LateAttestationOutcome
-   * @property {"co_archive" | "timestamp"} kind
-   * @property {string} service
-   * @property {boolean} ok
-   * @property {string} at
-   * @property {true} late
-   * @property {string} proves
-   * @property {LateAnswerValue} [token_sha256]
-   * @property {LateAnswerValue} [token_bytes]
-   * @property {LateAnswerValue} [archived_locator]
-   * @property {string} [note]
-   * @property {boolean | "undetermined"} [matches]
-   * @property {string} [replay]
-   * @property {string} [replay_sha256]
-   * @property {string} [match_basis]
-   */
-  /** R68: the evidence store's absence `reattest` answers (R63), as `evidenceAbsent` words it. @typedef {{ok: false, reason: string, code: string, check: string, translation: string, sha256: string | null, store: string | null}} LateEvidenceAbsent */
-  /** R68: `reattest`'s answer. @typedef {{ok: true, captureSha: string, late_attestations: LateAttestationOutcome[], attested: boolean, attestation?: LateAttestToken, note: string} | CaptureSentenceRefusal | LateEvidenceAbsent | (LateAttestAnswer & {status: number}) | (LateAttestFailure & {status: number})} ReattestAnswer */
-  /** R68: what `recordLateAttestations` reads of its argument (`acquisition`'s attempts). @typedef {{readonly captureSha?: unknown, readonly attempts?: AcquisitionAttestation[] | null, readonly by?: unknown}} LateAttestationsArgs */
-  /** R68: a late outcome as `late_attestations` keeps it, read back (this module's own JSON). @typedef {{readonly [field: string]: JsonValue}} LateAttestationStored */
-  /** R68: one late attestation as `lateAttestationsOf` answers it. @typedef {{readonly [field: string]: JsonValue | SqlValue | undefined, seq: SqlValue | undefined, by: SqlValue | undefined}} LateAttestationRow */
-  /** R76, R95: what `gradeNoteOf` and `captureGradeOf` read of their argument. @typedef {{readonly captureSha?: unknown, readonly viewer?: string | null | undefined}} CaptureGradeArgs */
-  /** R96: a JSON object of the register document as `heldAt` reads it, member by member (any object is one). @typedef {{readonly [field: string]: unknown}} HeldAtLoose */
-  /** R96: what the compared copy recorded of its substance. @typedef {{digests: HeldAtLoose | null, handler: string | null, handler_version: unknown}} HeldAtBaseline */
-  /**
-   * R96: the compared copy `heldAt` names.
-   * @typedef {Object} HeldAtCopy
-   * @property {string} sha256
-   * @property {SqlValue | undefined} document
-   * @property {SqlValue} project
-   * @property {string | null} title
-   * @property {string | null} retrieved
-   * @property {string | null} actor
-   * @property {ProvenanceCaptureGrade | null} grade
-   * @property {SqlValue | null | undefined} address
-   * @property {string | null} [as_of] taken out of the copy into `changed.as_of`
-   */
-  /** R96: the copy's newest receipt, its columns as SQLite hands them over, and whether it fetched its own address. @typedef {{readonly [column: string]: SqlValue | boolean | undefined, readonly plain_address: boolean}} HeldAtReceipt */
-  /** R96: what `#heldAtRead` finds. @typedef {{copy: HeldAtCopy, receipt: HeldAtReceipt, kind: "rendered" | "plain" | null, baseline: HeldAtBaseline, versions: number, truncated: boolean, differs: boolean}} HeldAtFound */
-  /** R96: what `heldAt` reads of its argument. @typedef {{readonly address?: unknown, readonly sha256?: unknown, readonly check?: unknown, readonly viewer?: string | null | undefined, readonly member?: unknown}} HeldAtArgs */
-  /** R96: whether the source has since changed. @typedef {{state: string, basis: string, as_of: string | null | undefined, earlier_differs: boolean, looked_at?: string, served_sha256?: string, large?: true}} HeldAtChanged */
-  /** R96: `heldAt`'s answer. @typedef {{ok: true, held: boolean | null, copy: HeldAtCopy | null, versions: number | null, truncated: boolean, changed: HeldAtChanged} | RequiredArgumentRefusal | CaptureSentenceRefusal} HeldAtAnswer */
   /** `acquisition` R16, R69: record `actor` as one who captured `captureSha` (a member session's acquire, an upload
    *  (R86), a knock's pull: `doorbell` R13 calls it). Kept once
    *  per pair, at the first instant.
@@ -2141,7 +2427,7 @@ export class Capture {
       out = await attest({ sha256: sha, archive, locator: archive ? locator : null },
         { head: (s) => ev.head(s), put: (s, b) => ev.put(s, b), fetch: governedCall(this, "reattest"), holds });
     } catch (e) {
-      out = { ok: false, attempts: [], reason: "ATTEST_FAILED", note: String(e instanceof Error ? e.message || e : e).slice(0, 200) };
+      out = { ok: false, attempts: [], reason: "ATTEST_FAILED", note: thrownWords(e).slice(0, 200) };
     }
     /* a refusal of `attest` carries no `attempts`, `note` or `attestation`: each reads absent, as before */
     const attempts = out && "attempts" in out && Array.isArray(out.attempts) ? out.attempts.filter((a) => a && typeof a === "object") : [];
@@ -2169,11 +2455,20 @@ export class Capture {
       const coArchive = a.service === ARCHIVE_SERVICE || a.kind === "co-archive" || a.kind === "co_archive";
       /** @type {LateAttestationOutcome} */
       const o = { kind: coArchive ? "co_archive" : "timestamp", service: String(a.service || "attest"), ok: a.ok === true, at,
-                  late: true, proves: lateSentence(at),
-                  ...(a.kind === "rfc3161" ? { token_sha256: a.token_sha256 ?? null, token_bytes: a.token_bytes ?? null } : {}),
-                  ...(a.archived_locator ? { archived_locator: a.archived_locator } : {}),
-                  ...(a.note ? { note: String(a.note).slice(0, 200) } : {}) };
-      if (coArchive) Object.assign(o, await this.#replayMatches(sha, o.ok ? a.archived_locator : null));
+                  late: true, proves: lateSentence(at) };
+      /* the members each attempt has, in this order, after the six every outcome has */
+      if (a.kind === "rfc3161") { o.token_sha256 = a.token_sha256 ?? null; o.token_bytes = a.token_bytes ?? null; }
+      if (a.archived_locator) o.archived_locator = a.archived_locator;
+      if (a.note) o.note = String(a.note).slice(0, 200);
+      if (coArchive) {
+        /* the replay's finding added after them, member by member in the order `#replayMatches` builds it (`matches`, `replay` and
+           `replay_sha256` where it has them, `match_basis`); `replay` and `replay_sha256` are strings wherever it has them */
+        const m = await this.#replayMatches(sha, o.ok ? a.archived_locator : null);
+        o.matches = m.matches;
+        if (m.replay !== undefined) o.replay = m.replay;
+        if (m.replay_sha256 !== undefined) o.replay_sha256 = m.replay_sha256;
+        o.match_basis = m.match_basis;
+      }
       outcomes.push(o);
     }
     return outcomes;
@@ -2232,7 +2527,7 @@ export class Capture {
       return { matches: got === sha, replay, replay_sha256: got,
                match_basis: say(got === sha ? "capture.match_basis.co_archive_replay" : "capture.match_basis.co_archive_replay_holds") };
     } catch (e) {
-      return { matches: "undetermined", replay, match_basis: say("capture.match_basis.replay_fetched", { e: String(e instanceof Error ? e.message || e : e).slice(0, 120) }) };
+      return { matches: "undetermined", replay, match_basis: say("capture.match_basis.replay_fetched", { e: thrownWords(e).slice(0, 120) }) };
     }
   }
 
@@ -2245,12 +2540,9 @@ export class Capture {
       const sha = typeof captureSha === "string" ? captureSha.toLowerCase() : "";
       if (!HEX64.test(sha)) return { captureSha: sha || null, late_attestations: [] };
       /* R2: this module's own JSON, written by `#appendLate` from an object: every value JSON carries, so any object is one
-         (`JSON.parse` takes its argument as text, so `String` changes nothing); a value that is no object, which it never writes,
-         spreads nothing. */
-      /** @param {unknown} v @returns {v is LateAttestationStored} */
-      const stored = (v) => typeof v === "object" && v !== null;
+         (`JSON.parse` takes its argument as text, so `String` changes nothing); what it parses is spread as it is. */
       return { captureSha: sha, late_attestations: this.#rows(`SELECT seq, by, outcome FROM late_attestations WHERE capture_sha = ? ORDER BY seq`, sha)
-        .map((r) => { const o = JSON.parse(String(r.outcome)); return { seq: r.seq, by: r.by, ...(stored(o) ? o : {}) }; }) };
+        .map((r) => ({ seq: r.seq, by: r.by, .../** @type {LateAttestationStored} capture's own stored JSON, decoded */ (JSON.parse(String(r.outcome))) })) };
     } catch { return { captureSha: null, late_attestations: [] }; }
   }
 
@@ -2407,12 +2699,11 @@ export class Capture {
     const { copy, receipt, kind, baseline, versions, truncated, differs } = found;
     const asOf = copy.as_of;
     delete copy.as_of;
-    const base = { held: true, copy, versions, truncated };
     if (!looking)
-      return { ok: true, ...base, changed: undetermined(
+      return { ok: true, held: true, copy, versions, truncated, changed: undetermined(
         localize("capture.index.the_record_holds_this_copy", "the record holds this copy as retrieved at {asOf} and has no later look at the source; a copy's age is not a look, so whether the site has changed since is not known from the record alone", { asOf: String(asOf) }), asOf, differs) };
     /** @param {string} basis @returns {HeldAtAnswer} */
-    const no = (basis) => ({ ok: true, ...base, changed: undetermined(basis, asOf, differs) });
+    const no = (basis) => ({ ok: true, held: true, copy, versions, truncated, changed: undetermined(basis, asOf, differs) });
     if (!receipt.address) return no(localize("capture.index.heldat_no_address", "this copy has no address to look at"));
     if (receipt.via !== "direct" || kind === null || kind === "rendered" || !receipt.plain_address)
       return no(receipt.via !== "direct" ? localize("capture.index.heldat_not_plain_fetch", "this copy did not come from a plain fetch of the address (it was uploaded, handed over or read from an archive), so a plain look at the site cannot be compared with it")
@@ -2444,9 +2735,14 @@ export class Capture {
     /** @returns {Promise<void>} */
     const drop = async () => { try { await res.body?.cancel?.(); } catch { /* gone */ } };
     /** @param {string} state @param {{served_sha256?: string}} [extra] @param {string | null} [basis] @returns {HeldAtAnswer} */
-    const looks = (state, extra = {}, basis = null) => ({ ok: true, ...base, changed: { state, basis: basis ?? (state === "unchanged"
-      ? localize("capture.index.heldat_same_document", "the site still gives the same document as this copy") : localize("capture.index.heldat_changed_document", "the site now gives a different document from this copy")),
-      as_of: asOf, looked_at: looked, ...extra, earlier_differs: differs } });
+    const looks = (state, extra = {}, basis = null) => {
+      const said = basis ?? (state === "unchanged"
+        ? localize("capture.index.heldat_same_document", "the site still gives the same document as this copy") : localize("capture.index.heldat_changed_document", "the site now gives a different document from this copy"));
+      /* the digest the site served, where one is handed (always a string), before `earlier_differs` */
+      if (extra.served_sha256 !== undefined)
+        return { ok: true, held: true, copy, versions, truncated, changed: { state, basis: said, as_of: asOf, looked_at: looked, served_sha256: extra.served_sha256, earlier_differs: differs } };
+      return { ok: true, held: true, copy, versions, truncated, changed: { state, basis: said, as_of: asOf, looked_at: looked, earlier_differs: differs } };
+    };
     if (res.status === 304 && conditional) { await drop(); await outcome("success", 304); return looks("unchanged"); }
     if (!res.ok || !res.body) {
       await drop(); await outcome("source_refused", res.status);
@@ -2457,8 +2753,9 @@ export class Capture {
     /** @returns {Promise<HeldAtAnswer>} */
     const tooLarge = async () => {
       await drop(); await outcome("success", res.status);
-      return { ok: true, ...base, changed: { ...undetermined(localize("capture.index.heldat_over_check_bound", "the document at the address is larger than this look reads, so whether it has changed was not looked at"), asOf, differs),
-                                             large: true, looked_at: looked } };
+      /* `undetermined`'s four members written out (its `asOf` default: null for none), then the two this answer adds */
+      return { ok: true, held: true, copy, versions, truncated, changed: { state: "undetermined", basis: localize("capture.index.heldat_over_check_bound", "the document at the address is larger than this look reads, so whether it has changed was not looked at"),
+                                             as_of: asOf === undefined ? null : asOf, earlier_differs: differs, large: true, looked_at: looked } };
     };
     if (Number.isFinite(declared) && declared > HELD_AT_CHECK_MAX) return tooLarge();
     const h = createSha256(), reader = res.body.getReader();
@@ -2591,128 +2888,6 @@ export class Capture {
      provenance's grade (R71) and the frontmatter's map (record-grammar) are named from their owners' interface files. */
   /** @import { CaptureGrade } from '../provenance/index.mjs' */
   /** @import { FrontMap } from '../record-grammar/frontmatter.mjs' */
-  /** A column of a row as `#rows` hands it, read by name. @typedef {SqlValue | undefined} HeldCell */
-  /** A WHERE term and the values it binds. @typedef {{sql: string, args: SqlValue[]}} HeldSql */
-  /** What `#heldWhere` builds the list's terms from (R77, R88).
-   *  @typedef {{viewer: string | null | undefined, who: string | null, project: string | null | undefined, bundleId?: string | null | undefined,
-   *             aside?: boolean, vouched?: boolean}} HeldWhereAsk */
-  /** What `heldCaptures` is asked (R77, R88, R91; P10).
-   *  @typedef {Object} HeldCapturesAsk
-   *  @property {string | null | undefined} [member]
-   *  @property {string | null | undefined} [project]
-   *  @property {string | null | undefined} [bundle_id]
-   *  @property {unknown} [bundle_ids] a list of ids, or the op's comma-separated string
-   *  @property {string | null | undefined} [sort]
-   *  @property {string | null | undefined} [dir]
-   *  @property {unknown} [limit]
-   *  @property {unknown} [after]
-   *  @property {string | null | undefined} [viewer]
-   *  @property {string | null | undefined} [now]
-   *  @property {string | null | undefined} [state]
-   *  @property {string | null | undefined} [fields] */
-  /** A row of a page: the window's columns, its document's id, and the archive it is filed beside (DEC-167 (8)).
-   *  @typedef {Row & {bundle_id: string, of_archive: string | null}} HeldPageRow */
-  /** The register's capture a row stands for (G6), with the size the register holds; `whole` for a capture held in parts.
-   *  @typedef {{capture_sha: string, bytes: HeldCell, whole?: true}} HeldFirst */
-  /** A (question, asker) pair R94 recorded. @typedef {{question: string, asker: string}} HeldAskPair */
-  /** A document's latest set-aside as R79 recorded it. @typedef {{reason: HeldCell, author: HeldCell, at: HeldCell}} HeldSetAsideRow */
-  /** What a page of rows needs of the store, read for the whole page at once (`#pageFacts`).
-   *  @typedef {Object} HeldPageFacts
-   *  @property {Map<HeldCell, string[]>} captures
-   *  @property {Map<HeldCell, HeldFirst>} first
-   *  @property {Map<HeldCell, HeldCell>} actor
-   *  @property {Map<HeldCell, HeldCell>} retrieved
-   *  @property {Map<HeldCell, HeldAskPair[]>} asks
-   *  @property {Map<HeldCell, HeldSetAsideRow>} setAside
-   *  @property {Map<HeldCell, HeldCell>} history
-   *  @property {Map<HeldCell, string | null>} formats
-   *  @property {Set<string>} opened
-   *  @property {Set<string>} parts
-   *  @property {Set<string>} notArchives */
-  /** An archive a document's capture was cut out of or found in, with the document it is filed in. @typedef {{sha256: string, bundle: HeldCell}} HeldArchiveOf */
-  /** What capture reads of an archive membership (`acquisition.memberOf`). @typedef {{readonly archiveSha: string}} HeldMembership */
-  /** R91: a page's one wait. @typedef {Object} HeldPageWait
-   *  @property {() => boolean} over
-   *  @property {<T>(p: T | PromiseLike<T>) => Promise<T | typeof TOO_LATE>} within
-   *  @property {() => void} stop */
-  /** R78: a row's or a file's batch eligibility. @typedef {{eligible: boolean | null, class?: string, reason?: string | null, eligibility_basis?: string}} HeldEligibility */
-  /** An archive's summary on its row (DEC-167 (8)).
-   *  @typedef {{sha256: string, entries: number | null, filed: number | null, already_held: number | null, not_filed: number | null, waiting: number | null}} HeldArchiveSummary */
-  /** A held file beside an archive. @typedef {{document: string, sha256: string, index: number, name: string | null}} HeldFile */
-  /** `#archiveGroup`'s answer. @typedef {{archive: HeldArchiveSummary, grade: string | null, files: HeldFile[]}} HeldArchiveGroup */
-  /** R88: a row's standing. @typedef {{standing: string, vouched?: {by: string | null, at: string | null}}} HeldStanding */
-  /** A file as its archive's row shows it.
-   *  @typedef {HeldFile & {grade: string | null, eligible: boolean | null, eligibility_basis?: string, standing?: string, vouched?: {by: string | null, at: string | null}}} HeldShownFile */
-  /** A row's archive grouping: answered, or not within the page's wait (R91).
-   *  @typedef {{archive: HeldArchiveSummary, files: HeldShownFile[], files_total: number, files_truncated: boolean}
-   *          | {archive: {sha256: string | null, grouping: null}, files: null, files_basis: string}} HeldGrouped */
-  /** `#pageAnswers`' answer for one row. @typedef {{eligibility: HeldEligibility, grouped: HeldGrouped | null}} HeldPageAnswer */
-  /** What capture reads of a registered reader's answer (R78, R83), whichever slot it came from: a promise is told by its `then`.
-   *  @typedef {{readonly then?: unknown, readonly eligible?: unknown, readonly class?: unknown, readonly reason?: unknown,
-   *             readonly questions?: CapturedForQuestion[] | null} | null | undefined} HeldReaderAnswer */
-  /** R83: one question a document was captured for, as this module keeps it. @typedef {{question: string, asker: string | null, title: string | null, visible: boolean, waiting: boolean}} HeldQuestion */
-  /** R83: the questions one document was captured for, or why they are not known. @typedef {{questions: HeldQuestion[]} | {questions: null, basis: string}} HeldQuestionsRead */
-  /** R77, R79: what a viewer is shown of a list of questions.
-   *  @typedef {{questions: {question: string, title: string | null, asker: string | null}[], withheld: string | null}} HeldShown */
-  /** A row's source as provenance records it. @typedef {{address: SqlValue, via: HeldCell, retrieved: HeldCell}} HeldSource */
-  /** R77: the capture's own facts a held row answers. @typedef {{actor: string | null, retrieved: string | null, bytes: number | null}} HeldCaptureFacts */
-  /** R77 (T51; C14): a `picker` row.
-   *  @typedef {Object} HeldPickerRow
-   *  @property {string} bundle_id
-   *  @property {SqlValue} title
-   *  @property {SqlValue} project
-   *  @property {HeldSource | null} source
-   *  @property {HeldCell} collected_since
-   *  @property {{sha256: string} | null} capture
-   *  @property {string | null} actor
-   *  @property {string | null} format
-   *  @property {boolean | null} whole
-   *  @property {string} standing
-   *  @property {{home: SqlValue}} [also_here] */
-  /** R77, R88: a `full` row.
-   *  @typedef {Object} HeldRow
-   *  @property {string} bundle_id
-   *  @property {SqlValue} title
-   *  @property {SqlValue} project
-   *  @property {HeldSource | null} source
-   *  @property {HeldCell} collected_since
-   *  @property {number | null} age_days
-   *  @property {boolean | null} [eligible]
-   *  @property {string} [class]
-   *  @property {string | null} [reason]
-   *  @property {string} [eligibility_basis]
-   *  @property {HeldShown | null} captured_for
-   *  @property {string} [captured_for_basis]
-   *  @property {HeldArchiveSummary | {sha256: string | null, grouping: null} | {sha256: string}} [archive]
-   *  @property {HeldShownFile[] | null} [files]
-   *  @property {string} [files_basis]
-   *  @property {number} [files_total]
-   *  @property {boolean} [files_truncated]
-   *  @property {{sha256: string, grade: CaptureGrade | null} | null} capture
-   *  @property {string | null} actor
-   *  @property {string | null} retrieved
-   *  @property {number | null} bytes
-   *  @property {string | null} format
-   *  @property {boolean | null} whole
-   *  @property {{home: SqlValue}} [also_here]
-   *  @property {HeldSetAsideRow | null} [set_aside]
-   *  @property {string} [standing]
-   *  @property {{by: string | null, at: string | null}} [vouched] */
-  /** R77, R88: a page of held captures.
-   *  @typedef {{ok: true, held: HeldPickerRow[] | HeldRow[], state: string, sort: string, dir: string, limit: number, truncated: boolean, next: string | null}} HeldList */
-  /** R77: `heldCaptures`' answer. @typedef {HeldList | RequiredArgumentRefusal | {ok: false, reason: "BAD_CURSOR", detail: string}} HeldCapturesAnswer */
-  /** R79, R81: a held act refused, whole.
-   *  @typedef {{ok: false, reason: string, status: number, code?: string, check?: string, translation?: string, maxChars?: number,
-   *             max?: number, count?: number, ids?: string[], detail?: string}} HeldActRefused */
-  /** R79: one document's questions as a set-aside names them.
-   *  @typedef {{document: string, captured_for: HeldShown, waiting: HeldShown} | {document: string, captured_for: null, captured_for_basis: string, waiting: null, waiting_basis: string}} HeldSetAsideDocument */
-  /** R79: a set-aside made. @typedef {{ok: true, act: "set_aside", ids: string[], reason: string | null, author: string | null, at: string, documents: HeldSetAsideDocument[]}} HeldSetAsideDone */
-  /** R81: a restore made. @typedef {{ok: true, act: "restore", ids: string[], reason: string | null, author: string | null, at: string}} HeldRestoreDone */
-  /** R84: one act recorded with a question. @typedef {{document: HeldCell, act: HeldCell, reason: HeldCell, author: HeldCell, at: HeldCell}} HeldAct */
-  /** R84: `heldActsOf`' answer.
-   *  @typedef {{ok: true, question: string | null, acts: HeldAct[], documents: {document: HeldCell, set_aside: boolean}[], limit: number, truncated: boolean, next: string | null}
-   *          | {ok: false, reason: "HELD_ACTS_UNREADABLE", question: string | null, acts: null, detail: string}
-   *          | {ok: false, reason: "BAD_CURSOR", detail: string}} HeldActsAnswer */
 
   /* A list, read element by element as values of no known kind. */
   /** @param {unknown} v @returns {v is readonly unknown[]} */
@@ -2827,7 +3002,7 @@ export class Capture {
     /* R77 (DEC-167 (8)): whether a document is a row of this list (the same filters; `bundle_ids` selects what is answered, it does
        not shrink the list, so an archive asked by its id still groups the files beside it), memoised for the page. */
     /** @type {Map<SqlValue, boolean>} */
-    const isRow = new Map();
+    const isRow = new Map(/** @type {[SqlValue, boolean][]} */ ([]));
     /** @param {HeldCell} bundleId @returns {boolean | undefined} */
     const rowOf = (bundleId) => {
       if (!bundleId) return false;
@@ -2869,7 +3044,7 @@ export class Capture {
        owed); with no evidence store it is undetermined, as before. */
     const store = this.core && typeof this.core.evidenceStore === "function" ? this.core.evidenceStore() : null;
     /** @type {[Map<string, boolean | null>, Map<string, HeldPageAnswer> | null]} */
-    const [wholes, answers] = shape === "picker" ? [new Map(), null] : await Promise.all([
+    const [wholes, answers] = shape === "picker" ? [new Map(/** @type {[string, boolean | null][]} */ ([])), null] : await Promise.all([
       this.#wholeOf(page.map((r) => facts.first.get(r.bundle_id)).filter((reg) => reg && Capture.#keptWholeBySize(reg, facts) !== true).map((reg) => reg?.capture_sha)),
       this.#pageAnswers(page, { viewer, rowOf, vouched, facts })]);
     /** @type {(id: string) => boolean | null} */
@@ -2885,14 +3060,20 @@ export class Capture {
     const alsoHere = (r) => (project != null && project !== "" && (r.project || "") !== String(project) ? { also_here: { home: r.project || null } } : {});
     if (shape === "picker") {
       /* R77 (T51 fix round 2): and the three a screen's to-do reads of a row: `source`, `collected_since` and `actor`, as the full row gives them. */
-      const rows = page.map((r) => ({ bundle_id: r.bundle_id, title: r.title ?? null, project: r.project || null,
-                                      source: r.src_address ? { address: r.src_address, via: r.src_via, retrieved: r.src_retrieved } : null,
-                                      collected_since: r.since,
-                                      capture: facts.first.has(r.bundle_id) ? { sha256: facts.first.get(r.bundle_id)?.capture_sha ?? "" } : null,
-                                      actor: this.#captureFacts(facts.first.get(r.bundle_id) ?? null, facts).actor,
-                                      format: facts.first.has(r.bundle_id) ? facts.formats.get(facts.first.get(r.bundle_id)?.capture_sha) ?? null : null,
-                                      whole: wholeOf(r.bundle_id),
-                                      standing: r.standing === VOUCHED_STATE ? VOUCHED_STATE : "collected", ...alsoHere(r) }));
+      const rows = page.map((r) => {
+        /** @type {HeldPickerRow} */
+        const row = { bundle_id: r.bundle_id, title: r.title ?? null, project: r.project || null,
+                      source: r.src_address ? { address: r.src_address, via: r.src_via, retrieved: r.src_retrieved } : null,
+                      collected_since: r.since,
+                      capture: facts.first.has(r.bundle_id) ? { sha256: facts.first.get(r.bundle_id)?.capture_sha ?? "" } : null,
+                      actor: this.#captureFacts(facts.first.get(r.bundle_id) ?? null, facts).actor,
+                      format: facts.first.has(r.bundle_id) ? facts.formats.get(facts.first.get(r.bundle_id)?.capture_sha) ?? null : null,
+                      whole: wholeOf(r.bundle_id),
+                      standing: r.standing === VOUCHED_STATE ? VOUCHED_STATE : "collected" };
+        /* `alsoHere`'s member, last */
+        if (project != null && project !== "" && (r.project || "") !== String(project)) row.also_here = { home: r.project || null };
+        return row;
+      });
       return { ok: true, held: rows, state: list, sort: by, dir: way, limit: cap, truncated,
                next: truncated && last ? cursorOf([String(last.k0), String(last.k1), last.bundle_id]) : null };
     }
@@ -2965,7 +3146,7 @@ export class Capture {
   /** @param {readonly (string | undefined)[]} shas @returns {Promise<Map<string, boolean | null>>} */
   async #wholeOf(shas) {
     /** @type {Map<string, boolean | null>} */
-    const out = new Map();
+    const out = new Map(/** @type {[string, boolean | null][]} */ ([]));
     const distinct = [...new Set(shas.filter((s) => typeof s === "string").filter((s) => s))];
     if (!distinct.length) return out;
     const ev = this.core && typeof this.core.evidenceStore === "function" ? this.core.evidenceStore() : null;
@@ -3007,7 +3188,7 @@ export class Capture {
   /** @param {readonly (string | undefined)[]} shas @returns {Map<string | undefined, CaptureGrade | null>} */
   #gradesOf(shas) {
     /** @type {Map<string | undefined, CaptureGrade | null>} */
-    const out = new Map();
+    const out = new Map(/** @type {[string | undefined, CaptureGrade | null][]} */ ([]));
     const distinct = [...new Set(shas.filter((s) => typeof s === "string" && s))];
     if (!distinct.length) return out;
     /** @param {(CaptureGrade & {readonly then?: unknown}) | null | undefined} g @returns {CaptureGrade | null} */
@@ -3079,8 +3260,8 @@ export class Capture {
   /** @param {readonly string[]} bundleIds @param {{aside?: boolean, vouched?: boolean, picker?: boolean}} [opts] @returns {HeldPageFacts} */
   #pageFacts(bundleIds, { aside = false, vouched = false, picker = false } = {}) {
     /** @type {HeldPageFacts} */
-    const facts = { captures: new Map(), first: new Map(), actor: new Map(), retrieved: new Map(), asks: new Map(),
-                    setAside: new Map(), history: new Map(), formats: new Map(), opened: new Set(), parts: new Set(), notArchives: new Set() };
+    const facts = { captures: new Map(/** @type {[HeldCell, string[]][]} */ ([])), first: new Map(/** @type {[HeldCell, HeldFirst][]} */ ([])), actor: new Map(/** @type {[HeldCell, HeldCell][]} */ ([])), retrieved: new Map(/** @type {[HeldCell, HeldCell][]} */ ([])), asks: new Map(/** @type {[HeldCell, HeldAskPair[]][]} */ ([])),
+                    setAside: new Map(/** @type {[HeldCell, HeldSetAsideRow][]} */ ([])), history: new Map(/** @type {[HeldCell, HeldCell][]} */ ([])), formats: new Map(/** @type {[HeldCell, string | null][]} */ ([])), opened: new Set(), parts: new Set(), notArchives: new Set() };
     if (!bundleIds.length) return facts;
     const ids = JSON.stringify(bundleIds);
     /** @param {string} q @param {...SqlValue} a @returns {Row[]} */
@@ -3095,10 +3276,11 @@ export class Capture {
     /* what each document's own register document says: the format each capture is profiled as, and for a capture held in parts
        its whole (G6: a part is never the row's capture; a part is no archive, G12a) */
     /** @type {Map<string, {sha: string, bytes: number | null}>} */
-    const wholeOfPart = new Map();
+    const wholeOfPart = new Map(/** @type {[string, {sha: string, bytes: number | null}][]} */ ([]));
     for (const r of read(`SELECT bundle_id, content FROM files WHERE path = 'data/provenance.json' AND bundle_id IN (SELECT value FROM json_each(?))`, ids)) {
+      /** @type {HeldRegisterEntry[] | null | undefined} */
       let docs = null;
-      try { docs = typeof r.content === "string" ? JSON.parse(r.content).documents : null; } catch { docs = null; }
+      try { docs = typeof r.content === "string" ? /** @type {HeldRegisterDoc} the register document, read as before */ (JSON.parse(r.content)).documents : null; } catch { docs = null; }
       if (!Array.isArray(docs)) continue;
       for (const d of docs) {
         const sha = d && typeof d === "object" && d.capture ? d.capture.sha256 : null;
@@ -3118,7 +3300,8 @@ export class Capture {
       facts.captures.get(r.bundle_id)?.push(r.capture_sha);
       if (Number(r.rn) === 1) {
         const whole = wholeOfPart.get(r.capture_sha);
-        facts.first.set(r.bundle_id, whole ? { capture_sha: whole.sha, bytes: whole.bytes, whole: true } : { capture_sha: r.capture_sha, bytes: r.bytes });
+        if (whole) facts.first.set(r.bundle_id, { capture_sha: whole.sha, bytes: whole.bytes, whole: true });
+        else facts.first.set(r.bundle_id, { capture_sha: r.capture_sha, bytes: r.bytes });
       }
     }
     const shas = JSON.stringify([...facts.first.values()].map((r) => r.capture_sha));
@@ -3173,7 +3356,7 @@ export class Capture {
   /** @param {readonly HeldCell[]} bundleIds @returns {Map<HeldCell, HeldArchiveOf[]>} */
   #archivesOfDocuments(bundleIds) {
     /** @type {Map<HeldCell, HeldArchiveOf[]>} */
-    const out = new Map();
+    const out = new Map(/** @type {[HeldCell, HeldArchiveOf[]][]} */ ([]));
     if (!bundleIds.length) return out;
     /** @type {Row[]} */
     let regs = [];
@@ -3230,11 +3413,11 @@ export class Capture {
    *  @returns {Promise<Map<string, HeldPageAnswer>>} */
   async #pageAnswers(page, { viewer, rowOf, vouched = false, facts }) {
     /** @type {Map<string, HeldPageAnswer>} */
-    const answers = new Map();
+    const answers = new Map(/** @type {[string, HeldPageAnswer][]} */ ([]));
     if (!page.length) return answers;
     const wait = Capture.#pageWait(HELD_PAGE_WAIT_MS);
     /** @type {Map<string, HeldEligibility | Promise<HeldEligibility>>} */
-    const examined = new Map();
+    const examined = new Map(/** @type {[string, HeldEligibility | Promise<HeldEligibility>][]} */ ([]));
     /* R88 (T51): a vouched document (`held_and_vouched`) is not asked of the examination, and the wait is not spent on it. A page row's
        standing is already read; a file beside an archive, which is no row of the page, is asked. */
     const standing = new Map(page.map((r) => [r.bundle_id, r.standing]));
@@ -3245,7 +3428,10 @@ export class Capture {
     const examine = (bundleId) => {
       const known = examined.get(bundleId);
       if (known) return known;
-      const asked = isVouched(bundleId) ? { eligible: null, eligibility_basis: VOUCHED_BASIS } : this.#eligibility(bundleId, wait);
+      /** @type {HeldEligibility | Promise<HeldEligibility>} */
+      let asked;
+      if (isVouched(bundleId)) asked = { eligible: null, eligibility_basis: VOUCHED_BASIS };
+      else asked = this.#eligibility(bundleId, wait);
       examined.set(bundleId, asked);
       return asked;
     };
@@ -3476,7 +3662,7 @@ export class Capture {
   #heldStanding(ids, viewer) {
     const sight = this.#sightOf(viewer);
     /** @type {Map<string, Row | null>} */
-    const out = new Map();
+    const out = new Map(/** @type {[string, Row | null][]} */ ([]));
     for (const id of new Set(ids.map((x) => (typeof x === "string" ? x : "")))) {
       out.set(id, id ? this.#one(
         `SELECT b.bundle_id, b.object_type, b.current_state, ${Capture.#NOT_SET_ASIDE} AS standing FROM bundles b
@@ -3488,7 +3674,7 @@ export class Capture {
   /* R79, R81, R84: append one act per document, in one transaction, each recorded with the questions `questionsOf(id)`
      names (R79's waiting questions; R81's, those of the set-aside it undoes), one row per (act, question). */
   /** @param {readonly string[]} ids @param {string} act @param {unknown} reason @param {unknown} author
-   *  @param {(id: string) => Iterable<unknown> | undefined} [questionsOf] @returns {string} */
+   *  @param {(id: string) => readonly unknown[] | undefined} [questionsOf] @returns {string} */
   #appendHeld(ids, act, reason, author, questionsOf = () => []) {
     const at = stampSecond(this.#instant());
     this.#tx(() => {
@@ -3521,7 +3707,8 @@ export class Capture {
     /** @param {string} code @param {(r: Row | null) => boolean} test @param {string} detail @returns {HeldActRefused | null} */
     const named = (code, test, detail) => {
       const hit = [...standing].filter(([, r]) => test(r)).map(([id]) => id);
-      return hit.length ? { ok: false, reason: code, ids: hit, status: code === "NO_SUCH_DOCUMENT" ? 404 : 409, detail } : null;
+      if (!hit.length) return null;
+      return { ok: false, reason: code, ids: hit, status: code === "NO_SUCH_DOCUMENT" ? 404 : 409, detail };
     };
     const no = named("NO_SUCH_DOCUMENT", (r) => !r, "no document you may see answers to these ids; nothing was written")
       || named("NOT_INFORMATION", (r) => r?.object_type !== "information", "only Information documents are held; nothing was written")
@@ -3532,10 +3719,12 @@ export class Capture {
     const asked = new Map([...standing.keys()].map((id) => [id, this.#questionsOf(id, viewer)]));
     const at = this.#appendHeld([...standing.keys()], "set_aside", reason, author,
                                 (id) => (asked.get(id)?.questions || []).filter((q) => q.waiting).map((q) => q.question));
-    const documents = [...asked].map(([document, a]) => (a.questions
-      ? { document, captured_for: Capture.#shown(a.questions), waiting: Capture.#shown(a.questions.filter((q) => q.waiting)) }
-      : { document, captured_for: null, captured_for_basis: a.basis, waiting: null,
-          waiting_basis: say("capture.waiting_basis") }));
+    const documents = [...asked].map(/** @returns {HeldSetAsideDocument} */ ([document, a]) => {
+      if (a.questions)
+        return { document, captured_for: Capture.#shown(a.questions), waiting: Capture.#shown(a.questions.filter((q) => q.waiting)) };
+      return { document, captured_for: null, captured_for_basis: a.basis, waiting: null,
+               waiting_basis: say("capture.waiting_basis") };
+    });
     return { ok: true, act: "set_aside", ids: [...standing.keys()], reason: typeof reason === "string" ? reason : null,
              author: typeof author === "string" ? author : null, at, documents };
   }
@@ -3640,61 +3829,6 @@ export class Capture {
   /* The kinds of the render allowance, the links, the host's chrome and the capture sessions (R22, R27–R29, R39, R40, R46):
      what `acquisition` hands in and reads back is named by acquisition's own kinds (its `IndexStore`); the rest are capture's. */
   /** @import { LoadedSession as SessionLoadedKind, LiveSession as SessionLiveKind, SessionState as SessionStateKind, AnswerRecord as SessionAnswerRecord } from '../acquisition/index.mjs' */
-  /** R39: what `renderAdmit` is asked: the day's allowance, the render's reservation, the concurrency cap, each read as a number, and the instant.
-   *  @typedef {{allowanceMs?: unknown, reserveMs?: unknown, cap?: unknown, at?: string | null | undefined}} RenderAsk */
-  /** R39 (D-520): a render that waits on the concurrency cap. @typedef {{state: "waiting", day: string, cap: number, running: number, reserve_ms: number, why: string}} RenderWaiting */
-  /** R39 (D-492): a render deferred against the day's allowance. @typedef {{state: "deferred", day: string, spent_ms: number, reserved_ms: number, reserve_ms: number, allowance_ms: number, deferred: number, renders: number, why: string | null}} RenderDeferred */
-  /** R39: a render admitted, with the slot it holds. @typedef {{state: "admitted", day: string, spent_ms: number, reserved_ms: number, reserve_ms: number, allowance_ms: number, renders: number, deferred: number, slot: string, cap: number | null}} RenderAdmitted */
-  /** R40: what `renderSpend` is asked: the reported browser time (a finite number, else unreported), the reservation to release, the slot and the instant.
-   *  @typedef {{ms?: unknown, releaseMs?: unknown, slot?: unknown, at?: string | null | undefined}} RenderSpendAsk */
-  /** R40: the day's account after a render reported, or said it did not. @typedef {{day: string, spent_ms: number, reserved_ms: number, released_ms: number, why?: string}} RenderSpent */
-  /** R27: one link a captured document made, as `recordLinks` files it (acquisition's `FiledLink` is one).
-   *  @typedef {{ref?: string | null | undefined, address?: string | null | undefined, address_norm?: string | null | undefined, citation_norm?: string | null | undefined, fragment?: string | null | undefined, type?: string | null | undefined, origin?: string | null | undefined, chrome?: boolean | null | undefined, chrome_basis?: string | null | undefined}} LinkToFile */
-  /** R27: what `recordLinks` is asked. @typedef {{sourceCapture?: string | null | undefined, sourceBundle?: string | null | undefined, capturedAt?: string | null | undefined, links?: readonly (LinkToFile | null | undefined)[]}} LinkFiling */
-  /** R27: what `recordLinks` answers: how many links were filed and what the capture contributed to its hosts' chrome.
-   *  @typedef {{recorded: number, source_capture?: string, site_chrome?: ChromeContribution}} LinksRecorded */
-  /** N90: a paged read's refusal of an `after` it did not answer as `next` (`badCursor`'s). @typedef {{ok: false, reason: "BAD_CURSOR", detail: string}} LinkBadCursor */
-  /** R27, N90: what `linksTo` is asked. @typedef {{address_norm?: string | null | undefined, viewer?: string | null | undefined, limit?: unknown, after?: unknown}} LinksToAsk */
-  /** R27: what points at an address, as `linksTo` answers it. @typedef {{address_norm: string | null | undefined, count: number, sources: Row[], elements: (SqlValue | undefined)[], limit: number, truncated: boolean, next: string | null}} LinksPointing */
-  /** R27, N90: what `resolveLinks` is asked. @typedef {{sourceCapture?: string | null | undefined, at?: string | null | undefined, viewer?: string | null | undefined, limit?: unknown, after?: unknown}} LinksResolveAsk */
-  /** R27: one link of a capture as `resolveLinks` answers it: its `links` row with how it resolved, its verdict and basis, and the target capture it turned on.
-   *  @typedef {{readonly [field: string]: SqlValue | undefined}} LinkResolutionRow */
-  /** R27: one of the target's captures a verdict turns on. @typedef {{capture_sha: SqlValue | undefined, first_retrieved: SqlValue | undefined, last_retrieved: SqlValue | undefined, observations: SqlValue | undefined}} LinkTargetCapture */
-  /** R27: the links listed, by how they resolved. @typedef {{linked: number, offsite: number, intra: number, anchor: number, refused: number, [partition: string]: number}} LinkTally */
-  /** R27: the verdicts of the links that resolved. @typedef {{contemporaneous: number, superseded: number, undetermined: number}} LinkVerdictTally */
-  /** R27: a capture's links resolved against the record; a capture with no link listed answers no tally.
-   *  @typedef {{sourceCapture: string | null | undefined, resolved: number, links: LinkResolutionRow[], limit: number | null, truncated: boolean, next: string | null, at?: SqlValue | undefined, tally?: LinkTally, verdicts?: LinkVerdictTally, note?: string}} LinksResolved */
-  /** R27: what `recordLinkVerdict` is asked.
-   *  @typedef {{sourceCapture?: string | undefined, addressNorm?: string | undefined, verdict?: string | undefined, basis?: string | undefined, targetBundle?: string | null | undefined, targetCapture?: string | null | undefined, detail?: string | null | undefined, at?: string | null | undefined, limit?: unknown}} LinkVerdictAsk */
-  /** R27: a link's verdict history. @typedef {{current: Row | null, history: Row[], changed: boolean, total: number, limit: number, truncated: boolean}} LinkVerdictHistory */
-  /** R28: one host and page a capture is on record at, from its direct receipts. @typedef {{host: string, page: SqlValue | undefined, first: SqlValue | undefined, last: SqlValue | undefined}} ChromePage */
-  /** R28: a host's navigation a capture touched. @typedef {{host: SqlValue, fingerprint: SqlValue}} ChromeTouched */
-  /** R28: what one capture contributed to its hosts' chrome. @typedef {{observed: number, chrome_links: number}} ChromeContribution */
-  /** R28, N90: what `chromeOf` is asked. @typedef {{host?: string | null | undefined, limit?: unknown, after?: unknown}} ChromeAsk */
-  /** R28: a host's contained links and their standing classification. @typedef {{host: string, links: Row[], limit: number, truncated: boolean, next: string | null}} ChromeLinks */
-  /** R29: what `deriveSiteChrome` is asked. @typedef {{host?: string | null | undefined, limit?: unknown, after?: unknown}} ChromeDeriveAsk */
-  /** R29: a page of a host's chrome derived again.
-   *  @typedef {{host: string | null, captures: number, derived: (SqlValue | undefined)[], limit: number, truncated: boolean, next: SqlValue | undefined, partial?: string}} ChromeDerived */
-  /** R29: what `navChanges` is asked. @typedef {{host?: string | null | undefined, limit?: unknown, viewer?: string | null | undefined}} ChromeNavAsk */
-  /** R29: one observation of a host's navigation.
-   *  @typedef {{source_capture: SqlValue | undefined, page: SqlValue | undefined, first_observed: SqlValue | undefined, last_observed: SqlValue | undefined, fingerprint: SqlValue | undefined}} ChromeObservation */
-  /** R29: one distinct navigation of a host. @typedef {{fingerprint: SqlValue | undefined, links: string[] | undefined, captures: number, first_observed: SqlValue | undefined, last_observed: SqlValue | undefined}} ChromeRecord */
-  /** R29: two adjacent observations that differ. @typedef {{from: ChromeObservation, to: ChromeObservation, lost: string[], gained: string[], same_page: boolean}} ChromeChange */
-  /** R29: a chrome link one observation carried and the next did not.
-   *  @typedef {{address_norm: string, recurred_on: number, last_carried: ChromeObservation, first_missing: ChromeObservation, same_page: boolean, seen_again_at: SqlValue | null}} ChromeLost */
-  /** R29: a contained link carried on one page only and then not.
-   *  @typedef {{address_norm: string, recurred_on: number, last_carried: ChromeObservation, first_missing: ChromeObservation, chrome: "undetermined", why: string}} ChromeUndetermined */
-  /** R29: how a host's navigation changed.
-   *  @typedef {{host: string, observations: number, limit: number, truncated: boolean, records: ChromeRecord[], sequence: (ChromeObservation & {basis: SqlValue | undefined})[], changes: ChromeChange[], lost: ChromeLost[], undetermined: ChromeUndetermined[], note: string}} ChromeNavChanges */
-  /** R22: what `saveCaptureSession` is asked (acquisition's `SessionSave` is one).
-   *  @typedef {{session?: string | null | undefined, locator?: string | undefined, primarySha?: string | undefined, primaryFile?: string | undefined, base?: string | undefined, state?: SessionAnswerRecord | null | undefined, ttlMs?: number | null | undefined, at?: number | string | null | undefined}} SessionSaveAsk */
-  /** R22: what a save answers. @typedef {{session: null, saved: false} | {session: string, saved: true, ticks: number, bytes: number}} SessionSaveAnswer */
-  /** R22: what `loadCaptureSession` and `dropCaptureSession` are asked. @typedef {{session?: string | null | undefined, at?: number | string | null | undefined}} SessionAsk */
-  /** R22: a session found, as acquisition reads it, with whether it has stopped being live, its ticks and when it was made.
-   *  @typedef {SessionLoadedKind & {found: true, expired: boolean, ticks: SqlValue | undefined, created: SqlValue | undefined}} SessionFound */
-  /** R22: no session by that name, or one whose state did not parse. @typedef {{session: string | null | undefined, found: false, note: string}} SessionNotFound */
-  /** R22: a session dropped. @typedef {{session: string | null | undefined, dropped: true}} SessionDropped */
-  /** R46: one live session, as acquisition and `queue` read it. @typedef {SessionLiveKind & {primaryFile: SqlValue | undefined, base: SqlValue | undefined, ticks: SqlValue | undefined}} SessionListed */
 
   /** R39. Admit one render against today's allowance, or say it waits or is deferred. The verdict is the STRING
    *  `state`, never a leading boolean. THE BOUND THIS HOLDS (D-492): at every moment spent + reserved <= allowance,
@@ -3996,7 +4130,10 @@ export class Capture {
     for (const r of this.#rows(
       `SELECT address_norm, MIN(first_retrieved) AS first_retrieved, MAX(last_retrieved) AS last_retrieved
          FROM captured_locators WHERE capture_sha = ? AND via = 'direct' GROUP BY address_norm`, sourceCapture)) {
-      const host = URL.canParse(String(r.address_norm)) ? new URL(String(r.address_norm)).hostname.toLowerCase() : null;
+      /* the address's host where it parses as a URL (what `URL.canParse` answers is whether `new URL` throws), else none */
+      /** @type {string | null} */
+      let host;
+      try { host = new URL(String(r.address_norm)).hostname.toLowerCase(); } catch { host = null; }
       if (host) out.push({ host, page: r.address_norm, first: r.first_retrieved, last: r.last_retrieved });
     }
     return out;
@@ -4009,7 +4146,7 @@ export class Capture {
   #chromeDeriveCapture(sourceCapture, at) {
     const pages = this.#chromePagesOf(sourceCapture);
     /** @type {Map<string, ChromeTouched>} */
-    const touched = new Map();
+    const touched = new Map(/** @type {[string, ChromeTouched][]} */ ([]));
     /** @type {Set<SqlValue>} */
     const hosts = new Set(pages.map((p) => p.host));
     for (const old of this.#rows(`SELECT host, fingerprint FROM site_chrome_refs WHERE source_capture = ?`, sourceCapture)) {
@@ -4070,7 +4207,7 @@ export class Capture {
    *  @param {SqlValue} host @param {string} at @returns {void} */
   #judgeChrome(host, at) {
     /** @type {Map<string, Set<SqlValue | undefined>>} */
-    const pagesOf = new Map();
+    const pagesOf = new Map(/** @type {[string, Set<SqlValue | undefined>][]} */ ([]));
     for (const r of this.#rows(`SELECT page, fingerprint FROM site_chrome_refs WHERE host = ?`, host)) {
       const rec = this.#one(`SELECT links FROM site_chrome WHERE host = ? AND fingerprint = ?`, host, r.fingerprint ?? null);
       /** The navigation's addresses, as `#chromeDeriveCapture` stored them (`JSON.stringify` of the sorted addresses). @type {string[]} */
@@ -4117,7 +4254,7 @@ export class Capture {
       const h = String(host || "").trim().toLowerCase();
       const asked = Number(limit);
       const cap = Number.isFinite(asked) && asked > 0 ? Math.min(2000, Math.floor(asked)) : 500;
-      if (!h) return { host: null, captures: 0, derived: [], limit: cap, truncated: false, next: null };
+      if (!h) return { host: null, captures: 0, derived: /** @type {(SqlValue | undefined)[]} none */ ([]), limit: cap, truncated: false, next: null };
       const from = String(after || "");
       if (!from) for (const t of ["site_chrome_refs", "site_chrome", "link_chrome"]) this.#sql.exec(`DELETE FROM ${t} WHERE host = ?`, h);
       const found = this.#rows(
@@ -4130,10 +4267,11 @@ export class Capture {
       /* the one column selected, there in every row (`?? null` reads nothing absent) */
       for (const r of page) this.#chromeDeriveCapture(r.capture_sha ?? null, at);
       const truncated = found.length > cap;
-      return { host: h, captures: page.length, derived: page.map((r) => r.capture_sha), limit: cap, truncated,
-               /* a cut page holds `cap` rows, at least one */
-               next: truncated ? page[page.length - 1]?.capture_sha : null,
-               ...(truncated ? { partial: "more captures of this host remain: its chrome is PARTIAL until the page naming `next` is derived" } : {}) };
+      /* a cut page holds `cap` rows, at least one */
+      if (truncated)
+        return { host: h, captures: page.length, derived: page.map((r) => r.capture_sha), limit: cap, truncated, next: page[page.length - 1]?.capture_sha,
+                 partial: "more captures of this host remain: its chrome is PARTIAL until the page naming `next` is derived" };
+      return { host: h, captures: page.length, derived: page.map((r) => r.capture_sha), limit: cap, truncated, next: null };
     });
   }
 
@@ -4279,80 +4417,8 @@ export class Capture {
   /* The kinds the methods below take and answer (capture's own, S4): what a host has served (R24–R26), the platform's ceiling (R23),
      the event queue (R15, R45), the validators (R73), a source's reachability (R8, R43) and the ops map's parts. A field a caller
      hands in from a request's body is stated as the body may carry it; a value read back from a table is the `SqlValue` its row holds. */
-  /** @import { Bounds, Ledger } from './ops.mjs' */
+  /** @import { Ledger } from './ops.mjs' */
   /** @import { Timings } from '../acquisition/index.mjs' */
-  /** R24: what `siteAssets` is asked: the host, the addresses asked (none: a page of the host's), the page's bound and cursor.
-   *  @typedef {{readonly host?: string | null, readonly addresses?: readonly unknown[] | null, readonly limit?: unknown, readonly after?: unknown}} SiteAssetsAsk */
-  /** R24: one asset of a host as `siteAssets` answers it: its row, with the pages it was seen across.
-   *  @typedef {{readonly [column: string]: SqlValue | undefined, documents: SqlValue, documents_undetermined: SqlValue}} SiteAssetRow */
-  /** R24: `siteAssets`' answer: the host's assets by normalised address and the page's count, bound and cursor; for no host, none.
-   *  @typedef {{host: null, assets: {readonly [norm: string]: SiteAssetRow}} | {host: string, assets: {[norm: string]: SiteAssetRow}, count: number, limit: number | null, truncated: boolean, next: string | null}} SiteAssetsAnswer */
-  /** R25: one resource a capture saw of the host, as `recordSiteAssets` files it: the walk's observation, or a request body's.
-   *  @typedef {{readonly address_norm?: SqlValue, readonly address?: SqlValue, readonly sha256?: SqlValue, readonly content_type?: SqlValue,
-   *    readonly bytes?: SqlValue, readonly kind?: SqlValue, readonly reused?: unknown, readonly reused_from?: unknown}} SiteObservationIn */
-  /** R25: what `recordSiteAssets` is asked.
-   *  @typedef {{readonly host?: string | null, readonly primarySha?: string | null, readonly observations?: readonly (SiteObservationIn | null | undefined)[],
-   *    readonly at?: string | null, readonly limit?: unknown}} SiteAssetsRecordAsk */
-  /** R25: one asset whose bytes changed, and the captures that reused the old ones.
-   *  @typedef {{address_norm: SqlValue, was: SqlValue | undefined, now: SqlValue, reused_by: (SqlValue | undefined)[], reused_by_count: number}} SiteAssetChange */
-  /** R25: `recordSiteAssets`' answer.
-   *  @typedef {{host: null, recorded: 0} | {host: string, recorded: number, added: number, changed: number, changes: SiteAssetChange[], limit: number, truncated: boolean}} SiteAssetsRecorded */
-  /** CAP-4: one reused part of a bundle: its row, and whether its source is recorded.
-   *  @typedef {{readonly [column: string]: SqlValue, reused_from_state: "recorded" | "undetermined"}} SiteReusedPart */
-  /** CAP-4: `reusedParts`' answer. @typedef {{bundleId: null, parts: SiteReusedPart[]} | {bundleId: string, parts: SiteReusedPart[], count: number}} SiteReusedParts */
-  /** R26: one outcome of a ratification's re-fetch of a reused part.
-   *  @typedef {{readonly source_capture?: string | null, readonly address_norm?: string | null, readonly verdict?: string | null, readonly host?: string | null,
-   *    readonly reused_sha?: string | null, readonly observed_sha?: string | null, readonly basis?: string | null}} SiteReuseVerdictIn */
-  /** R26: what `recordReuseVerdicts` is asked.
-   *  @typedef {{readonly bundleId?: string | null, readonly verdicts?: readonly (SiteReuseVerdictIn | null | undefined)[], readonly at?: string | null}} SiteReuseVerdictsAsk */
-  /** R26: a refusal an `observation` listener answered, or its failure. @typedef {ListenerAnswer | {reason: string, module: string, detail: string}} SiteObservationRefusal */
-  /** R26: `recordReuseVerdicts`' answer.
-   *  @typedef {{ok: true, bundleId: string | null, recorded: number, at: string, observation_refusals: SiteObservationRefusal[]}} SiteReuseVerdictsRecorded */
-  /** R26: what `reuseVerdicts` is asked. @typedef {{readonly bundleId?: string | null, readonly sourceCapture?: string | null, readonly limit?: unknown}} SiteReuseVerdictsRead */
-  /** R26: `reuseVerdicts`' answer: the verdicts' rows, by bundle or by source capture.
-   *  @typedef {{bundleId?: string, sourceCapture?: string | null, verdicts: Row[], limit?: number, truncated?: boolean}} SiteReuseVerdicts */
-  /** R24: what `siteChrome` is asked. @typedef {{readonly host?: string | null, readonly threshold?: number, readonly limit?: unknown}} SiteChromeAsk */
-  /** R24: one asset by its recurrence across a host's pages.
-   *  @typedef {{address_norm: SqlValue | undefined, documents: SqlValue | undefined, documents_undetermined: SqlValue, share: number, chrome: boolean}} SiteChromeAsset */
-  /** R24: `siteChrome`'s answer.
-   *  @typedef {{host: null, documents: 0, documents_undetermined: 0, assets: SiteChromeAsset[]}
-   *    | {host: string, documents: SqlValue, documents_undetermined: SqlValue, threshold: number, assets: SiteChromeAsset[], total: number, limit: number,
-   *       truncated: boolean, note: string}} SiteChromeAnswer */
-  /** R23: `captureLimit`'s answer: the ceiling's row, or none observed.
-   *  @typedef {{readonly [column: string]: SqlValue | boolean | undefined, probeDue: boolean, probeEvery: number}
-   *    | {runtime: string, observed: null, probeDue: true, probeEvery: number}} SiteCeiling */
-  /** R23: what `recordCaptureLimit` is asked. @typedef {{readonly runtime?: string, readonly observed?: SqlValue, readonly at?: string | null}} SiteCeilingAsk */
-  /** R23: `recordCaptureLimit`'s answer.
-   *  @typedef {{runtime: string, observed: SqlValue | undefined, recorded: boolean, note?: string, moved?: boolean, samples?: number,
-   *    previous?: SqlValue | undefined, moved_at?: string}} SiteCeilingRecorded */
-  /** R15: what `taskEnqueue` is asked: a request body's fields, or the acquisition act's.
-   *  @typedef {{readonly kind?: string, readonly captureSha?: unknown, readonly subject?: unknown, readonly locator?: unknown, readonly at?: string | null}} TaskEnqueueAsk */
-  /** R15: `taskEnqueue`'s answer.
-   *  @typedef {{ok: false, reason: "BAD_KIND" | "BAD_CAPTURE_SHA", detail: string}
-   *    | {ok: true, queued: boolean, deduped: boolean, kind: string, captureSha: string, enqueued?: string, armedAt: JsonValue | null}} TaskEnqueued */
-  /** R45: what `taskEvents` is asked. @typedef {{readonly limit?: unknown, readonly kind?: string | null, readonly after?: unknown}} TaskEventsAsk */
-  /** R45: one queued event, with its place in the queue's order.
-   *  @typedef {{kind: SqlValue | undefined, captureSha: SqlValue | undefined, subject: SqlValue | undefined, locator: SqlValue | undefined,
-   *    enqueued: SqlValue | undefined, attempts: SqlValue | undefined, lastTry: SqlValue | undefined, cursor: string}} TaskQueued */
-  /** R45: one queued event named, and the instant of an attempt at it. @typedef {{readonly kind?: string, readonly captureSha?: string, readonly at?: string | null}} TaskEventKey */
-  /** R73: the validators a filed direct capture was served with, as `recordValidators` is handed them.
-   *  @typedef {{readonly addressNorm?: unknown, readonly captureSha?: unknown, readonly etag?: string | null, readonly lastModified?: string | null, readonly at?: string | null}} SiteValidatorsIn */
-  /** R73: the validators recorded for one capture. @typedef {{etag: SqlValue, lastModified: SqlValue}} SiteValidators */
-  /** R43: the reachability figures as they stand. @typedef {{failures: number, days: number, minForAge: number}} ReachThresholds */
-  /** R8: one attempt at a document address, as `recordSourceOutcome` is handed it.
-   *  @typedef {{readonly addressNorm?: unknown, readonly outcome?: unknown, readonly status?: number | null, readonly at?: string | null}} ReachOutcomeIn */
-  /** R8: what `sourceReachability` is asked. @typedef {{readonly addressNorm?: string | null, readonly now?: string | null}} ReachAsk */
-  /** R8: the reachability of an address no attempt was recorded at.
-   *  @typedef {{address_norm: string | null, known: false, consecutive_failures: 0, governed_refusals: 0, fallback_eligible: false, thresholds: ReachThresholds, basis: string}} ReachUnknown */
-  /** R8: the reachability of an address, from the facts recorded of it.
-   *  @typedef {{address_norm: SqlValue | undefined, known: true, consecutive_failures: SqlValue | undefined, attempts: SqlValue | undefined,
-   *    failures_total: SqlValue | undefined, governed_refusals: SqlValue | undefined, last_success: SqlValue, last_failure: SqlValue, last_outcome: SqlValue,
-   *    last_status: SqlValue | undefined, first_failure_since: SqlValue, failing_days: number, fallback_eligible: boolean, thresholds: ReachThresholds,
-   *    basis: string}} ReachKnown */
-  /** R8: `sourceReachability`'s answer. @typedef {ReachUnknown | ReachKnown} ReachAnswer */
-  /** R8: `recordSourceOutcome`'s answer.
-   *  @typedef {{ok: false, reason: "NO_ADDRESS"} | {ok: false, reason: "BAD_OUTCOME", detail: string} | ({ok: true, counted: boolean} & ReachAnswer)} ReachRecorded */
-  /** R75: this module's figures. @typedef {{taskQueue: number | null, sourceReachability: number | null}} TaskCounts */
 
   /** R24. Assets this host has served, by normalised address. `documents` counts distinct PAGES, a page being the
    *  primary's DOCUMENT ADDRESS in the receipts (CAP-13): a primary sha is a content hash, so one page whose bytes
@@ -4373,6 +4439,7 @@ export class Capture {
     const from = after && cap !== null ? keyOf(after, 1) : [""];
     if (!from) return badCursor();
     /* The assets asked, or the page of the host's assets: the counts are then read for exactly those addresses. */
+    /** @type {Row[]} */
     let found;
     if (want) found = this.#rows(`SELECT * FROM site_assets WHERE host = ? AND address_norm IN (SELECT value FROM json_each(?))
                                   ORDER BY address_norm LIMIT ?`, host, JSON.stringify(want), window);
@@ -4380,7 +4447,7 @@ export class Capture {
                             host, from[0] ?? "", window);
     const page = found.slice(0, bound);
     /** @type {Map<SqlValue | undefined, Row>} */
-    const counts = new Map();
+    const counts = new Map(/** @type {[SqlValue | undefined, Row][]} */ ([]));
     if (page.length)
       for (const c of this.#rows(
         `SELECT r.address_norm AS address_norm, COUNT(DISTINCT cl.address_norm) AS pages,
@@ -4531,7 +4598,8 @@ export class Capture {
     const [key, value] = bundleId ? ["bundle_id", bundleId] : ["source_capture", sourceCapture];
     if (!value) return { verdicts: [] };
     const found = this.#rows(`SELECT ${cols} FROM reuse_verdicts WHERE ${key} = ? ORDER BY at DESC, address_norm LIMIT ?`, value, cap + 1);
-    return { ...(bundleId ? { bundleId } : { sourceCapture }), verdicts: found.slice(0, cap), limit: cap, truncated: found.length > cap };
+    if (bundleId) return { bundleId, verdicts: found.slice(0, cap), limit: cap, truncated: found.length > cap };
+    return { sourceCapture, verdicts: found.slice(0, cap), limit: cap, truncated: found.length > cap };
   }
 
   /** R24. Asset chrome by RECURRENCE across a host's pages (CAP-13: a page is its document address), a ratio, not a
@@ -4633,8 +4701,8 @@ export class Capture {
     const heard = await this.#emit("task", { kind, captureSha, subject: text, locator: loc, enqueued: now, deduped: !!existing });
     const armedAt = heard.map((h) => h.ok && h.result && (typeof h.result === "object" && !Array.isArray(h.result) && !(h.result instanceof Promise)
       ? h.result.armedAt : undefined)).find((x) => x != null) ?? null;
-    return existing ? { ok: true, queued: false, deduped: true, kind, captureSha, armedAt }
-                    : { ok: true, queued: true, deduped: false, kind, captureSha, enqueued: now, armedAt };
+    if (existing) return { ok: true, queued: false, deduped: true, kind, captureSha, armedAt };
+    return { ok: true, queued: true, deduped: false, kind, captureSha, enqueued: now, armedAt };
   }
 
   /** R45: the queued events, oldest first (by `enqueued`, then digest), at most `limit`; with `kind`, only that kind's,
@@ -4859,7 +4927,7 @@ export function captureOwns(t) {
  *  @typedef {{readonly [field: string]: JsonValue | undefined}} OpsFields */
 /** The handler's in-process parts (R73, R111, R113, R115): the ceilings a test lowers, the evidence store's key of a digest, the byte
  *  ledger, and the stage times `acquire` fills (capture's own kinds of what the composition root hands in, `ops.mjs`' where they fit).
- *  @typedef {{readonly bounds?: Bounds | null, readonly key?: ((sha: string) => string) | null, readonly ledger?: Ledger | null, readonly timings?: Timings | null}} OpsParts */
+ *  @typedef {{readonly bounds?: UploadBounds | null, readonly key?: ((sha: string) => string) | null, readonly ledger?: Ledger | null, readonly timings?: Timings | null}} OpsParts */
 /** @param {Capture} c @param {URL} url the store request's address, with the control plane's stamps in its query
  *  @param {OpsFields | null | undefined} body the parsed body @param {{readonly [binding: string]: unknown} | null | undefined} env the store's environment
  *  @param {OpsParts} [h] */
@@ -4881,12 +4949,12 @@ export function captureOps(c, url, body, env, h = {}) {
     renderadmit: () => c.renderAdmit(body || {}),
     renderspend: () => c.renderSpend(body || {}),
     recordlinks: () => c.recordLinks(body || {}),
-    resolvelinks: () => c.resolveLinks({ sourceCapture: q("capture"), viewer: viewerOf(), ...page }),
-    linksto: () => c.linksTo({ address_norm: q("address"), viewer: viewerOf(), ...page }),
+    resolvelinks: () => c.resolveLinks({ sourceCapture: q("capture"), viewer: viewerOf(), limit: page.limit, after: page.after }),
+    linksto: () => c.linksTo({ address_norm: q("address"), viewer: viewerOf(), limit: page.limit, after: page.after }),
     recordlinkverdict: () => c.recordLinkVerdict(body || {}),
     navchanges: () => c.navChanges({ host: q("host"), limit: q("limit"), viewer: viewerOf() }),
     derivesitechrome: () => c.deriveSiteChrome({ host: q("host"), limit: q("limit"), after: q("after") }),
-    chromeof: () => c.chromeOf({ host: q("host"), ...page }),
+    chromeof: () => c.chromeOf({ host: q("host"), limit: page.limit, after: page.after }),
     recordsourceoutcome: () => c.recordSourceOutcome(body || {}),
     /* R90 (N983, K3027): judged at the server's instant, this module's clock: a `now` in the query or body is never read. */
     sourcereach: () => c.sourceReachability({ addressNorm: q("address") }),
@@ -4907,7 +4975,7 @@ export function captureOps(c, url, body, env, h = {}) {
        instant is this instance's clock. */
     captureseenin: () => c.fileSeenIn({ captureSha: (body && body.captureSha) ?? q("captureSha"), project: (body && body.project) ?? q("project"),
                                         by: q("by"), viewer: q("viewer") ?? "" }),
-    heldcaptures: () => c.heldCaptures({ member: q("member"), project: q("project"), bundle_id: q("bundle_id"), bundle_ids: q("bundle_ids"), sort: q("sort"), dir: q("dir"), ...page,
+    heldcaptures: () => c.heldCaptures({ member: q("member"), project: q("project"), bundle_id: q("bundle_id"), bundle_ids: q("bundle_ids"), sort: q("sort"), dir: q("dir"), limit: page.limit, after: page.after,
                                          state: q("state"), fields: q("fields"), viewer: q("viewer") ?? "" }),
     heldsetaside: () => c.setAside({ ids: body && body.ids, reason: body && body.reason, author: q("by") ?? q("author"),
                                      viewer: q("viewer") ?? "" }),
@@ -4933,8 +5001,15 @@ export function captureOps(c, url, body, env, h = {}) {
        digest handed to `acquisition` as `heldSha`), so an unchanged source is not downloaded again; the caller's sight decides which copy. */
     acquire: () => {
       const heldSha = c.heldCopyToCompare(body || {}, q("viewer") ?? "");
-      return c.acquire(body || {}, { cls: q("cls"), member: q("member") === "1", sessMember: q("sessMember") || null,
-                                    storeName: q("store") || "bio", ...(heldSha ? { heldSha } : {}), ...(h.timings ? { timings: h.timings } : {}) });
+      const timings = h.timings;
+      /* `heldSha` and `timings` given only when they are, after the four every acquire is handed */
+      if (heldSha && timings)
+        return c.acquire(body || {}, { cls: q("cls"), member: q("member") === "1", sessMember: q("sessMember") || null, storeName: q("store") || "bio", heldSha, timings });
+      if (heldSha)
+        return c.acquire(body || {}, { cls: q("cls"), member: q("member") === "1", sessMember: q("sessMember") || null, storeName: q("store") || "bio", heldSha });
+      if (timings)
+        return c.acquire(body || {}, { cls: q("cls"), member: q("member") === "1", sessMember: q("sessMember") || null, storeName: q("store") || "bio", timings });
+      return c.acquire(body || {}, { cls: q("cls"), member: q("member") === "1", sessMember: q("sessMember") || null, storeName: q("store") || "bio" });
     },
     archivelookup: () => c.archiveLookup({ address: (body && body.address) || q("address") }),
     /* R73 (T35; `acquisition` R38, R41): the archive, through this store; `by`, `cls` and the viewer are the control
@@ -4944,7 +5019,7 @@ export function captureOps(c, url, body, env, h = {}) {
        instant is this instance's clock, never the request's. */
     opencaptures: () => c.openCaptures({ by: q("by") }),
     archivelist: () => c.archiveList({ archiveSha: q("archive") ?? (body && body.archiveSha), viewer: q("viewer") ?? "",
-                                       state: q("state"), ...page }),
+                                       state: q("state"), limit: page.limit, after: page.after }),
   };
 }
 
