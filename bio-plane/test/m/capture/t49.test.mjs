@@ -30,6 +30,8 @@ const field = (v, k) => (v && typeof v === "object" && !Array.isArray(v) ? v[k] 
 /** The held list's rows by document, as a test reads them. @typedef {{readonly ok: true, readonly held: readonly {readonly bundle_id: string}[]} | {readonly ok: false}} HeldPage */
 
 const ADMIN = "class:admin";
+/** Rows by a key of each. @template T @param {readonly T[]} rows @param {(row: T) => string} key @returns {{[k: string]: T}} */
+const byKey = (rows, key) => Object.fromEntries(rows.map(/** @returns {[string, T]} */ (r) => [key(r), r]));
 /** The held list's rows by document (a refusal has none to name). @param {HeldPage} r */
 const ids = (r) => { assert.ok(r.ok); return r.held.map((x) => x.bundle_id); };
 /** @param {number} ms */
@@ -185,7 +187,7 @@ test("R91 R78: an examination that never settles leaves each row eligible null w
   assert.equal(early, false, "one millisecond short of the wait it has not answered");
   assert.ok(r.ok);
   const rows = r.held.map((x) => { assert.ok("age_days" in x); return x; });
-  const by = Object.fromEntries(rows.map((x) => [x.bundle_id, x]));
+  const by = byKey(rows, (x) => x.bundle_id);
   assert.equal(r.held.length, 5);
   for (const row of rows) {
     if (["INFO-001", "INFO-002", "INFO-003"].includes(row.bundle_id)) continue;
