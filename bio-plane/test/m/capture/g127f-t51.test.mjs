@@ -315,6 +315,7 @@ test("R113 and R111 (the ceilings): the declared size is judged before any part:
   assert.deepEqual([over.ok, over.reason, over.status, over.size, over.bound], [false, "TOO_LARGE", 413, CAPTURE_MAX + 1, CAPTURE_MAX]);
   assert.deepEqual([w.b.mp.created.length, w.s.db.prepare(`SELECT count(*) AS n FROM parted_uploads`).get()?.n], [0, 0]);
   /* the injected ceiling: 3,000 bytes may be kept, 3,001 may not, whatever one request carries */
+  /** @type {Bounds} */
   const scaled = { request: 1000, capture: 3000 };
   const no = await w.c.beginPartedUpload({ sha256: sum, bytes: 3001, statement: STATEMENT, by: "m1", bounds: scaled });
   assert.ok(!no.ok && "size" in no && "bound" in no);
@@ -577,12 +578,21 @@ test("R113 (one part at a time): a second put of an index whose bytes are still 
   const file = varied(2500, 13), ps = partsOf(file, 1000);
   const b = await begin(w.c, file);
   assert.ok(b.ok);
-  /** @type {{release: (value?: unknown) => void}} */
+  /** @type {{release: () => void}} */
   const gate = { release: () => {} };
   /** @type {ReadableStream<Uint8Array>} */
-  const slow = new ReadableStream({ async start(c) { c.enqueue(nth(ps, 0).subarray(0, 400)); await new Promise((r) => { gate.release = r; }); c.enqueue(nth(ps, 0).subarray(400)); c.close(); } });
+  const slow = new ReadableStream({
+    async start(c) {
+      c.enqueue(nth(ps, 0).subarray(0, 400));
+      /** @type {Promise<void>} */
+      const released = new Promise((r) => { gate.release = () => r(); });
+      await released;
+      c.enqueue(nth(ps, 0).subarray(400)); c.close();
+    } });
   const first = w.c.putUploadPart({ upload: b.upload, index: 0, bytes: slow, sha256: sha(nth(ps, 0)), by: "m1" });
-  await new Promise((r) => setTimeout(r, 20));
+  /** @type {Promise<void>} */
+  const pause = new Promise((r) => setTimeout(r, 20));
+  await pause;
   const second = await put(w.c, b.upload, 0, nth(ps, 0));
   assert.ok(!second.ok && "status" in second);
   assert.deepEqual([second.ok, second.reason, second.status], [false, "PART_IN_PROGRESS", 409]);

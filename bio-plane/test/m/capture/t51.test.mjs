@@ -39,7 +39,8 @@ const ADMIN = "class:admin";
 /** The store these cases write into, as this module's fixture builds it: its SQL, of which they only run statements.
  *  @typedef {{readonly sql: {readonly exec: (q: string, ...args: SqlValue[]) => unknown}}} TestStore */
 /** The fixture's reader of rows. @typedef {(q: string, ...args: SqlValue[]) => readonly Row[]} TestRows */
-/** Every table's rows, by table name, but the tables `except` names. @param {TestRows} rows @param {string[]} [except] */
+/** Every table's rows, by table name, but the tables `except` names.
+ *  @param {TestRows} rows @param {string[]} [except] @returns {{[table: string]: {[column: string]: SqlValue}[]}} */
 const everything = (rows, except = []) => Object.fromEntries(rows(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`).map((t) => String(t.name))
   .filter((name) => !except.includes(name)).map((name) => [name, rows(`SELECT * FROM "${name}"`).map((r) => ({ ...r }))]));
 

@@ -552,7 +552,7 @@ test("R79 R83 R84 (DEC-141 (1), (2)): a set-aside reads each document's question
 });
 
 test("R79 R83: with no reader registered, or one that does not answer, the set-aside is still made, no question is recorded with it, and the answer says per document that the waiting questions are undetermined", () => {
-  for (const fn of [null, () => { throw new Error("down"); }, () => new Promise(() => {}), () => ({ nope: true })]) {
+  for (const fn of [null, () => { throw new Error("down"); }, () => new Promise((/** @type {(value: never) => void} */ _resolve) => {}), () => ({ nope: true })]) {
     const { c, rows } = heldWorld();
     if (fn) c.registerReader("captured-for", "capture-requests", fn);
     const a = c.setAside({ ids: ["INFO-1"], reason: "duplicate", author: "member:m1", viewer: "member:m1" });
@@ -686,6 +686,7 @@ test("R76 (K2455): a capture whose every receipt is a received route (a pulled k
   const loose = sha("held, no receipt");
   assert.ok(f.c.core);
   const b = f.c.core.evidenceStore();
+  assert.ok(b);
   await b.put(loose, te.encode("held, no receipt"));
   assert.equal((await f.c.gradeNoteOf({ captureSha: loose })).note, ACQUIRE_GRADE_NOTE, "negative control: held with no receipt");
   assert.equal((await ops(f.c, "gradenote", `capture=${up.capture.sha256}&viewer=member:m1`).gradenote()).note, null, "through the route");
