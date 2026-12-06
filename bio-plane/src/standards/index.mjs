@@ -87,6 +87,19 @@ import { word, localize } from "../setup-words/index.mjs";
 import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, CONNECTION_OWNER, IN_FORCE_METHOD,
          weakestCeiling, machineRelate, refuseNoCitation } from "../law-relations/index.mjs";
 
+/** @import { RecordCore, SqlValue, JsonValue } from '../record-core/index.mjs' */
+/** @import { Content } from '../content/index.mjs' */
+/** @import { Events } from '../events/index.mjs' */
+/** @import { Entities } from '../entities/index.mjs' */
+/** @import { Capture } from '../capture/index.mjs' */
+/** @import { ProvenanceService } from '../provenance/index.mjs' */
+/** @import { View } from '../../../jurisdictions/types.mjs' */
+/** @import { SqlHandle, SqlRow } from './schema.mjs' */
+
+/** An object, read member by member. @typedef {{readonly [member: string]: unknown}} Obj */
+/** The storage this module reads its own tables through: the Durable Object's `ctx.storage`. @typedef {{readonly sql: SqlHandle}} StandardsStorage */
+/** A value bound to a statement's `?`. @typedef {unknown} SqlBinding */
+
 export { STANDARDS_CHECKS, REFUSAL_WORDS } from "./checks.mjs";
 export { STANDARDS_SCHEMA, STANDARDS_TABLES } from "./schema.mjs";
 export { instrumentKey, referenceKey, isPortionPath, PORTION_PATH_MAX } from "./instrument.mjs";
@@ -137,24 +150,33 @@ const ADOPTION_KEYS = Object.freeze(["standard", "act", "edition", "from", "amen
 /* R37: the project a bundle is filed in (a project's own bundle is its project), as membership reads it. */
 const PROJECT_OF = "CASE WHEN b.object_type='project' THEN b.bundle_id ELSE b.project END";
 /* R41: a member viewer, `member:<id>`, never a machine credential. */
+/** @param {unknown} v @returns {boolean} */
 const isMemberViewer = (v) => typeof v === "string" && /^member:./.test(v) && !isMachineIdentity(v);
 const ADOPT_KEYS = Object.freeze([...DECLARE_KEYS, "proposal"]);
 /* R50: the fields of `inForceThroughRecord`. */
 const THROUGH_KEYS = Object.freeze(["standard", "through", "source", "reason", "author", "viewer"]);
 
+/** @param {unknown} v @returns {string} */
 const str = (v) => (typeof v === "string" ? v.trim() : "");
+/** @param {unknown} v @returns {v is Obj} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/** @param {number} n @returns {string} */
 const rand = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
-const safeJson = (s) => { try { return s == null ? null : JSON.parse(s); } catch { return null; } };
+/** One of this module's own JSON columns, decoded (R2: its own channel). @param {string | null | undefined} s @returns {JsonValue} */
+const safeJson = (s) => { try { return s == null ? null : /** @type {JsonValue} */ (JSON.parse(s)); } catch { return null; } };
 /* A token the front matter holds bare; any other string is quoted, with no quote, backslash or line break. */
 const TOKEN = /^[A-Za-z0-9][A-Za-z0-9._:\/-]{0,199}$/;
+/** @param {unknown} s @returns {string} */
 const q = (s) => `"${String(s).replace(/["\\\r\n]/g, " ")}"`;
+/** @param {unknown} s @returns {string} */
 const bare = (s) => (TOKEN.test(String(s)) ? String(s) : q(s));
 /* A member's words kept whole in a body section: a line that would open a heading is set in by one space. */
+/** @param {unknown} s @returns {string} */
 const bodyText = (s) => String(s).trim().replace(/^#/gm, " #");
 
 /* R1 (DEC-88): what is wrong with a declarer's reason, or null when it is one: a string with something other than white
    space in it, at most `REASON_MAX` characters. */
+/** @param {unknown} reason @returns {string | null} */
 const reasonFault = (reason) =>
   reason === undefined || reason === null ? word("law-relations.carries_reason")
   : typeof reason !== "string" ? `carries a reason that is not text (${Array.isArray(reason) ? "a list" : typeof reason})`
@@ -162,7 +184,7 @@ const reasonFault = (reason) =>
   : [...reason].length > REASON_MAX ? `carries a reason of ${[...reason].length} characters, over the ${REASON_MAX} kept`
   : null;
 
-/** R1, R7: a calendar date, `YYYY-MM-DD`, that exists. */
+/** R1, R7: a calendar date, `YYYY-MM-DD`, that exists. @param {unknown} v @returns {boolean} */
 export function isDate(v) {
   if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
   const d = new Date(`${v}T00:00:00Z`);
@@ -171,7 +193,9 @@ export function isDate(v) {
 
 /** R7: a stated period against a date, with why, as R20 answers it with no event bound, relation or copy to read: the
  *  state is `civil-time.validAt`'s (`in`, `out`, undetermined). `not_in_force` only when a stated bound excludes the
- *  date; `undetermined` when a bound needed to decide is null; never a default. Bounds are inclusive. */
+ *  date; `undetermined` when a bound needed to decide is null; never a default. Bounds are inclusive.
+ *  @param {{from?: string | null, to?: string | null} | null | undefined} period @param {string} date
+ *  @returns {{state: "in_force" | "not_in_force" | "undetermined", why: string}} */
 export function periodInForce(period, date) {
   const from = period ? period.from ?? null : null, to = period ? period.to ?? null : null;
   if (from !== null && date < from)
@@ -187,33 +211,47 @@ export function periodInForce(period, date) {
 }
 
 export class Standards {
+  /** @type {string | null} */
   #writing = null;   // the standard this module is promoting, for its own check (R11)
   #law;              // R48: `law-relations`' LawRecords, over this instance's internal reads
+  /** @type {{module: unknown, fn: (asked: {captureSha: string}) => unknown} | null} */
   #ownSending = null;   // R53: {module, fn}, the one check a later module registers at start
 
   constructor({ storage, record, membership, promotion, content = null, combine = combineProfiles, now = null,
                 events = null, keyedStore = null, citationLookup = acquisitionCitationLookup,
                 recognise = recogniseCitations, entities = null, capture = null, provenance = null } = {}) {
+    /** @type {StandardsStorage} */
     this.storage = storage;
+    /** @type {SqlHandle} */
     this.sql = storage.sql;
+    /** @type {RecordCore} */
     this.record = record;
+    /** @type {Membership} */
     this.membership = membership;
     this.promotion = promotion;
+    /** @type {Content | (() => Content) | null} */
     this.contentRef = content;
     this.combine = combine;
+    /** @type {Events | (() => Events) | null} */
     this.eventsRef = events;
     this.keyedStoreRef = keyedStore;
     this.lookupFn = citationLookup;
     this.recognise = recognise;
+    /** @type {Entities | (() => Entities) | null} */
     this.entitiesRef = entities;
+    /** @type {Capture | (() => Capture) | null} */
     this.captureRef = capture;
+    /** @type {ProvenanceService | (() => ProvenanceService) | null} */
     this.provenanceRef = provenance;
+    /** @type {() => string} */
     this.now = typeof now === "function" ? now : () => new Date().toISOString();
     migrateStandards(this.sql);   // R16: the tables exist once the instance does, so no caller migrates (N220, N267)
     this.#law = new LawRecords(this.#internal());
   }
 
+  /** @param {string} qs @param {...SqlBinding} a @returns {SqlRow[]} */
   #rows(qs, ...a) { return [...this.sql.exec(qs, ...a)]; }
+  /** @param {string} qs @param {...SqlBinding} a @returns {SqlRow | null} */
   #one(qs, ...a) { const r = this.#rows(qs, ...a); return r.length ? r[0] : null; }
   get content() { return typeof this.contentRef === "function" ? this.contentRef() : this.contentRef; }
   get events() { return typeof this.eventsRef === "function" ? this.eventsRef() : this.eventsRef; }
@@ -347,6 +385,7 @@ export class Standards {
    * ===================================================================== */
 
   /** R1–R4, R6: record a standard. */
+  /** @param {Obj} [args] */
   standardDeclare(args = {}) {
     const a = isObj(args) ? args : {};
     const byMachine = machineRefusal(a.author);
@@ -1146,6 +1185,7 @@ export class Standards {
   }
 
   /** R5: one standard, with each text passage's standing and whether a newer capture of its document holds it. */
+  /** @param {{id?: unknown, viewer?: unknown}} [args] */
   standardRead({ id = null, viewer = null } = {}) {
     const sid = str(id);
     if (!sid) return refuseNoId("standard");
@@ -1416,6 +1456,7 @@ export class Standards {
   /** R20: `inForceAt({key | standard, portion?, date, viewer?})` → `{state, why, standard, version}`. With a standard,
    *  that version; with a key, the version whose period covers the date, two that both cover it or none deciding it
    *  answering undetermined naming them (never the later one preferred). Writes nothing and never throws. */
+  /** @param {{key?: unknown, standard?: unknown, portion?: unknown, date?: unknown, viewer?: unknown}} [args] */
   inForceAt({ key = null, standard = null, portion = null, date = null, viewer = null } = {}) {
     try {
       if (!str(key) && !str(standard)) return refuseNoId("inforceat");
@@ -1513,6 +1554,7 @@ export class Standards {
   /** R32: the held standards whose instrument key is `key` (its versions), with `portion` only those recording that
    *  portion path. `{ok, items, truncated}`, in id order, at most `PAGE_MAX`; a viewer naming no member reads none; a
    *  blank key answers none. Writes nothing. */
+  /** @param {{key?: unknown, portion?: unknown, viewer?: unknown}} [args] */
   standardsAt({ key = null, portion = null, viewer = null } = {}) {
     const k = str(key);
     if (!k) return { ok: true, items: [], truncated: false };
@@ -1522,6 +1564,7 @@ export class Standards {
   }
 
   /** R32: the held standards whose portion's content id is `contentId`, as `standardsAt` answers them. */
+  /** @param {{contentId?: unknown, viewer?: unknown}} [args] */
   standardsWithPortion({ contentId = null, viewer = null } = {}) {
     const c = str(contentId);
     if (!c) return { ok: true, items: [], truncated: false };
@@ -1552,6 +1595,7 @@ export class Standards {
    *  matches, by R3's patterns); for a document (a bundle id or a capture digest), the held standards its readings
    *  cite. Each item says how it matched. A document the viewer may not see is neither answered nor counted. Reads
    *  `extraction`'s `reading_refs` under its read contract (R58 there). Writes nothing and never throws. */
+  /** @param {{target?: unknown, limit?: unknown, viewer?: unknown}} [args] */
   standardsFor({ target = null, limit = null, viewer = null } = {}) {
     const n = Number.isInteger(Number(limit)) && limit !== null && limit !== ""
       ? Math.min(FOR_LIMIT_MAX, Math.max(1, Number(limit))) : FOR_LIMIT_DEFAULT;
@@ -1699,6 +1743,7 @@ export class Standards {
 
   /** R35: `forceDeclare` (`op=standardforce`): the force of one provision, by a member's act, citing the provision's own
    *  words. At most one confirmed force a provision; a correction withdraws it first. */
+  /** @param {Obj} [args] */
   forceDeclare(args = {}) {
     const a = isObj(args) ? args : {};
     const byMachine = machineRefusal(a.author);
@@ -1747,6 +1792,7 @@ export class Standards {
 
   /** R35: a proposed force, stored apart, labelled through `proposalLabel(proposer, "standard")`, R9's way; never a
    *  force until a member confirms it. */
+  /** @param {Obj} [args] */
   forcePropose(args = {}) {
     const a = isObj(args) ? args : {};
     const unknown = refuseFieldUnknown(a, FORCE_PROPOSE_KEYS);
@@ -1774,6 +1820,7 @@ export class Standards {
   }
 
   /** R35: `forceConfirm` is `forceDeclare` by a member naming the proposal, refused as it is. */
+  /** @param {Obj} [args] */
   forceConfirm(args = {}) {
     const a = isObj(args) ? args : {};
     const byMachine = machineRefusal(a.author);
@@ -1790,6 +1837,7 @@ export class Standards {
   }
 
   /** R35: withdraw a confirmed force, kept with who, when and why. */
+  /** @param {{force?: unknown, reason?: unknown, author?: unknown, viewer?: unknown}} [args] */
   forceWithdraw({ force = null, reason = null, author = null, viewer = null } = {}) {
     const byMachine = machineRefusal(author);
     if (byMachine) return byMachine;
@@ -1813,6 +1861,7 @@ export class Standards {
   }
 
   /** R35: each portion's confirmed force with its citation, holder and criteria, and its proposals apart, labelled. */
+  /** @param {{standard?: unknown, viewer?: unknown}} [args] */
   forcesOf({ standard = null, viewer = null } = {}) {
     const sid = str(standard);
     if (!sid) return refuseNoId("forcesof");
@@ -1828,6 +1877,7 @@ export class Standards {
 
   /** R37: `releaseStandard` (`op=standardrelease`): an owner of the source's project moves a policy held at its source's
    *  sight to the group's, from then on, never undone. */
+  /** @param {{standard?: unknown, reason?: unknown, author?: unknown, viewer?: unknown}} [args] */
   releaseStandard({ standard = null, reason = null, author = null, viewer = null } = {}) {
     const byMachine = machineRefusal(author);
     if (byMachine) return byMachine;
@@ -1857,6 +1907,7 @@ export class Standards {
   }
 
   /** R38: the overrides naming or made by a standard. */
+  /** @param {{standard?: unknown, viewer?: unknown}} [args] */
   overridesOf({ standard = null, viewer = null } = {}) {
     const sid = str(standard);
     if (!sid) return refuseNoId("overridesof");
@@ -1871,6 +1922,7 @@ export class Standards {
 
   /** R40: `adoptionRecord` (`op=standardadoption`): by a member's act, that a body adopted an edition of a held standard,
    *  named by the act that adopted it and the act's passage stating it. */
+  /** @param {Obj} [args] */
   adoptionRecord(args = {}) {
     const a = isObj(args) ? args : {};
     const byMachine = machineRelate(a.author);
@@ -1952,6 +2004,7 @@ export class Standards {
 
   /** R40: the edition a body's adoptions put in force on a date: each adoption from its start up to the next one's,
    *  with the adoption it rests on and the lag between the edition's own date, where held, and the adoption's start. */
+  /** @param {{designation?: unknown, standard?: unknown, body?: unknown, date?: unknown, viewer?: unknown}} [args] */
   editionInForce({ designation = null, standard = null, body = null, date = null, viewer = null } = {}) {
     try {
       if (!isDate(date)) return refuseDateInvalid(date);
@@ -1996,6 +2049,7 @@ export class Standards {
   }
 
   /** R43: `impositionRecord`: by a member's act, a held law imposes the standard on a body, citing the law's passage. */
+  /** @param {Obj} [args] */
   impositionRecord(args = {}) {
     const a = isObj(args) ? args : {};
     const byMachine = machineRelate(a.author);
@@ -2022,6 +2076,7 @@ export class Standards {
   }
 
   /** R43: a member declares a comparison a benchmark, with who, when and why; it never makes a standard bind. */
+  /** @param {Obj} [args] */
   benchmarkDeclare(args = {}) {
     const a = isObj(args) ? args : {};
     const byMachine = machineRefusal(a.author);
@@ -2047,6 +2102,7 @@ export class Standards {
    *  that binds the body, or an imposition, in force on the date; else a policy, standard or commitment is a labelled
    *  `benchmark`, and a law `undetermined`; undetermined too where a date or adoption needed is. Each answer names what
    *  it rests on. Writes nothing and never throws. */
+  /** @param {{standard?: unknown, body?: unknown, date?: unknown, viewer?: unknown}} [args] */
   bindsAt({ standard = null, body = null, date = null, viewer = null } = {}) {
     try {
       const sid = str(standard), b = str(body);
@@ -2143,6 +2199,7 @@ export class Standards {
   /** R50: `inForceThroughRecord` (`op=standardinforcethrough`): by a member's act, that one version is known to be in
    *  force through `through`, from a held capture extent of the source checked that day. Append-only; the record takes
    *  the standard's sight (R14, R37). A source with a receipt is checked against the day it was last retrieved. */
+  /** @param {Obj} [args] */
   inForceThroughRecord(args = {}) {
     const a = isObj(args) ? args : {};
     const byMachine = machineRefusal(a.author);
@@ -2207,6 +2264,7 @@ export class Standards {
   }
 
   /** R50: withdraw a record, kept with who, when and why; a repeat answers `already: true`. */
+  /** @param {{record?: unknown, reason?: unknown, author?: unknown, viewer?: unknown}} [args] */
   inForceThroughWithdraw({ record = null, reason = null, author = null, viewer = null } = {}) {
     const byMachine = machineRefusal(author);
     if (byMachine) return byMachine;
@@ -2230,6 +2288,7 @@ export class Standards {
   }
 
   /** R50: every record of a standard, standing and withdrawn, with its source, how it was checked, author and time. */
+  /** @param {{standard?: unknown, viewer?: unknown}} [args] */
   inForceThroughOf({ standard = null, viewer = null } = {}) {
     const sid = str(standard);
     if (!sid) return refuseNoId("inforcethroughof");
@@ -2248,6 +2307,7 @@ export class Standards {
    *  field citing it, who recorded it and when, and whether it is withdrawn or superseded. A row is answered only to a
    *  viewer who may read its standard (R14, R37); a capture not held or not visible answers no items. No item carries a
    *  standard's text (R41). An in-process read: writes nothing, never throws. */
+  /** @param {{captureSha?: unknown, extent?: unknown, limit?: unknown, viewer?: unknown}} [args] */
   recordedBy({ captureSha = null, extent = null, limit = null, viewer = null } = {}) {
     try {
       if (viewer === null || viewer === undefined || (typeof viewer === "string" && !viewer.trim()))
@@ -2389,6 +2449,7 @@ export class Standards {
    * ===================================================================== */
 
   /** R9: a proposal, stored apart from standards and labelled with who proposed it and whether it is machine work. */
+  /** @param {Obj} [args] */
   standardPropose(args = {}) {
     const a = isObj(args) ? args : {};
     /* R56: the project, asked before any other check (membership's terms: sight first), by the proposer's viewer */
@@ -2455,6 +2516,7 @@ export class Standards {
    *  no proposal, one asked by a viewer the record admits to nothing, and one adopted as a standard the viewer may not
    *  read (R37) are answered alike, through R10's `STANDARD_NO_SUCH_PROPOSAL` (the bare `NO_SUCH_PROPOSAL` is `intent`'s,
    *  for another condition: one code, one condition), with nothing read beyond it. Writes nothing and never throws. */
+  /** @param {{proposal?: unknown, viewer?: unknown}} [args] */
   standardProposalRead({ proposal = null, viewer = null } = {}) {
     try {
       const p = typeof proposal === "string" && proposal.trim() ? this.#proposal(proposal.trim()) : null;
@@ -2489,6 +2551,7 @@ export class Standards {
    *  what became of it (R54's adoption). `state` `open` (the default), `adopted` or `all`. A viewer below full sight of
    *  the project is answered as R56 refuses, nothing listed or counted. An adoption whose standard the viewer may not
    *  read (R37) is answered as R54 answers it, and that proposal is listed only as open. Writes nothing, never throws. */
+  /** @param {{project?: unknown, state?: unknown, after?: unknown, limit?: unknown, viewer?: unknown}} [args] */
   proposalsFor({ project = null, state = null, after = null, limit = null, viewer = null } = {}) {
     try {
       const st = state == null || state === "" ? "open" : state;
@@ -2542,6 +2605,7 @@ export class Standards {
    *  proposal's, and the answer says which were; the standard records the proposal, and the proposal its adoption. The
    *  reason is never taken from the proposal: the adopting member's own is R1's, and the proposal's `why` is the
    *  proposer's (DEC-88), answered beside it as theirs. */
+  /** @param {Obj} [args] */
   standardAdopt(args = {}) {
     const a = isObj(args) ? args : {};
     const byMachine = machineRefusal(a.author);
