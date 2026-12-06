@@ -19,6 +19,7 @@ import { statement as boundStatement, boundOf } from "../../../src/read-bounds.m
 import { HELD_AT_CHECK_MAX } from "../../../src/capture/index.mjs";
 import { LARGE_FETCH_BYTES } from "../../../src/acquisition/index.mjs";
 import { holdsWorld } from "../provenance/fixtures.mjs";
+/** @import { DatabaseSync } from 'node:sqlite' */
 
 const MiB = 1024 * 1024;
 const PART = 8 * MiB;
@@ -27,9 +28,12 @@ const AT = "2026-10-24T12:00:00Z";
 const te = new TextEncoder();
 const bodyMax = PLATFORM_FIGURES.request_body_max.value;
 /* bytes whose every 8 MiB part differs, with a magic at the front */
+/** @param {number} n @param {number} [seed] @param {number[]} [magic] */
 const varied = (n, seed = 1, magic = []) => { const b = new Uint8Array(n); for (let i = 0; i < n; i++) b[i] = (Math.floor(i / PART) * 37 + seed + (i % 251)) & 255; b.set(magic, 0); return b; };
 /* the stream a request body is: chunks of 1 MiB, recording whether it was cancelled and how many chunks were pulled */
+/** @param {Uint8Array} bytes @param {number} [chunk] */
 const streamOf = (bytes, chunk = MiB) => {
+  /** @type {{cancelled: boolean, pulled: number, stream?: ReadableStream<Uint8Array>}} */
   const s = { cancelled: false, pulled: 0 };
   let at = 0;
   s.stream = new ReadableStream({ pull(c) { if (at >= bytes.length) c.close(); else { s.pulled++; c.enqueue(bytes.subarray(at, Math.min(at + chunk, bytes.length))); at += chunk; } },
@@ -67,6 +71,7 @@ const registrar = (w) => {
   return j;
 };
 const up = (c, bytes, extra = {}) => c.uploadCapture({ bytes, statement: STATEMENT, by: "m1", at: AT, ...extra });
+/** Every table's rows as text, to see what was written. @param {{readonly s: {readonly db: DatabaseSync}}} w */
 const tables = (w) => w.s.db.prepare(`SELECT name FROM sqlite_master WHERE type='table'`).all().map((r) => r.name)
   .map((t) => [t, JSON.stringify(w.s.db.prepare(`SELECT * FROM ${t}`).all())]);
 
