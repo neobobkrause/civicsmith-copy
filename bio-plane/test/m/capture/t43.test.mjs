@@ -8,6 +8,7 @@ import { storage, provenance } from "./fixture.mjs";
 import { captureOf } from "../../../src/capture/index.mjs";
 import { recordOf } from "../../../src/record-core/index.mjs";
 
+/** @param {{readonly sql: {exec(q: string, ...args: unknown[]): readonly {readonly [k: string]: unknown}[]}}} s */
 const tablesOf = (s) => s.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`).map((r) => r.name);
 const ACQUISITION_TABLES = ["archive_entries", "unpack_days"];
 
