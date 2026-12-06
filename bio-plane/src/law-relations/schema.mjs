@@ -6,6 +6,8 @@
  * its rows name. R9 (T35) adds one nullable column, `law_relations.edition`, added where absent and never filled for a
  * row recorded before it. */
 
+/** @import { SqlValue } from "../record-core/index.mjs" */
+
 export const LAW_SCHEMA = `
 -- R1, R2: a law relation from one standard (or a portion of it) to another, recorded by a member's act. 'class' keeps
 -- temporal and referential apart (D192); a temporal relation's effective date, or its enactment event and edge, bounds
@@ -80,8 +82,21 @@ CREATE TABLE IF NOT EXISTS law_proposals (
 /* R15 (plan T33, Rules (6)): every table declared explicitly through `record-core.declareTable`, append-only
    (`version_chain: true`), group-wide (`sight: "group"`), the other classes as `declarePurge`'s default form gives them,
    keyed for a single-bundle purge by the standard ids each row names, as before the split. */
-const CLASSES = Object.freeze({ purge: "clear", expunge: "none", export: "admin-only", sight: "group", derive: "stored",
-                                version_chain: true });
+/** @type {{readonly purge: "clear", readonly expunge: "none", readonly export: "admin-only", readonly sight: "group",
+ *    readonly derive: "stored", readonly version_chain: true}} */
+const CLASSES = { purge: "clear", expunge: "none", export: "admin-only", sight: "group", derive: "stored",
+                  version_chain: true };
+/**
+ * One of the five tables, as declared to `record-core` (R15): its name, the columns its purge is keyed by, and its
+ * classes.
+ * @typedef {{readonly name: string, readonly keys: readonly string[], readonly purge: "clear", readonly expunge: "none",
+ *   readonly export: "admin-only", readonly sight: "group", readonly derive: "stored", readonly version_chain: true}} LawTable
+ */
+/**
+ * The SQL handle `migrateLaw` runs its statements through: `exec` runs one and answers its rows.
+ * @typedef {{readonly exec: (query: string, ...bindings: SqlValue[]) => Iterable<{readonly [column: string]: SqlValue}, undefined, undefined>}} SchemaSql
+ */
+/** @type {readonly LawTable[]} */
 export const LAW_TABLES = Object.freeze([
   { name: "law_relations", keys: ["from_standard", "to_standard"] },
   { name: "court_links", keys: ["from_standard", "to_standard"] },
@@ -91,7 +106,7 @@ export const LAW_TABLES = Object.freeze([
 ].map((t) => Object.freeze({ ...t, keys: Object.freeze([...t.keys]), ...CLASSES })));
 
 /** Creates the five tables where absent (R16), and adds R9's `edition` column to a `law_relations` table created before
- *  it, never filling it. Idempotent; writes no row. */
+ *  it, never filling it. Idempotent; writes no row. @param {SchemaSql} sql @returns {void} */
 export function migrateLaw(sql) {
   const bare = LAW_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);
