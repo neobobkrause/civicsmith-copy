@@ -12,10 +12,18 @@ import { WITHHELD_QUESTION } from "../../../src/capture/index.mjs";
 import { WORD_KEYS, say, rowWord, keysRead } from "../../../src/capture/words.mjs";
 import { word, hasWord, WORD_ROWS } from "../../../src/setup-words/index.mjs";
 
-const raw = (key) => WORD_ROWS.find((r) => r[0] === key)[1];
+/** @template T @param {T | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v !== undefined); return v; };
+/** The rows of a list `heldCaptures` answered (a refusal has none: the test fails there).
+ *  @template T @param {{readonly ok: true, readonly held: T} | {readonly ok: false}} r @returns {T} */
+const heldOf = (r) => { assert.ok(r.ok); return r.held; };
+/** @param {string} key */
+const raw = (key) => present(WORD_ROWS.find((r) => r[0] === key))[1];
 const reads = async () => JSON.parse(await readFile(
   new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")).modules.capture;
+/** @type {Set<string>} */
 const asserted = new Set();
+/** @param {unknown} actual @param {string} key @param {Readonly<Record<string, unknown>>} [vars] */
 const same = (actual, key, vars) => { asserted.add(key); assert.equal(actual, word(key, vars), key); };
 
 test("every key the module reads is held by setup-words (hasWord), each once, and is the `reads` list for capture in words-reads.json (DEC-258)", async () => {
@@ -51,7 +59,7 @@ test("R15 R8 R22 R23 R39 R40: the sentences the store's acts answer are the word
   const { c } = fresh();
   /* R15: an enqueue that names no subject */
   await c.taskEnqueue({ kind: "authority-undetermined", captureSha: H("1"), subject: "  " });
-  same(c.taskEvents({ limit: 5 })[0].subject, "capture.text.capture_whose_authority");
+  same(present(c.taskEvents({ limit: 5 })[0]).subject, "capture.text.capture_whose_authority");
   /* R8: an address never attempted; one governed refusal; failures that reach the count; the age arm; one old failure */
   const addr = "https://x.example/doc";
   same(c.sourceReachability({ addressNorm: addr }).basis, "capture.basis.attempt_address_ever");
@@ -73,7 +81,9 @@ test("R15 R8 R22 R23 R39 R40: the sentences the store's acts answer are the word
   /* R39, R40: a render over the cap waits; a render that reports no elapsed time */
   const at = "2026-10-07T12:00:00Z";
   c.renderAdmit({ allowanceMs: 10000, reserveMs: 1000, cap: 1, at });
-  same(c.renderAdmit({ allowanceMs: 10000, reserveMs: 1000, cap: 1, at }).why, "capture.why.renders_running_group", { running: 1, cap_n: 1 });
+  const waits = c.renderAdmit({ allowanceMs: 10000, reserveMs: 1000, cap: 1, at });
+  assert.ok("why" in waits);
+  same(waits.why, "capture.why.renders_running_group", { running: 1, cap_n: 1 });
   same(c.renderSpend({ at }).why, "capture.why.renderer_reported_elapsed");
 });
 
@@ -86,6 +96,7 @@ test("R29 R24 R27: the notes of the host's navigation, the site's chrome and a d
   asserted.add("capture.note.chrome_containment_chrome");
   assert.ok(empty.note.endsWith(word("capture.note.chrome_containment_chrome")));
   /* R29: two captures whose navigation differs: a link is lost */
+  /** @param {string[]} addrs */
   const nav = (addrs) => addrs.map((a) => ({ ref: a, address: a, address_norm: a, type: "deferred", chrome: true, chrome_basis: "<nav>" }));
   for (const [cap, page, first, links] of [[H("7"), "https://h.example/p1", "2026-01-01T00:00:00Z", ["https://h.example/a", "https://h.example/b"]],
                                            [H("8"), "https://h.example/p2", "2026-01-02T00:00:00Z", ["https://h.example/a"]]]) {
@@ -98,33 +109,41 @@ test("R29 R24 R27: the notes of the host's navigation, the site's chrome and a d
   asserted.add("capture.note.link_lost_site");
   /* the lost link carried on one page only is undetermined, never lost */
   assert.equal(two.undetermined.length, 1);
-  same(two.undetermined[0].why, "capture.why.carried_chrome_region");
+  same(present(two.undetermined[0]).why, "capture.why.carried_chrome_region");
   /* R24: fewer than three documents, and the primaries with no page on record */
+  /** @param {string} a */
   const obs = (a) => [{ address_norm: a, address: a, sha256: H("a"), content_type: "text/css", bytes: 1, kind: "furniture" }];
   c.recordSiteAssets({ host: "h.example", primarySha: H("e"), observations: obs("https://h.example/a.css") });
   const one = c.siteChrome({ host: "h.example" });
+  assert.ok("note" in one);
   assert.ok(one.note.startsWith(word("capture.note.fewer_three_documents")));
   assert.ok(one.note.endsWith(word("capture.note.further_capture_host", { undetermined: 1, s: "" })));
   asserted.add("capture.note.fewer_three_documents"); asserted.add("capture.note.further_capture_host");
   c.recordSiteAssets({ host: "h.example", primarySha: H("f"), observations: obs("https://h.example/a.css") });
-  assert.ok(c.siteChrome({ host: "h.example" }).note.endsWith(word("capture.note.further_capture_host", { undetermined: 2, s: "s" })), "the plural");
+  const plural = c.siteChrome({ host: "h.example" });
+  assert.ok("note" in plural);
+  assert.ok(plural.note.endsWith(word("capture.note.further_capture_host", { undetermined: 2, s: "s" })), "the plural");
   /* R24: three documents on record */
   for (const [cap, page] of [[H("1"), "https://h.example/d1"], [H("2"), "https://h.example/d2"], [H("3"), "https://h.example/d3"]]) {
     receipt(s, { address: page, capture: cap, first: "2026-01-01T00:00:00Z" });
     c.recordSiteAssets({ host: "h.example", primarySha: cap, observations: obs("https://h.example/a.css") });
   }
-  assert.ok(c.siteChrome({ host: "h.example" }).note.startsWith(word("capture.note.chrome_means_address")));
+  const three = c.siteChrome({ host: "h.example" });
+  assert.ok("note" in three);
+  assert.ok(three.note.startsWith(word("capture.note.chrome_means_address")));
   asserted.add("capture.note.chrome_means_address");
   /* R27: a link that resolves to nothing the record holds, and the note every resolution carries */
   c.recordLinks({ sourceCapture: H("7"), links: nav(["https://elsewhere.example/x"]) });
   const r = c.resolveLinks({ sourceCapture: H("7") });
+  assert.ok("links" in r);
   same(r.note, "capture.note.undetermined_resting_state");
-  same(r.links.find((l) => l.resolution === "offsite").basis, "capture.basis.record_holds_capture");
+  same(present(r.links.find((l) => l.resolution === "offsite")).basis, "capture.basis.record_holds_capture");
 });
 
 test("R27: a link to the document itself, and one whose target changed between the captures bracketing the source's retrieval, state their bases in the words of their keys", () => {
   const { c, s } = fresh();
   const T = "2026-05-10T00:00:00Z";
+  /** @param {string} a */
   const link = (a) => ({ ref: a, address: a, address_norm: a, citation_norm: a, type: "deferred" });
   c.recordLinks({ sourceCapture: H("a"), capturedAt: T, links: [link("https://t.example/self"), link("https://t.example/changed")] });
   /* the document's own address, seen served on both sides of its retrieval, is its own capture */
@@ -132,11 +151,13 @@ test("R27: a link to the document itself, and one whose target changed between t
   /* a target last seen before the retrieval as one capture and first seen after it as another */
   receipt(s, { address: "https://t.example/changed", capture: H("b"), first: "2026-05-01T00:00:00Z", last: "2026-05-05T00:00:00Z" });
   receipt(s, { address: "https://t.example/changed", capture: H("c"), first: "2026-05-15T00:00:00Z", last: "2026-05-16T00:00:00Z" });
-  const by = Object.fromEntries(c.resolveLinks({ sourceCapture: H("a") }).links.map((l) => [l.link_ref, l]));
-  assert.equal(by["https://t.example/self"].verdict, "contemporaneous");
-  same(by["https://t.example/self"].basis, "capture.basis.link_points_document");
-  assert.equal(by["https://t.example/changed"].verdict, "undetermined");
-  same(by["https://t.example/changed"].basis, "capture.basis.target_changed_somewhere");
+  const resolved = c.resolveLinks({ sourceCapture: H("a") });
+  assert.ok("links" in resolved);
+  const by = Object.fromEntries(resolved.links.map((l) => [l.link_ref, l]));
+  assert.equal(present(by["https://t.example/self"]).verdict, "contemporaneous");
+  same(present(by["https://t.example/self"]).basis, "capture.basis.link_points_document");
+  assert.equal(present(by["https://t.example/changed"]).verdict, "undetermined");
+  same(present(by["https://t.example/changed"]).basis, "capture.basis.target_changed_somewhere");
 });
 
 test("R79 R83: the sentences a held document's undetermined answers carry are the words of their keys", async () => {
@@ -144,18 +165,24 @@ test("R79 R83: the sentences a held document's undetermined answers carry are th
   s.sql.exec(`INSERT INTO members (member_id, cover, role, status, created, updated) VALUES ('m1', 'c', 'member', 'active', '2026-01-01', '2026-01-01')`);
   register(s, H("1"), "INFO-1");
   const now = "2026-03-11T00:00:00Z";
-  const row = (await c.heldCaptures({ viewer: "member:m1", now })).held[0];
+  const row = present(heldOf(await c.heldCaptures({ viewer: "member:m1", now }))[0]);
+  assert.ok("eligibility_basis" in row && "captured_for_basis" in row);
   same(row.eligibility_basis, "capture.undetermined.batch_release_examination");
   same(row.captured_for_basis, "capture.basis.reader_questions_document");
   /* a set-aside with no reader registered: the questions waiting are undetermined */
   const aside = c.setAside({ ids: ["INFO-1"], reason: "r", author: "member:m1", viewer: "member:m1" });
-  same(aside.documents[0].waiting_basis, "capture.waiting_basis");
+  assert.ok("documents" in aside);
+  const setAside = present(aside.documents[0]);
+  assert.ok("waiting_basis" in setAside);
+  same(setAside.waiting_basis, "capture.waiting_basis");
   /* a reader that answers nothing it can use */
   const quiet = fresh();
   quiet.s.sql.exec(`INSERT INTO members (member_id, cover, role, status, created, updated) VALUES ('m1', 'c', 'member', 'active', '2026-01-01', '2026-01-01')`);
   register(quiet.s, H("1"), "INFO-1");
   quiet.c.registerReader("captured-for", "capture-requests", () => { throw new Error("down"); });
-  same((await quiet.c.heldCaptures({ viewer: "member:m1", now })).held[0].captured_for_basis, "capture.basis.did_answer_questions", { module: "capture-requests" });
+  const quietRow = present(heldOf(await quiet.c.heldCaptures({ viewer: "member:m1", now }))[0]);
+  assert.ok("captured_for_basis" in quietRow);
+  same(quietRow.captured_for_basis, "capture.basis.did_answer_questions", { module: "capture-requests" });
 });
 
 test("R86: an upload's provenance document states its authority in the words of its key, with the instant", async () => {
@@ -163,6 +190,7 @@ test("R86: an upload's provenance document states its authority in the words of 
   const at = "2026-03-01T10:00:00Z";
   const up = await f.c.uploadCapture({ bytes: new TextEncoder().encode("a file"), statement: "from my drawer", by: "member:m1", at });
   assert.equal(up.ok, true);
+  assert.ok(up.document !== undefined);
   same(up.document.authority_basis, "capture.authority_basis", { at });
 });
 
