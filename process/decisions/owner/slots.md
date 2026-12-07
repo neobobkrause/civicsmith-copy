@@ -1,5 +1,5 @@
 ### Subject: Slots
-Rule now: the slot number is 7 — up to seven jobs run at once. The owner set it in the coordinator's session (7 Dec 2026, about 13:18 UTC); the slot-number note was set to 7, confirmed by read-back. The stop at the end of round 1 still stands.
+Rule now: the slot number is 2, and no new job starts, while an account switch is prepared. The owner set it in the coordinator's session (7 Dec 2026, about 13:47 UTC; see "Stopping for an account switch"); the slot-number note was set to 2, confirmed by read-back. The stop at the end of round 1 still stands.
 - 22 Nov 2026: "Instruction: set the slot number to zero until PROCESS reports back"
 - 22 Nov 2026: "Instruction: set the slot number to 8"
 - 27 Nov 2026: "Instruction: reduce job slots to 4 for now"
@@ -16,5 +16,6 @@ Rule now: the slot number is 7 — up to seven jobs run at once. The owner set i
 - 6 Dec 2026: "Instruction: set civicsmith job slots to 2, the lift the stop on civicsmith development." (typed in coordinator #37's session about 21:39 UTC; the slot-number note was set to 2, confirmed by read-back, before the stop was lifted)
 - 6 Dec 2026: "Instruction: change the slots maximum to 5" (typed in coordinator #38's session about 23:32 UTC; the slot-number note was set to 5, confirmed by read-back, superseding the 21:39Z slots-2 note)
 - 7 Dec 2026: "Instruction: set the slots limit to 7" (typed in coordinator #40's session about 13:18 UTC; the slot-number note was set to 7, confirmed by read-back, superseding the 23:32Z slots-5 note; passed to ARCH #63 exactly as typed)
+- 7 Dec 2026: "Instruction: Set the slot count value to 2, halt new development, and start making sure that jobs are able to be restarted under a different account" (typed in coordinator #40's session about 13:47 UTC; the slot-number note was set to 2, confirmed by read-back, superseding the 13:18Z slots-7 note)
 Shown to the owner: not yet.
 
