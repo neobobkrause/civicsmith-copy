@@ -3,7 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { world, V, MACHINE, inquiryMd } from "./fixture.mjs";
-/** @import { Inquiry } from "../../../src/inquiry/index.mjs" */
+import { localize } from "../../../src/setup-words/index.mjs";
+/** @import { Inquiry, ActRefusal } from "../../../src/inquiry/index.mjs" */
 /** @import { FrontValue, FrontList } from "../../../src/record-grammar/frontmatter.mjs" */
 
 /** `v`, which reading a member of would throw on if missing; a missing one fails here.
@@ -18,6 +19,9 @@ const at = (v, name) => {
 /** A frontmatter value read as a list; anything else fails here, where a list's method would throw on it.
  *  @param {FrontValue | undefined} v @returns {FrontList} */
 const list = (v) => { if (!Array.isArray(v)) assert.fail(`not a list: ${JSON.stringify(v)}`); return v; };
+/** An act's answer the test reads as a refusal; an acceptance fails here, where the test's reads of it would not hold.
+ *  @template {{ok: true}} A @param {A | ActRefusal} r @returns {ActRefusal} */
+const refused = (r) => { if (r.ok === true) assert.fail("accepted, not refused"); return r; };
 
 const A = "INFO-2026-0001-a", B = "INFO-2026-0002-b";
 const P = "INQ-2026-0001-p", C1 = "INQ-2026-0002-a", C2 = "INQ-2026-0003-b";
@@ -35,7 +39,7 @@ test("R23 R30 refusals in order, each writing nothing: a machine or empty author
   const w = setup({ caseMembers });
   const sha = present(w.record.head(P)).bundleSha;
   const m = div(w, { author: MACHINE });
-  assert.equal(m.reason, "MACHINE_CANNOT_DIVIDE"); assert.equal(m.check, "C-32.7"); assert.ok(m.translation);
+  assert.equal(m.reason, "MACHINE_CANNOT_DIVIDE"); assert.equal(refused(m).check, "C-32.7"); assert.ok(refused(m).translation);
   assert.equal(div(w, { author: "" }).reason, "MACHINE_CANNOT_DIVIDE");
   assert.equal(div(w, { reason: " " }).reason, "NO_REASON");
   assert.equal(div(w, { reason: "x".repeat(501) }).reason, "BAD_REASON");
@@ -48,7 +52,7 @@ test("R23 R30 refusals in order, each writing nothing: a machine or empty author
   caseMembers.delete(P);
   w.inquiry("INQ-2026-0009-u", { legs: [{ target: P }] });
   assert.equal(div(w).reason, "CITED", "a confirmed live leg rests on it");
-  w.promote("INQ-2026-0009-u", w.text("INQ-2026-0009-u").replace("status: confirmed", "status: severed"));
+  w.promote("INQ-2026-0009-u", present(w.text("INQ-2026-0009-u")).replace("status: confirmed", "status: severed"));
   assert.equal(div(w, { children: kids().slice(0, 1) }).reason, "TOO_FEW_CHILDREN");
   assert.equal(div(w, { children: [{ ...kids()[0], id: "nope" }, kids()[1]] }).reason, "BAD_CHILD_ID");
   assert.equal(div(w, { children: [kids()[0], { ...kids()[1], id: C1 }] }).reason, "BAD_CHILD_ID", "repeated");
@@ -60,7 +64,7 @@ test("R23 R30 refusals in order, each writing nothing: a machine or empty author
   assert.equal(div(w, { children: [kids()[0], { ...kids()[1], question: 'a "q"' }] }).reason, "BAD_CHILD_QUESTION");
   assert.equal(div(w, { children: kids([0], []) }).reason, "NO_APPORTIONMENT", "a child given none");
   const orphan = div(w, { children: kids([0], [0]) });
-  assert.equal(orphan.reason, "NO_APPORTIONMENT"); assert.equal(orphan.cuts_against_orphans, 1, "orphans that cut against are counted");
+  assert.equal(orphan.reason, "NO_APPORTIONMENT"); assert.equal(refused(orphan).cuts_against_orphans, 1, "orphans that cut against are counted");
   assert.equal(div(w, { children: kids([0], [7]) }).reason, "BAD_APPORTIONMENT");
   assert.equal(present(w.record.head(P)).bundleSha, sha, "nothing moved");
 });
@@ -68,16 +72,19 @@ test("R23 R30 refusals in order, each writing nothing: a machine or empty author
 test("R23 the producing group undetermined, and CHILD_REFUSED when a child's document fails the grammar", () => {
   /* no recorded group, and a parent document written before documents named one (its bytes edited as a legacy store holds them) */
   const w = setup();
-  w.groupRef.value = null;
+  /* the test's own stand-in for the producing group, which it sets to none */
+  /** @type {{value: string | null}} */
+  const groupRef = w.groupRef;
+  groupRef.value = null;
   w.st.sql.exec(`UPDATE files SET content = replace(content, 'group: test-group' || char(10), '') WHERE bundle_id=? AND path='bundle.md'`, P);
   const g = w.k.divide({ target: P, reason: "two", children: kids(), viewer: "admin", author: V("alice") });
-  assert.equal(g.reason, "GROUP_UNDETERMINED"); assert.equal(g.check, "C-64.1"); assert.equal(w.record.head(C1), null);
+  assert.equal(g.reason, "GROUP_UNDETERMINED"); assert.equal(refused(g).check, "C-64.1"); assert.equal(w.record.head(C1), null);
   /* a leg the children would carry that the grammar refuses: a resolution grade with no subject */
   const w3 = world(); w3.doc(A); w3.doc(B);
   w3.inquiry(P, { legs: [{ target: A }, { target: B }] });
-  w3.promote(P, w3.text(P).replace("    role: supports\n", "    role: supports\n    grade: B\n    grade_axis: connection\n    grade_source: resolution\n"), undefined, { replay: true });
+  w3.promote(P, present(w3.text(P)).replace("    role: supports\n", "    role: supports\n    grade: B\n    grade_axis: connection\n    grade_source: resolution\n"), undefined, { replay: true });
   const cr = w3.k.divide({ target: P, reason: "two", children: kids(), viewer: "admin", author: V("alice") });
-  assert.equal(cr.reason, "CHILD_REFUSED"); assert.ok(cr.findings.length);
+  assert.equal(cr.reason, "CHILD_REFUSED"); assert.ok(refused(cr).findings.length);
   assert.equal(w3.record.head(C1), null);
   /* an entry requirement the children would fail (inquiry-grammar R1): a surfacing the copied bytes cannot carry */
   const w4 = world(); w4.doc(A); w4.doc(B);
@@ -85,7 +92,8 @@ test("R23 the producing group undetermined, and CHILD_REFUSED when a child's doc
     null, { replay: true }).ok, true, "a replayed creation is held verbatim");
   const er = w4.k.divide({ target: P, reason: "two", children: kids(), viewer: "admin", author: V("alice") });
   assert.equal(er.reason, "CHILD_REFUSED", JSON.stringify(er).slice(0, 300));
-  assert.ok(er.findings.some((/** @type {{check: string, detail: string}} */ x) => x.check === "C-2.8" && /surfaced_by 'robot'/.test(x.detail)));
+  assert.ok(refused(er).findings.some((/** @type {{check: string, detail: string}} */ x) => x.check === "C-2.8" && x.detail
+    === localize("inquiry-grammar.grammar.surfaced_by_surfaced_by_is_p", "who surfaced this inquiry is '{surfaced_by}', which is not one of: agent, human", { surfaced_by: "robot" })));
   assert.deepEqual([w4.record.head(C1), at(w4.fm(P), "current_state")], [null, "open"], "nothing moved");
 });
 
@@ -98,7 +106,9 @@ test("R24 R25 R34 the parent moves to divided with where every leg went; each ch
   assert.deepEqual([at(at(pf, "division"), "reason"), at(at(pf, "division"), "apportioned_by"), at(at(pf, "division"), "into")], ["two questions", V("alice"), [C1, C2]]);
   assert.deepEqual(list(at(pf, "division_apportionment")).map((x) => [at(x, "ord"), at(x, "target"), at(x, "role"), at(x, "to")]),
     [[0, A, "supports", C1], [1, B, "cuts_against", C2]], "every leg, including the one that cuts against (R34)");
-  for (const [id, leg, sib] of [[C1, A, C2], [C2, B, C1]]) {
+  /** @type {[string, string, string][]} each child, the leg it carries and its sibling */
+  const homes = [[C1, A, C2], [C2, B, C1]];
+  for (const [id, leg, sib] of homes) {
     const f = w.fm(id);
     assert.equal(at(f, "current_state"), "open"); assert.equal(at(f, "title"), id === C1 ? "First half?" : "Second half?");
     assert.deepEqual(list(at(f, "basis")).map((l) => at(l, "target")), [leg]);
@@ -111,7 +121,7 @@ test("R24 R25 R34 the parent moves to divided with where every leg went; each ch
   assert.deepEqual(r.children.map((/** @type {{id: unknown}} */ c) => c.id), [C1, C2]);
   assert.deepEqual(r.apportionment.map((/** @type {{to: unknown}} */ a) => a.to), [[C1], [C2]]);
   assert.equal(r.cuts_against, 1);
-  assert.equal(r.reevaluation.source, "supersession"); assert.deepEqual(w.raisedCalls.map((/** @type {{target: unknown, cause: unknown}} */ c) => [c.target, c.cause]), [[P, "supersession"]]);
+  assert.equal(present(r.reevaluation).source, "supersession"); assert.deepEqual(w.raisedCalls.map((c) => [c.target, c.cause]), [[P, "supersession"]]);
   assert.deepEqual(w.k.supersededBy(P), [C1, C2]);
 });
 
@@ -141,7 +151,7 @@ test("R42 R25 a division carries the listener's own failures as reevaluation.lis
   w2.k.onRaised("reevaluation", () => { throw new Error("boom"); });
   const t = div(w2);
   assert.equal(t.ok, true); assert.equal(at(w2.fm(P), "current_state"), "divided");
-  assert.deepEqual(t.reevaluation.listeners_failed, ["reevaluation"]); assert.deepEqual(t.reevaluation.raised, []);
+  assert.deepEqual(present(t.reevaluation).listeners_failed, ["reevaluation"]); assert.deepEqual(present(t.reevaluation).raised, []);
 });
 
 test("R24 each child carries its legs verbatim: a leg naming a passage names the same passage on the child and rests on it there (N360)", () => {
@@ -166,9 +176,9 @@ test("R24 each child carries its legs verbatim: a leg naming a passage names the
   assert.equal(present(w.row(`SELECT content_id FROM inquiry_basis WHERE bundle_id=? AND ord=0`, C1)).content_id, PASSAGE);
   assert.equal(present(w.row(`SELECT content_id FROM inquiry_basis WHERE bundle_id=? AND ord=0`, C2)).content_id, parentLeg(1));
   /* the leg's lines are the parent's bytes */
-  const lines = (/** @type {string} */ id) => w.text(id).split("\n");
+  const lines = (/** @type {string} */ id) => present(w.text(id)).split("\n");
   const legOf = (/** @type {string} */ id, /** @type {string} */ t) => { const ls = lines(id); const i = ls.indexOf(`  - target: ${t}`, ls.indexOf("basis:"));
-    const out = [ls[i]]; for (let j = i + 1; /^ {4}\S/.test(ls[j]); j++) out.push(ls[j]); return out; };
+    const out = [ls[i]]; for (let j = i + 1; /^ {4}\S/.test(String(ls[j])); j++) out.push(ls[j]); return out; };
   assert.deepEqual(legOf(C1, A), legOf(P, A)); assert.deepEqual(legOf(C2, B), legOf(P, B));
 });
 
