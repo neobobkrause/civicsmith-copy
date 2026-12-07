@@ -106,10 +106,17 @@ test("R100 R25 R92 the read's clock_overdue and lifecycle day, and openItemsWith
   const late = w.a.actionRead({ id: A, viewer: M, now: AFTER });
   assert.deepEqual([late.clock_overdue, due(late)], [true, "passed_unanswered"], "the 29th in Los Angeles");
   w.clock.ms = BETWEEN;
-  assert.equal(w.a.openItemsWith({ action: B, viewer: M }).items.find((/** @type {{action: unknown}} */ x) => x.action === A).clock_overdue, false);
+  const before = w.a.openItemsWith({ action: B, viewer: M });
+  assert.ok(before.ok && Array.isArray(before.items), "an answer with its items");
+  const itemBefore = before.items.find((/** @type {{action: unknown}} */ x) => x.action === A);
+  assert.ok(itemBefore, "A is among the open items");
+  assert.equal(itemBefore.clock_overdue, false);
   w.clock.ms = AFTER;
   const open = w.a.openItemsWith({ action: B, viewer: M });
-  assert.deepEqual([open.items.find((/** @type {{action: unknown}} */ x) => x.action === A).clock_overdue, open.overdue_replies], [true, 1]);
+  assert.ok(open.ok && Array.isArray(open.items), "an answer with its items");
+  const itemAfter = open.items.find((/** @type {{action: unknown}} */ x) => x.action === A);
+  assert.ok(itemAfter, "A is among the open items");
+  assert.deepEqual([itemAfter.clock_overdue, open.overdue_replies], [true, 1]);
   /* the control: an office no profile gives reads no zone, so its clock is undetermined, never the UTC day */
   assert.equal(w.promote(C, actionMd(C, [...NONE, "action_kind: other", ...DUE])).ok, true);
   assert.equal(w.a.actionRead({ id: C, viewer: M, now: AFTER }).clock_overdue, null);

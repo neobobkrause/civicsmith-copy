@@ -41,7 +41,9 @@ test("R3 an action document holds at most 500 legs and 500 correspondence entrie
   assert.equal(w.rows(`SELECT COUNT(*) AS n FROM action_basis WHERE bundle_id=?`, A)[0].n, 500);
   assert.equal(w.rows(`SELECT COUNT(*) AS n FROM correspondence WHERE bundle_id=?`, A)[0].n, 500);
   /* a revision past the limit, as an act would make it: refused, the held rows untouched. */
-  const more = w.promote(A, w.text(A).replace("correspondence:", `correspondence:\n  - direction: sent\n    at: 2026-09-03\n    account: "one more"\n    author: member:alice`));
+  const heldA = w.text(A);
+  assert.ok(heldA !== null, "the action is held");
+  const more = w.promote(A, heldA.replace("correspondence:", `correspondence:\n  - direction: sent\n    at: 2026-09-03\n    account: "one more"\n    author: member:alice`));
   assert.equal(more.reason, "ACTION_TOO_LARGE");
   assert.equal(w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-04", account: "again", viewer: M, author: M }).reason,
     "ACTION_TOO_LARGE", "the act's promotion refusal, answered as it stands");
@@ -112,7 +114,9 @@ test("R8 a member's breach action written through op=promote reads the determina
   assert.equal(asSession("ACTN-2026-0003-c", {}).reason, "ACTION_NO_DETERMINATION");
   /* one site, both causes: a host where no determination can be read says why. */
   const x = world({ conformance: {} });
-  x.promote(D, w.text(D), { extra: { replay: true } });
+  const heldD = w.text(D);
+  assert.ok(heldD !== null, "the determination is held");
+  x.promote(D, heldD, { extra: { replay: true } });
   const u = x.promote(A, text(A));
   assert.deepEqual([u.reason, u.check, "cause" in u ? u.cause : undefined], ["ACTION_NO_DETERMINATION", "C-117.6", "CONFORMANCE_UNAVAILABLE"]);
 });

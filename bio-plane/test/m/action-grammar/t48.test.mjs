@@ -30,6 +30,8 @@ const rowOf = (code) => allRows().find((r) => r.code === code) ?? assert.fail(`n
 const wasTable = (code) => ROW_NAMES.find((t) => GOLDEN.rows[t]?.[code]);
 /** @param {string} code */
 const wasOf = (code) => ROW_NAMES.map((t) => GOLDEN.rows[t]?.[code]).find(Boolean);
+/** The row as the golden record holds it, for a code it records; every caller below reads one. @param {string} code */
+const recordedOf = (code) => wasOf(code) ?? assert.fail(`golden.json records no row ${code}`);
 
 test("R29: C-32.4 MACHINE_CANNOT_CORRESPOND, C-33.6 BAD_DATE, C-33.7 CAPTURE_AND_TESTIMONY, C-33.8 NEITHER_CAPTURE_NOR_TESTIMONY and C-33.9 UNREGISTERED_ARTIFACT name action-records' one site, each keeping its check, code, number and translation", () => {
   for (const [code, [check, where]] of Object.entries(MOVED)) {
@@ -54,7 +56,7 @@ test("R29: C-33.5 BAD_DIRECTION stays actions' own, its where src/actions/index.
   assert.deepEqual(Object.keys(row), ["check", "where", "translation"]);
   assert.equal(row.check, BAD_DIRECTION[0]);
   assert.equal(row.where, BAD_DIRECTION[1]);
-  assert.equal(row.translation, wasOf("BAD_DIRECTION").translation, "translation unmoved");
+  assert.equal(row.translation, recordedOf("BAD_DIRECTION").translation, "translation unmoved");
   assert.deepEqual(allRows().filter((r) => r.row.where.endsWith("> is-correspond-direction")).map((r) => r.code), ["BAD_DIRECTION"]);
   for (const code of Object.keys(MOVED)) assert.ok(!rowOf(code).row.where.endsWith("> is-correspond-direction"), code);
 });
@@ -72,13 +74,13 @@ test("R29: no other row moves: the rows naming action-records are R28's twelve a
 
 test("R29: golden.json follows: its recorded wheres for the five rows and C-33.5 are the new ones, none names actionCorrespond's old regions for them; control: every other recorded where of the C-32 and C-33 tables is as recorded", () => {
   const recorded = readFileSync(new URL("./golden.json", import.meta.url), "utf8");
-  for (const [code, [, where]] of Object.entries(MOVED)) assert.equal(wasOf(code).where, where, code);
-  assert.equal(wasOf("BAD_DIRECTION").where, BAD_DIRECTION[1]);
+  for (const [code, [, where]] of Object.entries(MOVED)) assert.equal(recordedOf(code).where, where, code);
+  assert.equal(recordedOf("BAD_DIRECTION").where, BAD_DIRECTION[1]);
   assert.ok(!recorded.includes(`${ACTIONS_FILE} actionCorrespond > is-machine-correspond`), "golden.json still names the old fence site");
   assert.ok(!recorded.includes(`${ACTIONS_FILE} actionCorrespond > is-correspond-artifact`), "golden.json still names the old artifact site");
   assert.ok(!recorded.includes(`${ACTIONS_FILE} actionCorrespond > is-correspond-entry`), "golden.json still names the old entry site");
-  assert.equal(wasOf("NO_RESOLUTION").where, `${ACTIONS_FILE} actionMove > is-move-resolution`);
-  assert.equal(wasOf("MACHINE_CANNOT_SET_LAWS").where, `${ACTIONS_FILE} actionLaws > is-machine-set-laws`);
+  assert.equal(recordedOf("NO_RESOLUTION").where, `${ACTIONS_FILE} actionMove > is-move-resolution`);
+  assert.equal(recordedOf("MACHINE_CANNOT_SET_LAWS").where, `${ACTIONS_FILE} actionLaws > is-machine-set-laws`);
 });
 
 test("R29 (the census arm): every one of the six rows' where names a region that exists in the file it names, and actions reaches the three sites through action-records; negative control: a code read from a file that does not hold it is caught", () => {

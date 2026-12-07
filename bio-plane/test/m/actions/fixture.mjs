@@ -208,10 +208,11 @@ export function world({ profiles = ["test-port-ellery"], retrieval = true, confo
      for the tests that read what actions registered. */
   const registrar = retrieval ? actionRegistrar() : null;
   const retrievalSeam = registrar ? {
-    /** @param {unknown} m @param {Function} fn */
-    registerActionFacts: (m, fn) => { reg.facts.push({ m, fn }); return registrar.registerActionFacts(m, fn); },
-    /** @param {unknown} m @param {Function} fn */
-    registerProjectionDecoration: (m, fn) => { reg.decorations.push({ m, fn }); return registrar.registerProjectionDecoration(m, fn); },
+    /* actions hands its own functions; the seam asserts one before keeping it, as `Registration` holds a function */
+    /** @param {unknown} m @param {unknown} fn */
+    registerActionFacts: (m, fn) => { assert.ok(typeof fn === "function", "a function registered"); reg.facts.push({ m, fn }); return registrar.registerActionFacts(m, fn); },
+    /** @param {unknown} m @param {unknown} fn */
+    registerProjectionDecoration: (m, fn) => { assert.ok(typeof fn === "function", "a function registered"); reg.decorations.push({ m, fn }); return registrar.registerProjectionDecoration(m, fn); },
   } : null;
   const a = actionsOf(host, { record: recordAs ? recordAs(record) : record, membership, promotion, retrieval: retrievalSeam, conformance,
                               content: { captureFor: (/** @type {string} */ id) => captures.get(id) ?? null,

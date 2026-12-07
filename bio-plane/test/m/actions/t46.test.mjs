@@ -102,7 +102,9 @@ test("R98 R33 the timed arm admits pending to overdue and nothing else: met, wai
     assert.equal(overdue(w, A, { to }).reason, "CLOCK_STATUS_NOT_MECHANICAL", to);
   const retimed = w.text(A).replace("status: pending", "status: overdue").replace("due_at: 2026-09-28T17:00", "due_at: 2026-09-28T09:00");
   assert.equal(w.promote(A, retimed, { author: MACHINE, extra: recheck }).reason, "CLOCK_STATUS_NOT_MECHANICAL", "never re-timed");
-  assert.equal(w.promote(A, w.text(A).replace("status: pending", "status: overdue"), { author: MACHINE }).reason,
+  const heldA = w.text(A);
+  assert.ok(heldA !== null, "the action is held");
+  assert.equal(w.promote(A, heldA.replace("status: pending", "status: overdue"), { author: MACHINE }).reason,
     "CLOCK_STATUS_NOT_MECHANICAL", "a machine write that is not the recheck");
   /* a time of day not on the entry's own date is read by the date alone */
   w.action(B, entry({ at: "2026-09-27T17:00" }));
@@ -200,6 +202,7 @@ test("R99 R92 openItemsWith a non-office addressee answers actions.openitems.not
   assert.deepEqual(aud.items, []);
   said(aud, KEYS[2]);
   const office = w.a.openItemsWith({ counterparty: { state: "named", role: "Town Clerk", body: "Town of Port Ellery" }, viewer: M });
+  assert.ok(office.ok && Array.isArray(office.items), "an answer with its items");
   assert.deepEqual([office.items.map((/** @type {{action: unknown}} */ x) => x.action), office.key], [[A], undefined]);
 });
 
@@ -250,7 +253,9 @@ test("R110 R12 R33 clock_overdue is also true when any clock entry is stored ove
   assert.equal(overdue(w, B).ok, true);
   assert.deepEqual(flags(B), [null, true], "no pending entry: clock_next null, clock_overdue true");
   /* control: a met entry (no entry overdue, none pending) is not overdue */
-  assert.equal(w.promote(C, w.text(C).replace("status: pending", "status: met"), { author: M }).ok, true);
+  const heldC = w.text(C);
+  assert.ok(heldC !== null, "the action is held");
+  assert.equal(w.promote(C, heldC.replace("status: pending", "status: met"), { author: M }).ok, true);
   assert.deepEqual(flags(C), [null, false], "met: not overdue");
   /* control: a pending entry not yet due, none stored overdue */
   const later = world();

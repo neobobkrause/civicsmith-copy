@@ -216,21 +216,26 @@ test("R27 actionQuotes: one axis; by request with absence levels; by counterpart
   const s = w.doc("INFO-2026-0001-d");
   w.action(A);
   const Q = (/** @type {object} */ x) => w.a.actionQuotes({ viewer: M, ...x });
-  assert.equal(Q({}).reason, "QUOTE_READ_UNASKED"); assert.equal(Q({ request: A, counterparty: "x" }).check, "C-72.7");
-  assert.equal(Q({ request: A, answers: "one" }).reason, "QUOTE_ANSWERS_NOT_AN_ORD");
-  assert.equal(Q({ request: "ACTN-2026-0404-x" }).reason, "NO_SUCH_BUNDLE");
-  assert.equal(Q({ request: "INFO-2026-0001-d" }).reason, "NOT_AN_ACTION");
-  assert.equal(Q({ request: A }).absence.level, "no_request");
+  /** The read's refusal, asserted one. @param {object} x */
+  const QR = (x) => { const r = Q(x); assert.ok(!r.ok, "a refusal"); return r; };
+  /** The level an empty read was empty at: the read asserted an answer that states its absence. @param {object} x */
+  const QAbsence = (x) => { const r = Q(x); assert.ok(r.ok && r.absence, "an answer with an absence"); return r.absence; };
+  assert.equal(QR({}).reason, "QUOTE_READ_UNASKED"); assert.equal(QR({ request: A, counterparty: "x" }).check, "C-72.7");
+  assert.equal(QR({ request: A, answers: "one" }).reason, "QUOTE_ANSWERS_NOT_AN_ORD");
+  assert.equal(QR({ request: "ACTN-2026-0404-x" }).reason, "NO_SUCH_BUNDLE");
+  assert.equal(QR({ request: "INFO-2026-0001-d" }).reason, "NOT_AN_ACTION");
+  assert.equal(QAbsence({ request: A }).level, "no_request");
   w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account: "asked", viewer: M, author: M });
-  assert.equal(Q({ request: A }).absence.level, "no_reply");
+  assert.equal(QAbsence({ request: A }).level, "no_reply");
   w.a.actionCorrespond({ target: A, direction: "received", at: "2026-09-03", artifactSha: s, viewer: M, author: M });
-  assert.equal(Q({ request: A }).absence.level, "no_quote");
+  assert.equal(QAbsence({ request: A }).level, "no_quote");
   w.a.actionCorrespond({ target: A, direction: "received", at: "2026-09-04", artifactSha: s, quoteAmount: "10", quoteCurrency: "USD", quoteAnswers: "0", viewer: M, author: M });
   const by = Q({ request: A });
+  assert.ok(by.ok, "an answer");
   assert.equal(by.count, 1); assert.equal(by.max, 500); assert.equal(by.truncated, false);
   assert.deepEqual([by.quotes[0].amount, by.quotes[0].value, by.quotes[0].held_as, by.quotes[0].answers.ord], ["10", 10, "capture", 0]);
   assert.equal(Q({ counterparty: "Town Clerk, Town of Port Ellery" }).count, 1);
-  assert.equal(Q({ counterparty: "town clerk" }).absence.level, "no_quote_by_name");
+  assert.equal(QAbsence({ counterparty: "town clerk" }).level, "no_quote_by_name");
   assert.equal(Q({ counterparty: "Town Clerk, Town of Port Ellery", viewer: "nobody" }).count, 0, "gated by the viewer");
   assert.ok(!Object.keys(by.quotes[0]).some((k) => /compar|exceed|rank/.test(k)), "no field compares quotes");
 });

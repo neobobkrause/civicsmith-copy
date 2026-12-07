@@ -218,7 +218,9 @@ test("R8 R15 R16 a correspondence on a breach action resting on a live determina
      own determinationRead, as the author sees it. */
   const D = "CONF-2026-0001-determination";
   realDetermination(w, D, p.bundleId);
-  assert.equal(w.a.conformance.determinationRead({ id: D, viewer: V("alice") }).live, true, "the real module answers it");
+  const conf = w.a.conformance;
+  assert.ok(conf, "the real conformance is held");
+  assert.equal(conf.determinationRead({ id: D, viewer: V("alice") }).live, true, "the real module answers it");
   w.action(A, ["breach: true", "action_basis:", `  - target: ${D}`, "    kind: rests_on"]);
   const c = w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-03", account: "we notified the office",
                                    viewer: V("alice"), author: V("alice") });
