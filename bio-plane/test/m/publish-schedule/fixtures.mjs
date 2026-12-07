@@ -3,6 +3,7 @@
  * own test world (`./fixture.mjs`): a case edition prepared over an inquiry, the group's zone held unless a fixture says
  * otherwise. Refusals write nothing, so one world serves the three that need no waiting edition. */
 import { world, V, SIG } from "./fixture.mjs";
+/** @import { ScheduleWorld } from "./fixture.mjs" */
 
 const F = "INQ-2026-0001", CASE = "CASE-2026-0001";
 const AT = { date: "2026-10-01", time: "09:00" }, LATER = { date: "2026-10-02", time: "09:00" };
@@ -24,6 +25,7 @@ function caseWorld({ zone = true } = {}) {
 
 /* `scheduleEdition` for the case edition, as ratification's `op=publishat` calls it: a signature, the signer and the
  * time, inside one transaction. */
+/** @param {ScheduleWorld} w @param {{date: string, time: string}} at */
 function schedule(w, at) {
   const doc = w.row(`SELECT doc_sha FROM case_documents WHERE case_id=? AND edition=1`, CASE);
   return w.record.transact(() => w.ps.scheduleEdition({
