@@ -342,7 +342,8 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
  *  grade_why?: string | null}} ObligationLeg */
 /** R1–R6: an obligation found by the walk, before the recorded re-evaluations are read. @typedef {{bundle_id: string,
  *  title: string | null, object_type: string | null, current_state: string | null, target: string, target_state: string | null,
- *  legs: ObligationLeg[], stored: StoredTriple, strength: DerivedPair | null, superseded_by?: string[], out_of_view?: true}} FoundObligation */
+ *  legs: readonly ObligationLeg[], stored: StoredTriple, strength: DerivedPair | null, superseded_by?: string[],
+ *  out_of_view?: boolean}} FoundObligation */
 /** R1–R6: an obligation still owed: its flag, from its earliest open cause, the causes still owed and those closed.
  *  @typedef {FoundObligation & {reeval: {flag: true, since: Instant, source: string}, causes: Cause[], closed: ClosedCause[]}} Obligation */
 /** R16: a (dependent, target) whose every cause a recorded re-evaluation closed. @typedef {{bundle_id: string, target: string, causes: ClosedCause[]}} ClosedObligation */
@@ -411,12 +412,14 @@ export { REEVALUATION_SCHEMA, REEVALUATION_TABLES } from "./schema.mjs";
 /** R30, R31, R33, R8: what a telling answers: not told, and why; or told, with the dependents counted, and what it could
  *  not read (`listeners_failed` names a listener that failed, once the act commits).
  *  @typedef {{ok: true, told: false, why: string} | DocketTold | AcceptanceTold | CitedTold} ToldAnswer */
-/** R30: a docket act told. @typedef {{ok: true, told: true, kind: string, case: string | null, entry: string, dependents: number,
- *  entry_read?: false, listeners_failed?: unknown[]} & DocketFlags} DocketTold */
-/** R31: an acceptance withdrawal told. @typedef {{ok: true, told: true, kind: "acceptance", withdrawal: string, dependents: number,
- *  withdrawal_read?: false, listeners_failed?: unknown[]} & AcceptedFlags} AcceptanceTold */
-/** R33: a publisher move told. @typedef {{ok: true, told: true, kind: string, move: string, dependents: number,
- *  move_read?: false, listeners_failed?: unknown[]} & MovesFlags} CitedTold */
+/** R30: a docket act told, saying where its entry could not be read. @typedef {{ok: true, told: true, kind: string,
+ *  case: string | null, entry: string, dependents: number, listeners_failed?: unknown[]} & ({} | {entry_read: false})
+ *  & DocketFlags} DocketTold */
+/** R31: an acceptance withdrawal told, saying where it could not be read. @typedef {{ok: true, told: true, kind: "acceptance",
+ *  withdrawal: string, dependents: number, listeners_failed?: unknown[]} & ({} | {withdrawal_read: false})
+ *  & AcceptedFlags} AcceptanceTold */
+/** R33: a publisher move told, saying where it could not be read. @typedef {{ok: true, told: true, kind: string, move: string,
+ *  dependents: number, listeners_failed?: unknown[]} & ({} | {move_read: false}) & MovesFlags} CitedTold */
 /** R33: one (dependent, move) a standing cited_case_moved cause names: what changed for a new edition, the reason for a
  *  withdrawal. @typedef {{dependent: string, move: string,
  *  import: string | null | undefined, group: string | null | undefined, case: string | null | undefined,
@@ -2384,7 +2387,7 @@ export class Reevaluation {
                     ...(acc.byPair.get(`${bundleId}\u0000${t}`) || []), ...(cmv.byPair.get(`${bundleId}\u0000${t}`) || []),
                     ...(hrd.byPair.get(`${bundleId}\u0000${t}`) || []));
         if (!causes.length) continue;
-        place({
+        const found = {
           bundle_id: bundleId, title: dep?.title ?? null,
           object_type: dep?.object_type ?? null, current_state: dep?.current_state ?? null,
           target: t, target_state: own.state,
@@ -2397,7 +2400,8 @@ export class Reevaluation {
           ...(moved && moved.superseded_by ? { superseded_by: moved.superseded_by } : {}),
           /* R20: its `superseded_by` withheld a superseder (stated on the obligation, in a listing too). */
           ...(moved && moved.withheld ? { out_of_view: true } : {}),
-        }, causes);
+        };
+        place(found, causes);
       }
     }
     /* R17: each visible dependent at a published edition whose derivation weakened; R30 (b): each visible member finding
