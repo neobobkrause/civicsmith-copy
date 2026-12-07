@@ -19,8 +19,60 @@ import { canonicalExtent } from "../textchain.mjs";
 import { BASIS_VERSION_GRAMMAR_CHECKS, VERSION_KIND_CHECKS, VERSION_STATES, VERSION_REASON_REQUIRED, versionNeedsReason,
          VERSION_RELATIONSHIPS, VERSION_NAME_RE, SUGGEST_KINDS, SUFFICIENCY_UNCLAIMED, isSufficiencyUnclaimed } from "./checks.mjs";
 import { word, localize } from '../setup-words/index.mjs';
+/** @import { Finding, FrontMap, FrontValue } from '../record-grammar/frontmatter.mjs' */
+/** @import { InquiryCtx } from '../inquiry-grammar/grammar.mjs' */
+/** @import { Registration } from '../inquiry-grammar/index.mjs' */
 
-/* R13: the one way this module names a version leg in a sentence: its place, read by key (`leg_of_version`). */
+/* ---- the kinds this module's entries accept and hand back ---- */
+
+/** R5: one leg of a version as `versionsIn` answers it.
+ *  @typedef {{src_ord: number, referent: string | null | undefined, target_id: string, target_type: string,
+ *    derivation: (string | null)[] | null, role: string, grade: FrontValue, grade_axis: FrontValue, grade_source: FrontValue,
+ *    note: string | null, at: string | null, ground: string, capture: string | null, edition: string | null}} VersionLeg */
+/** R5: one ground of a version as `versionsIn` answers it.
+ *  @typedef {{ground: string, asserted_by: string | null, at: string | null, statement: string | null}} VersionGround */
+/** R5: one version as `versionsIn` answers it, with its legs, grounds and composition.
+ *  @typedef {{name: string, ord: number, description: string, relationship: string, state: string,
+ *    derived_from: string | null, hidden: number, kind: string | null, claim: string | null, run: string | null,
+ *    author: string | null, at: string | null, state_by: string | null, state_at: string | null,
+ *    state_reason: string | null, affirmed_parts: string | null, regroup_by: string | null, regroup_at: string | null,
+ *    regroup_note: string | null, composition: string, legs: VersionLeg[], grounds: VersionGround[]}} Version */
+/** R5: a ground of a submitted version, read for its label and statement.
+ *  @typedef {{ground?: unknown, statement?: unknown}} SubmittedGround */
+/** R5: a leg of a submitted version, each field read as the document writes it.
+ *  @typedef {{target?: unknown, role?: unknown, ground?: unknown, grade?: unknown, grade_axis?: unknown,
+ *    grade_source?: unknown, note?: unknown, date?: unknown, target_edition?: unknown, extent_capture?: unknown}} SubmittedLeg */
+/** R5: a submitted version, as `versionAsWritten` reads it; `grounds` and `legs` are arrays when given.
+ *  @typedef {{kind?: unknown, name?: unknown, description?: unknown, claim?: unknown, relationship?: unknown,
+ *    derived_from?: unknown, run?: unknown, author?: unknown, at?: unknown, level?: unknown, observed_at?: unknown,
+ *    grounds?: ReadonlyArray<SubmittedGround | null | undefined> | null, legs?: ReadonlyArray<SubmittedLeg | null | undefined> | null}} Submission */
+/** R5: a version row as the document holds it.
+ *  @typedef {{name: string, kind: string, description: string, claim: string | null, relationship: string,
+ *    derived_from: string | null, run: string, author: string | null, at: string, level: string | null,
+ *    observed_at: string | null}} WrittenVersion */
+/** R5: a ground row as the document holds it.
+ *  @typedef {{ground: string, asserted_by: string, at: string, statement: string | null}} WrittenGround */
+/** R5: a leg row as the document holds it: its edition on a leg on an imported finding reference, else the document
+ *  extent and its pinned capture when given.
+ *  @typedef {{target: string, role: string, ground: string | null, grade: string | null, grade_axis: string | null,
+ *    grade_source: string | null, note: string | null, date: string | null, target_edition?: number | string | null,
+ *    extent_kind?: 'document', extent_capture?: string}} WrittenLeg */
+/** R5: what a submitted version becomes in the document.
+ *  @typedef {{version: WrittenVersion, grounds: WrittenGround[], legs: WrittenLeg[]}} AsWritten */
+/** R6: a record with record-core's grammar seam, as `registerBasisVersionGrammar` reads it.
+ *  @typedef {{registerGrammar: (module: string, grammar: typeof BASIS_VERSION_GRAMMAR) => Registration | null | undefined}} GrammarSeam */
+/** A key of the grammar's rows. @typedef {keyof typeof BASIS_VERSION_GRAMMAR_CHECKS} GrammarCode */
+/** A key of the kind's row. @typedef {keyof typeof VERSION_KIND_CHECKS} KindCode */
+
+/** As `v && v.k` reads a member of a front-matter value: its map, else no member at all (a scalar or a list has none of
+ *  the members read here). @param {FrontValue | undefined} v @returns {FrontMap} */
+const fieldsOf = (v) => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {});
+/** As `list.includes(v)` reads it, for a list of words. @param {readonly string[]} list @param {unknown} v
+ *  @returns {boolean} */
+const isOneOf = (list, v) => typeof v === 'string' && list.includes(v);
+
+/** R13: the one way this module names a version leg in a sentence: its place, read by key (`leg_of_version`).
+ *  @param {number} n the leg's place, from 1 @param {string} name the version's name @returns {string} */
 const legPlace = (n, name) => localize('basis-version-grammar.grammar.leg_of_version', "Leg {n} of version '{name}'", { n: String(n), name: String(name) });
 
 export { BASIS_VERSION_GRAMMAR_CHECKS, VERSION_KIND_CHECKS, VERSION_STATES, VERSION_MACHINE, VERSION_REASON_REQUIRED,
@@ -28,27 +80,34 @@ export { BASIS_VERSION_GRAMMAR_CHECKS, VERSION_KIND_CHECKS, VERSION_STATES, VERS
          SUFFICIENCY_CLAIM_STATES, sufficiencyClaimState, isSufficiencyUnclaimed } from "./checks.mjs";
 
 /** R5: frontmatter-safe text: the restricted grammar has no escapes, so a derived string loses its line breaks, and a
- *  quote or backslash becomes an apostrophe. An authored field is refused by name before it gets here. Idempotent. */
+ *  quote or backslash becomes an apostrophe. An authored field is refused by name before it gets here. Idempotent.
+ *  @param {unknown} s the text; absent is the empty text
+ *  @returns {string} */
 export function fmSafe(s) {
   return String(s ?? "").replace(/[\r\n]+/g, " ").replace(/["\\]/g, "'").trim();
 }
 
 /* The catalogue's finding shape (`f`, legacy-checks), copied for `basisVersionFindings`: a finding is
    `{check, severity, message}`, with `repairable` and `repairs` when repairs are named and `code` when one is. */
+/** @param {string} check @param {'error'} severity @param {string} message @param {string[] | undefined} repairs
+ *  @param {string} code @returns {Finding} */
 function f(check, severity, message, repairs, code) {
+  /** @type {Finding} */
   const out = { check, severity, message };
   if (repairs) { out.repairable = true; out.repairs = repairs; }
   if (code) out.code = code;
   return out;
 }
 
-/** R3 (N522): whether a leg's target is an imported finding reference (`inquiry-grammar` R11), never a local id. */
+/** R3 (N522): whether a leg's target is an imported finding reference (`inquiry-grammar` R11), never a local id.
+ *  @param {unknown} t the target @returns {boolean} */
 export function isImportedRef(t) {
   return typeof t === "string" && IMPORTED_FINDING_RE.test(t.trim());
 }
 
 /** R3 (K3873): whether a leg's target is a calculation's id, a duty occurrence ref or a derived connection's id: named by
- *  the leg, not a bundle of this record. */
+ *  the leg, not a bundle of this record.
+ *  @param {unknown} t the target @returns {boolean} */
 export function isDerivedKindRef(t) {
   return typeof t === "string" && (CALCULATION_REF_RE.test(t) || parseOccurrenceRef(t) !== null || DERIVED_CONNECTION_ID_RE.test(t));
 }
@@ -114,11 +173,17 @@ export function isDerivedKindRef(t) {
  *  and the store supplies it: promote resolves every version leg against
  *  `bundles` and refuses one that points at nothing, which is the resolve-or-refuse
  *  posture `action_basis` and `supersedes` already take.
+ *
+ *  @param {FrontValue | undefined} fm the document's front matter; a missing or non-object one adds nothing
+ *  @param {Finding[]} findings pushed to in place
+ *  @returns {void}
  */
 export function basisVersionFindings(fm, findings) {
-  const rows = fm?.basis_versions;
-  const legRows = Array.isArray(fm?.basis_version_legs) ? fm.basis_version_legs : [];
-  const groundRows = Array.isArray(fm?.basis_version_grounds) ? fm.basis_version_grounds : [];
+  const doc = fieldsOf(fm);
+  const rows = doc.basis_versions;
+  const legRows = Array.isArray(doc.basis_version_legs) ? doc.basis_version_legs : [];
+  const groundRows = Array.isArray(doc.basis_version_grounds) ? doc.basis_version_grounds : [];
+  /** @param {GrammarCode} key @param {string} message @param {string[]} [repairs] */
   const push = (key, message, repairs) => {
     const row = BASIS_VERSION_GRAMMAR_CHECKS[key];
     findings.push(f(row.check, 'error', message, repairs, key));
@@ -127,6 +192,7 @@ export function basisVersionFindings(fm, findings) {
      REGISTRY, deliberately not a second membership test: the kind vocabulary is
      `SUGGEST_KINDS` and this arm calls it rather than re-typing the five. C-27.15's row is
      `VERSION_KIND_CHECKS` (`./checks.mjs`), the one C-27 row this module raises. */
+  /** @param {KindCode} key @param {string} message @param {string[]} [repairs] */
   const pushSuggest = (key, message, repairs) => {
     const row = VERSION_KIND_CHECKS[key];
     findings.push(f(row.check, 'error', message, repairs, key));
@@ -139,9 +205,9 @@ export function basisVersionFindings(fm, findings) {
        version's legs with no version, which is the checkGrounds precedent for
        checking the attached arrays even when the anchor is absent. */
     for (let i = 0; i < legRows.length; i++)
-      push('VERSION_ORPHAN_ROW', localize('basis-version-grammar.grammar.leg_no_basis_versions', "{place} has no basis_versions[] block to belong to", { place: legPlace(i + 1, String(legRows[i]?.version).slice(0, 48)) }));
+      push('VERSION_ORPHAN_ROW', localize('basis-version-grammar.grammar.leg_no_basis_versions', "{place} has no basis_versions[] block to belong to", { place: legPlace(i + 1, String(fieldsOf(legRows[i]).version).slice(0, 48)) }));
     for (let i = 0; i < groundRows.length; i++)
-      push('VERSION_ORPHAN_ROW', localize('basis-versions.grammar.basis_version_grounds_i_names', 'basis_version_grounds[{i}] names version \'{String}\' and there is no basis_versions[] block', { i: String(i), String: String(String(groundRows[i]?.version).slice(0, 48)) }));
+      push('VERSION_ORPHAN_ROW', localize('basis-versions.grammar.basis_version_grounds_i_names', 'basis_version_grounds[{i}] names version \'{String}\' and there is no basis_versions[] block', { i: String(i), String: String(String(fieldsOf(groundRows[i]).version).slice(0, 48)) }));
     return;
   }
   if (!Array.isArray(rows)) {
@@ -149,6 +215,7 @@ export function basisVersionFindings(fm, findings) {
     return;
   }
 
+  /** @type {Map<string, number>} */
   const byName = new Map();               // name -> index in basis_versions[]
   for (let i = 0; i < rows.length; i++) {
     const v = rows[i];
@@ -173,7 +240,7 @@ export function basisVersionFindings(fm, findings) {
       push('VERSION_NO_DESCRIPTION', localize('basis-versions.grammar.basis_versions_i_name_carries', 'basis_versions[{i}] (\'{name}\') carries no description: every version carries a textual description of the composition, held to a commit message\'s standard — what changed and why — because it is what survives a conversation that was deliberately not kept', { i: String(i), name: String(name) }),
         [localize('basis-version-grammar.grammar.describe_what_this_reading_of', 'describe what this reading of the evidence is and why it differs from the others')]);
     }
-    if (!VERSION_STATES.includes(v.state)) {
+    if (!isOneOf(VERSION_STATES, v.state)) {
       push('VERSION_STATE_UNKNOWN', localize('basis-versions.grammar.basis_versions_i_name_is', 'basis_versions[{i}] (\'{name}\') is in state \'{String}\': a version is one of {VERSION_STATES}', { i: String(i), name: String(name), String: String(String(v.state).slice(0, 40)), VERSION_STATES: String(VERSION_STATES.join(', ')) }));
     }
     /* PL-3 / IS-4 — THE SUGGESTION KIND, checked at the DOCUMENT gate as well as
@@ -207,7 +274,7 @@ export function basisVersionFindings(fm, findings) {
 
   /* THE DERIVATION EDGE, and the tree it has to be. */
   for (const [name, i] of byName) {
-    const df = rows[i].derived_from;
+    const df = fieldsOf(rows[i]).derived_from;
     if (df === undefined || df === null || df === '' || df === 'null') continue;
     if (typeof df !== 'string' || !byName.has(df.trim())) {
       push('VERSION_DERIVED_FROM_UNKNOWN', localize('basis-versions.grammar.basis_versions_i_name_is_4', 'basis_versions[{i}] (\'{name}\') is derived_from \'{String}\', which is not a version of this inquiry: the derivation edge is how alternatives read as a tree rather than a pile', { i: String(i), name: String(name), String: String(String(df).slice(0, 60)) }),
@@ -216,7 +283,7 @@ export function basisVersionFindings(fm, findings) {
   }
   for (const [name, i] of byName) {
     const seen = new Set([name]);
-    let cur = rows[i].derived_from;
+    let cur = fieldsOf(rows[i]).derived_from;
     while (typeof cur === 'string' && byName.has(cur.trim())) {
       const p = cur.trim();
       if (seen.has(p)) {
@@ -224,22 +291,24 @@ export function basisVersionFindings(fm, findings) {
         break;
       }
       seen.add(p);
-      cur = rows[byName.get(p)].derived_from;
+      cur = fieldsOf(rows[byName.get(p) ?? -1]).derived_from;
     }
   }
 
   /* THE JOINED ARRAYS. Orphans first, so a typo in `version` is named as a typo
      rather than surfacing three checks later as a version with no legs. */
+  /** @type {Map<string, Array<[number, FrontMap]>>} */
   const legsOf = new Map();               // version name -> [ [index, leg] ]
   for (let i = 0; i < legRows.length; i++) {
-    const l = legRows[i];
-    const vn = l && typeof l.version === 'string' ? l.version.trim() : '';
+    const l = fieldsOf(legRows[i]);
+    const vn = typeof l.version === 'string' ? l.version.trim() : '';
     if (!byName.has(vn)) {
-      push('VERSION_ORPHAN_ROW', localize('basis-version-grammar.grammar.leg_version_not_in_block', "{place} belongs to a version that is not in basis_versions[]", { place: legPlace(i + 1, String(l?.version).slice(0, 60)) }));
+      push('VERSION_ORPHAN_ROW', localize('basis-version-grammar.grammar.leg_version_not_in_block', "{place} belongs to a version that is not in basis_versions[]", { place: legPlace(i + 1, String(l.version).slice(0, 60)) }));
       continue;
     }
-    if (!legsOf.has(vn)) legsOf.set(vn, []);
-    legsOf.get(vn).push([i, l]);
+    let ofVersion = legsOf.get(vn);
+    if (!ofVersion) { ofVersion = []; legsOf.set(vn, ofVersion); }
+    ofVersion.push([i, l]);
   }
   /* DEC-65's SINGLE-PART LICENCE NEEDS THE COUNT BEFORE THE VERDICT, which is
      why this pre-pass exists and is not folded into the loop below. The arm that
@@ -250,22 +319,26 @@ export function basisVersionFindings(fm, findings) {
      COUNTED OVER DISTINCT, WELL-FORMED LABELS, deliberately: a malformed label
      and a duplicate label are each already their own C-25.6 finding below, and a
      version does not earn the licence by declaring its one real part twice. */
+  /** @type {Map<string, Set<string>>} */
   const partsOf = new Map();              // version name -> Set(distinct valid label)
-  for (const g0 of groundRows) {
-    const vn0 = g0 && typeof g0.version === 'string' ? g0.version.trim() : '';
+  for (const row0 of groundRows) {
+    const g0 = fieldsOf(row0);
+    const vn0 = typeof g0.version === 'string' ? g0.version.trim() : '';
     if (!byName.has(vn0)) continue;
     const l0 = typeof g0.ground === 'string' ? g0.ground.trim() : '';
     if (!l0 || !GROUND_LABEL_RE.test(l0)) continue;
-    if (!partsOf.has(vn0)) partsOf.set(vn0, new Set());
-    partsOf.get(vn0).add(l0);
+    let parts = partsOf.get(vn0);
+    if (!parts) { parts = new Set(); partsOf.set(vn0, parts); }
+    parts.add(l0);
   }
 
+  /** @type {Map<string, Map<string, number>>} */
   const groundsOf = new Map();            // version name -> Map(label -> row index)
   for (let i = 0; i < groundRows.length; i++) {
-    const g = groundRows[i];
-    const vn = g && typeof g.version === 'string' ? g.version.trim() : '';
+    const g = fieldsOf(groundRows[i]);
+    const vn = typeof g.version === 'string' ? g.version.trim() : '';
     if (!byName.has(vn)) {
-      push('VERSION_ORPHAN_ROW', localize('basis-versions.grammar.basis_version_grounds_i_names_2', 'basis_version_grounds[{i}] names version \'{String}\', which is not in basis_versions[]', { i: String(i), String: String(String(g?.version).slice(0, 60)) }));
+      push('VERSION_ORPHAN_ROW', localize('basis-versions.grammar.basis_version_grounds_i_names_2', 'basis_version_grounds[{i}] names version \'{String}\', which is not in basis_versions[]', { i: String(i), String: String(String(g.version).slice(0, 60)) }));
       continue;
     }
     const label = typeof g.ground === 'string' ? g.ground.trim() : '';
@@ -273,12 +346,13 @@ export function basisVersionFindings(fm, findings) {
       push('VERSION_GROUND_UNASSERTED', localize('basis-versions.grammar.basis_version_grounds_i_ground', 'basis_version_grounds[{i}].ground \'{String}\' is not a ground label: up to 48 characters of letters, digits, spaces, \'-\' and \'_\'', { i: String(i), String: String(String(g.ground).slice(0, 60)) }));
       continue;
     }
-    if (!groundsOf.has(vn)) groundsOf.set(vn, new Map());
-    if (groundsOf.get(vn).has(label)) {
+    let declaredOf = groundsOf.get(vn);
+    if (!declaredOf) { declaredOf = new Map(); groundsOf.set(vn, declaredOf); }
+    if (declaredOf.has(label)) {
       push('VERSION_GROUND_UNASSERTED', localize('basis-versions.grammar.basis_version_grounds_i_declares', 'basis_version_grounds[{i}] declares \'{label}\' a second time for version \'{vn}\': one ground, one assertion, one member answering for it', { i: String(i), label: String(label), vn: String(vn) }));
       continue;
     }
-    groundsOf.get(vn).set(label, i);
+    declaredOf.set(label, i);
     /* REC-46's one predicate, never a word list: `token:member` and `class:member`
        reached the record here when this was asked as a word list.
        AND SINCE PL-19 / DEC-65 SHAPE (b) THE PREDICATE IS ASKED, NEVER THE
@@ -318,7 +392,7 @@ export function basisVersionFindings(fm, findings) {
     const singlePart = (partsOf.get(vn)?.size ?? 0) === 1;
     const noClaim = typeof g.asserted_by === 'string' && isSufficiencyUnclaimed(g.asserted_by);
     if (noClaim && !singlePart) {
-      push('VERSION_GROUND_UNASSERTED', localize('basis-versions.grammar.basis_version_grounds_i_declares_2', 'basis_version_grounds[{i}] declares \'{label}\' one of {size} separately sufficient parts of version \'{vn}\' and records that nobody asserted it: a reading whose strength is the STRONGEST of its parts takes that maximum over a part somebody signed for, so the explicit no-claim value is open only to a version carrying exactly ONE part, where there is no maximum to take (DEC-65)', { i: String(i), label: String(label), size: String(partsOf.get(vn).size), vn: String(vn) }),
+      push('VERSION_GROUND_UNASSERTED', localize('basis-versions.grammar.basis_version_grounds_i_declares_2', 'basis_version_grounds[{i}] declares \'{label}\' one of {size} separately sufficient parts of version \'{vn}\' and records that nobody asserted it: a reading whose strength is the STRONGEST of its parts takes that maximum over a part somebody signed for, so the explicit no-claim value is open only to a version carrying exactly ONE part, where there is no maximum to take (DEC-65)', { i: String(i), label: String(label), size: String(partsOf.get(vn)?.size), vn: String(vn) }),
         [localize('basis-version-grammar.grammar.name_the_member_asserting_that', 'name the member asserting that this ground is independently sufficient'),
          localize('basis-versions.grammar.or_put_every_leg_of', 'or put every leg of version \'{vn}\' in ONE part — a reading nobody has asserted the structure of is read as its weakest leg', { vn: String(vn) })]);
     }
@@ -337,6 +411,7 @@ export function basisVersionFindings(fm, findings) {
   for (const [name, i] of byName) {
     const legs = legsOf.get(name) || [];
     const declared = groundsOf.get(name) || new Map();
+    /** @type {Set<string>} */
     const labels = new Set();
 
     for (const [li, leg] of legs) {
@@ -361,26 +436,26 @@ export function basisVersionFindings(fm, findings) {
         /* judged by R11's arm, its findings C-21.3; or by the derived arm just run */
       } else if (typeof t !== 'string' || !BUNDLE_ID_RE.test(t)) {
         push('VERSION_LEG_NOT_CITABLE', localize('basis-version-grammar.grammar.leg_target_not_canonical', "{place} has a target '{String}' that is not a canonical record id", { place, String: String(String(t).slice(0, 40)) }));
-      } else if (typeof fm?.id === 'string' && t === fm.id) {
+      } else if (typeof doc.id === 'string' && t === doc.id) {
         push('VERSION_LEG_SELF', localize('basis-version-grammar.grammar.leg_rests_on_this_inquiry', "{place} rests on {t}, which is this inquiry: a question is not evidence for its own answer, in any account of it", { place, t: String(t) }));
       } else {
-        const tt = normalizeType(OBJECT_TYPES[t.split('-')[0]]);
+        const tt = normalizeType(OBJECT_TYPES[t.split('-')[0] ?? '']);
         /* R10 (K3873; N1251): a held standard is judged by `inquiry-grammar` R13's arm, never refused for its kind; the grade
            and extent arms then stay silent on a leg it refused (a second complaint about one broken field helps nobody) */
         if (tt === 'standard') standard = standardLegFindings(lbl, leg, findings);
         else if (tt !== 'information' && tt !== 'inquiry')
           push('VERSION_LEG_NOT_CITABLE', localize('basis-version-grammar.grammar.leg_target_kind', "{place} has a target '{t}' that is a {tt}: a leg rests on information, a calculation, a duty occurrence, a derived connection or another inquiry, nothing else (D-184)", { place, t: String(t), tt: String(tt) }));
       }
-      if (!BASIS_ROLES.includes(leg.role))
+      if (!isOneOf(BASIS_ROLES, leg.role))
         push('VERSION_LEG_NOT_CITABLE', localize('basis-version-grammar.grammar.leg_role', "{place} has a role '{String}' that is not one of: {BASIS_ROLES}", { place, String: String(String(leg.role).slice(0, 40)), BASIS_ROLES: String(BASIS_ROLES.join(', ')) }));
       /* the grade and extent arms do not ask a leg on another group's finding (R11's arm refuses either outright) or a
          derived one (its arm did) */
       if (!imported && !derived && !standard) {
-        if (leg.grade !== undefined && leg.grade !== null && !BASIS_GRADES.includes(leg.grade))
+        if (leg.grade !== undefined && leg.grade !== null && !isOneOf(BASIS_GRADES, leg.grade))
           push('VERSION_LEG_NOT_CITABLE', localize('basis-version-grammar.grammar.leg_grade', "{place} has a grade '{String}' that is not one of: {BASIS_GRADES} (absent or null means undetermined, and is STATED as such)", { place, String: String(String(leg.grade).slice(0, 40)), BASIS_GRADES: String(BASIS_GRADES.join(', ')) }));
-        if (leg.grade_axis !== undefined && leg.grade_axis !== null && !GRADE_AXES.includes(leg.grade_axis))
+        if (leg.grade_axis !== undefined && leg.grade_axis !== null && !isOneOf(GRADE_AXES, leg.grade_axis))
           push('VERSION_LEG_NOT_CITABLE', localize('basis-version-grammar.grammar.leg_grade_axis', "{place} has a grade_axis '{String}' that is not one of: {GRADE_AXES}", { place, String: String(String(leg.grade_axis).slice(0, 40)), GRADE_AXES: String(GRADE_AXES.join(', ')) }));
-        if (leg.grade_source !== undefined && leg.grade_source !== null && !GRADE_SOURCES.includes(leg.grade_source))
+        if (leg.grade_source !== undefined && leg.grade_source !== null && !isOneOf(GRADE_SOURCES, leg.grade_source))
           push('VERSION_LEG_NOT_CITABLE', localize('basis-version-grammar.grammar.leg_grade_source', "{place} has a grade_source '{String}' that is not one of: {GRADE_SOURCES}", { place, String: String(String(leg.grade_source).slice(0, 40)), GRADE_SOURCES: String(GRADE_SOURCES.join(', ')) }));
         /* REC-84 / IC-84 (1): THE EXTENT AT THE VERSION'S OWN GRAIN, C-25.10,
            through the SAME function `basis[]` runs — and it is what retires bound
@@ -420,9 +495,10 @@ export function basisVersionFindings(fm, findings) {
        leg naming one naming a declared one. */
 
     /* THE RELATIONSHIP: required, and checked AGAINST the partition. */
-    const rel = typeof rows[i].relationship === 'string' ? rows[i].relationship.trim().toLowerCase() : '';
+    const row = fieldsOf(rows[i]);
+    const rel = typeof row.relationship === 'string' ? row.relationship.trim().toLowerCase() : '';
     if (!VERSION_RELATIONSHIPS.includes(rel)) {
-      push('VERSION_NO_RELATIONSHIP', localize('basis-versions.grammar.basis_versions_i_name_relationship', 'basis_versions[{i}] (\'{name}\').relationship is \'{String}\': every version states how its legs compose — {VERSION_RELATIONSHIPS} — because a version with no relationship field re-ships the flat implicit-AND basis REC-42 corrected, and the two readings give different strengths', { i: String(i), name: String(name), String: String(String(rows[i].relationship).slice(0, 40)), VERSION_RELATIONSHIPS: String(VERSION_RELATIONSHIPS.join(' or ')) }),
+      push('VERSION_NO_RELATIONSHIP', localize('basis-versions.grammar.basis_versions_i_name_relationship', 'basis_versions[{i}] (\'{name}\').relationship is \'{String}\': every version states how its legs compose — {VERSION_RELATIONSHIPS} — because a version with no relationship field re-ships the flat implicit-AND basis REC-42 corrected, and the two readings give different strengths', { i: String(i), name: String(name), String: String(String(row.relationship).slice(0, 40)), VERSION_RELATIONSHIPS: String(VERSION_RELATIONSHIPS.join(' or ')) }),
         [localize('basis-version-grammar.grammar.relationship_and_every_ground_is', 'relationship: and — every ground is necessary and the finding is no stronger than its weakest leg'),
          localize('basis-version-grammar.grammar.relationship_or_the_grounds_are', 'relationship: or — the grounds are alternatives, each claimed sufficient on its own by a named member')]);
     } else if (labels.size) {
@@ -435,20 +511,22 @@ export function basisVersionFindings(fm, findings) {
     }
 
     /* DEC-50 / §6.7: THE ATTRIBUTED REGROUP. */
-    const parent = typeof rows[i].derived_from === 'string' ? rows[i].derived_from.trim() : '';
+    const parent = typeof row.derived_from === 'string' ? row.derived_from.trim() : '';
     if (parent && byName.has(parent)) {
+      /** @type {Set<string>} */
       const parentLabels = new Set();
       for (const [, l] of (legsOf.get(parent) || []))
         if (typeof l.ground === 'string' && l.ground.trim()) parentLabels.add(l.ground.trim());
       const sameShape = parentLabels.size === labels.size
         && [...labels].every((x) => parentLabels.has(x));
-      const parentRel = typeof rows[byName.get(parent)].relationship === 'string'
-        ? rows[byName.get(parent)].relationship.trim().toLowerCase() : '';
+      const parentRow = fieldsOf(rows[byName.get(parent) ?? -1]);
+      const parentRel = typeof parentRow.relationship === 'string'
+        ? parentRow.relationship.trim().toLowerCase() : '';
       if ((!sameShape || parentRel !== rel) && (labels.size || parentLabels.size)) {
-        const by = rows[i].regroup_by;
-        const note = rows[i].regroup_note;
+        const by = row.regroup_by;
+        const note = row.regroup_note;
         if (typeof by !== 'string' || by.trim() === '' || isMachineIdentity(by)
-            || !ISO_TS_RE.test(String(rows[i].regroup_at || ''))
+            || !ISO_TS_RE.test(String(row.regroup_at || ''))
             || typeof note !== 'string' || note.trim().length < 8)
           push('VERSION_REGROUP_UNATTRIBUTED', localize('basis-versions.grammar.basis_versions_i_name_regroups', 'basis_versions[{i}] (\'{name}\') regroups the partition it inherited from \'{parent}\' and carries no attributed regroup act: DEC-50 licenses no unattributed structural edit, so the version records regroup_by (a named member, never a machine), regroup_at (an ISO timestamp) and regroup_note (the reason)', { i: String(i), name: String(name), parent: String(parent) }),
             ['record regroup_by, regroup_at and regroup_note on this version',
@@ -461,17 +539,19 @@ export function basisVersionFindings(fm, findings) {
 /* THE CANONICAL FORM is line-oriented with a fixed field order and a fixed separator, and every value is escaped so
    the encoding is INJECTIVE: two different compositions cannot canonicalise to one string, which is the whole property
    a freeze rests on. Backslash first, then tab and newline, in that order. */
+/** @param {unknown} v @returns {string} */
 function canon(v) {
   return String(v ?? "").replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\n/g, "\\n");
 }
 
 /* R3, R7: the type a leg's target names. A calculation's id is a row, an occurrence ref and a derived connection's id are
    no bundle's, so each is named for what it is; any other target by its id's prefix. */
+/** @param {unknown} target @returns {string} */
 function legTargetType(target) {
   const t = String(target || "").trim();
   if (parseOccurrenceRef(t) !== null) return "occurrence";
   if (DERIVED_CONNECTION_ID_RE.test(t)) return "derived_connection";
-  return normalizeType(OBJECT_TYPES[t.split("-")[0]]) ?? "";
+  return normalizeType(OBJECT_TYPES[t.split("-")[0] ?? ""]) ?? "";
 }
 
 /** R5: the document's version block, normalised into the rows the two tables take, each with its legs, grounds and
@@ -479,22 +559,28 @@ function legTargetType(target) {
  *  ordinal that makes it addressable, so reordering legs IS a change to the composition. What happened TO a version
  *  (state, hidden, who moved it, its affirmation and regroup, author, at, run) is outside the composition, so the
  *  freeze does not shut the state machine. `kind` and a leg's referent are emitted only when present, so every
- *  composition frozen before they existed stays byte-identical. */
+ *  composition frozen before they existed stays byte-identical.
+ *  @param {FrontValue | undefined} fm the document's front matter; a missing or non-object one holds no version
+ *  @returns {Version[]} */
 export function versionsIn(fm) {
-  const rows = Array.isArray(fm?.basis_versions) ? fm.basis_versions : [];
-  const legRows = Array.isArray(fm?.basis_version_legs) ? fm.basis_version_legs : [];
-  const groundRows = Array.isArray(fm?.basis_version_grounds) ? fm.basis_version_grounds : [];
+  const doc = fieldsOf(fm);
+  const rows = Array.isArray(doc.basis_versions) ? doc.basis_versions : [];
+  const legRows = Array.isArray(doc.basis_version_legs) ? doc.basis_version_legs : [];
+  const groundRows = Array.isArray(doc.basis_version_grounds) ? doc.basis_version_grounds : [];
+  /** @param {unknown} x @returns {string | null} */
   const str = (x) => (typeof x === "string" && x.trim() !== "" ? x.trim() : null);
+  /** @type {Version[]} */
   const out = [];
   for (let i = 0; i < rows.length; i++) {
     const v = rows[i];
     if (!v || typeof v !== "object" || Array.isArray(v)) continue;
     const name = str(v.name);
     if (name === null) continue;
+    /** @type {VersionLeg[]} */
     const legs = [];
     for (let li = 0; li < legRows.length; li++) {
       const l = legRows[li];
-      if (!l || typeof l !== "object" || str(l.version) !== name) continue;
+      if (!l || typeof l !== "object" || Array.isArray(l) || str(l.version) !== name) continue;
       legs.push({
         /* The row's index in `basis_version_legs[]`, so the projection finds this leg in the content plan resolved
            over the raw array. Not a column and not part of the composition. */
@@ -526,8 +612,9 @@ export function versionsIn(fm) {
       });
     }
     const grounds = groundRows
-      .filter((g) => g && typeof g === "object" && str(g.version) === name && str(g.ground) !== null)
-      .map((g) => ({ ground: str(g.ground), asserted_by: str(g.asserted_by),
+      .filter((g) => g && typeof g === "object" && str(fieldsOf(g).version) === name && str(fieldsOf(g).ground) !== null)
+      .map(fieldsOf)
+      .map((g) => ({ ground: str(g.ground) ?? "", asserted_by: str(g.asserted_by),
                      at: str(g.at), statement: typeof g.statement === "string" ? g.statement : null }))
       .sort((a, b) => (a.ground < b.ground ? -1 : a.ground > b.ground ? 1 : 0));
     const c = canon;
@@ -577,7 +664,9 @@ export function versionsIn(fm) {
 
 /** R6: whether a held composition and an offered one are the same version. A composition stored before the
  *  `leg_capture` line existed (K182) is compared with the offered one's `leg_capture` lines left out: that stored form
- *  never froze the pin, so its first re-projection adds the line instead of freezing the version shut. */
+ *  never froze the pin, so its first re-projection adds the line instead of freezing the version shut.
+ *  @param {unknown} held the composition stored @param {unknown} offered the composition offered
+ *  @returns {boolean} */
 export function sameComposition(held, offered) {
   if (held === offered) return true;
   const h = String(held ?? "");
@@ -591,11 +680,17 @@ export function sameComposition(held, offered) {
  *  and a blank one are different documents); a ground with no label is dropped; a ground is asserted by the author, or
  *  by the explicit no-claim value when the author is a machine (PL-19 / DEC-65: a machine's stamp never stands where a
  *  member's has to); a leg cites the whole document (`extent_kind: document`) and carries its pinned capture when it
- *  names one (D-595). It normalises no further than the document does. */
+ *  names one (D-595). It normalises no further than the document does.
+ *  @param {Submission} [submission] an object or absent; `grounds` and `legs` arrays when given
+ *  @returns {AsWritten}
+ *  @throws {TypeError} when `submission` is null, or `grounds` or `legs` is given and is not an array */
 export function versionAsWritten({ kind, name, description, claim, relationship, derived_from, run, author, at, level,
                                    observed_at, grounds, legs } = {}) {
+  /** @param {unknown} x @returns {string} */
   const fs = (x) => fmSafe(x);
+  /** @param {unknown} x @returns {boolean} */
   const blank = (x) => !(typeof x === "string" && x.trim() !== "");
+  /** @param {unknown} x @returns {string | null} */
   const opt = (x) => (blank(x) ? null : fs(x));
   return {
     version: {
@@ -605,7 +700,7 @@ export function versionAsWritten({ kind, name, description, claim, relationship,
       level: opt(level), observed_at: opt(observed_at),
     },
     grounds: (grounds || []).filter((g) => g && !blank(g.ground)).map((g) => ({
-      ground: fs(g.ground), asserted_by: isMachineIdentity(author) ? SUFFICIENCY_UNCLAIMED : fs(author ?? ""),
+      ground: fs(g?.ground), asserted_by: isMachineIdentity(author) ? SUFFICIENCY_UNCLAIMED : fs(author ?? ""),
       at: fs(at), statement: opt(g?.statement) })),
     legs: (legs || []).map((l) => ({
       target: fs(l?.target), role: fs(String(l?.role ?? "supports")),
@@ -613,13 +708,16 @@ export function versionAsWritten({ kind, name, description, claim, relationship,
       grade_source: opt(l?.grade_source), note: opt(l?.note), date: opt(l?.date),
       /* a leg on another group's finding names its edition and carries no extent (inquiry-grammar R11; N522) */
       ...(isImportedRef(l?.target)
-        ? { target_edition: Number.isInteger(l?.target_edition) ? l.target_edition : opt(l?.target_edition == null ? null : String(l.target_edition)) }
-        : { extent_kind: "document", ...(blank(l?.extent_capture) ? {} : { extent_capture: fs(l.extent_capture) }) }) })),
+        ? { target_edition: typeof l?.target_edition === "number" && Number.isInteger(l.target_edition) ? l.target_edition
+            : opt(l?.target_edition == null ? null : String(l.target_edition)) }
+        : { extent_kind: /** @type {'document'} */ ("document"), ...(blank(l?.extent_capture) ? {} : { extent_capture: fs(l?.extent_capture) }) }) })),
   };
 }
 
 /** R6: which FIELD moved, for the freeze's refusal — a member told "this changed" without being told what is left to
- *  re-derive the diff the module has already computed. */
+ *  re-derive the diff the module has already computed.
+ *  @param {unknown} before @param {unknown} after
+ *  @returns {string} */
 export function compositionDiff(before, after) {
   const a = String(before).split("\n"), b = String(after).split("\n");
   const n = Math.max(a.length, b.length);
@@ -641,21 +739,32 @@ export function compositionDiff(before, after) {
  *  early (record-core R67) changes no finding. */
 export const BASIS_VERSION_GRAMMAR = Object.freeze({
   ids: Object.freeze(["C-2.8"]),
+  /** @param {InquiryCtx | null | undefined} ctx read for `fm`, the document's front matter
+   *  @param {Finding[]} findings pushed to in place
+   *  @returns {undefined} */
   arm(ctx, findings) {
     if (normalizeType(ctx?.fm?.object_type) !== "inquiry") return;
-    basisVersionFindings(ctx.fm, findings);
+    basisVersionFindings(ctx?.fm, findings);
   },
 });
 
+/** @type {WeakSet<object>} */
 const grammarRegistered = new WeakSet();
+/** As `record && typeof record.registerGrammar === "function"` reads it. @param {unknown} v @returns {v is GrammarSeam} */
+const hasSeam = (v) => ((typeof v === "object" && v !== null) || typeof v === "function") && "registerGrammar" in v
+  && typeof v.registerGrammar === "function";
 
 /** R6: registers `BASIS_VERSION_GRAMMAR` with `record` as `module` (default `basis-versions`: the registrant is unchanged by
  *  the split, so record-core's `module`, `heldBy` and `grammars()` answers stay what they were), once per record, `inquiry-grammar`'s first
  *  (its R6 registration is idempotent), so module order is registration order (K775 (2)) whoever reaches this first. A
  *  record with no seam (a test's stand-in) is left alone; a refusal is a wiring defect and throws, as
- *  `inquiry-grammar`'s does. Answers record-core's answer, or `null` when nothing was registered. */
+ *  `inquiry-grammar`'s does. Answers record-core's answer, or `null` when nothing was registered.
+ *  @param {unknown} record the record, or a stand-in with no seam
+ *  @param {string} [module] the registrant; absent is `basis-versions`
+ *  @returns {Registration | null | undefined}
+ *  @throws {Error} when record-core refuses the registration */
 export function registerBasisVersionGrammar(record, module = "basis-versions") {
-  if (!record || typeof record.registerGrammar !== "function" || grammarRegistered.has(record)) return null;
+  if (!hasSeam(record) || grammarRegistered.has(record)) return null;
   registerInquiryGrammar(record);
   const answer = record.registerGrammar(module, BASIS_VERSION_GRAMMAR);
   if (answer && answer.ok === false)
