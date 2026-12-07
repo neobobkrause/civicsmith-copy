@@ -7,22 +7,49 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, stubOf, bucket, sha } from "./fixture.mjs";
 import { bindPublishedPlane, publishedRoutes } from "../../../src/publication/worker.mjs";
+/** @import { DoorAnswer } from "../../../src/public-read/door.mjs" */
+/** @import { Bucket } from "./fixture.mjs" */
+/** A test world. @typedef {ReturnType<typeof world>} World */
+/** An answer's object, read member by member. @typedef {{readonly [key: string]: unknown}} Fields */
+/** @param {unknown} v @returns {v is Fields} */
+const isFields = (v) => !!v && typeof v === "object";
+/** `v`'s members, as reading one of `v` reads them: a TypeError on null or undefined, none on any other value.
+ *  @param {unknown} v @returns {Fields} */
+const rec = (v) => {
+  if (v === null || v === undefined) throw new TypeError(`cannot read a member of ${v}`);
+  return isFields(v) ? v : {};
+};
 
-class StoreSilent extends Error { constructor(op) { super(op); this.op = op; } }
+class StoreSilent extends Error {
+  /** @type {string} */
+  op;
+  /** @param {string} op */
+  constructor(op) { super(op); this.op = op; }
+}
+/** @param {object} o @param {number} [status] */
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
-bindPublishedPlane({
+/* the plane's helpers, `StoreSilent` handed beside them as before (the binding reads only its own keys) */
+const PLANE = {
   json, StoreSilent, STORE_SILENT_REASON: "STORE_DID_NOT_ANSWER", STORE_SILENT_DETAIL: "silent", PUBLISHED_STORE: "bio",
-  doAnswer: async (res) => { let out = null; try { out = await (await res).json(); } catch { out = null; }
-                             return out && out.ok === true ? { answered: true, result: out.result } : { answered: false }; },
+  doAnswer: /** @param {Promise<Response>} res @returns {Promise<DoorAnswer>} */
+            async (res) => {
+              /** @type {unknown} */
+              let out = null; try { out = await (await res).json(); } catch { out = null; }
+              return out && typeof out === "object" && "ok" in out && out.ok === true ? { answered: true, result: "result" in out ? out.result : undefined } : { answered: false }; },
+  /** @param {string} op */
   storeSilent: (op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502),
+  /** @param {string} op @param {string} argument @param {string} shape @param {string} [error] */
   requiredArgument: (op, argument, shape, error) => ({ ok: false, reason: "REQUIRED_ARGUMENT_MISSING", op, argument, shape, error }),
-});
+};
+bindPublishedPlane(PLANE);
 
+/** @param {World} w @param {{PUBLISHED: Bucket}} env @param {string} op @param {{[name: string]: unknown}} q */
 const call = async (w, env, op, q) => {
   const url = new URL(`https://plane/?op=${op}`);
   for (const [k, v] of Object.entries(q)) url.searchParams.set(k, String(v));
   return publishedRoutes({ op, url, env, stub: stubOf(w) });
 };
+/** @param {Response} res */
 const answer = async (res) => ({ status: res.status, headers: [...res.headers], body: new Uint8Array(await res.arrayBuffer()) });
 
 const F = "INQ-2026-0001";
@@ -42,6 +69,7 @@ function publishedCase() {
   return { w, env, pin, text };
 }
 /* every case form of a lowercase hash: upper, and mixed in two phases */
+/** @param {string} h */
 const forms = (h) => [h.toUpperCase(), [...h].map((c, i) => (i % 2 ? c.toUpperCase() : c)).join(""),
                       [...h].map((c, i) => (i % 2 ? c : c.toUpperCase())).join("")];
 
@@ -64,7 +92,7 @@ test("R5 (T46) the Worker's publishedbytes lowercases a 64-hex sha256 in upper o
   for (const f of forms(never))
     assert.deepEqual(await answer(await call(w, env, "publishedbytes", { sha256: f })), neverLower,
                      "a never-existed hash in any case answers the same bytes, naming its lowercase form");
-  assert.equal(JSON.parse(new TextDecoder().decode(neverLower.body)).sha256, never);
+  assert.equal(rec(JSON.parse(new TextDecoder().decode(neverLower.body))).sha256, never);
   /* a container served by its manifest's hash, asked in upper case */
   const manifest = { format: "bio-case/1", files: [] };
   const mBytes = new TextEncoder().encode(JSON.stringify(manifest));
@@ -82,7 +110,7 @@ test("R5 (T46) controls: what is not 64 hexadecimal digits is still the required
                      pin.slice(0, 63) + "g", pin.slice(0, 63) + "G", " " + pin, "", "NOT-A-HASH"]) {
     const r = await call(w, env, "publishedbytes", { sha256: bad });
     assert.equal(r.status, 400, JSON.stringify(bad));
-    assert.equal((await r.json()).reason, "REQUIRED_ARGUMENT_MISSING");
+    assert.equal(rec(await r.json()).reason, "REQUIRED_ARGUMENT_MISSING");
   }
 });
 
