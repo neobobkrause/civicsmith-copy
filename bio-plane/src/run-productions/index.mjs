@@ -51,7 +51,8 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { InquiryHost } from "../inquiry/index.mjs" */
 /** @import { AiRuns } from "../ai-runs/index.mjs" */
 /** @import { Strength } from "../strength/index.mjs" */
-/** @import { BasisVersions } from "../basis-versions/index.mjs" */
+/** @import { AppendVersionArgs, AppendVersionAnswer, BasisVersionsAnswer, BasisVersionsRefusal, CandidateRead, MachinePassageRead, SlotRegistered } from "../basis-versions/index.mjs" */
+/** @import { ListenerRefused } from "../member-roster/index.mjs" */
 /** @import { ReadingPosition } from "../textchain.mjs" */
 /** @import { FrontValue } from "../record-grammar/frontmatter.mjs" */
 /** @import { QuoteFigure, MintRatio, ProposedRef } from "../extractrun.mjs" */
@@ -66,6 +67,12 @@ import { word, localize } from "../setup-words/index.mjs";
  *  @typedef {{unitsOf: (captureSha: unknown) => {readonly units?: ReadonlyArray<TextUnit | null | undefined> | null, readonly state?: unknown} | null | undefined}} ExtractionUsed */
 /** What this module asks of `leg-earning`: a capture's earned ceiling in the earned registry (its R1; K2496), read guarded.
  *  @typedef {{earned: (subjectEntity: string | null | undefined, targetIds: string[]) => {readonly earned?: {readonly capture?: {readonly [id: string]: {readonly grade?: unknown} | undefined}}} | null | undefined}} LegEarningUsed */
+/** What this module asks of `basis-versions`: the write of a suggested version (its R28; R4), the read-back of a
+ *  question's versions (R5), and the two registration slots it fills (its R40, R14; its R49, R25).
+ *  @typedef {{appendVersion(args?: AppendVersionArgs): AppendVersionAnswer,
+ *    basisVersions(args?: {id?: unknown, limit?: unknown, offset?: unknown, viewer?: unknown, project?: unknown}): BasisVersionsAnswer | BasisVersionsRefusal,
+ *    onCandidates(module: string | null, fn: CandidateRead | string | null): SlotRegistered | ListenerRefused,
+ *    onMachinePassage(module: string | null, fn: MachinePassageRead | string | null): SlotRegistered | ListenerRefused}} BasisVersionsUsed */
 /** The Durable Object's state as this module reads it and hands it to the factories of the modules it uses (K61): its
  *  storage, whose SQL holds the tables, in the shape every one of those factories accepts.
  *  @typedef {CitationHost & LegEarningHost & InquiryHost & StepsHost} RunProductionsHost */
@@ -82,7 +89,7 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {AiRuns} aiRuns
  * @property {Strength} strength
  * @property {Citation} citation
- * @property {BasisVersions} basisVersions
+ * @property {BasisVersionsUsed} basisVersions
  * @property {ExtractionUsed | null} [extraction]
  * @property {Steps | null} [steps]
  * @property {AiAccounts | null} [aiAccounts]
@@ -101,7 +108,7 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {AiRuns | undefined} [aiRuns]
  * @property {Strength | undefined} [strength]
  * @property {Citation | undefined} [citation]
- * @property {BasisVersions | undefined} [basisVersions]
+ * @property {BasisVersionsUsed | undefined} [basisVersions]
  * @property {ExtractionUsed | null | undefined} [extraction]
  * @property {Steps | null | undefined} [steps]
  * @property {AiAccounts | null | undefined} [aiAccounts]
@@ -376,7 +383,7 @@ export class RunProductions {
   /** @type {AiRuns} */ aiRuns;
   /** @type {Strength} */ strength;
   /** @type {Citation} */ citation;
-  /** @type {BasisVersions} */ basisVersions;
+  /** @type {BasisVersionsUsed} */ basisVersions;
   /** @type {ExtractionUsed | null} */ extraction;
   /** @type {Steps | null} */ steps;
   /** @type {AiAccounts | null} */ aiAccounts;

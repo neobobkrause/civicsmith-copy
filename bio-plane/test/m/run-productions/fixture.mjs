@@ -480,9 +480,11 @@ export function world({ strengthPair = null, real = false, aiRuns: aiRunsGiven, 
                                         (with private members) is what run-productions names for the dep. */
                                      ...(aiRunsGiven === null ? {} : { aiRuns: unstatedStandIn(aiRuns) }),
                                      /* `realBasisVersions`: its own factory, so R25 registers with its real R49 slot.
-                                        basis-versions' stand-in, and the inquiry handed to its factory, left unstated:
-                                        its class holds private members, and its `inquiry` dep is stated as the reads
-                                        inquiry's class answers, which inquiry's own stand-in here does not hold. */
+                                        The inquiry handed to that factory is left unstated: basis-versions states its
+                                        `inquiry` dep as the reads inquiry's class answers, which inquiry's own stand-in
+                                        here does not hold. basis-versions' own stand-in is left unstated too: it takes
+                                        and answers the rows these tests write, not basis-versions' whole stated kinds
+                                        (AppendVersionArgs, AppendVersionAnswer). */
                                      basisVersions: realBasisVersions
                                        ? realBasisVersionsOf(host, { record, membership, content, inquiry: unstatedStandIn(inquiry) })
                                        : unstatedStandIn(basisVersions),
