@@ -7,7 +7,7 @@ import { seeded, V } from "./fixture.mjs";
 
 /** A source registered through `watchSetOf`'s intent. @typedef {{kind: string, reader: ProposalReader}} SourceKept */
 /** A `watchSet` asked of `watchSetOf`'s intent, as `calls` records it. @typedef {{project: string | undefined, after: SqlValue}} WatchCall */
-/** A `watchSet` question: the project, the cursor to read after, and the page. @typedef {{project?: string | undefined, after?: SqlValue, limit?: number | null}} WatchAsk */
+/** A `watchSet` question: the project, the cursor to read after, and the page. @typedef {{project?: string | undefined, after?: SqlValue | undefined, limit?: number | null}} WatchAsk */
 /** A `gaps` or `progress` question. @typedef {{project?: string | undefined, viewer?: string | undefined}} ProjectAsk */
 
 /** An answer that must be accepted (`ok` true), else the fixture throws naming it.
@@ -24,7 +24,9 @@ const must = (r, what) => {
  *  are its real answers to `gaps` and `watchSet` for the project; `captures` the digests `watch` names. */
 export async function intentWorld() {
   const w = seeded();
-  for (const [id, kind] of [["ENT-1", "body"], ["ENT-2", "office"]]) w.entity(id, kind);
+  /** @type {[string, string][]} */
+  const kinds = [["ENT-1", "body"], ["ENT-2", "office"]];
+  for (const [id, kind] of kinds) w.entity(id, kind);
   w.relate("ENT-2", "ENT-1", "member_of");
   w.define();
   await w.thread("ENT-1", { need: "A", award: "B" });
@@ -86,6 +88,7 @@ export async function watchSetOf(held = {}, { throwsFor = [], page = null } = {}
     must(w.i.setCondition({ project: id, reason: "Measured by the record.", author: viewer, viewer,
       condition: { progression: "watched", entity, required: { grade: "B", stages: ["doc"] }, satisfied: { share: 50 } } }), "condition");
   }
+  /** @type {Set<string | undefined>} */
   const unreadable = new Set(throwsFor.map((name) => projects[name] ?? name));
   /** @type {WatchCall[]} */
   const calls = [];
@@ -133,10 +136,11 @@ export function retiredWorld() {
   const mine = declare("member", "bob", "Learn the codes");
   /** @type {{[aspiration: string]: string}} */
   const taught = { [retired]: "Signatories are in the minutes, not the register.", [mine]: "Codes are learned by use." };
+  const retiredEnds = ["The register was sealed.", "The clerk had no copy."];
   /** @type {{[aspiration: string]: string[]}} */
-  const deadEnds = { [retired]: ["The register was sealed.", "The clerk had no copy."], [mine]: [] };
-  must(w.i.recordDeadEnd({ aspiration: retired, note: deadEnds[retired][0], author: viewer }), "dead end");
+  const deadEnds = { [retired]: retiredEnds, [mine]: [] };
+  must(w.i.recordDeadEnd({ aspiration: retired, note: retiredEnds[0], author: viewer }), "dead end");
   for (const id of [retired, mine]) must(w.i.retireAspiration({ aspiration: id, taught: taught[id], author: viewer }), "retire");
-  must(w.i.recordDeadEnd({ aspiration: retired, note: deadEnds[retired][1], author: viewer }), "dead end after retirement");
+  must(w.i.recordDeadEnd({ aspiration: retired, note: retiredEnds[1], author: viewer }), "dead end after retirement");
   return { world: w, intent: w.i, project: w.P, viewer, held, retired, mine, taught, deadEnds };
 }

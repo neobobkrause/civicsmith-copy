@@ -7,6 +7,7 @@ import { INTENT_CHECKS } from "../../../src/intent/index.mjs";
 test("R6 R7 R15: intentWorld is the real intent over a condition with one gap; its gaps and watchSet are the real answers, which the same calls give again, and a source registers once", async () => {
   const f = await intentWorld();
   assert.equal(f.gaps.ok, true);
+  assert.ok("gaps" in f.gaps && "truncated" in f.gaps, "the gaps are read");
   assert.deepEqual(f.gaps.gaps.map((g) => g.basis.entity), ["ENT-2"], "ENT-2 lacks its award");
   assert.equal(f.gaps.truncated, false);
   assert.deepEqual(f.watch.progressions, ["proc"]);

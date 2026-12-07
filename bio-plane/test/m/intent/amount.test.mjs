@@ -6,29 +6,52 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { amountShape, AMOUNT_FACTS_MAX } from "../../../src/intent/index.mjs";
 import { seeded, V, ZONE } from "./fixture.mjs";
+/** @import { ProgressAnswer, ProgressComputed, MatchedInstance, ShortInstance, UndeterminedInstance, AmountAnswer } from "../../../src/intent/index.mjs" */
+/** @import { FrontMap, FrontValue } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { World, Seeded } from "./fixture.mjs" */
+/** A seeded world with `set`, a condition set by bob and progress read back. @typedef {Seeded & {set: (c: unknown) => ProgressComputed}} Measured */
+/** One instance progress lists, of any of its three lists. @typedef {MatchedInstance | ShortInstance | UndeterminedInstance} Listed */
 
 const PERIOD = { from: "2025-07-01", to: "2026-06-30", precision: "day", zone: ZONE };
+/** @param {unknown} amount @param {{[key: string]: unknown}} [extra] */
 const condOf = (amount, extra = {}) => ({ progression: "proc", entity: "ENT-1", relation: "member_of",
   filter: { amount }, required: { grade: null, stages: ["need"] }, satisfied: { share: 50 }, ...extra });
+/** Progress computed, as each read here expects. @param {ProgressAnswer} r @returns {ProgressComputed} */
+const computed = (r) => { assert.ok("computable" in r && r.computable === true, JSON.stringify(r)); return r; };
+/** A front-matter value that is a map. @param {FrontValue | undefined} v @returns {FrontMap} */
+const asMap = (v) => { assert.ok(v && typeof v === "object" && !Array.isArray(v), JSON.stringify(v)); return v; };
+/** @param {World} w @param {string} id @returns {FrontMap} */
+const fmOf = (w, id) => { const m = w.fm(id); assert.ok(m, id); return m; };
+/** @param {World} w @param {string} id @returns {string} */
+const textOf = (w, id) => { const t = w.text(id); assert.ok(t !== null, id); return t; };
 
 /* ENT-1 the condition's entity; ENT-2 … ENT-4 stand in member_of to it; each a contract (a kind a money fact may concern,
    money R1) with its `need` placed. */
+/** @returns {Promise<Measured>} */
 async function measured() {
   const w = seeded();
   for (const id of ["ENT-1", "ENT-2", "ENT-3", "ENT-4"]) w.entity(id, "contract");
   for (const id of ["ENT-2", "ENT-3", "ENT-4"]) w.relate(id, "ENT-1", "member_of");
   w.define();
   for (const id of ["ENT-1", "ENT-2", "ENT-3", "ENT-4"]) await w.thread(id, { need: "A" });
-  w.set = (c) => {
+  /** @param {unknown} c @returns {ProgressComputed} */
+  const set = (c) => {
     const r = w.i.setCondition({ reason: "Measured by the money.", project: w.P, condition: c, author: V("bob"), viewer: V("bob") });
     assert.equal(r.ok, true, JSON.stringify(r));
-    return w.i.progress({ project: w.P, viewer: V("bob") });
+    return computed(w.i.progress({ project: w.P, viewer: V("bob") }));
   };
-  return w;
+  return Object.assign(w, { set });
 }
+/** @param {Listed[]} xs */
 const ids = (xs) => xs.map((x) => x.entity_id).sort();
-const all = (r) => [...r.instances.meeting, ...r.short, ...r.undetermined];
-const row = (r, id) => all(r).find((x) => x.entity_id === id);
+/** @param {ProgressAnswer} r @returns {Listed[]} */
+const all = (r) => { const c = computed(r); return [...c.instances.meeting, ...c.short, ...c.undetermined]; };
+/** @param {ProgressAnswer} r @param {string} id @returns {Listed} */
+const row = (r, id) => { const x = all(r).find((x) => x.entity_id === id); assert.ok(x, id); return x; };
+/** The amount answered beside an instance. @param {ProgressAnswer} r @param {string} id @returns {AmountAnswer} */
+const amountOf = (r, id) => { const a = amountOf(r, id); assert.ok(a, id); return a; };
+/** Why an instance is undetermined. @param {ProgressAnswer} r @param {string} id @returns {string} */
+const whyOf = (r, id) => { const x = row(r, id); assert.ok("why" in x && typeof x.why === "string", id); return x.why; };
 
 test("R31 R4 the amount filter passes an instance whose money facts total within the bounds, inclusive, and excludes one whose total lies outside; the total is answered beside the instance with the facts it rests on", async () => {
   const w = await measured();
@@ -40,7 +63,7 @@ test("R31 R4 the amount filter passes an instance whose money facts total within
   assert.equal(r.matched, 2, "ENT-2 and ENT-3 lie outside the bounds and are excluded, as an entity_kind miss is");
   assert.deepEqual(ids(r.instances.meeting), ["ENT-1", "ENT-4"]);
   assert.equal(r.satisfied, true);
-  const a = row(r, "ENT-1").amount;
+  const a = amountOf(r, "ENT-1");
   assert.equal(a.passes, true);
   assert.deepEqual(a.total, { value: "1000.00", sign: "+", precision: "exact", currency: "USD" });
   assert.deepEqual(a.facts, [f1, f2].sort(), "the facts the total rests on, in moneyOf's order (period, then id)");
@@ -49,8 +72,8 @@ test("R31 R4 the amount filter passes an instance whose money facts total within
   assert.deepEqual(ids(w.set(condOf({ min: "1000.005", currency: "USD" })).instances.meeting), ["ENT-2"]);
   /* a negative total, signed facts netted */
   w.fact("ENT-2", "2000.02", { sign: "-" });
-  assert.equal(row(w.set(condOf({ max: "-1000", currency: "USD" })), "ENT-2").amount.total.value, "1000.01");
-  assert.equal(row(w.set(condOf({ max: "-1000", currency: "USD" })), "ENT-2").amount.total.sign, "-");
+  assert.equal(amountOf(w.set(condOf({ max: "-1000", currency: "USD" })), "ENT-2").total.value, "1000.01");
+  assert.equal(amountOf(w.set(condOf({ max: "-1000", currency: "USD" })), "ENT-2").total.sign, "-");
 });
 
 test("R31 the total is taken in exact decimals, never floating point: 0.1 and 0.2 total 0.3, which a bound of 0.3 holds", async () => {
@@ -60,7 +83,7 @@ test("R31 the total is taken in exact decimals, never floating point: 0.1 and 0.
   const r = w.set(condOf({ min: "0.3", max: "0.3", currency: "USD" }, { relation: null }));
   assert.equal(r.matched, 1);
   assert.equal(r.meeting, 1);
-  assert.equal(row(r, "ENT-1").amount.total.value, "0.3");
+  assert.equal(amountOf(r, "ENT-1").total.value, "0.3");
   /* large figures stay exact */
   w.fact("ENT-1", "9007199254740993.01");
   const big = w.set(condOf({ min: "9007199254740993.31", max: "9007199254740993.31", currency: "USD" }, { relation: null }));
@@ -73,7 +96,7 @@ test("R31 the facts read are those moneyOf answers for the instance's entity in 
   w.fact("ENT-1", "5000", { kind: "expenditure" });
   w.fact("ENT-1", "7000", { phase: "adopted", stage: undefined });
   w.fact("ENT-1", "9000", { period: { from: "2024-07-01", to: "2025-06-30", precision: "day", zone: ZONE } });
-  const only = (amount) => row(w.set(condOf({ max: "100000", currency: "USD", ...amount }, { relation: null })), "ENT-1").amount;
+  const only = (amount) => amountOf(w.set(condOf({ max: "100000", currency: "USD", ...amount }, { relation: null })), "ENT-1");
   const narrowed = only({ kinds: ["payment"], phases: ["actual"], period: PERIOD });
   assert.equal(narrowed.passes, true);
   assert.equal(narrowed.total.value, "100");
@@ -85,7 +108,7 @@ test("R31 the facts read are those moneyOf answers for the instance's entity in 
   const w2 = await measured();
   w2.fact("ENT-1", "300", { period: { fiscal: "FY2025-26" } });
   w2.fact("ENT-1", "50", { period: { fiscal: "FY2023-24" } });
-  const fy = row(w2.set(condOf({ max: "1000", currency: "USD", period: { fiscal: "FY2025-26" } }, { relation: null })), "ENT-1").amount;
+  const fy = amountOf(w2.set(condOf({ max: "1000", currency: "USD", period: { fiscal: "FY2025-26" } }, { relation: null })), "ENT-1");
   assert.equal(fy.total.value, "300");
   assert.equal(fy.facts.length, 1);
 });
@@ -102,21 +125,21 @@ test("R31 R4 a total summable refuses, a fact whose period is undetermined, a re
   assert.equal(r.short.length, 0);
   assert.deepEqual(ids(r.undetermined), ["ENT-1", "ENT-2", "ENT-3", "ENT-4"]);
   assert.equal(r.satisfied, null, "0 meet, but all four could");
-  const why = (id) => row(r, id).why;
+  const why = (id) => whyOf(r, id);
   assert.match(why("ENT-1"), /SUM_MIXED_KIND/);
-  assert.equal(row(r, "ENT-1").amount.code, "SUM_MIXED_KIND");
+  assert.equal(amountOf(r, "ENT-1").code, "SUM_MIXED_KIND");
   assert.match(why("ENT-2"), /period with no end/);
   assert.match(why("ENT-3"), /CAD/);
   assert.match(why("ENT-4"), /holds no money fact.*never taken as zero/);
   for (const id of ["ENT-1", "ENT-2", "ENT-3", "ENT-4"]) {
-    assert.equal(row(r, id).amount.passes, null);
+    assert.equal(amountOf(r, id).passes, null);
     assert.match(why(id), /^the amount filter is undetermined: /);
   }
-  assert.equal(row(r, "ENT-4").amount.total, null, "no total, not zero");
+  assert.equal(amountOf(r, "ENT-4").total, null, "no total, not zero");
   /* a period money cannot read: its refusal, carried */
   const bad = w.set(condOf({ max: "1000", currency: "USD", period: { from: "the spring", zone: ZONE } }, { relation: null }));
   assert.equal(bad.undetermined.length, 1);
-  assert.equal(row(bad, "ENT-1").amount.code, "MONEY_BAD_PERIOD", "money's own period refusal (money R29)");
+  assert.equal(amountOf(bad, "ENT-1").code, "MONEY_BAD_PERIOD", "money's own period refusal (money R29)");
 });
 
 test("R31 an approximate figure settles nothing; a rounded one or a range is read across its width, settled only when it lies wholly within or wholly outside a bound", async () => {
@@ -126,14 +149,14 @@ test("R31 an approximate figure settles nothing; a rounded one or a range is rea
   w.fact("ENT-3", { low: "100", high: "300" }, { precision: "range", as_read: "$100 to $300" });
   w.fact("ENT-4", "4200000", { precision: "rounded", as_read: "$4.2 million" });
   const r = w.set(condOf({ min: "100", max: "250", currency: "USD" }));
-  assert.match(row(r, "ENT-1").why, /approximate/);
-  assert.equal(row(r, "ENT-2").amount.passes, true, "[100, 200] lies within [100, 250]");
-  assert.deepEqual(row(r, "ENT-2").amount.total, { low: "100", high: "200", sign: "+", precision: "range", currency: "USD" });
-  assert.match(row(r, "ENT-3").why, /across a bound/, "[100, 300] straddles 250");
+  assert.match(whyOf(r, "ENT-1"), /approximate/);
+  assert.equal(amountOf(r, "ENT-2").passes, true, "[100, 200] lies within [100, 250]");
+  assert.deepEqual(amountOf(r, "ENT-2").total, { low: "100", high: "200", sign: "+", precision: "range", currency: "USD" });
+  assert.match(whyOf(r, "ENT-3"), /across a bound/, "[100, 300] straddles 250");
   assert.ok(!all(r).some((x) => x.entity_id === "ENT-4"), "4.2 million lies wholly above 250: excluded");
   /* 4.2 million stands for 4,150,000 to 4,250,000: a max inside that width settles nothing */
   const near = w.set(condOf({ max: "4200000", currency: "USD" }, { entity: "ENT-4", relation: null }));
-  assert.match(row(near, "ENT-4").why, /across a bound/);
+  assert.match(whyOf(near, "ENT-4"), /across a bound/);
   assert.equal(w.set(condOf({ max: "4250000", currency: "USD" }, { entity: "ENT-4", relation: null })).meeting, 1);
 });
 
@@ -142,8 +165,8 @@ test("R31 a read moneyOf cuts at its bound makes the instance undetermined, neve
   for (let n = 0; n <= AMOUNT_FACTS_MAX; n++) w.fact("ENT-1", "1");
   const r = w.set(condOf({ max: "1000000", currency: "USD" }, { relation: null }));
   assert.equal(r.undetermined.length, 1);
-  assert.match(row(r, "ENT-1").why, new RegExp(`more than ${AMOUNT_FACTS_MAX} money facts`));
-  assert.equal(row(r, "ENT-1").amount.total, null);
+  assert.match(whyOf(r, "ENT-1"), new RegExp(`more than ${AMOUNT_FACTS_MAX} money facts`));
+  assert.equal(amountOf(r, "ENT-1").total, null);
 });
 
 test("R31 R19 R5 the total is derived on read and never stored: the condition holds the filter only, a read writes nothing, and a new fact moves the answer; every reader's counts are the same, a fact the viewer may not see listed as null (D54: an administrator sees a hidden project's fact only when invited or joined)", async () => {
@@ -171,7 +194,7 @@ test("R31 R19 R5 the total is derived on read and never stored: the condition ho
   assert.equal(after.meeting, 1, "the record moved, and the answer with it");
   /* a fact the viewer may not see is null beside the instance */
   const third = w.fact("ENT-1", "5", {}, { bundle: hidden });
-  const seen = (who) => row(w.i.progress({ project: w.P, viewer: V(who) }), "ENT-1").amount.facts;
+  const seen = (who) => amountOf(w.i.progress({ project: w.P, viewer: V(who) }), "ENT-1").facts;
   assert.equal(seen("alice").length, 2);
   assert.ok(seen("alice").includes(third));
   assert.deepEqual(seen("bob").filter((x) => x === null).length, 1);

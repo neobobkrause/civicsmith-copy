@@ -229,7 +229,7 @@ export function world({ now = NOW, plane = null } = {}) {
   /* the fictional test profile: its time zone is the one local-facts governs, which progressions reads (its R16) */
   record.setSetting("jurisdiction_profiles", ["test-port-ellery"], "test");
   /* provenance's own published fixture: the real one over this record, membership and promotion, with nothing registered */
-  const provenance = registeredHomes({ host, record, membership, promotion }).provenance;
+  const provenance = registeredHomes({ host: unstated(host), record, membership, promotion }).provenance;
   /* events (its R1, R27): a stage document's own date is the dated fact it holds for the capture (progressions R37);
      it reads extents through content and readings through extraction, whose tables the plane's migration makes */
   const extraction = extractionOf(unstated(host), { record, membership, promotion });
@@ -297,7 +297,7 @@ export function world({ now = NOW, plane = null } = {}) {
     requestById: (a) => {
       calls.requestById.push(a);
       const r = requests.find((x) => x.request === a.request);
-      return r && (!r.seenBy || r.seenBy.includes(a.viewer)) ? { ...r } : null;
+      return r && (!r.seenBy || r.seenBy.some((s) => s === a.viewer)) ? { ...r } : null;
     },
   };
   /* money (R31) over the same storage, with provenance's register for its facts' sources; lines is not among intent's
@@ -320,7 +320,7 @@ export function world({ now = NOW, plane = null } = {}) {
       w.held(sha, bundleId);
       const r = events.recordDatedFact({ captureSha: sha, extent: { kind: "document" }, kind: "signed", value: day,
                                          method: "read by a member", by: V("alice") });
-      if (!r.ok) throw new Error(`fixture dated fact refused: ${r.reason}: ${r.detail}`);
+      if (!r.ok) throw new Error(`fixture dated fact refused: ${"reason" in r ? r.reason : undefined}: ${"detail" in r ? r.detail : undefined}`);
       return sha;
     },
     /** A capture registered in `bundleId` (provenance's register, its R48), the bundle an information bundle row. */

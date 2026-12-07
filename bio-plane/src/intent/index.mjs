@@ -54,14 +54,16 @@ import { word, localize } from "../setup-words/index.mjs";
 
 /** @import { FrontMap, FrontValue } from "../record-grammar/frontmatter.mjs" */
 /** @import { RecordCore, RecordContext, SqlHandle, Row, SqlValue, BundleHead, AuditImage, JsonValue, InlineFile, BlobFile } from "../record-core/index.mjs" */
-/** @import { Membership, StoreContext, ExistenceRefusal, NoSuchProjectRefusal } from "../membership/index.mjs" */
-/** @import { PromoteAnswer, StepContext } from "../promotion/index.mjs" */
-/** @import { Entities, EntitiesHost } from "../entities/index.mjs" */
+/** @import { Membership, StoreContext, ExistenceRefusal, NoSuchProjectRefusal, NotTheOwnerRefusal, RowRefusal } from "../membership/index.mjs" */
+/** @import { PromoteAnswer, StepContext, StepRefusal, Refusal as PromotionRefusal } from "../promotion/index.mjs" */
+/** @import { Entities, EntitiesHost, NoSuchEntityRefusal } from "../entities/index.mjs" */
+/** @import { GenericRefusal, ProgressionRefusal, NotADisposition } from "../progressions/checks.mjs" */
+/** @import { PerItemRefusal } from "../record-core/index.mjs" */
 /** @import { Progressions, ProgressionsHost, Instance, ChainLink, ProposalInstance as FeedInstanceOf } from "../progressions/index.mjs" */
-/** @import { Inquiry, InquiryHost, PersonWarning } from "../inquiry/index.mjs" */
-/** @import { AiRuns, RunsHost } from "../ai-runs/index.mjs" */
-/** @import { Retrieval, RetrievalHost } from "../retrieval/index.mjs" */
-/** @import { CaptureRequests, CaptureRequestsHost } from "../capture-requests/index.mjs" */
+/** @import { InquiryHost, PersonWarning, DisposeArgs, Disposed, ActRefusal } from "../inquiry/index.mjs" */
+/** @import { RunsHost } from "../ai-runs/index.mjs" */
+/** @import { RetrievalHost, SelectionArgs, SelectionMade, SelectionRefused } from "../retrieval/index.mjs" */
+/** @import { CaptureRequestsHost } from "../capture-requests/index.mjs" */
 /** @import { Money, Ctx as MoneyHost } from "../money/index.mjs" */
 /** @import { Figure, Dec, Refusal } from "../calc-grammar/decimal.mjs" */
 /** @import { IntentRefusal, RefusalExtra } from "./checks.mjs" */
@@ -74,6 +76,24 @@ import { word, localize } from "../setup-words/index.mjs";
 /** A provider handed whole, or a function answering it on first use (K61). @template T @typedef {T | (() => T)} Lazy */
 /** Anything other than the function a registration asks for, which it refuses.
  *  @typedef {string | number | bigint | boolean | symbol | null | undefined | Obj} NotAFunction */
+/**
+ * What intent asks of `inquiry`: the record's facts for the persons a text names (R32), and its dispose act (R17).
+ * @typedef {Object} IntentInquiry
+ * @property {(ask: { text: string, subject: string | null, viewer: string | null }) => object[]} personFacts
+ * @property {(args: DisposeArgs) => Disposed | ActRefusal} dispose
+ */
+/** What intent asks of `retrieval`: a selection to dispose through (R17). @typedef {{ selectionCreate: (args: SelectionArgs) => Promise<SelectionMade | SelectionRefused> }} IntentRetrieval */
+/** What intent asks of `ai-runs`: a run opened (R18), whose answer it hands back beside its own fields. @typedef {{ open: (args: Obj) => Promise<object> }} IntentAiRuns */
+/** R28: a capture request as intent reads it from a list: its address and target question. @typedef {{ request: string, address?: string, target?: string | null }} RequestRef */
+/** R14: a capture request's outcome as intent reads it by key. @typedef {{ state: string, code?: string | null, capture_sha?: string | null, captured_at?: string | null }} RequestRead */
+/**
+ * What intent asks of `capture-requests`: the open requests (R28), one request by key (R14, its R43) and, where it
+ * offers it, a request's target (R28).
+ * @typedef {Object} IntentCaptureRequests
+ * @property {(filters: { viewer: string, state: string, limit: number }) => { requests: RequestRef[] }} captureRequests
+ * @property {(ask: { request: string, viewer: unknown }) => RequestRead | null} requestById
+ * @property {(request: string) => { target?: string | null } | null} [bundlesOf]
+ */
 /** The Durable Object storage this module reads its own tables through. @typedef {{ readonly sql: SqlHandle }} IntentStorage */
 /**
  * What intent asks of `promotion`: its write (R2, R8–R11, R16, R26) and its step registration (its R39).
@@ -91,10 +111,10 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {IntentPromotion} [promotion]
  * @property {Entities} [entities]
  * @property {Lazy<Progressions>} [progressions]
- * @property {Lazy<Inquiry>} [inquiry]
- * @property {Lazy<AiRuns>} [aiRuns]
- * @property {Lazy<Retrieval>} [retrieval]
- * @property {Lazy<CaptureRequests>} [captureRequests]
+ * @property {Lazy<IntentInquiry>} [inquiry]
+ * @property {Lazy<IntentAiRuns>} [aiRuns]
+ * @property {Lazy<IntentRetrieval>} [retrieval]
+ * @property {Lazy<IntentCaptureRequests>} [captureRequests]
  * @property {Lazy<Money>} [money]
  * @property {(() => string) | null} [now]
  */
@@ -107,10 +127,10 @@ import { word, localize } from "../setup-words/index.mjs";
  * @property {IntentPromotion} promotion
  * @property {Entities} entities
  * @property {Lazy<Progressions>} progressions
- * @property {Lazy<Inquiry> | null} [inquiry]
- * @property {Lazy<AiRuns> | null} [aiRuns]
- * @property {Lazy<Retrieval> | null} [retrieval]
- * @property {Lazy<CaptureRequests> | null} [captureRequests]
+ * @property {Lazy<IntentInquiry> | null} [inquiry]
+ * @property {Lazy<IntentAiRuns> | null} [aiRuns]
+ * @property {Lazy<IntentRetrieval> | null} [retrieval]
+ * @property {Lazy<IntentCaptureRequests> | null} [captureRequests]
  * @property {Lazy<Money> | null} [money]
  * @property {(() => string) | null} [now]
  */
@@ -145,9 +165,10 @@ import { word, localize } from "../setup-words/index.mjs";
  */
 /** R2: a held condition, with who set it, when and why (null for one set before the reason was stored).
  *  @typedef {{ condition: ReadCondition, set_by: FrontValue, set_at: FrontValue, set_reason: FrontValue }} HeldCondition */
+/** R33: one records request answered that no such record exists, as the registered reader answers it. @typedef {{ action?: string | null, ord?: number | null, at?: string | null }} NoneExistsRow */
 /** R33: the reader `actions` registers of records requests answered that no such record exists.
- *  @typedef {(ask: { progression: string, entity: SqlValue | undefined, stage: string, viewer: unknown }) => unknown} NoneExistsReader */
-/** R15: a proposal source's reader. @typedef {(ask: { project: string | null, viewer: unknown }) => unknown} ProposalReader */
+ *  @typedef {(ask: { progression: string, entity: SqlValue | undefined, stage: string, viewer: unknown }) => NoneExistsRow[] | null | undefined} NoneExistsReader */
+/** R15: a proposal source's reader, answering its proposals. @typedef {(ask: { project: string | null, viewer: unknown }) => SourceOffer[] | null | undefined} ProposalReader */
 /** The Durable Object's state, as every module intent reaches on it takes it (`intentOf`).
  *  @typedef {RecordContext & StoreContext & EntitiesHost & ProgressionsHost & InquiryHost & RunsHost & RetrievalHost & CaptureRequestsHost & MoneyHost & { readonly storage?: IntentStorage }} IntentHost */
 /** R31: what `moneyOf` is asked for one instance's `amount` filter.
@@ -155,7 +176,7 @@ import { word, localize } from "../setup-words/index.mjs";
 /** R5: the documents placed at one stage, a bundle id the viewer may not see withheld.
  *  @typedef {{ stage_key: string, documents: { capture_sha: string, bundle_id: string | null, grade: string | null }[] }} StageDocuments */
 /** R33: a required stage met by a records request answered that no such record exists.
- *  @typedef {{ stage: string, action: string, ord: unknown, at: unknown, says: string }} NoneExistsMet */
+ *  @typedef {{ stage: string, action: string, ord: number | null, at: string | null, says: string }} NoneExistsMet */
 /**
  * R4: one matched instance as progress lists it.
  * @typedef {{ entity_id: SqlValue | undefined, entity_label: string | null, grade: string | null, grade_determined: boolean,
@@ -166,11 +187,19 @@ import { word, localize } from "../setup-words/index.mjs";
 /** R4: an undetermined instance, with why. @typedef {MatchedInstance & { why: string }} UndeterminedInstance */
 /** R31: an `amount` filter's bounds and what it rests on. @typedef {{ currency: string, min: string | null, max: string | null, total: Figure | null, facts: (string | null)[] }} AmountBase */
 /** R31: an `amount` filter's answer for one instance: whether its total lies within the bounds, or null with why. @typedef {AmountBase & { passes: boolean | null, why?: string, code?: string }} AmountAnswer */
-/** R10: a departure in force. @typedef {{ aspiration: SqlValue, reason: SqlValue, author: SqlValue, at: SqlValue, notable: true }} Departure */
-/** R28: a capture request as `captureRequests` lists it, as read here. @typedef {{ request?: unknown, target?: unknown, address?: unknown }} RequestRow */
+/** R10: an `intent_departures` row as this module wrote it. @typedef {{ aspiration_id: string, reason: string, author: string, at: string }} DepartureRow */
+/** R10: a departure in force. @typedef {{ aspiration: string, reason: string, author: string, at: string, notable: true }} Departure */
+/** R16: a set-aside act, as `intent_triage` holds it. @typedef {{ proposal_key: string, act: string, project_id: string | null, inquiry_id: string | null, reason: string | null, author: string, at: string }} SetAsideRow */
+/** R16: a proposal set aside, with its reason. @typedef {{ key: string, act: string, project: string | null, inquiry: string | null, reason: string | null, author: string, at: string }} SetAside */
+/** R15, R16: what `proposals` answers.
+ *  @typedef {{ ok: true, project: string | null, proposals: Proposal[], count: number, set_aside: SetAside[], set_aside_limit: number, set_aside_truncated: boolean, projects_limit: number, projects_truncated: boolean } | ProjectRefused} ProposalsAnswer */
+/** R16: an `intent_triage` row as this module wrote it.
+ *  @typedef {{ proposal_key: string, source: string, kind: string | null, act: string, project_id: string | null, inquiry_id: string | null, reason: string | null, grade: string | null, basis_json: string | null, author: string, at: string }} TriageRow */
+/** R28: one subject's open gaps and held aspirations it serves. @typedef {{ kind: string, id: string | null, gaps: string[], aspirations: string[] }} Serves */
+/** R28: what `servesOf` answers. @typedef {{ ok: true, serves: Serves[], truncated: boolean, context_truncated: boolean }} ServesAnswer */
 /** R11: an aspiration as the record holds it. @typedef {{ id: string, scope: FrontValue, owner: FrontValue, statement: string | null, entities: string[], progressions: string[], state: string, author: FrontValue, at: FrontValue }} AspirationView */
 /** R37: a retired aspiration, with what pursuing it taught and its dead ends. @typedef {AspirationView & { taught: string | null, dead_ends: DeadEnd[] }} RetiredAspirationView */
-/** R8: an objective a goal names. @typedef {{ project: FrontValue, by: FrontValue, at: FrontValue }} GoalObjective */
+/** R8: an objective a goal names. @typedef {{ project: FrontValue | undefined, by: FrontValue, at: FrontValue }} GoalObjective */
 /** R8: a goal as the record holds it. @typedef {{ id: string, statement: string | null, bounds: string | null, aspiration: string | null, objectives: GoalObjective[], state: string, closed_reason: string | null, author: FrontValue, at: FrontValue }} GoalView */
 /** R13: two held aspirations naming a common entity or progression. @typedef {{ a: string, b: string, shared: { entities: string[], progressions: string[] }, says: string }} Contact */
 /**
@@ -209,6 +238,53 @@ import { word, localize } from "../setup-words/index.mjs";
  */
 /** R23: a project the viewer may see, or the one answer an absent project gets.
  *  @typedef {{ refused: ProjectRefused, doc?: undefined } | { doc: HeldDoc, refused?: undefined }} ProjectRead */
+/** R16: what an act on a proposal answers beside the act: the question it opened, or progressions' disposition.
+ *  @typedef {{ inquiry?: string | null, surfaced_by?: string, progressions?: { key: unknown, state: unknown, definition_version: unknown } }} TriageExtra */
+/** promotion's refusal of a write, as it answers it. @typedef {PromotionRefusal | StepRefusal} WriteRefused */
+/** membership's answers to an act on a project (R23, its R77, R87). @typedef {ProjectRefused | NotTheOwnerRefusal | (RowRefusal & { project: string, act: string, needs: string })} AuthorityRefused */
+/** R32: the warning an act carried, recorded with her choice. @typedef {PersonWarning & { act: string, choice: string }} RecordedWarning */
+/** R1, R22: what the audit check finds. @typedef {{ check: string, code: string, severity: string, message: string }} IntentAuditFinding */
+/** R2: a condition set or removed. @typedef {{ ok: true, project: string, condition: Condition | null, reason: string, set_by: string, at: string, bundleSha: unknown, warning?: {} }} ConditionSet */
+/** R2: what `setCondition` answers. @typedef {IntentRefusal | NoSuchEntityRefusal | AuthorityRefused | WriteRefused | ConditionSet} SetConditionAnswer */
+/** R8: what `declareGoal` answers. @typedef {IntentRefusal | WriteRefused | { ok: true, goal: string, state: string, aspiration: string | null, author: string, at: string }} DeclareGoalAnswer */
+/**
+ * R8: what `linkObjective` answers.
+ * @typedef {IntentRefusal | AuthorityRefused | WriteRefused | { ok: true, goal: string, project: string, already: true }
+ *   | { ok: true, goal: string, project: string, by: string, at: string }} LinkAnswer
+ */
+/** R8: what `closeGoal` answers. @typedef {IntentRefusal | WriteRefused | { ok: true, goal: string, state: string, reason: string, author: string, at: string }} CloseGoalAnswer */
+/** R8: what `readGoal` answers. @typedef {IntentRefusal | { ok: true, goal: GoalView }} ReadGoalAnswer */
+/** R10: what `departFrom` answers. @typedef {IntentRefusal | AuthorityRefused | { ok: true, project: string, aspiration: string, reason: string, author: string, at: string, notable: true }} DepartAnswer */
+/**
+ * R12, R37: what `aspirationsFor` answers: the retired ones, or those in force with the departures from them.
+ * @typedef {ProjectRefused | { ok: true, project: string | null, member: unknown, retired: true, aspirations: RetiredAspirationView[], limit: number, truncated: boolean }
+ *   | { ok: true, project: string | null, member: unknown, aspirations: AspirationView[], limit: number, truncated: boolean, departures: Departure[],
+ *       departures_limit: number, departures_truncated: boolean, precedence: null, says: string }} AspirationsAnswer
+ */
+/** R13: what `contacts` answers. @typedef {{ ok: true, contacts: Contact[], limit: number, truncated: boolean }} ContactsAnswer */
+/** R14: a triage act under an aspiration's goals. @typedef {{ proposal: string, source: string, kind: string | null, act: string, project: string | null, inquiry: string | null, reason: string | null, grade: string | null, basis: JsonValue, author: string, at: string }} TriagedAct */
+/**
+ * R14: a capture request a triage act named, with its outcome, or why none is shown.
+ * @typedef {{ request: string, outcome: null, why: string }
+ *   | { request: string, outcome: { state: string, code: string | null, capture_sha: string | null, captured_at: string | null } }} RequestOutcome
+ */
+/**
+ * R14: what `pursuitOf` answers.
+ * @typedef {IntentRefusal | { ok: true, aspiration: AspirationView, goals: GoalView[], goals_limit: number, goals_truncated: boolean,
+ *   goals_read_limit: number, goals_read_truncated: boolean, triaged: TriagedAct[], triaged_limit: number, triaged_truncated: boolean,
+ *   capture_requests: RequestOutcome[], requests_limit: number, requests_truncated: boolean, dead_ends: DeadEnd[], taught: string | null }} PursuitAnswer
+ */
+/** R15, R33: what a registration answers. @typedef {IntentRefusal | { ok: true }} ReaderRegistered */
+/** R15: what `registerSource` answers. @typedef {IntentRefusal | { ok: true, kind: string }} SourceRegistered */
+/**
+ * R16: what `triage` answers.
+ * @typedef {IntentRefusal | AuthorityRefused | WriteRefused | GenericRefusal | ProgressionRefusal | NotADisposition<string> | PerItemRefusal
+ *   | (TriageExtra & { ok: true, proposal: string, act: string, project: string | null, reason: string | null, author: string | null, at: string, warning?: RecordedWarning })} TriageAnswer
+ */
+/** R17: what `ageSurfaced` answers. @typedef {{ ok: true, aged: string[], refused: { id: string, reason: unknown }[], interval_days: number, reason: string, limit: number, truncated: boolean }} AgeingAnswer */
+/** R18: what a run working an objective is told. @typedef {{ objective: FrontValue, condition: ReadCondition | null, gaps: Gap[], authority: { kind: string, ref: string }, reason: string }} WorkInstructions */
+/** R18: what `workObjective` adds to ai-runs' answer. @typedef {{ project: string, reason: string, instructions: WorkInstructions }} WorkFields */
+/** R18: what `workObjective` answers: ai-runs' answer to the open, with these fields beside it. @typedef {IntentRefusal | ProjectRefused | WorkFields} WorkAnswer */
 /** @typedef {{ project?: unknown, viewer?: unknown }} ProjectArgs */
 /** @typedef {{ viewer?: unknown }} ViewerArgs */
 /** @typedef {{ project?: unknown, condition?: unknown, reason?: unknown, author?: unknown, viewer?: unknown, personWarningSeen?: unknown }} SetConditionArgs */
@@ -287,10 +363,19 @@ const messageOf = (e) => {
   const caught = /** @type {{ message?: unknown } | null | undefined} a caught value, read for its message */ (e);
   return String(caught && caught.message || caught);
 };
+/** The entry at `i` of a list every caller reads below its length; a TypeError past it, as reading a member of nothing
+ *  is. @template T @param {readonly T[]} list @param {number} i @returns {T} */
+const entryAt = (list, i) => {
+  const v = list[i];
+  if (v === undefined) throw new TypeError(`intent: no entry ${i}`);
+  return v;
+};
 /** A grade's rank, as `gradeRank[g]` reads it in a comparison: a grade it does not rank compares as `undefined` does,
  *  never higher or lower. @param {unknown} g @returns {number} */
 const rankOf = (g) => gradeRank[String(g)] ?? NaN;
-/** As `list.includes(v)` reads it, for a list of words. @param {readonly string[]} list @param {unknown} v @returns {boolean} */
+/** @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** As `list.includes(v)` reads it, for a list of words. @param {readonly string[]} list @param {unknown} v @returns {v is string} */
 const isOneOf = (list, v) => typeof v === "string" && list.includes(v);
 /** A file's inline text, as `f?.text` reads it: none for a blob or no file. @param {InlineFile | BlobFile | null} f @returns {string | undefined} */
 const textOfFile = (f) => (f && "text" in f ? f.text : undefined);
@@ -351,13 +436,13 @@ export class Intent {
     this.entities = entities;
     /** @type {Lazy<Progressions>} */
     this.progressionsRef = progressions;
-    /** @type {Lazy<Inquiry> | null} */
+    /** @type {Lazy<IntentInquiry> | null} */
     this.inquiryRef = inquiry;
-    /** @type {Lazy<AiRuns> | null} */
+    /** @type {Lazy<IntentAiRuns> | null} */
     this.aiRunsRef = aiRuns;
-    /** @type {Lazy<Retrieval> | null} */
+    /** @type {Lazy<IntentRetrieval> | null} */
     this.retrievalRef = retrieval;
-    /** @type {Lazy<CaptureRequests> | null} */
+    /** @type {Lazy<IntentCaptureRequests> | null} */
     this.captureRequests = captureRequests;
     /** @type {Lazy<Money> | null} */
     this.moneyRef = money;
@@ -613,7 +698,7 @@ export class Intent {
    *  (`personWarningSeen: true`), else `warned_at_act`; a machine's promotion records `pending`. A condition removed,
    *  or a revision leaving both alone, asks nothing. Never throws into the promotion: a test that cannot be read warns
    *  of nothing. */
-  /** @param {StepContext} c */
+  /** @param {StepContext} c @returns {{ warning: RecordedWarning } | null} */
   project(c) {
     try {
       if (!c || c.promotedType !== "project" || c.replay) return null;
@@ -668,7 +753,7 @@ export class Intent {
 
   /** record-core R59: C-2.9's objective arm in the audit, beside the grammar's `closed_reason` arm (R29), over the same image
    *  (R22). */
-  /** @param {AuditImage | null | undefined} image */
+  /** @param {AuditImage | null | undefined} image @returns {IntentAuditFinding[]} */
   auditCheck(image) {
     const md = image && image.files ? image.files.get("bundle.md") : null;
     const fm = parseFm(typeof md === "string" ? md : null);
@@ -686,7 +771,7 @@ export class Intent {
   /** R2: set, replace or (with a null condition) remove a project's satisfaction condition, as a new revision of the
    *  project's document through `promotion`, with the author's reason (DEC-88) carried on that revision's log entry;
    *  the earlier revision stays in history. */
-  /** @param {SetConditionArgs} [args] */
+  /** @param {SetConditionArgs} [args] @returns {SetConditionAnswer} */
   setCondition({ project, condition, reason, author, viewer = null, personWarningSeen = false } = {}) {
     /* DEC-49 REGION is-condition-member */
     if (machine(author))
@@ -822,17 +907,19 @@ export class Intent {
   /** @param {string} progression @param {SqlValue | undefined} entity @param {string} stage @param {unknown} viewer */
   #noneExistsFor(progression, entity, stage, viewer) {
     if (!this.#noneExists) return null;
+    /** @type {NoneExistsRow[] | null | undefined} */
     let got;
     try { got = this.#noneExists({ progression, entity, stage, viewer: viewer ?? null }); } catch { return null; }
     const first = Array.isArray(got) ? got.find((x) => isObj(x) && typeof x.action === "string" && x.action) : null;
     if (!first) return null;
-    return { stage, action: first.action, ord: first.ord ?? null, at: first.at ?? null, says: NONE_EXISTS_SAYS };
+    /* `first` was found by its action, a string */
+    return { stage, action: String(first.action), ord: first.ord ?? null, at: first.at ?? null, says: NONE_EXISTS_SAYS };
   }
 
   /** R33: `actions` registers, once at start (K31's pattern), its reader of records requests answered that no such
    *  record exists: `reader({progression, entity, stage, viewer})` → `[{action, ord, at}]`. With none registered, or
    *  one answering `[]`, no stage is met this way. */
-  /** @param {NoneExistsReader | NotAFunction} reader */
+  /** @param {NoneExistsReader | NotAFunction} reader @returns {ReaderRegistered} */
   registerNoneExistsReader(reader) {
     if (typeof reader !== "function")
       /* DEC-49 REGION is-none-exists-shaped */
@@ -1023,15 +1110,17 @@ export class Intent {
    *  serves (member aspirations aside, §12.1). A subject serving nothing, or unknown, answers empty lists. What it
    *  measures against is bounded (N305, K391): `context_truncated` says the held aspirations or the projects walked
    *  for conditions were cut at CONTEXT_MAX. Writes nothing; never throws. */
-  /** @param {ServesArgs} [args] */
+  /** @param {ServesArgs} [args] @returns {ServesAnswer} */
   servesOf({ addresses = [], bundles = [], requests = [] } = {}) {
     /** @type {{ kind: string, id: string | null }[]} */
     const named = [];
-    for (const [kind, list] of [["address", addresses], ["bundle", bundles], ["request", requests]])
+    /** @type {[string, unknown][]} */
+    const lists = [["address", addresses], ["bundle", bundles], ["request", requests]];
+    for (const [kind, list] of lists)
       for (const id of Array.isArray(list) ? list : []) named.push({ kind, id: typeof id === "string" ? id : null });
     const truncated = named.length > SERVES_MAX;
     const subjects = named.slice(0, SERVES_MAX);
-    /** @param {{ kind: string, id: string | null }} x */
+    /** @param {{ kind: string, id: string | null }} x @returns {Serves} */
     const empty = (x) => ({ kind: x.kind, id: x.id, gaps: [], aspirations: [] });
     let ctx;
     try { ctx = this.#servesContext(); }
@@ -1039,6 +1128,7 @@ export class Intent {
     const serves = subjects.map((x) => {
       try {
         if (!x.id) return empty(x);
+        /** @type {(SqlValue | undefined)[]} */
         const held = x.kind === "bundle" ? [x.id] : x.kind === "address" ? this.#bundlesAt(x.id) : ctx.requestBundles(x.id);
         /** @type {Set<string>} */
         const gaps = new Set();
@@ -1060,7 +1150,7 @@ export class Intent {
      aspirations in id order, held or retired and of any scope (N323), the held ones of group or project scope; `cut`
      says either walk was cut. */
   #servesContext() {
-    /** @type {Map<SqlValue, Set<string>>} */
+    /** @type {Map<SqlValue | undefined, Set<string>>} */
     const gapsByBundle = new Map();
     /** @type {Gap[]} */
     const all = [];
@@ -1079,59 +1169,60 @@ export class Intent {
           for (const d of stage.documents || [])
             if (d.bundle_id) {
               if (!gapsByBundle.has(d.bundle_id)) gapsByBundle.set(d.bundle_id, new Set());
-              gapsByBundle.get(d.bundle_id).add(g.key);
+              present(gapsByBundle.get(d.bundle_id) ?? null, "gap set").add(g.key);
             }
     }
     const inForce = this.#heldAspirations(PLANE_VIEWER, CONTEXT_MAX);
     const held = inForce.held.filter((a) => a.scope === "group" || a.scope === "project");
-    /** @type {Map<string, Map<SqlValue, Departure>>} */
+    /** @type {Map<string, Map<string, Departure>>} */
     const departures = new Map();
     /** @type {Map<string, Set<unknown>>} */
     const concerned = new Map();
-    /** @type {{ rows: Map<unknown, RequestRow> | null }} */
+    /** @type {{ rows: Map<unknown, RequestRef> | null }} */
     const requestsRead = { rows: null };
     /** @param {string} project */
     const departed = (project) => {
       if (!departures.has(project)) departures.set(project, this.#departures(project).latest);
-      return departures.get(project);
+      return present(departures.get(project) ?? null, "departures");
     };
     /* the bundles a named entity's documents are filed in (entities R15), once per entity per call */
     /** @param {string} entityId */
     const concerns = (entityId) => {
       if (!concerned.has(entityId)) {
         const r = this.entities.concerns({ entityId, limit: 5000, viewer: PLANE_VIEWER });
-        concerned.set(entityId, new Set(((r && r.documents) || []).map((d) => d.bundle_id).filter(Boolean)));
+        concerned.set(entityId, new Set(((r && "documents" in r && r.documents) || []).map((d) => d.bundle_id).filter(Boolean)));
       }
-      return concerned.get(entityId);
+      return present(concerned.get(entityId) ?? null, "documents");
     };
-    /** @param {string} bundleId @param {string[]} keys */
+    /** @param {SqlValue | undefined} bundleId @param {string[]} keys */
     const placedIn = (bundleId, keys) => keys.length > 0 && !!this.#one(
       `SELECT 1 AS x FROM progression_instances WHERE bundle_id=? AND progression_key IN (SELECT value FROM json_each(?))
        LIMIT 1`, bundleId, JSON.stringify(keys));
     return {
       cut: walked.truncated || inForce.truncated,
-      /** @param {unknown} bundleId */
+      /** @param {SqlValue | undefined} bundleId @returns {Iterable<string>} */
       gapsOf: (bundleId) => gapsByBundle.get(bundleId) || [],
       /* R12's in force for the bundle's project (the group's less its departures, and the project's own); a bundle in
          no project is under the group's alone */
-      /** @param {string} bundleId */
+      /** @param {SqlValue | undefined} bundleId @returns {string[]} */
       aspirationsOf: (bundleId) => {
-        const project = this.record.bundleInfo(bundleId)?.project ?? null;
+        /* a bundle id is a register row's text (provenance R48) */
+        const project = (typeof bundleId === "string" ? this.record.bundleInfo(bundleId) : null)?.project ?? null;
         const gone = project ? departed(project) : new Map();
         return held.filter((a) => (a.scope === "group" ? !gone.has(a.id) : project !== null && a.owner === project))
           .filter((a) => placedIn(bundleId, a.progressions) || a.entities.some((e) => concerns(e).has(bundleId)))
           .map((a) => a.id);
       },
       /* a request serves what its address and its target question serve (capture-requests R23, R28) */
-      /** @param {string} request */
+      /** @param {string} request @returns {(SqlValue | undefined)[]} */
       requestBundles: (request) => {
         if (requestsRead.rows === null) {
-          const read = this.#lazy(this.captureRequests).captureRequests({ viewer: PLANE_VIEWER, state: "requested",
+          const read = present(this.#lazy(this.captureRequests), "captureRequests").captureRequests({ viewer: PLANE_VIEWER, state: "requested",
                                                                           limit: 1000 });
           requestsRead.rows = new Map(((read && read.requests) || []).map((r) => [r.request, r]));
         }
         const row = requestsRead.rows.get(request);
-        const b = this.#lazy(this.captureRequests).bundlesOf?.(request) ?? null;
+        const b = present(this.#lazy(this.captureRequests), "captureRequests").bundlesOf?.(request) ?? null;
         const target = (b && b.target) || (row && row.target) || null;
         return [...(row && row.address ? this.#bundlesAt(row.address) : []), ...(target ? [target] : [])];
       },
@@ -1140,7 +1231,7 @@ export class Intent {
 
   /* R28: the bundles the captures taken from an address are filed in (provenance R48's read contract), at most
      SERVES_MAX of them. */
-  /** @param {unknown} address @returns {SqlValue[]} */
+  /** @param {unknown} address @returns {(SqlValue | undefined)[]} */
   #bundlesAt(address) {
     return this.#rows(`SELECT DISTINCT r.bundle_id FROM captured_locators c JOIN register r ON r.capture_sha = c.capture_sha
                         WHERE c.address_norm = ? OR c.address = ? ORDER BY r.bundle_id LIMIT ?`,
@@ -1152,11 +1243,11 @@ export class Intent {
    * ===================================================================== */
 
   /** R8: declare a goal, bounded, optionally under an aspiration. */
-  /** @param {DeclareGoalArgs} [args] */
+  /** @param {DeclareGoalArgs} [args] @returns {DeclareGoalAnswer} */
   declareGoal({ statement, bounds, aspiration = null, author, viewer = null } = {}) {
     const byMachine = goalMachineRefusal(author);
     if (byMachine) return byMachine;
-    if (!str(statement) || !str(bounds))
+    if (typeof statement !== "string" || typeof bounds !== "string" || !str(statement) || !str(bounds))
       return refusePursuitUnstated("a goal states what it pursues and what bounds it. Nothing was written.");
     if (aspiration != null && aspiration !== "") {
       const a = this.#pursuit(aspiration, ASPIRATION, viewer ?? author);
@@ -1167,14 +1258,16 @@ export class Intent {
     }
     const at = this.#when();
     const id = pursuitId(this.record.allocId("GOAL", at.slice(0, 4)).id, GOAL);
-    const r = this.#create(id, GOAL, goalDoc({ id, statement, bounds, aspiration: aspiration || null, author: str(author), at }),
+    /* any other aspiration named was refused above: one named is a held aspiration's id */
+    const under = typeof aspiration === "string" && aspiration ? aspiration : null;
+    const r = this.#create(id, GOAL, goalDoc({ id, statement, bounds, aspiration: under, author: str(author), at }),
                            str(author));
     if (!r.ok) return r;
-    return { ok: true, goal: id, state: "open", aspiration: aspiration || null, author: str(author), at };
+    return { ok: true, goal: id, state: "open", aspiration: under, author: str(author), at };
   }
 
   /** R8: record that a project's objective serves a goal, as the author's dated claim; the author has joined it. */
-  /** @param {LinkArgs} [args] */
+  /** @param {LinkArgs} [args] @returns {LinkAnswer} */
   linkObjective({ goal, project, author, viewer = null } = {}) {
     const byMachine = goalMachineRefusal(author);
     if (byMachine) return byMachine;
@@ -1184,21 +1277,22 @@ export class Intent {
       return refusePursuitEnded("a closed goal takes no new objective. Nothing was written.", { goal });
     const p = this.#project(project, viewer ?? author);
     if (p.refused) return p.refused;
-    const denied = this.membership.projectAuthority(project, author, "joined", "linkObjective");
+    const denied = this.membership.projectAuthority(p.doc.id, author, "joined", "linkObjective");
     if (denied) return denied;
     if ((Array.isArray(g.fm.objectives) ? g.fm.objectives : []).some((o) => isObj(o) && o.project === project))
-      return { ok: true, goal, project, already: true };
+      return { ok: true, goal: g.id, project: p.doc.id, already: true };
     const at = this.#when();
-    let text = appendItem(g.text, "objectives", { project, by: TOKEN.test(str(author)) ? str(author) : q(author), at: q(at) });
+    let text = present(appendItem(textOf(g), "objectives", { project: p.doc.id, by: TOKEN.test(str(author)) ? str(author) : q(author), at: q(at) }),
+                       "objectives");
     text = setField(text, "last_updated", q(at));
     text = logEntry(text, at, "Objective linked", str(author), word("intent.objective_serves_goal", { project: String(project) }));
     const r = this.#revise(g, text, str(author), viewer);
     if (!r.ok) return r;
-    return { ok: true, goal, project, by: str(author), at };
+    return { ok: true, goal: g.id, project: p.doc.id, by: str(author), at };
   }
 
   /** R8: close a goal with its reason; it stays readable with its objectives and reason. */
-  /** @param {CloseGoalArgs} [args] */
+  /** @param {CloseGoalArgs} [args] @returns {CloseGoalAnswer} */
   closeGoal({ goal, reason, author, viewer = null } = {}) {
     const byMachine = goalMachineRefusal(author);
     if (byMachine) return byMachine;
@@ -1208,19 +1302,19 @@ export class Intent {
     if (g.head.currentState === "closed")
       return refusePursuitEnded("this goal is already closed. Nothing was written.", { goal });
     const at = this.#when();
-    let text = appendHistory(g.text, { at, from: "open", to: "closed", blurb: word("intent.blurb.closed_reason_document"),
-                                       author: str(author) });
+    let text = present(appendHistory(textOf(g), { at, from: "open", to: "closed", blurb: word("intent.blurb.closed_reason_document"),
+                                                  author: str(author) }), "state_history");
     text = setField(setField(setField(text, "prior_state", "open"), "current_state", "closed"), "last_updated", q(at));
     text = setSection(text, word("intent.closed"), bodyText(reason));
     text = logEntry(text, at, "Closed", str(author), word("intent.open_closed"));
     const r = this.#revise(g, text, str(author), viewer);
     if (!r.ok) return r;
-    return { ok: true, goal, state: "closed", reason: str(reason), author: str(author), at };
+    return { ok: true, goal: g.id, state: "closed", reason: str(reason), author: str(author), at };
   }
 
   /** R8: a goal as the record holds it: its statement, bounds, aspiration, the objectives linked (each a project the
    *  viewer may see), its state and, once closed, its reason. No progress figure: its objectives carry theirs. */
-  /** @param {ReadGoalArgs} [args] */
+  /** @param {ReadGoalArgs} [args] @returns {ReadGoalAnswer} */
   readGoal({ goal, viewer = null } = {}) {
     const g = this.#pursuit(goal, GOAL, viewer);
     if (!g) return refuseNoSuchGoal("no goal answers to that id here.", { goal: goal ?? null });
@@ -1229,7 +1323,7 @@ export class Intent {
 
   /** @param {HeldDoc} g @param {unknown} viewer @returns {GoalView} */
   #goalView(g, viewer) {
-    const objectives = (Array.isArray(g.fm.objectives) ? g.fm.objectives : []).filter(isObj)
+    const objectives = (Array.isArray(g.fm.objectives) ? g.fm.objectives : []).flatMap((o) => (isObj(o) ? [o] : []))
       .filter((o) => viewer == null || this.membership.inSight(o.project, viewer))
       .map((o) => ({ project: o.project, by: o.by ?? null, at: o.at ?? null }));
     /* R23 (N199): the aspiration pointer is shown only to a viewer who may see that aspiration; to any other it reads
@@ -1254,7 +1348,7 @@ export class Intent {
     const own = scope === "group" ? null : str(owner) || null;
     if (!isOneOf(ASPIRATION_SCOPES, scope) || (scope !== "group" && !own) || (scope === "group" && str(owner)))
       return refuseBadScope(ASPIRATION_SCOPE_NAMED, { scope: scope ?? null, scopes: ASPIRATION_SCOPES });
-    if (!str(statement)) return refusePursuitUnstated("an aspiration states what it holds to. Nothing was written.");
+    if (typeof statement !== "string" || !str(statement)) return refusePursuitUnstated("an aspiration states what it holds to. Nothing was written.");
     const denied = this.#aspirationAuthority(scope, own, author, viewer ?? author);
     if (denied) return denied;
     const ents = (Array.isArray(entities) ? entities : []).map(str).filter(Boolean);
@@ -1275,7 +1369,7 @@ export class Intent {
   }
 
   /** R10: a project records its departure from a held group aspiration, with a reason. */
-  /** @param {DepartArgs} [args] */
+  /** @param {DepartArgs} [args] @returns {DepartAnswer} */
   departFrom({ project, aspiration, reason, author, viewer = null } = {}) {
     const byMachine = aspirationMachineRefusal(author);
     if (byMachine) return byMachine;
@@ -1289,13 +1383,13 @@ export class Intent {
     if (a.head.currentState === "retired")
       return refusePursuitEnded(localize("intent.index.a_retired_aspiration_is_held", "a retired aspiration is held by no project, so there is nothing to depart from. Nothing was written."), { aspiration });
     if (!str(reason)) return refuseNoReason(localize("intent.index.a_departure_from_the_teams", "a departure from the team's aspiration records why. Nothing was written."));
-    const denied = this.membership.projectAuthority(project, author, "joined", "departFrom");
+    const denied = this.membership.projectAuthority(p.doc.id, author, "joined", "departFrom");
     if (denied) return denied;
     const at = this.#when();
     this.record.transact(() => this.sql.exec(
       `INSERT INTO intent_departures (project_id, aspiration_id, reason, author, at) VALUES (?,?,?,?,?)`,
       project, aspiration, str(reason).slice(0, 4000), str(author), at));
-    return { ok: true, project, aspiration, reason: str(reason), author: str(author), at, notable: true };
+    return { ok: true, project: p.doc.id, aspiration: a.id, reason: str(reason), author: str(author), at, notable: true };
   }
 
   /** R11: a dead end, appended to the aspiration's pursuit record, dated and authored, never removed. */
@@ -1313,13 +1407,13 @@ export class Intent {
     const denied = this.#aspirationAuthority(a.fm.scope, a.fm.owner ?? null, author, viewer ?? author);
     if (denied) return denied;
     const at = this.#when();
-    let text = appendSection(a.text, "Dead Ends",
+    let text = appendSection(textOf(a), "Dead Ends",
                              `### ${at} | ${str(author)}\n${bodyText(note)}`);
     text = setField(text, "last_updated", q(at));
     text = logEntry(text, at, word("intent.dead_end_recorded"), str(author), word("intent.dead_end_appended"));
     const r = this.#revise(a, text, str(author), viewer);
     if (!r.ok) return r;
-    return { ok: true, aspiration, note: str(note), author: str(author), at };
+    return { ok: true, aspiration: a.id, note: str(note), author: str(author), at };
   }
 
   /** R11: retire an aspiration with what pursuing it taught; it and its pursuit record stay readable. */
@@ -1337,14 +1431,14 @@ export class Intent {
     const denied = this.#aspirationAuthority(a.fm.scope, a.fm.owner ?? null, author, viewer ?? author);
     if (denied) return denied;
     const at = this.#when();
-    let text = appendHistory(a.text, { at, from: "held", to: "retired", blurb: word("intent.blurb.retired_taught_document"),
-                                       author: str(author) });
+    let text = present(appendHistory(textOf(a), { at, from: "held", to: "retired", blurb: word("intent.blurb.retired_taught_document"),
+                                                  author: str(author) }), "state_history");
     text = setField(setField(setField(text, "prior_state", "held"), "current_state", "retired"), "last_updated", q(at));
     text = setSection(text, "Taught", bodyText(taught));
     text = logEntry(text, at, "Retired", str(author), word("intent.held_retired"));
     const r = this.#revise(a, text, str(author), viewer);
     if (!r.ok) return r;
-    return { ok: true, aspiration, state: "retired", taught: str(taught), author: str(author), at };
+    return { ok: true, aspiration: a.id, state: "retired", taught: str(taught), author: str(author), at };
   }
 
   /* R12, R13, R28 (N209, K338, N323): the first `max` aspirations the viewer may see, in id order, held or retired and
@@ -1387,14 +1481,14 @@ export class Intent {
 
   /* R10: the departure in force for each (project, aspiration): the latest recorded, at most DEPARTURES_MAX of them
      (N181), read one past so a cut says so. */
-  /** @param {unknown} project @returns {{ latest: Map<SqlValue, Departure>, truncated: boolean }} */
+  /** @param {unknown} project @returns {{ latest: Map<string, Departure>, truncated: boolean }} */
   #departures(project) {
-    const rows = this.#rows(`SELECT d.aspiration_id, d.reason, d.author, d.at FROM intent_departures d
+    const rows = /** @type {DepartureRow[]} this module's own table (R2) */ (this.#rows(`SELECT d.aspiration_id, d.reason, d.author, d.at FROM intent_departures d
                               WHERE d.project_id=? AND d.seq = (SELECT MAX(x.seq) FROM intent_departures x
                                                                   WHERE x.project_id=d.project_id
                                                                     AND x.aspiration_id=d.aspiration_id)
-                              ORDER BY d.seq LIMIT ?`, project, DEPARTURES_MAX + 1);
-    /** @type {Map<SqlValue, Departure>} */
+                              ORDER BY d.seq LIMIT ?`, project, DEPARTURES_MAX + 1));
+    /** @type {Map<string, Departure>} */
     const latest = new Map();
     for (const r of rows.slice(0, DEPARTURES_MAX))
       latest.set(r.aspiration_id, { aspiration: r.aspiration_id, reason: r.reason, author: r.author, at: r.at, notable: true });
@@ -1406,15 +1500,17 @@ export class Intent {
    *  force are taken among the first ASPIRATIONS_MAX aspirations the viewer may see, held or retired (N323). R37: with
    *  `retired: true` it lists instead the project's retired aspirations and the named member's own, in id order, each
    *  with `taught` and its `dead_ends`, over the same bounded read; the default read is unchanged. */
-  /** @param {AspirationsArgs} [args] */
+  /** @param {AspirationsArgs} [args] @returns {AspirationsAnswer} */
   aspirationsFor({ project = null, member = null, viewer = null, retired = false } = {}) {
     if (project != null && project !== "") {
       const p = this.#project(project, viewer);
       if (p.refused) return p.refused;
     }
+    /* any other project named was refused above: one named is a held project's id */
+    const named = typeof project === "string" && project ? project : null;
     const { held, retired: gone, truncated } = this.#heldAspirations(viewer);
     if (retired === true)
-      return { ok: true, project: project || null, member: member || null, retired: true,
+      return { ok: true, project: named, member: member || null, retired: true,
                aspirations: gone.filter((a) => (project && a.scope === "project" && a.owner === project)
                                               || (member && a.scope === "member" && a.owner === str(member))),
                limit: ASPIRATIONS_MAX, truncated };
@@ -1424,7 +1520,7 @@ export class Intent {
     const own = project ? held.filter((a) => a.scope === "project" && a.owner === project) : [];
     const mine = member ? held.filter((a) => a.scope === "member" && a.owner === str(member)) : [];
     const departures = [...departed.values()].filter((d) => held.some((a) => a.id === d.aspiration));
-    return { ok: true, project: project || null, member: member || null, aspirations: [...group, ...own, ...mine],
+    return { ok: true, project: named, member: member || null, aspirations: [...group, ...own, ...mine],
              limit: ASPIRATIONS_MAX, truncated, departures, departures_limit: DEPARTURES_MAX,
              departures_truncated: dep.truncated, precedence: null,
              says: word("intent.says.held_side_side") };
@@ -1434,7 +1530,7 @@ export class Intent {
    *  among R12's read (the first ASPIRATIONS_MAX the viewer may see, in id order, held or retired; N323) are paired, and
    *  at most CONTACTS_MAX pairs are listed, in the order of their first and then second aspiration's id; `truncated`
    *  says either was cut (N209, K338). */
-  /** @param {ViewerArgs} [args] */
+  /** @param {ViewerArgs} [args] @returns {ContactsAnswer} */
   contacts({ viewer = null } = {}) {
     const { held, truncated: cut } = this.#heldAspirations(viewer);
     /** @type {Contact[]} */
@@ -1442,7 +1538,7 @@ export class Intent {
     let truncated = cut;
     outer: for (let i = 0; i < held.length; i++)
       for (let j = i + 1; j < held.length; j++) {
-        const a = held[i], b = held[j];
+        const a = entryAt(held, i), b = entryAt(held, j);
         const entities = a.entities.filter((e) => b.entities.includes(e));
         const progressions = a.progressions.filter((k) => b.progressions.includes(k));
         if (!entities.length && !progressions.length) continue;
@@ -1455,7 +1551,7 @@ export class Intent {
 
   /** R14: an aspiration's pursuit record: the goals opened under it and their objectives, the proposals triaged under
    *  them with each act and reason, the capture requests named in them with their outcome, and the dead ends. */
-  /** @param {PursuitArgs} [args] */
+  /** @param {PursuitArgs} [args] @returns {PursuitAnswer} */
   pursuitOf({ aspiration, viewer = null } = {}) {
     const a = this.#pursuit(aspiration, ASPIRATION, viewer);
     if (!a) return refuseNoSuchAspiration("no aspiration answers to that id here.", { aspiration: aspiration ?? null });
@@ -1481,9 +1577,9 @@ export class Intent {
     /* N181: the triage acts under those goals' projects, oldest first, at most TRIAGED_MAX, read one past. */
     const projects = [...new Set(goals.flatMap((g) => g.objectives.map((o) => o.project)))];
     const acts = projects.length
-      ? this.#rows(`SELECT proposal_key, source, kind, act, project_id, inquiry_id, reason, grade, basis_json, author, at
+      ? /** @type {TriageRow[]} this module's own table (R2) */ (this.#rows(`SELECT proposal_key, source, kind, act, project_id, inquiry_id, reason, grade, basis_json, author, at
                       FROM intent_triage WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY seq LIMIT ?`,
-                   JSON.stringify(projects), TRIAGED_MAX + 1)
+                   JSON.stringify(projects), TRIAGED_MAX + 1))
       : [];
     const triaged_truncated = acts.length > TRIAGED_MAX;
     const triaged = acts.slice(0, TRIAGED_MAX)
@@ -1498,13 +1594,14 @@ export class Intent {
       if (named.length > REQUESTS_MAX) break;
     }
     const requests_truncated = named.length > REQUESTS_MAX;
-    named.length = Math.min(named.length, REQUESTS_MAX);
+    named.splice(REQUESTS_MAX);
     /* capture-requests' one read by key (its R43; N291), under the viewer's sight: a request it answers null for is not
        held, or is one the viewer may not see, and reads so; never a guessed outcome. */
     const byId = named.length ? this.#lazy(this.captureRequests) : null;
     const capture_requests = named.map((id) => {
+      /** @type {RequestRead | null} */
       let r = null;
-      try { r = byId.requestById({ request: id, viewer }); } catch { r = null; }
+      try { r = present(byId, "captureRequests").requestById({ request: id, viewer }); } catch { r = null; }
       if (!r) return { request: id, outcome: null, why: word("intent.why.request_held_see") };
       return { request: id, outcome: { state: r.state, code: r.code ?? null, capture_sha: r.capture_sha ?? null,
                                        captured_at: r.captured_at ?? null } };
@@ -1522,7 +1619,7 @@ export class Intent {
 
   /** R15: a later module registers a proposal source once, at start (K31's pattern). `reader({project, viewer})`
    *  answers its proposals, `{key, kind, grade, basis, instances, surfaced_by}`. */
-  /** @param {unknown} kind @param {ProposalReader | NotAFunction} reader */
+  /** @param {unknown} kind @param {ProposalReader | NotAFunction} reader @returns {SourceRegistered} */
   registerSource(kind, reader) {
     if (typeof kind !== "string" || !TOKEN.test(kind) || typeof reader !== "function" || kind === "progressions" || kind === "intent")
       /* DEC-49 REGION is-source-shaped */
@@ -1556,6 +1653,7 @@ export class Intent {
                             ? g.overdue_undetermined_count : 0 },
                  instances: g.instances || [], surfaced_by: g.surfaced_by || "machine" });
     for (const [kind, reader] of this.#sources) {
+      /** @type {SourceOffer[]} */
       let got = [];
       try { got = reader({ project, viewer }) || []; } catch { got = []; }
       for (const p of Array.isArray(got) ? got : [])
@@ -1601,17 +1699,17 @@ export class Intent {
   }
 
   /* R15: which of these keys have a triage act recorded, read through the key's index, as many rows as keys. */
-  /** @param {string[]} keys @returns {Set<SqlValue>} */
+  /** @param {string[]} keys @returns {Set<string>} */
   #decidedAmong(keys) {
     if (!keys.length) return new Set();
-    return new Set(this.#rows(`SELECT DISTINCT proposal_key FROM intent_triage
+    return new Set(/** @type {{ proposal_key: string }[]} this module's own table (R2) */ (this.#rows(`SELECT DISTINCT proposal_key FROM intent_triage
                                 WHERE proposal_key IN (SELECT value FROM json_each(?)) LIMIT ?`,
-                              JSON.stringify(keys), keys.length).map((r) => r.proposal_key));
+                              JSON.stringify(keys), keys.length)).map((r) => r.proposal_key));
   }
 
   /* R16, R23 (N199): the project a triage act concerns: the one named with it, else the project a gap's key names
      (`intent::<project>::…`), so a gap set aside without naming its project is still that project's material. */
-  /** @param {{ project?: SqlValue, key?: SqlValue }} r @returns {SqlValue | undefined} */
+  /** @param {{ project?: string | null, key?: string }} r @returns {string | null | undefined} */
   #projectOfAct(r) {
     if (r.project) return r.project;
     const m = /^intent::([^:]+)::/.exec(r.key || "");
@@ -1622,8 +1720,8 @@ export class Intent {
      says so (N181); an act concerning a project the viewer may not see is not listed to them (R23, N199). */
   /** @param {unknown} viewer */
   #setAside(viewer) {
-    const rows = this.#rows(`SELECT proposal_key, act, project_id, inquiry_id, reason, author, at FROM intent_triage
-                              WHERE act IN ('defer', 'dismiss') ORDER BY seq DESC LIMIT ?`, SET_ASIDE_MAX + 1);
+    const rows = /** @type {SetAsideRow[]} this module's own table (R2) */ (this.#rows(`SELECT proposal_key, act, project_id, inquiry_id, reason, author, at FROM intent_triage
+                              WHERE act IN ('defer', 'dismiss') ORDER BY seq DESC LIMIT ?`, SET_ASIDE_MAX + 1));
     const truncated = rows.length > SET_ASIDE_MAX;
     const list = rows.slice(0, SET_ASIDE_MAX)
       .map((r) => ({ key: r.proposal_key, act: r.act, project: r.project_id, inquiry: r.inquiry_id, reason: r.reason,
@@ -1635,28 +1733,30 @@ export class Intent {
 
   /** R15, R16: every open proposal from every source, each with its grade and basis; beside them, every proposal set
    *  aside (deferred or dismissed) with its reason, so a decision ages a proposal without hiding it. */
-  /** @param {ProposalsArgs} [args] */
+  /** @param {ProposalsArgs} [args] @returns {ProposalsAnswer} */
   proposals({ project = null, viewer = null } = {}) {
     if (project != null && project !== "") {
       const p = this.#project(project, viewer);
       if (p.refused) return p.refused;
     }
-    const all = this.#allProposals(project || null, viewer);
+    /* any other project named was refused above: one named is a held project's id */
+    const named = typeof project === "string" && project ? project : null;
+    const all = this.#allProposals(named, viewer);
     const decided = this.#decidedAmong(all.list.map((p) => p.key));
     const open = all.list.filter((p) => !decided.has(p.key));
     const aside = this.#setAside(viewer);
-    return { ok: true, project: project || null, proposals: open, count: open.length, set_aside: aside.list,
+    return { ok: true, project: named, proposals: open, count: open.length, set_aside: aside.list,
              set_aside_limit: SET_ASIDE_MAX, set_aside_truncated: aside.truncated, projects_limit: PROJECTS_MAX,
              projects_truncated: all.projects_truncated };
   }
 
   /** R16: a member's act on a proposal: adopt it into a project's objective, open a question from it (a machine may
    *  do only this), or defer or dismiss it with a reason. */
-  /** @param {TriageArgs} [args] */
+  /** @param {TriageArgs} [args] @returns {TriageAnswer} */
   triage({ proposal, act, project = null, reason = null, author = null, viewer = null, run = null,
            assistantPrincipal = null, personWarningSeen = false } = {}) {
     /* DEC-49 REGION is-triage-act */
-    if (!TRIAGE_ACTS.includes(act))
+    if (!isOneOf(TRIAGE_ACTS, act))
       return refusal("TRIAGE_ACT_UNKNOWN", `a proposal is triaged by one of ${TRIAGE_ACTS.join(", ")}. Nothing was written.`,
                      { acts: TRIAGE_ACTS });
     /* END DEC-49 REGION is-triage-act */
@@ -1666,6 +1766,7 @@ export class Intent {
       return refusal("MACHINE_CANNOT_TRIAGE", "an assistant may open a question from a proposal and take no other act on "
                      + "it. Nothing was written.");
     /* END DEC-49 REGION is-triage-member */
+    /** @type {HeldDoc | null} */
     let proj = null;
     if (project != null && project !== "") {
       const p = this.#project(project, viewer ?? (isMachine ? null : author));
@@ -1689,14 +1790,21 @@ export class Intent {
       if (denied) return denied;
     }
     const at = this.#when();
-    let inquiry = null, extra = {}, warning = null;
+    /** @type {string | null} */
+    let inquiry = null;
+    /** @type {TriageExtra} */
+    let extra = {};
+    /** @type {PersonWarning | null} */
+    let warning = null;
     if (act === "adopt") {
       /* R32 (D13): adopting a proposal into the objective carries inquiry R59's warning when the proposal names a person
          in no public role (its question's words, its basis's entity, its instances' entities); never refused. */
+      /** @type {Obj} */
       const b = isObj(found.basis) ? found.basis : {};
       warning = this.#warningFor(questionOf(found), [b.entity, ...(Array.isArray(found.instances) ? found.instances : [])
         .map((x) => (isObj(x) ? x.entity_id : null))].filter((x) => typeof x === "string"), str(author));
-      let text = appendItem(proj.text, "objective_adoptions",
+      const target = present(proj, "project");   /* an adoption names its project: one named none was refused above */
+      let text = appendItem(textOf(target), "objective_adoptions",
                             { proposal: q(found.key), source: found.source, by: TOKEN.test(str(author)) ? str(author) : q(author),
                               at: q(at) });
       /* DEC-49 REGION is-adoptions-spliceable */
@@ -1705,7 +1813,7 @@ export class Intent {
       /* END DEC-49 REGION is-adoptions-spliceable */
       text = setField(text, "last_updated", q(at));
       text = logEntry(text, at, "Proposal adopted", str(author), word("intent.proposal_adopted_objective", { key: String(found.key) }));
-      const r = this.#revise(proj, text, str(author), viewer);
+      const r = this.#revise(target, text, str(author), viewer);
       if (!r.ok) return r;
     } else if (act === "question") {
       const opened = this.#openQuestion(found, author, viewer, run, assistantPrincipal, at);
@@ -1714,11 +1822,14 @@ export class Intent {
       extra = { inquiry, surfaced_by: isMachine ? "agent" : "human" };
     } else if (found.source === "progressions") {
       /* A progression proposal is decided through progressions (its R20–R22), which ages its finding there too. */
+      /** @type {unknown} the proposal's basis, read for its definition version */
+      const basis = found.basis;
       const d = this.progressions.disposeProposal({ key: found.source_key, to: act === "defer" ? "deferred" : "dismissed",
-                                                    reason: why, definitionVersion: found.basis.definition_version,
+                                                    reason: why, definitionVersion: isObj(basis) ? basis.definition_version : undefined,
                                                     decidedBy: str(author) });
       if (!d || d.ok !== true) return d;
-      extra = { progressions: { key: d.key, state: d.state, definition_version: d.definition_version } };
+      extra = { progressions: { key: "key" in d ? d.key : undefined, state: "state" in d ? d.state : undefined,
+                                definition_version: "definition_version" in d ? d.definition_version : undefined } };
     }
     const recorded = this.record.transact(() => {
       this.sql.exec(
@@ -1727,7 +1838,7 @@ export class Intent {
         found.key, found.source, found.kind ?? null, act, proj ? proj.id : this.#projectOfAct({ key: found.key }), inquiry,
         why || null, found.grade ?? null,
         JSON.stringify(found.basis ?? null), str(author) || PLANE_ACTOR, at);
-      return warning ? this.#recordWarning(proj.id, "adopt", found.key, warning, str(author), personWarningSeen) : null;
+      return warning ? this.#recordWarning(present(proj, "project").id, "adopt", found.key, warning, str(author), personWarningSeen) : null;
     });
     return { ok: true, proposal: found.key, act, project: proj ? proj.id : null, reason: why || null,
              author: str(author) || null, at, ...extra, ...(recorded ? { warning: recorded } : {}) };
@@ -1759,7 +1870,7 @@ export class Intent {
   /** R17 (called by `scheduler`): a question an assistant surfaced that no member has acted on within the instance's
    *  ageing interval moves to `deferred`, with its reason, through inquiry's dispose act under the plane's actor.
    *  Nothing is deleted. It judges the questions R27's bounded read takes, answering `limit` and `truncated` (N323). */
-  /** @param {unknown} [now] milliseconds or ISO text; none given is the module's clock */
+  /** @param {unknown} [now] milliseconds or ISO text; none given is the module's clock @returns {Promise<AgeingAnswer>} */
   async ageSurfaced(now) {
     const nowMs = this.#instantMs(now);
     const days = this.ageingDays();
@@ -1773,9 +1884,12 @@ export class Intent {
     const inquiry = this.#lazy(this.inquiryRef), retrieval = this.#lazy(this.retrievalRef);
     for (const id of due) {
       /* One question per selection, so one refused question never holds back another (inquiry R22 moves a set whole). */
-      const sel = await retrieval.selectionCreate({ ids: [id], kind: "enumerated", owner: PLANE_ACTOR, viewer: PLANE_VIEWER });
-      if (!sel || !sel.handle) { refused.push({ id, reason: sel && sel.reason ? sel.reason : "NO_SELECTION" }); continue; }
-      const r = inquiry.dispose({ handle: sel.handle, to: "deferred", reason, viewer: PLANE_VIEWER, owner: PLANE_ACTOR,
+      const sel = await present(retrieval, "retrieval").selectionCreate({ ids: [id], kind: "enumerated", owner: PLANE_ACTOR, viewer: PLANE_VIEWER });
+      if (!sel || !("handle" in sel) || !sel.handle) {
+        refused.push({ id, reason: sel && "reason" in sel && sel.reason ? sel.reason : "NO_SELECTION" });
+        continue;
+      }
+      const r = present(inquiry, "inquiry").dispose({ handle: sel.handle, to: "deferred", reason, viewer: PLANE_VIEWER, owner: PLANE_ACTOR,
                                   author: PLANE_ACTOR });
       if (r && r.ok) aged.push(id); else refused.push({ id, reason: r ? r.reason : "DISPOSE_FAILED" });
     }
@@ -1785,7 +1899,7 @@ export class Intent {
   /* R17, R27: an instant given as milliseconds or ISO text; none given is the module's clock. */
   /** @param {unknown} now @returns {number} */
   #instantMs(now) {
-    return now == null || now === "" ? Date.parse(this.now()) : Number.isFinite(Number(now)) ? Number(now) : Date.parse(now);
+    return now == null || now === "" ? Date.parse(this.now()) : Number.isFinite(Number(now)) ? Number(now) : Date.parse(String(now));
   }
 
   /* R27 (N323, K408): the first AGEING_READ_MAX questions at `surfaced`, those whose last entry is oldest first (then
@@ -1809,18 +1923,21 @@ export class Intent {
       const d = this.#doc(id);
       if (!d || d.head.currentState !== "surfaced" || d.fm.surfaced_by !== "agent") continue;
       if (!this.#machineOnly(id)) continue;
-      const since = Date.parse(last ?? d.fm.created);
-      if (Number.isFinite(since)) out.push({ id, at: since + span });
+      const since = Date.parse(String(last ?? d.fm.created));
+      if (Number.isFinite(since)) out.push({ id: d.id, at: since + span });
     }
     return { list: out, truncated };
   }
 
   /* R17, R27: whether a question has entries and every one of them is a machine's (no member acted on it). Its distinct
      authors are read a page at a time in author order, each statement bounded, stopping at the first member's. */
-  /** @param {string} id @returns {boolean} */
+  /** @param {SqlValue | undefined} id @returns {boolean} */
   #machineOnly(id) {
-    let after = null, any = false;
+    /** @type {SqlValue | undefined | null} */
+    let after = null;
+    let any = false;
     for (;;) {
+      /** @type {(SqlValue | undefined)[]} */
       const page = this.#rows(`SELECT DISTINCT author FROM manifest WHERE bundle_id = ? AND (? IS NULL OR author > ?)
                                ORDER BY author LIMIT ?`, id, after, after, AUTHORS_PAGE).map((r) => r.author);
       if (page.some((who) => !machine(who))) return false;
@@ -1871,7 +1988,7 @@ export class Intent {
    *  `objective`. `run` carries what `ai-runs.open` takes (its id, principals, skill version, bounds, …). The member's
    *  reason (DEC-88 (4)) is recorded on the run's opening as its `label`, which ai-runs stores at the open, never
    *  changes, and answers with the run's budget and context (its R10, R19), and is carried in the instructions. */
-  /** @param {WorkObjectiveArgs} [args] */
+  /** @param {WorkObjectiveArgs} [args] @returns {Promise<WorkAnswer>} */
   async workObjective({ project, reason, author, viewer = null, run = {} } = {}) {
     /* DEC-49 REGION is-objective-member */
     if (machine(author))
@@ -1884,11 +2001,12 @@ export class Intent {
     const p = this.#project(project, viewer ?? author);
     if (p.refused) return p.refused;
     const g = this.gaps({ project, viewer: viewer ?? author });
-    const instructions = { objective: p.doc.fm.objective ?? null, condition: g.condition ?? null, gaps: g.gaps || [],
-                           authority: { kind: "objective", ref: project }, reason: why };
-    const opened = await this.#lazy(this.aiRunsRef).open({ ...(isObj(run) ? run : {}), contextType: "project",
-      contextId: project, label: why, state: { instructions }, actor: this.#memberOf(author), viewer: viewer ?? author });
-    return { ...(isObj(opened) ? opened : {}), project, reason: why, instructions };
+    /** @type {WorkInstructions} */
+    const instructions = { objective: p.doc.fm.objective ?? null, condition: (g.ok === true ? g.condition : undefined) ?? null,
+                           gaps: (g.ok === true ? g.gaps : undefined) || [], authority: { kind: "objective", ref: p.doc.id }, reason: why };
+    const opened = await present(this.#lazy(this.aiRunsRef), "aiRuns").open({ ...(isObj(run) ? run : {}), contextType: "project",
+      contextId: p.doc.id, label: why, state: { instructions }, actor: this.#memberOf(author), viewer: viewer ?? author });
+    return { ...(isObj(opened) ? opened : {}), project: p.doc.id, reason: why, instructions };
   }
 }
 
@@ -2006,8 +2124,8 @@ function captureRequestsNamed(basis) {
   return out;
 }
 
-/** @param {SqlValue} s @returns {unknown} */
-const safeJson = (s) => { try { return s == null ? null : JSON.parse(s); } catch { return null; } };
+/** @param {string | null} s an `intent_triage` row's `basis_json` @returns {JsonValue} */
+const safeJson = (s) => { try { return s == null ? null : /** @type {JsonValue} this module's own column (R2) */ (JSON.parse(s)); } catch { return null; } };
 
 /* R31: an exact decimal bound, written as a signed decimal string or a safe integer, never another number (a float is
    not exact); its string, or null. */
@@ -2016,6 +2134,8 @@ const BOUND = /^-?\d{1,40}(?:\.\d{1,20})?$/;
 const boundOf = (v) => (typeof v === "string" && BOUND.test(v.trim()) ? v.trim()
                         : Number.isSafeInteger(v) ? String(v) : null);
 const AMOUNT_KEYS = Object.freeze(["min", "max", "currency", "kinds", "phases", "period"]);
+/** @type {ReadonlyArray<"min" | "max">} */
+const AMOUNT_BOUNDS = ["min", "max"];
 
 /** R31: whether a filter's `amount` has its shape, `{min?, max?, currency, kinds?, phases?, period?}`: at least one bound,
  *  each an exact decimal, `min` no higher than `max`; the currency a bare key; the kinds and phases money's closed lists
@@ -2029,34 +2149,41 @@ export function amountShape(v) {
   const extra = Object.keys(v).find((k) => !AMOUNT_KEYS.includes(k));
   if (extra !== undefined) return no(`the amount filter has no field '${String(extra).slice(0, 40)}'`);
   if (typeof v.currency !== "string" || !TOKEN.test(v.currency.trim())) return no("the amount filter names its currency");
+  /** @type {{ min?: string, max?: string, currency?: string, kinds?: string[], phases?: string[], period?: AmountPeriod }} */
   const out = {};
-  for (const k of ["min", "max"]) {
+  for (const k of AMOUNT_BOUNDS) {
     if (v[k] == null) continue;
     const b = boundOf(v[k]);
     if (b === null) return no(`the amount filter's ${k} is an exact decimal, written as a string`);
     out[k] = b;
   }
   if (out.min === undefined && out.max === undefined) return no("the amount filter states a min, a max or both");
-  if (out.min !== undefined && out.max !== undefined && cmpD(dec(out.min), dec(out.max)) > 0)
+  if (out.min !== undefined && out.max !== undefined && cmpD(exact(dec(out.min)), exact(dec(out.max))) > 0)
     return no("the amount filter's min is above its max");
-  out.currency = v.currency.trim();
-  for (const [k, closed] of [["kinds", moneyKinds()], ["phases", moneyPhases()]]) {
-    if (v[k] == null) continue;
-    if (!Array.isArray(v[k]) || v[k].some((x) => !closed.includes(x)))
+  const currency = v.currency.trim();
+  out.currency = currency;
+  /** @type {[("kinds" | "phases"), readonly string[]][]} */
+  const lists = [["kinds", moneyKinds()], ["phases", moneyPhases()]];
+  for (const [k, closed] of lists) {
+    const listed = v[k];
+    if (listed == null) continue;
+    if (!isList(listed) || listed.some((x) => !isOneOf(closed, x)))
       return no(`the amount filter's ${k} are a list of ${closed.join(", ")}`);
-    if (v[k].length) out[k] = [...new Set(v[k])];
+    if (listed.length) out[k] = [.../** @type {Set<string>} each one of money's words, as read above (R2's own channel) */ (new Set(listed))];
   }
   if (v.period != null) {
     if (!isObj(v.period) || !Object.keys(v.period).length) return no("the amount filter's period is a map of money's period fields");
+    /** @type {AmountPeriod} */
     const p = {};
     for (const [k, x] of Object.entries(v.period)) {
-      if (!AMOUNT_PERIOD_FIELDS.includes(k)) return no(`a period has no field '${String(k).slice(0, 40)}'`);
+      if (!isOneOf(AMOUNT_PERIOD_FIELDS, k)) return no(`a period has no field '${String(k).slice(0, 40)}'`);
       if (typeof x !== "string" || !x.trim() || !quotable(x)) return no(`the period's ${k} is a string with no quote or line break`);
     }
-    for (const k of AMOUNT_PERIOD_FIELDS) if (v.period[k] != null) p[k] = v.period[k].trim();
+    /* every field held is a string, as read above */
+    for (const k of AMOUNT_PERIOD_FIELDS) { const x = v.period[k]; if (typeof x === "string") p[k] = x.trim(); }
     out.period = p;
   }
-  return { ok: true, amount: out };
+  return { ok: true, amount: { ...out, currency } };
 }
 
 /** R31: an `amount` R2's grammar has read, in its one written shape; a TypeError for one it would refuse, as reading a
@@ -2088,7 +2215,9 @@ function figureOfFact(f) {
 }
 
 /* R16: the question a proposal opens, in words a member can read; an obstacle reads as such (Suggestions). */
-/** @param {Proposal} p @returns {string} */
+/* `p` is left unstated: a registered source's basis is any JSON it offers, and the question reads its
+   `stages_missing` as a list whatever it holds. */
+/** @returns {string} */
 function questionOf(p) {
   const b = isObj(p.basis) ? p.basis : {};
   if (p.source === "progressions")
@@ -2102,11 +2231,13 @@ function questionOf(p) {
 
 /** The ops whose handlers are this module's (K3): the control plane routes, authenticates and stamps them (`author`
  *  in the body; `viewer` in the URL, read after the body so a body cannot set it). The plane's route map spreads them. */
-/** @param {Intent} i @param {URL} url @param {unknown} body @returns {IntentOps} */
+/* What it hands back is left unstated: three of its ops answer membership's `notAnAdmin`, whose kind membership
+   re-exports from member-roster without naming it. */
+/** @param {Intent} i @param {URL} url @param {unknown} body the op's request body */
 export function intentOps(i, url, body) {
   /** @param {string} k */
   const qp = (k) => url.searchParams.get(k);
-  const b = body || {};
+  const b = /** @type {Obj} the op's request body, read member by member (R2's own channel) */ (body || {});
   return {
     objectivecondition: () => i.setCondition({ ...b, viewer: qp("viewer") }),
     objectiveprogress: () => i.progress({ project: qp("project"), viewer: qp("viewer") }),
@@ -2168,17 +2299,18 @@ export function intentOf(host, deps) {
     const record = d.record || recordOf(host);
     const membership = d.membership || membershipOf(host, { record });
     const promotion = d.promotion || promotionOf(host, { record, membership });
-    i = new Intent({ ...d, storage, record, membership, promotion,
+    const made = new Intent({ ...d, storage, record, membership, promotion,
                      entities: d.entities || entitiesOf(host, { record, membership }),
                      progressions: d.progressions || (() => progressionsOf(host, { record })),
                      inquiry: d.inquiry || (() => inquiryOf(host)), aiRuns: d.aiRuns || (() => aiRunsOf(host)),
                      retrieval: d.retrieval || (() => retrievalOf(host)),
                      captureRequests: d.captureRequests || (() => captureRequestsOf(host)),
                      money: d.money || (() => moneyOf(host)) });
-    instances.set(host, i);
+    i = made;
+    instances.set(host, made);
     record.declarePurge("intent", INTENT_TABLES);
-    promotion.registerStep("intent", { check: (c) => i.check(c), project: (c) => i.project(c) });
-    record.registerAuditCheck("intent", (image) => i.auditCheck(image));
+    promotion.registerStep("intent", { check: (c) => made.check(c), project: (c) => made.project(c) });
+    record.registerAuditCheck("intent", (image) => made.auditCheck(image));
     registerProjectGrammar(record);
   }
   return i;
