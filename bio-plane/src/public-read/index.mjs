@@ -86,6 +86,13 @@ import { PUBLIC_READ_NAME, PUBLIC_READ_PARAM, PUBLIC_READ_OWN_OPS, PUBLIC_READ_R
  */
 /** R3, R19: a signed document's front matter and body. @typedef {{fm: FrontMap, body: string}} SignedParts */
 /**
+ * R28: what `#editionItems` reads of `publication`'s state of an edition (its R53): the signed document and each
+ * member's bytes and parts.
+ * @typedef {{readonly document?: {readonly doc_sha?: unknown, readonly text?: unknown} | null,
+ *   readonly findings?: readonly {readonly bundle_sha?: unknown, readonly bundle_id?: unknown, readonly parts?: readonly unknown[] | null}[] | null}} EditionHeld
+ */
+/** R28: an item of an edition the public read serves bytes for: its hash and the paths it is known by. @typedef {{sha256: unknown, scaffold?: boolean, paths: unknown[]}} EditionItem */
+/**
  * C-98.8: no published edition answers what was asked (an absent case, edition or id alike); the row's `code`, `check`
  * and `translation` from `./checks.mjs`.
  * @typedef {{ok: false, reason: "NOT_PUBLISHED", detail: string, readonly [field: string]: unknown}} NotPublished
@@ -196,9 +203,13 @@ const signedParts = (doc) => {
    here frozen and never read from `case-carriage`, so a later re-wording of its `COPY_CLEANED_LABEL` re-keys no
    edition. A photo's copy is keyed by `case-grammar` R12's `marked` (`obscured_marked` when the row states it, else its
    label: not null is marked), so every earlier edition keys as it labels (K2527). */
+/** @type {string} */
 export const LABEL_KEY_MARKED = "photo.obscured.label";
+/** @type {string} */
 export const LABEL_KEY_UNMARKED = "photo.published.label";
+/** @type {string} */
 export const LABEL_KEY_CLEANED = "document.cleaned.label";
+/** @type {string} */
 export const CLEANED_LABEL_AT_MARKER = word("document.cleaned.label");
 /** @param {{readonly marked?: unknown}} obscured @returns {string} */
 const photoKeyOf = (obscured) => (obscured.marked === true ? LABEL_KEY_MARKED : LABEL_KEY_UNMARKED);
@@ -226,8 +237,11 @@ const lensSection = (body) => {
   return lines.slice(at, end).join("\n").replace(/\s+$/, "");
 };
 /* R3 (DEC-103): what a document without the lens blocks says instead (R13: stated, never filled). */
+/** @type {string} */
 export const LENS_FINGERPRINT_SENTENCE = word("public-read.edition_carries_lens");
+/** @type {string} */
 export const LENS_NONE_IN_FORCE_SENTENCE = word("public-read.edition_carries_lens_fingerprint");
+/** @type {string} */
 export const LENS_FINGERPRINT_UNDETERMINED_SENTENCE = word("public-read.edition_carries_lens_fingerprint_bias");
 /* R22: a grade as the signed front matter writes it: the YAML word `null` (or nothing) is no grade. */
 /** @param {unknown} g @returns {string | null} */
@@ -448,10 +462,15 @@ function outputOf(key, result) {
    are undetermined or absent (R13): never a guess, never an unread stake read as none. */
 /** @type {"declared_stake"} */
 export const DECLARED_STAKE_SETTING = "declared_stake";
+/** @type {string} */
 export const GROUP_FIELDS_SENTENCE = word("public-read.group_public_identity");
+/** @type {string} */
 export const GROUP_IDENTITY_UNDETERMINED_SENTENCE = word("public-read.group_public_identity_undetermined");
+/** @type {string} */
 export const STAKE_NONE_SENTENCE = word("public-read.group_declared_stake");
+/** @type {string} */
 export const STAKE_UNDETERMINED_SENTENCE = word("public-read.group_declared_stake_read");
+/** @type {string} */
 export const GROUP_FIELDS_CURRENT_SENTENCE = word("public-read.group_public_identity_declared");
 
 /**
@@ -1656,7 +1675,7 @@ export class PublicRead {
     /* the latest edition's row, or none for no editions (`editions[-1]` is undefined) */
     const lastEdition = editions[editions.length - 1];
     const withdrawn = theCase ? new Map(editions.map((e) => entryOf(Number(e.edition), this.#withdrawnStamp(theCase, e.edition))))
-                              : new Map();
+                              : new Map([]);
     const answer = { ok: true, caseId: theCase, edition: ed,
              /* R20: the withdrawal stamp at the top of the answer, linked to its entry; null when no withdrawal names
                 this edition. */
@@ -2075,7 +2094,7 @@ export class PublicRead {
      or through an archive it holds, outward: the records naming each original as a member, then their archives, and so
      on. An original whose record the published projection does not hold is found by no walk here; `case-carriage` R8
      registers no such archive for the edition at the commit. */
-  /** @param {Iterable<string>} originals @param {{readonly records: Map<string, ContainerRecord>}} pool @returns {Set<string>} */
+  /** @param {ReadonlySet<string>} originals @param {{readonly records: Map<string, ContainerRecord>}} pool @returns {Set<string>} */
   #archivesHolding(originals, { records }) {
     /** @type {Set<string>} */
     const out = new Set([]);
@@ -2152,9 +2171,11 @@ export class PublicRead {
 
   /* R28 (N598, K1644): every edition holding a stamp, with its stamps in order, in one read (`publication.stampedEditions`,
      its R64), keyed `case NUL edition`; an edition with none is not listed. */
+  /** @returns {Map<string, unknown>} each stamped edition's stamps, by `case NUL edition` */
   #stampedEditions() {
     const s = this.publication.stampedEditions();
-    const out = new Map();
+    /** @type {Map<string, unknown>} */
+    const out = new Map([]);
     for (const e of s && Array.isArray(s.editions) ? s.editions : [])
       if (e && Array.isArray(e.stamps) && e.stamps.length) out.set(`${e.case}\u0000${Number(e.edition)}`, e.stamps);
     return out;
@@ -2163,35 +2184,45 @@ export class PublicRead {
   /* R28: every item of a case edition that the public read serves bytes for, each a hash with the paths it is known by:
      the signed case document, the case file's or container's manifest and every file it lists, and each member finding's
      bytes and parts. */
+  /**
+   * @param {unknown} caseId
+   * @param {EditionHeld | null} state `publication`'s state of the edition (its R53): its signed document and members
+   * @param {unknown} manifestSha @param {unknown} manifest the edition's manifest, read back
+   * @returns {EditionItem[]}
+   */
   #editionItems(caseId, state, manifestSha, manifest) {
+    /** @type {EditionItem[]} */
     const items = [];
     const doc = state && state.document;
     if (doc && HEX64.test(String(doc.doc_sha ?? "")))
       items.push({ sha256: doc.doc_sha, paths: [caseFilePath("case_document"), ...this.#rows(
         `SELECT path FROM published_shas WHERE sha256=? AND bundle_id=?`, doc.doc_sha, caseId).map((r) => r.path)] });
     if (HEX64.test(String(manifestSha ?? ""))) items.push({ sha256: manifestSha, paths: ["manifest.json", "MANIFEST.json"] });
-    const files = manifest && Array.isArray(manifest.files) ? manifest.files
-      : manifest && Array.isArray(manifest.parts) ? manifest.parts : [];
+    const files = isFields(manifest) && isList(manifest.files) ? manifest.files
+      : isFields(manifest) && isList(manifest.parts) ? manifest.parts : [];
     /* R28 with R23 (T37; K2145's reading; fix round 6, G50 (A)): an obscured copy is the material's own copy (a photo with
        areas covered, a member document cleaned), so an order naming the material (its `document` path under the row's ref)
        or an original it was made from (that original's hash) withholds the copy too. A copy is joined to its originals by
        its OWN hash, from the signed rows, never by `ref`: a `ref` on two copied rows has two originals, and an order
        naming one capture's original withholds that capture's copy and no other. A `Set`, so that two rows with the same
        copy bytes withhold both originals' copy. */
-    const originalsOfCopy = new Map();
-    if (files.some((f) => f && f.kind === "obscured")) {
+    /** @type {Map<string, Set<string>>} */
+    const originalsOfCopy = new Map([]);
+    if (files.some((f) => isFields(f) && f.kind === "obscured")) {
       const signed = signedParts(doc);
-      const rows = signed ? (materialsOf(signed.fm) || {}).materials : null;
+      const read = signed ? materialsOf(signed.fm) : null;
+      const rows = read ? read.materials : signed ? undefined : null;
       for (const r of Array.isArray(rows) ? rows : []) {
         if (!r || r.obscured == null) continue;
         const copy = String(r.obscured.copy ?? "").toLowerCase(), original = String(r.sha ?? "").toLowerCase();
         if (!HEX64.test(copy) || !HEX64.test(original)) continue;
-        if (!originalsOfCopy.has(copy)) originalsOfCopy.set(copy, new Set());
-        originalsOfCopy.get(copy).add(original);
+        const known = originalsOfCopy.get(copy);
+        if (known) known.add(original);
+        else originalsOfCopy.set(copy, new Set([original]));
       }
     }
     for (const f of files) {
-      if (!f || typeof f.sha256 !== "string") continue;
+      if (!isFields(f) || typeof f.sha256 !== "string") continue;
       const entry = typeof f.path === "string" ? caseFileEntryOf(f.path) : null;
       const ref = f.kind === "obscured" && entry && entry.kind === "obscured" ? entry.ref : null;
       /* G50 (B): a file at a capture's own path is also known by its kind's ref-level path, so an order naming the ref's
@@ -2201,12 +2232,12 @@ export class PublicRead {
       items.push({ sha256: f.sha256, scaffold: !!(entry && SCAFFOLD_KINDS.has(entry.kind)), paths: ref ? [f.path, caseFilePath("document", ref),
         ...(capture ? [caseFilePath("document", [ref, capture])] : []),
         ...(originalsOfCopy.get(f.sha256.toLowerCase()) || [])]
-        : capture ? [f.path, caseFilePath(entry.kind, entry.ref)] : [f.path] });
+        : capture && entry ? [f.path, caseFilePath(entry.kind, entry.ref)] : [f.path] });
     }
     for (const f of (state && state.findings) || []) {
       if (typeof f.bundle_sha === "string")
         items.push({ sha256: f.bundle_sha, paths: [f.bundle_id, `${f.bundle_id}/bundle.md`, caseFilePath("finding", f.bundle_id)] });
-      for (const p of f.parts || []) if (p && typeof p.sha256 === "string")
+      for (const p of f.parts || []) if (isFields(p) && typeof p.sha256 === "string")
         items.push({ sha256: p.sha256, paths: [f.bundle_id, `${f.bundle_id}/${p.path}`] });
     }
     return items;
@@ -2217,7 +2248,10 @@ export class PublicRead {
      object, so bytes an order withholds under one edition are withheld wherever they would be served (J1 (5)). The
      stamps are one read (`#stampedEditions`); only an edition with a stamp is opened. */
   #withheldIndex() {
-    const editions = new Map(), bySha = new Map(), scaffoldBy = new Map();
+    /* `editions` holds `withholdingOf`'s answers and `bySha` its orders (`./courtorders.mjs`) */
+    const editions = new Map(), bySha = new Map();
+    /** @type {Map<unknown, Set<SqlValue | undefined>>} */
+    const scaffoldBy = new Map([]);
     const stamped = this.#stampedEditions();
     if (!stamped.size) return { editions, bySha, scaffoldBy };
     for (const e of this.#rows(`SELECT case_id, edition, manifest_sha, manifest FROM published_cases ORDER BY case_id, edition`)) {
@@ -2233,8 +2267,9 @@ export class PublicRead {
          material: the default `criteria.json`, a finding's facts files when it has no rows to state) is this case's own,
          however many cases share the bytes. */
       for (const it of items) if (it.scaffold && !items.some((o) => o.sha256 === it.sha256 && !o.scaffold)) {
-        if (!scaffoldBy.has(it.sha256)) scaffoldBy.set(it.sha256, new Set());
-        scaffoldBy.get(it.sha256).add(e.case_id);
+        const cases = scaffoldBy.get(it.sha256);
+        if (cases) cases.add(e.case_id);
+        else scaffoldBy.set(it.sha256, new Set([e.case_id]));
       }
       for (const [sha, orders] of w.withheld) {
         const prev = bySha.get(sha) || [];
@@ -2249,16 +2284,19 @@ export class PublicRead {
    *  docket entry). `{ok: true, withheld: {<sha256>: [order…]}}`; a hash nothing withholds is not listed. Writes nothing.
    *  (K5148) With `zip`, a case edition's manifest hash, the answer is for that case's zip: a hash that another case holds
    *  only as scaffolding counts under that case's orders alone, and material (a finding, a capture, a document) under any
-   *  case's. */
+   *  case's.
+   *  @param {unknown} shas the hashes asked: a list, or one text of them separated by commas
+   *  @param {unknown} [zip] a case edition's manifest hash */
   withheldOf(shas, zip = null) {
-    const want = (Array.isArray(shas) ? shas : String(shas ?? "").split(","))
+    const want = (isList(shas) ? shas : String(shas ?? "").split(","))
       .map((s) => String(s).trim().toLowerCase()).filter((s) => HEX64.test(s));
     if (!want.length) return { ok: true, withheld: {} };
     const { bySha, scaffoldBy } = this.#withheldIndex();
     const forCase = zip && HEX64.test(String(zip).toLowerCase())
       ? this.#one(`SELECT case_id FROM published_cases WHERE manifest_sha=?`, String(zip).toLowerCase())?.case_id ?? null : null;
+    /** @param {string} sha */
     const counted = (sha) => (bySha.get(sha) || []).filter((o) => !zip || o.case === forCase || !scaffoldBy.get(sha)?.has(o.case));
-    return { ok: true, withheld: Object.fromEntries(want.map((s) => [s, counted(s)]).filter(([, os]) => os.length)) };
+    return { ok: true, withheld: Object.fromEntries(want.map((s) => entryOf(s, counted(s))).filter(([, os]) => os.length)) };
   }
 
   /* ---------------------------------------------------------------- R26, R27: calculations and the timeline */
