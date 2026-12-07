@@ -45,7 +45,7 @@ export { MONEY_SCHEMA, MONEY_TABLES, MONEY_KINDS, PHASES, STAGES, BASES, PRECISI
 /** The store's SQL handle this module uses (`ctx.storage.sql`, or a test's stand-in).
  *  @typedef {{ exec(query: string, ...bindings: unknown[]): Iterable<SqlRow, undefined, undefined> }} SqlHandle */
 /** The storage a Durable Object hands in: its SQL handle. `storage` reads undefined on it, telling it from a state.
- *  @typedef {{ sql: SqlHandle, storage?: undefined }} Storage */
+ *  @typedef {{ sql: SqlHandle, transactionSync?: <T>(fn: () => T) => T, storage?: undefined }} Storage */
 /** A Durable Object state. @typedef {{ storage: Storage }} DoState */
 /** What a caller reaches this module over: a storage, or the state that holds one (K61). @typedef {Storage | DoState} Ctx */
 
@@ -68,6 +68,12 @@ export { MONEY_SCHEMA, MONEY_TABLES, MONEY_KINDS, PHASES, STAGES, BASES, PRECISI
  *    by: string | null, at: string, sight_bundle: string | null, withdrawn_at: string | null,
  *    projected_key: string | null, question: string | null, source_ingest: string | null }} FactRow
  *  @storedrows money_facts */
+/** A row of `money_concerns`. @typedef {{ fact_id: string, concerns: string, ref_kind: string, sight_bundle: string | null }} ConcernRow
+ *  @storedrows money_concerns */
+/** The latest act's id, as an aggregate over `money_set_acts` reads it. @typedef {{ id: number | null }} LatestId
+ *  @storedrows money_set_acts */
+/** The latest proposal's id, as an aggregate over `money_set_proposals` reads it. @typedef {{ id: number | null }} LatestProposal
+ *  @storedrows money_set_proposals */
 /** A row of `money_sets`. @typedef {{ set_id: string, purpose: string, label: string, concerns: string | null,
  *    by: string | null, at: string }} SetRow
  *  @storedrows money_sets */
@@ -104,9 +110,10 @@ export { MONEY_SCHEMA, MONEY_TABLES, MONEY_KINDS, PHASES, STAGES, BASES, PRECISI
 /** One event as `readEvent` answers it (unconverted provider).
  *  @typedef {{ event_id?: unknown, kind?: unknown, when?: unknown, why?: unknown, governing?: unknown,
  *    attestations?: ReadonlyArray<{ attestation_id?: unknown }> | null, relations?: unknown }} EventRead */
+/** What `readEvent` answers (unconverted provider). @typedef {{ found?: unknown, event?: EventRead | null } | null | undefined} EventAnswer */
 /** The events services this module reads events through (unconverted provider).
  *  @typedef {{ has?: (id: string) => boolean,
- *    readEvent?: (args: { eventId: unknown, viewer: unknown }) => ({ found?: unknown, event?: EventRead | null } | null | undefined),
+ *    readEvent?: (args: { eventId: unknown, viewer: unknown }) => EventAnswer,
  *    eventsFor(args: { entity: string, kinds: string[], limit: number, viewer: unknown }):
  *      ({ events?: ReadonlyArray<{ event_id?: unknown }>, placed_nowhere?: ReadonlyArray<{ event_id?: unknown }> } | null | undefined) }} EventsServices */
 /** The lines services this module reads a concerned line through. @typedef {{ readLine?: (args: { lineId: string, viewer: string }) => { ok?: unknown, found?: unknown } }} LinesServices */
@@ -116,16 +123,16 @@ export { MONEY_SCHEMA, MONEY_TABLES, MONEY_KINDS, PHASES, STAGES, BASES, PRECISI
 /** A service handed in, or a function that makes it on first use. @template S @typedef {S | (() => S)} Lazy */
 
 /** The parts a Money is made from (`moneyOf`'s `opts`, read on the first call only).
- *  @typedef {{ record?: RecordCore | null, membership?: Membership | null,
- *    entities?: Lazy<EntitiesServices> | null, provenance?: Lazy<ProvenanceServices> | null,
- *    events?: Lazy<EventsServices | null> | null, lines?: Lazy<LinesServices | null> | null,
- *    calculations?: CalculationsPort | null, now?: (() => string) | null }} MoneyOpts */
+ *  @typedef {{ readonly record?: RecordCore | null, readonly membership?: Membership | null,
+ *    readonly entities?: Lazy<EntitiesServices> | null, readonly provenance?: Lazy<ProvenanceServices> | null,
+ *    readonly events?: Lazy<EventsServices | null> | null, readonly lines?: Lazy<LinesServices | null> | null,
+ *    readonly calculations?: CalculationsPort | null, readonly now?: (() => string) | null }} MoneyOpts */
 
 /** A change notice (R23): the fact, what changed, and for a set's change the set.
  *  @typedef {{ factId: string, change: string, setId?: string }} Notice */
 /** A later module's listener (R23). @typedef {{ module: string, fn: (notice: Notice) => unknown, seq: number }} Listener */
-/** No jurisdiction view: the profiles did not combine. @typedef {{ time_zone?: undefined, fiscal_year?: undefined,
- *    classification_schemes?: undefined }} EmptyView */
+/** No jurisdiction view: the profiles did not combine; none of a view's members money reads is held.
+ *  @typedef {{ time_zone: undefined, fiscal_year: undefined, classification_schemes: undefined }} EmptyView */
 /** The jurisdiction view money reads (fiscal years, classification schemes, time zone), or none.
  *  @typedef {Readonly<View> | Readonly<EmptyView>} HeldView */
 /** A gate over a sight column for a viewer (R21), compiled to SQL and its bound values. @typedef {{ sql: string, args: readonly unknown[] }} Gate */
@@ -148,25 +155,29 @@ export { MONEY_SCHEMA, MONEY_TABLES, MONEY_KINDS, PHASES, STAGES, BASES, PRECISI
  *    src: Source, adjusts: string | null, method: string, buys: Record<string, unknown> | null, question: string | null }} Validated */
 /** A fact written. @typedef {{ ok: true, fact_id: string, at: string, grade: { reading: string | null } }} Written */
 /** A value two facts differ in (R10, R11): a column, a period, a phase and stage, the parties, or an amount.
- *  @typedef {string | null | { from: string | null, to: string | null, precision?: string, zone?: string }
+ *  @typedef {string | null | { from: string | null, to: string | null } | { from: string, to: string | null, precision: string, zone: string }
  *    | { phase: string, stage: string | null } | { low: string | null, high: string | null }} DiffValue */
 /** One fact as its connection (R16): an edge from payer to payee over the fact's period.
- *  @typedef {{ id: string, from: string | null, to: string | null, kind: "money_flow", owner: "money",
+ *  @typedef {{ id: string, from: string | null, to: string | null, kind: "money_flow", owner: string,
  *    valid: { from: string, to: string | null, precision: string, zone: string },
- *    evidence: Array<{ source: string | null, table?: string | null, row?: string | null, extent?: JsonValue }>,
- *    grade: { assertion: string | undefined, ends: Array<SqlValue | undefined> }, derived: null,
+ *    evidence: Array<{ source: string } | { source: string | null, table: string, row: string | null }
+ *      | { source: string | null, extent: JsonValue }>,
+ *    grade: { assertion: string | undefined, ends: ReadonlyArray<SqlValue | undefined> }, derived: null,
  *    money: { kind: string, phase: string, stage?: string, fund: string | null,
  *      period: { from: string, to: string | null, precision: string, zone: string },
- *      grades_stated: { reading: string | null, ends: Array<SqlValue | undefined> } },
+ *      grades_stated: { reading: string | null, ends: ReadonlyArray<SqlValue | undefined> } },
  *    undetermined?: { why: unknown }, partial?: true, ingest?: string, partial_says?: string }} Edge */
-/** A set's edge to a source document (R35). @typedef {{ id: string, from: string, to: SqlValue | undefined, kind: "money_flow", owner: "money",
+/** A set's edge to a source document (R35). @typedef {{ id: string, from: string, to: SqlValue | undefined, kind: "money_flow", owner: string,
  *    valid: { from: null, to: null, precision: string, zone: string }, evidence: Array<{ source: string | null }>,
  *    grade: { assertion: string | undefined, ends: Array<string | undefined> }, derived: null }} DocEdge */
 /** A source document as a node (R35). @typedef {{ id: SqlValue | undefined, role: "source_document", title: SqlValue | undefined, capture_sha: string | null }} DocNode */
 /** A node a set's read names (R35): a party or a source document. @typedef {{ id: SqlValue | undefined, role: "party" } | DocNode} NodeRead */
+/** A money set's neighbours (R35): its items, the nodes they name, and the next page.
+ *  @typedef {{ items: ReadonlyArray<Edge | DocEdge>, nodes: NodeRead[], next?: { after: string } }} SetNeighbours */
 /** What `neighbours` answers (R16): its items, the next page, a hub, or a refusal for a read with no viewer.
- *  @typedef {{ items: Array<Edge | DocEdge>, nodes?: NodeRead[], next?: { after: string },
- *    hub?: { set_size: number, why: string } } | { refused: "VIEWER_MISSING", why: string }} NeighboursRead */
+ *  @typedef {SetNeighbours | { items: ReadonlyArray<Edge>, next?: { after: string } }
+ *    | { items: readonly never[] } | { items: readonly never[], hub: { set_size: number, why: string } }
+ *    | { refused: string, why: string }} NeighboursRead */
 /** A money fact as every read answers it (R8).
  *  @typedef {{ partial?: true, ingest?: string, partial_says?: string,
  *    fact_id: string, amount: string | null | { low: string | null, high: string | null }, as_read: string, currency: string,
@@ -178,10 +189,11 @@ export { MONEY_SCHEMA, MONEY_TABLES, MONEY_KINDS, PHASES, STAGES, BASES, PRECISI
  *    by: string | null, at: string,
  *    withdrawn: { by: SqlValue | undefined, at: SqlValue | undefined, reason: SqlValue | undefined } | null,
  *    question: string | null }} FactView */
-/** One side of committed against paid (R14): its facts and their sum through calc-grammar, or why there is none; the
- *  committed side names its awards. @typedef {{ facts?: Array<FactView & { label: string, set_id?: string }>,
- *    sum?: {} | null, says?: string, refused?: {}, undetermined?: boolean, why?: string, awards?: unknown[] }} Side */
 /** One fact of a side of committed against paid (R14), with why it is there. @typedef {{ r: FactRow, label: string, set_id?: string }} SideEntry */
+/** One fact recorded from a passage (R24), with its order key until the list is cut.
+ *  @typedef {{ module: "money", record: string, kind: "money_fact", field: "source", extent: JsonValue,
+ *    relation: "unreadable" | "same" | "narrower" | "wider" | "disjoint" | null, by: string | null, at: string, withdrawn: boolean,
+ *    partial?: true, ingest?: string, partial_says?: string, order: string }} RecordedItem */
 /** A set's entry: the latest act on a fact, with every act on it (R12). @typedef {{ fact_id: string, reason: string,
  *    by: string | null, at: string, history: { act: string, reason: string, by: string | null, at: string }[] | undefined }} SetEntry */
 /** The arguments a member's act on a set takes (R12). @typedef {{ setId?: unknown, factId?: unknown, reason?: unknown, by?: unknown }} SetActArgs */
@@ -246,8 +258,13 @@ const handedNoEntity = (detail) => handed(noEntity(detail));
 const partyColumns = (row, p) => (p === "from"
   ? { entity: row.from_entity, fund: row.from_fund, account: row.from_account, as_written: row.from_as_written, identifier: row.from_identifier }
   : { entity: row.to_entity, fund: row.to_fund, account: row.to_account, as_written: row.to_as_written, identifier: row.to_identifier });
+/** The rows one statement reads back from `table`, one of this module's own tables, each as stored: its reader decodes
+ *  them (R2). `table` names the table the statement reads.
+ *  @carriestable
+ *  @param {string} table @param {SqlHandle} sql @param {string} q @param {...unknown} a @returns {unknown[]} */
+function storedRows(table, sql, q, ...a) { return [...sql.exec(q, ...a)]; }
 /** Freezes a value and everything it holds, in place, and hands it back. @param {unknown} o */
-const deepFreezeAll = (o) => { if (o && typeof o === "object") { Object.values(o).forEach(deepFreezeAll); Object.freeze(o); } };
+const deepFreezeAll = (o) => { if (isObjectLike(o)) { Object.values(o).forEach(deepFreezeAll); Object.freeze(o); } };
 /** @param {View | EmptyView} o @returns {HeldView} */
 const deepFreeze = (o) => { deepFreezeAll(o); return o; };
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
@@ -316,7 +333,7 @@ export function noSuchFact(factId, extra = null) {
   /** @type {[string, unknown][]} */
   let own = [];
   try {
-    if (extra && typeof extra === "object" && !Array.isArray(extra))
+    if (isObj(extra))
       own = Object.entries(extra).filter(([k]) => !NO_SUCH_FACT_FIXED.has(k));
   } catch { own = []; }
   return { ok: false, reason: "NO_SUCH_FACT", code: "NO_SUCH_FACT", fact_id: typeof factId === "string" ? factId : null,
@@ -401,19 +418,25 @@ export class Money {
   /** @param {string} q @param {...unknown} a @returns {SqlRow | null} */
   #one(q, ...a) { const r = this.#rows(q, ...a); return r[0] ?? null; }
   /** `money_facts` rows, read back from this module's own table. @param {string} q @param {...unknown} a @returns {FactRow[]} */
-  #factRows(q, ...a) { return /** @type {FactRow[]} own channel: money_facts as #write wrote it */ (this.#rows(q, ...a)); }
+  #factRows(q, ...a) { return /** @type {FactRow[]} money_facts as #write wrote it */ (storedRows("money_facts", this.#sql, q, ...a)); }
   /** @param {string} q @param {...unknown} a @returns {FactRow | null} */
   #factOne(q, ...a) { return this.#factRows(q, ...a)[0] ?? null; }
   /** The `fact_id` column of own `money_facts` rows. @param {string} q @param {...unknown} a @returns {string[]} */
   #factIds(q, ...a) { return this.#factRows(q, ...a).map((r) => r.fact_id); }
   /** The `concerns` column of own `money_concerns` rows. @param {string} q @param {...unknown} a @returns {string[]} */
-  #concernIds(q, ...a) { return /** @type {{ concerns: string }[]} own channel: money_concerns */ (this.#rows(q, ...a)).map((r) => r.concerns); }
+  #concernIds(q, ...a) { return /** @type {ConcernRow[]} money_concerns as #write wrote it */ (storedRows("money_concerns", this.#sql, q, ...a)).map((r) => r.concerns); }
   /** @param {string} q @param {...unknown} a @returns {SetRow[]} */
-  #setRows(q, ...a) { return /** @type {SetRow[]} own channel: money_sets */ (this.#rows(q, ...a)); }
+  #setRows(q, ...a) { return /** @type {SetRow[]} money_sets as createSet wrote it */ (storedRows("money_sets", this.#sql, q, ...a)); }
+  /** @param {string} q @param {...unknown} a @returns {SetActRow[]} */
+  #actRows(q, ...a) { return /** @type {SetActRow[]} money_set_acts as #setAct wrote it */ (storedRows("money_set_acts", this.#sql, q, ...a)); }
+  /** @param {string} q @param {...unknown} a @returns {ProposalRow[]} */
+  #proposalRows(q, ...a) { return /** @type {ProposalRow[]} money_set_proposals as proposeInclusion wrote it */ (storedRows("money_set_proposals", this.#sql, q, ...a)); }
   /** @param {string} q @param {...unknown} a @returns {SetRow | null} */
   #setOne(q, ...a) { return this.#setRows(q, ...a)[0] ?? null; }
-  /** An aggregate over an own table, which answers one row. @param {string} q @returns {{ id: number | null }} */
-  #aggregate(q) { return /** @type {{ id: number | null }} own channel: an aggregate answers one row */ (this.#one(q)); }
+  /** The latest act's id (an aggregate answers one row). @returns {LatestId} */
+  #latestAct() { return /** @type {LatestId} */ (storedRows("money_set_acts", this.#sql, `SELECT max(act_id) AS id FROM money_set_acts`)[0]); }
+  /** The latest proposal's id (an aggregate answers one row). @returns {LatestProposal} */
+  #latestProposal() { return /** @type {LatestProposal} */ (storedRows("money_set_proposals", this.#sql, `SELECT max(proposal_id) AS id FROM money_set_proposals`)[0]); }
   /** @returns {EntitiesServices} */
   #ent() { return /** @type {EntitiesServices} wired by moneyOf, or a test's */ (typeof this.#entities === "function" ? (this.#entities = this.#entities()) : this.#entities); }
   /** @returns {ProvenanceServices | null} */
@@ -502,7 +525,7 @@ export class Money {
     this.#builds += 1;
     this.#heldKey = key;
     /* `combine` answers its view whenever it answers ok. */
-    return (this.#held = deepFreeze(c && c.ok && c.view ? c.view : {}));
+    return (this.#held = deepFreeze(c && c.ok && c.view ? c.view : { time_zone: undefined, fiscal_year: undefined, classification_schemes: undefined }));
   }
 
   /** R30 (G55): how many times this instance has built the jurisdiction view. @returns {number} */
@@ -549,6 +572,7 @@ export class Money {
     const extra = Object.keys(p).find((k) => !PERIOD_FIELDS.has(k));
     if (extra) return badPeriod(localize("money.index.a_period_has_no_field", "a period has no field {extra}", { extra: String(extra.slice(0, 40)) }));
     /* K5292 (jurisdictions R98): the team's governing zone (its stated `team_time_zone`, else the profiles'), else the view's */
+    /** @type {string | null} */
     let tz = null;
     try { tz = governingZone(this.#record.getSetting("jurisdiction_profiles"), this.#record.getSetting("team_time_zone")); } catch { tz = null; }
     if (!tz) tz = view && view.time_zone && typeof view.time_zone.value === "string" ? view.time_zone.value : null;
@@ -569,8 +593,7 @@ export class Money {
         return badPeriod(localize("money.index.the_active_profiles_hold_no", "the active profiles hold no fiscal year for {body}, so {fiscal} cannot be mapped", { body: String(body), fiscal: String(p.fiscal) }));
       const years = [...p.fiscal.matchAll(/\d{4}/g)].map((m) => Number(m[0]));
       for (const y of years.flatMap((y) => [y - 1, y])) {
-        let fp;
-        try { fp = fiscalPeriod({ date: `${y}-${entry.start}`, body, view: full }); } catch { fp = null; }
+        const fp = (() => { try { return fiscalPeriod({ date: `${y}-${entry.start}`, body, view: full }); } catch { return null; } })();
         if (fp && !("undetermined" in fp && fp.undetermined) && "label" in fp && fp.label === p.fiscal) {
           const r = this.#range({ from: fp.start, to: fp.end, precision: "day", zone });
           return r.ok === false ? r : { ...r, key: p.fiscal, body };
@@ -968,7 +991,7 @@ export class Money {
       if (g) return g;
       this.#sql.exec(`INSERT OR IGNORE INTO money_concerns (fact_id, concerns, ref_kind, sight_bundle) VALUES (?,?,?,?)`, id, r.id, r.kind, row.sight_bundle);
     }
-    const told = this.#tell([{ factId: id, change: "added" }, ...(v.adjusts ? [{ factId: v.adjusts, change: "adjusted" }] : [])]);
+    const told = this.#tell(v.adjusts ? [{ factId: id, change: "added" }, { factId: v.adjusts, change: "adjusted" }] : [{ factId: id, change: "added" }]);
     if (told) return told;
     return { ok: true, fact_id: id, at, grade: { reading: row.grade_reading } };
   }
@@ -1019,7 +1042,7 @@ export class Money {
         }
         return written.length ? { money_facts: written } : null;
       } });
-    this.#stepped = !(isObjectLike(r) && r.ok === false);
+    this.#stepped = !(hasMembers(r) && r.ok === false);
     return this.#stepped;
   }
 
@@ -1100,7 +1123,7 @@ export class Money {
     return { ok: true, found: true, fact_id: f.fact_id };
   }
 
-  /** @param {FactRow} row @param {unknown} viewer @returns {FactView} */
+  /** @param {FactRow} row @param {unknown} viewer */
   #view_(row, viewer) {
     const codes = this.#rows(`SELECT scheme, code FROM money_codes WHERE fact_id=? ORDER BY scheme, code`, row.fact_id);
     const concerns = this.#concernIds(`SELECT concerns FROM money_concerns WHERE fact_id=? ORDER BY concerns`, row.fact_id);
@@ -1187,6 +1210,7 @@ export class Money {
       const lim = Number.isFinite(n) ? Math.min(Math.max(n, 1), LIST_LIMIT_MAX) : LIST_LIMIT_DEFAULT;
       const capture = captureSha.trim();
       const g = this.#gate("f.sight_bundle", viewer);
+      /** @type {RecordedItem[]} */
       const items = [];
       for (const r of this.#factRows(`SELECT f.fact_id, f.source_extent, f.source_ingest, f.by, f.at, f.withdrawn_at FROM money_facts f
            WHERE f.source_capture_sha=? AND f.source_fact IS NULL AND (${g.sql})`, capture, ...g.args)) {
@@ -1368,11 +1392,12 @@ export class Money {
       const open = this.#one(`SELECT proposal_id FROM money_set_proposals WHERE set_id=? AND fact_id=? AND adopted_act IS NULL ORDER BY proposal_id LIMIT 1`, setId, fact.fact_id);
       this.#sql.exec(`INSERT INTO money_set_acts (set_id, fact_id, act, reason, by, at, proposal_id) VALUES (?,?,?,?,?,?,?)`,
         setId, fact.fact_id, act, clip(reason, REASON_MAX), by, at, open ? open.proposal_id : null);
-      const actId = this.#aggregate(`SELECT max(act_id) AS id FROM money_set_acts`).id;
+      const actId = this.#latestAct().id;
       if (open) this.#sql.exec(`UPDATE money_set_proposals SET adopted_act=? WHERE proposal_id=?`, actId, open.proposal_id);
       const told = this.#tell([{ factId: fact.fact_id, change: "set_changed", setId }]);
       if (told) return told;
-      return { ok: true, set_id: setId, fact_id: fact.fact_id, act, by, at, ...(open ? { adopted_proposal: open.proposal_id } : {}) };
+      const done = { ok: true, set_id: setId, fact_id: fact.fact_id, act, by, at };
+      return open ? { ...done, adopted_proposal: open.proposal_id } : done;
     });
   }
   /** @param {{ setId?: unknown, factId?: unknown, method?: unknown, by?: unknown }} [args] */
@@ -1387,7 +1412,7 @@ export class Money {
     if (latest) return { ok: true, set_id: setId, fact_id: fact.fact_id, already: latest.act === "include" ? "included" : "excluded" };
     const at = this.#now();
     this.#sql.exec(`INSERT INTO money_set_proposals (set_id, fact_id, method, by, at) VALUES (?,?,?,?,?)`, setId, fact.fact_id, clip(method), by ?? null, at);
-    return { ok: true, set_id: setId, fact_id: fact.fact_id, proposal_id: this.#aggregate(`SELECT max(proposal_id) AS id FROM money_set_proposals`).id,
+    return { ok: true, set_id: setId, fact_id: fact.fact_id, proposal_id: this.#latestProposal().id,
              says: word("money.says.held_apart_proposal") };
   }
   /** @param {{ setId?: unknown, viewer?: unknown, at?: unknown }} [args] */
@@ -1400,7 +1425,7 @@ export class Money {
     if (filled(set.concerns) && this.#one(`SELECT 1 AS x FROM bundles WHERE bundle_id=?`, set.concerns)
         && !this.#visibleBundle(set.concerns, viewer ?? "")) return { ok: true, found: false, set_id: setId };
     const st = this.#setState(setId, viewer ?? "", at);
-    const props = /** @type {ProposalRow[]} own channel */ (this.#rows(`SELECT * FROM money_set_proposals WHERE set_id=? AND adopted_act IS NULL ORDER BY proposal_id`, setId))
+    const props = this.#proposalRows(`SELECT * FROM money_set_proposals WHERE set_id=? AND adopted_act IS NULL ORDER BY proposal_id`, setId)
       .filter((p) => this.#factRow(p.fact_id, viewer ?? ""))
       .map((p) => ({ proposal_id: p.proposal_id, fact_id: p.fact_id, method: p.method, by: p.by, at: p.at, label: word("screen.money.proposed") }));
     if (set.purpose === "trail") {
@@ -1499,6 +1524,7 @@ export class Money {
     const events = [];
     if (ev && typeof ev.readEvent === "function")
       for (const id of ids) {
+        /** @type {EventAnswer} */
         let r = null;
         try { r = ev.readEvent({ eventId: id, viewer }); } catch { r = null; }
         if (r && r.found && r.event) events.push(r.event);
@@ -1533,11 +1559,9 @@ export class Money {
   /* The latest act on each fact governs; every earlier one is kept (R12). */
   /** @param {unknown} setId @param {unknown} viewer @param {unknown} [at] */
   #setState(setId, viewer, at = null) {
-    const acts = /** @type {SetActRow[]} own channel */ (this.#rows(`SELECT * FROM money_set_acts WHERE set_id=? ${at ? "AND at <= ?" : ""} ORDER BY act_id`, setId, ...(at ? [at] : [])));
-    /** @type {Map<string, SetActRow>} */
-    const latest = new Map();
-    /** @type {Map<string, { act: string, reason: string, by: string | null, at: string }[]>} */
-    const history = new Map();
+    const acts = this.#actRows(`SELECT * FROM money_set_acts WHERE set_id=? ${at ? "AND at <= ?" : ""} ORDER BY act_id`, setId, ...(at ? [at] : []));
+    const latest = new Map(/** @type {Array<[string, SetActRow]>} */ ([]));
+    const history = new Map(/** @type {Array<[string, { act: string, reason: string, by: string | null, at: string }[]]>} */ ([]));
     for (const a of acts) {
       latest.set(a.fact_id, a);
       history.set(a.fact_id, [...(history.get(a.fact_id) || []), { act: a.act, reason: a.reason, by: a.by, at: a.at }]);
@@ -1572,8 +1596,8 @@ export class Money {
         WHERE c.concerns=? AND f.phase='actual' AND f.stage=? ORDER BY f.period_start, f.fact_id`, refId, stage)
       .filter((r) => live(r) && this.#visibleBundle(r.sight_bundle, v));
     const ev = this.#ev();
-    /** @type {Side} */
-    const committed = !ev ? { undetermined: true, why: localize("money.index.events_is_not_wired_here", "events is not wired here, so the award and its change orders are not read") } : (() => {
+    const unwired = ev ? null : localize("money.index.events_is_not_wired_here", "events is not wired here, so the award and its change orders are not read");
+    const committedSide = !ev ? null : (() => {
       const got = ev.eventsFor({ entity: contract, kinds: ["award"], limit: LIST_LIMIT_MAX, viewer: v }) || {};
       const awards = [...(got.events || []), ...(got.placed_nowhere || [])].map((e) => e.event_id);
       /** @type {SideEntry[]} */
@@ -1589,6 +1613,7 @@ export class Money {
       }
       return { ...this.#side(rows, v), awards };
     })();
+    const committed = committedSide ?? { undetermined: true, why: unwired };
     /** @type {SideEntry[]} */
     const paidRows = [];
     /** @type {Set<string>} */
@@ -1603,18 +1628,21 @@ export class Money {
         paidRows.push({ r, label: word("money.label.attributed_member_reason", { inc: String(inc.reason) }), set_id: s.set_id });
       }
     const paid = this.#side(paidRows, v);
-    const difference = (committed.undetermined || paid.refused || committed.refused || !committed.sum || !paid.sum)
-      ? { undetermined: true, why: committed.undetermined ? committed.why : committed.refused || paid.refused ? word("money.why.side_sum_refused") : word("money.why.side_holds_fact") }
+    const difference = (!committedSide || paid.refused || committedSide.refused || !committedSide.sum || !paid.sum)
+      ? { undetermined: true, why: !committedSide ? unwired : committedSide.refused || paid.refused ? word("money.why.side_sum_refused") : word("money.why.side_holds_fact") }
       : (() => {
-        const d = subtract(committed.sum, paid.sum);
+        const d = subtract(committedSide.sum, paid.sum);
         return "refused" in d && d.refused ? { ...d } : { figure: d, says: word("money.says.committed_paid_figure") };
       })();
     return { ok: true, contract, at: asOf, committed, paid, difference };
   }
   /* One side: its facts and their sum through calc-grammar, under R10's rule (a refused sum is answered as such). */
-  /** @param {SideEntry[]} entries @param {unknown} viewer @returns {Side} */
+  /** @param {SideEntry[]} entries @param {unknown} viewer */
   #side(entries, viewer) {
-    const facts = entries.map(({ r, label, set_id }) => ({ ...this.#view_(r, viewer), label, ...(set_id ? { set_id } : {}) }));
+    const facts = entries.map(({ r, label, set_id }) => {
+      const f = { ...this.#view_(r, viewer), label };
+      return set_id ? { ...f, set_id } : f;
+    });
     if (!entries.length) return { facts, sum: null, says: word("money.says.fact_held_side") };
     const ok = this.summable({ factIds: entries.map((e) => e.r.fact_id), viewer });
     if (ok.ok === false) return { facts, sum: null, refused: ok };
@@ -1634,6 +1662,7 @@ export class Money {
   #relations(eventId, kind, direction, viewer) {
     const ev = this.#ev();
     if (!ev || typeof ev.readEvent !== "function") return [];
+    /** @type {EventAnswer} */
     let r;
     try { r = ev.readEvent({ eventId, viewer }); } catch { return []; }
     const rels = r && r.found && r.event && isList(r.event.relations) ? r.event.relations : [];
@@ -1701,7 +1730,7 @@ export class Money {
   static CONNECTION_KINDS = Object.freeze([Object.freeze({ kind: CONNECTION_KIND, word: CONNECTION_WORD, class: "evidentiary" })]);
 
   /* One fact as its R16 edge, or null when it is out of the date asked. */
-  /** @param {FactRow} r @param {unknown} at @returns {Edge | null} */
+  /** @param {FactRow} r @param {unknown} at */
   #edge(r, at) {
     const valid = { from: r.period_from, to: r.period_to, precision: r.period_precision, zone: r.period_zone };
     const v = (() => {
@@ -1726,10 +1755,9 @@ export class Money {
      the fact's edge (R16), the payer and the payee as nodes, and the source document as a node named by its title with
      one edge from the set to it. A fact whose parties are names as written adds no node; a set of such facts, an absent
      set or one the viewer may not see answers no items and no refusal. */
-  /** @param {{ node: string, kinds: unknown, at: unknown, page: unknown, viewer: unknown }} args
-   *  @returns {{ items: Array<Edge | DocEdge>, nodes: NodeRead[], next?: { after: string } }} */
+  /** @param {{ node: string, kinds: unknown, at: unknown, page: unknown, viewer: unknown }} args @returns {SetNeighbours} */
   #setNeighbours({ node, kinds, at, page, viewer }) {
-    /** @type {{ items: Array<Edge | DocEdge>, nodes: NodeRead[] }} */
+    /** @type {SetNeighbours} */
     const none = { items: [], nodes: [] };
     const set = this.#setOne(`SELECT * FROM money_sets WHERE set_id=?`, node);
     if (!set) return none;
@@ -1737,10 +1765,8 @@ export class Money {
         && !this.#visibleBundle(set.concerns, viewer)) return none;
     /** @type {Array<Edge | DocEdge>} */
     const items = [];
-    /** @type {Map<SqlValue | undefined, NodeRead>} */
-    const nodes = new Map();
-    /** @type {Map<SqlValue | undefined, DocNode>} */
-    const docs = new Map();
+    const nodes = new Map(/** @type {Array<[SqlValue | undefined, NodeRead]>} */ ([]));
+    const docs = new Map(/** @type {Array<[SqlValue | undefined, DocNode]>} */ ([]));
     /** @type {Edge | null} */
     let first = null;
     for (const inc of this.#setState(node, viewer).inclusions) {
@@ -1777,7 +1803,7 @@ export class Money {
   }
 
   /** R16: each fact as one edge from payer to payee (entity, else fund), valid over its period, as of `at`.
-   *  @param {NeighboursIn} [args] @returns {NeighboursRead} */
+   *  @param {NeighboursIn} [args] */
   neighbours({ node, kinds, at, page, viewer } = {}) {
     if (viewer === undefined || viewer === null || viewer === "")
       return { refused: "VIEWER_MISSING", why: localize("money.index.a_read_names_the_member", "a read names the member reading; an absent viewer is neither an administrator nor the public") };
@@ -1998,7 +2024,7 @@ export const precisions = () => PRECISIONS;
 
 /** The owner's read: the instance of `host` when the registry passes one, else the isolate's one instance, else
  *  refused `OWNER_HOST_AMBIGUOUS`.
- *  @param {OwnerArgs} [args] @returns {NeighboursRead | { refused: "OWNER_HOST_AMBIGUOUS", why: string }} */
+ *  @param {OwnerArgs} [args] @returns {NeighboursRead} */
 export function ownerNeighbours(args = {}) {
   const { host, ...rest } = args && typeof args === "object" ? args : {};
   if (host) return moneyOf(host).neighbours(rest);
