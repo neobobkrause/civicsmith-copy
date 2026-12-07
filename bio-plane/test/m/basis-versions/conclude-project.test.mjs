@@ -41,7 +41,7 @@ const VA = "paper trail", VB = "the audit", VN = "no claim stated", VNP = "booke
 /** @type {BlockRow} */
 const ACC = { state: "accepted", state_by: RUTH, state_at: T, state_reason: "" };
 /** An accepted reading's row stating `claim`. @param {string} claim @returns {BlockRow} */
-const claimed = (claim) => ({ ...ACC, claim });
+const claimed = (claim) => ({ state: "accepted", state_by: RUTH, state_at: T, state_reason: "", claim });
 
 /* a project's current_versions block, one row per [inquiry, version] */
 /** @param {...[string, string]} pairs */
