@@ -74,7 +74,7 @@ function ver(name, { grounds = [], legs = [], ...fields }) {
     }),
   };
 }
-/** @type {{readonly description: string, readonly run: string, readonly grounds: BlockRow[], readonly legs: BlockRow[]}} */
+/** @type {VerFields & {readonly grounds: BlockRow[], readonly legs: BlockRow[]}} */
 const V1F = {
   description: "The first reading: the ledger and the minutes together show the transfer.",
   run: "AIRUN-2026-1000-first",
