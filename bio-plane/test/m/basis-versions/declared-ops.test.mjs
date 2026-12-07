@@ -74,9 +74,10 @@ const named = (codes, strict = false) => (answer, field) => {
 const mk = (op, stamps = {}, setup = null, invoke = null, adapt = null) => async (given) => {
   const env = setup ? await setup() : await (mkVersions());
   const fields = adapt ? adapt(given, env) : given;
-  /** @type {string} */
-  const name = op;
-  const q = new URLSearchParams({ op: name, ...stamps, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) });
+  /** @type {{[key: string]: string}} */
+  const params = { op };
+  Object.assign(params, stamps, Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])));
+  const q = new URLSearchParams(params);
   const url = new URL("http://x/?" + q);
   return invoke ? await invoke(url, fields, env, op) : await (basisVersionsOps(env.bv, url, fields)[op]());
 };
