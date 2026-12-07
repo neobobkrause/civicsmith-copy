@@ -7,8 +7,19 @@
 
 import { word } from "../setup-words/index.mjs";
 
+/** Where a row's check is made: the acts that refuse with it. @param {...string} fns @returns {string} */
 const at = (...fns) => fns.map((f) => `src/steps/index.mjs ${f}`).join("; ");
 
+/**
+ * One refusal's row: its check number, the acts that make it, and its words.
+ * @typedef {Object} StepsCheckRow
+ * @property {string} check the C-142 number
+ * @property {string} where the acts that refuse with it
+ * @property {string} translation its words, from setup-words
+ */
+/** The refusal codes this module mints, its rows' keys. @typedef {keyof typeof STEPS_CHECKS} StepsCode */
+
+/** Every refusal of this module, by code (Provides). */
 export const STEPS_CHECKS = {
   STEP_NO_WORK: { check: "C-142.1", where: at("stepCreate", "stepPropose", "stepAccept"),
     translation: word("refusal.STEP_NO_WORK") },
