@@ -98,6 +98,7 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
 /** @import { SqlHandle, SqlRow } from './schema.mjs' */
 /** @import { SeriesCitation } from '../idspaces.mjs' */
 /** @import { InstrumentKeyAnswer } from './instrument.mjs' */
+/** @import { HeldDetail, ReleaseBy } from './words.mjs' */
 
 /** An object, read member by member. @typedef {{readonly [member: string]: unknown}} Obj */
 /** The storage this module reads its own tables through: the Durable Object's `ctx.storage`. @typedef {{readonly sql: SqlHandle}} StandardsStorage */
@@ -168,7 +169,7 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
  * @property {unknown} viewer
  * @property {CopyAnswer} copy
  */
-/** An override a declaration names (R38). @typedef {{target: string, portion: string, until: {event: string} | {revision: boolean}}} Override */
+/** An override a declaration names (R38). @typedef {{target: string, portion: string, until: OverrideUntil}} Override */
 /**
  * A version read from two captures (R38): the digests, the address both were retrieved at and the band the period
  * starts in, from provenance's receipts.
@@ -198,6 +199,63 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
  *   | {places: Array<string | HeldPassage | null>, request: string | null, answer: HeldPassage | null}} HeldAs */
 /** A period bound given as a cited passage or an enactment event (R19). @typedef {{passage: string} | {event: string, edge: "start" | "end"}} PeriodBound */
 /** What a period's bounds rest on (R19). @typedef {{from?: PeriodBound, to?: PeriodBound}} PeriodBasis */
+/** Where a standard's force comes from (R38). @typedef {{kind: string, citation: string}} ForceSource */
+/** Until when an override holds (R38). @typedef {{event: string} | {revision: boolean}} OverrideUntil */
+/** A designation and an edition as recorded (R39). @typedef {{designation?: Designated, edition?: Designated}} DesignationRead */
+/** When an adoption takes effect (R40): a date, or an event's edge. @typedef {{date: string} | {event: string, edge: "start" | "end"}} AdoptionFrom */
+/** What a read says of a standard in the members' words (R45, R59): its owner, access, copy and release, and what is
+ *  held of it, cited or searched.
+ * @typedef {{owner?: string | null, access?: string | null, copy?: string | null, public?: string, release_by?: ReleaseBy[],
+ *            release_by_words?: string, held: string, cited_by: HeldDetail | null, cited_by_words?: string}
+ *   | {owner?: string | null, access?: string | null, copy?: string | null, public?: string, release_by?: ReleaseBy[],
+ *      release_by_words?: string, held: string, searched: HeldDetail | null, searched_words?: string}
+ *   | {owner?: string | null, access?: string | null, copy?: string | null, public?: string, release_by?: ReleaseBy[],
+ *      release_by_words?: string}} StandardSays */
+/** An override as its own table holds it (R38). @typedef {{target: SqlValue | undefined, portion: SqlValue | undefined, until: OverrideUntil | null}} OverrideRead */
+/** A standard's sight as read back, with its release (R37).
+ * @typedef {{class: string, released: {by: SqlValue | undefined, at: SqlValue | undefined, reason: SqlValue | undefined} | null}
+ *   | {class: string}} SightRead */
+/**
+ * A standard as read back (R1, R3, R4, R6, R10, R18, R19, R33–R47): its own fields, the law it sits in and T35's.
+ * @typedef {Object} StandardAnswer
+ * @property {string} id
+ * @property {string} cite
+ * @property {string} kind
+ * @property {string} issuer
+ * @property {string | null} reason
+ * @property {string[]} text
+ * @property {Period} period
+ * @property {JsonValue} source   R3's `sourceOf` answer as recorded
+ * @property {string} declared_by
+ * @property {string} declared_at
+ * @property {string | null} supersedes
+ * @property {string | null} superseded_by
+ * @property {string | null} proposal
+ * @property {InstrumentKeyAnswer} instrument
+ * @property {{path: string, content_id: string | null} | null} portion
+ * @property {string[]} requires
+ * @property {CopyAnswer | {copy: string, source_copy: null, declared: false, says: string}} copy
+ * @property {{date: string, basis: string | null} | null} current_through
+ * @property {PeriodBasis | null} period_basis
+ * @property {Family} family
+ * @property {{issuer: string, label: string, entity: string | null, sector: string | null}} owner
+ * @property {string} held
+ * @property {HeldDetail | null} [cited_by]
+ * @property {HeldDetail | null} [search]
+ * @property {VersionBasis | null} version_basis
+ * @property {OverrideRead[]} overrides
+ * @property {ForceSource | null} force_source
+ * @property {string | null} designation
+ * @property {string | null} edition
+ * @property {Designated} designation_read
+ * @property {Designated} edition_read
+ * @property {string | null} access
+ * @property {Target | null} target
+ * @property {string | null} question
+ * @property {SightRead} sight
+ * @property {{release_by: ReleaseBy[]}} [not_public]
+ * @property {StandardSays} says
+ */
 /** A standard's sight as declared (R37). @typedef {{class: "group"} | {class: "bundle", bundles: unknown[]}} DeclaredSight */
 /**
  * A target of a commitment, policy or standard (R42).
@@ -440,9 +498,11 @@ export class Standards {
     };
   }
 
-  /** @param {unknown} id */
+  /* a standard's text passages, its own `standard_texts` rows (R2), each a content id written as text */
+  /** @param {unknown} id @returns {string[]} */
   #texts(id) {
-    return this.#rows(`SELECT content_id FROM standard_texts WHERE standard_id=? ORDER BY ord`, id).map((t) => t.content_id);
+    return /** @type {string[]} */ (this.#rows(`SELECT content_id FROM standard_texts WHERE standard_id=? ORDER BY ord`, id)
+      .map((t) => t.content_id));
   }
 
   /* The zone a day is compared in: the view's `time_zone`. Two calendar days compared in one zone compare alike in
@@ -1308,18 +1368,19 @@ export class Standards {
       ? /** @type {StandardRow | null} */ (this.#one(`SELECT * FROM standards WHERE standard_id=?`, id)) : null;
   }
 
-  /** @param {unknown} id */
+  /** @param {unknown} id @returns {string | null} */
   #successorOf(id) {
     const r = this.#one(`SELECT standard_id FROM standards WHERE supersedes=?`, id);
-    return r ? r.standard_id : null;
+    return r ? /** @type {string} its own `standards.standard_id`, text */ (r.standard_id) : null;
   }
 
   /* R1's fields, R3's source, the declarer, time and reason (R4), both ends of a supersession (R6), the proposal (R10).
      A standard recorded before the reason was asked for answers `reason: null`. */
-  /** @param {StandardRow} row @param {unknown} [viewer] */
+  /** @param {StandardRow} row @param {unknown} [viewer] @returns {StandardAnswer} */
   #answer(row, viewer = null) {
-    const texts = this.#rows(`SELECT content_id FROM standard_texts WHERE standard_id=? ORDER BY ord`, row.standard_id)
-      .map((t) => t.content_id);
+    /** @type {string[]} its own `standard_texts` rows, each a content id written as text (R2) */
+    const texts = /** @type {string[]} */ (this.#rows(`SELECT content_id FROM standard_texts WHERE standard_id=? ORDER BY ord`,
+                                                      row.standard_id).map((t) => t.content_id));
     return { id: row.standard_id, cite: row.cite, kind: row.kind, issuer: row.issuer, reason: row.reason ?? null,
              text: texts,
              period: { from: row.period_from ?? null, to: row.period_to ?? null }, source: safeJson(row.source_json),
@@ -1333,7 +1394,7 @@ export class Standards {
   /** @param {StandardRow} row @param {unknown} viewer */
   #t35Answer(row, viewer) {
     const held = row.held || "text";
-    const heldDetail = safeJson(row.held_json);
+    const heldDetail = /** @type {HeldDetail | null} */ (safeJson(row.held_json));
     const issuerEntity = row.issuer_entity ? this.#entity(row.issuer_entity, viewer) : null;
     const issuerLabel = issuerEntity ? issuerEntity.label : row.issuer;
     const access = row.access ?? (row.kind === "standard" ? "undetermined" : null);
@@ -1346,19 +1407,19 @@ export class Standards {
                    ...(row.copy && copyWords(row.copy) ? { copy: copyWords(row.copy) } : {}),
                    ...(notPublic ? notPublicWords(notPublic.release_by) : {}) };
     return {
-      family: safeJson(row.family_json) || { state: "undetermined", key: null, family_key: null,
+      family: /** @type {Family | null} */ (safeJson(row.family_json)) || { state: "undetermined", key: null, family_key: null,
                                              why: word("standards.why.recorded_family_read") },
       owner: { issuer: row.issuer, label: issuerLabel, entity: row.issuer_entity ?? null,
                sector: issuerEntity ? issuerEntity.sector ?? null : null },
       held, ...(held === "cited" ? { cited_by: heldDetail } : {}), ...(held === "absent" ? { search: heldDetail } : {}),
-      version_basis: safeJson(row.version_basis_json), overrides: this.#overridesBy(row.standard_id),
-      force_source: safeJson(row.force_source_json),
+      version_basis: /** @type {VersionBasis | null} */ (safeJson(row.version_basis_json)), overrides: this.#overridesBy(row.standard_id),
+      force_source: /** @type {ForceSource | null} */ (safeJson(row.force_source_json)),
       designation: row.designation ?? null, edition: row.edition ?? null,
-      designation_read: (safeJson(row.designation_json) || {}).designation
+      designation_read: (/** @type {DesignationRead | null} */ (safeJson(row.designation_json)) || {}).designation
         || { value: null, declared: false, read: null, why: word("standards.why.recorded_designation_read") },
-      edition_read: (safeJson(row.designation_json) || {}).edition
+      edition_read: (/** @type {DesignationRead | null} */ (safeJson(row.designation_json)) || {}).edition
         || { value: null, declared: false, read: null, why: word("standards.why.recorded_edition_read") },
-      access, target: safeJson(row.target_json), question: qn,
+      access, target: /** @type {Target | null} */ (safeJson(row.target_json)), question: qn,
       sight: sight.class === "bundle" ? { class: sight.released ? "group" : "bundle", released: sight.released || null }
                                       : { class: "group" },
       ...(notPublic ? { not_public: notPublic } : {}),
@@ -1369,7 +1430,7 @@ export class Standards {
   /* R37: a standard's sight as recorded, with its release. */
   /** @param {StandardRow} row */
   #sight(row) {
-    const s = safeJson(row.sight_json) || { class: "group" };
+    const s = /** @type {DeclaredSight | null} */ (safeJson(row.sight_json)) || { class: "group" };
     if (s.class !== "bundle") return { class: "group" };
     const rel = this.#one(`SELECT reason, released_by, released_at FROM standard_releases WHERE standard_id=?`, row.standard_id);
     return { class: "bundle", bundles: Array.isArray(s.bundles) ? s.bundles : [],
@@ -1377,7 +1438,7 @@ export class Standards {
   }
 
   /* R37: the projects whose owners may release a standard held at a source's sight, and those owners. */
-  /** @param {unknown} sight */
+  /** @param {{bundles: unknown[]}} sight */
   #releaseBy(sight) {
     /** @type {Set<SqlValue>} */
     const projects = new Set();
@@ -1397,21 +1458,21 @@ export class Standards {
   /** @param {unknown} id */
   #overridesBy(id) {
     return this.#rows(`SELECT target, portion, until_json FROM standard_overrides WHERE standard_id=? ORDER BY ord`, id)
-      .map((o) => ({ target: o.target, portion: o.portion, until: safeJson(o.until_json) }));
+      .map((o) => ({ target: o.target, portion: o.portion, until: /** @type {OverrideUntil | null} */ (safeJson(o.until_json)) }));
   }
 
   /* R18, R19 as read back: a standard recorded before them states none (its key undetermined, said so). */
   /** @param {StandardRow} row */
   #lawAnswer(row) {
-    const instrument = safeJson(row.instrument_json)
+    const instrument = /** @type {InstrumentKeyAnswer | null} */ (safeJson(row.instrument_json))
       || { state: "undetermined", key: null, why: word("standards.why.recorded_instrument_keys") };
     return { instrument,
              portion: row.portion_path ? { path: row.portion_path, content_id: row.portion_content } : null,
-             requires: safeJson(row.requires_json) || [],
-             copy: safeJson(row.copy_json) || { copy: "undetermined", source_copy: null, declared: false,
+             requires: /** @type {string[] | null} */ (safeJson(row.requires_json)) || [],
+             copy: /** @type {CopyAnswer | null} */ (safeJson(row.copy_json)) || { copy: "undetermined", source_copy: null, declared: false,
                                                  says: word("standards.says.recorded_copy_status") },
              current_through: row.current_through ? { date: row.current_through, basis: row.current_through_basis } : null,
-             period_basis: safeJson(row.period_basis_json) };
+             period_basis: /** @type {PeriodBasis | null} */ (safeJson(row.period_basis_json)) };
   }
 
   /** R5: one standard, with each text passage's standing and whether a newer capture of its document holds it. */
@@ -1443,15 +1504,22 @@ export class Standards {
   /** @param {string} sid @param {unknown} viewer */
   #bindingsOf(sid, viewer) {
     const kinds = ["adoption", "imposition", "benchmark"];
+    /** @param {unknown} id */
     const readable = (id) => { const r = this.#row(id); return !r || this.#readable(id, viewer); };
+    /** @param {SqlValue | undefined} body */
     const label = (body) => { const e = body ? this.#entity(body, viewer) : null; return e ? e.label : body; };
+    /** @template {object} F
+     *  @param {"adoption" | "imposition" | "benchmark"} kind @param {SqlRow} r @param {(hidden: boolean) => F} fields
+     *  @param {SqlValue | undefined | null} ref */
     const of = (kind, r, fields, ref) => {
       const hidden = ref !== null && !readable(ref);
-      return { kind, ...fields(hidden), at: r.at, order: [r.at, kinds.indexOf(kind), r.rowid] };
+      /** @type {[string, number, number]} the row's own time (text), kind and rowid (an integer) */
+      const order = [/** @type {string} */ (r.at), kinds.indexOf(kind), /** @type {number} */ (r.rowid)];
+      return { kind, ...fields(hidden), at: r.at, order };
     };
     const out = [
       ...this.#rows(`SELECT rowid, * FROM standard_body_adoptions WHERE standard_id=?`, sid).map((r) => of("adoption", r, (h) => ({
-        id: r.adoption_id, body: r.body ?? null, act: h ? null : r.act, edition: r.edition, from: safeJson(r.from_json), mode: r.mode,
+        id: r.adoption_id, body: r.body ?? null, act: h ? null : r.act, edition: r.edition, from: /** @type {AdoptionFrom | null} */ (safeJson(r.from_json)), mode: r.mode,
         citation: h ? null : r.citation, by: r.author, at: r.at,
         says: bindingWords("binds", label(r.body)) }), r.act)),
       ...this.#rows(`SELECT rowid, * FROM standard_impositions WHERE standard_id=?`, sid).map((r) => of("imposition", r, (h) => ({
@@ -1539,7 +1607,7 @@ export class Standards {
   /** @param {StandardRow} row @param {unknown} viewer */
   #periodOf(row, viewer) {
     const out = { from: row.period_from ?? null, to: row.period_to ?? null, why: {}, bound_by: [] };
-    const basis = safeJson(row.period_basis_json) || {};
+    const basis = /** @type {PeriodBasis | null} */ (safeJson(row.period_basis_json)) || {};
     for (const side of ["from", "to"]) {
       const b = basis[side];
       if (!b || !b.event) continue;
@@ -1574,7 +1642,7 @@ export class Standards {
     const v0 = this.#versionAtPeriod(row, date, viewer);
     if (v0.state === "not_in_force") return v0;
     /* R38: a version read from two captures starts in the band between them, never at an enactment date */
-    const vb = safeJson(row.version_basis_json);
+    const vb = /** @type {VersionBasis | null} */ (safeJson(row.version_basis_json));
     if (vb) {
       const zone = this.#zone();
       const after = localDay(vb.after, zone), through = localDay(vb.through, zone);
@@ -1603,7 +1671,7 @@ export class Standards {
       if (!by || (viewer !== null && !this.#sightAdmits(by, viewer))) continue;
       const own = this.#versionAtPeriod(by, date, viewer);
       if (own.state === "not_in_force") continue;
-      const u = safeJson(o.until_json) || {};
+      const u = /** @type {OverrideUntil | null} */ (safeJson(o.until_json)) || {};
       let until = null, why = null;
       if (u.event) { const d = this.#eventDay(u.event, "start", viewer); until = d.day; why = d.why; }
       else if (u.revision) {
@@ -2174,7 +2242,7 @@ export class Standards {
     const naming = this.#rows(`SELECT standard_id, target, portion, until_json FROM standard_overrides WHERE target=?
                                ORDER BY standard_id, ord`, sid)
       .filter((o) => this.#readable(o.standard_id, viewer))
-      .map((o) => ({ by: o.standard_id, portion: o.portion, until: safeJson(o.until_json) }));
+      .map((o) => ({ by: o.standard_id, portion: o.portion, until: /** @type {OverrideUntil | null} */ (safeJson(o.until_json)) }));
     return { ok: true, standard: sid, makes: made, overridden_by: naming };
   }
 
@@ -2251,14 +2319,14 @@ export class Standards {
   /** @param {unknown} r */
   #adoptionAnswer(r) {
     return { id: r.adoption_id, standard: r.standard_id, act: r.act, body: r.body ?? null, edition: r.edition,
-             from: safeJson(r.from_json), amendments: safeJson(r.amendments_json) || [], mode: r.mode, citation: r.citation,
+             from: /** @type {AdoptionFrom | null} */ (safeJson(r.from_json)), amendments: /** @type {string[] | null} */ (safeJson(r.amendments_json)) || [], mode: r.mode, citation: r.citation,
              reason: r.reason, by: r.author, at: r.at };
   }
 
   /* R40: an adoption's start as a day, or why there is none. */
   /** @param {unknown} r @param {unknown} viewer */
   #adoptionFrom(r, viewer) {
-    const f = safeJson(r.from_json) || {};
+    const f = /** @type {AdoptionFrom | null} */ (safeJson(r.from_json)) || {};
     if (f.date) return { day: f.date };
     return this.#eventDay(f.event, f.edge, viewer);
   }
@@ -2690,25 +2758,25 @@ export class Standards {
     };
     for (const c of this.#texts(row.standard_id)) id("text", c);
     id("portion", row.portion_content);
-    for (const c of safeJson(row.requires_json) || []) id("requires", c);
-    const held = safeJson(row.held_json);
+    for (const c of /** @type {string[] | null} */ (safeJson(row.requires_json)) || []) id("requires", c);
+    const held = /** @type {HeldDetail | null} */ (safeJson(row.held_json));
     if (row.held === "cited") at("cited_by", held);
     if (row.held === "absent" && held) {
       for (const p of held.places || []) at("search", p);
       at("search", held.answer);
     }
-    id("copy_claimed", (safeJson(row.copy_claimed_json) || {}).extent);
-    const vb = safeJson(row.version_basis_json);
+    id("copy_claimed", (/** @type {{says: unknown, extent: string} | null} */ (safeJson(row.copy_claimed_json)) || {}).extent);
+    const vb = /** @type {VersionBasis | null} */ (safeJson(row.version_basis_json));
     if (vb && Array.isArray(vb.captures) && vb.captures.includes(sha)) out.push(["version_basis", { kind: "document" }]);
-    id("force_source", (safeJson(row.force_source_json) || {}).citation);
-    const t = safeJson(row.target_json);
+    id("force_source", (/** @type {ForceSource | null} */ (safeJson(row.force_source_json)) || {}).citation);
+    const t = /** @type {Target | null} */ (safeJson(row.target_json));
     if (t) {
       id("target.metric", t.metric && t.metric.content_id); id("target.definition", t.definition);
       id("target.period", t.period && t.period.content_id);
     }
     /* K2116: a codifier copy's current-through basis and a period's cited passages (R19) */
     id("current_through.basis", row.current_through_basis);
-    const pb = safeJson(row.period_basis_json) || {};
+    const pb = /** @type {PeriodBasis | null} */ (safeJson(row.period_basis_json)) || {};
     for (const side of ["from", "to"]) id(`period_basis.${side}`, pb[side] && pb[side].passage);
     return out;
   }
@@ -3023,7 +3091,7 @@ const readRefusal = (code, why) => ({ ok: false, refused: code, reason: code, co
 const OWN = "SELECT content_id FROM content WHERE capture_sha=?";
 
 /* R49: compare two strings for a stable order. */
-/** @param {Obj} a @param {unknown} b */
+/** @param {string} a @param {string} b @returns {number} */
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 /* R57: the required-argument refusal (the control plane's C-61 shape, answered from the store as `capture`'s
