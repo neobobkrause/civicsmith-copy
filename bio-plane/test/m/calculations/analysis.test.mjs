@@ -6,6 +6,8 @@ import { draw as gDraw, interval } from "../../../src/calc-grammar/index.mjs";
 
 /** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
+/** A value there, not null. @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v != null); return v; };
 const PERIOD = { from: "2025-04-01", to: "2027-03-31" };
 
 test("R16 a unit cost is a ratio of a money fact's amount over its buys quantity, with the unit stated; budget against actuals compares an adopted total with an actual total per fiscal period (the profile's), each total within one phase and basis, the bases stated beside the result", async () => {
@@ -33,7 +35,7 @@ test("R16 a unit cost is a ratio of a money fact's amount over its buys quantity
   assert.deepEqual(bva.results.periods.map((p) => [p.fiscal_period, p.adopted.value, p.actual.value, p.difference.value, p.difference.sign, p.comparison.relation]),
     [["FY2025-26", "150", "120", "30", "-", "lower"], ["FY2026-27", "200", "190", "10", "-", "lower"]]);
   assert.deepEqual(bva.results.bases, { adopted: ["budgetary"], actual: ["modified accrual"] }, "the bases stated beside the result");
-  assert.match(bva.results.bases_says, /budgetary.*modified accrual/);
+  assert.match(present(bva.results.bases_says), /budgetary.*modified accrual/);
   assert.equal(code(await w.c.create({ question: "Q", period: PERIOD, kind: "budget_against_actuals", inputs: [{ name: "adopted", money: actual }, { name: "actual", money: actual }], by: V("bob") })), "BUDGET_INPUTS");
   const mixed = [...adopted, w.fact({ amount: "1", kind: "expenditure", phase: "adopted", stage: undefined, basis: "cash", period: FY["2025"] })];
   const m = await w.c.create({ question: "Q", period: PERIOD, kind: "budget_against_actuals", inputs: [{ name: "adopted", money: mixed }, { name: "actual", money: actual }], by: V("bob") });
