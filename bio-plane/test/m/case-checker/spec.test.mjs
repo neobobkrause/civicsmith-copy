@@ -7,36 +7,44 @@ import { PublicRead } from "../../../src/public-read/index.mjs";
 import { STRENGTH_AXES } from "../../../src/strength/arithmetic.mjs";
 import { W } from "./fixture.mjs";
 
+/** `v`, failing the test where it is null or undefined: where the old code read a member of it and threw a TypeError, or
+ *  handed it to an `assert` that fails on it.
+ *  @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v !== null && v !== undefined, "a value is present"); return v; };
+
 const V1 = "bio-case-file/1", V2 = "bio-case-file/2", V3 = "bio-case-file/3", V4 = "bio-case-file/4";
 /* Every word a specification spells as code: each backticked span's identifiers. */
-const codeOf = (spec) => new Set([...spec.matchAll(/`([^`]+)`/g)].flatMap((m) => [m[1], ...m[1].split(/[^A-Za-z0-9_./-]+/)]));
+/** @param {string} spec @returns {Set<string>} */
+const codeOf = (spec) => new Set([...spec.matchAll(/`([^`]+)`/g)].flatMap((m) => [present(m[1]), ...present(m[1]).split(/[^A-Za-z0-9_./-]+/)]));
 
 test("R14: the specifications of bio-case-file/1, /2 and /3 are held with this module, oldest first, each version naming the format it specifies; /3 is the current format", () => {
   assert.deepEqual(CC.CASE_FILE_SPEC_VERSIONS, [V1, V2, V3, V4]);
   assert.equal(CG.CASE_FILE_FORMAT, V3);
   for (const v of CC.CASE_FILE_SPEC_VERSIONS) {
-    assert.ok(CC.CASE_FILE_SPECS[v].startsWith(`# The case file, format ${v}\n`), v);
-    assert.ok(CC.CASE_FILE_SPECS[v].includes(`\`format\`: \`${v}\`.`), v);
-    for (const other of [V1, V2, V3, V4].filter((x) => x !== v)) assert.equal(CC.CASE_FILE_SPECS[v].includes(`\`format\`: \`${other}\`.`), false, `${v} names ${other}`);
+    assert.ok(present(CC.CASE_FILE_SPECS[v]).startsWith(`# The case file, format ${v}\n`), v);
+    assert.ok(present(CC.CASE_FILE_SPECS[v]).includes(`\`format\`: \`${v}\`.`), v);
+    for (const other of [V1, V2, V3, V4].filter((x) => x !== v)) assert.equal(present(CC.CASE_FILE_SPECS[v]).includes(`\`format\`: \`${other}\`.`), false, `${v} names ${other}`);
   }
   /* /2 says how a /1 case file is read: as written, its manifest naming none of the kinds /2 adds */
-  assert.match(CC.CASE_FILE_SPECS[V2], /A `bio-case-file\/1` case file is read as written, by its own specification, which is held beside this one: its manifest names none of the kinds version 2 adds/);
-  assert.equal(CC.CASE_FILE_SPECS[V1].includes("bio-case-file/2"), false);
+  assert.match(present(CC.CASE_FILE_SPECS[V2]), /A `bio-case-file\/1` case file is read as written, by its own specification, which is held beside this one: its manifest names none of the kinds version 2 adds/);
+  assert.equal(present(CC.CASE_FILE_SPECS[V1]).includes("bio-case-file/2"), false);
   /* (T37; K2206) /3 says how /2 and /1 case files are read: as written, a /2 manifest naming no obscured file */
-  assert.match(CC.CASE_FILE_SPECS[V3], /A `bio-case-file\/2` or `bio-case-file\/1` case file is read as written, by its own specification, each held beside this one: a `bio-case-file\/2` manifest names no `obscured` file, a `bio-case-file\/1` manifest none of the kinds versions 2 and 3 add, and a manifest naming a kind its format lacks departs from its format/);
-  for (const v of [V1, V2]) assert.equal(CC.CASE_FILE_SPECS[v].includes("bio-case-file/3") || CC.CASE_FILE_SPECS[v].includes("obscured"), false, v);
+  assert.match(present(CC.CASE_FILE_SPECS[V3]), /A `bio-case-file\/2` or `bio-case-file\/1` case file is read as written, by its own specification, each held beside this one: a `bio-case-file\/2` manifest names no `obscured` file, a `bio-case-file\/1` manifest none of the kinds versions 2 and 3 add, and a manifest naming a kind its format lacks departs from its format/);
+  for (const v of [V1, V2]) assert.equal(present(CC.CASE_FILE_SPECS[v]).includes("bio-case-file/3") || present(CC.CASE_FILE_SPECS[v]).includes("obscured"), false, v);
 });
 
 for (const v of [V1, V2, V3]) test(`R14 R20: the specification of ${v} states every field, kind and rule a checker needs, from case-grammar R11–R13 and R16–R18`, () => {
-  const SPEC = CC.CASE_FILE_SPECS[v];
+  const SPEC = present(CC.CASE_FILE_SPECS[v]);
   const CODE = codeOf(SPEC);
+  /** @param {string} word */
   const named = (word) => CODE.has(word);
   /* the kinds /2 adds are /2's and /3's, and /3's its alone (case-grammar R13: a manifest naming a kind its format lacks departs) */
+  /** @type {{readonly [version: string]: readonly string[]}} */
   const added = { [V1]: [], [V2]: ["archive", "container", "criteria"], [V3]: ["archive", "container", "criteria", "obscured"] };
-  assert.deepEqual(added[V3].filter((k) => CG.CASE_FILE_KINDS.includes(k)), added[V3]);
+  assert.deepEqual(present(added[V3]).filter((k) => CG.CASE_FILE_KINDS.includes(k)), added[V3]);
   const words = [
     ...CG.CASE_FILE_MANIFEST_FIELDS, ...CG.CASE_FILE_KEY_FIELDS, ...CG.CASE_FILE_PART_FIELDS, ...CG.CASE_FILE_FILE_FIELDS,
-    ...CG.CASE_FILE_KINDS.filter((k) => added[v].includes(k) || !added[V3].includes(k)), ...CG.METHOD_FIELDS, ...CG.MATERIAL_FIELDS, ...CG.MATERIAL_ATTESTATION_FIELDS, ...CG.ATTESTATION_BY_KINDS,
+    ...CG.CASE_FILE_KINDS.filter((k) => present(added[v]).includes(k) || !present(added[V3]).includes(k)), ...CG.METHOD_FIELDS, ...CG.MATERIAL_FIELDS, ...CG.MATERIAL_ATTESTATION_FIELDS, ...CG.ATTESTATION_BY_KINDS,
     ...CG.ACCEPTED_WORK_FIELDS, ...CG.GRADING_FACT_FIELDS, ...CG.PASSAGE_FIELDS, ...CG.CALCULATION_FIELDS, ...CG.RECOMPUTE_STATUSES,
     ...CG.TIMELINE_FIELDS, ...CG.TIMELINE_LANES, ...CG.MATERIAL_KINDS, ...CG.MATERIAL_RESTS_UNDER, ...STRENGTH_AXES,
     CG.CASE_FILE_MANIFEST_PATH, CG.GROUP_ATTESTATION_SIGNATURE,
@@ -52,13 +60,16 @@ for (const v of [V1, V2, V3]) test(`R14 R20: the specification of ${v} states ev
   /* every path the format spells, and each statement a signature is over */
   for (const p of [CG.caseFilePath("case_document"), CG.caseFilePath("case_signature"), CG.caseFilePath("complete_edition"),
                    CG.caseFilePath("finding", "<finding>"), CG.caseFilePath("finding_signature", "<finding>"),
-                   CG.caseFilePath("grading_facts", "<finding>"), CG.caseFilePath("passages", "<finding>")].filter(Boolean))
-    assert.ok(SPEC.includes(p), p);
+                   CG.caseFilePath("grading_facts", "<finding>"), CG.caseFilePath("passages", "<finding>")].filter(Boolean)) {
+    /* the filter above has left out every null: `present` changes nothing */
+    const q = present(p);
+    assert.ok(SPEC.includes(q), q);
+  }
   /* the calculation kind's three paths, and the rule that an input is named by its SHA-256 (case-grammar R13, R18, R19) */
   const H = "a".repeat(64);
-  for (const p of [CG.caseFilePath("calculation", "CALC-1").replace("CALC-1", "<calc>"),
-                   CG.caseFilePath("calculation", ["CALC-1", H]).replace("CALC-1", "<calc>").replace(H, "<sha256>"),
-                   CG.caseFilePath("calculation", "prov")])
+  for (const p of [present(CG.caseFilePath("calculation", "CALC-1")).replace("CALC-1", "<calc>"),
+                   present(CG.caseFilePath("calculation", ["CALC-1", H])).replace("CALC-1", "<calc>").replace(H, "<sha256>"),
+                   present(CG.caseFilePath("calculation", "prov"))])
     assert.ok(SPEC.includes(p), p);
   assert.match(SPEC, /named by its SHA-256 \(the manifest lists it with that SHA-256, or it departs: the input_sha rule\)/);
   for (const s of ["bio-ratify-case <case_id> <case_edition> <case_document_sha>", "bio-ratify <finding id> <version_sha>",
@@ -73,16 +84,20 @@ for (const v of [V1, V2, V3]) test(`R14 R20: the specification of ${v} states ev
 });
 
 for (const v of [V2, V3]) test(`R14 R22 (K2129): ${v} states the kinds /2 adds with their paths, the criteria row's fields, the member's subject, and the check of the standards' use with its codes and words`, () => {
-  const SPEC = CC.CASE_FILE_SPECS[v];
+  const SPEC = present(CC.CASE_FILE_SPECS[v]);
+  /** @param {string} word */
   const named = (word) => codeOf(SPEC).has(word);
   /* each kind at the path case-grammar spells it, as the spec writes the path's parts */
   const H = "a".repeat(64), H2 = "b".repeat(64);
+  /** @param {string} p */
   const shown = (p) => p.replace("REF-1", "<ref>").replace(H, "<sha256>").replace(H2, "<sha256>");
-  for (const [kind, key] of [["archive", ["REF-1", H]], ["container", ["REF-1", H2]], ["criteria", null]]) {
+  /** @type {ReadonlyArray<readonly [string, string[] | null]>} */
+  const kindsAdded = [["archive", ["REF-1", H]], ["container", ["REF-1", H2]], ["criteria", null]];
+  for (const [kind, key] of kindsAdded) {
     const p = CG.caseFilePath(kind, key);
     assert.ok(p, kind);
     assert.ok(SPEC.includes(`\`${kind}\` at \`${shown(p)}\``), `${kind} at ${shown(p)}`);
-    assert.deepEqual(CG.caseFileEntryOf(p).kind, kind);
+    assert.deepEqual(present(CG.caseFileEntryOf(p)).kind, kind);
   }
   assert.match(SPEC, /An `archive` or `container` file under a `ref` that carries no `document` departs/);
   assert.match(SPEC, /`criteria` at `criteria\.json`, at most once/);
@@ -103,10 +118,11 @@ for (const v of [V2, V3]) test(`R14 R22 (K2129): ${v} states the kinds /2 adds w
 });
 
 test("R14 R8 R22 (T37; N757, N763; K2206): bio-case-file/3 states the obscured kind at its path with its departures, the materials row's obscured fields, the presentability of a photo carried as its copy, the complete edition's listing of it, and the criteria rows' captures over which the copyrighted arms are judged offline", () => {
-  const SPEC = CC.CASE_FILE_SPECS[V3];
+  const SPEC = present(CC.CASE_FILE_SPECS[V3]);
+  /** @param {string} word */
   const named = (word) => codeOf(SPEC).has(word);
-  const p = CG.caseFilePath("obscured", "REF-1");
-  assert.equal(CG.caseFileEntryOf(p).kind, "obscured");
+  const p = present(CG.caseFilePath("obscured", "REF-1"));
+  assert.equal(present(CG.caseFileEntryOf(p)).kind, "obscured");
   assert.ok(SPEC.includes(`\`obscured\` at \`${p.replace("REF-1", "<ref>")}\``), p);
   for (const w of ["obscured", "obscured_copy", "obscured_label", "captures", "included: false"]) assert.ok(named(w), w);
   /* the departures case-grammar R13 names */
@@ -128,7 +144,8 @@ test("R14 R8 R22 (T37; N757, N763; K2206): bio-case-file/3 states the obscured k
 });
 
 test("R14 (T39; N806; K2333, K2343): bio-case-file/3 names a member document's cleaned copy beside a photo's copy as material the obscured kind carries in place of its original, at every place it speaks of the copy, with no format change", () => {
-  const SPEC = CC.CASE_FILE_SPECS[V3];
+  const SPEC = present(CC.CASE_FILE_SPECS[V3]);
+  /** @param {string} from @param {string} to */
   const at = (from, to) => SPEC.slice(SPEC.indexOf(from), SPEC.indexOf(to, SPEC.indexOf(from)));
   /* section 3, the kind: both copies, each said for what it carries */
   const kind = at("- `obscured` at `materials/<ref>/obscured`:", "\n");
@@ -147,11 +164,11 @@ test("R14 (T39; N806; K2333, K2343): bio-case-file/3 names a member document's c
   assert.equal(CG.CASE_FILE_FORMAT, V3);
   assert.ok(SPEC.includes("- `format`: `bio-case-file/3`."));
   for (const w of ["obscured", "obscured_copy", "obscured_label"]) assert.ok(codeOf(SPEC).has(w), w);
-  for (const v of [V1, V2]) assert.equal(CC.CASE_FILE_SPECS[v].includes("member document"), false, v);
+  for (const v of [V1, V2]) assert.equal(present(CC.CASE_FILE_SPECS[v]).includes("member document"), false, v);
 });
 
 test("R14 (T40; N798; DEC-185 (1); K2394): bio-case-file/3 names an unmarked photo's copy as labeled (published), told from a marked one by obscured_marked, by its label when absent, with no format change", () => {
-  const SPEC = CC.CASE_FILE_SPECS[V3];
+  const SPEC = present(CC.CASE_FILE_SPECS[V3]);
   const row = SPEC.slice(SPEC.indexOf("- `materials:`"), SPEC.indexOf("\n", SPEC.indexOf("- `materials:`")));
   /* every photo a case carries is labeled: a marked copy obscured, an unmarked copy published, a member document cleaned */
   assert.match(row, /a member document's copy is labeled cleaned, a photo's copy with marked areas covered is labeled obscured, and an unmarked photo's copy \(nothing covered, no metadata\) is labeled published, so every photo a case carries is labeled/);
@@ -163,13 +180,14 @@ test("R14 (T40; N798; DEC-185 (1); K2394): bio-case-file/3 names an unmarked pho
   /* words only: the format and the versions held are as before; /1 and /2 say nothing of it */
   assert.equal(CG.CASE_FILE_FORMAT, V3);
   assert.deepEqual(CC.CASE_FILE_SPEC_VERSIONS, [V1, V2, V3, V4]);
-  for (const v of [V1, V2]) assert.equal(CC.CASE_FILE_SPECS[v].includes("obscured_marked"), false, v);
+  for (const v of [V1, V2]) assert.equal(present(CC.CASE_FILE_SPECS[v]).includes("obscured_marked"), false, v);
 });
 
 test("R14 (K3261; DEC-221): every specification held spells the word as labeled, never labelled", () => {
-  for (const v of CC.CASE_FILE_SPEC_VERSIONS) assert.equal(/labell/i.test(CC.CASE_FILE_SPECS[v]), false, v);
+  /* `String(...)` is what `test` reads its argument as anyway: it changes nothing */
+  for (const v of CC.CASE_FILE_SPEC_VERSIONS) assert.equal(/labell/i.test(String(CC.CASE_FILE_SPECS[v])), false, v);
   /* control: /3 still states its labels, in the one spelling */
-  assert.match(CC.CASE_FILE_SPECS[V3], /is labeled published/);
+  assert.match(present(CC.CASE_FILE_SPECS[V3]), /is labeled published/);
 });
 
 test("R15 (DEC-149): at start the module registers casechecker and casefilespec with public-read, credential-free; a second registration is refused", async () => {
