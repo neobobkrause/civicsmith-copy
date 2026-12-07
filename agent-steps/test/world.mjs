@@ -2,6 +2,7 @@
  * at the binding (`rec.calls`, with the token and the body), holds the run's log and what was written, and can be made
  * silent or refusing per op. The shapes are the plane's (ok/result, 403 refusals with `reason`, `code`, `check`). */
 import { ACCOUNT } from "./account.mjs";
+/** @import { Json } from '../../agent-harness/src/harness.mjs' */
 
 /** What a request hands the fake plane's `fetch`.
  *  @typedef {Object} WorldInit
@@ -15,6 +16,41 @@ import { ACCOUNT } from "./account.mjs";
  *  @property {{[name: string]: string}} query
  *  @property {unknown} body the request's body, decoded; null when it carried none
  *  @property {string} token the bearer token, or empty
+ */
+/** A log entry a tick carries, as the fake plane keeps it (with its `seq`) and the suites read it.
+ *  @typedef {Object} WorldLogEntry
+ *  @property {number} [seq]
+ *  @property {string} [subject]
+ *  @property {string} [level]
+ *  @property {string} [state]
+ *  @property {Json} [governed]
+ *  @property {string | null} [condition]
+ *  @property {Json} [terminal]
+ *  @property {string} [detail]
+ *  @property {Json} [disagree]
+ *  @property {Json} [read]
+ */
+/** A request body the module posts to the fake plane, decoded, as the fake plane and the suites read it.
+ *  @typedef {Object} WorldBody
+ *  @property {Json} [run]
+ *  @property {Json} [name]
+ *  @property {Json} [bound]
+ *  @property {WorldLogEntry[]} [log]
+ *  @property {{runtime?: number, wallclock?: number}} [consume]
+ *  @property {Json} [usage]
+ *  @property {{scope?: {[level: string]: Json}} | null} [state]
+ */
+/** What the fake plane records: the calls at the binding, the log, the names written and suggested, the proposals,
+ *  the bound closed and the ticks.
+ *  @typedef {Object} WorldRec
+ *  @property {WorldCall[]} calls
+ *  @property {WorldLogEntry[]} log
+ *  @property {unknown[]} wrote
+ *  @property {Array<WorldBody | null>} [suggested]
+ *  @property {WorldBody[]} proposals
+ *  @property {unknown} closed
+ *  @property {number} seq
+ *  @property {WorldBody[]} ticks
  */
 /** A refusal at the door: a code for an invented one, or the provider's real answer.
  *  @typedef {string | {readonly reason?: unknown, readonly code?: unknown}} WorldRefusal */
@@ -64,10 +100,8 @@ const refusal403 = (codeOrAnswer, check = "C-0.0") => (typeof codeOrAnswer === "
  *  suggestRefuse {name: code}, spawn (fn(level) -> payload), closeRefuse.
  *  @param {WorldConfig} [cfg] */
 export function world(cfg = {}) {
-  /* The calls, the names written and the bound closed are stated; the log, the proposals and the ticks hold the
-     request bodies as sent, which no reader of the plane's ops yet states, so they stay unstated. */
-  const rec = { calls: /** @type {WorldCall[]} */ ([]), log: [], wrote: /** @type {unknown[]} */ ([]), proposals: [],
-                closed: /** @type {unknown} */ (null), seq: 0, ticks: [] };
+  /** @type {WorldRec} */
+  const rec = { calls: [], log: [], wrote: [], proposals: [], closed: null, seq: 0, ticks: [] };
   /** @type {WorldOk} */
   const ok = (result, extra = {}) => Response.json({ ok: true, result, store: "scratch", tokenClass: "ai", ...extra });
   /** @param {string | undefined} run */
@@ -81,7 +115,9 @@ export function world(cfg = {}) {
     /** @type {{[name: string]: string}} each parameter an own member, built as `Object.fromEntries` builds one */
     const q = {};
     for (const [k, v] of u.searchParams) Object.defineProperty(q, k, { value: v, writable: true, enumerable: true, configurable: true });
-    const body = init && typeof init.body === "string" ? JSON.parse(init.body) : null;
+    /* The request body, decoded where the fake plane receives it, as the suites read it. */
+    /** @type {WorldBody | null} */
+    const body = init && typeof init.body === "string" ? /** @type {WorldBody} */ (JSON.parse(init.body)) : null;
     const token = ((init?.headers || {}).authorization || "").replace(/^Bearer /, "");
     rec.calls.push({ op, query: q, body, token });
     if ((cfg.silent || []).includes(op)) throw new Error(`plane silent at ${op}`);
@@ -110,7 +146,8 @@ export function world(cfg = {}) {
         return ok({ address_norm: versions ? q.address : null, total: versions ? versions.length : 0, truncated: false, versions: versions || [] });
       }
       case "suggest": {
-        const code = typeof cfg.suggestRefuse === "function" ? cfg.suggestRefuse(body) : cfg.suggestRefuse?.[body?.name];
+        const code = typeof cfg.suggestRefuse === "function" ? cfg.suggestRefuse(body) : cfg.suggestRefuse?.[String(body?.name)];
+        /* `String`: a name that is absent or not text names the member as indexing by it always has */
         rec.suggested = [...(rec.suggested || []), body];
         // fixtures-contract: control-plane ask-wire (a refused suggest, as the door gives it)
         if (code) return refusal403(code, "C-27.0");
@@ -118,14 +155,16 @@ export function world(cfg = {}) {
       }
       case "capturerequest": return ok({ queued: true });
       case "airuntick": {
-        rec.ticks.push(body);
-        for (const e of body.log || []) rec.log.push({ seq: ++rec.seq, ...e });
-        const extra = cfg.tick ? cfg.tick(body) : {};
-        return ok({ run: body.run, ticked: true, status: "running", appended: (body.log || []).length, refused: [], ...extra });
+        /* A tick always carries a body; reading a member of a missing one throws, as it always has. */
+        const tick = /** @type {WorldBody} */ (body);
+        rec.ticks.push(tick);
+        for (const e of tick.log || []) rec.log.push({ seq: ++rec.seq, ...e });
+        const extra = cfg.tick ? cfg.tick(tick) : {};
+        return ok({ run: tick.run, ticked: true, status: "running", appended: (tick.log || []).length, refused: [], ...extra });
       }
       // fixtures-contract: control-plane ask-wire (a refused close, as the door gives it)
       case "airunclose": rec.closed = body?.bound ?? null; return cfg.closeRefuse ? refusal403(cfg.closeRefuse) : ok({ terminated: true, bound: rec.closed });
-      case "optionpropose": rec.proposals.push(body); return ok({ wrote: true });
+      case "optionpropose": rec.proposals.push(/** @type {WorldBody} */ (body)); return ok({ wrote: true });
       // fixtures-contract: control-plane ask-wire (UNKNOWN_OP: an op with no spec is 400)
       default: return cfg.other ? cfg.other(op, q, body, ok, refusal403) : Response.json({ ok: false, error: "unknown op: " + op }, { status: 400 });
     }

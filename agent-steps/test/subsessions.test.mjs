@@ -42,18 +42,38 @@ const t = (label, got, want) => {
 };
 const section = (/** @type {string} */ s) => console.log(`\n--- ${s} ---`);
 
-const text = (m) => (typeof m.content === "string" ? m.content : (Array.isArray(m.content) ? m.content.map((c) => c.text ?? "").join("") : ""));
+/**
+ * @typedef {Object} ModelBlock one block of a message's content, as this suite reads it
+ * @property {string} type
+ * @property {string} [text]
+ * @property {string} [name]
+ */
+/** @typedef {{role: string, content: string | ModelBlock[]}} ModelMessage one message of a model request */
+/** @typedef {{model?: string, tools?: Array<{name: string}>, messages: ModelMessage[]}} ModelRequest a request the model API is sent */
+/** @typedef {{type: string, id: string, name: string, input: Json | undefined}} ModelToolUse a tool call the scripted model answers */
+
+/** @param {ModelMessage | undefined} m @returns {string} */
+const text = (m) => {
+  /* A missing message has no content to read; reading it throws, as reading `content` off it did. */
+  const { content } = /** @type {ModelMessage} */ (m);
+  return typeof content === "string" ? content : (Array.isArray(content) ? content.map((c) => c.text ?? "").join("") : "");
+};
 /** spec: reads {level: [input, ...]} (each a meaningrows tool input, in order), reports {level: [input, ...]} (the attempts, the
  *  last repeated), judge {step: input}. Records the requests as `seen`. */
 /** @param {Script} [spec] */
 function scripted(spec = {}) {
+  /** @type {ModelRequest[]} */
   const seen = [];
+  /** @param {ModelRequest} sent @returns {ModelToolUse[]} */
   const answer = (sent) => {
     seen.push(sent);
     const names = (sent.tools || []).map((x) => x.name);
     if (names.includes("report")) {
       const level = (/Search the (\w+) level/.exec(text(sent.messages[0])) || [])[1];
-      const uses = sent.messages.filter((m) => m.role === "assistant" && Array.isArray(m.content)).flatMap((m) => m.content).filter((b) => b.type === "tool_use");
+      /** @type {ModelBlock[]} */
+      const blocks = [];
+      for (const m of sent.messages) if (m.role === "assistant" && Array.isArray(m.content)) blocks.push(...m.content);
+      const uses = blocks.filter((b) => b.type === "tool_use");
       const reads = uses.filter((u) => u.name === "meaningrows").length, reports = uses.filter((u) => u.name === "report").length;
       const plan = spec.reads?.[String(level)] || [];
       if (reads < plan.length) return [{ type: "tool_use", id: `q${reads}`, name: "meaningrows", input: plan[reads] }];
@@ -69,7 +89,7 @@ function scripted(spec = {}) {
 /** @param {Script} spec @param {WorldConfig} [cfg] @param {JsonObject} [extra] */
 async function model(spec, cfg = {}, extra = {}) {
   const sc = scripted(spec), w = world(cfg), saved = globalThis.fetch;
-  globalThis.fetch = async (url, init) => Response.json({ id: "msg", type: "message", role: "assistant", content: sc.answer(JSON.parse(init.body)), stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } });
+  globalThis.fetch = async (/** @type {unknown} */ url, /** @type {{body: string}} */ init) => Response.json({ id: "msg", type: "message", role: "assistant", content: sc.answer(/** @type {ModelRequest} */ (JSON.parse(init.body))), stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } });
   try {
     const res = await shell.fetch(new Request("http://steps/run", { method: "POST", body: JSON.stringify(body({ judgements: undefined, ...extra })) }),
       { PLANE: { fetch: w.fetch }, VERSION: "w" });
@@ -196,8 +216,10 @@ section("R40 · the shell sets each level's scope from what its sub-session's re
   t("R40: one whose reads all state 0 has documents 0: none is written for it (agent-harness R18)", written.includes(`level-empty-${REPORTING_LEVEL.content}`), false);
   t("R40: a level whose reads state no documents is left out of the scope, and gets none (the table fails closed)", [written.includes(`level-empty-${REPORTING_LEVEL.document}`), written.includes(`level-empty-${REPORTING_LEVEL.internet}`)], [false, false]);
   const scopeTick = [...run.rec.ticks].reverse().find((tk) => tk.state && tk.state.scope);
+  const scope = scopeTick?.state?.scope;
   t("R40: the published scope holds {reads, documents} per level, reads counting the answered reads, documents the greatest stated",
-    [scopeTick?.state.scope.meaning, scopeTick?.state.scope.content, "document" in (scopeTick?.state.scope ?? {}) ? scopeTick.state.scope.document : "absent"],
+    /* The tick found has a state with a scope; none found reads as nothing. */
+    [scope?.meaning, scope?.content, "document" in (scope ?? {}) ? scope?.document : "absent"],
     [{ reads: 2, documents: 2 }, { reads: 1, documents: 0 }, { reads: 1 }]);
   const supplied = await stub({ session: { state: SCOPED } }, CHECK(ABSENT_ALL()));
   t("R40: reports a caller supplies carry no reads: those levels get a scope only from the run's published state", supplied.rec.wrote.length, LEVELS.length);
