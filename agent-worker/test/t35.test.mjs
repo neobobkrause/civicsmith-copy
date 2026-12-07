@@ -9,6 +9,7 @@
  * through a run in each mode this suite deploys (`check`; `plan`, deployed in this process only, by R42's edit, and
  * restored), through an ask and through a draft. */
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
+import { mock } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve, relative } from "node:path";
 import worker from "../src/index.mjs";
@@ -343,8 +344,7 @@ function modelApi(script = {}) {
 /** @param {string} path @param {unknown} body @param {DriveOpts} [opts] @returns {Promise<Driven>} */
 async function drive(path, body, { planeCfg = {}, model = {}, env = {}, noPlane = false } = {}) {
   const p = plane(planeCfg), m = modelApi(model);
-  const saved = globalThis.fetch;
-  globalThis.fetch = m.fn;
+  mock.method(globalThis, "fetch", m.fn);
   try {
     /** @type {Env} */
     const workerEnv = noPlane ? { VERSION: "t35", ...env } : { VERSION: "t35", PLANE: p.binding, ...env };
@@ -356,7 +356,7 @@ async function drive(path, body, { planeCfg = {}, model = {}, env = {}, noPlane 
     let out = null; try { out = answeredOf(text); } catch { out = null; }
     const events = out ? [] : text.split("\n").filter(Boolean).map((l) => eventOf(l));
     return { status: res.status, out, events, text, plane: p.calls, S: p.S, model: m.calls };
-  } finally { globalThis.fetch = saved; }
+  } finally { mock.restoreAll(); }
 }
 /** @param {{[field: string]: unknown}} [extra] */
 const runBody = (extra = {}) => ({ run_id: "RUN-T35", store: "scratch", credential: AIK, account: ACCOUNT, ...extra });
@@ -533,7 +533,7 @@ section("R60 · every call to the plane carries its credential in the Authorizat
     t(`R60: ${what}: the credential is in no address and no body`,
       r.plane.filter((c) => c.url.includes(cred) || c.rawBody.includes(cred) || /[?&]token=/.test(c.url)).length, 0);
     t(`R60: ${what}: the address carries only op, store and the op's own arguments`,
-      r.plane.filter((c) => [...new URL(c.url).searchParams.keys()].some((k) => ["token", "credential", "grant", "authorization"].includes(k))).length, 0);
+      r.plane.filter((c) => ["token", "credential", "grant", "authorization"].some((k) => new URL(c.url).searchParams.has(k))).length, 0);
   }
   const bare = await drive("draft", draftBody());
   const bareWithRead = await drive("draft", draftBody({ pack: undefined, grant: GRANT, account: ON }));
@@ -681,9 +681,9 @@ section("R64 · the words members read: your group's Civicsmith, or the thing it
   const relayed = await (async () => { const p = plane(); const m = modelApi();
     const binding = { fetch: async (/** @type {string} */ url, /** @type {StubPlaneInit | undefined} */ init) => (new URL(url).searchParams.get("op") === "askceiling"
       ? Response.json({ ok: false, reason: "AI_USE_CEILING_REACHED", code: "AI_USE_CEILING_REACHED" }, { status: 403 }) : p.binding.fetch(url, init)) };
-    const saved = globalThis.fetch; globalThis.fetch = m.fn;
+    mock.method(globalThis, "fetch", m.fn);
     try { const res = await worker.fetch(new Request("http://agent-worker/ask", { method: "POST", body: JSON.stringify(askBody()) }), { PLANE: binding });
-          return answerOf(res); } finally { globalThis.fetch = saved; } })();
+          return answerOf(res); } finally { mock.restoreAll(); } })();
   rows.push(["ask.mjs:158", relayed?.detail, cut(localize("agent-worker.ask.the_record_refused_this_ask", "the record refused this ask under the member's grant. Its refusal is passed through exactly as it was worded.", { why: "\u0000" }))]);
   const nopack = await drive("ask", askBody(), { planeCfg: { noPack: true } });
   rows.push(["ask.mjs:177", nopack.out?.detail, cut(localize("agent-worker.ask.no_skill_pack_this_ask", "no skill pack this ask can be instructed by was published, so no model was called: an ask answered without the pack's closed-book rule would answer from the model's own knowledge ({why}).", { why: "\u0000" }))]);
@@ -692,20 +692,20 @@ section("R64 · the words members read: your group's Civicsmith, or the thing it
   const checkRefused = await (async () => { const p = plane(); const m = modelApi();
     const binding = { fetch: async (/** @type {string} */ url, /** @type {StubPlaneInit | undefined} */ init) => (new URL(url).searchParams.get("op") === "askcheck"
       ? Response.json({ ok: false, reason: "AI_CREDENTIAL_EXPIRED" }, { status: 403 }) : p.binding.fetch(url, init)) };
-    const saved = globalThis.fetch; globalThis.fetch = m.fn;
+    mock.method(globalThis, "fetch", m.fn);
     try { const res = await worker.fetch(new Request("http://agent-worker/ask", { method: "POST", body: JSON.stringify(askBody()) }), { PLANE: binding });
           return (await res.text()).split("\n").filter(Boolean).map((l) => eventOf(l)).find((e) => e.event === "refused"); }
-    finally { globalThis.fetch = saved; } })();
+    finally { mock.restoreAll(); } })();
   const refusedToCheck = cut(localize("agent-worker.ask.the_record_refused_to_check", "the record refused to check the answer, so nothing is returned. Its refusal is passed through exactly as it was worded.", { why: "\u0000" }));
   rows.push(["ask.mjs:285", checkRefused?.detail, refusedToCheck]);
   rows.push(["ask.mjs:286", checkRefused?.detail, refusedToCheck]);
   const unchecked = await (async () => { const p = plane(); const m = modelApi();
     const binding = { fetch: async (/** @type {string} */ url, /** @type {StubPlaneInit | undefined} */ init) => (new URL(url).searchParams.get("op") === "askcheck"
       ? Response.json({ ok: true, result: { ok: true, withheld: [] } }) : p.binding.fetch(url, init)) };
-    const saved = globalThis.fetch; globalThis.fetch = m.fn;
+    mock.method(globalThis, "fetch", m.fn);
     try { const res = await worker.fetch(new Request("http://agent-worker/ask", { method: "POST", body: JSON.stringify(askBody()) }), { PLANE: binding });
           return (await res.text()).split("\n").filter(Boolean).map((l) => eventOf(l)).find((e) => e.event === "refused"); }
-    finally { globalThis.fetch = saved; } })();
+    finally { mock.restoreAll(); } })();
   rows.push(["ask.mjs:290", unchecked?.detail, cut(localize("agent-worker.ask.the_records_checks_answered_without", "the record's checks answered without a checked answer, so nothing is returned: an unchecked answer is never shown.", { why: "\u0000" }))]);
   const PUBLISHED_VALUE = must(must(readFileSync(join(REPO, "bio-plane/dist/SECRETS.txt"), "utf8").split("\n")
     .find((l) => l.startsWith("ADMIN_TOKEN="))).split("=")[1]).trim();
