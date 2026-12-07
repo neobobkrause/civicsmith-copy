@@ -7,10 +7,13 @@ import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, standardsOps } from "../../../src/standards/index.mjs";
 import { seeded, V, REASON } from "./fixture.mjs";
 /** @import { OpFields } from "../../declared-ops.mjs" */
+/** @import { Standards } from "../../../src/standards/index.mjs" */
 /** An answer of this module's ops, read member by member. @typedef {{readonly [field: string]: unknown}} Answer */
 /** The ops these tests run. @typedef {"standardinforce" | "standarddeclare" | "standardadopt" | "lawrelate" | "courtlink"} Op */
 /** The world the calls run in, with the ids the sample fields stand for.
  *  @typedef {{s: unknown, at: string, bt: string, ct: string, a: string, b: string, court: string, proposal: string}} Env */
+/** The instance the world built: `seeded()` always builds it. @param {{s: Standards | null}} w @returns {Standards} */
+const built = (w) => w.s ?? assert.fail("seeded() builds the instance");
 /** @param {unknown} v @returns {v is Answer} */
 const isAnswer = (v) => typeof v === "object" && v !== null;
 /** @param {unknown} x @param {unknown} y */
@@ -23,7 +26,9 @@ const mkEnv = async () => {
   const a = w.declare({ cite: "PEBL § 10", text: [at] }).id;
   const b = w.declare({ cite: "PEBL § 20", text: [bt] }).id;
   const court = w.declare({ cite: "Doe v. Roe", kind: "court", issuer: "Supreme Court", text: [ct] }).id;
-  const proposal = w.s.standardPropose({ cite: "PEBL § 77", kind: "ordinance", issuer: "Port Ellery Selectboard", why: "the team holds the town to it", proposer: V("carol"), viewer: V("carol") }).proposal.id;
+  const proposed = built(w).standardPropose({ cite: "PEBL § 77", kind: "ordinance", issuer: "Port Ellery Selectboard", why: "the team holds the town to it", proposer: V("carol"), viewer: V("carol") });
+  if (!proposed.ok) return assert.fail(`standardPropose answers: ${JSON.stringify(proposed).slice(0, 300)}`);
+  const proposal = proposed.proposal.id;
   return Object.assign(w, { at, bt, ct, a, b, court, proposal });
 };
 /** @param {OpFields} f @param {OpFields} m */
