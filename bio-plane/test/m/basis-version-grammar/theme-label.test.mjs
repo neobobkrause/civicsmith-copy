@@ -7,12 +7,12 @@ import assert from "node:assert/strict";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { basisVersionFindings } from "../../../src/basis-version-grammar/index.mjs";
 import { BUNDLE_CASES, bundleFiles } from "../inquiry-grammar/corpus.mjs";
-import { fm, findingsOf } from "./helper.mjs";
+import { fm, findingsOf, withFields } from "./helper.mjs";
 /** @import { FrontMap, FrontValue } from '../../../src/record-grammar/frontmatter.mjs' */
 
 const THEME = "THEME-2026-0101-abc123";
 /** @param {string} version @param {FrontMap} [extra] @returns {FrontMap} */
-const themeLeg = (version, extra = {}) => ({ version, target: THEME, role: "supports", ground: "main", ...extra });
+const themeLeg = (version, extra = {}) => withFields({ version, target: THEME, role: "supports", ground: "main" }, extra);
 /** @param {FrontValue | undefined} x */
 const themeFindings = (x) => findingsOf(x).filter((y) => y.code === "THEME_NOT_EVIDENCE");
 

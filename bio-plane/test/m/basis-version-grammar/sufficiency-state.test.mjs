@@ -27,12 +27,18 @@ const BLANK_SPELLINGS = ["", "   ", "\t", null, undefined];
 
 /* A one-part version whose single ground is asserted by `by` (undefined: the field absent). */
 /** @param {FrontValue | undefined} by @returns {FrontMap} */
-const onePart = (by) => ({
+const onePart = (by) => {
+  /** @type {FrontMap} */
+  const ground = { version: "v1", ground: "whole" };
+  if (by !== undefined) ground.asserted_by = by;
+  ground.at = T;
+  return {
   id: Q,
   basis_versions: [{ name: "v1", description: "one part, composed by a run", relationship: "and", state: "suggested", hidden: false, at: T }],
-  basis_version_grounds: [{ version: "v1", ground: "whole", ...(by === undefined ? {} : { asserted_by: by }), at: T }],
+  basis_version_grounds: [ground],
   basis_version_legs: [{ version: "v1", target: DOC, role: "supports", ground: "whole" }],
-});
+  };
+};
 /* A two-part version whose grounds are asserted by `a` and `b`. */
 /** @param {FrontValue} a @param {FrontValue} [b] @returns {FrontMap} */
 const twoPart = (a, b = a) => ({
@@ -70,7 +76,8 @@ test("R3 (C-25.6, DEC-32): a ground's asserter is a named member — every machi
 
 test("R3 (C-25.6, DEC-65): the asserter's four states — blank is unstated, the no-claim value (case-folded) is unclaimed and never a machine's, every machine spelling is machine_stamped, any other name is claimed; the states are the published four", () => {
   assert.deepEqual(Object.keys(SUFFICIENCY_CLAIM_STATES), ["claimed", "unclaimed", "unstated", "machine_stamped"]);
-  for (const t of Object.values(SUFFICIENCY_CLAIM_STATES)) assert.ok(typeof t === "string" && t.length > 40);
+  const { claimed, unclaimed, unstated, machine_stamped } = SUFFICIENCY_CLAIM_STATES;
+  for (const t of [claimed, unclaimed, unstated, machine_stamped]) assert.ok(typeof t === "string" && t.length > 40);
   assert.equal(SUFFICIENCY_UNCLAIMED, "none:independent-sufficiency");
   assert.equal(isMachineIdentity(SUFFICIENCY_UNCLAIMED), false, "the no-claim value never collides with a machine identity");
   for (const b of BLANK_SPELLINGS) assert.equal(sufficiencyClaimState(b), "unstated", JSON.stringify(b));

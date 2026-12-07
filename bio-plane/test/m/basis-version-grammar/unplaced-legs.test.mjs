@@ -4,11 +4,13 @@
    object. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DOC, DOC2, fm, findingsOf, codes } from "./helper.mjs";
+import { DOC, DOC2, fm, findingsOf, codes, withFields } from "./helper.mjs";
+/** @import { FrontList, FrontMap } from '../../../src/record-grammar/frontmatter.mjs' */
 
+/** @type {FrontMap} */
 const placed = { version: "first", target: DOC, role: "supports", ground: "main" };
 /** @param {string} target */
-const unplaced = (target) => ({ version: "first", target, role: "supports" });
+const unplaced = (target) => withFields({ version: "first", target, role: "supports" });
 
 test("R11: a version with two supporting legs, one placed, is not refused, and no finding names the other", () => {
   const x = fm({ legs: [placed, unplaced(DOC2)] });

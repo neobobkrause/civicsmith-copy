@@ -8,8 +8,8 @@ import { basisVersionFindings, versionsIn, VERSION_MACHINE, versionNeedsReason, 
          versionAsWritten, fmSafe, VERSION_KIND_CHECKS, SUFFICIENCY_UNCLAIMED, SUFFICIENCY_CLAIM_STATES }
   from "../../../src/basis-version-grammar/index.mjs";
 import { localize, word } from "../../../src/setup-words/index.mjs";
-import { T, DOC, DOC2, Q, Q2, fm, codes, findingsOf } from "./helper.mjs";
-/** @import { FrontList, FrontMap } from '../../../src/record-grammar/frontmatter.mjs' */
+import { T, DOC, DOC2, Q, Q2, fm, codes, findingsOf, withFields } from "./helper.mjs";
+/** @import { FrontList, FrontMap, FrontValue } from '../../../src/record-grammar/frontmatter.mjs' */
 
 /** The rows of block `key` of a test's frontmatter `x`. @param {FrontMap} x @param {string} key @returns {FrontList} */
 const rowsOf = (x, key) => { const v = x[key]; return Array.isArray(v) ? v : []; };
@@ -25,7 +25,9 @@ test("R1, R7: a version carries a description, a unique permitted name (a name o
   for (const bad of ["", "x".repeat(65), "no/slash", "-dash-first"])
     assert.deepEqual(codes(fm({ v: { name: bad }, legs: [], grounds: [] })).filter((c) => c?.startsWith("VERSION_NAME")),
       ["VERSION_NAME_MALFORMED"], `name '${bad}' is refused as malformed, never as a duplicate`);
-  for (const bad of [undefined, null, 7, ["a"]])
+  /** @type {Array<FrontValue | undefined>} */
+  const ODD = [undefined, null, 7, ["a"]];
+  for (const bad of ODD)
     assert.deepEqual(codes(fm({ v: { name: bad }, legs: [], grounds: [] })).filter((c) => c?.startsWith("VERSION_NAME")),
       ["VERSION_NAME_MALFORMED"], `a name of ${JSON.stringify(bad)} is outside the form`);
   assert.deepEqual(codes(fm({ v: { name: "a".repeat(64) } })), [], "a valid unique name raises neither");
@@ -69,6 +71,7 @@ test("R1, R7: a version carries a description, a unique permitted name (a name o
 test("R2: derived_from names a version of the same inquiry and derivations form a tree; every leg and ground row names a version that exists", () => {
   assert.deepEqual(codes(fm({ v: { derived_from: "nowhere" } })), ["VERSION_DERIVED_FROM_UNKNOWN"]);
   for (const root of [undefined, null, "", "null"]) assert.deepEqual(codes(fm({ v: { derived_from: root } })), [], `${root} is a root`);
+  /** @type {FrontMap} */
   const cyc = { id: Q, basis_versions: [
     { name: "a", description: "reading number a", relationship: "and", state: "suggested", derived_from: "b" },
     { name: "b", description: "reading number b", relationship: "and", state: "suggested", derived_from: "a" }] };
@@ -85,6 +88,7 @@ test("R2: derived_from names a version of the same inquiry and derivations form 
     "so are grounds with no version block");
   assert.deepEqual(codes({ id: Q, basis_versions: ["not an object", ["array"]] }), ["VERSION_ORPHAN_ROW", "VERSION_ORPHAN_ROW"],
     "a row that is not an object");
+  /** @type {FrontMap} */
   const tree = { id: Q, basis_versions: [
     { name: "a", description: "reading number a", relationship: "and", state: "suggested" },
     { name: "b", description: "reading number b", relationship: "and", state: "suggested", derived_from: "a" }] };
@@ -150,18 +154,24 @@ test("R3: each version's legs obey the leg grammar (lead and theme first), the t
     grounds: [{ version: "first", ground: "a", asserted_by: "member:alice", at: T }, { version: "first", ground: "b", asserted_by: "member:alice", at: T }],
     legs: [{ version: "first", target: DOC, role: "supports", ground: "a" }, { version: "first", target: DOC2, role: "supports", ground: "b" }] });
   assert.deepEqual(codes(two), []);
-  assert.deepEqual(codes({ ...two, basis_versions: [{ ...firstRow(two, "basis_versions"), relationship: "and" }] }), ["VERSION_RELATIONSHIP_DISAGREES"],
+  assert.deepEqual(codes(withFields(two, { basis_versions: [withFields(firstRow(two, "basis_versions"), { relationship: "and" })] })), ["VERSION_RELATIONSHIP_DISAGREES"],
     "two grounds compose as or");
   /* a derived version regrouping its parent's partition carries an attributed regroup */
   const parent = firstRow(two, "basis_versions");
-  const regroup = { id: Q, basis_versions: [parent, { name: "second", description: "one part now, not two", relationship: "and",
-    state: "suggested", derived_from: "first" }],
+  /** @type {FrontMap} */
+  const second = { name: "second", description: "one part now, not two", relationship: "and", state: "suggested", derived_from: "first" };
+  /** @type {FrontList} */
+  const regroupVersions = [parent, second];
+  /** @type {FrontMap} */
+  const regroup = { id: Q, basis_versions: regroupVersions,
     basis_version_grounds: [...rowsOf(two, "basis_version_grounds"), { version: "second", ground: "all", asserted_by: "member:alice", at: T }],
     basis_version_legs: [...rowsOf(two, "basis_version_legs"), { version: "second", target: DOC, role: "supports", ground: "all" }] };
   assert.ok(codes(regroup).includes("VERSION_REGROUP_UNATTRIBUTED"));
-  regroup.basis_versions[1] = { ...regroup.basis_versions[1], regroup_by: "member:bo", regroup_at: T, regroup_note: "merged the two parts" };
+  /** @type {FrontMap} */
+  const attributed = { regroup_by: "member:bo", regroup_at: T, regroup_note: "merged the two parts" };
+  regroupVersions[1] = withFields(second, attributed);
   assert.deepEqual(codes(regroup), []);
-  regroup.basis_versions[1] = { ...regroup.basis_versions[1], regroup_by: "class:ai" };
+  regroupVersions[1] = withFields(second, attributed, { regroup_by: "class:ai" });
   assert.ok(codes(regroup).includes("VERSION_REGROUP_UNATTRIBUTED"), "never a machine's");
 });
 
@@ -249,7 +259,10 @@ test("R5 (K182): versionAsWritten is the written form of a submission, which ver
       extent_kind: "document", extent_capture: "e".repeat(64) },
     { target: DOC2, role: "supports", ground: null, grade: null, grade_axis: null, grade_source: null, note: null, date: null,
       extent_kind: "document" }]);
-  assert.deepEqual(versionAsWritten({ ...w.version, grounds: [], legs: [] }).version, w.version,
+  const wv = w.version;
+  assert.deepEqual(versionAsWritten({ kind: wv.kind, name: wv.name, description: wv.description, claim: wv.claim,
+    relationship: wv.relationship, derived_from: wv.derived_from, run: wv.run, author: wv.author, at: wv.at, level: wv.level,
+    observed_at: wv.observed_at, grounds: [], legs: [] }).version, w.version,
     "idempotent: the written form writes as itself");
   const member = versionAsWritten({ name: "m", author: "member:alice", at: T, grounds: [{ ground: "g" }] });
   assert.equal(member.grounds[0]?.asserted_by, "member:alice", "a member's own ground is asserted by them");

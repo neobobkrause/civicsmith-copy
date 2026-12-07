@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { basisVersionFindings, versionsIn, sameComposition, isDerivedKindRef } from "../../../src/basis-version-grammar/index.mjs";
 import { standardLegFindings } from "../../../src/inquiry-grammar/index.mjs";
 import { derivedId } from "../../../src/connection-grammar/index.mjs";
-import { codes, fm, findingsOf } from "./helper.mjs";
+import { codes, fm, findingsOf, withFields } from "./helper.mjs";
 /** @import { Finding, FrontMap } from '../../../src/record-grammar/frontmatter.mjs' */
 
 const LEDGER = "INFO-2026-2000-ledger";
@@ -19,7 +19,7 @@ const DER = derivedId(FIVE);
 const DERIVATION = { derivation_kind: FIVE.kind, derivation_from: FIVE.from, derivation_to: FIVE.to,
                      derivation_as_of: FIVE.as_of, derivation_method: FIVE.method };
 /** @param {string} target @param {FrontMap} [more] @returns {FrontMap} */
-const leg = (target, more = {}) => ({ version: "first", target, role: "supports", ground: "main", ...more });
+const leg = (target, more = {}) => withFields({ version: "first", target, role: "supports", ground: "main" }, more);
 /** @param {...FrontMap} legs */
 const withLegs = (...legs) => fm({ legs });
 
@@ -41,12 +41,12 @@ test("R3 (control): a leg on a calculation, an occurrence or a derived connectio
   };
   refused(leg(CALC, { grade: "B", grade_axis: "capture", grade_source: "capture" }), "CALCULATION_LEG_MALFORMED");
   refused(leg(OCC, { extent_kind: "pdf-page", extent_page: 1 }), "OCCURRENCE_LEG_MALFORMED");
-  refused(leg(DER, { ...DERIVATION, grade: "C" }), "DERIVED_LEG_MALFORMED");
+  refused(leg(DER, withFields(DERIVATION, { grade: "C" })), "DERIVED_LEG_MALFORMED");
   refused(leg(DER), "DERIVED_LEG_MALFORMED");
   refused(leg("LEAD-2026-0001-x"), "LEAD_NOT_EVIDENCE");
   /* the role arm still asks every kind of leg */
   for (const target of [CALC, OCC, DER]) {
-    const f = findingsOf(withLegs(leg(target, { ...(target === DER ? DERIVATION : {}), role: "decorates" })));
+    const f = findingsOf(withLegs(leg(target, withFields(target === DER ? DERIVATION : {}, { role: "decorates" }))));
     assert.ok(f.some((y) => y.code === "VERSION_LEG_NOT_CITABLE"), `${target}: role`);
   }
   assert.deepEqual(codes(withLegs(leg(LEDGER), leg(CALC))), [], "control: well-formed legs raise nothing");
@@ -54,7 +54,7 @@ test("R3 (control): a leg on a calculation, an occurrence or a derived connectio
 
 test("R3, R5: the composition of a version holding a derived connection freezes its five fields: restating it with one changed is another composition", () => {
   /** @param {string} method */
-  const one = (method) => String(versionsIn(withLegs(leg(DER, { ...DERIVATION, derivation_method: method })))[0]?.composition);
+  const one = (method) => String(versionsIn(withLegs(leg(DER, withFields(DERIVATION, { derivation_method: method }))))[0]?.composition);
   const held = one(FIVE.method);
   assert.ok(held.split("\n").some((l) => l.startsWith("leg_derivation\t0\t")), "the derivation is a composition line");
   assert.equal(sameComposition(held, one(FIVE.method)), true, "restating the held fields is the same composition");
@@ -65,6 +65,7 @@ test("R3, R5: the composition of a version holding a derived connection freezes 
 const STD = "STD-2026-0007-meetings-law";
 
 test("R10, R3: a version whose leg is a held standard with a capture grade raises no finding, and is never refused VERSION_LEG_NOT_CITABLE for its kind; a part stated is judged by inquiry-grammar's own function", () => {
+  /** @type {FrontMap} */
   const capture = { grade: "B", grade_axis: "capture", grade_source: "capture" };
   assert.deepEqual(codes(withLegs(leg(LEDGER), leg(STD, capture))), []);
   assert.deepEqual(codes(withLegs(leg(STD))), [], "an ungraded standard leg");
@@ -81,8 +82,10 @@ test("R10, R3: a version whose leg is a held standard with a capture grade raise
 });
 
 test("R10, R3 (control): a standard leg stating a testimony or connection axis or a hunch source is STANDARD_LEG_AXIS and nothing else; a lead leg is still refused by name; an information leg is judged as before", () => {
-  for (const x of [{ grade: "B", grade_axis: "testimony", grade_source: "capture" }, { grade: "B", grade_axis: "connection", grade_source: "capture" },
-                   { grade: "B", grade_axis: "capture", grade_source: "hunch" }])
+  /** @type {FrontMap[]} */
+  const AXES = [{ grade: "B", grade_axis: "testimony", grade_source: "capture" }, { grade: "B", grade_axis: "connection", grade_source: "capture" },
+                { grade: "B", grade_axis: "capture", grade_source: "hunch" }];
+  for (const x of AXES)
     assert.deepEqual(codes(withLegs(leg(STD, x))), ["STANDARD_LEG_AXIS"], JSON.stringify(x));
   assert.equal(codes(withLegs(leg("LEAD-2026-0001-x")))[0], "LEAD_NOT_EVIDENCE");
   assert.ok(codes(withLegs(leg(LEDGER, { grade: "E" }))).includes("VERSION_LEG_NOT_CITABLE"), "an information leg's grade vocabulary is asked as before");

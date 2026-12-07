@@ -12,6 +12,7 @@ import { registerInquiryGrammar } from "../../../src/inquiry-grammar/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { BUNDLE_CASES, REGISTRY_VARIANTS, bundleFiles } from "../inquiry-grammar/corpus.mjs";
 import { GOLDEN, judge } from "../inquiry-grammar/fixture.mjs";
+import { withFields } from "./helper.mjs";
 /** @import { Finding, FrontMap } from '../../../src/record-grammar/frontmatter.mjs' */
 /** @import { RecordCore } from '../../../src/record-core/index.mjs' */
 /** @import { GoldenFinding, GoldenBundle } from '../inquiry-grammar/fixture.mjs' */
@@ -70,7 +71,7 @@ const theme = (f) => f.code === "THEME_NOT_EVIDENCE" ? { ...f, message: "theme",
 const legWords = (f) => /basis_version_legs\[|^Leg \d+ of version /.test(f.message) ? { ...f, message: "version leg", repairs: undefined } : f;
 /** @param {readonly GoldenFinding[]} list @returns {Bare[]} */
 const golden = (list) => /** @type {Bare[]} decodes this test's own findings, written to JSON just here */ (
-  JSON.parse(JSON.stringify(list.filter((f) => !retired(f)).map(theme).map(legWords), (k, v) => (k === "legs" ? undefined : v))));
+  JSON.parse(JSON.stringify(list.filter((f) => !retired(f)).map(theme).map(legWords), /** @param {string} k @param {unknown} v */ (k, v) => (k === "legs" ? undefined : v))));
 /** @param {readonly Finding[]} list */
 const legsOnlyOnPartition = (list) => list.every((f) => !("legs" in f) || f.legs === undefined);
 /** The golden findings of bundle `id`, which the corpus records for every bundle. @param {string} id @returns {GoldenBundle} */
@@ -132,7 +133,7 @@ test("R6: the version findings run at the sub-slot — after the entry, division
     assert.deepEqual(f, [], `type ${t}: nothing`);
   }
   /** @type {Finding[]} */
-  const legacy = []; BASIS_VERSION_GRAMMAR.arm({ fm: { ...fm, object_type: "problem" } }, legacy);
+  const legacy = []; BASIS_VERSION_GRAMMAR.arm({ fm: withFields(fm, { object_type: "problem" }) }, legacy);
   assert.deepEqual(legacy, direct, "a legacy spelling of an inquiry is an inquiry");
   /** @type {Finding[]} */
   const none = []; BASIS_VERSION_GRAMMAR.arm(undefined, none);

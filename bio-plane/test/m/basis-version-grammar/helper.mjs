@@ -12,7 +12,7 @@ export const T = "2026-09-27T00:00:00Z";
 export const DOC = "INFO-2026-0001-a", DOC2 = "INFO-2026-0002-b", Q = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-r";
 
 /** A frontmatter object with one well-formed version, overridable per field.
- *  @param {{v?: Overrides, legs?: FrontList | null, grounds?: FrontList | null, more?: FrontList}} [o]
+ *  @param {{v?: Overrides, legs?: FrontList | null, grounds?: FrontList | null | undefined, more?: FrontList}} [o]
  *  @returns {FrontMap} */
 export function fm({ v = {}, legs = null, grounds = null, more = [] } = {}) {
   /** @type {FrontMap} */
@@ -39,6 +39,15 @@ export function fm({ v = {}, legs = null, grounds = null, more = [] } = {}) {
     basis_version_grounds: grounds ?? defaultGrounds,
     basis_version_legs: legs ?? defaultLegs,
   };
+}
+
+/** The fields of each map in turn, a later one's over an earlier one's, as `{ ...a, ...b }` reads them.
+ *  @param {...FrontMap} maps @returns {FrontMap} */
+export function withFields(...maps) {
+  /** @type {FrontMap} */
+  const out = {};
+  for (const m of maps) for (const k of Object.keys(m)) { const x = m[k]; if (x !== undefined) out[k] = x; }
+  return out;
 }
 
 /** The findings the grammar pushes for `x`, and the errors' codes.

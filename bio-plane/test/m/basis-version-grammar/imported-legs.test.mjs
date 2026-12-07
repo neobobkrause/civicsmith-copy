@@ -19,11 +19,11 @@ const REF = `imported:${IMP}/INQ-2026-0040-x`;
 function withRefs(name, refs, extra = {}) {
   const b = version(name, [DOC], extra);
   for (const [ref, edition, more] of refs) {
-    /** @type {Over} */
-    const fields = { version: name, target: ref, target_edition: edition, role: "supports", ground: "main", ...(more || {}) };
     /** @type {FrontMap} */
-    const l = {};
-    for (const k of Object.keys(fields)) { const x = fields[k]; if (x !== undefined) l[k] = x; }
+    const l = { version: name, target: ref, target_edition: edition, role: "supports", ground: "main" };
+    /* each field of `more` in turn; one given as undefined leaves the field out */
+    const over = more || {};
+    for (const k of Object.keys(over)) { const x = over[k]; if (x === undefined) delete l[k]; else l[k] = x; }
     b.legs.push(l);
   }
   return b;

@@ -7,15 +7,15 @@ import assert from "node:assert/strict";
 import { basisVersionFindings } from "../../../src/basis-version-grammar/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 import { DOC, Q, fm, findingsOf } from "./helper.mjs";
-/** @import { Finding, FrontMap } from '../../../src/record-grammar/frontmatter.mjs' */
+/** @import { Finding, FrontList } from '../../../src/record-grammar/frontmatter.mjs' */
 
 /** The place of leg `n` (counted from one) in version `name`, as the module words it: read by key.
  *  @param {number} n @param {string} name @returns {string} */
 const place = (n, name) => localize("basis-version-grammar.grammar.leg_of_version", "Leg {n} of version '{name}'", { n: String(n), name });
 
 /** The findings of `legs` over the helper's frontmatter, for `code`.
- *  @param {string} code @param {FrontMap[]} legs @param {{grounds?: FrontMap[]}} [over] @returns {Finding[]} */
-const withCode = (code, legs, over = {}) => findingsOf(fm({ legs, ...over })).filter((y) => y.code === code);
+ *  @param {string} code @param {FrontList} legs @param {{grounds?: FrontList}} [over] @returns {Finding[]} */
+const withCode = (code, legs, over = {}) => findingsOf(fm({ legs, grounds: over.grounds })).filter((y) => y.code === code);
 
 test("R13: a lead leg names its place in plain words, never basis_version_legs (C-54.1, through leadLegFindings)", () => {
   const found = withCode("LEAD_NOT_EVIDENCE", [{ version: "first", target: "LEAD-2026-0001-x", role: "supports", ground: "main" }]);
