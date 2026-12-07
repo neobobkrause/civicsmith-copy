@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { noSuchProject } from "../../../src/membership/index.mjs";
+/** @import { CiteAnswer, MoveAnswer } from "../../../src/citation/index.mjs" */
 
 const ANN = { viewer: V("ann"), owner: "o", author: "member:ann", identity: V("ann") };
 const VERA = { viewer: V("vera"), owner: "v", author: "member:vera", identity: V("vera") };
@@ -19,15 +20,16 @@ async function setup() {
   const p = w.project("Discoverable sewer project", "ann", { visibility: "discoverable" });
   /* The owner cites both and severs one, so each act vera tries has an edge in its source state to move. */
   const both = await w.select(["INFO-2026-0001", "INFO-2026-0002"]);
-  assert.equal(w.cit.cite({ project: p, handle: both, ...ANN }).ok, true);
+  assert.equal(w.cit.cite({ project: p, handle: both, viewer: ANN.viewer, owner: ANN.owner, author: ANN.author, identity: ANN.identity }).ok, true);
   const two = await w.select(["INFO-2026-0002"]);
-  assert.equal(w.cit.sever({ project: p, handle: two, ...ANN, reason: "superseded" }).ok, true);
+  assert.equal(w.cit.sever({ project: p, handle: two, viewer: ANN.viewer, owner: ANN.owner, author: ANN.author, identity: ANN.identity, reason: "superseded" }).ok, true);
   const vOne = await w.select(["INFO-2026-0001"], { viewer: V("vera"), owner: "v" });
   const vTwo = await w.select(["INFO-2026-0002"], { viewer: V("vera"), owner: "v" });
+  /** @param {string} project @returns {[string, () => CiteAnswer | MoveAnswer][]} */
   const acts = (project) => [
-    ["cite", () => w.cit.cite({ project, handle: vOne, ...VERA, note: "the minutes" })],
-    ["sever", () => w.cit.sever({ project, handle: vOne, ...VERA, reason: "superseded" })],
-    ["reinstate", () => w.cit.reinstate({ project, handle: vTwo, ...VERA, reason: "back in" })],
+    ["cite", () => w.cit.cite({ project, handle: vOne, viewer: VERA.viewer, owner: VERA.owner, author: VERA.author, identity: VERA.identity, note: "the minutes" })],
+    ["sever", () => w.cit.sever({ project, handle: vOne, viewer: VERA.viewer, owner: VERA.owner, author: VERA.author, identity: VERA.identity, reason: "superseded" })],
+    ["reinstate", () => w.cit.reinstate({ project, handle: vTwo, viewer: VERA.viewer, owner: VERA.owner, author: VERA.author, identity: VERA.identity, reason: "back in" })],
   ];
   return { w, p, acts };
 }
@@ -35,10 +37,12 @@ async function setup() {
 test("R4, R9: at existence only, sever and reinstate (and cite, R1) answer membership's C-70.1, naming the project by its id and name and nothing else, and move nothing", async () => {
   const { w, p, acts } = await setup();
   const expected = w.membership.existenceAct(p, V("vera"));
+  if (!expected) assert.fail("vera sees the project at existence");
   assert.equal(expected.reason, "PROJECT_SEEN_NOT_A_PARTICIPANT", "vera sees the project at existence");
   const snap = w.snapshot(), md = w.md(p);
   for (const [act, run] of acts(p)) {
     const r = run();
+    if (r.ok !== false || !("name" in r)) assert.fail(`${act}: ${JSON.stringify(r)}`);
     assert.deepEqual([r.ok, r.reason, r.code, r.check, r.project, r.name],
                      [false, "PROJECT_SEEN_NOT_A_PARTICIPANT", "PROJECT_SEEN_NOT_A_PARTICIPANT", "C-70.1", p, "Discoverable sewer project"], act);
     assert.deepEqual(r, expected, `${act}: membership's one answer (its R77), byte for byte`);
@@ -49,8 +53,8 @@ test("R4, R9: at existence only, sever and reinstate (and cite, R1) answer membe
   assert.equal(w.md(p), md);
   /* Control: the owner, who sees the project whole, is not refused by any of the three. */
   const one = await w.select(["INFO-2026-0001"]), two = await w.select(["INFO-2026-0002"]);
-  assert.equal(w.cit.sever({ project: p, handle: one, ...ANN, reason: "cut" }).ok, true);
-  assert.equal(w.cit.reinstate({ project: p, handle: two, ...ANN, reason: "back" }).ok, true);
+  assert.equal(w.cit.sever({ project: p, handle: one, viewer: ANN.viewer, owner: ANN.owner, author: ANN.author, identity: ANN.identity, reason: "cut" }).ok, true);
+  assert.equal(w.cit.reinstate({ project: p, handle: two, viewer: ANN.viewer, owner: ANN.owner, author: ANN.author, identity: ANN.identity, reason: "back" }).ok, true);
 });
 
 test("R9: set hidden again, the same project answers each act exactly as an id that names nothing", async () => {

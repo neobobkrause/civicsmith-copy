@@ -3,9 +3,20 @@
 import { readFileSync } from "node:fs";
 
 const LIST = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
-const BY_KEY = new Map(LIST.words.map((w) => [w.key, w.en]));
+/** @param {unknown} v @returns {v is readonly unknown[]} */
+const isList = (v) => Array.isArray(v);
+/** @type {[string, string][]} */
+const PAIRS = [];
+if (typeof LIST === "object" && LIST !== null && "words" in LIST && isList(LIST.words))
+  for (const w of LIST.words)
+    if (typeof w === "object" && w !== null && "key" in w && "en" in w && typeof w.key === "string" && typeof w.en === "string")
+      PAIRS.push([w.key, w.en]);
+const BY_KEY = new Map(PAIRS);
 
+/** The word `key`'s `en`, exactly; a key the list lacks throws.
+ *  @param {string} key @returns {string} */
 export function WORD(key) {
-  if (!BY_KEY.has(key)) throw new Error(`words.json holds no word ${key}`);
-  return BY_KEY.get(key);
+  const en = BY_KEY.get(key);
+  if (en === undefined) throw new Error(`words.json holds no word ${key}`);
+  return en;
 }

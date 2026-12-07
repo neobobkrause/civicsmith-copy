@@ -29,6 +29,7 @@ test("R35: a scope with no document in it does not hold: documents 0 gives the r
 });
 
 test("R35: a scope that is absent, not an object, or states no whole `documents` does not hold (fail closed): {} and null give the row", () => {
+  /** @type {Array<[unknown, string]>} */
   const cases = [
     [{ scope: {} }, "an empty scope"], [{ scope: null }, "a null scope"], [{}, "no scope"], [undefined, "no argument"],
     [null, "a null argument"], [3, "a number for the argument"], ["x", "a string for the argument"], [[], "an array for the argument"],
@@ -45,8 +46,8 @@ test("R35: a scope that is absent, not an object, or states no whole `documents`
   ];
   for (const [asked, why] of cases) assert.deepEqual(levelEmptyHolds(asked), NOT_HOLDING(), why);
   /* a `documents` the scope only inherits is not one it states */
-  assert.deepEqual(levelEmptyHolds({ scope: Object.create({ documents: 3 }) }), NOT_HOLDING(), "inherited documents");
-  assert.deepEqual(levelEmptyHolds(Object.create({ scope: { documents: 3 } })), NOT_HOLDING(), "inherited scope");
+  assert.deepEqual(levelEmptyHolds({ scope: { __proto__: { documents: 3 } } }), NOT_HOLDING(), "inherited documents");
+  assert.deepEqual(levelEmptyHolds({ __proto__: { scope: { documents: 3 } } }), NOT_HOLDING(), "inherited scope");
   /* never throws, even on a hostile getter or a proxy */
   const hostile = { get scope() { throw new Error("boom"); } };
   assert.deepEqual(levelEmptyHolds(hostile), NOT_HOLDING(), "a throwing getter on the argument");
@@ -66,6 +67,7 @@ test("R35: the answer for a scope that does not hold is the table's row: C-22.31
   assert.equal(row.translation, WORD(KEY));
   assert.equal(translationOf(CODE), WORD(KEY));
   const r = levelEmptyHolds({ scope: { documents: 0 } });
+  if (r === true) assert.fail("documents 0 holds");
   assert.deepEqual([r.code, r.check, r.translation], [CODE, row.check, row.translation]);
   /* the statement: a level with no document in scope was not looked at, so no absence is written for it */
   assert.match(row.translation, /no document there was in scope, so none was looked at/);
@@ -86,11 +88,14 @@ test("R35: the answer for a scope that does not hold is the table's row: C-22.31
 
 test("R35: the verdict carries no `ok` and no cause beyond the row, and a holding scope returns the bare `true` (the caller's `=== true` is the whole test)", () => {
   const no = levelEmptyHolds({ scope: { documents: 0 } });
+  if (no === true) assert.fail("documents 0 holds");
   assert.equal(no.holds, false);
   assert.equal("ok" in no, false);
   assert.equal(levelEmptyHolds({ scope: { documents: 2 } }), true);
   assert.notEqual(no, true);
   /* the answers do not alias: a caller changing one cannot change the next */
   no.translation = "changed";
-  assert.equal(levelEmptyHolds({ scope: { documents: 0 } }).translation, WORD(KEY));
+  const next = levelEmptyHolds({ scope: { documents: 0 } });
+  if (next === true) assert.fail("documents 0 holds");
+  assert.equal(next.translation, WORD(KEY));
 });
