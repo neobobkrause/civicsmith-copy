@@ -17,6 +17,7 @@ const INQS = [1, 2, 3, 4, 5].map((n) => `INQ-2026-000${n}-a`);
 
 /* Five questions with five different bases, and a sixth that sits in a project carol has not joined. */
 function fiveAndAHidden() {
+  assert.ok(INQS[0] && INQS[1] && INQS[2] && INQS[3] && INQS[4]);
   const w = world();
   for (const n of [1, 2, 3, 4, 5]) w.bundle(INFO(n));
   w.member("alice");

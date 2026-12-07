@@ -8,6 +8,7 @@ import { noSuchProject } from "../../../src/membership/index.mjs";
 import { word, localize } from "../../../src/setup-words/index.mjs";
 import { migrateStrength } from "../../../src/strength/schema.mjs";
 /** @import { RedactedAxis, GroupBarArgs, StrengthOpsTable } from "../../../src/strength/index.mjs" */
+/** @import { LegInput } from "./fixture.mjs" */
 
 const INQ = "INQ-2026-0001-a";
 const PROJ = "PROJ-2026-0042-abc";
@@ -98,7 +99,7 @@ function hiddenWorld(n) {
   w.member("carol");
   w.bundle("INFO-2026-0001-a");
   w.bundle("INFO-2026-0002-a");
-  /** @type {Array<{ target: string, grade?: string, axis?: string, source?: string, ground?: string }>} */
+  /** @type {LegInput[]} */
   const legs = [{ target: "INFO-2026-0001-a", grade: "C", axis: "connection", source: "resolution" },
                 { target: "INFO-2026-0002-a", grade: "B", axis: "connection", source: "resolution", ground: "seen" }];
   for (let k = 0; k < n; k++) {
@@ -170,7 +171,9 @@ test("R6: computed on read, never from a cache: a raised leg below shows at once
   const beforeAnswer = w.s.inquiryStrength({ id: INQ, viewer: MACHINE });
   assert.ok(beforeAnswer.ok);
   const before = beforeAnswer.connection.grade;
-  w.basis.get("INQ-2026-0002-a")[0].grade = "A";
+  const below = w.basis.get("INQ-2026-0002-a");
+  assert.ok(below && below[0]);
+  below[0].grade = "A";
   const afterAnswer = w.s.inquiryStrength({ id: INQ, viewer: MACHINE });
   assert.ok(afterAnswer.ok);
   const after = afterAnswer.connection.grade;
