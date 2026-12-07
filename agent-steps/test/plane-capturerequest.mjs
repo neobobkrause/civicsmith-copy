@@ -59,11 +59,11 @@ import { CAPTURE_REQUEST_ADDRESS_MAX as CAPTURE_REQUEST_ADDRESS_MAX_VALUE } from
  */
 
 /** The catalog rows this branch answers with, read out of capture-requests' `CAPTURE_REQUEST_CHECKS`.
- *  @type {{CAPTURE_REQUEST_NO_RUN: {check: string, where: string, translation: string},
- *          CAPTURE_REQUEST_NOT_PUBLIC: {check: string, where: string, translation: string},
- *          CAPTURE_REQUEST_NOT_AN_INQUIRY: {check: string, where: string, translation: string},
- *          CAPTURE_REQUEST_ADDRESS_TOO_LONG: {check: string, where: string, translation: string},
- *          CAPTURE_REQUEST_ADDRESS_NOT_HELD: {check: string, where: string, translation: string}}} */
+ *  @type {{CAPTURE_REQUEST_NO_RUN: {readonly check: string, readonly where: string, readonly translation: string},
+ *          CAPTURE_REQUEST_NOT_PUBLIC: {readonly check: string, readonly where: string, readonly translation: string},
+ *          CAPTURE_REQUEST_NOT_AN_INQUIRY: {readonly check: string, readonly where: string, readonly translation: string},
+ *          CAPTURE_REQUEST_ADDRESS_TOO_LONG: {readonly check: string, readonly where: string, readonly translation: string},
+ *          CAPTURE_REQUEST_ADDRESS_NOT_HELD: {readonly check: string, readonly where: string, readonly translation: string}}} */
 export const CAPTURE_WIRE_CHECKS = {
   CAPTURE_REQUEST_NO_RUN: CAPTURE_REQUEST_CHECKS.CAPTURE_REQUEST_NO_RUN,
   CAPTURE_REQUEST_NOT_PUBLIC: CAPTURE_REQUEST_CHECKS.CAPTURE_REQUEST_NOT_PUBLIC,
