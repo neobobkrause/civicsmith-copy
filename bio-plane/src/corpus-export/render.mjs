@@ -92,12 +92,14 @@ const day = (iso) => (typeof iso === "string" && iso.length >= 10 ? iso.slice(0,
 /** @param {unknown} x @returns {x is List} */
 function isList(x) { return Array.isArray(x); }
 /* A properties object with only the values held: every list empty or of nulls is left out. */
-/** @template V @param {{[name: string]: V}} o @returns {Props} */
+/** @template V @param {Record<string, V>} o @returns {Props} */
 function props(o) {
   /** @type {Props} */
   const out = {};
   for (const [k, v] of Object.entries(o)) {
-    const list = (isList(v) ? v : [v]).filter((x) => x !== null && x !== undefined && x !== "");
+    /** @type {List} */
+    const all = isList(v) ? v : [v];
+    const list = all.filter((x) => x !== null && x !== undefined && x !== "");
     if (list.length) out[k] = list.map(String);
   }
   return out;
@@ -168,7 +170,7 @@ export class RenderSource {
   #rows(q, ...a) { try { return [...this.sql.exec(q, ...a)]; } catch { return []; } }
   /* Rows of a table whose columns this module's own SQL names, read as those columns. */
   /** @template {Row} T @param {string} q @param {...unknown} a @returns {ReadonlyArray<T>} */
-  #own(q, ...a) { return /** @type {ReadonlyArray<T>} */ (this.#rows(q, ...a)); }
+  #own(q, ...a) { return /** @type {ReadonlyArray<T>} */ (/** @type {ReadonlyArray<Row>} */ (this.#rows(q, ...a))); }
   /* The ids of a contract table, in id order: this part's RENDER_MAX of them, `more` set when the source holds beyond. */
   /** @param {string} table @param {string} column @param {string} [where] @returns {Array<SqlValue | undefined>} */
   #ids(table, column, where = "") {
@@ -268,20 +270,20 @@ export class RenderSource {
 
 /* ---- citations ---- */
 
-/** @param {EntityView} e */
+/** @param {EntityView} e @returns {unknown} */
 const entityCitation = (e) => ({ registry: "entities", declared_at: e.at });
-/** @param {{readonly attestations: ReadonlyArray<{readonly capture_sha: unknown, readonly extent: unknown}>}} e */
+/** @param {{readonly attestations: ReadonlyArray<{readonly capture_sha: unknown, readonly extent: unknown}>}} e @returns {unknown} */
 function eventCitation(e) {
   return (e.attestations || []).map((a) => (a.capture_sha ? held({ capture_sha: a.capture_sha, extent: parse(a.extent) ?? a.extent ?? null })
                                                          : { testimony: word("events.text.member_testimony") }));
 }
-/** @param {{readonly citation: string, readonly basis: {readonly form?: unknown, readonly captureSha?: unknown, readonly capture_sha?: unknown, readonly extent?: unknown}}} l */
+/** @param {{readonly citation: string, readonly basis: {readonly form?: unknown, readonly captureSha?: unknown, readonly capture_sha?: unknown, readonly extent?: unknown}}} l @returns {unknown} */
 const lineCitation = (l) => held({ citation: l.citation, capture_sha: l.basis && (l.basis.captureSha || l.basis.capture_sha),
                                    extent: l.basis && l.basis.extent });
-/** @param {{readonly citation: string, readonly source: {readonly capture_sha?: unknown, readonly extent?: unknown, readonly fact?: unknown}}} f */
+/** @param {{readonly citation: string, readonly source: {readonly capture_sha?: unknown, readonly extent?: unknown, readonly fact?: unknown}}} f @returns {unknown} */
 const factCitation = (f) => held({ citation: f.citation, capture_sha: f.source && f.source.capture_sha, extent: f.source && f.source.extent,
                                    source_fact: f.source && f.source.fact });
-/** @param {PersonFact} pf */
+/** @param {PersonFact} pf @returns {unknown} */
 const personFactCitation = (pf) => held({ capture_sha: pf.capture_sha, extent: pf.extent });
 
 /* ---- FollowTheMoney ---- */
@@ -401,7 +403,7 @@ function ocel2(src) {
       .filter((r) => typeof r.objectId === "string");
     rel.forEach((r) => objectIds.add(r.objectId));
     types.set(e.kind, true);
-    events.push({ id: e.event_id, type: e.kind, ...(when && when.start ? { time: when.start } : {}),
+    events.push({ id: e.event_id, type: e.kind, ...(when && when.start ? { time: when.start } : undefined),
       attributes: [{ name: "status", value: e.status }, ...(when ? [{ name: "precision", value: when.precision }] : [])],
       relationships: rel, record_id: e.event_id, citation: eventCitation(e) });
   }
