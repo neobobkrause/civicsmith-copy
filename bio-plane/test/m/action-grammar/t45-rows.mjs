@@ -3,9 +3,24 @@
    awaiting T46's stamp. Since T46 (R26; N913) twenty-four of them translate by `words.json`'s `refusal.<CODE>`: `ROWS_NOW`
    below is each row as it now reads, `T45_ROWS` the record of T45's drafts. Since T47 (R28; N961) the `where`s of C-117.39 and
    C-117.48–.52 name `src/action-records/index.mjs`, whose acts raise them now. */
-import { readFileSync } from "node:fs";
-import { word, localize } from "../../../src/setup-words/index.mjs";
+import { word, localize, WORD_ROWS } from "../../../src/setup-words/index.mjs";
+/** @import { CheckRow } from '../../../src/action-grammar/checks.mjs' */
 
+/** A row as it reads since T46: a taken row's translation is `words.json`'s sentence, absent when it holds none.
+ *  @typedef {{check: string, where: string, translation: string | undefined}} RowNow */
+
+/** The codes of the rows pinned here (C-117.30–.60), written out.
+ *  @typedef {"DETERMINATION_NOT_NONCOMPLIANT" | "OVERRIDE_NO_GROUND" | "OVERRIDE_GROUND_REFUSED"
+ *   | "COPIED_IS_ADDRESSEE" | "MACHINE_CANNOT_SET_PARTNERS" | "PARTNERS_REFUSED" | "MACHINE_CANNOT_SET_PRESS_TERMS"
+ *   | "PRESS_TERMS_NOT_PRESS" | "PRESS_TERMS_REFUSED" | "RECEIPT_NOT_ON_SENT" | "OFFICE_STATUS_UNKNOWN"
+ *   | "OFFICE_STATUS_WITHOUT_OUTCOME" | "MACHINE_CANNOT_SET_REPLY_OWED" | "NO_REPLY_OWED"
+ *   | "FOUND_ELSEWHERE_NEEDS_CAPTURE" | "STAGE_NOT_IN_LAW" | "FOLLOWS_ACTION_REWRITTEN" | "FOLLOWS_ACTION_SELF"
+ *   | "MACHINE_CANNOT_SET_SCOPE" | "SCOPE_NO_REASON" | "SCOPE_UNCHANGED" | "MACHINE_CANNOT_RECORD_PROMISE"
+ *   | "PROMISE_REFUSED" | "FOUND_ELSEWHERE_REFUSED" | "SPEAKER_REFUSED" | "REPLY_OWED_REFUSED"
+ *   | "FOLLOWS_ACTION_REFUSED" | "LAW_STAGE_UNKNOWN" | "MACHINE_CANNOT_SET_COPIED" | "MINUTES_NOT_PUBLIC_COMMENT"
+ *   | "BAD_MINUTES"} T45Code */
+
+/** T45's drafts, by code. @type {{[code: string]: CheckRow}} */
 export const T45_ROWS = {
   DETERMINATION_NOT_NONCOMPLIANT: {
     check: "C-117.30",
@@ -166,18 +181,28 @@ export const T45_ROWS = {
 /* R26 (T46; DEC-194, N913; K2953): the twenty-four rows that take their translation from `words.json`'s `refusal.<CODE>`, in
    R26's order, and the four that keep their T45 drafts in T46 (each returned to BOB). C-117.58 MACHINE_CANNOT_SET_COPIED,
    which `words.json` does not hold, keeps its own; `BEARING_REFUSED` is action-replies' row (C-150.3). */
+/** @type {T45Code[]} */
 export const T46_TAKEN = ["DETERMINATION_NOT_NONCOMPLIANT", "OVERRIDE_NO_GROUND", "COPIED_IS_ADDRESSEE", "MACHINE_CANNOT_SET_PARTNERS",
   "PARTNERS_REFUSED", "MACHINE_CANNOT_SET_PRESS_TERMS", "PRESS_TERMS_NOT_PRESS", "PRESS_TERMS_REFUSED", "RECEIPT_NOT_ON_SENT",
   "OFFICE_STATUS_UNKNOWN", "MACHINE_CANNOT_SET_REPLY_OWED", "NO_REPLY_OWED", "FOUND_ELSEWHERE_NEEDS_CAPTURE", "STAGE_NOT_IN_LAW",
   "FOLLOWS_ACTION_REWRITTEN", "FOLLOWS_ACTION_SELF", "MACHINE_CANNOT_SET_SCOPE", "SCOPE_NO_REASON", "SCOPE_UNCHANGED",
   "MACHINE_CANNOT_RECORD_PROMISE", "PROMISE_REFUSED", "FOUND_ELSEWHERE_REFUSED", "SPEAKER_REFUSED", "FOLLOWS_ACTION_REFUSED"];
+/** @type {T45Code[]} */
 export const T46_KEPT = ["OVERRIDE_GROUND_REFUSED", "OFFICE_STATUS_WITHOUT_OUTCOME", "REPLY_OWED_REFUSED", "LAW_STAGE_UNKNOWN"];
 
-/* The design stream's words, read from the file itself (never from the module under test). */
-const WORDS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8")).words;
-/** `words.json`'s `en` for `key`, or undefined when it holds none. */
-export const wordsEn = (key) => WORDS.find((w) => w.key === key)?.en;
+/* The design stream's words, read through setup-words' list of words.json's rows (origin "design"; S5), never from the
+   module under test. */
+/** `words.json`'s `en` for `key`, or undefined when it holds none.
+ *  @param {string} key
+ *  @returns {string | undefined} */
+export const wordsEn = (key) => WORD_ROWS.find((r) => r[0] === key && r[5] === "design")?.[1];
 
-/** Each C-117.30–.58 row as it reads since T46: a taken row with `words.json`'s sentence, every other as T45 drafted it. */
-export const ROWS_NOW = Object.fromEntries(Object.entries(T45_ROWS).map(([code, row]) =>
-  [code, T46_TAKEN.includes(code) ? { ...row, translation: wordsEn(`refusal.${code}`) } : row]));
+/** @type {{[code: string]: RowNow}} */
+const rowsNow = {};
+/** @type {ReadonlyArray<string>} */
+const taken = T46_TAKEN;
+for (const [code, row] of Object.entries(T45_ROWS))
+  rowsNow[code] = taken.includes(code) ? { ...row, translation: wordsEn(`refusal.${code}`) } : row;
+/** Each C-117.30–.58 row as it reads since T46: a taken row with `words.json`'s sentence, every other as T45 drafted it.
+ *  @type {{[code: string]: RowNow}} */
+export const ROWS_NOW = rowsNow;
