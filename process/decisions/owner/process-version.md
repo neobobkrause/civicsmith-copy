@@ -1,5 +1,5 @@
 ### Subject: Process version
-Rule now: civicsmith moves to the latest Process4 version now, without waiting for the end of round 1 (7 Dec 2026, about 20:38 UTC, typed in the coordinator's session); open jobs push, stop and restart from their branches on the new version, losing no work. ARCH resolves the latest version and carries out the move per Process4 design part 6, section 7. It does not change whether development runs (it is running), the slot number (8), the stop-after-round-1 note, or acquisition and provenance first.
+Rule now: civicsmith moves to the latest Process4 version (7 Dec 2026, about 21:20 UTC, typed in the coordinator's session; the latest then read e1d0fb5, which carries the uses-file fix case-authoring waits on). ARCH resolves the latest version and carries out the move per Process4 design part 6, section 7. It does not change whether development runs (it is running), the slot number (8), the stop-after-round-1 note, or acquisition and provenance first.
 - 22 Nov 2026: "Instruction: move civicsmith to the latest Process4 version"
 - 22 Nov 2026: "Instruction: move civicsmith to the latest Process4 version"
 - 23 Nov 2026: "1. Instruction: move civicsmith to the latest Process4 version"
@@ -37,5 +37,6 @@ Rule now: civicsmith moves to the latest Process4 version now, without waiting f
 - 7 Dec 2026: "Instruction: move civicsmith to the latest Process4 version now, before the stop is lifted; open jobs restart from their branches on the new version" (typed in coordinator #41's session about 15:29 UTC, the first after the restart under the new Claude account, while development is stopped for the account switch; passed to ARCH exactly as typed)
 - 7 Dec 2026: "Decision: Move to ca58d8e" (typed in PROCESS #73's session about 15:42 UTC, choosing to move civicsmith to Process4 ca58d8e, the store-read fix, before he lifts the switch stop, over leaving the fix for the next move; relayed to coordinator #42 by PROCESS #73 and passed to ARCH exactly as typed)
 - 7 Dec 2026: "Instruction: move civicsmith to the latest Process4 version now, without waiting for the round's end; open jobs push, stop and restart from their branches on the new version." (typed in coordinator #43's session about 20:38 UTC, while development runs; passed to ARCH #67 exactly as typed)
+- 7 Dec 2026: "Instruction: move civicsmith to the latest Process4 version." (typed in coordinator #44's session about 21:20 UTC, while development runs; passed to ARCH #68 exactly as typed)
 Shown to the owner: not yet.
 
