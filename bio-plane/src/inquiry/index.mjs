@@ -155,6 +155,7 @@ import { setScalar, setOrAddScalar, appendStateHistory, removeBlock, setOrAddBlo
  *   offenders?: Offender[], findings?: ActFinding[], orphans?: Orphan[], [field: string]: unknown }} OwnRefusal
  */
 /** A member a refusal names: its id, or an entry naming it with what it carries, read member by member. @typedef {string | OffenderEntry} Offender */
+/** R11: a finding of the basis check as a refusal carries it: its check and what it says, with its code, translation and repairs where it has them. @typedef {{ check: string, detail: string, code?: string, translation?: string | undefined, repairs?: string[] }} BasisFinding */
 /** An offender's entry, read member by member. @typedef {{ readonly [member: string]: unknown }} OffenderEntry */
 /** A finding a refusal carries: its check, and the members its check states. @typedef {{ readonly check: string, readonly [member: string]: unknown }} ActFinding */
 /** R23: a leg a division apportioned to no child: its ordinal, target and role as the document states them. @typedef {{ ord: number, target: FrontValue, role: FrontValue }} Orphan */
@@ -1072,13 +1073,16 @@ export class Inquiry {
       const errs = bf.filter((x) => x.severity === "error");
       if (errs.length)
         return { ok: false, reason: "BASIS_REFUSED",
-                 findings: errs.map((x) => ({ check: x.check, detail: x.message,
+                 findings: errs.map((x) => {
+                   /** @type {BasisFinding} */
+                   const finding = { check: x.check, detail: x.message };
                    /* a code with a catalogue row carries its translation (Terms); a sub-code of C-2.8 with none
                       (the testimony arms) carries its code alone, never an empty key */
-                   ...(x.code ? { code: x.code } : {}),
-                   ...(x.code && EXTENT_ROWS[x.code]?.translation
-                     ? { translation: EXTENT_ROWS[x.code]?.translation } : {}),
-                   ...(x.repairs ? { repairs: x.repairs } : {}) })) };
+                   if (x.code) finding.code = x.code;
+                   if (x.code && EXTENT_ROWS[x.code]?.translation) finding.translation = EXTENT_ROWS[x.code]?.translation;
+                   if (x.repairs) finding.repairs = x.repairs;
+                   return finding;
+                 }) };
       /* REC-82 / REC-84: the content extent of each leg (content R27), after the grammar so a broken leg is told
          about the leg first. */
       if (basisLegs.length) {
@@ -1139,7 +1143,7 @@ export class Inquiry {
         if (!into || !into.includes(bundleId))
           return { ok: false, reason: "NO_SIBLING_DISCLOSURE", parent: parentId,
                    detail: localize("inquiry.index.parentid_does_not_record_bundleid", "{parentId} does not record {bundleId} as one of the questions it was divided into, so the parent and the child disagree about whether this division happened. A child names a parent that names it back, or the disclosure is a claim nobody can check.", { parentId: String(parentId), bundleId: String(bundleId) }) };
-        /** @type {Set<unknown>} */
+        /** @type {Set<FrontValue>} */
         const declared = new Set(Array.isArray(docFm.division_siblings) ? docFm.division_siblings : []);
         const missing = into.filter((x) => x !== bundleId && !declared.has(x));
         const invented = [...declared].filter((x) => !among(into, x));
@@ -1416,9 +1420,12 @@ export class Inquiry {
               if (mint.ok) { rowId = mint.content_id; minted = mint.minted; undetermined = mint.undetermined || null; }
             }
           }
-          if (rowId)
-            contentProjected.push({ ord: i, target: leg.target, content_id: rowId, extent_kind: ext.kind, minted,
-                                    carried: carriedRow, ...(undetermined ? { undetermined } : {}) });
+          if (rowId) {
+            /** @type {ProjectedReferent} */
+            const projected = { ord: i, target: leg.target, content_id: rowId, extent_kind: ext.kind, minted, carried: carriedRow };
+            if (undetermined) projected.undetermined = undetermined;   /* nothing undetermined: no member at all */
+            contentProjected.push(projected);
+          }
         }
         rows.push({ ord: i, target: leg.target, role: leg.role, grade: leg.grade, grade_axis: leg.grade_axis,
                     grade_source: leg.grade_source, note: leg.note,
@@ -1947,12 +1954,17 @@ export class Inquiry {
           : w.looked_at ? "looked"
           : today === null ? "undetermined"
           : today >= w.date ? "due" : "waiting";
-        waits.push({ inquiry: w.bundle_id, index: w.idx, text: w.text, description: w.description, date: w.date,
-                     set_by: w.set_by, set_at: w.set_at, set_in: w.set_in ?? null, state,
-                     ...(state === "looked" ? { looked_at: w.looked_at, ...(w.look_note ? { note: w.look_note } : {}) } : {}),
-                     ...(state === "ended" ? { inquiry_state: w.current_state } : {}),
-                     ...(state === "undetermined"
-                       ? { why: word("inquiry.why.time_zone_held") } : {}) });
+        /* each state's own members, in this order; a state that has none carries no such member at all */
+        /** @type {DatedWait} */
+        const wait = { inquiry: w.bundle_id, index: w.idx, text: w.text, description: w.description, date: w.date,
+                       set_by: w.set_by, set_at: w.set_at, set_in: w.set_in ?? null, state };
+        if (state === "looked") {
+          wait.looked_at = w.looked_at;
+          if (w.look_note) wait.note = w.look_note;
+        }
+        if (state === "ended") wait.inquiry_state = w.current_state;
+        if (state === "undetermined") wait.why = word("inquiry.why.time_zone_held");
+        waits.push(wait);
       }
       return { ok: true, member: m, as_of: at, zone, waits };
     } catch { return { ok: true, member: memberStamp(member), waits: [] }; }
@@ -1988,9 +2000,12 @@ export class Inquiry {
           /** @type {QuestionWaitState} */
           const state = ended ? "ended" : today === null ? "undetermined" : today >= w.date ? "due" : "waiting";
           const shown = this.#projectShownByName(w.set_in, viewer);
-          return { index: w.idx, text: w.text, description: w.description, date: w.date, state,
-                   set_by_handle: typeof w.handle === "string" && w.handle ? w.handle : null, set_at: w.set_at,
-                   ...(shown ? { set_in: shown } : {}), ...(ended ? { inquiry_state: b.current_state } : {}) };
+          /** @type {QuestionWait} */
+          const wait = { index: w.idx, text: w.text, description: w.description, date: w.date, state,
+                         set_by_handle: typeof w.handle === "string" && w.handle ? w.handle : null, set_at: w.set_at };
+          if (shown) wait.set_in = shown;   /* a project the viewer is not shown: no member at all */
+          if (ended) wait.inquiry_state = b.current_state;
+          return wait;
         });
       const dw = this.documentWaits({ questions: [question], viewer });
       const set = ("questions" in dw ? dw.questions[0] : undefined) ?? null;
