@@ -412,6 +412,45 @@ import { LawRecords, LAW_RELATIONS, COURT_LINKS, TREATMENTS, CONNECTION_KINDS, C
  * @property {DeclaredSight} sight
  */
 
+/** A day an event's `when` gives at an edge (events R9, R26), or why there is none. @typedef {{day: string, why: null} | {day: null, why: Why}} EventDay */
+/** One row of this module's own `standard_body_adoptions` (R40), as `SELECT *` reads it back.
+ *  @typedef {{adoption_id: string, standard_id: string, act: string, body: string | null, edition: string, from_json: string,
+ *             amendments_json: string, mode: string, citation: string, reason: string, author: string, at: string}} AdoptionRow */
+/** An adoption as read back (R40): the standard, the adopting act and body, the edition, when it takes effect, the
+ *  amendments, how it was adopted, the passage stating it, and who recorded it, when and why.
+ *  @typedef {{id: string, standard: string, act: string, body: string | null, edition: string, from: AdoptionFrom | null,
+ *             amendments: string[], mode: string, citation: string, reason: string, by: string, at: string}} AdoptionAnswer */
+/** `adoptionRecord`'s answer (R40). @typedef {Refused | {ok: true, adoption: AdoptionAnswer}} AdoptionRecorded */
+/** One row of this module's own `standard_impositions` (R43), as `SELECT *` reads it back.
+ *  @typedef {{imposition_id: string, standard_id: string, body: string, law: string, citation: string, reason: string,
+ *             author: string, at: string}} ImpositionRow */
+/** An imposition as recorded (R43): the standard, the body, the imposing law and its passage, who, when and why.
+ *  @typedef {{id: string, standard: string, body: string, law: string, citation: string, reason: string, by: string,
+ *             at: string}} ImpositionAnswer */
+/** `impositionRecord`'s answer (R43). @typedef {Refused | {ok: true, imposition: ImpositionAnswer}} ImpositionRecorded */
+/** The fields every `editionInForce` answer on a readable date carries (R40). @typedef {{ok: true, body: string, date: string,
+ *  designation: string | null, standard: string | null}} EditionBase */
+/** The adoption an edition in force rests on and the lag between the edition's own date and the adoption's start (R40).
+ *  @typedef {{days: null, why: string} | {days: number, edition_from: string, adopted_from: string}} EditionLag */
+/** `editionInForce`'s answer (R40): the edition a body's adoptions put in force on a date, or undetermined saying why.
+ *  @typedef {Refused
+ *    | (EditionBase & {state: "undetermined", adoptions: string[], why: string})
+ *    | (EditionBase & {state: "undetermined", edition: null, adoptions: string[], why: string})
+ *    | (EditionBase & {state: "in_force", edition: string, adoption: AdoptionAnswer, lag: EditionLag, why: string})
+ *    | {ok: true, state: "undetermined", why: string}} EditionInForceAnswer */
+/** What a binding rests on (R43): the issuer, an adoption, an imposition and its law, or an incorporating standard and
+ *  the relation. `incorporated_by` and `relation` are `law-relations`' ids, passed on as it gives them.
+ *  @typedef {{issuer: string} | {adoption: string} | {imposition: string, law: string}
+ *   | {incorporated_by: unknown, relation: unknown}} RestsOn */
+/** The grounds on which a standard binds a body on a date (R43), as `#bindingOf` finds them.
+ *  @typedef {{state: "binds" | "undetermined", why: string, rests_on: RestsOn[]} | {state: "none", why: null, rests_on: RestsOn[]}} BindingGrounds */
+/** `bindsAt`'s answer (R43): whether the standard binds the body on the date, why, what it rests on and the words; or,
+ *  where the read failed, undetermined with the arguments as given.
+ *  @typedef {Refused
+ *    | {ok: true, standard: string, body: string | null, date: string, state: "binds" | "undetermined" | "benchmark",
+ *       why: string, rests_on: RestsOn[], says: StandardSays & {binding: string}}
+ *    | {ok: true, standard: string, body: string | null, date: unknown, state: "undetermined", why: string, rests_on: []}} BindsAnswer */
+
 export { STANDARDS_CHECKS, REFUSAL_WORDS } from "./checks.mjs";
 export { STANDARDS_SCHEMA, STANDARDS_TABLES } from "./schema.mjs";
 export { instrumentKey, referenceKey, isPortionPath, PORTION_PATH_MAX } from "./instrument.mjs";
@@ -1685,7 +1724,7 @@ export class Standards {
    * ===================================================================== */
 
   /* A day an event's `when` gives at `edge` (events R9, R26), or why there is none. */
-  /** @param {unknown} eventId @param {"start" | "end"} edge @param {unknown} viewer */
+  /** @param {unknown} eventId @param {"start" | "end" | undefined} edge @param {unknown} viewer @returns {EventDay} */
   #eventDay(eventId, edge, viewer) {
     const ev = this.events;
     if (!ev || typeof ev.readEvent !== "function")
@@ -1715,7 +1754,7 @@ export class Standards {
         : w.start;
       d = typeof at === "string" && typeof w.zone === "string" ? localDay(at, w.zone) : null;
     } catch { d = null; }
-    return isDate(d) ? { day: d, why: null } : { day: null, why: word("standards.why.event_states_day", { event_id: String(eventId), edge: String(edge) }) };
+    return typeof d === "string" && isDate(d) ? { day: d, why: null } : { day: null, why: word("standards.why.event_states_day", { event_id: String(eventId), edge: String(edge) }) };
   }
 
   /* R20: a version's period as the record states it: its stated bounds, a bound given as an event read from that
@@ -2394,7 +2433,7 @@ export class Standards {
 
   /** R40: `adoptionRecord` (`op=standardadoption`): by a member's act, that a body adopted an edition of a held standard,
    *  named by the act that adopted it and the act's passage stating it. */
-  /** @param {Obj} [args] */
+  /** @param {Obj} [args] @returns {AdoptionRecorded} */
   adoptionRecord(args = {}) {
     const a = isObj(args) ? args : {};
     const byMachine = machineRelate(a.author);
@@ -2407,11 +2446,11 @@ export class Standards {
     const act = str(a.act);
     const actRow = /^EVT-/.test(act) ? null : this.#row(act);
     const actEvent = /^EVT-/.test(act) ? this.#eventDay(act, "start", viewer) : null;
-    if (!actRow && !(actEvent && (actEvent.day || !/not held/.test(actEvent.why || ""))))
+    if (!actRow && !(actEvent && (actEvent.day || !/not held/.test(String(actEvent.why || "")))))
       return noSuchStandard(act || null, { id: act || null, end: "act" });
     if (actRow && !this.#readable(act, viewer ?? str(a.author))) return noSuchStandard(act, { id: act, end: "act" });
     /* DEC-49 REGION is-adoption-mode */
-    if (!ADOPTION_MODES.includes(a.mode))
+    if (typeof a.mode !== "string" || !ADOPTION_MODES.includes(a.mode))
       return refusal("ADOPTION_MODE_UNKNOWN", `an adoption is ${ADOPTION_MODES.join(", ")}. Nothing was written.`,
                      { modes: [...ADOPTION_MODES] });
     /* END DEC-49 REGION is-adoption-mode */
@@ -2443,7 +2482,8 @@ export class Standards {
                        amendments_json, mode, citation, reason, author, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
                     id, sid, act, body, edition, JSON.stringify(from), JSON.stringify(amendments), a.mode, citation,
                     a.reason, str(a.author), at);
-      return { ok: OK, adoption: this.#adoptionAnswer(this.#one(`SELECT * FROM standard_body_adoptions WHERE adoption_id=?`, id)) };
+      return { ok: OK, adoption: this.#adoptionAnswer(/** @type {AdoptionRow} its own row, written just above */
+                                                      (this.#one(`SELECT * FROM standard_body_adoptions WHERE adoption_id=?`, id))) };
     });
   }
 
@@ -2462,7 +2502,7 @@ export class Standards {
     return ids.size === 1 ? [...ids][0] : null;
   }
 
-  /** @param {unknown} r */
+  /** @param {AdoptionRow} r @returns {AdoptionAnswer} */
   #adoptionAnswer(r) {
     return { id: r.adoption_id, standard: r.standard_id, act: r.act, body: r.body ?? null, edition: r.edition,
              from: /** @type {AdoptionFrom | null} */ (safeJson(r.from_json)), amendments: /** @type {string[] | null} */ (safeJson(r.amendments_json)) || [], mode: r.mode, citation: r.citation,
@@ -2470,19 +2510,20 @@ export class Standards {
   }
 
   /* R40: an adoption's start as a day, or why there is none. */
-  /** @param {unknown} r @param {unknown} viewer */
+  /** @param {AdoptionRow} r @param {unknown} viewer @returns {EventDay} */
   #adoptionFrom(r, viewer) {
-    const f = /** @type {AdoptionFrom | null} */ (safeJson(r.from_json)) || {};
-    if (f.date) return { day: f.date };
-    return this.#eventDay(f.event, f.edge, viewer);
+    const f = /** @type {AdoptionFrom | null} */ (safeJson(r.from_json));
+    if (f && "date" in f && f.date) return { day: f.date, why: null };
+    return this.#eventDay(f && "event" in f ? f.event : undefined, f && "edge" in f ? f.edge : undefined, viewer);
   }
 
   /** R40: the edition a body's adoptions put in force on a date: each adoption from its start up to the next one's,
    *  with the adoption it rests on and the lag between the edition's own date, where held, and the adoption's start. */
-  /** @param {{designation?: unknown, standard?: unknown, body?: unknown, date?: unknown, viewer?: unknown}} [args] */
+  /** @param {{designation?: unknown, standard?: unknown, body?: unknown, date?: unknown, viewer?: unknown}} [args]
+   *  @returns {EditionInForceAnswer} */
   editionInForce({ designation = null, standard = null, body = null, date = null, viewer = null } = {}) {
     try {
-      if (!isDate(date)) return refuseDateInvalid(date);
+      if (typeof date !== "string" || !isDate(date)) return refuseDateInvalid(date);
       const b = str(body);
       if (!b) return refuseFieldInvalid("body", "names the adopting body");
       let ids;
@@ -2492,39 +2533,42 @@ export class Standards {
                          PAGE_MAX).map((r) => r.standard_id);
       else return refuseNoId("editioninforce");
       ids = ids.filter((id) => this.#row(id) && (viewer === null || this.#readable(id, viewer)));
-      const rows = ids.length ? this.#rows(`SELECT * FROM standard_body_adoptions WHERE standard_id IN (${ids.map(() => "?").join(",")})
-                                            AND body=? ORDER BY adoption_id`, ...ids, b) : [];
+      const rows = ids.length ? /** @type {AdoptionRow[]} its own `standard_body_adoptions` rows */ (this.#rows(`SELECT * FROM standard_body_adoptions WHERE standard_id IN (${ids.map(() => "?").join(",")})
+                                            AND body=? ORDER BY adoption_id`, ...ids, b)) : [];
       const dated = rows.map((r) => ({ r, from: this.#adoptionFrom(r, viewer) }));
       const unread = dated.filter((d) => !d.from.day);
       const base = { ok: OK, body: b, date, designation: str(designation) || null, standard: str(standard) || null };
       if (unread.length)
         return { ...base, state: "undetermined", adoptions: unread.map((d) => d.r.adoption_id),
                  why: word("standards.why.took_effect_read", { unread: String(unread.map((d) => d.r.adoption_id).join(", ")), unread_2: String(unread.map((d) => d.from.why).join("; ")) }) };
-      const sorted = dated.sort((x, y) => (x.from.day < y.from.day ? -1 : x.from.day > y.from.day ? 1 : 0));
-      const before = sorted.filter((d) => d.from.day <= date);
-      if (!before.length)
+      /* every adoption's start is read here (none is unread), so each is its day */
+      const read = dated.flatMap((x) => (x.from.day ? [{ r: x.r, day: x.from.day }] : []));
+      const sorted = read.sort((x, y) => (x.day < y.day ? -1 : x.day > y.day ? 1 : 0));
+      const before = sorted.filter((d) => d.day <= date);
+      const last = before[before.length - 1];
+      if (!last)
         return { ...base, state: "undetermined", edition: null, adoptions: [],
                  why: word("standards.why.adoption_held_takes", { second: String(b), date: String(date) }) };
-      const lastDay = before[before.length - 1].from.day;
-      const deciding = before.filter((d) => d.from.day === lastDay);
+      const lastDay = last.day;
+      const deciding = before.filter((d) => d.day === lastDay);
       if (deciding.length > 1 && new Set(deciding.map((d) => d.r.edition)).size > 1)
         return { ...base, state: "undetermined", edition: null, adoptions: deciding.map((d) => d.r.adoption_id),
                  why: word("standards.why.take_effect_none", { deciding: String(deciding.map((d) => d.r.adoption_id).join(" and ")), last_day: String(lastDay) }) };
-      const d = deciding[0];
+      const d = deciding[0] ?? last;
       const own = this.#row(d.r.standard_id);
       const editionDate = own && own.period_from ? own.period_from : null;
-      const lag = editionDate ? Math.round((Date.parse(`${d.from.day}T00:00:00Z`) - Date.parse(`${editionDate}T00:00:00Z`)) / 86400000) : null;
       return { ...base, state: "in_force", edition: d.r.edition, adoption: this.#adoptionAnswer(d.r),
-               lag: lag === null ? { days: null, why: word("standards.why.edition_date_held") }
-                                 : { days: lag, edition_from: editionDate, adopted_from: d.from.day },
-               why: word("standards.why.adopted_edition_effective", { second: String(b), edition: String(d.r.edition), day: String(d.from.day), adoption_id: String(d.r.adoption_id), date: String(date) }) };
+               lag: editionDate === null ? { days: null, why: word("standards.why.edition_date_held") }
+                 : { days: Math.round((Date.parse(`${d.day}T00:00:00Z`) - Date.parse(`${editionDate}T00:00:00Z`)) / 86400000),
+                     edition_from: editionDate, adopted_from: d.day },
+               why: word("standards.why.adopted_edition_effective", { second: String(b), edition: String(d.r.edition), day: String(d.day), adoption_id: String(d.r.adoption_id), date: String(date) }) };
     } catch {
       return { ok: OK, state: "undetermined", why: word("filings.why.adoptions_read") };
     }
   }
 
   /** R43: `impositionRecord`: by a member's act, a held law imposes the standard on a body, citing the law's passage. */
-  /** @param {Obj} [args] */
+  /** @param {Obj} [args] @returns {ImpositionRecorded} */
   impositionRecord(args = {}) {
     const a = isObj(args) ? args : {};
     const byMachine = machineRelate(a.author);
@@ -2546,7 +2590,7 @@ export class Standards {
       const id = `impose-${rand(12)}`;
       this.sql.exec(`INSERT INTO standard_impositions (imposition_id, standard_id, body, law, citation, reason, author, at)
                      VALUES (?,?,?,?,?,?,?,?)`, id, sid, body, law, citation, a.reason, str(a.author), at);
-      return { ok: OK, imposition: { id, standard: sid, body, law, citation, reason: a.reason, by: str(a.author), at } };
+      return { ok: OK, imposition: { id, standard: sid, body, law, citation, reason: String(a.reason), by: str(a.author), at } };
     });
   }
 
@@ -2579,16 +2623,17 @@ export class Standards {
    *  that binds the body, or an imposition, in force on the date; else a policy, standard or commitment is a labelled
    *  `benchmark`, and a law `undetermined`; undetermined too where a date or adoption needed is. Each answer names what
    *  it rests on. Writes nothing and never throws. */
-  /** @param {{standard?: unknown, body?: unknown, date?: unknown, viewer?: unknown}} [args] */
+  /** @param {{standard?: unknown, body?: unknown, date?: unknown, viewer?: unknown}} [args] @returns {BindsAnswer} */
   bindsAt({ standard = null, body = null, date = null, viewer = null } = {}) {
     try {
       const sid = str(standard), b = str(body);
       if (!sid) return refuseNoId("bindsat");
-      if (!isDate(date)) return refuseDateInvalid(date);
+      if (typeof date !== "string" || !isDate(date)) return refuseDateInvalid(date);
       const row = this.#row(sid);
       if (!row || (viewer !== null && !this.#readable(sid, viewer))) return refuseNoSuchStandard(sid);
       const ent = this.#entity(b, viewer);
       const bodyLabel = ent ? ent.label : b || word("standard.binding.body.none");
+      /** @param {"binds" | "undetermined" | "benchmark"} state @param {string} why @param {RestsOn[]} rests_on */
       const answer = (state, why, rests_on) => ({ ok: OK, standard: sid, body: b || null, date, state, why, rests_on,
                                                   says: { binding: bindingWords(state, bodyLabel),
                                                           ...this.#t35Answer(row, viewer).says } });
@@ -2605,11 +2650,14 @@ export class Standards {
   }
 
   /* R43: the grounds on which `row` binds `body` on `date`: `{state: binds | none | undetermined, why, rests_on}`. */
-  /** @param {StandardRow} row @param {unknown} body @param {unknown} date @param {unknown} viewer @param {unknown} seen */
+  /** @param {StandardRow} row @param {string} body @param {string} date @param {unknown} viewer @param {Set<unknown>} seen
+   *  @returns {BindingGrounds} */
   #bindingOf(row, body, date, viewer, seen) {
     const sid = row.standard_id;
     seen.add(sid);
+    /** @type {RestsOn[]} */
     const rests = [];
+    /** @type {string[]} */
     const unsure = [];
     const inForce = this.#versionAt(row, date, viewer);
     if ((row.issuer_entity && row.issuer_entity === body) || (!row.issuer_entity && row.issuer === body)) {
@@ -2620,8 +2668,9 @@ export class Standards {
     /* an adoption by the body puts it in force (R40) only while this version is itself in force on the date (R20, R51):
        adopted, then ended, binds no longer; adopted with no end stated and no record of it in force through the date
        is undetermined, never binding by default */
+    /** @type {{ad: AdoptionRow, day: string} | null} */
     let started = null;
-    for (const ad of this.#rows(`SELECT * FROM standard_body_adoptions WHERE standard_id=? AND body=? ORDER BY adoption_id`, sid, body)) {
+    for (const ad of /** @type {AdoptionRow[]} its own rows */ (this.#rows(`SELECT * FROM standard_body_adoptions WHERE standard_id=? AND body=? ORDER BY adoption_id`, sid, body))) {
       const f = this.#adoptionFrom(ad, viewer);
       rests.push({ adoption: ad.adoption_id });
       if (!f.day) { unsure.push(word("standards.start_read", { adoption_id: String(ad.adoption_id), why: String(f.why) })); continue; }
@@ -2632,7 +2681,7 @@ export class Standards {
       if (inForce.state === "in_force") return { state: "binds", why: word("standards.why.force", { by: String(by), date: String(date), why: String(inForce.why) }), rests_on: rests };
       if (inForce.state === "undetermined") unsure.push(`${by}, and ${inForce.why}`);
     }
-    for (const im of this.#rows(`SELECT * FROM standard_impositions WHERE standard_id=? AND body=? ORDER BY imposition_id`, sid, body)) {
+    for (const im of /** @type {ImpositionRow[]} its own rows */ (this.#rows(`SELECT * FROM standard_impositions WHERE standard_id=? AND body=? ORDER BY imposition_id`, sid, body))) {
       const law = this.#row(im.law);
       if (!law) continue;
       rests.push({ imposition: im.imposition_id, law: im.law });
