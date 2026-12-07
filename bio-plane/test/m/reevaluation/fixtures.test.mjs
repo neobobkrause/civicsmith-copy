@@ -8,7 +8,9 @@ test("noticesRead (R14): the real notices read over a raised notice, {ok, limit,
   assert.deepEqual([f.ok, f.truncated, f.state, f.count], [true, false, "open", 1]);
   assert.equal(typeof f.limit, "number");
   assert.equal(f.notices.length, 1);
-  assert.deepEqual([f.notices[0].holder, f.notices[0].state, f.notices[0].affects], [f.holder, "open", "affected"]);
+  const [only] = f.notices;
+  assert.ok(only);
+  assert.deepEqual([only.holder, only.state, only.affects], [f.holder, "open", "affected"]);
   assert.equal(f.raised.count, 1);
   /* the read is the module's own: a second call answers the same */
   assert.deepEqual(f.world.r.notices({ viewer: f.viewer }).notices, f.notices);
@@ -42,8 +44,10 @@ test("noticesHiddenVersion (R14, R20): a newer capture the viewer may not see is
   const f = noticesHiddenVersion();
   assert.deepEqual([f.ok, f.count, f.state], [true, 1, "open"]);
   const [n] = f.notices;
+  assert.ok(n);
   assert.deepEqual([n.holder, n.target, n.newer_capture, n.grade, n.affects], [f.holder, "INFO-2026-0010-old4", null, null, null]);
   /* the same notice, read by a viewer who sees the newer capture: its sha and grade are given */
   const admin = f.world.r.notices({ viewer: "class:admin" }).notices[0];
+  assert.ok(admin);
   assert.deepEqual([admin.notice, admin.newer_capture, admin.affects], [n.notice, f.newer_capture, "affected"]);
 });
