@@ -67,7 +67,7 @@ import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 /** A capture request as a test holds it. @typedef {{request: string, state: string, code?: string | null, capture_sha?: string | null, captured_at?: string | null, seenBy?: string[], address?: string, target?: string}} CaptureRequestRow */
 /** capture-requests' list as asked. @typedef {{limit?: number, [field: string]: unknown}} CaptureRequestsArgs */
 /** capture-requests' list as the stand-in answers it. @typedef {{count: number, limit: number | undefined, truncated: boolean, requests: CaptureRequestRow[]}} CaptureRequestsList */
-/** capture-requests' read by key as asked. @typedef {{request: string, viewer?: string | null}} RequestByIdArgs */
+/** capture-requests' read by key as asked. @typedef {{request: string, viewer?: unknown}} RequestByIdArgs */
 /** retrieval's `selectionResolve` as asked. @typedef {{handle?: string | null, viewer?: Viewer, owner?: string | null, weight?: string}} SelectionResolveArgs */
 /** inquiry's stand-in: the persons a text or subject names, and the real `dispose`. @typedef {{personFacts: (a?: PersonFactsArgs) => PersonFact[], dispose: (a: DisposeArgs) => Disposed | ActRefusal}} StandInquiry */
 /** retrieval's selections, the real ones, each creation recorded. @typedef {{selectionCreate: (a: SelectionArgs) => Promise<SelectionMade | SelectionRefused>, selectionResolve: (a: SelectionResolveArgs) => SelectionAnswer | SelectionRefused}} StandRetrieval */
