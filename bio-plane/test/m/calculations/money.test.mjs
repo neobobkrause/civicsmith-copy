@@ -6,6 +6,8 @@ import { INGEST_STAMP } from "../../../src/calculations/index.mjs";
 
 /** An answer's refusal code, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
+/** A value there, not null. @template T @param {T | null | undefined} v @returns {T} */
+const present = (v) => { assert.ok(v != null); return v; };
 const PERIOD = { from: "2025-07-01", to: "2026-06-30" };
 const SUM = R([{ op: "sum", from: "t", field: "amount", as: "total" }], "total");
 const total = (w, ids, recipe = SUM) => w.c.create({ question: "How much?", period: PERIOD, kind: "total", inputs: [{ name: "t", money: ids }], recipe, by: V("bob") });
@@ -65,7 +67,9 @@ test("R13 no act of this module records a money fact whose source is a CALC-, an
   w.person("Lee Quill", "P002");
   const b = w.c.adoptBinding({ table: t.sha, roles: { amount: "amount", payer: "payer", payee: "payee", kind: { value: "payment" }, phase: { value: "actual" },
     stage: { value: "paid" }, basis: { value: "cash" }, currency: { value: "USD" }, period: { value: "2025-07-01/2026-06-30" } }, by: V("bob") });
+  if (!b.ok) assert.fail(b.detail);
   const ing = await w.c.ingestMoney({ binding: b.binding, rows: [0], by: V("bob") });
+  if (!ing.ok || !("written" in ing)) assert.fail("the rows are ingested");
   assert.equal(ing.written.length, 1);
   for (const call of w.money.calls) assert.doesNotMatch(JSON.stringify(call.source), /CALC-/);
   assert.deepEqual(w.money.calls[0].source, { table: t.sha, row: 0, binding: b.binding });
@@ -75,6 +79,7 @@ test("R14 adoptBinding records a member's adoption of a table's money roles; ing
   const w = seeded();
   assert.ok(w.c);
   const fields = [{ name: "payer", type: "string" }, { name: "payee", type: "string" }, { name: "amount", type: "number" }, { name: "fund", type: "string" }];
+  /** @type {{ [column: string]: { role: string, scheme?: string, crosswalk?: { table: string, from: string, to: string } | null } }} the table's roles, the payee's crosswalk set below */
   const roles = { payer: { role: "payer", scheme: "ellery_person" }, payee: { role: "payee", crosswalk: null }, amount: { role: "amount" }, fund: { role: "fund" } };
   const pat = w.person("Pat Quill", "P001");
   const v2 = w.entity("Harbour Supply", "institution"), v9 = w.entity("Dock Works", "institution");
@@ -94,9 +99,9 @@ test("R14 adoptBinding records a member's adoption of a table's money roles; ing
   const b = w.c.adoptBinding({ table: t.sha, roles: bindRoles, by: V("bob") });
   assert.equal(b.ok, true);
   assert.equal(w.c.adoptBinding({ table: t.sha, roles: bindRoles, by: V("carol") }).already, true);
-  assert.deepEqual(w.c.bindingOf(b.binding).adopted, true, "money reads the adoption (its R4)");
-  assert.equal(w.c.bindingOf(b.binding).capture_sha, t.source.capture_sha, "with the capture the table was read from (K1563 (6))");
-  assert.equal(w.c.bindingOf(b.binding).table, t.sha);
+  assert.deepEqual(present(w.c.bindingOf(b.binding)).adopted, true, "money reads the adoption (its R4)");
+  assert.equal(present(w.c.bindingOf(b.binding)).capture_sha, present(t.source).capture_sha, "with the capture the table was read from (K1563 (6))");
+  assert.equal(present(w.c.bindingOf(b.binding)).table, t.sha);
   assert.equal(w.c.bindingOf("nope"), null);
   /* ingestMoney's refusals */
   assert.equal(code(await w.c.ingestMoney({ binding: b.binding, rows: [0], by: MACHINE })), "MEMBER_ACT_ONLY");
@@ -106,6 +111,7 @@ test("R14 adoptBinding records a member's adoption of a table's money roles; ing
   assert.equal(w.money.calls.length, 0);
   const r = await w.c.ingestMoney({ binding: b.binding, rows: [0, 1, 2, 3, 4, 9], by: V("bob") });
   assert.equal(r.ok, true);
+  if (!("written" in r)) assert.fail("the rows are ingested, not started in the background");
   assert.deepEqual(r.written.map((x) => x.row), [0, 4], JSON.stringify(r.not_written));
   assert.deepEqual(r.not_written.map((x) => [x.row, x.reason]), [[1, "PAYEE_NOT_IDENTIFIED"], [2, "PAYER_NOT_IDENTIFIED"], [3, "AMOUNT_NOT_READ"], [9, "NO_SUCH_ROW"]]);
   const fact = w.money.calls[0];
@@ -122,6 +128,7 @@ test("R14 adoptBinding records a member's adoption of a table's money roles; ing
   const bad = w.c.adoptBinding({ table: t.sha, roles: { ...bindRoles, phase: { value: "adopted" } }, by: V("bob") });
   assert.equal(bad.ok, true, JSON.stringify(bad));
   const r2 = await w.c.ingestMoney({ binding: bad.binding, rows: "all", reason: "the whole ledger is the request's subject", by: V("bob") });
+  if (!r2.ok || !("written" in r2)) assert.fail("the rows are ingested");
   assert.deepEqual(r2.written, []);
   assert.ok(r2.not_written.some((x) => x.reason !== "PAYEE_NOT_IDENTIFIED" && x.reason !== "PAYER_NOT_IDENTIFIED" && x.reason !== "AMOUNT_NOT_READ" && x.reason !== "NO_SUCH_ROW"), JSON.stringify(r2.not_written));
   assert.equal(w.rows(`SELECT * FROM calc_ingests`).length, 2, "each ingest asked for is recorded");
@@ -136,6 +143,7 @@ test("R15 a join from a table to registered entities, persons included, runs onl
     { roles: { person: { role: "person_key", space: "person" } } });
   const inputs = [{ name: "pay", table: pay.sha }, { name: "reg", table: reg.sha }];
   const tables = [{ name: "pay", kind: "table" }, { name: "reg", kind: "table" }];
+  /** @param {{ space?: string }} join */
   const joined = (join) => R([{ op: "join", left: "pay", right: "reg", on: { left: "person", right: "person" }, ...join, as: "j" },
     { op: "group", from: "j", by: ["reg.person"], measure: { op: "sum", field: "amount" }, as: "by_person" }], "by_person", tables);
   const c = { question: "Paid per person?", period: PERIOD, kind: "total", inputs, by: V("bob") };
@@ -145,11 +153,13 @@ test("R15 a join from a table to registered entities, persons included, runs onl
   for (const join of [{}, { space: "name" }, { space: "label" }]) {
     const r = await w.c.create({ ...c, recipe: joined(join) });
     assert.equal(code(r), "JOIN_NOT_BY_IDENTIFIER", JSON.stringify(join));
+    if (r.ok) assert.fail("refused");
     assert.equal(r.step, "j");
   }
   /* a crosswalk declared as one, and a table that is not */
   const cw = await w.table("from,to\np001,P001\nP 001,P001\np002,P002\n", [{ name: "from", type: "string" }, { name: "to", type: "string" }],
     { roles: { from: { role: "crosswalk_from" }, to: { role: "crosswalk_to" } } });
+  /** @param {string} input @param {string} left @param {string} right */
   const viaCw = (input, left, right) => R([{ op: "join", left: "pay", right: "reg", on: { left: "person", right: "person" }, crosswalk: { input, left, right }, as: "j" },
     { op: "count", from: "j", as: "n" }], "n", [...tables, { name: "cw", kind: "table" }]);
   const yes = await w.c.create({ ...c, inputs: [...inputs, { name: "cw", table: cw.sha }], recipe: viaCw("cw", "from", "to") });
@@ -168,11 +178,13 @@ test("R14 (K5148) adoptBinding asks money's checkConstant for each constant role
   const good = { amount: "amount", payer: "payer", payee: "payee", kind: { value: "payment" }, phase: { value: "actual" },
     stage: { value: "paid" }, basis: { value: "cash" }, currency: { value: "USD" }, period: { value: "2026-01-01/2026-12-31" } };
   const before = w.count("calc_bindings");
+  /** @type {[string, string, string][]} each role, a value money cannot read, and money's code */
   const cases = [["period", "2026", "MONEY_BAD_PERIOD"], ["kind", "nonsense", "UNKNOWN_MONEY_KIND"], ["phase", "someday", "UNKNOWN_PHASE"],
     ["stage", "sideways", "UNKNOWN_STAGE"], ["basis", "vibes", "UNKNOWN_BASIS"]];
   for (const [role, value, reason] of cases) {
     const r = w.c.adoptBinding({ table: t.sha, roles: { ...good, [role]: { value } }, by: V("bob") });
     assert.equal(code(r), "BINDING_UNREADABLE", role);
+    if (r.ok) assert.fail("refused");
     assert.equal(r.role, role);
     assert.equal(r.money_code, reason, `${role}: money's own code`);
   }
