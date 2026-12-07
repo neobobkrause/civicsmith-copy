@@ -3,6 +3,15 @@
  * the bundle it is about and declared to record-core's purge (K23), so a purge of that bundle clears its rows; the sweep's
  * position (R25) is about no bundle and is cleared by a whole-store purge only. */
 
+/** @import { SqlValue } from "../record-core/index.mjs" */
+/** One row the store's SQL answers, column name to value. @typedef {{readonly [column: string]: SqlValue}} ReevaluationRow */
+/** The store's SQL handle, the part the migration calls (a Durable Object's `ctx.storage.sql`, or a test's stand-in):
+ *  `exec` runs one statement and answers the rows it reads (none for a write).
+ *  @typedef {{readonly exec: (query: string) => Iterable<ReevaluationRow, void, undefined>}} ReevaluationSql */
+/** K23: one table as this module declares it to record-core's purge: its name, and the columns keying a row to a
+ *  bundle (none: only a whole-store purge clears it). @typedef {{readonly name: string, readonly keys: readonly string[]}} ReevaluationTable */
+
+/** R14–R16, R25, R26, R28, R29, R32, R34, R35: the tables' statements. @type {string} */
 export const REEVALUATION_SCHEMA = `
 -- R14 (REC-222): ONE NOTICE PER (holder, reference, newer capture). The holder
 -- is the question whose basis leg names the passage; the reference is that leg
@@ -180,7 +189,7 @@ CREATE TABLE IF NOT EXISTS reevaluation_sweep (
 );
 `;
 
-/** K23: each table keyed to the bundle it is about, so a single-bundle purge clears its rows. */
+/** K23: each table keyed to the bundle it is about, so a single-bundle purge clears its rows. @type {readonly ReevaluationTable[]} */
 export const REEVALUATION_TABLES = Object.freeze([
   { name: "reevaluation_notices", keys: ["holder"] },
   { name: "reevaluation_records", keys: ["dependent"] },
@@ -202,12 +211,12 @@ export const REEVALUATION_TABLES = Object.freeze([
 /** R36 (X73): the columns a notice raised across addresses adds to R14's notices, each added to a table created before
  *  it and never filled for a notice raised within one address: `newer_content` the content row of the passage at the new
  *  address (the reference adoptVersion re-pins to), `across` the standards, key, portion and relation that link the two
- *  addresses (JSON). */
+ *  addresses (JSON). @type {ReadonlyArray<readonly [string, string]>} */
 const NOTICE_COLUMNS = Object.freeze([["newer_content", "TEXT"], ["across", "TEXT"]]);
-/** G66: the filing mark's columns on the sweep row, added to a table created before them and left NULL there. */
+/** G66: the filing mark's columns on the sweep row, added to a table created before them and left NULL there. @type {ReadonlyArray<readonly [string, string]>} */
 const SWEEP_COLUMNS = Object.freeze([["pass_mark", "INTEGER"], ["complete_mark", "INTEGER"]]);
 
-/** Creates the tables; idempotent. */
+/** Creates the tables; idempotent. @param {ReevaluationSql} sql @returns {void} */
 export function migrateReevaluation(sql) {
   const bare = REEVALUATION_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const s of bare.split(";").map((x) => x.trim()).filter(Boolean)) sql.exec(s);
