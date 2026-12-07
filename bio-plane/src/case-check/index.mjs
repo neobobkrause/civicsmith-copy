@@ -167,7 +167,8 @@ export const stateKey = (state, why = null) => (state === "void" ? `case.check.v
 
 /** @param {unknown} v @returns {string} */
 const str = (v) => (typeof v === "string" ? v.trim() : "");
-/** A list whose items are read one by one, each unknown until checked. @param {unknown} v @returns {v is unknown[]} */
+/** A list whose items are read one by one, each unknown until checked: this module's own kind. @typedef {unknown[]} Items */
+/** @param {unknown} v @returns {v is Items} */
 const isList = (v) => Array.isArray(v);
 /** A value read member by member: an object as it is, anything else as having no members. @param {unknown} v @returns {PreflightRead} */
 const preflightOf = (v) => (v !== null && typeof v === "object" ? v : {});

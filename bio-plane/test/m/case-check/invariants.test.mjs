@@ -40,6 +40,7 @@ test("R4: declared to record-core's purge as working material: the whole-store p
 
 test("R4: no answer composes a case-level strength, and none names a place", () => {
   const w = standard();
+  /** @type {unknown[]} every answer, read only as text */
   const answers = [w.c.checkAndHold(args([F1, F2])), w.c.caseCheckOf({ case: CASE }), w.c.heldFindingVersions({ finding: F1 }),
                    w.c.caseCheckOf({ case: CASE, viewer: "member:out" }), w.c.heldFindingVersions({ finding: "" })];
   w.move(F1);

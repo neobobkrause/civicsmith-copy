@@ -75,7 +75,8 @@ import { caseCheckOf } from "../../../src/case-check/index.mjs";
 /** @param {string} ddl @returns {string[]} */
 const statements = (ddl) => ddl.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n")
   .split(";").map((t) => t.trim()).filter(Boolean);
-/** @param {unknown} v @returns {v is unknown[]} */
+/** A list read item by item, each unknown until checked: the test's own kind. @typedef {unknown[]} Items */
+/** @param {unknown} v @returns {v is Items} */
 const isList = (v) => Array.isArray(v);
 
 /** @param {unknown} s @returns {string} */
@@ -318,13 +319,14 @@ export function standard() {
   return w;
 }
 
-/** op=publish's arguments for `targets` in `project`, by `author`.
- *  @param {string[]} targets @param {{project?: string, author?: string, readonly viewer?: unknown, readonly [input: string]: unknown}} [over]
+/** op=publish's arguments for `targets` in `project`, by `author`, with the case named and the statement where given.
+ *  @param {string[]} targets @param {{project?: string, author?: string, caseId?: string, statement?: string}} [over]
  *  @returns {CheckArgs} */
-export const args = (targets, { project = P, author = "ann", ...over } = {}) => ({
+export const args = (targets, { project = P, author = "ann", caseId, statement = "It does not cover the amendments." } = {}) => ({
   project, targets, roles: Object.fromEntries(targets.map((t, i) => [t, i ? "supporting" : "load_bearing"])),
-  scope: "s", statement: "It does not cover the amendments.", subjectPosition: "not_sought",
-  subjectJustification: "A public record.", biasAcknowledgement: "Ours.", excluded: [], viewer: V(author), author, ...over });
+  scope: "s", statement, subjectPosition: "not_sought",
+  subjectJustification: "A public record.", biasAcknowledgement: "Ours.", excluded: [], viewer: V(author), author,
+  caseId });
 
 /** R1's answer where a test expects a check made or answered again; any other answer throws, naming it.
  *  @param {CheckAndHoldAnswer} r @returns {CheckMade} */
