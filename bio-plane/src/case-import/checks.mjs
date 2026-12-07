@@ -8,6 +8,7 @@
 import { rowWord } from "./words.mjs";
 import { localize } from "../setup-words/index.mjs";
 
+/** @param {string} fn @param {string} region @returns {string} */
 const at = (fn, region) => `src/case-import/index.mjs ${fn} > ${region}`;
 const CALLER = at("#callerRefusal", "is-import-caller");
 const FILE = at("importCaseFile", "is-import-case-file");
@@ -26,6 +27,12 @@ const NOT_A_RERUN = at("rerunPair", "is-not-a-rerun");
 const SOURCE_FINDING = at("#noSuchSource", "is-rerun-source-finding");
 const OWN_FINDING = at("rerunPair", "is-rerun-own-finding");
 const LENS_UNKNOWN = at("regradeImported", "is-regrade-lens");
+
+/**
+ * R14: one refusal row: its check number, the region of `index.mjs` that refuses, and the member's translation.
+ * @typedef {{check: string, where: string, translation: string}} CaseImportCheckRow
+ */
+/** R14: every refusal code this module answers. @typedef {keyof typeof CASE_IMPORT_CHECKS} CaseImportCode */
 
 export const CASE_IMPORT_CHECKS = Object.freeze({
   MACHINE_CANNOT_IMPORT: {
@@ -120,7 +127,12 @@ export const CASE_IMPORT_CHECKS = Object.freeze({
   },
 });
 
-/** The row a code names, or null for a code this module does not answer. */
+/** The row a code names, or null for a code this module does not answer.
+ *  @param {unknown} code @returns {CaseImportCheckRow | null} */
 export function rowOf(code) {
-  return Object.prototype.hasOwnProperty.call(CASE_IMPORT_CHECKS, code) ? CASE_IMPORT_CHECKS[code] : null;
+  return isCode(code) ? CASE_IMPORT_CHECKS[code] : null;
+}
+/** @param {unknown} code @returns {code is CaseImportCode} */
+function isCode(code) {
+  return typeof code === "string" && Object.prototype.hasOwnProperty.call(CASE_IMPORT_CHECKS, code);
 }
