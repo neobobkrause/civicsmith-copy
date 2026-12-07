@@ -12,9 +12,16 @@ import { registerInquiryGrammar } from "../../../src/inquiry-grammar/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
 import { BUNDLE_CASES, REGISTRY_VARIANTS, bundleFiles } from "../inquiry-grammar/corpus.mjs";
 import { GOLDEN, judge } from "../inquiry-grammar/fixture.mjs";
+/** @import { Finding, FrontMap } from '../../../src/record-grammar/frontmatter.mjs' */
+/** @import { RecordCore } from '../../../src/record-core/index.mjs' */
+/** @import { GoldenFinding, GoldenBundle } from '../inquiry-grammar/fixture.mjs' */
+
+/** A finding as the golden compares it: its plain members, written to JSON and read back.
+ *  @typedef {{check: string, severity: string, message: string, repairable?: boolean, repairs?: string[], code?: string}} Bare */
 
 const VARIANTS = Object.keys(REGISTRY_VARIANTS);
 const fresh = () => recordOf({});
+/** @param {RecordCore} record */
 const slots = (record) => record.grammars().map((g) => [g.module, [...g.ids]]);
 
 test("R6: one registration, `basis-versions` by default, claiming the C-2.8 slot whole after inquiry-grammar's, answered {ok: true}; reaching it again registers nothing more; a record with no seam is left alone", () => {
@@ -51,32 +58,45 @@ test("R6: the registrant is the `module` argument — new at T51-148 — and a r
 /* The golden findings are the catalogue's, from before the partition finding was retired (R3, fix round 10, cause 30b;
    K5077: a supporting leg that names no ground is a necessary leg, and no finding). R6 compares check, severity, message,
    repairs and code, so that finding is left out of the golden; it is the one difference, and no finding carries `legs`. */
+/** @param {GoldenFinding} f */
 const retired = (f) => f.code === "VERSION_PARTITION_INCOMPLETE";
 /* R12: a theme finding's sentence and repairs are connections' own words (its R73), so this golden pins the finding by its
    code and check only; the words are read by theme-label.test.mjs and connections' tests. R13: a sentence about a version
    leg is read by leg-label.test.mjs, so the golden's copy of it (the catalogue's `basis_version_legs[i]` spelling) is pinned
    by code and check only as well. */
+/** @param {GoldenFinding} f @returns {GoldenFinding} */
 const theme = (f) => f.code === "THEME_NOT_EVIDENCE" ? { ...f, message: "theme", repairs: undefined } : f;
+/** @param {GoldenFinding} f @returns {GoldenFinding} */
 const legWords = (f) => /basis_version_legs\[|^Leg \d+ of version /.test(f.message) ? { ...f, message: "version leg", repairs: undefined } : f;
-const golden = (list) => JSON.parse(JSON.stringify(list.filter((f) => !retired(f)).map(theme).map(legWords), (k, v) => (k === "legs" ? undefined : v)));
-const legsOnlyOnPartition = (list) => list.every((f) => f.legs === undefined);
+/** @param {readonly GoldenFinding[]} list @returns {Bare[]} */
+const golden = (list) => /** @type {Bare[]} decodes this test's own findings, written to JSON just here */ (
+  JSON.parse(JSON.stringify(list.filter((f) => !retired(f)).map(theme).map(legWords), (k, v) => (k === "legs" ? undefined : v))));
+/** @param {readonly Finding[]} list */
+const legsOnlyOnPartition = (list) => list.every((f) => !("legs" in f) || f.legs === undefined);
+/** The golden findings of bundle `id`, which the corpus records for every bundle. @param {string} id @returns {GoldenBundle} */
+const bundleOf = (id) => {
+  const b = GOLDEN.bundles[id];
+  assert.ok(b, `${id}: the golden records it`);
+  return b;
+};
 
 test("R6: for every bundle of the corpus under every registry variant, checkBundle given record.grammars() answers the catalogue's findings before the move, identical in content and in order; each version finding is the one the catalogue's call added", async () => {
   const record = fresh();
   registerBasisVersionGrammar(record);
   let versions = 0, bundles = 0, direct = 0;
   for (const id of Object.keys(BUNDLE_CASES)) {
-    const want = golden(GOLDEN.bundles[id].versions);
+    const want = golden(bundleOf(id).versions);
     const md = bundleFiles(id).get("bundle.md");
     const fm = parseFrontmatter(typeof md === "string" ? md : new TextDecoder().decode(md)).data;
     for (const v of VARIANTS) {
       const got = await judge(id, v, record.grammars());
-      assert.deepEqual(golden(got), golden(GOLDEN.bundles[id][v]), `${id} (${v})`);
+      assert.deepEqual(golden(got), golden(bundleOf(id)[v] ?? []), `${id} (${v})`);
       for (const x of want) assert.ok(golden(got).some((y) => JSON.stringify(y) === JSON.stringify(x)), `${id}: ${x.message}`);
       assert.ok(legsOnlyOnPartition(got), `${id}: legs only on the partition finding`);
       bundles++;
     }
     if (fm && /^(inquiry|problem|focus)$/.test(String(fm.object_type))) {
+      /** @type {Finding[]} */
       const own = []; basisVersionFindings(fm, own);
       assert.deepEqual(golden(own), want, `${id}: basisVersionFindings alone`);
       direct++;
@@ -87,24 +107,34 @@ test("R6: for every bundle of the corpus under every registry variant, checkBund
   /* negative control: with inquiry-grammar alone, a bundle carrying a version block loses its version findings */
   const alone = fresh();
   registerInquiryGrammar(alone);
-  const id = Object.keys(BUNDLE_CASES).find((x) => GOLDEN.bundles[x].versions.length > 0);
-  assert.notDeepEqual(await judge(id, "both", alone.grammars()), GOLDEN.bundles[id].both, `${id} without R6`);
+  const id = String(Object.keys(BUNDLE_CASES).find((x) => bundleOf(x).versions.length > 0));
+  assert.notDeepEqual(await judge(id, "both", alone.grammars()), bundleOf(id).both, `${id} without R6`);
 });
 
 test("R6: the version findings run at the sub-slot — after the entry, division and subject-entity findings, before the grounds and leg findings — and for any other type add nothing", () => {
+  /** @type {Finding[]} */
   const findings = [];
+  /** @type {FrontMap} */
   const fm = { object_type: "inquiry", basis_versions: [{ name: "", relationship: "xor" }] };
   BASIS_VERSION_GRAMMAR.arm({ fm }, findings);
+  /** @type {Finding[]} */
   const direct = []; basisVersionFindings(fm, direct);
   assert.deepEqual(findings, direct, "for an inquiry, exactly basisVersionFindings' findings");
   assert.ok(findings.length > 0);
   for (const t of ["information", "project", "action", undefined]) {
+    /** @type {Finding[]} */
     const f = [];
-    BASIS_VERSION_GRAMMAR.arm({ fm: { ...fm, object_type: t } }, f);
+    /* the type `t`, or none: an undefined type is the field left out */
+    /** @type {FrontMap} */
+    const typed = { ...fm };
+    if (t === undefined) delete typed.object_type; else typed.object_type = t;
+    BASIS_VERSION_GRAMMAR.arm({ fm: typed }, f);
     assert.deepEqual(f, [], `type ${t}: nothing`);
   }
+  /** @type {Finding[]} */
   const legacy = []; BASIS_VERSION_GRAMMAR.arm({ fm: { ...fm, object_type: "problem" } }, legacy);
   assert.deepEqual(legacy, direct, "a legacy spelling of an inquiry is an inquiry");
+  /** @type {Finding[]} */
   const none = []; BASIS_VERSION_GRAMMAR.arm(undefined, none);
   assert.deepEqual(none, [], "no context adds nothing");
 });

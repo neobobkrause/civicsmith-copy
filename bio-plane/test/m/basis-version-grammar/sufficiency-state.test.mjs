@@ -13,6 +13,7 @@ import { basisVersionFindings, BASIS_VERSION_GRAMMAR_CHECKS, SUFFICIENCY_UNCLAIM
          sufficiencyClaimState, isSufficiencyUnclaimed } from "../../../src/basis-version-grammar/index.mjs";
 import { MACHINE_STAMP_PREFIXES, ACTOR_CLASSES, NON_MEMBER_AUTHORS, isMachineIdentity } from "../../../src/record-grammar/index.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
+/** @import { Finding, FrontMap, FrontValue } from '../../../src/record-grammar/frontmatter.mjs' */
 
 const T = "2026-09-27T00:00:00Z";
 const DOC = "INFO-2026-0001-a", DOC2 = "INFO-2026-0002-b", Q = "INQ-2026-0001-q";
@@ -25,6 +26,7 @@ const MACHINE_SPELLINGS = [
 const BLANK_SPELLINGS = ["", "   ", "\t", null, undefined];
 
 /* A one-part version whose single ground is asserted by `by` (undefined: the field absent). */
+/** @param {FrontValue | undefined} by @returns {FrontMap} */
 const onePart = (by) => ({
   id: Q,
   basis_versions: [{ name: "v1", description: "one part, composed by a run", relationship: "and", state: "suggested", hidden: false, at: T }],
@@ -32,6 +34,7 @@ const onePart = (by) => ({
   basis_version_legs: [{ version: "v1", target: DOC, role: "supports", ground: "whole" }],
 });
 /* A two-part version whose grounds are asserted by `a` and `b`. */
+/** @param {FrontValue} a @param {FrontValue} [b] @returns {FrontMap} */
 const twoPart = (a, b = a) => ({
   id: Q,
   basis_versions: [{ name: "v1", description: "two parts, composed by a run", relationship: "or", state: "suggested", hidden: false, at: T }],
@@ -39,7 +42,14 @@ const twoPart = (a, b = a) => ({
   basis_version_legs: [{ version: "v1", target: DOC, role: "supports", ground: "ledger" },
                        { version: "v1", target: DOC2, role: "supports", ground: "audit" }],
 });
-const errors = (fm) => { const f = []; basisVersionFindings(fm, f); return f.filter((x) => x.severity === "error"); };
+/** @param {FrontMap} fm @returns {Finding[]} */
+const errors = (fm) => {
+  /** @type {Finding[]} */
+  const f = [];
+  basisVersionFindings(fm, f);
+  return f.filter((x) => x.severity === "error");
+};
+/** @param {FrontMap} fm */
 const pairs = (fm) => errors(fm).map((x) => [x.check, x.code]);
 const UNASSERTED = ["C-25.6", "VERSION_GROUND_UNASSERTED"];
 
@@ -49,7 +59,7 @@ test("R3 (C-25.6, DEC-32): a ground's asserter is a named member — every machi
     && MACHINE_STAMP_PREFIXES.length > 0 && ACTOR_CLASSES.length > 0, "the machine corpus is not empty");
   for (const m of MACHINE_SPELLINGS) assert.deepEqual(pairs(onePart(m)), [UNASSERTED], `machine '${m}' is refused on one part`);
   for (const b of BLANK_SPELLINGS) assert.deepEqual(pairs(onePart(b)), [UNASSERTED], `blank ${JSON.stringify(b)} is refused`);
-  assert.equal(errors(onePart("class:ai"))[0].message, localize("basis-versions.grammar.basis_version_grounds_i_asserted",
+  assert.equal(errors(onePart("class:ai"))[0]?.message, localize("basis-versions.grammar.basis_version_grounds_i_asserted",
     "basis_version_grounds[{i}].asserted_by '{String}' is not a named member: \"these legs are enough on their own\" is an authored judgment that makes the finding STRONGER, so it carries the name of the member making it — never a machine's, and a machine-composed version PROPOSES the structure rather than asserting it",
     { i: "0", String: "class:ai" }));
   for (const m of ["member:dave", "Ada Lovelace", "j.okonkwo", "none", "unclaimed"])
@@ -85,7 +95,7 @@ test("R3 (C-25.6, DEC-65): SUFFICIENCY_UNCLAIMED is admitted on a version of exa
     { i: String(k), label: k ? "audit" : "ledger", size: "2", vn: "v1" })));
   const mixed = errors(twoPart("member:alice", SUFFICIENCY_UNCLAIMED));
   assert.deepEqual(mixed.map((x) => [x.check, x.code]), [UNASSERTED], "only the unclaimed part of two is refused");
-  assert.equal(mixed[0].message, localize("basis-versions.grammar.basis_version_grounds_i_declares_2",
+  assert.equal(mixed[0]?.message, localize("basis-versions.grammar.basis_version_grounds_i_declares_2",
   "basis_version_grounds[{i}] declares '{label}' one of {size} separately sufficient parts of version '{vn}' and records that nobody asserted it: a reading whose strength is the STRONGEST of its parts takes that maximum over a part somebody signed for, so the explicit no-claim value is open only to a version carrying exactly ONE part, where there is no maximum to take (DEC-65)",
   { i: "1", label: "audit", size: "2", vn: "v1" }), "the unclaimed part is the second row");
 });

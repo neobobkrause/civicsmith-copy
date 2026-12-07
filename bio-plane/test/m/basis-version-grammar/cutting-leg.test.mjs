@@ -17,6 +17,7 @@ test("R3: a version whose only legs cut against, with no ground declared, is not
 });
 
 test("R3 control: a supporting leg left out of the partition is a necessary leg and no finding, beside a cutting leg or not (fix round 10, cause 30b)", () => {
+  /** @param {string} target */
   const supports = (target) => ({ version: "first", target, role: "supports" });
   const labelled = { version: "first", target: DOC, role: "supports", ground: "main" };
   assert.deepEqual(codes(fm({ legs: [labelled, supports(DOC2)] })), []);
