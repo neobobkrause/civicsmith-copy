@@ -45,24 +45,25 @@ import { localize } from "../setup-words/index.mjs";
 export { CASE_CHECK_CHECKS } from "./checks.mjs";
 export { CASE_CHECK_SCHEMA, CASE_CHECK_TABLES } from "./schema.mjs";
 
-/** @import { RecordCore, SqlHandle, SqlValue, Row } from "../record-core/index.mjs" */
+/** @import { RecordCore, RecordStorage, SqlHandle, SqlValue, Row } from "../record-core/index.mjs" */
 /** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
-/** @import { CarriageHost, CarriageStorage } from "../case-carriage/index.mjs" */
+/** @import { CarriageHost } from "../case-carriage/index.mjs" */
 /** @import { CaseCheckCode } from "./checks.mjs" */
 
 /* ---- the kinds this module takes and hands out ---- */
 
-/** The Durable Object's storage, as this module and the providers it makes on the same host read it.
- *  @typedef {CarriageStorage} CheckStorage */
-/** The host a CaseCheck is made for, the Durable Object's `ctx`, as its providers' factories take it.
- *  @typedef {CarriageHost} CheckHost */
+/** The Durable Object's storage, as this module and record-core read it. @typedef {RecordStorage & {readonly sql: SqlHandle}} CheckStorage */
+/** The host a CaseCheck is made for, the Durable Object's `ctx`, as record-core's factory takes it.
+ *  @typedef {{readonly storage: CheckStorage}} CheckHost */
 /**
  * R1: `checkAndHold`'s arguments: `publishCase`'s inputs, which case-authoring reads (its R14, R34), with the stamps
  * the control plane adds. `viewer` is the viewer stamp, or `{stamp, aiCred}` where an agent credential is carried;
  * `author` the author stamp.
  * @typedef {{readonly viewer?: unknown, readonly author?: unknown, readonly [input: string]: unknown}} CheckArgs
  */
-/** A pre-flight blocker or a refusal of case-authoring's, read member by member. @typedef {{readonly [field: string]: unknown}} Blocker */
+/** A pre-flight blocker of case-authoring's, read member by member. @typedef {{readonly [field: string]: unknown}} Blocker */
+/** A refusal of case-authoring's (its R14, R18), passed unchanged, read member by member.
+ *  @typedef {{readonly ok: false, readonly [field: string]: unknown}} PublishRefusal */
 /** What case-authoring's pre-flight answers (its R34), read member by member, each unknown until checked.
  *  @typedef {{readonly ready?: unknown, readonly first?: unknown, readonly blockers?: unknown}} PreflightRead */
 /** What case-authoring's `publishCase` answers (its R14, R18), read member by member, each unknown until checked.
@@ -116,24 +117,26 @@ export { CASE_CHECK_SCHEMA, CASE_CHECK_TABLES } from "./schema.mjs";
  *  @typedef {{readonly [field: string]: unknown, ok: false, ready: false, held: false, first: unknown, blockers: unknown[]}} NotReady */
 /** R1: a preparation that could not be made or found, or an id that could not be minted.
  *  @typedef {{ok: false, reason: "PREPARATION_UNDETERMINED", detail?: string} | {ok: false, reason: "MINT_EXHAUSTED", prefix: string}} CheckFault */
-/** R1: `checkAndHold`'s answer: the check made, the held check a repeat answers, the pre-flight not ready, or
- *  case-authoring's own refusal passed unchanged.
- *  @typedef {(CheckShown & {ok: true, held: true, caseDocument: unknown}) | (CheckShown & {ok: true, held: true, existed: true})
- *    | NotReady | Blocker | CheckFault} CheckAndHoldAnswer */
+/** R1: the check made, or the held check a repeat answers.
+ *  @typedef {(CheckShown & {ok: true, held: true, caseDocument: unknown, existed?: undefined})
+ *    | (CheckShown & {ok: true, held: true, existed: true, caseDocument?: undefined})} CheckMade */
+/** R1: `checkAndHold`'s answer: a check made or answered again, the pre-flight not ready, or case-authoring's own
+ *  refusal passed unchanged. @typedef {CheckMade | NotReady | PublishRefusal | CheckFault} CheckAndHoldAnswer */
 /** R2: a member whose current version is not the one pinned. @typedef {{bundle_id: string, pinned: string | null, current: SqlValue | null}} Moved */
 /** R2: `caseCheckOf`'s arguments. @typedef {{case?: unknown, edition?: unknown, check?: unknown, viewer?: unknown}} CaseCheckArgs */
+/** R2: a void check, with every cause that holds. @typedef {CheckBase & {state: "void", why: VoidCause[], moved?: Moved[], key: string | null, keys: (string | null)[]}} VoidAnswer */
 /** R2: what every state but `none` answers of the check. @typedef {{ok: true, check: string, case: string, edition: number, checked_at: string, by: string}} CheckBase */
 /**
- * R2: `caseCheckOf`'s answer: one check's state, each with its UX key (R5), or the absent case's answer behind the fence.
+ * R2: one check's state, each with its UX key (R5).
  * @typedef {{ok: true, state: "none", case: string | null, edition: number | null, check: null, key: null}
- *   | (CheckBase & {state: "void", why: VoidCause[], moved?: Moved[], key: string | null, keys: (string | null)[]})
+ *   | VoidAnswer
  *   | (CheckBase & {state: "published", published_edition: number, key: null})
  *   | (CheckBase & {state: "undetermined", detail: string, key: string | null})
  *   | (CheckBase & {state: "held", key: string | null})
- *   | {ok: true, state: "undetermined", case: string | null, check: null, detail: string, key: string | null}
- *   | CaseCheckRefusal} CaseCheckAnswer
+ *   | {ok: true, state: "undetermined", case: string | null, check: null, detail: string, key: string | null}} CheckStateAnswer
  */
-/** R3: `heldFindingVersions`' arguments. @typedef {{finding?: unknown, version?: unknown, project?: unknown}} HeldArgs */
+/** R2: `caseCheckOf`'s answer: a state, or the absent case's answer behind the fence. @typedef {CheckStateAnswer | CaseCheckRefusal} CaseCheckAnswer */
+/** R3: `heldFindingVersions`' arguments; it is viewer-free, so a `viewer` given is not read. @typedef {{finding?: unknown, version?: unknown, project?: unknown, viewer?: unknown}} HeldArgs */
 /** R3: one held check naming the finding, in publication R37's shape.
  *  @typedef {{case: string, edition: number, project: string | null, version_sha: string | null, role: string | null, check: string, checked_at: string}} HeldItem */
 /** R3's answer. @typedef {{ok: true, items: HeldItem[]} | CaseCheckRefusal} HeldAnswer */
@@ -236,7 +239,7 @@ export class CaseCheck {
   get publication() { return this.#deps.publication ||= publicationOf(this.#deps.host); }
   /** @returns {CheckCarriage} */
   get caseCarriage() {
-    return this.#deps.caseCarriage ||= caseCarriageOf(/** @type {CheckHost} made by caseCheckOf, which always gives one */ (this.#deps.host));
+    return this.#deps.caseCarriage ||= caseCarriageOf(/** @type {CarriageHost} the same Durable Object's state, which caseCheckOf always gives */ (this.#deps.host));
   }
 
   /** @returns {void} */
@@ -280,7 +283,7 @@ export class CaseCheck {
       } catch (e) { if (e !== ROLLBACK) throw e; }
       const dry = /** @type {PublishRead | null | undefined} R14's answer: case-authoring's kind */ (ran);
       if (!dry || dry.ok !== true)
-        return dry && dry.ok === false ? /** @type {Blocker} R14's refusal: case-authoring's kind */ (dry)
+        return dry && dry.ok === false ? /** @type {PublishRefusal} R14's refusal: case-authoring's kind */ (dry)
           : { ok: false, reason: "PREPARATION_UNDETERMINED" };
       const digest = inputsSha(act);
       const latest = this.#latest(dry.caseId, Number(dry.edition));
@@ -290,7 +293,7 @@ export class CaseCheck {
       }
       const prepared = /** @type {PublishRead | null | undefined} R14's answer: case-authoring's kind */ (
         this.caseAuthoring.publishCase(act, calculationFacts));
-      if (!prepared || prepared.ok !== true) return /** @type {Blocker} R14's refusal: case-authoring's kind */ (prepared);
+      if (!prepared || prepared.ok !== true) return /** @type {PublishRefusal} R14's refusal: case-authoring's kind */ (prepared);
       const edition = Number(prepared.edition);
       const stored = this.#one(`SELECT doc_sha FROM case_documents WHERE case_id=? AND edition=?`, prepared.caseId, edition);
       if (!stored || !stored.doc_sha)
