@@ -4,6 +4,7 @@
  * stub (a Container Durable Object namespace: `idFromName`, `get`, each instance's `fetch`), a recording `PLANE` binding
  * and the global `fetch` replaced by a scripted model API (agent-model's API-key path). Nothing here reads the member's
  * source text. */
+import { mock } from "node:test";
 import worker from "../src/index.mjs";
 import { MODEL_FOR_MODE } from "../../agent-model/src/model.mjs";
 import { TRANSLATION_DRAFT_MAX_WORDS } from "../../bio-plane/src/run-rules/index.mjs";
@@ -45,10 +46,9 @@ import { remoteBindings } from "./remote.mjs";
 /** A word the member asked drafted, as the user turn lists it. @typedef {{key: string, en: string}} AskedWord */
 /** A request the member sent the stub model, as this stub reads it. @typedef {{headers?: {[name: string]: string} | Headers, body?: unknown}} ModelInit */
 /** The stub model's fetch, as the stand-in for the global one. @typedef {(url: string | URL | Request, init?: ModelInit) => Promise<Response>} Fetch */
-/** The global fetch itself, as the stand-in saves and restores it. @typedef {typeof globalThis.fetch} HostFetch */
 /** A console method. @typedef {typeof console.log} Logger */
 /** @typedef {"log" | "info" | "warn" | "error" | "debug"} Level */
-/** @typedef {{fetch: HostFetch, log?: Logger, info?: Logger, warn?: Logger, error?: Logger, debug?: Logger}} Saved */
+/** @typedef {{log?: Logger, info?: Logger, warn?: Logger, error?: Logger, debug?: Logger}} Saved */
 /**
  * How the stub model answers.
  * @typedef {Object} Script
@@ -152,25 +152,45 @@ async function watched(fn, modelFetch = null) {
   /** @type {string[]} */
   const fetched = [];
   /** @type {Saved} */
-  const saved = { fetch: globalThis.fetch };
+  const saved = {};
   for (const k of LEVELS) { saved[k] = console[k]; console[k] = (...a) => lines.push(a.map(String).join(" ")); }
-  globalThis.fetch = async (/** @type {string | URL | Request} */ url, /** @type {ModelInit | undefined} */ init) => { fetched.push(String(url)); return modelFetch ? modelFetch(url, init) : new Response("no", { status: 599 }); };
+  mock.method(globalThis, "fetch", async (/** @type {string | URL | Request} */ url, /** @type {ModelInit | undefined} */ init) => { fetched.push(String(url)); return modelFetch ? modelFetch(url, init) : new Response("no", { status: 599 }); });
   try { return { result: await fn(), lines, fetched }; }
-  finally { for (const k of LEVELS) console[k] = must(saved[k]); globalThis.fetch = saved.fetch; }
+  finally { for (const k of LEVELS) console[k] = must(saved[k]); mock.restoreAll(); }
 }
 
-/** @typedef {{env?: {[name: string]: unknown}, answer?: Answer, noRunner?: boolean, method?: string, path?: string}} SigninOpts */
+/** The member of `env` named `k`, as the plain object answers it: each of Env's own names, else nothing.
+ *  @param {Env} o @param {string | symbol} k @returns {unknown} */
+function envMember(o, k) {
+  switch (k) {
+    case "PLANE": return o.PLANE;
+    case "REMOTE": return o.REMOTE;
+    case "CHECKS": return o.CHECKS;
+    case "SEGMENTS": return o.SEGMENTS;
+    case "RUNNER": return o.RUNNER;
+    case "MAX_TURNS_PER_SEGMENT": return o.MAX_TURNS_PER_SEGMENT;
+    case "MAX_SEGMENT_BYTES": return o.MAX_SEGMENT_BYTES;
+    case "MAX_SEGMENT_MS": return o.MAX_SEGMENT_MS;
+    case "VERSION": return o.VERSION;
+    default: return undefined;
+  }
+}
+/** @typedef {{env?: Env, answer?: Answer, noRunner?: boolean, method?: string, path?: string}} SigninOpts */
 /** @param {unknown} body @param {SigninOpts} [opts] @returns {Promise<Signed>} */
 async function signin(body, { env = {}, answer = honest, noRunner = false, method = "POST", path = "signin" } = {}) {
   const r = runner(answer), p = planeStub();
   /** @type {Set<string>} */
   const keys = new Set();
-  /** @type {{[name: string | symbol]: unknown}} */
-  const base = { VERSION: "t37", PLANE: p.binding, ...(noRunner ? {} : { ...remoteBindings(r.binding) }), ...env };
-  const envProxy = new Proxy(base, { get: (o, k) => { keys.add(String(k)); return o[k]; } });
+  const rb = noRunner ? null : remoteBindings(r.binding);
+  /** @type {Env} */
+  const base = rb ? { VERSION: "t37", PLANE: p.binding, REMOTE: rb.REMOTE, CHECKS: rb.CHECKS, ...env } : { VERSION: "t37", PLANE: p.binding, ...env };
+  /** Each member the member reads of `env`, recorded by name. @type {Env} */
+  const envProxy = new Proxy(base, { get: (o, k) => { keys.add(String(k)); return envMember(o, k); } });
+  const url = `http://agent-worker/${path}`;
+  const request = method === "GET" ? new Request(url, { method })
+    : new Request(url, { method, body: typeof body === "string" ? body : JSON.stringify(body) });
   const w = await watched(async () => {
-    const res = await worker.fetch(new Request(`http://agent-worker/${path}`, { method,
-      ...(method === "GET" ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) }), envProxy);
+    const res = await worker.fetch(request, envProxy);
     const text = await res.text();
     /** @type {Answered | null} */
     let out = null; try { out = answeredOf(text); } catch { out = null; }
@@ -399,10 +419,12 @@ function defaultAnswer(body) {
 async function draft(body, { model = {}, noPlane = false, env = {} } = {}) {
   const p = planeStub(), m = modelApi(model), r = runner(honest);
   const w = await watched(async () => {
+    const rb = remoteBindings(r.binding);
+    /** @type {Env} */
+    const workerEnv = noPlane ? { VERSION: "t37", REMOTE: rb.REMOTE, CHECKS: rb.CHECKS, ...env }
+      : { VERSION: "t37", PLANE: p.binding, REMOTE: rb.REMOTE, CHECKS: rb.CHECKS, ...env };
     const res = await worker.fetch(new Request("http://agent-worker/draft", { method: "POST",
-      body: typeof body === "string" ? body : JSON.stringify(body) }),
-      noPlane ? { VERSION: "t37", ...remoteBindings(r.binding), ...env }
-        : { VERSION: "t37", PLANE: p.binding, ...remoteBindings(r.binding), ...env });
+      body: typeof body === "string" ? body : JSON.stringify(body) }), workerEnv);
     const text = await res.text();
     /** @type {Answered | null} */
     let out = null; try { out = answeredOf(text); } catch { out = null; }

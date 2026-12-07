@@ -7,12 +7,14 @@
  *
  * Every arm that admits has its refusing counterpart beside it (K874).
  */
+import { mock } from "node:test";
 import worker from "../src/index.mjs";
 import { MODES } from "../../agent-harness/src/harness.mjs";
 import { MEMBER } from "./account.mjs";
 import { untestedLabel } from "../../bio-plane/src/run-rules/index.mjs";
 import { remoteBindings } from "./remote.mjs";
 import { word, localize } from "../../bio-plane/src/setup-words/index.mjs";
+/** @import { Env } from "../src/index.mjs" */
 
 /* ------------------------------------------------------------------ what this test decodes of the member's own channels
  *
@@ -247,7 +249,7 @@ function runner() {
     /** @type {{[type: string]: Listener[]}} */
     const on = {};
     /** @param {unknown} m */
-    const emit = (m) => setTimeout(() => (on.message || []).forEach((f) => f({ data: JSON.stringify(m) })), 0);
+    const emit = (m) => queueMicrotask(() => (on.message || []).forEach((f) => f({ data: JSON.stringify(m) })));
     /** @type {FakeSocket} */
     const ws = {
       accept() {}, close() {}, addEventListener(type, fn) { (on[type] ||= []).push(fn); },
@@ -267,19 +269,23 @@ function runner() {
 /** @param {string} path @param {unknown} body @param {{planeCfg?: PlaneCfg, method?: string, noRunner?: boolean}} [opts] @returns {Promise<Driven>} */
 async function drive(path, body, { planeCfg = {}, method = "POST", noRunner = false } = {}) {
   const p = plane(planeCfg), m = model(), r = runner();
-  const saved = globalThis.fetch;
-  globalThis.fetch = m.fn;
+  mock.method(globalThis, "fetch", m.fn);
   try {
-    const res = await worker.fetch(new Request(`http://agent-worker/${path}`,
-      method === "GET" ? { method } : { method, body: typeof body === "string" ? body : JSON.stringify(body) }),
-      { VERSION: "t46", PLANE: p.binding, ...(noRunner ? {} : { ...remoteBindings(r) }) });
+    const url = `http://agent-worker/${path}`;
+    const request = method === "GET" ? new Request(url, { method })
+      : new Request(url, { method, body: typeof body === "string" ? body : JSON.stringify(body) });
+    /** @type {Env} */
+    let env;
+    if (noRunner) env = { VERSION: "t46", PLANE: p.binding };
+    else { const rb = remoteBindings(r); env = { VERSION: "t46", PLANE: p.binding, REMOTE: rb.REMOTE, CHECKS: rb.CHECKS }; }
+    const res = await worker.fetch(request, env);
     const text = await res.text();
     const lines = res.headers.get("content-type") === "application/x-ndjson"
       ? text.trim().split("\n").map((l) => decodeLine(l)) : null;
     /** @type {Answer | null} */
     let out = null; if (!lines) try { out = decodeAnswer(text); } catch { out = null; }
     return { status: res.status, text, lines, out, plane: p.calls, S: p.S, model: m.calls, runner: r };
-  } finally { globalThis.fetch = saved; }
+  } finally { mock.restoreAll(); }
 }
 /** @param {Driven} r */
 const last = (r) => (r.lines ? r.lines[r.lines.length - 1] : null);
@@ -473,7 +479,7 @@ function pictureRunner({ capable = true } = {}) {
     /** @type {{[type: string]: Listener[]}} */
     const on = {};
     /** @param {unknown} m */
-    const emit = (m) => setTimeout(() => (on.message || []).forEach((f) => f({ data: JSON.stringify(m) })), 0);
+    const emit = (m) => queueMicrotask(() => (on.message || []).forEach((f) => f({ data: JSON.stringify(m) })));
     let answered = false;
     /** @type {FakeSocket} */
     const ws = { accept() {}, close() {}, addEventListener(type, fn) { (on[type] ||= []).push(fn); },
@@ -493,16 +499,18 @@ function pictureRunner({ capable = true } = {}) {
 /** @param {PictureRunner} runner @param {unknown} account */
 async function transcribeOn(runner, account) {
   const p = plane();
-  const saved = globalThis.fetch;
   let modelCalls = 0;
-  globalThis.fetch = async () => { modelCalls += 1; return new Response("no", { status: 599 }); };
+  mock.method(globalThis, "fetch", async () => { modelCalls += 1; return new Response("no", { status: 599 }); });
   try {
+    const rb = remoteBindings(runner);
+    /** @type {Env} */
+    const env = { PLANE: p.binding, REMOTE: rb.REMOTE, CHECKS: rb.CHECKS };
     const res = await worker.fetch(new Request("http://agent-worker/transcribe", { method: "POST",
       body: JSON.stringify({ capture_sha: "c".repeat(64), pages: [{ page: 0, media_type: "image/png", data: PNG }], account }) }),
-      { PLANE: p.binding, ...remoteBindings(runner) });
+      env);
     const text = await res.text();
     return { status: res.status, text, out: decodeAnswer(text), plane: p.calls, modelCalls };
-  } finally { globalThis.fetch = saved; }
+  } finally { mock.restoreAll(); }
 }
 
 section("R72 (T46) · a sign-in transcribes: the picture relayed to the member's own runner inside read_page's result");

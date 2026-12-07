@@ -10,6 +10,7 @@
  *
  * Every arm that admits has its refusing counterpart beside it (K874).
  */
+import { mock } from "node:test";
 import worker from "../src/index.mjs";
 import { SIGNIN_CODES } from "../src/signin.mjs";
 import { runnerRefusal } from "../../agent-runner/test/fixtures.mjs";
@@ -17,6 +18,7 @@ import { MEMBER } from "./account.mjs";
 import { remoteBindings } from "./remote.mjs";
 import { word } from "../../bio-plane/src/setup-words/index.mjs";
 /** @import { StubInstance } from "./remote.mjs" */
+/** @import { Env } from "../src/index.mjs" */
 
 /* ------------------------------------------------------------------ what this suite reads back, as it decodes it
  *
@@ -162,8 +164,11 @@ async function signin(body, { answer = honest, headers = {}, noRunner = false } 
   const r = signinRunner(answer);
   /** @type {string[]} */
   const plane = [];
-  const env = { VERSION: "t47", PLANE: { fetch: async (/** @type {string} */ u) => { plane.push(String(u)); return Response.json({ ok: false }, { status: 500 }); } },
-                ...(noRunner ? {} : { ...remoteBindings(r.binding) }) };
+  const PLANE = { fetch: async (/** @type {string} */ u) => { plane.push(String(u)); return Response.json({ ok: false }, { status: 500 }); } };
+  /** @type {Env} */
+  let env;
+  if (noRunner) env = { VERSION: "t47", PLANE };
+  else { const rb = remoteBindings(r.binding); env = { VERSION: "t47", PLANE, REMOTE: rb.REMOTE, CHECKS: rb.CHECKS }; }
   const w = await captured(async () => {
     const res = await worker.fetch(new Request("http://agent-worker/signin", { method: "POST", headers,
       body: typeof body === "string" ? body : JSON.stringify(body) }), env);
@@ -426,7 +431,7 @@ function convRunner() {
     /** @type {{[type: string]: Listener[]}} */
     const on = {};
     /** @param {unknown} m */
-    const emit = (m) => setTimeout(() => (on.message || []).forEach((f) => f({ data: JSON.stringify(m) })), 0);
+    const emit = (m) => queueMicrotask(() => (on.message || []).forEach((f) => f({ data: JSON.stringify(m) })));
     /** @type {Frame | null} */
     let first = null;
     let step = 0;
@@ -469,25 +474,26 @@ async function drive(path, body) {
   const p = plane(), r = convRunner();
   /** @type {string[]} */
   const api = [];
-  const saved = globalThis.fetch;
-  globalThis.fetch = async (/** @type {string | URL | Request} */ url, /** @type {{body?: unknown} | undefined} */ init) => {
+  mock.method(globalThis, "fetch", async (/** @type {string | URL | Request} */ url, /** @type {{body?: unknown} | undefined} */ init) => {
     api.push(String(init?.body ?? ""));
     const b = modelAskOf(String(must(init).body));
     const [name, input] = answerFor((b.tools || []).map((x) => x.name), JSON.stringify(b.messages));
     const out = name === "read_page" ? ["transcription", { text: "the words" }] : [name, input];
     return Response.json({ id: "m", type: "message", role: "assistant", stop_reason: "tool_use",
       content: [{ type: "tool_use", id: `u${api.length}`, name: out[0], input: out[1] }], usage: { input_tokens: 3, output_tokens: 2 } });
-  };
+  });
   try {
     const w = await captured(async () => {
-      const res = await worker.fetch(new Request(`http://agent-worker/${path}`, { method: "POST", body: JSON.stringify(body) }),
-        { VERSION: "t47", PLANE: p.binding, ...remoteBindings(r) });
+      const rb = remoteBindings(r);
+      /** @type {Env} */
+      const env = { VERSION: "t47", PLANE: p.binding, REMOTE: rb.REMOTE, CHECKS: rb.CHECKS };
+      const res = await worker.fetch(new Request(`http://agent-worker/${path}`, { method: "POST", body: JSON.stringify(body) }), env);
       return { status: res.status, text: await res.text() };
     });
     /** @type {unknown[]} */
     const lines = w.result.text.trim().split("\n").map((l) => { try { return JSON.parse(l); } catch { return null; } });
     return { ...w.result, last: lines[lines.length - 1], plane: p.calls, runner: r, api, lines: w.lines };
-  } finally { globalThis.fetch = saved; }
+  } finally { mock.restoreAll(); }
 }
 /** @typedef {(account: unknown) => {[field: string]: unknown}} BodyOf */
 /** @type {{[route: string]: BodyOf, ask: BodyOf, run: BodyOf, draft: BodyOf, transcribe: BodyOf}} */
