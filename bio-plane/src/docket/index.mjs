@@ -400,11 +400,14 @@ const calendarDay = (v) => {
 /** R4, R5: a prepared answer held in memory. @typedef {{answer: Prepared, expiresMs: number, case: string, seq: number, previous: string | null,
  *    json: {shelf: string}, text: string, digest: string, kind: string, record: string | null, edition: number | "all",
  *    order: Order | null}} Held */
-/** The neighbours as handed in, with the host they are made on. @typedef {Omit<DocketDeps, "storage" | "record" | "membership" | "env" | "now">} Neighbours */
+/** The neighbours as handed in, with the host they are made on.
+ *  @typedef {{host?: DocketHost | null, credentials?: DocketCredentials, promotion?: DocketPromotion, provenance?: DocketProvenance,
+ *    attestation?: DocketAttestation, entities?: DocketEntities, inquiry?: DocketInquiry, reevaluation?: DocketReevaluation,
+ *    publication?: DocketPublication, caseTensions?: DocketCaseTensions, events?: DocketEvents, projectRoster?: DocketRoster}} Neighbours */
 
 export class Docket {
   /** @type {Map<string, Held>} */
-  #held = new Map();       /* R4, R5: prepared answers, by member and digest, kept in memory: prepare writes nothing */
+  #held = new Map([]);       /* R4, R5: prepared answers, by member and digest, kept in memory: prepare writes nothing */
   /** @type {Neighbours} */
   #deps;
   /** R13: reevaluation's registration, as it answered. @type {Registered | undefined} */
@@ -572,14 +575,14 @@ export class Docket {
         WHERE r.capture_sha=? ORDER BY l.first_retrieved, l.address LIMIT 1`, sha));
     if (!loc) return { held: false };
     const att = this.#call(() => this.attestation.attestationsOf(sha));
-    const co = att && att.ok && Array.isArray(att.attestations) ? att.attestations.find((a) => a.kind === "co_archive" && str(a.locator)) : null;
+    const co = att && att.ok && isList(att.attestations) ? att.attestations.find((a) => a.kind === "co_archive" && str(a.locator)) : null;
     let sweep = false;
     const home = this.#call(() => this.provenance.homeOf(sha));
     if (home) {
       const f = this.#call(() => this.record.readFile(home.bundleId, "data/provenance.json"));
       const reg = f && "text" in f && typeof f.text === "string" ? fieldsOf(f.text) : {};
-      /** @type {unknown[]} */
-      const documents = Array.isArray(reg.documents) ? reg.documents : [];
+      /** @type {readonly unknown[]} */
+      const documents = isList(reg.documents) ? reg.documents : [];
       sweep = documents.some((x) => {
         const d = asFields(x);
         const cap = asFields(d.capture), origin = asFields(d.origin);
@@ -604,7 +607,7 @@ export class Docket {
   /** @param {string} caseId @returns {Map<unknown, EntryRow>} */
   #takenBack(caseId) {
     /** @type {Map<unknown, EntryRow>} */
-    const out = new Map();
+    const out = new Map([]);
     for (const e of this.#rows(`SELECT * FROM docket_entries WHERE case_id=? AND kind='take-back' ORDER BY seq`, caseId)) {
       const j = storedFields(e.json);
       if (!out.has(j.takes_back)) out.set(j.takes_back, e);
@@ -643,7 +646,7 @@ export class Docket {
   /** @param {string} caseId @returns {Map<unknown, EntryRow>} */
   #withdrawn(caseId) {
     /** @type {Map<unknown, EntryRow>} */
-    const out = new Map();
+    const out = new Map([]);
     for (const e of this.#rows(`SELECT * FROM docket_entries WHERE case_id=? AND kind='withdrawal' ORDER BY seq`, caseId))
       for (const ed of storedList(e.editions)) if (!out.has(ed)) out.set(ed, e);
     return out;
@@ -725,6 +728,7 @@ export class Docket {
     if (!isOneOf(RECORD_KINDS, kind) || !isOneOf(fits[kind], fromRow.kind))
       return { refusal: refuse("DOCKET_KIND_UNKNOWN", "a response or statement is from the subject or a holder, a reaction "
         + "from anyone else, an outcome from anyone", { kind: typeof kind === "string" ? kind : null, from: fromRow.kind }) };
+    /** @type {string | null} */
     let answering = null;
     if (answers !== undefined && answers !== null && answers !== "") {
       const r = this.#recordEntry(str(answers));
@@ -1315,7 +1319,8 @@ export class Docket {
                                                               AND role='load_bearing'`, c.case, latest.edition), []);
     const loadBearing = new Set(bearing.map((m) => m.bundle_id));
     const disclosed = new Set(live.filter((j) => j.kind === "disclosure").map((j) => j.answers));
-    const seen = new Set();
+    /** @type {Set<string>} */
+    const seen = new Set([]);
     for (const t of this.#tensions(c)) {
       if (t.case !== c.case || Number(t.edition) !== latest.edition || !loadBearing.has(t.member)) continue;
       if (!str(t.candidate) || disclosed.has(t.candidate) || seen.has(t.candidate)) continue;
@@ -1328,13 +1333,14 @@ export class Docket {
   /* `case-tensions` R4's candidates on the case's project (was `publication` R50), paged through. */
   /** @param {DocketCase} c @returns {Tension[]} */
   #tensions(c) {
+    /** @type {Tension[]} */
     const out = [];
     /** @type {string | null} */
     let after = null;
     for (let i = 0; i < 1000; i++) {
       const r = this.#call(() => this.caseTensions.caseTensions({ project: c.project, after, limit: 200 }));
-      if (!r || !Array.isArray(r.cases)) break;
-      for (const k of r.cases) if (k && k.case === c.case && Array.isArray(k.tensions)) out.push(...k.tensions);
+      if (!r || !isList(r.cases)) break;
+      for (const k of r.cases) if (k && k.case === c.case && isList(k.tensions)) out.push(...k.tensions);
       if (!r.cursor || r.cursor === after) break;
       after = r.cursor;
     }
