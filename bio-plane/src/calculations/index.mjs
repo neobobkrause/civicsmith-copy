@@ -61,6 +61,10 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
 /** @import { View } from "../../../jurisdictions/types.mjs" */
 /** @import { Undetermined as CivilUndetermined, Refusal as CivilRefusal, Reason } from "../civil-time/kinds.mjs" */
 /** @import { Figure as CalcFigure } from "../calc-grammar/decimal.mjs" */
+/** @import { TableField, GrammarField, TableFault, UndeterminedCell, TooLarge, BuiltTable, TableBuilder, TextTable } from "./tables.mjs" */
+/** @import { AmountRead } from "./money-cells.mjs" */
+/** @import { AppComposed, AppRefusal, AppPlan, AppAnswer } from "./application.mjs" */
+/** @import { PatternDef, PatternRun } from "./patterns.mjs" */
 
 /** A value a caller hands in, as JSON carries it through the door, a member it leaves out reading undefined.
  *  @typedef {string | number | boolean | null | undefined | GivenList | GivenRecord} Given */
@@ -77,7 +81,7 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
 /** R14: a period as money takes one (its Terms). @typedef {{ from: string | undefined, to: string | null, precision: string } | { fiscal: string }} MoneyPeriod */
 /** A recipe in calc-grammar's closed grammar, as this module composes one or reads one a caller gave after
  *  `checkRecipe` accepted it: its inputs and steps, each read member by member, and its output.
- *  @typedef {{ readonly method?: Given, readonly inputs?: readonly GivenRecord[], readonly steps: readonly GivenRecord[], readonly output?: Given }} RecipeShape */
+ *  @typedef {{ readonly method?: Given, readonly inputs?: readonly unknown[], readonly steps: readonly unknown[], readonly output?: Given }} RecipeShape */
 /** A table calc-grammar answers streamed (its R22): its fields, and a function answering its rows as arrays of cells.
  *  @typedef {{ readonly fields: readonly { readonly name: string }[], readonly rows: () => Iterable<GivenList> }} StreamedTable */
 /** R4 (K1734): a table answered as row objects. @typedef {{ fields: readonly { readonly name: string }[], rows: { [field: string]: Given }[] }} RowTable */
@@ -155,11 +159,6 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
 /** R11: what a listener to changed inputs is told. @typedef {{ calcId: string, input: Given, cause: string }} InputNotice */
 /** R14 (G55): what a listener to ingest work is told. @typedef {{ at: string }} IngestNotice */
 /** R9: the engine that computed an input's values: its name and version. @typedef {{ readonly name: string, readonly version: string | null }} EngineMark */
-/** A field of a held table, as `textTable` holds it (calc-grammar's field). @typedef {{ readonly name: string, readonly type?: string, readonly unit?: string, readonly currency?: string, readonly zone?: string }} HeldField */
-/** R1, R4: a held table read from its canonical text (`textTable`), never held as row objects.
- *  @typedef {{ fields: readonly HeldField[], size: number, text: string, arrays: () => Iterable<string[]>,
- *    objects: () => Iterable<{ [field: string]: string }>, page: (from: number, limit: number) => string[][],
- *    streamed: () => StreamedTable }} HeldTable */
 
 /* ---- this module's own rows (own channel: each read back as its table holds it) ---- */
 
@@ -201,7 +200,6 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
  *    readonly frozen_by?: string, readonly frozen_at?: string }} TableSource */
 /** R1 (G123f): how a range's cells were read: whole, or not, and why. @typedef {{ ok: true } | { ok: false, kind: "answer" | "thrown" | "truncated", got: string }} CellsRead */
 /** What an act's transaction answers: done, or refused. @typedef {{ ok: true } | Refused} Done */
-/** R1, R46: which bound a table broke, its figure and the size measured. @typedef {{ bound: string, max: number, got: number }} TooLarge */
 /** R1: a source as `#sourceRows` reads it: a sheet range's rows (with its engine mark and the sheet rows it stood in), or a text to read as CSV
  *  (`own`: the reading's own text, not the file's bytes); or too large, or not read and why (`transient`: a failure to ask again after).
  *  @typedef {{ tooLarge?: TooLarge, fault?: string, transient?: true, rows?: Iterable<string[]>, bytes?: null, engine?: EngineMark | null,
@@ -215,14 +213,7 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
  *  @typedef {{ readonly role: string, readonly space?: string, readonly scheme?: string,
  *    readonly crosswalk?: { readonly table: string, readonly from: string, readonly to: string } }} RoleDecl */
 /** R2: the roles a table's columns carry, by column. @typedef {{ readonly [column: string]: RoleDecl }} Roles */
-/** R1: a field of a Table Schema, as `schemaFault` accepts one. @typedef {{ readonly name: string, readonly type: string, readonly unit?: string,
- *    readonly currency?: string, readonly zone?: string, readonly title?: string, readonly locale?: string }} SchemaField */
-/** R1: a Table Schema over the declared header, as `schemaFault` accepts one and `schema_json` holds it. @typedef {{ readonly fields: readonly SchemaField[] }} Schema */
-/** R1: a cell that does not read as its field's type, as the table builder lists it. @typedef {{ readonly row?: Given, readonly column?: Given, readonly why?: Given }} UndeterminedCell */
-/** R1: what the table builder's `finish` answers: the canonical bytes and their sha, or why the rows do not fit.
- *  @typedef {{ fault: { field: Given, why: string }, tooLarge?: undefined }
- *    | { tooLarge: TooLarge, fault?: undefined }
- *    | { bytes: Uint8Array, sha: string, rows: number, undetermined: readonly UndeterminedCell[], count: number, fault?: undefined, tooLarge?: undefined }} Built */
+/** R1: a Table Schema over the declared header, as `schemaFault` accepts one and `schema_json` holds it. @typedef {{ readonly fields: readonly TableField[] }} Schema */
 /** R1–R3: a held table as it is answered: its declaration, its size and the cells that did not read as their types.
  *  @typedef {{ sha: string, source: TableSource | null, schema: Schema | null, header: string[] | null, roles: Roles | null, vintage: Vintage | null,
  *    superseded_by: string | null, rows: number, bytes: number, undetermined: { count: number, cells: readonly UndeterminedCell[], why: string },
@@ -236,7 +227,7 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
 /** R1, R48: what `readTable` answers: the table's declaration, its fields, the page's rows as objects and as arrays, and its grade facts; a
  *  table the viewer may not see answers as an absent one.
  *  @typedef {Refused | { ok: true, found: false, sha: string } | (TableAnswer & { ok: true, found: true,
- *    table: { sha: string, fields: readonly SchemaField[], rows: { [column: string]: string | undefined }[] | null, grade_facts: TableGradeFacts },
+ *    table: { sha: string, fields: readonly TableField[], rows: { [column: string]: string | undefined }[] | null, grade_facts: TableGradeFacts },
  *    page: { after: number, limit: number, rows: string[][], truncated: boolean } | { rows: null, why: string } })} ReadTableAnswer */
 /** R3: what `tablesAt` takes. @typedef {{ key?: Given, at?: Given, viewer?: Given }} TablesAtArgs */
 /** R3: a vintage under the key, as `tablesAt` lists it. @typedef {{ sha: string, valid: Validity, superseded_by: string | null, at: string, why?: string | Reason }} ListedVintage */
@@ -252,7 +243,8 @@ import { readAmount, fiscalKeyOf } from "./money-cells.mjs";
  *  the weakest reading grade and the currencies. @typedef {{ table: MoneyTable, facts: FactRead[], withdrawn: { fact_id: Given, why: string }[],
  *    held: { facts: GivenRecord[], withdrawn: Given[] }, grade: Grade | null, currencies: Given[] }} MoneyInput */
 /** A party of a money fact as money answers it. @typedef {{ readonly entity?: string, readonly fund?: string, readonly [member: string]: Given }} PartyRead */
-/** A value bound to a recipe's input (R4): a table (streamed, or of row objects) or a figure. @typedef {Given | StreamedTable} BoundValue */
+/** A value bound to a recipe's input (R4): a table (streamed, or of row objects) or a figure, or what `./application.mjs` adds
+ *  (calc-grammar's `Data`, which its interface does not name). @typedef {Computed} BoundValue */
 /** The values bound to a recipe's inputs, by name. @typedef {{ [name: string]: BoundValue }} Bound */
 /** R18: a recorded draw's facts, as an input over it describes them. @typedef {{ frame_size: number, n: number, seed: string, method: string, set: string,
  *    question: string | null }} DrawFacts */
@@ -277,17 +269,11 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R16–R18, R33–R36: a kind's plan: the recipe it runs, and what its kind adds to the results.
  *  @typedef {{ ok: true, recipe: RecipeShape, visits?: { input: string, draw: DrawFacts }, unit?: string, periods?: Given[],
  *    bases?: { adopted: Given[], actual: Given[] }, ranking?: { quantity: string, scope: string, period: Given },
- *    application?: { plan: ApplicationPlan, ctx: ApplicationCtx, terms: GivenRecord }, extra?: { [name: string]: Given } | null }} Plan */
-/** R33: one period of an application plan (`./application.mjs`), with the target's standing at its end (R35).
- *  @typedef {{ to?: Given, standing?: { state: Given, why: Given } }} ApplicationPeriod */
-/** R33: what `composeApplication` plans (`./application.mjs`): its periods, read here, the rest handed back to `answerApplication`.
- *  @typedef {{ periods: ApplicationPeriod[] }} ApplicationPlan */
+ *    application?: { plan: AppPlan, ctx: ApplicationCtx, terms: GivenRecord }, extra?: { [name: string]: unknown } | null }} Plan */
 /** R33–R36: what a recipe of application reads beside its inputs: the period, and a change's date, a target or a provision.
  *  @typedef {{ period: Period, change?: { date: Given, rests_on: GivenRecord },
  *    target?: { standard: string, metric: Given, threshold: GivenRecord, period: Given, definition: Given, figure: CalcFigure },
  *    provision?: { standard: string, portion: Given, version: Given, standing: { state: Given, why: Given }, force: Given, held: Given, says: string } }} ApplicationCtx */
-/** R33: what `composeApplication` answers (`./application.mjs`): the recipe composed, its plan and the inputs it adds, or a refusal.
- *  @typedef {{ ok: true, recipe: RecipeShape, plan: ApplicationPlan, extra?: { [name: string]: Given } | null } | Refused} Composed */
 /** R35: whether the standard binds the body measured on a day. @typedef {{ state: string, why: Given, rests_on?: Given, body: string }} BindsAt */
 /** calc-grammar's `evaluate` options as this module states them: the id-space normaliser for a join (R15) and the view.
  *  @typedef {{ resolveId: (space: string, v: unknown) => string | null, view?: View }} EvalOpts */
@@ -300,7 +286,7 @@ const isTable = (v) => plain(v) && isList(v.fields);
  *    ranking?: { quantity: string, scope: string, period: Given, could_not_count: number },
  *    periods?: { fiscal_period: Given, adopted: Computed, actual: Computed, difference: Computed, comparison: Computed }[],
  *    bases?: { adopted: Given[], actual: Given[] }, bases_says?: string, share_judged?: Computed, interval?: Computed, estimate_count?: Computed,
- *    assumption?: string, application?: GivenRecord, inputs_bound?: { [name: string]: BoundValue | undefined } }} Results */
+ *    assumption?: string, application?: AppAnswer, inputs_bound?: { [name: string]: BoundValue | undefined } }} Results */
 /** The arguments of the whole computation (`create`, `evaluate`, a recompute). @typedef {{ kind?: Given, recipe?: RecipeShape | null, inputs?: Given,
  *    threshold?: Given, period?: Period | null, terms?: GivenRecord | null, column?: Given, part?: Given, viewer: Given, requireKind?: boolean,
  *    pending?: Map<string, PendingSet> | null }} ComputeArgs */
@@ -314,12 +300,12 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R4: what `create` takes. @typedef {{ question?: Given, terms?: GivenRecord | null, period?: Given, inputs?: Given, recipe?: RecipeShape | null,
  *    kind?: Given, threshold?: Given, methodNote?: Given, evidences?: Given, project?: Given, column?: Given, part?: Given, by?: Given }} CreateArgs */
 /** R4: what `create` answers: the calculation recorded with its results, or a refusal.
- *  @typedef {Refused | MintExhausted | { ok: true, calc_id: string | null, kind: Given, result_key: string, results: Results, method_version: string,
+ *  @typedef {Refused | AppRefusal | MintExhausted | { ok: true, calc_id: string | null, kind: Given, result_key: string, results: Results, method_version: string,
  *    computed_at: string, recompute_status: "unchecked" }} CreateAnswer */
 /** R7: what `evaluate` takes. @typedef {{ recipe?: RecipeShape | null, inputs?: Given, viewer?: Given, kind?: Given, threshold?: Given, period?: Given,
  *    terms?: GivenRecord | null, column?: Given, part?: Given }} EvaluateArgs */
 /** R7: what `evaluate` answers: what `create` would store, writing nothing; or a refusal (its sentence without "Nothing was written").
- *  @typedef {Refused | { ok: true, writes: "nothing", result_key: string, results: Results, method_version: string, recipe: RecipeShape }} EvaluateAnswer */
+ *  @typedef {Refused | AppRefusal | { ok: true, writes: "nothing", result_key: string, results: Results, method_version: string, recipe: RecipeShape }} EvaluateAnswer */
 /** R8: where a recompute differs: the first path at which its results differ, or the inputs, with why. @typedef {Difference | { path: string, why: string }} Differing */
 /** R8: a recompute under the machine's view: agreeing or not, its results, and where it differs; or refused, with why.
  *  @typedef {{ agrees: false, results: null, refused: { reason: string, detail: string }, differing: Differing, result_key?: undefined }
@@ -332,8 +318,6 @@ const isTable = (v) => plain(v) && isList(v.fields);
  *    | { ok: true, already?: undefined, calc_id: string, accepted_by: string, accepted_at: string, recompute_status: "agrees" }} AcceptAnswer */
 /** A value a caller handed in, present (a member left out defaults to null). @typedef {string | number | boolean | null | GivenList | GivenRecord} Present */
 /** R52: inputs with each held selection frozen as a set, and the sets not yet held. @typedef {{ ok: true, inputs: Present, pending: Map<string, PendingSet> } | Refused} FrozenSelections */
-/** R1: the table builder's answer once it built the table (its bytes and their sha). @typedef {{ bytes: Uint8Array, sha: string, rows: number,
- *    undetermined: readonly UndeterminedCell[], count: number, fault?: undefined, tooLarge?: undefined }} BuiltTable */
 /** R39: a drawn item with its visits and its standing. @typedef {{ item: string, standing: Standing, visits: VisitAnswer[] }} DrawnItem */
 /** R40: a draw's visits as they stand, as a table bound to an estimate (R9: its canonical CSV and that CSV's sha256).
  *  @typedef {{ table: { fields: { name: string, type: string }[], rows: { item: string, standing: Standing, visits: string }[] }, sha: string, text: string }} StandingTable */
@@ -342,16 +326,21 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R9 (K1447 (ii)): a calculation's grade facts: each input's, the capture axis (the weakest input's), and its method, disclosed and never graded.
  *  @typedef {{ inputs: InputGrade[], capture: GradeWhy, method: GradeFacts_method }} GradeFacts */
 /** R8–R10: what `read` takes, and `gradeFactsOf` and `calcStatusOf`. @typedef {{ calcId?: Given, viewer?: Given }} ReadArgs */
-/** R9: an input as `read` answers it. @typedef {{ name: Given, kind: Given, sha: Given, figure?: BoundValue | null, content_id?: Given,
- *    as_read?: Given, [ref: string]: Given | BoundValue | undefined }} ReadInput */
+/** R9: an input as `read` answers it, with the sha256 of its canonical bytes (null where none was recorded): a table; a figure (cited, or
+ *  typed: `as_read`) with the figure bound; another kind, by its name (`money`, `calculation`, `set` or `draw`) holding its reference; the threshold.
+ *  @typedef {{ name: Given, kind: "table", sha: Given } | { name: Given, kind: "figure", figure: BoundValue | null, content_id?: Given, as_read?: Given, sha: Given }
+ *    | { name: Given, kind: string | undefined, sha: Given, readonly [ref: string]: Given }
+ *    | { name: "threshold", kind: "threshold", sha: string }} ReadInput */
+/** R8: the last recompute, as `recompute_json` holds it. @typedef {{ at: string, result_key: string | null, differing: Differing | null }} RecomputeHeld */
+/** R19: a duty occurrence a calculation measures. @typedef {{ readonly duty: Given, readonly occurrence: Given, readonly [member: string]: Given }} EvidenceRef */
 /** R8–R10: what `read` answers: the stored results with `computed_at` and the method version, never a recompute; the grade facts; a
  *  calculation the viewer may not wholly see answers as an absent one.
  *  @typedef {Refused | { ok: true, found: false, calc_id: string } | { ok: true, found: true,
  *    calculation: { calc_id: string, question: string, period: Period, recipe: RecipeShape, method_version: string, result_key: string,
  *      inputs: ReadInput[], results: { [step: string]: Computed } },
  *    calc_id: string, project: string | null, question: string, terms: GivenRecord | null, period: Period, kind: string, inputs: readonly GivenRecord[],
- *    threshold: GivenRecord | null, evidences: Given, result_key: string, results: Results, computed_at: string, method_version: string,
- *    method_note: string | null, recompute_status: string, recompute: Given, accepted_by: string | null, accepted_at: string | null,
+ *    threshold: GivenRecord | null, evidences: readonly EvidenceRef[] | null, result_key: string, results: Results, computed_at: string, method_version: string,
+ *    method_note: string | null, recompute_status: string, recompute: RecomputeHeld | null, accepted_by: string | null, accepted_at: string | null,
  *    created_by: string, created_at: string, grade: GradeFacts, says: string }} ReadAnswer */
 /** R30 (N576): what `gradeFactsOf` answers. @typedef {{ found: false } | { found: true, accepted: boolean, capture: GradeWhy, inputs: InputGrade[],
  *    method: GradeFacts_method }} GradeFactsAnswer */
@@ -379,8 +368,6 @@ const isTable = (v) => plain(v) && isList(v.fields);
  *  @typedef {{ b: BindingRow, roles: AdoptedRoles, declared: Roles, resolved: Map<string, PartyAnswer>, firstRow: number | null,
  *    locale: string | null }} IngestCtx */
 /** R14: a row not written into a money fact, and why. @typedef {{ row: number, reason: Given, detail: Given, fact_id?: Given }} NotWritten */
-/** R49: an amount cell read (`./money-cells.mjs`): its figure and the text as read, or why it does not read as one.
- *  @typedef {{ refused: string, detail: Given, figure?: undefined } | { refused?: undefined, detail?: undefined, figure: CalcFigure, as_read: string }} AmountRead */
 /** R14: a row written into a money fact. @typedef {{ row: number, fact_id: Given }} WrittenRow */
 /** R14: one row judged: not written and why, or the fact money is asked to record. @typedef {{ notWritten: NotWritten, fact?: undefined }
  *    | { fact: IngestFact, notWritten?: undefined }} JudgedRow */
@@ -441,10 +428,6 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R20: a roster row, by person key, with the table it is read from. @typedef {{ person_key: string, post?: string, period?: string, table: string, row: number }} RosterRow */
 /** R20: what `rosterRows` answers. @typedef {{ rows: RosterRow[], tables: string[], not_read: GivenRecord[], why?: string, level?: string, says?: string }} RosterAnswer */
 /** R33: what `applicationRecipes` answers: the recipes of application, as data. @typedef {{ ok: true, recipes: typeof APPLICATION_RECIPES, says: string }} ApplicationRecipesAnswer */
-/** R22: a shipped pattern (`./patterns.mjs`): its name, version, label, denominator and method. @typedef {{ readonly pattern: string, readonly version: number,
- *    readonly label: string, readonly denominator: string, readonly method: string }} PatternDecl */
-/** R22: one result a pattern found (`./patterns.mjs`). @typedef {{ subject?: Given, value: Given, rests_on?: Given, denominator?: Given, derivation: Given }} PatternFinding */
-/** R22: what a pattern's run answers (`./patterns.mjs`): its results and its denominator. @typedef {{ results: PatternFinding[], denominator: Given, evaluated?: number }} PatternRun */
 /** R22: what `runPatterns` takes and answers. @typedef {{ budgetMs?: Given }} RunPatternsArgs */
 /** R22: what `runPatterns` answers. @typedef {{ ok: true, evaluated: number, remaining: boolean }} RunPatternsAnswer */
 /** R23: a pattern's gate: open with its record, or closed and why. @typedef {{ open: false, reason: string, gate?: PatternGateRow } | { open: true, gate: PatternGateRow }} Gate */
@@ -474,6 +457,8 @@ const isTable = (v) => plain(v) && isList(v.fields);
 /** R42: an op this module declares beside its ops map: who may send it, whether it writes, its weight, its words and the fields its arm reads.
  *  @typedef {{ readonly classes: readonly string[], readonly machineClasses?: readonly string[], readonly mutating: boolean, readonly weight: string,
  *    readonly description: string, readonly fields: { readonly accepts: readonly string[], readonly requires: readonly (string | readonly string[])[] } }} OpDeclaration */
+/** R1: the table builder's answer once it built the table (`./tables.mjs`' `BuiltTable`, built). @typedef {{ bytes: Uint8Array, sha: string, rows: number,
+ *    undetermined: UndeterminedCell[], count: number, fault?: undefined, tooLarge?: undefined }} BuiltBytes */
 /** G45: one value of an ingest's record as it binds: its column text and, past the inline bound, its chunks.
  *  @typedef {{ kind: string, column: string, chunks: string[] }} IngestStored */
 
@@ -718,9 +703,9 @@ const partyEntity = (p) => (plain(p) ? (p.entity ?? null) : null);
 const partyFund = (p) => (plain(p) ? (p.fund ?? null) : null);
 
 /* The step names that sum their source, and the table each sums. */
-/** @param {RecipeShape} recipe @returns {{ step: Given, from: Given }[]} */
+/** @param {RecipeShape} recipe @returns {{ step: unknown, from: unknown }[]} */
 function summedTables(recipe) {
-  /** @type {{ step: Given, from: Given }[]} */
+  /** @type {{ step: unknown, from: unknown }[]} */
   const out = [];
   for (const st of recipe.steps || []) {
     if (!plain(st)) continue;
@@ -732,12 +717,12 @@ function summedTables(recipe) {
 }
 
 /* The inputs each name in a recipe rests on, through its steps. */
-/** @param {RecipeShape} recipe @returns {(n: Given) => Set<Given>} */
+/** @param {RecipeShape} recipe @returns {(n: unknown) => Set<unknown>} */
 function lineage(recipe) {
-  /** @type {Map<Given, Set<Given>>} */
+  /** @type {Map<unknown, Set<unknown>>} */
   const roots = new Map();
   for (const inp of recipe.inputs || []) if (plain(inp)) roots.set(inp.name, new Set([inp.name]));
-  /** @param {Given} n @returns {Set<Given>} */
+  /** @param {unknown} n @returns {Set<unknown>} */
   const of = (n) => roots.get(n) || new Set();
   for (const st of recipe.steps || []) {
     if (!plain(st) || typeof st.as !== "string") continue;
@@ -857,7 +842,7 @@ export class Calculations {
   #inputListeners = [];     // R11: {module, fn}
   /** @type {Listener<PatternResult>[]} */
   #patternListeners = [];   // R23: {module, fn}
-  /** @type {Map<string, HeldTable>} */
+  /** @type {Map<string, TextTable>} */
   #tableCache = new Map();  // sha → held table (`textTable`), the last few read, within TABLE_CACHE_CHARS
   /** @type {Listener<IngestNotice, Promise<unknown> | void>[]} */
   #ingestListeners = [];    // R14 (G55): {module, fn}, told when an ingest starts
@@ -1269,10 +1254,10 @@ export class Calculations {
     /** @type {string[] | null} */
     const names = readHeader(header);
     if (!names) return no("NO_HEADER", "a table declares its header: a list of distinct, non-empty column names. Nothing was written.");
-    /** @type {{ field: Given, why: string } | null} */
+    /** @type {TableFault | null} */
     const sf = schemaFault(schema, names);
     if (sf) return no("BAD_SCHEMA", `the schema does not describe the table${sf.field ? ` (field "${sf.field}")` : ""}: ${sf.why}. Nothing was written.`, { field: sf.field });
-    /** @type {{ field: string, why: string } | null} */
+    /** @type {TableFault | null} */
     const rf = rolesFault(roles, names);
     if (rf) return no("BAD_SCHEMA", `the roles do not fit the table (${rf.field}): ${rf.why}. Nothing was written.`, { field: rf.field });
     /** @type {string | null} */
@@ -1301,6 +1286,7 @@ export class Calculations {
     const src = await this.#sourceRows(row, names);
     if (src.tooLarge) return this.#tooLarge(src.tooLarge);
     if (src.fault) return no("SOURCE_NOT_READ", `${src.fault}. Nothing was written.`, { content_id: contentId, ...(src.transient ? { transient: true } : {}) });
+    /** @type {TableBuilder} */
     const tb = tableBuilder(names, /** @type {Schema} */ (schema).fields, { headerSeen: !!src.headerSeen });
     if (src.rows) for (const r of src.rows) tb.push(r);
     else {
@@ -1328,7 +1314,7 @@ export class Calculations {
         return no("SOURCE_NOT_READ", localize("calculations.index.no_line_splits_into", "no line of the source splits into the {columns} declared columns (delimiter found: {delimiter}; the widest line has {widest}); check the file's separator or the header you declared. Nothing was written.", { delimiter: String(delimiterName || "none"), columns: String(names.length), widest: String(widest) }),
           { content_id: contentId, delimiter: delimiterName, columns_expected: names.length });
     }
-    /** @type {Built} */
+    /** @type {BuiltTable} */
     const built = tb.finish();
     if (built.fault) return no("BAD_SCHEMA", `the source does not fit the declared header: ${built.fault.why}. Nothing was written.`, { field: built.fault.field });
     if (built.tooLarge) return this.#tooLarge(built.tooLarge);
@@ -1411,11 +1397,11 @@ export class Calculations {
   }
 
   /* A held table from its canonical text (`textTable`: read row by row, never held as row objects), or null. */
-  /** @param {string} tableSha @param {string | null} text @returns {HeldTable | null} */
+  /** @param {string} tableSha @param {string | null} text @returns {TextTable | null} */
   #fromText(tableSha, text) {
     const r = /** @type {{ schema_json: string, rows: number } | null | undefined} */ (this.#one(`SELECT schema_json, rows FROM calc_tables WHERE sha=?`, tableSha));
     if (!r || typeof text !== "string" || shaOf(text) !== tableSha) return null;
-    /** @type {HeldTable} */
+    /** @type {TextTable} */
     const t = textTable(/** @type {Schema} */ (parse(r.schema_json)).fields, text, r.rows);
     this.#tableCache.set(tableSha, t);
     let chars = 0;
@@ -1428,7 +1414,7 @@ export class Calculations {
   }
 
   /* A held table, synchronously: the cache, else the record's chunked copy of its canonical bytes. */
-  /** @param {string} tableSha @returns {HeldTable | null} */
+  /** @param {string} tableSha @returns {TextTable | null} */
   #heldTableSync(tableSha) {
     const cached = this.#tableCache.get(tableSha);   /* a held entry is a table, never empty */
     if (cached) {
@@ -1441,7 +1427,7 @@ export class Calculations {
   }
 
   /* A held table: synchronously when held so, else from the evidence store (its bytes, checked by their sha). */
-  /** @param {string} tableSha @returns {Promise<HeldTable | null>} */
+  /** @param {string} tableSha @returns {Promise<TextTable | null>} */
   async #heldTable(tableSha) {
     const t = this.#heldTableSync(tableSha);
     if (t) return t;
@@ -1803,7 +1789,7 @@ export class Calculations {
   /* R15: every join runs through an id space or a declared crosswalk. */
   /** @param {RecipeShape} recipe @param {DescribedInput[]} described @returns {Refused | null} */
   #joinFault(recipe, described) {
-    /** @type {Map<Given, DescribedInput>} */
+    /** @type {Map<unknown, DescribedInput>} */
     const tableInputs = new Map(described.filter((d) => d.kind === "table").map((d) => [d.name, d]));
     for (const st of isList(recipe.steps) ? recipe.steps : []) {
       if (!plain(st) || st.op !== "join") continue;
@@ -1811,18 +1797,18 @@ export class Calculations {
       if (st.space === undefined && plain(st.crosswalk)) {
         const d = tableInputs.get(st.crosswalk.input);
         const roles = d && d.roles ? Object.entries(d.roles) : [];
-        /** @param {string} role @param {Given} col @returns {boolean} */
+        /** @param {string} role @param {unknown} col @returns {boolean} */
         const end = (role, col) => roles.some(([c, r]) => c === col && r.role === role);
         if (d && end("crosswalk_from", st.crosswalk.left) && end("crosswalk_to", st.crosswalk.right)) continue;
       }
-      return no("JOIN_NOT_BY_IDENTIFIER", localize("calculations.index.the_join_as_is_not", "the join \"{as}\" is not keyed through an id space ({SPACES}) or a captured crosswalk declared as one (its crosswalk_from and crosswalk_to columns); a join on a name alone is refused (K1452). Nothing was written.", { as: String(st.as), SPACES: String(SPACES.join(", ")) }), { step: st.as ?? null });
+      return no("JOIN_NOT_BY_IDENTIFIER", localize("calculations.index.the_join_as_is_not", "the join \"{as}\" is not keyed through an id space ({SPACES}) or a captured crosswalk declared as one (its crosswalk_from and crosswalk_to columns); a join on a name alone is refused (K1452). Nothing was written.", { as: String(st.as), SPACES: String(SPACES.join(", ")) }), { step: /** @type {Given} */ (st.as ?? null) });   /* a step's name, as the recipe's JSON carries it */
     }
     return null;
   }
 
   /* R16–R18: a kind's own conditions over the recipe and its inputs, and the recipe it composes when none is given. */
   /** @param {Given} kind @param {RecipeShape | null | undefined} recipe @param {GivenRecord | null | undefined} terms @param {DescribedInput[]} described
-   *  @param {Bound} bound @param {{ column?: Given, part?: Given }} [opts] @returns {Plan | Refused | null} */
+   *  @param {Bound} bound @param {{ column?: Given, part?: Given }} [opts] @returns {Plan | Refused | AppRefusal | null} */
   #kindPlan(kind, recipe, terms, described, bound, { column = null, part = null } = {}) {
     if (!/** @type {readonly unknown[]} */ (CALCULATION_KINDS).includes(kind)) return no("UNKNOWN_KIND", `a calculation's kind is one of ${CALCULATION_KINDS.join(", ")}. Nothing was written.`);
     const money = described.filter((d) => d.kind === "money");
@@ -1893,7 +1879,7 @@ export class Calculations {
         return no("SCORE_NOT_A_FACT", localize("calculations.index.the_quantity_named_stands_for", "the quantity named stands for a judgment, not a measured quantity; a figure standing for importance, suspicion, significance or severity never orders a ranking (K1471, K1473). Nothing was written."));
       if (!recipe || !isList(recipe.steps)) return null;
       const last = recipe.steps.find((s) => plain(s) && s.as === recipe.output);
-      if (!last || last.op !== "sort") return no("NOT_A_RANKING", "a ranking's answer is a sort by its one stated quantity. Nothing was written.");
+      if (!last || !plain(last) || last.op !== "sort")   /* a step found is a record */ return no("NOT_A_RANKING", "a ranking's answer is a sort by its one stated quantity. Nothing was written.");
       return { ok: true, recipe, ranking: { quantity: str(quantity), scope: str(terms.scope), period: terms.period } };
     }
     if (/** @type {readonly unknown[]} */ (BUILT_IN_KINDS).includes(kind) && (recipe === null || recipe === undefined)) return this.#defaultRecipe(String(kind), described, bound, column, part);
@@ -1931,7 +1917,7 @@ export class Calculations {
   /* R33–R36: what a recipe of application reads beside its inputs (a change's date, a target, a provision), then its
      recipe composed from the template (`./application.mjs`); a recipe given that is not the composed one is refused. */
   /** @param {Given} kind @param {RecipeShape | null | undefined} recipe @param {GivenRecord | null | undefined} terms @param {BindAnswer} b
-   *  @param {Given} viewer @param {Period} period @returns {Plan | Refused} */
+   *  @param {Given} viewer @param {Period} period @returns {Plan | Refused | AppRefusal} */
   #applicationPlan(kind, recipe, terms, b, viewer, period) {
     /** @type {GivenRecord} */
     const t = plain(terms) ? terms : {};
@@ -1991,13 +1977,13 @@ export class Calculations {
         standing: { state: standing.state, why: standing.why ?? null }, force, held: r.held ?? "text",
         says: word("calculations.says.provision_version_force") };
     }
-    /** @type {Composed} */
-    const c = composeApplication(kind, t, b.bound, ctx);
+    /** @type {AppComposed | AppRefusal} */
+    const c = composeApplication(String(kind), t, b.bound, ctx);   /* kind is one of APPLICATION_KINDS here */
     if (!c.ok) return c;
     if (recipe !== null && recipe !== undefined && canonicalJson(recipe) !== canonicalJson(c.recipe))
       return no("RECIPE_NOT_TEMPLATE", `a ${kind} calculation runs the recipe its template composes over its inputs; the recipe given is not it. Nothing was written.`);
     if (kind === "target_met") {
-      for (const p of c.plan.periods) {
+      for (const p of c.plan.periods || []) {   /* a target_met plan states its periods */
         if (!isCalendarDate(p.to ?? "")) continue;
         /** @type {StandardAnswer | null} */
         let st = null;
@@ -2028,8 +2014,8 @@ export class Calculations {
   /** @param {RecipeShape} recipe @param {Bound} bound @param {EvalOpts} opts @returns {Refused | null} */
   #mixedKinds(recipe, bound, opts) {
     const sort = recipe.steps.find((s) => plain(s) && s.as === recipe.output);
-    const group = recipe.steps.find((s) => plain(s) && !!sort && s.as === sort.from && s.op === "group");   /* the sort `#kindPlan` found */
-    if (!group) return null;
+    const group = recipe.steps.find((s) => plain(s) && plain(sort) && s.as === sort.from && s.op === "group");   /* the sort `#kindPlan` found, a record */
+    if (!group || !plain(group)) return null;   /* a step found is a record */
     const prefix = { ...recipe, steps: recipe.steps.slice(0, recipe.steps.indexOf(group)), output: group.from };
     /** @type {unknown} */
     let t = bound[String(group.from)];
@@ -2053,7 +2039,7 @@ export class Calculations {
 
   /* The whole computation of R4–R7, R12, R15–R18, for `create` and `evaluate`: refusals in R4's order, else what
      `create` stores. */
-  /** @param {ComputeArgs} args @returns {Promise<Computation | Refused>} */
+  /** @param {ComputeArgs} args @returns {Promise<Computation | Refused | AppRefusal>} */
   async #compute({ kind = null, recipe = null, inputs = null, threshold = null, period = null, terms = null, column = null, part = null, viewer, requireKind = true, pending = null }) {
     if (!isList(inputs) || !inputs.length) return no("NO_INPUTS", "a calculation names its inputs: declared tables, money facts, cited figures, other calculations or frozen sets. Nothing was written.");
     const b = await this.#bind(inputs, viewer, { threshold, pending });
@@ -2185,7 +2171,7 @@ export class Calculations {
       /** @type {Given} */
       let bodyLabel = null;
       if (body) { try { const en = reach(this.upstream.entities); const x = en ? en.readEntity({ entityId: body, viewer }) : null; bodyLabel = x && x.found && x.entity ? x.entity.label : null; } catch { bodyLabel = null; } }
-      results.application = answerApplication(kind, a.plan, at, { population, bodyLabel,
+      results.application = answerApplication(String(kind), a.plan, at, {   /* kind is one of APPLICATION_KINDS here */ population, bodyLabel,
         /** @param {Given} to */
         binds: (to) => this.#bindsAt(a.ctx.target ? a.ctx.target.standard : undefined, body, to, viewer),   /* asked only of a target_met plan, which holds its target */
         definitionDiffers: str(a.terms.definition_differs) || null });
@@ -2378,9 +2364,10 @@ export class Calculations {
   /** @param {DrawRow} d @returns {StandingTable} */
   #standingTable(d) {
     const items = this.#standings(d);
+    /** @type {TableBuilder} */
     const tb = tableBuilder(STANDING_FIELDS.map((f) => f.name), STANDING_FIELDS);
     for (const it of items) tb.push([it.item, it.standing, String(it.visits.length)]);
-    const built = /** @type {BuiltTable} */ (tb.finish());   /* three text columns of a draw's own items: never over a bound, never a fault */
+    const built = /** @type {BuiltBytes} */ (tb.finish());   /* three text columns of a draw's own items: never over a bound, never a fault */
     return { table: { fields: STANDING_FIELDS.map((f) => ({ ...f })), rows: items.map((it) => ({ item: it.item, standing: it.standing, visits: String(it.visits.length) })) },
       sha: built.sha, text: new TextDecoder().decode(built.bytes) };
   }
@@ -2503,9 +2490,9 @@ export class Calculations {
       method_version: c.method_version, result_key: c.result_key, inputs, results: results ? results.steps || {} : {} };
     return { ok: true, found: true, calculation, calc_id: c.calc_id, project: c.project, question: c.question, terms: /** @type {GivenRecord | null} */ (parse(c.terms_json)),
       period: /** @type {Period} */ (parse(c.period_json)), kind: c.kind, inputs: /** @type {readonly GivenRecord[]} */ (parse(c.inputs_json)), threshold: /** @type {GivenRecord | null} */ (parse(c.threshold_json)),
-      evidences: /** @type {Given} */ (parse(c.evidences_json)), result_key: c.result_key, results: /** @type {Results} */ (parse(c.results_json)), computed_at: c.computed_at,
+      evidences: /** @type {readonly EvidenceRef[] | null} */ (parse(c.evidences_json)), result_key: c.result_key, results: /** @type {Results} */ (parse(c.results_json)), computed_at: c.computed_at,
       method_version: c.method_version, method_note: c.method_note ?? null, recompute_status: c.recompute_status,
-      recompute: /** @type {Given} */ (parse(c.recompute_json)), accepted_by: c.accepted_by ?? null, accepted_at: c.accepted_at ?? null,
+      recompute: /** @type {RecomputeHeld | null} */ (parse(c.recompute_json)), accepted_by: c.accepted_by ?? null, accepted_at: c.accepted_at ?? null,
       created_by: c.created_by, created_at: c.created_at, grade: this.#gradeFacts(c),
       says: word("calculations.says.results_recomputed_acceptance") };
   }
@@ -2733,6 +2720,7 @@ export class Calculations {
       fund = r.entity;
     }
     const asRead = String(row[roles.amount] ?? "");
+    /** @type {AmountRead} */
     const read = readAmount(asRead, { locale: ctx.locale });
     if (read.refused) return { notWritten: { row: i, reason: read.refused, detail: read.detail } };
     /** @type {CalcFigure} */
@@ -2783,7 +2771,7 @@ export class Calculations {
        the record's chunked copy; any other table is fetched from the evidence store here, as before. */
     const tableRow = /** @type {{ rows: number } | null | undefined} */ (this.#one(`SELECT rows FROM calc_tables WHERE sha=?`, b.table_sha));
     const atHand = !!tableRow && (this.#tableCache.has(b.table_sha) || !!this.#one(`SELECT 1 AS x FROM calc_table_bytes WHERE sha=? LIMIT 1`, b.table_sha));
-    /** @type {HeldTable | null} */
+    /** @type {TextTable | null} */
     let t = null;
     if (!atHand) {
       t = await this.#heldTable(b.table_sha);
@@ -3432,11 +3420,12 @@ export class Calculations {
       after = typeof r.next === "string" && r.next ? r.next : (plain(last.event) ? last.event : last).event_id;
     }
     if (!items.length) return no("NO_USES", "the filter answers no held use of a power you may see. Nothing was written.", { filter });
+    /** @type {TableBuilder} */
     const tb = tableBuilder([...USES_HEADER], USES_FIELDS);
     /** @type {Given[]} */
     const ids = [];
     for (const it of items) { const row = this.#useRow(it, by); ids.push(row[0]); tb.push(row); }
-    /** @type {Built} */
+    /** @type {BuiltTable} */
     const built = tb.finish();
     if (built.fault || built.tooLarge) return no("TABLE_TOO_LARGE", "the uses do not fit one table. Nothing was written.", { bound: "cells", max: TABLE_MAX_CELLS });
     const at = this.now();
@@ -3559,7 +3548,7 @@ export class Calculations {
       viewer: INGEST_STAMP, now: String(this.now()).replace(/\.\d+Z$/, "Z"), view: this.#view() };   /* an instant at seconds, as duties' asOf is */
     while (i < PATTERNS.length) {
       if (evaluated > 0 && this.clock() - start >= budget) break;
-      /** @type {PatternDecl | undefined} */
+      /** @type {PatternDef | undefined} */
       const p = PATTERNS[i];
       if (!p) break;   /* held: i is under the count */
       /** @type {PatternRun} */
@@ -3602,7 +3591,7 @@ export class Calculations {
   async recordPatternGate({ pattern = null, goldSet = null, falseAlarmRate = null, by = null } = {}) {
     const member = memberOf(by);
     if (!member || !this.membership.isAdministrator(member)) return notAnAdmin(by, "Recording a pattern's gate");
-    /** @type {PatternDecl | undefined} */
+    /** @type {PatternDef | undefined} */
     const p = PATTERNS.find((x) => x.pattern === pattern);
     if (!p) return no("NO_SUCH_PATTERN", `no shipped pattern is named "${String(pattern).slice(0, 64)}". Nothing was written.`);
     if (!str(goldSet)) return no("NO_GOLD_SET", "a gate names the gold set its false-alarm rate was measured on. Nothing was written.");
@@ -3676,7 +3665,7 @@ export class Calculations {
   /** @param {PatternResultsArgs} [args] @returns {Promise<PatternResultsAnswer>} */
   async patternResults({ pattern = null, project = null, viewer = null } = {}) {
     if (!stamped(viewer)) return no("NO_VIEWER", "pattern results are read under the control plane's stamp.");
-    /** @type {readonly PatternDecl[]} */
+    /** @type {readonly PatternDef[]} */
     const list = pattern ? PATTERNS.filter((p) => p.pattern === pattern) : PATTERNS;
     if (!list.length) return no("NO_SUCH_PATTERN", `no shipped pattern is named "${String(pattern).slice(0, 64)}".`);
     /** @type {PatternEntry[]} */
