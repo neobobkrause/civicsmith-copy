@@ -11,6 +11,7 @@ import { INSTALLATION_CHECKS, firstHopWho, CAPTURE_MAX, textTypeOf } from "../..
 import { PLATFORM_FIGURES } from "../../../src/byte-ledger.mjs";
 import { holdsWorld } from "../provenance/fixtures.mjs";
 /** @import { SqlRow, SqlCell } from './fixture.mjs' */
+/** @import { AcquireAnswer } from '../../../src/acquisition/index.mjs' */
 
 const te = new TextEncoder();
 const MiB = 1024 * 1024;
@@ -255,6 +256,7 @@ test("R86 (provenance R59, R62): a later fetch of the same bytes from a public a
   const up = await c.uploadCapture({ bytes: te.encode("the posted agenda"), statement: STATEMENT, by: "m1", at: AT });
   assert.ok(up.ok === true);
   const net = network({ "https://city.example/agenda": () => new Response("the posted agenda", { headers: { "content-type": "text/plain" } }) });
+  /** @type {AcquireAnswer | undefined} */
   let fetched;
   try { fetched = await c.acquire({ locator: "https://city.example/agenda" }, { cls: "member", member: true, sessMember: "m2" }); }
   finally { net.restore(); }

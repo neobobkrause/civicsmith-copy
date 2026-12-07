@@ -55,7 +55,7 @@ try {
   /** @param {unknown} o @param {number} [status] @returns {Response} */
   const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
   /** @param {Promise<Response>} res @returns {Promise<Answered>} */
-  const doAnswer = async (res) => { try { const r = await res; const out = /** @type {ProbeEnvelope} the probe object's own envelope */ (await r.json()); return out.ok === true ? { answered: true, result: out.result, reply: { status: r.status, body: out } } : { answered: false }; } catch { return { answered: false }; } };
+  const doAnswer = async (res) => { try { const r = await res; const out = /** @type {ProbeEnvelope} the probe object's own envelope */ (await r.json()); if (out.ok === true) return { answered: true, result: out.result, reply: { status: r.status, body: out } }; return { answered: false }; } catch { return { answered: false }; } };
   // fixtures-contract: answer-envelope door-helpers
   const h = { json, storeSilent: (/** @type {string} */ op) => json({ ok: false, reason: "STORE_DID_NOT_ANSWER", op }, 502), doAnswer, storageAbsent: () => json({}, 503),
     cls: "member", member: true, sessMember: "member:ann", storeName: "bio",

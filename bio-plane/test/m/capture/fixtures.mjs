@@ -103,7 +103,7 @@ export function heldSetAside({ ids = ["INFO-2026-0002-budget"], reason = "Wrong 
 function partedBucket() {
   const b = bucket();
   /** @type {Map<string, HeldUpload>} */
-  const ups = new Map(); let seq = 0;
+  const ups = new Map([]); let seq = 0;
   /** @param {string} id @returns {PartedUpload} */
   const handle = (id) => { const u = ups.get(id);
     if (u === undefined) throw new TypeError(`Cannot read properties of undefined (reading 'key')`);
@@ -116,7 +116,7 @@ function partedBucket() {
   /** @type {PartedFixtureBucket} */
   const parted = Object.assign(b, {
     /** @param {string} key @returns {Promise<PartedUpload>} */
-    createMultipartUpload: async (key) => { const id = `u${++seq}`; ups.set(id, { key, parts: new Map(), state: "open" }); return handle(id); },
+    createMultipartUpload: async (key) => { const id = `u${++seq}`; ups.set(id, { key, parts: new Map([]), state: "open" }); return handle(id); },
     /** @param {string} key @param {string} id @returns {PartedUpload} */
     resumeMultipartUpload: (key, id) => handle(id) });
   return parted;

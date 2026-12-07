@@ -96,7 +96,7 @@ export function storage() {
 /** @returns {FixtureBucket} an empty bucket */
 export function bucket() {
   /** @type {Map<string, Uint8Array>} */
-  const held = new Map();
+  const held = new Map([]);
   /** @type {BucketCall[]} */
   const calls = [];
   /* a ranged read (`{range: {offset, length}}`, R2's option) answers those bytes alone, with the object's own size; none, the whole object */
@@ -185,12 +185,12 @@ export function provenance(s, { registered = [], acquired = [] } = {}) {
   /* provenance's own answer to "what does the record hold" (K5044): its published fixture. The receipts this stand-in wrote are read from this store, so a
      rolled-back filing leaves none; a digest one names is asked of a provenance that holds a receipt for it. */
   /** @type {Map<boolean, Map<string | undefined, HoldsWorld>>} */
-  const worlds = new Map();
+  const worlds = new Map([]);
   /** @param {string | undefined} digest @returns {HoldsWorld} */
   const heldFor = (digest) => {
     const named = [...s.sql.exec(`SELECT 1 AS x FROM captured_locators WHERE capture_sha = ? LIMIT 1`, digest)].length > 0;
     let byDigest = worlds.get(named);
-    if (byDigest === undefined) { byDigest = new Map(); worlds.set(named, byDigest); }
+    if (byDigest === undefined) { byDigest = new Map([]); worlds.set(named, byDigest); }
     let world = byDigest.get(named ? digest : "");
     /* a digest a receipt names is a string: none binds as null and names no row */
     if (world === undefined) {

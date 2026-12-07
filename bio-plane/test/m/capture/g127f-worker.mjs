@@ -15,7 +15,7 @@ import { provenanceOf } from "../../../src/provenance/index.mjs";
  *  @typedef {{head: (key: string) => Promise<{size: number} | null>, list: (o: {prefix: string}) => Promise<{objects: {key: string}[]}>}} ProbeBucketReads */
 /** The evidence bucket binding, as record-core, capture and the probe read it. @typedef {ProbeBucketReads & EvidenceBucket & PartedBucket} ProbeBucket */
 /** The Durable Object's SQL: a statement's rows, read once. @typedef {{exec(query: string, ...bindings: unknown[]): Iterable<Row, undefined, undefined>, readonly databaseSize?: number}} ProbeSql */
-/** The Durable Object's storage: its SQL and its transaction. @typedef {{sql: ProbeSql, transactionSync: <T>(fn: () => T) => T}} ProbeStorage */
+/** The Durable Object's storage: its SQL and its transaction. @typedef {{sql: ProbeSql, transactionSync: <T>(fn: () => T) => T, storage?: undefined}} ProbeStorage */
 /** The Durable Object's state, as the probe reads it. @typedef {{storage: ProbeStorage}} ProbeState */
 /** The probe object's environment: the evidence bucket. @typedef {{CAPTURES: ProbeBucket}} ProbeEnv */
 /** A probe object's id. @typedef {{toString: () => string}} ProbeId */
@@ -23,7 +23,7 @@ import { provenanceOf } from "../../../src/provenance/index.mjs";
 /** The Worker's environment: the probe objects' namespace. @typedef {{PROBE: {idFromName: (name: string) => ProbeId, get: (id: ProbeId) => ProbeStub}}} WorkerEnv */
 /** The ceilings a `begin` may lower (capture's `UploadBounds`, R86, R111). @typedef {{readonly capture?: number | null | undefined, readonly request?: number | null | undefined, readonly part?: number | null | undefined}} ProbeBounds */
 /** What `begin` is sent (the probe's own request body): the upload's digest, size and statement, and its ceilings.
- *  @typedef {{sha256?: unknown, bytes?: unknown, statement?: unknown, name?: unknown, type?: unknown, bounds?: ProbeBounds | null}} BeginBody */
+ *  @typedef {{sha256?: unknown, bytes?: unknown, statement?: unknown, name?: unknown, type?: unknown, by?: unknown, bounds?: ProbeBounds | null | undefined, key?: ((digest: string) => string) | null | undefined}} BeginBody */
 /** What `complete` is sent (the probe's own request body): the upload and its parts. @typedef {{upload?: unknown, parts?: unknown}} CompleteBody */
 
 /** @param {string} d @returns {string} */
